@@ -1,7 +1,7 @@
 // Owner 16 Nov 2026: the Option chain page offers EVERY index the app follows (the index picker, the Direction by index
 // rows and Find a contract), not only the ones with a recorded option chain. The list is the ideas service's
-// config/context `indices` (core/config/instruments.yaml segment INDEX rows, in file order; `recorded` = the row has an
-// option_root, the chain builder's own rule): this file names no index. An index without a recorded chain says
+// config/context `indices` (core/config/instruments.yaml segment INDEX rows, in file order; `recorded` = the row names an
+// F&O root, kite_names.chain_root: the chain builder's own rule, T-3662): this file names no index. An index without a recorded chain says
 // "not recorded" in plain words and is never asked for option reads (the chain service answers it "Unknown symbol").
 // Pure: no fetch, no React.
 

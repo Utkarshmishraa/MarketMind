@@ -111,11 +111,11 @@ capture:                      # MVP-004..008 (owner 11 Nov 2026): every Kite Web
   # evaluated contracts, near the money) are pinned: the slots come off the end of the plan (wings, futures, the rest).
   # 0 = no rotation. At 0.05 of 8,700 slots: ~435 a day. Load control, UNCALIBRATED
   rotation_share: 0.05
-  # T-3515 (owner 14 Nov 2026): BSE F&O (instrument list exchange BFO) of these underlyings is intended too, ranked as
-  # index underlyings (near the money first). BSE session hours are not in shared.session, so BFO contracts are never
-  # judged quiet or missing (fail closed). bfo: false leaves BFO out of the plan.
+  # T-3515 (owner 14 Nov 2026): BSE F&O (instrument list exchange BFO) is intended too, ranked as index underlyings (near
+  # the money first). T-3662 (owner 16 Nov 2026: no index restricted): the underlyings are every BSE index of the one
+  # index list (shared.contracts.kite_names: SENSEX, BANKEX, SENSEX50), no list here. BFO contracts are judged quiet only
+  # inside a verified BSE session (instruments.UNJUDGED). bfo: false leaves BFO out of the plan.
   bfo: true
-  bfo_underlyings: [SENSEX, BANKEX]
   coverage_every_s: 300       # the stored coverage record (capture/coverage-<day>.json) is rewritten this often. UNCALIBRATED
   min_free_mb: 20000          # raw writes stop below 20 GB free on the data disk (a data failure on System). UNCALIBRATED
   max_pending: 50000          # packets waiting for the raw writer thread (~75 MB at most in a 1 GB container); beyond it dropped and counted. UNCALIBRATED

@@ -16,8 +16,8 @@ parses nothing:
                 (risk.yaml), ban-list slots (batches.yaml loop) and the NSE ban list's evening cutoff
                 (market_events.yaml). Schedule anchors ('INDEX.close') are resolved for today's era here.
   indices       owner 16 Nov 2026: every index the app follows, in instruments.yaml order (segment INDEX rows: symbol,
-                display name, exchange; ``recorded``: an option chain is built and recorded for it, i.e. the row has an
-                option_root, market-data chain.py's rule). The Option chain page offers each one and says "not
+                display name, exchange; ``recorded``: an option chain is built and recorded for it, i.e. the row names an
+                F&O root, kite_names.chain_root: market-data chain.py's rule, T-3662). The Option chain page offers each one and says "not
                 recorded" for the others; it names no index of its own.
   insight       the Market insight page's context (market_context.yaml through the Orchestrator card's own reader,
                 risk.yaml option floors, the schedule reader's day answers (T-1652: a served special session such as
@@ -41,6 +41,7 @@ from fastapi.responses import JSONResponse
 
 import shared.session
 from config_cache import load_yaml, memo_by_stat
+from shared.contracts.kite_names import chain_root
 from shared.contracts import broker_mis
 from ideas import market_context
 from ideas.clock import IST
@@ -205,7 +206,7 @@ def _indices(instruments: dict | None) -> list[dict] | None:
             continue
         symbol = row["instrument_id"].strip().upper()
         out.append({"symbol": symbol, "label": _text(row.get("display_name")) or symbol,
-                    "exchange": _text(row.get("exchange")), "recorded": bool(_text(row.get("option_root")))})
+                    "exchange": _text(row.get("exchange")), "recorded": chain_root(row) is not None})
     return out
 
 

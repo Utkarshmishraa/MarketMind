@@ -104,9 +104,11 @@ describe('T-2449 symbol, URL and picker', () => {
     expect(researchSymbol('nse:tcs')).toMatchObject({symbol: 'TCS', kind: 'stock'});
   });
 
-  it('lists the four option indices and stocks of the loaded list that match the typed text', () => {
+  it('lists every option index and stocks of the loaded list that match the typed text', () => {
     const universe = {items: [{symbol: 'RELIANCE', companyName: 'Reliance Industries'}, {symbol: 'TCS', companyName: 'Tata Consultancy'}]};
-    expect(symbolPicks({universe}).indices.map(i => i.symbol)).toEqual(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY']);
+    // T-3662: every index with a recorded chain, NSE and BSE, in the one index-list order
+    expect(symbolPicks({universe}).indices.map(i => i.symbol)).toEqual(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY',
+      'NIFTYNXT50', 'SENSEX', 'BANKEX', 'NIFTYFPI', 'SENSEX50']);
     expect(symbolPicks({universe}).stocks).toEqual([]);
     expect(symbolPicks({universe, query: 'reli'}).stocks).toEqual([{symbol: 'RELIANCE', companyName: 'Reliance Industries'}]);
     expect(symbolPicks({universe, query: 'tata'}).stocks.map(s => s.symbol)).toEqual(['TCS']);

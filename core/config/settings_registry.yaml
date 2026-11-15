@@ -1170,7 +1170,6 @@ settings:
     evaluating_max: 1000
     rotation_share: 0.05
     bfo: true
-    bfo_underlyings: [SENSEX, BANKEX]
     coverage_every_s: 300
     min_free_mb: 20000
     max_pending: 50000
@@ -1188,7 +1187,7 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'T-3408 (owner 12 Nov 2026 21:00, two Kite keys): other_key_connections run on the logged-in key the engine''s connection is NOT on, with the next contracts of the same order (collector.instruments.split: no contract on two keys); idle and shown as not captured while that key is not logged in; staged at 1 for 13 Nov; owner 14 Nov 2026: medium capture, 1 extra connection on the engine key + 2 on the second key, 2900 each (~8,700 contracts). Staged for the first session (12 Nov 2026): one extra connection of 1000 contracts; the full universe is extra_connections 2 and per_connection 2900 (the 9 Nov NFO list holds 41 220 contracts, so even 3 x 3000 cannot hold it all and the coverage record names the rest). Load controls, UNCALIBRATED, not market values. T-3302 (owner 12 Nov 2026: "keep only what is required, or discard after, the data that is not needed"): keep_raw_sessions trading sessions of whole raw days (owner example 10; 0 = keep all), then the raw ticks outside the keep-forever set (picked / watched / alerted contracts, positions, indices, index futures, index options within near_money_pct of the day''s range) are reduced to 1-minute bars and a per-minute bid/ask/OI summary; an original is deleted only after the reduced copy verified and the archive holds both on D: and on the external drive (collector/raw_retention.py, job raw_retention). budget_warn_days / budget_act_days: the System disk-budget lines. Retention and disk plumbing, UNCALIBRATED. T-3531 / T-3515 (owner 14 Nov 2026): the capture classes in priority order (collector.instruments.TIERS): 1 every leg of every open personal position (the trades service''s tier-D position leases and the keep ledger), 2 the contracts the strategy engine publishes as under evaluation (POST /capture/evaluating, at most evaluating_max, taken at the next morning plan), 3 near the money (the order above), 4 spread wings and hedges out to index_wing_strikes / stock_wing_strikes listed strikes each side, 5 the rest by capacity; T-3586: future_months (0-3) of each underlying''s nearest futures expiries (current and next month) are pinned in class 3 ahead of the wings, because at 8,700 slots near the money and the wings left no slot for any future; bfo + bfo_underlyings add BSE F&O (instrument list exchange BFO; expiries, strikes and lots from that list) ranked as index underlyings, captured but never judged quiet because shared.session has no BSE session (fail closed); coverage_every_s rewrites the stored coverage record (capture/coverage-<day>.json: intended, planned, subscribed, seen and last seen per exchange / underlying / expiry / strike band). Load controls, UNCALIBRATED, not market values. T-3579: rotation_share of all capture slots (both keys; 0-0.5) rotates once per session day through the contracts the plan cannot hold, least recently rotated first (ledger capture/rotation.json, canonical id -> last day); classes 1-3 are pinned and never give up a slot, so the rotating slots come off the end of the plan (wings, futures, the rest); the coverage record''s rotation block counts the window, the remainder, its subscribed and seen contracts and the sessions one full cycle takes. Load control, UNCALIBRATED.'
+  note: 'T-3408 (owner 12 Nov 2026 21:00, two Kite keys): other_key_connections run on the logged-in key the engine''s connection is NOT on, with the next contracts of the same order (collector.instruments.split: no contract on two keys); idle and shown as not captured while that key is not logged in; staged at 1 for 13 Nov; owner 14 Nov 2026: medium capture, 1 extra connection on the engine key + 2 on the second key, 2900 each (~8,700 contracts). Staged for the first session (12 Nov 2026): one extra connection of 1000 contracts; the full universe is extra_connections 2 and per_connection 2900 (the 9 Nov NFO list holds 41 220 contracts, so even 3 x 3000 cannot hold it all and the coverage record names the rest). Load controls, UNCALIBRATED, not market values. T-3302 (owner 12 Nov 2026: "keep only what is required, or discard after, the data that is not needed"): keep_raw_sessions trading sessions of whole raw days (owner example 10; 0 = keep all), then the raw ticks outside the keep-forever set (picked / watched / alerted contracts, positions, indices, index futures, index options within near_money_pct of the day''s range) are reduced to 1-minute bars and a per-minute bid/ask/OI summary; an original is deleted only after the reduced copy verified and the archive holds both on D: and on the external drive (collector/raw_retention.py, job raw_retention). budget_warn_days / budget_act_days: the System disk-budget lines. Retention and disk plumbing, UNCALIBRATED. T-3531 / T-3515 (owner 14 Nov 2026): the capture classes in priority order (collector.instruments.TIERS): 1 every leg of every open personal position (the trades service''s tier-D position leases and the keep ledger), 2 the contracts the strategy engine publishes as under evaluation (POST /capture/evaluating, at most evaluating_max, taken at the next morning plan), 3 near the money (the order above), 4 spread wings and hedges out to index_wing_strikes / stock_wing_strikes listed strikes each side, 5 the rest by capacity; T-3586: future_months (0-3) of each underlying''s nearest futures expiries (current and next month) are pinned in class 3 ahead of the wings, because at 8,700 slots near the money and the wings left no slot for any future; bfo adds BSE F&O of every BSE index (T-3662: the kite_names list, SENSEX, BANKEX, SENSEX50) (instrument list exchange BFO; expiries, strikes and lots from that list) ranked as index underlyings, captured but never judged quiet because shared.session has no BSE session (fail closed); coverage_every_s rewrites the stored coverage record (capture/coverage-<day>.json: intended, planned, subscribed, seen and last seen per exchange / underlying / expiry / strike band). Load controls, UNCALIBRATED, not market values. T-3579: rotation_share of all capture slots (both keys; 0-0.5) rotates once per session day through the contracts the plan cannot hold, least recently rotated first (ledger capture/rotation.json, canonical id -> last day); classes 1-3 are pinned and never give up a slot, so the rotating slots come off the end of the plan (wings, futures, the rest); the coverage record''s rotation block counts the window, the remainder, its subscribed and seen contracts and the sessions one full cycle takes. Load control, UNCALIBRATED.'
   evidence:
   - url: https://kite.trade/docs/connect/v3/websocket/
     title: 'Kite Connect v3 WebSocket streaming, re-read for T-3531: "You can subscribe for up to 3000 instruments on a single WebSocket connection and receive live quotes for them"; "Single API key can have upto 3 websocket connections"'
@@ -2571,6 +2570,31 @@ settings:
     lot_size: 25
     market_session: NSE_EQUITY
     enabled: false
+  - instrument_id: NIFTYFPI
+    underlying: NIFTYFPI
+    display_name: NIFTY FPI 150
+    exchange: NSE
+    segment: INDEX
+    zerodha_symbol: NSE:NIFTY FPI 150
+    zerodha_token: 418825
+    insight_symbol: NIFTY FPI 150
+    kite_option_exchange: NFO
+    kite_option_name: NIFTYFPI
+    lot_size: 1100
+    market_session: NSE_EQUITY
+    enabled: false
+  - instrument_id: SENSEX50
+    underlying: SENSEX50
+    display_name: BSE SENSEX 50
+    exchange: BSE
+    segment: INDEX
+    zerodha_symbol: BSE:SNSX50
+    zerodha_token: 286729
+    kite_option_exchange: BFO
+    kite_option_name: SENSEX50
+    lot_size: 75
+    market_session: BSE_EQUITY_DERIVATIVES
+    enabled: false
   label: Instrument list
   meaning: Underlyings, lot sizes and strike steps (fallback values; live contracts carry their own lot size).
   unit: list
@@ -3310,9 +3334,9 @@ settings:
     kind: env
     name: INSIGHT_SNAPSHOT_SYMBOLS
     service: insight
-  default: NIFTY,BANKNIFTY
+  default: ''
   label: Snapshot symbols
-  meaning: Underlyings whose option chains are snapshotted.
+  meaning: Underlyings whose option chains are snapshotted. Unset (the default) = every index whose chain market-data builds (instruments.yaml rows naming an F&O root, NSE and BSE; T-3662, owner 16 Nov 2026); a list narrows it on one machine.
   unit: list
   range: symbols
   risk_class: OPERATIONS
@@ -11300,6 +11324,8 @@ code_constants:
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: core/market_data/chain.py, class: OPERATIONS, names: ["ENGINE_RETRY", "ENGINE_TICKS_MAX", "ENGINE_TICK_TIMEOUT", "LAST_SESSION_LOOKBACK_DAYS", "LAST_SESSION_RETRY", "LAST_SESSION_WAIT", "MAX_OPTION_QUOTES", "OPTION_QUOTE_FETCH_MAX", "OPTION_QUOTE_HELD_MAX", "OPTION_QUOTE_SERVE_STALE", "OPTION_QUOTE_TTL", "OPTION_QUOTE_WAIT", "PREV_OI_DAYS_HELD", "RECORD_EVERY", "REST_SERVE_STALE_MAX"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/market_data/record_budget.py, class: OPERATIONS, names: ["CHAIN_EXPIRIES", "PINNED", "RECORDER_QUOTE_SHARE"],
+     reason: "T-3662: the minute recorder's Kite budget plan: expiries recorded (T-599), indices kept every minute in a rotation, and the share of the quote target the recorder may take (ARCHITECT load control, UNCALIBRATED): request pacing with no trading value"}
   - {file: core/market_data/history_days.py, class: MATH, names: ["BAR_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
   - {file: core/market_data/history_days.py, class: OPERATIONS, names: ["DEFAULT_MAX_DISK_MB", "MAX_BATCH_MEMORY_CANDLES", "MAX_CALLERS", "MAX_EXACT_CANDLES", "MAX_EXACT_ENTRIES", "MAX_MEMORY_CANDLES", "ROW_OVERHEAD_BYTES"],

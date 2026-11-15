@@ -88,6 +88,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from backtest.research import futures_bars
+from shared.contracts.kite_names import INDEX_SPOT_NAMES
 
 REGISTRY = Path(__file__).resolve().parent / "studies" / "research_rules.yaml"
 STUDIES = REGISTRY.parent
@@ -95,7 +96,9 @@ STRATEGIES = Path(__file__).resolve().parents[1] / "config" / "strategies.yaml"
 OUT = Path("backtest") / "research_rules"
 SCHEMA = "research_rules/1"
 STATUS = "NOT CERTIFIED"
-UNIVERSES = ("FNO_STOCKS", "NIFTY", "BANKNIFTY")
+# T-3662 (owner 16 Nov 2026: calibrate and backtest every index): FNO_STOCKS or any index of the one index list
+# (shared.contracts.kite_names INDEX_SPOT_NAMES, NSE and BSE), never a second list here
+UNIVERSES = ("FNO_STOCKS", *INDEX_SPOT_NAMES)
 FNO_STOCKS = UNIVERSES[0]
 TIMEFRAMES = {"day": None, "5minute": 5}
 COSTS = ("futures", "delivery", "option")   # T-3604: "option" = the option bought, charged on its own premiums

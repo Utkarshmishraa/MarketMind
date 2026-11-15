@@ -16,7 +16,8 @@
 #   source           where the rule comes from (URL / book, retrieved date in the pre-registration)
 #   preregistration  the pre-registration file under backtest/studies/ (null: the detector module is the definition)
 #   detector         module:function returning the rule's events (the study's own detector; never a copy)
-#   universe         any of FNO_STOCKS (today's F&O stocks: survivorship in every figure), NIFTY, BANKNIFTY
+#   universe         any of FNO_STOCKS (today's F&O stocks: survivorship in every figure) or an index root of the one index list
+#                    (shared.contracts.kite_names: NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, NIFTYNXT50, NIFTYFPI, SENSEX, BANKEX, SENSEX50; T-3662)
 #   timeframe        day | 5minute (the bars read; a detector may resample the 5-minute bars to longer candles by the one resampler, T-3249)
 #   sides            both | long | short (what the detector reads; its variants say it per event)
 #   costs            futures (one futures round trip, costs.yaml; T-3454: a day-candle row's development trades are priced on the dated
@@ -57,7 +58,8 @@ night:
   # UNCALIBRATED first values from the T-3634 measurement on a read-only copy (15 Nov 2026): day rules 1-3 s, 5-minute stock rules 15-27 s.
   symbol_seconds: {day: 2.0, 5minute: 25.0}
 # T-3442: blocks of rows kept in their own file (same fields and validation), so parallel work never edits one list
-parts: [research_rules_t3442_retune.yaml, research_rules_t3388_t3389.yaml, research_rules_t3516.yaml, research_rules_t3411_tuning.yaml]
+parts: [research_rules_t3442_retune.yaml, research_rules_t3388_t3389.yaml, research_rules_t3516.yaml, research_rules_t3411_tuning.yaml,
+        research_rules_t3662.yaml]
 rules:
   - name: ORB_GROWW_NIFTY
     title: NIFTY opening range (5/15/30/60 min) first breakout, retest and reversal, and Groww's three filters
