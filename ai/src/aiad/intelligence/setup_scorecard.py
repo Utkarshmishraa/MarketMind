@@ -23,6 +23,7 @@ higher, its Brier is not worse and it has no more hallucinations. The held-back 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -38,6 +39,7 @@ POSITIVE = {"HOLDING": "HOLDING", "WORKS": "HOLDING", "FAILING": "FAILING", "FAI
 PULLBACK = "pullback20_touch"
 HELD_BACK_MARK = "held_back_read.json"
 TIMEOUT_SECONDS = 180
+SAMPLE_SEED = 3623
 
 
 def items(lessons: list[dict[str, Any]], split: str) -> list[dict[str, Any]]:
@@ -63,6 +65,14 @@ def items(lessons: list[dict[str, Any]], split: str) -> list[dict[str, Any]]:
                     "text": pullback.text_context(ctx, spec), "check": (lambda val, c=ctx: pullback.check_answer(val, c)),
                     "numeric": (v["read"] if v["read"] in ("HOLDING", "FAILING") else None, p), "base_rate": train_p})
     return out
+
+
+def sample(rows: list[dict[str, Any]], n: int, seed: int = SAMPLE_SEED) -> list[dict[str, Any]]:
+    """A fixed stratified sample: an equal share of ``n`` per setup, each setup's items ordered by sha256(seed:id)."""
+    setups = sorted({i["setup"] for i in rows})
+    share = n // len(setups)
+    key = lambda i: hashlib.sha256(f"{seed}:{i['id']}".encode()).hexdigest()   # noqa: E731
+    return [i for s in setups for i in sorted((i for i in rows if i["setup"] == s), key=key)[:share]]
 
 
 def ask(endpoint: str, model: str, ctx: text.TextContext) -> str:
@@ -133,8 +143,11 @@ def _slug(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
 
 
-def report(lessons: list[dict[str, Any]], out: Path, split: str, base_reader: str | None) -> dict[str, Any]:
-    rows = items(lessons, split)
+def report(lessons: list[dict[str, Any]], out: Path, split: str, base_reader: str | None, n: int | None = None,
+           seed: int = SAMPLE_SEED) -> dict[str, Any]:
+    """Every reader on every group it answered in full; a reader that answered only part of a group is not scored there.
+    ``n``: the fixed stratified sample only (``sample``), labelled SAMPLE."""
+    rows = sample(items(lessons, split), n, seed) if n else items(lessons, split)
     files = sorted(out.glob(f"*.{split}.jsonl"))
     model_runs = {f.name.split(".")[0]: {json.loads(line)["id"]: json.loads(line) for line in f.read_text(encoding="utf-8").splitlines() if line.strip()}
                   for f in files}
@@ -142,13 +155,16 @@ def report(lessons: list[dict[str, Any]], out: Path, split: str, base_reader: st
     groups = {"overall": rows, **{s: [i for i in rows if i["setup"] == s] for s in setups}}
     table: dict[str, dict[str, Any]] = {}
     for g, mine in groups.items():
-        base_calls = calls_of(model_runs[_slug(base_reader)], mine) if base_reader and _slug(base_reader) in model_runs else None
+        base_runs = model_runs.get(_slug(base_reader)) if base_reader else None
+        base_calls = calls_of(base_runs, mine) if base_runs and all(i["id"] in base_runs for i in mine) else None
         table[g] = {
             "fails every time": card([("FAILING", 0.0)] * len(mine), mine, None, None),
             "base rate": card([("HOLDING" if i["base_rate"] >= 0.5 else "FAILING", i["base_rate"]) for i in mine], mine, base_calls, None),
             "numeric reader": card([i["numeric"] for i in mine], mine, base_calls, None),
-            **{name: card(calls_of(runs, mine), mine, base_calls, runs) for name, runs in model_runs.items()}}
-    return {"label": "AI", "split": split, "lessons": setup_lessons.fingerprint(lessons), "pullback_testset": pullback_testset.testset_sha(),
+            **{name: card(calls_of(runs, mine), mine, base_calls, runs) for name, runs in model_runs.items()
+               if all(i["id"] in runs for i in mine)}}
+    return {"label": f"AI; SAMPLE ({len(rows)}), not the full scorecard" if n else "AI", "sample_seed": seed if n else None,
+            "sample_ids": [i["id"] for i in rows] if n else None, "split": split, "lessons": setup_lessons.fingerprint(lessons), "pullback_testset": pullback_testset.testset_sha(),
             "items": len(rows), "per_setup_items": {s: len(groups[s]) for s in setups}, "base_reader": base_reader, "table": table}
 
 
@@ -177,6 +193,9 @@ def main(argv: list[str] | None = None) -> int:
         q.add_argument("--out", type=Path, required=True)
         q.add_argument("--split", default="validation", choices=["validation", "held_back"])
         q.add_argument("--base-reader")
+        q.add_argument("--sample", type=int, help="the fixed stratified sample of this many items, an equal share per setup")
+        q.add_argument("--seed", type=int, default=SAMPLE_SEED)
+    r.add_argument("--setups", help="comma list: ask only these setups' items")
     a = p.parse_args(argv)
     if not a.off_market:
         print("refused: state --off-market once you have checked the market is closed", file=sys.stderr)
@@ -184,7 +203,7 @@ def main(argv: list[str] | None = None) -> int:
     lessons = setup_lessons.read(a.lessons)
     a.out.mkdir(parents=True, exist_ok=True)
     if a.cmd == "report":
-        print(json.dumps(report(lessons, a.out, a.split, a.base_reader), indent=1))
+        print(json.dumps(report(lessons, a.out, a.split, a.base_reader, a.sample, a.seed), indent=1))
         return 0
     if a.split == "held_back":
         mark = a.out / HELD_BACK_MARK
@@ -199,7 +218,9 @@ def main(argv: list[str] | None = None) -> int:
             return 3
         marks[_slug(a.reader)] = {"why": why, "started": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
         mark.write_text(json.dumps(marks, indent=1))
-    rows = items(lessons, a.split)[: a.limit] if a.limit else items(lessons, a.split)
+    rows = sample(items(lessons, a.split), a.sample, a.seed) if a.sample else items(lessons, a.split)
+    rows = [i for i in rows if not a.setups or i["setup"] in a.setups.split(",")]
+    rows = rows[: a.limit] if a.limit else rows
     runs = run(rows, a.out / f"{_slug(a.reader)}.{a.split}.jsonl", lambda ctx: ask(a.endpoint, a.model, ctx))
     if a.split == "held_back":
         marks[_slug(a.reader)]["finished"] = len(runs) >= len(rows)

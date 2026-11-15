@@ -97,6 +97,15 @@ def test_the_scorecard_runs_resumes_and_refuses_held_back_without_a_win(tmp_path
     assert code == 3 and not (out / "tuned.held_back.jsonl").exists()
 
 
+def test_the_sample_is_fixed_and_equal_per_setup(tmp_path):
+    lessons, _ = _lessons(tmp_path)
+    rows = setup_scorecard.items(lessons, "validation")
+    a, b = setup_scorecard.sample(rows, 10), setup_scorecard.sample(list(reversed(rows)), 10)
+    assert [i["id"] for i in a] == [i["id"] for i in b] and len(a) == 10
+    assert {s: sum(1 for i in a if i["setup"] == s) for s in {i["setup"] for i in a}} == {"nifty_open_trials": 5, setup_scorecard.PULLBACK: 5}
+    assert [i["id"] for i in setup_scorecard.sample(rows, 10, seed=1)] != [i["id"] for i in a]
+
+
 def test_the_win_rule():
     base = {"accuracy": 0.6, "brier": 0.24, "hallucinations": 2}
     assert setup_scorecard.beats({"accuracy": 0.62, "brier": 0.23, "hallucinations": 2}, base)[0]
