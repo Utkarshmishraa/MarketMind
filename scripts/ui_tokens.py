@@ -119,11 +119,11 @@ def _kite_names():
 
 def render_index_json() -> str:
     """T-3660: the web's one index list, in kite_names order. ``chain``: market-data serves its option chain (an
-    instruments.yaml row with option_root); every other page lists every index."""
+    instruments.yaml row naming an F&O root: kite_names.chain_root, T-3662); every other page lists every index."""
     import yaml
     names = _kite_names()
     rows = (yaml.safe_load(INSTRUMENTS.read_text(encoding="utf-8")) or {}).get("instruments") or []
-    chain = {str(r.get("option_root")).upper() for r in rows if r.get("option_root")}
+    chain = {names.chain_root(r) for r in rows if names.chain_root(r)}
     out = [{"symbol": root, "spot": spot, "exchange": names.INDEX_EXCHANGE.get(root, "NSE"),
             "label": names.INDEX_LABELS[root], "chain": root in chain}
            for root, spot in names.INDEX_SPOT_NAMES.items()]

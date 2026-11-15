@@ -60,6 +60,7 @@ def index_spot_name(underlying: str | None) -> str | None:
 # names indices by their spot tradingsymbol ("NIFTY FIN SERVICE", T-896), the ideas store by its daily key ("NIFTY_50"),
 # Kite quotes by "NSE:NIFTY 50": all of these resolve to the F&O root (FINNIFTY ...).
 INDEX_EXCHANGE = {"SENSEX": "BSE", "BANKEX": "BSE", "SENSEX50": "BSE"}   # every other index is NSE
+BSE_INDEX_ROOTS = tuple(root for root in INDEX_SPOT_NAMES if INDEX_EXCHANGE.get(root) == "BSE")   # options on BFO
 
 
 def _alias_forms(root: str, spot: str) -> set[str]:
@@ -83,6 +84,30 @@ def option_exchange(underlying: str | None) -> str:
     cleaned = str(underlying or "").strip().upper().split(":")[-1]
     root = INDEX_ROOT_ALIASES.get(cleaned, cleaned)
     return "BFO" if INDEX_EXCHANGE.get(root) == "BSE" else "NFO"
+
+
+# T-3662 (owner 16 Nov 2026: "all index option details must be stored ... no restriction on any index"): the ONE rule of
+# which config/instruments.yaml rows market-data builds and records an option chain for: every segment INDEX row that
+# names its F&O root, by ``option_root`` (NSE rows the contract-facts refresh also reads) or ``kite_option_name`` (rows
+# kept out of that refresh: BSE's SENSEX / BANKEX / SENSEX50 on BFO, NIFTYNXT50, NIFTYFPI). Read by market-data's chain
+# builder, the ideas config context and scripts/ui_tokens.py (the web's index list), so none re-implements it.
+CHAIN_ROOT_KEYS = ("option_root", "kite_option_name")
+
+
+def chain_root(row: dict | None) -> str | None:
+    """The F&O root whose option chain is recorded for one instruments.yaml row; None for a non-INDEX row or a row
+    naming no root."""
+    if not isinstance(row, dict) or str(row.get("segment") or "").strip().upper() != "INDEX":
+        return None
+    root = next((str(row[k]).strip().upper() for k in CHAIN_ROOT_KEYS if str(row.get(k) or "").strip()), None)
+    return root or None
+
+
+def chain_exchange(row: dict | None) -> str:
+    """The Kite F&O exchange of a recorded chain row: its ``kite_option_exchange`` (NFO / BFO), else the index-name rule
+    (option_exchange: BFO for a BSE index)."""
+    named = str((row or {}).get("kite_option_exchange") or "").strip().upper()
+    return named if named in ("NFO", "BFO") else option_exchange(chain_root(row))
 
 
 def index_root(name: str | None) -> str | None:

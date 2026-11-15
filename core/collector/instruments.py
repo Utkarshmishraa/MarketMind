@@ -20,7 +20,7 @@ T-3531 / T-3515 (owner 14 Nov 2026): capture priority for the strategy engine, f
 of every open personal position (``positions``), 2 the contracts the strategy engine is evaluating (``evaluating``, the
 hook list the ideas service publishes), 3 near the money of the shortlisted underlyings (``index_near_atm``,
 ``stock_near_atm``) and (T-3586) every underlying's current- and next-month futures (``near_futures``), 4 wider strikes for spread wings and hedges (``wings``), 5 the rest by capacity (``futures``,
-``other_options``). BSE F&O (BFO) contracts of the configured underlyings (SENSEX, BANKEX) are part of the intended
+``other_options``). BSE F&O (BFO) contracts of every BSE index (T-3662: SENSEX, BANKEX, SENSEX50) are part of the intended
 universe and rank as index underlyings (near the money first); their expiries, strikes and lots come only from the day's
 BFO instrument list. BSE session hours are NOT in the one session owner (shared.session has no BSE segment and no primary
 BSE source could be read on 14 Nov 2026), so a BFO contract is captured but never judged quiet or missing (fail closed,
@@ -164,7 +164,8 @@ class IdentityBook:
 def intended_universe(instruments: Iterable[Instrument], day: date,
                       bfo_underlyings: Sequence[str] = ()) -> List[Instrument]:
     """Every NFO future and option whose expiry is on or after ``day`` (all strikes, all expiries): what MVP-004 means by
-    the F&O universe; plus (owner 14 Nov 2026) every BFO future and option of ``bfo_underlyings`` (SENSEX, BANKEX).
+    the F&O universe; plus (owner 14 Nov 2026) every BFO future and option of ``bfo_underlyings`` (T-3662: every BSE
+    index of kite_names, SENSEX, BANKEX, SENSEX50).
     Expiry, strike and lot are the day's instrument list's own (never a constant). Cash underlyings and indices ride on
     the engine's own connection (collector.Universe)."""
     iso = day.isoformat()

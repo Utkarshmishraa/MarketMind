@@ -67,9 +67,11 @@ instruments:
     enabled: false
 
   # BSE SENSEX (8 Oct 2026, RULES-VERIFICATION R-80..R-86). Listed so the desk recognises SENSEX ideas as INDEX
-  # ideas (desk_day.index_underlyings). Deliberately NO option_root: chain.py and the contract-facts refresh read only
-  # the Kite NFO list, so an option_root here would make the facts worker fail every retry and add a BSE quote to the
-  # Insight index strip. enabled: false like the other non-NIFTY indices. Owner 13 Nov 2026 ("include sensex, finnifty
+  # ideas (desk_day.index_underlyings). Deliberately NO option_root: the contract-facts refresh reads only the Kite NFO
+  # list, so an option_root here would make the facts worker fail every retry. T-3662 (owner 16 Nov 2026): market-data
+  # records the option chain of every row naming its F&O root by option_root OR kite_option_name
+  # (shared.contracts.kite_names.chain_root), from that row's kite_option_exchange list (BFO here). enabled: false like
+  # the other non-NIFTY indices. Owner 13 Nov 2026 ("include sensex, finnifty
   # and others indices to the list so their alerts also reaches here"): kite_option_name names the F&O root, so the ideas
   # service's index list (ideas/ideas/index_targets.py: spot token, daily bars, the options lane's index rows) follows it;
   # its contracts come from the Kite BFO list (ideas/watch_market.py), never from this row.
@@ -125,6 +127,40 @@ instruments:
     strike_step: 100
     lot_size: 25
     market_session: NSE_EQUITY
+    enabled: false
+
+  # T-3662 (owner 16 Nov 2026: "check all indices, no restriction on any index"): the two indices with listed options
+  # that had no row, so their chains were never recorded. Spot names and tokens are kite_names' (T-3348: "NIFTY FPI 150"
+  # NSE INDICES token 418825; T-3559: "SNSX50" BSE INDICES token 286729, both from cached Kite masters 8-13 Nov 2026).
+  # NIFTYFPI lot 1100 from NSE/FAOP/75239 (16 Jul 2026, https://nsearchives.nseindia.com/content/circulars/FAOP75239.pdf,
+  # retrieved 14 Nov 2026: config/backtest.yaml); SENSEX50 lot 75 from the cached Kite BFO master of 13 Nov 2026
+  # (UNVALIDATED: no BSE notice read). No strike_step: the chain takes the listed strike gap from the day's Kite list.
+  # Display / fallback only: contracts carry Kite's own lot at runtime. No option_root (kept out of the facts refresh).
+  - instrument_id: NIFTYFPI
+    underlying: NIFTYFPI
+    display_name: NIFTY FPI 150
+    exchange: NSE
+    segment: INDEX
+    zerodha_symbol: "NSE:NIFTY FPI 150"
+    zerodha_token: 418825
+    insight_symbol: "NIFTY FPI 150"
+    kite_option_exchange: NFO
+    kite_option_name: NIFTYFPI
+    lot_size: 1100
+    market_session: NSE_EQUITY
+    enabled: false
+
+  - instrument_id: SENSEX50
+    underlying: SENSEX50
+    display_name: BSE SENSEX 50
+    exchange: BSE
+    segment: INDEX
+    zerodha_symbol: "BSE:SNSX50"
+    zerodha_token: 286729
+    kite_option_exchange: BFO
+    kite_option_name: SENSEX50
+    lot_size: 75
+    market_session: BSE_EQUITY_DERIVATIVES
     enabled: false
 
 # T-1544: NSE index F&O quantity freeze limits, in UNITS (not lots), fixed from 5 Oct 2026 by NSE/FAOP/76693

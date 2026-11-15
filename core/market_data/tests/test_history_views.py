@@ -139,13 +139,3 @@ def test_t895_paper_bot_tracker_paths_are_gone(client):
     for path in ("/api/trades/toggle", "/api/trades/squareoff/T1"):
         assert client.post(path, json={}).status_code in (404, 405)
 
-
-def test_recorder_default_symbols_cover_all_four_indices(monkeypatch):
-    import importlib
-
-    from market_data import snapshots
-    monkeypatch.delenv("INSIGHT_SNAPSHOT_SYMBOLS", raising=False)
-    try:
-        assert importlib.reload(snapshots).SYMBOLS == ("NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY")
-    finally:
-        importlib.reload(snapshots)

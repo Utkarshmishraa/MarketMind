@@ -32,17 +32,19 @@ describe('the shared index list', () => {
     expect(indexList(null)).toBeNull();
     expect(LIST.map(i => i.symbol)).toEqual(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX']);
     expect(recordedSymbols(LIST)).toEqual(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY']);
-    // the client fixture is the real payload: every instruments.yaml index, SENSEX among them, not recorded
+    // the client fixture is the real payload: every instruments.yaml index, SENSEX among them, recorded (T-3662: every
+    // index row naming an F&O root has its chain recorded, SENSEX from the BFO list)
     const fixture = JSON.parse(readFileSync(new URL('./fixtures/config-context.json', import.meta.url), 'utf8'));
     const real = indexList(fixture);
     expect(real.map(i => i.symbol)).toEqual(expect.arrayContaining(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX']));
-    expect(real.find(i => i.symbol === 'SENSEX').recorded).toBe(false);
+    expect(real.find(i => i.symbol === 'SENSEX').recorded).toBe(true);
   });
 
   it('the picker offers every index; SENSEX is an index (not a stock) without a recorded chain', () => {
     expect(symbolPicks({indices: LIST}).indices.map(i => [i.symbol, i.recorded])).toEqual([
       ['NIFTY', true], ['BANKNIFTY', true], ['FINNIFTY', true], ['MIDCPNIFTY', true], ['SENSEX', false]]);
-    expect(researchSymbol('SENSEX', LIST)).toMatchObject({symbol: 'SENSEX', kind: 'index', recorded: false, label: 'BSE SENSEX'});
+    // the label is the Charts index name (T-3662: SENSEX now has a chain, so it is one of the Charts indices)
+    expect(researchSymbol('SENSEX', LIST)).toMatchObject({symbol: 'SENSEX', kind: 'index', recorded: false, label: 'SENSEX'});
     expect(researchSymbol('FINNIFTY', LIST)).toMatchObject({kind: 'index', recorded: true});
     expect(researchSymbol('TCS', LIST)).toMatchObject({kind: 'stock', recorded: false});
   });
@@ -75,7 +77,7 @@ describe('the shared index list', () => {
     for (const sym of ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX']) expect(html).toContain(`data-index="${sym}"`);
     expect(html).toMatch(/data-index="SENSEX" data-recorded="no"[^>]*>BSE SENSEX<span[^>]*> · not recorded<\/span>/);
     expect(html).toContain('data-testid="research-not-recorded"');
-    expect(text(html)).toContain(notRecordedLine({label: 'BSE SENSEX'}));
+    expect(text(html)).toContain(notRecordedLine({label: 'SENSEX'}));
     expect(html).not.toContain('data-testid="research-options-detail"');   // no option reads for it
   });
 });

@@ -24,7 +24,7 @@ from pathlib import Path
 
 import yaml
 
-from shared.contracts.kite_names import INDEX_ROOT_ALIASES
+from shared.contracts.kite_names import CHAIN_ROOT_KEYS, INDEX_ROOT_ALIASES
 
 _log = logging.getLogger(__name__)
 
@@ -45,7 +45,7 @@ class IndexTarget:
 
 
 NIFTY = IndexTarget("NIFTY 50", 256265, "NIFTY", "NIFTY_50", "NSE:NIFTY 50")
-ROOT_KEYS = ("option_root", "kite_option_name")   # how an INDEX row names its F&O root (module docstring)
+ROOT_KEYS = CHAIN_ROOT_KEYS   # how an INDEX row names its F&O root (module docstring; the one rule in kite_names)
 SPOT_EXCHANGES = frozenset({"NSE", "BSE"})       # the spot's exchange: NSE indices and BSE's SENSEX / BANKEX
 DEFAULT_ROOTS = ("NIFTY",)
 

@@ -61,7 +61,7 @@ class KiteAndCalls:
 def _data(client) -> InsightData:
     data = InsightData(client)
 
-    async def contracts(root):
+    async def contracts(root, exchange="NFO"):
         rows = [{"expiry": e.isoformat(), "strike": float(k), "instrument_type": side, "lot_size": 75,
                  "tradingsymbol": f"{root}{e:%y%m%d}{k}{side}", "instrument_token": f"{root}-{e}-{k}-{side}"}
                 for e in EXPIRIES for k in range(22000, 26001, 100) for side in ("CE", "PE")]

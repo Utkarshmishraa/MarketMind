@@ -19,7 +19,8 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import shared.session
-from market_data.chain import RECORD_EVERY, InsightData, market_session
+from market_data import record_budget
+from market_data.chain import RECORD_EVERY, STRIKES_EACH_SIDE, InsightData, chain_symbols, market_session
 from market_data.domain.chain_view import kite_time
 from market_data.final_chains import prepare_final_chains
 from market_data.options import IST
@@ -27,7 +28,23 @@ from shared.observability.incidents import IncidentLog
 from shared.observability.sqlite_pool import pooled_connection
 
 log = logging.getLogger(__name__)
-SYMBOLS = tuple(s.strip().upper() for s in os.getenv("INSIGHT_SNAPSHOT_SYMBOLS", "NIFTY,BANKNIFTY,FINNIFTY,MIDCPNIFTY").split(",") if s.strip())
+# T-3662 (owner 16 Nov 2026: every index's option data, no index restricted): by default EVERY index whose chain
+# market-data builds (chain.chain_symbols: instruments.yaml rows naming an F&O root, NSE and BSE); INSIGHT_SNAPSHOT_SYMBOLS
+# (registry data.snapshot_symbols) narrows it on one machine only. The Kite budget is checked each pass (recording_plan).
+SYMBOLS = (tuple(s.strip().upper() for s in os.getenv("INSIGHT_SNAPSHOT_SYMBOLS", "").split(",") if s.strip())
+           or chain_symbols())
+
+
+def recording_plan(symbols: tuple[str, ...]) -> record_budget.RecordPlan:
+    """T-3662: the recorder's Kite budget for ``symbols`` against kite_limits.yaml's targets (kite_limiter.interval,
+    with any machine override), in Kite /quote batches of kite.QUOTE_BATCH; rotates instead of dropping when the full
+    set does not fit (record_budget)."""
+    import kite_limiter
+    from market_data.kite import QUOTE_BATCH
+    from shared.contracts.kite_names import INDEX_SPOT_NAMES
+    return record_budget.plan(tuple(symbols), 1.0 / kite_limiter.interval("quote"),
+                              1.0 / kite_limiter.interval("historical"), QUOTE_BATCH, STRIKES_EACH_SIDE,
+                              index_list=len(INDEX_SPOT_NAMES))
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS chain_snapshots (
@@ -668,6 +685,7 @@ class Recorder:
         self._tail_checked: date | None = None      # T-2494: the session whose close-time tail was already labelled
         self._next_expiry: dict[str, str | None] = {}   # symbol -> the next expiry the last pass recorded (5 Nov)
         self._final_chains: datetime | None = None   # T-3268: the settled instant whose final chains are built
+        self.plan: dict | None = None                 # T-3662: the last pass's Kite budget plan (record_budget.summary)
 
     def _missed(self, minute: datetime, reason: str) -> None:
         stamp = minute.isoformat()
@@ -787,11 +805,21 @@ class Recorder:
         # separate Kite /quote calls (about 16 a minute through the 0.8/s quote budget: ~20 s of it every minute, the
         # readers' quotes queued behind them). Built together, their quote reads meet in the shared T-1716 batches
         # (kite.quote): the same quotes in ~4 calls. The index list joins the same batch. Saves stay in symbol order.
-        built = await asyncio.gather(*(chains_of(s) for s in SYMBOLS), self.data.indices(), return_exceptions=True)
+        # T-3662: every recorded index inside the recorder's share of the Kite quote target; a set that does not fit
+        # rotates (each index every plan.rotation_minutes minutes), said once in the log and in self.plan, never dropped.
+        plan = recording_plan(SYMBOLS)
+        summary = plan.summary()
+        if not plan.fits and summary != self.plan:
+            log.warning("snapshot recorder rotates: %s indices need %s Kite quote calls a minute, %s allowed",
+                        len(plan.symbols), plan.full_calls_per_minute, summary["allowed_per_minute"],
+                        extra={"log_event": "insight_snapshot_rotation", "log_fields": summary})
+        self.plan = summary
+        symbols = plan.for_minute(minute)
+        built = await asyncio.gather(*(chains_of(s) for s in symbols), self.data.indices(), return_exceptions=True)
         for result in built:
             if isinstance(result, BaseException) and not isinstance(result, Exception):
                 raise result                        # cancelled: the pass stops as before
-        for symbol, chains in zip(SYMBOLS, built):
+        for symbol, chains in zip(symbols, built):
             try:
                 if isinstance(chains, Exception):
                     raise chains
@@ -806,7 +834,7 @@ class Recorder:
                 detail = str(exc).replace('"', "'")[:120]
                 self._incident.failed(symbol, type(exc).__name__, detail=f'"{detail}"', next_try_s=60)
                 failed += 1
-        if SYMBOLS and failed == len(SYMBOLS):
+        if symbols and failed == len(symbols):
             self._missed(minute, GAP_CHAINS_FAILED)
             await asyncio.to_thread(self.store.record_gaps, [minute], GAP_CHAINS_FAILED)
         try:

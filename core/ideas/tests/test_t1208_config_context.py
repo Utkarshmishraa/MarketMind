@@ -74,14 +74,15 @@ def test_a_missing_file_is_null_and_named(tmp_path: Path):
 
 def test_indices_are_the_instruments_index_rows_with_their_recorded_state():
     """Owner 16 Nov 2026: the Option chain page offers every index the app follows (instruments.yaml segment INDEX rows,
-    in file order); ``recorded`` is the chain builder's rule (an option_root). Fails on the old payload: no indices."""
+    in file order); ``recorded`` is the chain builder's rule (kite_names.chain_root, T-3662: every index row naming an F&O
+    root, so SENSEX on BFO too). Fails on the old payload: no indices."""
     body = cc.build_context(today=DAY, loaded_at="t")
     rows = [r for r in _cfg("instruments.yaml")["instruments"] if str(r.get("segment")).upper() == "INDEX"]
     assert [i["symbol"] for i in body["indices"]] == [r["instrument_id"] for r in rows]
     assert {"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX"} <= {i["symbol"] for i in body["indices"]}
     by = {i["symbol"]: i for i in body["indices"]}
-    assert all(by[r["instrument_id"]]["recorded"] is bool(r.get("option_root")) for r in rows)
-    assert by["SENSEX"] == {"symbol": "SENSEX", "label": "BSE SENSEX", "exchange": "BSE", "recorded": False}
+    assert all(by[r["instrument_id"]]["recorded"] is True for r in rows)
+    assert by["SENSEX"] == {"symbol": "SENSEX", "label": "BSE SENSEX", "exchange": "BSE", "recorded": True}
 
 
 def test_indices_unreadable_is_null():

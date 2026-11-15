@@ -10,7 +10,7 @@ import {INDEX_DATA as LIST} from './index-list.js';
 /** Every recorded index, in kite_names order: {symbol (F&O root), spot (Kite spot name), exchange, label, chain}. */
 export const INDEX_LIST = Object.freeze(LIST.indices.map(i => Object.freeze({...i})));
 export const INDEX_ROOTS = Object.freeze(INDEX_LIST.map(i => i.symbol));
-/** The indices whose option chain market-data serves (instruments.yaml option_root): the Option chain's pickers. */
+/** The indices whose option chain market-data serves (instruments.yaml rows naming an F&O root, T-3662): the pickers. */
 export const CHAIN_INDEX_LIST = Object.freeze(INDEX_LIST.filter(i => i.chain));
 export const NOT_RECORDED = 'not recorded';
 

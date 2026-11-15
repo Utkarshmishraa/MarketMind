@@ -36,35 +36,35 @@ export const INDEX_DATA = deepFreeze({
    "spot": "NIFTY NEXT 50",
    "exchange": "NSE",
    "label": "NIFTY Next 50",
-   "chain": false
+   "chain": true
   },
   {
    "symbol": "SENSEX",
    "spot": "SENSEX",
    "exchange": "BSE",
    "label": "SENSEX",
-   "chain": false
+   "chain": true
   },
   {
    "symbol": "BANKEX",
    "spot": "BANKEX",
    "exchange": "BSE",
    "label": "BANKEX",
-   "chain": false
+   "chain": true
   },
   {
    "symbol": "NIFTYFPI",
    "spot": "NIFTY FPI 150",
    "exchange": "NSE",
    "label": "NIFTY FPI 150",
-   "chain": false
+   "chain": true
   },
   {
    "symbol": "SENSEX50",
    "spot": "SNSX50",
    "exchange": "BSE",
    "label": "SENSEX 50",
-   "chain": false
+   "chain": true
   }
  ],
  "aliases": {

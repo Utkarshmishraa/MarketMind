@@ -3408,19 +3408,31 @@
    "symbol": "SENSEX",
    "label": "BSE SENSEX",
    "exchange": "BSE",
-   "recorded": false
+   "recorded": true
   },
   {
    "symbol": "BANKEX",
    "label": "BSE BANKEX",
    "exchange": "BSE",
-   "recorded": false
+   "recorded": true
   },
   {
    "symbol": "NIFTYNXT50",
    "label": "NIFTY NEXT 50",
    "exchange": "NSE",
-   "recorded": false
+   "recorded": true
+  },
+  {
+   "symbol": "NIFTYFPI",
+   "label": "NIFTY FPI 150",
+   "exchange": "NSE",
+   "recorded": true
+  },
+  {
+   "symbol": "SENSEX50",
+   "label": "BSE SENSEX 50",
+   "exchange": "BSE",
+   "recorded": true
   }
  ],
  "insight": {
