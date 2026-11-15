@@ -7,6 +7,7 @@
 // your legs. There is no order control here: nothing on this card places, modifies or cancels an order.
 import styles from './Strategies.module.css';
 import PayoffChart from './PayoffChart';
+import {RecoveryBody} from './RecoveryCard';   // owner 15 Nov 2026: chance to recover by expiry
 import {breakevenWords, chargesWords, closedGreeksWords, greekRows, inputLabels, legFacts, marginWords, netWords, movePct, pnlWords, points, moneyOrWord, stressTable,
   whyUnknown} from './strategy-words';
 
@@ -113,6 +114,7 @@ export function StrategyBody({strategy, kind = 'confirmed', onConfirm = null, on
     <p className={styles.head}>Payoff at expiry</p>
     <PayoffChart curve={math.curve} breakevens={exact ? payoff.breakevens : []} spot={closed ? null : math.mark?.underlying?.price ?? null} />
     <Stress stress={math.stress} math={math} />
+    {kind !== 'suggestion' ? <RecoveryBody recovery={math.recovery} name={strategy?.underlying} /> : null}
     <Ahead forward={strategy?.forward} />
     <EventRisk risk={math.event_risk} />
     {onConfirm || onDissolve ? <div className={styles.actions}>

@@ -149,6 +149,28 @@ def bs_vega(spot: float, strike: float, years: float, vol: float, rate: float) -
     return spot * _pdf(d1) * math.sqrt(years)
 
 
+def prob_finish_above(spot: float, level: float, years: float, vol: float, rate: float,
+                      div_yield: float = 0.0) -> float:
+    """Risk-neutral lognormal probability that the underlying settles above ``level`` at expiry: N(d2) of
+    Black-Scholes-Merton (forward drift r - q) at the volatility ``vol``. MARKET-IMPLIED odds, not a forecast. An
+    expired contract (or vol 0): 1 when the spot is above the level, else 0 (owner 15 Nov 2026: recovery card)."""
+    if years <= 0 or vol <= 0:
+        return 1.0 if spot > level else 0.0
+    _, d2 = _d1_d2(spot * math.exp(-div_yield * years), level, years, vol, rate)
+    return norm_cdf(d2)
+
+
+def prob_touch(spot: float, level: float, years: float, vol: float) -> float:
+    """The standard barrier approximation of the odds that the underlying touches ``level`` before expiry: the
+    reflection principle with no drift, 2 N(-|ln(level / spot)| / (vol sqrt(T))), at most 1. APPROXIMATE,
+    market-implied, not a forecast. Already at the level: 1; expired: 0 (owner 15 Nov 2026: recovery card)."""
+    if spot == level:
+        return 1.0
+    if years <= 0 or vol <= 0:
+        return 0.0
+    return min(1.0, 2.0 * norm_cdf(-abs(math.log(level / spot)) / (vol * math.sqrt(years))))
+
+
 IV_BAND = (0.01, 3.0)   # the default solver band (a fraction: 1 % to 300 %)
 
 
