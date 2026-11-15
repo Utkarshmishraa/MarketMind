@@ -14,21 +14,23 @@ import DayLog from './DayLog';
 import {PageLayout, Chip} from '@/components/ui';
 import {useLogs, LOGS_POLL_MS} from '@/hooks/useLogs';
 import {istClock} from '@/lib/ist-format.js';
-import {LEVEL_CHOICES, WINDOWS, countRows, customReady, levelTone, levelWord, logKpis, rowFacts, rowText, rowTime,
+import {LEVEL_CHOICES, WINDOWS, countRows, customReady, foldRepeats, levelTone, levelWord, logKpis, repeatWords, rowFacts, rowText, rowTime,
   serviceWord} from './logs-model.js';
 import styles from './Logs.module.css';
 
 const SEARCH_WAIT_MS = 400;
 
-export function LogRow({row, now}) {
+export function LogRow({row, now, group = null}) {
   const {facts, fields, traceback} = rowFacts(row);
-  return <li className={styles.row} data-testid="log-row" data-level={row.level} data-service={row.service}>
+  const repeat = repeatWords(group, now);
+  return <li className={styles.row} data-testid="log-row" data-level={row.level} data-service={row.service} data-count={group?.count || 1}>
     <details>
       <summary className={styles.summary}>
         <span className={styles.time}>{rowTime(row.at, now)}</span>
         <Chip tone={levelTone(row.level)}>{levelWord(row.level)}</Chip>
         <span className={styles.service}>{serviceWord(row.service)}</span>
         <span className={styles.text}>{rowText(row)}</span>
+        {repeat ? <span className={styles.time} data-testid="log-row-repeat">{repeat}</span> : null}
       </summary>
       <div className={styles.detail} data-testid="log-row-detail">
         <dl className={styles.facts}>
@@ -40,9 +42,10 @@ export function LogRow({row, now}) {
   </li>;
 }
 
-function LogList({rows, empty, now, testId}) {
+/** T-3640: identical consecutive lines show as one row with their count and time span (foldRepeats). */
+export function LogList({rows, empty, now, testId}) {
   if (!rows.length) return <p className={styles.empty} data-testid={`${testId}-empty`}>{empty}</p>;
-  return <ul className={styles.list} data-testid={testId}>{rows.map((r, i) => <LogRow key={`${r.id}-${i}`} row={r} now={now} />)}</ul>;
+  return <ul className={styles.list} data-testid={testId}>{foldRepeats(rows).map((g, i) => <LogRow key={`${g.row.id}-${i}`} row={g.row} group={g} now={now} />)}</ul>;
 }
 
 export default function LogsPage() {
@@ -111,14 +114,16 @@ export default function LogsPage() {
             onClick={() => setService(service === s.service ? '' : s.service)} title="Show only this service">{s.name}</button></td>
           <td>{s.errors}</td><td>{s.warnings}</td><td>{s.info}</td></tr>)}</tbody>
       </table> : <p className={styles.empty}>Nothing logged in this window.</p>},
-    {id: 'lines', title: 'All lines, newest first', urgency: 'info', w: 2, count: body.matched ?? items.length,
+    // T-3477: every container's full docker log, a day at a time (the host watchdog's copy, 14 days). T-3640 (owner 15 Nov
+    // 2026: the long line list beside an empty right half): the whole day (two columns) comes before the line list (one),
+    // so the long list stacks in its own column and the masonry fills the rest
+    {id: 'whole-day', title: 'Whole day', urgency: 'info', w: 2, body: <DayLog />},
+    {id: 'lines', title: 'All lines, newest first', urgency: 'info', count: body.matched ?? items.length,
       body: <>
         <LogList rows={items} now={now} testId="logs-lines" empty="No line matches these filters in this window." />
         {body.matched > items.length ? <p className={styles.more}>{body.matched - items.length} older lines not shown: narrow the window or search.</p> : null}
         {body.truncated ? <p className={styles.more}>This window is busy: only its newest lines were read.</p> : null}
       </>},
-    // T-3477: every container's full docker log, a day at a time (the host watchdog's copy, 14 days)
-    {id: 'whole-day', title: 'Whole day', urgency: 'info', w: 2, body: <DayLog />},
     {id: 'not-here', title: 'Not collected here', urgency: 'info', count: (body.not_collected || []).length,
       body: <ul className={styles.notes} data-testid="logs-not-collected">
         {(body.not_collected || []).map((n) => <li key={n.service + n.why}><b>{serviceWord(n.service)}</b>: {n.why}</li>)}
