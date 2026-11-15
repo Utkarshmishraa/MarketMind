@@ -70,6 +70,27 @@ def bootstrap(ps: list[float], ys: list[bool], days: list[str], seed: int = SEED
     return {"accuracy_90": q(acc), "balanced_accuracy_90": q(bal), "brier_90": q(bri)}
 
 
+def paired(pa: list[float], pb: list[float], ys: list[bool], days: list[str], seed: int = SEED, rounds: int = BOOT) -> dict[str, Any]:
+    """A minus B on the same items, whole sessions resampled together (date-clustered paired bootstrap): accuracy, balanced
+    accuracy and Brier differences with their 90 % intervals. Brier below 0 = A better."""
+    by: dict[str, list[int]] = {}
+    for i, d in enumerate(days):
+        by.setdefault(d, []).append(i)
+    keys = sorted(by)
+    rng = random.Random(seed)
+    diffs: dict[str, list[float]] = {"accuracy": [], "balanced_accuracy": [], "brier": []}
+    for _ in range(rounds):
+        idx = [i for _ in keys for i in by[rng.choice(keys)]]
+        ma, mb = _core([pa[i] for i in idx], [ys[i] for i in idx]), _core([pb[i] for i in idx], [ys[i] for i in idx])
+        for k in diffs:
+            if ma[k] is not None and mb[k] is not None:
+                diffs[k].append(ma[k] - mb[k])
+    a, b = _core(pa, ys), _core(pb, ys)
+    q = lambda v: [round(sorted(v)[int(0.05 * len(v))], 4), round(sorted(v)[int(0.95 * len(v)) - 1], 4)] if v else None  # noqa: E731
+    return {k: {"diff": round(a[k] - b[k], 4) if a[k] is not None and b[k] is not None else None, "diff_90": q(v)}
+            for k, v in diffs.items()}
+
+
 def card(ps: list[float], ys: list[bool], days: list[str]) -> dict[str, Any]:
     if not ys:
         return {"n": 0}

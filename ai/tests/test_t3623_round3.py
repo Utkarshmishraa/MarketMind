@@ -117,3 +117,34 @@ def test_progress_writes_words_and_raw_numbers_apart(tmp_path):
     p.raw({"step": 470, "loss": 0.1})
     assert "Track A explainer: finished" in (tmp_path / "progress.txt").read_text()
     assert json.loads((tmp_path / "debug.log").read_text()) == {"step": 470, "loss": 0.1}
+
+
+def test_track_b_holds_one_label_definition():
+    trade_item = _item(True)
+    touch = {**_item(True), "id": "touch-1", "setup": round3_data.PULLBACK}
+    kept = round3_data.one_label({"train": [trade_item, touch], "panel": [touch]}, round3_data.TRADE_LABEL)
+    assert [i["id"] for i in kept["train"]] == [trade_item["id"]] and kept["panel"] == []
+    try:
+        round3_data.one_label({"train": [touch]}, round3_data.TRADE_LABEL)
+    except ValueError as exc:
+        assert "one label definition" in str(exc)
+    else:
+        raise AssertionError("a set with no row of its label must be refused")
+
+
+def test_paired_bootstrap_against_the_numeric_reader():
+    ys = [True, False] * 10
+    days = [f"d{i // 2}" for i in range(20)]
+    good = [0.9 if y else 0.1 for y in ys]
+    d = round3_metrics.paired(good, [0.5] * 20, ys, days)
+    assert d["brier"]["diff"] < 0 and d["brier"]["diff_90"][1] < 0   # A better on every resample
+    assert d["accuracy"]["diff"] == 0.5
+
+
+def test_a_run_stops_after_two_checks_without_a_gain():
+    from aiad.intelligence import round3_train
+    ck = lambda step, brier: {"step": step, "panel": {"overall": {"model": {"brier": brier, "balanced_accuracy": 0.6}}}}  # noqa: E731
+    assert not round3_train.stalled([ck(50, 0.3), ck(100, 0.25)], 2)
+    assert not round3_train.stalled([ck(50, 0.3), ck(100, 0.31), ck(200, 0.29)], 2)
+    assert round3_train.stalled([ck(50, 0.25), ck(100, 0.26), ck(200, 0.27)], 2)
+    assert round3_train.CHECKPOINTS == (50, 100, 200, 350, 470)

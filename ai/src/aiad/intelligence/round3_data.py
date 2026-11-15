@@ -27,6 +27,14 @@ from aiad.intelligence import explainer_check, pullback, pullback_prompts, pullb
 
 PULLBACK = "pullback20_touch"
 LABEL_TOKENS = {True: "H", False: "F"}
+# Owner review 15 Nov night: ONE label definition per classifier training set, never mixed. A backtest trade's label is the
+# sign of its net after costs; a 20 EMA touch's is whether the line held the day. Track B trains on one of them only.
+LABEL_OF = {PULLBACK: "line_held_day"}
+TRADE_LABEL = "net_after_costs_above_zero"
+
+
+def label_definition(setup: str) -> str:
+    return LABEL_OF.get(setup, TRADE_LABEL)
 MAX_TOKENS_A = 260
 INSTRUCTIONS_A = (
     "A trade setup or a touch of the 20 EMA has just happened. The numeric reader has already made the call: the verdict fact. "
@@ -133,7 +141,18 @@ def _write(path: Path, rows: list[dict[str, Any]]) -> None:
     path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
 
 
-def export(track: str, lessons_path: Path, pool_path: Path, panel_dir: Path, out: Path) -> dict[str, Any]:
+def one_label(sets: dict[str, list[dict[str, Any]]], label: str) -> dict[str, list[dict[str, Any]]]:
+    """Every set kept to the items of one label definition; refused if any other definition is left in."""
+    kept = {k: [i for i in v if label_definition(i["setup"]) == label] for k, v in sets.items()}
+    mixed = {label_definition(i["setup"]) for v in kept.values() for i in v} - {label}
+    if mixed or not kept.get("train"):
+        raise ValueError(f"a Track B set must hold one label definition ({label}); found {sorted(mixed) or 'no train rows'}")
+    return kept
+
+
+def export(track: str, lessons_path: Path, pool_path: Path, panel_dir: Path, out: Path, label: str | None = None) -> dict[str, Any]:
+    if track == "B" and not label:
+        raise ValueError("Track B needs --label: one label definition per training set")
     if out.exists():
         raise FileExistsError(f"{out} exists")
     lessons, pool = setup_lessons.read(lessons_path), setup_lessons.read(pool_path)
@@ -145,6 +164,8 @@ def export(track: str, lessons_path: Path, pool_path: Path, panel_dir: Path, out
     sets = {"train": items(lessons, [r for r in lessons if r["split"] == "train"], pullback_testset.items("train")),
             "panel": pick([r["id"] for r in panel]),
             "audit": pick(sorted(audit_ids))}
+    if track == "B":
+        sets = one_label(sets, label)
     group = {r["id"]: r["group"] for r in panel}
     out.mkdir(parents=True)
     counts = {}
@@ -159,20 +180,23 @@ def export(track: str, lessons_path: Path, pool_path: Path, panel_dir: Path, out
         counts[name] = len(written)
     m = {"track": track, "label": "AI round 3 (T-3623)", "rows": counts, "lessons": setup_lessons.fingerprint(lessons),
          "pullback_testset": pullback_testset.testset_sha(), "pullback_prompt_sha": pullback_prompts.prompt_sha(pullback_prompts.FIRST),
-         "outcome_in_input": False, "outcome_in_target": track == "B", "locked_written": False}
+         "outcome_in_input": False, "outcome_in_target": track == "B", "locked_written": False,
+         "label_definition": label if track == "B" else None,
+         "setups": {name: sorted({i["setup"] for i in rows}) for name, rows in sets.items()}}
     (out / "data_manifest.json").write_text(json.dumps(m, indent=1), encoding="utf-8")
     return m
 
 
-def export_locked(lessons_path: Path, out: Path) -> dict[str, Any]:
+def export_locked(lessons_path: Path, out: Path, label: str) -> dict[str, Any]:
     """Track B's locked 2024 split, written ONCE beside a mark (the frozen winner's single read)."""
     mark = out / "locked_read.json"
     if mark.exists():
         raise FileExistsError("the locked split was already written once")
     lessons = setup_lessons.read(lessons_path)
-    rows = items(lessons, [r for r in lessons if r["split"] == "held_back"], pullback_testset.items("held_back"))
+    rows = one_label({"train": items(lessons, [r for r in lessons if r["split"] == "held_back"],
+                                     pullback_testset.items("held_back"))}, label)["train"]
     _write(out / "locked.jsonl", [row_of("B", i, False) for i in rows])
-    info = {"rows": len(rows), "written_once": True}
+    info = {"rows": len(rows), "written_once": True, "label_definition": label}
     mark.write_text(json.dumps(info), encoding="utf-8")
     return info
 
@@ -186,11 +210,14 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("--pool", type=Path, required=True)
     e.add_argument("--panel", type=Path, required=True)
     e.add_argument("--out", type=Path, required=True)
+    e.add_argument("--label", choices=[TRADE_LABEL, "line_held_day"], help="Track B: the one label definition of the set")
     lk = sub.add_parser("export-locked")
     lk.add_argument("--lessons", type=Path, required=True)
     lk.add_argument("--out", type=Path, required=True)
+    lk.add_argument("--label", choices=[TRADE_LABEL, "line_held_day"], required=True)
     a = p.parse_args(argv)
-    result = export(a.track, a.lessons, a.pool, a.panel, a.out) if a.cmd == "export" else export_locked(a.lessons, a.out)
+    result = (export(a.track, a.lessons, a.pool, a.panel, a.out, a.label) if a.cmd == "export"
+              else export_locked(a.lessons, a.out, a.label))
     print(json.dumps(result, indent=1))
     return 0
 

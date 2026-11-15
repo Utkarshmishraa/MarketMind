@@ -35,7 +35,7 @@ import train_words  # noqa: E402
 TARGETS = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
 THINK_OFF = "<think>\n\n</think>\n\n"
 NO_THINK = " /no_think"
-CHECKPOINTS = (25, 50, 100, 200, 400)
+CHECKPOINTS = (50, 100, 200, 350, 470)   # owner review 15 Nov night
 END = "<|im_end|>\n"
 
 
@@ -109,6 +109,29 @@ def score(rows: list[dict[str, Any]], ps: dict[str, float]) -> dict[str, Any]:
     return round3_metrics.table(rows, readers)
 
 
+def score_parts(rows: list[dict[str, Any]], ps: dict[str, float]) -> dict[str, Any]:
+    """The panel over-samples hard cases: the natural-mix estimate (its representative group) apart from the hard groups,
+    and the date-clustered paired bootstrap of the model against the numeric reader."""
+    out: dict[str, Any] = {"all": score(rows, ps)}
+    for name, keep in (("natural_mix", lambda r: r.get("group") == "representative"),
+                       ("hard", lambda r: r.get("group") not in (None, "representative"))):
+        part = [r for r in rows if keep(r)]
+        if part:
+            out[name] = score(part, ps)["overall"]
+    out["vs_numeric"] = round3_metrics.paired([ps[r["id"]] for r in rows], [float(r["numeric_p"]) for r in rows],
+                                              [bool(r["positive"]) for r in rows], [r["date"] for r in rows])
+    return out
+
+
+def stalled(checkpoints: list[dict[str, Any]], patience: int) -> bool:
+    """True after ``patience`` evaluations in a row with no gain on the best so far (outcome metrics, never the loss)."""
+    keys = [round3_metrics.rank_key(c["panel"]["overall"]["model"]) for c in checkpoints if c["step"] and "panel" in c]
+    if not patience or len(keys) <= patience:
+        return False
+    best_before = min(keys[:-patience])
+    return all(k >= best_before for k in keys[-patience:])
+
+
 def run(a: argparse.Namespace) -> dict[str, Any]:
     import bitsandbytes as bnb
     import torch
@@ -145,20 +168,20 @@ def run(a: argparse.Namespace) -> dict[str, Any]:
     model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
     model.enable_input_require_grads()
     model.config.use_cache = False
-    model = get_peft_model(model, LoraConfig(r=a.r, lora_alpha=2 * a.r, lora_dropout=0.05, target_modules=TARGETS, bias="none",
+    model = get_peft_model(model, LoraConfig(r=a.r, lora_alpha=a.alpha or 2 * a.r, lora_dropout=0.05, target_modules=TARGETS, bias="none",
                                              task_type="CAUSAL_LM"))
     params = [p for p in model.parameters() if p.requires_grad]
     opt = bnb.optim.PagedAdamW8bit(params, lr=a.lr, weight_decay=0.0)
     order = list(range(len(enc)))
     random.Random(a.seed).shuffle(order)
-    total = max(1, int(len(order) * a.epochs) // a.accum)
+    total = a.max_steps or max(1, int(len(order) * a.epochs) // a.accum)
     checkpoints = sorted({s for s in CHECKPOINTS if s < total} | {total})
     results: dict[str, Any] = {"run": a.name, "track": a.track, "label": "AI round 3 (T-3623), EXPERIMENTAL, not in production use",
                                "created_utc": datetime.now(timezone.utc).isoformat(), "base_model": "Qwen/Qwen3-8B",
                                "base_revision": a.revision,
-                               "settings": {"r": a.r, "alpha": 2 * a.r, "lr": a.lr, "epochs": a.epochs, "grad_accum": a.accum,
+                               "settings": {"r": a.r, "alpha": a.alpha or 2 * a.r, "lr": a.lr, "epochs": a.epochs, "grad_accum": a.accum,
                                             "verdict_weight": a.verdict_weight, "hold_weight": a.hold_weight, "warmup": a.warmup,
-                                            "seed": a.seed, "method": "QLoRA nf4, answer tokens only, thinking off"},
+                                            "seed": a.seed, "max_steps": a.max_steps, "patience": a.patience, "method": "QLoRA nf4, answer tokens only, thinking off"},
                                "data": json.loads((data / "data_manifest.json").read_text()), "steps_total": total,
                                "checkpoints": [], "loss": [], "stopped_for_clock": False}
     started = time.monotonic()
@@ -170,11 +193,14 @@ def run(a: argparse.Namespace) -> dict[str, Any]:
         if a.track == "B":
             ps = p_hold(model, tok, panel, labels, a.batch)
             (out / f"panel.step-{step}.jsonl").write_text("".join(json.dumps({"id": k, "p_hold": v}) + "\n" for k, v in ps.items()))
-            entry["panel"] = score(panel, ps)
+            parts = score_parts(panel, ps)
+            entry["panel"] = parts.pop("all")
+            entry["panel_parts"] = parts
             if step in a.audit_steps:
                 pa = p_hold(model, tok, audit, labels, a.batch)
                 (out / f"audit.step-{step}.jsonl").write_text("".join(json.dumps({"id": k, "p_hold": v}) + "\n" for k, v in pa.items()))
                 entry["audit"] = score(audit, pa)
+                entry["audit_vs_numeric"] = score_parts(audit, pa)["vs_numeric"]
             o = entry["panel"]["overall"]["model"]
             say.line(f"practice check at step {step}: right {o['right']} of {o['n']} ({round(100 * o['accuracy'])} %), "
                      f"balanced {round(100 * (o['balanced_accuracy'] or 0))} %, Brier {o['brier']:.3f} "
@@ -222,6 +248,10 @@ def run(a: argparse.Namespace) -> dict[str, Any]:
             say.raw({**point, "lr": lr_at(step, total, a.warmup, a.lr), "vram_peak_gib": round(torch.cuda.max_memory_allocated() / 2**30, 2)})
         if step in checkpoints:
             checkpoint(step)
+            if a.track == "B" and stalled(results["checkpoints"], a.patience):
+                results["stopped_no_gain"] = step
+                say.line(f"stopped at step {step}: {a.patience} practice checks in a row without a gain")
+                break
         if stop_before and datetime.now(timezone.utc) >= stop_before:
             results["stopped_for_clock"] = True
             if step not in checkpoints:
@@ -257,6 +287,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--r", type=int, default=16)
     p.add_argument("--lr", type=float, default=2e-4)
     p.add_argument("--epochs", type=float, default=1.0)
+    p.add_argument("--max-steps", type=int, default=0, help="optimizer steps (overrides --epochs)")
+    p.add_argument("--patience", type=int, default=2, help="Track B: stop after this many checks in a row without a gain")
+    p.add_argument("--alpha", type=int, default=0, help="LoRA alpha (0 = 2 x r)")
     p.add_argument("--accum", type=int, default=4)
     p.add_argument("--warmup", type=int, default=20)
     p.add_argument("--verdict-weight", type=float, default=1.0)

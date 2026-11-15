@@ -90,8 +90,10 @@ def main(argv: list[str] | None = None) -> int:
     labels = round3_train.label_ids(tok)
     ps = round3_train.p_hold(model, tok, rows, labels, a.batch)
     a.out.with_suffix(".jsonl").write_text("".join(json.dumps({"id": k, "p_hold": v}) + "\n" for k, v in ps.items()))
-    table = round3_train.score(rows, ps)
-    a.out.with_suffix(".json").write_text(json.dumps({"name": a.name, "adapter": a.adapter, "rows": len(rows), "table": table}, indent=1))
+    parts = round3_train.score_parts(rows, ps)
+    table = parts.pop("all")
+    a.out.with_suffix(".json").write_text(json.dumps({"name": a.name, "adapter": a.adapter, "rows": len(rows), "table": table,
+                                                      **parts}, indent=1))
     o = table["overall"]["model"]
     say.line(f"right {o['right']} of {o['n']} ({round(100 * o['accuracy'])} %), balanced {round(100 * (o['balanced_accuracy'] or 0))} %, "
              f"Brier {o['brier']:.3f}")
