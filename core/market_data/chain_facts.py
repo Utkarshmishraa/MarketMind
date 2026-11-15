@@ -183,13 +183,11 @@ def main(argv: list[str] | None = None) -> int:
     if work.exists():
         print(f"CONFIG: {work} exists: pass a new file", file=sys.stderr)
         return 2
-    conn = sqlite3.connect(work)
-    try:
+    from shared.observability.sqlite_pool import pooled_connection
+    with pooled_connection(work) as conn:
         n = load_archive([p for p in Path(args.archive).iterdir() if p.is_dir()], conn)
         alerts = [json.loads(x) for x in Path(args.alerts).read_text(encoding="utf-8").splitlines() if x.strip()]
         rows = backfill(alerts, conn)
-    finally:
-        conn.close()
     Path(args.out).write_text("".join(json.dumps(r, sort_keys=True) + "\n" for r in rows), encoding="utf-8")
     known = sum(r["market_chain"]["status"] == "OK" for r in rows)
     print(f"chain facts: {n} snapshots loaded, {len(rows)} alerts, market chain known for {known}", flush=True)

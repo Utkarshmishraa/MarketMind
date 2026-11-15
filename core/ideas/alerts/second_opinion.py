@@ -378,11 +378,6 @@ def training_rows(conn: sqlite3.Connection) -> list[dict]:
 
 # ── the backfill: alerts already held, facts stored before each alert's time (a read-only copy of the store) ──
 
-def _ro(path: str) -> sqlite3.Connection:
-    """A read-only open of a COPY of the store (never the live file: the backfill reads what was held then)."""
-    return sqlite3.connect(f"file:{Path(path).as_posix()}?mode=ro&immutable=1", uri=True)
-
-
 def backfill_alerts(conn: sqlite3.Connection) -> list[dict]:
     """The held LIVE idea alerts with a closed outcome: {key, idea_id, session, at, symbol, is_index, side, direction,
     family, outcome}. T = the idea alert's first firing (alerts.first_fired_at), else the engine's entry detection."""
@@ -487,11 +482,9 @@ def main(argv: list[str] | None = None) -> int:
     i.add_argument("--db", default=None)
     args = parser.parse_args(argv)
     if args.cmd == "alerts":
-        conn = _ro(args.db)
-        try:
+        from shared.observability.sqlite_pool import pooled_connection
+        with pooled_connection(args.db) as conn:   # a COPY of the store (never the live file): read only here
             rows = backfill_alerts(conn)
-        finally:
-            conn.close()
         _write_jsonl(args.out, rows)
         print(f"alerts with an outcome: {len(rows)}", flush=True)
         return 0
