@@ -178,6 +178,12 @@ def test_the_desk_watch_band_lists_the_provisional_picks_and_then_the_changes(tm
     live = twr.live_view({"row": today, "bars": {}, "provisional": {"body": body}}, None, {}, datetime(2026, 11, 12, 15, 11, tzinfo=IST))
     assert live["session_today"] is True and live["next"]["title"] == "Provisional · for tomorrow · built 15:10"
     rows = desk_view._watch({"levels": {}, "live": live})
+    # T-3660 (owner 16 Nov 2026): every recorded index has its row first, in kite_names order, "not recorded" with no levels
+    from shared.contracts.kite_names import INDEX_SPOT_NAMES
+    levels = [r for r in rows if r.get("kind") == "level"]
+    assert [r["key"] for r in levels] == [f"level:{root}" for root in INDEX_SPOT_NAMES] == [r["key"] for r in rows[:len(levels)]]
+    assert all(r["status"] == desk_view.NOT_RECORDED and r["numbers"] == [] for r in levels)
+    rows = rows[len(levels):]
     assert [r["key"] for r in rows] == ["pick:OLD", "next:MOVER", "next:SQUEEZE"], "today's pick keeps its row"
     mover = rows[1]
     assert mover["status"] == "Provisional · for tomorrow · built 15:10" and mover["band"] == "watch"

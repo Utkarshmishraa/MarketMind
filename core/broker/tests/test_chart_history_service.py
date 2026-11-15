@@ -610,18 +610,26 @@ def test_t911_every_index_resolves_through_the_one_name_map(tmp_path, symbol, to
 
 
 def test_t911_chart_picker_indices_are_all_known_to_the_one_map():
-    """Every index the chart picker offers (INDEX_SYMBOLS) resolves to a spot name.
+    """Every index the chart picker offers resolves to the spot name and exchange the one list gives it.
 
-    T-1697 moved the list from chart/model.js (which re-exports it) to chart/quick-contract.js so first views stop
-    loading the whole chart model; the test reads the file that defines it.
+    T-3660 moved the picker's list (chart/quick-contract.js INDEX_SYMBOLS = INDEX_ROOTS) to lib/indices.js, which reads
+    the generated lib/index-list.js (from kite_names.py); the test reads that generated file, so every one of the 9
+    indices (NIFTYNXT50, BANKEX, NIFTYFPI, SENSEX50 included) must resolve through the broker's chart map.
     """
+    import json
     import re
-    model = (Path(__file__).resolve().parents[2] / "web" / "components" / "chart" / "quick-contract.js").read_text(encoding="utf-8")
-    offered = re.findall(r"'([A-Z0-9]+)'", re.search(r"INDEX_SYMBOLS\s*=\s*\[([^\]]*)\]", model).group(1))
-    assert "MIDCPNIFTY" in offered
-    for symbol in offered:
-        spot, exchange = svc.index_instrument(symbol)
-        assert any(r["tradingsymbol"] == spot for r in INDEX_DUMPS[exchange].values()), symbol
+    text = (Path(__file__).resolve().parents[2] / "web" / "lib" / "index-list.js").read_text(encoding="utf-8")
+    offered = json.loads(re.search(r"deepFreeze\((\{.*\})\);", text, re.S).group(1))["indices"]
+    roots = [i["symbol"] for i in offered]
+    assert {"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX", "BANKEX", "SENSEX50"} <= set(roots)
+    assert len(roots) == len(set(roots)) == len(svc._kite_names.INDEX_SPOT_NAMES)
+    for index in offered:
+        assert svc.index_instrument(index["symbol"]) == (index["spot"], index["exchange"]), index["symbol"]
+        assert svc.index_instrument(f'{index["exchange"]}:{index["spot"]}') == (index["spot"], index["exchange"])
+    for exchange, rows in INDEX_DUMPS.items():   # the fixture dump's index rows use the one list's spot names
+        for row in rows.values():
+            if row["segment"] == "INDICES":
+                assert svc.index_instrument(row["tradingsymbol"]) == (row["tradingsymbol"], exchange)
 
 
 def test_t911_index_missing_from_the_dump_is_an_honest_404(tmp_path):
