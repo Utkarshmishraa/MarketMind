@@ -59,6 +59,17 @@ def test_selection_never_scores_past_2021_and_the_confirmation_reads_only_its_pi
     assert spec["signal"]["signal"] == "control"
 
 
+def test_a_development_run_with_a_warm_up_still_grades_the_selection_span_only():
+    """T-3620: development_input sets first_signal after the row's warm-up (T-3456) with readings "all"; the old phase() took that for a
+    forward run and kept every development signal, 2022-24 confirmation span included."""
+    bars = _bars(date(2021, 6, 1), [100 + (i % 7) for i in range(300)])
+    inp = rr.RuleInput("NIFTY 50", bars, first_signal=date(2021, 7, 1), readings="all", params={}, market_type=lambda d: "RANGE")
+    assert rs.phase(inp) == ("selection", None)
+    dev = rs.control_retune_index(inp)
+    assert dev and max(ev["signal_day"] for ev in dev) <= rs.SELECTION_END
+    assert min(ev["signal_day"] for ev in dev) >= "2021-07-01"
+
+
 def test_the_stop_exits_at_its_level_and_a_gap_through_it_at_the_open():
     up = _bars(date(2021, 1, 4), [100, 100, 100, 100])
     up[2] = SimpleNamespace(session=up[2].session, open=100, high=101, low=97, close=99, volume=1)
@@ -106,7 +117,7 @@ def test_my_pattern_and_down_day_grids_run_the_rules_own_signals():
     """The live pass, the down-day filter and a day pattern on mocked bars (forward window): every event is a declared try."""
     from backtest.tests.test_t3244_my_strategy_rules import SESSIONS, UP
     kind = lambda d: "TREND_UP"   # noqa: E731
-    inp = rr.RuleInput(UP.symbol, UP.daily, UP.intraday, 5, SESSIONS[178], "all", {}, None, None, kind)   # the last 12 sessions scored
+    inp = rr.RuleInput(UP.symbol, UP.daily, UP.intraday, 5, SESSIONS[178], rr.PRIMARY, {}, None, None, kind)   # the last 12 sessions scored
     for name in ("RETUNE_MY_OWNER_P1_INDEX_CALLS_LATE", "RETUNE_BANKNIFTY_DOWN_DAY", "RETUNE_FLAG_POLE"):
         fn = getattr(rs, name.lower())
         declared = set(map(tuple, fn.tries))

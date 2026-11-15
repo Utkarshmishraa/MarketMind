@@ -12,7 +12,7 @@ whole-search correction (T-3446) discounts the larger search by itself.
 Windows (``phase``):
   selection     the library's development run sees every development bar, but a retune detector emits only signals up to SELECTION_END
                 (2021-12-31): the library's figure and grade of a retune row are the selection span's.
-  forward       the library's forward run (``first_signal`` set): every signal from the first forward session, as for any row.
+  forward       the library's forward run (readings primary): every signal from the first forward session, as for any row.
   confirmation  ``confirm`` (CLI below): the pre-registered picks (``pick``) on the development sessions from OOS_FROM (2022-01-01) to the
                 embargo, ONCE per rule: the READ event is written to the holdout ledger first (``holdout_once.record_read``, window
                 ``T3442_CONFIRM|<rule>``) and a second confirm of the rule is refused. Its tries go to the trial ledger. The holdout is never read.
@@ -76,11 +76,13 @@ def sampled(spec: dict, symbol: str) -> bool:
 # ------------------------------------------------------------------------------------------------- the window a run reads
 
 def phase(inp: rr.RuleInput) -> tuple[str, set | None]:
-    """("selection" | "forward" | "confirmation", the picked lines of a confirmation run, else None)."""
+    """("selection" | "forward" | "confirmation", the picked lines of a confirmation run, else None). Read on ``readings``, not on
+    ``first_signal`` (T-3620): the development run (readings "all") sets first_signal too, after its warm-up (T-3456), and must still keep
+    the selection span only; the forward run reads the primary only."""
     picks = (inp.params or {}).get(CONFIRM_KEY)
     if picks is not None:
         return "confirmation", set(picks)
-    return ("forward", None) if inp.first_signal is not None else ("selection", None)
+    return ("selection", None) if inp.readings == "all" else ("forward", None)
 
 
 def keeps(inp: rr.RuleInput, day: date) -> bool:
@@ -88,7 +90,7 @@ def keeps(inp: rr.RuleInput, day: date) -> bool:
     kind, _ = phase(inp)
     iso = day.isoformat()
     if kind == "selection":
-        return iso <= SELECTION_END
+        return iso <= SELECTION_END and inp.scored(day)   # T-3620: a warm-up signal is look-back only
     if kind == "confirmation":
         return iso >= OOS_FROM
     return inp.scored(day)
