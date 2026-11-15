@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `80e24683` | 16 Nov 02:31 IST | deploy/gate of 80e24683, check passed |
-| broker | `80e24683` | 16 Nov 02:31 IST | deploy/gate of 80e24683, check passed |
-| collector | `c5e60016` | 16 Nov 01:13 IST | deploy collector c5e60016, check passed |
-| ideas | `80e24683` | 16 Nov 02:31 IST | deploy/gate of 80e24683, check passed |
-| jobs | `80e24683` | 16 Nov 02:31 IST | deploy/gate of 80e24683, check passed |
-| market-data | `80e24683` | 16 Nov 02:31 IST | deploy/gate of 80e24683, check passed |
-| trades | `80e24683` | 16 Nov 02:31 IST | deploy/gate of 80e24683, check passed |
-| web | `80e24683` | 16 Nov 02:31 IST | deploy/gate of 80e24683, check passed |
+| ai | `2dd41245` | 16 Nov 04:03 IST | deploy/gate of 2dd41245, check passed |
+| broker | `2dd41245` | 16 Nov 04:03 IST | deploy/gate of 2dd41245, check passed |
+| collector | `2dd41245` | 16 Nov 04:04 IST | deploy collector 2dd41245, check passed |
+| ideas | `2dd41245` | 16 Nov 04:03 IST | deploy/gate of 2dd41245, check passed |
+| jobs | `2dd41245` | 16 Nov 04:03 IST | deploy/gate of 2dd41245, check passed |
+| market-data | `2dd41245` | 16 Nov 04:03 IST | deploy/gate of 2dd41245, check passed |
+| trades | `2dd41245` | 16 Nov 04:03 IST | deploy/gate of 2dd41245, check passed |
+| web | `2dd41245` | 16 Nov 04:03 IST | deploy/gate of 2dd41245, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 16 Nov 04:04 IST · `2dd41245` · collector deployed, check passed · collector at 2dd41245; no ticket names this commit
+- 16 Nov 04:03 IST · `2dd41245` · deployed, check passed · T-3655, T-3659, T-3661, T-3662
 - 16 Nov 02:31 IST · `80e24683` · deployed, check passed · T-3656
 - 16 Nov 01:13 IST · `c5e60016` · collector deployed, check passed · collector at c5e60016; no ticket names this commit
 - 16 Nov 01:12 IST · `c5e60016` · deployed, check passed · T-3259, T-3327, T-3357, T-3562, T-3634, T-3642, T-3646, T-3648, T-3650, T-3651, T-3652, T-3653, T-3658
-- 15 Nov 13:08 IST · `4ee1ea16` · collector deployed, check passed · collector at 4ee1ea16; no ticket names this commit
-- 15 Nov 13:06 IST · `4ee1ea16` · deployed, check passed · T-3004, T-3023, T-3190, T-3202, T-3205, T-3238, T-3340, T-3344, T-3351, T-3353, T-3365, T-3376, T-3377, T-3411, T-3429, T-3451, T-3454, T-3458, T-3459, T-3460, T-3465, T-3466, T-3467, T-3468, T-3478, T-3479, T-3516, T-3517, T-3533, T-3553, T-3563, T-3564, T-3590, T-3591, T-3607, T-3608, T-3609, T-3610, T-3611, T-3612, T-3613, T-3616, T-3617, T-3618, T-3619, T-3620, T-3621, T-3627, T-3628, T-3633, T-3635, T-3640, T-3641, T-3643
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (139):
