@@ -6,6 +6,7 @@ import {istClock, istDateWeekday, istDateTime} from '../../lib/ist-format.js';
 import {plainText} from '../../lib/plain-words.js';
 import rFormat from '../../lib/r-format.js';
 import {familyName} from './model';
+import {nearbyText} from '../../lib/idea-match-words.js';
 
 const list = v => (Array.isArray(v) ? v : []);
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -108,7 +109,8 @@ export function cardDetail(c, barSources = null) {
       const head = g.verdict && !words.startsWith(String(g.verdict)) ? `${g.verdict}: ` : '';
       return [g.name, plainText(`${head}${words}`), g.code || ''];
     }),
-    own: c.own_trade ? c.own_trade.words : 'no trade of yours is linked to this idea',
+    own: !c.own_trade ? 'no trade of yours is linked to this idea'
+      : nearbyText(c.own_trade.match) || c.own_trade.words,   // T-3460: a nearby strike says so, never "this trade"
   };
 }
 

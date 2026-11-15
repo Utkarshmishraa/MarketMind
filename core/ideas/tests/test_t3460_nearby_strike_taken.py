@@ -51,3 +51,12 @@ def test_paper_vs_real_never_prices_the_other_strike_against_the_idea():
                "entry_price": 82.0}]
     m = alert_review.trade_matches([row], found, DAY, trades)["radico"]
     assert m["state"] == "MATCHED" and m["nearby_label"] == LABEL and m["entry_price"] is None
+
+
+def test_the_day_review_card_carries_a_derived_nearby_take_with_its_label():
+    from ideas import day_review
+    m = personal_match.match([_idea()], [_pos()], DAY, RULE)["radico"]
+    own = day_review.own_trade({"journal": {"link": None, "personal_match": m, "taken": personal_match.taken(None, m)}})
+    assert own is not None and own["taken"] is True and own["match"]["nearby_label"] == LABEL
+    none = personal_match.match([_idea()], [], DAY, RULE)["radico"]
+    assert day_review.own_trade({"journal": {"link": None, "personal_match": none, "taken": False}}) is None

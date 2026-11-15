@@ -276,7 +276,7 @@ def own_trade(item: dict) -> dict | None:
     """The owner's own trade linked to the idea (the idea-position link, else the Tracker match), or None."""
     journal = item.get("journal") or {}
     link, match = journal.get("link"), journal.get("personal_match")
-    if not link and not (isinstance(match, dict) and match.get("taken")):
+    if not link and not journal.get("taken"):   # T-3460: the derived match's take (personal_match.taken), incl. nearby
         return None
     return {"taken": journal.get("taken"), "link": link,
             "match": match if isinstance(match, dict) else None,
