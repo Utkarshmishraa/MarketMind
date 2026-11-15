@@ -14,7 +14,7 @@ describe('the Market trend KPI', () => {
     expect(marketTrend({}, NOW)).toMatchObject({value: null, reason: 'the pre-market plan has no market trend reading'});
   });
 
-  // T-2522 (live 31 Oct: "RANGE" on the Dashboard): every trend code the regime owner sends reads as a word; a code with
+  // T-2522 (live 31 Oct: "RANGE" on Home): every trend code the regime owner sends reads as a word; a code with
   // no word reads "Not known" and the drawer's reason names it. Old code: plain('RANGE') kept "RANGE".
   it.each([['TREND_UP', 'Trend up'], ['TREND_DOWN', 'Trend down'], ['RANGE', 'Sideways']])('trend %s reads %s', (code, word) => {
     const t = marketTrend(brief(code, 0), NOW);

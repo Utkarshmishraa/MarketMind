@@ -125,7 +125,7 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
     if (want !== symbol) { setSymbol(want); setStrike(null); setChartRequest(null); }
   }, [urlIndex]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  const pickSymbol = useCallback(v => { setSymbol(v); setStrike(null); setChartRequest(null); setUi(u => ({ ...u, bandWhy: '' })); window.history.replaceState(null, '', v === 'NIFTY' ? '/market-insight' : `/market-insight?index=${v}`); }, []);
+  const pickSymbol = useCallback(v => { setSymbol(v); setStrike(null); setChartRequest(null); setUi(u => ({ ...u, bandWhy: '' })); window.history.replaceState(null, '', v === 'NIFTY' ? '/option-chain' : `/option-chain?index=${v}`); }, []);
   const actions = useMemo(() => ({
     setQ: id => { setQ(id); setUi(u => ({ ...u, aWhy: false })); },
     setSymbol: pickSymbol,
@@ -321,7 +321,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
         empty: <EmptyState state="waiting" what="the option positions read" reason="This card is drawn from the largest put and call positions." /> }),
       detail: <>{leadDetail(leads.means)}{words ? <p className="ui-state">{words.lead} {words.more} {words.caveat}</p> : null}{view('q1')}</> },
     // Part 9 (owner 4 Nov 2026): the "Easy to trade?" liquidity comparison is removed; the card keeps the premium and the
-    // model IV by strike (the entry-quality liquidity checks stay in the ideas service and on the Desk). T-3218: the face is
+    // model IV by strike (the entry-quality liquidity checks stay in the ideas service and in Ideas). T-3218: the face is
     // what the contract last traded at, per lot, and its volatility in one line; the smile and the facts are the drawer's
     { id: 'iv', title: 'Volatility by strike', urgency: 'info', ...chainAge, face: leads.iv?.text || '',
       body: leadBox('iv', leads.iv, { loading: data.chain?.loading && !chainData ? `Loading the option chain for ${symbol}…` : '',
@@ -341,7 +341,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
         </details>
         <p className={s.cardNote}><Term id="kite" onOpen={actions.openTerm}>Kite-derived</Term> · {DECISION_SUPPORT}</p>
       </div>,
-      detail: <>{notices}<p>{PROVIDER_NOTE}</p><p>OI in units and lots · every PCR names its strike window · same stale limit as the Desk</p><p>Context only: no gate or approval counts it.</p><p>{DECISION_SUPPORT}</p></> },
+      detail: <>{notices}<p>{PROVIDER_NOTE}</p><p>OI in units and lots · every PCR names its strike window · same stale limit as Ideas</p><p>Context only: no gate or approval counts it.</p><p>{DECISION_SUPPORT}</p></> },
   ];
 
   const cardReads = {check: ['oi'], ladder: ['oi'], change: ['atm'], signals: ['atm'], means: ['oi'], iv: ['chain'], find: ['config', 'catalogue'], nolive: ['oi']};
@@ -410,11 +410,11 @@ export function InsightScreenView(props) {
   const orderedCards = withTermNotes(kept.cards);
   return (
     <main className={`${s.scope} ${s.optionsPage}`} data-layout="market-insight" data-testid="market-insight-screen" data-symbol={symbol}>
-      <h1 className="ui-sr">Options · {symbol}</h1>
+      <h1 className="ui-sr">Option chain · {symbol}</h1>
       {layoutToggle}
       {demoView.label ? <span className="ui-sr">{demoView.label}</span> : null}
       {/* T-1666: the chart drawers are drawn in the page's one drawer: a chart opened from a card's drawer stacks on it */}
-      <PageLayout label={`Options · ${symbol}`} kpis={kpis} cards={orderedCards} drawers={Object.keys(DRAWERS).map(id => (
+      <PageLayout label={`Option chain · ${symbol}`} kpis={kpis} cards={orderedCards} drawers={Object.keys(DRAWERS).map(id => (
         <ChartDrawer key={id} id={id} open={openDrawers.includes(id)} onClose={() => actions.closeDrawer(id)}>
           {() => drawerBody(id, ctx, chartRequest)}
         </ChartDrawer>

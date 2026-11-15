@@ -82,12 +82,12 @@ describe('the Desk page', () => {
     expect(ownerOnlyRefused('/api/ideas/desk/view')).toBe(true);   // T-3383: a viewer never reads the Desk's ideas at all
   });
   it('says it is reading, or that the Desk could not be read with Retry, never an empty Desk', () => {
-    expect(text(page({body: null}))).toContain('Reading the Desk…');
+    expect(text(page({body: null}))).toContain('Reading Ideas…');
     const failed = text(page({body: null, error: 'HTTP 502', onRetry: () => {}}));
-    expect(failed).toContain('Could not read the Desk');
+    expect(failed).toContain('Could not read Ideas');
     expect(failed).toContain('Retry');
     expect(failed).not.toContain('502');
-    expect(text(page({body: BODY, error: 'HTTP 502', updatedAt: NOW}))).toContain('Could not read the Desk just now; these rows are the last view read.');
+    expect(text(page({body: BODY, error: 'HTTP 502', updatedAt: NOW}))).toContain('Could not read Ideas just now; these rows are the last view read.');
   });
   it('shows no ticket number or internal code anywhere on screen', () => {
     const t = text(page({body: BODY}));
@@ -97,7 +97,7 @@ describe('the Desk page', () => {
 });
 
 // the page's own files: no import of the shared desk brain, small files
-const DESK_FILES = ['app/orchestrator/page.jsx', 'components/desk/DeskView.jsx', 'components/desk/DeskRows.jsx',
+const DESK_FILES = ['app/ideas/page.jsx', 'components/desk/DeskView.jsx', 'components/desk/DeskRows.jsx',
   'components/desk/desk-view-model.js', 'components/desk/DeskView.module.css'];
 describe('the Desk page code', () => {
   it('never imports lib/desk-logic and stays small', () => {

@@ -7,7 +7,7 @@ import {LAYOUT} from '../../lib/ui-layout.js';
 // hold (nothing sticks out or is clipped), and no page scrolls sideways. T-1399: the footer is gone; the header and the
 // Market & status panel are checked. Fails on the old shell: from 1280 px the bar was
 // 28 px and its items needed 34-38 px (19-23 items outside it on every page). Mocked data, fixed clock.
-const PAGES = ['/dashboard', '/orchestrator', '/personal-trades', '/market-insight', '/chart', '/ai', '/ai/news', '/backtesting', '/system', '/development', '/portfolio'];
+const PAGES = ['/home', '/ideas', '/trades', '/option-chain', '/charts', '/ai', '/ai/news', '/research', '/system', '/development', '/trades?tab=holdings'];
 const SIZES = [[360, 780], [390, 844], [412, 915], [768, 1024], [1024, 768], [1280, 720], [1366, 768], [1536, 864], [1673, 908], [1920, 1080]] as const;   // 1673: the owner's screen (T-985)
 
 for (const [width, height] of SIZES) {

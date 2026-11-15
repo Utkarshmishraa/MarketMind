@@ -40,7 +40,7 @@ describe('T-3185 the words a chip keeps in the one row', () => {
     expect(html).toContain('Session …');   // the element's own text is the full words
   });
   it('a page link keeps its name when only its icon is drawn', () => {
-    const html = renderToStaticMarkup(<Strip pages={[{href: '/chart', label: 'Charts', icon: 'pulse', desc: 'Charts: one chart'}]} tabs={[]} now={NaN} pollMs={1000} density="normal" />);
+    const html = renderToStaticMarkup(<Strip pages={[{href: '/charts', label: 'Charts', icon: 'pulse', desc: 'Charts: one chart'}]} tabs={[]} now={NaN} pollMs={1000} density="normal" />);
     expect(html).toMatch(/<a[^>]*aria-label="Charts"[^>]*title="Charts: one chart"/);
   });
   it('the change keeps its sign and tone when its arrow gives way, and reads the same in the page', () => {

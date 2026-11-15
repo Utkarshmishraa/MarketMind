@@ -17,7 +17,7 @@ import {broken, measureControls, sizeRules} from './support/control-size';
 // T2971_OUT=<file> also writes every measured control as a JSON line (the audit table).
 
 type View = {name: string; open: (page: Page) => Promise<void>};
-const plain: View[] = [...PAGES, ...MORE_VIEWS, {name: 'Options', path: '/market-insight', when: SHELL_NOW, mock: mockOptions}]
+const plain: View[] = [...PAGES, ...MORE_VIEWS, {name: 'Options', path: '/option-chain', when: SHELL_NOW, mock: mockOptions}]
   .map(p => ({name: p.name, open: async (page: Page) => {
     await page.clock.setFixedTime(new Date(p.when));
     await p.mock(page);

@@ -4,7 +4,7 @@
 import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 
-vi.mock('next/navigation', () => ({usePathname: () => '/personal-trades', useRouter: () => ({push: () => {}}),
+vi.mock('next/navigation', () => ({usePathname: () => '/trades', useRouter: () => ({push: () => {}}),
   useSearchParams: () => new URLSearchParams('tab=strategies')}));
 const {StrategyBody} = await import('../components/trades/strategies/StrategyCard.jsx');
 const {chargesWords} = await import('../components/trades/strategies/strategy-words.js');

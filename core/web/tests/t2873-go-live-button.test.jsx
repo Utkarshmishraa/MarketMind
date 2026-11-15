@@ -9,7 +9,7 @@ import StatusChip from '../components/ui/StatusChip';
 const registerCards = ({data, owner = false}) => registerView(data).rows.map(r => ({id: `register-${r.id}`, title: r.label,
   chip: <StatusChip {...r.chip} />, body: <FamilyRules row={r} owner={owner} />}));   // T-3273: the register block of a family's detail
 
-// T-2873 (owner 6 Nov 2026): an owner-only go-live button per backtest side on Backtest › My strategies (Rules and
+// T-2873 (owner 6 Nov 2026): an owner-only go-live button per backtest side on Research › My strategies (Rules and
 // strategies). Before, the card had no button: owner_go_live was not shown and approval was only the command line.
 // Off by default, disabled with the plain reason until the side is certified, a confirm step, the state after.
 // SIMULATED register fixture; the POST is a mock (no network).

@@ -9,7 +9,7 @@ import ReadError from '@/components/ui/ReadError';
 import {lastGoodText} from '@/lib/read-failure';
 import {useCallback, useEffect, useState} from 'react';
 import {plainLabel, plainText} from '@/lib/ui-core/plain-words.js';
-import {orchestratorBaseUrl} from '@/lib/backend-transport';
+import {ideasBaseUrl} from '@/lib/backend-transport';
 import {istClock} from '@/lib/ist-format';
 import {PROCESS_PATH} from './case-model';
 import styles from './Case.module.css';
@@ -34,7 +34,7 @@ export default function ProcessNote({ideaId, readOnly, save, lessonOnly = false,
   const [status, setStatus] = useState({text: '', tone: ''});
   const load = useCallback(async () => {
     try {
-      const r = await fetch(`${orchestratorBaseUrl()}${PROCESS_PATH(ideaId)}`);
+      const r = await fetch(`${ideasBaseUrl()}${PROCESS_PATH(ideaId)}`);
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : `HTTP ${r.status}`);
       setRead({state: 'ok', ...d, readAt: Date.now()});

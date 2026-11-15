@@ -2,7 +2,7 @@
 // Owner 8 Nov 2026 (Trades rebuild): the Trades page. ONE read, the trades service's prepared view (hooks/useTradesView,
 // GET /api/trades/personal/view), then only its changes. The strip: net today, open P&L, net this week (lib/trade-totals,
 // shared with Holdings). Owner 10 Nov 2026 (the old page's organisation, review
-// local-data/reviews/2026-11-10-trades-history-layout.md): Today = the left menu (open positions, closed trades, the
+// local-data/reviews/2026-11-10-trades-history-layout.md): Open (was Today) = the left menu (open positions, closed trades, the
 // alerts on your trades, the check against Kite folded) and the selected trade's cards; History = the closed trades and
 // ONE view at a time (Performance, or Journal and evening notes). Anyone but the owner sees one private line.
 // Decision support only: nothing here places, modifies or cancels an order.
@@ -96,7 +96,7 @@ export function TradesView({view, loading, error, now, selectedId, onSelect, onS
   // T-3419: the one Kite account selector (A, B, Both) heads Today and History alike; drawn with two accounts only
   const selector = <AccountSelector choices={view?.choices} />;
   const top = tab === 'history' ? <div className={styles.syncLine}>{selector}<HistoryViews value={historyView} onChange={onHistoryView} /></div> : selector;
-  const label = tab === 'history' ? 'Trades · History' : view?.parts?.totals?.today?.is_today === false ? `Trades · ${view.parts.totals.today.label}` : 'Trades · Today';
+  const label = tab === 'history' ? 'Trades · History' : view?.parts?.totals?.today?.is_today === false ? `Trades · ${view.parts.totals.today.label}` : 'Trades · Open';
   return <main className={styles.scope} data-testid="trades-page" data-tab={tab} data-view={tab === 'history' ? historyView : 'trade'}>
     <h1 className="ui-sr">{label}</h1>
     <PageLayout label={label} kpis={kpis} top={(view?.choices || []).length > 1 || tab === 'history' ? top : null}
@@ -140,7 +140,7 @@ function OwnerTrades() {
   }, []);
   const [seen, markSeen] = useReviewSeen(view?.parts?.totals?.week?.to || null);   // REVIEW READY (this browser only)
   // on History a picked trade opens with its own facts on Today, where the trade file lives
-  const select = id => { markSeen(id); return tab === 'history' ? router.push(`/personal-trades?trade=${encodeURIComponent(id)}`) : setSelectedId(id); };
+  const select = id => { markSeen(id); return tab === 'history' ? router.push(`/trades?trade=${encodeURIComponent(id)}`) : setSelectedId(id); };
   async function onSync() {
     setSyncMsg('');
     try { await sync(); setSyncMsg('Kite read asked for'); } catch (e) { setSyncMsg(`Sync could not run: ${e?.message || 'no answer'}`); }

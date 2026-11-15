@@ -1,6 +1,6 @@
 // Charts rebuild (owner 8 Nov 2026): the left menu of the Charts page, pure. My trades first (your open legs, straight
 // from the Tracker's positions read), then your manual watch list; the next session's lists and the research rules fired today
-// follow (./evening-lists), and the legs closed today last, folded. The Desk's own lanes stay on the Desk. No fetch, no clock.
+// follow (./evening-lists), and the legs closed today last, folded. The Desk's own lanes stay in Ideas. No fetch, no clock.
 import {contractLabel, isOptionTrade} from './model';
 import {manualWatchKey} from './manual-watch';
 import {withEveningLists} from './evening-lists';

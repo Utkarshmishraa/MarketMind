@@ -1,5 +1,5 @@
 'use client';
-// T-3273 (owner 8 Nov 2026): Backtest › Results' "Idea types" card (the owner's Families; on screen the one word "idea
+// T-3273 (owner 8 Nov 2026): Research › Results' "Idea types" card (the owner's Families; on screen the one word "idea
 // type", the plain-words guard). ONE table: idea type, evidence grade (Proven / Small edge / No edge yet, the server's,
 // graded over the plain-buying control where the research library has one), trades, first-target hit rate, after-cost
 // result a trade, last run. A row opens that family's detail (rules, equity curve, live against backtest) in the drawer;

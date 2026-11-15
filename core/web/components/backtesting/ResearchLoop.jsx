@@ -6,7 +6,7 @@
 import {useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {Chip} from '@/components/ui';
-import {orchestratorBaseUrl} from '@/lib/backend-transport';
+import {ideasBaseUrl} from '@/lib/backend-transport';
 import {useOnThisPc} from '@/lib/app-access';
 import {researchLoopQuery} from './research-loop-read';
 import {approvePath, rejectPath, researchLoopModel, rollbackPath} from './research-loop';
@@ -16,7 +16,7 @@ import own from './BacktestScreens.module.css';
 
 /** POST one owner action; throws the server's words when refused (a viewer: "View only from this device"). */
 export async function postAction(path, body = undefined, post = fetch) {
-  const response = await post(`${orchestratorBaseUrl()}${path}`, {method: 'POST', cache: 'no-store',
+  const response = await post(`${ideasBaseUrl()}${path}`, {method: 'POST', cache: 'no-store',
     headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
   const data = await response.json().catch(() => null);
   if (!response.ok) throw new Error(`Not done: ${typeof data?.detail === 'string' ? data.detail : `HTTP ${response.status}`}`);

@@ -38,7 +38,7 @@ export const NEWS_KPI_HELP = Object.freeze({
 
 const IDS = [
   ['yours', 'Your trades and holdings', NEWS_KPI_HELP.yours, 'Stocks named in the news, matched to your Kite positions and holdings'],
-  ['watch', 'Today’s ideas', NEWS_KPI_HELP.watch, 'Stocks named in the news, matched to the Desk’s ideas'],
+  ['watch', 'Today’s ideas', NEWS_KPI_HELP.watch, 'Stocks named in the news, matched to the trade ideas'],
   ['market', 'Market-wide', NEWS_KPI_HELP.market, 'News stories that name no single stock, with their impact on India'],
   ['newest', 'Newest', NEWS_KPI_HELP.newest, 'The publication time of the newest story shown'],
   ['feed', 'Feed', NEWS_KPI_HELP.feed, 'The news service: when it last read its sources and whether its AI summaries are on'],

@@ -184,7 +184,7 @@ export default function TradesList({view, error = '', now, selectedId, onSelect,
       {parts.closed?.state === 'ok' && !closed.length ? <p className="ui-state" data-testid="no-closed">No trade closed in 30 days</p> : null}
     </Fold>
     {today ? <>
-      <p className={styles.syncLine}><a className={styles.pill} href="/personal-trades?tab=history" data-testid="history-link">Results and journal: History ›</a></p>
+      <p className={styles.syncLine}><a className={styles.pill} href="/trades?tab=history" data-testid="history-link">Results and journal: History ›</a></p>
       <details className={styles.listBlock} data-testid="list-kite-check">
         <summary>Check against Kite{parts.kite?.word ? ` · ${parts.kite.word}` : ''}</summary>
         <KiteCheck part={parts.kite} />

@@ -17,7 +17,7 @@ import ReadError from '@/components/ui/ReadError';
 import {useNow} from '@/components/ui/use-now';
 import {useLiveQuery} from '@/lib/use-live-query';
 import {getJson} from '@/lib/get-json';
-import {orchestratorBaseUrl} from '@/lib/backend-transport';
+import {ideasBaseUrl} from '@/lib/backend-transport';
 import {lastGoodText} from '@/lib/read-failure';
 import {ALERT_FOCUS_EVENT, focusFromSearch} from '@/components/alerts-global/alert-count';
 import {useDrawer} from '@/components/ui/Drawer';
@@ -41,7 +41,7 @@ import styles from './DeskView.module.css';
  *  page address is not read yet (nothing is read). */
 export function useDeskViewRead(mode = {kind: 'live'}) {
   const r = deskRead(mode || {kind: 'live'});
-  const url = `${orchestratorBaseUrl()}${r.path}`;
+  const url = `${ideasBaseUrl()}${r.path}`;
   const read = useLiveQuery({key: r.key, url, intervalMs: r.pollMs, enabled: Boolean(mode)});
   // Retry asks the service now (a kept failed answer is not re-served), then the query takes that answer
   const retry = async () => { await getJson(url).catch(() => null); return read.refetch(); };
@@ -65,7 +65,7 @@ function useLastLook(live) {
   return since;
 }
 
-/** T-1607 (restored): the tab title counts what needs you on the Desk (a new alert). */
+/** T-1607 (restored): the tab title counts what needs you in Ideas (a new alert). */
 function useTabCount(body, live) {
   const n = live ? needsYouCount(body) : 0;
   useEffect(() => { setPageTitle(n ? `(${n}) ${baseTitle()}` : null); }, [n]);
@@ -156,13 +156,13 @@ const clickIn = sel => { const b = document.querySelector(sel); if (b) b.click()
 function useDeskTools(sections, rows, selected, setSelected) {
   const drawer = useDrawer();
   const tour = useDeskTour(tourPhase(useShellSession()));
-  const openHelp = () => drawer.open({id: 'desk-help', title: 'Desk help', body: <DeskHelp onTour={tour.start} cardTitles={caseCardTitles()} />});
+  const openHelp = () => drawer.open({id: 'desk-help', title: 'Ideas help', body: <DeskHelp onTour={tour.start} cardTitles={caseCardTitles()} />});
   useDeskKeys({sections, rows, selected, select: setSelected, openHelp,
     openChart: () => clickIn('[data-testid="case-chart"]'), copy: () => clickIn('[data-testid="idea-case-head"] [data-copy-state]')});
   return <span className={styles.tools}>
     <TourChip tour={tour} />
     {/* owner 10 Nov 2026 (too many ?): a "?" only explains a figure; this opens the Desk's keys, tour and glossary */}
-    <button type="button" className="ui-btn" data-testid="desk-help-open" title="Desk help: keys, tour and glossary" onClick={openHelp}>Keys and tour</button>
+    <button type="button" className="ui-btn" data-testid="desk-help-open" title="Ideas help: keys, tour and glossary" onClick={openHelp}>Keys and tour</button>
     <DeskTour tour={tour} />
   </span>;
 }
@@ -210,7 +210,7 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
   }, [selected]);
   const lines = partLines(body), next = scannerLine(body, now);
   const head = <div className={styles.head}>
-    {error && body ? <p className={styles.warn} role="status" data-testid="desk-read-stale">{`Could not read the Desk just now; these rows are the last view read. ${lastGoodText(updatedAt)}`}</p> : null}
+    {error && body ? <p className={styles.warn} role="status" data-testid="desk-read-stale">{`Could not read Ideas just now; these rows are the last view read. ${lastGoodText(updatedAt)}`}</p> : null}
     {lines.map(l => <p key={l.key} className={styles.warn} role="alert" data-testid="desk-part-error">{l.text}</p>)}
     {!live && body?.day?.text ? <p className={styles.dim} data-testid="desk-day">{body.day.text}</p> : null}
     {next ? <p className={styles.dim} data-testid="desk-scanner">{next}</p> : null}
@@ -228,8 +228,8 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
     {mode?.kind === 'replay' ? <ReplaySlider steps={steps} at={replayAt} onAt={setReplayAt} /> : null}
     {live ? tools : null}
   </div>;
-  const list = !body ? (error ? <div data-testid="desk-read-error"><ReadError what="the Desk" lastGood={lastGoodText(updatedAt)} onRetry={onRetry} /></div>
-    : <p role="status" data-testid="desk-loading">Reading the Desk…</p>)
+  const list = !body ? (error ? <div data-testid="desk-read-error"><ReadError what="Ideas" lastGood={lastGoodText(updatedAt)} onRetry={onRetry} /></div>
+    : <p role="status" data-testid="desk-loading">Reading Ideas…</p>)
     : <DeskRows sections={sections} now={now} selected={row?.key ?? null} onSelect={setSelected} head={head} since={since} />;
   // round 2 (owner 8 Nov: more information, less text): one KPI line, numbers only, as served. Owner 10 Nov: no index
   // line (the header ticker has NIFTY and BANK NIFTY) and no positions or risk (Trades has them)
@@ -239,7 +239,7 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
     {kpis.length ? <div className={styles.top} data-testid="desk-top">
       <p className={styles.kpis} data-testid="desk-kpis">{kpis.map((k, i) => <span key={k.key} data-kpi={k.key}>{i ? ' · ' : ''}{k.text}</span>)}</p>
     </div> : null}
-    <PageLayout label="Desk" list={list}>
+    <PageLayout label="Ideas" list={list}>
       <DeskCase row={row} now={now} actions={live ? <WaitingActions row={row} readOnly={readOnly} onDone={onRetry} /> : null}
         take={eventId && live ? <TakeThis key={eventId} row={row} eventId={eventId} viewVersion={body?.version || ''} /> : null} />
       {eventId && live ? <IdeaCase key={eventId} eventId={eventId} viewVersion={body?.version || ''} now={now} /> : null}

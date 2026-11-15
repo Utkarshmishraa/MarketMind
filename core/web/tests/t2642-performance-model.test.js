@@ -67,7 +67,7 @@ describe('T-2642 performance model', () => {
       failures: ['FALSE_BREAKOUT'], provenance: 'EQUITY', signal_at: '2026-11-04T10:00:00+05:30',
       chart: {symbol: 'INFY', tradingsymbol: 'INFY', entry_at: '2026-11-04T10:00:00+05:30', entry: 1500, stop: 1490, targets: [1520]}}]});
     // the shared link (lib/alert-chart-link.js via desk-review momentHref): timeframe, signal day, entry time and levels
-    expect(item.chartHref).toBe('/chart?symbol=INFY&kind=stock&tf=5minute&date=2026-11-04&at=2026-11-04T04%3A30%3A00.000Z&replay=entry&entry=1500&stop=1490&t1=1520');
+    expect(item.chartHref).toBe('/charts?symbol=INFY&kind=stock&tf=5minute&date=2026-11-04&at=2026-11-04T04%3A30%3A00.000Z&replay=entry&entry=1500&stop=1490&t1=1520');
     expect(item.reasons).toBe('false breakout');
   });
 

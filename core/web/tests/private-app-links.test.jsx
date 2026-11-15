@@ -11,8 +11,8 @@ import {DrawerBody} from '../components/dashboard/ResearchDrawer.jsx';
 
 const CLIENT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const loc = (href) => new URL(href);
-const PC = loc('http://127.0.0.1:3000/insight');
-const PC_NAME = loc('http://localhost:3000/insight');
+const PC = loc('http://127.0.0.1:3000/option-chain');
+const PC_NAME = loc('http://localhost:3000/option-chain');
 const TAILNET = loc('https://laptop.ts.net/insight');
 const LOOPBACK_URL = /(127\.0\.0\.1|localhost|\[::1\])/;
 
@@ -34,9 +34,9 @@ describe('lib/app-access', () => {
 
 describe('canonical local page routes', () => {
   it('preserves repeated and scalar search parameters when redirecting an old URL', () => {
-    expect(withSearchParams('/market-insight', {view: 'oi', index: 'NIFTY', q: ['q2', 'q3'], strike: '25200CE'}))
-      .toBe('/market-insight?view=oi&index=NIFTY&q=q2&q=q3&strike=25200CE');
-    expect(withSearchParams('/dashboard')).toBe('/dashboard');
+    expect(withSearchParams('/option-chain', {view: 'oi', index: 'NIFTY', q: ['q2', 'q3'], strike: '25200CE'}))
+      .toBe('/option-chain?view=oi&index=NIFTY&q=q2&q=q3&strike=25200CE');
+    expect(withSearchParams('/home')).toBe('/home');
   });
 });
 

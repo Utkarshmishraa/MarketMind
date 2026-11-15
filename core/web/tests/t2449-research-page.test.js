@@ -49,14 +49,14 @@ describe('T-2507 Options research cards: one home per fact', () => {
 
   it('no price, key levels, options picture or news copy: the page links to Charts and News instead', async () => {
     for (const id of ['price', 'levels', 'options', 'news']) expect(section(model, id), id).toBeUndefined();
-    expect(chartHref('NIFTY')).toBe('/chart?symbol=NIFTY');
+    expect(chartHref('NIFTY')).toBe('/charts?symbol=NIFTY');
     expect(newsHref('NIFTY')).toBe('/news?symbol=NIFTY');
     const page = readFileSync(path.join(web, 'components/market-insight/ResearchPage.jsx'), 'utf8');
     expect(page).not.toMatch(/useNews|useMarketIndices|storiesAbout|mapStory/);   // the News page and the header own them
     // T-3380: the two links on the drawn picker (they were text matches over the JSX)
     const {IndexRow} = await import('../components/market-insight/ResearchPage.jsx');
     const html = renderToStaticMarkup(createElement(IndexRow, {subject: {symbol: 'BANKNIFTY', label: 'BANK NIFTY'}}));
-    expect(html).toMatch(/<a class="ui-btn" href="\/chart\?symbol=BANKNIFTY" data-testid="research-open-chart">Open BANK NIFTY in Charts ›<\/a>/);
+    expect(html).toMatch(/<a class="ui-btn" href="\/charts\?symbol=BANKNIFTY" data-testid="research-open-chart">Open BANK NIFTY in Charts ›<\/a>/);
     expect(html).toMatch(/<a class="ui-btn" href="\/news\?symbol=BANKNIFTY" data-testid="research-news-link">News on BANK NIFTY ›<\/a>/);
   });
 
@@ -99,7 +99,7 @@ describe('T-2449 symbol, URL and picker', () => {
     expect(researchFromParams(new URLSearchParams('index=BANKNIFTY&q=q3'))).toEqual({symbol: 'BANKNIFTY'});
     expect(researchFromParams({symbol: 'reliance', q: 'q3'})).toEqual({symbol: 'RELIANCE'});
     expect(researchFromParams({symbol: '<script>'})).toEqual({symbol: 'NIFTY'});
-    expect(researchHref('RELIANCE')).toBe('/market-insight?symbol=RELIANCE');
+    expect(researchHref('RELIANCE')).toBe('/option-chain?symbol=RELIANCE');
     expect(researchSymbol('nse:tcs')).toMatchObject({symbol: 'TCS', kind: 'stock'});
   });
 
@@ -126,11 +126,11 @@ describe('T-2449 follow-up: option contracts in the search, the full detail by d
     expect(looksLikeContract('PERSISTENT 5000')).toBe(false);
   });
   it('opens a contract on Charts by its Kite symbol', () => {
-    expect(contractChartHref({tradingsymbol: 'NIFTY26N0323000CE', exchange: 'NFO'})).toBe('/chart?symbol=NIFTY26N0323000CE&exchange=NFO');
+    expect(contractChartHref({tradingsymbol: 'NIFTY26N0323000CE', exchange: 'NFO'})).toBe('/charts?symbol=NIFTY26N0323000CE&exchange=NFO');
   });
   it('links a symbol to its page and opens it on Charts (no chart on this page: owner 30 Oct)', () => {
-    expect(researchHref('NIFTY')).toBe('/market-insight?symbol=NIFTY&index=NIFTY');
-    expect(chartHref('NIFTY')).toBe('/chart?symbol=NIFTY');
-    expect(chartHref('RELIANCE')).toBe('/chart?symbol=RELIANCE');
+    expect(researchHref('NIFTY')).toBe('/option-chain?symbol=NIFTY&index=NIFTY');
+    expect(chartHref('NIFTY')).toBe('/charts?symbol=NIFTY');
+    expect(chartHref('RELIANCE')).toBe('/charts?symbol=RELIANCE');
   });
 });

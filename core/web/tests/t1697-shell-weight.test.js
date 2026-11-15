@@ -66,25 +66,25 @@ describe('T-1697 the shell loads only what every page needs', () => {
   // downloaded the whole Trades model (~20 KB gzip source) for the "Not available" words; Backtest's server page called
   // next/dynamic, which did not split its client tabs, so Idea families downloaded Alert review's Desk logic.
   it('Trades and the Dashboard read small shared rules, not another page\'s model', () => {
-    const trades = staticClosure('app/personal-trades/page.jsx');
+    const trades = staticClosure('app/trades/page.jsx');
     expect(trades).toContain('lib/trades-view.js');   // owner 8 Nov 2026: the page reads its one view, worked out by the service
     for (const heavy of ['lib/desk-logic/desk-rows.js', 'lib/desk-logic/desk-format.js', 'lib/desk-logic/desk-model.js',
       'components/chart/model.js', 'lib/chart-history.js']) {
       expect(trades, heavy).not.toContain(heavy);
     }
-    const dashboard = staticClosure('app/dashboard/page.jsx');
+    const dashboard = staticClosure('app/home/page.jsx');
     expect(dashboard).toContain('lib/missing-words.js');
     expect(dashboard).not.toContain('components/trades/TradesPage.jsx');
   });
 
   it('Backtest\'s other tabs are split in a client module; its server page calls no next/dynamic', () => {
-    const page = fs.readFileSync(path.join(WEB, 'app/backtesting/page.jsx'), 'utf8');
+    const page = fs.readFileSync(path.join(WEB, 'app/research/page.jsx'), 'utf8');
     expect(page).not.toMatch(/from 'next\/dynamic'/);
     // T-3273 / T-3404: the page's container loads the Test page (Test a day, Test a setup) as its own chunk; Results is the first view
     const tabs = fs.readFileSync(path.join(WEB, 'components/backtesting/BacktestPage.jsx'), 'utf8');
     expect(tabs.startsWith("'use client';")).toBe(true);
     expect(tabs).toMatch(/import\('[./]+TestTab'\)/);
-    const closure = staticClosure('app/backtesting/page.jsx');
+    const closure = staticClosure('app/research/page.jsx');
     for (const lazy of ['components/backtesting/TestTab.jsx', 'components/backtesting/BacktestTestDayRuns.jsx', 'components/backtesting/SetupTest.jsx',
       'components/backtesting/DetailsDrawer.jsx', 'lib/desk-shared.js']) expect(closure, lazy).not.toContain(lazy);
   });
@@ -153,7 +153,7 @@ describe('T-2524 what the shell and the Desk page load first', () => {
 
   // T-3266: the Desk page is its one read and a small page of its own; it never reaches the shared desk brain
   it("the Desk page reaches its own small view, not the Desk brain", async () => {
-    const closure = staticClosure('app/orchestrator/page.jsx');
+    const closure = staticClosure('app/ideas/page.jsx');
     expect(closure).toContain('components/desk/DeskView.jsx');
     for (const heavy of ['lib/desk-shared.js', 'lib/desk-logic/']) expect(closure, heavy).not.toContain(heavy);
   });

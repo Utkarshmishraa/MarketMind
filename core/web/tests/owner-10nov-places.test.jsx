@@ -64,6 +64,6 @@ describe('Trades: each thing at its old place', () => {
     expect(journal).toEqual(['notes', 'journal', 'import']);
   });
   it('the header has the History tab again', () => {
-    expect(PAGE_TABS.trades.map(t => t.label)).toEqual(['Today', 'History', 'Strategies', 'Holdings']);   // T-3527: + Strategies
+    expect(PAGE_TABS.trades.map(t => t.label)).toEqual(['Open', 'History', 'Strategies', 'Holdings']);   // T-3527: + Strategies
   });
 });

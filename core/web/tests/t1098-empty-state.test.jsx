@@ -123,7 +123,7 @@ describe('T-2856: one before-the-open state on Trades and Holdings', () => {
   });
 });
 
-// T-2856 reopened (live 12 Nov 09:08: /portfolio Holdings Today only 'Not available' with no Kite holdings read yet; Trades
+// T-2856 reopened (live 12 Nov 09:08: /trades?tab=holdings Holdings Today only 'Not available' with no Kite holdings read yet; Trades
 // Given back 'Not available'). Old code: the before-the-open words waited for a Kite read, and Trades had none.
 describe('T-2856: the before-the-open words need no Kite read, and Trades says them too', () => {
   const at0908 = {...PRE_OPEN, as_of: '2026-10-30T09:08:00+05:30', opens_in_seconds: 420};

@@ -1,4 +1,4 @@
-import {orchestratorBaseUrl} from './backend-transport';
+import {ideasBaseUrl} from './backend-transport';
 import {randomId} from './uuid';
 // One bounded, best-effort browser telemetry transport. Never records URL queries or bodies.
 // F6-09: successful fast GETs are sampled (errors, writes and slow requests are always kept, same rule as the server-side
@@ -39,7 +39,7 @@ async function post(base,body,keepalive=false){
 }
 export async function flush({keepalive=false}={}){
   if(flushing||!pending.length)return;flushing=true;
-  const base=orchestratorBaseUrl();
+  const base=ideasBaseUrl();
   try{
     while(pending.length){
       const batch=pending.slice(0,BATCH_SIZE);

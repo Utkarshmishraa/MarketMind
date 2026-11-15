@@ -1,4 +1,4 @@
-// T-1594 (owner 24 Oct 2026): Backtest › Day review, the pure view model (unit-tested in tests/t1594-day-review.test.js).
+// T-1594 (owner 24 Oct 2026): Research › Day review, the pure view model (unit-tested in tests/t1594-day-review.test.js).
 // Input: the GET /api/ideas/day-review body. Every figure, state and outcome comes from the decisions service;
 // this only orders, groups and words them. Unknown stays unknown (never 0); PAPER figures keep their label.
 import {kpiMoney, sentenceMoney, NO_VALUE} from '../../lib/ui-core/money.js';
@@ -88,7 +88,7 @@ export function cardDetail(c, barSources = null) {
       ['Contract', `${c.contract || c.symbol} · ${c.direction}`],
       ['Idea type', familyName(c.family)],
       ['Time (IST)', istDateTime(c.time) || 'not stored'],
-      ['On the Desk', c.state_words],
+      ['In Ideas', c.state_words],
       ['Card levels', `entry ${price(c.levels?.entry)} · stop ${price(c.levels?.stop)} · targets ${list(c.levels?.targets).map(price).join(' / ') || NO_VALUE}`],
       ...(source ? [['Session price data', source]] : []),
     ],

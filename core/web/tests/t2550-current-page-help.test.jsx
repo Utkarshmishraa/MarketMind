@@ -2,12 +2,12 @@ import {describe,it,expect} from 'vitest';
 import {renderToStaticMarkup as render} from 'react-dom/server';
 import {PageAbout} from '../components/CardGuide';
 const pages={
-'/dashboard':['Ideas on the Desk','NIFTY plan','Heatmap','Evening recap'],
-'/orchestrator':['Act now','Watch','Info','price now','NIFTY and BANK NIFTY'],
-'/personal-trades':['Your trades','Last 30 days','Evening notes','Check against Kite'],   // T-3271: the rebuilt Trades cards
-'/portfolio':['Needs a look','Keep an eye on','Concentration'],
-'/market-insight':['Positions by strike','Near-price signals','Find a contract','Straddle premium · nearest strike'],
-'/chart':['Trade levels','Chart high-low','Past ideas on this symbol','Open in Trades'],
+'/home':['Trade ideas','NIFTY plan','Heatmap','Evening recap'],
+'/ideas':['Act now','Watch','Info','price now','NIFTY and BANK NIFTY'],
+'/trades':['Your trades','Last 30 days','Evening notes','Check against Kite'],   // T-3271: the rebuilt Trades cards
+'/trades?tab=holdings':['Needs a look','Keep an eye on','Concentration'],
+'/option-chain':['Positions by strike','Near-price signals','Find a contract','Straddle premium · nearest strike'],
+'/charts':['Trade levels','Chart high-low','Past ideas on this symbol','Open in Trades'],
 '/news':['Your trades and holdings','Today’s ideas','Market-wide','Other stocks'],
 '/system':['Needs fixing','Trading readiness','Automation','Data collection'],
 };

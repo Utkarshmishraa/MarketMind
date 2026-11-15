@@ -2,7 +2,7 @@
 // (2) a Desk card's chart opens in the side drawer, never in place of the Desk's centre; (3) on the phone an alert card
 // carries entry, stop and risk so the trader can decide there. Fails on the old code: sentenceMoney wrote "Rs 42,264";
 // the Desk chart drawer was the narrow one and its place had no rule of its own; the Alert box's NEW IDEA card said only
-// "Entry reached: decide on the Desk". SIMULATED data, fixed clock, no DOM.
+// "Entry reached: decide in Ideas". SIMULATED data, fixed clock, no DOM.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 vi.mock('@/components/chart/PairedChart', () => ({ default: () => null }));
-vi.mock('next/navigation', () => ({ usePathname: () => '/orchestrator', useRouter: () => ({ push: () => {} }) }));
+vi.mock('next/navigation', () => ({ usePathname: () => '/ideas', useRouter: () => ({ push: () => {} }) }));
 const { sentenceMoney, kpiMoney } = await import('../lib/ui-core/money.js');
 const { alertBox, ideaLevelsLine } = await import('../components/alerts-global/alert-box');
 const { AlertRow } = await import('../components/alerts-global/AlertBox');

@@ -31,6 +31,6 @@ describe('T-2132 shell notice rendering', () => {
     const html = renderShell();
     expect(html).toMatch(/<p[^>]*role="status"[^>]*data-testid="decisions-down"/);
     expect(html).toContain('The ideas service is not answering');
-    expect(html).toContain('ideas, alerts and the Desk paused · retrying');
+    expect(html).toContain('ideas and alerts paused · retrying');
   });
 });

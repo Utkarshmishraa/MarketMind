@@ -7,7 +7,7 @@ import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {renderWithQuery} from './support/render-query.jsx';
 
-vi.mock('next/navigation', () => ({usePathname: () => '/personal-trades', useRouter: () => ({push: () => {}}),
+vi.mock('next/navigation', () => ({usePathname: () => '/trades', useRouter: () => ({push: () => {}}),
   useSearchParams: () => new URLSearchParams('')}));
 const {GttDays, GttPlanBlock, VsLine, lotState, yoursText} = await import('../components/trades/GttPlan.jsx');
 const {TradesView} = await import('../components/trades/TradesPage.jsx');

@@ -2,7 +2,7 @@ import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 
-vi.mock('next/navigation', () => ({usePathname: () => '/dashboard', useRouter: () => ({push: () => {}})}));
+vi.mock('next/navigation', () => ({usePathname: () => '/home', useRouter: () => ({push: () => {}})}));
 vi.mock('../components/CardGuide', () => ({default: () => null, PageAbout: () => null}));
 
 import Shell from '../components/shell/Shell.jsx';
@@ -61,7 +61,7 @@ describe('T-2116 the alerts rail rule (lib/ui-core/rail.js)', () => {
 
 describe('T-2116 / T-2117 the shell markup', () => {
   it('draws the rail closed with the Alert box mounted, the alert icon in the header and the Market strip outside the rail', () => {
-    const html = renderShell({pathname: '/backtesting', local: true});
+    const html = renderShell({pathname: '/research', local: true});
     expect(html).toMatch(/id="shell-rail"[^>]*data-testid="shell-rail"[^>]*data-open="false"/);
     expect(html).toContain('data-testid="alert-box-pending"');   // still mounted: alerts are read and sounded while closed
     const rail = html.slice(html.indexOf('data-testid="shell-rail"'));
@@ -85,9 +85,9 @@ describe('T-2116 / T-2117 the shell markup', () => {
     for (const p of PAGES) {
       expect(p.icon, p.id).toBeTruthy();
       expect(p.desc.length, p.id).toBeGreaterThan(p.label.length);
-      expect(p.label.length, `${p.id}: a short label`).toBeLessThanOrEqual(10);
+      expect(p.label.length, `${p.id}: a short label`).toBeLessThanOrEqual(12);   // T-3633 (owner 15 Nov 2026): 'Option chain', the longest name
     }
-    const html = renderToStaticMarkup(<Strip pages={PAGES.map((p) => ({...p, active: p.id === 'desk'}))} tabs={[]} now={null} pollMs={5000} />);
+    const html = renderToStaticMarkup(<Strip pages={PAGES.map((p) => ({...p, active: p.id === 'ideas'}))} tabs={[]} now={null} pollMs={5000} />);
     for (const p of PAGES) {
       expect(html).toContain(`title="${p.desc}"`);
       expect(html.replace(/title="[^"]*"/g, '')).not.toContain(p.desc);   // never as menu text

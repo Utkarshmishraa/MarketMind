@@ -1,6 +1,6 @@
 'use client';
 // T-3426 (owner 13 Nov 2026 00:00: "the strategies and rules the system found stay in order as cards, every card with a
-// button to turn it on or off from the UI"): Backtest › Results "Strategies and rules". The server lists every live My
+// button to turn it on or off from the UI"): Research › Results "Strategies and rules". The server lists every live My
 // strategy and research rule in one stable order (priority, then grade, then name: core/ideas/backtest_view_parts.py
 // switch_list, read with GET /api/ideas/backtest/view/my-strategies, owner only); this card keeps that order. A setup's
 // button flips its switch (POST /api/ideas/ui-prefs/switches/strategy.<FAMILY>, owner only): off at any time, on only after
@@ -13,7 +13,7 @@ import css from './StrategySwitches.module.css';
 
 const GRADE_TONE = {PROVEN: 'ok', 'SMALL EDGE': 'dec', 'NO EDGE': 'act'};
 export const SWITCHES_HELP = 'Every setup and research rule, the ones with priority first, then by grade and name. A setup that is on and has an edge '
-  + 'in the backtest gets priority: first on the Desk and always notified. Monitoring on only means its alerts are watched: the evidence grade '
+  + 'in the backtest gets priority: first in Ideas and always notified. Monitoring on only means its alerts are watched: the evidence grade '
   + 'and whether it is certified are shown apart. Off works at any time; on only after market hours. Only you can switch.';
 
 /** T-3578 (14 Nov app review: an ON switch read as proven): a row's three separate states, in words. Monitoring is the

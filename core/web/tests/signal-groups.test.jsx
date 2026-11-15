@@ -1,5 +1,5 @@
 // Owner 7 Nov 2026 ("have some mechanism in place to control the flow but dont block them all"): one alert per stock and side for the named setups. A row
-// joining updates it with no new sound; loudness goes by what is new, not by how many rows agree. Every signal stays on the Desk. SIMULATED data, fixed
+// joining updates it with no new sound; loudness goes by what is new, not by how many rows agree. Every signal stays in Ideas. SIMULATED data, fixed
 // clock. Fails on the old code: every row's signal rang and listed on its own, no weight on the card, no long and short line.
 import {createRequire} from 'node:module';
 import {describe, expect, it} from 'vitest';

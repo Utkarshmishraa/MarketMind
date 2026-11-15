@@ -11,7 +11,7 @@ for (const [w, h] of [[1280, 720], [390, 844]] as const) {
     await page.clock.setFixedTime(NOW);
     await mockTrades(page);
     await page.setViewportSize({width: w, height: h});
-    await page.goto('/personal-trades');
+    await page.goto('/trades');
     const row = page.getByTestId('open-row').first();
     await expect(row).toBeVisible({timeout: 30_000});
     for (const word of ['Entry', 'Now', 'Stop', 'Target', 'Held']) await expect(row).toContainText(word);
@@ -32,7 +32,7 @@ test("Trades: a closed row opens its trade file; a figure's ? there shows its on
   await page.clock.setFixedTime(NOW);
   await mockTrades(page);
   await page.setViewportSize({width: 1280, height: 720});
-  await page.goto('/personal-trades');
+  await page.goto('/trades');
   const closed = page.getByTestId('closed-row').first();
   await expect(closed).toBeVisible({timeout: 30_000});
   await closed.getByRole('button').first().click();

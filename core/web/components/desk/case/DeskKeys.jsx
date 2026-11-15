@@ -125,7 +125,7 @@ export function DeskTour({tour}) {
   }, [s]);
   if (!s) return null;
   const last = tour.step === TOUR.STEPS.length - 1;
-  return <div className={styles.tour} role="dialog" aria-modal="false" aria-label="Desk tour" data-testid="desk-tour" data-part={s.part}
+  return <div className={styles.tour} role="dialog" aria-modal="false" aria-label="Ideas tour" data-testid="desk-tour" data-part={s.part}
     onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); tour.end(); } }}>
     <strong>{`Tour ${tour.step + 1} of ${TOUR.STEPS.length} · ${s.title}`}</strong>
     <p>{s.text}</p>
@@ -141,5 +141,5 @@ export function DeskTour({tour}) {
 export function TourChip({tour}) {
   if (tour.offer !== 'chip' || tour.step >= 0) return null;
   return <button type="button" className="ui-btn" data-testid="desk-tour-chip" onClick={tour.start}
-    title="A short tour of the Desk. It never starts by itself during the session.">Tour</button>;
+    title="A short tour of Ideas. It never starts by itself during the session.">Tour</button>;
 }

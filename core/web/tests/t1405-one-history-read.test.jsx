@@ -1,5 +1,5 @@
 // T-1405 (live 29 Oct 10:58: Charts read /api/broker/zerodha/candles/history twice with the identical URL and
-// query ~600 ms apart on load). Measured in a tab of its own on /chart (RELIANCE26NOV1200CE with RELIANCE above it): the
+// query ~600 ms apart on load). Measured in a tab of its own on /charts (RELIANCE26NOV1200CE with RELIANCE above it): the
 // underlying pane read RELIANCE 15minute 1D at 397 ms, the main chart's history arrived, then the pane read the SAME URL
 // again at 1051 ms and only then the older page. Root cause: the paired pane's one read had `historyStart` (the main
 // chart's first bar, known only after the main read) in its query key, so its arrival re-ran the range read. Now the

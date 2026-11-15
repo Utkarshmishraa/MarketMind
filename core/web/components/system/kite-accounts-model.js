@@ -1,7 +1,7 @@
 // System › Kite and accounts, the KPI strip. Pure (tests/t2507-system-tabs.test.js). Inputs:
 // the Kite tab view (components/settings/model.js kiteTabView, the Kite tab's wording of the server's kite item), the operations
 // board's limiter counts (header.kite_usage) and the broker accounts read. Nothing here reads a cash figure: cash and the
-// money needed per lot live on the Desk Size card (design 8.1).
+// money needed per lot live on the Ideas Size card (design 8.1).
 import {KITE_FAMILIES} from './kite-usage';
 
 const STATE = {ok: 'ok', act: 'act', crit: 'crit', info: 'info'};

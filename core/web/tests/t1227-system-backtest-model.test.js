@@ -70,11 +70,11 @@ describe('Backtest mapper', () => {
     expect(win.levels).toBe('120.00 · 108.00 · 140.00 (premium)');
     // Part 9 (one path): the option's own chart on Charts, its premium never drawn on the index chart
     const w = new URL(win.chart, 'http://x');
-    expect([w.pathname, w.searchParams.get('symbol'), w.searchParams.get('entry')]).toEqual(['/chart', 'NIFTY', null]);
+    expect([w.pathname, w.searchParams.get('symbol'), w.searchParams.get('entry')]).toEqual(['/charts', 'NIFTY', null]);
     expect(w.searchParams.get('contract')).toMatch(/^NIFTY/);
     const q = new URL(loss.chart, 'http://x').searchParams;
     expect([q.get('symbol'), q.get('entry'), q.get('stop'), q.get('t1')]).toEqual(['RELIANCE', '1400', '1388', '1424']);
-    expect(chartLink({symbol: 'TCS', entry: 1}, '2026-10-16T11:40:00+05:30', 'STOP_HIT')).toMatch(/^\/chart\?symbol=TCS&kind=stock/);
+    expect(chartLink({symbol: 'TCS', entry: 1}, '2026-10-16T11:40:00+05:30', 'STOP_HIT')).toMatch(/^\/charts\?symbol=TCS&kind=stock/);
   });
 
   it('T-2869: each example names its lot and the lot basis (historical NSE lot, today\'s lot, the real contract\'s, or not recorded)', () => {

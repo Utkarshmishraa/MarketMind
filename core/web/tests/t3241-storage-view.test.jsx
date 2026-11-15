@@ -1,4 +1,4 @@
-// T-3241: the storage cards (System › Setup since T-3409) are urgency-ranked: "Stores to check" first, then one card per
+// T-3241: the storage cards (System › Settings since T-3409) are urgency-ranked: "Stores to check" first, then one card per
 // kind of store (the one that needs action first); every store of the survey is still on the page, once. The storage
 // survey arrives as its prepared read; a survey that could not be read says so with its reason.
 import {describe, expect, it, vi} from 'vitest';
@@ -19,7 +19,7 @@ const render = async () => {
   return renderWithQuery(<V />);
 };
 
-describe('T-3241 Storage cards on System › Setup', () => {
+describe('T-3241 Storage cards on System › Settings', () => {
   it('ranks the cards act now first and keeps every store on the page', async () => {
     F.view = viewOf({storage: STORAGE});
     const html = await render();

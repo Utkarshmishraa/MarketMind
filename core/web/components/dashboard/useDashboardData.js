@@ -3,12 +3,12 @@ import {useEffect, useRef} from 'react';
 import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {liveResult, useLiveQuery} from '@/lib/use-live-query';
 import {getDashboardMarket} from '@/lib/api-client';
-import {orchestratorBaseUrl} from '@/lib/backend-transport';
+import {ideasBaseUrl} from '@/lib/backend-transport';
 import {QUERY_KEYS, useDataset} from '@/hooks/query-core';
 import {useMarketIndices} from '@/hooks/useMarketIndices';
 
 // T-129: same-origin proxy in the browser (no direct :8001 call); internal URL on the server.
-export const ORCHESTRATOR_URL = orchestratorBaseUrl();
+export const ORCHESTRATOR_URL = ideasBaseUrl();
 
 /** Dashboard quote cadence follows the market phase: fast during the session, quiet when closed. */
 export function dashboardPollIntervals(phaseId) {
@@ -17,7 +17,7 @@ export function dashboardPollIntervals(phaseId) {
     : {indices: 60_000, companies: 60_000};
 }
 
-export function useOrchestratorIdeas() {
+export function useIdeaList() {
   const read = liveResult(useDataset('topIdeas'));
   return {...read, error: read.error ? 'Research service unavailable — retained results may be old.' : '', reload: read.refetch};
 }

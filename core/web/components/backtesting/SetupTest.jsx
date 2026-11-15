@@ -4,8 +4,8 @@
 // help); a run is a job in the jobs service, one at a time, refused in session; a saved result stays readable. The server
 // words the result (backtest.setup_view), so the verdict here is never decided by the page. Research only: this tab
 // never changes an alert, and nothing here approves, sizes or places a trade.
-// T-3125: ?card=<id> opens with a named setup's settings (Backtest > My strategies); T-3129: an idea of a run opens its saved chart.
-// T-3404 (owner 12 Nov 2026: "consolidate similar details into one"): these cards are part of Backtest › Test (./TestTab),
+// T-3125: ?card=<id> opens with a named setup's settings (Research > My strategies); T-3129: an idea of a run opens its saved chart.
+// T-3404 (owner 12 Nov 2026: "consolidate similar details into one"): these cards are part of Research › Test (./TestTab),
 // beside Test a day; the named setups are one card (./NamedSetups).
 import {useEffect, useRef, useState} from 'react';
 import {useQuery, useQueryClient} from '@tanstack/react-query';

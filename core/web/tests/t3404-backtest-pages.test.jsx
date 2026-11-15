@@ -51,17 +51,17 @@ describe('Winning now says each thing once', () => {
 describe('the addresses: two pages, the old tabs land on their new page and card', () => {
   it('maps every old tab and keeps only a plain ?card=', () => {
     expect(Object.keys(OLD_TABS)).toEqual(['my-strategies', 'research-rules', 'test-day', 'setup-test']);
-    expect(oldTabHome({tab: 'setup-test', card: 'late-day-index-calls'})).toBe('/backtesting?tab=test&card=late-day-index-calls#setup');
+    expect(oldTabHome({tab: 'setup-test', card: 'late-day-index-calls'})).toBe('/research?tab=test&card=late-day-index-calls#setup');
     expect(oldTabHome({tab: 'test'})).toBeNull();
     expect(oldTabHome({})).toBeNull();
     expect(backtestProps({tab: 'my-strategies', family: 'x', card: 'A B'})).toEqual({tab: null, family: null, card: null});
-    expect(tuneHref('stock-breakout-ema-45')).toBe('/backtesting?tab=test&card=stock-breakout-ema-45#setup');
+    expect(tuneHref('stock-breakout-ema-45')).toBe('/research?tab=test&card=stock-breakout-ema-45#setup');
     expect(hashCard('#my-strategies')).toBe('my-strategies');
     expect(hashCard('#"><x')).toBe('');
   });
 });
 
-describe('Backtest › Test: Test a day and Test a setup on one page', () => {
+describe('Research › Test: Test a day and Test a setup on one page', () => {
   const RUNS = {configured: true, runs: [{id: 'r1', session: '2026-11-09', state: 'DONE', text: '14 expected trigger(s) neither reached nor refused by a check'}],
     days: ['2026-11-12', '2026-11-09'], label: 'TEST / HISTORICAL REPLAY (SIMULATED)', freeze: '08:15–15:45 IST on trading days'};
   const NAMED = {line: 'Live on alerts (T-3237, p 0.005).', source: 'Saved reports', refreshed: '12 Nov', cards: [

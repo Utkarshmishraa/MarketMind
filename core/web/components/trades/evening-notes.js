@@ -6,7 +6,7 @@ import {istClock} from '@/lib/ist-format';
 export const NOTE_CATEGORIES = Object.freeze(['observation', 'rule / mistake', 'price', 'alert', 'ai', 'system', 'other']);
 const RULE_PREFIX = '[rule / mistake] ';
 export const EVENING_NOTES_ANCHOR = 'evening-notes';
-export const EVENING_NOTES_HREF = `/personal-trades?tab=history#${EVENING_NOTES_ANCHOR}`;   // owner 10 Nov 2026: the journal is on History
+export const EVENING_NOTES_HREF = `/trades?tab=history#${EVENING_NOTES_ANCHOR}`;   // owner 10 Nov 2026: the journal is on History
 /** True when the page was opened at the evening notes (EVENING_NOTES_HREF's hash): Trades opens History's journal view there. */
 export const atEveningNotes = (hash) => hash === `#${EVENING_NOTES_ANCHOR}`;
 

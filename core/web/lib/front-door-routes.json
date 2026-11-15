@@ -9,7 +9,7 @@
   },
   "proxies": [
     {"prefix": "/api/broker", "service": "broker", "why": "every page's broker reads (Kite account, holdings, news, prices, research); writes go to the write proxy"},
-    {"prefix": "/api/ideas", "service": "ideas", "keep_prefix": true, "why": "every page's ideas reads (Desk, alerts, operations, settings); writes go to the write proxy"},
+    {"prefix": "/api/ideas", "service": "ideas", "keep_prefix": true, "why": "every page's ideas reads (Ideas, alerts, operations, settings); writes go to the write proxy"},
     {"prefix": "/api/trades", "service": "trades", "keep_prefix": true, "why": "every page's trades reads (your trades, the tracker); writes go to the write proxy"}
   ],
   "handlers": [
@@ -50,11 +50,11 @@
     ]
   },
   "redirects": [
-    {"sources": ["/fno", "/fno/:path*", "/signals", "/analysis"], "destination": "/dashboard", "why": "user 8 Oct: these never had a page; old bookmarks land on the Dashboard"},
+    {"sources": ["/fno", "/fno/:path*", "/signals", "/analysis"], "destination": "/home", "why": "user 8 Oct: these never had a page; old bookmarks land on Home"},
     {"sources": ["/settings", "/session", "/batches", "/audit", "/ledger-maintenance"], "destination": "/system", "why": "their screens are tabs of System"},
     {"sources": ["/ai/news"], "destination": "/news", "why": "T-1403: News is /news again"},
     {"sources": ["/chat"], "destination": "/ai", "why": "T-1225: the old AI web app is retired; T-3409: its home is the AI page"},
-    {"sources": ["/holdings"], "destination": "/portfolio", "why": "live check 29 Oct: /holdings was a 404; Holdings is the /portfolio page (Trades > Holdings, lib/page-names.js)"}
+    {"sources": ["/holdings"], "destination": "/trades?tab=holdings", "why": "live check 29 Oct: /holdings was a 404; Holdings is Trades > Holdings (/trades?tab=holdings, lib/page-names.js)"}
   ],
   "removed": [
     {"path": "/api/private-read/[...path]", "why": "T-3383 (compliance, 14 Nov 2026): every mixed ideas read it served stripped to a tester or viewer (monitor, inbox, alerts, day review, the Desk view and an idea's case) is an idea read, so it is refused whole (private.owner_only); the strip handler and its strip rule are deleted, not aliased"},
@@ -74,6 +74,7 @@
     {"path": "/api/ideas/api/ideas/*, /api/ideas/api/operations/*, /api/ideas/api/system/*, /api/ideas/api/market/*, /api/ideas/api/providers/*, /api/trades/api/trades/*, /api/trades/api/equity-ideas/*, /api/broker/broker/*", "why": "T-2681 (owner 2 Nov 2026): the service name is said once: /api/ideas/<route>, /api/ideas/{operations,system,market,providers}/*, /api/trades/<route>, /api/trades/equity-ideas/*, /api/broker/{kite,accounts,active}/*; the doubled addresses are removed, not aliased"},
     {"path": "/api/ideas/links/adopt", "why": "owner 9 Nov 2026 (Trades rebuild): \"Track with this plan\" (adopt an idea after a fill) had no caller once the old Trades page was deleted; the route and its store writer are deleted, not aliased"},
     {"path": "/api/trades/equity-ideas, /api/trades/equity-ideas/active, /api/ideas/equity-quote", "why": "T-1044 (6 Nov 2026): approve-to-track AT-3 is retired (the Desk approve route and the equity hand-off writer are deleted), so the Tracker's equity-idea routes, its equity quote monitor and the ideas equity-quote read it alone used are deleted, not aliased"},
+    {"path": "/dashboard, /orchestrator, /personal-trades, /portfolio, /market-insight, /insight, /chart, /backtesting, /paper-ledger (pages)", "why": "T-3633 (owner 15 Nov 2026: rename pages everywhere): the pages are /home, /ideas, /trades (Holdings: /trades?tab=holdings), /option-chain, /charts and /research (Paper: /research?tab=paper); the old page routes are deleted, not redirected or aliased (the owner re-adds his bookmarks)"},
     {"path": "/api/ideas/ideas, /api/ideas/ideas/*, /api/trades/trades, /api/trades/personal/trades, /api/trades/personal/trades/*", "why": "T-2681 (owner 2 Nov 2026: find similar duplication and fix): no segment repeats the service name: the idea list is /api/ideas/list/*, the paper-trade log /api/trades/paper-log, the closed personal legs /api/trades/personal/closed/*; removed, not aliased"}
   ]
 }

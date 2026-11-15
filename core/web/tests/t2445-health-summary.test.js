@@ -130,8 +130,8 @@ describe('T-2445 System tabs', () => {
   // T-3409 (owner 12 Nov 2026: "consolidate the System pages", like Backtest): three pages, not seven tabs; every old
   // address lands on its new page and card; System › AI is the AI page (/ai)
   it('three pages: Health, Kite and accounts, Setup (then Logs and the local Dev board); every old address lands on its new home', () => {
-    expect(pageTabs('/system', '', true).map(t => t.label)).toEqual(['Health', 'Kite and accounts', 'Setup', 'Logs', 'Dev board']);   // T-3414: + Logs
-    expect(pageNameFor('/system', 'view=setup')).toBe('System · Setup');
+    expect(pageTabs('/system', '', true).map(t => t.label)).toEqual(['Health', 'Kite and accounts', 'Settings', 'Logs', 'Dev board']);   // T-3414: + Logs
+    expect(pageNameFor('/system', 'view=setup')).toBe('System · Settings');
     expect(viewOf('setup')).toBe('setup');
     expect(viewOf('kite')).toBe('kite');
     for (const old of ['jobs', 'storage', 'settings', 'strategies', 'nope']) expect(viewOf(old), old).toBe('health');

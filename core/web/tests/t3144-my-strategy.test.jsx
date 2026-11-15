@@ -1,5 +1,5 @@
 // @vitest-environment node
-// T-3144 (owner decision 6 Nov 2026): a My strategy row names its setup on the Desk and states the owner's plain line; a filter keeps
+// T-3144 (owner decision 6 Nov 2026): a My strategy row names its setup in Ideas and states the owner's plain line; a filter keeps
 // only them; a viewer reads none of them (T-3383: the idea reads are owner-only). Fails on the old code: no such name, no filter, and a viewer read them.
 // SIMULATED data, fixed clock; behaviour only, no pixels.
 import {createRequire} from 'node:module';
@@ -8,7 +8,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {ownerOnlyRefused} from '../lib/owner-private.mjs';
 import {dayLines, strategyLines} from '../components/backtesting/MyStrategyCards.jsx';
 
-vi.mock('next/navigation', () => ({usePathname: () => '/orchestrator', useRouter: () => ({push: () => {}}), useSearchParams: () => new URLSearchParams()}));
+vi.mock('next/navigation', () => ({usePathname: () => '/ideas', useRouter: () => ({push: () => {}}), useSearchParams: () => new URLSearchParams()}));
 
 const require = createRequire(import.meta.url);
 
@@ -29,7 +29,7 @@ describe('a viewer', () => {
   });
 });
 
-describe('Backtest > My strategies', () => {
+describe('Research > My strategies', () => {
   const base = {average: 'EMA', fast: 9, slow: 20, timeframe_minutes: 45, direction: 'breakout', universe: 'stock', today: 2,
     backtest: {net_r: 0.306, trades: 233, win_pct: 52.6}, evidence: 'Did not beat the luck test.'};
   it('says plainly when there is no forward result yet and puts the research figure beside it', () => {

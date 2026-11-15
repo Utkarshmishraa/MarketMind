@@ -9,31 +9,31 @@ import {usePageHelp} from './ui/use-page-help';
 
 const PAGE = {
   // T-3268 (owner 8 Nov): one short line each, the page's question and where its data comes from
-  "/dashboard":["Market move and today’s plan: gap, trend, breadth, sectors, next event, news on your trades.", "Market prices and events from market data; plan and idea counts from the ideas service."],
-  "/orchestrator":["What needs you now: ready ideas, alerts, open positions and risk at the stop. You place any order.", "One prepared read from the ideas service and the Trade Tracker; prices from Kite."],
-  "/personal-trades":["Your money today: net, open P&L, won / lost, given back, rules broken; the last 30 days.", "Read-only broker fills and stored trades; prices from market data."],
-  "/portfolio":["Your holdings: value, today, total P&L, what needs a look, news and concentration.", "Read-only holdings and prices from broker and market data, with recorded news."],
-  "/market-insight":["Where option positions build: strikes, change today, near-price signals. Readings, not a forecast.", "Option snapshots from market data; saved ideas and contract settings from the ideas service."],
-  "/chart":["The chart with your levels: price, to stop, to Target 1, range, volume, options lines.", "Candles and quotes from market data, with read-only trade levels and saved ideas."],
+  "/home":["Market move and today’s plan: gap, trend, breadth, sectors, next event, news on your trades.", "Market prices and events from market data; plan and idea counts from the ideas service."],
+  "/ideas":["What needs you now: ready ideas, alerts, open positions and risk at the stop. You place any order.", "One prepared read from the ideas service and the Trade Tracker; prices from Kite."],
+  "/trades":["Your money today: net, open P&L, won / lost, given back, rules broken; the last 30 days.", "Read-only broker fills and stored trades; prices from market data."],
+  "/trades?tab=holdings":["Your holdings: value, today, total P&L, what needs a look, news and concentration.", "Read-only holdings and prices from broker and market data, with recorded news."],
+  "/option-chain":["Where option positions build: strikes, change today, near-price signals. Readings, not a forecast.", "Option snapshots from market data; saved ideas and contract settings from the ideas service."],
+  "/charts":["The chart with your levels: price, to stop, to Target 1, range, volume, options lines.", "Candles and quotes from market data, with read-only trade levels and saved ideas."],
   "/news":["Stories that touch you: your trades and holdings, today’s ideas, market-wide. Context, not causes.", "News feeds recorded by the broker service, matched to your stocks."],
   "/system":["What to fix before you trade: health, jobs, storage, Kite and accounts, settings.", "Read-only service, job and host records; a connected service can still lack data."],
-  "/backtesting":["What wins now, your setups, idea types and rules after costs; Test reruns a day or a setup.", "Recorded backtest results; a pass is not proof of future returns."],
-  "/paper-ledger":["Paper trades now and past paper ideas, after costs. Separate from your trades; no orders.", "Stored paper records and their recorded prices, from the ideas service."],
+  "/research":["What wins now, your setups, idea types and rules after costs; Test reruns a day or a setup.", "Recorded backtest results; a pass is not proof of future returns."],
+  "/research?tab=paper":["Paper trades now and past paper ideas, after costs. Separate from your trades; no orders.", "Stored paper records and their recorded prices, from the ideas service."],
   "/development":["Recorded MarketMind work: requirements, owners and review status.", "The project board on this machine, read-only."],
 };
 
 /** The page's cards in reading order (a list of names, shown as one line). */
 const CARDS = {
-  "/dashboard":['Ideas on the Desk','NIFTY plan','NIFTY 50 today','Bank NIFTY today','Events','Sectors','Biggest moves','Heatmap','Morning brief / Yesterday’s result / Evening recap'],
-  "/orchestrator":['Act now','Watch','Info','NIFTY and BANK NIFTY','Each row: price now (last close off-market), one status word, the reason'],
-  "/personal-trades":['Your trades','Open','Last 30 days','Result by idea type','Evening notes','Check against Kite','Pullback read','Trade file'],
-  "/portfolio":['Needs a look','Keep an eye on','News on what you hold','Concentration'],
-  "/market-insight":['Positions by strike','Change in positions today','Near-price signals','What this means','Easy to trade?','Find a contract','Past ideas','Straddle premium · nearest strike (strip)','Help'],
-  "/chart":['Trade levels','Chart high-low','Past ideas on this symbol','Open in Trades','Toolbar: Lines, Indicators, Options lines'],
+  "/home":['Trade ideas','NIFTY plan','NIFTY 50 today','Bank NIFTY today','Events','Sectors','Biggest moves','Heatmap','Morning brief / Yesterday’s result / Evening recap'],
+  "/ideas":['Act now','Watch','Info','NIFTY and BANK NIFTY','Each row: price now (last close off-market), one status word, the reason'],
+  "/trades":['Your trades','Open','Last 30 days','Result by idea type','Evening notes','Check against Kite','Pullback read','Trade file'],
+  "/trades?tab=holdings":['Needs a look','Keep an eye on','News on what you hold','Concentration'],
+  "/option-chain":['Positions by strike','Change in positions today','Near-price signals','What this means','Easy to trade?','Find a contract','Past ideas','Straddle premium · nearest strike (strip)','Help'],
+  "/charts":['Trade levels','Chart high-low','Past ideas on this symbol','Open in Trades','Toolbar: Lines, Indicators, Options lines'],
   "/news":['Your trades and holdings','Today’s ideas','Market-wide','Other stocks'],
   "/system":['Needs fixing','Trading readiness','Services','Data collection','Slow pages','Automation','Daily reliability','Safety','AI','Jobs','Storage','Kite and accounts','Settings'],
-  "/backtesting":['Results: Winning now','My strategies','Idea types','The day against your trades','Research rules','Test: Run a recorded day','Recorded days','Options alert lane','Your setup','Run it','Past runs','Compare two runs','Named setups','Details'],
-  "/paper-ledger":['Paper trades today','Recorded outcomes'],
+  "/research":['Results: Winning now','My strategies','Idea types','The day against your trades','Research rules','Test: Run a recorded day','Recorded days','Options alert lane','Your setup','Run it','Past runs','Compare two runs','Named setups','Details'],
+  "/research?tab=paper":['Paper trades today','Recorded outcomes'],
   "/development":['Requirements','Ownership','Review status'],
 };
 
@@ -61,7 +61,7 @@ export function wantsGuide(node){
 /** The card tooltips of the page (term-specific explanations on cards, table heads and terms); draws nothing itself. */
 export default function CardGuide({pathname}){
   useEffect(()=>{
-    if(pathname==='/orchestrator')return;
+    if(pathname==='/ideas')return;
     let timer;const original=new WeakMap();
     function collect(){
       // Form labels already name their controls. Mutating them after server render can race a streamed

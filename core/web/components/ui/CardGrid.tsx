@@ -220,7 +220,7 @@ function CardView({c, cols, now, open, onFold, grown, onMore, store, grip, drop}
 }
 
 /** `fill` (T-2491): the cards fill their rows at the drawn column count (breakpoint fillRows): a page with few cards
- *  (News, Backtest › Idea families) is never half empty beside them; a page with many keeps each card's own width. */
+ *  (News, Research › Idea families) is never half empty beside them; a page with many keeps each card's own width. */
 export default function CardGrid({cards, hasList = false, label = 'Cards', fill = false}: {cards: GridCard[]; hasList?: boolean; label?: string; fill?: boolean}) {
   const screenCols = useGridCols(hasList);
   const now = useAgeNow();

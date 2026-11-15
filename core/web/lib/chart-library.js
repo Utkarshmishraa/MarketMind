@@ -1,4 +1,4 @@
-// T-2103 (Codex probe 28 Oct: /chart moved 361 KB of JavaScript against a 230 KB budget): the ONE loader of the chart
+// T-2103 (Codex probe 28 Oct: /charts moved 361 KB of JavaScript against a 230 KB budget): the ONE loader of the chart
 // library. Every chart that draws candles (the Charts page's main chart, components/market-insight/CandlesChart.jsx for
 // the paired pane, the Desk drawer and the quick view) loads lightweight-charts through here, after mount, never in a
 // page's first bundle. `webpackExports` names the only parts of the library MIA draws with, so the build drops the

@@ -11,6 +11,6 @@ export const TEACH = {
     learn: 'Short build-up = price down, positions up: fits new selling, not proof. Read both sides.', terms: ['buildup', 'written', 'flow', 'atm'] },
   q3: { why: 'Bid and ask from Kite’s market depth; the spread limit is not yet tested on past data.',
     learn: 'What one lot costs to enter and exit: the spread per lot first, then the price and the lots traded.', terms: ['spread', 'iv', 'straddle', 'lot', 'oi'] },
-  ref: { why: 'The original Options rules, kept for comparison only: untested scores, no measured edge.',
+  ref: { why: 'The original option chain rules, kept for comparison only: untested scores, no measured edge.',
     learn: 'A rule match is a condition, not a forecast. Read the reason column, not the score.', terms: ['kite', 'rule', 'direction', 'flow'] },
 };

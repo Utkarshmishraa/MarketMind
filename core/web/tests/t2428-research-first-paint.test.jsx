@@ -43,7 +43,7 @@ describe('T-2428 Market insight first paint: nothing on screen moves when the op
   it('the first paint has the options placeholder on the page template and no research details under it', () => {
     const html = renderToStaticMarkup(<ResearchPage initialParams={{symbol: 'NIFTY'}} />);
     expect(html).toContain('data-testid="research-options-detail"');
-    expect(html).toContain('data-ui-page="Options"');
+    expect(html).toContain('data-ui-page="Option chain"');
     expect(html).not.toContain('data-testid="research-price"');
     expect(html).not.toContain('More about');
   });
@@ -70,6 +70,6 @@ describe('T-2428 Holdings: the "kept apart" card never cuts its Trades link', ()
       sectorsKnown: false, sectors: [], sectorNote: '', excluded: 0};
     const apart = holdingsViewCards(view, {showRupees: true, kiteAt: null}).find(c => c.id === 'apart');
     const html = renderToStaticMarkup(apart.body);
-    expect(html).toContain('<p class="ui-state"><a href="/personal-trades">Trades › Today</a></p>');
+    expect(html).toContain('<p class="ui-state"><a href="/trades">Trades › Open</a></p>');
   });
 });

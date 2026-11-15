@@ -1,4 +1,4 @@
-// T-3406 (T-3404 review 12 Nov 2026): Backtest › Paper tidy. A My strategy setup by its own name (the server's
+// T-3406 (T-3404 review 12 Nov 2026): Research › Paper tidy. A My strategy setup by its own name (the server's
 // family_names), never its register id ('My stock ema 9 20 45 hold 2 sessions'); other families through the plain-words
 // map ('Intraday 44ema pullback' -> '44 EMA pullback (intraday)'); 'What each check adds' in a trader's words (was
 // 'group derivatives', 'loss filter cost share'); the short Target 1 tile label (the long one was cut off); the page

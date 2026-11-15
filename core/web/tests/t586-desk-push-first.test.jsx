@@ -28,7 +28,7 @@ beforeAll(async () => {
   installMiniDom();
   const kept = new Map();
   globalThis.localStorage = {getItem: (k) => (kept.has(k) ? kept.get(k) : null), setItem: (k, v) => kept.set(k, String(v)), removeItem: (k) => kept.delete(k)};
-  globalThis.location = {search: '', pathname: '/orchestrator', origin: 'http://localhost', href: 'http://localhost/orchestrator'};
+  globalThis.location = {search: '', pathname: '/ideas', origin: 'http://localhost', href: 'http://localhost/orchestrator'};
   globalThis.EventSource = FakeES;
   delete globalThis.BroadcastChannel;   // one tab: the hub leads at once and opens the stream itself
   globalThis.fetch = vi.fn(async (url) => {

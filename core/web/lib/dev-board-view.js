@@ -61,11 +61,11 @@ export const STAGE_DATE = Object.freeze({idea: 'created', building: 'started', b
 /** The app area a ticket changes (first match on the title, then on the details). One row per area (the Area filter
  *  lists these names as React keys, T-2596); a ticket no rule matches falls to the last row, System (firstMatch). */
 export const AREAS = Object.freeze([
-  ['Backtest', /\bback-?test|\breplay|paper[- ]?(ledger|cost|trad|p&l)|\bholdout|\bstud(y|ies)\b|idea famil|\bcalibrat|\bpre-?regist/i],
+  ['Research', /\bback-?test|\breplay|paper[- ]?(ledger|cost|trad|p&l)|\bholdout|\bstud(y|ies)\b|idea famil|\bcalibrat|\bpre-?regist/i],
   ['Charts', /\bcharts?\b|candle|supertrend|vwap|indicator/i],
   ['Trades', /\btrades?\b(?! idea)|journal|holding|portfolio|p&l|broker fill|positions?\b/i],
-  ['Options', /\boptions?\b|\binsight\b|\bstrikes?\b|\bexpiry|banknifty|\boi\b|f&o|\bfno\b/i],
-  ['Desk', /\bdesk\b|\bideas?\b|approv|\balerts?\b|\bsignals?\b|orchestrator|case card|approaching/i],
+  ['Option chain', /\boptions?\b|\binsight\b|\bstrikes?\b|\bexpiry|banknifty|\boi\b|f&o|\bfno\b/i],
+  ['Ideas', /\bdesk\b|\bideas?\b|approv|\balerts?\b|\bsignals?\b|orchestrator|case card|approaching/i],
   ['Data', /market[- ]data|\bkite\b|\bquotes?\b|\bfeed\b|\bnews\b|\bdata(base)?s?\b|sqlite|\bcache|redis|\btokens?\b|\bticks?\b/i],
   ['System', /\bdeploy|docker|\bgate\b|\bsmoke|\bai\b|ollama|\bservices?\b|\bserver\b|backup|\bwsl\b|\btests?\b|release|machine/i],
 ]);

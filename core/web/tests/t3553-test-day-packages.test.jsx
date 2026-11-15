@@ -1,4 +1,4 @@
-// T-3553 slice 2: Backtest › Test shows the multi-leg package block of the newest replayed day in plain words, labelled
+// T-3553 slice 2: Research › Test shows the multi-leg package block of the newest replayed day in plain words, labelled
 // SIMULATED: filled / partly filled / incomplete-leg-data counts and the net after costs per package. Old code: the report's
 // `packages` block was never shown (no model, no card). Mocked report rows; no layout values checked.
 import {describe, expect, it} from 'vitest';

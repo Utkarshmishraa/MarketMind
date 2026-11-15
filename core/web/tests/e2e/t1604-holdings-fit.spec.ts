@@ -14,7 +14,7 @@ async function openHoldings(page: Page, holdings: unknown, w: number, h: number)
   await mockTrades(page, {holdings});
   await page.clock.setFixedTime(NOW);
   await page.setViewportSize({width: w, height: h});
-  await page.goto('/portfolio');
+  await page.goto('/trades?tab=holdings');
   await expect(page.locator('[data-card="kite"]').getByTestId('kite-holdings-table')).toBeVisible({timeout: 40_000});
 }
 
@@ -24,7 +24,7 @@ async function expectKiteCardFits(page: Page) {
   await expect(kite).not.toHaveAttribute('data-clipped', /.*/);
   const fit = await kite.evaluate(card => {
     const body = card.querySelector('.ui-card-body') as HTMLElement, b = body.getBoundingClientRect();
-    const outside = [...card.querySelectorAll('tbody tr, a[href="/personal-trades"]')].filter(e => {
+    const outside = [...card.querySelectorAll('tbody tr, a[href="/trades"]')].filter(e => {
       const r = e.getBoundingClientRect();
       return r.top < b.top - 1 || r.bottom > b.bottom + 1;
     }).map(e => (e.textContent || '').trim().slice(0, 30));

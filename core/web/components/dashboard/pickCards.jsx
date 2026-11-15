@@ -1,4 +1,4 @@
-// The Dashboard's pick cards (moved out of Dashboard.jsx, owner 12 Nov 2026): Ideas on the Desk with the next session's
+// The Dashboard's pick cards (moved out of Dashboard.jsx, owner 12 Nov 2026): Trade ideas with the next session's
 // list, Tomorrow's watchlist, the provisional list built in session for the next one, and how the last list did. Every
 // list is a grid of compact tiles (PickRow / ResultTile: name and side chip, numbers as chips, one short line); the long
 // sentences sit in each card's detail popup. Words from lib/tomorrow-watchlist.js; RESEARCH only.
@@ -11,14 +11,14 @@ import styles from './Dashboard.module.css';
 // owner 12 Nov 2026: a list card takes two grid columns where the grid has them (one on a phone), so its tiles sit side by side
 const LIST_W = 2;
 
-/** Ideas on the Desk: the waiting ideas only. Owner 12 Nov 2026 23:55 ("Ideas on the Desk showing same details as for
+/** Trade ideas: the waiting ideas only. Owner 12 Nov 2026 23:55 ("Trade ideas showing same details as for
  *  Fri 13th list - duplicate details"): the next session's list lives in its own card (watchlistCards), never twice. */
 export function deskCard(view) {
   // T-2555 (owner 1 Nov): always on the page, in its final place, one line while reading
   const deskLine = !view.desk && !view.readFailures?.monitor?.error
     ? <span role="status" aria-busy="true">Reading waiting ideas…</span>
-    : view.desk?.count ? <a href="/orchestrator">{view.desk.count} ready · verified ›</a> : view.desk?.watching ? <a className={styles.dim} href="/orchestrator">None verified · {view.desk.watching} on watch ›</a> : <span className={styles.dim}>No idea waiting</span>;
-  return {id: 'desk', title: 'Ideas on the Desk', urgency: 'act', calm: !view.desk?.count, ...(view.desk?.asOf ? {asOf: view.desk.asOf, staleAfterS: 60} : {}),
+    : view.desk?.count ? <a href="/ideas">{view.desk.count} ready · verified ›</a> : view.desk?.watching ? <a className={styles.dim} href="/ideas">None verified · {view.desk.watching} on watch ›</a> : <span className={styles.dim}>No idea waiting</span>;
+  return {id: 'desk', title: 'Trade ideas', urgency: 'act', calm: !view.desk?.count, ...(view.desk?.asOf ? {asOf: view.desk.asOf, staleAfterS: 60} : {}),
     body: <p className={styles.line} data-testid="desk-waiting">{deskLine}</p>};
 }
 
@@ -56,7 +56,7 @@ export function watchlistCards(view, onPick = null) {
     body: listBody(wl, onPick, 'dashboard-watchlist'), detail: listDetail(wl, wl.heading)});
   cards.push(provisionalCard(view, wl, onPick));
   if (!wl) return cards;
-  // owner 12 Nov 2026: what worked and what did not on the last list, back on the Dashboard as tiles with a verdict chip
+  // owner 12 Nov 2026: what worked and what did not on the last list, back on Home as tiles with a verdict chip
   const r = wl.results;
   cards.push(r ? {id: 'watchlist-results', title: r.title, urgency: 'watch', w: LIST_W,
     body: <div data-testid="watchlist-results-card">

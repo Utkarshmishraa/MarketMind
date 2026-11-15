@@ -13,7 +13,7 @@ import {shellHealth} from '../lib/shell-health.js';
 import {configContext} from './support/config-context.js';
 import {servedData, servedReadiness} from './support/served-readiness.js';
 
-vi.mock('next/navigation', () => ({usePathname: () => '/dashboard', useRouter: () => ({push: () => {}})}));
+vi.mock('next/navigation', () => ({usePathname: () => '/home', useRouter: () => ({push: () => {}})}));
 vi.mock('../components/CardGuide', () => ({default: () => null, PageAbout: () => null}));
 
 const NOW = Date.parse('2026-10-29T10:00:00+05:30');
@@ -59,7 +59,7 @@ describe('the Alerts chip and the rail\'s alert history link', () => {
     expect(alertsChipView({open: 1, state: 'live', times: [seen + 1]}, null).fresh).toBe('');   // never opened: nothing called new
     expect(alertsChipView({open: 0, state: 'live'}).text).toBe('No alerts');
     expect(alertsChipView({open: 1, critical: 1, state: 'live'}).tone).toBe('crit');
-    expect(ALERT_HISTORY_HREF).toBe('/orchestrator?review=alerts');
+    expect(ALERT_HISTORY_HREF).toBe('/ideas?review=alerts');
   });
 });
 
@@ -81,7 +81,7 @@ describe('the strip as drawn', () => {
     expect(v.ready).toMatchObject({state: 'fix', word: '1 to fix: Kite login'});
     expect(v.kite).toMatchObject({text: 'Kite logged out', loggedOut: true});
     expect(v.data.text).toBe('Prices 2 s · capture OK');
-    expect(v.risk).toMatchObject({text: '1 open · ₹1,000 at stops', href: '/personal-trades?sort=risk'});
+    expect(v.risk).toMatchObject({text: '1 open · ₹1,000 at stops', href: '/trades?sort=risk'});
     expect('mode' in v || 'status' in v).toBe(false);
   });
   // T-3410 (owner 12 Nov 2026): Ready and Open risk left the header row for the Status details; the row's Status button
@@ -90,7 +90,7 @@ describe('the strip as drawn', () => {
     vi.doMock('@/lib/use-shell-status', () => ({useShellStatus: () => ({...status, busy: false, reload: () => {}, machine: {access: 'owner'}})}));
     const {default: Shell} = await import('../components/shell/Shell.jsx');
     const client = new QueryClient({defaultOptions: {queries: {retry: false}}});
-    const html = renderToStaticMarkup(<QueryClientProvider client={client}><Shell pathname="/dashboard" local>x</Shell></QueryClientProvider>);
+    const html = renderToStaticMarkup(<QueryClientProvider client={client}><Shell pathname="/home" local>x</Shell></QueryClientProvider>);
     const chips = html.slice(html.indexOf('data-testid="status-chips"'), html.indexOf('data-testid="shell-header-end"'));
     expect(chips).toMatch(/data-control="status-why"[^>]*data-look="ready"[^>]*>1 to check<\/button>/);
     expect(chips).not.toMatch(/data-chip="(ready|risk|data)"/);
@@ -104,7 +104,7 @@ describe('the strip as drawn', () => {
     const client = new QueryClient({defaultOptions: {queries: {retry: false, enabled: false}}});
     const html = renderToStaticMarkup(<QueryClientProvider client={client}><MarketWhy v={v} status={status} learn={false} /></QueryClientProvider>);
     expect(html).toMatch(/data-chip="ready"[\s\S]*?<a[^>]*href="\/system"[^>]*>1 to fix: Kite login ›<\/a>/);
-    expect(html).toMatch(/data-chip="risk"[\s\S]*?<a[^>]*href="\/personal-trades\?sort=risk"[^>]*>1 open · ₹1,000 at stops ›<\/a>/);
+    expect(html).toMatch(/data-chip="risk"[\s\S]*?<a[^>]*href="\/trades\?sort=risk"[^>]*>1 open · ₹1,000 at stops ›<\/a>/);
     expect(html).toContain('Prices 2 s · capture OK');
   });
 });

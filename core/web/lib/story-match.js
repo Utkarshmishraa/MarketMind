@@ -43,13 +43,13 @@ export function storiesOn(stories, symbol, aliases = []) {
   return (stories || []).filter(s => named.has(s) || words.some(re => re.test(String(s?.title || '').toUpperCase())));
 }
 
-/** The trader's symbols on the Desk monitor: the underlyings of the open trades and of the ideas waiting. */
+/** The trader's symbols in Ideas monitor: the underlyings of the open trades and of the ideas waiting. */
 export function monitorSymbols(monitor) {
   const {trades, ideas} = monitorSymbolSets(monitor);
   return [...new Set([...trades, ...ideas])];
 }
 
-/** The monitor's symbols kept apart: open trades (`active`) and waiting Desk ideas (`queue`), each upper-case, once. */
+/** The monitor's symbols kept apart: open trades (`active`) and waiting trade ideas (`queue`), each upper-case, once. */
 export function monitorSymbolSets(monitor) {
   const under = v => String(v || '').toUpperCase().match(/^[A-Z&-]+/)?.[0] || '';
   const trades = new Set();

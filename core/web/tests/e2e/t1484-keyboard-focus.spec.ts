@@ -47,7 +47,7 @@ test('T-1484 Dashboard: one tab stop per card name, rings drawn and not clipped,
   await page.clock.setFixedTime(new Date(AT));
   await mockBackends(page, MONITOR, PREMARKET_PLAN, AT);
   await page.setViewportSize({width: 1366, height: 768});
-  await page.goto('/dashboard');
+  await page.goto('/home');
   await expect(page.locator('[data-card="n50"] .ui-card-title')).toBeVisible({timeout: 40_000});
   // skip links first: content, then alerts
   await page.keyboard.press('Tab');
@@ -59,7 +59,7 @@ test('T-1484 Dashboard: one tab stop per card name, rings drawn and not clipped,
   await page.keyboard.press('Tab');   // the next stop is inside the rail, not back at the first card
   expect(await page.evaluate(() => !!document.activeElement?.closest('[data-testid="shell-rail"]'))).toBe(true);
 
-  await page.goto('/dashboard');
+  await page.goto('/home');
   await expect(page.locator('[data-card="n50"] .ui-card-title')).toBeVisible({timeout: 40_000});
   const stops = await tabStops(page, 45);
   const twice = Object.entries(stops.filter(s => s.card).reduce<Record<string, number>>((m, s) => { const k = `${s.card}|${s.name}`; m[k] = (m[k] || 0) + 1; return m; }, {}))
@@ -73,7 +73,7 @@ test('T-1484 Trades: rings drawn and not clipped on the KPI strip, list and card
   await mockTrades(page);
   await page.clock.setFixedTime(NOW);
   await page.setViewportSize({width: 1366, height: 768});
-  await page.goto('/personal-trades');
+  await page.goto('/trades');
   await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 40_000});
   const stops = await tabStops(page, 40);
   expect(stops.filter(s => !s.ring).map(s => `${s.tag} "${s.name}"`), 'focused controls with no ring').toEqual([]);
@@ -101,7 +101,7 @@ test('T-1484 Options: the toggles and cards draw a ring no clipping box hides', 
   await page.route('**/api/market-data/market/option-chain/*', r => r.fulfill(json(F.CHAIN)));
   await page.route('**/api/market-data/signals/decision/*', r => r.fulfill(json(F.DECISION)));
   await page.setViewportSize({width: 1366, height: 768});
-  await page.goto('/market-insight');
+  await page.goto('/option-chain');
   await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 40_000});
   const stops = await tabStops(page, 50);
   expect(stops.filter(s => !s.ring).map(s => `${s.tag} "${s.name}"`), 'focused controls with no ring').toEqual([]);

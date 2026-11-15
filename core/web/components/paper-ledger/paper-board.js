@@ -1,4 +1,4 @@
-// T-2491 (owner 30 Oct 2026 night: numbers first, one family = one row, nothing twice): Backtest › Paper on the one
+// T-2491 (owner 30 Oct 2026 night: numbers first, one family = one row, nothing twice): Research › Paper on the one
 // layout. Pure (unit-tested in tests/t2491-backtest-board.test.jsx). Inputs are the existing reads only: GET
 // paper-ledger?kind=LIVE|REPLAY (server-scored cells: n, hits, the server's Wilson range, mean R after costs, gate,
 // split; LIVE also sends ``recent``: MarketMind's own paper ideas of the last weeks). It groups, ranks and words the

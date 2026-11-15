@@ -1,9 +1,9 @@
-// T-2642 (owner mandate Part 4.3 + 6): Backtest › Paper "Performance" section, formatting only. Every figure comes from
+// T-2642 (owner mandate Part 4.3 + 6): Research › Paper "Performance" section, formatting only. Every figure comes from
 // GET /api/ideas/performance, /performance/summary and /performance/records (ideas/performance.py,
 // ideas/outcome_records.py); nothing here computes a rate, an interval or a result. Paper live, replay and the modelled
 // backtest stay in their own blocks. A record opens on Charts through the existing alert -> chart link (desk-review
 // momentHref), never a second link builder.
-import {orchestratorBaseUrl} from '../../lib/backend-transport';
+import {ideasBaseUrl} from '../../lib/backend-transport';
 import rFormat from '../../lib/r-format.js';
 import deskReview from '../../lib/desk-logic/desk-review.js';
 import {percentOf, sentenceMoney} from '../../lib/ui-core/money.js';
@@ -11,7 +11,7 @@ import {provenanceLabel} from '../../lib/ui-core/provenance.js';   // T-2642 Par
 import {plainLabel} from '../../lib/ui-core/plain-words.js';
 
 async function readJson(fetcher, path) {
-  const response = await fetcher(`${orchestratorBaseUrl()}${path}`, {method: 'GET', cache: 'no-store'});
+  const response = await fetcher(`${ideasBaseUrl()}${path}`, {method: 'GET', cache: 'no-store'});
   const data = await response.json();
   if (!response.ok) throw new Error(data.detail || data.reason || `Performance HTTP ${response.status}`);
   return data;

@@ -75,7 +75,7 @@ export function DiagnosticsTable({result, status}) {
 }
 
 /** The PC's Kite section (System › Kite and accounts). `state` = kiteTabView(...); `status` = the server's status body
- * (or null). no cash line here (cash and the money needed per lot are the Desk Size card's, design 8.1). */
+ * (or null). no cash line here (cash and the money needed per lot are the Ideas Size card's, design 8.1). */
 export function KiteConnection({state, status, redirect, onChanged, initialDiag = null}) {
   const [form, setForm] = useState({apiKey: '', apiSecret: ''});
   const [busy, setBusy] = useState('');

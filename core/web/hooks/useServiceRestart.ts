@@ -6,7 +6,7 @@
 // writes one request file; only the host watchdog runs `docker restart`. The browser never runs anything itself.
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
 import {backendFetch} from '@/lib/api-client';
-import {orchestratorBaseUrl} from '@/lib/backend-transport';
+import {ideasBaseUrl} from '@/lib/backend-transport';
 import {POLL_DEFAULTS, QUERY_KEYS} from './query-core';
 
 export interface RestartService {
@@ -46,7 +46,7 @@ export interface RestartState {
 export const RESTART_POLL_MS = 15_000;
 export const RESTART_PENDING_POLL_MS = 5_000;   // while a request waits, re-read until the watchdog has decided it
 
-const url = () => `${orchestratorBaseUrl()}/api/ideas/system/restart`;
+const url = () => `${ideasBaseUrl()}/api/ideas/system/restart`;
 
 async function readBody(response: Response): Promise<unknown> {
   try { return await response.json(); } catch { return null; }

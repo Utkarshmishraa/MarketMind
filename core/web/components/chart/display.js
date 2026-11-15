@@ -106,8 +106,8 @@ export function alertMarker(link, bars) {
   return { time, position: 'aboveBar', shape: 'arrowDown', color: chartColor('crit'), text: `${String(link.what).toUpperCase().replace(/_/g, ' ')} ${hhmm}` };
 }
 /**
- * T-1475: the Contract quick view's "Open full chart" link: /chart?trade=<Tracker leg id> opens that leg (its fills and
- * levels), /chart?symbol=<Kite symbol>[&exchange=NFO|BFO|BSE] that symbol (an index by its name). Null for anything else
+ * T-1475: the Contract quick view's "Open full chart" link: /charts?trade=<Tracker leg id> opens that leg (its fills and
+ * levels), /charts?symbol=<Kite symbol>[&exchange=NFO|BFO|BSE] that symbol (an index by its name). Null for anything else
  * (and for an alert link, which lib/alert-chart-link.js parseAlertChartLink reads).
  */
 export function parseChartLink(search) {
@@ -122,7 +122,7 @@ export function parseChartLink(search) {
   return { kind: 'stock', symbol, ...(['NFO', 'BFO', 'BSE'].includes(exchange) ? { exchange } : {}) };
 }
 /**
- * T-2907 (live 5 Nov 12:03: /chart?symbol=NIFTY&tf=5minute opened on 15 minutes): the timeframe a plain Charts link asks
+ * T-2907 (live 5 Nov 12:03: /charts?symbol=NIFTY&tf=5minute opened on 15 minutes): the timeframe a plain Charts link asks
  * for (?tf=, read by the one link reader's words: 5minute, 5m, 15, 1h, day), or null when it names none the chart draws.
  * An alert link carries its own (parseAlertChartLink).
  */

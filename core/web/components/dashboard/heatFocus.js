@@ -1,7 +1,7 @@
 'use client';
-// Owner 12 Nov 2026 ("clicking them should open the heatmap with their name"): /dashboard?heatmap=SYMBOL opens the
+// Owner 12 Nov 2026 ("clicking them should open the heatmap with their name"): /home?heatmap=SYMBOL opens the
 // Dashboard with the heatmap on that stock: its tile and its sector stand out and the map scrolls into view. A pick's
-// name on the Dashboard itself sets the same focus in place (the address follows, so it can be shared).
+// name on Home itself sets the same focus in place (the address follows, so it can be shared).
 import {useCallback, useEffect, useState} from 'react';
 
 export const HEATMAP_PARAM = 'heatmap';

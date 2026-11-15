@@ -6,7 +6,7 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 
 const NOW = Date.parse('2026-10-28T12:33:00Z');   // Wed 28 Oct 18:03 IST, fixed
-vi.mock('next/navigation', () => ({usePathname: () => '/dashboard', useRouter: () => ({push: () => {}})}));
+vi.mock('next/navigation', () => ({usePathname: () => '/home', useRouter: () => ({push: () => {}})}));
 vi.mock('../components/ui/use-now', () => ({useNow: () => NOW, useMinuteNow: () => NOW}));
 const feed = vi.hoisted(() => ({current: {data: null, error: '', at: null, acks: null, acksError: ''}}));
 vi.mock('../components/alerts-global/monitor-feed', () => ({useMonitorFeed: () => feed.current}));
@@ -54,7 +54,7 @@ describe('T-2126 a service alert is critical, sounds once and is listed with wha
     expect(html).toContain('unhealthy for 3 runs');
     expect(html).toContain('data-control="restart"');
     expect(html).toContain('Restart Trades…');
-    expect(html).not.toContain('Open on Desk');
+    expect(html).not.toContain('Open in Ideas');
   });
 
   it('no Restart button on a read-only session (the phone) or when the watchdog offered none', () => {

@@ -4,7 +4,7 @@
 // and the urgency of each card. A block the service could not read keeps its reason ("could not be read: why").
 import {istClock} from '@/lib/ist-format';
 
-const SOURCE = 'System › Setup (options lane: collector, lane log, scenario settings, research registry)';
+const SOURCE = 'System › Settings (options lane: collector, lane log, scenario settings, research registry)';
 const LEVEL = {act: 'act', watch: 'watch', info: 'info'};
 const n = v => (Number.isFinite(Number(v)) ? Number(v).toLocaleString('en-IN') : '—');
 const ok = b => b && b.status === 'ok';

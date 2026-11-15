@@ -113,7 +113,7 @@ describe("Tomorrow's watchlist", () => {
     expect(watchlistView({...UPCOMING, results: {state: 'UNAVAILABLE', note: 'Results could not be read.'}}).resultNote).toBe('Results could not be read.');
     expect(render(<WatchlistResults results={null} />)).toBe('');
   });
-  it('is not on the Desk once the session opened or before any read', () => {
+  it('is not in Ideas once the session opened or before any read', () => {
     expect(render(<TomorrowWatchlist block={{...UPCOMING, state: 'PAST', desk_visible: false}} />)).toBe('');
     expect(render(<TomorrowWatchlist block={undefined} />)).toBe('');
     expect(watchlistView({...UPCOMING, state: 'PAST', desk_visible: false}).tone).toBe('mute');

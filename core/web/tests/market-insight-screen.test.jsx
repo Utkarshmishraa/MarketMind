@@ -156,7 +156,7 @@ describe('charts only on demand: no chart instance or chart request until a draw
   it('T-1402: the one-layout template: KPI strip and card grid (the question tabs became cards)', () => {
     const page = renderToStaticMarkup(<InsightScreenView symbol="NIFTY" symbols={['NIFTY', 'BANKNIFTY']} pair="NIFTY_BANKNIFTY" q="q1" strike={null} drawer={null}
       now={F.NOW} actions={actions} renderers={FIXTURE_RENDERERS} staleAfter={180} ui={UI} data={SCREEN_DATA} />);
-    expect(page).toContain('data-ui-page="Options · NIFTY"');
+    expect(page).toContain('data-ui-page="Option chain · NIFTY"');
     expect(page).toMatch(/data-kpi="atm"[\s\S]*data-kpi="straddle"/);
     expect(page).not.toContain('data-kpi="share"');   // T-2507: "OI share" repeated puts vs calls
     const html = view();

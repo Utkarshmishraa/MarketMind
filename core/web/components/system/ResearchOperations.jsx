@@ -4,8 +4,8 @@
 // service health read with the reasons the health response gives. Research never approves, forwards or orders a trade.
 import {useState} from 'react';
 import {ageText, timestampAge} from '@/lib/ist-format';
-import {ORCHESTRATOR_URL, useOrchestratorIdeas, useScanStatus} from '../dashboard/useDashboardData';
-import {useOrchestratorHealth} from '@/hooks/useSystem';
+import {ORCHESTRATOR_URL, useIdeaList, useScanStatus} from '../dashboard/useDashboardData';
+import {useIdeasHealth} from '@/hooks/useSystem';
 import {SERVICE_LABELS, serviceLabel} from '@/lib/service-labels';
 import styles from './ResearchOperations.module.css';
 
@@ -91,8 +91,8 @@ export function ResearchOperationsView({scan, health, ideas, now, starting = fal
 
 export default function ResearchOperations({now}) {
   const scan = useScanStatus();
-  const health = useOrchestratorHealth();
-  const ideas = useOrchestratorIdeas();
+  const health = useIdeasHealth();
+  const ideas = useIdeaList();
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState('');
   async function start() {

@@ -18,7 +18,7 @@ for (const [size, bp] of [[LAYOUT.viewports.laptop, '1366'], [LAYOUT.viewports.d
       new PerformanceObserver(l => { for (const e of l.getEntries() as any[]) if (!e.hadRecentInput) (window as any).__cls += e.value; }).observe({type: 'layout-shift', buffered: true});
     });
     await mockBackends(page);
-    await page.goto('/chart');
+    await page.goto('/charts');
     await expect(page.getByTestId('live-chart-frame').getByRole('heading', {level: 2, name: /NIFTY 13th w OCT 25200 CE/})).toBeVisible({timeout: 60_000});
     await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 30_000});
     await expect(page.locator('.ui-kpi:not([data-kpi-hidden])')).toHaveCount(Math.min(LAYOUT.bp[bp].kpis, 5));
@@ -79,7 +79,7 @@ test(`T-2620 Charts at ${LAYOUT.viewports.phone.w}x${LAYOUT.viewports.phone.h}: 
     }).observe(document, {subtree: true, childList: true});
   });
   await mockBackends(page);
-  await page.goto('/chart');
+  await page.goto('/charts');
   await expect(page.getByTestId('live-chart-frame').getByRole('heading', {level: 2, name: /NIFTY 13th w OCT 25200 CE/})).toBeVisible({timeout: 60_000});
   await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 30_000});
   await expect(page.locator('[data-kpi="price"] .ui-kpi-value')).not.toHaveText('Not available');
@@ -98,7 +98,7 @@ test('T-1281 Charts manual watch saves and reopens a chart on this browser only'
   await page.clock.setFixedTime(new Date(AT));
   await mockBackends(page);
   await page.setViewportSize({width: LAYOUT.viewports.laptop.w, height: LAYOUT.viewports.laptop.h});
-  await page.goto('/chart');
+  await page.goto('/charts');
   const indices = page.locator('[data-rail="indices"]');
   await indices.getByRole('button', {name: 'Bank NIFTY'}).click();
   await page.getByRole('button', {name: 'Add this chart'}).click();
@@ -115,7 +115,7 @@ test('T-1281 Charts can manually watch a listed contract without treating it as 
   await page.clock.setFixedTime(new Date(AT));
   await mockBackends(page);
   await page.setViewportSize({width: LAYOUT.viewports.laptop.w, height: LAYOUT.viewports.laptop.h});
-  await page.goto('/chart?symbol=NIFTY26OCT25200CE&exchange=NFO');
+  await page.goto('/charts?symbol=NIFTY26OCT25200CE&exchange=NFO');
   await expect(page.getByRole('heading', {level: 2, name: 'NIFTY26OCT25200CE'})).toBeVisible();
   await page.getByRole('button', {name: 'Add this chart'}).click();
   const watch = page.locator('[data-rail="manual-watch"]');

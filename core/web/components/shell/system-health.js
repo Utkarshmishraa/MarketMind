@@ -11,5 +11,5 @@ export function decisionsDownNotice(status) {
   const error = status?.operationsErrorInfo;
   if (!error || error.status !== 503 || !String(error.message || '').startsWith(DOWN_TEXT)) return null;
   return {text: DOWN_TEXT,
-    line: 'ideas, alerts and the Desk paused · retrying · restart on System › Health'};
+    line: 'ideas and alerts paused · retrying · restart on System › Health'};
 }

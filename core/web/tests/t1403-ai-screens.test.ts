@@ -84,7 +84,7 @@ describe('System › AI', () => {
     expect(Object.keys(c)).toEqual(['model', 'queue', 'past', 'tasks', 'library', 'read', 'sources', 'pullback', 'checked', 'jobs', 'admission']);
     expect(c.model.rows[1]).toEqual({label: 'Loaded', value: 'qwen2.5:7b-instruct'});
     // T-2142: from AIAD's own 7-day request record, never the server's in-memory usage (empty after a restart)
-    expect(c.tasks.rows).toEqual([{label: 'Desk answers and explanations', value: '41 calls · 2 failed'},
+    expect(c.tasks.rows).toEqual([{label: 'Idea answers and explanations', value: '41 calls · 2 failed'},
       {label: 'Reading ideas evidence into the library', value: '12 calls · 0 failed'}]);
     expect(c.tasks.footer).toBe("Last 7 days · AI's own record");
     expect(systemAiCards({...on, helped: {state: 'OK', by_task: [{task: 'x', calls: 9, ok: 9, failed: 0}]}, requests: {}}).find((x) => x.id === 'tasks')!.rows)
@@ -106,8 +106,8 @@ describe('System › AI', () => {
     expect(rows).toEqual([
       {label: 'Explaining a decision', value: '100 calls · 17 withheld · 11 errors',
         sentence: 'Explaining a decision: 100 calls · 17 withheld · 11 errors — 17 answer withheld (it used trade words), 8 answer failed checks, 1 machine too busy for the model, 2 other'},
-      {label: 'Desk answers and explanations', value: '1,111 calls · 0 withheld · 14 errors',
-        sentence: 'Desk answers and explanations: 1,111 calls · 0 withheld · 14 errors — 14 machine too busy for the model'},
+      {label: 'Idea answers and explanations', value: '1,111 calls · 0 withheld · 14 errors',
+        sentence: 'Idea answers and explanations: 1,111 calls · 0 withheld · 14 errors — 14 machine too busy for the model'},
       {label: 'Reading ideas evidence into the library', value: '690 calls · 0 failed'},
       {label: 'Writing text', value: '5 calls · 1 failed'}]);
     for (const r of rows) expect(`${r.value} ${r.sentence || ''}`).not.toMatch(/\b[a-z]+_[a-z_]+\b/);   // no internal reason code
@@ -154,9 +154,9 @@ describe('System › AI', () => {
     expect(never.library.rows.find((r: any) => r.label === 'Last index refresh')).toMatchObject({value: 'Not yet',
       sentence: expect.stringMatching(/^Not refreshed yet: the index refresh runs after the close/)});
   });
-  it('T-2143: answers and their sources: how many Desk answers used the library and what the newest ones read', () => {
+  it('T-2143: answers and their sources: how many Idea answers used the library and what the newest ones read', () => {
     const c = byId(systemAiCards(on));
-    expect(c.sources.rows[0]).toEqual({label: 'Desk answers, 7 days', value: '12 · 5 with sources', sentence: 'Desk answers in 7 days: 12, of which 5 used the library.'});
+    expect(c.sources.rows[0]).toEqual({label: 'Idea answers, 7 days', value: '12 · 5 with sources', sentence: 'Idea answers in 7 days: 12, of which 5 used the library.'});
     expect(c.sources.rows[1]).toEqual({label: 'SIMULATED Ltd wins order', value: '21 Oct', sentence: 'SIMULATED Ltd wins order: 21 Oct · News · answer 22 Oct, 10:40 IST'});
     expect(byId(systemAiCards({...on, retrieval: null})).sources).toMatchObject({state: 'na', reason: 'the AI service sent no retrieval summary'});
   });

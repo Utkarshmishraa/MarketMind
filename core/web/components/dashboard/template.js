@@ -15,7 +15,7 @@ export const DASHBOARD_KPI_HELP = Object.freeze({
   stocks: 'NIFTY 50 companies up and down now, from the exchange. Amber: more falling than rising.',
   sectors: 'Sectors up on average and the leader, from company prices. Amber: fewer than half up.',
   event: 'Next results day, policy decision or expiry, from the exchange calendar. Never red or amber.',
-  news: 'Trade and Desk idea news, from the feed; held stocks are counted on Trades › Holdings. Never red.',
+  news: 'Trade and idea news, from the feed; held stocks are counted on Trades › Holdings. Never red.',
 });
 
 const n = v => Number(v);
@@ -31,16 +31,16 @@ export function newsView(news, monitor) {
   const mine = [...new Set([...sets.trades, ...sets.ideas])];
   const byMine = storiesAbout(items, mine);   // T-2507 audit M10: the one story-to-symbol matcher
   const about = new Set([...byMine.values()].flat());
-  // the count says what it counts: stories on open trades and on Desk ideas, apart (held stocks are not read here)
+  // the count says what it counts: stories on open trades and on trade ideas, apart (held stocks are not read here)
   const storiesOn = syms => new Set(syms.flatMap(s => byMine.get(s) || [])).size;
   return {available: Boolean(body), error: news?.error || '', loading: !body && !news?.error, asOf: body?.fetchedAt || null,
     count: about.size, named: [...byMine.keys()], symbols: mine, onTrades: storiesOn(sets.trades), onIdeas: storiesOn(sets.ideas)};
 }
 
-/** "RELIANCE · 0 on open trades, 1 on Desk ideas": the names, then the two counts apart (a story on both counts in each). */
+/** "RELIANCE · 0 on open trades, 1 on trade ideas": the names, then the two counts apart (a story on both counts in each). */
 export function newsCountWords(news) {
-  if (!news.symbols.length) return 'no open trades or Desk ideas';
-  const split = `${news.onTrades} on open trades, ${news.onIdeas} on Desk ideas`;
+  if (!news.symbols.length) return 'no open trades or trade ideas';
+  const split = `${news.onTrades} on open trades, ${news.onIdeas} on trade ideas`;
   return news.named.length ? `${news.named.join(', ')} · ${split}` : `none named · ${split}`;
 }
 
@@ -121,7 +121,7 @@ export function dashboardKpis(view) {
     {id: 'event', label: 'Next event', ...eventKpi, asOf: view.planAsOf || null, staleAfterS: 24 * 3600, help: DASHBOARD_KPI_HELP.event,
       source: 'Morning plan calendar: events, Kite expiries, NSE results, holidays · after close: next day'},
     {id: 'news', label: 'News on your trades', ...newsKpi, asOf: news.asOf || null, staleAfterS: 900, help: DASHBOARD_KPI_HELP.news,
-      source: 'News feed: stories that name your open trades or waiting Desk ideas (not your holdings)'},
+      source: 'News feed: stories that name your open trades or waiting trade ideas (not your holdings)'},
   ].filter(k => !(k.id === 'trend' && BEFORE_OPEN.has(view.phase?.id)))   // T-2860: before 09:15 the trend is the Morning brief's
     .map(k => (view.indexLoading && ['gap', 'stocks'].includes(k.id) && !view.closedUntil ? {...k, value: null, loading: true, change: undefined, reason: undefined}
     : k.value === null && !k.loading ? {...k, change: undefined} : k));   // T-584: reading, not "Not available", before the first index answer

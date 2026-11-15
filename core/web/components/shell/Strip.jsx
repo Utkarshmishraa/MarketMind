@@ -67,7 +67,7 @@ function HelpMenu({learn, onLearn, density, onDensity, onAbout, onHelp, onTour, 
 }
 
 /** T-2116: the header's alert icon: the open-alert count (critical highlighted); it opens and closes the alerts rail.
- *  T-1261: data-focus = the Desk card its click opens (/orchestrator?focus=<id>), none while nothing waits.
+ *  T-1261: data-focus = the Desk card its click opens (/ideas?focus=<id>), none while nothing waits.
  *  T-3092 / T-3410 (owner 12 Nov 2026: no separate "Enable sound" item): blocked audio is said in sight ON the bell (its
  *  sound mark and its name); any click on the page, this one too, lets the browser play it (the page-wide audio unlock). */
 export function AlertsButton({alerts, open, onClick, seenAt = null}) {

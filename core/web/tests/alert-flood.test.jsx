@@ -24,7 +24,7 @@ describe('Chrome notifications never flood', () => {
     shown = [];
     const m = new Map();
     vi.stubGlobal('window', {localStorage: {getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k)},
-      matchMedia: () => ({matches: false}), focus() {}, dispatchEvent() {}, location: {pathname: '/dashboard', assign() {}}});
+      matchMedia: () => ({matches: false}), focus() {}, dispatchEvent() {}, location: {pathname: '/home', assign() {}}});
     vi.stubGlobal('Notification', class { static get permission() { return 'granted'; } constructor(t) { this.title = t; this.close = () => {}; shown.push(this); } });
     vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200})));
     CN = await import('../components/alerts-global/chrome-notify.js');

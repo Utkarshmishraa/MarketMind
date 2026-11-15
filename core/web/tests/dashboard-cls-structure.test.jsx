@@ -1,5 +1,5 @@
 // Perf probe 12 Nov 2026: the Dashboard's layout shift went from 0.043 to 0.69 after the pick lists became two-column
-// tile grids (Ideas on the Desk widened from 1 to 2 columns the moment the plan answered, moving every card beside and
+// tile grids (Trade ideas widened from 1 to 2 columns the moment the plan answered, moving every card beside and
 // under it). The cards drawn while the reads are pending must be the answered page's first cards, in the same order and
 // with the same column spans, in every phase and grid width, list or no list; off-session the desk reserves its list's
 // tiles while the plan is read. Structure only (ids, spans, reserved tiles), never pixels; fixed clock, mocked reads.
@@ -45,7 +45,7 @@ describe('Dashboard CLS: the pending cards are the answered page\'s first cards,
     }
   }
 
-  it('Ideas on the Desk never carries the next session list (owner 12 Nov 23:55: it lives in its own card, never twice)', () => {
+  it('Trade ideas never carries the next session list (owner 12 Nov 23:55: it lives in its own card, never twice)', () => {
     const listed = renderToStaticMarkup(<>{dashboardCards({view: viewAt(ist(D, '09:05:00'), {plan: {data: {...PLAN, tomorrow_watchlist: LIST}, error: ''}}),
       ui, set, universe}).find(c => c.id === 'desk').body}</>);
     expect(listed).not.toContain('desk-next-pick');

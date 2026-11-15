@@ -198,7 +198,7 @@ export function yesterdayLine(plan) {
   return {text: `Ideas yesterday ${rFormat.rText(n(y.total_r))}${counts}`, asOf: y.as_of || null};
 }
 
-/** Ideas waiting on the Desk (the monitor queue count): {count, asOf}; null until the monitor answers. The decision is
+/** Ideas waiting in Ideas (the monitor queue count): {count, asOf}; null until the monitor answers. The decision is
  *  the Desk's; the Dashboard only links to it. */
 export function deskWaiting(monitor) {
   if (!monitor) return null;

@@ -35,15 +35,15 @@ describe('quickContract: one clean contract shape from every opener', () => {
     expect(quickContract(null)).toBeNull();
   });
   it('"Open full chart" opens the Charts page on that leg or symbol, and the Charts page reads it back', () => {
-    expect(chartHref(quickContract({...LEG, positionId: 'O1'}))).toBe('/chart?trade=O1');
-    expect(chartHref(quickContract({symbol: 'NIFTY26O2025000CE', exchange: 'NFO'}))).toBe('/chart?symbol=NIFTY26O2025000CE&exchange=NFO');
-    expect(chartHref(quickContract({symbol: 'RELIANCE', exchange: 'NSE'}))).toBe('/chart?symbol=RELIANCE');
+    expect(chartHref(quickContract({...LEG, positionId: 'O1'}))).toBe('/charts?trade=O1');
+    expect(chartHref(quickContract({symbol: 'NIFTY26O2025000CE', exchange: 'NFO'}))).toBe('/charts?symbol=NIFTY26O2025000CE&exchange=NFO');
+    expect(chartHref(quickContract({symbol: 'RELIANCE', exchange: 'NSE'}))).toBe('/charts?symbol=RELIANCE');
     expect(parseChartLink('?trade=O1')).toEqual({kind: 'trade', id: 'O1'});
     expect(parseChartLink('?symbol=NIFTY26O2025000CE&exchange=NFO')).toEqual({kind: 'stock', symbol: 'NIFTY26O2025000CE', exchange: 'NFO'});
     expect(parseChartLink('?symbol=NIFTY')).toEqual({kind: 'index', symbol: 'NIFTY'});
     expect(parseChartLink('?symbol=RELIANCE&at=2026-10-23T10:00:00Z')).toBeNull();   // a replay link (the alert link's, lib/alert-chart-link.js)
     expect(parseChartLink('')).toBeNull();
-    // T-2907 (live 5 Nov: /chart?symbol=NIFTY&tf=5minute opened on 15 minutes): a plain link's ?tf= is read, in the one
+    // T-2907 (live 5 Nov: /charts?symbol=NIFTY&tf=5minute opened on 15 minutes): a plain link's ?tf= is read, in the one
     // link reader's words; a timeframe the chart does not draw, none, or an alert link (its own tf) opens as before
     expect(chartLinkTimeframe('?symbol=NIFTY&tf=5minute')).toBe('5minute');
     expect(chartLinkTimeframe('?symbol=NIFTY&tf=1h')).toBe('60minute');
@@ -103,7 +103,7 @@ describe('what the quick view shows', () => {
     expect(v.title).toBe('KALYANKJIL OCT 530 PE (SIMULATED)');
     expect(v.ltp).toMatchObject({text: '6.87', chip: ''});
     expect(v.links.map(l => [l.kind, l.status])).toEqual([['Your trade', 'OPEN'], ['Idea', 'ACTIVE']]);
-    expect(v.chartHref).toBe('/chart?trade=O1');
+    expect(v.chartHref).toBe('/charts?trade=O1');
   });
   // T-2864 (live 5 Nov 09:09 pre-open: '3,010.00 live · Kite stream' with no age, yesterday's candles under 'Today').
   // Old code: no `at` on the price and the chart line always said 'Today'.

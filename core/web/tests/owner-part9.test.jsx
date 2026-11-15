@@ -2,8 +2,8 @@
 // Owner mandate Part 9 (4 Nov 2026), behaviour tests on SIMULATED fixtures with a fixed clock (no pixels):
 //  3. TEST data opens a run at its first row and an empty instant says why, and the live ideas never mix into the TEST
 //  lanes; 4. an alert opens Charts on its contract, timeframe, day and time (centred, marked), one link everywhere;
-//  5./6. one left-menu component and one width token (the Desk list = the Charts rail). Each "old code" note says how the
-//  test fails on the code before Part 9. (1./2., the old Desk list's controls, went with the old Desk: T-3266.)
+//  5./6. one left-menu component and one width token (the Ideas list = the Charts rail). Each "old code" note says how the
+//  test fails on the code before Part 9. (1./2., the old Ideas list's controls, went with the old Desk: T-3266.)
 import {createRequire} from 'node:module';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';

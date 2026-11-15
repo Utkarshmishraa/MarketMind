@@ -10,7 +10,7 @@ import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 
-vi.mock('next/navigation', () => ({usePathname: () => '/personal-trades', useRouter: () => ({push: () => {}}), useSearchParams: () => new URLSearchParams('')}));
+vi.mock('next/navigation', () => ({usePathname: () => '/trades', useRouter: () => ({push: () => {}}), useSearchParams: () => new URLSearchParams('')}));
 vi.mock('../components/CardGuide', () => ({default: () => null, PageAbout: () => null}));
 
 import Shell from '../components/shell/Shell.jsx';
@@ -20,8 +20,8 @@ import {PRIVATE_LINE} from '../lib/owner-private.mjs';
 import {AI_HIDDEN_SWITCH, AI_SWITCH_KEY} from '../lib/ai-visibility.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const TESTER = ['Dashboard', 'Trades', 'Options', 'Charts', 'Backtest', 'AI'];   // T-3383 (owner 14 Nov): no Desk
-const OWNER = ['Dashboard', 'Desk', 'Trades', 'Options', 'Charts', 'News', 'Backtest', 'AI', 'System'];   // T-3409: AI is its own page
+const TESTER = ['Home', 'Trades', 'Option chain', 'Charts', 'Research', 'AI'];   // T-3383 (owner 14 Nov): no Desk
+const OWNER = ['Home', 'Ideas', 'Trades', 'Option chain', 'Charts', 'News', 'Research', 'AI', 'System'];   // T-3409: AI is its own page
 
 function render(element, machine, aiHidden) {
   const client = new QueryClient({defaultOptions: {queries: {retry: false, staleTime: Infinity}}});
@@ -49,13 +49,13 @@ describe('T-1917 the header by role', () => {
     expect(nav.map(n => n[0])).toEqual(TESTER);
     expect(nav.some(n => n[1])).toBe(false);
     expect(nav.find(n => n[0] === 'AI')[2]).toBe('/ai');
-    expect(tabsOf(html).map(t => t[0])).toEqual(['Today', 'History']);   // owner 10 Nov 2026: History is back; Holdings is owner only
+    expect(tabsOf(html).map(t => t[0])).toEqual(['Open', 'History']);   // owner 10 Nov 2026: History is back; Holdings is owner only
   });
   it('the owner keeps every page and the Holdings tab', () => {
     const html = render(<Shell>content</Shell>, {role: 'live', access: 'owner', readOnly: false});
     expect(navOf(html).map(n => n[0])).toEqual(OWNER);
     expect(navOf(html).some(n => n[1])).toBe(false);
-    expect(tabsOf(html)).toEqual([['Today', false], ['History', false], ['Strategies', false], ['Holdings', false]]);
+    expect(tabsOf(html)).toEqual([['Open', false], ['History', false], ['Strategies', false], ['Holdings', false]]);
   });
   // T-3409: AI is a page of its own, so the owner's demo switch (T-1082) takes it out of the owner's menu too
   it('the owner menu has no AI page while AI is hidden for a demo', () => {
@@ -70,27 +70,27 @@ describe('T-1953 before the role arrives', () => {
     const html = render(<Shell>content</Shell>);
     const nav = navOf(html);
     expect(nav.map(n => n[0])).toEqual(OWNER);   // drawn in the owner's order, so nothing moves when the owner's answer lands
-    expect(nav.filter(n => n[1]).map(n => n[0])).toEqual(['Desk', 'News', 'System']);   // T-3383: the Desk is the owner's
-    expect(nav.filter(n => !n[1]).map(n => n[0])).toEqual(['Dashboard', 'Trades', 'Options', 'Charts', 'Backtest', 'AI']);
+    expect(nav.filter(n => n[1]).map(n => n[0])).toEqual(['Ideas', 'News', 'System']);   // T-3383: the Desk is the owner's
+    expect(nav.filter(n => !n[1]).map(n => n[0])).toEqual(['Home', 'Trades', 'Option chain', 'Charts', 'Research', 'AI']);
     expect(nav.filter(n => n[1]).every(n => n[2] === null)).toBe(true);   // a held entry has no href: nothing to click
     // the page menu and page tabs (the status chips' Ready chip links System › Health for every viewer: not a page link)
     const h = header(html), menus = h.slice(h.indexOf('aria-label="Pages"'), h.indexOf('data-testid="status-chips"'));
-    expect(menus).not.toMatch(/<a [^>]*href="\/(orchestrator|news|system|portfolio)"/);
-    expect(tabsOf(html)).toEqual([['Today', false], ['History', false], ['Strategies', true], ['Holdings', true]]);   // T-3527: Strategies is owner-only
+    expect(menus).not.toMatch(/<a [^>]*href="\/(ideas|news|system)"/);
+    expect(tabsOf(html)).toEqual([['Open', false], ['History', false], ['Strategies', true], ['Holdings', true]]);   // T-3527: Strategies is owner-only
   });
   it('a held entry keeps its box: the same element class and content, hidden by visibility (never display: none)', () => {
     // T-3380: the held entries are checked on the drawn header (they were regexes over Strip.jsx and PageBar.tsx)
     const h = header(render(<Shell>content</Shell>));
     const held = [...h.matchAll(/<span ([^>]*data-held="role"[^>]*)>([\s\S]*?)<\/span>(?=<(?:a|span) |<\/nav>|<\/div>)/g)];
     const pages = held.filter(m => !/class="ui-tab"/.test(m[1])), tabs = held.filter(m => /class="ui-tab"/.test(m[1]));
-    expect(pages.map(m => textOf(m[2]))).toEqual(['Desk', 'News', 'System']);   // T-3383 (owner 14 Nov): the Desk is owner-only, held too
+    expect(pages.map(m => textOf(m[2]))).toEqual(['Ideas', 'News', 'System']);   // T-3383 (owner 14 Nov): the Desk is owner-only, held too
     expect(tabs.map(m => textOf(m[2]))).toEqual(['Strategies', 'Holdings']);
     for (const [, attrs] of held) {
       expect(attrs).toContain('aria-hidden="true"');   // not announced, not a link (no href)
       expect(attrs).not.toMatch(/href=|hidden=""|style="[^"]*display/);
     }
     // the page link's own class and the tab's own class, so the box is the same size as the link it becomes
-    const link = h.match(/<a [^>]*class="([^"]*)"[^>]*href="\/dashboard"/)?.[1];
+    const link = h.match(/<a [^>]*class="([^"]*)"[^>]*href="\/home"/)?.[1];
     expect(pages.every(m => m[1].includes(`class="${link}"`))).toBe(true);
     // hidden by visibility in the shared stylesheet, never display: none (the box keeps its room)
     const css = readFileSync(path.join(here, '../lib/ui-core/ui.css'), 'utf8');

@@ -1,5 +1,5 @@
 // T-3409 (owner 12 Nov 2026 21:05: "AI should be a separate page not inside system"): which settings are the AI's. The
-// AI page shows them (its AI settings card); System › Setup's Every setting lists the rest, so each setting has one
+// AI page shows them (its AI settings card); System › Settings's Every setting lists the rest, so each setting has one
 // home. A registry row is the AI's when its id names the AI as a word ("ops.ai_hidden", "rules.pullback_read_ai_limit_seconds",
 // "ops.rest_keep_ai_off_days", "ops.aiad_ask_messages_days"); a control row (lib/session-controls.js buildControls)
 // when it is the AI demo switch or the local AI analysis check. Pure.

@@ -4,7 +4,7 @@
 import {useState, useSyncExternalStore} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {backendFetch} from '@/lib/api-client';
-import {orchestratorBaseUrl} from '@/lib/backend-transport';
+import {ideasBaseUrl} from '@/lib/backend-transport';
 import {istClock} from '@/lib/ist-format';
 import {QUERY_KEYS, POLL_DEFAULTS} from '@/hooks/query-core';
 import {Chip} from '@/components/ui/StateLine';
@@ -33,7 +33,7 @@ export function chainWords(c) {
 export const todayWords = (t) => (t ? `${t.alerts} alerts: ${t.shown} shown, ${t.clicked} clicked, ${t.seen} Seen, ${t.not_shown} not shown, ${t.no_record} with no tab open` : '');
 
 async function readDelivery() {
-  const res = await backendFetch(`${orchestratorBaseUrl()}${DELIVERY_PATH}`, {cache: 'no-store', signal: new AbortController().signal});
+  const res = await backendFetch(`${ideasBaseUrl()}${DELIVERY_PATH}`, {cache: 'no-store', signal: new AbortController().signal});
   if (res.status === 403) return {ownerOnly: true};
   if (!res.ok) throw new Error(`the notification record answered HTTP ${res.status}`);
   return res.json();

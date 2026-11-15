@@ -1,6 +1,6 @@
 // T-3272 Charts rebuild (owner 8 Nov 2026): mounted, the Charts page makes ONE chart read (the prepared chart view), opens
-// on NIFTY at once (no wait on the positions read) and reads no candles, trade journal, OI or Desk list beside it. Fails
-// on the old page: it waited for the positions, then read the candles, the older page, the journal and the Desk list.
+// on NIFTY at once (no wait on the positions read) and reads no candles, trade journal, OI or Ideas list beside it. Fails
+// on the old page: it waited for the positions, then read the candles, the older page, the journal and the Ideas list.
 // Mounted with React's client renderer on the mini DOM; the view is stubbed to its chart slot (the page's reads are what
 // is tested), mocked reads, a stub chart library, a fixed clock. Every candle is SIMULATED.
 import {describe, expect, it, vi} from 'vitest';
@@ -40,14 +40,14 @@ const {schedule, calendar, staleSeconds} = configContext();
 const config = {schedule, calendar, staleSeconds, rules: {}};
 
 describe('T-3272 the mounted Charts page', () => {
-  it('makes ONE chart read at once, with no candles, journal, OI or Desk list read beside it', async () => {
+  it('makes ONE chart read at once, with no candles, journal, OI or Ideas list read beside it', async () => {
     vi.useFakeTimers({now: NOW, toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout']});
     try {
       installMiniDom();
       globalThis.localStorage = {getItem: () => null, setItem() {}, removeItem() {}};
       globalThis.requestAnimationFrame = fn => setTimeout(fn, 16);
       globalThis.ResizeObserver = class { observe() {} disconnect() {} };
-      globalThis.location = {search: '', pathname: '/chart', origin: 'http://localhost', href: 'http://localhost/chart'};
+      globalThis.location = {search: '', pathname: '/charts', origin: 'http://localhost', href: 'http://localhost/chart'};
       globalThis.IS_REACT_ACT_ENVIRONMENT = true;
       const {createRoot} = await import('react-dom/client');
       const {default: ChartsPage} = await import('../components/chart/ChartsPage.jsx');

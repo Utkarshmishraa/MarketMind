@@ -1,4 +1,4 @@
-import {orchestratorBaseUrl} from '../../lib/backend-transport';
+import {ideasBaseUrl} from '../../lib/backend-transport';
 import rFormat from '../../lib/r-format.js';
 
 import {provenanceLabel} from '../../lib/ui-core/provenance.js';
@@ -29,7 +29,7 @@ function kindValue(kind) { return kind === 'REPLAY' ? 'REPLAY' : 'LIVE'; }
 // T-1757: every paper-ledger read goes through the decisions proxy prefix (/api/ideas), the one browser
 // route to decisions; the bare same-origin /api/ideas rewrite is deleted.
 async function readJson(fetcher, path) {
-  const response = await fetcher(`${orchestratorBaseUrl()}${path}`, {method: 'GET', cache: 'no-store'});
+  const response = await fetcher(`${ideasBaseUrl()}${path}`, {method: 'GET', cache: 'no-store'});
   const data = await response.json();
   if (!response.ok) throw new Error(data.detail || data.reason || `Paper ledger HTTP ${response.status}`);
   return data;

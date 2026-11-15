@@ -3,7 +3,7 @@
 // sections after Manual watch. "Tonight's list": the premarket plan's tomorrow watchlist picks (the Dashboard's own
 // query-core read, premarketPlan); "Research rules fired today": the research rule library's fired list (T-3231, the
 // `research_rules` block of GET /api/ideas/research-loop). Each row is the name, its side, its level and one mark; a click
-// opens that name's chart. Reasons, backtest / paper figures and stretch lines stay on the Dashboard and Backtest. Pure:
+// opens that name's chart. Reasons, backtest / paper figures and stretch lines stay on Home and Backtest. Pure:
 // no fetch, no clock; the services decide every pick, level, session and tier. RESEARCH: never an idea, an alert or an order.
 // Owner 12 Nov 2026: the next session's lists in their own sections, each row with the Dashboard's pick fields (sector,
 // CE / PE above or below the level, price, change against the previous close, distance to the level: lib/tomorrow-

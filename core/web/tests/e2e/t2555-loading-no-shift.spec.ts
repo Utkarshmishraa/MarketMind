@@ -58,7 +58,7 @@ for (const size of SIZES) {
     await page.clock.setFixedTime(new Date(F.NOW));
     await mockSlowOptions(page);
     await page.setViewportSize({width: size.w, height: size.h});
-    await page.goto('/market-insight?symbol=NIFTY');
+    await page.goto('/option-chain?symbol=NIFTY');
     await expect(page.locator('[data-card="ladder"] [role="status"]').first()).toBeVisible({timeout: 40_000});
     const pendingCards = await page.locator('[data-card]').evaluateAll(els => els.map(e => e.getAttribute('data-card')));
     const pendingParts = await parts(page);
@@ -83,12 +83,12 @@ async function mockSlowDashboard(page: Page) {
 }
 
 for (const size of SIZES) {
-  test(`Dashboard at ${size.w} px: Ideas on the Desk and the index cards are in place from the start, no shift when the reads land`, async ({page}) => {
+  test(`Dashboard at ${size.w} px: Trade ideas and the index cards are in place from the start, no shift when the reads land`, async ({page}) => {
     await watchShift(page);
     await page.clock.setFixedTime(new Date(AT));
     await mockSlowDashboard(page);
     await page.setViewportSize({width: size.w, height: size.h});
-    await page.goto('/dashboard');
+    await page.goto('/home');
     await expect(page.locator('[data-card="desk"] [role="status"]').first()).toBeVisible({timeout: 40_000});
     const pendingCards = await page.locator('[data-card]').evaluateAll(els => els.map(e => e.getAttribute('data-card')));
     expect(pendingCards.slice(0, 2)).toEqual(['desk', 'n50']);
@@ -113,7 +113,7 @@ for (const size of SIZES) {
     const late = (ms: number) => async (route: {fallback: () => Promise<void>}) => { await sleep(ms); await route.fallback(); };
     await page.route(url => /\/zerodha\/chart\/view(\/mine)?$/.test(url.pathname), late(1500));   // T-3272: the one chart view read
     await page.setViewportSize({width: size.w, height: size.h});
-    await page.goto('/chart');
+    await page.goto('/charts');
     if (size.w >= 1181) {
       await expect(page.getByTestId('live-chart-context-loading')).toBeVisible({timeout: 40_000});
       await expect(page.getByTestId('live-chart-context-loading')).toContainText('Levels');

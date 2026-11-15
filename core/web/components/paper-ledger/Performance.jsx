@@ -1,5 +1,5 @@
 'use client';
-// T-2642 (owner mandate Part 4.3 + 6): Backtest › Paper "Performance" section on the one layout: the performance matrix
+// T-2642 (owner mandate Part 4.3 + 6): Research › Paper "Performance" section on the one layout: the performance matrix
 // by idea type (a row opens its alerts, each with its chart link), what each check adds over the base trigger, and the
 // daily / weekly research summary. Formatting only (./performance-model): every figure comes from the server. Faces are
 // glance rows (T-2532); the sentences are the row's tooltip and drawer. PAPER / SIMULATED; replay and the modelled

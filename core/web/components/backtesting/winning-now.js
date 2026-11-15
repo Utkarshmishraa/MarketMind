@@ -1,4 +1,4 @@
-// Owner 12 Nov 2026 ("make sure the user wins money"): Backtest › Idea types' "Winning now" card: which rules make money
+// Owner 12 Nov 2026 ("make sure the user wins money"): Research › Idea types' "Winning now" card: which rules make money
 // now, which do not survive the stress model, and what is still experimental. Every figure is served, from two existing
 // reads: the families tab (core/ideas/backtest_view_parts.py: each idea type's grade and its last 60 sessions) and System ›
 // Strategies (core/ideas/system_view/strategies.py: the research registry's latest experiments with their base and
@@ -57,7 +57,7 @@ export function experimentalRows(strategies) {
   });
 }
 
-/** The card's rows and its one-word chip. `strategiesFailed`: the System › Setup strategies read did not answer (its reason). */
+/** The card's rows and its one-word chip. `strategiesFailed`: the System › Settings strategies read did not answer (its reason). */
 export function winningNow({rows = [], strategies = null, strategiesFailed = ''} = {}) {
   const stress = stressRows(strategies), edges = edgeRows(rows), experimental = experimentalRows(strategies);
   const lines = [...stress, ...edges, ...experimental];

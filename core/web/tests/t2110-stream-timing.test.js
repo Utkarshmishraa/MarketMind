@@ -51,7 +51,7 @@ const timings = () => sent.events.filter(e => e.event === 'page_timing').map(e =
 describe('streams in the page timing', () => {
   it('the price stream entry is neither a read nor part of the settled time (old: a 15.4 s read, settled 15.5 s)', async () => {
     const {pageView} = await beacon();
-    pageView('/chart');
+    pageView('/charts');
     emit('resource', [
       {name: 'http://localhost/api/market-data/market/indices', startTime: 50, duration: 150, responseEnd: 200, initiatorType: 'fetch', transferSize: 900},
       {name: 'http://localhost/api/broker/zerodha/prices/stream?symbols=NSE%3ANIFTY', startTime: 100, duration: 15_400, responseEnd: 15_500, initiatorType: 'other'},
@@ -59,13 +59,13 @@ describe('streams in the page timing', () => {
     ]);
     at(20_000);
     const [row] = timings();
-    expect(row).toMatchObject({page: '/chart', settled: true, settled_ms: 200, reads_total: 1});
+    expect(row).toMatchObject({page: '/charts', settled: true, settled_ms: 200, reads_total: 1});
     expect(row.reads.map(r => r.path)).toEqual(['/api/market-data/market/indices']);
   });
 
   it('an open stream never keeps a page loading and is reported as connection health (old: never settled)', async () => {
     const {pageView} = await beacon();
-    pageView('/chart');
+    pageView('/charts');
     const es = new window.EventSource('/api/broker/zerodha/prices/stream?symbols=INFY');
     expect(es).toBeInstanceOf(FakeEventSource);
     expect(window.EventSource.CLOSED).toBe(2);          // callers comparing readyState keep the statics
@@ -97,7 +97,7 @@ describe('streams in the page timing', () => {
 
   it('a plain data read still counts: an unanswered one keeps the view loading', async () => {
     const {pageView} = await beacon();
-    pageView('/dashboard');
+    pageView('/home');
     window.fetch('/api/market-data/signals/atm-signals');
     at(12_000);
     expect(timings()).toEqual([]);

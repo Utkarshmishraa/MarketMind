@@ -1,11 +1,11 @@
 'use client';
 // T-1923: the recorded-day runner and its reports live on Backtest, not Desk Review.
-// T-2491 (owner 30 Oct night: the project layout, compact controls): Backtest › Test a day as cards on the one layout:
+// T-2491 (owner 30 Oct night: the project layout, compact controls): Research › Test a day as cards on the one layout:
 //   Run a recorded day   the label (TEST / HISTORICAL REPLAY, SIMULATED), the change-freeze window, the day picker and
 //                        Run this day (or why it cannot run now)
-//   Runs                 one row per run: state chip, day, what it found; a finished run opens on the Desk
+//   Runs                 one row per run: state chip, day, what it found; a finished run opens in Ideas
 // The run model is the Desk's shared one (desk-review testDayView); nothing here approves, sizes or places a trade.
-// T-3404 (owner 12 Nov 2026: "consolidate similar details into one"): these cards are part of Backtest › Test (./TestTab),
+// T-3404 (owner 12 Nov 2026: "consolidate similar details into one"): these cards are part of Research › Test (./TestTab),
 // beside Test a setup; days read as "Thu 12 Nov" (the one IST formatter), the server's sentences in plain words.
 import {useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
@@ -48,7 +48,7 @@ export function evidenceCoverage(summary) {
 const dayRows = (row, summary) => {
   const word = row.state === 'DONE' ? 'finished' : String(row.state || 'unknown').replace('_', ' ').toLowerCase();
   const out = [{key: row.id, label: istDateWeekday(row.session) || row.session, value: word.charAt(0).toUpperCase() + word.slice(1), level: STATE_LEVEL[row.state], sentence: plainText(row.text),
-    action: row.canShow ? <a className="ui-btn" href={`/orchestrator?testRun=${encodeURIComponent(row.id)}`}>Show on the Desk</a> : null}];
+    action: row.canShow ? <a className="ui-btn" href={`/ideas?testRun=${encodeURIComponent(row.id)}`}>Show in Ideas</a> : null}];
   if (row.state !== 'DONE') return out;
   const c = evidenceCoverage(summary);
   out.push({key: `${row.id}:coverage`, testId: 'test-day-coverage', label: 'Evidence coverage', value: c.word, level: c.state === 'complete' ? 'info' : 'watch', sentence: c.sentence});
@@ -74,7 +74,7 @@ export function recordedDaysCard(shown, provenance, summaries = {}) {
   const rows = shown.map(row => dayRows(row, summaries[row.id]));
   const list = (part, testId) => <GlanceRows scope="test-day-runs" label="Recorded days" testId={testId} rows={part} />;
   return {id: 'test-day-runs', title: 'Recorded days', urgency: 'info', count: shown.length, provenance,
-    help: 'One row per recorded trading day: whether its replay ran and what it found; a finished day opens on the Desk.',
+    help: 'One row per recorded trading day: whether its replay ran and what it found; a finished day opens in Ideas.',
     body: rows.length ? list(rows.slice(0, DAYS_IN_CARD).flat(), 'test-day-runs') : <p className={own.line} title={REVIEW.TEST_DAY_TEXT.none}>No day tested yet: each trading day is replayed by itself after the close and shows here.</p>,
     full: rows.length > DAYS_IN_CARD ? list(rows.slice(DAYS_IN_CARD).flat(), 'test-day-runs-more') : undefined};
 }
@@ -159,7 +159,7 @@ export function useTestDayCards() {
       {runs.error ? <p className={own.said} data-ok="no" role="status">{REVIEW.TEST_DAY_TEXT.unavailable(runs.error.message || 'network')}</p> : null}
       {message ? <p className={own.said} role="status">{message}</p> : null}
     </section>},
-    // T-2532: one glance row per run (day, state); what it found is the row's sentence; a finished run opens on the Desk.
+    // T-2532: one glance row per run (day, state); what it found is the row's sentence; a finished run opens in Ideas.
     // T-3101: one row per recorded day; a day with no run says "Not run" and why
     recordedDaysCard(shown, replayLabel, summariesOf(runs.data)),
     optionLaneCard(lane, done ? {id: done.id, label: done.session} : null, replayLabel),

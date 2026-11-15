@@ -44,11 +44,11 @@ describe('accessRole', () => {
 
 describe('tester pages', () => {
   it('allows the six pages (AI is its own page, T-3409; no Desk, T-3383) and refuses the rest', () => {
-    for (const path of ['/', '/dashboard', '/personal-trades', '/market-insight', '/insight', '/chart',
-      '/backtesting', '/paper-ledger', '/ai', '/system?tab=ai']) expect(testerPageAllowed(path), path).toBe(true);   // the old AI address redirects to /ai
-    for (const path of ['/orchestrator', '/system', '/system?view=setup', '/news', '/development', '/portfolio', '/kite-callback', '/ui-fixture'])
+    for (const path of ['/', '/home', '/trades', '/option-chain', '/option-chain', '/charts',
+      '/research', '/research?tab=paper', '/ai', '/system?tab=ai']) expect(testerPageAllowed(path), path).toBe(true);   // the old AI address redirects to /ai
+    for (const path of ['/ideas', '/system', '/system?view=setup', '/news', '/development', '/trades?tab=holdings', '/kite-callback', '/ui-fixture'])
       expect(testerPageAllowed(path), path).toBe(false);
-    expect(pagesFor('tester').map(p => p.label)).toEqual(['Dashboard', 'Trades', 'Options', 'Charts', 'Backtest', 'AI']);
+    expect(pagesFor('tester').map(p => p.label)).toEqual(['Home', 'Trades', 'Option chain', 'Charts', 'Research', 'AI']);
   });
 });
 
@@ -70,12 +70,12 @@ describe('middleware for a tester', () => {
 
   it('refuses other pages with a plain page, serves the six', async () => {
     process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
-    for (const path of ['/orchestrator', '/system', '/news', '/development', '/portfolio', '/system?view=setup']) {
+    for (const path of ['/ideas', '/system', '/news', '/development', '/trades?tab=holdings', '/system?view=setup']) {
       const response = await middleware(request(path, tester));
       expect(response.status, path).toBe(403);
       expect(await response.text()).toContain('Not available on this screen');
     }
-    for (const path of ['/dashboard', '/ai', '/system?tab=ai', '/icon.svg', '/api/shell/machine',
+    for (const path of ['/home', '/ai', '/system?tab=ai', '/icon.svg', '/api/shell/machine',
       '/api/ideas/operations/board']) expect((await middleware(request(path, tester))).status, path).toBe(200);
     // T-3383: the six pages open, but no trade idea, AI trade note or sizing read behind them
     expect((await middleware(request('/api/ideas/inbox', tester))).status).toBe(403);

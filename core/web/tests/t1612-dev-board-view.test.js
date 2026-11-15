@@ -38,9 +38,9 @@ describe('plain words', () => {
 
 describe('area and goal come from the ticket words (title first)', () => {
   it('groups by area of the app', () => {
-    expect(areaOf(row('T-1', 'TODO', 'Desk Ideas list re-ordered on every quote'))).toBe('Desk');
+    expect(areaOf(row('T-1', 'TODO', 'Desk Ideas list re-ordered on every quote'))).toBe('Ideas');
     expect(areaOf(row('T-2', 'TODO', 'Chart libraries load only where a chart is shown'))).toBe('Charts');
-    expect(areaOf(row('T-3', 'TODO', 'Backtest sample wording on the paper ledger'))).toBe('Backtest');
+    expect(areaOf(row('T-3', 'TODO', 'Backtest sample wording on the paper ledger'))).toBe('Research');
     expect(areaOf(row('T-4', 'TODO', 'Docker cleanup keeps nothing stale'))).toBe('System');
     // T-2588 follow-up: the System rule's word boundaries had lost their backslashes ('bgateb'), so 'gate' and 'smoke'
     // never matched as words and every such ticket fell through to the catch-all

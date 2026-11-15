@@ -1,5 +1,5 @@
 'use client';
-// System › Setup (T-3409, owner 12 Nov 2026: "consolidate the System pages"): what MarketMind is set to and what it
+// System › Settings (T-3409, owner 12 Nov 2026: "consolidate the System pages"): what MarketMind is set to and what it
 // keeps, on one page instead of three tabs (Strategies, Settings, Storage). Three prepared reads, each its own part:
 //   KPI strip   Lane now · Alerts · Not alerted · NIFTY regime · Backups · Docker data disk (./setup-model.js)
 //   cards       act now first: the options lane (Lane now, Collector and coverage, Data freshness, NIFTY regime,
@@ -24,7 +24,7 @@ export default function SetupView() {
   const cards = byUrgency([...lane.cards, settings, ...storage.cards], c => c.urgency);
   useCardAnchor(cards.length);   // tries again as more cards arrive, until the named one is drawn
   return <main className={styles.screen} data-page="system-setup" data-system-view="setup">
-    <h1 className="ui-sr">System · Setup</h1>
-    <PageLayout label="System · Setup" kpis={kpis} cards={cards} top={lane.top} />
+    <h1 className="ui-sr">System · Settings</h1>
+    <PageLayout label="System · Settings" kpis={kpis} cards={cards} top={lane.top} />
   </main>;
 }

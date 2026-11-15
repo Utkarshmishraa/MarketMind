@@ -8,7 +8,7 @@ for (const viewport of [{width: 384, height: 723}, {width: 698, height: 616}]) {
     await page.setViewportSize(viewport);
     await page.clock.setFixedTime(new Date('2026-10-08T06:11:58.000Z'));
     await mockBackends(page);
-    await page.goto('/chart');
+    await page.goto('/charts');
 
     await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
     const chartPage = page.locator('#shell-content');

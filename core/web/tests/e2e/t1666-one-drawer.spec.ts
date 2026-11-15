@@ -82,7 +82,7 @@ async function walk(page: Page, name: string) {
   const n = Math.min(await titles.count(), 10);
   let nested = false, opened = 0;
   for (let i = 0; i < n && !nested; i++) {
-    // T-2828 (nightly 4 Nov, /paper-ledger): a card whose late read fails draws a plain heading instead of its title
+    // T-2828 (nightly 4 Nov, /research?tab=paper): a card whose late read fails draws a plain heading instead of its title
     // button (T-2562), so the list can be shorter than when it was counted: walk only the titles still drawn
     if (i >= await titles.count()) break;
     const t = titles.nth(i);
@@ -117,7 +117,7 @@ test.use({viewport: {width: 1366, height: 768}});
 // pages whose drawers hold a drawer link (a chart launcher, a contract name): the nested step must run there
 const MUST_NEST = new Set(['Options']);
 
-for (const v of [...PAGES.filter(p => p.path !== '/orchestrator'), ...MORE_VIEWS]) {
+for (const v of [...PAGES.filter(p => p.path !== '/ideas'), ...MORE_VIEWS]) {
   test(`T-1666 ${v.name}: one drawer at a time, Back and Esc`, async ({page}) => {
     test.setTimeout(120_000);
     await watchDrawers(page);
@@ -139,7 +139,7 @@ test('T-1666 Options, the screenshot: 5-minute option chart and Volatility by st
   await watchDrawers(page);
   await page.clock.setFixedTime(new Date(F.NOW));
   await mockOptions(page);
-  await page.goto('/market-insight?symbol=NIFTY');
+  await page.goto('/option-chain?symbol=NIFTY');
   await settle(page);
   const card = page.locator('article.ui-card[data-card="iv"]');
   // the order of the screenshot: the 5-minute option chart is open, then the volatility card is opened

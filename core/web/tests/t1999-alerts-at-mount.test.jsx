@@ -25,7 +25,7 @@ beforeAll(async () => {
   globalThis.localStorage = {getItem: (k) => (kept.has(k) ? kept.get(k) : null), setItem: (k, v) => kept.set(k, String(v)),
     removeItem: (k) => kept.delete(k)};
   document.readyState = 'loading';   // the page has not fired its load event yet (the old code waited for it)
-  globalThis.location = {search: '', pathname: '/dashboard', origin: 'http://localhost', href: 'http://localhost/dashboard'};
+  globalThis.location = {search: '', pathname: '/home', origin: 'http://localhost', href: 'http://localhost/dashboard'};
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   ({createRoot} = await import('react-dom/client'));
 });
@@ -38,7 +38,7 @@ describe('T-1999 the shell alerts start with the page', () => {
     const {default: GlobalAlerts} = await import('../components/alerts-global/GlobalAlerts.jsx');
     const host = document.createElement('div');
     const root = createRoot(host);
-    act(() => root.render(<GlobalAlerts pathname="/dashboard" readOnly={false} />));
+    act(() => root.render(<GlobalAlerts pathname="/home" readOnly={false} />));
     expect(host.textContent).toContain('checking');   // the frame holds the box's place first
     await tick();
     await tick();
@@ -48,7 +48,7 @@ describe('T-1999 the shell alerts start with the page', () => {
 
   it("reads the alerts at the hook's mount, not 1.5 s later", async () => {
     const {useGlobalAlerts} = await import('../components/alerts-global/useGlobalAlerts.js');
-    function Probe() { useGlobalAlerts('/dashboard', false); return null; }
+    function Probe() { useGlobalAlerts('/home', false); return null; }
     reads.length = 0;
     const host = document.createElement('div');
     const root = createRoot(host);

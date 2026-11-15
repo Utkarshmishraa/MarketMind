@@ -46,7 +46,7 @@ for (const w of [851, 1366]) {
     await page.clock.setFixedTime(new Date(AT));
     await mockBackends(page, MONITOR, PREMARKET_PLAN, AT);
     await page.setViewportSize({width: w, height: 768});
-    await page.goto('/dashboard');
+    await page.goto('/home');
     await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 40_000});
     await openEachDrawer(page, ['.ui-grid > .ui-card button.ui-card-title', '.ui-kpi:not([data-kpi-hidden])'], 4);
   });
@@ -63,7 +63,7 @@ for (const w of [851, 1366]) {
       run: {run_id: 'r1', started_at: iso(16 * 3600_000), finished_at: iso(15 * 3600_000), status: 'COMPLETE'},
       freshness: {state: 'CURRENT', stale: false, covered_through: '2026-10-21', message: 'current'}, basis: 'Replay data, not live results.',
       families: [fam('INTRADAY_BREAKDOWN', 'PE', -390), fam('OPENING_RANGE_BREAKOUT', 'CE', 120), fam('VWAP_RECLAIM', 'CE', 40)]});
-    await page.goto('/backtesting');
+    await page.goto('/research');
     await expect(page.getByTestId('backtest-family-row').first()).toBeVisible({timeout: 40_000});
     await openEachDrawer(page, ['[data-testid="backtest-family-row"]']);
   });
