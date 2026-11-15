@@ -220,25 +220,9 @@ def test_placement_change_is_reported(conn):
     assert r.message and "100% -> 70%" in r.message
 
 
-def test_pick_model_prefers_resident_local_qwen_and_excludes_cloud():
-    a = model(size_gb=9.0)
-    a.id = "qwen3:14b"
-    a.declared_capabilities = ["text", "coding"]
-    b = model(resident=True)
-    b.declared_capabilities = ["text", "coding"]
-    cloud = model()
-    cloud.id = "qwen3-coder:480b-cloud"
-    cloud.local_verified = False
-    cloud.declared_capabilities = ["text", "coding"]
-    assert pick_model([a, b, cloud]).id == "qwen3:8b"
-    assert pick_model([a, cloud]).id == "qwen3:14b"
-    assert pick_model([cloud]) is None
-    assert pick_model([a, b], "qwen3:14b").id == "qwen3:14b"
-
-
 def _cold_models():
     out = []
-    for tag, gb in (("qwen3:14b", 8.6), ("qwen3-server:latest", 8.6001), ("qwen3:8b", 4.9),
+    for tag, gb in (("qwen3:14b", 8.6), ("qwen3-8b-mm-lora:experimental", 4.9), ("qwen3:8b", 4.9),
                     ("qwen2.5-coder:1.5b-base", 0.9)):
         m = model(size_gb=gb)
         m.id = tag
@@ -247,25 +231,24 @@ def _cold_models():
     return out
 
 
-@pytest.mark.parametrize(("vram", "expected"), [
-    (12, "qwen3:14b"),   # RTX 5070 Ti: 14B fits; plain tag beats the alias even when the alias is a few bytes larger
-    (8, "qwen3:8b"),     # 14B does not fit 8 GB after reserve, 8B does
-    (6, "qwen3:8b"),     # RTX 2060: nothing fits fully -> smallest instruct Qwen (planned hybrid), never the base
-    (None, "qwen3:8b"),  # CPU only
-])
-def test_pick_model_cold_chooses_from_hardware_and_skips_base_models(monkeypatch, vram, expected):
+@pytest.mark.parametrize("vram", [12, 8, 6, None])
+def test_t3646_pick_model_uses_only_the_configured_model(monkeypatch, vram):
     monkeypatch.delenv("AIAD_PREFERRED_LOCAL_MODEL", raising=False)
-    assert pick_model(_cold_models(), snap=snap(vram)).id == expected
-    monkeypatch.setenv("AIAD_PREFERRED_LOCAL_MODEL", "auto")
-    assert pick_model(_cold_models(), snap=snap(vram)).id == expected
-
-
-def test_pick_model_configured_model_and_resident_win(monkeypatch):
-    monkeypatch.setenv("AIAD_PREFERRED_LOCAL_MODEL", "qwen3:8b")
-    assert pick_model(_cold_models(), snap=snap(12)).id == "qwen3:8b"  # explicit setting overrides auto
     models = _cold_models()
-    models[1].resident = True
-    assert pick_model(models, snap=snap(12)).id == "qwen3-server:latest"  # a resident model still wins
+    models[1].resident = True   # a loaded experimental tag never takes over
+    assert pick_model(models, snap=snap(vram)).id == "qwen3:8b"
+    monkeypatch.setenv("AIAD_PREFERRED_LOCAL_MODEL", "qwen3:14b")
+    assert pick_model(models, snap=snap(vram)).id == "qwen3:14b"
+    assert pick_model(models, "qwen3-8b-mm-lora:experimental").id == "qwen3-8b-mm-lora:experimental"  # named by caller
+
+
+def test_t3646_pick_model_missing_configured_model_is_none_never_another(monkeypatch):
+    monkeypatch.delenv("AIAD_PREFERRED_LOCAL_MODEL", raising=False)
+    others = [m for m in _cold_models() if m.id != "qwen3:8b"]
+    assert pick_model(others, snap=snap(12)) is None
+    cloud = model()
+    cloud.local_verified = False
+    assert pick_model([cloud]) is None
 
 
 def test_keep_alive_comes_from_env_only_when_not_given(monkeypatch, tmp_path):

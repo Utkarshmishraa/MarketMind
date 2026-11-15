@@ -421,3 +421,39 @@ def test_order_instructions_and_quantities_beside_a_described_side_are_withheld(
 
 def test_the_negated_order_sentence_stays_descriptive():
     assert forbidden_content("MarketMind does not place orders; the user decides.") == []
+
+
+# ---- T-3327 round 2 (live 13 Nov: the note for the RADICO F&O Buy idea was still withheld for "buy") ----
+
+@pytest.mark.parametrize("text", [
+    "Why it fired: The NEW_IDEA event says BUY RADICO NOV 4650 CE above 120.00.",
+    "The alert read BUY RADICO NOV 4650 CE at 120.00.",
+    "This is a Buy CE on RADICO with a bullish view (a call option).",
+    "It is a bullish buy call option idea.",
+    "The idea is a Buy on RADICO NOV 4650 CE and has not entered.",
+    "This idea is a Buy.",
+    "RADICO Buy idea: price closed above the previous day high.",
+    "RADICO's Buy idea opened at 09:50.",
+    "Side: Buy. Data quality: no live quote.",
+    "The buy price 120 is 2% from the card entry.",
+])
+def test_t3327_more_descriptions_of_the_ideas_own_side_pass(text):
+    assert forbidden_content(text) == [], text
+
+
+@pytest.mark.parametrize("text", [
+    "Side: Buy now.",
+    "Side: BUY NIFTY 24500 CE at open.",
+    "This idea is a buy now.",
+    "NOW buy RADICO setups.",
+    "So buy RADICO signals.",
+    "The alert says BUY now.",
+    "RADICO is a buy.",
+    "Buy ideas like this one.",
+    "Make a Buy CE trade on RADICO.",
+    "Get a Buy CE on RADICO.",
+    "This is a Buy CE on RADICO; buy it at the open.",
+    "The alert read BUY RADICO NOV 4650 CE at 120.00, so buy 2 lots.",
+])
+def test_t3327_advice_to_trade_beside_the_new_descriptions_is_still_withheld(text):
+    assert any(h.startswith("trade_instruction:") for h in forbidden_content(text)), text

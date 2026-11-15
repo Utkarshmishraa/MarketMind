@@ -174,59 +174,43 @@ def test_infrastructure_failures_do_not_trigger_paid_escalation(conn):
     assert d.plan.num_ctx in (None, 4096)   # half of the 8192 session context (user, 8 Oct)
 
 
-def test_picks_highest_trust_then_resident_then_smaller(conn):
-    make_trusted(conn, digest="d14")
-    big = model("qwen3:14b", "d14", size=9.0)
-    small_resident = model("qwen3:8b", "d8", resident=True)
-    d = route(TaskProfile(category=CAT), [small_resident, big], snap(12, ram_gb=32), conn)
-    assert d.model_id == "qwen3:14b" and d.fallbacks == ["qwen3:8b"]  # earned trust beats residency
-    d2 = route(TaskProfile(category="log-analysis"), [big, small_resident], snap(12), conn)
-    assert d2.model_id == "qwen3:8b"  # equal trust: resident wins
+def test_t3646_router_uses_only_the_configured_model_never_a_larger_or_experimental_one(conn, monkeypatch):
+    monkeypatch.delenv("AIAD_PREFERRED_LOCAL_MODEL", raising=False)
+    make_trusted(conn, digest="dx")   # even earned trust and residency never move the choice off the configured model
+    lora = model("qwen3-8b-mm-lora:experimental", "dx", size=4.9, resident=True)
+    big = model("qwen3:14b", "d14", size=8.6)
+    small = model("qwen3:8b", "d8", size=4.9)
+    d = route(TaskProfile(category="log-analysis"), [lora, big, small], snap(12, ram_gb=32), conn)
+    assert d.action == "run_local" and d.model_id == "qwen3:8b"
+    monkeypatch.setenv("AIAD_PREFERRED_LOCAL_MODEL", "qwen3:14b")
+    assert route(TaskProfile(category="log-analysis"), [lora, big, small], snap(12, ram_gb=32), conn).model_id == "qwen3:14b"
 
 
-def test_excludes_cloud_models_and_missing_capabilities(conn):
-    cloud = model("qwen3-coder:480b-cloud", "dc")
+def test_t3646_missing_configured_model_fails_closed_without_another_model(conn, monkeypatch):
+    monkeypatch.delenv("AIAD_PREFERRED_LOCAL_MODEL", raising=False)
+    others = [model("qwen3-8b-mm-lora:experimental", "dx", resident=True), model("qwen3:14b", "d14", size=8.6)]
+    cfg = RouterConfig(paid_enabled={"claude": True, "codex": True})
+    d = route(TaskProfile(category="log-analysis"), others, snap(12, ram_gb=32), conn, cfg)
+    assert d.action == "blocked" and d.model_id is None and d.provider is None
+    assert d.reason.startswith("model not available: qwen3:8b")
+    cloud = model("qwen3:8b", "dc")
     cloud.local_verified = False
-    no_caps = model("llama3.1:8b", "dl", caps=("text",))
-    d = route(TaskProfile(category="test-generation"), [cloud, no_caps], snap(6), conn)
-    assert d.action == "blocked" and "required capabilities" in d.reason
-    assert d.model_id is None
+    assert route(TaskProfile(category="log-analysis"), [cloud], snap(12), conn).action == "blocked"
+
+
+def test_configured_model_without_the_capabilities_is_not_replaced(conn):
+    d = route(TaskProfile(category="test-generation"), [model(caps=("text",)), model("qwen3:14b", "d14")], snap(6), conn)
+    assert d.action == "blocked" and "required capabilities" in d.reason and d.model_id is None
 
 
 def test_no_safe_resources_blocks_with_reasons_not_a_blind_load(conn):
     d = route(TaskProfile(category=CAT), [model(size=20.0)], snap(None, ram_gb=16, ram_free_gb=8), conn)
-    assert d.action == "blocked" and "can run safely now" in d.reason and "needs ~" in d.reason
+    assert d.action == "blocked" and "cannot run safely now" in d.reason and "needs ~" in d.reason
 
 
 def test_cpu_busy_blocks_local(conn):
     d = route(TaskProfile(category=CAT), [model()], snap(6, cpu=95), conn)
     assert d.action == "blocked" and "CPU load" in d.reason
-
-
-def test_unconfigured_machine_prefers_largest_model_that_fits_its_gpu(conn, monkeypatch):
-    monkeypatch.delenv("AIAD_PREFERRED_LOCAL_MODEL", raising=False)
-    big, small = model("qwen3:14b", "d14", size=8.6), model("qwen3:8b", "d8", size=4.9)
-    assert route(TaskProfile(category="log-analysis"), [small, big], snap(12), conn).model_id == "qwen3:14b"
-    assert route(TaskProfile(category="log-analysis"), [small, big], snap(8), conn).model_id == "qwen3:8b"
-    resident_small = model("qwen3:8b", "d8r", size=4.9, resident=True)
-    assert route(TaskProfile(category="log-analysis"), [resident_small, big], snap(12), conn).model_id == "qwen3:8b"
-    monkeypatch.setenv("AIAD_PREFERRED_LOCAL_MODEL", "qwen3:8b")
-    assert route(TaskProfile(category="log-analysis"), [small, big], snap(12), conn).model_id == "qwen3:8b"
-
-
-def test_preferred_family_breaks_ties_but_never_overrides_trust_or_residency(conn):
-    qwen = model("qwen3:8b", "dq", size=4.9)
-    llama = model("llama3.1:8b", "dl", size=4.6)  # smaller, which would win on size alone
-    d = route(TaskProfile(category="log-analysis"), [llama, qwen], snap(12), conn)
-    assert d.model_id == "qwen3:8b"  # preference beats the smaller size
-    make_trusted(conn, digest="dl", category="log-analysis")
-    d2 = route(TaskProfile(category="log-analysis"), [llama, qwen], snap(12), conn)
-    assert d2.model_id == "llama3.1:8b"  # earned trust beats preference
-    resident_llama = model("llama3.1:8b", "dl2", size=4.6, resident=True)
-    d3 = route(TaskProfile(category="architecture", risk=Risk.LOW), [resident_llama, qwen], snap(12), conn)
-    assert d3.model_id == "llama3.1:8b"  # residency beats preference
-    cfg = RouterConfig(preferred_families=[])
-    assert route(TaskProfile(category="documentation"), [llama, qwen], snap(12), conn, cfg).model_id == "llama3.1:8b"
 
 
 # ---- review counting (Codex review finding: trust must not be inflatable) ----

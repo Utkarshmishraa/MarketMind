@@ -14,7 +14,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from aiad.core.preferred import auto_model, configured_model_id
+from aiad.core.preferred import configured_model_id, not_available_reason
 from aiad.core.types import FailureType
 from aiad.hardware.detector import HardwareSnapshot
 from aiad.hardware.planner import SESSION_CTX, ResourcePlan, plan
@@ -79,11 +79,6 @@ class RouterConfig(BaseModel):
     )
     escalation_provider: dict[str, str] = Field(default_factory=lambda: dict(DEFAULT_ESCALATION))
     trust_policy: TrustPolicy = Field(default_factory=TrustPolicy)
-    # Tie-break only: among equally trusted candidates, prefer these model families (by name
-    # prefix). Qwen is the project's first local family, not a hard dependency; it never overrides
-    # earned trust, residency, capability or resource safety.
-    preferred_families: list[str] = Field(default_factory=lambda: ["qwen"])
-
 
 class RouteDecision(BaseModel):
     action: Literal["run_local", "escalate", "blocked"]
@@ -94,11 +89,7 @@ class RouteDecision(BaseModel):
     review_required: bool = False
     requires_approval: bool = False
     reason: str
-    fallbacks: list[str] = Field(default_factory=list)
     escalation_provider: str | None = None
-
-
-_TRUST_RANK = {TrustLevel.TRUSTED_FOR_CATEGORY: 2, TrustLevel.OBSERVED: 1, TrustLevel.UNPROVEN: 0}
 
 
 def _escalate(profile: TaskProfile, cfg: RouterConfig, reason: str) -> RouteDecision:
@@ -151,48 +142,21 @@ def route(
     if FailureType.CONTEXT_FAILURE in profile.previous_failures:
         notes.append("previous context failure: retry with more precise retrieved context")
 
-    needed = set(cfg.category_capabilities.get(profile.category, ["text"]))
-    candidates = [
-        m for m in models
-        if m.local_verified and m.installed and needed <= set(m.declared_capabilities)
-    ]
-    if not candidates:
-        return _escalate(
-            profile, cfg, "no installed local model with the required capabilities "
-            f"({', '.join(sorted(needed))})",
-        )
-
+    # T-3646: only the configured model (aiad.core.preferred), never an automatic pick: a new tag in the Ollama store
+    # (an experimental fine-tune) must not take over live reads. Missing -> fail closed, no other model.
     configured_id = configured_model_id()
-    # The hardware pick only chooses among the preferred families; RouterConfig(preferred_families=[]) turns it off.
-    family = [m for m in candidates if any(m.id.lower().startswith(f.lower()) for f in cfg.preferred_families)]
-    auto = None if configured_id else auto_model(family, snap)
-    scored: list[tuple[tuple[int, int, int, int, int, int], ModelDefinition, ResourcePlan, TrustLevel]] = []
-    rejected: list[str] = []
-    for m in candidates:
-        rp = plan(snap, m, num_ctx=num_ctx)
-        if rp.outcome == "reject":
-            rejected.append(f"{m.id}: {rp.reasons[0]}")
-            continue
-        level = assess(conn, model_key(m.digest, m.id), profile.category, cfg.trust_policy).level
-        # A configured preferred model (AIAD_PREFERRED_LOCAL_MODEL) wins when it fits; then higher trust, then
-        # no-new-memory (resident), then the model chosen from the GPU when unset/"auto" (largest instruct Qwen
-        # that fits fully, e.g. qwen3:14b on 12 GB: it never evicts a resident model), then preferred family,
-        # then smaller.
-        preferred = any(m.id.lower().startswith(f.lower()) for f in cfg.preferred_families)
-        pinned = configured_id is not None and m.id == configured_id
-        hardware_pick = auto is not None and m.id == auto.id
-        scored.append((
-            (0 if pinned else 1, -_TRUST_RANK[level], 0 if m.resident else 1, 0 if hardware_pick else 1,
-             0 if preferred else 1, m.size_bytes or 0),
-            m, rp, level,
-        ))
-    if not scored:
+    chosen = next((m for m in models if m.id == configured_id and m.local_verified and m.installed), None)
+    if chosen is None:
+        return RouteDecision(action="blocked", reason=not_available_reason(configured_id))
+    needed = set(cfg.category_capabilities.get(profile.category, ["text"]))
+    if not needed <= set(chosen.declared_capabilities):
         return _escalate(
-            profile, cfg, "no local model can run safely now (" + "; ".join(rejected) + ")"
+            profile, cfg, f"{chosen.id} lacks the required capabilities ({', '.join(sorted(needed))})",
         )
-
-    scored.sort(key=lambda t: t[0])
-    _, chosen, rplan, level = scored[0]
+    rplan = plan(snap, chosen, num_ctx=num_ctx)
+    if rplan.outcome == "reject":
+        return _escalate(profile, cfg, f"{chosen.id} cannot run safely now ({rplan.reasons[0]})")
+    level = assess(conn, model_key(chosen.digest, chosen.id), profile.category, cfg.trust_policy).level
     trusted = level == TrustLevel.TRUSTED_FOR_CATEGORY
     review = not (trusted and profile.risk == Risk.LOW and profile.validation_available)
     why = [f"{chosen.id}: {level.value} for {profile.category}"]
@@ -206,6 +170,5 @@ def route(
     return RouteDecision(
         action="run_local", provider="ollama", model_id=chosen.id, plan=rplan, trust=level,
         review_required=review, reason="; ".join(why + notes),
-        fallbacks=[t[1].id for t in scored[1:]],
         escalation_provider=cfg.escalation_provider.get(profile.category, "codex"),
     )
