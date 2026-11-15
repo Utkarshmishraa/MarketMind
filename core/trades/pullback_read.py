@@ -48,7 +48,9 @@ READ_KINDS = {"HOLDING": "PULLBACK_HOLDING", "FAILING": "PULLBACK_FAILING", "UNC
 AI_NOT_AVAILABLE = "AI read not available"
 RECORD_NOT_AVAILABLE = "AI record: not available"
 PENDING = "PENDING"
-MODEL_KEYS = ("model_read", "model_record_line")   # T-3207: the numeric model's numbers and record, from ai/
+# T-3207: the numeric model's numbers and record; T-3623: the verdict (numeric model or base rate, never the AI's call) and
+# its record, the hallucination count. All from ai/; this service only stores and shows them.
+MODEL_KEYS = ("model_read", "model_record_line", "verdict", "verdict_record_line", "hallucination_line")
 log = logging.getLogger(__name__)
 
 
@@ -449,8 +451,12 @@ def stop_read_words(conn, pos: dict[str, Any], now: datetime) -> tuple[str, dict
     if row is None:
         return " Pullback read (AI): it follows in this position's panel.", {"pullback": {"read_id": None, "label": "AI"}}
     at = datetime.fromisoformat(row["at"]).astimezone(IST).strftime("%H:%M")
-    if row["read"]:
-        confidence = (json.loads(row["ai"]) if row["ai"] else {}).get("confidence")
+    stored = json.loads(row["ai"]) if row["ai"] else {}
+    verdict = stored.get("verdict") or {}
+    if verdict.get("read"):   # T-3623: the verdict is by numbers, labelled with its source
+        said = f"{verdict['read']} by the {verdict.get('source')}"
+    elif row["read"]:
+        confidence = stored.get("confidence")
         said = f"{row['read']} ({confidence})" if confidence else row["read"]
     else:
         said = "coming" if row["state"] == PENDING else "not available"
@@ -460,15 +466,21 @@ def stop_read_words(conn, pos: dict[str, Any], now: datetime) -> tuple[str, dict
     return words, {"pullback": {"read_id": row["read_id"], "read": row["read"], "label": "AI"}}
 
 
-def first_alert_text(pos: dict[str, Any], timeframe: str, hit: dict[str, Any], limit: float, record_line: str) -> str:
+def first_alert_text(pos: dict[str, Any], timeframe: str, hit: dict[str, Any], limit: float, record_line: str,
+                     verdict: dict[str, Any] | None = None) -> str:
+    """T-3623: the verdict's words (numeric model or base rate) lead when ai/ sent them; the AI only explains, later."""
     fails = "below" if hit["direction"] == 1 else "above"
+    said = f"{verdict['words']}. AI explanation coming" if (verdict or {}).get("words") else "AI read coming"
     return (f"{pos.get('underlying')} at its {timeframe} 20 EMA {hit['line']:,.2f}. Fails {fails} {hit['failure_level']:,.2f}. "
-            f"AI read coming, up to {limit:.0f} s. {record_line}.")
+            f"{said}, up to {limit:.0f} s. {record_line}.")
 
 
-def change_alert_text(pos: dict[str, Any], before: str, after: str, facts: dict[str, Any], record_line: str) -> str:
+def change_alert_text(pos: dict[str, Any], before: str, after: str, facts: dict[str, Any], record_line: str,
+                      source: str | None = None) -> str:
+    """``source``: the verdict's (numeric model, base rate; T-3623); None for a read from before the verdict, the AI's."""
     wrong = (facts.get("proves_it_wrong") or {}).get("words")
-    return f"{pos.get('underlying')} AI read changed: {before} to {after}. {wrong}. {record_line}."
+    who = f"Read by the {source}" if source else "AI read"
+    return f"{pos.get('underlying')} {who} changed: {before} to {after}. {wrong}. {record_line}."
 
 
 class PullbackWatch:
@@ -711,14 +723,14 @@ class PullbackWatch:
             if answer is None:
                 conn.execute("UPDATE personal_pullback_reads SET state='NOT_AVAILABLE', reason=?, record_line=? WHERE read_id=?",
                              (AI_NOT_AVAILABLE, record_line, read_id))
-            else:   # the model's numbers come back at once and show before the AI's words
-                conn.execute("UPDATE personal_pullback_reads SET record_line=?, ai=? WHERE read_id=?",
-                             (record_line, json.dumps(model) if model else None, read_id))
+            else:   # the model's numbers and the verdict come back at once and show before the AI's words
+                conn.execute("UPDATE personal_pullback_reads SET record_line=?, ai=?, read=? WHERE read_id=?",
+                             (record_line, json.dumps(model) if model else None, (model.get("verdict") or {}).get("read"), read_id))
             first = conn.execute("SELECT COUNT(*) FROM personal_pullback_reads WHERE position_id=? AND session=?",
                                  (pos["id"], session)).fetchone()[0] == 1
             if first:   # the first read of this leg today: one alert, facts first, the answer updates the panel
                 self.tracker._emit(conn, pos, PULLBACK_READ, read_id, pos.get("ltp"), now,
-                                   first_alert_text(pos, timeframe, hit, limit, record_line),
+                                   first_alert_text(pos, timeframe, hit, limit, record_line, model.get("verdict")),
                                    {"pullback_read": read_id, "label": "AI"})
 
     async def _post(self, client, pos, timeframe, hit, facts, book, cfg, now, read_id, limit, numbers=None) -> dict[str, Any] | None:
@@ -734,6 +746,7 @@ class PullbackWatch:
                 "underlying": pos.get("underlying"), "timeframe": timeframe, "candle_at": hit["candle"].at.isoformat(),
                 "trigger_at": now.isoformat(), "limit_seconds": limit, "scoring": scoring,
                 "context": {"facts": facts, "add_cap_lots": int(cfg["add_cap_lots"]) if inputs else 0,
+                            "lane": "index" if is_index(str(pos.get("underlying"))) else "stock", "underlying": pos.get("underlying"),
                             "tested_record": str(cfg["tested_record"]), "add_inputs": inputs, **({"model_facts": numbers} if numbers else {})}}
         try:
             response = await client.post(f"{url}/v1/pullback/reads", json=body, headers={"Authorization": f"Bearer {token}"})
@@ -773,13 +786,15 @@ class PullbackWatch:
         for row in sorted(rows, key=lambda r: str(r.get("trigger_at"))):
             if row.get("state") == PENDING:
                 continue
-            ai = {k: row.get(k) for k in ("read", "confidence", "why", "add", "provider", "model", "seconds", "answered_at") + MODEL_KEYS}
+            ai = {k: row.get(k) for k in ("confidence", "why", "add", "provider", "model", "seconds", "answered_at") + MODEL_KEYS}
+            ai["ai_read"] = row.get("read")   # T-3623: the AI's own call, shown and scored apart; never the verdict
+            read = (row.get("verdict") or {}).get("read") or row.get("read")
             cursor = conn.execute(
                 "UPDATE personal_pullback_reads SET state=?, read=?, ai=?, reason=?, record_line=COALESCE(?, record_line) "
-                "WHERE read_id=? AND state=?", (row["state"], row.get("read"), json.dumps(ai), row.get("reason"),
+                "WHERE read_id=? AND state=?", (row["state"], read, json.dumps(ai), row.get("reason"),
                                                 row.get("record_line"), row["read_id"], PENDING))
-            if cursor.rowcount and row.get("read"):
-                self._alert_if_changed(conn, position_id, row, now)
+            if cursor.rowcount and read:
+                self._alert_if_changed(conn, position_id, {**row, "read": read}, now)
             done += cursor.rowcount
         return done
 
@@ -796,8 +811,9 @@ class PullbackWatch:
             return
         facts = json.loads(conn.execute("SELECT facts FROM personal_pullback_reads WHERE read_id=?", (row["read_id"],)).fetchone()[0])
         self.tracker._emit(conn, pos, READ_KINDS[row["read"]], row["read_id"], pos.get("ltp"), now,
-                           change_alert_text(pos, before[0], row["read"], facts, row.get("record_line") or RECORD_NOT_AVAILABLE),
-                           {"pullback_read": row["read_id"], "label": "AI"})
+                           change_alert_text(pos, before[0], row["read"], facts, row.get("record_line") or RECORD_NOT_AVAILABLE,
+                                             (row.get("verdict") or {}).get("source")),
+                           {"pullback_read": row["read_id"], "label": (row.get("verdict") or {}).get("label") or "AI"})
 
 
 def panel(conn, position_id: str, cfg: dict[str, Any]) -> dict[str, Any]:

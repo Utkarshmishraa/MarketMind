@@ -16,7 +16,7 @@ from aiad.storage.db import connect, migrate
 REACHABLE = DiscoveryResult(endpoint="http://127.0.0.1:11434", status="ok", loopback=True)
 
 KEYS = {"schema", "generated_at", "runtime", "queue", "requests", "latency", "errors", "usefulness", "knowledge", "retrieval",
-        "jobs", "read_only"}
+        "pullback", "jobs", "read_only"}   # T-3623: the pullback read record
 
 
 @pytest.fixture

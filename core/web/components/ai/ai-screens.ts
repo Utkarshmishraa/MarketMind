@@ -223,6 +223,24 @@ export function pastCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
   return {id: 'past', title: 'Past 24 h and 7 days', rows, footer: 'History, not the state now'};
 }
 
+/** T-3623: the pullback read's record, read by read: the AI's own call and the verdict (numeric model or base rate), each
+ * against saying 'fails' every time on the same reads, and how many AI answers stated a figure or fact not in the evidence. */
+export function pullbackCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
+  const p = rec(ai?.pullback);
+  const byProvider = rec(p.versus_fails), g = rec(p.grounding);
+  const totals = Object.values(byProvider).map(rec).reduce((t, r) => ({n: t.n + (num(r.n) ?? 0), right: t.right + (num(r.right) ?? 0),
+    fails: t.fails + (num(r.fails_right) ?? 0)}), {n: 0, right: 0, fails: 0});
+  const rate = num(g.rate);
+  const rows: Row[] = [
+    {label: 'AI right', value: totals.n ? `${totals.right} of ${totals.n} · "fails" every time ${totals.fails} of ${totals.n}` : 'No record yet',
+      tone: totals.n && totals.right < totals.fails ? 'act' : undefined, sentence: str(p.record_line) || undefined},
+    {label: 'Verdict', value: str(p.verdict_record_line) || 'No record yet'},
+    {label: 'Hallucinations', value: num(g.answers) ? `${fmtCount(g.hallucinations) ?? 0} of ${fmtCount(g.answers)}${rate === null ? '' : ` · ${(rate * 100).toFixed(1)} %`}` : 'No AI answer yet',
+      tone: rate !== null && rate > 0 ? 'act' : undefined, sentence: str(p.hallucination_line) || undefined},
+  ];
+  return {id: 'pullback', title: 'Pullback read record', rows, footer: 'Same day, read by read · the verdict is by numbers, the AI explains'};
+}
+
 /** T-3578: what is true now: the runtime on or off, the model loaded, each GPU, and when this was last checked. */
 function nowCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
   const runtime = rec(ai?.runtime), state = str(runtime.state);
@@ -303,7 +321,7 @@ export function systemAiCards(ai: OpsBoardAi | undefined | null, model: ModelChe
     pastCard(ai),
     {id: 'tasks', title: 'What it did, by task', rows: taskRows(ai),
       footer: `Last ${num(rec(ai?.requests).window_days) ?? 7} days · AI's own record`},
-    libraryCard(ai), readCard(ai), sourcesCard(ai),
+    libraryCard(ai), readCard(ai), sourcesCard(ai), pullbackCard(ai),
     {id: 'checked', title: 'Checked answers by task', rows: byTaskRows(list(validation.by_task), (r) => (num(r.pass_rate) === null ? '—' : `${percentOf(r.pass_rate)} pass`),
       (r) => (num(r.pass_rate) !== null && (r.pass_rate as number) < 0.5 ? 'crit' : undefined)), footer: 'Pass: every number matches its evidence'},
     // T-2868: the cadence beside the job's name (a face row stays a few words); the full line is the row's sentence
