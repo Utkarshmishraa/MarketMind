@@ -189,6 +189,10 @@ python -m backtest.tools.fo_adjustment_days --dir ../local-data/bhavcopy-inbox/f
 #    backtest/futures_continuous, backtest/day and fo_eod/; WSL, from core, about 4 min for 224 underlyings):
 python -m backtest.tools.roll_bias_study --root /var/tmp/<copy> --out /var/tmp/<copy>/roll_bias.json [--names NIFTY BANKNIFTY]
 # Tests (WSL, from core): pytest backtest/tests/test_t3411_roll_bias.py backtest/tests/test_t3423_adjusted_continuous_futures.py
+# 7. T-3238: REAL_OPTION_EOD: the MODELLED day-horizon option trades re-priced on these real NSE daily closes (entry at the close,
+#    exit next open / horizon close; development span only) and the per-family model-minus-real gap (WSL, a COPIED data root):
+python -m backtest.tools.fo_eod_layer --trades /var/tmp/<copy>/backtest/trades.jsonl --db /var/tmp/<copy>/fo_eod/fo_eod.sqlite3 --out /var/tmp/<copy>/fo_eod_layer.json
+# Tests (WSL, from core): pytest backtest/tests/test_t3238_fo_eod_layer.py
 ```
 
 ## Research rules: run, check, add one (T-3231)
