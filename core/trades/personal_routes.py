@@ -116,4 +116,11 @@ def personal_router(tracker: PersonalTracker) -> APIRouter:
         pass (cross-site guard applies; debounced by PERSONAL_SYNC_MIN_SECONDS; no body, no credentials)."""
         return tracker.request_sync()
 
+    @router.get("/api/trades/personal/day-archive")
+    async def personal_day_archive(day: str = Query(pattern=r"^\d{4}-\d{2}-\d{2}$")) -> dict[str, Any]:
+        """T-3023: the session's account rows the nightly Kite archive copies (trades.day_archive), read-only; a
+        table the store does not have yet is null. Owner-only through the front door (the personal reads)."""
+        from trades.day_archive import day_rows
+        return {"day": day, "datasets": await asyncio.to_thread(day_rows, tracker.repo, day)}
+
     return router

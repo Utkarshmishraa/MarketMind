@@ -513,7 +513,8 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
                                   "conditions": [c.model_dump() for c in signal.conditions]}
         # Static risk gate (T-181/T-198) before the inbox: a BLOCK is shown here with its reasons, no inbox row.
         from ideas.ideas import risk_gate
-        gate_config, _ = await asyncio.to_thread(risk_gate.load_config)
+        from shared.contracts import risk_rules
+        gate_config, _ = await asyncio.to_thread(risk_rules.load_config)
         verdict = risk_gate.evaluate({"idea_id": idea.idea_id, "event_type": "NEW_IDEA", "kind": "OPTION",
                                       "entry": levels.entry, "stop": levels.stop, "targets": targets,
                                       "contract": idea.contract, "at": bar_close.isoformat()}, {}, gate_config)

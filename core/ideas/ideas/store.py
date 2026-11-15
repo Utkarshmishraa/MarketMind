@@ -906,8 +906,8 @@ class IdeaStore:
         gate_config = [None]
         if not test:
             try:
-                from ideas.ideas import risk_gate
-                gate_config[0] = risk_gate.load_config()[0]
+                from shared.contracts import risk_rules
+                gate_config[0] = risk_rules.load_config()[0]
             except Exception as exc:  # noqa: BLE001 - T-3111: never silent: logged, and a monitoring alert (monitor.monitoring_causes)
                 gate_config[0] = {}
                 _log.warning("save_ideas_rules_unreadable rules=risk error=%s", type(exc).__name__)

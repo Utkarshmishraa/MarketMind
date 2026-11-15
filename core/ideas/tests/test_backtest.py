@@ -9,6 +9,8 @@ from types import SimpleNamespace
 import pytest
 
 from ideas.ideas import risk_gate
+
+from shared.contracts import risk_rules
 from shared.contracts.option_contract import Contract
 from shared.session import IST
 from shared.contracts.bar import Bar
@@ -17,7 +19,7 @@ from backtest.core import data as bt_data
 from backtest.core import engine, lookup, stats
 
 CONFIG = load_config()
-RISK, RISK_VERSION = risk_gate.load_config()
+RISK, RISK_VERSION = risk_rules.load_config()
 
 
 def ist(*args):

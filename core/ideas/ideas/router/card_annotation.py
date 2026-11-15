@@ -535,11 +535,12 @@ def build(ctx: SimpleNamespace) -> None:
         import logging
         from ideas import guardrails
         from ideas.ideas import risk_gate
+        from shared.contracts import risk_rules
         is_full = full or actionable_row
         try:
             # T-262: config work runs in a worker thread so the event loop stays free while the queue is annotated.
             def annotation_config():
-                return risk_gate.load_config(), risk_gate.approval_quote_config(), per_call_inputs()
+                return risk_rules.load_config(), risk_gate.approval_quote_config(), per_call_inputs()
             t = time.monotonic()
             # Owner 20 Oct (the 'Desk list was slow' line every minute): re-reading these files cost ~0.16 s per Desk
             # refresh; they change only outside the freeze, so one read serves ANNOT_CONFIG_TTL seconds.

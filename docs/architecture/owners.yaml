@@ -176,8 +176,6 @@ domains:
     checks:
       - fact: sqlite_store
         exceptions:
-          - {path: core/backtest/tools/fetch_session_options.py, store: snapshots.db, reason: "research tool reads the Insight snapshot store offline", ticket: T-2994}
-          - {path: core/backtest/tools/kite_archive.py, store: snapshots.db, reason: "nightly archive copies the Insight snapshot store", ticket: T-2994}
           - {path: core/backtest/tools/friction_table.py, store: snapshots.db, reason: "research tool measures FINNIFTY and MIDCPNIFTY spreads on a read-only after-close copy (mode=ro), never the live store", ticket: T-3132}
 
   - id: option_math
@@ -237,7 +235,6 @@ domains:
     checks:
       - fact: sqlite_store
         exceptions:
-          - {path: core/backtest/tools/kite_archive.py, store: tracker.sqlite3, reason: "nightly archive copies the tracker store", ticket: T-2994}
           - {path: core/backtest/tools/friction_table.py, store: tracker.sqlite3, reason: "research tool measures real order cost against quotes on a read-only after-close copy (mode=ro); only aggregates leave it, never an order, price or quantity", ticket: T-3132}
           - {path: scripts/runtime_state.py, store: tracker.sqlite3, reason: *OPS_READER, ticket: T-2994}
 
@@ -498,7 +495,6 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/backtest/tools/my_strategy_rules.py, imports: ideas, reason: "the nightly research rule of each live My strategy runs the live pass itself (ideas.ideas.my_strategies.scan), so its backtest is the rule that alerts (owner 8 Nov 2026)", ticket: T-3244}
     - {path: core/backtest/tools/bearish_lane_scenarios.py, imports: ideas, reason: "the nightly research row of the lane's bearish scenarios judges with the live scenario code and registry (option_lane.scenarios evaluate.judge, registry.load), so its research is the rule that would alert, never a copy", ticket: T-3516}
     - {path: core/backtest/tools/retune_search.py, imports: ideas, reason: "the retune search of a My strategy runs the same live pass (ideas.ideas.my_strategies.scan and its row parser) with a pre-registered MA pair, stop and hold, research only (owner 13 Nov 2026: retune, never drop)", ticket: T-3442}
-    - {path: core/backtest/core/certify.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/core/engine.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/core/gate_store.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/replay_ideas.py, imports: ideas, reason: *JO, ticket: T-2994}
@@ -519,7 +515,6 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/backtest/sandbox/lifecycle_replay.py, imports: ideas, reason: "Test a day: a recorded day's alert lifecycle is replayed with the live rule itself (ideas.alerts.lifecycle.step) over its Desk verdict log, never a copy of the rule", ticket: T-3549}
     - {path: core/backtest/sandbox/lane_check.py, imports: ideas, reason: "Test a day: the lane check reads the run's evening list copy with its owner's reader (tomorrow_watchlist_read, paper_ledger.ledger_path)", ticket: T-3266}
     - {path: core/backtest/selection/dataset.py, imports: ideas, reason: *JO, ticket: T-2994}
-    - {path: core/backtest/selection/features.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/fetch_session_options.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/fetch_signal_contracts.py, imports: ideas, reason: "after-close job reads the session's engine signals and ideas through the owner's own readers (ideas.signal_router.session_signal_contracts, IdeaStore.ideas), SELECT only, never a copy of their schema", ticket: T-3252}
     - {path: core/backtest/tools/fetch_watch_band.py, imports: ideas, reason: "after-close job reads what the options lane watched with its owners' readers (the evening list, option_lane_log, my_strategies, options.session_eligible: the lane's own contract chooser), SELECT only, so the stored band is what the lane could pick", ticket: T-3291}

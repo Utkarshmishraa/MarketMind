@@ -5,8 +5,9 @@ from __future__ import annotations
 
 import csv
 import gzip
+import hashlib
 import io
-import sqlite3
+import json
 from datetime import date
 
 import pytest
@@ -29,11 +30,15 @@ def _listing_text() -> str:
 
 
 def _snapshots(folder):
-    db = sqlite3.connect(folder / "snapshots.db")
-    db.execute("CREATE TABLE chain_snapshots (id INTEGER, captured_at TEXT, symbol TEXT, expiry TEXT, atm REAL)")
-    db.execute("INSERT INTO chain_snapshots VALUES (1, '2026-10-16T15:39:00+05:30', 'NIFTY', '2026-10-20', 23150)")
-    db.commit()
-    db.close()
+    """T-3023: the day's chain snapshots as market-data's nightly archive holds them (gzip JSON lines + manifest)."""
+    day = folder / "archive" / SESSION.isoformat()
+    day.mkdir(parents=True)
+    path = day / "chain_snapshots.jsonl.gz"
+    path.write_bytes(gzip.compress(json.dumps({"snapshot_id": 1, "captured_at": "2026-10-16T15:39:00+05:30",
+                                               "symbol": "NIFTY", "expiry": "2026-10-20", "atm": 23150}).encode() + b"\n"))
+    info = {"file": path.name, "rows": 1, "bytes": path.stat().st_size, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+    (day / "manifest.json").write_text(json.dumps({"files": {"chain_snapshots": info}}), encoding="utf-8")
+    return folder / "archive"
 
 
 # (file name, gzip content?): the same evening's plain dump, an older compressed one, and both mislabelled cases
@@ -43,10 +48,10 @@ CASES = [("instruments-NFO-2026-10-16.csv", False), ("instruments-NFO-2026-10-16
 
 @pytest.mark.parametrize("name,compressed", CASES, ids=["plain", "gzip", "plain-named-gz", "gzip-named-csv"])
 def test_the_index_chain_is_read_from_a_plain_or_a_gzip_instrument_list(tmp_path, name, compressed):
-    _snapshots(tmp_path)
+    archive = _snapshots(tmp_path)
     data = _listing_text().encode("utf-8")
     (tmp_path / name).write_bytes(gzip.compress(data) if compressed else data)
-    found = tool.index_chain_contracts(SESSION, tmp_path, width=10)
+    found = tool.index_chain_contracts(SESSION, tmp_path, width=10, archive=archive)
     assert len(found) == 42                                         # 21 strikes x CE / PE around the 23150 ATM
     assert {c["source"] for c in found.values()} == {"INDEX_CHAIN"}
 

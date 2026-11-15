@@ -34,23 +34,24 @@ AFTER_SESSION = "FETCHED_AFTER_SESSION"   # T-3252: Kite history read after the 
 CHAIN_WIDTH = 10   # T-1066: strikes each side of the closing ATM, calls and puts, nearest expiry, every index
 
 
-def index_chain_contracts(session: date, state: Path = INSIGHT_STATE, width: int = CHAIN_WIDTH) -> dict[str, dict]:
+def index_chain_contracts(session: date, state: Path = INSIGHT_STATE, width: int = CHAIN_WIDTH,
+                          archive: Path | None = None) -> dict[str, dict]:
     """T-1066 (owner 19 Oct: data lost for a month; expired option bars cannot be fetched again): every session also
     records the index option chains, not only the contracts of that day's ideas. Per index: the nearest expiry and the
-    closing ATM from that day's chain snapshots (insight snapshots.db), and the listed strikes within ``width`` steps
-    of it from that day's Kite instrument list; calls and puts. Read-only; {} when either source is missing.
+    closing ATM from that day's chain snapshots, and the listed strikes within ``width`` steps of it from that day's
+    Kite instrument list; calls and puts. Read-only; {} when the day's instrument list is missing.
+    T-3023: the chain snapshots come from market-data's verified nightly archive of the day (insight_archive runs
+    first in the after-close chain; shared.contracts.snapshot_archive, ``archive`` = its folder), never its live
+    store; a day not archived as verified raises SnapshotArchiveUnavailable (never read as "no chain").
     T-1453: the list is found plain (the same evening) or compressed (later) and opened by content, not by name."""
     import csv
-    import sqlite3
     from shared.contracts.instrument_dump import day_dump, open_dump
-    db, listing = Path(state) / "snapshots.db", day_dump(state, "NFO", session)
-    if not db.is_file() or listing is None:
+    from shared.contracts.snapshot_archive import day_rows
+    listing = day_dump(state, "NFO", session)
+    if listing is None:
         return {}
-    with sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True, timeout=30) as conn:
-        # T-2377 (T-2133): the indexed half-open day range, not LIKE 'day%' (SQLite never uses the index for that LIKE)
-        from shared.contracts.session_date import day_range
-        rows = conn.execute("SELECT symbol, expiry, atm, captured_at FROM chain_snapshots WHERE captured_at >= ? AND captured_at < ? "
-                            "ORDER BY captured_at", day_range(session.isoformat())).fetchall()
+    rows = sorted(((r.get("symbol"), r.get("expiry"), r.get("atm"), r.get("captured_at") or "")
+                   for r in day_rows(session.isoformat(), "chain_snapshots", archive)), key=lambda r: r[3])
     last: dict[str, tuple] = {}
     for symbol, expiry, atm, _ in rows:
         if atm and expiry and expiry >= session.isoformat():
@@ -101,10 +102,16 @@ async def main(session: date, db: Path = LIVE_DB, *, settings=None, client_facto
     """Returns {"contracts", "written", "already", "empty", "failed"}. Raises KiteSessionInvalid on the first 401/403."""
     out = Path(out) if out else OUT
     contracts = session_contracts(db, session)
-    chain = index_chain_contracts(session)
+    from shared.contracts.snapshot_archive import SnapshotArchiveUnavailable
+    try:
+        chain, chain_unavailable = index_chain_contracts(session), None
+    except SnapshotArchiveUnavailable as exc:
+        chain, chain_unavailable = {}, str(exc)
     for name, contract in chain.items():
         contracts.setdefault(name, contract)
     summary = {"contracts": len(contracts), "index_chain": len(chain), "written": 0, "already": 0, "empty": 0, "failed": 0}
+    if chain_unavailable:
+        summary["index_chain_unavailable"] = chain_unavailable
     if not contracts:
         return summary
     factory = client_factory or (lambda: httpx.AsyncClient(timeout=90))
@@ -175,6 +182,9 @@ def verdict(summary: dict) -> tuple[int, str]:
     # quiet "SUCCESS" that hid a month of missing option bars (17 Sep - 14 Oct)
     if not summary["contracts"]:
         return 1, "FAILED: no contracts to record (no idea contracts and no index option chain for this session)"
+    if summary.get("index_chain_unavailable"):
+        # T-3023: the day's chain archive did not verify: the index chains are unknown, never "none that day"
+        return 1, f"FAILED: index option chains UNAVAILABLE ({summary['index_chain_unavailable']}); {line}"
     if summary["contracts"] and not present:
         return 1, f"FAILED: nothing archived; {line}"
     if summary["contracts"] and summary["failed"] / summary["contracts"] > MAX_FAILED_SHARE:

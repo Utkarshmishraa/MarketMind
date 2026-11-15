@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 
 from ideas.ideas import card_readiness, desk_action, market_now, risk_gate
+from shared.contracts import risk_rules
 from ideas.ideas.entries import label_late_entries, max_entry_age_s
 from ideas.ideas.messages import MISSED_DETAIL_KEY
 from shared.contracts.ideas_params import load_params
@@ -164,7 +165,7 @@ def test_kei_at_1500_states_the_minutes_left_and_its_old_levels(ready):
 
 
 def test_a_six_percent_premium_run_greys_the_card():
-    cfg, _ = risk_gate.load_config()
+    cfg, _ = risk_rules.load_config()
     subject = {"event_type": "ACTIVATED", "entry": 110.55}
     now = at2("13:00")
     context = {"quote_required": True, "now": now, "approval_quote": {"max_quote_age_seconds": 60},

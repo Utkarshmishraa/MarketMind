@@ -17,7 +17,9 @@ import shared.session
 from ideas import clock as clk
 from ideas import reward_risk
 from ideas.ideas import risk_gate
-from ideas.ideas.equity import DailyContext, daily_contexts, flash_levels
+from shared.contracts import risk_rules
+from ideas.ideas.equity import daily_contexts, flash_levels
+from shared.contracts.daily_context import DailyContext
 from ideas.ideas.lifecycle import Idea, manage_exits
 from ideas.ideas.options import premium_floor_levels, sessions_to_expiry
 from shared.contracts.option_contract import Contract
@@ -235,7 +237,7 @@ def compute(req: dict, *, ctx: DailyContext | None, spot: float | None, spot_sou
     """Pure: levels for one position from its daily context (ATR) and the underlying spot at entry."""
     now = now or clk.now()
     params = params or load_params()
-    risk_cfg, risk_version = risk or risk_gate.load_config()
+    risk_cfg, risk_version = risk or risk_rules.load_config()
     norm, reasons = validate(req)
     base = {"label": LABEL, "status": "UNAVAILABLE", "kind": norm["kind"] or None, "side": norm["side"] or None,
             "tradingsymbol": norm["tradingsymbol"], "underlying": norm["underlying"] or None,
@@ -449,7 +451,7 @@ def apply_plan(out: dict, plan: dict, req: dict, *, params: dict | None = None,
     """AT-1: replace the rule levels with the approved plan's (risk and the option trailing step recomputed on them)."""
     norm, _ = validate(req)
     params = params or load_params()
-    risk_cfg, risk_version = risk or risk_gate.load_config()
+    risk_cfg, risk_version = risk or risk_rules.load_config()
     entry = norm["entry"]
     if plan.get("link_basis") == "AUTO_ALERT":
         # T-1338: the user bought the exact contract of an alerted idea without approving it; the trade is tracked on

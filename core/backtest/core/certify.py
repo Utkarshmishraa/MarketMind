@@ -497,7 +497,7 @@ def run(root: Path, certify_cells: bool = True, repeat: set | None = None) -> di
     import logging
 
     from shared.observability.client import configure
-    from ideas.ideas.risk_gate import load_config as risk_config
+    from shared.contracts.risk_rules import load_config as risk_config
     from backtest.core import gate_store
     from backtest.core.engine import read_trades
 
@@ -639,7 +639,7 @@ def main(argv: list[str] | None = None) -> int:
     if root is None or not root.is_dir():
         print("no replay data root found (config/backtest.yaml data.roots or MIA_BACKTEST_DATA_DIR)", file=sys.stderr)
         return 2
-    from ideas.ideas.risk_gate import load_config as risk_config
+    from shared.contracts.risk_rules import load_config as risk_config
     layers = ((risk_config()[0].get("backtest_gate") or {}).get("layers") or {})
     if args.command == "approve":
         return approve(root, bt, args.cell, args.ref, layers)

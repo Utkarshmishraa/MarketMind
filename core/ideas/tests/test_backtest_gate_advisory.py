@@ -12,7 +12,8 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
-from ideas.ideas import backtest_gate, risk_gate
+from ideas.ideas import backtest_gate
+from shared.contracts import risk_rules
 from shared.contracts.ideas_params import load_params
 from ideas.ideas.policy import apply_notification_budget
 from shared.session import IST
@@ -34,22 +35,22 @@ def scenario_ideas(i, held_stop: bool = True):
 
 
 def set_mode(monkeypatch, mode: str, **over):
-    """Patch risk.yaml as every reader sees it (risk_gate.load_config is looked up at call time everywhere). Based on
+    """Patch risk.yaml as every reader sees it (risk_rules.load_config is looked up at call time everywhere). Based on
     PROMOTING_RISK: OPTION decides on the real-option layer, since a MODELLED layer can only hold (T-497). Call it
     before live_store, which publishes the night's verdict file with the patched block (T-3591)."""
     risk = copy.deepcopy(PROMOTING_RISK)
     risk["backtest_gate"].update(mode=mode, applies_to=["OPTION", "EQUITY"], **over)
-    monkeypatch.setattr(risk_gate, "load_config", lambda *_a, **_k: (risk, "test"))
+    monkeypatch.setattr(risk_rules, "load_config", lambda *_a, **_k: (risk, "test"))
     return risk
 
 
 def committed_gate_mode(monkeypatch, mode: str = "advisory"):
     """The committed risk.yaml with only backtest_gate.mode changed, for tests of OTHER rules that save entry cards
     without a gate cache (such a card carries a "not available" verdict, never a hold: D-013)."""
-    configured, version = risk_gate.load_config()
+    configured, version = risk_rules.load_config()
     risk = copy.deepcopy(configured)
     risk["backtest_gate"]["mode"] = mode
-    monkeypatch.setattr(risk_gate, "load_config", lambda *_a, **_k: (risk, version))
+    monkeypatch.setattr(risk_rules, "load_config", lambda *_a, **_k: (risk, version))
     return risk
 
 

@@ -41,7 +41,7 @@ log = logging.getLogger(__name__)
 def load_settings() -> dict:
     """risk.yaml backtest_gate and idea_gate.entry_events as one evaluation config (T-878: every threshold a fixed
     risk.yaml value; nothing derived from the owner's capital)."""
-    from ideas.ideas.risk_gate import load_config as risk_config
+    from shared.contracts.risk_rules import load_config as risk_config
     risk, _ = risk_config()
     entry_events = (risk.get("idea_gate") or {}).get("entry_events") or []
     return {"gate": dict(risk["backtest_gate"]) if isinstance(risk.get("backtest_gate"), dict) else {},

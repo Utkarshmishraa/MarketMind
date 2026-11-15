@@ -16,7 +16,7 @@ from datetime import date, datetime, timedelta
 
 import shared.session
 
-from ideas.ideas.equity import DailyContext
+from shared.contracts.daily_context import DailyContext
 from ideas.ideas.lifecycle import (Idea, IdeaEvent, close_session_equity, expiry_exit, holds_overnight, intraday_square_off, step_equity,
                                    step_option)
 from ideas.ideas.options import same_day_exit_due

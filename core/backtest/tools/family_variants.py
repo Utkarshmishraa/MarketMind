@@ -149,7 +149,7 @@ RULE_FILES = {"INTRADAY_44EMA_PULLBACK": lambda: (Path(ema44.DEFAULT_CONFIG), Pa
 def _equity_files() -> tuple[Path, ...]:
     from backtest.core import CONFIG_PATH, MIA_ROOT
     return (CONFIG_PATH, MIA_ROOT / "config" / "ideas.yaml", MIA_ROOT / "ideas" / "ideas" / "simulate.py",
-            MIA_ROOT / "ideas" / "ideas" / "equity.py")
+            MIA_ROOT / "ideas" / "ideas" / "equity.py", MIA_ROOT / "shared" / "contracts" / "daily_context.py")
 
 
 def version_of(row: dict) -> str:

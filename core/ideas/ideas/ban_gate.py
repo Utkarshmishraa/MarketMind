@@ -59,9 +59,9 @@ from shared.contracts.kite_names import INDEX_ALIASES as DEFAULT_INDEX_UNDERLYIN
 
 def index_underlyings() -> frozenset[str]:
     """risk.yaml ban_exempt_underlyings plus the defaults above (upper case)."""
-    from ideas.ideas import risk_gate
+    from shared.contracts import risk_rules
     try:
-        config, _ = risk_gate.load_config()
+        config, _ = risk_rules.load_config()
         listed = (config.get("idea_gate") or {}).get("ban_exempt_underlyings") or []
         return DEFAULT_INDEX_UNDERLYINGS | {str(s).upper().strip() for s in listed}
     except Exception:  # noqa: BLE001 - the defaults still exempt the indices

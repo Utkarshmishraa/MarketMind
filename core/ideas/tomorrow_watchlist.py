@@ -57,7 +57,8 @@ from shared.contracts.indicators import rsi
 from ideas import clock as clk
 from ideas.clock import IST
 from ideas.ideas import scanner_shortlist as shortlist
-from ideas.ideas.equity import LONG_HIGH_SESSIONS, daily_contexts, find_setups, rolling_extreme
+from ideas.ideas.equity import daily_contexts, find_setups, rolling_extreme
+from shared.contracts.daily_context import LONG_HIGH_SESSIONS
 from ideas.tomorrow_watchlist_read import ADVISORY, KEY_TO_ROOT, LABEL, pick_names, read, read_rows, view_of
 from ideas.tomorrow_watchlist_result import direction as _direction, price as _price
 

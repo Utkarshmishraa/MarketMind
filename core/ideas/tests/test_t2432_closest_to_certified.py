@@ -107,7 +107,7 @@ def test_the_families_read_carries_the_list_and_a_new_report_rebuilds_it(tmp_pat
     report = tmp_path / "gate_report.json"
     report.write_text(json.dumps(REPORT), encoding="utf-8")
     monkeypatch.setattr(bs, "_report_file", lambda: report)
-    monkeypatch.setattr("ideas.ideas.risk_gate.load_config", lambda *a, **k: ({"backtest_gate": GATE}, None))
+    monkeypatch.setattr("shared.contracts.risk_rules.load_config", lambda *a, **k: ({"backtest_gate": GATE}, None))
     monkeypatch.setattr("backtest.splits.load_validation", lambda *a, **k: VALIDATION)
     first = bs.page_summary()
     assert first["closest_to_certified"]["state"] == "OK" and first["closest_to_certified"]["current"] is True

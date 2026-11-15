@@ -426,6 +426,15 @@ Import exception deleted 12 Nov (T-3004): the batch result file contract moved t
 the paper ledger no longer imports the jobs package. Eleven ideas -> backtest/jobs exceptions remain (gate version,
 lookup, freshness, batch health); they need a jobs-written state file with a fail-closed reader.
 
+Exceptions deleted 15 Nov (T-3023): the session-options job and the nightly Kite archive read the option chains from
+market-data's verified nightly archive (`shared.contracts.snapshot_archive`, the read side of `market_data.archive`),
+and the Kite archive and the raw capture retention read the account rows over the trades API
+(`GET /api/trades/personal/day-archive`, `trades.day_archive`, read through `shared.contracts.tracker_day_read`); each
+fails closed (UNAVAILABLE with its reason, never an empty day). `DailyContext` (`shared.contracts.daily_context`) and the
+risk.yaml reader (`shared.contracts.risk_rules`) moved to shared, so `backtest/selection/features.py` and
+`backtest/core/certify.py` no longer import ideas. The collector's engine ledger read (`ideas/strategy_register.py`)
+stays until a collector deploy serves it.
+
 Import exception added 12 Nov (T-3299, MM-MVP-005): `core/backtest/tools/raw_ticks.py` reads the raw capture day with
 the collector's own row rebuild (read-only replay query, no second copy of the schema).
 
@@ -741,7 +750,7 @@ inventory test):
 | Web Next.js API | 0 pages | 11 across 8 route modules | same-origin controllers |
 | Server FastAPI | — | 101 declarations | Server |
 | Orchestrator FastAPI | — | 178 declarations | Orchestrator |
-| Trade Tracker FastAPI | — | 39 declarations | Tracker |
+| Trade Tracker FastAPI | — | 40 declarations | Tracker |
 | Insight Data FastAPI | — | 49 declarations | Insight Data |
 
 Waves: 1, the Settings credential save: Complete as part of the broker feature extraction.

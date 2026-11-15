@@ -27,6 +27,7 @@ import argparse
 import gzip
 import json
 import math
+import sqlite3
 import sys
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta
@@ -38,7 +39,11 @@ CORE = Path(__file__).resolve().parents[2]
 if str(CORE) not in sys.path:
     sys.path.insert(0, str(CORE))
 
-from backtest.tools.kite_archive import _ro   # noqa: E402  the one read-only SQLite opener of the backtest tools
+
+def _ro(path: Path) -> sqlite3.Connection:
+    """A read-only (mode=ro) opener of the study's input copies (T-3023: moved here from kite_archive, its last user)."""
+    return sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True, timeout=30)
+
 
 PREREG = CORE / "backtest" / "studies" / "t1023_calibration_fits_preregistration.json"
 SLIP_GRID = np.round(np.arange(1, 61) * 0.05, 2)            # 0.05 .. 3.00 % per side

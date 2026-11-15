@@ -16,9 +16,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from ideas.api import create_app
-from ideas.ideas import backtest_gate, risk_gate
+from ideas.ideas import backtest_gate
+from shared.contracts import risk_rules
 from ideas.ideas.lifecycle import open_idea
-from ideas.ideas.risk_gate import load_config as risk_config
+from shared.contracts.risk_rules import load_config as risk_config
 from shared.session import IST
 from shared.contracts.bar import Bar
 from ideas.ideas.store import IdeaStore
@@ -64,14 +65,14 @@ def published_families(monkeypatch):
     """Every gate test (and every module importing this fixture) reads the TEST library on the live path too, and a
     gate that applies to option ideas (the committed one applies to EQUITY only; the mechanics are kind-generic)."""
     monkeypatch.setattr(gate_store, "load_strategies", published_library)
-    real = risk_gate.load_config
+    real = risk_rules.load_config
 
     def with_options(*a, **k):
         config, version = real(*a, **k)
         config = copy.deepcopy(config)
         config["backtest_gate"]["applies_to"] = ["OPTION", "EQUITY"]
         return config, version
-    monkeypatch.setattr(risk_gate, "load_config", with_options)
+    monkeypatch.setattr(risk_rules, "load_config", with_options)
 
 
 LIBRARY = published_library()
@@ -273,7 +274,7 @@ def gate_root(tmp_path, monkeypatch):
     CERTIFIED family x regime cell; India VIX comes from ``VIX`` (no backtest candle cache needed; live_store publishes
     the night's verdict file with it). risk.yaml is read as PROMOTING_RISK (OPTION decides on the real-option layer,
     T-497); the gate config version is the file's."""
-    monkeypatch.setattr(risk_gate, "load_config", lambda *_a, **_k: (PROMOTING_RISK, "test"))
+    monkeypatch.setattr(risk_rules, "load_config", lambda *_a, **_k: (PROMOTING_RISK, "test"))
     root = tmp_path / "data"
     root.mkdir()
     monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(root))
@@ -334,7 +335,7 @@ def test_no_cache_file_holds_and_nothing_errors(tmp_path, monkeypatch):
     root = tmp_path / "empty"
     root.mkdir()
     monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(root))
-    monkeypatch.setattr(risk_gate, "load_config", lambda *_a, **_k: (PROMOTING_RISK, "test"))
+    monkeypatch.setattr(risk_rules, "load_config", lambda *_a, **_k: (PROMOTING_RISK, "test"))
     store = live_store(tmp_path / "live.sqlite3", vix=[])
     created = store.save_ideas([idea()])
     v = created[0]["payload"]["backtest_gate"]
@@ -363,14 +364,14 @@ def test_advisory_hold_routes_exactly_as_with_the_gate_off(tmp_path, gate_root, 
     monkeypatch.setattr(monitor, "clock", lambda: datetime(2026, 10, 1, 10, 55, tzinfo=IST))
     from ideas.tests.test_t1775_essential_unavailable import essentials_verified
     essentials_verified(monkeypatch)   # T-1775: this test compares backtest modes; the essentials are verified
-    configured_risk, risk_version = risk_gate.load_config()
+    configured_risk, risk_version = risk_rules.load_config()
     def run(name: str, mode: str):
         gate = {**GATE, "mode": mode}
         policy = copy.deepcopy(configured_risk)
         policy['backtest_gate']['mode'] = mode
         # Explicit legacy-policy test: every config reader sees that policy,
         # rather than mixing an advisory store with the current enforce router.
-        monkeypatch.setattr(risk_gate, 'load_config', lambda *a, **k: (policy, risk_version))
+        monkeypatch.setattr(risk_rules, 'load_config', lambda *a, **k: (policy, risk_version))
         monkeypatch.setattr(backtest_gate, "load_settings",
                             lambda: {"gate": gate, "entry_events": RISK["idea_gate"]["entry_events"]})
         store = live_store(tmp_path / f"{name}.sqlite3")

@@ -14,7 +14,8 @@ import pytest
 import yaml
 
 import config_cache
-from ideas.ideas import ban_gate, risk_gate
+from ideas.ideas import ban_gate
+from shared.contracts import risk_rules
 
 
 class _NothingLoaded:
@@ -47,13 +48,13 @@ def test_config_cache_risk_config_parse_once_per_content_and_return_a_copy(monke
     parsed = []
     real = yaml.safe_load
     monkeypatch.setattr(yaml, "safe_load", lambda raw: parsed.append(1) or real(raw))
-    data, version = risk_gate.load_config(source)
+    data, version = risk_rules.load_config(source)
     data["idea_gate"]["ban_exempt_underlyings"].append("X")
-    again, version2 = risk_gate.load_config(source)
+    again, version2 = risk_rules.load_config(source)
     assert again == {"idea_gate": {"ban_exempt_underlyings": ["NIFTY"]}} and version2 == version and len(parsed) == 1
     source.write_text("idea_gate: {}\n", encoding="utf-8")
-    assert risk_gate.load_config(source)[0] == {"idea_gate": {}} and len(parsed) == 2
-    assert risk_gate.load_config(tmp_path / "missing.yaml") == ({}, None)
+    assert risk_rules.load_config(source)[0] == {"idea_gate": {}} and len(parsed) == 2
+    assert risk_rules.load_config(tmp_path / "missing.yaml") == ({}, None)
 
 
 def test_config_cache_shared_reader_parses_once_per_content(monkeypatch, tmp_path):

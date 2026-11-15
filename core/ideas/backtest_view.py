@@ -256,7 +256,7 @@ class BacktestView:
     # ---- equity curves: the night run's trades file
     def _curves_inputs(self) -> tuple[Path, set[str]]:
         from ideas.backtest_summary import _recent_files
-        from ideas.ideas.risk_gate import load_config as risk_config
+        from shared.contracts.risk_rules import load_config as risk_config
         trades, _rejected, _gate = _recent_files()
         layers = {str(v) for v in ((risk_config()[0].get("backtest_gate") or {}).get("layers") or {}).values()}
         return trades, layers
