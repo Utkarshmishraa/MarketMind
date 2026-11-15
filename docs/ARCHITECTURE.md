@@ -751,7 +751,7 @@ inventory test):
 | Server FastAPI | — | 101 declarations | Server |
 | Orchestrator FastAPI | — | 178 declarations | Orchestrator |
 | Trade Tracker FastAPI | — | 40 declarations | Tracker |
-| Insight Data FastAPI | — | 49 declarations | Insight Data |
+| Insight Data FastAPI | — | 50 declarations | Insight Data |
 
 Waves: 1, the Settings credential save: Complete as part of the broker feature extraction.
 2, broker and account routes: All 10 route modules delegate to a shared controller and server service with response
