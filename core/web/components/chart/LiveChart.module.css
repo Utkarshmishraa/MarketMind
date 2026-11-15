@@ -22,7 +22,7 @@
 
 .pill { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; font-size: 13px; color: var(--mu); background: var(--s2); }
 /* 22 Oct night: room for the loaded price from the first paint, so the toolbar never shifts when data arrives */
-.pill[data-testid='live-chart-last-price'] { flex: none; width: 30ch; display: inline-block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }   /* T-1510: a fixed width, so the price arriving never moves the toolbar (CLS); the full words are its tooltip */
+.pill[data-testid='live-chart-last-price'] { flex: none; min-width: 30ch; max-width: 100%; display: inline-block; overflow-wrap: break-word; font-variant-numeric: tabular-nums; }   /* T-1510: a reserved width, so the price arriving never moves the toolbar (CLS); owner 16 Nov 2026: longer words wrap, never cut */
 /* one width for 'Loading…' and 'Refresh', so the label change never re-wraps the toolbar (phone CLS 0.46) */
 .refreshBtn { min-width: 11ch; justify-content: center; }
 .pill[data-tone='ok'] { color: var(--ok); border-color: var(--ok); }
@@ -208,9 +208,9 @@
 .why { min-width: 22px; padding: 0 3px; font-size: 13px; line-height: 1; border-style: solid; border-color: transparent; }
 .why:hover, .why:focus-visible, .why[aria-expanded='true'] { border-color: var(--line2); color: var(--tx); }
 .inlineBtn { margin-left: 8px; min-height: 22px; padding: 1px 8px; font-size: 12px; }
-.readoutRow { display: flex; align-items: center; gap: 10px; min-width: 0; }   /* T-1051: readout, legend, table and About share ONE row */
-.readoutRow > p { flex: 0 1 auto; min-width: 0; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.readoutRow > .legend { flex: 1 1 0; }   /* cut with an ellipsis; its title carries the whole line */
+.readoutRow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; }   /* T-1051: readout, legend, table and About share ONE row */
+.readoutRow > p { flex: 0 1 auto; min-width: 0; margin: 0; overflow-wrap: break-word; }
+.readoutRow > .legend { flex: 1 1 0; }   /* owner 16 Nov 2026: wraps, never cut */
 .readoutRow > .about { flex: none; }
 .readoutRow:has(> .about[open]) { flex-wrap: wrap; }
 .readoutRow > .about[open] { flex: 1 1 100%; }

@@ -1,12 +1,12 @@
 /* T-1475 Contract quick view (inside the shared ui/Drawer). Tokens only (app/ui-tokens.css). */
 .link { margin: 0; padding: 0; border: 0; background: none; cursor: pointer; color: inherit; font: inherit; text-align: inherit;
-  max-width: 100%; overflow: hidden; text-overflow: ellipsis; text-decoration: underline dotted; text-underline-offset: 3px; }
+  max-width: 100%; overflow-wrap: break-word; text-decoration: underline dotted; text-underline-offset: 3px; }
 .cursor { cursor: pointer; }
 .link:hover { color: var(--text); text-decoration-style: solid; }
 .link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
 
 .root { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
-.name { margin: 0; font-weight: 700; font-size: var(--f14); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.name { margin: 0; font-weight: 700; font-size: var(--f14); overflow-wrap: break-word; }
 .price { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
 .ltp { font-size: var(--f16); font-variant-numeric: tabular-nums; }
 .source { font-size: var(--f12); color: var(--muted); }
