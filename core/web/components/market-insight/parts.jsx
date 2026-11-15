@@ -1,8 +1,8 @@
 'use client';
-import { DrawerEntry } from '@/components/ui/Drawer';
+import { DrawerEntry, useDrawer } from '@/components/ui/Drawer';
 import s from './InsightScreen.module.css';
 import { glossaryEntry } from '@/lib/glossary';
-import { DRAWERS, freshChip } from './model';
+import { CHAIN_SECTION, DRAWERS, freshChip } from './model';
 import { plainNode } from '@/components/ui/plain-node';
 import Popover from '@/components/ui/Popover';
 import { CARD_MEANINGS, termLine } from './page-words';
@@ -59,6 +59,21 @@ export function DrawerLauncher({ id, onOpen, note }) {
       <button type="button" className={s.toolBtn} onClick={() => onOpen(id)} aria-haspopup="dialog"
         title={`${d.title}: ${d.desc}${note ? ` ${note}` : ''} (from ${d.from} · reference only)`}>
         <span aria-hidden="true">{d.icon || '▤'}</span> {d.short || d.title}
+      </button>
+    </span>
+  );
+}
+
+/** Owner 16 Nov 2026: the Full option chain button. It opens the chain's own section below the cards (never a popup);
+ *  pressed inside a card's drawer it closes that drawer first, so the section it scrolls to is in view. */
+export function ChainLauncher({ onOpen }) {
+  const drawer = useDrawer();
+  const d = CHAIN_SECTION;
+  return (
+    <span className={s.launcher} data-chain-launcher="">
+      <button type="button" className={s.toolBtn} onClick={() => { drawer.close(); onOpen(); }}
+        aria-controls="option-chain-section" title={`${d.title}: ${d.desc} (from ${d.from} · reference only)`}>
+        <span aria-hidden="true">{d.icon}</span> {d.short}
       </button>
     </span>
   );

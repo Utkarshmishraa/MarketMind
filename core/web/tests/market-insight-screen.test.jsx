@@ -548,15 +548,15 @@ describe('T-608 question tabs and compact tables', () => {
     expect(q2).toMatch(/title="25050 PE: OI 79.00 L \(1,05,333 lots\), ΔOI \+1.50 L, LTP ₹120.5/);
   });
 
-  it('the wide full chain and confluence tables open as drawers (no wide table inside the question panel)', () => {
-    expect(DRAWERS.chain.q).toBe('q3');
+  it('the wide confluence table opens as a drawer; the full chain is a button for its own section, never a drawer', () => {
+    expect(DRAWERS.chain).toBeUndefined();   // owner 16 Nov 2026: the chain's section below the cards replaced its drawer
     expect(DRAWERS.confluence.q).toBe('ref');
-    expect(view({ q: 'q3' })).toContain('data-drawer-launcher="chain"');
+    expect(view({ q: 'q3' })).toContain('data-chain-launcher=""');
+    expect(view({ q: 'q3' })).not.toContain('data-drawer-launcher="chain"');
     expect(view({ q: 'ref' })).toContain('data-drawer-launcher="confluence"');
     expect(requestPlan({ q: 'ref' }).has('confluence')).toBe(false);
     expect(requestPlan({ q: 'ref', drawer: 'confluence' }).has('confluence')).toBe(true);
     expect(requestPlan({ q: 'q4' })).toEqual(requestPlan({ q: 'ref' }));
-    expect(text(view({ q: 'q3', drawer: 'chain' }))).toContain('Full option chain');
   });
 });
 
@@ -594,7 +594,8 @@ describe('T-2507 L Options declutter', () => {
     const find = face(screen().cards.find(c => c.id === 'find'));
     const outside = find.replace(/<details[\s\S]*?<\/details>/, '');
     const shown = [...outside.matchAll(/data-drawer-launcher="(\w+)"/g)].map(m => m[1]);
-    expect(shown).toEqual(['chain', 'oi', 'optionChart']);
+    expect(outside).toContain('data-chain-launcher=""');   // owner 16 Nov 2026: the full chain opens its section, first
+    expect(shown).toEqual(['oi', 'optionChart']);
     expect(text(outside)).toMatch(/Full option chain[\s\S]*Positions over time[\s\S]*Option chart/);
     expect(find).toMatch(/<details[^>]*data-tools-more=""[^>]*><summary>More tools<\/summary>/);
     expect(find).not.toMatch(/aria-label="Index pair"|aria-label="Context index"/);

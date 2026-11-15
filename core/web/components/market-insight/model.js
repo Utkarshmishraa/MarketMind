@@ -31,9 +31,6 @@ export const DRAWERS = {
   pvo: { q: 'q3', short: 'Price vs positions', icon: '▤', title: 'Price vs OI for a strike', from: 'Price vs OI matrix', desc: 'CE and PE price vs OI, straddle and strike PCR through the day. Loaded only when opened.' },
   optionChart: { q: 'q3', short: 'Option chart', icon: '▤', title: '5-minute option chart', from: 'Option chart', desc: 'Option candles with OTT and ADX/DMI. Loaded only when opened.' },
   matrix: { q: 'ref', short: 'Every strike near the price', icon: '▦', title: 'Full ATM ±2 signals matrix', from: 'Live ATM ± 2 signals & matrix', desc: 'Every strike, filters and the 5-minute chart buttons. Opened on request.' },
-  // T-608: the two wide reference tables open as drawers, so the question panel never scrolls sideways
-  chain: { q: 'q3', short: 'Full option chain', icon: '▦', title: 'Full option chain', from: 'Option chain matrix', label: 'Open table',
-    desc: 'Every strike of the loaded chain, calls and puts. Drawn when opened.' },
   // T-2507 (design 8.2: Rules / reference leave the card grid): the rule readings, cut-offs and flow folds, on request
   rules: { q: 'ref', short: 'Rules and reference', icon: '?', title: 'Rules and reference', from: 'Rules · Reference',
     desc: 'Rule readings near the price, their untested cut-offs and the reference. Drawn when opened.' },
@@ -41,8 +38,14 @@ export const DRAWERS = {
     desc: 'Per-strike confluence matrix and the corridor summary (uncalibrated). Loaded only when opened.' },
 };
 
-/** T-2507 L: the Find a contract card's tools: three buttons in plain words, the rest behind one "More tools" menu. */
-export const TOOLS = Object.freeze({ main: Object.freeze(['chain', 'oi', 'optionChart']),
+/** Owner 16 Nov 2026: the full option chain is too much data for a popup: it opens as its own full-width section below
+ *  the cards (InsightScreen ChainSection), never as a drawer. Its button comes first in the Find a contract card. */
+export const CHAIN_SECTION = Object.freeze({ short: 'Full option chain', icon: '▦', title: 'Full option chain', from: 'Option chain matrix',
+  desc: 'Every strike of the loaded chain, calls left, strike in the middle, puts right. Opens below the cards.' });
+
+/** T-2507 L: the Find a contract card's tools: three buttons in plain words (the full chain, CHAIN_SECTION, first; then
+ *  these drawers), the rest behind one "More tools" menu. */
+export const TOOLS = Object.freeze({ main: Object.freeze(['oi', 'optionChart']),
   more: Object.freeze(['lab', 'smartOi', 'pvo', 'matrix', 'confluence', 'rules']) });
 
 // T-1394 (spec 6.4): every question is a card on the one screen (Liquidity and cost, Rules · Reference included), so the
@@ -56,7 +59,6 @@ const BY_DRAWER = {
   smartOi: ['smart-oi/dates', 'smart-oi/trend'],
   pvo: ['price-vs-oi/dates', 'price-vs-oi/data'],
   optionChart: ['option-chart/active-strikes', 'option-chart/candles'],
-  chain: ['market/option-chain'],
   confluence: ['confluence'],
 };
 

@@ -8,11 +8,12 @@ import {CODES, plainText} from '@/lib/plain-words';
 import {istClock} from '@/lib/ist-format';
 import {SYMBOLS} from './lib/labels';
 import {PICKER_LABELS} from './research-model';
+import {NOT_RECORDED} from './lib/index-list';
 
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const list = v => (Array.isArray(v) ? v : []);
 
-/** The indices the meter shows, in the page's picker order. */
+/** The indices the meter shows while the shared index list is unread, in the page's picker order. */
 export const METER_INDICES = SYMBOLS;
 /** Always on the card: the scale has no measured edge. */
 export const METER_NOTE = `Information only: ${CODES.UNCALIBRATED}. A strong reading is not shown to predict the next move.`;
@@ -82,7 +83,12 @@ export function directionMeter(symbol, read) {
       ? {up: cut.direction_bullish_at_least, down: cut.direction_bearish_at_most} : null};
 }
 
-/** The four meters in the picker's order (`reads`: the decision read per index). */
-export function directionMeters(reads = {}) {
-  return METER_INDICES.map(symbol => directionMeter(symbol, reads[symbol]));
+/** The meters in the picker's order (`reads`: the decision read per index). Owner 16 Nov 2026: `indices`, the shared
+ *  index list (lib/index-list.js), gives every index a row; one without a recorded option chain says Not recorded (no
+ *  read is made for it). While the list is unread the four METER_INDICES. */
+export function directionMeters(reads = {}, indices = null) {
+  if (!indices) return METER_INDICES.map(symbol => directionMeter(symbol, reads[symbol]));
+  return indices.map(i => (i.recorded ? {...directionMeter(i.symbol, reads[i.symbol]), name: PICKER_LABELS[i.symbol] || i.label}
+    : {symbol: i.symbol, name: PICKER_LABELS[i.symbol] || i.label, score: null, at: null, word: NOT_RECORDED, tone: 'neutral', lean: null,
+      inputs: [], agreement: '', reason: 'option chain not recorded', asOf: null, recorded: false}));
 }

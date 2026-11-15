@@ -22,6 +22,8 @@ vi.mock('next/navigation', () => ({useSearchParams: () => new URLSearchParams('s
 vi.mock('next/link', () => ({default: ({href, children, scroll: _s, ...p}) => <a href={href} {...p}>{children}</a>}));
 vi.mock('../hooks/query-core', () => ({useDataset: () => ({data: undefined, isPending: false, error: null})}));
 vi.mock('../lib/shell-session', () => ({useShellSession: () => null}));
+// owner 16 Nov 2026: the shared index list (config/context) is unread here: the page uses the known indices
+vi.mock('../hooks/useMarketInsight', () => ({useIndexList: () => null}));
 // the page template, reduced to what this test reads (its label, its cards, its children); the mini DOM has no layout
 // the one drawer scope (its own test: t2428-one-idle-drawer) moves DOM nodes the mini DOM does not model
 vi.mock('../components/ui/Drawer', async (original) => ({...(await original()), DrawerProvider: ({children}) => children}));
