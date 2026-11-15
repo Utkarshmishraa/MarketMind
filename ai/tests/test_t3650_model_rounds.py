@@ -74,6 +74,23 @@ def test_track_b_run_publishes_its_chosen_checkpoint_with_the_base_model():
     assert model_rounds.headline(doc)["beats_numeric_and_fails"] is True
 
 
+def test_track_a_round_counts_invented_figures_and_says_the_gate():
+    ev = {"verdict": {"read": "FAILS", "works_probability_pct": 40}, "base_rate": {"ended_above_costs_pct": 40}}
+    rows = [{"id": f"x{i}", "setup": "nifty_open_trials", "date": f"2022-01-0{i + 1}", "positive": i == 0, "verdict": "FAILS",
+             "evidence": ev} for i in range(2)]
+    ok = json.dumps({"verdict": "FAILS", "why": [{"text": "Trades of this setup ended above costs 40 % of the time.",
+                                                   "cites": ["base_rate"]}], "unknown": []})
+    answers = {"x0": ok, "x1": ok.replace('"FAILS"', '"WORKS"', 1)}
+    total = {"outputs": 2, "verdict_kept": 0.5, "schema": 1.0, "unsupported_numbers": 1, "unsupported_entities": 2, "invalid_ids": 0}
+    gate = {"total": total, "automated_pass": False}
+    res = {"settings": {"r": 16, "lr": 1e-4, "epochs": 1}, "train_seconds": 2700, "data": {"rows": {"train": 1882}}}
+    doc = model_rounds.from_track_a(rows, answers, gate, res, {"total": {**total, "unsupported_numbers": 30}}, "round-3-a", 3)
+    assert doc["hallucinations"] == {"tuned model": 3, "base model": 32}
+    assert doc["gate"]["passed"] is False and "verdict kept 50.0 %" in doc["gate"]["words"]
+    tuned = doc["scorecard"]["overall"]["tuned model"]
+    assert tuned["n"] == 2 and tuned["brier"] == round(((0.4 - 1) ** 2 + (0.6 - 0) ** 2) / 2, 4)   # a changed call flips its side
+
+
 def test_route_serves_the_view_behind_the_client_guard(tmp_path):
     app = FastAPI()
     model_rounds_routes.register(app, client_guard=lambda: "web", folder=lambda: _folder(tmp_path, model_rounds.from_r2(CARD)))

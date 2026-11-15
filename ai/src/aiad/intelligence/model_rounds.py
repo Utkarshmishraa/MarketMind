@@ -135,6 +135,44 @@ def from_track_b(results: dict[str, Any], step: int, audit: dict[str, Any] | Non
             "hallucinations": None, "verdict_words": verdict, "scorecard": out}
 
 
+def _numeric_p(row: dict[str, Any]) -> float:
+    v = row["evidence"]["verdict"]
+    pct = v.get("works_probability_pct", v.get("hold_probability_pct"))
+    return (pct if pct is not None else row["evidence"]["base_rate"]["held_pct"]) / 100
+
+
+def from_track_a(rows: list[dict[str, Any]], answers: dict[str, str], gate: dict[str, Any], results: dict[str, Any],
+                 base_gate: dict[str, Any] | None, rid: str, order: int) -> dict[str, Any]:
+    """Track A (the explainer) as a round file. Its call is the numeric verdict it keeps, so its P(hold) is the numeric
+    reader's when kept and the opposite side's when changed; invented figures = unsupported numbers + names + invalid ids."""
+    from aiad.intelligence import explainer_check, round3_metrics
+    scored = [r for r in rows if r["id"] in answers]
+    tuned = {}
+    for r in scored:
+        p = _numeric_p(r)
+        kept = explainer_check.check(answers[r["id"]], r["evidence"], r["verdict"])["verdict_kept"]
+        tuned[r["id"]] = p if kept else 1 - p
+    readers = {"tuned model": tuned, "numeric reader": {r["id"]: _numeric_p(r) for r in scored},
+               "fails every time": {r["id"]: 0.0 for r in scored}}
+    invented = lambda g: g["total"]["unsupported_numbers"] + g["total"]["unsupported_entities"] + g["total"]["invalid_ids"]  # noqa: E731
+    t = gate["total"]
+    s = results["settings"]
+    return {"schema": SCHEMA, "id": rid, "order": order, "title": "Round 3 explainer (production track)", "track": "explainer",
+            "label": "AI explainer, EXPERIMENTAL until the owner approves", "finished_at": results.get("created_utc"),
+            "minutes": round((results.get("train_seconds") or 0) / 60),
+            "data_words": f"{results['data']['rows']['train']:,} lessons (2018-2021): entry facts + the numeric verdict, never the outcome",
+            "settings_words": f"QLoRA r{s['r']}, learning rate {s['lr']:g}, answer tokens only, {s['epochs']:g} pass",
+            "test_set_words": f"{t['outputs']} explanations: the dev panel and the audit",
+            "hallucinations": {"tuned model": invented(gate), **({"base model": invented(base_gate)} if base_gate else {})},
+            "gate": {"passed": gate["automated_pass"],
+                     "words": (f"{'passes' if gate['automated_pass'] else 'fails'} the automated gate: verdict kept "
+                               f"{round(100 * (t['verdict_kept'] or 0), 1)} %, schema {round(100 * (t['schema'] or 0), 1)} %, "
+                               f"{t['unsupported_numbers']} unsupported numbers, {t['unsupported_entities']} unsupported names, "
+                               f"{t['invalid_ids']} invalid fact ids; the 50-case human read is the owner's")},
+            "verdict_words": "The explainer keeps the numeric call; its job is grounded words, not a better call",
+            "scorecard": round3_metrics.table(scored, readers)}
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -145,23 +183,38 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--results", type=Path, required=True)
     b.add_argument("--step", type=int, required=True)
     b.add_argument("--audit", type=Path, help="round3_infer score output (.json) of this checkpoint on the audit")
+    b.add_argument("--base-results", type=Path, help="the run whose step 0 scored the base model (run A)")
     b.add_argument("--id", required=True)
     b.add_argument("--order", type=int, required=True)
     b.add_argument("--verdict", required=True)
     b.add_argument("--out", type=Path, required=True)
+    ta = sub.add_parser("publish-a")
+    ta.add_argument("--rows", type=Path, nargs="+", required=True)
+    ta.add_argument("--answers", type=Path, required=True)
+    ta.add_argument("--gate", type=Path, required=True)
+    ta.add_argument("--base-gate", type=Path)
+    ta.add_argument("--results", type=Path, required=True)
+    ta.add_argument("--id", required=True)
+    ta.add_argument("--order", type=int, required=True)
+    ta.add_argument("--out", type=Path, required=True)
     v = sub.add_parser("view")
     v.add_argument("--dir", type=Path, required=True)
     a = p.parse_args(argv)
     if a.cmd == "view":
         print(json.dumps(view(a.dir), indent=1))
         return 0
+    read = lambda f: json.loads(f.read_text(encoding="utf-8"))  # noqa: E731
     if a.cmd == "import-r2":
-        doc = from_r2(json.loads(a.scorecard.read_text(encoding="utf-8")))
+        doc = from_r2(read(a.scorecard))
+    elif a.cmd == "publish-a":
+        rows = [json.loads(x) for f in a.rows for x in f.read_text(encoding="utf-8").splitlines() if x.strip()]
+        answers = {d["id"]: d["content"] for d in (json.loads(x) for x in a.answers.read_text(encoding="utf-8").splitlines() if x.strip())}
+        doc = from_track_a(rows, answers, read(a.gate), read(a.results), read(a.base_gate) if a.base_gate else None, a.id, a.order)
     else:
-        res = json.loads(a.results.read_text(encoding="utf-8"))
-        base = next((c["panel"] for c in res["checkpoints"] if c["step"] == 0), None)
-        audit = json.loads(a.audit.read_text(encoding="utf-8"))["table"] if a.audit else None
-        doc = from_track_b(res, a.step, audit, None if audit else base, a.id, a.order, a.verdict)
+        res = read(a.results)
+        audit = read(a.audit)["table"] if a.audit else None
+        base_ck = next((c for c in read(a.base_results or a.results)["checkpoints"] if c["step"] == 0), {})   # step 0 = the base model
+        doc = from_track_b(res, a.step, audit, base_ck.get("audit" if audit else "panel"), a.id, a.order, a.verdict)
     a.out.write_text(json.dumps(doc, indent=1), encoding="utf-8")
     print(json.dumps(headline(doc)))
     return 0
