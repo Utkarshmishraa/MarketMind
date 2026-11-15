@@ -83,7 +83,7 @@ def test_the_limit_is_required_config():
 
 
 def test_plan_cost_is_the_round_trip_formula_on_the_measured_table():
-    from ideas.ideas import trade_costs
+    from shared.contracts import trade_costs
     row = _row("NIFTY")
     cost = option_charges.load_costs()
     expected = trade_costs.round_trip_cost(200.0, 240.0, 65, cost, None, "NIFTY", None, at=NOW.isoformat())
