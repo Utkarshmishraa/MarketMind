@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 15 Nov 2026 14:34 IST (after `c0c2a4c29`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 15 Nov 2026 15:18 IST (after `00459a0ed`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 11 | 304 |  | 78 | 2102 |
+| Claude | 11 | 304 |  | 79 | 2102 |
 | Codex |  |  |  |  | 395 |
 | User |  |  |  |  | 11 |
-| **All (2911)** | **11** | **304** | **0** | **78** | **2508** |
+| **All (2912)** | **11** | **304** | **0** | **79** | **2508** |
 
 **In Progress:** T-1023 (Claude), T-3022 (Claude), T-3094 (Claude), T-3206 (Claude), T-3299 (Claude), T-3412 (Claude), T-3421 (Claude), T-3422 (Claude), T-3434 (Claude), T-3559 (Claude), T-3623 (Claude)
 
@@ -2243,6 +2243,7 @@ history. MIA's **Development** page reads this file.
 | T-3644 | P3 S3 · S3 Confirm 3 more 2016-17 F&O renames from NSE (CROMPGREAV->CGPOWER, RDEL->RNAVAL, SKSMICRO->BHARATFIN) | Claude | TODO | Found by T-3562 (15 Nov); left UNCONFIRMED, not applied. Primary NSE source each (D-004); CAIRN pairs are an exit, not a rename. Test: `pytest core/backtest -k fo_history`. |
 | T-3645 | P2 S3 · AI training round 2: other setups (breakouts/breakdowns, opening range, My strategies) - only if the pullback fine-tune wins | Claude | TODO | Owner 15 Nov. Wait for the T-3623 scorecard (Mon 16 Nov evening). Lessons per setup from the graded research library (after T-3634 coverage), real option prices where held, train / validation / locked held-back per setup, rules with < a few hundred examples pooled or skipped; the numeric rule decides, the AI explains. Target next weekend 21-22 Nov. Test: `ai tests -k lora`. |
 | T-3646 | P1 S2 · S2 AI router auto-picks the largest installed Qwen model: an experimental tag could take over live reads | Claude | TODO | Found by T-3623 (15 Nov): no preferred model is set, so a new tag in the live Ollama store would replace qwen3:8b. Fix: the router uses only an explicitly named model from config; experimental tags never auto-picked. Test fails on old code. Test: `pytest ai/tests -k router`. |
+| T-3647 | P1 S3 · Training and job logs in plain words (owner 15 Nov: logs must always be user-understandable) | Claude | TODO | Owner 15 Nov, important. The QLoRA training log is raw progress bars and dicts ({'loss': '0.0136', 'grad_norm': ...}). Every training run (ai/src/aiad/intelligence/*lora*) writes one plain line per step group: 'Step 77 of 942 (8 %) · about 78 min left · learning error 0.011 · next practice check at step 100'; practice checks: 'Practice check at step 100: error 0.009 (better than before, keep going)'; early stop and finish lines in words; raw detail kept in a separate debug file. Same rule for every job log shown on the Logs page. Acceptance: test on a fake trainer callback; next run's log readable by the owner. Test: `pytest ai/tests -k lora_log`. |
 | T-2479 | P2 · [perf] read today over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read today 4067.0 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 30 Oct 22:26 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 31 Oct 03:00 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 8-33 ms (median 12); within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
 | T-2480 | P2 · [perf] read watchlist over budget | Claude | DONE; not on the live weighted slow list, 24 h window read 7 Nov 03:08 IST covering the 6 Nov session | Auto-created by the host watchdog's dev perf capture: data read watchlist 3358 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 31 Oct 01:29 IST: 3312 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Still over budget 31 Oct 17:36 IST: 700 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). 1 Nov: live 9-18 ms; rare 900 ms spikes, cause not proven (positions read from trades or the instrument list); check in session. Recovered: within budget for 24 h (last over budget 31 Oct 17:36 IST); not closed automatically, the lead closes after a live check. Over budget again 04 Nov 12:58 IST: 780 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Recovered: within budget for 24 h (last over budget 04 Nov 12:58 IST); not closed automatically, the lead closes after a live check. 5 Nov: merged duplicates T-2743 (desk watch read); fixes today: rows_at_once, kept answers, market-data chain/quote fixes; check the in-session p95 on 6 Nov |
 | T-2481 | P2 · [perf] read status over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read status 3483 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 30 Oct 23:59 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 19-28 ms; within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
@@ -5293,6 +5294,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-3644 | 2026-11-15 |  |  |  |
 | T-3645 | 2026-11-15 |  |  |  |
 | T-3646 | 2026-11-15 |  |  |  |
+| T-3647 | 2026-11-15 |  |  |  |
 | T-2479 | 2026-10-30 |  |  | 2026-11-01 |
 | T-2480 | 2026-10-30 |  |  | 2026-11-07 |
 | T-2481 | 2026-10-30 |  |  | 2026-11-01 |
