@@ -12,7 +12,8 @@ ROOT = Path(__file__).resolve().parents[2]
 RUN_DOCKER = (ROOT / "deploy" / "docker" / "Run-Docker.ps1").read_text(encoding="utf-8")
 # T-2159 (Structure B A1): the knowledge routes are in api/knowledge_routes.py, registered by app.py create_app
 AIAD_APP = "\n".join((ROOT / "ai" / "src" / "aiad" / "api" / name).read_text(encoding="utf-8")
-                     for name in ("app.py", "knowledge_routes.py", "pullback_routes.py"))
+                     for name in ("app.py", "knowledge_routes.py", "pullback_routes.py",
+                                  "second_opinion_routes.py"))
 SOURCES = ("*.py", "*.ts", "*.tsx", "*.js", "*.mjs")
 SKIP = re.compile(r"(^|/)(tests?|__tests__|node_modules|\.next)(/|$)")
 PATH_RE = re.compile(r"/v1/[a-z][a-z_/{}]*")
@@ -41,6 +42,9 @@ ROUTES = {
     # owner 7 Nov 2026: the pullback read (trades/pullback_read.py) and its after-close score (jobs/pullback_outcomes.py)
     "/v1/pullback/reads": "market/pullback_read", "/v1/pullback/due": "market/pullback_read",
     "/v1/pullback/outcomes": "market/pullback_read", "/v1/pullback/eval": "market/pullback_read",
+    # T-3651: the second opinion's score (ideas/alerts/second_opinion.py) and its weekly retrain (ideas/second_opinion_job.py)
+    "/v1/second_opinion/score": "market/second_opinion", "/v1/second_opinion/train": "market/second_opinion",
+    "/v1/second_opinion/model": "market/second_opinion",
     "/v1/knowledge/metrics": None, "/v1/operations/jobs": None, "/v1/operations/summary": None, "/v1/model": None,
     "/v1/health": None, "/v1/intelligence/status": None, "/v1/intelligence/jobs/{job_id}": None,
     "/v1/intelligence/analyze": "BODY",   # the capability is the body's domain/task (INTELLIGENCE below)

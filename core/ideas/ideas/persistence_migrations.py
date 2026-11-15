@@ -188,6 +188,22 @@ _MIGRATIONS = [Migration(1, "journal and alert history", sql=(
         """CREATE TRIGGER IF NOT EXISTS alert_news_context_no_delete BEFORE DELETE ON alert_news_context
           BEGIN SELECT RAISE(ABORT, 'alert_news_context is append-only (T-3611)'); END""",
     )),
+    # T-3651: the fact log of the market-data second opinion: each sent alert's known-before-T facts (option chain, news
+    # labels, similar-alert record), the model's score and, when the idea closes, its outcome. Append-only, written only by
+    # ideas/alerts/second_opinion.py, after the alert is out; information only, never a gate
+    Migration(15, "alert fact log (T-3651)", sql=(
+        """CREATE TABLE IF NOT EXISTS alert_fact_log (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, alert_id TEXT NOT NULL, session TEXT NOT NULL, idea_id TEXT NOT NULL,
+          phase TEXT NOT NULL CHECK (phase IN ('FACTS','SCORE','OUTCOME')),
+          source TEXT NOT NULL CHECK (source IN ('LIVE','BACKFILL')), fired_at TEXT NOT NULL, written_at TEXT NOT NULL,
+          body_json TEXT NOT NULL)""",
+        "CREATE INDEX IF NOT EXISTS alert_fact_log_alert ON alert_fact_log(alert_id, id)",
+        "CREATE INDEX IF NOT EXISTS alert_fact_log_session ON alert_fact_log(session, phase)",
+        """CREATE TRIGGER IF NOT EXISTS alert_fact_log_no_update BEFORE UPDATE ON alert_fact_log
+          BEGIN SELECT RAISE(ABORT, 'alert_fact_log is append-only (T-3651)'); END""",
+        """CREATE TRIGGER IF NOT EXISTS alert_fact_log_no_delete BEFORE DELETE ON alert_fact_log
+          BEGIN SELECT RAISE(ABORT, 'alert_fact_log is append-only (T-3651)'); END""",
+    )),
 ]
 
 _LIFECYCLE_V13 = """CREATE TABLE alert_lifecycle_v13 (

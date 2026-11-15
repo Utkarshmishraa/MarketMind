@@ -18,7 +18,7 @@ from pathlib import Path
 from shared import memory_trim
 from shared.data_dirs import MARKET_DATA_CACHE_DIR   # T-2508: the cache keeps its folder (core/insight_data/.cache)
 
-from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse, Response
 
 from market_data.chain import SOURCE_LAST_SESSION, VIX, InsightData, market_session
@@ -522,6 +522,24 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         return {"symbol": symbol.upper(), "before": before,
                 "basis": "last recorded snapshot of each session, ATM strike, CE and PE IV averaged, nearest expiry",
                 "days": [{"day": d, "atm_iv": v} for d, v in rows]}
+
+    @app.get("/api/snapshots/chain-facts")
+    async def chain_facts(symbol: str = Query(..., pattern=r"^[A-Za-z0-9][A-Za-z0-9&_-]{0,29}$"),
+                          at: str = Query(..., min_length=19, max_length=40)):
+        """T-3651: the option-chain facts of ``symbol`` known before ``at`` (market_data/chain_facts.py), for the second
+        opinion on an alert. Read-only, from this service's own snapshot store; no Kite read. Missing facts are UNKNOWN."""
+        from market_data import chain_facts as cf
+        try:
+            when = datetime.fromisoformat(at)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="at must be an ISO time") from exc
+        if when.tzinfo is None:
+            raise HTTPException(status_code=422, detail="at needs its offset")
+
+        def read() -> dict:
+            with store.connect() as conn:
+                return cf.facts(conn, symbol, when)
+        return await asyncio.to_thread(read)
 
     @app.get("/api/option-chart/active-strikes/{symbol}")
     async def active_strikes(symbol: str):

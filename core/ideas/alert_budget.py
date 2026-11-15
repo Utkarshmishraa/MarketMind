@@ -85,6 +85,22 @@ def _alert_confidence(raw: dict) -> bool:
     return not isinstance(block, dict) or block.get("enabled") is not False
 
 
+def _second_opinion(raw: dict) -> dict:
+    """T-3651: the second-opinion badge and Act now tilt (ideas/alerts/second_opinion.py): a label and a tie-break only, on
+    unless the block says off. A bad margin costs the badge only (off), never an alert."""
+    block = raw.get("second_opinion")
+    if block is None:
+        return {"enabled": True, "agree_margin": 0.05}
+    try:
+        margin = float(block.get("agree_margin_pct", 5)) / 100.0
+        if not 0 < margin < 0.5:
+            raise ValueError(margin)
+    except (AttributeError, TypeError, ValueError) as exc:
+        _log.warning("second_opinion_invalid: badge off: %r", exc)
+        return {"enabled": False, "agree_margin": 0.05}
+    return {"enabled": block.get("enabled") is not False, "agree_margin": margin}
+
+
 def _signal_groups(raw: dict) -> dict | None:
     """Owner 7 Nov 2026 ("control the flow but dont block them all"): My strategy signals on one stock and side within the window
     are one alert (ideas/alerts/signal_groups.py). Read on its own: a bad or missing block costs the grouping only (None: every signal is
@@ -158,6 +174,7 @@ def load_config(alerts_path: Path | None = None, risk: dict | None = None) -> di
         cfg["idea_flow"] = _idea_flow(raw)
         cfg["signal_groups"] = _signal_groups(raw)
         cfg["alert_confidence"] = _alert_confidence(raw)
+        cfg["second_opinion"] = _second_opinion(raw)
     except (KeyError, TypeError) as exc:
         raise AlertConfigError(f"alerts config incomplete or invalid: {exc!r}") from exc
     if critical & action:

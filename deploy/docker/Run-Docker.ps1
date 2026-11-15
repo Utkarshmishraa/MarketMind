@@ -531,7 +531,7 @@ try {
         # file that Compose mounts read-only into the ideas and broker services; it is never displayed or logged.
         # T-367: MIA's client may use only the capabilities MIA calls (no list = every capability, also future ones).
         # tests/ops/test_t367_aiad_mia_capabilities.py maps every MIA -> AIAD call to one of these.
-        $aiadMiaCapabilities = @('market/explain_decision', 'market/answer_question', 'market/pullback_read', 'text/generate', 'knowledge/publish',
+        $aiadMiaCapabilities = @('market/explain_decision', 'market/answer_question', 'market/pullback_read', 'market/second_opinion', 'text/generate', 'knowledge/publish',
             'knowledge/search', 'knowledge/purge', 'knowledge/intake', 'news/read', 'model/warm')
         $capabilityArgs = @($aiadMiaCapabilities | ForEach-Object { '--capability'; $_ })
         $tokenFile = Join-Path $dataRoot 'aiad-client\client-token'

@@ -22,8 +22,8 @@ def test_t494_orchestrator_migration_creates_t494_schema_on_empty_database(tmp_p
 
     result = ensure_persistence_schema(path)
 
-    assert result.applied == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]   # T-3611: 14 alert news context; T-3554: 13 lifecycle episodes and sent messages; T-3549: 12 alert lifecycle; T-3503: 11 alert event client ref; T-3266: 10 options lane log; T-3111: 9 quiet log; T-911: + the alert service tables and backfill; T-1338: links basis; T-1579: card verdicts; T-1038: close kind; T-2591: trade assessment record; T-2040: index near misses
-    assert user_version(sqlite3.connect(path)) == 14
+    assert result.applied == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]   # T-3651: 15 alert fact log; T-3611: 14 alert news context; T-3554: 13 lifecycle episodes and sent messages; T-3549: 12 alert lifecycle; T-3503: 11 alert event client ref; T-3266: 10 options lane log; T-3111: 9 quiet log; T-911: + the alert service tables and backfill; T-1338: links basis; T-1579: card verdicts; T-1038: close kind; T-2591: trade assessment record; T-2040: index near misses
+    assert user_version(sqlite3.connect(path)) == 15
     assert {"idea_alert_snapshots", "idea_marks", "idea_process_journal", "alert_acks",
             "alert_history", "alert_history_marks", "ui_prefs"} <= _tables(path)
 
@@ -48,14 +48,14 @@ def test_t494_orchestrator_migration_preserves_copy_shaped_legacy_rows(tmp_path)
 
     result = ensure_persistence_schema(path)
 
-    assert result.applied == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]   # T-3611: 14 alert news context; T-3554: 13 lifecycle episodes and sent messages; T-3549: 12 alert lifecycle; T-3503: 11 alert event client ref; T-3266: 10 options lane log; T-3111: 9 quiet log; T-911: + the alert service tables and backfill; T-1338: links basis; T-1579: card verdicts; T-1038: close kind; T-2591: trade assessment record; T-2040: index near misses
+    assert result.applied == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]   # T-3651: 15 alert fact log; T-3611: 14 alert news context; T-3554: 13 lifecycle episodes and sent messages; T-3549: 12 alert lifecycle; T-3503: 11 alert event client ref; T-3266: 10 options lane log; T-3111: 9 quiet log; T-911: + the alert service tables and backfill; T-1338: links basis; T-1579: card verdicts; T-1038: close kind; T-2591: trade assessment record; T-2040: index near misses
     assert result.backup_path
     with sqlite3.connect(path) as conn:
         assert conn.execute("SELECT idea_id, first_shown_at FROM idea_alert_snapshots").fetchone() == (
             "idea-1", "2026-10-17T04:00:00+00:00")
         assert conn.execute("SELECT alert_key, acked_at FROM alert_acks").fetchone() == (
             "event-1", "2026-10-17T04:01:00+00:00")
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 14
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 15
 
 
 def test_t494_journal_and_first_shown_fact_read_after_store_restart(tmp_path):

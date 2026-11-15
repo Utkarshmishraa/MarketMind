@@ -125,8 +125,16 @@ alert_confidence:
   # On because it is only a label on the alert: nothing reads it to decide. Figures: config/alert_confidence_seed.json, then the nightly job alert_confidence over the forward record.
   enabled: true
 
+second_opinion:
+  # T-3651 (owner 15 Nov 2026): the badge "Numbers + market data agree / disagree / measuring" on an Ideas card and a small
+  # Act now sort tilt by it (ideas/alerts/second_opinion.py; the model is ai/'s). Never blocks, delays or silences an alert.
+  # On: a label and a tie-break only. agree_margin_pct: how far the model's chance must sit from the base rate to say
+  # agree / disagree (percentage points). UNCALIBRATED: small data, measuring.
+  enabled: true
+  agree_margin_pct: 5
+
 grouping:
-  window_seconds: 300              # repeats of the same symbol + type inside this window fold into one row with xN
+  window_seconds: 300             # repeats of the same symbol + type inside this window fold into one row with xN
 
 sound:
   min_gap_seconds: 60               # at most one sound per this many seconds, CRITICAL only
