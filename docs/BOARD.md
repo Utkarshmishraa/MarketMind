@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 15 Nov 2026 08:29 IST (after `97b05a909`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 15 Nov 2026 08:29 IST (after `475cfba12`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 16 | 289 |  | 66 | 2099 |
+| Claude | 16 | 289 |  | 67 | 2099 |
 | Codex |  |  |  |  | 395 |
 | User |  |  |  |  | 11 |
-| **All (2886)** | **16** | **289** | **0** | **66** | **2505** |
+| **All (2887)** | **16** | **289** | **0** | **67** | **2505** |
 
 **In Progress:** T-1023 (Claude), T-3022 (Claude), T-3023 (Claude), T-3094 (Claude), T-3193 (Claude), T-3205 (Claude), T-3206 (Claude), T-3299 (Claude), T-3380 (Claude), T-3412 (Claude), T-3421 (Claude), T-3422 (Claude), T-3434 (Claude), T-3436 (Claude), T-3440 (Claude), T-3559 (Claude)
 
@@ -2218,6 +2218,7 @@ history. MIA's **Development** page reads this file.
 | T-3619 | P3: S3 · test_t3212_close_entry_study holdout tests read a machine-wide /var/tmp/t3212/work path and fail when an old run left it | Claude | IN REVIEW; merged e9b387fd7 | 15 Nov: leftover holdout record made 2 tests refuse; use tmp_path per test. Test: `pytest core/backtest/tests/test_t3212_close_entry_study.py`. |
 | T-3620 | P1: S1 · retune_search.phase() may grade T-3442 retune rows on the 2022-24 confirmation span (first_signal set by the warm-up) | Claude | IN REVIEW; confirmed + fixed fd88e3e6a (GUARDS PASSED f630e6c1); no retune row had run yet (rows registered 14 Nov, last night run 13 Nov), so confirmation span unspent | From T-3411 agent 15 Nov: phase() treats any run with first_signal as forward; T-3456 warm-up sets first_signal in development too, so rows with 250-session warm-up may be graded on all of development incl. the confirmation span. Verify, fix (check readings), test; if confirmation data was read, record it in holdout_spent. Test: `pytest core/backtest -k retune`. |
 | T-3621 | P2: S2 · GST on brokerage/exchange charges from the CBIC primary source (costs.yaml marks it UNVALIDATED) | Claude | IN REVIEW; merged b54cecb05 (GUARDS PASSED 6f4d6527); citation hosts cbic/gstcouncil added to the primary-source list (government sites) | From T-3301 triage 15 Nov. Test: `pytest core -k costs`. |
+| T-3622 | P2 S3 · Close-entry real-price check: price nearest listed strike/expiry for more trades | Claude | TODO | Files: core/backtest/tools/fo_eod_layer.py, core/backtest/tools/close_entry_pullback_study.py. Acceptance: trades with no exact real contract (52 off-grid strike, 6 other expiry) priced on nearest listed strike+expiry, labelled; n and gap CI reported; test fails on old code. Follow-up of T-3238. Test: `pytest core/backtest/tests/test_t3212_close_entry_study.py`. |
 | T-2479 | P2 · [perf] read today over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read today 4067.0 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 30 Oct 22:26 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 31 Oct 03:00 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 8-33 ms (median 12); within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
 | T-2480 | P2 · [perf] read watchlist over budget | Claude | DONE; not on the live weighted slow list, 24 h window read 7 Nov 03:08 IST covering the 6 Nov session | Auto-created by the host watchdog's dev perf capture: data read watchlist 3358 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 31 Oct 01:29 IST: 3312 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Still over budget 31 Oct 17:36 IST: 700 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). 1 Nov: live 9-18 ms; rare 900 ms spikes, cause not proven (positions read from trades or the instrument list); check in session. Recovered: within budget for 24 h (last over budget 31 Oct 17:36 IST); not closed automatically, the lead closes after a live check. Over budget again 04 Nov 12:58 IST: 780 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Recovered: within budget for 24 h (last over budget 04 Nov 12:58 IST); not closed automatically, the lead closes after a live check. 5 Nov: merged duplicates T-2743 (desk watch read); fixes today: rows_at_once, kept answers, market-data chain/quote fixes; check the in-session p95 on 6 Nov |
 | T-2481 | P2 · [perf] read status over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read status 3483 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 30 Oct 23:59 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 19-28 ms; within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
@@ -5243,6 +5244,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-3619 | 2026-11-15 |  | 2026-11-15 |  |
 | T-3620 | 2026-11-15 |  | 2026-11-15 |  |
 | T-3621 | 2026-11-15 |  | 2026-11-15 |  |
+| T-3622 | 2026-11-15 |  |  |  |
 | T-2479 | 2026-10-30 |  |  | 2026-11-01 |
 | T-2480 | 2026-10-30 |  |  | 2026-11-07 |
 | T-2481 | 2026-10-30 |  |  | 2026-11-01 |
