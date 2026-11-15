@@ -148,6 +148,7 @@ _LABEL_TOKENS = (r"(?:(?-i:[A-Z0-9][A-Z0-9&.\-]*)\s+|(?:long-side|bearish|bullis
 _SIDE_NOUN = r"(?:idea|setup|signal|alert|side)s?\b"
 _DETERMINER = r"\b(?:a|an|the|this|that|its|one|mia's|marketmind's|the idea's|this idea's)\s+"
 _QUOTED_LABEL = r"[\"'“‘](?:buy|sell)\s+[^\"'”’\n]{1,40}[\"'”’]"
+_NOT_NOW = r"(?!\s+(?:now|here|immediately|today|at|above|below|near|around)\b)"   # "Side: Buy now" stays one
 _DESCRIPTIVE_SIDE_FRAMES: tuple[re.Pattern[str], ...] = (
     re.compile(_DETERMINER + _LABEL_TOKENS + r"(?:buy|sell|short)\s+" + _LABEL_TOKENS + _SIDE_NOUN, re.IGNORECASE),
     re.compile(r"\b(?:the idea's|this idea's|its|the idea|this idea)\s+(?:side|direction)\s+(?:is|was|:)\s*"
@@ -156,6 +157,25 @@ _DESCRIPTIVE_SIDE_FRAMES: tuple[re.Pattern[str], ...] = (
                re.IGNORECASE),
     re.compile(_QUOTED_LABEL + r"\s+(?:idea|card|alert|setup)\b", re.IGNORECASE),
     re.compile(r"\b(?:idea|card|alert|setup)\s+\((?:buy|sell)\s+[^()\n]{1,40}\)", re.IGNORECASE),
+    # T-3327 round 2 (live 13 Nov, the RADICO F&O Buy note still withheld): the other ways a note names the idea's own
+    # side. "a Buy CE idea" / "a Buy CE on RADICO" / "a buy call option" (a contract after the side word); "This idea
+    # is a Buy" (only an idea noun as subject: "RADICO is a buy" stays advice); "RADICO's Buy idea" and a sentence
+    # opening "RADICO Buy idea:" (a ticker before the side word, so "Buy ideas like this" stays an instruction); the
+    # idea's event or alert text quoted as served ("the alert read BUY RADICO NOV 4650 CE at 120.00": upper-case side
+    # word only); a field "Side: Buy" ending its clause ("Side: BUY NIFTY 24500 CE at open" stays one); and the risk
+# check's own term "the buy price".
+    re.compile(_DETERMINER + _LABEL_TOKENS + r"(?:buy|sell|short)\s+" + _LABEL_TOKENS
+               + r"(?:(?-i:CE|PE)\b|(?:call|put)(?:\s+option)?s?\b)", re.IGNORECASE),
+    re.compile(r"\b(?:this|the|that|its)\s+(?:idea|setup|signal|alert|card)\s+(?:is|was)\s+(?:a|an)\s+"
+               + _LABEL_TOKENS + r"(?:buy|sell|short)\b" + _NOT_NOW, re.IGNORECASE),
+    re.compile(r"(?:(?-i:\b[A-Z][A-Z0-9&.\-]*)'s\s+|(?:^|(?<=[.!?:\n]))\s*(?!(?i:now|then|just|please|so|ok|okay|pls)\b)"
+               r"(?-i:[A-Z0-9][A-Z0-9&.\-]*)\s+)"
+               + _LABEL_TOKENS + r"(?:buy|sell|short)\s+" + _LABEL_TOKENS + _SIDE_NOUN, re.IGNORECASE),
+    re.compile(r"\b(?:event|alert|message|notification|card|label|title)\s+(?:text\s+)?"
+               r"(?:says|said|reads|read|shows|showed|was|is)\s*:?\s*[\"'“‘]?(?-i:BUY|SELL)\s+"
+               r"(?-i:[A-Z0-9][A-Z0-9&.\-]*)\b", re.IGNORECASE),
+    re.compile(r"\b(?:side|direction)\s*:\s*(?:buy|sell)\b(?=\s*(?:[.;,)\n]|$))", re.IGNORECASE),
+    re.compile(r"\b(?:the|its|a|this|that|their)\s+(?:buy|sell)\s+price\b", re.IGNORECASE),
 )
 
 
@@ -163,7 +183,7 @@ _DESCRIPTIVE_SIDE_FRAMES: tuple[re.Pattern[str], ...] = (
 # hit (_EXTRA_RULES) and its side word is never exempted by a frame.
 _IMPERATIVE_SIDE = re.compile(
     r"\b(?:enter|take|place|open|initiate|trade|start|go with|jump into|get into|consider|do|act on|follow|"
-    r"execute|grab|go for|play|join|ride|pick|choose|try)\s+(?:the|this|that|a|an|its|these|those)\s+"
+    r"execute|grab|go for|play|join|ride|pick|choose|try|make|get|put on|book)\s+(?:the|this|that|a|an|its|these|those)\s+"
     + _LABEL_TOKENS + r"(?:buy|sell|short)\b", re.IGNORECASE)
 
 
