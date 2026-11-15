@@ -9,9 +9,10 @@
   Decided at that event; exit = its family's template exits when the family is a research template, else held to
   expiry (HOLD_TO_EXPIRY).
 
-**Point in time** (``checked``): every leg must be in that day's option master (backtest.sandbox.ports.ReplayCatalogue:
-the newest recorded NFO catalogue fetched on or before the session) and not expired by the session; else the package is
-INCOMPLETE_LEG_DATA (NOT_LISTED_AT_SESSION, or NO_POINT_IN_TIME_MASTER for an exchange the record holds no master of).
+**Point in time** (``checked``): every leg must be in that day's option master of its exchange
+(backtest.sandbox.ports.ReplayCatalogue: the newest recorded NFO / BFO catalogue fetched on or before the session) and
+not expired by the session; else the package is INCOMPLETE_LEG_DATA (NOT_LISTED_AT_SESSION, or NO_POINT_IN_TIME_MASTER
+for an exchange the record holds no master of that day).
 The lot is ``engine.session_lot`` (the lot NSE printed for that contract on or before the session, fo_lots.json), the
 master's own lot where no file printed one; the tick is the master's, else ``scorecard.tick_of`` (labelled). A leg's
 stated lot that differs is kept as ``stated_lot`` beside the point-in-time one, which is used.
@@ -31,7 +32,6 @@ IDEA, HELD = "STRATEGY_IDEA", "HELD_STRATEGY"
 HOLD_TO_EXPIRY = {"target_pct": None, "target_of": None, "stop_pct": None, "time_stop_sessions": None}
 NOT_LISTED, NO_MASTER = "NOT_LISTED_AT_SESSION", "NO_POINT_IN_TIME_MASTER"
 FIRST_EVENTS = ("ENTERED", "PROPOSED", "PAPER")
-MASTER_EXCHANGES = ("NFO",)   # the record keeps the NFO option master only (ReplayCatalogue.nfo)
 
 
 def _when(value) -> datetime | None:
@@ -109,7 +109,7 @@ def held_packages(conn, session: date, templates: dict) -> list[dict]:
 
 
 def master_index(rows: list[dict]) -> dict[str, dict]:
-    """``"NFO:<tradingsymbol>"`` -> its row of the day's option master (ReplayCatalogue.nfo)."""
+    """``"<exchange>:<tradingsymbol>"`` -> its row of the day's option masters (ReplayCatalogue.nfo + .bfo)."""
     return {f"{r.get('exchange') or 'NFO'}:{r.get('tradingsymbol')}": r for r in rows or [] if r.get("tradingsymbol")}
 
 
@@ -120,7 +120,7 @@ def _lot(row: dict, session: date, model: dict, lots) -> tuple[float, str]:
     got = engine.session_lot(str(row.get("name") or ""), session, expiry, model, master, lots)
     if got is not None:
         return float(got[0]), str(got[1])
-    return float(master or 0), "NFO_MASTER"
+    return float(master or 0), f"{row.get('exchange') or 'NFO'}_MASTER"
 
 
 def checked(raw: dict, session: date, master: dict[str, dict], model: dict, lots) -> dict:
@@ -128,6 +128,7 @@ def checked(raw: dict, session: date, master: dict[str, dict], model: dict, lots
     ``leg_gaps`` naming every leg that fails (the package is then INCOMPLETE_LEG_DATA, never priced)."""
     from backtest.research.scorecard import tick_of
     legs, info, gaps = [], [], []
+    held = {k.split(":", 1)[0] for k in master}   # the exchanges whose master the record holds that day
     for leg in raw["legs"]:
         key = leg.get("instrument_id")
         side, ratio = str(leg.get("side") or "").upper(), leg.get("ratio")
@@ -137,7 +138,7 @@ def checked(raw: dict, session: date, master: dict[str, dict], model: dict, lots
             continue
         row = master.get(key)
         if row is None:
-            kind = NOT_LISTED if key.split(":", 1)[0] in MASTER_EXCHANGES else NO_MASTER
+            kind = NOT_LISTED if key.split(":", 1)[0] in held else NO_MASTER
             why = (f"not in the option master of {session}" if kind == NOT_LISTED
                    else f"no recorded {key.split(':', 1)[0]} option master for {session}")
             gaps.append({"key": key, "kind": kind, "why": why})
@@ -193,12 +194,13 @@ def load_templates() -> dict:
 
 def read_day(session: date, data_dir: Path, live_db: Path | None, tracker_db: Path | None, work: Path) -> list[dict]:
     """``for_day`` over the stores: the live record's work copy (already a copy) and a fresh copy of the Tracker store
-    (the source is only read, SQLite's backup API), the day's recorded option master and the dated lots."""
+    (the source is only read, SQLite's backup API), the day's recorded NFO and BFO option masters and the dated lots."""
     from backtest.core import engine, load_config
     from backtest.sandbox.ports import ReplayCatalogue
     from backtest.sandbox.run_day import _repository, copy_database
     model = engine.modelled_settings(load_config())
-    common = {"master_rows": ReplayCatalogue(data_dir, session).nfo(), "model": model,
+    catalogue = ReplayCatalogue(data_dir, session)
+    common = {"master_rows": [*catalogue.nfo(), *catalogue.bfo()], "model": model,
               "lots": engine.model_lots(model), "templates": load_templates()}
     tracker_copy = None
     if tracker_db is not None and Path(tracker_db).is_file():

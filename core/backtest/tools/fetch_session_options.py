@@ -16,6 +16,7 @@ import json
 import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from shared.contracts.instrument_dump import INSIGHT_STATE_DIR
 from shared.data_dirs import BACKTEST_DATA_DIR   # T-2508: the data keeps its folder
 
 import httpx
@@ -28,7 +29,7 @@ from ideas.config import trading_db_path
 OUT = BACKTEST_DATA_DIR / "universe" / "options_minute"
 LIVE_DB = trading_db_path()   # T-3023: the ideas store's one place, from its owner (ideas.config)
 MAX_FAILED_SHARE = 0.5
-INSIGHT_STATE = Path(__import__("os").getenv("MIA_INSIGHT_STATE_DIR") or "/var/lib/mia/insight-data")
+INSIGHT_STATE = INSIGHT_STATE_DIR
 AFTER_SESSION = "FETCHED_AFTER_SESSION"   # T-3252: Kite history read after the close, not recorded live
 CHAIN_WIDTH = 10   # T-1066: strikes each side of the closing ATM, calls and puts, nearest expiry, every index
 

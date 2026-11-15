@@ -14,8 +14,9 @@ all None = held to expiry), as backtest.core.multileg checks a research unit:
   leaves the package OPEN;
 * on the expiry day the package settles at its payoff (strategy_math.value_at_expiry) at the settlement value of the
   dated rule in force (shared.contracts.fo_settlement.index_final_settlement: INDEX_CLOSE for an index option; a stock
-  option settles by delivery, valued here at intrinsic), from ``settle``; a value the record cannot give is
-  INCOMPLETE_LEG_DATA;
+  option settles by delivery, valued here at intrinsic), from ``settle`` (``settlement_value``: the index's official
+  closing value from its stored day candle, else the last recorded value labelled STAND_IN); a value the record cannot
+  give is INCOMPLETE_LEG_DATA;
 * a liquidation that would lose more than the payoff's max loss is held to expiry instead (``held_past_bound``);
 * net = gross - charges (option_charges.round_trip per leg on the dated schedule, the STT at the sale's date; the
   settlement is charged as a sale at intrinsic, the research's UNVALIDATED exercise approximation).
@@ -43,6 +44,26 @@ def settlement_of(underlying: str, day: date, exchange: str) -> dict:
     rule = fo_settlement.index_final_settlement(day, exchange) if index else "DELIVERY (valued at intrinsic)"
     venue = INDEX_EXCHANGE.get(str(underlying).upper(), "NSE") if index else "NSE"
     return {"index": index, "rule": rule, "spot": f"{venue}:{index_spot_name(underlying) if index else underlying}"}
+
+
+def settlement_value(how: dict, day_close: float | None, stand_in: tuple[float, str] | None) -> tuple[float, str] | None:
+    """(value, basis words) an expiring option of ``how`` (``settlement_of``) settles at: the index's official closing
+    value of the expiry session (``day_close``, its stored day candle) where the dated rule in force is INDEX_CLOSE;
+    else ``stand_in`` ((value, what it is)), labelled STAND_IN with the reason (the backtest.core.multileg words). None
+    when neither is recorded (the exit is then INCOMPLETE_LEG_DATA)."""
+    from backtest.core.multileg import CLOSE, STAND_IN_WHY
+    rule = how["rule"]
+    if how["index"] and rule == fo_settlement.INDEX_CLOSE and day_close is not None:
+        return float(day_close), (f"{CLOSE}: the {how['spot']} closing value of the expiry session (stored day candle), "
+                                  "the final settlement price (settings registry rules.fo_index_final_settlement)")
+    if stand_in is None:
+        return None
+    if not how["index"]:
+        why = "a stock option settles by delivery, valued at intrinsic on the underlying's recorded value"
+    else:
+        why = STAND_IN_WHY["UNKNOWN" if rule == fo_settlement.UNKNOWN else
+                           "NO_DAY_CLOSE" if rule == fo_settlement.INDEX_CLOSE else "OTHER_BASIS"]
+    return float(stand_in[0]), f"STAND_IN: {stand_in[1]}, not the official closing value ({why}; dated rule {rule})"
 
 
 def _sm_legs(rows: list[dict], legs: list[pf.PackageLeg], info: dict, units: int):
