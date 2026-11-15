@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Iterator
 
 from shared.contracts.event_kinds import STOP_HIT_KINDS, closes_idea
+from shared.contracts.idea_store_read import IDEA_TERMINAL_STATUS   # T-3022: one home (the stored-row reader)
 from ideas import rule_version
 from ideas.ideas.level_check import ENTRY_TYPES, levels_issue
 from ideas.ideas.lifecycle import HOLD_UNTIL, STAGED_FAMILIES, Idea, IdeaEvent, instant_key, stable_id
@@ -75,11 +76,9 @@ OUTCOME_EXIT_COLUMNS = (("exit_type", "TEXT"), ("exit_at", "TEXT"), ("exit_price
                         ("rule_version", "TEXT"))   # T-828: the family's rule version of the entry event
 DOUBLE_LIFECYCLE = "DOUBLE_LIFECYCLE"
 ENTRY_STAGE_TYPES = {"WATCHLIST", "IDEA", "NEW_IDEA", "ACTIVATED", "APPROACHING"}
-IDEA_TERMINAL_STATUS = {"CLOSED", "EXPIRED"}   # one idea = one lifecycle (ADR-10 / FT-08): terminal ideas are frozen
-# T-361 (H-002 / H-004): a pending idea cancelled before entry (underlying beyond its invalidation) and an idea withdrawn
-# because later passes no longer derive its trigger from closed bars are terminal too.
+# T-3022: the terminal statuses (CLOSED, EXPIRED, CANCELLED, WITHDRAWN) have one home beside the stored-row reader the
+# backtest jobs use (shared.contracts.idea_store_read); T-361: a cancelled or withdrawn idea is terminal too.
 CANCELLED, WITHDRAWN = "CANCELLED", "WITHDRAWN"
-IDEA_TERMINAL_STATUS |= {CANCELLED, WITHDRAWN}
 LATEST_SESSION = "latest"   # T-1723: /ideas?session=latest, the newest stored session up to today IST
 # T-1760: the ONE list of statuses that end a carried idea, shared with the Desk (core/config/idea_carry.json); it must
 # hold every stored terminal status (a list narrower than the Desk's sent rows the Desk then hid)

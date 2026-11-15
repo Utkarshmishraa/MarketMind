@@ -75,11 +75,11 @@ def index_chain_contracts(session: date, state: Path = INSIGHT_STATE, width: int
 
 def session_contracts(db: Path, session: date) -> dict[str, dict]:
     """{tradingsymbol: contract} of every idea opened in ``session`` (any family, entered or not); SELECT only."""
-    from ideas.ideas.store import IdeaStore
+    from shared.contracts.idea_store_read import session_ideas   # T-3022: stored rows, not the service's store
     if not Path(db).exists():
         return {}
     found: dict[str, dict] = {}
-    for idea in IdeaStore(Path(db), "LIVE").ideas(session=session.isoformat(), limit=100000, events="none"):
+    for idea in session_ideas(Path(db), session.isoformat()):
         contract = idea.get("contract") or {}
         if contract.get("tradingsymbol") and contract.get("instrument_token"):
             found.setdefault(contract["tradingsymbol"], contract)
