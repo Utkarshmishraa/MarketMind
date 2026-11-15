@@ -8,14 +8,14 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `499daa87` | 15 Nov 12:56 IST | rolled back after 82cf46f3 failed |
-| broker | `499daa87` | 15 Nov 12:56 IST | rolled back after 82cf46f3 failed |
+| ai | `4ee1ea16` | 15 Nov 13:02 IST | deploy/gate of 4ee1ea16 (record says deploying) |
+| broker | `4ee1ea16` | 15 Nov 13:02 IST | deploy/gate of 4ee1ea16 (record says deploying) |
 | collector | `499daa87` | 14 Nov 18:01 IST | deploy collector 499daa87, check passed |
-| ideas | `499daa87` | 15 Nov 12:56 IST | rolled back after 82cf46f3 failed |
-| jobs | `499daa87` | 15 Nov 12:56 IST | rolled back after 82cf46f3 failed |
-| market-data | `499daa87` | 15 Nov 12:56 IST | rolled back after 82cf46f3 failed |
-| trades | `499daa87` | 15 Nov 12:56 IST | rolled back after 82cf46f3 failed |
-| web | `499daa87` | 15 Nov 12:56 IST | rolled back after 82cf46f3 failed |
+| ideas | `4ee1ea16` | 15 Nov 13:02 IST | deploy/gate of 4ee1ea16 (record says deploying) |
+| jobs | `4ee1ea16` | 15 Nov 13:02 IST | deploy/gate of 4ee1ea16 (record says deploying) |
+| market-data | `4ee1ea16` | 15 Nov 13:02 IST | deploy/gate of 4ee1ea16 (record says deploying) |
+| trades | `4ee1ea16` | 15 Nov 13:02 IST | deploy/gate of 4ee1ea16 (record says deploying) |
+| web | `4ee1ea16` | 15 Nov 13:02 IST | deploy/gate of 4ee1ea16 (record says deploying) |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
