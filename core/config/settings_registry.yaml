@@ -6113,6 +6113,17 @@ settings:
     timeout_seconds: 300
     max_retries: 0
     kite_heavy: false
+  - name: second_opinion_retrain
+    module: ideas.second_opinion_job
+    args: []
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 300
+    max_retries: 0
+    kite_heavy: false
+    require_output: false
   - name: pullback_outcomes
     module: jobs.pullback_outcomes
     depends_on:
@@ -7823,6 +7834,26 @@ settings:
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'Calibration on later sessions: local-data/reviews/2026-11-07-system-review/alert-noise-search.txt. Figures: config/alert_confidence_seed.json, then the nightly job alert_confidence.'
+- id: alerts.second_opinion
+  group: alerts
+  source:
+    kind: yaml
+    file: core/config/alerts.yaml
+    path: second_opinion
+  default:
+    enabled: true
+    agree_margin_pct: 5
+  label: 'Second opinion on alerts: numbers + market data'
+  meaning: 'Owner 15 Nov 2026. A badge on each sent idea alert on Ideas: "Numbers + market data agree", "disagree" or "measuring", from a small model over the option chain, news and past alerts known before the alert, and a small Act now sort tilt by it (agree first, disagree last among otherwise equal rows). agree_margin_pct: how far the model''s chance must sit from the base rate to say agree or disagree. Never blocks, delays or silences an alert.'
+  unit: block
+  range: 'enabled true or false; agree_margin_pct between 0 and 50 (percentage points)'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'ideas/alerts/second_opinion.py views (the badge) and ideas/desk_view.py rank (the tie-break); no gate, alert, sound or approval reads it.'
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-3651. UNCALIBRATED: small data, measuring (backfill 15 Oct - 13 Nov 2026, development span 15 Oct - 5 Nov; the 5 points are a starting value, not fitted). The weekly retrain (batches.yaml second_opinion_retrain) grows the sample; promotion to a stronger signal is an owner decision after 40-60 sessions.'
 - id: alerts.idea_flow
   group: alerts
   source:
@@ -10645,6 +10676,14 @@ code_constants:
   # GUARD: ideas/tests/test_settings_registry.py (settings_overview.code_constant_problems).
   scope: ["core/ideas", "core/trades", "core/market_data", "core/collector", "core/strategy_lab", "core/backtest/core", "core/backtest/sandbox", "core/backtest/kite_session.py", "core/shared/contracts/option_facts.py", "core/shared/contracts/strategy_math.py", "core/shared/contracts/kite_api_catalogue.py", "core/shared/contracts/nifty_day.py", "core/shared/contracts/slot_volume.py", "core/shared/contracts/forward_events.py", "core/shared/contracts/daily_context.py", "core/broker/src/services/signal_params.py", "core/broker/src/services/news_reader.py"]   # T-3023: DailyContext moved here from core/ideas; T-3552: the forward event calendar; T-3503: slot_volume moved here from core/ideas; T-3210: the news page keeper; T-2145: option facts moved here; T-2455: the server scan parameters; T-2594: the trades and market-data services
   constants:
+  - {file: core/ideas/alerts/second_opinion.py, class: OPERATIONS, names: ["FETCH_TIMEOUT_S", "MAX_READS_PER_RUN", "NEWS_WAIT_SECONDS", "RETRY_SECONDS"],
+     reason: "T-3651: the second opinion's background reads (timeout, reads per run, how long the facts wait for the at-send news read, score retry pacing): plumbing after the alert is out, no trading value"}
+  - {file: core/ideas/desk_view.py, class: DISPLAY, names: ["AGREEMENT_NONE"],
+     reason: "T-3651: the Act now sort place of a row without a second opinion (with measuring); ordering only, every row stays"}
+  - {file: core/ideas/second_opinion_job.py, class: OPERATIONS, names: ["CATCH_UP_DAYS", "EXIT_CONFIG_ERROR"],
+     reason: "T-3651: the weekly retrain's catch-up after a missed week and its config exit code; no trading value"}
+  - {file: core/market_data/chain_facts.py, class: OPERATIONS, names: ["LOOKBACK_MINUTES", "MAX_AGE_MINUTES"],
+     reason: "T-3651: the window the second opinion's chain changes are measured over and the oldest snapshot still read as the chain at T; information beside an alert (UNCALIBRATED), never a gate"}
   - {file: core/ideas/alerts/lifecycle.py, class: OPERATIONS, names: ["_RANGES"],
      reason: "T-3549: the validation bounds of the alerts.yaml lifecycle block (row alerts.lifecycle: confirm_passes 1-10, confirm_seconds 0-300); a value outside them uses the committed values. Alert bookkeeping, no trading value"}
   - {file: core/shared/contracts/strategy_math.py, class: MATH, names: ["SIDES"],

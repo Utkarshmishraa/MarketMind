@@ -1593,6 +1593,9 @@ def _stamp_desk(store, lanes: dict[str, list[dict]], now: datetime, writes: bool
         # T-3611 step 5: the sent alerts' news context in the background (never waits for the AI service)
         from ideas.alerts import news_context
         news_context.kick(store, now)
+        # T-3651: the sent alerts' second opinion (fact log + ai score) in the background, after the alert is out
+        from ideas.alerts import second_opinion
+        second_opinion.kick(store, now)
     why = desk_action.why_none(seen, now, _lane_setups(store, session))
     if (ended := _stamp_lifecycle(store, lanes, session)):
         why["lifecycle_rows"] = ended
@@ -1616,6 +1619,9 @@ def _stamp_lifecycle(store, lanes: dict[str, list[dict]], session: str) -> list[
             found = alert_service.tracks(conn, session)
             # T-3611 step 5: each sent alert's news context (a labelled warning, never the row's status)
             news = news_context.views(conn, [t["alert_id"] for t in found.values() if t.get("alert_id")])
+            # T-3651: each sent alert's second-opinion badge, precomputed (no score yet: "measuring"; switch off: none)
+            from ideas.alerts import second_opinion
+            opinions = second_opinion.views(conn, [t["alert_id"] for t in found.values() if t.get("alert_id") and t.get("sent_at")])
     except Exception:  # noqa: BLE001 - the rows keep their own verdict; the next build reads it again
         _log.warning("alert_lifecycle_unreadable", exc_info=True)
         return []
@@ -1629,12 +1635,15 @@ def _stamp_lifecycle(store, lanes: dict[str, list[dict]], session: str) -> list[
                                      "episode": int(t.get("episode") or 1), "first_sent_at": t.get("first_sent_at")}
                 if t.get("alert_id") in news:
                     item["news_context"] = news[t["alert_id"]]
+                if t.get("alert_id") in opinions:
+                    item["second_opinion"] = opinions[t["alert_id"]]
                 listed.add(idea_id)
     return [
         {"idea_id": idea_id, "label": t["label"], "state": t["state"],
          "status": (lifecycle.READY_AGAIN if t["state"] == lifecycle.READY and int(t.get("episode") or 1) > 1
                     else lifecycle.STATUS_WORD[t["state"]]),
-         "words": t["words"], "since": t["since"], "sent_at": t["sent_at"], "news_context": news.get(t.get("alert_id"))}
+         "words": t["words"], "since": t["since"], "sent_at": t["sent_at"], "news_context": news.get(t.get("alert_id")),
+         "second_opinion": opinions.get(t.get("alert_id"))}
         for idea_id, t in sorted(found.items(), key=lambda kv: str(kv[1].get("since") or ""), reverse=True)
         if idea_id not in listed and t["sent_at"]]
 

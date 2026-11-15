@@ -57,6 +57,22 @@ async def atm_iv_history(client: Any, symbol: str, before_day: str, *, root: str
     return [row["atm_iv"] for row in payload["days"] if isinstance(row, dict) and "atm_iv" in row]
 
 
+def chain_facts_url(root: str | None = None) -> str:
+    """T-3651: the one URL of market-data's option-chain facts known before a moment (market_data/chain_facts.py)."""
+    return f"{(root or base_url()).rstrip('/')}/api/snapshots/chain-facts"
+
+
+async def chain_facts(client: Any, symbol: str, at: str, *, root: str | None = None) -> dict:
+    """T-3651: the recorded chain facts of ``symbol`` known before ``at`` (ISO with offset); every missing fact is the
+    string UNKNOWN. Raises on an HTTP error or a body that is not market-data's answer for ``symbol``."""
+    response = await client.get(chain_facts_url(root), params={"symbol": symbol, "at": at})
+    response.raise_for_status()
+    payload = response.json()
+    if not isinstance(payload, dict) or payload.get("symbol") != symbol.upper() or payload.get("status") not in ("OK", "UNKNOWN"):
+        raise ValueError("market-data returned invalid chain facts")
+    return payload
+
+
 def historical_url(instrument_token: int, interval: str) -> str:
     """T-2643: the one URL of market-data's Kite history read (the one Kite history gateway, owners.yaml candles)."""
     return f"{base_url()}/api/market/historical/{int(instrument_token)}/{interval}"

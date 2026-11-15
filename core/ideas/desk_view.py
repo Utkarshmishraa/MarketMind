@@ -39,6 +39,7 @@ from shared.contracts.numeric import finite_number as _num
 
 ACT, WATCH, INFO = "act", "watch", "info"
 BANDS = (ACT, WATCH, INFO)
+AGREEMENT_NONE = 1   # T-3651: a row without a second opinion sorts with "measuring" (ideas/alerts/second_opinion.TILT)
 # the Desk's group order inside a band (owner 8 Nov: option alerts first, index then stock)
 GROUPS = ("index_option", "stock_option", "stock", "index_level", "strategy", "pick", "alert", "other")
 _LANE_GROUP = {desk_action.INDEX_OPTION: "index_option", desk_action.STOCK_OPTION: "stock_option",
@@ -195,6 +196,7 @@ def idea_row(item: dict, lane: str, as_of: Any = None, priority: dict | None = N
            **desk_view_facts.extras(item, group, ready, as_of, plain)}
     _fold_and_label(row, item, lv)
     news_row(row, item.get("news_context"))
+    opinion_row(row, item.get("second_opinion"))
     if detail.get("my_strategy") or item.get("my_strategy"):
         row["my_strategy"] = True   # the owner's own setup: the front door refuses this read to anyone else (T-3383)
         row["edge_rank"] = my_strategies.edge_rank(desk_view_facts.my_grade(item))   # T-3358: orders rows, never hides
@@ -238,6 +240,20 @@ def news_row(row: dict, news: Any) -> None:
         row["lines"] = [*row.get("lines", []), row["news"]["later"][-1]][:desk_view_facts.LINES_MAX]
 
 
+def opinion_row(row: dict, opinion: Any) -> None:
+    """T-3651: a sent alert's second opinion on its row: one chip ("Numbers + market data agree / disagree / measuring",
+    precomputed: the read never waits for a score), ``second_opinion`` for the case, and ``agreement`` for the Act now
+    sort tilt (rank). Never the status, the band or the alert."""
+    if not isinstance(opinion, dict) or not opinion.get("text"):
+        return
+    row["second_opinion"] = {"state": opinion.get("state"), "text": plain(opinion["text"], 60),
+                             "tone": opinion.get("tone") or "mute", "basis": plain(opinion.get("basis"), 300),
+                             "note": plain(opinion.get("note"), 200)}
+    row["agreement"] = int(opinion.get("rank", AGREEMENT_NONE))
+    row["chips"] = [*row.get("chips", []), {"text": row["second_opinion"]["text"], "tone": row["second_opinion"]["tone"],
+                                            "title": f"{row['second_opinion']['basis']} {row['second_opinion']['note']}".strip()}]
+
+
 def lane_row(entry: dict) -> dict:
     """T-3472 (owner 13 Nov 2026: "index and stock options shows 0 since long time"): an options lane setup of today with
     no queue row (alerted and ended, missed, not alerted) as an info row under its option button, with the lane's words."""
@@ -259,6 +275,7 @@ def lifecycle_row(entry: dict) -> dict:
            "why": plain(entry.get("words"), WHY_MAX) or None, "at": entry.get("since"), "idea_id": entry.get("idea_id"),
            "kind": "setup"}
     news_row(row, entry.get("news_context"))
+    opinion_row(row, entry.get("second_opinion"))
     return row
 
 
@@ -514,10 +531,17 @@ def rank(rows: list[dict]) -> list[dict]:
     """Act now, then watch, then info; inside a band a setup on the paper priority list first (owner 12 Nov 2026), then
     a row whose idea type is not proven on paper below the rest (T-3381: the page folds them under one line), then by group
     (index options first), then by evidence grade (T-3358: a My strategy row graded Proven, then Small edge, then any row
-    with no grade, then No edge yet; every row stays), newest first."""
+    with no grade, then No edge yet; every row stays), then in Act now by the second opinion (T-3651: agree first,
+    disagree last), newest first."""
     newest = sorted(rows, key=lambda r: r.get("at") or "", reverse=True)
     return sorted(newest, key=lambda r: (BANDS.index(r["band"]), "priority" not in r, "fold" in r, GROUPS.index(r["group"]),
-                                         r.get("edge_rank", my_strategies.edge_rank(None))))
+                                         r.get("edge_rank", my_strategies.edge_rank(None)), _tilt(r)))
+
+
+def _tilt(row: dict) -> int:
+    """T-3651: the Act now sort tilt by the second opinion: agree, then measuring (or none), then disagree, among rows
+    otherwise equal. Act now only; every row stays."""
+    return int(row.get("agreement", AGREEMENT_NONE)) if row.get("band") == ACT else AGREEMENT_NONE
 
 
 def build(result: dict | None, meta: dict | None = None, error: str | None = None, watch: dict | None = None,
