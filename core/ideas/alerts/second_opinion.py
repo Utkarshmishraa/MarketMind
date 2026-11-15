@@ -289,7 +289,7 @@ def kick(store, now: datetime, *, chain: Callable = fetch_chain, score: Callable
 
     def run() -> None:
         try:
-            table = _similar_table(getattr(store, "path", None))
+            table = _similar_table(getattr(store, "database_path", None))
             with store.connect() as conn:
                 attach_in(conn, session, now, chain=chain, score=score, table=table)
         except Exception:  # noqa: BLE001 - information only: retried on the next pass

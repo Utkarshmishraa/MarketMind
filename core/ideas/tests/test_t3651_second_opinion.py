@@ -221,3 +221,36 @@ def test_retrain_timing(now, through, due):
 def test_trained_through_reads_the_models_session():
     assert trained_through({"trained_at": "2026-11-13T11:30:00+00:00"}) == date(2026, 11, 13)   # 17:00 IST Friday
     assert trained_through({}) is None and trained_through(None) is None
+
+
+def test_the_retrain_job_posts_the_labelled_log_off_market_only(store, monkeypatch):
+    import asyncio
+    import json
+
+    import httpx
+
+    from ideas import second_opinion_job as job
+    aid = base._ready(store)
+    _run(store, at("10:13:00"))
+    with store.connect() as conn:
+        conn.execute("INSERT INTO idea_outcomes (idea_id, mode, session, family, symbol, first_outcome, closed, updated_at)"
+                     " VALUES (?, 'LIVE', ?, 'X', 'SBIN', 'STOP', 1, ?)", (base.IDEA, SESSION, at("11:00:00").isoformat()))
+        so.join_outcomes(conn, at("11:05:00"))
+    posted = []
+
+    def handler(request):
+        if request.method == "GET":
+            return httpx.Response(200, json={"trained_at": "2026-11-06T11:00:00+00:00"})
+        posted.append(json.loads(request.content))
+        return httpx.Response(200, json={"activated": True, "version": "so-x", "n": 1})
+    monkeypatch.setenv("AIAD_CLIENT_TOKEN", "test-token")
+
+    def run(now):
+        return asyncio.run(job.run(store.database_path, now, transport=httpx.MockTransport(handler)))
+    assert run(ist(2026, 11, 20, 11, 0))["status"] == "NOT_DUE" and not posted   # Friday in session: nothing sent
+    got = run(ist(2026, 11, 20, 16, 30))                                         # Friday after the close
+    assert got["status"] == "TRAINED" and got["examples"] == 1
+    [body] = posted
+    assert body["off_market"] is True and body["examples"][0]["alert_id"] == aid and body["examples"][0]["label"] == 0
+    monkeypatch.setenv("AIAD_CLIENT_TOKEN", "")
+    assert run(ist(2026, 11, 20, 16, 30))["status"] == "AI_OFF"

@@ -72,7 +72,8 @@ async def run(db: Path, now: datetime, *, force: bool = False, transport: httpx.
     if not token:
         return {"status": "AI_OFF"}
     auth = {"Authorization": f"Bearer {token}"}
-    async with httpx.AsyncClient(timeout=120.0, transport=transport) as client:
+    from ideas.loopback_url import service_client
+    async with service_client(120.0, transport=transport) as client:
         try:
             got = await client.get(f"{base}/v1/second_opinion/model", headers=auth)
             got.raise_for_status()
