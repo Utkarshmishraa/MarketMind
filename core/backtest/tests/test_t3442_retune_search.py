@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import pytest
 
 from backtest import research_rules as rr
+from backtest.tools import once_confirm as oc
 from backtest.tools import retune_search as rs
 
 
@@ -89,17 +90,17 @@ def _line(n, mean, t, others):
 def test_the_pick_rule_is_the_preregistered_one():
     lines = {"a": _line(40, 0.1, 2.5, [0.05, 0.02]), "b": _line(40, 0.2, 3.1, [0.1, -0.01]),   # b: a neighbour loses
              "c": _line(20, 0.3, 4.0, [0.1, 0.1]), "d": _line(50, 0.05, 1.2, [0.01, 0.01]), "e": _line(60, 0.1, 2.9, [0.1, 0.1])}
-    assert rs.pick(lines) == ["e", "a", "d"]
+    assert oc.pick(lines, rs.PREREG["pick"]) == ["e", "a", "d"]
 
 
 def test_a_rule_is_confirmed_once(tmp_path):
     from backtest.core import holdout_once
     ledger = tmp_path / "holdout_spent.jsonl"
     row = {"name": "RETUNE_XO_EMA_9_20_INDEX"}
-    assert rs.confirm(row, None, {}, {}, date(2026, 11, 20), tmp_path, tmp_path / "t.jsonl", ledger)["state"] == "NO_PICK"
+    assert oc.confirm(rs.CONFIRMATION, row, None, {}, {}, date(2026, 11, 20), tmp_path, tmp_path / "t.jsonl", ledger)["state"] == "NO_PICK"
     assert not ledger.exists(), "no pick: nothing read, nothing spent"
     holdout_once.record_read(f"{rs.WINDOW}|{row['name']}", rs.OOS_FROM, "T-3442 test", "2026-11-19", "test", "picks", ledger)
-    body = rs.confirm(row, None, {}, {"e": _line(60, 0.1, 2.9, [0.1, 0.1])}, date(2026, 11, 20), tmp_path, tmp_path / "t.jsonl", ledger)
+    body = oc.confirm(rs.CONFIRMATION, row, None, {}, {"e": _line(60, 0.1, 2.9, [0.1, 0.1])}, date(2026, 11, 20), tmp_path, tmp_path / "t.jsonl", ledger)
     assert body["state"] == "REFUSED" and "2026-11-19" in body["reason"]
     assert len(holdout_once.ledger_rows(ledger)) == 1
 

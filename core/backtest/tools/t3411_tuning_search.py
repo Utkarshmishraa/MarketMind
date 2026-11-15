@@ -8,19 +8,26 @@ set of the row's family through the one signal rule (``oscillator_rules.signals`
 candles, with its declared ``tries`` (set x side x market type x hold), so the trial ledger and the whole-search correction (T-3446) count the
 whole grid. Each row also scores, as comparison lines (never a try, never graded), the no-signal control on the same bars.
 
-Windows: the selection run (development) emits only signals up to SELECTION_END; the forward run
-every signal from the first forward session; the confirmation (2022-01 to the embargo, once per row) is a later step; the holdout is never read.
+Windows: the selection run (development) emits only signals up to SELECTION_END; the forward run every signal from the first forward
+session; the confirmation (``confirm``, CLI below): the row's top 3 pre-registered picks of its selection result, primary hold only, on the
+development sessions from OOS_FROM (2022-01-01) to the embargo, ONCE per row (``once_confirm``: the READ is recorded first in the holdout
+ledger, window ``T3411_CONFIRM|<row>``, a second confirm is refused, its tries go to the trial ledger); the holdout is never read.
 Stocks: the pre-registered symbol holdout (30 % never tuned, ``tuned``).
+
+    python -m backtest.tools.t3411_tuning_search confirm --rule TUNE_RSI_INDEX --session 2026-11-20
+    python -m backtest.tools.t3411_tuning_search tries
 """
 from __future__ import annotations
 
 import dataclasses
 import hashlib
 import json
+import sys
 
 from backtest import research_rules as rr
+from backtest.tools import once_confirm as oc
 from backtest.tools import oscillator_rules as osc
-from backtest.tools.index_study_common import SELECTION_END   # the pre-registration's selection span ends here
+from backtest.tools.index_study_common import OOS_FROM, SELECTION_END   # the pre-registration's selection / confirmation spans
 
 PREREG_FILE = "t3411_tuning_preregistration.json"
 PREREG = json.loads((rr.STUDIES / PREREG_FILE).read_text(encoding="utf-8"))
@@ -34,6 +41,10 @@ SYMBOL_SALT = "T-3411|"
 HELD_OUT_TENTHS = 3               # pre-registered: 30 % of F&O stocks never tuned
 INDEXES = ("NIFTY 50", "NIFTY BANK")
 MODULE = "backtest.tools.t3411_tuning_search"
+WINDOW = "T3411_CONFIRM"
+CONFIRMATION = oc.Confirmation(WINDOW, PREREG["pick"], "T-3411 backtest.tools.t3411_tuning_search confirm",
+                               "owner 12 Nov 2026 21:00 (T-3411: permutations 2016-2026, pre-registered, holdout kept; confirm once)",
+                               "tuning_confirm", MODULE)
 
 
 def tuned(symbol: str) -> bool:
@@ -49,10 +60,21 @@ def _kept(inp: rr.RuleInput, events: list[dict]) -> list[dict]:
     return [e for e in events if e["signal_day"] <= SELECTION_END]
 
 
+def _confirmation(inp: rr.RuleInput, sets: dict, picks: set) -> list[dict]:
+    """A confirm run: the picked lines' primary reading only, signals from OOS_FROM; no neighbour hold, no control."""
+    out = []
+    for name in {line.split("|", 1)[0] for line in picks} & set(sets):
+        out += osc.trades(dataclasses.replace(inp, params=sets[name]), name, inp.daily, {rr.PRIMARY: HOLDS[rr.PRIMARY]})
+    return [e for e in out if e["line"] in picks and e["signal_day"] >= OOS_FROM]
+
+
 def builder(spec: dict):
     sets = PREREG["sets"][spec["family"]]
 
     def detect(inp: rr.RuleInput) -> list[dict]:
+        picks = oc.picked(inp)
+        if picks is not None:
+            return _confirmation(inp, sets, picks)
         out = []
         for name, params in sets.items():
             out += osc.trades(dataclasses.replace(inp, params=params), name, inp.daily, HOLDS)
@@ -99,3 +121,16 @@ def total_tries(registry: dict | None = None) -> dict:
     confirmation = len(rows) * int(PREREG["pick"]["top"])
     return {"rows": len(rows), "development": development, "forward": forward, "confirmation_max": confirmation,
             "total": development + forward + confirmation}
+
+
+def main(argv: list[str] | None = None) -> int:  # pragma: no cover - process entry; once_confirm.confirm carries the logic
+    args = oc.parser(__doc__).parse_args(argv)
+    registry = rr.load_registry()
+    if args.cmd == "tries":
+        print(json.dumps(total_tries(registry)))
+        return 0
+    return oc.cli(CONFIRMATION, args, registry)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
