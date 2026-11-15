@@ -20,7 +20,7 @@
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
 - 14 Nov 18:01 IST · `499daa87` · collector deployed, check passed · collector at 499daa87; no ticket names this commit
-- 14 Nov 18:00 IST · `499daa87` · deployed, check passed · T-3127, T-3250, T-3341, T-3346, T-3354, T-3358, T-3366, T-3367, T-3368, T-3369, T-3370, T-3371, T-3374, T-3375, T-3379, T-3381, T-3382, T-3383, T-3385, T-3388, T-3389, T-3425, T-3428, T-3438, T-3439, T-3442, T-3446, T-3450, T-3461, T-3469, T-3507, T-3565, T-3566, T-3567, T-3568, T-3569, T-3570, T-3571, T-3572, T-3573, T-3574, T-3575, T-3576, T-3577, T-3578, T-3579, T-3580, T-3582, T-3583, T-3584, T-3585, T-3586, T-3587, T-3588, T-3589, T-3592, T-3593, T-3594, T-3595, T-3596, T-3597, T-3599, T-3600, T-3601, T-3602, T-3603, T-3605
+- 14 Nov 18:00 IST · `499daa87` · deployed, check passed · T-3127, T-3250, T-3341, T-3346, T-3354, T-3358, T-3366, T-3367, T-3368, T-3369, T-3370, T-3371, T-3374, T-3375, T-3379, T-3380, T-3381, T-3382, T-3383, T-3385, T-3388, T-3389, T-3425, T-3428, T-3438, T-3439, T-3442, T-3446, T-3450, T-3461, T-3469, T-3507, T-3565, T-3566, T-3567, T-3568, T-3569, T-3570, T-3571, T-3572, T-3573, T-3574, T-3575, T-3576, T-3577, T-3578, T-3579, T-3580, T-3582, T-3583, T-3584, T-3585, T-3586, T-3587, T-3588, T-3589, T-3592, T-3593, T-3594, T-3595, T-3596, T-3597, T-3599, T-3600, T-3601, T-3602, T-3603, T-3605
 - 14 Nov 08:06 IST · `df5c5069` · collector deployed, check passed · collector at df5c5069; no ticket names this commit
 - 14 Nov 08:05 IST · `df5c5069` · deployed, check passed · T-3372, T-3475, T-3476, T-3477, T-3483, T-3484, T-3485, T-3488, T-3495, T-3496, T-3500, T-3501, T-3502, T-3503, T-3506, T-3509, T-3512, T-3513, T-3514, T-3515, T-3518, T-3519, T-3520, T-3523, T-3524, T-3525, T-3526, T-3527, T-3528, T-3529, T-3531, T-3534, T-3535, T-3536, T-3537, T-3538, T-3539, T-3540, T-3541, T-3542, T-3543, T-3544, T-3545, T-3546, T-3547, T-3548, T-3549, T-3550, T-3551, T-3552, T-3554, T-3555, T-3556, T-3557, T-3558, T-3560, T-3561
 - 13 Nov 23:26 IST · `987fd0c6` · collector deployed, check passed · collector at 987fd0c6; no ticket names this commit
@@ -55,13 +55,12 @@
 - T-3103 P1 (in review): Alert filter lab: test any setup against recorded alerts; first 9/20 EMA cross on 15 min, large volume, price…
 - … and 93 more (Development page)
 
-**Waits on the owner** (8; the Development page's Needs you rule):
+**Waits on the owner** (7; the Development page's Needs you rule):
 
 - D-38 (todo): Owner: GitHub branch rules for main and develop (PR required, no force push or delete)
 - T-3299 (in progress): MVP program (owner 11 Nov): incident fixes + lost Desk/Trades info + MVP backlog MM-MVP-001..031 (scenario fr…
 - T-3301 (in review): Research follow-ups: re-run lane_matrix after replay rebuild (fired_at fix); calibrate slippage ticks from re…
 - T-3320 (in review): Re-run on the pinned research split (2024-04-30): oscillators-by-market-type preview, provisional-list study,…
-- T-3380 (in progress): 52 web tests regex-match source/CSS instead of behaviour; T-3331 repeated T-3148 without the RECURRING tag
 - T-3457 (todo): 13 Nov open: Market data Historical p95 2.9 s (server-chart 29 reads p95 3.4 s, signal-engine p95 1.0 s) afte…
 - T-3524 (in review): deeper F&O membership history so research grades can use the dated list (follow-up T-3500)
 - T-3533 (todo): can the ai container reach 127.0.0.1:4000 through its Windows-host route (would arrive like the PC and be own…
