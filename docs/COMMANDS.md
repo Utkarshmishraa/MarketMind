@@ -245,8 +245,8 @@ python -m backtest.core.holdout_once show      # "holdout spent on <date> by <wh
 # off-market, no Kite. Tests (WSL, from core): pytest ideas/tests/test_t3591_verdict_file.py ideas/tests/test_backtest_gate.py
 python -m backtest.core.live_verdict --session 2026-11-13
 # T-3442 retune search (owner: never drop, retune): 43 rows in core/backtest/studies/research_rules_t3442_retune.yaml (a registry part,
-# pre-registration t3442_retune_preregistration.json), graded nightly on selection signals up to 2021-12-31 only; 9,519 tries. The night gives
-# each row at most night.row_max_minutes (15) first, then the time left to the unfinished rows. Once a row is scored, its 2022-24 confirmation,
+# pre-registration t3442_retune_preregistration.json), graded nightly on selection signals up to 2021-12-31 only; 9,519 tries. T-3634: the night
+# schedules each row by its measured cost (backtest/research/night_work.py, parallel workers); once a row is scored, its 2022-24 confirmation,
 # ONCE per rule (the READ is written to holdout_spent.jsonl first; commit it), from a checkout where that ledger is writable, off-market:
 python -m backtest.tools.retune_search confirm --rule RETUNE_XO_EMA_9_20_INDEX --session <YYYY-MM-DD>   # writes research_rules/retune_confirm/<rule>.json
 python -m backtest.tools.retune_search tries   # tries the rows declare. Tests (WSL, from core): pytest backtest/tests/test_t3442_retune_search.py

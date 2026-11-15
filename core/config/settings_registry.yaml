@@ -6082,7 +6082,7 @@ settings:
       hold: night
     trading_days_only: true
     catch_up: latest
-    timeout_seconds: 6300
+    timeout_seconds: 15300
     max_retries: 0
     kite_heavy: true
     config_error_exit_codes:

@@ -1,13 +1,11 @@
 """T-3442 (owner 13 Nov 2026: retune, never drop): the pre-registered retune search as research library rows (backtest/tools/retune_search.py,
-studies/research_rules_t3442_retune.yaml) and the night's budget fix (backtest/research_rules.py night: one unfinished row no longer stops
-the library).
+studies/research_rules_t3442_retune.yaml). The night's budget fix (one unfinished row no longer stops the library) is now the T-3634 schedule
+(backtest/research/night_work.py, test_t3634_research_night_work.py).
 
-Fails on the old code: retune_search.py and the registry part did not exist, and night() stopped every row after the first one whose
-development was unfinished (live 8-13 Nov: 119 of 123 rules WAITING_BUDGET). Mocked day bars and a fixed session; no Kite, no data root.
+Fails on the old code: retune_search.py and the registry part did not exist. Mocked day bars and a fixed session; no Kite, no data root.
 """
 from __future__ import annotations
 
-import json
 from datetime import date, timedelta
 from types import SimpleNamespace
 
@@ -127,37 +125,3 @@ def test_my_pattern_and_down_day_grids_run_the_rules_own_signals():
         assert all(ev["signal_day"] >= inp.first_signal.isoformat() for ev in events), name
     late = rs.retune_my_owner_p1_index_calls_late(inp)
     assert late and {ev["side"] for ev in late} == {1}, "a rising market gives the late-day calls in some setting"
-
-
-def test_one_unfinished_row_no_longer_stops_the_library(tmp_path, monkeypatch):
-    """Live 8-13 Nov: the first heavy row's DevelopmentUnfinished stopped every row after it, night after night. Now it gets its share,
-    the next rows run, and the time left goes back to it (its symbols done are kept)."""
-    from backtest import trial_ledger
-    rows = [{"name": n, "title": n, "ticket": "T-3442", "detector": "backtest.tools.oscillator_rules:research_rule"} for n in ("HEAVY", "A", "B")]
-    calls: list[tuple[str, float]] = []
-
-    def run_rule(row, data, costs, session, out, deadline=None):
-        calls.append((row["name"], deadline))
-        if row["name"] == "HEAVY" and sum(1 for n, _ in calls if n == "HEAVY") == 1:
-            raise rr.DevelopmentUnfinished("development 3/9 symbols done when its share of tonight's budget ran out")
-        return {"name": row["name"], "title": row["title"], "state": "OK", "version": "v", "seconds": 1, "development_reused": False, "fired": []}
-
-    monkeypatch.setattr(rr, "run_rule", run_rule)
-    monkeypatch.setattr(rr, "trial_rows", lambda *a: [])
-    monkeypatch.setattr(trial_ledger, "register", lambda *a, **k: None)
-    monkeypatch.setattr(trial_ledger, "one_try_count", lambda **k: {"total": 0, "parts": {}, "missing": [], "unit": ""})
-    monkeypatch.setattr(rr, "control_key", lambda row: None)
-    monkeypatch.setattr(rr, "tiers", lambda *a, **k: None)
-    monkeypatch.setattr(rr, "live_alert_row", lambda row: row["name"] == "HEAVY")   # HEAVY sorts first
-
-    class OneDay:
-        development = {"2024-01-01"}
-        holdout_from = None
-
-    body = rr.night(date(2026, 11, 12), OneDay(), registry={"night": {"row_max_minutes": 1}, "rules": rows}, costs={}, out=tmp_path,
-                    ledger=tmp_path / "ledger.jsonl", max_minutes=60)
-    assert [n for n, _ in calls] == ["HEAVY", "A", "B", "HEAVY"]
-    first, second = calls[0][1], calls[-1][1]
-    assert second - first > 50 * 60, "the first pass gives a row its share; the second the night's time left"
-    assert {r["name"]: r["state"] for r in body["rules"]} == {"HEAVY": "OK", "A": "OK", "B": "OK"}
-    assert json.loads((tmp_path / "latest.json").read_text(encoding="utf-8"))["rules"]
