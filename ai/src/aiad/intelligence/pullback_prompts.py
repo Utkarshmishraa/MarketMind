@@ -53,10 +53,44 @@ def prompt_sha(version: str) -> str:
 
 def current(conn: sqlite3.Connection) -> str:
     """The version in use: the last one promoted (and still defined here), else FIRST."""
-    for (version,) in conn.execute("SELECT version FROM pullback_prompt_runs WHERE decision=? ORDER BY id DESC", (PROMOTED,)):
+    for (version,) in conn.execute("SELECT version FROM pullback_prompt_runs WHERE decision IN (?, ?) ORDER BY id DESC",
+                                   (PROMOTED, "ROLLBACK")):
         if version in VERSIONS:
             return version
     return FIRST
+
+
+MODELS = {   # the model registry, kept apart from the prompt versions; the production tag changes only on the owner's approval
+    "champion": {"tag": "qwen3:8b", "digest": "500a1f067a9f782620b40bee6f7b0c89e17ae61f686b92c24933e4ca4b2b8b41", "quant": "Q4_K_M",
+                 "status": "PRODUCTION"},
+    "candidate": None,   # a tuned model enters as EXPERIMENTAL under a new tag, never as qwen3:8b
+    "previous": None,
+}
+ROLLBACK = "ROLLBACK"
+
+
+def promoted(conn: sqlite3.Connection) -> list[str]:
+    """Versions in the order they were put in use (a rollback counts as putting the earlier one back)."""
+    return [v for (v,) in conn.execute("SELECT version FROM pullback_prompt_runs WHERE decision IN (?, ?) ORDER BY id",
+                                       (PROMOTED, ROLLBACK)) if v in VERSIONS]
+
+
+def registry(conn: sqlite3.Connection) -> dict[str, Any]:
+    """Champion, previous and candidates, for prompts and for models, independent of each other."""
+    history = [FIRST, *promoted(conn)]
+    champion = current(conn)
+    previous = next((v for v in reversed(history[:-1]) if v != champion), None)
+    return {"prompt": {"champion": champion, "previous": previous, "candidates": [v for v in VERSIONS if v != champion]},
+            "model": MODELS}
+
+
+def rollback(conn: sqlite3.Connection, now: datetime) -> str:
+    """Put the previous prompt version back in use; recorded. Refused when there is none."""
+    previous = registry(conn)["prompt"]["previous"]
+    if previous is None:
+        raise LookupError("no previous prompt version to roll back to")
+    record_run(conn, previous, {"testset": None}, ROLLBACK, f"rolled back from {current(conn)}", now)
+    return previous
 
 
 def beats(candidate: dict[str, Any], incumbent: dict[str, Any]) -> tuple[bool, str]:
@@ -88,7 +122,8 @@ def record_run(conn: sqlite3.Connection, version: str, scores: dict[str, Any], d
 def latest(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     """Each version's latest scored run, the version in use first: what the AI page shows."""
     rows = conn.execute("SELECT version, prompt_sha, testset_sha, model, scored_at, scores_json, decision, why FROM pullback_prompt_runs"
-                        " WHERE id IN (SELECT MAX(id) FROM pullback_prompt_runs GROUP BY version)").fetchall()
+                        " WHERE id IN (SELECT MAX(id) FROM pullback_prompt_runs WHERE decision IN (?, ?, ?) GROUP BY version)",
+                        (PROMOTED, KEPT, SCORED)).fetchall()
     use = current(conn)
     out = [{"version": r[0], "prompt_sha": r[1], "testset": r[2], "model": r[3], "scored_at": r[4], "scores": json.loads(r[5]),
             "decision": r[6], "why": r[7], "in_use": r[0] == use} for r in rows]

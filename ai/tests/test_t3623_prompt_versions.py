@@ -51,7 +51,7 @@ def ticks(step: float = 2.0):
 
 
 def test_the_test_set_is_development_only_split_by_year_with_known_outcomes():
-    for split, (first, last) in {"train": (2018, 2021), "validation": (2022, 2022), "lora_holdout": (2023, 2023), "test": (2024, 2024)}.items():
+    for split, (first, last) in {"train": (2018, 2021), "validation": (2022, 2023), "held_back": (2024, 2024)}.items():
         rows = pullback_testset.items(split)
         assert rows and all(first <= date.fromisoformat(r["date"]).year <= last for r in rows)
         assert all(date.fromisoformat(r["date"]) < date(2024, 4, 26) for r in rows)   # the holdout (2024-04-30 on) and its embargo never read
@@ -62,8 +62,8 @@ def test_the_test_set_is_development_only_split_by_year_with_known_outcomes():
 
 
 def test_a_test_touch_is_a_live_shaped_read_with_its_unheld_facts_marked():
-    stock = next(i for i in pullback_testset.items("test") if i["lane"] == "stock")
-    index = next(i for i in pullback_testset.items("test") if i["lane"] == "index")
+    stock = next(i for i in pullback_testset.items("validation") if i["lane"] == "stock")
+    index = next(i for i in pullback_testset.items("validation") if i["lane"] == "index")
     s = pullback.PullbackContext.model_validate(pullback_testset.context_of(stock))
     assert pullback.verdict_of(s)["source"] == "numeric model"
     assert s.facts["book"] == {"available": False, "why": pullback_testset.NOT_HELD} and s.news["available"] is False
@@ -74,7 +74,7 @@ def test_a_test_touch_is_a_live_shaped_read_with_its_unheld_facts_marked():
 
 
 def test_v2_trims_unheld_facts_and_caps_the_answer_but_the_checks_read_everything():
-    ctx = pullback.PullbackContext.model_validate(pullback_testset.context_of(pullback_testset.items("test")[0]))
+    ctx = pullback.PullbackContext.model_validate(pullback_testset.context_of(pullback_testset.items("validation")[0]))
     v1, v2 = (pullback.text_context(ctx, pullback_prompts.spec(v)) for v in ("v1", "v2"))
     assert "book" in v1.evidence and "book" not in v2.evidence and "book" in v2.evidence["not_held"]
     assert (v1.max_tokens, v2.max_tokens) == (400, 260)
@@ -120,7 +120,7 @@ def test_the_read_path_uses_the_version_in_use(conn, monkeypatch):
         return IntelligenceResult(request_id=req.request_id, domain=req.domain, task=req.task, status="unavailable")
     monkeypatch.setattr(runner, "_run_text", text_path)
     from aiad.intelligence.contracts import IntelligenceRequest
-    req = IntelligenceRequest(domain=pullback.DOMAIN, task=pullback.TASK, context=pullback_testset.context_of(pullback_testset.items("test")[0]))
+    req = IntelligenceRequest(domain=pullback.DOMAIN, task=pullback.TASK, context=pullback_testset.context_of(pullback_testset.items("validation")[0]))
     runner.run_intelligence(req, conn)
     assert seen["max_tokens"] == 400
     pullback_prompts.record_run(conn, "v2", {"testset": "x"}, pullback_prompts.PROMOTED, "test", NOW)
@@ -146,7 +146,7 @@ def test_the_eval_route_is_off_market_only_and_records_the_versions(tmp_path, mo
 
 def test_lora_dry_run_prepares_grounded_disjoint_data_and_trains_nothing(tmp_path):
     report = pullback_lora.dry_run(tmp_path, limit=6)
-    assert report["data_ok"] and report["trained"] is False and report["slice"] == {"train": 6, "validation": 6, "lora_holdout": 6}
+    assert report["data_ok"] and report["trained"] is False and report["slice"] == {"train": 6, "validation": 6}
     row = json.loads((tmp_path / "train.jsonl").read_text(encoding="utf-8").splitlines()[0])
     assert row["label"].startswith("TARGET") and json.loads(row["messages"][1]["content"])["read"] in ("HOLDING", "FAILING")
     assert pullback_lora.disjoint({"train": [{"date": "2022-01-03"}], "validation": [{"date": "2022-01-03"}]})

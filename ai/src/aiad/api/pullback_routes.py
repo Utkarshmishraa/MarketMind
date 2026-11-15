@@ -47,7 +47,7 @@ class EvalRequest(BaseModel):
     """T-3623: the nightly test-set run. The caller (core jobs.pullback_prompt_eval) asked shared.session first and states it."""
     model_config = ConfigDict(extra="forbid")
     off_market: bool
-    split: str = Field(default="test", pattern="^(test|lora_holdout)$")
+    split: str = Field(default="validation", pattern="^validation$")   # promotion never reads held_back
     limit: int | None = Field(default=None, ge=1, le=500)
 
 

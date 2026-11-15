@@ -8,7 +8,8 @@ a throwaway database, so the live model record is untouched), once per prompt ve
     its Brier score against the set's base rate on the same calls, and the share held per call and word;
   * hallucination rate: answers rejected for a figure or a fact the evidence does not hold (pullback_store.HALLUCINATION_MARKS);
   * latency p50 / p90 in seconds, every run counted.
-The nightly run (``nightly``) scores the version in use and every other version, and a version replaces the one in use only when
+Promotion reads the VALIDATION split only; the held-back split is never scored here (``pullback_replay``
+reads it once). The nightly run (``nightly``) scores the version in use and every other version, and a version replaces the one in use only when
 it beats it (``pullback_prompts.beats``). The caller states the market is closed (the core job asks shared.session first).
 
     python -m aiad.intelligence.pullback_eval --off-market [--version v2] [--limit 20] [--split test]
@@ -99,7 +100,7 @@ def evaluate(version: str, items: list[dict[str, Any]], *, run: Runner, clock: C
     return score(rows, pullback_testset.testset_sha(), version), rows
 
 
-def nightly(conn: sqlite3.Connection, *, run: Runner, now: datetime | None = None, split: str = "test", limit: int | None = None,
+def nightly(conn: sqlite3.Connection, *, run: Runner, now: datetime | None = None, split: str = "validation", limit: int | None = None,
             versions: list[str] | None = None, clock: Callable[[], float] = time.monotonic) -> dict[str, Any]:
     """Score the version in use and each other version; promote the best candidate that beats the one in use. Recorded."""
     now = now or datetime.now(UTC)
@@ -120,7 +121,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--off-market", action="store_true")
     parser.add_argument("--version", action="append", help="score only these versions (default: all)")
-    parser.add_argument("--split", default="test")
+    parser.add_argument("--split", default="validation", choices=["validation"])
     parser.add_argument("--limit", type=int)
     parser.add_argument("--record", type=Path, help="the aiad database to record the runs in (default: report only)")
     args = parser.parse_args(argv)

@@ -356,7 +356,7 @@ def pullback_view(conn: sqlite3.Connection) -> dict[str, Any]:
     return {"record_line": pullback_store.record_line(rec), "verdict_record_line": pullback_store.verdict_record_line(rec),
             "hallucination_line": pullback_store.hallucination_line(rec), "versus_fails": rec["versus_fails"],
             "verdict": rec["verdict"], "grounding": rec["grounding"], "model_record_line": pullback_store.model_record_line(rec),
-            "prompts": prompt_rows(conn)}
+            "prompts": prompt_rows(conn), "registry": pullback_prompts.registry(conn)}
 
 
 def prompt_rows(conn: sqlite3.Connection) -> list[dict[str, Any]]:

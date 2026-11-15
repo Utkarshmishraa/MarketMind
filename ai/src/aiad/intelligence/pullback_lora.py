@@ -1,13 +1,13 @@
 """LoRA fine-tune pipeline for the pullback read (T-3623, owner 15 Nov 2026: allowed; off-market only, development data only).
 
 Data: the fixed test set's splits (``pullback_testset``), by year so no session is in two of them: ``train`` 2018-2021,
-``validation`` 2022, ``lora_holdout`` 2023 (untouched: never trained on, never used to stop training; read once at the ship
-decision), and ``test`` 2024, the set every prompt version is scored on. Each example is the read's own prompt (the version in
+``validation`` 2022-2023 (stops training and decides every promotion), ``held_back`` 2024 (untouched: never trained on, never
+used to stop training or to promote; read once at the final comparison). Each example is the read's own prompt (the version in
 use) and a TARGET answer templated from the facts and the known outcome: the call is what happened (HOLDING when the line held the
 day, else FAILING), confidence low, and one or two reasons that restate only figures of the facts they cite, so every target
 passes the same grounding checks as a live answer (``pullback.check_answer``). The target is ours, labelled so.
 
-Ship rule: the tuned model is used only if it beats the prompt version in use on the test set AND on hallucinations
+Ship rule: the tuned model is used only if it beats the prompt version in use on the validation split AND on hallucinations
 (``ship_decision``, the same ``pullback_prompts.beats``). The base model stays installed for rollback.
 
 This module prepares and checks the data and writes the training plan (``--dry-run``: a small slice, no GPU). The full training
@@ -28,11 +28,11 @@ from typing import Any
 
 from aiad.intelligence import pullback, pullback_prompts, pullback_testset, text
 
-TRAIN, VALIDATION, HOLDOUT, TEST = "train", "validation", "lora_holdout", "test"
+TRAIN, VALIDATION, HELD_BACK = "train", "validation", "held_back"
 PLAN = {"base_model": "Qwen/Qwen3-8B (full weights; the Ollama qwen3:8b build is 4-bit GGUF and cannot be trained)",
         "method": "QLoRA, 4-bit base, LoRA r 16, alpha 32, dropout 0.05, attention and MLP projections",
         "epochs": 2, "learning_rate": 2e-4, "batch": 4, "max_length": 3072,
-        "stop": "best validation loss (validation split only; lora_holdout and test never read in training)",
+        "stop": "best validation loss (validation split only; held_back never read in training)",
         "export": "merge to GGUF Q4_K_M as a NEW Ollama model name; qwen3:8b stays for rollback",
         "when": "off-market night job only; never 08:15-15:45 IST on a trading day"}
 NEEDS = ("torch", "peft", "transformers", "bitsandbytes")
@@ -68,7 +68,7 @@ def disjoint(by_split: dict[str, list[dict[str, Any]]]) -> list[str]:
     """Problems: a session in two splits, or a split's dates out of their years (train before validation before holdout)."""
     problems = []
     days = {s: {date.fromisoformat(e["date"]) for e in rows} for s, rows in by_split.items()}
-    order = [TRAIN, VALIDATION, HOLDOUT, TEST]
+    order = [TRAIN, VALIDATION, HELD_BACK]
     for a, b in zip(order, order[1:]):
         if days.get(a) and days.get(b) and max(days[a]) >= min(days[b]):
             problems.append(f"{a} reaches {max(days[a])}, on or after {b}'s first session {min(days[b])}")
@@ -84,11 +84,11 @@ def requirements() -> dict[str, Any]:
 def dry_run(out: Path, *, limit: int = 8, version: str = pullback_prompts.FIRST) -> dict[str, Any]:
     """A small slice of each training split prepared and checked; nothing is trained."""
     out.mkdir(parents=True, exist_ok=True)
-    by_split = {s: [example(i, version) for i in pullback_testset.items(s)[:limit]] for s in (TRAIN, VALIDATION, HOLDOUT)}
+    by_split = {s: [example(i, version) for i in pullback_testset.items(s)[:limit]] for s in (TRAIN, VALIDATION)}
     for split, rows in by_split.items():
         (out / f"{split}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
     bad = [f"{r['id']}: {'; '.join(r['errors'])}" for rows in by_split.values() for r in rows if r["errors"]]
-    problems = disjoint({**by_split, TEST: [{"date": i["date"]} for i in pullback_testset.items(TEST)]})
+    problems = disjoint({**by_split, HELD_BACK: [{"date": i["date"]} for i in pullback_testset.items(HELD_BACK)]})
     report = {"slice": {s: len(r) for s, r in by_split.items()}, "targets_failing_checks": bad, "split_problems": problems,
               "data_ok": not bad and not problems, "plan": PLAN, "requirements": requirements(), "trained": False}
     (out / "plan.json").write_text(json.dumps(report, indent=1), encoding="utf-8")

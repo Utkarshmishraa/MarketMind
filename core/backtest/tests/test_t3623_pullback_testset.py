@@ -1,4 +1,5 @@
-"""T-3623: the pullback read's fixed test set is drawn only from development touches with a known outcome, split by year.
+"""T-3623: the pullback read's fixed test set is drawn only from development touches with a known outcome, in three
+chronological splits, one touch per name and session, with an embargo where outcome windows would cross a split.
 Old code: no test set. SIMULATED bench rows, fixed seed."""
 from __future__ import annotations
 
@@ -30,20 +31,28 @@ def work_dir(tmp_path, rows: dict[str, dict]) -> object:
     return tmp_path
 
 
-def test_development_touches_split_by_year_with_a_fixed_draw(tmp_path, monkeypatch):
+def test_three_chronological_splits_one_touch_per_name_and_session_with_an_embargo(tmp_path, monkeypatch):
     monkeypatch.setattr(ts, "_index_names", lambda: ["NIFTY_50"])
-    days = [date(y, 3, d) for y in (2019, 2022, 2023, 2024) for d in range(1, 21)]
-    work = work_dir(tmp_path, {"NIFTY_50": touches(0, days, [1.0, 0.0] * 40),
-                               "SIMSTOCK": touches(10, days, [0.0, float("nan")] * 40)})   # an unknown outcome is never drawn
-    sizes = {"train": 10, "validation": 10, "lora_holdout": 10, "test": 10}
+    days = [date(y, 3, d) for y in (2019, 2022, 2024) for d in range(2, 21)] + [date(2021, 12, 30), date(2021, 12, 30), date(2019, 3, 5)]
+    held = [1.0, 0.0] * (len(days) // 2) + [1.0] * (len(days) % 2)
+    work = work_dir(tmp_path, {"NIFTY_50": touches(0, days, held),
+                               "SIMSTOCK": touches(10, days, [0.0, float("nan")] * (len(days) // 2) + [0.0] * (len(days) % 2))})
+    sizes = {"train": 100, "validation": 100, "held_back": 100}
     items = ts.draw(ts.rows_of(work), sizes)
     assert items == ts.draw(ts.rows_of(work), sizes)
-    assert {i["split"] for i in items} == {"train", "validation", "lora_holdout", "test"}
+    assert [s for s, _a, _b in ts.SPLITS] == ["train", "validation", "held_back"]
+    assert {i["split"] for i in items} == {"train", "validation", "held_back"}
     assert all(i["split"] == ts.split_of(date.fromisoformat(i["date"]).year) for i in items)
+    keys = [(i["underlying"], i["date"]) for i in items]
+    assert len(keys) == len(set(keys))                       # grouped by event: one touch per name and session
+    assert "2021-12-30" not in {i["date"] for i in items}    # its outcome window reaches the validation split's sessions
     assert {i["lane"] for i in items} == {"index", "stock"}
     assert all(i["outcome"]["held_day"] is False for i in items if i["lane"] == "stock")
-    first = items[0]
-    assert first["time_ist"] == "10:10" and first["side"] == "rises" and first["features"]["depth_atr"] == 0.5
+    first = next(i for i in items if i["date"] == "2019-03-04")
+    assert first["time_ist"] == "10:10" and first["side"] == "rises" and first["timeframe"] == "5m" and first["regime"] == "sideways"
+    assert first["features"]["depth_atr"] == 0.5
+    gone = ts.draw(ts.rows_of(work), sizes, exclude=frozenset({first["id"]}))
+    assert first["id"] not in {i["id"] for i in gone}
 
 
 def test_a_touch_at_or_past_the_development_end_is_refused(tmp_path, monkeypatch):

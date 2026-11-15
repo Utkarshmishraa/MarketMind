@@ -2,7 +2,9 @@
 
 Written by core ``backtest.tools.pullback_testset`` from the bench's development touches (the research holdout, 2024-04-30 on, is
 cut before any fact is computed), one JSON line per touch: its facts as known at the close of the touch bar, and whether the line
-held (T-3196's score). Splits by year: train 2018-2021, validation 2022, lora_holdout 2023, test 2024 to the development end.
+held (T-3196's score). Three chronological splits, one touch per name and session, embargoed where an outcome window would
+cross a split: train 2018-2021 (LoRA training), validation 2022-2023 (every promotion), held_back 2024 to the development end
+(read once, at the final comparison, never for a promotion).
 
 Here each touch becomes a read context in the live shape, from those facts only. The bench keeps no prices (its facts are in ATR
 and per cent), so a figure the live read has and the test set does not (absolute prices, the book, the premium, open interest, the
@@ -19,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 TESTSET_PATH = Path(__file__).with_name("pullback_testset.jsonl")
-SPLITS = ("train", "validation", "lora_holdout", "test")
+SPLITS = ("train", "validation", "held_back")
 TESTED_RECORD = ("Test-set read: a historical touch of the 20 EMA (development span). This setup has no tested money edge: the "
                  "7 Nov benchmark found the option premium after cost negative in every band.")
 NOT_HELD = "not held in the development-span test set"
@@ -31,7 +33,7 @@ def _lines(path: str) -> tuple[dict[str, Any], ...]:
     return tuple(json.loads(line) for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip())
 
 
-def items(split: str = "test", path: Path = TESTSET_PATH) -> list[dict[str, Any]]:
+def items(split: str = "validation", path: Path = TESTSET_PATH) -> list[dict[str, Any]]:
     if split not in SPLITS:
         raise ValueError(f"split must be one of {', '.join(SPLITS)}")
     return [i for i in _lines(str(path)) if i.get("split") == split]
