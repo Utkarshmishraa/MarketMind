@@ -24,6 +24,7 @@ from shared.contracts.option_contract import Contract
 from shared.contracts.ideas_params import load_params
 from shared.contracts.bar import Bar
 from ideas.ideas.store import IdeaStore
+from ideas.tests.lane_baseline import baseline_only
 
 DAY = date(2026, 11, 6)
 OPENED = shared.session.session_open_at(DAY)
@@ -114,11 +115,11 @@ def _deps(store, threads, at, schedule, params):
 
 def _four_checks() -> dict:
     """The qualification step switched off, so the close reaches the quote, the checks, the levels and the write."""
-    params = load_params()
+    params = baseline_only(load_params())
     return {**params, "option_lane": {**params["option_lane"], "qualification": {"enabled": False}}}
 
 
-@pytest.mark.parametrize("params, state", [(load_params(), "REFUSED"), (_four_checks(), "ALERTED")],
+@pytest.mark.parametrize("params, state", [(baseline_only(load_params()), "REFUSED"), (_four_checks(), "ALERTED")],
                          ids=["qualified by the regime router (no 5-minute bars: refused)", "the four checks: alerted"])
 def test_a_close_reads_and_writes_the_store_and_files_off_the_loop_thread(store, threads, params, state):
     schedule = shared.session.load()

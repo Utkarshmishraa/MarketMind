@@ -2,8 +2,9 @@
 Fixed instants, synthetic NIFTY bars and mocked quotes; every price is SIMULATED. Fails on the code before the router
 (no qualify.route / regime_of / refused_by_regime, no ``regime`` check: one rule for every market).
 
-* the config's by_regime gives each regime its rule: uptrend 3 of 4 ADX 20 DI gap 10, sideways 4 of 5 with Fisher ADX
-  20, downtrend off; a missing by_regime keeps the single rule; a bad block fails closed;
+* the config's by_regime gives each regime its rule: uptrend 3 of 4 ADX 20 DI gap 10; owner 16 Nov 2026: sideways the
+  same 3 of 4 ADX 20 (was 4 of 5 with Fisher) and downtrend 3 of 4 ADX 20 DI gap 10 (was off); a regime set off still
+  refuses; a missing by_regime keeps the single rule; a bad block fails closed;
 * NIFTY's regime comes from the backtest's live classifier on CLOSED 5-minute bars only: a later bar changed (even the
   one forming at the trigger close) changes neither the label nor its inputs;
 * in the runner: an uptrend and a sideways market each judge with their own rule, a downtrend is REFUSED ``regime``
@@ -28,6 +29,7 @@ from shared.contracts.option_contract import Contract
 from shared.contracts.ideas_params import load_params
 from shared.contracts.bar import Bar
 from ideas.ideas.store import IdeaStore
+from ideas.tests.lane_baseline import baseline_only
 
 DAY = date(2026, 11, 6)
 OPENED = shared.session.session_open_at(DAY)
@@ -39,6 +41,14 @@ CHAIN = {ROOT: [Contract(f"{ROOT}26NOV{k}CE", 700 + i, ROOT, EXPIRY, float(k), "
 
 def _cfg() -> dict:
     return qualify.settings(load_params())
+
+
+def _downtrend_off() -> dict:
+    """The shipped params with the router's downtrend set off (the switch still exists; owner 16 Nov 2026 set it on)."""
+    p = load_params()
+    q = p["option_lane"]["qualification"]
+    return {**p, "option_lane": {**p["option_lane"],
+                                 "qualification": {**q, "by_regime": {**q["by_regime"], "downtrend": "off"}}}}
 
 
 def _sessions(n: int) -> list[date]:
@@ -70,9 +80,14 @@ def test_each_regime_has_its_rule_and_a_downtrend_or_unknown_has_none():
     assert routed["rule"] == "uptrend: 3 of [adx, breakout, ema, market], ADX 20, DI gap 10"
     side, routed = qualify.route(cfg, "sideways", {})
     assert (side["components"], side["min_agree"], side["adx_min"], side["min_di_gap"]) == (
-        ("adx", "breakout", "ema", "market", "fisher"), 4, 20, 0)
-    assert qualify.route(cfg, "downtrend", {}) == (None, {"regime": "downtrend", "classifier_inputs": {},
-                                                          "version": cfg["version"], "rule": "downtrend: off"})
+        ("adx", "breakout", "ema", "market"), 3, 20, 0)
+    down, routed = qualify.route(cfg, "downtrend", {})
+    assert (down["components"], down["min_agree"], down["adx_min"], down["min_di_gap"]) == (
+        ("adx", "breakout", "ema", "market"), 3, 20, 10)
+    assert routed["rule"] == "downtrend: 3 of [adx, breakout, ema, market], ADX 20, DI gap 10"
+    off = qualify.settings(_downtrend_off())
+    assert qualify.route(off, "downtrend", {}) == (None, {"regime": "downtrend", "classifier_inputs": {},
+                                                          "version": off["version"], "rule": "downtrend: off"})
     assert qualify.route(cfg, "unknown", {})[0] is None and qualify.route(cfg, None, None)[0] is None
     # the periods and the rest of the block stay the base's
     assert side["fisher_period"] == cfg["fisher_period"] and up["timeframe_minutes"] == cfg["timeframe_minutes"]
@@ -121,7 +136,7 @@ def _body() -> dict:
                                                        "level": 1500.0, "evidence": {"label": "Not tested yet"}}]}]}
 
 
-def _run(store, five: list[Bar], judged: list, minute: int = 10):
+def _run(store, five: list[Bar], judged: list, minute: int = 10, params: dict | None = None):
     at = OPENED + timedelta(minutes=minute, seconds=2)
     ticks, read = itertools.count(), []
 
@@ -144,7 +159,7 @@ def _run(store, five: list[Bar], judged: list, minute: int = 10):
 
     async def signals(_at):
         return []
-    deps = LaneDeps(params=load_params(), tokens={ROOT: TOKEN}, contracts=CHAIN, index_tokens={"NIFTY": NIFTY},
+    deps = LaneDeps(params=baseline_only(params or load_params()), tokens={ROOT: TOKEN}, contracts=CHAIN, index_tokens={"NIFTY": NIFTY},
                     bars=bars, quote_reader=quotes, watchlist=lambda day: _body(), prev_levels=lambda d, r: {},
                     signals=signals, clock=lambda: at + timedelta(seconds=3), monotonic=lambda: next(ticks) * 0.01,
                     recorder=record.StoreRecorder(store), mine=my_strategies.Settings())
@@ -179,14 +194,14 @@ def test_an_uptrend_judges_with_the_uptrend_rule_and_logs_why(store, judged):
     assert facts["passed"] is True
 
 
-def test_a_sideways_market_judges_with_the_fisher_rule(store, judged, monkeypatch):
+def test_a_sideways_market_judges_with_the_sideways_rule(store, judged, monkeypatch):
     monkeypatch.setattr(qualify, "regime_of", lambda five, at, bars: ("sideways", {"label": "RANGE"}))
     (result,), _ = _run(store, _five(0.0), judged)
-    assert result.state == "ALERTED" and "fisher" in judged[-1]["components"] and judged[-1]["min_agree"] == 4
+    assert result.state == "ALERTED" and "fisher" not in judged[-1]["components"] and judged[-1]["min_agree"] == 3
 
 
-def test_a_downtrend_is_refused_regime_with_the_owners_words_never_quoted_never_on_the_desk(store, judged):
-    (result,), read = _run(store, _five(-4.0), judged)
+def test_a_downtrend_set_off_is_refused_regime_with_the_owners_words_never_quoted_never_on_the_desk(store, judged):
+    (result,), read = _run(store, _five(-4.0), judged, params=_downtrend_off())
     assert result.state == "REFUSED" and result.check["failed_check"] == "regime"
     assert result.check["words"] == "Not alerted: NIFTY in a downtrend: no tested rule makes money here"
     assert judged == [] and read == []

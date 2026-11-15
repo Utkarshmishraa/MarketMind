@@ -21,6 +21,7 @@ from ideas.ideas.option_lane import qualify
 from ideas.ideas.option_lane.scenarios import evaluate, regime_state, registry, rules
 from ideas.ideas.option_lane.scenarios.view import View
 from shared.contracts.ideas_params import load_params
+from ideas.tests.lane_baseline import baseline_only
 from shared.contracts.bar import Bar
 
 DAY = date(2026, 11, 6)
@@ -88,16 +89,18 @@ def _run(o0: float, step: float, n: int, wick: float = 5.0) -> list[tuple]:
 # ------------------------------------------------------------------------------------------------------- the registry
 def test_every_scenario_is_registered_with_id_version_hash_enabled_and_maturity():
     book = _book()
-    assert set(book.scenarios) == {"B1", "R", "B2", "B3", "S1", "S2A", "S2B", "S3", "R1", "R2", "R3", "T1"}
+    assert set(book.scenarios) == {"B1", "R", "D", "B2", "B3", "S1", "S2A", "S2B", "S3", "R1", "R2", "R3", "T1"}
     for s in book.scenarios.values():
         assert s.available, s.problem
         assert s.version >= 1 and len(s.config_hash) == 12 and s.maturity in registry.MATURITIES
     new = [s for sid, s in book.scenarios.items() if sid not in ("B1", "R")]
-    assert all(not s.enabled and s.maturity == "experimental" for s in new)   # the owner switches each on
-    assert book.rules() == [] and book.unavailable() == []
+    owner_on = {"D", "S1", "S2A", "S3"}   # owner 16 Nov 2026: the downtrend rule and the put scenarios switched on
+    assert all(s.enabled is (s.scenario_id in owner_on) and s.maturity == "experimental" for s in new)
+    assert [s.scenario_id for s in book.rules()] == ["S1", "S3", "S2A"] and book.unavailable() == []
     assert book.baseline_for("uptrend").scenario_id == "B1" and book.baseline_for("sideways").scenario_id == "R"
-    assert book.baseline_for("downtrend") is None and book.baseline_for("unknown") is None   # downtrend stays vetoed
-    assert book.baseline["matches"] and book.baseline["config_hash"] == "225165d800cb"
+    # owner 16 Nov 2026: a downtrend is D's (was vetoed); an unknown regime still has none
+    assert book.baseline_for("downtrend").scenario_id == "D" and book.baseline_for("unknown") is None
+    assert book.baseline["matches"] and book.baseline["config_hash"] == "a68c44b8b1f9"
     assert book.scenarios["R2"].label == "EXPERIMENTAL" and book.scenarios["B1"].label == ""
 
 
@@ -118,7 +121,7 @@ def test_a_rule_scenario_reads_the_lanes_own_limits_and_its_hash_follows_every_v
 
 
 def test_an_invalid_entry_is_unavailable_alone_and_an_invalid_block_raises():
-    p = load_params()
+    p = baseline_only(load_params())
     bad = copy.deepcopy(p)
     entries = bad["option_lane"]["scenarios"]["entries"]
     entries["R2"]["enabled"] = True

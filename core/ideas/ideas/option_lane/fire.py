@@ -103,33 +103,62 @@ def _record_incomplete(row: Row, candle, minutes: int) -> None:
                  candle.at.isoformat(), len({b.ts for b in candle.rows}), minutes)
 
 
-def row_trigger(row: Row, bars: list, at: datetime, win: Window, minutes: int, session: date) -> Trigger | None:
+# Owner 16 Nov 2026 ("No such restriction from now on for settings"): an index level refused for one of these checks is
+# tried again on a later 5-minute close beyond it (was: never that day). These are the lane's selection checks, never a
+# data-quality gate: a level refused for a price, quote, spread, contract, levels or quality reason, missed, or alerted,
+# is not tried again (those gates stay closed).
+RETRIED_AFTER = frozenset({"regime", "qualification", "open_cap", "scenario_off", "daily_list_full"})
+
+
+def _row_id(row: Row, session: date, retry_close: datetime | None) -> str:
+    """The trigger id of a level row: its first candle's id as always; a retry adds its own candle close."""
+    parts = ("option_lane", session.isoformat(), row.source, row.family, row.root, row.side, round(row.level, 2))
+    return stable_id(*parts) if retry_close is None else stable_id(*parts, "retry", retry_close.isoformat())
+
+
+def row_trigger(row: Row, bars: list, at: datetime, win: Window, minutes: int, session: date,
+                decided: dict | None = None) -> Trigger | None:
     """The first closed candle of the session beyond ``row.level``, when it closed inside the window; else None.
-    T-3491: for a list or index row a candle with a missing minute is never a trigger (candle incomplete, recorded)."""
+    T-3491: for a list or index row a candle with a missing minute is never a trigger (candle incomplete, recorded).
+    ``decided`` ({trigger id: failed check, or the state when not refused}; record.decided_ids): an INDEX row whose
+    first trigger and every retry since were refused for a RETRIED_AFTER check gives the newest closed candle beyond
+    the level as a new trigger (owner 16 Nov 2026)."""
     sign = SIGN[row.side]
     incomplete: list | None = [] if row.source in WHOLE_CANDLE_SOURCES else None
     candles = closed_candles(bars, minutes, win.opened, at, incomplete)
     for candle in incomplete or []:
         if sign * (candle.close - row.level) > 0:
             _record_incomplete(row, candle, minutes)
-    for candle in candles:
-        if sign * (candle.close - row.level) <= 0:
-            continue
-        close_at = candle.at + timedelta(minutes=minutes)
-        if not win.start <= close_at <= win.end:
-            return None
-        return Trigger(stable_id("option_lane", session.isoformat(), row.source, row.family, row.root, row.side,
-                                 round(row.level, 2)),
-                       row.root, row.side, row.family, row.source, row.level, close_at, float(candle.close),
-                       float(row.level), row.grade)
-    return None
+    beyond = [c for c in candles if sign * (c.close - row.level) > 0]
+    if not beyond:
+        return None
+    first = beyond[0]
+    trigger = _candle_trigger(row, first, minutes, session, win, None)
+    if trigger is None or row.source != INDEX or decided is None or trigger.trigger_id not in decided:
+        return trigger
+    retries = [_row_id(row, session, c.at + timedelta(minutes=minutes)) for c in beyond[1:]]
+    if any(decided[tid] not in RETRIED_AFTER for tid in [trigger.trigger_id, *retries] if tid in decided):
+        return None
+    newest = candles[-1]
+    if newest is first or sign * (newest.close - row.level) <= 0:
+        return None
+    return _candle_trigger(row, newest, minutes, session, win, newest.at + timedelta(minutes=minutes))
+
+
+def _candle_trigger(row: Row, candle, minutes: int, session: date, win: Window,
+                    retry_close: datetime | None) -> Trigger | None:
+    close_at = candle.at + timedelta(minutes=minutes)
+    if not win.start <= close_at <= win.end:
+        return None
+    return Trigger(_row_id(row, session, retry_close), row.root, row.side, row.family, row.source, row.level, close_at,
+                   float(candle.close), float(row.level), row.grade)
 
 
 def row_triggers(rows: list[Row], bars_of: dict[int, list], at: datetime, win: Window, minutes: int,
-                 session: date) -> list[Trigger]:
+                 session: date, decided: dict | None = None) -> list[Trigger]:
     out = []
     for row in rows:
-        trigger = row_trigger(row, bars_of.get(row.token) or [], at, win, minutes, session)
+        trigger = row_trigger(row, bars_of.get(row.token) or [], at, win, minutes, session, decided)
         if trigger is not None:
             out.append(trigger)
     return out

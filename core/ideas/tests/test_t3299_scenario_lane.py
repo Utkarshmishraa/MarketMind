@@ -27,6 +27,7 @@ from ideas.ideas.option_lane.scenarios import regime_state, rules
 from ideas.ideas.option_lane.types import LaneDeps
 from shared.contracts.option_contract import Contract
 from shared.contracts.ideas_params import load_params
+from ideas.tests.lane_baseline import baseline_only
 from shared.contracts.bar import Bar
 from ideas.ideas.store import IdeaStore
 
@@ -66,7 +67,7 @@ def store(tmp_path):
 
 
 def _params(on: tuple = (), mutate=None) -> dict:
-    p = copy.deepcopy(load_params())
+    p = baseline_only(load_params())   # owner 16 Nov 2026 switched S1 / S2A / S3 on: each test names its own
     for sid in on:
         p["option_lane"]["scenarios"]["entries"][sid]["enabled"] = True
         if "instruments" not in p["option_lane"]["scenarios"]["entries"][sid] and sid != "T1":
@@ -340,28 +341,25 @@ def test_the_baseline_reproduces_the_same_decisions_with_or_without_the_scenario
     assert first == _baseline(fresh("b"), load_params(), _five(step))           # the same inputs: the same decisions
     assert first == _baseline(fresh("c"), _without_scenarios(), _five(step))    # the registry only labels the baseline
     assert first == _baseline(fresh("d"), _all_on(), _five(step))               # new scenarios never touch it
-    # the frozen decisions (10 Nov 2026 router): uptrend -> alert on the first OTM strike at the ask; downtrend vetoed
-    if step > 0:
-        assert first == [("RELIANCE", "CE", "INTRADAY_BREAKOUT", "watchlist", "ALERTED", "RELIANCE26NOV1520CE", 25.2,
-                          first[0][7], first[0][8], None, "Alert sent")]
-        assert first[0][7] < 25.2 and first[0][8][0] > 25.2
-    else:
-        assert first == [("RELIANCE", "CE", "INTRADAY_BREAKOUT", "watchlist", "REFUSED", "RELIANCE26NOV1520CE", None,
-                          None, (), "regime", "Not alerted: NIFTY in a downtrend: no tested rule makes money here")]
+    # the frozen decisions: uptrend -> alert on the first OTM strike at the ask; owner 16 Nov 2026: a downtrend has
+    # its rule (D) too, so it alerts the same way (was vetoed)
+    assert first == [("RELIANCE", "CE", "INTRADAY_BREAKOUT", "watchlist", "ALERTED", "RELIANCE26NOV1520CE", 25.2,
+                      first[0][7], first[0][8], None, "Alert sent")]
+    assert first[0][7] < 25.2 and first[0][8][0] > 25.2
 
 
 def test_the_live_config_is_the_frozen_baseline_and_each_baseline_row_carries_its_audit(store, judged):
     from ideas.ideas.option_lane.scenarios import registry
     p = load_params()
-    assert qualify.settings(p)["version"] == "225165d800cb"
+    assert qualify.settings(p)["version"] == "a68c44b8b1f9"   # owner 16 Nov 2026: the router with its downtrend rule
     book = registry.load(p)
-    assert book.baseline == {"strategy_id": "OL-BASELINE-REGIME-ROUTER", "config_hash": "225165d800cb",
-                             "live_hash": "225165d800cb", "matches": True,
-                             "mapping": {"uptrend": "B1", "sideways": "R", "downtrend": "veto"}}
-    _baseline(store, p, _five(4.0))
+    assert book.baseline == {"strategy_id": "OL-BASELINE-REGIME-ROUTER", "config_hash": "a68c44b8b1f9",
+                             "live_hash": "a68c44b8b1f9", "matches": True,
+                             "mapping": {"uptrend": "B1", "sideways": "R", "downtrend": "D"}}
+    _baseline(store, baseline_only(p), _five(4.0))
     (row,) = _log(store)
     audit = row["facts"]["audit"]
-    assert audit["strategy_id"] == "OL-BASELINE-REGIME-ROUTER" and audit["config_hash"] == "225165d800cb"
+    assert audit["strategy_id"] == "OL-BASELINE-REGIME-ROUTER" and audit["config_hash"] == "a68c44b8b1f9"
     assert audit["scenario"]["id"] == "B1" and audit["maturity"] == "approved" and audit["scenario"]["label"] == ""
     assert audit["regime"]["state"] == "uptrend" and audit["regime"]["rule"].startswith("uptrend: 3 of")
     assert audit["contract"]["chosen"]["tradingsymbol"] == "RELIANCE26NOV1520CE"

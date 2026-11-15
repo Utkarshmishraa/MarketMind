@@ -115,19 +115,25 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
     # stored day candles and every recorder read / write below run on a worker thread, awaited at once (same order)
     listed_rows = await asyncio.to_thread(deps.watchlist, day)
     prev = await asyncio.to_thread(deps.prev_levels, day, cfg["index_roots"])
+    if deps.bar_levels:
+        prev = {**prev, **await _bar_levels(deps, day, [r for r in cfg["index_roots"] if r not in prev])}
     rows = watch.build(listed_rows, day.isoformat(), deps.tokens, deps.index_tokens, prev, cfg["index_roots"])
     if cfg["scanner_feed"] and deps.scanner is not None:   # owner 12 Nov 2026, experimental: off = the baseline as before
         rows = watch.with_scanner(rows, deps.scanner(day))
     bars_of = await _bars_of(deps, sorted({r.token for r in rows}), win.opened) if rows else {}
     settings = _strategies(deps)
     windows, grades = await asyncio.to_thread(_mine_windows, settings, deps.params, day, deps.grades)   # schedule reads
-    triggers = fire.row_triggers(rows, bars_of, at, win, int(cfg["pick_candle_minutes"]), day)
+    done = await asyncio.to_thread(deps.recorder.decided, day)
+    # owner 16 Nov 2026: a refused index level is tried again on a later close (fire.RETRIED_AFTER); never while a
+    # trigger of that level still waits on its price read
+    waiting = {(t.root, t.side) for t in deps.pending.values() if t.source == watch.INDEX}
+    triggers = [t for t in fire.row_triggers(rows, bars_of, at, win, int(cfg["pick_candle_minutes"]), day, done)
+                if t.source != watch.INDEX or t.trigger_id in deps.pending or (t.root, t.side) not in waiting]
     listed = fire.listed_roots(deps.contracts, day)   # a My strategy signal on an underlying with no contract: nothing
     signals = [s for s in (await deps.signals(at) if settings.live() else []) if str(s.get("symbol")) in listed]
     triggers += fire.strategy_triggers(signals, grades, windows)
     if deps.follow is not None:   # T-3291 capture: the contract each watched row would pick at its level, taped all session
         deps.follow(await asyncio.to_thread(watched_contracts, rows, deps.contracts, day, deps.params, at))
-    done = await asyncio.to_thread(deps.recorder.decided, day)
     fresh: dict = {}
     for t in [*deps.pending.values(), *triggers]:   # a retried trigger keeps its own candle: the first one seen wins
         if t.trigger_id not in done:
@@ -202,7 +208,8 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
     # owner 12 Nov 2026: at most option_lane.max_open_alerts lane alerts open at once; each held to its exit plan
     cap, hold = cfg["max_open_alerts"], cfg["exit_plan"] == check.EXIT_CLOSE
     exit_at = open_cap.lane_exit_at(day, win, deps.params, hold)
-    open_now = await open_cap.open_alerts(deps, day, at, exit_at) \
+    indexes = frozenset(cfg["index_roots"])   # owner 16 Nov 2026: index alerts are outside the stock alerts' cap
+    open_now = await open_cap.open_alerts(deps, day, at, exit_at, indexes) \
         if cap is not None and any(d.state == record.ALERTED for d, _ in decisions) else None
     slots_now: set = set()   # T-3362: this close's alerts on one side (CE / PE) take one slot of the cap
     results = []
@@ -214,7 +221,8 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
             full = check.Verdict(False, qualify.LIST_FULL, True, words, dict(decision.verdict.facts))
             decision = replace(decision, state=record.REFUSED, words=words, verdict=full, entry=None, stop=None,
                                targets=())
-        elif decision.state == record.ALERTED and open_cap.full(open_now, cap, slots_now, decision.trigger.side):
+        elif decision.state == record.ALERTED and open_cap.full(open_now, cap, slots_now, decision.trigger.side,
+                                                                decision.trigger.root in indexes):
             words = open_cap.words(open_now, cap)
             capped = check.Verdict(False, check.OPEN_CAP, True, words,
                                    {**decision.verdict.facts, check.OPEN_CAP: {"open": open_now, "max": cap}})
@@ -228,11 +236,51 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
         if written.get("state") == record.ALERTED:
             room = None if room is None else room - 1
             close_room = None if close_room is None else close_room - 1
-            open_now = open_cap.taken(open_now, slots_now, decision.trigger.side)
+            if decision.trigger.root not in indexes:
+                open_now = open_cap.taken(open_now, slots_now, decision.trigger.side)
         result = _result(decision, written)
         _log_result(result, cfg["hard_delay_s"])
         results.append(result)
     return results
+
+
+_BAR_LEVELS: dict = {}   # (session, root) -> (high, low) read from the previous session's 1-minute bars
+
+
+async def _bar_levels(deps: LaneDeps, day: date, roots: list[str]) -> dict[str, tuple[float, float]]:
+    """T-3658 (FINNIFTY index triggers never decided, lane_check 9, 11 and 12 Nov 2026): the previous session's (high,
+    low) of an index root with no stored day candle (an index the daily refresh did not store yet: FINNIFTY,
+    MIDCPNIFTY and the others had none before 13 Nov evening), from that session's 1-minute bars on the lane's own bar
+    path; the lane check's expected table reads the same fallback (lane_expected.previous_high_low). Fails closed:
+    only a session whose every minute is held gives levels, else the root keeps no index row (levels missing)."""
+    wanted = [r for r in roots if r in deps.index_tokens]
+    if not wanted:
+        return {}
+    schedule = deps.schedule
+    prev = shared.session.previous_session(day, schedule=schedule)
+    opened = shared.session.session_open_at(prev, schedule=schedule)
+    sched = schedule or shared.session.load()
+    closes = sched.at(prev, sched.close_time(prev, "CM_CAS"))
+    if opened is None or closes is None:
+        return {}
+    minutes = int((closes - opened).total_seconds() // 60)
+    out = {}
+    for root in wanted:
+        if (prev, root) in _BAR_LEVELS:
+            out[root] = _BAR_LEVELS[(prev, root)]
+            continue
+        try:
+            bars = await deps.bars(int(deps.index_tokens[root]), "1m", shared.session.fetch_start(prev, schedule=schedule))
+        except Exception as exc:  # noqa: BLE001 - unreadable bars: no levels (fail closed), read again next close
+            _log.warning("option_lane_prev_bars_unreadable root=%s error=%s", root, type(exc).__name__)
+            continue
+        held = [b for b in bars or [] if opened <= b.ts < closes]
+        if len({b.ts for b in held}) < minutes:   # a gap: never a level from a part of the session
+            continue
+        if len(_BAR_LEVELS) > 1000:
+            _BAR_LEVELS.clear()
+        out[root] = _BAR_LEVELS[(prev, root)] = (max(float(b.high) for b in held), min(float(b.low) for b in held))
+    return out
 
 
 def _choose_all(triggers: list, settings, contracts: dict, day: date, params: dict) -> tuple[dict, dict]:

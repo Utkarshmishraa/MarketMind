@@ -122,13 +122,15 @@ def _at(session, hhmm, **over):
 def test_the_router_is_the_configured_rule_per_regime_and_unknown_takes_nothing():
     route = lm.router()
     row = _row(breakout=True, ema=True)                        # ADX 25, DI gap 10; adx, breakout, ema, market agree
-    assert route.by_regime["downtrend"] is None and route.fallback is None
+    assert route.by_regime["downtrend"] is not None and route.fallback is None   # owner 16 Nov 2026: a downtrend rule
     up = {**row, "regime": "uptrend", "ema": False}
     assert not route.passes(up)                                # ADX needs a DI gap above 10 there: 2 of 4
     assert route.passes({**up, "di_gap": 11.0})
-    assert route.passes({**row, "regime": "sideways"})         # 4 of 5 (no Fisher): DI gap 0 there
-    assert not route.passes({**row, "regime": "sideways", "ema": False})
-    assert not route.passes({**row, "regime": "downtrend", "di_gap": 30.0})
+    assert route.passes({**row, "regime": "sideways"})         # owner 16 Nov 2026: 3 of the 4, DI gap 0 there
+    assert route.passes({**row, "regime": "sideways", "ema": False})
+    assert not route.passes({**row, "regime": "sideways", "ema": False, "breakout": False})
+    assert route.passes({**row, "regime": "downtrend", "di_gap": 30.0})
+    assert not route.passes({**row, "regime": "downtrend", "ema": False})   # DI gap 10 is not above 10: 2 of 4
     assert not route.passes({**row, "regime": "unknown", "di_gap": 30.0})
 
 
