@@ -50,7 +50,10 @@ export function roomToday(riskDay, {session = null} = {}) {
     change = [riskText, limit !== null ? `limit ${sentenceMoney(limit)}` : null].filter(Boolean).join(' · ');
     tone = 'info';
   } else if (r.state === 'NO_LIMIT') { value = 'No limit set'; change = [lostText, riskText, streakText].filter(Boolean).join(' · '); }
-  else if (r.state === 'UNKNOWN') { reason = `Not known: ${r.reason || "today's loss could not be read"}`; change = [limit !== null ? `limit ${sentenceMoney(limit)}` : null, streakText].filter(Boolean).join(' · '); }
+  // T-3357 (live 12-13 Nov: Room today read "Not known" with NIFTY / BANKNIFTY JAN FUT open and its 72k at the stops
+  // nowhere): an unknown worst case hides only the worst case; the facts that ARE known (today's realised loss, the open
+  // risk or its measured floor) stay on the second line beside the reason, never dropped and never shown as room left
+  else if (r.state === 'UNKNOWN') { reason = `Not known: ${r.reason || "today's loss could not be read"}`; change = [limit !== null ? `limit ${sentenceMoney(limit)}` : null, lostText, riskText, streakText].filter(Boolean).join(' · '); }
   else {
     value = r.state === 'OVER' ? `Over by ${sentenceMoney(Math.abs(left ?? 0))}` : `${sentenceMoney(left)} left`;
     change = [limit !== null ? `of ${sentenceMoney(limit)}` : null, lostText, riskText, streakText].filter(Boolean).join(' · ');
