@@ -87,7 +87,7 @@ describe('the menu: My trades first, then Manual watch and the evening lists; th
     expect(railSections({ positions: [CLOSED_EQ], today: '2026-10-09' }).at(-1).items).toEqual([]);   // closed on another day
     expect(secs[0].items[0].sub).toBe('BUY · 130 qty · open');
     expect(railSelection(secs[0].items[0])).toMatchObject({ kind: 'trade', id: 'P1', symbol: 'NIFTY26O1325200CE', exchange: 'NFO' });
-    expect(indexPicks().map(i => i.symbol)).toEqual(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY']);
+    expect(indexPicks().map(i => i.symbol)).toEqual(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'NIFTYNXT50', 'SENSEX', 'BANKEX', 'NIFTYFPI', 'SENSEX50']);   // T-3660: every recorded index
     const view = resolveView({ kind: 'trade', id: 'P1' }, [OPT]);
     const d = deriveChart({ payload: payloadOf(candles5m('11:45:00')), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
     const markup = renderToStaticMarkup(<ChartsView {...viewProps(d, view, { sections: secs, indices: indexPicks() })} />);

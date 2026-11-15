@@ -441,7 +441,7 @@ describe('one canonical dashboard', () => {
 // (NIFTY 50 today, Bank NIFTY today, Events), then info (Sectors, Biggest moves, Heatmap, the phase card).
 // T-1765 keeps the heatmap wide beside one-column cards on the grids layout.json lists.
 describe('T-2507 Dashboard cards in urgency order (act now, watch, info)', () => {
-  const ACT = ['desk'], WATCH = ['n50', 'bank', 'events', 'provisional'], INFO = ['sectors', 'moves', 'heat', 'phase'];
+  const ACT = ['desk'], WATCH = ['n50', 'bank', 'every-index', 'events', 'provisional'], INFO = ['sectors', 'moves', 'heat', 'phase'];
   const level = id => (ACT.includes(id) ? 0 : WATCH.includes(id) ? 1 : INFO.includes(id) ? 2 : 3);
   it('puts every watch card before every info card, the heatmap after NIFTY 50 today, on every grid and phase', () => {
     const view = buildView(inputs(ist(D, '11:00:00')));
@@ -493,9 +493,9 @@ describe('teaching and phone', () => {
     const html = renderToStaticMarkup(<DashboardView view={buildView(inputs(ist(D, '11:00:00')))} ui={ui} set={set} universe={universe} now={ist(D, '11:00:00')} />);
     expect(html).not.toMatch(/dashboard-kpi-swipe-hint|Swipe for more/);
   });
-  it('uses NSE index names', () => {
-    expect(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY'].map(s => indexName({ symbol: s })))
-      .toEqual(['NIFTY 50', 'NIFTY BANK', 'NIFTY FINANCIAL SERVICES', 'NIFTY MIDCAP SELECT']);
+  it('T-3660: index names come from the one index list (lib/indices.js)', () => {
+    expect(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'SENSEX50'].map(s => indexName({ symbol: s })))
+      .toEqual(['NIFTY 50', 'Bank NIFTY', 'Fin NIFTY', 'SENSEX 50']);
   });
 });
 
@@ -578,7 +578,7 @@ describe('T-2507 the Dashboard cards (design 8.2)', () => {
   it('urgency order: Trade ideas, then the watch cards (indices, events), then the information cards', () => {
     const view = withPlan('11:00:00').view;
     const ids = dashboardCards({ view, ui, set, universe, cols: 2 }).map(c => c.id);
-    expect(ids).toEqual(['desk', 'n50', 'bank', 'events', 'provisional', 'sectors', 'moves', 'heat', 'phase']);
+    expect(ids).toEqual(['desk', 'n50', 'bank', 'every-index', 'events', 'provisional', 'sectors', 'moves', 'heat', 'phase']);
   });
   it('the index cards mark yesterday\'s high and low and today\'s open on the range bar', () => {
     const { html } = withPlan('11:00:00');
@@ -664,11 +664,11 @@ describe('T-2555 the Dashboard fixed cards while its reads are pending', () => {
     const view = buildView(inputs(ist(D, '11:42:07'), { monitor: WAIT, plan: WAIT, insight: WAIT }));
     expect(view.cardsPending).toBe(true);
     const pending = dashboardCards({ view, ui, set, universe, pending: true });
-    expect(pending.map(c => c.id)).toEqual(['desk', 'n50', 'bank', 'events']);
+    expect(pending.map(c => c.id)).toEqual(['desk', 'n50', 'bank', 'every-index', 'events']);
     for (const c of pending) expect(renderToStaticMarkup(<>{c.body}</>), c.id).toMatch(/role="status"|aria-busy/);
     // the answered page keeps the same first four in the same order, then the info cards
     const done = dashboardCards({ view: buildView(inputs(ist(D, '11:42:07'))), ui, set, universe });
-    expect(done.map(c => c.id).slice(0, 4)).toEqual(['desk', 'n50', 'bank', 'events']);
+    expect(done.map(c => c.id).slice(0, 5)).toEqual(['desk', 'n50', 'bank', 'every-index', 'events']);
     expect(done.map(c => c.id)).toEqual(expect.arrayContaining(['sectors', 'moves', 'heat']));
   });
   it('the live page draws the pending cards one frame after it mounts (never in the placeholder frame)', () => {

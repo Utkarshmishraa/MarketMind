@@ -14,7 +14,7 @@ import ReadError from '@/components/ui/ReadError';
 import {lastGoodText} from '@/lib/read-failure';
 import {CONTEXT_NOTE, OI_LEARN, OI_NO_CHAIN, chainContext, num, strikeSignalText, wallPlacement} from '@/lib/option-context';
 import {numberText} from '@/lib/ui-core/fact-format.js';
-import {isIndexSymbol} from '@/components/chart/quick-contract';
+import {isChainIndex} from '@/components/chart/quick-contract';   // T-3660: only an index whose chain is served has OI
 import styles from './Case.module.css';
 
 const level = v => numberText(Math.round(v));
@@ -44,7 +44,7 @@ export function strikeContextLine(subject, oi, atm, {nowMs = Date.now(), staleAf
   const type = String(subject?.optionType || '').toUpperCase();
   if (strike === null || !['CE', 'PE'].includes(type)) return null;
   const sym = String(subject?.underlying || '').trim().toUpperCase();
-  if (!isIndexSymbol(sym)) return {state: 'unavailable', asOf: null, title: '', text: `Option strike context: ${OI_NO_CHAIN}.`};
+  if (!isChainIndex(sym)) return {state: 'unavailable', asOf: null, title: '', text: `Option strike context: ${OI_NO_CHAIN}.`};
   const ctx = chainContext(oi, {nowMs, staleAfterS});
   if (!ctx) {
     return error ? {state: 'error', asOf: null, title: '', text: `Option chain of ${sym} unavailable (${error}).`}
@@ -63,7 +63,7 @@ export function strikeContextLine(subject, oi, atm, {nowMs = Date.now(), staleAf
 
 /** `subject`: the case read's {underlying, strike, optionType, stop} (core/ideas/idea_detail.py strike_subject). */
 export default function OptionWallsLine({subject, now, staleAfterS = null, learn = false}) {
-  const sym = subject && isIndexSymbol(subject.underlying) ? String(subject.underlying).toUpperCase() : null;
+  const sym = subject && isChainIndex(subject.underlying) ? String(subject.underlying).toUpperCase() : null;
   const read = useQuery(INSIGHT_QUERIES.oi(sym || 'NIFTY', {enabled: Boolean(sym)}));
   const atm = useQuery({...INSIGHT_QUERIES.atm(), enabled: Boolean(sym)});
   const line = strikeContextLine(subject, sym ? read.data : null, sym ? atm.data : null, {nowMs: now, staleAfterS, loading: read.isLoading,

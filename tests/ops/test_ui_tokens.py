@@ -30,7 +30,7 @@ def _vars(css: str, selector: str) -> dict[str, str]:
 
 def test_generated_files_equal_a_fresh_generation():
     fresh = ui_tokens.render()
-    assert set(fresh) == {ui_tokens.WEB_CSS, ui_tokens.LAYOUT_JS}
+    assert set(fresh) == {ui_tokens.WEB_CSS, ui_tokens.LAYOUT_JS, ui_tokens.INDEX_JSON}   # T-3660: the web index list
     for rel, text in fresh.items():
         assert (ROOT / rel).is_file(), f"{rel} is missing; run python scripts/ui_tokens.py"
         assert _text(rel) == text, f"{rel} was edited by hand or not regenerated; run python scripts/ui_tokens.py"

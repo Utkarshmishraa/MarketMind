@@ -36,6 +36,13 @@ _ROOT = r"(?P<root>[A-Z0-9&\-]+?)"
 INDEX_SPOT_NAMES = {"NIFTY": "NIFTY 50", "BANKNIFTY": "NIFTY BANK", "FINNIFTY": "NIFTY FIN SERVICE",
                     "MIDCPNIFTY": "NIFTY MID SELECT", "NIFTYNXT50": "NIFTY NEXT 50", "SENSEX": "SENSEX",
                     "BANKEX": "BANKEX", "NIFTYFPI": "NIFTY FPI 150", "SENSEX50": "SNSX50"}
+# T-3660 (owner 16 Nov 2026: "new indices nowhere visible"): the plain name each index has on screen, in the same order.
+# The web reads this whole list (and INDEX_EXCHANGE) through the generated core/web/lib/index-list.js
+# (scripts/ui_tokens.py), so every page that lists indices shows every recorded index; the short strip names are
+# layout (ui/layout.json).
+INDEX_LABELS = {"NIFTY": "NIFTY 50", "BANKNIFTY": "Bank NIFTY", "FINNIFTY": "Fin NIFTY", "MIDCPNIFTY": "Midcap NIFTY",
+                "NIFTYNXT50": "NIFTY Next 50", "SENSEX": "SENSEX", "BANKEX": "BANKEX", "NIFTYFPI": "NIFTY FPI 150",
+                "SENSEX50": "SENSEX 50"}
 
 
 def index_spot_name(underlying: str | None) -> str | None:

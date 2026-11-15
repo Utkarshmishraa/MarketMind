@@ -36,6 +36,7 @@ from shared.session import IST
 from ideas.ideas.strategy_ideas.card import LINE_MAX
 from shared.contracts.alert_types import STRATEGY_IDEA
 from shared.contracts.numeric import finite_number as _num
+from shared.contracts.kite_names import INDEX_SPOT_NAMES
 
 ACT, WATCH, INFO = "act", "watch", "info"
 BANDS = (ACT, WATCH, INFO)
@@ -379,6 +380,17 @@ def levels_missing_row(root: str) -> dict:
                                   "it until the day's levels are loaded.", "at": None, "kind": "level"}
 
 
+NOT_RECORDED = "Not recorded"
+
+
+def not_recorded_row(root: str) -> dict:
+    """T-3660: a recorded index (shared.contracts.kite_names) the options lane does not watch yet: listed, in plain
+    words, so it is never missing from Ideas; no levels and no alert (nothing is invented for it)."""
+    return {"key": f"level:{root}", "band": WATCH, "group": "index_level", "label": root, "status": NOT_RECORDED,
+            "numbers": [], "why": "No last-session high or low of this index is recorded for the options lane yet, so "
+                                  "no option alert can fire on it.", "at": None, "kind": "level"}
+
+
 def waits_word(target: Any) -> str | None:
     """'Waits for Wed 11 Nov open' for the next session's ISO date; None when it is not a date."""
     try:
@@ -439,6 +451,9 @@ def _watch(watch: dict | None) -> list[dict]:
     special = watch.get("special") if isinstance(watch.get("special"), str) else None
     rows = [index_level_row(str(root), *pair, waits=waits, special=special) for root, pair in levels.items()]
     rows += [levels_missing_row(str(root)) for root in watch.get("levels_missing") or [] if root not in levels]
+    # T-3660 (owner 16 Nov 2026: "new indices nowhere visible"): every recorded index has its row, in kite_names order
+    shown = {r["label"] for r in rows}
+    rows += [not_recorded_row(root) for root in INDEX_SPOT_NAMES if root not in shown]
     if live.get("session_today") is True:   # the list made for the session in hand
         rows += [pick_row(sym, p) for sym, p in picks]
     elif live.get("state") == "WAITING" and waits:   # the list made for the next session, before it opens

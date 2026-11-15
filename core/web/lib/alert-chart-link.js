@@ -4,12 +4,15 @@
 // symbol, the contract (Kite symbol, exchange, strike, CE/PE, expiry), the timeframe, the signal day and the alert time
 // survive the trip. The chart opens the contract (paired with its underlying) when there is one, on the alert's
 // timeframe, centred on the alert time with an ALERT mark; the idea's levels are drawn only when they are prices of the
-// opened chart. Pure ES module, no imports (the Desk's CommonJS logic requires it too). Replay context only: a link never
+// opened chart. Pure ES module; its one import is the index list (lib/indices.js, T-3660). Replay context only: a link never
 // makes a live idea.
 
+import {INDEX_LIST} from './indices.js';
+
 const SYMBOL = /^[A-Z0-9&_.-]{1,30}$/;
-const INDEX_ROOTS = new Set(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX', 'BANKEX']);
-const BSE_ROOTS = new Set(['SENSEX', 'BANKEX']);
+// T-3660: every recorded index from the one list; its BSE ones (SENSEX, BANKEX, SENSEX50) trade on BFO
+const INDEX_ROOTS = new Set(INDEX_LIST.map(i => i.symbol));
+const BSE_ROOTS = new Set(INDEX_LIST.filter(i => i.exchange === 'BSE').map(i => i.symbol));
 /** The chart timeframes a link may carry (lib/chart-history TIMEFRAMES ids); anything else opens on 5 minutes. */
 export const LINK_TIMEFRAMES = Object.freeze(['minute', '5minute', '15minute', '60minute', 'day']);
 export const DEFAULT_TIMEFRAME = '5minute';

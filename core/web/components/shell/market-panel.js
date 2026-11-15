@@ -20,11 +20,8 @@ import {LAST_SESSION_SOURCE, lastSessionLabel} from '../../lib/last-session';
 import {LAYOUT} from '../../lib/ui-layout.js';
 import {signedNumber} from '../../lib/ui-core/money.js';
 
-// The indices the endpoint serves (read 22 Oct), in panel order, with their plain names. SENSEX is not served (owner:
-// "no SENSEX for now").
-export const PANEL_INDICES = Object.freeze([
-  ['NIFTY', 'NIFTY 50'], ['BANKNIFTY', 'BANK NIFTY'], ['FINNIFTY', 'FIN NIFTY'], ['MIDCPNIFTY', 'MIDCAP'],
-]);
+import {NOT_RECORDED, everyIndex} from '../../lib/indices.js';
+
 const VIX = 'India VIX';
 const VIX_SYMBOL = 'INDIAVIX';
 /** T-2580: the strip's short plain name of an index (layout.json ticker.shortNames); a symbol not listed keeps its full name. */
@@ -153,8 +150,6 @@ export function indicesView(status, now, phase) {
   const body = status?.indices || null;
   const staleAfterS = quoteStaleLimit(status?.context) ?? 60;
   const closed = Boolean(phase && CLOSED_PHASES.has(phase.id));
-  const rows = Array.isArray(body?.indices) ? body.indices : [];
-  const bySymbol = new Map(rows.map((r) => [String(r?.symbol || '').toUpperCase(), r]));
   const observed = body?.orchestrator?.observed_at || null;
   // pre-open honesty (the Dashboard's review must-fix 1): before the first tick of the day the row shows the last
   // session's close and move, labelled, never a 0.00 % "change" of today
@@ -180,11 +175,17 @@ export function indicesView(status, now, phase) {
       // the change basis is said in words (Kite's change is against the previous session's close)
       title: [Number.isFinite(p) ? `${ptsText ? `${ptsText} ` : ''}vs previous close` : ptsText, prev ? (prev.date ? lastSessionLabel(prev.date) : 'last session') : timestampAge(asOf, now).title || ''].filter(Boolean).join(' · ')};   // T-806: a source clock ahead of ours is explained
   };
-  const list = PANEL_INDICES.map(([sym, name]) => {
-    const r = bySymbol.get(sym);
+  // T-3660: every recorded index (lib/indices.js, the one list): the option indices in body.indices, the others in
+  // body.other_indices (market-data); an index the feed has no price for says "not recorded", never a 0 or a dash
+  const served = (key) => (Array.isArray(body?.[key]) ? body[key] : []);
+  const list = everyIndex(served('indices'), served('other_indices')).map(({index, row: r}) => {
+    const name = index.label;
     const prev = lastSession(r);
-    const row = r ? make(name, prev ? prev.close : r.last, prev ? prev.change_pct : r.percent_change, r.timestamp || observed, prev, prev ? prev.change : r.change) : {name, last: '—', change: '—', tone: 'info', age: '—', ageState: 'unavailable'};
-    return {...row, short: shortIndexName(sym, name)};
+    const priced = r && (prev || Number.isFinite(num(r.last)));
+    const row = priced ? make(name, prev ? prev.close : r.last, prev ? prev.change_pct : r.percent_change, r.timestamp || observed, prev, prev ? prev.change : r.change)
+      : {name, last: NOT_RECORDED, lastValue: null, change: '', tone: 'info', age: '—', ageState: 'unavailable', notRecorded: true,
+        title: `${name}: ${NOT_RECORDED} yet (no price from the index feed)`};
+    return {...row, symbol: index.symbol, short: shortIndexName(index.symbol, name)};
   });
   const vix = body?.vix;
   // before the open India VIX is the previous close: never a change, never a fresh value (the Dashboard's must-fix 1)

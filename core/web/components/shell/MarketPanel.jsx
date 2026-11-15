@@ -25,7 +25,7 @@ function IndexRows({rows, age, implied = null}) {
     <table className={styles.mktTable} data-testid="market-indices" aria-label="Index prices">
       <tbody>
         {rows.map((r) => (
-          <tr key={r.name} data-index={r.name} data-age-state={r.ageState} title={[r.name, r.title].filter(Boolean).join(' · ')}>
+          <tr key={r.name} data-index={r.name} data-age-state={r.ageState} data-recorded={r.notRecorded ? 'no' : undefined} title={[r.name, r.title].filter(Boolean).join(' · ')}>
             {/* T-2580: the short plain name (layout.json ticker.shortNames); the full name is the title and the accessible name */}
             <th scope="row" aria-label={r.name}>{r.short || r.name}</th>
             {/* a new price cues up / down for 400 ms (T-584); T-1616: each value in a .cell span (no shift when it gains a digit) */}

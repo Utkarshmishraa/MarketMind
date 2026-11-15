@@ -24,7 +24,7 @@ from market_data.domain.chain_view import (ATM_BAND_STEPS, ENGINE_TICK_MAX_AGE, 
                                             active_strikes_from_chain, build_is_final, completed_days, equity_quote,
                                             kite_time, last_session_boundary, last_session_move,
                                             oi_analytics_from_chain, quiet_rows, serve_window, tick_quote)
-from shared.contracts.kite_names import is_index
+from shared.contracts.kite_names import INDEX_EXCHANGE, INDEX_SPOT_NAMES, is_index
 from shared.contracts.strikes import atm_strike
 from shared.observability.service_token import service_headers   # T-2528
 from quote_tape import QuoteTape
@@ -185,17 +185,41 @@ def label_chain(chain: dict, now: datetime, refresh_error: str | None = None) ->
                           "max_age_seconds": LIVE_MAX_AGE_SECONDS, "judged_at": now.isoformat(), "reason": reason}}
 
 
+def index_row(sym: str, display: str, q: dict) -> dict:
+    """One index row of the index list from its Kite quote (``q`` empty: no price, every figure None)."""
+    last, prev = q.get("last_price"), (q.get("ohlc") or {}).get("close")
+    ts = kite_time(q.get("timestamp") or q.get("last_trade_time"))
+    change = round(last - prev, 2) if last is not None and prev else None
+    return {"symbol": sym, "name": display, "last": last, "change": change,
+            "percent_change": round(change / prev * 100, 2) if change is not None else None,
+            "open": (q.get("ohlc") or {}).get("open"), "high": (q.get("ohlc") or {}).get("high"),
+            "low": (q.get("ohlc") or {}).get("low"), "previous_close": prev, "timestamp": ts.isoformat() if ts else ""}
+
+
+def other_index_names(symbols: dict, names: dict) -> dict[str, tuple[str, str]]:
+    """T-3660 (owner 16 Nov 2026: "FINNIFTY, MIDCPNIFTY, SENSEX and the other recorded indices are nowhere visible"):
+    {Kite quote name: (F&O root, spot name)} of every recorded index (shared.contracts.kite_names, the one home) that
+    is not one of the option indices this service serves a chain for (``symbols``), in kite_names order."""
+    return {f"{INDEX_EXCHANGE.get(root, 'NSE')}:{spot}": (root, spot) for root, spot in INDEX_SPOT_NAMES.items()
+            if root not in symbols and f"{INDEX_EXCHANGE.get(root, 'NSE')}:{spot}" not in names}
+
+
 def label_indices(payload: dict, now: datetime, refresh_error: str | None = None) -> dict:
     """T-1175 / T-1267: each index row's age and label judged NOW from its own Kite timestamp (a row served from the
     cache ages honestly), the payload KITE_LIVE only when every row is live and no rebuild has failed, and ``as_of`` =
     the newest row's Kite timestamp. Out of session every label is KITE_CLOSED."""
     live = market_session(now)["is_market_open"]
-    rows = []
-    for row in payload.get("indices") or []:
+
+    def judged(row: dict) -> dict:
         age = _age(row.get("timestamp"), now)
         source = (SOURCE_CLOSED if not live else
                   SOURCE_LIVE if age is not None and age <= LIVE_MAX_AGE_SECONDS else SOURCE_STALE)
-        rows.append({**row, "age_seconds": age, "source": source})
+        return {**row, "age_seconds": age, "source": source}
+
+    rows = [judged(row) for row in payload.get("indices") or []]
+    # T-3660: the other recorded indices (no option chain served) are labelled row by row the same way, but never decide
+    # the payload's label: the engines and gates read only the option indices (``indices``)
+    others = [judged(row) for row in payload.get("other_indices") or []]
     stamps = [s for s in (kite_time(r.get("timestamp")) for r in rows) if s]
     if not live:
         source = SOURCE_CLOSED
@@ -203,8 +227,8 @@ def label_indices(payload: dict, now: datetime, refresh_error: str | None = None
         source = SOURCE_STALE
     else:
         source = SOURCE_LIVE
-    return {**payload, "source": source, "indices": rows, "as_of": max(stamps).isoformat() if stamps else None,
-            "judged_at": now.isoformat()}
+    return {**payload, "source": source, "indices": rows, "other_indices": others,
+            "as_of": max(stamps).isoformat() if stamps else None, "judged_at": now.isoformat()}
 
 
 class InsightData:
@@ -349,29 +373,23 @@ class InsightData:
 
     async def _build_indices(self) -> dict:
         names = {cfg["zerodha_symbol"]: (sym, cfg.get("display_name", sym)) for sym, cfg in self.symbols.items()}
+        other = other_index_names(self.symbols, names)
         # T-3067 (6 Nov: NSE:NIFTY 50 + 54 names went through a Kite REST quote every 11-15 s): stream first, the /quotes
         # way (T-1148); only the names the stream does not answer go to the one Kite REST read, fresh as before
-        wanted = list(names) + [VIX] + self.constituents
+        # T-3660: the other recorded indices ride on the same one read (no extra Kite call); a name Kite does not answer
+        # leaves its row without a price (the screen says "not recorded") and never decides the payload's label
+        wanted = list(names) + [VIX] + self.constituents + list(other)
         streaming = self.engine_ticks is not None and time.monotonic() >= self._engine_down_until
         quotes = await self._stream_quotes(wanted) if streaming else {}   # no engine: not even the NSE dump is read
         rest = [n for n in wanted if n not in quotes]
         if rest:
             quotes.update(await self.kite.quote(rest))
-        rows = []
         now = datetime.now(IST)
-        for inst, (sym, display) in names.items():
-            q = quotes.get(inst) or {}
-            last, prev = q.get("last_price"), (q.get("ohlc") or {}).get("close")
-            ts = kite_time(q.get("timestamp") or q.get("last_trade_time"))
-            change = round(last - prev, 2) if last is not None and prev else None
-            # T-1175: each index row carries its own age and label (the Orchestrator's Insight adapter reads the
-            # NIFTY row's own `source` first); before, every row took the label of the freshest one. label_indices
-            # sets age_seconds and source (also again on every served read, T-1267).
-            rows.append({"symbol": sym, "name": display, "last": last, "change": change,
-                         "percent_change": round(change / prev * 100, 2) if change is not None else None,
-                         "open": (q.get("ohlc") or {}).get("open"), "high": (q.get("ohlc") or {}).get("high"),
-                         "low": (q.get("ohlc") or {}).get("low"), "previous_close": prev,
-                         "timestamp": ts.isoformat() if ts else ""})
+        # T-1175: each index row carries its own age and label (the Orchestrator's Insight adapter reads the NIFTY row's
+        # own `source` first); before, every row took the label of the freshest one. label_indices sets age_seconds and
+        # source (also again on every served read, T-1267).
+        rows = [index_row(sym, display, quotes.get(inst) or {}) for inst, (sym, display) in names.items()]
+        other_rows = [index_row(sym, display, quotes.get(inst) or {}) for inst, (sym, display) in other.items()]
         v = quotes.get(VIX) or {}
         v_last, v_prev = v.get("last_price"), (v.get("ohlc") or {}).get("close")
         v_chg = round(v_last - v_prev, 2) if v_last is not None and v_prev else None
@@ -383,7 +401,7 @@ class InsightData:
                 adv += last > prev
                 dec += last < prev
         # T-1175: the payload is KITE_LIVE only when EVERY index row is live (before: when any one was): label_indices.
-        return label_indices({"source": None, "provider": "KITE", "indices": rows,
+        return label_indices({"source": None, "provider": "KITE", "indices": rows, "other_indices": other_rows,
                               "vix": {"current": v_last, "change": v_chg,
                                       "percent_change": round(v_chg / v_prev * 100, 2) if v_chg is not None else None},
                               "breadth": {"advances": adv, "declines": dec, "ratio": round(adv / dec, 2) if dec else None,

@@ -42,7 +42,7 @@ describe('T-1474 one urgency scale', () => {
 
   // T-2507 (design 8.2): Trade ideas, the one phase card, the index cards, Events, Sectors, Moves, heatmap
   it('defines every Dashboard card once for each market phase', () => {
-    const expected = ['desk', 'phase', 'n50', 'bank', 'events', 'sectors', 'moves', 'heat'];
+    const expected = ['desk', 'phase', 'n50', 'bank', 'every-index', 'events', 'sectors', 'moves', 'heat'];
     for (const phase of ['preopen', 'session', 'closed']) {
       const order = pageOrder('dashboard', phase);
       expect([...order].sort()).toEqual([...expected].sort());
@@ -66,10 +66,10 @@ describe('T-1474 one urgency scale', () => {
   // T-2862 (live 5 Nov, Dashboard at 1366: Tomorrow's watchlist, a watch card the order config does not name, sat below
   // every info card). Old code: a section the config does not name went after all named ones whatever its urgency.
   it('a section the config does not name is ranked by its urgency too, after the named ones of that level', () => {
-    const cards = [...pageOrder('dashboard', 'session').map(id => ({id, urgency: id === 'desk' ? 'act' : ['n50', 'bank', 'events'].includes(id) ? 'watch' : 'info'})),
+    const cards = [...pageOrder('dashboard', 'session').map(id => ({id, urgency: id === 'desk' ? 'act' : ['n50', 'bank', 'every-index', 'events'].includes(id) ? 'watch' : 'info'})),
       {id: 'watchlist', urgency: 'watch'}, {id: 'extra', urgency: 'info'}];
     const ids = orderedSections('dashboard', 'session', cards, c => c.urgency).map(c => c.id);
-    expect(ids).toEqual(['desk', 'n50', 'bank', 'events', 'watchlist', 'sectors', 'moves', 'heat', 'phase', 'extra']);
+    expect(ids).toEqual(['desk', 'n50', 'bank', 'every-index', 'events', 'watchlist', 'sectors', 'moves', 'heat', 'phase', 'extra']);
     const levels = ids.map(id => cards.find(c => c.id === id).urgency);
     expect(levels).toEqual(byUrgency(levels, l => l));
   });

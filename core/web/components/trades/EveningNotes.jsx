@@ -8,6 +8,7 @@ import {EVENING_NOTES_ANCHOR, NOTE_CATEGORIES, noteBody, notesOf, saveNoteFlow, 
 import EmptyState from '@/components/ui/EmptyState';
 import ErrorState from '@/components/ui/ErrorState';
 import styles from './Trades.module.css';
+import IndexDatalist, {INDEX_DATALIST_ID} from './IndexDatalist';
 
 const readImage = file => new Promise((resolve, reject) => {
   const r = new FileReader();
@@ -46,7 +47,8 @@ export function EveningNotesView({notes = [], notesError = '', notesAt = null, o
       onRetry={onRetryNotes} detail={notesError} /> : null}
     <form className={styles.noteForm} onSubmit={saveNote}>
       <select aria-label="Category" value={category} onChange={e => setCategory(e.target.value)}>{NOTE_CATEGORIES.map(c => <option key={c}>{c}</option>)}</select>
-      <input aria-label="Symbol (optional)" placeholder="symbol" maxLength={40} value={symbol} onChange={e => setSymbol(e.target.value)} />
+      <input aria-label="Symbol (optional)" placeholder="symbol" maxLength={40} value={symbol} onChange={e => setSymbol(e.target.value)} list={INDEX_DATALIST_ID} />
+      <IndexDatalist />
       <input aria-label="What did you see?" placeholder="What did you see?" maxLength={1900} value={text} onChange={e => setText(e.target.value)} className={styles.grow} />
       <SaveNoteButton saving={saving} />
     </form>

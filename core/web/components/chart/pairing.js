@@ -11,9 +11,9 @@
 //   GTT / own stop on the contract, the idea's invalidation / trigger and your invalidation on the underlying).
 // Read-only research display: nothing here places, changes or suggests an order.
 import {ideaLevelsFor} from '@/lib/chart-history';
-import { INDEX_SYMBOLS, contractLabel, isOptionTrade } from './model';
+import { contractLabel, isOptionTrade } from './model';
 import { tradeLines } from './trade-marks';
-import {INDICES} from './quick-contract';
+import {indexEntry} from '../../lib/indices.js';
 
 const MONTHS = 'JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC';
 // The Kite tradingsymbol shapes the Tracker, the ideas and the server already carry (e.g. NIFTY26OCT25200CE,
@@ -22,7 +22,9 @@ const MONTHS = 'JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC';
 const MONTHLY_OPTION = new RegExp(`^([A-Z0-9&-]+?)(\\d{2})(${MONTHS})(\\d+(?:\\.\\d+)?)(CE|PE)$`);
 const WEEKLY_OPTION = /^([A-Z0-9&-]+?)(\d{2})([1-9OND])(\d{2})(\d+(?:\.\d+)?)(CE|PE)$/;
 const FUTURE = new RegExp(`^([A-Z0-9&-]+?)(\\d{2})(${MONTHS})FUT$`);
-export const BSE_INDICES = ['SENSEX', 'BANKEX'];
+// T-3660: an index and its exchange come from the one index list (lib/indices.js): SENSEX, BANKEX, SENSEX50 are BSE
+const rootIndex = symbol => { const i = indexEntry(symbol); return i && i.symbol === symbol ? i : null; };   // the F&O root itself, not an alias
+const onBse = symbol => rootIndex(symbol)?.exchange === 'BSE';
 const clean = v => String(v ?? '').trim().toUpperCase().replace(/^(NSE|NFO|BSE|BFO):/, '');
 
 /** A Kite option / future symbol -> {kind: 'option' | 'future', underlying, strike?, optionType?}; null for anything else. */
@@ -38,8 +40,8 @@ export function parseKiteSymbol(symbol) {
 export function underlyingIdentity(name) {
   const symbol = clean(name);
   if (!symbol) return null;
-  const index = INDEX_SYMBOLS.includes(symbol) || BSE_INDICES.includes(symbol);
-  return {symbol, exchange: BSE_INDICES.includes(symbol) ? 'BSE' : null, label: INDICES.find(i => i.symbol === symbol)?.label || symbol,
+  const index = rootIndex(symbol) !== null;
+  return {symbol, exchange: onBse(symbol) ? 'BSE' : null, label: rootIndex(symbol)?.label || symbol,
     index, freezeKind: index ? 'index' : 'cas'};
 }
 
@@ -60,11 +62,11 @@ export function resolvePair(input) {
   const label = String(input.label || input.display_name || input.name || '').trim() || symbol;
   const underlying = kind ? underlyingIdentity(input.underlying || parsed?.underlying) : null;
   if (!kind || !underlying || underlying.symbol === symbol) {
-    const index = INDEX_SYMBOLS.includes(symbol) || BSE_INDICES.includes(symbol);
-    return {mode: 'single', single: {symbol, exchange: index ? (BSE_INDICES.includes(symbol) ? 'BSE' : null) : exchangeIn || null,
+    const index = rootIndex(symbol) !== null;
+    return {mode: 'single', single: {symbol, exchange: index ? (onBse(symbol) ? 'BSE' : null) : exchangeIn || null,
       label: index ? underlyingIdentity(symbol).label : label, index, freezeKind: index ? 'index' : kind ? null : 'cas'}};
   }
-  const exchange = exchangeIn || (BSE_INDICES.includes(underlying.symbol) ? 'BFO' : 'NFO');
+  const exchange = exchangeIn || (onBse(underlying.symbol) ? 'BFO' : 'NFO');
   return {mode: 'pair', underlying, contract: {symbol, exchange, label, kind, freezeKind: null}};
 }
 

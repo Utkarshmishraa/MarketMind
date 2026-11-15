@@ -1,0 +1,43 @@
+// T-3660 (owner 16 Nov 2026: "FINNIFTY, MIDCPNIFTY, SENSEX and the other recorded indices are nowhere visible"): the
+// ONE web reader of the index list. Every page that lists indices (the header strip, Home, the Charts rail, News, the
+// Ideas index filter, System data collection) reads it here, never its own NIFTY / BANKNIFTY pair. The list is
+// core/shared/contracts/kite_names.py (the one home of index names) through the generated ./index-list.js
+// (scripts/ui_tokens.py), with kite_names' own alias map (no alias rule re-implemented in the web).
+// An index with no data yet says NOT_RECORDED in plain words, never a 0. Pure, no DOM, no network; tiny (the shell
+// reads it on every page through components/chart/quick-contract.js).
+import {INDEX_DATA as LIST} from './index-list.js';
+
+/** Every recorded index, in kite_names order: {symbol (F&O root), spot (Kite spot name), exchange, label, chain}. */
+export const INDEX_LIST = Object.freeze(LIST.indices.map(i => Object.freeze({...i})));
+export const INDEX_ROOTS = Object.freeze(INDEX_LIST.map(i => i.symbol));
+/** The indices whose option chain market-data serves (instruments.yaml option_root): the Option chain's pickers. */
+export const CHAIN_INDEX_LIST = Object.freeze(INDEX_LIST.filter(i => i.chain));
+export const NOT_RECORDED = 'not recorded';
+
+/** The F&O root of an index in any alias form ('NIFTY 50', 'NSE:NIFTY BANK', 'SNSX50', 'sensex'); null otherwise. */
+export const indexRoot = name => (name == null ? null : LIST.aliases[String(name).trim().toUpperCase()] || null);
+export const isIndex = name => indexRoot(name) !== null;
+/** The list entry of an index in any alias form; null for a stock. */
+export const indexEntry = name => {
+  const root = indexRoot(name);
+  return root ? INDEX_LIST.find(i => i.symbol === root) || null : null;
+};
+/** Kite's quote name of an index ('NSE:NIFTY 50', 'BSE:SENSEX'). */
+export const kiteQuoteName = i => `${i.exchange}:${i.spot}`;
+
+/**
+ * Every index once, in list order, with its served row (matched by symbol or name in any alias form) or null when the
+ * feed has none: {index, row}. `rows` may come from several lists (market-data's `indices` and `other_indices`).
+ */
+export function everyIndex(...lists) {
+  const byRoot = new Map();
+  for (const row of lists.flat()) {
+    const root = row && (indexRoot(row.symbol) || indexRoot(row.name));
+    if (root && !byRoot.has(root)) byRoot.set(root, row);
+  }
+  return INDEX_LIST.map(index => ({index, row: byRoot.get(index.symbol) || null}));
+}
+
+/** Whether a served index row holds a price (a row with no last price is not recorded, never a 0). */
+export const hasPrice = row => row != null && row.last !== null && row.last !== undefined && row.last !== ''
+  && Number.isFinite(Number(row.last)) && Number(row.last) > 0;
