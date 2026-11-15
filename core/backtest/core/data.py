@@ -591,9 +591,19 @@ class Cache:
             return {"bars": [], "segments": [], "gaps": [], "refused": refused,
                     "provenance": {**meta, **label, "adjustment": None,
                                    "unavailable": f"no cash day series {spot} to measure the steps against"}}
-        out = continuous.adjust(underlying, fut, cash, (self.config.get("engine") or {}).get("modelled") or {})
+        dated, reference = self._dated_futures(underlying)
+        out = continuous.adjust(underlying, fut, cash, (self.config.get("engine") or {}).get("modelled") or {}, dated=dated)
         return {"bars": out["bars"], "segments": out["segments"], "gaps": out["gaps"], "refused": refused,
-                "provenance": {**meta, **label, "adjustment": out["adjustment"]}}
+                "provenance": {**meta, **label, "adjustment": out["adjustment"], "roll_reference": reference}}
+
+    def _dated_futures(self, underlying: str) -> tuple[dict | None, str]:
+        """T-3411: {expiry: {session: bar}} of the underlying's NSE futures contracts from the F&O end-of-day store under the data root
+        (``fo_eod/fo_eod.sqlite3``, T-3449), and what the rolls are measured on. No store: None, spot-referenced only."""
+        path = self.root / "fo_eod" / "fo_eod.sqlite3"
+        if not path.is_file():
+            return None, "SPOT_REFERENCED (no F&O end-of-day store under the data root)"
+        from backtest.tools.fo_bhavcopy import Store
+        return Store(path).future_bars(underlying, None), "NSE_DATED_CONTRACTS where the F&O store holds them, else SPOT_REFERENCED"
 
     def option_minutes(self, tradingsymbol: str) -> list[Bar]:
         return self.bars("options_minute", tradingsymbol)

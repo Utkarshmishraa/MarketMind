@@ -185,6 +185,10 @@ python -m backtest.tools.fo_monthly_list --dir ../local-data/bhavcopy-inbox/fo; 
 #    continuous futures check their detected split / bonus days against (CONFIRMED / NOT_A_CORPORATE_ACTION / UNKNOWN); ~25 min:
 python -m backtest.tools.fo_adjustment_days --dir ../local-data/bhavcopy-inbox/fo --out config/fo_adjustment_days.json
 # Tests (WSL, from core): pytest backtest/tests/test_t3429_nse_adjustment_days.py
+# 6. T-3411: Kite's continuous futures roll bias against these dated contracts, per roll, development span (a COPIED data root with
+#    backtest/futures_continuous, backtest/day and fo_eod/; WSL, from core, about 4 min for 224 underlyings):
+python -m backtest.tools.roll_bias_study --root /var/tmp/<copy> --out /var/tmp/<copy>/roll_bias.json [--names NIFTY BANKNIFTY]
+# Tests (WSL, from core): pytest backtest/tests/test_t3411_roll_bias.py backtest/tests/test_t3423_adjusted_continuous_futures.py
 ```
 
 ## Research rules: run, check, add one (T-3231)
