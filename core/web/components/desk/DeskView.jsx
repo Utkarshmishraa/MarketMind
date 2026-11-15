@@ -31,7 +31,7 @@ import TakeThis from './TakeThis';
 import WaitingActions from './WaitingActions';
 import {isTrustedAppHostname} from '@/lib/backend-transport';
 import {ageText, caseView, newsView, dayBanner, defaultRow, deskMode, deskRead, deskSections, focusRow, kpiLine, myStrategyCount,
-  needsYouCount, offMarketSections, onlyMine, partLines, replaySteps, rowsAt, scannerLine, toneOf, INSTRUMENTS, SIDES, segmentSections,
+  needsYouCount, offMarketSections, onlyMine, partLines, replaySteps, rowsAt, scannerLine, toneOf, INDEX_CHOICES, INSTRUMENTS, SIDES, segmentSections,
   segmentButtonCounts, segmentCountWords} from './desk-view-model';
 import {baseTitle, setPageTitle} from '@/components/alerts-global/tab-title';
 import styles from './DeskView.module.css';
@@ -187,12 +187,14 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
   const all = useMemo(() => deskSections(rowsAt(body, replayAt)), [body, replayAt]);
   const mineCount = myStrategyCount(all);
   const [inst, setInst] = useState('all'), [side, setSide] = useState('all');   // owner 13 Nov 2026: segment buttons
+  const [idx, setIdx] = useState('all');   // T-3660: the index filter under Index options
   useEffect(() => { try { const v = JSON.parse(window.localStorage.getItem(SEGMENT_KEY) || '{}');
-    if (INSTRUMENTS.some(([k]) => k === v.inst)) setInst(v.inst); if (SIDES.some(([k]) => k === v.side)) setSide(v.side); } catch { /* defaults */ } }, []);
-  const choose = (next) => { const v = {inst, side, ...next}; setInst(v.inst); setSide(v.side);
+    if (INSTRUMENTS.some(([k]) => k === v.inst)) setInst(v.inst); if (SIDES.some(([k]) => k === v.side)) setSide(v.side);
+    if (INDEX_CHOICES.some(([k]) => k === v.idx)) setIdx(v.idx); } catch { /* defaults */ } }, []);
+  const choose = (next) => { const v = {inst, side, idx, ...next}; setInst(v.inst); setSide(v.side); setIdx(v.idx);
     try { window.localStorage.setItem(SEGMENT_KEY, JSON.stringify(v)); } catch { /* the choice lasts this visit */ } };
-  const counts = segmentButtonCounts(mine && mineCount ? onlyMine(all) : all, inst, side);
-  const sections = offMarketSections(segmentSections(mine && mineCount ? onlyMine(all) : all, inst, side), lastSession, live && closed);
+  const counts = segmentButtonCounts(mine && mineCount ? onlyMine(all) : all, inst, side, idx);
+  const sections = offMarketSections(segmentSections(mine && mineCount ? onlyMine(all) : all, inst, side, idx), lastSession, live && closed);
   const since = useLastLook(live);
   useTabCount(body, live);
   useFocus(body, setSelected, live);
@@ -222,6 +224,10 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
             title={id === 'inst' ? segmentCountWords(k, side, counts.inst[k]) : segmentCountWords(inst, k, counts.side[k])}
             onClick={() => choose({[id]: k})}>{label} {counts[id][k]}</button>)}
         </div>)}
+      {inst === 'index' ? <div role="group" aria-label="Index" className={styles.segRow} data-testid="desk-index-filter">
+        {INDEX_CHOICES.map(([k, label]) => <button key={k} type="button" className="ui-btn" aria-pressed={idx === k} data-segment={`idx:${k}`}
+          onClick={() => choose({idx: k})}>{label} {counts.idx[k]}</button>)}
+      </div> : null}
       <p className={styles.dim} data-testid="desk-segment-count">{segmentCountWords(inst, side, counts.inst[inst])}</p>
     </div>
     {mineCount || mine ? <button type="button" className="ui-btn" aria-pressed={mine} data-testid="my-strategy-filter" onClick={() => setMine(on => !on)}>

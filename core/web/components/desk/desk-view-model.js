@@ -6,6 +6,7 @@ import {coarseDuration} from '@/lib/ui-core/age.js';
 import {alertChartHref} from '@/lib/alert-chart-link';
 import {settingLine} from './take-summary';
 import {istDateWeekday} from '@/lib/ist-format';
+import {INDEX_LIST, indexRoot} from '@/lib/indices';
 
 export const DESK_VIEW_PATH = '/api/ideas/desk/view';
 /** An approved idea's bookkeeping link: "I took this" (enter) or Skip (the write proxy carries the POST). */
@@ -229,15 +230,27 @@ export function rowSide(row) {
   const w = String(row?.label || '').trim().split(/\s+/)[0].toLowerCase();
   return w === 'buy' ? 'buy' : w === 'sell' ? 'sell' : null;
 }
-const keep = (row, inst, side) => (inst === 'all' || rowInstrument(row) === inst) && (side === 'all' || rowSide(row) === side);
-/** The sections with only the chosen instrument and side; the bands stay, each with its own count. */
-export const segmentSections = (sections, inst = 'all', side = 'all') => (sections || [])
-  .map(s => ({...s, rows: s.rows.filter(r => keep(r, inst, side))}));
-/** Row counts per button: an instrument button counts under the chosen side, a side button under the chosen instrument. */
-export function segmentButtonCounts(sections, inst = 'all', side = 'all') {
+/** T-3660 (owner 16 Nov 2026): the index filter under Index options: All and every recorded index (lib/indices.js). */
+export const INDEX_CHOICES = Object.freeze([['all', 'All'], ...INDEX_LIST.map(i => [i.symbol, i.label])]);
+/** The index an index row is about (its label's first symbol word: "NIFTY", "Buy SENSEX 20 NOV 81000 CE"); else null. */
+export function rowIndex(row) {
+  if (rowInstrument(row) !== 'index') return null;
+  const words = String(row?.label || '').trim().split(/\s+/);
+  return indexRoot(/^(buy|sell)$/i.test(words[0] || '') ? words[1] : words[0]);
+}
+const keep = (row, inst, side, idx = 'all') => (inst === 'all' || rowInstrument(row) === inst) && (side === 'all' || rowSide(row) === side)
+  && (idx === 'all' || rowIndex(row) === idx);
+/** The sections with only the chosen instrument, side and (under Index options) index; the bands stay, each with its count. */
+export const segmentSections = (sections, inst = 'all', side = 'all', idx = 'all') => (sections || [])
+  .map(s => ({...s, rows: s.rows.filter(r => keep(r, inst, side, inst === 'index' ? idx : 'all'))}));
+/** Row counts per button: an instrument button counts under the chosen side, a side button under the chosen instrument,
+ *  an index button (T-3660) the index rows under the chosen side. */
+export function segmentButtonCounts(sections, inst = 'all', side = 'all', idx = 'all') {
   const rows = (sections || []).flatMap(s => s.rows);
+  const pick = inst === 'index' ? idx : 'all';
   return {inst: Object.fromEntries(INSTRUMENTS.map(([k]) => [k, rows.filter(r => keep(r, k, side)).length])),
-    side: Object.fromEntries(SIDES.map(([k]) => [k, rows.filter(r => keep(r, inst, k)).length]))};
+    side: Object.fromEntries(SIDES.map(([k]) => [k, rows.filter(r => keep(r, inst, k, pick)).length])),
+    idx: Object.fromEntries(INDEX_CHOICES.map(([k]) => [k, rows.filter(r => keep(r, 'index', side, k)).length]))};
 }
 
 /** What a segment count counts, in words: "7 index-option ideas watched" (a side chosen: "4 buy index-option ideas

@@ -17,7 +17,7 @@ import {dashboardPollIntervals, useIndexCatalogue, useIndexUniverse, useInsightI
 import {LIVE_PHASES, useIndexSparks} from './IndexSpark';
 import styles from './Dashboard.module.css';
 import {
-  deskWaiting, eventsView, freshness, marketTrend, movers, newestStamp, prevDayRange, PROVIDER,
+  deskWaiting, eventsView, everyIndexRows, freshness, marketTrend, movers, newestStamp, prevDayRange, providerOf,
   sectorStats, isLoading,
 } from './model';
 import {breadthView, closedUntil, gapFor} from '@/lib/market-day';
@@ -37,6 +37,7 @@ import {heatFocus, useHeatFocus} from './heatFocus';
 import {indexTiles} from './drawerTiles';
 import {useAiHidden} from '@/lib/ai-visibility';
 import KiteAlerts from './KiteAlerts';
+import GlanceRows from '@/components/ui/GlanceRows';
 import {useOwnerTradesAccess} from '@/lib/use-shell-status';
 
 const FAVOURITES = ['NIFTY 50', 'NIFTY BANK', 'NIFTY NEXT 50', 'NIFTY 100'];
@@ -74,7 +75,8 @@ const writePref = (key, value) => { try { window.localStorage.setItem(key, value
 export function buildView({config, now, insight, universe, catalogue, monitor, plan, news, ui, ideasPrivate = false}) {
   const phase = phaseAt(config, now);
   const staleSeconds = config?.staleSeconds ?? null;
-  const indexRows = (insight?.data?.indices || []).map(r => {
+  // T-3660: the option indices (indices) and every other recorded index (other_indices, market-data)
+  const indexRows = [...(insight?.data?.indices || []), ...(insight?.data?.other_indices || [])].map(r => {
     const previous = r.last_session;
     // T-1086: pre-open, and off-market rows the market-data service built from the last session (KITE_LAST_SESSION,
     // no live Kite read), show that session's close and move, labelled with its day; never as live
@@ -84,7 +86,7 @@ export function buildView({config, now, insight, universe, catalogue, monitor, p
     return {...r, ...(usePrevious ? {last: previous.close, change: previous.change,
       percent_change: previous.change_pct, previous_close: previous.previous_close,
       move_label: lastSessionLabel(previous.date)} : {}),
-    provider: PROVIDER[r.symbol] || null};
+    provider: providerOf(r.symbol)};
   });
   const indexStamp = newestStamp(indexRows.map(r => r.timestamp)) || insight?.data?.orchestrator?.observed_at || null;
   const indexFresh = {...freshness(indexStamp, now, staleSeconds, phase), error: insight?.error || ''};
@@ -121,7 +123,7 @@ export function buildView({config, now, insight, universe, catalogue, monitor, p
   const planLoading = !ideasPrivate && !plan?.data && !plan?.error;
 
   return {
-    phase, indexRows, indexFresh, nifty, bank, frozen, closed: CLOSED_PHASES.has(phase.id) || isAfterClose(phase.id),
+    phase, indexRows, everyIndex: everyIndexRows(indexRows), indexFresh, nifty, bank, frozen, closed: CLOSED_PHASES.has(phase.id) || isAfterClose(phase.id),
     indexAsOf: indexStamp, indexError: insight?.error || '', indexLoading: !insight?.data && !insight?.error,
     staleSeconds, groups, choices, more, selectable, heatFresh, heatAsOf: heatStamp, heatError: universe?.error || '',
     sectors, breadth, desk: deskWaiting(monitor?.data),
@@ -224,6 +226,11 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
   cards.push(
     indexCard('n50', view.nifty, 'NIFTY 50 today', 'NIFTY'),
     indexCard('bank', view.bank, 'Bank NIFTY today', 'BANKNIFTY'),
+    // T-3660 (owner 16 Nov 2026): every recorded index, one glance row each; no price yet = "not recorded"
+    {id: 'every-index', title: 'Every index', urgency: 'watch', ...(view.indexAsOf ? indexAge({timestamp: view.indexAsOf}) : {}),
+      body: view.indexLoading ? <Loading label="Reading the index prices" lines={3} />
+        : <div data-testid="home-every-index"><GlanceRows scope="every-index" label="Every index" rows={view.everyIndex.map(r => ({key: r.symbol,
+          label: r.label, value: r.value, tone: r.tone, sentence: r.sentence, testId: `home-index-${r.symbol}`}))} /></div>},
   );
   if (!view.ideasPrivate) cards.push(
     {id: 'events', title: 'Events', urgency: 'watch', ...(view.planAsOf ? {asOf: view.planAsOf, staleAfterS: 24 * 3600} : {}),
@@ -256,7 +263,7 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
       // T-1076: last-close values carry their session date ("last close · Fri 16 Oct"), not just "close"
       footer: <><span className={styles.footText} title="Price moves only, not a recommendation · never an order"><span data-testid="heat-age" title={view.heatFresh?.title || undefined}>{view.heatFresh?.closed && /^last close/.test(view.heatFresh.text || '')
         ? view.heatFresh.text : heatAge.asOf ? <CardAge {...heatAge} /> : null}</span>{view.heatFresh?.closed || heatAge.asOf ? ' · ' : null}Price moves only, not a recommendation · never an order</span><GlossaryLink /></>};
-  const reads = {n50: 'indices', bank: 'indices', events: 'plan', phase: 'plan', watchlist: 'plan', provisional: 'plan', 'watchlist-results': 'plan', sectors: 'companies', moves: 'companies', heat: universe.error ? 'companies' : 'catalogue', desk: 'monitor'};
+  const reads = {n50: 'indices', bank: 'indices', 'every-index': 'indices', events: 'plan', phase: 'plan', watchlist: 'plan', provisional: 'plan', 'watchlist-results': 'plan', sectors: 'companies', moves: 'companies', heat: universe.error ? 'companies' : 'catalogue', desk: 'monitor'};
   const shown = (withHeat ? [...list, heat] : list).map(card => withReadFailure(card, view.readFailures?.[reads[card.id]]));
   const ordered = orderedSections('dashboard', pagePhase, shown, card => card.urgency, pageOrder('dashboard', pagePhase));
   // T-1765: beside the wide heatmap every other card is one column wide (each as tall as its content, T-2115), except

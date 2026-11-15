@@ -16,7 +16,8 @@ def test_index_list_takes_streamed_names_from_the_stream_and_only_the_rest_from_
     data.symbols = {"NIFTY": {"zerodha_symbol": "NSE:NIFTY 50", "display_name": "NIFTY 50"}}
     data.constituents = ["NSE:INFY", "NSE:ODDLOT"]
     out = asyncio.run(data._build_indices())
-    assert kite.calls == [[chain_mod.VIX, "NSE:ODDLOT"]]          # old code: one REST call of every name
+    # old code: one REST call of every name; T-3660: the other recorded indices ride on the same read
+    assert kite.calls == [[chain_mod.VIX, "NSE:ODDLOT", *chain_mod.other_index_names(data.symbols, {})]]
     row = out["indices"][0]
     assert row["last"] == 25010.5 and row["previous_close"] == 1500.0 and row["high"] == 1525.0
     assert out["vix"]["current"] is not None                       # REST answered the name the stream did not hold
@@ -29,5 +30,5 @@ def test_index_list_without_the_stream_is_one_rest_read_as_before(monkeypatch):
     data.symbols = {"NIFTY": {"zerodha_symbol": "NSE:NIFTY 50", "display_name": "NIFTY 50"}}
     data.constituents = ["NSE:INFY"]
     out = asyncio.run(data._build_indices())
-    assert kite.calls == [["NSE:NIFTY 50", chain_mod.VIX, "NSE:INFY"]]
+    assert kite.calls == [["NSE:NIFTY 50", chain_mod.VIX, "NSE:INFY", *chain_mod.other_index_names(data.symbols, {})]]
     assert out["indices"][0]["last"] is not None

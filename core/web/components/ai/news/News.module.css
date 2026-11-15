@@ -6,6 +6,9 @@
 .toolbar select, .toolbar input:not([type='checkbox']) { box-sizing: border-box; height: 22px; padding: 0 6px; border: 1px solid var(--line); border-radius: var(--r-control);
   background: var(--panel2); color: var(--text); font: inherit; min-width: 0; }
 .toolbar select { flex: 0 1 auto; max-width: 100%; }
+/* T-3660: the index filter, one chip per recorded index; it wraps inside the toolbar (spacing tokens only) */
+.indexFilter { display: flex; flex-wrap: wrap; gap: 4px; flex: 1 1 100%; min-width: 0; }
+.indexFilter a[aria-current='page'] { border-color: var(--accent); color: var(--text); }
 .search { flex: 1 1 140px; max-width: 280px; }
 /* T-2605 (tester phone: the NSE-linked only box was a 16x16 tap): on a touch screen the whole label is the touch area
    (T-2834: the one touch floor, ui.css --tap-min: the touch target on a coarse pointer, 0 with a mouse) */

@@ -315,8 +315,9 @@ class MarketClient:
         # T-3266: the last good answer, kept for the Desk view's index line (read by whoever already reads it: no second request)
         self.last_indices = answer = {
             # T-2764: gift_nifty = market-data's one GIFT NIFTY estimate (RESEARCH until proven), passed through as is
-            **{key: payload[key] for key in ("source", "provider", "indices", "vix", "breadth", "gift_nifty")
-               if key in payload},
+            # T-3660: other_indices = every other recorded index (no chain served), labelled row by row, never the verdict
+            **{key: payload[key] for key in ("source", "provider", "indices", "other_indices", "vix", "breadth",
+                                             "gift_nifty") if key in payload},
             "orchestrator": {
                 "feed": "INSIGHT_DATA",
                 "label": f"Kite via Insight data ({upstream or 'unlabelled'})"

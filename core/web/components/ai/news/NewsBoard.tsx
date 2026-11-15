@@ -43,7 +43,7 @@ import StoryBriefing from './StoryBriefing';
 import {useNewsMine} from './useNewsMine';
 import {newsCardPlan, newsKpis, ROWS_IN_CARD, type CardPlan} from './news-screens';
 import {storiesOn} from '@/lib/story-match';
-import {INDICES} from '@/components/chart/quick-contract';
+import {ALL_INDICES as INDICES} from '@/components/chart/quick-contract';   // T-3660: every recorded index
 import own from './News.module.css';
 import {useAiHidden, withoutAiSummaries} from '@/lib/ai-visibility';
 import {filtersOn, MarkChips, NewsFilters, NO_FILTERS, StoryMarks, type FilterValues} from './NewsIntel';
@@ -157,6 +157,16 @@ export function StoryRows({stories, now}: {stories: StoryView[]; now: number}) {
   </ul>;
 }
 
+/** T-3660 (owner 16 Nov 2026): the index filter, one link per recorded index (lib/indices.js, the one list): the
+ *  stories on that index (/news?symbol=ROOT, matched also by its names). The picked one is marked current. */
+export function IndexFilter({focus = ''}: {focus?: string}) {
+  return <nav className={own.indexFilter} aria-label="Stories on one index" data-testid="news-index-filter">
+    {(INDICES as ReadonlyArray<{symbol: string; label: string}>).map((i) => (
+      <a key={i.symbol} className="ui-chip" href={`/news?symbol=${encodeURIComponent(i.symbol)}`} data-index={i.symbol}
+        aria-current={focus === i.symbol ? 'page' : undefined}>{i.label}</a>))}
+  </nav>;
+}
+
 /** The slim toolbar over the cards (owner: no tall "Find stories" card, no empty column under it). */
 export function NewsToolbar({windowHours, onWindow, search, onSearch, linkedOnly, onLinked, count, onRefresh, refreshing, refreshDisabled, onMore, moreLabel, moreDisabled, error, focus = '', allHref = '/news'}: {
   windowHours: number; onWindow: (h: number) => void; search: string; onSearch: (s: string) => void; linkedOnly: boolean; onLinked: (v: boolean) => void;
@@ -164,6 +174,7 @@ export function NewsToolbar({windowHours, onWindow, search, onSearch, linkedOnly
   focus?: string; allHref?: string}) {
   return <div className={own.toolbar} role="search" aria-label="Find stories" data-testid="news-toolbar">
     {focus ? <span className="ui-chip" data-testid="news-focus">Only {focus} · <a href={allHref}>Show all</a></span> : null}
+    <IndexFilter focus={focus} />
     <select value={windowHours} onChange={(e) => onWindow(Number(e.target.value))} aria-label="Publication window">
       {WINDOWS.map((w) => <option key={w.hours} value={w.hours}>{w.label}</option>)}
     </select>
@@ -251,7 +262,7 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
 
   // T-3099: the server filters by tab, link and symbol, so each page is a page of what this screen shows
   const region = tab === 'india' ? 'IN' as const : 'WORLD' as const;
-  const aliases = INDICES.filter((i) => i.symbol === focus).map((i) => i.label);
+  const aliases = (INDICES as ReadonlyArray<{symbol: string; label: string}>).filter((i) => i.symbol === focus).map((i) => i.label);
   const about = focus ? [focus, ...aliases].join(',') : '';
   const marked = {category: filters.category, severity: filters.severity, officialOnly: filters.officialOnly,
     source: filters.source.trim(), sector: filters.sector.trim()};

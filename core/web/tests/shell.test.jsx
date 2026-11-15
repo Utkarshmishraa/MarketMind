@@ -10,6 +10,7 @@ vi.mock('../components/CardGuide', () => ({ default: () => null, PageAbout: () =
 import Shell, {pageViewportBounds} from '../components/shell/Shell.jsx';
 import Strip, { clockView, istHeaderClock } from '../components/shell/Strip.jsx';
 import { indicesView, kiteChip, marketPanelView, sessionView } from '../components/shell/market-panel.js';
+import { INDEX_LIST } from '../lib/indices.js';
 import { openRiskTotal as openRiskView } from '../lib/open-risk.js';
 import { documentTitleFor, isTypingTarget, PAGES, pageFor, pageNameFor, pageTabs, SHORTCUTS } from '../components/shell/nav.js';
 import { NO_ORDERS_LINE, countdown, phaseShort } from '../components/shell/model.js';
@@ -351,10 +352,10 @@ describe('T-1399 Market & status panel model (one place for session, Kite, data,
     const body = {indices: [{symbol: 'NIFTY', last: 22687.65, percent_change: -0.54, timestamp: at}, {symbol: 'BANKNIFTY', last: 54925.7, percent_change: 0.09, timestamp: at}],
       vix: {current: 15.76, percent_change: 0.51}, orchestrator: {observed_at: at}};
     const v = indicesView({indices: body, context: {staleSeconds: 60}}, now, {id: 'SESSION'});
-    expect(v.rows.map(r => r.name)).toEqual(['NIFTY 50', 'BANK NIFTY', 'FIN NIFTY', 'MIDCAP', 'India VIX']);
+    expect(v.rows.map(r => r.name)).toEqual([...INDEX_LIST.map(i => i.label), 'India VIX']);
     expect(v.rows[0]).toMatchObject({last: '22,687.65', change: '▼ −0.54%', tone: 'down', age: '7 s'});
     expect(v.rows[1]).toMatchObject({change: '▲ +0.09%', tone: 'up'});
-    expect(v.rows[2]).toMatchObject({last: '—', ageState: 'unavailable'});
+    expect(v.rows[2]).toMatchObject({last: 'not recorded', ageState: 'unavailable', notRecorded: true});
     expect(v.state).toBe('live');
     const old = new Date(now - 180_000).toISOString();
     const stale = indicesView({indices: {...body, indices: body.indices.map(r => ({...r, timestamp: old})), orchestrator: {observed_at: old}}, context: {staleSeconds: 60}}, now, {id: 'SESSION'});

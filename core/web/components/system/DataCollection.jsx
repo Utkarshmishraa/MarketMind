@@ -12,6 +12,8 @@ export default function DataCollectionBody({card}) {
     ...(card.ticks ? [{key: 'ticks', label: card.ticks.label, value: card.ticks.value, level: card.ticks.level, sentence: card.ticks.text, testId: 'data-collection-ticks'}] : []),
     ...(card.capture ? [{key: 'capture', label: card.capture.label, value: card.capture.value, level: card.capture.level, sentence: card.capture.text, testId: 'data-collection-capture'}] : []),
     ...(card.coverage || []).map(c => ({key: `coverage-${c.key}`, label: c.label, value: c.value, level: c.level, sentence: c.text, testId: `data-coverage-${c.key}`})),
+    // T-3660: every recorded index, its ticks held or "Not recorded"
+    ...(card.indices || []).map(c => ({key: `index-${c.key}`, label: c.label, value: c.value, level: c.level, sentence: c.text, testId: `data-index-${c.key}`})),
     ...(card.backfill ? [{key: 'backfill', label: card.backfill.label, value: card.backfill.value, level: card.backfill.level, sentence: card.backfill.text, testId: 'data-collection-backfill'}] : [])];
   return <div data-testid="system-data-collection" data-state={card.state}>
     {rows.length ? <GlanceRows scope="data" label="Datasets" rows={rows} /> : <p className="ui-state" title={card.lines.join(' ')}>{card.word || 'Reading'}</p>}
@@ -33,6 +35,7 @@ export function DataCollectionDetail({card}) {
     {card.ticks ? <p className={styles.line}>{card.ticks.text}</p> : null}
     {card.capture ? <p className={styles.line} data-testid="data-capture-text">{card.capture.text}</p> : null}
     {card.coverage?.length ? <ul className={styles.causes} data-testid="data-coverage-text">{card.coverage.map(c => <li key={c.key}>{c.text}</li>)}</ul> : null}
+    {card.indices?.length ? <ul className={styles.causes} data-testid="data-index-text">{card.indices.map(c => <li key={c.key}>{c.text}</li>)}</ul> : null}
     {card.backfill ? <p className={styles.line} data-testid="data-backfill-text">{card.backfill.text}</p> : null}
   </div>;
 }

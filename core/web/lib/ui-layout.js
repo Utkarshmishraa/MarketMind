@@ -90,12 +90,17 @@ export const LAYOUT = deepFreeze({
       "changeBare": 6,
       "age": 5
     },
-    "_shortNames": "T-2580 (lead 31 Oct): the strip shows each index by a short plain name (key = the index symbol the strip reads; INDIAVIX = India VIX), so the five indices fit one static row at 1920; the full name is the row's title and the name cell's accessible name. A symbol not listed shows its full name.",
+    "_shortNames": "T-2580 (lead 31 Oct): the strip shows each index by a short plain name (key = the index symbol the strip reads; INDIAVIX = India VIX), so the five indices fit one static row at 1920; the full name is the row's title and the name cell's accessible name. A symbol not listed shows its full name. T-3660: every recorded index (core/shared/contracts/kite_names.py) has one; the row wraps (T-2764).",
     "shortNames": {
       "NIFTY": "Nifty",
       "BANKNIFTY": "Bank Nifty",
       "FINNIFTY": "Fin Nifty",
       "MIDCPNIFTY": "Midcap",
+      "NIFTYNXT50": "Next 50",
+      "SENSEX": "Sensex",
+      "BANKEX": "Bankex",
+      "NIFTYFPI": "FPI 150",
+      "SENSEX50": "Sensex 50",
       "INDIAVIX": "VIX",
       "GIFTNIFTY": "GIFT Nifty"
     },

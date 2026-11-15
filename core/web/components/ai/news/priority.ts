@@ -11,7 +11,8 @@
 // The stock's move today: Kite's own day change for a holding, else the batched price read the page already has;
 // nothing is invented ("move today not available"). Read only: nothing here is an order, approves or sizes a trade.
 import type {StoryView} from './model';
-import {INDICES} from '@/components/chart/quick-contract';
+import {ALL_INDICES as INDICES} from '@/components/chart/quick-contract';   // T-3660: every recorded index
+import {isIndex} from '@/lib/indices';
 import {istDateWeekday} from '@/lib/ist-format';
 import {storiesOn} from '@/lib/story-match';
 
@@ -119,7 +120,9 @@ export interface MoveFactsInput {
 export function moveFacts({holdingRows, prices, asked = [], priceFailed = false, indices, offMarket = false}: MoveFactsInput): {moves: Map<string, number>; notes: Map<string, MoveNote>} {
   const moves = movesBySymbol(holdingRows, prices);
   const notes = new Map<string, MoveNote>();
-  const indexRows = ((indices as {indices?: unknown[]} | null | undefined)?.indices || []) as Array<Record<string, any>>;
+  // T-3660: the option indices and every other recorded index (market-data's other_indices)
+  const body = indices as {indices?: unknown[]; other_indices?: unknown[]} | null | undefined;
+  const indexRows = [...(body?.indices || []), ...(body?.other_indices || [])] as Array<Record<string, any>>;
   const lastDate = indexRows.find((i) => i?.last_session?.date)?.last_session?.date;
   const lastSession = istDateWeekday(lastDate) || 'the last session';
   if (offMarket) for (const sym of moves.keys()) notes.set(sym, {session: lastSession});
@@ -159,12 +162,13 @@ export const widelyReported = (story: StoryView) => story.outletCount >= WIDELY_
 /** What a news symbol is (T-2490): one rule. An index (NIFTY50, NIFTYBANK, BANKNIFTY, SENSEX, ...), a commodity (XAUUSD,
  *  CRUDEOIL, ...), a currency pair (USDINR, EURUSD, ...) or a stock. Indices and commodities are market news, not stocks. */
 export type SymbolKind = 'index' | 'commodity' | 'currency' | 'stock';
-const INDEX_NAME = /^(NIFTY(\d+|BANK|IT|NEXT50|FIN|MIDCAP\d*)?|BANKNIFTY|FINNIFTY|MIDCPNIFTY|SENSEX|BANKEX|INDIAVIX|DJI|SPX|NDX|IXIC|FTSE|DAX|NIKKEI|HSI)$/;
+// the feed's other index tags (NIFTY50, NIFTYBANK, NIFTYIT, INDIAVIX, world indices); the recorded ones: lib/indices
+const INDEX_NAME = /^(NIFTY(\d+|BANK|IT|NEXT50|FIN|MIDCAP\d*)?|INDIAVIX|DJI|SPX|NDX|IXIC|FTSE|DAX|NIKKEI|HSI)$/;
 const COMMODITY_NAME = /^(X(AU|AG|PT|PD)[A-Z]{3}|GOLD|SILVER|CRUDEOIL|BRENT|WTI|NATURALGAS|COPPER|ALUMINIUM|ZINC|NICKEL|LEAD)$/;
 const CURRENCY = new Set(['USD', 'INR', 'EUR', 'GBP', 'JPY', 'CNY', 'AUD', 'CAD', 'CHF', 'SGD', 'HKD', 'AED']);
 export function symbolKind(symbol: string): SymbolKind {
   const s = String(symbol || '').trim().toUpperCase();
-  if (INDEX_NAME.test(s)) return 'index';
+  if (isIndex(s) || INDEX_NAME.test(s)) return 'index';   // T-3660: every recorded index, plus the world indices
   if (COMMODITY_NAME.test(s)) return 'commodity';
   if (/^[A-Z]{6}$/.test(s) && CURRENCY.has(s.slice(0, 3)) && CURRENCY.has(s.slice(3))) return 'currency';
   return 'stock';
@@ -224,8 +228,9 @@ export function holdingsAbout(mine: Pick<Mine, 'positions' | 'holdings'>): strin
 export function storiesOnSymbol(stories: ReadonlyArray<StoryView>, symbol: string): StoryView[] {
   const names = indexNames(symbol);
   if (!names.length) return storiesOn(stories, symbol) as StoryView[];
+  // another index's names are cut first, except a name inside this index's own (NIFTY in NIFTY 50, SENSEX in SENSEX 50)
   const others = (INDICES as ReadonlyArray<{symbol: string}>).filter((i) => i.symbol !== symbol)
-    .flatMap((i) => indexNames(i.symbol)).filter((n) => n !== 'NIFTY');
+    .flatMap((i) => indexNames(i.symbol)).filter((n) => !names.some((own) => own.includes(n)));
   const byKey = new Map(stories.map((s) => [s.key, s]));
   const cut = stories.map((s) => ({...s, title: others.reduce((t, n) => t.split(n).join(' '), String(s.title || '').toUpperCase())}));
   return (storiesOn(cut, symbol, names) as StoryView[]).map((s) => byKey.get(s.key) as StoryView);

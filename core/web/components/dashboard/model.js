@@ -5,10 +5,11 @@ import {istClock} from '@/lib/ist-format';
 import {dayLabel, hmText, istNow} from '@/lib/market-calendar';
 import {isAfterClose, isBeforeOpen} from '@/lib/session-phase';
 import {OPEN_PHASES} from '@/lib/market-day';
-import {fixed} from '@/lib/ui-core/money.js';
+import {fixed, moveText} from '@/lib/ui-core/money.js';
 import {biasStale, trendWord} from '@/lib/ui-core/nifty-plan.js';
 import rFormat from '@/lib/r-format.js';
 import {UNAVAILABLE as UNAVAILABLE_WORDS, UNAVAILABLE_VALUE} from '@/lib/missing-words';
+import {INDEX_LIST, NOT_RECORDED, everyIndex, hasPrice, indexEntry, kiteQuoteName} from '@/lib/indices';
 
 // T-1506: the one wording of a missing figure (lib/missing-words.js), as a value or the start of a line
 export const NOT_AVAILABLE = UNAVAILABLE_VALUE;
@@ -78,10 +79,28 @@ export function closeWording(phase) {
 }
 
 // ── indices ─────────────────────────────────────────────────────────────────────────────────────────────────────
-// NSE index names (review should-fix: never "FIN NIFTY" or "MIDCAP SELECT").
-export const NSE_NAME = {NIFTY: 'NIFTY 50', BANKNIFTY: 'NIFTY BANK', FINNIFTY: 'NIFTY FINANCIAL SERVICES', MIDCPNIFTY: 'NIFTY MIDCAP SELECT'};
-export const PROVIDER = {NIFTY: 'NSE:NIFTY 50', BANKNIFTY: 'NSE:NIFTY BANK', FINNIFTY: 'NSE:NIFTY FIN SERVICE', MIDCPNIFTY: 'NSE:NIFTY MID SELECT'};
-export const indexName = row => NSE_NAME[row?.symbol] || row?.name || row?.symbol || '—';
+// T-3660: every index's name and Kite quote name come from the one index list (lib/indices.js, from kite_names.py).
+export const indexName = row => INDEX_LIST.find(i => i.symbol === row?.symbol)?.label || row?.name || row?.symbol || '—';   // the F&O root only
+/** The heatmap catalogue's provider symbol of an index row ('NSE:NIFTY 50', 'BSE:SENSEX'); null for anything else. */
+export const providerOf = symbol => { const i = indexEntry(symbol); return i ? kiteQuoteName(i) : null; };
+
+/**
+ * T-3660 (owner 16 Nov 2026): the Home "Every index" card: one row per recorded index in list order, its move today
+ * (the price itself is the header strip's, one home), or NOT_RECORDED in plain words when the feed has no price for it
+ * (never a 0). Pure.
+ */
+export function everyIndexRows(rows) {
+  return everyIndex(rows || []).map(({index, row}) => {
+    if (!hasPrice(row)) {
+      return {symbol: index.symbol, label: index.label, recorded: false, value: NOT_RECORDED, tone: 'info',
+        sentence: `${index.label}: ${NOT_RECORDED} yet. The index feed has no price for it.`};
+    }
+    const pct = isNum(row.percent_change) ? n(row.percent_change) : null;
+    const value = pct === null ? 'move not known' : moveText(pct);
+    return {symbol: index.symbol, label: index.label, recorded: true, value, tone: pct === null ? 'info' : pct > 0 ? 'ok' : pct < 0 ? 'crit' : 'info',
+      sentence: `${index.label}: ${value}${row.move_label ? ` (${row.move_label})` : ' today'}; its price is in the header strip.`};
+  });
+}
 
 // ── companies: breadth, sectors, movers ─────────────────────────────────────────────────────────────────────────
 const priced = item => isNum(item?.dayChangePct) && item.quoteStatus !== 'MISSING';

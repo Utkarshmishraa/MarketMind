@@ -12,6 +12,7 @@ vi.mock('next/navigation', () => ({usePathname: () => '/system', useRouter: () =
 import MarketPanel from '../components/shell/MarketPanel.jsx';
 import {indicesView, shortIndexName} from '../components/shell/market-panel.js';
 import {LAYOUT} from '../lib/ui-layout.js';
+import {INDEX_LIST} from '../lib/indices.js';
 
 const NOW = Date.parse('2026-10-29T11:00:00+05:30');
 const ago = (s) => new Date(NOW - s * 1000).toISOString();
@@ -27,21 +28,21 @@ describe('T-2580 the index row has one shared data age', () => {
     const html = renderToStaticMarkup(<MarketPanel status={status([3, 5, 7, 4, 2])} now={NOW} risk={null} />);
     const rows = table(html);
     expect(rows.match(/data-testid="market-age"/g)).toHaveLength(1);
-    expect(rows.match(/<tr[^>]*data-index=/g)).toHaveLength(5);
+    expect(rows.match(/<tr[^>]*data-index=/g)).toHaveLength(INDEX_LIST.length + 1);
     // the shared age is the oldest of the indices that agree; no index row draws an age cell of its own
     expect(rows).toMatch(/<tr[^>]*data-testid="market-age"[^>]*>.*?>7 s<\/span><\/td><\/tr>/);
     for (const tr of rows.match(/<tr[^>]*data-index=[^>]*>.*?<\/tr>/g)) expect(tr).not.toMatch(/class="[^"]*age/);
-    expect(rows).toMatch(/<tr data-index="BANK NIFTY"[^>]*title="[^"]*price age 5 s"/);
+    expect(rows).toMatch(/<tr data-index="Bank NIFTY"[^>]*title="[^"]*price age 5 s"/);
     expect(rows).toMatch(/<tr data-index="India VIX"[^>]*title="[^"]*price age 2 s"/);
-    expect(rows).toMatch(/data-testid="market-age"[^>]*title="Index prices 7 s old · each index: NIFTY 50 3 s · BANK NIFTY 5 s · FIN NIFTY 7 s · MIDCAP 4 s · India VIX 2 s"/);
+    expect(rows).toMatch(/data-testid="market-age"[^>]*title="Index prices 7 s old · each index: NIFTY 50 3 s · Bank NIFTY 5 s · Fin NIFTY 7 s · Midcap NIFTY 4 s · India VIX 2 s"/);
   });
 
   it('an index that lags the others by more than the stale limit is marked with its own age; the shared age stays the others\'', () => {
     const v = indicesView(status([3, 180, 4, 5, 2]), NOW, {id: 'SESSION'});
-    expect(v.rows.filter((r) => r.marked).map((r) => r.name)).toEqual(['BANK NIFTY']);
+    expect(v.rows.filter((r) => r.marked).map((r) => r.name)).toEqual(['Bank NIFTY']);
     expect(v.age).toMatchObject({text: '5 s', state: 'fresh'});
     const html = table(renderToStaticMarkup(<MarketPanel status={status([3, 180, 4, 5, 2])} now={NOW} risk={null} />));
-    expect(html).toMatch(/<tr data-index="BANK NIFTY" data-age-state="stale"[^>]*>.*data-marked="true"[^>]*><span[^>]*>3 min<\/span>/);
+    expect(html).toMatch(/<tr data-index="Bank NIFTY" data-age-state="stale"[^>]*>.*data-marked="true"[^>]*><span[^>]*>3 min<\/span>/);
     expect(html.match(/data-marked="true"/g)).toHaveLength(1);
     // every index equally old: nothing is marked, the shared age itself says how old (amber)
     const old = indicesView(status([120, 121, 122, 120, 121]), NOW, {id: 'SESSION'});
@@ -74,12 +75,12 @@ describe('T-2580 the index row has one shared data age', () => {
 describe('T-2580 the strip shows short plain index names; the full name is the title and the accessible name', () => {
   it('each index by its layout.json ticker.shortNames name; a symbol not listed keeps its full name', () => {
     const v = indicesView(status([3, 5, 7, 4, 2]), NOW, {id: 'SESSION'});
-    expect(v.rows.map((r) => r.name)).toEqual(['NIFTY 50', 'BANK NIFTY', 'FIN NIFTY', 'MIDCAP', 'India VIX']);
-    expect(v.rows.map((r) => r.short)).toEqual(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'INDIAVIX'].map((s) => LAYOUT.ticker.shortNames[s]));
-    expect(v.rows.map((r) => r.short)).toEqual(['Nifty', 'Bank Nifty', 'Fin Nifty', 'Midcap', 'VIX']);
-    expect(shortIndexName('SENSEX', 'SENSEX')).toBe('SENSEX');
+    expect(v.rows.map((r) => r.name)).toEqual([...INDEX_LIST.map((i) => i.label), 'India VIX']);
+    expect(v.rows.map((r) => r.short)).toEqual([...INDEX_LIST.map((i) => i.symbol), 'INDIAVIX'].map((s) => LAYOUT.ticker.shortNames[s]));
+    expect(v.rows.map((r) => r.short)).toEqual(['Nifty', 'Bank Nifty', 'Fin Nifty', 'Midcap', 'Next 50', 'Sensex', 'Bankex', 'FPI 150', 'Sensex 50', 'VIX']);
+    expect(shortIndexName('NIFTYIT', 'NIFTY IT')).toBe('NIFTY IT');
     const rows = table(renderToStaticMarkup(<MarketPanel status={status([3, 5, 7, 4, 2])} now={NOW} risk={null} />));
-    expect(rows).toMatch(/<tr data-index="BANK NIFTY"[^>]*title="BANK NIFTY · [^"]*"><th scope="row" aria-label="BANK NIFTY">Bank Nifty<\/th>/);
+    expect(rows).toMatch(/<tr data-index="Bank NIFTY"[^>]*title="Bank NIFTY · [^"]*"><th scope="row" aria-label="Bank NIFTY">Bank Nifty<\/th>/);
     expect(rows).toMatch(/<tr data-index="India VIX"[^>]*title="India VIX · [^"]*"><th scope="row" aria-label="India VIX">VIX<\/th>/);
   });
 });
