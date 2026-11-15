@@ -266,8 +266,9 @@ async def _bar_levels(deps: LaneDeps, day: date, roots: list[str]) -> dict[str, 
     minutes = int((closes - opened).total_seconds() // 60)
     out = {}
     for root in wanted:
-        if (prev, root) in _BAR_LEVELS:
-            out[root] = _BAR_LEVELS[(prev, root)]
+        if (prev, root) in _BAR_LEVELS:   # read once a session: a level, or None (a gap: no level today)
+            if _BAR_LEVELS[(prev, root)] is not None:
+                out[root] = _BAR_LEVELS[(prev, root)]
             continue
         try:
             bars = await deps.bars(int(deps.index_tokens[root]), "1m", shared.session.fetch_start(prev, schedule=schedule))
@@ -275,10 +276,11 @@ async def _bar_levels(deps: LaneDeps, day: date, roots: list[str]) -> dict[str, 
             _log.warning("option_lane_prev_bars_unreadable root=%s error=%s", root, type(exc).__name__)
             continue
         held = [b for b in bars or [] if opened <= b.ts < closes]
-        if len({b.ts for b in held}) < minutes:   # a gap: never a level from a part of the session
-            continue
         if len(_BAR_LEVELS) > 1000:
             _BAR_LEVELS.clear()
+        if len({b.ts for b in held}) < minutes:   # a gap: never a level from a part of the session
+            _BAR_LEVELS[(prev, root)] = None
+            continue
         out[root] = _BAR_LEVELS[(prev, root)] = (max(float(b.high) for b in held), min(float(b.low) for b in held))
     return out
 
