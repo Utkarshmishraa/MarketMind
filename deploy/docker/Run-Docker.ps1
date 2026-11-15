@@ -99,6 +99,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'DesiredStack.ps1')     # T-2442: Get-MmMissingImages, the one image pre-flight
 . (Join-Path $PSScriptRoot 'ReleaseSteps.ps1')     # owner 12 Nov 2026: Test-MmReleaseFast (RELEASE_FAST_UNTIL)
 . (Join-Path $PSScriptRoot 'LogCopy.ps1')          # T-3477: Write-MmLogCopy, the last lines before a recreate; T-3522 Write-MmJobsCpuTarget
+. (Join-Path $PSScriptRoot 'AiHostFirewall.ps1')   # T-3533: Set-MmAiHostFirewall, ai may reach the host only on Ollama's port
 $LocalData = Join-Path $PSScriptRoot '..\..\local-data'
 $DeployLane = 'run-docker'; $DeployEvidence = ''
 if ($DryRun) {
@@ -468,6 +469,7 @@ try {
             }
             & docker @dockerArgs @aiProfile up --detach --no-build @AiServices
             if ($LASTEXITCODE -ne 0) { throw 'docker compose up of the AI services failed' }
+            [void](Set-MmAiHostFirewall -Project $Project -RepoRoot $repoRoot -AiContainer "$($env:MARKETMIND_NAME_PREFIX)-ai")   # T-3533
             Write-Host 'AI is on: the ai service (its screens are the AI tab of the web app). Stop it with scripts\mm.ps1 ai off.' -ForegroundColor Green
         } else {
             # T-3477: its docker log goes with the container: the whole-day copy takes the last lines first
@@ -769,6 +771,11 @@ try {
         Remove-Item -LiteralPath $maintenance -ErrorAction SilentlyContinue
     }
     if ($composeExit -ne 0) { throw "docker compose $Action failed with exit code $composeExit" }
+    # T-3533: every production up (deploy, rollback, hotfix, start-desired) re-applies the ai host firewall; a skipped
+    # compose up too (T-1707), since the VM loses the rule when Docker Desktop restarts
+    if ($Action -eq 'up' -and $Stack -eq 'prod') {
+        [void](Set-MmAiHostFirewall -Project $Project -RepoRoot $repoRoot -AiContainer "$($env:MARKETMIND_NAME_PREFIX)-ai")
+    }
     if ($Action -eq 'up') {
         if ($Stack -eq 'dev') { Write-Host "Docker dev stack URL: $($StackEnv.url) ($(if ($Mirror) { 'live market data mirrored read-only from production' } else { 'replay data' }); Kite login refused; production untouched)" -ForegroundColor Green }
         else {
