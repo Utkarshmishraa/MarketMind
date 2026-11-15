@@ -6,6 +6,11 @@ across ALL scored triggers, whatever was read, so "HOLDING 14 of 20" can be set 
 
 Right, on the same-day outcome: HOLDING when the line held through that session, FAILING when it did not. UNCLEAR is
 never right or wrong; it is counted apart. The next two sessions are recorded beside it.
+
+T-3623 (owner 15 Nov 2026): each row keeps its own read and outcome, so the record is counted read by read, never from a
+tally. The AI's call and the verdict (numeric model or base rate, `pullback_verdict`) are each set against saying "fails"
+every time on THE SAME reads: "AI right N of M; saying 'fails' every time: K of M". An answer rejected for a figure or a fact
+the evidence does not hold is counted as a hallucination.
 """
 from __future__ import annotations
 
@@ -16,6 +21,10 @@ from typing import Any
 
 PENDING = "PENDING"
 NO_RECORD = "AI record: no record yet"
+NO_VERDICT_RECORD = "Verdict record: no record yet"
+# the check_answer / text.validate reasons that mean the model stated a figure or cited a fact it was not given
+HALLUCINATION_MARKS = ("states figures its cited facts do not hold", "cites a fact that was not given",
+                       "numbers are not in the evidence")
 HORIZONS = ("held_day", "held_next", "held_second")
 PREMIUM_CLOSES = {"held_day": "price_day_close", "held_next": "price_next_close", "held_second": "price_second_close"}
 JSON_COLUMNS = {"facts": "facts_json", "why": "why_json", "add": "add_json", "outcome": "outcome_json"}
@@ -140,7 +149,43 @@ def record(conn: sqlite3.Connection) -> dict[str, Any]:
             "not_scored_yet": sum(1 for r in mine if (r["outcome"] or {}).get("held_day") is None)}
     out["reads_unanswered"] = sum(1 for r in rows if r.get("state") != "READY")
     out["model"] = model_record(rows)
+    out["versus_fails"] = {provider: against_fails([(r["read"], r["outcome"]["held_day"]) for r in answered
+                                                    if r["provider"] == provider and (r["outcome"] or {}).get("held_day") is not None])
+                           for provider in out["providers"]}
+    out["verdict"] = verdict_record(rows)
+    out["grounding"] = grounding_record(conn)
     return out
+
+
+def against_fails(pairs: list[tuple[str | None, bool]]) -> dict[str, int]:
+    """(read, held) of scored reads -> how often the read was right and how often "fails" every time was right on the same
+    HOLDING / FAILING reads. UNCLEAR is counted apart, never as right or wrong."""
+    called = [(read, held) for read, held in pairs if read in ("HOLDING", "FAILING")]
+    return {"n": len(called), "right": sum(1 for read, held in called if (read == "HOLDING") == bool(held)),
+            "fails_right": sum(1 for _, held in called if not held), "unclear": sum(1 for read, _ in pairs if read == "UNCLEAR")}
+
+
+def verdict_record(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """The verdict's record by its source (numeric model, base rate), read by read on the same-day outcome."""
+    out: dict[str, Any] = {}
+    for r in rows:
+        v = (r.get("facts") or {}).get("verdict") or {}
+        held = (r["outcome"] or {}).get("held_day")
+        if v.get("read") and held is not None:
+            out.setdefault(v.get("source") or "none", []).append((v["read"], held))
+    return {source: against_fails(pairs) for source, pairs in out.items()}
+
+
+def grounding_record(conn: sqlite3.Connection) -> dict[str, Any]:
+    """Every answer the model gave (READY or REJECTED, whether scored or not) and how many were rejected for stating a
+    figure or citing a fact the evidence does not hold."""
+    rows = conn.execute("SELECT state, reason FROM pullback_reads WHERE state IN ('READY','REJECTED')").fetchall()
+    bad = sum(1 for state, reason in rows if state == "REJECTED" and any(m in (reason or "") for m in HALLUCINATION_MARKS))
+    return {"answers": len(rows), "hallucinations": bad, "rate": round(bad / len(rows), 4) if rows else None}
+
+
+def fails_words(who: str, row: dict[str, int]) -> str:
+    return f"{who} right {row['right']} of {row['n']}; saying 'fails' every time: {row['fails_right']} of {row['n']}"
 
 
 def model_record(rows: list[dict[str, Any]]) -> dict[str, Any]:
@@ -170,17 +215,25 @@ def model_record_line(rec: dict[str, Any]) -> str:
 
 
 def record_line(rec: dict[str, Any], provider: str | None = None) -> str:
-    """The line on the alert: "AI record: 12 of 20 right ...". All answered reads of ``provider``, or of every provider
-    when none is named. Nothing is left out for being bad."""
-    names = [provider] if provider else sorted(rec.get("providers") or {})
-    right = judged = 0
-    for name in names:
-        kinds = ((rec.get("providers") or {}).get(name) or {}).get("kinds") or {}
-        for kind in kinds.values():
-            right += kind["held_day"]["right"]
-            judged += kind["held_day"]["n"]
-    if not judged:
+    """The line on the alert and the read: "AI right N of M; saying 'fails' every time: K of M", same day, on the same
+    reads. All answered reads of ``provider``, or of every provider when none is named. Nothing is left out for being bad."""
+    names = [provider] if provider else sorted(rec.get("versus_fails") or {})
+    rows = [(rec.get("versus_fails") or {}).get(name) or {} for name in names]
+    total = {k: sum(int(r.get(k) or 0) for r in rows) for k in ("n", "right", "fails_right", "unclear")}
+    if not total["n"]:
         return NO_RECORD
-    day = (rec.get("horizons") or {}).get("held_day") or {}
-    return (f"AI record: {right} of {judged} right, same day. Line held {day.get('line_held', 0)} of "
-            f"{day.get('triggers', 0)} anyway")
+    unclear = f" ({total['unclear']} unclear not counted)" if total["unclear"] else ""
+    return f"{fails_words('AI', total)}, same day{unclear}"
+
+
+def verdict_record_line(rec: dict[str, Any]) -> str:
+    """The verdict's record by source: "Numeric model right N of M; saying 'fails' every time: K of M; base rate ..."."""
+    parts = [fails_words(source.capitalize(), row) for source, row in sorted((rec.get("verdict") or {}).items()) if row.get("n")]
+    return "Verdict record: " + "; ".join(parts) + ", same day" if parts else NO_VERDICT_RECORD
+
+
+def hallucination_line(rec: dict[str, Any]) -> str:
+    g = rec.get("grounding") or {}
+    if not g.get("answers"):
+        return "Hallucinations: no AI answer yet"
+    return f"Hallucinations: {g['hallucinations']} of {g['answers']} AI answers stated a figure or fact not in the evidence"

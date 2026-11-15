@@ -191,7 +191,7 @@ def test_a_bad_record_shows_as_it_is_against_the_base_rate(conn):
     scored(conn, "read-0005", "UNCLEAR", True, close=110)  # never right or wrong
     scored(conn, "read-0006", None, True, state="NOT_AVAILABLE", close=110)   # no read, but the line's history counts
     rec = store.record(conn)
-    assert store.record_line(rec) == "AI record: 1 of 4 right, same day. Line held 4 of 6 anyway"
+    assert store.record_line(rec) == "AI right 1 of 4; saying 'fails' every time: 2 of 4, same day (1 unclear not counted)"
     holding = rec["providers"]["local"]["kinds"]["HOLDING"]["held_day"]
     assert (holding["n"], holding["right"], holding["base_rate"]) == (3, 1, 0.6667)
     assert holding["staying_lost"] == 2 and holding["rupees_per_lot_lost"] == -1000.0   # what HOLDING would have cost
@@ -211,8 +211,8 @@ def test_each_provider_keeps_its_own_record(conn):
     scored(conn, "read-0002", "HOLDING", False, provider="claude")
     rec = store.record(conn)
     assert sorted(rec["providers"]) == ["claude", "local"]
-    assert store.record_line(rec, "claude").startswith("AI record: 0 of 1 right")
-    assert store.record_line(rec, "local").startswith("AI record: 1 of 1 right")
+    assert store.record_line(rec, "claude").startswith("AI right 0 of 1;")
+    assert store.record_line(rec, "local").startswith("AI right 1 of 1;")
 
 
 def test_a_sold_option_counts_a_rising_price_as_the_loss(conn):
@@ -270,12 +270,12 @@ def test_post_answers_at_once_the_read_arrives_later_and_is_kept(api):
             break
         time.sleep(0.05)
     assert rows[0]["state"] == "READY" and rows[0]["read"] == "HOLDING" and rows[0]["label"] == "AI"
-    assert rows[0]["facts"] == FACTS and rows[0]["provider"] == "local"
+    assert {k: v for k, v in rows[0]["facts"].items() if k != "verdict"} == FACTS and rows[0]["provider"] == "local"
     saved = client.post("/v1/pullback/outcomes", json={"outcomes": [{"read_id": "read-0001", "outcome": {
         "held_day": True, "held_next": None, "held_second": None}}]}, headers=auth)
     assert saved.json() == {"saved": 1}
     record = client.get("/v1/pullback/record", headers=auth).json()
-    assert record["record_line"].startswith("AI record: 1 of 1 right")
+    assert record["record_line"].startswith("AI right 1 of 1;")
 
 
 def test_the_routes_need_a_client_and_refuse_secrets(api):

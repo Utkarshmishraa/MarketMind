@@ -17,6 +17,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
+from aiad.intelligence import pullback_store
 from aiad.providers.ollama_discovery import RUNTIME_DOWN   # T-2883: the one name of "Ollama did not answer"
 
 SCHEMA ="aiad.operations_summary.v1"
@@ -348,6 +349,15 @@ def jobs_view(intake_runs: list[dict], *, news: dict[str, Any] | None = None,
     ]
 
 
+def pullback_view(conn: sqlite3.Connection) -> dict[str, Any]:
+    """T-3623: the pullback read's record for the AI page, read by read: the AI's call and the verdict each against saying
+    'fails' every time on the same reads, and the hallucination count (aiad.intelligence.pullback_store)."""
+    rec = pullback_store.record(conn)
+    return {"record_line": pullback_store.record_line(rec), "verdict_record_line": pullback_store.verdict_record_line(rec),
+            "hallucination_line": pullback_store.hallucination_line(rec), "versus_fails": rec["versus_fails"],
+            "verdict": rec["verdict"], "grounding": rec["grounding"], "model_record_line": pullback_store.model_record_line(rec)}
+
+
 def build(conn: sqlite3.Connection, *, queue: dict[str, Any], runtime: dict[str, Any], knowledge: dict[str, Any],
           jobs: list[dict[str, Any]], now: datetime | None = None) -> dict[str, Any]:
     """T-2143: `retrieval` = how desk answers used the knowledge library (retrieval_view)."""
@@ -365,6 +375,7 @@ def build(conn: sqlite3.Connection, *, queue: dict[str, Any], runtime: dict[str,
         "usefulness": usefulness_view(conn, at),
         "knowledge": knowledge,
         "retrieval": retrieval_view(conn, at),
+        "pullback": pullback_view(conn),
         "jobs": [{k: j[k] for k in ("id", "name", "status", "last_run_at", "interval_seconds")} for j in jobs],
         "read_only": True,
     }

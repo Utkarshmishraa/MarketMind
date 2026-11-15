@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {pastCard, readCard, loadedModel, plainTask, systemAiCards, systemAiKpis} from '../components/ai/ai-screens';
+import {pastCard, pullbackCard, readCard, loadedModel, plainTask, systemAiCards, systemAiKpis} from '../components/ai/ai-screens';
 import {BOARD_AI_OFF, BOARD_AI_ON} from './e2e/support/ops-board-fixture';
 
 // T-1403 (T-1394 section 6.9): System › AI and News › Knowledge KPIs and cards from the board's AI slice. SIMULATED.
@@ -7,6 +7,20 @@ const on = BOARD_AI_ON.ai as any, off = BOARD_AI_OFF.ai as any;
 const byId = (list: {id: string}[]) => Object.fromEntries(list.map((k) => [k.id, k])) as Record<string, any>;
 
 describe('System › AI', () => {
+  // T-3623. Old code: the AI page had no pullback record. The AI's call and the verdict are each set against saying
+  // 'fails' every time on the same reads; a worse AI is flagged, and the hallucination count is shown.
+  it('the pullback read record: AI right N of M against fails every time, the verdict, and hallucinations', () => {
+    const pullback = {versus_fails: {local: {n: 36, right: 17, fails_right: 19, unclear: 2}},
+      verdict_record_line: "Verdict record: Numeric model right 20 of 30; saying 'fails' every time: 19 of 30, same day",
+      record_line: "AI right 17 of 36; saying 'fails' every time: 19 of 36, same day", grounding: {answers: 40, hallucinations: 2, rate: 0.05}};
+    const rows = pullbackCard({...on, pullback} as never).rows!;
+    expect(rows[0]).toMatchObject({label: 'AI right', value: '17 of 36 · "fails" every time 19 of 36', tone: 'act'});
+    expect(rows[1].value).toContain('Numeric model right 20 of 30');
+    expect(rows[2]).toMatchObject({label: 'Hallucinations', value: '2 of 40 · 5.0 %', tone: 'act'});
+    expect(pullbackCard({...on} as never).rows![0].value).toBe('No record yet');
+    expect(byId(systemAiCards(on)).pullback).toBeTruthy();
+  });
+
   // T-3040 (live 6 Nov: Answer time 0.0 s and Errors 85% with no word why). Old code: "0.0" s; the count alone.
   it('a zero time says no answers measured; the error share names its main cause', () => {
     const failing = {...on, latency: {window_hours: 24, sample_size: 1766, p50_seconds: 0, p95_seconds: 0},
@@ -67,7 +81,7 @@ describe('System › AI', () => {
   });
   it('cards: now (model and GPU, queue), the past record, what it did, checked answers, jobs, where each task runs', () => {
     const c = byId(systemAiCards(on));
-    expect(Object.keys(c)).toEqual(['model', 'queue', 'past', 'tasks', 'library', 'read', 'sources', 'checked', 'jobs', 'admission']);
+    expect(Object.keys(c)).toEqual(['model', 'queue', 'past', 'tasks', 'library', 'read', 'sources', 'pullback', 'checked', 'jobs', 'admission']);
     expect(c.model.rows[1]).toEqual({label: 'Loaded', value: 'qwen2.5:7b-instruct'});
     // T-2142: from AIAD's own 7-day request record, never the server's in-memory usage (empty after a restart)
     expect(c.tasks.rows).toEqual([{label: 'Desk answers and explanations', value: '41 calls · 2 failed'},
