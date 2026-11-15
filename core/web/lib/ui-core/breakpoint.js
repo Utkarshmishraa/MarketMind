@@ -37,11 +37,6 @@ export function fitCols(cols, gridWidth, minCardW, gap) {
   return Math.max(1, Math.min(cols, Math.floor((gridWidth + gap) / (minCardW + gap))));
 }
 
-// T-2491 (owner 30 Oct: Research › Idea families with 2 families left the page half empty; News had its own copy of this
-// rule, T-2490): the columns each card takes when a page asks its grid to fill its rows. The cards are packed into rows
-// of `cols` in reading order, each taking the columns it asks for (`wants`, 1 when not given, never more than `cols`);
-// a row that is not full shares its free columns among its own cards, the first (most urgent) ones first. So one card
-// takes the whole width, two share it, and a last short row stretches to the edge; a one-column phone keeps one each.
 // T-2507 L (owner 31 Oct, Options at 1900 px: the ladder column ended after ~300 px, the tool column after one card, the
 // third ran on, and the next cards sat in a row under the tallest column): the ONE card flow of every page. The browser's
 // own grid placement put each card in the first free slot of a row-by-row scan, so a two-column card waited for a row
@@ -52,20 +47,41 @@ export function fitCols(cols, gridWidth, minCardW, gap) {
 // `heights`: each card's height (measured; 0 before the first measure), `wants`: its columns (1 when not given, never
 // more than `cols`), `gap`: the space under every card. Returns each card's {col, top, w} (col from 0, top in the same
 // unit as the heights) and the columns' ends.
-export function placeCards(heights, wants, cols, gap = 0) {
+// T-3663 (owner 16 Nov 2026: a big gap under the Research summary card; System, all one-column cards, has none): `rules`
+// = layout.json grid ({spanMax, holeMax}). A card never takes more than spanMax[cols] columns (no full-width row in a
+// multi-column grid), and a wide card goes only where it starts at most holeMax below the column that ends highest; where
+// no run of columns starts that high, it is one column wide at the column that ends highest. Without rules the
+// wanted width is kept (up to the grid).
+export function spanLimit(cols, rules) {
+  const c = Math.max(1, Math.floor(Number(cols)) || 1);
+  const max = rules && rules.spanMax ? Number(rules.spanMax[String(c)]) : NaN;
+  return Number.isFinite(max) && max >= 1 ? Math.min(c, Math.floor(max)) : c;
+}
+
+export function placeCards(heights, wants, cols, gap = 0, rules = null) {
   const c = Math.max(1, Math.floor(Number(cols)) || 1);
   const g = Math.max(0, Number(gap) || 0);
+  const limit = spanLimit(c, rules);
+  const holeMax = rules && Number.isFinite(Number(rules.holeMax)) ? Math.max(0, Number(rules.holeMax)) : Infinity;
   const ends = new Array(c).fill(0);
-  const places = (heights || []).map((raw, i) => {
-    const h = Math.max(0, Number(raw) || 0);
-    const w = Math.min(c, Math.max(1, Math.floor(Number((wants || [])[i])) || 1));
-    let col = 0, top = Infinity;
+  // a run qualifies when it starts at most maxHole below the column that ends highest (so no column, its own or another,
+  // is left more than maxHole short above it, the way one-column cards always pack)
+  const best = (w, maxHole) => {
+    const low = Math.min(...ends);
+    let col = -1, top = Infinity;
     for (let start = 0; start + w <= c; start += 1) {
       const at = Math.max(...ends.slice(start, start + w));
-      if (at < top) { top = at; col = start; }
+      if (at - low <= maxHole && at < top) { top = at; col = start; }
     }
-    for (let k = col; k < col + w; k += 1) ends[k] = top + h + g;
-    return {col, top, w};
+    return col < 0 ? null : {col, top};
+  };
+  const places = (heights || []).map((raw, i) => {
+    const h = Math.max(0, Number(raw) || 0);
+    let w = Math.min(limit, Math.max(1, Math.floor(Number((wants || [])[i])) || 1));
+    let at = best(w, holeMax);
+    if (!at) { w = 1; at = best(1, Infinity); }
+    for (let k = at.col; k < at.col + w; k += 1) ends[k] = at.top + h + g;
+    return {col: at.col, top: at.top, w};
   });
   return {places, ends};
 }
@@ -108,19 +124,4 @@ export function keepFlow(flow, cols, ids, heights, gap = 0) {
     for (let k = p.col; k < p.col + p.w; k += 1) ends[k] = top + Math.max(0, Number(heights[i]) || 0) + g;
     return {col: p.col, top, w: p.w};
   });
-}
-
-export function fillRows(wants, cols) {
-  const c = Math.max(1, Math.floor(Number(cols)) || 1);
-  const ws = (wants || []).map(w => Math.min(c, Math.max(1, Math.floor(Number(w)) || 1)));
-  const out = [...ws];
-  let start = 0;
-  while (start < ws.length) {
-    let end = start, used = 0;
-    while (end < ws.length && used + ws[end] <= c) used += ws[end++];
-    const n = end - start, free = c - used;
-    for (let i = 0; i < n; i += 1) out[start + i] += Math.floor(free / n) + (i < free % n ? 1 : 0);
-    start = end;
-  }
-  return out;
 }

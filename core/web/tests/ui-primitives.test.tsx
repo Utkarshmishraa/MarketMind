@@ -3,7 +3,7 @@ import {readFileSync, readdirSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {
-  Card, CHIP_STATES, DataTable, EmptyState, ErrorState, Loading, PageGrid, Section, Sparkline, StatTile, StatusChip,
+  Card, CHIP_STATES, DataTable, EmptyState, ErrorState, Loading, Section, Sparkline, StatTile, StatusChip,
   KeyValueRows, KpiStrip, DrawerProvider,
 } from '../components/ui';
 import {KPI_OPENS} from '../components/ui/KpiStrip';
@@ -39,7 +39,7 @@ describe('StatusChip', () => {
   });
 });
 
-describe('Card, Section, PageGrid', () => {
+describe('Card and Section', () => {
   it('Card renders title, state, meta, actions, body and footer slots', () => {
     const out = html(<Card id="c1" title="Server" state={<StatusChip state="LIVE" />} meta="API on :8000"
       actions={<button type="button">Open</button>} footer="as of 10:42 IST">body text</Card>);
@@ -56,17 +56,6 @@ describe('Card, Section, PageGrid', () => {
     expect(id).toBeTruthy();
     expect(out).toContain(`aria-labelledby="${id}"`);
     expect(out).toContain('7 services');
-  });
-  it('PageGrid puts cards in columns and only the strip spans the width', () => {
-    const out = html(<PageGrid strip={<span>summary</span>} column="lg" label="Board"><Card title="A" /><Card title="B" /></PageGrid>);
-    expect(out).toContain('data-column="lg"');
-    expect(out).toContain('summary');
-    expect(out.match(/data-ui="card"/g)).toHaveLength(2);
-    expect(html(<PageGrid><Card title="A" /></PageGrid>)).toContain('data-column="md"');
-  });
-  it('a labelled PageGrid is a named group (aria-label on a role-less div is prohibited ARIA)', () => {
-    expect(html(<PageGrid label="Stories" />)).toContain('role="group" aria-label="Stories"');
-    expect(html(<PageGrid />)).not.toContain('role=');
   });
 });
 

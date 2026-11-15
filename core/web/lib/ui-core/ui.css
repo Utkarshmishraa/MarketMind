@@ -140,6 +140,10 @@
 .ui-card-head:has(> .ui-card-right > .ui-chip) { flex-wrap: wrap; }
 .ui-card-right > :not(.ui-chip) { flex: none; }
 .ui-card-body { position: relative; padding: 2px 10px 6px; font-size: var(--f14); min-width: 0; overflow-wrap: break-word; }
+/* T-3663 (owner 16 Nov 2026: cards too long): outside the phone a card's body is at most --card-body-max tall
+   (layout.json grid.bodyMaxVh) and a longer list scrolls inside the card, so it never stretches its column; a table
+   wider than a one-column card scrolls sideways inside it. On a phone the token is none (one column). */
+.ui-grid > .ui-card > .ui-card-body { max-height: var(--card-body-max, none); overflow: auto; overscroll-behavior: contain; }
 /* T-2642 Part 8: where a card's numbers come from (lib/ui-core/provenance.js), one small line over its body */
 .ui-provenance { margin: 0 0 2px; font-size: var(--f12); color: var(--muted); letter-spacing: .02em; }
 /* owner 4 Nov 2026: a card's one-line help ("what this is / how it works"): the head's "?" shows it; the drawer opens with it */

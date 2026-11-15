@@ -75,6 +75,7 @@ def render_css(tokens: dict, layout: dict) -> str:
              ("kpi-max", str(layout["kpiMax"])),   # T-2115: the fixed card rows and the More cap are retired (content-height cards)
              ("kpi-w", _px(layout["bp"]["phone"]["kpiWidth"])),   # T-2178: the narrowest KPI tile (phone and medium wrap)
              ("card-min-w", _px(layout["cardMinW"])),   # T-1667: the narrowest card the grid draws (CardGrid fitCols)
+             ("card-body-max", f"{layout['grid']['bodyMaxVh']}vh"),   # T-3663: a long card body scrolls inside the card
              ("touch-target", _px(layout["touchTarget"])),   # T-1951: the coarse-pointer tap floor (lib/ui-core/ui.css)
              # T-2205: the Charts page's chart area fills the page height; a pair splits it (LiveChart.module.css)
              ("chart-split-underlying", str(layout["chartFill"]["split"]["underlying"])), ("chart-split-contract", str(layout["chartFill"]["split"]["contract"])),
@@ -90,7 +91,8 @@ def render_css(tokens: dict, layout: dict) -> str:
     for w in widths[1:]:
         parts.append(f"@media (min-width: {w}px) {{\n{_block(':root', _bp_decls(bps[str(w)]), '  ')}\n}}")
     phone = bps["phone"]
-    phone_decls = [("kpi-w", _px(phone["kpiWidth"])), ("cols-full", str(phone["cols"])), ("cols-list", str(phone["cols"]))]
+    phone_decls = [("kpi-w", _px(phone["kpiWidth"])), ("cols-full", str(phone["cols"])), ("cols-list", str(phone["cols"])),
+                   ("card-body-max", "none")]   # T-3663: one column on a phone, a card is as tall as its content
     # T-2115 live check #25: a phone held sideways (800 x 384) is a phone too, not the desktop layout
     parts.append(f"@media (max-width: {phone['maxWidth']}px), (max-width: {phone['landscapeMaxWidth']}px) and (max-height: {phone['landscapeMaxHeight']}px) and (orientation: landscape) "
                  f"{{\n{_block(':root', phone_decls, '  ')}\n}}")

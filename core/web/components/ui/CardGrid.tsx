@@ -11,7 +11,7 @@
 // "more" shows a card's extra detail in place; the title opens the drawer. Presentation only.
 import {useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
 import {LAYOUT} from '@/lib/ui-layout.js';
-import {fillRows, fitCols, flowPlaces, gridCols, keepFlow, placeCards} from '@/lib/ui-core/breakpoint.js';
+import {fitCols, flowPlaces, gridCols, keepFlow, placeCards} from '@/lib/ui-core/breakpoint.js';
 import {ageChip} from '@/lib/ui-core/age.js';
 import {applyOrder, foldSummary, moveBy, moveTo} from '@/lib/ui-core/viewer-prefs.js';
 import {useDrawer} from './Drawer';
@@ -130,15 +130,20 @@ function useMasonry(gridRef: React.RefObject<HTMLDivElement | null>, cols: numbe
       const gap = parseFloat(getComputedStyle(grid).columnGap) || LAYOUT.gap;
       const els = cards();
       const heights = heightsOf(els);
-      const kept = keepFlow(flow.current, cols, els.map((el) => el.dataset.card || ''), heights, gap);
+      // T-3663: the one packing rule (layout.json grid: no full-width row, no hole under a wide card); the CSS flow's
+      // places are kept only while they draw every card at the width the rule gives it
+      const planned: Flow['places'] = placeCards(heights, els.map((el) => Number(el.dataset.cols) || 1), cols, gap, LAYOUT.grid).places;
+      let kept: Flow['places'] | null = keepFlow(flow.current, cols, els.map((el) => el.dataset.card || ''), heights, gap);
+      if (kept && kept.some((p: Flow['places'][number], i: number) => p.w !== planned[i].w)) kept = null;
       if (!kept) flow.current = null;   // a new column count or card set: the one flow from now on
-      const places = kept || placeCards(heights, els.map((el) => Number(el.dataset.cols) || 1), cols, gap).places;
+      const places = kept || planned;
       els.forEach((el, i) => {
         const p = places[i];
         const column = `${p.col + 1} / span ${p.w}`;
         const row = `${Math.round(p.top) + 1} / span ${Math.max(1, Math.ceil(heights[i] + gap))}`;
         if (el.style.gridColumn !== column) el.style.gridColumn = column;
         if (el.style.gridRow !== row) el.style.gridRow = row;
+        if (el.dataset.span !== String(p.w)) el.dataset.span = String(p.w);
       });
     };
     place();
@@ -219,9 +224,9 @@ function CardView({c, cols, now, open, onFold, grown, onMore, store, grip, drop}
   );
 }
 
-/** `fill` (T-2491): the cards fill their rows at the drawn column count (breakpoint fillRows): a page with few cards
- *  (News, Research › Idea families) is never half empty beside them; a page with many keeps each card's own width. */
-export default function CardGrid({cards, hasList = false, label = 'Cards', fill = false}: {cards: GridCard[]; hasList?: boolean; label?: string; fill?: boolean}) {
+/** T-3663 (owner 16 Nov 2026, System is the reference): every page packs with the one rule (placeCards with
+ *  layout.json grid); the old `fill` (T-2491), which widened cards into full-width rows, is retired. */
+export default function CardGrid({cards, hasList = false, label = 'Cards'}: {cards: GridCard[]; hasList?: boolean; label?: string}) {
   const screenCols = useGridCols(hasList);
   const now = useAgeNow();
   const [grown, setGrown] = useState<Record<string, boolean>>({});
@@ -245,7 +250,6 @@ export default function CardGrid({cards, hasList = false, label = 'Cards', fill 
   const showGrip = cols ? canMove : cards.length > 1;
   const ordered = useMemo(() => applyOrder(cards, saved), [cards, saved]);
   const order = ordered.map((c) => c.id);
-  const widths: number[] | null = fill && cols ? fillRows(ordered.map((c) => c.w || 1), cols) : null;
   useMasonry(gridRef, cols, `${cols}|${order.join(' ')}|${JSON.stringify(folds)}|${JSON.stringify(grown)}`);
   useIsoLayoutEffect(() => {
     if (!focusGrip.current) return;
@@ -299,8 +303,8 @@ export default function CardGrid({cards, hasList = false, label = 'Cards', fill 
       <div ref={gridRef} className="ui-grid" role="region" aria-label={label} data-grid-cols={cols ?? ''} data-grid-flow={cols ? undefined : 'css'}
         data-dragging={drag ? drag.id : undefined}
         style={cols ? {'--cols': String(cols)} as React.CSSProperties : hasList ? {'--cols': 'var(--cols-list)'} as React.CSSProperties : undefined}>
-        {ordered.map((c, i) => (
-          <CardView key={c.id} c={widths ? {...c, w: widths[i]} : c} cols={cols} now={now} store={store.current as CardStore} drop={drag?.over === c.id}
+        {ordered.map((c) => (
+          <CardView key={c.id} c={c} cols={cols} now={now} store={store.current as CardStore} drop={drag?.over === c.id}
             open={folds[c.id] !== false} onFold={() => setFold(c.id, folds[c.id] === false)}
             grown={Boolean(grown[c.id])} onMore={() => setGrown((g) => ({...g, [c.id]: !g[c.id]}))}
             grip={showGrip ? <button type="button" className="ui-card-grip" data-card-grip="" aria-label={`Move ${c.title} (drag, or arrow keys)`}

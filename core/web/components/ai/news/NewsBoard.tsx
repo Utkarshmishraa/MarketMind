@@ -377,7 +377,7 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
   return (
     <main className={own.screen} data-page="news" data-tab={tab}>
       <h1 className="ui-sr">{label}</h1>
-      <PageLayout label={label} kpis={kpis} top={top} fill cards={plans.map((p) => toCard(p, now, failuresFor(p), ['yours', 'other', 'mine'].includes(p.id) ? holdingsNote : null))} />
+      <PageLayout label={label} kpis={kpis} top={top} cards={plans.map((p) => toCard(p, now, failuresFor(p), ['yours', 'other', 'mine'].includes(p.id) ? holdingsNote : null))} />
     </main>
   );
 }

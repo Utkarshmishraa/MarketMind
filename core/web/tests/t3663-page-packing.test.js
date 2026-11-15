@@ -1,0 +1,105 @@
+// T-3663 (owner 16 Nov 2026 UI sweep): "large gaps under the Research summary card; cards on Research are too long or too
+// wide; the Paper page has the same gap problem ... the System page is the reference". Root cause: System's cards are all
+// one column wide, so the one card flow (breakpoint placeCards) leaves no hole; Research › Results asked for 2- and
+// 3-column cards and widened them further with `fill` (full-width rows), and a wide card sat under the LOWEST of its
+// columns, leaving the short Summary column empty above it. Now one packing rule (layout.json grid) for every grid: no
+// card spans the whole width of a multi-column grid, a wide card never leaves more than holeMax empty under a column
+// (else it is one column wide), `fill` is retired, and a long card body scrolls inside the card (not on a phone).
+// Fails on the old code: LAYOUT.grid, spanLimit and the --card-body-max token did not exist, placeCards drew the
+// Results' Winning now card across all three columns over a 400 px hole, and three pages passed `fill`.
+// Behaviour only: mocked heights, no pixels.
+import fs from 'node:fs';
+import path from 'node:path';
+import {describe, expect, it} from 'vitest';
+import {LAYOUT} from '../lib/ui-layout.js';
+import {placeCards, spanLimit} from '../lib/ui-core/breakpoint.js';
+
+const WEB = path.join(__dirname, '..');
+const read = rel => fs.readFileSync(path.join(WEB, rel), 'utf8');
+const GAP = LAYOUT.gap;
+const RULES = LAYOUT.grid;
+
+/** Replays the placement: each card's empty px under its columns (the hole it leaves above itself), and the spans. */
+function packing(heights, wants, cols) {
+  const {places} = placeCards(heights, wants, cols, GAP, RULES);
+  const ends = new Array(cols).fill(0);
+  const holes = places.map((p, i) => {
+    const hole = p.top - Math.min(...ends);   // how far the card starts below the column that ends highest
+    for (let k = p.col; k < p.col + p.w; k += 1) ends[k] = p.top + heights[i] + GAP;
+    return hole;
+  });
+  return {places, holes};
+}
+
+function rand(seed) {
+  let s = seed;
+  return () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+}
+
+describe('T-3663 one packing rule for every page (System is the reference)', () => {
+  it('the rule is layout config: a span cap per column count and a hole limit', () => {
+    expect(RULES).toBeTruthy();
+    for (const cols of [1, 2, 3, 4]) expect(spanLimit(cols, RULES)).toBeLessThan(Math.max(2, cols));
+    expect(RULES.holeMax).toBeGreaterThan(0);
+  });
+
+  it('no card spans past the grid or across the whole width of a multi-column grid; no hole beyond holeMax', () => {
+    const r = rand(11);
+    for (const cols of [1, 2, 3, 4]) {
+      for (let run = 0; run < 60; run += 1) {
+        const n = 2 + Math.floor(r() * 10);
+        const heights = Array.from({length: n}, () => 40 + Math.round(r() * 600));
+        const wants = heights.map(() => 1 + Math.floor(r() * 5));
+        const {places, holes} = packing(heights, wants, cols);
+        places.forEach((p, i) => {
+          expect(p.col + p.w, `${cols} cols card ${i}`).toBeLessThanOrEqual(cols);
+          if (cols > 1) expect(p.w, `${cols} cols card ${i} full width`).toBeLessThan(cols);
+          if (p.w > 1) expect(holes[i], `${cols} cols card ${i} hole`).toBeLessThanOrEqual(RULES.holeMax);
+        });
+      }
+    }
+  });
+
+  it('Research › Results at 1366 (3 columns): nothing sits over a hole under the short Summary', () => {
+    // Summary (1), My strategies (2), Winning now (3), Rules by kind (2), The day (1), Idea types (3), Research rules (2)
+    const heights = [140, 560, 420, 380, 160, 700, 300];
+    const wants = [1, 2, 3, 2, 1, 3, 2];
+    const {places, holes} = packing(heights, wants, 3);
+    expect(places.every(p => p.w < 3)).toBe(true);
+    places.forEach((p, i) => { if (p.w > 1) expect(holes[i]).toBeLessThanOrEqual(RULES.holeMax); });
+    expect(places[2]).toMatchObject({col: 0, top: 140 + GAP, w: 1});   // Winning now fills the Summary's column
+  });
+
+  it('Research › Paper (3 columns): the two-column cards never leave the one-column card\'s column empty', () => {
+    // Today (2), Open now (1), Scorecard (2), Scores by idea type (2), Sessions (1), Performance (2)
+    const heights = [520, 120, 300, 640, 200, 360];
+    const wants = [2, 1, 2, 2, 1, 2];
+    const {places, holes} = packing(heights, wants, 3);
+    places.forEach((p, i) => { if (p.w > 1) expect(holes[i]).toBeLessThanOrEqual(RULES.holeMax); });
+  });
+
+  it('a page beside a list (2 columns: Trades, Ideas) and a phone draw one-column cards', () => {
+    expect(packing([300, 100, 200], [2, 2, 1], 2).places.map(p => p.w)).toEqual([1, 1, 1]);
+    expect(packing([300, 100], [2, 3], 1).places.map(p => [p.col, p.w])).toEqual([[0, 1], [0, 1]]);
+  });
+
+  it('every grid uses the rule and no page widens its cards with the retired `fill`', () => {
+    const grid = read('components/ui/CardGrid.tsx');
+    expect(grid).toMatch(/placeCards\(heights, [\s\S]{0,120}?LAYOUT\.grid\)/);
+    expect(grid).not.toMatch(/fillRows/);
+    expect(read('lib/ui-core/breakpoint.js')).not.toMatch(/export function fillRows/);
+    const pages = ['components/ai/news/NewsBoard.tsx', 'components/backtesting/ResultsTab.jsx', 'components/trades/strategies/StrategiesView.jsx'];
+    for (const f of pages) expect(read(f), f).not.toMatch(/<PageLayout[^>]*\bfill\b(?!=)/);
+    expect(read('components/ui/PageLayout.tsx')).not.toMatch(/\bfill\b/);
+    expect(fs.existsSync(path.join(WEB, 'components/ui/PageGrid.tsx'))).toBe(false);   // the second, unused grid is gone
+  });
+
+  it('a long card body scrolls inside the card outside the phone (it never stretches its column)', () => {
+    const tokens = read('app/ui-tokens.css');
+    const phoneAt = tokens.indexOf('@media (max-width: ' + LAYOUT.bp.phone.maxWidth);
+    expect(phoneAt).toBeGreaterThan(0);
+    expect(tokens.slice(0, phoneAt)).toContain(`--card-body-max: ${RULES.bodyMaxVh}vh;`);
+    expect(tokens.slice(phoneAt)).toContain('--card-body-max: none;');
+    expect(read('lib/ui-core/ui.css')).toMatch(/\.ui-grid > \.ui-card > \.ui-card-body \{[^}]*max-height: var\(--card-body-max[^}]*overflow: auto/);
+  });
+});

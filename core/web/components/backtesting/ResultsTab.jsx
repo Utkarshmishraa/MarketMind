@@ -31,8 +31,8 @@ export function resultsCards({families, mine, research, lane, onSwitched}) {
   const rows = familyRows(families.data?.families, families.data?.run?.backtest?.finished_at);
   const winning = winningCard({rows, strategies: lane.body || null, strategiesFailed: lane.failed ? lane.reason || 'no answer' : '', loading: families.isPending});
   const day = !mine.isError && mine.data?.my_strategies ? [dayCard(mine.data.my_day)] : [];
-  // T-3635: the numbers (1 column) beside My strategies (2), Winning now (3), the rules by family (2) beside the day (1), Idea
-  // types (3), last night's research run (2): every row of the three columns full, so no column stands empty
+  // T-3663: each card's w is the columns it would like; the grid's one packing rule (layout.json grid) caps it and draws a
+  // wide card one column wide where it would leave a hole under the short Summary, so the columns pack like System's
   return {rows, cards: [summaryCard({mine, research, families}), myStrategiesCard(mine, onSwitched), ...(winning ? [winning] : []),
     ruleFamiliesCard(mine), ...day, familiesCard(families, rows), researchCard(research)]};
 }
@@ -49,6 +49,6 @@ export default function ResultsTab({openKey = null}) {
   return <main className={own.screen} data-page="backtest-results" data-testid="backtest-results">
     <h1 className="ui-sr">Research · Results</h1>
     <PageLayout label="Research · Results" top={<><RunHeader view={families.data} error={families.error?.message} /><OpenOnLoad openKey={openKey} rows={rows} view={families.data} /></>}
-      cards={cards} fill />
+      cards={cards} />
   </main>;
 }

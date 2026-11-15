@@ -51,9 +51,9 @@ describe('T-2555 the card grid before the width is known', () => {
     expect(placeCards(heights, [], 3, GAP).places[3].top).toBe(108);   // what the old first placement did: card D jumped up
     // the grid uses the kept places before placeCards, and records the flow while the width is unknown
     const src = readFileSync(path.join(__dirname, '..', 'components/ui/CardGrid.tsx'), 'utf8');
-    expect(src).toMatch(/const kept = keepFlow\(flow\.current, cols,/);
+    expect(src).toMatch(/let kept = keepFlow\(flow\.current, cols,/);
     expect(keepFlow(flow, 3, ids, heights.map((h) => h + 40), GAP)?.map((p) => p.col)).toEqual([0, 1, 2, 0]);   // never across
-    expect(src).toMatch(/const places = kept \|\| placeCards\(heights,/);
+    expect(src).toMatch(/const planned = placeCards\(heights,[\s\S]*?const places = kept \|\| planned;/);   // T-3663: kept only at the rule's widths
     expect(src).toMatch(/if \(!cols\) \{[\s\S]*?flowPlaces\(/);
   });
 });

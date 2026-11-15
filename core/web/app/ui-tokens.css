@@ -62,6 +62,7 @@
   --kpi-max: 6;
   --kpi-w: 150px;
   --card-min-w: 250px;
+  --card-body-max: 70vh;
   --touch-target: 44px;
   --chart-split-underlying: 55;
   --chart-split-contract: 45;
@@ -125,5 +126,6 @@
     --kpi-w: 150px;
     --cols-full: 1;
     --cols-list: 1;
+    --card-body-max: none;
   }
 }
