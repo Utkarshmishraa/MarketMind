@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `4ee1ea16` | 15 Nov 13:02 IST | deploy/gate of 4ee1ea16 (record says deploying) |
-| broker | `4ee1ea16` | 15 Nov 13:02 IST | deploy/gate of 4ee1ea16 (record says deploying) |
-| collector | `499daa87` | 14 Nov 18:01 IST | deploy collector 499daa87, check passed |
-| ideas | `4ee1ea16` | 15 Nov 13:02 IST | deploy/gate of 4ee1ea16 (record says deploying) |
-| jobs | `4ee1ea16` | 15 Nov 13:02 IST | deploy/gate of 4ee1ea16 (record says deploying) |
-| market-data | `4ee1ea16` | 15 Nov 13:02 IST | deploy/gate of 4ee1ea16 (record says deploying) |
-| trades | `4ee1ea16` | 15 Nov 13:02 IST | deploy/gate of 4ee1ea16 (record says deploying) |
-| web | `4ee1ea16` | 15 Nov 13:02 IST | deploy/gate of 4ee1ea16 (record says deploying) |
+| ai | `4ee1ea16` | 15 Nov 13:06 IST | deploy/gate of 4ee1ea16, check passed |
+| broker | `4ee1ea16` | 15 Nov 13:06 IST | deploy/gate of 4ee1ea16, check passed |
+| collector | `4ee1ea16` | 15 Nov 13:08 IST | deploy collector 4ee1ea16, check passed |
+| ideas | `4ee1ea16` | 15 Nov 13:06 IST | deploy/gate of 4ee1ea16, check passed |
+| jobs | `4ee1ea16` | 15 Nov 13:06 IST | deploy/gate of 4ee1ea16, check passed |
+| market-data | `4ee1ea16` | 15 Nov 13:06 IST | deploy/gate of 4ee1ea16, check passed |
+| trades | `4ee1ea16` | 15 Nov 13:06 IST | deploy/gate of 4ee1ea16, check passed |
+| web | `4ee1ea16` | 15 Nov 13:06 IST | deploy/gate of 4ee1ea16, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 15 Nov 13:08 IST · `4ee1ea16` · collector deployed, check passed · collector at 4ee1ea16; no ticket names this commit
+- 15 Nov 13:06 IST · `4ee1ea16` · deployed, check passed · T-3004, T-3023, T-3190, T-3202, T-3205, T-3238, T-3340, T-3344, T-3351, T-3353, T-3365, T-3376, T-3377, T-3411, T-3429, T-3451, T-3454, T-3458, T-3459, T-3460, T-3465, T-3466, T-3467, T-3468, T-3478, T-3479, T-3516, T-3517, T-3533, T-3553, T-3563, T-3564, T-3590, T-3591, T-3607, T-3608, T-3609, T-3610, T-3611, T-3612, T-3613, T-3616, T-3617, T-3618, T-3619, T-3620, T-3621, T-3627, T-3628, T-3633, T-3635, T-3640, T-3641
 - 15 Nov 12:56 IST · `499daa87` · rolled back to 499daa87 after 82cf46f3 · every service at 499daa87; no ticket names this commit
 - 15 Nov 12:56 IST · `82cf46f3` · not deployed: the deploy stopped · every service at 82cf46f3; no ticket names this commit
 - 14 Nov 18:01 IST · `499daa87` · collector deployed, check passed · collector at 499daa87; no ticket names this commit
-- 14 Nov 18:00 IST · `499daa87` · deployed, check passed · T-3127, T-3250, T-3341, T-3346, T-3354, T-3358, T-3366, T-3367, T-3368, T-3369, T-3370, T-3371, T-3374, T-3375, T-3379, T-3380, T-3381, T-3382, T-3383, T-3385, T-3388, T-3389, T-3425, T-3428, T-3438, T-3439, T-3442, T-3446, T-3450, T-3461, T-3469, T-3507, T-3565, T-3566, T-3567, T-3568, T-3569, T-3570, T-3571, T-3572, T-3573, T-3574, T-3575, T-3576, T-3577, T-3578, T-3579, T-3580, T-3582, T-3583, T-3584, T-3585, T-3586, T-3587, T-3588, T-3589, T-3592, T-3593, T-3594, T-3595, T-3596, T-3597, T-3599, T-3600, T-3601, T-3602, T-3603, T-3605, T-3636, T-3637
-- 14 Nov 08:06 IST · `df5c5069` · collector deployed, check passed · collector at df5c5069; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (126):
