@@ -2,12 +2,14 @@
    App tokens only (app/ui-tokens.css). */
 .line { margin: 0 0 6px; font-size: var(--f12); line-height: 16px; display: flex; flex-wrap: wrap; gap: 2px 6px; align-items: center; }
 .dim { color: var(--muted); }
-.group { margin-top: var(--gap); border: 1px solid var(--line); border-radius: var(--radius); padding: 4px 6px; }
+.group { margin-top: var(--gap); border: 1px solid var(--line); border-radius: var(--radius); padding: 4px 6px; overflow-x: auto; max-width: 100%; }
 .group summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; font-size: var(--f14); }
 .table { width: 100%; border-collapse: collapse; margin-top: 4px; font-size: var(--f12); line-height: 16px; font-variant-numeric: tabular-nums; }
 .table th, .table td { padding: 3px 6px; border-top: 1px solid var(--line); text-align: left; white-space: nowrap; }
 .table thead th { color: var(--muted); font-weight: 400; border-top: 0; }
 .table td:nth-child(5), .table td:nth-child(6) { text-align: right; }
+/* owner 16 Nov: in the narrow Open card the Exit text ("Last close ₹324.05 · Fri 13 Nov") pushed R, ₹ and Why out over the next card: it wraps, and the group scrolls inside its own card */
+.table td:nth-child(4) { white-space: normal; min-width: 9em; }
 .name { background: none; border: 0; padding: 0; font: inherit; color: var(--text); text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; text-align: left; white-space: normal; }
 .group [data-tone="gain"] { color: var(--up); }
 .group [data-tone="loss"] { color: var(--down); }
