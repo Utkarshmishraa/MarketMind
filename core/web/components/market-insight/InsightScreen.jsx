@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PageLayout, Chip } from '@/components/ui';
 import { useSearchParams } from 'next/navigation';
+import Link from 'next/link';
 import s from './InsightScreen.module.css';
 import { plainLabel } from '@/lib/plain-words';
 import { OiTable, QUESTION_VIEWS } from './Questions';
@@ -10,16 +11,16 @@ import { beforeOpenLine } from '@/lib/ui-core/empty-words.js';
 import { DASH, isNum, lakhs, strike as fmtStrike } from './lib/format';
 import { fixed, signedNumber } from '@/lib/ui-core/money.js';
 import OiLadder from './OiLadder';
-import { ChainLauncher, ChartDrawer, DrawerLauncher, GlossaryCard, MeaningLine, Term, TermNotes } from './parts';
+import { ChartDrawer, DrawerLauncher, GlossaryCard, MeaningLine, Term, TermNotes } from './parts';
 import { checkNow } from './check-now';
 import { firstClause, leadBullets } from '@/lib/lead-bullets';
 import { CARD_MEANINGS, firstUses } from './page-words';
 import { ivCardFact } from './lib/charts';
-import { PICKER_LABELS } from './research-model';
-import { CHAIN_SECTION, DRAWERS, TOOLS, countsWords, lotsText, pcrWindows, requestPlan, shortDate } from './model';
+import { PICKER_LABELS, researchHref, symbolPicks } from './research-model';
+import { BIG_TABLES, DRAWERS, TOOLS, expiriesOf, countsWords, lotsText, pcrWindows, requestPlan, shortDate } from './model';
 import { insightScreenModel } from './screen-model';
 import { OiSymbolBlock } from './OiAnalyticsTab';
-import { useDirectionReads, useMarketInsight } from '@/hooks/useMarketInsight';
+import { INSIGHT_QUERIES, useDirectionReads, useInsight, useMarketInsight } from '@/hooks/useMarketInsight';
 import { METER_NOTE, directionMeter, directionMeters } from './direction-meter';
 import { DirectionDetail, DirectionMeters } from './DirectionMeters';
 import { StaleAfterContext } from './ui';
@@ -87,9 +88,6 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
   // stack decides: one opened from the page replaces the others (they are closed through onClose).
   const [drawers, setDrawers] = useState(initial.pvo ? ['pvo'] : []);   // T-1062: an alert link opens Price vs OI
   const [chartRequest, setChartRequest] = useState(null);
-  // owner 16 Nov 2026: the full option chain's section below the cards (0 = closed; each open is a new stamp, so a second
-  // press scrolls to it again)
-  const [chainAt, setChainAt] = useState(0);
   const [ui, setUi] = useState({ bandWhy: '', aWhy: false, term: '', learn: false });
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const id = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(id); }, []);
@@ -139,8 +137,6 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
     setStrike: v => { setStrike(v); setChartRequest(null); },
     openDrawer: id => setDrawers(cur => [...cur.filter(x => x !== id), id]),
     closeDrawer: id => setDrawers(cur => (id ? cur.filter(x => x !== id) : [])),
-    openChain: () => setChainAt(Date.now()),
-    closeChain: () => setChainAt(0),
     openChart: (sym, k, type) => { setSymbol(sym); setStrike({ strike: k, type }); setQ('q3'); setChartRequest({ symbol: sym, strike: k, optionType: type, at: Date.now() }); setDrawers(cur => [...cur.filter(x => x !== 'optionChart'), 'optionChart']); },
     openTerm: id => setUi(u => ({ ...u, term: id })),
     closeTerm: () => setUi(u => ({ ...u, term: '' })),
@@ -172,7 +168,7 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
   [chartRequest, symbol, strikeKey]);
   return (
     <StaleAfterContext.Provider value={staleAfter}>
-      <InsightScreenView {...{ symbol, symbols, pair, q, strike, drawers, chainAt, indices, chartRequest: optionRequest, ui, now, actions, renderers, staleAfter, layoutToggle, find, extraCards }} placed={placed.current} drawPending={drawPending} pvoLink={initial.pvo ? { ...initial.pvo, symbol: initial.index } : null}
+      <InsightScreenView {...{ symbol, symbols, pair, q, strike, drawers, indices, chartRequest: optionRequest, ui, now, actions, renderers, staleAfter, layoutToggle, find, extraCards }} placed={placed.current} drawPending={drawPending} pvoLink={initial.pvo ? { ...initial.pvo, symbol: initial.index } : null}
         data={{ config, catalogue, session, oi, atm, smartMoney, chain, decision, direction }} testStatus={testStatus} />
     </StaleAfterContext.Provider>
   );
@@ -327,8 +323,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
     // lib/option-context ("Calls being written at 25,050"), the corridor ratio and the class codes are the drawer's
     { id: 'signals', title: 'Near-price signals', urgency: leads.signals && leads.signals.lean !== 'mixed' ? 'watch' : 'info', ...atmAge, body: signalsBody,
       face: leads.signals?.text || (near ? 'No new or closing positions near the price yet' : ''),
-      detail: near ? <>{leadDetail(leads.signals)}{signalLines}<p className="ui-state">{near.pcr !== null ? `Puts vs calls (ATM ±2): ${near.pcr}. ` : ''}{windowText}</p><p className="ui-state">Calls: {countsWords(near.counts.ce)} · Puts: {countsWords(near.counts.pe)}</p><p className="ui-state">{BUILDUP_WHY}</p><p className="ui-state">Written = sold to open · bought = bought to open · bought back = covering · sold off = unwinding</p></> : null,
-      footer: <DrawerLauncher id="matrix" onOpen={actions.openDrawer} /> },
+      detail: near ? <>{leadDetail(leads.signals)}{signalLines}<p className="ui-state">{near.pcr !== null ? `Puts vs calls (ATM ±2): ${near.pcr}. ` : ''}{windowText}</p><p className="ui-state">Calls: {countsWords(near.counts.ce)} · Puts: {countsWords(near.counts.pe)}</p><p className="ui-state">{BUILDUP_WHY}</p><p className="ui-state">Written = sold to open · bought = bought to open · bought back = covering · sold off = unwinding</p></> : null },
     // T-996: the direction meter per index from the service's rule decision; information only (untested), so never watch
     ...(meters ? [{ id: 'direction', title: 'Direction by index', urgency: 'info', face: `${meters.map(m => `${m.name} ${m.word} ${m.agreement || m.reason}`).join(' · ')} ${METER_NOTE}`,
       body: <DirectionMeters meters={meters} />, detail: <DirectionDetail meters={meters} /> }] : []),
@@ -350,10 +345,10 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
     // (the index is picked once, above the page: NIFTY · BANK NIFTY · FIN NIFTY · MIDCAP)
     { id: 'find', title: 'Find a contract', urgency: findAct ? 'act' : 'info',
       chip: findAct ? <Chip tone="act">Settings</Chip> : null,
-      face: `${[CHAIN_SECTION.short, ...TOOLS.main.map(id => DRAWERS[id].short || DRAWERS[id].title)].join(' · ')} · More tools · Kite-derived · ${DECISION_SUPPORT}`,
+      face: `${[...TOOLS.main.map(id => DRAWERS[id].short || DRAWERS[id].title)].join(' · ')} · More tools · Kite-derived · ${DECISION_SUPPORT}`,
       body: <div className={s.cardTools} data-testid="mi-tools">
         {find}
-        <span className={s.cardLaunchers}><ChainLauncher onOpen={actions.openChain} />{TOOLS.main.map(id => <DrawerLauncher key={id} id={id} onOpen={actions.openDrawer} />)}</span>
+        <span className={s.cardLaunchers}>{TOOLS.main.map(id => <DrawerLauncher key={id} id={id} onOpen={actions.openDrawer} />)}</span>
         <details className={s.moreTools} data-tools-more="">
           <summary>More tools</summary>
           <span className={s.cardLaunchers}>{TOOLS.more.map(id => <DrawerLauncher key={id} id={id} onOpen={actions.openDrawer} />)}</span>
@@ -420,7 +415,7 @@ export function keepCardOrder(placedIds, cards) {
 
 /** Pure render of the page from the polled queries. */
 export function InsightScreenView(props) {
-  const { symbol, drawer = null, drawers = null, chainAt = 0, chartRequest = null, ui, actions, layoutToggle = null, extraCards = null } = props;
+  const { symbol, drawer = null, drawers = null, chartRequest = null, ui, actions, layoutToggle = null, extraCards = null, indices = null } = props;
   const openDrawers = drawers || (drawer ? [drawer] : []);
   const shellSession = useShellSession();
   const { ctx, kpis, cards, demoView } = optionsScreen({ ...props, shellSession });
@@ -439,34 +434,72 @@ export function InsightScreenView(props) {
           {() => drawerBody(id, ctx, chartRequest)}
         </ChartDrawer>
       ))} />
-      {chainAt ? <ChainSection ctx={ctx} openedAt={chainAt} onClose={actions.closeChain} /> : null}
+      {kept.cards.length ? <TablesSection ctx={ctx} indices={indices} /> : null}
       {ui.term ? <GlossaryCard id={ui.term} onClose={actions.closeTerm} /> : null}
     </main>
   );
 }
 
-/**
- * Owner 16 Nov 2026: the full option chain (every column it had in its popup: calls left, the strike in the middle, puts
- * right, the ATM row marked) in its own section below every card, opened from the Full option chain button, with a Close
- * button, scrolled into view on every open. Its table keeps its header row in view while it scrolls (a bounded scroll
- * box); on a phone it scrolls sideways inside the section, never the page.
- * LAYOUT EXCEPTION (owner 16 Nov 2026, asked for by the owner themself): this section spans the full page width, an
- * explicit exception to the vertical-card rule (cards in vertical columns, no full-width rows). Do not fold it into the grid.
- */
-export function ChainSection({ ctx, openedAt, onClose }) {
+/** One big table's body: the full chain (calls left, strike in the middle, puts right, the ATM row marked), every
+ *  strike near the price, or where readings agree. */
+export function bigTableBody(id, ctx) {
   const { symbol, symbols, session, now, data, renderers, actions } = ctx;
-  const ref = useRef(null);
-  useEffect(() => { ref.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }); }, [openedAt]);
+  if (id === 'chain') return renderers.chain({ symbol, symbols, setSymbol: actions.setSymbol, chain: data.chain, atm: data.atm, session, now });
+  if (id === 'matrix') return renderers.matrix({ symbol, atm: data.atm, session, now, onOpenChart: actions.openChart });
+  if (id === 'confluence') return renderers.confluence({ symbol, session, now, onOpenChart: actions.openChart });
+  return null;
+}
+
+/** The full chain of a picked expiry (not the nearest): its own read, so the cards keep the nearest expiry's chain. */
+function ExpiryChain({ ctx, expiry }) {
+  const chain = useInsight(INSIGHT_QUERIES.chain(ctx.symbol, true, expiry));
+  return bigTableBody('chain', { ...ctx, data: { ...ctx.data, chain } });
+}
+
+/**
+ * Owner 16 Nov 2026: the big tables (BIG_TABLES: the full option chain, every strike near the price, where readings
+ * agree) in ONE fixed section after every card, always shown, nothing to open and never a popup. The index and expiry
+ * pickers sit in its header, which stays in view (sticky) while the tables scroll by; each table scrolls inside its own
+ * bounded box with its header row in view, and on a phone sideways inside the section, never the page.
+ * LAYOUT EXCEPTION (owner 16 Nov 2026, asked for by the owner themself): this section spans the full page width, an
+ * explicit exception to the card grid; it is marked data-full-width for the layout. Do not fold it into the grid. Shared
+ * card classes only (ui-card, ui-card-head, ui-card-title, ui-card-body, ui-btn, ui-state); its CSS module holds only the
+ * sticky header and the scroll boxes.
+ */
+export function TablesSection({ ctx, indices = null }) {
+  const { symbol, data } = ctx;
+  const expiries = expiriesOf(data.catalogue?.data, symbol);
+  const nearest = expiries[0] || data.chain?.data?.expiry || null;
+  const [picked, setPicked] = useState(null);
+  const expiry = picked && picked !== nearest && expiries.includes(picked) ? picked : null;   // null: the nearest
+  const picks = symbolPicks({ indices }).indices.filter(i => i.recorded);
   return (
-    <section ref={ref} id="option-chain-section" className={s.chainSection} data-testid="option-chain-section" aria-label={`${CHAIN_SECTION.title} · ${symbol}`}>
-      <header className={s.chainHead}>
-        <h2>{CHAIN_SECTION.title} · {symbol}</h2>
-        <span className="ui-state">from {CHAIN_SECTION.from} · Reference only. Kite-derived.</span>
-        <button type="button" className="ui-btn" data-chain-close="" onClick={onClose}>Close</button>
+    <section id="option-tables" className={`ui-card ${s.tablesSection}`} data-full-width="" data-testid="option-tables-section" aria-label={`Option tables · ${symbol}`}>
+      <header className={`ui-card-head ${s.tablesHead}`} data-tables-head="">
+        <h2 className="ui-card-title">Option tables · {symbol}</h2>
+        <div role="group" aria-label="Index" className={s.tablesPicks}>
+          {picks.map(i => (
+            <Link key={i.symbol} href={researchHref(i.symbol, indices)} scroll={false} className="ui-btn" data-index={i.symbol}
+              aria-current={i.symbol === symbol ? 'page' : undefined} data-pressed={i.symbol === symbol ? 'yes' : undefined}>{i.label}</Link>
+          ))}
+        </div>
+        <div role="group" aria-label="Expiry" className={s.tablesPicks}>
+          {expiries.length
+            ? expiries.map((x, i) => (
+              <button key={x} type="button" className="ui-btn" data-expiry={x} aria-pressed={(expiry || nearest) === x} onClick={() => setPicked(x)}>
+                {shortDate(x)}{i === 0 ? ' (nearest)' : ''}
+              </button>))
+            : <span className="ui-state">Expiry {nearest ? `${shortDate(nearest)} (nearest)` : 'not read yet'}</span>}
+        </div>
+        <span className="ui-state">Reference only. Kite-derived.</span>
       </header>
-      <div className={s.chainBody}>
-        {renderers.chain({ symbol, symbols, setSymbol: actions.setSymbol, chain: data.chain, atm: data.atm, session, now })}
-      </div>
+      {BIG_TABLES.map(tb => (
+        <div key={tb.id} className={`ui-card-body ${s.tablesPart}`} data-big-table={tb.id}>
+          <h3 className="ui-card-title">{tb.title}</h3>
+          <p className="ui-state">{tb.desc} (from {tb.from}){tb.id !== 'chain' && expiry ? ' Nearest expiry.' : ''}</p>
+          <div className={s.tablesBody}>{tb.id === 'chain' && expiry ? <ExpiryChain ctx={ctx} expiry={expiry} /> : bigTableBody(tb.id, ctx)}</div>
+        </div>
+      ))}
     </section>
   );
 }
@@ -476,14 +509,12 @@ export function drawerBody(id, ctx, chartRequest) {
   const { symbol, symbols, session, now, data, renderers, actions, strike } = ctx;
   const request = chartRequest || (strike ? { symbol, strike: strike.strike, optionType: strike.type, at: 0 } : { symbol, strike: null, optionType: 'CE', at: 0 });
   if (id === 'oi') return <OiSymbolBlock symbol={symbol} {...(data.oi || {})} session={session} now={now} />;
-  if (id === 'matrix') return renderers.matrix({ symbol, atm: data.atm, session, now, onOpenChart: actions.openChart });
   if (id === 'lab') return renderers.lab({ symbols, session, now });
   if (id === 'smartOi') return renderers.smartOi({ symbol, session, now });
   if (id === 'pvo') return renderers.pvo({ symbol, session, now, pvo: ctx.pvoLink || null });
   if (id === 'optionChart') {
     return renderers.optionChart({ request, atm: data.atm, session, now, onOpenChart: actions.openChart });
   }
-  if (id === 'confluence') return renderers.confluence({ symbol, session, now, onOpenChart: actions.openChart, compact: true });
   if (id === 'rules') { const V = QUESTION_VIEWS.ref; return <div className={s.cardQ} data-question="ref"><V ctx={ctx} /></div>; }
   return null;
 }

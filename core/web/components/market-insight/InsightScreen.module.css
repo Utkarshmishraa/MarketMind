@@ -52,7 +52,7 @@
 /* the edge line takes one text line: the 21 rows give it back (1 px each), so the ladder still fits its card */
 .ladder[data-edge] .ladderRow, .ladder[data-edge] .ladderRow > b, .ladder[data-edge] .ladderTrack > em { min-height: 15px; line-height: 15px; }
 .ladder[data-edge='2'] .ladderRow, .ladder[data-edge='2'] .ladderRow > b, .ladder[data-edge='2'] .ladderTrack > em { min-height: 14px; line-height: 14px; }
-.ladderEdge { margin: 0; font: 400 var(--fs-meta)/16px var(--sans); color: var(--dim); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ladderEdge { margin: 0; font: 400 var(--fs-meta)/16px var(--sans); color: var(--dim); text-align: center; overflow-wrap: break-word; }
 .ladder[data-stale] .ladderTrack > span > i { opacity: 0.35; }
 .ladderSwitching { flex: none; font-size: var(--fs-meta); color: var(--act); white-space: nowrap; }
 .spotLine { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed var(--tx); pointer-events: none; }
@@ -139,10 +139,10 @@
 .facts { --card-min: 180px; margin: 0; gap: 8px; }   /* T-2357: a fit-grid (globals.css) */
 .scope .tbl { font-size: var(--fs-body); }
 .fact { display: grid; grid-template-rows: 16px 26px 16px; border-left: 3px solid var(--decL); padding-left: 8px; min-width: 0; }
-.fact dt { font: 600 var(--fs-meta)/16px var(--sans); letter-spacing: 0.05em; text-transform: uppercase; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }   /* the t895 spec fails on any cut label */
+.fact dt { font: 600 var(--fs-meta)/16px var(--sans); letter-spacing: 0.05em; text-transform: uppercase; color: var(--dim); overflow-wrap: break-word; }   /* the t895 spec fails on any cut label; owner 16 Nov 2026: a long label wraps */
 .fact dd { margin: 0; min-width: 0; }
 .factValue { display: flex; align-items: baseline; gap: 6px; font: 600 var(--fs-value)/26px var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.factSub { font: 400 var(--fs-meta)/16px var(--sans); color: var(--mu); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.factSub { font: 400 var(--fs-meta)/16px var(--sans); color: var(--mu); overflow-wrap: break-word; }
 .delta { margin: 0; font: 400 var(--fs-meta)/16px var(--sans); color: var(--dim); }
 .tools { display: flex; flex-wrap: wrap; gap: 4px; }
 .launcher { display: inline-flex; }
@@ -232,10 +232,10 @@
 .caveat { font-size: 12px; color: var(--mu); font-style: italic; margin: 0; overflow-wrap: break-word; }
 
 .tblWrap { overflow-x: auto; max-width: 100%; }
-.ruleTable .tbl { table-layout: fixed; }
-/* T-1432: "overflow-wrap: anywhere" cut NEUTRAL into NEUTRA / L. A label stays on one line: it ends in an ellipsis (the
-   full text is the cell's title), never in the middle of a word. */
-.ruleTable .tbl th, .ruleTable .tbl td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; word-break: normal; hyphens: none; vertical-align: middle; }
+.ruleTable .tbl { width: max-content; min-width: 100%; }
+/* T-1432: "overflow-wrap: anywhere" cut NEUTRAL into NEUTRA / L. A label stays on one line, whole (owner 16 Nov 2026: no
+   ellipsis hides a value); a wide table scrolls sideways inside its .tblWrap. */
+.ruleTable .tbl th, .ruleTable .tbl td { white-space: nowrap; overflow-wrap: normal; word-break: normal; hyphens: none; vertical-align: middle; }
 .tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
 .tbl th, .tbl td { font-size: inherit; padding: 5px 8px; border-top: 1px solid var(--line); text-align: left; vertical-align: top; white-space: nowrap; }
 .tbl th { font-size: 12px; color: var(--dim); font-weight: 600; letter-spacing: 0.04em; border-top: 0; background: var(--s2); }
@@ -300,7 +300,7 @@
 .moreTools[open] > summary { margin-bottom: 4px; }
 /* T-2507: the near-price signals, one plain line each ("Calls being written at 25,050") */
 .cardSignals { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
-.cardSignals li { line-height: 20px; height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cardSignals li { line-height: 20px; min-height: 20px; overflow-wrap: break-word; }   /* owner 16 Nov 2026: a long line wraps, never cut */
 /* T-2582 / T-2561 / T-3218: every reading card's face is one lead line in a box of three 20 px lines, reserved before its
    read lands: the skeleton, the line and a message fill the same height (a failure with its Retry may grow it) */
 .leadBox { min-height: 66px; }
@@ -338,12 +338,13 @@
 .meterMark[data-tone='bear'] { background: var(--sell-text); }
 .meterAgree { grid-column: 1 / -1; font-size: 12px; color: var(--mu); overflow-wrap: break-word; }
 .meterEnds { display: flex; justify-content: space-between; margin: 4px 0 0; font-size: 11px; color: var(--mu); }
-/* Owner 16 Nov 2026: the full option chain's own section below every card. LAYOUT EXCEPTION, asked for by the owner
-   themself: it spans the full page width, an explicit exception to the vertical-card rule. Its table scrolls inside a
-   bounded box so the header row (MarketInsight.module.css .table th, sticky) stays in view; on a phone the box scrolls
-   sideways inside the section, never the page. */
-.chainSection { grid-column: 1 / -1; width: 100%; min-width: 0; margin-top: 16px; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--s1); }
-.chainHead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
-.chainHead h2 { margin: 0; flex: 1 1 auto; font-size: var(--fs-title); }
-.chainBody { min-width: 0; max-width: 100%; }
-.chainBody [data-chain-scroll] { max-height: 70vh; overflow: auto; }
+/* Owner 16 Nov 2026: the big tables' one fixed section after every card. LAYOUT EXCEPTION, asked for by the owner
+   themself: it spans the full page width, an explicit exception to the vertical-card rule. Its header (title, index and
+   expiry pickers) stays in view while the tables scroll by; each table scrolls inside a bounded box so its header row
+   (MarketInsight.module.css .table th, sticky) stays in view; on a phone each box scrolls sideways, never the page. */
+.tablesSection { width: 100%; min-width: 0; margin-top: var(--gap); }
+.tablesHead { position: sticky; top: 0; z-index: 3; flex-wrap: wrap; white-space: normal; background: inherit; }
+.tablesPicks { display: flex; gap: var(--space); min-width: 0; max-width: 100%; overflow-x: auto; }
+.tablesPart { min-width: 0; }
+.tablesBody { min-width: 0; max-width: 100%; overflow-x: auto; }
+.tablesBody [data-chain-scroll], .tablesBody [data-table-scroll] { max-height: 70vh; overflow: auto; }

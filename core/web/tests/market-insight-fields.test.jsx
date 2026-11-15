@@ -162,15 +162,15 @@ describe('field checklist: every field of the original Insight UI has a place on
 export const LOCATIONS = {
   shell: { q: 'all', where: 'every question: panels and drawers labelled "from <old tab>"' },
   header: { q: 'q1', where: 'strip (on every question)' },
-  atm: { q: 'ref', drawer: 'matrix', where: 'Rules · Reference (T-895, was Q4) · Full ATM ±2 signals matrix drawer' },
-  confluence: { q: 'ref', drawer: 'confluence', where: 'Rules · Reference (T-895, was Q4) · Option confluence drawer (T-608)' },
+  atm: { q: 'q1', where: 'Option tables section after the cards · Every strike near the price (owner 16 Nov 2026; was a drawer)' },
+  confluence: { q: 'q1', where: 'Option tables section after the cards · Where readings agree (owner 16 Nov 2026; was a drawer, T-608)' },
   optionChart: { q: 'q3', drawer: 'optionChart', where: 'Q3 What does it cost, and how volatile is it? · 5-minute option chart drawer' },
   radar: { q: 'ref', drawer: 'rules', where: 'Rules and reference drawer · Radar score breakdown (collapsed)' },
   oi: { q: 'q1', drawer: 'oi', where: 'Q1 Where is open interest concentrated? · OI timeline and strike OI drawer' },
   lab: { q: 'q2', drawer: 'lab', where: 'Q2 Who is building positions? · Strike build-up lab drawer' },
   pvo: { q: 'q3', drawer: 'pvo', where: 'Q3 What does it cost, and how volatile is it? · Price vs OI drawer' },
   smartOi: { q: 'q2', drawer: 'smartOi', where: 'Q2 Who is building positions? · Smart OI trends drawer' },
-  chain: { q: 'q3', where: 'Full option chain section below the cards (owner 16 Nov 2026; was a drawer, T-608)' },
+  chain: { q: 'q3', where: 'Option tables section after the cards · Full option chain (owner 16 Nov 2026; was a drawer, T-608)' },
   smartMoney: { q: 'ref', drawer: 'rules', where: 'Rules and reference drawer · OI-change premium flow fold (T-895: UNSOURCED flow index, out of the main tabs)' },
 };
 

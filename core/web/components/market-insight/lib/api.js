@@ -40,7 +40,7 @@ export const insightApi = {
   atmSignals: o => insightGet('signals/atm-signals', null, o),
   smartMoney: (s, o) => insightGet(`signals/smart-money/${sym(s)}`, null, o),
   confluence: (s, range = 2, o) => insightGet(`confluence/${sym(s)}`, { range }, o),
-  optionChain: (s, o) => insightGet(`market/option-chain/${sym(s)}`, null, o),
+  optionChain: (s, expiry = null, o) => insightGet(`market/option-chain/${sym(s)}`, expiry ? { expiry } : null, o),
   optionCandles: (s, strike, optionType = 'CE', o) => insightGet(`option-chart/candles/${sym(s)}`, { option_type: optionType, strike }, o),
   activeStrikes: (s, o) => insightGet(`option-chart/active-strikes/${sym(s)}`, null, o),
   smartOiTrend: (s, interval = 5, date = null, range = 'ALL', o) => insightGet(`smart-oi/trend/${sym(s)}`, { interval, range_mode: range, date }, o),
