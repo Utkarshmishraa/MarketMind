@@ -71,7 +71,7 @@ def versions() -> dict[str, str]:
 def train(a: argparse.Namespace) -> dict[str, Any]:
     import torch
     from datasets import Dataset
-    from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
+    from peft import LoraConfig, get_peft_model
     from transformers import (AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig, DataCollatorForSeq2Seq,
                               EarlyStoppingCallback, Trainer, TrainerCallback, TrainingArguments, set_seed)
 
@@ -84,6 +84,10 @@ def train(a: argparse.Namespace) -> dict[str, Any]:
     stop_before = datetime.fromisoformat(a.stop_before) if a.stop_before else None
     if stop_before and datetime.now(timezone.utc) >= stop_before:
         raise SystemExit(f"refused: {a.stop_before} has passed (change freeze); resume after it")
+    # Cap the caching allocator under the card's memory: uncapped, its reserve reached 16.2 GiB on the 12 GB card in the 15 Nov
+    # pilot (spilled into shared memory, steps 8 s -> 24 s); capped, it frees cached blocks and retries before it grows past
+    total = torch.cuda.get_device_properties(0).total_memory
+    torch.cuda.set_per_process_memory_fraction(min(1.0, a.vram_cap_gib * 2**30 / total), 0)
     tok = AutoTokenizer.from_pretrained(a.base, trust_remote_code=False)
     data = Path(a.data)
     enc = {s: [encode(tok, r, a.max_length) for r in rows(data / f"{s}.jsonl", lim)]
@@ -95,7 +99,12 @@ def train(a: argparse.Namespace) -> dict[str, Any]:
         a.base, trust_remote_code=False, use_safetensors=True, dtype=torch.bfloat16, device_map={"": 0},
         quantization_config=BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_use_double_quant=True,
                                                bnb_4bit_compute_dtype=torch.bfloat16))
-    model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
+    # Not peft's prepare_model_for_kbit_training: it casts the unquantized embeddings and lm_head (2 x 1.2 GB in bf16) to fp32,
+    # which spilled 4.8 GB past the 12 GB GPU into shared memory on 15 Nov (no step finished in 5 minutes)
+    model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+    model.enable_input_require_grads()
+    model.config.use_cache = False
+    print(json.dumps({"vram_after_load_gib": round(torch.cuda.memory_allocated() / 2**30, 2)}), flush=True)
     lora = LoraConfig(r=a.r, lora_alpha=a.alpha, lora_dropout=a.dropout, target_modules=TARGETS, bias="none", task_type="CAUSAL_LM")
     model = get_peft_model(model, lora)
     timing: dict[str, Any] = {"steps": [], "stopped_for_clock": False}
@@ -139,7 +148,7 @@ def train(a: argparse.Namespace) -> dict[str, Any]:
                             "targets": TARGETS, "lr": a.lr, "scheduler": "cosine", "warmup_steps": a.warmup, "epochs": a.epochs,
                             "max_steps": a.max_steps, "batch": 1, "grad_accum": a.accum, "effective_batch": a.accum,
                             "max_length": a.max_length, "optimizer": "paged_adamw_8bit", "eval_every": a.eval_every,
-                            "early_stopping_patience": a.patience, "loss": "answer tokens only", "chat_template": "thinking off"},
+                            "early_stopping_patience": a.patience, "vram_cap_gib": a.vram_cap_gib,"loss": "answer tokens only", "chat_template": "thinking off"},
         "seed": a.seed, "versions": versions(), "gpu": torch.cuda.get_device_name(0),
         "vram_peak_gib": round(torch.cuda.max_memory_allocated() / 2**30, 2),
         "vram_reserved_peak_gib": round(torch.cuda.max_memory_reserved() / 2**30, 2),
@@ -217,6 +226,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--limit-validation", type=int)
     p.add_argument("--stop-before", help="ISO instant with offset (the next change-freeze start, from shared.session)")
     p.add_argument("--resume", action="store_true")
+    p.add_argument("--vram-cap-gib", type=float, default=10.5, help="the most GPU memory this run may reserve")
     a = p.parse_args(argv)
     if a.merge:
         print(json.dumps(merge(a), indent=1))
