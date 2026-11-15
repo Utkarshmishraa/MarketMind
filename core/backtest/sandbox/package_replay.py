@@ -80,7 +80,7 @@ def block(data_dir: Path | None, packages: list[dict] | None, cfg: dict | None =
     root = Path(data_dir) / RAW_ROOT if data_dir is not None else None
     skew = timedelta(milliseconds=float(cfg["sync"]["max_skew_ms"]))
     window = timedelta(seconds=float(cfg["sync"]["window_seconds"]))
-    reads = {**_exit_reads(root, read), **(exit_reads or {})}
+    reads = {**_exit_reads(root, read, Path(data_dir) if data_dir is not None else None), **(exit_reads or {})}
     rows, gaps = [], {}
     for p in packages:
         base = {"id": p["id"], "label": p["label"], "source": p.get("source", "FILE"),
@@ -139,9 +139,28 @@ def closes_to_expiry(entry_day: date, expiry: date, index: bool, schedule=None) 
     return out
 
 
-def _exit_reads(root: Path | None, read) -> dict:
-    """The exit's reads over the raw capture: ``books_at`` (None for a day with no capture at all) and ``settle`` (the
-    underlying's last recorded value before the expiry instant, labelled a stand-in for the official closing value)."""
+def day_close(data_dir: Path | None, spot: str, day: date) -> float | None:
+    """The stored day candle close of ``spot`` ("NSE:NIFTY 50") on ``day`` (<data>/universe/day, RecordedBars.day);
+    None when the record holds no day candle of that session."""
+    from backtest.sandbox.ports import RecordedBars
+    from shared.session import IST
+    if data_dir is None:
+        return None
+    for row in RecordedBars(data_dir, day).day(spot.split(":", 1)[-1]):
+        try:
+            at = datetime.fromisoformat(str(row[0]).replace("Z", "+00:00"))
+            close = float(row[4])
+        except (IndexError, TypeError, ValueError):
+            continue
+        if (at.astimezone(IST).date() if at.tzinfo else at.date()) == day:
+            return close
+    return None
+
+
+def _exit_reads(root: Path | None, read, data_dir: Path | None = None) -> dict:
+    """The exit's reads over the raw capture: ``books_at`` (None for a day with no capture at all) and ``settle``
+    (package_exit.settlement_value: the index's official close from its stored day candle; else the underlying's last
+    recorded value before the expiry instant, labelled a stand-in for the official closing value)."""
     def books_at(day: date, start: datetime, end: datetime, keys: list[str]) -> dict | None:
         from backtest.tools.raw_ticks import day_files
         if root is None or not day_files(root, day):
@@ -150,17 +169,13 @@ def _exit_reads(root: Path | None, read) -> dict:
 
     def settle(underlying: str, day: date, exchange: str) -> tuple[float, str] | None:
         import shared.session
-        from backtest.research.package_exit import settlement_of
-        if root is None:
-            return None
+        from backtest.research.package_exit import settlement_of, settlement_value
         how = settlement_of(underlying, day, exchange)
         at = shared.session.option_expiry_at(day, index=how["index"])
-        packets = list(read(root, how["spot"], at - timedelta(minutes=30), at))
+        packets = list(read(root, how["spot"], at - timedelta(minutes=30), at)) if root is not None else []
         prices = [p.get("last_price") for p in packets if isinstance(p, dict) and p.get("last_price")]
-        if not prices:
-            return None
-        return float(prices[-1]), (f"STAND_IN: the last recorded {how['spot']} value before {at:%H:%M} IST, not the "
-                                   f"official closing value (dated rule {how['rule']})")
+        stand_in = (float(prices[-1]), f"the last recorded {how['spot']} value before {at:%H:%M} IST") if prices else None
+        return settlement_value(how, day_close(data_dir, how["spot"], day), stand_in)
     return {"books_at": books_at, "settle": settle, "closes": closes_to_expiry, "costs": _costs()}
 
 

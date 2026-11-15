@@ -208,10 +208,10 @@ def test_block_enters_and_exits_the_days_packages_and_totals_the_net_after_costs
     assert any("net after costs" in line and "TARGET" in line for line in pr.lines(out))
 
 
-def test_read_day_reads_both_stores_and_a_day_without_an_option_master_leaves_every_leg_unlisted(tmp_path):
+def test_read_day_reads_both_stores_and_a_day_without_an_option_master_names_every_leg_masterless(tmp_path):
     live, tracker = _idea_store(tmp_path), _tracker(tmp_path)
     work = tmp_path / "work"
     work.mkdir()
     out = ps.read_day(DAY, tmp_path / "no-data", live.database_path, tracker.database_path, work)
     assert sorted(p["source"] for p in out) == [ps.HELD, ps.IDEA]
-    assert all(g["kind"] == ps.NOT_LISTED for p in out for g in p["leg_gaps"])     # no master recorded: never priced
+    assert all(g["kind"] == ps.NO_MASTER for p in out for g in p["leg_gaps"])      # no master recorded: never priced

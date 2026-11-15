@@ -369,7 +369,8 @@ class ReplayCatalogue:
     * NSE: one row per recorded stock / index file (minute_history/minute, universe/day), with the instrument token
       stamped in the file header (the token the bars were fetched with);
     * NFO: the day's option master as the nightly catalogue snapshot recorded it (catalogue/snapshots/
-      nfo_options_<UTC stamp>.json, the newest fetched on the session's IST day, else the newest before it).
+      nfo_options_<UTC stamp>.json, the newest fetched on the session's IST day, else the newest before it);
+    * BFO (T-3553): the day's BSE option master the same way (bfo_options_<UTC stamp>.json; no undated fallback).
     ``names()`` is the token -> recorded name map of the replay bars. What the record lacks is kept in ``gaps``
     (no option master for the day; the snapshot carries no tick size, so the engine's own 0.05 fallback applies)."""
     label = LABEL
@@ -380,6 +381,7 @@ class ReplayCatalogue:
         self.source: dict = {}
         self._nse: list[dict] | None = None
         self._nfo: list[dict] | None = None
+        self._bfo: list[dict] | None = None
 
     def nse(self) -> list[dict]:
         if self._nse is None:
@@ -401,9 +403,9 @@ class ReplayCatalogue:
                 self.gaps["catalogue:NSE"] = "no recorded stock or index bar file names an instrument token"
         return self._nse
 
-    def _nfo_file(self) -> Path | None:
+    def _snapshot_file(self, name: str) -> Path | None:
         best = None
-        for path in sorted((self.root / NFO_SNAPSHOTS).glob("nfo_options_*.json")):
+        for path in sorted((self.root / NFO_SNAPSHOTS).glob(f"{name}_*.json")):
             stamp = path.stem.rsplit("_", 1)[-1]
             try:
                 fetched = datetime.strptime(stamp[:15], "%Y%m%dT%H%M%S").replace(tzinfo=UTC).astimezone(clk.IST)
@@ -411,39 +413,50 @@ class ReplayCatalogue:
                 continue
             if fetched.date() <= self.session:
                 best = path   # sorted by stamp: the newest on or before the session day wins
-        if best is None and (self.root / NFO_LATEST).is_file():
+        if best is None and name == "nfo_options" and (self.root / NFO_LATEST).is_file():
             best = self.root / NFO_LATEST
         return best
 
+    def _options(self, exchange: str) -> list[dict]:
+        """One exchange's option master of the day (NFO: nfo_options_*, BFO: bfo_options_*, T-3553)."""
+        path, rows = self._snapshot_file(f"{exchange.lower()}_options"), []
+        payload = {}
+        if path is not None:
+            try:
+                payload = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                payload = {}
+        fetched = str(payload.get("fetched_at") or "")
+        for r in payload.get("rows") or []:
+            rows.append({"instrument_token": r.get("instrument_token"), "tradingsymbol": r.get("tradingsymbol"),
+                         "name": r.get("name"), "expiry": r.get("expiry"), "strike": r.get("strike"),
+                         "lot_size": r.get("lot_size"), "instrument_type": r.get("option_type"),
+                         "segment": f"{exchange}-OPT", "exchange": exchange, "tick_size": r.get("tick_size") or ""})
+        self.source[exchange] = {"rows": len(rows), "file": path.relative_to(self.root).as_posix() if path else None,
+                                 "fetched_at": fetched or None}
+        if not rows:
+            self.gaps[f"catalogue:{exchange}"] = f"no recorded {exchange} option master on or before {self.session}"
+        elif fetched[:10] and fetched[:10] != self.session.isoformat():
+            self.gaps[f"catalogue:{exchange}:date"] = f"{exchange} option master fetched {fetched}, not on {self.session}"
+        if rows and not any(r["tick_size"] for r in rows):
+            self.gaps[f"catalogue:{exchange}:tick_size"] = ("the recorded option master has no tick sizes: the engine's "
+                                                            "0.05 fallback applies (live read Kite's)")
+        return rows
+
     def nfo(self) -> list[dict]:
         if self._nfo is None:
-            path, rows = self._nfo_file(), []
-            payload = {}
-            if path is not None:
-                try:
-                    payload = json.loads(path.read_text(encoding="utf-8"))
-                except (OSError, ValueError):
-                    payload = {}
-            fetched = str(payload.get("fetched_at") or "")
-            for r in payload.get("rows") or []:
-                rows.append({"instrument_token": r.get("instrument_token"), "tradingsymbol": r.get("tradingsymbol"),
-                             "name": r.get("name"), "expiry": r.get("expiry"), "strike": r.get("strike"),
-                             "lot_size": r.get("lot_size"), "instrument_type": r.get("option_type"),
-                             "segment": "NFO-OPT", "exchange": "NFO", "tick_size": r.get("tick_size") or ""})
-            self._nfo = rows
-            self.source["NFO"] = {"rows": len(rows), "file": path.relative_to(self.root).as_posix() if path else None,
-                                  "fetched_at": fetched or None}
-            if not rows:
-                self.gaps["catalogue:NFO"] = f"no recorded NFO option master on or before {self.session}"
-            elif fetched[:10] and fetched[:10] != self.session.isoformat():
-                self.gaps["catalogue:NFO:date"] = f"NFO option master fetched {fetched}, not on {self.session}"
-            if rows and not any(r["tick_size"] for r in rows):
-                self.gaps["catalogue:NFO:tick_size"] = ("the recorded option master has no tick sizes: the engine's "
-                                                        "0.05 fallback applies (live read Kite's)")
+            self._nfo = self._options("NFO")
         return self._nfo
 
+    def bfo(self) -> list[dict]:
+        """T-3553: the day's BSE option master (SENSEX, BANKEX, SENSEX50) as the after-close catalogue job recorded it
+        from market-data's cached BFO list (catalogue/snapshots/bfo_options_<UTC stamp>.json)."""
+        if self._bfo is None:
+            self._bfo = self._options("BFO")
+        return self._bfo
+
     async def instruments(self, exchange: str) -> list[dict]:
-        return self.nse() if exchange == "NSE" else self.nfo() if exchange == "NFO" else []
+        return {"NSE": self.nse, "NFO": self.nfo, "BFO": self.bfo}.get(exchange, list)()
 
     def names(self) -> dict[int, str]:
         """{instrument token: recorded name} for the replay bars (stocks / indices, then option contracts)."""
