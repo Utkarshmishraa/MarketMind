@@ -12,8 +12,8 @@ on a non-roll session that is Kite's return. Per roll:
 * ``bias_pct``: Kite's step against the true return of the roll session, (1 + kite) / (1 + true) - 1, which is the calendar spread the
   stitch adds (new contract over expiring one, at the session before).
 * ``reader_residual_pct``: what the one adjusted reader (``Cache.continuous_futures``, ratio back-adjustment, T-3423 / T-3429; with
-  the store under the root its rolls are measured on these same contracts, so this checks the wiring; on a root without the store it
-  is the spot-referenced method's error) leaves of it: its compounded move over the ``WINDOW`` sessions each side of the roll against the true compounded move. 0 means
+  these contracts passed its rolls are measured on them, so this checks the wiring; ``--spot-only`` reads it without them: the
+  spot-referenced method's error) leaves of it: its compounded move over the ``WINDOW`` sessions each side of the roll against the true compounded move. 0 means
   the reader removed exactly the stitch; a residual is the day's basis change the cash reference also removes, or a roll day it put on a
   neighbouring session.
 
@@ -77,8 +77,9 @@ def _r(x, d: int = 4):
     return None if x is None else round(float(x), d)
 
 
-def study(cache, store, names: list[str] | None = None) -> dict:
-    """The whole read on ``cache`` (a backtest.core.data.Cache on a copied root) and ``store`` (an fo_bhavcopy.Store)."""
+def study(cache, store, names: list[str] | None = None, spot_only: bool = False) -> dict:
+    """The whole read on ``cache`` (a backtest.core.data.Cache on a copied root) and ``store`` (an fo_bhavcopy.Store). The reader's
+    adjusted series is read with the store's contracts (``spot_only``: without them, the spot-referenced method's residual)."""
     from backtest.core import nse_adjustments
     from backtest.core.continuous import held_contracts
     from backtest.tools.index_study_common import research_split
@@ -90,10 +91,10 @@ def study(cache, store, names: list[str] | None = None) -> dict:
     stored = sorted(p.name for p in (cache.own / "futures_continuous").iterdir() if p.is_dir())
     rows, groups = [], {"index": {"bias": [], "residual": []}, "stock": {"bias": [], "residual": []}}
     for name in names or stored:
-        dated = {e: {d: b for d, b in bars.items() if d.isoformat() in dev}
-                 for e, bars in store.future_bars(name, split["holdout_from"]).items()}
+        every = store.future_bars(name, split["holdout_from"])
+        dated = {e: {d: b for d, b in bars.items() if d.isoformat() in dev} for e, bars in every.items()}
         kite = [b for b in cache.continuous_futures(name, adjusted=False)["bars"] if b.session.isoformat() in dev]
-        adjusted = [b for b in cache.continuous_futures(name)["bars"] if b.session.isoformat() in dev]
+        adjusted = [b for b in cache.continuous_futures(name, dated=None if spot_only else every)["bars"] if b.session.isoformat() in dev]
         group = "index" if name in INDEX_SPOT_NAMES else "stock"
         if not kite or not dated:
             rows.append({"underlying": name, "group": group, "rolls": [], "why": "no Kite bars or no NSE contract in the development span"})
@@ -122,11 +123,13 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover - process en
     ap.add_argument("--store", type=Path, default=None, help="the fo_eod store (default <root>/fo_eod/fo_eod.sqlite3)")
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--names", nargs="*")
+    ap.add_argument("--spot-only", action="store_true", help="the reader without NSE's contracts (the spot-referenced residual)")
     args = ap.parse_args(argv)
     from backtest.core import load_config
     from backtest.core.data import Cache
     from backtest.tools.fo_bhavcopy import Store
-    body = study(Cache(args.root, load_config()), Store(args.store or args.root / "fo_eod" / "fo_eod.sqlite3"), args.names)
+    body = study(Cache(args.root, load_config()), Store(args.store or args.root / "fo_eod" / "fo_eod.sqlite3"), args.names,
+                 args.spot_only)
     args.out.write_text(json.dumps(body, indent=1, default=str), encoding="utf-8")
     for g, s in body["groups"].items():
         print(f"{g}: bias {s['bias']} | reader residual {s['reader_residual']}", flush=True)
