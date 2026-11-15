@@ -34,7 +34,7 @@ def test_a_carried_option_idea_of_an_earlier_session_ends_by_its_plan_exit(tmp_p
     run = _Pass(tmp_path, monkeypatch, {777: [_bar(NEXT_SESSION, "09:15", 58.0, 59.0, 55.0, 56.0)]})
     _config(monkeypatch)
     idea = _carried()
-    run.service.store.save_ideas([idea], screen=_screen(idea), detected_at=idea.entry_at, live_session=APOLLO_DAY)
+    run.service.store.save_ideas([idea], verdicts=_screen(idea), detected_at=idea.entry_at, live_session=APOLLO_DAY)
 
     open_count, _ = run.run()
 
@@ -57,10 +57,10 @@ def test_todays_option_ideas_and_forward_paper_trials_are_not_walked(tmp_path, m
                       reasons=["SIMULATED"], opened_session=TODAY, contract=dict(CONTRACT))
     trial = _carried(family=sorted(paper_trials.FAMILIES)[0], idea_id="sim-trial")
     for one in (today, trial):
-        store.save_ideas([one], screen=_screen(one), detected_at=one.entry_at, live_session=one.opened_session)
+        store.save_ideas([one], verdicts=_screen(one), detected_at=one.entry_at, live_session=one.opened_session)
     assert store.own_levels_open(before=TODAY) == []   # today's pass owns today; a trial ends in untracked.py
     old = _carried()
-    store.save_ideas([old], screen=_screen(old), detected_at=old.entry_at, live_session=APOLLO_DAY)
+    store.save_ideas([old], verdicts=_screen(old), detected_at=old.entry_at, live_session=APOLLO_DAY)
     assert [r["idea_id"] for r in store.own_levels_open(before=TODAY)] == [old.idea_id]
 
 
@@ -71,7 +71,7 @@ def test_the_dry_run_names_each_stale_option_idea_and_the_end_the_walk_gives_it(
     _config(monkeypatch)
     store = run.service.store
     idea = _carried()
-    store.save_ideas([idea], screen=_screen(idea), detected_at=idea.entry_at, live_session=APOLLO_DAY)
+    store.save_ideas([idea], verdicts=_screen(idea), detected_at=idea.entry_at, live_session=APOLLO_DAY)
     before = store.ideas(limit=5, idea_ids=[idea.idea_id], events="full")
 
     [head, line] = stale_open_ideas.report(store, TODAY, _params())

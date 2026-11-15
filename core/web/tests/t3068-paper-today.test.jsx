@@ -17,7 +17,7 @@ vi.mock('@/components/ui', () => ({
 }));
 
 import {averageText, exitReason, familyGroups, paperTodayView, resultTiles, PAPER_NOTE} from '../components/paper-ledger/paper-today';
-import {RowDetail, usePaperTodayCard} from '../components/paper-ledger/PaperToday';
+import {RowDetail, usePaperTodayCards} from '../components/paper-ledger/PaperToday';
 
 const inTrade = (over = {}) => ({idea_id: 'a1', basis: 'PAPER', state: 'in_trade', status: 'ACTIVE', symbol: 'SUPREMEIND', label: 'SUPREMEIND NOV 3050 PE',
   family: 'INTRADAY_BREAKDOWN', kind: 'OPTION', side: 'BUY', lot_size: 175, opened_session: '2026-11-06', carried: false, entry: 69, entry_at: '2026-11-06T10:40:00+05:30',
@@ -153,16 +153,16 @@ describe('paperTodayView', () => {
 describe('the card', () => {
   const html = rows => {
     globalThis.__today = {data: body(rows)};
-    function Probe() { const c = usePaperTodayCard(); return <div data-title={c.title}>{c.body}{c.full}{c.detail}</div>; }
+    function Probe() { return <>{usePaperTodayCards().map(c => <div key={c.id} data-title={c.title}>{c.body}{c.full}{c.detail}</div>)}</>; }
     return renderToStaticMarkup(<Probe />);
   };
 
-  it('labels the card and every row PAPER, with no internal code on screen', () => {
+  it('labels every row paper, says "no order placed" once (the page bar), not on every row; no internal code on screen', () => {
     const out = html([inTrade(), closed()]);
     const rows = out.match(/data-testid="paper-today-row"/g).length;
     expect(rows).toBe(2);   // one table row per trade (the card's popup is the basis, not the rows again)
     expect(out.match(/data-paper="yes"/g).length).toBe(rows);
-    expect(out.split(PAPER_NOTE).length - 1).toBeGreaterThan(rows);
+    expect(out.split(PAPER_NOTE).length - 1).toBe(0);   // T-3636: the page bar says it (PaperBoard)
     expect(PAPER_NOTE).toBe('Paper: no order placed');
     expect(out.replace(/data-[a-z]+="[^"]*"/g, '')).not.toMatch(CODES);
     expect(out).not.toMatch(/data-testid="personal|position/i);
@@ -176,7 +176,7 @@ describe('the card', () => {
 
   it('T-2532 card rule: no face element says more than a few words', () => {
     globalThis.__today = {data: body([inTrade(), closed()])};
-    function Face() { const c = usePaperTodayCard(); return <div>{c.body}</div>; }
+    function Face() { return <div>{usePaperTodayCards().map(c => <i key={c.id}>{c.body}</i>)}</div>; }
     const texts = renderToStaticMarkup(<Face />).split(/<[^>]+>/).map(t => t.trim()).filter(Boolean);
     const long = texts.filter(t => t.split(/\s+/).filter(w => w !== '·').length > 6);
     expect(long).toEqual([]);
@@ -184,7 +184,7 @@ describe('the card', () => {
 
   it('a failed read says so; the card never draws old rows as if live', () => {
     globalThis.__today = {error: new Error('503')};
-    function Probe() { const c = usePaperTodayCard(); return <i>{c.state}:{c.reason}</i>; }
+    function Probe() { const [c] = usePaperTodayCards(); return <i>{c.state}:{c.reason}</i>; }
     expect(renderToStaticMarkup(<Probe />)).toContain('na:Paper trades unavailable: 503');
   });
 
@@ -226,6 +226,6 @@ describe('the card', () => {
     const tiles = resultTiles(body([inTrade()], {closed: {count: 0, priced: 0}}), []);
     expect(tiles.find(t => t.key === 'net').value).toBe('Nothing closed');
     expect(tiles.find(t => t.key === 'share').value).toBe('—');
-    expect(tiles.find(t => t.key === 'open').value).toBe('+₹756 · +0.09 R');
+    expect(tiles.find(t => t.key === 'open')).toBeUndefined();   // T-3636: open now is its own Watch card (openSummary)
   });
 });

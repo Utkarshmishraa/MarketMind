@@ -1,4 +1,4 @@
-"""Owner 5 Nov 2026 (03:10, /personal-trades NIFTY NOV 23450 CE: "calculation mismatch").
+"""Owner 5 Nov 2026 (03:10, /trades NIFTY NOV 23450 CE: "calculation mismatch").
 
 Live: the Targets & stop table listed Target 1 576.65 and Target 2 627.90 as targets to come under a stop in force of
 594.30, while the events said "Target 1 hit 585.05", "Target 2 hit 629.05", "Trail moved 656.00" and "Trailing stop hit

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 
-vi.mock('next/navigation', () => ({ usePathname: () => '/dashboard', useRouter: () => ({ push: () => {} }) }));
+vi.mock('next/navigation', () => ({ usePathname: () => '/home', useRouter: () => ({ push: () => {} }) }));
 vi.mock('../components/CardGuide', () => ({ default: () => null, PageAbout: () => null }));
 
 import Shell, {pageViewportBounds} from '../components/shell/Shell.jsx';
@@ -54,12 +54,12 @@ describe('T-2086 drawers remain in the visible page area while its contents scro
 
 describe('T-2076 navigation hierarchy', () => {
   it('keeps global pages before the complete page-tab set in reading order', () => {
-    const html = renderToStaticMarkup(<Strip pages={[{href: '/dashboard', label: 'Dashboard'}, {href: '/personal-trades', label: 'Trades', active: true}]}
-      tabs={[{href: '/personal-trades', label: 'Today'}, {href: '/personal-trades?tab=history', label: 'History', active: true}, {href: '/portfolio', label: 'Holdings'}]}
+    const html = renderToStaticMarkup(<Strip pages={[{href: '/home', label: 'Dashboard'}, {href: '/trades', label: 'Trades', active: true}]}
+      tabs={[{href: '/trades', label: 'Today'}, {href: '/trades?tab=history', label: 'History', active: true}, {href: '/trades?tab=holdings', label: 'Holdings'}]}
       now={Date.parse('2026-10-26T15:00:00Z')} pollMs={1000} />);
     expect(html.indexOf('aria-label="Pages"')).toBeLessThan(html.indexOf('data-testid="page-tabs"'));
     for (const label of ['Today', 'History', 'Holdings']) expect(html).toContain(`>${label}</a>`);
-    expect(html).toMatch(/<a(?=[^>]*href="\/personal-trades\?tab=history")(?=[^>]*aria-current="page")[^>]*>History<\/a>/);
+    expect(html).toMatch(/<a(?=[^>]*href="\/trades\?tab=history")(?=[^>]*aria-current="page")[^>]*>History<\/a>/);
   });
 });
 
@@ -99,7 +99,7 @@ describe('the one app shell (T-1198; T-1399 one layout: header + right rail, no 
   });
 
   it('renders one header line, the rail (Market panel + Alert box), no footer, skip link first', () => {
-    const html = renderShell({pathname: '/backtesting', local: true});
+    const html = renderShell({pathname: '/research', local: true});
     expect(html).toContain('data-testid="shell-header"');
     expect(html).toContain('data-testid="market-panel"');
     // T-1655: the server render draws the Alert box's frame; its rules and content arrive right after the first paint
@@ -123,67 +123,67 @@ describe('the one app shell (T-1198; T-1399 one layout: header + right rail, no 
 
 describe('T-1399 navigation: 8 pages, page tabs, no page lost (review must-fix 4)', () => {
   // Every route the old bar and footer linked.
-  const todayRoutes = ['/system', '/personal-trades', '/dashboard', '/market-insight', '/orchestrator', '/portfolio',
-    '/backtesting', '/chart', '/development', '/paper-ledger', '/news', '/ai'];   // T-3409: /ai is the AI page; /ai/news redirects to News
+  const todayRoutes = ['/system', '/trades', '/home', '/option-chain', '/ideas', '/research', '/charts', '/development', '/news', '/ai'];   // T-3633   // T-3409: /ai is the AI page; /ai/news redirects to News
 
   it('links every old route, as a page or a page tab', () => {
     // every link the shell offers: the pages and each page's tabs (this PC's tabs only when local)
     const links = local => PAGES.flatMap(p => [p, ...pageTabs(p.href, '', local)]).map(i => i.href);
     const hrefs = links(true).map(h => h.split('?')[0]);
     for (const route of todayRoutes) expect(hrefs).toContain(route);
+    expect(links(true)).toEqual(expect.arrayContaining(['/trades?tab=holdings', '/research?tab=paper']));   // T-3633: tabs, not pages
     expect(links(false)).not.toContain('/development');   // this PC only
     expect(hrefs.some(h => /^https?:/.test(h))).toBe(false);
   });
 
   // T-3409 (owner 12 Nov 2026 21:05: "AI should be a separate page not inside system"): nine pages, AI before System
   it('nine pages in header order; each route belongs to one page', () => {
-    expect(PAGES.map(p => p.label)).toEqual(['Dashboard', 'Desk', 'Trades', 'Options', 'Charts', 'News', 'Backtest', 'AI', 'System']);
-    expect(pageFor('/portfolio').id).toBe('trades');
-    expect(pageFor('/paper-ledger').id).toBe('backtest');
+    expect(PAGES.map(p => p.label)).toEqual(['Home', 'Ideas', 'Trades', 'Option chain', 'Charts', 'News', 'Research', 'AI', 'System']);
+    expect(pageFor('/trades?tab=holdings').id).toBe('trades');
+    expect(pageFor('/research?tab=paper').id).toBe('research');
     expect(pageFor('/ai').id).toBe('ai');
     expect(pageFor('/ai/news').id).toBe('news');
     expect(pageFor('/development').id).toBe('system');
-    expect(pageFor('/insight').id).toBe('options');
-    expect(pageFor('/').id).toBe('dashboard');
+    expect(pageFor('/option-chain').id).toBe('option-chain');
+    expect(pageFor('/').id).toBe('home');
     expect(pageFor('/ui-fixture')).toBe(null);
-    const html = renderShell({pathname: '/portfolio', local: true}, 'x');
-    expect(html).toMatch(/href="\/personal-trades"[^>]*aria-current="page"|aria-current="page"[^>]*href="\/personal-trades"/);
+    const html = renderShell({pathname: '/trades?tab=holdings', local: true}, 'x');
+    expect(html).toMatch(/href="\/trades"[^>]*aria-current="page"|aria-current="page"[^>]*href="\/trades"/);
   });
 
   it('page tabs mark the active view, including query views; Dev board only on this PC', () => {
-    expect(pageTabs('/system', 'view=setup', true).find(t => t.active).label).toBe('Setup');
+    expect(pageTabs('/system', 'view=setup', true).find(t => t.active).label).toBe('Settings');
     expect(pageTabs('/system', 'view=kite', true).find(t => t.active).label).toBe('Kite and accounts');
     // the System pages (T-3409: three, Logs (T-3414), and the Dev board on this PC)
-    expect(pageTabs('/system', '', true).map(t => t.label)).toEqual(['Health', 'Kite and accounts', 'Setup', 'Logs', 'Dev board']);
+    expect(pageTabs('/system', '', true).map(t => t.label)).toEqual(['Health', 'Kite and accounts', 'Settings', 'Logs', 'Dev board']);
     expect(pageTabs('/system', '', true).find(t => t.active).label).toBe('Health');
     expect(pageTabs('/ai', '', true)).toEqual([]);
     expect(pageTabs('/news', 'tab=knowledge', true).map(t => t.label)).toEqual(['India', 'World']);   // T-2448: no Knowledge tab
     expect(pageTabs('/system', '', false).map(t => t.label)).not.toContain('Dev board');
     expect(pageTabs('/system', '', true).map(t => t.label)).toContain('Dev board');
-    expect(pageTabs('/portfolio').find(t => t.active).label).toBe('Holdings');
-    expect(pageTabs('/dashboard')).toEqual([]);
+    expect(pageTabs('/trades?tab=holdings').find(t => t.active).label).toBe('Holdings');
+    expect(pageTabs('/home')).toEqual([]);
   });
 
   it('names pages once; document titles use the same names', () => {
-    expect(pageNameFor('/orchestrator')).toBe('Desk');
-    expect(pageNameFor('/market-insight')).toBe('Options');
-    expect(pageNameFor('/portfolio')).toBe('Trades · Holdings');
-    expect(pageNameFor('/paper-ledger')).toBe('Backtest · Paper');
+    expect(pageNameFor('/ideas')).toBe('Ideas');
+    expect(pageNameFor('/option-chain')).toBe('Option chain');
+    expect(pageNameFor('/trades?tab=holdings')).toBe('Trades · Holdings');
+    expect(pageNameFor('/research?tab=paper')).toBe('Research · Paper');
     expect(pageNameFor('/ai')).toBe('AI');
-    expect(pageNameFor('/system', 'view=setup')).toBe('System · Setup');
-    expect(pageNameFor('/')).toBe('Dashboard');
+    expect(pageNameFor('/system', 'view=setup')).toBe('System · Settings');
+    expect(pageNameFor('/')).toBe('Home');
     for (const gone of ['/fno', '/signals', '/analysis']) expect(pageNameFor(gone)).toBe('');
     expect(documentTitleFor('/ai/news')).toBe('News');
   });
 
   it('shortcuts; ignored while typing; the unreachable phone page menu is gone (T-1971)', () => {
-    expect(SHORTCUTS).toEqual({h: '/dashboard', d: '/orchestrator', t: '/personal-trades', i: '/market-insight', c: '/chart', n: '/news',
-      b: '/backtesting', a: '/ai', s: '/system'});
+    expect(SHORTCUTS).toEqual({h: '/home', i: '/ideas', t: '/trades', o: '/option-chain', c: '/charts', n: '/news',
+      r: '/research', a: '/ai', s: '/system'});
     expect(isTypingTarget({ tagName: 'INPUT' })).toBe(true);
     expect(isTypingTarget({ tagName: 'textarea' })).toBe(true);
     expect(isTypingTarget({ tagName: 'DIV', isContentEditable: true })).toBe(true);
     expect(isTypingTarget({ tagName: 'BODY' })).toBe(false);
-    const html = renderShell({pathname: '/dashboard', local: true}, 'x');
+    const html = renderShell({pathname: '/home', local: true}, 'x');
     expect(html).not.toContain('page menu');   // T-1971: every page is reached from the nav tabs, never a hidden menu
   });
 
@@ -192,7 +192,7 @@ describe('T-1399 navigation: 8 pages, page tabs, no page lost (review must-fix 4
   });
 
   it('page name rule: in-page titles hidden except on the Kite callback page', () => {
-    expect(renderShell({pathname: '/dashboard'}, 'x')).toContain('data-page-title="strip"');
+    expect(renderShell({pathname: '/home'}, 'x')).toContain('data-page-title="strip"');
     expect(renderShell({pathname: '/kite-callback'}, 'x')).toContain('data-page-title="page"');
   });
 });
@@ -343,7 +343,7 @@ describe('T-1399 Market & status panel model (one place for session, Kite, data,
     expect(openRiskView(null).text).toBe('Open risk not known');
     expect(openRiskView({open_risk: 16394, realised_net: -42264, legs: [{}]}).text).not.toMatch(/42,264|P&L|realised/);
     // T-3410: the link to Trades riskiest first is in the header's Status details (tests/t2507-header-strip.test.jsx)
-    expect(openRiskView({open_risk: 16394, legs: [{}]}).href).toBe('/personal-trades?sort=risk');
+    expect(openRiskView({open_risk: 16394, legs: [{}]}).href).toBe('/trades?sort=risk');
   });
 
   it('indices: four indices + India VIX with change cue and age; stale, closed and unreadable are said in words', () => {

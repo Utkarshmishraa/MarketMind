@@ -374,8 +374,7 @@ def main(argv: list[str] | None = None) -> int:
         return _report_fetch(summary, config, args)
 
     if args.command == "run":
-        from ideas.ideas.lifecycle import time_limit_sessions
-        from ideas.ideas.params import load_params
+        from shared.contracts.ideas_params import load_params
         from backtest.core import engine, stats
         from option_charges import backtest_costs, load_costs
         from backtest.splits import load_validation
@@ -417,8 +416,7 @@ def main(argv: list[str] | None = None) -> int:
                 "slippage_source": backtest_costs(load_costs())["slippage_source"],
                 "target_fill": "touch, no quote",   # T-3132 (finding 8): a backtest target counts on a candle touch
                 # T-1581: the stock layer labels each idea over its own holding period (option layers: the line above)
-                "equity_horizon_sessions": {h: time_limit_sessions(h, params) for h in ("FLASH", "SHORT_TERM",
-                                                                                        "INTRADAY")},
+                "equity_horizon_sessions": engine.equity_horizon_sessions(params),
                 "ambiguous_bar_rule": (validation.get("labelling") or {}).get("ambiguous_bar_rule"),
                 "lots": (config.get("engine") or {}).get("lots", 1), "symbols": args.symbols or "ALL",
                 "elapsed_seconds": round(clock.monotonic() - started, 1),

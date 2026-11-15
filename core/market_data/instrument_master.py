@@ -40,6 +40,21 @@ DO UPDATE SET last_seen = MAX(last_seen, excluded.last_seen), first_seen = MIN(f
 """
 
 
+def stock_list(rows: Iterable[dict]) -> list[dict]:
+    """T-3610: the NSE stocks of a Kite NSE instrument list, one per symbol, sorted: {symbol, companyName}. Kite marks a
+    cash-market stock or ETF as instrument_type EQ in segment NSE; an index has segment INDICES. A symbol with a series
+    suffix (``-BE``, ``-SM`` ...) is a separate trade-for-trade or SME listing and is left out (the stock search lists
+    the main series only). The Charts and Market insight search; no quote, no Kite call of its own."""
+    seen: dict[str, dict] = {}
+    for row in rows:
+        symbol = str(row.get("tradingsymbol") or "").strip().upper()
+        if (row.get("instrument_type") != "EQ" or row.get("segment") != "NSE" or not symbol or "-" in symbol
+                or symbol in seen):
+            continue
+        seen[symbol] = {"symbol": symbol, "companyName": str(row.get("name") or "").strip()}
+    return [seen[s] for s in sorted(seen)]
+
+
 def _num(value, cast, default):
     try:
         return cast(value) if value not in (None, "") else default

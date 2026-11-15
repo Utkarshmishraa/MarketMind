@@ -95,7 +95,7 @@ settings:
     path: cooldown_after_loss_minutes
   default: 30
   label: 'Wait after a loss: owner preference, warning only'
-  meaning: 'Minutes after a losing trade closes today during which a new entry card and the Desk show a plain warning ("Your cool-down preference is 30 min; the last loss closed 12 min ago."). T-2691: the same minutes word the Trades advisory line when you re-enter the same underlying within them after a losing exit ("Advisory: you re-entered NIFTY 4 min after a losing exit ..."). Never blocks.'
+  meaning: 'Minutes after a losing trade closes today during which a new entry card and Ideas show a plain warning ("Your cool-down preference is 30 min; the last loss closed 12 min ago."). T-2691: the same minutes word the Trades advisory line when you re-enter the same underlying within them after a losing exit ("Advisory: you re-entered NIFTY 4 min after a losing exit ..."). Never blocks.'
   unit: minutes
   range: '> 0 or null (no warning)'
   risk_class: DISPLAY
@@ -167,13 +167,13 @@ settings:
     path: day_loss_rupees
   default: null
   label: 'Daily loss limit (your own, warning only)'
-  meaning: 'Your own daily-loss limit in rupees, for the Desk "Room today": today''s loss (realised after charges plus each open trade''s loss at its current stop) against this limit, with your losses in a row. Amber once three quarters of it is used, red at or past it. Null = no limit (the loss is still shown as a fact). Never blocks: no alert, approval, gate or size reads it (D-006).'
+  meaning: 'Your own daily-loss limit in rupees, for Ideas "Room today": today''s loss (realised after charges plus each open trade''s loss at its current stop) against this limit, with your losses in a row. Amber once three quarters of it is used, red at or past it. Null = no limit (the loss is still shown as a fact). Never blocks: no alert, approval, gate or size reads it (D-006).'
   unit: rupees
   range: '> 0 and at most 1,00,00,000, or null (no limit)'
   risk_class: DISPLAY
   status: UNVALIDATED
   enforcement: ADVISORY
-  enforcement_evidence: 'ideas/room_today.py (GET /api/ideas/risk-day room_today): read only to colour the Desk Room today; blocking is always False; no gate, alert or approval module imports it (ideas/tests/test_t2509_room_today.py, D-006).'
+  enforcement_evidence: 'ideas/room_today.py (GET /api/ideas/risk-day room_today): read only to colour Ideas › Room today; blocking is always False; no gate, alert or approval module imports it (ideas/tests/test_t2509_room_today.py, D-006).'
   decided_by: USER
   how_to_change: 'Your saved value (POST /api/ideas/ui-prefs/day-loss, the same store as the alerts-per-day cap) wins over this file default; the System > Every setting control for it is the web follow-up of T-2509.'
   note: 'Owner preference (22 Oct 2026, T-1320 / T-1321, docs/DECISIONS.md), advisory only: not a market rule; no exchange, SEBI or broker rule sets it. Source: owner setting 31 Oct 2026 (T-2509: "ADD a warning-only personal daily-loss limit").'
@@ -185,7 +185,7 @@ settings:
     path: after_exit_card_minutes
   default: 5
   label: 'After-exit card: minutes shown'
-  meaning: 'How long the Desk shows the after-exit card after you close one of your own trades. The card states your own re-entry record (re-entries on the same underlying within these minutes of an exit, how many won, their net). A display window only: never blocks, gates or sizes a trade (D-006).'
+  meaning: 'How long Ideas shows the after-exit card after you close one of your own trades. The card states your own re-entry record (re-entries on the same underlying within these minutes of an exit, how many won, their net). A display window only: never blocks, gates or sizes a trade (D-006).'
   unit: minutes
   range: '> 0'
   risk_class: DISPLAY
@@ -808,35 +808,17 @@ settings:
     path: backtest_gate.mode
   default: advisory
   label: Backtest gate mode
-  meaning: 'off: nothing. enforce: only backtest-eligible ideas enter the approval inbox; missing or unproven evidence is held. enforce_negative: only an idea whose backtest expectancy after costs is negative is held (no sound, not in To decide, listed under Held by backtest with its numbers); every other idea is routed as in advisory. advisory: the verdict is stored and shown on every card, nothing is held and the Desk''s Ready to take never waits on it (shown as an advisory line); every other check still gates Ready.'
+  meaning: 'off: nothing. advisory: the nightly verdict (written by the jobs step backtest_verdicts, read from its file) is stored and shown on every card, nothing is held and the Desk''s Ready to take never waits on it (shown as an advisory line); every other check still gates Ready. The holding modes enforce and enforce_negative are deleted (D-013, T-3591).'
   unit: mode
-  range: off | advisory | enforce | enforce_negative
+  range: off | advisory
   risk_class: SAFETY_LIMIT
   status: NOT_APPLICABLE
   enforcement: ENFORCED
-  enforcement_evidence: 'backtest_gate.mode is advisory: no entry is stored HELD_BACKTEST (backtest_gate.enforce_mode is False; D-013, owner 12 Nov 2026: also False on an unreadable risk.yaml) and the Desk''s take-or-watch rule never reads the mode: the backtest never blocks Ready, every card carries a backtest_advisory line with its chip PROVEN / SMALL EDGE / NO EDGE / NOT TESTED and sample size (ideas/ideas/desk_action.py verdict, backtest_advisory; tests core/ideas/tests/test_t2261_backtest_advisory.py, core/ideas/tests/test_d013_no_backtest_block.py).'
+  enforcement_evidence: 'backtest_gate.mode is advisory: no entry is stored HELD_BACKTEST (the holding modes are deleted, D-013 / T-3591; any other value is a labelled INVALID_MODE verdict) and the Desk''s take-or-watch rule never reads the mode: the backtest never blocks Ready, every card carries a backtest_advisory line with its chip PROVEN / SMALL EDGE / NO EDGE / NOT TESTED and sample size (ideas/ideas/desk_action.py verdict, backtest_advisory; tests core/ideas/tests/test_t2261_backtest_advisory.py, core/ideas/tests/test_d013_no_backtest_block.py).'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'Owner decision 29 Oct 2026 ~16:30 IST (T-2261, docs/DECISIONS.md D-011): "flip the switch today", ALL FAMILIES: the backtest gate is advisory for every idea family; its verdict is shown on every card but never holds a card or blocks Ready to take. Supersedes the 22 Oct 2026 enforce_negative hold (T-1357, T-1358, T-2077), the 28 Oct UI-rethink rule A1 "backtest not negative" for the Ready lane and the 25 Oct decision that the gate leaves shadow only after a certified family. A routing policy chosen by the owner, not a market fact, so validation does not apply (NOT_APPLICABLE).'
   glance: backtest_gate
-- id: rules.backtest_gate_allow_override
-  group: rules
-  source:
-    kind: yaml
-    file: core/config/risk.yaml
-    path: backtest_gate.allow_override
-  default: true
-  label: 'Backtest gate: allow override'
-  meaning: 'Holding modes only (enforce, enforce_negative): whether a held idea may be approved with a written reason (idea_gate.min_override_chars).'
-  unit: yes/no
-  range: true | false
-  risk_class: SAFETY_LIMIT
-  status: NOT_APPLICABLE
-  enforcement: ENFORCED
-  enforcement_evidence: 'Approving a HELD_BACKTEST item without a reason of at least idea_gate.min_override_chars characters is refused with 409 (ideas/ideas/router/inbox_decisions.py approve; test_t1357_negative_expectancy_hold.py).'
-  decided_by: USER
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'Owner decision 22 Oct 2026 (T-1357): the families held for a negative backtest expectancy are approvable with a written reason, consistent with the thin-contract decision of the same day ("Approvable with a reason"). Switching the mode to enforce needs a fresh owner decision on overrides.'
 - id: rules.trailing
   group: rules
   source:
@@ -1438,7 +1420,7 @@ settings:
     T-2965: TRIAL_NIFTY_GAPDOWN_GO (core/backtest/studies/t2965_nifty_gap_down_go_forward_trial_preregistration.json)
     T-2782: TRIAL_BANKNIFTY_ST30 (core/backtest/studies/t2782_banknifty_st30_forward_trial_preregistration.json)
   label: Forward paper trials, alerted labelled PAPER TRIAL
-  meaning: 'T-2960 / T-2965 / T-2782 (owner 5 Nov 2026 16:10: no shadow mode). Each pre-registered research rule runs on the live index bars in the staged pass and every trade it would make is stored as its own paper idea (family TRIAL_*), with notify off (reason paper_trial): listed on the Desk under Being tested on paper with its reason, never Ready to take, nothing to approve. T-3110 (owner 6 Nov 2026): it also raises an alert labelled PAPER TRIAL, under the same flow rule as any idea; what is stored and measured for it is unchanged. Every number of a trial (opening range, filters, stop clip, trail, target, delta of the card levels, expiry days) is its pre-registration''s live_params, read only when the file''s sha256 equals the one recorded in TRIALS (a changed file runs nothing: a change is a new pre-registration). Times through shared.session (plan exit, grid open). Out of paper only by the owner''s proof rule (card_readiness type_proof).'
+  meaning: 'T-2960 / T-2965 / T-2782 (owner 5 Nov 2026 16:10: no shadow mode). Each pre-registered research rule runs on the live index bars in the staged pass and every trade it would make is stored as its own paper idea (family TRIAL_*), with notify off (reason paper_trial): listed in Ideas under Being tested on paper with its reason, never Ready to take, nothing to approve. T-3110 (owner 6 Nov 2026): it also raises an alert labelled PAPER TRIAL, under the same flow rule as any idea; what is stored and measured for it is unchanged. Every number of a trial (opening range, filters, stop clip, trail, target, delta of the card levels, expiry days) is its pre-registration''s live_params, read only when the file''s sha256 equals the one recorded in TRIALS (a changed file runs nothing: a change is a new pre-registration). Times through shared.session (plan exit, grid open). Out of paper only by the owner''s proof rule (card_readiness type_proof).'
   unit: list
   range: 'pre-registered trials only'
   risk_class: TRADING_RULE
@@ -1456,7 +1438,7 @@ settings:
     path: enabled
   default: true
   label: Confirmation block on every new entry card (indicator groups, one vote each)
-  meaning: 'T-2642 (owner mandate Part 4.1-4.2: no alert just because one indicator flashes; independent dimensions, no double counting). Every new entry is stamped at signal time with its confirmation block (ideas/ideas/confirmation.py): the entry trigger, each indicator group''s one verdict (confirms / contradicts / mixed / no data / stale), the contradictions and the missing or stale data, shown on the Desk card and read by the outcome records and the performance matrix. Off: nothing is stamped and no card is held by it.'
+  meaning: 'T-2642 (owner mandate Part 4.1-4.2: no alert just because one indicator flashes; independent dimensions, no double counting). Every new entry is stamped at signal time with its confirmation block (ideas/ideas/confirmation.py): the entry trigger, each indicator group''s one verdict (confirms / contradicts / mixed / no data / stale), the contradictions and the missing or stale data, shown in Ideas card and read by the outcome records and the performance matrix. Off: nothing is stamped and no card is held by it.'
   unit: switch
   range: 'true | false'
   risk_class: TRADING_RULE
@@ -1901,7 +1883,13 @@ settings:
   - url: https://zerodha.com/charges
     title: 'Zerodha charges page (brokerage, STT, transaction, SEBI, stamp, GST, IPFT, DP per segment)'
     retrieved: '2026-10-22'
-  note: 'T-1240 (22 Oct 2026): every value in this row re-read from the evidence sources and found equal. GST rate and base are as the broker tariff states them (not re-read at CBIC).'
+  - url: https://gstcouncil.gov.in/sites/default/files/2024-02/11-rate_notification-cgst-01.04.2019.pdf
+    title: 'CBIC Notification No. 11/2017-Central Tax (Rate), 28 Jun 2017 (updated version as amended up to 1 Apr 2019): serial 15, Heading 9971, item (vii) Financial and related services other than (i) to (vi) above, central tax 9 %'
+    retrieved: '2026-11-15'
+  - url: https://gstcouncil.gov.in/sites/default/files/2024-05/notification11-cgst-annexure.pdf
+    title: 'Annexure to Notification 11/2017-CT(Rate), Scheme of Classification of Services: Group 99715, 997152 Brokerage and related securities and commodities services including commodity exchange services; 997155 Services related to the administration of financial markets'
+    retrieved: '2026-11-15'
+  note: 'T-3621 (15 Nov 2026): rate and base re-read at the primary source: 9 % central tax under 11/2017-CT(Rate) serial 15 Heading 9971 item (vii), plus the equal state/UT tax = 18 % (IGST 18 %); 15/2025-CT(Rate) (docs/rules-sources/15-2025-CTR-eng.pdf) amends only item (vi). Brokerage (997152), exchange charge, SEBI fee and IPFT (997155) are Heading 9971 services; STT and stamp duty are taxes, not supplies, so outside the base. The consolidated copy is a convenience text (gazette is the legal one; gazette 11/2017 copy in docs/rules-sources/cbic-11-2017-ctr-services-rates.pdf reads the same rate at item (v) before the 31/2017 and 27/2018 renumbering). No value changed. T-1240 (22 Oct 2026): every value in this row re-read from the evidence sources and found equal.'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.costs_slippage
   group: rules
@@ -2620,7 +2608,7 @@ settings:
     path: gateway.mode
   default: observe
   label: Signal engine mode
-  meaning: 'observe: any strategy signals are recorded without an inbox item. submit: signals are sent to the Orchestrator; its enforced backtest gate holds unproven or missing evidence before approval.'
+  meaning: 'observe: any strategy signals are recorded without an inbox item. submit: signals are sent to the Orchestrator; its backtest verdict is a labelled line, never a hold (D-013).'
   unit: mode
   range: observe | submit
   risk_class: SAFETY_LIMIT
@@ -3111,6 +3099,42 @@ settings:
   decided_by: ARCHITECT
   note: 'T-2512. No primary source and no measured delay from an idea shown to the fill yet (T-2030 saw fills seconds to minutes after the alert); one hour keeps a late take inside the idea''s session. Calibrate from the recorded matches.'
   how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a Tracker restart. Legs already matched keep their match.'
+- id: alerts.personal_nearby_strike_max_steps
+  group: alerts
+  source:
+    kind: yaml
+    file: core/config/tracker.yaml
+    path: tracker.nearby_strike_max_steps
+  default: 2
+  label: Nearby strike of an idea, in strike steps
+  meaning: 'An option trade of yours with no idea on its own contract counts as taken from an idea of the same underlying, option type and expiry when its strike is at most this many strike steps from the idea''s (same side, same time rules). It is labelled "from the <idea> idea, other strike" and never priced against the idea''s entry. 0 turns the nearby match off.'
+  unit: strike steps
+  range: 0-10
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'core/shared/contracts/nearby_strike.py load_rule / nearby, called by trades/idea_match.py match_leg (the Trades file) and ideas/ideas/personal_match.py match (taken status, paper vs real); read only to label a trade.'
+  decided_by: ARCHITECT
+  note: 'T-3460 (13 Nov 2026: RADICO 4750 CE bought for the RADICO 4650 CE idea, 2 steps). No primary source and no measured spread of the owner''s strike choices yet; calibrate from the recorded NEARBY_STRIKE matches.'
+  how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a trades and ideas restart. Legs already matched keep their match.'
+- id: alerts.personal_nearby_strike_fallback_step_pct
+  group: alerts
+  source:
+    kind: yaml
+    file: core/config/tracker.yaml
+    path: tracker.nearby_strike_fallback_step_pct
+  default: 1.0
+  label: Strike step of a stock option, percent of the strike
+  meaning: 'The strike step used to count nearby strikes when the underlying has no strike_step in config/instruments.yaml (stock options): this percent of the idea''s strike.'
+  unit: percent
+  range: 0.1-10
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'core/shared/contracts/nearby_strike.py nearby; read only to label a trade.'
+  decided_by: ARCHITECT
+  note: 'T-3460. The NSE strike interval of each stock is in no read the matcher has; 1 percent is the backtest''s own fallback grid (backtest.yaml fallback_strike_step_pct). Replace with the instrument list''s interval when it is carried.'
+  how_to_change: 'In config/tracker.yaml; ask your developer or assistant: needs a trades and ideas restart.'
 - id: trades.gtt_plan_enabled
   group: rules
   source:
@@ -4023,6 +4047,23 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: Development tooling; it never stops a live service.
+- id: ops.windows_free_floor_mb
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: WINDOWS_FREE_FLOOR_MB
+  default: 6144
+  label: Windows free memory below which test runs wait
+  meaning: Below this many MB free on Windows no new test run starts (it waits, then refuses with one line), and System > Health shows a Memory high row.
+  unit: MB
+  range: 0-16000
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'UNCALIBRATED (T-3202, owner 7 Nov 2026: "keep 6 GB free"); the watchdog heavy-work.json windows_free_mb series calibrates it.'
 - id: ops.vm_free_hold_mb
   group: ops
   source:
@@ -4968,7 +5009,7 @@ settings:
     kind: conf
     file: deploy/ops.conf
     key: JOBS_CPUS_SESSION
-  default: '14'
+  default: '4'
   label: Jobs service CPUs in market hours
   meaning: T-3134. The jobs container's CPU limit inside the change-freeze window of a session day and on any day the calendar cannot verify. compose.yaml starts at this value; backtest workers use at most half of it.
   unit: CPUs
@@ -4985,9 +5026,9 @@ settings:
     kind: conf
     file: deploy/ops.conf
     key: JOBS_CPUS_OFF_MARKET
-  default: '16'
-  label: Jobs service CPUs off-market
-  meaning: T-3134. The jobs container's CPU limit outside market hours. The host watchdog applies it with docker update, without a restart; memory stays at 6 GB.
+  default: '4'
+  label: Jobs service CPUs off-market when no heavy job runs
+  meaning: T-3134. The jobs container's CPU limit outside market hours. The host watchdog applies it with docker update, without a restart (the OFF_IDLE profile; a heavy job gets JOBS_CPUS_HEAVY).
   unit: CPUs
   range: 1-22
   risk_class: OPERATIONS
@@ -4996,6 +5037,92 @@ settings:
   enforcement_evidence: deploy/docker/watchdog.py jobs_cpu_step; tests/ops/test_t3134_jobs_cpu_by_market_time.py
   decided_by: USER
   how_to_change: Edit deploy/ops.conf; the watchdog applies it on its next pass.
+- id: ops.jobs_memory_mb
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: JOBS_MEMORY_MB
+  default: '4608'
+  label: Jobs service memory in market hours and when idle
+  meaning: 'Owner 14 Nov 2026 night (dynamic power). The jobs container''s memory limit in the SESSION and OFF_IDLE profiles; compose.yaml mem_limit equals it, so a recreated container starts small.'
+  unit: MB
+  range: 1024-12288
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/watchdog.py jobs_cpu_step; tests/ops/test_jobs_dynamic_profile.py
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf; the watchdog applies it on its next pass.
+- id: ops.jobs_cpus_heavy
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: JOBS_CPUS_HEAVY
+  default: '18'
+  label: Jobs service CPUs while a heavy job runs off-market
+  meaning: 'Owner 14 Nov 2026 night (the config of the 14 Nov rebuild). The OFF_HEAVY profile''s CPU limit, set by the host watchdog while a JOBS_HEAVY_JOBS job runs or is due off-market.'
+  unit: CPUs
+  range: 1-22
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/watchdog.py jobs_cpu_step; tests/ops/test_jobs_dynamic_profile.py
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf; the watchdog applies it on its next pass.
+- id: ops.jobs_memory_heavy_mb
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: JOBS_MEMORY_HEAVY_MB
+  default: '12288'
+  label: Jobs service memory while a heavy job runs off-market
+  meaning: 'Owner 14 Nov 2026 night. The OFF_HEAVY profile''s memory limit (no swap); 12 backtest workers fit it below the rebuild''s 92 % stop, and it plus the live limits and the Docker reserve fit WSL_VM_MEMORY_MB (tests/ops/test_memory_budget.py).'
+  unit: MB
+  range: 1024-16384
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/watchdog.py jobs_cpu_step; tests/ops/test_jobs_dynamic_profile.py
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf; the watchdog applies it on its next pass.
+- id: ops.jobs_heavy_jobs
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: JOBS_HEAVY_JOBS
+  default: 'backtest_run,backtest_stale_rebuild,research_rules,fo_eod_load'
+  label: Jobs that need the heavy profile
+  meaning: 'Owner 14 Nov 2026 night. config/batches.yaml job names: while one runs in the jobs container or is still due in the after-close chain, the watchdog gives jobs the OFF_HEAVY profile (off-market only).'
+  unit: job names
+  range: batches.yaml job names
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/watchdog.py jobs_cpu_step; tests/ops/test_jobs_dynamic_profile.py
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf; the watchdog applies it on its next pass.
+- id: ops.jobs_heavy_windows_ram_max_pct
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: JOBS_HEAVY_WINDOWS_RAM_MAX_PCT
+  default: '85'
+  label: Windows RAM use above which jobs never goes heavy
+  meaning: 'Owner 14 Nov 2026 night ("so the PC has bandwidth"). Above this Windows physical memory use (or when it is unknown) the jobs container stays OFF_IDLE with one rest-log line.'
+  unit: percent
+  range: 50-99
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/watchdog.py jobs_cpu_step; tests/ops/test_jobs_dynamic_profile.py
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the watchdog applies it on its next pass.
+  note: 'UNCALIBRATED (14 Nov 2026): first value from the owner brief (e.g. 85 %); the watchdog rest-log jobs_heavy_held rows calibrate it.'
 - id: ops.perf_probe_keep
   group: ops
   source:
@@ -5841,6 +5968,22 @@ settings:
     config_error_exit_codes:
     - 2
     require_output: false
+  - name: backtest_verdicts
+    module: backtest.core.live_verdict
+    args:
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 30
+      hold: night
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 1800
+    max_retries: 1
+    kite_heavy: true
+    config_error_exit_codes:
+    - 2
+    require_output: true
   - name: forward_paper_trial
     module: backtest.tools.forward_paper_trial
     args:
@@ -5939,12 +6082,25 @@ settings:
       hold: night
     trading_days_only: true
     catch_up: latest
-    timeout_seconds: 6300
+    timeout_seconds: 15300
     max_retries: 0
     kite_heavy: true
     config_error_exit_codes:
     - 2
     require_output: false
+  - name: decay_monitor
+    module: backtest.research.decay
+    args:
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 300
+    max_retries: 0
+    config_error_exit_codes:
+    - 2
   - name: alert_confidence
     module: ideas.alert_confidence_job
     args:
@@ -5971,6 +6127,18 @@ settings:
     timeout_seconds: 900
     max_retries: 1
     kite_heavy: true
+    require_output: false
+  - name: pullback_prompt_eval
+    module: jobs.pullback_prompt_eval
+    depends_on: []
+    args: []
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 3300
+    max_retries: 0
+    kite_heavy: false
     require_output: false
   - name: research_loop
     module: ideas.research_loop
@@ -6420,7 +6588,7 @@ settings:
         weekly_max_sessions: 2
         weekly_roots: [NIFTY]
   label: Tomorrow's watchlist (size and daily cut-offs)
-  meaning: 'T-2771 (owner 5 Nov 2026): after the close the F&O stocks and indices are ranked on their closing facts with the scanner shortlist scoring plus these daily facts (close near the day high / low within near_atr ATR, the narrowest range of narrow_range_sessions sessions, the equity setup detectors, within high52_within_pct of the 52-week high, next-session results / expiries; points per fact in scores) and the top_n are the next session list shown in the Morning brief, on the Desk before the open and on the Dashboard. RESEARCH, advisory only: it never creates, approves, sizes or orders anything.'
+  meaning: 'T-2771 (owner 5 Nov 2026): after the close the F&O stocks and indices are ranked on their closing facts with the scanner shortlist scoring plus these daily facts (close near the day high / low within near_atr ATR, the narrowest range of narrow_range_sessions sessions, the equity setup detectors, within high52_within_pct of the 52-week high, next-session results / expiries; points per fact in scores) and the top_n are the next session list shown in the Morning brief, in Ideas before the open and on Home. RESEARCH, advisory only: it never creates, approves, sizes or orders anything.'
   unit: block
   range: 'top_n 1-50; near_atr 0-2; narrow_range_sessions 2-20; high52_within_pct 0-20; stretched_flag_from_ema20_pct 1-50; scores >= 0; provisional.bar_minutes 1-15; provisional.min_read_share 0-1; provisional.hold_rule sessions 1-10'
   risk_class: DISPLAY
@@ -6654,6 +6822,31 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'UNCALIBRATED: chosen by the lead (T-3446, 14 Nov 2026), not measured. Method sources, retrieved 14 Nov 2026 (Crossref): White 2000, "A Reality Check for Data Snooping", Econometrica 68(5) 1097-1126, https://doi.org/10.1111/1468-0262.00152; Hansen 2005, "A Test for Superior Predictive Ability", JBES 23(4) 365-380, https://doi.org/10.1198/073500105000000063 (consistent re-centring threshold sqrt(2 log log n)); Politis and Romano 1994, "The Stationary Bootstrap", JASA 89(428) 1303-1313, https://doi.org/10.1080/01621459.1994.10476870 (they fix only the conditions: mean block -> infinity, mean block / n -> 0); Politis and White 2004, "Automatic Block-Length Selection for the Dependent Bootstrap", Econometric Reviews 23(1) 53-70, https://doi.org/10.1081/ETC-120028836 (the n^(1/3) rate); Benjamini and Yekutieli 2001, Annals of Statistics 29(4) 1165-1188, https://doi.org/10.1214/aos/1013699998. 1000 replicates, alpha 0.05 and q 0.10 (the library''s BH level) are conventions; the 300 s cap fits the night budget.'
+- id: ops.decay_monitor
+  group: ops
+  source:
+    kind: yaml
+    file: core/config/validation.yaml
+    path: decay_monitor
+  default:
+    vix_edges: [13, 18, 24]
+    min_bucket_days: 20
+    min_dev_days: 30
+    k: 0.5
+    h: 5.0
+    mask_event_types: [RBI_MPC_DECISION, RBI_POLICY, BUDGET, EXPIRY]
+    expiry_underlyings: [NIFTY, BANKNIFTY]
+  label: Strategy decay monitor (CUSUM)
+  meaning: 'T-3451: each research rule''s forward signal-minus-control series is checked every night against its development baseline (mean and spread per India VIX bucket of the previous close, edges vix_edges; a bucket with fewer than min_bucket_days days uses the whole development span; fewer than min_dev_days days: not monitored). RBI policy, Budget and index expiry days (mask_event_types, expiry_underlyings) are left out of both. One-sided CUSUM S = max(0, S - z - k); S above h is a decay warning on the rule''s Backtest row and one Operations warning line. Plus one portfolio CUSUM over the index rules (inverse-variance weights). A warning only: it never switches a strategy off and never blocks an alert. Research setting: no need to change it for trading.'
+  unit: block
+  range: 'vix_edges ascending; k >= 0; h > 0; min_bucket_days and min_dev_days >= 2'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'core/backtest/research/decay.py run -> decay.json (research_rules folder) and the strategy_decay_warning log line; read only by the Backtest research rules row label (research_rules.view). Never read by a grade, an idea, a gate or an alert (D-013).'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'UNCALIBRATED: chosen by the lead (T-3451, 14 Nov 2026), not measured on this data. Method source, retrieved 14 Nov 2026: Page 1954, "Continuous Inspection Schemes", Biometrika 41(1/2) 100-115, https://doi.org/10.1093/biomet/41.1-2.100 (the cumulative-sum scheme). k = 0.5 sigma and h = 5 sigma are the textbook choice for a one-sigma shift; the VIX buckets 13 / 18 / 24 are the owner review''s (13 Nov 2026).'
 - id: ops.validation_promotion
   group: ops
   source:
@@ -6856,6 +7049,13 @@ settings:
             url: https://nsearchives.nseindia.com/content/circulars/FAOP61629.pdf
             title: 'NSE/FAOP/61629 (18 Apr 2024): Introduction of F&O contracts on Nifty Next 50 Index w.e.f. April 24, 2024'
             retrieved: '2026-11-05'
+        NIFTYFPI:
+          from: '2026-08-12'
+          status: VALIDATED
+          source:
+            url: https://nsearchives.nseindia.com/content/circulars/FAOP75239.pdf
+            title: 'NSE/FAOP/75239 (16 Jul 2026): Introduction of Futures and Options Contracts on Nifty India FPI 150 Index w.e.f. August 12, 2026, symbol NIFTYFPI, lot 1100'
+            retrieved: '2026-11-14'
   label: Backtest modelled options
   meaning: 'Volatility and strike assumptions for modelled option premiums. T-2496: the dated NSE per-index expiry
     weekdays, strike intervals and lot sizes are in backtest.yaml engine.contract_history, each row with its NSE circular
@@ -6865,11 +7065,13 @@ settings:
     fo_membership = only sessions on which the underlying was derivatives-eligible (index launch dates from the NSE
     launch circulars, T-2758, the NIFTY 2001 date UNVALIDATED; NFO catalogue snapshots for stocks; sessions without a
     point-in-time list are not evaluated). T-2756: a list from NSE F&O bhavcopy files, labelled FO_LIST_MONTHLY; T-3524:
-    from every daily file since 1 Jan 2018, so a join or an exit is dated to the file day. T-3448: the same file holds the
+    from every daily file since 1 Jun 2016 (T-3562), so a join or an exit is dated to the file day. T-3448: the same file holds the
     point-in-time membership history (member vs tradable, uncertain spans bracketed); research_rules true = the research
     rules pick F&O stocks from it per signal day instead of today''s list. T-3127: lots = the dated lot NSE printed for
     each stock contract (UDiFF bhavcopies from 8 Jul 2024), so a stock that has left today''s catalogue is replayed;
-    a session before that file is LOT_NOT_KNOWN, one without bars FO_MEMBER_NO_BARS. T-2758: MIDCPNIFTY weeklies
+    a session before that file is LOT_NOT_KNOWN, one without bars FO_MEMBER_NO_BARS. T-3607: current members use the
+    same dated lots; today''s lot (CURRENT_CATALOGUE) only before 8 Jul 2024, where no machine-readable dated source
+    exists. T-2758: MIDCPNIFTY weeklies
     from its 24 Jan 2022 launch (NSE/FAOP/50968, NSE/FAOP/54335).'
   evidence:
   - url: https://archives.nseindia.com/content/circulars/FAOP64506.pdf
@@ -6979,6 +7181,9 @@ settings:
     trades: 1191
     model_gain_rs_per_trade: 180
     ci95_rs_per_trade: [94, 261]
+    by_row:
+      STAGED_BREAKOUT|CE: {model_gain_rs_per_trade: 262, ci95_rs_per_trade: [119, 462], trades: 180, sessions: 12, basis: MEASURED}
+      INTRADAY_BREAKDOWN|PE: {model_gain_rs_per_trade: 217, ci95_rs_per_trade: [-31, 466], trades: 163, sessions: 23, basis: MEASURED}
   label: Modelled option prices benchmark
   meaning: 'T-2997: how much kinder the modelled (Black-Scholes) option prices were than the recorded Kite prices on the same 1,191 trades (6 Nov 2026 benchmark, T-2647): +Rs 180 a trade (likely +94 to +261). Every backtest figure from modelled option prices is shown as an upper bound with this figure (Backtest page rows, certification list, Desk past results and stage line). T-3009 (owner decision 6 Nov 2026 05:30 IST): model_gain_rs_per_trade is also THE haircut of the idea-type proof rule (card readiness): a backtest on modelled option prices supports a type only when its net per trade after costs stays positive after this many rupees are taken off every modelled trade; recorded-price trades are not cut; an unreadable figure fails closed. No backtest gate or certification reads it; a modelled figure is never certified.'
   unit: block
@@ -6989,7 +7194,7 @@ settings:
   enforcement_evidence: 'ideas/ideas/type_lifecycle.py _haircut (from each MODELLED row''s upper_bound.benchmark, backtest/model_bound.py; T-3365 row_haircut here: an optional by_row FAMILY|SIDE block from backtest.tools.haircut_split; a MEASURED row above the pooled figure is cut by its own, a THIN, missing or lower row keeps the pooled one) -> ideas/ideas/card_readiness.py type_proof'
   decided_by: ARCHITECT
   how_to_change: 'Replace the figures when the benchmark (backtest.tools.iv_benchmark) is run again: ask your developer or assistant.'
-  note: 'UNCALIBRATED, not VALIDATED_BY_FIT: the 6 Nov benchmark (local-data/reviews/2026-11-06-option-pricing-benchmark.txt, 1,191 REAL_OPTION trades 28 Sep-4 Nov 2026, session-bootstrap interval Rs +94 .. +261) is a measurement with its method written before the numbers, but it has no committed pre-registration file and no holdout_spent.jsonl row, so it does not meet the fit evidence. One pooled figure: the per-group bias differs (index Rs +375, STAGED_BREAKOUT Rs +251, INTRADAY_BREAKOUT Rs +59 a trade).'
+  note: 'UNCALIBRATED, not VALIDATED_BY_FIT: the 6 Nov benchmark (local-data/reviews/2026-11-06-option-pricing-benchmark.txt, 1,191 REAL_OPTION trades 28 Sep-4 Nov 2026, session-bootstrap interval Rs +94 .. +261) is a measurement with its method written before the numbers, but it has no committed pre-registration file and no holdout_spent.jsonl row, so it does not meet the fit evidence. One pooled figure: the per-group bias differs (index Rs +375, STAGED_BREAKOUT Rs +251, INTRADAY_BREAKOUT Rs +59 a trade). T-3365 (15 Nov 2026): backtest.tools.haircut_split on read-only copies (9/12/13 Nov after-close volume copies + the live replay volume, deduplicated), sessions 28 Sep - 4 Nov 2026 only (no T-3011/T-3017 holdout session), 822 REAL_OPTION trades, 25 sessions, none skipped (local-data/reviews/2026-11-15-haircut-split.json): pooled +147 (69 .. 223), so the pooled 180 stays (never lowered). by_row holds only rows with >= 100 trades, >= 10 sessions and a gap above 180: STAGED_BREAKOUT|CE +262 (119 .. 462; 180 trades, 12 sessions), INTRADAY_BREAKDOWN|PE +217 (-31 .. 466; 163 trades, 23 sessions). Every other row keeps the pooled 180, labelled POOLED_UNCALIBRATED (INTRADAY_BREAKOUT|CE 238 trades +157 is lower; INTRADAY_44EMA_PULLBACK CE 93 / PE 68, STAGED_BREAKDOWN|PE 74 and the trial index rows are THIN). Still in-sample, so UNCALIBRATED until the T-3017 pre-registered fit.'
 - id: backtest.research_holdout_from
   group: ops
   source:
@@ -7280,6 +7485,7 @@ settings:
     data:
       events:
       - CAPTURE_LOSS
+      - BACKUP_DRIVE_MISSING
     held:
       categories:
       - PERSONAL_TRADE
@@ -7467,6 +7673,7 @@ settings:
       TARGET_APPROACHING: 1800
       LIQUIDITY_WORSENED: 1800
       CAPTURE_LOSS: 259200
+      BACKUP_DRIVE_MISSING: 259200
     cooldown_seconds:
       default: 300
       by_kind:
@@ -7502,12 +7709,20 @@ settings:
       - IDEA
       - NEW_IDEA
       - ACTIVATED
+      - PULLBACK_READ
+      - PULLBACK_HOLDING
+      - PULLBACK_FAILING
+      - PULLBACK_UNCLEAR
       TRAILING_STOP_HIT:
       - STOP_NEAR
       - STOP_APPROACHING
       - IDEA
       - NEW_IDEA
       - ACTIVATED
+      - PULLBACK_READ
+      - PULLBACK_HOLDING
+      - PULLBACK_FAILING
+      - PULLBACK_UNCLEAR
       PLAN_EXIT_REACHED:
       - PLAN_EXIT_NEAR
       TARGET_HIT:
@@ -7625,7 +7840,7 @@ settings:
       low_cost: 4
       shown_last: -8
   label: How loudly new ideas arrive
-  meaning: 'T-3092 (owner 6 Nov 2026). Every idea always has its row in the alert box and on the Desk. In each window the highest-ranked rings_per_window ideas ring one by one; the rest share one notice that names the count and direction, with one sound. A Ready, verified idea always rings on its own. T-3153: next, an option whose class has a measured half-spread (friction table) at or under low_cost_half_spread_pct, so the order follows the cost of trading it, never a list of names. Nothing is blocked or dropped by count.'
+  meaning: 'T-3092 (owner 6 Nov 2026). Every idea always has its row in the alert box and in Ideas. In each window the highest-ranked rings_per_window ideas ring one by one; the rest share one notice that names the count and direction, with one sound. A Ready, verified idea always rings on its own. T-3153: next, an option whose class has a measured half-spread (friction table) at or under low_cost_half_spread_pct, so the order follows the cost of trading it, never a list of names. Nothing is blocked or dropped by count.'
   unit: block
   range: 'window_seconds > 0; rings_per_window >= 0; shown_last_from HH:MM or a session anchor; low_cost_half_spread_pct > 0; rank_weights numbers'
   risk_class: DISPLAY
@@ -7652,7 +7867,7 @@ settings:
       min_sessions: 20
       min_t: 3.0
   label: Paper priority list (setups that work on paper)
-  meaning: 'Owner 12 Nov 2026. The one rule that puts an idea family or My strategy setup on the priority list, re-scored every night by the lane_scorecard job (backtest/research/priority.py) over its paper trades priced on a recorded quote, each replayed under the stress execution model. Listed (small edge) when ALL hold: at least min_trades trades judged under stress over min_sessions sessions, the stress replay covers min_stress_coverage of its trades, paper net and stress net above zero, both halves of its sessions above zero under stress, and its worst stress day loses at most max_worst_day_share of its stress net; proven also needs the proven block. A listed setup''s alerts rank first on the Desk, carry "Priority: ... on paper" with the evidence, and always ring (idea_flow rank_weights.priority). The list counts for valid_sessions sessions after the night it was built.'
+  meaning: 'Owner 12 Nov 2026. The one rule that puts an idea family or My strategy setup on the priority list, re-scored every night by the lane_scorecard job (backtest/research/priority.py) over its paper trades priced on a recorded quote, each replayed under the stress execution model. Listed (small edge) when ALL hold: at least min_trades trades judged under stress over min_sessions sessions, the stress replay covers min_stress_coverage of its trades, paper net and stress net above zero, both halves of its sessions above zero under stress, and its worst stress day loses at most max_worst_day_share of its stress net; proven also needs the proven block. A listed setup''s alerts rank first in Ideas, carry "Priority: ... on paper" with the evidence, and always ring (idea_flow rank_weights.priority). The list counts for valid_sessions sessions after the night it was built.'
   unit: block
   range: 'counts >= 1; min_stress_coverage 0-1; max_worst_day_share 0-1; proven.min_t > 0'
   risk_class: DISPLAY
@@ -8114,7 +8329,7 @@ settings:
         T1: {name: Transition policy, engine: policy, enabled: false, maturity: experimental, version: 1,
              allow: {bullish_transition: [B3, R3], bearish_transition: [S3, R3]}, uncertain: block}
   label: Options alert lane checks and qualification
-  meaning: 'The options alert lane (owner 8 Nov 2026). It watches the evening list''s picks, NIFTY and BANKNIFTY (both sides at the previous session''s high and low) and the live My strategies. A list or index row fires on its first pick_candle_minutes close beyond its level, anchored on the session''s real open. Four checks and nothing else before an alert: (a) a live bid and ask at most quote_max_age_s old (a failed read is tried again on the next close while the candle is at most max_retry_closes 1-minute closes old, then it ends Not alerted), (b) half the bid-ask spread at most max_half_spread_pct % of the middle, (c) open interest at least min_oi_lots lots and (T-3558) the day''s traded volume at least min_volume_lots lots (a quote without volume is final), then (T-3514) the best bid and the best ask quantity each at least order_lots x the contract''s lot size (no best-level quantity in the quote is a failed read, tried again; too little is final), (d) at least min_minutes_left minutes to the F&O close. A failed check is shown on the Desk as Not alerted, with the quote. The alert is due target_delay_s after the candle close; above hard_delay_s a warning is logged. Qualification (T-3291, owner 10 Nov 2026: Before its quote is read, each options-lane trigger is scored on its underlying''s closed 15-minute candles at the trigger close (no look-ahead): ADX at least adx_min with the DI on its side, a breakout beyond the previous day''s high or low or the opening range, the fast average over the slow on its side, NIFTY moving its way since the open (and, when listed, Supertrend, Fisher, a Proven or Small edge grade). It alerts only when at least min_agree of the listed components agree and every required one does; otherwise it is logged Not alerted with each reason (no Desk row). A close records its best score first. Optional count limits max_alerts_per_close and max_alerts_per_session are absent (owner 10 Nov 2026: the list is short because only the strongest pass, not by a count); min_di_gap (optional) asks the DI lead to exceed it. Alerts on the owner''s own positions are not part of this lane and never limited.) scanner_feed (owner 12 Nov 2026, experimental, false by default): true lets a stock on the scanner''s Next up shortlist reach the lane as a watch-list row when its candle closes beyond its level; false keeps the baseline exactly as before.'
+  meaning: 'The options alert lane (owner 8 Nov 2026). It watches the evening list''s picks, NIFTY and BANKNIFTY (both sides at the previous session''s high and low) and the live My strategies. A list or index row fires on its first pick_candle_minutes close beyond its level, anchored on the session''s real open. Four checks and nothing else before an alert: (a) a live bid and ask at most quote_max_age_s old (a failed read is tried again on the next close while the candle is at most max_retry_closes 1-minute closes old, then it ends Not alerted), (b) half the bid-ask spread at most max_half_spread_pct % of the middle, (c) open interest at least min_oi_lots lots and (T-3558) the day''s traded volume at least min_volume_lots lots (a quote without volume is final), then (T-3514) the best bid and the best ask quantity each at least order_lots x the contract''s lot size (no best-level quantity in the quote is a failed read, tried again; too little is final), (d) at least min_minutes_left minutes to the F&O close. A failed check is shown in Ideas as Not alerted, with the quote. The alert is due target_delay_s after the candle close; above hard_delay_s a warning is logged. Qualification (T-3291, owner 10 Nov 2026: Before its quote is read, each options-lane trigger is scored on its underlying''s closed 15-minute candles at the trigger close (no look-ahead): ADX at least adx_min with the DI on its side, a breakout beyond the previous day''s high or low or the opening range, the fast average over the slow on its side, NIFTY moving its way since the open (and, when listed, Supertrend, Fisher, a Proven or Small edge grade). It alerts only when at least min_agree of the listed components agree and every required one does; otherwise it is logged Not alerted with each reason (no Desk row). A close records its best score first. Optional count limits max_alerts_per_close and max_alerts_per_session are absent (owner 10 Nov 2026: the list is short because only the strongest pass, not by a count); min_di_gap (optional) asks the DI lead to exceed it. Alerts on the owner''s own positions are not part of this lane and never limited.) scanner_feed (owner 12 Nov 2026, experimental, false by default): true lets a stock on the scanner''s Next up shortlist reach the lane as a watch-list row when its candle closes beyond its level; false keeps the baseline exactly as before.'
   unit: block
   range: 'pick_candle_minutes 1-60; max_retry_closes 1-10; quote_max_age_s 1-120; max_half_spread_pct 0.05-10 and 2 x it at most risk.yaml option_quality.max_bid_ask_spread_percent; min_oi_lots 0-100000 and at least risk.yaml option_quality.min_option_oi; min_volume_lots 0-100000 and at least risk.yaml option_quality.min_option_volume; order_lots a whole number 1-100; min_minutes_left 0-120; delays 1-120 s; qualification: components and required from adx supertrend breakout ema fisher edge market; min_agree 0 to the number listed; adx_min 0-100; periods 2-50; max_alerts_per_session 1-1000; max_alerts_per_close 1-1000; regime_bars 50-2000 closed 5-minute bars; scanner_feed true or false'
   risk_class: TRADING_RULE
@@ -8122,7 +8337,7 @@ settings:
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change.'
-  note: 'House values chosen by the owner on 8 Nov 2026; no primary source and no replay calibration yet. T-3514 (14 Nov 2026, UNCALIBRATED): max_half_spread_pct 1.5 -> 1.0 so the lane''s full spread (2 x half) equals the approval''s max_bid_ask_spread_percent 2.0: the Desk shows a lane row Ready to take only on the approval''s OK quote (desk_action._lane_live), so a lane alert between 2 % and 3 % full spread was sent but could never be taken; order_lots 1 = the size every lane alert is priced at (execution cost per lot, scenarios risk.lots 1), no measured fill sizes yet. T-3558 (14 Nov 2026, UNCALIBRATED): min_oi_lots 100 -> 250 and min_volume_lots 100 (new) = the approval''s risk.yaml option_quality min_option_oi 250 and min_option_volume 100 (both lots; a quote with no volume is never OK there), for the same reason: a lane alert the approval refuses could never be taken. Qualification: Tuned in-sample on two replayed sessions only (23 and 26 Oct 2026, backtest.sandbox.lane_check + lane_outcome, the same inputs before and after): a small sample, not a calibration; the values stay UNCALIBRATED until a wider replay proves them.'
+  note: 'House values chosen by the owner on 8 Nov 2026; no primary source and no replay calibration yet. T-3514 (14 Nov 2026, UNCALIBRATED): max_half_spread_pct 1.5 -> 1.0 so the lane''s full spread (2 x half) equals the approval''s max_bid_ask_spread_percent 2.0: Ideas shows a lane row Ready to take only on the approval''s OK quote (desk_action._lane_live), so a lane alert between 2 % and 3 % full spread was sent but could never be taken; order_lots 1 = the size every lane alert is priced at (execution cost per lot, scenarios risk.lots 1), no measured fill sizes yet. T-3558 (14 Nov 2026, UNCALIBRATED): min_oi_lots 100 -> 250 and min_volume_lots 100 (new) = the approval''s risk.yaml option_quality min_option_oi 250 and min_option_volume 100 (both lots; a quote with no volume is never OK there), for the same reason: a lane alert the approval refuses could never be taken. Qualification: Tuned in-sample on two replayed sessions only (23 and 26 Oct 2026, backtest.sandbox.lane_check + lane_outcome, the same inputs before and after): a small sample, not a calibration; the values stay UNCALIBRATED until a wider replay proves them.'
 - id: rules.option_lane_regime
   group: rules
   source:
@@ -8256,7 +8471,6 @@ settings:
     mode: advisory
     applies_to:
     - EQUITY
-    allow_override: true
     min_trades: 200
     min_sessions: 40
     min_t_stat: 3
@@ -8287,7 +8501,7 @@ settings:
   status: NOT_APPLICABLE
   note: 'T-1023 (6 Nov 2026): design or operations value: statistical evidence bars and the owner''s drawdown tolerance; the t-statistic floor of 3 follows Harvey, Liu and Zhu 2016, https://doi.org/10.1093/rfs/hhv059; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
   enforcement: ADVISORY
-  enforcement_evidence: 'Thresholds of the backtest gate verdict, which is shown on every card; in mode advisory (T-2261, owner 29 Oct 2026) they hold nothing and never keep a card out of Ready to take (the verdict is an advisory line); in mode enforce_negative (T-1357) only a negative expectancy after costs held an entry.'
+  enforcement_evidence: 'Thresholds of the backtest gate verdict, which is shown on every card; in mode advisory (T-2261, owner 29 Oct 2026) they hold nothing and never keep a card out of Ready to take (the verdict is an advisory line). The holding modes (enforce, enforce_negative) are deleted (D-013, T-3591).'
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: engine.rules_all
@@ -8769,6 +8983,8 @@ settings:
     - effective_from: '2026-12-07'
       basis: INDEX_FROM_CONSTITUENT_VWAP_LAST_30_MIN_CTS
     BSE:
+    - effective_from: '2024-12-30'
+      basis: INDEX_CLOSE
     - effective_from: '2026-12-07'
       basis: INDEX_FROM_CONSTITUENT_VWAP_LAST_30_MIN_CTS
   label: NSE / BSE index derivative final settlement price
@@ -8793,8 +9009,11 @@ settings:
   - url: https://www.bseindia.com/downloads/UploadDocs/Notices/20261030-51/20261030-51.pdf
     title: 'BSE Clearing notice 20261030-51 (30 Oct 2026), Updated SOP for Settlement Price Computation in view of CAS (joint SOP of the exchanges and clearing corporations, Annexure A sec. 2.2.2): the final settlement price of index derivatives is the price the stock exchange provides for the index (BSE row from 7 Dec 2026 rests on SEBI para 4.9.1, addressed to all recognised stock exchanges)'
     retrieved: '2026-11-14'
+  - url: https://www.sebi.gov.in/sebi_data/commondocs/dec-2024/RE_Chapter%205%20-%20Exchange%20Traded%20Derivatives%20FINAL_1_p.pdf
+    title: 'SEBI Master Circular for Stock Exchanges and Clearing Corporations SEBI/HO/MRD-PoD2/CIR/P/2024/00181 (30 Dec 2024, to all recognised stock exchanges and clearing corporations, in force from its issue; cover https://www.sebi.gov.in/sebi_data/attachdocs/jan-2025/1736760771912.pdf), Chapter 5 Exchange Traded Derivatives cl. 1.1.9: the settlement price shall be the closing price of the underlying index on the day of expiry, based on the last half an hour VWAP of its constituents; cl. 2.1.9: index options the same (BSE row INDEX_CLOSE from 30 Dec 2024, T-3467)'
+    retrieved: '2026-11-14'
   how_to_change: 'Only from a new SEBI or NSE Clearing circular: add a dated row (effective_from, basis) with its source; never edit a past row.'
-  note: 'T-3550 (14 Nov 2026). Also read 14 Nov 2026 (NSE Clearing''s own site, nseclearing.in, not on the citation allow-list): the page Clearing & Settlement > Equity Derivatives > Settlement Price (updated 7 May 2024) gives the final settlement price of index futures and options as the close price of the relevant underlying index in the Exchange on the last trading day, and of stock futures and options as the last 30 minutes VWAP of the underlying across Exchanges. The 2020 wording (VWAP of the underlying index) and the 2024 wording (close price of the underlying index) are read as the same value: the index computed from its constituents'' closing prices. BSE index derivatives (SENSEX, BANKEX): a row only from 7 Dec 2026 (T-3555, SEBI para 4.9.1); before it UNKNOWN. Exercise charges: STT on an exercised option is costs.yaml stt.exercised_pct_of_intrinsic (NSE/FATAX/73524, 0.15 % of intrinsic from 1 Apr 2026).'
+  note: 'T-3550 (14 Nov 2026). Also read 14 Nov 2026 (NSE Clearing''s own site, nseclearing.in, not on the citation allow-list): the page Clearing & Settlement > Equity Derivatives > Settlement Price (updated 7 May 2024) gives the final settlement price of index futures and options as the close price of the relevant underlying index in the Exchange on the last trading day, and of stock futures and options as the last 30 minutes VWAP of the underlying across Exchanges. The 2020 wording (VWAP of the underlying index) and the 2024 wording (close price of the underlying index) are read as the same value: the index computed from its constituents'' closing prices. BSE index derivatives (SENSEX, BANKEX, SENSEX50): INDEX_CLOSE from 30 Dec 2024 (T-3467, SEBI master circular ch. 5 cl. 1.1.9 / 2.1.9, addressed to all recognised exchanges; bseindia.com refused automated reads, so no BSE notice was read for this era), the constituent VWAP from 7 Dec 2026 (T-3555, SEBI para 4.9.1); before 30 Dec 2024 UNKNOWN. Exercise charges: STT on an exercised option is costs.yaml stt.exercised_pct_of_intrinsic (NSE/FATAX/73524, 0.15 % of intrinsic from 1 Apr 2026).'
 - id: rules.equity_tenure
   group: rules
   source:
@@ -8961,71 +9180,82 @@ settings:
   - date: '2026-12-04'
     kind: RBI_POLICY
     label: RBI MPC policy decision (meeting 2-4 Dec 2026)
+    release: IN_RBI_MPC
     symbols: []
     source: https://www.rbi.org.in/scripts/BS_PressReleaseDisplay.aspx?prid=62422
     retrieved: '2026-11-04'
   - date: '2027-02-05'
     kind: RBI_POLICY
     label: RBI MPC policy decision (meeting 3-5 Feb 2027)
+    release: IN_RBI_MPC
     symbols: []
     source: https://www.rbi.org.in/scripts/BS_PressReleaseDisplay.aspx?prid=62422
     retrieved: '2026-11-04'
   - date: '2026-11-12'
     kind: OTHER
     label: India CPI inflation release (MoSPI, planned date)
+    release: IN_CPI
     symbols: []
     source: https://www.mospi.gov.in/uploads/documents/releaseCalender/1779709510470-ADVANCE%20RELEASE%20CALENDAR%202026-27%20Updated%2025.05.2026.pdf
     retrieved: '2026-11-04'
   - date: '2026-11-30'
     kind: OTHER
     label: India GDP Q2 FY2026-27 estimates (MoSPI, planned date)
+    release: IN_GDP
     symbols: []
     source: https://www.mospi.gov.in/uploads/documents/releaseCalender/1779709510470-ADVANCE%20RELEASE%20CALENDAR%202026-27%20Updated%2025.05.2026.pdf
     retrieved: '2026-11-04'
   - date: '2026-12-12'
     kind: OTHER
     label: India CPI inflation release (MoSPI, planned date; moves to the next working day if a holiday)
+    release: IN_CPI
     symbols: []
     source: https://www.mospi.gov.in/uploads/documents/releaseCalender/1779709510470-ADVANCE%20RELEASE%20CALENDAR%202026-27%20Updated%2025.05.2026.pdf
     retrieved: '2026-11-04'
   - date: '2027-01-07'
     kind: OTHER
     label: India GDP first advance estimates FY2026-27 (MoSPI, planned date)
+    release: IN_GDP
     symbols: []
     source: https://www.mospi.gov.in/uploads/documents/releaseCalender/1779709510470-ADVANCE%20RELEASE%20CALENDAR%202026-27%20Updated%2025.05.2026.pdf
     retrieved: '2026-11-04'
   - date: '2027-01-12'
     kind: OTHER
     label: India CPI inflation release (MoSPI, planned date)
+    release: IN_CPI
     symbols: []
     source: https://www.mospi.gov.in/uploads/documents/releaseCalender/1779709510470-ADVANCE%20RELEASE%20CALENDAR%202026-27%20Updated%2025.05.2026.pdf
     retrieved: '2026-11-04'
   - date: '2027-02-12'
     kind: OTHER
     label: India CPI inflation release (MoSPI, planned date)
+    release: IN_CPI
     symbols: []
     source: https://www.mospi.gov.in/uploads/documents/releaseCalender/1779709510470-ADVANCE%20RELEASE%20CALENDAR%202026-27%20Updated%2025.05.2026.pdf
     retrieved: '2026-11-04'
   - date: '2027-02-26'
     kind: OTHER
     label: India GDP Q3 FY2026-27 and second advance estimates (MoSPI, planned date)
+    release: IN_GDP
     symbols: []
     source: https://www.mospi.gov.in/uploads/documents/releaseCalender/1779709510470-ADVANCE%20RELEASE%20CALENDAR%202026-27%20Updated%2025.05.2026.pdf
     retrieved: '2026-11-04'
   - date: '2026-12-09'
     kind: OTHER
     label: US FOMC rate decision (meeting 8-9 Dec 2026, announced after the Indian close)
+    release: US_FOMC
     symbols: []
     source: https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
     retrieved: '2026-11-04'
   - date: '2027-01-27'
     kind: OTHER
     label: US FOMC rate decision (meeting 26-27 Jan 2027, tentative; announced after the Indian close)
+    release: US_FOMC
     symbols: []
     source: https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
     retrieved: '2026-11-04'
   label: 'Event calendar (RBI policy, Budget, results)'
-  meaning: Dated events the option guide flags as EVENT_IN_WINDOW and the Dashboard Events card shows. Entries only from an official page with its URL and retrieved date (T-483 RBI MPC 2026-27; T-2684, 4 Nov 2026, MoSPI release calendar and US FOMC calendar). Annotates, never blocks.
+  meaning: Dated events the option guide flags as EVENT_IN_WINDOW and the Home Events card shows. Entries only from an official page with its URL and retrieved date (T-483 RBI MPC 2026-27; T-2684, 4 Nov 2026, MoSPI release calendar and US FOMC calendar). Annotates, never blocks.
   unit: list
   range: date, kind, label, symbols, source, retrieved (verified optional) per entry
   risk_class: DISPLAY
@@ -9354,7 +9584,7 @@ settings:
   default:
     clear_margin: 0.05
   label: 'Approaching alerts: clear buffer'
-  meaning: 'An open Stop or Target approaching alert on the Desk clears only when the price has moved back this share of
+  meaning: 'An open Stop or Target approaching alert in Ideas clears only when the price has moved back this share of
     the distance beyond its line (stop 0.25 clears above 0.30, target 0.15 above 0.20), so a price sitting on the line
     raises it once instead of firing and clearing every minute.'
   unit: fraction of the entry-to-level distance
@@ -9903,6 +10133,28 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'A house grid (the outside review asked for +-1/2/3 %, IV up/down, a day of decay and a gap); no exchange source sets stress sizes.'
+- id: rules.strategy_event_risk
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/strategy_math.yaml
+    path: event_risk
+  default:
+    scenario_gap_pct: 1.5
+    min_sample: 4
+    history_days: 730
+    max_lines: 4
+  label: Strategy event risk scenarios
+  meaning: 'T-3611 step 6. The event risk lines of a multi-leg strategy (shared.contracts.event_risk): a scheduled event before expiry gets the modelled change for a gap of the median size measured on past same-type events (at least min_sample of them, from the stored day bars of the last history_days) or else scenario_gap_pct, up and down; max_lines lines per kind. Information only: never a gate.'
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Read by core/shared/contracts/event_risk.py context through strategy_math.load_config; lines shown beside the strategy, nothing is gated.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'A house gap size; no exchange source sets a scenario size. Replaced by the measured median once enough past events are measured.'
 - id: rules.multileg_research_unit
   group: rules
   source:
@@ -10058,11 +10310,39 @@ settings:
   risk_class: TRADING_RULE
   status: UNCALIBRATED
   enforcement: ADVISORY
-  enforcement_evidence: 'Read by core/backtest/core/multileg.py; research only, nothing is gated or alerted.'
+  enforcement_evidence: 'Read by core/backtest/core/multileg.py (research) and core/ideas/ideas/strategy_ideas/live.py (T-3612: the Desk Strategy ideas choose their strikes with the same rules through shared/contracts/strike_rules.py; INFO alerts labelled NOT CERTIFIED, never takeable, nothing is gated).'
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'House research choices fixed before any result was read (backtest/studies/t3529_multileg_preregistration.json); no exchange source sets them.'
+- id: rules.strategy_ideas
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/strategy_ideas.yaml
+    path: proposer
+  default:
+    enabled: true
+    underlyings: [NIFTY, BANKNIFTY, SENSEX]
+    every_minutes: 15
+    min_days_to_expiry: 4
+    templates: [IRON_CONDOR, LONG_STRADDLE, BULL_CALL_DEBIT, BEAR_PUT_DEBIT, BULL_PUT_CREDIT, BEAR_CALL_CREDIT]
+    lots: 1
+    max_loss_share_of_room: 1.0
+  label: Strategy ideas in Ideas
+  meaning: 'T-3612 (owner 14 Nov 2026). Ready multi-leg setups proposed on the live index option chains at the bar closes on the every_minutes grid: which underlyings, which research templates (neutral ones always, directional ones on the NIFTY trend side), the nearest expiry at least min_days_to_expiry days away, lots per leg, and the advisory fits-budget share of today''s Room. Posted as INFO "Strategy idea" alerts labelled NOT CERTIFIED; never takeable, never an order.'
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Read by core/ideas/ideas/strategy_ideas/live.py; INFO alerts and Desk labels only (D-006, D-013): nothing is gated, sized or ordered.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'House choices; no exchange source sets them.'
 ignored:
+- file: core/config/strategy_ideas.yaml
+  pattern: schema_version
+  reason: The file's format number; not a setting.
 - file: core/config/multileg_research.yaml
   pattern: schema_version
   reason: The file's format number; not a setting.
@@ -10363,7 +10643,7 @@ code_constants:
   # fails the guard), status and meaning; VALIDATED needs primary-source evidence. OPERATIONS / PROTOCOL / MATH /
   # DISPLAY: a reason. Effective values are still read from the code; nothing reads a value from here.
   # GUARD: ideas/tests/test_settings_registry.py (settings_overview.code_constant_problems).
-  scope: ["core/ideas", "core/trades", "core/market_data", "core/collector", "core/strategy_lab", "core/backtest/core", "core/backtest/sandbox", "core/backtest/kite_session.py", "core/shared/contracts/option_facts.py", "core/shared/contracts/strategy_math.py", "core/shared/contracts/kite_api_catalogue.py", "core/shared/contracts/nifty_day.py", "core/shared/contracts/slot_volume.py", "core/shared/contracts/forward_events.py", "core/broker/src/services/signal_params.py", "core/broker/src/services/news_reader.py"]   # T-3552: the forward event calendar; T-3503: slot_volume moved here from core/ideas; T-3210: the news page keeper; T-2145: option facts moved here; T-2455: the server scan parameters; T-2594: the trades and market-data services
+  scope: ["core/ideas", "core/trades", "core/market_data", "core/collector", "core/strategy_lab", "core/backtest/core", "core/backtest/sandbox", "core/backtest/kite_session.py", "core/shared/contracts/option_facts.py", "core/shared/contracts/strategy_math.py", "core/shared/contracts/kite_api_catalogue.py", "core/shared/contracts/nifty_day.py", "core/shared/contracts/slot_volume.py", "core/shared/contracts/forward_events.py", "core/shared/contracts/daily_context.py", "core/broker/src/services/signal_params.py", "core/broker/src/services/news_reader.py"]   # T-3023: DailyContext moved here from core/ideas; T-3552: the forward event calendar; T-3503: slot_volume moved here from core/ideas; T-3210: the news page keeper; T-2145: option facts moved here; T-2455: the server scan parameters; T-2594: the trades and market-data services
   constants:
   - {file: core/ideas/alerts/lifecycle.py, class: OPERATIONS, names: ["_RANGES"],
      reason: "T-3549: the validation bounds of the alerts.yaml lifecycle block (row alerts.lifecycle: confirm_passes 1-10, confirm_seconds 0-300); a value outside them uses the committed values. Alert bookkeeping, no trading value"}
@@ -10383,10 +10663,12 @@ code_constants:
      meaning: "T-3423: bars each side whose median basis must show the same shift before a step counts as a split / bonus (a split persists, a one-day spike reverts); a research heuristic"}
   - {file: core/backtest/core/continuous.py, name: HOLE_MIN_SESSIONS, class: TRADING_VALUE, value: 15, status: UNCALIBRATED,
      meaning: "T-3423 / T-3424: missing cash sessions in a row that mark an F&O exit and re-entry in a continuous futures series (shorter than one monthly contract's life); the series is split there, no rule bridges it"}
+  - {file: core/backtest/core/continuous.py, name: MATCH_PCT, class: TRADING_VALUE, value: 0.25, status: UNCALIBRATED,
+     meaning: "T-3411: Kite's continuous futures close (at its own adjustment factor) within this % of a dated NSE contract's close means Kite held that contract that session (15 Nov 2026 copy: the index closes matched NSE's exactly, stocks a median 0.003 % off); a research heuristic"}
   - {file: core/broker/src/services/news_reader.py, class: OPERATIONS, names: ["AIAD_RETRY_SECONDS", "DEFAULT_WINDOW_HOURS", "KEEPER_TICK_SECONDS", "LONG_WINDOW_TIMEOUT_SECONDS", "MAX_PAGE", "PAGE_FRESH_SECONDS", "PAGE_KEEP_READ_WITHIN_SECONDS", "PAGE_KEEP_SECONDS", "PAGE_STALE_SECONDS"],
      reason: "T-3210: the AI news read's timeouts, page size, kept-page windows and its keeper's pacing: plumbing with no trading value"}
-  - {file: core/broker/src/services/signal_params.py, name: SIGNAL_PARAMS, class: TRADING_VALUE, value: {"breakout_score_threshold": 1.2, "buy_score_threshold": 0.75, "buy_watch_score_threshold": 0.4, "watch_score_threshold": 0.1, "watch_negative_score_threshold": -0.35, "book_profit_watch_score_threshold": -0.75, "sell_score_threshold": -1.2, "actionable_confidence_floor": 0.8, "informational_confidence_floor": 0.72, "actionable_confidence_relax_max": 0.08, "actionable_confidence_tighten_max": 0.04, "breakout_volume_floor": 1.3, "breakout_volume_relax_max": 0.3, "breakout_volume_tighten_max": 0.3, "partial_confidence_margin": 0.04, "partial_volume_margin": 0.2, "rsi_oversold_strong_weight": 0.3, "rsi_oversold_weight": 0.15, "rsi_neutral_weight": 0.05, "rsi_overbought_weight": 0.2, "rsi_overbought_strong_weight": 0.3, "macd_positive_weight": 0.3, "sma200_trend_weight": 0.25, "sma50_trend_weight": 0.2, "sma20_trend_weight": 0.15, "bollinger_extreme_weight": 0.2, "support_proximity_weight": 0.2, "resistance_proximity_weight": 0.2, "breakout_confirmation_weight": 0.65, "breakout_confirmation_volume_ratio": 1.5, "breakout_confirmation_pct_change": 2.5, "entry_adverse_day_watch_pct": -2.0, "entry_adverse_day_block_pct": -5.0, "entry_risk_reward_watch_floor": 1.5, "entry_risk_reward_block_floor": 1.0, "entry_resistance_gap_watch_pct": 2.0, "entry_resistance_gap_block_pct": 1.0, "entry_day_chase_watch_pct": 6.0, "entry_day_chase_block_pct": 9.0, "entry_rsi_watch_threshold": 75.0, "entry_rsi_block_threshold": 80.0, "entry_exceptional_volume_ratio": 3.0, "entry_exceptional_breakout_quality_floor": 0.8, "confidence_penalty_rsi_watch_threshold": 75.0, "confidence_penalty_rsi_block_threshold": 85.0, "confidence_penalty_day_move_watch_pct": 8.0, "confidence_penalty_day_move_block_pct": 15.0, "confidence_penalty_support_distance_watch_pct": 8.0, "confidence_penalty_support_distance_block_pct": 12.0, "confidence_penalty_near_52w_high_pct": 1.5, "confidence_penalty_rsi_watch": 0.06, "confidence_penalty_rsi_block": 0.12, "confidence_penalty_day_move_watch": 0.06, "confidence_penalty_day_move_block": 0.12, "confidence_penalty_support_distance_watch": 0.05, "confidence_penalty_support_distance_block": 0.1, "confidence_penalty_near_52w_high": 0.05, "confidence_penalty_exceptional_relief_factor": 0.5, "breakout_close_buffer_pct": 0.15, "breakout_close_near_high_pct": 1.5, "breakout_quality_confidence_floor": 0.76, "breakout_market_breadth_floor": 0.48, "breakout_sector_strength_floor": 0.5, "indicator_single_cap": 0.35}, status: UNCALIBRATED,
-     meaning: "T-2455 (owner 30 Oct 2026): the server technical-scan score weights, entry-gate limits and alert confidence floors (market_data_service, ticker_intelligence_service). Frozen at the last calibrated state (the code defaults; the live parameter store held no saved profile) when the old signal calibration stack was retired; no primary source, never backtest certified, so UNCALIBRATED and advisory scan context only"}
+  - {file: core/broker/src/services/signal_params.py, name: SIGNAL_PARAMS, class: TRADING_VALUE, value: {"breakout_score_threshold": 1.2, "buy_score_threshold": 0.75, "buy_watch_score_threshold": 0.4, "watch_score_threshold": 0.1, "watch_negative_score_threshold": -0.35, "book_profit_watch_score_threshold": -0.75, "sell_score_threshold": -1.2, "rsi_oversold_strong_weight": 0.3, "rsi_oversold_weight": 0.15, "rsi_neutral_weight": 0.05, "rsi_overbought_weight": 0.2, "rsi_overbought_strong_weight": 0.3, "macd_positive_weight": 0.3, "sma200_trend_weight": 0.25, "sma50_trend_weight": 0.2, "sma20_trend_weight": 0.15, "bollinger_extreme_weight": 0.2, "support_proximity_weight": 0.2, "resistance_proximity_weight": 0.2, "breakout_confirmation_weight": 0.65, "breakout_confirmation_volume_ratio": 1.5, "breakout_confirmation_pct_change": 2.5, "entry_adverse_day_watch_pct": -2.0, "entry_adverse_day_block_pct": -5.0, "entry_risk_reward_watch_floor": 1.5, "entry_risk_reward_block_floor": 1.0, "entry_resistance_gap_watch_pct": 2.0, "entry_resistance_gap_block_pct": 1.0, "entry_day_chase_watch_pct": 6.0, "entry_day_chase_block_pct": 9.0, "entry_rsi_watch_threshold": 75.0, "entry_rsi_block_threshold": 80.0, "entry_exceptional_volume_ratio": 3.0, "entry_exceptional_breakout_quality_floor": 0.8, "confidence_penalty_rsi_watch_threshold": 75.0, "confidence_penalty_rsi_block_threshold": 85.0, "confidence_penalty_day_move_watch_pct": 8.0, "confidence_penalty_day_move_block_pct": 15.0, "confidence_penalty_support_distance_watch_pct": 8.0, "confidence_penalty_support_distance_block_pct": 12.0, "confidence_penalty_near_52w_high_pct": 1.5, "confidence_penalty_rsi_watch": 0.06, "confidence_penalty_rsi_block": 0.12, "confidence_penalty_day_move_watch": 0.06, "confidence_penalty_day_move_block": 0.12, "confidence_penalty_support_distance_watch": 0.05, "confidence_penalty_support_distance_block": 0.1, "confidence_penalty_near_52w_high": 0.05, "confidence_penalty_exceptional_relief_factor": 0.5, "breakout_close_buffer_pct": 0.15, "breakout_close_near_high_pct": 1.5, "breakout_quality_confidence_floor": 0.76, "breakout_market_breadth_floor": 0.48, "breakout_sector_strength_floor": 0.5, "indicator_single_cap": 0.35}, status: UNCALIBRATED,
+     meaning: "T-2455 (owner 30 Oct 2026): the server technical-scan score weights and entry-gate limits (market_data_service; T-3610: the scanner's alert confidence floors are deleted with it). Frozen at the last calibrated state (the code defaults; the live parameter store held no saved profile) when the old signal calibration stack was retired; no primary source, never backtest certified, so UNCALIBRATED and advisory scan context only"}
   - {file: core/ideas/alerts/ops_facts.py, class: DISPLAY, names: ["NAMES_SHOWN", "SPANS_SHOWN"],
      reason: "T-3190: how many symbol names the lost-data alert's one line names before 'and N more' (the count and the full list stay in the alert); T-3342: how many runs of lost minutes its reason line names before 'and N more'; wording only, no trading value"}
   - {file: core/ideas/tomorrow_watchlist.py, class: PROTOCOL, names: ["MORNING_WAIT"],
@@ -10458,12 +10740,12 @@ code_constants:
   - {file: core/ideas/ideas/next_up.py, class: OPERATIONS, names: ["READ_BUDGET_S", "READ_CONCURRENCY", "SEED_CANDLES"],
      reason: "owner 12 Nov 2026: the Next up scanner's read bounds (collector reads in flight, a close's read budget, the earlier candles already held that warm ADX)"}
   - {file: core/ideas/desk_view.py, name: NEXT_UP_SHOWN, class: DISPLAY,
-     reason: "owner 12 Nov 2026: names on the Desk's one Next up line (the rest of the shortlist is in the scanner's view)"}
+     reason: "owner 12 Nov 2026: names in Ideas's one Next up line (the rest of the shortlist is in the scanner's view)"}
   - {file: core/ideas/data_integrity.py, name: OPTION_TICK, class: MARKET_FACT, value: 0.05, status: UNVALIDATED,
      meaning: "NSE index option tick size; a sane two-sided book is at least one tick wide (comment cites Kite quote depth; citation not recorded here)"}
   - {file: core/ideas/family_evidence.py, name: DEFAULT_MIN_N, class: TRADING_VALUE, value: 30, status: UNCALIBRATED,
      meaning: "fewest outcomes before a strategy family's evidence is judged"}
-  - {file: core/ideas/ideas/equity.py, name: LONG_HIGH_SESSIONS, class: TRADING_VALUE, value: 252, status: UNVALIDATED,
+  - {file: core/shared/contracts/daily_context.py, name: LONG_HIGH_SESSIONS, class: TRADING_VALUE, value: 252, status: UNVALIDATED,
      meaning: "sessions in the 52-week high/low window (one NSE year, a convention)"}
   - {file: core/ideas/ban_list.py, name: NEAR_BAN_ALERT_PCT, class: MARKET_FACT, value: 60.0, status: VALIDATED,
      meaning: "T-991: NSE broadcasts an MWPL utilisation alert once a stock's Future Equivalent OI exceeds 60% of its MWPL; the option card's near-ban line starts here (advice only)",
@@ -10611,6 +10893,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/backtest_view.py, class: OPERATIONS, names: ["REGISTER_MAX_AGE_S", "DEFAULT_RETRY"],
      reason: "T-3273: how often the Backtest page's kept register part is rebuilt behind the read (a cache age); T-3545: the fallback copy of config/ideas.yaml backtest_view_retry (row ops.backtest_view_retry), used only when the file is unreadable: plumbing with no trading value"}
+  - {file: core/ideas/alerts/news_context.py, class: OPERATIONS, names: ["FETCH_TIMEOUT_S", "RETRY_SECONDS", "LATER_SECONDS", "MAX_READS_PER_RUN", "MAX_LINKS"],
+     reason: "T-3611 step 5: how long one news context read waits, how often an unanswered or open alert is asked again, reads per background run and links shown: plumbing with no trading value (the news context is information only, never a gate)"}
   - {file: core/ideas/news_in_play.py, class: OPERATIONS, names: ["FETCH_TIMEOUT_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/system_view/prepared.py, class: OPERATIONS, names: ["TICK_S", "BUILD_TIMEOUT_S"],
@@ -10685,7 +10969,7 @@ code_constants:
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
   - {file: core/ideas/http_perf.py, class: OPERATIONS, names: ["DELTA_KEEP", "READ_REVALIDATE_SECONDS", "_ANSWER_MEMO_MAX", "_DELTA_QUERIES_MAX", "_READ_MEMO_MAX"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/ideas/backtest_gate.py, class: PROTOCOL, names: ["DIRECTION", "SCHEMA"],
+  - {file: core/backtest/core/live_verdict.py, class: PROTOCOL, names: ["DIRECTION"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: core/ideas/ideas/ban_gate.py, class: OPERATIONS, names: ["FALLBACK_TRADING_DAYS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
@@ -10697,6 +10981,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/desk_snapshot.py, class: OPERATIONS, names: ["PUSH_COALESCE_SECONDS", "QUIET_REBUILD_SECONDS", "REFRESH_LEAD_SECONDS", "VIEWER_LEASE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/ideas/strategy_ideas/card.py, class: DISPLAY, names: ["LINE_MAX"],
+     reason: "T-3612: the owner's line length of a Strategy idea's Desk card (under 100 characters): presentation, no trading value"}
   - {file: core/ideas/desk_view.py, class: OPERATIONS, names: ["INFO_ALERTS_MAX", "WHY_MAX"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/desk_view_days.py, class: OPERATIONS, names: ["DAYS_KEPT", "REVIEW_TODAY_SECONDS"],
@@ -10811,7 +11097,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/nifty_context_source.py, class: OPERATIONS, names: ["REFILL_BACKOFF_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/premarket_plan.py, class: OPERATIONS, names: ["EVENTS_LOOKAHEAD_DAYS"],
+  - {file: core/ideas/premarket_plan.py, class: OPERATIONS, names: ["EVENTS_LOOKAHEAD_DAYS", "UPCOMING_MAX"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/premarket_plan_router.py, class: OPERATIONS, names: ["OUTCOMES_CACHE_S", "PLAN_SERVE_STALE_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
@@ -10984,8 +11270,8 @@ code_constants:
      meaning: "T-3204: the pullback read states the future's open-interest and price change over this many minutes (a fact shown beside the read, never a gate or an order); the lead's starting value, no exchange source or replay behind it"}
   - {file: core/trades/strategies.py, class: OPERATIONS, names: ["FEED_TIMEOUT_S", "FEED_REUSE_S"],
      reason: "T-3552: how long the strategies read waits for the ideas forward event feed (then every source is said UNKNOWN) and how long one good answer is reused by the strategies, workbench and portfolio reads; request plumbing, no trading value"}
-  - {file: core/ideas/forward_events_router.py, class: OPERATIONS, names: ["MAX_SYMBOLS"],
-     reason: "T-3552: the most underlyings and contracts one forward-events request may name (a request bound, no trading value)"}
+  - {file: core/ideas/forward_events_router.py, class: OPERATIONS, names: ["MAX_SYMBOLS", "IV_READ_TIMEOUT_S"],
+     reason: "T-3552: the most underlyings and contracts one forward-events request may name (a request bound, no trading value); T-3611 step 6: how long one ATM IV history read of the event risk waits (plumbing)"}
   - {file: core/trades/strategies.py, name: SUGGEST_WINDOW_MINUTES, class: TRADING_VALUE, value: 15, status: UNCALIBRATED,
      meaning: "T-3525: open legs of one account and underlying opened within this many minutes of the group's first leg are SUGGESTED as one strategy (the owner confirms; never a gate, never stored without the owner); the lead's starting value, no exchange source or measured leg timing behind it"}
   - {file: core/trades/portfolio_risk.py, class: OPERATIONS, names: ["CLOSES_CALENDAR_DAYS"],

@@ -66,11 +66,18 @@ export function factRows(f = {}) {
   ];
 }
 
-/** The answer's headline: what the AI said, or plainly why it did not. */
+/** The AI's part: its own call (T-3623: recorded and scored apart, never the verdict), or plainly why there is none. */
 export function answerWords(read, limitSeconds) {
-  if (read.state === 'PENDING') return `AI read coming, up to ${limitSeconds} s`;
-  if (read.state === 'READY') return `${read.read}, ${read.confidence} confidence`;
+  if (read.state === 'PENDING') return `AI ${read.verdict ? 'explanation' : 'read'} coming, up to ${limitSeconds} s`;
+  if (read.state === 'READY') return `${read.ai_read || read.read}, ${read.confidence} confidence`;
   return read.reason || 'AI read not available';
+}
+
+/** T-3623: the verdict, by numbers (numeric model, or the base rate with the plain measure for an index), labelled with
+ *  its source; null for a read from before the verdict existed (its headline is then the AI's). */
+export function verdictWords(v) {
+  if (!v?.read) return null;
+  return {label: v.label || 'MODEL', head: `${v.read} by the ${v.source}`, words: v.words};
 }
 
 /** T-3207: the numeric model's line, labelled MODEL, never AI: how often dips like this held, its measured range, the base rate. */
@@ -88,23 +95,28 @@ export function PullbackView({body}) {
   }
   const [read] = reads;
   const facts = read.facts || {};
+  const verdict = verdictWords(read.verdict);
   // owner 10 Nov 2026: the verdict on top, a short timeline (time | event per line), the label and value columns
   // aligned, the longer reasoning folded; the Desk case cards' styles (desk/case/Case.module.css)
   return <div className={cs.facts} data-testid="pullback-read" data-state={read.state}>
-    <p className={cs.head} data-testid="pullback-answer"><span className="ui-chip" data-tone="info">AI</span>
-      <strong>{answerWords(read, body.limit_seconds)}</strong>
+    {verdict ? <p className={cs.head} data-testid="pullback-verdict"><span className="ui-chip">{verdict.label}</span>
+      <strong>{verdict.head}</strong> <span className={cs.state}>{verdict.words}</span></p> : null}
+    <p className={verdict ? undefined : cs.head} data-testid="pullback-answer"><span className="ui-chip" data-tone="info">AI</span>
+      {verdict ? <span>AI's own call, scored apart: </span> : null}<strong>{answerWords(read, body.limit_seconds)}</strong>
       {read.state === 'READY' && read.provider ? <span className={cs.state}>AI: {read.provider}{read.model ? ` (${read.model})` : ''}{typeof read.seconds === 'number' ? `, ${Math.round(read.seconds)} s` : ''}</span> : null}
     </p>
     <dl className={cs.keys}>
       <div data-testid="pullback-wrong"><dt>Proves it wrong</dt><dd>{facts.proves_it_wrong?.words}</dd></div>
-      {read.add ? <div data-testid="pullback-add"><dt>Add</dt><dd>{read.add.words} Cap {read.add.cap_lots} lot{read.add.cap_lots === 1 ? '' : 's'}, {read.add.cap_label}.</dd></div> : null}
+      {read.add ? <div data-testid="pullback-add"><dt>Add</dt><dd>{read.add.words}{read.add.cap_lots > 0 ? ` Cap ${read.add.cap_lots} lot${read.add.cap_lots === 1 ? '' : 's'}, ${read.add.cap_label}.` : ''}</dd></div> : null}
       <div data-testid="pullback-record"><dt>Record</dt><dd>{read.record_line}</dd></div>
+      {read.verdict_record_line ? <div data-testid="pullback-verdict-record"><dt>Verdict record</dt><dd>{read.verdict_record_line}</dd></div> : null}
+      {read.hallucination_line ? <div data-testid="pullback-hallucinations"><dt>Checked</dt><dd>{read.hallucination_line}</dd></div> : null}
     </dl>
     <h4>Timeline</h4>
     <ul className={cs.events} data-testid="pullback-timeline">
       {reads.map(r => <li key={r.read_id || r.at}><span className={cs.tm}>{istClock(r.at)}</span>
         <span className={cs.dot} data-tone={r.state === 'READY' ? 'ok' : r.state === 'PENDING' ? 'act' : undefined} aria-hidden="true" />
-        <span>{r.timeframe ? `${r.timeframe}: ` : ''}{answerWords(r, body.limit_seconds)}</span></li>)}
+        <span>{r.timeframe ? `${r.timeframe}: ` : ''}{verdictWords(r.verdict)?.head || answerWords(r, body.limit_seconds)}</span></li>)}
     </ul>
     <details data-testid="pullback-reasoning"><summary className={cs.label}>Why, and how it was tested</summary>
       {(read.why || []).map(line => <p key={line.text} className={cs.why} data-testid="pullback-why">{line.text}</p>)}

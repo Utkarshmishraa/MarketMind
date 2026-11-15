@@ -14,7 +14,7 @@ import option_charges
 
 from ideas import paper_ledger
 from ideas.ideas import paper_today as pt
-from ideas.ideas.series import IST
+from shared.session import IST
 
 NOW = datetime(2026, 11, 12, 14, 0, tzinfo=IST)
 TODAY = "2026-11-12"

@@ -25,7 +25,8 @@ from market_data import history_days as hd
 from ideas import clock as clk
 from ideas.ideas.barcache import first_open_from, read_closed
 from ideas.ideas.router import idea_lists
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 
 DAY = (2026, 10, 22)          # a Thursday session (config/market_calendar.json)
 TOKEN = 12345678              # an option contract (the Desk chart of an option idea opens on its contract)

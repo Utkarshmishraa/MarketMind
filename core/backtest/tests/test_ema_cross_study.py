@@ -6,7 +6,8 @@ from datetime import date, datetime, time, timedelta
 import pytest
 
 from backtest.tools import ema_cross_study as study
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from strategy_lab.user_replay import Candle, _walk
 
 

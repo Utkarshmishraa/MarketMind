@@ -15,7 +15,7 @@ import {istClock} from '@/lib/ist-format';
 import {exactMoney, moveText} from '@/lib/ui-core/money.js';
 import {factValue} from '@/lib/ui-core/fact-format.js';
 
-export const liveChartHref = symbol => `/chart?symbol=${encodeURIComponent(symbol)}`;
+export const liveChartHref = symbol => `/charts?symbol=${encodeURIComponent(symbol)}`;
 const quoteStatusText = status => status === 'LAST_CLOSE' ? 'last close' : factValue(status);
 
 export const RULE_TEXT_LABEL = 'MarketMind rule text';

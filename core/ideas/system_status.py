@@ -444,6 +444,8 @@ def watchdog_source(status_file: Path, now: Callable[[], datetime],
                "stale_after_seconds": stale_after,
                # T-1665: the dev memory guard's plain line (free memory, test runs held or not), shown as written
                "memory": body["memory"] if isinstance(body.get("memory"), str) else None,
+               # T-3202: Windows RAM and the WSL VM memory ({level ok|high|unknown, line}), the Health memory row
+               "machine_memory": body["machine_memory"] if isinstance(body.get("machine_memory"), dict) else None,
                # the Docker watchdog says itself (its flag expires by age); the WSL one: the flag file exists
                "maintenance": body["maintenance"] if isinstance(body.get("maintenance"), bool)
                else (status_file.parent / "maintenance").exists()}

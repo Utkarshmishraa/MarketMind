@@ -1,17 +1,17 @@
 // Owner 10 Nov 2026 ("fix the existing UI ... see how it was organised before"): the side-menu row is one card with its
 // status chip inside it (Trades and Desk; owner 10 Nov: no ? per row); Trades History shows one view at a time and its list only the closed
-// trades; Today's list ends with the alerts on your trades and the folded check against Kite; the Kite read and GIFT
+// trades; Today's list ends with the folded check against Kite and the alerts on your trades sit right below the Pullback read (owner 13 Nov); the Kite read and GIFT
 // NIFTY lines are the header's only; the pullback read is a verdict, a timeline and folded reasoning; the Dashboard's
-// "Ideas on the Desk" card shows the next session's setups. Fixed SIMULATED bodies and clock, static render; no pixels.
+// "Trade ideas" card shows the next session's setups. Fixed SIMULATED bodies and clock, static render; no pixels.
 import {describe, expect, it, vi} from 'vitest';
 import {renderWithQuery} from './support/render-query.jsx';
 
-vi.mock('next/navigation', () => ({usePathname: () => '/personal-trades', useRouter: () => ({push() {}}),
+vi.mock('next/navigation', () => ({usePathname: () => '/trades', useRouter: () => ({push() {}}),
   useSearchParams: () => new URLSearchParams('')}));
 const {OpenRow, ClosedRow, default: TradesList} = await import('../components/trades/TradesList.jsx');
 const {DeskRow} = await import('../components/desk/DeskRows.jsx');
 const {OpenFile, ClosedFileView} = await import('../components/trades/TradeFile.jsx');
-const {TradesView} = await import('../components/trades/TradesPage.jsx');
+const {TradesView, tradesCards} = await import('../components/trades/TradesPage.jsx');
 const {PullbackView} = await import('../components/trades/PullbackRead.jsx');
 
 const NOW = Date.parse('2026-11-10T09:10:00+05:30');
@@ -60,7 +60,7 @@ describe('a side-menu row is one card with its chip inside (owner 10 Nov: no ? p
 describe('Trades in its old organisation', () => {
   const page = extra => renderWithQuery(<TradesView view={VIEW} loading={false} error="" now={NOW} selectedId={null} onSelect={() => {}}
     onSync={() => {}} syncing={false} syncMsg="" {...extra} />);
-  it('Today: open, closed, the alerts on your trades, the History link and the check against Kite folded last', () => {
+  it('Today: open, closed, the History link and the check against Kite folded last', () => {
     const html = page({tab: 'today'});
     const at = id => html.indexOf(`data-testid="${id}"`);
     expect(at('trades-open')).toBeGreaterThan(-1);
@@ -69,6 +69,14 @@ describe('Trades in its old organisation', () => {
     expect(at('history-link')).toBeLessThan(at('list-kite-check'));
     expect(html).toMatch(/<details[^>]*data-testid="list-kite-check"/);
     expect(html).not.toContain('data-testid="history-views"');
+  });
+  it('owner 13 Nov: the alerts on your trades sit right below the Pullback read, not at the foot of the list', () => {
+    const ids = tradesCards({view: VIEW, selected: {kind: 'open', row: OPEN}, now: NOW}).map(c => c.id);
+    expect(ids.indexOf('pullback')).toBeGreaterThan(-1);
+    expect(ids.indexOf('alerts')).toBe(ids.indexOf('pullback') + 1);
+    expect(tradesCards({view: VIEW, selected: null, now: NOW}).map(c => c.id)).toContain('alerts');
+    const list = renderWithQuery(<TradesList view={VIEW} now={NOW} selectedId={null} onSelect={() => {}} onSync={() => {}} />);
+    expect(list).not.toContain('data-testid="list-alerts"');
   });
   it('the Kite read and GIFT NIFTY are the header\'s: no repeat on the page when they are fine', () => {
     const html = page({tab: 'today'});

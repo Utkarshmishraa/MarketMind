@@ -3,7 +3,7 @@
 // GET /api/ideas/operations/storage (core/orchestrator/storage_view.py). The service decides every state (act now / check / ok),
 // the order (most urgent first), the growth and the headroom; this file only formats them in words (lib/plain-words); the
 // measured time goes to the KPI strip as asOf, so the one age rule applies. Unit-tested in
-// tests/t1516-storage-model.test.js; its cards are StorageCards.jsx (System › Setup).
+// tests/t1516-storage-model.test.js; its cards are StorageCards.jsx (System › Settings).
 import {plain, plainText} from '@/lib/plain-words';
 import {sizeText} from '@/lib/ui-core/size.js';
 import {istClock, istDate} from '@/lib/ist-format';   // the one IST format
@@ -93,7 +93,7 @@ const backupWhen = row => {
 export function storageKpis(view, {now = Date.now(), failed = false, loading = false} = {}) {
   const source = 'operations/storage';
   if (!view) {
-    const base = {value: null, help: 'System › Setup reads the storage survey of this machine.', source};
+    const base = {value: null, help: 'System › Settings reads the storage survey of this machine.', source};
     const reason = failed ? 'the storage view did not answer' : undefined;
     return [
       {id: 'backups', label: 'Backups', ...base, loading: !failed && loading, reason},

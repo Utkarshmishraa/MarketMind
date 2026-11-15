@@ -1,6 +1,6 @@
 """T-2198 (live 29 Oct 2026 09:50, after the 09:14 / 09:32 / 09:49 decisions restarts: Observed signals 1.5 s,
 Premarket plan 1.6 s, Acks 1.2 s, Inbox 1.4 s, the Desk page 4.0 s, then decaying): the first page loads after a
-restart built every Desk list cold on the request path. Now the service builds the Desk's reads once at start-up
+restart built every Ideas list cold on the request path. Now the service builds the Desk's reads once at start-up
 (ideas/startup_warm.py), and /health/ready waits for that, bounded (Settings.startup_warm_seconds).
 
 Every idea and row is SIMULATED; no Kite, no network, no orders. No sleeps: a held warm read waits on an Event, the
@@ -130,7 +130,7 @@ def test_t2198_the_warm_reads_are_the_desks_own_reads():
 
 
 def test_t2361_the_backtesting_families_read_is_warmed_at_start_up_as_its_page_asks():
-    """T-2361: the night rest stops the stack, so the first /backtesting read after every start built the families
+    """T-2361: the night rest stops the stack, so the first /research read after every start built the families
     answer cold (3.5-8.3 s). The start-up warm asks for it, with the same path as the web client (same kept answer)."""
     client = (WEB / "lib" / "api-client.js").read_text(encoding="utf-8")
     assert ("backtest_families", "/api/ideas/backtest/view/families") in startup_warm.WARM_READS
@@ -239,7 +239,7 @@ def test_t2198_a_hung_warm_read_holds_readiness_only_until_the_bound(warm_on, tm
             clock.t += app.state.startup_warm.bound_s     # the bound passed (Settings.startup_warm_seconds)
             later = c.get("/health/ready")
             # T-3487: the bound passed with the Desk's required read still running: readiness says so (old: 200,
-            # "bound_passed", the first Desk list after start then built cold)
+            # "bound_passed", the first Ideas list after start then built cold)
             assert later.status_code == 503 and later.json()["failed_checks"] == ["warm"], later.json()
             assert later.json()["startup_warm"]["state"] == "incomplete"
             assert later.json()["startup_warm"]["reads"]["ideas"]["outcome"] == "pending"

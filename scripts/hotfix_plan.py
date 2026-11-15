@@ -18,9 +18,12 @@ This module is the rule book, pure functions over the changed paths and the expo
 * backtest_check() (T-2269): a change to a backtest fingerprint file (gate_store.py's own lists) is refused inside the
   change freeze (every Desk verdict would be a version mismatch until the night rebuild); off-market it is a note.
 * impact() (T-2123): the same selection for every area, the default of every release (scripts/impact-gate.sh).
+* session_refusals() (T-3376, board review 12 Nov F1: 9 hotfixes, 6 in the freeze, one cosmetic, one of 3 commits):
+  inside the change freeze a hotfix is ONE commit since the last good deploy, that commit names a P0 or P1 ticket
+  (docs/board.json title prefix), and it touches the one named service. The T-2208 owner reason does not lift it.
 
   python3 scripts/hotfix_plan.py plan --root <exported tree> --service <svc> --changed <file> [--diff <file>]
-      [--off-market] [--owner-approved]  prints the plan as TAB-separated lines (KEY<TAB>item item ...); exit 0, or 3 with REFUSED lines.
+      [--off-market] [--owner-approved] [--log <file>] [--board <board.json>]  prints the plan as TAB-separated lines (KEY<TAB>item item ...); exit 0, or 3 with REFUSED lines.
   python3 scripts/hotfix_plan.py backtest --repo <repo> --base <last good sha> --sha <sha> [--off-market]
       T-2269 (scripts/mm.ps1 deploy): REFUSED / NOTE lines for a backtest fingerprint change; exit 0, 3 refused.
 Standard library only.
@@ -146,6 +149,55 @@ def refusals(service: str, changed: list[str], diff: str = "", owner_approved: b
         out.append(f"the change is in {next(iter(touched))}, not {service}")
     if SCHEMA_SQL.search(diff or ""):
         out.append("the diff adds a CREATE / ALTER / DROP TABLE|INDEX statement: a schema change")
+    return out
+
+
+# T-3376: in-session discipline. ``commits`` = [(sha, full message)] of last good..sha (git log, newest first);
+# ``tickets`` = {ticket id: title} from docs/board.json. Off-market none of this applies.
+TICKET_REF = re.compile(r"\bT-\d+\b")
+URGENT = re.compile(r"^P[01]\b")
+LOG_SEP, FIELD_SEP = "\x1e", "\x1f"   # git log --format='%H%x1f%B%x1e'
+
+
+def parse_log(text: str) -> list[tuple[str, str]]:
+    """[(sha, message)] from ``git log --format='%H%x1f%B%x1e' base..sha``."""
+    out = []
+    for rec in text.split(LOG_SEP):
+        sha, _, msg = rec.strip("\r\n").partition(FIELD_SEP)
+        if sha.strip():
+            out.append((sha.strip(), msg))
+    return out
+
+
+def board_titles(text: str) -> dict[str, str]:
+    """{ticket id: title} of docs/board.json (empty when unreadable: then no ticket is P0/P1, fail closed)."""
+    try:
+        body = json.loads(text)
+    except ValueError:
+        return {}
+    elements = body.get("elements") if isinstance(body, dict) else None
+    return {str(e["item"].get("id")): str(e["item"].get("title", "")) for e in elements or []
+            if isinstance(e, dict) and isinstance(e.get("item"), dict)}
+
+
+def session_refusals(service: str, changed: list[str], commits: list[tuple[str, str]],
+                     tickets: dict[str, str]) -> list[str]:
+    """Why an IN-SESSION hotfix is refused (empty = allowed): exactly one commit since the last good deploy, naming a
+    P0 or P1 ticket, touching the named service. The rest of the lane's rules (refusals()) apply on top."""
+    out: list[str] = []
+    if len(commits) != 1:
+        out.append(f"in session a hotfix is one commit since the last good deploy; this is {len(commits)} "
+                   "(batch the rest into the release after the freeze)")
+    for sha, msg in commits[:1] if len(commits) == 1 else []:
+        named = list(dict.fromkeys(TICKET_REF.findall(msg)))
+        urgent = [t for t in named if URGENT.match(tickets.get(t, ""))]
+        if not named:
+            out.append(f"commit {sha[:8]} names no ticket; in session only a P0 or P1 ticket is hotfixed")
+        elif not urgent:
+            out.append(f"commit {sha[:8]} names {', '.join(named)}, none P0 or P1 on the board; "
+                       "it waits for the release after the freeze")
+    if not any(service in services_of(f) for f in changed):
+        out.append(f"the change touches no {service} file; in session a hotfix fixes one service")
     return out
 
 
@@ -380,12 +432,16 @@ def backtest_check(changed: list[str], read, held: bool) -> tuple[list[str], lis
 
 
 def plan(service: str, changed: list[str], read, listdir, diff: str = "", held: bool = True,
-         owner_approved: bool = False) -> dict:
+         owner_approved: bool = False, commits: list[tuple[str, str]] | None = None,
+         tickets: dict[str, str] | None = None) -> dict:
     """The whole decision. ``read(path)`` -> text of a repo-relative file (or ''); ``listdir(prefix, suffixes)`` ->
     repo-relative files under prefix; ``held`` = inside the change freeze (default: held, fail closed);
-    ``owner_approved`` = T-2208 (see refusals()). Returns {'refused': [...]} or the checks."""
+    ``owner_approved`` = T-2208 (see refusals()). ``commits`` / ``tickets`` = T-3376 (session_refusals(), applied when
+    held; main() always passes them). Returns {'refused': [...]} or the checks."""
     bt_refused, bt_notes = backtest_check(changed, read, held)
     refused = refusals(service, changed, diff, owner_approved) + bt_refused
+    if held and commits is not None:
+        refused += session_refusals(service, changed, commits, tickets or {})
     if refused:
         return {"refused": refused}
     out: dict = {"service": service, "pytest": [], "pytest_timing": [], "run_dir": "", "node": [], "jscheck": [],
@@ -625,6 +681,13 @@ def impact(changed: list[str], read, listdir, diff: str = "", guards: tuple[str,
             reached = _reach(f, rev)
             hits |= {t for t in reached if t in tests}
         hits |= {t for t in tests if _mentions(texts.get(t, ""), f)}
+        if not f.endswith(".py"):
+            # T-3452: a data file (core/config/kite_limits.yaml) is read by the source modules that name it; the tests
+            # that import such a reader directly (test_t413 imports kite_limiter) run too, not only the tests naming
+            # the file. One hop only: a reader like shared.contracts is imported almost everywhere (1,386 files)
+            for reader in (s for s, txt in texts.items() if s.startswith(("core/", "ai/")) and s not in tests
+                           and not _is_test(s) and _mentions(txt, f)):
+                hits |= {t for t in rev.get(reader, ()) if t in tests}
         if f.endswith(".ps1"):
             ps |= {t for t in ps_tests if _mentions(read(t), f)}
         if f.startswith(DESK_LOGIC):
@@ -724,6 +787,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--owner-approved", action="store_true",
                    help="T-2208: the owner gave a reason (mm.ps1 hotfix -OwnerReason): lifts market-data's capture "
                         "refusal only")
+    p.add_argument("--log", help="T-3376: git log --format='%%H%%x1f%%B%%x1e' base..sha (in session: none = refused)")
+    p.add_argument("--board", help="T-3376: the board (docs/board.json) whose titles carry P0/P1; default <root>'s")
     b = sub.add_parser("backtest", help="T-2269: does base..sha touch the backtest fingerprint (scripts/mm.ps1 deploy)")
     b.add_argument("--repo", required=True)
     b.add_argument("--base", required=True, help="the last good deployed SHA (local-data/deploy-smoke/last-good.txt)")
@@ -742,7 +807,15 @@ def main(argv: list[str] | None = None) -> int:
     changed = [ln.strip() for ln in Path(a.changed).read_text(encoding="utf-8").splitlines() if ln.strip()]
     diff = Path(a.diff).read_text(encoding="utf-8", errors="replace") if a.diff else ""
     read, listdir = _fs(root)
-    result = plan(a.service, changed, read, listdir, diff, held=not a.off_market, owner_approved=a.owner_approved)
+    # T-3376: the CLI always applies the session rule when held; no log = no commit known = refused (fail closed)
+    commits = parse_log(Path(a.log).read_text(encoding="utf-8", errors="replace")) if a.log else []
+    board = Path(a.board) if a.board else root / "docs" / "board.json"
+    try:
+        tickets = board_titles(board.read_text(encoding="utf-8"))
+    except OSError:
+        tickets = {}
+    result = plan(a.service, changed, read, listdir, diff, held=not a.off_market, owner_approved=a.owner_approved,
+                  commits=commits, tickets=tickets)
     if "refused" in result:
         for r in result["refused"]:
             print(f"REFUSED\t{r}")

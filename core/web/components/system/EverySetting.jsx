@@ -1,5 +1,5 @@
 'use client';
-// Every setting, the ONE settings list (System › Setup and, for the AI's, the AI page). Each registry row carries its enforcement chip (never
+// Every setting, the ONE settings list (System › Settings and, for the AI's, the AI page). Each registry row carries its enforcement chip (never
 // overridable, override with a written reason, advisory, not enforced); the controls (lib/session-controls.js
 // buildControls) are the first group. The owner's writable controls change here: the alerts-per-day display cap (it
 // collapses extra new-idea alerts in the feed; nothing is approved, sent or ordered), the daily-loss limit (it only
@@ -7,7 +7,7 @@
 // within a minute, no deploy). Search finds a row by group, name, value, meaning or chip. Secret values arrive as set /
 // not set and are never shown.
 import {useDeferredValue, useMemo, useState} from 'react';
-import {orchestratorBaseUrl} from '@/lib/backend-transport';
+import {ideasBaseUrl} from '@/lib/backend-transport';
 import {ALERT_CAP_PATH, DAY_LOSS_PATH, SWITCHES_PATH, alertCapBody, buildControls, dayLossBody, switchBody} from '@/lib/session-controls';
 import {SourceLinks} from '@/components/ui/SourceLinks';
 import {Chip} from '@/components/settings/parts';
@@ -18,7 +18,7 @@ import styles from './SystemScreens.module.css';
 
 /** POST the alerts-per-day cap ('' = no cap); throws the server's words when refused. */
 export async function saveAlertCap(selected, post = fetch) {
-  const response = await post(`${orchestratorBaseUrl()}${ALERT_CAP_PATH}`, {method: 'POST', cache: 'no-store',
+  const response = await post(`${ideasBaseUrl()}${ALERT_CAP_PATH}`, {method: 'POST', cache: 'no-store',
     headers: {'Content-Type': 'application/json'}, body: JSON.stringify(alertCapBody(selected))});
   const body = await response.json().catch(() => null);
   if (!response.ok) throw new Error(`Alerts per day not changed: ${typeof body?.detail === 'string' ? body.detail : `HTTP ${response.status}`}`);
@@ -27,7 +27,7 @@ export async function saveAlertCap(selected, post = fetch) {
 
 /** POST your daily-loss limit ('' = no limit); throws the server's words when refused. */
 export async function saveDayLoss(text, post = fetch) {
-  const response = await post(`${orchestratorBaseUrl()}${DAY_LOSS_PATH}`, {method: 'POST', cache: 'no-store',
+  const response = await post(`${ideasBaseUrl()}${DAY_LOSS_PATH}`, {method: 'POST', cache: 'no-store',
     headers: {'Content-Type': 'application/json'}, body: JSON.stringify(dayLossBody(text))});
   const body = await response.json().catch(() => null);
   if (!response.ok) throw new Error(`Daily loss limit not changed: ${typeof body?.detail === 'string' ? body.detail : `HTTP ${response.status}`}`);
@@ -40,7 +40,7 @@ export function DayLossInput({control, label, onSaved}) {
   const [msg, setMsg] = useState('');
   const save = async e => {
     e.preventDefault();
-    try { await saveDayLoss(text); setMsg('Saved. It only warns on the Desk (Room today); nothing is blocked.'); await onSaved(); }
+    try { await saveDayLoss(text); setMsg('Saved. It only warns in Ideas (Room today); nothing is blocked.'); await onSaved(); }
     catch (err) { setMsg(err instanceof Error ? err.message : 'Not saved'); }
   };
   return <form className={styles.capControl} onSubmit={save} data-control="day-loss">
@@ -53,7 +53,7 @@ export function DayLossInput({control, label, onSaved}) {
 
 /** POST one live switch (owner only); throws the server's words when refused (a viewer: "View only from this device"). */
 export async function saveSwitch(name, selected, post = fetch) {
-  const response = await post(`${orchestratorBaseUrl()}${SWITCHES_PATH}/${name}`, {method: 'POST', cache: 'no-store',
+  const response = await post(`${ideasBaseUrl()}${SWITCHES_PATH}/${name}`, {method: 'POST', cache: 'no-store',
     headers: {'Content-Type': 'application/json'}, body: JSON.stringify(switchBody(name, selected))});
   const body = await response.json().catch(() => null);
   if (!response.ok) throw new Error(`Not changed: ${typeof body?.detail === 'string' ? body.detail : `HTTP ${response.status}`}`);
@@ -91,19 +91,20 @@ function CapSelect({control, label, onSaved}) {
 
 /** The searchable list. `overview` = the settings-overview read; `controls` = buildControls rows. */
 export function SettingsList({overview, controls = [], onCapSaved = async () => {}, onDayLossSaved = async () => {},
-  onSwitchSaved = async () => {}}) {
+  onSwitchSaved = async () => {}, open = false}) {
   const [query, setQuery] = useState('');
   const rows = Array.isArray(overview.data?.settings) ? overview.data.settings : [];
   // typing stays instant; the filtered list follows at lower priority (React useDeferredValue)
   const shown = useDeferredValue(query);
   const groups = useMemo(() => settingsGroups(rows, shown, controls), [rows, shown, controls]);
+  // T-3637: `open` (a short list, the AI page's few settings): every group open, no search box
   return <div data-testid="system-settings">
-    <label className="ui-sr" htmlFor="system-settings-search">Search settings</label>
+    {open ? null : <><label className="ui-sr" htmlFor="system-settings-search">Search settings</label>
     <input id="system-settings-search" className={styles.search} type="search" aria-label="Search settings" placeholder="Name, group, value or rule"
-      onChange={e => setQuery(e.target.value)} />
+      onChange={e => setQuery(e.target.value)} /></>}
     {overview.isError ? <p role="alert" className="ui-state">The settings registry did not answer; the controls below still work.</p> : null}
     {overview.isPending && !controls.length ? <p role="status" className="ui-state">Loading settings…</p>
-      : groups.length ? <div className={styles.groups}>{groups.map(({group, title, rows: list}) => <details className={styles.group} key={group} aria-label={title} open={Boolean(shown.trim())} data-group={group}>
+      : groups.length ? <div className={styles.groups}>{groups.map(({group, title, rows: list}) => <details className={styles.group} key={group} aria-label={title} open={open || Boolean(shown.trim())} data-group={group}>
         <summary><span>{title}</span><span>{list.length}</span></summary>
         <dl>{list.map(row => <div key={row.key} data-setting={row.key}><dt title={row.meaning}>{row.label}</dt>
           <dd title={row.hover}>{row.control?.input === 'rupees' ? <DayLossInput control={row.control} label={row.label} onSaved={onDayLossSaved} />

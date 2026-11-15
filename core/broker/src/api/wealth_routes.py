@@ -11,8 +11,6 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Query
 
 from src.dto.wealth_dto import (
-    FeedbackRequest,
-    FeedbackResponse,
     FactCheckRequest,
     FactCheckDTO,
     OptimiseRequest,
@@ -22,7 +20,6 @@ from src.dto.wealth_dto import (
     RecommendationRequest,
     RegimeDTO,
     SentimentSummaryDTO,
-    StrategyPerfDTO,
     MacroEventDTO,
 )
 
@@ -40,50 +37,6 @@ def single_recommendation(req: RecommendationRequest):
         signal        = req.signal.upper(),
         confidence    = req.confidence,
     )
-    if "error" in rec:
-        raise HTTPException(status_code=404, detail=rec["error"])
-    return RecommendationDTO(**rec)
-
-
-@router.get("/recommendations",
-            summary="Recommendations for recent high-quality alerts")
-def list_recommendations(
-    hours: int = Query(default=24, ge=1, le=168),
-    limit: int = Query(default=20, ge=1, le=50),
-):
-    from src.services.recommendation_service import recommendations_for_recent_alerts
-    recs = recommendations_for_recent_alerts(hours=hours, limit=limit)
-    return {"items": recs, "count": len(recs)}
-
-
-@router.get("/recommendations/{symbol}", response_model=RecommendationDTO,
-            summary="Recommendation for the latest active alert on a symbol")
-def recommendation_for_symbol(
-    symbol: str,
-):
-    from src.services.recommendation_service import generate_recommendation
-    from src.services.wealth_db import connect_db, ensure_wealth_schema
-    import sqlite3
-
-    ensure_wealth_schema()
-    try:
-        with connect_db() as conn:
-            row = conn.execute(
-                """
-                SELECT signal, confidence FROM ticker_alerts
-                WHERE symbol = ? AND severity IN ('critical','high','medium')
-                ORDER BY created_at DESC LIMIT 1
-                """,
-                (symbol.upper(),),
-            ).fetchone()
-    except Exception:
-        row = None
-
-    if not row:
-        raise HTTPException(status_code=404,
-                            detail=f"No recent active alert for {symbol}")
-    sig, conf = row
-    rec = generate_recommendation(symbol.upper(), sig, float(conf))
     if "error" in rec:
         raise HTTPException(status_code=404, detail=rec["error"])
     return RecommendationDTO(**rec)
@@ -127,7 +80,7 @@ def latest_optimisation():
     return data
 
 
-# ─── Phase 4 – Macro & Sentiment ─────────────────────────────────────────────
+# ─── Phase 4 – Macro ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 @router.post("/macro/collect",
              summary="Trigger a fresh macro data collection cycle")
@@ -142,20 +95,6 @@ def collect_macro():
 def get_macro():
     from src.services.macro_collector import get_latest_macro
     return {"items": get_latest_macro()}
-
-
-@router.post("/sentiment/analyse",
-             summary="Run VADER sentiment on recent headlines")
-def analyse_sentiment(hours: int = Query(default=24, ge=1, le=168)):
-    from src.services.sentiment_collector import analyse_recent_headlines
-    return analyse_recent_headlines(hours=hours)
-
-
-@router.get("/sentiment/latest",
-            summary="Most recent sentiment events, with how current the AI-news events behind them are")
-def get_sentiment(limit: int = Query(default=20, ge=1, le=100)):
-    from src.services.sentiment_collector import get_latest_sentiment
-    return get_latest_sentiment(limit=limit)
 
 
 # ─── Phase 5 – Market Regime ─────────────────────────────────────────────────
@@ -177,37 +116,3 @@ def fact_check(req: FactCheckRequest):
     return FactCheckDTO(**verify(req.symbol, req.ai_text))
 
 
-# ─── Phase 7 – Feedback ──────────────────────────────────────────────────────
-
-@router.post("/signals/feedback", response_model=FeedbackResponse,
-             summary="Record user action and optional outcome for a signal")
-def give_feedback(req: FeedbackRequest):
-    from src.services.signal_feedback_service import record_feedback
-    result = record_feedback(
-        signal_id    = req.signal_id,
-        action_taken = req.action_taken,
-        outcome_pct  = req.outcome_pct,
-        notes        = req.notes,
-    )
-    if "error" in result:
-        raise HTTPException(status_code=422, detail=result["error"])
-    return FeedbackResponse(**result)
-
-
-@router.get("/signals/feedback",
-            summary="Feedback history, optionally filtered by symbol or signal type")
-def feedback_history(
-    symbol:      str | None = Query(default=None),
-    signal_type: str | None = Query(default=None),
-    limit:       int = Query(default=50, ge=1, le=200),
-):
-    from src.services.signal_feedback_service import get_feedback_history
-    return {"items": get_feedback_history(symbol, signal_type, limit)}
-
-
-@router.get("/signals/performance",
-            summary="Strategy win-rate and performance table")
-def strategy_performance():
-    from src.services.signal_feedback_service import get_strategy_performance
-    rows = get_strategy_performance()
-    return {"items": [StrategyPerfDTO(**r) for r in rows]}

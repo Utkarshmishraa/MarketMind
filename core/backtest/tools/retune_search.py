@@ -12,10 +12,10 @@ whole-search correction (T-3446) discounts the larger search by itself.
 Windows (``phase``):
   selection     the library's development run sees every development bar, but a retune detector emits only signals up to SELECTION_END
                 (2021-12-31): the library's figure and grade of a retune row are the selection span's.
-  forward       the library's forward run (``first_signal`` set): every signal from the first forward session, as for any row.
+  forward       the library's forward run (readings primary): every signal from the first forward session, as for any row.
   confirmation  ``confirm`` (CLI below): the pre-registered picks (``pick``) on the development sessions from OOS_FROM (2022-01-01) to the
-                embargo, ONCE per rule: the READ event is written to the holdout ledger first (``holdout_once.record_read``, window
-                ``T3442_CONFIRM|<rule>``) and a second confirm of the rule is refused. Its tries go to the trial ledger. The holdout is never read.
+                embargo, ONCE per rule (``once_confirm``, window ``T3442_CONFIRM|<rule>``: the READ is recorded first, a second
+                confirm is refused, its tries go to the trial ledger). The holdout is never read.
 
 Four grids:
   candles   crossover / oscillator / control rows: ``oscillator_rules.signals`` on 5-60 minute candles (the one resampler) and day candles,
@@ -35,30 +35,29 @@ Four grids:
 """
 from __future__ import annotations
 
-import argparse
 import copy
 import dataclasses
 import hashlib
 import json
 import sys
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from pathlib import Path
 
 from backtest import research_rules as rr
+from backtest.tools import once_confirm as oc
+from backtest.tools.index_study_common import OOS_FROM, SELECTION_END
 from backtest.tools import oscillator_rules as osc
 from shared.contracts import indicators as ind
 
 PREREG_FILE = "t3442_retune_preregistration.json"
 PREREG = json.loads((rr.STUDIES / PREREG_FILE).read_text(encoding="utf-8"))
 SPECS = {s["name"]: s for s in PREREG["rules"]}
-SELECTION_END, OOS_FROM = "2021-12-31", "2022-01-01"   # backtest.tools.index_study_common SELECTION_END / OOS_FROM
 MARKET_TYPES = tuple(PREREG["market_types"])
 SIDES = {1: "long", -1: "short"}
-CONFIRM_KEY = "_confirm"          # params key the confirm run adds: the picked lines
+CONFIRM_KEY = oc.CONFIRM_KEY      # params key the confirm run adds: the picked lines
 WINDOW = "T3442_CONFIRM"
 INDEXES = ("NIFTY 50", "NIFTY BANK")
 MODULE = "backtest.tools.retune_search"   # the registry's detector prefix (also when this file runs as __main__)
-CONFIRM_LAYER = "UNDERLYING_CONFIRMATION"
 
 
 def _stop_word(k) -> str:
@@ -76,11 +75,13 @@ def sampled(spec: dict, symbol: str) -> bool:
 # ------------------------------------------------------------------------------------------------- the window a run reads
 
 def phase(inp: rr.RuleInput) -> tuple[str, set | None]:
-    """("selection" | "forward" | "confirmation", the picked lines of a confirmation run, else None)."""
+    """("selection" | "forward" | "confirmation", the picked lines of a confirmation run, else None). Read on ``readings``, not on
+    ``first_signal`` (T-3620): the development run (readings "all") sets first_signal too, after its warm-up (T-3456), and must still keep
+    the selection span only; the forward run reads the primary only."""
     picks = (inp.params or {}).get(CONFIRM_KEY)
     if picks is not None:
         return "confirmation", set(picks)
-    return ("forward", None) if inp.first_signal is not None else ("selection", None)
+    return ("selection", None) if inp.readings == "all" else ("forward", None)
 
 
 def keeps(inp: rr.RuleInput, day: date) -> bool:
@@ -88,7 +89,7 @@ def keeps(inp: rr.RuleInput, day: date) -> bool:
     kind, _ = phase(inp)
     iso = day.isoformat()
     if kind == "selection":
-        return iso <= SELECTION_END
+        return iso <= SELECTION_END and inp.scored(day)   # T-3620: a warm-up signal is look-back only
     if kind == "confirmation":
         return iso >= OOS_FROM
     return inp.scored(day)
@@ -417,56 +418,8 @@ def version_of(row: dict) -> str:
 
 # ------------------------------------------------------------------------------------------------- the once-only confirmation
 
-def pick(lines: dict, top: int | None = None, min_n: int | None = None) -> list[str]:
-    """The pre-registered picks of a rule's selection result (``development.lines``): primary n >= min_n, mean > 0, every neighbour
-    reading's mean > 0; the ``top`` by t."""
-    rule = PREREG["pick"]
-    top, min_n = top or int(rule["top"]), min_n or int(rule["min_n"])
-    ranked = []
-    for line, readings in (lines or {}).items():
-        a = (readings.get(rr.PRIMARY) or {}).get("all") or {}
-        others = [(v.get("all") or {}).get("mean") for k, v in readings.items() if k != rr.PRIMARY]
-        if (a.get("n") or 0) < min_n or (a.get("mean") or 0) <= 0 or a.get("t") is None:
-            continue
-        if not others or any(m is None or m <= 0 for m in others):
-            continue
-        ranked.append((-float(a["t"]), line))
-    return [line for _, line in sorted(ranked)[:top]]
-
-
-def confirmed(line: dict) -> bool:
-    a = (line or {}).get("all") or {}
-    return (a.get("n") or 0) >= int(PREREG["pick"]["min_n"]) and (a.get("mean") or 0) > 0 and (a.get("t") or 0) >= 2
-
-
-def confirm(row: dict, data, costs: dict, selection: dict, session: date, out: Path, ledger: Path, holdout_ledger: Path | None = None) -> dict:
-    """The rule's picks on the confirmation span, once. The READ event is written first; a rule already confirmed is refused."""
-    from backtest import trial_ledger
-    from backtest.core import holdout_once
-    window = f"{WINDOW}|{row['name']}"
-    if holdout_once.window_spent(window, OOS_FROM, holdout_ledger):
-        reads = holdout_once.window_reads(window, OOS_FROM, holdout_ledger)
-        return {"name": row["name"], "state": "REFUSED", "reason": holdout_once.spent_words(reads)}
-    picks = pick(selection)
-    if not picks:
-        return {"name": row["name"], "state": "NO_PICK", "reason": "no selection line passed the pre-registered pick rule; nothing was read"}
-    holdout_once.record_read(window, OOS_FROM, "T-3442 backtest.tools.retune_search confirm", session.isoformat(),
-                             "owner 13 Nov 2026 07:58 (T-3442: retune on development, confirm once)", f"{row['name']}: {', '.join(picks)}",
-                             holdout_ledger)
-    run = {**row, "params": {**row["params"], CONFIRM_KEY: picks}}
-    events = []
-    for s in rr.rule_symbols(row, data):
-        events += rr._members(data, s, rr.run_events(run, [rr.development_input(run, data, s)]))
-    trades = [t for t in rr.priced(row, events, costs) if t["reading"] == rr.PRIMARY]
-    market = rr.market_of([b for b in data.nifty_daily() if rr._iso(b) in data.development])
-    lines = {line: rr.score([t for t in trades if t["line"] == line], None, market) for line in picks}
-    trial_ledger.register([{**r, "source": "RESEARCH_RULE"} for r in trial_ledger.study_rows_for(
-        row["ticket"], f"backtest.research_rules:{row['name']}", [CONFIRM_LAYER], session.isoformat(), rr.rule_version(row), row["name"],
-        [f"{line} · {rr.PRIMARY}" for line in picks])], ledger)
-    body = {"name": row["name"], "state": "OK", "status": rr.STATUS, "window": [OOS_FROM, max(data.development)], "picks": picks,
-            "lines": lines, "confirmed": [line for line in picks if confirmed(lines[line])], "rule": PREREG["pick"]["confirmed_when"]}
-    rr._write_json(out / "retune_confirm" / f"{row['name']}.json", body)
-    return body
+CONFIRMATION = oc.Confirmation(WINDOW, PREREG["pick"], "T-3442 backtest.tools.retune_search confirm",
+                               "owner 13 Nov 2026 07:58 (T-3442: retune on development, confirm once)", "retune_confirm", MODULE)
 
 
 def total_tries(registry: dict | None = None) -> dict:
@@ -478,38 +431,13 @@ def total_tries(registry: dict | None = None) -> dict:
             "total": sum(per.values()) + sum(forward.values()) + confirm_tries}
 
 
-def main(argv: list[str] | None = None) -> int:  # pragma: no cover - process entry; confirm() carries the logic
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    sub = parser.add_subparsers(dest="cmd", required=True)
-    c = sub.add_parser("confirm")
-    c.add_argument("--rule", required=True)
-    c.add_argument("--session", required=True, type=date.fromisoformat)
-    sub.add_parser("tries")
-    args = parser.parse_args(argv)
+def main(argv: list[str] | None = None) -> int:  # pragma: no cover - process entry; once_confirm.confirm carries the logic
+    args = oc.parser(__doc__).parse_args(argv)
     registry = rr.load_registry()
     if args.cmd == "tries":
         print(json.dumps(total_tries(registry)))
         return 0
-    from backtest import trial_ledger
-    from backtest.core import data_root, load_config
-    from option_charges import load_costs
-    root = data_root(load_config())
-    if root is None:
-        print("no replay data root found", file=sys.stderr)
-        return 2
-    row = next((r for r in registry["rules"] if r["name"] == args.rule), None)
-    if row is None or not row["detector"].startswith(MODULE + ":"):
-        print(f"{args.rule}: not a T-3442 retune row", file=sys.stderr)
-        return 2
-    out = rr.out_dir(root)
-    latest = next((r for r in ((rr._read_json(out / "latest.json") or {}).get("rules") or []) if r.get("name") == args.rule), {})
-    if latest.get("state") != "OK":
-        print(f"{args.rule}: no scored selection result yet (state {latest.get('state')}); nothing was read", file=sys.stderr)
-        return 3
-    body = confirm(row, rr.Data.load(root), load_costs(), (latest.get("development") or {}).get("lines") or {}, args.session, out,
-                   trial_ledger.ledger_path(root))
-    print(json.dumps(body, default=str)[:4000])
-    return 0 if body["state"] in ("OK", "NO_PICK") else 3
+    return oc.cli(CONFIRMATION, args, registry)
 
 
 if __name__ == "__main__":

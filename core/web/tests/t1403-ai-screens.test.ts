@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {pastCard, readCard, loadedModel, plainTask, systemAiCards, systemAiKpis} from '../components/ai/ai-screens';
+import {pastCard, pullbackCard, readCard, loadedModel, plainTask, systemAiCards, systemAiKpis} from '../components/ai/ai-screens';
 import {BOARD_AI_OFF, BOARD_AI_ON} from './e2e/support/ops-board-fixture';
 
 // T-1403 (T-1394 section 6.9): System › AI and News › Knowledge KPIs and cards from the board's AI slice. SIMULATED.
@@ -7,6 +7,33 @@ const on = BOARD_AI_ON.ai as any, off = BOARD_AI_OFF.ai as any;
 const byId = (list: {id: string}[]) => Object.fromEntries(list.map((k) => [k.id, k])) as Record<string, any>;
 
 describe('System › AI', () => {
+  // T-3623. Old code: the AI page had no pullback record. The AI's call and the verdict are each set against saying
+  // 'fails' every time on the same reads; a worse AI is flagged, and the hallucination count is shown.
+  it('the pullback read record: AI right N of M against fails every time, the verdict, and hallucinations', () => {
+    const pullback = {versus_fails: {local: {n: 36, right: 17, fails_right: 19, unclear: 2}},
+      verdict_record_line: "Verdict record: Numeric model right 20 of 30; saying 'fails' every time: 19 of 30, same day",
+      record_line: "AI right 17 of 36; saying 'fails' every time: 19 of 36, same day", grounding: {answers: 40, hallucinations: 2, rate: 0.05}};
+    const rows = pullbackCard({...on, pullback} as never).rows!;
+    expect(rows[0]).toMatchObject({label: 'AI right', value: '17 of 36 · "fails" every time 19 of 36', tone: 'act'});
+    expect(rows[1].value).toContain('Numeric model right 20 of 30');
+    expect(rows[2]).toMatchObject({label: 'Hallucinations', value: '2 of 40 · 5.0 %', tone: 'act'});
+    expect(pullbackCard({...on} as never).rows![0].value).toBe('No record yet');
+    expect(byId(systemAiCards(on)).pullback).toBeTruthy();
+  });
+
+  // T-3623. Old code: no prompt version or test-set score on the AI page. Each version's latest test-set run, the one in use
+  // first; a version worse than saying 'fails' every time is flagged.
+  it('the prompt versions: test-set calls against fails every time, Brier, hallucinations and p50/p90', () => {
+    const prompts = [{version: 'v1', in_use: true, called: 70, right: 40, fails_right: 52, brier: 0.24, brier_base_rate: 0.2,
+      hallucination_rate: 0.05, p50_seconds: 4.1, p90_seconds: 6.2, no_worse_than_base_rate: false, why: 'the version in use'},
+    {version: 'v2', in_use: false, called: 0, why: 'it made no HOLDING or FAILING call'}];
+    const rows = pullbackCard({...on, pullback: {prompts}} as never).rows!;
+    expect(rows[3]).toMatchObject({label: 'Prompt v1 (in use)', value: 'test set: right 40 of 70 · "fails" every time 52 of 70', tone: 'act'});
+    expect(rows[3].sentence).toBe('Brier 0.240 against 0.200 for the base rate · hallucinations 5.0 % · p50 4.1 s, p90 6.2 s · the version in use');
+    expect(rows[4]).toMatchObject({label: 'Prompt v2', value: 'test set: no call made'});
+    expect(pullbackCard({...on} as never).rows!).toHaveLength(3);
+  });
+
   // T-3040 (live 6 Nov: Answer time 0.0 s and Errors 85% with no word why). Old code: "0.0" s; the count alone.
   it('a zero time says no answers measured; the error share names its main cause', () => {
     const failing = {...on, latency: {window_hours: 24, sample_size: 1766, p50_seconds: 0, p95_seconds: 0},
@@ -67,10 +94,10 @@ describe('System › AI', () => {
   });
   it('cards: now (model and GPU, queue), the past record, what it did, checked answers, jobs, where each task runs', () => {
     const c = byId(systemAiCards(on));
-    expect(Object.keys(c)).toEqual(['model', 'queue', 'past', 'tasks', 'library', 'read', 'sources', 'checked', 'jobs', 'admission']);
+    expect(Object.keys(c)).toEqual(['model', 'queue', 'past', 'tasks', 'library', 'read', 'sources', 'pullback', 'checked', 'jobs', 'admission']);
     expect(c.model.rows[1]).toEqual({label: 'Loaded', value: 'qwen2.5:7b-instruct'});
     // T-2142: from AIAD's own 7-day request record, never the server's in-memory usage (empty after a restart)
-    expect(c.tasks.rows).toEqual([{label: 'Desk answers and explanations', value: '41 calls · 2 failed'},
+    expect(c.tasks.rows).toEqual([{label: 'Idea answers and explanations', value: '41 calls · 2 failed'},
       {label: 'Reading ideas evidence into the library', value: '12 calls · 0 failed'}]);
     expect(c.tasks.footer).toBe("Last 7 days · AI's own record");
     expect(systemAiCards({...on, helped: {state: 'OK', by_task: [{task: 'x', calls: 9, ok: 9, failed: 0}]}, requests: {}}).find((x) => x.id === 'tasks')!.rows)
@@ -92,8 +119,8 @@ describe('System › AI', () => {
     expect(rows).toEqual([
       {label: 'Explaining a decision', value: '100 calls · 17 withheld · 11 errors',
         sentence: 'Explaining a decision: 100 calls · 17 withheld · 11 errors — 17 answer withheld (it used trade words), 8 answer failed checks, 1 machine too busy for the model, 2 other'},
-      {label: 'Desk answers and explanations', value: '1,111 calls · 0 withheld · 14 errors',
-        sentence: 'Desk answers and explanations: 1,111 calls · 0 withheld · 14 errors — 14 machine too busy for the model'},
+      {label: 'Idea answers and explanations', value: '1,111 calls · 0 withheld · 14 errors',
+        sentence: 'Idea answers and explanations: 1,111 calls · 0 withheld · 14 errors — 14 machine too busy for the model'},
       {label: 'Reading ideas evidence into the library', value: '690 calls · 0 failed'},
       {label: 'Writing text', value: '5 calls · 1 failed'}]);
     for (const r of rows) expect(`${r.value} ${r.sentence || ''}`).not.toMatch(/\b[a-z]+_[a-z_]+\b/);   // no internal reason code
@@ -140,9 +167,9 @@ describe('System › AI', () => {
     expect(never.library.rows.find((r: any) => r.label === 'Last index refresh')).toMatchObject({value: 'Not yet',
       sentence: expect.stringMatching(/^Not refreshed yet: the index refresh runs after the close/)});
   });
-  it('T-2143: answers and their sources: how many Desk answers used the library and what the newest ones read', () => {
+  it('T-2143: answers and their sources: how many Idea answers used the library and what the newest ones read', () => {
     const c = byId(systemAiCards(on));
-    expect(c.sources.rows[0]).toEqual({label: 'Desk answers, 7 days', value: '12 · 5 with sources', sentence: 'Desk answers in 7 days: 12, of which 5 used the library.'});
+    expect(c.sources.rows[0]).toEqual({label: 'Idea answers, 7 days', value: '12 · 5 with sources', sentence: 'Idea answers in 7 days: 12, of which 5 used the library.'});
     expect(c.sources.rows[1]).toEqual({label: 'SIMULATED Ltd wins order', value: '21 Oct', sentence: 'SIMULATED Ltd wins order: 21 Oct · News · answer 22 Oct, 10:40 IST'});
     expect(byId(systemAiCards({...on, retrieval: null})).sources).toMatchObject({state: 'na', reason: 'the AI service sent no retrieval summary'});
   });

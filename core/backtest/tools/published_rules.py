@@ -121,7 +121,8 @@ def events(inp: rr.RuleInput, timeframe: str, bars, signals: list[Signal], readi
         line = f"{timeframe}|{SIDES[sig.side]}"
         entry_day = bars[sig.entry].session
         gross = None if price is None else sig.side * (price / sig.price - 1) * 100
-        out.append(rr.event(line, reading, sig.side, day, entry_day, sig.price, sig.stop, sig.target, gross, outcome, sig.price, price))
+        out.append(rr.event(line, reading, sig.side, day, entry_day, sig.price, sig.stop, sig.target, gross, outcome, sig.price, price,
+                             exit_day=None if price is None else bars[j].session))
     return out
 
 

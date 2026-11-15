@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 import shared.session
 from ideas import clock as clk, runtime_switches
 from ideas.ideas.option_lane.scenarios import registry
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from ideas.storage import Repository
 from shared.observability.service_token import LOOPBACK_WRITE_HEADER
 

@@ -24,7 +24,7 @@ vi.mock('@/components/ui', async (orig) => ({...(await orig()),
 }));
 
 const html = async () => {
-  const V = (await import('../components/system/SetupView.jsx')).default;   // T-3409: Strategies joined System › Setup
+  const V = (await import('../components/system/SetupView.jsx')).default;   // T-3409: Strategies joined System › Settings
   return renderWithQuery(<V />);
 };
 const cardIds = out => [...out.matchAll(/data-card="([^"]+)" data-urgency="([^"]+)"/g)].map(m => `${m[1]}:${m[2]}`);

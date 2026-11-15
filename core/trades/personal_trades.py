@@ -19,6 +19,7 @@ import json
 import shared.session
 from datetime import date, datetime, time, timezone
 from hashlib import sha256
+from shared.contracts import nearby_strike
 from shared.contracts.event_kinds import STOP_HIT_KINDS, target_number
 from shared.contracts.session_date import IST
 from shared.observability.incidents import IncidentLog
@@ -196,6 +197,7 @@ class PersonalTracker(SyncMixin, LegsMixin, LevelsMixin, ViewsMixin, ClosedMixin
         sounds, why, memory = position_state.decide(pos.get("alert_memory"), type_, level, position_state.day_of(now),
                                                     quiet=bool((extra or {}).get("quiet")),
                                                     deeper=bool((extra or {}).get("deeper")),
+                                                    at_line=((extra or {}).get("at_the_line") or {}).get("timeframe"),
                                                     cfg=position_state.load_config())
         line = position_state.state_line(pos)
         payload.update(alert={"sounds": sounds, "why": why}, state_line=line)
@@ -274,7 +276,8 @@ class PersonalTracker(SyncMixin, LegsMixin, LevelsMixin, ViewsMixin, ClosedMixin
             return {"idea_id": user.get("idea_id"), "basis": "USER_LINK",
                     "idea_entry": match.get("idea_entry") if same else None}
         if match is not None and match.get("state") == idea_match.IDEA and match.get("idea_id"):
-            return {"idea_id": match["idea_id"], "basis": match.get("basis"), "idea_entry": match.get("idea_entry")}
+            return {"idea_id": match["idea_id"], "basis": match.get("basis"), "idea_entry": match.get("idea_entry"),
+                    **({"nearby_label": match["nearby_label"]} if match.get("nearby_label") else {})}   # T-3460
         return None
 
     def trade_idea(self, position_id: str) -> dict | None:
@@ -304,6 +307,7 @@ class PersonalTracker(SyncMixin, LegsMixin, LevelsMixin, ViewsMixin, ClosedMixin
         if not legs:
             return 0
         window = idea_match.load_window()
+        nearby_rule = nearby_strike.load_rule()   # T-3460
         retry = self._idea_days_failed
         mono = self._monotonic()
         wanted: list[str] = []
@@ -329,7 +333,7 @@ class PersonalTracker(SyncMixin, LegsMixin, LevelsMixin, ViewsMixin, ClosedMixin
                 days = idea_match.days_for(leg, window)
                 if days and not all(d in ideas for d in days):
                     continue   # its ideas are not all read yet: never an "Own call" from a missing read
-                found, basis = idea_match.decide(leg, [i for d in days for i in ideas[d]], window)
+                found, basis = idea_match.decide(leg, [i for d in days for i in ideas[d]], window, nearby_rule)
                 recorded += idea_match.record(conn, leg["id"], found, basis, window, now, recheck=leg["_recheck"])
         if recorded:
             log.info("personal_idea_match_recorded legs=%s", recorded)

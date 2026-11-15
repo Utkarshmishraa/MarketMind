@@ -3,7 +3,7 @@
 // every container's docker log). Owner only at the front door. The newest page refreshes every 30 s while the tab is
 // visible; an older page (`before`) does not change, so it is not polled.
 import {useQuery} from '@tanstack/react-query';
-import {orchestratorBaseUrl} from '@/lib/backend-transport';
+import {ideasBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
 import {dayLogQueryString} from '@/components/logs/logs-model.js';
 import {POLL_DEFAULTS} from './query-core';
@@ -17,7 +17,7 @@ export function useDayLog(filters: DayLogFilters) {
   const newest = filters.before == null;
   return useQuery({
     queryKey: ['orchestrator', DAY_LOG_PATH, query],
-    queryFn: () => getJson<any>(`${orchestratorBaseUrl()}${DAY_LOG_PATH}?${query}`, {maxAgeMs: DAY_LOG_POLL_MS * 0.8}),
+    queryFn: () => getJson<any>(`${ideasBaseUrl()}${DAY_LOG_PATH}?${query}`, {maxAgeMs: DAY_LOG_POLL_MS * 0.8}),
     refetchInterval: newest ? DAY_LOG_POLL_MS : false,
     staleTime: 20_000,
     placeholderData: (previous: any) => previous,   // the old lines stay while another hour loads

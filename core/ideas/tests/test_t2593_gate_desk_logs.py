@@ -9,7 +9,7 @@ import logging
 from datetime import datetime
 
 from ideas.ideas import backtest_gate
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.ideas.store import IdeaStore
 from shared.observability.console_text import sentence
 

@@ -11,7 +11,7 @@ def test_decision_outcome_reads_as_a_sentence_with_its_ids():
 
 def test_desk_action_reads_as_a_sentence():
     assert (text_line({'level': 'INFO', 'message': 'desk_action item=ev-9 action=APPROVE symbol=RELIANCE status=APPROVED'})
-            == 'INFO  Desk APPROVE on RELIANCE (item ev-9, status APPROVED)')
+            == 'INFO  Ideas APPROVE on RELIANCE (item ev-9, status APPROVED)')
 
 
 def test_feed_and_research_events_use_their_phrase_plus_the_record_fields():

@@ -526,7 +526,7 @@ def build(now: datetime, *, phase: str, engine: dict | None, engine_error: str |
 def _book():
     from ideas import runtime_switches
     from ideas.ideas.option_lane.scenarios import registry
-    from ideas.ideas.params import load_params
+    from shared.contracts.ideas_params import load_params
     return registry.load(runtime_switches.apply(load_params()))   # exactly what the live lane reads (service.params)
 
 

@@ -22,6 +22,7 @@ from ideas.ideas.index_targets import index_targets
 from ideas.ideas.option_lane import record, runner
 from ideas.ideas.option_lane.fire import listed_roots
 from ideas.ideas.option_lane.types import LaneDeps
+from ideas.ideas.strategy_ideas.live import LiveStrategyIdeas
 from shared.contracts.kite_names import INDEX_DAILY_KEYS, INDEX_SPOT_NAMES
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
@@ -29,6 +30,10 @@ _log = logging.getLogger(__name__)   # routed to the central Operations collecto
 # and how long one close's bar reads may take (inside the 10 s alert target)
 LIST_TTL_S = 120.0
 BARS_S = 4.0
+
+
+class BarsLate(Exception):
+    """T-3465: a lane row's 1-minute read was not done within BARS_S (the row waits for the next close)."""
 
 
 def _configs(svc) -> tuple[dict, object, dict | None]:
@@ -77,6 +82,7 @@ class LiveLane:
         self._warmed_day: date | None = None
         self.followed: dict = {}           # T-3291 capture: (day, tradingsymbol) -> contract payload, taped all session
         self.tape_task: asyncio.Future | None = None
+        self.strategy_ideas = LiveStrategyIdeas(service)   # T-3612: the Desk's multi-leg Strategy ideas
 
     def follow(self, contracts: list[dict]) -> None:
         """T-3291 (owner 10 Nov 2026: "never miss storing those details"): remember every contract the lane picked or
@@ -114,7 +120,9 @@ class LiveLane:
 
         async def run() -> None:
             try:
-                results = await runner.run_bar_close(at, await self.deps())
+                deps = await self.deps()
+                self.strategy_ideas.start(at, deps)   # T-3612: its own task, on its own grid closes only
+                results = await runner.run_bar_close(at, deps)
                 self.service.state["option_lane"] = runner.summary(at, results)
             except Exception as exc:   # noqa: BLE001 - this close does nothing, the next close carries on
                 self.service.state["option_lane"] = {"at": at.isoformat(),
@@ -146,8 +154,13 @@ class LiveLane:
         return getattr(getattr(self.service, "sessions", None), "schedule", None)
 
     async def bars(self, token: int, interval: str, since: datetime) -> list:
+        """The series' closed bars once this close's read is in (at most BARS_S, T-3465: the limiter now keeps that
+        bound for this urgent read too). A read not done in time raises BarsLate: the runner skips that row this close
+        with a warning (runner._bars_of) instead of judging it on the bars held before, and the next close reads again."""
         svc = self.service
-        await svc._prefetch([(token, interval, since)], svc.clock(), True, clk.monotonic() + BARS_S)
+        done = await svc._prefetch([(token, interval, since)], svc.clock(), True, clk.monotonic() + BARS_S)
+        if not all(done):
+            raise BarsLate(f"bars not read within {BARS_S:g} s (limiter busy or read failed)")
         return svc.cache.bars(token, interval, since)
 
     def watchlist(self, day: date) -> dict | None:

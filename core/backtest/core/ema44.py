@@ -22,7 +22,7 @@ from collector.config import DEFAULT_CONFIG, load_config
 from collector.replay_walk import roll_up, walk_contexts
 from collector.state import step
 from collector.types import Bar as RuleBar, SymbolState
-from ideas.ideas.series import Bar
+from shared.contracts.bar import Bar
 
 FAMILY = "INTRADAY_44EMA_PULLBACK"
 

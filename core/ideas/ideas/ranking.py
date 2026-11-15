@@ -6,7 +6,7 @@ from datetime import date
 
 from ideas import clock as clk
 from ideas.ideas import cash_short
-from ideas.ideas.series import IST
+from shared.session import IST
 
 
 def equity_shortfall(levels: dict[str, list[tuple]], prices: dict[str, float],

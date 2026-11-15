@@ -59,7 +59,7 @@ beforeAll(async () => {
   globalThis.localStorage = {getItem: k => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k)};
   globalThis.requestAnimationFrame = fn => setTimeout(fn, 16);
   globalThis.ResizeObserver = class { observe() {} disconnect() {} };
-  globalThis.location = {search: '', pathname: '/chart', origin: 'http://localhost', href: 'http://localhost/chart'};
+  globalThis.location = {search: '', pathname: '/charts', origin: 'http://localhost', href: 'http://localhost/chart'};
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   ({createRoot} = await import('react-dom/client'));
   ({QueryClient, QueryClientProvider} = await import('@tanstack/react-query'));

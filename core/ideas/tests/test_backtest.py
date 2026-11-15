@@ -9,14 +9,17 @@ from types import SimpleNamespace
 import pytest
 
 from ideas.ideas import risk_gate
-from ideas.ideas.options import Contract
-from ideas.ideas.series import IST, Bar
+
+from shared.contracts import risk_rules
+from shared.contracts.option_contract import Contract
+from shared.session import IST
+from shared.contracts.bar import Bar
 from backtest.core import load_config
 from backtest.core import data as bt_data
 from backtest.core import engine, lookup, stats
 
 CONFIG = load_config()
-RISK, RISK_VERSION = risk_gate.load_config()
+RISK, RISK_VERSION = risk_rules.load_config()
 
 
 def ist(*args):
@@ -54,13 +57,25 @@ def test_blackout_window(moment, blocked):
     assert bt_data.in_blackout(moment, CONFIG) is blocked
 
 
-def test_pacer_refuses_inside_blackout():
+FREEZE_ANCHORS = ("CM_CAS.open-60m", "FO.close+5m")   # deploy/ops.conf FREEZE_START / FREEZE_END
+
+
+@pytest.fixture
+def freeze_anchors(monkeypatch):
+    # T-3482: the change-freeze window comes from ops.conf only when the checkout has scripts/ + deploy/; a core-only
+    # copy (or a container without MIA_FREEZE_*) holds the whole trading day (fail safe), so the pacer tests pin the
+    # anchors the deploy passes instead of depending on which files the test checkout holds
+    monkeypatch.setenv("MIA_FREEZE_START", FREEZE_ANCHORS[0])
+    monkeypatch.setenv("MIA_FREEZE_END", FREEZE_ANCHORS[1])
+
+
+def test_pacer_refuses_inside_blackout(freeze_anchors):
     pacer = bt_data.Pacer(CONFIG, now=lambda: ist(2026, 10, 5, 9, 0))
     with pytest.raises(bt_data.BlackoutReached):
         asyncio.run(pacer.wait())
 
 
-def test_pacer_spaces_requests_by_the_configured_rate():
+def test_pacer_spaces_requests_by_the_configured_rate(freeze_anchors):
     config = {**CONFIG, "fetch": {**CONFIG["fetch"], "rate_limit_per_second": 20}}
     pacer = bt_data.Pacer(config, now=lambda: ist(2026, 10, 5, 3, 0))
 
@@ -177,7 +192,7 @@ def test_t601_same_month_weeklies_have_distinct_names_and_expiry_pricing():
                 if expiry.year == 2026 and expiry.month == 10][:2]
     assert weeklies == [date(2026, 10, 6), date(2026, 10, 13)]
 
-    contracts = engine.modelled_contracts("NIFTY", session, 25000, 50, 25, model)
+    contracts = engine.modelled_contracts("NIFTY", session, 25000, 50, model, engine.lot_reader("NIFTY", session, model, 25))
     pair = [contract for contract in contracts if contract.expiry in weeklies and contract.strike == 25000
             and contract.option_type == "CE"]
     assert len(pair) == 2
@@ -292,7 +307,6 @@ def test_build_keeps_layers_apart_and_splits_holdout():
 # ── lookup ───────────────────────────────────────────────────────────────────────────────────────────────────
 
 def test_lookup_unavailable_and_ok(tmp_path):
-    lookup.reset_cache()
     path = tmp_path / "stats.json"
     missing = lookup.backtest_for("AAA", "STAGED_BREAKOUT", "CE", "OPTION", config=CONFIG, stats_path=path)
     assert missing["status"] == "UNAVAILABLE" and "no backtest statistics" in missing["reason"]
@@ -300,14 +314,12 @@ def test_lookup_unavailable_and_ok(tmp_path):
     rows = [trade(f"2026-11-{d:02d}", 10 * d) for d in range(1, 9)] + [trade("2026-11-02", 5, layer="REAL_OPTION",
                                                                               interval="minute", symbol="BBB")]
     stats.write(stats.build(rows, CONFIG, holdout_fraction=0.25), path)
-    lookup.reset_cache()
     got = lookup.backtest_for("AAA", "STAGED_BREAKOUT", "CE", "OPTION", config=CONFIG, stats_path=path)
     assert got["status"] == "OK" and got["primary"] == "MODELLED|5minute"
     assert got["layers"]["MODELLED|5minute"]["symbol"]["development"]["n"] == 4
     assert got["layers"]["REAL_OPTION|minute"]["symbol"]["development"] is None   # AAA has no real-option trades
     assert got["layers"]["REAL_OPTION|minute"]["universe"]["development"]["n"] == 1
     path.write_text("{not json", encoding="utf-8")
-    lookup.reset_cache()
     broken = lookup.backtest_for("AAA", "STAGED_BREAKOUT", "CE", "OPTION", config=CONFIG, stats_path=path)
     assert broken["status"] == "UNAVAILABLE"                                       # never raises
 
@@ -387,14 +399,14 @@ def test_inbox_items_carry_the_backtest(tmp_path, monkeypatch):
     from ideas.ideas.store import IdeaStore
     from ideas.tests.test_ideas_engine import option_idea
     from ideas.tests.test_runtime import make_settings
-    from ideas.tests.test_backtest_gate_enforce import committed_gate_mode
+    from ideas.tests.test_backtest_gate_advisory import committed_gate_mode
 
     committed_gate_mode(monkeypatch, "advisory")   # T-2077: no gate cache; enforce_negative would hold the card
     root = tmp_path / "data"
     rows = [dict(trade(f"2026-11-{d:02d}", 10 * d, symbol="X"), family="F", side="PE") for d in range(1, 9)]
     stats.write(stats.build(rows, CONFIG, holdout_fraction=0.25), root / "backtest" / "stats.json")
     monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(root))
-    lookup.reset_cache()
+    lookup.write_view()                               # T-3004: the jobs loop writes the view the ideas service reads
     settings = make_settings(tmp_path / "orchestrator.sqlite3", insight=False)
     store = IdeaStore(settings.database_path, "LIVE")
     store.initialize()
@@ -414,10 +426,9 @@ def test_inbox_items_carry_the_backtest(tmp_path, monkeypatch):
 
         def broken(*_, **__):
             raise RuntimeError("boom")
-        monkeypatch.setattr(lookup, "_load", broken)
-        lookup.reset_cache()
+        from shared.contracts import backtest_lookup
+        monkeypatch.setattr(backtest_lookup, "read", broken)
         from ideas.ideas.router import shared as router_shared
         monkeypatch.setattr(router_shared, "kept_clock", lambda: float("inf"))   # past the kept-list window
         response = client.get("/api/ideas/inbox", params={"view": "full"})
         assert response.status_code == 200 and response.json()["items"][0]["backtest"]["status"] == "UNAVAILABLE"
-    lookup.reset_cache()

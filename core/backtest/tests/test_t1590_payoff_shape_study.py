@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta
 
-from ideas.ideas.options import Contract
-from ideas.ideas.params import load_params
-from ideas.ideas.series import IST, Bar
+from shared.contracts.option_contract import Contract
+from shared.contracts.ideas_params import load_params
+from shared.session import IST
+from shared.contracts.bar import Bar
 from option_charges import load_costs
 from backtest.tools import payoff_shape_study as ps
 from backtest.tools import study_common

@@ -29,12 +29,13 @@ import httpx
 from fastapi import APIRouter
 
 import shared.session
+from shared.contracts import event_risk as er
 from shared.contracts import strategy_legs as sl
 from shared.contracts import strategy_math as sm
 from shared.contracts.kite_names import option_is_index
 from trades.kite_calcs import MARGIN_SECONDS
 from trades.personal_rules import _num
-from trades.strategies import PERSONAL, StrategyBook, _iso, _when, leg_of
+from trades.strategies import FEED_REUSE_S, FEED_TIMEOUT_S, PERSONAL, StrategyBook, _iso, _when, leg_of
 
 log = logging.getLogger(__name__)
 
@@ -138,12 +139,64 @@ def index_of(legs: list[dict], payloads: dict[str, dict], underlying: str | None
     return kinds.pop() if len(kinds) == 1 else None
 
 
+_EVENT_CACHE: dict[tuple, tuple[float, dict]] = {}
+
+
+def ideas_event_risk(symbols: list[str], until: date, since: datetime, now: datetime) -> dict:
+    """T-3611 step 6: the event inputs of the held strategies from ideas (GET /api/ideas/event-risk,
+    ideas/ideas/event_risk_read.py). A failed read is {symbols: {}, reason} (each strategy then says its event context
+    unavailable, never 'no event'); a failure is never reused."""
+    import os
+    base = os.getenv("ORCHESTRATOR_API_BASE_URL", "http://127.0.0.1:8001").rstrip("/")
+    params = {"symbols": ",".join(symbols), "until": until.isoformat(), "since": since.isoformat()}
+    key = tuple(sorted(params.items()))
+    held = _EVENT_CACHE.get(key)
+    if held is not None and time.monotonic() - held[0] < FEED_REUSE_S:
+        return held[1]
+    try:
+        response = httpx.get(f"{base}/api/ideas/event-risk", params=params, timeout=FEED_TIMEOUT_S)
+        response.raise_for_status()
+        body = response.json()
+        if not isinstance(body, dict) or body.get("contract") != er.CONTRACT:
+            raise ValueError("not an event risk answer")
+    except (httpx.HTTPError, ValueError) as exc:
+        return {"contract": er.CONTRACT, "symbols": {},
+                "reason": f"the event read could not be reached ({type(exc).__name__})"}
+    _EVENT_CACHE.clear()   # one entry: the newest question
+    _EVENT_CACHE[key] = (time.monotonic(), body)
+    return body
+
+
+def entry_of(strategy: dict, payloads: dict[str, dict]) -> datetime | None:
+    """When the strategy was entered: its earliest personal leg's open time, else the strategy's own creation."""
+    seen = []
+    for leg in strategy.get("legs") or []:
+        pos = payloads.get(leg.get("leg_ref")) if leg.get("ref_kind") == PERSONAL else None
+        at = _when((pos or {}).get("opened_at") or (pos or {}).get("first_seen"))
+        if at is not None:
+            seen.append(at)
+    return min(seen) if seen else _when(strategy.get("created_at"))
+
+
+def _event_context(mlegs: list[sm.Leg], under, now: datetime, *, index, marked: dict | None, events: dict,
+                   underlying: str | None, entry_at: datetime | None, cfg: dict, schedule) -> dict:
+    sym = str(underlying or "").upper()
+    expiries = [leg.expiry for leg in mlegs if leg.expiry is not None]
+    mine = (events.get("symbols") or {}).get(sym) or {
+        "reason": events.get("reason") or f"no event read for {sym or 'this underlying'}"}
+    return er.context(what="strategy", underlying=sym, legs=mlegs, quote=under, now=now, index=index,
+                      entry_at=entry_at, expiry=min(expiries) if expiries else None, inputs=mine, cfg=cfg,
+                      schedule=schedule, iv_now=er.near_atm_iv(marked))
+
+
 def strategy_math(legs: list[dict], payloads: dict[str, dict], now: datetime, *, cfg: dict, schedule,
                   margin: Callable[[list[sm.Leg]], dict] | None, margin_reason: str | None = None,
-                  charges: Callable[[list[sm.Leg]], dict] | None = None, underlying: str | None = None) -> dict:
+                  charges: Callable[[list[sm.Leg]], dict] | None = None, underlying: str | None = None,
+                  events: dict | None = None, entry_at: datetime | None = None) -> dict:
     """The payoff, mark, stress, margin and charges of one strategy's legs. Each part is its engine's answer or
     {state: unavailable, reason}; a leg the engine cannot take makes every part unavailable with that leg named.
-    ``underlying``: the strategy's own (its legs' expiry instant, index or stock option: ``index_of``)."""
+    ``underlying``: the strategy's own (its legs' expiry instant, index or stock option: ``index_of``).
+    ``events`` (T-3611 step 6): the event risk read (``ideas_event_risk``); with it the answer has ``event_risk``."""
     built = [math_leg(leg, payloads.get(leg["leg_ref"]) if leg["ref_kind"] == PERSONAL else None) for leg in legs]
     problems = [reason for _, reason in built if reason]
     if not legs or problems:
@@ -151,7 +204,10 @@ def strategy_math(legs: list[dict], payloads: dict[str, dict], now: datetime, *,
         return {"information_only": True, "state": "unavailable", "reason": why, "payoff": unavailable(why),
                 "curve": [], "mark": unavailable(why), "stress": unavailable(why),
                 "margin": {"state": "not_read", "reason": why, "note": sm.MARGIN_NOTE},
-                "charges": {"state": "not_read", "reason": why}}
+                "charges": {"state": "not_read", "reason": why},
+                **({"event_risk": er.context(what="strategy", underlying="", legs=[], quote=None, now=now, index=None,
+                                             entry_at=None, expiry=None, inputs={"reason": why}, cfg=cfg)}
+                   if events is not None else {})}
     mlegs = [leg for leg, _ in built]
     under = underlying_quote([payloads.get(leg["leg_ref"]) for leg in legs if leg["ref_kind"] == PERSONAL], mlegs)
     out: dict[str, Any] = {"information_only": True, "state": "ok", "reason": None}
@@ -180,6 +236,11 @@ def strategy_math(legs: list[dict], payloads: dict[str, dict], now: datetime, *,
         out["margin"] = margin(mlegs)
     out["charges"] = (charges(mlegs) if charges is not None
                       else {"state": "not_read", "reason": margin_reason or SUGGESTION_MARGIN})
+    if events is not None:
+        out["event_risk"] = _event_context(mlegs, under, now, index=index_of(legs, payloads, underlying),
+                                           marked=out["mark"] if out["mark"].get("state") == "ok" else None,
+                                           events=events, underlying=underlying, entry_at=entry_at, cfg=cfg,
+                                           schedule=schedule)
     return out
 
 
@@ -187,9 +248,22 @@ class Workbench:
     """The strategies read joined with the strategy math, over the strategy book (trades.strategies)."""
 
     def __init__(self, book: StrategyBook, kite: KiteReads | None = None, cfg_loader=sm.load_config,
-                 schedule_loader=shared.session.load):
+                 schedule_loader=shared.session.load, events=None):
         self.book, self.kite = book, kite or KiteReads()
         self.cfg_loader, self.schedule_loader = cfg_loader, schedule_loader
+        self.events = events   # T-3611 step 6: ``ideas_event_risk`` in the service (None: no event context)
+
+    def _events(self, strategies: list[dict], payloads: dict[str, dict], now: datetime) -> dict | None:
+        """One event read for the stored strategies: their underlyings, the last leg expiry, the earliest entry."""
+        if self.events is None or not strategies:
+            return None
+        symbols = sorted({str(s.get("underlying") or "").upper() for s in strategies if s.get("underlying")})
+        expiries = [date.fromisoformat(str(leg["expiry"])[:10]) for s in strategies for leg in s["legs"]
+                    if leg.get("expiry")]
+        entries = [e for e in (entry_of(s, payloads) for s in strategies) if e is not None]
+        if not symbols or not expiries:
+            return {"contract": er.CONTRACT, "symbols": {}, "reason": "no underlying or expiry on these legs"}
+        return self.events(symbols, max(expiries), min(entries) if entries else now, now)
 
     def read(self, now: datetime | None = None) -> dict:
         now = now or self.book.clock.now()
@@ -201,12 +275,15 @@ class Workbench:
         with self.book.repo.connect() as conn:
             payloads = self.book.payloads(conn, ids)
 
-        def joined(s: dict) -> dict:
+        events = self._events(view["strategies"], payloads, now)
+
+        def joined(s: dict, risk: dict | None = None) -> dict:
             return {**s, "math": strategy_math(s["legs"], payloads, now, cfg=cfg, schedule=schedule,
                                                margin=self.kite.margin, charges=self.kite.charges,
-                                               underlying=s.get("underlying"))}
+                                               underlying=s.get("underlying"), events=risk,
+                                               entry_at=entry_of(s, payloads) if risk is not None else None)}
 
-        strategies = [joined(s) for s in view["strategies"]]
+        strategies = [joined(s, events) for s in view["strategies"]]
         single_legs = [joined(s) for s in view["single_legs"]]
         suggestions = []
         for s in view["suggestions"]:

@@ -13,7 +13,8 @@ from backtest.tests.test_t2645_coverage_and_audit import COSTS, LABELLING, MON, 
 from ideas import paper_ledger
 from ideas.ideas import lifecycle
 from ideas.ideas.lifecycle import OVERNIGHT_GAP_BASIS, OVERNIGHT_GAP_ENTRY, open_idea
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 
 FRI_BEFORE = date(2026, 10, 2)   # Gandhi Jayanti, an NSE holiday (verified 2026 calendar): Thu 1 Oct -> Mon 5 Oct
 

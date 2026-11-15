@@ -18,7 +18,7 @@ from ideas.ideas.read_views import (FULL_STATUSES, HELD_PREFIX, HELD_WINDOW, _AN
                                            actionable_row, held_override_reason)
 from ideas.ideas.display_errors import mark_display_error
 from ideas.ideas.router import shared
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.ideas.store import IdeaStore
 from ideas.inbox import HELD_BACKTEST
 
@@ -63,22 +63,17 @@ def _row_idea(item: dict, day_ideas: dict[date, list[dict] | None], event_time) 
 def _backtests_at_once(items: list[dict], day_ideas: dict[date, list[dict] | None], shared: dict | None) -> None:
     """T-190: each full row's precomputed historical backtest for its idea's (symbol, family, option side); read-only
     and fast (a cached JSON read). Evidence for a human: it never approves, blocks or routes. Failure -> UNAVAILABLE.
-    T-927: ``shared`` (lookup.shared_inputs, once per annotate call) saves the per-row path and fingerprint work.
+    T-927 / T-3004: ``shared`` (shared.contracts.backtest_lookup.shared_inputs, once per annotate call): the view read once.
     T-2790: every row of one annotate call in ONE worker-thread step. A row whose event time cannot be read gets none
     here: annotate_one meets the same error and records it (as before)."""
     from ideas.ideas.risk_gate import event_time
-    try:
-        from backtest.core.lookup import backtest_for
-    except Exception as exc:  # noqa: BLE001 - the inbox must always load
-        backtest_for, failed = None, exc
+    from shared.contracts.backtest_lookup import backtest_for
     for item in items:
         try:
             _day, idea = _row_idea(item, day_ideas, event_time)
         except Exception:  # noqa: BLE001 - see the docstring
             continue
         try:
-            if backtest_for is None:
-                raise failed
             pay = item.get("payload") or {}
             idea = idea or {}
             contract = pay.get("contract") or idea.get("contract") or {}
@@ -97,11 +92,8 @@ def per_call_inputs() -> dict:
     A None value makes each row read that input itself, exactly as before."""
     from ideas import risk_budget
     from ideas.ideas import event_check, risk_gate
-    try:
-        from backtest.core import lookup as backtest_lookup
-        backtest = backtest_lookup.shared_inputs()
-    except Exception:  # noqa: BLE001 - each row then resolves (and reports) it itself, as before
-        backtest = None
+    from shared.contracts import backtest_lookup
+    backtest = backtest_lookup.shared_inputs()   # the jobs-written view, read once (T-3004); fails closed per row
     schedule = risk_gate._schedule()
     try:   # the card facts' event files (event store config + downloads, calendar, NFO universe): once, not per card
         events = event_check.shared_inputs(schedule=schedule)
@@ -229,8 +221,7 @@ def build(ctx: SimpleNamespace) -> None:
                     "live price is checked against the card's entry and stop. Try again in a minute, in market hours.")
         return None
 
-    def approval_decision(item: dict, gate: dict, mode: str, config_ok: bool,
-                          backtest_policy: dict | None = None, live_gate_version: str | None = None) -> dict:
+    def approval_decision(item: dict, gate: dict, mode: str, config_ok: bool) -> dict:
         """T-362 (fail closed): what approving this card needs, shown on the card (item["approval"]) and applied by the
         approve endpoint. state OK | OVERRIDE (a written reason of min_override_chars) | REFUSED (never approvable)."""
         from ideas.ideas import liquidity
@@ -246,22 +237,10 @@ def build(ctx: SimpleNamespace) -> None:
                 never.append("risk.yaml is unreadable, so no gate can run: approvals are refused until it is fixed")
             if event_type in set(gate.get("not_approvable_events") or []):
                 never.append(f"{event_type} is a notice, not an entry: it cannot be approved")
-            policy = backtest_policy or {}
-            if (mode == "live" and event_type in set(gate.get("entry_events") or [])
-                    and policy.get("mode") not in {"off", "advisory", "enforce_negative"}
-                    and policy.get("allow_override") is not True):
-                # T-1357: enforce_negative leaves every entry it does not hold exactly as in advisory (its held cards go
-                # through the HELD_BACKTEST override path of the approve route); T-2261: advisory never needs ELIGIBLE
-                evidence = pay.get("backtest_gate")
-                if not isinstance(evidence, dict) or evidence.get("verdict") != "ELIGIBLE":
-                    never.append("Strategy eligibility evidence is missing or not ELIGIBLE; risk overrides cannot release it")
-                elif not live_gate_version or evidence.get("config_version") != live_gate_version:
-                    never.append("Strategy eligibility belongs to an unavailable or obsolete configuration")
             if item.get("status") == HELD_BACKTEST:
-                # T-1578 (owner 22 Oct 2026, docs/DECISIONS.md): a held card is approvable with a written reason when
-                # risk.yaml backtest_gate.allow_override is true (the approve route's HELD_BACKTEST path); the reason
-                # names the hold and its figures. Without this a held card that passed the risk gate came back OK and
-                # the Desk showed "not approvable".
+                # T-1578: a card held before D-013 (stored HELD_BACKTEST, history) is approvable with a written reason
+                # inside its window (the approve route's HELD_BACKTEST path); the reason names the hold and its figures.
+                # D-013 deleted the holding modes and their allow_override switch: no backtest result refuses approval.
                 hold = pay.get("backtest_hold") if isinstance(pay.get("backtest_hold"), dict) else {}
                 if event_type not in set(gate.get("entry_events") or []):
                     # T-1730 (root cause): this branch added the override line for ANY event type of a held row, so a
@@ -274,11 +253,8 @@ def build(ctx: SimpleNamespace) -> None:
                 elif item.get(HELD_WINDOW):
                     never.append(f"{item[HELD_WINDOW]}: a held card is approvable only inside the window a pending "
                                  "card has")
-                elif policy.get("allow_override") is True:
-                    override.insert(0, held_override_reason(hold))
                 else:
-                    never.append(f"{HELD_PREFIX}: {hold.get('reason') or hold.get('code') or 'no reason recorded'}; "
-                                 "risk.yaml backtest_gate.allow_override is false, so a held idea cannot be approved")
+                    override.insert(0, held_override_reason(hold))
             if mode == "live" and item.get("status") in FULL_STATUSES and _option_entry(item, gate):
                 # T-1605: a HELD_BACKTEST option card is approvable (with a reason, T-1578), so it needs the same
                 # fresh live quote as a pending one; before, a held card went through on the reason alone
@@ -392,7 +368,7 @@ def build(ctx: SimpleNamespace) -> None:
         import sqlite3
 
         from ideas.ideas import card_readiness, monitor
-        from ideas.ideas.params import load_params
+        from shared.contracts.ideas_params import load_params
         for item in items:
             item.pop(card_readiness.NOW_KEY, None)
         entries = [i for i in items if str((i.get("payload") or {}).get("event_type") or "").upper()
@@ -559,30 +535,22 @@ def build(ctx: SimpleNamespace) -> None:
         import logging
         from ideas import guardrails
         from ideas.ideas import risk_gate
+        from shared.contracts import risk_rules
         is_full = full or actionable_row
         try:
             # T-262: config work runs in a worker thread so the event loop stays free while the queue is annotated.
             def annotation_config():
-                from backtest.core import gate_store   # T-1719: the one memoised gate version (re-hashed on a file change)
-                loaded = risk_gate.load_config()
-                policy = loaded[0].get("backtest_gate") or {}
-                live_version = None
-                if policy.get("mode") != "off":
-                    try:
-                        live_version = gate_store.current_version()
-                    except Exception as exc:
-                        logging.getLogger(__name__).warning("approval_gate_version_failed error=%s", type(exc).__name__)
-                return loaded, risk_gate.approval_quote_config(), live_version, per_call_inputs()
+                return risk_rules.load_config(), risk_gate.approval_quote_config(), per_call_inputs()
             t = time.monotonic()
             # Owner 20 Oct (the 'Desk list was slow' line every minute): re-reading these files cost ~0.16 s per Desk
             # refresh; they change only outside the freeze, so one read serves ANNOT_CONFIG_TTL seconds.
             hit = _ANNOT_CONFIG.get("value")
             if hit is not None and time.monotonic() - _ANNOT_CONFIG["at"] < ANNOT_CONFIG_TTL:
-                (risk, version), quote_cfg, live_gate_version, per_call = hit
+                (risk, version), quote_cfg, per_call = hit
             else:
                 hit = await asyncio.to_thread(annotation_config)
                 _ANNOT_CONFIG.update(value=hit, at=time.monotonic())
-                (risk, version), quote_cfg, live_gate_version, per_call = hit
+                (risk, version), quote_cfg, per_call = hit
             schedule, backtest_shared = per_call["schedule"], per_call["backtest"]
             _lap("annotate.config", t)
             gate = risk.get("idea_gate") if isinstance(risk.get("idea_gate"), dict) else {}
@@ -824,8 +792,7 @@ def build(ctx: SimpleNamespace) -> None:
                             _attach_rr(item, risk_gate.subject_from_item(item, None), risk)
                         except Exception as rr_exc:  # noqa: BLE001 - display only; a malformed payload has no figure
                             mark_display_error(item, "reward_risk", rr_exc, "card_reward_risk_failed")   # T-3502
-                item["approval"] = approval_decision(item, gate, mode, version is not None,
-                                                      risk.get("backtest_gate"), live_gate_version)
+                item["approval"] = approval_decision(item, gate, mode, version is not None)
 
             bound = asyncio.Semaphore(ANNOTATE_CONCURRENCY)
 

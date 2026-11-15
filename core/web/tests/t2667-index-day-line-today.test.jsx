@@ -2,7 +2,7 @@ import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup as render} from 'react-dom/server';
 import {IndexDayLine, SPARK_WAIT_MS, sparkCloses, sparkReadPlan} from '../components/dashboard/IndexSpark';
 
-// T-2667 (live 2 Nov): in session the Dashboard's NIFTY card ended its day line at the previous close (23,053.1, the
+// T-2667 (live 2 Nov): in session Home's NIFTY card ended its day line at the previous close (23,053.1, the
 // last session's bars the broker's 1D read answers before today's first bar) while NIFTY traded at 23,296.
 const bar = (date, close) => ({date, close});
 const friday = [bar('2026-10-30T15:20:00+05:30', 23060), bar('2026-10-30T15:25:00+05:30', 23053.1)];

@@ -215,10 +215,7 @@ def test_ideas_ai_notes_and_sizing_are_owner_only():
                   "/api/ideas/performance/records",
                   "/api/ideas/desk/ai/explain", "/api/ideas/ai-validations", "/api/ideas/ask/evidence",   # AI notes
                   "/api/ideas/option-guide",   # sizing: the strike and its fit to the day budget
-                  "/api/trades/active", "/api/trades/paper-log",
-                  "/api/broker/wealth/recommendations", "/api/broker/wealth/recommendations/{symbol}",
-                  "/api/broker/wealth/signals/feedback", "/api/broker/tickers/alerts", "/api/broker/tickers/crossovers",
-                  "/api/broker/tickers/{symbol}/analysis"]
+                  "/api/trades/active", "/api/trades/paper-log"]
     for address in owner_only:
         assert address in reads, address   # still a route at this address
         assert classify(sample(address)) == "refused", address

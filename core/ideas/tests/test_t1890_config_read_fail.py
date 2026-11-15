@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-import ideas.ideas.params as params_module
+import shared.contracts.ideas_params as params_module
 from ideas import rule_version
 from ideas.ideas import monitor
 from ideas.tests.test_idea_lifecycle_t252 import (ACTIVATED, IDEA, STOP, WATCH, make, session_clock,  # noqa: F401

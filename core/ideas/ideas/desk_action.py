@@ -43,7 +43,7 @@ from datetime import date, datetime
 
 from ideas import clock as clk
 from ideas.clock import ist_hhmm
-from ideas.ideas.series import IST
+from shared.session import IST
 from shared.contracts.money import rupees
 from shared.contracts.numeric import finite_number as _num
 
@@ -85,7 +85,7 @@ def kind_of(item: dict) -> str:
 
 # T-2951 (T-2737 owner-vs-system study 5 Nov: 19 index option ideas among 824 stock-option ideas in 1,853 records, and
 # the owner's profit came from NIFTY): every Desk row says its asset lane, so index option ideas get their own group in
-# the Desk list and their own why-none counts and are never buried under stock options.
+# the Ideas list and their own why-none counts and are never buried under stock options.
 INDEX_OPTION, STOCK_OPTION, STOCK, OTHER = "INDEX_OPTION", "STOCK_OPTION", "STOCK", "OTHER"
 ASSET_LANES = (INDEX_OPTION, STOCK_OPTION, STOCK, OTHER)
 ASSET_LANE_WORDS = {INDEX_OPTION: "index options", STOCK_OPTION: "stock options", STOCK: "stocks", OTHER: "other"}
@@ -282,7 +282,7 @@ def backtest_advisory(item: dict) -> dict:
     if exp is None:   # T-2121: a data fault is "not available", never worded like a strategy result
         text = unavailable_text(gate, hold) or f"Backtest: no past evidence ({_no_evidence_why(gate)})"
         return {"text": f"{text} — advisory, not a block", "tone": "warn", **chip}
-    head = f"Backtest ({judged_exit_words()})"
+    head = f"Backtest ({gate.get('judged_exit') or judged_exit_words()})"   # T-3591: the exit the night judged
     if exp > 0:
         return {"text": f"{head}: makes {rupees(exp, signed=True)} / lot after costs{detail} — advisory", "tone": "good",
                 **chip}
@@ -414,7 +414,7 @@ def plan_cost(item: dict, costs: dict | None = None) -> list[int] | None:
     the T1 gain, and the sessions behind the cell read. Numbers only (T-3115: a day holds 180 alert rows; the words are
     lib/position-levels.js ideaCostText). ``costs``: costs.yaml, read once by a list. None: not an option, no T1 yet, or no
     measurement of its own class."""
-    from ideas.ideas import trade_costs
+    from shared.contracts import trade_costs
     from ideas.risk_budget import load_costs
     if kind_of(item) != "OPTION":
         return None
@@ -566,7 +566,7 @@ def _ran_word(item: dict) -> str:
     return "Premium" if kind_of(item) in QUOTED_KINDS else "Price"
 
 
-# T-2690: the card's plain marker when it must look non-actionable on the Desk (greyed, no take wording)
+# T-2690: the card's plain marker when it must look non-actionable in Ideas (greyed, no take wording)
 NOT_ACTIONABLE = {"target_hit": "Target already hit", "against_market": "Against the market now", "missed": "Missed",
                   "near_exit": "Close to the plan exit", "chased": "Premium already ran",
                   "watch_card": "Watch card - no entry yet", "unreadable": "Not takeable",
@@ -767,7 +767,7 @@ READY_WORDS = "Ready, verified"
 NOT_VERIFIED = "Not verified: "
 NO_LONGER_READY = "No longer ready: "
 CHECKS_RUNNING = "live checks have not finished yet"
-NO_CARD = "its card is no longer on the Desk"
+NO_CARD = "its card is no longer in Ideas"
 CHECKS_UNREADABLE = "the live checks could not be read"
 VERIFIED_ALERT_KINDS = ("IDEA", "NEW_IDEA", "ACTIVATED", READY_KIND)
 
@@ -858,7 +858,7 @@ def stamp_unverified(alerts: list[dict]) -> None:
 
 def _alert_card(row: dict) -> dict:
     """T-3114: what the rail needs of an idea's Desk row, whatever its lane (view=alerts lists queue.items only): the card to
-    open on the Desk and its "Entry · Stop · Risk 1 lot" line (lib/position-levels.js levelsOfItem / riskText)."""
+    open in Ideas and its "Entry · Stop · Risk 1 lot" line (lib/position-levels.js levelsOfItem / riskText)."""
     pay = _pay(row)
     detail = pay.get("detail") if isinstance(pay.get("detail"), dict) else {}
     risk = row.get("risk_1_lot")
@@ -1012,7 +1012,32 @@ def sent_evidence(item: dict, track: dict, now: datetime, cfg: dict) -> dict:
         "valid_until_basis": "entry window" if lane.get("window_end") else (
             "idea" if detail.get("valid_until") else None),
         "decision_support": "Decision support only: no order was or will be placed, modified or cancelled.",
+        # T-3611 step 5: what the alert's news context reads (ideas/alerts/news_context.py): its instrument, its side and
+        # core's event window as the card had it when sent (a scheduled event before expiry / within the hold)
+        "underlying": pay.get("symbol") or contract.get("underlying") or item.get("symbol"),
+        "direction": _direction_of(pay, contract),
+        "event_window": _event_window(item),
     }
+
+
+def _direction_of(pay: dict, contract: dict) -> int | None:
+    """+1 bullish / -1 bearish / None of the idea (direction_arbiter.direction; an option idea without a side is a
+    bought option, as the level check reads it). A multi-leg idea has no one side: None."""
+    from ideas.ideas.direction_arbiter import direction
+    if isinstance(pay.get("legs"), list) and pay["legs"]:
+        return None
+    kind = "OPTION" if contract.get("option_type") else str(pay.get("kind") or "").upper() or None
+    side = str(pay.get("side") or "").upper()
+    side = side if side in ("BUY", "SELL") else "BUY" if kind == "OPTION" else None
+    return direction(kind, side, contract)
+
+
+def _event_window(item: dict) -> dict | None:
+    """The card's event annotation as it was when sent (event_check.for_card's state, detail and window)."""
+    check = item.get("event_check") if isinstance(item.get("event_check"), dict) else None
+    if check is None:
+        return None
+    return {k: check.get(k) for k in ("state", "flag", "detail", "window") if check.get(k) is not None}
 
 
 # T-2431 (owner 30 Oct 2026): why no card is Ready to take, counted by the step of the one rule above that stopped each

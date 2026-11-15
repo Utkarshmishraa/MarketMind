@@ -16,10 +16,11 @@ from datetime import date, datetime, timedelta
 import numpy as np
 
 import shared.session
-from ideas.ideas.equity import DailyContext
+from shared.contracts.daily_context import DailyContext
 from shared.contracts.kite_names import option_is_index
 from shared.contracts.option_facts import implied_vol
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 
 
 @dataclass(frozen=True)

@@ -1,7 +1,7 @@
 // T-397 / T-2507: the Kite connection (System › Kite and accounts) and the security fixes of the Kite login: the request
 // token is consumed and stripped from the address bar; the enforcement chips of Every setting (System › Storage and
 // settings) that say whether an override is possible; anchored times, the release rule and plain words. The Kite tab's
-// account facts, key-rule table and section list are gone (T-2507: cash is the Desk Size card's, every setting is one list).
+// account facts, key-rule table and section list are gone (T-2507: cash is the Ideas Size card's, every setting is one list).
 // Every figure below is a FIXTURE (SIMULATED), not live data.
 import { readFileSync } from 'node:fs';
 import { kiteValidUntil } from '../lib/kite-state.js';

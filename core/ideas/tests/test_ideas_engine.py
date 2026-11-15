@@ -3,13 +3,16 @@ from pathlib import Path
 
 import pytest
 
-from ideas.ideas.equity import DailyContext, EquitySetup, find_trigger
+from ideas.ideas.equity import EquitySetup, find_trigger
+from shared.contracts.daily_context import DailyContext
 from ideas.ideas.lifecycle import open_idea, step_equity, step_option
 from ideas.ideas.messages import TEST_LABEL, render
-from ideas.ideas.options import Contract, choose_contract, premium_levels, round_premium, session_eligible
+from ideas.ideas.options import choose_contract, premium_levels, round_premium, session_eligible
+from shared.contracts.option_contract import Contract
 from ideas.ideas.option_levels import expiry_floor
-from ideas.ideas.params import load_params
-from ideas.ideas.series import IST, Bar
+from shared.contracts.ideas_params import load_params
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.inbox import Inbox
 
 PARAMS = load_params()
@@ -221,7 +224,8 @@ def test_ft53_no_new_stock_trigger_after_the_15_00_bar():
     """FT-53 (user decision 9 Oct 2026): a break on a bar closing after 15:00 IST waits for the next session."""
     from datetime import datetime, timedelta
     from ideas.ideas import equity
-    from ideas.ideas.series import IST, Bar
+    from shared.session import IST
+    from shared.contracts.bar import Bar
     import yaml
     from pathlib import Path
     params = yaml.safe_load((Path(__file__).resolve().parents[2] / "config" / "ideas.yaml").read_text(encoding="utf-8"))

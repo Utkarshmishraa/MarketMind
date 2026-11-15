@@ -78,7 +78,7 @@ def cusum_breach(series: list[float], drift_r: float, h: float, min_sessions: in
 
 def step_of(family_status: str | None, cert: dict | None, demotion: dict | None) -> str:
     """The ladder step of one family x side from its library status, its live certification and latest demotion."""
-    from ideas.ideas.backtest_gate import demoted_after
+    from backtest.core.live_verdict import demoted_after
     if family_status != "PUBLISHED_PRIOR":
         return RESEARCH
     if not cert or cert.get("verdict") != "CERTIFIED" or not str(cert.get("approval_ref") or "").strip():
@@ -149,7 +149,7 @@ def main(argv=None) -> int:
     parser.add_argument("--db", default=None, help="trading database (default: ORCHESTRATOR_DB_PATH)")
     args = parser.parse_args(argv)
     from ideas.config import trading_db_path
-    from ideas.ideas.risk_gate import load_config as risk_config
+    from shared.contracts.risk_rules import load_config as risk_config
     from ideas.paper_ledger import EXIT_CONFIG_ERROR, PaperLedger, ledger_path, report_job
     from backtest.core import data_root, gate_store, load_config
     db = Path(args.db) if args.db else trading_db_path()

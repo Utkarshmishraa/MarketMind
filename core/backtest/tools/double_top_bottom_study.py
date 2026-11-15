@@ -347,7 +347,7 @@ class Prices:
     lot_of: object
 
     def lot(self, di: int) -> int | None:
-        return self.lot_of(self.expiries[di][0]) if self.expiries[di] else None
+        return self.lot_of(self.days[di], self.expiries[di][0]) if self.expiries[di] else None
 
 
 def bar_time(s: Series, i: int, at_open: bool) -> datetime:
@@ -390,7 +390,7 @@ def price_trade(row: dict, s: Series, px: Prices, side: int) -> dict:
     if p_in < om.MIN_ENTRY_PREMIUM:
         return out
     p_out = bs_price(spot_out, strike, om.years_between(expiry_at, at_out), om.sigma_at(px.ivs[xi], spot_out), px.pricing.rate, cp)
-    got = px.pricing.net(p_in, p_out, day, at_in, at_out, strike, spot_in, spot_out, cp, px.lot_of(expiry))
+    got = px.pricing.net(p_in, p_out, day, at_in, at_out, strike, spot_in, spot_out, cp, px.lot_of(day, expiry))   # T-3607: the lot known at entry
     if got is not None:
         out["opt_pct"], out["opt_rs"] = got[0], got[1]
     return out
@@ -644,7 +644,8 @@ def research_rule(inp) -> list[dict]:
             rows, _ = trades(s, r, "confirmed", side, found)
             for row in rows:
                 out.append(event(word, name, side, daily[row["signal"]].session, daily[row["entry_i"]].session, side * row["neck"], side * row["stop"],
-                                 side * row["target"], row["points"] / abs(row["entry"]) * 100, row["outcome"], abs(row["entry"]), abs(row["exit"])))
+                                 side * row["target"], row["points"] / abs(row["entry"]) * 100, row["outcome"], abs(row["entry"]), abs(row["exit"]),
+                                 exit_day=daily[row["exit_i"]].session))
             for p in found:
                 t = p["confirmed"]
                 if t + r.hold >= n:

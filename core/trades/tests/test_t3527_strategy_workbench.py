@@ -182,7 +182,7 @@ def test_migration_15_keeps_the_events_and_allows_dissolved(tmp_path):
     repo = TradeRepository(tmp_path / "m.sqlite3")
     repo.initialize()
     with repo.connect() as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == MIGRATIONS[-1].version == 15
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == MIGRATIONS[-1].version >= 15
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(strategy_legs)")}
         assert {"quantity", "entry_price", "underlying"} <= cols
         conn.execute("INSERT INTO strategy_events VALUES ('e','s','DISSOLVED','x','{}')")

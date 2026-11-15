@@ -18,7 +18,7 @@ const json = (body: unknown) => ({status: 200, contentType: 'application/json', 
 const iso = (msAgo: number) => new Date(SHELL_NOW.getTime() - msAgo).toISOString();
 
 // ---- page mocks (SIMULATED; shapes as the page specs that own them) ----
-// T-1473 (live 24 Oct: 'Bias TREND_DOWN' on the Dashboard): the regime code the server sends, in the brief
+// T-1473 (live 24 Oct: 'Bias TREND_DOWN' on Home): the regime code the server sends, in the brief
 const TREND_DOWN = {value: 'TREND_DOWN', source: 'Orchestrator regime snapshot', as_of: BRIEF_AT, stale: false};
 const DASH_PLAN = {...PREMARKET_PLAN, morning_brief: {...PREMARKET_PLAN.morning_brief, bias: TREND_DOWN}};
 const NEWS = {items: [
@@ -55,7 +55,7 @@ const DATA_COLLECTION = {schema: 'mm.data_collection.v1', computed_at: iso(20_00
   ticks: {state: 'last_good', session: '2026-10-22', label: 'today', accepted: 812345, rejected: 7, reasons: [{text: 'price missing or not above zero', count: 5}]},
   record: {written_at: iso(3600_000), error: null}, read_only: true};
 
-/** Options · NIFTY (/market-insight, T-2449: the research page with the options tool first): SIMULATED Insight reads.
+/** Option chain · NIFTY (/option-chain, T-2449: the research page with the options tool first): SIMULATED Insight reads.
  *  The one Options mock of the specs that need its cards drawn (t1666, the T-1394 inventory). */
 export async function mockOptions(page: Page) {
   await mockShell(page);
@@ -98,9 +98,9 @@ export async function mockSystem(page: Page) {
 
 export const PAGES: {name: string; path: string; when: Date | string | number; mock: (page: Page) => Promise<void>}[] = [
   {name: 'Dashboard', path: '/dashboard', when: DASH_AT, mock: async page => { await mockDashboard(page, MONITOR, DASH_PLAN as typeof PREMARKET_PLAN); await page.route('**/api/news*', r => r.fulfill(json(NEWS))); }},
-  {name: 'Trades › Today', path: '/personal-trades', when: SHELL_NOW, mock: page => mockTrades(page)},
-  {name: 'Holdings', path: '/portfolio', when: SHELL_NOW, mock: page => mockTrades(page)},
-  {name: 'Charts', path: '/chart', when: CHART_AT, mock: page => mockChart(page)},
+  {name: 'Trades › Open', path: '/trades', when: SHELL_NOW, mock: page => mockTrades(page)},
+  {name: 'Holdings', path: '/trades?tab=holdings', when: SHELL_NOW, mock: page => mockTrades(page)},
+  {name: 'Charts', path: '/charts', when: CHART_AT, mock: page => mockChart(page)},
   {name: 'News › India', path: '/news', when: SHELL_NOW, mock: async page => {
     await mockShell(page);
     await page.route('**/api/ideas/operations/board', r => r.fulfill(json(BOARD_AI_ON)));
@@ -111,7 +111,7 @@ export const PAGES: {name: string; path: string; when: Date | string | number; m
     await page.route('**/api/ideas/operations/board', r => r.fulfill(json(BOARD_AI_ON)));
     await page.route(u => /\/api\/broker\/news$/.test(u.pathname), r => r.fulfill(json(NEWS)));
   }},
-  ...['/backtesting', '/backtesting?tab=test', '/paper-ledger'].map(path => ({name: `Backtest ${path}`, path, when: SHELL_NOW, mock: async (page: Page) => {
+  ...['/research', '/research?tab=test', '/research?tab=paper'].map(path => ({name: `Backtest ${path}`, path, when: SHELL_NOW, mock: async (page: Page) => {
     await mockShell(page);
     await routeBacktestView(page, FAMILIES);
     await page.route(u => u.pathname.endsWith('/api/ideas/paper-ledger'), r => r.fulfill(json(PAPER(new URL(r.request().url()).searchParams.get('kind') || 'LIVE'))));
@@ -121,7 +121,7 @@ export const PAGES: {name: string; path: string; when: Date | string | number; m
   ...['/system', '/system?view=kite', '/system?view=setup', '/ai']
     .map(path => ({name: `System ${path}`, path, when: SHELL_NOW, mock: mockSystem})),
   // T-3266: the Desk is its one view read: an empty SIMULATED view (no rows), as a quiet start of day
-  {name: 'Desk', path: '/orchestrator', when: SHELL_NOW, mock: async page => {
+  {name: 'Desk', path: '/ideas', when: SHELL_NOW, mock: async page => {
     await mockShell(page);
     await page.route(u => u.pathname.endsWith('/api/ideas/desk/view'), r => r.fulfill(json({view: 'desk', version: 'sim-0', rows: [],
       parts: {ideas: {state: 'ok'}, positions: {state: 'ok'}, alerts: {state: 'ok'}}, day: {text: 'No setups today yet.'}})));

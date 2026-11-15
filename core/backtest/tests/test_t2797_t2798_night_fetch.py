@@ -21,7 +21,7 @@ from datetime import date, datetime, timedelta
 
 import shared.session
 from shared.contracts import kite_history
-from ideas.ideas.series import IST
+from shared.session import IST
 from backtest.core import load_config
 from backtest.core import data as bt_data
 from backtest.core import engine

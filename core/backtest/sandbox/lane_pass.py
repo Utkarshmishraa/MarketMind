@@ -30,7 +30,7 @@ from datetime import datetime
 from pathlib import Path
 
 from ideas import clock as clk
-from ideas.clock import IST
+from shared.session import IST
 
 LANE_FILE = "lane.jsonl"
 NO_TAPE = "NO_TAPE"

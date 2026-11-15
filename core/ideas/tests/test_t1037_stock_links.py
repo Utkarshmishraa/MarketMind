@@ -6,7 +6,7 @@ from __future__ import annotations
 from datetime import date, datetime, time
 
 from ideas.ideas import monitor
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_monitor_links import stored_waiting_link
 

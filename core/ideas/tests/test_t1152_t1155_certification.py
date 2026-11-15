@@ -1,5 +1,6 @@
 """T-1152 (owner approval next to a CERTIFIED cell), T-1155 (holdout keyed on sessions, cumulative trials) and the
 Deflated Sharpe Ratio (report only). SIMULATED data only; nothing reaches Kite, nothing places orders."""
+from backtest.core import live_verdict
 import json
 import re
 import sqlite3
@@ -305,22 +306,20 @@ def test_gate_reads_the_pooled_certification_whatever_today_s_market_type():
     from ideas.ideas import backtest_gate
     from backtest.core.gate_rules import ALL_MARKETS
     asked = []
-    backtest_gate.cache_bundle(lambda *a: None, None, "v1",
+    live_verdict.cache_bundle(lambda *a: None, None, "v1",
                                {"kind": "OPTION", "symbol": "X", "family": KEY[0], "side": KEY[1]},
                                {"market_trend": "TREND_UP", "market_vol": "HIGH_VOL", "alignment": "ALIGNED"},
                                LAYER, GATE, {}, None, lambda *a: asked.append(a) or None, date(2026, 9, 30))
     assert asked == [(KEY[0], KEY[1], ALL_MARKETS, LAYER)]
 
 
-def test_negative_expectancy_hold_is_unchanged_by_pooled_certification():
-    """enforce_negative (T-1357) reads the regime-matched cell's expectancy, never the certification: a CERTIFIED and
-    approved pooled family still holds a negative-expectancy entry, and a positive one is never held by it."""
-    from ideas.ideas import backtest_gate
+def test_the_cell_figure_is_unchanged_by_pooled_certification():
+    """The verdict's figure is the regime-matched cell's expectancy, never the certification: a CERTIFIED and approved
+    pooled family still shows a negative-expectancy cell (a label, D-013), and a positive one is ELIGIBLE."""
     from ideas.tests.test_backtest_gate import good_cell
     approved = {"verdict": "CERTIFIED", "approval_ref": "SIMULATED-OWNER-OK", "market_regime": "ALL"}
     negative = verdict(bun=bundle(own=good_cell(expectancy=-200.0, ci_low=-400.0, stressed_expectancy=-300.0),
                                   certification=approved))
-    assert backtest_gate.negative_expectancy(negative) == -200.0
-    assert backtest_gate._holds_entry(negative, "enforce_negative") is True
+    assert negative["verdict"] == "HOLD" and negative["expectancy"] == -200.0
     positive = verdict(bun=bundle(certification=approved))
-    assert positive["verdict"] == "ELIGIBLE" and backtest_gate._holds_entry(positive, "enforce_negative") is False
+    assert positive["verdict"] == "ELIGIBLE" and positive["expectancy"] > 0

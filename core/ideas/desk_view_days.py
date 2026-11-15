@@ -117,7 +117,7 @@ def review_session(value: str, now: datetime) -> str:
     calendar, shared.session); a date as it is."""
     if value in REVIEW_WORDS:
         import shared.session
-        from ideas.ideas.series import IST
+        from shared.session import IST
         return shared.session.previous_session(now.astimezone(IST).date(), inclusive=True).isoformat()
     try:
         return datetime.strptime(value, "%Y-%m-%d").date().isoformat()

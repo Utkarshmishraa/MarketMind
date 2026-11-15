@@ -1,5 +1,5 @@
 // T-3242 (owner 8 Nov 2026: "far too much text", "move the approved and live ones to the top and keep the priority"): the
-// Backtest > My strategies cards' order and short face, pure. Every figure arrives from GET /api/ideas/backtest/view/my-strategies
+// Research > My strategies cards' order and short face, pure. Every figure arrives from GET /api/ideas/backtest/view/my-strategies
 // (the setups and the stored day); this only orders and words them. The long sentences stay reachable behind each card's Details.
 import {fixed, sentenceMoney, signedNumber} from '@/lib/ui-core/money.js';
 

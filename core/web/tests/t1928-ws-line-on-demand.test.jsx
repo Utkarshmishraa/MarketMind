@@ -16,7 +16,7 @@ vi.mock('../lib/get-json.js', () => ({getJson: async (url) => {
   if (String(url).endsWith('/api/shell/health')) return board.health;
   return String(url).endsWith('/api/shell/stream') ? {state: 'unreadable', reason: 'signal engine did not answer in 3 s'} : {};
 }}));
-vi.mock('next/navigation', () => ({usePathname: () => '/dashboard', useRouter: () => ({push: () => {}})}));
+vi.mock('next/navigation', () => ({usePathname: () => '/home', useRouter: () => ({push: () => {}})}));
 vi.mock('next/link', () => ({default: ({href, prefetch, children, ...rest}) => <a href={href} {...rest}>{children}</a>}));   // eslint-disable-line no-unused-vars
 
 let createRoot, QueryClient, QueryClientProvider, useShellStatus, StatusChips;
@@ -26,7 +26,7 @@ beforeAll(async () => {
   globalThis.ResizeObserver = class { observe() {} disconnect() {} };
   const store = new Map();
   globalThis.localStorage = {getItem: k => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k)};
-  globalThis.location = {search: '', pathname: '/dashboard', origin: 'http://localhost', href: 'http://localhost/dashboard'};
+  globalThis.location = {search: '', pathname: '/home', origin: 'http://localhost', href: 'http://localhost/dashboard'};
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   ({createRoot} = await import('react-dom/client'));
   ({QueryClient, QueryClientProvider} = await import('@tanstack/react-query'));

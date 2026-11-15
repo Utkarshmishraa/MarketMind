@@ -71,7 +71,7 @@ flowchart LR
   container. The folder holds deploy records, smoke results and test logs only, no secret.
 - **Research registry** (MVP 028, 12 Nov): ideas mounts the host's `local-data/research/registry` read-only at
   `/opt/mia/research-registry` (`MARKETMIND_RESEARCH_REGISTRY_DIR`, set and created by Run-Docker; store
-  `research-registry`, owner jobs) and reads it through `MM_RESEARCH_REGISTRY`: System › Setup shows its strategies
+  `research-registry`, owner jobs) and reads it through `MM_RESEARCH_REGISTRY`: System › Settings shows its strategies
   and experiments, labelled post-initial-tuning. Write-once JSON entries the research tools write; no secret.
 - **One single-flight rule** (T-1967 / T-2396, 30 Oct): `core/single_flight.py` (shared, owners.yaml) is the one helper for
   "join a fetch already in flight that covers my misses, else start exactly one": market-data's contract-quote fetches
@@ -126,10 +126,10 @@ The table is generated from `docs/architecture/owners.yaml` (the one ownership f
 | Option chain, OI, PCR, walls, max pain | market-data | snapshots.db | ideas, web | - |
 | Option pricing and strategy math (Black-Scholes, IV, Greeks, payoff, stress) | `core/shared/contracts/option_facts.py` + `strategy_math.py` | none (pure functions) | ideas, trades, market-data, collector, jobs (backtest) | - |
 | Signals | collector (observe-only) | `engine.sqlite3` | collector only (delivery log: dedupe, cooldown restore, /health counts, shadow outcomes); the record of a delivered signal is ideas `engine_signals` | GAP: rows stored before T-2837 still hold both copies (their removal is a migration of live data, an owner decision); outcomes computed twice (collector signal_outcomes, read by nothing; ideas observed_signal_outcomes): T-2989 |
-| Decisions, ideas, risk and alert gates, approval inbox | ideas (`ideas/`) | orchestrator SQLite | web, Desk, trades | - |
-| Alerts, acks, in-app notifications | ideas (T-911 alert service) | orchestrator SQLite | Desk, web | - |
-| Personal trades (actual fills, P&L) | trades (`trades/fills_basis.py`) | tracker SQLite | Desk (read-only evidence), web | GAP: link stored 3 ways (T-1044, blocked); notes in server `trade_journal.py` |
-| Desk-to-trade association | target: trades, INFERRED/CONFIRMED | tracker SQLite | Desk | written by ideas (idea_position_links) and trades (personal_idea_link_events, idea_match): T-1044 (blocked) |
+| Decisions, ideas, risk and alert gates, approval inbox | ideas (`ideas/`) | orchestrator SQLite | web, Ideas, trades | - |
+| Alerts, acks, in-app notifications | ideas (T-911 alert service) | orchestrator SQLite | Ideas, web | - |
+| Personal trades (actual fills, P&L) | trades (`trades/fills_basis.py`) | tracker SQLite | Ideas (read-only evidence), web | GAP: link stored 3 ways (T-1044, blocked); notes in server `trade_journal.py` |
+| Desk-to-trade association | target: trades, INFERRED/CONFIRMED | tracker SQLite | Ideas | written by ideas (idea_position_links) and trades (personal_idea_link_events, idea_match): T-1044 (blocked) |
 | Strategies (one parent, its legs, its events; the owner confirms groupings) | trades (`trades/strategies.py`) | tracker SQLite (strategy_instances, strategy_legs, strategy_events) | web (owner-only), ideas (later phases) | - |
 | Strategy configs, research, certification | jobs (`backtest`, `strategy_lab`) + `core/config` | trial and certification ledgers | ideas (backtest gate) | no single registry; CERTIFIED cell needs owner approval: T-1152 |
 | Settings and risk policy | `core/config/*.yaml` + `settings_registry.yaml` | git | all | client parses YAML itself (T-1161); code constants outside the registry: T-1192 |
@@ -151,25 +151,25 @@ flowchart LR
   ls --> dec["ideas: ideas, gates, desk_action"]
   md --> dec
   srv --> trd["trades: positions, day net"]
-  dec --> mon["/monitor + alerts"] --> desk["Desk / web"]
+  dec --> mon["/monitor + alerts"] --> desk["Ideas / web"]
   trd --> desk
 ```
-- **Desk take or watch** (T-2111, T-2112, *merged, not yet live*): ideas stamps every queue row with `desk_action`
+- **Ideas take or watch** (T-2111, T-2112, *merged, not yet live*): ideas stamps every queue row with `desk_action`
   `TAKE` only when every check passes (backtest, time window, liquidity, risk gate, entry triggered on the right side),
   else `WATCH` with its one plain reason and a paper line. The worker pass raises one `READY_TO_TAKE` alert per idea and
-  session (`ready_since`); the Desk shows the lanes My trades, Ready to take, Watch only, Finished. The browser never decides take or watch.
+  session (`ready_since`); Ideas shows the lanes My trades, Ready to take, Watch only, Finished. The browser never decides take or watch.
 - **Every idea notifies** (T-3092, T-3093, owner 6 Nov 2026, `docs/DECISIONS.md`): a new idea and its entry reached are action-tier alerts in
   the one alert service whatever the card's status, stating verification and direction exposure; the rail lists them from the alert rows.
   `alerts.yaml idea_flow` + `ideas/ideas/idea_rank.py` (shown first, not quality) decide only how loud: per window the first ones ring, the
   rest share one notice with one sound; Ready, verified always rings. No count blocks an idea. Delivery is in-app (a tab that is open).
 - **Shared monitor facts** (T-2131, T-2128, *merged, not yet live*): `/monitor` sends market-wide facts once per body
   in `body.shared` (India VIX, option-quality limits, risk config stamp, backtest build stamp, guardrails policy,
-  calendar events by id); the Desk's `joinSharedFacts` puts them back on each card. Default body 457.7 -> 437.5 KB,
+  calendar events by id); the Ideas page’s `joinSharedFacts` puts them back on each card. Default body 457.7 -> 437.5 KB,
   `view=desk` 398.9 -> 377.2 KB.
 - **Day net** (T-2113, DAY_NET_V2 from 29 Oct): one formula in the Tracker, `day.day_net` = Kite positions P&L (each
   leg closed today or open now, from its own entry: gross_since_entry at the row's shown price) - charges paid today,
   labelled LIVE / STALE / MARKET_CLOSED / NO_READ_TODAY with its source and as-of; the move from the previous close
-  (pnl_today, Kite's M2M view) is the separate `day_net.m2m`. Dashboard My day, Trades Net today and Desk Today read
+  (pnl_today, Kite's M2M view) is the separate `day_net.m2m`. Home My day, Trades Net today and Ideas Today read
   only that (web `dayNetView`).
 - **Expiry-aware exits** (T-2100, T-2101, *merged, not yet live*): the 15:15 plan exit applies to intraday plans only;
   a carried NRML option shows its expiry, sessions left, holding cost per lot per day and a gap note. Profit steps per
@@ -177,7 +177,7 @@ flowchart LR
 - **Faster reads** (*merged, not yet live*): card-fact inputs (indicators, daily bars, VIX) cached per underlying with
   as-of; a held option chain is served and refreshed once in the background instead of waited for; ATM signals computed
   once per quote batch / snapshot minute (single flight, off the event loop); the session recorder reads the light
-  `view=events` inbox; sessions-to-expiry is arithmetic (Desk first build 1,723 -> 179 ms). Streams are timed to their
+  `view=events` inbox; sessions-to-expiry is arithmetic (Ideas first build 1,723 -> 179 ms). Streams are timed to their
   first event only, never as slow reads (T-2110).
 - **Kite limiter** (T-1976, T-1973, *merged, not yet live*): priority lanes per caller tag in `kite_limits.yaml` (urgent
   capture repair and open-position quotes before bulk candle refreshes, same budget); every Kite-backed market-data read
@@ -248,7 +248,7 @@ the web server attaches it to proxied browser writes, ai (internet access) does 
   (`scripts/nightly_report.py`), never a release blocker.
 
 ## 8. UI: one layout for the whole app (T-1394)
-Spec `543472879:docs/designs/T-1394-layout-system.md`. Every screen (the React Desk in `core/web/components/desk` on
+Spec `543472879:docs/designs/T-1394-layout-system.md`. Every screen (the React Ideas page in `core/web/components/desk` on
 `core/web/lib/desk-logic`, and every web page including the AI tab) uses the same zones: header with the page tabs, a
 KPI strip, an equal-height card grid with a detail drawer, and the right rail (Market & status panel, Alert box:
 CRITICAL pinned, newest first). The shell reads `GET /api/market/indices` once per poll for the whole app. Visual
@@ -256,30 +256,31 @@ values come from `core/config/ui/` (generated `ui-tokens.css`, `ui-layout.js`); 
 Budgets in `core/config/ui/perf-budget.json` are enforced by the gate. Tests check behaviour, never pixels.
 
 ## 9. Alert quality loop
-- **Backtest gate:** `risk.yaml backtest_gate.mode: enforce_negative`: an entry is held only when its family's
-  expectancy after costs is negative; on a version mismatch the last complete negative figure still holds. Held cards
-  are approvable with a written reason (`backtest/core/gate_store.py`, `gate_rules.py`).
+- **Backtest gate:** `risk.yaml backtest_gate.mode: advisory` (D-013: a label, never a hold; the holding modes are
+  deleted). The jobs step `backtest_verdicts` (`backtest/core/live_verdict.py`) writes the next session's verdict of
+  every family x side x symbol; the ideas service only reads that file (`ideas/ideas/backtest_gate.py`, contract
+  `shared/contracts/backtest_verdict.py`): missing, stale or other-settings reads "Backtest not available" (T-3591).
 - **Chrome notifications** (T-3102): the owner's tab that owns sound (`components/alerts-global/chrome-notify.js`, one call in
   `useGlobalAlerts` ingest) shows what the sound step says rings; no service worker and no server send. The record is the alert's
   own log (`alerts/service.py` `record_delivery`, `delivery_read`; `/api/ideas/alerts/delivery`, owner only).
-- **Alert review** (T-1343): nightly flaw tags per live alert with paper outcomes; board in Desk Review.
+- **Alert review** (T-1343): nightly flaw tags per live alert with paper outcomes; board in Ideas Review.
 - **Outcome intelligence** (T-2642, *merged, not yet live*): the nightly `outcome_records` job writes one record per
   idea (lifecycle state, failure reasons, the signal-time facts copied from the idea store and the paper ledger row)
   and the daily / weekly research summary into the paper-ledger file (`idea_outcome_records`, `research_summaries`);
-  `GET /api/ideas/performance*` serves the matrix (paper live, replay and modelled backtest kept apart) to Backtest ›
+  `GET /api/ideas/performance*` serves the matrix (paper live, replay and modelled backtest kept apart) to Research ›
   Paper. Review labels and reports only (`ideas/outcome_records.py`, `ideas/performance.py`).
 - **Tomorrow's watchlist** (T-2771, RESEARCH, advisory): the after-close `tomorrow_watchlist` job (after
   `outcome_records`) ranks the F&O stocks and indices on their stored closes (the scanner shortlist scoring on day bars,
   the equity setup detectors, NR7, 52-week high, next-session events), keeps the top N with each pick's idea type,
   level, backtest / paper record and lifecycle stage, and records which picks of the previous list became ideas and
   how they ended; one row per session in the paper-ledger file (`tomorrow_watchlist`, jobs writes, ideas reads). The
-  premarket plan serves it with the GIFT NIFTY gap of its session: Morning brief, a Desk line before 09:15, Dashboard.
+  premarket plan serves it with the GIFT NIFTY gap of its session: Morning brief, a Ideas line before 09:15, Home.
 - **Evening stream list** (owner, 7 Nov 2026): the after-close `evening_stream_list` job writes the stocks without options
   that the next session's passes will watch (the scan's watchlist and open stock ideas, each with why) to
   `universe/evening_stream_list.json` on the shared data volume (`shared/contracts/evening_stream_list.py`). The
   collector reads it at start for its stream-only stocks; a missing or stale file falls back to the turnover ranking, and
   health `capacity.stream_list` says which is in use. Tomorrow's watchlist shows the list.
-- **Test a setup** (T-3103): Backtest > Test a setup edits every parameter of the alert filter (`shared/contracts/setup_evaluator.py`, moved from backtest/alert_filter.py by T-3503) and
+- **Test a setup** (T-3103): Research > Test a setup edits every parameter of the alert filter (`shared/contracts/setup_evaluator.py`, moved from backtest/alert_filter.py by T-3503) and
   reruns it over the recorded ideas as a job: ideas writes one request (`setup_test_router`, owner only), the jobs loop runs
   `backtest.setup_runs` outside the change freeze, one heavy run at a time, read-only over the stores (`alert_filter_lab`, no Kite).
   Each new setup adds trial rows (`trial_ledger`) and the result page (`setup_view`) reads the one proof verdict. It changes no alert.
@@ -287,7 +288,7 @@ Budgets in `core/config/ui/perf-budget.json` are enforced by the gate. Tests che
   rules (one row each: source, pre-registration, the study's own detector `module:function`, universe, timeframe, costs, registration day). The
   after-close `research_rules` job (`backtest/research_rules.py`) runs every row on the development sessions (holdout never read; cached while the
   span does not move) and forward on the sessions after the row was fixed, and writes each line's tier (PROVEN / SMALL EDGE / NO EDGE after costs,
-  Holm over every counted try / BH over the primary lines) and the session's fired list to `<replay data root>/backtest/research_rules/`; Backtest >
+  Holm over every counted try / BH over the primary lines) and the session's fired list to `<replay data root>/backtest/research_rules/`; Research >
   Tuning shows it through the research-loop read. Every rule x reading x layer is a try in the trial ledger. Never an idea, alert or order: a rule
   becomes a family only through `strategies.yaml`, certification and the owner's approval. Measured 6 Nov backup: 5 rules in 2.1 min, 282 MB.
 - **Test a day** (T-1383): a sealed sandbox (`backtest/sandbox`: no network, no subprocess, no live DB) runs the live
@@ -304,16 +305,16 @@ several sessions, expiry and settlement windows, rolls, events ahead).
 
 **Retraction paths found (develop `d0323ec58`, before this change).** What the user saw, what changed later, and how:
 1. Options lane alert, `ideas/ideas/option_lane/record.py:239` (inbox `accept_in` -> alert service at the candle close,
-   sound). The Desk re-judges the row on every build: `desk_action.py:675 lane_verdict` / `:697 _lane_live` (T-3489) flip
+   sound). Ideas re-judges the row on every build: `desk_action.py:675 lane_verdict` / `:697 _lane_live` (T-3489) flip
    TAKE -> WATCH on the next quote. The row stays but its status flips (and can flip back) with no time or record; the
    alert's words change in place (`:792 alert_verification`, `:808 stamp_alert_verification`: "Not verified: ...").
-2. `READY_TO_TAKE`, `alerts/service.py:1178 report_ready_in` on the FIRST Desk pass that said TAKE (no confirmation);
+2. `READY_TO_TAKE`, `alerts/service.py:1178 report_ready_in` on the FIRST Ideas pass that said TAKE (no confirmation);
    a later WATCH re-words it in place to "No longer ready: ..." (`desk_action.py:798/805`); not recorded anywhere.
 3. Entry alerts of an idea that ended, `alerts/service.py:236 _resolve_idea_entries` (T-1315) and the generic
    supersede loop `:181`: RESOLVED / SUPERSEDED at once, even when the closing fact was silent (an INFO expiry or
    withdrawal note, a closer in its cooldown). The alert left the open feed (`read(open_only)` `:696`,
    `alerts/feed.py:33`) with no word to the user: a silent disappearance.
-4. Desk row removal: the queue is PENDING rows only (`ideas/monitor.py:1960`); a due lapse leaves at once on a GET
+4. Ideas row removal: the queue is PENDING rows only (`ideas/monitor.py:1960`); a due lapse leaves at once on a GET
    (`project_lapses` `:350`, `:1963`) and in the sweep (`_sweep` `:318`); approved / rejected rows leave too. Lane
    alerts came back as "Ended" info rows (T-3472, `desk_view.py:392`); every other idea whose alert sounded vanished.
 5. Intake `NEW_IDEA` (owner decision T-3092: every new entry alerts, `alerts/facts.py:25`, `:76`): sounds labelled
@@ -325,22 +326,22 @@ several sessions, expiry and settlement windows, rolls, events ahead).
 **Lifecycle (implemented).** One rule, `ideas/alerts/lifecycle.py` (`step`, pure); one writer, `alerts/service.py`
 (`lifecycle_in`, `close_track`); store = migration 12 (`alert_lifecycle`: one row per idea and IST session, its
 current state; `alert_updates`: append-only, triggers refuse UPDATE / DELETE, each row linked to the alert). States:
-CONFIRMING (Desk says TAKE, not yet confirmed, silent) -> READY (the one sound) -> NO_LONGER_TAKEABLE(reason, time) /
+CONFIRMING (Ideas says TAKE, not yet confirmed, silent) -> READY (the one sound) -> NO_LONGER_TAKEABLE(reason, time) /
 STILL_VALID (silent updates) -> CLOSED / EXPIRED; NOT_CONFIRMED = ended while still confirming (never sent);
 SETTING_UP = the intake NEW_IDEA of T-3092.
-- *Confirmation before the first sound*: the Desk's one rule must pass on `confirm_passes` consecutive Desk worker
+- *Confirmation before the first sound*: the Ideas page’s one rule must pass on `confirm_passes` consecutive Ideas worker
   passes spanning `confirm_seconds` (config/alerts.yaml `lifecycle`, UNCALIBRATED 2 / 10 s, registry
   `alerts.lifecycle`); every pass re-reads a fresh judged quote (liquidity OK, stop / T1 bounds, chase check: the
   T-3489 rule), so "bar closed + fresh OK quote + two passing re-checks" holds. A failing pass restarts the count and
   says nothing. An options lane alert is held at intake on the live store (`confirm_lane`, payload `confirm_first`,
-  `service._hold_for_confirmation`): its NEW_IDEA is sent by the Desk pass once confirmed, stated "Ready, verified".
+  `service._hold_for_confirmation`): its NEW_IDEA is sent by Ideas pass once confirmed, stated "Ready, verified".
   The gate fails closed: an invalid block uses the committed values; nothing makes an idea Ready, it only delays and
   records the sound. Trade-off: about 10-20 s later than the lane's 10 s target (`option_lane.target_delay_s`
   measures the lane's decision, unchanged); bought: no 13 Nov style flip within seconds of the sound.
 - *A sent alert is immutable*: later changes are `alert_updates` rows ("Was ready at 10:02. No longer takeable since
   10:08: Premium 7.50 is through the stop 8.00"; "Ended 10:40: the stop was hit"); the alert row is never changed by an
   update (its audit gets `UPDATE_<STATE>` events); `read()` attaches `lifecycle`; the feed's verification text is that
-  line (`desk_action.lifecycle_verification`); Ready is still only said from a Desk row judged TAKE now (T-3114).
+  line (`desk_action.lifecycle_verification`); Ready is still only said from a Ideas row judged TAKE now (T-3114).
   Failing is immediate (safety is never confirmed first); takeable again needs the same confirmation (no flapping sound).
 - *T-3554 follow-ups (built)*: (1) each READY's full message as sent (the alert row's title and detail at that moment)
   and its evidence (checks passed, the judged quote with its own time, contract and legs, strategy and rule version,
@@ -352,7 +353,7 @@ SETTING_UP = the intake NEW_IDEA of T-3092.
   is STILL_VALID ("Still ready") on the same alert; (3) after NO_LONGER_TAKEABLE / CLOSED / EXPIRED / NOT_CONFIRMED a
   later setup that holds through the confirmation opens a NEW episode: a new READY_TO_TAKE alert that sounds (its own
   subject `idea:<id>:episode:<n>` and ref), linked (`detail.episode`: previous alert, first time), "Ready again,
-  verified at 10:30: second time today, first at 10:02"; the Desk says "Confirming" until it sounds, then "Ready again";
+  verified at 10:30: second time today, first at 10:02"; Ideas says "Confirming" until it sounds, then "Ready again";
   the earlier alert keeps its own last update; `alert_updates.episode` numbers them; (7) the paper-ledger rebuild
   writes `paper_ledger_revisions` (append-only, old and new value) for every stored figure it changes (a settling OPEN
   row is not a revision; a dropped row is) and the session read labels the row ("Revised 17 Nov: net R was +1.20 R,
@@ -366,12 +367,12 @@ SETTING_UP = the intake NEW_IDEA of T-3092.
 - *Closing*: a closing fact first writes the CLOSED update; the entry alerts move to history only when the closing fact
   itself reached the user above INFO (a new alert of the same idea); a silent close keeps them open with the update
   until their TTL or the user's dismissal. ACTIVATED still replaces NEW_IDEA as the idea's next stage (both rang).
-- *Desk*: rows carry `lifecycle` (status "Confirming" / "No longer takeable" / "Ready again" with the line,
+- *Ideas*: rows carry `lifecycle` (status "Confirming" / "No longer takeable" / "Ready again" with the line,
   `desk_view.idea_row`); an idea whose alert was sent and whose row left the queue stays as an info / watch row with
   its last state (`queue.why_none.lifecycle_rows`, `desk_view.lifecycle_row`; lane "Ended" rows take its words).
 - *Intake (T-3092 kept)*: the NEW_IDEA text ends "Setting up, not ready yet" (`verification.lifecycle` SETTING_UP), so a
   later "not takeable" is never a reversal of a "take it".
-- *Replay*: `backtest/sandbox/lifecycle_replay.py` runs the same `step` over a recorded day's Desk verdict log
+- *Replay*: `backtest/sandbox/lifecycle_replay.py` runs the same `step` over a recorded day's Ideas verdict log
   (`card_verdict_log`, now in the day snapshot with `alert_lifecycle` / `alert_updates`) and the Test-a-day report
   carries `alert_lifecycle` (RECONSTRUCTED: a change log has no pass count; a verdict still holding the confirmation time
   later is observed once more). It compares replayed sends with the live `alert_updates` when present.
@@ -410,7 +411,7 @@ leg's stock before the leg's expiry, and a leg whose strike or lot in the instru
 ## 10. Open gaps (29 Oct)
 Closed since 22 Oct: per-row chain freshness (T-1175), the server's second F&O gate (T-1177), one indicator module
 per language (T-958) with the copy guard (T-1180), one alert view-model (T-1181), advice apart from fill facts
-(T-1185), decision and Desk log lines (T-1188), AI egress (T-1258); T-1178 superseded.
+(T-1185), decision and Ideas log lines (T-1188), AI egress (T-1258); T-1178 superseded.
 
 Import exceptions added 30 Oct: `core/backtest/tools/strategy_research_study.py` imports the orchestrator's live rules
 read-only to replay them (research report only, T-2350); listed in `docs/architecture/owners.yaml` like the other
@@ -424,6 +425,15 @@ copies, never the live store); the options lane's regime router reads the backte
 Import exception deleted 12 Nov (T-3004): the batch result file contract moved to `shared.contracts.batch_result`, so
 the paper ledger no longer imports the jobs package. Eleven ideas -> backtest/jobs exceptions remain (gate version,
 lookup, freshness, batch health); they need a jobs-written state file with a fail-closed reader.
+
+Exceptions deleted 15 Nov (T-3023): the session-options job and the nightly Kite archive read the option chains from
+market-data's verified nightly archive (`shared.contracts.snapshot_archive`, the read side of `market_data.archive`),
+and the Kite archive and the raw capture retention read the account rows over the trades API
+(`GET /api/trades/personal/day-archive`, `trades.day_archive`, read through `shared.contracts.tracker_day_read`); each
+fails closed (UNAVAILABLE with its reason, never an empty day). `DailyContext` (`shared.contracts.daily_context`) and the
+risk.yaml reader (`shared.contracts.risk_rules`) moved to shared, so `backtest/selection/features.py` and
+`backtest/core/certify.py` no longer import ideas. The collector's engine ledger read (`ideas/strategy_register.py`)
+stays until a collector deploy serves it.
 
 Import exception added 12 Nov (T-3299, MM-MVP-005): `core/backtest/tools/raw_ticks.py` reads the raw capture day with
 the collector's own row rebuild (read-only replay query, no second copy of the schema).
@@ -486,8 +496,8 @@ Folded from the retired contract docs (T-2529, 31 Oct 2026; old text in git hist
   `event: change` (`type`, `ids` up to 50 else `truncated`, `seq`, `epoch`, `at`, `schema` 1) and `event: resync`
   (`slow_consumer`, `gap`, `restarted`, `bad_last_event_id`). Types: `new_idea`, `idea_state_changed`, `inbox_changed`,
   `alert_raised`, `alert_acked`, `position_changed`, `quote_freshness_changed`, `monitor_changed` (T-1380: the one
-  `/monitor` re-read hint), `desk_view_changed` (T-3266: the Desk's one prepared read `GET /api/ideas/desk/view`,
-  core/ideas/desk_view.py, rebuilt from the monitor build while a Desk is open). Hints go out only after COMMIT, one per type per transaction, in `seq` order; a 256-frame
+  `/monitor` re-read hint), `desk_view_changed` (T-3266: the Ideas page’s one prepared read `GET /api/ideas/desk/view`,
+  core/ideas/desk_view.py, rebuilt from the monitor build while a Ideas is open). Hints go out only after COMMIT, one per type per transaction, in `seq` order; a 256-frame
   queue per subscriber and a 256-frame ring for `Last-Event-ID` resume; replay stores never publish. An event says
   what changed, never what it now is: polling stays the fallback and the data source. In the browser one leader tab
   holds the stream (`core/web/lib/data-hub.js`); `desk-poll.js` maps types to reads; covered reads poll every 120 s
@@ -591,7 +601,7 @@ Folded from the retired contract docs (T-2529, 31 Oct 2026; old text in git hist
   `kite_calcs.MARGIN_SECONDS`; never shown as the max loss) and the legs' charges at their entry prices from Kite's
   charges calculation (`strategy_math.read_charges`, market-data `GET /api/kite/charges/legs`; the modelled charges in
   its place, labelled MODELLED, when Kite cannot answer; entry side only). A part it cannot state is
-  unknown with the reason. Page: Trades › Strategies (`/personal-trades?tab=strategies`,
+  unknown with the reason. Page: Trades › Strategies (`/trades?tab=strategies`,
   `components/trades/strategies/`): vertical cards, payoff chart, stress table, confirm / ungroup for the owner, no
   order controls.
 - **Portfolio risk** (T-3528, owner 14 Nov 2026, multi-leg platform Phase 3; supersedes T-3517). INFORMATION ONLY
@@ -676,7 +686,7 @@ Folded from the retired contract docs (T-2529, 31 Oct 2026; old text in git hist
   | /gtt/triggers | GET | active and 7-day GTTs | USED `broker/src/services/broker_positions.py:599` | other | stop / target shown |
   | /gtt/triggers/:id | GET | one GTT at any age | NOT USED | other | small: an old GTT's fate |
   | /gtt/triggers, /gtt/triggers/:id | POST / PUT / DELETE | create / modify / delete a GTT | FORBIDDEN | other | - |
-  | /alerts | GET | your Kite alerts | USED `shared/contracts/gateway_reads.py:19` | other | Dashboard "Your Kite alerts" |
+  | /alerts | GET | your Kite alerts | USED `shared/contracts/gateway_reads.py:19` | other | Home "Your Kite alerts" |
   | /alerts/:uuid/history | GET | when an alert triggered | USED `market_data/account_api.py:66` | other | trigger time + market data |
   | /alerts/:uuid | GET | one alert | NOT USED | other | none: the list carries each |
   | /alerts, /alerts/:uuid | POST / PUT / DELETE | create / modify / delete alerts (ATO places orders) | FORBIDDEN | other | - |
@@ -687,7 +697,7 @@ Folded from the retired contract docs (T-2529, 31 Oct 2026; old text in git hist
   | /instruments | GET | every exchange's CSV | NOT USED | other | small: MCX / CDS not traded |
   | /instruments/historical/:token/:interval (oi=1) | GET | candles; OI with oi=1 | USED `market_data/kite.py:738`; option OI history `market_data/chain.py:842`, `backtest/tools/fetch_history.py:79` | historical | charts, backtest, option OI research |
   | same with continuous=1 | GET | futures day candles across expiries | USED `market_data/kite.py:723` | historical | futures backtest history |
-  | /margins/orders | POST (calculation) | each order's margin with positions | USED `market_data/order_margin.py:105` (Desk one-lot margin) | other | one contract's margin |
+  | /margins/orders | POST (calculation) | each order's margin with positions | USED `market_data/order_margin.py:105` (Ideas one-lot margin) | other | one contract's margin |
   | /margins/basket (consider_positions, mode=compact) | POST (calculation) | a basket's margin with the spread benefit | USED `market_data/basket_margin.py:98`: hedged pairs `trades/kite_calcs.py:303`, strategy workbench `shared/contracts/strategy_math.py:548` (T-3551: single legs too), portfolio margin per account `trades/portfolio_risk.py:520` (T-3551: any leg count) | other | every strategy / book margin; never the max loss |
   | /charges/orders | POST (calculation) | virtual contract note per order | USED `market_data/kite_charges.py:176`: today's fills check, and T-3551 a strategy's legs at entry prices (`GET /api/kite/charges/legs`, `strategy_math.read_charges:573`, workbench `trades/strategy_workbench.py:124`) | other | Kite's own costs; the model (`option_charges`) stays the backtest cost and the labelled fallback |
   | /mf/holdings, /mf/sips, /mf/orders, /mf/orders/:id, /mf/instruments | GET | fund units, SIPs, fund orders, fund list | NOT USED | other | outside F&O decision support; a wealth view if the owner asks |
@@ -736,12 +746,12 @@ inventory test):
 
 | Surface | Pages / route modules | HTTP handlers | Domain owner |
 | --- | ---: | ---: | --- |
-| Web Next.js pages | 17 | — | web client views |
+| Web Next.js pages | 14 | — | web client views |
 | Web Next.js API | 0 pages | 11 across 8 route modules | same-origin controllers |
-| Server FastAPI | — | 118 declarations | Server |
-| Orchestrator FastAPI | — | 176 declarations | Orchestrator |
-| Trade Tracker FastAPI | — | 39 declarations | Tracker |
-| Insight Data FastAPI | — | 48 declarations | Insight Data |
+| Server FastAPI | — | 101 declarations | Server |
+| Orchestrator FastAPI | — | 178 declarations | Orchestrator |
+| Trade Tracker FastAPI | — | 40 declarations | Tracker |
+| Insight Data FastAPI | — | 49 declarations | Insight Data |
 
 Waves: 1, the Settings credential save: Complete as part of the broker feature extraction.
 2, broker and account routes: All 10 route modules delegate to a shared controller and server service with response

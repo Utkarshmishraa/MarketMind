@@ -1,5 +1,5 @@
-// T-3404 (owner 12 Nov 2026: "consolidate similar details into one"): the Backtest addresses. Two pages here, Results
-// (/backtesting) and Test (/backtesting?tab=test), and Paper on its own page (/paper-ledger). The six old tab addresses
+// T-3404 (owner 12 Nov 2026: "consolidate similar details into one"): the Research addresses (T-3633). Results
+// (/research), Test (/research?tab=test) and Paper (/research?tab=paper). The old tab addresses
 // land on their new page and card (OLD_TABS: the card id after #). Only plain ids pass from the URL. Pure.
 export const OLD_TABS = Object.freeze({
   'my-strategies': {tab: null, at: 'my-strategies'},
@@ -7,7 +7,7 @@ export const OLD_TABS = Object.freeze({
   'test-day': {tab: 'test', at: 'test-day'},
   'setup-test': {tab: 'test', at: 'setup'},
 });
-export const TABS = Object.freeze(['test']);
+export const TABS = Object.freeze(['test', 'paper']);   // T-3633: Paper is a Research tab
 export const CARD_ID = /^[a-z0-9-]{1,60}$/;
 export const FAMILY_KEY = /^[A-Z0-9_]+-[A-Z]+$/;
 
@@ -19,7 +19,7 @@ export function oldTabHome(params = {}) {
   if (old.tab) query.set('tab', old.tab);
   if (CARD_ID.test(String(params.card || ''))) query.set('card', params.card);
   const q = query.toString();
-  return `/backtesting${q ? `?${q}` : ''}#${old.at}`;
+  return `/research${q ? `?${q}` : ''}#${old.at}`;
 }
 
 /** The page's props from its address: {tab, family, card}, each null unless in its plain form. */
@@ -30,4 +30,4 @@ export function backtestProps(params = {}) {
 }
 
 /** The named setup's rerun address (the Test page with its settings loaded). */
-export const tuneHref = id => `/backtesting?tab=test&card=${encodeURIComponent(id)}#setup`;
+export const tuneHref = id => `/research?tab=test&card=${encodeURIComponent(id)}#setup`;

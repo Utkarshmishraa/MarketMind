@@ -14,8 +14,8 @@ from shared.contracts import setup_evaluator as af
 from ideas import premarket_plan as pp
 from ideas.ideas import card_readiness, messages, my_strategies as my, own_levels
 from ideas.ideas.lifecycle import HOLD_UNTIL, holds_overnight, open_idea, plan_exit_today
-from ideas.ideas.params import load_params
-from ideas.ideas.series import Bar
+from shared.contracts.ideas_params import load_params
+from shared.contracts.bar import Bar
 from ideas.ideas.simulate import contract_payload
 from ideas.tests.test_signal_router import CONTRACT
 from ideas.tests.test_t3144_my_strategies import REAL, at, strategy_raw

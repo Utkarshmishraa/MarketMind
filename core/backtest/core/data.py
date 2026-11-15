@@ -33,8 +33,9 @@ import shared.session
 from shared.contracts import engine_bars
 from shared.contracts.kite_session import LoginBackoff
 from shared.contracts.kite_history import CONTINUOUS_SOURCE, READJUST_OVERLAP_DAYS, continuous_label, moved_closes
-from ideas.ideas.options import Contract
-from ideas.ideas.series import IST, Bar, bars_from_kite
+from shared.contracts.option_contract import Contract
+from shared.session import IST
+from shared.contracts.bar import Bar, bars_from_kite
 from backtest.core import data_root, file_name, load_config
 from backtest.kite_session import MESSAGE as KITE_SESSION_MESSAGE, KiteSessionInvalid, raise_if_session_invalid
 
@@ -559,7 +560,7 @@ class Cache:
     def daily(self, symbol: str) -> list[Bar]:
         return self.bars("day", symbol)
 
-    def continuous_futures(self, underlying: str, adjusted: bool = True) -> dict:
+    def continuous_futures(self, underlying: str, adjusted: bool = True, dated: dict | None = None) -> dict:
         """T-3393 / T-3423: Kite's continuous futures DAY series of an F&O underlying (``fetch`` kind CONTINUOUS_KIND), kept
         apart from every spot / per-contract series and never merged into them: {"bars", "segments" (split at F&O exit /
         re-entry holes: a rule runs per segment, no bar bridged), "gaps", "provenance" (the store's KITE_CONTINUOUS label
@@ -569,6 +570,8 @@ class Cache:
         ratio back-adjusted against the underlying's cash / index day bars). With no cash day series to measure against it
         fails closed: no bars, the reason in provenance. ``adjusted=False``: the bars as Kite stitched them, labelled
         "raw: carry-cost reads only" (the roll cost a futures holder pays); never a rule's price series.
+        ``dated`` (T-3411): {expiry: {session: bar}} of the underlying's NSE futures contracts (the F&O end-of-day store,
+        ``fo_bhavcopy.Store.future_bars``, passed by the caller): the rolls are then measured on them where they match.
         Empty bars and provenance None when nothing is stored."""
         from backtest.core import continuous
         from shared.contracts.kite_names import index_spot_name
@@ -590,9 +593,11 @@ class Cache:
             return {"bars": [], "segments": [], "gaps": [], "refused": refused,
                     "provenance": {**meta, **label, "adjustment": None,
                                    "unavailable": f"no cash day series {spot} to measure the steps against"}}
-        out = continuous.adjust(underlying, fut, cash, (self.config.get("engine") or {}).get("modelled") or {})
+        reference = ("NSE_DATED_CONTRACTS where they match, else SPOT_REFERENCED" if dated
+                     else "SPOT_REFERENCED (no NSE dated contracts passed)")
+        out = continuous.adjust(underlying, fut, cash, (self.config.get("engine") or {}).get("modelled") or {}, dated=dated)
         return {"bars": out["bars"], "segments": out["segments"], "gaps": out["gaps"], "refused": refused,
-                "provenance": {**meta, **label, "adjustment": out["adjustment"]}}
+                "provenance": {**meta, **label, "adjustment": out["adjustment"], "roll_reference": reference}}
 
     def option_minutes(self, tradingsymbol: str) -> list[Bar]:
         return self.bars("options_minute", tradingsymbol)
@@ -1063,7 +1068,7 @@ class FoMonthlyList:
     every symbol under the name it carries today (the file's ``renames``, each from NSE's circular)."""
 
     def __init__(self, payload: dict) -> None:
-        renamed = {r["old"]: r["new"] for r in payload.get("renames") or []}
+        renamed = self.renamed = {r["old"]: r["new"] for r in payload.get("renames") or []}
         rows = sorted((payload.get("lists") or {}).items())
         self.days = [date.fromisoformat(day) for day, _ in rows]
         self.lists = [frozenset(renamed.get(s, s) for s in symbols) for _, symbols in rows]
@@ -1076,6 +1081,18 @@ class FoMonthlyList:
         """The latest list dated at or before ``session`` (never a later one); None before the first."""
         k = bisect_right(self.days, session) - 1
         return self.lists[k] if k >= 0 else None
+
+    def history_on(self, session: date) -> tuple[frozenset, frozenset] | None:
+        """T-3455: (stocks surely in F&O, stocks inside an uncertain bracket) on ``session`` from the dated history (``fo_history.History``,
+        tradable basis: an excluded stock's open contracts trade to their last expiry), under today's names (``renames``); None when the
+        file has no history or no file covers the day (a month with no file is UNKNOWN, never bridged)."""
+        if self.history is None:
+            return None
+        sure = self.history.members_on(session)
+        if sure is None:
+            return None
+        maybe = self.history.uncertain_on(session) or frozenset()
+        return (frozenset(self.renamed.get(s, s) for s in sure), frozenset(self.renamed.get(s, s) for s in maybe))
 
 
 _FO_LISTS: dict[str, tuple[tuple, FoMonthlyList]] = {}

@@ -258,7 +258,7 @@ def test_a_buy_after_the_link_lapsed_is_personal_and_says_the_idea_was_approved(
 
 
 # Owner 9 Nov 2026 ("refactor, not change"): "Track with this plan" (POST /links/adopt) is back with its tests.
-def test_personal_position_can_adopt_one_exact_pending_idea_after_fresh_gates(demo, monkeypatch):
+def test_personal_position_can_adopt_one_exact_pending_idea_after_fresh_gates(demo, monkeypatch, tmp_path):
     c, store, tracker, _, _ = demo
     idea = make_idea("adopt", SYMBOL, 1)
     event_id = _entry_event(store.save_ideas([idea]))
@@ -272,6 +272,12 @@ def test_personal_position_can_adopt_one_exact_pending_idea_after_fresh_gates(de
                 "oi_lots": 500, "lot_size": 100, "reasons": []}
 
     monkeypatch.setattr(liquidity, "option_quote", live_quote)
+    # T-3004: the recorded gate version is the jobs-written verdict manifest's (ideas computes none in-process)
+    import json
+    from shared.contracts import backtest_verdict as bv
+    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(tmp_path / "bt"))
+    bv.folder(tmp_path / "bt").mkdir(parents=True)
+    (bv.folder(tmp_path / "bt") / bv.MANIFEST).write_text(json.dumps({"files": {}, "config_version": "gate-v-test"}))
     response = c.post("/api/ideas/links/adopt?mode=live", json={
         "idea_id": "adopt", "position_id": "personal-adopt", "override_reason": REASON,
     })
@@ -281,6 +287,7 @@ def test_personal_position_can_adopt_one_exact_pending_idea_after_fresh_gates(de
     assert result["status"] == "APPROVED" and result["adopted_after_entry"] is True
     assert result["decision_snapshot"]["adopted_after_entry"] is True
     assert result["decision_snapshot"]["approved_alert_quality_eligible"] is False
+    assert result["decision_snapshot"]["config"]["backtest_gate_version"] == "gate-v-test"
     assert result["link"]["state"] == "ENTERED" and result["link"]["position_id"] == "personal-adopt"
     assert result["link"]["link_basis"] == "MANUAL"
     assert result["link"]["history"][0]["note"].startswith("adopted after entry")

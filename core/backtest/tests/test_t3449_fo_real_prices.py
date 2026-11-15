@@ -231,8 +231,9 @@ def test_option_results_carry_their_premium_basis_and_are_never_ranked_together(
 
 
 def test_engine_trade_rows_and_stats_layers_say_their_premium_basis():
-    from ideas.ideas.options import Contract
-    from ideas.ideas.series import IST, Bar
+    from shared.contracts.option_contract import Contract
+    from shared.session import IST
+    from shared.contracts.bar import Bar
     from option_charges import costs_on_base, load_costs
     from backtest.core import engine, load_config, stats
     day = date(2026, 10, 1)

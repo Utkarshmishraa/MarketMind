@@ -127,6 +127,21 @@ def test_nothing_is_settled_on_a_guess():
     assert late["status"] == "OPEN", "from 7 Dec 2026 the settlement basis is the constituent VWAP, not the stored close"
 
 
+def test_t3467_a_sensex_option_settles_at_the_bse_index_close_before_7_dec_2026():
+    """T-3467 (old code: no BSE row before 7 Dec 2026, so a SENSEX option held into its 3 Dec 2026 expiry stayed OPEN).
+    SEBI master circular 30 Dec 2024 ch. 5 cl. 1.1.9 / 2.1.9: the closing price of the underlying index on expiry."""
+    bse = date(2026, 12, 3)
+    sensex = held(symbol="SENSEX", tradingsymbol="SENSEX26D0380000CE", expiry=bse.isoformat(), strike=80000.0,
+                  lot_size=20.0)
+    close = lambda symbol, day: 80150.0 if (symbol, day) == ("SENSEX", bse) else None
+    row = pl.paper_row(sensex, NEW, COSTS, None, day_close=close, run_day=bse)
+    assert row["status"] == "CLOSED" and row["exit_type"] == pl.SETTLED_EXIT and row["exit_fill"] == 150.0
+    assert row["gross_rupees_1_lot"] == 1000.0                                   # (150 - 100) x 20
+    late = pl.paper_row({**sensex, "expiry": "2026-12-10"}, NEW, COSTS, None, day_close=lambda s, d: 80150.0,
+                        run_day=date(2026, 12, 10))
+    assert late["status"] == "OPEN", "from 7 Dec 2026 BSE too settles on the constituent VWAP, not the stored close"
+
+
 def test_the_base_carries_the_new_switches_only_from_paper_costs_4():
     new, old = pl.cost_base(NEW), pl.cost_base(OLD)
     assert new["option_sell"] and new["equity"] and new["expiry_settlement"]

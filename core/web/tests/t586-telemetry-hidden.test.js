@@ -10,7 +10,7 @@ async function load() {
   vi.resetModules();   // a fresh module instance that starts its timers on this fake window
   vi.useFakeTimers();
   const win = new EventTarget();
-  win.location = {origin: 'http://127.0.0.1:4000', hostname: '127.0.0.1', protocol: 'http:', pathname: '/dashboard'};
+  win.location = {origin: 'http://127.0.0.1:4000', hostname: '127.0.0.1', protocol: 'http:', pathname: '/home'};
   win.setInterval = setInterval; win.clearInterval = clearInterval;
   const doc = new EventTarget();
   let hidden = false;

@@ -11,13 +11,19 @@ Match rule (conservative; anything uncertain stays UNLINKED):
     ACTIVATED event), so a position opened before the alert is never credited to it;
   * exactly one idea and exactly one position: MATCHED. Two or more candidates on either side: UNLINKED with the
     count, because which idea led to the trade cannot be told apart.
+  * T-3460 (13 Nov 2026: RADICO 4750 CE bought for the RADICO 4650 CE idea): with a ``nearby_rule``
+    (shared.contracts.nearby_strike.load_rule) an option idea with no position on its own contract is matched to a
+    position on a nearby strike of the same series (same underlying, type, expiry; side and time as above) that no idea
+    holds on its own contract: MATCHED with ``nearby_label`` ("from the RADICO 4650 CE idea, other strike (4750)"),
+    never shown as the exact idea and never priced against the idea's entry.
 Pure: no I/O.
 """
 from __future__ import annotations
 
 from datetime import date, datetime
 
-from ideas.ideas.series import IST
+from shared.contracts import nearby_strike
+from shared.session import IST
 
 BASIS = "SESSION_MATCH (derived from Trade Tracker positions, not a recorded link)"
 ALERT_EVENTS = ("IDEA", "NEW_IDEA", "ACTIVATED")
@@ -64,18 +70,30 @@ def match_inputs(positions: list[dict] | None) -> tuple | None:
                   str(p.get("opened_at") or p.get("first_seen") or ""), _position_id(p)) for p in positions)
 
 
-def match(ideas: list[dict], positions: list[dict], session: date) -> dict[str, dict]:
-    """{idea_id: {"state": MATCHED | UNLINKED | NONE, "position_id", "reason", "basis"}} for every idea with an alert."""
+def match(ideas: list[dict], positions: list[dict], session: date, nearby_rule: dict | None = None) -> dict[str, dict]:
+    """{idea_id: {"state": MATCHED | UNLINKED | NONE, "position_id", "reason", "basis", "nearby_label"}} for every idea
+    with an alert (``nearby_label`` set only on a nearby-strike match, T-3460)."""
     cands: dict[str, list[dict]] = {}
+    timely: dict[str, tuple[str, list[dict]]] = {}
     for idea in ideas:
         key, at = _contract(idea), alert_at(idea)
         if not idea.get("idea_id") or not key or at is None:
             continue
         side = str(idea.get("side") or "BUY").upper()
-        cands[idea["idea_id"]] = [p for p in positions or []
-                                  if str(p.get("tradingsymbol") or "").upper() == key.upper()
-                                  and str(p.get("side") or "").upper() == side
-                                  and (o := _opened(p)) is not None and o.date() == session and o >= at]
+        timely[idea["idea_id"]] = (key, [p for p in positions or [] if str(p.get("side") or "").upper() == side
+                                         and (o := _opened(p)) is not None and o.date() == session and o >= at])
+        cands[idea["idea_id"]] = [p for p in timely[idea["idea_id"]][1]
+                                  if str(p.get("tradingsymbol") or "").upper() == key.upper()]
+    near: dict[str, dict] = {}   # T-3460: idea_id -> nearby label of its one position (the idea has no exact one)
+    held = {_position_id(p) for found in cands.values() for p in found}
+    for idea_id, (key, found) in timely.items():
+        if cands[idea_id] or nearby_rule is None:
+            continue
+        hits = [(p, n) for p in found if _position_id(p) not in held
+                and (n := nearby_strike.nearby(key, p.get("tradingsymbol"), nearby_rule))]
+        cands[idea_id] = [p for p, _ in hits]
+        if hits:
+            near[idea_id] = hits[0][1]
     by_position: dict[str, list[str]] = {}
     for idea_id, found in cands.items():
         for p in found:
@@ -91,7 +109,9 @@ def match(ideas: list[dict], positions: list[dict], session: date) -> dict[str, 
         elif len(by_position.get(pid, [])) > 1:
             out[idea_id] = {"state": "UNLINKED", "position_id": None, "reason": f"{len(by_position[pid])} candidate ideas for one position", "basis": BASIS}
         else:
-            out[idea_id] = {"state": "MATCHED", "position_id": pid, "reason": None, "basis": BASIS}
+            label = (near.get(idea_id) or {}).get("label")
+            out[idea_id] = {"state": "MATCHED", "position_id": pid, "reason": label, "basis": BASIS,
+                            **({"nearby_label": label} if label else {})}
     return out
 
 

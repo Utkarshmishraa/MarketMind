@@ -9,10 +9,15 @@ from __future__ import annotations
 from bisect import bisect_left
 from datetime import date
 
-from shared.contracts.indicators import adx, ema
-from ideas.ideas.series import Bar, atr
+from shared.contracts.indicators import adx, atr, ema
+from shared.contracts.bar import Bar
 
 UNAVAILABLE = "UNAVAILABLE"
+
+
+def _hlc(bars: list[Bar]) -> tuple[list[float], list[float], list[float]]:
+    """Highs, lows, closes for the one shared Wilder ATR (T-3023: no ideas adapter)."""
+    return [b.high for b in bars], [b.low for b in bars], [b.close for b in bars]
 
 
 def before(bars: list[Bar], session: date) -> list[Bar]:
@@ -27,7 +32,7 @@ def trend(bars_before: list[Bar], config: dict) -> dict:
         return {"trend": UNAVAILABLE, "trend_sign": 0, "adx": None, "ema_slope_atr": None}
     closes = [b.close for b in bars_before]
     line = ema(closes, cfg["ema_period"])
-    vol = atr(bars_before)[-1]
+    vol = atr(*_hlc(bars_before), 14)[-1]
     # T-2496: the ONE Wilder ADX (the copy that was here is deleted; T-2495 proved they agree)
     strength = adx([b.high for b in bars_before], [b.low for b in bars_before], closes, cfg["adx_period"])[-1]
     now, then = line[-1], line[-1 - cfg["slope_sessions"]]
@@ -58,7 +63,7 @@ def atr_percentile(bars_before: list[Bar], lookback: int, period: int) -> float 
     given (T-225 symbol volatility; pass ``before(daily, session)``). None when there are too few bars."""
     if len(bars_before) < period + 1:
         return None
-    ratios = [a / b.close for a, b in zip(atr(bars_before, period), bars_before)
+    ratios = [a / b.close for a, b in zip(atr(*_hlc(bars_before), period), bars_before)
               if a is not None and b.close > 0][-lookback:]
     if not ratios:
         return None
@@ -71,7 +76,7 @@ def atr_percentile_by_bar(daily: list[Bar], lookback: int, period: int) -> list[
     is the regime input for the session AFTER bar i; callers pick the last bar strictly before their session."""
     out: list[float | None] = []
     valid: list[float] = []
-    for i, (bar, value) in enumerate(zip(daily, atr(daily, period))):
+    for i, (bar, value) in enumerate(zip(daily, atr(*_hlc(daily), period))):
         if value is not None and bar.close > 0:
             valid.append(value / bar.close)
         if i + 1 < period + 1 or not valid:

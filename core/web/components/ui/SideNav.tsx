@@ -1,6 +1,6 @@
 'use client';
 // Part 9 (owner 4 Nov 2026: "extract the Trades-page left menu into one reusable sidebar component"): THE left menu of
-// every page that has one (the Desk list, the Trades list, Backtest's day review, the Charts symbol rail). One source for
+// every page that has one (the Ideas list, the Trades list, Backtest's day review, the Charts symbol rail). One source for
 //  - its width: the page template's column / the Charts grid read --side-col (layout.json bp.*.side, ui-tokens.css);
 //  - its spacing, section heads and active row: lib/ui-core/ui.css .ui-side, .ui-side-head, .ui-side-item[data-active];
 //  - its labels: a section head is the section's title and its count (the shared FoldHead folds it and, folded, still
@@ -10,7 +10,7 @@ import {forwardRef, type HTMLAttributes, type ReactNode} from 'react';
 import FoldHead from './FoldHead';
 
 export interface SideNavProps extends Omit<HTMLAttributes<HTMLElement>, 'children' | 'className'> {
-  /** the menu's accessible name ("Desk list", "Trades list", "Symbols") */
+  /** the menu's accessible name ("Ideas list", "Trades list", "Symbols") */
   label: string;
   children: ReactNode;
   testid?: string;

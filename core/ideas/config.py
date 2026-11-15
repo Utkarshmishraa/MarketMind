@@ -6,11 +6,15 @@ from pathlib import Path
 from shared.data_dirs import BROKER_ENV_FILE, IDEAS_DATA_DIR   # T-2508: the data keeps its folder
 
 
+# the store's default place when ORCHESTRATOR_DB_PATH is unset (T-3023: research guards read it here, never name the file)
+DEFAULT_TRADING_DB = IDEAS_DATA_DIR / "orchestrator.sqlite3"
+
+
 def trading_db_path() -> Path:
     """T-1251: THE place of the decisions trading database (ORCHESTRATOR_DB_PATH, else orchestrator/data/), read by the
     service settings, the Orchestrator's CLIs and the settings CLI, so no other file names the store."""
     configured = os.getenv("ORCHESTRATOR_DB_PATH", "").strip()
-    return Path(configured or IDEAS_DATA_DIR / "orchestrator.sqlite3").expanduser()
+    return Path(configured or DEFAULT_TRADING_DB).expanduser()
 
 
 def _kite_credentials(env_file: Path) -> tuple[str | None, str | None]:

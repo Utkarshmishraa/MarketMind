@@ -6,11 +6,12 @@ from fastapi.testclient import TestClient
 
 from ideas.api import create_app
 from ideas.ideas import risk_gate
+from shared.contracts import risk_rules
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_ideas_engine import option_idea
 from ideas.tests.test_runtime import make_settings
 
-CONFIG, VERSION = risk_gate.load_config()
+CONFIG, VERSION = risk_rules.load_config()
 CONTRACT = {"label": "SWIGGY 27 OCT 255 PE", "lot_size": 1300, "option_type": "PE", "underlying": "SWIGGY",
             "expiry": "2026-10-27"}
 BAN_LOADED = {"date": "2026-10-01", "loaded": True, "symbols": set()}   # a ban list was loaded and bans nothing
@@ -189,7 +190,7 @@ def test_a_broken_check_reports_unavailable():
 def test_inbox_items_carry_the_verdict_and_config_exposes_the_limits(tmp_path: Path, monkeypatch):
     from datetime import datetime
     from ideas.ideas import monitor
-    from ideas.ideas.series import IST
+    from shared.session import IST
     monkeypatch.setattr(monitor, "clock", lambda: datetime(2026, 10, 5, 10, 35, tzinfo=IST))
     settings = make_settings(tmp_path / "orchestrator.sqlite3", insight=False)
     store = IdeaStore(settings.database_path, "LIVE")

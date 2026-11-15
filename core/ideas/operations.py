@@ -218,7 +218,7 @@ def probe_targets(insight_data_url: str, port: int, tracker_url: str | None, env
         'SERVER': f'{server}/api/runtime',
         # T-3337: the web serves no /api/runtime (no pid), so its build stamp (GET /api/shell/machine 'build', the
         # container's MARKETMIND_BUILD_SHA) is read beside the liveness page: a new build is a web restart
-        'CLIENT': (f'{web}/dashboard', {'Host': '127.0.0.1:3000'}, f'{web}/api/shell/machine'),
+        'CLIENT': (f'{web}/home', {'Host': '127.0.0.1:3000'}, f'{web}/api/shell/machine'),
         'INSIGHT': f'{insight_data_url}/api/runtime',   # MIA's Kite-built Insight data service (:8004)
         'ORCHESTRATOR': f'http://127.0.0.1:{port}/api/runtime',
         'TRACKER': f"{tracker_url or 'http://127.0.0.1:8002'}/api/runtime",

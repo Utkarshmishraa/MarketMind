@@ -59,6 +59,22 @@ export function Ahead({forward}) {
   </div>;
 }
 
+// T-3611 step 6: the events around this strategy (the trades service's event risk: scheduled events to the nearest
+// expiry with a modelled gap, past same-type moves, linked news since entry, what the market already moved), in the
+// service's own words. Information only: never a block, never a reason to hold or exit.
+export function EventRisk({risk}) {
+  if (!risk || typeof risk !== 'object') return null;
+  const lines = Array.isArray(risk.lines) ? risk.lines : [];
+  const unread = Array.isArray(risk.unread) ? risk.unread : [];
+  return <div data-testid="strategy-event-risk">
+    <p className={styles.head}>Events</p>
+    {risk.state !== 'ok' ? <p className={styles.dim}>Event check unavailable: {risk.reason || 'not read'}.</p> : null}
+    {lines.length ? <ul className={styles.dim}>{lines.map((l, i) => <li key={i}>{l}</li>)}</ul> : null}
+    {risk.state === 'ok' && unread.length ? <p className={styles.dim}>Not read: {unread.join('; ')}.</p> : null}
+    {risk.note ? <p className={styles.dim}>{risk.note}</p> : null}
+  </div>;
+}
+
 export function StrategyBody({strategy, kind = 'confirmed', onConfirm = null, onDissolve = null, busy = false, error = ''}) {
   const math = strategy?.math || {};
   const payoff = math.payoff || {};
@@ -98,6 +114,7 @@ export function StrategyBody({strategy, kind = 'confirmed', onConfirm = null, on
     <PayoffChart curve={math.curve} breakevens={exact ? payoff.breakevens : []} spot={closed ? null : math.mark?.underlying?.price ?? null} />
     <Stress stress={math.stress} math={math} />
     <Ahead forward={strategy?.forward} />
+    <EventRisk risk={math.event_risk} />
     {onConfirm || onDissolve ? <div className={styles.actions}>
       {onConfirm ? <button type="button" className={styles.button} disabled={busy} data-testid="strategy-confirm"
         onClick={() => onConfirm(strategy)}>Group these legs as one strategy</button> : null}

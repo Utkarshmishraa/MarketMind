@@ -847,17 +847,20 @@ services:
     # headroom fit the VM beside it (docs/OPERATIONS.md "Memory budget", tests/ops/test_memory_budget.py). Backtest
     # workers 2 (core/config/backtest.yaml parallel.max_workers; ~1.5 GB a worker on 10-year data, 8 Nov).
     # Owner 12 Nov 2026 21:45 ("Use 16-20cpu and 12gb ram"): 12 GB, still no swap; WSL 20 GB (.wslconfig).
-    mem_limit: 12g
+    # Owner 14 Nov 2026 night ("make power dynamic instead of fixed"): this is the SESSION / idle size (deploy/ops.conf
+    # JOBS_MEMORY_MB); the host watchdog raises it to JOBS_MEMORY_HEAVY_MB with `docker update` while a heavy job runs or
+    # is due off-market, so a recreated container always starts small.
+    mem_limit: 4608m
     # Owner incident brief 10 Nov 2026: no swap for the jobs container. Docker's default (memswap unset) is as much swap
     # again as memory: on 10 Nov (a holiday) a rebuild ran 10 workers, filled the 6 GB, then thrashed through ~4 GB of
     # swap (watchdog memory.jsonl 6144/6144 MB 08:44-11:28 UTC; ~1.2 TB of disk I/O beside the live stack) and stalled at
     # 1 of 224 symbols. The rebuild now sizes its workers to this limit and stops cleanly under memory pressure
     # (backtest.core.incremental); without swap a runaway is ended by the limit, never paged for hours.
-    memswap_limit: 12g
+    memswap_limit: 4608m
     # T-3134 (owner 6 Nov): the CPU limit follows market time: deploy/ops.conf JOBS_CPUS_SESSION here, because a container
     # recreated in session must be safe; the host watchdog then sets JOBS_CPUS_OFF_MARKET with `docker update --cpus`
     # (no restart; compose does not see it as a change, so a later deploy recreates only for its own reasons).
-    cpus: 8
+    cpus: 4
     healthcheck:
       test: [CMD, python, -c, "import os, sys, time; sys.exit(0 if time.time() - os.path.getmtime('/tmp/scheduler-heartbeat') < 180 else 1)"]
       interval: 30s
@@ -905,6 +908,8 @@ services:
         COPY --from=core shared/__init__.py /opt/aiad-shared/shared/__init__.py
         COPY --from=core shared/observability /opt/aiad-shared/shared/observability
         COPY --from=core config/logging.yaml /opt/aiad-shared/config/logging.yaml
+        # T-3611 step 4: the official NIFTY 50 list (NSE industry column) gives the news exposure table company -> sector
+        COPY --from=core config/nifty50_constituents.json /opt/aiad-shared/config/nifty50_constituents.json
         RUN rm -rf /opt/aiad-shared/shared/observability/tests
         ENV PYTHONPATH=/opt/aiad-shared
         USER 10001:10001

@@ -36,7 +36,7 @@ from backtest import research_rules as rr
 from shared.contracts.setup_evaluator import held_exit
 from backtest.core.data import resample
 from ideas.ideas import my_strategies as my
-from ideas.ideas.series import IST
+from shared.session import IST
 from shared.contracts.kite_names import index_root
 
 LINE = "signal"
@@ -76,7 +76,7 @@ def wants_symbol(row: dict, symbol: str) -> bool:
 def _route_params() -> dict:
     """The route's plan exit (ideas params, early_exit.yaml time_stop): read once per process."""
     if "p" not in _PARAMS:
-        from ideas.ideas.params import load_params
+        from shared.contracts.ideas_params import load_params
         _PARAMS["p"] = load_params()
     return _PARAMS["p"]
 

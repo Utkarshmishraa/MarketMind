@@ -31,6 +31,7 @@
       "market_cap_bucket": "LARGE",
       "india_impact": [],
       "rank_score": 27.5,
+      "topic": null,
       "detail": "SOURCE_TEXT",
       "first_reported_at": "2026-10-21T09:30:00+00:00",
       "reports": [
@@ -38,7 +39,8 @@
          "publisher": "Economic Times Markets", "url": "https://example.invalid/reliance", "published_at": "2026-10-21T09:30:00+00:00",
          "summary": "Reliance Industries reported quarterly profit above analyst estimates."}
       ],
-      "report_count": 1
+      "report_count": 1,
+      "marks": {"category": "COMPANY", "event_type": "RESULTS", "severity": "HIGH", "credibility": "REPORTED", "official": false, "sentiment": "POSITIVE", "classified": "CLASSIFIED", "event_id": "ev_0f3c9a1b2d4e5f60718293a4", "event_status": "DEVELOPING", "corrections": 0}
     }
   ],
   "total": 1,
@@ -51,7 +53,13 @@
     "source_total_count": 2,
     "total_raw_fetched": 3,
     "errors": [],
-    "dedupe_mode": "aiad-cluster+alias"
+    "dedupe_mode": "aiad-cluster+alias",
+    "sources": [
+      {"source_id": "sebi-updates", "name": "SEBI updates", "tier": "OFFICIAL", "kind": "REGULATOR", "state": "ENABLED",
+       "health": "FAILING", "licence": "UNCLEAR", "content": "METADATA_AND_LINK", "last_fetch_at": "2026-10-21T09:55:00+00:00",
+       "last_ok_at": "2026-10-21T09:25:00+00:00", "last_item_at": "2026-10-21T08:30:00+00:00", "last_error": "HTTP Error 503",
+       "last_error_at": "2026-10-21T09:55:00+00:00", "consecutive_errors": 1, "items_last": 0}
+    ]
   },
   "fetched_at": "2026-10-21T09:55:00+00:00",
   "reports_total": 1,

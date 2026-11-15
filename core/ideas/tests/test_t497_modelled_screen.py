@@ -3,6 +3,7 @@ and modelled-vs-real error (section 14 item 18).
 
 Synthetic cells and trades only (SIMULATED test data). Nothing reaches Kite or any network, nothing places orders.
 """
+from backtest.core import live_verdict
 import copy
 
 import pytest
@@ -37,7 +38,7 @@ def test_committed_option_layer_is_modelled():
 
 def test_a_perfect_modelled_cell_still_holds_and_is_labelled():
     """Every other check passes (certified, fresh, all minimums met): the MODELLED layer alone holds the idea."""
-    result = backtest_gate.evaluate(subject(), EVENT, regime(), modelled_bundle(), COMMITTED)
+    result = live_verdict.evaluate(subject(), EVENT, regime(), modelled_bundle(), COMMITTED)
     assert result["verdict"] == "HOLD", result["reasons"]
     assert codes(result) == {"MODELLED_SCREEN_ONLY"} and result["code"] == "MODELLED_SCREEN_ONLY"
     assert result["evidence"] == "MODELLED" and result["layer"] == COMMITTED_LAYER
@@ -46,7 +47,7 @@ def test_a_perfect_modelled_cell_still_holds_and_is_labelled():
 
 def test_modelled_reason_comes_after_the_specific_reasons():
     bad = good_cell(layer=COMMITTED_LAYER, expectancy=-10.0)
-    result = backtest_gate.evaluate(subject(), EVENT, regime(), bundle(own=bad), COMMITTED)
+    result = live_verdict.evaluate(subject(), EVENT, regime(), bundle(own=bad), COMMITTED)
     assert result["verdict"] == "HOLD" and result["code"] == "NEGATIVE_EXPECTANCY"
     assert result["reasons"][-1]["code"] == "MODELLED_SCREEN_ONLY"
 
@@ -55,7 +56,7 @@ def test_real_evidence_can_promote():
     real = RISK["backtest_gate"]["real_option_layer"]
     config = copy.deepcopy(COMMITTED)
     config["gate"]["layers"]["OPTION"] = real
-    result = backtest_gate.evaluate(subject(), EVENT, regime(), bundle(own=good_cell(layer=real)), config)
+    result = live_verdict.evaluate(subject(), EVENT, regime(), bundle(own=good_cell(layer=real)), config)
     assert result["verdict"] == "ELIGIBLE" and result["evidence"] == "REAL_OPTION"
 
 

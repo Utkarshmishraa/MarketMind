@@ -1,5 +1,5 @@
 'use client';
-// T-1403 P6 / T-2491 (owner 30 Oct 2026 night: numbers first, one family = one row, nothing twice): Backtest › Paper on
+// T-1403 P6 / T-2491 (owner 30 Oct 2026 night: numbers first, one family = one row, nothing twice): Research › Paper on
 // the one-layout template.
 //   KPI strip  ./paper-board paperKpis: paper trades scored, MarketMind's paper net after costs (4 weeks), how often
 //              target 1 came first against the break-even rate, when the scores were built, replay studies.
@@ -14,7 +14,7 @@ import {useState} from 'react';
 import {PageLayout, Chip} from '@/components/ui';
 import {usePaperLedger} from '@/hooks/usePaperLedger';
 import {usePaperScoreCards} from './PaperLedger';
-import {usePaperTodayCard} from './PaperToday';
+import {usePaperTodayCards} from './PaperToday';
 import {usePaperScorecardCard} from './Scorecard';   // owner 12 Nov 2026: the lane's session scorecard
 import {usePerformanceCards} from './Performance';   // T-2642 performance matrix + research summary
 import {paperKpis, withoutPageLabel} from './paper-board';
@@ -27,7 +27,7 @@ export default function BacktestPaper() {
   const replay = usePaperLedger('REPLAY');
   const kpis = paperKpis({live: live.isError ? null : live.data, replay: replay.isError ? null : replay.data,
     errors: {paper: live.isError, replay: replay.isError}});
-  const today = usePaperTodayCard();
+  const today = usePaperTodayCards();
   const scorecard = usePaperScorecardCard();
   const [scores, sessions] = usePaperScoreCards(kind);
   const performance = usePerformanceCards();
@@ -40,11 +40,11 @@ export default function BacktestPaper() {
         <button className="ui-btn" type="button" aria-pressed={kind === 'REPLAY'} onClick={() => setKind('REPLAY')}>Replay scores</button>
       </span>
       {/* T-1594: the last session's cards one by one, with what happened and your marks (kept until the next 09:00) */}
-      <a className="ui-btn" href="/paper-ledger?view=day-review" data-testid="day-review-link" title="Each card of the last session: what happened and your marks">Day review ▸</a>
+      <a className="ui-btn" href="/research?tab=paper&view=day-review" data-testid="day-review-link" title="Each card of the last session: what happened and your marks">Day review ▸</a>
     </span>
   </div>;
   return <main className={own.screen} data-page="backtest-paper">
-    <h1 className="ui-sr">Backtest · Paper</h1>
-    <PageLayout label="Backtest · Paper" kpis={kpis} top={bar} cards={withoutPageLabel([today, scorecard, scores, sessions, ...performance], simulationLabel(kind))} />
+    <h1 className="ui-sr">Research · Paper</h1>
+    <PageLayout label="Research · Paper" kpis={kpis} top={bar} cards={withoutPageLabel([...today, scorecard, scores, sessions, ...performance], simulationLabel(kind))} />
   </main>;
 }

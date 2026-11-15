@@ -112,9 +112,9 @@ describe('card help and the matrix legend', () => {
     setPageHelp('grid:test', [{title: 'A', help: 'What A is and how it works.'}, {title: 'No help', help: ''}]);
     setPageHelp('grid:other', [{title: 'A', help: 'What A is and how it works.'}]);
     expect(pageHelpLines()).toEqual([{title: 'A', help: 'What A is and how it works.'}]);
-    expect(renderToStaticMarkup(<PageAbout pathname="/backtesting" />)).toContain('<li><b>A</b>: What A is and how it works.</li>');
+    expect(renderToStaticMarkup(<PageAbout pathname="/research" />)).toContain('<li><b>A</b>: What A is and how it works.</li>');
     setPageHelp('grid:test', []); setPageHelp('grid:other', []);
-    expect(renderToStaticMarkup(<PageAbout pathname="/backtesting" />)).not.toContain('page-card-guide');
+    expect(renderToStaticMarkup(<PageAbout pathname="/research" />)).not.toContain('page-card-guide');
   });
 
   it('the performance matrix names its columns in a few words each', async () => {

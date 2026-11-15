@@ -710,6 +710,17 @@ def tick(state: LoopState, running: dict, commands: dict, state_file, _emit) -> 
         except OSError as exc:   # the dedup still holds in memory; a restart may repeat one pass (the old behaviour)
             _emit("scheduler_memory_unsaved", level="WARNING", path=str(memory_path(state_file)),
                   reason=type(exc).__name__)
+    if state_file:   # T-3004: the scheduler view the ideas service's batch reads use (it never imports jobs)
+        try:
+            from jobs import scheduler_view
+            scheduler_view.write(now)
+        except Exception as exc:  # noqa: BLE001 - the readers then say the job state is unreadable, never healthy
+            _emit("scheduler_view_unwritten", level="WARNING", reason=type(exc).__name__)
+        try:   # T-3004: the backtest lookup view the ideas service's evidence reads use (it never imports backtest)
+            from backtest.core import lookup
+            lookup.write_view()
+        except Exception as exc:  # noqa: BLE001 - the readers then say the backtest is not available, never a figure
+            _emit("backtest_lookup_view_unwritten", level="WARNING", reason=type(exc).__name__)
     HEARTBEAT.write_text(datetime.now(IST).isoformat(timespec="seconds"))
 
 

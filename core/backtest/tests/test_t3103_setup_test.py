@@ -18,7 +18,7 @@ from backtest import setup_chart, setup_runs, setup_view
 from backtest.tools import alert_filter_lab as lab
 from ideas import ask_contract, setup_test_router
 from ideas.ideas.card_readiness import settings as proof_settings
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from shared.observability.service_token import LOOPBACK_WRITE_HEADER
 
 IST = timezone(timedelta(hours=5, minutes=30))

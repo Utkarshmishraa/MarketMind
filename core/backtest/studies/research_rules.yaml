@@ -19,12 +19,15 @@
 #   universe         any of FNO_STOCKS (today's F&O stocks: survivorship in every figure), NIFTY, BANKNIFTY
 #   timeframe        day | 5minute (the bars read; a detector may resample the 5-minute bars to longer candles by the one resampler, T-3249)
 #   sides            both | long | short (what the detector reads; its variants say it per event)
-#   costs            futures (one futures round trip, costs.yaml) | delivery (equity delivery on Rs 1,00,000, costs.yaml)
+#   costs            futures (one futures round trip, costs.yaml; T-3454: a day-candle row's development trades are priced on the dated
+#                    front-month futures day bars of the F&O store, FUTURES_DAILY_BARS, backtest.research.futures_bars; an intraday row
+#                    and every forward record stay the labelled cash proxy) | delivery (equity delivery on Rs 1,00,000, costs.yaml)
 #                    | option (T-3604: the option bought, on the detector's real premiums: option_charges.trade_net, STT at the sale date,
 #                    stamp on the buy, the measured spread and execution excess; theta is in the premium, never charged again)
 #   registered       the day the rule was fixed: FORWARD sessions are the ones after it
 #   warmup_sessions  how many sessions before the first forward session the forward run reads as look-back for the pattern (no outcome is ever
-#                    computed for a signal before the first forward session); "all" when the definition needs the whole history (a life high)
+#                    computed for a signal before the first forward session); "all" when the definition needs the whole history (a life high).
+#                    T-3456: the development run reads the same number of sessions before history_from as warm-up (never scored)
 #   params           optional, passed to the detector unchanged (nifty_bars: true also hands an intraday detector NIFTY's bars of the same span;
 #                    vix_bars: true hands any detector India VIX's day closes of the same sessions, T-3450; fo_eod: true hands it the
 #                    symbol's real NSE F&O end-of-day chain of the same sessions from the T-3449 store, RuleInput.fo_eod, T-3603)
@@ -43,11 +46,18 @@ night:
   # development run over 220 symbols takes 30-90 min, cached after), about two weeks of 45-minute nights. Operations value
   # (machine time off-market), not a market fact; the job's timeout (config/batches.yaml research_rules) is this plus one rule's overrun.
   max_minutes: 90
-  # T-3442 (13 Nov live check: 119 of 123 rules waiting): one row's share of the night in the first pass; a row unfinished then keeps its
-  # symbols done and the next row runs; the night's time left goes to the unfinished rows after. Operations value, not a market fact.
-  row_max_minutes: 15
+  # T-3634 (owner 15 Nov 2026: every registered line scored within a week; backtest/research/night_work.py). Operations values, not market
+  # facts. A night followed by no trading session (weekend, holiday; shared.session.next_session) has this budget instead:
+  max_minutes_off_day: 240
+  # minutes of the budget kept for the whole-search check (search_correction max_seconds 300 fits), so the rules never eat its time
+  search_minutes: 6
+  # parallel workers; 0 = the backtest's own count (backtest.yaml parallel, the jobs container's CPUs and memory: OFF_HEAVY, deploy/ops.conf)
+  workers: 0
+  # CPU seconds a symbol a rule's development is estimated at before it was ever measured (then its own figure, dev/costs.json).
+  # UNCALIBRATED first values from the T-3634 measurement on a read-only copy (15 Nov 2026): day rules 1-3 s, 5-minute stock rules 15-27 s.
+  symbol_seconds: {day: 2.0, 5minute: 25.0}
 # T-3442: blocks of rows kept in their own file (same fields and validation), so parallel work never edits one list
-parts: [research_rules_t3442_retune.yaml, research_rules_t3388_t3389.yaml]
+parts: [research_rules_t3442_retune.yaml, research_rules_t3388_t3389.yaml, research_rules_t3516.yaml, research_rules_t3411_tuning.yaml]
 rules:
   - name: ORB_GROWW_NIFTY
     title: NIFTY opening range (5/15/30/60 min) first breakout, retest and reversal, and Groww's three filters
@@ -1279,6 +1289,21 @@ rules:
     registered: 2026-11-12
     warmup_sessions: 30
     params: {nifty_bars: true}
+    status: NOT CERTIFIED
+  # T-3344 (14 Nov 2026): the stock day Dow turn (buy) of T-3232, graded by this library so the tomorrow watchlist's labelled tilt shows the
+  # library's grade (T-3588), never the study's. Its development was read by T-3232 (8 Nov): development describes it; forward from 14 Nov.
+  - name: SWING_TURN_STOCKS_DAY
+    title: "Dow turn (buy): after a down structure, a higher low and a close above the last swing high (k 1, 36 day candles); in at the next open, stop under the last swing low, out on a close under the latest swing low or after 20 sessions; F&O stocks, day candles"
+    ticket: T-3344
+    source: "Dow theory swing structure, StockCharts ChartSchool (retrieved 2026-11-08), as fixed in the T-3232 pre-registration; study backtest.tools.swing_structure_study (report local-data/reviews/2026-11-08-swing-structure.txt)"
+    preregistration: t3232_swing_structure_preregistration.json
+    detector: backtest.tools.dow_turn_rule:research_rule
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: long
+    costs: futures
+    registered: 2026-11-14
+    warmup_sessions: 60
     status: NOT CERTIFIED
   # ---- T-3231 published rules (owner 13 Nov 2026 00:40: "find out more timeframe/strategies/rules/indicators/oscillators from web and other
   # sources that claim to have worked or is working ... include all those in these testing as well"). One pre-registration per rule

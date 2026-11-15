@@ -32,13 +32,15 @@ from typing import Any
 
 from ideas.alerts import lifecycle
 from ideas.ideas import desk_action, my_strategies
-from ideas.ideas.series import IST
+from shared.session import IST
+from ideas.ideas.strategy_ideas.card import LINE_MAX
+from shared.contracts.alert_types import STRATEGY_IDEA
 from shared.contracts.numeric import finite_number as _num
 
 ACT, WATCH, INFO = "act", "watch", "info"
 BANDS = (ACT, WATCH, INFO)
 # the Desk's group order inside a band (owner 8 Nov: option alerts first, index then stock)
-GROUPS = ("index_option", "stock_option", "stock", "index_level", "pick", "alert", "other")
+GROUPS = ("index_option", "stock_option", "stock", "index_level", "strategy", "pick", "alert", "other")
 _LANE_GROUP = {desk_action.INDEX_OPTION: "index_option", desk_action.STOCK_OPTION: "stock_option",
                desk_action.STOCK: "stock", desk_action.OTHER: "other"}
 # the queue lane of a row -> (status word, band) when the desk action does not make it Ready
@@ -192,10 +194,13 @@ def idea_row(item: dict, lane: str, as_of: Any = None, priority: dict | None = N
            "idea_id": pay.get("idea_id"), "kind": "idea", "case": desk_view_case.idea_case(item, plain),
            **desk_view_facts.extras(item, group, ready, as_of, plain)}
     _fold_and_label(row, item, lv)
+    news_row(row, item.get("news_context"))
     if detail.get("my_strategy") or item.get("my_strategy"):
         row["my_strategy"] = True   # the owner's own setup: the front door refuses this read to anyone else (T-3383)
         row["edge_rank"] = my_strategies.edge_rank(desk_view_facts.my_grade(item))   # T-3358: orders rows, never hides
-    from ideas.ideas.priority_list import entry_for
+    from ideas.ideas.priority_list import entry_for, family_of
+    # T-3590: the idea's family code, the key the Desk joins to your Trades results by idea type (never shown as a code)
+    row["family"] = family_of(item) or None
     if (listed := entry_for(item, priority)):
         evidence = plain(listed["evidence"], 400)
         row["priority"] = {"label": plain(listed["label"]), "evidence": evidence}
@@ -216,6 +221,23 @@ def _fold_and_label(row: dict, item: dict, lv: dict) -> None:
         row["chips"] = [*row.get("chips", []), dict(LOW_RR_CHIP)]
 
 
+def news_row(row: dict, news: Any) -> None:
+    """T-3611 step 5: a sent alert's news context on its row: one chip (worded apart from the status: a news warning,
+    never a change to the setup), its line, and ``news`` (labels and evidence links) for the case. Never the status."""
+    from ideas import desk_view_facts
+    if not isinstance(news, dict) or not news.get("text"):
+        return
+    row["news"] = {"label": news.get("label"), "labels": list(news.get("labels") or []), "text": plain(news["text"], 160),
+                   "tone": news.get("tone") or "mute", "note": plain(news.get("note"), 200),
+                   "links": [{"title": plain(x.get("title"), 160) or "Report", "url": x.get("url"),
+                              "official": bool(x.get("official"))} for x in news.get("links") or [] if x.get("url")],
+                   "later": [plain(x.get("words"), 200) for x in news.get("later") or [] if x.get("words")]}
+    row["chips"] = [*row.get("chips", []), {"text": plain(news["text"].split(" (")[0], 48), "tone": row["news"]["tone"],
+                                            "title": row["news"]["note"]}]
+    if row["news"]["later"]:
+        row["lines"] = [*row.get("lines", []), row["news"]["later"][-1]][:desk_view_facts.LINES_MAX]
+
+
 def lane_row(entry: dict) -> dict:
     """T-3472 (owner 13 Nov 2026: "index and stock options shows 0 since long time"): an options lane setup of today with
     no queue row (alerted and ended, missed, not alerted) as an info row under its option button, with the lane's words."""
@@ -232,10 +254,12 @@ def lifecycle_row(entry: dict) -> dict:
     session and whose queue row has left (approved, lapsed, ended) as an info row with its last state and line."""
     state = str(entry.get("state") or "")
     band = WATCH if state in ("READY", "STILL_VALID") else INFO
-    return {"key": f"life:{entry.get('idea_id')}", "band": band, "group": "other",
-            "label": plain(entry.get("label")) or "Idea", "status": plain(entry.get("status")) or "Ended", "numbers": [],
-            "why": plain(entry.get("words"), WHY_MAX) or None, "at": entry.get("since"), "idea_id": entry.get("idea_id"),
-            "kind": "setup"}
+    row = {"key": f"life:{entry.get('idea_id')}", "band": band, "group": "other",
+           "label": plain(entry.get("label")) or "Idea", "status": plain(entry.get("status")) or "Ended", "numbers": [],
+           "why": plain(entry.get("words"), WHY_MAX) or None, "at": entry.get("since"), "idea_id": entry.get("idea_id"),
+           "kind": "setup"}
+    news_row(row, entry.get("news_context"))
+    return row
 
 
 def waiting_row(link: dict, choices: list[dict] | None = None) -> dict:
@@ -276,6 +300,9 @@ def alert_row(alert: dict, as_of: Any = None) -> dict:
     kind = plain(str(alert.get("kind") or alert.get("event_type") or "alert")).capitalize()
     name = alert.get("name") or alert.get("tradingsymbol") or alert.get("symbol") or ""
     personal = bool(alert.get("position_id")) or str(alert.get("category") or "").upper() == "PERSONAL_TRADE"
+    detail = alert.get("alert_detail") if isinstance(alert.get("alert_detail"), dict) else {}
+    if str(alert.get("kind") or alert.get("event_type") or "").upper() == STRATEGY_IDEA and isinstance(detail.get("card"), dict):
+        return strategy_row(alert, detail["card"], seen)
     urgent, why = tier in ALERT_TIERS, None
     capture = alert.get("capture") or alert.get("alert_detail")
     if str(alert.get("kind") or alert.get("event_type") or "").upper() == "CAPTURE_LOSS" and isinstance(capture, dict):
@@ -286,10 +313,31 @@ def alert_row(alert: dict, as_of: Any = None) -> dict:
            "band": ACT if urgent and not seen else INFO, "group": "alert",
            "label": plain(f"{kind} · {name}" if name else kind), "status": "Seen" if seen else "New",
            "numbers": [], "why": why, "at": alert.get("fired_at") or alert.get("event_at"),
-           "href": "/personal-trades" if personal else None, "kind": "alert"}
+           "href": "/trades" if personal else None, "kind": "alert"}
     if personal:
         row["source"] = "PERSONAL"   # an alert on the owner's own trade: stripped for anyone else
     return row
+
+
+def strategy_row(alert: dict, card: dict, seen: bool) -> dict:
+    """T-3612: a Strategy idea (a ready multi-leg setup, ideas/ideas/strategy_ideas): Watch while unseen, never Act now
+    (not takeable: no multi-leg setup is verified); its lines say the legs, cost, max loss and profit, breakevens,
+    margin, budget fit and evidence; its case says what could go wrong and marks the breakevens. Never an order."""
+    lines = [plain(x, LINE_MAX) for x in card.get("lines") or [] if isinstance(x, str)]
+    breakevens = [_num(x) for x in card.get("breakevens") or [] if _num(x) is not None]
+    levels = [{"key": f"be{i + 1}", "name": "Breakeven", "value": price(x), "sub": "at expiry"}
+              for i, x in enumerate(breakevens)]
+    symbol = alert.get("symbol")
+    return {"key": f"alert:{alert.get('alert_id') or alert.get('event_id')}", "band": INFO if seen else WATCH,
+            "group": "strategy", "label": plain(card.get("label")) or "Strategy idea",
+            "status": plain(card.get("status")) or "Not certified",
+            "numbers": [{"name": plain(n.get("name")), "value": plain(n.get("value"))} for n in card.get("numbers") or []
+                        if isinstance(n, dict) and n.get("value")],
+            "why": None, "at": alert.get("fired_at") or alert.get("event_at"), "kind": "strategy",
+            "lines": [x for x in lines if x],
+            "chips": [{"text": "Strategy idea", "tone": "info"}, {"text": "Not takeable", "tone": "mute"}],
+            "case": {"why": [plain(x, LINE_MAX) for x in card.get("risks") or [] if isinstance(x, str)],
+                     "levels": levels, "chart": {"symbol": symbol} if symbol else None}}
 
 
 def index_level_row(root: str, high: float, low: float, waits: str | None = None) -> dict:
@@ -456,8 +504,10 @@ def _alerts(result: dict, listed: set) -> list[dict]:
             if isinstance(a, dict) and not (a.get("idea_id") and a["idea_id"] in listed)]
     rows = [r for r in rows if r.get("source") != "PERSONAL"]
     acts = [r for r in rows if r["band"] == ACT]
-    rest = sorted((r for r in rows if r["band"] != ACT), key=lambda r: r["at"] or "", reverse=True)
-    return acts + rest[:INFO_ALERTS_MAX]
+    ideas = [r for r in rows if r["band"] != ACT and r["kind"] == "strategy"]   # T-3612: never cut by the info cap
+    rest = sorted((r for r in rows if r["band"] != ACT and r["kind"] != "strategy"), key=lambda r: r["at"] or "",
+                  reverse=True)
+    return acts + ideas + rest[:INFO_ALERTS_MAX]
 
 
 def rank(rows: list[dict]) -> list[dict]:

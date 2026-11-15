@@ -3,7 +3,7 @@
 Root cause: the http_5xx source read Operations.summary(), which first FLUSHES the queued telemetry into SQLite (a
 write that waits on the writer thread's lock and the SQLite write lock) before its read. The read itself takes ~15 ms
 on a full market hour (7,786 rows, measured on the live copy 23 Oct); the write is what can outlast the 2 s budget
-under market-hour load (that minute the Desk refresh took 1.3-2.2 s and a 150 s slow pass ran). The warning named
+under market-hour load (that minute the Ideas refresh took 1.3-2.2 s and a 150 s slow pass ran). The warning named
 neither how long the read had run nor its real duration. Now the status source reads without the write, the timeout
 line says how long it ran and that the source is UNAVAILABLE until a later refresh, and a read that finishes late
 logs its measured duration.

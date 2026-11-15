@@ -36,6 +36,7 @@ FULL = {"enabled": True, "net": 99999.5,
 def isolated(monkeypatch):
     monkeypatch.setattr(bp.kite_auth_service, "_read_env", lambda key: "fake")
     monkeypatch.setattr(bp, "_kite_wait", lambda family: None)
+    monkeypatch.setattr(ms, "_off_market", lambda: False)   # the held-failure retry; off-market: test_t3641
     ms.clear_cache()
     yield
     ms.clear_cache()

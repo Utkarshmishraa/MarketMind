@@ -24,7 +24,7 @@
 <rect class="mm-box" x="206" y="128" width="242" height="72" rx="6" fill="none" stroke="currentColor"/>
 <text class="mm-t mm-strong" x="214" y="145" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">ideas :8001</text>
 <text class="mm-t mm-small mm-muted" x="214" y="162" text-anchor="start" font-size="12" fill="currentColor">trade ideas, the risk and alert</text>
-<text class="mm-t mm-small mm-muted" x="214" y="177" text-anchor="start" font-size="12" fill="currentColor">gates, the approval inbox, the Desk</text>
+<text class="mm-t mm-small mm-muted" x="214" y="177" text-anchor="start" font-size="12" fill="currentColor">gates, the approval inbox, Ideas</text>
 <rect class="mm-box" x="206" y="208" width="242" height="72" rx="6" fill="none" stroke="currentColor"/>
 <text class="mm-t mm-strong" x="214" y="225" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">trades :8002</text>
 <text class="mm-t mm-small mm-muted" x="214" y="242" text-anchor="start" font-size="12" fill="currentColor">your real positions and fills, stop</text>

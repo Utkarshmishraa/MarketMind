@@ -1,10 +1,10 @@
-import { serverBaseUrl, backendUrl, createReadTransport, orchestratorBaseUrl } from './backend-transport';
+import { serverBaseUrl, backendUrl, createReadTransport, ideasBaseUrl } from './backend-transport';
 import { recordRequest } from './telemetry';
 import { createReadScheduler, laneOf } from './read-order';
 
 export async function getDashboardMarket(path, params = '') {
   const response = await tracedFetch(`/api/broker/kite/dashboard/${path}${params ? `?${params}` : ''}`);
-  if (!response.ok) throw new Error('Dashboard market source unavailable');
+  if (!response.ok) throw new Error('Home market source unavailable');
   return response.json();
 }
 
@@ -85,7 +85,8 @@ async function aiFetch(path) {
 
 // T-3099: region, linkedOnly and about are filtered by the server before it cuts the page (the page of a tab is a page of
 // that tab's stories, not of everything); the News page's India tab asks for Indian stories only.
-export async function getMarketNews({ offset = 0, limit = 60, refresh = false, windowHours = 72, region = 'ALL', linkedOnly = false, about = '', signal } = {}) {
+export async function getMarketNews({ offset = 0, limit = 60, refresh = false, windowHours = 72, region = 'ALL', linkedOnly = false, about = '',
+  category = '', severity = '', officialOnly = false, source = '', sector = '', signal } = {}) {
   const params = new URLSearchParams({
     window_hours: String(windowHours),
     region,
@@ -93,6 +94,12 @@ export async function getMarketNews({ offset = 0, limit = 60, refresh = false, w
     include_us_macro: String(region !== 'IN'),
     ...(linkedOnly ? {linked_only: 'true'} : {}),
     ...(about ? {about} : {}),
+    // T-3611 step 8: the AI news store's marks filter the page before it is cut (each sent only when set)
+    ...(category ? {category} : {}),
+    ...(severity ? {severity} : {}),
+    ...(officialOnly ? {official_only: 'true'} : {}),
+    ...(source ? {source} : {}),
+    ...(sector ? {sector} : {}),
     min_sources: '1',
     offset: String(Math.max(0, Number(offset) || 0)),
     // a read about named symbols (the News card of your positions and holdings) may hold more than one page of the feed;
@@ -108,6 +115,29 @@ export async function getMarketNews({ offset = 0, limit = 60, refresh = false, w
   return data;
 }
 
+async function readJson(url, what) {
+  const response = await tracedFetch(url, { cache: 'no-store' });
+  let data = null;
+  try { data = await response.json(); } catch { /* no body */ }
+  if (!response.ok) throw new Error(data?.detail || `Could not read ${what} (HTTP ${response.status})`);
+  return data;
+}
+
+/** T-3611 step 8: one news event (its articles, corrections apart, published vs first-seen, what it reaches). */
+export function getNewsEvent(eventId) {
+  return readJson(`/api/broker/news/events/${encodeURIComponent(eventId)}`, 'the news event');
+}
+
+/** T-3611 step 8: one instrument's modelled exposure links (DIRECT drivers, its sector's drivers INDIRECT). */
+export function getNewsExposure(symbol) {
+  return readJson(`/api/broker/news/exposure/${encodeURIComponent(symbol)}`, 'the exposure links');
+}
+
+/** T-3611 step 8: the news and macro event studies' last run (RESEARCH, NOT CERTIFIED). */
+export function getEventStudies() {
+  return readJson(`${ideasBaseUrl()}/api/ideas/backtest/event-studies`, 'the event studies');
+}
+
 // T-3273: the Backtest page's one prepared read per tab (ideas/backtest_view.py); My strategies is the owner's only.
 const BACKTEST_VIEW = Object.freeze({
   families: base => `${base}/api/ideas/backtest/view/families`,
@@ -117,11 +147,11 @@ const BACKTEST_VIEW = Object.freeze({
 });
 export async function getBacktestView(tab, {signal} = {}) {
   const path = BACKTEST_VIEW[tab];
-  if (!path) throw new Error(`No Backtest tab ${tab}`);
+  if (!path) throw new Error(`No Research tab ${tab}`);
   const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),20000);
   if (signal) signal.addEventListener('abort', () => controller.abort());
   try {
-    const response=await tracedFetch(path(orchestratorBaseUrl()),{signal:controller.signal});
+    const response=await tracedFetch(path(ideasBaseUrl()),{signal:controller.signal});
     if(!response.ok){
       let detail='';try{detail=(await response.json())?.detail||'';}catch{/* no body */}
       throw new Error(typeof detail==='string'&&detail?detail:`the service answered HTTP ${response.status}`);
@@ -133,7 +163,7 @@ export async function getBacktestView(tab, {signal} = {}) {
 // T-216: manual F&O ban-list load through the same-origin Orchestrator proxy (the route's cross-site guard applies).
 // Body: {symbols, as_of, source: 'MANUAL'}; resolves to the server's {set, as_of, source}, rejects with its message.
 export async function loadFnoBanList(payload) {
-  const base=orchestratorBaseUrl();
+  const base=ideasBaseUrl();
   const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),10000);
   try {
     const response=await tracedFetch(`${base}/api/ideas/ban-list`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:controller.signal});
@@ -172,12 +202,15 @@ export async function getKiteHoldingsResult(portfolioId = 'utkarsh') {
   const letterOf = a => String.fromCharCode(97 + accounts.indexOf(a));
   const groups = await Promise.all(ordered.map(async (a) => {
     const base = { account: a.account, letter: letterOf(a), label: a.label || a.account, role: a.role === 'book' ? 'book' : 'tracked' };
-    if (a.connected !== true && a.tokenUnverified !== true) {
-      return { ...base, ok: false, loggedIn: false, status: 0, rows: [],
-        detail: a.tokenExpired ? `${base.label}: Kite login expired, not logged in. Log in again from Settings.`
-          : `${base.label}: not logged in to Kite. Log in from Settings to read its holdings.` };
-    }
-    return { ...base, loggedIn: true, ...(await readKiteHoldings(portfolioId, a.account)) };
+    const connected = a.connected === true || a.tokenUnverified === true;
+    // T-3637 (owner 15 Nov 2026: News said "could not read your holdings" off-market, Kite logged out): an account not
+    // logged in is still asked; the server answers its last good copy (source snapshot, X-Holdings-Synced-At) where it
+    // keeps one and refuses the others (not-logged-in), so the page shows the last good holdings with their time.
+    const read = await readKiteHoldings(portfolioId, a.account);
+    if (connected) return { ...base, loggedIn: true, ...read };
+    const detail = a.tokenExpired ? `${base.label}: Kite login expired, not logged in. Log in again from Settings.`
+      : `${base.label}: not logged in to Kite. Log in from Settings to read its holdings.`;
+    return read.ok ? { ...base, ...read, loggedIn: false, detail } : { ...base, ok: false, loggedIn: false, status: 0, rows: [], detail };
   }));
   const head = groups.find(g => g.ok) || groups[0];
   return { ...head, groups };
@@ -324,54 +357,6 @@ export function subscribeLivePricesStream(onPrice, symbols) {
     owner.retryTimer = null;
     owner.es?.close();
   } };
-}
-
-export async function getTickerScanStatus() {
-  const response = await tracedFetch('/api/broker/tickers/scan/status', { cache: 'no-store' });
-  if (!response.ok) {
-    // CURRENT_STATE 7 Oct ("Scan status unavailable" over LAN, cause unconfirmed): keep the reason the gate or the
-    // service gave (for example, 502 from an unavailable upstream) so the banner can show it.
-    let detail = '';
-    try { detail = (await response.json())?.detail || ''; } catch { /* not JSON */ }
-    throw new Error(`${typeof detail === 'string' && detail ? detail : 'Failed to fetch ticker scan status'} (HTTP ${response.status})`);
-  }
-  return response.json();
-}
-
-export async function triggerTickerScan(payload = {}) {
-  const response = await tracedFetch('/api/broker/tickers/scan/run', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  if (!response.ok) {
-    let message = 'Failed to trigger ticker scan';
-    try {
-      const body = await response.json();
-      if (body?.detail) message = body.detail;
-      else if (body?.message) message = body.message;
-    } catch {}
-    throw new Error(message);
-  }
-  return response.json();
-}
-
-export async function getTickerAnalysis(symbol, exchange = '', force = false) {
-  const params = new URLSearchParams();
-  if (exchange) params.set('exchange', exchange);
-  if (force) params.set('force', 'true');
-  const query = params.toString();
-  const response = await tracedFetch(`/api/broker/tickers/${encodeURIComponent(symbol)}/analysis${query ? `?${query}` : ''}`, { cache: 'no-store' });
-  if (!response.ok) {
-    let message = `Failed to fetch analysis for ${symbol}`;
-    try {
-      const body = await response.json();
-      if (body?.detail) message = body.detail;
-      else if (body?.message) message = body.message;
-    } catch {}
-    throw new Error(message);
-  }
-  return response.json();
 }
 
 // ── Broker account management ─────────────────────────────────────────────────

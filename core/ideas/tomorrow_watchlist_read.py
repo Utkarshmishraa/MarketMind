@@ -521,6 +521,22 @@ def shown_list(row: dict | None, provisional: dict | None) -> tuple[dict | None,
     return row, False, changes(pbody, row["body"]) if row and pbody else None
 
 
+def closes_check(body: Mapping, opens: datetime | None, now: datetime, provisional: bool = False) -> dict | None:
+    """T-3190: did the morning rebuild (ideas.tomorrow_watchlist morning) put the list on the settled closes? SETTLED once
+    it did; WAITING before the list's session opens (the rebuild runs in shared.session's re-read spell, which ends at that
+    pre-open); MISSED once the session has opened without it (the picks rest on the first, possibly pre-auction, closes);
+    UNVERIFIED when the calendar cannot say when it opens. None for the in-session provisional list."""
+    if provisional:
+        return None
+    if body.get("closes_settled"):
+        return {"state": "SETTLED", "text": "Rebuilt from the settled closing prices"}
+    if opens is None:
+        return {"state": "UNVERIFIED", "text": "The market calendar cannot confirm the session, so the rebuild is not judged"}
+    if now < opens:
+        return {"state": "WAITING", "text": "Will be rebuilt from the settled closing prices before the open"}
+    return {"state": "MISSED", "text": "Not rebuilt from the settled closing prices: the picks rest on the first closes"}
+
+
 def view(row: dict | None, previous: dict | None, gift: Mapping | None, now: datetime, *, recent: list | None = None,
          bars: Mapping | None = None, bars_error: str | None = None, provisional: dict | None = None) -> dict:
     """The read shape. ``desk_visible`` only before the list's session opens (shared.session: 09:15 on a regular
@@ -571,7 +587,8 @@ def view(row: dict | None, previous: dict | None, gift: Mapping | None, now: dat
            "notes": body.get("notes") or [], "fired": row.get("fired"), "gap": None,
            # owner 11 Nov 2026: the in-session list, its overnight note, and what the after-close list changed
            "provisional": is_provisional, "data_to": body.get("data_to") if is_provisional else None,
-           "overnight": str(body.get("overnight") or "") if is_provisional else "", "changes": changed}
+           "overnight": str(body.get("overnight") or "") if is_provisional else "", "changes": changed,
+           "closes": closes_check(body, opens, now, is_provisional)}
     if gift and gift.get("status") == "OK" and gift.get("target_session") == body["target_session"] \
             and isinstance(gift.get("implied_gap_pct"), (int, float)):
         gap = float(gift["implied_gap_pct"])

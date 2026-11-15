@@ -8,6 +8,7 @@ import {istClock, istDate, istDateKey, istDateTime, timestampAge} from '@/lib/is
 import {safeHttpUrl} from '@/lib/safe-url';
 import {storySymbols} from '@/lib/story-match';
 import type {NewsPageBody, NewsStory} from '@/hooks/useNews';
+import {markView, timesLine, type MarkView} from './intel';
 
 export const NEWS_PAGE_SIZE = 60;   // one "Load more" page
 /** T-3268: the page opens with ONE read of two pages' worth of its tab's stories (a full screen of cards; the server
@@ -61,6 +62,10 @@ export interface StoryView {
   outletCount: number;
   context: Array<{key: string; label: string; text: string}>;
   india: boolean;
+  /** T-3611 step 8: the AI news store's marks (null: an old stored headline, which has none) */
+  marks: MarkView | null;
+  /** "Published 14:05 IST · first seen 14:50 IST" */
+  times: string;
 }
 
 type Item = NewsStory & {region?: string; publishedAt?: string; description?: string; tickers?: unknown[];
@@ -118,6 +123,8 @@ export function mapStory(raw: NewsStory, now = Date.now()): StoryView {
     outletCount: Math.max(0, Math.floor(Number(item.verification?.sourceCount) || 0)),
     context: (item.indiaImpact || []).map((c, i) => ({key: `${c.channel}-${i}`, label: indiaImpactLabel(c), text: c.interpretation || ''})),
     india: Boolean(item.indiaImpact?.length),
+    marks: markView(item.marks),
+    times: timesLine(item.publishedAt, item.ingestedAt),
   };
 }
 
@@ -134,10 +141,49 @@ export interface FeedView {
   status: string;
   refreshing: boolean;
   errors: FailedSource[];
+  officialSources: SourceHealthView[];
   noSources: string;
 }
 
-type Body = NewsPageBody & {reportsTotal?: number; hiddenNotNews?: number; fetchedAt?: string; ingestion?: {refreshing?: boolean; sourceCount?: number; errors?: unknown[]}};
+type Body = NewsPageBody & {reportsTotal?: number; hiddenNotNews?: number; fetchedAt?: string; ingestion?: {refreshing?: boolean; sourceCount?: number; errors?: unknown[]; sources?: unknown[]}};
+
+export interface SourceHealthView { id: string; name: string; state: string; line: string; lastItemAt: string | null; lastOkAt: string | null;
+  about: string; errors: string[] }
+const CLASS_WORD: Record<string, string> = {OFFICIAL: 'official issuer', SECONDARY: 'publisher', AGGREGATOR: 'aggregator'};
+/** T-3611: a registry source's facts in one plain line: kind of source, how often read, how long kept, reuse, credit. */
+function aboutLine(o: Record<string, unknown>): string {
+  const parts: string[] = [];
+  if (typeof o.classification === 'string' && o.classification) parts.push(CLASS_WORD[o.classification] || o.classification.toLowerCase());
+  const poll = Number(o.pollingSeconds);
+  if (poll > 0) parts.push(`read at most every ${Math.round(poll / 60)} min`);
+  const days = Number(o.retentionDays);
+  if (days > 0) parts.push(`kept ${days} days`);
+  if (typeof o.redistribution === 'string' && o.redistribution.startsWith('NONE')) parts.push('shown to you only, never republished');
+  if (typeof o.attribution === 'string' && o.attribution) parts.push(o.attribution);
+  return parts.join(' · ');
+}
+const HEALTH_WORD: Record<string, string> = {OK: 'answering', FAILING: 'failing', STALE: 'no fresh answer', NEVER_READ: 'not read yet',
+  DISABLED: 'switched off', DEGRADED: 'degraded', LICENSING_REVIEW: 'licence under review', DISCOVERED: 'not checked yet',
+  VERIFIED: 'checked, not on yet', APPROVED: 'approved, not on yet'};
+/**
+ * T-3609: each official feed (NSE filings, RBI, SEBI) with its own health from the AI news store: answering, failing
+ * (with its error), no fresh answer, or not read yet; never folded into "no news". Publisher feeds stay in the counts.
+ */
+export function officialSourceHealth(ingestion: {sources?: unknown[]} | null | undefined): SourceHealthView[] {
+  const list = Array.isArray(ingestion?.sources) ? ingestion!.sources! : [];
+  return list.filter((s) => s && typeof s === 'object' && ['OFFICIAL', 'AGGREGATOR'].includes(String((s as Record<string, unknown>).tier))).map((s) => {
+    const o = s as Record<string, unknown>;
+    const state = String(o.health || 'NEVER_READ');
+    const error = state === 'FAILING' && typeof o.lastError === 'string' && o.lastError ? `: ${o.lastError}` : '';
+    const history = Array.isArray(o.errorHistory) ? o.errorHistory : [];
+    return {id: String(o.sourceId || ''), name: String(o.name || o.sourceId || 'Official source'), state,
+      line: `${HEALTH_WORD[state] || state.toLowerCase()}${error}`,
+      lastItemAt: typeof o.lastItemAt === 'string' ? o.lastItemAt : null, lastOkAt: typeof o.lastOkAt === 'string' ? o.lastOkAt : null,
+      about: aboutLine(o),
+      errors: history.flatMap((e) => (e && typeof e === 'object' && typeof (e as Record<string, unknown>).error === 'string'
+        ? [String((e as Record<string, unknown>).error)] : []))};
+  });
+}
 
 export interface FailedSource { source: string; error: string; at: string | null }
 const pick = (o: Record<string, unknown>, keys: string[]) => {
@@ -194,6 +240,7 @@ export function mapFeed(pages: ReadonlyArray<NewsPageBody | undefined>, {region 
         : 'Waiting for the first source response',
     refreshing,
     errors: failedSources(ingestion, first?.fetchedAt),
+    officialSources: officialSourceHealth(ingestion),
     noSources: ingestion?.sourceCount ? `${feedResponseText(ingestion)}, but no recent stories were returned.`
       : 'No configured news sources responded. Check the AI service logs, then try refreshing.',
   };

@@ -32,7 +32,7 @@ export const CHART_KPI_HELP = Object.freeze({
   price: 'The last price of this contract or stock and its change from the chart’s first candle, from the live price stream and the candles. Amber means the price is late or old: check its age before acting on it.',
   stop: 'How far the price is from the stop in force on your trade, and the rupees you lose if it fills there, from the trades service. Red means the price is past your stop: look at the trade in Trades now.',
   t1: 'How far the price is from your trade’s first target, and the rupees there, from the trades service. It is never red; green means the target is reached.',
-  range: 'The high and low of the candles this chart shows, from its closed candles; the index’s whole-day range is on the Dashboard. It is never red; it is a range, not a signal.',
+  range: 'The high and low of the candles this chart shows, from its closed candles; the index’s whole-day range is on Home. It is never red; it is a range, not a signal.',
   volume: 'How many shares or contracts traded in the shown session, from the chart’s closed candles; an index has none. It is never red; a thin volume can mean wider spreads and harder exits.',
 });
 

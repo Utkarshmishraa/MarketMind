@@ -21,7 +21,8 @@ from datetime import date, datetime, time, timedelta
 from types import SimpleNamespace
 
 from ideas.ideas.equity import daily_contexts
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from backtest.core import engine, load_config
 from backtest.core.data import Cache
 from backtest.outcomes import label_option_trade

@@ -36,7 +36,7 @@ def test_insight_is_the_source_and_the_orchestrator_the_one_proxy():
     # the browser reads the index levels from the Orchestrator relay, never through the server
     # T-1266: one shared reader (hooks/useMarketIndices.ts, one React Query key); the shell and the Dashboard use it
     reader = _text(WEB_ROOT / "hooks" / "useMarketIndices.ts")
-    assert re.search(r"(orchestratorBaseUrl\(\)|ORCHESTRATOR_URL)\}?/api/ideas/market/indices", reader)
+    assert re.search(r"(ideasBaseUrl\(\)|ORCHESTRATOR_URL)\}?/api/ideas/market/indices", reader)
     for user in ("lib/use-shell-status.js", "components/dashboard/useDashboardData.js"):
         assert "useMarketIndices" in _text(WEB_ROOT / user), user
 

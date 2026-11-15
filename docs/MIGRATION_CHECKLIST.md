@@ -35,7 +35,7 @@ Facts moved from Claude's local auto-memory into these docs:
 | Session transcripts | `C:\Users\utkar\.claude\projects\...\*.jsonl` | not needed; do not commit |
 | Untracked evidence | `evidence/feedback/2026-10-05/session-notes-handwritten.webp`, `evidence/testing/2026-10-04/*`, `evidence/testing/2026-10-06/` | may contain personal info: copy by hand if wanted, never commit without checking |
 | Private UI screenshots | `evidence/private/` (gitignored) | optional copy |
-| Uncommitted partial edit | `core/web/app/orchestrator/page.jsx` | finish or discard before moving |
+| Uncommitted partial edit | `core/web/app/ideas/page.jsx` | finish or discard before moving |
 | Codex config | `C:\Users\utkar\.codex\` (contains `auth.json`) | never copy into the repo; log in again on the new machine |
 | Dev WSL runtime data (DBs, caches, replay data, history) | `/opt/mia/*/data`, `/var/lib/mia`, `/opt/mia/replay_lab/data` inside WSL | rebuildable; to keep it use **Export MarketMind Session** / **Import MarketMind Session** (`C:\ProgramData\MarketMind\Sessions`) |
 

@@ -13,7 +13,8 @@ from ideas import bar_source
 from ideas.bar_source import EngineBars
 from ideas.candles import Candle
 from ideas.ideas.barcache import BarCache, completed_end, last_completed_open
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 
 UTC = timezone.utc
 DAY = (2026, 10, 22)

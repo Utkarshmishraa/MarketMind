@@ -5,7 +5,7 @@ import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {renderWithQuery} from './support/render-query.jsx';
 
-vi.mock('next/navigation', () => ({usePathname: () => '/personal-trades', useRouter: () => ({push: () => {}}),
+vi.mock('next/navigation', () => ({usePathname: () => '/trades', useRouter: () => ({push: () => {}}),
   useSearchParams: () => new URLSearchParams('tab=strategies')}));
 const {StrategyBody, strategyCards} = await import('../components/trades/strategies/StrategyCard.jsx');
 const {StrategiesBoard} = await import('../components/trades/strategies/StrategiesView.jsx');
@@ -120,7 +120,7 @@ describe('T-3527 a strategy card', () => {
   });
 
   it('is a Trades tab with its own states', () => {
-    expect(PAGE_TABS.trades.map(t => t.href)).toContain('/personal-trades?tab=strategies');
+    expect(PAGE_TABS.trades.map(t => t.href)).toContain('/trades?tab=strategies');
     expect(renderWithQuery(<StrategiesBoard data={null} error="HTTP 503" />)).toContain('data-testid="strategies-unreadable"');
     expect(renderWithQuery(<StrategiesBoard data={{strategies: [], single_legs: [], suggestions: []}} />)).toContain('data-testid="strategies-empty"');
     const html = renderWithQuery(<StrategiesBoard data={{label: 'x', strategies: [SPREAD], single_legs: [], suggestions: []}} />);

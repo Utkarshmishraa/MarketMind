@@ -144,8 +144,9 @@ def test_the_evening_recap_follows_the_session_day():
 def test_batch_health_and_backtest_freshness_keep_unknown_days_unknown(tmp_path):
     from ideas import backtest_freshness, batch_health
     from ideas.tests import test_batch_health as tb
+    from jobs.scheduler_view import view_of
     s = tb.settings_for(tmp_path, [tb.job("market_events", "market_events.cli", max_retries=2)])
-    snap = batch_health.build_snapshot(settings=s, state=tb.FAILED_STATE, events_config=tb.EVENTS_CONFIG,
+    snap = batch_health.build_snapshot(settings=view_of(s, tb.MONDAY), state=tb.FAILED_STATE, events_config=tb.EVENTS_CONFIG,
                                        source_status=tb.SOURCES, ban_loaded=lambda d: False,
                                        is_trading_day=lambda d: None, today=tb.MONDAY, observed_at=tb.NOW)
     assert snap["ban_list"]["trading_day"] is None
@@ -154,5 +155,6 @@ def test_batch_health_and_backtest_freshness_keep_unknown_days_unknown(tmp_path)
     settings = tb.settings_for(tmp_path / "run", [tb.job(backtest_freshness.RUN_JOB, "m", timeout_seconds=60)])
     # Fri unknown, Thu a session: the newest expected run is Friday's (old: an unknown day was skipped)
     answer = {FRI: None, THU: True}
-    got = backtest_freshness.expected_session(settings, at(SAT, 12), lambda d: answer.get(d, False))
+    view = view_of(settings, SAT, is_trading_day=lambda d: answer.get(d, False))   # T-3004: the jobs-written view
+    got = backtest_freshness.expected_session(view, at(SAT, 12))
     assert got == FRI

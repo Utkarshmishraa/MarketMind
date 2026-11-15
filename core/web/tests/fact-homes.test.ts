@@ -360,7 +360,7 @@ export const RETIRED_COPIES: Array<[string, string, string]> = [
   ['lib/readiness.js', 'banCheck', 'T-2509 W: the readiness checks are the server\'s (ideas/header_facts.py); the web only reads them'],
   ['lib/readiness.js', 'calendarCheck', 'T-2509 W: ideas/header_facts.py calendar_item'],
   ['lib/readiness.js', 'dataCheck', 'T-2509 W: ideas/header_facts.py data_item'],
-  ['lib/readiness.js', 'cashCheck', 'T-2509 W: the cash per lot is the Desk Size card\'s (the served sizing)'],
+  ['lib/readiness.js', 'cashCheck', 'T-2509 W: the cash per lot is the Ideas Size card\'s (the served sizing)'],
   ['lib/readiness.js', 'sessionChecks', 'T-2509 W: ideas/header_facts.py services_item'],
   ['lib/readiness.js', 'routineAt', 'T-2509 W: no web readiness routine; the server answers per item'],
   ['lib/readiness.js', 'readiness', 'T-2509 W: the verdict is ideas/header_facts.py readiness, worded by readinessWords'],
@@ -376,8 +376,8 @@ export const RETIRED_COPIES: Array<[string, string, string]> = [
   ['components/system/health-summary.js', 'banItem', 'T-2509 W: ideas/header_facts.py ban_item'],
   ['components/shell/model.js', 'kiteView', 'T-2507: the Kite chip is market-panel.js kiteChip; the quote age is lib/data-freshness.js'],
   ['components/shell/market-panel.js', 'statusView', 'T-2507: lib/data-freshness.js dataFreshness (prices and capture) and kiteChip'],
-  ['components/settings/model.js', 'liveCashLine', 'T-2507 8.1: cash is the Desk Size card\'s (lib/account-cash.js)'],
-  ['components/settings/model.js', 'baseLine', 'T-2507 8.1: cash is the Desk Size card\'s (lib/account-cash.js)'],
+  ['components/settings/model.js', 'liveCashLine', 'T-2507 8.1: cash is the Ideas Size card\'s (lib/account-cash.js)'],
+  ['components/settings/model.js', 'baseLine', 'T-2507 8.1: cash is the Ideas Size card\'s (lib/account-cash.js)'],
   ['components/settings/model.js', 'keyRows', 'T-2507: one Every setting list (components/system/model.js settingsGroups)'],
   ['lib/batch-health.js', 'banListHint', 'M12: lib/ban-list.js banListState'],
   ['lib/desk-logic/desk-model.js', 'dayLine', 'M6: renamed deskDayLine (two different functions had one name)'],
@@ -460,18 +460,18 @@ describe('shared formatters only (lib/ui-core/money.js, lib/ist-format.js, lib/u
 async function kpiStrips(): Promise<Record<string, Array<{label: string}>>> {
   const out: Record<string, Array<{label: string}>> = {};
   const {dashboardKpis} = await import('../components/dashboard/template.js');
-  out['/dashboard'] = dashboardKpis({});
+  out['/home'] = dashboardKpis({});
   const {totalsKpis} = await import('../lib/trade-totals.js');
-  out['/personal-trades'] = totalsKpis(null, {loading: true});
+  out['/trades'] = totalsKpis(null, {loading: true});
   const {holdingsKpis} = await import('../components/portfolio/holdings-template.jsx');
-  out['/portfolio'] = holdingsKpis({});
+  out['/trades?tab=holdings'] = holdingsKpis({});
   const {optionsKpis} = await import('../components/market-insight/options-model.js');
-  out['/market-insight'] = optionsKpis({symbol: 'NIFTY', oiQuery: {}});
+  out['/option-chain'] = optionsKpis({symbol: 'NIFTY', oiQuery: {}});
   const {chartKpis} = await import('../components/chart/chart-kpis.js');
-  out['/chart'] = chartKpis({d: {}, view: {}, staleSeconds: 60});
+  out['/charts'] = chartKpis({d: {}, view: {}, staleSeconds: 60});
   // T-3273: the Backtest page has no KPI strip (its one table is the answer; tonight's run is one header line)
   const {paperKpis} = await import('../components/paper-ledger/paper-board.js');
-  out['/paper-ledger'] = paperKpis({live: null, replay: null});
+  out['/research?tab=paper'] = paperKpis({live: null, replay: null});
   const {healthKpis, healthSummary} = await import('../components/system/health-summary.js');
   const {overallKpi} = await import('../components/system/system-screens.js');
   // T-3409: Health (the Jobs tab joined it) keeps its six tiles: the jobs' facts are on their cards
@@ -595,7 +595,7 @@ describe('clear at a glance: KPI strips and card faces', () => {
     for (const code of [...served, 'NEVER_SENT', 'CHOPPY']) {
       const trend = marketTrend({morning_brief: {bias: {value: code, as_of: '2026-10-30T09:00:00+05:30', stale: false,
         reason: code === 'UNAVAILABLE' ? 'no regime label in the snapshot' : undefined}}}, Date.parse('2026-10-30T10:00:00+05:30'));
-      strips[`/dashboard (trend ${code})`] = dashboardKpis({trend}).filter(k => k.id === 'trend');
+      strips[`/home (trend ${code})`] = dashboardKpis({trend}).filter(k => k.id === 'trend');
     }
     const bad: Record<string, string[]> = {};
     for (const [page, kpis] of Object.entries(strips)) {

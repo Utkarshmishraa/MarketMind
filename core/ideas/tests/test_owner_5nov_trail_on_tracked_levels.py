@@ -7,7 +7,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from ideas.ideas.levels import trailing_step
-from ideas.ideas.series import IST
+from shared.session import IST
 
 AT = datetime(2026, 11, 4, 9, 27, tzinfo=IST)
 PARAMS = {"exits": {"trailing": {"mode": "apply", "step_r": 0.5, "lock_r": 0.75, "max_notices": 3, "tick": 0.05}}}

@@ -62,7 +62,7 @@ def test_a_read_citing_the_facts_passes_with_its_provider(conn):
     assert r.status == "ok" and r.provider == "local"
     out = pullback.outcome_of(r, model())
     assert out["state"] == "READY" and out["read"] == "HOLDING" and out["confidence"] == "moderate"
-    assert out["model"] and out["add"] is None
+    assert out["model"] and out["add"]["suggested"] is False   # a position at a loss: said, never suggested
 
 
 def test_a_line_citing_nothing_is_rejected_and_says_so(conn):
@@ -97,30 +97,58 @@ def test_the_wording_guard_still_applies(conn):
     assert pullback.outcome_of(run(conn, [bad, bad]), model())["state"] == "REJECTED"
 
 
+WINNING = {**INPUTS, "last_price": 120.0}   # bought at 100, now 120: in profit
+
+
 def test_lots_above_the_cap_or_on_a_failing_read_are_rejected():
-    assert any("above the hard cap" in e for e in pullback.check_answer(json.loads(answer(lots=3)), model()))
-    assert any("unless the read is HOLDING" in e
-               for e in pullback.check_answer(json.loads(answer("FAILING", lots=1)), model()))
     assert any("above the hard cap" in e
-               for e in pullback.check_answer(json.loads(answer(lots=1)), model(add_cap_lots=0)))
+               for e in pullback.check_answer(json.loads(answer(lots=3)), model(add_inputs=WINNING)))
+    assert any("unless the read is HOLDING" in e
+               for e in pullback.check_answer(json.loads(answer("FAILING", lots=1)), model(add_inputs=WINNING)))
+    assert any("above the hard cap" in e
+               for e in pullback.check_answer(json.loads(answer(lots=1)), model(add_cap_lots=0, add_inputs=WINNING)))
 
 
-def test_an_add_on_a_losing_option_says_it_averages_a_loser_with_the_arithmetic():
+def test_the_cap_is_one_lot_whatever_the_host_sends():
+    """Old code: the host's cap of 2 let the model name 2 lots."""
+    assert pullback.check_answer(json.loads(answer(lots=1)), model(add_inputs=WINNING)) == []
+    assert any("above the hard cap of 1" in e
+               for e in pullback.check_answer(json.loads(answer(lots=2)), model(add_inputs=WINNING)))
+    assert pullback.evidence(model(add_inputs=WINNING))["add_cap_lots"] == 1
+    assert pullback.add_block(model(add_inputs=WINNING), 2)["lots"] == 1
+
+
+def test_a_position_at_a_loss_is_never_told_it_could_add():
+    """Old code: 'You could add 1 lot. This averages a losing option' on a position bought at 100, now 80."""
+    assert pullback.evidence(model())["add_cap_lots"] == 0          # the model is told: no add on a loss
+    assert any("only for a position in profit" in e for e in pullback.check_answer(json.loads(answer(lots=1)), model()))
     add = pullback.add_block(model(), 1)
-    # (100 x 700 + 80 x 350) / 1050 = 93.33; at failure (60 - 93.33) x 1050 = -35,000; book 56,000 + 28,000
-    assert add["kind"] == "averages a losing option" and add["averaging_a_loser"] is True
-    assert add["new_average"] == 93.33 and add["breakeven"] == 3243.33
-    assert add["rupees_at_failure"] == -35000.0 and (add["book_before"], add["book_after"]) == (56000.0, 84000.0)
-    assert add["book_delta_after"] == 1350000.0
-    assert add["cap_label"] == "UNCALIBRATED" and add["tested_record"] == TESTED
-    assert add["words"].startswith("You could add 1 lot.") and "averages a losing option" in add["words"]
+    # (100 x 700 + 80 x 350) / 1050 = 93.33; to the failure line (60 - 80) x 1050 = -21,000
+    assert add["suggested"] is False and add["lots"] == 0 and add["averaging_a_loser"] is True
+    assert add["words"].startswith("This lowers the average of a position at a loss")
+    assert "could add" not in add["words"] and "No add is suggested" in add["words"]
+    assert add["new_average"] == 93.33 and add["breakeven"] == 3243.33 and add["rupees_to_failure"] == -21000.0
+    assert add["cap_lots"] == 0 and add["cap_label"] == "UNCALIBRATED" and add["tested_record"] == TESTED
+    assert pullback.add_block(model(), 0)["suggested"] is False   # said on every read of a loss, never suggested
 
 
-def test_an_add_on_a_winner_is_named_and_a_put_breakeven_is_below_the_strike():
-    inputs = {**INPUTS, "last_price": 120.0, "option_type": "PE"}
-    add = pullback.add_block(model(add_inputs=inputs), 2)
-    assert add["kind"] == "adds to a winner" and add["averaging_a_loser"] is False
-    assert add["new_average"] == 110.0 and add["breakeven"] == 3040.0
+def test_a_position_in_profit_gets_the_add_line_with_breakeven_and_rupees_to_the_failure_line():
+    add = pullback.add_block(model(add_inputs=WINNING), 1)
+    # (100 x 700 + 120 x 350) / 1050 = 106.67; breakeven 3150 + 106.67; (60 - 120) x 1050 = -63,000 to the line
+    assert add["suggested"] is True and add["lots"] == 1 and add["kind"] == "adds to a position in profit"
+    assert add["words"].startswith("You could add 1 lot. This adds to a position in profit")
+    assert add["new_average"] == 106.67 and add["breakeven"] == 3256.67 and add["rupees_to_failure"] == -63000.0
+    assert "new breakeven 3,256.67" in add["words"] and "Rs 63,000 loss on the whole position from here to the failure line" in add["words"]
+    assert (add["book_before"], add["book_after"]) == (56000.0, 98000.0) and add["book_delta_after"] == 1350000.0
+    assert pullback.add_block(model(add_inputs=WINNING), 0) is None    # no lots named: no suggestion
+
+
+def test_a_put_in_profit_has_its_breakeven_below_the_strike_and_a_sold_leg_profits_on_a_fall():
+    add = pullback.add_block(model(add_inputs={**WINNING, "option_type": "PE"}), 1)
+    assert add["breakeven"] == 3043.33
+    sold = {**INPUTS, "gains_when_price": "falls"}             # sold at 100, now 80: in profit
+    assert pullback.add_block(model(add_inputs=sold), 1)["suggested"] is True
+    assert pullback.add_block(model(add_inputs={**WINNING, "gains_when_price": "falls"}), 1)["suggested"] is False
 
 
 def test_no_add_without_its_figures():
@@ -163,7 +191,7 @@ def test_a_bad_record_shows_as_it_is_against_the_base_rate(conn):
     scored(conn, "read-0005", "UNCLEAR", True, close=110)  # never right or wrong
     scored(conn, "read-0006", None, True, state="NOT_AVAILABLE", close=110)   # no read, but the line's history counts
     rec = store.record(conn)
-    assert store.record_line(rec) == "AI record: 1 of 4 right, same day. Line held 4 of 6 anyway"
+    assert store.record_line(rec) == "AI right 1 of 4; saying 'fails' every time: 2 of 4, same day (1 unclear not counted)"
     holding = rec["providers"]["local"]["kinds"]["HOLDING"]["held_day"]
     assert (holding["n"], holding["right"], holding["base_rate"]) == (3, 1, 0.6667)
     assert holding["staying_lost"] == 2 and holding["rupees_per_lot_lost"] == -1000.0   # what HOLDING would have cost
@@ -183,8 +211,8 @@ def test_each_provider_keeps_its_own_record(conn):
     scored(conn, "read-0002", "HOLDING", False, provider="claude")
     rec = store.record(conn)
     assert sorted(rec["providers"]) == ["claude", "local"]
-    assert store.record_line(rec, "claude").startswith("AI record: 0 of 1 right")
-    assert store.record_line(rec, "local").startswith("AI record: 1 of 1 right")
+    assert store.record_line(rec, "claude").startswith("AI right 0 of 1;")
+    assert store.record_line(rec, "local").startswith("AI right 1 of 1;")
 
 
 def test_a_sold_option_counts_a_rising_price_as_the_loss(conn):
@@ -242,12 +270,12 @@ def test_post_answers_at_once_the_read_arrives_later_and_is_kept(api):
             break
         time.sleep(0.05)
     assert rows[0]["state"] == "READY" and rows[0]["read"] == "HOLDING" and rows[0]["label"] == "AI"
-    assert rows[0]["facts"] == FACTS and rows[0]["provider"] == "local"
+    assert {k: v for k, v in rows[0]["facts"].items() if k != "verdict"} == FACTS and rows[0]["provider"] == "local"
     saved = client.post("/v1/pullback/outcomes", json={"outcomes": [{"read_id": "read-0001", "outcome": {
         "held_day": True, "held_next": None, "held_second": None}}]}, headers=auth)
     assert saved.json() == {"saved": 1}
     record = client.get("/v1/pullback/record", headers=auth).json()
-    assert record["record_line"].startswith("AI record: 1 of 1 right")
+    assert record["record_line"].startswith("AI right 1 of 1;")
 
 
 def test_the_routes_need_a_client_and_refuse_secrets(api):

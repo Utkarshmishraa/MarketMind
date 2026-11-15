@@ -24,7 +24,7 @@ describe('T-595 Portfolio Kite visuals', () => {
     expect(html).toContain('T1 1');
     expect(html).toContain('pledged 1');
     expect(html).toContain('Bought today (CNC) and F&amp;O positions:');
-    expect(html).toContain('Trades › Today');
+    expect(html).toContain('Trades › Open');
     expect(html).not.toContain('₹');
   });
   it('keeps rupee values hidden on the LAN while preserving sourced quantities and percentages', () => {

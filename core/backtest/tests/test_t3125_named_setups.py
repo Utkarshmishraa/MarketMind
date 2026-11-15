@@ -1,4 +1,4 @@
-"""T-3125 / T-3123: the named setups of Backtest > My strategies, their engine filters, and their tries in their own file. Fixed
+"""T-3125 / T-3123: the named setups of Research > My strategies, their engine filters, and their tries in their own file. Fixed
 clock and fixture bars. Fails on the old code: the filters were unknown settings, no list or route existed, and a try of a setup
 counted in every family's certification total."""
 from __future__ import annotations
@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from shared.contracts import setup_evaluator as af
 from backtest import setup_runs, setup_view, trial_ledger
 from ideas import ask_contract, setup_test_router
-from ideas.ideas.series import Bar
+from shared.contracts.bar import Bar
 
 IST = timezone(timedelta(hours=5, minutes=30))
 NOW = datetime(2026, 11, 6, 18, 0, tzinfo=IST)

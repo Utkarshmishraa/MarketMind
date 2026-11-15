@@ -1,7 +1,7 @@
 """T-362 (audit I-001, I-003, I-004, B-004, Q-001..Q-003, Q-011, Q-012, X-R-001, decision D-006): a card is verified
-(shown on the Desk's main list) only when it passes every alert-quality check: it fails CLOSED and never gates on the
+(shown in Ideas' main list) only when it passes every alert-quality check: it fails CLOSED and never gates on the
 user's personal limits. Owner 5 Nov 2026: the approve route is retired; ``verify`` is the one judgement the route made
-(lapse check, the card's own approval facts, the Desk's take-or-watch rule), now what puts a card on the Desk.
+(lapse check, the card's own approval facts, the Desk's take-or-watch rule), now what puts a card in Ideas.
 
 Fixtures are ported from the audit reproductions (I/approve_bypass.py, Q/q1_approval_
 bypass.py, tools/X-risk/x1_gate_crossexam.py). Every expected value below is written from the hazard, not read from the
@@ -21,7 +21,8 @@ from ideas import guardrails
 from ideas.api import create_app
 from ideas.ban_list import BanListStore
 from ideas.ideas import liquidity, monitor, risk_gate
-from ideas.ideas.series import IST
+from shared.contracts import risk_rules
+from shared.session import IST
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_runtime import make_settings
 
@@ -60,8 +61,8 @@ def app(tmp_path, monkeypatch):
     STATE["legs"] = {}
     # These tests isolate live quote/risk hazards, using explicit synthetic
     # historical inputs. Certification failure is exercised separately.
-    from backtest.core import lookup
-    minimum = risk_gate.load_config()[0]['idea_gate']['min_backtest_trades']
+    from shared.contracts import backtest_lookup as lookup
+    minimum = risk_rules.load_config()[0]['idea_gate']['min_backtest_trades']
     monkeypatch.setattr(lookup, 'backtest_for', lambda *a, **k: {
         'status': 'OK', 'source': 'SIMULATED_TEST_FIXTURE', 'primary': 'REAL_OPTION|minute',
         'layers': {'REAL_OPTION|minute': {'symbol': {'development': {
@@ -109,7 +110,7 @@ class Verdict:
 
 
 def verify(client, eid, body=None):
-    """Would the Desk list this card as verified now? ``body`` (a written reason) is ignored: no reason releases a
+    """Would the Ideas list this card as verified now? ``body`` (a written reason) is ignored: no reason releases a
     card. The lapse check runs first (it stores the lapse), then the card's fresh facts and desk_action's verdict."""
     from ideas.ideas import desk_action
     from ideas.ideas.read_views import FULL_STATUSES
@@ -125,7 +126,7 @@ def verify(client, eid, body=None):
     if never:
         return Verdict(409, "Not approvable: " + "; ".join(never) + ".")
     if item.get("status") in FULL_STATUSES and (item.get("payload") or {}).get("idea_id"):
-        gate = risk_gate.load_config()[0].get("idea_gate") or {}
+        gate = risk_rules.load_config()[0].get("idea_gate") or {}
         event_type = (item.get("payload") or {}).get("event_type")
         lane = ("watch" if monitor.queue_kind(item, {"entry_events": set(gate.get("entry_events") or [])}) == "watch"
                 else "notices" if event_type in set(gate.get("not_approvable_events") or []) else "items")
@@ -209,7 +210,7 @@ def test_a_quote_stamped_in_the_future_is_not_fresh(app, monkeypatch):
 def test_risk_yaml_unreadable_refuses_every_idea_approval(app, monkeypatch):
     client, store, _ = app
     seed(store, "a5")
-    monkeypatch.setattr(risk_gate, "load_config", lambda path=None: ({}, None))
+    monkeypatch.setattr(risk_rules, "load_config", lambda path=None: ({}, None))
     for body in (None, OVERRIDE):
         assert verify(client, "a5", body).status_code == 409
 
@@ -341,7 +342,7 @@ def _subject(**kw):
 
 
 def _status(name, subj, ctx=None):
-    cfg, _ = risk_gate.load_config()
+    cfg, _ = risk_rules.load_config()
     return risk_gate._run(name, subj, ctx or {}, cfg, cfg["idea_gate"])["status"]
 
 
@@ -354,7 +355,7 @@ def test_time_checks_without_a_usable_time_are_unavailable_never_pass(at):
 def test_sunday_is_a_closed_market_even_when_the_clock_checks_pass():
     sunday = datetime(2026, 10, 4, 11, 0, tzinfo=IST)
     assert _status("market_session", _subject(), {"now": sunday}) == "FAIL"
-    cfg, _ = risk_gate.load_config()
+    cfg, _ = risk_rules.load_config()
     verdict = risk_gate.evaluate(_subject(), {"now": sunday}, cfg)
     assert verdict["verdict"] == "BLOCK" and "market_session" in verdict["hard_failures"]
 
@@ -378,12 +379,12 @@ def test_premium_chase_with_a_supplied_fresh_quote_fails_and_without_one_is_unav
 
 @pytest.mark.parametrize("config,subject_kw", [({}, {}), (None, {"kind": "OPTION_STOCK"})])
 def test_unreadable_config_or_unknown_kind_is_unavailable(config, subject_kw):
-    cfg = risk_gate.load_config()[0] if config is None else config
+    cfg = risk_rules.load_config()[0] if config is None else config
     assert risk_gate.evaluate(_subject(**subject_kw), {}, cfg)["verdict"] == "UNAVAILABLE"
 
 
 def test_a_stale_config_listing_old_personal_checks_cannot_revive_them():
-    cfg, _ = risk_gate.load_config()
+    cfg, _ = risk_rules.load_config()
     gate = {**cfg["idea_gate"], "checks": {"OPTION": ["per_trade_risk", "daily_loss_remaining", "trades_per_day",
                                                       "cooldown_after_stop"]}}
     out = risk_gate.evaluate(_subject(), {"day_state": {"daily_loss_rupees": 99999.0}}, {**cfg, "idea_gate": gate})

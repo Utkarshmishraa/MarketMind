@@ -240,6 +240,9 @@ def main(argv=None, *, tune: Callable | None = None, yielding: Callable[..., str
         def yielding():
             return yield_reason(Path(data_dir), wait_budget=min(budget_seconds(), WAIT_MAX_SECONDS),
                                 memory=memory_reason)
+    from shared.observability.progress import Progress
+    progress = Progress("lane challenger")
+    progress.start(f"session {args.session}, matrix {matrix.name}; waits while a backtest run holds the data")
     why = yielding()
     held, ok = (lock or _hold_lock)(Path(data_dir)) if why is None else (None, False)
     if why is None and not ok:
@@ -250,12 +253,14 @@ def main(argv=None, *, tune: Callable | None = None, yielding: Callable[..., str
         print(plain(body))
         job_result.report(0, 0, 0, detail=plain(body))
         return 0
+    progress.say("tuning started")
     try:
         from backtest.research import tuning
         md, out = (tune or tuning.run)(SimpleNamespace(csv=str(matrix), data_dir=str(data_dir), session=args.session))
     finally:
         if held is not None and hasattr(held, "close"):
             held.close()
+    progress.finish()
     body = challenge(out["results"], args.session, live_rule_hash())
     body["matrix"] = {"path": str(matrix), "sha256": hashlib.sha256(matrix.read_bytes()).hexdigest()}
     path = write(body, Path(out_dir), md)

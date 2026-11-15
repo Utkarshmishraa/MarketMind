@@ -12,7 +12,8 @@ import shared.session
 from ideas.ideas import paper_trials
 from ideas.ideas.idea_rows import ENTRY_PENDING_STATUSES, idea_from_stored
 from ideas.ideas.lifecycle import TRACKING_ENDED, Idea
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.ideas.simulate import session_close_at
 
 TRIAL_FAMILIES = paper_trials.PAPER_FAMILIES

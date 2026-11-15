@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from ideas.ideas.entries import label_late_entries, log_late_entries
 from ideas.ideas.lifecycle import Idea
 from ideas.ideas.messages import LATE_DETAIL_KEY, LATE_LABEL, render
-from ideas.ideas.series import IST
+from shared.session import IST
 
 DETECTED = datetime(2026, 10, 26, 10, 37, 30, tzinfo=IST)
 

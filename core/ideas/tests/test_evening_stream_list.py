@@ -8,8 +8,8 @@ import pytest
 
 from ideas import evening_stream_list as esl, tomorrow_watchlist as tw, tomorrow_watchlist_read as twr
 from ideas.clock import IST
-from ideas.ideas.params import load_params
-from ideas.ideas.series import Bar
+from shared.contracts.ideas_params import load_params
+from shared.contracts.bar import Bar
 from shared.contracts import evening_stream_list as contract
 
 SESSION = date(2026, 11, 6)

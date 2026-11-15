@@ -4,7 +4,7 @@ from datetime import date, datetime
 
 from ideas.ideas.lifecycle import Idea
 from ideas.ideas.messages import FOOTER, render
-from ideas.ideas.series import IST
+from shared.session import IST
 
 DAY = date(2026, 10, 1)
 CONTRACT = {"tradingsymbol": "X26OCT105CE", "instrument_token": 1100105, "underlying": "X", "expiry": "2026-10-27",

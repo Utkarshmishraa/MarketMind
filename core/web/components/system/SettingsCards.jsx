@@ -1,7 +1,7 @@
 'use client';
 // Every setting (the registry with its enforcement chips) and the owner's controls (the alerts-per-day cap, the
 // daily-loss limit, the live switches), from one prepared read (GET /api/ideas/view/system/settings). T-3409: one card,
-// on System › Setup (every setting but the AI's) and on the AI page (the AI's: components/ai/ai-settings.js). After the
+// on System › Settings (every setting but the AI's) and on the AI page (the AI's: components/ai/ai-settings.js). After the
 // owner saves a control, that part is read again at once. The live switches stay owner-only: the ideas service refuses
 // a write without the owner's service token. Places, modifies or cancels no order.
 import {useQueryClient} from '@tanstack/react-query';
@@ -33,7 +33,7 @@ const CARDS = {
   ai: {id: 'ai-settings', title: 'AI settings', help: 'The AI demo switch, the local AI check and the AI’s limits.'},
 };
 
-/** The one settings card: `only` = 'rest' (System › Setup) or 'ai' (the AI page). */
+/** The one settings card: `only` = 'rest' (System › Settings) or 'ai' (the AI page). */
 export function useSettingsCard(only = 'rest') {
   const view = useSystemView('settings');
   const client = useQueryClient();
@@ -47,6 +47,6 @@ export function useSettingsCard(only = 'rest') {
   return {id: spec.id, title: spec.title, help: spec.help, urgency: 'info', w: SETTINGS_CARD_COLS, count: mine.rows.length + mine.controls.length,
     ...(overview.isError ? {reason: `The settings list could not be read: ${settings.reason}`} : {}),
     body: <SettingsList overview={overview} controls={mine.controls} onCapSaved={saved(['alert_cap'])}
-      onDayLossSaved={saved(['day_loss'])} onSwitchSaved={saved(['switches'])} />,
+      onDayLossSaved={saved(['day_loss'])} onSwitchSaved={saved(['switches'])} open={only === 'ai'} />,
     detail: <SettingsWords rows={mine.rows} />};
 }

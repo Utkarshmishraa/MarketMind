@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from ideas.ideas.option_lane import check, record
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 
 UTC = timezone.utc
 NOW = datetime(2026, 11, 6, 5, 0, tzinfo=UTC)   # 10:30 IST

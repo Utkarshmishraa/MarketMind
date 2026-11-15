@@ -18,8 +18,8 @@ from ideas.ideas import own_levels
 from ideas.ideas.equity import daily_contexts
 from ideas.ideas.index_targets import NIFTY as NIFTY_TARGET
 from ideas.ideas.lifecycle import open_idea
-from ideas.ideas.params import load_params
-from ideas.ideas.series import Bar
+from shared.contracts.ideas_params import load_params
+from shared.contracts.bar import Bar
 from ideas.ideas.idea_rows import idea_from_stored
 from ideas.ideas.store import OWN_LEVELS_KEY, IdeaStore
 from ideas.tests.fake_kite import at_ist, build_service
@@ -57,9 +57,9 @@ def _kept_on_own_levels(store, monkeypatch, first, disagreeing, session: date): 
     """Stored under the old rules on its own session, then a later pass under today's rules derives other levels."""
     _config(monkeypatch)
     _versions(monkeypatch, OLD_RULES)
-    store.save_ideas([first], screen=_screen(first), detected_at=first.entry_at, live_session=session)
+    store.save_ideas([first], verdicts=_screen(first), detected_at=first.entry_at, live_session=session)
     _versions(monkeypatch, NEW_RULES)
-    store.save_ideas([disagreeing], screen=_screen(disagreeing), detected_at=NOW, live_session=TODAY)
+    store.save_ideas([disagreeing], verdicts=_screen(disagreeing), detected_at=NOW, live_session=TODAY)
     assert store.last_save["own_levels_kept"] == [first.idea_id]
     assert store.last_save["conflicts"] == []
 
@@ -72,7 +72,7 @@ def _advance(store, idea_id: str, bars: list[Bar], minutes: int, params: dict, c
     idea = idea_from_stored(_stored(store, idea_id))
     new = own_levels.advance(idea, bars, minutes, now, params, contexts)
     if new:
-        store.save_ideas([idea], screen=_screen(idea), detected_at=now, live_session=now.date(),
+        store.save_ideas([idea], verdicts=_screen(idea), detected_at=now, live_session=now.date(),
                          own_levels=frozenset({idea_id}))
     return new
 
@@ -183,13 +183,13 @@ def test_a_flat_plan_closes_it_at_its_own_session_plan_exit_not_days_later(store
 def test_a_closed_idea_stays_closed_and_is_never_marked(store, monkeypatch):  # noqa: F811
     _config(monkeypatch)
     first = _equity()
-    store.save_ideas([first], screen=_screen(first), detected_at=first.entry_at, live_session=HAL_DAY)
+    store.save_ideas([first], verdicts=_screen(first), detected_at=first.entry_at, live_session=HAL_DAY)
     first.status = "CLOSED"
     first.emit("TARGET_HIT", at_ist(HAL_DAY, "11:00"), 110.0, return_pct=10.0, horizon="FLASH")
-    store.save_ideas([first], screen=_screen(first), detected_at=first.entry_at, live_session=HAL_DAY)
+    store.save_ideas([first], verdicts=_screen(first), detected_at=first.entry_at, live_session=HAL_DAY)
 
     other = _equity(entry=104.0)
-    store.save_ideas([other], screen=_screen(other), detected_at=NOW, live_session=TODAY)
+    store.save_ideas([other], verdicts=_screen(other), detected_at=NOW, live_session=TODAY)
     assert store.last_save["terminal"] == 1 and "own_levels_kept" not in store.last_save
     assert store.own_levels_open() == []
     stored = idea_from_stored(_stored(store, first.idea_id))
@@ -208,12 +208,12 @@ def test_a_past_session_idea_that_agrees_is_untouched(store, monkeypatch):  # no
     _config(monkeypatch)
     _versions(monkeypatch, OLD_RULES)
     first = _equity()
-    store.save_ideas([first], screen=_screen(first), detected_at=first.entry_at, live_session=HAL_DAY)
+    store.save_ideas([first], verdicts=_screen(first), detected_at=first.entry_at, live_session=HAL_DAY)
     _versions(monkeypatch, NEW_RULES)
     same = _equity()
     same.status = "CLOSED"
     same.emit("TARGET_HIT", at_ist(MONDAY, "09:30"), 110.0, return_pct=10.0, horizon="FLASH")
-    store.save_ideas([same], screen=_screen(same), detected_at=NOW, live_session=TODAY)
+    store.save_ideas([same], verdicts=_screen(same), detected_at=NOW, live_session=TODAY)
     assert "own_levels_kept" not in store.last_save and store.own_levels_open() == []
     hit = _stored(store, first.idea_id)["events"][-1]
     assert hit["type"] == "TARGET_HIT" and hit["rule_version"] == NEW_RULES and OWN_LEVELS_KEY not in hit["detail"]
@@ -227,12 +227,12 @@ def test_the_warning_stops_and_no_re_derivation_touches_a_kept_idea_even_after_a
         restarted.initialize()
         for _ in range(3):
             again = _equity(entry=104.0)
-            restarted.save_ideas([again], screen=_screen(again), detected_at=NOW, live_session=TODAY)
+            restarted.save_ideas([again], verdicts=_screen(again), detected_at=NOW, live_session=TODAY)
             assert restarted.last_save["conflicts"] == [] and restarted.last_save["own_levels_rederived"] == 1
         agrees = _equity()       # a later derivation that agrees and extends it adds nothing either: one writer
         agrees.status = "CLOSED"
         agrees.emit("STOP_HIT", at_ist(MONDAY, "09:30"), 95.0, return_pct=-5.0, horizon="FLASH")
-        restarted.save_ideas([agrees], screen=_screen(agrees), detected_at=NOW, live_session=TODAY)
+        restarted.save_ideas([agrees], verdicts=_screen(agrees), detected_at=NOW, live_session=TODAY)
     said = [r.getMessage() for r in caplog.records]
     assert not [m for m in said if m.startswith("idea_history_conflict")]
     kept = [m for m in said if m.startswith("idea_own_levels_kept")]

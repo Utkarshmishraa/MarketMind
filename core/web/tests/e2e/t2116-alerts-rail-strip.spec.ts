@@ -17,7 +17,7 @@ for (const [w, h] of SIZES) {
     await page.clock.setFixedTime(SHELL_NOW);
     await mockShell(page);
     await page.setViewportSize({width: w, height: h});
-    await page.goto('/backtesting');
+    await page.goto('/research');
     await expect(page.getByTestId('market-panel').locator('tr[data-index="NIFTY 50"] td').first()).toHaveText('22,687.65', {timeout: 30_000});
     // closed on load, but the box is live inside it (alerts are read: the icon carries the count, critical highlighted)
     await expect(button(page).getByTestId('alerts-button-count')).toHaveText('3', {timeout: 30_000});
@@ -89,7 +89,7 @@ test('T-2764 / T-2767 the index row: on a narrow screen it wraps inside the stri
   await mockShell(page, {alerts: {...ALERTS_VIEW, alerts: [], alerts_derived: [], active: []}});
   await page.setViewportSize({width: 384, height: 800});
   await page.emulateMedia({reducedMotion: 'no-preference'});   // the suite's default is reduce (playwright.config.ts)
-  await page.goto('/backtesting');
+  await page.goto('/research');
   const ticker = page.getByTestId('index-ticker');
   await expect(page.locator('[data-testid="market-panel"] tr[data-index]')).toHaveCount(5, {timeout: 30_000});
   await expect(ticker.locator('table')).toHaveCount(1);
@@ -102,7 +102,7 @@ test('T-2117 phone: the compact menu (icons + short labels) never pushes the fir
   await page.clock.setFixedTime(SHELL_NOW);
   await mockShell(page);
   await page.setViewportSize({width: 384, height: 800});
-  for (const path of ['/dashboard', '/personal-trades', '/system']) {
+  for (const path of ['/home', '/trades', '/system']) {
     await page.goto(path);
     await expect(page.getByTestId('market-panel')).toBeVisible({timeout: 30_000});
     await expect(page.locator('#shell-content .ui-card, #shell-content [data-card], #shell-content section').first(), `${path}: content drawn`).toBeVisible({timeout: 30_000});
@@ -137,7 +137,7 @@ test('T-2116 Desk, Trades and Charts share the one alerts rail: same component, 
   for (const [w, h] of [[LAYOUT.viewports.laptop.w, LAYOUT.viewports.laptop.h], [384, 800]] as const) {
     await page.setViewportSize({width: w, height: h});
     const boxes: Record<string, unknown> = {};
-    for (const path of ['/orchestrator', '/personal-trades', '/chart']) {
+    for (const path of ['/ideas', '/trades', '/charts']) {
       await page.goto(path);
       await expect(rail(page), `${path}: closed on load`).toBeHidden();
       await expect(page.locator('[data-testid="shell-rail"]'), `${path}: one rail`).toHaveCount(1);
@@ -147,7 +147,7 @@ test('T-2116 Desk, Trades and Charts share the one alerts rail: same component, 
       await page.keyboard.press('Escape');
       await expect(rail(page)).toBeHidden();
     }
-    expect(boxes['/personal-trades'], `${w}: Trades rail = Desk rail`).toEqual(boxes['/orchestrator']);
-    expect(boxes['/chart'], `${w}: Charts rail = Desk rail`).toEqual(boxes['/orchestrator']);
+    expect(boxes['/trades'], `${w}: Trades rail = Desk rail`).toEqual(boxes['/ideas']);
+    expect(boxes['/charts'], `${w}: Charts rail = Desk rail`).toEqual(boxes['/ideas']);
   }
 });

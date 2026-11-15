@@ -10,10 +10,10 @@ import pytest
 import yaml
 from fastapi import FastAPI
 
-from ideas.ideas import risk_gate
-from ideas.ideas.options import Contract
-from ideas.ideas.params import load_params
-from ideas.ideas.series import IST
+from shared.contracts import risk_rules
+from shared.contracts.option_contract import Contract
+from shared.contracts.ideas_params import load_params
+from shared.session import IST
 from ideas.ideas.store import IdeaStore
 from ideas.signal_router import FAMILY, UNPROVEN_LINE, build_router, engine_settings, root_for
 
@@ -133,7 +133,7 @@ class Harness:
 
 @pytest.fixture
 def no_gate_block(monkeypatch):
-    monkeypatch.setattr(risk_gate, "load_config", lambda path=None: ({}, None))
+    monkeypatch.setattr(risk_rules, "load_config", lambda path=None: ({}, None))
 
 
 def test_submit_creates_unproven_idea_in_the_inbox_and_is_idempotent(tmp_path, cfg_file, no_gate_block):

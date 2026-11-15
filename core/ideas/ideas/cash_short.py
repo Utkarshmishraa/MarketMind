@@ -28,7 +28,7 @@ import yaml
 
 import shared.session
 from shared.contracts import broker_mis
-from ideas.ideas.series import IST
+from shared.session import IST
 
 SELL_NOT_OFFERED = "SELL_NOT_OFFERED"
 
@@ -37,7 +37,7 @@ def sell_offered(params: dict | None = None) -> bool:
     """T-871: whether a cash-equity SELL may be offered as an idea (ideas.yaml equity.allow_sell, default False).
     The owner's Equity section is BUY only; the backtest passes True to keep measuring bearish setups as research."""
     if params is None:
-        from ideas.ideas.params import load_params
+        from shared.contracts.ideas_params import load_params
         params = load_params()
     return bool((params.get("equity") or {}).get("allow_sell", False))
 

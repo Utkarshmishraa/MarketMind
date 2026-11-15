@@ -9,7 +9,7 @@ import pytest
 
 from ideas.ideas import monitor
 from ideas.ideas.persistence_migrations import ensure_persistence_schema
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.ideas.store import IdeaStore
 
 DAY = date(2026, 10, 5)

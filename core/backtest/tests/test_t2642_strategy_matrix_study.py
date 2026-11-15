@@ -9,7 +9,8 @@ import pytest
 
 from backtest import trial_ledger
 from backtest.tools import strategy_matrix_study as sm
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 
 P = sm.load_prereg()["params"]
 TIMES = {"from": time(9, 20), "until": time(14, 30), "exit_by": time(15, 15), "cut": time(13, 30)}

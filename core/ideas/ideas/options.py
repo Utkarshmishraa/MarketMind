@@ -8,7 +8,7 @@ from datetime import date, datetime
 
 import shared.session
 from shared.contracts.option_facts import bs_delta, bs_price, implied_vol   # T-2788: the one Black-Scholes copy
-from shared.contracts.kite_names import is_index, kite_display_name, option_exchange
+from shared.contracts.option_contract import Contract
 
 
 # T-875: premiums are rounded to the exchange tick, never to a "published premium" ladder. NSE options trade in Rs 0.05
@@ -25,34 +25,6 @@ def round_premium(value: float, *, round_down: bool = False, tick: float | None 
     tick_size when known; 0.05 is the fallback."""
     step = tick if tick and tick > 0 else OPTION_TICK_FALLBACK
     return round(math.floor(value / step + (1e-9 if round_down else 0.5)) * step, 2)
-
-
-@dataclass(frozen=True)
-class Contract:
-    tradingsymbol: str
-    instrument_token: int
-    underlying: str
-    expiry: date
-    strike: float
-    option_type: str
-    lot_size: int
-    tick_size: float | None = None   # T-876: Kite instrument master tick_size (None = unknown: 0.05 fallback)
-    exchange: str | None = None      # T-1256: Kite instrument master exchange (NFO / BFO); None = not carried
-
-    @property
-    def kite_exchange(self) -> str:
-        """The instrument master's exchange when carried, else the underlying's F&O exchange (SENSEX/BANKEX: BFO)."""
-        return str(self.exchange).upper() if self.exchange else option_exchange(self.underlying)
-
-    def expiry_at(self) -> datetime:
-        """T-3595: the session owner's expiry instant of this contract (shared.session.option_expiry_at), the index or the
-        stock option one by its underlying. Raises shared.session.ScheduleError when the schedule does not state it."""
-        return shared.session.option_expiry_at(self.expiry, index=is_index(self.underlying))
-
-    @property
-    def label(self) -> str:
-        """Zerodha Kite display name (e.g. 'NIFTY 6th w OCT 22400 CE'); weekly/monthly from the tradingsymbol."""
-        return kite_display_name(self.underlying, self.expiry, self.strike, self.option_type, self.tradingsymbol)
 
 
 # T-1592 / T-1610: the E-4 window of a physically settled stock option. NSE Clearing circular 009/2020

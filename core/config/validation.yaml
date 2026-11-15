@@ -133,6 +133,20 @@ search_correction:
   min_reps: 200
   min_sessions: 30
 
+# T-3451 CUSUM decay monitor (backtest/research/decay.py, nightly job decay_monitor): each research rule's forward
+# signal-minus-control series against its development baseline (per India VIX bucket of the previous close: below the
+# first edge, between edges, at or above the last), event days masked. Page 1954 one-sided CUSUM: S = max(0, S - z - k),
+# warning when S > h (z in development sigma). A warning only: never switches a strategy off, never blocks an alert (D-013).
+# UNCALIBRATED (settings registry ops.decay_monitor).
+decay_monitor:
+  vix_edges: [13, 18, 24]
+  min_bucket_days: 20
+  min_dev_days: 30
+  k: 0.5
+  h: 5.0
+  mask_event_types: [RBI_MPC_DECISION, RBI_POLICY, BUDGET, EXPIRY]
+  expiry_underlyings: [NIFTY, BANKNIFTY]
+
 # T-293 reporting baseline (backtest/baseline.py). Reporting only: nothing here changes how ideas are generated
 # or gated. Every T1 / hit rate shown to a user carries n, the no-skill baseline and an interval; below min_n the
 # rate is replaced by "n too small". UNCALIBRATED (n >= 30 is the usual rule of thumb).

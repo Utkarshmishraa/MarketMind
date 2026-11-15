@@ -9,11 +9,12 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from ideas.ideas import levels as lv
-from ideas.ideas.equity import DailyContext, flash_levels
-from ideas.ideas.options import Contract
-from ideas.ideas.params import load_params
+from ideas.ideas.equity import flash_levels
+from shared.contracts.daily_context import DailyContext
+from shared.contracts.option_contract import Contract
+from shared.contracts.ideas_params import load_params
 from ideas.ideas.router import build_router
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.ideas.option_levels import atr_levels
 from ideas.ideas.store import IdeaStore
 
@@ -168,7 +169,7 @@ def test_levels_route_uses_gathered_inputs(tmp_path, monkeypatch):
 
 def test_gather_reads_daily_context_and_spot_at_entry():
     import asyncio
-    from ideas.ideas.series import Bar
+    from shared.contracts.bar import Bar
     days = [Bar(datetime(2026, 6, 1, 9, 15, tzinfo=IST) + timedelta(days=i), 100 + i, 103 + i, 98 + i, 101 + i, 1e5)
             for i in range(120)]
 
@@ -212,7 +213,7 @@ def test_personal_events_filed_as_personal_trade_with_label(tmp_path):
 def test_gather_uses_last_traded_price_outside_the_session_when_quotes_are_stale():
     """User 5 Oct: a carried position needs levels before the open; Kite quotes are not VALID off-session."""
     import asyncio
-    from ideas.ideas.series import Bar
+    from shared.contracts.bar import Bar
     days = [Bar(datetime(2026, 6, 1, 9, 15, tzinfo=IST) + timedelta(days=i), 100 + i, 103 + i, 98 + i, 101 + i, 1e5)
             for i in range(120)]
 

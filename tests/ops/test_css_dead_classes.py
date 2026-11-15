@@ -41,7 +41,7 @@ RETIRED = {
     # T-2515 (31 Oct sweep): selectors no component, template-built name or composes reaches. The tone classes read
     # through s[tone] were proved unused too: no Facts row carries a tone (Questions.jsx), and the Stat / IconButton tones
     # are bull / bear / watch / undefined, never hold / primary (IconButton's unused tone prop is deleted with them).
-    "../app/portfolio/portfolio.module.css": ("donut", "emptyHoldingsMeta", "holdingsReadMeta", "importedPanel",
+    "portfolio/portfolio.module.css": ("donut", "emptyHoldingsMeta", "holdingsReadMeta", "importedPanel",
                                               "kiteBroker", "kitePositionsNote", "kiteVisual", "kiteVisualHead",
                                               "portfolioContent", "section"),
     "market-insight/MarketInsight.module.css": ("header", "hold", "linkBtn", "noticeCompact", "noticeLink", "page", "rules",

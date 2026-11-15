@@ -22,6 +22,17 @@ capture, the archive and the capture file are only read; each bars file is backe
 
     python -m collector.repair_bars --day 2026-11-02 --from-capture --source archive             (dry run)
     python -m collector.repair_bars --day 2026-11-02 --from-capture --source archive --apply
+
+T-3190 (a gap inside one minute): a drop shorter than a minute leaves no minute missing, so the capture check lists nothing
+lost, yet the minutes it touched hold only part of their ticks. ``--partial`` judges every stored symbol's whole stored day
+(or ``--symbols``) against Kite's candles and writes only a SHORTENED bar: one that sits inside Kite's candle (its high no
+higher, its low no lower, its volume no larger, within the config's tolerances) and differs from it; a minute Kite has and
+the store does not is added. A stored bar that is fuller than Kite's candle (a wider range or more volume) is never
+overwritten: it is reported as kept. In every mode a Kite candle that is not a sound bar (a price at or below zero, a high
+below the open or close, a low above them) is never written.
+
+    python -m collector.repair_bars --day 2026-11-02 --partial --source archive              (dry run)
+    python -m collector.repair_bars --day 2026-11-02 --partial --source archive --apply
 """
 from __future__ import annotations
 
@@ -42,20 +53,37 @@ BACKUP_SUFFIX = ".bak-t3001"
 Fetch = Callable[[int, str, datetime, datetime], Awaitable[List[Bar]]]
 
 
-def window_fixes(stored: Sequence[Bar], hist: Sequence[Bar], start: datetime, end: datetime, tolerance_pct: float,
-                 volume_tolerance_pct: float) -> List[Bar]:
-    """The bars to write for [start, end] (both minutes included): Kite's candle for each minute that differs or is
-    missing; an index (Kite volume 0) keeps the stored volume. Pure."""
-    hist = [b for b in hist if start <= to_ist(b.ts_open) <= end]
+def sound(b: Bar) -> bool:
+    """T-3190: a candle that can be a bar: prices above zero, the low at or under the open and close, the high at or over."""
+    return min(b.o, b.h, b.l, b.c) > 0 and b.l <= min(b.o, b.c) and b.h >= max(b.o, b.c)
+
+
+def shortened(old: Bar, kite: Bar, tolerance_pct: float, volume_tolerance_pct: float) -> bool:
+    """T-3190: the stored bar sits inside Kite's candle of its minute, as a bar that missed ticks does (a missed tick can only
+    narrow the range and lower the volume). An index candle (Kite volume 0) is judged on prices only."""
+    up, down = 1 + tolerance_pct / 100.0, 1 - tolerance_pct / 100.0
+    return (old.h <= kite.h * up and old.l >= kite.l * down
+            and (kite.v == 0 or old.v <= kite.v * (1 + volume_tolerance_pct / 100.0)))
+
+
+def window_plan(stored: Sequence[Bar], hist: Sequence[Bar], start: datetime, end: datetime, tolerance_pct: float,
+                volume_tolerance_pct: float, partial_only: bool = False) -> Tuple[List[Bar], List[Bar]]:
+    """(the bars to write, the stored bars kept) for [start, end] (both minutes included): Kite's candle for each minute
+    that differs or is missing; an index (Kite volume 0) keeps the stored volume. A candle that is not ``sound`` is never
+    written; with ``partial_only`` a differing stored bar is replaced only when ``shortened``, else it is kept. Pure."""
+    hist = [b for b in hist if start <= to_ist(b.ts_open) <= end and sound(b)]
     rec = reconcile(stored, hist, tolerance_pct, volume_tolerance_pct, upto=end + timedelta(minutes=1))
     by_minute = {to_ist(b.ts_open): b for b in stored}
-    out = []
+    out, kept = [], []
     for b in [*rec.replace, *rec.backfill]:
         old = by_minute.get(to_ist(b.ts_open))
+        if old is not None and partial_only and not shortened(old, b, tolerance_pct, volume_tolerance_pct):
+            kept.append(old)
+            continue
         if old is not None and b.v == 0 and old.v:
             b = Bar(b.symbol, b.tf, b.ts_open, b.o, b.h, b.l, b.c, old.v, b.source, b.n_ticks)
         out.append(b)
-    return sorted(out, key=lambda b: to_ist(b.ts_open))
+    return sorted(out, key=lambda b: to_ist(b.ts_open)), sorted(kept, key=lambda b: to_ist(b.ts_open))
 
 
 def stored_symbols(store, day: date) -> List[str]:
@@ -65,7 +93,7 @@ def stored_symbols(store, day: date) -> List[str]:
 
 
 async def repair(store, day: date, start: datetime, end: datetime, symbols: Dict[str, tuple], fetch: Fetch, *,
-                 tolerance_pct: float, volume_tolerance_pct: float, apply: bool) -> dict:
+                 tolerance_pct: float, volume_tolerance_pct: float, apply: bool, partial_only: bool = False) -> dict:
     """``symbols``: {stored folder name: (symbol, token)}. Returns {"symbols": {name: {...}}, "changed": n, "failed": [...]}."""
     out: dict = {"day": day.isoformat(), "from": start.isoformat(), "to": end.isoformat(), "apply": apply,
                  "symbols": {}, "changed": 0, "failed": []}
@@ -76,11 +104,12 @@ async def repair(store, day: date, start: datetime, end: datetime, symbols: Dict
             out["failed"].append(f"{symbol}: {type(exc).__name__}: {exc}")
             continue
         stored = store.read_bars(symbol, day)
-        fixes = window_fixes(stored, hist, start, end, tolerance_pct, volume_tolerance_pct)
+        fixes, kept = window_plan(stored, hist, start, end, tolerance_pct, volume_tolerance_pct, partial_only)
         row = {"kite_minutes": len([b for b in hist if start <= to_ist(b.ts_open) <= end]),
                "replace": sorted(to_ist(b.ts_open).strftime("%H:%M") for b in fixes
                                  if b.source == "HIST"),
-               "add": sorted(to_ist(b.ts_open).strftime("%H:%M") for b in fixes if b.source == "HIST_BACKFILL")}
+               "add": sorted(to_ist(b.ts_open).strftime("%H:%M") for b in fixes if b.source == "HIST_BACKFILL"),
+               "kept": [to_ist(b.ts_open).strftime("%H:%M") for b in kept]}
         if fixes and apply:
             path = store.part_path("bars_1m", symbol, day)
             backup = path.with_name(path.name + BACKUP_SUFFIX)
@@ -137,6 +166,10 @@ def merge_results(parts: List[dict]) -> dict:
 
 def _windows(args, day: date, data: Path) -> Optional[Dict[str, Tuple[str, str]]]:
     """None for the one --from/--to window; with --from-capture the capture check's {symbol: window} of ``day``."""
+    if args.partial:
+        if args.start or args.end or args.from_capture:
+            raise SystemExit("refused: --partial judges the whole stored day; it takes no --from/--to or --from-capture")
+        return None
     if not args.from_capture:
         if not args.start or not args.end:
             raise SystemExit("refused: give --from and --to, or --from-capture")
@@ -160,6 +193,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--symbols", help="comma-separated stored symbols (default: every symbol stored that day)")
     ap.add_argument("--from-capture", action="store_true",
                     help="T-3190: the symbols and windows the day's capture check found lost (instead of --from/--to)")
+    ap.add_argument("--partial", action="store_true",
+                    help="T-3190: the whole stored day, writing only bars a sub-minute drop shortened and missing minutes")
     ap.add_argument("--source", choices=("kite", "archive"), default="kite",
                     help="kite: market-data's history route (default); archive: the minute archive on disk, no Kite call")
     ap.add_argument("--apply", action="store_true", help="write the fixes (a backup of each file first)")
@@ -186,7 +221,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     windows = _windows(args, day, data)
     if windows is None:
         wanted = [safe_symbol(s.strip()) for s in args.symbols.split(",")] if args.symbols else stored_symbols(store, day)
-        groups = {(args.start, args.end): {n: by_safe[n] for n in wanted if n in by_safe}}
+        span = ("00:00", "23:59") if args.partial else (args.start, args.end)   # the whole day: reconcile keeps session minutes
+        groups = {span: {n: by_safe.get(n, (n, None)) for n in wanted
+                         if n in by_safe or (args.partial and args.source == "archive")}}
     else:
         if not windows:
             print(f"nothing to repair: the capture check of {day} lists no lost minute")
@@ -206,7 +243,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     async def windows_with(fetch) -> dict:
         return merge_results([await repair(store, day, _minute(day, a), _minute(day, b), symbols, fetch,
                                            tolerance_pct=cfg.reconcile.tolerance_pct,
-                                           volume_tolerance_pct=cfg.reconcile.volume_tolerance_pct, apply=args.apply)
+                                           volume_tolerance_pct=cfg.reconcile.volume_tolerance_pct, apply=args.apply,
+                                           partial_only=args.partial)
                               for (a, b), symbols in sorted(groups.items())])
 
     async def run() -> dict:
@@ -220,6 +258,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     for name, row in result["symbols"].items():
         if row["replace"] or row["add"]:
             print(f"{name}: replace {','.join(row['replace']) or '-'}; add {','.join(row['add']) or '-'}")
+        if row["kept"]:
+            print(f"{name}: kept (fuller than Kite's candle) {','.join(row['kept'])}")
     print(f"{'APPLIED' if args.apply else 'DRY RUN (nothing written)'}: {result['changed']} minute(s) in "
           f"{sum(1 for r in result['symbols'].values() if r['replace'] or r['add'])} of {len(result['symbols'])} symbols; "
           f"failed {len(result['failed'])}; no token {len(unknown)}")

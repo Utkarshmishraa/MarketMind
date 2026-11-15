@@ -28,7 +28,7 @@ from backtest.tools import fetch_watch_band as band_tool
 from ideas.clock import IST
 from ideas.ideas import liquidity
 from ideas.ideas.option_lane.live import LiveLane
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from ideas.ideas.store import IdeaStore
 from jobs.jobs import load_settings
 

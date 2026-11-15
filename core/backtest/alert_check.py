@@ -44,7 +44,7 @@ import yaml
 
 from ideas.alerts.service import ENTRY_KINDS, READY_TO_TAKE   # T-3549: the entry kinds an INFO close never ends
 from ideas.test_mode import LABEL   # the one TEST label
-from shared.data_dirs import BACKTEST_DATA_DIR, IDEAS_DATA_DIR   # T-2519: the one list of the data folders
+from shared.data_dirs import BACKTEST_DATA_DIR   # T-2519: the one list of the data folders
 
 MIA = Path(__file__).resolve().parents[1]
 ALERTS_YAML = MIA / "config" / "alerts.yaml"
@@ -255,10 +255,8 @@ def expected_state_at(alerts: dict, at: datetime) -> dict[str, dict]:
 
 def _forbidden_paths() -> set[Path]:
     """Live stores a check must never write: the Orchestrator database (T-1851: the shared replay store is retired)."""
-    out = {(IDEAS_DATA_DIR / "orchestrator.sqlite3").resolve()}
-    if os.getenv("ORCHESTRATOR_DB_PATH", "").strip():
-        out.add(Path(os.environ["ORCHESTRATOR_DB_PATH"]).expanduser().resolve())
-    return out
+    from ideas.config import DEFAULT_TRADING_DB, trading_db_path   # T-3023: the store's places, from its owner
+    return {DEFAULT_TRADING_DB.resolve(), trading_db_path().resolve()}
 
 
 def _fresh_db(path: Path) -> Path:

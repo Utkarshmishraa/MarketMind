@@ -5,6 +5,7 @@
 import {coarseDuration} from '@/lib/ui-core/age.js';
 import {alertChartHref} from '@/lib/alert-chart-link';
 import {settingLine} from './take-summary';
+import {istDateWeekday} from '@/lib/ist-format';
 
 export const DESK_VIEW_PATH = '/api/ideas/desk/view';
 /** An approved idea's bookkeeping link: "I took this" (enter) or Skip (the write proxy carries the POST). */
@@ -39,6 +40,20 @@ export function deskSections(body) {
   return BANDS.map(b => ({...b, rows: rows.filter(r => r.band === b.id)}));
 }
 
+/** T-3637 (owner 15 Nov 2026: off-market Ideas was one small card and an empty page): with the market closed and nothing
+ *  to act on or watch, the list is what is set up for the next open (every live row, open) and the last session's ideas
+ *  with their outcomes (the server's review of the session in hand, `?review=today`), labelled 'Last session'. Its keys
+ *  are kept apart from the live rows'. In session, or with a row to act on or watch, the bands stay as they are. */
+export function offMarketSections(sections, review, closed) {
+  const live = sections || [];
+  if (!closed || live.some(s => (s.id === 'act' || s.id === 'watch') && s.rows.length)) return live;
+  const last = (Array.isArray(review?.rows) ? review.rows : []).filter(r => r && r.kind !== 'level' && r.kind !== 'pick')
+    .map(r => ({...r, key: `last:${r.key}`}));
+  const day = review?.session ? istDateWeekday(review.session) : '';
+  return [{id: 'next', title: 'Set for the next open', open: true, rows: live.flatMap(s => s.rows)},
+    {id: 'last', title: `Last session${day ? ` · ${day}` : ''}`, open: true, rows: last}];
+}
+
 // the levels the "Take this?" summary already shows (./take-summary.js): drawn once
 const TAKE_LEVELS = new Set(['entry', 'stop', 't1']);
 
@@ -53,16 +68,18 @@ export function caseView(row, {take = false} = {}) {
   const levels = (Array.isArray(c.levels) ? c.levels : []).filter(l => l && l.name && l.value && !(take && TAKE_LEVELS.has(l.key)));
   const chart = c.chart && typeof c.chart === 'object' && c.chart.symbol ? c.chart : null;
   // an idea opens at its alert time with its levels; a level or a pick (no time) opens its symbol (parseChartLink)
-  const plainHref = s => `/chart?${new URLSearchParams({symbol: String(s)}).toString()}`;
+  const plainHref = s => `/charts?${new URLSearchParams({symbol: String(s)}).toString()}`;
   const href = take || !chart ? null : (chart.at ? alertChartHref({...chart, what: 'alert'}) : null) || plainHref(chart.symbol);
-  return {whyTitle: row.kind === 'idea' ? 'Why it fired' : 'What fires it', why, levels, chartHref: href};
+  // T-3612: a Strategy idea's case is what could go wrong (its shape's risk, an event before expiry, fills)
+  const whyTitle = row.kind === 'idea' ? 'Why it fired' : row.kind === 'strategy' ? 'What could go wrong' : 'What fires it';
+  return {whyTitle, why, levels, chartHref: href};
 }
 
 /** The row the case column opens with until you pick one (the old Desk's default selection): the first Act now idea,
  *  else the first Watch row; null on an empty Desk (the case column then says "Select a row"). */
 export function defaultRow(sections) {
   const band = id => (sections || []).find(s => s.id === id)?.rows || [];
-  return band('act')[0] || band('watch')[0] || null;
+  return band('act')[0] || band('watch')[0] || band('last')[0] || null;   // T-3637: off-market, the last session's first idea
 }
 
 /** One line per part the server could not build: "Your positions could not be read: <reason>". A part a viewer may not
@@ -106,9 +123,9 @@ export function focusRow(body, focus) {
   return rows.find(r => String(r.key).endsWith(`:${id}`)) || (id === 'latest' ? rows.find(r => r.band === 'act') || null : null);
 }
 
-// ── T-3293 (owner 10 Nov 2026): the Desk of another day. Backtest › Test a day links /orchestrator?testRun=<id>, the
+// ── T-3293 (owner 10 Nov 2026): the Desk of another day. Research › Test a day links /ideas?testRun=<id>, the
 // Dashboard and the alert rail ?review=today|alerts|<YYYY-MM-DD>; the one prepared read answers that day (the server's
-// ideas/desk_view_days.py), labelled, with a link back to the live Desk. ──
+// ideas/desk_view_days.py), labelled, with a link back to live Ideas. ──
 const RUN_ID = /^[A-Za-z0-9_.:-]{1,80}$/;
 const REVIEW = /^(today|alerts|\d{4}-\d{2}-\d{2})$/;
 
@@ -122,18 +139,18 @@ export function deskMode(search) {
   return {kind: 'live'};
 }
 
-/** The read's path and cache key of a mode (the live Desk keeps its own key and the push re-read). */
+/** The read's path and cache key of a mode (live Ideas keeps its own key and the push re-read). */
 export function deskRead(mode) {
   if (mode?.kind === 'replay') return {path: `${DESK_VIEW_PATH}?testRun=${encodeURIComponent(mode.run)}`, key: [...DESK_VIEW_KEY, 'run', mode.run], pollMs: 0};
   if (mode?.kind === 'review') return {path: `${DESK_VIEW_PATH}?review=${encodeURIComponent(mode.day)}`, key: [...DESK_VIEW_KEY, 'review', mode.day], pollMs: 60_000};
   return {path: DESK_VIEW_PATH, key: DESK_VIEW_KEY, pollMs: DESK_VIEW_POLL_MS};
 }
 
-/** The banner of another day's Desk ("Replay of 2026-11-06 · SIMULATED", back to the live Desk); null on the live one. */
+/** The banner of another day's Desk ("Replay of 2026-11-06 · SIMULATED", back to live Ideas); null on the live one. */
 export function dayBanner(body, mode) {
   if (!mode || mode.kind === 'live') return null;
   const fallback = mode.kind === 'replay' ? 'Replay · SIMULATED' : 'Session review';
-  return {text: body?.label || fallback, href: body?.live_href || '/orchestrator', link: 'Back to the live Desk',
+  return {text: body?.label || fallback, href: body?.live_href || '/ideas', link: 'Back to live Ideas',
     simulated: mode.kind === 'replay'};
 }
 
@@ -155,6 +172,17 @@ export function rowsAt(body, at) {
 export const rowChips = row => (Array.isArray(row?.chips) ? row.chips.filter(c => c && c.text) : []);
 /** The row's short lines as served (risk and Ready since, backtest advice, paper, alert vs now, levels age, own lines). */
 export const rowLines = row => (Array.isArray(row?.lines) ? row.lines.filter(l => typeof l === 'string' && l) : []);
+
+/** T-3611 step 5: a sent alert's news context as served (desk_view.news_row): its words, tone, the note that news is a
+ *  warning and never a change to the setup, its evidence links (http(s) only) and later news lines; null without one. */
+export function newsView(row) {
+  const n = row?.news && typeof row.news === 'object' ? row.news : null;
+  if (!n || typeof n.text !== 'string' || !n.text) return null;
+  const links = (Array.isArray(n.links) ? n.links : []).filter(l => l && typeof l.url === 'string' && /^https?:\/\//.test(l.url))
+    .map(l => ({title: String(l.title || 'Report'), url: l.url, official: Boolean(l.official)}));
+  const later = (Array.isArray(n.later) ? n.later : []).filter(x => typeof x === 'string' && x);
+  return {text: n.text, tone: n.tone || 'mute', note: String(n.note || ''), links, later};
+}
 
 /** How many idea rows are the owner's own setups (the My strategy filter's count). */
 export const myStrategyCount = sections => (sections || []).reduce((n, s) => n + s.rows.filter(r => r.my_strategy).length, 0);
@@ -182,6 +210,8 @@ export function screenStrings(body, now) {
     out.push(r.label, r.status, r.why || '', numbersLine(r, now), ...rowChips(r).map(c => c.text), ...rowLines(r), settingLine(r));
     const c = caseView(r);
     if (c) out.push(c.whyTitle, ...c.why, ...c.levels.flatMap(l => [l.name, l.value, l.sub || '']));
+    const n = newsView(r);
+    if (n) out.push(n.text, n.note, ...n.links.map(l => l.title), ...n.later);
   }
   if (body?.day?.text) out.push(body.day.text);
   return out.filter(Boolean);
@@ -190,7 +220,8 @@ export function screenStrings(body, now) {
 /** Owner 13 Nov 2026 (Desk segment buttons, two rows): which instrument a row is ('index' | 'stock_option' | 'stock';
  *  null = a row with no instrument of its own: shown only under All) and which side ('buy' | 'sell' | null), from the
  *  row's served group and its label's first word ("Buy RADICO NOV 4650 CE"). Pure. */
-const INSTRUMENT_OF = {index_option: 'index', index_level: 'index', stock_option: 'stock_option', stock: 'stock'};
+// T-3612: a Strategy idea (group strategy) is a multi-leg index option setup: under Index options
+const INSTRUMENT_OF = {index_option: 'index', index_level: 'index', strategy: 'index', stock_option: 'stock_option', stock: 'stock'};
 export const INSTRUMENTS = Object.freeze([['all', 'All'], ['index', 'Index options'], ['stock_option', 'Stock options'], ['stock', 'Stocks']]);
 export const SIDES = Object.freeze([['all', 'All'], ['buy', 'Buy'], ['sell', 'Sell']]);
 export const rowInstrument = row => INSTRUMENT_OF[row?.group] || null;
@@ -210,11 +241,11 @@ export function segmentButtonCounts(sections, inst = 'all', side = 'all') {
 }
 
 /** What a segment count counts, in words: "7 index-option ideas watched" (a side chosen: "4 buy index-option ideas
- *  watched"); All counts every row on the Desk. */
+ *  watched"); All counts every row in Ideas. */
 const COUNT_NOUN = {index: ['index-option idea', 'index-option ideas'], stock_option: ['stock-option idea', 'stock-option ideas'], stock: ['stock idea', 'stock ideas']};
 export function segmentCountWords(inst = 'all', side = 'all', n = 0) {
   const pre = side === 'buy' || side === 'sell' ? `${side} ` : '';
-  if (!COUNT_NOUN[inst]) return `${n} ${pre}${n === 1 ? 'row' : 'rows'} on the Desk`;
+  if (!COUNT_NOUN[inst]) return `${n} ${pre}${n === 1 ? 'row' : 'rows'} in Ideas`;
   return `${n} ${pre}${COUNT_NOUN[inst][n === 1 ? 0 : 1]} watched`;
 }
 

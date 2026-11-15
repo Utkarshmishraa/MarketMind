@@ -98,7 +98,7 @@ export function holdingsViewCards(view, {showRupees, kiteAt, closed = false, new
     body: <div data-testid="holdings-apart">
       <p className="ui-state">These are shares you hold in your demat account.</p>
       <p className="ui-state">Today&apos;s buys and F&amp;O positions are kept apart:</p>
-      <p className="ui-state"><a href="/personal-trades">Trades › Today</a></p>
+      <p className="ui-state"><a href="/trades">Trades › Open</a></p>
     </div>});
   return cards;
 }

@@ -139,7 +139,7 @@ describe('T-1919 Charts stock search in the pick bar', () => {
     const chart = readFileSync(path.join(here, '../components/chart/ChartsPage.jsx'), 'utf8');
     expect(chart).toMatch(/onStockPick=\{sym => \{ setStock\(''\); choose\(\{kind: 'stock', symbol: sym\}\); \}\}/);
     expect(chart).toMatch(/stockChoices=\{tickers\.data\?\.items \|\| \[\]\}/);
-    expect(chart).toMatch(/useDataset\('tickerUniverse'\)/);
+    expect(chart).toMatch(/useDataset\('stockList'\)/);
   });
 });
 
@@ -366,7 +366,7 @@ describe("the Premium view asks the server for the contract on its own exchange 
 });
 
 describe('the Charts legs are the shared dataset; the ideas and fills come in the one chart view', () => {
-  it('reads personalPositions as a dataset and opens no event stream, Desk list or positions poll of its own', () => {
+  it('reads personalPositions as a dataset and opens no event stream, Ideas list or positions poll of its own', () => {
     const src = readFileSync(new URL('../components/chart/ChartsPage.jsx', import.meta.url), 'utf8');
     expect(src).toContain("useDataset('personalPositions'");
     expect(src).not.toMatch(/useDataset\('(deskIdeas|monitor|deskInbox)'/);
@@ -527,7 +527,7 @@ describe('T-610 layout (user 9 Oct ~19:05): wider side panels, the chart directl
     expect(html).toMatch(/<nav class="ui-side [^"]* ui-side-scroll(?: [^"]*)?"[^>]*aria-label="Symbols"/);
     expect(html).toMatch(/<aside class="[^"]*side[^"]*"[^>]*aria-label="Context"[^>]*data-side="context"/);
     const css = readFileSync(path.resolve(here, '../components/chart/LiveChart.module.css'), 'utf8');
-    // Part 9 (owner 4 Nov): the rail column is --side-col at every width (layout.json bp.*.side, the Desk list's width too)
+    // Part 9 (owner 4 Nov): the rail column is --side-col at every width (layout.json bp.*.side, the Ideas list's width too)
     expect([...css.matchAll(/\.grid \{ grid-template-columns: ([^;]+);/g)].map(m => m[1].split(' ')[0])).toEqual(['var(--side-col)', 'minmax(0,', 'var(--side-col)']);
     // T-2163 (owner: one scroll area per page, the shell's main content container): the page, its columns and its cards
     // grow with their content at every width; only the chart frame is a bounded box. T-2170: the stock search list too

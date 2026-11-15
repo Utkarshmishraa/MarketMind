@@ -24,7 +24,8 @@ import yaml
 
 import config_cache
 from ideas.ideas.barcache import BarCache, BarCacheStore
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 
 CONFIG_DIR = Path(config_cache.__file__).resolve().parent / "config"
 

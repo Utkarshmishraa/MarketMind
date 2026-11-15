@@ -13,7 +13,8 @@ from backtest.setup_runs import my_strategies
 from backtest.setup_view import WORDS, form_fields
 from backtest.tools import ema_cross_timeframes_study as study
 from backtest.tools import owner_method_study as o
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from shared.contracts.option_facts import bs_price
 
 MONDAY = date(2023, 1, 2)
@@ -252,7 +253,7 @@ def test_modelled_outcome_holds_decay_friction_and_stays_apart_from_the_underlyi
         pass
     import option_charges as oc
     pricing = o.Pricing("NIFTY", {}, 0.05, oc.backtest_costs(oc.load_costs()), oc.load_friction(), 50)
-    got = o.outcome_tables(days, entry, day_open, day_close, [0.15] * 3, [[expiry]] * 3, [50.0] * 3, pricing, lambda e: 50, o.SLOTS)
+    got = o.outcome_tables(days, entry, day_open, day_close, [0.15] * 3, [[expiry]] * 3, [50.0] * 3, pricing, lambda d, e: 50, o.SLOTS)
     si, hi = o.SLOTS.index(255), o.HORIZONS.index("1")
     assert got["move"][0, si, hi] == 0                         # no move at all
     assert got["net"][0, 0, 0, si, hi] < got["decay"][0, 0, 0, hi] < 0   # decay alone loses, friction and charges take more on top

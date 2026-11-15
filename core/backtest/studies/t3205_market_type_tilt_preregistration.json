@@ -1,0 +1,26 @@
+{
+  "id": "T-3205 step 2: My strategy alerts adjusted by market type (up, sideways, down): one lowering rule per type, tested on the development span",
+  "ticket": "T-3205",
+  "written": "2026-11-15 IST, before the test below was computed",
+  "written_before_results": "The rules were chosen from the step 1 record (a987791d8: each My strategy row's development primary line split by market type, as the research rule library's latest.json of session 2026-11-13 holds it; development span only, the holdout 2024-04-26+ never read). The pooled test figures below did not exist when this was written; they are computed from the same development cells, so the test is IN-SAMPLE to the record the rules were chosen from: the strict whole-record correction and the later live lane sessions are the guard, never this test alone",
+  "owner": "owner 7 Nov 2026: no market type where the system loses badly, steady results across all three types, fewer alerts when the market is sideways; owner 18 Oct 2026: improve, never switch off (a lowered alert still fires, ranked lower with a label)",
+  "classifier": "the one backtest market-type label: backtest.research_rules.market_of = backtest.selection.regime.trend on NIFTY's daily bars as of the previous close (TREND_UP / RANGE / TREND_DOWN; 'unknown' while UNAVAILABLE, never lowered)",
+  "rows": "every MY_* row of core/backtest/studies/research_rules.yaml whose development primary line is scored in the snapshot (a 'market' block present); side = the row's registered sides (long or short)",
+  "rules": {
+    "up": "a short-side row's signal on an up day (TREND_UP) is LOWERED: against the market's trend",
+    "down": "a long-side row's signal on a down day (TREND_DOWN) is LOWERED: against the market's trend",
+    "sideways": "a trend-following row's signal (its name holds _TREND_: the NIFTY / BANKNIFTY trend calls and puts rows and MY_STRONG_RUNNING_TREND) on a sideways day (RANGE) is LOWERED: fewer alerts when the market is sideways"
+  },
+  "lowered_means": "the alert still fires; it drops one rank step and carries the label 'against this market type (UNCALIBRATED)'; never silenced, never sized, never gated",
+  "test": {
+    "unit": "per market type m: the lowered pool L_m = the lowered rows' m cells; the kept pool K_m = every other scored row's m cell; a cell with n < 2 or no t is left out and counted",
+    "pool_mean": "n-weighted mean of the cells' mean net % after costs",
+    "pool_se": "CONSERVATIVE: the n-weighted SUM of the cells' day-clustered standard errors (se_i = |mean_i / t_i|), the bound for any correlation between rows (the rows share days); never smaller than the true pooled se",
+    "pass_type": "mean_L < 0 AND t_L = mean_L / se_L <= -z_star AND mean_K >= mean_L",
+    "z_star": "the one-sided normal quantile at 0.05 / K, K = 3 x the number of scored rows (Bonferroni over every row x market type cell of the record: the whole set the rules were chosen from)",
+    "whole_search_label": "the same t against Bonferroni over every try the library counts (snapshot tries_counted) plus this search's tries: a label beside the verdict, as the library labels Holm over every try (T-3363 / T-3446)",
+    "verdict": "per type: PASS or FAIL. Only a type that passes gets its rule wired (default-OFF switch, UNCALIBRATED); a failing type is recorded and wires nothing"
+  },
+  "tries": "3 (one rule per market type; no neighbour readings)",
+  "never": "no rule, row list, threshold or pool definition above changes after the test; a change is a new pre-registration and new tries. No holdout figure is read"
+}

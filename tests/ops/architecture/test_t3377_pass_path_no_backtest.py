@@ -20,16 +20,14 @@ from .index import ROOT
 
 PASS_PATH = ROOT / "core" / "ideas" / "ideas"
 LANE = PASS_PATH / "option_lane"
-# T-3377 follow-ups (shrink only). backtest_gate: the live verdict reads the gate cache through backtest.core.gate_store
-# (a jobs-written verdict file is the next step, T-3004); my_strategies: the research tier grader (T-3233); picks,
-# stock_profile, router/card_annotation, router/links: display reads of the backtest lookup and gate version (T-3004).
+# T-3377 follow-ups (shrink only). T-3591: backtest_gate left the list (the live verdict is read from the jobs-written
+# verdict file, shared.contracts.backtest_verdict); my_strategies: the research tier grader (T-3233); picks,
+# stock_profile, router/card_annotation: display reads of the backtest lookup (T-3004). T-3004: router/links left the
+# list (the adoption's gate version is the jobs-written verdict manifest's); picks and router/card_annotation left it
+# (the jobs-written lookup view, shared.contracts.backtest_lookup).
 STILL_IMPORTING = frozenset({
-    "core/ideas/ideas/backtest_gate.py",
     "core/ideas/ideas/my_strategies.py",
-    "core/ideas/ideas/picks.py",
     "core/ideas/ideas/stock_profile.py",
-    "core/ideas/ideas/router/card_annotation.py",
-    "core/ideas/ideas/router/links.py",
 })
 
 

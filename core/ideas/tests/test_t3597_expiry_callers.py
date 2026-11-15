@@ -96,9 +96,9 @@ def test_confirmation_option_facts(sched):
 
 
 def test_backtest_multileg_and_contract_selection(sched):
-    from backtest.core import multileg
     from backtest.tools import contract_selection_rules as cs
-    assert multileg._years(NOW, EXPIRY, "RELIANCE") - multileg._years(NOW, EXPIRY, "NIFTY") == pytest.approx(FIFTEEN_MIN_YEARS)
+    from shared.contracts import strike_rules
+    assert strike_rules.years_to_expiry(NOW, EXPIRY, "RELIANCE") - strike_rules.years_to_expiry(NOW, EXPIRY, "NIFTY") == pytest.approx(FIFTEEN_MIN_YEARS)
     assert cs._years(NOW, EXPIRY, False) - cs._years(NOW, EXPIRY, True) == pytest.approx(FIFTEEN_MIN_YEARS)
 
 
@@ -114,7 +114,7 @@ def test_backtest_studies(sched):
 
 def test_selection_features_iv_reads_the_stock_instant(sched):
     from backtest.selection.features import Signal, option_features
-    from ideas.ideas.series import Bar
+    from shared.contracts.bar import Bar
     bar = Bar(NOW, 40.0, 40.0, 40.0, 40.0, 0.0)
 
     def iv(symbol):

@@ -17,7 +17,7 @@ import {shellHealth} from '../lib/shell-health.js';
 import {accountName, kiteAccountRows, kiteChip, marketPanelView, statusSummary} from '../components/shell/market-panel.js';
 import {KiteDetails} from '../components/shell/StatusChips.jsx';
 
-vi.mock('next/navigation', () => ({usePathname: () => '/backtesting', useRouter: () => ({push: () => {}}), useSearchParams: () => new URLSearchParams('')}));
+vi.mock('next/navigation', () => ({usePathname: () => '/research', useRouter: () => ({push: () => {}}), useSearchParams: () => new URLSearchParams('')}));
 vi.mock('next/link', () => ({default: ({href, prefetch: _prefetch, children, ...rest}) => <a href={href} {...rest}>{children}</a>}));
 vi.mock('../components/CardGuide', () => ({default: () => null, PageAbout: () => null}));
 vi.mock('../lib/get-json.js', () => ({getJson: () => new Promise(() => {})}));
@@ -36,7 +36,7 @@ const STATUS = {session: undefined, at: NOW, busy: false, reload: () => {}, mach
 const css = readFileSync(new URL('../components/shell/Shell.module.css', import.meta.url), 'utf8');
 const count = (s, re) => (s.match(re) || []).length;
 
-async function renderShell(status, pathname = '/backtesting') {
+async function renderShell(status, pathname = '/research') {
   vi.doMock('@/lib/use-shell-status', () => ({useShellStatus: () => status}));
   const {default: Shell} = await import('../components/shell/Shell.jsx');
   const client = new QueryClient({defaultOptions: {queries: {retry: false}}});

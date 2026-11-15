@@ -15,7 +15,6 @@ from src.app_factory import create_app  # noqa: E402
 
 def test_research_flow_endpoints(monkeypatch, tmp_path):
     monkeypatch.setenv("DB_PATH", str(tmp_path / "news.db"))
-    monkeypatch.setenv("ENABLE_TICKER_SCANNER", "0")
     app = create_app()
     client = TestClient(app)
 

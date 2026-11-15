@@ -35,7 +35,7 @@ describe('priority words', () => {
     expect(['P0 · a', 'P1 · a', 'P2 - a', 'P3: a', 'a'].map(priorityWord)).toEqual(['urgent', 'high', 'normal', 'low', 'no priority']);
     expect(priorityOf('**P1 · x')).toBe('P1');
     expect(stripPrefixes('P2 - OWNER DECISION - Keep the spread')).toBe('Keep the spread');
-    expect(plainTitle('P2 · Use plain wording on the Desk')).toBe('Use plain wording on the Desk');
+    expect(plainTitle('P2 · Use plain wording in Ideas')).toBe('Use plain wording in Ideas');
   });
 });
 
@@ -76,7 +76,7 @@ describe('the Development page', async () => {
     expect(section('needs-you')).toContain('Raise the paper-cost spread');
   });
   it('Finished this week groups by area; an empty section says so plainly', () => {
-    expect(section('finished')).toContain('data-group="Backtest"');
+    expect(section('finished')).toContain('data-group="Research"');
     const empty = boardView([], NOW);
     expect(empty.summary).toBe('0 need you · 0 being built · 0 still to do · 0 waiting for a live check · 0 finished this week');
   });

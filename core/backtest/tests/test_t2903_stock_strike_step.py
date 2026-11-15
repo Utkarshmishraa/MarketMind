@@ -9,7 +9,7 @@ from datetime import date
 from types import SimpleNamespace
 
 from backtest.core import engine
-from ideas.ideas.options import Contract
+from shared.contracts.option_contract import Contract
 
 SESSION = date(2026, 10, 20)
 MODEL = {"fallback_strike_step_pct": 1.0,

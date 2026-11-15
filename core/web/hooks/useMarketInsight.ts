@@ -14,7 +14,7 @@ import {useQuery} from '@tanstack/react-query';
 import {liveQueryOptions, liveResult} from '@/lib/use-live-query';
 import {insightApi as relayApi} from '@/components/market-insight/lib/api';
 import {keepLastList} from '@/components/market-insight/model';
-import {orchestratorBaseUrl} from '@/lib/backend-transport';
+import {ideasBaseUrl} from '@/lib/backend-transport';
 import {fetchConfigContext} from '@/lib/config-context';
 import {QUERY_KEYS} from './query-core';
 
@@ -25,7 +25,7 @@ const insightApi = relayApi as unknown as Record<keyof typeof relayApi, (...args
 
 /** The read-only instrument catalogue (lot sizes) from the Orchestrator's contract facts. */
 export async function loadInstrumentCatalogue(fetcher: typeof fetch = fetch) {
-  const response = await fetcher(`${orchestratorBaseUrl()}/api/ideas/contract-facts`, {cache: 'no-store'});
+  const response = await fetcher(`${ideasBaseUrl()}/api/ideas/contract-facts`, {cache: 'no-store'});
   if (!response.ok) throw new Error(`Instrument catalogue HTTP ${response.status}`);
   return response.json();
 }

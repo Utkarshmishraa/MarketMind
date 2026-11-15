@@ -1,0 +1,4921 @@
+{
+ "title": "NSE F&O corporate-action adjustment days per stock (strike ladder replaced on the ex-date), T-3429",
+ "method": "a day whose most-listed common stock-option expiry keeps fewer than 50% of the previous session's strikes (expiries with at least 4 strikes); factor_estimate = median old strike / median new strike (ESTIMATE)",
+ "sources": {
+  "page": {
+   "title": "NSE All Reports - Derivatives (daily F&O bhavcopy)",
+   "url": "https://www.nseindia.com/all-reports-derivatives",
+   "retrieved": "2026-11-13"
+  },
+  "LEGACY": {
+   "title": "NSE legacy F&O bhavcopy, fo<DD><MON><YYYY>bhav.csv.zip (layout read on the real fo01FEB2018bhav.csv.zip, 14 Nov 2026, T-3524)",
+   "url": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/{yyyy}/{mon}/fo{dd}{mon}{yyyy}bhav.csv.zip",
+   "retrieved": "2026-11-13"
+  },
+  "UDIFF": {
+   "title": "NSE UDiFF F&O bhavcopy, BhavCopy_NSE_FO_0_0_0_<YYYYMMDD>_F_0000.csv.zip (layout checked on a real file of 1 Oct 2025)",
+   "url": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_{ymd}_F_0000.csv.zip",
+   "retrieved": "2026-11-13"
+  }
+ },
+ "circulars": "NSE's per-action F&O adjustment circulars were not read; each day cites its bhavcopy file",
+ "inbox": {
+  "first": "2018-01-01",
+  "last": "2026-11-13",
+  "files": 2197
+ },
+ "overlap_spread": {
+  "0.0-0.1": 210,
+  "0.1-0.2": 20,
+  "0.2-0.3": 8,
+  "0.3-0.4": 6,
+  "0.4-0.5": 14,
+  "0.5-0.6": 40,
+  "0.6-0.7": 173,
+  "0.7-0.8": 572,
+  "0.8-0.9": 1555,
+  "0.9-1.0": 405932
+ },
+ "days": {
+  "AARTIIND": [
+   {
+    "day": "2021-06-22",
+    "previous_session": "2021-06-21",
+    "expiry": "24-Jun-2021",
+    "overlap": 0.1452,
+    "strikes_before": 62,
+    "factor_estimate": 2.0,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2021/JUN/fo22JUN2021bhav.csv.zip"
+   },
+   {
+    "day": "2022-10-19",
+    "previous_session": "2022-10-18",
+    "expiry": "27-Oct-2022",
+    "overlap": 0.3019,
+    "strikes_before": 53,
+    "factor_estimate": 1.1259,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2022/OCT/fo19OCT2022bhav.csv.zip"
+   }
+  ],
+  "ABFRL": [
+   {
+    "day": "2025-05-22",
+    "previous_session": "2025-05-21",
+    "expiry": "2025-05-29",
+    "overlap": 0.0,
+    "strikes_before": 26,
+    "factor_estimate": 2.675,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20250522_F_0000.csv.zip"
+   }
+  ],
+  "ADANIENT": [
+   {
+    "day": "2018-04-05",
+    "previous_session": "2018-04-04",
+    "expiry": "26-Apr-2018",
+    "overlap": 0.2667,
+    "strikes_before": 30,
+    "factor_estimate": 1.4038,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2018/APR/fo05APR2018bhav.csv.zip"
+   },
+   {
+    "day": "2018-09-06",
+    "previous_session": "2018-09-05",
+    "expiry": "27-Sep-2018",
+    "overlap": 0.359,
+    "strikes_before": 39,
+    "factor_estimate": 1.0476,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2018/SEP/fo06SEP2018bhav.csv.zip"
+   },
+   {
+    "day": "2025-11-17",
+    "previous_session": "2025-11-14",
+    "expiry": "2025-11-25",
+    "overlap": 0.0,
+    "strikes_before": 46,
+    "factor_estimate": 1.0315,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20251117_F_0000.csv.zip"
+   }
+  ],
+  "AMBUJACEM": [
+   {
+    "day": "2020-11-05",
+    "previous_session": "2020-11-04",
+    "expiry": "26-Nov-2020",
+    "overlap": 0.0,
+    "strikes_before": 34,
+    "factor_estimate": 1.0697,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2020/NOV/fo05NOV2020bhav.csv.zip"
+   }
+  ],
+  "ANGELONE": [
+   {
+    "day": "2026-02-26",
+    "previous_session": "2026-02-25",
+    "expiry": "2026-03-30",
+    "overlap": 0.0,
+    "strikes_before": 26,
+    "factor_estimate": 10.0,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20260226_F_0000.csv.zip"
+   }
+  ],
+  "ARVIND": [
+   {
+    "day": "2018-11-28",
+    "previous_session": "2018-11-27",
+    "expiry": "29-Nov-2018",
+    "overlap": 0.0,
+    "strikes_before": 33,
+    "factor_estimate": 3.4545,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2018/NOV/fo28NOV2018bhav.csv.zip"
+   }
+  ],
+  "ASHOKLEY": [
+   {
+    "day": "2024-04-03",
+    "previous_session": "2024-04-02",
+    "expiry": "25-Apr-2024",
+    "overlap": 0.0,
+    "strikes_before": 25,
+    "factor_estimate": 1.03,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2024/APR/fo03APR2024bhav.csv.zip"
+   },
+   {
+    "day": "2025-07-16",
+    "previous_session": "2025-07-15",
+    "expiry": "2025-07-31",
+    "overlap": 0.0,
+    "strikes_before": 31,
+    "factor_estimate": 2.0,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20250716_F_0000.csv.zip"
+   }
+  ],
+  "ASTRAL": [
+   {
+    "day": "2023-03-14",
+    "previous_session": "2023-03-13",
+    "expiry": "29-Mar-2023",
+    "overlap": 0.1111,
+    "strikes_before": 45,
+    "factor_estimate": 1.3333,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/MAR/fo14MAR2023bhav.csv.zip"
+   }
+  ],
+  "AUBANK": [
+   {
+    "day": "2022-06-09",
+    "previous_session": "2022-06-08",
+    "expiry": "30-Jun-2022",
+    "overlap": 0.0667,
+    "strikes_before": 45,
+    "factor_estimate": 2.0,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2022/JUN/fo09JUN2022bhav.csv.zip"
+   }
+  ],
+  "BAJAJ-AUTO": [
+   {
+    "day": "2025-06-20",
+    "previous_session": "2025-06-19",
+    "expiry": "2025-06-26",
+    "overlap": 0.0,
+    "strikes_before": 33,
+    "factor_estimate": 1.0256,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20250620_F_0000.csv.zip"
+   }
+  ],
+  "BAJAJFINSV": [
+   {
+    "day": "2022-09-13",
+    "previous_session": "2022-09-12",
+    "expiry": "29-Sep-2022",
+    "overlap": 0.0,
+    "strikes_before": 48,
+    "factor_estimate": 9.646,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2022/SEP/fo13SEP2022bhav.csv.zip"
+   }
+  ],
+  "BAJFINANCE": [
+   {
+    "day": "2025-06-16",
+    "previous_session": "2025-06-13",
+    "expiry": "2025-06-26",
+    "overlap": 0.0,
+    "strikes_before": 35,
+    "factor_estimate": 10.0,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20250616_F_0000.csv.zip"
+   }
+  ],
+  "BANKBARODA": [
+   {
+    "day": "2023-06-30",
+    "previous_session": "2023-06-28",
+    "expiry": "27-Jul-2023",
+    "overlap": 0.0,
+    "strikes_before": 29,
+    "factor_estimate": 1.0302,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/JUN/fo30JUN2023bhav.csv.zip"
+   },
+   {
+    "day": "2024-06-28",
+    "previous_session": "2024-06-27",
+    "expiry": "25-Jul-2024",
+    "overlap": 0.0,
+    "strikes_before": 26,
+    "factor_estimate": 1.0287,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2024/JUN/fo28JUN2024bhav.csv.zip"
+   },
+   {
+    "day": "2025-06-06",
+    "previous_session": "2025-06-05",
+    "expiry": "2025-06-26",
+    "overlap": 0.0,
+    "strikes_before": 37,
+    "factor_estimate": 1.0368,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20250606_F_0000.csv.zip"
+   },
+   {
+    "day": "2026-06-05",
+    "previous_session": "2026-06-04",
+    "expiry": "2026-06-30",
+    "overlap": 0.0,
+    "strikes_before": 35,
+    "factor_estimate": 1.0328,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20260605_F_0000.csv.zip"
+   }
+  ],
+  "BANKINDIA": [
+   {
+    "day": "2025-06-20",
+    "previous_session": "2025-06-19",
+    "expiry": "2025-06-26",
+    "overlap": 0.0,
+    "strikes_before": 47,
+    "factor_estimate": 1.0355,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20250620_F_0000.csv.zip"
+   },
+   {
+    "day": "2026-05-29",
+    "previous_session": "2026-05-27",
+    "expiry": "2026-06-30",
+    "overlap": 0.0,
+    "strikes_before": 20,
+    "factor_estimate": 1.0155,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20260529_F_0000.csv.zip"
+   }
+  ],
+  "BEL": [
+   {
+    "day": "2019-03-27",
+    "previous_session": "2019-03-26",
+    "expiry": "28-Mar-2019",
+    "overlap": 0.0,
+    "strikes_before": 29,
+    "factor_estimate": 1.0083,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2019/MAR/fo27MAR2019bhav.csv.zip"
+   },
+   {
+    "day": "2022-09-15",
+    "previous_session": "2022-09-14",
+    "expiry": "29-Sep-2022",
+    "overlap": 0.0,
+    "strikes_before": 44,
+    "factor_estimate": 3.0003,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2022/SEP/fo15SEP2022bhav.csv.zip"
+   }
+  ],
+  "BERGEPAINT": [
+   {
+    "day": "2023-09-22",
+    "previous_session": "2023-09-21",
+    "expiry": "28-Sep-2023",
+    "overlap": 0.1379,
+    "strikes_before": 58,
+    "factor_estimate": 1.1548,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/SEP/fo22SEP2023bhav.csv.zip"
+   }
+  ],
+  "BHARTIARTL": [
+   {
+    "day": "2019-04-23",
+    "previous_session": "2019-04-22",
+    "expiry": "25-Apr-2019",
+    "overlap": 0.0,
+    "strikes_before": 25,
+    "factor_estimate": 1.0891,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2019/APR/fo23APR2019bhav.csv.zip"
+   },
+   {
+    "day": "2021-09-27",
+    "previous_session": "2021-09-24",
+    "expiry": "30-Sep-2021",
+    "overlap": 0.011,
+    "strikes_before": 91,
+    "factor_estimate": 1.0104,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2021/SEP/fo27SEP2021bhav.csv.zip"
+   }
+  ],
+  "BIOCON": [
+   {
+    "day": "2019-06-12",
+    "previous_session": "2019-06-11",
+    "expiry": "27-Jun-2019",
+    "overlap": 0.0,
+    "strikes_before": 41,
+    "factor_estimate": 2.0,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2019/JUN/fo12JUN2019bhav.csv.zip"
+   }
+  ],
+  "BOSCHLTD": [
+   {
+    "day": "2024-03-02",
+    "previous_session": "2024-03-01",
+    "expiry": "28-Mar-2024",
+    "overlap": 0.2688,
+    "strikes_before": 93,
+    "factor_estimate": 0.8207,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2024/MAR/fo02MAR2024bhav.csv.zip"
+   }
+  ],
+  "BPCL": [
+   {
+    "day": "2021-09-16",
+    "previous_session": "2021-09-15",
+    "expiry": "30-Sep-2021",
+    "overlap": 0.0,
+    "strikes_before": 61,
+    "factor_estimate": 1.148,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2021/SEP/fo16SEP2021bhav.csv.zip"
+   },
+   {
+    "day": "2023-12-12",
+    "previous_session": "2023-12-11",
+    "expiry": "28-Dec-2023",
+    "overlap": 0.0,
+    "strikes_before": 97,
+    "factor_estimate": 1.0547,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/DEC/fo12DEC2023bhav.csv.zip"
+   },
+   {
+    "day": "2024-06-21",
+    "previous_session": "2024-06-20",
+    "expiry": "27-Jun-2024",
+    "overlap": 0.0,
+    "strikes_before": 29,
+    "factor_estimate": 2.0,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2024/JUN/fo21JUN2024bhav.csv.zip"
+   },
+   {
+    "day": "2024-08-09",
+    "previous_session": "2024-08-08",
+    "expiry": "2024-08-29",
+    "overlap": 0.0,
+    "strikes_before": 23,
+    "factor_estimate": 1.0329,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20240809_F_0000.csv.zip"
+   },
+   {
+    "day": "2025-11-07",
+    "previous_session": "2025-11-06",
+    "expiry": "2025-11-25",
+    "overlap": 0.0,
+    "strikes_before": 26,
+    "factor_estimate": 1.0217,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20251107_F_0000.csv.zip"
+   }
+  ],
+  "BRITANNIA": [
+   {
+    "day": "2018-11-29",
+    "previous_session": "2018-11-28",
+    "expiry": "29-Nov-2018",
+    "overlap": 0.0,
+    "strikes_before": 37,
+    "factor_estimate": 2.0,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2018/NOV/fo29NOV2018bhav.csv.zip"
+   },
+   {
+    "day": "2024-03-02",
+    "previous_session": "2024-03-01",
+    "expiry": "28-Mar-2024",
+    "overlap": 0.45,
+    "strikes_before": 80,
+    "factor_estimate": 1.0404,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2024/MAR/fo02MAR2024bhav.csv.zip"
+   }
+  ],
+  "BSE": [
+   {
+    "day": "2025-05-23",
+    "previous_session": "2025-05-22",
+    "expiry": "2025-05-29",
+    "overlap": 0.0,
+    "strikes_before": 39,
+    "factor_estimate": 3.0,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20250523_F_0000.csv.zip"
+   }
+  ],
+  "CAMS": [
+   {
+    "day": "2025-12-05",
+    "previous_session": "2025-12-04",
+    "expiry": "2025-12-30",
+    "overlap": 0.0,
+    "strikes_before": 27,
+    "factor_estimate": 5.0,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20251205_F_0000.csv.zip"
+   }
+  ],
+  "CANBK": [
+   {
+    "day": "2023-06-14",
+    "previous_session": "2023-06-13",
+    "expiry": "29-Jun-2023",
+    "overlap": 0.0,
+    "strikes_before": 28,
+    "factor_estimate": 1.0413,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/JUN/fo14JUN2023bhav.csv.zip"
+   },
+   {
+    "day": "2024-05-15",
+    "previous_session": "2024-05-14",
+    "expiry": "30-May-2024",
+    "overlap": 0.0,
+    "strikes_before": 24,
+    "factor_estimate": 5.0,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2024/MAY/fo15MAY2024bhav.csv.zip"
+   },
+   {
+    "day": "2024-06-14",
+    "previous_session": "2024-06-13",
+    "expiry": "27-Jun-2024",
+    "overlap": 0.0,
+    "strikes_before": 63,
+    "factor_estimate": 1.0294,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2024/JUN/fo14JUN2024bhav.csv.zip"
+   },
+   {
+    "day": "2026-06-12",
+    "previous_session": "2026-06-11",
+    "expiry": "2026-06-30",
+    "overlap": 0.0,
+    "strikes_before": 47,
+    "factor_estimate": 1.0329,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20260612_F_0000.csv.zip"
+   }
+  ],
+  "CENTURYTEX": [
+   {
+    "day": "2019-10-11",
+    "previous_session": "2019-10-10",
+    "expiry": "31-Oct-2019",
+    "overlap": 0.0,
+    "strikes_before": 32,
+    "factor_estimate": 2.325,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2019/OCT/fo11OCT2019bhav.csv.zip"
+   }
+  ],
+  "CESC": [
+   {
+    "day": "2018-10-30",
+    "previous_session": "2018-10-29",
+    "expiry": "29-Nov-2018",
+    "overlap": 0.2647,
+    "strikes_before": 34,
+    "factor_estimate": 1.3971,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2018/OCT/fo30OCT2018bhav.csv.zip"
+   },
+   {
+    "day": "2025-01-16",
+    "previous_session": "2025-01-15",
+    "expiry": "2025-01-30",
+    "overlap": 0.0,
+    "strikes_before": 30,
+    "factor_estimate": 1.0258,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20250116_F_0000.csv.zip"
+   }
+  ],
+  "CHENNPETRO": [
+   {
+    "day": "2018-08-14",
+    "previous_session": "2018-08-13",
+    "expiry": "30-Aug-2018",
+    "overlap": 0.0,
+    "strikes_before": 26,
+    "factor_estimate": 1.0624,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2018/AUG/fo14AUG2018bhav.csv.zip"
+   }
+  ],
+  "CHOLAFIN": [
+   {
+    "day": "2019-06-14",
+    "previous_session": "2019-06-13",
+    "expiry": "27-Jun-2019",
+    "overlap": 0.0,
+    "strikes_before": 36,
+    "factor_estimate": 5.0,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2019/JUN/fo14JUN2019bhav.csv.zip"
+   }
+  ],
+  "COALINDIA": [
+   {
+    "day": "2020-03-19",
+    "previous_session": "2020-03-18",
+    "expiry": "26-Mar-2020",
+    "overlap": 0.0,
+    "strikes_before": 35,
+    "factor_estimate": 1.0674,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2020/MAR/fo19MAR2020bhav.csv.zip"
+   },
+   {
+    "day": "2021-12-06",
+    "previous_session": "2021-12-03",
+    "expiry": "30-Dec-2021",
+    "overlap": 0.0,
+    "strikes_before": 46,
+    "factor_estimate": 1.0546,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2021/DEC/fo06DEC2021bhav.csv.zip"
+   },
+   {
+    "day": "2023-02-08",
+    "previous_session": "2023-02-07",
+    "expiry": "23-Feb-2023",
+    "overlap": 0.0,
+    "strikes_before": 38,
+    "factor_estimate": 1.024,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/FEB/fo08FEB2023bhav.csv.zip"
+   },
+   {
+    "day": "2023-11-21",
+    "previous_session": "2023-11-20",
+    "expiry": "30-Nov-2023",
+    "overlap": 0.0,
+    "strikes_before": 82,
+    "factor_estimate": 1.0543,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/NOV/fo21NOV2023bhav.csv.zip"
+   },
+   {
+    "day": "2024-11-05",
+    "previous_session": "2024-11-04",
+    "expiry": "2024-11-28",
+    "overlap": 0.0,
+    "strikes_before": 43,
+    "factor_estimate": 1.0457,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20241105_F_0000.csv.zip"
+   },
+   {
+    "day": "2025-11-04",
+    "previous_session": "2025-11-03",
+    "expiry": "2025-11-25",
+    "overlap": 0.0,
+    "strikes_before": 44,
+    "factor_estimate": 1.0271,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20251104_F_0000.csv.zip"
+   },
+   {
+    "day": "2026-11-04",
+    "previous_session": "2026-11-03",
+    "expiry": "2026-11-23",
+    "overlap": 0.0,
+    "strikes_before": 29,
+    "factor_estimate": 1.0256,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20261104_F_0000.csv.zip"
+   }
+  ],
+  "COFORGE": [
+   {
+    "day": "2025-06-04",
+    "previous_session": "2025-06-03",
+    "expiry": "2025-06-26",
+    "overlap": 0.0,
+    "strikes_before": 32,
+    "factor_estimate": 5.0,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20250604_F_0000.csv.zip"
+   }
+  ],
+  "CONCOR": [
+   {
+    "day": "2018-06-26",
+    "previous_session": "2018-06-25",
+    "expiry": "28-Jun-2018",
+    "overlap": 0.0,
+    "strikes_before": 34,
+    "factor_estimate": 2.0,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2018/JUN/fo26JUN2018bhav.csv.zip"
+   },
+   {
+    "day": "2019-02-04",
+    "previous_session": "2019-02-01",
+    "expiry": "28-Feb-2019",
+    "overlap": 0.1429,
+    "strikes_before": 35,
+    "factor_estimate": 1.25,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2019/FEB/fo04FEB2019bhav.csv.zip"
+   },
+   {
+    "day": "2025-07-04",
+    "previous_session": "2025-07-03",
+    "expiry": "2025-07-31",
+    "overlap": 0.1481,
+    "strikes_before": 27,
+    "factor_estimate": 1.25,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20250704_F_0000.csv.zip"
+   }
+  ],
+  "COROMANDEL": [
+   {
+    "day": "2024-07-01",
+    "previous_session": "2024-06-28",
+    "expiry": "25-Jul-2024",
+    "overlap": 0.4444,
+    "strikes_before": 81,
+    "factor_estimate": 0.9338,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2024/JUL/fo01JUL2024bhav.csv.zip"
+   }
+  ],
+  "CUB": [
+   {
+    "day": "2024-07-01",
+    "previous_session": "2024-06-28",
+    "expiry": "25-Jul-2024",
+    "overlap": 0.4483,
+    "strikes_before": 87,
+    "factor_estimate": 0.9187,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2024/JUL/fo01JUL2024bhav.csv.zip"
+   }
+  ],
+  "DRREDDY": [
+   {
+    "day": "2024-10-28",
+    "previous_session": "2024-10-25",
+    "expiry": "2024-11-28",
+    "overlap": 0.0,
+    "strikes_before": 37,
+    "factor_estimate": 5.0376,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20241028_F_0000.csv.zip"
+   }
+  ],
+  "EICHERMOT": [
+   {
+    "day": "2020-08-24",
+    "previous_session": "2020-08-21",
+    "expiry": "27-Aug-2020",
+    "overlap": 0.0,
+    "strikes_before": 54,
+    "factor_estimate": 10.0,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2020/AUG/fo24AUG2020bhav.csv.zip"
+   }
+  ],
+  "ESCORTS": [
+   {
+    "day": "2024-07-01",
+    "previous_session": "2024-06-28",
+    "expiry": "25-Jul-2024",
+    "overlap": 0.3619,
+    "strikes_before": 105,
+    "factor_estimate": 0.9691,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2024/JUL/fo01JUL2024bhav.csv.zip"
+   }
+  ],
+  "FSL": [
+   {
+    "day": "2023-02-17",
+    "previous_session": "2023-02-16",
+    "expiry": "23-Feb-2023",
+    "overlap": 0.2812,
+    "strikes_before": 64,
+    "factor_estimate": 1.033,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/FEB/fo17FEB2023bhav.csv.zip"
+   }
+  ],
+  "GAIL": [
+   {
+    "day": "2018-03-27",
+    "previous_session": "2018-03-26",
+    "expiry": "28-Mar-2018",
+    "overlap": 0.1613,
+    "strikes_before": 31,
+    "factor_estimate": 1.3333,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2018/MAR/fo27MAR2018bhav.csv.zip"
+   },
+   {
+    "day": "2019-07-09",
+    "previous_session": "2019-07-08",
+    "expiry": "25-Jul-2019",
+    "overlap": 0.0,
+    "strikes_before": 39,
+    "factor_estimate": 2.0144,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2019/JUL/fo09JUL2019bhav.csv.zip"
+   },
+   {
+    "day": "2020-02-17",
+    "previous_session": "2020-02-14",
+    "expiry": "27-Feb-2020",
+    "overlap": 0.0,
+    "strikes_before": 37,
+    "factor_estimate": 1.0518,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2020/FEB/fo17FEB2020bhav.csv.zip"
+   },
+   {
+    "day": "2022-09-06",
+    "previous_session": "2022-09-05",
+    "expiry": "29-Sep-2022",
+    "overlap": 0.175,
+    "strikes_before": 40,
+    "factor_estimate": 1.5,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2022/SEP/fo06SEP2022bhav.csv.zip"
+   },
+   {
+    "day": "2024-02-06",
+    "previous_session": "2024-02-05",
+    "expiry": "29-Feb-2024",
+    "overlap": 0.1978,
+    "strikes_before": 91,
+    "factor_estimate": 1.0365,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2024/FEB/fo06FEB2024bhav.csv.zip"
+   },
+   {
+    "day": "2025-02-07",
+    "previous_session": "2025-02-06",
+    "expiry": "2025-02-27",
+    "overlap": 0.0,
+    "strikes_before": 31,
+    "factor_estimate": 1.0375,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20250207_F_0000.csv.zip"
+   }
+  ],
+  "GMRINFRA": [
+   {
+    "day": "2022-01-11",
+    "previous_session": "2022-01-10",
+    "expiry": "27-Jan-2022",
+    "overlap": 0.3438,
+    "strikes_before": 32,
+    "factor_estimate": 0.9432,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2022/JAN/fo11JAN2022bhav.csv.zip"
+   }
+  ],
+  "GNFC": [
+   {
+    "day": "2024-09-06",
+    "previous_session": "2024-09-05",
+    "expiry": "2024-09-26",
+    "overlap": 0.0,
+    "strikes_before": 23,
+    "factor_estimate": 1.0245,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20240906_F_0000.csv.zip"
+   }
+  ],
+  "GODFRYPHLP": [
+   {
+    "day": "2026-07-02",
+    "previous_session": "2026-07-01",
+    "expiry": "2026-07-28",
+    "overlap": 0.425,
+    "strikes_before": 40,
+    "factor_estimate": 1.0067,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20260702_F_0000.csv.zip"
+   }
+  ],
+  "GODREJCP": [
+   {
+    "day": "2018-09-12",
+    "previous_session": "2018-09-11",
+    "expiry": "27-Sep-2018",
+    "overlap": 0.1628,
+    "strikes_before": 43,
+    "factor_estimate": 1.5,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2018/SEP/fo12SEP2018bhav.csv.zip"
+   }
+  ],
+  "GRASIM": [
+   {
+    "day": "2024-01-10",
+    "previous_session": "2024-01-09",
+    "expiry": "25-Jan-2024",
+    "overlap": 0.0,
+    "strikes_before": 47,
+    "factor_estimate": 1.004,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2024/JAN/fo10JAN2024bhav.csv.zip"
+   },
+   {
+    "day": "2024-03-02",
+    "previous_session": "2024-03-01",
+    "expiry": "28-Mar-2024",
+    "overlap": 0.4545,
+    "strikes_before": 77,
+    "factor_estimate": 0.9478,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2024/MAR/fo02MAR2024bhav.csv.zip"
+   }
+  ],
+  "HAL": [
+   {
+    "day": "2023-09-28",
+    "previous_session": "2023-09-27",
+    "expiry": "28-Sep-2023",
+    "overlap": 0.0,
+    "strikes_before": 33,
+    "factor_estimate": 2.0,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/SEP/fo28SEP2023bhav.csv.zip"
+   }
+  ],
+  "HCC": [
+   {
+    "day": "2018-11-20",
+    "previous_session": "2018-11-19",
+    "expiry": "29-Nov-2018",
+    "overlap": 0.0,
+    "strikes_before": 30,
+    "factor_estimate": 1.1154,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2018/NOV/fo20NOV2018bhav.csv.zip"
+   }
+  ],
+  "HCLTECH": [
+   {
+    "day": "2019-12-05",
+    "previous_session": "2019-12-04",
+    "expiry": "26-Dec-2019",
+    "overlap": 0.0,
+    "strikes_before": 33,
+    "factor_estimate": 2.0,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2019/DEC/fo05DEC2019bhav.csv.zip"
+   }
+  ],
+  "HDFCAMC": [
+   {
+    "day": "2023-06-09",
+    "previous_session": "2023-06-08",
+    "expiry": "29-Jun-2023",
+    "overlap": 0.0,
+    "strikes_before": 43,
+    "factor_estimate": 1.0268,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/JUN/fo09JUN2023bhav.csv.zip"
+   },
+   {
+    "day": "2025-06-06",
+    "previous_session": "2025-06-05",
+    "expiry": "2025-06-26",
+    "overlap": 0.0,
+    "strikes_before": 27,
+    "factor_estimate": 0.9667,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20250606_F_0000.csv.zip"
+   },
+   {
+    "day": "2025-11-26",
+    "previous_session": "2025-11-25",
+    "expiry": "2025-12-30",
+    "overlap": 0.0,
+    "strikes_before": 34,
+    "factor_estimate": 2.0093,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20251126_F_0000.csv.zip"
+   },
+   {
+    "day": "2026-06-05",
+    "previous_session": "2026-06-04",
+    "expiry": "2026-06-30",
+    "overlap": 0.0,
+    "strikes_before": 46,
+    "factor_estimate": 1.0206,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20260605_F_0000.csv.zip"
+   }
+  ],
+  "HDFCBANK": [
+   {
+    "day": "2019-09-19",
+    "previous_session": "2019-09-18",
+    "expiry": "26-Sep-2019",
+    "overlap": 0.0,
+    "strikes_before": 38,
+    "factor_estimate": 2.0,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2019/SEP/fo19SEP2019bhav.csv.zip"
+   },
+   {
+    "day": "2025-08-26",
+    "previous_session": "2025-08-25",
+    "expiry": "2025-09-30",
+    "overlap": 0.0,
+    "strikes_before": 29,
+    "factor_estimate": 2.0,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20250826_F_0000.csv.zip"
+   }
+  ],
+  "HEROMOTOCO": [
+   {
+    "day": "2023-02-17",
+    "previous_session": "2023-02-16",
+    "expiry": "23-Feb-2023",
+    "overlap": 0.0,
+    "strikes_before": 66,
+    "factor_estimate": 1.0248,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/FEB/fo17FEB2023bhav.csv.zip"
+   }
+  ],
+  "HINDPETRO": [
+   {
+    "day": "2021-07-08",
+    "previous_session": "2021-07-07",
+    "expiry": "29-Jul-2021",
+    "overlap": 0.0,
+    "strikes_before": 42,
+    "factor_estimate": 1.0949,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2021/JUL/fo08JUL2021bhav.csv.zip"
+   },
+   {
+    "day": "2022-08-22",
+    "previous_session": "2022-08-19",
+    "expiry": "25-Aug-2022",
+    "overlap": 0.0,
+    "strikes_before": 39,
+    "factor_estimate": 1.0593,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2022/AUG/fo22AUG2022bhav.csv.zip"
+   },
+   {
+    "day": "2024-06-21",
+    "previous_session": "2024-06-20",
+    "expiry": "27-Jun-2024",
+    "overlap": 0.1111,
+    "strikes_before": 27,
+    "factor_estimate": 1.4999,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2024/JUN/fo21JUN2024bhav.csv.zip"
+   },
+   {
+    "day": "2024-08-09",
+    "previous_session": "2024-08-08",
+    "expiry": "2024-08-29",
+    "overlap": 0.0,
+    "strikes_before": 21,
+    "factor_estimate": 1.0306,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20240809_F_0000.csv.zip"
+   },
+   {
+    "day": "2025-08-14",
+    "previous_session": "2025-08-13",
+    "expiry": "2025-08-28",
+    "overlap": 0.0,
+    "strikes_before": 32,
+    "factor_estimate": 1.0252,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20250814_F_0000.csv.zip"
+   },
+   {
+    "day": "2026-08-14",
+    "previous_session": "2026-08-13",
+    "expiry": "2026-08-25",
+    "overlap": 0.0,
+    "strikes_before": 15,
+    "factor_estimate": 1.0519,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20260814_F_0000.csv.zip"
+   }
+  ],
+  "IDEA": [
+   {
+    "day": "2019-03-29",
+    "previous_session": "2019-03-28",
+    "expiry": "25-Apr-2019",
+    "overlap": 0.0,
+    "strikes_before": 26,
+    "factor_estimate": 1.6543,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2019/MAR/fo29MAR2019bhav.csv.zip"
+   }
+  ],
+  "IEX": [
+   {
+    "day": "2021-12-03",
+    "previous_session": "2021-12-02",
+    "expiry": "30-Dec-2021",
+    "overlap": 0.0,
+    "strikes_before": 63,
+    "factor_estimate": 3.0,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2021/DEC/fo03DEC2021bhav.csv.zip"
+   }
+  ],
+  "IGL": [
+   {
+    "day": "2025-01-31",
+    "previous_session": "2025-01-30",
+    "expiry": "2025-02-27",
+    "overlap": 0.0,
+    "strikes_before": 37,
+    "factor_estimate": 2.0,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20250131_F_0000.csv.zip"
+   }
+  ],
+  "INDHOTEL": [
+   {
+    "day": "2021-11-11",
+    "previous_session": "2021-11-10",
+    "expiry": "25-Nov-2021",
+    "overlap": 0.0317,
+    "strikes_before": 63,
+    "factor_estimate": 1.0312,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2021/NOV/fo11NOV2021bhav.csv.zip"
+   }
+  ],
+  "INDIAMART": [
+   {
+    "day": "2023-06-21",
+    "previous_session": "2023-06-20",
+    "expiry": "29-Jun-2023",
+    "overlap": 0.0,
+    "strikes_before": 53,
+    "factor_estimate": 2.0,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/JUN/fo21JUN2023bhav.csv.zip"
+   }
+  ],
+  "INDIANB": [
+   {
+    "day": "2025-06-10",
+    "previous_session": "2025-06-09",
+    "expiry": "2025-06-26",
+    "overlap": 0.0,
+    "strikes_before": 22,
+    "factor_estimate": 1.0183,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20250610_F_0000.csv.zip"
+   },
+   {
+    "day": "2026-06-10",
+    "previous_session": "2026-06-09",
+    "expiry": "2026-06-30",
+    "overlap": 0.0,
+    "strikes_before": 32,
+    "factor_estimate": 1.0221,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20260610_F_0000.csv.zip"
+   }
+  ],
+  "INDIGO": [
+   {
+    "day": "2024-03-02",
+    "previous_session": "2024-03-01",
+    "expiry": "28-Mar-2024",
+    "overlap": 0.4706,
+    "strikes_before": 68,
+    "factor_estimate": 0.9606,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2024/MAR/fo02MAR2024bhav.csv.zip"
+   }
+  ],
+  "INDUSTOWER": [
+   {
+    "day": "2021-02-08",
+    "previous_session": "2021-02-05",
+    "expiry": "25-Feb-2021",
+    "overlap": 0.0,
+    "strikes_before": 39,
+    "factor_estimate": 1.0859,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2021/FEB/fo08FEB2021bhav.csv.zip"
+   },
+   {
+    "day": "2022-05-13",
+    "previous_session": "2022-05-12",
+    "expiry": "26-May-2022",
+    "overlap": 0.0,
+    "strikes_before": 35,
+    "factor_estimate": 1.0502,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2022/MAY/fo13MAY2022bhav.csv.zip"
+   },
+   {
+    "day": "2026-08-10",
+    "previous_session": "2026-08-07",
+    "expiry": "2026-08-25",
+    "overlap": 0.0,
+    "strikes_before": 30,
+    "factor_estimate": 1.0375,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20260810_F_0000.csv.zip"
+   }
+  ],
+  "INFY": [
+   {
+    "day": "2018-09-04",
+    "previous_session": "2018-09-03",
+    "expiry": "27-Sep-2018",
+    "overlap": 0.0,
+    "strikes_before": 39,
+    "factor_estimate": 2.0,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2018/SEP/fo04SEP2018bhav.csv.zip"
+   },
+   {
+    "day": "2026-06-10",
+    "previous_session": "2026-06-09",
+    "expiry": "2026-06-30",
+    "overlap": 0.0,
+    "strikes_before": 53,
+    "factor_estimate": 1.0211,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20260610_F_0000.csv.zip"
+   },
+   {
+    "day": "2026-11-03",
+    "previous_session": "2026-11-02",
+    "expiry": "2026-11-23",
+    "overlap": 0.0,
+    "strikes_before": 25,
+    "factor_estimate": 1.0242,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20261103_F_0000.csv.zip"
+   }
+  ],
+  "INOXWIND": [
+   {
+    "day": "2025-07-29",
+    "previous_session": "2025-07-28",
+    "expiry": "2025-07-31",
+    "overlap": 0.0,
+    "strikes_before": 17,
+    "factor_estimate": 1.0145,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20250729_F_0000.csv.zip"
+   }
+  ],
+  "IOC": [
+   {
+    "day": "2018-03-15",
+    "previous_session": "2018-03-14",
+    "expiry": "28-Mar-2018",
+    "overlap": 0.0357,
+    "strikes_before": 28,
+    "factor_estimate": 2.0,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2018/MAR/fo15MAR2018bhav.csv.zip"
+   },
+   {
+    "day": "2021-02-09",
+    "previous_session": "2021-02-08",
+    "expiry": "25-Feb-2021",
+    "overlap": 0.0,
+    "strikes_before": 69,
+    "factor_estimate": 1.092,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2021/FEB/fo09FEB2021bhav.csv.zip"
+   },
+   {
+    "day": "2022-06-30",
+    "previous_session": "2022-06-29",
+    "expiry": "28-Jul-2022",
+    "overlap": 0.137,
+    "strikes_before": 73,
+    "factor_estimate": 1.4997,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2022/JUN/fo30JUN2022bhav.csv.zip"
+   },
+   {
+    "day": "2024-07-12",
+    "previous_session": "2024-07-11",
+    "expiry": "2024-07-25",
+    "overlap": 0.0,
+    "strikes_before": 26,
+    "factor_estimate": 1.044,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20240712_F_0000.csv.zip"
+   },
+   {
+    "day": "2025-08-08",
+    "previous_session": "2025-08-07",
+    "expiry": "2025-08-28",
+    "overlap": 0.0435,
+    "strikes_before": 23,
+    "factor_estimate": 1.0208,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20250808_F_0000.csv.zip"
+   }
+  ],
+  "IPCALAB": [
+   {
+    "day": "2022-01-10",
+    "previous_session": "2022-01-07",
+    "expiry": "27-Jan-2022",
+    "overlap": 0.0729,
+    "strikes_before": 96,
+    "factor_estimate": 2.0,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2022/JAN/fo10JAN2022bhav.csv.zip"
+   }
+  ],
+  "IRCTC": [
+   {
+    "day": "2021-10-28",
+    "previous_session": "2021-10-27",
+    "expiry": "28-Oct-2021",
+    "overlap": 0.0,
+    "strikes_before": 205,
+    "factor_estimate": 5.0291,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2021/OCT/fo28OCT2021bhav.csv.zip"
+   }
+  ],
+  "ITC": [
+   {
+    "day": "2020-07-06",
+    "previous_session": "2020-07-03",
+    "expiry": "30-Jul-2020",
+    "overlap": 0.0,
+    "strikes_before": 48,
+    "factor_estimate": 1.0532,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2020/JUL/fo06JUL2020bhav.csv.zip"
+   },
+   {
+    "day": "2023-05-30",
+    "previous_session": "2023-05-29",
+    "expiry": "29-Jun-2023",
+    "overlap": 0.0,
+    "strikes_before": 66,
+    "factor_estimate": 1.0142,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/MAY/fo30MAY2023bhav.csv.zip"
+   },
+   {
+    "day": "2026-02-04",
+    "previous_session": "2026-02-03",
+    "expiry": "2026-02-24",
+    "overlap": 0.0,
+    "strikes_before": 71,
+    "factor_estimate": 1.0188,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20260204_F_0000.csv.zip"
+   },
+   {
+    "day": "2026-05-27",
+    "previous_session": "2026-05-26",
+    "expiry": "2026-06-30",
+    "overlap": 0.0,
+    "strikes_before": 38,
+    "factor_estimate": 1.0266,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20260527_F_0000.csv.zip"
+   }
+  ],
+  "JUBLFOOD": [
+   {
+    "day": "2018-06-21",
+    "previous_session": "2018-06-20",
+    "expiry": "28-Jun-2018",
+    "overlap": 0.0833,
+    "strikes_before": 36,
+    "factor_estimate": 2.0,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2018/JUN/fo21JUN2018bhav.csv.zip"
+   },
+   {
+    "day": "2022-04-19",
+    "previous_session": "2022-04-18",
+    "expiry": "28-Apr-2022",
+    "overlap": 0.0,
+    "strikes_before": 61,
+    "factor_estimate": 5.0,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2022/APR/fo19APR2022bhav.csv.zip"
+   }
+  ],
+  "KOTAKBANK": [
+   {
+    "day": "2026-01-14",
+    "previous_session": "2026-01-13",
+    "expiry": "2026-01-27",
+    "overlap": 0.0,
+    "strikes_before": 33,
+    "factor_estimate": 5.0,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20260114_F_0000.csv.zip"
+   }
+  ],
+  "KPIT": [
+   {
+    "day": "2019-01-24",
+    "previous_session": "2019-01-23",
+    "expiry": "31-Jan-2019",
+    "overlap": 0.1714,
+    "strikes_before": 35,
+    "factor_estimate": 1.6071,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2019/JAN/fo24JAN2019bhav.csv.zip"
+   }
+  ],
+  "L&TFH": [
+   {
+    "day": "2021-01-21",
+    "previous_session": "2021-01-20",
+    "expiry": "28-Jan-2021",
+    "overlap": 0.0494,
+    "strikes_before": 81,
+    "factor_estimate": 1.075,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2021/JAN/fo21JAN2021bhav.csv.zip"
+   }
+  ],
+  "LICHSGFIN": [
+   {
+    "day": "2023-08-18",
+    "previous_session": "2023-08-17",
+    "expiry": "31-Aug-2023",
+    "overlap": 0.0,
+    "strikes_before": 39,
+    "factor_estimate": 1.0214,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/AUG/fo18AUG2023bhav.csv.zip"
+   }
+  ],
+  "LICI": [
+   {
+    "day": "2026-05-29",
+    "previous_session": "2026-05-27",
+    "expiry": "2026-06-30",
+    "overlap": 0.0,
+    "strikes_before": 52,
+    "factor_estimate": 2.0061,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20260529_F_0000.csv.zip"
+   }
+  ],
+  "LUPIN": [
+   {
+    "day": "2024-03-02",
+    "previous_session": "2024-03-01",
+    "expiry": "28-Mar-2024",
+    "overlap": 0.4925,
+    "strikes_before": 67,
+    "factor_estimate": 0.9177,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2024/MAR/fo02MAR2024bhav.csv.zip"
+   }
+  ],
+  "M&MFIN": [
+   {
+    "day": "2020-07-22",
+    "previous_session": "2020-07-21",
+    "expiry": "27-Aug-2020",
+    "overlap": 0.025,
+    "strikes_before": 40,
+    "factor_estimate": 1.6401,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2020/JUL/fo22JUL2020bhav.csv.zip"
+   },
+   {
+    "day": "2023-07-21",
+    "previous_session": "2023-07-20",
+    "expiry": "27-Jul-2023",
+    "overlap": 0.0,
+    "strikes_before": 36,
+    "factor_estimate": 1.0202,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/JUL/fo21JUL2023bhav.csv.zip"
+   },
+   {
+    "day": "2024-07-16",
+    "previous_session": "2024-07-15",
+    "expiry": "2024-07-25",
+    "overlap": 0.0,
+    "strikes_before": 35,
+    "factor_estimate": 1.0213,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20240716_F_0000.csv.zip"
+   },
+   {
+    "day": "2025-05-14",
+    "previous_session": "2025-05-13",
+    "expiry": "2025-05-29",
+    "overlap": 0.0,
+    "strikes_before": 24,
+    "factor_estimate": 1.0277,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20250514_F_0000.csv.zip"
+   },
+   {
+    "day": "2025-07-15",
+    "previous_session": "2025-07-14",
+    "expiry": "2025-07-31",
+    "overlap": 0.0476,
+    "strikes_before": 21,
+    "factor_estimate": 1.0251,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20250715_F_0000.csv.zip"
+   }
+  ],
+  "MCDOWELL-N": [
+   {
+    "day": "2018-06-15",
+    "previous_session": "2018-06-14",
+    "expiry": "28-Jun-2018",
+    "overlap": 0.0,
+    "strikes_before": 20,
+    "factor_estimate": 5.0,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2018/JUN/fo15JUN2018bhav.csv.zip"
+   }
+  ],
+  "MCX": [
+   {
+    "day": "2026-01-02",
+    "previous_session": "2026-01-01",
+    "expiry": "2026-01-27",
+    "overlap": 0.0,
+    "strikes_before": 43,
+    "factor_estimate": 5.0,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20260102_F_0000.csv.zip"
+   }
+  ],
+  "MGL": [
+   {
+    "day": "2024-03-02",
+    "previous_session": "2024-03-01",
+    "expiry": "28-Mar-2024",
+    "overlap": 0.4286,
+    "strikes_before": 63,
+    "factor_estimate": 0.9034,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2024/MAR/fo02MAR2024bhav.csv.zip"
+   }
+  ],
+  "MOTHERSON": [
+   {
+    "day": "2022-10-03",
+    "previous_session": "2022-09-30",
+    "expiry": "27-Oct-2022",
+    "overlap": 0.1765,
+    "strikes_before": 34,
+    "factor_estimate": 1.4999,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2022/OCT/fo03OCT2022bhav.csv.zip"
+   },
+   {
+    "day": "2025-07-18",
+    "previous_session": "2025-07-17",
+    "expiry": "2025-07-31",
+    "overlap": 0.0909,
+    "strikes_before": 22,
+    "factor_estimate": 1.5001,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20250718_F_0000.csv.zip"
+   }
+  ],
+  "MOTHERSUMI": [
+   {
+    "day": "2018-10-30",
+    "previous_session": "2018-10-29",
+    "expiry": "29-Nov-2018",
+    "overlap": 0.2045,
+    "strikes_before": 44,
+    "factor_estimate": 1.5001,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2018/OCT/fo30OCT2018bhav.csv.zip"
+   },
+   {
+    "day": "2022-01-14",
+    "previous_session": "2022-01-13",
+    "expiry": "27-Jan-2022",
+    "overlap": 0.2388,
+    "strikes_before": 67,
+    "factor_estimate": 1.2318,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2022/JAN/fo14JAN2022bhav.csv.zip"
+   }
+  ],
+  "MPHASIS": [
+   {
+    "day": "2023-07-05",
+    "previous_session": "2023-07-04",
+    "expiry": "27-Jul-2023",
+    "overlap": 0.0,
+    "strikes_before": 43,
+    "factor_estimate": 1.027,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/JUL/fo05JUL2023bhav.csv.zip"
+   },
+   {
+    "day": "2024-03-02",
+    "previous_session": "2024-03-01",
+    "expiry": "28-Mar-2024",
+    "overlap": 0.4127,
+    "strikes_before": 63,
+    "factor_estimate": 0.9944,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2024/MAR/fo02MAR2024bhav.csv.zip"
+   },
+   {
+    "day": "2024-07-10",
+    "previous_session": "2024-07-09",
+    "expiry": "2024-07-25",
+    "overlap": 0.0,
+    "strikes_before": 19,
+    "factor_estimate": 1.0225,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20240710_F_0000.csv.zip"
+   },
+   {
+    "day": "2025-07-09",
+    "previous_session": "2025-07-08",
+    "expiry": "2025-07-31",
+    "overlap": 0.0,
+    "strikes_before": 49,
+    "factor_estimate": 1.0214,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20250709_F_0000.csv.zip"
+   },
+   {
+    "day": "2026-07-08",
+    "previous_session": "2026-07-07",
+    "expiry": "2026-07-28",
+    "overlap": 0.0,
+    "strikes_before": 54,
+    "factor_estimate": 1.0281,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20260708_F_0000.csv.zip"
+   }
+  ],
+  "MRF": [
+   {
+    "day": "2024-03-02",
+    "previous_session": "2024-03-01",
+    "expiry": "28-Mar-2024",
+    "overlap": 0.2551,
+    "strikes_before": 98,
+    "factor_estimate": 0.9413,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2024/MAR/fo02MAR2024bhav.csv.zip"
+   }
+  ],
+  "MUTHOOTFIN": [
+   {
+    "day": "2023-04-18",
+    "previous_session": "2023-04-17",
+    "expiry": "27-Apr-2023",
+    "overlap": 0.0,
+    "strikes_before": 43,
+    "factor_estimate": 0.997,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/APR/fo18APR2023bhav.csv.zip"
+   }
+  ],
+  "NATIONALUM": [
+   {
+    "day": "2019-03-11",
+    "previous_session": "2019-03-08",
+    "expiry": "28-Mar-2019",
+    "overlap": 0.0,
+    "strikes_before": 25,
+    "factor_estimate": 1.0776,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2019/MAR/fo11MAR2019bhav.csv.zip"
+   },
+   {
+    "day": "2023-03-21",
+    "previous_session": "2023-03-20",
+    "expiry": "29-Mar-2023",
+    "overlap": 0.0,
+    "strikes_before": 33,
+    "factor_estimate": 1.0318,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/MAR/fo21MAR2023bhav.csv.zip"
+   },
+   {
+    "day": "2025-02-14",
+    "previous_session": "2025-02-13",
+    "expiry": "2025-02-27",
+    "overlap": 0.0,
+    "strikes_before": 22,
+    "factor_estimate": 1.0202,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20250214_F_0000.csv.zip"
+   }
+  ],
+  "NAUKRI": [
+   {
+    "day": "2025-05-07",
+    "previous_session": "2025-05-06",
+    "expiry": "2025-05-29",
+    "overlap": 0.0,
+    "strikes_before": 28,
+    "factor_estimate": 5.0,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20250507_F_0000.csv.zip"
+   }
+  ],
+  "NAVINFLUOR": [
+   {
+    "day": "2024-07-01",
+    "previous_session": "2024-06-28",
+    "expiry": "25-Jul-2024",
+    "overlap": 0.3495,
+    "strikes_before": 103,
+    "factor_estimate": 0.9557,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2024/JUL/fo01JUL2024bhav.csv.zip"
+   }
+  ],
+  "NBCC": [
+   {
+    "day": "2018-04-25",
+    "previous_session": "2018-04-24",
+    "expiry": "26-Apr-2018",
+    "overlap": 0.1875,
+    "strikes_before": 32,
+    "factor_estimate": 2.0,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2018/APR/fo25APR2018bhav.csv.zip"
+   }
+  ],
+  "NESTLEIND": [
+   {
+    "day": "2024-01-05",
+    "previous_session": "2024-01-04",
+    "expiry": "25-Jan-2024",
+    "overlap": 0.0,
+    "strikes_before": 80,
+    "factor_estimate": 10.0,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2024/JAN/fo05JAN2024bhav.csv.zip"
+   },
+   {
+    "day": "2025-08-08",
+    "previous_session": "2025-08-07",
+    "expiry": "2025-08-28",
+    "overlap": 0.0,
+    "strikes_before": 40,
+    "factor_estimate": 2.0,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20250808_F_0000.csv.zip"
+   }
+  ],
+  "NMDC": [
+   {
+    "day": "2021-03-22",
+    "previous_session": "2021-03-19",
+    "expiry": "25-Mar-2021",
+    "overlap": 0.0,
+    "strikes_before": 40,
+    "factor_estimate": 1.0731,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2021/MAR/fo22MAR2021bhav.csv.zip"
+   },
+   {
+    "day": "2021-12-14",
+    "previous_session": "2021-12-13",
+    "expiry": "30-Dec-2021",
+    "overlap": 0.0,
+    "strikes_before": 46,
+    "factor_estimate": 1.0633,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2021/DEC/fo14DEC2021bhav.csv.zip"
+   },
+   {
+    "day": "2022-10-27",
+    "previous_session": "2022-10-25",
+    "expiry": "27-Oct-2022",
+    "overlap": 0.4857,
+    "strikes_before": 35,
+    "factor_estimate": 1.15,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2022/OCT/fo27OCT2022bhav.csv.zip"
+   },
+   {
+    "day": "2023-02-24",
+    "previous_session": "2023-02-23",
+    "expiry": "29-Mar-2023",
+    "overlap": 0.0,
+    "strikes_before": 23,
+    "factor_estimate": 1.0316,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/FEB/fo24FEB2023bhav.csv.zip"
+   },
+   {
+    "day": "2023-08-31",
+    "previous_session": "2023-08-30",
+    "expiry": "31-Aug-2023",
+    "overlap": 0.0,
+    "strikes_before": 55,
+    "factor_estimate": 1.0212,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/AUG/fo31AUG2023bhav.csv.zip"
+   },
+   {
+    "day": "2024-02-27",
+    "previous_session": "2024-02-26",
+    "expiry": "29-Feb-2024",
+    "overlap": 0.0,
+    "strikes_before": 103,
+    "factor_estimate": 1.0296,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2024/FEB/fo27FEB2024bhav.csv.zip"
+   },
+   {
+    "day": "2024-12-27",
+    "previous_session": "2024-12-26",
+    "expiry": "2025-01-30",
+    "overlap": 0.0,
+    "strikes_before": 19,
+    "factor_estimate": 3.0334,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20241227_F_0000.csv.zip"
+   },
+   {
+    "day": "2025-03-21",
+    "previous_session": "2025-03-20",
+    "expiry": "2025-03-27",
+    "overlap": 0.0,
+    "strikes_before": 27,
+    "factor_estimate": 1.0367,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20250321_F_0000.csv.zip"
+   },
+   {
+    "day": "2026-02-13",
+    "previous_session": "2026-02-12",
+    "expiry": "2026-03-30",
+    "overlap": 0.0,
+    "strikes_before": 33,
+    "factor_estimate": 1.0311,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20260213_F_0000.csv.zip"
+   }
+  ],
+  "NTPC": [
+   {
+    "day": "2019-03-19",
+    "previous_session": "2019-03-18",
+    "expiry": "28-Mar-2019",
+    "overlap": 0.1111,
+    "strikes_before": 36,
+    "factor_estimate": 1.2001,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2019/MAR/fo19MAR2019bhav.csv.zip"
+   },
+   {
+    "day": "2023-02-03",
+    "previous_session": "2023-02-02",
+    "expiry": "23-Feb-2023",
+    "overlap": 0.0,
+    "strikes_before": 28,
+    "factor_estimate": 1.0258,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/FEB/fo03FEB2023bhav.csv.zip"
+   }
+  ],
+  "NUVAMA": [
+   {
+    "day": "2025-12-26",
+    "previous_session": "2025-12-24",
+    "expiry": "2026-01-27",
+    "overlap": 0.0,
+    "strikes_before": 22,
+    "factor_estimate": 4.9658,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20251226_F_0000.csv.zip"
+   }
+  ],
+  "OFSS": [
+   {
+    "day": "2022-05-13",
+    "previous_session": "2022-05-12",
+    "expiry": "26-May-2022",
+    "overlap": 0.0,
+    "strikes_before": 52,
+    "factor_estimate": 1.053,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2022/MAY/fo13MAY2022bhav.csv.zip"
+   },
+   {
+    "day": "2023-05-09",
+    "previous_session": "2023-05-08",
+    "expiry": "25-May-2023",
+    "overlap": 0.0,
+    "strikes_before": 69,
+    "factor_estimate": 1.0704,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/MAY/fo09MAY2023bhav.csv.zip"
+   },
+   {
+    "day": "2024-03-02",
+    "previous_session": "2024-03-01",
+    "expiry": "28-Mar-2024",
+    "overlap": 0.3178,
+    "strikes_before": 107,
+    "factor_estimate": 0.8119,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2024/MAR/fo02MAR2024bhav.csv.zip"
+   },
+   {
+    "day": "2024-05-07",
+    "previous_session": "2024-05-06",
+    "expiry": "30-May-2024",
+    "overlap": 0.0,
+    "strikes_before": 34,
+    "factor_estimate": 1.0315,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2024/MAY/fo07MAY2024bhav.csv.zip"
+   },
+   {
+    "day": "2025-05-08",
+    "previous_session": "2025-05-07",
+    "expiry": "2025-05-29",
+    "overlap": 0.0,
+    "strikes_before": 32,
+    "factor_estimate": 1.0332,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20250508_F_0000.csv.zip"
+   },
+   {
+    "day": "2026-05-07",
+    "previous_session": "2026-05-06",
+    "expiry": "2026-05-26",
+    "overlap": 0.0,
+    "strikes_before": 49,
+    "factor_estimate": 1.0332,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20260507_F_0000.csv.zip"
+   }
+  ],
+  "OIL": [
+   {
+    "day": "2018-03-27",
+    "previous_session": "2018-03-26",
+    "expiry": "28-Mar-2018",
+    "overlap": 0.2,
+    "strikes_before": 25,
+    "factor_estimate": 1.5001,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2018/MAR/fo27MAR2018bhav.csv.zip"
+   },
+   {
+    "day": "2019-02-21",
+    "previous_session": "2019-02-20",
+    "expiry": "28-Feb-2019",
+    "overlap": 0.0,
+    "strikes_before": 47,
+    "factor_estimate": 1.0456,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2019/FEB/fo21FEB2019bhav.csv.zip"
+   },
+   {
+    "day": "2020-02-20",
+    "previous_session": "2020-02-19",
+    "expiry": "27-Feb-2020",
+    "overlap": 0.0,
+    "strikes_before": 41,
+    "factor_estimate": 1.065,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2020/FEB/fo20FEB2020bhav.csv.zip"
+   }
+  ],
+  "ONGC": [
+   {
+    "day": "2019-03-26",
+    "previous_session": "2019-03-25",
+    "expiry": "28-Mar-2019",
+    "overlap": 0.0,
+    "strikes_before": 19,
+    "factor_estimate": 1.0069,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2019/MAR/fo26MAR2019bhav.csv.zip"
+   },
+   {
+    "day": "2022-11-21",
+    "previous_session": "2022-11-18",
+    "expiry": "24-Nov-2022",
+    "overlap": 0.0,
+    "strikes_before": 40,
+    "factor_estimate": 1.0493,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2022/NOV/fo21NOV2022bhav.csv.zip"
+   },
+   {
+    "day": "2023-02-24",
+    "previous_session": "2023-02-23",
+    "expiry": "29-Mar-2023",
+    "overlap": 0.0,
+    "strikes_before": 25,
+    "factor_estimate": 1.0274,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/FEB/fo24FEB2023bhav.csv.zip"
+   },
+   {
+    "day": "2023-11-21",
+    "previous_session": "2023-11-20",
+    "expiry": "30-Nov-2023",
+    "overlap": 0.0,
+    "strikes_before": 69,
+    "factor_estimate": 1.0316,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/NOV/fo21NOV2023bhav.csv.zip"
+   },
+   {
+    "day": "2024-11-19",
+    "previous_session": "2024-11-18",
+    "expiry": "2024-11-28",
+    "overlap": 0.0,
+    "strikes_before": 26,
+    "factor_estimate": 1.0221,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20241119_F_0000.csv.zip"
+   },
+   {
+    "day": "2025-11-14",
+    "previous_session": "2025-11-13",
+    "expiry": "2025-11-25",
+    "overlap": 0.0,
+    "strikes_before": 30,
+    "factor_estimate": 1.0245,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20251114_F_0000.csv.zip"
+   },
+   {
+    "day": "2026-02-18",
+    "previous_session": "2026-02-17",
+    "expiry": "2026-02-24",
+    "overlap": 0.0,
+    "strikes_before": 97,
+    "factor_estimate": 1.0246,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20260218_F_0000.csv.zip"
+   },
+   {
+    "day": "2026-11-12",
+    "previous_session": "2026-11-11",
+    "expiry": "2026-11-23",
+    "overlap": 0.0,
+    "strikes_before": 32,
+    "factor_estimate": 1.0362,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20261112_F_0000.csv.zip"
+   }
+  ],
+  "PATANJALI": [
+   {
+    "day": "2025-09-11",
+    "previous_session": "2025-09-10",
+    "expiry": "2025-09-30",
+    "overlap": 0.0,
+    "strikes_before": 26,
+    "factor_estimate": 3.0,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20250911_F_0000.csv.zip"
+   }
+  ],
+  "PEL": [
+   {
+    "day": "2018-01-31",
+    "previous_session": "2018-01-30",
+    "expiry": "22-Feb-2018",
+    "overlap": 0.0,
+    "strikes_before": 32,
+    "factor_estimate": 1.0059,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2018/JAN/fo31JAN2018bhav.csv.zip"
+   },
+   {
+    "day": "2019-12-30",
+    "previous_session": "2019-12-27",
+    "expiry": "30-Jan-2020",
+    "overlap": 0.0,
+    "strikes_before": 32,
+    "factor_estimate": 1.0244,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2019/DEC/fo30DEC2019bhav.csv.zip"
+   },
+   {
+    "day": "2022-08-30",
+    "previous_session": "2022-08-29",
+    "expiry": "29-Sep-2022",
+    "overlap": 0.0667,
+    "strikes_before": 60,
+    "factor_estimate": 1.6055,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2022/AUG/fo30AUG2022bhav.csv.zip"
+   },
+   {
+    "day": "2023-06-16",
+    "previous_session": "2023-06-15",
+    "expiry": "29-Jun-2023",
+    "overlap": 0.0,
+    "strikes_before": 37,
+    "factor_estimate": 1.0437,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/JUN/fo16JUN2023bhav.csv.zip"
+   }
+  ],
+  "PERSISTENT": [
+   {
+    "day": "2024-03-28",
+    "previous_session": "2024-03-27",
+    "expiry": "28-Mar-2024",
+    "overlap": 0.0,
+    "strikes_before": 32,
+    "factor_estimate": 2.0,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2024/MAR/fo28MAR2024bhav.csv.zip"
+   }
+  ],
+  "PETRONET": [
+   {
+    "day": "2022-11-21",
+    "previous_session": "2022-11-18",
+    "expiry": "24-Nov-2022",
+    "overlap": 0.0,
+    "strikes_before": 55,
+    "factor_estimate": 1.0341,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2022/NOV/fo21NOV2022bhav.csv.zip"
+   },
+   {
+    "day": "2023-11-10",
+    "previous_session": "2023-11-09",
+    "expiry": "30-Nov-2023",
+    "overlap": 0.0,
+    "strikes_before": 52,
+    "factor_estimate": 1.0327,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/NOV/fo10NOV2023bhav.csv.zip"
+   },
+   {
+    "day": "2024-11-08",
+    "previous_session": "2024-11-07",
+    "expiry": "2024-11-28",
+    "overlap": 0.0,
+    "strikes_before": 21,
+    "factor_estimate": 1.021,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20241108_F_0000.csv.zip"
+   },
+   {
+    "day": "2025-11-14",
+    "previous_session": "2025-11-13",
+    "expiry": "2025-11-25",
+    "overlap": 0.0,
+    "strikes_before": 35,
+    "factor_estimate": 1.0256,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20251114_F_0000.csv.zip"
+   },
+   {
+    "day": "2026-11-06",
+    "previous_session": "2026-11-05",
+    "expiry": "2026-11-23",
+    "overlap": 0.0,
+    "strikes_before": 41,
+    "factor_estimate": 1.0154,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20261106_F_0000.csv.zip"
+   }
+  ],
+  "PFC": [
+   {
+    "day": "2020-02-28",
+    "previous_session": "2020-02-27",
+    "expiry": "26-Mar-2020",
+    "overlap": 0.0,
+    "strikes_before": 35,
+    "factor_estimate": 1.09,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2020/FEB/fo28FEB2020bhav.csv.zip"
+   },
+   {
+    "day": "2021-03-19",
+    "previous_session": "2021-03-18",
+    "expiry": "25-Mar-2021",
+    "overlap": 0.0,
+    "strikes_before": 39,
+    "factor_estimate": 1.0731,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2021/MAR/fo19MAR2021bhav.csv.zip"
+   },
+   {
+    "day": "2023-02-24",
+    "previous_session": "2023-02-23",
+    "expiry": "29-Mar-2023",
+    "overlap": 0.0,
+    "strikes_before": 65,
+    "factor_estimate": 1.0244,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/FEB/fo24FEB2023bhav.csv.zip"
+   },
+   {
+    "day": "2023-06-16",
+    "previous_session": "2023-06-15",
+    "expiry": "29-Jun-2023",
+    "overlap": 0.0,
+    "strikes_before": 42,
+    "factor_estimate": 1.0262,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/JUN/fo16JUN2023bhav.csv.zip"
+   },
+   {
+    "day": "2023-09-21",
+    "previous_session": "2023-09-20",
+    "expiry": "28-Sep-2023",
+    "overlap": 0.1452,
+    "strikes_before": 62,
+    "factor_estimate": 1.25,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/SEP/fo21SEP2023bhav.csv.zip"
+   }
+  ],
+  "PIDILITIND": [
+   {
+    "day": "2025-09-23",
+    "previous_session": "2025-09-22",
+    "expiry": "2025-09-30",
+    "overlap": 0.0,
+    "strikes_before": 41,
+    "factor_estimate": 2.0,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20250923_F_0000.csv.zip"
+   }
+  ],
+  "PNB": [
+   {
+    "day": "2025-06-20",
+    "previous_session": "2025-06-19",
+    "expiry": "2025-06-26",
+    "overlap": 0.0,
+    "strikes_before": 44,
+    "factor_estimate": 1.0291,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20250620_F_0000.csv.zip"
+   }
+  ],
+  "POLYCAB": [
+   {
+    "day": "2024-03-02",
+    "previous_session": "2024-03-01",
+    "expiry": "28-Mar-2024",
+    "overlap": 0.4925,
+    "strikes_before": 67,
+    "factor_estimate": 0.9691,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2024/MAR/fo02MAR2024bhav.csv.zip"
+   }
+  ],
+  "POWERGRID": [
+   {
+    "day": "2021-07-29",
+    "previous_session": "2021-07-28",
+    "expiry": "29-Jul-2021",
+    "overlap": 0.1695,
+    "strikes_before": 59,
+    "factor_estimate": 1.3333,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2021/JUL/fo29JUL2021bhav.csv.zip"
+   },
+   {
+    "day": "2023-08-08",
+    "previous_session": "2023-08-07",
+    "expiry": "31-Aug-2023",
+    "overlap": 0.0,
+    "strikes_before": 43,
+    "factor_estimate": 1.0194,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/AUG/fo08AUG2023bhav.csv.zip"
+   },
+   {
+    "day": "2023-09-12",
+    "previous_session": "2023-09-11",
+    "expiry": "28-Sep-2023",
+    "overlap": 0.0506,
+    "strikes_before": 79,
+    "factor_estimate": 1.3206,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/SEP/fo12SEP2023bhav.csv.zip"
+   }
+  ],
+  "PVR": [
+   {
+    "day": "2020-07-09",
+    "previous_session": "2020-07-08",
+    "expiry": "30-Jul-2020",
+    "overlap": 0.0,
+    "strikes_before": 55,
+    "factor_estimate": 1.0184,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2020/JUL/fo09JUL2020bhav.csv.zip"
+   }
+  ],
+  "RECLTD": [
+   {
+    "day": "2019-03-11",
+    "previous_session": "2019-03-08",
+    "expiry": "28-Mar-2019",
+    "overlap": 0.0,
+    "strikes_before": 38,
+    "factor_estimate": 1.0998,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2019/MAR/fo11MAR2019bhav.csv.zip"
+   },
+   {
+    "day": "2020-02-11",
+    "previous_session": "2020-02-10",
+    "expiry": "26-Mar-2020",
+    "overlap": 0.0,
+    "strikes_before": 38,
+    "factor_estimate": 1.0845,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2020/FEB/fo11FEB2020bhav.csv.zip"
+   },
+   {
+    "day": "2020-11-13",
+    "previous_session": "2020-11-12",
+    "expiry": "26-Nov-2020",
+    "overlap": 0.0,
+    "strikes_before": 29,
+    "factor_estimate": 1.0606,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2020/NOV/fo13NOV2020bhav.csv.zip"
+   },
+   {
+    "day": "2022-08-17",
+    "previous_session": "2022-08-16",
+    "expiry": "29-Sep-2022",
+    "overlap": 0.1566,
+    "strikes_before": 83,
+    "factor_estimate": 1.3333,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2022/AUG/fo17AUG2022bhav.csv.zip"
+   },
+   {
+    "day": "2023-02-09",
+    "previous_session": "2023-02-08",
+    "expiry": "23-Feb-2023",
+    "overlap": 0.0,
+    "strikes_before": 58,
+    "factor_estimate": 1.029,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/FEB/fo09FEB2023bhav.csv.zip"
+   },
+   {
+    "day": "2023-07-14",
+    "previous_session": "2023-07-13",
+    "expiry": "27-Jul-2023",
+    "overlap": 0.0,
+    "strikes_before": 97,
+    "factor_estimate": 1.0294,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/JUL/fo14JUL2023bhav.csv.zip"
+   }
+  ],
+  "RELIANCE": [
+   {
+    "day": "2020-05-13",
+    "previous_session": "2020-05-12",
+    "expiry": "28-May-2020",
+    "overlap": 0.0,
+    "strikes_before": 56,
+    "factor_estimate": 1.0095,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2020/MAY/fo13MAY2020bhav.csv.zip"
+   },
+   {
+    "day": "2023-07-20",
+    "previous_session": "2023-07-19",
+    "expiry": "27-Jul-2023",
+    "overlap": 0.1833,
+    "strikes_before": 60,
+    "factor_estimate": 1.0194,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/JUL/fo20JUL2023bhav.csv.zip"
+   },
+   {
+    "day": "2024-10-28",
+    "previous_session": "2024-10-25",
+    "expiry": "2024-11-28",
+    "overlap": 0.0,
+    "strikes_before": 55,
+    "factor_estimate": 2.014,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20241028_F_0000.csv.zip"
+   }
+  ],
+  "SAIL": [
+   {
+    "day": "2026-04-02",
+    "previous_session": "2026-04-01",
+    "expiry": "2026-04-28",
+    "overlap": 0.4478,
+    "strikes_before": 67,
+    "factor_estimate": 0.9744,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20260402_F_0000.csv.zip"
+   }
+  ],
+  "SHRIRAMFIN": [
+   {
+    "day": "2025-01-10",
+    "previous_session": "2025-01-09",
+    "expiry": "2025-01-30",
+    "overlap": 0.0,
+    "strikes_before": 24,
+    "factor_estimate": 5.2119,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20250110_F_0000.csv.zip"
+   }
+  ],
+  "SIEMENS": [
+   {
+    "day": "2025-04-07",
+    "previous_session": "2025-04-04",
+    "expiry": "2025-04-24",
+    "overlap": 0.0,
+    "strikes_before": 28,
+    "factor_estimate": 1.9057,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20250407_F_0000.csv.zip"
+   }
+  ],
+  "SRF": [
+   {
+    "day": "2021-10-13",
+    "previous_session": "2021-10-12",
+    "expiry": "28-Oct-2021",
+    "overlap": 0.0,
+    "strikes_before": 92,
+    "factor_estimate": 4.4159,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2021/OCT/fo13OCT2021bhav.csv.zip"
+   }
+  ],
+  "SRTRANSFIN": [
+   {
+    "day": "2020-07-09",
+    "previous_session": "2020-07-08",
+    "expiry": "30-Jul-2020",
+    "overlap": 0.0294,
+    "strikes_before": 34,
+    "factor_estimate": 1.0263,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2020/JUL/fo09JUL2020bhav.csv.zip"
+   }
+  ],
+  "STAR": [
+   {
+    "day": "2018-04-06",
+    "previous_session": "2018-04-05",
+    "expiry": "26-Apr-2018",
+    "overlap": 0.4516,
+    "strikes_before": 31,
+    "factor_estimate": 1.194,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2018/APR/fo06APR2018bhav.csv.zip"
+   }
+  ],
+  "TATACHEM": [
+   {
+    "day": "2020-03-04",
+    "previous_session": "2020-03-03",
+    "expiry": "26-Mar-2020",
+    "overlap": 0.0,
+    "strikes_before": 41,
+    "factor_estimate": 2.0938,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2020/MAR/fo04MAR2020bhav.csv.zip"
+   }
+  ],
+  "TATACONSUM": [
+   {
+    "day": "2024-07-26",
+    "previous_session": "2024-07-25",
+    "expiry": "2024-08-29",
+    "overlap": 0.0,
+    "strikes_before": 45,
+    "factor_estimate": 1.0124,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20240726_F_0000.csv.zip"
+   }
+  ],
+  "TATAMOTORS": [
+   {
+    "day": "2025-10-14",
+    "previous_session": "2025-10-13",
+    "expiry": "2025-10-28",
+    "overlap": 0.0,
+    "strikes_before": 27,
+    "factor_estimate": 1.75,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20251014_F_0000.csv.zip"
+   }
+  ],
+  "TATASTEEL": [
+   {
+    "day": "2018-01-31",
+    "previous_session": "2018-01-30",
+    "expiry": "22-Feb-2018",
+    "overlap": 0.0,
+    "strikes_before": 36,
+    "factor_estimate": 1.0611,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2018/JAN/fo31JAN2018bhav.csv.zip"
+   },
+   {
+    "day": "2022-07-28",
+    "previous_session": "2022-07-27",
+    "expiry": "28-Jul-2022",
+    "overlap": 0.0,
+    "strikes_before": 54,
+    "factor_estimate": 10.0,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2022/JUL/fo28JUL2022bhav.csv.zip"
+   },
+   {
+    "day": "2023-06-22",
+    "previous_session": "2023-06-21",
+    "expiry": "29-Jun-2023",
+    "overlap": 0.0,
+    "strikes_before": 45,
+    "factor_estimate": 1.0342,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/JUN/fo22JUN2023bhav.csv.zip"
+   },
+   {
+    "day": "2024-06-21",
+    "previous_session": "2024-06-20",
+    "expiry": "27-Jun-2024",
+    "overlap": 0.0,
+    "strikes_before": 75,
+    "factor_estimate": 1.0224,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2024/JUN/fo21JUN2024bhav.csv.zip"
+   },
+   {
+    "day": "2025-06-06",
+    "previous_session": "2025-06-05",
+    "expiry": "2025-06-26",
+    "overlap": 0.0,
+    "strikes_before": 28,
+    "factor_estimate": 1.0244,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20250606_F_0000.csv.zip"
+   }
+  ],
+  "TCS": [
+   {
+    "day": "2018-05-31",
+    "previous_session": "2018-05-30",
+    "expiry": "31-May-2018",
+    "overlap": 0.0,
+    "strikes_before": 41,
+    "factor_estimate": 2.0,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2018/MAY/fo31MAY2018bhav.csv.zip"
+   },
+   {
+    "day": "2023-01-16",
+    "previous_session": "2023-01-13",
+    "expiry": "25-Jan-2023",
+    "overlap": 0.0,
+    "strikes_before": 95,
+    "factor_estimate": 1.0233,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/JAN/fo16JAN2023bhav.csv.zip"
+   }
+  ],
+  "TECHM": [
+   {
+    "day": "2023-07-21",
+    "previous_session": "2023-07-20",
+    "expiry": "27-Jul-2023",
+    "overlap": 0.0,
+    "strikes_before": 60,
+    "factor_estimate": 1.0293,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/JUL/fo21JUL2023bhav.csv.zip"
+   },
+   {
+    "day": "2024-07-19",
+    "previous_session": "2024-07-18",
+    "expiry": "2024-07-25",
+    "overlap": 0.0,
+    "strikes_before": 42,
+    "factor_estimate": 1.02,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20240719_F_0000.csv.zip"
+   },
+   {
+    "day": "2025-07-04",
+    "previous_session": "2025-07-03",
+    "expiry": "2025-07-31",
+    "overlap": 0.0,
+    "strikes_before": 27,
+    "factor_estimate": 1.0186,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20250704_F_0000.csv.zip"
+   },
+   {
+    "day": "2026-07-03",
+    "previous_session": "2026-07-02",
+    "expiry": "2026-07-28",
+    "overlap": 0.0,
+    "strikes_before": 33,
+    "factor_estimate": 1.0253,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20260703_F_0000.csv.zip"
+   }
+  ],
+  "TORNTPHARM": [
+   {
+    "day": "2022-07-08",
+    "previous_session": "2022-07-07",
+    "expiry": "28-Jul-2022",
+    "overlap": 0.0476,
+    "strikes_before": 42,
+    "factor_estimate": 2.0,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2022/JUL/fo08JUL2022bhav.csv.zip"
+   }
+  ],
+  "TORNTPOWER": [
+   {
+    "day": "2023-02-22",
+    "previous_session": "2023-02-21",
+    "expiry": "23-Feb-2023",
+    "overlap": 0.0,
+    "strikes_before": 53,
+    "factor_estimate": 1.0419,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/FEB/fo22FEB2023bhav.csv.zip"
+   }
+  ],
+  "TRENT": [
+   {
+    "day": "2026-06-04",
+    "previous_session": "2026-06-03",
+    "expiry": "2026-06-30",
+    "overlap": 0.0,
+    "strikes_before": 23,
+    "factor_estimate": 1.5,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20260604_F_0000.csv.zip"
+   }
+  ],
+  "ULTRACEMCO": [
+   {
+    "day": "2026-07-30",
+    "previous_session": "2026-07-29",
+    "expiry": "2026-08-25",
+    "overlap": 0.0,
+    "strikes_before": 38,
+    "factor_estimate": 1.0164,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20260730_F_0000.csv.zip"
+   }
+  ],
+  "UNIONBANK": [
+   {
+    "day": "2025-07-25",
+    "previous_session": "2025-07-24",
+    "expiry": "2025-08-28",
+    "overlap": 0.0,
+    "strikes_before": 22,
+    "factor_estimate": 1.033,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20250725_F_0000.csv.zip"
+   }
+  ],
+  "UPL": [
+   {
+    "day": "2019-07-02",
+    "previous_session": "2019-07-01",
+    "expiry": "25-Jul-2019",
+    "overlap": 0.05,
+    "strikes_before": 40,
+    "factor_estimate": 1.5,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2019/JUL/fo02JUL2019bhav.csv.zip"
+   },
+   {
+    "day": "2024-11-26",
+    "previous_session": "2024-11-25",
+    "expiry": "2024-11-28",
+    "overlap": 0.0,
+    "strikes_before": 27,
+    "factor_estimate": 1.0424,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20241126_F_0000.csv.zip"
+   }
+  ],
+  "VEDL": [
+   {
+    "day": "2018-11-06",
+    "previous_session": "2018-11-05",
+    "expiry": "29-Nov-2018",
+    "overlap": 0.0,
+    "strikes_before": 35,
+    "factor_estimate": 1.078,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2018/NOV/fo06NOV2018bhav.csv.zip"
+   },
+   {
+    "day": "2020-10-28",
+    "previous_session": "2020-10-27",
+    "expiry": "29-Oct-2020",
+    "overlap": 0.0,
+    "strikes_before": 41,
+    "factor_estimate": 1.088,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2020/OCT/fo28OCT2020bhav.csv.zip"
+   },
+   {
+    "day": "2021-09-08",
+    "previous_session": "2021-09-07",
+    "expiry": "30-Sep-2021",
+    "overlap": 0.0,
+    "strikes_before": 43,
+    "factor_estimate": 1.0694,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2021/SEP/fo08SEP2021bhav.csv.zip"
+   },
+   {
+    "day": "2022-05-06",
+    "previous_session": "2022-05-05",
+    "expiry": "26-May-2022",
+    "overlap": 0.0,
+    "strikes_before": 55,
+    "factor_estimate": 1.0931,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2022/MAY/fo06MAY2022bhav.csv.zip"
+   },
+   {
+    "day": "2022-07-26",
+    "previous_session": "2022-07-25",
+    "expiry": "28-Jul-2022",
+    "overlap": 0.0,
+    "strikes_before": 77,
+    "factor_estimate": 1.0695,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2022/JUL/fo26JUL2022bhav.csv.zip"
+   },
+   {
+    "day": "2022-11-29",
+    "previous_session": "2022-11-28",
+    "expiry": "29-Dec-2022",
+    "overlap": 0.0,
+    "strikes_before": 46,
+    "factor_estimate": 1.0729,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2022/NOV/fo29NOV2022bhav.csv.zip"
+   },
+   {
+    "day": "2023-04-06",
+    "previous_session": "2023-04-05",
+    "expiry": "27-Apr-2023",
+    "overlap": 0.0,
+    "strikes_before": 53,
+    "factor_estimate": 1.0727,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/APR/fo06APR2023bhav.csv.zip"
+   },
+   {
+    "day": "2023-05-30",
+    "previous_session": "2023-05-29",
+    "expiry": "29-Jun-2023",
+    "overlap": 0.0,
+    "strikes_before": 46,
+    "factor_estimate": 1.0729,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/MAY/fo30MAY2023bhav.csv.zip"
+   },
+   {
+    "day": "2023-12-27",
+    "previous_session": "2023-12-26",
+    "expiry": "28-Dec-2023",
+    "overlap": 0.0,
+    "strikes_before": 53,
+    "factor_estimate": 1.0491,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2023/DEC/fo27DEC2023bhav.csv.zip"
+   },
+   {
+    "day": "2024-05-24",
+    "previous_session": "2024-05-23",
+    "expiry": "30-May-2024",
+    "overlap": 0.0,
+    "strikes_before": 54,
+    "factor_estimate": 1.0288,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2024/MAY/fo24MAY2024bhav.csv.zip"
+   },
+   {
+    "day": "2025-08-26",
+    "previous_session": "2025-08-25",
+    "expiry": "2025-08-28",
+    "overlap": 0.0,
+    "strikes_before": 17,
+    "factor_estimate": 1.0377,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20250826_F_0000.csv.zip"
+   },
+   {
+    "day": "2026-04-30",
+    "previous_session": "2026-04-29",
+    "expiry": "2026-05-26",
+    "overlap": 0.0,
+    "strikes_before": 30,
+    "factor_estimate": 2.5345,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20260430_F_0000.csv.zip"
+   }
+  ],
+  "WIPRO": [
+   {
+    "day": "2019-03-06",
+    "previous_session": "2019-03-05",
+    "expiry": "28-Mar-2019",
+    "overlap": 0.1818,
+    "strikes_before": 44,
+    "factor_estimate": 1.3333,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2019/MAR/fo06MAR2019bhav.csv.zip"
+   },
+   {
+    "day": "2024-12-03",
+    "previous_session": "2024-12-02",
+    "expiry": "2024-12-26",
+    "overlap": 0.0,
+    "strikes_before": 36,
+    "factor_estimate": 2.0,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20241203_F_0000.csv.zip"
+   },
+   {
+    "day": "2025-01-28",
+    "previous_session": "2025-01-27",
+    "expiry": "2025-01-30",
+    "overlap": 0.0,
+    "strikes_before": 48,
+    "factor_estimate": 1.0205,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20250128_F_0000.csv.zip"
+   },
+   {
+    "day": "2026-01-27",
+    "previous_session": "2026-01-23",
+    "expiry": "2026-02-24",
+    "overlap": 0.0,
+    "strikes_before": 41,
+    "factor_estimate": 1.0241,
+    "source": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20260127_F_0000.csv.zip"
+   }
+  ],
+  "ZYDUSLIFE": [
+   {
+    "day": "2024-03-02",
+    "previous_session": "2024-03-01",
+    "expiry": "28-Mar-2024",
+    "overlap": 0.4306,
+    "strikes_before": 72,
+    "factor_estimate": 0.8665,
+    "source": "https://nsearchives.nseindia.com/content/historical/DERIVATIVES/2024/MAR/fo02MAR2024bhav.csv.zip"
+   }
+  ]
+ },
+ "spans": {
+  "360ONE": [
+   [
+    "2025-06-27",
+    "2026-11-13"
+   ]
+  ],
+  "AARTIIND": [
+   [
+    "2021-01-01",
+    "2025-07-31"
+   ]
+  ],
+  "ABB": [
+   [
+    "2022-01-28",
+    "2026-11-13"
+   ]
+  ],
+  "ABBOTINDIA": [
+   [
+    "2021-10-01",
+    "2025-02-27"
+   ]
+  ],
+  "ABCAPITAL": [
+   [
+    "2021-12-31",
+    "2026-11-13"
+   ]
+  ],
+  "ABFRL": [
+   [
+    "2021-06-25",
+    "2025-08-28"
+   ]
+  ],
+  "ACC": [
+   [
+    "2018-01-01",
+    "2025-07-31"
+   ]
+  ],
+  "ADANIENSOL": [
+   [
+    "2024-11-29",
+    "2026-11-13"
+   ]
+  ],
+  "ADANIENT": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "ADANIGREEN": [
+   [
+    "2024-11-29",
+    "2026-11-13"
+   ]
+  ],
+  "ADANIPORTS": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "ADANIPOWER": [
+   [
+    "2018-01-01",
+    "2020-06-25"
+   ],
+   [
+    "2026-04-01",
+    "2026-11-13"
+   ]
+  ],
+  "AJANTPHARM": [
+   [
+    "2018-01-01",
+    "2019-06-27"
+   ]
+  ],
+  "ALBK": [
+   [
+    "2018-01-01",
+    "2019-06-27"
+   ]
+  ],
+  "ALKEM": [
+   [
+    "2021-02-26",
+    "2026-11-13"
+   ]
+  ],
+  "AMARAJABAT": [
+   [
+    "2018-01-01",
+    "2022-12-29"
+   ]
+  ],
+  "AMBER": [
+   [
+    "2025-06-27",
+    "2026-11-13"
+   ]
+  ],
+  "AMBUJACEM": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "ANANDRATHI": [
+   [
+    "2026-09-30",
+    "2026-11-13"
+   ]
+  ],
+  "ANDHRABANK": [
+   [
+    "2018-01-01",
+    "2018-09-27"
+   ]
+  ],
+  "ANGELONE": [
+   [
+    "2024-11-29",
+    "2026-11-13"
+   ]
+  ],
+  "APLAPOLLO": [
+   [
+    "2024-11-29",
+    "2026-11-13"
+   ]
+  ],
+  "APLLTD": [
+   [
+    "2021-02-26",
+    "2022-06-30"
+   ]
+  ],
+  "APOLLOHOSP": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "APOLLOTYRE": [
+   [
+    "2018-01-01",
+    "2025-05-29"
+   ]
+  ],
+  "ARVIND": [
+   [
+    "2018-01-01",
+    "2019-09-26"
+   ]
+  ],
+  "ASHOKLEY": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "ASIANPAINT": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "ASTRAL": [
+   [
+    "2021-07-30",
+    "2026-11-13"
+   ]
+  ],
+  "ATGL": [
+   [
+    "2024-11-29",
+    "2025-08-28"
+   ]
+  ],
+  "ATHERENERG": [
+   [
+    "2026-08-26",
+    "2026-11-13"
+   ]
+  ],
+  "ATUL": [
+   [
+    "2021-10-29",
+    "2025-02-27"
+   ]
+  ],
+  "AUBANK": [
+   [
+    "2021-02-26",
+    "2026-11-13"
+   ]
+  ],
+  "AUROPHARMA": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "AXISBANK": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "BAJAJ-AUTO": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "BAJAJFINSV": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "BAJAJHLDNG": [
+   [
+    "2025-12-31",
+    "2026-10-27"
+   ]
+  ],
+  "BAJFINANCE": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "BALKRISIND": [
+   [
+    "2018-01-01",
+    "2025-07-31"
+   ]
+  ],
+  "BALRAMCHIN": [
+   [
+    "2018-01-01",
+    "2018-09-27"
+   ],
+   [
+    "2021-12-31",
+    "2024-10-31"
+   ]
+  ],
+  "BANDHANBNK": [
+   [
+    "2020-02-28",
+    "2026-11-13"
+   ]
+  ],
+  "BANKBARODA": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "BANKINDIA": [
+   [
+    "2018-01-01",
+    "2019-11-28"
+   ],
+   [
+    "2024-11-29",
+    "2026-11-13"
+   ]
+  ],
+  "BATAINDIA": [
+   [
+    "2018-01-01",
+    "2025-02-27"
+   ]
+  ],
+  "BDL": [
+   [
+    "2025-05-30",
+    "2026-11-13"
+   ]
+  ],
+  "BEL": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "BEML": [
+   [
+    "2018-01-01",
+    "2019-06-27"
+   ]
+  ],
+  "BERGEPAINT": [
+   [
+    "2018-01-01",
+    "2025-04-24"
+   ]
+  ],
+  "BHARATFIN": [
+   [
+    "2018-01-01",
+    "2019-07-02"
+   ]
+  ],
+  "BHARATFORG": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "BHARTIARTL": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "BHEL": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "BIOCON": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "BLUESTARCO": [
+   [
+    "2025-05-30",
+    "2026-11-13"
+   ]
+  ],
+  "BOSCHLTD": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "BPCL": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "BRITANNIA": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "BSE": [
+   [
+    "2024-11-29",
+    "2026-11-13"
+   ]
+  ],
+  "BSOFT": [
+   [
+    "2019-02-26",
+    "2019-09-26"
+   ],
+   [
+    "2021-10-29",
+    "2025-07-31"
+   ]
+  ],
+  "CADILAHC": [
+   [
+    "2018-01-01",
+    "2022-03-04"
+   ]
+  ],
+  "CAMS": [
+   [
+    "2024-11-29",
+    "2026-11-13"
+   ]
+  ],
+  "CANBK": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "CANFINHOME": [
+   [
+    "2018-01-01",
+    "2019-06-27"
+   ],
+   [
+    "2021-08-27",
+    "2025-02-27"
+   ]
+  ],
+  "CAPF": [
+   [
+    "2018-01-01",
+    "2018-12-27"
+   ]
+  ],
+  "CASTROLIND": [
+   [
+    "2018-01-01",
+    "2020-01-30"
+   ]
+  ],
+  "CDSL": [
+   [
+    "2024-11-29",
+    "2026-11-13"
+   ]
+  ],
+  "CEATLTD": [
+   [
+    "2018-01-01",
+    "2019-06-27"
+   ]
+  ],
+  "CENTURYTEX": [
+   [
+    "2018-01-01",
+    "2020-08-27"
+   ]
+  ],
+  "CESC": [
+   [
+    "2018-01-01",
+    "2020-05-28"
+   ],
+   [
+    "2024-11-29",
+    "2025-08-28"
+   ]
+  ],
+  "CGPOWER": [
+   [
+    "2018-01-01",
+    "2019-06-27"
+   ],
+   [
+    "2024-11-29",
+    "2026-11-13"
+   ]
+  ],
+  "CHAMBLFERT": [
+   [
+    "2021-10-29",
+    "2025-07-31"
+   ]
+  ],
+  "CHENNPETRO": [
+   [
+    "2018-01-01",
+    "2019-06-27"
+   ]
+  ],
+  "CHOLAFIN": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "CIPLA": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "COALINDIA": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "COCHINSHIP": [
+   [
+    "2026-04-01",
+    "2026-11-13"
+   ]
+  ],
+  "COFORGE": [
+   [
+    "2020-08-20",
+    "2026-11-13"
+   ]
+  ],
+  "COLPAL": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "CONCOR": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "COROMANDEL": [
+   [
+    "2021-06-25",
+    "2025-02-27"
+   ],
+   [
+    "2026-10-28",
+    "2026-11-13"
+   ]
+  ],
+  "CROMPTON": [
+   [
+    "2021-10-01",
+    "2026-11-13"
+   ]
+  ],
+  "CUB": [
+   [
+    "2021-02-26",
+    "2025-02-27"
+   ],
+   [
+    "2026-10-28",
+    "2026-11-13"
+   ]
+  ],
+  "CUMMINSIND": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "CYIENT": [
+   [
+    "2024-11-29",
+    "2025-12-30"
+   ]
+  ],
+  "DABUR": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "DALBHARAT": [
+   [
+    "2021-10-01",
+    "2026-08-25"
+   ]
+  ],
+  "DALMIABHA": [
+   [
+    "2018-01-01",
+    "2018-11-28"
+   ]
+  ],
+  "DATAPATTNS": [
+   [
+    "2026-10-28",
+    "2026-11-13"
+   ]
+  ],
+  "DCBBANK": [
+   [
+    "2018-01-01",
+    "2019-06-27"
+   ]
+  ],
+  "DEEPAKNTR": [
+   [
+    "2021-02-26",
+    "2025-05-29"
+   ]
+  ],
+  "DELHIVERY": [
+   [
+    "2024-11-29",
+    "2026-11-13"
+   ]
+  ],
+  "DELTACORP": [
+   [
+    "2021-10-01",
+    "2024-02-29"
+   ]
+  ],
+  "DHFL": [
+   [
+    "2018-01-01",
+    "2019-09-26"
+   ]
+  ],
+  "DISHTV": [
+   [
+    "2018-01-01",
+    "2020-01-30"
+   ]
+  ],
+  "DIVISLAB": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "DIXON": [
+   [
+    "2021-08-27",
+    "2026-11-13"
+   ]
+  ],
+  "DLF": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "DMART": [
+   [
+    "2024-11-29",
+    "2026-11-13"
+   ]
+  ],
+  "DRREDDY": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "EICHERMOT": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "ENGINERSIN": [
+   [
+    "2018-01-01",
+    "2019-09-26"
+   ]
+  ],
+  "ENRIN": [
+   [
+    "2026-09-30",
+    "2026-11-13"
+   ]
+  ],
+  "EQUITAS": [
+   [
+    "2018-01-01",
+    "2020-08-27"
+   ]
+  ],
+  "ESCORTS": [
+   [
+    "2018-01-01",
+    "2025-05-29"
+   ]
+  ],
+  "ETERNAL": [
+   [
+    "2025-04-09",
+    "2026-11-13"
+   ]
+  ],
+  "EXIDEIND": [
+   [
+    "2018-01-01",
+    "2026-07-28"
+   ]
+  ],
+  "FEDERALBNK": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "FORCEMOT": [
+   [
+    "2026-04-01",
+    "2026-11-13"
+   ]
+  ],
+  "FORTIS": [
+   [
+    "2018-01-01",
+    "2018-03-28"
+   ],
+   [
+    "2025-05-30",
+    "2026-11-13"
+   ]
+  ],
+  "FSL": [
+   [
+    "2021-10-29",
+    "2023-03-29"
+   ]
+  ],
+  "GAIL": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "GLENMARK": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "GMRAIRPORT": [
+   [
+    "2024-12-11",
+    "2026-11-13"
+   ]
+  ],
+  "GMRINFRA": [
+   [
+    "2018-01-01",
+    "2024-12-10"
+   ]
+  ],
+  "GNFC": [
+   [
+    "2021-12-31",
+    "2025-02-27"
+   ]
+  ],
+  "GODFRYPHLP": [
+   [
+    "2018-01-01",
+    "2019-06-27"
+   ],
+   [
+    "2026-04-01",
+    "2026-11-13"
+   ]
+  ],
+  "GODREJCP": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "GODREJIND": [
+   [
+    "2018-01-01",
+    "2019-06-27"
+   ]
+  ],
+  "GODREJPROP": [
+   [
+    "2020-03-27",
+    "2026-11-13"
+   ]
+  ],
+  "GRANULES": [
+   [
+    "2018-01-01",
+    "2018-11-29"
+   ],
+   [
+    "2021-02-26",
+    "2025-08-28"
+   ]
+  ],
+  "GRASIM": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "GSFC": [
+   [
+    "2018-01-01",
+    "2019-06-27"
+   ]
+  ],
+  "GSPL": [
+   [
+    "2021-10-29",
+    "2022-11-24"
+   ]
+  ],
+  "GUJGASLTD": [
+   [
+    "2021-02-26",
+    "2025-02-27"
+   ]
+  ],
+  "GVT&D": [
+   [
+    "2026-05-27",
+    "2026-11-13"
+   ]
+  ],
+  "HAL": [
+   [
+    "2021-08-27",
+    "2026-11-13"
+   ]
+  ],
+  "HAVELLS": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "HCC": [
+   [
+    "2018-01-01",
+    "2018-11-29"
+   ]
+  ],
+  "HCLTECH": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "HDFC": [
+   [
+    "2018-01-01",
+    "2023-07-12"
+   ]
+  ],
+  "HDFCAMC": [
+   [
+    "2021-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "HDFCBANK": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "HDFCLIFE": [
+   [
+    "2020-02-28",
+    "2026-11-13"
+   ]
+  ],
+  "HDIL": [
+   [
+    "2018-01-01",
+    "2018-04-26"
+   ]
+  ],
+  "HEROMOTOCO": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "HEXAWARE": [
+   [
+    "2018-01-01",
+    "2019-12-26"
+   ]
+  ],
+  "HFCL": [
+   [
+    "2024-11-29",
+    "2025-12-30"
+   ]
+  ],
+  "HINDALCO": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "HINDCOPPER": [
+   [
+    "2021-12-31",
+    "2025-07-31"
+   ]
+  ],
+  "HINDPETRO": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "HINDUNILVR": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "HINDZINC": [
+   [
+    "2018-01-01",
+    "2019-09-26"
+   ],
+   [
+    "2025-03-28",
+    "2026-11-13"
+   ]
+  ],
+  "HONAUT": [
+   [
+    "2021-12-31",
+    "2023-04-27"
+   ]
+  ],
+  "HUDCO": [
+   [
+    "2024-11-29",
+    "2026-04-28"
+   ]
+  ],
+  "HYUNDAI": [
+   [
+    "2026-04-01",
+    "2026-11-13"
+   ]
+  ],
+  "IBULHSGFIN": [
+   [
+    "2018-01-01",
+    "2023-12-28"
+   ]
+  ],
+  "ICICIBANK": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "ICICIGI": [
+   [
+    "2020-10-30",
+    "2026-11-13"
+   ]
+  ],
+  "ICICILIFE": [
+   [
+    "2026-10-23",
+    "2026-11-13"
+   ]
+  ],
+  "ICICIPRULI": [
+   [
+    "2018-01-01",
+    "2026-10-22"
+   ]
+  ],
+  "ICIL": [
+   [
+    "2018-01-01",
+    "2018-01-25"
+   ]
+  ],
+  "IDBI": [
+   [
+    "2018-01-01",
+    "2019-09-26"
+   ]
+  ],
+  "IDEA": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "IDFC": [
+   [
+    "2018-01-01",
+    "2019-06-27"
+   ],
+   [
+    "2021-12-31",
+    "2024-10-09"
+   ]
+  ],
+  "IDFCBANK": [
+   [
+    "2018-01-01",
+    "2019-01-15"
+   ]
+  ],
+  "IDFCFIRSTB": [
+   [
+    "2019-01-16",
+    "2026-11-13"
+   ]
+  ],
+  "IEX": [
+   [
+    "2021-08-27",
+    "2026-11-13"
+   ]
+  ],
+  "IFCI": [
+   [
+    "2018-01-01",
+    "2019-06-27"
+   ]
+  ],
+  "IGL": [
+   [
+    "2018-01-01",
+    "2025-11-25"
+   ]
+  ],
+  "IIFL": [
+   [
+    "2025-02-28",
+    "2026-01-27"
+   ]
+  ],
+  "INDHOTEL": [
+   [
+    "2021-06-25",
+    "2026-11-13"
+   ]
+  ],
+  "INDIACEM": [
+   [
+    "2018-01-01",
+    "2019-06-27"
+   ],
+   [
+    "2021-10-01",
+    "2024-08-29"
+   ]
+  ],
+  "INDIAMART": [
+   [
+    "2021-08-27",
+    "2025-02-27"
+   ]
+  ],
+  "INDIANB": [
+   [
+    "2018-01-01",
+    "2019-06-27"
+   ],
+   [
+    "2024-11-29",
+    "2026-11-13"
+   ]
+  ],
+  "INDIGO": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "INDUSINDBK": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "INDUSTOWER": [
+   [
+    "2020-12-18",
+    "2026-11-13"
+   ]
+  ],
+  "INFIBEAM": [
+   [
+    "2018-01-01",
+    "2019-06-27"
+   ]
+  ],
+  "INFRATEL": [
+   [
+    "2018-01-01",
+    "2020-12-17"
+   ]
+  ],
+  "INFY": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "INOXWIND": [
+   [
+    "2025-03-28",
+    "2026-11-13"
+   ]
+  ],
+  "INTELLECT": [
+   [
+    "2022-01-28",
+    "2023-07-27"
+   ]
+  ],
+  "IOC": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "IPCALAB": [
+   [
+    "2021-08-27",
+    "2025-02-27"
+   ]
+  ],
+  "IRB": [
+   [
+    "2018-01-01",
+    "2019-06-27"
+   ],
+   [
+    "2024-11-29",
+    "2025-08-28"
+   ]
+  ],
+  "IRCTC": [
+   [
+    "2021-02-26",
+    "2026-02-24"
+   ]
+  ],
+  "IREDA": [
+   [
+    "2025-02-28",
+    "2026-11-13"
+   ]
+  ],
+  "IRFC": [
+   [
+    "2024-11-29",
+    "2026-11-13"
+   ]
+  ],
+  "ITC": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "JETAIRWAYS": [
+   [
+    "2018-01-01",
+    "2019-06-27"
+   ]
+  ],
+  "JINDALSTEL": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "JIOFIN": [
+   [
+    "2024-11-29",
+    "2026-11-13"
+   ]
+  ],
+  "JISLJALEQS": [
+   [
+    "2018-01-01",
+    "2019-06-27"
+   ]
+  ],
+  "JKCEMENT": [
+   [
+    "2021-10-01",
+    "2025-03-27"
+   ]
+  ],
+  "JPASSOCIAT": [
+   [
+    "2018-01-01",
+    "2019-03-28"
+   ]
+  ],
+  "JSL": [
+   [
+    "2024-11-29",
+    "2025-08-28"
+   ]
+  ],
+  "JSWENERGY": [
+   [
+    "2018-01-01",
+    "2018-01-25"
+   ],
+   [
+    "2024-11-29",
+    "2026-11-13"
+   ]
+  ],
+  "JSWSTEEL": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "JUBLFOOD": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "JUSTDIAL": [
+   [
+    "2018-01-01",
+    "2020-07-30"
+   ]
+  ],
+  "KAJARIACER": [
+   [
+    "2018-01-01",
+    "2019-09-26"
+   ]
+  ],
+  "KALYANKJIL": [
+   [
+    "2024-11-29",
+    "2026-11-13"
+   ]
+  ],
+  "KARURVYSYA": [
+   [
+    "2026-10-28",
+    "2026-11-13"
+   ]
+  ],
+  "KAYNES": [
+   [
+    "2025-05-30",
+    "2026-11-13"
+   ]
+  ],
+  "KEI": [
+   [
+    "2024-11-29",
+    "2026-11-13"
+   ]
+  ],
+  "KFINTECH": [
+   [
+    "2025-06-27",
+    "2026-11-13"
+   ]
+  ],
+  "KOTAKBANK": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "KPIT": [
+   [
+    "2018-01-01",
+    "2019-02-25"
+   ]
+  ],
+  "KPITTECH": [
+   [
+    "2024-11-29",
+    "2026-11-13"
+   ]
+  ],
+  "KSCL": [
+   [
+    "2018-01-01",
+    "2019-06-27"
+   ]
+  ],
+  "KTKBANK": [
+   [
+    "2018-01-01",
+    "2019-06-27"
+   ]
+  ],
+  "L&TFH": [
+   [
+    "2018-01-01",
+    "2024-04-22"
+   ]
+  ],
+  "LALPATHLAB": [
+   [
+    "2021-01-01",
+    "2025-02-27"
+   ]
+  ],
+  "LAURUSLABS": [
+   [
+    "2021-10-29",
+    "2026-11-13"
+   ]
+  ],
+  "LICHSGFIN": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "LICI": [
+   [
+    "2024-11-29",
+    "2026-11-13"
+   ]
+  ],
+  "LODHA": [
+   [
+    "2024-11-29",
+    "2026-11-13"
+   ]
+  ],
+  "LT": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "LTF": [
+   [
+    "2024-04-23",
+    "2026-11-13"
+   ]
+  ],
+  "LTI": [
+   [
+    "2021-02-26",
+    "2022-12-02"
+   ]
+  ],
+  "LTIM": [
+   [
+    "2022-12-05",
+    "2026-02-26"
+   ]
+  ],
+  "LTM": [
+   [
+    "2026-02-27",
+    "2026-11-13"
+   ]
+  ],
+  "LTTS": [
+   [
+    "2021-02-26",
+    "2025-03-27"
+   ]
+  ],
+  "LUPIN": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "M&M": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "M&MFIN": [
+   [
+    "2018-01-01",
+    "2025-07-31"
+   ]
+  ],
+  "MAHABANK": [
+   [
+    "2026-08-26",
+    "2026-11-13"
+   ]
+  ],
+  "MANAPPURAM": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "MANKIND": [
+   [
+    "2025-05-30",
+    "2026-11-13"
+   ]
+  ],
+  "MARICO": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "MARUTI": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "MAXHEALTH": [
+   [
+    "2024-11-29",
+    "2026-11-13"
+   ]
+  ],
+  "MAZDOCK": [
+   [
+    "2025-05-30",
+    "2026-11-13"
+   ]
+  ],
+  "MCDOWELL-N": [
+   [
+    "2018-01-01",
+    "2024-06-06"
+   ]
+  ],
+  "MCX": [
+   [
+    "2018-01-01",
+    "2019-09-26"
+   ],
+   [
+    "2021-08-27",
+    "2026-11-13"
+   ]
+  ],
+  "METROPOLIS": [
+   [
+    "2021-06-25",
+    "2025-02-27"
+   ]
+  ],
+  "MFSL": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "MGL": [
+   [
+    "2018-01-01",
+    "2025-07-31"
+   ]
+  ],
+  "MINDTREE": [
+   [
+    "2018-01-01",
+    "2022-11-22"
+   ]
+  ],
+  "MOTHERSON": [
+   [
+    "2022-06-09",
+    "2026-11-13"
+   ]
+  ],
+  "MOTHERSUMI": [
+   [
+    "2018-01-01",
+    "2022-06-08"
+   ]
+  ],
+  "MOTILALOFS": [
+   [
+    "2026-04-01",
+    "2026-11-13"
+   ]
+  ],
+  "MPHASIS": [
+   [
+    "2021-02-26",
+    "2026-11-13"
+   ]
+  ],
+  "MRF": [
+   [
+    "2018-01-01",
+    "2025-05-29"
+   ]
+  ],
+  "MRPL": [
+   [
+    "2018-01-01",
+    "2019-06-27"
+   ]
+  ],
+  "MUTHOOTFIN": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "NAM-INDIA": [
+   [
+    "2021-02-26",
+    "2022-08-25"
+   ],
+   [
+    "2026-04-01",
+    "2026-11-13"
+   ]
+  ],
+  "NATIONALUM": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "NAUKRI": [
+   [
+    "2020-02-28",
+    "2026-11-13"
+   ]
+  ],
+  "NAVINFLUOR": [
+   [
+    "2021-02-26",
+    "2025-02-27"
+   ],
+   [
+    "2026-10-28",
+    "2026-11-13"
+   ]
+  ],
+  "NBCC": [
+   [
+    "2018-01-01",
+    "2020-01-30"
+   ],
+   [
+    "2021-12-31",
+    "2022-07-28"
+   ],
+   [
+    "2025-01-31",
+    "2026-11-13"
+   ]
+  ],
+  "NCC": [
+   [
+    "2018-01-01",
+    "2020-07-30"
+   ],
+   [
+    "2024-11-29",
+    "2025-12-30"
+   ]
+  ],
+  "NESTLEIND": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "NHPC": [
+   [
+    "2018-01-01",
+    "2019-06-27"
+   ],
+   [
+    "2024-11-29",
+    "2026-11-13"
+   ]
+  ],
+  "NIITTECH": [
+   [
+    "2018-01-01",
+    "2020-08-19"
+   ]
+  ],
+  "NMDC": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "NTPC": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "NUVAMA": [
+   [
+    "2025-08-01",
+    "2026-07-28"
+   ]
+  ],
+  "NYKAA": [
+   [
+    "2024-11-29",
+    "2026-11-13"
+   ]
+  ],
+  "OBEROIRLTY": [
+   [
+    "2021-10-01",
+    "2026-11-13"
+   ]
+  ],
+  "OFSS": [
+   [
+    "2018-01-01",
+    "2019-09-26"
+   ],
+   [
+    "2021-08-27",
+    "2026-11-13"
+   ]
+  ],
+  "OIL": [
+   [
+    "2018-01-01",
+    "2020-04-30"
+   ],
+   [
+    "2024-11-29",
+    "2026-11-13"
+   ]
+  ],
+  "ONGC": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "ORIENTBANK": [
+   [
+    "2018-01-01",
+    "2019-06-27"
+   ]
+  ],
+  "PAGEIND": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "PATANJALI": [
+   [
+    "2025-02-28",
+    "2026-11-13"
+   ]
+  ],
+  "PAYTM": [
+   [
+    "2024-11-29",
+    "2026-11-13"
+   ]
+  ],
+  "PCJEWELLER": [
+   [
+    "2018-01-01",
+    "2019-06-27"
+   ]
+  ],
+  "PEL": [
+   [
+    "2018-01-01",
+    "2025-07-31"
+   ]
+  ],
+  "PERSISTENT": [
+   [
+    "2021-10-01",
+    "2026-11-13"
+   ]
+  ],
+  "PETRONET": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "PFC": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "PFIZER": [
+   [
+    "2021-02-26",
+    "2022-04-28"
+   ]
+  ],
+  "PGEL": [
+   [
+    "2025-06-27",
+    "2026-11-13"
+   ]
+  ],
+  "PHOENIXLTD": [
+   [
+    "2025-01-31",
+    "2026-11-13"
+   ]
+  ],
+  "PIDILITIND": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "PIIND": [
+   [
+    "2021-02-26",
+    "2026-11-13"
+   ]
+  ],
+  "PNB": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "PNBHOUSING": [
+   [
+    "2025-03-28",
+    "2026-11-13"
+   ]
+  ],
+  "POLICYBZR": [
+   [
+    "2024-11-29",
+    "2026-11-13"
+   ]
+  ],
+  "POLYCAB": [
+   [
+    "2021-08-27",
+    "2026-11-13"
+   ]
+  ],
+  "POONAWALLA": [
+   [
+    "2024-11-29",
+    "2025-08-28"
+   ]
+  ],
+  "POWERGRID": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "POWERINDIA": [
+   [
+    "2025-10-01",
+    "2026-11-13"
+   ]
+  ],
+  "PPLPHARMA": [
+   [
+    "2025-05-30",
+    "2026-04-28"
+   ]
+  ],
+  "PREMIERENE": [
+   [
+    "2025-12-31",
+    "2026-11-13"
+   ]
+  ],
+  "PRESTIGE": [
+   [
+    "2024-11-29",
+    "2026-11-13"
+   ]
+  ],
+  "PTC": [
+   [
+    "2018-01-01",
+    "2019-01-31"
+   ]
+  ],
+  "PVR": [
+   [
+    "2018-01-01",
+    "2023-05-11"
+   ]
+  ],
+  "PVRINOX": [
+   [
+    "2023-05-12",
+    "2025-02-27"
+   ]
+  ],
+  "RADICO": [
+   [
+    "2026-05-27",
+    "2026-11-13"
+   ]
+  ],
+  "RAIN": [
+   [
+    "2021-12-31",
+    "2023-06-28"
+   ]
+  ],
+  "RAMCOCEM": [
+   [
+    "2018-01-01",
+    "2025-05-29"
+   ]
+  ],
+  "RAYMOND": [
+   [
+    "2018-01-01",
+    "2019-09-26"
+   ]
+  ],
+  "RBLBANK": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "RCOM": [
+   [
+    "2018-01-01",
+    "2019-02-28"
+   ]
+  ],
+  "RECLTD": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "RELCAPITAL": [
+   [
+    "2018-01-01",
+    "2019-09-26"
+   ]
+  ],
+  "RELIANCE": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "RELINFRA": [
+   [
+    "2018-01-01",
+    "2019-09-26"
+   ]
+  ],
+  "REPCOHOME": [
+   [
+    "2018-01-01",
+    "2019-06-27"
+   ]
+  ],
+  "RNAVAL": [
+   [
+    "2018-01-01",
+    "2018-05-31"
+   ]
+  ],
+  "RPOWER": [
+   [
+    "2018-01-01",
+    "2019-06-27"
+   ]
+  ],
+  "RVNL": [
+   [
+    "2025-05-30",
+    "2026-11-13"
+   ]
+  ],
+  "SAGILITY": [
+   [
+    "2026-08-26",
+    "2026-11-13"
+   ]
+  ],
+  "SAIL": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "SAMMAANCAP": [
+   [
+    "2025-08-29",
+    "2026-06-30"
+   ]
+  ],
+  "SBICARD": [
+   [
+    "2021-10-29",
+    "2026-11-13"
+   ]
+  ],
+  "SBILIFE": [
+   [
+    "2020-05-04",
+    "2026-11-13"
+   ]
+  ],
+  "SBIN": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "SHREECEM": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "SHRIRAMFIN": [
+   [
+    "2022-12-20",
+    "2026-11-13"
+   ]
+  ],
+  "SIEMENS": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "SJVN": [
+   [
+    "2024-11-29",
+    "2025-08-28"
+   ]
+  ],
+  "SOLARINDS": [
+   [
+    "2025-01-31",
+    "2026-11-13"
+   ]
+  ],
+  "SONACOMS": [
+   [
+    "2024-11-29",
+    "2026-11-13"
+   ]
+  ],
+  "SOUTHBANK": [
+   [
+    "2018-01-01",
+    "2019-06-27"
+   ]
+  ],
+  "SREINFRA": [
+   [
+    "2018-01-01",
+    "2019-02-28"
+   ]
+  ],
+  "SRF": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "SRTRANSFIN": [
+   [
+    "2018-01-01",
+    "2022-12-19"
+   ]
+  ],
+  "STAR": [
+   [
+    "2018-01-01",
+    "2019-10-31"
+   ],
+   [
+    "2021-07-30",
+    "2022-06-30"
+   ]
+  ],
+  "SUNPHARMA": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "SUNTV": [
+   [
+    "2018-01-01",
+    "2025-02-27"
+   ]
+  ],
+  "SUPREMEIND": [
+   [
+    "2024-11-29",
+    "2026-11-13"
+   ]
+  ],
+  "SUZLON": [
+   [
+    "2018-01-01",
+    "2019-06-27"
+   ],
+   [
+    "2025-08-01",
+    "2026-11-13"
+   ]
+  ],
+  "SWIGGY": [
+   [
+    "2025-12-31",
+    "2026-11-13"
+   ]
+  ],
+  "SYNDIBANK": [
+   [
+    "2018-01-01",
+    "2019-06-27"
+   ]
+  ],
+  "SYNGENE": [
+   [
+    "2021-08-27",
+    "2026-03-30"
+   ]
+  ],
+  "SYRMA": [
+   [
+    "2026-10-28",
+    "2026-11-13"
+   ]
+  ],
+  "TATACHEM": [
+   [
+    "2018-01-01",
+    "2025-09-30"
+   ]
+  ],
+  "TATACOMM": [
+   [
+    "2018-01-01",
+    "2019-06-27"
+   ],
+   [
+    "2021-12-31",
+    "2025-07-31"
+   ]
+  ],
+  "TATACONSUM": [
+   [
+    "2020-02-27",
+    "2026-11-13"
+   ]
+  ],
+  "TATAELXSI": [
+   [
+    "2018-01-01",
+    "2019-12-26"
+   ],
+   [
+    "2024-11-29",
+    "2026-11-13"
+   ]
+  ],
+  "TATAGLOBAL": [
+   [
+    "2018-01-01",
+    "2020-02-26"
+   ]
+  ],
+  "TATAMOTORS": [
+   [
+    "2018-01-01",
+    "2025-10-23"
+   ]
+  ],
+  "TATAMTRDVR": [
+   [
+    "2018-01-01",
+    "2020-01-30"
+   ]
+  ],
+  "TATAPOWER": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "TATASTEEL": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "TATATECH": [
+   [
+    "2025-02-28",
+    "2026-04-28"
+   ]
+  ],
+  "TCS": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "TECHM": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "TIINDIA": [
+   [
+    "2024-11-29",
+    "2026-11-13"
+   ]
+  ],
+  "TITAGARH": [
+   [
+    "2025-02-28",
+    "2025-12-30"
+   ]
+  ],
+  "TITAN": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "TMPV": [
+   [
+    "2025-10-24",
+    "2026-11-13"
+   ]
+  ],
+  "TORNTPHARM": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "TORNTPOWER": [
+   [
+    "2018-01-01",
+    "2023-03-29"
+   ],
+   [
+    "2025-01-31",
+    "2026-04-28"
+   ]
+  ],
+  "TRENT": [
+   [
+    "2021-02-26",
+    "2026-11-13"
+   ]
+  ],
+  "TV18BRDCST": [
+   [
+    "2018-01-01",
+    "2019-06-27"
+   ]
+  ],
+  "TVSMOTOR": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "UBL": [
+   [
+    "2018-01-01",
+    "2025-02-27"
+   ]
+  ],
+  "UJJIVAN": [
+   [
+    "2018-01-01",
+    "2020-08-27"
+   ]
+  ],
+  "UJJIVANSFB": [
+   [
+    "2026-09-30",
+    "2026-11-13"
+   ]
+  ],
+  "ULTRACEMCO": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "UNIONBANK": [
+   [
+    "2018-01-01",
+    "2019-12-26"
+   ],
+   [
+    "2024-11-29",
+    "2026-11-13"
+   ]
+  ],
+  "UNITDSPR": [
+   [
+    "2024-06-07",
+    "2026-11-13"
+   ]
+  ],
+  "UNOMINDA": [
+   [
+    "2025-05-30",
+    "2026-11-13"
+   ]
+  ],
+  "UPL": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "VBL": [
+   [
+    "2024-11-29",
+    "2026-11-13"
+   ]
+  ],
+  "VEDL": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "VGUARD": [
+   [
+    "2018-01-01",
+    "2019-06-27"
+   ]
+  ],
+  "VMM": [
+   [
+    "2026-04-01",
+    "2026-11-13"
+   ]
+  ],
+  "VOLTAS": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "WAAREEENER": [
+   [
+    "2025-12-31",
+    "2026-11-13"
+   ]
+  ],
+  "WHIRLPOOL": [
+   [
+    "2021-10-29",
+    "2023-05-25"
+   ]
+  ],
+  "WIPRO": [
+   [
+    "2018-01-01",
+    "2026-11-13"
+   ]
+  ],
+  "WOCKPHARMA": [
+   [
+    "2018-01-01",
+    "2019-06-27"
+   ]
+  ],
+  "YESBANK": [
+   [
+    "2018-01-01",
+    "2020-05-28"
+   ],
+   [
+    "2024-11-29",
+    "2026-11-13"
+   ]
+  ],
+  "ZEEL": [
+   [
+    "2018-01-01",
+    "2024-06-27"
+   ]
+  ],
+  "ZOMATO": [
+   [
+    "2024-11-29",
+    "2025-04-08"
+   ]
+  ],
+  "ZYDUSLIFE": [
+   [
+    "2022-03-07",
+    "2026-11-13"
+   ]
+  ]
+ }
+}

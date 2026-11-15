@@ -8,7 +8,8 @@ from __future__ import annotations
 import asyncio
 from datetime import date, datetime, timedelta
 
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.tests.test_t498_corporate_action import bars, service_with
 
 

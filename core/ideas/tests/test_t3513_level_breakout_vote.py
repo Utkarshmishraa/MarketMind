@@ -13,7 +13,7 @@ import pytest
 
 from ideas.clock import IST
 from ideas.ideas.option_lane import qualify
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 
 AT = datetime(2026, 11, 6, 10, 15, tzinfo=IST)
 

@@ -20,8 +20,9 @@ import pytest
 
 import shared.session
 import option_charges
-from ideas.ideas.options import Contract
-from ideas.ideas.series import IST, Bar
+from shared.contracts.option_contract import Contract
+from shared.session import IST
+from shared.contracts.bar import Bar
 from backtest.core import engine, load_config
 from backtest.outcomes import label_managed_exit, label_option_trade
 from option_charges import load_costs
@@ -51,7 +52,7 @@ def test_index_strikes_use_the_nse_interval_not_one_percent_of_spot():
 
 
 def test_modelled_nifty_chain_is_50_points_apart():
-    contracts = engine.modelled_contracts("NIFTY", date(2019, 6, 3), 11900, 50.0, 65, MODEL)
+    contracts = engine.modelled_contracts("NIFTY", date(2019, 6, 3), 11900, 50.0, MODEL, engine.lot_reader("NIFTY", date(2019, 6, 3), MODEL, 65))
     strikes = sorted({c.strike for c in contracts if c.option_type == "CE"})
     assert {b - a for a, b in zip(strikes, strikes[1:])} == {50.0}
 
@@ -221,7 +222,7 @@ def test_index_lots_follow_the_contract_expiry(underlying, expiry, lot, basis):
 
 
 def test_modelled_contracts_carry_the_lot_of_their_expiry():
-    contracts = engine.modelled_contracts("NIFTY", date(2024, 4, 22), 22300, 50.0, 65, MODEL)
+    contracts = engine.modelled_contracts("NIFTY", date(2024, 4, 22), 22300, 50.0, MODEL, engine.lot_reader("NIFTY", date(2024, 4, 22), MODEL, 65))
     lots = {c.expiry: c.lot_size for c in contracts}
     assert lots[date(2024, 4, 25)] == 50 and lots[date(2024, 5, 2)] == 25
 

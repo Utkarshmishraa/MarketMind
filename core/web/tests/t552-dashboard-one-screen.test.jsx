@@ -44,7 +44,7 @@ const region = (html, testid) => {
 describe('T-552 one screen on the template', () => {
   it('the page is the template: a KPI strip and a card grid inside the page scope', () => {
     const html = renderToStaticMarkup(<DashboardView view={view()} ui={ui} set={set} universe={universe} now={NOW} />);
-    expect(html).toContain('data-ui-page="Dashboard"');
+    expect(html).toContain('data-ui-page="Home"');
     expect(html).toMatch(/data-kpi="gap"[\s\S]*data-kpi="news"/);   // T-2507: the design's order, Opening gap first
   });
 });
@@ -70,7 +70,7 @@ describe('T-552 visuals from the data already on the page', () => {
     expect(region(html, 'movers-bars')).toMatch(/BEL[\s\S]*width:100%/);
   });
   // T-2507 (design 3 / 8.2): the day net is Trades' (Net today); the Dashboard shows no My day KPI or drawer
-  it('the day net is not on the Dashboard; the ideas waiting are one line linking to the Desk', () => {
+  it('the day net is not on Home; the ideas waiting are one line linking to the Desk', () => {
     expect(dashboardKpis(view()).map(k => k.id)).not.toContain('day');
     const html = render();
     expect(text(html)).not.toMatch(/My day|−₹332|critical · \d+ to decide/);

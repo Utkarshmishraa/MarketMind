@@ -17,6 +17,9 @@ today's F&O list only.
 
 Beside it, labelled and never a verdict: the development rule as T-3191 read it (facts at the full close, entry the next session's first 5-minute open).
 
+Every verdict-entry trade is also written in the REAL_OPTION_EOD layer's input shape (``layer_row``; ``--report`` collects them into
+``<work>/<mode>/trades.jsonl``), so ``backtest.tools.fo_eod_layer --trades`` re-prices the same contracts on real NSE daily closes (T-3238).
+
 Two modes, never mixed:
 * development: the development sessions the pre-registration names, bars cut before the holdout (``ema_cross_timeframes_study.development_bars``). Its report is
   the recorded development result (DEV_RECORD) the holdout asks for.
@@ -45,7 +48,7 @@ import numpy as np
 
 import shared.session
 from backtest import ema_cross_cuts as ec
-from backtest.core import holdout_once
+from backtest.core import MODELLED, holdout_once
 from backtest.tools import ema_cross_timeframes_study as study
 from backtest.tools import index_study_common as common
 from backtest.tools import momentum_continuation_study as mc
@@ -72,6 +75,7 @@ MIN_T = 2.0
 ENTRIES = ("at the read", "next open")                # the verdict reads the first; the second is the development entry, beside it
 MIN_BARS = 2000
 MODES = ("development", "holdout")
+FAMILY = "T-3212 close entry pullback"          # the layer's family key (FAMILY|SIDE)
 
 
 class Refused(SystemExit):
@@ -227,6 +231,15 @@ def trade_points(days: list[date], di: int, entry: str, sf: SoFar, day_open: np.
     return {"i": i, "t": t, "spot": spot, "at_in": at_in, "out_spot": float(day_close[t]), "at_out": o.at_clock(days[t], o.session_minutes(days[t]))}
 
 
+def layer_row(symbol: str, days: list[date], di: int, t: int, spot: float, expiry: date, step: float, lot: int, rupees: float) -> dict:
+    """One verdict-entry trade (signal on ``days[di]``, out at the close of ``days[t]``) in the REAL_OPTION_EOD layer's input shape
+    (``fo_eod_layer.day_horizon``): the MODELLED net a lot, the ATM call's strike, expiry and lot the study priced."""
+    return {"layer": MODELLED, "family": FAMILY, "side": mc.SIDES[SIDE_INDEX][1], "symbol": symbol, "contract": None,
+            "expiry": expiry.isoformat(), "strike": float(mc.atm_strike(spot, step)), "quantity": int(lot), "session": days[di].isoformat(),
+            "horizon_end": days[t].isoformat(), "horizon_sessions": HOLD, "horizon_complete": True, "label_horizon": f"{HOLD}_SESSIONS",
+            "net_rupees": round(float(rupees), 2), "entry_rule": ENTRIES[0], "label": LABEL}
+
+
 def build_symbol(symbol: str, root: str, ctx, cache, bars: list, daily: list, signal_days: set[str], calendar: list[date], schedule, target: Path) -> str:
     if len(bars) < MIN_BARS:
         return "too few bars"
@@ -265,6 +278,7 @@ def build_symbol(symbol: str, root: str, ctx, cache, bars: list, daily: list, si
     net, rupees, money, stress = (np.full(shape, np.nan, dtype=np.float32) for _ in range(4))
     signal = np.zeros(shape, dtype=bool)
     vols = np.full(len(days), np.nan, dtype=np.float32)
+    trades: list[dict] = []
     for di, day in enumerate(days):
         if day.isoformat() not in signal_days or place[di] < 0 or mismatch[di]:
             continue
@@ -293,9 +307,13 @@ def build_symbol(symbol: str, root: str, ctx, cache, bars: list, daily: list, si
             expiry = mc.contract_of(PLAN_INDEX, False, days, i, t, expiries[i], left)
             if expiry is None:
                 continue
-            got = call_of(pricing, pts["spot"], pts["out_spot"], pts["at_in"], pts["at_out"], expiry, steps[i], iv_in, ivs[t], lot_of(expiry))
+            lot = lot_of(days[i], expiry)
+            got = call_of(pricing, pts["spot"], pts["out_spot"], pts["at_in"], pts["at_out"], expiry, steps[i], iv_in, ivs[t], lot)
             if got is not None:
                 net[en, di], rupees[en, di], money[en, di], stress[en, di] = got
+                if en == 0 and signal[en, di] and np.isfinite(got[0]) and np.isfinite(got[1]):
+                    trades.append(layer_row(symbol, days, di, t, pts["spot"], expiry, steps[i], lot, got[1]))
+    target.with_suffix(".trades.jsonl").write_text("".join(json.dumps(r) + "\n" for r in trades), encoding="utf-8")
     temp = target.with_suffix(".tmp.npz")
     np.savez_compressed(temp, days=day_no, signal=signal, net=net, rupees=rupees, money=money, stress=stress, volume_at_read=vols)
     temp.replace(target)
@@ -316,14 +334,14 @@ def session_sets(nifty_bars: list, prereg: dict) -> dict:
     (d0, d1), (h0, h1) = span["development"], span["holdout"]
     return {"development": {d for d in dev if d0 <= d <= d1}, "development_history": dev,
             "holdout": {d for d in held if h0 <= d <= h1}, "holdout_history": {d for d in dev | gap | held if d <= h1},
-            "holdout_from": split["holdout_from"], "short_left_out": len(short)}
+            "holdout_from": split["holdout_from"], "embargo_from": split["embargo_from"], "short_left_out": len(short)}
 
 
 def symbol_bars(mode: str, cache, symbol: str, sets: dict) -> tuple[list, list]:
     """(5-minute bars, day candles) one mode may read. Development: cut before the holdout (refuses a later bar). Holdout: nothing after its last session."""
     bars = cache.bars("5minute", symbol)
-    cut = date.fromisoformat(sets["holdout_from"])
-    if mode == "development":
+    if mode == "development":     # day candles cut before the embargo: no embargo or holdout candle is read
+        cut = date.fromisoformat(sets["embargo_from"])
         return study.development_bars(bars, sets["development_history"], sets["holdout_from"]), [b for b in cache.daily(symbol) if b.session < cut]
     last = date.fromisoformat(max(sets["holdout"]))
     allowed = sets["holdout_history"]
@@ -445,6 +463,13 @@ def lines(signal: np.ndarray, net: np.ndarray, rupees: np.ndarray, money: np.nda
     return out
 
 
+def collect_trades(folder: Path) -> Path:
+    """Every built symbol's verdict-entry trades (``layer_row``) in one file beside the folder: the fo_eod_layer's ``--trades``."""
+    out = folder.parent / "trades.jsonl"
+    out.write_text("".join(f.read_text(encoding="utf-8") for f in sorted(folder.glob("*.trades.jsonl"))), encoding="utf-8")
+    return out
+
+
 def assemble(folder: Path) -> tuple[np.ndarray, dict[str, np.ndarray], list[str]]:
     """(the sessions, {key: entries x days x names}, names) of every built symbol."""
     files = sorted(folder.glob("*.npz"))
@@ -468,6 +493,7 @@ def report(mode: str, work: Path, prereg_path: Path | None = None, record: Path 
     if mode == "holdout":
         holdout_may_run(work, prereg_path)
     cal, tables, names = assemble(work / mode / "t")
+    collect_trades(work / mode / "t")
     years = np.array([ec.from_day(int(d)).year for d in cal])
     used = np.isfinite(tables["net"]).any(axis=(0, 2))
     out = {"ticket": TICKET, "study": STUDY, "mode": mode, "label": LABEL, "prereg": prereg_path.name, "prereg_digest": holdout_once.digest(prereg_path),

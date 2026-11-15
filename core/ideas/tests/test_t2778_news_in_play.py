@@ -11,7 +11,7 @@ import pytest
 
 from ideas import news_in_play as nip
 from ideas.ideas import desk_action
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 
 BODY = {"status": "OK", "window_hours": 24, "as_of": "2026-11-05T05:00:00+00:00",
         "symbols": {"KEI": {"stories": 2, "latest_at": "2026-11-05T04:12:00+00:00"},

@@ -212,16 +212,16 @@ news_in_play:
 # calibrated: four trading checks and nothing else, a candle length for the list and index rows, and the alert delay.
 option_lane:
   # watched on both sides at the previous session's high and low, list or not. Owner 13 Nov 2026: every index with listed
-  # options, so their alerts reach the Desk; no edge was measured for these index rows on any index (grade "Not graded").
+  # options, so their alerts reach Ideas; no edge was measured for these index rows on any index (grade "Not graded").
   index_roots: [NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, NIFTYNXT50, SENSEX, BANKEX]
   pick_candle_minutes: 5            # a list or index row fires on the first 5-minute close beyond its level
   quote_max_age_s: 15               # (a) a readable live price: bid and ask, at most this old
   # (b) half the bid-ask spread, % of the middle. T-3514: 1.0 (was 1.5) = a full spread of at most 2 %, the approval's
-  # risk.yaml option_quality.max_bid_ask_spread_percent: the Desk shows a lane row Ready to take only on the approval's OK
+  # risk.yaml option_quality.max_bid_ask_spread_percent: Ideas shows a lane row Ready to take only on the approval's OK
   # quote, so a wider lane limit sent alerts that could never be taken. 2 x this must not exceed that limit (tested).
   max_half_spread_pct: 1.0          # UNCALIBRATED
   # (c) open interest, lots. T-3558: 250 (was 100) and min_volume_lots 100 (new: the day's traded volume, lots) = the
-  # approval's risk.yaml option_quality min_option_oi / min_option_volume: the Desk shows a lane row Ready to take only on
+  # approval's risk.yaml option_quality min_option_oi / min_option_volume: Ideas shows a lane row Ready to take only on
   # the approval's OK quote, so a looser lane limit sent alerts that could never be taken. Never below those (tested).
   min_oi_lots: 250                  # UNCALIBRATED
   min_volume_lots: 100              # UNCALIBRATED
@@ -539,7 +539,7 @@ option_bar_shadow:
 # settings registry, data.option_bars_pick_lease_max).
 option_bars_lease_picks: true   # owner 31 Oct 15:00 (T-2430): ship on; capped by option_bars_pick_lease_max so positions keep their leases
 option_bars_pick_lease_max: 120
-# T-1082 (owner 1 Nov 2026): hide every AI element of the trader's pages (Desk AI note, Dashboard research answer, News
+# T-1082 (owner 1 Nov 2026): hide every AI element of the trader's pages (Ideas AI note, Home research answer, News
 # AI summaries, the AI page links) for a client demo. Read only by the web app; decisions ignore it. The owner flips it
 # in System > Every setting with no deploy (core/ideas/runtime_switches.py); this is the default.
 ai_hidden: false

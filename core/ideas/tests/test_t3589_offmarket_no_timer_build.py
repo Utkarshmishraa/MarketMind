@@ -4,7 +4,7 @@ Root cause (owner log Sat 14 Nov 2026; live Server-Timing the same day: one buil
 off-market read is served the kept build at once, but EVERY read after the 30 s idle window still started one background
 build, so an open screen rebuilt the list on a ~30 s timer all day although off-market nothing in it can change. When a
 manual jobs batch loaded the PC (jobs log 09:56-11:02 IST 'another jobs run holds the lock') those timer builds took
-3.5-5.8 s and each logged 'Desk refresh took'. Now a kept build of the current quiet spell younger than
+3.5-5.8 s and each logged 'Ideas refresh took'. Now a kept build of the current quiet spell younger than
 QUIET_REBUILD_SECONDS is served with no build at all; a change hint or a write still rebuilds, and in the session nothing
 changes. Counted, never timed: builds over an off-market hour of polls, on a fixed clock. Every row is SIMULATED."""
 from __future__ import annotations

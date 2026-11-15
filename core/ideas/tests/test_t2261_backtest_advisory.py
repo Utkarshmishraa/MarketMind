@@ -28,6 +28,12 @@ def _paper_switch_off(monkeypatch):
     monkeypatch.delenv("OPTION_PAPER_ONLY", raising=False)
 
 
+@pytest.fixture(autouse=True)
+def _judged_exit(monkeypatch):
+    """The exit the night's file names (T-2421 / T-3591); a stored verdict's own ``judged_exit`` comes first."""
+    monkeypatch.setattr(backtest_gate, "judged_exit_words", lambda root=None: "managed exit")
+
+
 def losing_card(**over) -> dict:
     return take_card(payload__backtest_gate=dict(LOSING), **over)
 
@@ -39,15 +45,19 @@ def _lanes(**lanes) -> dict:
 # ── the one switch ───────────────────────────────────────────────────────────────────────────────────────────────
 
 def test_the_committed_switch_is_advisory_and_holds_nothing():
-    assert "advisory" in backtest_gate.MODES and "advisory" not in backtest_gate.HOLDING_MODES
-    assert backtest_gate.enforce_mode() is False
-    assert backtest_gate.enforce_mode({"gate": {"mode": "advisory"}}) is False
+    assert backtest_gate.MODES == ("off", "advisory")   # T-3591: the holding modes are deleted
 
 
-def test_switching_to_advisory_keeps_the_nightly_cache_valid():
-    """mode is routing policy: every routing mode hashes as one value, so the flip does not invalidate the gate cache."""
-    base = {"mode": "enforce_negative", "min_trades": 200}
-    assert gate_store._verdict_inputs({**base, "mode": "advisory"}) == gate_store._verdict_inputs(base)
+def test_the_advisory_mode_hashes_as_one_fixed_value():
+    """mode changes no cell and no verdict: advisory hashes as gate_store.HASHED_MODE, a threshold still counts."""
+    base = {"mode": "advisory", "min_trades": 200}
+    assert gate_store._verdict_inputs(base)["mode"] == gate_store.HASHED_MODE
+    assert gate_store._verdict_inputs(base) != gate_store._verdict_inputs({**base, "min_trades": 31})
+
+
+def test_the_line_names_the_exit_the_stored_verdict_was_judged_on():
+    card = take_card(payload__backtest_gate={**LOSING, "judged_exit": "T1 or stop"})
+    assert desk_action.backtest_advisory(card)["text"].startswith("Backtest (T1 or stop): loses")
 
 
 # ── Ready to take ────────────────────────────────────────────────────────────────────────────────────────────────

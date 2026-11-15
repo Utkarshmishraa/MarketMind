@@ -6,8 +6,9 @@ from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta
 
-from ideas.ideas.options import Contract
-from ideas.ideas.series import IST, Bar
+from shared.contracts.option_contract import Contract
+from shared.session import IST
+from shared.contracts.bar import Bar
 from backtest.core.engine import expiry_week_cut
 
 OCT = Contract("HINDZINC26OCT500PE", 1, "HINDZINC", date(2026, 10, 27), 500.0, "PE", 1225)

@@ -13,7 +13,7 @@ from datetime import datetime, timedelta
 
 from ideas.ideas import liquidity
 from ideas.ideas.read_views import FULL_STATUSES
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.inbox import HELD_BACKTEST
 
 NOW = datetime(2026, 10, 23, 10, 5, tzinfo=IST)

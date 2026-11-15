@@ -63,7 +63,7 @@ def lane_regime_bars(params: dict | None = None) -> int:
     """T-3294: THE regime window of the options lane, its replay and its matrix: ``regime_bars`` of
     option_lane.qualification (ideas.ideas.option_lane.qualify.settings on config/ideas.yaml, or on ``params``)."""
     from ideas.ideas.option_lane import qualify
-    from ideas.ideas.params import load_params
+    from shared.contracts.ideas_params import load_params
     cfg = qualify.settings(params if params is not None else load_params())
     if cfg is None:
         raise ValueError("option_lane.qualification is off: the lane has no regime window")
@@ -158,7 +158,7 @@ def intraday_regimes(sessions: list[date], five_minute: list,
     ending there (:func:`classifier_window`, the live lane's own preparation; fewer = None, read as unknown).
     {session: [(bar close time, MarketRegime value | None)]}. Breadth is not recorded in the cache, so it is
     INSUFFICIENT here (the live snapshot also used breadth): a REPLAY approximation."""
-    from ideas.ideas.series import IST
+    from shared.session import IST
     candles = prepare(five_minute)
     closes = [c.close_time for c in candles]
     wanted = {d.isoformat() for d in sessions}

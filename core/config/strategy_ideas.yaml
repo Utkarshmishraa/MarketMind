@@ -1,0 +1,19 @@
+# Strategy ideas in Ideas (T-3612, owner 14 Nov 2026): ready multi-leg setups (iron condor, credit / debit spreads,
+# straddle) proposed on live index option chains at bar closes, posted through the one alert service as a labelled
+# "Strategy idea" (INFO, never takeable: no multi-leg setup is verified yet) with its research grade (NOT CERTIFIED).
+# Code: core/ideas/ideas/strategy_ideas/. MarketMind never places, modifies or cancels an order.
+# Strikes are chosen by the research templates' own rules (config/multileg_research.yaml templates, through the one
+# chooser shared/contracts/strike_rules.py), so a proposed setup is the one researched. Lot sizes, strikes and expiries
+# come from the Kite instrument master. Every value below is a house choice: UNCALIBRATED, no exchange source sets it.
+schema_version: 1
+proposer:
+  enabled: true
+  underlyings: [NIFTY, BANKNIFTY, SENSEX]   # an underlying with no listed chain today is skipped (said in the state)
+  every_minutes: 15          # propose at the bar closes on this minute grid of the session, not every minute
+  min_days_to_expiry: 4      # calendar days to the expiry chosen (the nearest listed expiry at least this far)
+  # the research templates proposed; neutral ones every time, directional ones only on that day's NIFTY trend side
+  templates: [IRON_CONDOR, LONG_STRADDLE, BULL_CALL_DEBIT, BEAR_PUT_DEBIT, BULL_PUT_CREDIT, BEAR_CALL_CREDIT]
+  lots: 1                    # lots per leg of one proposal (the template's ratios multiply it)
+  # fits budget = the max loss is at most this share of today's Room left, and the Kite margin at most the free cash
+  # (advisory, D-006: a label, never a gate)
+  max_loss_share_of_room: 1.0

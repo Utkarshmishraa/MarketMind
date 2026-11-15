@@ -11,7 +11,7 @@ import {istClock} from '@/lib/ist-format';
 import {exactMoney} from '@/lib/ui-core/money.js';
 import {inTradingWindow, tradingWindow} from '@/lib/trading-window';
 import {F} from '@/lib/desk-shared';
-import {useOrchestratorIdeas} from '@/components/dashboard/useDashboardData';
+import {useIdeaList} from '@/components/dashboard/useDashboardData';
 import WarningTooltip from '@/components/ui/WarningTooltip';
 import ManualTable from './ManualTable';
 import styles from './Journal.module.css';
@@ -61,7 +61,7 @@ export function formProblem(form, fill) {
 export default function ManualJournal({session: sessionProp, schedule = null}) {
   const session = sessionProp || F.todayIst();
   const fill = tradingWindow(schedule, session);
-  const ideas = useOrchestratorIdeas();
+  const ideas = useIdeaList();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');

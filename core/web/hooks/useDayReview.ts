@@ -1,10 +1,10 @@
 'use client';
-// T-1594 (owner 24 Oct 2026): Backtest › Day review. One read (GET /api/ideas/day-review) and one write (POST
+// T-1594 (owner 24 Oct 2026): Research › Day review. One read (GET /api/ideas/day-review) and one write (POST
 // .../day-review/feedback, which middleware sends through the service-write proxy with the machine's token). The
 // decisions service picks the session, prices every outcome and stores the marks; the page only shows and sends them.
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
 import {backendFetch} from '@/lib/api-client';
-import {orchestratorBaseUrl} from '@/lib/backend-transport';
+import {ideasBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
 import {POLL_DEFAULTS} from './query-core';
 
@@ -30,13 +30,13 @@ export interface FeedbackBody { session: string; idea_id: string; verdict: strin
 const sessionQuery = (session: string | null) => (session ? `?session=${encodeURIComponent(session)}` : '');
 
 export function useDayReview(session: string | null) {
-  return useQuery({queryKey: dayReviewKey(session), queryFn: () => getJson<DayReviewBody>(`${orchestratorBaseUrl()}${DAY_REVIEW_PATH}${sessionQuery(session)}`, {maxAgeMs: 4 * 60_000}),
+  return useQuery({queryKey: dayReviewKey(session), queryFn: () => getJson<DayReviewBody>(`${ideasBaseUrl()}${DAY_REVIEW_PATH}${sessionQuery(session)}`, {maxAgeMs: 4 * 60_000}),
     staleTime: 60_000, refetchInterval: 5 * 60_000, ...POLL_DEFAULTS});
 }
 
 /** A refused mark carries the service's problems in plain words. */
 export async function postFeedback(body: FeedbackBody) {
-  const response = await backendFetch(`${orchestratorBaseUrl()}${DAY_REVIEW_PATH}/feedback`, {method: 'POST', cache: 'no-store',
+  const response = await backendFetch(`${ideasBaseUrl()}${DAY_REVIEW_PATH}/feedback`, {method: 'POST', cache: 'no-store',
     headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
   let data: any = null;
   try { data = await response.json(); } catch { data = null; }

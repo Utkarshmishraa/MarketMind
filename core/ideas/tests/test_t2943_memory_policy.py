@@ -19,7 +19,8 @@ import pytest
 
 from ideas import memory_policy
 from ideas.ideas import equity, pass_record
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.tests.fake_kite import SESSION, at_ist
 from ideas.tests.test_t3013_slow_pass_growth import _service
 from shared import memory_trim

@@ -6,7 +6,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from ideas.ideas import liquidity, params, risk_gate
+from ideas.ideas import liquidity, risk_gate
+from shared.contracts import ideas_params as params
 
 NOW = datetime(2026, 11, 2, 10, 30, tzinfo=timezone.utc)
 

@@ -72,8 +72,13 @@ export function overallKpi({board, failed = false}) {
   if (!board) return failed ? {id: 'overall', label: 'Overall', value: null, reason: 'the operations board did not answer', help, source}
     : {id: 'overall', label: 'Overall', value: null, loading: true, help, source};
   const overall = OVERALL[header.overall];
+  // T-3637 (owner 15 Nov 2026: a Fault tile off-market did not say what the fault is): beside the part's name, the
+  // server's own words for it, on the tile's title and in its drawer (the change line stays a few characters)
+  const parts = overall && header.overall !== 'OK' ? overallParts(board) : null;
+  const why = parts?.reasons?.length ? plainText(parts.reasons.join('; ')) : '';
   return {id: 'overall', label: 'Overall', value: overall ? overall[0] : 'Unknown', state: overall ? overall[1] : 'act',
-    change: overall ? overallChange(board) : 'not reported', asOf: board.computed_at || null, staleAfterS: SYSTEM_STALE_AFTER_S, help, source};
+    change: overall ? overallChange(board) : 'not reported', ...(why ? {reason: why} : {}),
+    asOf: board.computed_at || null, staleAfterS: SYSTEM_STALE_AFTER_S, help, source};
 }
 
 /** One card per platform service (the AI is its own page, /ai): the answer first (Running / Check), then how slow its

@@ -72,6 +72,8 @@ def to_legacy_item(story: dict) -> dict:
         "rankScore": float(story.get("rank_score") or 0.0),
         "whyThisCall": _WHY,
         "aiPreview": source_preview(counted),
+        # T-3611 step 8: category, severity, the official / reported mark, sentiment, classified or pending, its event
+        "marks": dict(story["marks"]) if isinstance(story.get("marks"), dict) else None,
     }
 
 
@@ -80,6 +82,22 @@ def source_preview(counted: list[str]) -> dict:
     return {"model": "NOT_RUN", "runId": "", "keyTakeaways": [
         f"We checked {len(counted)} sources for this story: {', '.join(counted)}.",
         "Informational coverage; possible India effects require confirmation from market data."]}
+
+
+def source_health(row: dict) -> dict:
+    """T-3609: one feed's health from AIAD (aiad.news.health.view) in the page's camelCase shape."""
+    return {"sourceId": str(row.get("source_id") or ""), "name": str(row.get("name") or row.get("source_id") or ""),
+            "tier": row.get("tier") or "PUBLISHER", "kind": row.get("kind") or "", "state": row.get("state") or "",
+            "health": row.get("health") or "NEVER_READ", "licence": row.get("licence") or "", "content": row.get("content") or "",
+            "lastFetchAt": row.get("last_fetch_at"), "lastOkAt": row.get("last_ok_at"), "lastItemAt": row.get("last_item_at"),
+            "lastError": row.get("last_error"), "lastErrorAt": row.get("last_error_at"),
+            "consecutiveErrors": int(row.get("consecutive_errors") or 0), "itemsLast": int(row.get("items_last") or 0),
+            # T-3611: the registry fields and the newest errors
+            "classification": row.get("classification") or "", "attribution": row.get("attribution") or "",
+            "retentionDays": row.get("retention_days"), "redistribution": row.get("redistribution") or "",
+            "pollingSeconds": row.get("polling_seconds"),
+            "errorHistory": [{"at": e.get("at"), "error": str(e.get("error") or "")} for e in row.get("error_history") or []
+                             if isinstance(e, dict)]}
 
 
 def to_legacy_page(body: dict) -> dict:
@@ -98,7 +116,8 @@ def to_legacy_page(body: dict) -> dict:
                       "sourcesCompleted": int(ingestion.get("source_total_count") or 0),
                       "totalRawFetched": int(ingestion.get("total_raw_fetched") or 0),
                       "dedupeMode": ingestion.get("dedupe_mode") or "aiad-cluster+alias",
-                      "errors": list(ingestion.get("errors") or []), "refreshing": False},
+                      "errors": list(ingestion.get("errors") or []), "refreshing": False,
+                      "sources": [source_health(s) for s in ingestion.get("sources") or [] if isinstance(s, dict)]},
         "fetchedAt": body.get("fetched_at"),
         "freshness": {"status": body.get("status"), "source": "aiad", "reason": body.get("reason"),
                       "asOf": body.get("fetched_at"), "contract": body.get("schema_version")},
@@ -258,18 +277,30 @@ def _stored(reason: str, **kw: Any) -> dict:
     return payload
 
 
+FILTERS_NEED_AI = "the category, severity, official, source and sector filters need the AI news store"
+
+
 def list_news(region: str, large_only: bool, include_us_macro: bool, min_sources: int, offset: int, limit: int,
-              force: bool, window_hours: int = 72, linked_only: bool = False, about: str = "") -> dict:
+              force: bool, window_hours: int = 72, linked_only: bool = False, about: str = "", category: str = "",
+              severity: str = "", official_only: bool = False, source: str = "", sector: str = "") -> dict:
     """market_feed.list_news's signature and payload (the /news route and consolidation call it), plus T-3099's filters:
-    region WORLD, linked_only (names a stock), about (comma-separated symbols or names)."""
+    region WORLD, linked_only (names a stock), about (comma-separated symbols or names); T-3611 step 8: category, severity,
+    official_only, source, sector (AIAD's marks; a set one is sent, so the default page keeps its cache key)."""
     kw = dict(region=region, large_only=large_only, include_us_macro=include_us_macro, min_sources=min_sources,
               offset=offset, limit=limit, force=False, window_hours=window_hours, linked_only=linked_only, about=about)
+    marked = {k: v for k, v in (("category", category), ("severity", severity), ("source", source), ("sector", sector))
+              if v} | ({"official_only": "true"} if official_only else {})
     query = {"region": region, "large_only": str(bool(large_only)).lower(),
              "include_us_macro": str(bool(include_us_macro)).lower(), "min_sources": min_sources,
-             "window_hours": window_hours, "linked_only": str(bool(linked_only)).lower(), "about": about}
+             "window_hours": window_hours, "linked_only": str(bool(linked_only)).lower(), "about": about, **marked}
     page, why = _page({**query, "offset": offset, "limit": min(limit, MAX_PAGE)})
     if page is None:
-        return _stored(why, **kw)
+        stored = _stored(why, **kw)
+        if marked:   # the old store has no marks: nothing is shown as matching a filter it cannot apply
+            stored.update(items=[], total=0, page={"offset": offset, "limit": limit, "returned": 0, "hasMore": False,
+                                                   "nextOffset": None})
+            stored["freshness"] = {**stored["freshness"], "reason": f"{stored['freshness']['reason']}; {FILTERS_NEED_AI}"}
+        return stored
     while len(page["items"]) < limit and page["page"].get("nextOffset") is not None:   # consolidation asks for 200
         more, _ = _page({**query, "offset": page["page"]["nextOffset"], "limit": min(limit - len(page["items"]), MAX_PAGE)})
         if more is None:
@@ -277,6 +308,36 @@ def list_news(region: str, large_only: bool, include_us_macro: bool, min_sources
         page["items"] += more["items"]
         page["page"] = {**more["page"], "offset": offset, "limit": limit, "returned": len(page["items"])}
     return page
+
+
+def _relay(path: str, params: dict | None = None) -> tuple[int, dict]:
+    """T-3611 step 8: one bounded read of AIAD's event / exposure views; (status, body). AIAD off is a labelled body."""
+    if not ai_gateway.configured():
+        return 200, {"store_status": "UNAVAILABLE", "reason": "The AI service is not configured on this machine (no client token)"}
+    future = _POOL.submit(ai_gateway.request, "GET", path, params=params or {}, timeout=_timeout())
+    try:
+        response = future.result(timeout=_timeout() + 0.5)
+    except Exception as exc:  # noqa: BLE001 - AIAD off / unreachable / timed out: said, never an error page
+        why = ai_state.unreachable_reason(exc) if ai_state.is_off(exc) else f"AI service did not answer ({type(exc).__name__})"
+        return 200, {"store_status": "UNAVAILABLE", "reason": why}
+    if response.status_code in (404, 422):
+        return response.status_code, {}
+    if response.status_code != 200:
+        return 200, {"store_status": "UNAVAILABLE", "reason": f"AI service refused the read (HTTP {response.status_code})"}
+    try:
+        return 200, response.json()
+    except ValueError:
+        return 200, {"store_status": "UNAVAILABLE", "reason": "AI service answered a malformed body"}
+
+
+def get_event(event_id: str) -> tuple[int, dict]:
+    """One news event with its articles (corrections apart), published vs first-seen, what it reaches."""
+    return _relay(f"/v1/news/events/{event_id}")
+
+
+def get_exposure(symbol: str) -> tuple[int, dict]:
+    """One instrument's modelled exposure links (DIRECT drivers, its sector's drivers INDIRECT), UNCALIBRATED."""
+    return _relay("/v1/news/exposure", {"symbol": symbol})
 
 
 def get_news_item(item_id: str, force: bool) -> dict | None:

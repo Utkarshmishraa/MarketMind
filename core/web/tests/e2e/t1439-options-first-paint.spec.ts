@@ -41,7 +41,7 @@ test('T-1439 Options first client navigation: KPI strip and OI ladder from the O
   await page.clock.setFixedTime(new Date(F.NOW));
   await mockSlowOptions(page);
   await page.setViewportSize({width: 1366, height: 768});
-  await page.goto('/dashboard');
+  await page.goto('/home');
   await expect(page.getByTestId('shell-header')).toBeVisible({timeout: 40_000});
   await page.waitForLoadState('networkidle');
 

@@ -1,7 +1,7 @@
 // Owner 7 Nov 2026: the Pullback read panel. Old code: no panel, no alert kinds. Mocked bodies, SIMULATED.
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {PullbackView, answerWords, factRows, futuresOiChips, modelWords} from '../components/trades/PullbackRead.jsx';
+import {PullbackView, answerWords, factRows, futuresOiChips, modelWords, verdictWords} from '../components/trades/PullbackRead.jsx';
 import alertsFx from '../lib/desk-logic/alerts-fx.js';
 
 const FACTS = {
@@ -23,6 +23,25 @@ const body = read => ({limit_seconds: 120, note: 'Read of the facts by AI.', tes
 const html = read => renderToStaticMarkup(<PullbackView body={body(read)} />);
 
 describe('Pullback read panel', () => {
+  // T-3623. Old code: the headline was the AI's own call; no verdict, no verdict record, no hallucination count.
+  it('T-3623: the verdict by numbers leads, labelled with its source; the AI call is shown apart and scored', () => {
+    const verdict = {read: 'FAILING', source: 'numeric model', label: 'MODEL', words: 'Numeric model, not AI: 31 % hold the failure level the rest of today (every touch 29 %), so FAILING'};
+    const out = html({state: 'READY', read: 'FAILING', ai_read: 'HOLDING', confidence: 'high', verdict, why: [],
+      record_line: "AI right 17 of 36; saying 'fails' every time: 19 of 36, same day",
+      verdict_record_line: "Verdict record: Numeric model right 20 of 30; saying 'fails' every time: 19 of 30, same day",
+      hallucination_line: 'Hallucinations: 2 of 40 AI answers stated a figure or fact not in the evidence'});
+    expect(out).toContain('FAILING by the numeric model');
+    expect(out).toContain(verdict.words);
+    expect(out).toContain('own call, scored apart');
+    expect(out).toContain('HOLDING, high confidence');
+    expect(out).toContain('AI right 17 of 36; saying &#x27;fails&#x27; every time: 19 of 36');
+    expect(out).toContain('Numeric model right 20 of 30');
+    expect(out).toContain('Hallucinations: 2 of 40');
+    expect(out.indexOf('by the numeric model')).toBeLessThan(out.indexOf('own call'));
+    expect(verdictWords(null)).toBe(null);
+    expect(answerWords({state: 'PENDING', verdict}, 120)).toBe('AI explanation coming, up to 120 s');
+  });
+
   it('T-3207: the numeric model line is labelled not AI, with its measured range and the base rate, before the AI answer', () => {
     const model_read = {label: 'MODEL', held_day: {probability: 0.412, range: [0.414, 0.424], base_rate: 0.295}, held_second: {probability: 0.13, range: [0.12, 0.13], base_rate: 0.107}};
     const out = html({state: 'PENDING', model_read, model_record_line: 'Model record: no record yet'});
@@ -70,6 +89,13 @@ describe('Pullback read panel', () => {
       add: {words: 'You could add 1 lot. This averages a losing option: new average 93.33.', cap_lots: 1, cap_label: 'UNCALIBRATED'}});
     expect(out).toContain('You could add 1 lot. This averages a losing option');
     expect(out).toContain('Cap 1 lot, UNCALIBRATED');
+  });
+
+  it('a position at a loss gets the averaging line and no lot cap (old code: "Cap 0 lots")', () => {
+    const out = html({state: 'READY', read: 'HOLDING', confidence: 'low', why: [],
+      add: {words: 'This lowers the average of a position at a loss.', cap_lots: 0, cap_label: 'UNCALIBRATED'}});
+    expect(out).toContain('This lowers the average of a position at a loss.');
+    expect(out).not.toContain('Cap 0');
   });
 
   it('a fact not held says why, never a softer read', () => {

@@ -66,7 +66,7 @@ strategies:
     backtest: {net_r: -0.256, trades: 218, win_pct: null, after_decay_r: -0.357, source: "setup-tuning tuned-3 (T-3146), all years, underlying move, measured costs"}
     settings: {"timeframe_minutes": 45, "ema": {"average": "DEMA", "fast": 7, "slow": 11, "cross_within_bars": 2, "only_that_candle": false}, "volume": {"enabled": false}, "supertrend": {"settings": [[10, 3]], "require_green": true, "require_flip": false}, "extras": {"direction": {"enabled": true, "side": "breakdown"}, "who": {"enabled": true, "kind": "other_index"}, "strength": {"enabled": true}}}
     exit_plan: {stop_atr: 1.5, target_atr: 2.5}
-    watchlist: [FINNIFTY, MIDCPNIFTY, NIFTYNXT50, SENSEX, BANKEX]   # owner 13 Nov 2026: the other indexes' alerts reach the Desk; its group in the test was FINNIFTY and MIDCPNIFTY (research_rules.yaml)
+    watchlist: [FINNIFTY, MIDCPNIFTY, NIFTYNXT50, SENSEX, BANKEX]   # owner 13 Nov 2026: the other indexes' alerts reach Ideas; its group in the test was FINNIFTY and MIDCPNIFTY (research_rules.yaml)
   - id: banknifty-breakdown-dema-15
     weight: "Picks the day, not the trigger"
     name: "BANKNIFTY breakdown, DEMA 10/21, 15 min"
@@ -92,7 +92,7 @@ strategies:
     name: "Late-day index calls"
     status: live
     evidence: "Modelled premium, upper bound, 2016-2024: next open on a contract 15+ days out +2.3 % NIFTY, +2.6 % BANKNIFTY, about Rs 290-320 a lot, about +1.0 and +1.4 after the model benchmark; FINNIFTY -4.6 % and MIDCPNIFTY -2.5 % in the same test; entering late adds nothing, it is mostly the market's overnight rise; depends on a rising market, falling quarters lose."
-    live_note: "Plan holds overnight and ends at the next session's open, on a contract at least 15 days from expiry; the edge was measured on NIFTY and BANKNIFTY only: FINNIFTY and MIDCPNIFTY lost in the test and SENSEX, BANKEX and NIFTYNXT50 were not tested, so on those this is your own call; check GIFT NIFTY's implied open on the Dashboard"
+    live_note: "Plan holds overnight and ends at the next session's open, on a contract at least 15 days from expiry; the edge was measured on NIFTY and BANKNIFTY only: FINNIFTY and MIDCPNIFTY lost in the test and SENSEX, BANKEX and NIFTYNXT50 were not tested, so on those this is your own call; check GIFT NIFTY's implied open on Home"
     min_days_to_expiry: 15   # T-3168: owner_method_study "far", the contract behind the result; the nearest weekly lost Rs 42-156 a lot in that test
     watchlist: [NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, NIFTYNXT50, SENSEX, BANKEX]   # owner 13 Nov 2026 (T-3471): every index, labelled; the study: P1 next open, far contract, FINNIFTY -4.64 % on 275, MIDCPNIFTY -2.45 % on 197 (owner-method-test.txt)
     settings: {"timeframe_minutes": 45, "ema": {"fast": 9, "slow": 20, "cross_within_bars": 20, "average": "DEMA"}, "volume": {"enabled": false}, "hold": {"horizon": "next_open"}, "supertrend": {"settings": [[7, 3], [10, 3]], "require_green": true}, "extras": {"who": {"enabled": true, "kind": "index"}, "direction": {"enabled": true, "side": "breakout"}, "time_window": {"enabled": true, "from_minutes_after_open": 255, "to_minutes_after_open": 375}}}
@@ -101,7 +101,7 @@ strategies:
     name: "Strong running trend"
     status: live
     evidence: "Read from your own 16 sessions, one rising market. Modelled premium, upper bound, 2016-2024, calls on a contract 15+ days out: next open +2.4 % NIFTY on 693, +2.9 % BANKNIFTY on 650, about +1.1 and +1.7 after the model benchmark; same day -0.8 % and +0.1 %; FINNIFTY -5.3 % and MIDCPNIFTY -3.7 % at next open; stocks not finished in that test."
-    live_note: "Plan holds overnight and ends at the next session's open, on a contract at least 15 days from expiry: in the study only next open paid. Tested on NIFTY and BANKNIFTY; FINNIFTY and MIDCPNIFTY lost, SENSEX, BANKEX, NIFTYNXT50 and stocks were not tested, so on those this is your own call; check GIFT NIFTY's implied open on the Dashboard"
+    live_note: "Plan holds overnight and ends at the next session's open, on a contract at least 15 days from expiry: in the study only next open paid. Tested on NIFTY and BANKNIFTY; FINNIFTY and MIDCPNIFTY lost, SENSEX, BANKEX, NIFTYNXT50 and stocks were not tested, so on those this is your own call; check GIFT NIFTY's implied open on Home"
     watchlist: [NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, NIFTYNXT50, SENSEX, BANKEX]   # owner 13 Nov 2026 (T-3471): every index, labelled; its edge was measured only on NIFTY and BANKNIFTY (FINNIFTY -5.3 %, MIDCPNIFTY -3.7 % at next open in the same study)
     min_days_to_expiry: 15   # owner_method_study P2, the "far" contract behind the next-open result
     settings: {"timeframe_minutes": 45, "ema": {"fast": 9, "slow": 20, "cross_within_bars": 20, "average": "DEMA"}, "volume": {"enabled": false}, "hold": {"horizon": "next_open"}, "supertrend": {"settings": [[7, 3], [10, 3]], "require_green": true}, "extras": {"rsi": {"enabled": true, "period": 14, "min": 60.0, "max": 100.0}, "direction": {"enabled": true, "side": "breakout"}}}
@@ -113,7 +113,7 @@ strategies:
     name: "NIFTY calls, day and week trend up, monthly for 2 sessions"
     status: live
     evidence: "Modelled premium, upper bound, 2016-2024, one at a time: 2 sessions on the monthly, in 315 min after the open, new contract while aligned: calls Rs -74 a lot on 357; with puts Rs -120, falling quarters Rs +1544, worst trade Rs -18321; Rs 180 lower after the model benchmark; does not beat luck."
-    live_note: "Plan holds 2 more sessions on the monthly and ends at that session's plan exit; a new contract if the trend still agrees; holding longer is your own call; check GIFT NIFTY's implied open on the Dashboard. The test had no stop: the route's premium stop and targets still apply here"
+    live_note: "Plan holds 2 more sessions on the monthly and ends at that session's plan exit; a new contract if the trend still agrees; holding longer is your own call; check GIFT NIFTY's implied open on Home. The test had no stop: the route's premium stop and targets still apply here"
     contract: monthly
     exit_plan: {stop_atr: 20, target_atr: null}   # the test had no underlying stop: 20 ATR of 15-minute candles is only a far backstop
     watchlist: [NIFTY]
@@ -123,7 +123,7 @@ strategies:
     name: "NIFTY puts, day and week trend down, monthly for 2 sessions"
     status: live
     evidence: "Modelled premium, upper bound, 2016-2024, one at a time: 2 sessions on the monthly, in 315 min after the open, new contract while aligned: puts Rs -343 a lot on 73; with calls Rs -120, falling quarters Rs +1544, worst trade Rs -18321; Rs 180 lower after the model benchmark; does not beat luck."
-    live_note: "Plan holds 2 more sessions on the monthly and ends at that session's plan exit; a new contract if the trend still agrees; holding longer is your own call; check GIFT NIFTY's implied open on the Dashboard. The test had no stop: the route's premium stop and targets still apply here"
+    live_note: "Plan holds 2 more sessions on the monthly and ends at that session's plan exit; a new contract if the trend still agrees; holding longer is your own call; check GIFT NIFTY's implied open on Home. The test had no stop: the route's premium stop and targets still apply here"
     contract: monthly
     exit_plan: {stop_atr: 20, target_atr: null}   # the test had no underlying stop: 20 ATR of 15-minute candles is only a far backstop
     watchlist: [NIFTY]
@@ -133,7 +133,7 @@ strategies:
     name: "BANKNIFTY calls, day and week trend up, monthly for 2 sessions"
     status: live
     evidence: "Modelled premium, upper bound, 2016-2024, one at a time: 2 sessions on the monthly, in 315 min after the open, new contract while aligned: calls Rs -562 a lot on 326; with puts Rs -797, falling quarters Rs +115, worst trade Rs -18437; Rs 180 lower after the model benchmark; does not beat luck."
-    live_note: "Plan holds 2 more sessions on the monthly and ends at that session's plan exit; a new contract if the trend still agrees; holding longer is your own call; check GIFT NIFTY's implied open on the Dashboard. The test had no stop: the route's premium stop and targets still apply here"
+    live_note: "Plan holds 2 more sessions on the monthly and ends at that session's plan exit; a new contract if the trend still agrees; holding longer is your own call; check GIFT NIFTY's implied open on Home. The test had no stop: the route's premium stop and targets still apply here"
     contract: monthly
     exit_plan: {stop_atr: 20, target_atr: null}   # the test had no underlying stop: 20 ATR of 15-minute candles is only a far backstop
     watchlist: [BANKNIFTY]
@@ -143,7 +143,7 @@ strategies:
     name: "BANKNIFTY puts, day and week trend down, monthly for 2 sessions"
     status: live
     evidence: "Modelled premium, upper bound, 2016-2024, one at a time: 2 sessions on the monthly, in 315 min after the open, new contract while aligned: puts Rs -1657 a lot on 89; with calls Rs -797, falling quarters Rs +115, worst trade Rs -18437; Rs 180 lower after the model benchmark; does not beat luck."
-    live_note: "Plan holds 2 more sessions on the monthly and ends at that session's plan exit; a new contract if the trend still agrees; holding longer is your own call; check GIFT NIFTY's implied open on the Dashboard. The test had no stop: the route's premium stop and targets still apply here"
+    live_note: "Plan holds 2 more sessions on the monthly and ends at that session's plan exit; a new contract if the trend still agrees; holding longer is your own call; check GIFT NIFTY's implied open on Home. The test had no stop: the route's premium stop and targets still apply here"
     contract: monthly
     exit_plan: {stop_atr: 20, target_atr: null}   # the test had no underlying stop: 20 ATR of 15-minute candles is only a far backstop
     watchlist: [BANKNIFTY]

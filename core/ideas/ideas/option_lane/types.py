@@ -48,7 +48,7 @@ class Recorder(Protocol):
 class LaneDeps:
     params: dict                                    # config/ideas.yaml (load_params): option_lane, options
     tokens: dict                                    # NSE symbol -> instrument token (the catalogue)
-    contracts: dict                                 # option root -> [options.Contract]
+    contracts: dict                                 # option root -> [Contract]
     index_tokens: dict                              # index option root (NIFTY, BANKNIFTY) -> its spot token
     bars: BarsReader
     quote_reader: QuoteReader

@@ -5,7 +5,7 @@
 
 
 def test_risk_yaml_lot_limits_unchanged_and_no_nifty_weekly_block():
-    from ideas.ideas.risk_gate import load_config
+    from shared.contracts.risk_rules import load_config
     cfg, _ = load_config()
     oq = cfg["option_quality"]
     assert oq["min_option_volume"] == 100 and oq["min_option_oi"] == 250

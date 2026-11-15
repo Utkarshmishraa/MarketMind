@@ -28,7 +28,7 @@ for (const [width, height] of [[1366, 768], [1568, 950]]) {
       return route.fulfill({json: {chart: series(query.get('symbol') || '', step), underlying: {status: 'AVAILABLE', reason: '', ...series(query.get('underlying') || '', step)},
         alerts: {status: 'AVAILABLE', reason: '', items: [idea]}, journal: null, oi: null}});
     });
-    await page.goto('/chart?symbol=LICHSGFIN26NOV500PE&exchange=NFO');
+    await page.goto('/charts?symbol=LICHSGFIN26NOV500PE&exchange=NFO');
     const pair = page.getByTestId('paired-chart');
     // T-1510: the option is the main chart below; its underlying (from the same view read) on top
     const main = pair.getByTestId('paired-chart-contract');

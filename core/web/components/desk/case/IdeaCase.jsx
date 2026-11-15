@@ -1,5 +1,5 @@
 'use client';
-// Owner 9 Nov 2026 ("refactor, not change"; restore every lost feature): the selected idea's case file on the Desk, as
+// Owner 9 Nov 2026 ("refactor, not change"; restore every lost feature): the selected idea's case file in Ideas, as
 // the old Desk drew it (components/desk/DeskCase.jsx + deskCards.jsx before the 8 Nov rebuild): the header (contract,
 // side, expiry, Kite symbol with Copy, Open Kite where YOU place the order, the quick-view chart, the chart at the alert)
 // and the case cards in urgency order: Decision and Money needed per lot (act now), Trade levels, Exit liquidity,
@@ -13,7 +13,7 @@ import ReadError from '@/components/ui/ReadError';
 import CopyKiteSymbol from '@/components/personal/CopyKiteSymbol';
 import {useContractQuickView} from '@/components/chart/quick-view-context';
 import {getJson} from '@/lib/get-json';
-import {orchestratorBaseUrl, isTrustedAppHostname} from '@/lib/backend-transport';
+import {ideasBaseUrl, isTrustedAppHostname} from '@/lib/backend-transport';
 import {alertChartHref} from '@/lib/alert-chart-link';
 import {lastGoodText} from '@/lib/read-failure';
 import {provenanceLabel} from '@/lib/ui-core/provenance.js';
@@ -35,11 +35,11 @@ export function keepSameIdea(eventId) {
 export function useIdeaCase(eventId, viewVersion) {
   return useQuery({queryKey: [...IDEA_KEY(eventId || ''), viewVersion || ''], enabled: Boolean(eventId), retry: false,
     refetchOnWindowFocus: false, staleTime: 10_000, placeholderData: keepSameIdea(eventId),
-    queryFn: () => getJson(`${orchestratorBaseUrl()}${IDEA_PATH(eventId)}`, {maxAgeMs: 0})});
+    queryFn: () => getJson(`${ideasBaseUrl()}${IDEA_PATH(eventId)}`, {maxAgeMs: 0})});
 }
 
 async function saveProcess(ideaId, body) {
-  const r = await fetch(`${orchestratorBaseUrl()}${PROCESS_PATH(ideaId)}`, {method: 'POST',
+  const r = await fetch(`${ideasBaseUrl()}${PROCESS_PATH(ideaId)}`, {method: 'POST',
     headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
   const d = await r.json().catch(() => ({}));
   const listed = Array.isArray(d.detail) ? d.detail.map(x => (x && x.msg ? `${(x.loc || []).slice(-1)[0] || 'note'}: ${x.msg}` : '')).filter(Boolean).join('; ') : '';

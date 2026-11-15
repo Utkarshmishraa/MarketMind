@@ -18,7 +18,8 @@ import pytest
 
 from ideas import outcome_records
 from ideas.ideas import confirmation as cf, desk_action
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.tests.test_monitor_links import DAY, at, make_idea
 from ideas.tests.test_t2014_side_cap_and_direction import _config, _save, store  # noqa: F401
 from ideas.tests.test_t2111_desk_action import take_card
@@ -202,7 +203,10 @@ def test_old_bars_make_the_bar_groups_stale_never_judged(cfg):
     block = cf.build(inputs(1, at=late), cfg)
     assert block["groups"]["direction"]["verdict"] == cf.STALE
     assert any("the last bar closed 10:05, 30 min before the signal" in s for s in block["stale"])
-    assert "watch" not in block   # stale is information: only a contradicting direction holds
+    # T-3466 (was: "stale is information"): bars that are not today's leave the direction unchecked, so the card is held
+    assert block["watch"] == ("Not ready: the direction check could not be done (the last bar closed 10:05, 30 min "
+                              "before the signal (limit 10 min))")
+    assert block["unchecked"].startswith("Direction: the last bar closed 10:05")
 
 
 def test_a_stock_card_has_no_derivatives_data(cfg):

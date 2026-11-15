@@ -18,11 +18,11 @@ import {num, str, toMs} from './quick-contract';
 
 /** "Open full chart": the Charts page on that symbol (a Tracker leg opens on the leg itself, with its fills and levels). */
 export function chartHref(c) {
-  if (!c) return '/chart';
-  if (c.positionId) return `/chart?trade=${encodeURIComponent(c.positionId)}`;
+  if (!c) return '/charts';
+  if (c.positionId) return `/charts?trade=${encodeURIComponent(c.positionId)}`;
   const q = new URLSearchParams({symbol: c.symbol});
   if (c.exchange && HISTORY_EXCHANGES.includes(c.exchange) && c.exchange !== 'NSE') q.set('exchange', c.exchange);
-  return `/chart?${q.toString()}`;
+  return `/charts?${q.toString()}`;
 }
 
 /** The Tracker leg this is: by id, else the OPEN leg on that exact contract (newest first), else a closed one. */
@@ -139,12 +139,12 @@ export function quickLinks({position, idea}) {
     const qty = Math.abs(Number(position.quantity) || 0).toLocaleString('en-IN');
     out.push({id: 'trade', kind: 'Your trade', status: position.status === 'OPEN' ? 'OPEN' : 'CLOSED',
       text: `${position.side || ''} ${qty} · ${position.status === 'OPEN' ? 'open now' : 'closed'}${num(position.avg_price) !== null ? ` · average ${fixed(position.avg_price)}` : ''}`.trim(),
-      href: '/personal-trades'});
+      href: '/trades'});
   }
   if (idea) {
     const status = str(idea.status).toUpperCase() || 'UNKNOWN';
     out.push({id: 'idea', kind: 'Idea', status, text: `${str(idea.symbol || idea.underlying)} · ${status.toLowerCase().replace(/_/g, ' ')}${idea.side ? ` · ${str(idea.side).toLowerCase()}` : ''}`,
-      href: '/orchestrator'});
+      href: '/ideas'});
   }
   return out;
 }

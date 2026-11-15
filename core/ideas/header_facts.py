@@ -8,7 +8,7 @@ order as the Health screen's Trading readiness and Automation areas): Kite with 
 PC never logs in, by design), the F&O ban list (with the fetch attempts and the next automatic try), the session
 calendar (with the coming expiries, the holidays ahead and a special session's cited MIS square-off), today's data
 (prices and capture), market data (the data service and its age), the start-of-day cash read (read or not, never the
-figure), services, nightly jobs and the session recorder. Each item is {id, title, level act|watch|info, words, fix_href}
+figure), services, nightly jobs, the session recorder and the machine's memory (T-3202). Each item is {id, title, level act|watch|info, words, fix_href}
 plus ``lines`` (detail for the Health drawer) where it has them; ``act`` items are "to fix" (state FIX), ``watch`` items
 do not stop READY. T-2514: the market, cash, recorder and calendar-detail rules are the ones the web computed until
 T-2509 W (core/web/lib/readiness.js marketItem, cashCheck, sessionChecks, calendarCheck, banCheck before a86e0eb92),
@@ -37,10 +37,10 @@ NOT_AVAILABLE = "not available"
 # F&O ban-list loader joined Health)
 FIX_HREF = {"kite": "/system?view=kite", "ban": "/system#ban", "cal": "/system#jobs-chain",
             "data": "/system", "market": "/system", "cash": "/system?view=kite",
-            "services": "/system", "jobs": "/system#jobs-chain", "rec": "/system"}
+            "services": "/system", "jobs": "/system#jobs-chain", "rec": "/system", "machine": "/system"}
 TITLES = {"kite": "Kite login", "ban": "F&O ban list", "cal": "Session calendar", "data": "Today's data",
           "market": "Market data", "cash": "Start-of-day cash read", "services": "Services", "jobs": "Nightly jobs",
-          "rec": "Session recorder"}
+          "rec": "Session recorder", "machine": "Machine memory"}
 LIVE_DATASETS = ("ticks", "bars_1m")
 DEV = "dev"
 _DAY_NAMES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
@@ -395,10 +395,28 @@ def services_item(cards: list[dict]) -> dict[str, Any]:
     return _item("services", INFO, "All services answering", glance="All up")
 
 
+def machine_item(watchdog: dict | None) -> dict[str, Any]:
+    """T-3202 (owner 7 Nov 2026: the PC at 80-90 % memory and heating): the host watchdog's machine memory read
+    (status.json machine_memory: Windows RAM and the WSL VM against deploy/ops.conf JOBS_HEAVY_WINDOWS_RAM_MAX_PCT,
+    WINDOWS_FREE_FLOOR_MB and VM_FREE_HOLD_MB), its words as written. High is a watch row (test runs wait by
+    themselves); never a gate."""
+    m = (watchdog or {}).get("machine_memory")
+    if not isinstance(m, dict) or not isinstance(m.get("line"), str):
+        return _item("machine", INFO, "Machine memory: not measured (the host watchdog has not reported it)",
+                     glance="Not measured")
+    if m.get("level") == "high":
+        return _item("machine", WATCH, m["line"], glance="Memory high")
+    if m.get("level") == "ok":
+        return _item("machine", INFO, m["line"], glance="Fine")
+    return _item("machine", INFO, m["line"], glance="Not measured")
+
+
 def jobs_item(cards: list[dict]) -> dict[str, Any]:
     card = next((c for c in cards if c.get("id") == "jobs"), None) or {}
     if card.get("health") == "WARN":
-        return _item("jobs", WATCH, card.get("message") or "A nightly job failed", glance="A job failed")
+        # T-3468: a job whose latest run failed, or only an earlier run in the last 24 h (the latest ran again)
+        glance = "A job failed" if card.get("jobs_state") == "FAILED" or not card.get("jobs_state") else "A run failed"
+        return _item("jobs", WATCH, card.get("message") or "A nightly job failed", glance=glance)
     if card.get("health") in (None, "UNAVAILABLE"):
         return _item("jobs", WATCH, card.get("message") or "Nightly job state not known", glance="Not known")
     return _item("jobs", INFO, "Nightly jobs fine", glance="Fine")
@@ -519,5 +537,5 @@ def build(*, status: dict, cards: list[dict], rest: dict | None, collection: dic
              market_item(by_id.get("market-data"), sources.get("data"), collection, market_open),
              cash_item(cash, now, machine=machine, error=cash_error),
              services_item(cards), jobs_item(cards),
-             recorder_item(recorder, now, recorder_error)]
+             recorder_item(recorder, now, recorder_error), machine_item(sources.get("watchdog"))]
     return {"readiness": readiness(items), "data": data}

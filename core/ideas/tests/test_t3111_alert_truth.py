@@ -275,11 +275,12 @@ def test_the_day_story_says_what_fired_what_it_did_and_why_it_was_held(store):
 
 
 def test_rules_unreadable_in_a_save_become_a_monitoring_cause(store, monkeypatch, caplog):
-    from ideas.ideas import params, risk_gate
+    from shared.contracts import risk_rules
+    from shared.contracts import ideas_params as params
 
     def boom(*a, **k):
         raise OSError("SIMULATED unreadable")
-    monkeypatch.setattr(risk_gate, "load_config", boom)
+    monkeypatch.setattr(risk_rules, "load_config", boom)
     monkeypatch.setattr(params, "load_params", boom)
     store.save_ideas([])
     assert {"idea settings", "risk settings"} <= set(store.last_save["rules_unreadable"]), "old code: swallowed, no log"

@@ -305,7 +305,7 @@ def held_list_row(row: dict) -> dict:
 
 
 # T-1578: the approval line of a HELD_BACKTEST card (approval_decision). Plain words first, then the hold's own figures
-# (payload.backtest_hold, backtest_gate.hold_record); a missing figure is left out, never invented.
+# (payload.backtest_hold, written by the deleted holding modes); a missing figure is left out, never invented.
 HELD_PREFIX = "Held by the backtest gate"
 
 

@@ -15,8 +15,8 @@ import yaml
 
 import shared.session
 from ideas import tomorrow_watchlist as tw
-from ideas.ideas.params import load_params
-from ideas.ideas.series import Bar
+from shared.contracts.ideas_params import load_params
+from shared.contracts.bar import Bar
 from ideas.tomorrow_watchlist_result import direction, ways
 
 IST = shared.session.IST

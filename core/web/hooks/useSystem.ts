@@ -4,7 +4,7 @@
 // Development board and the service health of the Research scans drawer. One key per endpoint; read-only.
 import {useQuery} from '@tanstack/react-query';
 import {getBrokerAccounts} from '@/lib/api-client';
-import {orchestratorBaseUrl} from '@/lib/backend-transport';
+import {ideasBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
 import {loadSettingsOverview} from '@/lib/settings-overview';
 import {datasetQuery, QUERY_KEYS} from './query-core';
@@ -24,8 +24,8 @@ type ReadOptions = {enabled?: boolean; pollMs?: number};
 const opts = ({enabled = true, pollMs}: ReadOptions = {}) => ({...(pollMs ? POLL(pollMs) : ONCE), enabled});
 
 /** Aggregate service states and the per-service reasons from GET /health. */
-export function useOrchestratorHealth(o: ReadOptions = {pollMs: 60_000}) {
-  const query = useQuery<Json>({queryKey: SYSTEM_KEYS.serviceHealth, queryFn: () => getJson(`${orchestratorBaseUrl()}/health`, 8000), ...opts(o)});
+export function useIdeasHealth(o: ReadOptions = {pollMs: 60_000}) {
+  const query = useQuery<Json>({queryKey: SYSTEM_KEYS.serviceHealth, queryFn: () => getJson(`${ideasBaseUrl()}/health`, 8000), ...opts(o)});
   return {data: query.data ?? null, error: query.error ? (query.error as Error)?.message || 'Health read failed' : '',
     at: query.dataUpdatedAt || null, reload: query.refetch};
 }

@@ -30,7 +30,7 @@ PEAKS = {
 # not fit the 8 GB VM next to jobs. Owner, 11 Nov 2026 ("make the heavy processes lighter ... so they do not break our
 # system at run time"): jobs is sized by the VM memory budget (tests/ops/test_memory_budget.py), not from its peak (a
 # backtest grows to whatever limit it has), and it is the one limit allowed below its old value.
-VM_CAPPED = {"ideas": 4096, "jobs": 12288}   # jobs: owner 12 Nov 2026 21:45 (12 GB)
+VM_CAPPED = {"ideas": 4096, "jobs": 4608}   # jobs: owner 14 Nov 2026 night (dynamic: 4608m idle, 12 GB live for heavy jobs)
 
 
 def services() -> dict:

@@ -135,7 +135,7 @@ def day_range(data_root: Path, session: date, root: str) -> tuple[float, float] 
 def day_stats(data_root: Path, session: date, root: str) -> tuple[float, float, float] | None:
     """(low, high, traded value = sum of close x volume) of the underlying's recorded 1-minute bars of ``session``."""
     from backtest.sandbox.ports import RecordedBars
-    from ideas.clock import IST
+    from shared.session import IST
     from shared.contracts.kite_names import INDEX_SPOT_NAMES
     bars = [c for c in RecordedBars(data_root, session, lookback_days=0).minute(INDEX_SPOT_NAMES.get(root, root))
             if c.open_time.astimezone(IST).date() == session]
@@ -176,7 +176,8 @@ def band(chain: list[Listed], low: float, high: float, width: int) -> list[Liste
 def expiries(root: str, chain: list[Listed], session: date, params: dict, why: set[str]) -> set[date]:
     """The expiries the lane's chooser (and, for a My strategy root, its own rule) takes on ``session``."""
     from ideas.ideas import my_strategies as mine
-    from ideas.ideas.options import Contract, session_eligible
+    from ideas.ideas.options import session_eligible
+    from shared.contracts.option_contract import Contract
     contracts = [Contract(c.tradingsymbol, c.instrument_token, c.underlying, c.expiry, c.strike, c.option_type, c.lot_size)
                  for c in chain]
     out = set()
@@ -250,25 +251,31 @@ def plan(sessions: list[date], db: Path, out: Path, today: date, *, state: Path 
 
 
 def _params() -> dict:
-    from ideas.ideas.params import load_params
+    from shared.contracts.ideas_params import load_params
     return load_params()
 
 
 async def fetch_all(todo: dict[str, dict], out: Path, *, settings=None, client_factory=None, limiter=None,
-                    workers: int = 1, served: list | None = None) -> dict:
+                    workers: int = 1, served: list | None = None, label: str = "watch band") -> dict:
     """One read-only history request span per contract (first to last of its sessions), merged into ``<out>/<name>.json``.
     Owner decision D2 (14 Nov 2026): ``workers`` contracts are asked at once, so market-data can spread the bulk history
     reads across every logged-in Kite key (each key paced by its own budget there; this job spends no budget of its own);
-    ``served`` gets the account ids of the keys that served."""
+    ``served`` gets the account ids of the keys that served. A rate-limited ``label: contract n of N`` line goes to the
+    jobs log (``shared.observability.progress``)."""
     from backtest.tools.fetch_minute_history import fetch, merge_candles
-    from ideas.clock import IST
+    from shared.session import IST
+    from shared.observability.progress import Progress
     tally = {"written": 0, "empty": 0, "failed": 0}
+    progress, done = Progress(label, len(todo), unit="contract"), [0]
+    progress.start(f"{max(1, workers)} worker" + ("s" if max(1, workers) != 1 else ""))
     factory = client_factory or (lambda: httpx.AsyncClient(timeout=90))
     names = iter(sorted(todo))
     async with factory() as client:
         async def worker():
             for name in names:
                 await one(name)
+                done[0] += 1
+                progress.step(done[0], name, [f"{tally['written']} written, {tally['empty']} empty, {tally['failed']} failed"])
 
         async def one(name: str) -> None:
             item, path = todo[name], Path(out) / f"{name}.json"
@@ -310,6 +317,7 @@ async def fetch_all(todo: dict[str, dict], out: Path, *, settings=None, client_f
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
+    progress.finish(f"{tally['written']} written, {tally['empty']} empty, {tally['failed']} failed")
     return tally
 
 
@@ -379,7 +387,8 @@ def run(argv: list[str] | None = None) -> int:
         return 0
     served: list[str] = []
     try:
-        tally = (asyncio.run(fetch_all(planned["todo"], OUT, workers=args.workers, served=served)) if planned["todo"]
+        tally = (asyncio.run(fetch_all(planned["todo"], OUT, workers=args.workers, served=served,
+                                       label=what.replace("_", " "))) if planned["todo"]
                  else {"written": 0, "empty": 0, "failed": 0})
     except KiteSessionInvalid as exc:
         exit_session_invalid(exc)

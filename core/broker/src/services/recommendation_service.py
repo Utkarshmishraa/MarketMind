@@ -1,14 +1,15 @@
 """
 Recommendation Service.
 
-Converts an active ticker alert into a FACTUAL level sheet:
+Converts one signal (POST /wealth/recommendations/single) into a FACTUAL level sheet:
   - Entry reference (current close)
   - ATR-based stop-loss and take-profit reference levels
   - Reward-to-risk of the reference levels
 
 D-008 (6 Oct 2026): no invented win rates, no Kelly sizing, no confidence-scaled size.
-Strategy statistics are returned ONLY when a measured strategy_performance row exists, and are
-labelled IN_SAMPLE_BACKTEST_UNVALIDATED. No row -> null with basis NO_DATA.
+T-3615 (15 Nov 2026): no strategy statistics either: the strategy_performance table they came from had no writer, so
+the sheet always said NO_DATA; the table, its read and GET /wealth/signals/performance are deleted. Measured strategy
+records are the ideas service's (performance records, backtest families).
 
 No AI calls; entirely deterministic. No position size (T-1177, 21 Oct 2026): the Orchestrator (Desk) is the only
 risk and sizing authority, so this sheet carries levels only and says where sizing comes from.
@@ -17,35 +18,14 @@ risk and sizing authority, so this sheet carries levels only and says where sizi
 from __future__ import annotations
 
 import logging
-import sqlite3
 from datetime import datetime, timezone
-
-from src.services.wealth_db import connect_db, ensure_wealth_schema
 
 _log = logging.getLogger(__name__)
 
 # ATR multiples of the reference stop / target (1:2 reward-to-risk reference levels, not a sizing input).
 _STOP_ATR = 2.0
 _TARGET_ATR = 4.0
-SIZING_SOURCE = "Sizing comes from the Desk (ideas service), the only risk and sizing authority"
-EVIDENCE_STATUS_NO_DATA = "NO_DATA"
-EVIDENCE_STATUS_MEASURED = "IN_SAMPLE_BACKTEST_UNVALIDATED"
-
-
-def _get_strategy_perf(signal_type: str) -> dict | None:
-    """Measured strategy statistics, or None when no row exists (never a default)."""
-    ensure_wealth_schema()
-    try:
-        with connect_db() as conn:
-            row = conn.execute(
-                "SELECT win_rate, avg_win_loss FROM strategy_performance WHERE strategy_name = ?",
-                (signal_type.upper(),),
-            ).fetchone()
-        if row:
-            return {"win_rate": float(row[0]), "avg_win_loss": float(row[1])}
-    except Exception as exc:   # R11-23: said, not swallowed; no measured row stays None (NO_DATA), never a default
-        _log.warning("recommendation: strategy statistics read failed: %s", type(exc).__name__)
-    return None
+SIZING_SOURCE = "Sizing comes from Ideas (ideas service), the only risk and sizing authority"
 
 
 def _fetch_live_price_atr(symbol: str) -> tuple[float, float]:
@@ -109,16 +89,6 @@ def generate_recommendation(
     stop_loss = current_price - side * _STOP_ATR * atr
     take_profit = current_price + side * _TARGET_ATR * atr
 
-    perf = _get_strategy_perf(signal)
-    if perf:
-        strategy_stats = {
-            "winRate": round(perf["win_rate"], 4),
-            "avgWinLoss": round(perf["avg_win_loss"], 4),
-            "evidenceStatus": EVIDENCE_STATUS_MEASURED,
-        }
-    else:
-        strategy_stats = None
-
     risk_reward = (
         abs(take_profit - current_price) / abs(current_price - stop_loss)
         if abs(current_price - stop_loss) > 0 else 0.0
@@ -134,49 +104,7 @@ def generate_recommendation(
         "stopLoss":       round(stop_loss, 2),
         "takeProfit":     round(take_profit, 2),
         "riskReward":     round(risk_reward, 2),
-        "strategyStats":  strategy_stats,
-        "basis":          EVIDENCE_STATUS_MEASURED if strategy_stats else EVIDENCE_STATUS_NO_DATA,
         "sizingBasis":    SIZING_SOURCE,
         "atrUsed":        round(atr, 2),
         "generatedAt":    datetime.now(timezone.utc).isoformat(),
     }
-
-
-def recommendations_for_recent_alerts(
-    hours: int = 24,
-    limit: int = 20,
-) -> list[dict]:
-    """Return recommendations for the most recent high-quality alerts."""
-    ensure_wealth_schema()
-    cutoff = datetime.now(timezone.utc)
-    from datetime import timedelta
-    cutoff_iso = (cutoff - timedelta(hours=hours)).isoformat()
-
-    try:
-        with connect_db() as conn:
-            rows = conn.execute(
-                """
-                SELECT symbol, signal, confidence
-                FROM ticker_alerts
-                WHERE created_at >= ? AND severity IN ('critical','high')
-                  AND signal IN ('BUY','SELL','BREAKOUT','BREAKDOWN','SUPPORT REACHED',
-                                 'BUY WATCH','BOOK PROFIT WATCH')
-                ORDER BY confidence DESC, created_at DESC
-                LIMIT ?
-                """,
-                (cutoff_iso, limit),
-            ).fetchall()
-    except Exception:
-        return []
-
-    results = []
-    seen = set()
-    for sym, sig, conf in rows:
-        key = (sym, sig)
-        if key in seen:
-            continue
-        seen.add(key)
-        rec = generate_recommendation(sym, sig, float(conf))
-        if "error" not in rec:
-            results.append(rec)
-    return results

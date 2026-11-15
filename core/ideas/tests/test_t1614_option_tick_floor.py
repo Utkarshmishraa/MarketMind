@@ -12,7 +12,7 @@ import option_charges
 from ideas import option_guide, risk_budget
 from shared.contracts import risk_config
 from shared.contracts import daily_budget
-from ideas.ideas.options import Contract
+from shared.contracts.option_contract import Contract
 from ideas.ideas.simulate import contract_payload
 
 COSTS = __import__('option_charges').costs_on_base(risk_budget.load_costs(), None)   # T-3132: arithmetic on a fixed percent, not about the measured table

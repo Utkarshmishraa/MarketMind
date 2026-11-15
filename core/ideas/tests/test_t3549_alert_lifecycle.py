@@ -17,7 +17,7 @@ from ideas.alerts import lifecycle, service
 from ideas.clock import IST
 from ideas.ideas import desk_action
 from ideas.ideas.option_lane import check, fire, record
-from ideas.ideas.options import Contract
+from shared.contracts.option_contract import Contract
 from ideas.ideas.store import IdeaStore
 
 DAY = date(2026, 11, 16)
@@ -165,7 +165,7 @@ def test_updates_are_append_only(store):
 
 
 def test_replay_of_a_recorded_day_gives_the_same_lifecycle_as_the_live_passes(store):
-    """The same rule over the recorded Desk verdict log (one row per change) as the live passes wrote."""
+    """The same rule over the recorded Ideas verdict log (one row per change) as the live passes wrote."""
     verdicts = [{"idea_id": "I-R", "at": at("10:02:00").isoformat(), "verdict": "TAKE", "failing_check": "take",
                  "reason": "Risk checks pass", "label": "SBIN 800 CE"},
                 {"idea_id": "I-R", "at": at("10:08:00").isoformat(), "verdict": "WATCH", "failing_check": "stopped",

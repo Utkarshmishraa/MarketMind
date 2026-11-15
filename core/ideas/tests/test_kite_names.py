@@ -5,7 +5,7 @@ import pytest
 
 from shared.contracts.kite_names import (format_strike, kite_display_name, kite_expiry_label, ordinal,
                                          parse_tradingsymbol)
-from ideas.ideas.options import Contract
+from shared.contracts.option_contract import Contract
 from ideas.ideas.simulate import contract_payload
 
 # (underlying, expiry, strike, option_type, tradingsymbol, monthly) -> display. The server's copy is checked against

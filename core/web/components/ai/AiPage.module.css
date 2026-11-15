@@ -1,3 +1,5 @@
 /* T-1403: the AI screens' own bits on the layout tokens (the zones come from lib/ui-core/ui.css). T-2532: the card rows are
    the shared glance rows (components/ui/GlanceRows). */
 .screen { height: 100%; min-height: 0; }
+/* T-3637: the AI settings under the Local model card's start button */
+.sub { margin: 8px 0 4px; font-size: var(--f14); }

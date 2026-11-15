@@ -30,15 +30,24 @@ export interface NewsParams {
   region?: 'ALL' | 'IN' | 'WORLD';
   linkedOnly?: boolean;
   about?: string;
+  /** T-3611 step 8: the AI news store's marks, filtered by the server before it cuts the page */
+  category?: string;
+  severity?: string;
+  officialOnly?: boolean;
+  source?: string;
+  sector?: string;
 }
 
 export const NEWS_POLL_MS = 60_000;
 
-export function newsQuery<T = NewsPageBody>({windowHours = 72, offset = 0, limit = 60, region = 'ALL', linkedOnly = false, about = ''}: NewsParams = {}, select?: (body: NewsPageBody) => T) {
+export function newsQuery<T = NewsPageBody>({windowHours = 72, offset = 0, limit = 60, region = 'ALL', linkedOnly = false, about = '',
+  category = '', severity = '', officialOnly = false, source = '', sector = ''}: NewsParams = {}, select?: (body: NewsPageBody) => T) {
+  const marks = {...(category ? {category} : {}), ...(severity ? {severity} : {}), ...(officialOnly ? {officialOnly} : {}),
+    ...(source ? {source} : {}), ...(sector ? {sector} : {})};
   return {
-    queryKey: QUERY_KEYS.news({windowHours, offset, limit, ...(region === 'ALL' ? {} : {region}), ...(linkedOnly ? {linkedOnly} : {}), ...(about ? {about} : {})}),
+    queryKey: QUERY_KEYS.news({windowHours, offset, limit, ...(region === 'ALL' ? {} : {region}), ...(linkedOnly ? {linkedOnly} : {}), ...(about ? {about} : {}), ...marks}),
     // No signal: an AbortSignal would bypass createReadTransport's dedupe.
-    queryFn: () => getMarketNews({windowHours, offset, limit, region, linkedOnly, about}) as Promise<NewsPageBody>,
+    queryFn: () => getMarketNews({windowHours, offset, limit, region, linkedOnly, about, ...marks}) as Promise<NewsPageBody>,
     refetchInterval: NEWS_POLL_MS,
     staleTime: 15_000,
     // like the Dashboard's other reads: a failed read says so at once (the next poll retries), no hidden retry that leaves

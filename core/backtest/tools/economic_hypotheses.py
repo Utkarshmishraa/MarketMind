@@ -97,11 +97,11 @@ def decomposition(inp: rr.RuleInput, p: dict, reading: str) -> list[dict]:
         conds = [x for x in conds if x]
         gap = _pct(o1, c)
         for cond in conds:
-            ev = ses._event(inp, f"overnight|{cond}", reading, 1, b.session, b.session, c, o1, "OPEN_NEXT")
+            ev = ses._event(inp, f"overnight|{cond}", reading, 1, b.session, b.session, c, o1, "OPEN_NEXT", exit_day=nxt.session)
             out += [ev] if ev else []
         intraday_conds = conds + (["gap_up"] if gap >= g else ["gap_down"] if gap <= -g else [])
         for cond in intraday_conds:
-            ev = ses._event(inp, f"intraday|{cond}", reading, 1, nxt.session, nxt.session, o1, c1, "CLOSE")
+            ev = ses._event(inp, f"intraday|{cond}", reading, 1, nxt.session, nxt.session, o1, c1, "CLOSE", exit_day=nxt.session)
             out += [ev] if ev else []
     return out
 
@@ -256,7 +256,7 @@ def _sessions_after(sch, day: date, n: int) -> date | None:
 def iv_percentile(inp: rr.RuleInput, p: dict, reading: str) -> list[dict]:
     if underlying_of(inp.symbol) is None or not inp.fo_eod:
         return []
-    from backtest.core.engine import dated_lot
+    from backtest.core.engine import lot_reader
     sch, rate, hold, out, model = inp.schedule, _rate(), int(p["hold_sessions"]), [], _model()
     days = sorted(inp.fo_eod)
     last = days[-1]
@@ -273,7 +273,7 @@ def iv_percentile(inp: rr.RuleInput, p: dict, reading: str) -> list[dict]:
             continue
         kind = "low" if 100.0 * sum(v < iv for v in window) / len(window) < float(p["pctl"]) else "other"
         later = {(r.expiry, float(r.strike), r.option_type): r for r in (inp.fo_eod.get(exit_day) or [])}
-        lot = dated_lot(underlying_of(inp.symbol), date.fromisoformat(expiry), model, 0)[0] or None   # T-3604: the contract's NSE lot
+        lot = lot_reader(underlying_of(inp.symbol), day, model, 0)(date.fromisoformat(expiry))[0] or None   # T-3604/T-3607: NSE lot known that day
         for side in ("CE", "PE"):
             entry = float(legs[side].close)
             if exit_day > last:

@@ -37,16 +37,17 @@ from ideas.ideas.lifecycle import Idea
 from ideas.ideas import own_levels
 from ideas.ideas.next_up import NextUpScanner
 from ideas.ideas.option_lane.live import LiveLane
-from ideas.ideas.options import Contract
+from shared.contracts.option_contract import Contract
 from ideas.ideas.paper_trial_pass import PaperTrialPass
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from ideas.ideas.picks import OPEN_STATUSES
 from ideas.ideas.stream_leases import StreamLeases
 from ideas.ideas.scan import rank_universe
 from ideas.ideas.pacing import RateLimiter, next_bar_close, PassTuning
 from ideas.ideas.stop_watch import StopWatchPass, stop_watch_incidents
 from ideas.ideas.ranking import equity_shortfall
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.ideas.simulate import simulate_equity
 from ideas.ideas.equity import set_instrument_ticks
 from ideas.ideas.untracked import UNTRACKED_SWEEP_S, ended_untracked_ideas

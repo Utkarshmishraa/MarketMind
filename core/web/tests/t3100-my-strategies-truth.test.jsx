@@ -102,7 +102,7 @@ describe('Test a day shows every recorded day', () => {
     expect(rows[1].text).toContain('stopped after 60 minutes');
     expect(rows[2].text).toContain('not run: before the daily test started');
   });
-  it('only a run that kept its store opens on the Desk', () => {
+  it('only a run that kept its store opens in Ideas', () => {
     expect(REVIEW.testDayView(body, CLOSED, false).dayRows.map(r => r.canShow)).toEqual([true, false, false, false]);
   });
   it('the empty text says it runs by itself', () => {

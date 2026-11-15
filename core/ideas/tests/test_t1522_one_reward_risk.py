@@ -14,6 +14,7 @@ from pathlib import Path
 
 from ideas import reward_risk, risk_budget
 from ideas.ideas import levels, picks, plain_facts, risk_gate
+from shared.contracts import risk_rules
 from ideas.tests.test_t362_fail_closed import app, card, seed  # noqa: F401 - the real-app fixture
 
 ENTRY, STOP, TARGETS = 100.0, 90.0, [110.0, 120.0, 160.0]     # R 1.0, 2.0, 6.0: t1 1.0, t2 2.0, blended 3.0
@@ -45,7 +46,7 @@ def test_the_gate_error_card_carries_the_helpers_reward_risk(app, monkeypatch): 
     monkeypatch.setattr(risk_gate, "evaluate", broken)
     shown = card(client, "rr-err")
     assert shown["risk_gate"].get("gate_error") is True
-    basis = reward_risk.basis_of(risk_gate.load_config()[0].get("entry"))
+    basis = reward_risk.basis_of(risk_rules.load_config()[0].get("entry"))
     assert shown["rr_basis"] == basis
     assert shown["reward_risk"] == reward_risk.value(100.0, 85.0, [115.0, 122.5, 130.0], basis)
 

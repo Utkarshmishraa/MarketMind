@@ -4,7 +4,7 @@
 // the Insights and Portfolio summary cards that read only that list, and the per-holding analysis opened from it are
 // deleted; Kite holdings show by themselves and nothing is held outside Kite).
 import { useMemo } from 'react';
-import styles from '@/app/portfolio/portfolio.module.css';
+import styles from './portfolio.module.css';
 import {exactMoney, fixed} from '@/lib/ui-core/money.js';
 import {holdingsAge, holdingsKpis, kiteFigures} from './holdings-template';
 import {buildHoldingsView} from './holdings-view';
@@ -212,6 +212,6 @@ export function KiteHoldingsBody({rows = [], broker = null, showRupees = false, 
     </> : rows.length ? <EmptyState state="unavailable" title="Kite sent holdings without values"
         reason="No substitute values are shown. The table fills with Kite's next holdings read." />
       : <EmptyState title="No holdings in Kite" reason="Kite lists no shares in your demat account" />}
-    <p className="ui-state">Bought today (CNC) and F&amp;O positions: <a href="/personal-trades">Trades › Today</a></p>
+    <p className="ui-state">Bought today (CNC) and F&amp;O positions: <a href="/trades">Trades › Open</a></p>
   </section>;
 }

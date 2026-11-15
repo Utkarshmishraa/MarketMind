@@ -236,7 +236,7 @@ def rule() -> dict | None:
     import logging
 
     from ideas.ideas import card_readiness
-    from ideas.ideas.params import load_params
+    from shared.contracts.ideas_params import load_params
     try:
         return card_readiness.settings(load_params())
     except Exception:  # noqa: BLE001 - unreadable rule: stated in every row
@@ -257,7 +257,7 @@ def rule_text(cfg: dict | None) -> str:
     from ideas.ideas import card_readiness
     proof = card_readiness.proof_rule(cfg) if cfg is not None else "the proof rule could not be read"
     return ("Each stage needs the one before it: an idea type without backtest evidence stays Research whatever its "
-            f"paper record. Proven is the Desk's one proof rule ({proof}); modelled, replayed and test numbers never "
+            f"paper record. Proven is the one proof rule ({proof}); modelled, replayed and test numbers never "
             "count as paper proof.")
 
 

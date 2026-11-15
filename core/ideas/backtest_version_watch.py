@@ -4,8 +4,7 @@ The gate's config version (backtest/core/gate_store.py ``gate_config_version``) 
 the implementation files of the backtest. A deploy that touches one of those files gives the running code a new
 version, while the gate cache still holds cells built for the old one until the next rebuild (after 15:45, or the
 night run). Until then every new entry verdict is HOLD ``CONFIG_VERSION_MISMATCH`` with no current expectancy
-figure; in ``mode: enforce_negative`` the entries whose last complete (older-version) result was negative are held on
-that older figure (owner, 22 Oct 2026), the others as having no backtest figure (T-2077, owner 26 Oct 2026).
+figure (a label: D-013, no verdict holds anything).
 
 This module only makes that visible (System / Operations "batch health" alerts and a startup log line):
 - ``version_status``: is the gate cache built for the version this code computes (``stale_check.status``);
@@ -46,28 +45,23 @@ def is_blind(verdict: dict) -> bool:
 
 def todays_share(verdicts: Iterable[dict]) -> dict:
     """Pure counts over one session's stored verdicts. N/A verdicts (kinds the gate does not apply to) are left out:
-    they never read the cache. ``held_on_older``: blind verdicts the gate held (stored ``routing: HELD_BACKTEST``, set
-    by backtest_gate.holds_for on the save path) that carry the older build's NEGATIVE figure (T-1615: a mismatch
-    held for another reason, e.g. mode enforce holding every non-ELIGIBLE verdict, is not 'held on the older figure')."""
-    from ideas.ideas.backtest_gate import older_negative_expectancy
-    checked = blind = with_figure = held_older = 0
+    they never read the cache."""
+    checked = blind = with_figure = 0
     for v in verdicts:
         if not isinstance(v, dict) or v.get("verdict") == "N/A":
             continue
         checked += 1
         blind += is_blind(v)
-        held_older += (is_blind(v) and v.get("routing") == "HELD_BACKTEST"
-                       and older_negative_expectancy(v) is not None)
         expectancy = v.get("expectancy")
         with_figure += isinstance(expectancy, (int, float)) and not isinstance(expectancy, bool)
-    return {"checked": checked, "blind": blind, "with_figure": with_figure, "held_on_older": held_older,
+    return {"checked": checked, "blind": blind, "with_figure": with_figure,
             "blind_share": round(blind / checked, 3) if checked else None}
 
 
 def todays_verdicts(connect: Callable, session: date) -> list[dict]:
     """The backtest_gate verdicts frozen into the detail of ``session``'s (IST) idea events. ``connect`` is the idea
     store's own ``connect`` (WAL + busy_timeout); only SELECTs are run."""
-    from ideas.ideas.series import IST
+    from shared.session import IST
     floor = (session - timedelta(days=1)).isoformat()   # a broad text bound; the IST day is checked per row below
     out: list[dict] = []
     with connect() as conn:
@@ -97,7 +91,7 @@ def gate_mode() -> str | None:
 
 
 def _ist_clock(value) -> str | None:
-    from ideas.ideas.series import IST
+    from shared.session import IST
     try:
         moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     except (TypeError, ValueError):
@@ -143,7 +137,7 @@ def version_reason(version: dict) -> str:
 def assess(*, session: date, version: dict | None, counts: dict | None, mode: str | None,
            observed_at: datetime, error: str | None = None) -> dict:
     """Pure: the state and the plain sentence for the Operations page."""
-    counts = counts or {"checked": 0, "blind": 0, "with_figure": 0, "held_on_older": 0, "blind_share": None}
+    counts = counts or {"checked": 0, "blind": 0, "with_figure": 0, "blind_share": None}
     base = {"session": session.isoformat(), "observed_at": observed_at.isoformat(), "mode": mode,
             "version_state": (version or {}).get("state"), "running_version": (version or {}).get("version"),
             "cache_built_for": (version or {}).get("built_for"), **counts,
@@ -154,10 +148,7 @@ def assess(*, session: date, version: dict | None, counts: dict | None, mode: st
     share = f"{counts['blind']} of {counts['checked']} of today's entry checks"
     if counts["checked"]:
         share += f" ({counts['blind_share']:.0%})"
-    # T-2077 (owner 26 Oct 2026): in enforce_negative a verdict with no figure is held too
-    effect = (f" {counts.get('held_on_older', 0)} of them were held on the older version's negative figure; the "
-              "others were held with no backtest figure." if mode == "enforce_negative"
-              else " They carry no backtest figure.")
+    effect = " They carry no backtest figure."
     if version.get("state") != "CURRENT":
         reason = version_reason(version)
         return {**base, "state": BLIND, "plain_reason": reason, "changed": version.get("changed"),
@@ -176,7 +167,7 @@ def assess(*, session: date, version: dict | None, counts: dict | None, mode: st
 
 def current(connect: Callable | None, now: datetime | None = None) -> dict:
     """Live assessment; never raises (an unreadable input is UNKNOWN with the reason)."""
-    from ideas.ideas.series import IST
+    from shared.session import IST
     now = now or datetime.now(timezone.utc)
     session = now.astimezone(IST).date()
     version = counts = mode = None

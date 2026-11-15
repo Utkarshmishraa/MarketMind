@@ -154,6 +154,10 @@ export function eventsView(plan, error = '', phase = null, nextDay = phase?.next
       items: Array.isArray(next?.items) ? next.items : [],
       empty: next ? (next.reason || 'No market events listed for the next session') : `${NOT_AVAILABLE} · the plan lists today's events only`});
   }
+  // T-3611 step 8: results dates and scheduled releases further out (scheduled time; the actual once the issuer's
+  // announcement was seen), each with its day; the group shows only when the plan lists one (no empty hole)
+  const upcoming = Array.isArray(cal.events_upcoming) ? cal.events_upcoming : [];
+  if (upcoming.length) groups.push({when: 'Coming up', items: upcoming.map(e => ({...e, label: `${dayLabel(e.date)} · ${e.label}`})), empty: ''});
   return {detail, groups, nextListed: nextListedEvent(groups, cal.next_listed)};
 }
 
@@ -194,7 +198,7 @@ export function yesterdayLine(plan) {
   return {text: `Ideas yesterday ${rFormat.rText(n(y.total_r))}${counts}`, asOf: y.as_of || null};
 }
 
-/** Ideas waiting on the Desk (the monitor queue count): {count, asOf}; null until the monitor answers. The decision is
+/** Ideas waiting in Ideas (the monitor queue count): {count, asOf}; null until the monitor answers. The decision is
  *  the Desk's; the Dashboard only links to it. */
 export function deskWaiting(monitor) {
   if (!monitor) return null;

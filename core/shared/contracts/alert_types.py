@@ -16,6 +16,11 @@ _CACHE: dict[tuple[str, float, tuple[str, ...]], frozenset[str]] = {}
 
 
 CAPTURE_LOSS = "CAPTURE_LOSS"   # T-3190: the one kind of a day's lost live data (was SERVICE_DOWN)
+# T-3353: the external backup drive not attached (ideas/alerts/backup_drive.py); data tier, one alert per outage
+BACKUP_DRIVE_MISSING = "BACKUP_DRIVE_MISSING"
+# T-3612: a ready multi-leg setup the Desk proposes (ideas/ideas/strategy_ideas); INFO, never takeable, never an order
+STRATEGY_IDEA = "STRATEGY_IDEA"
+STRATEGY_PRODUCER = "strategy_ideas"
 
 
 class AlertTypesError(ValueError):

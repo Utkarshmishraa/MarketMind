@@ -137,4 +137,5 @@ def test_t3550_index_final_settlement_basis_is_dated():
     assert fs.index_final_settlement(date(2020, 1, 1)) == fs.INDEX_CLOSE
     assert fs.index_final_settlement(date(2026, 12, 6)) == fs.INDEX_CLOSE
     assert fs.index_final_settlement(date(2026, 12, 7)) == "INDEX_FROM_CONSTITUENT_VWAP_LAST_30_MIN_CTS"
-    assert fs.index_final_settlement(date(2026, 11, 26), "BSE") == fs.UNKNOWN   # BSE index derivatives: not read
+    assert fs.index_final_settlement(date(2026, 11, 26), "BSE") == fs.INDEX_CLOSE   # T-3467: SEBI master circular
+    assert fs.index_final_settlement(date(2024, 12, 29), "BSE") == fs.UNKNOWN       # before it no BSE source read

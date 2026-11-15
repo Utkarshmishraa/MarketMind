@@ -5,7 +5,7 @@
 import {describe, expect, it, vi} from 'vitest';
 import {renderWithQuery} from './support/render-query.jsx';
 
-vi.mock('next/navigation', () => ({usePathname: () => '/personal-trades', useRouter: () => ({push: () => {}}),
+vi.mock('next/navigation', () => ({usePathname: () => '/trades', useRouter: () => ({push: () => {}}),
   useSearchParams: () => new URLSearchParams('')}));
 const {TradesView} = await import('../components/trades/TradesPage.jsx');
 const {default: Performance} = await import('../components/trades/Performance.jsx');

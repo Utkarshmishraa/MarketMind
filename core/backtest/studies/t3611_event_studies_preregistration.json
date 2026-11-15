@@ -1,0 +1,66 @@
+{
+  "id": "T-3611-event-studies",
+  "ticket": "T-3611",
+  "program": "T-3611 market intelligence (owner 14 Nov 2026), step 7: event studies",
+  "registered": "2026-11-15",
+  "status": "NOT CERTIFIED",
+  "label": "RESEARCH · NOT CERTIFIED · information only. News and macro event studies on what the system knew at the time (availability-based); nothing here alerts, gates, sizes or orders.",
+  "hypothesis": "Events the system could see move the instrument they concern more than a matched quiet moment does (magnitude groups), and labelled positive / negative news moves it the labelled way (directional groups), after it became visible.",
+  "availability": {
+    "rule": "an event is visible at the first known-before snapshot T (each 5-minute bar start of a session on the NIFTY 50 clock) whose AI news store read (GET /v1/news/known_before, first_seen_at <= T) holds it; a scheduled macro release at the first snapshot at or after its market_events known_at (the store's first sight of the issuer's announcement). published_at and the scheduled time are never the visible time. Group labels are what that snapshot held at T; later corrections, classifications or event links never move a unit to another group.",
+    "anchor": "the close of the last bar that ended at or before T (the previous session's close when T is a session open); the windows start at T (in session) or at the open (off-market visibility, the gap reported apart)",
+    "latency_diagnostic": "a second measure anchored at published_at (news) or actual_at / the scheduled instant (macro), labelled LATENCY_DIAGNOSTIC: shown with the first-seen lag, never graded, never a try"
+  },
+  "split": {
+    "rule": "forward only, like the research library's forward record: sessions after the registered day as they arrive. News history starts with live capture (store first_seen_at), so there is no development history; no session on or before the registered day and no research holdout read is ever made here (a later holdout read only through backtest.core.holdout_once with the owner's approval).",
+    "first_session_after": "2026-11-15"
+  },
+  "groups": {
+    "OFFICIAL": {"kind": "magnitude", "rule": "a news unit with an official source item or an event CONFIRMED by an official filing at T"},
+    "REPORTED": {"kind": "magnitude", "rule": "every other news unit"},
+    "SCHEDULED_MACRO": {"kind": "magnitude", "rule": "a scheduled macro release (RBI, FOMC, CPI, GDP) seen published (RELEASE_PUBLISHED)"},
+    "MACRO_RBI": {"kind": "magnitude", "releases": ["IN_RBI_MPC"]},
+    "MACRO_FOMC": {"kind": "magnitude", "releases": ["US_FOMC"]},
+    "MACRO_CPI": {"kind": "magnitude", "releases": ["IN_CPI", "US_CPI"]},
+    "MACRO_GDP": {"kind": "magnitude", "releases": ["IN_GDP", "US_GDP"]},
+    "UNSCHEDULED": {"kind": "magnitude", "rule": "a news unit not within scheduled_overlap_minutes of a scheduled release's visible time when its scope is MACRO"},
+    "LABEL_POSITIVE": {"kind": "directional", "side": 1, "rule": "the unit's articles at T say POSITIVE and none NEGATIVE or MIXED"},
+    "LABEL_NEGATIVE": {"kind": "directional", "side": -1, "rule": "the unit's articles at T say NEGATIVE and none POSITIVE or MIXED"},
+    "LABEL_NEUTRAL": {"kind": "magnitude", "rule": "a neutral rule matched (NEUTRAL) and no lean"},
+    "LABEL_UNKNOWN": {"kind": "magnitude", "rule": "classified but no rule matched (UNKNOWN); never pooled with NEUTRAL"},
+    "HIGH_SEVERITY": {"kind": "magnitude", "rule": "any article at T labelled severity HIGH"},
+    "CONFLICTING": {"kind": "magnitude", "rule": "articles at T both POSITIVE and NEGATIVE, or MIXED, or the event CONTRADICTED"}
+  },
+  "descriptive_only": {
+    "NO_RELEVANT_NEWS": "the control pool: snapshot moments with an OK store read and no news relevant to the instrument first seen in the quiet hours before; the baseline every group is measured against, not a try",
+    "LABEL_PENDING": "a unit whose articles had no classification yet at T; counted, not a try"
+  },
+  "scheduled_macro_releases": {"IN_RBI_MPC": "MACRO_RBI", "US_FOMC": "MACRO_FOMC", "IN_CPI": "MACRO_CPI", "US_CPI": "MACRO_CPI", "IN_GDP": "MACRO_GDP", "US_GDP": "MACRO_GDP"},
+  "scheduled_overlap_minutes": 60,
+  "instrument": "the event's own company (subject SYM:<symbol>) on its stored 5-minute bars; NIFTY 50 for a market or macro scope, an index subject or an event reaching INDEX:NIFTY 50; scheduled macro releases on NIFTY 50. No stored bars = counted, not measured.",
+  "windows": {
+    "5m": {"minutes": 5}, "15m": {"minutes": 15}, "30m": {"minutes": 30}, "60m": {"minutes": 60},
+    "close": {"sessions": 0}, "next_session": {"sessions": 1}, "s3": {"sessions": 3}, "s5": {"sessions": 5}
+  },
+  "window_rules": "minute windows end inside the visible session (a window past the close is not measured); session windows end at the close of the Nth session after the visible session on the shared.session calendar (missing bars on that session = not measured)",
+  "bar_minutes": 5,
+  "metrics": ["return (last close / anchor - 1)", "MFE and MAE (best / worst excursion in the group's direction, + for magnitude groups)", "realised volatility (root sum of squared 5-minute log returns)", "volume change (window volume / the same clock slots' mean over the previous volume_baseline_sessions sessions; day volume for session windows; none for an index without volume)", "gap (off-market visibility: first open / anchor - 1)", "reaction latency (minutes to the first bar within latency_within_minutes whose move from the anchor is at least latency_sigmas x the previous session's 5-minute sigma)", "reversal frequency (share of units whose window return has the opposite sign to the reversal_reference window's)"],
+  "volume_baseline_sessions": 5,
+  "latency_sigmas": 2.0,
+  "latency_within_minutes": 60,
+  "reversal_reference": "15m",
+  "control": {"draws_per_unit": 5, "seed": 20261115, "quiet_hours": 24, "rule": "the same instrument at the same clock time on other forward sessions, an OK store read, no relevant news first seen in the quiet hours before, seeded per unit"},
+  "statistic": "per unit and window: magnitude groups |r| minus its controls' mean |r|; directional groups side x r minus its controls' mean r. A unit with no control is counted, not scored.",
+  "decision_rule": {
+    "min_events": 30,
+    "min_sessions": 20,
+    "below_minimum": "INSUFFICIENT: sample sizes shown, never graded",
+    "test": "mean of per-session means with the day-clustered t (research_rules.day_mean / clustered_se), one-sided p",
+    "small_edge": "mean > 0, t >= t_min and Benjamini-Yekutieli q <= fdr_q over every registered try (an insufficient try at p = 1)",
+    "confirmed": "small edge, the whole-search correction (backtest.research.search_correction.reality_check, Hansen SPA over every graded try's daily series) significant and this try beating the search's max-t",
+    "t_min": 2.0,
+    "fdr_q": 0.10,
+    "grades": ["INSUFFICIENT", "NO_EDGE", "SMALL_EDGE", "CONFIRMED"]
+  },
+  "trials": "one try per group x window per study version in backtest.trial_ledger (source EVENT_STUDY); controls, descriptive groups and the latency diagnostic are no tries"
+}

@@ -15,11 +15,11 @@ from fastapi.testclient import TestClient
 
 from ideas.api import create_app
 from ideas.ideas import journal, liquidity
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.tests.test_backtest_gate import daily, gate_root, good_cell, idea, live_store  # noqa: F401
-from ideas.tests.test_backtest_gate_enforce import set_mode
+from ideas.tests.test_backtest_gate_advisory import set_mode
 from ideas.tests.test_runtime import make_settings
-from ideas.tests.test_t1357_negative_expectancy_hold import by_key, cells, negative_store, scenario  # noqa: F401
+from ideas.tests.gate_scenarios import save_held, by_key, cells, negative_store, scenario  # noqa: F401
 
 NOW = datetime(2026, 10, 1, 10, 55, tzinfo=IST)
 
@@ -46,10 +46,10 @@ def test_worker_pass_stores_quote_and_gate_verdict_of_pending_and_held_cards_onc
     from ideas.ideas import monitor
     monkeypatch.setattr(monitor, "clock", lambda: NOW)
     monkeypatch.setattr(liquidity, "option_quote", thin_quote)
-    set_mode(monkeypatch, "enforce_negative", allow_override=True)
+    set_mode(monkeypatch, "advisory")
     path = tmp_path / "live.sqlite3"
     store = negative_store(path)
-    created = by_key(store.save_ideas(scenario()))
+    created = by_key(save_held(store, scenario()))
     held, pending = created["neg1:NEW_IDEA"], created["good1:NEW_IDEA"]
     assert held["status"] == "HELD_BACKTEST" and pending["status"] == "PENDING_APPROVAL"
     with TestClient(create_app(make_settings(path, insight=False))):   # builds the router: registers the annotation
@@ -104,10 +104,10 @@ def test_t1629_the_row_stores_the_quote_the_card_showed_and_reads_no_second_quot
     card did not show). Old code: option_quote was called here for the held card and its quote stored."""
     from ideas.ideas import monitor
     monkeypatch.setattr(monitor, "clock", lambda: NOW)
-    set_mode(monkeypatch, "enforce_negative", allow_override=True)
+    set_mode(monkeypatch, "advisory")
     path = tmp_path / "live.sqlite3"
     store = negative_store(path)
-    held = by_key(store.save_ideas(scenario()))["neg1:NEW_IDEA"]
+    held = by_key(save_held(store, scenario()))["neg1:NEW_IDEA"]
     assert held["status"] == "HELD_BACKTEST"
     calls = []
 

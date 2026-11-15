@@ -17,7 +17,7 @@ import pytest
 
 from ideas import contract_validity
 from ideas.ideas import monitor
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_monitor_links import CFG, DAY, Tracker, approve, at, make_idea, position
 

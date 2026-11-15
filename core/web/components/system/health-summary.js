@@ -23,7 +23,7 @@ const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const up = v => String(v || '').toUpperCase();
 
 /** The items' reading order inside one urgency level ('readiness' = the one "Not checked" item of an older board). */
-export const HEALTH_ITEMS = Object.freeze(['readiness', 'kite', 'ban', 'cal', 'data', 'market', 'cash', 'jobs', 'services', 'rec', 'backups',
+export const HEALTH_ITEMS = Object.freeze(['readiness', 'kite', 'ban', 'cal', 'data', 'market', 'cash', 'jobs', 'services', 'rec', 'machine', 'backups',
   'incidents']);
 /** The chip word of each level (the same words on every item). */
 export const LEVEL_WORDS = Object.freeze({act: 'Act now', watch: 'Watch', info: 'Fine', unknown: 'Could not check'});
@@ -32,7 +32,7 @@ export const LEVEL_WORDS = Object.freeze({act: 'Act now', watch: 'Watch', info: 
 export const DETAIL_LINKS = Object.freeze({
   kite: ['/system?view=kite', 'Kite and accounts'],
   ban: ['/system#ban', 'F&O ban list'],
-  cal: ['/dashboard', 'Dashboard events'],
+  cal: ['/home', 'Home events'],
   cash: ['/system?view=kite', 'Kite and accounts'],
   jobs: ['/system#jobs-chain', 'Jobs'],
   backups: ['/system?view=setup#storage-act', 'Storage'],
@@ -44,14 +44,14 @@ export const DETAIL_LINKS = Object.freeze({
 export const HEALTH_AREAS = Object.freeze([
   {id: 'trading', title: 'Trading readiness', items: ['readiness', 'kite', 'ban', 'cal', 'data', 'market', 'cash'], kpi: 'Ready',
     links: [['/system?view=kite', 'Kite and accounts'], ['/system#jobs-chain', 'Jobs']]},
-  {id: 'automation', title: 'Automation', items: ['jobs', 'services', 'rec'], kpi: 'Running',
+  {id: 'automation', title: 'Automation', items: ['jobs', 'services', 'rec', 'machine'], kpi: 'Running',
     links: [['/system#jobs-chain', 'Jobs']]},
   {id: 'safety', title: 'Safety', items: ['backups', 'incidents'], kpi: 'Safe',
     links: [['/system?view=setup#storage-act', 'Storage']]},
 ]);
 /** The short name of each item (the KPI's change line names the item that is not fine; <= 12 characters). */
 export const SHORT = Object.freeze({readiness: 'Readiness', kite: 'Kite login', ban: 'Ban list', cal: 'Calendar', data: 'Data',
-  market: 'Market data', cash: 'Cash read', rec: 'Recorder', jobs: 'Jobs', services: 'Services', backups: 'Backups', incidents: 'Incidents'});
+  market: 'Market data', cash: 'Cash read', rec: 'Recorder', machine: 'Memory', jobs: 'Jobs', services: 'Services', backups: 'Backups', incidents: 'Incidents'});
 
 /** An action: `login` (Kite's login page), `ban` (the ban-list fixes in the drawer) or `link` (the tab that fixes it). */
 const go = id => (DETAIL_LINKS[id] ? {kind: 'link', href: DETAIL_LINKS[id][0], label: `Open ${DETAIL_LINKS[id][1]}`} : null);
@@ -81,7 +81,7 @@ const FIXES = Object.freeze({
   rec: {todo: 'Start the session recorder by hand (the operations guide says how).', action: null},
 });
 const TAB_NAMES = Object.freeze({'/system?view=kite': 'Kite and accounts', '/system#jobs-chain': 'Jobs', '/system#ban': 'F&O ban list',
-  '/system?view=setup': 'Setup', '/system?view=setup#storage-act': 'Storage', '/system': 'Health'});
+  '/system?view=setup': 'Settings', '/system?view=setup#storage-act': 'Storage', '/system': 'Health'});
 
 /** One served readiness item (lib/readiness.js readinessItems) as a Health item: its level, glance (the row's short
  *  state) and words (the drawer's sentence) as served; a server without a glance gives the level word, never the

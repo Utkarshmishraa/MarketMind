@@ -23,7 +23,8 @@ import shared.session
 from market_data import history_days as hd
 from ideas.ideas import barcache
 from ideas.ideas.barcache import BarCache
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.ideas.service import IdeasService
 
 DAY = datetime(2026, 10, 22).date()          # a Thursday session (config/market_calendar.json); 20 Oct a holiday

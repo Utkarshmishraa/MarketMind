@@ -125,7 +125,7 @@ async def main(session: date, tracker_url: str | None = None, *, settings=None, 
         jobs.append((file_name, contracts[name], folder, kind))
     factory = client_factory or (lambda: httpx.AsyncClient(timeout=90))
     async with factory() as client:
-        await fetch_session_options.archive_contracts(client, jobs, session, summary, settings=settings,
+        await fetch_session_options.archive_contracts(client, jobs, session, summary, settings=settings, label="traded contracts",
                                                       limiter=limiter)
     return summary
 

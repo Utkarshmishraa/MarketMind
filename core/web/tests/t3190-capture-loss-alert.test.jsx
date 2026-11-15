@@ -7,7 +7,7 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 
 const NOW = Date.parse('2026-11-06T12:01:00Z');   // Fri 6 Nov 17:31 IST, fixed
-vi.mock('next/navigation', () => ({usePathname: () => '/dashboard', useRouter: () => ({push: () => {}})}));
+vi.mock('next/navigation', () => ({usePathname: () => '/home', useRouter: () => ({push: () => {}})}));
 vi.mock('../components/ui/use-now', () => ({useNow: () => NOW, useMinuteNow: () => NOW}));
 const feed = vi.hoisted(() => ({current: {data: null, error: '', at: null, acks: null, acksError: ''}}));
 vi.mock('../components/alerts-global/monitor-feed', () => ({useMonitorFeed: () => feed.current}));
@@ -67,7 +67,7 @@ describe('T-3190 the box says which symbols, how many minutes and whether tonigh
     expect(html).toContain('Can be repaired tonight');
     expect(html).not.toContain('data-control="restart"');
     expect(html).not.toContain('Restart');
-    expect(html).not.toContain('Open on Desk');
+    expect(html).not.toContain('Open in Ideas');
   });
 
   it('says plainly when tonight cannot repair it', () => {

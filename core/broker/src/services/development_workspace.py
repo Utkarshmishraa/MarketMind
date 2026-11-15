@@ -478,7 +478,7 @@ def batch_snapshot() -> dict:
         'status': 'WORKER_RUNNING' if trade_journal._worker and trade_journal._worker.is_alive() else 'WORKER_STOPPED',
         'interval_seconds': 60, 'history': [], 'result': {},
         'coverage': 'Worker liveness only; successful account capture is verified in Portfolio. No account data is returned here.',
-        'source': 'trade_journal.py', 'href': '/portfolio'})
+        'source': 'trade_journal.py', 'href': '/trades?tab=holdings'})
     return {'observed_at': now, 'jobs': jobs, 'read_only': True,
         'limitations': ['Opening this page does not run jobs or call a broker.', 'Unknown schedule or missing history is not a successful run.',
             'AI jobs are read from the AI service; if the AI service is down they show as UNAVAILABLE.', 'Model training is not scheduled.']}

@@ -15,7 +15,7 @@ from datetime import date, datetime, timedelta
 
 import shared.session
 from jobs.jobs import load_settings
-from ideas.ideas.series import IST
+from shared.session import IST
 from backtest.core import cli, load_config
 from backtest.core import data as bt_data
 

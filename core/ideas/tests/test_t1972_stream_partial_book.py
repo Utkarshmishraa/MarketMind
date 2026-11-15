@@ -21,9 +21,9 @@ from datetime import datetime, timedelta
 import ideas.loopback_url as loopback
 from ideas import clock as clk
 from ideas.ideas import liquidity, monitor, ws_quotes
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.tests.test_backtest_gate import gate_root, live_store  # noqa: F401
-from ideas.tests.test_t1357_negative_expectancy_hold import cells  # noqa: F401
+from ideas.tests.gate_scenarios import cells  # noqa: F401
 from ideas.tests.test_t2112_desk_live_quotes import LANES, NOW as ROUTE_NOW, _bodies, _lanes, _store
 
 REAL_PREFETCH = liquidity.prefetch_contract_quotes   # the conftest stubs it per test; this module runs the real read

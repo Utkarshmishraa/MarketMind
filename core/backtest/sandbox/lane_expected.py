@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 import shared.session
-from ideas.clock import IST
+from shared.session import IST
 
 ONE_MINUTE = timedelta(minutes=1)
 WATCHLIST, INDEX, MY_STRATEGY = "watchlist", "index", "my_strategy"
@@ -186,14 +186,14 @@ def level_triggers(recorded, session: date, rows: list[dict], win: Window, minut
 
 
 def _bars(candles_1m: list):
-    from ideas.ideas.series import Bar
+    from shared.contracts.bar import Bar
     return [Bar(c.open_time, float(c.open), float(c.high), float(c.low), float(c.close), float(c.volume or 0))
             for c in candles_1m]
 
 
 def _fifteen(bars: list, session: date) -> list:
     """Earlier sessions' 15-minute bars from their recorded minutes (each session on its own grid from its open)."""
-    from ideas.ideas.series import Bar
+    from shared.contracts.bar import Bar
     out, by_day = [], {}
     for b in bars:
         if b.session < session:

@@ -51,9 +51,7 @@ def test_card_lookup_shows_still_open_beside_n(tmp_path):
     rows += [trade("2026-11-04", 7000, complete=False)]        # development session, window not closed
     path = tmp_path / "stats.json"
     stats.write(stats.build(rows, CONFIG, holdout_fraction=0.25), path)
-    lookup.reset_cache()
     got = lookup.backtest_for("AAA", "STAGED_BREAKOUT", "CE", "OPTION", config=CONFIG, stats_path=path)
     dev = got["layers"]["MODELLED|5minute"]["symbol"]["development"]
     assert dev["n"] == 4 and dev["still_open"] == 1
     assert dev["total_rupees"] == 100 and dev["expectancy_rupees"] == 25   # 10+20+30+40; the 7000 is left out
-    lookup.reset_cache()

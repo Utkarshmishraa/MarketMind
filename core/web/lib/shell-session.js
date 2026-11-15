@@ -1,6 +1,6 @@
 'use client';
 // T-1510: the shell's one GET /api/ideas/session/mode answer, shared with the pages that need it (the Charts page's
-// Desk list), so a page never reads it a second time (T-1515: one read per URL on load). The shell publishes each answer;
+// Ideas list), so a page never reads it a second time (T-1515: one read per URL on load). The shell publishes each answer;
 // a page subscribes. null = not read yet or unreadable.
 import {useSyncExternalStore} from 'react';
 

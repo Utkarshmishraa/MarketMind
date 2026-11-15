@@ -40,8 +40,16 @@ cash return of that day and the jump is gone; the newest bars stay exactly as Ki
   The first bar after a hole is still a ratio step (any split while the stock was out of F&O is in it), so the older
   segment's prices stay on the cash series' scale. Shorter runs (a day Kite lost, 19 May 2017) are listed in ``gaps``.
 
+* T-3411 part 2 (15 Nov 2026): NSE's own contracts where the F&O store holds them (``dated``: ``fo_bhavcopy.Store.future_bars``, from
+  2018). Each session's contract Kite held is matched on NSE's closes (``held_contracts``); on a session where it switched contract the
+  ratio is the TRUE roll gap, (K_i / K_{i-1}) / (N_i / N_{i-1}) with N the new contract's own NSE closes, so the step day takes the
+  contract's own move, not the cash move (the cash reference also removed the day's basis change and, near an ex-dividend day, the
+  dividend: measured +0.09 % a roll left on NIFTY 2018-2024, ``backtest.tools.roll_bias_study``). A modelled roll on a matched session
+  is not looked for again; sessions before the store, or unmatched, keep the spot-referenced step. Every NSE-confirmed adjustment day
+  of the stock (``nse_adjustments.confirmed_days``) is a corporate-action step even where the detector missed it.
+
 HEURISTICS (UNCALIBRATED, not market rules): ROLL_WINDOW_SESSIONS, CORPORATE_ACTION_STEP_PCT, PERSIST_SESSIONS,
-HOLE_MIN_SESSIONS.
+HOLE_MIN_SESSIONS, MATCH_PCT.
 """
 from __future__ import annotations
 
@@ -50,12 +58,14 @@ from datetime import date
 
 ADJUSTED_LABEL = "KITE_CONTINUOUS adjusted"
 RAW_LABEL = "KITE_CONTINUOUS raw: carry-cost reads only"
-ADJUSTED_METHOD = "SPOT_REFERENCED_RATIO_BACK_ADJUSTED: rolls, splits / bonuses and F&O hole links; newest bars as Kite gave them"
+ADJUSTED_METHOD = ("RATIO_BACK_ADJUSTED: rolls on NSE's dated contract closes where the F&O store holds them (else spot-referenced), "
+                   "splits / bonuses and F&O hole links; newest bars as Kite gave them")
 RAW_METHOD = "none: prices as Kite stitched them (roll jumps and unadjusted splits / bonuses included)"
 ROLL_WINDOW_SESSIONS = 3          # sessions each side of the first session after a modelled expiry where Kite's roll step is looked for
 CORPORATE_ACTION_STEP_PCT = 4.0   # futures move and basis step both beyond this: a split / bonus (a 1:20 bonus is -4.8 %)
 PERSIST_SESSIONS = 5              # bars each side whose median basis must show the same shift (a split persists, a spike reverts)
 HOLE_MIN_SESSIONS = 15            # missing cash sessions in a row that mean an F&O exit: shorter than one monthly contract's life
+MATCH_PCT = 0.25                  # Kite's close (times its own adjustment factor) within this % of a dated NSE close: Kite held that contract
 
 
 def monthly_expiries(underlying: str, first: date, last: date, model: dict, holidays: dict | None = None) -> list[date]:
@@ -192,6 +202,60 @@ def back_adjusted(fut, ratios: dict[date, float], price_days: list[date], volume
             for b, p, v in zip(fut, price, volume)]
 
 
+def held_contracts(fut, dated: dict) -> dict:
+    """session -> (expiry, NSE close, % off, scale break) of the dated contract Kite held (``dated``: {expiry: {session: bar}}).
+
+    Kite's STOCK series carries its own adjustment factor, constant between corporate actions (15 Nov 2026, copied store: RELIANCE
+    2019-2023 exactly half NSE's close, the 2024 bonus; INFY about 4.5 % under it), its index series none. The held contract is the one,
+    never of an earlier expiry than the last held, whose NSE close over Kite's is nearest the previous session's factor within MATCH_PCT
+    (on a roll the new contract keeps the factor, the expiring one does not). A session with none within it is a SCALE BREAK (Kite's
+    factor changed): the front contract is taken and its factor carried on; no step touching it is read."""
+    by_day: dict = {}
+    for expiry, bars in dated.items():
+        for d, bar in bars.items():
+            by_day.setdefault(d, []).append((expiry, float(bar.close)))
+    out, scale, last = {}, None, None
+    for b in fut:
+        rows = sorted(r for r in by_day.get(b.session, []) if r[0] >= b.session)
+        if not rows or not b.close:
+            scale = None
+            continue
+        later = [r for r in rows if last is None or r[0] >= last]   # Kite never rolls back to an earlier expiry
+        if scale is not None and later:
+            expiry, close = min(later, key=lambda r: abs(r[1] / b.close / scale - 1))
+            off = (close / b.close / scale - 1) * 100
+            if abs(off) <= MATCH_PCT:
+                out[b.session], last = (expiry, close, off, False), expiry
+                continue
+        expiry, close = rows[0]
+        scale, last = close / b.close, expiry
+        out[b.session] = (expiry, close, 0.0, True)
+    return out
+
+
+def contract_returns(fut, held: dict, dated: dict, actions=frozenset()) -> dict:
+    """session -> the held contract's own close-to-close return (both sessions matched, its bar on the session before); none on a scale
+    break or on an NSE adjustment day (``actions``: the contract's own price steps by the split / bonus there, no market move)."""
+    out = {}
+    for prev, bar in zip(fut, fut[1:]):
+        if prev.session not in held or bar.session not in held or held[bar.session][3] or bar.session in actions:
+            continue
+        before = dated.get(held[bar.session][0], {}).get(prev.session)
+        if before is not None and before.close:
+            out[bar.session] = held[bar.session][1] / float(before.close) - 1
+    return out
+
+
+def dated_rolls(fut, held: dict, truth: dict) -> dict[date, float]:
+    """session -> the true roll ratio (1 + Kite's step) / (1 + the new contract's own return) of every session Kite switched contract."""
+    out = {}
+    for prev, bar in zip(fut, fut[1:]):
+        p, d = prev.session, bar.session
+        if p in held and d in held and held[p][0] != held[d][0] and d in truth and prev.close:
+            out[d] = (bar.close / prev.close) / (1 + truth[d])
+    return out
+
+
 def segments(fut, found_gaps: list[dict]) -> list[list]:
     """``fut`` split at every hole (an F&O exit and re-entry): no bar of one segment follows a bar of another."""
     resumes = {date.fromisoformat(g["resume"]) for g in found_gaps if g["hole"]}
@@ -203,8 +267,9 @@ def segments(fut, found_gaps: list[dict]) -> list[list]:
     return out
 
 
-def adjust(underlying: str, fut, cash, model: dict, holidays: dict | None = None) -> dict:
-    """The adjusted series of ``fut`` against its cash / index day bars ``cash``: {bars, segments, gaps, adjustment}."""
+def adjust(underlying: str, fut, cash, model: dict, holidays: dict | None = None, dated: dict | None = None) -> dict:
+    """The adjusted series of ``fut`` against its cash / index day bars ``cash`` and, where held, NSE's dated contracts ``dated``
+    ({expiry: {session: bar}}, T-3411): {bars, segments, gaps, adjustment}."""
     found_gaps = gaps(fut, cash)
     if not fut:
         return {"bars": [], "segments": [], "gaps": [], "adjustment": None}
@@ -213,18 +278,32 @@ def adjust(underlying: str, fut, cash, model: dict, holidays: dict | None = None
     links = {date.fromisoformat(g["resume"]) for g in found_gaps if g["hole"]}
     expiries = [e for e in monthly_expiries(underlying, fut[0].session, fut[-1].session, model, holidays) if e < fut[-1].session]
     modelled = [d for d in roll_days([b.session for b in fut], expiries) if d not in links]   # a hole link carries its roll
-    actions = corporate_actions(fut, cash, links)
-    rolls, missed = step_days(steps, modelled, links | set(actions))
+    from backtest.core import nse_adjustments
+    record = nse_adjustments.load()
+    detected, checks = nse_adjustments.check(underlying, corporate_actions(fut, cash, links), record)   # T-3429: NSE's record
+    added = sorted(d for d in nse_adjustments.confirmed_days(underlying, record)   # T-3411: NSE days the detector missed
+                   if d in ratios and d not in links and d not in detected)
+    actions = sorted(set(detected) | set(added))
+    switch, covered = {}, set()
+    if dated:
+        held = held_contracts(fut, dated)
+        covered = {d for d, h in held.items() if not h[3]}
+        switch = {d: r for d, r in dated_rolls(fut, held, contract_returns(fut, held, dated, set(actions))).items()
+                  if d not in links and d not in actions}
+    rolls, missed = step_days(steps, [d for d in modelled if d not in covered], links | set(actions) | set(switch))
     linked = sorted(d for d in links if d in ratios)
     split_links = [d for d in linked if abs(steps[d]) > CORPORATE_ACTION_STEP_PCT]   # a split while out of F&O
-    bars = back_adjusted(fut, ratios, sorted(rolls + actions + linked), sorted(actions + split_links))
-    unmeasured = [d.isoformat() for d in missed]
-    report = {"roll_steps": len(rolls), "modelled_rolls": len(modelled), "rolls_unmeasured": unmeasured,
-              "roll_steps_removed_pct": round(sum(steps[d] for d in rolls), 3),
+    big_added = [d for d in added if abs(steps[d]) > CORPORATE_ACTION_STEP_PCT]
+    bars = back_adjusted(fut, {**ratios, **switch}, sorted(rolls + list(switch) + actions + linked),
+                         sorted(detected + big_added + split_links))
+    report = {"roll_steps": len(rolls) + len(switch), "roll_steps_dated": len(switch), "roll_steps_spot": len(rolls),
+              "modelled_rolls": len(modelled), "rolls_unmeasured": [d.isoformat() for d in missed],
+              "roll_steps_removed_pct": round(sum(steps[d] for d in rolls) + sum((r - 1) * 100 for r in switch.values()), 3),
               "corporate_actions": [{"day": d.isoformat(), "ratio": round(ratios[d], 5)} for d in actions],
+              "corporate_action_checks": checks, "nse_days_added": [d.isoformat() for d in added],
               "hole_links": [d.isoformat() for d in linked],
               "holes_unlinked": sorted(d.isoformat() for d in links - set(linked)),
               "heuristics": {"roll_window_sessions": ROLL_WINDOW_SESSIONS,
                              "corporate_action_step_pct": CORPORATE_ACTION_STEP_PCT, "persist_sessions": PERSIST_SESSIONS,
-                             "hole_min_sessions": HOLE_MIN_SESSIONS, "status": "UNCALIBRATED"}}
+                             "hole_min_sessions": HOLE_MIN_SESSIONS, "match_pct": MATCH_PCT, "status": "UNCALIBRATED"}}
     return {"bars": bars, "segments": segments(bars, found_gaps), "gaps": found_gaps, "adjustment": report}

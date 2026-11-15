@@ -60,7 +60,7 @@ describe('T-1627 the front door when a service is not answering', () => {
     // T-1757: the bare same-origin API paths are not proxied any more, so they name no service
     for (const path of ['/api/operations/board', '/api/market/indices', '/api/ideasx/monitor']) expect(serviceOfPath(path)).toBeNull();
     expect(serviceOfPath('/api/trades?x=1')).toBe('trades');
-    expect(serviceOfPath('/dashboard')).toBeNull();
+    expect(serviceOfPath('/home')).toBeNull();
     const res = await get(frontPort, '/api/ideas/up/x');
     expect(res.status).toBe(200);
     expect(JSON.parse(res.text)).toEqual({ok: true});

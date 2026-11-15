@@ -15,10 +15,11 @@ import pytest
 import option_charges as oc
 from ideas import paper_ledger as pl
 from ideas import session_outcomes as so
-from ideas.ideas import paper_today, trade_costs
+from ideas.ideas import paper_today
+from shared.contracts import trade_costs
 from ideas.ideas.lifecycle import Idea, IdeaEvent
 from ideas.ideas.messages import net_result, result_line
-from ideas.ideas.series import IST
+from shared.session import IST
 from quote_tape import DESK_TAPE_FILE, QuoteTape, TapeReplay
 
 COSTS = oc.load_costs()
@@ -139,7 +140,7 @@ SYMBOL_COST = "ICICIBANK26NOV1530CE"
 
 
 def cost(spread_pct=None) -> tuple[float, dict]:
-    """(rupees, what they were read on) of a 1-lot round trip 20 -> 26 at the trigger (ideas.ideas.trade_costs)."""
+    """(rupees, what they were read on) of a 1-lot round trip 20 -> 26 at the trigger (shared.contracts.trade_costs)."""
     return (trade_costs.round_trip_cost(20.0, 26.0, 700, COSTS, None, SYMBOL_COST, at=TRIGGER, spread_pct=spread_pct),
             trade_costs.cost_basis(20.0, SYMBOL_COST, COSTS, TRIGGER, spread_pct))
 

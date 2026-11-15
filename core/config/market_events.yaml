@@ -132,6 +132,61 @@ sources:
       - ["2026-12-02", "2026-12-03", "2026-12-04"]
       - ["2027-02-03", "2027-02-04", "2027-02-05"]
 
+  # T-3611: scheduled macro releases (scheduled vs actual time), parsed by market_events.releases. Each URL was read
+  # once on 14 Nov 2026 ~23:05 IST by a plain reader (User-Agent MarketMindFeed/1.0) before it was switched on.
+  bls_schedule:
+    enabled: true
+    # BLS "Economic News Release" calendar: HTTP 200 text/calendar, 313 events, e.g. DTSTART;TZID=US-Eastern:
+    # 20261210T083000 SUMMARY:Consumer Price Index; 20261204T083000 Employment Situation. No DTSTAMP: known_at = fetch.
+    url: "https://www.bls.gov/schedule/news_release/bls.ics"
+    page_url: "https://www.bls.gov/schedule/news_release/"
+    agency: BLS
+    region: US
+    horizon_days: 120
+    keep:
+      - {prefix: "Consumer Price Index", release: US_CPI, label: "US CPI release (BLS)"}
+      - {prefix: "Employment Situation", release: US_NFP, label: "US jobs report, non-farm payrolls (BLS)"}
+
+  bea_schedule:
+    enabled: true
+    # BEA release calendar subscription: HTTP 200, 169 events, DTSTART;VALUE=DATE-TIME:20261125T133000Z
+    # SUMMARY:GDP (Second Estimate) and Corporate Profits\, 3rd Quarter 2026; DTSTAMP present (known_at).
+    url: "https://www.bea.gov/news/schedule/ics/online-calendar-subscription.ics"
+    page_url: "https://www.bea.gov/news/schedule"
+    agency: BEA
+    region: US
+    horizon_days: 120
+    keep:
+      - {prefix: "GDP (", release: US_GDP, label: "US GDP estimate (BEA)"}
+
+  eia_wpsr:
+    enabled: true
+    # Reviewed data, not scraped (the page is HTML): EIA "Weekly Petroleum Status Report Schedule", read 14 Nov 2026:
+    # "The standard release time and day of the week will be at 10:30 a.m. eastern time on Wednesday with the
+    # following exceptions." Exceptions = [data week ending, alternate release date, time ET]. Re-review each January.
+    source_url: "https://www.eia.gov/petroleum/supply/weekly/schedule.php"
+    reviewed_on: "2026-11-14"
+    time: "10:30"
+    weeks_ahead: 8
+    exceptions:
+      - ["2026-11-06", "2026-11-12", "12:00"]   # Veterans Day
+      - ["2027-01-15", "2027-01-21", "12:00"]   # Martin Luther King Jr. Day
+      - ["2027-02-12", "2027-02-18", "12:00"]   # President's Day
+      - ["2027-05-28", "2027-06-03", "12:00"]   # Memorial Day
+      - ["2027-07-02", "2027-07-08", "12:00"]   # Independence Day
+      - ["2027-09-03", "2027-09-09", "12:00"]   # Labor Day
+      - ["2027-10-08", "2027-10-14", "12:00"]   # Columbus Day
+
+  release_actuals:
+    enabled: true
+    # The actual release time: the issuer's own announcement as the AI news collector first saw it (Fed "Federal
+    # Reserve issues FOMC statement", ECB "Monetary policy decisions", RBI "Monetary Policy Statement";
+    # ai/src/aiad/news/releases.py), read from GET {AIAD_URL}/v1/news/releases with the AI client token. The AI
+    # service off = UNAVAILABLE, last good copy kept. US CPI / NFP / GDP have no announcement feed yet: no actual time.
+    source_url: "http://127.0.0.1:8766/v1/news/releases"   # AIAD_URL replaces the base inside the stack
+    lookback_days: 60
+    timeout_seconds: 10
+
   kite_expiries:
     enabled: true
     # Expiry dates are taken from Kite's NFO instrument list (the cached catalogue above), never inferred.
@@ -140,7 +195,7 @@ sources:
     # NFO index underlyings only (SENSEX/BANKEX expire on BFO, which this catalogue does not cache).
     underlyings: ["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY"]
     # T-2684: also one market-wide "stock options expiry" event per distinct expiry of the catalogue's stock options
-    # (rows whose name is not an index), for the Dashboard Events card. Dates still come from Kite only.
+    # (rows whose name is not an index), for the Home Events card. Dates still come from Kite only.
     stock_expiries: true
     source_url: "http://127.0.0.1:8004/api/market/instruments/NFO"
 

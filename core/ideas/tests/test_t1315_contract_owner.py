@@ -14,7 +14,6 @@ from ideas import aiad_validation
 from ideas.alerts import config as service_config
 from ideas.alerts import service
 from ideas.alerts.model import Fact
-from ideas.ideas.backtest_gate import Screen, hold_record
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_monitor_links import at, make_idea
 from ideas.tests.test_t911_alert_service import CFG, T0
@@ -28,18 +27,15 @@ def store(tmp_path, monkeypatch):
     return s
 
 
-def _eligible(*ideas, held: tuple[str, ...] = ()) -> Screen:
-    verdicts = {e.event_id: {"verdict": "ELIGIBLE", "source": "SIMULATED_TEST_FIXTURE", "code": "SIMULATED_ELIGIBLE_INPUT"}
-                for i in ideas for e in i.events if e.type in {"IDEA", "ACTIVATED", "NEW_IDEA", "WATCHLIST"}}
-    holds = {e.event_id: hold_record(e.event_id, {"code": "SIMULATED_HOLD", "reason": "SIMULATED"})
-             for i in ideas if i.idea_id in held for e in i.events}
-    return Screen(True, verdicts, holds, set(held))
+def _eligible(*ideas) -> dict:
+    return {e.event_id: {"verdict": "ELIGIBLE", "source": "SIMULATED_TEST_FIXTURE", "code": "SIMULATED_ELIGIBLE_INPUT"}
+            for i in ideas for e in i.events if e.type in {"IDEA", "ACTIVATED", "NEW_IDEA", "WATCHLIST"}}
 
 
-def _pass(store, *ideas, held: tuple[str, ...] = ()):
+def _pass(store, *ideas):
     """One live pass the way ideas/service.py saves it: for today's session, seen on the bar of its newest event."""
     seen = max(e.at for i in ideas for e in i.events)
-    return store.save_ideas(list(ideas), screen=_eligible(*ideas, held=held), detected_at=seen,
+    return store.save_ideas(list(ideas), verdicts=_eligible(*ideas), detected_at=seen,
                             live_session=ideas[0].opened_session)
 
 
@@ -131,7 +127,7 @@ def test_committed_alerts_yaml_names_the_entry_closers_and_the_code_default_matc
 
 def test_withdrawing_a_stored_idea_resolves_its_entry_alert_end_to_end(store):
     idea = make_idea("w-1", "XSIM26OCT100CE", 9508, "10:00")
-    store.save_ideas([idea], screen=_eligible(idea))
+    store.save_ideas([idea], verdicts=_eligible(idea))
     with store.connect() as conn:
         before = [dict(r) for r in conn.execute("SELECT state FROM alerts WHERE idea_id='w-1' AND entry=1")]
     assert [r["state"] for r in before] == ["FIRING"]

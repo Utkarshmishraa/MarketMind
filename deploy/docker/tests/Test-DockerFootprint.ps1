@@ -22,6 +22,15 @@ $g = Get-MmDockerFootprint -DfLines $df -MemInfo @() -VhdxBytes 1e9
 Check ($g.vhdx_slack_gb -eq 0) "a disk file smaller than its data never shows negative slack: $($g.vhdx_slack_gb)"
 Check ($null -eq $g.vm_mem_total_gb -and $g.line -notmatch 'VM memory') "no meminfo: $($g.line)"
 
+# T-3340: the WSL Ubuntu disk file against the data df counts inside it (6 Nov: 72 GB file for 16 GB)
+$w = Get-MmWslDiskFootprint -VhdxBytes 72.04e9 -UsedBytes 16.31e9
+Check ($w.vhdx_gb -eq 72.04 -and $w.held_gb -eq 16.31 -and $w.vhdx_slack_gb -eq 55.73) "wsl: $($w | ConvertTo-Json -Compress)"
+Check ($w.line -eq 'WSL: disk file 72.04 GB for 16.31 GB of data (55.73 GB the weekly compact gives back)') "wsl line: $($w.line)"
+$u = Get-MmWslDiskFootprint -VhdxBytes 10e9 -UsedBytes 12e9
+Check ($u.vhdx_slack_gb -eq 0) "wsl: a file smaller than its data never shows negative slack: $($u.vhdx_slack_gb)"
+$n = Get-MmWslDiskFootprint -VhdxBytes 10e9 -UsedBytes $null -Distro 'MarketMind-No-Such-Distro'
+Check ($null -eq $n.held_gb -and $null -eq $n.vhdx_slack_gb -and $n.line -match 'data not measured') "wsl unmeasured: $($n.line)"
+
 if ($failures) { $failures | ForEach-Object { Write-Host "FAIL: $_" -ForegroundColor Red }; exit 1 }
 Write-Host 'PASS: the daily cleanup records Docker build cache, images, volumes, VM memory and the disk-file gap'
 exit 0

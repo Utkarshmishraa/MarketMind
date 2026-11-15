@@ -20,7 +20,7 @@ from datetime import date, datetime
 from typing import Any
 
 from ideas.ideas import desk_action, my_strategies
-from ideas.ideas.series import IST
+from shared.session import IST
 from shared.contracts.numeric import finite_number as _num
 
 ASSET_WORDS = {"index_option": "Index option", "stock_option": "Stock option", "stock": "Stock"}

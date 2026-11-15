@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 
 from ideas.ideas.lifecycle import Idea
 from ideas.ideas.messages import LATE_DETAIL_KEY, LATE_LABEL, render
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.ideas.entries import label_late_entries
 
 UTC = timezone.utc

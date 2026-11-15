@@ -1,0 +1,121 @@
+"""T-3609 / T-3611: the news source registry (exchange filings, regulators, central banks, statistics offices, one
+aggregator): THE config of those feeds, kept as Python so the installed ai package carries it (setuptools ships .py
+files only). The direct publisher feeds stay in `aiad.news.sources` and are listed as SECONDARY on the health view.
+
+Every source records:
+  state           DISCOVERED | VERIFIED | APPROVED | ENABLED | DEGRADED | DISABLED | LICENSING_REVIEW; only ENABLED is
+                  fetched. A source is ENABLED only after one plain RSS read answered with a well-formed feed.
+  classification  OFFICIAL (the issuer itself) | SECONDARY (a publisher reporting it) | AGGREGATOR (an index of others)
+  licence         status, content (METADATA_AND_LINK: title, subject, dates and link only, never the body, while reuse
+                  rights are unreviewed), attribution (shown with every item)
+  retention       how long the store keeps its items (the store's window; company events longer, aiad.news.retention)
+  redistribution  NONE: shown to the owner only with a link to the source; never republished (owner 30 Oct 2026)
+  polling         cadence_seconds (at most one read per cadence) and max_items per read
+  verified        the one confirming read: when, HTTP status, what it returned
+Last attempt / success and the error history are the per-source health rows (aiad.news.health), not config.
+"""
+from __future__ import annotations
+
+STATES = ("DISCOVERED", "VERIFIED", "APPROVED", "ENABLED", "DEGRADED", "DISABLED", "LICENSING_REVIEW")
+CLASSIFICATIONS = ("OFFICIAL", "SECONDARY", "AGGREGATOR")
+CHECKED = "2026-11-14T21:45:00+05:30"
+CHECKED_2 = "2026-11-14T23:05:00+05:30"   # T-3611: each new URL read once by the collector's plain reader
+NSE_INDEX = "https://www.nseindia.com/static/rss-feed"
+NO_REDISTRIBUTION = "NONE: owner-only display with a link to the source; never republished"
+RETENTION = {"days": 90, "basis": "the news store window (AIAD_NEWS_RETENTION_DAYS, default 90); a named company's "
+                                  "results or corporate action kept longer as evidence (aiad.news.retention)"}
+
+
+def _licence(status: str, attribution: str, note: str) -> dict:
+    return {"status": status, "content": "METADATA_AND_LINK", "attribution": attribution, "note": note}
+
+
+_NSE_LICENCE = _licence("UNCLEAR", "Source: NSE (nseindia.com)",
+                        "The feed states no reuse terms; NSE website terms not yet reviewed. Metadata and link only.")
+_RBI_LICENCE = _licence("RIGHTS_RESERVED", "Source: Reserve Bank of India (rbi.org.in)",
+                        "Feed channel copyright: 'Copyright Reserve Bank of India. All Rights Reserved.' Title and link only.")
+_SEBI_LICENCE = _licence("UNCLEAR", "Source: SEBI (sebi.gov.in)",
+                         "The feed states no reuse terms; SEBI website policy not yet reviewed. Title and link only.")
+_US_GOV = ("A US federal government work (17 U.S.C. 105); the site's own reuse page not yet reviewed. Title and link "
+           "only.")
+
+
+def _source(sid: str, name: str, kind: str, region: str, url: str, *, state: str = "ENABLED",
+            classification: str = "OFFICIAL", cadence: int = 1800, max_items: int = 60, topic: str | None = None,
+            licence: dict, verified: dict, **extra) -> dict:
+    return {"id": sid, "name": name, "kind": kind, "tier": "OFFICIAL" if classification == "OFFICIAL" else classification,
+            "classification": classification, "region": region, "state": state, "url": url, "cadence_seconds": cadence,
+            "max_items": max_items, "naive_time_zone": "Asia/Kolkata" if region == "IN" else None,
+            "default_topic": topic, "licence": licence, "retention": RETENTION, "redistribution": NO_REDISTRIBUTION,
+            "verified": verified, **extra}
+
+
+def _nse(sid: str, name: str, file: str, cadence: int, max_items: int, topic: str | None, returned: str) -> dict:
+    return _source(sid, name, "EXCHANGE_FILING", "IN", f"https://nsearchives.nseindia.com/content/RSS/{file}",
+                   cadence=cadence, max_items=max_items, topic=topic, licence=_NSE_LICENCE,
+                   verified={"checked_at": CHECKED, "http": 200, "index": NSE_INDEX, "returned": returned})
+
+
+OFFICIAL_SOURCES: list[dict] = [
+    _nse("nse-announcements", "NSE corporate announcements", "Online_announcements.xml", 900, 400, None,
+         "RSS 2.0, ~1,300 items: title = company, link = filing PDF, description ends '|SUBJECT: <subject>', pubDate "
+         "'14-Nov-2026 21:42:43' with no time zone (read as IST, flagged)"),
+    _nse("nse-financial-results", "NSE financial results", "Financial_Results.xml", 900, 200, "RESULTS",
+         "RSS 2.0: title = company, description = period / audited / consolidated fields, pubDate with no time zone"),
+    _nse("nse-board-meetings", "NSE board meetings", "Board_Meetings.xml", 1800, 200, "BOARD_MEETING",
+         "RSS 2.0 board meeting intimations, pubDate with no time zone"),
+    _nse("nse-corporate-actions", "NSE corporate actions", "Corporate_action.xml", 1800, 200, "CORPORATE_ACTION",
+         "RSS 2.0 corporate actions (dividend, split, record date), pubDate with no time zone"),
+    _nse("nse-insider-trading", "NSE insider trading disclosures", "Insider_Trading.xml", 1800, 200, "INSIDER_TRADING",
+         "RSS 2.0 insider trading disclosures, pubDate with no time zone"),
+    _source("rbi-press-releases", "RBI press releases", "REGULATOR", "IN", "https://www.rbi.org.in/pressreleases_rss.xml",
+            licence=_RBI_LICENCE, verified={"checked_at": CHECKED, "http": 200, "returned": "RSS 2.0: CDATA title, HTML "
+            "body in CDATA, link BS_PressReleaseDisplay.aspx?prid=..., pubDate 'Fri, 13 Nov 2026 17:50:00' with no time zone"}),
+    _source("rbi-notifications", "RBI notifications", "REGULATOR", "IN", "https://www.rbi.org.in/notifications_rss.xml",
+            topic="REGULATOR_CIRCULAR", licence=_RBI_LICENCE,
+            verified={"checked_at": CHECKED, "http": 200, "returned": "RSS 2.0 notifications and circulars, HTML in CDATA"}),
+    _source("sebi-updates", "SEBI updates", "REGULATOR", "IN", "https://www.sebi.gov.in/sebirss.xml", licence=_SEBI_LICENCE,
+            verified={"checked_at": CHECKED, "http": 200, "returned": "RSS 2.0 orders, circulars, press releases; an item's "
+                      "pubDate is a day only ('13 Nov, 2026 +0530'): its time within the day is kept as unknown"}),
+    # ---- T-3611: central banks, statistics offices, government, one aggregator ----
+    _source("fed-press-all", "Federal Reserve press releases", "CENTRAL_BANK", "US",
+            "https://www.federalreserve.gov/feeds/press_all.xml",
+            licence=_licence("UNREVIEWED", "Source: Board of Governors of the Federal Reserve System (federalreserve.gov)", _US_GOV),
+            verified={"checked_at": CHECKED_2, "http": 200, "returned": "RSS 2.0, 20 items: CDATA link, category, pubDate "
+                      "'Fri, 13 Nov 2026 21:15:00 GMT'; the FOMC decision is titled 'Federal Reserve issues FOMC statement'"}),
+    _source("ecb-press", "ECB press releases and speeches", "CENTRAL_BANK", "EU", "https://www.ecb.europa.eu/rss/press.html",
+            licence=_licence("RIGHTS_STATED", "Source: European Central Bank (ecb.europa.eu)",
+                             "Feed channel: 'Copyright 2026, European Central Bank'; the ECB reuse policy not yet "
+                             "reviewed. Title and link only."),
+            verified={"checked_at": CHECKED_2, "http": 200, "returned": "RSS 2.0, 15 items: title, link, pubDate "
+                      "'Fri, 13 Nov 2026 08:20:00 +0100' (press releases, speeches, interviews)"}),
+    _source("eia-press", "US EIA press releases", "STATISTICS", "US", "https://www.eia.gov/rss/press_rss.xml",
+            cadence=3600, link_base="https://www.eia.gov",
+            licence=_licence("UNREVIEWED", "Source: U.S. Energy Information Administration (eia.gov)", _US_GOV),
+            verified={"checked_at": CHECKED_2, "http": 200, "returned": "RSS 2.0, 13 items: relative links "
+                      "('/pressroom/releases/press594.php'), pubDate 'Tue, 10 Nov 2026 12:00:00 EST'. The Weekly "
+                      "Petroleum Status Report is not in this feed: its schedule is core market_events eia_wpsr"}),
+    _source("pib-press", "PIB press releases (all ministries)", "GOVERNMENT", "IN",
+            "https://pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=3", state="VERIFIED",
+            licence=_licence("RIGHTS_RESERVED", "Source: Press Information Bureau (pib.gov.in)",
+                             "Feed channel: 'Copyright 2009 - 2020 . All rights reserved.' Title and link only."),
+            verified={"checked_at": CHECKED_2, "http": 200, "returned": "RSS 2.0, 20 items of title and link only (no "
+                      "pubDate); Lang=1 and Lang=2 both returned the same Hindi titles to a plain reader. Held: no "
+                      "English feed and no publish time found; enable once one is"}),
+    _source("mospi-press", "MoSPI press releases", "STATISTICS", "IN", "https://www.mospi.gov.in/press-release",
+            state="DISCOVERED", licence=_licence("UNREVIEWED", "Source: Ministry of Statistics and Programme "
+                                                 "Implementation (mospi.gov.in)", "Not reviewed: no feed found."),
+            verified={"checked_at": CHECKED_2, "http": 200, "returned": "a 2.6 KB page that builds itself in the "
+                      "browser (script only, no feed, no items). Held. The release dates stay in core "
+                      "config/event_calendar.yaml from the MoSPI advance release calendar"}),
+    _source("gdelt-doc", "GDELT DOC 2.0 article list (India)", "AGGREGATOR", "GLOBAL",
+            "https://api.gdeltproject.org/api/v2/doc/doc?query=sourcecountry:IN%20(economy%20OR%20markets)&mode=artlist"
+            "&format=json&maxrecords=75&sort=datedesc", state="DISCOVERED", classification="AGGREGATOR", cadence=3600,
+            max_items=75, reader="gdelt",
+            licence=_licence("UNREVIEWED", "Index: The GDELT Project (gdeltproject.org); each article belongs to its "
+                             "publisher", "GDELT terms not reviewed; the article text is the publisher's. Title, "
+                             "domain, seen time and link only."),
+            verified={"checked_at": CHECKED_2, "http": 429, "returned": "HTTP 429 Too Many Requests on the one check "
+                      "(query '\"Reserve Bank of India\"', artlist, JSON). "
+                      "Held, never fetched; the reader (aiad.news.official.parse_gdelt) is built and tested on a fixture"}),
+]

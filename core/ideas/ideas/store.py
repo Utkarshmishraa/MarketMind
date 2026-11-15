@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Iterator
 
 from shared.contracts.event_kinds import STOP_HIT_KINDS, closes_idea
+from shared.contracts.idea_store_read import IDEA_TERMINAL_STATUS   # T-3022: one home (the stored-row reader)
 from ideas import rule_version
 from ideas.ideas.level_check import ENTRY_TYPES, levels_issue
 from ideas.ideas.lifecycle import HOLD_UNTIL, STAGED_FAMILIES, Idea, IdeaEvent, instant_key, stable_id
@@ -23,8 +24,9 @@ from ideas.ideas.messages import (IDEA_LINES_KEY, LATE_DETAIL_KEY, MISSED_DETAIL
 from shared.contracts.money import rupee_price
 from ideas.ideas import my_strategies, paper_trials
 from shared.contracts.kite_names import index_root
-from ideas.ideas.series import IST, Bar
-from ideas.inbox import ALERT_ONLY, HELD_BACKTEST, Inbox
+from shared.session import IST
+from shared.contracts.bar import Bar
+from ideas.inbox import ALERT_ONLY, Inbox
 from ideas.tomorrow_watchlist_read import ON_LIST_KEY, annotate_on_list
 from ideas.sqlite_rows import SchemaCache, rows_at_once
 from ideas import clock as clk
@@ -74,11 +76,9 @@ OUTCOME_EXIT_COLUMNS = (("exit_type", "TEXT"), ("exit_at", "TEXT"), ("exit_price
                         ("rule_version", "TEXT"))   # T-828: the family's rule version of the entry event
 DOUBLE_LIFECYCLE = "DOUBLE_LIFECYCLE"
 ENTRY_STAGE_TYPES = {"WATCHLIST", "IDEA", "NEW_IDEA", "ACTIVATED", "APPROACHING"}
-IDEA_TERMINAL_STATUS = {"CLOSED", "EXPIRED"}   # one idea = one lifecycle (ADR-10 / FT-08): terminal ideas are frozen
-# T-361 (H-002 / H-004): a pending idea cancelled before entry (underlying beyond its invalidation) and an idea withdrawn
-# because later passes no longer derive its trigger from closed bars are terminal too.
+# T-3022: the terminal statuses (CLOSED, EXPIRED, CANCELLED, WITHDRAWN) have one home beside the stored-row reader the
+# backtest jobs use (shared.contracts.idea_store_read); T-361: a cancelled or withdrawn idea is terminal too.
 CANCELLED, WITHDRAWN = "CANCELLED", "WITHDRAWN"
-IDEA_TERMINAL_STATUS |= {CANCELLED, WITHDRAWN}
 LATEST_SESSION = "latest"   # T-1723: /ideas?session=latest, the newest stored session up to today IST
 # T-1760: the ONE list of statuses that end a carried idea, shared with the Desk (core/config/idea_carry.json); it must
 # hold every stored terminal status (a list narrower than the Desk's sent rows the Desk then hid)
@@ -345,7 +345,7 @@ def with_display_name(idea: dict) -> dict:
     if not isinstance(contract, dict) or contract.get("display_name") or not contract.get("tradingsymbol"):
         return idea
     try:
-        from ideas.ideas.options import Contract
+        from shared.contracts.option_contract import Contract
         name = Contract(str(contract["tradingsymbol"]), int(contract.get("instrument_token") or 0),
                         str(contract["underlying"]), date.fromisoformat(str(contract["expiry"])[:10]),
                         float(contract["strike"]), str(contract["option_type"]),
@@ -878,13 +878,13 @@ class IdeaStore:
             stamp["risk_gate_at_entry"] = {"verdict": "UNAVAILABLE", "note": "gate could not be evaluated"}
         return stamp
 
-    def save_ideas(self, ideas: list[Idea], label: str | None = None, screen=None,
+    def save_ideas(self, ideas: list[Idea], label: str | None = None, verdicts: dict[str, dict] | None = None,
                    detected_at: datetime | None = None, live_session: date | None = None,
                    own_levels: frozenset[str] = frozenset()) -> list[dict]:
         """Upsert ideas; append unseen events and route each to the approval inbox. Returns new inbox items.
 
-        ``screen`` (``backtest_gate.Screen``): the T-225 gate routing the caller already used for the notification
-        budget; computed here when absent. In advisory it only carries the verdicts (routing unchanged).
+        ``verdicts`` ({event_id: verdict}, T-225 / T-3591): the backtest verdicts of the new entry events, read here
+        from the nightly verdict file when absent. A label only (D-013): stored and shown, routing unchanged.
         ``detected_at``: the wall clock at which MIA saw these events (default now); every new event stores it next
         to its bar time. A stored idea only grows by appended events (``history_check``); ``self.last_save`` reports
         what the call did (new event latencies, frozen / conflicting ideas).
@@ -902,14 +902,12 @@ class IdeaStore:
         self.last_save = {"latencies": [], "terminal": 0, "conflicts": [], "behind": 0, "new_events": 0}
         self._contract_refused: list[tuple[Idea, str]] = []
         ideas = self._contract_screen(self.adopt_stored(ideas))   # T-1491: stored events keep their stored ids
-        if screen is None:   # T-225 verdicts (read-only, before the write transaction) and, in enforce, the holds
-            screen = self.backtest_screen(ideas)
-        gate, holds = screen.verdicts, screen.holds
+        gate = verdicts if verdicts is not None else self._backtest_verdicts(ideas)   # read-only, before the write
         gate_config = [None]
         if not test:
             try:
-                from ideas.ideas import risk_gate
-                gate_config[0] = risk_gate.load_config()[0]
+                from shared.contracts import risk_rules
+                gate_config[0] = risk_rules.load_config()[0]
             except Exception as exc:  # noqa: BLE001 - T-3111: never silent: logged, and a monitoring alert (monitor.monitoring_causes)
                 gate_config[0] = {}
                 _log.warning("save_ideas_rules_unreadable rules=risk error=%s", type(exc).__name__)
@@ -941,7 +939,7 @@ class IdeaStore:
             ready_cfg = None
         else:   # T-1353 / T-1354: files only, before the transaction; unreadable -> rules off, labels on
             try:
-                from ideas.ideas.params import load_params
+                from shared.contracts.ideas_params import load_params
                 params = load_params()
             except Exception as exc:  # noqa: BLE001 - T-3111: never silent: logged, and a monitoring alert (monitor.monitoring_causes)
                 params = {}
@@ -1040,16 +1038,13 @@ class IdeaStore:
                         continue
                     message = render(idea, event, test=test, costs=costs)
                     verdict = gate.get(event.event_id)
-                    hold = holds.get(event.event_id)   # enforce only: held by the backtest gate
                     detail = {**event.detail, "backtest_gate": verdict} if verdict is not None else event.detail
-                    if hold is not None:
-                        detail = {**detail, "backtest_hold": hold}
                     regime_fact = None   # T-1354: the idea against the current intraday regime (entry events)
                     if not test and event.type in self.EVIDENCE_EVENT_TYPES:
                         if reentry is self._UNSET:
                             reentry = self._reentry_after_stop(conn, idea)
                         if conflict is self._UNSET:
-                            routable = (idea.notify and event.event_id not in idea.silent_events and hold is None)
+                            routable = idea.notify and event.event_id not in idea.silent_events
                             conflict = self._direction_conflict(conn, idea, event, arbiter, detected, now, routable)
                         stamp = self._entry_stamp(idea, event, gate_config)
                         # no previous-close fallback here: the gate verdict on this event names it (label_intraday),
@@ -1181,7 +1176,7 @@ class IdeaStore:
                         continue   # T-2402: stored as evidence, never a heads-up for a stage already passed
                     if not trial and late_entry is None:   # (a trial and a late entry have their own reason in the log)
                         self._log_notify(conn, idea, event, None)
-                        if not test and hold is None:
+                        if not test:
                             triggered.append((idea_payload(idea), event))
                     category = ("WATCHLIST" if event.type == "WATCHLIST" else
                                 "OPTION_IDEA" if idea.kind == "OPTION" else "STOCK_IDEA")
@@ -1233,9 +1228,6 @@ class IdeaStore:
                         extra["status"] = ALERT_ONLY
                     if late_notice is not None:          # T-2402: a late early notice says how late, in its title too
                         payload["late_notice"] = late_notice
-                    if hold is not None:      # enforce: recorded and listed as held, never pending
-                        payload["backtest_hold"] = hold
-                        extra["status"] = HELD_BACKTEST
                     if clash is not None:
                         payload[direction_arbiter.CONFLICT_KEY] = clash
                     if regime_fact is not None:
@@ -2049,50 +2041,9 @@ class IdeaStore:
                                              and h.get("position_id")})
         return item
 
-    def backtest_screen(self, ideas: list[Idea]):
-        """T-225: the gate's verdicts for the new entry events and, only when risk.yaml backtest_gate.mode is
-        enforce or enforce_negative (T-1357), which new events are held (``backtest_gate.holds_for``). Read-only. In off / advisory the holds are
-        empty, so saving and routing are exactly the Batch 2 path."""
-        from ideas.ideas import backtest_gate
-        verdicts = self._backtest_verdicts(ideas)
-        try:
-            settings = backtest_gate.load_settings()
-        except Exception:
-            # D-013 (owner 12 Nov 2026): an unreadable risk.yaml holds nothing for backtest reasons (was T-889's
-            # fail-closed hold); the risk gate fails closed on it on its own
-            settings = None
-        if settings is None or not backtest_gate.enforce_mode(settings):
-            return backtest_gate.Screen(False, verdicts)
-        known, stored = self._stored_gate(ideas)
-        holds, held = backtest_gate.holds_for(ideas, verdicts, stored, known, backtest_gate.gated_events(settings),
-                                              str(settings["gate"].get("mode") or "enforce"))   # T-1357
-        return backtest_gate.Screen(True, verdicts, holds, held)
-
-    def _stored_gate(self, ideas: list[Idea]) -> tuple[set[str], dict[str, dict]]:
-        """Saved event ids of these ideas and the verdicts frozen into their detail. A read failure returns nothing
-        saved, so every entry event counts as new: its verdict (or EVALUATION_ERROR) then decides, never a pass."""
-        known: set[str] = set()
-        stored: dict[str, dict] = {}
-        try:
-            ids = sorted({i.idea_id for i in ideas})
-            with self.connect() as conn:
-                for start in range(0, len(ids), 500):
-                    chunk = ids[start:start + 500]
-                    for row in conn.execute("SELECT event_id, detail_json FROM idea_events WHERE idea_id IN "
-                                            f"({','.join('?' * len(chunk))})", chunk):
-                        known.add(row["event_id"])
-                        gate = json.loads(row["detail_json"]).get("backtest_gate")
-                        if isinstance(gate, dict):
-                            stored[row["event_id"]] = gate
-        except Exception:
-            import logging
-            logging.getLogger(__name__).warning("backtest_gate_stored_read_failed", exc_info=True)
-            return set(), {}
-        return known, stored
-
     def _backtest_verdicts(self, ideas: list[Idea]) -> dict[str, dict]:
-        """T-225 Batch 2: backtest gate verdicts of the not-yet-stored entry events, computed once and frozen at
-        accept time (``ideas.ideas.backtest_gate``). Read-only; any failure records no verdict and never
+        """T-225 / T-3591: backtest verdicts of the not-yet-stored entry events, read once from the nightly verdict file
+        and frozen at accept time (``ideas.ideas.backtest_gate``). Read-only; any failure records no verdict and never
         changes what is saved or routed."""
         try:
             if not ideas:

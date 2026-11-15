@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 
 from ideas.ideas import monitor
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.inbox import HELD_BACKTEST, Inbox
 from ideas.tests.test_monitor_links import DAY, at, contract
 from ideas.tests.test_t566_inbox_diet import client  # noqa: F401 (fixture)

@@ -20,8 +20,8 @@ import shared.session
 from ideas.ideas.option_lane import qualify
 from ideas.ideas.option_lane.scenarios import evaluate, regime_state, registry, rules
 from ideas.ideas.option_lane.scenarios.view import View
-from ideas.ideas.params import load_params
-from ideas.ideas.series import Bar
+from shared.contracts.ideas_params import load_params
+from shared.contracts.bar import Bar
 
 DAY = date(2026, 11, 6)
 OPENED = shared.session.session_open_at(DAY)

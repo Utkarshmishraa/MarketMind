@@ -3,7 +3,7 @@
 // the ONE Contract quick view. It opens in the shared right-side drawer (ui/Drawer, var(--drawer-w) = 45 % of the page
 // area, left of the Alert box) from every page: the shell holds ONE ContractQuickViewProvider; Trades, Holdings, Options,
 // the Alert box and News open it with <ContractLink> (a real button: Enter / Space open it) or useContractQuickView();
-// the Desk (an iframe in the shell) posts {mm: 'desk-quick-view', v: 1, contract} and app/orchestrator/page.jsx opens the
+// the Desk (an iframe in the shell) posts {mm: 'desk-quick-view', v: 1, contract} and app/ideas/page.jsx opens the
 // same drawer (no second drawer in the Desk). Esc or "Close · Esc" closes it and focus returns to what opened it.
 // Content: today's 5-minute chart with MIA levels vs YOUR GTT / own stop labelled as on Charts, the last price with its
 // source and (only when stale) its age, OI / IV / spread / liquidity when known, the linked idea or trade with its
@@ -18,6 +18,7 @@ import {useContractQuickView} from './quick-view-context';
 import PairedChart from './PairedChart';
 import {paneLevels, resolvePair} from './pairing';
 import EmptyState from '@/components/ui/EmptyState';
+import {InstrumentNews} from '@/components/ai/news/NewsIntel';
 import styles from './ContractQuickView.module.css';
 
 // the underlying pane of the quick view draws the market levels a trader reads first (previous day, opening range)
@@ -96,6 +97,8 @@ export function ContractQuickView({contract}) {
       {/* T-2458: ask about this contract's company or index (an option or future: its underlying) */}
       <p className={styles.dim}><AskAbout symbol={contract.underlying || contract.symbol} /></p>
       <Levels levels={view.levels} />
+      {/* T-3611 step 8: this instrument's news, events, exposure links and graded event studies */}
+      <InstrumentNews symbol={contract.underlying || contract.symbol} />
       {view.facts.length ? (
         <dl className={styles.facts} data-testid="quick-view-facts">
           {view.facts.map(f => <div key={f.id} data-fact={f.id}><dt>{f.label}</dt><dd>{f.value}</dd></div>)}

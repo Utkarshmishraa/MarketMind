@@ -9,7 +9,8 @@ import pytest
 from shared.contracts import setup_evaluator as af
 from backtest import alert_filter_report as rep
 from backtest.tools import alert_filter_lab as lab
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from shared.contracts import indicators as ind
 
 DAY = date(2026, 11, 2)   # a Monday
@@ -322,7 +323,7 @@ def test_spread_at_entry_prefers_the_quote():
 
 
 def test_walk_uses_the_live_lifecycle_and_nets_costs():
-    from ideas.ideas.params import load_params
+    from shared.contracts.ideas_params import load_params
     from option_charges import backtest_costs, load_costs
     entry = datetime(2026, 11, 2, 10, 0, tzinfo=IST)
     bars = [Bar(entry + timedelta(minutes=k), 100, 100.5, 99.5, 100, 10) for k in range(3)]

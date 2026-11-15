@@ -1,7 +1,7 @@
 """T-2112 / T-1314 / T-2190 (live 29 Oct 10:30-10:50): Desk idea contracts had no live price in session.
 
 Root cause, two joins:
-* the held lane (queue.held, "Watch only" on the Desk: 71 of the 75 queue rows at 10:51) was read in _monitor_finish
+* the held lane (queue.held, "Watch only" in Ideas: 71 of the 75 queue rows at 10:51) was read in _monitor_finish
   AFTER the cards were quoted, so no held card ever reached a quote read (T-1437 / T-1972 RECURRING): the Desk card
   of AXISBANK26NOV1230CE (held, ACTIVATED) read "NOW UNKNOWN" while its case file carried a live stream quote;
 * the paper line (desk_action.paper_block) read only the gate quote item["liquidity"], so every watch-only card (held,
@@ -22,12 +22,12 @@ from fastapi.testclient import TestClient
 
 from ideas.api import create_app
 from ideas.ideas import desk_action, liquidity, monitor
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.ideas.stream_leases import lease_targets
 from ideas.tests.test_backtest_gate import gate_root, live_store  # noqa: F401
-from ideas.tests.test_backtest_gate_enforce import set_mode
+from ideas.tests.test_backtest_gate_advisory import set_mode
 from ideas.tests.test_runtime import make_settings
-from ideas.tests.test_t1357_negative_expectancy_hold import by_key, cells, negative_store, scenario  # noqa: F401
+from ideas.tests.gate_scenarios import save_held, by_key, cells, negative_store, scenario  # noqa: F401
 from ideas.tests.test_t2111_desk_action import take_card
 
 NOW = datetime(2026, 10, 1, 10, 55, tzinfo=IST)
@@ -36,9 +36,9 @@ LANES = ("items", "blocked", "hard_to_exit", "held", "notices", "watch")
 
 def _store(tmp_path, monkeypatch):
     monkeypatch.setattr(monitor, "clock", lambda: NOW)
-    set_mode(monkeypatch, "enforce_negative", allow_override=True)
+    set_mode(monkeypatch, "advisory")
     store = negative_store(tmp_path / "live.sqlite3")
-    created = by_key(store.save_ideas(scenario()))
+    created = by_key(save_held(store, scenario()))
     held = {c["event_id"]: c for c in created.values() if c["status"] == "HELD_BACKTEST"}
     assert held and any(c["status"] == "PENDING_APPROVAL" for c in created.values())   # more than one lane fills
     return held

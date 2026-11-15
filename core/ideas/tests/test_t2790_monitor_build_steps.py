@@ -5,7 +5,7 @@ each full row looked its backtest evidence up in its own worker thread (up to AN
 shared inputs' evidence fingerprint (three YAML reads) was resolved lazily on first use, so the rows of a build that
 made a new shared dict all missed it and recomputed it in parallel. Replayed on the 4 Nov after-close copy (60 rows,
 one CPU-bound thread beside it): summed step 2.0-2.5 s, 4-5 fingerprint computes per call -> 13-15 ms, one compute.
-Now the fingerprint is part of lookup.shared_inputs and every row's lookup runs in ONE worker-thread step.
+Every row's lookup runs in ONE worker-thread step (T-3004: the fingerprint is the jobs-written lookup view's).
 
 ``build.finish.alert_stats`` (mean 0.39 s): the statistics count today's alerts only, but every build read the newest
 stats_scan_limit rows of every day per source (3,877 rows on the copy, 541 of them today's). The reads now start at
@@ -30,30 +30,9 @@ from ideas.tests.test_t602_monitor_diet import realistic  # noqa: F401  (pytest 
 from ideas.tests.test_t927_monitor_per_build_reads import MONITOR, Counter, _rows
 
 
-def test_the_shared_backtest_inputs_carry_the_fingerprint_before_any_row_runs(tmp_path, monkeypatch):
-    """Old code: shared_inputs left the fingerprint for the first row, so parallel rows each computed it."""
-    from backtest.core import lookup, stats as stats_module
-    path = tmp_path / "stats.json"
-    path.write_text(json.dumps({"generated_at": "2026-10-16T10:00:00+00:00", "symbols": {}, "universe": {
-        "STAGED_BREAKOUT|CE": {"MODELLED|5minute": {"development": {"n": 5, "t1_rate": 0.4}}}}}), encoding="utf-8")
-    lookup.reset_cache()
-    prints = Counter(monkeypatch, stats_module, "current_fingerprint")
-    monkeypatch.setattr(lookup, "_stats_path", lambda config: path)
-    shared = lookup.shared_inputs({"lookup": {}})
-    assert prints.n == 1 and isinstance(shared.get("fingerprint"), str), (prints.n, shared)
-    threads = [threading.Thread(target=lambda s=s: lookup.backtest_for(s, "STAGED_BREAKOUT", "CE", "OPTION",
-                                                                       shared=shared)) for s in "ABCDEFGH"]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
-    assert prints.n == 1, prints.n                      # the rows only read it
-    lookup.reset_cache()
-
-
 def test_a_rebuild_looks_every_rows_backtest_up_in_one_worker_step(realistic, monkeypatch):  # noqa: F811
     """Old code: one asyncio.to_thread per row (each waited for its own thread-pool turn)."""
-    from backtest.core import lookup
+    from shared.contracts import backtest_lookup as lookup
     from ideas.tests.test_t1380_monitor_snapshot import every_read_rebuilds
     c, store = realistic
     entry_ids, watch_ids = seed_desk(store, entry=12, watch=4)

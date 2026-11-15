@@ -196,9 +196,10 @@ def test_loop_starts_one_pass_when_a_back_off_retry_is_due(tmp_path):
 
 def test_operations_status_says_stopped_and_when_it_tries_again(tmp_path):
     from ideas.batch_health import build_snapshot
+    from jobs.scheduler_view import view_of
     s = settings_for(tmp_path, [job(catch_up="latest", max_retries=1)])
     run(s, Exec((1, "exit code 1", READ_ONLY)), at(MON, "16:05"))
-    snap = build_snapshot(settings=s, state=state(tmp_path), events_config={}, source_status=[],
+    snap = build_snapshot(settings=view_of(s, MON), state=state(tmp_path), events_config={}, source_status=[],
                           ban_loaded=lambda d: True, is_trading_day=lambda d: False, today=MON,
                           observed_at=at(MON, "16:30"))
     alert = next(a for a in snap["alerts"] if a["kind"] == "BATCH_JOB_FAILED")

@@ -46,37 +46,6 @@ def test_a_day_is_written_with_checksums_and_an_empty_core_day_is_not_ok(tmp_pat
     assert empty["core_ok"] is False                                                   # never a quiet success
 
 
-def test_the_index_option_chains_are_recorded_every_session(tmp_path):
-    """T-1066: each session records 10 strikes either side of the closing ATM, calls and puts, nearest expiry, per
-    index, from that day's chain snapshots and instrument list (not only idea contracts)."""
-    import csv
-    import gzip
-    import sqlite3
-    from datetime import date
-    from backtest.tools import fetch_session_options as tool
-    db = sqlite3.connect(tmp_path / "snapshots.db")
-    db.execute("CREATE TABLE chain_snapshots (id INTEGER, captured_at TEXT, symbol TEXT, expiry TEXT, atm REAL)")
-    db.executemany("INSERT INTO chain_snapshots VALUES (?,?,?,?,?)", [
-        (1, "2026-10-16T15:30:00+05:30", "NIFTY", "2026-10-27", 23000), (2, "2026-10-16T15:39:00+05:30", "NIFTY", "2026-10-20", 23150),
-        (3, "2026-10-16T15:39:00+05:30", "NIFTY", "2026-10-27", 23150)])
-    db.commit()
-    db.close()
-    with gzip.open(tmp_path / "instruments-NFO-2026-10-16.csv.gz", "wt", encoding="utf-8", newline="") as handle:
-        w = csv.writer(handle)
-        w.writerow(["instrument_token", "tradingsymbol", "name", "expiry", "strike", "instrument_type"])
-        token = 1
-        for strike in range(22000, 24050, 50):
-            for kind in ("CE", "PE"):
-                w.writerow([token, f"NIFTY26O20{strike}{kind}", "NIFTY", "2026-10-20", strike, kind]); token += 1
-        w.writerow([9999, "NIFTY26OCT23150CE", "NIFTY", "2026-10-27", 23150, "CE"])   # a later expiry: not picked
-    found = tool.index_chain_contracts(date(2026, 10, 16), tmp_path, width=10)
-    assert len(found) == 42                                       # 21 strikes x CE / PE
-    strikes = sorted({c["strike"] for c in found.values()})
-    assert strikes[0] == 22650 and strikes[-1] == 23650           # 23150 +- 10 steps of 50
-    assert all(c["expiry"] == "2026-10-20" for c in found.values())
-    assert tool.index_chain_contracts(date(2026, 10, 17), tmp_path) == {}   # no snapshots that day
-
-
 def test_the_job_reports_its_result_to_the_batch_runner(tmp_path, monkeypatch):
     # live 19 Oct 05:46: the runner logged "exited 0 but reported no result" because main() never called report()
     import json
@@ -94,21 +63,6 @@ def test_the_job_reports_its_result_to_the_batch_runner(tmp_path, monkeypatch):
         "files": [], "core_ok": False, "expiring_contracts": none})
     assert kite_archive.main(["--date", "2026-10-16", "--outbox", str(tmp_path / "box")]) == 1
     assert json.loads(out.read_text())["produced"] == 0
-
-
-def test_the_advice_rows_are_archived_and_an_older_store_without_the_table_reads_none(tmp_path):
-    """T-1828: a position's advisory levels live in personal_trade_advice; the archive reads them, and a store from
-    before that table (migration 3) gives None instead of failing the night's archive."""
-    import sqlite3
-    db = tmp_path / "tracker.sqlite3"
-    with sqlite3.connect(db) as conn:
-        conn.execute("CREATE TABLE personal_positions (id TEXT, opened_at TEXT, closed_at TEXT)")
-    q = "SELECT position_id FROM personal_trade_advice"
-    assert kite_archive._sql(db, q, (), needs="personal_trade_advice") is None
-    with sqlite3.connect(db) as conn:
-        conn.execute("CREATE TABLE personal_trade_advice (position_id TEXT, version INTEGER)")
-        conn.execute("INSERT INTO personal_trade_advice VALUES ('P1', 1)")
-    assert kite_archive._sql(db, q, (), needs="personal_trade_advice")["position_id"].tolist() == ["P1"]
 
 
 def test_t3028_a_day_with_an_external_drive_receipt_is_never_rewritten(tmp_path):

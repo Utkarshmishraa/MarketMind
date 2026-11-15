@@ -8,7 +8,7 @@ import {SHELL_NOW, mockShell} from './support/shell-fixtures';
 // what it means, where it comes from; reachable with the keyboard, Esc closes it and puts focus back on the ? button.
 // SIMULATED backends (support/shell-fixtures), fixed clock. Fails on the old shell: no such menu item (the button was in
 // the closed rail's foot).
-for (const path of ['/portfolio', '/dashboard', '/backtesting']) {
+for (const path of ['/trades?tab=holdings', '/home', '/research']) {
   test(`T-1576 ${path}: "About this page" is in the header ? menu with the rail closed, no reserve under the page`, async ({page}) => {
     await page.clock.setFixedTime(SHELL_NOW);
     await mockShell(page);

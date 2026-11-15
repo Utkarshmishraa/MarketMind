@@ -29,7 +29,7 @@ import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from ideas.clock import IST
+from shared.session import IST
 
 OUTCOME_FILE = "lane_outcomes.json"
 T1, STOP, TIME, NO_BARS = "T1", "STOP", "TIME", "NO_BARS"
@@ -61,7 +61,7 @@ def session_exits(session: date) -> tuple[datetime | None, datetime]:
     """(the plan exit of ``session``: the live flat time, None when the plan carries; the F&O session close, exclusive)
     from the owner's lifecycle rule and shared.session (the one place a research tool reads them)."""
     from ideas.ideas.lifecycle import plan_exit_time
-    from ideas.ideas.params import load_params
+    from shared.contracts.ideas_params import load_params
     import shared.session
     sched = shared.session.load()
     exit_t = plan_exit_time(load_params(), session)
@@ -73,7 +73,7 @@ def lane_exit_variant(params: dict | None = None) -> str:
     """Owner 12 Nov 2026: the lane's exit plan (config/ideas.yaml option_lane.exit_plan, ideas' own reading
     option_lane.check.exit_plan) as a research.execution exit variant: "close" (hold to the F&O close) or "plan"."""
     from ideas.ideas.option_lane.check import exit_plan
-    from ideas.ideas.params import load_params
+    from shared.contracts.ideas_params import load_params
     return exit_plan(load_params() if params is None else params)
 
 
@@ -183,7 +183,7 @@ def run_exit_plan(run_dir: Path) -> str:
     into the run folder), else the checkout's config/ideas.yaml (owner 12 Nov 2026: a run replayed with the plan exit is
     judged with the plan exit, never with the checkout's)."""
     from backtest.sandbox.run_day import OVERRIDE_FILE
-    from ideas.ideas.params import load_params
+    from shared.contracts.ideas_params import load_params
     own = Path(run_dir) / OVERRIDE_FILE
     return lane_exit_variant(load_params(own) if own.is_file() else None)
 

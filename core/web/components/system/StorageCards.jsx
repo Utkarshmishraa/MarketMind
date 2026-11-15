@@ -1,5 +1,5 @@
 'use client';
-// The storage cards of System › Setup (T-3409: the Storage tab joined Setup), ranked by urgency, from one prepared read (GET
+// The storage cards of System › Settings (T-3409: the Storage tab joined Setup), ranked by urgency, from one prepared read (GET
 // /api/ideas/view/system/storage; the storage survey, built when the host writes it). "Stores to check" lists every copy, disk
 // and store that is not OK; then one card per kind of store (Market data, Decisions and trades, News and AI, Logs and
 // running, Backups and disks), the cards that need action first. A store is one compact row: its name (opens its full
@@ -104,7 +104,7 @@ function ActNowList({items}) {
   </li>)}</ul>;
 }
 
-/** -> {kpis, cards}: the storage tiles and cards for System › Setup. */
+/** -> {kpis, cards}: the storage tiles and cards for System › Settings. */
 export function useStorageCards() {
   const q = useSystemView('storage');
   const part = q.part('storage');

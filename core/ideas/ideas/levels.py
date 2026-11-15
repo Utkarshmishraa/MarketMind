@@ -17,11 +17,15 @@ import shared.session
 from ideas import clock as clk
 from ideas import reward_risk
 from ideas.ideas import risk_gate
-from ideas.ideas.equity import DailyContext, daily_contexts, flash_levels
+from shared.contracts import risk_rules
+from ideas.ideas.equity import daily_contexts, flash_levels
+from shared.contracts.daily_context import DailyContext
 from ideas.ideas.lifecycle import Idea, manage_exits
-from ideas.ideas.options import Contract, premium_floor_levels, sessions_to_expiry
-from ideas.ideas.params import load_params
-from ideas.ideas.series import IST, Bar
+from ideas.ideas.options import premium_floor_levels, sessions_to_expiry
+from shared.contracts.option_contract import Contract
+from shared.contracts.ideas_params import load_params
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.ideas.simulate import session_close_at
 from ideas.ideas.option_levels import atr_levels, expiry_floor
 
@@ -233,7 +237,7 @@ def compute(req: dict, *, ctx: DailyContext | None, spot: float | None, spot_sou
     """Pure: levels for one position from its daily context (ATR) and the underlying spot at entry."""
     now = now or clk.now()
     params = params or load_params()
-    risk_cfg, risk_version = risk or risk_gate.load_config()
+    risk_cfg, risk_version = risk or risk_rules.load_config()
     norm, reasons = validate(req)
     base = {"label": LABEL, "status": "UNAVAILABLE", "kind": norm["kind"] or None, "side": norm["side"] or None,
             "tradingsymbol": norm["tradingsymbol"], "underlying": norm["underlying"] or None,
@@ -447,13 +451,13 @@ def apply_plan(out: dict, plan: dict, req: dict, *, params: dict | None = None,
     """AT-1: replace the rule levels with the approved plan's (risk and the option trailing step recomputed on them)."""
     norm, _ = validate(req)
     params = params or load_params()
-    risk_cfg, risk_version = risk or risk_gate.load_config()
+    risk_cfg, risk_version = risk or risk_rules.load_config()
     entry = norm["entry"]
     if plan.get("link_basis") == "AUTO_ALERT":
         # T-1338: the user bought the exact contract of an alerted idea without approving it; the trade is tracked on
         # that idea's plan, labelled as an automatic link (never "approved")
         out.update(basis="ALERTED_IDEA_PLAN", method=f"plan of idea {plan['idea_id']} (linked automatically: you "
-                   "bought its exact contract after the alert, not approved on the Desk; your own stop on the "
+                   "bought its exact contract after the alert, not approved in Ideas; your own stop on the "
                    "position still wins in the Tracker)")
     else:
         out.update(basis="APPROVED_PLAN", method=f"approved plan of idea {plan['idea_id']} (the levels you approved; "

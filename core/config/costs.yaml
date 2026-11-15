@@ -21,7 +21,7 @@ as_of: "2026-10-09"            # date the rates below were read from the sources
 #         delivery 0.015 %, non-delivery 0.003 %, equity futures 0.002 %, equity options 0.003 %.
 #   [SEBI] SEBI (Stock Brokers) Regulations, Schedule III (https://www.sebi.gov.in/acts/stockreg1.pdf): 0.0001 %
 #         = Rs 10 per crore on non-debt securities.
-#   GST 18 % and its base (brokerage + exchange + SEBI fee): [Z] only (broker tariff) - not re-checked at CBIC.
+#   GST 18 % and its base (brokerage + exchange + SEBI fee): [Z], re-checked at CBIC 15 Nov 2026 (gst block below).
 broker: ZERODHA
 segment: NSE_FO_OPTIONS
 
@@ -196,6 +196,12 @@ stamp_duty:
   buy_side_pct: 0.003            # zerodha.com/charges: "0.003% or Rs 300 / crore on buy side" (Indian Stamp Act)
 
 gst:
+  # T-3621 (15 Nov 2026) VALIDATED at the primary source: CBIC Notification 11/2017-Central Tax (Rate), 28 Jun 2017,
+  # serial 15, Heading 9971, item (vii) "Financial and related services other than (i)..(vi) above": central tax 9 %
+  # (+ equal state/UT tax = 18 %; IGST 18 %). 15/2025-CT(Rate) changed only item (vi). Annexure codes: 997152
+  # "Brokerage and related securities and commodities services including commodity exchange services", 997155
+  # "Services related to the administration of financial markets" (exchange charge, SEBI fee, IPFT). STT and stamp
+  # duty are taxes, not supplies of service: outside the base. Citations: settings_registry rules.costs_gst.
   pct: 18                         # on brokerage + SEBI fee + exchange transaction charge (+ IPFT)
   applies_to: [brokerage, exchange, sebi, ipft]
 

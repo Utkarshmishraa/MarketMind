@@ -1,6 +1,6 @@
 // @vitest-environment node
 // T-3242 (owner 8 Nov 2026: "far too much text"; "move the approved and live ones to the top and keep the priority"): the
-// Backtest > My strategies cards come live with an edge first, then by grade and evidence; each face is a headline, badges
+// Research > My strategies cards come live with an edge first, then by grade and evidence; each face is a headline, badges
 // and a few numbers, every sentence (cautions included) behind Details; the day card folds its contract list. Fails on the
 // old code: no order (the server's order), every sentence and each contract on the face. SIMULATED data; behaviour, no pixels.
 // T-3404 (owner 12 Nov 2026: "consolidate similar details into one"): one My strategies card, one table row per setup in that
@@ -74,10 +74,12 @@ describe('a card face', () => {
       cells: [{market: 'up', tilt: 'holds up'}, {market: 'sideways', tilt: 'not clear'}, {market: 'down', tilt: 'loses'}]};
     const t = row('m', {market_tilt: tilt});
     expect(strategyFace(t).facts.at(-1)).toEqual({key: 'market', label: 'By market type (uncalibrated)', value: 'up holds · sideways unclear · down loses'});
+    // T-3635: the compact table leaves the tilt to the row's record (its drawer)
     const html = text(<DrawerProvider><MyStrategiesTable list={[t]} line="L" /></DrawerProvider>);
-    expect(html).toContain('up holds · sideways unclear · down loses');
     expect(html).not.toContain('backtest +0.159');
-    expect(text(<StrategyDetail s={t} line="L" />)).toContain('never a gate');
+    const record = text(<StrategyDetail s={t} line="L" />);
+    expect(record).toContain('up holds · sideways unclear · down loses');
+    expect(record).toContain('never a gate');
   });
   it('keeps every sentence in the row\'s record (its drawer), the honest labels included; the row has the short facts', () => {
     const line = 'My strategy, not proven: its grade says what the evidence found';

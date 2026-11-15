@@ -1,4 +1,4 @@
-// T-3381 (board review 12 Nov 2026: 20 unproven stock rows among 37 on the Desk at decision time): the rows the server
+// T-3381 (board review 12 Nov 2026: 20 unproven stock rows among 37 in Ideas at decision time): the rows the server
 // folds (core/ideas/desk_view.py `fold`: idea type not proven on paper, ranked last in its band) are drawn under ONE
 // closed line with their count, in any band, Act now included; every row is still drawn, counted and one tap away (owner
 // 6 Nov: every idea notifies; a sent alert is never hidden). Opens by itself when its row is the selected one. Fails on

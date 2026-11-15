@@ -161,17 +161,14 @@ Owner, 2 Nov night: Codex works this list until Claude is back (Wed 4 Nov night)
     `tests/test_r11_fact_checker_failures.py` (caplog sees the warning; fails on old code).
 20. **R11-20** Same for `services/company_research_service.py` (~848, 867, 895). Test: PY core/broker
     `tests/test_company_research_service.py` + a new failing-case test.
-21. **R11-21** Same for `services/ticker_intelligence_service.py` (broad `except Exception: pass` at ~498, 555, 2167,
-    2291, 2542; leave the narrow parse catches). Test: PY core/broker `tests/test_ticker_intelligence.py` + new test.
+21. **R11-21** Retired (T-3610, 15 Nov 2026): the broker ticker scanner and its tests are deleted.
 22. **R11-22** Same for `services/portfolio_service.py` (~62, 437, 449). Test: PY core/broker
     `tests/test_ft49_portfolio_view.py` + new test.
 23. **R11-23** Same for `services/recommendation_service.py` (~43, 65) and `services/holding_analysis_service.py` (~490).
     Test: PY core/broker `tests/test_recommendation_no_invented_stats.py tests/test_holding_analysis_*.py` + new test.
 24. **R11-24** Same for `services/holdings_sync_service.py` (~318) and `services/broker_config_service.py` (~90).
     Test: PY core/broker `tests/test_holdings_sync_kite_only.py tests/test_holdings_unknown_values.py` + new test.
-25. **R11-25** Stock news line says "Rs 482" / "Live Rs ..." (`ticker_intelligence_service.py` ~735-762, 2140). Use the
-    rupee sign like the web app (owner 30 Oct, T-2383); do it after R11-21. Test: PY core/broker
-    `tests/test_ticker_intelligence.py` with an assertion on the sign.
+25. **R11-25** Retired (T-3610, 15 Nov 2026): the stock line was the deleted broker ticker scanner's.
 
 **P3: one time format (lib/ist-format.js; the Desk files use lib/desk-logic/desk-format.js)**
 

@@ -32,7 +32,7 @@ import logging
 import threading
 from datetime import date, datetime, time, timedelta, timezone
 
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas import clock as clk, memory_policy
 from ideas.inbox import IDEA_ID_EXPR
 

@@ -104,7 +104,8 @@ test('T-2132 the system tier (SERVICE_DOWN) is a CRITICAL effect with siren and 
 
 test('T-3190 the data tier (CAPTURE_LOSS) has its own effect: watch (warn), one soft sound, no banner, never the siren', () => {
   const DATA = events(/^ {2}data:/m);
-  assert.deepEqual(DATA, ['CAPTURE_LOSS']);   // old yaml: no data tier (a capture loss was a SERVICE_DOWN)
+  // old yaml: no data tier (a capture loss was a SERVICE_DOWN); T-3353 added the backup drive not attached
+  assert.deepEqual(DATA, ['CAPTURE_LOSS', 'BACKUP_DRIVE_MISSING']);
   for (const t of DATA) {
     const e = fx.CONFIG.events[fx.CONFIG.alert_types[t]];
     assert.ok(e, `${t} -> an alerts-fx effect`);

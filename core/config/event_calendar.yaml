@@ -1,5 +1,5 @@
 # Event calendar (T-320 / T-483 / T-2684): scheduled official dates that can move an option inside the holding window,
-# and that the Dashboard Events card shows. NOTHING IS INVENTED: every entry comes from an official page (RBI, MoSPI,
+# and that the Home Events card shows. NOTHING IS INVENTED: every entry comes from an official page (RBI, MoSPI,
 # US Federal Reserve, Union Budget / PIB notice, the company's own announcement) and records its URL and the date it
 # was read. The option guide only flags EVENT_IN_WINDOW; it never blocks.
 #
@@ -15,6 +15,12 @@
 #     source: "https://..."     # the official page the date was read from
 #     retrieved: "YYYY-MM-DD"   # the day that page was opened and the date read from it
 #     verified: true            # false = the page could not be opened from this machine: shown as UNVERIFIED
+#     release: US_FOMC          # optional (T-3611): the release id; the Events card adds its ACTUAL release time
+#                               # when the issuer's announcement was seen (market_events release_actuals)
+#
+# T-3611: releases with a machine-readable official schedule are NOT copied here; market_events downloads them
+# (bls_schedule: US CPI and jobs report; bea_schedule: US GDP; eia_wpsr: EIA weekly petroleum report). India IIP is
+# not here yet: the MoSPI calendar PDF could not be read on this machine (add it from that PDF).
 #
 # Union Budget 2027: not added - the Government has not announced the date yet (no primary source); add it from the
 # Ministry of Finance / PIB notice.
@@ -25,12 +31,14 @@ events:
   - date: "2026-12-04"
     kind: RBI_POLICY
     label: "RBI MPC policy decision (meeting 2-4 Dec 2026)"
+    release: IN_RBI_MPC
     symbols: []
     source: "https://www.rbi.org.in/scripts/BS_PressReleaseDisplay.aspx?prid=62422"
     retrieved: "2026-11-04"
   - date: "2027-02-05"
     kind: RBI_POLICY
     label: "RBI MPC policy decision (meeting 3-5 Feb 2027)"
+    release: IN_RBI_MPC
     symbols: []
     source: "https://www.rbi.org.in/scripts/BS_PressReleaseDisplay.aspx?prid=62422"
     retrieved: "2026-11-04"
@@ -39,42 +47,49 @@ events:
   - date: "2026-11-12"
     kind: OTHER
     label: "India CPI inflation release (MoSPI, planned date)"
+    release: IN_CPI
     symbols: []
     source: "https://www.mospi.gov.in/uploads/documents/releaseCalender/1779709510470-ADVANCE%20RELEASE%20CALENDAR%202026-27%20Updated%2025.05.2026.pdf"
     retrieved: "2026-11-04"
   - date: "2026-11-30"
     kind: OTHER
     label: "India GDP Q2 FY2026-27 estimates (MoSPI, planned date)"
+    release: IN_GDP
     symbols: []
     source: "https://www.mospi.gov.in/uploads/documents/releaseCalender/1779709510470-ADVANCE%20RELEASE%20CALENDAR%202026-27%20Updated%2025.05.2026.pdf"
     retrieved: "2026-11-04"
   - date: "2026-12-12"
     kind: OTHER
     label: "India CPI inflation release (MoSPI, planned date; moves to the next working day if a holiday)"
+    release: IN_CPI
     symbols: []
     source: "https://www.mospi.gov.in/uploads/documents/releaseCalender/1779709510470-ADVANCE%20RELEASE%20CALENDAR%202026-27%20Updated%2025.05.2026.pdf"
     retrieved: "2026-11-04"
   - date: "2027-01-07"
     kind: OTHER
     label: "India GDP first advance estimates FY2026-27 (MoSPI, planned date)"
+    release: IN_GDP
     symbols: []
     source: "https://www.mospi.gov.in/uploads/documents/releaseCalender/1779709510470-ADVANCE%20RELEASE%20CALENDAR%202026-27%20Updated%2025.05.2026.pdf"
     retrieved: "2026-11-04"
   - date: "2027-01-12"
     kind: OTHER
     label: "India CPI inflation release (MoSPI, planned date)"
+    release: IN_CPI
     symbols: []
     source: "https://www.mospi.gov.in/uploads/documents/releaseCalender/1779709510470-ADVANCE%20RELEASE%20CALENDAR%202026-27%20Updated%2025.05.2026.pdf"
     retrieved: "2026-11-04"
   - date: "2027-02-12"
     kind: OTHER
     label: "India CPI inflation release (MoSPI, planned date)"
+    release: IN_CPI
     symbols: []
     source: "https://www.mospi.gov.in/uploads/documents/releaseCalender/1779709510470-ADVANCE%20RELEASE%20CALENDAR%202026-27%20Updated%2025.05.2026.pdf"
     retrieved: "2026-11-04"
   - date: "2027-02-26"
     kind: OTHER
     label: "India GDP Q3 FY2026-27 and second advance estimates (MoSPI, planned date)"
+    release: IN_GDP
     symbols: []
     source: "https://www.mospi.gov.in/uploads/documents/releaseCalender/1779709510470-ADVANCE%20RELEASE%20CALENDAR%202026-27%20Updated%2025.05.2026.pdf"
     retrieved: "2026-11-04"
@@ -83,12 +98,14 @@ events:
   - date: "2026-12-09"
     kind: OTHER
     label: "US FOMC rate decision (meeting 8-9 Dec 2026, announced after the Indian close)"
+    release: US_FOMC
     symbols: []
     source: "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
     retrieved: "2026-11-04"
   - date: "2027-01-27"
     kind: OTHER
     label: "US FOMC rate decision (meeting 26-27 Jan 2027, tentative; announced after the Indian close)"
+    release: US_FOMC
     symbols: []
     source: "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
     retrieved: "2026-11-04"

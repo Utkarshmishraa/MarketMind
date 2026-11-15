@@ -18,6 +18,7 @@ import {MoreDetails, PlanChips, StopTile, TargetsCard} from './OpenFacts';
 import ExecutionBlock from './ExecutionBlock';
 import {GttPlanBlock, VsLine} from './GttPlan';   // T-3420: the system's shadow GTT plan vs yours
 import {ContractLink} from '@/components/chart/quick-view-context';
+import {ideaMatchLine} from '@/lib/idea-match-words';   // T-3460: same contract vs nearby strike
 
 /** The trade's name: a click opens its quick view (chart, price, your levels), as the old page's name did. */
 function Name({row}) {
@@ -29,7 +30,7 @@ function Name({row}) {
 /** The contract's underlying on the Charts page (a link: nothing is read here until you open it). */
 function ChartLink({row}) {
   if (!row.underlying) return null;
-  return <a className={styles.pill} href={`/chart?symbol=${encodeURIComponent(row.underlying)}`} data-chart-link="true"
+  return <a className={styles.pill} href={`/charts?symbol=${encodeURIComponent(row.underlying)}`} data-chart-link="true"
     title={`Opens the ${row.underlying} chart`}>Chart</a>;
 }
 
@@ -96,6 +97,13 @@ export function OpenFile({row, now, canTrack = false}) {
   </div>;
 }
 
+/** T-3460: the idea this trade came from: same contract, or a nearby strike of the idea's option (labelled). */
+function IdeaLine({link}) {
+  const line = ideaMatchLine(link);
+  return line ? <p className="ui-state" data-testid="trade-idea" data-match={line.kind}
+    data-tone={line.kind === 'nearby' ? 'info' : undefined}>{line.text}</p> : null;
+}
+
 export function tradeFileQuery(id, rev) {
   return {queryKey: QUERY_KEYS.personalTrade(id || '', rev || ''), queryFn: () => getPersonalTrade(id, backendFetch),
     enabled: Boolean(id), retry: false, staleTime: Infinity, refetchOnWindowFocus: false};
@@ -122,6 +130,7 @@ export function ClosedFileView({row, item, error, now}) {
       ['Held', heldText(item.entry_at, Date.parse(item.exit_at || '')), null],
     ]} />
     {row.help ? <p className="ui-state" data-testid="file-note">{row.help}</p> : null}
+    <IdeaLine link={item.idea_link} />
     <h4 className={styles.subHead}>Rules</h4>
     {checks.length ? <p className="ui-state" data-testid="rule-tally">{ruleTally(checks)}</p> : null}
     {item.exit_slip?.text ? <p className="ui-state" data-tone="crit" data-testid="exit-slip">Stop slip: {item.exit_slip.text}</p> : null}

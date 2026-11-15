@@ -23,7 +23,8 @@ from datetime import datetime
 
 from shared.contracts import money as fmt
 from ideas.ideas import chase as chase_facts
-from ideas.ideas.risk_gate import approval_quote_config, event_time, load_config
+from ideas.ideas.risk_gate import approval_quote_config, event_time
+from shared.contracts.risk_rules import load_config
 from shared.contracts.numeric import finite_number as _num
 
 LABEL = "Facts in plain words - not advice"

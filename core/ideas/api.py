@@ -27,17 +27,17 @@ from ideas.option_charts import TIMEFRAMES, chart_projection, sample_option_char
 
 def web_desk_url(request: Request) -> str:
     """T-1401: where a top-level visit to the Desk page goes: the web app's Desk page. Behind the web app's proxy (it sets
-    x-forwarded-host) that is the same origin's /orchestrator; a direct visit to this service goes to MARKETMIND_WEB_URL
+    x-forwarded-host) that is the same origin's /ideas; a direct visit to this service goes to MARKETMIND_WEB_URL
     (the web app's origin; default the same host on MARKETMIND_WEB_PORT, which compose sets from the stack's published
     port in deploy/docker/environments.json, T-1603)."""
     if request.headers.get("x-forwarded-host"):
-        return "/orchestrator"
+        return "/ideas"
     base = os.environ.get("MARKETMIND_WEB_URL", "").strip().rstrip("/")
     if not base:
         host = request.url.hostname or "127.0.0.1"
         port = os.environ.get("MARKETMIND_WEB_PORT", "").strip() or "4000"
         base = f"{request.url.scheme}://{'[' + host + ']' if ':' in host else host}:{port}"
-    return f"{base}/orchestrator"
+    return f"{base}/ideas"
 _INSTRUMENT_PATTERN = re.compile(
     r"^(NSE|BSE):([A-Z0-9][A-Z0-9&_-]*(?: [A-Z0-9&_-]+)*)$"
 )
@@ -473,7 +473,7 @@ def create_app(
     app.include_router(ban_list_router := build_ban_list_router(ban_list_store))
     app.state.ban_state = ban_list_router.ban_state   # T-2509: the board header's ban-list item (the same state read)
     from ideas.forward_events_router import build_router as build_forward_events_router
-    app.include_router(build_forward_events_router(ban_list_store))   # T-3552: the trades forward view's event feed
+    app.include_router(build_forward_events_router(ban_list_store, idea_store=idea_store))   # T-3552 / T-3611 step 6
 
     # T-216: after-close batch failures, UNAVAILABLE event sources and a missing F&O ban list, read-only.
     from ideas.batch_health import build_router as build_batch_health_router

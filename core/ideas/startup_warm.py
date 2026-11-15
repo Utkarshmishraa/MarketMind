@@ -38,7 +38,7 @@ DESK_READS: tuple[tuple[str, str], ...] = (
     ("plan", "/api/ideas/premarket-plan"),
     ("acks", "/api/ideas/alerts/acks"),
 )
-# T-2361 (perf probe 30 Oct 06:01: /backtesting settled 4.1 s; backtest/families 3.5-8.3 s on the first read after a
+# T-2361 (perf probe 30 Oct 06:01: /research settled 4.1 s; backtest/families 3.5-8.3 s on the first read after a
 # start, 23 ms kept): other pages' slow first reads, exactly as their client asks (core/web/lib/api-client.js). The
 # night rest stops the stack after the after-close chain, so every morning start, deploy and restart begins cold: the
 # warm here is the one place that covers all of them.
@@ -48,7 +48,7 @@ PAGE_READS: tuple[tuple[str, str], ...] = (
     ("backtest_research", "/api/ideas/backtest/view/research-rules"),
     # System's reads (batch-health among them) are its prepared views, built by their own worker from the start
 )
-# T-2584 (slow list 31 Oct: /dashboard settled 3.4 s at 09:31:38 UTC, its /api/shell/health read 3.0 s, 8 min after the
+# T-2584 (slow list 31 Oct: /home settled 3.4 s at 09:31:38 UTC, its /api/shell/health read 3.0 s, 8 min after the
 # 09:16 restart's start window closed; 20-200 ms on every later read): every page's header strip reads the operations
 # board through the web server (core/web/app/api/shell/health/route.js). The board is served stale-while-revalidate
 # (ops_board._Timed), so only its first read after a start waits for a full compute (status model, 7-day history,

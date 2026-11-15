@@ -3,7 +3,7 @@
  "pages": [
   {
    "page": "Shell",
-   "path": "/paper-ledger",
+   "path": "/research?tab=paper",
    "mock": "board",
    "_steps": "live 23 Oct: a click outside a popover closes it (components/ui/Popover useDismiss), so the help menu and the Market panel words are both shown by opening the menu and turning Learn mode on (Learn keeps the words open)",
    "steps": [
@@ -123,7 +123,7 @@
   },
   {
    "page": "Shell keys",
-   "path": "/paper-ledger",
+   "path": "/research?tab=paper",
    "mock": "board",
    "steps": [
     {
@@ -139,7 +139,7 @@
   },
   {
    "page": "Shell g-shortcut",
-   "path": "/paper-ledger",
+   "path": "/research?tab=paper",
    "mock": "board",
    "steps": [
     {
@@ -149,7 +149,7 @@
      "press": "c"
     }
    ],
-   "url": "/chart",
+   "url": "/charts",
    "items": [
     {
      "id": "SHELL-26",
@@ -159,7 +159,7 @@
   },
   {
    "page": "Dashboard",
-   "path": "/dashboard",
+   "path": "/home",
    "mock": "dashboard",
    "items": [
     {
@@ -272,7 +272,7 @@
   },
   {
    "page": "Dashboard drawer",
-   "path": "/dashboard",
+   "path": "/home",
    "mock": "dashboard",
    "steps": [
     {
@@ -288,12 +288,12 @@
   },
   {
    "page": "Desk web page",
-   "path": "/orchestrator",
+   "path": "/ideas",
    "mock": "board",
    "items": [
     {
      "id": "DESKW-01",
-     "sel": "data-testid=orchestrator-desk-page"
+     "sel": "data-testid=ideas-page"
     },
     {
      "id": "DESKW-03",
@@ -313,7 +313,7 @@
   },
   {
    "page": "Desk in the shell",
-   "path": "/orchestrator",
+   "path": "/ideas",
    "mock": "board",
    "items": [
     {
@@ -353,7 +353,7 @@
   {
    "page": "Desk",
    "desk": true,
-   "path": "/orchestrator",
+   "path": "/ideas",
    "items": [
     {
      "id": "DESK-01",
@@ -404,7 +404,7 @@
      "id": "DESK-38",
      "sel": "[data-testid=\"desk-list\"] section[data-lane=\"active\"]",
      "absent": true,
-     "retired": "T-2507 B2 (lead, 31 Oct 2026): the Desk decides on ideas only; open trades have one home, Trades (/personal-trades?sort=risk), and the Desk keeps one link line \"n open trades ›\" (desk-open-trades)"
+     "retired": "T-2507 B2 (lead, 31 Oct 2026): the Desk decides on ideas only; open trades have one home, Trades (/trades?sort=risk), and the Desk keeps one link line \"n open trades ›\" (desk-open-trades)"
     },
     {
      "id": "DESK-38b",
@@ -568,7 +568,7 @@
   },
   {
    "page": "Trades",
-   "path": "/personal-trades",
+   "path": "/trades",
    "mock": "trades",
    "items": [
     {
@@ -642,7 +642,7 @@
   },
   {
    "page": "Trades performance",
-   "path": "/personal-trades?tab=history",
+   "path": "/trades?tab=history",
    "mock": "trades",
    "items": [
     {
@@ -659,7 +659,7 @@
   },
   {
    "page": "Trades journal",
-   "path": "/personal-trades?tab=history",
+   "path": "/trades?tab=history",
    "mock": "trades",
    "items": [
     {
@@ -685,7 +685,7 @@
   },
   {
    "page": "Portfolio",
-   "path": "/portfolio",
+   "path": "/trades?tab=holdings",
    "mock": "board",
    "items": [
     {
@@ -733,9 +733,9 @@
   },
   {
    "page": "Insight redirect",
-   "path": "/insight",
+   "path": "/option-chain",
    "mock": "board",
-   "url": "/market-insight",
+   "url": "/option-chain",
    "items": [
     {
      "id": "INS-01",
@@ -745,7 +745,7 @@
   },
   {
    "page": "Insight",
-   "path": "/market-insight",
+   "path": "/option-chain",
    "mock": "options",
    "items": [
     {
@@ -802,7 +802,7 @@
   },
   {
    "page": "Charts",
-   "path": "/chart",
+   "path": "/charts",
    "mock": "board",
    "items": [
     {
@@ -966,7 +966,7 @@
   },
   {
    "page": "Backtest idea types",
-   "path": "/backtesting",
+   "path": "/research",
    "mock": "board",
    "items": [
     {
@@ -981,7 +981,7 @@
   },
   {
    "page": "Backtest details (your own strategy builder)",
-   "path": "/backtesting",
+   "path": "/research",
    "mock": "board",
    "steps": [
     {
@@ -997,7 +997,7 @@
   },
   {
    "page": "Backtest test a day",
-   "path": "/backtesting?tab=test",
+   "path": "/research?tab=test",
    "mock": "board",
    "items": [
     {
@@ -1010,7 +1010,7 @@
   },
   {
    "page": "Backtest paper",
-   "path": "/paper-ledger",
+   "path": "/research?tab=paper",
    "mock": "board",
    "items": [
     {
@@ -1025,7 +1025,7 @@
   },
   {
    "page": "Paper ledger",
-   "path": "/paper-ledger",
+   "path": "/research?tab=paper",
    "mock": "board",
    "items": [
     {
@@ -1250,7 +1250,7 @@
   },
   {
    "page": "Shell on Trades",
-   "path": "/personal-trades",
+   "path": "/trades",
    "items": [
     {
      "id": "SHELL-28",
@@ -1271,7 +1271,7 @@
   },
   {
    "page": "Shell Portfolio navigation moved to Holdings",
-   "path": "/portfolio",
+   "path": "/trades?tab=holdings",
    "mock": "board",
    "items": [
     {

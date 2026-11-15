@@ -10,7 +10,8 @@ from datetime import datetime, timedelta
 
 from ideas.ideas.levels import trailing_step
 from ideas.ideas.lifecycle import Idea, step_option
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 
 AT = datetime(2026, 11, 5, 9, 20, tzinfo=IST)
 RULES = {"trailing": {"mode": "apply", "step_r": 0.5, "lock_r": 0.75, "max_notices": 3, "tick": 0.05}}

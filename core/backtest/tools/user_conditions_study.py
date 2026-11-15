@@ -64,7 +64,8 @@ from pathlib import Path
 import yaml
 
 from shared.contracts.option_facts import bs_price
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from shared.contracts import indicators as mi
 from shared.contracts.indicators import ema
 from shared.contracts.engine_bars import resample

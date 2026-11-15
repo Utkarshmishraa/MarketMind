@@ -20,8 +20,8 @@ import pytest
 import yaml
 
 from ideas import aiad_validation, regime_vocab
-from ideas.ideas import backtest_gate, direction_arbiter, intraday_regime, params as ideas_params
-from ideas.ideas.backtest_gate import Screen
+from ideas.ideas import backtest_gate, direction_arbiter, intraday_regime
+from shared.contracts import ideas_params
 from ideas.ideas.store import WITHDRAWN, IdeaStore
 from ideas.tests.test_monitor_links import at, make_idea
 
@@ -42,15 +42,15 @@ def _config(monkeypatch, rule: str = "off", max_age: float = 15) -> None:
         **real, "direction_arbiter": {"rule": rule}, "intraday_regime": {"max_age_minutes": max_age}})
 
 
-def _screen(*ideas, trend: str | None = None) -> Screen:
+def _screen(*ideas, trend: str | None = None) -> dict:
     verdict = {"verdict": "ELIGIBLE", "source": "SIMULATED_TEST_FIXTURE", "code": "SIMULATED_ELIGIBLE_INPUT"}
     if trend:
         verdict["regime"] = {"market_trend": trend, "as_of_previous_close": "2026-10-21"}
-    return Screen(True, {e.event_id: dict(verdict) for i in ideas for e in i.events}, {}, set())
+    return {e.event_id: dict(verdict) for i in ideas for e in i.events}
 
 
 def _save(store, *ideas, when: str = "12:41", trend: str | None = None):
-    return store.save_ideas(list(ideas), screen=_screen(*ideas, trend=trend), detected_at=at(when))
+    return store.save_ideas(list(ideas), verdicts=_screen(*ideas, trend=trend), detected_at=at(when))
 
 
 def _ce(idea_id="dr-ce", when="10:05", status="PENDING"):

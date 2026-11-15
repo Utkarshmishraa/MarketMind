@@ -31,7 +31,7 @@ import sys
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 
-from ideas.clock import IST   # T-1852: the one IST (no fixed-offset copy here)
+from shared.session import IST   # T-1852: the one IST (no fixed-offset copy here)
 from backtest.core.recorded import LIVE_DIRS, partition_coverage
 SCHEMA = "day_snapshot/1"
 LABEL = "LIVE RECORD (read-only copy of the live stores)"
@@ -66,6 +66,7 @@ ORCH_TABLES = [
     ("alert_lifecycle", "orch", "alert_lifecycle", "session = :d"),
     ("alert_updates", "orch", "alert_updates", "session = :d"),
     ("alert_sent_messages", "orch", "alert_sent_messages", "session = :d"),   # T-3554: each READY as it was sent
+    ("alert_news_context", "orch", "alert_news_context", "session = :d"),   # T-3611: each sent alert's news context
     ("config_snapshots", "orch", "config_snapshots", "session_date = :d"),
 ]
 LEDGER_TABLES = [

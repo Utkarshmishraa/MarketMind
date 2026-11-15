@@ -16,6 +16,7 @@ import json
 import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from shared.contracts.instrument_dump import INSIGHT_STATE_DIR
 from shared.data_dirs import BACKTEST_DATA_DIR   # T-2508: the data keeps its folder
 
 import httpx
@@ -28,28 +29,29 @@ from ideas.config import trading_db_path
 OUT = BACKTEST_DATA_DIR / "universe" / "options_minute"
 LIVE_DB = trading_db_path()   # T-3023: the ideas store's one place, from its owner (ideas.config)
 MAX_FAILED_SHARE = 0.5
-INSIGHT_STATE = Path(__import__("os").getenv("MIA_INSIGHT_STATE_DIR") or "/var/lib/mia/insight-data")
+INSIGHT_STATE = INSIGHT_STATE_DIR
 AFTER_SESSION = "FETCHED_AFTER_SESSION"   # T-3252: Kite history read after the close, not recorded live
 CHAIN_WIDTH = 10   # T-1066: strikes each side of the closing ATM, calls and puts, nearest expiry, every index
 
 
-def index_chain_contracts(session: date, state: Path = INSIGHT_STATE, width: int = CHAIN_WIDTH) -> dict[str, dict]:
+def index_chain_contracts(session: date, state: Path = INSIGHT_STATE, width: int = CHAIN_WIDTH,
+                          archive: Path | None = None) -> dict[str, dict]:
     """T-1066 (owner 19 Oct: data lost for a month; expired option bars cannot be fetched again): every session also
     records the index option chains, not only the contracts of that day's ideas. Per index: the nearest expiry and the
-    closing ATM from that day's chain snapshots (insight snapshots.db), and the listed strikes within ``width`` steps
-    of it from that day's Kite instrument list; calls and puts. Read-only; {} when either source is missing.
+    closing ATM from that day's chain snapshots, and the listed strikes within ``width`` steps of it from that day's
+    Kite instrument list; calls and puts. Read-only; {} when the day's instrument list is missing.
+    T-3023: the chain snapshots come from market-data's verified nightly archive of the day (insight_archive runs
+    first in the after-close chain; shared.contracts.snapshot_archive, ``archive`` = its folder), never its live
+    store; a day not archived as verified raises SnapshotArchiveUnavailable (never read as "no chain").
     T-1453: the list is found plain (the same evening) or compressed (later) and opened by content, not by name."""
     import csv
-    import sqlite3
     from shared.contracts.instrument_dump import day_dump, open_dump
-    db, listing = Path(state) / "snapshots.db", day_dump(state, "NFO", session)
-    if not db.is_file() or listing is None:
+    from shared.contracts.snapshot_archive import day_rows
+    listing = day_dump(state, "NFO", session)
+    if listing is None:
         return {}
-    with sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True, timeout=30) as conn:
-        # T-2377 (T-2133): the indexed half-open day range, not LIKE 'day%' (SQLite never uses the index for that LIKE)
-        from shared.contracts.session_date import day_range
-        rows = conn.execute("SELECT symbol, expiry, atm, captured_at FROM chain_snapshots WHERE captured_at >= ? AND captured_at < ? "
-                            "ORDER BY captured_at", day_range(session.isoformat())).fetchall()
+    rows = sorted(((r.get("symbol"), r.get("expiry"), r.get("atm"), r.get("captured_at") or "")
+                   for r in day_rows(session.isoformat(), "chain_snapshots", archive)), key=lambda r: r[3])
     last: dict[str, tuple] = {}
     for symbol, expiry, atm, _ in rows:
         if atm and expiry and expiry >= session.isoformat():
@@ -74,11 +76,11 @@ def index_chain_contracts(session: date, state: Path = INSIGHT_STATE, width: int
 
 def session_contracts(db: Path, session: date) -> dict[str, dict]:
     """{tradingsymbol: contract} of every idea opened in ``session`` (any family, entered or not); SELECT only."""
-    from ideas.ideas.store import IdeaStore
+    from shared.contracts.idea_store_read import session_ideas   # T-3022: stored rows, not the service's store
     if not Path(db).exists():
         return {}
     found: dict[str, dict] = {}
-    for idea in IdeaStore(Path(db), "LIVE").ideas(session=session.isoformat(), limit=100000, events="none"):
+    for idea in session_ideas(Path(db), session.isoformat()):
         contract = idea.get("contract") or {}
         if contract.get("tradingsymbol") and contract.get("instrument_token"):
             found.setdefault(contract["tradingsymbol"], contract)
@@ -100,10 +102,16 @@ async def main(session: date, db: Path = LIVE_DB, *, settings=None, client_facto
     """Returns {"contracts", "written", "already", "empty", "failed"}. Raises KiteSessionInvalid on the first 401/403."""
     out = Path(out) if out else OUT
     contracts = session_contracts(db, session)
-    chain = index_chain_contracts(session)
+    from shared.contracts.snapshot_archive import SnapshotArchiveUnavailable
+    try:
+        chain, chain_unavailable = index_chain_contracts(session), None
+    except SnapshotArchiveUnavailable as exc:
+        chain, chain_unavailable = {}, str(exc)
     for name, contract in chain.items():
         contracts.setdefault(name, contract)
     summary = {"contracts": len(contracts), "index_chain": len(chain), "written": 0, "already": 0, "empty": 0, "failed": 0}
+    if chain_unavailable:
+        summary["index_chain_unavailable"] = chain_unavailable
     if not contracts:
         return summary
     factory = client_factory or (lambda: httpx.AsyncClient(timeout=90))
@@ -114,45 +122,55 @@ async def main(session: date, db: Path = LIVE_DB, *, settings=None, client_facto
 
 
 async def archive_contracts(client, jobs: list[tuple[str, dict, Path, str]], session: date, summary: dict, *,
-                            settings=None, limiter=None, capture: str = AFTER_SESSION) -> None:
+                            settings=None, limiter=None, capture: str = AFTER_SESSION,
+                            label: str = "session options") -> None:
     """Fetch and merge one session's 1-minute bars per (name, contract, folder, kind) into ``<folder>/<name>.json``;
     counts written / already / empty / failed in ``summary``. Shared with the traded-contracts job (T-1454).
-    Raises KiteSessionInvalid on the first 401/403."""
+    Raises KiteSessionInvalid on the first 401/403. A rate-limited ``label: contract n of N`` line goes to the jobs log
+    (``shared.observability.progress``)."""
+    from shared.observability.progress import Progress
+    progress = Progress(label, len(jobs), unit="contract")
+    progress.start(f"session {session.isoformat()}")
     start = datetime.combine(session, datetime.min.time(), IST)
     end = start + timedelta(hours=16)
-    for name, contract, folder, kind in jobs:
-        path = folder / f"{name}.json"
-        if covers(path, session):
-            summary["already"] += 1
-            continue
+    for n, (name, contract, folder, kind) in enumerate(jobs, 1):
         try:
-            rows = await fetch(client, settings, None, limiter, int(contract["instrument_token"]), "minute",
-                               start, end)
-        except KiteSessionInvalid:
-            raise
-        except (httpx.HTTPError, KeyError, ValueError, TypeError) as exc:
-            summary["failed"] += 1
-            print(f"{name}: {type(exc).__name__}", flush=True)
-            continue
-        if not rows:
-            summary["empty"] += 1
-            continue
-        old = {}
-        if path.exists():
+            path = folder / f"{name}.json"
+            if covers(path, session):
+                summary["already"] += 1
+                continue
             try:
-                old = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                old = {}
-        merged = merge_candles(old.get("candles") or [], rows)
-        folder.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps({"symbol": name, "kind": kind, "instrument_token": contract["instrument_token"],
-                                   "interval": "minute", "source": "KITE_HISTORICAL", "capture": capture,
-                                   "from": min(old.get("from") or session.isoformat(), session.isoformat()),
-                                   "to": max(old.get("to") or session.isoformat(), session.isoformat()),
-                                   "candles": merged}), encoding="utf-8")
-        tmp.replace(path)
-        summary["written"] += 1
+                rows = await fetch(client, settings, None, limiter, int(contract["instrument_token"]), "minute",
+                                   start, end)
+            except KiteSessionInvalid:
+                raise
+            except (httpx.HTTPError, KeyError, ValueError, TypeError) as exc:
+                summary["failed"] += 1
+                print(f"{name}: {type(exc).__name__}", flush=True)
+                continue
+            if not rows:
+                summary["empty"] += 1
+                continue
+            old = {}
+            if path.exists():
+                try:
+                    old = json.loads(path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    old = {}
+            merged = merge_candles(old.get("candles") or [], rows)
+            folder.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps({"symbol": name, "kind": kind, "instrument_token": contract["instrument_token"],
+                                       "interval": "minute", "source": "KITE_HISTORICAL", "capture": capture,
+                                       "from": min(old.get("from") or session.isoformat(), session.isoformat()),
+                                       "to": max(old.get("to") or session.isoformat(), session.isoformat()),
+                                       "candles": merged}), encoding="utf-8")
+            tmp.replace(path)
+            summary["written"] += 1
+        finally:
+            progress.step(n, name, [f"{summary['written']} written, {summary['already']} already there, "
+                                    f"{summary['failed']} failed"])
+    progress.finish(f"{summary['written']} written, {summary['failed']} failed")
 
 
 def verdict(summary: dict) -> tuple[int, str]:
@@ -164,6 +182,9 @@ def verdict(summary: dict) -> tuple[int, str]:
     # quiet "SUCCESS" that hid a month of missing option bars (17 Sep - 14 Oct)
     if not summary["contracts"]:
         return 1, "FAILED: no contracts to record (no idea contracts and no index option chain for this session)"
+    if summary.get("index_chain_unavailable"):
+        # T-3023: the day's chain archive did not verify: the index chains are unknown, never "none that day"
+        return 1, f"FAILED: index option chains UNAVAILABLE ({summary['index_chain_unavailable']}); {line}"
     if summary["contracts"] and not present:
         return 1, f"FAILED: nothing archived; {line}"
     if summary["contracts"] and summary["failed"] / summary["contracts"] > MAX_FAILED_SHARE:

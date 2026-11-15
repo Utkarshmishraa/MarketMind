@@ -14,7 +14,8 @@ from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 from ideas.ideas.barcache import BarCache
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.ideas.service import IdeasService
 
 DAY = (2026, 10, 22)          # a Thursday session (config/market_calendar.json)

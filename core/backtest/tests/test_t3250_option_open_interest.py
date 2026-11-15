@@ -16,8 +16,9 @@ import gzip
 import json
 from datetime import date, datetime
 
-from ideas.ideas.options import Contract
-from ideas.ideas.series import IST, bars_from_kite
+from shared.contracts.option_contract import Contract
+from shared.session import IST
+from shared.contracts.bar import bars_from_kite
 from backtest.core import load_config
 from backtest.core import data as bt_data
 

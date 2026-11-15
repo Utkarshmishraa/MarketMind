@@ -18,7 +18,9 @@ from pathlib import Path
 import pytest
 
 from ideas.ideas import early_exit, series
-from ideas.ideas.series import IST, Bar, session_vwap
+from ideas.ideas.series import session_vwap
+from shared.session import IST
+from shared.contracts.bar import Bar
 from shared.contracts import indicators as MI
 from collector.scanner import vwap_from_bars
 from collector.types import Bar as EngineBar

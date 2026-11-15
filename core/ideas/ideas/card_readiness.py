@@ -45,7 +45,7 @@ from datetime import date, datetime
 from ideas.clock import ist_hhmm
 from shared.contracts.money import rupees
 from ideas.ideas.lifecycle import plan_exit_today
-from ideas.ideas.series import IST
+from shared.session import IST
 
 SETTINGS_KEY = "card_readiness"
 

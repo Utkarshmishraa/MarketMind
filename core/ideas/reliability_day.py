@@ -668,7 +668,7 @@ class ReliabilityView:
         self._schedule = schedule_load or shared.session.load
         self._state_dir, self._budgets = state_dir, budgets
         if quote_limit is None:
-            from ideas.ideas.params import quote_max_age_seconds
+            from shared.contracts.ideas_params import quote_max_age_seconds
             quote_limit = quote_max_age_seconds
         self._quote_limit = quote_limit
         self._days: dict[str, Any] = {}

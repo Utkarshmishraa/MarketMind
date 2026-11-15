@@ -135,7 +135,7 @@ def test_every_preset_loads_in_the_engine_and_says_what_it_cannot_express():
 
 def test_the_engine_can_pass_only_on_candle_n_after_the_cross():
     from datetime import datetime, timedelta, timezone
-    from ideas.ideas.series import Bar
+    from shared.contracts.bar import Bar
     ist = timezone(timedelta(hours=5, minutes=30))
     rows = [Bar(datetime(2026, 11, 5, 9, 15, tzinfo=ist) + timedelta(minutes=5 * k), 100.0, 100.0, 100.0, 100.0, 1000) for k in range(75)]
     rows += [Bar(datetime(2026, 11, 6, 9, 15, tzinfo=ist) + timedelta(minutes=5 * k), 110.0 + k, 110.5 + k, 109.5 + k, 110.0 + k, 1000) for k in range(75)]

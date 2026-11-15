@@ -28,7 +28,7 @@ export const CODES = {
   T1_BEFORE_STOP: 'target 1 before the stop',
   STOP_FIRST: 'stop hit first',
   KITE_LIVE: 'live Kite data',
-  // T-1943 / T-1944 (live 29 Oct: "KITE_CLOSED", "Orchestrator regime snapshot" on the Dashboard): where a fact came
+  // T-1943 / T-1944 (live 29 Oct: "KITE_CLOSED", "Orchestrator regime snapshot" on Home): where a fact came
   // from, in words (the source names the premarket-plan read model and the cards send)
   KITE_CLOSED: 'Kite, last values at the close',
   KITE_LAST_SESSION: 'Kite, last session',
@@ -78,7 +78,7 @@ export const CODES = {
   time_facts: 'time facts',
   run_local: 'runs on this PC',
   market_event: 'market events',
-  orchestrator_evidence: 'Desk evidence',
+  orchestrator_evidence: 'Idea evidence',
   fetch_timeout_cancelled: 'timed out',
   // T-2177: why an AI request ended without an answer (AIAD operations summary, requests.by_task[].by_reason)
   answer_withheld: 'answer withheld (it used trade words)',

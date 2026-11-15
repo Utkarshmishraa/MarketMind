@@ -26,7 +26,7 @@ async function openOptions(page: Page, atm: unknown, w: number, h: number) {
   await page.route('**/api/market-data/market/option-chain/*', r => r.fulfill(json(F.CHAIN)));
   await page.route('**/api/market-data/signals/decision/*', r => r.fulfill(json(F.DECISION)));
   await page.setViewportSize({width: w, height: h});
-  await page.goto('/market-insight');
+  await page.goto('/option-chain');
   await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 40_000});
 }
 

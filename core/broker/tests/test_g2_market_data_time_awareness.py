@@ -13,7 +13,6 @@ import pytest
 from src.services import broker_positions as bp
 from src.services import candle_sync, data_fetcher, market_data_service
 from src.services import market_state_service as ms
-from src.services import ticker_intelligence_service as tis
 from src.services import chart_history_service as chs
 from src.services.market_data import dashboard_market
 
@@ -296,20 +295,6 @@ def test_one_day_window_starts_at_the_previous_session(monkeypatch):
 
 
 # ----------------------------------------------------------------------------- scanner and analysis caches
-
-def test_scanner_scans_once_on_final_bars_per_quiet_spell():
-    """Old: the post-close scan ran at the first minute after the F&O close (day bar not final), and a weekend restart
-    always ran a full startup scan."""
-    run, mark = tis._scanner_should_run(ist(2026, 10, 26, 15, 45), False, None, None)
-    assert run is False                                                      # closed, day bar still settling
-    run, mark = tis._scanner_should_run(ist(2026, 10, 26, 16, 10), False, None, None)
-    assert run is True
-    assert tis._scanner_should_run(ist(2026, 10, 26, 20), False, mark, None)[0] is False
-    friday_scan = ist(2026, 10, 23, 16, 30)
-    assert tis._scanner_should_run(ist(2026, 10, 24, 11), True, None, friday_scan)[0] is False   # Saturday restart
-    assert tis._scanner_should_run(ist(2026, 10, 24, 11), True, None, ist(2026, 10, 23, 15, 50))[0] is True
-    assert tis._scanner_should_run(ist(2026, 10, 26, 10), False, mark, friday_scan)[0] is True    # session
-
 
 def test_analysis_cache_holds_off_market_once_computed_on_final_bars(monkeypatch):
     """Old: 300 s whatever the phase, so a weekend view recomputed every 5 minutes for data that cannot change."""

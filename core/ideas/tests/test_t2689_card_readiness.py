@@ -3,7 +3,7 @@ review local-data/reviews/2026-11-02-alerts-vs-trades.txt). The replayed 2 Nov c
 
 * T-2689: from 12:31 NIFTY broke its 5-minute swing low (23,329.30, the 12:20 bar) and fell to 23,212 by 13:35, yet every
   bullish card read "with the trend" because the check compared NIFTY with its open (+0.4%). A bullish activation then is
-  now "Against the market now": stored as information only and Watch only on the Desk, with the reason.
+  now "Against the market now": stored as information only and Watch only in Ideas, with the reason.
 * T-2690: KEI 3900 CE (ACTIVATED for the 14:46 bar, levels from 12:24) was re-offered as decidable at 15:00, 15 min
   before the 15:15 plan exit; now it is not, and a card whose premium ran +6% is greyed "Premium already ran".
 * T-2692: CGPOWER's entry reached the inbox 34 min after its bar through a history-conflict successor, which the late
@@ -20,10 +20,12 @@ from pathlib import Path
 import pytest
 
 from ideas.ideas import card_readiness, desk_action, market_now, risk_gate
+from shared.contracts import risk_rules
 from ideas.ideas.entries import label_late_entries, max_entry_age_s
 from ideas.ideas.messages import MISSED_DETAIL_KEY
-from ideas.ideas.params import load_params
-from ideas.ideas.series import IST, Bar
+from shared.contracts.ideas_params import load_params
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.tests.test_t2014_side_cap_and_direction import _config, _inbox, _option, _save, store  # noqa: F401
 from ideas.tests.test_t2111_desk_action import take_card
 
@@ -163,7 +165,7 @@ def test_kei_at_1500_states_the_minutes_left_and_its_old_levels(ready):
 
 
 def test_a_six_percent_premium_run_greys_the_card():
-    cfg, _ = risk_gate.load_config()
+    cfg, _ = risk_rules.load_config()
     subject = {"event_type": "ACTIVATED", "entry": 110.55}
     now = at2("13:00")
     context = {"quote_required": True, "now": now, "approval_quote": {"max_quote_age_seconds": 60},
@@ -208,7 +210,7 @@ def test_a_34_min_late_successor_activation_is_missed(store, monkeypatch):  # no
     idea.emit("ACTIVATED", idea.events[0].at, 10.0, stop=8.0, targets=[11.0, 12.0, 13.0])
     assert all(MISSED_DETAIL_KEY not in e.detail for e in idea.events)    # as the successor path saved it
     day = idea.opened_session
-    store.save_ideas([idea], screen=None, detected_at=datetime.combine(day, time(12, 54), IST), live_session=day)
+    store.save_ideas([idea], verdicts=None, detected_at=datetime.combine(day, time(12, 54), IST), live_session=day)
     rows = _inbox(store, idea.idea_id)
     assert [s for _, s, _, _ in rows] == ["ALERT_ONLY"]                   # old: PENDING_APPROVAL entry cards
     etype, _, title, payload = rows[0]

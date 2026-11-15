@@ -11,7 +11,8 @@ import fx from './fx';
 import itemLevels from '../../lib/position-levels.js';
 import fmtCore from '../../lib/desk-logic/fmt-core.js';
 import {tradeLinkOf} from './alert-count';
-import {istClock} from '../../lib/ist-format.js';   // R11-26: the one IST clock
+import tradeFocus from '../../lib/trade-focus.js';
+import {istClock, istDateKey} from '../../lib/ist-format.js';   // R11-26: the one IST clock
 import {railCounts} from '../../lib/alert-view.js';   // T-2592: the one alert view-model
 
 const WORD = {
@@ -19,11 +20,12 @@ const WORD = {
   TARGET_HIT: 'TARGET', STOP_APPROACHING: 'NEAR STOP', TARGET_APPROACHING: 'NEAR TARGET', EARLY_EXIT_WARNING: 'WARNING',
   PLAN_EXIT_NEAR: 'EXIT TIME NEAR', QUOTE_STALE: 'DATA', WATCH_LOST: 'DATA', MONITORING_FAILED: 'DATA', TRAIL_PROFIT: 'TRAIL',
   NEW_IDEA: 'NEW IDEA', ENTRY_REACHED: 'ENTRY REACHED', READY_VERIFIED: 'READY, VERIFIED',
-  IDEA_GROUP: 'MORE IDEAS', APPROACHING: 'NEW IDEA', ENTRY_DETECTED: 'ENTRY FOUND', SERVICE_DOWN: 'SERVICE', CAPTURE_LOSS: 'DATA LOST', MIA_STOP_REACHED: 'RULE TRAIL', STOP_PRICE_DOUBT: 'PRICE NOT BELIEVABLE',
+  IDEA_GROUP: 'MORE IDEAS', IDEA_TAKEN: 'TAKEN', APPROACHING: 'NEW IDEA', ENTRY_DETECTED: 'ENTRY FOUND', SERVICE_DOWN: 'SERVICE', CAPTURE_LOSS: 'DATA LOST', BACKUP_DRIVE_MISSING: 'BACKUP', MIA_STOP_REACHED: 'RULE TRAIL', STOP_PRICE_DOUBT: 'PRICE NOT BELIEVABLE',
 };
 const TIER = {critical: 'crit', warn: 'act', good: 'ok', info: 'info'};
 const str = (v) => (v === null || v === undefined ? '' : String(v));
-const DECIDE = 'Decide on the Desk; you buy in Kite if you choose.';
+const TAKEN_LINE = 'Taken, now on Trades.';   // T-3459 part 2
+const DECIDE ='Decide in Ideas; you buy in Kite if you choose.';
 
 /** Owner 10 Nov 2026 ("make sure the window is not flooded with alerts"): repeats fold. Alerts of one tier on one
  *  contract are ONE row (the first, newest, on top) with `count` and every `members` item, so Seen, Snooze and Clear act
@@ -121,10 +123,21 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
     // T-3114: a blocked, held or watch idea has no queue.items row: its alert carries its card
     for (const a of monitor.alerts || []) if (a?.card && a.idea_id && !cards.has(str(a.idea_id))) cards.set(str(a.idea_id), a.card);
     const plans = new Map((monitor.alerts || []).filter(a => a?.card?.plan_line && a.idea_id).map(a => [str(a.idea_id), a.card.plan_line]));   // owner 7 Nov: levels are the plan
+    // T-3459 part 2 (owner 13 Nov: "i took it and now its gone"): an idea with an open position linked to it is taken
+    const taken = new Map((Array.isArray(monitor.active) ? monitor.active : [])
+      .filter((r) => r?.link?.idea_id && r.status !== 'CLOSED').map((r) => [str(r.link.idea_id), r]));
+    const putTaken = (id, row, e = {}) => {
+      const tradingsymbol = str(e.tradingsymbol || row.tradingsymbol), symbol = str(e.symbol || row.name || tradingsymbol);
+      const at = Number.isFinite(e.at) ? e.at : Date.parse(row.link.entered_at || row.opened_at);
+      put({id, tier: 'ok', word: WORD.IDEA_TAKEN, event: 'IDEA_TAKEN', severity: 'good', source: 'idea', symbol, contract: symbol,
+        segment: alertSegment({tradingsymbol, symbol: e.symbol, category: e.category}), quick: {symbol: tradingsymbol || symbol},
+        line: TAKEN_LINE, at: Number.isFinite(at) ? at : null, trade: tradeFocus.tradeHref(str(row.position_id || row.key)), desk: false});
+    };
+    const shownIdeas = new Set(effects.map((e) => str(e.ideaId)).filter(Boolean));
     for (const e of effects) {
       if ((e.why || []).includes('too old')) continue;   // a transient event past its hold (alerts-fx rule)
       if (e.flow === 'group') { groups.push(e); continue; }   // T-3092: listed after its ideas, for those still waiting
-      if (e.flow === 'joined') continue;   // owner 7 Nov: listed in its stock and side's one alert; its own card stays on the Desk
+      if (e.flow === 'joined') continue;   // owner 7 Nov: listed in its stock and side's one alert; its own card stays in Ideas
       if (e.service) {   // T-2126: a service alert (./service-alerts): what is down, no contract, no Desk link
         put({id: e.id, tier: TIER[e.severity] || 'crit', word: WORD[e.event], event: e.event, severity: e.severity, source: e.source,
           contract: str(e.service.label || e.service.service), line: str(e.parts?.message || e.label) + str(e.parts?.late),
@@ -137,20 +150,32 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
           what: captureLossText(e.capture), capture: e.capture, at: Number.isFinite(e.at) ? e.at : null, desk: false});
         continue;
       }
+      if (e.drive) {   // T-3353: the external backup drive is not attached; one alert per outage, no Desk link
+        put({id: e.id, tier: TIER[e.severity] || 'act', word: WORD[e.event], event: e.event, severity: e.severity, source: e.source,
+          contract: 'Backup drive', line: str(e.parts?.message || e.label) + str(e.parts?.late), what: str(e.drive.what),
+          at: Number.isFinite(e.at) ? e.at : null, desk: false});
+        continue;
+      }
       if (e.everyEvent) {   // T-3092: an idea's notification states its verification; the card gives its levels and focus
+        if (taken.has(str(e.ideaId))) { putTaken(e.id, taken.get(str(e.ideaId)), e); continue; }   // T-3459: says so, stays
         const card = cards.get(str(e.ideaId));
         // T-3114: word and tier follow the verification now, never the event alone
         put({id: e.id, tier: e.verified ? 'dec' : e.lapsed ? 'act' : TIER[e.severity], word: e.lapsed ? 'NO LONGER READY' : e.verified ? WORD.READY_VERIFIED : WORD[e.event], event: e.event, severity: e.severity, source: e.source,
           segment: alertSegment({tradingsymbol: e.tradingsymbol, symbol: e.symbol, category: e.category || e.alert?.category}), symbol: e.symbol, contract: str(e.symbol || e.tradingsymbol), quick: {symbol: str(e.tradingsymbol || e.symbol)},
-          line: `${[str(plans.get(str(e.ideaId))).replace(/\.$/, ''), str(e.detail) || str(e.label), str(e.exposure).replace(/\.$/, ''), str(e.orderNote)].filter(Boolean).join('. ')}. ${DECIDE}${str(e.parts?.late)}`, levels: card ? ideaLevelsLine(card) : '',
+          line: `${[str(plans.get(str(e.ideaId))).replace(/\.$/, ''), str(e.detail) || str(e.label), str(e.exposure).replace(/\.$/, ''), str(e.orderNote)].filter(Boolean).join('. ')}. ${DECIDE}${str(e.parts?.late)}`, levels: card ? ideaLevelsLine(card) : '', news: e.news || null,   // T-3611: the news warning, apart from the line
           at: Number.isFinite(e.at) ? e.at : null, desk: true, focus: str(card?.event_id || e.id)});
         continue;
       }
-      const trade = tradeLinkOf(e);   // T-2507: your trade's alert opens it on Trades; any other opens on the Desk
+      const trade = tradeLinkOf(e);   // T-2507: your trade's alert opens it on Trades; any other opens in Ideas
       put({id: e.id, tier: TIER[e.severity] || 'info', word: WORD[e.event] || str(e.label).toUpperCase().slice(0, 14),
         event: e.event, severity: e.severity, source: e.source, symbol: e.symbol, contract: str(e.tradingsymbol || e.symbol), segment: alertSegment({tradingsymbol: e.tradingsymbol, symbol: e.symbol, category: e.category || e.alert?.category}),
         quick: {symbol: str(e.tradingsymbol || e.symbol), positionId: e.positionId ?? null},   // T-1475: the contract's quick view
         line: str(e.parts?.message || e.label) + str(e.parts?.late), at: Number.isFinite(e.at) ? e.at : null, trade, desk: !trade});
+    }
+    // T-3459: an idea taken today whose alert left the list (cleared when taken) still says it, rather than vanishing
+    const today = istDateKey(now);
+    for (const [ideaId, row] of taken) {
+      if (!shownIdeas.has(ideaId) && today && istDateKey(row.link.entered_at || row.opened_at) === today) putTaken(`taken:${ideaId}`, row);
     }
     for (const g of groups) {   // T-3092: the one notice of a window's other ideas; each still has its own row above
       const waiting = g.members.filter((m) => live.some((i) => i.id === m.id));
@@ -177,7 +202,8 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
   return {
     items, seen: collapseRepeats(seen.sort(newest)), info: collapseRepeats(info.sort(newest)),
     snoozed: snoozed.sort((a, b) => a.snoozedUntil - b.snoozedUntil),   // T-2037: back in the list when the snooze ends
-    ...railCounts(items.filter((i) => i.event !== 'IDEA_GROUP')),   // a notice repeats its ideas: not counted twice
+    // a notice repeats its ideas: not counted twice; a taken idea (T-3459) needs nothing more from you
+    ...railCounts(items.filter((i) => i.event !== 'IDEA_GROUP' && i.event !== 'IDEA_TAKEN')),
       // T-2592 (lib/alert-view.js): every open item needs you (INFO folded, Seen done); critical apart
     checkedAt: feedAt, state: error ? (monitor ? 'stale' : 'unreadable') : monitor ? 'ok' : 'loading',
   };

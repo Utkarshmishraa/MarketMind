@@ -222,7 +222,7 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         try:
             result = await sources.indices()
         except KiteError as exc:
-            # T-1086 (live Sat 24 Oct: Kite login expired; the Dashboard said 'Not available' while /chart showed
+            # T-1086 (live Sat 24 Oct: Kite login expired; the Dashboard said 'Not available' while /charts showed
             # Friday): out of session the last completed session's close answers, labelled KITE_LAST_SESSION
             fallback = await data.last_session_indices(str(exc))
             if fallback is None:
@@ -338,6 +338,15 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         raw = await instrument_bodies.body(exchange, rows, lambda r: {"exchange": exchange, "instruments": r,
                                                                        "provider": "KITE", "mode": "MONITOR_ONLY"})
         return Response(raw, media_type="application/json")
+
+    @app.get("/api/market/stocks")
+    async def market_stocks():
+        """T-3610: the NSE stock list (symbol + company name) of the day's Kite NSE instrument list, for the Charts and
+        Market insight search (was the broker's ticker scanner universe). ``day`` is the list's own session day."""
+        from market_data.instrument_master import stock_list
+        items = stock_list(await data.kite.instruments("NSE"))
+        listed = (getattr(data.kite, "instruments_list", None) or {}).get("NSE") or {}
+        return {"items": items, "count": len(items), "day": listed.get("day"), "provider": "KITE"}
 
     @app.get("/api/market/quotes")
     async def market_quotes(symbols: list[str] = Query(min_length=1, max_length=50)):

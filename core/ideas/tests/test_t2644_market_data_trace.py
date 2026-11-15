@@ -25,9 +25,12 @@ from backtest.core.data import resample as backtest_resample
 from ideas.bar_source import resample as live_resample
 from ideas.candles import UTC, Candle
 from ideas.ideas.equity import daily_contexts
-from ideas.ideas.options import Contract, premium_levels
-from ideas.ideas.params import load_params
-from ideas.ideas.series import IST, Bar, atr, session_vwap
+from ideas.ideas.options import premium_levels
+from shared.contracts.option_contract import Contract
+from shared.contracts.ideas_params import load_params
+from ideas.ideas.series import atr, session_vwap
+from shared.session import IST
+from shared.contracts.bar import Bar
 from shared.contracts.indicators import ema
 from shared.contracts.option_facts import bs_price, implied_vol
 

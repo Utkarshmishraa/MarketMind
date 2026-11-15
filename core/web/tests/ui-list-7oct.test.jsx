@@ -7,7 +7,7 @@ import { ALERT_CAP_PATH, alertCapBody, alertCapChoices, buildControls } from '..
 
 // T-385: the user's UI list of 7 Oct. SIMULATED fixtures; nothing here reaches a service. T-1198: the v1 shell strip,
 // Rules & limits, Session control and Personal trades pages are retired; their checks moved to the v2 components or went.
-vi.mock('next/navigation', () => ({ usePathname: () => '/orchestrator' }));
+vi.mock('next/navigation', () => ({ usePathname: () => '/ideas' }));
 vi.mock('next/link', () => ({ default: ({ href, children, ...rest }) => <a href={href} {...rest}>{children}</a> }));
 
 const read = (rel) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
@@ -95,7 +95,7 @@ describe('4. session control: a real control only where a safe endpoint exists',
   // T-2507: the cap is set on System › Storage and settings › Every setting (Checks retired)
   it('Every setting writes only the alert cap, never the mode or the engine', () => {
     const src = read('../components/system/EverySetting.jsx');
-    expect(src).toContain('`${orchestratorBaseUrl()}${ALERT_CAP_PATH}`');
+    expect(src).toContain('`${ideasBaseUrl()}${ALERT_CAP_PATH}`');
     expect(src).not.toMatch(/trading[-_]mode['"`]?\s*,\s*\{\s*method|engine\/mode/);
   });
 });

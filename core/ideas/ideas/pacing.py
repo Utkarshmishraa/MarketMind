@@ -7,12 +7,13 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from ideas import clock as clk
-from ideas.ideas.series import IST
+from shared.session import IST
 from shared.contracts import engine_bars
 
 
 class LimiterDeadline(Exception):
-    """A non-urgent history request was not granted before its pass deadline (not an error: retried next pass)."""
+    """A history request was not granted before its deadline (not an error: retried next pass). T-3465: an urgent
+    request with a deadline gives up too."""
 
 
 class RateLimiter:
@@ -37,17 +38,69 @@ class RateLimiter:
                     raise LimiterDeadline()
                 await clk.sleep(self.interval / 2)
         try:
-            async with self.lock:
+            # T-3465 (live 13 Nov: the options lane did not see the 09:45 candle from 09:46 to 10:03, one late batch at
+            # 10:03): an URGENT caller's ``deadline`` was ignored, so the lane's 1-minute reads (urgent, a 4 s budget)
+            # queued behind every other urgent read for ~17 minutes and the lane skipped every close while that run
+            # waited. A deadline now bounds the wait for the lock and the slot for urgent callers too (LimiterDeadline,
+            # the slot not taken); no deadline = as before.
+            # T-3617 (13 Nov 'Missed: seen 18 min after the 09:45 candle', the same at 10:03 on 11 and 12 Nov): with
+            # only a bound, every lane read still gave up while the card and sweep reads (urgent, no deadline) kept the
+            # lock queue full, so the trigger was first seen when the line cleared. An urgent caller with a deadline
+            # (only the options lane's reads) reserves the next free slot directly, ahead of the queued line; the
+            # spacing holds (a lock holder re-checks next_at after its sleep), and a slot past the deadline gives up.
+            if urgent and deadline is not None:
                 now = clk.monotonic()
-                if now < self.next_at:
-                    await clk.sleep(self.next_at - now)
-                    now = clk.monotonic()
+                slot = max(now, self.next_at)
+                if slot > deadline:
+                    raise LimiterDeadline()
+                self.next_at = slot + self.interval
+                self.granted += 1
+                if slot > now:
+                    await clk.sleep(slot - now)
+                return
+            if deadline is not None:
+                # polled on the service clock (as the non-urgent wait above), so a virtual clock bounds it the same way
+                while self.lock.locked():
+                    if clk.monotonic() > deadline:
+                        raise LimiterDeadline()
+                    await clk.sleep(self.interval / 2)
+                left = deadline - clk.monotonic()
+                if left < 0:
+                    raise LimiterDeadline()
+                try:   # free now, but queued waiters go first: still never past the deadline
+                    await asyncio.wait_for(self.lock.acquire(), max(left, 0.001))
+                except asyncio.TimeoutError:
+                    raise LimiterDeadline() from None
+                try:
+                    now = await self._sleep_to_slot(deadline)
+                    self.next_at = now + self.interval
+                    self.granted += 1
+                finally:
+                    self.lock.release()
+                return
+            async with self.lock:
+                now = await self._sleep_to_slot(None)
                 # spacing counts from the actual grant: a stalled event loop can never cause a catch-up burst
                 self.next_at = now + self.interval
                 self.granted += 1
         finally:
             if urgent:
                 self.urgent -= 1
+
+    async def _sleep_to_slot(self, deadline: float | None) -> float:
+        """The lock holder's wait for ``next_at`` (LimiterDeadline when it lies past ``deadline``); the clock after it.
+        T-3617: a lane read may reserve that slot during the sleep (next_at moved): then wait for the new one. A clock
+        that does not move while sleeping (the sandbox ManualClock: its waits only yield) waits once, as before."""
+        now = clk.monotonic()
+        while now < self.next_at:
+            if deadline is not None and self.next_at > deadline:
+                raise LimiterDeadline()
+            target = self.next_at
+            await clk.sleep(target - now)
+            now = clk.monotonic()
+            if self.next_at == target:   # nobody reserved it meanwhile
+                break
+        return now
 
 
 def next_bar_close(now: datetime, minutes: int) -> datetime:

@@ -27,7 +27,8 @@ from ideas.ideas import barcache
 from ideas.ideas import bar_reads
 from ideas.ideas.barcache import BarCache, completed_end
 from ideas.ideas.pacing import PassTuning, next_bar_close
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.ideas.service import IdeasService
 
 DAY = (2026, 10, 22)          # a Thursday session (config/market_calendar.json)

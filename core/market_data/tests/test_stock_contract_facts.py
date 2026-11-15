@@ -89,6 +89,30 @@ def test_route_serves_stock_facts_and_404s_unknown(data, tmp_path):
     assert missing.status_code == 404 and "NOPE" in missing.json()["detail"]
 
 
+NSE_DUMP = "\n".join([HEADER,
+    '738561,2884,RELIANCE,"RELIANCE INDUSTRIES",0,,0,0.1,1,EQ,NSE,NSE',
+    '2953217,11536,TCS,"TATA CONSULTANCY SERV LT",0,,0,0.1,1,EQ,NSE,NSE',
+    '519937,2031,M&M,"MAHINDRA & MAHINDRA",0,,0,0.05,1,EQ,NSE,NSE',
+    '111,1,ABC-BE,"ABC LTD",0,,0,0.05,1,EQ,NSE,NSE',
+    '256265,1001,NIFTY 50,"NIFTY 50",0,,0,0,0,EQ,INDICES,NSE',
+    '222,2,SOMEBOND,"A BOND",0,,0,0.01,1,GS,NSE,NSE']) + "\n"
+
+
+def test_t3610_stock_list_route_lists_nse_stocks_from_the_kite_dump(data, tmp_path):
+    """T-3610: the Charts / Market insight stock search reads market-data's NSE list (the broker scanner is retired)."""
+    from fastapi.testclient import TestClient
+
+    from market_data.api import create_app
+    from market_data.snapshots import SnapshotStore
+    (tmp_path / "instruments-NSE-2026-10-05.csv").write_text(NSE_DUMP, encoding="utf-8")
+    client = TestClient(create_app(data=data, store=SnapshotStore(tmp_path / "s.db"), record=False))
+    body = client.get("/api/market/stocks").json()
+    assert body["items"] == [{"symbol": "M&M", "companyName": "MAHINDRA & MAHINDRA"},
+                             {"symbol": "RELIANCE", "companyName": "RELIANCE INDUSTRIES"},
+                             {"symbol": "TCS", "companyName": "TATA CONSULTANCY SERV LT"}]
+    assert body["count"] == 3 and body["day"] == "2026-10-05" and body["provider"] == "KITE"
+
+
 def test_orchestrator_parser_accepts_stock_facts(data):
     from ideas.instruments import parse_contract_facts
     payload = asyncio.run(data.instrument_facts("RELIANCE"))

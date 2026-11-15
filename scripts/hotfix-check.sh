@@ -47,6 +47,8 @@ freeze_end() { python3 "$REPO/scripts/market_hours_guard.py" --json | python3 -c
 
 "${G[@]}" diff --name-only "$BASE" "$SHA" >"$OUT/changed.txt"
 "${G[@]}" diff "$BASE" "$SHA" >"$WORK/diff.txt"
+# T-3376: the commits since the last good deploy; in session a hotfix is one commit naming a P0/P1 ticket of the board
+"${G[@]}" log --format='%H%x1f%B%x1e' "$BASE..$SHA" >"$OUT/commits.txt"
 mkdir -p "$WORK/src" && "${G[@]}" archive "$SHA" | tar -x -C "$WORK/src" || { say "[hotfix-check] git archive failed"; exit 2; }
 say "[hotfix-check] $SERVICE ${SHA:0:8}: $(grep -c . "$OUT/changed.txt") changed file(s) since ${BASE:0:8} (last good deploy)"
 [ "${#OWNER[@]}" -gt 0 ] && say "[hotfix-check] OWNER-APPROVED emergency path (T-2208): the owner's reason is recorded by mm.ps1 in deploy-log.tsv"
@@ -54,6 +56,7 @@ say "[hotfix-check] $SERVICE ${SHA:0:8}: $(grep -c . "$OUT/changed.txt") changed
 # a backtest fingerprint file is refused; off-market the plan only notes the rebuild
 OFF=(); python3 "$REPO/scripts/market_hours_guard.py" --held >/dev/null 2>&1; [ "$?" = 1 ] && OFF=(--off-market)
 python3 "$WORK/src/scripts/hotfix_plan.py" plan --root "$WORK/src" --service "$SERVICE" --changed "$OUT/changed.txt" \
+  --log "$OUT/commits.txt" --board "$REPO/docs/board.json" \
   --diff "$WORK/diff.txt" "${OFF[@]}" "${OWNER[@]}" >"$OUT/plan.txt" 2>&1
 pc=$?
 row() { printf '%s\t%s\t%s\t%s\t%s\t%ss\t%s\n' "$(date -u +%FT%TZ)" "${SHA:0:8}" "$SERVICE" "${BASE:0:8}" "$1" "$(( $(date +%s) - T0 ))" "$OUT" \

@@ -43,9 +43,10 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 from ideas.ideas.lifecycle import Idea, step_option
-from ideas.ideas.options import Contract
+from shared.contracts.option_contract import Contract
 from shared.contracts.option_facts import bs_price, implied_vol
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 
 SESSION_EXIT = time(15, 15)          # config/early_exit.yaml last_exit_ist (repo value)
 
@@ -720,7 +721,7 @@ def d19_rows(per_layer: dict, group: str, part: str, names: list[str]) -> str:
 def study_config() -> tuple[dict, dict, str]:
     """(option level params with the exit rules, costs config, ideas config_version) as committed: the one loader of
     the option candidate studies (this tool, partial_booking_study, confirmed_break_study, payoff_shape_study)."""
-    from ideas.ideas.params import load_params
+    from shared.contracts.ideas_params import load_params
     from option_charges import load_costs
     loaded = load_params()
     shared = {k: loaded[k] for k in ("ambiguous_bar_rule", "exits", "plan_exit") if k in loaded}

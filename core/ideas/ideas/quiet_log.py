@@ -19,7 +19,7 @@ from typing import Any, Iterable
 
 from ideas import clock as clk
 from ideas.ideas.journal import TEXT_MAX
-from ideas.ideas.series import IST
+from shared.session import IST
 
 _log = logging.getLogger(__name__)
 LANE_COUNTERS = ("fast_universe", "fast_checked", "fast_skipped", "fast_hot", "fast_screened", "fast_armed", "fast_screen",

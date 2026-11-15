@@ -168,7 +168,7 @@ def test_every_browser_run_takes_one_slot_before_it_starts(tmp_path):
     out, calls = _caller(tmp_path / "targeted", "collaboration-targeted-playwright.sh", str(client),
                          "tests/e2e/x.spec.ts", env=env,
                          stubs={"scripts/nm-cache.sh": f'nm_for() {{ echo "{nm}"; }}\n',
-                                "scripts/e2e-orchestrator-stub.sh": ""})
+                                "scripts/e2e-ideas-stub.sh": ""})
     assert calls == [f"acquire 1 targeted Playwright ({client})"], out.stdout + out.stderr
 
 

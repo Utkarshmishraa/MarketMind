@@ -11,7 +11,8 @@ from datetime import date, datetime, time, timedelta
 from backtest.core import data
 from backtest.tools import strategy_matrix_study as sms
 from backtest.tools import user_conditions_study as ucs
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 
 NORMAL = date(2026, 11, 4)
 UNCOVERED = date(1990, 1, 2)          # no era of the session schedule covers it

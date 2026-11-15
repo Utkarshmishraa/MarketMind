@@ -15,7 +15,7 @@ from pathlib import Path
 import yaml
 
 from backtest.core import gate_store
-from ideas.ideas.params import ROUTING_ONLY_BLOCKS, UNVERSIONED_BLOCKS
+from shared.contracts.ideas_params import ROUTING_ONLY_BLOCKS, UNVERSIONED_BLOCKS
 
 CORE = Path(__file__).resolve().parents[2]
 

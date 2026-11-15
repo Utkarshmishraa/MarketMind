@@ -1,7 +1,7 @@
 """T-2819: the Test-a-day Desk read for one slider minute (GET /test-day/runs/{id}/desk?at=) answered 14.3 MB in 1.06 s:
 every move re-read the whole sandbox store and sent each pending row in full (the level inputs and evidence copies,
 the full backtest-gate record, every LATER status change and the later decision). Now the rows are parsed once per
-finished run and each is sent in the live Desk list's shape as it stood at that minute (``day_runs.desk_item``), keeping
+finished run and each is sent in live Ideas list's shape as it stood at that minute (``day_runs.desk_item``), keeping
 the fields the Desk reads (desk-format.js testQueueRows / queueKind, the case-file keys of desk-model.js
 CASE_DETAIL_KEYS). SIMULATED fixture store in a temporary folder; no clock, no network, no Kite."""
 from __future__ import annotations

@@ -15,8 +15,9 @@ import pytest
 
 from backtest.core import engine
 from ideas.ideas import simulate
-from ideas.ideas.options import Contract
-from ideas.ideas.series import Bar, IST
+from shared.contracts.option_contract import Contract
+from shared.contracts.bar import Bar
+from shared.session import IST
 
 S1, S2, S3 = date(2026, 10, 5), date(2026, 10, 6), date(2026, 10, 7)   # Mon-Wed, NSE trading days
 CONTRACT = Contract("TEST26OCT100CE", 1, "TEST", date(2026, 10, 27), 100, "CE", 50)

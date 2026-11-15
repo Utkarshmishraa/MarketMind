@@ -1,12 +1,14 @@
 'use client';
 // T-3528 (owner 14 Nov 2026, multi-leg strategies Phase 3): the "Portfolio risk" card on Trades > Today. Every figure is
 // the trades service's (core/trades/portfolio_risk.py, GET /api/trades/personal/portfolio-risk): the lines act now,
-// watch, info in that order, then the net Greeks and the margin per account. Unknown is said as unknown, never 0.
+// watch, info in that order, then the net Greeks, T-3517's stress report (the book's change on each index move with the
+// IV shifts, the legs behind the worst case, the funds needed after it) and the margin per account. Unknown is said as unknown, never 0.
 // Presentation only: information, never a gate; no order control (nothing here places, changes or blocks anything).
 import {useQuery} from '@tanstack/react-query';
 import {getJson} from '@/lib/get-json';
 import {trackerBaseUrl} from '@/lib/backend-transport';
 import {sessionPeriod} from '@/lib/poll-cadence';
+import {exactMoney, signedNumber} from '@/lib/ui-core/money.js';
 import {amount} from './trades-words';
 import styles from './Trades.module.css';
 
@@ -22,6 +24,9 @@ export function PortfolioRiskBody({data, error = ''}) {
   const lines = Array.isArray(data.lines) ? data.lines : [];
   const unders = data.greeks?.by_underlying || [];
   const margins = Object.entries(data.margin || {});
+  const moves = Array.isArray(data.moves) ? data.moves : [];
+  const losing = (data.drivers || []).filter(d => typeof d.change === 'number' && d.change < 0);
+  const after = data.margin_after || null;
   if (!unders.length) return <p className="ui-state" data-testid="portfolio-risk-empty">No open position: no portfolio risk to show.</p>;
   return <div data-testid="portfolio-risk">
     {lines.length ? <ul className={styles.list} aria-label="Portfolio risk, most urgent first">{lines.map((l, i) => (
@@ -35,6 +40,14 @@ export function PortfolioRiskBody({data, error = ''}) {
           <span>a session <b className={styles.num}>{unknown(u.theta_session)}</b></span>
           <span>IV +1 pt <b className={styles.num}>{unknown(u.vega)}</b></span>
         </span></li>))}</ul>
+    {moves.length ? <ul className={styles.list} aria-label="If the index moves, all open positions together" data-testid="portfolio-risk-moves">{moves.map(r => (
+      <li key={r.move_pct}><b className={styles.name}>Index {signedNumber(r.move_pct, Number.isInteger(r.move_pct) ? 0 : 1, ' %')}</b>
+        <span className={styles.facts}><span>together <b className={styles.num}>{unknown(r.change)}</b></span>
+          {(r.iv || []).map(v => <span key={v.iv_shift_points}>IV {signedNumber(v.iv_shift_points, Number.isInteger(v.iv_shift_points) ? 0 : 1, ' pts')} <b className={styles.num}>{unknown(v.change)}</b></span>)}
+        </span></li>))}</ul> : null}
+    {losing.length ? <p className={styles.dim} data-testid="portfolio-risk-drivers">Worst case comes from: {losing.map(d => `${d.name} ${amount(d.change)}`).join('; ')}</p> : null}
+    {after ? <p className={styles.dim} data-testid="portfolio-risk-margin-after">After the worst move: {typeof after.funds_needed === 'number'
+      ? `about ${exactMoney(after.funds_needed)} needed (margin now plus its loss)` : `unknown (${after.now_reason || 'margin now not read'})`}; the new margin itself: unknown ({after.after_reason})</p> : null}
     {margins.length ? <p className={styles.dim} data-testid="portfolio-risk-margin">{margins.map(([acc, m]) => (
       <span key={acc}>Margin now{margins.length > 1 ? ` (${acc})` : ''}: {m.state === 'ok' ? amount(m.margin) : `unavailable (${m.reason || m.word || 'not read'})`} </span>))}</p> : null}
     <p className={styles.dim}><small>{data.label} {data.measures?.stress}</small></p>

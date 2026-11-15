@@ -3,7 +3,7 @@
 The rail builds the line from the queue row (core/web/components/alerts-global/alert-box.js ideaLevelsLine: the
 entry is payload.price, the stop payload.detail.stop, the risk the server's risk_1_lot.text). After T-2592 a Desk tab's
 rail reads view=desk, which carries them, and every other tab reads view=alerts, which did not: the same idea had the
-line on the Desk only. view=alerts now carries those three small fields (chosen over dropping the line: a few numbers
+line in Ideas only. view=alerts now carries those three small fields (chosen over dropping the line: a few numbers
 per waiting idea). Old code: payload.price, payload.detail and risk_1_lot were not in view=alerts. SIMULATED rows."""
 from __future__ import annotations
 

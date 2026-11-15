@@ -33,7 +33,7 @@ test('Trades: the open row, its trade file and the check against Kite never cut 
   for (const w of [1366, 851]) {
     await page.clock.setFixedTime(NOW);
     await page.setViewportSize({width: w, height: 768});
-    await page.goto('/personal-trades');
+    await page.goto('/trades');
     const row = page.getByTestId('open-row').first();
     await expect(row).toBeVisible({timeout: 40_000});
     const kite = page.getByTestId('kite-check');
@@ -56,7 +56,7 @@ test('Options: the Near-price signals drawer explanation wraps instead of being 
   await page.route('**/api/market-data/market/option-chain/*', r => r.fulfill(json(F.CHAIN)));
   await page.route('**/api/market-data/signals/decision/*', r => r.fulfill(json(F.DECISION)));
   await page.setViewportSize({width: 1366, height: 768});
-  await page.goto('/market-insight');
+  await page.goto('/option-chain');
   await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 40_000});
   await page.locator('[data-card="signals"] .ui-card-title').click();
   const drawer = page.locator('.ui-drawer[data-open="true"]');
@@ -77,7 +77,7 @@ test('Backtest: example-trades table fits inside the drawer at 1366 and 851 px',
     freshness: {state: 'CURRENT', stale: false, covered_through: '2026-10-21', message: 'current'}, basis: 'Replay data, not live results.', families: [fam]});
   for (const w of [1366, 851]) {
     await page.setViewportSize({width: w, height: 768});
-    await page.goto('/backtesting');
+    await page.goto('/research');
     await page.getByTestId('backtest-family-row').filter({hasText: /breakdown/i}).first().click({timeout: 40_000});   // T-2491: a row opens the family card
     const table = page.locator('.ui-drawer[data-open="true"]').getByTestId('backtest-examples');
     await expect(table).toBeVisible();

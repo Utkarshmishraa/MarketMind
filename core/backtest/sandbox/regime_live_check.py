@@ -167,11 +167,11 @@ def run(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     from backtest.core.regime_report import lane_regime_bars
     from backtest.tools.fetch_session_options import LIVE_DB
-    from ideas.ideas.series import IST
+    from shared.session import IST
     from ideas.ideas.store import IdeaStore
     from shared.contracts.batch_result import report
     from ideas.ideas.option_lane.scenarios import registry
-    from ideas.ideas.params import load_params
+    from shared.contracts.ideas_params import load_params
     session = date.fromisoformat(args.session).isoformat()
     store = IdeaStore(Path(args.ideas_db or LIVE_DB), "LIVE")
     rows, scenario_rows = judged(store, session), judged_scenarios(store, session)

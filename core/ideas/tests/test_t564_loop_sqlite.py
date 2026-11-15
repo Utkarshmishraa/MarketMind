@@ -155,7 +155,8 @@ def test_daily_refresh_store_calls_never_freeze_the_loop(tmp_path, monkeypatch):
 
 # ------------------------------------------------------------------------------- card facts, levels, universe
 def _store_with_daily(tmp_path, symbols=("NIFTY_50",), sessions=120):
-    from ideas.ideas.series import IST, Bar
+    from shared.session import IST
+    from shared.contracts.bar import Bar
     from ideas.ideas.store import IdeaStore
     store = IdeaStore(tmp_path / "ideas.sqlite3", "LIVE")
     store.initialize()
@@ -190,7 +191,8 @@ def test_card_facts_daily_series_never_freezes_the_loop(tmp_path, monkeypatch):
 def test_levels_gather_store_calls_never_freeze_the_loop(tmp_path):
     """POST /levels: levels.gather -> last_daily_session / upsert_daily_bars / daily_bars."""
     from ideas.ideas import levels as lv
-    from ideas.ideas.series import IST, Bar
+    from shared.session import IST
+    from shared.contracts.bar import Bar
     store = _store_with_daily(tmp_path, ("APLAPOLLO",))
     opened = datetime(2026, 10, 1, 10, 50, tzinfo=IST)
 
@@ -422,9 +424,9 @@ def test_signal_gateway_post_runs_no_sqlite_on_the_loop(tmp_path, monkeypatch):
     (accepted_today) and the F&O ban list synchronously on the loop. The probe catches it deterministically (a
     lock-hold test cannot: the thread hops before it absorb the hold)."""
     from ideas.tests.test_signal_router import Harness, payload
-    from ideas.ideas import risk_gate
+    from shared.contracts import risk_rules
     import yaml
-    monkeypatch.setattr(risk_gate, "load_config", lambda path=None: ({}, None))
+    monkeypatch.setattr(risk_rules, "load_config", lambda path=None: ({}, None))
     cfg = tmp_path / "signal_engine.yaml"
     cfg.write_text(yaml.safe_dump({"gateway": {"mode": "submit", "max_ideas_per_session": 3, "max_signal_age_min": 5},
                                    "rules": {"window": {"start": "09:30", "end": "14:30"}}}), encoding="utf-8")

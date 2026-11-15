@@ -275,9 +275,9 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
     _check_containers(env, add)
 
     # 2. the web origin answers, and every service answers through it with one commit
-    code, _ = env.http(f"{WEB}/dashboard", 10)
+    code, _ = env.http(f"{WEB}/home", 10)
     if code != 200:
-        add(f"Web app ({WEB})", FAIL, f"/dashboard HTTP {code or 'no answer'}",
+        add(f"Web app ({WEB})", FAIL, f"/home HTTP {code or 'no answer'}",
             "the owner's browser cannot open MarketMind; scripts\\mm.ps1 status")
     else:
         add(f"Web app ({WEB})", PASS, "dashboard answers")

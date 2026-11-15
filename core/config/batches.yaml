@@ -853,6 +853,23 @@ jobs:
     config_error_exit_codes: [2]              # no replay data root found
     require_output: false                     # nothing to rebuild is the normal day
 
+  - name: backtest_verdicts
+    # T-3591 (T-3377: the ideas process runs no backtest code): the NEXT session's live backtest verdict of every
+    # family x side x symbol (backtest.core.live_verdict), written as the verdict file the ideas service reads
+    # (shared.contracts.backtest_verdict, under the backtest data root). Listed after backtest_run, backtest_certify and
+    # backtest_stale_rebuild, so it reads the night's cells and certifications. Local data only, no Kite call, never an
+    # order; a missing or stale file reads "Backtest not available" on the cards, never a pass and never a block (D-013).
+    module: backtest.core.live_verdict
+    args: ["--session", "{session}"]
+    schedule: {after_close_minutes: 30, hold: night}   # in the after-close chain, before the next pre-open
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 1800
+    max_retries: 1
+    kite_heavy: true                          # CPU beside the live stack: under the live-window guard
+    config_error_exit_codes: [2]              # no replay data root, or an unreadable / invalid backtest_gate block
+    require_output: true
+
   - name: forward_paper_trial
     # T-1922: record the session's FORWARD paper trials of the pre-registered variants (PAPER TRIAL / SIMULATED,
     # backtest.tools.forward_paper_trial nightly): one ledger row per trial x layer x variant, recorded once. A night-hold job listed after
@@ -953,18 +970,33 @@ jobs:
     # (the holdout never read; cached while the span does not move) and FORWARD on the sessions after the rule was fixed, with its tier (PROVEN /
     # SMALL EDGE / NO EDGE, adjusted for every try counted) and the session's "where it fired" list, RESEARCH, on Backtest > Tuning. Every try in
     # the trial ledger. Listed after the backtest run / certification and the user strategies. Local data only, no Kite call, never an idea, an
-    # alert or an order. Budget: research_rules.yaml night.max_minutes (90, T-3244; the live-alert My strategy rows first, the rows left over
+    # alert or an order. Budget: research_rules.yaml night.max_minutes (90; max_minutes_off_day 240 before a day with no session, T-3634; live rows first, the rows left over
     # run first next night).
     module: backtest.research_rules
     args: ["night", "--session", "{session}"]
     schedule: {after_close_minutes: 30, hold: night}   # in the after-close chain; never inside the market-day hold
     trading_days_only: true
     catch_up: latest
-    timeout_seconds: 6300     # the 90-minute budget plus one rule's overrun (15 min)
+    timeout_seconds: 15300    # T-3634: the longest budget (max_minutes_off_day 240, a night before no session) plus 15 min overrun
     max_retries: 0            # the next night runs it again
     kite_heavy: true          # CPU beside the live stack: under the live-window guard
     config_error_exit_codes: [2]   # no replay data root found
     require_output: false
+
+  - name: decay_monitor
+    # T-3451 (owner's 13 Nov 2026 outside review): the CUSUM decay monitor (backtest.research.decay) on each research rule's forward
+    # signal-minus-control series against its development baseline (per India VIX bucket, RBI / Budget / expiry days masked), plus one
+    # portfolio CUSUM over the index rules; writes decay.json beside research_rules/latest.json. A breach is a labelled warning on the
+    # rule's Backtest row and one Operations warning line: never a pause or a switch-off, never an alert block (D-013). After the paper
+    # scoring (lane_scorecard) and research_rules (it reads tonight's forward series). Reads only; seconds; no Kite, never an order.
+    module: backtest.research.decay
+    args: ["--session", "{session}"]
+    schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order, after research_rules
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 300
+    max_retries: 0
+    config_error_exit_codes: [2]   # validation.yaml decay_monitor missing or invalid: not retried
 
   - name: alert_confidence
     # T-3200 (owner 7 Nov 2026): the confidence label's figures: the seed plus the forward record, session by session (ideas/alert_confidence_job.py), into alert_confidence.json beside the paper ledger. Listed after paper_ledger, before
@@ -993,6 +1025,22 @@ jobs:
     max_retries: 1
     kite_heavy: true
     require_output: false                    # a day with no read is a normal result
+
+  - name: pullback_prompt_eval
+    # T-3623 (owner 15 Nov 2026): score the pullback read's prompt versions on ai/'s fixed test set (development-span touches,
+    # known outcomes): accuracy against saying 'fails' every time, Brier, hallucinations, p50/p90. A version replaces the one
+    # in use only when it beats it. Asks shared.session first and refuses in the change-freeze window. GPU only (local model),
+    # no Kite, no market data; AI off exits 0 and the next night runs it. Never an order.
+    module: jobs.pullback_prompt_eval
+    depends_on: []
+    args: []
+    schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 3300
+    max_retries: 0
+    kite_heavy: false
+    require_output: false
 
   - name: research_loop
     # T-2733 (owner 2 Nov: the system backtests, tunes and reports by itself; the owner only approves): ideas/research_loop.py

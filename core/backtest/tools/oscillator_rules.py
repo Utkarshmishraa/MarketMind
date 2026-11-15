@@ -207,7 +207,8 @@ def trades(inp: rr.RuleInput, timeframe: str, bars, holds: dict = HOLDS) -> list
                 continue
             exit_price = float(bars[last].close)
             gross = side * (exit_price / entry - 1) * 100
-            out.append(rr.event(line, reading, side, day, _session(entry_bar), level, None, None, gross, "TIME", entry, exit_price))
+            out.append(rr.event(line, reading, side, day, _session(entry_bar), level, None, None, gross, "TIME", entry, exit_price,
+                                 exit_day=_session(bars[last])))
     return out
 
 

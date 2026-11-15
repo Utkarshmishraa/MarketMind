@@ -1,161 +1,97 @@
-"""Fast, read-only lookup of precomputed backtest statistics for one idea (T-190).
+"""The backtest lookup view writer (T-190, T-3004): the jobs side of ``shared.contracts.backtest_lookup``.
 
-``backtest_for(symbol, family, side, kind)`` never raises and never computes a backtest: it reads the stats
-file written by ``python -m backtest.core.cli run`` (re-read at most every ``lookup.cache_seconds``) and
-returns both layers' numbers, or ``status: UNAVAILABLE`` with a reason. Evidence for a human only.
+``write_view`` (the jobs loop, every tick) turns the stats file written by ``python -m backtest.core.cli run`` into the
+lookup view the ideas service reads: the statistics trimmed to the card's fields, the evidence fingerprint this code
+computes over today's inputs (T-368), the backtest.yaml version and the lookup settings. It rewrites the file only when
+the statistics or their inputs change. ``backtest_for`` answers the same block in-process (``cli show``). It never
+computes a backtest.
 """
 from __future__ import annotations
 
 import json
-import threading
-import time as clock
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
 
-from backtest.core import MODELLED, REAL_OPTION, UNAVAILABLE, data_root, load_config
+from backtest.core import MODELLED, REAL_OPTION, data_root, load_config
+from shared.contracts import backtest_lookup as contract
 
-LAYER_ORDER = (f"{REAL_OPTION}|minute", f"{MODELLED}|5minute", f"{MODELLED}|minute")
-FIELDS = ("n", "still_open", "t1_rate", "expectancy_rupees", "total_rupees", "worst_trade_rupees", "worst_day_rupees",
-          "max_drawdown_rupees", "avg_time_to_t1_minutes", "from", "to", "sessions", "baseline")
-EXPLAIN = {REAL_OPTION: "Real Kite option candles of live contracts (expired contracts have no Kite history, so "
-                        "this covers only recent months).",
-           MODELLED: "Same entry rules on the underlying's own candles over a long period; option premium is "
-                     "Black-Scholes-modelled (realised-volatility IV proxy). Not real option prices."}
-
-_lock = threading.Lock()
-_cache: dict[str, Any] = {"path": None, "mtime": None, "read_at": 0.0, "stats": None, "config": None}
+_written: dict[str, tuple] = {}   # view path -> the source stamp it was last written from (this process)
 
 
-def _unavailable(reason: str, **extra) -> dict:
-    return {"status": UNAVAILABLE, "reason": reason, "layers": {}, "primary": None, **extra}
-
-
-def _config() -> dict:
-    if _cache["config"] is None:
-        _cache["config"] = load_config()
-    return _cache["config"]
-
-
-def _stats_path(config: dict) -> Path | None:
+def stats_path(config: dict) -> Path | None:
     root = data_root(config)
     if root is None:
         return None
     return root / (config.get("data") or {}).get("stats_file", "backtest/stats.json")
 
 
-def _load(path: Path | None, ttl: float) -> dict | None:
-    with _lock:
-        now = clock.monotonic()
-        if _cache["path"] == path and now - _cache["read_at"] < ttl:
-            return _cache["stats"]
-        stats = None
-        if path is not None and path.is_file():
-            mtime = path.stat().st_mtime
-            if _cache["path"] == path and _cache["mtime"] == mtime:
-                stats = _cache["stats"]
-            else:
-                stats = json.loads(path.read_text(encoding="utf-8"))
-            _cache["mtime"] = mtime
-        _cache.update(path=path, read_at=now, stats=stats)
-        return stats
+def _summary(summary: dict | None) -> dict | None:
+    """The card's fields of one summary; a legacy summary (before T-293) gets its baseline block from the one helper."""
+    out = contract.trim(summary)
+    if out and out.get("n") and not isinstance(out.get("baseline"), dict):
+        from backtest.baseline import rate_block
+        rate = out.get("t1_rate")
+        out["baseline"] = rate_block(None if rate is None else float(rate) * int(out["n"]), int(out["n"]))
+    return out
 
 
-def _trim(summary: dict | None) -> dict | None:
-    if not summary:
-        return None
-    return {k: summary.get(k) for k in FIELDS if k in summary}
+def _groups(groups: dict) -> dict:
+    return {group: {key: {split: _summary((cell or {}).get(split)) for split in ("development", "holdout")}
+                    for key, cell in (layers or {}).items()}
+            for group, layers in (groups or {}).items()}
 
 
-def reset_cache() -> None:
-    with _lock:
-        _cache.update(path=None, mtime=None, read_at=0.0, stats=None, config=None)
-
-
-def shared_inputs(config: dict | None = None) -> dict:
-    """T-927: what every backtest_for call of one list read shares, resolved once per read instead of once per row:
-    the config, the stats file path (a stat per configured data root) and the evidence fingerprint (three YAML reads).
-    Pass the dict as ``shared=``; the answers are the same as without it. T-2790: the fingerprint is resolved here,
-    once, not on first use: rows looked up in parallel threads each missed the lazy entry and recomputed it (live
-    4 Nov: the backtest step 1.1 s mean, max 5.9 s, on the builds that made a new dict). A fingerprint that cannot be
-    computed raises here, so each row then resolves (and reports) it itself, as before."""
+def record(config: dict | None = None, path: Path | None = None) -> dict:
+    """The view record of the current statistics and inputs (pure apart from the reads)."""
     from backtest.core import stats as stats_module
-    config = config or _config()
-    return {"config": config, "stats_path": _stats_path(config), "fingerprint": stats_module.current_fingerprint()}
-
-
-def _fingerprint(shared: dict | None) -> str:
-    from backtest.core import stats as stats_module
-    return stats_module.current_fingerprint() if shared is None else shared["fingerprint"]
+    config = config or load_config()
+    path = path or stats_path(config)
+    raw = json.loads(path.read_text(encoding="utf-8")) if path is not None and path.is_file() else None
+    stats = None
+    if raw:
+        stats = {"generated_at": raw.get("generated_at"), "config_version": raw.get("config_version"),
+                 "evidence_fingerprint": raw.get("evidence_fingerprint"), "layers": raw.get("layers"),
+                 "symbols": {symbol: _groups(groups) for symbol, groups in (raw.get("symbols") or {}).items()},
+                 "universe": _groups(raw.get("universe") or {}),
+                 "not_evaluated": [r for r in ((raw.get("not_evaluated") or {}).get("rows") or [])
+                                   if r.get("layer") in {REAL_OPTION, MODELLED}],
+                 **{k: raw.get(k) for k in ("costs_version", "horizon_sessions", "label_horizons",
+                                            "slippage_source", "lots")}}
+    return {"schema": contract.SCHEMA, "inputs_sha256": contract.inputs_digest(),
+            "config_version": config.get("config_version"),
+            "expected_fingerprint": stats_module.current_fingerprint(config),
+            "lookup": {"max_age_days": (config.get("lookup") or {}).get("max_age_days")}, "stats": stats}
 
 
 def backtest_for(symbol: str | None, family: str | None, side: str | None, kind: str | None = "OPTION", *,
-                 config: dict | None = None, stats_path: Path | None = None, shared: dict | None = None) -> dict:
-    """Both layers' statistics for (symbol, family, side); UNAVAILABLE with a reason when there are none.
-    ``shared`` (shared_inputs()): the per-read config, stats path and fingerprint, so a list read resolves them once."""
+                 config: dict | None = None, stats_path: Path | None = None) -> dict:
+    """Both layers' statistics for (symbol, family, side), in-process (``cli show``); never raises."""
     try:
-        if (kind or "").upper() != "OPTION":
-            return _unavailable("only option idea families are backtested (T-190)")
-        if not symbol or not family or side not in {"CE", "PE"}:
-            return _unavailable("idea has no symbol, family or option side")
-        config = config or (shared["config"] if shared is not None else _config())
-        ttl = float((config.get("lookup") or {}).get("cache_seconds", 60))
-        path = stats_path or (shared["stats_path"] if shared is not None else _stats_path(config))
-        stats = _load(path, ttl)
-        if not stats:
-            return _unavailable("no backtest statistics yet (python -m backtest.core.cli run)")
-        group = f"{family}|{side}"
-        # sessions of this symbol the replay could not evaluate point in time (shown, never counted as a pass)
-        gaps = [r for r in ((stats.get("not_evaluated") or {}).get("rows") or [])
-                if r.get("symbol") == symbol and r.get("layer") in {REAL_OPTION, MODELLED}]
-        own = ((stats.get("symbols") or {}).get(symbol) or {}).get(group) or {}
-        uni = (stats.get("universe") or {}).get(group) or {}
-        layers = {}
-        for key in sorted(set(own) | set(uni), key=lambda k: LAYER_ORDER.index(k) if k in LAYER_ORDER else 99):
-            layer, interval = key.split("|", 1)
-            mine, fam = own.get(key) or {}, uni.get(key) or {}
-            layers[key] = {"layer": layer, "interval": interval, "explain": EXPLAIN.get(layer),
-                           "period": (stats.get("layers") or {}).get(key),
-                           "symbol": {"development": _trim(mine.get("development")),
-                                      "holdout": _trim(mine.get("holdout"))},
-                           "universe": {"development": _trim(fam.get("development")),
-                                        "holdout": _trim(fam.get("holdout"))}}
-        if not layers:
-            return _unavailable(f"no backtested trades for {family} {side} in any layer",
-                                generated_at=stats.get("generated_at"), not_evaluated=gaps)
-        primary = next((k for k in LAYER_ORDER if k in layers and
-                        ((layers[k]["symbol"]["development"] or {}).get("n") or 0) > 0), None)
-        generated = stats.get("generated_at")
-        max_age = (config.get("lookup") or {}).get("max_age_days")
-        stale = False
-        if generated and isinstance(max_age, (int, float)):
-            age = datetime.now(timezone.utc) - datetime.fromisoformat(generated)
-            stale = age.total_seconds() > max_age * 86400
-        # F9-9: numbers computed under a different backtest.yaml than the one now committed are stale too
-        live_version, stats_version = config.get("config_version"), stats.get("config_version")
-        version_mismatch = bool(live_version and stats_version and live_version != stats_version)
-        stale = stale or version_mismatch
-        # T-368: config_version covers backtest.yaml, but not costs.yaml or the validation/split rules.
-        # The writer stores the fingerprint over all of those inputs. Missing fingerprints identify legacy
-        # statistics that cannot be verified against today's evidence contract.
-        expected_fingerprint = _fingerprint(shared)
-        recorded_fingerprint = stats.get("evidence_fingerprint")
-        fingerprint_mismatch = (not isinstance(recorded_fingerprint, str)
-                                or recorded_fingerprint != expected_fingerprint)
-        stale = stale or fingerprint_mismatch
-        reason = None if primary else f"no backtested {symbol} trades for this family; universe numbers only"
-        if version_mismatch:
-            reason = "stats were produced with a different backtest.yaml than the one now in use; rerun backtest_run" + (f" ({reason})" if reason else "")
-        elif fingerprint_mismatch:
-            reason = ("stats are missing or have a different validation/split/cost fingerprint than the current "
-                      "configuration; rerun backtest_run" + (f" ({reason})" if reason else ""))
-        return {"status": "STALE" if stale else "OK", "reason": reason,
-                "symbol": symbol, "family": family, "side": side, "primary": primary, "layers": layers,
-                "generated_at": generated, "config_version": stats.get("config_version"),
-                "costs_version": stats.get("costs_version"), "horizon_sessions": stats.get("horizon_sessions"),
-                # T-2735: the family's own label horizon (SAME_DAY_PLAN_EXIT for option cards) and the slippage basis
-                "label_horizon": (stats.get("label_horizons") or {}).get(family),
-                "slippage_source": stats.get("slippage_source"),
-                "lots": stats.get("lots"), "not_evaluated": gaps}
-    except Exception as exc:  # never break the caller (the inbox)
-        return _unavailable(f"backtest lookup failed ({type(exc).__name__})")
+        return contract.answer(record(config, stats_path), symbol, family, side, kind)
+    except Exception as exc:  # noqa: BLE001 - a diagnostic read
+        return contract.unavailable(f"backtest lookup failed ({type(exc).__name__})")
+
+
+def write_view(config: dict | None = None) -> Path | None:
+    """Write the lookup view under the backtest data root when its source changed; None without a data root."""
+    config = config or load_config()
+    root = data_root(config)
+    if root is None:
+        return None
+    source = stats_path(config)
+    target = contract.view_path(root)
+    try:
+        st = source.stat()
+        stamp = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        stamp = None
+    key = (stamp, contract.inputs_digest(), config.get("config_version"))
+    if _written.get(str(target)) == key and target.is_file():
+        return target
+    view = {**record(config, source), "written_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(view, separators=(",", ":"), default=str), encoding="utf-8")
+    tmp.replace(target)
+    _written[str(target)] = key
+    return target

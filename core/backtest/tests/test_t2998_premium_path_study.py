@@ -12,7 +12,8 @@ import pytest
 
 from backtest.core import engine
 from backtest.tools import iv_benchmark as ib
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 
 from backtest.tests.test_t2998_premium_model_study import CALLS, DAY, NEXT, RATE, SIGMA, SPOT, _ctx, _row
 

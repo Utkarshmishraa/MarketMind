@@ -119,6 +119,14 @@ class ChainRow(NamedTuple):
     future: float
 
 
+class FutureBar(NamedTuple):
+    """One futures contract's NSE day bar (``Store.future_bars``)."""
+    open: float
+    high: float
+    low: float
+    close: float
+
+
 def dead(row: dict) -> bool:
     """No contract traded and no open interest: a listed contract with no information."""
     return not row.get("contracts") and not row.get("open_interest")
@@ -275,6 +283,28 @@ class Store:
                 out.setdefault(date.fromisoformat(r[0]), []).append(ChainRow(*r[1:]))
         return out
 
+    def futures(self, symbol: str, before: str | None) -> dict[date, dict[str, float]]:
+        """T-3454: {trade date: {expiry: future close}} of ``symbol``'s futures rows on trade dates before ``before`` (cut in the query)."""
+        out: dict[date, dict[str, float]] = {}
+        with self.connect() as conn:
+            for d, expiry, close in conn.execute("SELECT trade_date, expiry, close FROM fo_eod WHERE symbol = ? AND option_type = ? "
+                                                 "AND trade_date < ? ORDER BY trade_date, expiry", (symbol, FUTURE_TYPE, before or "9999-99-99")):
+                out.setdefault(date.fromisoformat(d), {})[expiry] = float(close)
+        return out
+
+    def future_bars(self, symbol: str, before: str | None) -> dict[date, dict[date, "FutureBar"]]:
+        """T-3454: {expiry: {trade date: FutureBar}} of ``symbol``'s futures contracts on trade dates before ``before`` (cut in the query):
+        each contract's own NSE day bar. A row where no contract traded or a price is missing is no bar (never a stale close as a fill)."""
+        out: dict[date, dict[date, FutureBar]] = {}
+        with self.connect() as conn:
+            for d, expiry, o, h, lo, c, n in conn.execute(
+                    "SELECT trade_date, expiry, open, high, low, close, contracts FROM fo_eod WHERE symbol = ? AND option_type = ? "
+                    "AND trade_date < ? ORDER BY expiry, trade_date", (symbol, FUTURE_TYPE, before or "9999-99-99")):
+                if not n or not all(v and v > 0 for v in (o, h, lo, c)):
+                    continue
+                out.setdefault(date.fromisoformat(expiry), {})[date.fromisoformat(d)] = FutureBar(float(o), float(h), float(lo), float(c))
+        return out
+
     def files(self, before: str | None) -> list[tuple[str, str, str]]:
         """(trade date, file sha256, layout) of every loaded file before ``before``: what a reader's input digest is built on."""
         with self.connect() as conn:
@@ -288,14 +318,28 @@ class Store:
         return [r[0] for r in rows]
 
 
-def load_folder(folder: Path, store: Store) -> list[dict]:
-    """Every bhavcopy file of the inbox into the store (CM files are refused by ``layout`` and reported, not loaded)."""
-    out = []
-    for path in bhavcopy_files(folder):
+def load_folder(folder: Path, store: Store, *, progress=None) -> list[dict]:
+    """Every bhavcopy file of the inbox into the store (CM files are refused by ``layout`` and reported, not loaded).
+    Writes a start line and a rate-limited progress line (``shared.observability.progress``) to the jobs log."""
+    from shared.observability.progress import Progress, count_words, size_words
+    files = bhavcopy_files(folder)
+    progress = progress or Progress("fo_eod load", len(files), unit="file", every_n=100)
+    progress.start(f"store {store.path.name}")
+    out, rows = [], 0
+
+    def extras():
+        size = store.path.stat().st_size if store.path.exists() else 0
+        return [f"rows {count_words(rows)}", f"store {size_words(size)}"]
+
+    for n, path in enumerate(files, 1):
         try:
             out.append(store.load(path))
         except (ValueError, KeyError, zipfile.BadZipFile, StopIteration) as exc:
             out.append({"file": path.name, "status": "REFUSED", "reason": str(exc) or type(exc).__name__})
+        rows += out[-1].get("rows") or 0
+        progress.step(n, out[-1].get("trade_date") or path.name, extras)
+    refused = sum(1 for r in out if r["status"] == "REFUSED")
+    progress.finish(f"{len(out):,} files, rows {count_words(rows)}" + (f", {refused} refused" if refused else ""))
     return out
 
 

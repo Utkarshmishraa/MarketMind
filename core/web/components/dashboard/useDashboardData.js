@@ -3,12 +3,12 @@ import {useEffect, useRef} from 'react';
 import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {liveResult, useLiveQuery} from '@/lib/use-live-query';
 import {getDashboardMarket} from '@/lib/api-client';
-import {orchestratorBaseUrl} from '@/lib/backend-transport';
+import {ideasBaseUrl} from '@/lib/backend-transport';
 import {QUERY_KEYS, useDataset} from '@/hooks/query-core';
 import {useMarketIndices} from '@/hooks/useMarketIndices';
 
 // T-129: same-origin proxy in the browser (no direct :8001 call); internal URL on the server.
-export const ORCHESTRATOR_URL = orchestratorBaseUrl();
+export const ORCHESTRATOR_URL = ideasBaseUrl();
 
 /** Dashboard quote cadence follows the market phase: fast during the session, quiet when closed. */
 export function dashboardPollIntervals(phaseId) {
@@ -17,7 +17,7 @@ export function dashboardPollIntervals(phaseId) {
     : {indices: 60_000, companies: 60_000};
 }
 
-export function useOrchestratorIdeas() {
+export function useIdeaList() {
   const read = liveResult(useDataset('topIdeas'));
   return {...read, error: read.error ? 'Research service unavailable — retained results may be old.' : '', reload: read.refetch};
 }
@@ -39,8 +39,18 @@ export function scanStatusError(error) {
   return reason ? `Scan status unavailable: ${reason}` : 'Scan status unavailable';
 }
 
-export function useScanStatus(getStatus) {
-  const read = useLiveQuery({key: ['server', '/api/broker/tickers/scan/status'], queryFn: getStatus, intervalMs: 10_000, market: true});
+/** T-3610: the research scan is the ideas service's daily ranking (POST /api/ideas/list/scan); its progress is that
+ *  service's scan state (GET /api/ideas/list/status: state, done of total). Was the broker's retired ticker scanner. */
+export const RESEARCH_SCAN_STATUS_PATH = '/api/ideas/list/status';
+export function researchScanStatus(body) {
+  const done = Number(body?.done), total = Number(body?.total);
+  const counted = body?.done != null && Number.isFinite(done) && Number.isFinite(total) && total > 0;
+  return {running: body?.state === 'RUNNING', symbolsProcessed: counted ? done : null, symbolsTotal: counted ? total : null,
+    progressPct: counted ? Math.round(Math.min(done, total) / total * 100) : null};
+}
+export function useScanStatus() {
+  const read = useLiveQuery({key: ['orchestrator', RESEARCH_SCAN_STATUS_PATH], url: `${ORCHESTRATOR_URL}${RESEARCH_SCAN_STATUS_PATH}`,
+    intervalMs: 10_000, market: true, select: researchScanStatus});
   return {...read, error: read.error ? scanStatusError(new Error(read.error)) : '', at: read.updatedAt, reload: read.refetch};
 }
 

@@ -199,7 +199,7 @@ def test_the_plan_reads_the_timing_marker_of_the_real_files():
 # ---------------------------------------------------------------- web selection
 WEB = {
     "app/layout.jsx": "import Shell from '@/components/Shell';\n",
-    "app/personal-trades/page.jsx": "import TradesTable from '../../components/trades/TradesTable';\n",
+    "app/trades/page.jsx": "import TradesTable from '../../components/trades/TradesTable';\n",
     "app/news/page.jsx": "import NewsList from '@/components/NewsList';\n",
     "components/trades/TradesTable.jsx": "import {fmt} from '@/lib/format';\n",
     "components/NewsList.jsx": "export default function NewsList() {}\n",
@@ -330,3 +330,73 @@ def test_t2884_a_desk_node_test_belongs_to_the_web_image():
     assert hp.services_of("core/tests/test_desk_view.js") == {"web"}
     assert hp.services_of("core/tests/test_t1601_desk_shared_views.js") == {"web"}
     assert hp.services_of("core/tests/test_something.py") == {"ideas"}   # its Python files stay with ideas
+
+
+# ---------------------------------------------------------------- T-3376: in-session discipline
+BOARD = {"T-9001": "P0 Alerts fire on a stale price", "T-9002": "P1 · Desk drops a live alert",
+         "T-9003": "P3 Trades range figures redesign", "T-9004": "P10 not a priority"}
+FIX = ("a" * 40, "Desk: keep the live alert (T-9002)\n\nCo-Authored-By: x\n")
+
+
+def test_t3376_in_session_one_commit_naming_a_p0_or_p1_ticket_on_one_service_is_allowed():
+    assert hp.session_refusals("web", ["core/web/lib/x.js", "core/web/tests/x.test.js"], [FIX], BOARD) == []
+    p0 = ("b" * 40, "Fix stale price gate T-9001 and note T-9003")   # one urgent ticket named is enough
+    assert hp.session_refusals("ideas", ["core/ideas/x.py"], [p0], BOARD) == []
+
+
+def test_t3376_in_session_more_than_one_commit_is_refused():
+    r = hp.session_refusals("ideas", ["core/ideas/x.py"], [FIX, ("c" * 40, "Fix T-9001")], BOARD)
+    assert any("one commit since the last good deploy; this is 2" in x for x in r)
+    assert any("this is 0" in x for x in hp.session_refusals("ideas", ["core/ideas/x.py"], [], BOARD))
+
+
+def test_t3376_in_session_a_commit_without_a_p0_p1_ticket_is_refused():
+    cosmetic = [("d" * 40, "Trades range figures redesign (T-9003)")]
+    r = hp.session_refusals("trades", ["core/trades/a.py"], cosmetic, BOARD)
+    assert any("names T-9003, none P0 or P1" in x for x in r)
+    r = hp.session_refusals("trades", ["core/trades/a.py"], [("e" * 40, "tweak")], BOARD)
+    assert any("names no ticket" in x for x in r)
+    for commits in ([("f" * 40, "T-9004")], [("f" * 40, "T-9999 unknown ticket")]):
+        assert any("none P0 or P1" in x for x in hp.session_refusals("trades", ["core/trades/a.py"], commits, BOARD))
+    # an unreadable board names no P0/P1 ticket: refused (fail closed)
+    unreadable = hp.board_titles("{")
+    assert any("none P0 or P1" in x for x in hp.session_refusals("web", ["core/web/lib/x.js"], [FIX], unreadable))
+
+
+def test_t3376_in_session_a_change_that_touches_no_file_of_the_service_is_refused():
+    assert any("touches no web file" in x for x in hp.session_refusals("web", ["docs/BOARD.md"], [FIX], BOARD))
+
+
+def test_t3376_plan_applies_the_rule_only_in_session_and_the_owner_reason_does_not_lift_it():
+    changed = ["core/market_data/chain.py", "core/market_data/tests/test_chain.py"]
+    files = {"core/market_data/tests/test_chain.py": "from market_data.chain import x\n"}
+    read = lambda p: files.get(p, "")   # noqa: E731
+    ls = lambda pre, suf: sorted(f for f in files if f.startswith(pre) and f.endswith(suf))   # noqa: E731
+    two = [FIX, ("c" * 40, "more")]
+    held = hp.plan("market-data", changed, read, ls, "", held=True, owner_approved=True, commits=two, tickets=BOARD)
+    assert any("this is 2" in x for x in held["refused"])           # T-2208 lifts only the capture refusal
+    off = hp.plan("market-data", changed, read, ls, "", held=False, owner_approved=True, commits=two, tickets=BOARD)
+    assert "refused" not in off                                      # off-market: the session rule is not used
+    ok = hp.plan("market-data", changed, read, ls, "", held=True, owner_approved=True, commits=[FIX], tickets=BOARD)
+    assert "refused" not in ok
+
+
+def test_t3376_the_cli_reads_the_log_and_board_and_fails_closed_without_them(tmp_path):
+    import json
+    (tmp_path / "core/market_data/tests").mkdir(parents=True)
+    (tmp_path / "core/market_data/tests/test_chain.py").write_text("from market_data.chain import x\n", encoding="utf-8")
+    (tmp_path / "changed.txt").write_text("core/market_data/chain.py\n", encoding="utf-8")
+    board = tmp_path / "board.json"
+    board.write_text(json.dumps({"elements": [{"item": {"id": k, "title": v}} for k, v in BOARD.items()]}),
+                     encoding="utf-8")
+    log = tmp_path / "commits.txt"
+    log.write_text(f"{FIX[0]}\x1f{FIX[1]}\x1e\n", encoding="utf-8")
+    args = ["plan", "--root", str(tmp_path), "--service", "market-data", "--changed", str(tmp_path / "changed.txt"),
+            "--owner-approved"]
+    assert hp.main(args + ["--log", str(log), "--board", str(board)]) == 0
+    assert hp.main(args) == 3                              # in session with no commit log: refused (fail closed)
+    assert hp.main(args + ["--off-market"]) == 0           # off-market: unchanged
+    log.write_text(f"{FIX[0]}\x1f{FIX[1]}\x1e\n{'c' * 40}\x1fmore\n\x1e\n", encoding="utf-8")
+    assert hp.main(args + ["--log", str(log), "--board", str(board)]) == 3
+    assert "log --format='%H%x1f%B%x1e' \"$BASE..$SHA\" >\"$OUT/commits.txt\"" in CHECK
+    assert '--log "$OUT/commits.txt" --board "$REPO/docs/board.json"' in CHECK

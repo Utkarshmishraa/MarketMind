@@ -33,11 +33,12 @@ from shared.contracts.event_kinds import STOP_HIT_KINDS, closes_idea
 from ideas import regime_vocab, rule_version
 from ideas.ideas import journal as idea_journal
 from ideas.ideas import personal_match
+from shared.contracts import nearby_strike
 from ideas.ideas.evidence import (COUNTERFACTUAL_T1_LABEL, OTHER_EXIT_TYPES, compute_outcome,
                                          entry_event, exit_reason)
 from ideas.ideas.level_check import levels_issue
 from ideas.ideas.lifecycle import STAGED_FAMILIES
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas import clock as clk
 
 _log = logging.getLogger(__name__)
@@ -929,7 +930,8 @@ def build(store, session: date | None = None, costs_cfg: dict | None = None, lim
     # The Tracker lists today's positions only: another session would read every idea as "not taken", so no match.
     if positions is not None and session != (now.astimezone(IST).date() if now else today_ist()):
         positions, positions_reason = None, "the Trade Tracker lists today's positions only"
-    derived = personal_match.match(ideas, positions, session) if positions is not None else {}
+    derived = (personal_match.match(ideas, positions, session, nearby_strike.load_rule())   # T-3460: nearby strikes
+               if positions is not None else {})
     for row in rows:
         jr = row["journal"]
         jr["personal_match"] = derived.get(row["idea_id"])

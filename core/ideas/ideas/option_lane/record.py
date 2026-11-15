@@ -58,7 +58,7 @@ class Decision:
     words: str
     fired_at: datetime
     work_s: float
-    contract: object = None          # options.Contract
+    contract: object = None          # shared.contracts.option_contract.Contract
     verdict: Verdict | None = None
     entry: float | None = None
     stop: float | None = None

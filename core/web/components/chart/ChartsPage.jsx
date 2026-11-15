@@ -99,7 +99,7 @@ export default function ChartsPage({config: given = null}) {
   const listLive = useWatchlistLive(planRead.data?.tomorrow_watchlist, 60_000);
   const nextUp = useNextUp();
   const loopRead = useQuery(researchLoopQuery());
-  const tickers = useDataset('tickerUniverse');
+  const tickers = useDataset('stockList');
   const session = useShellSession();
 
   const view = useMemo(() => resolveView(selection, positions), [selection, positions]);

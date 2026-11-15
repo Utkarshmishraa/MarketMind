@@ -48,7 +48,7 @@ def realistic(tmp_path, monkeypatch):
     async def quote(*a, **k):
         return _quote(*a, **k)
     monkeypatch.setattr(liquidity, "option_quote", quote)
-    import backtest.core.lookup as lookup
+    import shared.contracts.backtest_lookup as lookup
     monkeypatch.setattr(lookup, "backtest_for", backtest_block)
     from ideas import risk_budget as rb
     from ideas import risk_budget_router

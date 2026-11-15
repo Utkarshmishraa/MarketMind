@@ -15,8 +15,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from ideas.ideas.options import Contract
-from ideas.ideas.series import IST, Bar
+from shared.contracts.option_contract import Contract
+from shared.session import IST
+from shared.contracts.bar import Bar
 from backtest import paths
 from backtest.core import engine
 from shared.data_dirs import BACKTEST_REPORTS_DIR
@@ -230,13 +231,11 @@ def test_backtest_run_reports_not_evaluated_in_the_summary_and_the_job_result(tm
 
 def test_lookup_shows_the_symbol_not_evaluated_rows(tmp_path):
     from backtest.core import lookup
-    lookup.reset_cache()
     path = tmp_path / "stats.json"
     row = {"layer": "REAL_OPTION", "symbol": "360ONE", "status": "NOT_EVALUATED",
            "reason_code": "NO_POINT_IN_TIME_CATALOGUE", "sessions": 31}
     path.write_text(json.dumps({"generated_at": "2026-10-17T00:00:00+00:00", "symbols": {}, "universe": {},
                                 "not_evaluated": {"rows": [row, {**row, "symbol": "OTHER"}]}}), encoding="utf-8")
     result = lookup.backtest_for("360ONE", "STAGED_BREAKOUT", "CE", config={"lookup": {}}, stats_path=path)
-    lookup.reset_cache()
     assert result["status"] == "UNAVAILABLE"
     assert result["not_evaluated"] == [row]

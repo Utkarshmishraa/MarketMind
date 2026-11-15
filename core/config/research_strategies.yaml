@@ -1,7 +1,7 @@
 # Research strategies (cloud transformation, master prompt Part 6.4; docs/transformation/STRATEGY-LAB.md).
 # Read by core/strategy_lab/spec.py (not the backtest gate's strategy-class library, config/strategies.yaml). Every strategy declares what it needs and when it refuses; the lifecycle stage
 # decides what it may do: PROPOSED, IMPLEMENTED, TESTED, RESEARCH, SHADOW -> observe-only (recorded in the research
-# ledger and shown on the Desk's observed board, never an inbox item); APPROVED needs an owner approval reference and
+# ledger and shown in Ideas's observed board, never an inbox item); APPROVED needs an owner approval reference and
 # is not used by any strategy yet. Every threshold below is UNCALIBRATED: a starting value for research, not evidence.
 schema_version: 1
 option_indices: [NIFTY 50, NIFTY BANK, NIFTY FIN SERVICE, NIFTY MID SELECT]   # indices with listed index options

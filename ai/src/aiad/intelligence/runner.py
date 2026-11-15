@@ -21,7 +21,7 @@ from aiad.core.staging import think_options, thinking_available
 from aiad.core.trials import run_trial
 from aiad.hardware.detector import HardwareSnapshot, snapshot
 from aiad.hardware.planner import max_model_weight_for_gguf_probe, should_probe_gguf
-from aiad.intelligence import assessment, library, market, pullback, text, trade_desk
+from aiad.intelligence import assessment, library, market, pullback, pullback_prompts, pullback_verdict, text, trade_desk
 from aiad.knowledge import store as knowledge
 from aiad.intelligence.contracts import (
     IntelligenceRequest,
@@ -94,7 +94,7 @@ def _run_intelligence(
         return _run_desk(req, conn, now=now, max_attempts=max_attempts, endpoint=endpoint, transport=transport,
                          snap=snap, providers=providers, **run_kw)
     if (req.domain, req.task) == (pullback.DOMAIN, pullback.TASK):
-        return _run_pullback(req, conn, max_attempts=max_attempts, endpoint=endpoint, transport=transport, snap=snap,
+        return _run_pullback(req, conn, now=now, max_attempts=max_attempts, endpoint=endpoint, transport=transport, snap=snap,
                              providers=providers, **run_kw)
     try:
         check_context(req.context)
@@ -413,9 +413,12 @@ def _run_desk(req: IntelligenceRequest, conn: sqlite3.Connection, *, search: lib
     return out
 
 
-def _run_pullback(req: IntelligenceRequest, conn: sqlite3.Connection, **kw: Any) -> IntelligenceResult:
+def _run_pullback(req: IntelligenceRequest, conn: sqlite3.Connection, *, search: library.Search | None = None,
+                  now: datetime | None = None, prompt_version: str | None = None, **kw: Any) -> IntelligenceResult:
     """`market/pullback_read` (owner 7 Nov 2026): the rule facts in, a checked read out. Same model choice, provider order
-    and wording guard as every text answer; pullback.answer_checks adds the citation rules."""
+    and wording guard as every text answer; pullback.answer_checks adds the citation rules. T-3623: stored news about the
+    underlying (the knowledge library, the fixed source list) is one more fact the model may cite. The prompt is the version
+    in use (pullback_prompts.current); ``prompt_version`` names another only for the test-set run (pullback_eval)."""
     try:
         check_context(req.context)
         ctx = pullback.PullbackContext.model_validate(req.context)
@@ -424,7 +427,11 @@ def _run_pullback(req: IntelligenceRequest, conn: sqlite3.Connection, **kw: Any)
     except ValidationError as exc:
         first = exc.errors()[0]
         return _rejected(req, "context is not a valid read: " + ".".join(str(p) for p in first["loc"]) + ": " + first["msg"])
-    return _run_text(req, conn, ctx_override=pullback.text_context(ctx),
+    if ctx.underlying and ctx.news is None:
+        ctx = ctx.model_copy(update={"news": pullback_verdict.news_fact(ctx.underlying, search or knowledge.search_knowledge,
+                                                                        now or datetime.now(UTC))})
+    spec = pullback_prompts.spec(prompt_version or pullback_prompts.current(conn))
+    return _run_text(req, conn, ctx_override=pullback.text_context(ctx, spec),
                      extra_check=lambda answer: pullback.answer_checks(answer, ctx), **kw)
 
 

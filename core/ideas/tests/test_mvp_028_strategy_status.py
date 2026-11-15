@@ -19,7 +19,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from ideas.ideas.option_lane.scenarios import registry as scenario_registry
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from ideas.ideas.store import IdeaStore
 from ideas.system_view import parts as parts_mod
 from ideas.system_view import strategies as st

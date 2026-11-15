@@ -126,7 +126,8 @@ def read_calendar(path: Path) -> tuple[list[dict] | None, str | None]:
         out.append({"date": day, "kind": kind if kind in CALENDAR_KINDS else "OTHER", "label": str(item.get("label") or ""),
                     "symbols": [str(s).upper() for s in symbols] if isinstance(symbols, list) else [],
                     "source": str(item.get("source") or ""),
-                    "retrieved": str(item.get("retrieved") or "") or None, "verified": item.get("verified") is not False})
+                    "retrieved": str(item.get("retrieved") or "") or None, "verified": item.get("verified") is not False,
+                    "release": str(item.get("release") or "") or None})   # T-3611
     return out, None
 
 
@@ -298,7 +299,7 @@ def shared_inputs(*, events_dir: Path | None = None, calendar_path: Path | None 
         # T-1597: the one source of the live time limit (ideas.yaml equity.flash / equity.short_term max_sessions); the
         # old top-level params.get("flash") read found nothing, so every Flash / Short Term window shrank to today only
         from ideas.ideas.lifecycle import time_limit_sessions
-        from ideas.ideas.params import load_params
+        from shared.contracts.ideas_params import load_params
         params = load_params()
         horizon_sessions = {h: time_limit_sessions(h, params) for h in ("FLASH", "SHORT_TERM")}
     return {"sources": sources, "holidays": holiday_set, "horizon_sessions": horizon_sessions,
@@ -339,7 +340,9 @@ def for_card(*, underlying: str | None, kind: str | None, expiry: date | None, h
 DAY_EVENTS_STORE_DAYS = 60     # calendar days of downloads read ahead (covers a whole month for weekly / monthly words)
 DAY_EVENTS_COMPANIES = 6       # company names spelt out on one results row (display only)
 STORE_SOURCE_WORDS = {"kite_expiries": "Kite instrument list", "nse_event_calendar": "NSE event calendar",
-                      "nse_board_meetings": "NSE board meetings", "rbi_mpc": "RBI MPC schedule (press release)"}
+                      "nse_board_meetings": "NSE board meetings", "rbi_mpc": "RBI MPC schedule (press release)",
+                      "bls_schedule": "BLS release calendar", "bea_schedule": "BEA release calendar",
+                      "eia_wpsr": "EIA weekly petroleum schedule (reviewed)"}
 
 
 def read_day_store(start: date, now: datetime, events_dir: Path | None = None) -> tuple[list[dict] | None, str | None]:
@@ -379,6 +382,8 @@ def day_events(start: date, end: date, *, calendar: list[dict] | None, store_row
     source_url}. Pure apart from the default session schedule (``exchange=False``: no holiday / special-session rows,
     the schedule is not read). F&O ban rows are not events here (the plan shows the ban list on its own row); an RBI
     decision in both the calendar and the RBI download is listed once."""
+    from market_events import releases   # T-3611: scheduled vs actual release time (pure helper)
+
     sched = (schedule or shared.session.load()) if exchange else None
     out: list[dict] = []
 
@@ -392,7 +397,8 @@ def day_events(start: date, end: date, *, calendar: list[dict] | None, store_row
         unverified = e.get("verified") is False
         words = (_host(url) or "config/event_calendar.yaml") + (f", read {e['retrieved']}" if e.get("retrieved") else "")
         out.append({"date": e["date"], "kind": e.get("kind") or "OTHER",
-                    "label": str(e.get("label") or "") + (" (UNVERIFIED: the official page could not be opened)" if unverified else ""),
+                    "label": str(e.get("label") or "") + releases.card_suffix(e.get("release"), e["date"], store_rows or [])
+                    + (" (UNVERIFIED: the official page could not be opened)" if unverified else ""),
                     "symbols": list(e.get("symbols") or []), "source": f"official calendar ({words})",
                     "source_url": url if url.startswith("https://") else None})
     rbi_days = {e["date"] for e in out if e["kind"] == "RBI_POLICY"}
@@ -419,6 +425,12 @@ def day_events(start: date, end: date, *, calendar: list[dict] | None, store_row
                         "symbols": [], "source": words, "source_url": r.get("source_url") or None})
         elif kind in ("RESULTS", "BOARD_MEETING") and r.get("symbol"):
             companies.setdefault((day, kind), []).append(r)
+        elif kind == "MACRO_RELEASE":   # T-3611: scheduled time (IST and the issuer's own) and, once seen, the actual
+            d = r.get("details") or {}
+            local = f", {d['scheduled_local']}" if d.get("scheduled_local") else ""
+            out.append({"date": day, "kind": "OTHER", "label": f"{r.get('title')}: scheduled {r.get('time')} IST{local}"
+                        + releases.card_suffix(d.get("release"), day, rows), "symbols": [],
+                        "source": STORE_SOURCE_WORDS.get(source, source), "source_url": r.get("source_url") or None})
     for (day, kind), group in companies.items():
         names = sorted({str(r["symbol"]).upper() for r in group})
         more = len(names) - DAY_EVENTS_COMPANIES

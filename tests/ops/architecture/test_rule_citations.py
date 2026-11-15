@@ -39,8 +39,10 @@ RULE_CLASSES = {"TRADING_RULE", "SAFETY_LIMIT"}
 # Primary sources: the regulator, the exchanges, the broker's own docs, RBI (policy rates), and DOI / journal hosts for
 # research. A blog, forum, summary site or a person's statement is not a primary source.
 # T-2786: nseix.com is NSE IX (NSE International Exchange, GIFT City), the exchange of GIFT NIFTY: its own circulars.
+# T-3621: the GST tax authorities (CBIC, which issues the CGST rate notifications, and the GST Council secretariat,
+# constitutional body under Art. 279A, which hosts the notification texts) for the GST rate on charges.
 PRIMARY_HOSTS = ("sebi.gov.in", "nseindia.com", "nsearchives.nseindia.com", "nseix.com", "kite.trade", "zerodha.com",
-                 "bseindia.com", "rbi.org.in", "doi.org", "ssrn.com", "jstor.org", "sciencedirect.com",
+                 "bseindia.com", "rbi.org.in", "cbic.gov.in", "cbic-gst.gov.in", "gstcouncil.gov.in", "doi.org", "ssrn.com", "jstor.org", "sciencedirect.com",
                  "onlinelibrary.wiley.com", "academic.oup.com", "emerald.com", "tandfonline.com", "springer.com",
                  "link.springer.com")
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")

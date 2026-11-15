@@ -50,7 +50,7 @@ function Band({band, now, selected, onSelect, since}) {
 }
 
 export default function DeskRows({sections, now, selected, onSelect, head = null, since = null}) {
-  return <SideNav label="Desk list" testid="desk-list">
+  return <SideNav label="Ideas list" testid="desk-list">
     {head}
     {sections.map(b => <Band key={b.id} band={b} now={now} selected={selected} onSelect={onSelect} since={since} />)}
   </SideNav>;

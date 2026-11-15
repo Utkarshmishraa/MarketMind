@@ -70,35 +70,34 @@ def test_the_manifest_records_the_check_and_the_job_fails_when_one_is_lost(tmp_p
     assert "expiring contracts of open ideas not archived" in json.loads(out.read_text())["detail"]
 
 
-class _Store:
-    """IdeaStore.ideas(session=...) in small: the live ideas by opened session."""
-    rows: dict = {}
-
-    def __init__(self, path, mode):
-        assert mode == "LIVE"
-
-    def ideas(self, session=None, limit=200, events="full", **_):
-        return self.rows.get(session, [])
+def _stored(db, ideas):
+    """The ideas store's stored rows in small (ideas + idea_events): what the shared stored-row reader reads (T-3022)."""
+    import sqlite3
+    with sqlite3.connect(db) as conn:
+        conn.execute("CREATE TABLE ideas (idea_id TEXT PRIMARY KEY, opened_session TEXT, entry_at TEXT, payload_json TEXT)")
+        conn.execute("CREATE TABLE idea_events (idea_id TEXT, at TEXT, void_reason TEXT)")
+        for n, idea in enumerate(ideas):
+            idea = {**idea, "idea_id": f"i{n}"}
+            conn.execute("INSERT INTO ideas VALUES (?,?,?,?)",
+                         (idea["idea_id"], idea["opened_session"], idea["last_at"], json.dumps(idea)))
+            conn.execute("INSERT INTO idea_events VALUES (?,?,NULL)", (idea["idea_id"], idea["last_at"]))
+            # a voided later event is not the idea's last (the ideas read model skips voided events)
+            conn.execute("INSERT INTO idea_events VALUES (?,?,'void')", (idea["idea_id"], "2026-12-31T10:00:00+00:00"))
 
 
 def _idea(opened, expiry, status, last_at, symbol):
-    return {"opened_session": opened, "status": status, "events": [{"at": last_at}],
+    return {"opened_session": opened, "status": status, "last_at": last_at,
             "contract": {"tradingsymbol": symbol, "expiry": expiry, "instrument_token": 1}}
 
 
-def test_only_contracts_expiring_that_day_of_ideas_open_on_it(tmp_path, monkeypatch):
-    from ideas.ideas import store
+def test_only_contracts_expiring_that_day_of_ideas_open_on_it(tmp_path):
     from backtest.tools import kite_archive
     db = tmp_path / "orchestrator.sqlite3"
-    db.write_bytes(b"")
-    _Store.rows = {
-        "2026-10-27": [_idea("2026-10-27", "2026-10-27", "CLOSED", "2026-10-27T09:40:00+00:00", "OPENED_TODAY")],
-        "2026-10-23": [_idea("2026-10-23", "2026-10-27", "ACTIVE", "2026-10-26T10:00:00+00:00", "STILL_OPEN"),
-                       _idea("2026-10-23", "2026-10-27", "CLOSED", "2026-10-26T10:00:00+00:00", "ENDED_BEFORE"),
-                       _idea("2026-10-23", "2026-11-03", "ACTIVE", "2026-10-26T10:00:00+00:00", "NEXT_WEEK")],
-        "2026-10-20": [_idea("2026-10-20", "2026-10-27", "EXPIRED", "2026-10-27T10:00:00+00:00", "ENDED_ON_EXPIRY")],
-    }
-    monkeypatch.setattr(store, "IdeaStore", _Store)
+    _stored(db, [_idea("2026-10-27", "2026-10-27", "CLOSED", "2026-10-27T09:40:00+00:00", "OPENED_TODAY"),
+                 _idea("2026-10-23", "2026-10-27", "ACTIVE", "2026-10-26T10:00:00+00:00", "STILL_OPEN"),
+                 _idea("2026-10-23", "2026-10-27", "CLOSED", "2026-10-26T10:00:00+00:00", "ENDED_BEFORE"),
+                 _idea("2026-10-23", "2026-11-03", "ACTIVE", "2026-10-26T10:00:00+00:00", "NEXT_WEEK"),
+                 _idea("2026-10-20", "2026-10-27", "EXPIRED", "2026-10-27T10:00:00+00:00", "ENDED_ON_EXPIRY")])
     found = kite_archive.expiring_idea_contracts("2026-10-27", db)
     assert sorted(found) == ["ENDED_ON_EXPIRY", "OPENED_TODAY", "STILL_OPEN"]
     contracts, why = kite_archive.expiring_for_day("2026-10-27", tmp_path / "missing.sqlite3")

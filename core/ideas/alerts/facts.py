@@ -24,7 +24,7 @@ NOT_ALERT_STATUSES = ("HELD_BACKTEST", "INFO_ONLY")
 # alert, never a reason for silence. A later status (LAPSED, REJECTED, APPROVED: a backfill) is history, no new alert.
 NEW_ENTRY_STATUSES = ("PENDING_APPROVAL", "ALERT_ONLY", *NOT_ALERT_STATUSES)
 # T-2049 (live 26 Oct: 45 ideas EXPIRED, no 'Entry not triggered' in alert history): every follow-up of a held idea is
-# stored HELD_BACKTEST (backtest_gate.holds_for), and a held row was never an alert, so the end of a watch card the
+# stored HELD_BACKTEST (by the holding modes D-013 deleted), and a held row was never an alert, so the end of a card the
 # Desk showed never reached history. The expiry note of a held idea is an INFO alert (no sound, no banner); the row
 # keeps HELD_BACKTEST and every other held row (its entry, target, stop) stays out of the alerts, as before.
 HELD_END_NOTES = ("IDEA_EXPIRED",)
@@ -193,6 +193,8 @@ def derived(active: list[dict] | None, now: datetime, cfg: dict, open_ids=frozen
         age = _num(r.get("quote_age_seconds"))
         as_of = now - timedelta(seconds=age) if age is not None else None
         if r.get("quote_stale"):
+            if r.get("quote_state") == "AWAITING_OPEN":   # T-3458: a pre-open price in the open's first minute: no
+                continue                                  # stale alarm and no approach logic on it (monitor._quote_state)
             out.append(Fact(kind="QUOTE_STALE", severity="action", producer_ref="", data_as_of=as_of,
                             data_source="quote", detail={"quote_age_seconds": age}, **base))
             continue

@@ -15,7 +15,7 @@ from fastapi import APIRouter, Body, HTTPException, Query
 from ideas import clock as clk
 from ideas import day_review
 from ideas.http_perf import json_body
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.paper_ledger import PaperLedger, ledger_path
 from ideas.read_flights import ReadFlights
 

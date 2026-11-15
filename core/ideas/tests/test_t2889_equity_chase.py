@@ -33,7 +33,7 @@ def test_a_stock_card_with_a_live_equity_quote_has_its_chase_fact_and_a_known_on
     assert ch["state"] == PAST and ch["price"] == 1367.9 and ch["entry"] == 1349.0 and ch["pct"] == 1.4
     on_time = next(q for q in block["questions"] if q["id"] == "on_time")
     assert on_time["colour"] != plain_facts.GREY, on_time     # old: 'Unknown: no live price'
-    assert plain_facts.compact(block)["ch"][0] == PAST        # the Desk list form (plain.ch)
+    assert plain_facts.compact(block)["ch"][0] == PAST        # the Ideas list form (plain.ch)
 
 
 def test_an_old_or_missing_equity_quote_is_never_a_fresh_figure():

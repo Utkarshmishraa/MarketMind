@@ -20,7 +20,7 @@ compose defaults the guard compares with it). Bound to the live port outside thi
 `tailscale serve --bg http://127.0.0.1:4000` after the first deploy on a new port) and browser bookmarks. The Kite
 redirect URL on this PC is the Tailscale HTTPS address with no port, so a port change does not touch it (an
 `http://127.0.0.1:<port>/kite-callback` redirect would have to change in `local-data/docker/kite-redirect-url` and the
-Kite developer console together). The Desk's top-level redirect reads the published port from `MARKETMIND_WEB_PORT`.
+Kite developer console together). The ideas service's top-level redirect (to the Ideas page) reads the published port from `MARKETMIND_WEB_PORT`.
 
 ## Why the web app is the only front door
 
@@ -82,7 +82,7 @@ through the write proxy (service token attached).
 | `next dev` on :3000 (`npm run dev`, its single-server guard, Playwright's fallback web server) | - | - | - | - | LEGACY, **removed** |
 | VS Code task "Preview UI changes" on :3017 (live data through unpublished ports: never worked on Docker) | - | - | - | - | LEGACY, **removed** |
 | Old project `marketmind-local` (20 Oct switchover code in Run-Docker, its image cleanup) | - | - | - | - | LEGACY, **removed** |
-| Retired earlier: AIAD web :3100 (T-1225), Insight UI :4173 (T-1144), direct Desk :8001 (T-771), WSL/systemd stack (T-1204) | - | - | - | - | gone; live-doc mentions removed |
+| Retired earlier: AIAD web :3100 (T-1225), Insight UI :4173 (T-1144), direct Ideas :8001 (T-771), WSL/systemd stack (T-1204) | - | - | - | - | gone; live-doc mentions removed |
 
 ## Ports
 
@@ -116,7 +116,7 @@ Every browser address names the service it reaches, by its compose name, **once*
   (`GET /api/broker/zerodha/holdings` is broker's `GET /zerodha/holdings`). Its `/broker/{kite,accounts,active}` routes
   lost the repeated `/broker`: `/kite/*`, `/accounts/*`, `/active`.
 - **browser code** puts `browserBase(service)` before a service path (`lib/backend-transport.js`
-  `orchestratorBaseUrl()` / `trackerBaseUrl()` = `''`, `serverBaseUrl()` = `/api/broker`; on the server each is the
+  `ideasBaseUrl()` / `trackerBaseUrl()` = `''`, `serverBaseUrl()` = `/api/broker`; on the server each is the
   internal origin), and the write proxy forwards `servicePath(service, rest)`; `/api/service-write/<service>/<rest>` is
   the browser address without its `/api/<service>` (`/api/service-write/ideas/inbox/1/approve`,
   `/api/service-write/trades` for `POST /api/trades`, hence the optional catch-all `[[...path]]`).
@@ -186,9 +186,10 @@ renamed private read can never become public) and `tests/ops/test_t2681_one_serv
 | `/api/shell/health` (GET) | ideas :8001 | NEEDED (T-1697): the System pill's lean view of `/api/ideas/operations/board` (overall, incidents today, computed at) on every page; System and News read the full board |
 | `/api/shell/stream` | collector :8005 | NEEDED: the status bar's WS state (the collector has no proxy prefix) |
 | `/api/zerodha/prices/stream` | broker | DUPLICATE of the `/api/broker` rewrite, **removed** (T-1209): the browser opens `/api/broker/zerodha/prices/stream`; the server answers `Cache-Control: no-transform`, so each message passes as sent |
-| Same-origin API: `/api/orchestrator/*`, `/api/operations/*`, `/api/market/*`, `/api/providers/*` without a service prefix (the old route table `same_origin_api`) | ideas | LEGACY, **removed** (T-1757): T-1645 (owner 24 Oct 2026) deleted the framed Desk (`/orchestrator-ui/*`, its 35 root files, `/ui-core/:file`) and the React Desk reads and writes through `/api/ideas` (guard `core/web/tests/t1645-react-desk-proxy.test.js`); the Paper ledger's reads were the last bare caller and now use the proxy prefix too |
-| `/documentation/:id` | ideas | DEAD (no page or Desk file linked it), **removed** with the Orchestrator's README endpoint |
-| Redirects `/fno`, `/signals`, `/analysis`, `/settings`, `/session`, `/batches`, `/audit`, `/ledger-maintenance`, `/ai`, `/ai/news`, `/chat`, `/holdings` (-> `/portfolio`, Holdings) | pages | LEGACY bookmarks, kept (cheap; in the route table) |
+| Same-origin API: `/api/orchestrator/*`, `/api/operations/*`, `/api/market/*`, `/api/providers/*` without a service prefix (the old route table `same_origin_api`) | ideas | LEGACY, **removed** (T-1757): T-1645 (owner 24 Oct 2026) deleted the framed Desk (`/orchestrator-ui/*`, its 35 root files, `/ui-core/:file`) and the React Ideas reads and writes through `/api/ideas` (guard `core/web/tests/t1645-react-desk-proxy.test.js`); the Paper ledger's reads were the last bare caller and now use the proxy prefix too |
+| `/documentation/:id` | ideas | DEAD (no page or Ideas file linked it), **removed** with the Orchestrator's README endpoint |
+| Pages `/dashboard`, `/orchestrator`, `/personal-trades`, `/portfolio`, `/market-insight`, `/insight`, `/chart`, `/backtesting`, `/paper-ledger` | web | RENAMED (T-3633, owner 15 Nov 2026), the old routes **removed**, no redirect: Home `/home`, Ideas `/ideas`, Trades `/trades` (Holdings `/trades?tab=holdings`), Option chain `/option-chain`, Charts `/charts`, Research `/research` (Paper `/research?tab=paper`); guard `core/web/tests/t3633-page-names.test.js` |
+| Redirects `/fno`, `/signals`, `/analysis`, `/settings`, `/session`, `/batches`, `/audit`, `/ledger-maintenance`, `/ai`, `/ai/news`, `/chat`, `/holdings` (-> `/trades?tab=holdings`, Holdings) | pages | LEGACY bookmarks, kept (cheap; in the route table) |
 | Server-side service lookup `lib/server-backends.js` (with the unused `aiad` backend and the `AI_SERVICE_URL`, `NEXT_PUBLIC_AI_BASE_URL`, `COLLECTOR_URL` aliases) | - | DUPLICATE of next.config.js's own lookup, **removed**: both now use `lib/front-door.cjs` |
 | Browser transport `lib/backend-transport.js`: its own copy of the three prefixes, the `/api/<domain>` list, the `AI_BASE_URL` / `ORCHESTRATOR_URL` / `TRACKER_URL` fallbacks, the browser opt-ins `NEXT_PUBLIC_AI_BASE_URL` / `NEXT_PUBLIC_ORCHESTRATOR_URL` / `NEXT_PUBLIC_TRACKER_URL` (set nowhere) and a `http://127.0.0.1:8001` frame fallback | - | DUPLICATE, **removed** (T-1598): it reads `lib/front-door.cjs`; the `/api/<domain>` list became the table's `server_api`, itself deleted in T-2508 R2 (`/api/broker/<domain>`); compose's web aliases `AI_BASE_URL`, `ORCHESTRATOR_URL`, `TRACKER_URL` are gone (one URL setting per service) |
 | CORS middleware for `http://127.0.0.1:3000` in decisions, market-data, server and trades | - | DEAD (no browser calls a service cross-origin), **removed** (T-1599); `tests/ops/test_t1599_no_cors_middleware.py` keeps it out |

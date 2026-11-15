@@ -1,5 +1,5 @@
 'use client';
-// T-3273 (owner 8 Nov 2026): Backtest › Results' "Idea types" card (the owner's Families; on screen the one word "idea
+// T-3273 (owner 8 Nov 2026): Research › Results' "Idea types" card (the owner's Families; on screen the one word "idea
 // type", the plain-words guard). ONE table: idea type, evidence grade (Proven / Small edge / No edge yet, the server's,
 // graded over the plain-buying control where the research library has one), trades, first-target hit rate, after-cost
 // result a trade, last run. A row opens that family's detail (rules, equity curve, live against backtest) in the drawer;
@@ -17,7 +17,7 @@ import own from './BacktestScreens.module.css';
 export const FAMILIES_HELP = 'Every idea type replayed on past data each night, graded on its result after costs; a row opens its rules, equity curve and live record.';
 const MODELLED = provenanceLabel('MODELLED_BACKTEST', 'backtest');
 // T-3404: the served t1_rate is the first-target hit rate, not a win rate (core/ideas/certification_distance.py)
-export const FAMILY_COLUMNS = Object.freeze(['Idea type', 'Grade', 'Trades', 'Hit target 1', 'A trade after costs', 'Last run']);
+export const FAMILY_COLUMNS = Object.freeze(['Idea type', 'Grade', 'Trades', 'Hit target 1', 'A trade after costs', 'Label', 'Last run']);
 
 const openFamily = (drawer, row, view) => drawer.open({id: `family:${row.key}`, title: row.name, size: 'wide',
   state: <Chip tone={row.badge.tone}>{row.badge.word}</Chip>, body: <FamilyDetail row={row} view={view} />});
@@ -33,8 +33,10 @@ export function FamiliesTable({rows, view}) {
         {r.earned ? <> <small data-testid="family-grade-layer" data-layer={r.earned.layer}>{r.earned.text}</small></> : null}</td>
       <td data-label={FAMILY_COLUMNS[2]}>{r.trades}</td><td data-label={FAMILY_COLUMNS[3]}>{r.win}</td>
       {/* T-3547: a result that counts modelled trades is an estimate, its upper-bound warning beside it */}
-      <td data-label={FAMILY_COLUMNS[4]}><span className={own.fig} data-tone={r.tone}>{r.result}</span>
-        {r.estimate && r.result !== '—' ? <> <small data-testid="family-estimate" title={r.raw?.upper_bound?.text || undefined}>estimate, an upper bound</small></> : null}</td><td data-label={FAMILY_COLUMNS[5]}>{r.lastRun}</td>
+      <td data-label={FAMILY_COLUMNS[4]}><span className={own.fig} data-tone={r.tone}>{r.result}</span></td>
+      {/* T-3635: the label is its own column, so every row says it in the same place */}
+      <td data-label={FAMILY_COLUMNS[5]}>{r.estimate && r.result !== '—' ? <span className="ui-chip" data-tone="mute" data-testid="family-estimate" title={r.raw?.upper_bound?.text || undefined}>estimate, an upper bound</span> : '—'}</td>
+      <td data-label={FAMILY_COLUMNS[6]}>{r.lastRun}</td>
     </tr>)}</tbody>
   </table></div>;
 }

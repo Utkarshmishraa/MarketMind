@@ -19,17 +19,16 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
-from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
 import yaml
 
-from config_cache import load_yaml, parse_yaml
+from config_cache import load_yaml
 from ideas import reward_risk
 from shared.contracts.money import rupees
-from ideas.ideas.params import QuoteAgeNotConfigured, quote_max_age_seconds
-from ideas.ideas.series import IST
+from shared.contracts.ideas_params import QuoteAgeNotConfigured, quote_max_age_seconds
+from shared.session import IST
 from ideas import clock as clk
 
 LABELS = {"risk_reward": "Reward : risk", "last_entry_time": "Last entry time",
@@ -45,8 +44,7 @@ REMOVED_CHECKS = frozenset({"per_trade_risk", "daily_loss_remaining", "trades_pe
 # A FAIL of these can never be approved, with or without an override reason (exchange rule / the card is void).
 DEFAULT_NON_OVERRIDABLE = ("fo_ban", "quote_vs_levels", "expiry", "market_session")
 IDEAS_CONFIG = Path(__file__).resolve().parents[2] / "config" / "ideas.yaml"
-# T-2144: the one path of risk.yaml (the idea gate, picks and the NIFTY RiskEngine all read it from here).
-RISK_CONFIG = Path(__file__).resolve().parents[2] / "config" / "risk.yaml"
+# T-3023: risk.yaml (RISK_CONFIG) and its reader (load_config) are shared.contracts.risk_rules
 
 
 @dataclass
@@ -151,19 +149,6 @@ class DayRiskMeter:
             "enforcement": "ADVISORY",
             "guardrails_enabled": on,
         }
-
-
-
-
-def load_config(path: Path | None = None) -> tuple[dict, str | None]:
-    """risk.yaml and a short content hash; ({}, None) when unreadable (every check then reports UNAVAILABLE)."""
-    try:
-        source = Path(path or RISK_CONFIG)
-        raw = source.read_bytes()
-        data = parse_yaml(raw, str(source)) or {}   # T-1515 / T-1509: parsed once per file content, a copy per call
-        return (data if isinstance(data, dict) else {}), sha256(raw).hexdigest()[:12]
-    except (OSError, yaml.YAMLError):
-        return {}, None
 
 
 def approval_quote_config(path: Path | None = None) -> dict:

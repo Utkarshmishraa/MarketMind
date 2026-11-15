@@ -8,7 +8,7 @@ from datetime import date, datetime, time
 
 from ideas.alerts import service
 from ideas.ideas.backtest_gate import NEGATIVE_EXPECTANCY_HOLD
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.ideas.store import IdeaStore
 
 DAY = date(2026, 10, 26)

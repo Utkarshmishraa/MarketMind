@@ -85,6 +85,22 @@ class StoryReport(BaseModel):
     summary: str = ""
 
 
+class StoryMarks(BaseModel):
+    """T-3611 step 8 (aiad.news.marks), set on a read: the story's event category and type, highest severity, source mark,
+    sentiment (UNKNOWN is never NEUTRAL), classification state and its event (status, corrections linked)."""
+    model_config = ConfigDict(extra="forbid")
+    category: str = "UNKNOWN"
+    event_type: str = "UNKNOWN"
+    severity: str = "UNKNOWN"
+    credibility: str = "UNKNOWN"
+    official: bool = False
+    sentiment: str = "UNKNOWN"
+    classified: Literal["CLASSIFIED", "PENDING"] = "PENDING"
+    event_id: str | None = None
+    event_status: str | None = None
+    corrections: int = 0
+
+
 class NewsEvidence(BaseModel):
     model_config = ConfigDict(extra="forbid")
     schema_version: Literal["aiad.news.v1"] = SCHEMA_VERSION
@@ -105,12 +121,14 @@ class NewsEvidence(BaseModel):
     market_cap_bucket: str = "LARGE"
     india_impact: list[dict[str, str]] = Field(default_factory=list)
     rank_score: float = 0.0
+    topic: str | None = None   # T-3609: an official filing's topic from its subject line (aiad.news.taxonomy); None otherwise
     # T-3099, set on a read, never stored. detail: SOURCE_TEXT = `summary` is the feed's own text; HEADLINE_ONLY = the
     # feeds gave only the headline. published_at is the newest report's time, first_reported_at the oldest's.
     detail: Literal["SOURCE_TEXT", "HEADLINE_ONLY"] | None = None
     first_reported_at: str | None = None
     reports: list[StoryReport] = Field(default_factory=list)
     report_count: int = 1
+    marks: StoryMarks | None = None
 
 
 class PageInfo(BaseModel):
@@ -139,6 +157,7 @@ class Ingestion(BaseModel):
     total_raw_fetched: int = 0
     errors: list[dict[str, str]] = Field(default_factory=list)
     dedupe_mode: str = "aiad-cluster+alias"
+    sources: list[dict] = Field(default_factory=list)   # T-3609: per-source health (aiad.news.health.view)
 
 
 class NewsPage(BaseModel):

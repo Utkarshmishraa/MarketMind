@@ -89,23 +89,6 @@ def stored_as_of() -> str | None:
         return None
 
 
-def _db_scanner_stats() -> dict:
-    """Return counts from the ticker scanner tables (ticker_universe / ticker_alerts)."""
-    try:
-        conn = _connect_db(timeout=3)   # short: scanner stats are non-critical
-        try:
-            universe = conn.execute("SELECT COUNT(1) FROM ticker_universe WHERE active=1").fetchone()
-            alerts = conn.execute("SELECT COUNT(1) FROM ticker_alerts").fetchone()
-            last_scan = conn.execute("SELECT MAX(last_analyzed_at) FROM ticker_universe").fetchone()
-        finally:
-            conn.close()
-        return {"universeSymbols": int(universe[0]) if universe else 0,
-                "totalAlerts": int(alerts[0]) if alerts else 0,
-                "lastScanAt": last_scan[0] if last_scan else None}
-    except Exception:
-        return {"universeSymbols": 0, "totalAlerts": 0, "lastScanAt": None}
-
-
 def _hydrate_state_from_db(limit: int = 500) -> bool:
     """Read the newest stored headlines into memory: the last 72 h of captures, else the newest 100 of any age."""
     try:
@@ -253,7 +236,6 @@ def get_metrics() -> dict:
         "db": {"path": _db_path(), "sizeBytes": _db_size_bytes(), "records": db_records,
                "storageMaxGb": int(os.environ.get("STORAGE_MAX_GB", "200")),
                "retentionDays": int(os.environ.get("NEWS_RETENTION_DAYS", "90"))},
-        "scanner": _db_scanner_stats(),
         "ai": {"provider": "local AI", "note": "Models, GPU and knowledge store are managed by the AI service"},
         "service": {"name": "server", "port": int(os.environ.get("AI_PORT", "8000"))},
     }

@@ -16,11 +16,12 @@ from datetime import date, datetime, timedelta
 
 import shared.session
 
-from ideas.ideas.equity import DailyContext
+from shared.contracts.daily_context import DailyContext
 from ideas.ideas.lifecycle import (Idea, IdeaEvent, close_session_equity, expiry_exit, holds_overnight, intraday_square_off, step_equity,
                                    step_option)
 from ideas.ideas.options import same_day_exit_due
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from shared.contracts.kite_names import index_root
 from ideas.ideas.simulate import _square_off_bar, by_session, fo_close_at, prior_context, session_close_at
 

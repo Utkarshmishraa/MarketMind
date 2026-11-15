@@ -10,7 +10,7 @@ from pathlib import Path
 
 import yaml
 
-from ideas.ideas.series import IST
+from shared.session import IST
 from strategy_lab import replay
 from strategy_lab.spec import load_specs
 

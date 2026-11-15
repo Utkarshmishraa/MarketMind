@@ -48,6 +48,20 @@ describe('Trades > Today: Portfolio risk', () => {
     const ids = tradesCards({view: {parts: {}}, selected: null, now: 0, tab: 'today'}).map(c => c.id);
     expect(ids.slice(-2)).toEqual(['alerts', 'portfolio-risk']);
   });
+  it('T-3517: shows the book on each index move with IV shifts, the legs behind the worst case and the funds after it; unknown stays unknown', () => {
+    const stress = {...READ,
+      moves: [{move_pct: -2, basis: 'the others by their beta', change: -12500, iv: [{iv_shift_points: -5, change: null}, {iv_shift_points: 5, change: -9000}]}],
+      drivers: [{name: 'NIFTY 24800 PE', change: -9000}, {name: 'NIFTY 25000 CE', change: 2000}],
+      margin_after: {now: null, funds_needed: null, now_reason: 'primary: Kite is not logged in', after_reason: 'not modelled'}};
+    const words = text(render(<PortfolioRiskBody data={stress} />));
+    expect(words).toMatch(/Index −2 % together −₹12,500/);
+    expect(words).toMatch(/IV −5 pts unknown IV \+5 pts −₹9,000/);
+    expect(words).toMatch(/Worst case comes from: NIFTY 24800 PE −₹9,000/);
+    expect(words).not.toMatch(/25000 CE ₹2,000/);
+    expect(words).toMatch(/After the worst move: unknown \(primary: Kite is not logged in\); the new margin itself: unknown/);
+    const ok = text(render(<PortfolioRiskBody data={{...stress, margin_after: {now: 150000, funds_needed: 162500, after_reason: 'not modelled'}}} />));
+    expect(ok).toMatch(/about ₹1,62,500(\.00)? needed \(margin now plus its loss\)/);
+  });
   it('says plainly when the read failed or nothing is open', () => {
     expect(text(render(<PortfolioRiskBody error="HTTP 503" />))).toMatch(/Portfolio risk not read: HTTP 503/);
     expect(text(render(<PortfolioRiskBody data={{...READ, greeks: {by_underlying: []}}} />))).toMatch(/No open position/);

@@ -56,7 +56,8 @@ tiers:
   data:                             # T-3190: ACTION whatever you hold: the machine lost data (not a position, not a service down)
     # CAPTURE_LOSS: live minutes the collector lost (ideas/alerts/ops_facts.report_capture_in; it was a SERVICE_DOWN): which
     # symbols, how many minutes, whether tonight's archive read can repair it. Never a restart (a capture problem is an alert).
-    events: [CAPTURE_LOSS]
+    # T-3353 BACKUP_DRIVE_MISSING: the external backup drive (E:) not attached (ideas/alerts/backup_drive.py), one per outage.
+    events: [CAPTURE_LOSS, BACKUP_DRIVE_MISSING]
   # info: PERSONAL_OPENED, PERSONAL_CLOSED, engine/scanner/batch notices, idea lifecycle notes (IDEA_EXPIRED, ...)
   # Every critical and action type above has a Desk effect in web/lib/desk-logic/alerts-fx.js alert_types (sound /
   # banner); core/tests/test_t905_alert_types.js fails when one is missing (T-905: TIME_EXIT / EXPIRY_EXIT had none).
@@ -76,7 +77,7 @@ retired:
 
 idea_flow:
   # T-3092 (owner 6 Nov 2026: "have some mechanism in place to control the flow but dont block them all"). Every idea always
-  # has its row in the alert box and on the Desk; this controls only how loudly it arrives. In each window the highest-ranked
+  # has its row in the alert box and in Ideas; this controls only how loudly it arrives. In each window the highest-ranked
   # rings_per_window ideas ring one by one; the rest share one notice ("+6 more bullish ideas") with one sound. A Ready,
   # verified idea always rings on its own. An idea with no rank falls into the notice, never into silence. An invalid block
   # disables the load control (alerts.yaml rule) and then every idea rings. UNCALIBRATED. Window: evidence review 6 Nov 2026
@@ -94,13 +95,13 @@ idea_flow:
   rank_weights: {priority: 16, verified: 8, low_cost: 4, shown_last: -8}   # priority: a setup on the paper priority list (priority_list) first
 
 priority_list:
-  # Owner 12 Nov 2026 ("check other such eligible candidates and make sure their alerts reach the Desk on priority and with
+  # Owner 12 Nov 2026 ("check other such eligible candidates and make sure their alerts reach Ideas on priority and with
   # alerts"): the ONE rule that puts a setup (an idea family or a My strategy) on the paper priority list. Re-scored every night
   # by the lane_scorecard job (backtest/research/priority.py) over the paper ledger's LIVE closed option rows priced on a
   # recorded quote, each replayed under the stress execution model. Eligible (PAPER LEADER; T-3364: not the research library tier) when ALL hold: min_trades stress-judged
   # trades over min_sessions sessions; the stress replay covers min_stress_coverage of its trades; paper net and stress net above
   # zero; both halves of its sessions above zero under stress; its worst stress day loses at most max_worst_day_share of its stress
-  # net. PAPER STRONG also needs the proven block. A listed setup's alerts rank first on the Desk, carry "Priority: ... on paper" with
+  # net. PAPER STRONG also needs the proven block. A listed setup's alerts rank first in Ideas, carry "Priority: ... on paper" with
   # the evidence and always ring; priority never passes a quality or approval check. The list counts for valid_sessions sessions
   # after the night it was built. UNCALIBRATED: numbers chosen before reading the result (12 Nov 2026), no primary source.
   lookback_sessions: 40
@@ -186,6 +187,7 @@ service:
     LIQUIDITY_WORSENED: 1800        # T-1335: refreshed on every worker pass while it holds; history 30 min after the last
     CAPTURE_LOSS: 259200            # T-3190: 72 h like a critical (raised after the close, so session_end would end it at once);
                                     # the recovery filling it or a newer session's check ends it sooner
+    BACKUP_DRIVE_MISSING: 259200    # T-3353: an outage outlives the session; the drive back ends it sooner
   cooldown_seconds:                 # after an alert ended (expired / condition cleared), the same kind on the same subject
     default: 300                    # is suppressed this long (recorded, never shown); CRITICAL and escalation ignore it
     by_kind:
@@ -207,8 +209,12 @@ service:
     PULLBACK_HOLDING: [PULLBACK_READ, PULLBACK_FAILING, PULLBACK_UNCLEAR]   # one open read per position (owner 7 Nov)
     PULLBACK_FAILING: [PULLBACK_READ, PULLBACK_HOLDING, PULLBACK_UNCLEAR]
     PULLBACK_UNCLEAR: [PULLBACK_READ, PULLBACK_HOLDING, PULLBACK_FAILING]
-    STOP_HIT: [STOP_NEAR, STOP_APPROACHING, IDEA, NEW_IDEA, ACTIVATED]
-    TRAILING_STOP_HIT: [STOP_NEAR, STOP_APPROACHING, IDEA, NEW_IDEA, ACTIVATED]
+    # Owner's review 7 Nov 2026 (one alert per dip): a stop alert carries the pullback read (trades/pullback_read.py), so
+    # it ends the position's open read alert
+    STOP_HIT: [STOP_NEAR, STOP_APPROACHING, IDEA, NEW_IDEA, ACTIVATED, PULLBACK_READ, PULLBACK_HOLDING, PULLBACK_FAILING,
+               PULLBACK_UNCLEAR]
+    TRAILING_STOP_HIT: [STOP_NEAR, STOP_APPROACHING, IDEA, NEW_IDEA, ACTIVATED, PULLBACK_READ, PULLBACK_HOLDING,
+                        PULLBACK_FAILING, PULLBACK_UNCLEAR]
     PLAN_EXIT_REACHED: [PLAN_EXIT_NEAR]
     ACTIVATED: [IDEA, NEW_IDEA]        # T-3092: the rail shows an idea's latest stage; each stage rang once
     TARGET_HIT: [IDEA, NEW_IDEA, ACTIVATED]

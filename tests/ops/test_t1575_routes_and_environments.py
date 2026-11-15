@@ -165,5 +165,5 @@ def test_no_script_or_config_names_the_old_live_or_local_port():
 
 def test_the_desk_redirect_has_no_hand_written_port():
     api = (ROOT / "core" / "ideas" / "api.py").read_text(encoding="utf-8")
-    block = api[api.index("def web_desk_url"):api.index("return f\"{base}/orchestrator\"")]
+    block = api[api.index("def web_desk_url"):api.index("return f\"{base}/ideas\"")]
     assert 'os.environ.get("MARKETMIND_WEB_PORT"' in block and not RETIRED_PORT.search(block)

@@ -15,7 +15,8 @@ import shared.session
 from backtest import research_rules as rr
 from backtest.tools import published_rules as pub
 from backtest.tools import published_session_rules as ses
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from shared.contracts import indicators as ind
 
 SCHEDULE = shared.session.load()

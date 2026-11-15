@@ -15,7 +15,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
 
-from ideas.ideas.series import IST
+from shared.session import IST
 
 log = logging.getLogger(__name__)   # routed through shared.observability by the service setup
 

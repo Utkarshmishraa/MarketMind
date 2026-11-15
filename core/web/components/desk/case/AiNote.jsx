@@ -7,7 +7,7 @@
 import {useQuery} from '@tanstack/react-query';
 import AiLabel from '@/components/ui/AiLabel';
 import {getJson} from '@/lib/get-json';
-import {orchestratorBaseUrl} from '@/lib/backend-transport';
+import {ideasBaseUrl} from '@/lib/backend-transport';
 import {markdownBlocks} from '@/lib/ui-core/fact-format.js';
 import {AI_PATH} from './case-model';
 import styles from './Case.module.css';
@@ -51,7 +51,7 @@ export function AiNoteView({body, error = '', brief = false}) {
 
 export default function AiNote({ideaId, brief = false}) {
   const q = useQuery({queryKey: ['desk-ai-note', ideaId], enabled: Boolean(ideaId), retry: false, refetchOnWindowFocus: false,
-    queryFn: () => getJson(`${orchestratorBaseUrl()}${AI_PATH(ideaId)}`, {maxAgeMs: 0}),
+    queryFn: () => getJson(`${ideasBaseUrl()}${AI_PATH(ideaId)}`, {maxAgeMs: 0}),
     refetchInterval: query => (query.state.data?.pending ? Math.max(2, Number(query.state.data.retry_after_s) || 5) * 1000 : false)});
   return <AiNoteView body={q.data ?? null} error={q.error ? q.error.message || 'no answer' : ''} brief={brief} />;
 }

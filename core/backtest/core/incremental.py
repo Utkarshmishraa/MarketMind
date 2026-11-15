@@ -227,7 +227,7 @@ def store_dir(root: Path, config: dict) -> Path:
 # ── digests and resume points ─────────────────────────────────────────────────────────────────────────────────
 
 def _start(day: date) -> datetime:
-    from ideas.ideas.series import IST
+    from shared.session import IST
     return datetime.combine(day, time(0, 0), IST)
 
 
@@ -399,11 +399,10 @@ def _bench_digest(before: date) -> str:
 def _modelled(underlying: str, interval: str) -> dict:
     from backtest.core import MODELLED, engine
     ctx, regime = _W["ctx"], _W["regime"]
-    from backtest.core.data import fo_lots
     catalogue = ctx.cache.contracts().get(underlying, [])
     lot = catalogue[0].lot_size if catalogue else None
-    # T-3127: an exited stock is scaled by the dated NSE lots of its contracts, so a revised lot recomputes it
-    lots = None if catalogue else fo_lots((ctx.model.get("fo_membership") or {}).get("lots"))
+    # T-3127 / T-3607: every stock is scaled by the dated NSE lots of its contracts, so a revised lot recomputes it
+    lots = engine.model_lots(ctx.model)
     dated = lots.inputs(underlying) if lots is not None else None
 
     def compute(rejected, gaps, marks, spans, resume):

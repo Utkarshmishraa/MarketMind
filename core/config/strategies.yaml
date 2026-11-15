@@ -121,8 +121,8 @@ classes:
 
 # MIA idea family -> strategy class. mapping: exact | variant | approximate | none.
 # status is the family's own status: the class status when mapped, UNPROVEN when not or when the mapping is not shown
-# to hold (T-943: an UNPROVEN family is never certified and its verdict is HOLD UNPROVEN_FAMILY; enforce_negative still
-# holds a negative-expectancy entry). class / mapping stay as they are: rule_version.py hashes every key but status, so
+# to hold (T-943: an UNPROVEN family is never certified and its verdict is HOLD UNPROVEN_FAMILY; a label only,
+# never a hold, D-013). class / mapping stay as they are: rule_version.py hashes every key but status, so
 # editing them would start a new rule version (and a new paper sample) for rules that did not change.
 families:
   INTRADAY_BREAKOUT:

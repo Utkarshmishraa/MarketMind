@@ -6,7 +6,8 @@ import pytest
 from backtest.tools import catalogue
 from backtest import replay_ideas
 from backtest.core.data import Cache, total_market_symbols
-from ideas.ideas.series import Bar, IST
+from shared.contracts.bar import Bar
+from shared.session import IST
 from ideas.ideas import simulate
 from datetime import date, time
 

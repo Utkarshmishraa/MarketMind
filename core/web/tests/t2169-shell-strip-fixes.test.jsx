@@ -5,7 +5,7 @@ import {describe, expect, it, vi} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {renderToStaticMarkup} from 'react-dom/server';
 
-vi.mock('next/navigation', () => ({usePathname: () => '/dashboard', useRouter: () => ({push: () => {}})}));
+vi.mock('next/navigation', () => ({usePathname: () => '/home', useRouter: () => ({push: () => {}})}));
 
 import StatusChips from '../components/shell/StatusChips.jsx';   // owner 4 Nov 2026: the "?" moved with the chips to the header
 

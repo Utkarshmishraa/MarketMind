@@ -24,7 +24,8 @@ def test_the_days_instrument_list_is_archived_plain_or_gzip(tmp_path, monkeypatc
     (insight / f"instruments-NFO-{DAY}-early.csv").write_bytes(b"instrument_token\n9\n")   # never the early copy
     monkeypatch.setattr(kite_archive, "INSIGHT", insight)
     monkeypatch.setattr(kite_archive, "DATA", tmp_path / "data")
-    monkeypatch.setattr(kite_archive, "TRACKER_DB", tmp_path / "none.sqlite3")
+    monkeypatch.setattr(kite_archive, "CHAIN_ARCHIVE", tmp_path / "chain")   # T-3023: no chain archive here
+    monkeypatch.setenv("TRADE_TRACKER_URL", "")                            # nor a trades service
     data = kite_archive.collect(DAY)
     assert data["instruments_NFO"] == insight / name
     manifest = kite_archive.write_day(DAY, tmp_path / "box", data={"instruments_NFO": data["instruments_NFO"]})

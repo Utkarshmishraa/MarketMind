@@ -289,9 +289,14 @@ def build_clusters(raw_items: list[dict]) -> list[list[dict]]:
     return clusters
 
 
+def article_key(report: dict) -> str:
+    """T-3609: a report's own (article) key: an official item's (aiad.news.official), else its dedup key."""
+    return report.get("articleKey") or dedup_key(report.get("link"), report.get("title", ""), report.get("publisher", ""))
+
+
 def member_keys(cluster: list[dict]) -> list[str]:
-    """The dedup key of every report in a cluster (the store maps them all to one story)."""
-    return list(dict.fromkeys(dedup_key(s.get("link"), s.get("title", ""), s.get("publisher", "")) for s in cluster))
+    """The article key of every report in a cluster (the store maps them all to one story)."""
+    return list(dict.fromkeys(article_key(s) for s in cluster))
 
 
 def build_story(cluster: list[dict]) -> dict:
@@ -319,6 +324,7 @@ def build_story(cluster: list[dict]) -> dict:
         "market_cap_bucket": rep.get("marketCapBucket", "LARGE"),
         "india_impact": cfg.india_channels(rep["title"], rep.get("description", "")),
         "rank_score": compute_rank(len(counted), rep.get("publishedAt")),
+        "topic": (rep.get("topic") or {}).get("topic"),   # T-3609: an official item's filing topic (aiad.news.taxonomy)
     }
 
 
@@ -355,7 +361,11 @@ class Rotation:
 
 
 def collect(active_sources: list[dict], *, fetch: Fetch = _http_fetch, workers: int = 6, timeout: int = 4) -> dict:
-    """Fetch the batch and return {clusters, stats, errors, raw_count}. A failing feed is an error row, never a crash."""
+    """Fetch the batch and return {clusters, reports, stats, errors, raw_count}. A failing feed is an error row (and its
+    own health row, aiad.news.health), never a crash. T-3609: official feeds (tier OFFICIAL) are read by
+    aiad.news.official, and each of their items is a story of its own (a filing never joins another report)."""
+    from aiad.news import official
+
     keyword_map = cfg.keyword_ticker_map()
     raw: list[dict] = []
     dropped: dict[str, int] = {}
@@ -368,25 +378,32 @@ def collect(active_sources: list[dict], *, fetch: Fetch = _http_fetch, workers: 
         try:
             for future in as_completed(futures, timeout=overall):
                 source = futures[future]
+                reader = official.reader_for(source) if source.get("tier") in ("OFFICIAL", "AGGREGATOR") else parse_feed
                 try:
-                    items = parse_feed(source, future.result(timeout=timeout + 1), keyword_map, dropped)
+                    items = reader(source, future.result(timeout=timeout + 1), keyword_map, dropped)
                     raw.extend(items)
-                    stats.append({"source_id": source["id"], "ok": True, "fetched": len(items)})
+                    newest = max((i["publishedAt"] for i in items if i.get("publishedAt")), default=None)
+                    stats.append({"source_id": source["id"], "name": source["name"], "ok": True, "fetched": len(items),
+                                  "last_item_at": newest})
                 except Exception as exc:  # noqa: BLE001 - one bad feed is recorded, the run continues
-                    stats.append({"source_id": source["id"], "ok": False, "fetched": 0})
+                    stats.append({"source_id": source["id"], "name": source["name"], "ok": False, "fetched": 0,
+                                  "error": str(exc)[:220]})
                     errors.append({"source": source["name"], "error": str(exc)[:220]})
         except TimeoutError:
             for future, source in futures.items():
                 if not future.done():
                     future.cancel()
-                    stats.append({"source_id": source["id"], "ok": False, "fetched": 0})
+                    stats.append({"source_id": source["id"], "name": source["name"], "ok": False, "fetched": 0,
+                                  "error": "fetch_timeout_cancelled"})
                     errors.append({"source": source["name"], "error": "fetch_timeout_cancelled"})
     finally:
         executor.shutdown(wait=False, cancel_futures=True)
     unique = _first_sight(raw)
     if len(unique) < len(raw):
         dropped["duplicate"] = len(raw) - len(unique)
-    return {"clusters": build_clusters(unique), "stats": stats, "errors": errors, "raw_count": len(raw), "dropped": dropped}
+    clusters = build_clusters([r for r in unique if not r.get("official")]) + [[r] for r in unique if r.get("official")]
+    return {"clusters": clusters, "reports": unique, "stats": stats, "errors": errors, "raw_count": len(raw),
+            "dropped": dropped}
 
 
 def _first_sight(raw: list[dict]) -> list[dict]:
@@ -395,7 +412,7 @@ def _first_sight(raw: list[dict]) -> list[dict]:
     seen: set[str] = set()
     out = []
     for story in raw:
-        link = str(story.get("link") or "").lower().rstrip("/")
+        link = story.get("articleKey") or str(story.get("link") or "").lower().rstrip("/")
         if link in seen:
             continue
         if link:

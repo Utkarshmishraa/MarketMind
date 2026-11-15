@@ -51,17 +51,17 @@ describe('Winning now says each thing once', () => {
 describe('the addresses: two pages, the old tabs land on their new page and card', () => {
   it('maps every old tab and keeps only a plain ?card=', () => {
     expect(Object.keys(OLD_TABS)).toEqual(['my-strategies', 'research-rules', 'test-day', 'setup-test']);
-    expect(oldTabHome({tab: 'setup-test', card: 'late-day-index-calls'})).toBe('/backtesting?tab=test&card=late-day-index-calls#setup');
+    expect(oldTabHome({tab: 'setup-test', card: 'late-day-index-calls'})).toBe('/research?tab=test&card=late-day-index-calls#setup');
     expect(oldTabHome({tab: 'test'})).toBeNull();
     expect(oldTabHome({})).toBeNull();
     expect(backtestProps({tab: 'my-strategies', family: 'x', card: 'A B'})).toEqual({tab: null, family: null, card: null});
-    expect(tuneHref('stock-breakout-ema-45')).toBe('/backtesting?tab=test&card=stock-breakout-ema-45#setup');
+    expect(tuneHref('stock-breakout-ema-45')).toBe('/research?tab=test&card=stock-breakout-ema-45#setup');
     expect(hashCard('#my-strategies')).toBe('my-strategies');
     expect(hashCard('#"><x')).toBe('');
   });
 });
 
-describe('Backtest › Test: Test a day and Test a setup on one page', () => {
+describe('Research › Test: Test a day and Test a setup on one page', () => {
   const RUNS = {configured: true, runs: [{id: 'r1', session: '2026-11-09', state: 'DONE', text: '14 expected trigger(s) neither reached nor refused by a check'}],
     days: ['2026-11-12', '2026-11-09'], label: 'TEST / HISTORICAL REPLAY (SIMULATED)', freeze: '08:15–15:45 IST on trading days'};
   const NAMED = {line: 'Live on alerts (T-3237, p 0.005).', source: 'Saved reports', refreshed: '12 Nov', cards: [
@@ -77,7 +77,9 @@ describe('Backtest › Test: Test a day and Test a setup on one page', () => {
     F.data = {'test-day-runs': RUNS, 'setup-test-named': NAMED};
     const html = await renderTest();
     const ids = cardIds(html);
-    for (const id of ['test-day', 'test-day-runs', 'option-lane', 'setup', 'setup-run', 'setup-runs', 'setup-compare', 'named']) expect(ids).toContain(id);
+    for (const id of ['test-day', 'test-day-runs', 'option-lane', 'setup', 'setup-run', 'named']) expect(ids).toContain(id);
+    // T-3636: Past runs and Compare appear only once there is a run (no empty boxes)
+    for (const id of ['setup-runs', 'setup-compare']) expect(ids).not.toContain(id);
     expect(ids.filter(id => id.startsWith('named'))).toEqual(['named']);
     for (const old of Object.values(OLD_TABS).filter(o => o.tab === 'test')) expect(ids).toContain(old.at);
     expect(new Set(ids).size).toBe(ids.length);   // no two cards share an id on the merged page
@@ -103,8 +105,7 @@ describe('Backtest › Test: Test a day and Test a setup on one page', () => {
       'setup-test-form': {groups: [], defaults: {}, does_not_change_alerts: 'This does not change your alerts.', starting_values: 'Starting values.'}};
     const visible = text(await renderTest());
     expect(visible).toMatch(/No finished run yet: the first replayed day after the close shows its options lane check here/);
-    expect(visible).toMatch(/No run yet: a setup you run here is listed with its result, newest first/);
-    expect(visible).toMatch(/Needs two finished runs: after your second run, pick any two here/);
+    expect(visible).not.toMatch(/Past runs|Compare two runs/);   // T-3636: hidden until there is a run
     expect(visible).toMatch(/No named setup yet: a setup added to your list shows here/);
   });
 });

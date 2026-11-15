@@ -3,7 +3,7 @@ contracts of alerted LIVE ideas (750ba83d, 098a1bf6, 81141d5b) minutes after the
 Desk and the review could not compare the fill with MIA's plan and the Tracker planned each fill again.
 
 Root cause: the only automatic link (monitor.auto_link, AUTO_SYMBOL) matches a position to a WAITING_ENTRY link, and a
-WAITING_ENTRY link exists only after the card is approved on the Desk (create_link_on_approval). None of the three
+WAITING_ENTRY link exists only after the card is approved in Ideas (create_link_on_approval). None of the three
 cards was approved, so there was nothing to match; the exact-contract match existed only as a read-only hint
 ("matches MIA idea (not approved)") and as personal_match's derived SESSION_MATCH, never as a link.
 
@@ -186,7 +186,7 @@ def test_migration_keeps_every_link_and_allows_the_automatic_basis(tmp_path):
             conn.execute("INSERT INTO idea_position_links (link_id, idea_id, inbox_event_id, category, segment,"
                          " session, state, link_basis, approved_at, updated_at) VALUES"
                          " ('l2','i2','e2','OPTION_IDEA','FNO','2026-10-22','ENTERED','AUTO_ALERT',NULL,'t')")
-    assert migrate(path, _MIGRATIONS).applied == [4, 5, 6, 7, 8, 9, 10, 11, 12, 13]   # T-3554: 13 lifecycle episodes; T-3549: 12 alert lifecycle; T-3503: 11 alert_events client_ref; T-3266: 10 options lane log; T-1579: 5 = card verdicts; T-1038: 6 = close kind; T-2591: 7; T-2040: 8
+    assert migrate(path, _MIGRATIONS).applied == [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]   # T-3611: 14 alert news context; T-3554: 13 lifecycle episodes; T-3549: 12 alert lifecycle; T-3503: 11 alert_events client_ref; T-3266: 10 options lane log; T-1579: 5 = card verdicts; T-1038: 6 = close kind; T-2591: 7; T-2040: 8
     with sqlite3.connect(path) as conn:
         assert conn.execute("SELECT link_id, link_basis, position_id, approved_at FROM idea_position_links").fetchall() \
             == [("l1", "AUTO_SYMBOL", "p0", "t")]

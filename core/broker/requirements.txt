@@ -27,7 +27,6 @@ python-dateutil>=2.9,<3
 scipy>=1.13,<2
 
 # Wealth-enhancement features (Phases 1-7)
-vaderSentiment>=3.3,<4
 
 # Zerodha and MCP (Module C)
 kiteconnect>=5.0,<6

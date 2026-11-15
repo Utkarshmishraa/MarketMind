@@ -8,9 +8,9 @@ const riskDay = {open_risk: 16394, realised_net: -42264, legs: [{name: 'A', curr
 describe('openRiskTotal (header: "3 open · ₹x at stops")', () => {
   it('says the count and the server total, linking Trades sorted by risk, never a P&L figure', () => {
     const v = openRiskTotal(riskDay);
-    expect(v).toMatchObject({text: '3 open · ₹16,394 at stops', open: 3, risk: 16394, state: 'ok', tone: 'crit', href: '/personal-trades?sort=risk'});
+    expect(v).toMatchObject({text: '3 open · ₹16,394 at stops', open: 3, risk: 16394, state: 'ok', tone: 'crit', href: '/trades?sort=risk'});
     expect(JSON.stringify(v)).not.toMatch(/42,264|realised/);
-    expect(OPEN_RISK_HREF).toBe('/personal-trades?sort=risk');
+    expect(OPEN_RISK_HREF).toBe('/trades?sort=risk');
   });
   it('is not known when a leg has no stop or the server could not sum, and says why', () => {
     expect(openRiskTotal({...riskDay, legs: [{name: 'NIFTY 24500 CE', current_stop: null}]})).toMatchObject({text: '1 open · risk not known', state: 'unavailable', tone: 'act'});

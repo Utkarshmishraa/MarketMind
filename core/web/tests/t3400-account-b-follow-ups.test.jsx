@@ -8,7 +8,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {AuctionWarning} from '../components/portfolio/PortfolioPage.jsx';
 import {TRADES_KPI_HELP, TODAY_LABEL, dayWords, totalsKpis} from '../lib/trade-totals.js';
 
-vi.mock('next/navigation', () => ({usePathname: () => '/personal-trades', useRouter: () => ({push: () => {}}),
+vi.mock('next/navigation', () => ({usePathname: () => '/trades', useRouter: () => ({push: () => {}}),
   useSearchParams: () => new URLSearchParams('')}));
 const {planChips} = await import('../components/trades/OpenFacts.jsx');
 

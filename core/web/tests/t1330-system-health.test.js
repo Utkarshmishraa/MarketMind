@@ -8,7 +8,7 @@ import {servedReadiness} from './support/served-readiness.js';
 describe('the decisions-down line from the web front door', () => {
   const down = {status: 503, message: 'The ideas service is not answering (it may be restarting). Retrying in 5 s.'};
   it('shows when the health read gets the front door 503 naming decisions', () => {
-    expect(decisionsDownNotice({operationsErrorInfo: down})).toEqual({text: 'The ideas service is not answering', line: 'ideas, alerts and the Desk paused · retrying · restart on System › Health'});
+    expect(decisionsDownNotice({operationsErrorInfo: down})).toEqual({text: 'The ideas service is not answering', line: 'ideas and alerts paused · retrying · restart on System › Health'});
   });
   it('stays away on an answer, a bad answer, or another service', () => {
     expect(decisionsDownNotice({operationsErrorInfo: null})).toBeNull();

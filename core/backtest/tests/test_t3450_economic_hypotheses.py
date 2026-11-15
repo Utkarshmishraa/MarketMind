@@ -15,7 +15,8 @@ import pytest
 import shared.session
 from backtest import research_rules as rr
 from backtest.tools import economic_hypotheses as eh
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 
 SCHEDULE = shared.session.load()
 

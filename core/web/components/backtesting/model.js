@@ -39,6 +39,9 @@ const LOT_BASIS = {
   CONTRACT: 'the real contract’s lot',
   DATED_LOT: 'historical NSE lot of that expiry',
   CURRENT_CATALOGUE: 'today’s lot (no historical lot on record)',
+  // T-3607: the lot NSE printed for that contract on or before the trade day (F&O bhavcopy, from 8 Jul 2024)
+  NSE_FO_BHAVCOPY_LOT: 'NSE lot of that contract on that day',
+  NSE_FO_BHAVCOPY_LOT_NEAREST_EXPIRY: 'NSE lot of the nearest listed expiry on that day',
   NOTIONAL: 'notional size (no lot)',
 };
 /** "Lot 75 · historical NSE lot of that expiry"; a run stored before the basis was kept says so (never a guess). */

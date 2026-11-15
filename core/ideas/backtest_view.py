@@ -126,7 +126,7 @@ def retry_settings(params: dict | None = None) -> tuple[float, float]:
     ops.backtest_view_retry); DEFAULT_RETRY, said in the log, when the block is missing or out of range."""
     try:
         if params is None:
-            from ideas.ideas.params import load_params
+            from shared.contracts.ideas_params import load_params
             params = load_params()
         block = params[RETRY_KEY]
         first, most = float(block["first_seconds"]), float(block["max_seconds"])
@@ -256,7 +256,7 @@ class BacktestView:
     # ---- equity curves: the night run's trades file
     def _curves_inputs(self) -> tuple[Path, set[str]]:
         from ideas.backtest_summary import _recent_files
-        from ideas.ideas.risk_gate import load_config as risk_config
+        from shared.contracts.risk_rules import load_config as risk_config
         trades, _rejected, _gate = _recent_files()
         layers = {str(v) for v in ((risk_config()[0].get("backtest_gate") or {}).get("layers") or {}).values()}
         return trades, layers
@@ -337,6 +337,14 @@ def build_router(trading_db: "str | Path", live=None, view: BacktestView | None 
     router = APIRouter()
     prepared = view or BacktestView(trading_db, live)
     router.backtest_view = prepared   # tests and diagnosis: the kept parts
+
+    @router.get("/api/ideas/backtest/event-studies")   # T-3611 step 8: an instrument's side card (RESEARCH, read only)
+    async def backtest_event_studies():
+        from backtest import event_studies
+        try:
+            return await asyncio.to_thread(event_studies.view)
+        except Exception as exc:  # noqa: BLE001 - stated, never an empty card
+            return {"state": "UNAVAILABLE", "reason": f"the event studies could not be read ({type(exc).__name__})"}
 
     @router.get("/api/ideas/backtest/view/{tab}")   # VIEW_PATH/<tab>; my-strategies is refused to a viewer at the front door
     @off_loop_json   # T-2677: the body is encoded off the event loop

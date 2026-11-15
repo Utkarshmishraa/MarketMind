@@ -1,11 +1,11 @@
 'use client';
 // T-1923: the recorded-day runner and its reports live on Backtest, not Desk Review.
-// T-2491 (owner 30 Oct night: the project layout, compact controls): Backtest › Test a day as cards on the one layout:
+// T-2491 (owner 30 Oct night: the project layout, compact controls): Research › Test a day as cards on the one layout:
 //   Run a recorded day   the label (TEST / HISTORICAL REPLAY, SIMULATED), the change-freeze window, the day picker and
 //                        Run this day (or why it cannot run now)
-//   Runs                 one row per run: state chip, day, what it found; a finished run opens on the Desk
+//   Runs                 one row per run: state chip, day, what it found; a finished run opens in Ideas
 // The run model is the Desk's shared one (desk-review testDayView); nothing here approves, sizes or places a trade.
-// T-3404 (owner 12 Nov 2026: "consolidate similar details into one"): these cards are part of Backtest › Test (./TestTab),
+// T-3404 (owner 12 Nov 2026: "consolidate similar details into one"): these cards are part of Research › Test (./TestTab),
 // beside Test a setup; days read as "Thu 12 Nov" (the one IST formatter), the server's sentences in plain words.
 import {useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
@@ -18,6 +18,7 @@ import {provenanceLabel} from '@/lib/ui-core/provenance.js';
 import {istDateWeekday} from '@/lib/ist-format';
 import {plainText} from '@/lib/plain-words';
 import {optionLaneModel} from './option-lane';
+import {PACKAGE_LABEL, packageModel} from './package-block';
 import own from './BacktestScreens.module.css';
 
 const STATE_LEVEL = {DONE: 'info', FAILED: 'watch', REFUSED: 'watch', NOT_RUN: 'info'};
@@ -44,19 +45,28 @@ export function evidenceCoverage(summary) {
       + `${tick} tick sizes missing${lostWords}.`};
 }
 
-const dayRows = (row, summary) => {
+const COVERAGE_TONE = {complete: 'ok', partial: 'act', unknown: 'mute'};
+export const DAY_COLUMNS = Object.freeze(['Day', 'Run', 'Coverage', '']);
+
+/** T-3636 (owner 15 Nov 2026: 'Evidence coverage / Early · no stream · no tick' under every day): one table row per day,
+ *  one coverage chip on a finished day (its counts in the chip's tooltip, the coverage words said once in the card's help). */
+function DayRow({row, summary}) {
   const word = row.state === 'DONE' ? 'finished' : String(row.state || 'unknown').replace('_', ' ').toLowerCase();
-  const out = [{key: row.id, label: istDateWeekday(row.session) || row.session, value: word.charAt(0).toUpperCase() + word.slice(1), level: STATE_LEVEL[row.state], sentence: plainText(row.text),
-    action: row.canShow ? <a className="ui-btn" href={`/orchestrator?testRun=${encodeURIComponent(row.id)}`}>Show on the Desk</a> : null}];
-  if (row.state !== 'DONE') return out;
-  const c = evidenceCoverage(summary);
-  out.push({key: `${row.id}:coverage`, testId: 'test-day-coverage', label: 'Evidence coverage', value: c.word, level: c.state === 'complete' ? 'info' : 'watch', sentence: c.sentence});
-  if (c.state !== 'unknown') {
-    out.push({key: `${row.id}:gaps`, testId: 'test-day-gaps', label: 'Early · no stream · no tick', value: `${c.early} · ${c.stream} · ${c.tick}`,
-      level: c.lost ? 'watch' : undefined, sentence: c.sentence});
-  }
-  return out;
-};
+  const c = row.state === 'DONE' ? evidenceCoverage(summary) : null;
+  return <tr data-testid="test-day-row" data-state={row.state} data-level={STATE_LEVEL[row.state]}>
+    <th scope="row" data-label={DAY_COLUMNS[0]}>{istDateWeekday(row.session) || row.session}</th>
+    <td data-label={DAY_COLUMNS[1]} title={plainText(row.text)}>{word.charAt(0).toUpperCase() + word.slice(1)}</td>
+    <td data-label={DAY_COLUMNS[2]}>{c ? <span className="ui-chip" data-tone={COVERAGE_TONE[c.state]} data-testid="test-day-coverage" data-coverage={c.state} title={c.sentence}>{c.word}</span> : '—'}</td>
+    <td data-label={DAY_COLUMNS[3]}>{row.canShow ? <a className="ui-btn" href={`/ideas?testRun=${encodeURIComponent(row.id)}`}>Show in Ideas</a> : null}</td>
+  </tr>;
+}
+
+function DayTable({rows, summaries, testId}) {
+  return <div className={own.tableWrap}><table className={`${own.table} ${own.stackTable}`} data-testid={testId}>
+    <thead><tr>{DAY_COLUMNS.map(c => <th key={c || 'open'} scope="col">{c}</th>)}</tr></thead>
+    <tbody>{rows.map(r => <DayRow key={r.id} row={r} summary={summaries[r.id]} />)}</tbody>
+  </table></div>;
+}
 
 /** run id -> its summary, from GET /test-day/runs (its `runs` and `daily` rows). */
 export function summariesOf(body) {
@@ -67,15 +77,15 @@ export function summariesOf(body) {
   return out;
 }
 
-/** The Recorded days card: glance rows per day (a finished day also its evidence coverage and gap counts), the first days
- *  on its face, the others under "more". `summaries`: run id -> its summary (summariesOf). */
+/** The Recorded days card: a compact table, one row per day with one coverage chip, the first days on its face, the others
+ *  under "more". `summaries`: run id -> its summary (summariesOf). */
 export function recordedDaysCard(shown, provenance, summaries = {}) {
-  const rows = shown.map(row => dayRows(row, summaries[row.id]));
-  const list = (part, testId) => <GlanceRows scope="test-day-runs" label="Recorded days" testId={testId} rows={part} />;
   return {id: 'test-day-runs', title: 'Recorded days', urgency: 'info', count: shown.length, provenance,
-    help: 'One row per recorded trading day: whether its replay ran and what it found; a finished day opens on the Desk.',
-    body: rows.length ? list(rows.slice(0, DAYS_IN_CARD).flat(), 'test-day-runs') : <p className={own.line} title={REVIEW.TEST_DAY_TEXT.none}>No day tested yet: each trading day is replayed by itself after the close and shows here.</p>,
-    full: rows.length > DAYS_IN_CARD ? list(rows.slice(DAYS_IN_CARD).flat(), 'test-day-runs-more') : undefined};
+    help: 'One row per recorded trading day: whether its replay ran and how complete its evidence was (Complete, Partial, Not stated; '
+      + 'a chip\'s tooltip counts what was asked too early, never on the stream or missing a tick size); a finished day opens in Ideas.',
+    body: shown.length ? <DayTable rows={shown.slice(0, DAYS_IN_CARD)} summaries={summaries} testId="test-day-runs" />
+      : <p className={own.line} title={REVIEW.TEST_DAY_TEXT.none}>No day tested yet: each trading day is replayed by itself after the close and shows here.</p>,
+    full: shown.length > DAYS_IN_CARD ? <DayTable rows={shown.slice(DAYS_IN_CARD)} summaries={summaries} testId="test-day-runs-more" /> : undefined};
 }
 
 const ABOUT = 'Each trading day runs by itself after the close, and the button runs any recorded day: the real idea lanes in the jobs container (temporary stores, no Kite, no orders).';
@@ -93,6 +103,20 @@ export function optionLaneCard(q, run, provenance) {
     {v.rows.length ? <GlanceRows scope="option-lane" label="Options alert lane" rows={v.rows} /> : null}
     {v.fails.map(f => <p key={f} className={own.line} data-testid="option-lane-fail">{plainText(f)}</p>)}
   </section>};
+}
+
+/** T-3553: the multi-leg package block of the newest finished run's report (the same report read as the options lane). */
+export function packagesCard(q, run, provenance) {
+  const base = {id: 'test-day-packages', title: 'Multi-leg packages', urgency: 'info', provenance, chip: <Chip tone="dec">{PACKAGE_LABEL}</Chip>,
+    help: "The newest finished replay: that day's Strategy ideas and held strategies entered and exited on the recorded order books, net after costs. Simulated, never an order."};
+  if (!run) return {...base, body: <p className={own.line}>No finished run yet.</p>};
+  if (q.error) return {...base, state: 'na', reason: `Could not be read: ${q.error.message || 'network'}`};
+  if (!q.data) return {...base, body: <p className="ui-state" role="status">Loading…</p>};
+  const v = packageModel(q.data.packages);
+  if (v.state === 'none') return {...base, state: 'na', reason: 'Could not be read: this run has no package block'};
+  if (v.state === 'na') return {...base, state: 'na', reason: `Could not be read: ${plainText(v.reason)}`};
+  if (v.state === 'empty') return {...base, body: <p className={own.line}>No Strategy idea or held strategy that day.</p>};
+  return {...base, body: <section data-testid="test-day-packages"><GlanceRows scope="test-day-packages" label="Multi-leg packages" rows={v.rows} /></section>};
 }
 
 /** The Test a day cards (run a recorded day, the recorded days, the options lane of the newest run), for ./TestTab. */
@@ -144,9 +168,10 @@ export function useTestDayCards() {
       {runs.error ? <p className={own.said} data-ok="no" role="status">{REVIEW.TEST_DAY_TEXT.unavailable(runs.error.message || 'network')}</p> : null}
       {message ? <p className={own.said} role="status">{message}</p> : null}
     </section>},
-    // T-2532: one glance row per run (day, state); what it found is the row's sentence; a finished run opens on the Desk.
+    // T-2532: one glance row per run (day, state); what it found is the row's sentence; a finished run opens in Ideas.
     // T-3101: one row per recorded day; a day with no run says "Not run" and why
     recordedDaysCard(shown, replayLabel, summariesOf(runs.data)),
     optionLaneCard(lane, done ? {id: done.id, label: done.session} : null, replayLabel),
+    packagesCard(lane, done ? {id: done.id, label: done.session} : null, replayLabel),
   ];
 }

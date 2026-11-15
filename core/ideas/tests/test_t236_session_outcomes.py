@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from ideas import session_outcomes as so
 from ideas.ideas.lifecycle import Idea
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.ideas.store import IdeaStore
 from option_charges import load_costs
 

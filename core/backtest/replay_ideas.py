@@ -18,10 +18,11 @@ from shared.data_dirs import BACKTEST_DATA_DIR   # T-2508: the data keeps its fo
 
 from shared.contracts.event_kinds import closes_idea
 from ideas.ideas.equity import daily_contexts, find_setups
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from ideas.ideas.policy import apply_notification_budget
 from ideas.ideas.scan import rank_universe
-from ideas.ideas.series import IST, Bar, bars_from_kite
+from shared.session import IST
+from shared.contracts.bar import Bar, bars_from_kite
 from ideas.ideas.simulate import Note, by_session, prior_context, simulate_equity
 from ideas.ideas.store import IdeaStore
 from ideas.test_mode import LABEL

@@ -1,21 +1,6 @@
-from fastapi import APIRouter, Body, HTTPException, Query, WebSocket, WebSocketDisconnect
-from fastapi.responses import StreamingResponse
-import asyncio, json as _json
+from fastapi import APIRouter, Body, WebSocket, WebSocketDisconnect
+import asyncio
 from src.services.system_health import get_liveness_status, get_readiness_status
-from src.services.ticker_intelligence_service import (
-    get_ticker_scan_status,
-    trigger_ticker_scan,
-    sync_ticker_universe,
-    add_ticker_watchlist,
-    remove_ticker_watchlist,
-    list_ticker_watchlist,
-    list_ticker_universe,
-    list_ticker_alerts,
-    get_sse_alerts_since,
-    list_crossover_alerts,
-    scan_single_ticker,
-    reset_ticker_history,
-)
 from src.services import offline_data_store
 from src.services.zerodha_service import get_holdings_readonly, get_portfolio_analysis
 from src.services.candle_sync import sync_symbol
@@ -57,50 +42,6 @@ router = APIRouter()   # this controller's own routes; the app's one aggregator 
 
 
 # Websocket endpoints and offline data remain in monolithic controller for now
-
-
-@router.websocket("/ws/scan-status")
-async def ws_scan_status(websocket: WebSocket):
-    """
-    WebSocket: pushes ticker scan status every 2s.
-    Replaces the tickers page's 3s HTTP poll of /tickers/scan/status with a
-    server-push channel, so the scan progress/counters update in real time
-    without the client re-issuing a fetch on a timer.
-
-    Message format: { "type": "status", "status": {...same shape as
-    /tickers/scan/status...}, "ts": iso }
-             errors: { "type": "error", "message": "..." }
-    """
-    from datetime import datetime, timezone
-    from shared.observability.web_guard import refuse_cross_site_websocket
-
-    if await refuse_cross_site_websocket(websocket):  # T-214: foreign Origin -> close 1008
-        return
-    await websocket.accept()
-    try:
-        while True:
-            try:
-                payload = await asyncio.wait_for(
-                    asyncio.to_thread(get_ticker_scan_status),
-                    timeout=3.0,
-                )
-                await websocket.send_json({
-                    "type": "status",
-                    "status": payload,
-                    "ts": datetime.now(timezone.utc).isoformat(),
-                })
-            except asyncio.TimeoutError:
-                await websocket.send_json({"type": "error", "message": "scan status timed out"})
-            except Exception as exc:
-                await websocket.send_json({"type": "error", "message": str(exc)[:300]})
-            await asyncio.sleep(2)
-    except WebSocketDisconnect:
-        return
-    except Exception:
-        try:
-            await websocket.close()
-        except Exception:
-            pass
 
 
 @router.websocket("/ws/portfolio")

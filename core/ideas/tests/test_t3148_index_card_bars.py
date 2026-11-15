@@ -14,7 +14,8 @@ import pytest
 
 from ideas.ideas import confirmation as cf
 from ideas.ideas.index_targets import index_targets
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.ideas.bar_reads import five_minute_start
 from ideas.ideas.service import IdeasService
 from shared.contracts.kite_names import index_root

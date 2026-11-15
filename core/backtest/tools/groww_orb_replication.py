@@ -29,7 +29,7 @@ before has only 5-minute bars, so the tool runs the SAME rules on 5-minute bars 
 opening range is one bar; a breakout is a 5-minute close) and measures what the coarser bar does to each number on the
 sessions where both exist (``calibration``). Costs: one NIFTY futures round trip by the trade date's schedule
 (config/costs.yaml ``futures`` through option_charges.schedule_for; option_charges.tariff_round_trip; the dated NIFTY lot,
-engine.dated_lot, used as the futures lot by its session date) in index points; the bid/ask spread is NOT measured for
+engine.lot_reader, used as the futures lot by its session date) in index points; the bid/ask spread is NOT measured for
 futures and is shown only as a stated scenario (``SPREAD_SCENARIO_POINTS``).
 
     python -m backtest.tools.groww_orb_replication --out <dir> [--record]   (MIA_BACKTEST_DATA_DIR = the data root)
@@ -340,7 +340,7 @@ def futures_cost(config: dict, costs: dict):
     def cost_of(t: Trade) -> float:
         day = date.fromisoformat(t.session)
         block = (option_charges.schedule_for(dict(costs), day)[0] or {})["futures"]
-        lot = engine.dated_lot(ROOT, day, model, 75)[0]
+        lot = engine.lot_reader(ROOT, day, model, 75)(day)[0]   # T-3607: the lot known that session
         rupees = option_charges.tariff_round_trip(t.entry, t.exit, lot, "BUY" if t.side == "LONG" else "SELL", block, "futures")["total"]
         return rupees / lot
     return cost_of
@@ -377,7 +377,7 @@ def run(out: Path, record: bool = False) -> dict:
                            "minute_sessions_after_span": len(later),
                            "s2_holdout_from_of_the_5m_series": holdout[0] if holdout else None},
               "readings": {}, "costs": {"basis": "config/costs.yaml futures, dated (option_charges.schedule_for); "
-                                                 "engine.dated_lot NIFTY by session date; no spread",
+                                                 "engine.lot_reader NIFTY by session date; no spread",
                                         "spread_scenario_points_per_side": SPREAD_SCENARIO_POINTS}}
     for name, reading in READINGS.items():
         exact = run_trades(in_span, 1, reading, sched)

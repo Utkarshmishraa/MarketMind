@@ -3,7 +3,7 @@
 // see its result by running again and again with different parameters"): the named setups from one list (core/config/my_strategies.yaml)
 // and their saved report and tuning notes (backtest.setup_runs.named_setups, no recompute). The status word is the one proof
 // rule's, from the server; the page never decides it. Owner only, like Test a setup.
-// T-3404 (owner 12 Nov 2026: "consolidate similar details into one"): ONE card on Backtest › Test, one table row per setup
+// T-3404 (owner 12 Nov 2026: "consolidate similar details into one"): ONE card on Research › Test, one table row per setup
 // (live on alerts first); a name opens its whole record (evidence, figures, status, last rerun, tuning) and its "Tune or
 // rerun" in the drawer; the card's long summary is in the card's own detail. Served sentences read in plain words.
 import {useQuery} from '@tanstack/react-query';

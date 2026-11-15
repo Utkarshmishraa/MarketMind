@@ -1,7 +1,7 @@
 // T-2491 (owner 30 Oct 2026 night: "not satisfied with look and feel ... same details on multiple screens ... all text
 // and nothing meaningful comes out of it until fully read ... too complex"): the Backtest board models and pages. Before
 // it, Idea families opened on sentence cards (What works / What does not work / How current / How to read this / Every
-// idea family in detail behind a button) and repeated the paper figures of Backtest › Paper; Paper
+// idea family in detail behind a button) and repeated the paper figures of Research › Paper; Paper
 // was a wall of score cards, one per cell. Now: one ranked row per family with a signed figure and a range bar,
 // certification as a have / need checklist, freshness as a KPI + one line, a card only when something is wrong; Paper:
 // one row per family; the day review as a bar. Fixture reads (REPLAY / PAPER figures), no clock, no pixels. Owner 4 Nov:

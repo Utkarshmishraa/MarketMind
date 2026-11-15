@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 
 from ideas import aiad_validation
 from ideas.ideas import monitor
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from ideas.ideas.policy import apply_notification_budget
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_monitor_links import DAY, build, env, make_idea  # noqa: F401 - env is a fixture

@@ -396,7 +396,12 @@ def _start_scheduled(day: str, now: datetime, runs: Path, runner=None, refused: 
         _write_json(runs / req["run_id"] / STATUS_FILE, {"run_id": req["run_id"], "session": day, "label": LABEL,
                                                          "state": REFUSED, "finished_at": now.isoformat(), "error": refused})
         return _read_json(runs / req["run_id"] / STATUS_FILE)
-    return _execute(req, now, runs, runner)
+    from shared.observability.progress import Progress
+    progress = Progress("test a day")
+    progress.start(f"session {day} (recorded data, SIMULATED)")
+    out = _execute(req, now, runs, runner)
+    progress.finish(f"session {day} {(out or {}).get('state') or 'no status'}")
+    return out
 
 
 def daily(session: str, now: datetime | None = None, *, requests: Path | None = None, runs: Path | None = None,

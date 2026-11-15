@@ -1,5 +1,5 @@
 // T-3293 (owner 10 Nov 2026, reported twice) and the owner's 11 Nov audit ("the Desk used to show more information").
-// Old behaviour: the Desk ignored ?testRun= (Backtest › Test a day "Show on the Desk") and ?review= (the Dashboard's
+// Old behaviour: the Desk ignored ?testRun= (Research › Test a day "Show in Ideas") and ?review= (the Dashboard's
 // "Last session's ideas", the alert rail's history), so it showed the next session's list; and its rows had lost the old
 // card's chips and lines, the alert load line, the paper and alert history links, the My strategy filter and the "new
 // since your last look" count. Fixed SIMULATED bodies and a fixed clock; behaviour only, no pixels.
@@ -21,7 +21,7 @@ const LIVE = {view: 'desk', version: 'v1',
     row('idea:W1', 'watch', 'Buy INFY NOV 1500 CE (SIMULATED)', 'Watch', {at: '2026-11-11T09:30:00+05:30', lines: ['Paper: +0.4 R so far']}),
     row('alert:A1', 'act', 'Stop near · X', 'New', {kind: 'alert'}),
   ]};
-const REPLAY = {view: 'desk', mode: 'replay', session: '2026-11-06', label: 'Replay of 2026-11-06 · SIMULATED', live_href: '/orchestrator',
+const REPLAY = {view: 'desk', mode: 'replay', session: '2026-11-06', label: 'Replay of 2026-11-06 · SIMULATED', live_href: '/ideas',
   simulated: true, version: 'r1', day: {text: 'Lane check PASS'}, parts: {replay: {state: 'ok'}},
   kpis: [{key: 'alerted', label: 'Lane alerts', value: '1'}, {key: 'delay_p95', label: 'Delay p95', value: '7.9 s'}],
   rows: [row('lane:0', 'act', 'NIFTY CE level break', 'Alerted', {kind: 'replay', numbers: [{name: 'Delay', value: '3.2 s'}]}),
@@ -32,7 +32,7 @@ const page = props => render(<QueryClientProvider client={client()}><DeskScreen 
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#x27;/g, "'").replace(/&#x2F;/g, '/').replace(/\s+/g, ' ');
 
 describe('the Desk of another day (T-3293)', () => {
-  it('reads the page address: a Test a day run, a session review, else the live Desk', () => {
+  it('reads the page address: a Test a day run, a session review, else live Ideas', () => {
     expect(deskMode('?testRun=20261106-ab12')).toEqual({kind: 'replay', run: '20261106-ab12'});
     expect(deskMode('?review=today')).toEqual({kind: 'review', day: 'today'});
     expect(deskMode('?review=2026-11-06')).toEqual({kind: 'review', day: '2026-11-06'});
@@ -46,20 +46,20 @@ describe('the Desk of another day (T-3293)', () => {
     expect(deskRead({kind: 'review', day: '2026-11-06'}).path).toBe('/api/ideas/desk/view?review=2026-11-06');
     expect(deskRead({kind: 'live'})).toEqual({path: '/api/ideas/desk/view', key: ['desk-view'], pollMs: 15_000});
   });
-  it('labels a replay SIMULATED with a link back to the live Desk, and shows the run\'s rows and timings', () => {
-    expect(dayBanner(REPLAY, {kind: 'replay', run: 'R1'})).toEqual({text: 'Replay of 2026-11-06 · SIMULATED', href: '/orchestrator',
-      link: 'Back to the live Desk', simulated: true});
+  it('labels a replay SIMULATED with a link back to live Ideas, and shows the run\'s rows and timings', () => {
+    expect(dayBanner(REPLAY, {kind: 'replay', run: 'R1'})).toEqual({text: 'Replay of 2026-11-06 · SIMULATED', href: '/ideas',
+      link: 'Back to live Ideas', simulated: true});
     expect(dayBanner(LIVE, {kind: 'live'})).toBeNull();
     const html = page({body: REPLAY, mode: {kind: 'replay', run: 'R1'}});
     const t = text(html);
     expect(html).toContain('data-testid="desk-day-banner"');
     expect(html).toContain('data-mode="replay"');
     expect(t).toContain('Replay of 2026-11-06 · SIMULATED');
-    expect(t).toContain('Back to the live Desk');
+    expect(t).toContain('Back to live Ideas');
     expect(t).toContain('Lane alerts 1');
     expect(t).toContain('Delay p95 7.9 s');
     expect(t).toContain('NIFTY CE level break');
-    expect(t).toContain('Lane check PASS');   // another day's one line stays; the live Desk has none (owner 12 Nov 2026)
+    expect(t).toContain('Lane check PASS');   // another day's one line stays; live Ideas has none (owner 12 Nov 2026)
     expect(html).not.toContain('data-testid="idea-case"');
   });
 });
@@ -79,8 +79,8 @@ describe('the old Desk card facts and lines, restored (owner 11 Nov 2026)', () =
     const html = page({body: {...LIVE, day: {text: 'No setups today yet.'}}, mode: {kind: 'live'}});
     const t = text(html);
     expect(t).not.toMatch(/Alert load|No setups today yet/);
-    expect(html).not.toContain('href="/paper-ledger"');
-    expect(html).not.toContain('href="/orchestrator?review=alerts"');
+    expect(html).not.toContain('href="/research?tab=paper"');
+    expect(html).not.toContain('href="/ideas?review=alerts"');
     expect(t).toContain('My strategy only (1)');
     const all = deskSections(LIVE);
     expect(myStrategyCount(all)).toBe(1);

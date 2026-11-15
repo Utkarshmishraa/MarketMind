@@ -15,9 +15,9 @@ from ideas.ideas import card_readiness, desk_action, idea_rank, journal, market_
 from ideas.ideas.entries import label_late_entries, late_words
 from ideas.ideas.lifecycle import Idea
 from ideas.ideas.messages import MISSED_DETAIL_KEY
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from ideas.ideas.policy import apply_notification_budget
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_monitor_links import DAY, at, contract, make_idea
 from ideas.tests.test_t1315_contract_owner import _eligible, _pass, _staged_and_intraday
@@ -149,7 +149,7 @@ def _late_idea(now_price=9.30) -> Idea:
 
 def test_a_late_entry_rings_as_its_entry_says_how_late_and_is_shown_last_never_ready(store):
     idea = _late_idea()
-    store.save_ideas([idea], screen=_eligible(idea), detected_at=at("10:14"), live_session=DAY)
+    store.save_ideas([idea], verdicts=_eligible(idea), detected_at=at("10:14"), live_session=DAY)
     row = _one(store, "l-1")
     assert row["payload"]["event_type"] == "IDEA"                    # old: ENTRY_MISSED, tier INFO, no sound, no rank
     assert row["status"] == "ALERT_ONLY"                             # never approvable
@@ -167,14 +167,14 @@ def test_a_late_entry_rings_as_its_entry_says_how_late_and_is_shown_last_never_r
 
 def test_a_late_entry_without_a_live_price_says_it_cannot_be_acted_on(store):
     idea = _late_idea(now_price=None)
-    store.save_ideas([idea], screen=_eligible(idea), detected_at=at("10:14"), live_session=DAY)
+    store.save_ideas([idea], verdicts=_eligible(idea), detected_at=at("10:14"), live_session=DAY)
     assert "no live price now, so it cannot be acted on" in _one(store, "l-1")["message"].splitlines()[0]
 
 
 def test_a_late_entry_of_an_idea_that_already_ended_is_a_quiet_row_saying_so(store):
     idea = _late_idea()
     idea.status = "CANCELLED"
-    store.save_ideas([idea], screen=_eligible(idea), detected_at=at("10:14"), live_session=DAY)
+    store.save_ideas([idea], verdicts=_eligible(idea), detected_at=at("10:14"), live_session=DAY)
     row = _one(store, "l-1")                                         # old: no row at all
     assert row["payload"]["event_type"] == "NOT_OFFERED" and row["payload"]["detail"]["reason"] == "missed_ended"
     assert "already ended (cancelled)" in row["message"]
@@ -287,7 +287,7 @@ def test_a_refused_contract_raises_one_quiet_row_saying_why(store):
     idea = make_idea("c-1", "CSIM26JAN100CE", 9501, "10:00")
     idea.contract = {**idea.contract, "expiry": "2026-01-29"}        # expired before the idea's session
     for _ in range(2):
-        store.save_ideas([idea], screen=_eligible(idea), detected_at=at("10:00"), live_session=DAY)
+        store.save_ideas([idea], verdicts=_eligible(idea), detected_at=at("10:00"), live_session=DAY)
     row = _one(store, "c-1")                                         # old: only a log line
     assert row["payload"]["detail"]["reason"] == "contract_refused" and "Contract refused" in row["message"]
     assert facts.from_inbox(row, _acfg()).severity == "info"
@@ -306,9 +306,9 @@ def test_a_cash_sell_raises_one_quiet_row_saying_why(store):
 def test_a_replayed_event_says_so_and_can_never_ring(store):
     idea = make_idea("p-1", "PSIM26NOV100CE", 9502, "10:00")
     later = datetime(2026, DAY.month, DAY.day, 16, 0, tzinfo=IST).replace(day=DAY.day + 1)
-    store.save_ideas([idea], screen=_eligible(idea), detected_at=at("10:00"), live_session=DAY)
+    store.save_ideas([idea], verdicts=_eligible(idea), detected_at=at("10:00"), live_session=DAY)
     idea.emit("TARGET_1_HIT", at("11:00"), 11.0, return_pct=10.0, new_stop=10.0, final=False)
-    store.save_ideas([idea], screen=_eligible(idea), detected_at=later, live_session=later.date())
+    store.save_ideas([idea], verdicts=_eligible(idea), detected_at=later, live_session=later.date())
     row = next(r for r in _rows(store, "p-1") if r["payload"]["event_type"] == "NOT_OFFERED")   # old: no row
     assert row["payload"]["detail"]["reason"] == "replayed" and "Replayed:" in row["message"]
     alert = facts.from_inbox(row, _acfg())

@@ -47,7 +47,7 @@ def test_desk_ack_and_snooze_log_one_line_each_without_who(tmp_path, caplog):
     assert (ack["item"], ack["action"], ack["symbol"], ack["until"], ack["source"]) == ("k1", "ACK", "NIFTY", "-", "phone")
     assert (snooze["action"], snooze["symbol"], snooze["until"]) == ("SNOOZE", "TCS", "2026-10-06T05:05+00:00")
     assert not any("Some Person" in r.getMessage() for r in caplog.records)
-    assert sentence("desk_action item=k1 action=ACK symbol=NIFTY") == "Desk ACK on NIFTY (item k1)"
+    assert sentence("desk_action item=k1 action=ACK symbol=NIFTY") == "Ideas ACK on NIFTY (item k1)"
 
 
 def test_gate_cache_build_logs_start_and_end(tmp_path, monkeypatch, caplog):

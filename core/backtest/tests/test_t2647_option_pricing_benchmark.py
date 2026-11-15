@@ -10,8 +10,9 @@ import pytest
 
 from backtest.core import engine, load_config
 from backtest.tools import iv_benchmark as ib
-from ideas.ideas.options import Contract
-from ideas.ideas.series import IST, Bar
+from shared.contracts.option_contract import Contract
+from shared.session import IST
+from shared.contracts.bar import Bar
 from shared.contracts.option_facts import bs_price, implied_vol
 
 DAY = date(2026, 10, 6)

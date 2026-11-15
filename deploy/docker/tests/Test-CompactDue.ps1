@@ -22,6 +22,13 @@ try {
     Remove-Item -LiteralPath $last
     Run; Check ($code -eq 2 -and "$out" -match 'container') 'no record yet: due'
     Check (-not (Test-Path -LiteralPath $last)) 'a refused run writes no record, so it is tried again'
+    # T-3648: a failed attempt 2 hours ago (old record) is not retried hourly; one 25 hours ago is
+    Set-Content -LiteralPath $last -Encoding ascii -Value '2026-11-01T04:00:00.0000000Z'
+    Set-Content -LiteralPath "$last.attempt" -Encoding ascii -Value '2026-11-14T02:30:00.0000000Z'
+    Run; Check ($code -eq 0 -and -not "$out") 'a failed attempt 2 hours ago: not due, nothing done (no hourly WSL shutdown)'
+    Set-Content -LiteralPath "$last.attempt" -Encoding ascii -Value '2026-11-13T03:00:00.0000000Z'
+    Run; Check ($code -eq 2 -and "$out" -match 'container') 'a failed attempt 25 hours ago: due again'
+    Check ((Get-Content -LiteralPath "$last.attempt" -Raw).Trim() -eq '2026-11-13T03:00:00.0000000Z') 'a refused run does not move the attempt record'
 } finally {
     $env:PATH = $savedPath
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue

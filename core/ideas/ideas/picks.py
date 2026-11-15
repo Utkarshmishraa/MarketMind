@@ -28,7 +28,7 @@ import yaml
 
 from config_cache import load_yaml
 from ideas.ideas import ban_gate
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas import clock as clk
 from ideas import reward_risk
 
@@ -36,7 +36,7 @@ _log = logging.getLogger(__name__)
 
 CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
 PICKS_CONFIG = CONFIG_DIR / "picks.yaml"
-from ideas.ideas.risk_gate import RISK_CONFIG   # T-2144: one path of risk.yaml
+from shared.contracts.risk_rules import RISK_CONFIG   # T-2144: one path of risk.yaml
 IDEAS_CONFIG = CONFIG_DIR / "ideas.yaml"
 
 PRE = ("WATCHING", "NEAR")
@@ -311,15 +311,15 @@ def wilson(successes: float, n: int, z: float = 1.96) -> list[float] | None:
 
 def backtest_evidence(symbol: str, family: str | None, side: str, fno: bool, gate_mode: str | None,
                       lookup: Callable[..., dict] | None = None) -> dict:
-    """The pick's backtest object, read from the EXISTING precomputed stats (backtest.core.lookup, the same
-    cache the idea approval card shows). The stored backtest covers option idea families only: an equity-only setup
+    """The pick's backtest object, read from the jobs-written lookup view (shared.contracts.backtest_lookup, the
+    same read the idea approval card shows). The stored backtest covers option idea families only: an equity-only setup
     is MISSING by construction (never faked). hit_rate = the stored T1 rate; mean R after costs is not stored (null)."""
     missing = dict(MISSING_BACKTEST)
     if not fno:
         return {**missing, "reason": "equity setups are not covered by the stored backtest (option families only)"}
     try:
         if lookup is None:
-            from backtest.core.lookup import backtest_for as lookup
+            from shared.contracts.backtest_lookup import backtest_for as lookup
         found = lookup(symbol, family, "CE" if side == "BUY" else "PE", "OPTION")
     except Exception as exc:   # evidence is optional: never break the board
         return {**missing, "reason": f"backtest lookup failed ({type(exc).__name__})"}
@@ -334,10 +334,8 @@ def backtest_evidence(symbol: str, family: str | None, side: str, fno: bool, gat
     hit = None if rate is None else round(float(rate), 3)
     # T-293 (additive): n, no-skill and break-even rates; stored stats from before T-293 carry no geometry, so the
     # block then says "not shown without a no-skill baseline" instead of inventing one.
-    block = dev.get("baseline")
-    if not isinstance(block, dict):
-        from backtest.baseline import rate_block
-        block = rate_block(None if rate is None else float(rate) * int(n), int(n))
+    # (the lookup view's writer gives a legacy summary its baseline block from the one helper, backtest.baseline)
+    block = dev.get("baseline") if isinstance(dev.get("baseline"), dict) else None
     return {"baseline": block, "verdict": None, "n": int(n), "hit_rate": hit, "hit_rate_ci": None if hit is None else wilson(hit * n, int(n)),
             "mean_r_after_costs": None, "window": window,
             "source": f"backtest.core stats {found['primary']} (development, generated {found.get('generated_at')})",
@@ -831,7 +829,7 @@ class PicksService:
         self.cached_now: datetime | None = None      # G6 #4: clock time the cached / projected board was evaluated
         self.projected_now: datetime | None = None
         self.ready = False
-        self.backtest_lookup = None   # tests inject; default = backtest.core.lookup.backtest_for
+        self.backtest_lookup = None   # tests inject; default = shared.contracts.backtest_lookup.backtest_for
 
     def initialize(self) -> None:
         """T-948: create the picks tables at Orchestrator startup (api.py lifespan), never on a GET."""

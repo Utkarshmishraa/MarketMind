@@ -3,13 +3,13 @@
 // minute in session (a market poll: off-market it slows to lib/poll-cadence OFF_MARKET_POLL_MS); an error keeps the gate
 // CLOSED (no status -> live data only), never the last "available".
 import {useLiveQuery} from '@/lib/use-live-query';
-import {orchestratorBaseUrl} from '@/lib/backend-transport';
+import {ideasBaseUrl} from '@/lib/backend-transport';
 import {TEST_MODE_PATH} from '@/lib/test-mode';
 import {getJson} from '@/lib/get-json';
 import fmtCore from '../lib/desk-logic/fmt-core.js';   // T-1724: the gate only, not the Desk formatting file
 
 /** The test-mode read (useLiveQuery options). */
-export const testModeRead = (ms = 60_000) => ({key: ['orchestrator', TEST_MODE_PATH], url: `${orchestratorBaseUrl()}${TEST_MODE_PATH}`,
+export const testModeRead = (ms = 60_000) => ({key: ['orchestrator', TEST_MODE_PATH], url: `${ideasBaseUrl()}${TEST_MODE_PATH}`,
   intervalMs: ms, market: true});
 
 /** Re-read /test-mode now, bypassing the shared tab cache (getJson maxAgeMs 0): off-market the poll is 15 min, so a

@@ -40,7 +40,7 @@ from config_cache import load_yaml, memo_by_stat
 from shared.contracts import broker_mis
 from ideas import market_context
 from ideas.clock import IST
-from ideas.ideas.params import quote_stale_seconds
+from shared.contracts.ideas_params import quote_stale_seconds
 
 CONFIG_DIR = Path(__file__).resolve().parents[1] / "config"
 PATH = "/api/ideas/config-context"
@@ -82,7 +82,7 @@ def _yaml(path: Path, problems: list[str]) -> dict | None:
 
 
 def _stale_seconds(ideas: dict | None, problems: list[str]) -> int | float | None:
-    """T-2520: the quote stale limit through its one reader (ideas.ideas.params); not set = null, named in problems
+    """T-2520: the quote stale limit through its one reader (shared.contracts.ideas_params); not set = null, named in problems
     (an unreadable ideas.yaml is already named by _yaml)."""
     if ideas is None:
         return None

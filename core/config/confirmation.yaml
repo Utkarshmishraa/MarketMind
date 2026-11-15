@@ -2,7 +2,7 @@
 # counting). ideas/ideas/confirmation.py groups the indicators the ideas service already computes (one maths:
 # shared/contracts/indicators.py) into independent groups. Each indicator belongs to exactly ONE group, and a group
 # casts ONE vote (confirms / contradicts / mixed / no data / stale) however many of its indicators agree. The block is
-# stored on every new entry event at signal time (detail.confirmation) and shown on the Desk card.
+# stored on every new entry event at signal time (detail.confirmation) and shown in Ideas card.
 # It changes no lane by itself: only a group listed in watch_on_contradiction that CONTRADICTS adds a watch reason
 # ("Contradicted by direction now"); every other verdict is information for the performance matrix (ideas/performance.py)
 # to measure each group's incremental value. Every threshold below is an UNCALIBRATED house value (no exchange or

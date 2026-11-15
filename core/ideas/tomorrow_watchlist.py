@@ -57,7 +57,8 @@ from shared.contracts.indicators import rsi
 from ideas import clock as clk
 from ideas.clock import IST
 from ideas.ideas import scanner_shortlist as shortlist
-from ideas.ideas.equity import LONG_HIGH_SESSIONS, daily_contexts, find_setups, rolling_extreme
+from ideas.ideas.equity import daily_contexts, find_setups, rolling_extreme
+from shared.contracts.daily_context import LONG_HIGH_SESSIONS
 from ideas.tomorrow_watchlist_read import ADVISORY, KEY_TO_ROOT, LABEL, pick_names, read, read_rows, view_of
 from ideas.tomorrow_watchlist_result import direction as _direction, price as _price
 
@@ -371,12 +372,48 @@ def score_day(key: str, bars: list, ctxs: list, i: int, stretch: dict, *, nifty_
             "types": candidate_types(key, today, prev, setups, ways)}
 
 
+TURN_ROW = "SWING_TURN_STOCKS_DAY"   # T-3344: the research library row of the stock day Dow turn (buy)
+
+
+def dow_turns(view: dict, session: date) -> tuple[dict | None, str | None]:
+    """T-3344: (the research library's Dow turn (buy) of ``session`` {symbols, nightly}, or None with the reason). The
+    turn is the library's own forward signal of row SWING_TURN_STOCKS_DAY (its "fired" list: one rule engine, never a
+    copy here); the night after the close names it, so the evening list says "not read yet" and the morning rebuild on
+    the settled closes carries it."""
+    from ideas.ideas.my_strategies import nightly_of
+    if view.get("state") != "OK" or view.get("session") != session.isoformat():
+        return None, (f"Dow turn (buy) not read yet: the research library last ran for {view.get('session') or 'no session'}, "
+                      f"not {session.isoformat()}")
+    symbols = {str(f.get("symbol") or "").upper() for f in view.get("fired") or []
+               if f.get("rule") == TURN_ROW and f.get("signal_day") == session.isoformat()}
+    return {"symbols": symbols, "nightly": nightly_of(TURN_ROW, view)}, None
+
+
+def mark_dow_turn(pick: dict, turns: dict) -> None:
+    """T-3344 (owner 8 Nov 2026: small edges as labelled tilts): a STOCK the library names in today's Dow turn (buy)
+    signals (``dow_turns``) gets ``dow_turn`` {label, grade, line, tilt} and a reason with the research library's grade
+    and sample (T-3588: the library's grade is the only one; "not graded yet" until it scores the row). ``tilt`` 1 only
+    while that grade is Small edge or Proven: an equal-score tie-break, never a gate, never a score, never hides a pick."""
+    from ideas.ideas import my_strategies as my
+    if pick.get("segment") != "STOCK" or str(pick.get("symbol") or "").upper() not in turns["symbols"]:
+        return
+    nightly = turns["nightly"] or {}
+    graded = my.library_grade(nightly, None)
+    line = graded["label"] or f"not graded yet ({nightly.get('reason') or 'the research library has not scored it'})"
+    tilt = 1 if graded["word"] and my.edge_rank(graded["word"]) <= 1 else 0
+    pick["dow_turn"] = {"label": "Dow turn (buy)", "grade": graded["word"] or my.NOT_GRADED, "line": line, "tilt": tilt,
+                        "basis": "a labelled tilt: an equal-score tie-break while the library grades it an edge; never a gate"}
+    pick["reasons"].append(f"Dow turn (buy) today: higher low and a close above the last swing high; {line}")
+
+
 def rank(bars_by_key: Mapping[str, list], session: date, *, events_by_name: Mapping[str, list[dict]], params: dict,
          cfg: Settings, nifty_key: str = "NIFTY_50", prefer: str | None = SIDE_PREFER,
-         market_mode: str | None = MARKET_MODE) -> dict:
+         market_mode: str | None = MARKET_MODE, turns: dict | None = None) -> dict:
     """{picks, universe, skipped, nifty_change_pct, market}: every name whose last stored bar is ``session`` is ranked;
     ties by symbol so the same bars give the same list. T-3215: the market's side is weighed (market_order) before the
-    top ``top_n`` are kept, and a kept pick against it says so."""
+    top ``top_n`` are kept, and a kept pick against it says so. T-3344: with ``turns`` (dow_turns) a stock whose day
+    candle made a Dow turn (buy) says so with the library's grade and sample (mark_dow_turn), and on an equal score it
+    goes first only while that grade is an edge."""
     def closed(bars):
         return [b for b in bars if b.session <= session]
 
@@ -396,8 +433,10 @@ def rank(bars_by_key: Mapping[str, list], session: date, *, events_by_name: Mapp
         pick = score_close(key, bars, nifty_change=nifty_change, params=params, cfg=cfg,
                            events=events_by_name.get(display_name(key).upper()) or [], next_session=after, prefer=prefer)
         if pick is not None:
+            if turns is not None:
+                mark_dow_turn(pick, turns)
             picks.append(pick)
-    picks.sort(key=lambda p: (-p["score"], p["symbol"]))
+    picks.sort(key=lambda p: (-p["score"], -int((p.get("dow_turn") or {}).get("tilt") or 0), p["symbol"]))
     market = market_way(nifty_change) if market_mode else None
     kept = market_order(picks, market, market_mode)[:cfg.top_n]
     mark_stretched(kept, cfg.stretched_flag_from_ema20_pct)
@@ -525,7 +564,9 @@ def build(store, session: date, *, now: datetime, cfg: Settings, params: dict, f
     target = shared.session.next_session(session)
     keys = universe(_stored_keys(store, session), fno)
     bars = {k: store.daily_bars(k) for k in keys}
-    ranked = rank(bars, session, events_by_name=events[0], params=params, cfg=cfg)
+    from ideas.ideas.my_strategies import library_view
+    turns, turns_unread = dow_turns(library_view(), session)
+    ranked = rank(bars, session, events_by_name=events[0], params=params, cfg=cfg, turns=turns)
     attach_evidence(ranked["picks"], *evidence_inputs)
     notes = [ADVISORY, "Scores and cut-offs are UNCALIBRATED (config/tomorrow_watchlist.yaml); each list is scored "
                        "against the next session (which picks became ideas and how they ended)."]
@@ -533,6 +574,8 @@ def build(store, session: date, *, now: datetime, cfg: Settings, params: dict, f
         notes.append("The Kite F&O list could not be read: every stored stock was ranked.")
     if events[1]:
         notes.append(f"Events not checked: {events[1]}.")
+    if turns_unread:
+        notes.append(f"{turns_unread}.")
     return {"schema": SCHEMA, "label": LABEL, "target_session": target.isoformat(), "built_from": session.isoformat(),
             "built_at": now.isoformat(timespec="seconds"), **ranked,
             "settings": {"top_n": cfg.top_n, "near_atr": cfg.near_atr, "narrow_range_sessions": cfg.narrow_range_sessions,
@@ -649,7 +692,7 @@ def track(store, ledger, session: date, now: datetime) -> dict | None:
 
 # ── CLI ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
 def _inputs(trading_db, now: datetime) -> dict:
-    from ideas.ideas.params import load_params
+    from shared.contracts.ideas_params import load_params
     return {"now": now, "cfg": load_settings(), "params": load_params(), "fno": fno_names(),
             "evidence_inputs": type_evidence_inputs(trading_db)}
 

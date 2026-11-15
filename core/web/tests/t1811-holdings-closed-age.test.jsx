@@ -1,4 +1,4 @@
-// T-1811 (live check Sun 1 Nov 2026, /portfolio): the KPI tiles said "Closed · 11:43" while the cards Keep an eye on,
+// T-1811 (live check Sun 1 Nov 2026, /trades?tab=holdings): the KPI tiles said "Closed · 11:43" while the cards Keep an eye on,
 // Concentration and sectors and Kite holdings said "STALE · 1 h" and each row "Quote time unavailable · snapshot read
 // 1 h 35 min ago". The cards built their own age (no session answer). Now tiles, cards and rows share one age
 // (holdingsAge) and one session answer: off-market the settled snapshot is "Closed" / "Last close", in session the

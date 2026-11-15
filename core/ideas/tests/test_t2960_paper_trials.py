@@ -14,10 +14,11 @@ from pathlib import Path
 import pytest
 
 from ideas.ideas import paper_trials as pt
-from ideas.ideas.options import Contract
-from ideas.ideas.params import load_params
+from shared.contracts.option_contract import Contract
+from shared.contracts.ideas_params import load_params
 from ideas.ideas.policy import apply_notification_budget
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.ideas.simulate import contract_payload
 
 DAY = date(2026, 11, 6)        # Fri, an NSE trading session (regular hours, plan exit 15:15)

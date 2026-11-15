@@ -8,31 +8,31 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `df5c5069` | 14 Nov 08:05 IST | deploy/gate of df5c5069, check passed |
-| broker | `df5c5069` | 14 Nov 08:05 IST | deploy/gate of df5c5069, check passed |
-| collector | `df5c5069` | 14 Nov 08:06 IST | deploy collector df5c5069, check passed |
-| ideas | `df5c5069` | 14 Nov 08:05 IST | deploy/gate of df5c5069, check passed |
-| jobs | `df5c5069` | 14 Nov 08:05 IST | deploy/gate of df5c5069, check passed |
-| market-data | `df5c5069` | 14 Nov 08:05 IST | deploy/gate of df5c5069, check passed |
-| trades | `df5c5069` | 14 Nov 08:05 IST | deploy/gate of df5c5069, check passed |
-| web | `df5c5069` | 14 Nov 08:05 IST | deploy/gate of df5c5069, check passed |
+| ai | `4ee1ea16` | 15 Nov 13:06 IST | deploy/gate of 4ee1ea16, check passed |
+| broker | `4ee1ea16` | 15 Nov 13:06 IST | deploy/gate of 4ee1ea16, check passed |
+| collector | `4ee1ea16` | 15 Nov 13:08 IST | deploy collector 4ee1ea16, check passed |
+| ideas | `4ee1ea16` | 15 Nov 13:06 IST | deploy/gate of 4ee1ea16, check passed |
+| jobs | `4ee1ea16` | 15 Nov 13:06 IST | deploy/gate of 4ee1ea16, check passed |
+| market-data | `4ee1ea16` | 15 Nov 13:06 IST | deploy/gate of 4ee1ea16, check passed |
+| trades | `4ee1ea16` | 15 Nov 13:06 IST | deploy/gate of 4ee1ea16, check passed |
+| web | `4ee1ea16` | 15 Nov 13:06 IST | deploy/gate of 4ee1ea16, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
-- 14 Nov 08:06 IST · `df5c5069` · collector deployed, check passed · collector at df5c5069; no ticket names this commit
-- 14 Nov 08:05 IST · `df5c5069` · deployed, check passed · T-3372, T-3475, T-3476, T-3477, T-3483, T-3484, T-3485, T-3488, T-3495, T-3496, T-3500, T-3501, T-3502, T-3503, T-3506, T-3509, T-3512, T-3513, T-3514, T-3515, T-3518, T-3519, T-3520, T-3523, T-3524, T-3525, T-3526, T-3527, T-3528, T-3529, T-3531, T-3534, T-3535, T-3536, T-3537, T-3538, T-3539, T-3540, T-3541, T-3542, T-3543, T-3544, T-3545, T-3546, T-3547, T-3548, T-3549, T-3550, T-3551, T-3552, T-3554, T-3555, T-3556, T-3557, T-3558, T-3560, T-3561
-- 13 Nov 23:26 IST · `987fd0c6` · collector deployed, check passed · collector at 987fd0c6; no ticket names this commit
-- 13 Nov 23:25 IST · `987fd0c6` · deployed, check passed · T-3481, T-3482, T-3486, T-3487, T-3489, T-3490, T-3491, T-3492, T-3493, T-3494, T-3497, T-3498, T-3499, T-3505, T-3508, T-3510, T-3511, T-3522
-- 13 Nov 23:21 IST · `985219c3` · rolled back to 985219c3 after 987fd0c6 · every service at 985219c3; no ticket names this commit
+- 15 Nov 13:08 IST · `4ee1ea16` · collector deployed, check passed · collector at 4ee1ea16; no ticket names this commit
+- 15 Nov 13:06 IST · `4ee1ea16` · deployed, check passed · T-3004, T-3023, T-3190, T-3202, T-3205, T-3238, T-3340, T-3344, T-3351, T-3353, T-3365, T-3376, T-3377, T-3411, T-3429, T-3451, T-3454, T-3458, T-3459, T-3460, T-3465, T-3466, T-3467, T-3468, T-3478, T-3479, T-3516, T-3517, T-3533, T-3553, T-3563, T-3564, T-3590, T-3591, T-3607, T-3608, T-3609, T-3610, T-3611, T-3612, T-3613, T-3616, T-3617, T-3618, T-3619, T-3620, T-3621, T-3627, T-3628, T-3633, T-3635, T-3640, T-3641
+- 15 Nov 12:56 IST · `499daa87` · rolled back to 499daa87 after 82cf46f3 · every service at 499daa87; no ticket names this commit
+- 15 Nov 12:56 IST · `82cf46f3` · not deployed: the deploy stopped · every service at 82cf46f3; no ticket names this commit
+- 14 Nov 18:01 IST · `499daa87` · collector deployed, check passed · collector at 499daa87; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (115):
+**Open P0/P1 tickets** (131):
 
 - T-3094 P0 (in progress): Deep review of the idea-to-notification system: every limit with source and evidence, past patches, root caus…
 - T-3114 P0 (in review): Notification review fixes before a session: a late idea silent after its window's notice, 'Ready' shown on an…
 - T-3132 P0 (in review): Independent audit: are cost and spread values and code correct, per primary sources, and has any code softene…
 - T-3188 P0 (in review): Data lost in session is always backfilled: from Kite history, or the whole day refetched once connected
-- T-3193 P0 (in progress): Review: 20 EMA pullback on stop alerts, every recent run and edge, how to improve prediction and alerts
+- T-3193 P0 (in review): Review: 20 EMA pullback on stop alerts, every recent run and edge, how to improve prediction and alerts
 - T-3299 P0 (in progress): MVP program (owner 11 Nov): incident fixes + lost Desk/Trades info + MVP backlog MM-MVP-001..031 (scenario fr…
 - T-3357 P0 (todo): Room today worst case / open risk / day net go unknown when a futures or equity leg is open (daily_budget.leg…
 - T-3372 P0 (in review): 7 Dec 2026 session rules: 4 UNVALIDATED rows (close time, F&O close method, two windows); read the NSE implem…
@@ -41,7 +41,6 @@
 - T-3419 P0 (in review): Accounts A / B / Both selector on Trades, Performance, Holdings and every money card (remembered, default B m…
 - T-3420 P0 (in review): Shadow GTT plan for Account A: after each entry the system computes the GTTs it would place (stop and target…
 - T-3421 P0 (in progress): OWNER DECISION record + design: live GTT placement on Account A only (automatic within hard size/loss limits,…
-- T-3436 P0 (in progress): Web build fails: edge bundle pulls node:crypto/node:fs via instrumentation.js
 - T-3443 P0 (in review): Night rest stopped the whole stack at 07:59 IST on a trading day (13 Nov): rest for session 12 Nov ran when t…
 - T-3474 P0 (in review): certify crashed on 60 T-3229 study rows that stored a date span as development
 - T-3489 P0 (in review): an options-lane row stays Ready to take on its firing-time facts for up to 30 min; re-check the live price ea…
@@ -53,16 +52,17 @@
 - T-2892 P1 (todo): Option bars still fall back to Kite history in session (~520 option history reads 09:30-10:30, historical bus…
 - T-3026 P1 (todo): Disk build-up slows the PC (owner 6 Nov: D: 62 GB free): web package cache 53 GB (keyed by work-copy name, ne…
 - T-3028 P1 (todo): Data diet (owner 6 Nov): raw ticks / quote tapes / chain snapshots stay 5 trading days in the live stores, ol…
-- … and 90 more (Development page)
+- T-3103 P1 (in review): Alert filter lab: test any setup against recorded alerts; first 9/20 EMA cross on 15 min, large volume, price…
+- … and 106 more (Development page)
 
 **Waits on the owner** (4; the Development page's Needs you rule):
 
 - D-38 (todo): Owner: GitHub branch rules for main and develop (PR required, no force push or delete)
 - T-3299 (in progress): MVP program (owner 11 Nov): incident fixes + lost Desk/Trades info + MVP backlog MM-MVP-001..031 (scenario fr…
-- T-3380 (in progress): 52 web tests regex-match source/CSS instead of behaviour; T-3331 repeated T-3148 without the RECURRING tag
+- T-3457 (todo): 13 Nov open: Market data Historical p95 2.9 s (server-chart 29 reads p95 3.4 s, signal-engine p95 1.0 s) afte…
 - T-3524 (in review): deeper F&O membership history so research grades can use the dated list (follow-up T-3500)
 
-**In-session checks pending** (22; open tickets whose notes say Monday or in session):
+**In-session checks pending** (25; open tickets whose notes say Monday or in session):
 
 - T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
 - T-1830 (todo): Switch on MIA_KITE_GATEWAY_READS after a full-session shadow comparison; delete the direct reads and kite_gat…
@@ -85,7 +85,10 @@
 - T-3586 (in review): Check Monday's capture coverage: do futures get any slot at 8,700, and rotate inside the session?
 - T-3600 (in review): Trades waits 15 min to re-read positions after a start-up ConnectError; tick stream backs off to 300 s
 - T-3604 (in review): Option research rows: option-buyer costs (not a futures round trip); forward option_cost_pct counts theta twi…
-- T-568 (todo): Reduce equity-scan latency with a measured fast lane
+- T-3616 (in review): test_t2901_intraday_backtest_rows::test_a_recent_only fails on develop; ideas test_backtest pacer test flaky…
+- T-3623 (in progress): Local AI reads: numeric model predicts, Qwen explains; base rate in prompt; every read scored; structured out…
+- T-3641 (in review): S3 Broker polls Kite margins every ~30 s off-market while the session is invalid (503 errors + warnings in th…
+- T-568 (in review): Reduce equity-scan latency with a measured fast lane
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
@@ -113,7 +116,7 @@ Contents:
 
 | Item | State |
 |---|---|
-| Live build | `0b38e0b99` (30 Oct 01:00: Charts redesign + OI, option context, Backtest page, Desk plan strip); collector `480efe80b` (29 Oct 21:46, its own project) |
+| Live build | `0b38e0b99` (30 Oct 01:00: Charts redesign + OI, option context, Research page, Ideas plan strip); collector `480efe80b` (29 Oct 21:46, its own project) |
 | `main` | `23159b8a` (PR #101) |
 | `develop` | `667dc2f3`, pushed, 141 commits ahead of `main`; no develop -> main PR open yet |
 | Next release | one full gate on the develop SHA, deploy, live checks, then the develop -> main PR for the owner |
@@ -136,7 +139,7 @@ Section 3 is **live** since the 29-30 Oct releases (PRs #105-#108).
   |---|---|
   | web | every page; the only door in |
   | server | Kite login and account reads, news (rollback writer), charts |
-  | decisions | ideas, risk and alert gates, inbox, Desk verdict and alerts |
+  | decisions | ideas, risk and alert gates, inbox, Ideas verdict and alerts |
   | trades | your real positions and fills, day net |
   | market-data | the one Kite REST owner: quotes, option chains, OI, history; the minute Recorder (T-2105) |
   | live-signals | the one Kite WebSocket: ticks, bars, signals (observe-only) |
@@ -155,14 +158,14 @@ Section 3 is **live** since the 29-30 Oct releases (PRs #105-#108).
 
 ## 3. What changed on 26-29 Oct (live since the 29-30 Oct releases)
 
-**Desk and alerts**
+**Ideas and alerts**
 - **Take or watch is decided on the server.** Each idea gets `desk_action` TAKE only when every check passes (backtest,
   time window, liquidity, risk gate, entry triggered on the right side); everything else is WATCH with one plain
-  reason and its paper result. Desk lanes: My trades, Ready to take (with Why take, risk for 1 lot, Ready since),
+  reason and its paper result. Ideas lanes: My trades, Ready to take (with Why take, risk for 1 lot, Ready since),
   Watch only ("do not trade" and the reason, no Approve), Finished. The sound plays once, only for Ready to take.
 - **Service down is a critical alert.** The watchdog turns each service problem into one CRITICAL alert with sound and
   a Restart button (never for the collector in session), cleared when the service is healthy again.
-- **One day net** on Dashboard, Trades and Desk: realised today + open P&L at the shown price - charges paid today, with
+- **One day net** on Home, Trades and Ideas: realised today + open P&L at the shown price - charges paid today, with
   source, as-of and LIVE / STALE / MARKET_CLOSED. Root cause of the wrong figure: only closed legs were summed.
 - **Expiry-aware exits.** The 15:15 exit is for intraday plans only; a carried option shows expiry, sessions left,
   holding cost per lot per day and gap risk. Profit steps per lot (+Rs 1,000 / +Rs 2,500).
@@ -171,9 +174,9 @@ Section 3 is **live** since the 29-30 Oct releases (PRs #105-#108).
 
 **Speed**
 - Decisions reads 3-4x faster: card facts cached per underlying, a held option chain served instead of waited for,
-  ATM signals built once per input change, the recorder reads a light inbox view. Desk first build 1,723 -> 179 ms.
+  ATM signals built once per input change, the recorder reads a light inbox view. Ideas first build 1,723 -> 179 ms.
 - `/monitor` sends market-wide facts (VIX, limits, events, stamps) once per body instead of on every card: default body
-  457.7 -> 437.5 KB, Desk 398.9 -> 377.2 KB.
+  457.7 -> 437.5 KB, Ideas 398.9 -> 377.2 KB.
 - Kite limiter priority lanes: urgent capture repair and open-position quotes go before bulk candle refreshes; every
   Kite-backed read is recorded (caller, cache outcome, queue wait, data age).
 - Index audit: indexes where hot queries scanned, and scanning queries rewritten (snapshot day reads, inbox counts, ack
@@ -191,7 +194,7 @@ Section 3 is **live** since the 29-30 Oct releases (PRs #105-#108).
   reason and the stack stays up); a refused backtest run is a real failure.
 - `mm start` finds Ollama where it is installed and never stops the trading stack over a missing local AI.
 - Test fixtures no longer expire with the calendar (contracts moved to 2099-12-31).
-- Codex phone UI round (PR #102 merged into develop): phone shell, drawers, Desk lanes on the phone.
+- Codex phone UI round (PR #102 merged into develop): phone shell, drawers, Ideas lanes on the phone.
 
 ---
 

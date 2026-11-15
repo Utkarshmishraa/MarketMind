@@ -14,7 +14,7 @@ async function openChart(page: Page, width: number, height: number) {
   await page.setViewportSize({width, height});
   await page.clock.setFixedTime(new Date(AT));
   await mockBackends(page);
-  await page.goto('/chart');
+  await page.goto('/charts');
   await expect(page.getByTestId('live-chart-legend')).toContainText('closed', {timeout: 60_000});
   await page.addStyleTag({content: 'nextjs-portal { display: none !important; }'});   // dev-only error overlay
   await afterLayoutPaint(page);

@@ -19,8 +19,8 @@ from ideas import alert_budget
 from ideas.alerts import service
 from ideas.clock import IST
 from ideas.ideas.option_lane import check, contract as pick_contract, fire, record
-from ideas.ideas.options import Contract
-from ideas.ideas.params import load_params
+from shared.contracts.option_contract import Contract
+from shared.contracts.ideas_params import load_params
 from ideas.ideas.store import IdeaStore
 
 DAY = date(2026, 11, 9)

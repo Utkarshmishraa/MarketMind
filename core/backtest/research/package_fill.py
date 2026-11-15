@@ -99,10 +99,15 @@ def synchronise(legs: list[PackageLeg], books: dict[str, list[Quote]], start: da
     return {"state": INCOMPLETE, "reason": why}
 
 
+def ordered(legs: list[PackageLeg], cfg: dict) -> list[PackageLeg]:
+    """The legs in fill order (``fill.leg_order``): the order of ``fill_package``'s leg rows."""
+    return sorted(legs, key=lambda leg: leg.side != "BUY") if cfg["fill"]["leg_order"] == "BUY_FIRST" else list(legs)
+
+
 def fill_package(legs: list[PackageLeg], snapshot: dict, units: int, cfg: dict) -> dict:
     """Leg-by-leg fills of ``units`` package units on one synchronised snapshot (module docstring)."""
     ticks = int(cfg["fill"]["limit_ticks"])
-    order = sorted(legs, key=lambda leg: leg.side != "BUY") if cfg["fill"]["leg_order"] == "BUY_FIRST" else list(legs)
+    order = ordered(legs, cfg)
     left = {k: {"BUY": q.asks, "SELL": q.bids} for k, q in snapshot["books"].items()}
     target, rows = units, []
     for leg in order:

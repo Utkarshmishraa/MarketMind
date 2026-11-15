@@ -174,6 +174,20 @@ _MIGRATIONS = [Migration(1, "journal and alert history", sql=(
     # sent with each READY (alert_sent_messages: append-only, one row per sent alert, written only by the alert service)
     Migration(13, "alert lifecycle episodes, DATA_UNAVAILABLE and the sent message (T-3554)",
               apply=lambda conn: _lifecycle_episodes(conn)),
+    # T-3611 step 5: each sent alert's news context (what the AI news store knew when it was sent, and later material
+    # news), append-only, written only by ideas/alerts/news_context.py; information only, never a gate
+    Migration(14, "alert news context (T-3611)", sql=(
+        """CREATE TABLE IF NOT EXISTS alert_news_context (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, alert_id TEXT NOT NULL, session TEXT NOT NULL, idea_id TEXT NOT NULL,
+          phase TEXT NOT NULL CHECK (phase IN ('AT_SEND','LATER')), read_for TEXT NOT NULL, read_at TEXT NOT NULL,
+          label TEXT NOT NULL, labels_json TEXT NOT NULL, store_status TEXT NOT NULL, context_json TEXT NOT NULL,
+          words TEXT NOT NULL DEFAULT '')""",
+        "CREATE INDEX IF NOT EXISTS alert_news_context_alert ON alert_news_context(alert_id, id)",
+        """CREATE TRIGGER IF NOT EXISTS alert_news_context_no_update BEFORE UPDATE ON alert_news_context
+          BEGIN SELECT RAISE(ABORT, 'alert_news_context is append-only (T-3611)'); END""",
+        """CREATE TRIGGER IF NOT EXISTS alert_news_context_no_delete BEFORE DELETE ON alert_news_context
+          BEGIN SELECT RAISE(ABORT, 'alert_news_context is append-only (T-3611)'); END""",
+    )),
 ]
 
 _LIFECYCLE_V13 = """CREATE TABLE alert_lifecycle_v13 (

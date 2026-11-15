@@ -391,8 +391,8 @@ def build_technical_decision_envelope(analysis: dict) -> dict:
         # T-1177: the Orchestrator (Desk) is the only risk and sizing authority; this envelope never sizes.
         "positionSizing": {
             "status": "desk",
-            "source": "ideas service (Desk)",
-            "reason": "Sizing comes from the Desk.",
+            "source": "ideas service (Ideas page)",
+            "reason": "Sizing comes from Ideas.",
         },
         "coverage": layer_coverage,
         "evidenceContexts": analysis.get("decisionEvidence") or {},

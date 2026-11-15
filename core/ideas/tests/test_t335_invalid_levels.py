@@ -4,7 +4,7 @@ from datetime import datetime
 import pytest
 
 from ideas.ideas.level_check import annotate_levels, levels_issue
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas import session_outcomes as so
 
 

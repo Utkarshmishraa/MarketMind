@@ -9,8 +9,8 @@ import pytest
 import yaml
 
 from ideas import aiad_validation, regime_vocab
-from ideas.ideas import direction_arbiter, intraday_regime, params as ideas_params
-from ideas.ideas.backtest_gate import Screen
+from ideas.ideas import direction_arbiter, intraday_regime
+from shared.contracts import ideas_params
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_monitor_links import at, make_idea
 
@@ -31,13 +31,13 @@ def _config(monkeypatch) -> None:
         **real, "intraday_regime": {"max_age_minutes": 15}})
 
 
-def _screen(*ideas) -> Screen:
+def _screen(*ideas) -> dict:
     verdict = {"verdict": "ELIGIBLE", "source": "SIMULATED_TEST_FIXTURE", "code": "SIMULATED_ELIGIBLE_INPUT"}
-    return Screen(True, {e.event_id: dict(verdict) for i in ideas for e in i.events}, {}, set())
+    return {e.event_id: dict(verdict) for i in ideas for e in i.events}
 
 
 def _save(store, *ideas, when: str = "10:06"):
-    return store.save_ideas(list(ideas), screen=_screen(*ideas), detected_at=at(when))
+    return store.save_ideas(list(ideas), verdicts=_screen(*ideas), detected_at=at(when))
 
 
 def _option(n: int, side: str = "PE", status: str = "PENDING", when: str = "10:05"):

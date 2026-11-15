@@ -50,8 +50,9 @@ from backtest import alert_filter_report as rep
 from backtest.core import file_name
 from backtest.core.recorded import KITE, RECORDED_LIVE
 from ideas.ideas.lifecycle import Idea, step_option
-from ideas.ideas.params import load_params
-from ideas.ideas.series import IST, Bar, bars_from_kite
+from shared.contracts.ideas_params import load_params
+from shared.session import IST
+from shared.contracts.bar import Bar, bars_from_kite
 from jobs.store_move import _read_only
 from option_charges import (backtest_costs, costs_for, friction_for, load_costs,
                             trade_net)

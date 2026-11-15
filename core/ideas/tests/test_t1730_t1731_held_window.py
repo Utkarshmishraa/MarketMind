@@ -20,11 +20,11 @@ from fastapi.testclient import TestClient
 from ideas import held_track
 from ideas.api import create_app
 from ideas.ideas.read_views import HELD_PREFIX
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.tests.test_backtest_gate import daily, gate_root, good_cell, idea, live_store  # noqa: F401
-from ideas.tests.test_backtest_gate_enforce import set_mode
+from ideas.tests.test_backtest_gate_advisory import set_mode
 from ideas.tests.test_runtime import make_settings
-from ideas.tests.test_t1357_negative_expectancy_hold import by_key, cells, negative_store, scenario  # noqa: F401
+from ideas.tests.gate_scenarios import save_held, by_key, cells, negative_store, scenario  # noqa: F401
 
 WINDOW = "held card's window passed (age (30 min after new idea))"
 
@@ -42,14 +42,14 @@ def case_file(client, event_id):
 
 def setup(tmp_path, stop=False):
     store = negative_store(tmp_path / "live.sqlite3")
-    return store, by_key(store.save_ideas(scenario(stop=stop)))
+    return store, by_key(save_held(store, scenario(stop=stop)))
 
 
 def test_a_fresh_held_entry_stays_approvable_with_a_reason_inside_the_window(tmp_path, cells, monkeypatch):  # noqa: F811
     from ideas.tests.test_t1775_essential_unavailable import essentials_verified
     essentials_verified(monkeypatch)   # T-1775: this test isolates the held window; the essentials are verified
     at(monkeypatch, 2026, 10, 1, 11, 10)   # NEW_IDEA bar 10:50, window 30 min -> 11:20
-    set_mode(monkeypatch, "enforce_negative", allow_override=True)
+    set_mode(monkeypatch, "advisory")
     _store, created = setup(tmp_path)
     held = created["neg1:NEW_IDEA"]
     with TestClient(create_app(make_settings(tmp_path / "live.sqlite3", insight=False))) as client:
@@ -64,7 +64,7 @@ def test_a_fresh_held_entry_stays_approvable_with_a_reason_inside_the_window(tmp
 
 def test_the_same_held_entry_after_the_window_is_refused_and_stays_held(tmp_path, cells, monkeypatch):  # noqa: F811
     at(monkeypatch, 2026, 10, 1, 11, 21)
-    set_mode(monkeypatch, "enforce_negative", allow_override=True)
+    set_mode(monkeypatch, "advisory")
     store, created = setup(tmp_path)
     held = created["neg1:NEW_IDEA"]
     with TestClient(create_app(make_settings(tmp_path / "live.sqlite3", insight=False))) as client:
@@ -78,7 +78,7 @@ def test_the_same_held_entry_after_the_window_is_refused_and_stays_held(tmp_path
 
 def test_fridays_held_entry_is_refused_on_monday_at_the_open(tmp_path, cells, monkeypatch):  # noqa: F811
     at(monkeypatch, 2026, 10, 5, 9, 16)   # Thu 1 Oct card, next sessions: Fri 2 Oct, Mon 5 Oct
-    set_mode(monkeypatch, "enforce_negative", allow_override=True)
+    set_mode(monkeypatch, "advisory")
     _store, created = setup(tmp_path)
     held = created["neg1:NEW_IDEA"]
     with TestClient(create_app(make_settings(tmp_path / "live.sqlite3", insight=False))) as client:
@@ -89,7 +89,7 @@ def test_fridays_held_entry_is_refused_on_monday_at_the_open(tmp_path, cells, mo
 
 def test_held_exit_notices_are_never_approvable(tmp_path, cells, monkeypatch):  # noqa: F811
     at(monkeypatch, 2026, 10, 1, 11, 31)   # STOP_HIT at 11:30: inside its own end-of-session window
-    set_mode(monkeypatch, "enforce_negative", allow_override=True)
+    set_mode(monkeypatch, "advisory")
     _store, created = setup(tmp_path, stop=True)
     notice = created["neg1:STOP_HIT"]
     assert notice["status"] == "HELD_BACKTEST"
@@ -103,7 +103,7 @@ def test_held_exit_notices_are_never_approvable(tmp_path, cells, monkeypatch):  
 
 def test_out_of_window_held_rows_list_in_the_light_shape(tmp_path, cells, monkeypatch):  # noqa: F811
     at(monkeypatch, 2026, 10, 1, 11, 21)
-    set_mode(monkeypatch, "enforce_negative", allow_override=True)
+    set_mode(monkeypatch, "advisory")
     _store, created = setup(tmp_path)
     held = created["neg1:NEW_IDEA"]
     with TestClient(create_app(make_settings(tmp_path / "live.sqlite3", insight=False))) as client:

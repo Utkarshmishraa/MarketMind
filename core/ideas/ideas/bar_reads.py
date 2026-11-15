@@ -15,7 +15,8 @@ from ideas import clock as clk
 from ideas.candles import KiteHistoryError
 from ideas.ideas import barcache, ports
 from ideas.ideas.pacing import LimiterDeadline
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 
 _log = logging.getLogger(__name__)
 
@@ -94,17 +95,20 @@ class BarReads:
             self.cache.answered(token, interval, start, window, now, HISTORY_SENT.get())
         return self.cache.bars(token, interval, start)
 
-    async def _warm_earlier_sessions(self, tokens: list[int], today: date, deadline: float | None) -> None:
+    async def _warm_earlier_sessions(self, tokens: list[int], today: date, deadline: float | None,
+                                     urgent: bool = False) -> None:
         """The 5-minute bars of the sessions before ``today`` for ``tokens`` that hold none: final bars, one read per
         series per day through the shared limiter, never per pass. The read ends at the previous session's close (asked
         as of today's midnight), so market-data serves it from its stored days. T-3148: an index underlying has no
-        slow-lane series, so its card's trend (EMA 50, 50 bars) stayed no data until mid-afternoon on today's bars alone."""
+        slow-lane series, so its card's trend (EMA 50, 50 bars) stayed no data until mid-afternoon on today's bars alone.
+        T-3466 ``urgent``: the read of a card being saved now (idea_commit._card_reads) asks urgently; a non-urgent read
+        with no deadline waited behind every urgent read of the first hour, past the card's 3 s budget."""
         start = five_minute_start(today)
         need = [t for t in tokens if (t, today) not in self._earlier_read
                 and not any(b.session < today for b in self.cache.bars(t, "5m", start))]
         if need:
             midnight = datetime(today.year, today.month, today.day, tzinfo=IST)
-            done = await self._prefetch([(t, "5m", start) for t in need], midnight, False, deadline)
+            done = await self._prefetch([(t, "5m", start) for t in need], midnight, urgent, deadline)
             self._earlier_read.update((t, today) for t, ok in zip(need, done) if ok)
 
     async def _prefetch(self, requests: list[tuple[int, str, datetime]], now: datetime, urgent: bool,

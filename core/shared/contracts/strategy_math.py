@@ -66,6 +66,7 @@ DEFAULTS: dict[str, Any] = {
     "payoff_curve": {"range_pct": 10.0, "points": 121},
     "stress": {"underlying_moves_pct": [-3.0, -2.0, -1.0, 1.0, 2.0, 3.0], "iv_shift_points": [-5.0, 5.0],
                "gap_pct": [-5.0, 5.0]},
+    "event_risk": {"scenario_gap_pct": 1.5, "min_sample": 4, "history_days": 730, "max_lines": 4},
 }
 
 

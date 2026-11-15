@@ -32,7 +32,7 @@ const calm = () => ({board: calmBoard(), batch: {chain: chainOk}, storage: stora
 describe('T-2445 health summary', () => {
   it('says everything is fine in plain words when every read is fine; nothing is act or watch', () => {
     const s = healthSummary(calm());
-    expect([s.act, s.watch, s.fine, s.tone]).toEqual([0, 0, 11, 'ok']);   // T-2514: + market data, cash read, recorder; T-3409: AI is its own page
+    expect([s.act, s.watch, s.fine, s.tone]).toEqual([0, 0, 12, 'ok']);   // T-2514: + market data, cash read, recorder; T-3202: + machine memory; T-3409: AI is its own page
     expect(s.items.map(x => x.id)).toEqual(HEALTH_ITEMS.filter(id => id !== 'readiness'));
     expect(s.items.every(x => x.urgency === 'info' && !x.todo && !x.action)).toBe(true);
     const all = byId(s.items);
@@ -53,7 +53,7 @@ describe('T-2445 health summary', () => {
     const s = healthSummary(r);
     expect(s.items.map(x => [x.id, x.urgency])).toEqual([
       ['kite', 'act'], ['backups', 'act'], ['ban', 'info'], ['cal', 'info'], ['data', 'info'],
-      ['market', 'info'], ['cash', 'info'], ['jobs', 'info'], ['services', 'info'], ['rec', 'info'], ['incidents', 'info']]);
+      ['market', 'info'], ['cash', 'info'], ['jobs', 'info'], ['services', 'info'], ['rec', 'info'], ['machine', 'info'], ['incidents', 'info']]);
     expect([s.act, s.watch]).toEqual([2, 0]);
     for (const x of s.items.filter(i => i.urgency !== 'info')) {
       expect(x.todo, x.id).toMatch(/\w/);
@@ -130,8 +130,8 @@ describe('T-2445 System tabs', () => {
   // T-3409 (owner 12 Nov 2026: "consolidate the System pages", like Backtest): three pages, not seven tabs; every old
   // address lands on its new page and card; System › AI is the AI page (/ai)
   it('three pages: Health, Kite and accounts, Setup (then Logs and the local Dev board); every old address lands on its new home', () => {
-    expect(pageTabs('/system', '', true).map(t => t.label)).toEqual(['Health', 'Kite and accounts', 'Setup', 'Logs', 'Dev board']);   // T-3414: + Logs
-    expect(pageNameFor('/system', 'view=setup')).toBe('System · Setup');
+    expect(pageTabs('/system', '', true).map(t => t.label)).toEqual(['Health', 'Kite and accounts', 'Settings', 'Logs', 'Dev board']);   // T-3414: + Logs
+    expect(pageNameFor('/system', 'view=setup')).toBe('System · Settings');
     expect(viewOf('setup')).toBe('setup');
     expect(viewOf('kite')).toBe('kite');
     for (const old of ['jobs', 'storage', 'settings', 'strategies', 'nope']) expect(viewOf(old), old).toBe('health');

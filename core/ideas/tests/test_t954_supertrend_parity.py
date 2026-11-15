@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from pathlib import Path
 
 from ideas.candles import Candle
-from ideas.ideas.series import Bar
+from shared.contracts.bar import Bar
 from shared.contracts import indicators as MI
 from ideas.option_charts import chart_projection
 from backtest.tools import user_conditions_study as oracle

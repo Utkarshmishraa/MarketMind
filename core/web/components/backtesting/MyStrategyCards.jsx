@@ -1,5 +1,5 @@
 'use client';
-// T-3144 (owner decision 6 Nov 2026): Backtest > My strategies: one card per live setup, what it is, how it is doing going forward and
+// T-3144 (owner decision 6 Nov 2026): Research > My strategies: one card per live setup, what it is, how it is doing going forward and
 // the research figure beside it. The server counts every figure (GET /api/ideas/backtest/view/my-strategies: the paper ledger after each close, real
 // quotes only); only a signal's move is worked out here, from its own entry and exit. Owner only. Nothing here approves or orders anything.
 // T-3242 (owner 8 Nov 2026): each card's face is a headline, badges and a few numbers (my-strategy-model.js); the sentences
@@ -10,6 +10,7 @@ import {istClock, istDateWeekday} from '@/lib/ist-format';
 import {plainText} from '@/lib/plain-words';
 import {Details} from '@/components/ui/PageHeader';
 import {useDrawer} from '@/components/ui/Drawer';
+import {SwitchButton} from './StrategySwitches';
 import {daySummary, moneyOrWait, myStrategyOrder, strategyFace} from './my-strategy-model';
 import styles from './MyStrategies.module.css';
 import own from './BacktestScreens.module.css';
@@ -62,10 +63,13 @@ export function StrategyDetail({s, line}) {
 }
 
 const factOf = (face, key) => face.facts.find(f => f.key === key)?.value ?? '—';
-export const MY_COLUMNS = Object.freeze(['Setup', 'Grade', 'Alerts', 'Backtest, a trade', 'Backtest trades', 'Live trades', 'Ideas today', 'By market type']);
+// T-3635 (owner 15 Nov 2026): a compact table, first on the page; the switch is its Monitoring column (was a separate list of
+// every setup and rule, with 'From the settings file' under each row); ideas today and the market-type tilt are in the drawer.
+export const MY_COLUMNS = Object.freeze(['Setup', 'Grade', 'Backtest trades', 'A trade after costs', 'Live trades', 'Monitoring']);
 
-/** One row per setup (myStrategyOrder: live alerts on first, then the grade); the name opens its record in the drawer. */
-export function MyStrategiesTable({list, line}) {
+/** One row per setup (myStrategyOrder: live alerts on first, then the grade); the name opens its record in the drawer; the
+ *  Monitoring cell is the setup's switch from `switches` (switch_list by family), or its on / off word when it has none. */
+export function MyStrategiesTable({list, line, switches = {}, onSaved}) {
   const drawer = useDrawer();
   const open = (s, face) => drawer.open({id: `my-strategy:${s.id}`, title: face.headline, size: 'wide',
     state: face.grade ? <span className="ui-chip" data-tone={face.grade.tone}>{face.grade.word}</span> : null, body: <StrategyDetail s={s} line={line} />});
@@ -73,11 +77,14 @@ export function MyStrategiesTable({list, line}) {
     <thead><tr>{MY_COLUMNS.map(c => <th key={c} scope="col">{c}</th>)}</tr></thead>
     <tbody>{list.map(s => {
       const face = strategyFace(s);
+      const sw = switches[s.family];
       const cells = [face.grade ? <span className="ui-chip" data-tone={face.grade.tone}>{face.grade.word}</span> : 'Not graded',
-        s.enabled ? 'On' : 'Off', factOf(face, 'r'), factOf(face, 'n'), factOf(face, 'live'), factOf(face, 'today'), factOf(face, 'market')];
+        factOf(face, 'n'), factOf(face, 'r'), factOf(face, 'live'),
+        sw?.switch ? <SwitchButton row={sw} onSaved={onSaved} /> : (s.enabled ? 'On' : 'Off')];
       return <tr key={s.id} data-testid="my-strategy-row" data-family={s.family} data-on={s.enabled ? 'yes' : 'no'}>
         <th scope="row" data-label={MY_COLUMNS[0]}>
           <button type="button" className={own.open} data-testid="my-strategy-open" aria-haspopup="dialog" onClick={() => open(s, face)}>{face.headline}</button>
+          {sw?.priority ? <> <span className="ui-chip" data-tone="ok" title={sw.priority.evidence} data-testid="switch-priority">{sw.priority.label}</span></> : null}
           {face.warnings.length ? <span className={own.cautions}>{face.warnings.map(w => <span key={w} className="ui-chip" data-tone="act" data-warning="">{w}</span>)}</span> : null}
         </th>
         {cells.map((c, i) => <td key={MY_COLUMNS[i + 1]} data-label={MY_COLUMNS[i + 1]}>{c}</td>)}
@@ -86,22 +93,25 @@ export function MyStrategiesTable({list, line}) {
   </table></div>;
 }
 
-export const MY_HELP = 'Your setups that alert live: graded on the backtest and on their live record; a name opens every figure and sentence.';
+export const MY_HELP = 'Your own setups that alert live, approved by you and not certified. Grade = the backtest evidence; Monitoring = whether '
+  + 'its alerts are watched: off any time, on only after market hours, owner only. A name opens every figure.';
 
-/** The one My strategies card (T-3404: was one card per setup). `q`: the GET /api/ideas/backtest/view/my-strategies read. */
-export function myStrategiesCard(q) {
-  const base = {id: 'my-strategies', title: 'My strategies', w: 3, help: MY_HELP};
+/** The one My strategies card (T-3404: was one card per setup). `q`: the GET /api/ideas/backtest/view/my-strategies read;
+ *  `onSaved` re-reads it after a switch flip. */
+export function myStrategiesCard(q, onSaved) {
+  const base = {id: 'my-strategies', title: 'My strategies', w: 2, help: MY_HELP};
   if (q.isPending) return {...base, urgency: 'watch', body: <p className="ui-state" role="status">Loading…</p>};
   if (q.isError) return {...base, urgency: 'watch', state: 'na', reason: `Could not be read: ${q.error.message}`};
   const data = q.data?.my_strategies;
   if (!data || !Array.isArray(data.strategies)) return {...base, urgency: 'watch', state: 'na', reason: `Could not be read: ${q.data?.parts?.my_strategies?.reason || 'no reason given'}`};
   const list = myStrategyOrder(data.strategies);
+  const switches = Object.fromEntries((q.data?.switch_list || []).filter(r => r.kind === 'strategy').map(r => [r.key, r]));
   const on = list.filter(s => s.enabled).length;
   const edges = list.filter(s => s.enabled && (s.grade === 'PROVEN' || s.grade === 'SMALL EDGE')).length;
   const today = list.reduce((n, s) => n + (typeof s.today === 'number' ? s.today : 0), 0);
   return {...base, urgency: today ? 'watch' : 'info', count: list.length,
     chip: <span className="ui-chip" data-tone={edges ? 'ok' : 'info'} data-testid="my-strategies-chip">{`${on} live · ${edges} with an edge`}</span>,
-    body: list.length ? <MyStrategiesTable list={list} line={data.line} />
+    body: list.length ? <MyStrategiesTable list={list} line={data.line} switches={switches} onSaved={onSaved} />
       : <p className="ui-state" data-testid="my-strategies-none">No setup yet: a setup you approve for live alerts appears here with its backtest and live record.</p>,
     footer: `${today} idea${today === 1 ? '' : 's'} today · research and paper`};
 }

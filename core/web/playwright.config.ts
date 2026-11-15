@@ -12,7 +12,7 @@ import {BASE_URL} from './tests/e2e/support/env';
 // name without a file). The change gate runs it on every web change (scripts/hotfix_plan.py impact: PLAYWRIGHT) and the
 // nightly full suite runs it as a report.
 export const BROWSER_SET: Record<string, string> = {
-  'home-hydration.spec.ts': 'real routing: / redirects to /dashboard and the server render hydrates without a mismatch error',
+  'home-hydration.spec.ts': 'real routing: / redirects to /home and the server render hydrates without a mismatch error',
   'live-23oct-clipped-text.spec.ts': 'layout: words and figures are never clipped at 1366 and 851 px (rendered box sizes)',
   'live-23oct-page-shift.spec.ts': 'scroll: opening and closing drawers never pans the page (animation, focus scroll)',
   'live-23oct-popovers.spec.ts': 'focus and keys: Esc and an outside click close a popover, focus returns, nothing paints over it',

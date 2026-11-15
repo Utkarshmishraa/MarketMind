@@ -255,12 +255,12 @@ def config_versions(config_dir: Path) -> dict[str, str | None]:
     """The version hashes the system already computes; null when a lookup is unavailable."""
     out: dict[str, str | None] = {"risk_config_version": None, "idea_config_version": None, "backtest_gate_config_version": None}
     try:
-        from ideas.ideas import risk_gate
-        out["risk_config_version"] = risk_gate.load_config(config_dir / "risk.yaml")[1]
+        from shared.contracts import risk_rules
+        out["risk_config_version"] = risk_rules.load_config(config_dir / "risk.yaml")[1]
     except Exception:  # noqa: BLE001
         pass
     try:   # T-1669: the version only (no YAML parse of ideas.yaml)
-        from ideas.ideas.params import config_version
+        from shared.contracts.ideas_params import config_version
         out["idea_config_version"] = config_version((config_dir / "ideas.yaml").read_bytes())
     except Exception:  # noqa: BLE001
         pass

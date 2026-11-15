@@ -29,9 +29,9 @@ def test_option_guide_fallback_atm_ties_to_the_higher_strike():
 def test_backtest_modelled_strike_grid_centres_on_the_same_rule():
     model = {**yaml.safe_load((MIA / "config" / "backtest.yaml").read_text(encoding="utf-8"))["engine"]["modelled"],
              "strikes_each_side": 0}
-    contracts = engine.modelled_contracts("AAA", date(2026, 10, 1), 1012.5, 5.0, 100, model)
+    contracts = engine.modelled_contracts("AAA", date(2026, 10, 1), 1012.5, 5.0, model, engine.lot_reader("AAA", date(2026, 10, 1), model, 100))
     assert {c.strike for c in contracts} == {1015.0}      # old: round(202.5) * 5 = 1010
-    contracts = engine.modelled_contracts("NIFTY", date(2026, 10, 1), 24525.0, 50.0, 75, model)
+    contracts = engine.modelled_contracts("NIFTY", date(2026, 10, 1), 24525.0, 50.0, model, engine.lot_reader("NIFTY", date(2026, 10, 1), model, 75))
     assert {c.strike for c in contracts} == {24550.0}
 
 

@@ -10,7 +10,7 @@ from shared.contracts.money import rupee_price
 from ideas.ideas.chase import chase_fact
 from ideas.ideas.lifecycle import Idea
 from ideas.ideas.messages import LATE_DETAIL_KEY, MISSED_DETAIL_KEY
-from ideas.ideas.series import IST
+from shared.session import IST
 
 _log = logging.getLogger(__name__)
 IDEA_ENTRY_EVENTS = {"IDEA", "ACTIVATED", "NEW_IDEA"}

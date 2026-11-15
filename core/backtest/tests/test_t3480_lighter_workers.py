@@ -21,8 +21,8 @@ from backtest.core import data, incremental as inc, load_config
 from backtest.core.data import Cache, CandleMerge, intraday_bars, merge_candles
 from backtest.tools import worker_memory
 from data_quality.validate import split_valid
-from ideas.ideas.options import Contract
-from ideas.ideas.series import bars_from_kite
+from shared.contracts.option_contract import Contract
+from shared.contracts.bar import bars_from_kite
 
 
 def _old_merge(*sources):

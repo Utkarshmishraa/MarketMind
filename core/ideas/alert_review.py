@@ -17,7 +17,7 @@ the ticket that fixes it). A missing input is never CLEAR.
 Inputs (read only): the paper ledger's LIVE rows of the session (ideas/paper_ledger.py; which ideas were
 entered and how they ended), idea_events / idea_notify_log / idea_alert_snapshots of the trading database, the
 successor chain (ideas.ideas.store.successor_id), the archived 1-minute bars of the underlying
-(``<minute dir>/minute/<SYMBOL>.json``, parsed by ideas.ideas.series.bars_from_kite, resampled to 5 minutes by
+(``<minute dir>/minute/<SYMBOL>.json``, parsed by shared.contracts.bar.bars_from_kite, resampled to 5 minutes by
 ideas.bar_source.resample, ATR from shared.contracts.indicators.atr), the session's quote tape
 (ideas.session_outcomes.session_tape) and the Trade Tracker's closed trades
 (ideas.personal_summary_router.fetch_past_day). T-1587: an idea's own trade is its recorded idea-position link
@@ -186,7 +186,7 @@ def session_minute_bars(minute_dir: Path, symbol: str, session: date) -> list | 
     """The archived 1-minute candles of ``symbol`` for ``session`` (ideas.candles.Candle, closed), or None when
     the archive has no bar of that session. Read only; never fetched."""
     from ideas.candles import UTC, Candle
-    from ideas.ideas.series import bars_from_kite
+    from shared.contracts.bar import bars_from_kite
     path = minute_file(minute_dir, symbol)
     try:
         candles = json.loads(path.read_text(encoding="utf-8")).get("candles") or []
@@ -670,6 +670,7 @@ def trade_matches(rows: list[dict], found: dict, session: date, trades: list[dic
     if trades is None:
         return out or None
     from ideas.ideas import personal_match
+    from shared.contracts import nearby_strike
     linked = {m["position_id"] for m in out.values()}
     positions = [{"id": t.get("id"), "tradingsymbol": t.get("tradingsymbol"), "side": t.get("side"),
                   "opened_at": t.get("entry_at"), "entry_price": t.get("entry_price")} for t in trades
@@ -688,8 +689,10 @@ def trade_matches(rows: list[dict], found: dict, session: date, trades: list[dic
                       "events": [e for e in events if e["type"] in personal_match.ALERT_EVENTS
                                  and found["notify"].get(e["event_id"])]})
     by_id = {str(p["id"]): p for p in positions}
-    for idea_id, result in personal_match.match(shown, positions, session).items():
-        if result["state"] == "MATCHED":
+    for idea_id, result in personal_match.match(shown, positions, session, nearby_strike.load_rule()).items():
+        if result["state"] == "MATCHED" and result.get("nearby_label"):   # T-3460: another strike's premium
+            result = {**result, "entry_price": None}
+        elif result["state"] == "MATCHED":
             result = {**result, "entry_price": (by_id.get(str(result["position_id"])) or {}).get("entry_price")}
         out[idea_id] = result
     return out

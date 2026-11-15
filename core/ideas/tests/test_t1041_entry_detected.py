@@ -6,7 +6,7 @@ from datetime import date, datetime, time
 
 from ideas.alerts import service
 from ideas.alerts.feed import service_only
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.ideas.store import IdeaStore
 
 DAY = date(2026, 10, 5)

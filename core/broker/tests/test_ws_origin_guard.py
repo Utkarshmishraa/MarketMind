@@ -18,13 +18,12 @@ from src.controllers import news_controller  # noqa: E402
 @pytest.fixture
 def client(monkeypatch):
     # SIMULATED data only: no broker or scan access.
-    monkeypatch.setattr(news_controller, "get_ticker_scan_status", lambda: {"state": "SIMULATED"})
     monkeypatch.setattr(news_controller, "get_holdings_readonly", lambda _p: ([{"symbol": "SIMULATED"}], "snapshot", False))
     monkeypatch.setattr(news_controller, "get_live_prices", lambda _s=None: {"source": "none", "prices": []})
     return TestClient(create_app())
 
 
-@pytest.mark.parametrize("path", ["/ws/portfolio", "/ws/scan-status"])
+@pytest.mark.parametrize("path", ["/ws/portfolio"])
 @pytest.mark.parametrize("origin", ["https://evil.example", "null", "http://localhost:3000.evil.example"])
 def test_foreign_origin_is_refused_with_1008(client, path, origin):
     with pytest.raises(WebSocketDisconnect) as exc:
@@ -33,7 +32,7 @@ def test_foreign_origin_is_refused_with_1008(client, path, origin):
     assert exc.value.code == 1008
 
 
-@pytest.mark.parametrize("path,kind", [("/ws/portfolio", "state"), ("/ws/scan-status", "status")])
+@pytest.mark.parametrize("path,kind", [("/ws/portfolio", "state")])
 @pytest.mark.parametrize("headers", [{"Origin": "http://localhost:3000"}, {"Origin": "http://127.0.0.1:3000"}, {}])
 def test_own_ui_and_non_browser_clients_connect(client, path, kind, headers):
     with client.websocket_connect(path, headers=headers) as ws:

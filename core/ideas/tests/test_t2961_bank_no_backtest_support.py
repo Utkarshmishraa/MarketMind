@@ -10,8 +10,8 @@ from datetime import datetime
 import pytest
 
 from ideas.ideas import card_readiness, desk_action
-from ideas.ideas.params import load_params
-from ideas.ideas.series import IST
+from shared.contracts.ideas_params import load_params
+from shared.session import IST
 
 LINE = "No backtest support since BANKNIFTY weekly options ended (Nov 2024, NSE/FAOP/64506)"
 NOW = datetime(2026, 11, 5, 10, 30, tzinfo=IST)

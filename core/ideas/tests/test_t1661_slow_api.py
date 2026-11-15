@@ -27,7 +27,7 @@ def _at(minutes_ago: float) -> str:
 
 def _view(i: int, settled_ms: float) -> dict:
     return {"event_id": f"v{i}", "service": "CLIENT", "event": "page_timing", "timestamp": _at(1 + i),
-            "data": {"page": "/market-insight", "view": "load", "settled": True, "settled_ms": settled_ms, "reads_total": 2,
+            "data": {"page": "/option-chain", "view": "load", "settled": True, "settled_ms": settled_ms, "reads_total": 2,
                      "reads": [{"path": "/api/market-insight/atm-signals", "duration_ms": 1500, "size_bytes": 900, "count": 1}]}}
 
 
@@ -51,14 +51,14 @@ def test_slow_answers_pages_reads_and_service_routes_worst_first(tmp_path, monke
     body = client.get("/api/ideas/operations/slow").json()
     assert body["schema"] == "mm.operations_slow.v1" and body["enabled"] is True
     kinds = {(i["kind"], i["id"]) for i in body["items"]}
-    assert kinds == {("page", "/market-insight"), ("read", "/api/market-insight/atm-signals"),
+    assert kinds == {("page", "/option-chain"), ("read", "/api/market-insight/atm-signals"),
                      ("api", "INSIGHT_DATA /api/market/quotes")}
     # worst first by p95 / budget: the read 3.0x, the route 2.4x, the page 2.17x (6.5 s against 3 s)
     assert body["incidents"] == 3 and [i["kind"] for i in body["items"]] == ["read", "api", "page"]
-    assert body["items"][2]["text"].startswith("Options takes 6.5 s to finish (budget 3.0 s); slowest read: ATM signals 1.5 s")
+    assert body["items"][2]["text"].startswith("Option chain takes 6.5 s to finish (budget 3.0 s); slowest read: ATM signals 1.5 s")
     # the fields the live probe's auto-tickets read (deploy/docker/perf_capture.py slow_rows)
     assert [(i["kind"], i["name"], i["over_s"] >= 900) for i in body["items"]] == [
-        ("read", "atm-signals", True), ("api", "market-data /api/market/quotes", True), ("page", "/market-insight", True)]
+        ("read", "atm-signals", True), ("api", "market-data /api/market/quotes", True), ("page", "/option-chain", True)]
     assert all(i["budget_ms"] and i["p95_ms"] == i["ms"] for i in body["items"])
     api = next(i for i in body["items"] if i["kind"] == "api")
     assert api["recent"]["requests"] == 25 and api["callers"]["service"]["p95_ms"] == 1200

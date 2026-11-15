@@ -225,8 +225,8 @@ def analyse(by_session: Mapping[str, list[dict]], top_n: int) -> dict:
 
 # ── reading the day candles, one worker per name ─────────────────────────────────────────────────────────────────────
 def load_bars(folder: Path) -> list:
-    from ideas.clock import IST
-    from ideas.ideas.series import Bar
+    from shared.session import IST
+    from shared.contracts.bar import Bar
     rows = []
     for part in sorted(folder.glob("*.json.gz")):
         with gzip.open(part, "rt", encoding="utf-8") as handle:
@@ -258,7 +258,7 @@ def pick_row(pick: Mapping, bars: list, i: int, fee: float) -> dict:
 def name_rows(job: tuple) -> list[dict]:
     """Every session's pick of one name (development sessions only; nothing after the last outcome bar is read)."""
     from ideas.ideas.equity import daily_contexts
-    from ideas.ideas.params import load_params
+    from shared.contracts.ideas_params import load_params
     from ideas import tomorrow_watchlist as tw
     from option_charges import load_costs
     key, folder, wanted, nifty_change, next_of, last_allowed = job

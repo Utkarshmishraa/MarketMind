@@ -3,6 +3,7 @@ no expectancy figure, so enforce_negative holds nothing). The share is reported 
 and at startup; before T-1358 nothing said so."""
 from __future__ import annotations
 
+from backtest.core import live_verdict
 import json
 import logging
 from datetime import date, datetime, timezone
@@ -22,7 +23,7 @@ CURRENT = {"state": "CURRENT", "version": "new222", "built_for": "new222"}
 def mismatch_verdict() -> dict:
     """A real gate verdict for a cache built for another version (the 22 Oct case)."""
     gate = {"mode": "enforce_negative", "applies_to": ["EQUITY"], "layers": {"EQUITY": "EQUITY|day"}}
-    return backtest_gate.evaluate(
+    return live_verdict.evaluate(
         {"kind": "EQUITY", "symbol": "SAIL", "side": "BUY", "family": "STAGED_BREAKOUT"},
         {"event_id": "e1", "type": "IDEA"}, {"session": SESSION.isoformat()},
         {"status": "OK", "run": {"config_version": "old111", "run_id": "r1"}, "live_config_version": "new222"},
@@ -45,11 +46,9 @@ def store_with(tmp_path, rows: list[tuple[str, str, dict | None]]) -> IdeaStore:
     return store
 
 
-def test_a_version_mismatch_verdict_has_no_figure_so_enforce_negative_holds_it():
+def test_a_version_mismatch_verdict_has_no_figure_and_says_it_is_a_data_fault():
     verdict = mismatch_verdict()
     assert watch.is_blind(verdict) and verdict.get("expectancy") is None
-    # T-2077 (owner 26 Oct 2026): the gap this ticket reported (released with no figure) is closed: it is held
-    assert backtest_gate._holds_entry(verdict, "enforce_negative") is True
     assert verdict["evidence_state"] == backtest_gate.DATA_FAULT
     assert not watch.is_blind(figured_verdict(-211.0))
 
@@ -57,8 +56,7 @@ def test_a_version_mismatch_verdict_has_no_figure_so_enforce_negative_holds_it()
 def test_todays_share_counts_only_todays_ist_verdicts_and_skips_not_applicable(tmp_path):
     store = store_with(tmp_path, [
         ("2026-10-22T10:05:00+05:30", "IDEA", mismatch_verdict()),
-        ("2026-10-22T10:06:00+05:30", "IDEA", {**mismatch_verdict(), "routing": "HELD_BACKTEST",
-                                               "older_version": {"expectancy": -211.0}}),   # held on the older figure
+        ("2026-10-22T10:06:00+05:30", "IDEA", {**mismatch_verdict(), "older_version": {"expectancy": -211.0}}),
         ("2026-10-21T19:00:00+00:00", "ACTIVATED", mismatch_verdict()),     # 00:30 IST on the 22nd: today
         ("2026-10-22T11:00:00+05:30", "IDEA", figured_verdict(-211.0)),
         ("2026-10-22T11:10:00+05:30", "IDEA", {"verdict": "N/A", "code": "N/A"}),
@@ -66,14 +64,14 @@ def test_todays_share_counts_only_todays_ist_verdicts_and_skips_not_applicable(t
         ("2026-10-21T14:00:00+05:30", "IDEA", mismatch_verdict()),          # yesterday
     ])
     counts = watch.todays_share(watch.todays_verdicts(store.connect, SESSION))
-    assert counts == {"checked": 4, "blind": 3, "with_figure": 1, "held_on_older": 1, "blind_share": 0.75}
+    assert counts == {"checked": 4, "blind": 3, "with_figure": 1, "blind_share": 0.75}
 
 
-def test_stale_version_is_blind_and_says_how_many_the_older_figure_held():
-    counts = {"checked": 222, "blind": 119, "with_figure": 103, "held_on_older": 40, "blind_share": 0.536}
-    out = watch.assess(session=SESSION, version=STALE, counts=counts, mode="enforce_negative", observed_at=NOW)
+def test_stale_version_is_blind_and_says_how_many_had_no_figure():
+    counts = {"checked": 222, "blind": 119, "with_figure": 103, "blind_share": 0.536}
+    out = watch.assess(session=SESSION, version=STALE, counts=counts, mode="advisory", observed_at=NOW)
     assert out["state"] == watch.BLIND
-    assert "119 of 222" in out["message"] and "54%" in out["message"] and "40 of them were held on the older" in out["message"]
+    assert "119 of 222" in out["message"] and "54%" in out["message"] and "no backtest figure" in out["message"]
     assert "old111" in out["message"] and "new222" in out["message"]
     alert = watch.alert(out)
     assert alert["kind"] == "BACKTEST_VERSION_MISMATCH" and alert["severity"] == "WARNING"

@@ -67,7 +67,8 @@ describe('row words', () => {
   });
   it('the opened row: plain facts, every data field, the traceback apart', () => {
     const {facts, fields, traceback} = rowFacts(ERROR);
-    expect(facts).toEqual([['Service', 'Ideas'], ['From', 'ideas service'], ['Level', 'Error'], ['Code area', 'ideas.desk']]);
+    expect(facts).toEqual([['Service', 'Ideas'], ['From', 'ideas service'], ['Level', 'Error'], ['Code area', 'ideas.desk'],
+      ['As logged', 'desk_build_failed reason=timeout']]);   // T-3640: the raw text on expand
     expect(fields).toEqual([['error type', 'TimeoutError']]);
     expect(traceback).toContain('TimeoutError');
   });

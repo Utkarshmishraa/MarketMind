@@ -114,7 +114,7 @@ def _get(block, path):
     return block
 
 
-# every field the Desk list reads from a held card (desk-rows.js ideaRow / backtestHoldLine / premiumFacts / chaseOf,
+# every field the Ideas list reads from a held card (desk-rows.js ideaRow / backtestHoldLine / premiumFacts / chaseOf,
 # desk-model.js rowView / plainOf answers / levelsOfItem / lotOf, desk-view.js basis line); a new list reader of a
 # field not named here must add it (and keep it out of DESK_HELD_LIST_CUT)
 LIST_READS = ("event_id", "status", "category", "event_at", "received_at", "title", "symbol", "segment", "test", "source",

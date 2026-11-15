@@ -29,13 +29,18 @@ ROUTES = {
     "/v1/news/items/{item_id}": "news/read",
     "/v1/news/items/{key}/briefing": "news/read",   # T-3109: a story's briefing for the News drawer
     "/v1/news/briefings/watch": "knowledge/intake",   # T-3109: the symbols whose stories are briefed ahead, the run grant
+    "/v1/news/releases": "news/read",   # T-3611: actual release times for market_events release_actuals
+    "/v1/news/events/{event_id}": "news/read",   # T-3611 step 8: one event view (the News page, the quick view)
+    "/v1/news/exposure": "news/read",   # T-3611 step 8: one instrument's exposure links (the quick view)
+    "/v1/news/context": "news/read",   # T-3611 step 5: an alert's news context at its sent time (ideas/alerts/news_context.py)
+    "/v1/news/known_before": "news/read",   # T-3611 step 7: the event studies' known-before snapshots (backtest/event_studies.py)
     "/v1/news/symbols": "news/read",   # T-2778: the Desk's advisory "stock in play" counts (ideas/news_in_play.py)
     "/v1/model/warm": "model/warm",
     "/v1/ask": "market/answer_question",   # T-2450 Ask MarketMind: the Desk answer capability, checked per sentence
     "/v1/ask/stream": "market/answer_question",   # T-2458: the same answer streamed sentence by sentence
     # owner 7 Nov 2026: the pullback read (trades/pullback_read.py) and its after-close score (jobs/pullback_outcomes.py)
     "/v1/pullback/reads": "market/pullback_read", "/v1/pullback/due": "market/pullback_read",
-    "/v1/pullback/outcomes": "market/pullback_read",
+    "/v1/pullback/outcomes": "market/pullback_read", "/v1/pullback/eval": "market/pullback_read",
     "/v1/knowledge/metrics": None, "/v1/operations/jobs": None, "/v1/operations/summary": None, "/v1/model": None,
     "/v1/health": None, "/v1/intelligence/status": None, "/v1/intelligence/jobs/{job_id}": None,
     "/v1/intelligence/analyze": "BODY",   # the capability is the body's domain/task (INTELLIGENCE below)

@@ -35,7 +35,7 @@ from shared.observability.ops_minutes import counts_as_server_error, minute_stat
 from shared.observability.percentile import nearest_rank
 from shared.observability.redact import redact_text
 
-from ideas.ideas import params
+from shared.contracts import ideas_params as params
 
 _log = logging.getLogger("ideas.ops_board")
 
@@ -403,6 +403,16 @@ def jobs_view(rows: list[dict], now: datetime, hold: tuple | None, trading_day: 
             "done": len(done), "total": total, "failed": len(failed)}
 
 
+def jobs_message(jobs: dict[str, Any], failures_24h: int | None) -> str | None:
+    """T-3468 (live 13 Nov: header 'A job failed' beside '51 of 51 jobs done'): a failed run in the last 24 h makes the
+    card WARN even when every job's latest run succeeded, so the card's words say that run too (one source for the
+    state and its words)."""
+    message = jobs.get("message")
+    if failures_24h and jobs.get("state") != "FAILED":
+        return f"{failures_24h} failed job run(s) in the last 24 h; {message}"
+    return message
+
+
 def jobs_state(now: datetime) -> dict[str, Any]:
     """The jobs card's state from the deployed batch config and state file, read-only (never moves the file)."""
     try:
@@ -501,7 +511,8 @@ def build_card(card: str, label: str, service: str, probe_name: str | None, *, s
         "restarts_24h": restarts_24h,
         "stack_restarts_24h": stack_restarts_24h,   # deploys / Docker restarts of the whole stack, not this service's
         "batch_failures_24h": probe.get("batch_failures_24h") if card == "jobs" else None,
-        **({"message": jobs.get("message"), "jobs_state": jobs.get("state")} if card == "jobs" and jobs else {}),
+        **({"message": jobs_message(jobs, probe.get("batch_failures_24h")), "jobs_state": jobs.get("state")}
+           if card == "jobs" and jobs else {}),
         # Hourly mean latency, oldest first; null = no request that hour. sparkline_detail has the counts too.
         "sparkline": ([p["mean_ms"] for p in hist["sparklines"][service]] if service in hist.get("sparklines", {})
                       else [None] * SPARKLINE_HOURS),
@@ -728,6 +739,7 @@ class OpsBoard:
         self.ttl = ttl if ttl is not None else CACHE_SECONDS
         self._monotonic, self._now = monotonic, now
         self._history: tuple[float, dict] | None = None
+        self._recorder_failures: dict[str, int] = {}   # T-3478: error name -> failed reads in the current outage
         self.computations = 0
         # T-1678 (live 24 Oct: board 0.36-2 s; the System page polls every 15 s, past the 10 s cache, so every poll
         # waited for a full recompute): the board is a _Timed read like the AI sections. Only the very first read
@@ -824,13 +836,25 @@ class OpsBoard:
             return None, type(exc).__name__
 
     async def _read_recorder(self) -> tuple[dict | None, str | None]:
+        """T-3478 (live 13-14 Nov: 'Ops board recorder failed: ConnectTimeout' 8-15 times an hour, 00:00-08:00 IST): one
+        warning when the broker's session checks stop answering, then the failed reads are counted, and one line
+        with the count when they answer again (the T-3600 / T-3438 pattern). Every unread state still reaches the
+        board with its reason."""
         if self.recorder is None:
             return None, "not wired"
         try:
-            return await self.recorder(), None
+            body = await self.recorder()
         except Exception as exc:  # noqa: BLE001 - an unread recorder state is a watch item with its reason
-            _log.warning("ops_board_recorder_failed error=%s", type(exc).__name__)
-            return None, type(exc).__name__
+            name = type(exc).__name__
+            if not self._recorder_failures:
+                _log.warning("ops_board_recorder_failed error=%s", name)
+            self._recorder_failures[name] = self._recorder_failures.get(name, 0) + 1
+            return None, name
+        if self._recorder_failures:
+            _log.info("ops_board_recorder_recovered failed_reads=%s error=%s", sum(self._recorder_failures.values()),
+                      ",".join(sorted(self._recorder_failures)))
+            self._recorder_failures.clear()
+        return body, None
 
     @staticmethod
     def _call(name: str, fn: Callable[..., Any] | None, *args: Any) -> tuple[Any, str | None]:
@@ -890,7 +914,7 @@ class OpsBoard:
         ai_section = {k: v for k, v in ai.items() if k != "summary"}
         if ai.get("state") == OK:
             ai_section.update({k: ai["summary"].get(k) for k in ("runtime", "queue", "requests", "latency", "errors",
-                                                                 "usefulness", "knowledge", "retrieval", "jobs")})
+                                                                 "usefulness", "knowledge", "retrieval", "pullback", "jobs")})
         return {
             "schema": SCHEMA, "computed_at": _iso(now), "read_only": True,
             "header": {

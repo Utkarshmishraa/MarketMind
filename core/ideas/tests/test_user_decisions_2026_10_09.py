@@ -10,9 +10,9 @@ from datetime import date, datetime, time, timedelta
 from ideas import alert_budget as ab
 from ideas.ideas import monitor
 from ideas.ideas.lifecycle import open_idea
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from ideas.ideas.policy import apply_notification_budget
-from ideas.ideas.series import IST
+from shared.session import IST
 
 PARAMS = load_params()
 DAY = date(2026, 10, 5)

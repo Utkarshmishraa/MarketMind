@@ -15,7 +15,7 @@ import socket
 import threading
 from datetime import UTC, datetime
 
-from aiad.news import collector, sources, store, universe
+from aiad.news import collector, health, history, official, releases, sources, store, universe
 
 _run_lock = threading.Lock()
 _rotation = collector.Rotation(active=int(os.environ.get("AIAD_NEWS_ACTIVE_SOURCES", "24") or 24))
@@ -78,19 +78,24 @@ def run_once(*, fetch: collector.Fetch | None = None, now: datetime | None = Non
                 return {"status": "BUSY", "reason": "another AI process holds the news writer lease"}
             try:
                 names = universe.refresh(now)   # T-2775: the tagger's stock names, at most once a day; never raises
-                batch = _rotation.select(sources.build_sources())
+                # T-3609: the official feeds (aiad.news.official) join every batch they are due in (their cadence)
+                batch = _rotation.select(sources.build_sources()) + official.due(health.last_fetches(conn), now)
                 got = collector.collect(batch, **({"fetch": fetch} if fetch else {}),
                                         workers=int(os.environ.get("AIAD_NEWS_FETCH_WORKERS", "6") or 6),
                                         timeout=int(os.environ.get("AIAD_NEWS_SOURCE_TIMEOUT_SECONDS", "4") or 4))
                 stories = [(collector.build_story(c), collector.member_keys(c)) for c in got["clusters"] if c]
                 new_keys = store.upsert(conn, stories, now)
+                health.record(conn, got["stats"], now)
+                kept = history.record(conn, got.get("reports", []), now)   # T-3609: every report as first seen
+                kept["releases"] = releases.record(conn, got.get("reports", []), now)   # T-3611: actual release times
                 indexed, index_error = _index_into_knowledge(conn)
                 ok = sum(1 for s in got["stats"] if s["ok"])
                 errors = got["errors"] + ([{"source": "knowledge", "error": index_error}] if index_error else [])
                 result = {"status": "OK" if ok and not got["errors"] else "DEGRADED" if ok else "ERROR",
                           "source_ok": ok, "source_total": len(got["stats"]), "raw": got["raw_count"],
                           "stored": len(stories), "new": len(new_keys), "indexed": indexed, "errors": errors,
-                          "universe": names, "dropped": got.get("dropped", {})}   # T-3220: by the sanitiser, by reason
+                          "universe": names, "dropped": got.get("dropped", {}),   # T-3220: by the sanitiser, by reason
+                          "history": kept}
                 # A partly failed batch still counts as fresh data: OK in the run table means "stories arrived".
                 store.record_run(conn, now, {**result, "status": "OK" if ok else "ERROR"})
                 retention = store.prune(conn, now)   # T-1067: counted, never silent

@@ -10,7 +10,8 @@ from datetime import datetime
 import market_rates
 import shared.session
 from shared.contracts.option_facts import bs_price, implied_vol
-from ideas.ideas.options import OPTION_TICK_FALLBACK, Contract, round_premium
+from ideas.ideas.options import OPTION_TICK_FALLBACK, round_premium
+from shared.contracts.option_contract import Contract
 
 LEVEL_INPUTS_VERSION = 2   # 2 = targets may be R multiples of the premium risk (option_levels.targets_r)
 

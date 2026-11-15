@@ -18,7 +18,7 @@ beforeAll(async () => {
   globalThis.removeEventListener = bus.removeEventListener.bind(bus);
   globalThis.dispatchEvent = bus.dispatchEvent.bind(bus);
   installMiniDom();
-  globalThis.location = {search: '', pathname: '/orchestrator', origin: 'http://localhost', href: 'http://localhost/orchestrator'};
+  globalThis.location = {search: '', pathname: '/ideas', origin: 'http://localhost', href: 'http://localhost/orchestrator'};
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   globalThis.fetch = vi.fn(async (url) => { calls.push(String(url)); return new Response(JSON.stringify({detail: RAW}), {status: 503, headers: {'content-type': 'application/json'}}); });
   ({createRoot} = await import('react-dom/client'));
@@ -72,6 +72,6 @@ describe('T-2558 the shared failed-read face', () => {
 describe('T-2558 / T-3266 the Desk view read', () => {
   it('a failed Desk read says so in plain words with Retry, which re-reads that one read only', async () => {
     const {default: DeskView} = await import('../components/desk/DeskView');
-    await failedCard(<DeskView />, 'the Desk', '/api/ideas/desk/view');
+    await failedCard(<DeskView />, 'Ideas', '/api/ideas/desk/view');
   });
 });

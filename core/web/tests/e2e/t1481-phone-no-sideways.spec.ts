@@ -9,7 +9,7 @@ import LAYOUT from '../../lib/ui-layout.js';
 // on a phone must never pan sideways to read a page: the document and every box in the page fit the viewport, and the
 // only thing that may scroll sideways is a data
 // table's own scroll box (T-1081; T-2173: the KPI strip wraps into rows). SIMULATED data, fixed clock, at the phone and laptop sizes.
-const MINE = ['Dashboard', 'Trades › Today', 'Trades › History', 'Holdings', 'News › India', 'News › World'];
+const MINE = ['Dashboard', 'Trades › Open', 'Trades › History', 'Holdings', 'News › India', 'News › World'];
 const VIEWS = PAGES.filter(p => MINE.includes(p.name));
 
 type Problem = string;

@@ -152,7 +152,7 @@ const byTaskRows = (rows: unknown[], value: (r: Rec) => string, tone?: (r: Rec) 
 const TASK_WORDS: Record<string, string> = {
   'market-explain-decision': 'Explaining an idea', 'knowledge-publish': 'Publishing knowledge', 'text-generation': 'Writing text',
   'news-summary': 'News summaries', 'market-debrief': 'Day debrief',
-  'market/answer_question': 'Desk answers and explanations', 'market/explain_decision': 'Explaining a decision',
+  'market/answer_question': 'Idea answers and explanations', 'market/explain_decision': 'Explaining a decision',
   'text/generate': 'Writing text', 'knowledge/intake': 'Reading ideas evidence into the library',
   'knowledge/publish': 'Publishing knowledge', 'knowledge/search': 'Library searches', 'knowledge/purge': 'Library clean-up',
 };
@@ -223,6 +223,34 @@ export function pastCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
   return {id: 'past', title: 'Past 24 h and 7 days', rows, footer: 'History, not the state now'};
 }
 
+/** T-3623: the pullback read's record, read by read: the AI's own call and the verdict (numeric model or base rate), each
+ * against saying 'fails' every time on the same reads, and how many AI answers stated a figure or fact not in the evidence. */
+export function pullbackCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
+  const p = rec(ai?.pullback);
+  const byProvider = rec(p.versus_fails), g = rec(p.grounding);
+  const totals = Object.values(byProvider).map(rec).reduce<{n: number; right: number; fails: number}>((t, r) => ({n: t.n + (num(r.n) ?? 0), right: t.right + (num(r.right) ?? 0),
+    fails: t.fails + (num(r.fails_right) ?? 0)}), {n: 0, right: 0, fails: 0});
+  const rate = num(g.rate);
+  const rows: Row[] = [
+    {label: 'AI right', value: totals.n ? `${totals.right} of ${totals.n} · "fails" every time ${totals.fails} of ${totals.n}` : 'No record yet',
+      tone: totals.n && totals.right < totals.fails ? 'act' : undefined, sentence: str(p.record_line) || undefined},
+    {label: 'Verdict', value: str(p.verdict_record_line) || 'No record yet'},
+    {label: 'Hallucinations', value: num(g.answers) ? `${fmtCount(g.hallucinations) ?? 0} of ${fmtCount(g.answers)}${rate === null ? '' : ` · ${(rate * 100).toFixed(1)} %`}` : 'No AI answer yet',
+      tone: rate !== null && rate > 0 ? 'act' : undefined, sentence: str(p.hallucination_line) || undefined},
+    ...(Array.isArray(p.prompts) ? p.prompts : []).map(rec).map((v): Row => {
+      const n = num(v.called) ?? 0, h = num(v.hallucination_rate), b = num(v.brier), bb = num(v.brier_base_rate);
+      return {label: `Prompt ${str(v.version)}${v.in_use ? ' (in use)' : ''}`,
+        value: n ? `test set: right ${num(v.right) ?? 0} of ${n} · "fails" every time ${num(v.fails_right) ?? 0} of ${n}` : 'test set: no call made',
+        tone: v.no_worse_than_base_rate === false ? 'act' : undefined,
+        sentence: [b === null ? null : `Brier ${b.toFixed(3)}${bb === null ? '' : ` against ${bb.toFixed(3)} for the base rate`}`,
+          h === null ? null : `hallucinations ${(h * 100).toFixed(1)} %`,
+          num(v.p50_seconds) === null ? null : `p50 ${num(v.p50_seconds)} s, p90 ${num(v.p90_seconds)} s`,
+          str(v.why) || null].filter(Boolean).join(' · ') || undefined};
+    }),
+  ];
+  return {id: 'pullback', title: 'Pullback read record', rows, footer: 'Verdict by numbers; AI explains'};
+}
+
 /** T-3578: what is true now: the runtime on or off, the model loaded, each GPU, and when this was last checked. */
 function nowCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
   const runtime = rec(ai?.runtime), state = str(runtime.state);
@@ -255,13 +283,13 @@ export function libraryCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
   ]};
 }
 
-/** T-2143: how often Desk answers used the library (7 days) and the newest answers' sources (title, date). */
+/** T-2143: how often Idea answers used the library (7 days) and the newest answers' sources (title, date). */
 export function sourcesCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
   const r = rec(ai?.retrieval);
   if (!Object.keys(r).length) return {id: 'sources', title: 'Answers and their sources', state: 'na', reason: 'the AI service sent no retrieval summary'};
   const latest = list(r.latest).map(rec);
-  const rows: Row[] = [{label: `Desk answers, ${num(r.window_days) ?? 7} days`, value: `${fmtCount(r.answers) ?? 0} · ${fmtCount(r.with_sources) ?? 0} with sources`,
-    sentence: `Desk answers in ${num(r.window_days) ?? 7} days: ${fmtCount(r.answers) ?? 0}, of which ${fmtCount(r.with_sources) ?? 0} used the library.`}];
+  const rows: Row[] = [{label: `Idea answers, ${num(r.window_days) ?? 7} days`, value: `${fmtCount(r.answers) ?? 0} · ${fmtCount(r.with_sources) ?? 0} with sources`,
+    sentence: `Idea answers in ${num(r.window_days) ?? 7} days: ${fmtCount(r.answers) ?? 0}, of which ${fmtCount(r.with_sources) ?? 0} used the library.`}];
   for (const a of latest) {
     for (const s of list(a.sources).map(rec)) {
       const title = str(s.title) || 'Untitled document';
@@ -303,7 +331,7 @@ export function systemAiCards(ai: OpsBoardAi | undefined | null, model: ModelChe
     pastCard(ai),
     {id: 'tasks', title: 'What it did, by task', rows: taskRows(ai),
       footer: `Last ${num(rec(ai?.requests).window_days) ?? 7} days · AI's own record`},
-    libraryCard(ai), readCard(ai), sourcesCard(ai),
+    libraryCard(ai), readCard(ai), sourcesCard(ai), pullbackCard(ai),
     {id: 'checked', title: 'Checked answers by task', rows: byTaskRows(list(validation.by_task), (r) => (num(r.pass_rate) === null ? '—' : `${percentOf(r.pass_rate)} pass`),
       (r) => (num(r.pass_rate) !== null && (r.pass_rate as number) < 0.5 ? 'crit' : undefined)), footer: 'Pass: every number matches its evidence'},
     // T-2868: the cadence beside the job's name (a face row stays a few words); the full line is the row's sentence
@@ -321,11 +349,11 @@ export function systemAiCards(ai: OpsBoardAi | undefined | null, model: ModelChe
 /** Plain words for AIAD's knowledge source types. AIAD sends `sourceTypes: [{sourceType, count}]`
  * (ai/knowledge/store.py); the card read `type` / `name`, so live it showed 14,343 and 4,521 with no label (23 Oct). */
 const SOURCE_TYPE_WORDS: Record<string, string> = {
-  news: 'News', market_event: 'Market events', orchestrator_evidence: 'Desk evidence', evidence: 'Desk evidence',
+  news: 'News', market_event: 'Market events', orchestrator_evidence: 'Idea evidence', evidence: 'Idea evidence',
   research: 'Research notes', report: 'Reports', daily_report: 'Daily reports', document: 'Documents', note: 'Notes',
   // T-2143: what the live library holds (29 Oct: market_news, news, orchestrator_decision, orchestrator_review).
   // T-2493: AIAD now writes and reads one 'news' name; documents stored earlier as market_news are the same news: one label
-  market_news: 'News', orchestrator_decision: 'Desk decisions', orchestrator_review: 'Idea reviews',
+  market_news: 'News', orchestrator_decision: 'Idea decisions', orchestrator_review: 'Idea reviews',
   orchestrator_daily_report: 'Session reports',
 };
 export function sourceTypeLabel(value: unknown): string {

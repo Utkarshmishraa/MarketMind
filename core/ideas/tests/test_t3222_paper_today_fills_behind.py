@@ -13,7 +13,7 @@ from ideas import clock as clk
 from ideas import session_outcomes
 from ideas.ideas import paper_today
 from ideas.ideas.router import paper_today_view as view
-from ideas.ideas.series import IST
+from shared.session import IST
 
 SESSION = "2026-11-06"
 NOW = datetime(2026, 11, 6, 13, 0, tzinfo=IST)

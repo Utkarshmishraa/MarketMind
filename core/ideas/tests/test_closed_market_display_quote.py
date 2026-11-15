@@ -19,7 +19,7 @@ import pytest
 
 from ideas.ideas import liquidity
 from ideas.ideas.read_views import FULL_STATUSES
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.inbox import HELD_BACKTEST
 from quote_tape import DESK_TAPE_FILE, TAPE_FILE, QuoteTape
 

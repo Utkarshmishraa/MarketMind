@@ -5,7 +5,7 @@
 // AI section. The server decides every state, including DEGRADING and UNAVAILABLE; pages only show them. A body with
 // another schema is an error, so the page says "board unavailable", never green.
 import {useQuery} from '@tanstack/react-query';
-import {orchestratorBaseUrl} from '@/lib/backend-transport';
+import {ideasBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
 import {OPS_BOARD_SCHEMA} from '@/lib/shell-health';
 import {POLL_DEFAULTS, QUERY_KEYS} from './query-core';
@@ -70,7 +70,8 @@ export interface OpsBoardAi {
   errors?: Record<string, unknown> | null;
   usefulness?: Record<string, unknown> | null;
   knowledge?: Record<string, unknown> | null;
-  retrieval?: Record<string, unknown> | null;   // T-2143: Desk answers that used the knowledge library (AIAD retrieval_view)
+  retrieval?: Record<string, unknown> | null;   // T-2143: Idea answers that used the knowledge library (AIAD retrieval_view)
+  pullback?: Record<string, unknown> | null;   // T-3623: the pullback read's record against saying 'fails' every time
   jobs?: unknown;
 }
 
@@ -91,7 +92,7 @@ export interface OpsBoard {
 export const OPS_BOARD_POLL_MS = 15_000;
 
 export async function fetchOpsBoard(): Promise<OpsBoard> {
-  const body = await getJson<OpsBoard>(`${orchestratorBaseUrl()}/api/ideas/operations/board`, {maxAgeMs: OPS_BOARD_POLL_MS * 0.8});
+  const body = await getJson<OpsBoard>(`${ideasBaseUrl()}/api/ideas/operations/board`, {maxAgeMs: OPS_BOARD_POLL_MS * 0.8});
   if (!body || body.schema !== OPS_BOARD_SCHEMA) throw new Error('Operations board answered an unknown schema');
   return body;
 }

@@ -2,7 +2,7 @@
 // every service's warnings, errors and named events from the one observability store, the watchdog's incidents, deploys
 // and restarts). Owner only at the front door. Polled every 15 s while the tab is visible.
 import {useQuery} from '@tanstack/react-query';
-import {orchestratorBaseUrl} from '@/lib/backend-transport';
+import {ideasBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
 import {POLL_DEFAULTS} from './query-core';
 export interface LogFilters { service?: string; level?: string; since?: string; until?: string; q?: string; limit?: number }
@@ -25,7 +25,7 @@ export function useLogs(filters: LogFilters) {
   const query = logsQueryString(filters);
   return useQuery({
     queryKey: ['orchestrator', LOGS_PATH, query],
-    queryFn: () => getJson<any>(`${orchestratorBaseUrl()}${LOGS_PATH}?${query}`, {maxAgeMs: LOGS_POLL_MS * 0.8}),
+    queryFn: () => getJson<any>(`${ideasBaseUrl()}${LOGS_PATH}?${query}`, {maxAgeMs: LOGS_POLL_MS * 0.8}),
     refetchInterval: LOGS_POLL_MS,
     staleTime: 10_000,
     placeholderData: (previous: any) => previous,   // the old rows stay while a new filter loads

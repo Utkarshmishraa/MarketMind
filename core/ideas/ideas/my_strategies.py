@@ -35,7 +35,8 @@ import yaml
 import shared.session
 from backtest import research_rules as rr   # T-3233: the one tier grader (standard library only at import)
 from config_cache import load_yaml
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from shared.contracts import engine_bars
 from shared.contracts import indicators as ind
 from shared.contracts.kite_names import index_root

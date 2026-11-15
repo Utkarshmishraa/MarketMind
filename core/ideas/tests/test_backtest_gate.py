@@ -1,10 +1,14 @@
-"""T-225 Batch 2: backtest gate verdict in SHADOW, frozen at accept, and the one-time holdout certification.
+"""T-225 Batch 2: backtest gate verdict (advisory), frozen at accept, and the one-time holdout certification.
 
-Synthetic bars, cells and trades only (SIMULATED test data); the gate cache lives under a temporary data root
-(MIA_BACKTEST_DATA_DIR). Nothing reaches Kite or any network, and nothing places orders.
+T-3591: the verdict is evaluated by the nightly writer (backtest.core.live_verdict) and read by the live path from its
+file; the live-path tests publish that file first (ideas/tests/verdict_file.py), as the night does. Synthetic bars,
+cells and trades only (SIMULATED test data); the gate cache lives under a temporary data root (MIA_BACKTEST_DATA_DIR).
+Nothing reaches Kite or any network, and nothing places orders.
 """
+from backtest.core import live_verdict
 import copy
 import json
+import os
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -12,16 +16,19 @@ import pytest
 from fastapi.testclient import TestClient
 
 from ideas.api import create_app
-from ideas.ideas import backtest_gate, risk_gate
+from ideas.ideas import backtest_gate
+from shared.contracts import risk_rules
 from ideas.ideas.lifecycle import open_idea
-from ideas.ideas.risk_gate import load_config as risk_config
-from ideas.ideas.series import IST, Bar
+from shared.contracts.risk_rules import load_config as risk_config
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_runtime import make_settings
 from backtest.core import gate_store
 from backtest.core import load_config as backtest_config
 from backtest.core.certify import benjamini_hochberg, certify, track_record
 from backtest.splits import load_validation
+from ideas.tests.verdict_file import publish
 
 RISK, _ = risk_config()
 # T-497: a MODELLED deciding layer may only HOLD (backtest_gate.screen_only) and the committed OPTION layer is
@@ -34,7 +41,6 @@ PROMOTING_RISK["backtest_gate"]["layers"] = {**RISK["backtest_gate"]["layers"], 
 # The committed gate applies to EQUITY only (option ideas come from the options alert lane, which no gate holds); the
 # verdict mechanics below are the same for every kind and run on option fixtures, so the TEST config applies to both.
 PROMOTING_RISK["backtest_gate"]["applies_to"] = ["OPTION", "EQUITY"]
-# Pure verdict tests retain explicit annotate-mode coverage; live-path tests use the committed enforce mode.
 ANNOTATE_GATE = {**PROMOTING_RISK["backtest_gate"], "mode": "advisory"}
 # T-878: the drawdown threshold is risk.yaml max_drawdown_r (in R, the trade's own risk), read as is; the T-400
 # computed-daily-budget fixture is gone with the personal daily budget (T-882).
@@ -59,14 +65,14 @@ def published_families(monkeypatch):
     """Every gate test (and every module importing this fixture) reads the TEST library on the live path too, and a
     gate that applies to option ideas (the committed one applies to EQUITY only; the mechanics are kind-generic)."""
     monkeypatch.setattr(gate_store, "load_strategies", published_library)
-    real = risk_gate.load_config
+    real = risk_rules.load_config
 
     def with_options(*a, **k):
         config, version = real(*a, **k)
         config = copy.deepcopy(config)
         config["backtest_gate"]["applies_to"] = ["OPTION", "EQUITY"]
         return config, version
-    monkeypatch.setattr(risk_gate, "load_config", with_options)
+    monkeypatch.setattr(risk_rules, "load_config", with_options)
 
 
 LIBRARY = published_library()
@@ -140,7 +146,7 @@ EVENT = {"event_id": "e1", "type": "NEW_IDEA"}
 
 
 def verdict(idea_d=None, reg=None, bun=None, config=None):
-    return backtest_gate.evaluate(idea_d or subject(), EVENT, reg or regime(), bun or bundle(), config or CONFIG)
+    return live_verdict.evaluate(idea_d or subject(), EVENT, reg or regime(), bun or bundle(), config or CONFIG)
 
 
 def codes(result):
@@ -149,25 +155,11 @@ def codes(result):
 
 # ── config ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-@pytest.fixture
-def enforce_policy(monkeypatch):
-    """The enforce routing policy, explicit: the committed mode is advisory by owner decision (D-011), and the
-    enforce path must stay tested for when it is switched back on."""
-    configured, version = risk_gate.load_config()
-    policy = copy.deepcopy(configured)
-    policy["backtest_gate"]["mode"] = "enforce"
-    policy["backtest_gate"]["allow_override"] = False   # the enforce path as built (T-1357 set true for its holds)
-    policy["idea_gate"]["non_blocking_checks"] = [
-        c for c in policy["idea_gate"]["non_blocking_checks"] if c != "historical_expectancy"]
-    monkeypatch.setattr(risk_gate, "load_config", lambda *a, **k: (policy, version))
-    return policy
-
-
 def test_config_is_advisory_by_owner_decision_and_every_threshold_comes_from_risk_yaml():
     # T-2261 (owner, 29 Oct 2026, D-011: "flip the switch today", all families); enforce_negative (T-1357) before
     assert RISK["backtest_gate"]["mode"] == "advisory"
-    assert RISK["backtest_gate"]["on_missing"] == "HOLD" and RISK["backtest_gate"]["allow_override"] is True
-    assert all(GATE.get(k) is not None for k in backtest_gate.REQUIRED)
+    assert RISK["backtest_gate"]["on_missing"] == "HOLD" and "allow_override" not in RISK["backtest_gate"]   # T-3591
+    assert all(GATE.get(k) is not None for k in live_verdict.REQUIRED)
     assert load_validation()["backtest_gate"]["certification_ledger"].endswith(".jsonl")
     assert verdict()["verdict"] == "ELIGIBLE" and verdict()["thresholds"] == "UNCALIBRATED"
     missing = copy.deepcopy(CONFIG)
@@ -243,35 +235,35 @@ def test_peer_fallback_shrinks_and_own_trades_can_veto():
 def test_the_deleted_shadow_mode_is_refused_as_invalid():
     """T-2351 (D-011 made advisory the one non-holding mode): a config that still says shadow is INVALID_MODE, never
     ELIGIBLE (old code: shadow was a valid mode)."""
-    assert "shadow" not in backtest_gate.MODES
+    assert "shadow" not in backtest_gate.MODES and "enforce" not in backtest_gate.MODES
     old = verdict(config={**CONFIG, "gate": {**CONFIG["gate"], "mode": "shadow"}})
     assert old["verdict"] == "HOLD" and "INVALID_MODE" in codes(old)
     assert "INVALID_MODE" not in codes(verdict(config={**CONFIG, "gate": {**CONFIG["gate"], "mode": "advisory"}}))
 
 
 def test_never_eligible_by_default():
-    empty = backtest_gate.evaluate(subject(), EVENT, {}, {}, CONFIG)
+    empty = live_verdict.evaluate(subject(), EVENT, {}, {}, CONFIG)
     assert empty["verdict"] == "HOLD"
-    assert backtest_gate.evaluate(subject(), EVENT, {}, {}, {})["verdict"] in ("HOLD", "N/A")
+    assert live_verdict.evaluate(subject(), EVENT, {}, {}, {})["verdict"] in ("HOLD", "N/A")
     assert backtest_gate.error_verdict(subject(), EVENT, RuntimeError("x"))["code"] == "EVALUATION_ERROR"
 
 
 def test_freshness_counts_sessions_since_the_cache_covered():
     run = {"finished_at": "2026-09-30T13:00:00+00:00", "as_of": None}         # 18:30 IST: covers 30 Sep
-    assert backtest_gate.covered_through(run) == "2026-09-30"
-    assert backtest_gate.age_sessions("2026-09-30", DECISION) == 1
-    assert backtest_gate.age_sessions("2026-09-29", DECISION) == 2         # 30 Sep missing
-    assert backtest_gate.age_sessions("2026-09-26", DECISION) == 4         # Saturday: 28, 29, 30 Sep missing
+    assert live_verdict.covered_through(run) == "2026-09-30"
+    assert live_verdict.age_sessions("2026-09-30", DECISION) == 1
+    assert live_verdict.age_sessions("2026-09-29", DECISION) == 2         # 30 Sep missing
+    assert live_verdict.age_sessions("2026-09-26", DECISION) == 4         # Saturday: 28, 29, 30 Sep missing
     early = {"finished_at": "2026-09-30T05:00:00+00:00", "as_of": None}      # 10:30 IST: covers 29 Sep only
-    assert backtest_gate.covered_through(early) == "2026-09-29"
-    assert backtest_gate.covered_through({"as_of": "2026-10-01"}) == "2026-09-30"
+    assert live_verdict.covered_through(early) == "2026-09-29"
+    assert live_verdict.covered_through({"as_of": "2026-10-01"}) == "2026-09-30"
 
 
 def test_s1_direction_filter_uses_the_library_params():
     params = LIBRARY["classes"]["S1_TSMOM"]["params"]
-    assert backtest_gate.s1_direction(daily(2000, -2), params) == -1
-    assert backtest_gate.s1_direction(daily(1000, 2), params) == 1
-    assert backtest_gate.s1_direction(daily(1000, 2, count=50), params) is None
+    assert live_verdict.s1_direction(daily(2000, -2), params) == -1
+    assert live_verdict.s1_direction(daily(1000, 2), params) == 1
+    assert live_verdict.s1_direction(daily(1000, 2, count=50), params) is None
 
 
 # ── live path: IdeaStore.save_ideas ─────────────────────────────────────────────────────────────────────────
@@ -279,9 +271,10 @@ def test_s1_direction_filter_uses_the_library_params():
 @pytest.fixture
 def gate_root(tmp_path, monkeypatch):
     """A temporary data root with a COMPLETE gate run for the live config version, an eligible own cell and a
-    CERTIFIED family x regime cell; India VIX comes from a stub (no backtest candle cache needed). risk.yaml is read
-    as PROMOTING_RISK (OPTION decides on the real-option layer, T-497); the gate config version is the file's."""
-    monkeypatch.setattr(risk_gate, "load_config", lambda *_a, **_k: (PROMOTING_RISK, "test"))
+    CERTIFIED family x regime cell; India VIX comes from ``VIX`` (no backtest candle cache needed; live_store publishes
+    the night's verdict file with it). risk.yaml is read as PROMOTING_RISK (OPTION decides on the real-option layer,
+    T-497); the gate config version is the file's."""
+    monkeypatch.setattr(risk_rules, "load_config", lambda *_a, **_k: (PROMOTING_RISK, "test"))
     root = tmp_path / "data"
     root.mkdir()
     monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(root))
@@ -296,25 +289,30 @@ def gate_root(tmp_path, monkeypatch):
                                 "layer": LAYER, "config_version": version, "verdict": "CERTIFIED",
                                 "evaluated_at": "2026-09-30T14:00:00+00:00", "dev": {}, "holdout": {}})
     store.record_approval("INTRADAY_BREAKDOWN", "PE", "ALL", LAYER, version, "SIMULATED-OWNER-OK")
-    vix = [Bar(b.ts, 12.0, 12.5, 11.5, 30.0 - n * 0.06, 0) for n, b in enumerate(daily(100, 0))]
-    monkeypatch.setattr(backtest_gate, "_vix_bars", lambda *_: vix)
-    return {"root": root, "store": store, "version": version}
+    return {"root": root, "store": store, "version": version, "vix": VIX}
 
 
-def live_store(path: Path) -> IdeaStore:
+VIX = [Bar(b.ts, 12.0, 12.5, 11.5, 30.0 - n * 0.06, 0) for n, b in enumerate(daily(100, 0))]
+
+
+def live_store(path: Path, vix: list | None = None, verdicts: bool = True) -> IdeaStore:
+    """The live idea store with NIFTY and X daily bars; with a test data root, the night's verdict file for DECISION is
+    published from them (T-3591: the live path only reads it)."""
     store = IdeaStore(path, "LIVE")
     store.initialize()
     store.upsert_daily_bars("NIFTY_50", daily(26000, -15))     # steady down-trend: TREND_DOWN
     store.upsert_daily_bars("X", daily(2600, -2))              # X below its EMAs and SMA200: S1 short, PE aligned
+    if verdicts and os.getenv("MIA_BACKTEST_DATA_DIR"):
+        publish(DECISION, store=store, bars={"INDIA VIX": VIX if vix is None else vix})
     return store
 
 
-def test_new_entry_event_carries_a_frozen_verdict(tmp_path, gate_root, enforce_policy):
+def test_new_entry_event_carries_a_frozen_verdict(tmp_path, gate_root):
     store = live_store(tmp_path / "live.sqlite3")
     created = store.save_ideas([idea()])
     stored = created[0]["payload"]["backtest_gate"]
     assert stored["verdict"] == "ELIGIBLE", stored["reasons"]
-    assert stored["mode"] == "enforce" and stored["routing"] == "RELEASED"
+    assert stored["mode"] == "advisory" and stored["routing"] == "UNCHANGED"
     assert stored["layer"] == LAYER and stored["regime"]["regime_key"] == KEY and stored["n"] == 220
     assert stored["config_version"] == gate_root["version"] and stored["evaluated_at"]
     event_detail = store.ideas()[0]["events"][0]["detail"]["backtest_gate"]
@@ -322,6 +320,7 @@ def test_new_entry_event_carries_a_frozen_verdict(tmp_path, gate_root, enforce_p
     # the nightly cache changes afterwards: the stored verdict does not
     with gate_root["store"].connect() as conn:
         conn.execute("UPDATE cells SET expectancy = -999")
+    publish(DECISION, store=store, bars={"INDIA VIX": VIX})     # the next night's file
     store.save_ideas([idea()])                                  # same event: not re-evaluated, not re-routed
     assert store.inbox.get(created[0]["event_id"])["payload"]["backtest_gate"] == stored
     settings = make_settings(tmp_path / "live.sqlite3", insight=False)
@@ -332,45 +331,47 @@ def test_new_entry_event_carries_a_frozen_verdict(tmp_path, gate_root, enforce_p
         assert item["payload"]["backtest_gate"] == stored
 
 
-def test_no_cache_file_holds_and_nothing_errors(tmp_path, monkeypatch, enforce_policy):
+def test_no_cache_file_holds_and_nothing_errors(tmp_path, monkeypatch):
     root = tmp_path / "empty"
     root.mkdir()
     monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(root))
-    monkeypatch.setattr(backtest_gate, "_vix_bars", lambda *_: [])
-    store = live_store(tmp_path / "live.sqlite3")
+    monkeypatch.setattr(risk_rules, "load_config", lambda *_a, **_k: (PROMOTING_RISK, "test"))
+    store = live_store(tmp_path / "live.sqlite3", vix=[])
     created = store.save_ideas([idea()])
     v = created[0]["payload"]["backtest_gate"]
-    assert created[0]["status"] == "HELD_BACKTEST"
+    assert created[0]["status"] == "PENDING_APPROVAL"    # D-013: a label, never a hold
     assert v["verdict"] == "HOLD" and {"NO_CACHE", "VIX_UNAVAILABLE"} <= codes(v)
 
 
-def test_an_exception_while_gathering_inputs_holds_and_still_saves(tmp_path, gate_root, monkeypatch, enforce_policy):
+def test_a_night_that_could_not_write_reads_not_available_and_still_saves(tmp_path, gate_root, monkeypatch):
     def boom(*_a, **_k):
         raise RuntimeError("SIMULATED failure")
     monkeypatch.setattr(gate_store, "load_strategies", boom)
-    store = live_store(tmp_path / "live.sqlite3")
+    store = live_store(tmp_path / "live.sqlite3", verdicts=False)
+    with pytest.raises(RuntimeError):
+        publish(DECISION, store=store, bars={"INDIA VIX": VIX})
     created = store.save_ideas([idea()])
-    assert created[0]["status"] == "HELD_BACKTEST"
-    assert created[0]["payload"]["backtest_gate"]["code"] == "EVALUATION_ERROR"
+    assert created[0]["status"] == "PENDING_APPROVAL"
+    assert created[0]["payload"]["backtest_gate"]["code"] == "NO_VERDICT_FILE"
 
 
 def test_advisory_hold_routes_exactly_as_with_the_gate_off(tmp_path, gate_root, monkeypatch):
     """A HELD idea still reaches PENDING_APPROVAL with the same category, title, message, risk-gate verdict and
-    Desk listing as with the gate off; only the payload gains the stored verdict."""
+    Ideas listing as with the gate off; only the payload gains the stored verdict."""
     # T-229: these fixtures are dated in the past; pin the lapse clock inside their session so the queue rules
     # (which would otherwise lapse them) do not change what this test checks.
     from ideas.ideas import monitor
     monkeypatch.setattr(monitor, "clock", lambda: datetime(2026, 10, 1, 10, 55, tzinfo=IST))
     from ideas.tests.test_t1775_essential_unavailable import essentials_verified
     essentials_verified(monkeypatch)   # T-1775: this test compares backtest modes; the essentials are verified
-    configured_risk, risk_version = risk_gate.load_config()
+    configured_risk, risk_version = risk_rules.load_config()
     def run(name: str, mode: str):
         gate = {**GATE, "mode": mode}
         policy = copy.deepcopy(configured_risk)
         policy['backtest_gate']['mode'] = mode
         # Explicit legacy-policy test: every config reader sees that policy,
         # rather than mixing an advisory store with the current enforce router.
-        monkeypatch.setattr(risk_gate, 'load_config', lambda *a, **k: (policy, risk_version))
+        monkeypatch.setattr(risk_rules, 'load_config', lambda *a, **k: (policy, risk_version))
         monkeypatch.setattr(backtest_gate, "load_settings",
                             lambda: {"gate": gate, "entry_events": RISK["idea_gate"]["entry_events"]})
         store = live_store(tmp_path / f"{name}.sqlite3")
@@ -496,10 +497,10 @@ def test_committed_option_families_are_unproven():
     committed = {**CONFIG, "library": library}
     out = verdict(config=committed)
     assert out["verdict"] == "HOLD" and out["code"] == "UNPROVEN_FAMILY"
-    # enforce_negative (T-1357) still holds a negative-expectancy entry of an UNPROVEN family: the figure is computed
+    # the figure of an UNPROVEN family is still computed and shown (a label, D-013)
     negative = verdict(bun=bundle(own=good_cell(expectancy=-200.0, ci_low=-400.0, stressed_expectancy=-300.0)),
                        config=committed)
-    assert negative["code"] == "UNPROVEN_FAMILY" and backtest_gate.negative_expectancy(negative) == -200.0
+    assert negative["code"] == "UNPROVEN_FAMILY" and negative["expectancy"] == -200.0
     rows = [dict(t, family="INTRADAY_BREAKDOWN") for t in trades()]
     result = certify(rows, GATE, BT["gate_cache"], load_validation(), library, "v1", lambda k: None)
     assert result["records"] == [] and {c["status"] for c in result["cells"]} == {"UNPROVEN_FAMILY"}

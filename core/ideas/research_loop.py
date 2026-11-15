@@ -53,6 +53,7 @@ from typing import Callable
 
 from ideas import clock as clk
 from ideas.paper_ledger import PaperLedger
+from shared.observability.progress import Progress, minutes_words
 
 SCHEMA = "research_loop/1"
 LABEL = "RESEARCH / SIMULATED"
@@ -221,7 +222,9 @@ def search_step(*, session: str, families: list[tuple[str, str]], trades: Path, 
     pruned = prune_old(search_dir, fp)
     started, rows, candidates = monotonic(), [], []
     stopped = None
-    for family, side in plan_families(families, history):
+    planned = plan_families(families, history)
+    progress = Progress("research loop search", len(planned), unit="family")
+    for n, (family, side) in enumerate(planned, 1):
         row = {"family": family, "side": side}
         left = max_minutes - (monotonic() - started) / 60.0
         if stopped:
@@ -236,6 +239,7 @@ def search_step(*, session: str, families: list[tuple[str, str]], trades: Path, 
                          "reason": f"tonight's {max_minutes:g}-minute budget is used; next night first"})
             continue
         out = search_dir / fp / f"{family}_{side}"
+        progress.say(f"family {n} of {len(planned)}: {family} {side}, {left:.0f} of {max_minutes:g} min budget left")
         try:
             ps.check_out_dir(out, root)
             items, meta = ps.prepare_search(SimpleNamespace(out=out, family=family, side=side, trades=Path(trades),
@@ -358,7 +362,9 @@ def matrix_step(*, session: str, history: list[dict], out_dir: Path, max_minutes
         from backtest.tools import param_search as ps
         held = ps.freeze_held
     started, rows, stopped = monotonic(), [], None
-    for tf in plan_timeframes(history):
+    planned = plan_timeframes(history)
+    progress = Progress("research loop matrix", len(planned), unit="timeframe")
+    for n, tf in enumerate(planned, 1):
         row = {"timeframe": tf}
         left = max_minutes - (monotonic() - started) / 60.0
         need = slice_minutes(history, tf)
@@ -373,6 +379,7 @@ def matrix_step(*, session: str, history: list[dict], out_dir: Path, max_minutes
             continue
         t0 = monotonic()
         out = out_dir / tf
+        progress.say(f"timeframe {n} of {len(planned)}: {tf}, {left:.0f} of {max_minutes:g} min budget left")
         try:
             out.mkdir(parents=True, exist_ok=True)
             report = run_slice(tf, out)
@@ -624,18 +631,24 @@ def run_night(ledger: PaperLedger, session: str, *, search: Callable[[list[dict]
     body = {"schema": SCHEMA, "session": session, "label": LABEL, "orders": ORDERS, "live_cards": LIVE_CARDS,
             "steps": [], "search": None, "matrix": None, "drift": None, "report": None, "candidates": []}
 
+    progress = Progress("research loop")
+    progress.start(f"session {session}")
+
     def step(name: str, fn):
         t0, at = monotonic(), now()
+        progress.say(f"{name} started")
         try:
             out = fn()
             body["steps"].append({"name": name, "state": "DONE", "started_at": at.isoformat(),
                                   "minutes": round((monotonic() - t0) / 60.0, 2)})
+            progress.say(f"{name} done in {minutes_words(body['steps'][-1]['minutes'])}")
             return out
         except Exception as exc:  # noqa: BLE001 - recorded, the night goes on (the job then exits 1)
             _log.warning("research_loop_step_failed step=%s error=%s", name, type(exc).__name__)
             body["steps"].append({"name": name, "state": "FAILED", "started_at": at.isoformat(),
                                   "minutes": round((monotonic() - t0) / 60.0, 2),
                                   "reason": f"{type(exc).__name__}: {exc}"[:300]})
+            progress.say(f"{name} FAILED ({type(exc).__name__})")
             return None
 
     backtest = performance.backtest_families(backtest_source)
@@ -669,7 +682,7 @@ def proof_rule(ledger: PaperLedger, families: list[dict] | None):
     ``families`` (the backtest family rows; None = unreadable: nothing is proven). None when the rule is unreadable."""
     try:
         from ideas.ideas import card_readiness
-        from ideas.ideas.params import load_params
+        from shared.contracts.ideas_params import load_params
         from ideas.paper_scores import type_records_of
         cfg, records = card_readiness.settings(load_params()), type_records_of(ledger)
     except Exception as exc:  # noqa: BLE001 - the report says the rule is unreadable, never "proven"

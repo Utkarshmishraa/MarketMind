@@ -12,8 +12,9 @@ import pytest
 
 from ideas.clock import IST
 from ideas.ideas.option_lane import check, execution
-from ideas.ideas.options import Contract, choose_contract, choose_contract_detailed
-from ideas.ideas.params import load_params
+from ideas.ideas.options import choose_contract, choose_contract_detailed
+from shared.contracts.option_contract import Contract
+from shared.contracts.ideas_params import load_params
 
 DAY = date(2026, 11, 6)
 NOW = datetime(2026, 11, 6, 10, 0, 5, tzinfo=IST)

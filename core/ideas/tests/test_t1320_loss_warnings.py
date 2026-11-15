@@ -220,12 +220,8 @@ def test_risk_day_serves_the_pattern(monkeypatch):
 
     async def positions(url):
         return tracker, None
-
-    async def legs(url):
-        return [], None
     monkeypatch.setattr(rbr, "current_budget", budget)
     monkeypatch.setattr(rbr, "fetch_positions", positions)
-    monkeypatch.setattr(rbr, "fetch_legs", legs)
     monkeypatch.setattr(guardrails, "load", lambda path=None: CFG)
     app = FastAPI()
     app.include_router(rbr.build_router(tracker_url="http://127.0.0.1:8002"))
@@ -235,7 +231,16 @@ def test_risk_day_serves_the_pattern(monkeypatch):
 
 
 def test_risk_day_pattern_is_unknown_when_the_tracker_is_unreachable(monkeypatch):
-    import asyncio
-    from ideas import risk_budget_router as rbr
-    out = asyncio.run(rbr.loss_pattern(None))
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from ideas import risk_budget as rb, risk_budget_router as rbr
+
+    async def budget():
+        cfg = risk_config.load_config()
+        return cfg, rb.build_budget(cfg, None)
+    monkeypatch.setattr(rbr, "current_budget", budget)
+    monkeypatch.setattr(guardrails, "load", lambda path=None: CFG)
+    app = FastAPI()
+    app.include_router(rbr.build_router())
+    out = TestClient(app).get("/api/ideas/risk-day").json()["pattern"]
     assert out["status"] == "UNKNOWN" and out["reason"] == "Trade Tracker not configured"

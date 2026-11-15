@@ -13,16 +13,17 @@ from datetime import date, datetime, timedelta
 import shared.session
 from shared.contracts.kite_names import index_root
 from ideas import stage_timing
-from ideas.ideas import backtest_gate, equity_tenure, liquidity, risk_gate
+from ideas.ideas import equity_tenure, liquidity
+from shared.contracts import risk_rules
 from ideas.ideas.bar_reads import PASS_LANE, five_minute_start
 from ideas.ideas.entries import IDEA_ENTRY_EVENTS, label_late_entries, log_late_entries, max_entry_age_s
 from ideas.ideas.evidence import compute_outcome, entry_event
 from ideas.ideas.idea_rows import bar_minutes, idea_from_stored
 from ideas.ideas.index_targets import NIFTY as NIFTY_TARGET, index_spots
 from ideas.ideas.lifecycle import STAGED_FAMILIES, Idea, IdeaEvent
-from ideas.ideas.params import QuoteAgeNotConfigured, quote_max_age_seconds
+from shared.contracts.ideas_params import QuoteAgeNotConfigured, quote_max_age_seconds
 from ideas.ideas.policy import apply_notification_budget
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.ideas.store import WITHDRAWN
 
 _log = logging.getLogger(__name__)
@@ -141,18 +142,10 @@ class IdeaCommit:
                     ghosts.append(idea_from_stored(item))
                 except (KeyError, TypeError, ValueError):
                     continue
-            held_ideas = {g.idea_id for g in ghosts if any("backtest_hold" in e.detail for e in g.events)}
             universe = ghosts + fresh
-            # T-564: the risk.yaml read in a thread, never on the loop (T-878: no capital snapshot read any more).
-            # D-013 (owner 12 Nov 2026): an unreadable risk.yaml gives False: nothing is held for backtest reasons.
-            if not await asyncio.to_thread(backtest_gate.enforce_mode):
-                # off / advisory (the committed config): exactly the Batch 2 path; save_ideas stores the verdicts.
-                apply_notification_budget(universe, params)
-                screen = None
-            else:
-                # T-225 Batch 3 enforce: gate -> budget (held ideas take no slot) -> duplicate silencing -> save.
-                screen = await asyncio.to_thread(self.store.backtest_screen, fresh)
-                apply_notification_budget(universe, params, set(screen.held_ideas) | held_ideas)
+            # D-013 (owner 12 Nov 2026): a backtest verdict never holds an idea, so every idea takes its budget slot;
+            # save_ideas reads the night's verdicts (T-3591) and stores them as labels.
+            apply_notification_budget(universe, params)
             detected = self.clock()
             # T-1249: a new entry seen after the timeliness target is labelled LATE (shown, never suppressed)
             known = {e.get("event_id") for item in stored for e in (item.get("events") or [])}
@@ -167,15 +160,15 @@ class IdeaCommit:
             # T-2642 (mandate Part 4.1-4.2): every new entry carries its confirmation block (one vote per independent
             # indicator group); a trend that contradicts it keeps it Watch only (desk_action), the rest is information
             await asyncio.to_thread(self._stamp_confirmation, fresh, known, detected, params)
-            chase_limit = (risk_gate.load_config()[0].get("entry") or {}).get("max_premium_chase_percent")
+            chase_limit = (risk_rules.load_config()[0].get("entry") or {}).get("max_premium_chase_percent")
             self.last_late = label_late_entries(fresh, known, detected, self.tuning.latency_target_s,
                                                 max_entry_age_s(params), self._live_price,
                                                 chase_limit if isinstance(chase_limit, (int, float)) else None)
             log_late_entries(self.last_late, self.state.get("timeliness") or {}, PASS_LANE.get())
-            # T-225: saving also reads the backtest gate cache (file + SQLite I/O); keep it off the event loop.
+            # T-225 / T-3591: saving also reads the nightly backtest verdict file; keep it off the event loop.
             # T-365 (K-003): a live pass observes today only; past-session ideas it re-simulates are context, never
             # new live records (they belong to the replay store) and past-dated events are never routed as alerts.
-            created = len(await asyncio.to_thread(self.store.save_ideas, fresh, None, screen, detected,
+            created = len(await asyncio.to_thread(self.store.save_ideas, fresh, None, None, detected,
                                                   live_session=today))
             self._note_latency(self.store.last_save, detected)
             await asyncio.to_thread(self._record_outcomes, fresh, bars_for)
@@ -263,7 +256,7 @@ class IdeaCommit:
     async def _card_reads(self, need: list[int], today: date, interval: str, now: datetime) -> None:
         """T-3331's reads of one commit (run as a task so the commit can stop waiting, F5)."""
         try:
-            await self._warm_earlier_sessions(need, today, None)
+            await self._warm_earlier_sessions(need, today, None, urgent=True)   # T-3466: an entry being saved now
             await self._prefetch([(t, interval, five_minute_start(today)) for t in need], now, True, None)
         except PermissionError as exc:   # a rejected Kite token: the save goes on, these cards say no data (never Ready)
             _log.warning("idea_card_bars_unread tokens=%d error=%s", len(need), type(exc).__name__)
@@ -290,7 +283,7 @@ class IdeaCommit:
             vix = vix_context.vix_context(self.store.daily_bars(vix_context.DAILY_KEY), detected)
         except Exception as exc:  # noqa: BLE001 - VIX is one reading of the volatility group: no data, never a stop
             vix = {"state": "UNAVAILABLE", "reason": f"India VIX not read ({type(exc).__name__})"}
-        limits = (risk_gate.load_config()[0].get("option_quality") or {}) if cfg is not None else {}
+        limits = (risk_rules.load_config()[0].get("option_quality") or {}) if cfg is not None else {}
         rate = (params.get("options") or {}).get("risk_free_rate")
         try:
             age_limit = quote_max_age_seconds()

@@ -42,7 +42,7 @@ from collections import Counter
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from backtest.sandbox import lane_check, lifecycle_replay, package_replay
+from backtest.sandbox import lane_check, lifecycle_replay, package_replay, package_sources
 from backtest.sandbox.words import hm as _hm
 from backtest.sandbox.run_day import IST, SANDBOX_DB, copy_database, epoch
 
@@ -561,7 +561,7 @@ def gap_summary(gaps: list[dict]) -> dict:
 
 
 def build(run_dir: Path, live_db: Path | None = None, snapshot: Path | None = None,
-          trades: list[dict] | None = None, packages: list[dict] | None = None) -> dict:
+          trades: list[dict] | None = None, packages: list[dict] | None = None, tracker_db: Path | None = None) -> dict:
     """Build report.json + REPORT.md in ``run_dir``; returns the report. Writes nothing outside ``run_dir``."""
     from ideas import alert_review
     from ideas.paper_scores import _settings
@@ -607,7 +607,14 @@ def build(run_dir: Path, live_db: Path | None = None, snapshot: Path | None = No
     life = (lifecycle_replay.block(live_path, session) if live_path is not None
             else {"state": "UNAVAILABLE", "reason": "no live record of the day", "label": lifecycle_replay.LABEL})
     # T-3553: multi-leg package fills over the day's recorded order books (SIMULATED; INCOMPLETE_LEG_DATA never filled)
-    packs = package_replay.block(data_dir, packages)
+    # slice 2: by default the day's own Strategy ideas and held strategies, checked point in time, exited at their rule
+    try:
+        if packages is None:
+            packages = package_sources.read_day(session, data_dir, live_path, tracker_db, work)
+        packs = package_replay.block(data_dir, packages)
+    except Exception as exc:   # noqa: BLE001 - the block says it failed and why; the rest of the day's report stands
+        packs = {"state": "UNAVAILABLE", "reason": f"the package block failed: {type(exc).__name__}: {exc}"[:300],
+                 "label": package_replay.LABEL}
     sim_counts = Counter(e["stream"] for e in run["events"])
     far = far_from_live(sum(1 for i in sim["ideas"] if i["entered"]),
                         sum(1 for i in live["ideas"] if i["entered"]) if live_path is not None else None)
@@ -783,7 +790,10 @@ def main(argv=None) -> int:
     group_.add_argument("--snapshot", help="a backtest.sandbox.day_snapshot folder (live_day.sqlite3)")
     parser.add_argument("--trades-file", help="the owner's trades: a JSON list of Trade Tracker trade items")
     parser.add_argument("--packages-file", help="multi-leg packages to fill on the day's recorded books: a JSON list "
-                                                "(backtest.sandbox.package_replay)")
+                                                "(backtest.sandbox.package_replay); default the day's Strategy "
+                                                "ideas and held strategies (backtest.sandbox.package_sources)")
+    parser.add_argument("--tracker-db", help="the Tracker store (held strategies), read only; default "
+                                             "$MIA_TRACKER_DB_ARCHIVE")
     args = parser.parse_args(argv)
     run_dir = Path(args.run).resolve()
     trades = json.loads(Path(args.trades_file).read_text(encoding="utf-8")) if args.trades_file else None
@@ -798,13 +808,18 @@ def main(argv=None) -> int:
     from ideas.ideas import level_check, my_strategies, store  # noqa: F401
     from backtest import alert_check, baseline, outcomes  # noqa: F401
     from backtest.sandbox import day_snapshot, guard, lane_expected, lane_pass  # noqa: F401 - the lane block
-    from backtest.research import package_fill  # noqa: F401 - the package block
+    from backtest.research import package_exit, package_fill, scorecard  # noqa: F401 - the package block
+    from backtest.core import engine  # noqa: F401 - the package legs' dated lots
+    from backtest.sandbox import ports, run_day  # noqa: F401 - the day's option master, the store copy
+    from backtest.core import multileg  # noqa: F401 - the research templates' exits
+    from shared.contracts import strategy_math  # noqa: F401 - the package exit
     from backtest.tools import raw_ticks  # noqa: F401 - the package block's raw packet query
     from ideas import tomorrow_watchlist_read, tomorrow_watchlist_result  # noqa: F401
+    tracker_db = Path(args.tracker_db).resolve() if args.tracker_db else day_snapshot.default_tracker_db()
     allowed = [p for p in (live_db, live_db and day_snapshot.ledger_path(live_db),
-                           snapshot and snapshot / day_snapshot.SNAPSHOT_FILE) if p]
+                           snapshot and snapshot / day_snapshot.SNAPSHOT_FILE, tracker_db) if p]
     guard.install(run_dir, allowed_ro_paths=allowed)
-    report = build(run_dir, live_db, snapshot, trades, packages)
+    report = build(run_dir, live_db, snapshot, trades, packages, tracker_db)
     print(json.dumps({"label": report["label"], "alerts": len(report["sim"]["alerts"]),
                       "diff": (report["diff"] or {}).get("counts"), "report": str(run_dir / REPORT_MD)}))
     return 0

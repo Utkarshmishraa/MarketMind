@@ -5,7 +5,7 @@ from datetime import date, datetime
 
 from ideas.ideas import equity_tenure as et
 from ideas.ideas.lifecycle import open_idea
-from ideas.ideas.series import IST
+from shared.session import IST
 
 PARAMS = {"equity": {"flash": {"max_sessions": 10}, "short_term": {"max_sessions": 63}}}
 

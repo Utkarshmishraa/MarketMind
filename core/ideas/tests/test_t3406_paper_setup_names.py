@@ -1,4 +1,4 @@
-"""T-3406 (T-3404 review 12 Nov 2026): Backtest › Paper grouped My strategy trades under their register id ('My stock ema
+"""T-3406 (T-3404 review 12 Nov 2026): Research › Paper grouped My strategy trades under their register id ('My stock ema
 9 20 45 hold 2 sessions'). The paper-today read now serves ``family_names`` {family: the setup's own name} for the
 families on the card, from config/my_strategies.yaml. SIMULATED rows; no Kite, no network."""
 from __future__ import annotations

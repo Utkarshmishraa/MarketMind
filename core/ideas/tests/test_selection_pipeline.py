@@ -9,7 +9,8 @@ from datetime import date, datetime, time, timedelta
 
 import pytest
 
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from backtest.selection import load_config
 from backtest.selection.dataset import MarketCache, build_dataset, read_dataset, save_dataset
 from backtest.selection.features import Signal, UniverseSession, known_bars
@@ -174,7 +175,7 @@ def test_universe_breadth_reads_only_completed_minutes(config):
 
 
 def test_regime_uses_only_sessions_before_the_signal(config):
-    from ideas.ideas.series import bars_from_kite
+    from shared.contracts.bar import bars_from_kite
     bars = bars_from_kite(_daily(3, count=120))
     record = session_regime(SESSION, bars, [], {"X": bars}, config)
     spoiled = [b if b.session < SESSION else Bar(b.ts, 1, 1000, 1, 999, 1) for b in bars]

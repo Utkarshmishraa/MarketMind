@@ -4,9 +4,9 @@ VIX_UNAVAILABLE).
 
 Root causes (live verdicts 15-28 Oct, read through the front door):
 - VIX_UNAVAILABLE (all on 15 Oct, the gate's first day): India VIX was read ONLY from the backtest's own Kite cache,
-  which held no VIX yet, and a read error was swallowed into an empty list. The idea store keeps the same Kite daily
-  closes (INDIA_VIX, with NIFTY), so the gate now falls back to them and names the source; a VIX that no source holds
-  says which sources were tried.
+  which held no VIX yet, and a read error was swallowed into an empty list. A missing or unreadable VIX now names its
+  source and why. T-3591: the nightly writer reads the backtest's own Kite cache, which the night's fetch fills (the
+  idea-store fallback ran in the ideas process and is gone with it).
 - NO_CACHE (15 Oct) / NO_COMPLETE_RUN (16 Oct): the gate ran before its first nightly build; CONFIG_VERSION_MISMATCH
   (22, 23, 26 Oct): fingerprinted code released after the night build or inside the session (a version change is a
   full replay, refused 08:15-15:45). Both remain possible, so every verdict now says whether it rests on a figure, on
@@ -14,45 +14,51 @@ Root causes (live verdicts 15-28 Oct, read through the front door):
 
 Synthetic bars and cells only (SIMULATED test data); nothing reaches Kite or any network, nothing places orders.
 """
+from backtest.core import live_verdict
 from ideas.ideas import backtest_gate
-from ideas.ideas.series import Bar
-from ideas.tests.test_backtest_gate import (bundle, daily, enforce_policy, gate_root, good_cell,  # noqa: F401
+from shared.contracts.bar import Bar
+from ideas.tests import verdict_file
+from ideas.tests.test_backtest_gate import (DECISION, bundle, daily, gate_root, good_cell,  # noqa: F401
                                                    idea, live_store, published_families, regime, verdict)
+from ideas.tests.verdict_file import Bars
 
 
 def _vix_closes():
     return [Bar(b.ts, 12.0, 12.5, 11.5, 30.0 - n * 0.06, 0) for n, b in enumerate(daily(100, 0))]
 
 
-def test_vix_missing_from_the_backtest_cache_is_read_from_the_idea_store(tmp_path, gate_root, monkeypatch,
-                                                                          enforce_policy):
-    """Old code: VIX_UNAVAILABLE (only the backtest cache was read). New: the idea store's INDIA_VIX bars, named."""
-    monkeypatch.setattr(backtest_gate, "_vix_bars", lambda *_: [])
-    store = live_store(tmp_path / "live.sqlite3")
-    store.upsert_daily_bars("INDIA_VIX", _vix_closes())
-    v = store.save_ideas([idea()])[0]["payload"]["backtest_gate"]
-    assert "VIX_UNAVAILABLE" not in {r["code"] for r in v["reasons"]}, v["reasons"]
-    assert v["regime"]["market_vol"] in ("NORMAL_VOL", "HIGH_VOL")
-    assert v["regime"]["vix_source"] == backtest_gate.VIX_SOURCE_STORE
-    assert v["verdict"] == "ELIGIBLE" and v["evidence_state"] == backtest_gate.FIGURE
+class _UnreadableVix(Bars):
+    def daily(self, symbol):
+        if symbol == "INDIA VIX":
+            raise OSError("SIMULATED unreadable cache")
+        return super().daily(symbol)
 
 
-def test_an_unreadable_vix_cache_is_stated_never_swallowed(tmp_path, gate_root, monkeypatch, enforce_policy):
-    def boom(*_a):
-        raise OSError("SIMULATED unreadable cache")
-    monkeypatch.setattr(backtest_gate, "_vix_bars", boom)
-    store = live_store(tmp_path / "live.sqlite3")
+def test_a_vix_the_backtest_cache_lacks_is_unavailable_with_its_source_named(tmp_path, gate_root):
+    """T-3591: the night reads India VIX from the backtest's own Kite cache (the series the cells were built on, filled
+    by the night's fetch); none there is VIX_UNAVAILABLE naming that source, a data fault, never a pass."""
+    store = live_store(tmp_path / "live.sqlite3", vix=[])
     v = store.save_ideas([idea()])[0]["payload"]["backtest_gate"]
     detail = next(r["detail"] for r in v["reasons"] if r["code"] == "VIX_UNAVAILABLE")
-    assert "backtest Kite cache: unreadable (OSError)" in detail and "idea store" in detail and "no bars" in detail
+    assert f"{live_verdict.VIX_SOURCE}: no bars" in detail
     assert v["evidence_state"] == backtest_gate.DATA_FAULT and "VIX_UNAVAILABLE" in v["data_faults"]
 
 
-def test_the_backtest_cache_stays_the_first_vix_source(tmp_path, gate_root, enforce_policy):
-    store = live_store(tmp_path / "live.sqlite3")
-    store.upsert_daily_bars("INDIA_VIX", _vix_closes())
+def test_an_unreadable_vix_cache_is_stated_never_swallowed(tmp_path, gate_root, monkeypatch):
+    store = live_store(tmp_path / "live.sqlite3", verdicts=False)
+    monkeypatch.setattr(verdict_file, "Bars", _UnreadableVix)
+    verdict_file.publish(DECISION, store=store)
     v = store.save_ideas([idea()])[0]["payload"]["backtest_gate"]
-    assert v["regime"]["vix_source"] == backtest_gate.VIX_SOURCE_CACHE
+    detail = next(r["detail"] for r in v["reasons"] if r["code"] == "VIX_UNAVAILABLE")
+    assert f"{live_verdict.VIX_SOURCE}: unreadable (OSError)" in detail
+    assert v["evidence_state"] == backtest_gate.DATA_FAULT and "VIX_UNAVAILABLE" in v["data_faults"]
+
+
+def test_the_backtest_cache_is_the_vix_source(tmp_path, gate_root):
+    store = live_store(tmp_path / "live.sqlite3")
+    v = store.save_ideas([idea()])[0]["payload"]["backtest_gate"]
+    assert v["regime"]["vix_source"] == live_verdict.VIX_SOURCE
+    assert v["verdict"] == "ELIGIBLE" and v["evidence_state"] == backtest_gate.FIGURE
 
 
 def test_every_verdict_says_whether_it_rests_on_a_figure_no_evidence_or_a_data_fault():
@@ -167,7 +173,7 @@ def test_the_held_card_facts_say_not_available_in_amber_for_a_previous_builds_fi
 def _regime_for(nifty_end, own_end):
     from backtest.selection import load_config as selection_config
     from ideas.tests.test_backtest_gate import DECISION, LIBRARY
-    return backtest_gate.regime_for(DECISION, daily(20000, -5, end=nifty_end), _vix_closes(), daily(500, -1, end=own_end),
+    return live_verdict.regime_for(DECISION, daily(20000, -5, end=nifty_end), _vix_closes(), daily(500, -1, end=own_end),
                                     "PE", selection_config(), LIBRARY, "INTRADAY_BREAKDOWN")
 
 

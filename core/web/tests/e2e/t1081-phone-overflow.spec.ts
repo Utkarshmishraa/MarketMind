@@ -106,14 +106,14 @@ test('T-1081 phone width: table boxes, Insight popups, Backtest purpose and Char
   await page.clock.setFixedTime(NOW);
   await mockBackends(page);
 
-  await page.goto('/personal-trades?trade=phone-fill-overflow');
+  await page.goto('/trades?trade=phone-fill-overflow');
   // owner 8 Nov 2026: ?trade= opens that closed trade's file; its fills table (time, side, qty, price) fits the phone
   await expect(page.locator('[data-card="trade"]').getByTestId('closed-file')).toBeVisible({timeout: 30_000});
   await expect(page.getByTestId('trade-fills')).toBeVisible();
   await expectInViewport(page, '[data-testid="trade-fills"]', 'Trades fills table');
   await expectNoDocumentOverflow(page, 'Trades');
 
-  await page.goto('/market-insight');
+  await page.goto('/option-chain');
   await expect(page.getByTestId('market-insight-screen')).toBeVisible();
   const info = page.locator('[data-info] > button:visible').last();
   await expect(info).toBeVisible();
@@ -129,7 +129,7 @@ test('T-1081 phone width: table boxes, Insight popups, Backtest purpose and Char
   await page.keyboard.press('Escape');
   await expectNoDocumentOverflow(page, 'Insight');
 
-  await page.goto('/backtesting');
+  await page.goto('/research');
   await expect(page.getByTestId('backtest-families')).toBeVisible();
   // T-3273: one table row per idea type (it scrolls inside its own box on a phone); a row opens its detail in the drawer,
   // and Details is a drawer from the run line: all stay inside the phone width
@@ -145,7 +145,7 @@ test('T-1081 phone width: table boxes, Insight popups, Backtest purpose and Char
   await page.keyboard.press('Escape');
   await expectNoDocumentOverflow(page, 'Backtest');
 
-  await page.goto('/chart');
+  await page.goto('/charts');
   const mine = page.locator('[data-rail="my-trades"]');   // T-3272: My trades leads the Charts menu
   await expect(mine).toBeVisible();
   await expect(mine.locator(':scope > [data-testid="rail-head"]')).toBeVisible();

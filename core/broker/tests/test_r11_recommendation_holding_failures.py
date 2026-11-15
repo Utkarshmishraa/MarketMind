@@ -26,15 +26,6 @@ def _boom(*_args, **_kwargs):
     raise _Boom("raw body secret")
 
 
-def test_strategy_statistics_read_failure_is_logged_and_stays_none(monkeypatch, caplog):
-    monkeypatch.setattr(rec, "ensure_wealth_schema", lambda: None)
-    monkeypatch.setattr(rec, "connect_db", _boom)
-    caplog.set_level(logging.WARNING, logger=rec.__name__)
-    assert rec._get_strategy_perf("breakout") is None
-    assert "recommendation: strategy statistics read failed: _Boom" in caplog.text
-    assert "secret" not in caplog.text
-
-
 def test_live_price_read_failure_is_logged_and_reads_zero(monkeypatch, caplog):
     monkeypatch.setitem(sys.modules, "yfinance", types.SimpleNamespace(Ticker=_boom))
     caplog.set_level(logging.WARNING, logger=rec.__name__)

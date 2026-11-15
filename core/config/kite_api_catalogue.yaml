@@ -177,7 +177,7 @@ endpoints:
      fields: "type, user_id, uuid, name, status, disabled_reason, lhs_attribute, lhs_exchange, lhs_tradingsymbol, operator, rhs_type, rhs_attribute, rhs_exchange, rhs_tradingsymbol, rhs_constant, alert_count, created_at, updated_at, basket (ATO)",
      group: alerts, method: GET, path: /alerts, rate: other, status: used, switch: true, test: true,
      returns: "Your own Kite alerts, by status",
-     where: [core/shared/contracts/gateway_reads.py, core/market_data/account_api.py], note: "Shown on the Dashboard (Your Kite alerts)"}
+     where: [core/shared/contracts/gateway_reads.py, core/market_data/account_api.py], note: "Shown on Home (Your Kite alerts)"}
   - {id: alert_one,
      inputs: "uuid (path)",
      fields: "the fields of one alert in GET /alerts",

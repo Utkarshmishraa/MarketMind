@@ -11,7 +11,7 @@ import {kpiMoney, sentenceMoney} from './ui-core/money.js';
 const num = v => (v === null || v === undefined || v === '' || typeof v === 'boolean' ? null : Number.isFinite(Number(v)) ? Number(v) : null);
 
 /** The Trades page sorted by the money at risk (the header total links here). */
-export const OPEN_RISK_HREF = '/personal-trades?sort=risk';
+export const OPEN_RISK_HREF = '/trades?sort=risk';
 
 /** The header total from /risk-day: {text, open, risk, tone, state, title, href}. */
 export function openRiskTotal(riskDay, {loading = false, error = ''} = {}) {

@@ -15,7 +15,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from ideas.alerts import service
-from shared.contracts.alert_types import CAPTURE_LOSS
+from shared.contracts.alert_types import BACKUP_DRIVE_MISSING, CAPTURE_LOSS, STRATEGY_PRODUCER
 
 FEED_FIELDS = ("alert_id", "alert_key", "fire_no", "fired_at", "data_as_of", "data_age_s", "data_source", "expires_at",
                "acked", "reports", "severity")
@@ -24,7 +24,11 @@ FEED_FIELDS = ("alert_id", "alert_key", "fire_no", "fired_at", "data_as_of", "da
 def _life(view: dict) -> dict:
     """T-3549: the idea's lifecycle {state, words, since, sent_at} when it has one (desk_action.lifecycle_verification
     reads it before the feed is trimmed); nothing otherwise, so a row without one costs no bytes."""
-    return {"lifecycle": view["lifecycle"]} if view.get("lifecycle") else {}
+    out = {"lifecycle": view["lifecycle"]} if view.get("lifecycle") else {}
+    if view.get("news"):   # T-3611 step 5: the sent alert's news context, its small form (alert-box.js reads it)
+        from ideas.alerts import news_context
+        out["news"] = news_context.compact(view["news"])
+    return out
 
 
 def annotate(conn, alerts: list[dict], now: datetime) -> list[dict]:
@@ -55,7 +59,9 @@ def annotate(conn, alerts: list[dict], now: datetime) -> list[dict]:
 # lost live data, producer capture_check, with its compact ``capture`` block and never a ``service`` one, so no Restart).
 # Read-only; firing is unchanged.
 # T-3092: an idea's notification has its row here too: its inbox card (pending or held) is a queue row, not a feed row.
-SERVICE_ONLY_PRODUCERS = (service.MONITOR, "LIQUIDITY_WATCH", service.LINKS, "watchdog", "capture_check")
+# T-3612: a Strategy idea (producer strategy_ideas) has no inbox row either; its card rides in alert_detail
+SERVICE_ONLY_PRODUCERS = (service.MONITOR, "LIQUIDITY_WATCH", service.LINKS, "watchdog", "capture_check", STRATEGY_PRODUCER,
+                          "backup_drive")   # T-3353: the external backup drive not attached, with its compact ``drive`` block
 SERVICE_ONLY_KINDS = (service.READY_TO_TAKE, *service.ENTRY_KINDS)
 SERVICE_ONLY_READ = 500   # T-3092: every open alert of a busy day, not capped to hide ideas (the service's own bound)
 
@@ -79,6 +85,9 @@ def service_only(conn, now: datetime, skip: set[str] | None = None) -> list[dict
         elif view["kind"] == CAPTURE_LOSS:   # T-3190: which symbols, how many minutes, repairable tonight
             from ideas.alerts import ops_facts
             rows[-1]["capture"] = ops_facts.capture_view(view.get("detail") or {})
+        elif view["kind"] == BACKUP_DRIVE_MISSING:   # T-3353: which drive, since when
+            from ideas.alerts import backup_drive
+            rows[-1]["drive"] = backup_drive.drive_view(view.get("detail") or {})
     return rows
 
 
@@ -92,7 +101,7 @@ def service_only(conn, now: datetime, skip: set[str] | None = None) -> list[dict
 # /api/ideas/alerts and the alert history. category is only read to ask "is it your trade?", so it stays on such a row.
 IDEA_ROW_KEYS = ("event_id", "event_type", "category", "event_at", "symbol", "idea_id", "tradingsymbol", "name",
                  "alert_key", "severity", "tier", "reports", "verification", "direction", "direction_exposure", "rank",
-                 "order_note", "idea_cost", "card", "my_strategy", "signal_group",
+                 "order_note", "idea_cost", "card", "my_strategy", "signal_group", "news",   # T-3611: news context
                  "priority")   # owner 12 Nov 2026: {label, evidence} of a setup on the paper priority list (alerts-fx classify)   # T-3144: the setup's name, a short string; its group of one stock and side
 OWN_TRADE_CATEGORIES = ("PERSONAL_TRADE", "TRADE")
 

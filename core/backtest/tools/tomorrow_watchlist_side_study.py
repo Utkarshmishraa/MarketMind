@@ -160,7 +160,7 @@ def _two_sided(pick: Mapping) -> bool:
 def name_rows(job: tuple) -> list[dict]:
     """Every development session's pick of one name under each ``prefer`` (nothing after the last outcome bar is read)."""
     from ideas.ideas.equity import daily_contexts
-    from ideas.ideas.params import load_params
+    from shared.contracts.ideas_params import load_params
     from ideas import tomorrow_watchlist as tw
     from option_charges import load_costs
     key, folder, wanted, nifty_change, next_of, last_allowed = job

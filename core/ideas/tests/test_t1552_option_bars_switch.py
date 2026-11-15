@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta, timezone
 from ideas import bar_source
 from ideas.candles import Candle
 from ideas.ideas import ports
-from ideas.ideas.params import ROUTING_ONLY_BLOCKS, load_params
+from shared.contracts.ideas_params import ROUTING_ONLY_BLOCKS, load_params
 from ideas.ideas.service import IdeasService
 from ideas.ideas.stream_leases import StreamLeases, enabled, lease_targets
 from shared.observability.service_token import HEADER, read_token

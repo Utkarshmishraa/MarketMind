@@ -12,6 +12,7 @@ from __future__ import annotations
 import pytest
 
 from ideas.ideas import backtest_gate, card_readiness, desk_action, risk_gate
+from shared.contracts import risk_rules
 from ideas.tests.test_t2111_desk_action import take_card
 
 NO_EDGE = {"verdict": "HOLD", "code": "UNPROVEN_FAMILY", "expectancy": -186.0, "n": 604, "t1_rate": 0.58,
@@ -78,7 +79,7 @@ def test_a_stale_quote_or_closed_session_is_still_refused(over, lane, reason):
 
 
 def test_the_backtest_evidence_check_never_blocks_the_risk_gate_whatever_the_config(monkeypatch):
-    config, _ = risk_gate.load_config()
+    config, _ = risk_rules.load_config()
     gate = dict(config["idea_gate"])
     gate["non_blocking_checks"] = []                         # a config that forgot it
     cfg = {**config, "idea_gate": gate}

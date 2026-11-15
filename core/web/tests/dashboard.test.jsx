@@ -358,12 +358,12 @@ describe('UNAVAILABLE paths', () => {
 describe('from the desk', () => {
   // T-2507 (design 8.2): the To approve table (premium vs entry, CHASE / DECIDE) left; the Desk decides, the Dashboard
   // says how many ideas wait, in one line that opens the Desk, and nothing at 0
-  it('Ideas on the Desk: only Ready - verified ideas count as ready; watch-only ones are counted apart (owner 6 Nov, T-2953), "No idea waiting" at 0, no internal words', () => {
+  it('Trade ideas: only Ready - verified ideas count as ready; watch-only ones are counted apart (owner 6 Nov, T-2953), "No idea waiting" at 0, no internal words', () => {
     const row = desk_action => ({ symbol: 'X', desk_action });
     const ready = { ...monitor, counts: { ...monitor.counts, queue: 3 }, queue: { items: [row('TAKE'), row('TAKE'), row('WATCH')] } };
     expect(deskWaiting(ready)).toEqual({ count: 2, watching: 1, asOf: monitor.as_of });
     const html = page(ist(D, '11:42:07'), { monitor: { data: ready, error: '' } }).html;
-    expect(html).toMatch(/data-card="desk"[\s\S]*Ideas on the Desk[\s\S]*href="\/orchestrator">2 ready · verified ›/);
+    expect(html).toMatch(/data-card="desk"[\s\S]*Trade ideas[\s\S]*href="\/ideas">2 ready · verified ›/);
     expect(text(html)).not.toMatch(/CHASE|DECIDE|To approve|Premium now vs entry|Approve\b|Reject\b/);
     const watch = { ...monitor, counts: { ...monitor.counts, queue: 2 }, queue: { items: [row('WATCH'), row('WATCH')] } };
     expect(deskWaiting(watch)).toEqual({ count: 0, watching: 2, asOf: monitor.as_of });
@@ -404,7 +404,7 @@ describe('no chart request before opening; research drawer on demand', () => {
     expect(t).toContain('Open in Live chart');
     expect(t).toContain('Kite · 15:14:59 · 10 s');   // owner 12 Nov 2026: the price tile's source and age line
     expect(t).toContain('does not approve a trade');
-    expect(liveChartHref('M&M')).toBe('/chart?symbol=M%26M');
+    expect(liveChartHref('M&M')).toBe('/charts?symbol=M%26M');
   });
   it('T-2451: the server\'s fixed sentences carry the rule-text label, never the AI label', () => {
     const research = { answer: 'Relevant source evidence is shown below.', answer_source: 'rule_text', results: [] };
@@ -426,7 +426,7 @@ describe('no chart request before opening; research drawer on demand', () => {
 
 describe('one canonical dashboard', () => {
   it('mounts the dashboard directly, regardless of retired query and storage choices', () => {
-    const source = readFileSync(path.resolve(here, '../app/dashboard/page.jsx'), 'utf8');
+    const source = readFileSync(path.resolve(here, '../app/home/page.jsx'), 'utf8');
     expect(source).toContain('<Dashboard config={config} />');
     expect(source).not.toMatch(/DashSwitch|pickDashMode/);
   });
@@ -437,7 +437,7 @@ describe('one canonical dashboard', () => {
 });
 
 // T-2507 (design 8.2, owner 31 Oct; old code: the heatmap was the second card on a 3- or 4-column grid, before NIFTY 50
-// today): the cards read in urgency order on every grid and in every phase: act now (Ideas on the Desk), then watch
+// today): the cards read in urgency order on every grid and in every phase: act now (Trade ideas), then watch
 // (NIFTY 50 today, Bank NIFTY today, Events), then info (Sectors, Biggest moves, Heatmap, the phase card).
 // T-1765 keeps the heatmap wide beside one-column cards on the grids layout.json lists.
 describe('T-2507 Dashboard cards in urgency order (act now, watch, info)', () => {
@@ -486,7 +486,7 @@ describe('teaching and phone', () => {
   });
   it('phone: section buttons Indices / Movers / Events jump to the stacked cards', () => {
     const html = renderToStaticMarkup(<DashboardView view={buildView(inputs(ist(D, '11:00:00')))} ui={ui} set={set} universe={universe} now={ist(D, '11:00:00')} />);
-    expect(html).toMatch(/aria-label="Dashboard sections"/);
+    expect(html).toMatch(/aria-label="Home sections"/);
     expect(text(html)).toMatch(/Indices Movers Events/);
   });
   it('T-2173 phone: no swipe hint (the KPI tiles wrap, nothing scrolls sideways)', () => {
@@ -560,7 +560,7 @@ describe('T-2507 the Dashboard KPI strip (design 8.2)', () => {
     const news = { data: { fetchedAt: `${D}T11:40:00+05:30`, items: [{ id: 1, title: 'x', tickers: ['RELIANCE'] }, { id: 2, title: 'y', tickers: ['ITC'] }] }, error: '' };
     const mine = { ...monitor, active: [], queue: { items: [{ event_id: 'r1', symbol: 'RELIANCE' }] } };
     const view = buildView(inputs(ist(D, '11:00:00'), { news, monitor: { data: mine, error: '' } }));
-    expect(dashboardKpis(view).find(k => k.id === 'news')).toMatchObject({ value: '1', unit: 'story', change: 'RELIANCE · 0 on open trades, 1 on Desk ideas' });
+    expect(dashboardKpis(view).find(k => k.id === 'news')).toMatchObject({ value: '1', unit: 'story', change: 'RELIANCE · 0 on open trades, 1 on trade ideas' });
     const html = renderToStaticMarkup(<DashboardView view={view} ui={ui} set={set} universe={universe} now={ist(D, '11:00:00')} />);
     expect(html).not.toMatch(/data-testid="dash-news"|Market news/);
   });
@@ -575,7 +575,7 @@ describe('T-2507 the Dashboard cards (design 8.2)', () => {
       if (hms !== '08:55:00') expect(text(html)).not.toMatch(/max pain/i);   // T-2861: before the open, the brief's line only
     }
   });
-  it('urgency order: Ideas on the Desk, then the watch cards (indices, events), then the information cards', () => {
+  it('urgency order: Trade ideas, then the watch cards (indices, events), then the information cards', () => {
     const view = withPlan('11:00:00').view;
     const ids = dashboardCards({ view, ui, set, universe, cols: 2 }).map(c => c.id);
     expect(ids).toEqual(['desk', 'n50', 'bank', 'events', 'provisional', 'sectors', 'moves', 'heat', 'phase']);
@@ -641,21 +641,21 @@ describe('T-2507 the phase card (design 8.2 / 8.6)', () => {
   it('after the close: Evening recap, market only, with Ideas today and Add evening notes (no Ideas / Hits / Stops / Total R)', () => {
     const v = phaseCardView(at('18:00:00'), { ...plan, evening_recap: { ...plan.evening_recap, visible: true } });
     expect(v.title).toBe('Evening recap');
-    expect(v.links.map(l => [l.text, l.href])).toEqual([['Ideas today ›', '/orchestrator?review=today'],
-      ['Add evening notes ›', '/personal-trades?tab=history#evening-notes']]);
+    expect(v.links.map(l => [l.text, l.href])).toEqual([['Ideas today ›', '/ideas?review=today'],
+      ['Add evening notes ›', '/trades?tab=history#evening-notes']]);
     const t = text(withPlan('18:00:00', { evening_recap: { ...plan.evening_recap, visible: true } }).html);
     expect(t).not.toMatch(/\bHits\b|\bStops\b|Total R|Biggest mover|\+1\.25 R/);
   });
   it('weekend: the last session, this week\'s result and the evening notes as links', () => {
     const v = phaseCardView(phaseAt(config, ist('2026-10-17', '10:00:00')), plan);
     expect(v).toMatchObject({ title: 'Last session', lines: ['Last session: Fri 16 Oct'] });
-    expect(v.links.map(l => l.href)).toEqual(['/orchestrator?review=today', '/personal-trades', '/personal-trades?tab=history#evening-notes']);
+    expect(v.links.map(l => l.href)).toEqual(['/ideas?review=today', '/trades', '/trades?tab=history#evening-notes']);
   });
 });
 
-// T-2555 (owner 1 Nov, after the revert of the first attempt: Ideas on the Desk joined AHEAD of the drawn cards when its
+// T-2555 (owner 1 Nov, after the revert of the first attempt: Trade ideas joined AHEAD of the drawn cards when its
 // read answered, a 0.40 shift): while the monitor, plan and company reads are pending the page draws its fixed watch list
-// in its final order, Ideas on the Desk included, each with a loading body in its final box; the info cards (sectors,
+// in its final order, Trade ideas included, each with a loading body in its final box; the info cards (sectors,
 // moves, heatmap, phase card) come last and join once their reads answered.
 // Old code: the page drew no card until every read had answered (cardsPending -> []), and the desk card was missing at 0.
 describe('T-2555 the Dashboard fixed cards while its reads are pending', () => {

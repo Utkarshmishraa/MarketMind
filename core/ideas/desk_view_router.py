@@ -163,7 +163,7 @@ class DeskView:
         # T-3461 (in-app timing 13 Nov: 531 ms against 500 ms, in the session): the click waited for the whole monitor
         # build (1-5 s in the session) whenever one was due, although the Desk it was clicked on shows the kept build.
         # Like the Desk view's GET (T-3314) it is served the kept build at once (a write since still waits); only an idea
-        # the kept build does not have waits for the newest build before it is answered "no longer on the Desk".
+        # the kept build does not have waits for the newest build before it is answered "no longer in Ideas".
         result, meta = await self.latest(KEY, wait=False)
         row, lane = idea_detail.find(result, event_id)
         if row is None:
@@ -171,7 +171,7 @@ class DeskView:
             row, lane = idea_detail.find(result, event_id)
         steps.lap("monitor")
         if row is None:
-            raise HTTPException(404, "This idea is no longer on the Desk")
+            raise HTTPException(404, "This idea is no longer in Ideas")
         full = row
         if self.detail is not None:
             try:
@@ -225,7 +225,7 @@ def watch_roots() -> tuple[str, ...]:
     index the lane fires on shows the level it fires at (owner 13 Nov 2026: SENSEX, FINNIFTY and the other indices too).
     An unreadable list raises (the Watch band then says it could not be read; never a guessed list)."""
     from ideas.ideas.option_lane import check
-    from ideas.ideas.params import load_params
+    from shared.contracts.ideas_params import load_params
     return check.settings(load_params())["index_roots"]
 
 
@@ -249,7 +249,7 @@ def watch_day(now: datetime):
     the last session's high and low (owner 10 Nov 2026: the old rule took the last session itself off-session, so a
     holiday showed the levels of the session before it)."""
     import shared.session
-    from ideas.ideas.series import IST
+    from shared.session import IST
     current = shared.session.session_of(now)
     if current is not None and shared.session.quiet_since(now) is None:
         return current, False

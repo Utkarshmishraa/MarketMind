@@ -490,7 +490,7 @@ class InsightData:
                                           f"session {expected}; asked again in {int(LAST_SESSION_RETRY)} s")
             except Exception as exc:  # noqa: BLE001 — reported as the row's reason, never raised into a reader
                 move, reason = None, f"Kite daily candles unavailable: {exc}"[:200]
-                # T-1086 (live Sat 24 Oct: Kite login expired, the cards said 'Not available' while /chart showed
+                # T-1086 (live Sat 24 Oct: Kite login expired, the cards said 'Not available' while /charts showed
                 # Friday from cached candles): the completed daily candles this service already holds still answer
                 cache = getattr(self.kite, "candle_cache", None)
                 if token and cache is not None:

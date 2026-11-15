@@ -1,6 +1,6 @@
 // T-1601 (part B): the Desk's sound ownership (T-3266: desk-view.js and its chart / TEST / cap / phone rules went with the
 // old Desk) (alerts-global/coordinator.js + desk-presence.js). Fails on the old
-// code: desk-view.js had none of these functions (they were inline in desk-v2.js only), and on /orchestrator the shell
+// code: desk-view.js had none of these functions (they were inline in desk-v2.js only), and on /ideas the shell
 // waited DESK_WAIT_MS for a Desk frame that the React Desk never sends, silent and not a desk tab in the election.
 // Every payload below is SIMULATED.
 import {describe, expect, it} from 'vitest';
@@ -22,10 +22,10 @@ describe('the React Desk in the page: the shell plays the Desk\'s sounds at once
     s.start();
     return {s, step: ms => { t += ms; }};
   };
-  it('on /orchestrator: plays and reads alerts immediately while the React Desk is drawn', () => {
+  it('on /ideas: plays and reads alerts immediately while the React Desk is drawn', () => {
     const inPage = {on: true};
     const {s} = make(inPage);
-    s.focus(); s.setPath('/orchestrator');
+    s.focus(); s.setPath('/ideas');
     expect(s.shouldPoll(false)).toBe(true);
     expect(s.shellPlays()).toBe(true);
   });
@@ -34,7 +34,7 @@ describe('the React Desk in the page: the shell plays the Desk\'s sounds at once
     let t = 1000;
     const a = createShellSound({storage, id: 'A', now: () => t, deskInPage: () => true});
     const b = createShellSound({storage, id: 'B', now: () => t});
-    a.start(); b.start(); a.setPath('/orchestrator'); b.setPath('/dashboard');
+    a.start(); b.start(); a.setPath('/ideas'); b.setPath('/home');
     t += 1000; a.focus(); t += 1000; b.focus();
     [a, b].forEach(x => x.onStorage({key: fx.OWNER_PREFIX}));
     expect([a.shellPlays(), b.shellPlays()]).toEqual([true, false]);

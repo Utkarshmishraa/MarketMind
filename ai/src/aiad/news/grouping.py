@@ -15,7 +15,8 @@ from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from functools import lru_cache
 
-from aiad.news import collector
+from aiad.news import collector, official
+from aiad.news.taxonomy import ROUTINE
 from aiad.news.sources import GENERAL_FEEDS
 
 NEAR_HOURS = 18      # reworded headlines older than this apart are a later story ("Sensex rallies" comes daily)
@@ -69,6 +70,8 @@ def same_story(a: dict, b: dict) -> bool:
     """THE near-duplicate rule: the same headline within EXACT_HOURS, or within NEAR_HOURS a reworded one that matches by
     `collector.title_match` (never two different stocks, never a shared template alone) and states no different figures.
     An undated report joins only on the same headline, because its age is unknown."""
+    if official.is_official(a.get("source_id")) or official.is_official(b.get("source_id")):
+        return False   # T-3609: a filing is its own story, never joined with another report on a read
     ta, tb = _ts(a.get("published_at")), _ts(b.get("published_at"))
     apart = abs(ta - tb) / 3600 if ta is not None and tb is not None else None
     if normal_title(a) == normal_title(b):
@@ -134,6 +137,8 @@ def is_not_news(story: dict) -> bool:
     title = str(story.get("title") or "")
     if _NOT_NEWS.search(title):
         return True
+    if story.get("topic") in ROUTINE and official.is_official(story.get("source_id")):
+        return True   # T-3609: a fund NAV, a newspaper copy or a compliance certificate is a filing, not market news
     feeds = (story.get("provenance") or {}).get("feed_ids") or [story.get("source_id")]
     if story.get("symbols") or not all(f in GENERAL_FEEDS for f in feeds):
         return False

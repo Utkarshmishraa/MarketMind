@@ -7,7 +7,7 @@
 //   list deltas underneath, the request telemetry of lib/api-client backendFetch).
 import {useContext, useEffect, useSyncExternalStore} from 'react';
 import {QueryClientContext, useQuery, type QueryClient, type UseQueryResult} from '@tanstack/react-query';
-import {orchestratorBaseUrl, serverBaseUrl, trackerBaseUrl} from '@/lib/backend-transport';
+import {ideasBaseUrl, serverBaseUrl, trackerBaseUrl} from '@/lib/backend-transport';
 import {canonicalKey, getDataHub, pollPeriod, pushCovered, PUSH_SAFETY_MS} from '@/lib/data-hub';
 import {marketPhase, rebuildRetry, sessionPeriod} from '@/lib/poll-cadence';
 import {onShellSession} from '@/lib/shell-session';
@@ -40,7 +40,7 @@ export const QUERY_KEYS = {
   // positions are a dataset (DATASET keys below)
   personalTrade: (id: string, rev: string) => ['tracker-personal-trades', 'trade', id, rev] as const,   // T-2241: one closed trade's file
   kitePositions: ['broker-kite-positions'] as const,
-  contractFacts: ['orchestrator-contract-facts'] as const,
+  contractFacts: ['ideas-contract-facts'] as const,
   insight: (path: string, params: Record<string, string | number | boolean | null> = {}) => ['market-insight', path, params] as const,
   // T-1254: Portfolio (hooks/usePortfolio.ts, useHoldings.ts)
   portfolioKiteConnection: ['portfolio-kite-connection'] as const,
@@ -101,9 +101,9 @@ export const DATASETS = {
   // T-1510: the session's ideas list (News "mine" reads it; the start-up warm builds it). T-2877 (owner 5 Nov: every idea
   // is listed): every idea of the session, not only the notified ones (an idea kept silent is Being tested on paper)
   deskIdeas: {base: 'orchestrator', path: '/api/ideas/list?mode=live&limit=400&session=latest&carry=true', intervalMs: 60_000},
-  // T-1919: Charts reuses the server's read-only ticker universe; no stock catalogue endpoint of its own. T-1941: the
-  // server route is /tickers/universe (no /api prefix, like /session/today); /api/... 404s through /api/broker.
-  tickerUniverse: {base: 'server', path: '/tickers/universe', intervalMs: 300_000},
+  // T-1919 / T-3610: the Charts and Market insight stock search: the NSE stocks of market-data's Kite instrument list
+  // (GET /api/market/stocks through its allow-list relay; was the broker's ticker scanner universe). No quotes.
+  stockList: {base: 'next', path: '/api/market-data/market/stocks', intervalMs: 300_000},
   topIdeas: {base: 'orchestrator', path: '/api/ideas/list/top?n=10', intervalMs: 60_000},
   // T-2449: Market insight's "our past ideas" on a symbol: the newest notified ideas of every session (no events), filtered
   // on the page; the same ideas list the Desk reads, without its session filter
@@ -126,7 +126,7 @@ export const DATASETS = {
 } as const satisfies Record<string, Dataset>;
 export type DatasetName = keyof typeof DATASETS;
 
-const BASES: Record<DatasetBase, () => string> = {orchestrator: orchestratorBaseUrl, tracker: trackerBaseUrl, server: serverBaseUrl,
+const BASES: Record<DatasetBase, () => string> = {orchestrator: ideasBaseUrl, tracker: trackerBaseUrl, server: serverBaseUrl,
   next: () => ''};
 export const datasetUrl = (name: DatasetName) => `${BASES[DATASETS[name].base]()}${DATASETS[name].path}`;
 /** The canonical React Query key of a dataset: ['data', name]. */
@@ -168,7 +168,7 @@ export function readDataset<T = unknown>(name: DatasetName, {maxAgeMs, timeoutMs
 /** T-2592: the shell rail's read of the tab's one /monitor answer: the same URL and sharing window as the pages' polls
  *  (so one request serves both), the compact view while the tab is hidden. */
 export function readMonitor<T = unknown>(hidden = false): Promise<T> {
-  return getJson(`${orchestratorBaseUrl()}${monitorPath(hidden)}`,
+  return getJson(`${ideasBaseUrl()}${monitorPath(hidden)}`,
     {maxAgeMs: Math.floor((Number(basePeriod('monitor', undefined)) || 0) * SHARE_OF_PERIOD), timeoutMs: 8_000}) as Promise<T>;
 }
 

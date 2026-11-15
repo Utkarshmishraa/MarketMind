@@ -21,11 +21,11 @@ from typing import Any, Awaitable, Callable
 
 from ideas import alert_budget, pnl_contract, stage_timing
 from ideas.ideas import early_exit
-from ideas.ideas.params import quote_stale_seconds
+from shared.contracts.ideas_params import quote_stale_seconds
 from ideas.ideas import trade_evidence_log
 from ideas.ideas.trade_attribution import evidence_state, execution_comparison, link_association
 from ideas.contract_validity import NOT_LIVE, UNVERIFIED, contract_check
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.inbox import ALERT_ONLY, HELD_BACKTEST, LAPSED, lifecycle_note
 from ideas import clock as clk
 from ideas.read_flights import ReadFlights
@@ -85,7 +85,7 @@ def close_on(cfg: dict, day: date) -> time:
 def load_monitoring(params: dict | None = None) -> dict:
     """The validated `monitoring:` block plus the option idea cut-off (approval_lapse.idea_expiry). Raises MonitoringConfigError."""
     if params is None:
-        from ideas.ideas.params import load_params
+        from shared.contracts.ideas_params import load_params
         try:
             params = load_params()
         except Exception as exc:  # noqa: BLE001 - T-1890: unreadable config fails closed with its reason
@@ -585,7 +585,7 @@ def _auto_link(store, positions: list[dict], now: datetime, cfg: dict) -> dict[s
 
 
 ALERT_LINK_REASON = ("linked automatically: your buy on the exact contract of the idea alerted at {alert} today "
-                     "(bought {entered}); you did not approve it on the Desk")
+                     "(bought {entered}); you did not approve it in Ideas")
 
 
 def alert_matches(store, positions: list[dict], now: datetime, cfg: dict) -> dict[str, dict]:
@@ -643,13 +643,13 @@ def alert_matches(store, positions: list[dict], now: datetime, cfg: dict) -> dic
         taken = [i for i in idea_ids if i in linked_ideas]
         if len(idea_ids) > 1:
             reason = (f"not linked: {len(idea_ids)} alerted ideas on this exact contract today "
-                      f"({', '.join(idea_ids)}); which one you took cannot be told apart, link it on the Desk")
+                      f"({', '.join(idea_ids)}); which one you took cannot be told apart, link it in Ideas")
         elif taken:
             reason = (f"not linked automatically: idea {taken[0]} on this contract already has a "
                       f"{linked_ideas[taken[0]]} link")
         elif len(per_idea[idea_ids[0]]) > 1:
             reason = (f"not linked: {len(per_idea[idea_ids[0]])} open positions on this contract match idea "
-                      f"{idea_ids[0]}; link the one you took on the Desk")
+                      f"{idea_ids[0]}; link the one you took in Ideas")
         elif ideas.get(idea_ids[0]) is None:
             reason = f"not linked: idea {idea_ids[0]} is not in the idea store"
         else:
@@ -1036,8 +1036,8 @@ def _notice_events() -> frozenset:
     if _NOTICES["events"] is not None and clk.monotonic() - _NOTICES["at"] < QUALITY_TTL_SECONDS:
         return _NOTICES["events"]
     try:
-        from ideas.ideas import risk_gate
-        raw = ((risk_gate.load_config()[0] or {}).get("idea_gate") or {}).get("not_approvable_events")
+        from shared.contracts import risk_rules
+        raw = ((risk_rules.load_config()[0] or {}).get("idea_gate") or {}).get("not_approvable_events")
         events = frozenset(str(e).upper() for e in raw) if isinstance(raw, list) else NOTICE_DEFAULT
     except Exception:  # noqa: BLE001 - the approve route refuses these anyway; only the lane they are listed in depends on it
         _log.warning("notice_events_unreadable", exc_info=True)
@@ -1328,8 +1328,31 @@ def _market_open(now: datetime, kind: str | None) -> bool | None:
         return None
 
 
+def _seconds_since_open(now: datetime, kind: str | None) -> float | None:
+    """Seconds since this instrument segment's first continuous window of today opened (shared.session); None when
+    unknown or before it."""
+    try:
+        import shared.session
+        local = now.astimezone(IST)
+        windows = shared.session.load().continuous_windows(local.date(), "FO" if kind == "OPTION" else "CM_CAS")
+        if not windows:
+            return None
+        since = (local - datetime.combine(local.date(), windows[0][0], IST)).total_seconds()
+        return since if since >= 0 else None
+    except Exception:  # noqa: BLE001 - unknown stays unknown (stale logic unchanged)
+        return None
+
+
+AWAITING_OPEN = "AWAITING_OPEN"
+
+
 def _quote_state(position: dict, age, cfg: dict, now: datetime, cache: dict) -> dict:
-    """``quote_stale`` + ``quote_state`` (FRESH | STALE | MARKET_CLOSED) for one monitor row."""
+    """``quote_stale`` + ``quote_state`` (FRESH | STALE | MARKET_CLOSED | AWAITING_OPEN) for one monitor row.
+    T-3458 (live 13 Nov 09:15:12: six QUOTE_STALE alerts, 543 s old, 12 s after the open): a quote taken before today's
+    continuous open (the 09:06 sync read: the previous session's price) was judged against the age limit as if the
+    market had been open for 9 minutes. While the session has been open for less than the limit, a quote older than
+    the open is AWAITING_OPEN: still never trusted (quote_stale stays True, no approach logic on it), but no stale
+    alarm; once the session has been open longer than the limit without a newer quote it is STALE as before."""
     # code review 23 Oct #1: the Tracker's own price block says stale (a stored tick the stream no longer vouches for)
     old = age is None or age > cfg["quote_stale_seconds"] or (position.get("price") or {}).get("stale") is True
     tracker = str(((position.get("quote") or {}).get("state")) or "").upper()
@@ -1342,6 +1365,13 @@ def _quote_state(position: dict, age, cfg: dict, now: datetime, cache: dict) -> 
         closed = cache[kind] is False
     if old and closed:
         return {"quote_stale": False, "quote_state": "MARKET_CLOSED"}
+    if old and age is not None:
+        key = ("since_open", position.get("kind"))
+        if key not in cache:
+            cache[key] = _seconds_since_open(now, position.get("kind"))
+        since = cache[key]
+        if since is not None and since <= cfg["quote_stale_seconds"] and age > since:
+            return {"quote_stale": True, "quote_state": AWAITING_OPEN}
     return {"quote_stale": old, "quote_state": "STALE" if old else "FRESH"}
 
 
@@ -1374,8 +1404,8 @@ def option_quality() -> dict:
     if _QUALITY["limits"] is not None and clk.monotonic() - _QUALITY["at"] < QUALITY_TTL_SECONDS:
         return _QUALITY["limits"]
     try:
-        from ideas.ideas import risk_gate
-        limits = (risk_gate.load_config()[0] or {}).get("option_quality") or {}
+        from shared.contracts import risk_rules
+        limits = (risk_rules.load_config()[0] or {}).get("option_quality") or {}
     except Exception:  # noqa: BLE001 - judged as "limit missing" (NO_QUOTE), never as OK
         _log.warning("option_quality_unreadable", exc_info=True)
         limits = {}
@@ -1560,6 +1590,9 @@ def _stamp_desk(store, lanes: dict[str, list[dict]], now: datetime, writes: bool
                 desk_action.stamp(lanes, ready(), seen=seen)
         except Exception:  # noqa: BLE001 - retried on the next pass (one alert per idea and session)
             _log.warning("alert_lifecycle_pass_failed", exc_info=True)
+        # T-3611 step 5: the sent alerts' news context in the background (never waits for the AI service)
+        from ideas.alerts import news_context
+        news_context.kick(store, now)
     why = desk_action.why_none(seen, now, _lane_setups(store, session))
     if (ended := _stamp_lifecycle(store, lanes, session)):
         why["lifecycle_rows"] = ended
@@ -1577,9 +1610,12 @@ def _stamp_lifecycle(store, lanes: dict[str, list[dict]], session: str) -> list[
     with their last state. Read only; an unreadable store leaves the rows as they are."""
     from ideas.alerts import lifecycle, service as alert_service
     from ideas.ideas import desk_action
+    from ideas.alerts import news_context
     try:
         with store.connect() as conn:
             found = alert_service.tracks(conn, session)
+            # T-3611 step 5: each sent alert's news context (a labelled warning, never the row's status)
+            news = news_context.views(conn, [t["alert_id"] for t in found.values() if t.get("alert_id")])
     except Exception:  # noqa: BLE001 - the rows keep their own verdict; the next build reads it again
         _log.warning("alert_lifecycle_unreadable", exc_info=True)
         return []
@@ -1591,12 +1627,14 @@ def _stamp_lifecycle(store, lanes: dict[str, list[dict]], session: str) -> list[
                 t = found[idea_id]
                 item["lifecycle"] = {"state": t["state"], "words": t["words"], "since": t["since"], "sent_at": t["sent_at"],
                                      "episode": int(t.get("episode") or 1), "first_sent_at": t.get("first_sent_at")}
+                if t.get("alert_id") in news:
+                    item["news_context"] = news[t["alert_id"]]
                 listed.add(idea_id)
     return [
         {"idea_id": idea_id, "label": t["label"], "state": t["state"],
          "status": (lifecycle.READY_AGAIN if t["state"] == lifecycle.READY and int(t.get("episode") or 1) > 1
                     else lifecycle.STATUS_WORD[t["state"]]),
-         "words": t["words"], "since": t["since"], "sent_at": t["sent_at"]}
+         "words": t["words"], "since": t["since"], "sent_at": t["sent_at"], "news_context": news.get(t.get("alert_id"))}
         for idea_id, t in sorted(found.items(), key=lambda kv: str(kv[1].get("since") or ""), reverse=True)
         if idea_id not in listed and t["sent_at"]]
 
@@ -1619,7 +1657,7 @@ def _proven_types(store) -> dict:
     the page route kept). Unreadable rules or ledger: 'unknown', every card watch only (the card rule fails closed the
     same way)."""
     from ideas.ideas import card_readiness, type_lifecycle
-    from ideas.ideas.params import load_params
+    from shared.contracts.ideas_params import load_params
     try:
         cfg = card_readiness.settings(load_params())
     except Exception:  # noqa: BLE001 - unreadable rules: every entry card is held (card_annotation.mark_readiness)
@@ -2059,8 +2097,9 @@ def held_card_rr(rows: list[dict], risk: dict | None = None) -> None:
     entry.rr_basis), as the router attaches them; plain_facts only reads them. Display only; never raises."""
     from ideas import reward_risk
     from ideas.ideas import risk_gate
+    from shared.contracts import risk_rules
     try:
-        basis = reward_risk.basis_of(((risk if risk is not None else risk_gate.load_config()[0]) or {}).get("entry"))
+        basis = reward_risk.basis_of(((risk if risk is not None else risk_rules.load_config()[0]) or {}).get("entry"))
     except Exception:  # noqa: BLE001 - display only: the answer stays Unknown, never a guessed figure
         _log.warning("held_card_rr_config_unreadable", exc_info=True)
         return
@@ -2080,7 +2119,7 @@ HELD_QUOTE_BUDGET_S = 0.8  # the held cards' display-quote read never holds a De
 
 async def held_display_quotes(store, cfg: dict, now: datetime) -> dict[str, dict]:
     """T-2112 / T-1314 (redo of T-1972, reverted 29 Oct): {event_id: quote_display} for the held lane's option cards
-    (Watch only on the Desk), from the SAME function the watch / notice cards use (liquidity.attach_display_quotes: one
+    (Watch only in Ideas), from the SAME function the watch / notice cards use (liquidity.attach_display_quotes: one
     no-wait read of the stream and the cache, LIVE / STALE / LAST_TRADE with bid, ask and age, UNAVAILABLE with the
     reason; off-market MARKET_CLOSED with the last premium and its time, nothing fetched). Root cause of "no live quote"
     on every held card: the lane was read in _monitor_finish after the cards were quoted, so no held card ever reached a

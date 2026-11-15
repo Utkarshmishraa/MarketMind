@@ -16,9 +16,9 @@ import {EVENING_NOTES_HREF} from '@/components/trades/evening-notes';
 import styles from './Dashboard.module.css';
 
 export const PHASE_LINKS = Object.freeze({
-  ideasToday: {href: '/orchestrator?review=today', text: 'Ideas today ›'},
-  lastIdeas: {href: '/orchestrator?review=today', text: 'Last session\'s ideas ›'},
-  week: {href: '/personal-trades', text: 'This week\'s result ›'},
+  ideasToday: {href: '/ideas?review=today', text: 'Ideas today ›'},
+  lastIdeas: {href: '/ideas?review=today', text: 'Last session\'s ideas ›'},
+  week: {href: '/trades', text: 'This week\'s result ›'},
   notes: {href: EVENING_NOTES_HREF, text: 'Add evening notes ›'},
 });
 

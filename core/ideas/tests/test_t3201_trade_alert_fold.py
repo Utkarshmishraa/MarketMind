@@ -10,9 +10,10 @@ import pytest
 from ideas.alerts import facts, service
 from ideas.alerts.facts import LIQUIDITY_WORSENED
 from ideas.ideas.messages import exit_plan_line
-from ideas.ideas.options import Contract, premium_levels
-from ideas.ideas.params import load_params
-from ideas.ideas.series import IST
+from ideas.ideas.options import premium_levels
+from shared.contracts.option_contract import Contract
+from shared.contracts.ideas_params import load_params
+from shared.session import IST
 from ideas.ideas.store import IdeaStore
 
 T0 = datetime(2026, 11, 3, 5, 0, tzinfo=timezone.utc)   # 10:30 IST, SIMULATED

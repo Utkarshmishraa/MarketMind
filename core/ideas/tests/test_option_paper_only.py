@@ -14,11 +14,11 @@ from ideas.alerts import facts
 from ideas.alerts import service as alert_service
 from ideas.api import create_app
 from ideas.ideas import paper_only
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.tests.test_backtest_gate import daily, gate_root, good_cell, idea, live_store  # noqa: F401
-from ideas.tests.test_backtest_gate_enforce import set_mode
+from ideas.tests.test_backtest_gate_advisory import set_mode
 from ideas.tests.test_runtime import make_settings
-from ideas.tests.test_t1357_negative_expectancy_hold import (alert_events, by_key, cells,  # noqa: F401
+from ideas.tests.gate_scenarios import (alert_events, by_key, cells,  # noqa: F401
                                                                     negative_store, scenario)
 
 NOW = datetime(2026, 10, 26, 10, 30, tzinfo=IST)

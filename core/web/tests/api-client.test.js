@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { getMarketNews, triggerTickerScan, subscribeLivePricesStream } from '../lib/api-client.js';
+import { getMarketNews, subscribeLivePricesStream } from '../lib/api-client.js';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -74,20 +74,6 @@ describe('api-client domain fetchers', () => {
       refresh: 'true',
     });
     expect(options).toEqual(expect.objectContaining({ cache: 'no-store' }));
-  });
-
-  it('calls ticker scan trigger endpoint', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ accepted: true }) })));
-
-    await triggerTickerScan({ forceUniverseRefresh: true });
-
-    expect(fetch).toHaveBeenCalledWith('http://127.0.0.1:8000/tickers/scan/run', expect.objectContaining({ method: 'POST' }));
-  });
-
-  it('surfaces ticker scan trigger error message from proxy', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, json: async () => ({ message: 'Ticker scan proxy could not reach the AI service.' }) })));
-
-    await expect(triggerTickerScan({})).rejects.toThrow('Ticker scan proxy could not reach the AI service.');
   });
 
   it('throws clean error for failed response', async () => {

@@ -11,7 +11,7 @@ import httpx
 import pytest
 
 from src.services import (ai_gateway, decision_evidence_service, knowledge_repository, market_feed, news_events,
-                          news_reader, sentiment_collector)
+                          news_reader)
 
 FIXTURE = Path(__file__).resolve().parents[3] / "ai" / "tests" / "fixtures" / "news" / "page_v1.json"
 NOW = datetime.now(timezone.utc)
@@ -128,9 +128,9 @@ def test_stale_aiad_news_is_projected_and_labelled_stale(monkeypatch, env):
 
 def test_aiad_off_projects_nothing_and_labels_the_events_stale(monkeypatch, env):
     aiad_answers(monkeypatch, httpx.ConnectError("refused"))
-    result = sentiment_collector.analyse_recent_headlines(hours=24)
+    fresh = news_events.current()
     assert events(env) == []
-    assert result["freshness"]["status"] == "STALE" and "AI is off: start it on System" in result["freshness"]["reason"]   # T-1812
+    assert fresh["status"] == "STALE" and "AI is off: start it on System" in fresh["reason"]   # T-1812
 
 
 def test_no_aiad_on_the_machine_is_stale_without_starting_anything(monkeypatch, env):
@@ -153,7 +153,6 @@ def test_an_old_projection_turns_stale(monkeypatch, env):
     assert news_events.freshness(now=datetime.fromisoformat(page["fetched_at"]))["status"] == "OK"
 
 
-# ── T-1259 second fix (live 26 Oct: GET /wealth/sentiment/latest answered {"items": []} with no freshness) ──────────
 # The AI app is a real HTTP server behind an httpx MockTransport; the clock is the fixed NOW above.
 
 def aiad_transport(monkeypatch, handler):
@@ -175,49 +174,11 @@ def ai_down(request: httpx.Request) -> httpx.Response:
     raise httpx.ConnectError("Name or service not known", request=request)
 
 
-def sentiment_route():
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-
-    from src.api import wealth_routes
-
-    app = FastAPI()
-    app.include_router(wealth_routes.router)
-    return TestClient(app)
-
-
-def sentiment_rows(db_path) -> list[tuple]:
-    with sqlite3.connect(db_path) as conn:
-        return conn.execute("SELECT headline, captured_at FROM sentiment_events").fetchall()
-
-
-def test_the_sentiment_feed_follows_the_ai_apps_stories_and_says_how_current_they_are(monkeypatch, env):
-    page = aiad_page()
-    calls = aiad_transport(monkeypatch, lambda request: httpx.Response(200, json=page))
-    body = sentiment_route().get("/wealth/sentiment/latest").json()
-    story = page["items"][0]
-    assert "/v1/news" in calls
-    assert events(env) and events(env)[0][2] == story["title"]
-    assert [item["headline"] for item in body["items"]] == [story["title"]]
-    assert body["items"][0]["capturedAt"] == story["published_at"]
-    assert body["freshness"] == {"status": "OK", "source": "aiad", "asOf": page["fetched_at"], "reason": None}
-
-
-def test_repeated_projections_never_store_a_headline_twice(monkeypatch, env):
-    aiad_transport(monkeypatch, lambda request: httpx.Response(200, json=aiad_page()))
+def test_repeated_projections_store_each_ai_story_once(monkeypatch, env):
+    calls = aiad_transport(monkeypatch, lambda request: httpx.Response(200, json=aiad_page()))
     news_events.project_now()
     news_events.project_now()
-    sentiment_collector.analyse_recent_headlines(hours=24)
-    sentiment_collector.analyse_recent_headlines(hours=24)
-    assert len(sentiment_rows(env)) == 1
-
-
-def test_the_ai_app_down_gives_a_labelled_stale_feed_not_an_empty_silent_one(monkeypatch, env):
-    aiad_transport(monkeypatch, ai_down)
-    body = sentiment_route().get("/wealth/sentiment/latest").json()
-    assert body["items"] == []
-    assert body["freshness"]["status"] == "STALE"
-    assert "AI is off: start it on System" in body["freshness"]["reason"]   # T-1812's one 'AI is off' answer
+    assert "/v1/news" in calls and len(events(env)) == 1
 
 
 def test_a_failed_projection_is_logged_and_shown_in_the_label(monkeypatch, env):

@@ -1,6 +1,6 @@
 // T-2532 (owner 31 Oct, multiple choice "Rows of sentences": the System and Backtest cards were lists of
 // "label · full sentence" rows): the guard. Every card face of the ten views (System › Health, Kite and accounts, Services
-// and jobs, Storage and settings, AI; Backtest › Idea types, Paper, Tuning, Test a day, My strategies) is rendered on
+// and jobs, Storage and settings, AI; Research › Idea types, Paper, Tuning, Test a day, My strategies) is rendered on
 // SIMULATED fixture reads, with only the page template mocked so a card shows its face (chip, body, "more" part and
 // foot); the markup is parsed and the words of each element's OWN text are counted (a run with a letter or digit is a
 // word, "·" is not). No element may hold more than LAYOUT.glanceWords (core/config/ui/layout.json): a short label and a
@@ -25,7 +25,7 @@ vi.mock('next/dynamic', () => ({default: () => function Later() { return null; }
 vi.mock('@/hooks/useOpsBoard', () => ({useOpsBoard: sel => read(sel ? sel(F.board) : F.board)}));
 vi.mock('@/hooks/useSystem', () => ({
   useBrokerAccounts: () => read(F.accounts), useKiteStatus: () => read(F.kite), useSettingsOverview: () => read({settings: []}),
-  useOrchestratorHealth: () => read(null),
+  useIdeasHealth: () => read(null),
 }));
 // each System tab's one prepared read, its parts from the SIMULATED bodies below
 vi.mock('@/hooks/useSystemView', async (orig) => {
@@ -33,7 +33,7 @@ vi.mock('@/hooks/useSystemView', async (orig) => {
   const parts = {health: () => ({board: F.board, jobs: F.batch, storage: F.storage, collection: F.collection, reliability: F.reliability, restarts: {}}),
     jobs: () => ({jobs: F.batch, server_jobs: F.overview}), storage: () => ({storage: F.storage}), kite: () => ({board: F.board}),
     settings: () => ({settings: {settings: []}, jobs: F.batch}),
-    // owner 12 Nov 2026: Backtest › Idea types' Winning now card reads System › Strategies (the lane under the stress model)
+    // owner 12 Nov 2026: Research › Idea types' Winning now card reads System › Strategies (the lane under the stress model)
     strategies: () => ({strategies: {performance: {status: 'ok', label: 'post-initial-tuning comparison', strategies: [],
       experiments: [{name: 'execution portfolio (SIMULATED)', results: [{name: 'router stress plan', trades: 746, net: -183165, win: 0.48, pf: 0.82}]}]},
       maturity: {status: 'ok', groups: [{maturity: 'EXPERIMENTAL', scenarios: [{id: 'S2', enabled: true}]}]}}})};
@@ -78,8 +78,8 @@ F.board = {...BOARD_LIVE, ai: BOARD_AI_ON.ai,
     rec: {words: 'No session today (weekend or exchange holiday): no recording expected', glance: 'Not expected'},
     data: {words: 'Capture resting until the morning start', glance: 'Resting'}}),
   kite_usage: {status: 'OK', families: {quote: fam('OK', 12, 30), historical: fam('OK', 4, 10), other: fam('OK', 1, 2)}}},
-  slow: {enabled: true, incidents: 0, samples: {page_views_day: 76}, items: [{kind: 'page', id: '/backtesting', label: 'Backtest',
-    p95_ms: 7100, incident: false, text: 'Backtest: Families answers in 7.1 s (budget 500 ms) · last 24 h, 76 requests (service 6, browser 65, other 5)'}]}};
+  slow: {enabled: true, incidents: 0, samples: {page_views_day: 76}, items: [{kind: 'page', id: '/research', label: 'Research',
+    p95_ms: 7100, incident: false, text: 'Research: Families answers in 7.1 s (budget 500 ms) · last 24 h, 76 requests (service 6, browser 65, other 5)'}]}};
 F.storage = STORAGE;
 F.batch = {observed_at: '2026-10-30T12:30:00+00:00',
   jobs: [{job: 'market_events', session: '2026-10-30', status: 'FAILED', attempts: 2, reason: 'exit code 2', started_at: '2026-10-30T10:30:00+00:00',
@@ -182,7 +182,7 @@ const CONFIG = {machine: {role: 'live'}, kiteRedirect: {url: 'http://127.0.0.1:4
 const VIEWS = {
   // T-3409: three System pages (Jobs joined Health; Strategies, Settings and Storage are Setup) and the AI page
   'System › Health': async () => { const V = (await import('../components/system/HealthView.jsx')).default; return <V />; },
-  'System › Setup': async () => {
+  'System › Settings': async () => {
     const V = (await import('../components/system/SetupView.jsx')).default;
     const {QueryClient, QueryClientProvider} = await import('@tanstack/react-query');
     return <QueryClientProvider client={new QueryClient()}><V /></QueryClientProvider>;
@@ -194,15 +194,15 @@ const VIEWS = {
     return <QueryClientProvider client={new QueryClient()}><AiPage /></QueryClientProvider>;
   },
   // T-3404: Results holds Idea types, My strategies and Research rules; Test holds Test a day (its cards here) and Test a setup
-  'Backtest › Results': async () => { const V = (await import('../components/backtesting/ResultsTab.jsx')).default; return <V />; },
-  'Backtest › Paper': async () => { const V = (await import('../components/paper-ledger/PaperBoard.jsx')).default; return <V />; },
-  'Backtest › Test a day': async () => {
+  'Research › Results': async () => { const V = (await import('../components/backtesting/ResultsTab.jsx')).default; return <V />; },
+  'Research › Paper': async () => { const V = (await import('../components/paper-ledger/PaperBoard.jsx')).default; return <V />; },
+  'Research › Test a day': async () => {
     const {useTestDayCards} = await import('../components/backtesting/BacktestTestDayRuns.jsx');
     const {PageLayout} = await import('@/components/ui');
-    function TestDay() { return <PageLayout label="Backtest · Test" cards={useTestDayCards()} />; }
+    function TestDay() { return <PageLayout label="Research · Test" cards={useTestDayCards()} />; }
     return <TestDay />;
   },
-  'Backtest › Details': async () => {
+  'Research › Details': async () => {
     const V = (await import('../components/backtesting/DetailsDrawer.jsx')).default;
     const {DrawerProvider} = await import('../components/ui/Drawer.tsx');
     return <DrawerProvider><section data-card="details"><V /></section></DrawerProvider>;
@@ -272,14 +272,14 @@ describe('T-2532 card faces are glance rows: no element on a System or Backtest 
 describe('T-2532 nothing is dropped: each moved sentence is one click away (the row\'s tooltip and drawer)', () => {
   const SENTENCES = {
     'System › Health': ['Kite login needed: the token has expired', 'Market closed: last update 23 h 49 min ago; nothing new until the next session',
-      'No session today (weekend or exchange holiday): no recording expected', 'Backtest: Families answers in 7.1 s (budget 500 ms)',
+      'No session today (weekend or exchange holiday): no recording expected', 'Research: Families answers in 7.1 s (budget 500 ms)',
       'Ticks today: 0 accepted, 0 rejected', 'Machine can close at ~18:10 IST once the backups finish.'],
     'System › Kite and accounts': ['Kite API use is under 80% of every limit', 'Portfolio analysis includes your mutual funds'],
-    'System › Setup': ['Sizes are measured by this machine’s watchdog every 6 hours'],
-    'Backtest › Results': ['no plain-buying control for this idea type: graded on its own result after costs; missing: after-cost result above zero',
+    'System › Settings': ['Sizes are measured by this machine’s watchdog every 6 hours'],
+    'Research › Results': ['no plain-buying control for this idea type: graded on its own result after costs; missing: after-cost result above zero',
       'Bull and bear flag, day candles — bull flag: no edge on development'],
-    'Backtest › Test a day': ['2026-10-26 · failed · ran out of its memory allowance', 'Each trading day runs by itself after the close'],
-    'Backtest › Details': ['This list comes from a test run for older rules.', 'the 2026-10-26 1-minute bars of GRWRHITECH are not archived',
+    'Research › Test a day': ['2026-10-26 · failed · ran out of its memory allowance', 'Each trading day runs by itself after the close'],
+    'Research › Details': ['This list comes from a test run for older rules.', 'the 2026-10-26 1-minute bars of GRWRHITECH are not archived',
       'With the flaw: 100 decided: 35 target 1 first', 'All conditions must hold on the same closed bar'],
   };
   const unescape = s => decode(s.replace(/&#x27;/g, "'"));

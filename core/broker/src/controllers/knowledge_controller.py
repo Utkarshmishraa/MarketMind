@@ -75,6 +75,11 @@ def news(
     window_hours: int = Query(default=72, ge=24, le=720),
     linked_only: bool = Query(default=False),
     about: str = Query(default="", max_length=2000),   # the News card asks once for every symbol you hold or trade
+    category: str = Query(default="", max_length=40),   # T-3611 step 8: AIAD's marks filter the page before it is cut
+    severity: str = Query(default="", max_length=10),
+    official_only: bool = Query(default=False),
+    source: str = Query(default="", max_length=80),
+    sector: str = Query(default="", max_length=80),
 ) -> NewsListResponse:
     from src.services.news_briefing import push_watch_soon
 
@@ -90,6 +95,11 @@ def news(
         window_hours=window_hours,
         linked_only=linked_only,
         about=about,
+        category=category,
+        severity=severity,
+        official_only=official_only,
+        source=source,
+        sector=sector,
     )
     return _valid_news_payload(payload)
 
@@ -128,6 +138,29 @@ def _valid_news_payload(payload: dict) -> dict:
         raise HTTPException(500, "News list is malformed: " + "; ".join(
             f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors()[:3])) from exc
     return payload
+
+
+@router.get("/news/events/{event_id}")
+def news_event(event_id: str) -> dict:
+    """T-3611 step 8: one news event (AIAD's view): its articles with their roles, corrections apart, published vs
+    first-seen, the entities it reaches. Reported information; no personal data; never calls Kite."""
+    from src.services import news_reader
+
+    status, body = news_reader.get_event(event_id)
+    if status != 200:
+        raise HTTPException(status_code=404, detail="News event not found")
+    return body
+
+
+@router.get("/news/exposure/{symbol}")
+def news_exposure(symbol: str) -> dict:
+    """T-3611 step 8: one instrument's modelled exposure links (AIAD's view, UNCALIBRATED). No personal data."""
+    from src.services import news_reader
+
+    status, body = news_reader.get_exposure(symbol.strip().upper())
+    if status != 200:
+        raise HTTPException(status_code=status if status == 422 else 404, detail="No exposure read for that symbol")
+    return body
 
 
 @router.get("/news/{item_id}", response_model=NewsDetailResponse)

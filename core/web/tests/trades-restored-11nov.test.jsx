@@ -8,7 +8,7 @@ import {describe, expect, it, vi} from 'vitest';
 import {renderWithQuery} from './support/render-query.jsx';
 import {afterExitWords, byRisk, chipCounts, extraKpis, filterRows} from '../components/trades/trades-extras.js';
 
-vi.mock('next/navigation', () => ({usePathname: () => '/personal-trades', useRouter: () => ({push: () => {}}),
+vi.mock('next/navigation', () => ({usePathname: () => '/trades', useRouter: () => ({push: () => {}}),
   useSearchParams: () => new URLSearchParams('')}));
 const {TradesView} = await import('../components/trades/TradesPage.jsx');
 const {ClosedFileView, ruleTally} = await import('../components/trades/TradeFile.jsx');

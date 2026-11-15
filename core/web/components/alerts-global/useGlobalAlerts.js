@@ -15,7 +15,7 @@
 import {setTitleFlash} from './tab-title';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {publishMonitor, publishMonitorAcks, publishMonitorUnchanged} from './monitor-feed';
-import {orchestratorBaseUrl} from '@/lib/backend-transport';
+import {ideasBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
 import {canonicalKey, getDataHub} from '@/lib/data-hub';
 import {readMonitor} from '@/hooks/query-core';
@@ -174,7 +174,7 @@ export function useGlobalAlerts(pathname, readOnly) {
     if (s.polling) return;
     s.polling = true; s.lastPoll = Date.now();
     try {
-      const base = orchestratorBaseUrl();
+      const base = ideasBaseUrl();
       let answer;
       try { answer = await readAlerts(s.monitor, typeof document !== 'undefined' && Boolean(document.hidden)); }
       catch { publishMonitor({error: 'unavailable'}); return; }   // keep the last payload: nothing is inferred
@@ -244,7 +244,7 @@ export function useGlobalAlerts(pathname, readOnly) {
     show(s.items.filter((i) => i.id !== item.id));
     if (item.source === 'alert') {
       // T-3523: one reference per click; a retry sends the same body, so the server writes the ack once
-      postClick(fetch, `${orchestratorBaseUrl()}${ACK_PATH}`, ackBody(item, newClientRef()))
+      postClick(fetch, `${ideasBaseUrl()}${ACK_PATH}`, ackBody(item, newClientRef()))
         .then((res) => { if (res && res.ok) s.serverAcked.add(item.id); });
     }
   }, [s, show]);
@@ -254,7 +254,7 @@ export function useGlobalAlerts(pathname, readOnly) {
   const snooze = useCallback(async (item, minutes) => {
     if (readOnly !== false || !isServerAlert(item)) return false;
     try {
-      const res = await postClick(fetch, `${orchestratorBaseUrl()}${SNOOZE_PATH}`, snoozeBody(item, minutes, newClientRef()));
+      const res = await postClick(fetch, `${ideasBaseUrl()}${SNOOZE_PATH}`, snoozeBody(item, minutes, newClientRef()));
       const until = Date.parse((res && res.ok ? await res.json() : null)?.ack?.snooze_until || '');
       if (!Number.isFinite(until)) return false;
       s.snoozes.set(item.id, until); s.repeats.delete(item.id); s.pending.delete(item.id);
@@ -273,7 +273,7 @@ export function useGlobalAlerts(pathname, readOnly) {
     publishMonitorAcks({acks: ackFeed()});
     let out = null;
     try {
-      const res = await fetch(`${orchestratorBaseUrl()}${DISMISS_PATH}`, {method: 'POST', headers: {'content-type': 'application/json'},
+      const res = await fetch(`${ideasBaseUrl()}${DISMISS_PATH}`, {method: 'POST', headers: {'content-type': 'application/json'},
         body: JSON.stringify(dismissBody(plan.dismiss))});
       out = res && res.ok ? await res.json() : null;
     } catch { out = null; }
@@ -304,7 +304,7 @@ export function useGlobalAlerts(pathname, readOnly) {
     };
     // T-586 follow-up: the stream's monitor_changed (or a resync) re-reads the alerts at once, also in a hidden owner tab
     // T-2592: either view of the tab's one /monitor read (the one this tab reads changes with the Desk claim)
-    const monitorKeys = () => [false, true].map(hidden => canonicalKey(`${orchestratorBaseUrl()}${monitorPath(hidden)}`, window.location.origin));
+    const monitorKeys = () => [false, true].map(hidden => canonicalKey(`${ideasBaseUrl()}${monitorPath(hidden)}`, window.location.origin));
     const offEvents = getDataHub()?.onEvent((type, ev) => {
       // T-3092: alert_raised wakes it too: a hidden tab holds no viewer lease, so no monitor_changed may follow a new idea
       if (type !== 'resync' && !(type === 'change' && (isAlertRaised(ev) || monitorKeys().some(k => (ev?.stale || []).includes(k))))) return;

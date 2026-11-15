@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from ideas import holding_review as hr
 from ideas.clock import IST
-from ideas.ideas.series import Bar
+from shared.contracts.bar import Bar
 from ideas.paper_ledger import PaperLedger, ledger_path
 from shared.contracts.kite_session import KiteAccount
 

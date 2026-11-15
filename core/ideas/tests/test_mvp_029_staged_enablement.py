@@ -18,7 +18,7 @@ import copy
 import pytest
 
 from ideas.ideas.option_lane.scenarios import registry
-from ideas.ideas.params import load_params
+from shared.contracts.ideas_params import load_params
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_t3299_scenario_lane import _baseline, _five, judged  # noqa: F401 - the shared fixture
 

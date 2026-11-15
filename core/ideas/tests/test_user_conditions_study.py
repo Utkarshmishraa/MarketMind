@@ -7,7 +7,8 @@ from datetime import date, datetime, time, timedelta
 
 import pytest
 
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from backtest.tools import user_conditions_study as st
 
 T0 = datetime(2025, 3, 3, 9, 15, tzinfo=IST)

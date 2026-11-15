@@ -6,8 +6,9 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
 from hashlib import sha256
 
-from ideas.ideas.equity import DailyContext, short_term_levels
-from ideas.ideas.series import Bar
+from ideas.ideas.equity import short_term_levels
+from shared.contracts.daily_context import DailyContext
+from shared.contracts.bar import Bar
 
 # Labels only (2026-10-07 desk review item 4): the live desk is intraday-only with no overnight carry, so every label says
 # whether the idea family is intraday or positional. The rules behind each horizon are unchanged.

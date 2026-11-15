@@ -282,14 +282,14 @@ def test_provider_quote_reads_are_cached_and_coalesced(tmp_path, monkeypatch):
 # ------------------------------------------------------------------------------------------ M-006 gateway
 def _router_harness(tmp_path, monkeypatch, **kw):
     import yaml
-    from ideas.ideas import risk_gate
+    from shared.contracts import risk_rules
     from ideas.tests.test_signal_router import Harness
     cfg = tmp_path / "signal_engine.yaml"
     cfg.write_text(yaml.safe_dump({"gateway": {"mode": "submit", "max_ideas_per_session": 3, "max_signal_age_min": 5},
                                    "rules": {"window": {"start": "09:30", "end": "14:30"}}}), encoding="utf-8")
     # T-655: through monkeypatch, so it is undone at teardown. A bare assignment here leaked the empty risk config into
     # every later test in the process (test_t566_inbox_diet saw no risk checks and no quote reads).
-    monkeypatch.setattr(risk_gate, "load_config", lambda path=None: ({}, None))
+    monkeypatch.setattr(risk_rules, "load_config", lambda path=None: ({}, None))
     return Harness(tmp_path, cfg, **kw)
 
 

@@ -276,6 +276,17 @@ def _backup_row(kind: str, name: str, limit_key: str | None, what: str, raw: dic
     return {**row, "level": "ok", "word": "Done", "why": f"last good copy {_ist_text(ok_at or at)}"}
 
 
+def external_drive_row(row: dict, drive: dict | None) -> dict:
+    """T-3353 (owner 12 Nov 2026: the E: drive must hold a backup at all times): the external-copy row says in plain
+    words when the watchdog finds the drive not attached (storage.json ``external_drive``); otherwise unchanged."""
+    if not isinstance(drive, dict) or drive.get("attached") is not False:
+        return row
+    since = _ist_text(_parse(drive.get("missing_since")))
+    letter = drive.get("drive") or "The backup drive"
+    return {**row, "level": "act", "word": "Drive missing",
+            "why": f"{letter} is not attached{f' (since {since})' if since else ''}: no copy can reach it; plug it in"}
+
+
 def _disk_row(did: str, name: str, disk: dict | None, growth: float | None, basis: str, th: dict,
               warn_gb: float | None) -> dict:
     if not disk or not isinstance(disk.get("free_bytes"), (int, float)):
@@ -322,13 +333,13 @@ def _disk_file_rows(raw: dict | None, now: datetime, th: dict) -> list[dict]:
             rows.append({**row, "level": "check", "why": "not measured yet: the daily clean-up records it"})
             continue
         text = f"{size:.1f} GB on the drive for {data:.1f} GB of data" if data is not None else f"{size:.1f} GB on the drive"
-        if slack is not None:
-            text += f"; {slack:.1f} GB comes back only with a compact"
+        if slack is not None:   # T-3340: the reclaimable gap; every line stays under 100 characters
+            text += f"; {slack:.1f} GB a compact gives back"
         age = _hours(now, at)
         if age is not None and age > th["disk_file_old_hours"]:
-            rows.append({**row, "level": "check", "why": f"{text} (measured {age:.0f} h ago, {_ist_text(at)})"})
+            rows.append({**row, "level": "check", "why": f"{text} ({age:.0f} h old, {_ist_text(at)})"})
             continue
-        rows.append({**row, "level": "ok", "why": f"{text} (measured {_ist_text(at)})"})
+        rows.append({**row, "level": "ok", "why": f"{text} ({_ist_text(at)})"})
     compact = raw.get("compact") if isinstance(raw.get("compact"), dict) else {}
     every = compact.get("every_days")
     when = " ".join(x for x in (f"every {every} days" if every else None,
@@ -381,6 +392,7 @@ def build_view(body: dict | None, now: datetime, *, th: dict | None = None,
     backup_rows = [_backup_row(k, n, lim, what, backups.get(k), now, th, schedule) for k, n, lim, what in BACKUP_KINDS]
     if not backups:   # nothing read: unknown, not "never ran"
         backup_rows = [{**r, "level": "check", "word": "Unknown", "why": "the backup results were not read"} for r in backup_rows]
+    backup_rows = [external_drive_row(r, body.get("external_drive")) if r["id"] == "external" else r for r in backup_rows]
     policy = body.get("policy") or {}
     growths = [s["growth_bytes_per_day"] for s in stores if s.get("growth_bytes_per_day") is not None]
     docker_growth = sum(max(0, g) for g in growths) if growths else None

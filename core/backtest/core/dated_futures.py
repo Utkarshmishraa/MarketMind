@@ -33,6 +33,7 @@ NO_CONTRACT_DATA = "NO_CONTRACT_DATA"
 ROLL_GAP = "ROLL_GAP"
 CORPORATE_ACTION_IN_HOLD = "CORPORATE_ACTION_IN_HOLD"
 NO_EXIT_DAY = "NO_EXIT_DAY"
+NO_RATE = "NO_RATE"
 DIFF_EPS_PCT = 1e-6        # a dated gross further than this from the series gross counts as priced differently
 
 
@@ -55,7 +56,8 @@ def book_from_continuous(underlying: str, raw, cash, model: dict, holidays: dict
     ratios = c.step_ratios(raw, cash)
     steps = {d: (r - 1) * 100 for d, r in ratios.items()}
     links = {date.fromisoformat(g["resume"]) for g in c.gaps(raw, cash) if g["hole"]}
-    actions = c.corporate_actions(raw, cash, links)
+    from backtest.core import nse_adjustments
+    actions, _ = nse_adjustments.check(underlying, c.corporate_actions(raw, cash, links))   # T-3429: NSE's record
     excluded = links | set(actions)
     expiries = c.monthly_expiries(underlying, days[0], days[-1] + timedelta(days=40), model, holidays)
     # (end of contract k exclusive, start of contract k + 1) per expiry
@@ -97,13 +99,19 @@ def book_from_continuous(underlying: str, raw, cash, model: dict, holidays: dict
             "unattributed": unattributed, "label": SOURCE_KITE_RAW}
 
 
-def price_trade(ev: dict, book: dict, costs: dict) -> dict:
+def price_trade(ev: dict, book: dict, costs: dict, *, entry_at=None, exit_at=None, leg_cost=None, label: str = LABEL) -> dict:
     """``ev`` (a research_rules event with ``entry_day`` (open) and ``exit_day`` (close), ``side``) priced on the dated
     contracts of ``book``: entry_price / exit_price / gross_pct / cost_pct / net_pct, its ``legs`` and ``rolls``; the
-    series' own figures kept as ``series_*``. A trade that cannot be priced gets ``excluded`` (a reason) and no figures."""
+    series' own figures kept as ``series_*``. A trade that cannot be priced gets ``excluded`` (a reason) and no figures.
+    T-3454 hooks: ``entry_at(bar)`` / ``exit_at(bar)`` price the trade's FIRST entry and LAST exit on their contract bar (default
+    its open / close; a roll is always last close -> next open), ``leg_cost(leg, side)`` one leg's round trip in % (default
+    ``fee_pct`` of the leg's entry day); either may give None (no figure: excluded, never priced as free)."""
     from backtest.tools.tomorrow_watchlist_stretch_study import fee_pct
+    entry_at = entry_at or (lambda bar: bar.open)
+    exit_at = exit_at or (lambda bar: bar.close)
+    leg_cost = leg_cost or (lambda leg, side: fee_pct(costs, date.fromisoformat(leg["entry_day"])))
     kept = {"series_gross_pct": ev.get("gross_pct"), "series_net_pct": ev.get("net_pct"),
-            "series_entry_price": ev.get("entry_price"), "series_exit_price": ev.get("exit_price"), "price_source": LABEL}
+            "series_entry_price": ev.get("entry_price"), "series_exit_price": ev.get("exit_price"), "price_source": label}
 
     def out(reason: str, detail: str) -> dict:
         return {**ev, **kept, "gross_pct": None, "net_pct": None, "cost_pct": None, "entry_price": None, "exit_price": None,
@@ -131,26 +139,31 @@ def price_trade(ev: dict, book: dict, costs: dict) -> dict:
             last = bars.get(exit_day)
             if last is None:
                 return out(NO_CONTRACT_DATA, f"contract {expiry.isoformat()} has no bar on {exit_day.isoformat()}")
-            legs.append(_leg(expiry, start, first.open, exit_day, last.close))
+            legs.append(_leg(expiry, start, entry_at(first) if not legs else first.open, exit_day, exit_at(last)))
             break
         held = [s for s in bars if start <= s <= expiry]
         close_day = max(held)
-        legs.append(_leg(expiry, start, first.open, close_day, bars[close_day].close))
+        legs.append(_leg(expiry, start, entry_at(first) if not legs else first.open, close_day, bars[close_day].close))
         i = bisect_right(sessions, close_day)
         if i >= len(sessions):
             return out(ROLL_GAP, f"no session after {close_day.isoformat()}")
         start, k = sessions[i], k + 1
     side = int(ev["side"])
+    if any(leg["entry"] is None or leg["exit"] is None for leg in legs):
+        return out(NO_CONTRACT_DATA, "a leg's price is unknown on its contract bar")
     points = sum(side * (leg["exit"] - leg["entry"]) for leg in legs)
     gross = points / legs[0]["entry"] * 100
-    cost = sum(fee_pct(costs, date.fromisoformat(leg["entry_day"])) for leg in legs)
+    each = [leg_cost(leg, side) for leg in legs]
+    if any(c is None for c in each):
+        return out(NO_RATE, "a futures rate the charges formula needs is missing on a leg's day")
+    cost = sum(each)
     return {**ev, **kept, "entry_price": legs[0]["entry"], "exit_price": legs[-1]["exit"], "gross_pct": gross,
             "cost_pct": cost, "traded_cost_pct": cost, "net_pct": gross - cost, "legs": legs, "rolls": len(legs) - 1}
 
 
-def _leg(expiry: date, entry_day: date, entry: float, exit_day: date, exit_price: float) -> dict:
-    return {"contract_expiry": expiry.isoformat(), "entry_day": entry_day.isoformat(), "entry": float(entry),
-            "exit_day": exit_day.isoformat(), "exit": float(exit_price)}
+def _leg(expiry: date, entry_day: date, entry: float | None, exit_day: date, exit_price: float | None) -> dict:
+    return {"contract_expiry": expiry.isoformat(), "entry_day": entry_day.isoformat(), "entry": None if entry is None else float(entry),
+            "exit_day": exit_day.isoformat(), "exit": None if exit_price is None else float(exit_price)}
 
 
 def reprice(events: list[dict], book: dict, costs: dict) -> tuple[list[dict], list[dict]]:

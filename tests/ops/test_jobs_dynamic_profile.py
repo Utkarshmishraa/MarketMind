@@ -1,0 +1,187 @@
+"""Owner 14 Nov 2026 night ("make power dynamic instead of fixed"; batch jobs on the config of the 14 Nov rebuild): the
+WSL VM is a ceiling and the host watchdog sets the jobs container's CPUs AND memory by need: SESSION (freeze window /
+unverified day), OFF_IDLE (off-market, nothing heavy), OFF_HEAVY (off-market and a heavy job runs or is due), never
+heavy above the Windows RAM ceiling; memory is lowered only once the container uses less than the new limit.
+Fixed clocks, the real session schedule and ops.conf values, a fake Docker, fake heavy / RAM / usage readers."""
+import importlib.util
+import json
+import subprocess
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+IST = timezone(timedelta(hours=5, minutes=30))
+SESSION_DAY = datetime(2026, 11, 6, 11, 0, tzinfo=IST)    # a Friday session, inside the freeze
+NIGHT = datetime(2026, 11, 6, 20, 0, tzinfo=IST)          # the same Friday, after the close
+WEEKEND = datetime(2026, 11, 7, 11, 0, tzinfo=IST)        # a Saturday
+MIB = 1024 * 1024
+
+
+def _load(name: str, rel: str):
+    spec = importlib.util.spec_from_file_location(name, ROOT / rel)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+wd = _load("watchdog_dynamic_profile", "deploy/docker/watchdog.py")
+CONF = wd.POLICY.load_conf()
+N = {k: float(CONF[k]) for k in ("JOBS_CPUS_SESSION", "JOBS_CPUS_OFF_MARKET", "JOBS_CPUS_HEAVY", "JOBS_MEMORY_MB",
+                                 "JOBS_MEMORY_HEAVY_MB", "JOBS_HEAVY_WINDOWS_RAM_MAX_PCT")}
+JOBS = f"{wd.PROJECT}-jobs"
+
+
+def container(cpus, memory_mb):
+    labels = {"com.docker.compose.project": wd.PROJECT, "com.docker.compose.service": "jobs"}
+    return [{"Name": f"/{JOBS}", "Config": {"Labels": labels}, "State": {"Status": "running"},
+             "HostConfig": {"NanoCpus": int(cpus * wd.NANO), "Memory": int(memory_mb * MIB)}}]
+
+
+class FakeDocker:
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, *args, timeout=60):
+        self.calls.append(args)
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+
+def step(tmp_path, at, rows, *, heavy="", ram=50.0, used=1000.0, state=None):
+    docker, new_state = FakeDocker(), {}
+    note, actions = wd.jobs_cpu_step(rows, state or {}, new_state, CONF, at.timestamp(), blocked="", dry_run=False,
+                                     state_dir=tmp_path, docker=docker, heavy_fn=lambda: heavy,
+                                     windows_used_fn=lambda: ram, memory_used_fn=lambda: used)
+    return note, docker.calls, new_state
+
+
+def rows_of(tmp_path):
+    path = tmp_path / wd.REST.REST_LOG
+    return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
+
+
+def update(cpus, memory_mb=None):
+    args = ("update", "--cpus", f"{cpus:g}")
+    if memory_mb is not None:
+        args += ("--memory", f"{memory_mb:g}m", "--memory-swap", f"{memory_mb:g}m")
+    return [args + (JOBS,)]
+
+
+def test_the_profile_values_are_the_owner_config():
+    # the 14 Nov rebuild config for heavy jobs; small otherwise; the heavy CPUs fit the 22-CPU VM ceiling
+    assert (N["JOBS_CPUS_HEAVY"], N["JOBS_MEMORY_HEAVY_MB"]) == (18, 12288)
+    assert N["JOBS_MEMORY_MB"] < N["JOBS_MEMORY_HEAVY_MB"] and N["JOBS_CPUS_OFF_MARKET"] < N["JOBS_CPUS_HEAVY"] <= 22
+    jobs = yaml.safe_load((ROOT / "deploy/docker/compose.yaml").read_text(encoding="utf-8"))["services"]["jobs"]
+    assert float(jobs["cpus"]) == N["JOBS_CPUS_SESSION"]                       # a recreated container starts small
+    assert jobs["mem_limit"] == jobs["memswap_limit"] == f"{CONF['JOBS_MEMORY_MB']}m"
+
+
+def test_off_market_with_a_heavy_job_goes_heavy_cpus_and_memory_together(tmp_path):
+    note, calls, _ = step(tmp_path, WEEKEND, container(N["JOBS_CPUS_OFF_MARKET"], N["JOBS_MEMORY_MB"]),
+                          heavy="running: backtest_run")
+    assert note["profile"] == "OFF_HEAVY" and note["result"] == "changed"
+    assert calls == update(N["JOBS_CPUS_HEAVY"], N["JOBS_MEMORY_HEAVY_MB"])   # memory and swap equal: no swap
+    row = rows_of(tmp_path)[-1]
+    assert row["profile"] == "OFF_HEAVY" and row["memory_to_mb"] == N["JOBS_MEMORY_HEAVY_MB"]
+
+
+def test_off_market_without_a_heavy_job_stays_idle(tmp_path):
+    note, calls, _ = step(tmp_path, WEEKEND, container(N["JOBS_CPUS_OFF_MARKET"], N["JOBS_MEMORY_MB"]))
+    assert note["profile"] == "OFF_IDLE" and note["action"] == "none" and calls == []
+
+
+def test_in_session_a_heavy_job_never_goes_heavy_and_the_reader_is_not_asked(tmp_path):
+    asked = []
+    docker, new_state = FakeDocker(), {}
+    note, _ = wd.jobs_cpu_step(container(N["JOBS_CPUS_HEAVY"], N["JOBS_MEMORY_HEAVY_MB"]), {}, new_state, CONF,
+                               SESSION_DAY.timestamp(), blocked="", dry_run=False, state_dir=tmp_path, docker=docker,
+                               heavy_fn=lambda: asked.append(1) or "running: backtest_run",
+                               windows_used_fn=lambda: 10.0, memory_used_fn=lambda: 500.0)
+    assert note["profile"] == "SESSION" and asked == []
+    assert docker.calls == update(N["JOBS_CPUS_SESSION"], N["JOBS_MEMORY_MB"])
+
+
+def test_above_the_windows_ram_ceiling_it_stays_idle_with_one_line_per_streak(tmp_path):
+    ceiling = N["JOBS_HEAVY_WINDOWS_RAM_MAX_PCT"]
+    rows = container(N["JOBS_CPUS_OFF_MARKET"], N["JOBS_MEMORY_MB"])
+    state = {}
+    for ram in (ceiling + 1, ceiling + 5, None):   # None: unknown is held too (fail closed)
+        note, calls, state = step(tmp_path, WEEKEND, rows, heavy="due in the after-close chain: research_rules",
+                                  ram=ram, state=state)
+        assert note["profile"] == "OFF_IDLE" and "ceiling" in note["held"] and calls == []
+    held = [r for r in rows_of(tmp_path) if r["event"] == "jobs_heavy_held"]
+    assert len(held) == 1 and "research_rules" in held[0]["reason"]
+    note, calls, state = step(tmp_path, WEEKEND, rows, heavy="running: research_rules", ram=ceiling, state=state)
+    assert note["profile"] == "OFF_HEAVY" and "jobs_heavy_held" not in state
+
+
+def test_memory_is_lowered_only_once_the_use_is_under_the_new_limit(tmp_path):
+    heavy = container(N["JOBS_CPUS_HEAVY"], N["JOBS_MEMORY_HEAVY_MB"])
+    note, calls, _ = step(tmp_path, WEEKEND, heavy, used=N["JOBS_MEMORY_MB"] + 100)
+    assert calls == update(N["JOBS_CPUS_OFF_MARKET"]) and "memory stays" in note["reason"]   # CPUs now, memory next run
+    note, calls, _ = step(tmp_path, WEEKEND, heavy, used=None)
+    assert calls == update(N["JOBS_CPUS_OFF_MARKET"])                                          # unknown use: wait
+    note, calls, _ = step(tmp_path, WEEKEND, heavy, used=N["JOBS_MEMORY_MB"] - 600)
+    assert calls == update(N["JOBS_CPUS_OFF_MARKET"], N["JOBS_MEMORY_MB"]) and note["result"] == "changed"
+
+
+def test_the_deploy_step_gives_the_rebuild_the_heavy_profile_off_market_only(tmp_path):
+    def now_at(at, rows):
+        docker = FakeDocker()
+        code, line = wd.jobs_cpus_now(at.timestamp(), inspect_fn=lambda: rows, conf=CONF, state_dir=tmp_path,
+                                      docker=docker, heavy_why="the deploy's backtest rebuild starts next",
+                                      windows_used_fn=lambda: 40.0, memory_used_fn=lambda: 300.0)
+        return code, line, docker.calls
+    small = container(N["JOBS_CPUS_SESSION"], N["JOBS_MEMORY_MB"])
+    code, line, calls = now_at(NIGHT, small)
+    assert code == 0 and "OFF_HEAVY" in line and calls == update(N["JOBS_CPUS_HEAVY"], N["JOBS_MEMORY_HEAVY_MB"])
+    code, line, calls = now_at(SESSION_DAY, small)
+    assert code == 0 and calls == [] and "SESSION" in line
+
+
+BATCHES = [{"name": "session_backfill", "module": "backtest.tools.backfill", "arg": "", "after_close": True},
+           {"name": "backtest_run", "module": "backtest.core.run_wait", "arg": "--session", "after_close": True},
+           {"name": "fo_eod_load", "module": "backtest.tools.fo_bhavcopy", "arg": "load", "after_close": True},
+           {"name": "fo_bhavcopy_fetch", "module": "backtest.tools.fo_bhavcopy", "arg": "nightly", "after_close": True},
+           {"name": "pre_open", "module": "jobs.pre_open", "arg": "", "after_close": False}]
+HEAVY = ("backtest_run", "fo_eod_load")
+
+
+def test_a_heavy_job_is_running_by_its_module_and_first_argument():
+    top = ("PID   COMMAND\n"
+           "1     python -m jobs.loop\n"
+           "42    python -m backtest.tools.fo_bhavcopy nightly --session 2026-11-06\n")
+    assert wd.heavy_running(top, BATCHES, HEAVY) == []               # the light fetch of the same module
+    top += "43    /opt/venv/bin/python -m backtest.tools.fo_bhavcopy load\n"
+    top += "44    python -m backtest.core.run_wait --session 2026-11-06 --gate\n"
+    assert wd.heavy_running(top, BATCHES, HEAVY) == ["fo_eod_load", "backtest_run"]
+
+
+def test_a_heavy_job_is_due_until_it_has_a_final_result_for_the_chains_session():
+    assert wd.heavy_due(None, BATCHES, HEAVY) == [] and wd.heavy_due({}, BATCHES, HEAVY) == []
+    done = {"session_backfill": {"2026-11-05": {"status": "SUCCESS"}},
+            "backtest_run": {"2026-11-05": {"status": "SUCCESS"}}, "fo_eod_load": {"2026-11-05": {"status": "FAILED"}}}
+    assert wd.heavy_due(done, BATCHES, HEAVY) == []                  # yesterday's chain ended
+    started = {**done, "session_backfill": {**done["session_backfill"], "2026-11-06": {"status": "SUCCESS"}}}
+    assert wd.heavy_due(started, BATCHES, HEAVY) == ["backtest_run", "fo_eod_load"]   # tonight's chain began
+    retry = {**started, "backtest_run": {"2026-11-06": {"status": "SUCCESS"}},
+             "fo_eod_load": {"2026-11-06": {"status": "FAILED", "next_attempt_at": "2026-11-06T21:00:00+05:30"}}}
+    assert wd.heavy_due(retry, BATCHES, HEAVY) == ["fo_eod_load"]
+    morning = {**done, "pre_open": {"2026-11-09": {"status": "SUCCESS"}}}   # a morning job keys the next session
+    assert wd.heavy_due(morning, BATCHES, HEAVY) == []
+
+
+def test_the_heavy_jobs_in_ops_conf_are_after_close_jobs_of_batches_yaml():
+    jobs = {j["name"]: j for j in wd.batch_jobs()}
+    names = wd.heavy_jobs(CONF)
+    assert names and all(n in jobs and jobs[n]["after_close"] and jobs[n]["module"] for n in names), names
+    assert jobs["fo_eod_load"]["arg"] == "load" and jobs["backtest_run"]["module"] == "backtest.core.run_wait"
+
+
+def test_docker_stats_memory_use_parses():
+    assert wd.parse_mem_usage("1.5GiB / 12GiB") == 1536.0
+    assert wd.parse_mem_usage("700MiB / 4.5GiB") == 700.0
+    assert wd.parse_mem_usage("") is None and wd.parse_mem_usage("-- / --") is None

@@ -6,7 +6,7 @@ import {loadMachine} from '@/components/system/server-config';
 import {loadKiteRedirect} from '@/components/settings/server-config';
 import {loadConfigContext} from '@/lib/config-context';
 
-// the first title names the page (System · Kite and accounts, System · Setup), like the hydrated one
+// the first title names the page (System · Kite and accounts, System · Settings), like the hydrated one
 export async function generateMetadata({searchParams}) {
   return routeMetadata('/system', new URLSearchParams((await searchParams) || {}).toString());
 }

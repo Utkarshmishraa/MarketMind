@@ -19,7 +19,7 @@ from datetime import date
 from pathlib import Path
 
 from ideas.ideas.option_lane.scenarios import regime_state, rules
-from ideas.ideas.options import Contract
+from shared.contracts.option_contract import Contract
 from ideas.tests import test_t3299_scenario_lane as lane_tests
 from ideas.tests.test_t3299_scenario_lane import Lane, _env, _inbox, _log, _params, store  # noqa: F401 - fixture
 
@@ -90,4 +90,4 @@ def test_a_day_with_no_one_minute_bars_refuses_with_the_reason_once(store, monke
     assert {r.side for r in refused} == {"CE", "PE"}                          # each side of R2 says why
     assert all(r.state == "REFUSED" and r.check["failed_check"] == "scenario_data" for r in refused)
     assert all("no NIFTY 1-minute bars today" in r.check["words"] for r in refused)
-    assert lane.run(66) == [] and _inbox(store) == [] and lane.reads == []   # once a session, never on the Desk
+    assert lane.run(66) == [] and _inbox(store) == [] and lane.reads == []   # once a session, never in Ideas

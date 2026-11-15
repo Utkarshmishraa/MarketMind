@@ -10,9 +10,10 @@ from datetime import date, datetime
 
 from ideas import alert_budget
 from ideas.ideas import risk_gate
-from ideas.ideas.series import IST
+from shared.contracts import risk_rules
+from shared.session import IST
 
-CONFIG = risk_gate.load_config()[0]
+CONFIG = risk_rules.load_config()[0]
 
 
 def at(day: date, hm: str) -> datetime:

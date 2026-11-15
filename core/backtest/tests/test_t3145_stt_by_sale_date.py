@@ -11,7 +11,8 @@ import pytest
 
 import option_charges
 from backtest.outcomes import label_option_trade, label_walked_exit
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from option_charges import load_costs
 
 COSTS = load_costs()

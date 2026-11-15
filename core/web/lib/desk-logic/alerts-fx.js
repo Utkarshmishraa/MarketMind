@@ -108,6 +108,8 @@
       // alert box's act tier -> watch): one soft sound, no banner, kept until Seen; never a siren, never a restart. classify()
       // never picks it (not about a held position); components/alerts-global/service-alerts.js plans it.
       CAPTURE_LOSS:       {severity: 'warn',     sound: 'consider', banner: false, hold: true,  label: 'Live data lost'},
+      // T-3353 (alerts.yaml tiers.data): the external backup drive is not attached; like CAPTURE_LOSS, planned by service-alerts.js
+      BACKUP_DRIVE_MISSING: {severity: 'warn',   sound: 'consider', banner: false, hold: true,  label: 'Backup drive not attached'},
       // T-3201: a held leg crossed into hard to exit (no bid, or a spread far past the limit): one sound, no banner. Every other exit read is a word on its state line.
       HARD_TO_EXIT:       {severity: 'warn',     sound: 'siren',    banner: false, hold: false, label: 'Hard to exit'},
     },
@@ -124,7 +126,7 @@
       WATCH_LOST: 'WATCH_LOST', MONITORING_FAILED: 'MONITORING_FAILED', TRAIL_MOVED: 'TRAIL_PROFIT', STOP_TRAILED: 'TRAIL_PROFIT', POSITION_ADDED: 'POSITION_ADDED', USER_STOP_MOVED: 'USER_STOP_MOVED',
       MIA_STOP_REACHED: 'MIA_STOP_REACHED',
       STOP_PRICE_DOUBT: 'STOP_PRICE_DOUBT', LIQUIDITY_WORSENED: 'HARD_TO_EXIT',
-      ENTRY_DETECTED: 'ENTRY_DETECTED', ENTRY_AGAINST_EVIDENCE: 'ENTRY_AGAINST_EVIDENCE', SERVICE_DOWN: 'SERVICE_DOWN', CAPTURE_LOSS: 'CAPTURE_LOSS',
+      ENTRY_DETECTED: 'ENTRY_DETECTED', ENTRY_AGAINST_EVIDENCE: 'ENTRY_AGAINST_EVIDENCE', SERVICE_DOWN: 'SERVICE_DOWN', CAPTURE_LOSS: 'CAPTURE_LOSS', BACKUP_DRIVE_MISSING: 'BACKUP_DRIVE_MISSING',
       PULLBACK_READ: 'PULLBACK_READ', PULLBACK_HOLDING: 'PULLBACK_READ', PULLBACK_FAILING: 'PULLBACK_READ', PULLBACK_UNCLEAR: 'PULLBACK_READ',
       IDEA: 'NEW_IDEA', NEW_IDEA: 'NEW_IDEA', ACTIVATED: 'ENTRY_REACHED', READY_TO_TAKE: 'READY_VERIFIED',
     },
@@ -217,6 +219,14 @@
   function priorityOf(p) {
     return p && typeof p === 'object' && str(p.label) ? {label: str(p.label), evidence: str(p.evidence)} : null;
   }
+  // T-3611 step 5: the server's news context of a sent idea alert (ideas/alerts/news_context.compact): its words, tone,
+  // first evidence links (http(s) only) and the newest later-news line. A warning beside the alert, never its state. Pure.
+  function newsOf(n) {
+    if (!n || typeof n !== 'object' || !str(n.text)) return null;
+    const links = (Array.isArray(n.links) ? n.links : []).filter(l => l && /^https?:\/\//.test(str(l.url)))
+      .map(l => ({title: str(l.title) || 'Report', url: str(l.url)}));
+    return {text: str(n.text), tone: str(n.tone) || 'mute', links, later: str((Array.isArray(n.later) ? n.later : [])[0])};
+  }
   function priorityWords(p) {
     const got = priorityOf(p);
     return got ? [got.label, got.evidence].filter(Boolean).join(': ') : '';
@@ -264,6 +274,7 @@
         late, lateText: late ? `LATE: reached you ${minutesText(lateS)} after the event` : '',
         // T-3092: an idea's rank and direction for applyFlow, its exposure line
         ...(everyEvent ? {group: a.signal_group || null, rank: fin(a.rank) ? Number(a.rank) : null, direction: str(a.direction), exposure: str(a.direction_exposure), orderNote: str(a.order_note), verified, lapsed, priority: priorityOf(a.priority),
+          news: newsOf(a.news),   // T-3611 step 5: the sent alert's news context (a warning, never its state)
           firedAt: Number.isFinite(Date.parse(a.fired_at)) ? Date.parse(a.fired_at) : (Number.isFinite(at) ? at : null)} : {})});
     }
     // T-911: the Desk checks are evaluated by the one alert service on the server (monitor alerts_derived: one id per
@@ -331,7 +342,7 @@
         parts: {subject: e.symbol ? `${e.symbol}:` : '', message: e.detail || e.label || def.label, late: e.late ? ` · ${e.lateText}` : ''},
         type: e.type || '', at: Number.isFinite(e.at) ? e.at : null, ideaId: e.ideaId || '', detail: e.detail || '',   // T-1115: the app banner reads a trailed stop's detail
         visual: 'none', sound: null, repeat: null, period_ms: timing.period_ms, count: timing.count, dedupe: e.dedupe, why: [], isNew, everyEvent: Boolean(def.everyEvent),
-        ...(def.everyEvent ? {group: e.group || null, rank: e.rank ?? null, direction: e.direction || '', exposure: e.exposure || '', orderNote: e.orderNote || '', verified: Boolean(e.verified), lapsed: Boolean(e.lapsed), priority: e.priority || null, firedAt: e.firedAt ?? null} : {})};
+        ...(def.everyEvent ? {group: e.group || null, rank: e.rank ?? null, direction: e.direction || '', exposure: e.exposure || '', orderNote: e.orderNote || '', verified: Boolean(e.verified), lapsed: Boolean(e.lapsed), priority: e.priority || null, news: e.news || null, firedAt: e.firedAt ?? null} : {})};
       out.push(eff);
       if (ctx.acked(e.id)) { eff.why.push('acknowledged'); continue; }
       // server alerts: critical and target hit stay until acknowledged; everything else fades from the highlight after transient_hold_seconds
@@ -535,7 +546,7 @@
     return `${parts.join(', ')} idea${members.length === 1 ? '' : 's'}`;
   }
   // Owner 7 Nov 2026: a signal that joined its stock and side's one alert is not new: no sound, whatever the policy, and it takes no place in
-  // the window. Its row folds under the one that speaks for the group (group.head, the server's); its idea stays on the Desk.
+  // the window. Its row folds under the one that speaks for the group (group.head, the server's); its idea stays in Ideas.
   function foldJoined(effects) {
     for (const e of effects) {
       if (!e.everyEvent || !e.group || !e.group.joined) continue;

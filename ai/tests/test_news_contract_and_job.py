@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from aiad.api.app import create_app
-from aiad.news import contracts, job, sources, store
+from aiad.news import contracts, job, official, sources, store
 from aiad.news.contracts import NewsPage, dedup_key
 from aiad.security.clients import create_client
 from aiad.storage.db import connect, migrate
@@ -33,6 +33,7 @@ def news_env(tmp_path, monkeypatch):
     monkeypatch.setenv("AIAD_NEWS_DB", str(tmp_path / "news.sqlite3"))
     monkeypatch.setenv("AIAD_KNOWLEDGE_DB", str(tmp_path / "knowledge.sqlite3"))
     monkeypatch.setattr(sources, "build_sources", lambda: list(FEEDS))
+    monkeypatch.setattr(official, "enabled", lambda: [])   # T-3609: publisher batches here; official feeds in test_t3609
     monkeypatch.setattr(job, "_rotation", job.collector.Rotation(active=2))
     now = datetime.now(UTC)
     feeds = {

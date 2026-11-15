@@ -1,0 +1,43 @@
+import {describe, it, expect} from 'vitest';
+import {mapFeed, officialSourceHealth} from '../components/ai/news/model';
+
+// T-3609: the official feeds (NSE filings, RBI, SEBI) each show their own health on the News feed card; a failing or
+// unread source is named as such, never folded into "no news"; publisher feeds stay in the counts.
+const sources = [
+  {sourceId: 'nse-announcements', name: 'NSE corporate announcements', tier: 'OFFICIAL', health: 'OK', lastItemAt: '2026-11-14T16:12:43+00:00', lastOkAt: '2026-11-14T16:15:00+00:00'},
+  {sourceId: 'sebi-updates', name: 'SEBI updates', tier: 'OFFICIAL', health: 'FAILING', lastError: 'HTTP Error 503'},
+  {sourceId: 'rbi-notifications', name: 'RBI notifications', tier: 'OFFICIAL', health: 'NEVER_READ'},
+  {sourceId: 'et-markets', name: 'Economic Times Markets', tier: 'PUBLISHER', health: 'OK'},
+];
+
+describe('official news source health', () => {
+  it('lists each official source with its own state and its failure named', () => {
+    const rows = officialSourceHealth({sources});
+    expect(rows.map((r) => [r.id, r.state, r.line])).toEqual([
+      ['nse-announcements', 'OK', 'answering'], ['sebi-updates', 'FAILING', 'failing: HTTP Error 503'],
+      ['rbi-notifications', 'NEVER_READ', 'not read yet']]);
+    expect(rows[0].lastItemAt).toBe('2026-11-14T16:12:43+00:00');
+  });
+
+  it('reaches the feed view, and an older page without sources shows none', () => {
+    expect(mapFeed([{items: [], ingestion: {sources}} as never]).officialSources).toHaveLength(3);
+    expect(mapFeed([{items: []} as never]).officialSources).toEqual([]);
+    expect(officialSourceHealth({sources: [null, 'x', {tier: 'OFFICIAL'}] as unknown[]})).toEqual([
+      {id: '', name: 'Official source', state: 'NEVER_READ', line: 'not read yet', lastItemAt: null, lastOkAt: null, about: '', errors: []}]);
+  });
+
+  // T-3611: the registry fields (kind of source, polling, retention, reuse, credit) and the error history are shown;
+  // an aggregator is listed beside the official sources; a publisher feed still is not.
+  it('shows each registry source with its facts and recent failures', () => {
+    const rows = officialSourceHealth({sources: [
+      {sourceId: 'fed-press-all', name: 'Federal Reserve press releases', tier: 'OFFICIAL', health: 'FAILING', lastError: 'timed out',
+        classification: 'OFFICIAL', pollingSeconds: 1800, retentionDays: 90, redistribution: 'NONE: owner-only display',
+        attribution: 'Source: Federal Reserve', errorHistory: [{at: '2026-11-14T18:00:00+00:00', error: 'timed out'}, {at: 'x', error: 'HTTP 503'}]},
+      {sourceId: 'gdelt-doc', name: 'GDELT', tier: 'AGGREGATOR', health: 'DISCOVERED', classification: 'AGGREGATOR'},
+      {sourceId: 'et-markets', tier: 'PUBLISHER', health: 'OK'}]});
+    expect(rows.map((r) => r.id)).toEqual(['fed-press-all', 'gdelt-doc']);
+    expect(rows[0].about).toBe('official issuer · read at most every 30 min · kept 90 days · shown to you only, never republished · Source: Federal Reserve');
+    expect(rows[0].errors).toEqual(['timed out', 'HTTP 503']);
+    expect([rows[1].line, rows[1].about]).toEqual(['not checked yet', 'aggregator']);
+  });
+});

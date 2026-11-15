@@ -132,7 +132,7 @@ def test_batch_settings_without_config_follow_the_schedule(tmp_path):
 
 
 def test_backtest_cache_covers_today_only_after_the_official_close():
-    from ideas.ideas.backtest_gate import covered_through
+    from backtest.core.live_verdict import covered_through
     assert covered_through({"finished_at": "2026-10-06T15:32:00+05:30"}) == "2026-10-05"   # CAS: known at 15:35
     assert covered_through({"finished_at": "2026-10-06T15:36:00+05:30"}) == "2026-10-06"
     assert covered_through({"finished_at": "2026-07-30T15:32:00+05:30"}) == "2026-07-30"   # pre-CAS: 15:30

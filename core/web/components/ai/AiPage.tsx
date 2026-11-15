@@ -2,9 +2,10 @@
 // The AI page (/ai; T-3409, owner 12 Nov 2026 21:05: "AI should be a separate page not inside system"; it was System ›
 // AI) answers "is the local AI ready, how fast it answers, what it read and its record" (T-2448: News › Knowledge is gone;
 // its figures live here), and holds the AI settings (the demo switch, the local AI check, the AI's limits:
-// ./ai-settings.js; every other setting is System › Setup's). Container only: the operations board's AI slice
+// ./ai-settings.js; every other setting is System › Settings's). Container only: the operations board's AI slice
 // (useOpsBoard, one React Query key shared with System) -> ./ai-screens (KPIs and cards) -> the template, act now first.
 // When the AI is off the page still works and says so (AiLabel off). Nothing here approves, sizes or places a trade.
+import type {ReactNode} from 'react';
 import {PageLayout, AiLabel, type GridCard, type Kpi} from '@/components/ui';
 import {byUrgency} from '@/lib/urgency';
 import {useSettingsCard} from '@/components/system/SettingsCards';
@@ -60,6 +61,17 @@ function label(ai: OpsBoard['ai'] | undefined, model: ModelCheck | null = null) 
   return aiIsOn(ai) ? <AiLabel model={loadedModel(ai)} local /> : <AiLabel off reason={ai?.message || ''} />;
 }
 
+/** T-3637 (owner 15 Nov 2026: the 'AI settings' card was near-empty): the Local model card holds the AI's few settings
+ *  under its start button (every group open), so no card stands near-empty; the settings' words stay in its drawer. */
+export function localModelCard({ready, chip, settings}: {ready: Readiness; chip: ReactNode; settings: GridCard}): GridCard {
+  return {id: 'start', title: 'Local model', urgency: ready.urgency, chip, body: <>
+    <StartAi ready={ready} />
+    <h3 className={styles.sub} data-testid="ai-settings-head">AI settings</h3>
+    {settings.reason ? <p className="ui-state" role="status">{settings.reason}</p> : settings.body}
+  </>,
+  detail: <div data-testid="ai-ready-detail"><p>{ready.text}</p>{ready.todo ? <p>What to do: {ready.todo}</p> : null}{settings.detail}</div>};
+}
+
 /** The AI page (spec 6.9): is the local AI ready and how fast it answers, and its settings. */
 export function AiPage() {
   const query = useOpsBoard();   // the whole board: its AI section, and the night rest the readiness reads
@@ -72,10 +84,8 @@ export function AiPage() {
   const placed = Boolean(ai) || query.isError;
   const settings = useSettingsCard('ai') as GridCard;
   const cards: GridCard[] = placed ? byUrgency([
-    {id: 'start', title: 'Local model', urgency: ready.urgency, chip: label(ai, model), body: <StartAi ready={ready} />,
-      detail: <div data-testid="ai-ready-detail"><p>{ready.text}</p>{ready.todo ? <p>What to do: {ready.todo}</p> : null}</div>},
+    localModelCard({ready, chip: label(ai, model), settings}),
     ...systemAiCards(ai, model).map((c) => toCard(c, at)),
-    settings,
   ], (c: GridCard) => c.urgency || 'info') : [];
   const kpis = systemAiKpis(ai, model).map(toKpi);
   if (query.isError && !ai) kpis.forEach((k) => { k.value = null; k.reason = 'the operations board did not answer'; });

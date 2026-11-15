@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from ideas.api import create_app
 from ideas.ideas import paper_today as pt
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.ideas.store import IdeaStore
 from ideas.paper_ledger import option_costs
 from ideas.tests.test_runtime import make_settings

@@ -67,7 +67,7 @@
    "name": "Docker disk file",
    "slack_gb": 17.18,
    "volumes_gb": 30.16,
-   "why": "74.2 GB on the drive for 57.0 GB of data; 17.2 GB comes back only with a compact (measured 23 Oct 07:51)"
+   "why": "74.2 GB on the drive for 57.0 GB of data; 17.2 GB a compact gives back (23 Oct 07:51)"
   },
   {
    "every_days": 7,

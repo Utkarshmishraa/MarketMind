@@ -27,7 +27,8 @@ from types import SimpleNamespace
 from ideas.ideas import bar_reads
 from ideas.ideas import service as service_module
 from ideas.ideas.barcache import BarCache, BarCacheStore
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.ideas.pacing import PassTuning
 from ideas.tests.fake_kite import SESSION, at_ist, build_service
 

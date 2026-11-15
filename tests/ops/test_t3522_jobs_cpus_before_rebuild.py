@@ -23,7 +23,10 @@ def _load(name: str, rel: str):
 
 
 wd = _load("watchdog_t3522", "deploy/docker/watchdog.py")
-CONF = wd.POLICY.load_conf()
+LIVE = wd.POLICY.load_conf()
+# Owner 14 Nov 2026 night: the live session and idle values are equal (4 and 4; a heavy job gets JOBS_CPUS_HEAVY,
+# tests/ops/test_jobs_dynamic_profile.py). The update mechanics need two different values: a fixed idle value here.
+CONF = {**LIVE, "JOBS_CPUS_OFF_MARKET": str(float(LIVE["JOBS_CPUS_SESSION"]) + 2)}
 IN_SESSION, OFF = float(CONF["JOBS_CPUS_SESSION"]), float(CONF["JOBS_CPUS_OFF_MARKET"])
 
 

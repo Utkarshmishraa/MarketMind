@@ -109,7 +109,7 @@ def horizon_reader() -> Callable[[str, str], dict]:
     try:
         from backtest.core.engine import family_horizon
         from backtest.splits import load_validation
-        from ideas.ideas.params import load_params
+        from shared.contracts.ideas_params import load_params
         labelling, params = load_validation().get("labelling") or {}, load_params()
     except Exception as exc:  # noqa: BLE001 - the horizon is display only; the rest of the row stands
         reason = f"horizon config unreadable ({type(exc).__name__})"
@@ -384,7 +384,7 @@ def read_recent_inputs(trades_path: Path, rejected_path: Path, previous: str | N
 
 def previous_covered(reader: Any, latest: dict | None) -> str | None:
     """``covered_through`` (the gate's one rule) of the COMPLETE run before ``latest``; None when there is none."""
-    from ideas.ideas.backtest_gate import covered_through
+    from backtest.core.live_verdict import covered_through
     if not latest or not latest.get("started_at") or not hasattr(reader, "connect"):
         return None
     with reader.connect() as conn:
@@ -508,7 +508,7 @@ def _closest(version: str | None) -> dict:
     failure is stated, never an empty list (ideas/certification_distance.py)."""
     try:
         from ideas import certification_distance
-        from ideas.ideas.risk_gate import load_config as risk_config
+        from shared.contracts.risk_rules import load_config as risk_config
         from backtest import model_bound
         from backtest.core import gate_rules
         from backtest.splits import load_validation
@@ -540,9 +540,9 @@ def _page_build() -> dict:
     built = attach_recent(summary, opened[0] if opened else None)
     # T-2432: what each idea still misses for certification, from the certification run's own report (one read)
     built["closest_to_certified"] = _closest(summary.get("config_version"))
-    # T-2447: the exit these figures judge (T-2421), in words from the one switch (backtest_gate.judged_exit_words), so
+    # T-2447: the exit these figures judge (T-2421), in words from the one switch (live_verdict.judged_exit_words), so
     # the page names it next to every figure; the setting is part of the rule version, so it is kept with the answer
-    from ideas.ideas.backtest_gate import judged_exit_words
+    from backtest.core.live_verdict import judged_exit_words
     built["judged_exit"] = judged_exit_words()
     return built
 
@@ -677,7 +677,7 @@ def _go_live_context():
     readers (backtest.core.approvals). Refused when there is no cache."""
     from backtest.core import data_root, gate_store, go_live, load_config as backtest_config
     from backtest.core.approvals import ledger_path
-    from ideas.ideas.risk_gate import load_config as risk_config
+    from shared.contracts.risk_rules import load_config as risk_config
     path = _store_file()
     if path is None or not path.is_file():
         raise go_live.Refused(f"no backtest cache at {path or 'any configured data root'}")

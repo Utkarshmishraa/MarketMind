@@ -58,7 +58,7 @@ import subprocess
 import sys
 import time
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 ROOT = Path(__file__).resolve().parents[2]
 # T-1575: production's compose project and published web port from the one list of environments
@@ -316,6 +316,76 @@ def collector_down_with_docker(inspect: list[dict] | None) -> float | None:
     if feed_finished is None or not app_started or feed_finished >= min(app_started):
         return None
     return feed_finished
+
+
+AI_FIREWALL_STAMP = "ai-firewall.json"   # T-3642: written by AiHostFirewall.ps1 each time the rule is applied
+
+
+def ai_firewall_due(inspect: list[dict] | None, applied_at: float | None) -> str:
+    """T-3642 (pure): why the ai host firewall (T-3533) must be applied again now, '' when it need not. The rule lives
+    in the Docker Desktop VM and is lost when Docker Desktop or the WSL VM restarts by itself; Docker then starts ai
+    again (restart unless-stopped) with no rule. So a RUNNING ai container that STARTED AFTER the rule was last applied
+    (``applied_at``: the stamp's epoch, None when there is no stamp) may reach every host port. A start by a deploy or
+    `mm ai on` is followed by the apply (the stamp moves past it); a plain crash restart keeps the rule, and applying it
+    again is harmless (the script is idempotent)."""
+    for c in inspect or []:
+        labels = (c.get("Config") or {}).get("Labels") or {}
+        state = c.get("State") or {}
+        if (labels.get("com.docker.compose.service") != "ai" or str(c.get("Name", "")).lstrip("/") != f"{PROJECT}-ai"
+                or state.get("Status") != "running"):
+            continue
+        started = _docker_epoch(state.get("StartedAt", ""))
+        if started is None:
+            return "the ai container runs and its start time is unreadable"
+        if applied_at is None:
+            return "the ai container runs and the host firewall was never recorded as applied"
+        if started > applied_at:
+            return (f"the ai container started at {datetime.fromtimestamp(started, timezone.utc).isoformat()}, after the "
+                    "host firewall was last applied (Docker Desktop / the VM restarted under it)")
+    return ""
+
+
+def read_ai_firewall_stamp(state_dir: Path) -> float | None:
+    try:   # PowerShell 5.1 writes a BOM
+        return float(json.loads((state_dir / AI_FIREWALL_STAMP).read_text(encoding="utf-8-sig"))["applied_at_epoch"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def ai_firewall_command(root: Path = ROOT) -> list[str]:
+    """Known problem 3 (a child powershell.exe): the T-3533 function itself; it stops ai when the rule cannot apply."""
+    module = root / "deploy" / "docker" / "AiHostFirewall.ps1"
+    return ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+            f". '{module}'; if (Set-MmAiHostFirewall -Project '{PROJECT}' -RepoRoot '{root}' -AiContainer "
+            f"'{PROJECT}-ai') {{ exit 0 }} else {{ exit 1 }}"]
+
+
+def ai_firewall_step(inspect: list[dict] | None, state_dir: Path, *, resting: bool, maintenance: bool, deploying: str,
+                     dry_run: bool, run=None, stop=None) -> dict:
+    """T-3642: on a Docker Desktop / VM restart (``ai_firewall_due``) apply the T-3533 rule again, at once, inside this
+    run; when that fails or cannot finish, stop ai (fail closed: news pauses, trading untouched). Never while the stack
+    rests (ai is down) or inside a deploy (its own up applies the rule). ``run(argv) -> exit code`` and ``stop(name)``:
+    the real calls are passed by ``run``; tests pass fakes. {"action": "apply"|"none", "reason", "result"}."""
+    why = "" if resting else ai_firewall_due(inspect, read_ai_firewall_stamp(state_dir))
+    if not why:
+        return {"action": "none", "reason": "the ai host firewall is applied after ai's last start (or ai is not running)"}
+    if maintenance or deploying:
+        return {"action": "none", "reason": f"{why}; a deploy is running and its up applies the rule"}
+    decision = {"action": "apply", "reason": why}
+    if dry_run or run is None:
+        decision["skipped"] = "dry run"
+        return decision
+    try:
+        code = run(ai_firewall_command())
+    except Exception as exc:   # noqa: BLE001 - a launcher failure or timeout must still close it
+        code = f"{type(exc).__name__}: {exc}"[:200]
+    if code == 0:
+        decision["result"] = "rule applied again"
+        return decision
+    if stop is not None:
+        stop(f"{PROJECT}-ai")
+    decision["result"] = f"rule NOT applied ({code}): the ai container was stopped (fail closed); scripts\\mm.ps1 ai on"
+    return decision
 
 
 def decide(rows: list[dict], state: dict, now: float, *, fail_limit: int = 3, budget: int = 3,
@@ -667,6 +737,15 @@ def windows_free_pct() -> float | None:
     if info is None or not info.PhysicalTotal:
         return None
     return round(100.0 * info.PhysicalAvailable / info.PhysicalTotal, 1)
+
+
+def windows_memory_mb() -> tuple[float | None, float | None]:
+    """T-3202: Windows (available MB, total MB) of physical memory; Nones off Windows."""
+    info = _perf_info()
+    if info is None or not info.PhysicalTotal:
+        return None, None
+    page_mb = info.PageSize / (1024 * 1024)
+    return info.PhysicalAvailable * page_mb, info.PhysicalTotal * page_mb
 
 
 def windows_kernel(find_top: bool = False) -> tuple[int | None, int | None, dict | None]:
@@ -1559,6 +1638,23 @@ def run_survey(image: str, keys: list[str], docker=None) -> tuple[dict | None, s
     return body, None
 
 
+def external_drive_state(target: str | None, previous: dict | None, now: datetime, exists=os.path.isdir) -> dict | None:
+    """T-3353 (owner 12 Nov 2026: "E: drive must hold a backup at all times"): is the external backup drive attached?
+    ``target`` = data-volumes.json after_close.external_copy (E:/MarketMind-Backups); its drive root is checked, never
+    the folder (a fresh drive has none yet). ``missing_since`` stays from the first run that missed it, so the alert
+    service raises ONE alert per outage (its subject); an attached drive clears it. None without a configured target."""
+    if not target:
+        return None
+    drive = PureWindowsPath(str(target)).drive
+    if not drive:
+        return None
+    at = now.astimezone(timezone.utc).isoformat()
+    attached = bool(exists(drive + "\\"))
+    prev = previous if isinstance(previous, dict) and previous.get("drive") == drive else {}
+    since = None if attached else (prev.get("missing_since") if prev.get("attached") is False else None) or at
+    return {"target": str(target), "drive": drive, "attached": attached, "missing_since": since, "checked_at": at}
+
+
 def log_copy_step(inspect: list[dict] | None, data_root: Path, conf: dict, now: float, *, dry_run: bool,
                   docker=None) -> dict:
     """T-3477: every container's new docker-log lines into <data root>/logs (deploy/docker/log_copy.py). Tests (another
@@ -1572,9 +1668,10 @@ def log_copy_step(inspect: list[dict] | None, data_root: Path, conf: dict, now: 
 
 def storage_step(data_root: Path, conf: dict, now: datetime, *, dry_run: bool, allow_survey: bool = True, docker=None,
                  survey_mod=None, schedule_fn=_load_schedule, volumes_file: Path = VOLUMES_FILE,
-                 day_logs: dict | None = None) -> dict:
+                 day_logs: dict | None = None, drive_exists=None) -> dict:
     """Refresh <state>/storage.json: the backups and backup drive every run, the volume survey when due.
-    T-3477: ``day_logs`` (log_copy.storage_body) is the whole-day log copy's time and size."""
+    T-3477: ``day_logs`` (log_copy.storage_body) is the whole-day log copy's time and size. T-3353: ``external_drive``
+    (external_drive_state; ``drive_exists`` replaces the drive check in tests)."""
     docker = docker or _docker
     mod = survey_mod or _load_survey()
     path = data_root / "watchdog" / "storage.json"
@@ -1613,6 +1710,10 @@ def storage_step(data_root: Path, conf: dict, now: datetime, *, dry_run: bool, a
     disk_file_rows = mod.disk_files(local / "cleanup" / "cleanup.jsonl", local / "compact-disks-last.txt",
                                     local / "compact-disks.log", volumes.get("compact"))
     body = mod.host_body(previous, survey_body, error, rows, host_disk, policy, now, disk_file_rows)
+    drive = external_drive_state((volumes.get("after_close") or {}).get("external_copy"), previous.get("external_drive"),
+                                 now, exists=drive_exists or os.path.isdir)
+    if drive is not None:
+        body["external_drive"] = drive
     if day_logs is not None:
         body["day_logs"] = day_logs
     elif isinstance(previous.get("day_logs"), dict):   # a run that did not copy keeps the last copy's figures
@@ -1840,22 +1941,44 @@ def live_checks_step(conf: dict, state: dict, new_state: dict, now: float, *, bl
 
 
 # ── T-3134 (owner 6 Nov 2026): the jobs service's CPU limit follows market time ───────────────────────────────────────
-# deploy/ops.conf JOBS_CPUS_SESSION inside the change-freeze window of a session day and on any day the calendar cannot
-# vouch for, JOBS_CPUS_OFF_MARKET otherwise: the one hold rule answers, no clock rule here. `docker update --cpus` changes
-# only the running container's quota: no restart, memory untouched, the app project's own jobs container only (never the
-# collector's project, never a one-off `docker run` of the jobs image). compose.yaml starts at the session value, so a
-# container recreated in session is safe and the next run corrects it off-market.
+# Owner 14 Nov 2026 night ("lower the limits for docker and WSL so the PC has bandwidth", then: "make power dynamic
+# instead of fixed"): the WSL VM is only a ceiling (.wslconfig; autoMemoryReclaim gives unused memory back to Windows) and
+# the jobs container's CPU AND memory follow need, three profiles, every value in deploy/ops.conf:
+#   SESSION   the change-freeze window of a session day, or a day the calendar cannot vouch for: JOBS_CPUS_SESSION,
+#             JOBS_MEMORY_MB (compose.yaml starts here, so a recreated container is small and safe);
+#   OFF_IDLE  off-market, no heavy job running or due: JOBS_CPUS_OFF_MARKET, JOBS_MEMORY_MB;
+#   OFF_HEAVY off-market AND a job of JOBS_HEAVY_JOBS is running in the jobs container (`docker top`) or due in the
+#             after-close chain (the scheduler state: no final result yet for the chain's session): JOBS_CPUS_HEAVY,
+#             JOBS_MEMORY_HEAVY_MB. Never while Windows uses more than JOBS_HEAVY_WINDOWS_RAM_MAX_PCT of its RAM (or the
+#             use is unknown): it stays OFF_IDLE with one rest-log row per held streak.
+# `docker update --cpus --memory --memory-swap` changes only the running container's limits (no restart, no swap: memory
+# and swap equal), the app project's own jobs container only (never the collector's project, never a one-off `docker run`
+# of the jobs image). Memory is lowered only once the container uses less than the new limit (else the next run tries).
+# The backtest pool sizes itself from the live CPU and memory limits when it starts (backtest.core.incremental).
 JOBS_CPU_SERVICE = "jobs"
 JOBS_CPU_CONTAINER = f"{PROJECT}-{JOBS_CPU_SERVICE}"
 NANO = 1_000_000_000
+MIB = 1024 * 1024
 JOBS_CPU_FAILED = "CPU limit not changed"   # a report row, not a "container ..." one: never reads as the service being down
+SESSION_PROFILE, IDLE_PROFILE, HEAVY_PROFILE = "SESSION", "OFF_IDLE", "OFF_HEAVY"
+# the scheduler results after which a job of the chain's session is not due any more (jobs.chain FINAL)
+JOB_FINAL = ("SUCCESS", "FAILED", "TIMEOUT", "SKIPPED", "DEFERRED")
+
+
+def _conf_number(conf: dict, key: str) -> float | None:
+    try:
+        value = float(str(conf.get(key)).strip())
+    except ValueError:
+        return None
+    return value if 1 <= value < float("inf") else None
 
 
 def jobs_cpu_target(now: datetime, conf: dict, schedule_fn=_load_schedule) -> dict:
-    """{"cpus", "phase", "state"} for the instant ``now`` (aware), or {"error"} when ops.conf has no usable value (there
-    is no second copy of the numbers: the container then keeps its limit). A day that is not a verified session and not
-    a known closed day (UNKNOWN, a special session with timings pending, an unreadable calendar) takes the session value
-    all day: fail closed, the live services keep their room."""
+    """{"cpus", "memory_mb", "profile", "phase", "state"} for the instant ``now`` (aware) without a heavy job (SESSION or
+    OFF_IDLE), or {"error"} when ops.conf has no usable value (there is no second copy of the numbers: the container
+    then keeps its limits). A day that is not a verified session and not a known closed day (UNKNOWN, a special session
+    with timings pending, an unreadable calendar) takes the session profile all day: fail closed, the live services keep
+    their room."""
     window = freeze_now(now, conf, schedule_fn)
     state = window.get("state")
     closed = (POLICY.session_module().HOLIDAY, POLICY.session_module().WEEKEND)
@@ -1863,16 +1986,144 @@ def jobs_cpu_target(now: datetime, conf: dict, schedule_fn=_load_schedule) -> di
     phase = "session" if window.get("held") else "unverified day" if unverified else "off-market"
     key = "JOBS_CPUS_OFF_MARKET" if phase == "off-market" else "JOBS_CPUS_SESSION"
     # One dated owner exception (owner 8 Nov 2026: "16 all day" for the Muhurat session): on the IST date named by
-    # JOBS_CPUS_OFF_MARKET_ON a verified session keeps the off-market value; any other date, or an unverified day, never.
+    # JOBS_CPUS_OFF_MARKET_ON a verified session keeps the off-market profile; any other date, or an unverified day, never.
     if phase == "session" and str(conf.get("JOBS_CPUS_OFF_MARKET_ON") or "").strip() == now.astimezone(IST).date().isoformat():
         key, phase = "JOBS_CPUS_OFF_MARKET", "session (owner's dated exception)"
+    cpus, memory = _conf_number(conf, key), _conf_number(conf, "JOBS_MEMORY_MB")
+    if cpus is None or memory is None:
+        bad = key if cpus is None else "JOBS_MEMORY_MB"
+        return {"error": f"deploy/ops.conf {bad} is missing or not a number", "phase": phase, "state": state}
+    profile = IDLE_PROFILE if key == "JOBS_CPUS_OFF_MARKET" else SESSION_PROFILE
+    return {"cpus": cpus, "memory_mb": memory, "profile": profile, "phase": phase, "state": state}
+
+
+def heavy_target(target: dict, conf: dict, why: str, windows_used_pct: float | None) -> dict:
+    """OFF_IDLE -> OFF_HEAVY for ``why`` (a heavy job running or due), unless Windows RAM use is above
+    JOBS_HEAVY_WINDOWS_RAM_MAX_PCT or unknown: then the idle target with ``held`` (one line why). Pure."""
+    cpus, memory = _conf_number(conf, "JOBS_CPUS_HEAVY"), _conf_number(conf, "JOBS_MEMORY_HEAVY_MB")
+    ceiling = _conf_number(conf, "JOBS_HEAVY_WINDOWS_RAM_MAX_PCT")
+    if cpus is None or memory is None or ceiling is None:
+        return {**target, "held": "deploy/ops.conf JOBS_CPUS_HEAVY / JOBS_MEMORY_HEAVY_MB / "
+                                  "JOBS_HEAVY_WINDOWS_RAM_MAX_PCT is missing or not a number", "heavy_why": why}
+    if windows_used_pct is None or windows_used_pct > ceiling:
+        used = "unknown" if windows_used_pct is None else f"{windows_used_pct:g}%"
+        return {**target, "held": f"Windows RAM use {used} is above the {ceiling:g}% ceiling (or unknown): "
+                                  f"jobs stays at {IDLE_PROFILE} although {why}", "heavy_why": why}
+    return {**target, "cpus": cpus, "memory_mb": memory, "profile": HEAVY_PROFILE,
+            "phase": f"off-market, {why}", "heavy_why": why}
+
+
+def heavy_jobs(conf: dict) -> tuple[str, ...]:
+    """ops.conf JOBS_HEAVY_JOBS: the config/batches.yaml job names that need the heavy profile."""
+    return tuple(n.strip() for n in str(conf.get("JOBS_HEAVY_JOBS") or "").split(",") if n.strip())
+
+
+def batch_jobs(path: Path | None = None) -> list[dict]:
+    """config/batches.yaml jobs in order: {name, module, arg (the first fixed argument or ''), after_close}. Standard
+    library only (the host has no YAML parser; the same reading as rest_cycle.collector_jobs)."""
+    import re
+    rows: list[dict] = []
+    for line in (path or REST.BATCHES).read_text(encoding="utf-8").splitlines():
+        found = re.match(r"^\s*-\s+name:\s*(\S+)", line)
+        if found:
+            rows.append({"name": found.group(1), "module": "", "arg": "", "after_close": False})
+            continue
+        if not rows:
+            continue
+        module = re.match(r"^\s+module:\s*(\S+)", line)
+        arg = re.match(r'^\s+args:\s*\[\s*"([^"{]*)"', line)
+        if module:
+            rows[-1]["module"] = module.group(1)
+        elif arg:
+            rows[-1]["arg"] = arg.group(1)
+        elif re.match(r"^\s+schedule:.*after_close_minutes", line):
+            rows[-1]["after_close"] = True
+    return rows
+
+
+def heavy_running(top_text: str, jobs: list[dict], names: tuple[str, ...]) -> list[str]:
+    """`docker top <jobs> -eo pid,args` -> the heavy jobs running in it (their module, followed by the job's first fixed
+    argument when it has one, e.g. fo_bhavcopy load). Pure."""
+    wanted = [j for j in jobs if j["name"] in names and j["module"]]
+    found: list[str] = []
+    for line in str(top_text or "").splitlines()[1:]:
+        words = line.split()
+        for job in wanted:
+            for i in range(len(words) - 1):
+                after = words[i + 2] if i + 2 < len(words) else ""
+                if (words[i] == "-m" and words[i + 1] == job["module"] and (not job["arg"] or after == job["arg"])
+                        and job["name"] not in found):
+                    found.append(job["name"])
+    return found
+
+
+def heavy_due(state_jobs: dict | None, jobs: list[dict], names: tuple[str, ...]) -> list[str]:
+    """The heavy jobs still to come in the after-close chain: the chain's session is the newest session any after-close
+    job has a result for (the chain has started); a heavy job is due while it has no final result for it, or a failed
+    one the runner will try again. Pure; an unreadable state = nothing due."""
+    if not isinstance(state_jobs, dict):
+        return []
+    chain = [j["name"] for j in jobs if j["after_close"]]
+    keys = [k for name in chain for k in (state_jobs.get(name) or {}) if isinstance(k, str)]
+    if not keys:
+        return []
+    session = max(keys)
+    due = []
+    for name in names:
+        if name not in chain:
+            continue
+        record = (state_jobs.get(name) or {}).get(session) or {}
+        status = record.get("status") if isinstance(record, dict) else None
+        retrying = (status in ("FAILED", "TIMEOUT") and not record.get("stopped")
+                    and bool(record.get("next_attempt_at") or record.get("retry_until")))
+        if status not in JOB_FINAL or retrying:
+            due.append(name)
+    return due
+
+
+def jobs_heavy_why(conf: dict, docker=None) -> str:   # pragma: no cover - Docker calls; heavy_running/heavy_due tested
+    """'' or why the jobs container needs the heavy profile now (read-only: `docker top`, `docker exec cat`)."""
+    docker = docker or _docker
+    names, jobs = heavy_jobs(conf), batch_jobs()
     try:
-        cpus = float(str(conf.get(key)).strip())
-    except ValueError:
-        cpus = 0.0
-    if not 1 <= cpus < float("inf"):
-        return {"error": f"deploy/ops.conf {key} is missing or not a CPU count", "phase": phase, "state": state}
-    return {"cpus": cpus, "phase": phase, "state": state}
+        out = docker("top", JOBS_CPU_CONTAINER, "-eo", "pid,args", timeout=20)
+        running = heavy_running(out.stdout, jobs, names) if out.returncode == 0 else []
+    except (OSError, subprocess.SubprocessError):
+        running = []
+    if running:
+        return "running: " + ", ".join(running)
+    due = heavy_due(REST.read_state_jobs(docker), jobs, names)
+    return ("due in the after-close chain: " + ", ".join(due)) if due else ""
+
+
+def windows_used_pct() -> float | None:
+    """Windows physical memory in use, percent; None off Windows."""
+    free = windows_free_pct()
+    return None if free is None else round(100.0 - free, 1)
+
+
+def parse_mem_usage(text: str) -> float | None:
+    """`docker stats` MemUsage ('1.2GiB / 12GiB') -> the used MB; None when unreadable. Pure."""
+    used = str(text or "").strip().split("/")[0].strip()
+    units = {"KiB": 1 / 1024, "MiB": 1.0, "GiB": 1024.0, "TiB": 1024.0 * 1024, "kB": 1000 / MIB, "MB": 1e6 / MIB,
+             "GB": 1e9 / MIB, "B": 1 / MIB}
+    for unit, scale in units.items():
+        if used.endswith(unit):
+            try:
+                return float(used[: -len(unit)]) * scale
+            except ValueError:
+                return None
+    return None
+
+
+def jobs_memory_used_mb(docker=None) -> float | None:   # pragma: no cover - a Docker call; parse_mem_usage tested
+    """The jobs container's memory in use (MB) from `docker stats --no-stream`; None when Docker does not say."""
+    docker = docker or _docker
+    try:
+        out = docker("stats", "--no-stream", "--format", "{{.MemUsage}}", JOBS_CPU_CONTAINER, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return parse_mem_usage(out.stdout) if out.returncode == 0 else None
 
 
 def jobs_container(inspect: list[dict] | None) -> dict | None:
@@ -1888,62 +2139,105 @@ def jobs_container(inspect: list[dict] | None) -> dict | None:
 
 
 def jobs_cpu_step(inspect: list[dict] | None, state: dict, new_state: dict, conf: dict, now: float, *, blocked: str,
-                  dry_run: bool, state_dir: Path, docker=None, schedule_fn=_load_schedule) -> tuple[dict, list[dict]]:
-    """One watchdog run: (note for the report, actions). Updates only when the running limit differs from the target.
-    A change writes one rest-log row; a failed update writes one row per failing streak (``new_state['jobs_cpu_failed']``)
-    and is a report line on every run until it works, and nothing else happens to the container."""
+                  dry_run: bool, state_dir: Path, docker=None, schedule_fn=_load_schedule, heavy_fn=None,
+                  windows_used_fn=None, memory_used_fn=None) -> tuple[dict, list[dict]]:
+    """One watchdog run: (note for the report, actions). Updates only when a running limit differs from the profile.
+    ``heavy_fn`` () -> '' or why a heavy job runs or is due (None: never heavy); ``windows_used_fn`` () -> Windows RAM
+    use in percent or None; ``memory_used_fn`` () -> the container's memory use in MB or None (a lower memory limit waits
+    for it). A change writes one rest-log row; a failed update writes one row per failing streak
+    (``new_state['jobs_cpu_failed']``) and is a report line on every run until it works, and nothing else happens to the
+    container; a heavy profile held back by the Windows RAM ceiling writes one row per held streak."""
+    for key in ("jobs_cpu_failed", "jobs_heavy_held"):
+        if state.get(key) is not None:
+            new_state[key] = state[key]
     failed = state.get("jobs_cpu_failed")
-    if failed is not None:
-        new_state["jobs_cpu_failed"] = failed
     if blocked:
         return {"action": "none", "reason": blocked}, []
-    target = jobs_cpu_target(datetime.fromtimestamp(now, timezone.utc), conf, schedule_fn)
+    at = datetime.fromtimestamp(now, timezone.utc)
+    target = jobs_cpu_target(at, conf, schedule_fn)
     if "error" in target:
         return {"action": "none", "reason": target["error"]}, []
     row = jobs_container(inspect)
     if row is None or (row.get("State") or {}).get("Status") != "running":
         return {"action": "none", "reason": "the jobs container is not running", "want": target["cpus"]}, []
-    nano = (row.get("HostConfig") or {}).get("NanoCpus")
+    if target["profile"] == IDLE_PROFILE and heavy_fn is not None:
+        why = heavy_fn() or ""
+        if why:
+            target = heavy_target(target, conf, why, windows_used_fn() if windows_used_fn is not None else None)
+    if not target.get("held"):
+        new_state.pop("jobs_heavy_held", None)
+    elif not new_state.get("jobs_heavy_held"):
+        new_state["jobs_heavy_held"] = True
+        if not dry_run:
+            REST.log_row(state_dir, {"at": at.isoformat(), "event": "jobs_heavy_held", "container": JOBS_CPU_CONTAINER,
+                                     "reason": target["held"]})
+    host = row.get("HostConfig") or {}
+    nano, memory = host.get("NanoCpus"), host.get("Memory")
     if not isinstance(nano, int):
         return {"action": "none", "reason": "Docker did not report the CPU limit", "want": target["cpus"]}, []
-    note = {"want": target["cpus"], "have": nano / NANO, "phase": target["phase"]}
-    if nano == round(target["cpus"] * NANO):
+    want_mb = target["memory_mb"]
+    have_mb = memory / MIB if isinstance(memory, int) and memory > 0 else None
+    note = {"want": target["cpus"], "have": nano / NANO, "phase": target["phase"], "profile": target["profile"],
+            "want_memory_mb": want_mb, "have_memory_mb": have_mb}
+    if target.get("held"):
+        note["held"] = target["held"]
+    change_cpus = nano != round(target["cpus"] * NANO)
+    # a row that reports no memory limit (Docker always does; a bare test row may not) keeps it: CPUs only
+    change_memory = have_mb is not None and round(have_mb) != round(want_mb)
+    waiting = ""
+    if change_memory and want_mb < have_mb:
+        used = memory_used_fn() if memory_used_fn is not None else None
+        if used is None or used >= want_mb:
+            change_memory = False
+            waiting = (f"; memory stays at {have_mb:g} MB until its use "
+                       f"({'unknown' if used is None else f'{used:.0f} MB'}) is under {want_mb:g} MB")
+    label = f"{target['phase']}: {target['profile']} {target['cpus']:g} CPUs" + (f", {want_mb:g} MB" if change_memory else "")
+    if not change_cpus and not change_memory:
         new_state.pop("jobs_cpu_failed", None)
-        return {"action": "none", "reason": f"already {target['cpus']:g} CPUs ({target['phase']})", **note}, []
+        return {"action": "none", "reason": f"already {target['cpus']:g} CPUs ({target['phase']}, {target['profile']})"
+                                            + waiting, **note}, []
     if dry_run:
-        return {"action": "update", "reason": f"{target['phase']}: {target['cpus']:g} CPUs", "skipped": "dry run", **note}, []
+        return {"action": "update", "reason": label + waiting, "skipped": "dry run", **note}, []
     run_docker = docker or _docker
-    log = {"at": datetime.fromtimestamp(now, timezone.utc).isoformat(), "event": "jobs_cpus", "container": JOBS_CPU_CONTAINER,
-           "from": nano / NANO, "to": target["cpus"], "phase": target["phase"], "day_state": target["state"]}
+    log = {"at": at.isoformat(), "event": "jobs_cpus", "container": JOBS_CPU_CONTAINER, "from": nano / NANO,
+           "to": target["cpus"], "phase": target["phase"], "profile": target["profile"], "day_state": target["state"]}
+    args = ["update", "--cpus", f"{target['cpus']:g}"]
+    if change_memory:
+        log.update(memory_from_mb=have_mb, memory_to_mb=want_mb)
+        args += ["--memory", f"{want_mb:g}m", "--memory-swap", f"{want_mb:g}m"]   # equal: no swap (owner brief 10 Nov)
     try:
-        result = run_docker("update", "--cpus", f"{target['cpus']:g}", JOBS_CPU_CONTAINER, timeout=30)
+        result = run_docker(*args, JOBS_CPU_CONTAINER, timeout=30)
         error = "" if result.returncode == 0 else redact(str(result.stderr or "").strip()[:200]) or f"exit {result.returncode}"
     except (OSError, subprocess.SubprocessError) as exc:
         error = type(exc).__name__
     if not error:
         new_state.pop("jobs_cpu_failed", None)
         REST.log_row(state_dir, {**log, "result": "changed"})
-        return {"action": "update", "reason": f"{target['phase']}: {target['cpus']:g} CPUs", "result": "changed", **note}, []
+        return {"action": "update", "reason": label + waiting, "result": "changed", **note}, []
     if failed != target["cpus"]:
         new_state["jobs_cpu_failed"] = target["cpus"]
         REST.log_row(state_dir, {**log, "result": "failed", "error": error})
-    return ({"action": "update", "reason": f"{target['phase']}: {target['cpus']:g} CPUs", "result": "failed", **note},
+    return ({"action": "update", "reason": label, "result": "failed", **note},
             [{"service": JOBS_CPU_SERVICE, "name": JOBS_CPU_CONTAINER, "action": "report",
               "reason": f"{JOBS_CPU_FAILED} ({note['have']:g} to {target['cpus']:g}, {target['phase']}): {error}; "
                         "the container keeps running as it is"}])
 
 
 def jobs_cpus_now(now: float, *, inspect_fn=None, conf: dict | None = None, state_dir: Path = STATE_DIR, docker=None,
-                  schedule_fn=_load_schedule) -> tuple[int, str]:
-    """T-3522 (14 Nov 00:2x: a rebuild started right after an off-market deploy sized its pool on the in-session 8 CPUs
-    compose gives a recreated jobs container: 7 workers, not 17): the watchdog's jobs CPU step, run once and at once by
-    Run-Docker.ps1 after an up that recreated jobs and before it starts the stale-cache rebuild, which reads the limit
-    when its pool starts. The same target and the same `docker update` as every watchdog run (jobs_cpu_target: the one
-    hold rule), never blocked by the maintenance flag or the resting mark (the deploy itself calls it).
-    Returns (exit, line): 0 when the limit is the target now, 1 when it could not be set (the caller says so)."""
+                  schedule_fn=_load_schedule, heavy_why: str = "", windows_used_fn=None,
+                  memory_used_fn=None) -> tuple[int, str]:
+    """T-3522 (14 Nov 00:2x: a rebuild started right after an off-market deploy sized its pool on the in-session CPUs
+    compose gives a recreated jobs container): the watchdog's jobs step, run once and at once by Run-Docker.ps1 after an
+    up that recreated jobs and before it starts the stale-cache rebuild, which reads the limits when its pool starts.
+    ``heavy_why``: the deploy's rebuild is a heavy job about to start, so off-market (and under the Windows RAM ceiling)
+    it gets the heavy profile. The same target and `docker update` as every watchdog run, never blocked by the
+    maintenance flag or the resting mark (the deploy itself calls it).
+    Returns (exit, line): 0 when the limits are the target now, 1 when they could not be set (the caller says so)."""
     rows = (inspect_fn or inspect_project)()
     note, _ = jobs_cpu_step(rows, {}, {}, conf if conf is not None else POLICY.load_conf(), now, blocked="",
-                            dry_run=False, state_dir=state_dir, docker=docker, schedule_fn=schedule_fn)
+                            dry_run=False, state_dir=state_dir, docker=docker, schedule_fn=schedule_fn,
+                            heavy_fn=(lambda: heavy_why) if heavy_why else None, windows_used_fn=windows_used_fn,
+                            memory_used_fn=memory_used_fn)
     reason = note.get("reason", note.get("error", ""))
     done = note.get("result") == "changed" or (note.get("action") == "none" and str(reason).startswith("already"))
     line = f"Jobs CPU: {reason}" + (f" -> {note['result']}" if note.get("result") else "")
@@ -2007,6 +2301,36 @@ def vm_memory_state(free_mb: float | None, total_mb: float | None, conf: dict) -
     return state
 
 
+def machine_memory(windows_free_mb: float | None, windows_total_mb: float | None, vm: dict, conf: dict) -> dict:
+    """T-3202 (owner 7 Nov 2026: "PC at 80-90 % memory and heating ... keep 6 GB free"): the System > Health row.
+    {level ok | high | unknown, line, windows_free_mb?, windows_used_pct?}: high while Windows uses more than
+    JOBS_HEAVY_WINDOWS_RAM_MAX_PCT of its RAM, has less than WINDOWS_FREE_FLOOR_MB free, or the WSL VM (``vm``, the
+    vm_memory_state read) has less than VM_FREE_HOLD_MB free. A warning row only: never a hold or an incident. Pure."""
+    ceiling, floor = _conf_number(conf, "JOBS_HEAVY_WINDOWS_RAM_MAX_PCT"), _conf_number(conf, "WINDOWS_FREE_FLOOR_MB")
+    vm_floor, vm_free = _conf_number(conf, "VM_FREE_HOLD_MB"), (vm or {}).get("free_mb")
+    out: dict = {}
+    reasons: list[str] = []
+    seen: list[str] = []
+    if windows_free_mb is not None and windows_total_mb:
+        used = round(100.0 * (1 - windows_free_mb / windows_total_mb), 1)
+        out.update(windows_free_mb=round(windows_free_mb), windows_used_pct=used)
+        seen.append(f"Windows {windows_free_mb / 1024:.1f} GB free ({used:.0f}% used)")
+        if ceiling is not None and used > ceiling:
+            reasons.append(f"Windows uses {used:.0f}% of its RAM (above {ceiling:g}%)")
+        if floor is not None and windows_free_mb < floor:
+            reasons.append(f"Windows has {windows_free_mb / 1024:.1f} GB free (keep {floor / 1024:g} GB)")
+    if isinstance(vm_free, (int, float)):
+        seen.append(f"WSL VM {vm_free} MB free")
+        if vm_floor is not None and vm_free < vm_floor:
+            reasons.append(f"the WSL VM has {vm_free} MB free (below {vm_floor:g} MB)")
+    if not seen:
+        return {"level": "unknown", "line": "Machine memory: not measured on this machine."}
+    if reasons:
+        return {**out, "level": "high", "line": "Memory high: " + "; ".join(reasons)
+                + ". New test runs wait and heavy jobs stay small until it recovers."}
+    return {**out, "level": "ok", "line": "Machine memory fine: " + ", ".join(seen) + "."}
+
+
 # T-3379: the kernel shows a little less than .wslconfig memory= (12 GB showed ~11.7 GB); below the budget by more than
 # this the owner's .wslconfig step was missed or undone
 VM_SIZE_SLACK_MB = 1024
@@ -2035,9 +2359,11 @@ def read_vm_meminfo(timeout: float = 15) -> str | None:   # pragma: no cover - a
 
 
 def heavy_work_step(inspect: list[dict] | None, conf: dict, now: float, *, dry_run: bool, state_dir: Path,
-                    docker=None, meminfo_fn=None) -> dict:
+                    docker=None, meminfo_fn=None, windows_fn=None) -> dict:
     """One run: the body of <state>/heavy-work.json (written unless dry_run) plus the VM memory level. ``docker`` /
-    ``meminfo_fn`` None (tests, off Windows) = nothing is called: no backtest seen, memory unknown."""
+    ``meminfo_fn`` / ``windows_fn`` None (tests, off Windows) = nothing is called: no backtest seen, memory unknown.
+    T-3202: ``windows_free_mb`` (scripts/heavy-run.sh holds test runs below WINDOWS_FREE_FLOOR_MB) and ``machine``
+    (the System > Health memory row, machine_memory)."""
     procs: list[str] = []
     row = jobs_container(inspect)
     if docker is not None and row is not None and (row.get("State") or {}).get("Status") == "running":
@@ -2052,8 +2378,14 @@ def heavy_work_step(inspect: list[dict] | None, conf: dict, now: float, *, dry_r
     except (OSError, subprocess.SubprocessError):
         text = None
     vm = vm_memory_state(*meminfo_mb(text), conf)
+    try:
+        win_free, win_total = windows_fn() if windows_fn is not None else (None, None)
+    except OSError:
+        win_free, win_total = None, None
     body = {"at": datetime.fromtimestamp(now, timezone.utc).isoformat(), "at_epoch": int(now),
-            "backtest": bool(procs), "why": ", ".join(procs)[:200], "vm": vm}
+            "backtest": bool(procs), "why": ", ".join(procs)[:200], "vm": vm,
+            "windows_free_mb": round(win_free) if win_free is not None else None,
+            "machine": machine_memory(win_free, win_total, vm, conf)}
     if not dry_run:
         _write_atomic(Path(state_dir) / HEAVY_WORK_FILE, body)
     return body
@@ -2157,6 +2489,16 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
             launch=REST.launch_hidden, state_dir=state_dir, smoke_dir=data_root.parent / "deploy-smoke")
     except Exception as exc:   # noqa: BLE001 - never breaks a watchdog run
         start_note["vm_restart_collector"] = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
+    # T-3642: a Docker Desktop / VM restart drops the ai host firewall (T-3533) while Docker starts ai again: apply it
+    # again now, or stop ai (fail closed); tests (another data root) only decide
+    try:
+        live = not dry_run and data_root == DATA_ROOT
+        ai_firewall = ai_firewall_step(
+            raw, state_dir, resting=bool(resting), maintenance=bool(paused), deploying=deploying, dry_run=not live,
+            run=lambda argv: hidden_run(argv, capture_output=True, timeout=180, check=False).returncode,
+            stop=lambda name: _docker("stop", name, timeout=60))
+    except Exception as exc:   # noqa: BLE001 - never breaks a watchdog run
+        ai_firewall = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
     paged, handles, _ = windows_kernel()
     kernel = kernel_state(paged, handles)
     if kernel["level"] == "warn":   # only then look for the holder (it opens every process)
@@ -2235,10 +2577,14 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
     except Exception as exc:   # noqa: BLE001
         live_checks_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
     try:   # T-3134: never breaks a watchdog run; tests (another data root) only decide, Docker is not called
+        live = os.name == "nt" and data_root == DATA_ROOT   # owner 14 Nov: the heavy profile reads Docker and Windows
         jobs_cpu_note, jobs_cpu_actions = jobs_cpu_step(
             raw, state, new_state, conf, now, dry_run=dry_run or data_root != DATA_ROOT, state_dir=state_dir,
             blocked=("the stack is resting for the night" if resting else f"Docker is not answering ({stalled})" if stalled
-                     else "a deploy is running" if (paused or deploying) else ""))
+                     else "a deploy is running" if (paused or deploying) else ""),
+            heavy_fn=(lambda: jobs_heavy_why(conf)) if live else None,
+            windows_used_fn=windows_used_pct if live else None,
+            memory_used_fn=jobs_memory_used_mb if live else None)
         actions += jobs_cpu_actions
     except Exception as exc:   # noqa: BLE001
         jobs_cpu_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
@@ -2246,7 +2592,8 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
         real = os.name == "nt" and data_root == DATA_ROOT
         heavy_work = heavy_work_step(raw, conf, now, dry_run=dry_run, state_dir=state_dir,
                                      docker=_docker if real and not stalled else None,
-                                     meminfo_fn=read_vm_meminfo if real else None)
+                                     meminfo_fn=read_vm_meminfo if real else None,
+                                     windows_fn=windows_memory_mb if real else None)
     except Exception as exc:   # noqa: BLE001
         heavy_work = {"error": f"{type(exc).__name__}: {exc}"[:200], "vm": {"level": "unknown"}}
     if resting or stalled or data_root != DATA_ROOT:   # tests: another data root, never Docker or a real rest
@@ -2291,7 +2638,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
     if nightly_note.get("incident"):   # T-3486: a nightly launch that failed is its own incident row
         rest_incidents.append(nightly_note["incident"])
     report = {"at": stamp, "dry_run": dry_run, "perf": perf_note, "live_checks": live_checks_note, "jobs_cpu": jobs_cpu_note, "maintenance": paused, "containers": len(rows), "ai": ai_state(rows),
-              "resting": bool(resting), "rest": rest_note, "nightly": nightly_note, "start": start_note,
+              "resting": bool(resting), "rest": rest_note, "nightly": nightly_note, "start": start_note, "ai_firewall": ai_firewall,
               "deploying": deploying,
               "ai_mode": ai_host["mode"], "ai_mode_error": ai_host["error"],
               "ai_warm": model_load, "actions": actions,
@@ -2335,6 +2682,7 @@ def status_body(report: dict, *, interval_seconds: int) -> dict:
             "disk": (report.get("disk") or {}).get("level"),
             "resting": bool(report.get("resting")),   # T-2063: the stack is down for the night on purpose
             "memory": (report.get("memory") or {}).get("line"),   # T-1665: one plain line for System > Health
+            "machine_memory": (report.get("heavy_work") or {}).get("machine"),   # T-3202: the Health memory row
             # T-2603: the UNCALIBRATED warn limits of the memory series (ideas holds no ops.conf)
             "memory_series_limits": report.get("memory_series_limits") or {}}
 
@@ -2356,11 +2704,13 @@ def main(argv: list[str] | None = None) -> int:
                          "or removes containers); exit 1 when a container could not be copied or the copy was skipped "
                          "(T-3537: the caller tries once more, then says so loudly)")
     ap.add_argument("--jobs-cpus", action="store_true",
-                    help="T-3522: only set the jobs container's CPU limit to the market-time target now (Run-Docker.ps1 "
-                         "runs it after recreating jobs, before the backtest rebuild); exit 1 when it could not be set")
+                    help="T-3522: only set the jobs container's CPU and memory limits to the market-time target now "
+                         "(Run-Docker.ps1 runs it after recreating jobs, before the backtest rebuild: off-market that "
+                         "is the heavy profile); exit 1 when they could not be set")
     args = ap.parse_args(argv)
     if args.jobs_cpus:
-        code, line = jobs_cpus_now(time.time())
+        code, line = jobs_cpus_now(time.time(), heavy_why="the deploy's backtest rebuild starts next",
+                                   windows_used_fn=windows_used_pct, memory_used_fn=jobs_memory_used_mb)
         print(line)
         return code
     if args.copy_logs:
@@ -2390,6 +2740,9 @@ def main(argv: list[str] | None = None) -> int:
         jc = report.get("jobs_cpu") or {}   # T-3134
         print(f"  jobs CPU: {jc.get('action')} - {jc.get('reason', jc.get('error', ''))}"
               f"{' -> ' + str(jc.get('result', jc.get('skipped', ''))) if jc.get('action') == 'update' else ''}")
+        fw = report.get("ai_firewall") or {}   # T-3642
+        if fw.get("action") == "apply" or fw.get("error"):
+            print(f"  ai host firewall: {fw.get('reason', fw.get('error', ''))} -> {fw.get('result', fw.get('skipped', ''))}")
         for a in report["actions"]:
             print(f"  {a['service']}:{a['action']} -{a['reason']}{' -> ' + a.get('result', a.get('skipped', '')) if a['action'] == 'restart' else ''}")
     return exit_code(report)

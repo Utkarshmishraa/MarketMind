@@ -5,9 +5,10 @@ Before: every trade was labelled t1_or_stop over a 2-session horizon only (28-38
 from datetime import date, datetime, time, timedelta
 
 import shared.session
-from ideas.ideas.options import Contract
-from ideas.ideas.params import plan_exit_spec
-from ideas.ideas.series import IST, Bar
+from shared.contracts.option_contract import Contract
+from shared.contracts.ideas_params import plan_exit_spec
+from shared.session import IST
+from shared.contracts.bar import Bar
 from backtest.core import engine, load_config, stats
 from backtest.outcomes import MANAGED_EXIT, label_managed_exit, label_option_trade
 from option_charges import costs_for

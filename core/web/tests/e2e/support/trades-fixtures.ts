@@ -1,4 +1,4 @@
-// T-1402: SIMULATED Trade Tracker, risk-day and Kite holdings payloads for Trades › Today / History / Holdings on the one
+// T-1402: SIMULATED Trade Tracker, risk-day and Kite holdings payloads for Trades › Open / History / Holdings on the one
 // layout, on top of the shell fixtures (support/shell-fixtures mockShell answers the shell's reads). Shapes follow the
 // real payloads (trade_tracker/fills_basis.py day block, orchestrator/guardrails.py loss pattern). Every name says
 // SIMULATED; no live personal P&L is ever read.

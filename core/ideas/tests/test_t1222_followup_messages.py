@@ -16,7 +16,7 @@ import option_charges
 from ideas import risk_budget
 from ideas.ideas import lifecycle
 from ideas.ideas.messages import NO_TRADE_YET, WHOLE_PLAN, net_result, render
-from ideas.ideas.series import Bar
+from shared.contracts.bar import Bar
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_monitor_links import at, make_idea
 from ideas.tests.test_t363_message_wording import FORBIDDEN, texts

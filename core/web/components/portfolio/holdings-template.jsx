@@ -1,4 +1,4 @@
-// T-1402 (T-1394 spec 6.3, Trades › Holdings; was /portfolio): the KPIs and cards of the Holdings tab on the one-layout
+// T-1402 (T-1394 spec 6.3, Trades › Holdings; was /trades?tab=holdings): the KPIs and cards of the Holdings tab on the one-layout
 // template. Pure: Kite's read-only holdings snapshot in; the layout component specs out. The sums are of the rows Kite sent (quantity x last price, the `pnl` Kite reports); no
 // figure is invented: a missing value says why. D-31: on a LAN host the rupee figures stay hidden (showRupees false).
 import {kpiMoney, signedNumber} from '@/lib/ui-core/money.js';

@@ -2,7 +2,7 @@ import {describe,it,expect,vi} from 'vitest';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {createRequire} from 'node:module';
-import {backendUrl,createReadTransport,isTrustedAppHostname,isTailnetHostname,serverBaseUrl,orchestratorBaseUrl,trackerBaseUrl} from '../lib/backend-transport';
+import {backendUrl,createReadTransport,isTrustedAppHostname,isTailnetHostname,serverBaseUrl,ideasBaseUrl,trackerBaseUrl} from '../lib/backend-transport';
 const ROUTES=createRequire(import.meta.url)('../lib/front-door-routes.json');
 const PROXIES=['broker','ideas','trades'].map(s=>ROUTES.proxies.find(p=>p.service===s));
 describe('direct backend transport',()=>{
@@ -71,8 +71,8 @@ describe('T-1598 one route table: the transport keeps no copy of it',()=>{
     vi.stubEnv('NEXT_PUBLIC_TRACKER_URL','http://127.0.0.1:8002');
     try {
       // T-2681: ideas' and trades' own paths already start with their prefix (keep_prefix), so their browser base is ''
-      expect([serverBaseUrl(),orchestratorBaseUrl(),trackerBaseUrl()]).toEqual(PROXIES.map(p=>(p.keep_prefix?'':p.prefix)));
-      expect(orchestratorBaseUrl()+'/api/ideas/monitor').toBe('/api/ideas/monitor');
+      expect([serverBaseUrl(),ideasBaseUrl(),trackerBaseUrl()]).toEqual(PROXIES.map(p=>(p.keep_prefix?'':p.prefix)));
+      expect(ideasBaseUrl()+'/api/ideas/monitor').toBe('/api/ideas/monitor');
     } finally { vi.unstubAllGlobals(); vi.unstubAllEnvs(); }
   });
   it('server-side code uses the table\'s service URL settings and ignores the retired aliases',()=>{
@@ -80,11 +80,11 @@ describe('T-1598 one route table: the transport keeps no copy of it',()=>{
     vi.stubEnv('ORCHESTRATOR_INTERNAL_URL','http://ideas:8001');
     vi.stubEnv('TRACKER_INTERNAL_URL','http://trades:8002');
     try {
-      expect([serverBaseUrl(),orchestratorBaseUrl(),trackerBaseUrl()]).toEqual(['http://broker:8000','http://ideas:8001','http://trades:8002']);
+      expect([serverBaseUrl(),ideasBaseUrl(),trackerBaseUrl()]).toEqual(['http://broker:8000','http://ideas:8001','http://trades:8002']);
     } finally { vi.unstubAllEnvs(); }
     for (const alias of ['AI_BASE_URL','ORCHESTRATOR_URL','TRACKER_URL']) vi.stubEnv(alias,'http://alias:1');
     try {
-      expect([serverBaseUrl(),orchestratorBaseUrl(),trackerBaseUrl()].some(u=>u.includes('alias'))).toBe(false);
+      expect([serverBaseUrl(),ideasBaseUrl(),trackerBaseUrl()].some(u=>u.includes('alias'))).toBe(false);
     } finally { vi.unstubAllEnvs(); }
   });
   it("only the table's proxy prefixes are resolved; every other /api path stays (T-2508 R2: no /api/<domain> shortcut)",()=>{

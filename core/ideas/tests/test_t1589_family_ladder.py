@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 
 from ideas import family_ladder as fl
-from ideas.ideas.risk_gate import load_config as risk_config
+from shared.contracts.risk_rules import load_config as risk_config
 from ideas.tests.test_backtest_gate import LIBRARY, bundle, codes, verdict
 from backtest.core import gate_store
 

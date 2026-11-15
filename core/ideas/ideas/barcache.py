@@ -41,7 +41,8 @@ from pathlib import Path
 import shared.session
 from shared.contracts import engine_bars
 from shared.contracts.kite_history import HISTORY_COMPLETE_GRACE_SECONDS
-from ideas.ideas.series import IST, Bar, untrack
+from shared.session import IST
+from shared.contracts.bar import Bar, untrack
 
 INTERVAL_MINUTES = {"1m": 1, "3m": 3, "5m": 5, "15m": 15, "60m": 60}
 _LAST_SECOND = timedelta(seconds=1)
@@ -312,7 +313,7 @@ class BarCache:
             rows[bar.ts] = bar
         if unsorted:                     # rare (Kite returns bars in order): one sort here, never on a read
             keys.sort()
-        untrack(fresh)                   # T-2917: the day's rows are never walked by the collector (series.untrack)
+        untrack(fresh)                   # T-2917: the day's rows are never walked by the collector (shared.contracts.bar.untrack)
         cut = bisect_left(keys, min(self._since[key], start))
         for ts in keys[:cut]:
             del rows[ts]

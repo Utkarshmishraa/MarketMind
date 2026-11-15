@@ -4,7 +4,7 @@ Three kinds of item, one answer (GET /api/ideas/operations/slow, contract docs/A
 
 * ``page``  the settled time of a page view (from the web app's beacon, core/web/lib/page-timing.js: one
             ``page_timing`` event per view, service CLIENT, through POST /api/ideas/operations/events):
-                data = {page: '/market-insight', view: load | route, settled, settled_ms, reads_total,
+                data = {page: '/option-chain', view: load | route, settled, settled_ms, reads_total,
                         reads: [{path, duration_ms, size_bytes, count}]}   (slowest first, at most maxReadsPerView)
 * ``read``  one /api/* read as the browser saw it (the same events' reads); never a long-lived
             stream (T-2110, ``is_stream_path``: those are the answer's ``streams`` connection health, never judged)
@@ -118,7 +118,7 @@ def page_name(page: str, capture: dict) -> str | None:
 
 def page_label(page: str, capture: dict) -> str:
     name = page_name(page, capture)
-    return name.capitalize() if name else page
+    return name.replace("-", " ").capitalize() if name else page   # T-3633: option-chain -> Option chain
 
 
 def read_name(path: str) -> str:

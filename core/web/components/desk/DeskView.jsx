@@ -10,13 +10,14 @@
 // fired, the levels to watch and its chart (the row's served `case`, desk-view-model caseView).
 // Decision support only: nothing here orders, approves or records anything.
 import {useEffect, useMemo, useRef, useState} from 'react';
+import {safeHttpUrl} from '@/lib/safe-url';
 import {caseRevealDelta} from '@/lib/case-reveal';
 import PageLayout from '@/components/ui/PageLayout';
 import ReadError from '@/components/ui/ReadError';
 import {useNow} from '@/components/ui/use-now';
 import {useLiveQuery} from '@/lib/use-live-query';
 import {getJson} from '@/lib/get-json';
-import {orchestratorBaseUrl} from '@/lib/backend-transport';
+import {ideasBaseUrl} from '@/lib/backend-transport';
 import {lastGoodText} from '@/lib/read-failure';
 import {ALERT_FOCUS_EVENT, focusFromSearch} from '@/components/alerts-global/alert-count';
 import {useDrawer} from '@/components/ui/Drawer';
@@ -29,8 +30,8 @@ import ReplaySlider from './ReplaySlider';
 import TakeThis from './TakeThis';
 import WaitingActions from './WaitingActions';
 import {isTrustedAppHostname} from '@/lib/backend-transport';
-import {ageText, caseView, dayBanner, defaultRow, deskMode, deskRead, deskSections, focusRow, kpiLine, myStrategyCount,
-  needsYouCount, onlyMine, partLines, replaySteps, rowsAt, scannerLine, toneOf, INSTRUMENTS, SIDES, segmentSections,
+import {ageText, caseView, newsView, dayBanner, defaultRow, deskMode, deskRead, deskSections, focusRow, kpiLine, myStrategyCount,
+  needsYouCount, offMarketSections, onlyMine, partLines, replaySteps, rowsAt, scannerLine, toneOf, INSTRUMENTS, SIDES, segmentSections,
   segmentButtonCounts, segmentCountWords} from './desk-view-model';
 import {baseTitle, setPageTitle} from '@/components/alerts-global/tab-title';
 import styles from './DeskView.module.css';
@@ -38,10 +39,10 @@ import styles from './DeskView.module.css';
 /** The Desk view read (one cache entry; the data hub shares it between tabs and re-reads it on its change event).
  *  T-3293: `mode` another day (a Test a day run, a session's review) reads that day's prepared view instead; null = the
  *  page address is not read yet (nothing is read). */
-export function useDeskViewRead(mode = {kind: 'live'}) {
+export function useDeskViewRead(mode = {kind: 'live'}, on = true) {
   const r = deskRead(mode || {kind: 'live'});
-  const url = `${orchestratorBaseUrl()}${r.path}`;
-  const read = useLiveQuery({key: r.key, url, intervalMs: r.pollMs, enabled: Boolean(mode)});
+  const url = `${ideasBaseUrl()}${r.path}`;
+  const read = useLiveQuery({key: r.key, url, intervalMs: r.pollMs, enabled: Boolean(mode) && on});
   // Retry asks the service now (a kept failed answer is not re-served), then the query takes that answer
   const retry = async () => { await getJson(url).catch(() => null); return read.refetch(); };
   return {...read, retry};
@@ -64,7 +65,7 @@ function useLastLook(live) {
   return since;
 }
 
-/** T-1607 (restored): the tab title counts what needs you on the Desk (a new alert). */
+/** T-1607 (restored): the tab title counts what needs you in Ideas (a new alert). */
 function useTabCount(body, live) {
   const n = live ? needsYouCount(body) : 0;
   useEffect(() => { setPageTitle(n ? `(${n}) ${baseTitle()}` : null); }, [n]);
@@ -105,6 +106,19 @@ export function RowCase({view}) {
   </div>;
 }
 
+/** T-3611 step 5: the alert's news context, drawn apart from the setup's own status: a warning, never an invalidation. */
+export function NewsBox({news}) {
+  if (!news) return null;
+  return <div className={styles.rowCase} data-testid="desk-case-news" data-kind="news-warning" data-tone={news.tone}>
+    <h3 className={styles.caseSub}>News at the alert</h3>
+    <p className={styles.why} data-testid="desk-news-text">{news.text}</p>
+    {news.links.length ? <ul className={styles.whyList} data-testid="desk-news-links">{news.links.map(l =>
+      <li key={l.url}>{safeHttpUrl(l.url) ? <a href={safeHttpUrl(l.url)} target="_blank" rel="noopener noreferrer">{l.title}</a> : l.title}{l.official ? ' (official)' : ''}</li>)}</ul> : null}
+    {news.later.map(w => <p key={w} className={styles.why} data-testid="desk-news-later">{w}</p>)}
+    {news.note ? <p className={styles.dim}>{news.note}</p> : null}
+  </div>;
+}
+
 /** `take`: owner 12 Nov 2026, a live idea's "Take this?" summary (./TakeThis.jsx); it carries the row's entry, stop,
  *  T1 and verdict, so the plain numbers and why line are drawn only for any other row, and the served case (RowCase)
  *  adds why it fired and the further levels. A row with a case shows it in place of its numbers (the list has them). */
@@ -121,6 +135,7 @@ export function DeskCase({row, now, actions = null, take = null}) {
     {age ? <p className={styles.dim}>{`${age} ago`}</p> : null}
     {!take && row.why && !view?.why.length ? <p className={styles.why} data-testid="desk-case-why">{row.why}</p> : null}
     <RowCase view={view} />
+    <NewsBox news={newsView(row)} />
     {row.href ? <a className="ui-btn" href={row.href}>Open on Trades ›</a> : null}
     {actions}
   </section>;
@@ -141,13 +156,13 @@ const clickIn = sel => { const b = document.querySelector(sel); if (b) b.click()
 function useDeskTools(sections, rows, selected, setSelected) {
   const drawer = useDrawer();
   const tour = useDeskTour(tourPhase(useShellSession()));
-  const openHelp = () => drawer.open({id: 'desk-help', title: 'Desk help', body: <DeskHelp onTour={tour.start} cardTitles={caseCardTitles()} />});
+  const openHelp = () => drawer.open({id: 'desk-help', title: 'Ideas help', body: <DeskHelp onTour={tour.start} cardTitles={caseCardTitles()} />});
   useDeskKeys({sections, rows, selected, select: setSelected, openHelp,
     openChart: () => clickIn('[data-testid="case-chart"]'), copy: () => clickIn('[data-testid="idea-case-head"] [data-copy-state]')});
   return <span className={styles.tools}>
     <TourChip tour={tour} />
     {/* owner 10 Nov 2026 (too many ?): a "?" only explains a figure; this opens the Desk's keys, tour and glossary */}
-    <button type="button" className="ui-btn" data-testid="desk-help-open" title="Desk help: keys, tour and glossary" onClick={openHelp}>Keys and tour</button>
+    <button type="button" className="ui-btn" data-testid="desk-help-open" title="Ideas help: keys, tour and glossary" onClick={openHelp}>Keys and tour</button>
     <DeskTour tour={tour} />
   </span>;
 }
@@ -161,7 +176,7 @@ export function DayBanner({banner}) {
 
 const SEGMENT_KEY = 'mm.desk.segment';   // owner 13 Nov 2026: this browser's instrument / side choice
 
-export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, now = null, mode = {kind: 'live'}}) {
+export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, now = null, mode = {kind: 'live'}, closed = false, lastSession = null}) {
   const live = !mode || mode.kind === 'live';
   const [selected, setSelected] = useState(null);
   const [mine, setMine] = useState(false);   // T-3144 (restored): the My strategy filter, nothing hidden until asked
@@ -177,14 +192,15 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
   const choose = (next) => { const v = {inst, side, ...next}; setInst(v.inst); setSide(v.side);
     try { window.localStorage.setItem(SEGMENT_KEY, JSON.stringify(v)); } catch { /* the choice lasts this visit */ } };
   const counts = segmentButtonCounts(mine && mineCount ? onlyMine(all) : all, inst, side);
-  const sections = segmentSections(mine && mineCount ? onlyMine(all) : all, inst, side);
+  const sections = offMarketSections(segmentSections(mine && mineCount ? onlyMine(all) : all, inst, side), lastSession, live && closed);
   const since = useLastLook(live);
   useTabCount(body, live);
   useFocus(body, setSelected, live);
   const rows = sections.flatMap(s => s.rows);
   const row = rows.find(r => r.key === selected) || defaultRow(sections);   // the old Desk: the first idea opens by itself
   const tools = useDeskTools(sections, rows, row?.key ?? null, setSelected);
-  const eventId = eventIdOf(row);
+  // T-3637: a last-session row (off-market) is a record: no Take this?, no buttons
+  const eventId = String(row?.key || '').startsWith('last:') ? null : eventIdOf(row);
   const rootRef = useRef(null);
   useEffect(() => {
     // T-2419: a row picked below the fold reveals its case; beside the list the case column is sticky and already in
@@ -195,7 +211,7 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
   }, [selected]);
   const lines = partLines(body), next = scannerLine(body, now);
   const head = <div className={styles.head}>
-    {error && body ? <p className={styles.warn} role="status" data-testid="desk-read-stale">{`Could not read the Desk just now; these rows are the last view read. ${lastGoodText(updatedAt)}`}</p> : null}
+    {error && body ? <p className={styles.warn} role="status" data-testid="desk-read-stale">{`Could not read Ideas just now; these rows are the last view read. ${lastGoodText(updatedAt)}`}</p> : null}
     {lines.map(l => <p key={l.key} className={styles.warn} role="alert" data-testid="desk-part-error">{l.text}</p>)}
     {!live && body?.day?.text ? <p className={styles.dim} data-testid="desk-day">{body.day.text}</p> : null}
     {next ? <p className={styles.dim} data-testid="desk-scanner">{next}</p> : null}
@@ -213,8 +229,8 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
     {mode?.kind === 'replay' ? <ReplaySlider steps={steps} at={replayAt} onAt={setReplayAt} /> : null}
     {live ? tools : null}
   </div>;
-  const list = !body ? (error ? <div data-testid="desk-read-error"><ReadError what="the Desk" lastGood={lastGoodText(updatedAt)} onRetry={onRetry} /></div>
-    : <p role="status" data-testid="desk-loading">Reading the Desk…</p>)
+  const list = !body ? (error ? <div data-testid="desk-read-error"><ReadError what="Ideas" lastGood={lastGoodText(updatedAt)} onRetry={onRetry} /></div>
+    : <p role="status" data-testid="desk-loading">Reading Ideas…</p>)
     : <DeskRows sections={sections} now={now} selected={row?.key ?? null} onSelect={setSelected} head={head} since={since} />;
   // round 2 (owner 8 Nov: more information, less text): one KPI line, numbers only, as served. Owner 10 Nov: no index
   // line (the header ticker has NIFTY and BANK NIFTY) and no positions or risk (Trades has them)
@@ -224,18 +240,25 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
     {kpis.length ? <div className={styles.top} data-testid="desk-top">
       <p className={styles.kpis} data-testid="desk-kpis">{kpis.map((k, i) => <span key={k.key} data-kpi={k.key}>{i ? ' · ' : ''}{k.text}</span>)}</p>
     </div> : null}
-    <PageLayout label="Desk" list={list}>
-      <DeskCase row={row} now={now} actions={live ? <WaitingActions row={row} readOnly={readOnly} onDone={onRetry} /> : null}
+    <PageLayout label="Ideas" list={list}>
+      <DeskCase row={row} now={now} actions={live && !String(row?.key || '').startsWith('last:') ? <WaitingActions row={row} readOnly={readOnly} onDone={onRetry} /> : null}
         take={eventId && live ? <TakeThis key={eventId} row={row} eventId={eventId} viewVersion={body?.version || ''} /> : null} />
       {eventId && live ? <IdeaCase key={eventId} eventId={eventId} viewVersion={body?.version || ''} now={now} /> : null}
     </PageLayout>
   </div>;
 }
 
+const LAST_SESSION = Object.freeze({kind: 'review', day: 'today'});
+
 export default function DeskView() {
   const [mode, setMode] = useState(null);   // the page address is read after mount (no server/client mismatch)
   useEffect(() => { setMode(deskMode(window.location.search)); }, []);
   const read = useDeskViewRead(mode);
   const now = useNow();
-  return <DeskScreen body={read.data} error={read.error} updatedAt={read.updatedAt} onRetry={read.retry} now={now} mode={mode || {kind: 'live'}} />;
+  // T-3637: off-market the live page also reads the last session's review (the server names the session in hand)
+  const closed = tourPhase(useShellSession()) === 'closed';
+  const lastOn = mode?.kind === 'live' && closed;
+  const last = useDeskViewRead(LAST_SESSION, lastOn);
+  return <DeskScreen body={read.data} error={read.error} updatedAt={read.updatedAt} onRetry={read.retry} now={now} mode={mode || {kind: 'live'}}
+    closed={closed} lastSession={lastOn ? last.data || null : null} />;
 }

@@ -91,6 +91,9 @@ def connect(timeout: float = 3.0) -> sqlite3.Connection:
             rows_before INTEGER NOT NULL, rows_after INTEGER NOT NULL, pruned INTEGER NOT NULL,
             kept_company_events INTEGER NOT NULL);
     """)
+    from aiad.news import health, history
+    history.ensure(conn)   # T-3609: every report as first seen, its versions and topic versions
+    health.ensure(conn)    # T-3609: per-source health
     return conn
 
 
@@ -114,12 +117,19 @@ def release_lease(conn: sqlite3.Connection, holder: str, now: datetime) -> None:
                      (_iso(now - timedelta(seconds=1)), holder))
 
 
-def merge_stories(old: dict, new: dict) -> dict:
-    """The same story seen again: the newest text and its tags, the union of its sources, its first ingestion time kept.
-    T-1882: the tags follow the newest text (they were unioned run after run, so one wrong cluster stuck for good)."""
+# T-3609 (audit 14 Nov: a re-fetch rewrote a story's publish time and text): what the story said when first stored is
+# kept; a later version of a report lives in aiad.news.history (news_observations), never over the original.
+ORIGINAL_FIELDS = ("source_id", "url", "title", "publisher", "published_at", "summary", "topic")
+
+
+def merge_stories(old: dict, new: dict, *, keep_first: bool = True) -> dict:
+    """The same story seen again: its first text, publish time and link kept (T-3609), the newest tags, the union of its
+    sources, its first ingestion time kept. T-1882: the tags are not unioned run after run (one wrong cluster stuck).
+    keep_first=False: `new` is the representative (the T-1257 copy of MIA's captures orders them itself)."""
     po, pn = old.get("provenance") or {}, new.get("provenance") or {}
     union = {f: list(dict.fromkeys((po.get(f) or []) + (pn.get(f) or []))) for f in ("feed_ids", "sources", "display_sources")}
-    merged = {**old, **new, "ingested_at": old["ingested_at"], "dedup_key": old["dedup_key"],
+    kept = {f: old[f] for f in ORIGINAL_FIELDS if old.get(f)} if keep_first else {}
+    merged = {**old, **new, **kept, "ingested_at": old["ingested_at"], "dedup_key": old["dedup_key"],
               "symbols": list(new.get("symbols") or []), "symbol_evidence": list(new.get("symbol_evidence") or []),
               "provenance": {**po, **pn, **union, "source_count": len(union["sources"]),
                              "cluster_size": max(int(po.get("cluster_size") or 1), int(pn.get("cluster_size") or 1))}}
@@ -130,6 +140,10 @@ def content_print(story: dict) -> str | None:
     """T-3220: the story's content hash, or None when its text is too short to show a copy (headline only)."""
     from aiad.knowledge.sanitize import FINGERPRINT_MIN_BODY, fingerprint
 
+    from aiad.news import official
+
+    if official.is_official(story.get("source_id")):   # T-3609: two filings with one wording stay two filings
+        return None
     summary = str(story.get("summary") or "")
     if len(summary) < FINGERPRINT_MIN_BODY or summary == "No summary provided by source.":
         return None
@@ -162,7 +176,7 @@ def upsert(conn: sqlite3.Connection, stories: list[tuple[dict, list[str]]], now:
             conn.execute(
                 "INSERT INTO news_items (dedup_key, published_at, ingested_at, last_seen_at, region, source_count, "
                 "market_cap_bucket, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(dedup_key) DO UPDATE SET "
-                "published_at = excluded.published_at, last_seen_at = excluded.last_seen_at, region = excluded.region, "
+                "published_at = COALESCE(news_items.published_at, excluded.published_at), last_seen_at = excluded.last_seen_at, region = excluded.region, "
                 "source_count = excluded.source_count, market_cap_bucket = excluded.market_cap_bucket, "
                 "payload_json = excluded.payload_json",
                 (key, evidence["published_at"], evidence["ingested_at"], stamp, evidence["region"],
@@ -202,6 +216,8 @@ def prune(conn: sqlite3.Connection, now: datetime) -> dict:
         conn.execute("DELETE FROM news_vectors WHERE dedup_key NOT IN (SELECT dedup_key FROM news_items) OR published_ts < ?",
                      (now.timestamp() - KEEP_DAYS * 86400,))
         conn.execute("DELETE FROM news_briefings WHERE story_key NOT IN (SELECT dedup_key FROM news_items)")
+        from aiad.news import history
+        history.prune(conn, window, now)   # T-3609: an article's history goes with its story, after the same window
         conn.execute("DELETE FROM news_runs WHERE run_at NOT IN (SELECT run_at FROM news_runs ORDER BY run_at DESC LIMIT 200)")
         after = conn.execute("SELECT COUNT(1) FROM news_items").fetchone()[0]
         conn.execute("INSERT OR REPLACE INTO news_retention_runs VALUES (?, ?, ?, ?, ?, ?)",
@@ -287,12 +303,15 @@ def recent_runs(conn: sqlite3.Connection, limit: int = 20) -> list[dict]:
 
 
 def ingestion(conn: sqlite3.Connection) -> dict:
-    last =conn.execute("SELECT run_at, source_ok, source_total, raw, errors_json FROM news_runs ORDER BY run_at DESC LIMIT 1").fetchone()
+    """The last run's counts and errors, and (T-3609) each official and publisher feed's own health."""
+    from aiad.news import health
+    sources = health.view(conn)
+    last = conn.execute("SELECT run_at, source_ok, source_total, raw, errors_json FROM news_runs ORDER BY run_at DESC LIMIT 1").fetchone()
     ok = conn.execute("SELECT MAX(run_at) FROM news_runs WHERE status = 'OK'").fetchone()
     if not last:
-        return {"last_run_at": None, "last_ok_at": ok[0] if ok else None}
+        return {"last_run_at": None, "last_ok_at": ok[0] if ok else None, "sources": sources}
     return {"last_run_at": last[0], "last_ok_at": ok[0] if ok else None, "source_ok_count": last[1],
-            "source_total_count": last[2], "total_raw_fetched": last[3], "errors": json.loads(last[4])}
+            "source_total_count": last[2], "total_raw_fetched": last[3], "errors": json.loads(last[4]), "sources": sources}
 
 
 def _ts(value: str | None) -> float | None:
@@ -425,12 +444,14 @@ def _about(story: dict, terms: list[str]) -> bool:
 
 def page(conn: sqlite3.Connection, *, region: str = "IN", large_only: bool = False, include_us_macro: bool = True,
          min_sources: int = 1, offset: int = 0, limit: int = 18, window_hours: int = 72, linked_only: bool = False,
-         about: str = "", now: datetime | None = None) -> dict:
+         about: str = "", now: datetime | None = None, category: str = "", severity: str = "", official_only: bool = False,
+         source: str = "", sector: str = "") -> dict:
     """A page of stories, newest publication first (undated last), with the server's list_news filters. T-3099: a story
     is every report of it (aiad.news.grouping), and the filters run here, before the page is cut: the web asked for the
     newest 60 of everything and filtered those, so News > India drew 21 of 2,786 stories. region WORLD = outside India;
-    linked_only = names a stock; about = comma-separated symbols or names."""
-    from aiad.news import grouping
+    linked_only = names a stock; about = comma-separated symbols or names. T-3611 step 8: category, severity, official_only,
+    source and sector (aiad.news.marks) filter the same way, and every story on the page carries its marks."""
+    from aiad.news import grouping, marks
 
     now = now or datetime.now(UTC)
     window = _window_groups(conn, max(24, min(720, window_hours)), now)
@@ -457,8 +478,11 @@ def page(conn: sqlite3.Connection, *, region: str = "IN", large_only: bool = Fal
     terms = [t.strip().upper() for t in str(about or "").split(",") if t.strip()]
     if terms:
         candidates = [g for g in candidates if _about(g[0], terms)]
+    candidates = marks.apply_filters(conn, candidates, now, category=category, severity=severity,
+                                     official_only=official_only, source=source, sector=sector)
     # the tags of each report are re-checked here (verified_tags: only the page, it is the slow part), then joined
-    paged = [grouping.merged_story(verified_tags(g[1])) for g in candidates[offset: offset + limit]]
+    cut = candidates[offset: offset + limit]
+    paged = [{**grouping.merged_story(verified_tags(g[1])), "marks": m} for g, m in zip(cut, marks.marks_for(conn, cut, now))]
     has_more = offset + limit < len(candidates)
     merged = [g[0] for g in candidates]
     info = ingestion(conn)

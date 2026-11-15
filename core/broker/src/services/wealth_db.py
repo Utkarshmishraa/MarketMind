@@ -1,8 +1,7 @@
 """
 Shared DB helper used by all wealth-enhancement services.
 
-Reads DB_PATH from the environment (same default as knowledge_repository.py
-and ticker_intelligence_service.py) and runs the 001_add_wealth_features.sql
+Reads DB_PATH from the environment (same default as knowledge_repository.py) and runs the 001_add_wealth_features.sql
 migration once on first import.
 """
 
@@ -128,20 +127,10 @@ def _apply_sql_file(conn: sqlite3.Connection, path: Path) -> None:
 
 def _apply_wealth_features(conn: sqlite3.Connection) -> None:
     _apply_sql_file(conn, _MIGRATION_SQL)
-    _rename_strategy_key(conn)
 
 
 def _apply_manual_holdings(conn: sqlite3.Connection) -> None:
     _apply_sql_file(conn, _MANUAL_HOLDINGS_SQL)
-
-
-def _rename_strategy_key(conn: sqlite3.Connection) -> None:
-    """Databases created before 4 Oct keyed strategy_performance on ``signal_type``
-    while every reader and writer uses ``strategy_name`` (so nothing was ever stored).
-    Rename the key column in place; a no-op once renamed or on new databases."""
-    columns = {row[1] for row in conn.execute("PRAGMA table_info(strategy_performance)")}
-    if "signal_type" in columns and "strategy_name" not in columns:
-        conn.execute("ALTER TABLE strategy_performance RENAME COLUMN signal_type TO strategy_name")
 
 
 _WEALTH_MIGRATIONS = (
@@ -153,4 +142,10 @@ _WEALTH_MIGRATIONS = (
         "DROP TABLE IF EXISTS manual_holdings",
         "DROP TABLE IF EXISTS manual_holdings_meta",
     )),
+    # T-3614 (15 Nov 2026): the signal feedback store is deleted with its routes: it keyed on the ticker alerts the
+    # retired scanner wrote (T-3610) and no page sent or read feedback.
+    Migration(4, "drop signal feedback", sql=("DROP TABLE IF EXISTS signal_feedback",)),
+    # T-3615 (15 Nov 2026): nothing ever wrote strategy_performance (0 rows), so its reads (GET /wealth/signals/performance,
+    # the level sheet's strategy statistics) are deleted with it; measured strategy records live in the ideas service.
+    Migration(5, "drop strategy performance", sql=("DROP TABLE IF EXISTS strategy_performance",)),
 )

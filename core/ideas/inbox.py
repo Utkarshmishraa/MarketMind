@@ -87,7 +87,9 @@ IDEA_ID_EXPR = "(CASE WHEN json_valid(payload_json) THEN json_extract(payload_js
 # withdrawals, level corrections) are left out of the summary; they still carry the field.
 LATENCY_SKIP_EVENTS = frozenset({"TRACKING_ENDED", "IDEA_EXPIRED", "IDEA_WITHDRAWN", "LEVELS_CORRECTED"})
 LATENCY_ENTRY_EVENTS = frozenset({"IDEA", "ACTIVATED", "NEW_IDEA"})
-LATENCY_NOTICE_EVENTS = frozenset({"WATCHLIST", "APPROACHING", "ENTRY_MISSED", "IDEA_CANCELLED"})
+# T-3617: NOT_OFFERED (an information row: a trigger the lane did not offer, never an exit) is a notice; counted as an
+# exit it made the 13 Nov 'exit' p90 1087 s out of the options lane's 'Missed: seen 18 min after' rows
+LATENCY_NOTICE_EVENTS = frozenset({"WATCHLIST", "APPROACHING", "ENTRY_MISSED", "IDEA_CANCELLED", "NOT_OFFERED"})
 LATENCY_IDEA_CATEGORIES = ("OPTION_IDEA", "STOCK_IDEA", "WATCHLIST")
 
 
@@ -294,8 +296,8 @@ class Inbox:
                   message: str, payload: dict, symbol: str | None = None, event_at: str | None = None,
                   status: str = "PENDING_APPROVAL") -> dict:
         """Idempotent insert inside the caller's transaction; conflicting content is rejected. ``status`` is the
-        initial status: PENDING_APPROVAL (default), HELD_BACKTEST / INFO_ONLY from the T-225 enforce path, or
-        ALERT_ONLY for T-229 personal events."""
+        initial status: PENDING_APPROVAL (default), INFO_ONLY, HELD_BACKTEST (history and its tests: no live writer since
+        T-3591, D-013) or ALERT_ONLY for T-229 personal events."""
         if not event_id or not message:
             raise ValueError("An event_id and message text are required")
         if status not in ("PENDING_APPROVAL", HELD_BACKTEST, INFO_ONLY, ALERT_ONLY):

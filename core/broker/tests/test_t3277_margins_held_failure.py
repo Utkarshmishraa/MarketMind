@@ -26,6 +26,7 @@ def isolated(monkeypatch):
                         lambda key: token["value"] if "ACCESS_TOKEN" in key else "key")
     monkeypatch.setattr(bp, "_kite_wait", lambda family: None)
     monkeypatch.setattr(ms, "_stale_seconds", lambda: float("inf"))   # off-market (before the login)
+    monkeypatch.setattr(ms, "_off_market", lambda: False)   # the T-3277 retry; off-market no retry: test_t3641
     ms.clear_cache()
     yield token
     ms.clear_cache()

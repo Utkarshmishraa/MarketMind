@@ -44,7 +44,7 @@ test('Trades ? (What this means, owner 8 Nov 2026 rebuild): Esc and a click outs
   await mockTrades(page);
   await page.clock.setFixedTime(NOW);
   await page.setViewportSize({width: 1366, height: 768});
-  await page.goto('/personal-trades');
+  await page.goto('/trades');
   await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 40_000});
   // owner 10 Nov 2026: a figure's ? in the trade file (list rows have none)
   const button = page.locator('[data-card="trade"]').getByTestId('trade-facts').getByRole('button', {name: 'What this means'}).first();
@@ -62,7 +62,7 @@ test('Options ⓘ and the page "?" use the same popover: Esc closes and returns 
   await page.route('**/api/market-data/market/option-chain/*', r => r.fulfill(json(F.CHAIN)));
   await page.route('**/api/market-data/signals/decision/*', r => r.fulfill(json(F.DECISION)));
   await page.setViewportSize({width: 1366, height: 768});
-  await page.goto('/market-insight');
+  await page.goto('/option-chain');
   await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 40_000});
   const info = page.locator('[data-info] > button').first();
   await expectClosesBothWays(page, info, () => page.locator('[data-info] [data-popover-panel]:not([hidden])'), page.getByTestId('market-panel'));

@@ -11,7 +11,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from ideas.ideas.series import IST
+from shared.session import IST
 
 
 class LinkEnter(BaseModel):
@@ -64,8 +64,8 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
     @router.post("/api/ideas/links/adopt")
     async def link_adopt(body: LinkAdopt, mode: str = "live"):
         """Approve a matching idea after the user's fill and start its audited lifecycle at ENTERED."""
-        from ideas.ideas import monitor, risk_gate
-        from backtest.core.gate_store import gate_config_version
+        from ideas.ideas import backtest_gate, monitor
+        from shared.contracts import risk_rules
         if mode != "live":
             raise HTTPException(409, "Personal trade adoption is live-only")
 
@@ -111,7 +111,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
         if len(matching_ids) != 1 or body.idea_id not in matching_ids:
             raise HTTPException(409, "No unique pending entry idea matches this personal position")
         item = pending_by_id[body.idea_id]
-        risk, risk_version = await asyncio.to_thread(risk_gate.load_config)
+        risk, risk_version = await asyncio.to_thread(risk_rules.load_config)
         gate = risk.get("idea_gate") if isinstance(risk.get("idea_gate"), dict) else {}
         if (item.get("payload") or {}).get("event_type") not in set(gate.get("entry_events") or []):
             raise HTTPException(409, "This idea is not an actionable entry")
@@ -129,14 +129,14 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
 
         annotated = [dict(item)]
         await annotate_gate(live, annotated, mode, full=lambda _item: True, use_cache=False)
-        try:
-            live_gate_version = await asyncio.to_thread(gate_config_version)
-        except Exception as exc:
+        # T-3004: the gate version the card's verdicts were judged with, from the jobs-written verdict manifest
+        # (shared.contracts.backtest_verdict); no manifest = None recorded, never a version this process computes
+        manifest, fault, detail = await asyncio.to_thread(backtest_gate.read_manifest, backtest_gate.verdict_root())
+        if fault:
             import logging
-            logging.getLogger(__name__).warning("approval_gate_version_failed error=%s", type(exc).__name__)
-            live_gate_version = None
-        verdict = approval_decision(annotated[0], gate, mode, risk_version is not None,
-                                    risk.get("backtest_gate"), live_gate_version)
+            logging.getLogger(__name__).warning("approval_gate_version_failed code=%s detail=%s", fault, detail)
+        live_gate_version = (manifest or {}).get("config_version")
+        verdict = approval_decision(annotated[0], gate, mode, risk_version is not None)
         if verdict["never"]:
             raise HTTPException(409, "Not approvable: " + "; ".join(verdict["never"]) + ".")
         if verdict["override"]:

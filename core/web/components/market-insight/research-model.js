@@ -4,7 +4,7 @@
 // The symbol's price is the header's (an index) or the chart's (a stock), its levels are Charts' and the Desk's, its news
 // is the News page's: here they are links ("Open in Charts ›", "News on <symbol> ›"), never a second copy.
 // Pure: no fetch, no React. Every figure comes from a read the app already makes:
-// - the symbol list: Charts' ticker universe (DATASETS.tickerUniverse, the instrument list already loaded; no Kite call
+// - the symbol list: Charts' stock list (DATASETS.stockList, the instrument list already loaded; no Kite call
 //   per keystroke) and the four NSE option indices (components/chart/model INDICES);
 // - past ideas: the Orchestrator's ideas list (newest first), with each idea's own status and realised legs.
 // Decision support only: nothing here approves, sizes or orders anything.
@@ -16,7 +16,7 @@ import {numberText} from '@/lib/ui-core/fact-format.js';
 import {plainLabel} from '@/lib/ui-core/plain-words.js';
 import {orderedSections} from '@/lib/urgency';
 import {RELAY} from './lib/api';
-import {orchestratorBaseUrl} from '@/lib/backend-transport';
+import {ideasBaseUrl} from '@/lib/backend-transport';
 
 export const RESEARCH_PAGE = 'research';
 export const DEFAULT_SYMBOL = 'NIFTY';
@@ -44,7 +44,7 @@ export function researchHref(symbol) {
   const subject = researchSymbol(symbol) || researchSymbol(DEFAULT_SYMBOL);
   const q = new URLSearchParams({symbol: subject.symbol});
   if (subject.kind === 'index') q.set('index', subject.symbol);
-  return `/market-insight?${q.toString()}`;
+  return `/option-chain?${q.toString()}`;
 }
 
 /** The symbol of a URL: ?symbol=, else the old ?index= (old option deep links ?q=, ?strike=, ?view=pvo still reach the
@@ -144,12 +144,12 @@ export function researchPageModel({symbol, reads = {}, phase = 'session'}) {
 
 /** Owner 30 Oct 23:30: typed text that names an option contract (a strike and CE / PE / CALL / PUT) is searched as a
  *  contract too (GET /api/ideas/watch/search: the Kite instrument list in memory, no Kite call per keystroke). */
-export const contractSearchUrl = q => `${orchestratorBaseUrl()}/api/ideas/watch/search?${new URLSearchParams({q: String(q || '').slice(0, 80)})}`;
+export const contractSearchUrl = q => `${ideasBaseUrl()}/api/ideas/watch/search?${new URLSearchParams({q: String(q || '').slice(0, 80)})}`;
 export const looksLikeContract = text => /\d{3,6}/.test(String(text || '')) && /\b(CE|PE|CALL|PUT)\b/i.test(String(text || ''));
-/** A contract opens on Charts (parseChartLink: /chart?symbol=<Kite symbol>&exchange=NFO|BFO). */
-export const contractChartHref = c => `/chart?${new URLSearchParams({symbol: c.tradingsymbol, exchange: c.exchange || 'NFO'}).toString()}`;
+/** A contract opens on Charts (parseChartLink: /charts?symbol=<Kite symbol>&exchange=NFO|BFO). */
+export const contractChartHref = c => `/charts?${new URLSearchParams({symbol: c.tradingsymbol, exchange: c.exchange || 'NFO'}).toString()}`;
 /** The symbol on the Charts page (an index by its name, a stock by its symbol: parseChartLink). */
-export const chartHref = symbol => `/chart?${new URLSearchParams({symbol: String(symbol || '')}).toString()}`;
+export const chartHref = symbol => `/charts?${new URLSearchParams({symbol: String(symbol || '')}).toString()}`;
 /** The symbol's stories on the News page (`/news?symbol=`, the News page's filter). */
 // T-2456 part 2: the stock's one quote read (market-data's NSE batch through the read-only relay, lib/relay-paths.js)
 export const stockQuoteUrl = symbol => `${RELAY}/market/quotes?${new URLSearchParams({symbols: `NSE:${String(symbol || '').toUpperCase()}`})}`;

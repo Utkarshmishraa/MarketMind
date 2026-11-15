@@ -13,7 +13,7 @@ import pytest
 import shared.session
 from ideas.ideas import barcache, my_strategies
 from ideas.ideas.pacing import next_bar_close
-from ideas.ideas.series import IST
+from shared.session import IST
 
 UTC = timezone.utc
 NORMAL, MUHURAT, PENDING, SUNDAY = date(2026, 11, 6), date(2026, 11, 8), date(2026, 11, 7), date(2026, 11, 1)

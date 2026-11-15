@@ -87,4 +87,4 @@ def test_the_answer_keeps_the_model_numbers_when_the_ai_words_arrive(watch):  # 
                        "trigger_at": MON.isoformat(), "model_read": MODEL_READ, "model_record_line": "Model record: no record yet"}]
     run_with(watch, CFG)
     ai = json.loads(rows_of(watch)[0]["ai"])
-    assert ai["read"] == "HOLDING" and ai["model_read"] == MODEL_READ and ai["model_record_line"].startswith("Model record")
+    assert ai["ai_read"] == "HOLDING" and ai["model_read"] == MODEL_READ and ai["model_record_line"].startswith("Model record")

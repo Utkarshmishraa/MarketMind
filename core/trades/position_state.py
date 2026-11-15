@@ -9,7 +9,12 @@ What sounds, per position and session:
     on a real fall;
   * STOP_NEAR on a stop not yet hit and not yet warned about (HEROMOTOCO: STOP_NEAR after its STOP_HIT);
   * the first target reached (RUNNER); T2 to T6 are the state line;
-  * "price not believable" once per level; the opening wait's note never.
+  * "price not believable" once per level; the opening wait's note never;
+  * one alert per dip at the 20 EMA line (owner's review 7 Nov 2026, final report section 5; BANKNIFTY 58000 CE 6 Nov: 4
+    trailing hits on the 5m line 10:40-11:52 plus a pullback read): the first stop hit inside the line's band sounds and
+    carries the pullback read (trades/pullback_read.stop_read_words); further stop hits inside the band and the read's own
+    first alert are History only until the dip ends (a stop hit away from the line, or a target reached). The 'deeper'
+    rule still sounds a real fall. Stops away from the line are unchanged.
 TRAIL_MOVED, TARGETS_EXTENDED and PLAN_RESTARTED change details of the state: History only. Every other kind (opened, closed,
 plan exit, watch lost, ...) is delivered as before and its tier decides.
 
@@ -31,6 +36,7 @@ from trades.stop_read import STOP_PRICE_DOUBT
 
 FOLDED = 3   # personal_events.delivered: kept in History, never sent to the alert service (0 pending, 1 sent, 2 rejected)
 STATE_DETAILS = ("TRAIL_MOVED", "TARGETS_EXTENDED", "PLAN_RESTARTED")
+PULLBACK_READ = "PULLBACK_READ"   # trades/pullback_read.py: the read's first alert of a leg in a session
 STOP_CHANGES = frozenset({"TRAIL_MOVED", "STOP_TRAILED", "STOP_TO_COST", "USER_STOP_MOVED", "PLAN_RESTARTED"})
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "ideas.yaml"
 log = logging.getLogger(__name__)
@@ -57,13 +63,14 @@ def _key(level) -> str | None:
 
 
 def decide(memory: dict | None, kind: str, level, day: str, *, quiet: bool = False, deeper: bool = False,
-           cfg: dict | None) -> tuple[bool, str, dict]:
+           at_line: str | None = None, cfg: dict | None) -> tuple[bool, str, dict]:
     """(sounds, why, the leg's new memory) of one new event. ``memory`` is the leg's ``alert_memory``, started afresh on a
-    new session; the caller keeps the returned one only when the event was really new."""
+    new session; the caller keeps the returned one only when the event was really new. ``at_line``: the timeframe of the
+    stop event's at-the-line fact (trades/at_line.py), None when the stop is away from the line."""
     was = memory if isinstance(memory, dict) and memory.get("day") == day else {}
     out = {"day": day, "stops": list(was.get("stops") or []), "near": list(was.get("near") or []),
            "doubts": list(was.get("doubts") or []), "deeper": list(was.get("deeper") or []),
-           "target": bool(was.get("target"))}
+           "target": bool(was.get("target")), "dip": was.get("dip")}
     if cfg is None:
         return True, "no fold rule read", out
     key = _key(level)
@@ -77,7 +84,15 @@ def decide(memory: dict | None, kind: str, level, day: str, *, quiet: bool = Fal
             return False, "this stop level was already reported today", out
         if key is not None:
             out["stops"].append(key)
+        if at_line and out["dip"]:
+            return False, "a stop hit in the same dip at the line: its first alert carried the pullback read", out
+        if at_line:
+            out["dip"] = at_line
+            return True, "a new stop hit at the line, with the pullback read", out
+        out["dip"] = None
         return True, "a new stop hit", out
+    if kind == PULLBACK_READ and out["dip"]:
+        return False, "the stop alert at the line carried this read", out
     if kind == "STOP_NEAR":
         if key is not None and (key in out["stops"] or key in out["near"]):
             return False, "this stop was already reported today", out
@@ -85,6 +100,7 @@ def decide(memory: dict | None, kind: str, level, day: str, *, quiet: bool = Fal
             out["near"].append(key)
         return True, "a new stop warning", out
     if target_number(kind) is not None:
+        out["dip"] = None   # the price left the line: the dip is over
         if out["target"]:
             return False, "a further target: the state line says it", out
         out["target"] = True

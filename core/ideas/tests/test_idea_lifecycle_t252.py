@@ -12,7 +12,8 @@ import pytest
 from ideas import clock as clk
 from ideas.ideas.evidence import compute_outcome, entry_evidence
 from ideas.ideas.lifecycle import Idea
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.ideas.store import DOUBLE_LIFECYCLE, IdeaStore, second_lifecycle_start
 
 DAY = date(2026, 10, 6)

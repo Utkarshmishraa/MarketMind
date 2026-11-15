@@ -4,6 +4,7 @@ wide position limit, SEBI master circular ch. 5 clauses 1.3.2.1 / 2.3.2.1) are n
 from __future__ import annotations
 
 from ideas.ideas import ban_gate, risk_gate
+from shared.contracts import risk_rules
 from ideas.tests.fake_kite import SESSION
 
 
@@ -38,7 +39,7 @@ def test_status_treats_an_unreadable_store_as_unknown():
 
 
 def test_index_exemption_survives_an_unreadable_risk_config(monkeypatch):
-    monkeypatch.setattr(risk_gate, "load_config", lambda path=None: ({}, None))
+    monkeypatch.setattr(risk_rules, "load_config", lambda path=None: ({}, None))
     assert {"NIFTY", "BANKNIFTY", "NIFTY 50"} <= ban_gate.index_underlyings()
 
 

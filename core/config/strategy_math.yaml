@@ -12,6 +12,12 @@ stress:
   underlying_moves_pct: [-3.0, -2.0, -1.0, 1.0, 2.0, 3.0]   # the underlying moves of the stress grid; UNCALIBRATED house grid
   iv_shift_points: [-5.0, 5.0]                              # implied volatility shifts in vol points (5.0 = +5 %-points); UNCALIBRATED
   gap_pct: [-5.0, 5.0]                                      # an overnight gap: the move after one session of decay; UNCALIBRATED
+# T-3611 step 6: the event risk lines of a multi-leg strategy (shared.contracts.event_risk). Information only.
+event_risk:
+  scenario_gap_pct: 1.5        # the gap (%) of a scenario line when too few past same-type events were measured; UNCALIBRATED house size
+  min_sample: 4                # past same-type events measured before their median gap replaces the house size; UNCALIBRATED
+  history_days: 730            # calendar days of past events read for the measured moves (the stored day bars bound it too)
+  max_lines: 4                 # lines shown per kind of event context; DISPLAY
 # Dated market facts for later phases (Phase 1 / 4), verified from primary sources (D-004). Reference data only: no code
 # reads them yet. Re-read the sources before any code uses them.
 market_facts:

@@ -25,7 +25,8 @@ import pytest
 from ideas.alert_history import AlertHistory
 from ideas.alerts import service
 from ideas.alerts.model import Fact
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.ideas.store import IdeaStore
 from ideas.storage import Repository
 

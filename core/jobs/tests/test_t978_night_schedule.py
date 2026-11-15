@@ -159,8 +159,9 @@ def run_row(covered: date) -> dict:
 
 def freshness(now, covered, state=None, latest_any=None):
     from ideas import backtest_freshness as bf
-    s = real()
-    return bf.assess(now=now, expected=bf.expected_session(s, now, is_trading), latest_complete=run_row(covered),
+    from jobs.scheduler_view import view_of
+    view = view_of(real(), now.astimezone(IST).date(), is_trading_day=is_trading)   # T-3004: what the loop writes
+    return bf.assess(now=now, expected=bf.expected_session(view, now), latest_complete=run_row(covered),
                      latest_any=latest_any, state=state or {})
 
 
@@ -196,15 +197,15 @@ def test_no_gate_cache_is_never_shown_as_current():
 
 def test_the_operations_page_lists_the_stale_results_as_a_warning():
     from ideas.batch_health import build_snapshot
-    s = real()
+    from jobs.scheduler_view import view_of
     stale = freshness(at(MON, "09:00"), THU)
-    snap = build_snapshot(settings=s, state={"jobs": {}}, events_config={}, source_status=[],
+    snap = build_snapshot(settings=view_of(real(), MON, is_trading_day=is_trading), state={"jobs": {}}, events_config={}, source_status=[],
                           ban_loaded=lambda d: True, is_trading_day=is_trading, today=MON,
                           observed_at=at(MON, "09:00"), backtest_results=stale)
     alert = next(a for a in snap["alerts"] if a["kind"] == "BACKTEST_RESULTS_STALE")
     assert alert["severity"] == "WARNING" and alert["message"] == stale["message"]
     assert snap["backtest_results"]["state"] == "STALE"
-    fresh = build_snapshot(settings=s, state={"jobs": {}}, events_config={}, source_status=[],
+    fresh = build_snapshot(settings=view_of(real(), FRI, is_trading_day=is_trading), state={"jobs": {}}, events_config={}, source_status=[],
                            ban_loaded=lambda d: True, is_trading_day=is_trading, today=FRI,
                            observed_at=at(FRI, "10:00"), backtest_results=freshness(at(FRI, "10:00"), THU))
     assert not [a for a in fresh["alerts"] if a["kind"] == "BACKTEST_RESULTS_STALE"]

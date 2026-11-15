@@ -1,4 +1,4 @@
-"""T-1564 (server half): strong ETags on the Desk's 60 s list reads (ideas, inbox, alerts history, session outcomes).
+"""T-1564 (server half): strong ETags in Ideas' 60 s list reads (ideas, inbox, alerts history, session outcomes).
 
 Root cause (data-architecture review 24 Oct 2026): the list reads had a weak ETag that hashed the whole body, and each
 body restates its read instant (session outcomes' top-level `as_of`, the inbox rows' display-quote ages), so the tag

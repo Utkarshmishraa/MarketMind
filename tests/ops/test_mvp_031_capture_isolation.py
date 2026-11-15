@@ -91,5 +91,5 @@ def test_a_scenario_switch_cannot_reach_the_collector():
         if "tests" in path.parts:
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
-        for word in ("option_lane", "scenarios", "ideas.params", "load_params"):   # the lane's settings and their reader
+        for word in ("option_lane", "scenarios", "ideas_params", "load_params"):   # the lane's settings and their reader
             assert word not in text, f"{path.relative_to(ROOT)} names {word}: a scenario switch would reach the collector"

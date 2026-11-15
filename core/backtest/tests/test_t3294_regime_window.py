@@ -26,8 +26,9 @@ from ideas.ideas import regime_window as rw
 from backtest.core.data import resample
 from backtest.sandbox import lane_matrix, regime_live_check as rlc
 from ideas.ideas.option_lane import qualify, qualify_read
-from ideas.ideas.params import load_params
-from ideas.ideas.series import IST, Bar
+from shared.contracts.ideas_params import load_params
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.ideas.store import IdeaStore
 
 MIA = Path(__file__).resolve().parents[2]
@@ -46,7 +47,7 @@ def test_the_lane_and_the_matrix_resolve_one_regime_window(monkeypatch):
     configured = int(qualify.settings(load_params())["regime_bars"])
     assert rr.lane_regime_bars() == lane_matrix.regime_bars() == configured
     # a changed config moves both: the matrix has no copy of its own
-    monkeypatch.setattr("ideas.ideas.params.load_params", lambda *a, **k: _params(300))
+    monkeypatch.setattr("shared.contracts.ideas_params.load_params", lambda *a, **k: _params(300))
     assert lane_matrix.regime_bars() == rr.lane_regime_bars() == 300
     # the live lane classifies on what its settings say (qualify_read.qualify_triggers, qcfg = qualify.settings(params))
     seen: list[int] = []

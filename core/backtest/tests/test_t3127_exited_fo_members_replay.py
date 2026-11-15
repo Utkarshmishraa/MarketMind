@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from backtest.core import data, engine
+from backtest.tests.test_t2756_monthly_list_and_stored_universe import list_without_history
 from backtest.tools import fo_monthly_list as tool
 from shared.contracts.session_date import IST
 
@@ -54,6 +55,7 @@ def files(tmp_path, monkeypatch):
     _udiff(lots_dir, "2024-07-10", [("STF", "GONE", "2024-07-25", 600), ("STF", "GONE", "2024-08-29", 600)])
     listed, lots = tmp_path / "fo_list_monthly.json", tmp_path / "fo_lots.json"
     assert tool.main(["--dir", str(inbox), "--out", str(listed)]) == 0
+    list_without_history(listed)   # T-3455: the dated-list path (these sparse files bracket every change in the history)
     assert tool.main(["--dir", str(lots_dir), "--lots", str(lots)]) == 0
     monkeypatch.setattr(data, "_FO_LISTS", {})
     monkeypatch.setattr(data, "_FO_LOTS", {})
@@ -120,8 +122,8 @@ def test_an_exited_stock_replays_on_its_dated_lots_and_counts_every_other_member
 
     chains: list = []
 
-    def contracts(underlying, session, spot, step, lot, model, lot_of=None):
-        chains.append((session, lot, lot_of(date(2024, 7, 25))))
+    def contracts(underlying, session, spot, step, model, lot_of):
+        chains.append((session, lot_of(date(2024, 7, 25))))
         return []
 
     monkeypatch.setattr(engine, "daily_contexts", lambda symbol, rows: [SimpleNamespace(session=b.session, atr=1) for b in rows])
@@ -136,7 +138,7 @@ def test_an_exited_stock_replays_on_its_dated_lots_and_counts_every_other_member
                           costs={}, labelling={}, lots=1, rate=0.065, params={}, history_from=date(2018, 1, 1))
     sink: dict = {}
     assert engine.modelled_trades(ctx, "GONE", "5minute", lambda _: None, not_evaluated=sink) == []   # old code: raised
-    assert chains == [(date(2024, 7, 9), None, (500, data.LOT_EXACT)), (date(2024, 7, 11), None, (600, data.LOT_EXACT))]
+    assert chains == [(date(2024, 7, 9), (500, data.LOT_EXACT)), (date(2024, 7, 11), (600, data.LOT_EXACT))]
     rows = {r["reason_code"]: r for r in sink.values()}
     assert rows[engine.LOT_NOT_KNOWN]["sessions"] == 1 and rows[engine.LOT_NOT_KNOWN]["from"] == "2024-07-03"
     no_bars = rows[engine.FO_MEMBER_NO_BARS]   # the 10 member sessions 1-12 Jul less the 3 with bars

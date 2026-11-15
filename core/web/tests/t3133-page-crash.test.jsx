@@ -93,9 +93,9 @@ describe('the flag is cleared on success only', () => {
 describe('what is recorded', () => {
   it('is the fixed list of fields, with no personal data', () => {
     const error = Object.assign(new Error('failed for trader@example.com at https://x/a?token=abc&user=9 phone 9876543210 key abcdefghijklmnopqrstuvwxyz0123456789'), {digest: '123abc', stack: 'at secret.js'});
-    const record = crashRecord(error, 'page', '/personal-trades?account=AB1234#row', {build: 'aaaa', serverBuild: 'bbbb'});
+    const record = crashRecord(error, 'page', '/trades?account=AB1234#row', {build: 'aaaa', serverBuild: 'bbbb'});
     expect(Object.keys(record).sort()).toEqual(['build', 'digest', 'kind', 'message', 'page', 'server_build', 'where']);
-    expect(record).toMatchObject({kind: 'render', where: 'page', digest: '123abc', page: '/personal-trades', build: 'aaaa', server_build: 'bbbb'});
+    expect(record).toMatchObject({kind: 'render', where: 'page', digest: '123abc', page: '/trades', build: 'aaaa', server_build: 'bbbb'});
     const text = JSON.stringify(record);
     for (const word of ['trader', 'example.com', 'token=', 'user=9', '9876543210', 'abcdefghijklmnopqrstuvwxyz', 'AB1234', 'account', 'secret.js']) expect(text).not.toContain(word);
   });
@@ -180,7 +180,7 @@ describe('the boundary files (Next.js contract)', () => {
   });
 
   it('a backtest crash reaches the same boundary: no route keeps its own that skips the reload', () => {
-    expect(() => readFileSync(new URL('../app/backtesting/error.jsx', import.meta.url))).toThrow();
+    expect(() => readFileSync(new URL('../app/research/error.jsx', import.meta.url))).toThrow();
   });
 
   it('the shell clears the flag and hands over the builds', () => {

@@ -10,12 +10,10 @@ from src.controllers.news_controller import router as news_router
 from src.controllers.prices_controller import router as prices_router
 from src.controllers.research_controller import router as research_router
 from src.controllers.system_controller import router as system_router
-from src.controllers.ticker_controller import router as ticker_router
 
 router = APIRouter()
 router.include_router(system_router)
 router.include_router(knowledge_router)
-router.include_router(ticker_router)
 router.include_router(finance_router)
 router.include_router(holdings_router)
 router.include_router(broker_router)

@@ -16,7 +16,8 @@ from backtest import research_rules as rr
 from backtest.tools import banknifty_down_day_filter as dd
 from ideas.ideas.lifecycle import plan_exit_time
 from backtest.tools import my_strategy_rules as msr
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 
 NAME = "BANKNIFTY_DOWN_DAY_FILTER"
 
@@ -120,3 +121,71 @@ def test_late_down_day_after_the_window_is_not_traded():
     # NIFTY first 0.3 % down only 240 minutes after the open: past the 225-minute window
     late = _bars(-0.0004, 21000.0, flat_until=40)
     assert dd.research_rule(_input(FALLING_BANK, late)) == []
+
+
+# ---- T-3351: the pre-registration's comparison lines and development pass rule (fails on the old code: no ``comparisons``, no
+# ``pass_rule``, and the library scored only declared tries).
+
+def _dev_input(bank: dict, nifty: dict) -> rr.RuleInput:
+    inp = _input(bank, nifty)
+    return rr.RuleInput(inp.symbol, inp.daily, inp.intraday, inp.bar_minutes, inp.first_signal, "all", inp.params, None, inp.nifty)
+
+
+def test_development_adds_the_comparison_lines_beside_the_rule_and_forward_does_not():
+    events = dd.research_rule(_dev_input(FALLING_BANK, FALLING_NIFTY))
+    rule = [e for e in events if e["reading"] == rr.PRIMARY]
+    fired = {e["signal_day"] for e in rule}
+
+    def by(line):
+        return [e for e in events if e["line"] == line]
+    assert rule and all(e["line"] == dd.LINE for e in rule)
+    same = by(dd.SAME_CLOCK)
+    assert {e["signal_day"] for e in same} == fired and all(e["reading"] == dd.COMPARE and e["side"] == -1 for e in same)
+    assert [e["entry_price"] for e in same] == [e["entry_price"] for e in rule], "the rule's own clock (60 minutes) on every session"
+    assert [e["entry_price"] for e in by(dd.AT_60)] == [e["entry_price"] for e in rule], "the 60-minute candle: the filter holds then"
+    assert all(e["signal_day"] in fired and e["reading"] == dd.COMPARE for e in by(dd.DEMA_DAYS)), "the DEMA row only on the filter's days"
+    assert dd.research_rule(_input(FALLING_BANK, FALLING_NIFTY)) == rule, "forward (primary only): no comparison line"
+
+
+def test_every_session_at_the_same_clock_trades_without_the_filter():
+    flat_nifty = _bars(0.0, 21000.0)
+    assert dd.research_rule(_dev_input(FALLING_BANK, flat_nifty)) == [], "no rule trade: no clock to compare at, and no 60-minute pass"
+    events = dd.research_rule(_dev_input(FALLING_BANK, FALLING_NIFTY))
+    scored = [d.isoformat() for d in SESSIONS if d >= SESSIONS[20]]
+    assert sorted({e["signal_day"] for e in events if e["line"] == dd.SAME_CLOCK}) == scored
+
+
+def test_comparison_lines_are_never_tries_or_graded():
+    row = _registry_row()
+    assert rr.comparison_lines(row) == [(dd.SAME_CLOCK, dd.COMPARE), (dd.DEMA_DAYS, dd.COMPARE), (dd.AT_60, dd.COMPARE)]
+    assert rr.declared_tries(row) == [(dd.LINE, rr.PRIMARY)]
+    block = {"all": {"n": 250, "days": 250, "mean": 0.2, "t": 2.5, "se": 0.08}, "halves": {}}
+    result = {"name": NAME, "development": {"lines": {dd.LINE: {rr.PRIMARY: block}, dd.SAME_CLOCK: {dd.COMPARE: block}}}}
+    rr.tiers([result], library_tries=10)
+    assert list(result["tiers"]) == [dd.LINE], "a comparison line has no primary reading: never graded"
+    assert rr.family_trials(result, 10)["basis"].startswith("1 tries"), "and never a trial of the family"
+
+
+def _dev(rule_years: dict, mean: float, n: int, days: int, t: float, same_mean: float, same_se: float = 0.02) -> dict:
+    rule = {"all": {"n": n, "days": days, "mean": mean, "day_mean": mean, "t": t, "t_cluster": t, "se": abs(mean / t)},
+            "years": rule_years}
+    same = {"all": {"n": 4 * n, "days": days * 2, "mean": same_mean, "day_mean": same_mean, "se": same_se}}
+    return {"lines": {dd.LINE: {rr.PRIMARY: rule}, dd.SAME_CLOCK: {dd.COMPARE: same}}}
+
+
+YEARS = {"2019": {"n": 120, "mean": 0.3}, "2023": {"n": 120, "mean": 0.2}}
+
+
+def test_the_pass_rule_needs_all_four_development_checks():
+    ok = dd.pass_rule(_dev(YEARS, 0.25, 240, 230, 3.0, -0.1))
+    assert ok["verdict"] == "PASS" and not ok["failed"] and ok["next"].startswith("the owner-approved holdout read")
+    assert ok["halves"] == {"to_2021": {"n": 120, "mean": 0.3}, "from_2022": {"n": 120, "mean": 0.2}}
+    assert ok["excess_over_same_clock"]["mean"] == pytest.approx(0.35) and "never a grade" in ok["basis"]
+    few = dd.pass_rule(_dev(YEARS, 0.25, 199, 230, 3.0, -0.1))
+    assert few["verdict"] == "FAIL" and few["failed"] == ["n>=200 over >=40 sessions"] and few["next"].startswith("no read")
+    assert dd.pass_rule(_dev(YEARS, 0.25, 240, 230, 1.9, -0.1))["failed"] == ["mean>0 with day-clustered t>=2"]
+    half = dd.pass_rule(_dev({"2019": {"n": 120, "mean": 0.6}, "2023": {"n": 120, "mean": -0.1}}, 0.25, 240, 230, 3.0, -0.1))
+    assert half["failed"] == ["both halves>0"]
+    clock = dd.pass_rule(_dev(YEARS, 0.25, 240, 230, 3.0, 0.24))
+    assert clock["failed"] == ["beats every session at the same clock (excess>0, t>=2)"], "the clock alone earns as much: no pass"
+    assert dd.pass_rule({})["verdict"] == "FAIL"

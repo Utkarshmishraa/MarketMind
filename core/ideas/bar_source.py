@@ -130,7 +130,7 @@ def shadow_threshold() -> dict | None:
     when the block cannot be read (the live verdict then says so, never a guessed threshold)."""
     import yaml
     from config_cache import load_yaml
-    from ideas.ideas.params import DEFAULT_PATH
+    from shared.contracts.ideas_params import DEFAULT_PATH
     try:
         block = (load_yaml(DEFAULT_PATH) or {}).get("option_bar_shadow")
     except (OSError, ValueError, yaml.YAMLError):

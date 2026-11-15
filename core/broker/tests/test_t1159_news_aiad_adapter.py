@@ -109,6 +109,11 @@ def test_news_route_returns_the_aiad_page_in_the_legacy_shape(monkeypatch, store
     assert body["freshness"] == {"status": "OK", "source": "aiad", "reason": None, "asOf": page["fetched_at"],
                                  "contract": "aiad.news.v1"}
     assert calls[0]["path"] == "/v1/news" and calls[0]["timeout"] <= 3 and calls[0]["params"]["limit"] == 18
+    # T-3609: each official feed's own health reaches the page (the News feed card), its failure named
+    [sebi] = body["ingestion"]["sources"]
+    assert (sebi["sourceId"], sebi["tier"], sebi["health"], sebi["lastError"]) == ("sebi-updates", "OFFICIAL", "FAILING",
+                                                                                    "HTTP Error 503")
+    assert sebi["lastItemAt"] == "2026-10-21T08:30:00+00:00" and sebi["licence"] == "UNCLEAR"
 
 
 def test_owner_7_nov_a_read_about_named_symbols_may_be_long_and_hold_more_than_one_page(monkeypatch, stored):

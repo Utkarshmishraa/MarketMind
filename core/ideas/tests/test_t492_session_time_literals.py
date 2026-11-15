@@ -105,7 +105,11 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "core/config/batches.yaml": (4, "G8: batch slots, day / retry hold, ban-list slots, recorder window (audit G8 item 3)"),
     "core/config/gift_nifty.yaml": (3, "KEEP: GIFT NIFTY (NSE IX, another exchange) session hours 15:40 / 15:55 / 16:00, which config/session_schedule.yaml (NSE segments) does not hold; measured from Kite minute history and the NSE IX circular cited in the file (T-2786)"),
     "core/config/broker_rules.yaml": (6, "KEEP: Zerodha MIS square-off times (broker facts, cited in the file): 3 regular + 3 for the Muhurat 8 Nov 2026 row (T-1642, Zerodha bulletin 461711)"),
-    "core/config/market_events.yaml": (2, "G8: ban-list evening cutoff 16:00 and decision time 10:00 (audit G8 item 7)"),
+    "core/config/market_events.yaml": (10, "G8: ban-list evening cutoff 16:00 and decision time 10:00 (audit G8 item 7); "
+                                           "KEEP (T-3611): the US EIA weekly petroleum report's own release times in US "
+                                           "Eastern time (standard 10:30, holiday weeks 12:00) as published on the EIA "
+                                           "schedule page cited in the file; not NSE session times, so "
+                                           "config/session_schedule.yaml cannot hold them"),
     "core/config/picks.yaml": (6, "G6: picks rescore times (policy literals; audit G6 item 4 reschedules picks)"),
     "core/config/research_strategies.yaml": (10, "G8: research strategy entry / exit windows (offline studies)"),
     "core/config/signal_engine.yaml": (4, "G4: watch_from / idle_after / rules.window (audit G4 item 2)"),

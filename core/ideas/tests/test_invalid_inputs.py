@@ -24,7 +24,8 @@ from ideas import option_guide as og
 from ideas import risk_budget as rb
 from ideas.ideas import early_exit as ee
 from ideas.ideas import liquidity, picks, risk_gate
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 
 _REAL_OPTION_QUOTE = liquidity.option_quote     # captured before the conftest fixture replaces it
 

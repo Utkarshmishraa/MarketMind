@@ -15,7 +15,7 @@ import asyncio
 import json
 from datetime import timedelta
 
-from ideas.ideas.series import Bar
+from shared.contracts.bar import Bar
 from ideas.tests.test_picks import SCAN, SCANNER, at, make_service, scan_row
 from ideas.tests.test_t2247_slow_reads import CLOSED, OPENED, closed_idea
 from ideas.tests.test_t566_inbox_diet import client  # noqa: F401  (fixture)

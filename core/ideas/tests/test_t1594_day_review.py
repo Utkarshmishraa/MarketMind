@@ -16,11 +16,11 @@ from ideas import alert_review, day_review as dr
 from ideas import paper_ledger as pl
 from ideas.api import create_app
 from ideas.day_review_router import build_router
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.inbox import HELD_BACKTEST, Inbox
 from ideas.tests.test_runtime import make_settings
 from ideas.tests.test_t236_session_outcomes import ACT, DAY, STOP, T1, WATCH, make, store
-from ideas.tests.test_backtest_gate_enforce import committed_gate_mode
+from ideas.tests.test_backtest_gate_advisory import committed_gate_mode
 from option_charges import load_costs
 
 @pytest.fixture(autouse=True)
@@ -107,8 +107,9 @@ def test_review_lists_every_card_of_the_session_with_its_state_gates_and_outcome
     assert cards["LAPSE"]["outcome"]["group"] == "other_exit" and cards["LAPSE"]["outcome"]["exit"] == 5.0
     assert cards["NOENT"]["outcome"]["group"] == "not_triggered" and cards["NOENT"]["outcome"]["net_rupees_1_lot"] is None
     gates = {g["gate"]: g for g in held["gates"]}
-    assert gates["backtest"]["verdict"] == "HOLD" and gates["backtest"]["code"] == "UNMAPPED_FAMILY"   # stamped then
-    assert "OTHER_FAM is not in" in gates["backtest"]["words"]
+    # stamped then: no nightly verdict file in this test (T-3591), said so in words
+    assert gates["backtest"]["verdict"] == "HOLD" and gates["backtest"]["code"] == "NO_VERDICT_FILE"
+    assert "nightly backtest verdict" in gates["backtest"]["words"]
     assert {g["gate"]: g for g in cards["THIN"]["gates"]}["liquidity"]["words"] == "THIN · spread 9.5 %"
     assert body["counts"]["to_review"] == 5 and body["counts"]["paper_priced"] >= 3
 

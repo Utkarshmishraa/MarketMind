@@ -80,7 +80,6 @@ reasons:   # shared reason texts (YAML anchors), so one wording is used everywhe
   worker: &WORKER "in-service worker loop (polls, delivers, records or streams while the service runs); not a batch job"
   wait: &WAIT "bounded wait / retry / lock loop inside one call; not a schedule"
   RL: &RL "ideas imports research code (backtest) in-process: backtest / paper gates and summaries read its ledgers and helpers"
-  BS: &BS "ideas imports jobs in-process to read batch state / the session engine it shares"
   ME: &ME "ideas imports market_events in-process to read the ban list / event store"
   SL: &SL "ideas imports strategy_lab in-process for the user-strategy sandbox router (in progress 22 Oct)"
   JO: &JO "research / batch code imports the decision code (orchestrator) in-process to replay the same rules offline"
@@ -177,8 +176,6 @@ domains:
     checks:
       - fact: sqlite_store
         exceptions:
-          - {path: core/backtest/tools/fetch_session_options.py, store: snapshots.db, reason: "research tool reads the Insight snapshot store offline", ticket: T-2994}
-          - {path: core/backtest/tools/kite_archive.py, store: snapshots.db, reason: "nightly archive copies the Insight snapshot store", ticket: T-2994}
           - {path: core/backtest/tools/friction_table.py, store: snapshots.db, reason: "research tool measures FINNIFTY and MIDCPNIFTY spreads on a read-only after-close copy (mode=ro), never the live store", ticket: T-3132}
 
   - id: option_math
@@ -203,17 +200,16 @@ domains:
     store: "orchestrator SQLite"
     db_files: [orchestrator.sqlite3, orchestrator-evidence.sqlite3, orchestrator-observability.sqlite3]
     writers: [core/ideas/]
-    readers: "web, Desk, trades"
+    readers: "web, Ideas, trades"
     gap: "-"
     checks:
       - fact: risk_def
         allowed: [core/ideas/option_guide.py]   # lots-fit; T-1177 retired the server copies (21 Oct)
       - fact: sqlite_store
         exceptions:
-          - {path: core/backtest/alert_check.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-2994}
           - {path: core/backtest/tools/alert_filter_lab.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-3103}
           - {path: core/backtest/sandbox/run_day.py, store: orchestrator.sqlite3, reason: "Test a day: copies an after-close backup of the ideas store into the run folder (read-only source) and runs the live store on that copy", ticket: T-1390}
-          - {path: core/backtest/sandbox/day_runs.py, store: orchestrator.sqlite3, reason: "Test a day: reads a finished run's sandbox copy of the ideas store (read-only, in the run folder) for the Desk TEST time slider; never the live store", ticket: T-1392}
+          - {path: core/backtest/sandbox/day_runs.py, store: orchestrator.sqlite3, reason: "Test a day: reads a finished run's sandbox copy of the ideas store (read-only, in the run folder) for Ideas TEST time slider; never the live store", ticket: T-1392}
           - {path: core/backtest/sandbox/sample_run.py, store: orchestrator.sqlite3, reason: "local copy only: writes the SIMULATED sample run's sandbox inbox in its run folder of the dev stack (never the live store)", ticket: T-2585}
           - {path: scripts/runtime_state.py, store: orchestrator.sqlite3, reason: *OPS_READER, ticket: T-2994}
 
@@ -222,10 +218,10 @@ domains:
     owner: {service: ideas, label: "ideas (T-911 alert service)", modules: [core/ideas/alerts/]}
     store: "orchestrator SQLite"
     writers: [core/ideas/]
-    readers: "Desk, web"
+    readers: "Ideas, web"
     gap: "-"
     checks:
-      - fact: notifier   # T-1182 / T-1183: the Desk never forwards outside the app; no forwarder is allowed anywhere
+      - fact: notifier   # T-1182 / T-1183: Ideas never forwards outside the app; no forwarder is allowed anywhere
         allowed: []
 
   - id: personal_trades
@@ -234,12 +230,11 @@ domains:
     store: "tracker SQLite"
     db_files: [tracker.sqlite3]
     writers: [core/trades/]
-    readers: "Desk (read-only evidence), web"
+    readers: "Ideas (read-only evidence), web"
     gap: "GAP: link stored 3 ways (T-1044, blocked); notes in server `trade_journal.py`"
     checks:
       - fact: sqlite_store
         exceptions:
-          - {path: core/backtest/tools/kite_archive.py, store: tracker.sqlite3, reason: "nightly archive copies the tracker store", ticket: T-2994}
           - {path: core/backtest/tools/friction_table.py, store: tracker.sqlite3, reason: "research tool measures real order cost against quotes on a read-only after-close copy (mode=ro); only aggregates leave it, never an order, price or quantity", ticket: T-3132}
           - {path: scripts/runtime_state.py, store: tracker.sqlite3, reason: *OPS_READER, ticket: T-2994}
 
@@ -248,7 +243,7 @@ domains:
     owner: {service: trades, label: "target: trades, INFERRED/CONFIRMED", modules: [core/trades/]}
     store: "tracker SQLite"
     writers: [core/trades/]
-    readers: "Desk"
+    readers: "Ideas"
     gap: "written by ideas (idea_position_links) and trades (personal_idea_link_events, idea_match): T-1044 (blocked)"
 
   # T-3525 (owner 14 Nov 2026, multi-leg strategies Phase 0): one store for every strategy (idea, personal, paper), in
@@ -298,7 +293,7 @@ domains:
           - {path: core/shared/contracts/option_facts.py, reason: *T904, ticket: T-904}   # T-2145: moved from ideas/option_guide.py
           - {path: core/ideas/alert_budget.py, reason: *T904, ticket: T-904}
           - {path: core/ideas/desk_day.py, reason: *T904, ticket: T-904}
-          - {path: core/ideas/ideas/backtest_gate.py, reason: *T904, ticket: T-904}
+          - {path: core/backtest/core/live_verdict.py, reason: *T904, ticket: T-904}
           - {path: core/ideas/ideas/ban_gate.py, reason: *T904, ticket: T-904}
           - {path: core/ideas/ideas/event_check.py, reason: *T904, ticket: T-904}
           - {path: core/ideas/ideas/monitor.py, reason: *T904, ticket: T-904}
@@ -313,7 +308,7 @@ domains:
           - {path: core/trades/personal_config.py, reason: *T904, ticket: T-904}
           - {path: core/web/components/portfolio/PortfolioPage.jsx, reason: *T904, ticket: T-904}
           - {path: core/web/lib/trading-window.js, reason: "browser owner of the session window (T-904)", ticket: T-904}
-          - {path: core/web/lib/market-calendar.js, reason: "the web's one reader of the served session days (T-2507 wave 1 merged the market-insight, Checks and Desk copies into it)", ticket: T-2507}
+          - {path: core/web/lib/market-calendar.js, reason: "the web's one reader of the served session days (T-2507 wave 1 merged the market-insight, Checks and Ideas copies into it)", ticket: T-2507}
 
   - id: schedules
     domain: "Schedules (batch jobs)"
@@ -351,8 +346,6 @@ domains:
           - {path: core/ideas/side_stores.py, reason: "one-off legacy migration loop (chunked copy)", ticket: T-1162}
           - {path: core/backtest/tools/live_session_recorder.py, reason: "session recorder started by the jobs loop (batches.yaml loop.recorder); stops itself at the stop time", ticket: T-1162}
           - {path: core/broker/src/controllers/news_controller.py, reason: "WebSocket push loop per connected client", ticket: T-1162}
-          - {path: core/broker/src/controllers/ticker_controller.py, reason: "SSE stream loop per connected client", ticket: T-1162}
-          - {path: core/broker/src/services/ticker_intelligence_service.py, reason: "reviewed T-1252, stays: the ticker scanner refreshes the server's in-memory scan state (every TICKER_SCAN_INTERVAL_SECONDS in session, once after the close) that its SSE stream and routes serve; a batches.yaml subprocess cannot feed that stream", ticket: T-1252}
           - {path: core/collector/service.py, reason: *WORKER, ticket: T-1162}
           - {path: core/collector/loop_lag.py, reason: "the collector's event-loop lag probe: it sleeps and measures how late it woke, inside the collector process (a batches.yaml job is a subprocess and cannot see that loop)", ticket: T-2992}
           - {path: core/trades/api.py, reason: *WORKER, ticket: T-1162}
@@ -395,7 +388,7 @@ domains:
     owner: {service: web, label: "web (core/web) only; AIAD is backend only (models, news ingestion, knowledge/RAG, AI APIs)", modules: [core/web/]}
     store: "-"
     readers: "the owner (browser, phone over Tailscale)"
-    gap: "-"   # T-1645: the Desk is the React Desk in core/web; the old framed Desk page served by ideas is deleted
+    gap: "-"   # T-1645: Ideas is the React Ideas page in core/web; the old framed Desk page served by ideas is deleted
     # guard: tests/ops/architecture/test_ui_owner.py (no web app, page or HTML route under ai/; T-1225)
 
   # ---- rules that are not rows of the section 2 table (table: false) ----
@@ -476,26 +469,21 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/backtest/tools/raw_retention.py, imports: collector, reason: "the after-close job applies the raw capture retention policy where it lives (collector.raw_retention: the keep-forever set, the reduced copy and its checks); no second copy of the rule", ticket: T-3302}
     - {path: core/backtest/tools/raw_ticks.py, imports: collector, reason: "the replay query reads the raw capture day with its owner's own row rebuild (collector.raw_capture.to_packet, raw_day_files) and the reduced-day names (collector.raw_retention); read-only, no second copy of the schema", ticket: T-3299}
     - {path: core/backtest/tools/kite_archive.py, imports: collector, reason: "the archive adds a raw day's reduced copy and retires its D: originals with the retention module's own names and reader (collector.raw_retention)", ticket: T-3302}
-    - {path: core/ideas/backtest_freshness.py, imports: jobs, reason: *BS, ticket: T-3004}
     - {path: core/ideas/backtest_freshness.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/backtest_summary.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/ban_list.py, imports: market_events, reason: *ME, ticket: T-2994}
     - {path: core/ideas/ban_list_router.py, imports: market_events, reason: *ME, ticket: T-2994}
-    - {path: core/ideas/batch_health.py, imports: jobs, reason: *BS, ticket: T-3004}
     - {path: core/ideas/batch_health.py, imports: market_events, reason: *ME, ticket: T-2994}
-    - {path: core/ideas/ideas/backtest_gate.py, imports: backtest, reason: *RL, ticket: T-3004}
-    - {path: core/ideas/ideas/router/links.py, imports: backtest, reason: *RL, ticket: T-3004}   # owner 9 Nov 2026: back with "Track with this plan"
     - {path: core/ideas/ideas/event_check.py, imports: market_events, reason: *ME, ticket: T-2994}
+    - {path: core/ideas/ideas/event_risk_read.py, imports: market_events, reason: *ME, ticket: T-3611}   # step 6: the strategy event risk reads the event store
     - {path: core/ideas/ideas/my_strategies.py, imports: backtest, reason: "the evidence tier of each live setup comes from the one research tier grader (backtest.research_rules, standard library only at import); the setup rule itself is shared.contracts.setup_evaluator since T-3503", ticket: T-3233}
-    - {path: core/ideas/ideas/picks.py, imports: backtest, reason: *RL, ticket: T-3004}
-    - {path: core/ideas/ideas/router/card_annotation.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/ideas/stock_profile.py, imports: backtest, reason: *RL, ticket: T-3004}
-    - {path: core/ideas/family_ladder.py, imports: backtest, reason: "the family ladder reads certifications and appends demotions in the gate cache by its one owner (backtest.core.gate_store), as backtest_gate.py does", ticket: T-1589}
+    - {path: core/ideas/family_ladder.py, imports: backtest, reason: "the family ladder reads certifications and appends demotions in the gate cache by its one owner (backtest.core.gate_store)", ticket: T-1589}
     - {path: core/ideas/paper_scores.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/research_loop.py, imports: backtest, reason: "the nightly research loop runs the one bounded search (backtest.tools.param_search: split, folds, trial ledger, report) and its multiple-testing helpers (backtest.core.certify, backtest.splits)", ticket: T-2733}
     - {path: core/ideas/performance.py, imports: backtest, reason: "the performance matrix uses the one reporting baseline (backtest.baseline: Wilson, after-costs break-even, session bootstrap, validation.yaml min_n), exactly as paper_scores.py does", ticket: T-2642}
     - {path: core/ideas/setup_test_router.py, imports: backtest, reason: "the API of the Backtest tab Test a setup reads its run folders and queues a run through its owner (backtest.setup_runs); research only, never an alert", ticket: T-3103}
-    - {path: core/ideas/backtest_view.py, imports: backtest, reason: "the Backtest page's prepared read reads the research rule library's one view (backtest.research_rules.view) and the validation config (backtest.splits) for its tabs; display only", ticket: T-3273}
+    - {path: core/ideas/backtest_view.py, imports: backtest, reason: "the Research page's prepared read reads the research rule library's one view (backtest.research_rules.view) and the validation config (backtest.splits) for its tabs; display only", ticket: T-3273}
     - {path: core/ideas/backtest_view_parts.py, imports: backtest, reason: "an idea type's evidence grade uses the research library's one grader constants (backtest.research_rules tiers, MIN_N) and its equity curve the gate's own trade rules (backtest.core.stats judged_rows, certifying_rows); display only", ticket: T-3273}
     - {path: core/ideas/holding_review.py, imports: backtest, reason: "the holding review reads each holding's 10-year day bars with the backtest day store's own reader (backtest.core.data.Cache.daily, data_root, load_config) and grades an After you exit idea with the research library's read (backtest.research_rules.view) for the one grade source; an after-close job in the jobs container, display only", ticket: T-3427}
     - {path: core/ideas/day_runs_router.py, imports: backtest, reason: "the TEST API of the one Test-a-day runner reads its run folders through its owner (backtest.sandbox.day_runs)", ticket: T-1392}
@@ -505,54 +493,42 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/backtest/alert_check.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/alert_filter_lab.py, imports: ideas, reason: *JO, ticket: T-3103}
     - {path: core/backtest/tools/my_strategy_rules.py, imports: ideas, reason: "the nightly research rule of each live My strategy runs the live pass itself (ideas.ideas.my_strategies.scan), so its backtest is the rule that alerts (owner 8 Nov 2026)", ticket: T-3244}
+    - {path: core/backtest/tools/bearish_lane_scenarios.py, imports: ideas, reason: "the nightly research row of the lane's bearish scenarios judges with the live scenario code and registry (option_lane.scenarios evaluate.judge, registry.load), so its research is the rule that would alert, never a copy", ticket: T-3516}
     - {path: core/backtest/tools/retune_search.py, imports: ideas, reason: "the retune search of a My strategy runs the same live pass (ideas.ideas.my_strategies.scan and its row parser) with a pre-registered MA pair, stop and hold, research only (owner 13 Nov 2026: retune, never drop)", ticket: T-3442}
-    - {path: core/backtest/core/certify.py, imports: ideas, reason: *JO, ticket: T-2994}
-    - {path: core/backtest/core/cli.py, imports: ideas, reason: *JO, ticket: T-2994}
-    - {path: core/backtest/core/data.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/core/engine.py, imports: ideas, reason: *JO, ticket: T-2994}
-    - {path: core/backtest/tools/cm_bhavcopy.py, imports: ideas, reason: *JO, ticket: T-1582}
     - {path: core/backtest/core/gate_store.py, imports: ideas, reason: *JO, ticket: T-2994}
-    - {path: core/backtest/core/incremental.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/replay_ideas.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/core/regime_report.py, imports: ideas, reason: "the regime report replays the live regime classifier (ideas.ideas.regime on ideas.indicators) on the backtest cache, the one classifier; it moved here from the deleted staged replay, which held the same exception", ticket: T-3266}
-    - {path: core/backtest/core/ema44.py, imports: ideas, reason: *JO, ticket: T-3021}
     - {path: core/backtest/tools/bar_parity.py, imports: collector, reason: "the nightly live-vs-Kite check runs each live stock family's own trigger code on both bar sets (collector.scanner.DayTracker, collector.bars.aggregate, collector.types.Bar); read-only on stored bars, no second copy of the rule", ticket: T-3593}
     - {path: core/backtest/core/ema44.py, imports: collector, reason: "the 44 EMA backtest family replays the live rule's own code (collector.state.step, rules.evaluate) offline; no copied rule, no capture code", ticket: T-3021}
     - {path: core/backtest/sandbox/day_snapshot.py, imports: ideas, reason: "Test a day: the snapshot finds the live paper-ledger file by the ONE location rule (ideas.paper_ledger.ledger_path; the jobs-owned volume for the live store) instead of a copy of it", ticket: T-1640}
     - {path: core/backtest/setup_view.py, imports: ideas, reason: "Test a setup: the verdict is the one proof verdict (ideas.ideas.card_readiness.type_proof), never a second rule", ticket: T-3103}
-    - {path: core/backtest/setup_runs.py, imports: ideas, reason: "Test a setup: reads the proof rule's settings with their owner's reader (card_readiness.settings, ideas.ideas.params)", ticket: T-3103}
-    - {path: core/backtest/sandbox/day_runs.py, imports: ideas, reason: "Test a day: the runner's Desk view reads a run's sandbox inbox with the inbox's own row decoder (ideas.inbox.Inbox._row) and the change freeze from shared.session", ticket: T-1392}
-    - {path: core/backtest/sandbox/sample_run.py, imports: ideas, reason: "local copy only: the SIMULATED sample run's sandbox inbox is written with the inbox's own writer (ideas.inbox.Inbox) so the Desk's TEST read decodes it unchanged; IST from ideas.clock like the rest of the sandbox", ticket: T-2585}
+    - {path: core/backtest/setup_runs.py, imports: ideas, reason: "Test a setup: reads the proof rule's settings with their owner's reader (card_readiness.settings)", ticket: T-3103}
+    - {path: core/backtest/sandbox/day_runs.py, imports: ideas, reason: "Test a day: the runner's Ideas view reads a run's sandbox inbox with the inbox's own row decoder (ideas.inbox.Inbox._row) and the change freeze from shared.session", ticket: T-1392}
+    - {path: core/backtest/sandbox/sample_run.py, imports: ideas, reason: "local copy only: the SIMULATED sample run's sandbox inbox is written with the inbox's own writer (ideas.inbox.Inbox) so the Ideas page’s TEST read decodes it unchanged; IST from ideas.clock like the rest of the sandbox", ticket: T-2585}
     - {path: core/backtest/sandbox/ports.py, imports: ideas, reason: "Test a day: the replay bars / quotes ports implement ideas.ideas.ports on the clock seam so the sandbox runs the live engine on a recorded day", ticket: T-1389}
     - {path: core/backtest/sandbox/ports.py, imports: collector, reason: "Stage 3 proof: an option contract's stream bars are rebuilt from its recorded tick tape by the engine's own lease code (collector.leases.ContractRuntime), never a second bar builder", ticket: T-1552}
     - {path: core/backtest/sandbox/run_day.py, imports: ideas, reason: "Test a day: the driver runs the live IdeasService passes, idea store, inbox and alert service on a sandbox copy of the day on the simulated clock", ticket: T-1390}
     - {path: core/backtest/sandbox/report.py, imports: ideas, reason: "Test a day: the report measures the sandbox copy and a read-only copy of the live day with the live outcome, paper-ledger, alert-review and score code (one engine per job)", ticket: T-1391}
     - {path: core/backtest/sandbox/lane_pass.py, imports: ideas, reason: "Test a day: the replay runs the options alert lane's own code (ideas.ideas.option_lane runner and the service's LaneDeps) at every close on the simulated clock; only the quote read is the recorded tape", ticket: T-3266}
     - {path: core/backtest/sandbox/lane_expected.py, imports: ideas, reason: "Test a day: the expected triggers read the evening list's own sides (tomorrow_watchlist_result) and judge My strategies with their research evaluator (my_strategies.scan), never a copy of either", ticket: T-3266}
-    - {path: core/backtest/sandbox/words.py, imports: ideas, reason: "Test a day: the report's and the lane check's one time-of-day text helper; IST from ideas.clock like the rest of the sandbox", ticket: T-3266}
-    - {path: core/backtest/sandbox/lifecycle_replay.py, imports: ideas, reason: "Test a day: a recorded day's alert lifecycle is replayed with the live rule itself (ideas.alerts.lifecycle.step) over its Desk verdict log, never a copy of the rule", ticket: T-3549}
-    - {path: core/backtest/sandbox/lane_check.py, imports: ideas, reason: "Test a day: the lane check reads the run's evening list copy with its owner's reader (tomorrow_watchlist_read, paper_ledger.ledger_path) and the lane settings with ideas.ideas.params", ticket: T-3266}
+    - {path: core/backtest/sandbox/lifecycle_replay.py, imports: ideas, reason: "Test a day: a recorded day's alert lifecycle is replayed with the live rule itself (ideas.alerts.lifecycle.step) over its Ideas verdict log, never a copy of the rule", ticket: T-3549}
+    - {path: core/backtest/sandbox/lane_check.py, imports: ideas, reason: "Test a day: the lane check reads the run's evening list copy with its owner's reader (tomorrow_watchlist_read, paper_ledger.ledger_path)", ticket: T-3266}
     - {path: core/backtest/selection/dataset.py, imports: ideas, reason: *JO, ticket: T-2994}
-    - {path: core/backtest/selection/features.py, imports: ideas, reason: *JO, ticket: T-2994}
-    - {path: core/backtest/selection/regime.py, imports: ideas, reason: *JO, ticket: T-2994}
-    - {path: core/backtest/tools/catalogue.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/fetch_session_options.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/fetch_signal_contracts.py, imports: ideas, reason: "after-close job reads the session's engine signals and ideas through the owner's own readers (ideas.signal_router.session_signal_contracts, IdeaStore.ideas), SELECT only, never a copy of their schema", ticket: T-3252}
     - {path: core/backtest/tools/fetch_watch_band.py, imports: ideas, reason: "after-close job reads what the options lane watched with its owners' readers (the evening list, option_lane_log, my_strategies, options.session_eligible: the lane's own contract chooser), SELECT only, so the stored band is what the lane could pick", ticket: T-3291}
-    - {path: core/backtest/sandbox/lane_outcome.py, imports: ideas, reason: "Test a day: each replayed lane alert is walked on its contract's bars with the owner's lifecycle plan exit and params (ideas.ideas.lifecycle, ideas.ideas.params)", ticket: T-3291}
+    - {path: core/backtest/sandbox/lane_outcome.py, imports: ideas, reason: "Test a day: each replayed lane alert is walked on its contract's bars with the owner's lifecycle plan exit (ideas.ideas.lifecycle, option_lane.check, audit)", ticket: T-3291}
     - {path: core/backtest/sandbox/regime_live_check.py, imports: ideas, reason: "the after-close regime check reads the lane's logged decisions with the store's owner (ideas.ideas.store.IdeaStore, read-only) and words a replayed label with the lane's own vocabulary (option_lane.qualify.REGIME_WORDS), never a copy", ticket: T-3294}
-    - {path: core/backtest/sandbox/lane_matrix.py, imports: ideas, reason: "Test a day: the qualification matrix reads the stored evening lists with their owner's reader (tomorrow_watchlist_read, paper_ledger) and the lane params / store for the evening part (ideas.ideas.params, IdeaStore on a copy); research only, never the live store", ticket: T-3291}
+    - {path: core/backtest/sandbox/lane_matrix.py, imports: ideas, reason: "Test a day: the qualification matrix reads the stored evening lists with their owner's reader (tomorrow_watchlist_read, paper_ledger) and the lane qualification and store for the evening part (option_lane.qualify, IdeaStore on a copy); research only, never the live store", ticket: T-3291}
     - {path: core/backtest/sandbox/lane_evening.py, imports: ideas, reason: "Test a day: the evening-list analysis rebuilds the ranking with its owner's own ranker (ideas.tomorrow_watchlist.rank, universe, settings), never a copy of it; research only", ticket: T-3291}
-    - {path: core/backtest/tools/kite_archive.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/option_bar_shadow.py, imports: market_data, reason: "option bar shadow: reads market-data's held Kite day pieces with the store's own read-only reader (market_data.history_days.read_day_pieces), never a copy of its format", ticket: T-2204}
     - {path: core/backtest/tools/option_bar_shadow.py, imports: ideas, reason: "option bar shadow: builds 5m from stream 1m with the ONE resampler and compares with the ONE bar comparison of ideas' bar path (ideas.bar_source.resample / price_diff)", ticket: T-2204}
     - {path: core/backtest/tools/replay_gate.py, imports: ideas, reason: *JO, ticket: T-2994}
-    - {path: core/backtest/tools/strategy_research_study.py, imports: ideas, reason: *JO, ticket: T-2350}
     - {path: core/backtest/tools/tomorrow_watchlist_stretch_study.py, imports: ideas, reason: "the stretch study rebuilds past watchlists through the one scoring (ideas.tomorrow_watchlist.score_day, stretch_series), so what is tested is what the list does; offline research, no live path reads it", ticket: T-3183}
     - {path: core/backtest/tools/tomorrow_watchlist_side_study.py, imports: ideas, reason: "the side study rebuilds past watchlists through the one scoring and ordering (ideas.tomorrow_watchlist.score_day, market_way, market_order), so what is tested is what the list does; offline research, no live path reads it", ticket: T-3215}
     - {path: core/backtest/tools/scoreboard.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/target_exit_study.py, imports: ideas, reason: *JO, ticket: T-2994}
-    - {path: core/backtest/tools/user_conditions_study.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/collector/research.py, imports: strategy_lab, reason: *LR, ticket: T-2994}
     - {path: core/strategy_lab/replay.py, imports: collector, reason: *JS, ticket: T-2994}
     - {path: core/strategy_lab/user_replay.py, imports: collector, reason: *JS, ticket: T-2994}
@@ -576,7 +552,7 @@ kite_gateway:
     - {path: core/broker/src/services/candle_sync.py, ticket: T-1554, reason: "Kite MCP get_historical_data day-candle fallback after the market-data history read (kept 25 Oct: use unproven, each use now logs kite_mcp_fallback_used)", replacement: "market-data history only (day pieces); delete the MCP branch when no use is logged for 7 days"}
     - {path: core/broker/src/services/mcp_sse_client.py, ticket: T-1554, reason: "Kite MCP SSE transport (read-only tool allowlist) used by the candle and holdings fallbacks", replacement: "deleted with the MCP fallbacks"}
     - {path: core/broker/src/services/holdings_sync_service.py, ticket: T-1554, reason: "holdings: Kite MCP fallback (kept 25 Oct: its use in the last 7 days is unproven, each use now logs kite_mcp_fallback_used)", replacement: "market-data /api/account/holdings behind MIA_KITE_GATEWAY_READS (default off); delete the MCP branch when no use is logged for 7 days"}
-    - {path: core/broker/src/services/broker_positions.py, ticket: T-1520, reason: "the server's Kite REST reader: positions, orders, order history, GTTs, profile, holdings, margins (other class, shared limiter, single flight)", replacement: "market-data account reads (positions / orders / GTTs / margins) kept fresh by the gateway; tracker and Desk read them. LAST to move: positions and orders drive the stop alerts"}
+    - {path: core/broker/src/services/broker_positions.py, ticket: T-1520, reason: "the server's Kite REST reader: positions, orders, order history, GTTs, profile, holdings, margins (other class, shared limiter, single flight)", replacement: "market-data account reads (positions / orders / GTTs / margins) kept fresh by the gateway; tracker and Ideas read them. LAST to move: positions and orders drive the stop alerts"}
     - {path: core/broker/src/services/trade_journal.py, ticket: T-1520, reason: "fill capture: GET /trades, /orders, /user/profile through the shared limiter", replacement: "market-data account reads (trades / orders), same refresh as positions"}
     - {path: core/broker/src/services/kite_auth_service.py, ticket: T-1520, reason: "Kite login and session token (POST /session/token, profile check at login), both through the shared limiter (T-3488). STAYS with the server (owner 23 Oct): the gateway reads the session file it writes", replacement: "none (stays); the gateway is its only user"}
     - {path: core/collector/collector.py, ticket: T-1520, reason: "the one Kite WebSocket (KiteTicker): live ticks for the engine, option quotes and the server price stream", replacement: "the gateway holds the stream and publishes ticks / bars (the engine leases tokens from it); see the stage-3 design"}

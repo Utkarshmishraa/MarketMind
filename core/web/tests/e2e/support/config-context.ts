@@ -5,7 +5,7 @@
 //   - the safety net (support/test.ts) answers the browser read with it by default;
 //   - a spec's own catch-all passes it on with `if (isConfigContext(url)) return route.fallback();`;
 //   - mockConfigContext(page, over) answers it with the fixture merged with `over` (or a status code / handler);
-//   - server-rendered pages read it from the e2e Orchestrator stub (support/orchestrator-stub.cjs), started by the
+//   - server-rendered pages read it from the e2e Orchestrator stub (support/ideas-stub.cjs), started by the
 //     e2e runners (scripts/client-e2e.sh, scripts/collaboration-targeted-playwright.sh).
 // The machine role (/api/shell/machine) is this web server's own environment and is served by the real route.
 import {readFileSync} from 'node:fs';

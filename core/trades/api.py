@@ -256,9 +256,10 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     _strategies = StrategyBook(_repo, feed=ideas_feed)   # T-3552: the forward view reads the ideas event feed
     app.include_router(strategies_router(_strategies))  # T-3525: strategies (parent + legs); the owner confirms groupings
     from trades.strategy_workbench import Workbench, workbench_router
-    app.include_router(workbench_router(Workbench(_strategies)))  # T-3527: payoff, Greeks, stress, margin (read only)
+    from trades.strategy_workbench import ideas_event_risk   # T-3611 step 6: each held strategy's event risk
+    app.include_router(workbench_router(Workbench(_strategies, events=ideas_event_risk)))  # T-3527: payoff, Greeks, stress, margin (read only)
     from trades.portfolio_risk import PortfolioRisk, portfolio_risk_router
-    app.include_router(portfolio_risk_router(PortfolioRisk(_personal, _strategies)))  # T-3528: portfolio risk, information only
+    app.include_router(portfolio_risk_router(PortfolioRisk(_personal, _strategies, events=ideas_event_risk)))  # T-3528: portfolio risk, information only
     from trades.kite_calcs import kite_calcs_router
     app.include_router(kite_calcs_router())  # T-3397: the charges check and your Kite alerts (market-data reads, read only)
 

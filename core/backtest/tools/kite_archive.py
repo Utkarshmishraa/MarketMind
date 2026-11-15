@@ -4,7 +4,8 @@ an archive, one Parquet file per dataset, with a manifest of row counts and SHA-
     python -m backtest.tools.kite_archive --date 2026-10-16      one day (default: the latest trading day)
     python -m backtest.tools.kite_archive --since 2026-10-15     every trading day from then to today
 
-It only READS the live data (the recorders' files and databases) and writes to the archive outbox
+It only READS the live data (the recorders' files, market-data's verified chain archive and the trades account read,
+T-3023) and writes to the archive outbox
 (``MIA_ARCHIVE_OUTBOX``, default /var/lib/mia/archive-outbox):
 
     <outbox>/date=YYYY-MM-DD/<dataset>.parquet | <dataset>.csv.gz    + manifest.json
@@ -25,16 +26,16 @@ import hashlib
 import json
 import os
 import shutil
-import sqlite3
 import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+from shared.contracts.instrument_dump import INSIGHT_STATE_DIR
 from shared.data_dirs import BACKTEST_DATA_DIR, DOCKER_MIA_ROOT, under   # T-2519: the one list of the data folders
 
 DATA = Path(os.getenv("MIA_BACKTEST_DATA_DIR") or under(DOCKER_MIA_ROOT, BACKTEST_DATA_DIR))
-INSIGHT = Path(os.getenv("MIA_INSIGHT_STATE_DIR") or "/var/lib/mia/insight-data")
-TRACKER_DB = Path(os.getenv("MIA_TRACKER_DB_ARCHIVE") or "/var/lib/mia/tracker-ro/tracker.sqlite3")
+INSIGHT = INSIGHT_STATE_DIR
+CHAIN_ARCHIVE: Path | None = None   # T-3023: market-data's chain archive folder; None = its one place (MIA_ARCHIVE_DIR)
 OUTBOX = Path(os.getenv("MIA_ARCHIVE_OUTBOX") or "/var/lib/mia/archive-outbox")
 SCHEMA = "kite_archive/1"
 CORE = ("bars_1m", "ticks", "raw_ticks")   # a trading day with none of them is a failed day
@@ -42,10 +43,6 @@ CORE = ("bars_1m", "ticks", "raw_ticks")   # a trading day with none of them is 
 # history), so a re-run cannot recover it. Its own exit code lets the batch runner record the INCIDENT without the
 # pointless retries a transient failure (exit 1) gets: batches.yaml kite_archive config_error_exit_codes: [3].
 EXIT_UNRECOVERABLE = 3
-
-
-def _ro(path: Path) -> sqlite3.Connection:
-    return sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True, timeout=30)
 
 
 def _candles_of_day(folder: Path, day: str) -> list[dict]:
@@ -76,16 +73,20 @@ def _partitions(root: Path, day: str):
     return pd.concat(frames, ignore_index=True) if frames else None
 
 
-def _sql(db: Path, query: str, args: tuple, needs: str | None = None):
-    """The query's rows; None when the store is missing, or (``needs``) when it has no such table yet (a store from
-    before that table's migration)."""
+def _chain_archive(day: str, table: str):
+    """T-3023: the day's archived option-chain ``table`` (shared.contracts.snapshot_archive, checksum verified) as a
+    DataFrame; None for a verified table without rows; the reason string (UNAVAILABLE in the manifest) when the day's
+    chain archive does not verify, so a missing chain is never written as an empty one."""
     import pandas as pd
-    if not db.is_file():
-        return None
-    with _ro(db) as conn:
-        if needs and not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (needs,)).fetchone():
+    from shared.contracts.snapshot_archive import SnapshotArchiveUnavailable, verified_file
+    try:
+        path = verified_file(day, table, CHAIN_ARCHIVE)
+    except SnapshotArchiveUnavailable as exc:
+        return str(exc)
+    with gzip.open(path, "rt", encoding="utf-8") as handle:
+        if not handle.readline().strip():
             return None
-        return pd.read_sql_query(query, conn, params=args)
+    return pd.read_json(path, lines=True, compression="gzip", dtype=False, convert_dates=False)
 
 
 def _ndjson(paths: list[Path]):
@@ -122,29 +123,51 @@ def collect(day: str) -> dict:
         "capture_keep": [p for p in [DATA / "market_minds" / "capture" / f"keep-{day}.json"] if p.is_file()] or None,
         **reduced_datasets(DATA / "market_minds", day),
     }
-    snapshots = INSIGHT / "snapshots.db"
-    out["oi_chain"] = _sql(snapshots, "SELECT * FROM chain_snapshots WHERE substr(captured_at, 1, 10) = ?", (day,))
-    out["oi_chain_rows"] = _sql(snapshots, "SELECT r.* FROM chain_rows r JOIN chain_snapshots s ON s.id = r.snapshot_id "
-                                           "WHERE substr(s.captured_at, 1, 10) = ?", (day,))
-    out["index_snapshots"] = _sql(snapshots, "SELECT * FROM index_snapshots WHERE substr(captured_at, 1, 10) = ?", (day,))
+    # T-3023: the day's option chains from market-data's verified nightly archive (insight_archive runs first in the
+    # after-close chain), never its live store; a chain_snapshots row keeps its store id as snapshot_id
+    out["oi_chain"] = _chain_archive(day, "chain_snapshots")
+    out["oi_chain_rows"] = _chain_archive(day, "chain_rows")
+    out["index_snapshots"] = _chain_archive(day, "index_snapshots")
     # T-1453 follow-up: the day's list is plain .csv the same evening and .csv.gz once the next day's list arrived
     from shared.contracts.instrument_dump import day_dump
     for exchange in sorted({p.name.split("-")[1] for p in INSIGHT.glob(f"instruments-*-{day}.csv*")}):
         path = day_dump(INSIGHT, exchange, day)
         if path is not None:
             out[f"instruments_{exchange}"] = path
-    out["account_positions"] = _sql(TRACKER_DB, "SELECT * FROM personal_positions WHERE substr(COALESCE(opened_at, ''), 1, 10) = ? "
-                                                "OR substr(COALESCE(closed_at, ''), 1, 10) = ?", (day, day))
-    # T-1828: a position's advisory levels live in personal_trade_advice (every version), archived with its rows
-    out["account_position_advice"] = _sql(TRACKER_DB, "SELECT a.* FROM personal_trade_advice a JOIN personal_positions p "
-                                                      "ON p.id = a.position_id WHERE substr(COALESCE(p.opened_at, ''), 1, 10) = ? "
-                                                      "OR substr(COALESCE(p.closed_at, ''), 1, 10) = ?", (day, day),
-                                           needs="personal_trade_advice")
-    out["account_orders"] = _sql(TRACKER_DB, "SELECT * FROM broker_orders WHERE session = ?", (day,))
-    out["account_order_events"] = _sql(TRACKER_DB, "SELECT e.* FROM broker_order_events e JOIN broker_orders o "
-                                                   "ON o.order_id = e.order_id WHERE o.session = ?", (day,))
-    out["account_position_events"] = _sql(TRACKER_DB, "SELECT * FROM personal_events WHERE substr(at, 1, 10) = ?", (day,))
+    out.update(_account_rows(day))
     return out
+
+
+def tracker_day(day: str, client=None) -> dict:
+    """T-3023: {dataset: rows | None} of ``day`` from the trades day-archive read (GET; shared.contracts.tracker_day_read
+    checks the answer); raises TrackerDayUnavailable when trades cannot answer. Also the raw capture retention's read."""
+    import httpx
+    from shared.contracts.tracker_day_read import TrackerDayUnavailable, check, day_url
+    url = day_url()
+    try:
+        if client is None:
+            with httpx.Client(timeout=60.0) as own:
+                response = own.get(url, params={"day": day})
+        else:
+            response = client.get(url, params={"day": day})
+        response.raise_for_status()
+        body = response.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        raise TrackerDayUnavailable(f"trades read failed ({type(exc).__name__})") from exc
+    return check(body, day)
+
+
+def _account_rows(day: str) -> dict:
+    """T-3023: the session's account datasets from their owner (trades, shared.contracts.tracker_day_read), never the
+    tracker file: each a DataFrame, None (no rows, or a table the store does not have yet), or, when trades cannot
+    answer, the reason (UNAVAILABLE in the manifest; never written as an empty account day)."""
+    import pandas as pd
+    from shared.contracts.tracker_day_read import ARCHIVE_DATASETS, TrackerDayUnavailable
+    try:
+        rows = tracker_day(day)
+    except TrackerDayUnavailable as exc:
+        return {name: str(exc) for name in ARCHIVE_DATASETS}
+    return {name: pd.DataFrame(rows[name]) if rows[name] else None for name in ARCHIVE_DATASETS}
 
 
 def _sha256(path: Path) -> str:
@@ -159,24 +182,24 @@ def expiring_idea_contracts(day: str, db: Path | None = None, lookback_days: int
     """T-1743: {tradingsymbol: contract} of the option contracts that EXPIRE on ``day`` and belong to an idea open on
     it (opened on or before ``day``; still open now, or its last event on or after ``day``). Kite keeps no history of
     an expired contract, so for these the archive's own quotes and ticks may be the only record. Read-only (the live
-    idea database through IdeaStore, as the session_options job reads it). A missing database raises
+    idea database's stored rows through shared.contracts.idea_store_read, as the session_options job reads it, T-3022). A missing database raises
     FileNotFoundError: "no idea database" is not "no expiring contract" (expiring_for_day reports it UNAVAILABLE)."""
-    from ideas.ideas.store import IDEA_TERMINAL_STATUS, IdeaStore
+    from shared.contracts.idea_store_read import IDEA_TERMINAL_STATUS, last_event_at, session_ideas
     from backtest.tools.fetch_session_options import LIVE_DB
     path = Path(db or LIVE_DB)
     if not path.exists():
         raise FileNotFoundError(f"idea database not found: {path}")
-    store, end = IdeaStore(path, "LIVE"), date.fromisoformat(day)
+    end = date.fromisoformat(day)
     ist = timezone(timedelta(hours=5, minutes=30))
     found: dict[str, dict] = {}
     for back in range(lookback_days + 1):
         opened = (end - timedelta(days=back)).isoformat()
-        for idea in store.ideas(session=opened, limit=100000, events="compact"):
-            contract = idea.get("contract") or {}
-            if not contract.get("tradingsymbol") or str(contract.get("expiry") or "")[:10] != day:
-                continue
-            events = idea.get("events") or []
-            last = events[-1].get("at") if events else None
+        expiring = [i for i in session_ideas(path, opened) if (i.get("contract") or {}).get("tradingsymbol")
+                    and str((i.get("contract") or {}).get("expiry") or "")[:10] == day]
+        lasts = last_event_at(path, [i["idea_id"] for i in expiring])
+        for idea in expiring:
+            contract = idea["contract"]
+            last = lasts.get(idea["idea_id"])
             try:
                 ended = datetime.fromisoformat(str(last)).astimezone(ist).date().isoformat() if last else None
             except ValueError:
@@ -224,6 +247,9 @@ def write_day(day: str, outbox: Path = OUTBOX, data: dict | None = None, expirin
     data = collect(day) if data is None else data
     files = []
     for name, value in sorted(data.items()):
+        if isinstance(value, str):   # T-3023: the source could not be read as verified: the reason, never "no rows"
+            files.append({"dataset": name, "rows": 0, "missing": True, "unavailable": value})
+            continue
         if value is None or (hasattr(value, "empty") and value.empty):
             files.append({"dataset": name, "rows": 0, "missing": True})
             continue
@@ -262,7 +288,7 @@ def write_day(day: str, outbox: Path = OUTBOX, data: dict | None = None, expirin
                                         "missing": [], "present_in": {}} if expiring_unavailable
                                        else expiring_check(expiring or {}, data)),
                 "basis": "Kite market data and the trader's account data of one IST session; read-only copies of the "
-                         "recorders' files and databases; Parquet (zstd) unless noted"}
+                         "recorders' files, the chain archive and the trades account read; Parquet (zstd) unless noted"}
     (tmp / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
     kept = _receipted_and_fuller(target, manifest)
     if kept is not None:
@@ -494,10 +520,13 @@ def reduced_pass(outbox: Path = OUTBOX, market_minds: Path | None = None) -> dic
 
 
 def trading_days(since: date, until: date) -> list[str]:
-    from ideas.ideas.ban_gate import trading_day
+    import shared.session
     out, d = [], since
     while d <= until:
-        answer, _ = trading_day(d)
+        try:   # the one session owner; an unreadable or unverified day counts as trading (fail closed)
+            answer = shared.session.load().is_trading_day(d)
+        except Exception:   # noqa: BLE001 - unreadable calendar: None, as ideas.ideas.ban_gate.trading_day answers
+            answer = None
         if answer is not False:
             out.append(d.isoformat())
         d += timedelta(days=1)

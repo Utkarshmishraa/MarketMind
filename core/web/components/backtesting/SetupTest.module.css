@@ -21,6 +21,8 @@
 .pair input { width: 5em; }
 .group { margin: 0 0 6px; }
 .group > summary { cursor: pointer; font-size: var(--f12); font-weight: 600; color: var(--text); }
+.group .group { margin-left: 8px; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
 .heading { margin: 8px 0 3px; font-size: var(--f12); font-weight: 600; color: var(--text); }
 .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 6px; margin: 0 0 6px; }
 .facts div { display: grid; gap: 1px; min-width: 0; }

@@ -12,6 +12,7 @@ import { fixed, signedNumber } from '@/lib/ui-core/money.js';
 import OiLadder from './OiLadder';
 import { ChartDrawer, DrawerLauncher, GlossaryCard, MeaningLine, Term, TermNotes } from './parts';
 import { checkNow } from './check-now';
+import { firstClause, leadBullets } from '@/lib/lead-bullets';
 import { CARD_MEANINGS, firstUses } from './page-words';
 import { ivCardFact } from './lib/charts';
 import { PICKER_LABELS } from './research-model';
@@ -125,7 +126,7 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
     if (want !== symbol) { setSymbol(want); setStrike(null); setChartRequest(null); }
   }, [urlIndex]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  const pickSymbol = useCallback(v => { setSymbol(v); setStrike(null); setChartRequest(null); setUi(u => ({ ...u, bandWhy: '' })); window.history.replaceState(null, '', v === 'NIFTY' ? '/market-insight' : `/market-insight?index=${v}`); }, []);
+  const pickSymbol = useCallback(v => { setSymbol(v); setStrike(null); setChartRequest(null); setUi(u => ({ ...u, bandWhy: '' })); window.history.replaceState(null, '', v === 'NIFTY' ? '/option-chain' : `/option-chain?index=${v}`); }, []);
   const actions = useMemo(() => ({
     setQ: id => { setQ(id); setUi(u => ({ ...u, aWhy: false })); },
     setSymbol: pickSymbol,
@@ -174,6 +175,19 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
  * shared ctx of the question views, the five KPIs and the cards with their urgency. `find`: the contract search (the
  * research page's), drawn in the Find a contract card.
  */
+/** T-3637 (owner 15 Nov 2026: a text wall in a narrow column): the lean as the lead line, the next lines as at most a few
+ *  short bullets (each line's first clause), every full sentence and the card's note behind 'more'. */
+export function CheckNowFace({ check }) {
+  const { lead, bullets } = leadBullets(check.lines);
+  return <div data-testid="check-now" data-lean={check.lean || ''}>
+    {lead ? <p className={s.checkLead} data-check={lead.id}>{firstClause(lead.text)}</p> : null}
+    {bullets.length ? <ul className={s.checkLines}>{bullets.map(l => <li key={l.id} data-check={l.id}><b>{l.label}</b> {firstClause(l.text)}</li>)}</ul> : null}
+    <details data-testid="check-now-more"><summary>more</summary>
+      {check.lines.map(l => <p key={l.id} className={s.cardNote}><b>{l.label}:</b> {l.text}</p>)}
+      <p className={s.cardNote}>{check.note}</p></details>
+  </div>;
+}
+
 export function OptionReadError({read, what}) {
   const lastGood = read.data && read.at ? istDateTimeLong(read.at) : '';
   return <ErrorState title={`Could not read ${what}`}
@@ -278,10 +292,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
     // T-3403: What to check now leads the page (act, but calm: it ranks first and asks for no action of its own)
     { id: 'check', title: 'What to check now', urgency: 'act', calm: true, ...age,
       face: check ? check.lines.map(l => `${l.label} ${l.text}`).join(' ') : '',
-      body: check
-        ? <><dl className={s.checkLines} data-testid="check-now" data-lean={check.lean || ''}>{check.lines.map(l => (
-            <div key={l.id} data-check={l.id}><dt>{l.label}</dt><dd>{l.text}</dd></div>))}</dl>
-          <p className={s.cardNote}>{check.note}</p></>
+      body: check ? <CheckNowFace check={check} />
         : leadBox('check', null, { loading: pending || data.oi?.loading ? 'Loading the option positions' : '',
           empty: <EmptyState state="waiting" what="the option positions read" reason="This card is drawn from the option positions, the direction score and the option chain." /> }),
       detail: check ? <div data-testid="check-now-detail">
@@ -321,7 +332,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
         empty: <EmptyState state="waiting" what="the option positions read" reason="This card is drawn from the largest put and call positions." /> }),
       detail: <>{leadDetail(leads.means)}{words ? <p className="ui-state">{words.lead} {words.more} {words.caveat}</p> : null}{view('q1')}</> },
     // Part 9 (owner 4 Nov 2026): the "Easy to trade?" liquidity comparison is removed; the card keeps the premium and the
-    // model IV by strike (the entry-quality liquidity checks stay in the ideas service and on the Desk). T-3218: the face is
+    // model IV by strike (the entry-quality liquidity checks stay in the ideas service and in Ideas). T-3218: the face is
     // what the contract last traded at, per lot, and its volatility in one line; the smile and the facts are the drawer's
     { id: 'iv', title: 'Volatility by strike', urgency: 'info', ...chainAge, face: leads.iv?.text || '',
       body: leadBox('iv', leads.iv, { loading: data.chain?.loading && !chainData ? `Loading the option chain for ${symbol}…` : '',
@@ -341,7 +352,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
         </details>
         <p className={s.cardNote}><Term id="kite" onOpen={actions.openTerm}>Kite-derived</Term> · {DECISION_SUPPORT}</p>
       </div>,
-      detail: <>{notices}<p>{PROVIDER_NOTE}</p><p>OI in units and lots · every PCR names its strike window · same stale limit as the Desk</p><p>Context only: no gate or approval counts it.</p><p>{DECISION_SUPPORT}</p></> },
+      detail: <>{notices}<p>{PROVIDER_NOTE}</p><p>OI in units and lots · every PCR names its strike window · same stale limit as Ideas</p><p>Context only: no gate or approval counts it.</p><p>{DECISION_SUPPORT}</p></> },
   ];
 
   const cardReads = {check: ['oi'], ladder: ['oi'], change: ['atm'], signals: ['atm'], means: ['oi'], iv: ['chain'], find: ['config', 'catalogue'], nolive: ['oi']};
@@ -410,11 +421,11 @@ export function InsightScreenView(props) {
   const orderedCards = withTermNotes(kept.cards);
   return (
     <main className={`${s.scope} ${s.optionsPage}`} data-layout="market-insight" data-testid="market-insight-screen" data-symbol={symbol}>
-      <h1 className="ui-sr">Options · {symbol}</h1>
+      <h1 className="ui-sr">Option chain · {symbol}</h1>
       {layoutToggle}
       {demoView.label ? <span className="ui-sr">{demoView.label}</span> : null}
       {/* T-1666: the chart drawers are drawn in the page's one drawer: a chart opened from a card's drawer stacks on it */}
-      <PageLayout label={`Options · ${symbol}`} kpis={kpis} cards={orderedCards} drawers={Object.keys(DRAWERS).map(id => (
+      <PageLayout label={`Option chain · ${symbol}`} kpis={kpis} cards={orderedCards} drawers={Object.keys(DRAWERS).map(id => (
         <ChartDrawer key={id} id={id} open={openDrawers.includes(id)} onClose={() => actions.closeDrawer(id)}>
           {() => drawerBody(id, ctx, chartRequest)}
         </ChartDrawer>

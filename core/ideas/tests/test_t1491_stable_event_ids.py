@@ -12,12 +12,12 @@ import sqlite3
 import pytest
 
 from ideas import aiad_validation
-from ideas.ideas import backtest_gate, lifecycle
+from ideas.ideas import lifecycle
 from ideas.ideas.lifecycle import stable_id
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_monitor_links import at, make_idea
 
-SCREEN = backtest_gate.Screen(False, {})
+SCREEN: dict = {}   # no verdicts (the gate off)
 
 
 @pytest.fixture

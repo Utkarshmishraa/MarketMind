@@ -1,6 +1,6 @@
 // @vitest-environment node
 // T-1082 (owner 1 Nov 2026): one owner-only switch (the ideas service's runtime switch `ai_hidden`, default off) hides
-// every AI element of the trader's pages for a client demo: the Desk's AI note card, the Dashboard research drawer's AI
+// every AI element of the trader's pages for a client demo: the AI note in Ideas card, the Dashboard research drawer's AI
 // answer and AI library link, the News AI summaries (with their chip and label), and the AI links in the menu. Off, every
 // page is as before. Fails on the old code: lib/ai-visibility.js, the switch row and the hiding did not exist.
 import {describe, expect, it, vi} from 'vitest';

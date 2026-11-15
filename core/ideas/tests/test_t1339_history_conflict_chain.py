@@ -14,7 +14,7 @@ from ideas.ideas.messages import LATE_DETAIL_KEY, MISSED_DETAIL_KEY
 from ideas.ideas.entries import label_late_entries
 from ideas.ideas.store import IdeaStore
 from ideas.tests.fake_kite import SESSION, at_ist, build_service
-from ideas.tests.test_backtest_gate_enforce import committed_gate_mode
+from ideas.tests.test_backtest_gate_advisory import committed_gate_mode
 
 UTC = timezone.utc
 CONTRACT = {"tradingsymbol": "S00026OCT100PE", "instrument_token": 1100120, "underlying": "S000",

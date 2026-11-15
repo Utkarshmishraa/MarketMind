@@ -36,7 +36,7 @@ CONTRACTS = {"symbols": {"NIFTY": {"symbol": "NIFTY", "state": "FRESH", "nearest
                                    "expiries": ["2026-11-03", "2026-11-09", "2026-11-24"]}}}
 FACTS = {"minDaysToExpiry": 2, "planExit": "15:15", "misFo": "15:25", "banSlots": ["08:05", "16:30"],
          "banEveningCutoff": "16:00", "misToday": {"day": "2026-10-30", "special": False, "fo": "15:25"}}
-ITEMS = ["kite", "ban", "cal", "data", "market", "cash", "services", "jobs", "rec"]
+ITEMS = ["kite", "ban", "cal", "data", "market", "cash", "services", "jobs", "rec", "machine"]   # T-3202: the machine memory row
 
 
 def build(status=GOOD, cards=CARDS, rest=None, view=VIEW, ban=BAN, schedule=None, now=NOW, budget=120.0, machine="live",

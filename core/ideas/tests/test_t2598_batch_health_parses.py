@@ -40,6 +40,8 @@ def parses(monkeypatch, tmp_path):
     monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("MIA_MINUTE_HISTORY_DIR", str(tmp_path / "minute"))
     monkeypatch.setenv("BATCH_SCHEDULER_STATE", str(tmp_path / "state.json"))
+    from jobs import scheduler_view
+    scheduler_view.write(NOW)   # T-3004: the jobs loop writes the scheduler view the reads use
     config_cache.clear()
     raw = backtest_core.CONFIG_PATH.read_bytes()
     counted: list[int] = []

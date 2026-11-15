@@ -120,7 +120,7 @@ export function onListLine(idea, alert = null) {
 }
 
 /** The Dashboard heatmap focused on one stock and its sector (owner 12 Nov 2026). */
-export const heatmapHref = symbol => `/dashboard?heatmap=${encodeURIComponent(str(symbol))}`;
+export const heatmapHref = symbol => `/home?heatmap=${encodeURIComponent(str(symbol))}`;
 
 const sideOf = p => (str(p && p.plain && p.plain.direction).startsWith('PE') ? 'PE' : 'CE');
 

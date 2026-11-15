@@ -49,7 +49,7 @@ from shared.contracts.kite_names import INDEX_ROOT_ALIASES, INDEX_SPOT_NAMES, in
 from ideas.ideas import ban_gate, my_strategies, paper_trials
 from ideas.ideas.lifecycle import open_idea, stable_id
 from ideas.ideas.options import choose_contract, premium_levels
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.ideas.simulate import contract_payload
 from ideas.http_perf import off_loop_json
 
@@ -513,7 +513,8 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
                                   "conditions": [c.model_dump() for c in signal.conditions]}
         # Static risk gate (T-181/T-198) before the inbox: a BLOCK is shown here with its reasons, no inbox row.
         from ideas.ideas import risk_gate
-        gate_config, _ = await asyncio.to_thread(risk_gate.load_config)
+        from shared.contracts import risk_rules
+        gate_config, _ = await asyncio.to_thread(risk_rules.load_config)
         verdict = risk_gate.evaluate({"idea_id": idea.idea_id, "event_type": "NEW_IDEA", "kind": "OPTION",
                                       "entry": levels.entry, "stop": levels.stop, "targets": targets,
                                       "contract": idea.contract, "at": bar_close.isoformat()}, {}, gate_config)

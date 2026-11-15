@@ -68,7 +68,7 @@ session connected; contract facts fresh; today's F&O ban list loaded; last night
 space; clock sane; Orchestrator in live mode (not test/replay); this machine is the live
 machine. The on-demand AI service never blocks.
 **Any red: run the session on the deployed release; do not hot-fix.** The result is logged
-(`local-data/docker/orchestrator-state/morning-check/go-no-go-*.md` and `go-no-go-latest.json`; the Desk pre-market
+(`local-data/docker/orchestrator-state/morning-check/go-no-go-*.md` and `go-no-go-latest.json`; Ideas pre-market
 checklist shows the verdict).
 
 ## 5. Rollback first
@@ -83,7 +83,7 @@ or the hotfix lane inside the freeze). A failed post-deploy check already rolls 
 |---|---|---|---|
 | Release gate | `scripts/mm.ps1 gate [sha]` (`scripts/run-gate.sh --impact` -> `scripts/impact-gate.sh`) | the change-impact gate (section 5b): guards, syntax, the tests the change reaches since what runs live; measured 26 s (web-only), 65 s (a decisions module), 40 s (a config file) on utkarsh-1 | any time (in the change freeze at low priority, few processes); before every deploy |
 | Develop gate | pre-push hook (`scripts/dev-gate.sh`) | the architecture lane + syntax of the changed files (`DEV_GATE_TESTS=1`: the change-impact gate) | any push to `develop` |
-| Hotfix lane | `scripts/mm.ps1 hotfix <sha> <service>` | the reduced gate of `scripts/hotfix-check.sh` (target under 90 s), then one service and its post-deploy check | any time, also in market hours |
+| Hotfix lane | `scripts/mm.ps1 hotfix <sha> <service>` | the reduced gate of `scripts/hotfix-check.sh` (target under 90 s), then one service and its post-deploy check; in session (T-3376) only ONE commit since the last good deploy that names a P0/P1 ticket and touches that one service | any time, also in market hours |
 | Nightly full suite | `scripts/mm.ps1 nightly` (started by the night rest, `deploy/docker/rest_cycle.py`) | every suite (`scripts/release-gate.sh`, Playwright included) on develop; a **report, never a release blocker**: each failed suite becomes or updates one `[nightly] <suite> failed` ticket (`scripts/nightly_report.py`) | off-market only |
 
 A hotfix (T-1253, rules in `scripts/hotfix_plan.py`, tests in `tests/ops/test_t1253_hotfix_lane.py`):
@@ -115,7 +115,7 @@ unchanged on 3 Dec with no code change (details: `docs/COMMANDS.md`).
 | While developing | only the targeted tests of the changed area: the test files you touched or that reach the change (one pytest file, one Vitest file), commands in `docs/COMMANDS.md` | the full suite, `precheck.sh all`, a whole client e2e run |
 | Before an agent hands back | `scripts\mm.ps1 guards <worktree>`: the guard manifest `tests/guards.txt` (T-1704, every repo-wide check) on the committed branch; the hand-back carries `GUARDS PASSED <sha>` | handing back without it |
 | Push to `develop` | `scripts/dev-gate.sh` (pre-push hook; T-2312: none when a release gate log passed for the pushed commit's tree, `scripts/tree-gate-passed.sh`): the always-run architecture lane = the guard manifest through `scripts/guards.sh` (T-1704: the architecture guards, the settings-registry tests, T-400, T-1530 and every repo-walking test; 60 s budget, enforced; ~20 s measured) + syntax checks only of the changed files by default (`DEV_GATE_TESTS=1`: the change-impact gate) | weakening or skipping the architecture lane; treating it as the release gate |
-| Release (before every deploy) | the change-impact gate (T-2123, `scripts/mm.ps1 gate`; `scripts/impact-gate.sh`, selection in `scripts/hotfix_plan.py impact`) on a git archive of the exact commit, against what runs live (`last-good.txt`): (1) the guard manifest (T-2312: the first job of the queue, beside the tests; a failure fails the gate; a tree whose guards passed is not checked twice); (2) syntax of every changed file; (3) the Python tests that reach a changed file through the import graph or name it, the vitest files a web change reaches, the Desk node tests, the PowerShell stubbed tests; (4) always `tests/impact-always.txt`: **safety** (no order path, the read-only Kite allow-list, no secret in a reply, a file or git), plus **integrity** when a store schema changes and **collector continuity** when capture code changes; (5) T-2307: on a change to what the browser draws (core/web except Vitest files, core/config/ui) the Playwright browser set (`BROWSER_SET` of `core/web/playwright.config.ts`: only specs that need a real browser, one reason each) on a next build of its own copy. A changed file no test reaches runs its whole area suite (more tests, never fewer). Ends `RELEASE GATE PASSED for <sha8> (change-impact ...; not run: ...)`, the evidence `mm deploy` reads. T-1709: wall-clock tests carry `pytest.mark.timing` and run one per process after the parallel phase | Playwright beyond the browser set, or a browser test after a deploy (the deploy builds every image before it replaces anything); a text or number check in Playwright (it belongs in Vitest); weakening the guards or the always-run lists |
+| Release (before every deploy) | the change-impact gate (T-2123, `scripts/mm.ps1 gate`; `scripts/impact-gate.sh`, selection in `scripts/hotfix_plan.py impact`) on a git archive of the exact commit, against what runs live (`last-good.txt`): (1) the guard manifest (T-2312: the first job of the queue, beside the tests; a failure fails the gate; a tree whose guards passed is not checked twice); (2) syntax of every changed file; (3) the Python tests that reach a changed file through the import graph or name it, the vitest files a web change reaches, Ideas node tests, the PowerShell stubbed tests; (4) always `tests/impact-always.txt`: **safety** (no order path, the read-only Kite allow-list, no secret in a reply, a file or git), plus **integrity** when a store schema changes and **collector continuity** when capture code changes; (5) T-2307: on a change to what the browser draws (core/web except Vitest files, core/config/ui) the Playwright browser set (`BROWSER_SET` of `core/web/playwright.config.ts`: only specs that need a real browser, one reason each) on a next build of its own copy. A changed file no test reaches runs its whole area suite (more tests, never fewer). Ends `RELEASE GATE PASSED for <sha8> (change-impact ...; not run: ...)`, the evidence `mm deploy` reads. T-1709: wall-clock tests carry `pytest.mark.timing` and run one per process after the parallel phase | Playwright beyond the browser set, or a browser test after a deploy (the deploy builds every image before it replaces anything); a text or number check in Playwright (it belongs in Vitest); weakening the guards or the always-run lists |
 | Nightly (off-market) | the full suite (`scripts/mm.ps1 nightly`: `scripts/release-gate.sh` with every pytest suite, vitest, the production build, the client e2e on mocks with a fixed clock, node tests, tests/ops, the Windows deploy-script tests, the Docker context check; T-1708 PASS stamps apply) as a report; failures become tickets | blocking a release on it; running it in the change freeze |
 
 No test skips (owner, 8 Nov 2026, T-3267; guard `tests/ops/architecture/test_t3267_no_skipped_tests.py`): no skip,
@@ -223,7 +223,7 @@ live with the values: `core/config/settings_registry.yaml` and `strategies.yaml`
 ## 11. Your first changes: where things live (from the KT tour, T-2303)
 Run the one-file test templates of `docs/COMMANDS.md`, `mm guards <worktree>` before handing back and `mm gate <sha>`
 before a deploy.
-- **A Desk wording:** the server decides it (`core/ideas/ideas/desk_action.py`); the web only draws it
+- **A Ideas wording:** the server decides it (`core/ideas/ideas/desk_action.py`); the web only draws it
   (`core/web/lib/desk-logic/desk-rows.js`, `core/web/components/desk/deskCards.jsx`). Plain words, no codes on screen,
   never a buy word on a WATCH row.
 - **A chart toggle:** `core/web/components/chart/toolbar-model.js` and `catalogue.js`; toggles are viewer choices
@@ -234,7 +234,7 @@ before a deploy.
   `validation.yaml`, `risk.yaml` `backtest_gate` and `backtest.yaml` are in the backtest fingerprint (the backtest is
   stale until the rebuild); `core/config/` is never hotfixable.
 - **A test:** next to the code (`core/<service>/tests/test_t<ticket>_<what>.py`, `core/web/tests/t<ticket>-<what>.test.js`,
-  Desk node tests in `core/tests/`); it fails on the old behaviour, uses mocked data and a fixed clock, never checks
+  Ideas node tests in `core/tests/`); it fails on the old behaviour, uses mocked data and a fixed clock, never checks
   layout values or pixels, and is marked `timing` when it asserts on elapsed time.
 - **A backtest report:** copy `core/backtest/core/regime_report.py` (read-only on the gate cache); run it in the jobs
   container off-market; a report changes no verdict.

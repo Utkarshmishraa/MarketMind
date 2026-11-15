@@ -11,11 +11,11 @@ def test_docker_targets_use_the_compose_service_addresses():
     env = {"SERVER_INTERNAL_URL": "http://broker:8000", "SIGNAL_ENGINE_URL": "http://collector:8005"}
     targets = probe_targets("http://market-data:8004", 8001, "http://trades:8002", env=env, in_docker=True)
     assert targets["SERVER"] == "http://broker:8000/api/runtime"
-    assert targets["CLIENT"] == ("http://web:3000/dashboard", {"Host": "127.0.0.1:3000"},   # the web's host guard
+    assert targets["CLIENT"] == ("http://web:3000/home", {"Host": "127.0.0.1:3000"},   # the web's host guard
                                  "http://web:3000/api/shell/machine")                    # T-3337: its build stamp
     assert targets["SIGNAL_ENGINE"] == "http://collector:8005/health"
     assert targets["INSIGHT"] == "http://market-data:8004/api/runtime" and targets["TRACKER"] == "http://trades:8002/api/runtime"
-    assert not any("127.0.0.1:8000" in str(v) or "127.0.0.1:3000/dashboard" == v for v in targets.values())
+    assert not any("127.0.0.1:8000" in str(v) or "127.0.0.1:3000/home" == v for v in targets.values())
 
 
 def test_outside_docker_the_loopback_ports_stay():
@@ -41,7 +41,7 @@ def test_probe_sends_the_named_host_header(tmp_path, monkeypatch):
 
     import ideas.operations as ops_mod
     monkeypatch.setattr(ops_mod.httpx, "AsyncClient", FakeClient)
-    ops = Operations(Repository(tmp_path / "ops.db"), {"CLIENT": ("http://web:3000/dashboard", {"Host": "127.0.0.1:3000"})})
+    ops = Operations(Repository(tmp_path / "ops.db"), {"CLIENT": ("http://web:3000/home", {"Host": "127.0.0.1:3000"})})
     report = asyncio.run(ops.probe())
-    assert seen == [("http://web:3000/dashboard", {"Host": "127.0.0.1:3000"})]
+    assert seen == [("http://web:3000/home", {"Host": "127.0.0.1:3000"})]
     assert report["services"][0]["status"] == "UP"

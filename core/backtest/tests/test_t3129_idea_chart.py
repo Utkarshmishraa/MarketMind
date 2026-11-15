@@ -14,7 +14,7 @@ from backtest import setup_chart, setup_runs, setup_view
 from backtest.core.data import resample
 from backtest.tools import alert_filter_lab as lab
 from ideas import ask_contract, setup_test_router
-from ideas.ideas.series import Bar
+from shared.contracts.bar import Bar
 
 IST = timezone(timedelta(hours=5, minutes=30))
 OWNER_READ = {ask_contract.OWNER_READ_HEADER: "1"}

@@ -14,7 +14,7 @@ from ideas import clock as clk
 from ideas.api import create_app
 from ideas.ideas import monitor
 from ideas.ideas.lifecycle import Idea
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_runtime import make_settings
 
@@ -132,12 +132,11 @@ def build(store, now: str):
 def approve(store, idea: Idea, when: str) -> dict:
     # This shared mechanics helper always declares its synthetic evidence, even
     # for callers whose fixture does not install the provider stub above.
-    from ideas.ideas.backtest_gate import Screen
     from backtest.core.gate_store import gate_config_version
     verdicts = {e.event_id: {'verdict': 'ELIGIBLE', 'config_version': gate_config_version(),
                             'source': 'SIMULATED_TEST_FIXTURE', 'code': 'SIMULATED_ELIGIBLE_INPUT'}
                 for e in idea.events if e.type in {'IDEA', 'ACTIVATED', 'NEW_IDEA', 'WATCHLIST'}}
-    created = store.save_ideas([idea], screen=Screen(True, verdicts))
+    created = store.save_ideas([idea], verdicts=verdicts)
     event_id = [c for c in created if c["payload"]["event_type"] == "IDEA"][0]["event_id"]
     item = store.inbox.decide(event_id, True, "SIMULATED approval")
     return stored_waiting_link(store, item, at(when))

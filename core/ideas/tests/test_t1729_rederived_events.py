@@ -10,8 +10,7 @@ import sqlite3
 import pytest
 
 from ideas import aiad_validation, rule_version
-from ideas.ideas import params as ideas_params
-from ideas.ideas.backtest_gate import Screen
+from shared.contracts import ideas_params
 from ideas.ideas.store import IdeaStore
 from shared.observability import provenance
 from ideas.tests.test_monitor_links import at, make_idea
@@ -29,8 +28,8 @@ def store(tmp_path, monkeypatch):
 
 def _save(store, *ideas, when: str):
     verdict = {"verdict": "ELIGIBLE", "source": "SIMULATED_TEST_FIXTURE", "code": "SIMULATED_ELIGIBLE_INPUT"}
-    screen = Screen(True, {e.event_id: dict(verdict) for i in ideas for e in i.events}, {}, set())
-    return store.save_ideas(list(ideas), screen=screen, detected_at=at(when))
+    verdicts = {e.event_id: dict(verdict) for i in ideas for e in i.events}
+    return store.save_ideas(list(ideas), verdicts=verdicts, detected_at=at(when))
 
 
 def _pe_notice(status: str = "APPROACHING"):

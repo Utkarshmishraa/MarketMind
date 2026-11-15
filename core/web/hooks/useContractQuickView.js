@@ -15,7 +15,7 @@ import {useEffect, useMemo, useRef, useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {liveQueryOptions} from '@/lib/use-live-query';
 import {getJson} from '@/lib/get-json';
-import {orchestratorBaseUrl, serverBaseUrl} from '@/lib/backend-transport';
+import {ideasBaseUrl, serverBaseUrl} from '@/lib/backend-transport';
 import {subscribeLivePricesStream} from '@/lib/api-client';
 import {istDateKey} from '@/lib/ist-format';
 import {useMonitorFeed} from '@/components/alerts-global/monitor-feed';
@@ -44,7 +44,7 @@ export function quickViewHistoryQuery(contract) {
 /** The live ideas of today's session (the Charts page's read and shape). */
 export function quickViewIdeasQuery(session) {
   return liveQueryOptions({key: ['quick-view-ideas', session], intervalMs: QUICK_VIEW_POLL_MS, market: true,
-    queryFn: ({signal}) => getJson(`${orchestratorBaseUrl()}/api/ideas/list?mode=live&limit=100&session=${encodeURIComponent(session)}`, signal)
+    queryFn: ({signal}) => getJson(`${ideasBaseUrl()}/api/ideas/list?mode=live&limit=100&session=${encodeURIComponent(session)}`, signal)
       .then(b => (Array.isArray(b) ? b : (b?.ideas || b?.items || [])))});
 }
 

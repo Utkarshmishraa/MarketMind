@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from ideas.ideas import first_sight
 from ideas.ideas.lifecycle import Idea
 from ideas.ideas.pacing import PassTuning
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.ideas.service import IdeasService
 from ideas.ideas.store import IdeaStore
 from ideas.inbox import latency_summary

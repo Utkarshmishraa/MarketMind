@@ -14,7 +14,8 @@ from __future__ import annotations
 from datetime import date, datetime
 
 from ideas.ideas import my_strategies
-from ideas.ideas.options import Contract, OptionLevels, choose_contract_detailed, premium_at, premium_levels
+from ideas.ideas.options import OptionLevels, choose_contract_detailed, premium_at, premium_levels
+from shared.contracts.option_contract import Contract
 from ideas.ideas.option_lane.fire import Trigger
 
 

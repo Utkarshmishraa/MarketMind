@@ -1,4 +1,5 @@
-"""Build the replay catalogue: index members (public NSE index CSVs) and Kite's NFO option catalogue.
+"""Build the replay catalogue: index members (public NSE index CSVs), Kite's NFO option catalogue and (T-3553) the
+day's BFO option master from market-data's cached BFO list.
 
     python -m backtest.tools.catalogue
 
@@ -18,7 +19,8 @@ from shared.data_dirs import BACKTEST_DATA_DIR   # T-2508: the data keeps its fo
 
 import httpx
 
-from ideas.ideas.options import Contract
+from shared.contracts.instrument_dump import INSIGHT_STATE_DIR, day_dump, open_dump
+from shared.contracts.option_contract import Contract
 from shared.contracts.market_data_client import instruments
 from shared.contracts.minute_universe import fno_underlyings, fno_underlyings_of
 from shared.contracts.session_date import ist_today
@@ -80,7 +82,35 @@ async def download() -> Path:
     path = CATALOGUE_DIR / "nfo_options.json"
     path.write_text(json.dumps(payload), encoding="utf-8", newline="\n")
     print(f"Saved {len(rows)} option contracts across {len({r['name'] for r in rows})} underlyings to {path}")
+    bfo = archive_bfo()
+    print(f"Saved the BFO option master to {bfo}" if bfo else
+          f"No BFO option master cached by market-data for {ist_today()}: BSE option legs of today replay as "
+          "NO_POINT_IN_TIME_MASTER")
     return path
+
+
+def bfo_rows(cache_dir: Path, day: date) -> list[dict] | None:
+    """T-3553: the BSE option contracts (segment BFO-OPT: SENSEX, BANKEX, SENSEX50) of market-data's cached Kite BFO
+    list of ``day`` (shared.contracts.instrument_dump; the list the collector already read, so no Kite call); None
+    when no list of that day is cached."""
+    path = day_dump(cache_dir, "BFO", day)
+    if path is None:
+        return None
+    with open_dump(path) as fh:
+        return [{"tradingsymbol": r["tradingsymbol"], "instrument_token": int(r["instrument_token"]), "name": r["name"],
+                 "expiry": r["expiry"], "strike": float(r["strike"]), "option_type": r["instrument_type"],
+                 "lot_size": int(r["lot_size"]), "tick_size": float(r["tick_size"]) if r.get("tick_size") else None}
+                for r in csv.DictReader(fh) if r.get("segment") == "BFO-OPT"]
+
+
+def archive_bfo(cache_dir: Path | None = None, now: datetime | None = None) -> Path | None:
+    """T-3553: today's BFO option master as an immutable snapshot beside the NFO one (snapshots/bfo_options_<stamp>),
+    so a replayed day checks its BSE legs point in time. Only that IST day's list is used, never an older one."""
+    now = now or datetime.now(timezone.utc)
+    rows = bfo_rows(cache_dir or INSIGHT_STATE_DIR, ist_today(now))
+    if not rows:
+        return None
+    return _archive_snapshot({"fetched_at": now.isoformat(), "rows": rows}, "bfo_options")
 
 
 @lru_cache(maxsize=1)

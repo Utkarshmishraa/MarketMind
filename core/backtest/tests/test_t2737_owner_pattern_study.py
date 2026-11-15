@@ -12,7 +12,8 @@ import pytest
 from backtest import trial_ledger
 from backtest.tools import owner_pattern_study as op
 from backtest.tools import strategy_matrix_study as sm
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 
 P = sm.load_prereg()["params"]
 Q = {**P["owner"], **op.load_prereg()["params"]}

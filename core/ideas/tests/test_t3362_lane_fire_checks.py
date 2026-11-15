@@ -8,7 +8,7 @@ from datetime import date, datetime
 from types import SimpleNamespace
 
 from ideas.ideas.option_lane import check, fire_context as fc, open_cap, record
-from ideas.ideas.options import Contract
+from shared.contracts.option_contract import Contract
 
 DAY = date(2026, 11, 13)
 AT = datetime.fromisoformat("2026-11-13T10:15:05+05:30")

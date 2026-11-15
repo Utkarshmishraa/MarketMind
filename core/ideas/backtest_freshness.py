@@ -9,7 +9,7 @@ as current:
   market-day hold after backtest_run's due time (08:45 IST the next session morning; T-2063: the chain's length
   varies, the morning is the deadline that matters), or its due time plus its time limit when no hold is near;
 - ``covered_through``: the last session the newest COMPLETE gate run can include
-  (ideas.ideas.backtest_gate.covered_through, the same rule the gate verdict uses);
+  (backtest.core.live_verdict.covered_through, the same rule the gate verdict uses);
 - state CURRENT (covered_through >= expected_session), STALE (older, with the plain sentence "Backtest results are
   from <date>; the after-close run did not finish") or UNAVAILABLE (no gate cache / unreadable: never shown as current).
 
@@ -21,7 +21,8 @@ whose newest session is short) is PARTIAL (stale) with one plain line, e.g. "Fri
 5-minute bars and option prices only to Thu 22 Oct". A run without the record keeps the run rule, saying so. Gates
 warn, the owner decides: no verdict changes here.
 
-Read-only: it opens the gate cache read-only and the scheduler state file; it never runs a job or changes a verdict.
+Read-only: it opens the gate cache read-only, the scheduler view and the scheduler state file (T-3004: the jobs
+container writes the view, so this service imports no jobs code); it never runs a job or changes a verdict.
 """
 from __future__ import annotations
 
@@ -29,14 +30,15 @@ import threading
 import time as clock
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Callable
+
+from shared.contracts import scheduler_view
 
 CURRENT, STALE, UNAVAILABLE, NOT_SCHEDULED, PARTIAL = "CURRENT", "STALE", "UNAVAILABLE", "NOT_SCHEDULED", "PARTIAL"
 RUN_JOB = "backtest_run"
 NIGHT_JOBS = ("backtest_fetch", "backtest_run", "backtest_certify")
 _CACHE_SECONDS = 60
 # T-2079 (27 Oct: a run whose every layer holds the newest session, with 7 stock series 1-3 bars short of 75, read
-# "not current" on the Desk): up to this many short series in the newest session the results are current with a note
+# "not current" in Ideas): up to this many short series in the newest session the results are current with a note
 # (state PARTIAL, stale False); more, or a layer that stops before the newest session, is PARTIAL and not current.
 # UNCALIBRATED (settings_registry code_constants).
 PARTIAL_CURRENT_MAX_SHORT_SERIES = 10
@@ -48,25 +50,12 @@ def day_text(day: date, year: bool = True) -> str:
     return f"{day:%a} {day.day} {day:%b %Y}" if year else f"{day:%a} {day.day} {day:%b}"
 
 
-def expected_session(settings, now: datetime, is_trading_day: Callable[[date], bool | None]) -> date | None:
+def expected_session(view, now: datetime) -> date | None:
     """Newest trading session whose night backtest run should be finished at ``now`` (None: no such job / session).
-    G7 (time-awareness audit F2): ``is_trading_day`` is the tri-state calendar answer (ExchangeCalendar.is_trading_day); a day
-    the calendar cannot verify (None) counts as a possible session (fail closed: a missing run reads not current,
-    never "no batch expected")."""
-    from jobs.jobs import IST, night_hold_starts
-    job = next((j for j in settings.jobs if j.name == RUN_JOB), None)
-    if job is None:
-        return None
-    day = now.astimezone(IST).date()
-    for _ in range(30):
-        if is_trading_day(day) is not False:
-            due = job.due_at(day, settings.close_on(day))
-            holds = night_hold_starts(settings, due, due + timedelta(days=5), is_trading_day)
-            ready = holds[0] if holds else due + timedelta(seconds=job.timeout_seconds)
-            if ready <= now:
-                return day
-        day -= timedelta(days=1)
-    return None
+    T-3004: the moment each session's run must be done is the jobs container's (jobs.scheduler_view.backtest_ready_at,
+    written into the scheduler view); G7 (time-awareness audit F2): a day the calendar cannot verify counts as a
+    possible session there (fail closed: a missing run reads not current, never "no batch expected")."""
+    return view.expected_backtest_session(now)
 
 
 def _join(words: list[str]) -> str:
@@ -146,7 +135,7 @@ def assess(*, now: datetime, expected: date | None, latest_complete: dict | None
            state: dict | None = None, cache_error: str | None = None, coverage: dict | None = None) -> dict:
     """Pure verdict from the gate cache's newest runs, the data coverage record of the newest complete run (T-1738)
     and the scheduler state."""
-    from ideas.ideas.backtest_gate import covered_through
+    from backtest.core.live_verdict import covered_through
     covered = covered_through(latest_complete) if latest_complete else None
     record = coverage_for(latest_complete, coverage)
     data_newest = (record or {}).get("newest_session")
@@ -209,20 +198,16 @@ def assess(*, now: datetime, expected: date | None, latest_complete: dict | None
     return {**base, "state": STALE, "stale": True, "message": message}
 
 
-def current(now: datetime | None = None, *, settings=None, state: dict | None = None,
-            is_trading_day: Callable[[date], bool | None] | None = None) -> dict:
-    """Live verdict from the deployed config, gate cache and scheduler state."""
-    from jobs.jobs import ExchangeCalendar, load_settings
-    from jobs.runner import StateStore
+def current(now: datetime | None = None, *, view=None, state: dict | None = None) -> dict:
+    """Live verdict from the scheduler view (shared.contracts.scheduler_view, fail closed), gate cache and scheduler
+    state."""
     now = now or datetime.now(timezone.utc)
-    settings = settings or load_settings()
-    if not any(j.name == RUN_JOB for j in settings.jobs):
+    view = view or scheduler_view.read(now)
+    if view.backtest_ready is None:
         return {"state": NOT_SCHEDULED, "stale": False, "observed_at": now.isoformat(),
                 "message": f"No {RUN_JOB} job is scheduled on this machine (config/batches.yaml)."}
-    if is_trading_day is None:
-        is_trading_day = ExchangeCalendar(settings.calendar_file).is_trading_day
     if state is None:
-        state = StateStore(settings.state_file).load(quarantine=False)
+        state = scheduler_view.load_state(view.state_file)
     latest_complete = latest_any = coverage = None
     cache_error = None
     try:
@@ -240,7 +225,7 @@ def current(now: datetime | None = None, *, settings=None, state: dict | None = 
             coverage = data_coverage.read(data_coverage.path(root, config))
     except Exception as exc:  # noqa: BLE001 - unreadable cache: UNAVAILABLE with the reason, never "current"
         cache_error = f"gate cache unreadable ({type(exc).__name__})"
-    verdict = assess(now=now, expected=expected_session(settings, now, is_trading_day), latest_complete=latest_complete,
+    verdict = assess(now=now, expected=expected_session(view, now), latest_complete=latest_complete,
                      latest_any=latest_any, state=state, cache_error=cache_error, coverage=coverage)
     verdict["rules"] = rules_status(now)
     return verdict
@@ -303,10 +288,8 @@ def coverage_record() -> tuple[Path | None, dict | None, str | None]:
 def night_session(now: datetime) -> date | None:
     """T-2124: the newest session the night data jobs must hold by ``now`` (``expected_session``), None when unknown."""
     try:
-        from jobs.jobs import ExchangeCalendar, load_settings
-        settings = load_settings()
-        return expected_session(settings, now, ExchangeCalendar(settings.calendar_file).is_trading_day)
-    except Exception:  # noqa: BLE001 - config unreadable: the caller falls back to the newest closed session
+        return expected_session(scheduler_view.read(now), now)
+    except Exception:  # noqa: BLE001 - view unreadable: the caller falls back to the newest closed session
         return None
 
 

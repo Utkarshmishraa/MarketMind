@@ -52,7 +52,7 @@ def anchor(row: dict, value: str) -> time:
 # ── H4: the live cost-share formula ──────────────────────────────────────────────────────────────────────────────
 
 def cost_share_pct(row: dict, costs: dict) -> float | None:
-    from ideas.ideas import trade_costs
+    from shared.contracts import trade_costs
     qty = int(row.get("lot_size") or 0)
     reward = (float(row["t1"]) - float(row["entry"])) * qty
     if qty <= 0 or reward <= 0:
@@ -76,7 +76,7 @@ from backtest.outcomes import runner_exit as _runner   # T-2346: the one runner 
 
 def resimulate(rows: list[dict], root: Path, config: dict, costs: dict) -> dict[int, dict]:
     """{id(row): {"B": net, "H3a": net|None, "H3b": net, "H3c": net|None, + slippage per variant}} per MODELLED|5minute row."""
-    from ideas.ideas.options import Contract
+    from shared.contracts.option_contract import Contract
     from backtest.core.data import Cache, by_session, intraday_bars, nse_symbol
     from backtest.core.engine import expiry_week_cut, premium_bars
     from backtest.outcomes import label_option_trade

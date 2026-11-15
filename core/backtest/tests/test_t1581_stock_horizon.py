@@ -12,8 +12,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from ideas.ideas.params import load_params
-from ideas.ideas.series import IST, Bar
+from shared.contracts.ideas_params import load_params
+from shared.session import IST
+from shared.contracts.bar import Bar
 from backtest.core import engine, stats
 from backtest.core.certify import certify
 from option_charges import load_costs

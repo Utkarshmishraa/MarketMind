@@ -162,15 +162,20 @@ engine:
     # printed for each of its contracts (NewBrdLotQty of the UDiFF F&O bhavcopy, 8 Jul 2024 on, the URL above, retrieved
     # 2026-11-13; the legacy fo*bhav.csv files have no lot column), labelled NSE_FO_BHAVCOPY_LOT; a session before that
     # is LOT_NOT_KNOWN and one without bars FO_MEMBER_NO_BARS (NOT_EVALUATED); today's lot is never used for it.
+    # T-3607 (14 Nov 2026): a CURRENT member is replayed on the same dated lots (exact contract, else the nearest live
+    # expiry labelled NSE_FO_BHAVCOPY_LOT_NEAREST_EXPIRY); today's lot only where no file printed one (before 8 Jul
+    # 2024), labelled CURRENT_CATALOGUE. No machine-readable dated lot source exists before that (per-revision PDF
+    # circulars, see backtest.tools.fo_monthly_list), so those lots stay UNKNOWN.
     # T-3448: the same file also holds the point-in-time membership HISTORY (backtest.core.fo_history: member = NSE still
     # issued new contracts, tradable = any live contract, removed stocks trade to their last expiry; dates the files cannot
     # pin are bracketed, never invented). research_rules: true = the research rules' FNO_STOCKS take the stocks in F&O on
     # each signal day from it (python -m backtest.research_rules night --fo-membership on|off overrides for one night).
     # T-3524 (14 Nov 2026): rebuilt from every daily NSE F&O bhavcopy file 1 Jan 2018 - 6 Nov 2026 (legacy fo*bhav.csv.zip
     # to 5 Jul 2024, UDiFF after), so the lists are dated to the file day; history.months runs from June 2016 (the research
-    # development start) and a month with no file is UNKNOWN (no answer, never bridged): June 2016 - Dec 2017 are UNKNOWN
-    # (no files in the inbox). T-3368 (board review 12 Nov 2026, quant-backtest F8: survivorship in every research stock
-    # figure): research_rules true. A signal day in an UNKNOWN month (June 2016 - Dec 2017) or an uncertain span is
+    # development start) and a month with no file is UNKNOWN (no answer, never bridged). T-3562 (15 Nov 2026): the June
+    # 2016 - Dec 2017 files fetched from the same NSE archive, so the history starts 1 Jun 2016, and the 14 renames
+    # confirmed from NSE's circulars (RENAMES) join each renamed stock's history under today's name. T-3368 (board review 12 Nov 2026, quant-backtest F8: survivorship in every research stock
+    # figure): research_rules true. A signal day in an UNKNOWN month or an uncertain span is
     # dropped and counted in the night's fo_stock_universe (never today's list in its place); with the switch off a
     # FNO_STOCKS line is graded NO EDGE at most ("survivors only").
     fo_membership:
@@ -184,6 +189,7 @@ engine:
         FINNIFTY: {from: "2021-01-11", status: VALIDATED, source: {url: "https://nsearchives.nseindia.com/content/circulars/FAOP46924.pdf", title: "NSE/FAOP/46924 (6 Jan 2021): F&O on Nifty Financial Services Index (NSE/FAOP/46603, 10 Dec 2020) w.e.f. January 11, 2021, symbol FINNIFTY", retrieved: "2026-11-05"}}
         MIDCPNIFTY: {from: "2022-01-24", status: VALIDATED, source: {url: "https://nsearchives.nseindia.com/content/circulars/FAOP50968.pdf", title: "NSE/FAOP/50968 (10 Jan 2022): Introduction of F&O contracts on Nifty Midcap Select Index w.e.f. January 24, 2022", retrieved: "2026-11-05"}}
         NIFTYNXT50: {from: "2024-04-24", status: VALIDATED, source: {url: "https://nsearchives.nseindia.com/content/circulars/FAOP61629.pdf", title: "NSE/FAOP/61629 (18 Apr 2024): Introduction of F&O contracts on Nifty Next 50 Index w.e.f. April 24, 2024", retrieved: "2026-11-05"}}
+        NIFTYFPI: {from: "2026-08-12", status: VALIDATED, source: {url: "https://nsearchives.nseindia.com/content/circulars/FAOP75239.pdf", title: "NSE/FAOP/75239 (16 Jul 2026): Introduction of Futures and Options Contracts on Nifty India FPI 150 Index w.e.f. August 12, 2026, symbol NIFTYFPI, lot 1100", retrieved: "2026-11-14"}}
     # Modelled contract calendar (weekday 0 = Monday). The default rule for every underlying without its own
     # expiry_calendar row (NIFTY and every stock): Thursday, Tuesday for contracts expiring on or after 1 Sep 2025
     # (NSE/FAOP/68747, 25 Jun 2025, read in the NSE PDF 30 Oct 2026, T-2496). The rule is chosen by the contract's
@@ -427,6 +433,27 @@ modelled_premium_benchmark:
   trades: 1191                           # REAL_OPTION trades relabelled on recorded and on modelled premiums
   model_gain_rs_per_trade: 180           # model minus recorded, net rupees a trade after the same costs
   ci95_rs_per_trade: [94, 261]           # session-bootstrap 95 % interval of that difference
+  # T-3365 (15 Nov 2026, backtest.tools.haircut_split, off-market on read-only copies: the 9/12/13 Nov after-close
+  # volume copies' trades plus the live replay volume, deduplicated, sessions 28 Sep - 4 Nov 2026 only (--until
+  # 2026-11-04: no T-3011 / T-3017 holdout session read); local-data/reviews/2026-11-15-haircut-split.json). 822
+  # REAL_OPTION trades, 25 sessions, none skipped; pooled gap there Rs +147 (69 .. 223), so the pooled 180 above stays
+  # (a haircut is never lowered on an in-sample split). Only rows with >= 100 trades and >= 10 sessions AND a gap above
+  # the pooled 180 are written; every other row is cut by the pooled 180 (POOLED_UNCALIBRATED): INTRADAY_BREAKOUT|CE
+  # 238 trades +157 (lower than pooled), INTRADAY_44EMA_PULLBACK CE 93 / PE 68, STAGED_BREAKDOWN|PE 74, trial index rows
+  # 1-2 (THIN). In-sample measurement of the VIX_PATH model, UNCALIBRATED: the T-3017 pre-registered fit replaces it.
+  by_row:
+    STAGED_BREAKOUT|CE:
+      model_gain_rs_per_trade: 262       # mean model - recorded net a trade (262.26)
+      ci95_rs_per_trade: [119, 462]      # session-bootstrap 95 % interval (118.92 .. 461.94)
+      trades: 180
+      sessions: 12
+      basis: MEASURED
+    INTRADAY_BREAKDOWN|PE:
+      model_gain_rs_per_trade: 217       # 216.96
+      ci95_rs_per_trade: [-31, 466]      # (-31.13 .. 466.12): the interval spans 0; still above pooled, so it cuts harder
+      trades: 163
+      sessions: 23
+      basis: MEASURED
 
 # T-3317 (12 Nov 2026): the ONE development/holdout boundary of the research tools over the stored NIFTY history
 # (backtest/tools/index_study_common.py research_split: study_windows, development_windows, research_rules, every

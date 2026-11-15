@@ -92,7 +92,7 @@ export const SWITCH_CONTROLS = [
   {
     name: 'ai_hidden', id: 'ai-hidden', title: 'Hide AI for a demo',
     labels: {on: 'On (AI hidden)', off: 'Off (AI shown)'},
-    affects: 'On: the pages draw no AI element: the Desk\'s AI note, the Dashboard research answer, the News AI summaries and the AI links in the menu. Off: AI shows as usual, each answer labelled with its provider. Nothing else changes: ideas, alerts and every figure are the same either way. Pages follow within a minute, no deploy.',
+    affects: 'On: the pages draw no AI element: the AI note in Ideas, the Home research answer, the News AI summaries and the AI links in the menu. Off: AI shows as usual, each answer labelled with its provider. Nothing else changes: ideas, alerts and every figure are the same either way. Pages follow within a minute, no deploy.',
   },
 ];
 
@@ -100,7 +100,7 @@ export const SWITCH_CONTROLS = [
 // option_lane.scenarios). Owner decision 12 Nov 2026 18:45: "OFF only in session" -- off at any time; on is refused
 // by the ideas service inside the change freeze (its plain reason is shown under the select) and allowed after.
 export const SCENARIO_PREFIX = 'scenario.';
-// T-3426 (owner 13 Nov 2026): one on / off switch per live My strategy (strategy.<FAMILY>), the same rule; flipped on Backtest › Results
+// T-3426 (owner 13 Nov 2026): one on / off switch per live My strategy (strategy.<FAMILY>), the same rule; flipped on Research › Results
 export const STRATEGY_PREFIX = 'strategy.';
 const SCENARIO_LABELS = {on: 'On', off: 'Off'};
 const scenarioSpec = (name, sw) => ({
@@ -202,7 +202,7 @@ export function buildControls({overview = null, today = null, testMode = null, e
     state: lossKnown ? (limit === null ? 'off' : 'on') : 'unknown',
     value: lossKnown ? (limit === null ? 'No limit' : `${sentenceMoney(limit)} per day`) + (dayLoss.set_at ? ` · set ${String(dayLoss.set_at).slice(0, 16).replace('T', ' ')} UTC${dayLoss.source ? ` from ${dayLoss.source}` : ''}` : '')
       : dayLoss === null ? 'not reported (ideas service unreachable)' : 'checking…',
-    affects: 'Desk Room today only: amber near this limit, red past it. It only warns: it never blocks, gates or sizes a trade, and nothing is approved, sent or ordered.',
+    affects: 'Ideas › Room today only: amber near this limit, red past it. It only warns: it never blocks, gates or sizes a trade, and nothing is approved, sent or ordered.',
     change: 'Here (one saved value for every device); leave it empty for no limit.',
     detail: '', input: 'rupees',
     writable: lossKnown, readOnly: lossKnown ? null : 'no-endpoint',

@@ -348,7 +348,7 @@ def _premium_job(job: tuple) -> str:
                 continue
             got = {}
             mc.price_one(lambda sd, a, b, c_, d: got.__setitem__(sd, (float(a), float(b))), pricing, float(spot), float(exit_close), at_in,
-                         o.at_clock(t_day, o.session_minutes(t_day)), expiry, steps[i], ivs[i], ivs[at[t_day]], lot_of(expiry))
+                         o.at_clock(t_day, o.session_minutes(t_day)), expiry, steps[i], ivs[i], ivs[at[t_day]], lot_of(day, expiry))   # T-3607: the lot known at entry
             sd = 0 if cp == "CE" else 1
             if sd in got:
                 out[(key, h)] = got[sd]
@@ -799,9 +799,9 @@ def research_rule(inp) -> list[dict]:
                 got = walk_trade(so, sh, sl, sc, k + 1, k + hold_n, stop, target)
                 if got is None:
                     continue
-                price, _, outcome = got
+                price, exit_i, outcome = got
                 out.append(event(word, name, side, daily[k].session, entry_day, side * f["flag_high"], side * stop, side * target,
-                                 side * (price / so[k + 1] - 1) * 100, outcome, float(op[k + 1]), abs(price)))
+                                 side * (price / so[k + 1] - 1) * 100, outcome, float(op[k + 1]), abs(price), exit_day=daily[exit_i].session))
     return out
 
 

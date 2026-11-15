@@ -26,7 +26,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from backtest.sandbox.words import hm as _hm
-from ideas.clock import IST
+from shared.session import IST
 
 CHECK_FILE = "lane_check.json"
 FINAL = ("ALERTED", "REFUSED", "NO_CONTRACT", "NO_LEVELS", "MISSED", "SAME_SIDE")
@@ -107,7 +107,7 @@ def judge_trigger(expected: dict, rows: list[dict], inbox: dict, fired: set, max
         if on_bars:
             out["outcome"] = "reached"
         if out["status"] != "REACHED":
-            out["why"] = " and ".join(w for w, bad in (("no Desk row", not on_desk), ("no alert fired", not sent)) if bad)
+            out["why"] = " and ".join(w for w, bad in (("no Ideas row", not on_desk), ("no alert fired", not sent)) if bad)
     elif state == "RETRY" and failed == "price" and (first.get("tape") == "NO_TAPE"
                                                       or (age is not None and age > max_age_s)):
         # the day's tape holds only the contracts the old lanes asked for: no quote of this one at that instant
@@ -115,7 +115,7 @@ def judge_trigger(expected: dict, rows: list[dict], inbox: dict, fired: set, max
                    f"the newest recorded quote was {age:g} s old")
     elif state in ("REFUSED", "RETRY"):   # refused by one of the four checks, its quote on record
         out.update(status="REFUSED", failed_check=failed)
-    elif state in ("NO_CONTRACT", "NO_LEVELS"):   # recorded and shown on the Desk ("Not alerted: ..."), never silent
+    elif state in ("NO_CONTRACT", "NO_LEVELS"):   # recorded and shown in Ideas ("Not alerted: ..."), never silent
         out.update(status=state, why=check.get("words"))
     else:
         out.update(status="MISSED", why=check.get("words"))
@@ -228,7 +228,7 @@ def verdict(table: list[dict], unexpected: list[dict], outside: list, lane_error
         reasons.append(f"the lane failed on {lane_errors} close(s)")
     if special and any(t["status"] != "NO_TAPE" for t in table) and not counts.get("REACHED") \
             and not any(t.get("outcome") == "reached" for t in table):
-        reasons.append("special session: the tape shows a priced trigger but no alert reached the Desk")
+        reasons.append("special session: the tape shows a priced trigger but no alert reached Ideas")
     refused = Counter(t.get("failed_check") or "?" for t in table if t["status"] == "REFUSED")
     return {"result": "FAIL" if reasons else "PASS", "fail_reasons": reasons, "expected": len(table),
             "reached": counts.get("REACHED", 0), "refused": dict(sorted(refused.items())),
@@ -265,7 +265,7 @@ def block(run_dir: Path) -> dict:
     from backtest.sandbox.ports import RecordedBars, ReplayCatalogue
     from backtest.sandbox.run_day import OVERRIDE_FILE, SANDBOX_DB
     from ideas import tomorrow_watchlist_read as twr
-    from ideas.ideas.params import load_params
+    from shared.contracts.ideas_params import load_params
     from ideas.paper_ledger import PaperLedger, ledger_path
     run_dir = Path(run_dir)
     manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))

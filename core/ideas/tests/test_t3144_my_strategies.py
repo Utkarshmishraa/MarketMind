@@ -13,7 +13,8 @@ import yaml
 
 from ideas.ideas import card_readiness, my_strategies as my
 from ideas.ideas.lifecycle import HOLD_TO_NEXT_OPEN
-from ideas.ideas.series import IST, Bar
+from shared.session import IST
+from shared.contracts.bar import Bar
 from ideas.signal_router import SignalIn
 from ideas.tests.test_signal_router import Harness, cfg_file, no_gate_block  # noqa: F401 - fixtures
 
@@ -174,7 +175,7 @@ def test_a_closed_muhurat_session_warms_the_next_day_on_its_own_open():
 
 
 def test_the_entry_window_reads_the_session_owner(tmp_path):
-    from ideas.ideas.params import load_params
+    from shared.contracts.ideas_params import load_params
     loaded = settings(tmp_path)
     window = my.entry_window(loaded, load_params(), MUHURAT)
     assert window[0] == at(MUHURAT, "14:20") and window[0] < at(MUHURAT, "15:05") <= window[1]   # the Muhurat 45-minute candle counts
@@ -298,7 +299,7 @@ def route_signal(close: datetime = None, **over) -> dict:
 
 def make(tmp_path, cfg_file, monkeypatch, clock):  # noqa: F811
     """The signal gateway as api.py builds it."""
-    from ideas.ideas.params import load_params
+    from shared.contracts.ideas_params import load_params
     from ideas.tests.test_signal_router import FakeService
     monkeypatch.setattr(FakeService, "params", lambda self: load_params())
     return Harness(tmp_path, cfg_file("observe"), clock=clock)

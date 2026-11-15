@@ -21,7 +21,7 @@ from ideas.alerts import lifecycle, service
 from ideas.clock import IST
 from ideas.ideas import desk_action, monitor
 from ideas.ideas.option_lane import check, fire, record
-from ideas.ideas.options import Contract
+from shared.contracts.option_contract import Contract
 from ideas.ideas.store import IdeaStore
 
 DAY = date(2026, 11, 16)

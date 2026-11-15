@@ -145,7 +145,7 @@ def test_the_migration_is_idempotent_and_single_legs_are_never_stored(tmp_path):
     book.view(NOW)
     repo.initialize()                       # the chain again: nothing to apply
     with repo.connect() as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == MIGRATIONS[-1].version == 15   # T-3527: + 15
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == MIGRATIONS[-1].version >= 15   # T-3527: + 15; T-3460: + 16
         assert conn.execute("SELECT COUNT(*) FROM strategy_instances").fetchone()[0] == 0   # derived on read only
         assert conn.execute("SELECT COUNT(*) FROM personal_positions").fetchone()[0] == 2
     assert len(strategies.StrategyBook(repo).view(NOW)["single_legs"]) == 2

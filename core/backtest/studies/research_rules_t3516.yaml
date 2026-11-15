@@ -1,0 +1,20 @@
+# T-3516 (whole-app review 13 Nov 2026; owner: improve, never switch off; research first). Pre-registered 15 Nov 2026 before any figure:
+# backtest/studies/t3516_bearish_lane_scenarios_preregistration.json (the options lane's bearish PE scenarios S1 / S3 in a NIFTY downtrend,
+# the regime the live router vetoes: trend-down filter, breakdown confirmation, India VIX as the IV filter). Development span and forward
+# sessions only; NOT CERTIFIED; the live veto and the S1 / S3 switches stay unchanged. Kept in this file (research_rules.yaml parts).
+schema: research_rules/1
+rules:
+  - name: BEARISH_LANE_PE_SCENARIOS
+    title: "Options lane bearish PE scenarios in a NIFTY downtrend: S1 trend day, S3 breakdown (direct / retest / failed upside), with a trend-down filter, a breakdown confirmation or an India VIX filter"
+    ticket: T-3516
+    source: "core/config/ideas.yaml option_lane.scenarios S1 / S3 (experimental, off); the router's downtrend veto (option_lane.qualification.by_regime downtrend: off, 10 Nov 2026 qualification matrix); classifier: the options lane's live regime router"
+    preregistration: t3516_bearish_lane_scenarios_preregistration.json
+    detector: backtest.tools.bearish_lane_scenarios:research_rule
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: short
+    costs: futures
+    registered: 2026-11-15
+    warmup_sessions: 5
+    params: {nifty_bars: true, vix_bars: true}
+    status: NOT CERTIFIED

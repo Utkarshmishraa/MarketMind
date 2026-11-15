@@ -1,8 +1,9 @@
 """T-1578 (approvals study 24 Oct 2026): a HELD_BACKTEST card's approval state says OVERRIDE with the hold's reason.
 
-Owner, 22 Oct 2026 (docs/DECISIONS.md): a held card is approvable with a written reason (backtest_gate.allow_override).
+Owner, 22 Oct 2026 (docs/DECISIONS.md): a held card is approvable with a written reason. T-3591 (D-013) deleted the
+holding modes and their allow_override switch; the cards held before D-011 (history rows) stay approvable that way.
 Old code: approval_decision added no line for a held row, so a held card whose risk gate passed came back state OK and
-the Desk showed "Not approvable (backtest gate allow_override is off)", which was false.
+the Desk showed "Not approvable", which was false.
 
 Synthetic cells and ideas only (SIMULATED test data). Nothing reaches Kite or any network and nothing places orders.
 """
@@ -12,11 +13,11 @@ from fastapi.testclient import TestClient
 
 from ideas.api import create_app
 from ideas.ideas.read_views import HELD_PREFIX, held_override_reason
-from ideas.ideas.series import IST
+from shared.session import IST
 from ideas.tests.test_backtest_gate import daily, gate_root, good_cell, idea, live_store  # noqa: F401
-from ideas.tests.test_backtest_gate_enforce import set_mode
+from ideas.tests.test_backtest_gate_advisory import set_mode
 from ideas.tests.test_runtime import make_settings
-from ideas.tests.test_t1357_negative_expectancy_hold import by_key, cells, negative_store, scenario  # noqa: F401
+from ideas.tests.gate_scenarios import save_held, by_key, cells, negative_store, scenario  # noqa: F401
 
 
 def held_card(client, event_id):
@@ -32,9 +33,9 @@ def test_held_card_approval_is_override_with_the_backtest_loss(tmp_path, cells, 
     essentials_verified(monkeypatch)   # T-1775: this test isolates the held-card rule; the essentials are verified
     from ideas.ideas import monitor
     monkeypatch.setattr(monitor, "clock", lambda: datetime(2026, 10, 1, 10, 55, tzinfo=IST))
-    set_mode(monkeypatch, "enforce_negative", allow_override=True)
+    set_mode(monkeypatch, "advisory")
     store = negative_store(tmp_path / "live.sqlite3")
-    held = by_key(store.save_ideas(scenario()))["neg1:NEW_IDEA"]
+    held = by_key(save_held(store, scenario()))["neg1:NEW_IDEA"]
     with TestClient(create_app(make_settings(tmp_path / "live.sqlite3", insight=False))) as client:
         approval = held_card(client, held["event_id"])["approval"]
         assert approval["state"] == "OVERRIDE", approval
@@ -44,18 +45,6 @@ def test_held_card_approval_is_override_with_the_backtest_loss(tmp_path, cells, 
         assert "n 406" in first and "T1 59% vs break-even 71%" in first
         assert not approval["never"]
         assert store.inbox.get(held["event_id"])["status"] == "HELD_BACKTEST"
-
-
-def test_held_card_without_allow_override_is_refused_with_that_reason(tmp_path, cells, monkeypatch):   # noqa: F811
-    from ideas.ideas import monitor
-    monkeypatch.setattr(monitor, "clock", lambda: datetime(2026, 10, 1, 10, 55, tzinfo=IST))
-    set_mode(monkeypatch, "enforce_negative", allow_override=False)
-    store = negative_store(tmp_path / "live.sqlite3")
-    held = by_key(store.save_ideas(scenario()))["neg1:NEW_IDEA"]
-    with TestClient(create_app(make_settings(tmp_path / "live.sqlite3", insight=False))) as client:
-        approval = held_card(client, held["event_id"])["approval"]
-        assert approval["state"] == "REFUSED"
-        assert any("allow_override is false" in n for n in approval["never"])
 
 
 def test_held_reason_wording():

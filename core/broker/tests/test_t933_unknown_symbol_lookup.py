@@ -10,8 +10,6 @@ once the 5-minute in-memory cache expired. Each yfinance probe of an unknown tic
 
 from __future__ import annotations
 
-import contextlib
-import sqlite3
 import sys
 import urllib.error
 import urllib.request
@@ -29,7 +27,6 @@ for candidate in (AI_APP_ROOT,):
 import yfinance  # noqa: E402
 
 from src.services import broker_positions, data_fetcher, insight_data_client, market_data_service  # noqa: E402
-import src.services.ticker_intelligence_service as tis  # noqa: E402
 
 
 class _EmptyTicker:
@@ -45,15 +42,6 @@ class _EmptyTicker:
 @pytest.fixture
 def isolated_providers(monkeypatch, tmp_path):
     calls: Counter = Counter()
-
-    def _db():
-        db = sqlite3.connect(":memory:")
-        db.execute("CREATE TABLE ticker_universe (symbol TEXT, last_snapshot TEXT, last_analyzed_at TEXT, exchange TEXT)")
-        return contextlib.closing(db)
-
-    monkeypatch.setattr(tis, "_db_initialized", True)
-    monkeypatch.setattr(tis, "connect_db", lambda _path, timeout=5: _db())
-    monkeypatch.setattr(tis, "_db_path", lambda: ":memory:")
 
     monkeypatch.setattr(data_fetcher, "_CANDLE_DIR", tmp_path)
     monkeypatch.setattr(data_fetcher, "_has_kite_credentials", lambda: True)
@@ -77,46 +65,6 @@ def isolated_providers(monkeypatch, tmp_path):
     monkeypatch.setattr(yfinance, "Ticker", lambda symbol, *a, **k: _EmptyTicker(calls, symbol))
     monkeypatch.setattr(market_data_service, "_CACHE", _empty_cache())
     return calls
-
-
-def test_first_unknown_lookup_probes_each_provider_once(isolated_providers):
-    calls = isolated_providers
-
-    result = tis.scan_single_ticker("NOSUCHSYM")
-
-    assert result.get("error") == "insufficient_data"
-    assert result["attemptedExchanges"] == ["NSE", "BSE"]
-    # One dump per exchange, one Yahoo probe per candidate suffix, one Stooq fetch; no duplicate yfinance probe.
-    assert calls == Counter({
-        "instruments:NSE": 1,
-        "instruments:BSE": 1,
-        "yfinance:NOSUCHSYM.NS": 1,
-        "yfinance:NOSUCHSYM.BO": 1,
-        "yfinance:NOSUCHSYM": 1,
-        "http:stooq.com": 1,
-    })
-
-
-def test_repeat_unknown_lookup_after_memory_cache_expiry_makes_no_provider_call(isolated_providers, monkeypatch):
-    calls = isolated_providers
-    tis.scan_single_ticker("NOSUCHSYM")
-    calls.clear()
-    monkeypatch.setattr(market_data_service, "_CACHE", _empty_cache())  # the 5-minute in-memory cache has expired
-
-    result = tis.scan_single_ticker("NOSUCHSYM")
-
-    assert result.get("error") == "insufficient_data"
-    assert sum(calls.values()) == 0, calls
-
-
-def test_instrument_dump_is_downloaded_once_for_several_unknown_symbols(isolated_providers):
-    calls = isolated_providers
-
-    for symbol in ("NOSUCHA", "NOSUCHB", "NOSUCHC"):
-        tis.scan_single_ticker(symbol)
-
-    assert calls["instruments:NSE"] == 1
-    assert calls["instruments:BSE"] == 1
 
 
 def test_short_history_still_falls_back_to_yfinance(isolated_providers, monkeypatch):

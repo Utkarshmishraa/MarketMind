@@ -3,7 +3,7 @@
 
 Root cause: on a version mismatch the last complete run's figure was stored only in ``verdict.older_version``, which
 no card view carries (the Desk keeps verdict / code / reason / cell; the compact inbox view keeps reason), and the
-verdict's reason named the mismatch alone. Pinned here: in every mode the stored verdict's reason, and the
+verdict's reason named the mismatch alone. Pinned here: the stored verdict's reason, and the
 CONFIG_VERSION_MISMATCH reason detail, name the previous build's figure labelled 'previous build <v> (as of <d>)';
 the verdict stays HOLD with no top-level figure (an old figure never releases); with no previous-build cell the
 reason is unchanged. Old code: the reason had no figure and no 'previous build' label.
@@ -17,18 +17,17 @@ import pytest
 from fastapi.testclient import TestClient
 
 from ideas.api import create_app
-from ideas.ideas import backtest_gate
-from ideas.ideas.series import IST
+from shared.contracts import backtest_verdict
+from shared.session import IST
 from ideas.tests.test_backtest_gate import gate_root, good_cell, idea, live_store  # noqa: F401
-from ideas.tests.test_backtest_gate_enforce import set_mode
+from ideas.tests.test_backtest_gate_advisory import set_mode
 from ideas.tests.test_runtime import make_settings
-from ideas.tests.test_t1357_negative_expectancy_hold import by_key, negative_store, scenario
-from ideas.tests.test_t1358_older_version_hold import LABEL, OLD, older_run  # noqa: F401
+from ideas.tests.gate_scenarios import by_key, negative_store, scenario
+from ideas.tests.gate_scenarios import LABEL, OLD, older_run  # noqa: F401
 
 
-@pytest.mark.parametrize("mode", ["advisory", "enforce_negative", "enforce"])
-def test_mismatch_verdict_reason_shows_the_previous_build_figure(tmp_path, older_run, monkeypatch, mode):
-    set_mode(monkeypatch, mode, allow_override=True)
+def test_mismatch_verdict_reason_shows_the_previous_build_figure(tmp_path, older_run, monkeypatch):
+    set_mode(monkeypatch, "advisory")
     created = by_key(negative_store(tmp_path / "live.sqlite3").save_ideas(scenario()))
     for key, figure in (("neg1:NEW_IDEA", "expectancy after costs -211 rupees per lot (stressed -391)"),
                         ("pos1:NEW_IDEA", "expectancy after costs 150 rupees per lot (stressed 40)")):
@@ -47,19 +46,17 @@ def test_mismatch_verdict_reason_shows_the_previous_build_figure(tmp_path, older
 def test_the_desk_card_reason_carries_the_previous_build_figure(tmp_path, older_run, monkeypatch):
     from ideas.ideas import monitor
     monkeypatch.setattr(monitor, "clock", lambda: datetime(2026, 10, 1, 10, 55, tzinfo=IST))
-    set_mode(monkeypatch, "enforce_negative", allow_override=True)
+    set_mode(monkeypatch, "advisory")
     store = negative_store(tmp_path / "live.sqlite3")
     created = by_key(store.save_ideas(scenario()))
     pending = created["pos1:NEW_IDEA"]
-    # an older positive figure releases nothing: T-2077 (owner 26 Oct 2026) holds it as having no current figure
-    assert pending["status"] == "HELD_BACKTEST"
-    assert pending["payload"]["backtest_hold"]["code"] == backtest_gate.NO_FIGURE_HOLD
+    assert pending["status"] == "PENDING_APPROVAL"   # D-013: a label, never a hold
     with TestClient(create_app(make_settings(tmp_path / "live.sqlite3", insight=False))) as client:
         body = client.get("/api/ideas/monitor", params={"view": "desk"}).json()
         cards = {r["event_id"]: r for lane in body["queue"].values() if isinstance(lane, list) for r in lane
                  if isinstance(r, dict) and r.get("event_id")}
         assert pending["event_id"] in cards
-        # T-2243: a held list row leaves the gate reason out; the Desk case file reads it from GET /inbox/{event_id}
+        # T-2243: a list row leaves the gate reason out; the Desk case file reads it from GET /inbox/{event_id}
         # (desk-model.js withCaseDetail merges payload.backtest_gate), so that is the card reason the trader sees
         item = client.get(f"/api/ideas/inbox/{pending['event_id']}", params={"fresh": "true"}).json()["item"]
         reason = item["payload"]["backtest_gate"]["reason"]
@@ -67,6 +64,6 @@ def test_the_desk_card_reason_carries_the_previous_build_figure(tmp_path, older_
 
 
 def test_previous_build_text_states_only_the_figures_it_has():
-    text = backtest_gate.previous_build_text({"config_version": OLD, "as_of": "2026-09-30", "expectancy": -5.0})
+    text = backtest_verdict.previous_build_text({"config_version": OLD, "as_of": "2026-09-30", "expectancy": -5.0})
     assert text.startswith(f"previous build {OLD} (as of 2026-09-30): expectancy after costs -5 rupees per lot")
     assert "stressed" not in text and "T1" not in text and "n None" not in text

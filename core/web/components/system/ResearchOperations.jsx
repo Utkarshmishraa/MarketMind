@@ -1,12 +1,11 @@
 'use client';
 // the Research scans drawer of System › Services and jobs (it moved here when System › Checks retired):
-// run a research scan (MarketMind server scan + the Orchestrator idea scan; progress), the replay test-mode label, and the
+// run a research scan (the ideas service's daily ranking; progress), the replay test-mode label, and the
 // service health read with the reasons the health response gives. Research never approves, forwards or orders a trade.
 import {useState} from 'react';
-import {getTickerScanStatus, triggerTickerScan} from '@/lib/api-client';
 import {ageText, timestampAge} from '@/lib/ist-format';
-import {ORCHESTRATOR_URL, useOrchestratorIdeas, useScanStatus} from '../dashboard/useDashboardData';
-import {useOrchestratorHealth} from '@/hooks/useSystem';
+import {ORCHESTRATOR_URL, useIdeaList, useScanStatus} from '../dashboard/useDashboardData';
+import {useIdeasHealth} from '@/hooks/useSystem';
 import {SERVICE_LABELS, serviceLabel} from '@/lib/service-labels';
 import styles from './ResearchOperations.module.css';
 
@@ -39,13 +38,9 @@ export function serviceHealthLines(health, error = '') {
   return lines;
 }
 
-export async function runResearchScan(trigger = triggerTickerScan, post = fetch) {
-  await Promise.all([
-    trigger({forceUniverseRefresh: false, maxSymbols: 50}),
-    post(`${ORCHESTRATOR_URL}/api/ideas/list/scan`, {method: 'POST'}).then(response => {
-      if (!response.ok) throw new Error('Research scan rejected');
-    }),
-  ]);
+export async function runResearchScan(post = fetch) {
+  const response = await post(`${ORCHESTRATOR_URL}/api/ideas/list/scan`, {method: 'POST'});
+  if (!response.ok) throw new Error('Research scan rejected');
 }
 
 function Freshness({at, error, now}) {
@@ -64,7 +59,7 @@ export function ResearchOperationsView({scan, health, ideas, now, starting = fal
   return <>
     <section className={styles.card} aria-label="Research scans" data-testid="session-research">
       <h2 className={styles.h}>Research scans <button type="button" className={styles.info} aria-label="About this card"
-        title="Runs stock research and the ideas service's scan. Research never approves, forwards or orders a trade.">ⓘ</button>
+        title="Runs the ideas service's stock scan. Research never approves, forwards or orders a trade.">ⓘ</button>
         <Freshness at={scan.at} error={scan.error} now={now} /></h2>
       {replayActive ? <p className={styles.pill} data-tone="action" data-testid="replay-mode">Test mode · {replay.label || 'replay'}</p>
         : <p className={styles.note}>{replayActive === false ? 'Replay is inactive.' : 'Replay status unavailable.'}</p>}
@@ -95,9 +90,9 @@ export function ResearchOperationsView({scan, health, ideas, now, starting = fal
 }
 
 export default function ResearchOperations({now}) {
-  const scan = useScanStatus(getTickerScanStatus);
-  const health = useOrchestratorHealth();
-  const ideas = useOrchestratorIdeas();
+  const scan = useScanStatus();
+  const health = useIdeasHealth();
+  const ideas = useIdeaList();
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState('');
   async function start() {

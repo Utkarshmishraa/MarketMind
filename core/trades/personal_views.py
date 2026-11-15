@@ -730,7 +730,12 @@ class ViewsMixin:
         # price, P&L final, no stop / target action (view_parts.open_row) and no stop alarm (personal_levels._check);
         # committee review 13 Nov 2026 (action 2): its risk inputs book it CLOSED at the settlement (no open risk)
         view["expired"] = contract_expired(pos, now or datetime.now(timezone.utc), self.cfg) if is_open else None
-        view["risk_inputs"] = self._risk_inputs(pos, costs_cfg, day_basis=True, expired=view["expired"])
+        # T-3467 (live 13 Nov 10:16, account B: yesterday's expired SENSEX 12 Nov 82600 CE, no exit fill, made Room
+        # today's realised_net, used and every loss check unknown): the row's risk inputs are TODAY's (the listing's
+        # IST day, as positions() reads it), so a contract that expired before today was booked on its own expiry day
+        # and adds nothing today (_expired_inputs); without ``today`` it was valued again on today's basis from no fills
+        view["risk_inputs"] = self._risk_inputs(pos, costs_cfg, day_basis=True, expired=view["expired"],
+                                                today=(now or datetime.now(timezone.utc)).astimezone(IST).date().isoformat())
         view["risk_now"] = self._risk_now(pos, self._risk_inputs(pos, costs_cfg), costs_cfg) if is_open else None
         if is_open:
             # T-2844 (live 5 Nov NIFTY 24500 CE after an add: risk.rupees_to_stop 9,555 = the ideas service's figure at
