@@ -184,6 +184,13 @@ def refused_by_regime(regime: str, facts: dict) -> "Qualification":
         why = f"NIFTY {regime}: this regime has no lane rule"
     elif (facts.get("classifier_inputs") or {}).get("closed_bars") is not None:
         why = facts["classifier_inputs"]["why"]   # "fewer than 260 closed NIFTY 5-minute bars" (counted)
+    elif (facts.get("classifier_inputs") or {}).get("classifier"):
+        # replay 9 + 13 Nov 2026 09:20: the bars were all there and the classifier named a state the router has no rule
+        # for (UNCERTAIN, BREAKOUT, ...; ideas.regime_vocab leaves them unmapped): still no alert, but never "no bars"
+        inputs = facts["classifier_inputs"]
+        read = f"{inputs['candles']} closed NIFTY 5-minute bars" if inputs.get("candles") else "the NIFTY 5-minute bars"
+        why = (f"NIFTY's regime is uncertain (the classifier read {read} and said {inputs['classifier']}, "
+               "which has no lane rule): no lane alert")
     else:
         why = "NIFTY's regime is unknown (no closed 5-minute bars to classify): no lane alert"
     return Qualification(False, 0.0, f"Not alerted: {why}", {**facts, "agree": 0, "passed": False, "refusal": why},
