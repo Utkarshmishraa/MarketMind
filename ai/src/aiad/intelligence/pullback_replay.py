@@ -11,7 +11,7 @@ Non-inferiority, fixed here before the held-back split is read: a reader is no w
 the 90 % interval of (its all-touch accuracy - the majority's) is above -NI_MARGIN. The held-back split is read ONCE
 (``held_back_once``): a second read for the same set is refused, and the read is recorded.
 
-    python -m aiad.intelligence.pullback_replay --off-market --split validation [--limit 40]
+    python -m aiad.intelligence.pullback_replay --off-market --split validation [--limit 40] [--endpoint http://127.0.0.1:11435]
 """
 from __future__ import annotations
 
@@ -119,10 +119,12 @@ def replay(split: str, *, run: Callable[..., Any], conn: sqlite3.Connection, lim
     in_use = pullback_prompts.current(conn)
     others = [v for v in pullback_prompts.VERSIONS if v != in_use]
     qwen: dict[str, list] = {}
+    scores: dict[str, dict[str, Any]] = {}
     for label, version in [(f"Qwen, prompt in use ({in_use})", in_use)] + [(f"Qwen, prompt {v}", v) for v in others]:
-        qwen[label] = from_runs(pullback_eval.evaluate(version, items, run=run)[1])
+        scores[label], runs = pullback_eval.evaluate(version, items, run=run)
+        qwen[label] = from_runs(runs)
     return {"label": "AI", "split": split, "items": len(items), "testset": pullback_testset.testset_sha(), "ni_margin": NI_MARGIN,
-            "train_base_rate": round(train_base_rate(), 4), "readers": compare(items, qwen, train_base_rate())}
+            "train_base_rate": round(train_base_rate(), 4), "readers": compare(items, qwen, train_base_rate()), "scores": scores}
 
 
 def held_back_once(conn: sqlite3.Connection, *, run: Callable[..., Any], now: datetime | None = None) -> dict[str, Any]:
@@ -141,6 +143,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--off-market", action="store_true")
     parser.add_argument("--split", default="validation", choices=["validation"])
     parser.add_argument("--limit", type=int)
+    parser.add_argument("--endpoint", help="the Ollama to ask (default the app's); a tuned model is scored from its own model store")
     args = parser.parse_args(argv)
     if not args.off_market:
         print("refused: state --off-market once you have checked the market is closed", file=sys.stderr)
@@ -148,12 +151,15 @@ def main(argv: list[str] | None = None) -> int:
     import tempfile
     from pathlib import Path
 
+    from functools import partial
+
     from aiad.intelligence.runner import run_intelligence
     from aiad.storage.db import connect, migrate
+    run = partial(run_intelligence, endpoint=args.endpoint) if args.endpoint else run_intelligence
     with tempfile.TemporaryDirectory() as folder:
         conn = connect(Path(folder) / "r.sqlite3")
         migrate(conn)
-        print(json.dumps(replay(args.split, run=run_intelligence, conn=conn, limit=args.limit), indent=1))
+        print(json.dumps(replay(args.split, run=run, conn=conn, limit=args.limit), indent=1))
     return 0
 
 

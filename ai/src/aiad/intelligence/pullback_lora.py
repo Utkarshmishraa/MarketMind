@@ -15,6 +15,7 @@ needs a GPU training stack (torch, peft, transformers) and the base model's full
 ``requirements`` says what is missing. The caller states the market is closed, and the night job runs it only off-market.
 
     python -m aiad.intelligence.pullback_lora --off-market --dry-run --out <folder> [--limit 8]
+    python -m aiad.intelligence.pullback_lora --off-market --export --out <folder>   # the training data (pullback_lora_train)
 """
 from __future__ import annotations
 
@@ -95,6 +96,24 @@ def dry_run(out: Path, *, limit: int = 8, version: str = pullback_prompts.FIRST)
     return report
 
 
+def export(out: Path, *, version: str = pullback_prompts.FIRST) -> dict[str, Any]:
+    """Every train and validation example for the training run (``pullback_lora_train``); the held-back split is never written.
+    Refused (ValueError) when a target fails its own checks or the splits overlap, so nothing bad reaches a training run."""
+    out.mkdir(parents=True, exist_ok=True)
+    by_split = {s: [example(i, version) for i in pullback_testset.items(s)] for s in (TRAIN, VALIDATION)}
+    bad = [f"{r['id']}: {'; '.join(r['errors'])}" for rows in by_split.values() for r in rows if r["errors"]]
+    problems = disjoint({**by_split, HELD_BACK: [{"date": i["date"]} for i in pullback_testset.items(HELD_BACK)]})
+    if bad or problems:
+        raise ValueError("; ".join(bad + problems)[:2000])
+    for split, rows in by_split.items():
+        (out / f"{split}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    manifest = {"label": "TARGET templated from facts and the known outcome", "prompt_version": version,
+                "prompt_sha": pullback_prompts.prompt_sha(version), "testset": pullback_testset.testset_sha(),
+                "rows": {s: len(r) for s, r in by_split.items()}, "held_back_written": False, "plan": PLAN}
+    (out / "data_manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
+    return manifest
+
+
 def ship_decision(tuned: dict[str, Any], prompt_in_use: dict[str, Any]) -> tuple[bool, str]:
     """The tuned model ships only if it beats the prompt version in use on the same test set and on hallucinations."""
     return pullback_prompts.beats(tuned, prompt_in_use)
@@ -104,12 +123,16 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--off-market", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--export", action="store_true", help="write every train + validation example (never held-back)")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--limit", type=int, default=8)
     args = parser.parse_args(argv)
     if not args.off_market:
         print("refused: state --off-market once you have checked the market is closed", file=sys.stderr)
         return 2
+    if args.export:
+        print(json.dumps(export(args.out), indent=1))
+        return 0
     if not args.dry_run:
         need = requirements()
         print(json.dumps({"refused": "full training is not set up on this machine", **need}), file=sys.stderr)
