@@ -29,6 +29,24 @@ try {
     Set-Content -LiteralPath "$last.attempt" -Encoding ascii -Value '2026-11-13T03:00:00.0000000Z'
     Run; Check ($code -eq 2 -and "$out" -match 'container') 'a failed attempt 25 hours ago: due again'
     Check ((Get-Content -LiteralPath "$last.attempt" -Raw).Trim() -eq '2026-11-13T03:00:00.0000000Z') 'a refused run does not move the attempt record'
+    # T-3648 root cause: diskpart cannot attach a sparse VHDX (-2147024809); Ubuntu's disk is sparse since 6 Nov. The script's
+    # own functions (parsed, never run as a whole: no diskpart, no WSL shutdown) skip it with a reason; other disks compact.
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $compact).Path, [ref]$null, [ref]$null)
+    $fns = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in 'Test-SparseFile', 'Get-CompactSkip' }, $true))
+    Check ($fns.Count -eq 2) 'Compact-Disks.ps1 has its skip rule (Test-SparseFile, Get-CompactSkip)'
+    foreach ($f in $fns) { . ([scriptblock]::Create($f.Extent.Text)) }
+    if ($fns.Count -eq 2) {
+        $plain = Join-Path $work 'plain.vhdx'; Set-Content -LiteralPath $plain -Value 'x'
+        $sparse = Join-Path $work 'ext4.vhdx'; Set-Content -LiteralPath $sparse -Value 'x'
+        & fsutil sparse setflag $sparse | Out-Null
+        Check ((Get-CompactSkip $plain) -eq '') 'a plain disk file is compacted'
+        Check ((Get-CompactSkip $sparse) -match '^sparse file') 'a sparse disk file is a recorded skip, never sent to diskpart'
+        Check ((Get-CompactSkip (Join-Path $work 'gone.vhdx')) -eq 'not found') 'a missing disk file is skipped'
+    }
+    $loop = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.ForEachStatementAst] -and $n.Extent.Text -match 'diskpart' }, $true) | Select-Object -First 1
+    $body = "$($loop.Body.Extent.Text)"
+    Check ($body -match 'Get-CompactSkip' -and $body.IndexOf('Get-CompactSkip') -lt $body.IndexOf('diskpart')) 'every disk is asked the skip rule before diskpart'
+    Check ($body -match '(?m)^\s*if \(\$skip\) \{ Write-Host [^\r\n;]*; continue \}\s*$') 'a skip is recorded and continues: it never counts as a failure'
 } finally {
     $env:PATH = $savedPath
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
