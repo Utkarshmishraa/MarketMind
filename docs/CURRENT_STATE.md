@@ -8,14 +8,14 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `c5e60016` | 16 Nov 01:12 IST | deploy/gate of c5e60016, check passed |
-| broker | `c5e60016` | 16 Nov 01:12 IST | deploy/gate of c5e60016, check passed |
+| ai | `80e24683` | 16 Nov 02:28 IST | deploy/gate of 80e24683 (record says deploying) |
+| broker | `80e24683` | 16 Nov 02:28 IST | deploy/gate of 80e24683 (record says deploying) |
 | collector | `c5e60016` | 16 Nov 01:13 IST | deploy collector c5e60016, check passed |
-| ideas | `c5e60016` | 16 Nov 01:12 IST | deploy/gate of c5e60016, check passed |
-| jobs | `c5e60016` | 16 Nov 01:12 IST | deploy/gate of c5e60016, check passed |
-| market-data | `c5e60016` | 16 Nov 01:12 IST | deploy/gate of c5e60016, check passed |
-| trades | `c5e60016` | 16 Nov 01:12 IST | deploy/gate of c5e60016, check passed |
-| web | `c5e60016` | 16 Nov 01:12 IST | deploy/gate of c5e60016, check passed |
+| ideas | `80e24683` | 16 Nov 02:28 IST | deploy/gate of 80e24683 (record says deploying) |
+| jobs | `80e24683` | 16 Nov 02:28 IST | deploy/gate of 80e24683 (record says deploying) |
+| market-data | `80e24683` | 16 Nov 02:28 IST | deploy/gate of 80e24683 (record says deploying) |
+| trades | `80e24683` | 16 Nov 02:28 IST | deploy/gate of 80e24683 (record says deploying) |
+| web | `80e24683` | 16 Nov 02:28 IST | deploy/gate of 80e24683 (record says deploying) |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
@@ -26,7 +26,7 @@
 - 15 Nov 12:56 IST · `499daa87` · rolled back to 499daa87 after 82cf46f3 · every service at 499daa87; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (136):
+**Open P0/P1 tickets** (137):
 
 - T-3094 P0 (in progress): Deep review of the idea-to-notification system: every limit with source and evidence, past patches, root caus…
 - T-3114 P0 (in review): Notification review fixes before a session: a late idea silent after its window's notice, 'Ready' shown on an…
@@ -53,7 +53,7 @@
 - T-2892 P1 (todo): Option bars still fall back to Kite history in session (~520 option history reads 09:30-10:30, historical bus…
 - T-3026 P1 (todo): Disk build-up slows the PC (owner 6 Nov: D: 62 GB free): web package cache 53 GB (keyed by work-copy name, ne…
 - T-3028 P1 (todo): Data diet (owner 6 Nov): raw ticks / quote tapes / chain snapshots stay 5 trading days in the live stores, ol…
-- … and 111 more (Development page)
+- … and 112 more (Development page)
 
 **Waits on the owner** (6; the Development page's Needs you rule):
 
@@ -64,7 +64,7 @@
 - T-3524 (in review): deeper F&O membership history so research grades can use the dated list (follow-up T-3500)
 - T-3658 (todo): OWNER DECISION: index puts in a downtrend and the 3-open cap
 
-**In-session checks pending** (28; open tickets whose notes say Monday or in session):
+**In-session checks pending** (29; open tickets whose notes say Monday or in session):
 
 - T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
 - T-1830 (todo): Switch on MIA_KITE_GATEWAY_READS after a full-session shadow comparison; delete the direct reads and kite_gat…
@@ -91,7 +91,7 @@
 - T-3616 (in review): test_t2901_intraday_backtest_rows::test_a_recent_only fails on develop; ideas test_backtest pacer test flaky…
 - T-3623 (in progress): Local AI reads: numeric model predicts, Qwen explains; base rate in prompt; every read scored; structured out…
 - T-3641 (in review): S3 Broker polls Kite margins every ~30 s off-market while the session is invalid (503 errors + warnings in th…
-- … and 3 more (Development page)
+- … and 4 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
