@@ -293,7 +293,7 @@ def build_symbol(symbol: str, root: str, ctx, cache, bars: list, daily: list, si
             expiry = mc.contract_of(PLAN_INDEX, False, days, i, t, expiries[i], left)
             if expiry is None:
                 continue
-            got = call_of(pricing, pts["spot"], pts["out_spot"], pts["at_in"], pts["at_out"], expiry, steps[i], iv_in, ivs[t], lot_of(expiry))
+            got = call_of(pricing, pts["spot"], pts["out_spot"], pts["at_in"], pts["at_out"], expiry, steps[i], iv_in, ivs[t], lot_of(days[i], expiry))
             if got is not None:
                 net[en, di], rupees[en, di], money[en, di], stress[en, di] = got
     temp = target.with_suffix(".tmp.npz")

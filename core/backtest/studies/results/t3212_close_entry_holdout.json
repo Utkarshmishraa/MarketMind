@@ -1,0 +1,274 @@
+{
+ "ticket": "T-3212",
+ "study": "backtest.tools.close_entry_pullback_study",
+ "mode": "holdout",
+ "label": "RESEARCH ONLY, paper, not advice. MODELLED option premium (Black-Scholes at the engine's IV), an UPPER BOUND, even after the Rs 180 benchmark. Friction: the measured table (16 sessions of Oct-Nov 2026), not a spread of any earlier year. Survivorship: today's F&O list only. No Kite call.",
+ "prereg": "t3212_close_entry_pullback_holdout_preregistration.json",
+ "prereg_digest": "2c6fc403a1af09a1",
+ "rule": [
+  "volume 3x",
+  "day and week trend on side",
+  "pullback to the daily EMA 20"
+ ],
+ "side": "CE",
+ "plan": "3 sessions, monthly",
+ "benchmark_rs": 180.0,
+ "names": 218,
+ "sessions_with_an_outcome": 590,
+ "first_session": "2024-04-30",
+ "last_session": "2026-10-09",
+ "entries": {
+  "at the read": {
+   "trades": 95,
+   "sessions": 80,
+   "names": 66,
+   "rupees_mean": 2788.033,
+   "rupees_median": 207.115,
+   "rupees_less_benchmark": 2608.033,
+   "pct_of_premium_mean": 23.377,
+   "pct_of_premium_median": 1.983,
+   "rupees_as_pct_of_money": 11.13,
+   "every_stock_same_days_pct": -1.702,
+   "difference_pct": 25.079,
+   "difference_t": 3.24,
+   "every_stock_same_days_rupees": -1694.511,
+   "difference_rupees": 4482.544,
+   "one_at_a_time": {
+    "trades": 92,
+    "mean_less_benchmark": 2810.741,
+    "median_less_benchmark": 88.777
+   },
+   "years": {
+    "2024": {
+     "trades": 31,
+     "rupees_mean": 130.731,
+     "pct_mean": 16.428,
+     "every_stock_pct": -9.982
+    },
+    "2025": {
+     "trades": 42,
+     "rupees_mean": 6580.53,
+     "pct_mean": 42.06,
+     "every_stock_pct": 4.51
+    },
+    "2026": {
+     "trades": 22,
+     "rupees_mean": -707.807,
+     "pct_mean": -2.498,
+     "every_stock_pct": -1.895
+    }
+   },
+   "verdict": {
+    "rupees_after_benchmark": true,
+    "beats_every_stock_t2": true,
+    "one_at_a_time": true,
+    "passes": true
+   }
+  },
+  "next open": {
+   "trades": 103,
+   "sessions": 83,
+   "names": 69,
+   "rupees_mean": -2713.036,
+   "rupees_median": -4219.771,
+   "rupees_less_benchmark": -2893.036,
+   "pct_of_premium_mean": -4.735,
+   "pct_of_premium_median": -18.823,
+   "rupees_as_pct_of_money": -9.43,
+   "every_stock_same_days_pct": -3.12,
+   "difference_pct": -1.614,
+   "difference_t": -0.12,
+   "every_stock_same_days_rupees": -2120.94,
+   "difference_rupees": -592.095,
+   "one_at_a_time": {
+    "trades": 101,
+    "mean_less_benchmark": -2890.986,
+    "median_less_benchmark": -4399.771
+   },
+   "years": {
+    "2024": {
+     "trades": 36,
+     "rupees_mean": -6389.269,
+     "pct_mean": -9.617,
+     "every_stock_pct": -10.155
+    },
+    "2025": {
+     "trades": 42,
+     "rupees_mean": 2209.286,
+     "pct_mean": 10.142,
+     "every_stock_pct": 6.306
+    },
+    "2026": {
+     "trades": 25,
+     "rupees_mean": -5688.76,
+     "pct_mean": -22.696,
+     "every_stock_pct": -8.826
+    }
+   },
+   "verdict": {
+    "rupees_after_benchmark": false,
+    "beats_every_stock_t2": false,
+    "one_at_a_time": false,
+    "passes": false
+   },
+   "note": "the development entry (facts at the full close, next open), labelled beside; never a verdict"
+  }
+ },
+ "verdict": {
+  "rupees_after_benchmark": true,
+  "beats_every_stock_t2": true,
+  "one_at_a_time": true,
+  "passes": true
+ },
+ "development_beside": {
+  "at the read": {
+   "trades": 229,
+   "sessions": 204,
+   "names": 124,
+   "rupees_mean": 3240.372,
+   "rupees_median": 316.214,
+   "rupees_less_benchmark": 3060.372,
+   "pct_of_premium_mean": 34.296,
+   "pct_of_premium_median": 5.151,
+   "rupees_as_pct_of_money": 28.5,
+   "every_stock_same_days_pct": 0.642,
+   "difference_pct": 33.654,
+   "difference_t": 4.86,
+   "every_stock_same_days_rupees": -416.898,
+   "difference_rupees": 3657.269,
+   "one_at_a_time": {
+    "trades": 222,
+    "mean_less_benchmark": 2913.367,
+    "median_less_benchmark": 149.771
+   },
+   "years": {
+    "2018": {
+     "trades": 21,
+     "rupees_mean": 4110.131,
+     "pct_mean": 30.453,
+     "every_stock_pct": 0.954
+    },
+    "2019": {
+     "trades": 39,
+     "rupees_mean": 1929.982,
+     "pct_mean": 10.861,
+     "every_stock_pct": -0.886
+    },
+    "2020": {
+     "trades": 29,
+     "rupees_mean": 4356.007,
+     "pct_mean": 48.096,
+     "every_stock_pct": 3.992
+    },
+    "2021": {
+     "trades": 38,
+     "rupees_mean": 4936.852,
+     "pct_mean": 53.377,
+     "every_stock_pct": 1.297
+    },
+    "2022": {
+     "trades": 23,
+     "rupees_mean": -1045.853,
+     "pct_mean": 4.707,
+     "every_stock_pct": -6.903
+    },
+    "2023": {
+     "trades": 65,
+     "rupees_mean": 3530.042,
+     "pct_mean": 46.287,
+     "every_stock_pct": 3.456
+    },
+    "2024": {
+     "trades": 14,
+     "rupees_mean": 4367.17,
+     "pct_mean": 17.912,
+     "every_stock_pct": -4.952
+    }
+   },
+   "verdict": {
+    "rupees_after_benchmark": true,
+    "beats_every_stock_t2": true,
+    "one_at_a_time": true,
+    "passes": true
+   }
+  },
+  "next open": {
+   "trades": 249,
+   "sessions": 212,
+   "names": 126,
+   "rupees_mean": 1763.629,
+   "rupees_median": -446.719,
+   "rupees_less_benchmark": 1583.629,
+   "pct_of_premium_mean": 16.72,
+   "pct_of_premium_median": -7.885,
+   "rupees_as_pct_of_money": 13.42,
+   "every_stock_same_days_pct": -1.045,
+   "difference_pct": 17.764,
+   "difference_t": 2.85,
+   "every_stock_same_days_rupees": -482.709,
+   "difference_rupees": 2246.337,
+   "one_at_a_time": {
+    "trades": 241,
+    "mean_less_benchmark": 1340.226,
+    "median_less_benchmark": -626.719
+   },
+   "years": {
+    "2018": {
+     "trades": 34,
+     "rupees_mean": 1600.838,
+     "pct_mean": 17.801,
+     "every_stock_pct": -1.473
+    },
+    "2019": {
+     "trades": 37,
+     "rupees_mean": 2637.046,
+     "pct_mean": 12.404,
+     "every_stock_pct": 3.308
+    },
+    "2020": {
+     "trades": 35,
+     "rupees_mean": 2415.015,
+     "pct_mean": 32.681,
+     "every_stock_pct": 0.287
+    },
+    "2021": {
+     "trades": 40,
+     "rupees_mean": 3135.63,
+     "pct_mean": 16.22,
+     "every_stock_pct": -2.104
+    },
+    "2022": {
+     "trades": 22,
+     "rupees_mean": -1934.014,
+     "pct_mean": 0.619,
+     "every_stock_pct": -9.311
+    },
+    "2023": {
+     "trades": 70,
+     "rupees_mean": 1468.627,
+     "pct_mean": 17.794,
+     "every_stock_pct": -0.524
+    },
+    "2024": {
+     "trades": 11,
+     "rupees_mean": 1539.821,
+     "pct_mean": 4.285,
+     "every_stock_pct": -1.531
+    }
+   },
+   "verdict": {
+    "rupees_after_benchmark": true,
+    "beats_every_stock_t2": true,
+    "one_at_a_time": true,
+    "passes": true
+   },
+   "note": "the development entry (facts at the full close, next open), labelled beside; never a verdict"
+  }
+ },
+ "what_a_result_cannot_say": [
+  "Premiums are modelled: an upper bound even after the Rs 180 benchmark",
+  "Survivorship: today's F&O list only",
+  "The rule was the nearest of 1,130,382 development tries; a pass on unread sessions tests it, it does not undo the search",
+  "No live rule follows from this read alone; any step after it is the owner's decision"
+ ]
+}

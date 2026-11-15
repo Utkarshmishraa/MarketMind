@@ -181,7 +181,7 @@ def test_one_symbol_prices_the_call_at_the_1515_open_on_that_sessions_iv(tmp_pat
     daily = [Bar(datetime(d.year, d.month, d.day, tzinfo=IST), 0.0, 74.5, -0.5, 74.25, 750.0) for d in days]
     seen = []
     ivs = [0.1 + k / 1000 for k in range(len(days))]
-    monkeypatch.setattr(o, "model_inputs", lambda *a: (ivs, [[date(2024, 6, 27)]] * len(days), [1.0] * len(days), None, lambda e: 1))
+    monkeypatch.setattr(o, "model_inputs", lambda *a: (ivs, [[date(2024, 6, 27)]] * len(days), [1.0] * len(days), None, lambda d, e: 1))
     monkeypatch.setattr(s, "call_of", lambda pricing, spot, out_spot, at_in, at_out, expiry, step, iv_in, iv_out, lot: seen.append((spot, out_spot, at_in, iv_in, iv_out)) or (1.0, 100.0, 1000.0, 0.5))
     target = tmp_path / "x.npz"
     signal_days = {days[25].isoformat()}
