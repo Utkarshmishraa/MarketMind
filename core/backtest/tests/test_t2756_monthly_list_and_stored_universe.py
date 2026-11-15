@@ -123,9 +123,9 @@ def test_the_committed_list_is_the_config_files_list_with_its_citations():
     spec = engine.modelled_settings(load_config())["fo_membership"]["monthly_list"]
     assert spec["until"] == "2026-10-13"
     fo_list = data.fo_monthly_list(spec)
-    # T-3524: every daily NSE F&O file from 1 Jan 2018, a list kept only on a day whose stocks changed
-    assert fo_list.days[0] == date(2018, 1, 1) and len(fo_list.days) == 94
-    assert fo_list.in_force(date(2017, 12, 29)) is None
+    # T-3524 / T-3562: every daily NSE F&O file from 1 Jun 2016, a list kept only on a day whose stocks changed
+    assert fo_list.days[0] == date(2016, 6, 1) and len(fo_list.days) == 108
+    assert fo_list.in_force(date(2016, 5, 31)) is None
     assert "RELIANCE" in fo_list.in_force(date(2026, 1, 15)) and "NIFTY" not in fo_list.in_force(date(2026, 1, 15))
     assert "LTM" in fo_list.in_force(date(2025, 10, 1)) and "LTIM" not in fo_list.in_force(date(2025, 10, 1))
     assert "ICICILIFE" in fo_list.in_force(date(2025, 10, 1))

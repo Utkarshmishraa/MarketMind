@@ -31,7 +31,8 @@ from backtest.tools.fo_bhavcopy import read_rows
 SYMBOL = re.compile(r"[A-Z0-9&-]{1,30}")
 DEFAULT_OUT = Path(__file__).resolve().parents[1] / "data" / "fo_list_monthly.json"
 RETRIEVED = "2026-11-06"
-SOURCE = {"title": "NSE F&O bhavcopy archive: legacy fo<DD><MON><YYYY>bhav.csv.zip (1 Jan 2018 - 5 Jul 2024) and UDiFF "
+RENAMES_RETRIEVED = "2026-11-15"   # T-3562
+SOURCE = {"title": "NSE F&O bhavcopy archive: legacy fo<DD><MON><YYYY>bhav.csv.zip (1 Jun 2016 - 5 Jul 2024; 2016-06 to 2017-12 fetched 15 Nov 2026, T-3562) and UDiFF "
                    "BhavCopy_NSE_FO_0_0_0_<YYYYMMDD>_F_0000.csv.zip (from 8 Jul 2024), as named by NSE; fetched into "
                    "local-data/bhavcopy-inbox/fo by backtest.tools.fo_bhavcopy (its fetch log: NSE had no file for 30 Mar 2021)",
           "url": "https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_YYYYMMDD_F_0000.csv.zip",
@@ -40,7 +41,7 @@ SOURCE = {"title": "NSE F&O bhavcopy archive: legacy fo<DD><MON><YYYY>bhav.csv.z
 METHOD = ("Symbols with an STF or STO row on the file's trade date, as NSE printed them. The list of date D is in force "
           "from D's open, until the next list: NSE issues the contract file before trading (NSE/FAOP/76899), so that "
           "day's stocks were known at its open; no price or volume of the file is kept or read.")
-LABEL = ("A list per NSE F&O bhavcopy file day whose stocks changed (daily files from 1 Jan 2018, T-3524), so a join or "
+LABEL = ("A list per NSE F&O bhavcopy file day whose stocks changed (daily files from 1 Jun 2016, T-3524 / T-3562), so a join or "
          "exit is dated to the file day; a day without a file uses the latest earlier list, and a month with no file is "
          "UNKNOWN in history.months. Every F&O stock is replayed on the lot NSE printed for each contract on or before "
          "the session (fo_lots.json, from 8 Jul 2024); before that a current member uses today's lot (labelled "
@@ -76,6 +77,65 @@ RENAMES = [
      "source": {"url": "https://archives.nseindia.com/content/circulars/CMPT77042.pdf",
                 "title": "NCL/CMPT/77042 (21 Oct 2026), citing NSE/FAOP/77013: ICICIPRULI carried forward as ICICILIFE w.e.f. 23 Oct 2026",
                 "retrieved": RETRIEVED}},
+    # T-3562 (owner go-ahead 15 Nov 2026): the 14 rename candidates of the history (a symbol gone, a new one the next file
+    # day), each read in NSE's own circular (an NSE F&O circular, else NSE Clearing's or NSE Listing's), retrieved
+    # RENAMES_RETRIEVED; "from" is the circular's effective date and "new" today's name
+    {"old": "IDFCBANK", "new": "IDFCFIRSTB", "from": "2019-01-16",
+     "source": {"url": "https://archives.nseindia.com/content/circulars/FAOP39951.pdf",
+                "title": "NSE/FAOP/39951 (15 Jan 2019, 09/2019): Change in Underlying Name & Symbol, IDFCBANK to IDFCFIRSTB w.e.f. 16 Jan 2019",
+                "retrieved": RENAMES_RETRIEVED}},
+    {"old": "KPIT", "new": "BSOFT", "from": "2019-02-26",
+     "source": {"url": "https://archives.nseindia.com/content/circulars/FAOP40284.pdf",
+                "title": "NSE/FAOP/40284 (21 Feb 2019, 27/2019): Change in Underlying Name & Symbol, KPIT to BSOFT (Birlasoft Limited) w.e.f. 26 Feb 2019",
+                "retrieved": RENAMES_RETRIEVED}},
+    {"old": "TATAGLOBAL", "new": "TATACONSUM", "from": "2020-02-27",
+     "source": {"url": "https://archives.nseindia.com/content/circulars/FAOP43627.pdf",
+                "title": "NSE/FAOP/43627 (24 Feb 2020, 13/2020): Change in Underlying Name & Symbol, TATAGLOBAL to TATACONSUM w.e.f. 27 Feb 2020",
+                "retrieved": RENAMES_RETRIEVED}},
+    {"old": "NIITTECH", "new": "COFORGE", "from": "2020-08-20",
+     "source": {"url": "https://archives.nseindia.com/content/circulars/FAOP45387.pdf",
+                "title": "NSE/FAOP/45387 (19 Aug 2020, 77/2020): Change in Underlying Name & Symbol, NIITTECH to COFORGE w.e.f. 20 Aug 2020",
+                "retrieved": RENAMES_RETRIEVED}},
+    {"old": "INFRATEL", "new": "INDUSTOWER", "from": "2020-12-18",
+     "source": {"url": "https://archives.nseindia.com/content/circulars/FAOP46649.pdf",
+                "title": "NSE/FAOP/46649 (15 Dec 2020, 110/2020): Change in Underlying Name & Symbol, INFRATEL to INDUSTOWER w.e.f. 18 Dec 2020",
+                "retrieved": RENAMES_RETRIEVED}},
+    {"old": "CADILAHC", "new": "ZYDUSLIFE", "from": "2022-03-07",
+     "source": {"url": "https://archives.nseindia.com/content/circulars/FAOP51488.pdf",
+                "title": "NSE/FAOP/51488 (3 Mar 2022, 20/2022): Change in Underlying Name & Symbol, CADILAHC to ZYDUSLIFE w.e.f. 7 Mar 2022",
+                "retrieved": RENAMES_RETRIEVED}},
+    {"old": "MOTHERSUMI", "new": "MOTHERSON", "from": "2022-06-09",
+     "source": {"url": "https://archives.nseindia.com/content/circulars/CMPT52563.pdf",
+                "title": "NCL/CMPT/52563 (8 Jun 2022), citing NSE/CML/52507 (3 Jun 2022): MOTHERSUMI to MOTHERSON, all contracts under the new symbol w.e.f. 9 Jun 2022",
+                "retrieved": RENAMES_RETRIEVED}},
+    {"old": "LTI", "new": "LTM", "from": "2022-12-05",
+     "source": {"url": "https://archives.nseindia.com/content/circulars/CMPT54678.pdf",
+                "title": "NCL/CMPT/54678 (2 Dec 2022), citing NSE F&O circular 150/2022 (download 54620): LTI futures and options carried forward as LTIM w.e.f. 5 Dec 2022 (LTIM became LTM on 27 Feb 2026, the LTIM row)",
+                "retrieved": RENAMES_RETRIEVED}},
+    {"old": "SRTRANSFIN", "new": "SHRIRAMFIN", "from": "2022-12-20",
+     "source": {"url": "https://archives.nseindia.com/content/circulars/FAOP54822.pdf",
+                "title": "NSE/FAOP/54822 (15 Dec 2022, 157/2022): Change in Underlying Name & Symbol, SRTRANSFIN to SHRIRAMFIN w.e.f. 20 Dec 2022",
+                "retrieved": RENAMES_RETRIEVED}},
+    {"old": "PVR", "new": "PVRINOX", "from": "2023-05-12",
+     "source": {"url": "https://archives.nseindia.com/content/circulars/FAOP56644.pdf",
+                "title": "NSE/FAOP/56644 (9 May 2023, 75/2023): Change in Underlying Name & Symbol, PVR to PVRINOX w.e.f. 12 May 2023",
+                "retrieved": RENAMES_RETRIEVED}},
+    {"old": "L&TFH", "new": "LTF", "from": "2024-04-23",
+     "source": {"url": "https://archives.nseindia.com/content/circulars/CMPT61678.pdf",
+                "title": "NCL/CMPT/61678 (22 Apr 2024), citing NSE/CML/61613 (16 Apr 2024): L&TFH to LTF, all contracts under the new symbol w.e.f. 23 Apr 2024",
+                "retrieved": RENAMES_RETRIEVED}},
+    {"old": "MCDOWELL-N", "new": "UNITDSPR", "from": "2024-06-07",
+     "source": {"url": "https://archives.nseindia.com/content/circulars/CML62353.pdf",
+                "title": "NSE/CML/62353 (6 Jun 2024, 0996/2024): Change in symbol of the Company, United Spirits Limited MCDOWELL-N to UNITDSPR w.e.f. 7 Jun 2024",
+                "retrieved": RENAMES_RETRIEVED}},
+    {"old": "GMRINFRA", "new": "GMRAIRPORT", "from": "2024-12-11",
+     "source": {"url": "https://archives.nseindia.com/content/circulars/FAOP65454.pdf",
+                "title": "NSE/FAOP/65454 (6 Dec 2024, 159/2024): Change in Underlying Name & Symbol, GMRINFRA to GMRAIRPORT w.e.f. 11 Dec 2024",
+                "retrieved": RENAMES_RETRIEVED}},
+    {"old": "ZOMATO", "new": "ETERNAL", "from": "2025-04-09",
+     "source": {"url": "https://archives.nseindia.com/content/circulars/CMPT67495.pdf",
+                "title": "NCL/CMPT/67495 (8 Apr 2025), citing NSE/CML/67420 (3 Apr 2025): ZOMATO to ETERNAL, all contracts under the new symbol w.e.f. 9 Apr 2025",
+                "retrieved": RENAMES_RETRIEVED}},
 ]
 
 

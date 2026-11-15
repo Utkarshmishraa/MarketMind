@@ -142,7 +142,7 @@ def test_a_circular_sets_a_bracketed_date_and_a_contradiction_is_listed_not_appl
 def test_the_shipped_list_carries_the_history_and_the_cited_exclusion():
     fo_list = data.fo_monthly_list({"file": "data/fo_list_monthly.json"})
     h = fo_list.history
-    assert h is not None and h.coverage[fo_history.BHAVCOPY]["first"] == "2018-01-01"   # T-3524: daily files from 2018
+    assert h is not None and h.coverage[fo_history.BHAVCOPY]["first"] == "2016-06-01"   # T-3562: daily files from June 2016
     cyient = next(r for r in h.rows if r["symbol"] == "CYIENT" and r["instrument"] == "FUTSTK")
     assert cyient["reason"]["out"] == "EXCLUDED" and cyient["last_tradable_expiry"] == "2025-12-30"
     assert "FAOP70954" in cyient["source"]["confirmed_by"][0]["url"]
