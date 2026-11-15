@@ -125,9 +125,20 @@ def evidence(ctx: PullbackContext) -> dict[str, Any]:
             "add_cap_lots": add_cap(ctx), "tested_record": ctx.tested_record}
 
 
-def text_context(ctx: PullbackContext) -> text.TextContext:
-    return text.TextContext(purpose="pullback_read", prompt=INSTRUCTIONS, evidence=evidence(ctx), format="json",
-                            max_tokens=400)
+def trimmed(known: dict[str, Any]) -> dict[str, Any]:
+    """T-3623 speed: the facts a line may cite, with every fact marked not available folded into one list of its names (the
+    model cannot cite one, so its reason text is only prompt length). The checks still read the whole evidence."""
+    missing = sorted(k for k, v in known.items() if not _available(v))
+    return {**{k: v for k, v in known.items() if _available(v)}, **({"not_held": missing} if missing else {})}
+
+
+def text_context(ctx: PullbackContext, spec: dict[str, Any] | None = None) -> text.TextContext:
+    """The prompt of one read. ``spec``: a prompt version (pullback_prompts.VERSIONS); None = the first version's form."""
+    spec = spec or {"instructions": INSTRUCTIONS, "trim_facts": False, "max_tokens": 400}
+    known = evidence(ctx)
+    return text.TextContext(purpose="pullback_read", prompt=spec["instructions"],
+                            evidence=trimmed(known) if spec.get("trim_facts") else known, format="json",
+                            max_tokens=int(spec["max_tokens"]))
 
 
 def _available(fact: Any) -> bool:

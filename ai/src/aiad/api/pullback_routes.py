@@ -11,7 +11,7 @@ from typing import Any
 from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from aiad.intelligence import pullback, pullback_model, pullback_store as store
+from aiad.intelligence import pullback, pullback_eval, pullback_model, pullback_prompts, pullback_store as store
 from aiad.intelligence.contracts import IntelligenceRequest, IntelligenceResult
 from aiad.intelligence.safety import ContextRejected, check_context
 
@@ -43,6 +43,14 @@ class OutcomesRequest(BaseModel):
     outcomes: list[Outcome] = Field(max_length=1000)
 
 
+class EvalRequest(BaseModel):
+    """T-3623: the nightly test-set run. The caller (core jobs.pullback_prompt_eval) asked shared.session first and states it."""
+    model_config = ConfigDict(extra="forbid")
+    off_market: bool
+    split: str = Field(default="test", pattern="^(test|lora_holdout)$")
+    limit: int | None = Field(default=None, ge=1, le=500)
+
+
 def _now() -> datetime:
     return datetime.now(UTC)
 
@@ -62,8 +70,9 @@ def _view(row: dict[str, Any], rec: dict[str, Any]) -> dict[str, Any]:
 
 
 def register(app: FastAPI, *, client_guard: Callable[..., str], require_capability: Callable[[str, str], None],
-             open_db: Callable[[], Any], submit_job: Callable[..., str]) -> None:
-    """Mount the routes. ``submit_job`` is the app's one job path; ``on_result`` stores the run when it ends."""
+             open_db: Callable[[], Any], submit_job: Callable[..., str], eval_runner: Callable[..., Any] | None = None) -> None:
+    """Mount the routes. ``submit_job`` is the app's one job path; ``on_result`` stores the run when it ends. ``eval_runner``:
+    the read path the test-set run uses (run_intelligence when None)."""
 
     @app.post("/v1/pullback/reads", status_code=202)
     def create_read(body: ReadRequest, request: Request, client: str = Depends(client_guard)) -> dict:
@@ -154,3 +163,30 @@ def register(app: FastAPI, *, client_guard: Callable[..., str], require_capabili
         finally:
             conn.close()
         return {"saved": saved}
+
+    @app.post("/v1/pullback/eval")
+    def run_eval(body: EvalRequest, client: str = Depends(client_guard)) -> dict:
+        """Score every prompt version on the fixed test set and promote one only when it beats the version in use. Off-market
+        only: refused unless the caller states it, since it runs the local model the live reads use."""
+        require_capability(client, "market/pullback_read")
+        if not body.off_market:
+            raise HTTPException(status_code=409, detail="the test-set run is off-market only")
+        if eval_runner is None:
+            from aiad.intelligence.runner import run_intelligence as runner
+        else:
+            runner = eval_runner
+        conn = open_db()
+        try:
+            out = pullback_eval.nightly(conn, run=runner, now=_now(), split=body.split, limit=body.limit)
+        finally:
+            conn.close()
+        return {"label": "AI", **out}
+
+    @app.get("/v1/pullback/prompts")
+    def prompt_versions(client: str = Depends(client_guard)) -> dict:
+        require_capability(client, "market/pullback_read")
+        conn = open_db()
+        try:
+            return {"in_use": pullback_prompts.current(conn), "versions": pullback_prompts.latest(conn)}
+        finally:
+            conn.close()

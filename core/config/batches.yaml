@@ -1026,6 +1026,22 @@ jobs:
     kite_heavy: true
     require_output: false                    # a day with no read is a normal result
 
+  - name: pullback_prompt_eval
+    # T-3623 (owner 15 Nov 2026): score the pullback read's prompt versions on ai/'s fixed test set (development-span touches,
+    # known outcomes): accuracy against saying 'fails' every time, Brier, hallucinations, p50/p90. A version replaces the one
+    # in use only when it beats it. Asks shared.session first and refuses in the change-freeze window. GPU only (local model),
+    # no Kite, no market data; AI off exits 0 and the next night runs it. Never an order.
+    module: jobs.pullback_prompt_eval
+    depends_on: []
+    args: []
+    schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 3300
+    max_retries: 0
+    kite_heavy: false
+    require_output: false
+
   - name: research_loop
     # T-2733 (owner 2 Nov: the system backtests, tunes and reports by itself; the owner only approves): ideas/research_loop.py
     # in three steps, in order: (1) the T-1154 bounded search (backtest.tools.param_search) on DEVELOPMENT folds of each

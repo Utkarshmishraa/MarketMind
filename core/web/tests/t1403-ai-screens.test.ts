@@ -21,6 +21,19 @@ describe('System › AI', () => {
     expect(byId(systemAiCards(on)).pullback).toBeTruthy();
   });
 
+  // T-3623. Old code: no prompt version or test-set score on the AI page. Each version's latest test-set run, the one in use
+  // first; a version worse than saying 'fails' every time is flagged.
+  it('the prompt versions: test-set calls against fails every time, Brier, hallucinations and p50/p90', () => {
+    const prompts = [{version: 'v1', in_use: true, called: 70, right: 40, fails_right: 52, brier: 0.24, brier_base_rate: 0.2,
+      hallucination_rate: 0.05, p50_seconds: 4.1, p90_seconds: 6.2, no_worse_than_base_rate: false, why: 'the version in use'},
+    {version: 'v2', in_use: false, called: 0, why: 'it made no HOLDING or FAILING call'}];
+    const rows = pullbackCard({...on, pullback: {prompts}} as never).rows!;
+    expect(rows[3]).toMatchObject({label: 'Prompt v1 (in use)', value: 'test set: right 40 of 70 · "fails" every time 52 of 70', tone: 'act'});
+    expect(rows[3].sentence).toBe('Brier 0.240 against 0.200 for the base rate · hallucinations 5.0 % · p50 4.1 s, p90 6.2 s · the version in use');
+    expect(rows[4]).toMatchObject({label: 'Prompt v2', value: 'test set: no call made'});
+    expect(pullbackCard({...on} as never).rows!).toHaveLength(3);
+  });
+
   // T-3040 (live 6 Nov: Answer time 0.0 s and Errors 85% with no word why). Old code: "0.0" s; the count alone.
   it('a zero time says no answers measured; the error share names its main cause', () => {
     const failing = {...on, latency: {window_hours: 24, sample_size: 1766, p50_seconds: 0, p95_seconds: 0},
