@@ -21,6 +21,7 @@ from shared.contracts.option_contract import Contract
 from shared.contracts.ideas_params import load_params
 from shared.contracts.bar import Bar
 from ideas.ideas.store import IdeaStore
+from ideas.tests.lane_baseline import baseline_only
 
 
 def _four_checks(params: dict) -> dict:
@@ -59,7 +60,7 @@ def test_the_muhurat_session_alerts_on_its_own_candles(store):
     async def signals(_at):
         return []
     at = OPENED + timedelta(minutes=5, seconds=2)
-    deps = LaneDeps(params=_four_checks(load_params()), tokens={}, contracts={"NIFTY": NIFTY}, index_tokens={"NIFTY": 256265},
+    deps = LaneDeps(params=baseline_only(_four_checks(load_params())), tokens={}, contracts={"NIFTY": NIFTY}, index_tokens={"NIFTY": 256265},
                     bars=bars, quote_reader=quotes, watchlist=lambda day: None,
                     prev_levels=lambda day, roots: {"NIFTY": (25100.0, 24900.0)}, signals=signals,
                     clock=lambda: at + timedelta(seconds=3), monotonic=lambda: next(ticks) * 0.01,

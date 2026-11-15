@@ -67,13 +67,15 @@ def test_the_lines_judge_with_the_live_registry_entries():
     assert bls.version_of({}) == bls.version_of({}), "a stable version of the live entries and rule code"
 
 
-def test_the_live_veto_is_unchanged():
+def test_the_owner_lifted_the_downtrend_veto_and_switched_the_put_scenarios_on():
+    """Owner 16 Nov 2026 ("No such restriction from now on for settings"): the router's downtrend has its rule, the
+    baseline maps it to D, and S1 / S3 are on (was: downtrend off, vetoed, both off)."""
     from shared.contracts.ideas_params import load_params
     params = load_params()["option_lane"]
-    assert params["qualification"]["by_regime"]["downtrend"] in ("off", False)
-    assert params["scenarios"]["baseline"]["mapping"]["downtrend"] == "veto"
+    assert params["qualification"]["by_regime"]["downtrend"] not in ("off", False)
+    assert params["scenarios"]["baseline"]["mapping"]["downtrend"] == "D"
     entries = params["scenarios"]["entries"]
-    assert entries["S1"]["enabled"] is False and entries["S3"]["enabled"] is False
+    assert entries["S1"]["enabled"] is True and entries["S3"]["enabled"] is True
 
 
 # ------------------------------------------------------------------------------------------------- the setups

@@ -34,9 +34,10 @@ def _switched(**flags) -> dict:
 
 def test_the_live_config_has_every_new_scenario_off_and_each_switch_is_a_config_flag():
     book = registry.load(load_params())
-    assert all(book.scenarios[sid].enabled is False for sid in NEW)
+    owner_on = ("S1", "S2A", "S3")   # owner 16 Nov 2026: the put scenarios switched on
+    assert all(book.scenarios[sid].enabled is (sid in owner_on) for sid in NEW)
     for sid in NEW:
-        on = registry.load(_switched(**{sid: True}))
+        on = registry.load(_switched(**{**{s: False for s in owner_on}, sid: True}))
         assert on.scenarios[sid].enabled is True
         if on.scenarios[sid].engine == registry.RULE:
             assert [s.scenario_id for s in on.rules()] == [sid]          # the flag alone makes it run
@@ -46,8 +47,8 @@ def test_the_live_config_has_every_new_scenario_off_and_each_switch_is_a_config_
         assert on.baseline == book.baseline and on.baseline["matches"]
     every = registry.load(_switched(**{sid: True for sid in NEW}))
     assert {s.scenario_id for s in every.rules()} == {sid for sid in NEW if sid != "T1"}
-    again = registry.load(_switched(**{sid: False for sid in NEW}))
-    assert again.rules() == [] and again.scenarios == book.scenarios
+    again = registry.load(_switched(**{sid: (sid in owner_on) for sid in NEW}))
+    assert [s.scenario_id for s in again.rules()] == ["S1", "S3", "S2A"] and again.scenarios == book.scenarios
 
 
 @pytest.mark.parametrize("sid", ("B1", "R", *NEW))

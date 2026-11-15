@@ -2,8 +2,8 @@
 
 * The evening watchlist for the session (ideas/tomorrow_watchlist_read: the picks and their levels): a CE above the
   previous day's high, a PE below its low, on the sides the pick names.
-* The index roots of ``option_lane.index_roots`` (NIFTY, BANKNIFTY), both sides, on the previous session's high and low
-  (a pick of the list on the same root and side keeps the list's level).
+* The index roots of ``option_lane.index_roots`` (every index with listed options), both sides, on the previous session's
+  high and low (a pick of the list on the same root and side keeps the list's level).
 * The live My strategies (my_strategies.load().live()): their candles are judged by my_strategies.scan in fire.py.
 
 A row carries its grade as a label only (the pick's research stage, the strategy's grade): nothing here filters on it.

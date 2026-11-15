@@ -148,12 +148,15 @@ async def run(at: datetime, deps, day: date, win, cfg: dict, xcfg: dict, book, b
         ok, _why, policy = book.allowed(s, env.state)
         if ok:
             runnable.append((s, policy))
-    roots = sorted({r for s, _ in runnable for r in s.settings["instruments"]})
+    # owner 16 Nov 2026 (every index root): a root the lane has no instrument for today (no token: an index without a
+    # listed chain) is not watched, as the baseline's index rows; one with a token whose bars fail still refuses
+    known = set(deps.index_tokens) | set(deps.tokens)
+    roots = sorted({r for s, _ in runnable for r in s.settings["instruments"] if r in known})
     seen = await views(deps, roots, day, at, win, qcfg) if roots else {}
     setups: list[tuple] = []
     limit = cfg["max_retry_closes"]
     for s, policy in runnable:
-        for root in s.settings["instruments"]:
+        for root in (r for r in s.settings["instruments"] if r in known):
             view = seen.get(root)
             for side in s.settings["sides"]:
                 if not isinstance(view, View):
