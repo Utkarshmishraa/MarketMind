@@ -22,6 +22,8 @@ export const indexEntry = name => {
   const root = indexRoot(name);
   return root ? INDEX_LIST.find(i => i.symbol === root) || null : null;
 };
+/** The derivative exchange of an index's options and futures: BFO for a BSE index (SENSEX, BANKEX), NFO otherwise. */
+export const optionExchange = i => (i?.exchange === 'BSE' ? 'BFO' : 'NFO');
 /** Kite's quote name of an index ('NSE:NIFTY 50', 'BSE:SENSEX'). */
 export const kiteQuoteName = i => `${i.exchange}:${i.spot}`;
 

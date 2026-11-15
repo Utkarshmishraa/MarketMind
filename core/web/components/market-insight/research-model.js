@@ -5,7 +5,7 @@
 // is the News page's: here they are links ("Open in Charts ›", "News on <symbol> ›"), never a second copy.
 // Pure: no fetch, no React. Every figure comes from a read the app already makes:
 // - the symbol list: Charts' stock list (DATASETS.stockList, the instrument list already loaded; no Kite call
-//   per keystroke) and the four NSE option indices (components/chart/model INDICES);
+//   per keystroke) and the option indices (components/chart/model INDICES);
 // - past ideas: the Orchestrator's ideas list (newest first), with each idea's own status and realised legs.
 // Decision support only: nothing here approves, sizes or orders anything.
 import {INDICES, isIndexSymbol} from '@/components/chart/quick-contract';
@@ -18,6 +18,7 @@ import {orderedSections} from '@/lib/urgency';
 import {RELAY} from './lib/api';
 import {ideasBaseUrl} from '@/lib/backend-transport';
 import {indexEntry} from './lib/index-list';
+import {indexEntry as oneIndex, optionExchange} from '@/lib/indices.js';
 
 export const RESEARCH_PAGE = 'research';
 export const DEFAULT_SYMBOL = 'NIFTY';
@@ -39,7 +40,12 @@ export function researchSymbol(raw, indices = null) {
   const listed = indexEntry(indices, symbol);
   const index = INDICES.find(i => i.symbol === symbol);
   const kind = listed || isIndexSymbol(symbol) ? 'index' : 'stock';
-  return {symbol, kind, label: index?.label || listed?.label || symbol, exchange: listed?.exchange || 'NSE',
+  // T-3661: an index's exchange comes from the one index list (lib/indices.js): SENSEX / BANKEX are BSE with options on
+  // BFO, never the NSE default a stock gets
+  const known = kind === 'index' ? oneIndex(symbol) : null;
+  const exchange = listed?.exchange || known?.exchange || 'NSE';
+  return {symbol, kind, label: index?.label || listed?.label || symbol, exchange,
+    optionExchange: kind === 'index' ? optionExchange({exchange}) : null,
     recorded: kind === 'index' ? (listed ? listed.recorded : true) : false};
 }
 
