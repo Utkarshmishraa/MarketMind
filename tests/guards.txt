@@ -83,3 +83,5 @@ core/ideas/tests/test_t3385_one_tariff_formula.py   # T-3385: no futures / equit
 # 14 Nov 2026: the backtest fingerprint lists match the gate closure (a file reached by the backtest but not hashed means a stale cache); read by source, so the import-based impact selection can miss them
 core/backtest/tests/test_t1358_fingerprint.py
 core/backtest/tests/test_t3481_family_fingerprint.py
+# 16 Nov 2026: every ai data file is declared as package data (the installed image missed exposure_relations.json)
+ai/tests/test_package_data_files.py
