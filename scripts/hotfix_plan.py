@@ -681,6 +681,13 @@ def impact(changed: list[str], read, listdir, diff: str = "", guards: tuple[str,
             reached = _reach(f, rev)
             hits |= {t for t in reached if t in tests}
         hits |= {t for t in tests if _mentions(texts.get(t, ""), f)}
+        if not f.endswith(".py"):
+            # T-3452: a data file (core/config/kite_limits.yaml) is read by the source modules that name it; the tests
+            # that import such a reader directly (test_t413 imports kite_limiter) run too, not only the tests naming
+            # the file. One hop only: a reader like shared.contracts is imported almost everywhere (1,386 files)
+            for reader in (s for s, txt in texts.items() if s.startswith(("core/", "ai/")) and s not in tests
+                           and not _is_test(s) and _mentions(txt, f)):
+                hits |= {t for t in rev.get(reader, ()) if t in tests}
         if f.endswith(".ps1"):
             ps |= {t for t in ps_tests if _mentions(read(t), f)}
         if f.startswith(DESK_LOGIC):

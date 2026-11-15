@@ -9,6 +9,10 @@ The rule (one rule for new legs and for past legs; segment-generic: option buy o
   * the leg's first fill (``opened_at``, else ``first_seen``) is at or after the shown time and at most the window
     (``config/tracker.yaml`` ``tracker.idea_match_window_minutes``, UNCALIBRATED) after it;
   * several such ideas: the closest earlier one (the latest shown time; equal times: the smallest idea id);
+  * T-3460: no idea on the leg's own contract: an option idea of the same series on a nearby strike
+    (shared.contracts.nearby_strike: same underlying, type and expiry, at most ``tracker.nearby_strike_max_steps``
+    steps away), same side and window, basis NEARBY_STRIKE with its label ("from the RADICO 4650 CE idea, other
+    strike (4750)"), never the idea's entry price; the exact contract always wins over a nearby one;
   * none: OWN_CALL. Never a guess: a leg with no entry time is OWN_CALL too.
 The owner's own link on the trade (``personal_idea_link_events``, latest action) wins over the rule: LINK to an idea
 that is in the ideas read = IDEA (basis USER_LINK); UNLINK = OWN_CALL (basis USER_UNLINK). Next (T-2928, live 5 Nov:
@@ -33,12 +37,14 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
+from shared.contracts import nearby_strike
 from shared.contracts.session_date import IST   # the one IST
 
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "tracker.yaml"
 WINDOW_KEY = "idea_match_window_minutes"
 ALERT_EVENTS = frozenset({"IDEA", "NEW_IDEA", "ACTIVATED"})
 IDEA, OWN_CALL = "IDEA", "OWN_CALL"
+NEARBY = nearby_strike.NEARBY   # T-3460: the basis of a match on a nearby strike of the idea's option
 LINKED_STATES = frozenset({"ENTERED", "CLOSED"})   # an ideas-service link that holds (or held) this leg
 RULE = "same contract and side, first fill within the window after the idea was shown; closest earlier idea"
 PAGE = 500                 # the ideas list's largest page (GET /api/ideas/list limit le=500)
@@ -103,7 +109,7 @@ def _idea_match(idea: dict, entered: datetime | None) -> dict:
     shown = shown_at(idea)
     return {"state": IDEA, "idea_id": str(idea["idea_id"]), "idea_type": idea.get("family") or None,
             "shown_at": shown.isoformat() if shown else None, "entry_at": entered.isoformat() if entered else None,
-            "idea_entry": idea_entry(idea)}
+            "idea_entry": idea_entry(idea), "nearby_label": None}
 
 
 def linked_idea(leg: dict, ideas: Iterable[dict]) -> dict | None:
@@ -118,31 +124,39 @@ def linked_idea(leg: dict, ideas: Iterable[dict]) -> dict | None:
     return None
 
 
-def match_leg(leg: dict, ideas: Iterable[dict], window_minutes: float) -> dict:
+def match_leg(leg: dict, ideas: Iterable[dict], window_minutes: float, nearby_rule: dict | None = None) -> dict:
     """The rule (module docstring) for one leg. {"state": IDEA | OWN_CALL, "idea_id", "idea_type", "shown_at",
-    "entry_at"}. Pure."""
+    "entry_at", "idea_entry", "nearby_label"}. T-3460: with ``nearby_rule`` (shared.contracts.nearby_strike.load_rule)
+    an option leg with no idea on its own contract matches an idea on a nearby strike of the same series (same side and
+    window), with ``nearby_label`` set and no ``idea_entry`` (another strike's premium is never compared). Pure."""
     entered = entry_at(leg)
     out = {"state": OWN_CALL, "idea_id": None, "idea_type": None, "shown_at": None,
-           "entry_at": entered.isoformat() if entered else None, "idea_entry": None}
+           "entry_at": entered.isoformat() if entered else None, "idea_entry": None, "nearby_label": None}
     symbol, exchange, side = _up(leg.get("tradingsymbol")), _up(leg.get("exchange")), _up(leg.get("side"))
     if entered is None or not symbol or not side:
         return out
     window = timedelta(minutes=float(window_minutes))
-    best: tuple[datetime, str, dict] | None = None
+    best: tuple[tuple, str, dict, dict | None] | None = None
     for idea in ideas:
         idea_id = str(idea.get("idea_id") or "")
         shown = shown_at(idea)
         key, idea_exchange = idea_contract(idea)
-        if (not idea_id or shown is None or key != symbol or _up(idea.get("side")) != side   # an idea with no stated side never matches (no guess)
+        if (not idea_id or shown is None or _up(idea.get("side")) != side   # an idea with no stated side never matches (no guess)
                 or (exchange and idea_exchange and exchange != idea_exchange)
                 or not shown <= entered <= shown + window):
             continue
-        # the closest earlier idea: the latest shown time; equal times: the smallest id (stable)
-        if best is None or shown > best[0] or (shown == best[0] and idea_id < best[1]):
-            best = (shown, idea_id, idea)
+        near = None if key == symbol else nearby_strike.nearby(key, symbol, nearby_rule)
+        if key != symbol and near is None:
+            continue
+        # the exact contract first; then the closest earlier idea (the latest shown time), the fewest strike steps, the
+        # smallest id (stable)
+        rank = (near is None, shown, -(near or {}).get("steps", 0))
+        if best is None or rank > best[0] or (rank == best[0] and idea_id < best[1]):
+            best = (rank, idea_id, idea, near)
     if best is not None:
-        out.update(state=IDEA, idea_id=best[1], idea_type=best[2].get("family") or None, shown_at=best[0].isoformat(),
-                   idea_entry=idea_entry(best[2]))
+        rank, idea_id, idea, near = best
+        out.update(state=IDEA, idea_id=idea_id, idea_type=idea.get("family") or None, shown_at=rank[1].isoformat(),
+                   idea_entry=None if near else idea_entry(idea), nearby_label=(near or {}).get("label"))
     return out
 
 
@@ -156,7 +170,7 @@ def days_for(leg: dict, window_minutes: float) -> list[str]:
     return [(first + timedelta(days=n)).isoformat() for n in range((last - first).days + 1)]
 
 
-# ── storage (the Tracker database, through TradeRepository.connect: WAL + busy_timeout) ───────────────────────────────
+# â”€â”€ storage (the Tracker database, through TradeRepository.connect: WAL + busy_timeout) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 def unmatched(conn) -> list[dict]:
     """Every leg (open or closed) with no recorded match, and (T-2928) every CLOSED leg the rule called OWN_CALL before
@@ -177,13 +191,14 @@ def unmatched(conn) -> list[dict]:
     return legs
 
 
-def decide(leg: dict, ideas: list[dict], window_minutes: float) -> tuple[dict, str]:
-    """(match, basis): the owner's link first (module docstring), else the rule."""
+def decide(leg: dict, ideas: list[dict], window_minutes: float, nearby_rule: dict | None = None) -> tuple[dict, str]:
+    """(match, basis): the owner's link first (module docstring), else the rule (basis RULE, or NEARBY_STRIKE for a
+    nearby-strike match, T-3460)."""
     link = leg.get("_user_link") or {}
     if link.get("action") == "UNLINK":
         entered = entry_at(leg)
         return ({"state": OWN_CALL, "idea_id": None, "idea_type": None, "shown_at": None,
-                 "entry_at": entered.isoformat() if entered else None, "idea_entry": None}, "USER_UNLINK")
+                 "entry_at": entered.isoformat() if entered else None, "idea_entry": None, "nearby_label": None}, "USER_UNLINK")
     if link.get("action") == "LINK":
         idea = next((i for i in ideas if str(i.get("idea_id") or "") == str(link.get("idea_id"))), None)
         if idea is not None:
@@ -191,7 +206,8 @@ def decide(leg: dict, ideas: list[dict], window_minutes: float) -> tuple[dict, s
     idea = linked_idea(leg, ideas)   # T-2928: the ideas service's own link of this leg (kept after the idea ended)
     if idea is not None:
         return _idea_match(idea, entry_at(leg)), "IDEA_LINK"
-    return match_leg(leg, ideas, window_minutes), "RULE"
+    found = match_leg(leg, ideas, window_minutes, nearby_rule)
+    return found, NEARBY if found.get("nearby_label") else "RULE"
 
 
 def record(conn, position_id: str, match: dict, basis: str, window_minutes: float, now: datetime,
@@ -200,9 +216,11 @@ def record(conn, position_id: str, match: dict, basis: str, window_minutes: floa
     replaces the earlier OWN_CALL row, stamped now, so the leg is never re-checked again. True when a match is new."""
     cursor = conn.execute(
         f"INSERT OR {'REPLACE' if recheck else 'IGNORE'} INTO personal_idea_match (position_id, state, idea_id,"
-        " idea_type, shown_at, entry_at, basis, window_minutes, matched_at, idea_entry) VALUES (?,?,?,?,?,?,?,?,?,?)",
+        " idea_type, shown_at, entry_at, basis, window_minutes, matched_at, idea_entry, nearby_label)"
+        " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
         (position_id, match["state"], match["idea_id"], match["idea_type"], match["shown_at"], match["entry_at"],
-         basis, float(window_minutes), now.astimezone(timezone.utc).isoformat(), match.get("idea_entry")))
+         basis, float(window_minutes), now.astimezone(timezone.utc).isoformat(), match.get("idea_entry"),
+         match.get("nearby_label")))
     return cursor.rowcount == 1 and (not recheck or match["state"] == IDEA)
 
 
@@ -212,21 +230,21 @@ def forget(conn, position_id: str) -> None:
 
 
 def matches_for(conn, position_ids: Iterable[str]) -> dict[str, dict]:
-    """{position_id: {"state", "idea_id", "idea_type", "basis", "idea_entry"}} of the recorded matches among these
-    legs."""
+    """{position_id: {"state", "idea_id", "idea_type", "basis", "idea_entry", "nearby_label"}} of the recorded matches
+    among these legs."""
     ids = sorted({str(i) for i in position_ids if i})
     out: dict[str, dict] = {}
     for start in range(0, len(ids), 500):
         chunk = ids[start:start + 500]
-        for row in conn.execute("SELECT position_id, state, idea_id, idea_type, basis, idea_entry FROM "
+        for row in conn.execute("SELECT position_id, state, idea_id, idea_type, basis, idea_entry, nearby_label FROM "
                                 f"personal_idea_match WHERE position_id IN ({','.join('?' * len(chunk))})", chunk):
             out[row["position_id"]] = {"state": row["state"], "idea_id": row["idea_id"],
                                        "idea_type": row["idea_type"], "basis": row["basis"],
-                                       "idea_entry": row["idea_entry"]}
+                                       "idea_entry": row["idea_entry"], "nearby_label": row["nearby_label"]}
     return out
 
 
-# ── the ideas read (the ideas service's Desk list; read only) ─────────────────────────────────────────────────────────
+# â”€â”€ the ideas read (the ideas service's Desk list; read only) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 async def shown_ideas(client, base: str, day: str, headers: dict | None = None) -> list[dict]:
     """Every live idea of one IST session (all pages), alerted or not (T-2909: the Desk shows every idea, T-2877).

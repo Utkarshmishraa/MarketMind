@@ -670,6 +670,7 @@ def trade_matches(rows: list[dict], found: dict, session: date, trades: list[dic
     if trades is None:
         return out or None
     from ideas.ideas import personal_match
+    from shared.contracts import nearby_strike
     linked = {m["position_id"] for m in out.values()}
     positions = [{"id": t.get("id"), "tradingsymbol": t.get("tradingsymbol"), "side": t.get("side"),
                   "opened_at": t.get("entry_at"), "entry_price": t.get("entry_price")} for t in trades
@@ -688,8 +689,10 @@ def trade_matches(rows: list[dict], found: dict, session: date, trades: list[dic
                       "events": [e for e in events if e["type"] in personal_match.ALERT_EVENTS
                                  and found["notify"].get(e["event_id"])]})
     by_id = {str(p["id"]): p for p in positions}
-    for idea_id, result in personal_match.match(shown, positions, session).items():
-        if result["state"] == "MATCHED":
+    for idea_id, result in personal_match.match(shown, positions, session, nearby_strike.load_rule()).items():
+        if result["state"] == "MATCHED" and result.get("nearby_label"):   # T-3460: another strike's premium
+            result = {**result, "entry_price": None}
+        elif result["state"] == "MATCHED":
             result = {**result, "entry_price": (by_id.get(str(result["position_id"])) or {}).get("entry_price")}
         out[idea_id] = result
     return out

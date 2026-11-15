@@ -128,4 +128,10 @@ MIGRATIONS = (
     # quantity, entry price and underlying (three new columns, NULL for personal legs), and the events table is rebuilt
     # with its rows to allow DISSOLVED (the owner ungroups a strategy; SQLite cannot widen a CHECK in place).
     Migration(15, "stated legs and dissolved strategies (T-3527)", sql=STRATEGY_SCHEMA_V15),
+    # T-3460 (13 Nov 2026: RADICO 4750 CE bought for the RADICO 4650 CE idea): a leg matched to an idea on a nearby strike
+    # (basis NEARBY_STRIKE, shared.contracts.nearby_strike) keeps its plain label ("from the RADICO 4650 CE idea, other
+    # strike (4750)"). A new nullable column, no data rewrite: rows before it are exact or own-call matches.
+    Migration(16, "the nearby-strike label of a leg's idea match (T-3460)", sql=(
+        "ALTER TABLE personal_idea_match ADD COLUMN nearby_label TEXT",
+    )),
 )
