@@ -13,7 +13,8 @@ from datetime import date, datetime, timedelta
 import shared.session
 from shared.contracts.kite_names import index_root
 from ideas import stage_timing
-from ideas.ideas import equity_tenure, liquidity, risk_gate
+from ideas.ideas import equity_tenure, liquidity
+from shared.contracts import risk_rules
 from ideas.ideas.bar_reads import PASS_LANE, five_minute_start
 from ideas.ideas.entries import IDEA_ENTRY_EVENTS, label_late_entries, log_late_entries, max_entry_age_s
 from ideas.ideas.evidence import compute_outcome, entry_event
@@ -159,7 +160,7 @@ class IdeaCommit:
             # T-2642 (mandate Part 4.1-4.2): every new entry carries its confirmation block (one vote per independent
             # indicator group); a trend that contradicts it keeps it Watch only (desk_action), the rest is information
             await asyncio.to_thread(self._stamp_confirmation, fresh, known, detected, params)
-            chase_limit = (risk_gate.load_config()[0].get("entry") or {}).get("max_premium_chase_percent")
+            chase_limit = (risk_rules.load_config()[0].get("entry") or {}).get("max_premium_chase_percent")
             self.last_late = label_late_entries(fresh, known, detected, self.tuning.latency_target_s,
                                                 max_entry_age_s(params), self._live_price,
                                                 chase_limit if isinstance(chase_limit, (int, float)) else None)
@@ -282,7 +283,7 @@ class IdeaCommit:
             vix = vix_context.vix_context(self.store.daily_bars(vix_context.DAILY_KEY), detected)
         except Exception as exc:  # noqa: BLE001 - VIX is one reading of the volatility group: no data, never a stop
             vix = {"state": "UNAVAILABLE", "reason": f"India VIX not read ({type(exc).__name__})"}
-        limits = (risk_gate.load_config()[0].get("option_quality") or {}) if cfg is not None else {}
+        limits = (risk_rules.load_config()[0].get("option_quality") or {}) if cfg is not None else {}
         rate = (params.get("options") or {}).get("risk_free_rate")
         try:
             age_limit = quote_max_age_seconds()

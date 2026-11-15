@@ -37,7 +37,7 @@ CLOSURE_ROOTS = ("backtest.core.cli", "backtest.core.engine", "backtest.core.sta
 NOT_RESULT_INPUTS = (   # reached by an import, but no cell or certification depends on them (never traversed)
     "backtest/core/live_verdict.py",   # the live verdict file (T-3591); certify uses its evaluate for the
                                              # report-only track record. The threshold rules are backtest/core/gate_rules.py
-    "ideas/ideas/risk_gate.py",       # certify reads risk.yaml through it; the backtest_gate block is hashed
+    "shared/contracts/risk_rules.py",  # certify reads risk.yaml through it (T-3023); the backtest_gate block is hashed
     "backtest/core/lookup.py",         # the advisory stats lookup of `cli show`
     "backtest/kite_session.py",            # the Kite-session exit code of the fetch step
     "shared/contracts/kite_session.py",      # T-1739: the fetch step's Kite-login answer check
@@ -68,6 +68,7 @@ IMPLEMENTATION_FILES = (
     "ideas/ideas/options.py", "shared/contracts/ideas_params.py",
     "ideas/ideas/series.py", "ideas/ideas/simulate.py",
     "shared/contracts/bar.py", "shared/contracts/option_contract.py",   # T-3022: the Bar and Contract types (moved from ideas)
+    "shared/contracts/daily_context.py",   # T-3023: the DailyContext type (moved from ideas/ideas/equity.py)
     "shared/contracts/numeric.py", "ideas/reward_risk.py",   # T-1522: the backtest now calls the one parser / R:R helper
     "shared/contracts/money.py",   # T-2823: the one money formatter the loss filters / messages text through
     "backtest/core/__init__.py", "backtest/core/certify.py", "backtest/core/cli.py",

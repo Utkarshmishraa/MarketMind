@@ -1036,8 +1036,8 @@ def _notice_events() -> frozenset:
     if _NOTICES["events"] is not None and clk.monotonic() - _NOTICES["at"] < QUALITY_TTL_SECONDS:
         return _NOTICES["events"]
     try:
-        from ideas.ideas import risk_gate
-        raw = ((risk_gate.load_config()[0] or {}).get("idea_gate") or {}).get("not_approvable_events")
+        from shared.contracts import risk_rules
+        raw = ((risk_rules.load_config()[0] or {}).get("idea_gate") or {}).get("not_approvable_events")
         events = frozenset(str(e).upper() for e in raw) if isinstance(raw, list) else NOTICE_DEFAULT
     except Exception:  # noqa: BLE001 - the approve route refuses these anyway; only the lane they are listed in depends on it
         _log.warning("notice_events_unreadable", exc_info=True)
@@ -1404,8 +1404,8 @@ def option_quality() -> dict:
     if _QUALITY["limits"] is not None and clk.monotonic() - _QUALITY["at"] < QUALITY_TTL_SECONDS:
         return _QUALITY["limits"]
     try:
-        from ideas.ideas import risk_gate
-        limits = (risk_gate.load_config()[0] or {}).get("option_quality") or {}
+        from shared.contracts import risk_rules
+        limits = (risk_rules.load_config()[0] or {}).get("option_quality") or {}
     except Exception:  # noqa: BLE001 - judged as "limit missing" (NO_QUOTE), never as OK
         _log.warning("option_quality_unreadable", exc_info=True)
         limits = {}
@@ -2097,8 +2097,9 @@ def held_card_rr(rows: list[dict], risk: dict | None = None) -> None:
     entry.rr_basis), as the router attaches them; plain_facts only reads them. Display only; never raises."""
     from ideas import reward_risk
     from ideas.ideas import risk_gate
+    from shared.contracts import risk_rules
     try:
-        basis = reward_risk.basis_of(((risk if risk is not None else risk_gate.load_config()[0]) or {}).get("entry"))
+        basis = reward_risk.basis_of(((risk if risk is not None else risk_rules.load_config()[0]) or {}).get("entry"))
     except Exception:  # noqa: BLE001 - display only: the answer stays Unknown, never a guessed figure
         _log.warning("held_card_rr_config_unreadable", exc_info=True)
         return

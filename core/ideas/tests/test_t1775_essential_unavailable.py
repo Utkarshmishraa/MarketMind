@@ -9,13 +9,15 @@ from __future__ import annotations
 import pytest
 
 from ideas.ideas import risk_gate
+
+from shared.contracts import risk_rules
 from ideas.tests.test_t362_fail_closed import NIFTY, OVERRIDE, app, verify, card, seed  # noqa: F401
 
 
 def essentials_verified(monkeypatch) -> None:
     """For tests that isolate another approval rule on a fixture without a ban list, contract expiry or timed quote:
     the essential checks report a labelled SIMULATED PASS (else T-1775 refuses the card before the rule is reached)."""
-    for name in risk_gate.load_config()[0]["idea_gate"]["non_overridable_checks"]:
+    for name in risk_rules.load_config()[0]["idea_gate"]["non_overridable_checks"]:
         monkeypatch.setitem(risk_gate.CHECKS, name, lambda *_a, _n=name, **_k: risk_gate._check(
             _n, "PASS", reason="SIMULATED_TEST_FIXTURE: essential input verified"))
 
@@ -36,7 +38,7 @@ def _refused_even_with_a_reason(client, eid):
 @pytest.mark.parametrize("check", ["market_session", "fo_ban", "quote_vs_levels", "expiry"])
 def test_an_essential_check_that_cannot_run_refuses_approval_with_no_override(app, monkeypatch, check):  # noqa: F811
     client, store, _ = app
-    assert check in risk_gate.load_config()[0]["idea_gate"]["non_overridable_checks"]
+    assert check in risk_rules.load_config()[0]["idea_gate"]["non_overridable_checks"]
     monkeypatch.setitem(risk_gate.CHECKS, check, _cannot_run)
     seed(store, f"e-{check}")
     shown = _refused_even_with_a_reason(client, f"e-{check}")

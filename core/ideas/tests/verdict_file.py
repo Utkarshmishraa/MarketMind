@@ -28,12 +28,12 @@ class Bars:
 def publish(session: date, store=None, bars: dict | None = None, gate: dict | None = None,
             now: datetime | None = None, symbols: tuple[str, ...] = ("X", "Y", "Z")) -> dict:
     """Write the verdicts FOR ``session`` (the writer runs on the session before it). ``gate`` defaults to the
-    risk.yaml backtest_gate block as the ideas service reads it (risk_gate.load_config, which tests may patch);
+    risk.yaml backtest_gate block as the ideas service reads it (risk_rules.load_config, which tests may patch);
     ``symbols``: the test universe (the night adds the sector catalogue's and the cells' symbols)."""
     from backtest.core import live_verdict
-    from ideas.ideas import risk_gate
+    from shared.contracts import risk_rules
     if gate is None:
-        gate = dict(risk_gate.load_config()[0]["backtest_gate"])
+        gate = dict(risk_rules.load_config()[0]["backtest_gate"])
     before = shared.session.previous_session(session)
     return live_verdict.write(before, now or datetime(before.year, before.month, before.day, 14, 0, tzinfo=timezone.utc),
                               gate=gate, cache=Bars(store, bars), symbols=symbols)

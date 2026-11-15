@@ -20,7 +20,8 @@ from pathlib import Path
 import pytest
 
 from backtest.core import live_verdict
-from ideas.ideas import backtest_gate, desk_action, risk_gate
+from ideas.ideas import backtest_gate, desk_action
+from shared.contracts import risk_rules
 from ideas.tests.test_backtest_gate import (BT, CONFIG, DECISION, EVENT, GATE, KEY, LAYER, PROMOTING_RISK, bundle,  # noqa: F401
                                             daily, gate_root, idea, live_store, published_families, regime, subject)
 from ideas.tests.verdict_file import publish
@@ -93,7 +94,7 @@ def test_a_missing_stale_foreign_or_half_written_file_is_not_available_never_a_p
 
 
 def test_a_tampered_file_reads_unreadable_through_verdicts_for(tmp_path, monkeypatch):
-    monkeypatch.setattr(risk_gate, "load_config", lambda *_a, **_k: (PROMOTING_RISK, "test"))
+    monkeypatch.setattr(risk_rules, "load_config", lambda *_a, **_k: (PROMOTING_RISK, "test"))
     eligible = live_verdict.evaluate(subject(), EVENT, regime(), bundle(), CONFIG)
     root = tmp_path / "data"
     file_with(root, eligible)
@@ -124,12 +125,12 @@ def test_the_holding_modes_and_allow_override_are_gone(tmp_path, monkeypatch):
     assert bv.MODES == ("off", "advisory")
     for name in ("enforce_mode", "holds_for", "Screen", "HOLDING_MODES", "hold_record", "evaluate", "regime_for"):
         assert not hasattr(backtest_gate, name), name
-    configured, _ = risk_gate.load_config()
+    configured, _ = risk_rules.load_config()
     assert "allow_override" not in configured["backtest_gate"]
     # a config that still says enforce is a labelled INVALID_MODE verdict: the idea is routed as always, never held
     policy = copy.deepcopy(PROMOTING_RISK)
     policy["backtest_gate"]["mode"] = "enforce"
-    monkeypatch.setattr(risk_gate, "load_config", lambda *_a, **_k: (policy, "test"))
+    monkeypatch.setattr(risk_rules, "load_config", lambda *_a, **_k: (policy, "test"))
     store = live_store(tmp_path / "live.sqlite3")
     created = store.save_ideas([idea()])
     assert created[0]["status"] == "PENDING_APPROVAL"

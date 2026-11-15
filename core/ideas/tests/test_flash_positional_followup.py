@@ -7,7 +7,8 @@ from backtest.core import live_verdict
 from datetime import date, datetime, time, timedelta
 
 from ideas.ideas import backtest_gate, risk_gate
-from ideas.ideas.equity import DailyContext
+from shared.contracts import risk_rules
+from shared.contracts.daily_context import DailyContext
 from ideas.ideas.lifecycle import (FOLLOWUP_FAMILY, close_session_equity, open_idea, positional_followup,
                                           positional_followup_at_time_limit, step_equity)
 from ideas.ideas.messages import render
@@ -121,7 +122,7 @@ def test_followup_card_wording_is_a_new_decision_never_an_update():
 
 def test_followup_goes_through_gates_independently():
     # risk gate: the flash entry (10:00) passes the equity cut-off; a follow-up opened at 15:15 fails it on its own
-    config = risk_gate.load_config()[0]
+    config = risk_rules.load_config()[0]
     late_bar = bar(23, 330, 331, 324, 325)   # 15:00-15:15 bar; follow-up entry at 15:15 IST (T-874: at the CAS continuous close, outside the session)
     idea, _ = stopped(ON, stop_bar=late_bar)
     follow = positional_followup(idea, late_bar, 15, ctx(), ON)

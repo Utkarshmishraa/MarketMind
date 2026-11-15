@@ -10623,7 +10623,7 @@ code_constants:
   # fails the guard), status and meaning; VALIDATED needs primary-source evidence. OPERATIONS / PROTOCOL / MATH /
   # DISPLAY: a reason. Effective values are still read from the code; nothing reads a value from here.
   # GUARD: ideas/tests/test_settings_registry.py (settings_overview.code_constant_problems).
-  scope: ["core/ideas", "core/trades", "core/market_data", "core/collector", "core/strategy_lab", "core/backtest/core", "core/backtest/sandbox", "core/backtest/kite_session.py", "core/shared/contracts/option_facts.py", "core/shared/contracts/strategy_math.py", "core/shared/contracts/kite_api_catalogue.py", "core/shared/contracts/nifty_day.py", "core/shared/contracts/slot_volume.py", "core/shared/contracts/forward_events.py", "core/broker/src/services/signal_params.py", "core/broker/src/services/news_reader.py"]   # T-3552: the forward event calendar; T-3503: slot_volume moved here from core/ideas; T-3210: the news page keeper; T-2145: option facts moved here; T-2455: the server scan parameters; T-2594: the trades and market-data services
+  scope: ["core/ideas", "core/trades", "core/market_data", "core/collector", "core/strategy_lab", "core/backtest/core", "core/backtest/sandbox", "core/backtest/kite_session.py", "core/shared/contracts/option_facts.py", "core/shared/contracts/strategy_math.py", "core/shared/contracts/kite_api_catalogue.py", "core/shared/contracts/nifty_day.py", "core/shared/contracts/slot_volume.py", "core/shared/contracts/forward_events.py", "core/shared/contracts/daily_context.py", "core/broker/src/services/signal_params.py", "core/broker/src/services/news_reader.py"]   # T-3023: DailyContext moved here from core/ideas; T-3552: the forward event calendar; T-3503: slot_volume moved here from core/ideas; T-3210: the news page keeper; T-2145: option facts moved here; T-2455: the server scan parameters; T-2594: the trades and market-data services
   constants:
   - {file: core/ideas/alerts/lifecycle.py, class: OPERATIONS, names: ["_RANGES"],
      reason: "T-3549: the validation bounds of the alerts.yaml lifecycle block (row alerts.lifecycle: confirm_passes 1-10, confirm_seconds 0-300); a value outside them uses the committed values. Alert bookkeeping, no trading value"}
@@ -10725,7 +10725,7 @@ code_constants:
      meaning: "NSE index option tick size; a sane two-sided book is at least one tick wide (comment cites Kite quote depth; citation not recorded here)"}
   - {file: core/ideas/family_evidence.py, name: DEFAULT_MIN_N, class: TRADING_VALUE, value: 30, status: UNCALIBRATED,
      meaning: "fewest outcomes before a strategy family's evidence is judged"}
-  - {file: core/ideas/ideas/equity.py, name: LONG_HIGH_SESSIONS, class: TRADING_VALUE, value: 252, status: UNVALIDATED,
+  - {file: core/shared/contracts/daily_context.py, name: LONG_HIGH_SESSIONS, class: TRADING_VALUE, value: 252, status: UNVALIDATED,
      meaning: "sessions in the 52-week high/low window (one NSE year, a convention)"}
   - {file: core/ideas/ban_list.py, name: NEAR_BAN_ALERT_PCT, class: MARKET_FACT, value: 60.0, status: VALIDATED,
      meaning: "T-991: NSE broadcasts an MWPL utilisation alert once a stock's Future Equivalent OI exceeds 60% of its MWPL; the option card's near-ban line starts here (advice only)",

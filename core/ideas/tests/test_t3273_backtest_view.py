@@ -152,11 +152,11 @@ def test_the_curves_part_reads_the_night_runs_trades_file_in_a_process_of_its_ow
     import os
 
     from ideas import backtest_summary, day_review
-    from ideas.ideas import risk_gate
+    from shared.contracts import risk_rules
     trades = tmp_path / "trades.jsonl"
     trades.write_text(_trade("STAGED_BREAKOUT", "CE", "2026-10-01", 12.5) + "\n", encoding="utf-8")
     monkeypatch.setattr(backtest_summary, "_recent_files", lambda: (trades, tmp_path / "rejected.jsonl", {}))
-    monkeypatch.setattr(risk_gate, "load_config", lambda *a, **k: ({"backtest_gate": {"layers": {"OPTION": "MODELLED|5minute"}}}, None))
+    monkeypatch.setattr(risk_rules, "load_config", lambda *a, **k: ({"backtest_gate": {"layers": {"OPTION": "MODELLED|5minute"}}}, None))
     from backtest import splits
     monkeypatch.setattr(splits, "load_validation", lambda *a: {"labelling": {"certify_exit": "t1_or_stop"}})   # passed to the child
     pids = []

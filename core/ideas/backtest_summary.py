@@ -508,7 +508,7 @@ def _closest(version: str | None) -> dict:
     failure is stated, never an empty list (ideas/certification_distance.py)."""
     try:
         from ideas import certification_distance
-        from ideas.ideas.risk_gate import load_config as risk_config
+        from shared.contracts.risk_rules import load_config as risk_config
         from backtest import model_bound
         from backtest.core import gate_rules
         from backtest.splits import load_validation
@@ -677,7 +677,7 @@ def _go_live_context():
     readers (backtest.core.approvals). Refused when there is no cache."""
     from backtest.core import data_root, gate_store, go_live, load_config as backtest_config
     from backtest.core.approvals import ledger_path
-    from ideas.ideas.risk_gate import load_config as risk_config
+    from shared.contracts.risk_rules import load_config as risk_config
     path = _store_file()
     if path is None or not path.is_file():
         raise go_live.Refused(f"no backtest cache at {path or 'any configured data root'}")

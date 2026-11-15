@@ -19,7 +19,7 @@ from shared.contracts.event_kinds import tier_kind
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
 ALERTS_CONFIG = CONFIG_DIR / "alerts.yaml"
-from ideas.ideas.risk_gate import RISK_CONFIG   # T-2144: one path of risk.yaml
+from shared.contracts.risk_rules import RISK_CONFIG   # T-2144: one path of risk.yaml
 CRITICAL, ACTION, INFO = "critical", "action", "info"
 TIERS = (CRITICAL, ACTION, INFO)
 

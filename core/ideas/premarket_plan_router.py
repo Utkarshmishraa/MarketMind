@@ -51,7 +51,7 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
     from ideas import ban_list as ban_mod, session_mode, session_outcomes, market_context as mc_mod
     from shared.contracts import option_facts
     from ideas.alert_budget import ALERTS_CONFIG
-    from ideas.ideas import risk_gate
+    from shared.contracts import risk_rules
     from ideas.risk_budget_router import current_budget as _budget
     from ideas.session_outcomes_inputs import outcome_costs as _costs
 
@@ -150,7 +150,7 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
         return await asyncio.shield(task)   # a timed-out read never starts a second build of the same session
 
     async def static():
-        risk, _ = risk_gate.load_config()
+        risk, _ = risk_rules.load_config()
         from ideas.ideas.event_check import read_day_store
         now = clk.now(IST)
         # T-2684: the market event downloads (Kite-listed expiries, NSE results / board meetings, RBI) for the Events card

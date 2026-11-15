@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 
 from ideas.ideas import equity as eq
-from ideas.ideas.equity import DailyContext
+from shared.contracts.daily_context import DailyContext
 from shared.contracts.ideas_params import load_params
 from ideas.ideas.idea_rows import idea_from_stored
 from ideas.ideas.store import idea_payload

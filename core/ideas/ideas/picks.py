@@ -36,7 +36,7 @@ _log = logging.getLogger(__name__)
 
 CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
 PICKS_CONFIG = CONFIG_DIR / "picks.yaml"
-from ideas.ideas.risk_gate import RISK_CONFIG   # T-2144: one path of risk.yaml
+from shared.contracts.risk_rules import RISK_CONFIG   # T-2144: one path of risk.yaml
 IDEAS_CONFIG = CONFIG_DIR / "ideas.yaml"
 
 PRE = ("WATCHING", "NEAR")

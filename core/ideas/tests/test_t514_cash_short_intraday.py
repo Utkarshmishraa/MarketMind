@@ -16,7 +16,7 @@ import shared.session
 from ideas.ideas import cash_short
 from ideas.ideas import scan as scan_mod
 from ideas.ideas import simulate as sim
-from ideas.ideas.equity import DailyContext
+from shared.contracts.daily_context import DailyContext
 from ideas.ideas.lifecycle import HORIZONS, close_session_equity, open_idea, positional_followup
 from ideas.ideas.messages import render
 from shared.contracts.ideas_params import load_params

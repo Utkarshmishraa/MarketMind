@@ -47,16 +47,19 @@ import shutil
 import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from shared.data_dirs import MARKET_DATA_CACHE_DIR, minute_history_dir   # T-2508: the data keeps its folder
+from shared.data_dirs import minute_history_dir   # T-2508: the data keeps its folder
 from file_integrity import sha256_file
 
 import shared.session
 from market_data.options import IST
 from market_data.snapshots import SnapshotStore, day_range
+# T-3023: the archive's place, manifest and verification are its read side's (shared.contracts.snapshot_archive),
+# so a reader of the archive needs no market-data code
+from shared.contracts.snapshot_archive import (archive_dir, data_dir, day_dir, read_jsonl_gz, read_manifest,
+                                               verify_day)
 
 log = logging.getLogger(__name__)
 FORMAT = "mia-insight-archive/1"
-TABLE_FILES = ("chain_snapshots", "chain_rows", "index_snapshots")
 BARS_FILE = "minute_bars"
 _HEADER = re.compile(r'"(from|to)"\s*:\s*"(\d{4}-\d{2}-\d{2})"')
 
@@ -71,15 +74,6 @@ def _flag(name: str, default: bool) -> bool:
 
 def archive_required() -> bool:
     return _flag("INSIGHT_ARCHIVE_REQUIRED", True)
-
-
-def data_dir() -> Path:
-    return Path(os.getenv("INSIGHT_DATA_CACHE", str(MARKET_DATA_CACHE_DIR)))
-
-
-def archive_dir() -> Path:
-    value = os.getenv("MIA_ARCHIVE_DIR", "").strip()
-    return Path(value) if value else data_dir() / "archive"
 
 
 def archive_until() -> date:
@@ -126,13 +120,6 @@ def _write_jsonl_gz(path: Path, records) -> dict:
     return {"file": path.name, "rows": n, "sha256": sha256_file(path), "bytes": path.stat().st_size}
 
 
-def _read_jsonl_gz(path: Path):
-    with gzip.open(path, "rt", encoding="utf-8") as fh:
-        for line in fh:
-            if line.strip():
-                yield json.loads(line)
-
-
 def _source_commit() -> str | None:
     try:
         from shared.observability.version import build_info
@@ -144,32 +131,6 @@ def _source_commit() -> str | None:
 
 def _event(event: str, level: int = logging.INFO, **fields) -> None:
     log.log(level, event, extra={"log_event": event, "log_fields": fields})
-
-
-def day_dir(day: str, root: Path | None = None) -> Path:
-    return (root or archive_dir()) / day
-
-
-def read_manifest(day: str, root: Path | None = None) -> dict | None:
-    try:
-        return json.loads((day_dir(day, root) / "manifest.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-
-
-def verify_day(day: str, root: Path | None = None) -> tuple[bool, list[str]]:
-    """True when the manifest exists and every listed file matches its size and sha256."""
-    manifest = read_manifest(day, root)
-    if not manifest:
-        return False, ["no manifest"]
-    problems = []
-    for name, info in (manifest.get("files") or {}).items():
-        path = day_dir(day, root) / info["file"]
-        if not path.is_file():
-            problems.append(f"{name}: missing")
-        elif path.stat().st_size != info["bytes"] or sha256_file(path) != info["sha256"]:
-            problems.append(f"{name}: checksum mismatch")
-    return not problems, problems
 
 
 def prune_blocker(store: SnapshotStore, day: str, root: Path | None = None) -> str | None:
@@ -364,7 +325,7 @@ def restore_day(day: str, target: SnapshotStore, root: Path | None = None) -> di
     folder = day_dir(day, root)
     ids, added = {}, {"chain_snapshots": 0, "chain_rows": 0, "index_snapshots": 0}
     with target.connect() as conn:
-        for rec in _read_jsonl_gz(folder / "chain_snapshots.jsonl.gz"):
+        for rec in read_jsonl_gz(folder / "chain_snapshots.jsonl.gz"):
             cur = conn.execute(
                 "INSERT OR IGNORE INTO chain_snapshots (captured_at, quote_time, symbol, expiry, source, spot, atm, pcr, "
                 "pcr_atm_5, max_pain, total_ce_oi, total_pe_oi) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -373,7 +334,7 @@ def restore_day(day: str, target: SnapshotStore, root: Path | None = None) -> di
             if cur.rowcount:
                 ids[rec["snapshot_id"]] = cur.lastrowid
                 added["chain_snapshots"] += 1
-        for rec in _read_jsonl_gz(folder / "chain_rows.jsonl.gz"):
+        for rec in read_jsonl_gz(folder / "chain_rows.jsonl.gz"):
             sid = ids.get(rec["snapshot_id"])
             if sid is None:
                 continue                     # that minute already existed in the target: keep its rows
@@ -383,7 +344,7 @@ def restore_day(day: str, target: SnapshotStore, root: Path | None = None) -> di
                           rec["oi_change"], rec["volume"], rec["iv"], rec.get("tradingsymbol"),
                           rec.get("instrument_token"), rec.get("quote_time"), rec.get("iv_source")))
             added["chain_rows"] += 1
-        for rec in _read_jsonl_gz(folder / "index_snapshots.jsonl.gz"):
+        for rec in read_jsonl_gz(folder / "index_snapshots.jsonl.gz"):
             cur = conn.execute("INSERT OR IGNORE INTO index_snapshots VALUES (?,?,?,?,?,?)",
                                tuple(rec[k] for k in ("captured_at", "symbol", "last", "change", "percent_change", "source")))
             added["index_snapshots"] += cur.rowcount

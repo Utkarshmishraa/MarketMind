@@ -6,7 +6,7 @@ live) to the live raw days.
 
 It adds the keep sources the collector cannot read itself: the option contracts the session's engine signals, ideas and
 lane picks named (fetch_signal_contracts.named_contracts, SELECT only) and the positions open or traded that day (the
-Trade Tracker's store, read-only). A day whose sources cannot be read stays whole. The settings are the collector's
+Trade Tracker's read, T-3023). A day whose sources cannot be read stays whole. The settings are the collector's
 (``core/config/signal_engine.yaml`` ``capture.keep_raw_sessions`` / ``capture.near_money_pct``). No Kite call, no order.
 """
 from __future__ import annotations
@@ -21,20 +21,20 @@ from backtest.tools import fetch_signal_contracts as fsc
 from backtest.tools import kite_archive as ka
 
 
-def position_symbols(day: date, db: Path = ka.TRACKER_DB) -> set[str] | None:
+def position_symbols(day: date, client=None) -> set[str] | None:
     """Every symbol a position open on, opened on or closed on ``day`` names (its key and payload); None when the
-    tracker store cannot be read."""
-    iso = day.isoformat()
+    Trade Tracker cannot answer (T-3023: its owner's read, shared.contracts.tracker_day_read, never the store file)."""
+    from shared.contracts.tracker_day_read import HELD, TrackerDayUnavailable
     try:
-        frame = ka._sql(db, "SELECT position_key, payload FROM personal_positions WHERE "
-                            "substr(COALESCE(opened_at, first_seen), 1, 10) <= ? AND "
-                            "(closed_at IS NULL OR substr(closed_at, 1, 10) >= ?)", (iso, iso))
-    except Exception:
+        rows = ka.tracker_day(day.isoformat(), client)[HELD]
+    except TrackerDayUnavailable:
         return None
-    if frame is None:
+    if rows is None:
         return None
+    keys = [r.get("position_key") for r in rows]
+    payloads = [r.get("payload") for r in rows]
     out: set[str] = set()
-    for key, payload in zip(frame["position_key"], frame["payload"]):
+    for key, payload in zip(keys, payloads):
         for part in str(key or "").replace("|", ":").split(":"):
             if part.strip():
                 out.add(part.strip().upper())
@@ -48,7 +48,7 @@ def position_symbols(day: date, db: Path = ka.TRACKER_DB) -> set[str] | None:
     return out
 
 
-def sources(day: date, ideas_db: Path = fsc.LIVE_DB, tracker_db: Path = ka.TRACKER_DB):
+def sources(day: date, ideas_db: Path = fsc.LIVE_DB, tracker_client=None):
     """(the symbols kept for ``day``, None) or (None, why they cannot be read)."""
     if not Path(ideas_db).is_file():
         return None, f"the ideas store {ideas_db} is missing: the day's signals, ideas and lane picks are unknown"
@@ -56,9 +56,9 @@ def sources(day: date, ideas_db: Path = fsc.LIVE_DB, tracker_db: Path = ka.TRACK
         named = set(fsc.named_contracts(Path(ideas_db), day))
     except Exception as exc:
         return None, f"the ideas store could not be read ({type(exc).__name__})"
-    positions = position_symbols(day, tracker_db)
+    positions = position_symbols(day, tracker_client)
     if positions is None:
-        return None, "the Trade Tracker store could not be read: the day's positions are unknown"
+        return None, "the Trade Tracker could not be read: the day's positions are unknown"
     return named | positions, None
 
 

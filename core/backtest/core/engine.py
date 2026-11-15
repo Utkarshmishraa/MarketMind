@@ -35,7 +35,8 @@ import market_rates
 import shared.session
 from shared.contracts.strikes import atm_strike
 from shared.contracts.kite_names import format_strike
-from ideas.ideas.equity import DailyContext, daily_contexts
+from ideas.ideas.equity import daily_contexts
+from shared.contracts.daily_context import DailyContext
 from ideas.ideas.lifecycle import fills_next_open, time_limit_sessions
 from shared.contracts.option_facts import bs_price
 from ideas.ideas.options import choose_contract, premium_levels, same_day_exit_due

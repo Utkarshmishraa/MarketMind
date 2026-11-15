@@ -11,7 +11,8 @@ import pytest
 from ideas.ideas import equity as eq
 from shared.contracts import slot_volume as rvol
 from ideas.ideas.option_levels import levels_from_inputs
-from ideas.ideas.equity import DailyContext, EquitySetup, daily_contexts, find_setups, find_trigger, flash_levels
+from ideas.ideas.equity import EquitySetup, daily_contexts, find_setups, find_trigger, flash_levels
+from shared.contracts.daily_context import DailyContext
 from ideas.ideas.options import premium_levels, round_premium
 from shared.contracts.option_contract import Contract
 from shared.contracts.ideas_params import DEFAULT_PATH, load_params

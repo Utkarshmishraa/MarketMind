@@ -3,7 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from ideas.ideas.equity import DailyContext, EquitySetup, find_trigger
+from ideas.ideas.equity import EquitySetup, find_trigger
+from shared.contracts.daily_context import DailyContext
 from ideas.ideas.lifecycle import open_idea, step_equity, step_option
 from ideas.ideas.messages import TEST_LABEL, render
 from ideas.ideas.options import choose_contract, premium_levels, round_premium, session_eligible

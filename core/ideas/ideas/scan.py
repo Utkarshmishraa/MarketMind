@@ -5,7 +5,8 @@ from bisect import bisect_left
 from typing import Callable
 
 import shared.session
-from ideas.ideas.equity import DailyContext, find_setups, flash_levels
+from ideas.ideas.equity import find_setups, flash_levels
+from shared.contracts.daily_context import DailyContext
 from ideas.ideas.lifecycle import HORIZONS
 from ideas.ideas.options import choose_contract
 from shared.contracts.option_contract import Contract
