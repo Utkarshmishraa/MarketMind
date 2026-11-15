@@ -2,6 +2,7 @@
 // no DOM. The server decides levels, services and windows; this only names them in plain words.
 import {plainCode, plainLabel} from '@/lib/ui-core/plain-words.js';
 import {istClock, istDate} from '@/lib/ist-format.js';
+import {LAYOUT} from '@/lib/ui-layout.js';
 
 export const WINDOWS = Object.freeze([
   {id: '15m', label: 'Last 15 min'}, {id: '1h', label: 'Last hour'}, {id: 'today', label: 'Today'}, {id: 'custom', label: 'Custom'},
@@ -24,6 +25,42 @@ export const levelTone = (level) => LEVEL_TONE[level] || 'info';
 export const serviceWord = (service) => SERVICE_WORDS[service] || String(service || 'Unknown');
 export const programWord = (program) => PROGRAM_WORDS[program] || plainCode(String(program || ''));
 
+// T-3640 (owner 15 Nov 2026: raw codes on screen): the plain words of the codes the services log most; the raw text stays
+// in the row's detail (rowFacts 'As logged'). A code not listed keeps the general rule (plainLabel / plainCode).
+export const KNOWN_CODES = Object.freeze([
+  [/\bstatus=SESSION_INVALID\b|\bSESSION_INVALID\b/g, 'Kite login needed'],
+  [/\bKITE_MARGINS_UNAVAILABLE\b/g, 'Kite margins not available'],
+  [/\bKITE_REAUTH_REQUIRED\b/g, 'Kite login needed'],
+  [/\bHttp request: (GET|POST) \/kite\/margins answered 503\b/g, 'Kite margins read refused (Kite login needed)'],
+  [/\bSse subscriber (connected|disconnected)\b/gi, (_m, what) => `A page ${what.toLowerCase() === 'connected' ? 'joined' : 'left'} live updates`],
+]);
+
+/** The row's text with the known codes in plain words. */
+export const plainMessage = (text) => KNOWN_CODES.reduce((s, [rx, words]) => s.replace(rx, words), String(text || ''));
+
+/** T-3640: identical consecutive lines (same service, level and words) as ONE row with a count and its time span; the
+ *  newest line of a run stands for it (the list is newest first). Lines further apart stay apart. */
+export function foldRepeats(rows) {
+  const out = [];
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const text = rowText(row);
+    const last = out[out.length - 1];
+    if (last && last.row.service === row.service && last.row.level === row.level && last.text === text) {
+      last.count += 1;
+      last.firstAt = row.at;   // older (the list is newest first)
+    } else out.push({row, text, count: 1, firstAt: row.at, lastAt: row.at, rows: []});
+    out[out.length - 1].rows.push(row);
+  }
+  // a run shorter than the layout config's fold (lists.logFold) stays as its single lines
+  return out.flatMap(g => (g.count >= LAYOUT.lists.logFold ? [g] : g.rows.map(r => ({row: r, text: g.text, count: 1, firstAt: r.at, lastAt: r.at, rows: [r]}))));
+}
+
+/** "×12 · 21:30:01-21:32:05" for a folded run; '' for a single line. */
+export function repeatWords(group, now = Date.now()) {
+  if (!group || group.count < 2) return '';
+  return `×${group.count} · ${rowTime(group.firstAt, now)}-${istClock(group.lastAt, true)}`;
+}
+
 /** "21:32:05" today, "11 Nov, 21:32:05" on another IST day. */
 export function rowTime(at, now = Date.now()) {
   const day = istDate(at);
@@ -40,7 +77,7 @@ export function rowText(row) {
   const job = fields.job || row?.data?.job;
   const head = !message || message.toLowerCase() === named.toLowerCase() ? (named || 'Log line')
     : named && !message.toLowerCase().startsWith(named.toLowerCase()) ? `${named}: ${message}` : message;
-  return job && !head.includes(String(job)) ? `${head} · ${job}` : head;
+  return plainMessage(job && !head.includes(String(job)) ? `${head} · ${job}` : head);
 }
 const CODE_HEAD = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/;
 
@@ -52,6 +89,7 @@ export function rowFacts(row) {
     ['Level', levelWord(row.level)],
     ...(row.logger ? [['Code area', row.logger]] : []),
     ...(row.request_id ? [['Request', row.request_id]] : []),
+    ...(row.message ? [['As logged', String(row.message)]] : []),   // T-3640: the raw text, as the service wrote it
   ];
   const data = row.data && typeof row.data === 'object' ? row.data : {};
   const fields = Object.entries(data).filter(([k]) => k !== 'traceback').map(([k, v]) => [plainCode(k), typeof v === 'object' && v !== null ? JSON.stringify(v, null, 1) : String(v)]);

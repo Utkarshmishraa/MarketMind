@@ -12,6 +12,7 @@ import {fromOpen} from '@/lib/market-day';
 import {exactMoney, moveText, signedNumber} from '@/lib/ui-core/money.js';
 import {LAYOUT} from '@/lib/ui-layout.js';
 import {glossaryFor} from '@/lib/glossary';
+import {leadBullets} from '@/lib/lead-bullets';
 
 /** The page's terms, shown in the drawer from the heatmap card's footer (one place, not a page bar). */
 export function GlossaryBody() {
@@ -80,8 +81,22 @@ export function IndexToday({row, phase, spark, can, selected, onSelect, prev = n
 }
 
 // ── events: today's, and the next session's once the market has closed (model.js eventsView groups) ────────────────
+/** T-3637 (owner 15 Nov 2026: a text wall in a narrow column): the nearest event leads, the next few are bullets (each
+ *  with its period), the whole list by period behind 'more'. No event at all: the grouped list says so per period. */
 export function EventsBody({events}) {
   if (!events.groups.length) return <EmptyState state="unavailable" title="Events not available" reason={events.detail} />;
+  const all = events.groups.flatMap(g => g.items.map(e => ({when: g.when, e})));
+  if (!all.length) return <EventsList events={events} />;
+  const {lead, bullets} = leadBullets(all);
+  const line = ({when, e}) => <>{`${when} · ${eventText(e)}`}</>;
+  return <div data-testid="dash-events-face">
+    <p className={styles.eventLead} data-testid="dash-event-lead">{line(lead)}</p>
+    {bullets.length ? <ul className={styles.eventBullets}>{bullets.map((x, i) => <li key={i} data-testid="dash-event-bullet">{line(x)}</li>)}</ul> : null}
+    <details data-testid="dash-events-more"><summary>more</summary><EventsList events={events} /></details>
+  </div>;
+}
+
+function EventsList({events}) {
   return <dl className={styles.rows} data-testid="dash-events">
     {events.groups.map(g => <div key={g.when}><dt>{g.when}</dt>
       <dd data-unavailable={(!g.items.length && g.empty.startsWith(NOT_AVAILABLE)) || undefined}>{g.items.length

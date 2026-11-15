@@ -33,13 +33,14 @@ function Lines({rows}) {
 function Field({field, config, problem, onChange}) {
   const value = getAt(config, field.path);
   const off = !inUse(field, config);
-  const say = <span className={own.help}>{field.help}{problem ? <strong> {problem.text}</strong> : null}</span>;
+  // T-3636 (owner 15 Nov 2026: a help sentence under every field): the help is the field's tooltip; only a problem shows
+  const say = problem ? <span className={own.help} data-testid="setup-field-problem"><strong>{problem.text}</strong></span> : null;
   if (field.kind === 'switch') {
-    return <label className={own.field} data-bad={problem ? 'yes' : undefined}>
+    return <label className={own.field} title={field.help} data-bad={problem ? 'yes' : undefined}>
       <span className={own.check}><input type="checkbox" checked={value === true} onChange={e => onChange(field.path, e.target.checked)} />{field.label}</span>{say}</label>;
   }
   if (field.kind === 'choice') {
-    return <label className={own.field} data-off={off ? 'yes' : undefined} data-bad={problem ? 'yes' : undefined}>{field.label}
+    return <label className={own.field} title={field.help} data-off={off ? 'yes' : undefined} data-bad={problem ? 'yes' : undefined}>{field.label}
       <select aria-label={field.label} value={String(value)} onChange={e => {
         const picked = field.choices.find(c => String(c.value) === e.target.value);
         onChange(field.path, picked.value);
@@ -48,26 +49,39 @@ function Field({field, config, problem, onChange}) {
   if (field.kind === 'pairs') {
     const pairs = Array.isArray(value) ? value : [];
     const change = (i, j, text) => onChange(field.path, pairs.map((pair, k) => (k === i ? pair.map((v, m) => (m === j ? numberOf(text) : v)) : pair)));
-    return <div className={own.field} data-bad={problem ? 'yes' : undefined}>{field.label}
+    return <div className={own.field} title={field.help} data-bad={problem ? 'yes' : undefined}>{field.label}
       {pairs.map((pair, i) => <span className={own.pair} key={i}>
         <input type="number" aria-label={`Period ${i + 1}`} value={pair[0] ?? ''} onChange={e => change(i, 0, e.target.value)} />
         <input type="number" step="0.5" aria-label={`Multiplier ${i + 1}`} value={pair[1] ?? ''} onChange={e => change(i, 1, e.target.value)} />
         <button type="button" className="ui-btn" onClick={() => onChange(field.path, pairs.filter((_, k) => k !== i))}>Remove</button></span>)}
       <span><button type="button" className="ui-btn" onClick={() => onChange(field.path, [...pairs, [10, 3]])}>Add a Supertrend</button></span>{say}</div>;
   }
-  return <label className={own.field} data-off={off ? 'yes' : undefined} data-bad={problem ? 'yes' : undefined}>{field.label}
+  return <label className={own.field} title={field.help} data-off={off ? 'yes' : undefined} data-bad={problem ? 'yes' : undefined}>{field.label}
     <input type="number" aria-label={field.label} min={field.min} max={field.max} step={field.whole ? 1 : 'any'} value={value ?? ''} onChange={e => onChange(field.path, numberOf(e.target.value))} />{say}</label>;
 }
 
-/** Each extra opens only when it is on or has a problem; the owner's own conditions stay open. */
-function Groups({groups, config, problems, onChange}) {
-  return <>{groups.map(group => {
-    const extra = group.title.startsWith('Extra');
-    const body = <div className={own.fields}>{group.fields.map(field => <Field key={field.path} field={field} config={config} problem={problemFor(problems, field.path)} onChange={onChange} />)}</div>;
-    if (!extra) return <div key={group.title}><p className={own.heading}>{group.title}</p>{body}</div>;
-    const open = group.fields.some(f => (f.kind === 'switch' && getAt(config, f.path) === true) || problemFor(problems, f.path));
-    return <details className={own.group} key={group.title} open={open || undefined}><summary>{group.title}</summary>{body}</details>;
-  })}</>;
+const isExtra = group => group.title.startsWith('Extra');
+const extraOn = (group, config) => group.fields.some(f => f.kind === 'switch' && getAt(config, f.path) === true);
+
+/** T-3636 (owner 15 Nov 2026: a ~40-field form squeezed into one column): every section is a collapsible group (the
+ *  first open, any with a problem open); the extras are one chip list (on / off), and an extra opens only when it is on
+ *  or has a problem. */
+export function Groups({groups, config, problems, onChange}) {
+  const fields = group => <div className={own.fields}>{group.fields.map(field => <Field key={field.path} field={field} config={config} problem={problemFor(problems, field.path)} onChange={onChange} />)}</div>;
+  const bad = group => group.fields.some(f => problemFor(problems, f.path));
+  const main = groups.filter(g => !isExtra(g));
+  const extras = groups.filter(isExtra);
+  return <>
+    {main.map((group, i) => <details className={own.group} key={group.title} data-testid="setup-section" open={i === 0 || bad(group) || undefined}>
+      <summary>{group.title}</summary>{fields(group)}</details>)}
+    {extras.length ? <details className={own.group} data-testid="setup-extras" open={extras.some(g => bad(g)) || undefined}>
+      <summary>{`Extras · ${extras.filter(g => extraOn(g, config)).length} on`}</summary>
+      <p className={own.chips} data-testid="setup-extra-chips">{extras.map(g => <span key={g.title} className="ui-chip" data-tone={extraOn(g, config) ? 'ok' : 'mute'}
+        data-on={extraOn(g, config) ? 'yes' : 'no'}>{g.title.replace(/^Extra:\s*/, '')}</span>)}</p>
+      {extras.map(group => <details className={own.group} key={group.title} open={extraOn(group, config) || bad(group) || undefined}>
+        <summary>{group.title.replace(/^Extra:\s*/, '')}</summary>{fields(group)}</details>)}
+    </details> : null}
+  </>;
 }
 
 function ChartButton({view, id, onChart}) {
@@ -218,7 +232,7 @@ export function useSetupTestCards(card = null) {
   const loose = loosePlaces(problems, body?.groups);
 
   const cards = [
-    {id: 'setup', title: 'Your setup', urgency: 'info', help: SETUP_HELP, chip: <Chip tone="dec">Research</Chip>, body: !config ? <p className={own.say} role="status">Loading…</p> : <section aria-label="Your setup" data-testid="setup-form">
+    {id: 'setup', title: 'Your setup', w: 2, urgency: 'info', help: SETUP_HELP, chip: <Chip tone="dec">Research</Chip>, body: !config ? <p className={own.say} role="status">Loading…</p> : <section aria-label="Your setup" data-testid="setup-form">
       <p className={own.strong} data-testid="setup-no-change">{body.does_not_change_alerts}</p>
       <p className={own.say}>{body.starting_values}</p>
       <div className={own.row}>
@@ -237,8 +251,7 @@ export function useSetupTestCards(card = null) {
         <label>To <input type="date" aria-label="To date" min={body.earliest} value={dateTo} onChange={e => setDates({...dates, to: e.target.value})} /></label>
       </div>
       {['date_from', 'date_to', 'name'].map(path => problemFor(problems, path)).filter(Boolean).map(p => <p className={own.bad} key={p.path}>{p.label}: {p.text}</p>)}
-      <label className={own.check}><input type="checkbox" data-testid="setup-nearby-switch" checked={nearby} onChange={e => setNearby(e.target.checked)} />Add nearby settings</label>
-      <p className={own.say}>Also tries the settings around yours. It takes several times longer, and every one counts as a try.</p>
+      <label className={own.check} title="Also tries the settings around yours. It takes several times longer, and every one counts as a try."><input type="checkbox" data-testid="setup-nearby-switch" checked={nearby} onChange={e => setNearby(e.target.checked)} />Add nearby settings</label>
       <div className={own.row}><button type="button" className="ui-btn" data-testid="setup-run" disabled={busy || running || Boolean(held)} onClick={run}>▶ Run this setup</button></div>
       {held ? <p className={own.say} role="status" data-testid="setup-held">{held}</p> : null}
       {running ? <p className={own.say} role="status">A run is going; one at a time.</p> : null}
@@ -250,14 +263,15 @@ export function useSetupTestCards(card = null) {
       body: <IdeaChart run={chartOf.run} idea={chartOf.idea} />}] : []),
     ...(result.data ? resultCards(result.data, idea => setChartOf({run: shown, idea})) : []),
     ...(result.error ? [{id: 'result-error', title: 'Result', urgency: 'info', body: <p className={own.say} role="status">{result.error.message}</p>}] : []),
-    {id: 'setup-runs', title: 'Past runs', urgency: 'info', count: list.length, body: <>
-      {list.length ? <ul className={own.list} data-testid="setup-runs">{list.map(item => runRow(item, setOpened))}</ul> : <p className={own.say}>No run yet: a setup you run here is listed with its result, newest first.</p>}
-      {runs.error ? <p className={own.bad} role="status">{runs.error.message}</p> : null}</>},
-    {id: 'setup-compare', title: 'Compare two runs', urgency: 'info', body: finished.length < 2 ? <p className={own.say}>Needs two finished runs: after your second run, pick any two here to see what changed.</p> : <>
+    // T-3636: Past runs shows once there is a run (or its read failed), Compare once two runs have finished: no empty boxes
+    ...(list.length || runs.error ? [{id: 'setup-runs', title: 'Past runs', urgency: 'info', count: list.length, body: <>
+      {list.length ? <ul className={own.list} data-testid="setup-runs">{list.map(item => runRow(item, setOpened))}</ul> : null}
+      {runs.error ? <p className={own.bad} role="status">{runs.error.message}</p> : null}</>}] : []),
+    ...(finished.length < 2 ? [] : [{id: 'setup-compare', title: 'Compare two runs', urgency: 'info', body: <>
       <div className={own.row}>{['a', 'b'].map((side, i) => <label key={side}>{i ? 'Second' : 'First'} <select aria-label={i ? 'Second run' : 'First run'} value={pair[side]} onChange={e => setPair({...pair, [side]: e.target.value})}>
         <option value="">Pick a run</option>{finished.map(item => <option key={item.run_id} value={item.run_id}>{item.name || `${item.from} to ${item.to}`} · {istDateTime(item.requested_at)}</option>)}</select></label>)}</div>
       {compared.error ? <p className={own.bad} role="status">{compared.error.message}</p> : null}
-      {comparing && compared.data ? compareCard(compared.data) : null}</>},
+      {comparing && compared.data ? compareCard(compared.data) : null}</>}]),
   ];
   return [...cards, namedCard];
 }

@@ -91,19 +91,20 @@ function CapSelect({control, label, onSaved}) {
 
 /** The searchable list. `overview` = the settings-overview read; `controls` = buildControls rows. */
 export function SettingsList({overview, controls = [], onCapSaved = async () => {}, onDayLossSaved = async () => {},
-  onSwitchSaved = async () => {}}) {
+  onSwitchSaved = async () => {}, open = false}) {
   const [query, setQuery] = useState('');
   const rows = Array.isArray(overview.data?.settings) ? overview.data.settings : [];
   // typing stays instant; the filtered list follows at lower priority (React useDeferredValue)
   const shown = useDeferredValue(query);
   const groups = useMemo(() => settingsGroups(rows, shown, controls), [rows, shown, controls]);
+  // T-3637: `open` (a short list, the AI page's few settings): every group open, no search box
   return <div data-testid="system-settings">
-    <label className="ui-sr" htmlFor="system-settings-search">Search settings</label>
+    {open ? null : <><label className="ui-sr" htmlFor="system-settings-search">Search settings</label>
     <input id="system-settings-search" className={styles.search} type="search" aria-label="Search settings" placeholder="Name, group, value or rule"
-      onChange={e => setQuery(e.target.value)} />
+      onChange={e => setQuery(e.target.value)} /></>}
     {overview.isError ? <p role="alert" className="ui-state">The settings registry did not answer; the controls below still work.</p> : null}
     {overview.isPending && !controls.length ? <p role="status" className="ui-state">Loading settings…</p>
-      : groups.length ? <div className={styles.groups}>{groups.map(({group, title, rows: list}) => <details className={styles.group} key={group} aria-label={title} open={Boolean(shown.trim())} data-group={group}>
+      : groups.length ? <div className={styles.groups}>{groups.map(({group, title, rows: list}) => <details className={styles.group} key={group} aria-label={title} open={open || Boolean(shown.trim())} data-group={group}>
         <summary><span>{title}</span><span>{list.length}</span></summary>
         <dl>{list.map(row => <div key={row.key} data-setting={row.key}><dt title={row.meaning}>{row.label}</dt>
           <dd title={row.hover}>{row.control?.input === 'rupees' ? <DayLossInput control={row.control} label={row.label} onSaved={onDayLossSaved} />

@@ -230,7 +230,8 @@ describe('research rules: by market type, graded over plain buying', () => {
 
   it('T-3404: ONE card holds the library, fired today and the market cells (was three cards)', async () => {
     const html = await render();
-    expect(cardIds(html).filter(id => /research|library|market|fired/.test(id))).toEqual(['research-rules']);
+    // T-3635: the rules by family are their own card; the library's night, fired today and market cells stay ONE card
+    expect(cardIds(html).filter(id => /research|library|market|fired/.test(id))).toEqual(['research-families', 'research-rules']);
     expect((html.match(/data-testid="research-cell"/g) || []).length).toBe(2);
     const visible = text(html);
     for (const fact of ['Last night', 'Waiting', '1 rule ', 'Fired today', 'By market type', '2 scored', 'CCI(20) · stocks', 'Trending up']) expect(visible).toContain(fact);
@@ -247,10 +248,10 @@ describe('research rules: by market type, graded over plain buying', () => {
 });
 
 describe('Results: one card per kind of detail, act / watch / info first', () => {
-  it('T-3404 / T-3426: winning now, strategies and rules, my strategies, idea types, the day, research rules; every card has a title', async () => {
+  it('T-3404 / T-3635: summary, my strategies, winning now, rules by family, the day, idea types, research rules; every card has a title', async () => {
     const html = await render();
-    expect(cardIds(html)).toEqual(['winning-now', 'strategy-switches', 'my-strategies', 'families', 'my-strategies-day', 'research-rules']);
-    expect((html.match(/<h2>[^<]+<\/h2>/g) || []).length).toBe(6);
+    expect(cardIds(html)).toEqual(['results-summary', 'my-strategies', 'winning-now', 'research-families', 'my-strategies-day', 'families', 'research-rules']);
+    expect((html.match(/<h2>[^<]+<\/h2>/g) || []).length).toBe(7);
   });
 
   it('T-3404: My strategies is one table, a row per setup (live with an edge first), with the facts the old cards showed', async () => {

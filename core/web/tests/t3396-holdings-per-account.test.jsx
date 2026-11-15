@@ -42,12 +42,18 @@ describe('T-3396 holdings read per Kite account', () => {
     expect(r.rows.map(x => x.symbol)).toEqual(['SIMSTOCK']);   // never both accounts' rows in one list
   });
 
-  it('B not logged in: B says not logged in, is never read, and A shows', async () => {
-    const asked = stub([ACC_A, {...ACC_B, connected: false}]);
+  it('B not logged in: the server refuses B (no old copy of a session that is gone), B says not logged in, A shows', async () => {
+    // T-3637: an account not logged in is still asked; the server answers its last good copy or refuses it
+    vi.stubGlobal('fetch', vi.fn(async (url) => {
+      const u = String(url);
+      const json = (body, status = 200, headers = {}) => ({ok: status < 400, status, headers: new Headers(headers), json: async () => body});
+      if (u.includes('/kite/accounts')) return json({accounts: [ACC_A, {...ACC_B, connected: false}], multiple: true});
+      if (u.includes('account=second')) return json({detail: 'not logged in'}, 503, {'X-Kite-Account-State': 'not-logged-in'});
+      return json(A, 200, {'X-Holdings-Auctions': 'read'});
+    }));
     const r = await getKiteHoldingsResult();
     expect(r.groups[0]).toMatchObject({account: 'second', loggedIn: false, ok: false});
     expect(r.groups[0].detail).toMatch(/not logged in/);
-    expect(asked.some(u => u.includes('account=second'))).toBe(false);
     expect(r.rows.map(x => x.symbol)).toEqual(['SHIPWAVES']);
   });
 

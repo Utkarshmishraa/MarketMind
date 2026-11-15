@@ -143,8 +143,7 @@ export function resultTiles(body, closedRows) {
     {key: 'best', label: 'Best', value: best && best.net > 0 ? best.rupees : '—', foot: best && best.net > 0 ? best.name : 'no winner', tone: best && best.net > 0 ? 'gain' : 'none'},
     {key: 'worst', label: 'Worst', value: worst && worst.net < 0 ? worst.rupees : '—', foot: worst && worst.net < 0 ? worst.name : 'no loser', tone: worst && worst.net < 0 ? 'loss' : 'none'},
   ];
-  if (body?.open?.count) tiles.push({key: 'open', label: 'Open now', value: body.open.priced ? sumText(body.open) : 'Not available', foot: 'not booked', tone: toneOf(body.open.net_rupees)});
-  return tiles;
+  return tiles;   // T-3636: what is open now has its own Watch card (openSummary), not a tile here
 }
 
 /** The trades grouped by idea type (family), each group's rows in a trade first, then closed; groups by their day net. */
@@ -156,8 +155,21 @@ export function familyGroups(rows) {
     g.rows.push(r);
     if (isNum(r.net)) g.net += r.net;
   }
-  return [...by.values()].map(g => ({...g, netText: g.rows.some(r => isNum(r.net)) ? plusMoney(g.net) : '—', tone: toneOf(g.net),
-    count: `${g.rows.length} trade${g.rows.length === 1 ? '' : 's'}`})).sort((a, b) => b.net - a.net || a.title.localeCompare(b.title));
+  // T-3636: each group's head says its trades, net and win % (closed, priced), so a folded group still reads at a glance
+  return [...by.values()].map(g => {
+    const priced = g.rows.filter(r => isNum(r.net));
+    const won = priced.filter(r => r.net > 0).length;
+    return {...g, netText: priced.length ? plusMoney(g.net) : '—', tone: toneOf(g.net),
+      win: priced.length ? `${Math.round(won / priced.length * 100)} % won` : null,
+      count: `${g.rows.length} trade${g.rows.length === 1 ? '' : 's'}`};
+  }).sort((a, b) => b.net - a.net || a.title.localeCompare(b.title));
+}
+
+/** T-3636: the Open card's head: how many are open and their net, not booked (the server's sum), or null with none open. */
+export function openSummary(body) {
+  const open = body?.open;
+  if (!open?.count) return null;
+  return {count: open.count, text: open.priced ? sumText(open) : 'Not available', tone: toneOf(open.net_rupees)};
 }
 
 /**
@@ -184,6 +196,6 @@ export function paperTodayView(body, {minN = null} = {}) {
     waiting: waiting || notTraded ? `Waiting ${waiting} · Not traded ${notTraded}` : null,
     empty: date ? `No paper trades on ${date}` : 'No paper ideas stored yet',
     basis: `1 lot each, card entry to recorded exit · costs as in the evening scores.${left > 0 ? ` ${left} closed without costs left out.` : ''} Not your trades.`,
-    tiles: resultTiles(body, closed), groups: familyGroups([...inTrade, ...closed]),
+    tiles: resultTiles(body, closed), groups: familyGroups(closed), openGroups: familyGroups(inTrade), open: openSummary(body),
     inTrade, closed, asOf: body?.as_of || null};
 }

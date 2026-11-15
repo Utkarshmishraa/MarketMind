@@ -18,6 +18,15 @@ export default function TestTab({card = null}) {
   useCardAnchor(true);
   return <main className={own.screen} data-page="backtest-test" data-testid="backtest-test">
     <h1 className="ui-sr">Research · Test</h1>
-    <PageLayout label="Research · Test" top={<HeaderOnly />} cards={[...day, ...setup]} />
+    <PageLayout label="Research · Test" top={<HeaderOnly />} cards={testCards(day, setup)} />
   </main>;
+}
+
+const PICK_FIRST = ['test-day', 'setup', 'test-day-runs', 'setup-run', 'named'];
+/** T-3636 (owner 15 Nov 2026: four narrow columns at once): two areas: pick a day or a setup and run it (one column) beside
+ *  the setup editor (two columns), in that order, then the results; nothing else moves. */
+export function testCards(day, setup) {
+  const all = [...day, ...setup];
+  const first = PICK_FIRST.map(id => all.find(c => c?.id === id)).filter(Boolean);
+  return [...first, ...all.filter(c => !first.includes(c))];
 }

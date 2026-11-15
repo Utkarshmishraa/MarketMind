@@ -9,7 +9,7 @@ vi.mock('next/navigation', () => ({usePathname: () => '/backtest', useRouter: ()
   useSearchParams: () => new URLSearchParams('')}));
 const {StrategyBody} = await import('../components/trades/strategies/StrategyCard.jsx');
 const {closedGreeksWords, greekRows} = await import('../components/trades/strategies/strategy-words.js');
-const {SwitchList, switchStates} = await import('../components/backtesting/StrategySwitches.jsx');
+const {myStrategiesCard} = await import('../components/backtesting/MyStrategyCards.jsx');
 const {evidenceCoverage, recordedDaysCard, summariesOf} = await import('../components/backtesting/BacktestTestDayRuns.jsx');
 const {DrawerProvider} = await import('../components/ui/Drawer.tsx');
 
@@ -44,25 +44,18 @@ describe('Trades > Strategies: Greeks off-market', () => {
   });
 });
 
-describe('Backtest: monitoring, evidence and certification are separate states', () => {
-  const sw = (on) => ({name: 'strategy.MY_B', value: on, set_at: null});
-  const ROWS = [
-    {key: 'MY_B', kind: 'strategy', name: 'Beta setup', grade: 'NO EDGE', grade_word: 'No edge yet', on: true, priority: null, switch: sw(true), reason: null},
-    {key: 'FLAG', kind: 'rule', name: 'Flag pole', grade: 'PROVEN', grade_word: 'Proven', on: false, priority: null, switch: null, reason: 'a research rule raises no alert'},
-  ];
+describe('Backtest: monitoring and evidence are separate columns (T-3635: the switch sits in the My strategies table)', () => {
+  const STRATS = [{id: 'b', family: 'MY_B', name: 'Beta setup', enabled: true, grade: 'NO EDGE', backtest: {net_r: 0.1, trades: 40}, forward: {trades: 0}, today: 0}];
+  const SWITCHES = [{key: 'MY_B', kind: 'strategy', name: 'Beta setup', grade: 'NO EDGE', on: true, priority: null,
+    switch: {name: 'strategy.MY_B', value: true, set_at: null}, reason: null}];
 
-  it('an ON switch reads "Monitoring on" beside its evidence grade and "not certified", never as proven', () => {
-    expect(switchStates(ROWS[0])).toMatchObject({monitoring: 'Monitoring on', evidence: 'Evidence: No edge yet', standing: 'Approved by you · not certified'});
-    expect(switchStates(ROWS[1])).toMatchObject({monitoring: 'Not monitored', evidence: 'Evidence: Proven', standing: 'Not certified · not approved'});
-    expect(switchStates({...ROWS[0], certified: true})).toMatchObject({standing: 'Certified · approved'});
-    const html = renderToStaticMarkup(<SwitchList rows={ROWS} save={async () => {}} />);
-    const t = text(html);
-    expect(t).toContain('Monitoring on');
-    expect(t).toContain('Evidence: No edge yet');
-    expect(t).toContain('Approved by you · not certified');
-    expect(t).toContain('Not certified · not approved');
-    expect((html.match(/data-testid="switch-standing"/g) || []).length).toBe(2);
-    expect(t).not.toMatch(/\bOn\b(?! )/);
+  it('an ON switch reads "Monitoring on" in its own column, the grade in another; the card says approved by you, not certified', () => {
+    const card = myStrategiesCard({data: {my_strategies: {line: '', strategies: STRATS}, switch_list: SWITCHES}});
+    const html = renderToStaticMarkup(<DrawerProvider>{card.body}</DrawerProvider>);
+    const cells = Object.fromEntries([...html.matchAll(/<td data-label="([^"]+)">(.*?)<\/td>/g)].map(m => [m[1], text(m[2])]));
+    expect(cells).toMatchObject({Grade: 'No edge yet', Monitoring: 'Monitoring on'});
+    expect(card.help).toMatch(/approved by you and not certified/);
+    expect(text(html)).not.toMatch(/Proven/);
   });
 });
 
@@ -80,14 +73,14 @@ describe('Backtest > Test a day: a finished replay shows its evidence coverage',
     expect(evidenceCoverage({data_gaps: {split: {REAL_LOSS: 1}}}).state).toBe('partial');
   });
 
-  it('beside Finished, on the card face: the coverage and the counts under it (not only in a tooltip)', () => {
+  it('beside Finished, on the card face: one coverage chip per finished day, its counts in the tooltip (T-3636)', () => {
     const card = recordedDaysCard([run('r1', '2026-11-13'), run('r2', '2026-11-12'), run('r3', '2026-11-11'), run('r4', '2026-11-10', 'NOT_RUN')],
       'TEST', summariesOf(BODY));
     const html = renderToStaticMarkup(<DrawerProvider>{card.body}</DrawerProvider>);
     const t = text(html.replace(/title="[^"]*"/g, ''));   // what is on the face, tooltips removed
-    expect(t).toMatch(/Fri 13 Nov Finished Evidence coverage Partial Early · no stream · no tick 2 · 179 · 0/);
-    expect(t).toMatch(/Thu 12 Nov Finished Evidence coverage Complete Early · no stream · no tick 0 · 0 · 0/);
-    expect(t).toMatch(/Wed 11 Nov Finished Evidence coverage Not stated Tue 10 Nov Not run/);
+    expect(t).toMatch(/Fri 13 Nov Finished Partial Thu 12 Nov Finished Complete Wed 11 Nov Finished Not stated Tue 10 Nov Not run —/);
+    expect(t).not.toMatch(/Evidence coverage|Early · no stream/);
     expect((html.match(/data-testid="test-day-coverage"/g) || []).length).toBe(3);
+    expect(html).toMatch(/data-coverage="partial" title="Evidence coverage: partial\. 2 asked before the first bar or quote, 179 never on the stream/);
   });
 });

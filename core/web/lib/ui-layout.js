@@ -182,6 +182,12 @@ export const LAYOUT = deepFreeze({
     "_about": "owner 4 Nov 2026 ('the tuning page shows a list on the left with infinite scroll and the other side is empty'): Backtest's Alert flaws (T-3273: a section of the Details drawer) lists the first flawsInCard flaws (in the review's order); 'All N flaws' opens the full list in the drawer, so the card never grows into a page-long list beside empty columns. Owner 5 Nov 2026 ('Alert Flaws UI is too wide to display data'): each flaw is one compact row ranked by harm (three short lines), so the section lists flawsInCard of them.",
     "flawsInCard": 6
   },
+  "lists": {
+    "_about": "T-3636 / T-3637 (owner 15 Nov 2026: 62 Breakout rows in one card; text walls in narrow columns): groupRows = the rows a folded group shows before 'Show all N' (Research › Paper's trade groups); leadBullets = the bullet lines under a section's lead line before 'more' (Option chain 'What to check now', Home 'Events'); logFold = identical consecutive Logs lines folded into one row with a count from this many (T-3640).",
+    "groupRows": 5,
+    "leadBullets": 3,
+    "logFold": 2
+  },
   "dashboardHeat": {
     "_about": "T-1765 (owner 24 Oct: 'i want the heatmap to be visible in the center currently its too low and feels like hiding below... other cards can be moved around'): the Dashboard heatmap's size by the grid's drawn column count; T-2507 (design 8.2, owner 31 Oct) puts it in its urgency's place, an Info card after the Watch cards (order.json), instead of the second card. w = columns it takes (T-2115: its height is its content's, up to tile.maxVh). On a listed column count every other card is one column wide (a two-column card cannot sit beside the wide heatmap). A column count not listed keeps the default size (the 2-column narrow window lists it under More, t1643). colMin = the narrowest sector column of the map in px (the map flows its sector blocks into as many columns as fit): T-2507 H (owner 31 Oct: square tiles) two square tiles and the block's frame, 2 x tile.size + tile.gap + 2 x (tile.gap + 1 px border) = 168. Two tiles a row suit the NIFTY 50's many one- and two-company sectors (three a row left a third of the small blocks empty and made the map ~25 % taller). It gives five columns in the 870 px map at 1366x768 and the 922 px map at 1920x1080 (5 x 168 + 4 x the 4 px column gap = 856), four in the 762 px map at 1600, one column of four tiles in a 352 px phone card.",
     "byCols": {

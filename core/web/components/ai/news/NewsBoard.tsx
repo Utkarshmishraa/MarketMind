@@ -193,8 +193,19 @@ export function NewsReadError({failure}: {failure: NewsReadFailure}) {
     action={<button type="button" className="ui-btn" onClick={() => failure.retry()}>Retry</button>} />;
 }
 
-export function toCard(plan: CardPlan, now: number, failures: NewsReadFailure[] = []): GridCard {
-  const card = plainNewsCard(plan, now);
+type HoldingsAnswer = {ok?: boolean; loggedIn?: boolean; source?: string; syncedAt?: string} | undefined;
+
+/** T-3637 (owner 15 Nov 2026): holdings served from the last good copy (Kite logged out, or the server's snapshot) say so
+ *  with their time; a fresh read needs the Kite login. Null for a fresh read or no holdings answer. */
+export function holdingsAgeNote(data: HoldingsAnswer): string | null {
+  if (!data?.ok || (data.loggedIn !== false && data.source !== 'snapshot')) return null;
+  const at = data.syncedAt ? istDateTimeLong(data.syncedAt) : '';
+  return `Your holdings ${at ? `as of ${at} IST` : 'from the last good read'}${data.loggedIn === false ? ' · Kite login needed for a fresh read' : ''}`;
+}
+
+export function toCard(plan: CardPlan, now: number, failures: NewsReadFailure[] = [], note: string | null = null): GridCard {
+  const plain = plainNewsCard(plan, now);
+  const card = note ? {...plain, body: <><p className="ui-small" data-testid="news-holdings-age">{note}</p>{plain.body}</>} : plain;
   if (!failures.length) return card;
   return {...card, state: undefined, reason: undefined, urgency: 'act',
     body: <>{failures.map(failure => <NewsReadError key={failure.id} failure={failure} />)}{card.body}</>};
@@ -329,6 +340,7 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
   const failedRead = (id: string, what: string, read: {data?: unknown; dataUpdatedAt: number; refetch: () => unknown}, hasData = Boolean(read.data)): NewsReadFailure =>
     ({id, what, at: read.dataUpdatedAt, hasData, retry: () => read.refetch()});
   const feedFailures = pages.flatMap((read, index) => read.isError ? [failedRead(`feed:${index}`, 'news stories', read)] : []);
+  const holdingsNote = holdingsAgeNote(holdingsRead.data as HoldingsAnswer);
   const personalFailures = [
     ...(kitePositions.isError ? [failedRead('positions', 'your positions', kitePositions)] : []),
     ...(holdingsRead.isError || holdingsRead.data?.ok === false ? [failedRead('holdings', 'your holdings', holdingsRead, Boolean(holdingsRead.data?.ok))] : []),
@@ -354,7 +366,7 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
   return (
     <main className={own.screen} data-page="news" data-tab={tab}>
       <h1 className="ui-sr">{label}</h1>
-      <PageLayout label={label} kpis={kpis} top={top} fill cards={plans.map((p) => toCard(p, now, failuresFor(p)))} />
+      <PageLayout label={label} kpis={kpis} top={top} fill cards={plans.map((p) => toCard(p, now, failuresFor(p), ['yours', 'other', 'mine'].includes(p.id) ? holdingsNote : null))} />
     </main>
   );
 }

@@ -47,6 +47,6 @@ export function useSettingsCard(only = 'rest') {
   return {id: spec.id, title: spec.title, help: spec.help, urgency: 'info', w: SETTINGS_CARD_COLS, count: mine.rows.length + mine.controls.length,
     ...(overview.isError ? {reason: `The settings list could not be read: ${settings.reason}`} : {}),
     body: <SettingsList overview={overview} controls={mine.controls} onCapSaved={saved(['alert_cap'])}
-      onDayLossSaved={saved(['day_loss'])} onSwitchSaved={saved(['switches'])} />,
+      onDayLossSaved={saved(['day_loss'])} onSwitchSaved={saved(['switches'])} open={only === 'ai'} />,
     detail: <SettingsWords rows={mine.rows} />};
 }
