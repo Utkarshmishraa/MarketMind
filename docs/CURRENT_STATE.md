@@ -20,7 +20,7 @@
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
 - 15 Nov 13:08 IST · `4ee1ea16` · collector deployed, check passed · collector at 4ee1ea16; no ticket names this commit
-- 15 Nov 13:06 IST · `4ee1ea16` · deployed, check passed · T-3004, T-3023, T-3190, T-3202, T-3205, T-3238, T-3340, T-3344, T-3351, T-3353, T-3365, T-3376, T-3377, T-3411, T-3429, T-3451, T-3454, T-3458, T-3459, T-3460, T-3465, T-3466, T-3467, T-3468, T-3478, T-3479, T-3516, T-3517, T-3533, T-3553, T-3563, T-3564, T-3590, T-3591, T-3607, T-3608, T-3609, T-3610, T-3611, T-3612, T-3613, T-3616, T-3617, T-3618, T-3619, T-3620, T-3621, T-3627, T-3628, T-3633, T-3635, T-3640, T-3641
+- 15 Nov 13:06 IST · `4ee1ea16` · deployed, check passed · T-3004, T-3023, T-3190, T-3202, T-3205, T-3238, T-3340, T-3344, T-3351, T-3353, T-3365, T-3376, T-3377, T-3411, T-3429, T-3451, T-3454, T-3458, T-3459, T-3460, T-3465, T-3466, T-3467, T-3468, T-3478, T-3479, T-3516, T-3517, T-3533, T-3553, T-3563, T-3564, T-3590, T-3591, T-3607, T-3608, T-3609, T-3610, T-3611, T-3612, T-3613, T-3616, T-3617, T-3618, T-3619, T-3620, T-3621, T-3627, T-3628, T-3633, T-3635, T-3640, T-3641, T-3643
 - 15 Nov 12:56 IST · `499daa87` · rolled back to 499daa87 after 82cf46f3 · every service at 499daa87; no ticket names this commit
 - 15 Nov 12:56 IST · `82cf46f3` · not deployed: the deploy stopped · every service at 82cf46f3; no ticket names this commit
 - 14 Nov 18:01 IST · `499daa87` · collector deployed, check passed · collector at 499daa87; no ticket names this commit
