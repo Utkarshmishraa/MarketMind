@@ -17,7 +17,7 @@ from shared.contracts.event_kinds import STOP_HIT_KINDS
 from shared.contracts.money import rupees
 from shared.contracts.session_date import IST
 from shared.observability.service_token import service_headers
-from trades import at_line, expiry_settlement, fills_basis, gtt_plan, hedges, plan_restart, position_state, signal_levels, stop_read, target_extension
+from trades import at_line, expiry_settlement, fills_basis, gtt_plan, hedges, plan_restart, position_state, pullback_read, signal_levels, stop_read, target_extension
 from trades.live_ticks import _int
 from trades.personal_config import (_bar_closed_since, _local, _provenance, account_of_key, contract_expired, log,
                                     MIA_STOP_REACHED, PRIMARY_ACCOUNT, session_bounds)
@@ -341,8 +341,12 @@ class LevelsMixin:
                              **line_extra}
                     if trail:
                         extra["detail"] = {"trail": trail}
+                    read_words = ""
+                    if line:   # inside the line's band: this one alert carries the pullback read (one per dip)
+                        read_words, read_extra = pullback_read.stop_read_words(conn, pos, now)
+                        extra.update(read_extra)
                     if self._emit(conn, pos, kind, key, ltp, now,
-                                  f"{name} traded {ltp} — at or through {what}, read on {read.basis}.{loss}{line_words} "
+                                  f"{name} traded {ltp} — at or through {what}, read on {read.basis}.{loss}{line_words}{read_words} "
                                   f"No SL-M on options: exit with a limit order.", extra):
                         pos["events_seen"].append(kind)
                     stop_read.clear(pos)
