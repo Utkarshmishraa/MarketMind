@@ -228,7 +228,7 @@ export function pastCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
 export function pullbackCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
   const p = rec(ai?.pullback);
   const byProvider = rec(p.versus_fails), g = rec(p.grounding);
-  const totals = Object.values(byProvider).map(rec).reduce((t, r) => ({n: t.n + (num(r.n) ?? 0), right: t.right + (num(r.right) ?? 0),
+  const totals = Object.values(byProvider).map(rec).reduce<{n: number; right: number; fails: number}>((t, r) => ({n: t.n + (num(r.n) ?? 0), right: t.right + (num(r.right) ?? 0),
     fails: t.fails + (num(r.fails_right) ?? 0)}), {n: 0, right: 0, fails: 0});
   const rate = num(g.rate);
   const rows: Row[] = [
