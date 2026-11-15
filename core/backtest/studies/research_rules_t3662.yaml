@@ -1,0 +1,311 @@
+# T-3662 (owner 16 Nov 2026: "check all indices, no restriction on any index; calibrate and backtest them"). Pre-registered
+# 16 Nov 2026 before any figure: backtest/studies/t3662_every_index_preregistration.json. Three existing index rules (the T-3450 IV-percentile option
+# buy on real NSE F&O closes, the T-3249 RSI 30/70 and EMA 9/21 index rules on 5-minute bars) copied
+# UNCHANGED onto every index that had none: one row per index, so each index gets its own verdict. Development span and forward
+# sessions only (backtest.splits: the holdout is never read); every figure UNCALIBRATED until measured; NOT CERTIFIED. BSE rows are
+# listed UNAVAILABLE with the reason (never dropped). Kept in this file (research_rules.yaml parts).
+schema: research_rules/1
+rules:
+  - name: IDX_IV_PCTL_OPTION_BUY_FINNIFTY
+    title: "IV-percentile filter for option buying on FINNIFTY: the ATM monthly call and put bought at the close on real NSE F&O closes, held 3 sessions (the T-3450 rule, unchanged)"
+    ticket: T-3662
+    source: "backtest/studies/research_rules row ECON_IV_PCTL_OPTION_BUY (its own source and pre-registration), universe widened to FINNIFTY by T-3662 (owner 16 Nov 2026)"
+    preregistration: t3662_every_index_preregistration.json
+    detector: backtest.tools.economic_hypotheses:rule_iv_percentile
+    universe: [FINNIFTY]
+    timeframe: day
+    sides: long
+    costs: option
+    registered: 2026-11-16
+    warmup_sessions: 260
+    params: {fo_eod: true}
+    status: NOT CERTIFIED
+  - name: IDX_RSI_30_70_FINNIFTY
+    title: "RSI(14) re-cross on FINNIFTY: up through 30 (long), down through 70 (short), 5 / 15 / 30 / 45 / 60 min and day; by market type (the T-3249 index rule, unchanged)"
+    ticket: T-3662
+    source: "backtest/studies/research_rules row OSC_RSI_30_70_INDEX (its own source and pre-registration), universe widened to FINNIFTY by T-3662 (owner 16 Nov 2026)"
+    preregistration: t3662_every_index_preregistration.json
+    detector: backtest.tools.oscillator_rules:research_rule
+    universe: [FINNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-16
+    warmup_sessions: 250
+    params: {signal: "level", series: "rsi:14", long_up: 30, short_down: 70}
+    status: NOT CERTIFIED
+  - name: IDX_EMA_9_21_FINNIFTY
+    title: "EMA 9 crosses EMA 21 on FINNIFTY: above (long), below (short), 5 / 15 / 30 / 45 / 60 min and day; by market type (the T-3249 index rule, unchanged)"
+    ticket: T-3662
+    source: "backtest/studies/research_rules row XO_EMA_9_21_INDEX (its own source and pre-registration), universe widened to FINNIFTY by T-3662 (owner 16 Nov 2026)"
+    preregistration: t3662_every_index_preregistration.json
+    detector: backtest.tools.oscillator_rules:research_rule
+    universe: [FINNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-16
+    warmup_sessions: 250
+    params: {signal: "cross", fast: "ema:9", slow: "ema:21"}
+    status: NOT CERTIFIED
+  - name: IDX_IV_PCTL_OPTION_BUY_MIDCPNIFTY
+    title: "IV-percentile filter for option buying on MIDCPNIFTY: the ATM monthly call and put bought at the close on real NSE F&O closes, held 3 sessions (the T-3450 rule, unchanged)"
+    ticket: T-3662
+    source: "backtest/studies/research_rules row ECON_IV_PCTL_OPTION_BUY (its own source and pre-registration), universe widened to MIDCPNIFTY by T-3662 (owner 16 Nov 2026)"
+    preregistration: t3662_every_index_preregistration.json
+    detector: backtest.tools.economic_hypotheses:rule_iv_percentile
+    universe: [MIDCPNIFTY]
+    timeframe: day
+    sides: long
+    costs: option
+    registered: 2026-11-16
+    warmup_sessions: 260
+    params: {fo_eod: true}
+    status: NOT CERTIFIED
+  - name: IDX_RSI_30_70_MIDCPNIFTY
+    title: "RSI(14) re-cross on MIDCPNIFTY: up through 30 (long), down through 70 (short), 5 / 15 / 30 / 45 / 60 min and day; by market type (the T-3249 index rule, unchanged)"
+    ticket: T-3662
+    source: "backtest/studies/research_rules row OSC_RSI_30_70_INDEX (its own source and pre-registration), universe widened to MIDCPNIFTY by T-3662 (owner 16 Nov 2026)"
+    preregistration: t3662_every_index_preregistration.json
+    detector: backtest.tools.oscillator_rules:research_rule
+    universe: [MIDCPNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-16
+    warmup_sessions: 250
+    params: {signal: "level", series: "rsi:14", long_up: 30, short_down: 70}
+    status: NOT CERTIFIED
+  - name: IDX_EMA_9_21_MIDCPNIFTY
+    title: "EMA 9 crosses EMA 21 on MIDCPNIFTY: above (long), below (short), 5 / 15 / 30 / 45 / 60 min and day; by market type (the T-3249 index rule, unchanged)"
+    ticket: T-3662
+    source: "backtest/studies/research_rules row XO_EMA_9_21_INDEX (its own source and pre-registration), universe widened to MIDCPNIFTY by T-3662 (owner 16 Nov 2026)"
+    preregistration: t3662_every_index_preregistration.json
+    detector: backtest.tools.oscillator_rules:research_rule
+    universe: [MIDCPNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-16
+    warmup_sessions: 250
+    params: {signal: "cross", fast: "ema:9", slow: "ema:21"}
+    status: NOT CERTIFIED
+  - name: IDX_IV_PCTL_OPTION_BUY_NIFTYNXT50
+    title: "IV-percentile filter for option buying on NIFTYNXT50: the ATM monthly call and put bought at the close on real NSE F&O closes, held 3 sessions (the T-3450 rule, unchanged)"
+    ticket: T-3662
+    source: "backtest/studies/research_rules row ECON_IV_PCTL_OPTION_BUY (its own source and pre-registration), universe widened to NIFTYNXT50 by T-3662 (owner 16 Nov 2026)"
+    preregistration: t3662_every_index_preregistration.json
+    detector: backtest.tools.economic_hypotheses:rule_iv_percentile
+    universe: [NIFTYNXT50]
+    timeframe: day
+    sides: long
+    costs: option
+    registered: 2026-11-16
+    warmup_sessions: 260
+    params: {fo_eod: true}
+    status: NOT CERTIFIED
+  - name: IDX_RSI_30_70_NIFTYNXT50
+    title: "RSI(14) re-cross on NIFTYNXT50: up through 30 (long), down through 70 (short), 5 / 15 / 30 / 45 / 60 min and day; by market type (the T-3249 index rule, unchanged)"
+    ticket: T-3662
+    source: "backtest/studies/research_rules row OSC_RSI_30_70_INDEX (its own source and pre-registration), universe widened to NIFTYNXT50 by T-3662 (owner 16 Nov 2026)"
+    preregistration: t3662_every_index_preregistration.json
+    detector: backtest.tools.oscillator_rules:research_rule
+    universe: [NIFTYNXT50]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-16
+    warmup_sessions: 250
+    params: {signal: "level", series: "rsi:14", long_up: 30, short_down: 70}
+    status: NOT CERTIFIED
+  - name: IDX_EMA_9_21_NIFTYNXT50
+    title: "EMA 9 crosses EMA 21 on NIFTYNXT50: above (long), below (short), 5 / 15 / 30 / 45 / 60 min and day; by market type (the T-3249 index rule, unchanged)"
+    ticket: T-3662
+    source: "backtest/studies/research_rules row XO_EMA_9_21_INDEX (its own source and pre-registration), universe widened to NIFTYNXT50 by T-3662 (owner 16 Nov 2026)"
+    preregistration: t3662_every_index_preregistration.json
+    detector: backtest.tools.oscillator_rules:research_rule
+    universe: [NIFTYNXT50]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-16
+    warmup_sessions: 250
+    params: {signal: "cross", fast: "ema:9", slow: "ema:21"}
+    status: NOT CERTIFIED
+  - name: IDX_IV_PCTL_OPTION_BUY_NIFTYFPI
+    title: "IV-percentile filter for option buying on NIFTYFPI: the ATM monthly call and put bought at the close on real NSE F&O closes, held 3 sessions (the T-3450 rule, unchanged)"
+    ticket: T-3662
+    source: "backtest/studies/research_rules row ECON_IV_PCTL_OPTION_BUY (its own source and pre-registration), universe widened to NIFTYFPI by T-3662 (owner 16 Nov 2026)"
+    preregistration: t3662_every_index_preregistration.json
+    detector: backtest.tools.economic_hypotheses:rule_iv_percentile
+    universe: [NIFTYFPI]
+    timeframe: day
+    sides: long
+    costs: option
+    registered: 2026-11-16
+    warmup_sessions: 260
+    params: {fo_eod: true}
+    status: NOT CERTIFIED
+  - name: IDX_RSI_30_70_NIFTYFPI
+    title: "RSI(14) re-cross on NIFTYFPI: up through 30 (long), down through 70 (short), 5 / 15 / 30 / 45 / 60 min and day; by market type (the T-3249 index rule, unchanged)"
+    ticket: T-3662
+    source: "backtest/studies/research_rules row OSC_RSI_30_70_INDEX (its own source and pre-registration), universe widened to NIFTYFPI by T-3662 (owner 16 Nov 2026)"
+    preregistration: t3662_every_index_preregistration.json
+    detector: backtest.tools.oscillator_rules:research_rule
+    universe: [NIFTYFPI]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-16
+    warmup_sessions: 250
+    params: {signal: "level", series: "rsi:14", long_up: 30, short_down: 70}
+    status: NOT CERTIFIED
+  - name: IDX_EMA_9_21_NIFTYFPI
+    title: "EMA 9 crosses EMA 21 on NIFTYFPI: above (long), below (short), 5 / 15 / 30 / 45 / 60 min and day; by market type (the T-3249 index rule, unchanged)"
+    ticket: T-3662
+    source: "backtest/studies/research_rules row XO_EMA_9_21_INDEX (its own source and pre-registration), universe widened to NIFTYFPI by T-3662 (owner 16 Nov 2026)"
+    preregistration: t3662_every_index_preregistration.json
+    detector: backtest.tools.oscillator_rules:research_rule
+    universe: [NIFTYFPI]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-16
+    warmup_sessions: 250
+    params: {signal: "cross", fast: "ema:9", slow: "ema:21"}
+    status: NOT CERTIFIED
+  - name: IDX_IV_PCTL_OPTION_BUY_SENSEX
+    title: "IV-percentile filter for option buying on SENSEX: the ATM monthly call and put bought at the close on real NSE F&O closes, held 3 sessions (the T-3450 rule, unchanged)"
+    ticket: T-3662
+    source: "backtest/studies/research_rules row ECON_IV_PCTL_OPTION_BUY (its own source and pre-registration), universe widened to SENSEX by T-3662 (owner 16 Nov 2026)"
+    preregistration: t3662_every_index_preregistration.json
+    detector: backtest.tools.economic_hypotheses:rule_iv_percentile
+    universe: [SENSEX]
+    timeframe: day
+    sides: long
+    costs: option
+    registered: 2026-11-16
+    warmup_sessions: 260
+    params: {fo_eod: true}
+    status: NOT CERTIFIED
+    unavailable: "no BSE index history in the backtest store yet: the history fetch resolves tokens from the NSE instrument list only (backtest.core.data._catalogue) and the F&O end-of-day store holds NSE bhavcopy only; the chain recorder and the collector record it live from 16 Nov 2026 (T-3662), so the row runs once a BSE history source is added"
+  - name: IDX_RSI_30_70_SENSEX
+    title: "RSI(14) re-cross on SENSEX: up through 30 (long), down through 70 (short), 5 / 15 / 30 / 45 / 60 min and day; by market type (the T-3249 index rule, unchanged)"
+    ticket: T-3662
+    source: "backtest/studies/research_rules row OSC_RSI_30_70_INDEX (its own source and pre-registration), universe widened to SENSEX by T-3662 (owner 16 Nov 2026)"
+    preregistration: t3662_every_index_preregistration.json
+    detector: backtest.tools.oscillator_rules:research_rule
+    universe: [SENSEX]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-16
+    warmup_sessions: 250
+    params: {signal: "level", series: "rsi:14", long_up: 30, short_down: 70}
+    status: NOT CERTIFIED
+    unavailable: "no BSE index history in the backtest store yet: the history fetch resolves tokens from the NSE instrument list only (backtest.core.data._catalogue) and the F&O end-of-day store holds NSE bhavcopy only; the chain recorder and the collector record it live from 16 Nov 2026 (T-3662), so the row runs once a BSE history source is added"
+  - name: IDX_EMA_9_21_SENSEX
+    title: "EMA 9 crosses EMA 21 on SENSEX: above (long), below (short), 5 / 15 / 30 / 45 / 60 min and day; by market type (the T-3249 index rule, unchanged)"
+    ticket: T-3662
+    source: "backtest/studies/research_rules row XO_EMA_9_21_INDEX (its own source and pre-registration), universe widened to SENSEX by T-3662 (owner 16 Nov 2026)"
+    preregistration: t3662_every_index_preregistration.json
+    detector: backtest.tools.oscillator_rules:research_rule
+    universe: [SENSEX]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-16
+    warmup_sessions: 250
+    params: {signal: "cross", fast: "ema:9", slow: "ema:21"}
+    status: NOT CERTIFIED
+    unavailable: "no BSE index history in the backtest store yet: the history fetch resolves tokens from the NSE instrument list only (backtest.core.data._catalogue) and the F&O end-of-day store holds NSE bhavcopy only; the chain recorder and the collector record it live from 16 Nov 2026 (T-3662), so the row runs once a BSE history source is added"
+  - name: IDX_IV_PCTL_OPTION_BUY_BANKEX
+    title: "IV-percentile filter for option buying on BANKEX: the ATM monthly call and put bought at the close on real NSE F&O closes, held 3 sessions (the T-3450 rule, unchanged)"
+    ticket: T-3662
+    source: "backtest/studies/research_rules row ECON_IV_PCTL_OPTION_BUY (its own source and pre-registration), universe widened to BANKEX by T-3662 (owner 16 Nov 2026)"
+    preregistration: t3662_every_index_preregistration.json
+    detector: backtest.tools.economic_hypotheses:rule_iv_percentile
+    universe: [BANKEX]
+    timeframe: day
+    sides: long
+    costs: option
+    registered: 2026-11-16
+    warmup_sessions: 260
+    params: {fo_eod: true}
+    status: NOT CERTIFIED
+    unavailable: "no BSE index history in the backtest store yet: the history fetch resolves tokens from the NSE instrument list only (backtest.core.data._catalogue) and the F&O end-of-day store holds NSE bhavcopy only; the chain recorder and the collector record it live from 16 Nov 2026 (T-3662), so the row runs once a BSE history source is added"
+  - name: IDX_RSI_30_70_BANKEX
+    title: "RSI(14) re-cross on BANKEX: up through 30 (long), down through 70 (short), 5 / 15 / 30 / 45 / 60 min and day; by market type (the T-3249 index rule, unchanged)"
+    ticket: T-3662
+    source: "backtest/studies/research_rules row OSC_RSI_30_70_INDEX (its own source and pre-registration), universe widened to BANKEX by T-3662 (owner 16 Nov 2026)"
+    preregistration: t3662_every_index_preregistration.json
+    detector: backtest.tools.oscillator_rules:research_rule
+    universe: [BANKEX]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-16
+    warmup_sessions: 250
+    params: {signal: "level", series: "rsi:14", long_up: 30, short_down: 70}
+    status: NOT CERTIFIED
+    unavailable: "no BSE index history in the backtest store yet: the history fetch resolves tokens from the NSE instrument list only (backtest.core.data._catalogue) and the F&O end-of-day store holds NSE bhavcopy only; the chain recorder and the collector record it live from 16 Nov 2026 (T-3662), so the row runs once a BSE history source is added"
+  - name: IDX_EMA_9_21_BANKEX
+    title: "EMA 9 crosses EMA 21 on BANKEX: above (long), below (short), 5 / 15 / 30 / 45 / 60 min and day; by market type (the T-3249 index rule, unchanged)"
+    ticket: T-3662
+    source: "backtest/studies/research_rules row XO_EMA_9_21_INDEX (its own source and pre-registration), universe widened to BANKEX by T-3662 (owner 16 Nov 2026)"
+    preregistration: t3662_every_index_preregistration.json
+    detector: backtest.tools.oscillator_rules:research_rule
+    universe: [BANKEX]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-16
+    warmup_sessions: 250
+    params: {signal: "cross", fast: "ema:9", slow: "ema:21"}
+    status: NOT CERTIFIED
+    unavailable: "no BSE index history in the backtest store yet: the history fetch resolves tokens from the NSE instrument list only (backtest.core.data._catalogue) and the F&O end-of-day store holds NSE bhavcopy only; the chain recorder and the collector record it live from 16 Nov 2026 (T-3662), so the row runs once a BSE history source is added"
+  - name: IDX_IV_PCTL_OPTION_BUY_SENSEX50
+    title: "IV-percentile filter for option buying on SENSEX50: the ATM monthly call and put bought at the close on real NSE F&O closes, held 3 sessions (the T-3450 rule, unchanged)"
+    ticket: T-3662
+    source: "backtest/studies/research_rules row ECON_IV_PCTL_OPTION_BUY (its own source and pre-registration), universe widened to SENSEX50 by T-3662 (owner 16 Nov 2026)"
+    preregistration: t3662_every_index_preregistration.json
+    detector: backtest.tools.economic_hypotheses:rule_iv_percentile
+    universe: [SENSEX50]
+    timeframe: day
+    sides: long
+    costs: option
+    registered: 2026-11-16
+    warmup_sessions: 260
+    params: {fo_eod: true}
+    status: NOT CERTIFIED
+    unavailable: "no BSE index history in the backtest store yet: the history fetch resolves tokens from the NSE instrument list only (backtest.core.data._catalogue) and the F&O end-of-day store holds NSE bhavcopy only; the chain recorder and the collector record it live from 16 Nov 2026 (T-3662), so the row runs once a BSE history source is added"
+  - name: IDX_RSI_30_70_SENSEX50
+    title: "RSI(14) re-cross on SENSEX50: up through 30 (long), down through 70 (short), 5 / 15 / 30 / 45 / 60 min and day; by market type (the T-3249 index rule, unchanged)"
+    ticket: T-3662
+    source: "backtest/studies/research_rules row OSC_RSI_30_70_INDEX (its own source and pre-registration), universe widened to SENSEX50 by T-3662 (owner 16 Nov 2026)"
+    preregistration: t3662_every_index_preregistration.json
+    detector: backtest.tools.oscillator_rules:research_rule
+    universe: [SENSEX50]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-16
+    warmup_sessions: 250
+    params: {signal: "level", series: "rsi:14", long_up: 30, short_down: 70}
+    status: NOT CERTIFIED
+    unavailable: "no BSE index history in the backtest store yet: the history fetch resolves tokens from the NSE instrument list only (backtest.core.data._catalogue) and the F&O end-of-day store holds NSE bhavcopy only; the chain recorder and the collector record it live from 16 Nov 2026 (T-3662), so the row runs once a BSE history source is added"
+  - name: IDX_EMA_9_21_SENSEX50
+    title: "EMA 9 crosses EMA 21 on SENSEX50: above (long), below (short), 5 / 15 / 30 / 45 / 60 min and day; by market type (the T-3249 index rule, unchanged)"
+    ticket: T-3662
+    source: "backtest/studies/research_rules row XO_EMA_9_21_INDEX (its own source and pre-registration), universe widened to SENSEX50 by T-3662 (owner 16 Nov 2026)"
+    preregistration: t3662_every_index_preregistration.json
+    detector: backtest.tools.oscillator_rules:research_rule
+    universe: [SENSEX50]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-16
+    warmup_sessions: 250
+    params: {signal: "cross", fast: "ema:9", slow: "ema:21"}
+    status: NOT CERTIFIED
+    unavailable: "no BSE index history in the backtest store yet: the history fetch resolves tokens from the NSE instrument list only (backtest.core.data._catalogue) and the F&O end-of-day store holds NSE bhavcopy only; the chain recorder and the collector record it live from 16 Nov 2026 (T-3662), so the row runs once a BSE history source is added"
