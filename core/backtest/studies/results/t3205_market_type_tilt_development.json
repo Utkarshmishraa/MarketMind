@@ -1,0 +1,428 @@
+{
+  "study": "backtest.tools.market_type_tilt_study",
+  "ticket": "T-3205",
+  "prereg": "t3205_market_type_tilt_preregistration.json",
+  "prereg_digest": "d863396a16e040e3",
+  "layer": "UNDERLYING_REPLAY",
+  "span": "development only (holdout never read)",
+  "snapshot_session": "2026-11-13",
+  "rows_scored": [
+    "MY_BANKNIFTY_BREAKDOWN_DEMA_15",
+    "MY_BANKNIFTY_TREND_CALLS_2_SESSIONS",
+    "MY_BANKNIFTY_TREND_CALLS_SAME_DAY",
+    "MY_BANKNIFTY_TREND_PUTS_2_SESSIONS",
+    "MY_BANKNIFTY_TREND_PUTS_SAME_DAY",
+    "MY_DEMA_10_20_15_BREAKDOWN",
+    "MY_INDEX_BREAKOUT_EMA_45",
+    "MY_INDEX_EMA_9_20_45_BREAKOUT",
+    "MY_NIFTY_TREND_CALLS_SAME_DAY",
+    "MY_NIFTY_TREND_PUTS_SAME_DAY",
+    "MY_STOCK_EMA_9_20_45_HOLD_2_SESSIONS",
+    "MY_STRONG_RUNNING_TREND"
+  ],
+  "cells": [
+    {
+      "row": "MY_INDEX_BREAKOUT_EMA_45",
+      "side": "long",
+      "market": "down",
+      "n": 36,
+      "mean": 0.162,
+      "t": 1.16
+    },
+    {
+      "row": "MY_INDEX_BREAKOUT_EMA_45",
+      "side": "long",
+      "market": "sideways",
+      "n": 53,
+      "mean": 0.302,
+      "t": 2.49
+    },
+    {
+      "row": "MY_INDEX_BREAKOUT_EMA_45",
+      "side": "long",
+      "market": "up",
+      "n": 125,
+      "mean": 0.106,
+      "t": 1.86
+    },
+    {
+      "row": "MY_NIFTY_TREND_CALLS_SAME_DAY",
+      "side": "long",
+      "market": "down",
+      "n": 9,
+      "mean": -0.547,
+      "t": -3.11
+    },
+    {
+      "row": "MY_NIFTY_TREND_CALLS_SAME_DAY",
+      "side": "long",
+      "market": "sideways",
+      "n": 70,
+      "mean": -0.238,
+      "t": -2.33
+    },
+    {
+      "row": "MY_NIFTY_TREND_CALLS_SAME_DAY",
+      "side": "long",
+      "market": "up",
+      "n": 721,
+      "mean": -0.058,
+      "t": -3.04
+    },
+    {
+      "row": "MY_NIFTY_TREND_PUTS_SAME_DAY",
+      "side": "short",
+      "market": "down",
+      "n": 150,
+      "mean": -0.124,
+      "t": -1.23
+    },
+    {
+      "row": "MY_NIFTY_TREND_PUTS_SAME_DAY",
+      "side": "short",
+      "market": "sideways",
+      "n": 11,
+      "mean": -0.914,
+      "t": -3.6
+    },
+    {
+      "row": "MY_NIFTY_TREND_PUTS_SAME_DAY",
+      "side": "short",
+      "market": "up",
+      "n": 2,
+      "mean": -0.726,
+      "t": null
+    },
+    {
+      "row": "MY_STOCK_EMA_9_20_45_HOLD_2_SESSIONS",
+      "side": "long",
+      "market": "down",
+      "n": 8003,
+      "mean": 0.113,
+      "t": -0.5
+    },
+    {
+      "row": "MY_STOCK_EMA_9_20_45_HOLD_2_SESSIONS",
+      "side": "long",
+      "market": "sideways",
+      "n": 11503,
+      "mean": 0.171,
+      "t": -0.05
+    },
+    {
+      "row": "MY_STOCK_EMA_9_20_45_HOLD_2_SESSIONS",
+      "side": "long",
+      "market": "up",
+      "n": 23584,
+      "mean": 0.236,
+      "t": 1.43
+    },
+    {
+      "row": "MY_BANKNIFTY_TREND_PUTS_2_SESSIONS",
+      "side": "short",
+      "market": "down",
+      "n": 57,
+      "mean": -0.206,
+      "t": -0.5
+    },
+    {
+      "row": "MY_BANKNIFTY_TREND_PUTS_2_SESSIONS",
+      "side": "short",
+      "market": "sideways",
+      "n": 18,
+      "mean": -0.608,
+      "t": -0.91
+    },
+    {
+      "row": "MY_BANKNIFTY_TREND_PUTS_2_SESSIONS",
+      "side": "short",
+      "market": "up",
+      "n": 5,
+      "mean": -0.449,
+      "t": -0.77
+    },
+    {
+      "row": "MY_BANKNIFTY_TREND_PUTS_SAME_DAY",
+      "side": "short",
+      "market": "down",
+      "n": 164,
+      "mean": -0.063,
+      "t": -0.5
+    },
+    {
+      "row": "MY_BANKNIFTY_TREND_PUTS_SAME_DAY",
+      "side": "short",
+      "market": "sideways",
+      "n": 44,
+      "mean": -0.692,
+      "t": -2.6
+    },
+    {
+      "row": "MY_BANKNIFTY_TREND_PUTS_SAME_DAY",
+      "side": "short",
+      "market": "up",
+      "n": 12,
+      "mean": -0.609,
+      "t": -3.41
+    },
+    {
+      "row": "MY_DEMA_10_20_15_BREAKDOWN",
+      "side": "short",
+      "market": "down",
+      "n": 52453,
+      "mean": 0.047,
+      "t": 0.55
+    },
+    {
+      "row": "MY_DEMA_10_20_15_BREAKDOWN",
+      "side": "short",
+      "market": "sideways",
+      "n": 71687,
+      "mean": 0.029,
+      "t": 0.35
+    },
+    {
+      "row": "MY_DEMA_10_20_15_BREAKDOWN",
+      "side": "short",
+      "market": "up",
+      "n": 175335,
+      "mean": 0.01,
+      "t": -0.8
+    },
+    {
+      "row": "MY_BANKNIFTY_TREND_CALLS_2_SESSIONS",
+      "side": "long",
+      "market": "down",
+      "n": 7,
+      "mean": 1.027,
+      "t": 0.9
+    },
+    {
+      "row": "MY_BANKNIFTY_TREND_CALLS_2_SESSIONS",
+      "side": "long",
+      "market": "sideways",
+      "n": 27,
+      "mean": -0.083,
+      "t": -0.28
+    },
+    {
+      "row": "MY_BANKNIFTY_TREND_CALLS_2_SESSIONS",
+      "side": "long",
+      "market": "up",
+      "n": 278,
+      "mean": 0.113,
+      "t": 1.37
+    },
+    {
+      "row": "MY_BANKNIFTY_TREND_CALLS_SAME_DAY",
+      "side": "long",
+      "market": "down",
+      "n": 15,
+      "mean": -0.254,
+      "t": -0.64
+    },
+    {
+      "row": "MY_BANKNIFTY_TREND_CALLS_SAME_DAY",
+      "side": "long",
+      "market": "sideways",
+      "n": 84,
+      "mean": -0.111,
+      "t": -1.16
+    },
+    {
+      "row": "MY_BANKNIFTY_TREND_CALLS_SAME_DAY",
+      "side": "long",
+      "market": "up",
+      "n": 804,
+      "mean": -0.042,
+      "t": -1.5
+    },
+    {
+      "row": "MY_INDEX_EMA_9_20_45_BREAKOUT",
+      "side": "long",
+      "market": "down",
+      "n": 57,
+      "mean": 0.218,
+      "t": 1.47
+    },
+    {
+      "row": "MY_INDEX_EMA_9_20_45_BREAKOUT",
+      "side": "long",
+      "market": "sideways",
+      "n": 82,
+      "mean": 0.213,
+      "t": 2.08
+    },
+    {
+      "row": "MY_INDEX_EMA_9_20_45_BREAKOUT",
+      "side": "long",
+      "market": "up",
+      "n": 218,
+      "mean": 0.041,
+      "t": 0.79
+    },
+    {
+      "row": "MY_STRONG_RUNNING_TREND",
+      "side": "long",
+      "market": "down",
+      "n": 165,
+      "mean": 0.111,
+      "t": 0.89
+    },
+    {
+      "row": "MY_STRONG_RUNNING_TREND",
+      "side": "long",
+      "market": "sideways",
+      "n": 263,
+      "mean": 0.171,
+      "t": 1.61
+    },
+    {
+      "row": "MY_STRONG_RUNNING_TREND",
+      "side": "long",
+      "market": "up",
+      "n": 895,
+      "mean": 0.122,
+      "t": 3.83
+    },
+    {
+      "row": "MY_BANKNIFTY_BREAKDOWN_DEMA_15",
+      "side": "short",
+      "market": "down",
+      "n": 41,
+      "mean": 0.135,
+      "t": 0.73
+    },
+    {
+      "row": "MY_BANKNIFTY_BREAKDOWN_DEMA_15",
+      "side": "short",
+      "market": "sideways",
+      "n": 46,
+      "mean": 0.133,
+      "t": 1.59
+    },
+    {
+      "row": "MY_BANKNIFTY_BREAKDOWN_DEMA_15",
+      "side": "short",
+      "market": "up",
+      "n": 97,
+      "mean": 0.162,
+      "t": 2.62
+    }
+  ],
+  "bonferroni_k": 36,
+  "z_star": 2.991,
+  "whole_search_tries": 11944836,
+  "whole_search_z": 5.761,
+  "label": "UNCALIBRATED; in-sample to the record the rules were chosen from",
+  "types": {
+    "up": {
+      "lowered": {
+        "n": 175449,
+        "cells": 4,
+        "left_out": 1,
+        "mean_net_pct": 0.01,
+        "se": 0.0126,
+        "t": 0.8,
+        "rows": [
+          "MY_BANKNIFTY_BREAKDOWN_DEMA_15",
+          "MY_BANKNIFTY_TREND_PUTS_2_SESSIONS",
+          "MY_BANKNIFTY_TREND_PUTS_SAME_DAY",
+          "MY_DEMA_10_20_15_BREAKDOWN"
+        ]
+      },
+      "kept": {
+        "n": 26625,
+        "cells": 7,
+        "left_out": 0,
+        "mean_net_pct": 0.2123,
+        "se": 0.1502,
+        "t": 1.41,
+        "rows": [
+          "MY_BANKNIFTY_TREND_CALLS_2_SESSIONS",
+          "MY_BANKNIFTY_TREND_CALLS_SAME_DAY",
+          "MY_INDEX_BREAKOUT_EMA_45",
+          "MY_INDEX_EMA_9_20_45_BREAKOUT",
+          "MY_NIFTY_TREND_CALLS_SAME_DAY",
+          "MY_STOCK_EMA_9_20_45_HOLD_2_SESSIONS",
+          "MY_STRONG_RUNNING_TREND"
+        ]
+      },
+      "verdict": "FAIL",
+      "whole_search": "does not clear"
+    },
+    "sideways": {
+      "lowered": {
+        "n": 254,
+        "cells": 6,
+        "left_out": 0,
+        "mean_net_pct": -0.3137,
+        "se": 0.1958,
+        "t": -1.6,
+        "rows": [
+          "MY_BANKNIFTY_TREND_CALLS_2_SESSIONS",
+          "MY_BANKNIFTY_TREND_CALLS_SAME_DAY",
+          "MY_BANKNIFTY_TREND_PUTS_2_SESSIONS",
+          "MY_BANKNIFTY_TREND_PUTS_SAME_DAY",
+          "MY_NIFTY_TREND_CALLS_SAME_DAY",
+          "MY_NIFTY_TREND_PUTS_SAME_DAY"
+        ]
+      },
+      "kept": {
+        "n": 83634,
+        "cells": 6,
+        "left_out": 0,
+        "mean_net_pct": 0.0494,
+        "se": 0.542,
+        "t": 0.09,
+        "rows": [
+          "MY_BANKNIFTY_BREAKDOWN_DEMA_15",
+          "MY_DEMA_10_20_15_BREAKDOWN",
+          "MY_INDEX_BREAKOUT_EMA_45",
+          "MY_INDEX_EMA_9_20_45_BREAKOUT",
+          "MY_STOCK_EMA_9_20_45_HOLD_2_SESSIONS",
+          "MY_STRONG_RUNNING_TREND"
+        ]
+      },
+      "verdict": "FAIL",
+      "whole_search": "does not clear"
+    },
+    "down": {
+      "lowered": {
+        "n": 8292,
+        "cells": 7,
+        "left_out": 0,
+        "mean_net_pct": 0.1133,
+        "se": 0.2241,
+        "t": 0.51,
+        "rows": [
+          "MY_BANKNIFTY_TREND_CALLS_2_SESSIONS",
+          "MY_BANKNIFTY_TREND_CALLS_SAME_DAY",
+          "MY_INDEX_BREAKOUT_EMA_45",
+          "MY_INDEX_EMA_9_20_45_BREAKOUT",
+          "MY_NIFTY_TREND_CALLS_SAME_DAY",
+          "MY_STOCK_EMA_9_20_45_HOLD_2_SESSIONS",
+          "MY_STRONG_RUNNING_TREND"
+        ]
+      },
+      "kept": {
+        "n": 52865,
+        "cells": 5,
+        "left_out": 0,
+        "mean_net_pct": 0.046,
+        "se": 0.0861,
+        "t": 0.53,
+        "rows": [
+          "MY_BANKNIFTY_BREAKDOWN_DEMA_15",
+          "MY_BANKNIFTY_TREND_PUTS_2_SESSIONS",
+          "MY_BANKNIFTY_TREND_PUTS_SAME_DAY",
+          "MY_DEMA_10_20_15_BREAKDOWN",
+          "MY_NIFTY_TREND_PUTS_SAME_DAY"
+        ]
+      },
+      "verdict": "FAIL",
+      "whole_search": "does not clear"
+    }
+  },
+  "passed": []
+}
