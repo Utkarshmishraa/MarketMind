@@ -8,7 +8,7 @@
   --tx: var(--text); --mu: var(--muted); --dim: var(--faint);
   --pri: color-mix(in srgb, var(--up) 30%, var(--bg)); --priL: color-mix(in srgb, var(--up) 50%, var(--bg)); --onpri: var(--text);
   --learn: color-mix(in srgb, var(--ok) 60%, var(--text)); --learnBg: var(--okBg); --learnL: var(--okL);
-  color: var(--tx); font-family: var(--font-sans); font-size: 14px; line-height: 1.42;
+  color: var(--tx); font-family: var(--font-sans); font-size: var(--f14); line-height: 1.42;
 }
 .scope {
   background: var(--bg); max-width: 1880px; margin: 0 auto; padding: 10px 16px 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0;
@@ -24,10 +24,10 @@
 .scope [data-dir='flat'] { color: var(--dim); }
 .scope [data-dir='critical'], .scope [data-tone='critical'] { color: var(--crit); }
 .scope [data-unavailable] { color: var(--crit); }
-.btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--s2); color: var(--tx); border-radius: 6px; padding: 1px 10px; cursor: pointer; text-decoration: none; font-size: 13px; min-height: var(--ctl-h); }
+.btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--s2); color: var(--tx); border-radius: 6px; padding: 1px 10px; cursor: pointer; text-decoration: none; font-size: var(--f14); min-height: var(--ctl-h); }
 .btn:hover { background: var(--s3); }
 .btn[aria-pressed='true'] { background: var(--learnBg); border-color: var(--learnL); color: var(--learn); }
-.primary { background: var(--pri); border-color: var(--priL); color: var(--onpri); justify-content: center; font-size: 14px; min-height: var(--ctl-h); flex-shrink: 0; margin-top: 8px; }
+.primary { background: var(--pri); border-color: var(--priL); color: var(--onpri); justify-content: center; font-size: var(--f14); min-height: var(--ctl-h); flex-shrink: 0; margin-top: 8px; }
 .linkBtn { background: none; border: 0; padding: 0; cursor: pointer; color: var(--tx); text-decoration: underline dotted; text-underline-offset: 3px; text-align: left; }
 .linkBtn[aria-pressed='true'] { font-weight: 700; color: var(--dec); }
 
@@ -42,7 +42,7 @@
 .rangeToday { position: absolute; top: 0; height: 10px; border-radius: 5px; background: var(--line2); }   /* T-2507: today's low..high inside the bar that also spans yesterday */
 .markOpen { position: absolute; top: 0; width: 8px; height: 10px; border: 2px solid var(--dec); transform: translateX(-50%); border-radius: 2px; }
 /* T-1536: the range bar's key (its marks were unlabelled): low ... marks ... high, the marks drawn as in the bar */
-.rangeKey { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 11px; line-height: 14px; color: var(--mu); }
+.rangeKey { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: var(--f12); line-height: 14px; color: var(--mu); }
 .rangeKeyMarks { display: inline-flex; align-items: center; gap: 4px; }
 .rangeKeyMarks i { display: inline-block; flex: none; margin-left: 4px; }
 .keyPrev { width: 2px; height: 10px; background: var(--dim); }
@@ -56,28 +56,28 @@ span.sparkSvg { display: block; height: 100%; }
 .sparkDot { position: absolute; right: 0; width: 8px; height: 8px; border-radius: 50%; transform: translate(50%, -50%); box-shadow: 0 0 0 2px var(--s1); }
 .sparkDot[data-dir='up'] { background: var(--up); }
 .sparkDot[data-dir='down'] { background: var(--down); }
-.sparkEnd { position: relative; flex: none; width: 9.5ch; font-size: 12px; }
+.sparkEnd { position: relative; flex: none; width: 9.5ch; font-size: var(--f12); }
 .sparkEnd b { position: absolute; left: 2px; transform: translateY(-50%); font-weight: 600; color: var(--tx); white-space: nowrap; }
 /* T-1536: the heatmap colour key, one line, the tiles' own tints */
-.heatKey { display: flex; align-items: center; gap: 3px; margin: 0 0 4px; font-size: 11px; line-height: 14px; color: var(--mu); flex-shrink: 0; }
+.heatKey { display: flex; align-items: center; gap: 3px; margin: 0 0 4px; font-size: var(--f12); line-height: 14px; color: var(--mu); flex-shrink: 0; }
 .heatKey i { display: inline-block; width: 14px; height: 10px; border-radius: 2px; }
-.heatKey small { margin-left: 6px; font-size: 11px; }
+.heatKey small { margin-left: 6px; font-size: var(--f12); }
 /* T-1536: a 2 px surface gap between the breadth segments */
 
 /* ── panels ───────────────────────────────────────────────────────────────────────────────────────────────────── */
-.from { font-size: 12px; color: var(--dim); margin: 0; }
+.from { font-size: var(--f12); color: var(--dim); margin: 0; }
 .from[data-stale] { color: var(--act); }
 p.from { margin: 0 0 4px; flex-shrink: 0; }
-.h3 { display: flex; align-items: center; gap: 6px; font-size: 12px; letter-spacing: .05em; text-transform: uppercase; color: var(--dim); font-weight: 600; margin: 8px 0 4px; }
+.h3 { display: flex; align-items: center; gap: 6px; font-size: var(--f12); letter-spacing: .05em; text-transform: uppercase; color: var(--dim); font-weight: 600; margin: 8px 0 4px; }
 .h3:first-child { margin-top: 0; }
-.notice { font-size: 13px; color: var(--act); margin: 0 0 6px; flex-shrink: 0; }
+.notice { font-size: var(--f14); color: var(--act); margin: 0 0 6px; flex-shrink: 0; }
 .unavailable { color: var(--crit); border: 1px solid var(--critL); border-radius: 6px; padding: 6px 10px; font-size: 13.5px; margin: 0; }
 .scope [data-loading] { color: var(--dim); font-style: italic; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; flex-wrap: wrap; }
-.seg button { background: var(--s2); color: var(--mu); border: 0; padding: 2px 9px; cursor: pointer; font-size: 13px; min-height: var(--ctl-h); }
+.seg button { background: var(--s2); color: var(--mu); border: 0; padding: 2px 9px; cursor: pointer; font-size: var(--f14); min-height: var(--ctl-h); }
 .seg button[aria-pressed='true'] { background: var(--s3); color: var(--tx); font-weight: 600; }
 .seg :focus-visible { outline-offset: -2px; }   /* T-1484: the segment box clips; the ring is drawn inside the button */
-.select { background: var(--s2); border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; font-size: 13px; color: var(--tx); min-height: var(--ctl-h); }
+.select { background: var(--s2); border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; font-size: var(--f14); color: var(--tx); min-height: var(--ctl-h); }
 
 /* T-2507 H (owner 31 Oct: square tiles): every size is a variable HeatBody sets from layout.json dashboardHeat (heatVars).
    The map box is as tall as its content up to --heat-max-h and scrolls inside, never sideways; the sector blocks flow in
@@ -89,7 +89,7 @@ p.from { margin: 0 0 4px; flex-shrink: 0; }
 .heat[data-mode='move'] .heatMap { columns: auto; display: grid; grid-template-columns: repeat(auto-fill, var(--heat-tile)); gap: var(--heat-gap); }
 .sector { break-inside: avoid; display: grid; grid-template-columns: repeat(auto-fill, var(--heat-tile)); gap: var(--heat-gap); margin-bottom: calc(2 * var(--heat-gap)); padding: var(--heat-gap); border: 1px solid var(--line); border-radius: 5px; }
 .sector:not([data-sector]) { display: contents; }
-.sectorHead { grid-column: 1 / -1; display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 2px 4px; font-size: 12px; line-height: 1.2; color: var(--mu); min-width: 0; }
+.sectorHead { grid-column: 1 / -1; display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 2px 4px; font-size: var(--f12); line-height: 1.2; color: var(--mu); min-width: 0; }
 .sectorHead > span { white-space: nowrap; }
 .sectorHead em { font-style: normal; font-family: var(--font-mono); }
 .tile { box-sizing: border-box; width: var(--heat-tile); height: auto; aspect-ratio: 1 / 1; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: var(--s2); cursor: pointer; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 4px; text-align: center; color: var(--tx); min-width: 0; overflow: hidden; }
@@ -104,12 +104,12 @@ p.from { margin: 0 0 4px; flex-shrink: 0; }
 /* bars: sectors (diverging around 0) and movers (one scale for both sides) */
 .sectorBars, .barList { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-rows: minmax(24px, 1fr); align-content: stretch; }
 .sectorBars { grid-auto-rows: minmax(32px, auto); align-content: start; }
-.sectorBars li { display: grid; grid-template-columns: max-content minmax(0, 1fr) 60px 2ch; line-height: 1.15; align-items: center; gap: 6px; font-size: 13px; min-width: 0; border-top: 1px solid var(--line); }
+.sectorBars li { display: grid; grid-template-columns: max-content minmax(0, 1fr) 60px 2ch; line-height: 1.15; align-items: center; gap: 6px; font-size: var(--f14); min-width: 0; border-top: 1px solid var(--line); }
 .sectorBars li:first-child { border-top: 0; }
-.sectorBars small { font-size: 12px; color: var(--dim); text-align: right; }
+.sectorBars small { font-size: var(--f12); color: var(--dim); text-align: right; }
 .sectorBars li > .num { text-align: right; white-space: nowrap; }
 .sectorBars[data-stale] { opacity: .7; }
-.secName { white-space: nowrap; min-width: 0; font-size: 13px; }
+.secName { white-space: nowrap; min-width: 0; font-size: var(--f14); }
 .divTrack { position: relative; height: 10px; background: var(--s2); border-radius: 3px; }
 .divTrack::after { content: ''; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--line2); }
 .divTrack i, .barTrack i { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
@@ -121,7 +121,7 @@ p.from { margin: 0 0 4px; flex-shrink: 0; }
 .barList { flex: 1; }
 .barList li { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; align-items: center; gap: 6px; font-size: 13.5px; border-top: 1px solid var(--line); min-width: 0; }
 .barList li:first-child { border-top: 0; }
-.barList li > button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.barList li > button { overflow-wrap: break-word; font-weight: 600; }
 .barList li > .num { text-align: right; white-space: nowrap; }
 .barTrack { position: relative; height: 10px; background: var(--s2); border-radius: 3px; }
 .barTrack i { left: 0; }
@@ -188,9 +188,9 @@ span.idxSpark { display: none; }
    later never pushes the body down; the heatmap index chooser has a fixed width so the choices arriving move nothing. */
 .scope :global(.ui-card-head) { min-height: 30px; }
 /* T-1481: a footer line gives way (ellipsis, full text in its title) so the Glossary button beside it stays on a 390 px screen */
-.footText { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.heatCtl .select { width: 132px; min-height: 22px; height: 22px; padding: 0 4px; font-size: 12px; }
-.heatCtl .seg button { min-height: 22px; height: 22px; padding: 0 8px; font-size: 12px; }
+.footText { overflow-wrap: break-word; flex: 1 1 auto; min-width: 0; }
+.heatCtl .select { width: 132px; min-height: 22px; height: 22px; padding: 0 4px; font-size: var(--f12); }
+.heatCtl .seg button { min-height: 22px; height: 22px; padding: 0 8px; font-size: var(--f12); }
 
 /* T-1394 port: the card bodies of the one-layout Dashboard (parts.jsx). Each body fits its half-height card; a long list
    scrolls inside the card body (ui.css), never the page. */
@@ -198,15 +198,15 @@ span.idxSpark { display: none; }
    empty bottom half (t552 "no wasted space"); 26 px at the least */
 .idx { display: flex; flex-direction: column; gap: 2px; min-width: 0; min-height: 100%; }
 svg.spark, span.spark { display: block; width: 100%; height: auto; min-height: 26px; flex: 1 1 26px; }
-.line { margin: 0; font-size: 13px; line-height: 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
-.dim { color: var(--dim); font-size: 12px; margin: 0; }
+.line { margin: 0; font-size: var(--f14); line-height: 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
+.dim { color: var(--dim); font-size: var(--f12); margin: 0; }
 p.dim { line-height: 16px; }
-.rows { margin: 0; display: grid; gap: 2px; font-size: 13px; }
+.rows { margin: 0; display: grid; gap: 2px; font-size: var(--f14); }
 .rows > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 8px; align-items: baseline; border-top: 1px solid var(--line); padding-top: 2px; }
 .rows > div:first-child { border-top: 0; }
-.rows dt { color: var(--dim); font-size: 12px; min-width: 0; }
+.rows dt { color: var(--dim); font-size: var(--f12); min-width: 0; }
 .rows dd { margin: 0; min-width: 0; overflow-wrap: break-word; }
-.gloss { margin: 0; display: grid; gap: 6px; font-size: 13px; }
+.gloss { margin: 0; display: grid; gap: 6px; font-size: var(--f14); }
 .gloss dt { font-weight: 600; }
 .gloss dd { margin: 0; color: var(--mu); }
 .heatCtl { display: inline-flex; gap: 6px; align-items: center; }

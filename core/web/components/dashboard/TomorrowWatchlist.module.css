@@ -27,4 +27,4 @@
 .pickFacts :global(.ui-chip) { font-weight: 400; }
 .pickFacts [data-move="gain"] { color: var(--up); }
 .pickFacts [data-move="loss"] { color: var(--down); }
-.pickLine { margin-top: var(--space); font-size: var(--f12); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pickLine { overflow-wrap: break-word; margin-top: var(--space); font-size: var(--f12); color: var(--muted); }

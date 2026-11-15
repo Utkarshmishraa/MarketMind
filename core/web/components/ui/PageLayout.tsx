@@ -20,11 +20,9 @@ export interface PageLayoutProps {
   /** the page's own <DrawerEntry> drawers (T-1666), drawn in this page's box like the cards' drawers */
   drawers?: ReactNode;
   label: string;
-  /** T-2491: the cards fill their rows (CardGrid fill): for a page that often has only a few cards */
-  fill?: boolean;
 }
 
-export default function PageLayout({kpis, cards, list, top, children, drawers, label, fill = false}: PageLayoutProps) {
+export default function PageLayout({kpis, cards, list, top, children, drawers, label}: PageLayoutProps) {
   const hasList = Boolean(list);
   const pageRef = useRef<HTMLDivElement>(null);
   // T-3401 (owner 12 Nov 2026), was T-2419: with a list column, the list scrolls on its own and the main column (the
@@ -49,7 +47,7 @@ export default function PageLayout({kpis, cards, list, top, children, drawers, l
           {hasList ? <div className="ui-list ui-side-scroll" role="region" aria-label={`${label}: list`}>{list}</div> : null}
           <div className="ui-main">
             {top || null}
-            {cards ? <CardGrid cards={cards} hasList={hasList} label={`${label}: cards`} fill={fill} /> : children}
+            {cards ? <CardGrid cards={cards} hasList={hasList} label={`${label}: cards`} /> : children}
           </div>
         </div>
         {drawers || null}

@@ -2,33 +2,33 @@
    (personal/PersonalTrades.module.css before the 9 Nov rebuild); shared tokens only (ui-tokens). */
 .seg { display: inline-flex; flex-wrap: wrap; gap: 4px; margin: 0 0 6px; }
 .seg button { border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; background: var(--panel2); color: var(--muted);
-  min-height: var(--ctl-h); cursor: pointer; font: inherit; font-size: 13px; }
+  min-height: var(--ctl-h); cursor: pointer; font: inherit; font-size: var(--f14); }
 .seg button[aria-pressed='true'] { color: var(--text); border-color: var(--focus); }
-.dim { color: var(--faint); font-size: 13px; margin: 0; }
-.warn { color: var(--act); font-size: 13px; margin: 0; }
+.dim { color: var(--faint); font-size: var(--f14); margin: 0; }
+.warn { color: var(--act); font-size: var(--f14); margin: 0; }
 .chartSvg { width: 100%; height: 140px; display: block; }
 .bar { fill: var(--up); }
 .barWarn { fill: var(--down); }
-.svgText { fill: var(--muted); font-size: 12px; font-family: var(--font-mono); }
+.svgText { fill: var(--muted); font-size: var(--f12); font-family: var(--font-mono); }
 .fixList { margin: 0; padding-left: 18px; display: grid; gap: 8px; font-size: 13.5px; }
 .calendars { display: flex; flex-wrap: wrap; gap: 12px; }
-.cal { border-collapse: separate; border-spacing: 3px; font-size: 12px; width: 100%; table-layout: fixed; }
+.cal { border-collapse: separate; border-spacing: 3px; font-size: var(--f12); width: 100%; table-layout: fixed; }
 .cal caption { text-align: left; font-weight: 600; color: var(--muted); padding-bottom: 2px; }
 .cal th { color: var(--faint); font-weight: 600; }
 .cal td { font-family: var(--font-mono); padding: 2px; border-radius: 4px; background: var(--panel2); color: var(--muted); text-align: center;
   min-width: 0; height: 24px; vertical-align: top; overflow-wrap: break-word; }
-.cal td small { display: block; font-size: 11px; }
+.cal td small { display: block; font-size: var(--f12); }
 .cal td[data-kind='weekend'] { background: transparent; color: var(--faint); }
 .cal td[data-kind='holiday'] { background: transparent; border: 1px dashed var(--line); }
 .cal td[data-tone='up'] { color: var(--up); }
 .cal td[data-tone='down'] { color: var(--down); }
-.alertList { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; font-size: 13px; }
+.alertList { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; font-size: var(--f14); }
 .alertList li { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 8px; align-items: baseline; padding: 3px 0;
   border-top: 1px solid var(--line); }
-.alertList li strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.alertList li strong { overflow-wrap: break-word; font-weight: 600; }
 .alertList li[data-tone='crit'] { color: var(--crit); }
 .alertList li[data-tone='act'] { color: var(--act); }
-.table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.table { width: 100%; border-collapse: collapse; font-size: var(--f14); }
 .table th, .table td { text-align: left; padding: 2px 6px; border-top: 1px solid var(--line); vertical-align: top; }
 .r { text-align: right; font-variant-numeric: tabular-nums; }
 /* T-3419 (owner 12 Nov 23:40 "Trades in a range - ui not proper"): the range's rows had the alerts list's 44px time
@@ -38,10 +38,10 @@
 .rangeList { list-style: none; margin: 4px 0 0; padding: 0; max-height: min(60vh, 520px); overflow-y: auto; overscroll-behavior: contain;
   border-top: 1px solid var(--line); }
 .rangeRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; align-items: baseline; width: 100%; text-align: left;
-  padding: 5px 4px; border-bottom: 1px solid var(--line); font: inherit; font-size: 13px; color: var(--text); background: none; cursor: pointer; }
+  padding: 5px 4px; border-bottom: 1px solid var(--line); font: inherit; font-size: var(--f14); color: var(--text); background: none; cursor: pointer; }
 .rangeRow[aria-pressed='true'] { background: var(--panel2); }
 .rangeRow strong { font-weight: 600; overflow-wrap: break-word; min-width: 0; }
 .rangeMoney { font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.rangeWhen { grid-column: 1 / -1; color: var(--faint); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rangeSum { display: flex; flex-wrap: wrap; gap: 2px 10px; margin: 0 0 4px; font-size: 13px; }
+.rangeWhen { overflow-wrap: break-word; grid-column: 1 / -1; color: var(--faint); font-size: var(--f12); }
+.rangeSum { display: flex; flex-wrap: wrap; gap: 2px 10px; margin: 0 0 4px; font-size: var(--f14); }
 .rangeSum b { font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }

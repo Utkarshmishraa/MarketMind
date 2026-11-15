@@ -18,6 +18,31 @@ export const LAYOUT = deepFreeze({
   "kpiMax": 6,
   "glanceWords": 6,
   "cardMinW": 250,
+  "grid": {
+    "_about": "T-3663 (owner 16 Nov 2026: large gaps under the Research summary card, cards too long and too wide on Research and Paper; 'the System page is the reference: match its grid, card packing and spacing everywhere'). System packs with no holes because every card there is one column wide. The ONE packing rule of every card grid (lib/ui-core/breakpoint.js placeCards, components/ui/CardGrid): spanMax = the most columns one card may take at a drawn column count (never the whole width of a multi-column grid, so no full-width row; the owner's Option chain table sections are outside the grid); holeMax = the most px a wide card may start below the column that ends highest (so no column is left short above it): where no run of columns starts that high, the card is drawn one column wide in the column that ends highest (its wide table scrolls sideways inside it). bodyMaxVh = the tallest a card's body is outside the phone (percent of the window height): a long list scrolls inside the card, so it never stretches its column; on a phone (one column) a card is as tall as its content.",
+    "_fullRow": "Owner 16 Nov 2026: every page, the Option chain included, uses this grid; the only full-width items are the Option chain's table section (outside the grid, its own code) and its charts. fullRow = the card ids that span the whole grid, placed under every card before them (empty until a chart is a grid card; the Option chain's owner adds its chart card ids here). Rule: components/ui/CardGrid isFullRow, breakpoint.js placeCards want 'full'.",
+    "fullRow": [],
+    "_cols": "Owner 16 Nov 2026: 3 card columns per screen, 4 at most on a page whose cards hold less detail; rows grow as needed; a phone is 1 column (bp.phone.cols). The breakpoint's columns (bp.*.cols) are capped at cols.default, or at cols.light for a page whose label starts with one of cols.lightPages; never more than the breakpoint gives (beside a list it gives fewer) and never a card narrower than cardMinW (fitCols). Rule: lib/ui-core/breakpoint.js pageColsCap, components/ui/CardGrid.",
+    "cols": {
+      "default": 3,
+      "light": 4,
+      "lightPages": [
+        "Home",
+        "News",
+        "System · Health"
+      ]
+    },
+    "spanMax": {
+      "1": 1,
+      "2": 1,
+      "3": 2,
+      "4": 2
+    },
+    "holeMax": 48,
+    "_openOnLoad": "Owner 16 Nov 2026: every card opens with its details shown on every load; the fold button folds it for this visit only and nothing is remembered, so no saved state hides a card face on load (components/ui/CardGrid; the old per-viewer card fold memory, T-2114 useFoldMap, is retired). Fold-outs inside a card may start closed.",
+    "openOnLoad": true,
+    "bodyMaxVh": 70
+  },
   "alerts": {
     "_about": "Owner 10 Nov 2026 ('make sure the window is not flooded with alerts'; 9 Nov peak: 67 alerts in one minute, 33 new ideas and 34 ready). boxVisible: the most rows the Alert box shows at once (every critical row always; the rest behind 'Show N more'); notifyMax: the most Chrome notifications one read pops, the others share one summary notice. Repeats of one contract fold into one row with a count. Rules: components/alerts-global/alert-box.js visibleRows, chrome-notify.js chromePlan.",
     "boxVisible": 5,
