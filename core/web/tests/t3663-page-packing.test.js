@@ -131,9 +131,9 @@ describe('T-3663 one packing rule for every page (System is the reference)', () 
   // owner 16 Nov 2026: no text or number on a card face is cut off, clipped or hidden behind an ellipsis
   const walk = dir => fs.readdirSync(path.join(WEB, dir), {withFileTypes: true}).flatMap(e => (e.isDirectory()
     ? walk(`${dir}/${e.name}`) : e.name.endsWith('.module.css') ? [`${dir}/${e.name}`] : []));
-  // not card faces: the header and strip, the alert box, the Charts page (no card grid); the Option chain's styles are
-  // the other agent's files (its cut rules are listed for it in the sweep notes)
-  const NOT_CARDS = /^components\/(shell|alerts-global|chart|market-insight)\//;
+  // not card faces: the header and strip, the alert box, the Charts page (no card grid), the Option chain's big tables
+  // (MarketInsight, scroll boxes); the Option chain's card faces (InsightScreen) are checked like every other page
+  const NOT_CARDS = /^components\/((shell|alerts-global|chart)\/|market-insight\/(?!InsightScreen\.module\.css))/;
   const rules = css => [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(m => ({sel: m[1].trim(), body: m[2]}));
 
   it('no card-face rule truncates text (ellipsis, line clamp)', () => {
@@ -156,12 +156,30 @@ describe('T-3663 one packing rule for every page (System is the reference)', () 
   // owner 16 Nov 2026 (some pages polished, others dull): every card face takes its text sizes from the one type scale
   // System uses (--f12 / --f14 / --f16 / --f20, ui-tokens.css); 138 literal px sizes on 13 stylesheets on the old code
   it('card-face stylesheets use the shared type scale, never a literal px font size', () => {
-    const OTHERS = /^components\/(shell|alerts-global|chart|market-insight|development|system\/accounts)\/|DevelopmentBoard/;
+    const OTHERS = /^components\/((shell|alerts-global|chart|development|system\/accounts)\/|market-insight\/(?!InsightScreen\.module\.css))|DevelopmentBoard/;
+    const files = walk('components').filter(x => !OTHERS.test(x));
+    expect(files).toContain('components/market-insight/InsightScreen.module.css');
     const literal = [];
-    for (const f of walk('components').filter(x => !OTHERS.test(x))) {
-      for (const r of rules(read(f))) if (/font-size:\s*\d+px/.test(r.body)) literal.push(`${f} ${r.sel}`);
+    for (const f of files) {
+      for (const r of rules(read(f))) if (/font-size:\s*\d+px|font:[^;]*\s\d+px\//.test(r.body)) literal.push(`${f} ${r.sel}`);
     }
     expect(literal).toEqual([]);
+  });
+
+  // owner 16 Nov 2026: the Option chain card faces wrap and size to their content like every other page (old code: px
+  // sizes of its own, fixed 16/26/16 px fact rows, 20 px signal rows, nowrap pills, chips, values and table cells)
+  it('Option chain card faces: shared type scale, no fixed text rows, no nowrap clamp; sticky head and scroll boxes kept', () => {
+    const css = read('components/market-insight/InsightScreen.module.css');
+    expect(css).not.toMatch(/--fs-(meta|body|title|value)/);
+    const all = rules(css);
+    const byName = Object.fromEntries(all.map(r => [r.sel, r.body]));
+    expect(byName['.fact']).toMatch(/grid-template-rows: auto auto auto/);
+    expect(byName['.cardSignals li']).not.toMatch(/(^|[;\s])(min-)?height:\s*\d/);
+    const wrapped = ['.pill', '.fresh', '.factValue', '.toolBtn', '.ladderSwitching', '.ladderLegend', '.tbl th, .tbl td'];
+    for (const r of all.filter(x => wrapped.includes(x.sel))) expect(r.body, r.sel).not.toMatch(/white-space:\s*nowrap/);
+    expect(byName['.cardRows .glyphRow']).toBeUndefined();
+    expect(byName['.tablesHead']).toMatch(/position: sticky/);
+    expect(byName['.tablesBody [data-chain-scroll], .tablesBody [data-table-scroll]']).toMatch(/max-height: 70vh; overflow: auto/);
   });
 
   // owner 16 Nov 2026: every card opens with its details shown on every load; a fold is for the visit only, so no saved
