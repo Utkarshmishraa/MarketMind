@@ -219,12 +219,16 @@ def test_the_three_lines_and_one_at_a_time():
 # ------------------------------------------------------------------------------------------------- the one holdout read
 
 @pytest.fixture
-def contract(tmp_path):
-    """An approved copy of the pre-registration (another digest), a passing development record of it, a work folder."""
+def contract(tmp_path, monkeypatch):
+    """An approved copy of the pre-registration (another digest and study id), a passing development record of it, a work
+    folder, and an empty holdout ledger of this test only (T-3619): the committed ledger holds the real T-3212 read,
+    spent for a machine-wide work folder, and its row must never decide what a test copy may do."""
+    monkeypatch.setattr(holdout_once, "LEDGER", tmp_path / "holdout_spent.jsonl")
     text = s.PREREG.read_text(encoding="utf-8")
     prereg = tmp_path / "prereg.json"
     data = json.loads(text)
     data["owner_approval"] = "owner, 12 Nov 2026: 'Yes, run it' (test copy)"
+    data["id"] = f"{data['id']} (test copy {tmp_path.name})"
     prereg.write_text(json.dumps(data), encoding="utf-8")
     record = tmp_path / "development.json"
     record.write_text(json.dumps({"mode": "development", "prereg_digest": holdout_once.digest(prereg), "verdict": {"passes": True}, "entries": {}}), encoding="utf-8")
