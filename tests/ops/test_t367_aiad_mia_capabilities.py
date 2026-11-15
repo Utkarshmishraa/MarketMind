@@ -40,7 +40,7 @@ ROUTES = {
     "/v1/ask/stream": "market/answer_question",   # T-2458: the same answer streamed sentence by sentence
     # owner 7 Nov 2026: the pullback read (trades/pullback_read.py) and its after-close score (jobs/pullback_outcomes.py)
     "/v1/pullback/reads": "market/pullback_read", "/v1/pullback/due": "market/pullback_read",
-    "/v1/pullback/outcomes": "market/pullback_read",
+    "/v1/pullback/outcomes": "market/pullback_read", "/v1/pullback/eval": "market/pullback_read",
     "/v1/knowledge/metrics": None, "/v1/operations/jobs": None, "/v1/operations/summary": None, "/v1/model": None,
     "/v1/health": None, "/v1/intelligence/status": None, "/v1/intelligence/jobs/{job_id}": None,
     "/v1/intelligence/analyze": "BODY",   # the capability is the body's domain/task (INTELLIGENCE below)
