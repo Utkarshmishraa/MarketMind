@@ -19,7 +19,8 @@ export interface RoundCard { id: string; title: string; label: string; rows: Arr
   verdict: string | null; beats: boolean | null; }
 export interface TrendPoint { id: string; title: string; tuned: string; numeric: string; fails: string; tunedPct: number | null;
   numericPct: number | null; failsPct: number | null; words: string; beats: boolean | null; }
-export interface RoundsView { state: 'ok' | 'empty' | 'na'; reason: string | null; rounds: RoundCard[]; trend: TrendPoint[] }
+export interface RoundsView { state: 'ok' | 'empty' | 'na'; reason: string | null; rounds: RoundCard[]; trend: TrendPoint[];
+  live?: LiveView | null }
 
 const READER_WORDS: Record<string, string> = {'tuned model': 'Tuned model', 'base model': 'Base model', 'numeric reader': 'Numeric reader',
   'fails every time': "Says 'fails' every time"};
@@ -80,9 +81,57 @@ export function roundsView(body: unknown): RoundsView {
     return {state: 'na', reason: str(b.detail) || 'the AI service did not answer', rounds: [], trend: []};
   }
   const rounds = b.rounds.map(roundCard);
+  const live = liveView(b);
   if (!rounds.length) {
     return {state: 'empty', reason: b.configured === false ? 'the round results folder is not connected to the AI service'
-      : 'no training round has written its results yet', rounds: [], trend: []};
+      : 'no training round has written its results yet', rounds: [], trend: [], live};
   }
-  return {state: 'ok', reason: null, rounds, trend: list(b.trend).map(trendPoint)};
+  return {state: 'ok', reason: null, rounds, trend: list(b.trend).map(trendPoint), live};
+}
+
+// T-3656 (owner 16 Nov 2026): the research predictor's rolling LIVE figures (ai alert_research mm.ai_live_research.v1), kept
+// apart from the historical round results above. Formatting only: every count and score is the server's.
+export interface LiveReader { reader: string; n: number | null; accuracy: string; balanced: string; holdRecall: string; failRecall: string;
+  brier: string; prevalenceBrier: string; skill: string; confusion: string | null }
+export interface LiveGroup { group: string; words: string; readers: LiveReader[] }
+export interface LiveDefinition { definition: string; words: string; provisional: boolean; own: boolean; groups: LiveGroup[] }
+export interface LiveView { label: string; mode: string; model: string; evaluatedAt: string; counts: Array<{label: string; value: string}>;
+  definitions: LiveDefinition[] }
+
+const DEFINITION_WORDS: Record<string, string> = {first_target_before_stop: 'First target before the stop',
+  net_after_costs: 'Ended above costs (net after costs)', line_held_day: 'The line held the day (20 EMA touches)'};
+const COUNT_WORDS: Array<[string, string]> = [['raw_alerts', 'Raw alerts'], ['unique_opportunities', 'Unique opportunities'],
+  ['duplicates', 'Duplicates'], ['resolved', 'Resolved'], ['unresolved', 'Not resolved yet'], ['ai_scored', 'Scored by the AI']];
+const fixed = (v: unknown, d = 3): string => (num(v) === null ? NOT_SCORED : (v as number).toFixed(d));
+
+function groupWords(g: string): string {
+  if (g === 'overall') return 'All alerts';
+  const [kind, name] = g.split(':');
+  return kind === 'market' ? `${name === 'index' ? 'Index' : 'Stock'} alerts` : `Setup ${name || g}`;
+}
+
+function liveReader(reader: string, raw: unknown): LiveReader {
+  const c = rec(raw);
+  const m = rec(c.confusion);
+  return {reader, n: num(c.n), accuracy: percentOf(c.accuracy, 0, NOT_SCORED), balanced: percentOf(c.balanced_accuracy, 0, NOT_SCORED),
+    holdRecall: percentOf(c.hold_recall, 0, NOT_SCORED), failRecall: percentOf(c.fail_recall, 0, NOT_SCORED), brier: fixed(c.brier),
+    prevalenceBrier: fixed(c.prevalence_brier), skill: fixed(c.skill, 2),
+    confusion: num(c.n) ? `said hold: ${num(m.said_hold_held) ?? 0} held, ${num(m.said_hold_failed) ?? 0} failed; said fail: `
+      + `${num(m.said_fail_held) ?? 0} held, ${num(m.said_fail_failed) ?? 0} failed` : null};
+}
+
+/** The server's live block -> the live card; null when the service has none yet. */
+export function liveView(body: unknown): LiveView | null {
+  const l = rec(rec(body).live);
+  if (l.schema !== 'mm.ai_live_research.v1') return null;
+  const counts = rec(l.counts);
+  return {label: str(l.label) || 'RESEARCH ONLY - NOT A TRADING SIGNAL', mode: str(l.mode) || '', model: str(l.model) || '',
+    evaluatedAt: str(l.evaluated_at) || 'not evaluated yet',
+    counts: COUNT_WORDS.map(([k, label]) => ({label, value: num(counts[k]) === null ? '0' : String(counts[k])})),
+    definitions: Object.entries(rec(l.definitions)).map(([d, raw]) => {
+      const def = rec(raw);
+      return {definition: d, words: DEFINITION_WORDS[d] || d, provisional: def.provisional === true, own: d === l.own_definition,
+        groups: Object.entries(rec(def.groups)).map(([g, gr]) => ({group: g, words: groupWords(g),
+          readers: [liveReader('AI research predictor', rec(gr).ai), liveReader('Numeric reader', rec(gr).numeric)]}))};
+    })};
 }

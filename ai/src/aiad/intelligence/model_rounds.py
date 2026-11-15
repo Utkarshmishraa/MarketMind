@@ -104,8 +104,9 @@ def view(folder: Path | None) -> dict[str, Any]:
                            "settings_words": d.get("settings_words"), "test_set_words": d.get("test_set_words"),
                            "hallucinations": d.get("hallucinations"), "gate": d.get("gate"), "verdict_words": d.get("verdict_words"),
                            "headline": headline(d), "setups": setups})
+    from aiad.intelligence import alert_research   # T-3656: the rolling live figures, kept apart from the round results
     return {"schema": "mm.ai_rounds.v1", "label": "AI", "configured": folder is not None, "rounds": out_rounds,
-            "trend": [headline(d) for d in rounds], "skipped": skipped}
+            "trend": [headline(d) for d in rounds], "skipped": skipped, "live": alert_research.read_live(folder)}
 
 
 def from_r2(card: dict[str, Any]) -> dict[str, Any]:

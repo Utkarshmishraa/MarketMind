@@ -25,7 +25,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 
 import ai_state
 
@@ -154,8 +154,11 @@ def drop_test_wording(text: str) -> tuple[str, bool]:
 
 def build_router(live_store, *, answer_fn: Callable[..., Awaitable[dict]] | None = None,
                  clock: Callable[[], float] = time.monotonic,
-                 inline_wait_s: float = EXPLAIN_INLINE_WAIT_S) -> APIRouter:
+                 inline_wait_s: float = EXPLAIN_INLINE_WAIT_S,
+                 explain_fn: Callable[[dict, dict | None], dict | None] | None = None) -> APIRouter:
     router = APIRouter()
+    if explain_fn is None:
+        from ideas.alerts.second_opinion import fetch_explanation as explain_fn
     cache: dict[tuple, tuple[float, dict]] = {}
     lock = asyncio.Lock()   # one AI request at a time from the desk (the local GPU runs one model request at a time)
 
@@ -233,11 +236,30 @@ def build_router(live_store, *, answer_fn: Callable[..., Awaitable[dict]] | None
         ev = idea_evidence(idea, {"mode": mode.upper(), "note": "no computed review requested for this short explanation"},
                            quote)
         out = await _answer(EXPLAIN_IDEA_Q, ev, "desk_explain")
+        explainer = await explainer_for(idea["idea_id"])
         if contradicts_direction(out.get("answer", ""), ev["idea"].get("direction")):
-            return unavailable("the AI answer named the opposite market view of this card, so it is not shown")
+            return {**unavailable("the AI answer named the opposite market view of this card, so it is not shown"),
+                    **explainer}
         # T-2671: the quote this answer was written from, so a cached read can tell when the card moved on
         return finish(out.get("answer", ""), out, {"subject": {"idea_id": idea["idea_id"]},
-                                                   "quote_basis": quote_basis(ev["idea"]["card_state"])})
+                                                   "quote_basis": quote_basis(ev["idea"]["card_state"]), **explainer})
+
+    async def explainer_for(idea_id: str) -> dict:
+        """T-3656: {"explainer": block} of the idea's newest alert snapshot ({} while the explainer is off or the idea
+        has no snapshot). The verdict is the numeric score's; the Round 3 explainer only adds words (or "explanation
+        unavailable"). Runs inside the one generation worker, so the GPU still takes one model request at a time."""
+        from ideas.alerts import second_opinion as so
+        if so.settings().get("explainer", "owner") == "off":
+            return {}
+
+        def read() -> dict | None:
+            with live_store.connect() as conn:
+                return so.idea_snapshot(conn, idea_id)
+        snap = await asyncio.to_thread(read)
+        if snap is None:
+            return {}
+        card = await asyncio.to_thread(explain_fn, snap["facts"], snap["score"]) if snap["score"] else None
+        return {"explainer": so.explainer_block(snap, card)}
 
     async def generate(make: Callable[[], Awaitable[dict | None]]) -> dict | None:
         """One explanation (None: a pre-generation found nothing to do). AIAD unavailable is an answer, not an error."""
@@ -342,8 +364,19 @@ def build_router(live_store, *, answer_fn: Callable[..., Awaitable[dict]] | None
         bus.add_listener(on_change)
 
     @router.get("/api/ideas/desk/ai/explain")
-    async def desk_ai_explain(idea_id: str = Query(min_length=1, max_length=120),
+    async def desk_ai_explain(request: Request, idea_id: str = Query(min_length=1, max_length=120),
                               mode: str = Query(default="live", pattern="^live$")):
+        """The note, with the T-3656 explainer block only for a viewer the owner-only flag lets see it (the web server
+        marks the owner's read: ask_contract.OWNER_READ_HEADER)."""
+        from ideas.alerts import second_opinion as so
+        from ideas.ask_contract import OWNER_READ_HEADER
+        body = await explain_answer(idea_id, mode)
+        if isinstance(body, dict) and "explainer" in body and not so.explainer_shown(
+                so.settings(), request.headers.get(OWNER_READ_HEADER) == "1"):
+            body = {k: v for k, v in body.items() if k != "explainer"}
+        return body
+
+    async def explain_answer(idea_id: str, mode: str):
         """The cached explanation, else ``pending`` at once while ONE background generation per key runs (T-1790: the
         route never waits for the model; the desk asks again after ``retry_after_s``). ``inline_wait_s`` (default 0)
         exists only for tests whose fake provider answers in the same loop turn."""
