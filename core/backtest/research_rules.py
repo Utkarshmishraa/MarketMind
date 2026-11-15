@@ -425,10 +425,22 @@ class Data:
                 "events": dict(self.fo_counts), "members_without_bars": self.fo_missing_bars}
 
     def daily(self, symbol: str) -> list:
-        return self.cache.daily(symbol)
+        return self._series("day", symbol, lambda: self.cache.daily(symbol))
 
     def intraday(self, symbol: str, minutes: int) -> list:
-        return self.cache.bars(f"{minutes}minute", symbol)
+        return self._series(f"{minutes}minute", symbol, lambda: self.cache.bars(f"{minutes}minute", symbol))
+
+    def _series(self, kind: str, symbol: str, read: Callable[[], list]) -> list:
+        """T-3634: each series is read once per symbol across every rule (the night's work runs symbol by symbol): the index and VIX
+        series stay for the night, a stock's only until the next stock is read (memory stays one stock's bars)."""
+        from shared.contracts.kite_names import INDEX_SPOT_NAMES
+        memo = self.__dict__.setdefault("_bars_read", {})
+        if (kind, symbol) not in memo:
+            kept = set(INDEX_SPOT_NAMES.values()) | {VIX_SYMBOL, symbol}
+            for k in [k for k in memo if k[1] not in kept]:
+                del memo[k]
+            memo[(kind, symbol)] = read()
+        return memo[(kind, symbol)]
 
     def fo_eod(self, name: str, before: str | None) -> dict:
         """T-3603: ``name``'s chain from the T-3449 F&O end-of-day store (``fo_bhavcopy.Store.chain``) on trade dates before ``before``;
@@ -1128,12 +1140,12 @@ def development_block(row: dict, data: Data, costs: dict, market: dict, parts: P
             basis = futures_bars.merge(basis, kept.get("futures"))
             continue
         if deadline is not None and _time.monotonic() >= deadline:
-            raise DevelopmentUnfinished(f"development {done}/{len(symbols)} symbols done when its share of tonight's budget ran out: the symbols done are kept and it carries on")
-        got, counts = _development_events(row, data, s, costs)
+            raise DevelopmentUnfinished(f"development {done}/{len(symbols)} symbols done when tonight's budget ran out: the symbols done are kept and it carries on")
+        got = symbol_part(row, data, s, costs, market, half_cut)
         if part is not None:
-            _write_json(part, {"key": key, "events": got, "futures": counts})
-        events += got
-        basis = futures_bars.merge(basis, counts)
+            _write_json(part, {"key": key, **got})
+        events += got["events"]
+        basis = futures_bars.merge(basis, got["futures"])
     trades = priced(row, events, costs)
     groups: dict = defaultdict(list)
     for t in trades:
@@ -1160,6 +1172,31 @@ def _development_events(row: dict, data: Data, symbol: str, costs: dict) -> tupl
     if not futures_daily(row):
         return got, None
     return futures_bars.reprice(got, data, symbol, fo_name(symbol), costs)
+
+
+def symbol_part(row: dict, data: Data, symbol: str, costs: dict, market: dict, half_cut: str | None) -> dict:
+    """One symbol's development part, as kept under the rule's parts folder (with its key): its events, or for an ``aggregate_first`` row its
+    priced fold and signal count (T-3253); the futures day-bar counts either way. T-3634: the night's workers write these, symbol by symbol."""
+    got, counts = _development_events(row, data, symbol, costs)
+    if row.get("aggregate_first"):
+        return {"signals": len(got), "aggregate": fold_trades(priced(row, got, costs), half_cut, market), "futures": counts}
+    return {"events": got, "futures": counts}
+
+
+def part_done(parts: Path, symbol: str, key: str, row: dict) -> bool:
+    """True when ``symbol``'s development part of this ``key`` is kept (what ``development_block`` reads back instead of running it)."""
+    kept = _read_json(_symbol_file(parts, symbol))
+    return bool(kept) and kept.get("key") == key and (not row.get("aggregate_first") or "aggregate" in kept)
+
+
+def dev_context(data: Data) -> tuple[dict, str | None]:
+    """The development market types (``market_of`` NIFTY's development day bars) and the halves' cut, once per night."""
+    memo = data.__dict__.get("_dev_context")
+    if memo is None:
+        dev = sorted(data.development)
+        memo = (market_of([b for b in data.nifty_daily() if _iso(b) in data.development]), dev[len(dev) // 2] if dev else None)
+        data.__dict__["_dev_context"] = memo
+    return memo
 
 
 def _series_rounded(series: dict) -> dict:
@@ -1191,14 +1228,13 @@ def _development_aggregated(row: dict, data: Data, costs: dict, market: dict, pa
             basis = futures_bars.merge(basis, kept.get("futures"))
             continue
         if deadline is not None and _time.monotonic() >= deadline:
-            raise DevelopmentUnfinished(f"development {done}/{len(symbols)} symbols done when its share of tonight's budget ran out: the symbols done are kept and it carries on")
-        got, counts = _development_events(row, data, s, costs)
-        folded = fold_trades(priced(row, got, costs), half_cut, market)
+            raise DevelopmentUnfinished(f"development {done}/{len(symbols)} symbols done when tonight's budget ran out: the symbols done are kept and it carries on")
+        got = symbol_part(row, data, s, costs, market, half_cut)
         if part is not None:
-            _write_json(part, {"key": key, "signals": len(got), "aggregate": folded, "futures": counts})
-        merge_folds(total, folded)
-        signals += len(got)
-        basis = futures_bars.merge(basis, counts)
+            _write_json(part, {"key": key, **got})
+        merge_folds(total, got["aggregate"])
+        signals += got["signals"]
+        basis = futures_bars.merge(basis, got["futures"])
     lines: dict = {}
     for line, reading in declared_tries(row) + comparison_lines(row):
         lines.setdefault(line, {})[reading] = score_fold(total.get(_key(line, reading)), half_cut, market)
@@ -1210,10 +1246,23 @@ def _development_aggregated(row: dict, data: Data, costs: dict, market: dict, pa
                                                          f"{MEDIAN_DECIMALS}-decimal net values"}
 
 
+def forward_events(row: dict, data: Data, symbol: str, session: date) -> list[dict]:
+    """One symbol's forward events of the primary reading (F&O members only)."""
+    return _members(data, symbol, run_events(row, [forward_input(row, data, symbol, session)]))
+
+
 def forward_block(row: dict, data: Data, costs: dict, market: dict, session: date) -> tuple[dict, list[dict]]:
     """The primary reading after ``registered``, scored, and the session's signals."""
     symbols = rule_symbols(row, data)
-    events = [ev for s in symbols for ev in _members(data, s, run_events(row, [forward_input(row, data, s, session)]))]
+    done = data.__dict__.get("_forward_done")   # T-3634: the night's workers read each symbol's forward events for every rule at once
+    if done is None:
+        events = [ev for s in symbols for ev in forward_events(row, data, s, session)]
+    else:
+        missing = [s for s in symbols if (row["name"], s) not in done]
+        if missing:
+            raise DevelopmentUnfinished(f"forward {len(symbols) - len(missing)}/{len(symbols)} symbols read when tonight's budget ran out: "
+                                        "it carries on next night")
+        events = [ev for s in symbols for ev in done[(row["name"], s)]]
     trades = priced(row, events, costs, charge="traded")   # T-3433 C4: charged as the instrument alerted
     lines, series = {}, {}
     for line, reading in declared_tries(row):
@@ -1259,7 +1308,15 @@ def code_digest(row: dict) -> str:
 
 
 def costs_digest(row: dict, data: Data, costs: dict) -> str:
-    """sha256 (16 hex) of the cost the row's development run charges (``cost_pct``): only its own instrument's figures."""
+    """sha256 (16 hex) of the cost the row's development run charges (``cost_pct``): only its own instrument's figures; once per instrument
+    and night (T-3634)."""
+    memo = data.__dict__.setdefault("_costs_digests", {})   # cleared at the start of every night (one costs table a night)
+    if row["costs"] not in memo:
+        memo[row["costs"]] = _costs_digest(row, data, costs)
+    return memo[row["costs"]]
+
+
+def _costs_digest(row: dict, data: Data, costs: dict) -> str:
     if row["costs"] == "option":
         from option_charges import backtest_costs, load_friction
         body: Any = [backtest_costs(costs), load_friction()]   # every rate and the measured spread table the option charge reads
@@ -1322,21 +1379,27 @@ def series_digest(data: Data, kind: str, symbol: str) -> str:
     return memo[name]
 
 
-def bars_digest(row: dict, data: Data) -> str:
-    """sha256 (16 hex) of every development series the row reads: day bars (and its bar size) of each symbol, NIFTY's day bars (market type)
-    and NIFTY's bars of the row's size when it reads them (``nifty_bars``), India VIX's day bars when it reads them (``vix_bars``), and the
-    F&O end-of-day store's development files (each day's file sha256 and layout, and the strike band) when it reads them (``fo_eod``)."""
+def row_series(row: dict, data: Data, symbols: list[str] | None = None) -> list[tuple[str, str]]:
+    """(kind, symbol) of every development series the row reads, sorted: day bars (and its bar size) of each symbol, NIFTY's day bars,
+    NIFTY's bars of its size (``nifty_bars``) and India VIX's day bars (``vix_bars``) when it reads them."""
     from shared.contracts.kite_names import INDEX_SPOT_NAMES
     minutes = TIMEFRAMES[row["timeframe"]]
     nifty = INDEX_SPOT_NAMES["NIFTY"]
     series = [("day", nifty)]
-    for symbol in rule_symbols(row, data):
+    for symbol in (rule_symbols(row, data) if symbols is None else symbols):
         series += [("day", symbol)] + ([(f"{minutes}minute", symbol)] if minutes else [])
     if minutes and (row.get("params") or {}).get("nifty_bars"):
         series.append((f"{minutes}minute", nifty))
     if (row.get("params") or {}).get("vix_bars"):
         series.append(("day", VIX_SYMBOL))
-    parts = [[kind, symbol, series_digest(data, kind, symbol)] for kind, symbol in sorted(set(series))]
+    return sorted(set(series))
+
+
+def bars_digest(row: dict, data: Data) -> str:
+    """sha256 (16 hex) of every development series the row reads: day bars (and its bar size) of each symbol, NIFTY's day bars (market type)
+    and NIFTY's bars of the row's size when it reads them (``nifty_bars``), India VIX's day bars when it reads them (``vix_bars``), and the
+    F&O end-of-day store's development files (each day's file sha256 and layout, and the strike band) when it reads them (``fo_eod``)."""
+    parts = [[kind, symbol, series_digest(data, kind, symbol)] for kind, symbol in row_series(row, data)]
     if (row.get("params") or {}).get("fo_eod"):
         files = [f for f in data.fo_eod_files(data.holdout_from) if f[0] in data.development]
         parts.append(["fo_eod", FO_EOD_BAND, hashlib.sha256(json.dumps(files).encode()).hexdigest()[:16]])
@@ -1381,14 +1444,22 @@ def _dev_key(row: dict, version: str, data: Data, inputs: dict | None = None) ->
     return hashlib.sha256(json.dumps(parts, default=str).encode()).hexdigest()[:16]
 
 
+def row_key(row: dict, data: Data, costs: dict) -> tuple[str, dict, str]:
+    """(rule version, input digests, development cache key) of a row, once per night (the night's plan and ``run_rule`` share it)."""
+    memo = data.__dict__.setdefault("_row_keys", {})   # cleared at the start of every night
+    version = rule_version(row)
+    if (row["name"], version) not in memo:
+        inputs = dev_inputs(row, data, costs)
+        memo[(row["name"], version)] = (version, inputs, _dev_key(row, version, data, inputs))
+    return memo[(row["name"], version)]
+
+
 def run_rule(row: dict, data: Data, costs: dict, session: date, out_dir: Path, deadline: float | None = None) -> dict:
     started = _time.monotonic()
-    version = rule_version(row)
     nifty = data.nifty_daily()
-    dev_market = market_of([b for b in nifty if _iso(b) in data.development])
+    dev_market = dev_context(data)[0]
     fwd_market = market_of([b for b in nifty if b.session <= session])
-    inputs = dev_inputs(row, data, costs)
-    key = _dev_key(row, version, data, inputs)
+    version, inputs, key = row_key(row, data, costs)
     cache_file = out_dir / "dev" / f"{row['name']}.json"
     cached = _read_json(cache_file)
     rerun_because = None
@@ -1703,15 +1774,19 @@ def live_alert_row(row: dict) -> bool:
 def night(session: date, data: Data, *, registry: dict, costs: dict, out: Path, ledger: Path, max_minutes: float | None = None,
           only: str | None = None, now: Callable[[], datetime] | None = None, try_sources: dict | None = None,
           search_settings: dict | None = None) -> dict:
-    """Every registry row inside ``max_minutes``: the live-alert My strategy rows first (T-3244), then the research rows, each group least
-    recently run first; a rule left over keeps its last result (WAITING_BUDGET); a failed rule is recorded FAILED with its reason and the next
-    one still runs. Writes latest.json and fired/<session>.json; registers the tries.
+    """Every registry row inside the night's budget (``max_minutes``, else ``night_work.night_minutes``: longer before a day with no session):
+    the work is planned and run by ``backtest.research.night_work.prepare`` (T-3634: bars read once a symbol, parallel workers, development
+    scheduled over the week by measured cost), then each row's result is assembled here, the live-alert My strategy rows first (T-3244), then
+    the research rows, each group least recently run first; a rule left over keeps its last result (WAITING_BUDGET); a failed rule is recorded
+    FAILED with its reason and the next one still runs. Writes latest.json (``work``: per-rule and per-step minutes, the schedule and its
+    projected nights to full coverage) and fired/<session>.json; registers the tries.
     T-3244 root cause (live 9-12 Nov): least-recently-run first put the ~60 never-run research rows (ran_at "") ahead of a live row that ran
     once, so a live card's figure waited behind weeks of research development."""
     from backtest import trial_ledger
     clock = now or (lambda: datetime.now(timezone.utc))
     started = _time.monotonic()
-    budget = float(max_minutes if max_minutes is not None else registry["night"].get("max_minutes", 45))
+    from backtest.research import night_work
+    budget, budget_basis = night_work.night_minutes(session, registry["night"], None, max_minutes)   # shared.session's own schedule
     previous = {r["name"]: r for r in ((_read_json(out / "latest.json") or {}).get("rules") or [])}
     rows = [r for r in registry["rules"] if not only or r["name"] == only]
     from backtest.research.grading import shard_of, shard_tonight
@@ -1720,16 +1795,21 @@ def night(session: date, data: Data, *, registry: dict, costs: dict, out: Path, 
     # rule runs first at least once a week); then the rest least recently run
     rows.sort(key=lambda r: (not live_alert_row(r), shard_of(r["name"]) != shard, (previous.get(r["name"]) or {}).get("ran_at") or "",
                              r["name"]))
+    for memo in ("_costs_digests", "_row_keys", "_forward_done", "_bars_read", "_dev_context"):   # one night's memos
+        data.__dict__.pop(memo, None)
     data.bars_memo = _read_json(out / "dev" / BARS_MEMO) or {}   # T-3367
     night_end = started + budget * 60
-    # T-3442 root cause (live 8-13 Nov: 119 of 123 rules WAITING_BUDGET, 31 of 1,335 lines scored after five nights): the first heavy row
-    # (a stock row's 5-minute development, 30-90 min) took the whole night, and its DevelopmentUnfinished stopped every row after it. Its
-    # per-symbol parts are keyed on its detector's code, so a release in between restarted it from symbol 0, and nothing behind it ever
-    # ran. Now each row gets at most ``row_max_minutes`` of the night in a first pass (progress kept per symbol, the next row runs); the
-    # time left then goes to the rows still unfinished, one at a time, so a heavy row finishes within a night or two and never blocks.
-    share = float(registry["night"].get("row_max_minutes") or budget)
+    # T-3634 (13 Nov: 90.19 of 90 min, 35 of 1,335 lines scored): the night's work is planned and run symbol by symbol in parallel
+    # (backtest.research.night_work: one bar read a symbol across every rule, the heaviest rules spread over the week, development parts
+    # kept by key); each rule's result is then assembled from it below. The whole-search check keeps its own reserve of the budget.
+    reserve = float(night_work.settings(registry["night"])["search_minutes"]) * 60
+    lines_registered = registered_primary_lines(registry)
+    lines_of: dict[str, int] = defaultdict(int)
+    for name, _ in lines_registered:
+        lines_of[name] += 1
+    plan = night_work.prepare(rows, data, costs, session, out, registry["night"], night_end - reserve - _time.monotonic(),
+                              {r["name"] for r in rows if live_alert_row(r)}, lines_of)
     slots: dict[str, dict] = {}
-    deferred: list[dict] = []
 
     def waiting(row: dict, reason: str) -> dict:
         kept = previous.get(row["name"]) or {"name": row["name"], "title": row["title"], "status": STATUS}
@@ -1750,6 +1830,7 @@ def night(session: date, data: Data, *, registry: dict, costs: dict, out: Path, 
                                   "reason": f"{type(exc).__name__}: {exc}", "fired": []}
             return True
         got["ran_at"] = clock().isoformat(timespec="seconds")
+        got["minutes"] = {**plan.minutes(row["name"]), "assembly": round(got["seconds"] / 60, 3)}   # T-3634: per-rule minutes tonight
         if _is_control(row["name"]):   # T-3256: a control is no rule: never a try, never fired, never graded
             got.update({"state": CONTROL, "fired": [], "params": row["params"]})
         else:
@@ -1766,18 +1847,22 @@ def night(session: date, data: Data, *, registry: dict, costs: dict, out: Path, 
                                   "state": "UNAVAILABLE", "reason": row["unavailable"], "universe": row["universe"],
                                   "timeframe": row["timeframe"], "costs": row["costs"], "registered": row["registered"].isoformat(), "fired": []}
             continue
+        if row["name"] in plan.failed:
+            _log.warning("research_rule_failed rule=%s error=%s", row["name"], plan.failed[row["name"]].split(":", 1)[0])
+            slots[row["name"]] = {"name": row["name"], "title": row["title"], "status": STATUS, "state": "FAILED",
+                                  "reason": plan.failed[row["name"]], "fired": []}
+            continue
+        if row["name"] in plan.waiting:
+            slots[row["name"]] = waiting(row, plan.waiting[row["name"]])
+            continue
         if stopped is None and ran and _time.monotonic() >= night_end:
             stopped = f"tonight's {budget:g}-minute budget is spent: this rule runs first next night"
         if stopped:
             slots[row["name"]] = waiting(row, stopped)
             continue
         ran = True
-        if not attempt(row, min(night_end, _time.monotonic() + share * 60)):
-            deferred.append(row)
-    for row in deferred:   # the night's time left, to the unfinished rows one at a time (their symbols done are read back)
-        if _time.monotonic() >= night_end:
-            break
-        attempt(row, night_end)
+        attempt(row, 0.0)   # development only from its cache or tonight's parts: a part not written tonight waits for the next night
+    data.__dict__.pop("_forward_done", None)
     results = [slots[r["name"]] for r in rows]
     _write_json(out / "dev" / BARS_MEMO, data.bars_memo)
     counted = trial_ledger.one_try_count(runtime=ledger, **(try_sources if try_sources is not None else trial_ledger.default_sources()))
@@ -1794,14 +1879,14 @@ def night(session: date, data: Data, *, registry: dict, costs: dict, out: Path, 
     for r in scored:
         r["control_key"] = keys.get(r["name"])
         r["control_missing"] = registered.get(r["control_key"]) if r["control_key"] not in controls else None
-    lines_registered = registered_primary_lines(registry)
     tiers(scored, library, controls, lines_registered, survivors=(data.fo_basis() if hasattr(data, "fo_basis") else None) is None)
     search = whole_search(scored, out, library, len(lines_registered), search_settings, deadline=started + budget * 60)
     fired = fired_rows([r for r in results if r.get("state") == "OK"])
     coverage = coverage_of(results, lines_registered, shard)
     cells = market_cells(scored)
     body = {"schema": SCHEMA, "label": LABEL, "status": STATUS, "session": session.isoformat(), "built_at": clock().isoformat(timespec="seconds"),
-            "minutes": round((_time.monotonic() - started) / 60, 2), "budget_minutes": budget, "tries_counted": library,
+            "minutes": round((_time.monotonic() - started) / 60, 2), "budget_minutes": budget, "budget_basis": budget_basis,
+            "work": plan.summary, "tries_counted": library,
             "tries": {k: counted[k] for k in ("parts", "missing", "unit")}, "tier_basis": TIER_BASIS,
             "development": {"span": [min(data.development), max(data.development)] if data.development else None, "holdout_from": data.holdout_from,
                             "holdout": "never read",

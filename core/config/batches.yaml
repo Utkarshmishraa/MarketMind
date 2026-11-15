@@ -970,14 +970,14 @@ jobs:
     # (the holdout never read; cached while the span does not move) and FORWARD on the sessions after the rule was fixed, with its tier (PROVEN /
     # SMALL EDGE / NO EDGE, adjusted for every try counted) and the session's "where it fired" list, RESEARCH, on Backtest > Tuning. Every try in
     # the trial ledger. Listed after the backtest run / certification and the user strategies. Local data only, no Kite call, never an idea, an
-    # alert or an order. Budget: research_rules.yaml night.max_minutes (90, T-3244; the live-alert My strategy rows first, the rows left over
+    # alert or an order. Budget: research_rules.yaml night.max_minutes (90; max_minutes_off_day 240 before a day with no session, T-3634; live rows first, the rows left over
     # run first next night).
     module: backtest.research_rules
     args: ["night", "--session", "{session}"]
     schedule: {after_close_minutes: 30, hold: night}   # in the after-close chain; never inside the market-day hold
     trading_days_only: true
     catch_up: latest
-    timeout_seconds: 6300     # the 90-minute budget plus one rule's overrun (15 min)
+    timeout_seconds: 15300    # T-3634: the longest budget (max_minutes_off_day 240, a night before no session) plus 15 min overrun
     max_retries: 0            # the next night runs it again
     kite_heavy: true          # CPU beside the live stack: under the live-window guard
     config_error_exit_codes: [2]   # no replay data root found

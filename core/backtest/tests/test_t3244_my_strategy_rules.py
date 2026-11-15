@@ -257,34 +257,16 @@ def test_a_row_that_is_not_live_fails_loudly():
         msr.strategy_of("no-such-row")
 
 
-def test_live_alert_rows_run_before_never_run_research_rows(tmp_path, monkeypatch):
+def test_live_alert_rows_run_before_never_run_research_rows():
     """Live 9-12 Nov: least recently run first put the never-run research rows (ran_at "") ahead of a live row that had run once, so a live
-    card's figure waited behind weeks of research development. Now the live-alert My strategy rows run first, then the research rows.
+    card's figure waited behind weeks of research development. The night's schedule (T-3634, backtest.research.night_work) places the
+    live-alert My strategy rows first: with room for one rule tonight, the live row runs tonight and the heavier research row later.
     Fails on the old code: the never-run OSC row takes the night's only slot."""
-    from backtest import trial_ledger
-    live = {"name": "MY_LIVE", "title": "My strategy (live): x", "ticket": "T-3244", "detector": DETECTOR}
-    research = {"name": "OSC_NEVER_RUN", "title": "research", "ticket": "T-3231", "detector": "backtest.tools.oscillator_rules:research_rule"}
-    rr._write_json(tmp_path / "latest.json", {"schema": rr.SCHEMA, "rules": [{**live, "state": "OK", "ran_at": "2026-11-09T18:00:00+00:00"}]})
-    ran: list[str] = []
-
-    def run_rule(row, data, costs, session, out, deadline=None):
-        ran.append(row["name"])
-        return {"name": row["name"], "title": row["title"], "state": "OK", "version": "v", "seconds": 1, "development_reused": True, "fired": []}
-
-    monkeypatch.setattr(rr, "run_rule", run_rule)
-    monkeypatch.setattr(rr, "trial_rows", lambda *a: [])
-    monkeypatch.setattr(trial_ledger, "register", lambda *a, **k: None)
-    monkeypatch.setattr(trial_ledger, "one_try_count", lambda **k: {"total": 0, "parts": {}, "missing": [], "unit": ""})
-    monkeypatch.setattr(rr, "control_key", lambda row: None)
-    monkeypatch.setattr(rr, "tiers", lambda *a, **k: None)
-
-    class OneDay:
-        development = {"2024-01-01"}
-        holdout_from = None
-
-    body = rr.night(date(2026, 11, 12), OneDay(), registry={"night": {}, "rules": [research, live]}, costs={}, out=tmp_path,
-                    ledger=tmp_path / "ledger.jsonl", max_minutes=0)   # a budget for one rule only
-    assert ran == ["MY_LIVE"]
-    assert {r["name"]: r["state"] for r in body["rules"]} == {"MY_LIVE": "OK", "OSC_NEVER_RUN": "WAITING_BUDGET"}
+    from backtest.research import night_work
+    live = {"name": "MY_LIVE", "detector": DETECTOR}
+    research = {"name": "OSC_NEVER_RUN", "detector": "backtest.tools.oscillator_rules:research_rule"}
+    sched = night_work.schedule_nights([(research["name"], 90.0, rr.live_alert_row(research)), (live["name"], 60.0, rr.live_alert_row(live))],
+                                       [100.0, 100.0])
+    assert sched["first"] == {"MY_LIVE": 0, "OSC_NEVER_RUN": 1} and sched["whole"][0] == ["MY_LIVE"]
     assert rr.live_alert_row(live) and not rr.live_alert_row(research)
     assert all(rr.live_alert_row(r) == r["name"].startswith("MY_") for r in rr.load_registry()["rules"]), "every MY_ row is a live-alert row"
