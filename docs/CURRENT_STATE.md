@@ -119,7 +119,7 @@ Contents:
 
 | Item | State |
 |---|---|
-| Live build | `0b38e0b99` (30 Oct 01:00: Charts redesign + OI, option context, Backtest page, Desk plan strip); collector `480efe80b` (29 Oct 21:46, its own project) |
+| Live build | `0b38e0b99` (30 Oct 01:00: Charts redesign + OI, option context, Research page, Ideas plan strip); collector `480efe80b` (29 Oct 21:46, its own project) |
 | `main` | `23159b8a` (PR #101) |
 | `develop` | `667dc2f3`, pushed, 141 commits ahead of `main`; no develop -> main PR open yet |
 | Next release | one full gate on the develop SHA, deploy, live checks, then the develop -> main PR for the owner |
@@ -142,7 +142,7 @@ Section 3 is **live** since the 29-30 Oct releases (PRs #105-#108).
   |---|---|
   | web | every page; the only door in |
   | server | Kite login and account reads, news (rollback writer), charts |
-  | decisions | ideas, risk and alert gates, inbox, Desk verdict and alerts |
+  | decisions | ideas, risk and alert gates, inbox, Ideas verdict and alerts |
   | trades | your real positions and fills, day net |
   | market-data | the one Kite REST owner: quotes, option chains, OI, history; the minute Recorder (T-2105) |
   | live-signals | the one Kite WebSocket: ticks, bars, signals (observe-only) |
@@ -161,14 +161,14 @@ Section 3 is **live** since the 29-30 Oct releases (PRs #105-#108).
 
 ## 3. What changed on 26-29 Oct (live since the 29-30 Oct releases)
 
-**Desk and alerts**
+**Ideas and alerts**
 - **Take or watch is decided on the server.** Each idea gets `desk_action` TAKE only when every check passes (backtest,
   time window, liquidity, risk gate, entry triggered on the right side); everything else is WATCH with one plain
-  reason and its paper result. Desk lanes: My trades, Ready to take (with Why take, risk for 1 lot, Ready since),
+  reason and its paper result. Ideas lanes: My trades, Ready to take (with Why take, risk for 1 lot, Ready since),
   Watch only ("do not trade" and the reason, no Approve), Finished. The sound plays once, only for Ready to take.
 - **Service down is a critical alert.** The watchdog turns each service problem into one CRITICAL alert with sound and
   a Restart button (never for the collector in session), cleared when the service is healthy again.
-- **One day net** on Dashboard, Trades and Desk: realised today + open P&L at the shown price - charges paid today, with
+- **One day net** on Home, Trades and Ideas: realised today + open P&L at the shown price - charges paid today, with
   source, as-of and LIVE / STALE / MARKET_CLOSED. Root cause of the wrong figure: only closed legs were summed.
 - **Expiry-aware exits.** The 15:15 exit is for intraday plans only; a carried option shows expiry, sessions left,
   holding cost per lot per day and gap risk. Profit steps per lot (+Rs 1,000 / +Rs 2,500).
@@ -177,9 +177,9 @@ Section 3 is **live** since the 29-30 Oct releases (PRs #105-#108).
 
 **Speed**
 - Decisions reads 3-4x faster: card facts cached per underlying, a held option chain served instead of waited for,
-  ATM signals built once per input change, the recorder reads a light inbox view. Desk first build 1,723 -> 179 ms.
+  ATM signals built once per input change, the recorder reads a light inbox view. Ideas first build 1,723 -> 179 ms.
 - `/monitor` sends market-wide facts (VIX, limits, events, stamps) once per body instead of on every card: default body
-  457.7 -> 437.5 KB, Desk 398.9 -> 377.2 KB.
+  457.7 -> 437.5 KB, Ideas 398.9 -> 377.2 KB.
 - Kite limiter priority lanes: urgent capture repair and open-position quotes go before bulk candle refreshes; every
   Kite-backed read is recorded (caller, cache outcome, queue wait, data age).
 - Index audit: indexes where hot queries scanned, and scanning queries rewritten (snapshot day reads, inbox counts, ack
@@ -197,7 +197,7 @@ Section 3 is **live** since the 29-30 Oct releases (PRs #105-#108).
   reason and the stack stays up); a refused backtest run is a real failure.
 - `mm start` finds Ollama where it is installed and never stops the trading stack over a missing local AI.
 - Test fixtures no longer expire with the calendar (contracts moved to 2099-12-31).
-- Codex phone UI round (PR #102 merged into develop): phone shell, drawers, Desk lanes on the phone.
+- Codex phone UI round (PR #102 merged into develop): phone shell, drawers, Ideas lanes on the phone.
 
 ---
 

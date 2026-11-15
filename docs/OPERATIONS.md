@@ -34,7 +34,7 @@ describe the retired WSL layout and are kept as history until each section is re
    wait for the login on their own (LOGIN_NEEDED) and run as soon as it changes. `-NoWait` stops after step 1.
 3. MIA → **Session control**: the checks should turn PASS (recorder shows PASS after 09:00).
 4. The scheduled go/no-go (`scripts/go_no_go.py`, T-1211) still runs by itself Mon-Fri 08:30 IST
-   (`deploy/docker/Install-MorningCheck.ps1`); a NO-GO shows on the Desk pre-market checklist.
+   (`deploy/docker/Install-MorningCheck.ps1`); a NO-GO shows in Ideas pre-market checklist.
 
 ## 1a. After the close: one chain, then the machine rests (T-2063, owner 26 Oct 2026)
 
@@ -307,7 +307,7 @@ Tickets and owners: [`BOARD.md`](BOARD.md).
 
 Before 09:15: `mm start` (section 1), Kite login, go/no-go GO, every service healthy on System > Health, recording on
 (`curl.exe -s http://127.0.0.1:4000/api/market-data/snapshots/status` -> `"recording": true`, `last_minute` moves every
-minute after 09:15). Telegram forwarding stays off. Your positions appear on the Desk and Trades pages by themselves;
+minute after 09:15). Telegram forwarding stays off. Your positions appear in Ideas and Trades pages by themselves;
 add a note on a trade for anything MIA cannot see.
 
 | Block on a card | Meaning (none of these is an error) |
@@ -507,7 +507,7 @@ command above) or on System > Health.
    Before the 09:15 open `ws` may be `idle`; `session_invalid` means Server has no Kite token today (log in via System → Kite, `/system#kite`).
 3. `docker stats --no-stream marketmind-prod-collector`: the engine stays under 400 MB RSS (`rss_mb`), 2 threads.
 4. 09:16: `last_tick_age_s` under 10 and `symbols.ticking` close to `symbols.subscribed`.
-5. Dashboard: Engine strip shows READY, `observe-only`, signals observed/submitted; "Signals today" lists each signal with its eight condition values.
+5. Home: Engine strip shows READY, `observe-only`, signals observed/submitted; "Signals today" lists each signal with its eight condition values.
 6. After 15:40: `market_minds/bars_1m/` and `market_minds/ticks/` (under `replay_lab/data/`) hold today's partitions.
 
 **Where data lives.** `replay_lab/data/market_minds/{spool,ticks,bars_1m,state}`; the SQLite state is machine state (a volume), never copied between machines.
@@ -591,7 +591,7 @@ watchdog (`deploy/docker/perf_capture.py`, called once per run; no other schedul
   `defaults.readMs`, else 500 ms; API `budgetMs`, else `apiP95Ms[service]`).
 - A page, read or API over budget in 2 probes in a row, or a row of `GET /api/ideas/operations/slow`
   (part A, when built; kinds page / read / api) over budget for 15 minutes, gets ONE board ticket owned by Claude, with a
-  stable key at the start of its title: `[perf] /market-insight settled`, `[perf] read atm-signals`,
+  stable key at the start of its title: `[perf] /option-chain settled`, `[perf] read atm-signals`,
   `[perf] api market-data /api/market/option-chain/{symbol}` (+ " over budget"). It runs
   `python -X utf8 scripts/tasks.py add` / `update --note` on the checkout (`D:\MarketMind`); later numbers are appended at
   most every 2 hours; 24 h within budget (measured by a probe) adds one "Recovered" note. It never closes a ticket (the
@@ -609,8 +609,8 @@ the `--probe` / `--keep` branch of `scripts/post-deploy-smoke.cjs` (`reportProbe
 remove `local-data\perf-probe` and `local-data\docker\watchdog\perf-capture.json`. Keep the smoke's settled time, the
 per-read / API-read budgets and the 3x-budget deploy failure (they are the release check, not the dev probe).
 
-**Release gate.** `scripts/release-gate.sh` also runs the Desk modules' behaviour tests (`node --test core/tests`),
-the React Desk's client e2e specs (Playwright on mocks), and the ops tests.
+**Release gate.** `scripts/release-gate.sh` also runs Ideas modules' behaviour tests (`node --test core/tests`),
+the React Ideas' client e2e specs (Playwright on mocks), and the ops tests.
 
 **One gate, one job table (T-642, T-1531).** `scripts/release-gate.sh` runs every suite on bounded workers
 (`GATE_JOBS`); test files that assert on wall-clock time (its `TIMING` list) run afterwards one pytest process per file.
@@ -1097,7 +1097,7 @@ logins. It is machine-only (never commit the value): set it once as a Windows us
 terminal and redeploy the web container; `deploy/docker/compose.yaml` passes it from the deploying shell to the web
 container. Check: `docker inspect marketmind-prod-web --format '{{range .Config.Env}}{{println .}}{{end}}' | Select-String MIA_OWNER`. Roles (`core/web/lib/host-guard.mjs` `accessRole`, from the request headers):
 - **owner**: this PC (loopback, not through Serve) or a Tailscale login in the list: every page, writes allowed.
-- **tester**: any other signed-in Tailscale login: Dashboard, Desk, Trades, Options, Charts, Backtest and AI (the /ai page)
+- **tester**: any other signed-in Tailscale login: Home, Ideas, Trades, Options, Charts, Backtest and AI (the /ai page)
   only (`components/shell/nav.js` `testerPageAllowed`); every other page answers "Not available on this screen", the
   Development board and Kite login APIs are refused, and every write is refused (view only).
 - Unset or empty: fails closed (committee review 13 Nov 2026): no Tailscale login is the owner (testers only; the owner only on this PC), and a production up or build of `web` on the live machine is refused until the list exists (`deploy/docker/OwnerList.ps1`, test `deploy/docker/tests/Test-OwnerList.ps1`). Simplest: put the list in the machine-only file `local-data/docker/owner-tailscale-logins` (git-ignored); every deploy reads it when the variable is not set.

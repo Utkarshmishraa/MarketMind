@@ -199,7 +199,7 @@ python -m backtest.tools.fo_eod_layer --trades /var/tmp/<copy>/backtest/trades.j
 
 ## Research rules: run, check, add one (T-3231)
 
-The after-close job `research_rules` runs every row of `core/backtest/studies/research_rules.yaml` by itself (Backtest > Tuning shows the result); nothing to run after a normal session. No Kite call, never an idea or an order.
+The after-close job `research_rules` runs every row of `core/backtest/studies/research_rules.yaml` by itself (Research > Tuning shows the result); nothing to run after a normal session. No Kite call, never an idea or an order.
 
 ```powershell
 # Validate the registry and import every detector (no data read; seconds):
@@ -225,7 +225,7 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.event_
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && nice -n 10 python -m backtest.event_studies run"
 # Tests (WSL, from core): pytest backtest/tests/test_t3611_event_studies.py
 # T-3611 step 8 market intelligence on the existing pages (News filters, marks, the five news states, the event view; the quick
-# view's instrument news, exposure links and graded event studies; the Dashboard Events card's Coming up; System's link to the
+# view's instrument news, exposure links and graded event studies; Home Events card's Coming up; System's link to the
 # News feed's source health). Tests (WSL): ai: pytest tests/test_t3611_news_page_marks.py; core: pytest
 # broker/tests/test_t3611_news_marks_relay.py backtest/tests/test_t3611_event_studies_view.py ideas/tests/test_t3611_event_studies_route.py
 # ideas/tests/test_t3611_events_upcoming.py; web Vitest file tests/t3611-news-intel.test.tsx
@@ -281,9 +281,9 @@ docker exec marketmind-prod-ideas sh -c "cd /opt/mia && python -m ideas.ideas.op
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t3291_regime_parity.py ideas/tests/test_t3291_regime_router.py ideas/tests/test_t3291_lane_qualification.py backtest/tests/test_t3291_lane_matrix.py backtest/tests/test_t2246_regime_report.py'
 # Owner 12 Nov 2026: at most option_lane.max_open_alerts lane alerts open (check open_cap, lane log only) and option_lane.exit_plan close (held to the F&O close: idea exit, audit, replay judge, scorecard). Test:
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_lane_open_cap_hold_close.py'
-# T-3364 one SMALL EDGE grader (Backtest page, library line by side, paper priority words); T-3360 / T-3359 pre-registered lane entry cut-off and managed exit (forward verdicts from the nightly scorecards: python -m backtest.tools.lane_entry_cutoff_study --scorecards DIR; python -m backtest.tools.lane_managed_exit_study --data-dir R --scorecards DIR); T-3361 overnight holds judged over the whole hold; T-3362 fire-time checks (ban list, results, market, risk, decay; same-minute same-side alerts one cap slot). Tests:
+# T-3364 one SMALL EDGE grader (Research page, library line by side, paper priority words); T-3360 / T-3359 pre-registered lane entry cut-off and managed exit (forward verdicts from the nightly scorecards: python -m backtest.tools.lane_entry_cutoff_study --scorecards DIR; python -m backtest.tools.lane_managed_exit_study --data-dir R --scorecards DIR); T-3361 overnight holds judged over the whole hold; T-3362 fire-time checks (ban list, results, market, risk, decay; same-minute same-side alerts one cap slot). Tests:
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t3273_backtest_view.py backtest/tests/test_t3310_paper_priority.py backtest/tests/test_t3360_lane_entry_cutoff.py backtest/tests/test_t3359_lane_managed_exit.py backtest/tests/test_t3361_hold_scoring.py ideas/tests/test_t3362_lane_fire_checks.py'
-# Switch one scenario on or off (MVP 029, staged): set `enabled: true|false` on its entry under option_lane.scenarios.entries of core/config/ideas.yaml (no code change), commit, gate, `scripts/mm.ps1 deploy <sha>` after 15:45 (an app deploy; the hotfix lane refuses core/config; the collector, its own project, is never touched). System › Setup shows each switch, maturity, version and settings hash. Test: ideas/tests/test_mvp_029_staged_enablement.py
+# Switch one scenario on or off (MVP 029, staged): set `enabled: true|false` on its entry under option_lane.scenarios.entries of core/config/ideas.yaml (no code change), commit, gate, `scripts/mm.ps1 deploy <sha>` after 15:45 (an app deploy; the hotfix lane refuses core/config; the collector, its own project, is never touched). System › Settings shows each switch, maturity, version and settings hash. Test: ideas/tests/test_mvp_029_staged_enablement.py
 ```
 
 ## Stale open ideas: dry run (T-3223)
@@ -332,15 +332,15 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=
 # Ops / Docker / policy tests (repository root)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/ops'
 # T-1515 page speed: endpoint budgets (core/config/ui/perf-budget.json apiP95Ms / pages.desk.refreshP95Ms), the list
-# reads encoded off the event loop, no config YAML re-parsed on a warm Desk refresh, the config caches
+# reads encoded off the event loop, no config YAML re-parsed on a warm Ideas refresh, the config caches
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t1515_endpoint_budget.py ideas/tests/test_t1515_config_cache.py'
 # T-1549 backtest rebuild resumes after a jobs restart (byte-identical result); T-1568 ideas event-loop hot paths
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider backtest/tests/test_t1549_rebuild_resume.py ideas/tests/test_t1568_loop_stalls.py'
 # T-3292 slow reads (counted builds / fetches, no timing): the news page keeper; the chart levels' day read never asks for the forming day; T-3209 live-prices' recorded closes on the one shared client. T-3175: the inbox view=history is deleted (ideas/tests/test_t1723_session_ideas_and_history_view.py)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core/broker && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/test_t3210_news_page_keeper.py tests/test_t2273_levels_day_read.py tests/test_t1928_chart_tail_topup.py tests/test_t3209_live_prices_one_client.py'
-# T-3314 Desk view and performance slow reads (counted builds, no timing): the Desk GET is served the kept monitor build
+# T-3314 Ideas view and performance slow reads (counted builds, no timing): Ideas GET is served the kept monitor build
 # while one build runs behind it (a write still waits); routes of included routers are found (http_perf.route_at: the
-# Desk's ?review= / ?testRun= reads hung on FastAPI 0.137); the performance matrix is rescored behind the read
+# Ideas' ?review= / ?testRun= reads hung on FastAPI 0.137); the performance matrix is rescored behind the read
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t3314_desk_and_performance_reads.py ideas/tests/test_t3266_desk_view.py ideas/tests/test_t3293_desk_other_day.py ideas/tests/test_t1380_monitor_snapshot.py ideas/tests/test_t3222_paper_ledger_served_while_rescored.py'
 # T-3210 / T-3224 the AI news read keeps each headline's tag check (counted tag checks, no timing)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/ai && PYTHONPATH=src TMPDIR=/dev/shm /opt/marketmind/aiad/.venv/bin/python -m pytest -q -p no:cacheprovider tests/test_t3210_news_tag_check_kept.py'
@@ -366,13 +366,13 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core/broker && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/test_t2988_chart_rows_golden.py'
 # T-3272 the Charts page's one prepared read GET /zerodha/chart/view[/mine] (parts, memory, a failed part's reason, the timing on fixed data printed with -s); web Vitest files tests/t3272-charts-page.test.jsx and tests/t3272-one-read.test.jsx ("One client unit-test file" bullet)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core/broker && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -s -p no:cacheprovider tests/test_t3272_chart_view.py'
-# T-3273 the Backtest page's one prepared read per tab GET /api/ideas/backtest/view/{families,my-strategies,research-rules,run} (parts kept in memory, a changed input rebuilt behind the read, the grade, the equity curves in their own process, the timing on fixed data printed with -s); web Vitest file tests/t3273-backtest-page.test.jsx ("One client unit-test file" bullet)
+# T-3273 the Research page's one prepared read per tab GET /api/ideas/backtest/view/{families,my-strategies,research-rules,run} (parts kept in memory, a changed input rebuilt behind the read, the grade, the equity curves in their own process, the timing on fixed data printed with -s); web Vitest file tests/t3273-backtest-page.test.jsx ("One client unit-test file" bullet)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -s -p no:cacheprovider ideas/tests/test_t3273_backtest_view.py'
 # Owner 7 Nov: the pullback read: the AI's checks and record (ai), the trigger, facts and panel data (trades), the after-close score (jobs); web Vitest file tests/pullback-read.test.jsx.
 # T-3623: the verdict by numbers (numeric model, or the base rate with time and distance for an index), the base rate in the prompt, read-by-read record against 'fails' every time, hallucination count (AI page card: web Vitest tests/t1403-ai-screens.test.ts)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/ai && PYTHONPATH=src TMPDIR=/dev/shm /opt/marketmind/aiad/.venv/bin/python -m pytest -q -p no:cacheprovider tests/test_pullback_read.py tests/test_t3207_pullback_model.py tests/test_t3623_pullback_verdict.py'
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider trades/tests/test_pullback_read.py trades/tests/test_t3623_pullback_verdict_stored.py jobs/tests/test_pullback_outcomes.py'
-# T-3397 the new Kite reads on screen: the charges check (History), the hedged pair's margin (Trades), your Kite alerts (Dashboard) (web Vitest file tests/t3397-kite-reads.test.jsx)
+# T-3397 the new Kite reads on screen: the charges check (History), the hedged pair's margin (Trades), your Kite alerts (Home) (web Vitest file tests/t3397-kite-reads.test.jsx)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider trades/tests/test_t3397_kite_calcs.py'
 # T-3488 every Kite path spends the shared budget (core/kite_limiter.py) or is a named exception (guard tests/ops/architecture/test_t3488_kite_limiter.py, -s prints the inventory); the login calls take a slot. T-3523: alert ack / snooze send one client_ref per click (web Vitest file tests/t3523-alert-click-ref.test.js)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core/broker && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/test_t3488_auth_kite_budget.py'
@@ -384,7 +384,7 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=
 python -m trades.pullback_replay --backup local-data/volume-backup/<DATE> --out reads.jsonl --sample 30
 # Step 2: seconds per read, GPU and memory on local Qwen. WSL cannot reach Ollama and Windows Python is 3.10, so a throwaway container of the AI image runs this worktree's code (no stack volume, no token); from PowerShell (known problem 18)
 docker run --rm --gpus all --add-host host.docker.internal:host-gateway -v <worktree>/ai/src:/wt:ro -v <folder with reads.jsonl>:/sp -e PYTHONPATH=/wt -e AIAD_DATA_DIR=/tmp/aiad -e AIAD_OLLAMA_URL=http://host.docker.internal:11434 -e AIAD_OLLAMA_DOCKER_HOST=1 -e AIAD_OLLAMA_HOST=windows_host -e AIAD_ANALYSIS_PROVIDERS=local --entrypoint python marketmind/ai:prod -m aiad.intelligence.pullback_measure --reads /sp/reads.jsonl --off-market --also-load nomic-embed-text:latest
-# T-3111 alert truth: liquidity alerts on open legs only, a failed read never opens one, real hold words, history acks through the alert, stored Desk verdicts and the day's story (web Vitest file tests/t3111-delivery.test.js)
+# T-3111 alert truth: liquidity alerts on open legs only, a failed read never opens one, real hold words, history acks through the alert, stored Ideas verdicts and the day's story (web Vitest file tests/t3111-delivery.test.js)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t3111_alert_truth.py'
 # T-3109 News story briefing: vectors, citation and figure check, bounded queue (ai); price reaction (broker); recorded bars (market-data); web Vitest file tests/t3109-story-briefing.test.tsx
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/ai && TMPDIR=/dev/shm /opt/marketmind/aiad/.venv/bin/python -m pytest -q -p no:cacheprovider tests/test_t3109_news_briefing.py'
@@ -395,10 +395,10 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/ai && TMPDIR=/d
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core/broker && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/test_t3099_news_details.py'
 # T-1148 quotes from the stream first: market-data /quotes, ideas display reads, the engine view, the one rule
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider market_data/tests/test_t1148_stream_quotes.py ideas/tests/test_t1148_quiet_stream.py collector/tests/test_t1148_stream_quotes.py'
-# T-2509 Desk / header backend: Kite margin calculation (broker), sizing margin, Room today, header readiness / data,
-# next-session events, the Dashboard's desk_action; the guard on the one Kite calculation is tests/ops/test_t2498_no_order_path.py
+# T-2509 Ideas / header backend: Kite margin calculation (broker), sizing margin, Room today, header readiness / data,
+# next-session events, Home's desk_action; the guard on the one Kite calculation is tests/ops/test_t2498_no_order_path.py
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider broker/tests/test_t2509_order_margin_route.py ideas/tests/test_t2509_size_margin.py ideas/tests/test_t2509_room_today.py ideas/tests/test_t2509_header_facts.py ideas/tests/test_t2509_events_next.py ideas/tests/test_t2128_dashboard_view.py'
-# T-586 follow-up / T-1565 (one poller per browser, list deltas): the server deltas, the Desk's conditional GET + bridge,
+# T-586 follow-up / T-1565 (one poller per browser, list deltas): the server deltas, the Ideas page’s conditional GET + bridge,
 # the web data hub (Vitest, "One client unit-test file" bullet below: tests/t586-data-hub.test.js) and the mocked browser
 # spec core/web/tests/e2e/t586-one-poller.spec.ts (targeted Playwright runner, as T-1515's)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t1565_list_deltas.py ideas/tests/test_t1564_read_etags.py'
@@ -435,7 +435,7 @@ python scripts/current_state.py --write
 # UI tokens / layout / perf budgets (T-1394): regenerate both ui-tokens.css + core/web/lib/ui-layout.js after an edit of
 # core/config/ui/*.json (--check to compare); guard: tests/ops/test_ui_tokens.py
 python scripts/ui_tokens.py --check
-# Desk / dashboard JS unit tests
+# Ideas / dashboard JS unit tests
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && /opt/node/bin/node tests/test_t911_alert_ids.js'
 # Test tiers (T-2123, docs/PROCESS.md 5b): while developing run ONLY the targeted tests above (one file, one Vitest
 # file); a push to develop runs scripts/dev-gate.sh (architecture lane + syntax); every deploy needs the change-impact
@@ -498,10 +498,10 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mn
   `./node_modules/.bin/vitest run tests/t1403-page-screens.test.js --maxWorkers=2 --minWorkers=1`.
   The old `vitest run components/backtesting` filter selects no tests. For the mocked browser checks, from the
   Linux copy's repository root run `CI=1 PW_WORKERS=2 TMPDIR=/var/tmp nice -n 10 bash scripts/collaboration-targeted-playwright.sh "$PWD/core/web" tests/e2e/t1434-paper-sample-wording.spec.ts tests/e2e/t1394-backtest.spec.ts`.
-  The Desk's shared logic is inside the web app (`core/web/lib/desk-logic`, T-1745); `core/web` and `core/config` are enough.
+  Ideas' shared logic is inside the web app (`core/web/lib/desk-logic`, T-1745); `core/web` and `core/config` are enough.
   The runner builds with dead backend ports and uses the browser test safety net; no live-service checks.
-- **The Desk's browser check (T-3266):** the client Playwright spec `core/web/tests/e2e/t3266-desk-view.spec.ts`, run
-  with the targeted Playwright runner (T-1434 bullet above) on its SIMULATED Desk view (`tests/e2e/support/react-desk.ts`
+- **Ideas' browser check (T-3266):** the client Playwright spec `core/web/tests/e2e/t3266-desk-view.spec.ts`, run
+  with the targeted Playwright runner (T-1434 bullet above) on its SIMULATED Ideas view (`tests/e2e/support/react-desk.ts`
   `deskView`; the shell's other reads go to the SIMULATED fixture `tests/e2e/desk-fixture.cjs`).
 - **Cleanup check (part of done, owner 18 Oct):** `bash scripts/cleanup-check.sh` (Git Bash or WSL) fails on untracked files,
   leftover `scripts/.tmp_*`, stale worktree records and merged local branches; `scripts/precheck.sh ops|all` runs it.
@@ -552,7 +552,7 @@ powershell -ExecutionPolicy Bypass -Command "& 'D:\MarketMind\deploy\docker\Run-
 # State of the stack
 docker ps --format "{{.Names}} {{.Status}}"
 # Morning go/no-go (T-1211; read-only: Docker health + the web origin 4000; exit 0 GO, 1 NO-GO; holidays skip; result in
-# local-data\docker\orchestrator-state\morning-check, shown on the Desk pre-market checklist). Add --any-day on a holiday.
+# local-data\docker\orchestrator-state\morning-check, shown in Ideas pre-market checklist). Add --any-day on a holiday.
 .\.venv-win\Scripts\python.exe scripts\go_no_go.py
 # Schedule it Mon-Fri 08:30 IST (once per machine; -Remove unregisters)
 powershell -ExecutionPolicy Bypass -File deploy\docker\Install-MorningCheck.ps1
@@ -755,7 +755,7 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --
   Tests: `backtest/tests/test_t3021_new_families.py`, `ideas/tests/test_t3021_ema44_paper.py`.
   T-3103 alert filter lab (any setup against the recorded ideas; read-only over an after-close copy; off-market, about 10 min with `--grid`):
   `python -m backtest.tools.alert_filter_lab --data <local-data/volume-backup/DATE> --from 2026-10-15 --to 2026-11-06 [--config setup.json] [--report-day DATE] [--grid] --out r.json --txt r.txt`.
-  The same on screen: Backtest > Test a setup, a job in the jobs service (`backtest.setup_runs`), off-market only.
+  The same on screen: Research > Test a setup, a job in the jobs service (`backtest.setup_runs`), off-market only.
   T-3165 the owner's index rule on closed day and week trends (Windows `.venv-win` python, `PYTHONPATH=core`, from `core/`; read-only on a copy, no holdout; about 10 min, one process): `python -m backtest.tools.owner_method_study --data <copy> --work <dir> --index-rule --existing <owner-method-test.json> --out j --txt t [--record] [--shuffles 200]`.
   T-3146 tuning the named setups for a stable region (Windows `.venv-win` python, `PYTHONPATH=core`, from `core/`; read-only on a copy, no holdout; rows about 15 min on 4 processes, each tuning minutes): `python -m backtest.tools.setup_tuning --rows --data <copy> --work <dir> --shard k/n`, `--tune N --work <dir>`, `--watchlists`, `--cost-check`, `--report --work <dir> --out j --txt t [--summary s] [--record]`; `--layer-a --data <copy>` (recorded premiums) needs pyarrow: WSL. T-3121's `setup_search --friction config/friction_table.json` now reads the measured table. T-3237 day-level luck test (does the day choice beat random sessions; one symbol a setup; seconds to a few minutes, one process): `--day-table N --data <copy> --work <dir>` (every candle's outcome), then `--day-luck N --work <dir> [--maps 2000 --shifts 500 --nested-maps 200 --nested-shifts 100]` (needs `tuned_N.json`). Tests: `backtest/tests/test_t3146_setup_tuning.py`.
   Tests: `backtest/tests/test_t3103_alert_filter.py`, `backtest/tests/test_t3103_setup_test.py`, `backtest/tests/test_t3125_named_setups.py`, `backtest/tests/test_t3129_idea_chart.py`; web `tests/t3103-setup-test.test.jsx`, `tests/t3125-named-setups.test.jsx` ("One client unit-test file" bullet).
@@ -816,7 +816,7 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=
 # One-off right after a deploy (no list yet for the next session): build it from the newest stored close (e.g. Wed 4 Nov
 # -> the list for Thu 5 Nov). Idempotent: an existing list is kept; --force rebuilds; --session YYYY-MM-DD picks the close
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m ideas.tomorrow_watchlist build"
-# What the premarket plan will serve (Morning brief, Desk before 09:15, Dashboard); the GIFT NIFTY gap is added at read time
+# What the premarket plan will serve (Morning brief, Ideas before 09:15, Home); the GIFT NIFTY gap is added at read time
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m ideas.tomorrow_watchlist show"
 # The after-close job (batches.yaml tomorrow_watchlist, after outcome_records): fired record of that session's list + the next list
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --job tomorrow_watchlist --force-session <YYYY-MM-DD>"
@@ -855,7 +855,7 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=
   [--tracker-url U | --no-tracker | --trades-file F] [--from-outcomes] [--allow-missing-bars] [--json OUT]`. DEFERRED
   (not a failure) while the session's paper-ledger run or archived 1-minute bars are missing. A live check runs it on
   read-only copies (sqlite3 backup API) in `/dev/shm`, never on the live files.
-- Read: `GET /api/ideas/alert-review/board?weeks=1` (Desk Review > "Alert flaws & tuning").
+- Read: `GET /api/ideas/alert-review/board?weeks=1` (Ideas Review > "Alert flaws & tuning").
 
 ## Test a day (T-1383 sandbox: the live idea lanes over one recorded session, SIMULATED, no Kite / network / orders)
 
@@ -872,7 +872,7 @@ archived.json stay). Tests: `backtest/tests/test_t3112_run_retention.py`, `deplo
 ```powershell
 # 8 Nov 2026: pass --memory-budget-mb 2048 (the nightly job's value); the default 1200 aborts a full day at 09:15 (ABORTED_MEMORY_BUDGET).
 # T-3266 options lane acceptance (8 Nov 2026): replay recorded days through the options lane alone and judge each day
-# (expected triggers from the recorded tape vs alerts that reached the Desk, refused by which of the 4 checks, no tape,
+# (expected triggers from the recorded tape vs alerts that reached Ideas, refused by which of the 4 checks, no tape,
 # judged on 1-minute bars fetched after the session, seen late, delay). Two days at a time, ~2.5 min a pair; --judge-only
 # re-judges existing run folders. Inputs: read-only copies of the data root, the decisions store and the paper ledger.
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/var/tmp /opt/marketmind/mia/.venv/bin/python -m backtest.sandbox.lane_check --days 2026-11-06,2026-11-08 --data-dir /var/tmp/replay-src/data --orchestrator-db /var/tmp/replay-src/orchestrator/orchestrator.sqlite3 --watchlist-ledger /var/tmp/replay-src/jobs/orchestrator-paper-ledger.sqlite3 --memory-budget-mb 2048 --out /var/tmp/lane-check'
