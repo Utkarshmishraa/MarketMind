@@ -26,6 +26,7 @@ from shared.contracts.option_contract import Contract
 from shared.contracts.ideas_params import load_params
 from shared.contracts.bar import Bar
 from ideas.ideas.store import IdeaStore
+from ideas.tests.lane_baseline import baseline_only
 
 DAY = date(2026, 11, 6)
 OPENED = shared.session.session_open_at(DAY)
@@ -259,7 +260,7 @@ CHAIN = [Contract(f"RELIANCE26NOV{k}CE", 1000 + k, "RELIANCE", EXPIRY, float(k),
 
 
 def _feed_params(on: bool) -> dict:
-    params = load_params()
+    params = baseline_only(load_params())   # the feed is a baseline-lane input; the put scenarios (owner 16 Nov) have their own tests
     return {**params, "option_lane": {**params["option_lane"], "scanner_feed": on, "qualification": {"enabled": False}}}
 
 
