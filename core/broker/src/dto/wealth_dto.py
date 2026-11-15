@@ -27,8 +27,6 @@ class RecommendationDTO(BaseModel):
     stopLoss:      float
     takeProfit:    float
     riskReward:    float
-    strategyStats: dict | None = None
-    basis:         str = "NO_DATA"
     sizingBasis:   str = ""   # T-1177: names the Desk (Orchestrator) as the sizing source; no size here
     atrUsed:       float
     generatedAt:   str
@@ -118,15 +116,3 @@ class FactCheckDTO(BaseModel):
     checks:   list[dict[str, Any]]
 
 
-# ─── Phase 7 – Strategy performance ──────────────────────────────────────────────────────
-
-class StrategyPerfDTO(BaseModel):
-    strategy:      str
-    totalTrades:   int
-    winningTrades: int
-    winRate:       float
-    avgWinPct:     float
-    avgLossPct:    float
-    avgWinLoss:    float
-    sharpe:        float
-    updatedAt:     str
