@@ -50,7 +50,7 @@ def status(snap: HardwareSnapshot, models: list[ModelDefinition], conn: sqlite3.
         d = route(TaskProfile(category=category, risk=Risk.LOW, validation_available=True,
                               privacy_mode=PrivacyMode.LOCAL_ONLY), models, snap, conn)
         decisions[capability] = {"action": d.action, "model_id": d.model_id, "reason": d.reason,
-                                 "strategy": d.plan.strategy if d.plan else None, "fallbacks": d.fallbacks}
+                                 "strategy": d.plan.strategy if d.plan else None}
     gpus = [{"name": g.name, "vram_total": g.vram_total, "vram_used": g.vram_used, "vram_free": g.vram_free,
              "utilization_percent": g.utilization_percent} for g in snap.gpus]
     return {

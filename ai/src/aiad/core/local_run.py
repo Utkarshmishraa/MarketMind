@@ -13,7 +13,7 @@ from typing import Any
 import httpx
 from pydantic import BaseModel
 
-from aiad.core.preferred import instruct_qwens, preferred_model_id
+from aiad.core.preferred import configured_model_id, not_available_reason
 from aiad.core.types import FailureType
 from aiad.hardware.detector import GpuInfo, HardwareSnapshot, snapshot
 from aiad.hardware.planner import ResourcePlan, max_model_weight_for_gguf_probe, plan, should_probe_gguf
@@ -54,21 +54,11 @@ def hardware_profile(snap: HardwareSnapshot) -> str:
 
 def pick_model(models: list[ModelDefinition], requested: str | None = None,
                snap: HardwareSnapshot | None = None) -> ModelDefinition | None:
-    """Prefer an explicit choice; else a resident local Qwen (no new memory), else the machine's preferred
-    model (configured, or chosen from the GPU: see `aiad.core.preferred`), else the smallest instruct Qwen.
-    Base (completion-only) models are never a default: one answered an 'OK' prompt with unrelated text."""
-    local = [m for m in models if m.local_verified and "text" in m.declared_capabilities]
-    if requested:
-        return next((m for m in local if m.id == requested), None)
-    qwen = instruct_qwens(local)
-    resident = [m for m in qwen if m.resident]
-    if resident:
-        return resident[0]
-    preferred = preferred_model_id(qwen, snap)
-    pinned = next((m for m in qwen if m.id == preferred), None)
-    if pinned:
-        return pinned
-    return min(qwen, key=lambda m: m.size_bytes or 0, default=None)
+    """The explicitly requested model, else the configured one (`aiad.core.preferred`); None when it is not
+    installed. Never another model: no resident, largest or smallest pick (T-3646)."""
+    wanted = requested or configured_model_id()
+    return next((m for m in models if m.local_verified and "text" in m.declared_capabilities and m.id == wanted),
+                None)
 
 
 def validate_health(text: str) -> bool:
@@ -94,7 +84,7 @@ def _gate(endpoint: str, model: str | None, category: str, think: bool, transpor
     snap = snap or snapshot()
     disc = discover(endpoint, transport=transport, include_gguf=should_probe_gguf(snap),
                     max_model_weight_bytes=max_model_weight_for_gguf_probe(snap),
-                    preferred_tags=(model,) if model else ())
+                    preferred_tags=(model or configured_model_id(),))
     if disc.status != "ok":
         return RunReport(
             outcome="error", failure_type=FailureType.ENVIRONMENT_FAILURE, message=disc.error
@@ -103,7 +93,7 @@ def _gate(endpoint: str, model: str | None, category: str, think: bool, transpor
     if chosen is None:
         return RunReport(
             outcome="rejected",
-            message="No suitable installed local model" + (f" named {model}" if model else "") + ".",
+            message=not_available_reason(model or configured_model_id()),
         )
     rplan = plan(snap, chosen)
     if rplan.outcome == "reject":
