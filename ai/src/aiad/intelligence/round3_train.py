@@ -175,7 +175,7 @@ def run(a: argparse.Namespace) -> dict[str, Any]:
     order = list(range(len(enc)))
     random.Random(a.seed).shuffle(order)
     total = a.max_steps or max(1, int(len(order) * a.epochs) // a.accum)
-    checkpoints = sorted({s for s in CHECKPOINTS if s < total} | {total})
+    checkpoints = sorted({s for s in (a.checkpoints or CHECKPOINTS) if s < total} | {total})
     results: dict[str, Any] = {"run": a.name, "track": a.track, "label": "AI round 3 (T-3623), EXPERIMENTAL, not in production use",
                                "created_utc": datetime.now(timezone.utc).isoformat(), "base_model": "Qwen/Qwen3-8B",
                                "base_revision": a.revision,
@@ -289,6 +289,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--epochs", type=float, default=1.0)
     p.add_argument("--max-steps", type=int, default=0, help="optimizer steps (overrides --epochs)")
     p.add_argument("--patience", type=int, default=2, help="Track B: stop after this many checks in a row without a gain")
+    p.add_argument("--checkpoints", type=int, nargs="*", help="practice-check steps (default CHECKPOINTS); owner 15 Nov night: "
+                   "25 50 100 under a 100-step cap")
     p.add_argument("--alpha", type=int, default=0, help="LoRA alpha (0 = 2 x r)")
     p.add_argument("--accum", type=int, default=4)
     p.add_argument("--warmup", type=int, default=20)
