@@ -17,14 +17,15 @@ def trade(session="2019-03-05", at="10:45", family="TRIAL_NIFTY_ORB60", side="CE
            "atr_percentile": 0.42, "vol_bucket": "VOL2", "sector": None, "layer": "MODELLED", "premium_basis": "MODELLED",
            "fill_basis": "SLOT_PRICE", "net_rupees": net, "gross_rupees": net + 50, "cost_rupees": 50.0, "outcome": "NEITHER",
            "exit_reason": "PLAN_EXIT", "first_touch_at": f"{session}T15:30:00+05:30", "time_to_t1_minutes": None,
-           "horizon_complete": True, "horizon_end": session, "horizon_sessions": 1, "managed_exit": {"net_rupees": net}}
+           "horizon_complete": True, "horizon_end": session, "horizon_sessions": 1, "label_horizon": "SAME_DAY_PLAN_EXIT",
+           "managed_exit": {"net_rupees": net, "plan_exit_at": f"{session}T15:30:00+05:30"}}
     row.update(kw)
     return json.dumps(row)
 
 
 def test_only_entry_moment_fields_reach_a_lesson():
     a = setup_lessons.build([trade(net=500.0)])[0]
-    b = setup_lessons.build([trade(net=-500.0, exit_reason="STOP", first_touch_at="x", cost_rupees=999.0, managed_exit={})])[0]
+    b = setup_lessons.build([trade(net=-500.0, exit_reason="STOP", first_touch_at="x", cost_rupees=999.0)])[0]
     assert set(a["entry"]) == set(setup_lessons.ENTRY_FIELDS)
     assert a["entry"] == b["entry"] and a["outcome"]["works"] and not b["outcome"]["works"]
     base = {"n": 10, "works": 4, "p": 0.4}
@@ -60,6 +61,16 @@ def test_the_target_passes_its_checks_and_an_invented_figure_is_a_hallucination(
             "check": lambda v: setup_read.check(v, facts)}
     assert setup_scorecard.judge(item, json.dumps(bad))["hallucinated"] is True
     assert setup_scorecard.judge(item, json.dumps(setup_read.target(lesson, facts)))["state"] == "READY"
+
+
+def test_the_session_close_comes_from_a_same_session_plan_exit_never_a_clock_rule():
+    lone = setup_lessons.build([trade("2019-03-05", managed_exit={})])[0]
+    facts = setup_read.facts_of(lone, {"n": 10, "works": 4, "p": 0.4})
+    assert facts["time_left"]["available"] is False
+    assert setup_read.check(setup_read.target(lone, facts), facts) == []
+    other = trade("2019-03-05", family="INTRADAY_44EMA_PULLBACK", managed_exit={"plan_exit_at": "2019-03-05T14:00:00+05:30"})
+    joined = [r for r in setup_lessons.build([trade("2019-03-05", managed_exit={}), other]) if r["setup"] == "nifty_open_trials"][0]
+    assert setup_read.facts_of(joined, {"n": 1, "works": 0, "p": 0.0})["time_left"]["session_minutes_left"] == 195
 
 
 def _lessons(tmp_path):

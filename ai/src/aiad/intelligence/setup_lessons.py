@@ -11,7 +11,9 @@ The live paper ledger is 2026, inside the holdout, so it is never read.
 A lesson keeps ONLY the record's entry-moment fields (``ENTRY_FIELDS``: the plan, the contract, the fill at the next bar's
 open, and the regime cell the engine takes from the previous close) and its existing label: ``works`` = the net after costs
 above zero (``net_rupees``), with the engine's own outcome word. Every other field (exit, costs, first touch, managed exit) is
-never copied. Each record is written once per interval (5minute and minute); one lesson per setup, name and session is kept
+never copied, except the session's close (``session_close_at``): the engine's same-day plan exit, which the engine takes
+from shared.session, read from any development record of that session (a plan, known before the session opens; None when no
+record of the session carries one). Each record is written once per interval (5minute and minute); one lesson per setup, name and session is kept
 (the 5minute record, else the earliest entry).
 
 Splits, the round-1 pullback set's years (``pullback_audit.YEARS``) so round 1's splits sit inside these unchanged: train
@@ -43,7 +45,7 @@ SETUPS = {("INTRADAY_44EMA_PULLBACK", "CE"): "ema44_pullback_calls", ("INTRADAY_
 CAPS = {"train": 500, "validation": 120, "held_back": 80}
 ENTRY_FIELDS = ("family", "symbol", "side", "session", "entry_at", "interval", "entry", "stop", "t1", "expiry", "strike", "iv",
                 "underlying_invalidation", "market_trend", "market_vol", "alignment", "atr_percentile", "vol_bucket", "sector",
-                "layer", "premium_basis", "fill_basis")
+                "layer", "premium_basis", "fill_basis", "session_close_at")
 LABEL_FIELDS = ("net_rupees", "outcome")   # read for the label only, never a fact
 
 
@@ -59,7 +61,7 @@ def split_of(session: date) -> str | None:
     return None
 
 
-def lesson_of(row: dict[str, Any]) -> dict[str, Any] | None:
+def lesson_of(row: dict[str, Any], closes: dict[str, str] | None = None) -> dict[str, Any] | None:
     setup = SETUPS.get((row.get("family"), row.get("side")))
     if not setup or not row.get("horizon_complete") or row.get("horizon_end") != row.get("session"):
         return None
@@ -68,6 +70,7 @@ def lesson_of(row: dict[str, Any]) -> dict[str, Any] | None:
     if split is None:
         return None
     entry = {k: row.get(k) for k in ENTRY_FIELDS}
+    entry["session_close_at"] = (closes or {}).get(row["session"])
     hhmm = row["entry_at"][11:16]
     return {"id": f"{row['family']}-{row['symbol']}-{row['session']}-{hhmm.replace(':', '')}-{row['side']}", "setup": setup,
             "split": split, "date": row["session"], "time_ist": hhmm, "underlying": row["symbol"], "entry": entry,
@@ -81,14 +84,20 @@ def _rank(lesson: dict[str, Any]) -> tuple[int, str]:
 def build(lines: Iterable[str], caps: dict[str, int] | None = None) -> list[dict[str, Any]]:
     """The lessons from the trade records' lines: development span, one per setup / name / session, capped per setup and split."""
     caps = caps or CAPS
-    best: dict[tuple[str, str, str], dict[str, Any]] = {}
+    rows, closes = [], {}
     for line in lines:
         if not line.strip():
             continue
         row = json.loads(line)
         if str(row.get("session", "9999")) >= DEVELOPMENT_END.isoformat():
             continue   # a holdout or embargo record: dropped on its date, nothing else of it read
-        lesson = lesson_of(row)
+        rows.append(row)
+        plan = (row.get("managed_exit") or {}).get("plan_exit_at")
+        if row.get("label_horizon") == "SAME_DAY_PLAN_EXIT" and plan and str(plan).startswith(row["session"]):
+            closes[row["session"]] = plan   # the engine's same-day plan exit (its shared.session close): a plan, not an outcome
+    best: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for row in rows:
+        lesson = lesson_of(row, closes)
         if lesson is None:
             continue
         key = (lesson["setup"], lesson["underlying"], lesson["date"])

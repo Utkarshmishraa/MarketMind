@@ -18,7 +18,7 @@ import argparse
 import hashlib
 import json
 import sys
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -69,15 +69,17 @@ def base_rates(lessons: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
 
 def facts_of(lesson: dict[str, Any], base: dict[str, Any]) -> dict[str, Any]:
     e = lesson["entry"]
-    hh, mm = (int(x) for x in lesson["time_ist"].split(":"))
-    left = 15 * 60 + 30 - (hh * 60 + mm)   # the regular session's close; every lesson is a regular development-span session
+    close = e.get("session_close_at")   # the engine's plan exit of the session (shared.session), never a clock rule here
+    left = (round((datetime.fromisoformat(close) - datetime.fromisoformat(e["entry_at"])).total_seconds() / 60)
+            if close else None)
     days = (date.fromisoformat(e["expiry"]) - date.fromisoformat(e["session"])).days
     entry, stop, t1 = float(e["entry"]), float(e["stop"]), float(e["t1"])
     facts: dict[str, Any] = {
         "setup": {"words": SETUP_WORDS[lesson["setup"]], "underlying": e["symbol"],
                   "option": "call (gains when the underlying rises)" if e["side"] == "CE" else "put (gains when the underlying falls)"},
         "clock": {"entry_ist": lesson["time_ist"]},
-        "time_left": {"session_minutes_left": left},
+        "time_left": ({"session_minutes_left": left} if left is not None
+                      else {"available": False, "why": "no plan exit recorded for this session"}),
         "plan": {"entry_premium": _r(entry), "stop_premium": _r(stop), "target_premium": _r(t1),
                  "stop_pct_below_entry": _pct(entry - stop, entry), "target_pct_above_entry": _pct(t1 - entry, entry),
                  "reward_to_risk": _r((t1 - entry) / (entry - stop)) if entry > stop else None},
@@ -103,8 +105,9 @@ def prompt(facts: dict[str, Any]) -> str:
 
 def target(lesson: dict[str, Any], facts: dict[str, Any]) -> dict[str, Any]:
     lines = [{"text": f"Trades of this setup ended above costs {facts['base_rate']['ended_above_costs_pct']} % of the time.",
-              "cites": ["base_rate"]},
-             {"text": f"{facts['time_left']['session_minutes_left']} minutes are left in the session.", "cites": ["time_left"]}]
+              "cites": ["base_rate"]}]
+    if _available(facts["time_left"]):
+        lines.append({"text": f"{facts['time_left']['session_minutes_left']} minutes are left in the session.", "cites": ["time_left"]})
     return {"read": "WORKS" if lesson["outcome"]["works"] else "FAILS", "confidence": "low", "why": lines}
 
 
