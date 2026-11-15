@@ -226,7 +226,7 @@ def build_stock(symbol: str, root: str, ctx, cache, windows: dict, calendar: lis
                 if p_in < o.MIN_ENTRY_PREMIUM:
                     continue
                 p_out = bs_price(float(out_spot), strike, o.years_between(expiry_at, at_out), o.sigma_at(ivs[xi], float(out_spot)), pricing.rate, "CE")
-                got = pricing.net(p_in, p_out, day, at_in, at_out, strike, float(spot), float(out_spot), "CE", lot_of(expiry))
+                got = pricing.net(p_in, p_out, day, at_in, at_out, strike, float(spot), float(out_spot), "CE", lot_of(day, expiry))   # T-3607: the lot known at entry
                 if got is None:
                     continue
                 net[pi, di, si], rupees[pi, di, si], money[pi, di, si], stress[pi, di, si] = got

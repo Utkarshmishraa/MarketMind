@@ -505,7 +505,7 @@ def build_symbol(symbol: str, root: str, group: int, ctx, cache, windows: dict, 
 
                 def keep(sd, a, b, c_, d, en=en, pi=pi, di=di):
                     net[sd, en, pi, di], rupees[sd, en, pi, di], money[sd, en, pi, di], stress[sd, en, pi, di] = a, b, c_, d
-                price_one(keep, pricing, spot, float(day_close[t]), at_in, o.at_clock(days[t], o.session_minutes(days[t])), expiry, steps[i], iv_in, ivs[t], lot_of(expiry))
+                price_one(keep, pricing, spot, float(day_close[t]), at_in, o.at_clock(days[t], o.session_minutes(days[t])), expiry, steps[i], iv_in, ivs[t], lot_of(days[i], expiry))   # T-3607: the lot known at entry
     temp = target.with_suffix(".tmp.npz")
     np.savez_compressed(temp, days=day_no, net=net, rupees=rupees, money=money, stress=stress, moves=moves, mismatch=mismatch, **arrays)
     temp.replace(target)
