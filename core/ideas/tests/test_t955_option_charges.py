@@ -132,6 +132,35 @@ def test_one_rounding_rule_breakdown_adds_up():
     assert all(out[k] == round(out[k], 2) for k in option_charges.PARTS)
 
 
+def test_gst_applies_to_exactly_the_heading_9971_services():
+    """T-3621 (CBIC 11/2017-CT(Rate) serial 15 Heading 9971 item (vii), 18 %): GST on brokerage, exchange charge, SEBI
+    fee and IPFT only; STT and stamp duty are taxes, never in the base. A bigger STT or stamp leaves GST unchanged."""
+    assert COSTS["gst"]["pct"] == 18
+    assert set(COSTS["gst"]["applies_to"]) == {"brokerage", "exchange", "sebi", "ipft"}
+    out = option_charges.charges(150.0 * 75, 180.0 * 75, COSTS, 2, "NFO", NIFTY)
+    heavy = copy.deepcopy(COSTS)
+    heavy["stt"]["sell_side_pct_of_premium"] *= 10
+    heavy["stamp_duty"]["buy_side_pct"] *= 10
+    taxed = option_charges.charges(150.0 * 75, 180.0 * 75, heavy, 2, "NFO", NIFTY)
+    assert taxed["stt"] > out["stt"] and taxed["stamp_duty"] > out["stamp_duty"]
+    assert taxed["gst"] == out["gst"] > 0
+    base = 2 * COSTS["brokerage"]["per_executed_order_rupees"] + 330.0 * 75 * (
+        out["txn_pct"] / 100 + (COSTS["exchange"]["ipft_rupees_per_crore"]
+                                + COSTS["sebi"]["turnover_fee_rupees_per_crore"]) / 1e7)
+    assert out["gst"] == round(base * 0.18, 2)
+    for kind, product in (("FUTURE", None), ("EQUITY", "MIS"), ("EQUITY", "CNC")):
+        block = option_charges.tariff_block(kind, product)
+        assert COSTS[block]["gst_pct"] == 18
+        plain = option_charges.tariff_charges(kind, product, 100000.0, 101000.0, [100000.0, 101000.0], COSTS, "NFO")
+        heavier = copy.deepcopy(COSTS)
+        heavier[block]["stt_sell_pct"] *= 10
+        heavier[block]["stamp_buy_pct"] *= 10
+        more = option_charges.tariff_charges(kind, product, 100000.0, 101000.0, [100000.0, 101000.0], heavier, "NFO")
+        assert more["gst"] == plain["gst"], block
+        base = plain["brokerage"] + plain["exchange"] + plain["sebi"] + plain["ipft"]   # rounded parts: within paise
+        assert abs(plain["gst"] - base * 0.18) < 0.01, block
+
+
 RATE_KEYS = re.compile(r"sell_side_pct_of_premium|nse_txn_pct_of_premium|buy_side_pct|turnover_fee_rupees_per_crore|"
                        r"options_txn_pct_of_premium|per_executed_order_rupees|futures_txn_pct|[\"']bse_fo[\"']")
 

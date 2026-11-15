@@ -1883,7 +1883,13 @@ settings:
   - url: https://zerodha.com/charges
     title: 'Zerodha charges page (brokerage, STT, transaction, SEBI, stamp, GST, IPFT, DP per segment)'
     retrieved: '2026-10-22'
-  note: 'T-1240 (22 Oct 2026): every value in this row re-read from the evidence sources and found equal. GST rate and base are as the broker tariff states them (not re-read at CBIC).'
+  - url: https://gstcouncil.gov.in/sites/default/files/2024-02/11-rate_notification-cgst-01.04.2019.pdf
+    title: 'CBIC Notification No. 11/2017-Central Tax (Rate), 28 Jun 2017 (updated version as amended up to 1 Apr 2019): serial 15, Heading 9971, item (vii) Financial and related services other than (i) to (vi) above, central tax 9 %'
+    retrieved: '2026-11-15'
+  - url: https://gstcouncil.gov.in/sites/default/files/2024-05/notification11-cgst-annexure.pdf
+    title: 'Annexure to Notification 11/2017-CT(Rate), Scheme of Classification of Services: Group 99715, 997152 Brokerage and related securities and commodities services including commodity exchange services; 997155 Services related to the administration of financial markets'
+    retrieved: '2026-11-15'
+  note: 'T-3621 (15 Nov 2026): rate and base re-read at the primary source: 9 % central tax under 11/2017-CT(Rate) serial 15 Heading 9971 item (vii), plus the equal state/UT tax = 18 % (IGST 18 %); 15/2025-CT(Rate) (docs/rules-sources/15-2025-CTR-eng.pdf) amends only item (vi). Brokerage (997152), exchange charge, SEBI fee and IPFT (997155) are Heading 9971 services; STT and stamp duty are taxes, not supplies, so outside the base. The consolidated copy is a convenience text (gazette is the legal one; gazette 11/2017 copy in docs/rules-sources/cbic-11-2017-ctr-services-rates.pdf reads the same rate at item (v) before the 31/2017 and 27/2018 renumbering). No value changed. T-1240 (22 Oct 2026): every value in this row re-read from the evidence sources and found equal.'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.costs_slippage
   group: rules
