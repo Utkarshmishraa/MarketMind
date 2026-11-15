@@ -55,7 +55,7 @@
 - T-3028 P1 (todo): Data diet (owner 6 Nov): raw ticks / quote tapes / chain snapshots stay 5 trading days in the live stores, ol…
 - … and 94 more (Development page)
 
-**Waits on the owner** (8; the Development page's Needs you rule):
+**Waits on the owner** (9; the Development page's Needs you rule):
 
 - D-38 (todo): Owner: GitHub branch rules for main and develop (PR required, no force push or delete)
 - T-3212 (in review): One pre-registered holdout: 15:15 close entry, and volume 3x plus day and week up plus daily EMA 20 pullback
@@ -65,6 +65,7 @@
 - T-3380 (in progress): 52 web tests regex-match source/CSS instead of behaviour; T-3331 repeated T-3148 without the RECURRING tag
 - T-3457 (todo): 13 Nov open: Market data Historical p95 2.9 s (server-chart 29 reads p95 3.4 s, signal-engine p95 1.0 s) afte…
 - T-3524 (in review): deeper F&O membership history so research grades can use the dated list (follow-up T-3500)
+- T-3533 (todo): can the ai container reach 127.0.0.1:4000 through its Windows-host route (would arrive like the PC and be own…
 
 **In-session checks pending** (24; open tickets whose notes say Monday or in session):
 
