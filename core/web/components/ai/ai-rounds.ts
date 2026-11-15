@@ -2,7 +2,7 @@
 // mm.ai_rounds.v1 (ai/src/aiad/intelligence/model_rounds.py), which reads each round's results file. This maps it to the
 // words and bar widths the cards draw: formatting only. Every number (accuracy, interval, Brier, hallucinations, whether a
 // round beats the numeric reader and FAILS every time) is the server's; nothing here compares or computes a score.
-import {percentOf} from '@/lib/ui-core/money.js';
+import {percentOf, fixed as shared} from '@/lib/ui-core/money.js';
 
 type Rec = Record<string, unknown>;
 const rec = (v: unknown): Rec => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Rec) : {});
@@ -102,7 +102,7 @@ const DEFINITION_WORDS: Record<string, string> = {first_target_before_stop: 'Fir
   net_after_costs: 'Ended above costs (net after costs)', line_held_day: 'The line held the day (20 EMA touches)'};
 const COUNT_WORDS: Array<[string, string]> = [['raw_alerts', 'Raw alerts'], ['unique_opportunities', 'Unique opportunities'],
   ['duplicates', 'Duplicates'], ['resolved', 'Resolved'], ['unresolved', 'Not resolved yet'], ['ai_scored', 'Scored by the AI']];
-const fixed = (v: unknown, d = 3): string => (num(v) === null ? NOT_SCORED : (v as number).toFixed(d));
+const scoreText = (v: unknown, d = 3): string => (num(v) === null ? NOT_SCORED : shared(v as number, d));
 
 function groupWords(g: string): string {
   if (g === 'overall') return 'All alerts';
@@ -114,8 +114,8 @@ function liveReader(reader: string, raw: unknown): LiveReader {
   const c = rec(raw);
   const m = rec(c.confusion);
   return {reader, n: num(c.n), accuracy: percentOf(c.accuracy, 0, NOT_SCORED), balanced: percentOf(c.balanced_accuracy, 0, NOT_SCORED),
-    holdRecall: percentOf(c.hold_recall, 0, NOT_SCORED), failRecall: percentOf(c.fail_recall, 0, NOT_SCORED), brier: fixed(c.brier),
-    prevalenceBrier: fixed(c.prevalence_brier), skill: fixed(c.skill, 2),
+    holdRecall: percentOf(c.hold_recall, 0, NOT_SCORED), failRecall: percentOf(c.fail_recall, 0, NOT_SCORED), brier: scoreText(c.brier),
+    prevalenceBrier: scoreText(c.prevalence_brier), skill: scoreText(c.skill, 2),
     confusion: num(c.n) ? `said hold: ${num(m.said_hold_held) ?? 0} held, ${num(m.said_hold_failed) ?? 0} failed; said fail: `
       + `${num(m.said_fail_held) ?? 0} held, ${num(m.said_fail_failed) ?? 0} failed` : null};
 }

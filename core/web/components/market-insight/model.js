@@ -41,7 +41,7 @@ export const DRAWERS = {
 /** Owner 16 Nov 2026: the full option chain is too much data for a popup: it opens as its own full-width section below
  *  the cards (InsightScreen ChainSection), never as a drawer. Its button comes first in the Find a contract card. */
 export const CHAIN_SECTION = Object.freeze({ short: 'Full option chain', icon: '▦', title: 'Full option chain', from: 'Option chain matrix',
-  desc: 'Every strike of the loaded chain, calls left, strike in the middle, puts right. Opens below the cards.' });
+  desc: 'Every strike: calls left, strike in the middle, puts right.' });
 
 /** T-2507 L: the Find a contract card's tools: three buttons in plain words (the full chain, CHAIN_SECTION, first; then
  *  these drawers), the rest behind one "More tools" menu. */
