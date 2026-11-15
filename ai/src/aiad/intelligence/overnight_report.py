@@ -15,7 +15,8 @@ locked tests, copied once.
     per_setup_metrics.json, per_example_predictions.jsonl
     explainer_safety_300.json, hallucination_report.json, safety_report.json   Track A's gate and the leak checks
     locked_test.json               the single locked reads (the last step, only after everything is frozen)
-    final_report.json (mm.ai_experiment.v1, the AI page's rounds) and final_report.md (plain words)
+    final_report.json (mm.ai_experiment.v1, the AI page's rounds) and final_report.md (plain words); each round's
+                                   ``review`` (T-3655, round3_review.py: class rates, confusion, Brier skill, samples, locked, Track C)
 
     python -m aiad.intelligence.overnight_report pick-config --runs <round3-runs>
     python -m aiad.intelligence.overnight_report calibrate --runs <round3-runs> --run B2-runW1 --step 200
@@ -32,7 +33,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from aiad.intelligence import model_rounds, round3_metrics, second_opinion
+from aiad.intelligence import model_rounds, round3_metrics, round3_review, second_opinion
 
 NOT_DONE = ["Q8_0 evaluated for the explainer's GGUF route only; Q4_K_M NOT evaluated: the GGUF writer here produces Q8_0 only, so "
             "the base vs tuned x Q8 / Q4 four-way comparison was not done. Q8_0 results do not establish Q4_K_M performance; "
@@ -265,6 +266,7 @@ def build(exp: Path, runs: Path, models: Path, winner: dict[str, Any] | None) ->
              "locked_read": bool(locked), "not_done": NOT_DONE, "small_data": SMALL_DATA_C, "rounds": rounds}
     _write(exp / "final_report.json", final)
     (exp / "final_report.md").write_text(report_md(final, exp), encoding="utf-8")
+    round3_review.build(exp, models)   # T-3655: each round's outside-review figures, from the files above
     return {"candidates": sorted(cands), "configuration": config, "rounds": [r["id"] for r in rounds], "locked": bool(locked)}
 
 

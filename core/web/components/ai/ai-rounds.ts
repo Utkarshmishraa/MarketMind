@@ -16,7 +16,11 @@ export interface ReaderBar { reader: string; words: string; value: string; barPc
   brier: string | null; tuned: boolean; }
 export interface SetupBlock { setup: string; words: string; n: number | null; bars: ReaderBar[] }
 export interface RoundCard { id: string; title: string; label: string; rows: Array<{label: string; value: string}>; setups: SetupBlock[];
-  verdict: string | null; beats: boolean | null; }
+  verdict: string | null; beats: boolean | null; review: ReviewView | null; }
+/** T-3655: one set's actual class mix and every reader's matrix, recalls, Brier and skill (the server's review block). */
+export interface ReviewSetup { setup: string; words: string; classes: string; readers: LiveReader[] }
+export interface ReviewView { label: string; setups: ReviewSetup[]; facts: Array<{label: string; value: string}>;
+  locked: Array<{name: string; words: string; setups: ReviewSetup[]}> }
 export interface TrendPoint { id: string; title: string; tuned: string; numeric: string; fails: string; tunedPct: number | null;
   numericPct: number | null; failsPct: number | null; words: string; beats: boolean | null; }
 export interface RoundsView { state: 'ok' | 'empty' | 'na'; reason: string | null; rounds: RoundCard[]; trend: TrendPoint[];
@@ -64,7 +68,44 @@ function roundCard(raw: unknown): RoundCard {
       const bars = list(b.readers).map(bar);
       return {setup: str(b.setup) || '', words: str(b.words) || str(b.setup) || '', n: num(rec(list(b.readers)[0]).n), bars};
     }),
-    verdict: str(r.verdict_words) || str(head.words), beats: typeof head.beats_numeric_and_fails === 'boolean' ? head.beats_numeric_and_fails : null};
+    verdict: str(r.verdict_words) || str(head.words), beats: typeof head.beats_numeric_and_fails === 'boolean' ? head.beats_numeric_and_fails : null,
+    review: reviewView(r.review, Object.fromEntries(list(r.setups).map((x) => [str(rec(x).setup) || '', str(rec(x).words) || ''])))};
+}
+
+const READER_TITLES: Record<string, string> = {...READER_WORDS, 'base rate': 'Base rate'};
+
+function reviewSetups(raw: unknown, names: Record<string, string>): ReviewSetup[] {
+  return Object.entries(rec(raw)).map(([g, v]) => {
+    const c = rec(v);
+    const n = num(c.n);
+    return {setup: g, words: names[g] || (g === 'overall' ? 'All setups' : g.replace(/_/g, ' ')),
+      classes: n === null ? NOT_SCORED : `${n} items: ${num(c.holds) ?? 0} held, ${num(c.fails) ?? 0} failed (${percentOf(c.hold_share, 0, NOT_SCORED)} held); `
+        + `the set's own hold share every time scores Brier ${scoreText(c.prevalence_brier)}`,
+      // skill to 3 decimals: a round's skill sits near zero, and 2 decimals would show -0.004 as 0.00
+      readers: Object.entries(rec(c.readers)).map(([r, cell]) => ({...liveReader(READER_TITLES[r] || r, cell), skill: scoreText(rec(cell).skill, 3)}))};
+  });
+}
+
+/** T-3655: the round's outside-review block -> words; null for a round without one. Formatting only: the server counts. */
+export function reviewView(raw: unknown, names: Record<string, string> = {}): ReviewView | null {
+  const v = rec(raw);
+  if (!Object.keys(v).length) return null;
+  const facts: Array<{label: string; value: string}> = [];
+  const words = (k: string) => str(rec(v[k]).words);
+  const samples = words('samples'), source = words('label_source');
+  if (samples) facts.push({label: 'Sample sizes', value: samples});
+  if (source) facts.push({label: 'Where the label comes from', value: source});
+  const c = rec(v.track_c);
+  if (str(c.words)) {
+    facts.push({label: 'Track C alerts', value: `${str(c.words)} Rule: ${str(c.rule) || 'not recorded'}.`});
+    const parts = Object.entries(rec(rec(c.practice).per_setup)).map(([s, b]) => `${s} ${num(rec(b).unique_opportunities) ?? 0} of `
+      + `${num(rec(b).raw_alerts) ?? 0} (${percentOf(rec(b).target_first_share, 0, NOT_SCORED)} reached the target first)`);
+    if (parts.length) facts.push({label: 'Track C practice by setup', value: `Unique of raw: ${parts.join('; ')}.`});
+    if (str(c.regime_words)) facts.push({label: 'Track C by regime', value: `${str(c.regime_words)}.`});
+  }
+  return {label: str(v.label) || 'outside review figures', setups: reviewSetups(v.setups, names), facts,
+    locked: Object.values(rec(v.locked)).map((l) => ({name: str(rec(l).name) || 'locked read', words: str(rec(l).words) || '',
+      setups: reviewSetups(rec(l).setups, names)}))};
 }
 
 function trendPoint(raw: unknown): TrendPoint {

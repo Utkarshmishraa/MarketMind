@@ -5,7 +5,7 @@
 // against the numeric reader and "fails" every time. Numbers and verdict words are the server's (./ai-rounds.ts formats).
 import type {GridCard} from '@/components/ui';
 import GlanceRows from '@/components/ui/GlanceRows';
-import type {LiveView, ReaderBar, RoundCard, RoundsView, TrendPoint} from './ai-rounds';
+import type {LiveReader, LiveView, ReaderBar, ReviewSetup, ReviewView, RoundCard, RoundsView, TrendPoint} from './ai-rounds';
 import styles from './AiRounds.module.css';
 
 function Bar({b}: {b: ReaderBar}) {
@@ -20,6 +20,31 @@ function Bar({b}: {b: ReaderBar}) {
   </div>;
 }
 
+/** One reader's line: accuracy, balanced accuracy, recalls, Brier against the prevalence Brier, skill, the matrix. */
+const readerLine = (r: LiveReader) => (r.n ? `${r.reader}: ${r.accuracy} right of ${r.n}, balanced ${r.balanced}, hold recall ${r.holdRecall}, `
+  + `fail recall ${r.failRecall}, Brier ${r.brier} (prevalence ${r.prevalenceBrier}, skill ${r.skill}); ${r.confusion}` : `${r.reader}: no resolved alert yet`);
+
+function ReviewSet({s}: {s: ReviewSetup}) {
+  return <div data-testid="ai-review-setup" data-setup={s.setup}>
+    <p className={styles.label}>{s.words}: {s.classes}</p>
+    {s.readers.map((r) => <p key={r.reader} className={styles.note} data-reader={r.reader}>{readerLine(r)}</p>)}
+  </div>;
+}
+
+/** T-3655: the outside-review figures, inside the round's own card (never a card of their own). */
+function Review({v, id}: {v: ReviewView; id: string}) {
+  return <section className={styles.setup} data-testid="ai-round-review">
+    <h3 className={styles.head}>Review figures: class mix, hits and misses, Brier skill</h3>
+    {v.setups.map((s) => <ReviewSet key={s.setup} s={s} />)}
+    {v.facts.length ? <GlanceRows scope={`ai-review-${id}`} rows={v.facts.map((x) => ({key: x.label, label: x.label, value: x.value, sentence: x.value}))} /> : null}
+    {v.locked.map((l) => <div key={l.name} data-testid="ai-review-locked">
+      <h3 className={styles.head}>{`Locked read: ${l.name}`}</h3>
+      {l.words ? <p className={styles.note}>{l.words}</p> : null}
+      {l.setups.map((s) => <ReviewSet key={s.setup} s={s} />)}
+    </div>)}
+  </section>;
+}
+
 function RoundBody({r}: {r: RoundCard}) {
   return <div data-testid="ai-round" data-round={r.id}>
     <p className={styles.label}>{r.label}</p>
@@ -29,6 +54,7 @@ function RoundBody({r}: {r: RoundCard}) {
       <h3 className={styles.head}>{s.words}{s.n !== null ? ` (${s.n} items)` : ''}</h3>
       {s.bars.map((b) => <Bar key={b.reader} b={b} />)}
     </section>)}
+    {r.review ? <Review v={r.review} id={r.id} /> : null}
   </div>;
 }
 
@@ -59,10 +85,7 @@ function LiveBody({v}: {v: LiveView}) {
       <h3 className={styles.head}>{d.words}{d.own ? ' (what the predictor was trained on)' : ''}{d.provisional ? ', PROVISIONAL: costs not yet verified' : ''}</h3>
       {d.groups.map((g) => <div key={g.group} data-testid="ai-live-group" data-group={g.group}>
         <p className={styles.label}>{g.words}</p>
-        {g.readers.map((r) => <p key={r.reader} className={styles.note} data-reader={r.reader}>
-          {r.n ? `${r.reader}: ${r.accuracy} right of ${r.n}, balanced ${r.balanced}, hold recall ${r.holdRecall}, fail recall ${r.failRecall}, `
-            + `Brier ${r.brier} (prevalence ${r.prevalenceBrier}, skill ${r.skill}); ${r.confusion}` : `${r.reader}: no resolved alert yet`}
-        </p>)}
+        {g.readers.map((r) => <p key={r.reader} className={styles.note} data-reader={r.reader}>{readerLine(r)}</p>)}
       </div>)}
     </section>)}
   </div>;
