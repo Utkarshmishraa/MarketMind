@@ -204,7 +204,7 @@
 .ui-card[data-urgency="act"], .ui-card[data-urgency="watch"] { border-left-color: var(--u, var(--line)); box-shadow: inset 2px 0 0 var(--u, var(--line)); }
 .ui-age[data-state="stale"] { color: var(--act); }
 .ui-age[data-state="stale"].ui-tone[data-tone="crit"] { color: var(--crit); }
-.ui-state { margin: 0; font-size: var(--f12); line-height: 16px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ui-state { overflow-wrap: break-word; margin: 0; font-size: var(--f12); line-height: 16px; color: var(--muted); }
 .ui-state[data-kind="stale"] { color: var(--act); }
 /* a plain link in a page takes its line's colour, underlined (the browser's #0000ee failed contrast on the dark panels, t617) */
 .ui-page a:not([class]) { color: inherit; text-decoration: underline; }

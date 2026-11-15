@@ -12,7 +12,7 @@
 .headingGroup { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1 1 auto; flex-wrap: wrap; }
 /* Doubled class outranks the legacy global `.viewport-layout .content-wrap main>header h1` rule. */
 .pageHeader.pageHeader .headingGroup h1 { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -0.01em; line-height: 1.2; white-space: nowrap; color: var(--text); }
-.meta { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; font-variant-numeric: tabular-nums; }
+.meta { overflow-wrap: break-word; font-size: 13px; color: var(--muted); min-width: 0; font-variant-numeric: tabular-nums; }
 .headerSide { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .actions { display: flex; align-items: center; gap: 4px; }
 

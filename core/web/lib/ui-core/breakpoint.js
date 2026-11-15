@@ -52,6 +52,16 @@ export function fitCols(cols, gridWidth, minCardW, gap) {
 // multi-column grid), and a wide card goes only where it starts at most holeMax below the column that ends highest; where
 // no run of columns starts that high, it is one column wide at the column that ends highest. Without rules the
 // wanted width is kept (up to the grid).
+// Owner 16 Nov 2026: 3 card columns per screen, 4 at most where cards hold less detail (layout.json grid.cols). The
+// most columns a page's grid draws, by its label; Infinity for a page that keeps the breakpoint's columns (no rules).
+export function pageColsCap(label, rules) {
+  const c = rules && rules.cols;
+  if (!c) return Infinity;
+  const light = (c.lightPages || []).some(page => String(label || '').startsWith(page));
+  const cap = Number(light ? c.light : c.default);
+  return Number.isFinite(cap) && cap >= 1 ? Math.floor(cap) : Infinity;
+}
+
 export function spanLimit(cols, rules) {
   const c = Math.max(1, Math.floor(Number(cols)) || 1);
   const max = rules && rules.spanMax ? Number(rules.spanMax[String(c)]) : NaN;
@@ -77,7 +87,12 @@ export function placeCards(heights, wants, cols, gap = 0, rules = null) {
   };
   const places = (heights || []).map((raw, i) => {
     const h = Math.max(0, Number(raw) || 0);
-    let w = Math.min(limit, Math.max(1, Math.floor(Number((wants || [])[i])) || 1));
+    if ((wants || [])[i] === 'full') {   // T-3663: a full-row card (layout.json grid.fullRow) under every card before it
+      const top = Math.max(...ends);
+      ends.fill(top + h + g);
+      return {col: 0, top, w: c};
+    }
+    let w = Math.min(limit,Math.max(1, Math.floor(Number((wants || [])[i])) || 1));
     let at = best(w, holeMax);
     if (!at) { w = 1; at = best(1, Infinity); }
     for (let k = at.col; k < at.col + w; k += 1) ends[k] = at.top + h + g;

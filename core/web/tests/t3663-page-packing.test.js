@@ -7,12 +7,14 @@
 // (else it is one column wide), `fill` is retired, and a long card body scrolls inside the card (not on a phone).
 // Fails on the old code: LAYOUT.grid, spanLimit and the --card-body-max token did not exist, placeCards drew the
 // Results' Winning now card across all three columns over a 400 px hole, and three pages passed `fill`.
+// Owner 16 Nov 2026 follow-ups: 3 columns per screen, 4 at most where cards hold less detail (grid.cols, phone 1, not the
+// Option chain); no text or number on a card face is cut, clipped or ellipsised (11 rules truncated on the old code).
 // Behaviour only: mocked heights, no pixels.
 import fs from 'node:fs';
 import path from 'node:path';
 import {describe, expect, it} from 'vitest';
 import {LAYOUT} from '../lib/ui-layout.js';
-import {placeCards, spanLimit} from '../lib/ui-core/breakpoint.js';
+import {gridCols, pageColsCap, placeCards, spanLimit} from '../lib/ui-core/breakpoint.js';
 
 const WEB = path.join(__dirname, '..');
 const read = rel => fs.readFileSync(path.join(WEB, rel), 'utf8');
@@ -85,7 +87,7 @@ describe('T-3663 one packing rule for every page (System is the reference)', () 
 
   it('every grid uses the rule and no page widens its cards with the retired `fill`', () => {
     const grid = read('components/ui/CardGrid.tsx');
-    expect(grid).toMatch(/placeCards\(heights, [\s\S]{0,120}?LAYOUT\.grid\)/);
+    expect(grid).toMatch(/placeCards\(heights, els\.map\(wantOf\), cols, gap, LAYOUT\.grid\)/);
     expect(grid).not.toMatch(/fillRows/);
     expect(read('lib/ui-core/breakpoint.js')).not.toMatch(/export function fillRows/);
     const pages = ['components/ai/news/NewsBoard.tsx', 'components/backtesting/ResultsTab.jsx', 'components/trades/strategies/StrategiesView.jsx'];
@@ -101,5 +103,53 @@ describe('T-3663 one packing rule for every page (System is the reference)', () 
     expect(tokens.slice(0, phoneAt)).toContain(`--card-body-max: ${RULES.bodyMaxVh}vh;`);
     expect(tokens.slice(phoneAt)).toContain('--card-body-max: none;');
     expect(read('lib/ui-core/ui.css')).toMatch(/\.ui-grid > \.ui-card > \.ui-card-body \{[^}]*max-height: var\(--card-body-max[^}]*overflow: auto/);
+  });
+
+  it('every page, the Option chain too, uses the grid; only a fullRow card (its charts) spans the whole width', () => {
+    expect(RULES.ownLayout).toBeUndefined();
+    expect(Array.isArray(RULES.fullRow)).toBe(true);
+    const {places} = placeCards([100, 300, 50, 200], [1, 1, 1, 'full'], 3, GAP, RULES);
+    expect(places[3]).toEqual({col: 0, top: 300 + GAP, w: 3});   // under every card before it, never over a column
+    const grid = read('components/ui/CardGrid.tsx');
+    expect(grid).toMatch(/data-cols=\{isFullRow\(c\.id\) \? 'full' : w\}/);
+    expect(grid).not.toMatch(/ownLayout|packsOwn/);
+  });
+  it('3 columns per screen, 4 at most on a page of light cards, 1 on a phone (owner 16 Nov)', () => {
+    const cols = (label, w, h, list = false) => Math.min(gridCols(w, list, LAYOUT, h), pageColsCap(label, RULES));
+    for (const [w, h] of [[1366, 768], [1600, 900], [1920, 1080], [2560, 1440]]) {
+      expect(cols('Research \u00b7 Results: cards', w, h)).toBe(Math.min(3, gridCols(w, false, LAYOUT, h)));
+      expect(cols('Research \u00b7 Paper: cards', w, h)).toBeLessThanOrEqual(3);
+      expect(cols('News \u00b7 India: cards', w, h)).toBeLessThanOrEqual(4);
+    }
+    expect(cols('Research \u00b7 Results: cards', 1920, 1080)).toBe(3);   // was 4 on the old code
+    expect(cols('Home: cards', 1920, 1080)).toBe(4);
+    expect(cols('Trades \u00b7 Open: cards', 390, 844)).toBe(1);
+    expect(cols('Option chain \u00b7 NIFTY: cards', 1920, 1080)).toBe(3);   // owner 16 Nov: the Option chain too
+    expect(read('components/ui/CardGrid.tsx')).toMatch(/breakCols \? Math\.min\(breakCols, pageColsCap\(label, LAYOUT\.grid\)\)/);
+  });
+
+  // owner 16 Nov 2026: no text or number on a card face is cut off, clipped or hidden behind an ellipsis
+  const walk = dir => fs.readdirSync(path.join(WEB, dir), {withFileTypes: true}).flatMap(e => (e.isDirectory()
+    ? walk(`${dir}/${e.name}`) : e.name.endsWith('.module.css') ? [`${dir}/${e.name}`] : []));
+  // not card faces: the header and strip, the alert box, the Charts page (no card grid); the Option chain's styles are
+  // the other agent's files (its cut rules are listed for it in the sweep notes)
+  const NOT_CARDS = /^components\/(shell|alerts-global|chart|market-insight)\//;
+  const rules = css => [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(m => ({sel: m[1].trim(), body: m[2]}));
+
+  it('no card-face rule truncates text (ellipsis, line clamp)', () => {
+    const files = walk('components').filter(f => !NOT_CARDS.test(f));
+    expect(files.length).toBeGreaterThan(20);
+    const cut = [];
+    for (const f of files) for (const r of rules(read(f))) if (/text-overflow:\s*ellipsis|line-clamp/.test(r.body)) cut.push(`${f} ${r.sel}`);
+    for (const r of rules(read('lib/ui-core/ui.css'))) if (/\.ui-card|\.ui-state/.test(r.sel) && /text-overflow:\s*ellipsis|line-clamp/.test(r.body)) cut.push(`ui.css ${r.sel}`);
+    expect(cut).toEqual([]);
+  });
+
+  it('the card has no fixed height that hides content (a tall body scrolls, never clips)', () => {
+    for (const r of rules(read('lib/ui-core/ui.css')).filter(x => /\.ui-card(-body)?\b(?![-\w])/.test(x.sel))) {
+      expect(r.body, r.sel).not.toMatch(/(^|[;\s])height:\s*\d/);
+      expect(r.body, r.sel).not.toMatch(/overflow(-y)?:\s*(hidden|clip)/);
+      if (/max-height/.test(r.body)) expect(r.body, r.sel).toMatch(/overflow:\s*auto/);
+    }
   });
 });

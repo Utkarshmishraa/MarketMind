@@ -14,7 +14,7 @@
    (T-2834: the one touch floor, ui.css --tap-min: the touch target on a coarse pointer, 0 with a mouse) */
 .check { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; white-space: nowrap;
   min-height: var(--tap-min); min-width: var(--tap-min); }
-.countLine { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.countLine { overflow-wrap: break-word; flex: 1 1 auto; min-width: 0; font-variant-numeric: tabular-nums; }
 .actions { display: inline-flex; gap: 6px; margin-left: auto; }
 .actions button { box-sizing: border-box; height: 22px; padding-top: 0; padding-bottom: 0; }   /* the same height as the select and search box beside them; the touch floor (ui.css) still lifts it on a phone */
 .error { flex-basis: 100%; margin: 0; color: var(--act); }
@@ -29,17 +29,17 @@
 .row:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .line1 { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; min-width: 0; font-size: var(--f12); line-height: 18px; color: var(--muted); white-space: nowrap; }
 .line1 > * { flex: none; }
-.line2, .line2Strong { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--f12); line-height: 18px; color: var(--muted); }
+.line2, .line2Strong { overflow-wrap: break-word; display: block; min-width: 0; font-size: var(--f12); line-height: 18px; color: var(--muted); }
 .line2Strong { font-size: var(--f14); color: var(--text); }
 /* T-3099: a story row's own text, two lines at most; the drawer has it all */
-.lede { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: var(--f12); line-height: 16px; color: var(--muted); }
+.lede { overflow-wrap: break-word; font-size: var(--f12); line-height: 16px; color: var(--muted); }
 .sym { font-size: var(--f14); font-weight: 700; color: var(--text); }
 .move { font-weight: 600; font-variant-numeric: tabular-nums; }
 .moveNa { color: var(--faint); }
-.count { flex: 1 1 auto !important; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.count { overflow-wrap: break-word; flex: 1 1 auto !important; min-width: 0; }
 .time { color: var(--faint); font-variant-numeric: tabular-nums; }
 .timeLead { color: var(--faint); font-variant-numeric: tabular-nums; }
-.src { flex: 0 1 auto !important; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.src { overflow-wrap: break-word; flex: 0 1 auto !important; min-width: 0; }
 
 /* the drawer: a symbol's facts, then each story in full */
 .detail { display: grid; gap: 10px; }

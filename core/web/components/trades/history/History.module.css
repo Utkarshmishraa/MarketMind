@@ -25,7 +25,7 @@
 .alertList { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; font-size: 13px; }
 .alertList li { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 8px; align-items: baseline; padding: 3px 0;
   border-top: 1px solid var(--line); }
-.alertList li strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.alertList li strong { overflow-wrap: break-word; font-weight: 600; }
 .alertList li[data-tone='crit'] { color: var(--crit); }
 .alertList li[data-tone='act'] { color: var(--act); }
 .table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -42,6 +42,6 @@
 .rangeRow[aria-pressed='true'] { background: var(--panel2); }
 .rangeRow strong { font-weight: 600; overflow-wrap: break-word; min-width: 0; }
 .rangeMoney { font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.rangeWhen { grid-column: 1 / -1; color: var(--faint); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rangeWhen { overflow-wrap: break-word; grid-column: 1 / -1; color: var(--faint); font-size: 12px; }
 .rangeSum { display: flex; flex-wrap: wrap; gap: 2px 10px; margin: 0 0 4px; font-size: 13px; }
 .rangeSum b { font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }

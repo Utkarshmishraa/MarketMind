@@ -121,7 +121,7 @@ p.from { margin: 0 0 4px; flex-shrink: 0; }
 .barList { flex: 1; }
 .barList li { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; align-items: center; gap: 6px; font-size: 13.5px; border-top: 1px solid var(--line); min-width: 0; }
 .barList li:first-child { border-top: 0; }
-.barList li > button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.barList li > button { overflow-wrap: break-word; font-weight: 600; }
 .barList li > .num { text-align: right; white-space: nowrap; }
 .barTrack { position: relative; height: 10px; background: var(--s2); border-radius: 3px; }
 .barTrack i { left: 0; }
@@ -188,7 +188,7 @@ span.idxSpark { display: none; }
    later never pushes the body down; the heatmap index chooser has a fixed width so the choices arriving move nothing. */
 .scope :global(.ui-card-head) { min-height: 30px; }
 /* T-1481: a footer line gives way (ellipsis, full text in its title) so the Glossary button beside it stays on a 390 px screen */
-.footText { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.footText { overflow-wrap: break-word; flex: 1 1 auto; min-width: 0; }
 .heatCtl .select { width: 132px; min-height: 22px; height: 22px; padding: 0 4px; font-size: 12px; }
 .heatCtl .seg button { min-height: 22px; height: 22px; padding: 0 8px; font-size: 12px; }
 

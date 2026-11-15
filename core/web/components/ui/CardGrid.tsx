@@ -11,7 +11,7 @@
 // "more" shows a card's extra detail in place; the title opens the drawer. Presentation only.
 import {useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
 import {LAYOUT} from '@/lib/ui-layout.js';
-import {fitCols, flowPlaces, gridCols, keepFlow, placeCards} from '@/lib/ui-core/breakpoint.js';
+import {fitCols, flowPlaces, gridCols, keepFlow, pageColsCap, placeCards} from '@/lib/ui-core/breakpoint.js';
 import {ageChip} from '@/lib/ui-core/age.js';
 import {applyOrder, foldSummary, moveBy, moveTo} from '@/lib/ui-core/viewer-prefs.js';
 import {useDrawer} from './Drawer';
@@ -106,6 +106,11 @@ function useFittedCols(gridRef: React.RefObject<HTMLDivElement | null>, cols: nu
  * first row, spanning its height plus the gap). So a short column always takes the next card (no hole under it).
  * Writes straight to the cards' style, so a measure never re-renders the page.
  */
+/** T-3663 (owner 16 Nov 2026): a card layout.json grid.fullRow names spans the whole grid under every card before it
+ *  (the Option chain's charts); every other card asks for its own columns, capped by the packing rule. */
+export const isFullRow = (id: string) => (LAYOUT.grid.fullRow as readonly string[]).includes(id);
+const wantOf = (el: HTMLElement): number | 'full' => (el.dataset.cols === 'full' ? 'full' : Number(el.dataset.cols) || 1);
+
 interface Flow { cols: number; ids: string[]; heights: number[]; places: {col: number; top: number; w: number}[] }
 
 function useMasonry(gridRef: React.RefObject<HTMLDivElement | null>, cols: number | null, sig: string) {
@@ -132,7 +137,7 @@ function useMasonry(gridRef: React.RefObject<HTMLDivElement | null>, cols: numbe
       const heights = heightsOf(els);
       // T-3663: the one packing rule (layout.json grid: no full-width row, no hole under a wide card); the CSS flow's
       // places are kept only while they draw every card at the width the rule gives it
-      const planned: Flow['places'] = placeCards(heights, els.map((el) => Number(el.dataset.cols) || 1), cols, gap, LAYOUT.grid).places;
+      const planned: Flow['places'] = placeCards(heights, els.map(wantOf), cols, gap, LAYOUT.grid).places;
       let kept: Flow['places'] | null = keepFlow(flow.current, cols, els.map((el) => el.dataset.card || ''), heights, gap);
       if (kept && kept.some((p: Flow['places'][number], i: number) => p.w !== planned[i].w)) kept = null;
       if (!kept) flow.current = null;   // a new column count or card set: the one flow from now on
@@ -194,8 +199,8 @@ function CardView({c, cols, now, open, onFold, grown, onMore, store, grip, drop}
   const bodyId = `card-body-${c.id}`;
   const urgencyWord = c.urgency && !c.calm ? URGENCY_WORDS[c.urgency] || '' : '';
   return (
-    <article className="ui-card" data-card={c.id} data-urgency={c.urgency} data-state={state} data-cols={w} data-folded={open ? undefined : true} data-drop={drop || undefined}
-      style={w > 1 ? {gridColumn: `span ${w}`} : undefined}>
+    <article className="ui-card" data-card={c.id} data-urgency={c.urgency} data-state={state} data-cols={isFullRow(c.id) ? 'full' : w} data-folded={open ? undefined : true} data-drop={drop || undefined}
+      style={isFullRow(c.id) ? {gridColumn: '1 / -1'} : w > 1 ? {gridColumn: `span ${w}`} : undefined}>
       <header className="ui-card-head">
         {grip}
         <button type="button" className="ui-fold-btn" data-card-fold="" aria-expanded={open} aria-controls={bodyId}
@@ -224,10 +229,13 @@ function CardView({c, cols, now, open, onFold, grown, onMore, store, grip, drop}
   );
 }
 
+
 /** T-3663 (owner 16 Nov 2026, System is the reference): every page packs with the one rule (placeCards with
  *  layout.json grid); the old `fill` (T-2491), which widened cards into full-width rows, is retired. */
 export default function CardGrid({cards, hasList = false, label = 'Cards'}: {cards: GridCard[]; hasList?: boolean; label?: string}) {
-  const screenCols = useGridCols(hasList);
+  // owner 16 Nov 2026: 3 columns per screen, 4 at most on a page of light cards (layout.json grid.cols; phone 1)
+  const breakCols = useGridCols(hasList);
+  const screenCols = breakCols ? Math.min(breakCols, pageColsCap(label, LAYOUT.grid)) : breakCols;
   const now = useAgeNow();
   const [grown, setGrown] = useState<Record<string, boolean>>({});
   const store = useRef<CardStore | null>(null);
