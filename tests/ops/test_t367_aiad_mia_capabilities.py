@@ -45,6 +45,7 @@ ROUTES = {
     # T-3651: the second opinion's score (ideas/alerts/second_opinion.py) and its weekly retrain (ideas/second_opinion_job.py)
     "/v1/second_opinion/score": "market/second_opinion", "/v1/second_opinion/train": "market/second_opinion",
     "/v1/second_opinion/model": "market/second_opinion",
+    "/v1/second_opinion/explain": "market/second_opinion",   # T-3656: the Round 3 explainer on an alert (desk_ai_explain.py)
     "/v1/knowledge/metrics": None, "/v1/operations/jobs": None, "/v1/operations/summary": None, "/v1/model": None,
     "/v1/model/rounds": None,   # T-3650: the AI page's training rounds (read-only, client guard only, like /v1/model)
     "/v1/health": None, "/v1/intelligence/status": None, "/v1/intelligence/jobs/{job_id}": None,

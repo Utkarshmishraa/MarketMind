@@ -5,7 +5,7 @@
 // against the numeric reader and "fails" every time. Numbers and verdict words are the server's (./ai-rounds.ts formats).
 import type {GridCard} from '@/components/ui';
 import GlanceRows from '@/components/ui/GlanceRows';
-import type {ReaderBar, RoundCard, RoundsView, TrendPoint} from './ai-rounds';
+import type {LiveView, ReaderBar, RoundCard, RoundsView, TrendPoint} from './ai-rounds';
 import styles from './AiRounds.module.css';
 
 function Bar({b}: {b: ReaderBar}) {
@@ -49,15 +49,40 @@ function Trend({points}: {points: TrendPoint[]}) {
   </div>;
 }
 
+/** T-3656: the research predictor's rolling live figures, a card of its own beside (never inside) the round results. */
+function LiveBody({v}: {v: LiveView}) {
+  return <div data-testid="ai-live-research">
+    <p className={styles.verdict} data-testid="ai-live-label">{v.label}</p>
+    <p className={styles.note}>{`${v.model}: ${v.mode}. Last evaluated ${v.evaluatedAt}.`}</p>
+    <GlanceRows scope="ai-live-counts" rows={v.counts.map((c) => ({key: c.label, label: c.label, value: c.value, sentence: `${c.label}: ${c.value}`}))} />
+    {v.definitions.map((d) => <section key={d.definition} className={styles.setup} data-testid="ai-live-definition" data-definition={d.definition}>
+      <h3 className={styles.head}>{d.words}{d.own ? ' (what the predictor was trained on)' : ''}{d.provisional ? ', PROVISIONAL: costs not yet verified' : ''}</h3>
+      {d.groups.map((g) => <div key={g.group} data-testid="ai-live-group" data-group={g.group}>
+        <p className={styles.label}>{g.words}</p>
+        {g.readers.map((r) => <p key={r.reader} className={styles.note} data-reader={r.reader}>
+          {r.n ? `${r.reader}: ${r.accuracy} right of ${r.n}, balanced ${r.balanced}, hold recall ${r.holdRecall}, fail recall ${r.failRecall}, `
+            + `Brier ${r.brier} (prevalence ${r.prevalenceBrier}, skill ${r.skill}); ${r.confusion}` : `${r.reader}: no resolved alert yet`}
+        </p>)}
+      </div>)}
+    </section>)}
+  </div>;
+}
+
+function liveCards(view: RoundsView): GridCard[] {
+  return view.live ? [{id: 'live-research', title: 'Research predictor on live alerts (rolling)', urgency: 'info', body: <LiveBody v={view.live} />}] : [];
+}
+
 /** The round cards for the page grid: info level (nothing here asks for an action). */
 export function aiRoundCards(view: RoundsView): GridCard[] {
   if (view.state !== 'ok') {
     return [{id: 'rounds', title: 'Training rounds', urgency: 'info', state: view.state === 'na' ? 'na' : undefined,
       reason: view.state === 'na' ? view.reason || undefined : undefined,
-      body: view.state === 'empty' ? <p className="ui-state" data-testid="ai-rounds-empty">{`No rounds yet: ${view.reason}.`}</p> : null}];
+      body: view.state === 'empty' ? <p className="ui-state" data-testid="ai-rounds-empty">{`No rounds yet: ${view.reason}.`}</p> : null},
+    ...liveCards(view)];
   }
   return [
     {id: 'rounds-trend', title: 'Training rounds: trend', urgency: 'info', body: <Trend points={view.trend} />},
     ...view.rounds.map((r): GridCard => ({id: `round-${r.id}`, title: r.title, urgency: 'info', body: <RoundBody r={r} />})),
+    ...liveCards(view),
   ];
 }

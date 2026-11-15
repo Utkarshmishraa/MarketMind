@@ -47,6 +47,10 @@ NEWS_WAIT_SECONDS = 600        # technical: the facts wait this long for the at-
 RETRY_SECONDS = 300            # technical: an unanswered score is asked again at most this often
 MAX_READS_PER_RUN = 12         # technical: one background run's alerts (the rest wait for the next run)
 T1_OUTCOMES = ("T1",)          # idea_outcomes.first_outcome: the first target came before the stop
+OUTCOME_CALC_VERSION = "outcome/2"   # T-3656: the three definitions apart (rows without it are outcome/1: label only)
+DEDUP_MINUTES = 30             # technical: alerts of one symbol, side and family this close are one opportunity
+EXPLAIN_TIMEOUT_S = 70.0       # technical: the explainer's answer (ai waits 60 s for the model)
+RESEARCH_AI, NUMERIC = "research_ai", "numeric"   # T-3656: the two readers' prediction rows (phase SCORE), kept apart
 
 AGREE, DISAGREE, MEASURING = "agree", "disagree", "measuring"
 WORDS = {AGREE: "Numbers + market data agree", DISAGREE: "Numbers + market data disagree",
@@ -209,7 +213,19 @@ def _outcome(conn: sqlite3.Connection, idea_id: str) -> dict | None:
     if not row or not row[4] or row[0] in (None, ""):
         return None
     return {"label": int(row[0] in T1_OUTCOMES), "first_outcome": row[0], "exit_type": row[1], "realised_r": row[2],
-            "closed_at": row[3]}
+            "closed_at": row[3], "calc_version": OUTCOME_CALC_VERSION, "definitions": outcome_definitions(row[0], row[2])}
+
+
+def outcome_definitions(first_outcome: str | None, realised_r: float | None) -> dict:
+    """T-3656: the three outcome definitions of one closed idea, each its own label, never mixed. ``label`` above stays the
+    first target before the stop (the second opinion's own). Net after costs is PROVISIONAL: the realised R is before
+    charges until the cost path is verified. The line holding the day is a 20 EMA touch's, not an alert's."""
+    net = (unknown("no realised result") if realised_r is None else
+           {"label": int(float(realised_r) > 0), "provisional": True,
+            "why": "realised R before charges: provisional until the cost path is verified"})
+    return {"first_target_before_stop": {"label": int(first_outcome in T1_OUTCOMES), "provisional": False},
+            "net_after_costs": net,
+            "line_held_day": unknown("a 20 EMA touch's outcome, not measured for an alert")}
 
 
 def attach_in(conn: sqlite3.Connection, session: str, now: datetime, *, chain: Callable = fetch_chain,
@@ -376,6 +392,152 @@ def training_rows(conn: sqlite3.Connection) -> list[dict]:
     return [{**f, "label": labels[a]} for a, f in facts.items() if labels.get(a) in (0, 1)]
 
 
+# ── T-3656: unique opportunities, the research predictor's snapshots and its predictions (logged apart) ──
+
+def snapshot_sha(facts: dict) -> str:
+    """The id of an immutable entry-time snapshot (the FACTS body as written: canonical JSON, sorted keys); ai's
+    alert_research.snapshot_sha is the same formula and refuses a snapshot whose sha no longer matches."""
+    import hashlib
+    return hashlib.sha256(json.dumps(facts, ensure_ascii=False, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def opportunity_ids(rows: list[dict]) -> dict[str, tuple[str, bool]]:
+    """{alert_id: (opportunity_id, duplicate)}. Raw alerts are not opportunities: every alert of one idea in a session, and
+    any alert of the same symbol, side and family within DEDUP_MINUTES of an opportunity's first alert, is that
+    opportunity; only its first alert is not a duplicate. ``rows``: {alert_id, idea_id, session, fired_at, facts}."""
+    import hashlib
+    out: dict[str, tuple[str, bool]] = {}
+    by_idea: dict[tuple, str] = {}
+    open_by_key: dict[tuple, tuple[str, datetime]] = {}
+    for r in sorted(rows, key=lambda r: (r["fired_at"], r["alert_id"])):
+        f = r.get("facts") or {}
+        at = datetime.fromisoformat(str(r["fired_at"]))
+        key = (r["session"], f.get("symbol"), f.get("side"), f.get("family"))
+        opp = by_idea.get((r["session"], r["idea_id"]))
+        if opp is None:
+            held = open_by_key.get(key)
+            if held and (at - held[1]).total_seconds() <= DEDUP_MINUTES * 60:
+                opp = held[0]
+        if opp is None:
+            opp = "opp:" + hashlib.sha1("|".join(map(str, (*key, r["fired_at"]))).encode()).hexdigest()[:12]
+            open_by_key[key] = (opp, at)
+            out[r["alert_id"]] = (opp, False)
+        else:
+            out[r["alert_id"]] = (opp, True)
+        by_idea[(r["session"], r["idea_id"])] = opp
+    return out
+
+
+def research_export(conn: sqlite3.Connection) -> list[dict]:
+    """One line per LIVE alert snapshot for the after-close research scorer (ai alert_research): the FACTS body as
+    logged, its sha, the numeric score stored with it, the opportunity id and duplicate flag, and the newest outcome
+    (separate rows; None while open). Nothing written after the alert enters the snapshot itself."""
+    if not has_table(conn):
+        return []
+    facts, outcomes, scores = {}, {}, {}
+    for aid, phase, session, idea_id, fired_at, body in conn.execute(
+            "SELECT alert_id, phase, session, idea_id, fired_at, body_json FROM alert_fact_log WHERE source='LIVE' ORDER BY id"):
+        b = json.loads(body or "{}")
+        if phase == FACTS and aid not in facts:
+            facts[aid] = {"alert_id": aid, "session": session, "idea_id": idea_id, "fired_at": fired_at,
+                          "facts": b.get("facts") or {}}
+            if (b.get("score") or {}).get("probability") is not None:
+                scores[aid] = b["score"]
+        elif phase == SCORE and (b.get("score") or {}).get("probability") is not None:
+            scores.setdefault(aid, b["score"])
+        elif phase == OUTCOME:
+            outcomes[aid] = b.get("outcome")
+    opps = opportunity_ids(list(facts.values()))
+    return [{**f, "snapshot_sha": snapshot_sha(f["facts"]), "numeric": scores.get(a), "opportunity_id": opps[a][0],
+             "duplicate": opps[a][1], "outcomes": outcomes.get(a)} for a, f in facts.items()]
+
+
+def research_import(conn: sqlite3.Connection, preds: list[dict], now: datetime) -> int:
+    """Append, per scored snapshot, the AI research prediction and the numeric one as two separate SCORE rows (kind
+    research_ai / numeric), once each; a prediction whose snapshot sha is not the logged snapshot's is refused."""
+    held = {(r[0], r[1]) for r in conn.execute(
+        "SELECT alert_id, json_extract(body_json, '$.kind') FROM alert_fact_log WHERE phase='SCORE' AND"
+        " json_extract(body_json, '$.kind') IN (?, ?)", (RESEARCH_AI, NUMERIC))}
+    snaps = {s["alert_id"]: s for s in research_export(conn)}
+    n = 0
+    for p in preds:
+        s = snaps.get(p.get("alert_id"))
+        if s is None or p.get("p_hold") is None or p.get("snapshot_sha") != s["snapshot_sha"]:
+            continue
+        rows = [(RESEARCH_AI, {k: p.get(k) for k in ("model", "p_raw", "p_hold", "call", "definition", "scored_at", "label")})]
+        if s.get("numeric"):
+            rows.append((NUMERIC, {"probability": s["numeric"]["probability"], "version": s["numeric"].get("version"),
+                                   "base_rate": s["numeric"].get("base_rate"), "definition": "first_target_before_stop"}))
+        for kind, pred in rows:
+            if (s["alert_id"], kind) in held:
+                continue
+            _write(conn, s["alert_id"], s["session"], s["idea_id"], SCORE, LIVE, s["fired_at"], now,
+                   {"kind": kind, "snapshot_sha": s["snapshot_sha"], "opportunity_id": s["opportunity_id"], "prediction": pred})
+            held.add((s["alert_id"], kind))
+            n += 1
+    return n
+
+
+# ── T-3656 card 1: the Round 3 explainer's words on the numeric verdict (Ideas AI note; AI, EXPERIMENTAL) ──
+
+def idea_snapshot(conn: sqlite3.Connection, idea_id: str) -> dict | None:
+    """{alert_id, facts, score} of the idea's newest LIVE alert snapshot; None when it has none."""
+    if not has_table(conn):
+        return None
+    row = conn.execute("SELECT alert_id FROM alert_fact_log WHERE idea_id=? AND phase='FACTS' AND source='LIVE' ORDER BY id"
+                       " DESC LIMIT 1", (str(idea_id),)).fetchone()
+    if row is None:
+        return None
+    rows = rows_of(conn, [row[0]])[row[0]]
+    facts = next(r for r in rows if r["phase"] == FACTS)["body"].get("facts") or {}
+    return {"alert_id": row[0], "facts": facts, "score": latest_score(rows)}
+
+
+def explainer_shown(cfg: dict, owner: bool) -> bool:
+    """The owner-only flag: shown to the owner while ``explainer`` is owner (default), to all when all, never when off."""
+    who = cfg.get("explainer", "owner") if cfg.get("enabled") else "off"
+    return who == "all" or (who == "owner" and owner)
+
+
+def fetch_explanation(facts: dict, score: dict | None) -> dict | None:
+    """ai's explainer card for one snapshot; None when ai is not set up, down, slow or not 200 (the note then says
+    explanation unavailable and the verdict stays the numeric one)."""
+    try:
+        body = asyncio.run(asyncio.wait_for(_ai_post("/v1/second_opinion/explain", {"facts": facts, "score": score},
+                                                     EXPLAIN_TIMEOUT_S), EXPLAIN_TIMEOUT_S + 0.5))
+    except Exception as exc:  # noqa: BLE001 - information only: the note says explanation unavailable
+        log.warning("second_opinion_explain_failed error=%s", type(exc).__name__)
+        return None
+    return body if isinstance(body, dict) and "status" in body else None
+
+
+def numeric_verdict(score: dict | None) -> dict | None:
+    """The verdict the note shows: from the numeric score alone (WORKS at a chance of at least one half, else FAILS), the
+    same rule as ai alert_explainer.verdict_of. Never read from an AI answer."""
+    if not score or score.get("probability") is None:
+        return None
+    p = float(score["probability"])
+    return {"read": "WORKS" if p >= 0.5 else "FAILS", "probability": round(p, 4), "base_rate": score.get("base_rate"),
+            "version": score.get("version"), "label": "numbers (second-opinion model)"}
+
+
+def explainer_block(snapshot: dict | None, card: dict | None) -> dict:
+    """The note's explainer block: ``verdict`` from the numeric score only (any ``verdict`` in the AI card is dropped),
+    the AI card's words, model, prompt version, time, latency and validation status, or explanation unavailable."""
+    verdict = numeric_verdict((snapshot or {}).get("score"))
+    keep = ("status", "why", "unknown", "model", "prompt_version", "at", "latency_ms", "words", "experimental")
+    ai = {k: card.get(k) for k in keep} if isinstance(card, dict) else {"status": "unavailable"}
+    v = (card or {}).get("validation") if isinstance(card, dict) else None
+    ai["validation"] = ("passed" if v and v.get("passed") else "failed" if v else "not checked")
+    if ai.get("status") != "ok":
+        ai.update(why=None, unknown=None,
+                  words=str(ai.get("words") or "explanation unavailable") if str(ai.get("words") or "").startswith(
+                      "explanation unavailable") else "explanation unavailable")
+    if verdict is None and ai.get("status") == "ok":
+        ai.update(status="unavailable", why=None, unknown=None, words="explanation unavailable: no numeric verdict")
+    return {"kind": "explainer", "label": "AI", "verdict": verdict, "ai": ai, "alert_id": (snapshot or {}).get("alert_id")}
+
+
 # ── the backfill: alerts already held, facts stored before each alert's time (a read-only copy of the store) ──
 
 def backfill_alerts(conn: sqlite3.Connection) -> list[dict]:
@@ -406,7 +568,8 @@ def backfill_alerts(conn: sqlite3.Connection) -> list[dict]:
                     "symbol": str(symbol or "").upper(), "is_index": index_root(symbol) is not None, "side": side,
                     "direction": direction, "family": family or UNKNOWN,
                     "outcome": {"label": int(first in T1_OUTCOMES), "first_outcome": first, "exit_type": exit_type,
-                                "realised_r": r_r, "closed_at": exit_at}})
+                                "realised_r": r_r, "closed_at": exit_at, "calc_version": OUTCOME_CALC_VERSION,
+                                "definitions": outcome_definitions(first, r_r)}})
     return out
 
 
@@ -480,7 +643,20 @@ def main(argv: list[str] | None = None) -> int:
     i = sub.add_parser("import", help="append the joined examples to the fact log (source BACKFILL), once")
     i.add_argument("--rows", required=True)
     i.add_argument("--db", default=None)
+    e = sub.add_parser("research-export", help="T-3656: the live snapshots for the after-close research scorer (a COPY)")
+    e.add_argument("--db", required=True)
+    e.add_argument("--out", required=True)
+    r = sub.add_parser("research-import", help="T-3656: append the research and numeric predictions (SCORE rows), once")
+    r.add_argument("--preds", required=True)
+    r.add_argument("--db", default=None)
     args = parser.parse_args(argv)
+    if args.cmd == "research-export":
+        from shared.observability.sqlite_pool import pooled_connection
+        with pooled_connection(args.db) as conn:   # a COPY of the store (never the live file): read only here
+            rows = research_export(conn)
+        _write_jsonl(args.out, rows)
+        print(f"snapshots: {len(rows)}", flush=True)
+        return 0
     if args.cmd == "alerts":
         from shared.observability.sqlite_pool import pooled_connection
         with pooled_connection(args.db) as conn:   # a COPY of the store (never the live file): read only here
@@ -504,6 +680,10 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     store = IdeaStore(db, "LIVE")
     with store.connect() as conn:
+        if args.cmd == "research-import":
+            n = research_import(conn, _jsonl(args.preds), clock.now())
+            print(f"prediction rows imported: {n}", flush=True)
+            return 0
         n = import_backfill(conn, _jsonl(args.rows), clock.now())
     print(f"backfill rows imported: {n}", flush=True)
     return 0

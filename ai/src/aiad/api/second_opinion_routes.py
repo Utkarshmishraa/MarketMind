@@ -10,7 +10,7 @@ from typing import Any
 from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from aiad.intelligence import second_opinion as model
+from aiad.intelligence import alert_explainer, second_opinion as model
 
 MAX_TRAIN_BYTES = 16 * 1024 * 1024   # the whole fact log of a few months (the app's 256 KB limit is for one request's facts)
 MAX_SCORE_BYTES = 64 * 1024
@@ -19,6 +19,13 @@ MAX_SCORE_BYTES = 64 * 1024
 class ScoreRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     facts: dict[str, Any]
+
+
+class ExplainRequest(BaseModel):
+    """T-3656: one alert's entry-time FACTS body and the numeric score stored with it (the verdict the explainer explains)."""
+    model_config = ConfigDict(extra="forbid")
+    facts: dict[str, Any]
+    score: dict[str, Any] | None = None
 
 
 class TrainRequest(BaseModel):
@@ -35,7 +42,8 @@ def _declared(request: Request) -> int:
 
 
 def register(app: FastAPI, *, client_guard: Callable[..., str], require_capability: Callable[[str, str], None],
-             state_dir: Callable[[], Any] = model.state_dir) -> None:
+             state_dir: Callable[[], Any] = model.state_dir,
+             explain_fn: Callable[..., dict] = alert_explainer.explain) -> None:
 
     @app.post("/v1/second_opinion/score")
     def score(body: ScoreRequest, request: Request, client: str = Depends(client_guard)) -> dict:
@@ -43,6 +51,15 @@ def register(app: FastAPI, *, client_guard: Callable[..., str], require_capabili
         if _declared(request) > MAX_SCORE_BYTES:
             raise HTTPException(status_code=413, detail="request too large")
         return model.score(body.facts, model.load(state_dir()))
+
+    @app.post("/v1/second_opinion/explain")
+    def explain(body: ExplainRequest, request: Request, client: str = Depends(client_guard)) -> dict:
+        """T-3656 card 1: the Round 3 explainer's words on the numeric verdict (AI, EXPERIMENTAL). The verdict is the
+        numeric one, always; any failure answers status unavailable with the verdict kept."""
+        require_capability(client, "market/second_opinion")
+        if _declared(request) > MAX_SCORE_BYTES:
+            raise HTTPException(status_code=413, detail="request too large")
+        return explain_fn(body.facts, body.score)
 
     @app.get("/v1/second_opinion/model")
     def read_model(client: str = Depends(client_guard)) -> dict:

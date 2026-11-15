@@ -90,15 +90,19 @@ def _second_opinion(raw: dict) -> dict:
     unless the block says off. A bad margin costs the badge only (off), never an alert."""
     block = raw.get("second_opinion")
     if block is None:
-        return {"enabled": True, "agree_margin": 0.05}
+        return {"enabled": True, "agree_margin": 0.05, "explainer": "owner"}
     try:
         margin = float(block.get("agree_margin_pct", 5)) / 100.0
         if not 0 < margin < 0.5:
             raise ValueError(margin)
     except (AttributeError, TypeError, ValueError) as exc:
         _log.warning("second_opinion_invalid: badge off: %r", exc)
-        return {"enabled": False, "agree_margin": 0.05}
-    return {"enabled": block.get("enabled") is not False, "agree_margin": margin}
+        return {"enabled": False, "agree_margin": 0.05, "explainer": "off"}
+    # T-3656: who sees the Round 3 explainer's words on the Ideas AI note: owner (the default until the 50-case human
+    # review passes), off, or all. Anything else: owner (never wider than the default).
+    who = str(block.get("explainer", "owner")).strip().lower()
+    return {"enabled": block.get("enabled") is not False, "agree_margin": margin,
+            "explainer": who if who in ("owner", "off", "all") else "owner"}
 
 
 def _signal_groups(raw: dict) -> dict | None:
