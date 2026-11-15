@@ -214,8 +214,8 @@ def main(argv: list[str] | None = None) -> int:
     from backtest.core import data_root, load_config
     from backtest.tools.fo_bhavcopy import Store, default_paths
     from backtest.tools.index_study_common import research_history_from, research_split
-    from ideas.ideas.simulate import fo_close_at
     from option_charges import backtest_costs, load_costs
+    from shared.contracts.kite_names import option_is_index
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--trades", required=True)
     parser.add_argument("--db", default=None)
@@ -237,7 +237,9 @@ def main(argv: list[str] | None = None) -> int:
         d = date.fromisoformat(day)
         if field == "open":
             return shared.session.session_open_at(d, "FO", any_day=True)
-        return fo_close_at(d, date.fromisoformat(row["expiry"]), row["symbol"])
+        sched = shared.session.load()   # the contract's F&O close that day (an index option's earlier stop on its expiry day)
+        close = sched.contract_close_time(d, date.fromisoformat(row["expiry"]), index=option_is_index(row["symbol"]), any_day=True)
+        return None if close is None else sched.at(d, close)
     model = None
     if not args.no_model:
         root = data_root(config)
