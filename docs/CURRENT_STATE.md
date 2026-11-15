@@ -20,13 +20,13 @@
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
 - 16 Nov 01:13 IST · `c5e60016` · collector deployed, check passed · collector at c5e60016; no ticket names this commit
-- 16 Nov 01:12 IST · `c5e60016` · deployed, check passed · T-3259, T-3327, T-3357, T-3562, T-3634, T-3642, T-3646, T-3648, T-3650, T-3651, T-3652, T-3653
+- 16 Nov 01:12 IST · `c5e60016` · deployed, check passed · T-3259, T-3327, T-3357, T-3562, T-3634, T-3642, T-3646, T-3648, T-3650, T-3651, T-3652, T-3653, T-3658
 - 15 Nov 13:08 IST · `4ee1ea16` · collector deployed, check passed · collector at 4ee1ea16; no ticket names this commit
 - 15 Nov 13:06 IST · `4ee1ea16` · deployed, check passed · T-3004, T-3023, T-3190, T-3202, T-3205, T-3238, T-3340, T-3344, T-3351, T-3353, T-3365, T-3376, T-3377, T-3411, T-3429, T-3451, T-3454, T-3458, T-3459, T-3460, T-3465, T-3466, T-3467, T-3468, T-3478, T-3479, T-3516, T-3517, T-3533, T-3553, T-3563, T-3564, T-3590, T-3591, T-3607, T-3608, T-3609, T-3610, T-3611, T-3612, T-3613, T-3616, T-3617, T-3618, T-3619, T-3620, T-3621, T-3627, T-3628, T-3633, T-3635, T-3640, T-3641, T-3643
 - 15 Nov 12:56 IST · `499daa87` · rolled back to 499daa87 after 82cf46f3 · every service at 499daa87; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (137):
+**Open P0/P1 tickets** (136):
 
 - T-3094 P0 (in progress): Deep review of the idea-to-notification system: every limit with source and evidence, past patches, root caus…
 - T-3114 P0 (in review): Notification review fixes before a session: a late idea silent after its window's notice, 'Ready' shown on an…
@@ -53,16 +53,15 @@
 - T-2892 P1 (todo): Option bars still fall back to Kite history in session (~520 option history reads 09:30-10:30, historical bus…
 - T-3026 P1 (todo): Disk build-up slows the PC (owner 6 Nov: D: 62 GB free): web package cache 53 GB (keyed by work-copy name, ne…
 - T-3028 P1 (todo): Data diet (owner 6 Nov): raw ticks / quote tapes / chain snapshots stay 5 trading days in the live stores, ol…
-- … and 112 more (Development page)
+- … and 111 more (Development page)
 
-**Waits on the owner** (6; the Development page's Needs you rule):
+**Waits on the owner** (5; the Development page's Needs you rule):
 
 - D-38 (todo): Owner: GitHub branch rules for main and develop (PR required, no force push or delete)
 - T-3259 (in review): Special sessions: the Desk says 'no setups today yet' for index options when the staged lane deliberately doe…
 - T-3299 (in progress): MVP program (owner 11 Nov): incident fixes + lost Desk/Trades info + MVP backlog MM-MVP-001..031 (scenario fr…
 - T-3457 (todo): 13 Nov open: Market data Historical p95 2.9 s (server-chart 29 reads p95 3.4 s, signal-engine p95 1.0 s) afte…
 - T-3524 (in review): deeper F&O membership history so research grades can use the dated list (follow-up T-3500)
-- T-3658 (todo): OWNER DECISION: index puts in a downtrend and the 3-open cap
 
 **In-session checks pending** (29; open tickets whose notes say Monday or in session):
 
