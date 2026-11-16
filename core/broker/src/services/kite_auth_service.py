@@ -301,9 +301,8 @@ def early_login_warning(now=None) -> str:
     The 06:00 is a broker fact, not a market-session time, so it is not read from shared.session: Kite Connect v3
     "User" docs, https://kite.trade/docs/connect/v3/user/ (retrieved 24 Oct 2026): the access token "will expire at
     6 AM on the next day (regulatory requirement)"."""
-    from datetime import datetime, timedelta, timezone
-    ist = timezone(timedelta(hours=5, minutes=30))
-    stamp = (now or datetime.now(ist)).astimezone(ist)
+    from shared.session import IST   # T-2838: the one IST constant
+    stamp = (now or datetime.now(IST)).astimezone(IST)
     if stamp.hour < 6:
         return ("This login was made before 06:00 IST. Zerodha resets access tokens at about 06:00, so it will "
                 "expire shortly: log in again after 06:00 IST, before the market opens.")

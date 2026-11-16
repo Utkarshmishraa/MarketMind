@@ -273,26 +273,20 @@ def _is_raw_sqlite_connect(node: ast.AST) -> bool:
         and isinstance(node.func.value, ast.Name) and node.func.value.id == "sqlite3"
 
 
-_SERVICE = "a service outside ideas: may not import ideas.clock (service boundary); move to one shared IST"
+_SERVICE = "a service outside ideas: may not import ideas.clock (service boundary); import shared.session.IST (T-2838)"
 _TOOL = "backtest research tool: import ideas.clock.IST (moved with its own output check)"
 # Outside core/ideas/ (that tree keeps IST_CONSTANT_KNOWN above). rel -> (IST zones built, why still there)
 IST_ZONE_KNOWN: dict[str, tuple[int, str]] = {
     "core/shared/session.py": (1, "the session owner; it sits below orchestrator, so it cannot import clock"),
-    "core/jobs/jobs.py": (1, _SERVICE), "core/jobs/loop.py": (1, _SERVICE),
     "core/data_backup/storage_survey.py": (1, _SERVICE),
     "core/market_data/history_days.py": (1, _SERVICE), "core/market_data/kite.py": (1, _SERVICE),
     "core/market_data/options.py": (1, _SERVICE),
     "core/shared/contracts/notify_format.py": (1, "shared contract module: below orchestrator, cannot import clock"),
     "core/shared/contracts/session_date.py": (1, "shared contract module: below orchestrator, cannot import clock"),
-    "core/market_events/store.py": (1, _SERVICE), "core/quote_tape.py": (1, _SERVICE), "core/stream_quote.py": (1, _SERVICE),
-    "core/backtest/alert_check.py": (1, _TOOL), "core/backtest/tools/fetch_history.py": (1, _TOOL),
-    "core/backtest/tools/fetch_universe.py": (1, _TOOL), "core/backtest/tools/kite_archive.py": (2, _TOOL),
-    "core/broker/src/controllers/session_controller.py": (1, _SERVICE),
-    "core/broker/src/controllers/system_controller.py": (1, _SERVICE),
-    "core/broker/src/services/broker_positions.py": (1, _SERVICE),
+    "core/quote_tape.py": (1, _SERVICE), "core/stream_quote.py": (1, _SERVICE),
+    "core/backtest/tools/fetch_history.py": (1, _TOOL),
+    "core/backtest/tools/kite_archive.py": (2, _TOOL),
     "core/broker/src/services/chart_history_service.py": (1, _SERVICE),
-    "core/broker/src/services/kite_auth_service.py": (1, _SERVICE),
-    "core/broker/src/services/margins_service.py": (1, _SERVICE),
     "core/broker/src/services/market_data/dashboard_market.py": (1, _SERVICE),
     "core/broker/src/services/market_state_service.py": (1, _SERVICE),
     "core/broker/src/services/trade_journal.py": (6, _SERVICE + " (six in-function zones: one module constant first)"),

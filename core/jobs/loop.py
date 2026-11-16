@@ -73,13 +73,12 @@ import time as time_mod
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 import shared.session
 from jobs.jobs import load_loop_schedule
 from jobs.retry_policy import login_verified
 
-IST = ZoneInfo("Asia/Kolkata")
+from shared.session import IST   # T-2838: the one IST constant
 # T-1162: config/batches.yaml `loop:` is the only schedule (ConfigError here = the container refuses to start).
 SCHEDULE = load_loop_schedule()
 BATCH_START_DELAY_MINUTES = SCHEDULE.start_delay_minutes

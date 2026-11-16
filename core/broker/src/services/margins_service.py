@@ -24,13 +24,12 @@ import os
 import threading
 import time
 from datetime import datetime
-from zoneinfo import ZoneInfo
 
 import httpx
 
 from src.services import broker_positions as bp
 
-IST = ZoneInfo("Asia/Kolkata")
+from shared.session import IST   # T-2838: the one IST constant
 log = logging.getLogger(__name__)
 
 SOURCE = "KITE_MARGINS"
