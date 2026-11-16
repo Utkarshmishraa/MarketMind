@@ -191,3 +191,24 @@ def test_the_committed_ledger_holds_the_window_unread_for_every_proposed_family(
         window = mc.window_of(template, underlying, cfg)
         assert not holdout_once.window_spent(window, cfg["certification"]["holdout_from"])
         assert holdout_once.window_candidates(window), window
+
+
+# ── the replay uses decision-time data only ───────────────────────────────────────────────────────────────────────
+def test_the_replay_reads_the_option_master_from_before_the_open_and_refuses_later_quotes(tmp_path):
+    import asyncio
+    from collections import Counter
+    from backtest import multileg_retro as mr
+    snaps = tmp_path / "catalogue" / "snapshots"
+    snaps.mkdir(parents=True)
+    for stamp in ("20261112T103049.292853Z", "20261113T103023.583782Z"):   # 16:00 IST on 12 and 13 Nov
+        (snaps / f"nfo_options_{stamp}.json").write_text("{}", encoding="utf-8")
+    assert mr.snapshot_before(tmp_path, at(9, 15, day=date(2026, 11, 13))).name.startswith("nfo_options_20261112")
+
+    class Tape:
+        def quote_at(self, name, when, relabel=False):
+            stamped = when + timedelta(seconds=5) if name == SELL else when - timedelta(seconds=5)
+            return {"tradingsymbol": name, "timestamp": stamped.isoformat(), "expiry": "2026-11-24",
+                    "leg": {"bidprice": 40.0, "askPrice": 41.0}}
+    refused = Counter()
+    got = asyncio.run(mr.quote_reader(Tape(), at(10, 0), refused)([{"tradingsymbol": BUY}, {"tradingsymbol": SELL}]))
+    assert got[BUY][0] is not None and got[SELL][0] is None and refused[SELL] == 1   # dated after the decision
