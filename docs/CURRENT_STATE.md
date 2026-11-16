@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `52301ece` | 16 Nov 16:05 IST | deploy/gate of 52301ece, check passed |
-| broker | `52301ece` | 16 Nov 16:05 IST | deploy/gate of 52301ece, check passed |
-| collector | `2dd41245` | 16 Nov 04:04 IST | deploy collector 2dd41245, check passed |
-| ideas | `52301ece` | 16 Nov 16:05 IST | deploy/gate of 52301ece, check passed |
-| jobs | `52301ece` | 16 Nov 16:05 IST | deploy/gate of 52301ece, check passed |
-| market-data | `52301ece` | 16 Nov 16:05 IST | deploy/gate of 52301ece, check passed |
-| trades | `52301ece` | 16 Nov 16:05 IST | deploy/gate of 52301ece, check passed |
-| web | `52301ece` | 16 Nov 16:05 IST | deploy/gate of 52301ece, check passed |
+| ai | `fc2185c7` | 16 Nov 19:19 IST | deploy/gate of fc2185c7, check passed |
+| broker | `fc2185c7` | 16 Nov 19:19 IST | deploy/gate of fc2185c7, check passed |
+| collector | `fc2185c7` | 16 Nov 19:21 IST | deploy collector fc2185c7, check passed |
+| ideas | `fc2185c7` | 16 Nov 19:19 IST | deploy/gate of fc2185c7, check passed |
+| jobs | `fc2185c7` | 16 Nov 19:19 IST | deploy/gate of fc2185c7, check passed |
+| market-data | `fc2185c7` | 16 Nov 19:19 IST | deploy/gate of fc2185c7, check passed |
+| trades | `fc2185c7` | 16 Nov 19:19 IST | deploy/gate of fc2185c7, check passed |
+| web | `fc2185c7` | 16 Nov 19:19 IST | deploy/gate of fc2185c7, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 16 Nov 19:21 IST · `fc2185c7` · collector deployed, check passed · collector at fc2185c7; no ticket names this commit
+- 16 Nov 19:19 IST · `fc2185c7` · deployed, check passed · T-3699, T-3704, T-3709, T-3710, T-3711, T-3712
 - 16 Nov 16:05 IST · `52301ece` · deployed, check passed · T-2892, T-2969, T-3067, T-3600, T-3676, T-3677, T-3678, T-3679, T-3687, T-3692, T-3693, T-3701, T-3702, T-3703
 - 16 Nov 14:48 IST · `cbc65889` · hotfix: web, check passed · T-3570
 - 16 Nov 13:52 IST · `fd507e97` · hotfix: ideas, check passed · ideas at fd507e97; no ticket names this commit
-- 16 Nov 12:05 IST · `7effe080` · hotfix: ideas, check passed · ideas at 7effe080; no ticket names this commit
-- 16 Nov 11:51 IST · `0cf10b2a` · emergency fix: market-data, check passed · T-3685
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (115):
