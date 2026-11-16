@@ -295,3 +295,55 @@ def test_t3496_a_missing_or_reversed_window_never_falls_back_to_a_rolling_holdou
     for bad in ({}, {"lane_tuning": {"holdout_from": "2026-11-27", "holdout_to": "2026-11-16"}}):
         with pytest.raises(ValueError):
             lane_holdout_window(bad)
+
+
+# ---- review C F-3 / F-9 (17 Nov 2026): the holdout PERIOD is read once, ever; passes need the multiple-testing correction ----
+class Odd:
+    name = "odd minutes"
+
+    def passes(self, row):
+        return row["minute"] % 2 == 1
+
+
+DAYS = ["2026-11-10", "2026-11-11", "2026-11-12", "2026-11-13", "2026-11-16", "2026-11-17", "2026-11-18", "2026-11-19"]
+
+
+def test_a_new_leader_set_cannot_read_a_spent_period_again(tmp_path):
+    """Fails on the old code: the spent key was the candidate SET, so a night with other leaders read the window again."""
+    from backtest.core import holdout_once
+    ledger = tmp_path / "trials.jsonl"
+    first = tu.tune(_night(DAYS), DAYS, [Router(), Always()], WINDOW, ledger, "2026-11-19", extras=False)
+    later = DAYS + ["2026-11-20"]
+    second = tu.tune(_night(later), later, [Router(), Odd(), Always()], WINDOW, ledger, "2026-11-20", extras=False)
+    assert first["results"]["holdout_state"] == tu.HOLDOUT_READ
+    assert second["results"]["holdout_state"] == tu.HOLDOUT_SPENT
+    new_keys = {s["key"] for s in second["ranked"][:tu.LEADERS]} - {s["key"] for s in first["ranked"][:tu.LEADERS]}
+    assert new_keys and all(s["holdout"] is None and not s["passes"] for s in second["scored"] if s["key"] in new_keys)
+    assert not {p["key"] for p in second["proposals"]} & new_keys            # nothing new is chosen on the spent period
+    reads = holdout_once.window_reads(tu.period_name(WINDOW), ledger=tu.holdout_ledger(ledger))
+    assert len(reads) == 1 and reads[0]["reader"] == tu.READER                # one read, recorded once
+    words = tu.holdout_words(second["results"])
+    assert "already read on 2026-11-19" in words and "declare a new untouched window" in words
+
+
+def test_a_new_untouched_period_is_read_and_an_overlapping_one_is_refused(tmp_path):
+    ledger = tmp_path / "trials.jsonl"
+    tu.tune(_night(DAYS), DAYS, [Router(), Always()], WINDOW, ledger, "2026-11-19", extras=False)
+    later = DAYS + ["2026-11-20", "2026-11-23", "2026-11-24", "2026-11-25"]
+    overlap = tu.tune(_night(later), later, [Router(), Always()], ("2026-11-18", "2026-11-23"), ledger, extras=False)
+    assert overlap["results"]["holdout_state"] == tu.HOLDOUT_SPENT
+    fresh = tu.tune(_night(later), later, [Router(), Always()], ("2026-11-20", "2026-11-24"), ledger, extras=False)
+    assert fresh["results"]["holdout_state"] == tu.HOLDOUT_READ
+
+
+def test_a_positive_holdout_sum_does_not_pass_without_the_multiple_testing_correction(tmp_path):
+    q, need = tu.corrected({"a": 0.01}, 1)
+    assert q["a"] <= need                                   # one try: p 0.01 is enough
+    q, need = tu.corrected({"a": 0.01}, 5000)
+    assert q["a"] > need                                    # 5,000 tries counted: the same p is luck
+    assert tu.day_p([10.0, 12.0, 11.0]) < 0.01 and tu.day_p([5.0]) is None
+    out = tu.tune(_night(DAYS), DAYS, [Router(), Always()], WINDOW, tmp_path / "trials.jsonl", extras=False)
+    judged = [s for s in out["scored"] if s["holdout"]]
+    assert judged and all(s["holdout_q"] is not None for s in judged)
+    for s in judged:   # a pass is never the positive sum alone
+        assert s["passes"] == (s["eligible"] and tu.passes(s["holdout"]) and s["holdout_q"] <= need)
