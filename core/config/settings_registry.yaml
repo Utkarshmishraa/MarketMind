@@ -11324,7 +11324,7 @@ code_constants:
      reason: "T-826: the IST time after which Kite's morning token flush is over, so a login is kept: broker plumbing, no trading value"}
   - {file: core/market_data/api.py, class: PROTOCOL, names: ["_STATUS_HTTP"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
-  - {file: core/market_data/chain.py, class: OPERATIONS, names: ["ENGINE_RETRY", "ENGINE_TICKS_MAX", "ENGINE_TICK_TIMEOUT", "LAST_SESSION_LOOKBACK_DAYS", "LAST_SESSION_RETRY", "LAST_SESSION_WAIT", "MAX_OPTION_QUOTES", "OPTION_QUOTE_FETCH_MAX", "OPTION_QUOTE_HELD_MAX", "OPTION_QUOTE_SERVE_STALE", "OPTION_QUOTE_TTL", "OPTION_QUOTE_WAIT", "PREV_OI_DAYS_HELD", "RECORD_EVERY", "REST_SERVE_STALE_MAX"],
+  - {file: core/market_data/chain.py, class: OPERATIONS, names: ["ENGINE_RETRY", "ENGINE_SLOW_RETRY", "ENGINE_TICKS_MAX", "ENGINE_TICK_TIMEOUT", "LAST_SESSION_LOOKBACK_DAYS", "LAST_SESSION_RETRY", "LAST_SESSION_WAIT", "MAX_OPTION_QUOTES", "OPTION_QUOTE_FETCH_MAX", "OPTION_QUOTE_HELD_MAX", "OPTION_QUOTE_SERVE_STALE", "OPTION_QUOTE_TTL", "OPTION_QUOTE_WAIT", "PREV_OI_DAYS_HELD", "RECORD_EVERY", "REST_SERVE_STALE_MAX"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/market_data/record_budget.py, class: OPERATIONS, names: ["CHAIN_EXPIRIES", "PINNED", "RECORDER_QUOTE_SHARE"],
      reason: "T-3662: the minute recorder's Kite budget plan: expiries recorded (T-599), indices kept every minute in a rotation, and the share of the quote target the recorder may take (ARCHITECT load control, UNCALIBRATED): request pacing with no trading value"}

@@ -32,3 +32,32 @@ def test_index_list_without_the_stream_is_one_rest_read_as_before(monkeypatch):
     out = asyncio.run(data._build_indices())
     assert kite.calls == [["NSE:NIFTY 50", chain_mod.VIX, "NSE:INFY", *chain_mod.other_index_names(data.symbols, {})]]
     assert out["indices"][0]["last"] is not None
+
+
+def test_one_slow_engine_read_skips_the_stream_for_seconds_not_half_a_minute(monkeypatch):
+    """Live 16 Nov 09:15-09:31: the index list's 60 names went to one Kite REST quote in three ~30 s bursts while every
+    other read was answered by the stream. Old code: one engine read slower than ENGINE_TICK_TIMEOUT skipped the engine
+    for ENGINE_RETRY (30 s), so every index-list build of that half minute was a REST read of all its names."""
+    data, kite, _ = setup(monkeypatch, view({NIFTY: packet(0.4, ltp=25010.5), INFY: packet(1.2)}), Kite())
+    data.symbols = {"NIFTY": {"zerodha_symbol": "NSE:NIFTY 50", "display_name": "NIFTY 50"}}
+    data.constituents = ["NSE:INFY"]
+    good, clock = data.engine_ticks, [1000.0]
+    monkeypatch.setattr(chain_mod.time, "monotonic", lambda: clock[0])
+
+    async def slow(tokens, tier="C"):
+        raise TimeoutError
+    data.engine_ticks = slow
+    asyncio.run(data._build_indices())                                   # the busy moment: REST answers this build
+    assert len(kite.calls) == 1 and data.quote_counts["engine_slow"] == 1
+    data.engine_ticks = good
+    clock[0] += chain_mod.ENGINE_SLOW_RETRY + 1                          # the next build, seconds later
+    kite.calls.clear()
+    asyncio.run(data._build_indices())
+    assert "NSE:NIFTY 50" not in [n for call in kite.calls for n in call] and "NSE:INFY" not in kite.calls[0]
+
+    async def down(tokens, tier="C"):
+        raise OSError("engine down")
+    data.engine_ticks = down
+    asyncio.run(data._build_indices())                                   # a failed engine is still skipped 30 s
+    assert data.quote_counts["engine_failed"] == 1
+    assert data._engine_down_until == clock[0] + chain_mod.ENGINE_RETRY

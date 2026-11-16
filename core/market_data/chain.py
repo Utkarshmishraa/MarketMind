@@ -65,6 +65,10 @@ ENGINE_URL_ENV, ENGINE_URL_DEFAULT = "SIGNAL_ENGINE_URL", "http://127.0.0.1:8005
 ENGINE_HOSTS = {"127.0.0.1", "localhost", "::1", "collector"}   # loopback, or the compose service (T-1201 names)
 ENGINE_TICK_TIMEOUT = 0.3
 ENGINE_RETRY = 30.0
+# T-3067 (live 16 Nov 09:15-09:31: the index list's 60 names went to one Kite REST quote in three ~30 s bursts while
+# every other read was answered by the stream): one /ticks/latest slower than ENGINE_TICK_TIMEOUT at a busy moment
+# skipped the engine for ENGINE_RETRY. A slow answer says nothing about the next seconds: it is skipped this long only.
+ENGINE_SLOW_RETRY = 5.0
 ENGINE_TICKS_MAX = 200   # the engine's /ticks/latest limit per request (collector/service.py _tokens)
 RECORD_EVERY = 60.0   # T-1954: the minute Recorder's cadence (snapshots.Recorder.run): one chain build a minute
 CHAIN_SERVE_STALE = RECORD_EVERY / 2   # T-951 (30 s): an expired chain build is served this long while it is rebuilt
@@ -281,7 +285,8 @@ class InsightData:
         self._rest_loaded = self._rest_file is None
         self._nse_index_src: object = None
         self._nse_index: dict[str, int] = {}
-        self.quote_counts = {"stream_live": 0, "stream_quiet": 0, "rest": 0, "pending": 0}   # /health: who answered
+        self.quote_counts = {"stream_live": 0, "stream_quiet": 0, "rest": 0, "pending": 0,   # /health: who answered
+                             "engine_slow": 0, "engine_failed": 0}   # T-3067: engine reads that skipped the stream
         self._last_session_day: str | None = None            # T-1086: IST day the cache below belongs to
         self._last_session_rows: dict[str, dict] = {}        # symbol -> last completed session's move (that day)
         self._last_session_failed: dict[str, tuple[float, str]] = {}   # symbol -> (monotonic, reason)
@@ -1046,8 +1051,12 @@ class InsightData:
             asked = sorted(set(tokens))[:ENGINE_TICKS_MAX]
             body = await asyncio.wait_for(self.engine_ticks(asked) if tier == "C" else self.engine_ticks(asked, tier),
                                           ENGINE_TICK_TIMEOUT)
-        except Exception:   # noqa: BLE001 - the engine is optional: REST answers, and the engine is skipped a while
-            self._engine_down_until = time.monotonic() + ENGINE_RETRY
+        except Exception as exc:   # noqa: BLE001 - the engine is optional: REST answers, and the engine is skipped a while
+            slow = isinstance(exc, (asyncio.TimeoutError, httpx.TimeoutException))
+            self.quote_counts["engine_slow" if slow else "engine_failed"] += 1
+            self._engine_down_until = time.monotonic() + (ENGINE_SLOW_RETRY if slow else ENGINE_RETRY)
+            log.info("engine ticks read skipped: %s (stream skipped %.0f s)", type(exc).__name__,
+                     ENGINE_SLOW_RETRY if slow else ENGINE_RETRY)
             return None
         body = body if isinstance(body, dict) else {}
         if not isinstance(body.get("ticks"), dict):   # a bare {token: tick} map (older engine): fresh ticks only
