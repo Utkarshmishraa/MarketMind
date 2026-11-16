@@ -12,7 +12,6 @@ known) and summing a minute's exits together is independent of any tie order, an
 """
 from __future__ import annotations
 
-import random
 from collections import defaultdict
 
 DEFINITION = ("maximum drawdown = the largest fall of cumulative realised net P&L from its running peak, each trade "
@@ -56,9 +55,10 @@ def bootstrap(trades: list[dict], days: list[str], n: int = 5000, seed: int = 20
     if not values:
         return {"days": 0, "total": 0.0, "total_lo": None, "total_hi": None, "day_mean": None, "day_lo": None,
                 "day_hi": None, "p_positive": None, "n": n, "seed": seed}
-    rng = random.Random(seed)
+    from backtest.quant.resample import cluster_means
     k = len(values)
-    totals = sorted(sum(rng.choice(values) for _ in range(k)) for _ in range(n))
+    means, _ = cluster_means(values, reps=int(n), seed=seed)
+    totals = sorted(float(m) * k for m in means)
     lo_i, hi_i = int((1 - level) / 2 * n), int((1 + level) / 2 * n) - 1
     total = sum(values)
     return {"days": k, "total": round(total, 2), "total_lo": round(totals[lo_i], 2), "total_hi": round(totals[hi_i], 2),

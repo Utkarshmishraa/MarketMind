@@ -150,7 +150,9 @@ def expectancy_interval(values: Sequence[float], sessions: Sequence[str] | None 
     mean = sum(vals) / len(vals)
     if len(vals) < 2:
         return {"n": len(vals), "mean": round(mean, 4), "ci": None}
-    means, unit = _resampled_means(vals, sessions, samples, seed)
+    from backtest.quant.resample import cluster_means
+    draws, unit = cluster_means(vals, sessions, reps=int(samples), seed=seed)
+    means = sorted(float(m) for m in draws)
     alpha = (1.0 - float(ci_level)) / 2.0
     lo = means[min(len(means) - 1, int(alpha * len(means)))]
     hi = means[min(len(means) - 1, int((1.0 - alpha) * len(means)))]
@@ -164,7 +166,8 @@ def expectancy_p_value(values: Sequence[float], sessions: Sequence[str] | None =
     vals = [float(v) for v in values]
     if len(vals) < 2:
         return None
-    means, _ = _resampled_means(vals, sessions, samples, seed)
+    from backtest.quant.resample import cluster_means
+    means, _ = cluster_means(vals, sessions, reps=int(samples), seed=seed)
     return round((sum(1 for m in means if m <= 0) + 1) / (len(means) + 1), 6)
 
 
@@ -182,32 +185,6 @@ def holm(pvals: dict, alpha: float = 0.05, m: int | None = None) -> dict:
         out[k] = (round(running, 6), (not stop) and running <= alpha)
         stop = stop or running > alpha
     return out
-
-
-def _resampled_means(vals: list[float], sessions: Sequence[str] | None, samples: int, seed: int
-                     ) -> tuple[list[float], str]:
-    """Sorted bootstrap means: whole sessions resampled when ``sessions`` has >= 2 distinct values, else trades."""
-    rng = random.Random(seed)
-    if sessions is not None and len(set(sessions)) >= 2:
-        groups: dict[str, list[float]] = {}
-        for s, v in zip(sessions, vals):
-            groups.setdefault(str(s), []).append(v)
-        keys = sorted(groups)
-        sums = [sum(groups[k]) for k in keys]
-        cnts = [len(groups[k]) for k in keys]
-        m = len(keys)
-        means = []
-        for _ in range(int(samples)):
-            pick = [rng.randrange(m) for _ in range(m)]
-            total = sum(cnts[j] for j in pick)
-            means.append(sum(sums[j] for j in pick) / total)
-        unit = "session"
-    else:
-        n = len(vals)
-        means = [sum(vals[rng.randrange(n)] for _ in range(n)) / n for _ in range(int(samples))]
-        unit = "trade"
-    means.sort()
-    return means, unit
 
 
 def excursion_summary(rows: Iterable[dict]) -> dict:

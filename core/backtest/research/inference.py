@@ -121,46 +121,6 @@ def newey_west(series: list[float], lags: int | None = None, hold: int = 1) -> d
     return {"n": n, "mean": mu, "se": se, "t": (mu / se if se > 0 else None), "lags": lags}
 
 
-def stationary_index_matrix(n: int, reps: int, mean_block: float, seed: int):
-    """``reps`` x ``n`` stationary-bootstrap position draws (Politis and Romano 1994), seeded; vectorised over replicates."""
-    import numpy as np
-    rng = np.random.default_rng(seed)
-    p = 1.0 / max(float(mean_block), 1.0)
-    start = rng.integers(0, n, size=(reps, n))
-    new = rng.random((reps, n)) < p
-    new[:, 0] = True
-    idx = np.empty((reps, n), dtype=np.int64)
-    cur = start[:, 0].copy()
-    idx[:, 0] = cur
-    for i in range(1, n):
-        cur = np.where(new[:, i], start[:, i], (cur + 1) % n)
-        idx[:, i] = cur
-    return idx
-
-
-def default_block(n: int, hold: int = 1) -> float:
-    return float(max(int(hold), round(n ** (1 / 3)), 1))
-
-
-def stationary_bootstrap(series: list[float], reps: int = BOOT, mean_block: float | None = None, seed: int = SEED, hold: int = 1,
-                         level: float = LEVEL) -> dict:
-    """The daily mean's stationary-bootstrap interval, its bootstrap t (mean / bootstrap sd) and the one-sided p of a mean <= 0 (the
-    centred replicates at or above the observed mean, (1 + k) / (1 + reps))."""
-    import numpy as np
-    x = np.asarray([float(v) for v in series], dtype=float)
-    n = len(x)
-    if n < 3:
-        return {"n": n, "reps": reps, "seed": seed, "lo": None, "hi": None, "t": None, "p": None, "mean_block": None}
-    block = default_block(n, hold) if mean_block is None else float(mean_block)
-    means = x[stationary_index_matrix(n, reps, block, seed)].mean(axis=1)
-    mu = float(x.mean())
-    sd = float(means.std(ddof=1))
-    lo, hi = np.quantile(means, [(1 - level) / 2, (1 + level) / 2])
-    p = (1 + int(((means - mu) >= mu).sum())) / (1 + reps)
-    return {"n": n, "reps": reps, "seed": seed, "mean_block": block, "lo": float(lo), "hi": float(hi),
-            "t": (mu / sd if sd > 0 else None), "p": p}
-
-
 def daily_inference(trades: list[dict], value: str = "net_pct", day: str = "signal_day", hold: int = 1, agg: str = "mean",
                     sessions: list[str] | None = None, boot: int = BOOT, seed: int = SEED, lags: int | None = None) -> dict:
     """One line's inference on its daily net series. ``t`` (the one the grader reads) is the HAC t; ``t_cluster`` the lag-0 (day-clustered)
@@ -174,7 +134,8 @@ def daily_inference(trades: list[dict], value: str = "net_pct", day: str = "sign
            "se": None if nw["se"] is None else round(nw["se"], 6), "t": None if nw["t"] is None else round(nw["t"], 4), "lags": nw["lags"],
            "t_cluster": None if cl["t"] is None else round(cl["t"], 4), "t_trade": per_trade_t(vals), "agg": agg, "basis": DAILY_BASIS}
     if boot:
-        b = stationary_bootstrap(ser, reps=boot, seed=seed, hold=hold)
+        from backtest.quant.resample import mean_interval
+        b = mean_interval(ser, reps=boot, seed=seed, hold=hold)
         out.update({"t_boot": None if b["t"] is None else round(b["t"], 4), "boot_lo": b["lo"], "boot_hi": b["hi"], "boot_p": b["p"],
                     "boot_block": b["mean_block"], "boot_reps": boot, "seed": seed})
     return out
@@ -271,9 +232,10 @@ def matched_control(trades: list[dict], pool: list[dict], draws: int = DRAWS, se
     # Paired stationary block bootstrap over sessions: each replicate resamples sessions and takes one control draw.
     reps = int(boot)
     lo = hi = boot_p = None
+    from backtest.quant.resample import default_block, stationary_indices
     block = default_block(k, hold)
     if reps and k >= 3:
-        idx = stationary_index_matrix(k, reps, block, seed + 1)
+        idx = stationary_indices(k, reps, block, seed + 1)
         pick = np.random.default_rng(seed + 2).integers(0, draws, size=reps)
         num = sig[idx].sum(axis=1) - np.take_along_axis(ctrl[pick], idx, axis=1).sum(axis=1)
         den = cnt[idx].sum(axis=1)

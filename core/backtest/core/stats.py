@@ -275,17 +275,12 @@ def bootstrap(rows: list[dict], samples: int, ci_level: float, seed: int, key: s
     whatever order the cells are computed in. ``p_value`` = share of resampled means <= 0 (one-sided)."""
     import numpy as np
 
-    sums: dict[str, float] = defaultdict(float)
-    counts: dict[str, int] = defaultdict(int)
-    for r in rows:
-        sums[r["session"]] += float(r["net_rupees"])
-        counts[r["session"]] += 1
-    order = sorted(sums)
-    s = np.array([sums[k] for k in order])
-    c = np.array([counts[k] for k in order])
-    rng = np.random.default_rng(int(sha256(f"{seed}|{key}".encode()).hexdigest()[:16], 16))
-    idx = rng.integers(0, len(order), size=(int(samples), len(order)))
-    means = s[idx].sum(axis=1) / c[idx].sum(axis=1)
+    from backtest.quant.resample import clusters_of, indices
+    from backtest.quant.rng import keyed_seed
+
+    sums, counts, _ = clusters_of([r["net_rupees"] for r in rows], [r["session"] for r in rows])
+    idx = indices(len(sums), int(samples), keyed_seed(seed, key))
+    means = sums[idx].sum(axis=1) / counts[idx].sum(axis=1)
     alpha = (1.0 - float(ci_level)) / 2.0
     low, high = np.quantile(means, [alpha, 1.0 - alpha])
     return {"ci_low": round(float(low), 2), "ci_high": round(float(high), 2),
