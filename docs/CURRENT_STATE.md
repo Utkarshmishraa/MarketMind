@@ -26,7 +26,7 @@
 - 16 Nov 11:51 IST · `0cf10b2a` · emergency fix: market-data, check passed · T-3685
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (112):
+**Open P0/P1 tickets** (114):
 
 - T-3094 P0 (in progress): Deep review of the idea-to-notification system: every limit with source and evidence, past patches, root caus…
 - T-3188 P0 (in review): Data lost in session is always backfilled: from Kite history, or the whole day refetched once connected
@@ -53,7 +53,7 @@
 - T-3327 P1 (in review): AI note on a Desk idea withheld: 'Answer withheld: the model's answer contained a trade instruction ("buy")'…
 - T-3329 P1 (in review): Chart re-centred on every new candle (owner 12 Nov live)
 - T-3352 P1 (in review): Tonight after all jobs: compact the Docker disk file (Docker stopped; never succeeded so far, 74 GB file for…
-- … and 87 more (Development page)
+- … and 89 more (Development page)
 
 **Waits on the owner** (4; the Development page's Needs you rule):
 
