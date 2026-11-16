@@ -46,7 +46,21 @@ def test_t3515_the_page_says_captured_and_not_captured_per_exchange_and_band_nev
     assert [r["label"] for r in rows] == ["NSE F&O near the money", "NSE F&O far strikes", "BSE F&O near the money"]
     assert rows[0]["text"] == ("NSE F&O near the money: 1,800 of 9,000 contracts captured now, 1,750 updated today; "
                                "7,200 not captured.")
-    assert rows[1]["value"] == "0 of 32,220 captured" and rows[1]["level"] == "watch"
+    assert rows[1]["value"] == "0 of 32,220 updated today" and rows[1]["level"] == "watch"
     assert "BSE session hours are not verified" in rows[2]["text"]
     assert not any("complete" in r["text"].lower() for r in rows)
     assert raw_capture_line({"raw_capture": CAPTURING})["coverage_rows"] == []
+
+
+def test_t3710_after_the_close_the_bands_count_what_was_updated_today_as_information():
+    """T-3710 (System page, 16 Nov 2026). Old behaviour: after the close the idle sockets made every band read
+    "0 of N captured" at watch, though the day's contracts were all updated."""
+    cov = {"intended": 16212, "subscribed": 0, "received": 5547,
+           "bands": [{"exchange": "BFO", "band": "near", "intended": 1308, "subscribed": 0, "seen": 372},
+                     {"exchange": "NFO", "band": "near", "intended": 15904, "subscribed": 0, "seen": 5175}]}
+    rows = raw_capture_line({"raw_capture": {**CAPTURING, "coverage": cov}}, "closed")["coverage_rows"]
+    assert [r["value"] for r in rows] == ["372 of 1,308 updated today", "5,175 of 15,904 updated today"]
+    assert {r["level"] for r in rows} == {"info"}
+    assert not any("captured" in r["value"] for r in rows)
+    assert rows[1]["text"].startswith("NSE F&O near the money: 5,175 of 15,904 contracts updated today; 10,729 not "
+                                      "updated.")

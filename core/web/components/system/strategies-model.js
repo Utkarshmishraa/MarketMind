@@ -54,17 +54,20 @@ export function strategyCards(body) {
   ], note: body.session_is_today === false && body.session ? `Last session with a decision: ${body.session}` : null};
   const cards = [head];
   const col = body.collector;
+  // T-3710: outside the session the sockets are idle by design; a row only watches in session
+  const inSession = body.phase === 'session';
   cards.push(ok(col) ? {id: 'collector', title: 'Collector and coverage', urgency: LEVEL[col.tone] || 'info', rows: [
     {key: 'capture', label: 'Capture', value: col.word, level: LEVEL[col.tone] || 'info', sentence: col.text},
-    ...(col.coverage ? [{key: 'subscribed', label: 'Subscribed', value: `${n(col.coverage.subscribed)} of ${n(col.coverage.intended)}`,
-      level: col.coverage.not_subscribed ? 'watch' : 'info', sentence: `${n(col.coverage.subscribed)} of ${n(col.coverage.intended)} intended F&O contracts subscribed (${col.coverage.pct ?? '—'}%)`},
-    {key: 'received', label: 'Updated today', value: n(col.coverage.received), level: 'info'}] : []),
+    ...(col.coverage ? [{key: 'updated', label: 'Updated today', value: `${n(col.coverage.received)} of ${n(col.coverage.intended)}`,
+      level: inSession && col.coverage.not_subscribed ? 'watch' : 'info',
+      sentence: `${n(col.coverage.received)} of ${n(col.coverage.intended)} intended F&O contracts updated today; ${n(col.coverage.subscribed)} subscribed now${inSession ? '' : ' (market closed)'}`}] : []),
     ...(col.coverage?.rotation ? [{key: 'rotation', label: 'Rotating today', value: `${n(col.coverage.rotation.today)} of ${n(col.coverage.rotation.pool)}`,
       level: 'info', sentence: `${n(col.coverage.rotation.today)} of the ${n(col.coverage.rotation.pool)} contracts the plan cannot hold are captured today (${n(col.coverage.rotation.subscribed)} subscribed, ${n(col.coverage.rotation.seen)} updated); all of them take about ${n(col.coverage.rotation.cycle_sessions)} sessions`}] : []),
-    ...(col.ws ? [{key: 'ws', label: 'Connection', value: col.ws, level: col.ws === 'connected' ? 'info' : 'watch',
+    ...(col.ws ? [{key: 'ws', label: 'Connection', value: col.ws, level: col.ws === 'connected' || !inSession ? 'info' : 'watch',
       sentence: `Kite connection ${col.ws}; ${n(col.reconnects_today ?? 0)} reconnects today`}] : []),
     ...(col.late_ticks ? [lateRow(col.late_ticks)] : []),
-    ...(col.gaps || []).map((g, i) => ({key: `gap-${i}`, label: 'Gap', value: n(g.count), level: 'watch', sentence: g.text})),
+    ...(col.gaps || []).map((g, i) => ({key: `gap-${i}`, label: g.label || 'Not watched', value: `${n(g.count)} not watched`,
+      level: inSession ? 'watch' : 'info', sentence: g.text})),
   ]} : failedCard('collector', 'Collector and coverage', col));
   const fr = body.freshness;
   cards.push(ok(fr) ? {id: 'freshness', title: 'Data freshness', urgency: LEVEL[fr.tone] || 'info', rows: [

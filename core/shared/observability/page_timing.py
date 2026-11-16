@@ -53,6 +53,14 @@ _ID = re.compile(r"^(?:\d+|[0-9a-f]{8}-[0-9a-f-]{27,}|[0-9a-f]{16,}|[A-Za-z0-9_-
 _ACRONYMS = {"atm": "ATM", "oi": "OI", "pcr": "PCR", "vix": "VIX", "iv": "IV", "ai": "AI", "fno": "F&O", "nse": "NSE",
              "api": "API", "ltp": "LTP", "ohlc": "OHLC", "pnl": "P&L", "kite": "Kite"}
 _SKIP = {"api", "ideas", "broker", "trades", "market-data", "insight", "v1"}
+# T-3710: routes whose last segment alone says nothing ("Mine", "History"): the page and part they serve, matched on
+# the path's end so the browser path (/api/broker/...) and the service route (/zerodha/...) read the same
+ROUTE_WORDS = {"/zerodha/chart/view/mine": "Charts: chart view", "/zerodha/chart/view": "Charts: chart view",
+               "/zerodha/candles/history": "Charts: candle history"}
+# a last segment too vague alone: its parent segment is named with it ('/x/orders/latest' -> 'Orders latest')
+_VAGUE = {"mine", "history", "view", "list", "latest"}
+# one route has two rows (T-3710): the read as the browser timed it, and the service's own answer
+KIND_WORDS = {"read": "page read", "api": "server"}
 _STAMP = "%Y-%m-%dT%H:%M:%S"
 
 
@@ -100,10 +108,21 @@ def normalise_path(path: Any) -> str | None:
     return "/".join(":id" if _ID.match(p) else p for p in path.split("/"))[:200]
 
 
+def route_words(path: str) -> str | None:
+    """The plain page-and-part name of a route ROUTE_WORDS names (the browser path or the service route), else None."""
+    path = path.split("?", 1)[0].rstrip("/")
+    return next((words for end, words in ROUTE_WORDS.items() if path.endswith(end)), None)
+
+
 def read_label(path: str) -> str:
-    """Plain words for a path or route: '/api/market-insight/atm-signals' -> 'ATM signals'."""
+    """Plain words for a path or route: '/api/market-insight/atm-signals' -> 'ATM signals'; a route ROUTE_WORDS names
+    gets its page ('/api/broker/zerodha/chart/view/mine' -> 'Charts: chart view'), never a bare 'Mine'."""
+    named = route_words(path)
+    if named:
+        return named
     parts = [p for p in path.split("/") if p and p[0] not in ":{" and p.lower() not in _SKIP]
-    words = (parts[-1] if parts else path).replace("-", " ").replace("_", " ").split()
+    tail = parts[-2:] if len(parts) >= 2 and parts[-1].lower() in _VAGUE else parts[-1:]
+    words = (" ".join(tail) if tail else path).replace("-", " ").replace("_", " ").split()
     if not words:
         return path
     out = [_ACRONYMS.get(w.lower(), w.lower()) for w in words]
@@ -358,8 +377,10 @@ def slow_model(rows: list[dict[str, Any]], capture: dict, now: datetime,
         elif kind == "read":
             item["label"] = read_label(key)
         else:
-            item.update({"service": BUDGET_SERVICES.get(service, service.lower()), "route": route,
-                         "label": f"{SERVICE_LABELS.get(BUDGET_SERVICES.get(service, service), service.title())}: {read_label(route)}"})
+            # a route ROUTE_WORDS names says its page; any other says the service it belongs to
+            plain = route_words(route) or (f"{SERVICE_LABELS.get(BUDGET_SERVICES.get(service, service), service.title())}: "
+                                           f"{read_label(route)}")
+            item.update({"service": BUDGET_SERVICES.get(service, service.lower()), "route": route, "label": plain})
             callers: dict[str, list[tuple]] = {}
             for s in chosen:
                 callers.setdefault(s[3], []).append(s)
@@ -367,6 +388,8 @@ def slow_model(rows: list[dict[str, Any]], capture: dict, now: datetime,
                                for c, st in sorted(((c, _stats(v)) for c, v in callers.items()),
                                                    key=lambda cs: -(cs[1]["p95_ms"] or 0))}
         item["text"] = describe(item, words)
+        if kind in KIND_WORDS:   # the browser read and the service answer of one route: two rows, told apart
+            item["label"] = f"{item['label']} ({KIND_WORDS[kind]})"
         items.append(item)
     items.sort(key=lambda i: (not i["incident"], -(i["ratio"] or 0)))
     for gone in [k for k in memory if k not in {f"{i['kind']}:{i['name']}" for i in items if i["incident"]}]:

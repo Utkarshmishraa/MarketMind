@@ -103,6 +103,28 @@ def late_ticks(block: Any) -> dict | None:
     return {"total": int(block.get("total") or 0), "top": top}
 
 
+KIND_WORDS = {"OPT": "options", "FUT": "futures"}
+
+
+def _expiry_words(expiry: Any) -> str:
+    """'2026-12-31' -> '31 Dec' (a gap is a listed, unexpired contract group: the day and month name it)."""
+    try:
+        return datetime.strptime(str(expiry), "%Y-%m-%d").strftime("%d %b").lstrip("0")
+    except ValueError:
+        return str(expiry or "")
+
+
+def gap_row(g: dict, rotating: bool) -> dict:
+    """T-3710: one coverage gap in plain words, naming its contract group ("SENSEX 31 Dec options"), how many of it the
+    collector does not watch now, and whether they take turns in the rotating window (the plan cannot hold them all)."""
+    count = int(g.get("not_subscribed") or 0)
+    kind = str(g.get("kind") or "")
+    group = " ".join(x for x in (str(g.get("underlying") or ""), _expiry_words(g.get("expiry")),
+                                  KIND_WORDS.get(kind, kind.lower())) if x)
+    text = f"{group}: {count:,} not watched" + (" (rotating)" if rotating else "")
+    return {"label": group, "text": text, "count": count}
+
+
 def collector_block(engine: dict | None, engine_error: str | None, phase: str, resting: str | None) -> dict:
     """The collector's health and coverage (raw capture's own verdict, the coverage record's gaps)."""
     if engine is None:
@@ -119,9 +141,8 @@ def collector_block(engine: dict | None, engine_error: str | None, phase: str, r
                 "text": "the collector reports no raw capture (switched off, or an older collector)"}
     cov = raw.get("coverage") or {}
     tone = {"act": "act", "check": "watch"}.get(str(raw.get("level")), "info")
-    gaps = [{"text": f"{g.get('underlying')} {g.get('expiry')} {g.get('kind')}: {int(g.get('not_subscribed') or 0):,} "
-                     "not subscribed", "count": int(g.get("not_subscribed") or 0)}
-            for g in (cov.get("gaps") or [])[:GAP_ROWS]]
+    rotating = isinstance(cov.get("rotation"), dict) and bool(cov["rotation"].get("today"))
+    gaps = [gap_row(g, rotating) for g in (cov.get("gaps") or [])[:GAP_ROWS]]
     coverage = None
     if cov.get("intended"):
         coverage = {"intended": int(cov["intended"]), "subscribed": int(cov.get("subscribed") or 0),

@@ -147,6 +147,16 @@ def test_alerts_and_refusals_by_scenario_one_decision_a_trigger(store):
     assert budgets["B2"] == {"id": "B2", "used": 1, "limit": 2, "full": False}
 
 
+def test_t3710_a_coverage_gap_names_its_contract_group_in_plain_words(store):
+    """T-3710: old behaviour: a bare 'Gap' row with 'SENSEX 2026-12-31 OPT: 466 not subscribed'."""
+    engine = _engine(gaps=(("SENSEX", 466),))
+    engine["raw_capture"]["coverage"]["gaps"][0]["expiry"] = "2026-12-31"
+    gap = _build(store, engine=engine)["collector"]["gaps"][0]
+    assert gap == {"label": "SENSEX 31 Dec options", "text": "SENSEX 31 Dec options: 466 not watched", "count": 466}
+    engine["raw_capture"]["coverage"]["rotation"] = {"today": 435, "pool": 40653}
+    assert _build(store, engine=engine)["collector"]["gaps"][0]["text"] == "SENSEX 31 Dec options: 466 not watched (rotating)"
+
+
 def test_every_scenario_shows_its_switch_maturity_version_and_config_hash(store):
     body = _build(store, book=_book(on=("R1",)))
     rows = {r["id"]: r for r in body["scenarios"]["rows"]}
