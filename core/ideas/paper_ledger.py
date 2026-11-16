@@ -746,13 +746,36 @@ def main(argv=None) -> int:
     ledger = PaperLedger(Path(args.ledger) if args.ledger else ledger_path(db))
     written = run(store, ledger, session, costs_cfg, args.tapes, refresh_open=not args.no_refresh_open)
     mine = written[-1]
+    # Owner 16 Nov 2026: the multi-leg Strategy ideas' paper record (ideas/paper_multileg.py, its own table in this file)
+    # and their certification report; the job only (never a replay or a test of run()). A failure is stated in the job
+    # line and the log, never hidden: the single-leg rows above are already stored.
+    from ideas import paper_multileg
+    try:
+        mine["multileg"] = paper_multileg.run(store, ledger, session, args.tapes, costs_cfg)
+    except Exception as exc:  # noqa: BLE001 - reported, see above
+        _log.warning("paper_ledger_multileg_failed session=%s error=%s", session.isoformat(), type(exc).__name__,
+                     exc_info=True)
+        mine["multileg"] = {"error": type(exc).__name__}
     detail = (f"paper ledger {mine['session']}: {mine['rows']} entered ideas ({mine['live_rows']} LIVE, "
               f"{mine['open_rows']} open)" + (f"; re-settled {len(written) - 1} earlier session(s)" if len(written) > 1 else "")
               + (f"; held track {mine['held_rows']} rows" if mine.get("held_rows") is not None
-                 else f"; held track FAILED ({mine.get('held_error')})"))
+                 else f"; held track FAILED ({mine.get('held_error')})")
+              + multileg_words(mine.get("multileg")))
     report_job(mine["rows"], mine["rows"], mine["rows"], detail=detail)
     print(detail)
     return 0
+
+
+def multileg_words(summary: dict | None) -> str:
+    """The job line's part for the multi-leg paper record (ideas/paper_multileg.run's summary)."""
+    if not summary:
+        return ""
+    if summary.get("error"):
+        return f"; multi-leg paper record FAILED ({summary['error']})"
+    tail = ("" if summary.get("report")
+            else f", certification report not written ({summary.get('report_error') or 'no data root'})")
+    return (f"; multi-leg paper record {summary['rows']} rows ({summary['closed']} closed, {summary['open']} open, "
+            f"{summary['not_formed']} not formed){tail}")
 
 
 def report_job(produced: int, present: int | None = None, expected: int | None = None, detail: str = "",

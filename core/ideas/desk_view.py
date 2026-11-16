@@ -349,15 +349,20 @@ def alert_row(alert: dict, as_of: Any = None) -> dict:
 
 
 def strategy_row(alert: dict, card: dict, seen: bool) -> dict:
-    """T-3612: a Strategy idea (a ready multi-leg setup, ideas/ideas/strategy_ideas): Watch while unseen, never Act now
-    (not takeable: no multi-leg setup is verified); its lines say the legs, cost, max loss and profit, breakevens,
-    margin, budget fit and evidence; its case says what could go wrong and marks the breakevens. Never an order."""
+    """T-3612: a Strategy idea (a ready multi-leg setup, ideas/ideas/strategy_ideas): Watch while unseen, never Act now;
+    its lines say the legs, cost, max loss and profit, breakevens, margin, budget fit, evidence and its family's
+    certification (owner 16 Nov 2026: the paper record in words, ``certification``); its chip says Takeable only when
+    the idea was posted with the owner's approval of a certified family, else Not takeable. Its case says what could
+    go wrong and marks the breakevens. Never an order."""
     lines = [plain(x, LINE_MAX) for x in card.get("lines") or [] if isinstance(x, str)]
     breakevens = [_num(x) for x in card.get("breakevens") or [] if _num(x) is not None]
     levels = [{"key": f"be{i + 1}", "name": "Breakeven", "value": price(x), "sub": "at expiry"}
               for i, x in enumerate(breakevens)]
     symbol = alert.get("symbol")
     facts, legs, side = desk_view_kinds.strategy_facts(alert, card, plain)
+    detail = alert.get("alert_detail") if isinstance(alert.get("alert_detail"), dict) else {}
+    idea = detail.get("idea") if isinstance(detail.get("idea"), dict) else {}
+    takeable = idea.get("takeable") is True
     row = {"key": f"alert:{alert.get('alert_id') or alert.get('event_id')}", "band": INFO if seen else WATCH,
             "group": "strategy", "label": plain(card.get("label")) or "Strategy idea",
             "status": plain(card.get("status")) or "Not certified",
@@ -365,12 +370,12 @@ def strategy_row(alert: dict, card: dict, seen: bool) -> dict:
                         if isinstance(n, dict) and n.get("value")],
             "why": None, "at": alert.get("fired_at") or alert.get("event_at"), "kind": "strategy",
             "lines": [x for x in lines if x],
-            "chips": [{"text": "Strategy idea", "tone": "info"}, {"text": "Not takeable", "tone": "mute"}],
+            "chips": [{"text": "Strategy idea", "tone": "info"},
+                      {"text": "Takeable", "tone": "info"} if takeable else {"text": "Not takeable", "tone": "mute"}],
+            "certification": plain(desk_view_kinds.certification_words(idea), LINE_MAX * 2),
             "case": {"why": [plain(x, LINE_MAX) for x in card.get("risks") or [] if isinstance(x, str)],
                      "levels": levels, "chart": {"symbol": symbol} if symbol else None},
            "facts": facts, "legs": legs}
-    detail = alert.get("alert_detail") if isinstance(alert.get("alert_detail"), dict) else {}
-    idea = detail.get("idea") if isinstance(detail.get("idea"), dict) else {}
     return desk_view_kinds.classify(row, plain=plain, underlying=symbol or idea.get("underlying") or "", side=side)
 
 

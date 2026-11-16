@@ -91,11 +91,13 @@ def _charges(legs, entry_rows, exit_prices, entry_day: date, exit_day: date, cos
 
 def exit_package(entry: dict, legs: list[pf.PackageLeg], leg_info: list[dict], exits: dict | None, *, entry_day: date,
                  entry_at: datetime, closes: list[tuple[date, datetime]], books_at: Callable, settle: Callable,
-                 costs: dict | None, cfg: dict) -> dict:
+                 costs: dict | None, cfg: dict, skip_unsynced: bool = False) -> dict:
     """The exit of one entered package (module docstring). ``entry``: package_fill.fill_package's answer (FILLED or
     PARTIALLY_FILLED with ``units_filled`` >= 1); ``closes``: (session, close instant) from the entry day on, the expiry
     day last at most; ``books_at(session, start, end)`` -> {key: [Quote]} or None when the record holds no capture that
-    day; ``settle(session)`` -> (value, basis words) or None."""
+    day; ``settle(session)`` -> (value, basis words) or None. ``skip_unsynced`` (the quote-tape record,
+    backtest.multileg_quotes: the tape holds what the app read, not every packet): a close whose books do not synchronise
+    is noted and skipped (no exit there) instead of ending the package INCOMPLETE_LEG_DATA; never interpolated."""
     from shared.contracts import strategy_math as sm
     units = int(entry["units_filled"])
     info = {i["key"]: i for i in leg_info}
@@ -142,6 +144,9 @@ def exit_package(entry: dict, legs: list[pf.PackageLeg], leg_info: list[dict], e
         snap = pf.synchronise(flipped, books, start, {**cfg, "sync": {**cfg["sync"],
                                                                       "window_seconds": (close - start).total_seconds()}})
         if snap.get("state") == pf.INCOMPLETE:
+            if skip_unsynced:
+                notes.append(f"{day} close: not checked, {snap['reason']}")
+                continue
             return {**head, "outcome": pf.INCOMPLETE, "reason": f"{day} close: {snap['reason']}", "notes": notes}
         out = pf.fill_package(flipped, snap, units, cfg)
         if out["state"] != pf.FILLED:

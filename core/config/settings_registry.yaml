@@ -10602,6 +10602,56 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'House replay convention; no exchange source sets it and no recorded multi-leg fills exist to measure it.'
+- id: rules.multileg_quote_record
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/multileg_certification.yaml
+    path: quote_record
+  default:
+    freshness_seconds: 60
+    window_seconds: 60
+    limit_ticks: 0
+    stress_ticks_per_side: 2
+  label: Multi-leg outcomes on recorded quotes
+  meaning: 'Owner 16 Nov 2026. The multi-leg outcome engine on the quote tape (backtest.multileg_quotes): every leg''s recorded book within freshness_seconds of one common moment (else the structure is not formed and counted), searched up to window_seconds after the decision; fills at the touch (limit_ticks 0: bought at the ask, sold at the bid, never the mid); the stress cost model adds stress_ticks_per_side ticks to every leg on each side it trades.'
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Read by core/backtest/multileg_quotes.py (the paper record and the replay); SIMULATED / PAPER rows only, nothing is gated or alerted.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'House conventions; no exchange source sets them and no recorded multi-leg fills exist to measure them.'
+- id: rules.multileg_certification
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/multileg_certification.yaml
+    path: certification
+  default:
+    layer: QUOTE_PAPER
+    min_sessions: 20
+    min_trades: 30
+    alpha: 0.05
+    small_edge_t: 1.0
+    max_drawdown_share_of_margin: 1.5
+    worst_loss_share_of_margin: 1.0
+    holdout_from: '2027-01-04'
+    holdout_to: '2027-01-29'
+    holdout_min_trades: 10
+  label: Multi-leg certification rule
+  meaning: 'Owner 16 Nov 2026. When a multi-leg Strategy idea family (a template on one index) is certifiable on its LIVE paper record (stress-cost net): enough development sessions and trades, mean net above 0 with a session-clustered t at the Bonferroni bound of alpha over the variants tried, drawdown and worst loss within their shares of the margin, then a frozen out-of-sample window read once after its last day. Certifiable only; takeable needs the owner''s approval in the gate store.'
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Read by core/backtest/multileg_certify.py (the after-close paper ledger job); a label on the Ideas row and a gate-store certification the owner approves, never an alert block.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'House values; a change is a new certification version (an approval binds one version).'
 - id: rules.multileg_research_proposal
   group: rules
   source:
