@@ -202,6 +202,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     day = date.fromisoformat(args.day)
     if day >= datetime.now(IST).date():
         raise SystemExit("refused: only a past day (the collector may still be writing today's bars)")
+    if args.apply:
+        import shared.session
+        why = shared.session.live_data_write_refusal(datetime.now(IST), "repair_bars --apply")
+        if why:
+            raise SystemExit(why)
 
     import httpx
 

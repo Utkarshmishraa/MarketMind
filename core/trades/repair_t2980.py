@@ -136,14 +136,25 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--db", required=True, help="the Tracker database (inside the trades container)")
     ap.add_argument("--out", required=True, help="folder for the plan and, with --apply, the backup")
     ap.add_argument("--apply", action="store_true", help="apply --plan (a backup is taken first)")
-    ap.add_argument("--plan", help="the plan file a dry run wrote (with --apply)")
+    ap.add_argument("--plan", help="the plan file a dry run wrote (with --apply); 'latest' = the newest one in --out")
     args = ap.parse_args(argv)
     now = datetime.now(timezone.utc)
     stamp = now.strftime("%Y%m%dT%H%M%SZ")
     if args.apply:
         if not args.plan:
             ap.error("--apply needs --plan")
-        plan = json.loads(Path(args.plan).read_text(encoding="utf-8"))
+        import shared.session
+        why = shared.session.live_data_write_refusal(now, "repair_t2980 --apply")
+        if why:
+            raise SystemExit(why)
+        plan_path = Path(args.plan)
+        if args.plan == "latest":
+            plans = sorted(Path(args.out).glob("t2980-plan-*.json"))   # names carry a sortable UTC stamp
+            if not plans:
+                raise SystemExit(f"refused: no t2980-plan-*.json in {args.out}: run the dry run first")
+            plan_path = plans[-1]
+            print(f"plan {plan_path}")
+        plan = json.loads(plan_path.read_text(encoding="utf-8"))
         if plan.get("version") != PLAN_VERSION:
             raise SystemExit(f"not a {PLAN_VERSION} plan")
         return carry_repair.apply_with_backup(args.db, plan, args.out, stamp, now.isoformat())

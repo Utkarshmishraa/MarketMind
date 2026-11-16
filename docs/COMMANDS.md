@@ -157,6 +157,12 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.core.c
 ```powershell
 docker exec marketmind-prod-collector sh -c "cd /opt/mia && python -m collector.repair_bars --day 2026-11-02 --from-capture --source archive"
 docker exec marketmind-prod-collector sh -c "cd /opt/mia && python -m collector.repair_bars --day 2026-11-02 --partial --source archive"
+# T-3001 (2 Nov 11:03-11:07, off-market only): dry run, then the same with --apply. --apply is refused in the change
+# freeze; the collector holds no freeze setting, so pass deploy/ops.conf's (unknown = the whole trading day held).
+# No minute in the archive for a symbol: it is reported failed; then the same with --source kite (market-data's route).
+$fz = @{}; Get-Content D:\MarketMind\deploy\ops.conf | ForEach-Object { if ($_ -match '^(FREEZE_START|FREEZE_END)=(.+)$') { $fz[$Matches[1]] = $Matches[2].Trim() } }
+docker exec marketmind-prod-collector sh -c "cd /opt/mia && python -m collector.repair_bars --day 2026-11-02 --from 11:03 --to 11:07 --source archive"
+docker exec -e "MIA_FREEZE_START=$($fz.FREEZE_START)" -e "MIA_FREEZE_END=$($fz.FREEZE_END)" marketmind-prod-collector sh -c "cd /opt/mia && python -m collector.repair_bars --day 2026-11-02 --from 11:03 --to 11:07 --source archive --apply"
 # add --apply after reading the dry run. Tests (WSL, from core): pytest collector/tests/test_t3001_repair_bars.py collector/tests/test_t3190_repair_from_archive.py collector/tests/test_t3190_repair_sub_minute_gap.py
 ```
 
@@ -708,9 +714,15 @@ T-2980 (the 4 Nov NIFTY 24500 CE stored carried, T-2810; the 4 Nov NIFTY 23450 C
 T-2793): the same dry run / apply pattern; the dry run lists each record's change, the records the Tracker already
 corrected itself, and the events that keep 594.30 as history (never rewritten). Test: `core/trades/tests/test_t2980_one_off_repairs.py`
 
+`--apply` is refused in the change freeze (`shared.session.live_data_write_refusal`); the trades container holds no
+freeze setting, so the command passes `deploy/ops.conf` FREEZE_START / FREEZE_END (unknown = the whole trading day held).
+`--plan latest` takes the newest dry-run plan in `--out`.
+
 ```powershell
+# off-market only; 1. dry run (read-only, writes the plan), read its lines; 2. apply that plan
+$fz = @{}; Get-Content D:\MarketMind\deploy\ops.conf | ForEach-Object { if ($_ -match '^(FREEZE_START|FREEZE_END)=(.+)$') { $fz[$Matches[1]] = $Matches[2].Trim() } }
 docker exec marketmind-prod-trades python -m trades.repair_t2980 --db /var/lib/mia/tracker/tracker.sqlite3 --out /var/lib/mia/tracker/repairs
-docker exec marketmind-prod-trades python -m trades.repair_t2980 --db /var/lib/mia/tracker/tracker.sqlite3 --out /var/lib/mia/tracker/repairs --apply --plan /var/lib/mia/tracker/repairs/<t2980-plan-...json>
+docker exec -e "MIA_FREEZE_START=$($fz.FREEZE_START)" -e "MIA_FREEZE_END=$($fz.FREEZE_END)" marketmind-prod-trades python -m trades.repair_t2980 --db /var/lib/mia/tracker/tracker.sqlite3 --out /var/lib/mia/tracker/repairs --apply --plan latest
 ```
 
 T-3370 (a): modelled charges vs Kite's charges calculation on the owner's real fills, over every day recorded (the trades

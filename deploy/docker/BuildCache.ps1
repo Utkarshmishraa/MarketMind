@@ -29,6 +29,29 @@ function Get-MmBuildCacheBytes {
     return $null
 }
 
+function Get-MmBuildCacheSplit {
+    # T-2987 (cleanup.jsonl 16 Nov 06:36: 16.1 -> 12.6 GB after every pass down to a 5 GB private target): `docker system
+    # df` also counts the records whose layers a kept image uses ("Shared", 8.1 GB that morning). Those bytes are the
+    # images' own layers: pruning the record frees nothing on disk while the image stays, and they are counted again
+    # under Images. `docker buildx du` splits the total; the cache's own disk cost is its Private part.
+    param([string[]]$DuLines = $null)
+    if ($null -eq $DuLines) { $DuLines = @(& docker buildx du 2>$null) }
+    $split = @{}
+    foreach ($row in @($DuLines)) {
+        if ("$row" -match '^\s*(Shared|Private|Total):\s*(\S+)') { $split[$Matches[1]] = ConvertFrom-MmDockerSize $Matches[2] }
+    }
+    if ($null -eq $split['Private']) { return $null }
+    if ($null -eq $split['Shared']) { $split['Shared'] = [double]0 }
+    return [pscustomobject]@{ Shared = $split['Shared']; Private = $split['Private'] }
+}
+
+function Get-MmBuildCacheOwnBytes {
+    # the cache's own disk cost: its private records; the df total when buildx cannot split it
+    $split = Get-MmBuildCacheSplit
+    if ($null -ne $split) { return $split.Private }
+    return Get-MmBuildCacheBytes
+}
+
 function Format-MmGB($bytes) { if ($null -eq $bytes) { return 'unknown' }; return ('{0:0.0} GB' -f ($bytes / 1e9)) }
 
 function Invoke-MmBuildCacheTrim {
@@ -36,8 +59,9 @@ function Invoke-MmBuildCacheTrim {
     $cap = [double]$KeepGB * 1e9
     $before = Get-MmBuildCacheBytes
     if ($DryRun) {
-        return [pscustomobject]@{ Before = $before; After = $before; Steps = @(); Over = ($null -ne $before -and $before -gt $cap)
-            Line = "docker build cache $(Format-MmGB $before) now (cap $KeepGB GB); would prune with --max-used-space ${KeepGB}gb, then by age while above the cap" }
+        $own = Get-MmBuildCacheOwnBytes
+        return [pscustomobject]@{ Before = $before; After = $before; Own = $own; Steps = @(); Over = ($null -ne $own -and $own -gt $cap)
+            Line = "docker build cache $(Format-MmGB $before) now, $(Format-MmGB $own) its own (cap $KeepGB GB); would prune with --max-used-space ${KeepGB}gb, then by age while above the cap" }
     }
     $steps = New-Object System.Collections.Generic.List[string]
     $failed = $null
@@ -49,18 +73,23 @@ function Invoke-MmBuildCacheTrim {
     # the private part fits the cap while the measured total does not. Then lower the private target 1 GB at a time
     # (least recently used first, never 'all unused'), down to half the cap, until the measured total fits.
     for ($gb = $KeepGB - 1; $gb -ge [math]::Ceiling($KeepGB / 2); $gb--) { $passes += , @('--max-used-space', "${gb}gb") }
+    # T-2987 root cause (16 Nov): the cap is checked against the cache's OWN bytes (buildx du Private), not the df
+    # total, whose Shared part is kept images' layers that no cache prune frees (they go with the image retention)
     $now = $before
     foreach ($pass in $passes) {
         if ($steps.Count -gt 0 -and $null -ne $now -and $now -le $cap) { break }
         $out = & docker builder prune -f @pass 2>&1
         $steps.Add($pass -join ' ')
         if ($LASTEXITCODE -ne 0) { $failed = "$(@($out) | Select-Object -Last 1)"; break }
-        $now = Get-MmBuildCacheBytes
+        $now = Get-MmBuildCacheOwnBytes
     }
     $after = Get-MmBuildCacheBytes
-    $over = $null -eq $after -or $after -gt $cap
-    $line = "docker build cache $(Format-MmGB $before) -> $(Format-MmGB $after) measured (cap $KeepGB GB; prune: $($steps -join ', '))"
+    $split = Get-MmBuildCacheSplit
+    $own = if ($null -ne $split) { $split.Private } else { $after }
+    $over = $null -eq $own -or $own -gt $cap
+    $ownPart = if ($null -ne $split) { ": $(Format-MmGB $split.Private) its own, $(Format-MmGB $split.Shared) shared with kept images (freed when they are removed)" } else { '' }
+    $line = "docker build cache $(Format-MmGB $before) -> $(Format-MmGB $after) measured$ownPart (cap $KeepGB GB on its own part; prune: $($steps -join ', '))"
     if ($failed) { $line = "WARN: build cache prune failed: $failed; $line" }
-    elseif ($over) { $line = "WARN: still above the cap (cache in use by a build or an image): $line" }
-    return [pscustomobject]@{ Before = $before; After = $after; Steps = @($steps); Over = $over; Line = $line }
+    elseif ($over) { $line = "WARN: still above the cap (cache in use by a build): $line" }
+    return [pscustomobject]@{ Before = $before; After = $after; Own = $own; Steps = @($steps); Over = $over; Line = $line }
 }

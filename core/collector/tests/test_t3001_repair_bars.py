@@ -73,3 +73,17 @@ def test_today_is_refused():
     import pytest
     with pytest.raises(SystemExit, match="past day"):
         repair_bars.main(["--day", datetime.now(IST).date().isoformat(), "--from", "11:03", "--to", "11:07"])
+
+
+def test_apply_is_refused_in_the_change_freeze(monkeypatch):
+    """T-3001 prepared run: --apply writes live data, so it stops while the change freeze holds (fixed clock: Mon 16
+    Nov 2026 10:00 IST, a session) before any store or network is touched; 20:00 the same day is allowed."""
+    import pytest
+
+    import shared.session
+    real = shared.session.live_data_write_refusal
+    held, quiet = datetime(2026, 11, 16, 10, 0, tzinfo=IST), datetime(2026, 11, 16, 20, 0, tzinfo=IST)
+    assert real(quiet, "x") is None and "change freeze" in real(held, "x")
+    monkeypatch.setattr(shared.session, "live_data_write_refusal", lambda now, what, schedule=None: real(held, what, schedule))
+    with pytest.raises(SystemExit, match="change freeze"):
+        repair_bars.main(["--day", "2026-11-02", "--from", "11:03", "--to", "11:07", "--source", "archive", "--apply"])

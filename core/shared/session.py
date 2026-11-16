@@ -1449,6 +1449,15 @@ def change_freeze(now: datetime, schedule: Schedule | None = None, anchors: tupl
     return {**w, "held": held, "day": ist.date().isoformat(), "clock": clock}
 
 
+def live_data_write_refusal(now: datetime, what: str, schedule: Schedule | None = None) -> str | None:
+    """T-3001 / T-2980: the one refusal of a one-off repair that writes live data: off-market only (CLAUDE.md change
+    freeze). None = allowed now; else the line the tool stops with."""
+    f = change_freeze(now, schedule)
+    if f["held"]:
+        return f"refused: {what} writes live data; the change freeze holds {f['start']}-{f['end']} IST today (now {f['clock']})"
+    return None
+
+
 def _read_calendar(path: Path) -> tuple[dict, frozenset, tuple[str, ...], list[str]]:
     try:
         cal = json.loads(path.read_text(encoding="utf-8"))

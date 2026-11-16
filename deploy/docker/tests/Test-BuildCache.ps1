@@ -7,6 +7,7 @@ $global:Calls = New-Object System.Collections.Generic.List[string]
 $global:Sizes = @()      # Build Cache size docker system df reports, one per df call (the last repeats)
 $global:Df = 0
 $global:PruneFails = $false
+$global:Du = @()         # docker buildx du summary lines (empty: buildx cannot split, the df total counts)
 function docker {
     $global:Calls.Add(($args -join ' '))
     $global:LASTEXITCODE = 0
@@ -14,6 +15,7 @@ function docker {
         $i = [math]::Min($global:Df, $global:Sizes.Count - 1); $global:Df++
         return @('Images|10.32GB', 'Containers|757.8kB', 'Local Volumes|12.03GB', "Build Cache|$($global:Sizes[$i])")
     }
+    if ($args[0] -eq 'buildx' -and $args[1] -eq 'du') { return $global:Du }
     if ($args[0] -eq 'builder' -and $args[1] -eq 'prune') {
         if ($global:PruneFails) { $global:LASTEXITCODE = 1; return 'ERROR: unknown flag' }
         return 'Total: 0B'
@@ -21,7 +23,7 @@ function docker {
 }
 $bad = 0
 function Check([string]$name, [bool]$ok) { if (-not $ok) { $script:bad++ }; Write-Output ("{0} {1}" -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), $name) }
-function Reset([string[]]$sizes) { $global:Calls.Clear(); $global:Sizes = $sizes; $global:Df = 0; $global:PruneFails = $false }
+function Reset([string[]]$sizes) { $global:Calls.Clear(); $global:Sizes = $sizes; $global:Df = 0; $global:PruneFails = $false; $global:Du = @() }
 function Prunes { @($global:Calls | Where-Object { $_ -like 'builder prune*' }) }
 
 Check 'sizes parse as decimal units' ([math]::Round((ConvertFrom-MmDockerSize '7.103GB')) -eq 7103000000 -and [math]::Round((ConvertFrom-MmDockerSize '512.3MB')) -eq 512300000 -and (ConvertFrom-MmDockerSize '0B') -eq 0)
@@ -58,7 +60,20 @@ Check 'a failed prune: WARN with docker''s message, no further passes' ($r.Line 
 # 5. dry run: measures, prunes nothing
 Reset @('7.103GB')
 $r = Invoke-MmBuildCacheTrim -KeepGB 4 -DryRun
-Check 'dry run: no prune, reports the measured size' ((Prunes).Count -eq 0 -and $r.Line -like 'docker build cache 7.1 GB now (cap 4 GB)*')
+Check 'dry run: no prune, reports the measured size' ((Prunes).Count -eq 0 -and $r.Line -like 'docker build cache 7.1 GB now, 7.1 GB its own (cap 4 GB)*')
+
+# 6. T-2987 root cause, the 16 Nov 06:36 live case: df total 16.1 -> 12.6 GB, of which 8.1 GB is shared with kept
+#    images (no cache prune frees it). The cap applies to the cache's own part (4.5 GB): one prune, no WARN.
+Reset @('16.1GB', '12.56GB'); $global:Du = @('Shared:         8.055GB', 'Private:        4.505GB', 'Reclaimable:    12.56GB', 'Total:          12.56GB')
+$r = Invoke-MmBuildCacheTrim -KeepGB 10
+Check 'shared with images: capped on the own part, one prune, no WARN' ((Prunes).Count -eq 1 -and -not $r.Over -and $r.Own -eq 4.505e9 -and $r.Line -notlike 'WARN*')
+Check 'shared with images: the line names own and shared parts' ($r.Line -like '*16.1 GB -> 12.6 GB measured: 4.5 GB its own, 8.1 GB shared with kept images*')
+Check 'split parses buildx du' ((Get-MmBuildCacheSplit -DuLines @('Shared:  1.5GB', 'Private:  512MB')).Private -eq 512e6)
+
+# 7. the own part itself above the cap still runs the passes and warns
+Reset @('14GB'); $global:Du = @('Shared:  2GB', 'Private:  12GB')
+$r = Invoke-MmBuildCacheTrim -KeepGB 10
+Check 'own part above the cap: every pass, WARN' ($r.Over -and (Prunes).Count -eq 9 -and $r.Line -like 'WARN: still above the cap*')
 
 if ($bad) { Write-Output "FAILED: $bad check(s)"; exit 1 }
 Write-Output 'PASSED'

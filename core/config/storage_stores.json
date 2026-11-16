@@ -20,7 +20,7 @@
     {"id": "operations-log", "name": "Operations log", "volume": "orchestrator-state", "paths": ["orchestrator-observability.sqlite3"],
      "holds": "request timings, service events and health samples behind the System pages; while the dev perf capture is on (deploy/ops.conf PERF_CAPTURE_ENABLED, T-1661) also the browser's page and data-read timings (page_timing events, the same retention; their p50/p95 are computed in memory over at most 7 days, never stored)",
      "dates": {"kind": "sqlite", "file": "orchestrator-observability.sqlite3", "table": "operational_events", "column": "timestamp"},
-     "retention": {"config": "logging.yaml", "key": "retention.operations_events_days", "unit": "days",
+     "retention": {"config": "logging.yaml", "key": "retention.operations_events_days", "unit": "days", "day_basis": "utc",
                    "rule": "events older than {value} days are archived to compressed daily files, then removed"},
      "cleanup": {"file": "archive/prune.json", "expected_hours": 3,
                  "by": "the decisions service, every hour: each old day is written to the archive and checked, then removed here"}},
