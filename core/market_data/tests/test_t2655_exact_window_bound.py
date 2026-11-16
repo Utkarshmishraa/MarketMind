@@ -33,7 +33,8 @@ def _cache(max_exact_candles: int):
 
 
 def _get(days, fetch_for, token):
-    return asyncio.run(days.get(*_window(token), fetch_for(token), caller="replay-lab"))
+    # an interactive caller: since 16 Nov 2026 a batch caller's (replay-lab) exact windows are not held at all
+    return asyncio.run(days.get(*_window(token), fetch_for(token), caller="orchestrator-candles"))
 
 
 def test_after_close_windows_are_bounded_by_candles_not_entries():
