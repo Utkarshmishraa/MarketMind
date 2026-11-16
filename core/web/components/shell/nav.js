@@ -55,9 +55,9 @@ export const PAGE_TABS = Object.freeze({
   // T-3409 (owner 12 Nov 2026: "consolidate the System pages"): three System pages, not seven tabs
   // (components/system/system-tabs.jsx); the old tab addresses land on their new page and card, AI is its own page
   system: [
-    {href: '/system', label: 'Health', title: 'Can you trade, every service, data age, slow pages and tonight’s jobs'},
+    {href: '/system', label: 'Health', title: 'Can you trade, every service, data age, slow pages, tonight’s jobs, the stores and backups'},
     {href: '/system?view=kite', label: 'Kite and accounts', title: 'Kite login for each account, the key and secret, API use, broker accounts'},
-    {href: '/system?view=setup', label: 'Settings', title: 'The options lane’s strategies, every setting and switch, what each store holds and the backups'},
+    {href: '/system?view=setup', label: 'Settings', title: 'The options lane’s strategies and scenarios, every setting and switch'},
     {href: '/logs', label: 'Logs', title: 'Every service’s log lines in one place: incidents and errors first'},   // T-3414
     {href: '/development', label: 'Dev board', localOnly: true, title: 'Development board (this PC only)'},
   ],

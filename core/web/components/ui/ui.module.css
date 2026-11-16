@@ -99,7 +99,7 @@
 /* Section */
 .section { display: grid; gap: 8px; min-width: 0; margin-bottom: 12px; }
 .sectionHead { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-.sectionTitle.sectionTitle { margin: 0; font-size: var(--f12); font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); }
+.sectionTitle.sectionTitle { margin: 0; font-size: var(--f12); font-weight: 600; color: var(--muted); }   /* X11: sentence case */
 .sectionMeta { font-size: var(--f12); color: var(--muted); font-variant-numeric: tabular-nums; }
 
 /* Card */
@@ -132,7 +132,7 @@
 /* StatTile */
 .stat { display: grid; gap: 2px; min-width: 0; }
 .statHead { display: flex; align-items: center; gap: 6px; justify-content: space-between; }
-.statLabel { font-size: var(--f12); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.statLabel { font-size: var(--f12); font-weight: 600; color: var(--muted); }   /* X11 / S6: sentence case tile labels */
 .statValueRow { display: flex; align-items: baseline; gap: 4px; flex-wrap: wrap; }
 .statValue { font-family: var(--font-mono); font-size: var(--f16); font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
 .statValue[data-missing='true'] { color: var(--muted); }

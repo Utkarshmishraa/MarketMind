@@ -19,7 +19,7 @@ vi.mock('@/lib/shell-session', () => ({useShellSession: () => ({mode: 'CLOSED'})
 vi.mock('@/lib/api-client', () => ({KITE_LOGIN_PATH: '/api/kite/login'}));
 vi.mock('@/components/BanListPanel', () => ({default: () => <div data-testid="ban-list" />}));
 vi.mock('next/dynamic', () => ({default: () => function Later() { return null; }}));
-vi.mock('@/components/system/ChromeNotify', () => ({ChromeChip: () => null, ChromeNotifyBody: () => null}));
+vi.mock('@/components/system/ChromeNotify', () => ({ChromeNotifyBody: () => null}));
 vi.mock('@/components/system/ServiceRestart', () => ({RestartOpener: ({title}) => <button type="button">Restart {title}</button>}));
 vi.mock('@/components/ui', async (orig) => ({...(await orig()),
   useDrawer: () => ({open: () => {}}),

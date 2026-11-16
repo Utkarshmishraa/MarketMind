@@ -11,9 +11,9 @@ export const EMPTY_FORM = Object.freeze({nickname: '', broker: 'zerodha', mcpSer
 
 /** The card's help, one glance row each; the sentence opens in the drawer. */
 export const ACCOUNT_HELP = Object.freeze([
-  {key: 'connect', label: 'How accounts connect', value: 'Through MCP', title: 'Broker connections',
+  {key: 'connect', label: 'How accounts connect', value: 'Read-only link', title: 'Broker connections',
     sentence: 'Switch between Zerodha and Groww accounts through MCP. No credentials are stored here: only the account nickname and the MCP server name.'},
-  {key: 'funds', label: 'Mutual funds', value: 'In analysis', title: 'Mutual funds in portfolio analysis',
+  {key: 'funds', label: 'Mutual funds', value: 'Counted in holdings', title: 'Mutual funds in portfolio analysis',
     sentence: 'Portfolio analysis includes your mutual funds when a fund snapshot is in the Zerodha data folder or the funds are in your holdings snapshot. Zerodha and Groww fund snapshots are both read.'},
 ]);
 

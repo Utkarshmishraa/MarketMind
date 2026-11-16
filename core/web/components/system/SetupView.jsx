@@ -4,14 +4,13 @@
 //   KPI strip   Lane now · Alerts · Not alerted · NIFTY regime · Backups · Docker data disk (./setup-model.js)
 //   cards       act now first: the options lane (Lane now, Collector and coverage, Data freshness, NIFTY regime,
 //               Scenarios, Experimental and approved, Capacity, Research results), Every setting (the AI's are on the
-//               AI page), Stores to check, one card per kind of store, Backups and disks.
-// Old addresses (?view=strategies, settings, storage) land here on their card (#strategy-now, #settings, #storage-act).
+//               AI page). UI refinement ST5 (review of 16 Nov 2026): the stores and backups are System › Health's.
+// Old addresses (?view=strategies, settings) land here on their card (#strategy-now, #settings).
 // Writes only what the owner presses on Every setting (a limit or a live switch). Places, modifies or cancels no order.
 import {PageLayout} from '@/components/ui';
 import {useCardAnchor} from '@/components/ui/card-anchor';
 import {byUrgency} from '@/lib/urgency';
 import {useSettingsCard} from './SettingsCards';
-import {useStorageCards} from './StorageCards';
 import {useStrategiesCards} from './StrategiesCards';
 import {setupKpis} from './setup-model';
 import styles from './SystemScreens.module.css';
@@ -19,9 +18,8 @@ import styles from './SystemScreens.module.css';
 export default function SetupView() {
   const lane = useStrategiesCards();
   const settings = useSettingsCard('rest');
-  const storage = useStorageCards();
-  const kpis = setupKpis(lane.kpis, storage.kpis);
-  const cards = byUrgency([...lane.cards, settings, ...storage.cards], c => c.urgency);
+  const kpis = setupKpis(lane.kpis);
+  const cards = byUrgency([...lane.cards, settings], c => c.urgency);
   useCardAnchor(cards.length);   // tries again as more cards arrive, until the named one is drawn
   return <main className={styles.screen} data-page="system-setup" data-system-view="setup">
     <h1 className="ui-sr">System · Settings</h1>

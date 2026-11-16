@@ -198,11 +198,9 @@ export function pastCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
   const rate = num(errors.error_rate), pass = num(rec(rec(ai?.usefulness).validation).pass_rate);
   const p50 = secs(latency.p50_seconds), p95 = secs(latency.p95_seconds);
   const rows: Row[] = [
-    {label: 'Calls, 24 h', value: fmtCount(errors.requests) ?? '—'},
-    {label: 'Errors, 24 h', value: num(errors.errors) === null ? '—' : `${fmtCount(errors.errors)}${rate === null ? '' : ` · ${(rate * 100).toFixed(1)} %`}`,
-      sentence: 'Errors in the last 24 h. Answers withheld for their wording are counted in it: the AI service does not split the 24 h figure.'},
-    {label: 'Answer time, 24 h', value: (num(latency.p50_seconds) ?? 0) < 0.05 ? 'No answers' : `${p50} s · slowest ${p95 ?? '—'} s`,
-      sentence: `Typical answer ${p50 ?? '—'} s, the slowest 1 in 20 ${p95 ?? '—'} s, over the last 24 h.`},
+    // UI refinement A4: errors and answer time, 24 h, are the KPI strip's tiles; this card keeps what the strip does not say
+    {label: 'Calls, 24 h', value: fmtCount(errors.requests) ?? '—',
+      sentence: `Errors in the last 24 h: ${fmtCount(errors.errors) ?? '—'}${rate === null ? '' : ` (${(rate * 100).toFixed(1)} %)`}; typical answer ${p50 ?? '—'} s, the slowest 1 in 20 ${p95 ?? '—'} s.`},
     {label: `Calls, ${days} days`, value: fmtCount(calls) ?? '0'},
     ...(withheld === null
       ? [{label: `No answer, ${days} days`, value: fmtCount(failed) ?? '0',
@@ -251,15 +249,24 @@ export function pullbackCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
   return {id: 'pullback', title: 'Pullback read record', rows, footer: 'Verdict by numbers; AI explains'};
 }
 
+/** UI refinement A3: the model's one status in words. */
+export function modelStatus(state: string | null, loaded: string[]): string {
+  const s = String(state || '').toUpperCase();
+  if (loaded.length) return `Loaded · ${modelName(loaded[0], '')}`;
+  if (s === 'READY' || s === 'IDLE') return 'Ready · loads on first question';
+  return (state && RUNTIME_WORD[state]) || state || 'Not reported';
+}
+
 /** T-3578: what is true now: the runtime on or off, the model loaded, each GPU, and when this was last checked. */
 function nowCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
   const runtime = rec(ai?.runtime), state = str(runtime.state);
   const gpus = list(runtime.gpus).map(rec);
   return {id: 'model', title: 'Now: model and GPU', rows: [
-    {label: 'Runtime', value: (state && RUNTIME_WORD[state]) || state || 'Unknown'},
-    {label: 'Loaded', value: list(runtime.loaded).map(String).join(', ') || 'none'},
-    ...gpus.flatMap((g, i) => [{label: `${gpuName(g.name) || `GPU ${i}`} free`, value: `${fmtBytes(g.vram_free) ?? '—'}${fmtBytes(g.vram_total) ? ` of ${fmtBytes(g.vram_total)}` : ''}`},
-      {label: `${gpuName(g.name) || `GPU ${i}`} busy`, value: num(g.utilization_percent) === null ? '—' : `${g.utilization_percent} %`}]),
+    // UI refinement A3: ONE status for the model ("Ready · loads on the first question"), not Ready / no model / idle
+    {label: 'Model', value: modelStatus(state, list(runtime.loaded).map(String)),
+      sentence: `Runtime ${(state && RUNTIME_WORD[state]) || state || 'not reported'}; loaded: ${list(runtime.loaded).map(String).map((m) => modelName(m, '')).join(', ') || 'none'}.`},
+    ...gpus.map((g, i) => ({label: `${gpuName(g.name) || `GPU ${i}`} busy`, value: num(g.utilization_percent) === null ? '—' : `${g.utilization_percent} %`,
+      sentence: `Free memory ${fmtBytes(g.vram_free) ?? '—'}${fmtBytes(g.vram_total) ? ` of ${fmtBytes(g.vram_total)}` : ''}.`})),
     {label: 'Last check', value: when(ai?.fetched_at) || '—'},
   ]};
 }
@@ -290,12 +297,12 @@ export function sourcesCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
   const latest = list(r.latest).map(rec);
   const rows: Row[] = [{label: `Idea answers, ${num(r.window_days) ?? 7} days`, value: `${fmtCount(r.answers) ?? 0} · ${fmtCount(r.with_sources) ?? 0} with sources`,
     sentence: `Idea answers in ${num(r.window_days) ?? 7} days: ${fmtCount(r.answers) ?? 0}, of which ${fmtCount(r.with_sources) ?? 0} used the library.`}];
+  // UI refinement A8: one row per answer (its question, when it answered, how many sources); its sources in its sentence
   for (const a of latest) {
-    for (const s of list(a.sources).map(rec)) {
-      const title = str(s.title) || 'Untitled document';
-      rows.push({label: title, value: istDate(s.published_at) || 'No date',
-        sentence: `${title}: ${istDate(s.published_at) || 'date not recorded'} · ${sourceTypeLabel(s.source_type)} · answer ${when(a.at) || '—'}`});
-    }
+    const sources = list(a.sources).map(rec);
+    const question = str(a.question) || str(a.title) || `Answer ${when(a.at) || ''}`.trim();
+    rows.push({label: question, value: `${sources.length} source${sources.length === 1 ? '' : 's'}`,
+      sentence: `${question} (${when(a.at) || 'time not recorded'}): ${sources.map((s) => `${str(s.title) || 'Untitled document'}, ${istDate(s.published_at) || 'no date'} (${sourceTypeLabel(s.source_type)})`).join('; ') || 'no source'}.`});
   }
   return {id: 'sources', title: 'Answers and their sources', rows,
     footer: latest.length ? 'Newest answers and what they read' : 'No answer used the library yet'};
