@@ -47,9 +47,6 @@
   "components/backtesting/DayReview.module.css": {
    "gridRule": 1
   },
-  "components/backtesting/FamiliesTab.jsx": {
-   "table": 1
-  },
   "components/backtesting/FamilyDetail.jsx": {
    "table": 2
   },
@@ -65,9 +62,6 @@
   "components/backtesting/ResearchFamilies.jsx": {
    "table": 1
   },
-  "components/backtesting/ResearchRulesCard.jsx": {
-   "table": 1
-  },
   "components/backtesting/SetupTest.jsx": {
    "inlineStyle": 2
   },
@@ -78,8 +72,7 @@
    "fontPx": 1
   },
   "components/chart/ChartCards.jsx": {
-   "inlineStyle": 1,
-   "table": 1
+   "inlineStyle": 1
   },
   "components/chart/ChartToolbar.jsx": {
    "inlineStyle": 1
@@ -105,9 +98,6 @@
   },
   "components/dashboard/IndexSpark.jsx": {
    "inlineStyle": 2
-  },
-  "components/dashboard/PickRow.jsx": {
-   "ownPiece": 1
   },
   "components/dashboard/TomorrowWatchlist.module.css": {
    "gridRule": 1
@@ -143,8 +133,8 @@
    "inlineStyle": 1
   },
   "components/market-insight/MarketInsight.module.css": {
-   "fontPx": 18,
-   "gridRule": 7
+   "fontPx": 17,
+   "gridRule": 5
   },
   "components/market-insight/OiAnalyticsTab.jsx": {
    "inlineStyle": 11
@@ -172,11 +162,7 @@
    "inlineStyle": 2
   },
   "components/market-insight/parts.jsx": {
-   "inlineStyle": 1,
-   "ownPiece": 2
-  },
-  "components/market-insight/ui.jsx": {
-   "ownPiece": 1
+   "inlineStyle": 1
   },
   "components/paper-ledger/PaperLedger.jsx": {
    "inlineStyle": 2
@@ -187,31 +173,14 @@
   "components/paper-ledger/PaperToday.module.css": {
    "gridRule": 1
   },
-  "components/paper-ledger/Scorecard.jsx": {
-   "table": 1
-  },
-  "components/portfolio/PortfolioPage.jsx": {
-   "inlineStyle": 5,
-   "table": 1
-  },
   "components/portfolio/QuoteAge.tsx": {
    "inlineStyle": 2
   },
   "components/portfolio/holding-review.jsx": {
-   "inlineStyle": 1,
-   "table": 1
-  },
-  "components/portfolio/holdings-cards.jsx": {
-   "table": 1
-  },
-  "components/portfolio/holdings-template.jsx": {
-   "ownPiece": 1
+   "inlineStyle": 1
   },
   "components/portfolio/mutual-funds.jsx": {
    "table": 1
-  },
-  "components/portfolio/portfolio.module.css": {
-   "gridRule": 2
   },
   "components/settings/KiteSection.jsx": {
    "table": 1
@@ -251,20 +220,14 @@
    "table": 2
   },
   "components/trades/OpenFacts.jsx": {
-   "inlineStyle": 2,
-   "ownPiece": 1
+   "inlineStyle": 2
   },
   "components/trades/Performance.jsx": {
    "inlineStyle": 2,
-   "table": 1,
-   "ownPiece": 1
-  },
-  "components/trades/PortfolioRisk.jsx": {
    "table": 1
   },
   "components/trades/TradeFile.jsx": {
-   "table": 1,
-   "ownPiece": 1
+   "table": 1
   },
   "components/trades/Trades.module.css": {
    "fontPx": 2,
@@ -290,7 +253,7 @@
    "gridRule": 1
   },
   "components/trades/strategies/StrategyCard.jsx": {
-   "table": 2
+   "table": 1
   }
  }
 }
