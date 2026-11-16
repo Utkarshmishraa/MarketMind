@@ -41,7 +41,7 @@ function Get-MmDockerFootprint {
     if ($null -eq $MemInfo -and $Image) { $MemInfo = @(& docker run --rm --network none $Image cat /proc/meminfo 2>$null) }
     $mem = @{}
     foreach ($line in @($MemInfo)) { if ("$line" -match '^(MemTotal|MemAvailable):\s+(\d+) kB') { $mem[$Matches[1]] = [math]::Round([double]$Matches[2] / 1MB, 2) } }
-    if ($null -eq $VhdxBytes) { $v = Get-MmDockerVhdx; if ($v) { $VhdxBytes = $v.Length } }
+    if ($null -eq $VhdxBytes) { $v = Get-MmDockerVhdx; if ($v) { $VhdxBytes = Get-MmFileBytesOnDisk $v.FullName } }   # T-3086: bytes on D:
     $held = 0.0
     foreach ($t in 'Images', 'Containers', 'Local Volumes', 'Build Cache') { if ($df[$t] -and $null -ne $df[$t].size) { $held += $df[$t].size } }
     # T-2987: the build cache's Shared part is kept images' layers, already counted under Images; counted twice it
@@ -65,6 +65,18 @@ function Get-MmDockerFootprint {
     return $out
 }
 
+function Get-MmFileBytesOnDisk([string]$Path) {
+    # T-3086 (16 Nov: ext4.vhdx Length 59.8 GB, 39.6 GB on D:): a sparse file's Length is its logical size; what it
+    # takes on the drive is GetCompressedFileSizeW (allocated clusters; equals Length for an ordinary file). Read-only.
+    if (-not ('MarketMind.FileAlloc' -as [type])) {
+        Add-Type -Namespace MarketMind -Name FileAlloc -MemberDefinition '[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern uint GetCompressedFileSizeW(string name, out uint high);'
+    }
+    $high = [uint32]0
+    $low = [MarketMind.FileAlloc]::GetCompressedFileSizeW($Path, [ref]$high)
+    if ($low -eq [uint32]::MaxValue -and [Runtime.InteropServices.Marshal]::GetLastWin32Error() -ne 0) { return (Get-Item -LiteralPath $Path -Force).Length }
+    return ([uint64]$high -shl 32) + [uint64]$low
+}
+
 function Get-MmWslVhdx([string]$Distro = 'Ubuntu-22.04') {
     # T-3340: the distro's disk file: <BasePath>\ext4.vhdx from its Lxss registry entry (read-only), else Compact-Disks' path
     $base = $null
@@ -83,8 +95,12 @@ function Get-MmWslDiskFootprint {
     # T-3340: the WSL Ubuntu disk file (ext4.vhdx) against the data df counts inside it, recorded beside Docker's
     # (cleanup.jsonl key "wsl"). Like Docker's file it never shrinks by itself; the gap comes back only with the weekly
     # compact (Compact-Disks.ps1). Read-only: the file size and one df. -VhdxBytes / -UsedBytes are for the tests.
-    param($VhdxBytes = $null, $UsedBytes = $null, [string]$Distro = 'Ubuntu-22.04')
-    if ($null -eq $VhdxBytes) { $v = Get-MmWslVhdx $Distro; if ($v) { $VhdxBytes = $v.Length } }
+    param($VhdxBytes = $null, $UsedBytes = $null, [string]$Distro = 'Ubuntu-22.04', $Sparse = $null)
+    # T-3086: the bytes the file takes on D: (Ubuntu's disk is sparse since 6 Nov: Length overstated it by 20 GB)
+    if ($null -eq $VhdxBytes) {
+        $v = Get-MmWslVhdx $Distro
+        if ($v) { $VhdxBytes = Get-MmFileBytesOnDisk $v.FullName; $Sparse = [bool]($v.Attributes -band [IO.FileAttributes]::SparseFile) }
+    }
     if ($null -eq $UsedBytes -and $null -ne $VhdxBytes) {
         $lines = @(& wsl.exe -d $Distro -u root -- df -B1 --output=used / 2>$null)
         $num = $lines | Where-Object { "$_".Trim() -match '^\d+$' } | Select-Object -Last 1
@@ -93,9 +109,11 @@ function Get-MmWslDiskFootprint {
     $vhdx = if ($null -ne $VhdxBytes) { [math]::Round([double]$VhdxBytes / 1e9, 2) } else { $null }
     $held = if ($null -ne $UsedBytes) { [math]::Round([double]$UsedBytes / 1e9, 2) } else { $null }
     $slack = if ($null -ne $vhdx -and $null -ne $held) { [math]::Round([math]::Max([double]0, $vhdx - $held), 2) } else { $null }
-    $out = [ordered]@{ vhdx_gb = $vhdx; held_gb = $held; vhdx_slack_gb = $slack }
+    $out = [ordered]@{ vhdx_gb = $vhdx; held_gb = $held; vhdx_slack_gb = $slack; sparse = $Sparse }
+    # a sparse disk is skipped by the compact (diskpart cannot attach it, T-3648): its freed blocks go back after fstrim
+    $gives = if ($Sparse) { 'a sparse disk gives back after fstrim' } else { 'the weekly compact gives back' }
     $out['line'] = if ($null -eq $vhdx) { "WSL: no $Distro disk file found" }
-        elseif ($null -eq $held) { "WSL: disk file $vhdx GB; data not measured (distro did not answer)" }
-        else { "WSL: disk file $vhdx GB for $held GB of data ($slack GB the weekly compact gives back)" }
+        elseif ($null -eq $held) { "WSL: disk file $vhdx GB on D:; data not measured (distro did not answer)" }
+        else { "WSL: disk file $vhdx GB on D: for $held GB of data ($slack GB $gives)" }
     return $out
 }

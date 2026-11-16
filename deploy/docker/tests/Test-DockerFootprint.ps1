@@ -30,7 +30,20 @@ Check ($null -eq $g.vm_mem_total_gb -and $g.line -notmatch 'VM memory') "no memi
 # T-3340: the WSL Ubuntu disk file against the data df counts inside it (6 Nov: 72 GB file for 16 GB)
 $w = Get-MmWslDiskFootprint -VhdxBytes 72.04e9 -UsedBytes 16.31e9
 Check ($w.vhdx_gb -eq 72.04 -and $w.held_gb -eq 16.31 -and $w.vhdx_slack_gb -eq 55.73) "wsl: $($w | ConvertTo-Json -Compress)"
-Check ($w.line -eq 'WSL: disk file 72.04 GB for 16.31 GB of data (55.73 GB the weekly compact gives back)') "wsl line: $($w.line)"
+Check ($w.line -eq 'WSL: disk file 72.04 GB on D: for 16.31 GB of data (55.73 GB the weekly compact gives back)') "wsl line: $($w.line)"
+$sp = Get-MmWslDiskFootprint -VhdxBytes 39.63e9 -UsedBytes 27.47e9 -Sparse $true
+Check ($sp.sparse -and $sp.line -like '*12.16 GB a sparse disk gives back after fstrim)') "wsl sparse line: $($sp.line)"
+
+# T-3086: a sparse file counts the bytes it takes on the drive, not its logical Length (16 Nov: ext4.vhdx 59.8 vs 39.6 GB)
+$tmp = Join-Path ([IO.Path]::GetTempPath()) ("mm-sparse-" + [guid]::NewGuid().ToString('N') + '.bin')
+try {
+    New-Item -ItemType File -Path $tmp | Out-Null
+    & fsutil sparse setflag $tmp | Out-Null
+    $fs = [IO.File]::Open($tmp, 'Open', 'ReadWrite'); $fs.SetLength(64MB); $fs.Close()
+    Check ((Get-Item -LiteralPath $tmp).Length -eq 64MB -and (Get-MmFileBytesOnDisk $tmp) -lt 1MB) "sparse on-disk bytes: $(Get-MmFileBytesOnDisk $tmp)"
+    $plain = "$tmp.plain"; [IO.File]::WriteAllBytes($plain, (New-Object byte[] 8192))
+    Check ((Get-MmFileBytesOnDisk $plain) -eq 8192) "ordinary file on-disk bytes = Length: $(Get-MmFileBytesOnDisk $plain)"
+} finally { Remove-Item -LiteralPath $tmp, "$tmp.plain" -Force -ErrorAction SilentlyContinue }
 $u = Get-MmWslDiskFootprint -VhdxBytes 10e9 -UsedBytes 12e9
 Check ($u.vhdx_slack_gb -eq 0) "wsl: a file smaller than its data never shows negative slack: $($u.vhdx_slack_gb)"
 $n = Get-MmWslDiskFootprint -VhdxBytes 10e9 -UsedBytes $null -Distro 'MarketMind-No-Such-Distro'
