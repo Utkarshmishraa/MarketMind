@@ -524,6 +524,78 @@ def changes_row(change: dict) -> dict:
             "why": plain(change.get("text"), WHY_MAX * 3) or None, "at": None, "kind": "pick"}
 
 
+EXPERIMENTAL_GROUP = {"strategies": "strategy", "index_options": "index_option", "stock_options": "stock_option"}
+
+
+def experimental_row(idea: dict) -> dict:
+    """Owner 16 Nov 2026: one experimental idea (a hedge for a holding, an option sell; ideas/experimental_ideas.py):
+    Watch, never Act now (not takeable: EXPERIMENTAL, not certified), labelled so, with its kind fields, facts, legs and
+    paper record. Never an order."""
+    paper = idea.get("paper_state") if isinstance(idea.get("paper_state"), dict) else None
+    marks = (paper or {}).get("marks") or []
+    last = marks[-1] if marks else {}
+    paper_line = None
+    if paper:
+        closed = paper.get("closed") or {}
+        pnl = closed.get("pnl") if closed else last.get("pnl")
+        paper_line = (f"Paper: {('closed ' + str(closed.get('reason')).lower().replace('_', ' ')) if closed else 'open'}"
+                      + (f", {pnl:+,.0f} rupees" if isinstance(pnl, (int, float)) else ""))
+    takeable = idea.get("takeable") is True
+    chips = [{"text": "Experimental", "tone": "info"}, {"text": "Not certified", "tone": "mute"},
+             {"text": "Paper-tracked", "tone": "info"}] + ([] if takeable else [{"text": "Not takeable", "tone": "mute"}])
+    lines = [plain(x, LINE_MAX) for x in [*(idea.get("lines") or []), paper_line] if isinstance(x, str)]
+    return {"key": f"exp:{idea.get('producer')}:{idea.get('key')}", "band": WATCH,
+            "group": EXPERIMENTAL_GROUP.get(str(idea.get("idea_kind")), "other"),
+            "label": plain(idea.get("label")) or "Experimental idea", "status": plain(idea.get("status")) or "Experimental",
+            "numbers": [{"name": plain(n.get("name")), "value": plain(str(n.get("value")))}
+                        for n in idea.get("numbers") or [] if isinstance(n, dict) and n.get("value")],
+            # kind strategy: the page titles its case "What could go wrong" (the risks), as a Strategy idea's
+            "why": plain(idea.get("quote_basis"), WHY_MAX) or None, "at": idea.get("at"), "kind": "strategy",
+            "experimental": True,
+            "lines": [x for x in lines if x], "chips": chips, "takeable": takeable,
+            "maturity": idea.get("maturity"), "certified": idea.get("certified") is True, "family": idea.get("family"),
+            "case": {"why": [plain(x, LINE_MAX) for x in idea.get("risks") or [] if isinstance(x, str)], "levels": [],
+                     "chart": {"symbol": idea.get("underlying")} if idea.get("underlying") else None},
+            "facts": [{"name": plain(f.get("name")), "value": plain(str(f.get("value")))} for f in idea.get("facts") or []
+                      if isinstance(f, dict) and f.get("value") not in (None, "")],
+            "legs": [plain(x) for x in idea.get("legs") or [] if isinstance(x, str)],
+            "idea_kind": idea.get("idea_kind"), "side": idea.get("side"), "underlying": idea.get("underlying"),
+            "underlying_kind": idea.get("underlying_kind")}
+
+
+def review_row(review: dict) -> dict:
+    """Owner 16 Nov 2026: the holding recovery review of one holding (ideas/holding_review.py, after the close) under
+    Stocks, in plain words: the action word, the stop, the first target, the horizon and the odds. Research, not advice."""
+    short = review.get("short") if isinstance(review.get("short"), dict) else {}
+    symbol = str(review.get("symbol") or "")
+    ok = review.get("state") == "OK"
+    return {"key": f"review:{review.get('account') or ''}:{symbol}", "band": INFO, "group": "stock",
+            "label": plain(f"Your holding · {symbol}"),
+            "status": plain(review.get("action_text")) if ok else "Not reviewed",
+            "numbers": _numbers(("Stop", plain(short.get("stop")) or None), ("Target", plain(short.get("target")) or None),
+                                ("Odds", plain(short.get("odds")) or None)),
+            "why": plain("Research, not advice: " + "; ".join(str(r) for r in review.get("reasons") or []), WHY_MAX * 3)
+            or None, "at": None, "kind": "review",
+            "lines": [plain(x, LINE_MAX) for x in (short.get("horizon") and f"Horizon: {short['horizon']}",
+                                                   review.get("session") and f"Reviewed after the close of {review['session']}")
+                      if x],
+            "chips": [{"text": "Holding review", "tone": "info"}],
+            "idea_kind": desk_view_kinds.STOCKS, "side": None, "underlying": symbol or None,
+            "underlying_kind": "stock" if symbol else None}
+
+
+def _experimental(watch: dict | None) -> list[dict]:
+    if watch is None:
+        raise LookupError("the experimental ideas were not read")
+    exp = watch.get("experimental")
+    if not isinstance(exp, dict):
+        return []
+    if exp.get("error"):
+        raise LookupError(str(exp["error"]))
+    return ([experimental_row(i) for i in exp.get("ideas") or [] if isinstance(i, dict)]
+            + [review_row(r) for r in exp.get("reviews") or [] if isinstance(r, dict)])
+
+
 def _part(build, *args) -> tuple[list[dict], dict]:
     """Build one part; a failure is that part's "could not be read" with its reason, never an empty list."""
     try:
@@ -592,17 +664,19 @@ def build(result: dict | None, meta: dict | None = None, error: str | None = Non
     ``priority``: the night's paper priority list ({family: entry}, ideas/ideas/priority_list.py; owner 12 Nov 2026)."""
     from ideas import desk_view_kpis
     watching, p_watch = _part(_watch, watch)
+    experimental, p_exp = _part(_experimental, watch)   # owner 16 Nov 2026: hedges, option sells, holding reviews
     scanner = scanner_line(watch.get("scanner")) if isinstance(watch, dict) else None
     if result is None:
         reason = plain(error or "the ideas service did not answer", WHY_MAX)
         parts = {name: {"state": "error", "reason": reason} for name in ("ideas", "alerts")}
-        return _body(rank(watching), {**parts, "watch": p_watch}, meta, [], scanner)
+        return _body(rank([*watching, *experimental]), {**parts, "watch": p_watch, "experimental": p_exp}, meta, [],
+                     scanner)
     ideas, p_ideas = _part(_ideas, result, priority)
     listed = {r["idea_id"] for r in ideas if r.get("idea_id")}
     alerts, p_alerts = _part(_alerts, result, listed)
-    rows = rank([*ideas, *alerts, *watching])
-    return _body(rows, {"ideas": p_ideas, "alerts": p_alerts, "watch": p_watch}, meta, desk_view_kpis.kpis(result, rows),
-                 scanner)
+    rows = rank([*ideas, *alerts, *watching, *experimental])
+    return _body(rows, {"ideas": p_ideas, "alerts": p_alerts, "watch": p_watch, "experimental": p_exp}, meta,
+                 desk_view_kpis.kpis(result, rows), scanner)
 
 
 def _body(rows: list[dict], parts: dict, meta: dict | None, kpis: list[dict], scanner: dict | None = None) -> dict:

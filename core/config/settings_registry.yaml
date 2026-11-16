@@ -10730,6 +10730,56 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'House choices; no exchange source sets them.'
+- id: rules.experimental_ideas_common
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/experimental_ideas.yaml
+    path: common
+  label: Experimental ideas (hedges, option sells) status
+  meaning: 'Owner 16 Nov 2026. The status of the two NEW idea families on Ideas (hedges for holdings, single-leg option sells): maturity (EXPERIMENTAL until the owner sets APPROVED) and certified (true only from a passing certification report); an idea is takeable only when both are set, so today none is. check_seconds: how often the slow worker looks for a due run; paper: every produced idea is paper-tracked from its real quotes to its exit.'
+  unit: block
+  range: see keys
+  risk_class: SAFETY_LIMIT
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'core/ideas/experimental_ideas.py takeable(); core/ideas/tests/test_experimental_ideas.py'
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: rules.experimental_hedges
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/experimental_ideas.yaml
+    path: hedges
+  label: Hedges for your holdings (experimental)
+  meaning: 'Owner 16 Nov 2026. For each holding with listed options (the trades service''s holdings read; a holding already protected by a long put is skipped): a protective put near put_below_pct % under the price, a covered call near the middle of call_above_pct above it and a collar, on the nearest monthly expiry at least min_days_to_expiry days away, sized to the holding against the lot size; runs at the session anchors runs_at. For the book: an index put and put spread on index.underlying sized by the beta-weighted value (beta over index.beta_sessions stored day sessions; none when more than index.max_unknown_share of the value has no beta), the put index.put_below_pct under the index and the sold put index.spread_width_pct further down. EXPERIMENTAL, not certified, never takeable.'
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Read by core/ideas/hedge_ideas.py and core/ideas/experimental_ideas.py; Ideas rows labelled Experimental / Not certified only: nothing is gated, sized or ordered.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'House choices fixed before any result was read; no exchange source sets them. Monthly expiries, lot sizes and settlement come from their owners (rules.fo_expiry_days, rules.fo_physical_settlement, the Kite instrument master).'
+- id: rules.experimental_option_sells
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/experimental_ideas.yaml
+    path: sells
+  label: Option sell ideas (experimental)
+  meaning: 'Owner 16 Nov 2026. Single-leg option sells on the index roots (option_lane.index_roots) and on liquid F&O stocks of today''s watch list (at most max_stocks), from first_run to last_run every every_minutes in session: only on the side away from the trend (range-bound: either side), a strike whose modelled |delta| is in delta_band on the nearest expiry at least min_days_to_expiry days away, and only when the implied volatility over the hold is at least min_iv_premium above the forecast realised one (HAR-RV with forecast_min_obs rows, else EWMA ewma_lambda, over history_sessions stored day bars); no sell over a scheduled event when skip_event_in_hold. Exits: buy back at exits.profit_target_share of the credit, at exits.stop_multiple x the credit, or exits.exit_sessions_before_expiry sessions before expiry (never the expiry session''s last exits.expiry_last_hour_minutes unless exits.hold_into_expiry_last_hour). The defined-risk spread buys the option spread_wing_strikes listed strikes further out. EXPERIMENTAL, not certified, never takeable.'
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Read by core/ideas/option_sells.py and core/ideas/experimental_ideas.py; Ideas rows labelled Experimental / Not certified only: nothing is gated, sized or ordered.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'House choices fixed before any result was read; no exchange source sets them. ewma_lambda 0.94 is the RiskMetrics daily value (J.P. Morgan / Reuters, RiskMetrics Technical Document, 4th ed. 1996), used here as a house choice, not fitted to Indian data.'
 - id: ops.fundamentals_refresh
   group: data
   source:
@@ -10803,6 +10853,9 @@ settings:
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 ignored:
 - file: core/config/strategy_ideas.yaml
+  pattern: schema_version
+  reason: The file's format number; not a setting.
+- file: core/config/experimental_ideas.yaml
   pattern: schema_version
   reason: The file's format number; not a setting.
 - file: core/config/multileg_research.yaml

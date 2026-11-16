@@ -216,6 +216,12 @@ def create_app(
                 recorder.attach(getattr(idea_store, "change_bus", None), asyncio.get_running_loop())
                 await recorder.run()
             sv.spawn("card_verdicts", card_verdicts, required=False, max_silence=600)
+            # owner 16 Nov 2026: experimental hedges for holdings and option sell ideas, on their own slow cadence, off
+            # the alert path (a failure is this loop's state, never an alert's wait)
+            from ideas.experimental_ideas import ExperimentalIdeas
+            experimental = ExperimentalIdeas(ideas_service)
+            sv.spawn("experimental_ideas", lambda: experimental.worker(sleep=lambda s: sv.nap("experimental_ideas", s)),
+                     required=False, max_silence=900)
             # T-953: observed-signal bar outcomes are stored here after the time exit (for the strategy register).
             sv.spawn("observed_outcomes", lambda: app.state.observed_signals.worker(
                 sleep=lambda s: sv.nap("observed_outcomes", s),

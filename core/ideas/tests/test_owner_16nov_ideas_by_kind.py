@@ -133,10 +133,14 @@ def test_the_kind_switcher_says_what_each_kind_watches_and_what_is_not_produced(
     assert list(cat) == ["index_options", "stock_options", "stocks", "strategies"]
     assert cat["index_options"]["covers"] == [str(r) for r in load_params()["option_lane"]["index_roots"]]
     sides = {k: {s["id"]: s for s in c["sides"]} for k, c in cat.items()}
-    assert sides["index_options"]["sell"]["produced"] is False and sides["index_options"]["sell"]["line"] == kinds.NOT_YET
-    assert sides["stock_options"]["sell"]["line"] == kinds.NOT_YET
-    assert sides["strategies"]["hedge"]["produced"] is False and sides["strategies"]["hedge"]["line"] == kinds.NOT_YET
+    # owner 16 Nov 2026 ("make it work now"): option sells and hedges are produced, as experimental families
+    assert sides["index_options"]["sell"]["produced"] is True
+    assert sides["index_options"]["sell"]["line"] == kinds.EXPERIMENTAL_LINE
+    assert sides["stock_options"]["sell"]["line"] == kinds.EXPERIMENTAL_LINE
+    assert sides["strategies"]["hedge"]["produced"] is True and sides["strategies"]["hedge"]["line"] == kinds.EXPERIMENTAL_LINE
     assert sides["stocks"]["buy"]["produced"] is True and sides["stocks"]["sell"]["produced"] is False
+    off = {k["id"]: {s["id"]: s for s in k["sides"]} for k in kinds.catalogue(experimental_cfg={})}
+    assert off["index_options"]["sell"]["line"] == kinds.NOT_YET and off["strategies"]["hedge"]["line"] == kinds.NOT_YET
 
 
 def test_no_internal_code_in_the_new_words():
