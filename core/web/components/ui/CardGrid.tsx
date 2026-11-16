@@ -11,7 +11,7 @@
 // "more" shows a card's extra detail in place; the title opens the drawer. Presentation only.
 import {useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
 import {LAYOUT} from '@/lib/ui-layout.js';
-import {fitCols, flowPlaces, gridCols, keepFlow, pageColsCap, placeCards} from '@/lib/ui-core/breakpoint.js';
+import {fitCols, flowPlaces, gridCols, gridColsFor, keepFlow, levelColumns, placeCards} from '@/lib/ui-core/breakpoint.js';
 import {ageChip} from '@/lib/ui-core/age.js';
 import {applyOrder, foldSummary, moveBy, moveTo} from '@/lib/ui-core/viewer-prefs.js';
 import {useDrawer} from './Drawer';
@@ -56,6 +56,12 @@ export interface GridCard {
    *  Owner 10 Nov 2026 (too many "?"): no "?" on the card; the line is in the page's "About this page" card guide
    *  (lib/ui-core/page-help.js) and at the top of the card's drawer. Never on the face (T-2532). */
   help?: string;
+  /** UI refinement X3: an unbounded list (log lines, news, a long table) scrolls inside the card at
+   *  layout.json grid.bodyMaxVh; every other card grows with its content */
+  scroll?: boolean;
+  /** UI refinement X20: the card has nothing to show yet; the grid gathers it into one "Nothing yet" line after the
+   *  cards (its title names it) instead of a grid slot */
+  empty?: boolean;
 }
 
 /** T-2642 Part 8: the card's one plain provenance line (on the card and in its drawer). */
@@ -121,7 +127,10 @@ function useMasonry(gridRef: React.RefObject<HTMLDivElement | null>, cols: numbe
     const grid = gridRef.current;
     if (!grid) return undefined;
     const cards = () => Array.from(grid.querySelectorAll<HTMLElement>(':scope > [data-card]'));
-    const heightsOf = (els: HTMLElement[]) => els.map((el) => Math.ceil(el.getBoundingClientRect().height));
+    // UI refinement X1: a card's own height (its head, body and foot), never the stretch levelColumns gave it
+    const heightsOf = (els: HTMLElement[]) => els.map((el) => (el.style.minHeight
+      ? Math.ceil(Array.from(el.children).reduce((s, k) => s + k.getBoundingClientRect().height, 0) + (el.offsetHeight - el.clientHeight))
+      : Math.ceil(el.getBoundingClientRect().height)));
     if (!cols) {
       const cs = getComputedStyle(grid);
       const els = cards();
@@ -142,14 +151,21 @@ function useMasonry(gridRef: React.RefObject<HTMLDivElement | null>, cols: numbe
       let kept: Flow['places'] | null = keepFlow(flow.current, cols, els.map((el) => el.dataset.card || ''), heights, gap);
       if (kept && kept.some((p: Flow['places'][number], i: number) => p.w !== planned[i].w)) kept = null;
       if (!kept) flow.current = null;   // a new column count or card set: the one flow from now on
-      const places = kept || planned;
+      // UI refinement X1: the columns levelled and every column's last card stretched to the common end (no hole above
+      // a full row); a kept CSS flow keeps every card in its column (fill only)
+      const places = levelColumns(kept || planned, heights, cols, gap, {move: !kept}).places;
       els.forEach((el, i) => {
         const p = places[i];
+        const fill = Math.max(0, Math.round(p.fill || 0));
         const column = `${p.col + 1} / span ${p.w}`;
-        const row = `${Math.round(p.top) + 1} / span ${Math.max(1, Math.ceil(heights[i] + gap))}`;
+        const row = `${Math.round(p.top) + 1} / span ${Math.max(1, Math.ceil(heights[i] + gap) + fill)}`;
+        const minHeight = fill ? `${heights[i] + fill}px` : '';
         if (el.style.gridColumn !== column) el.style.gridColumn = column;
         if (el.style.gridRow !== row) el.style.gridRow = row;
+        if (el.style.minHeight !== minHeight) el.style.minHeight = minHeight;
         if (el.dataset.span !== String(p.w)) el.dataset.span = String(p.w);
+        const filled = fill ? 'true' : '';
+        if ((el.dataset.fill || '') !== filled) { if (filled) el.dataset.fill = filled; else delete el.dataset.fill; }
       });
     };
     place();
@@ -201,6 +217,7 @@ function CardView({c, cols, now, open, onFold, grown, onMore, store, grip, drop}
   const urgencyWord = c.urgency && !c.calm ? URGENCY_WORDS[c.urgency] || '' : '';
   return (
     <article className="ui-card" data-card={c.id} data-urgency={c.urgency} data-state={state} data-cols={w} data-folded={open ? undefined : true} data-drop={drop || undefined}
+      data-scroll={c.scroll ? '' : undefined}
       style={w > 1 ? {gridColumn: `span ${w}`} : undefined}>
       <header className="ui-card-head">
         {grip}
@@ -256,7 +273,10 @@ function FullRowCard({c, now}: {c: GridCard; now: number | null}) {
 export default function CardGrid({cards, hasList = false, label = 'Cards'}: {cards: GridCard[]; hasList?: boolean; label?: string}) {
   // owner 16 Nov 2026: 3 columns per screen, 4 at most on a page of light cards (layout.json grid.cols; phone 1)
   const breakCols = useGridCols(hasList);
-  const screenCols = breakCols ? Math.min(breakCols, pageColsCap(label, LAYOUT.grid)) : breakCols;
+  // UI refinement X20: cards with nothing to show leave the grid for one "Nothing yet" line after it
+  const emptyCards = cards.filter((c) => c.empty && !isFullRow(c.id));
+  // UI refinement X2: never more columns than grid cards (a page with few cards draws fewer, taller columns)
+  const screenCols = gridColsFor(breakCols, label, cards.filter((c) => !c.empty && !isFullRow(c.id)).length, LAYOUT.grid);
   const now = useAgeNow();
   const [grown, setGrown] = useState<Record<string, boolean>>({});
   const store = useRef<CardStore | null>(null);
@@ -275,14 +295,14 @@ export default function CardGrid({cards, hasList = false, label = 'Cards'}: {car
   const [drag, setDrag] = useState<Drag | null>(null);
   const [said, setSaid] = useState('');
   const focusGrip = useRef<string | null>(null);
-  const gridCount = cards.length - cards.filter((c) => isFullRow(c.id)).length;
+  const gridCount = cards.filter((c) => !c.empty && !isFullRow(c.id)).length;
   const canMove = Boolean(cols && cols > 1 && gridCount > 1);
   // T-2555: before the width is known the grips are drawn too (the CSS flow hides them on a phone), so a title never
   // moves sideways when the width arrives
   const showGrip = cols ? canMove : gridCount > 1;
   // T-3663: the fullRow items leave the grid (drawn after it, full width); only the grid cards are packed and moved
   const fullRows = useMemo(() => cards.filter((c) => isFullRow(c.id)), [cards]);
-  const ordered = useMemo(() => applyOrder(cards.filter((c) => !isFullRow(c.id)), saved), [cards, saved]);
+  const ordered = useMemo(() => applyOrder(cards.filter((c) => !c.empty && !isFullRow(c.id)), saved), [cards, saved]);
   const order = ordered.map((c) => c.id);
   useMasonry(gridRef, cols, `${cols}|${order.join(' ')}|${JSON.stringify(folds)}|${JSON.stringify(grown)}`);
   useIsoLayoutEffect(() => {
@@ -345,6 +365,7 @@ export default function CardGrid({cards, hasList = false, label = 'Cards'}: {car
               title="Drag to move this card (or focus it and use the arrow keys)" onPointerDown={pointerMove(c.id)} onKeyDown={keyMove(c.id)} /> : null} />))}
       </div>
       {fullRows.length ? <div className="ui-full-rows" data-full-rows="">{fullRows.map((c) => <FullRowCard key={c.id} c={c} now={now} />)}</div> : null}
+      {emptyCards.length ? <p className="ui-grid-empty" data-grid-empty="">Nothing yet: {emptyCards.map((c) => c.title).join(' · ')}</p> : null}
       <p className="ui-sr" aria-live="polite">{said}</p>
     </>
   );

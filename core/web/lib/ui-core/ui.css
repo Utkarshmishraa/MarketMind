@@ -147,7 +147,14 @@
 /* T-3663 (owner 16 Nov 2026: 'click a card, then scroll: the scroll is blocked'): a card body scrolls inside its card but
    never contains the scroll (no overscroll-behavior: contain). Chrome applies contain to every scroll container, even one
    with nothing to scroll, so every card face swallowed the wheel and the page under it never moved. */
-.ui-grid > .ui-card > .ui-card-body { max-height: var(--card-body-max, none); overflow: auto; }
+/* UI refinement X3 (owner 16 Nov 2026 review: about 20 cards scrolled inside): a card grows with its content; only a card
+   that lists an unbounded list (GridCard scroll: log lines, news, a long table) keeps the inner scroll at --card-body-max.
+   A table wider than its card still never widens the page (overflow-x). X1: a stretched last card (data-fill) keeps its
+   face at the top and its column ends flush with the others. */
+.ui-grid > .ui-card > .ui-card-body { overflow-x: auto; }
+.ui-grid > .ui-card[data-scroll] > .ui-card-body { max-height: var(--card-body-max, none); overflow: auto; }
+/* UI refinement X20: the cards with nothing to show yet, gathered into one muted line after the grid */
+.ui-grid-empty { margin: var(--gap) 0 0; font-size: var(--f12); color: var(--muted); overflow-wrap: break-word; }
 /* T-3663: the fullRow items (layout.json grid.fullRow) under the grid, each the full width, as tall as its content */
 .ui-full-rows { display: flex; flex-direction: column; gap: var(--gap); margin-top: var(--gap); min-width: 0; }
 .ui-full-rows > .ui-card { width: 100%; min-width: 0; }
