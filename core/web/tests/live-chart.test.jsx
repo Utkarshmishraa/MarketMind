@@ -454,8 +454,8 @@ describe('text alternative', () => {
     const aged = renderToStaticMarkup(<ChartsView {...viewProps(d, view, { nowMs: sec('11:47:00') * 1000 })} />);
     expect(text(aged.slice(aged.indexOf('data-testid="live-chart-candle-age"'), aged.indexOf('data-testid="live-chart-frame"')))).toContain('last candle 11:45 · 2 min ago');
     expect(aged).not.toContain('data-kpi="candle"');
-    expect(text(html)).toMatch(/PDH 1,412\.5/);
-    expect(html).toMatch(/data-testid="live-chart-level"[^>]*aria-label="Focus chart on PDH 1,412\.5 at 1,412\.50"/);
+    expect(text(html)).toMatch(/Yesterday high/);   // UI WP-2 (spec CH3): the plain name; the code PDH is the tooltip
+    expect(html).toMatch(/data-testid="live-chart-level" data-code="PDH"[^>]*aria-label="Focus chart on Yesterday high at 1,412.50"/);
     expect(chartAriaLabel('RELIANCE', '5minute', d.lines)).toMatch(/Levels: PDH 1,412\.5; PDL 1,390./);
   });
   it('T-1510 / T-2340: MIA levels, Your levels, Labels and Sessions are toolbar switches', () => {
@@ -466,7 +466,7 @@ describe('text alternative', () => {
     expect(on).toMatch(/data-toggle="show:ideas"[^>]*aria-pressed="true"[^>]*>Rule levels</);
     expect(on).toMatch(/data-toggle="show:mine"[^>]*aria-pressed="true"[^>]*>Your levels</);
     expect(on).not.toMatch(/data-toggle="show:(levels|indicators)"/);   // the duplicate master switches are gone
-    expect(text(on)).toMatch(/PDH 1,412\.5/);
+    expect(text(on)).toMatch(/Yesterday high/);
     const off = renderToStaticMarkup(<ChartsView {...viewProps(d, view, { show: { ideas: false, mine: false, labels: true, sessions: true } })} />);
     expect(off).toMatch(/data-toggle="show:ideas"[^>]*aria-pressed="false"/);
   });

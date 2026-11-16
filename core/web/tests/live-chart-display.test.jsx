@@ -34,7 +34,7 @@ describe('T-1147 Sessions switch (owner 20 Oct: scrolling back fills the chart w
   const day = t => `2026-10-${String(Math.floor(t / 100)).padStart(2, '0')}`;
   const closed = [1601, 1602, 1701, 1702, 1901].map(time => ({ time }));
   it('one marker at the first candle of each earlier day, none when Sessions is off, no text when Labels is off', () => {
-    expect(sessionDividers(closed, day, SHOW_DEFAULT).map(m => [m.time, m.text])).toEqual([[1701, 'SESSION 2026-10-17'], [1901, 'SESSION 2026-10-19']]);
+    expect(sessionDividers(closed, day, SHOW_DEFAULT).map(m => [m.time, m.text])).toEqual([[1701, 'Sat 17 Oct'], [1901, 'Mon 19 Oct']]);
     expect(sessionDividers(closed, day, { ...SHOW_DEFAULT, sessions: false })).toEqual([]);
     expect(sessionDividers(closed, day, { ...SHOW_DEFAULT, labels: false }).map(m => m.text)).toEqual(['', '']);
   });

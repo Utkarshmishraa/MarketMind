@@ -39,7 +39,8 @@ async function strips() {
       totalsKpis({state: 'ok', today: {net: -1200, open: 300, m2m: 450, trades: 2, won: 1, lost: 1, is_today: true}, week: {net: 900, trades: 5}})]},
     'T-2569 Holdings': {help: HOLDINGS_KPI_HELP, tiles: [holdingsKpis({})]},
     'T-2570 Options': {help: OPTIONS_KPI_HELP, tiles: [optionsKpis({symbol: 'NIFTY', oiQuery: {}})]},
-    'T-2571 Charts': {help: CHART_KPI_HELP, tiles: [chartKpis({d: {}, view: {}, staleSeconds: 60}), chartKpis({d: {}, view: {}, staleSeconds: 60, loading: true})]},
+    'T-2571 Charts': {help: CHART_KPI_HELP, tiles: [chartKpis({d: {}, view: {}, staleSeconds: 60}), chartKpis({d: {}, view: {}, staleSeconds: 60, loading: true}),
+      chartKpis({d: {indexSeries: true}, view: {trade: {status: 'OPEN'}}, staleSeconds: 60})]},   // UI WP-2 CH1: the trade tiles (open trade) and an index's change tile
     'T-2572 News': {help: NEWS_KPI_HELP, tiles: [newsKpis([], {stories: [], view: {mine: [], watch: [], market: []}, failed: true, now: NOW}),
       newsKpis([], {stories: [], view: {mine: [], watch: [], market: []}, now: NOW})]},
   };
