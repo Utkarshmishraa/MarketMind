@@ -36,6 +36,7 @@ import {indexTiles} from './drawerTiles';
 import {useAiHidden} from '@/lib/ai-visibility';
 import KiteAlerts from './KiteAlerts';
 import GlanceRows from '@/components/ui/GlanceRows';
+import MoodLine from '@/components/mood/MoodLine';
 import {useOwnerTradesAccess} from '@/lib/use-shell-status';
 
 const FAVOURITES = ['NIFTY 50', 'NIFTY BANK', 'NIFTY NEXT 50', 'NIFTY 100'];
@@ -186,6 +187,7 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, pagePhase 
     if (!row && view.indexLoading) return {id, title, urgency: 'watch', body: <IndexToday reading phase={phase} />};
     const can = Boolean(row?.provider) && view.selectable.has(row.provider);
     return {id, title, urgency: 'watch', ...indexAge(row), ...(row ? {} : {state: 'na', reason: view.indexError || 'not in the index feed'}),
+      footer: <MoodLine symbol={symbol} />,   // T-3747: the index's market mood in one line (information only)
       body: <IndexToday row={row} phase={phase} spark={row ? sparks[row.symbol] : undefined} prev={prev} can={can} selected={can && row.provider === ui.selected} onSelect={set.selected} />,
       // T-1943: the drawer shows the day's figures as KPI tiles (the card keeps the day line and range bar)
       detail: <DetailPanel tiles={indexTiles(row, now, prev)} label={`${title}: figures`} testId="index-tiles"

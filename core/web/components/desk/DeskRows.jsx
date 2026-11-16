@@ -8,6 +8,7 @@ import SideSection from '@/components/ui/SideSection';
 import {useFold} from '@/components/ui/use-viewer-prefs';
 import {groupByReason, newSince, numbersLine, rowChips, rowLines, toneOf} from './desk-view-model';
 import styles from './DeskView.module.css';
+import {RowMood} from '@/components/mood/MoodLine';
 
 export function DeskRow({row, now, selected, onSelect}) {
   const tone = toneOf(row.status);
@@ -24,6 +25,8 @@ export function DeskRow({row, now, selected, onSelect}) {
           <span key={c.text} className="ui-chip" data-tone={c.tone || 'mute'} title={c.title || undefined}>{c.text}</span>)}</span> : null}
         {rowLines(row).length ? <span className={styles.lines} data-testid="desk-row-lines">{rowLines(row).map(l =>
           <span key={l} className={styles.lineText}>{l}</span>)}</span> : null}
+        {/* T-3747: the underlying's market mood, a labelled chip beside the row (information only, never its band or status) */}
+        <RowMood symbol={row.underlying || row.case?.chart?.symbol} />
       </button>
     </div>
   </li>;

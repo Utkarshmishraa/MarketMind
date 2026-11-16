@@ -107,6 +107,12 @@ const PAGES = [
     const plans = [...newsCardPlan(groupBySymbol(stories, {}), ok), ...worldCardPlan(stories, ok)];
     return renderWithQuery(<>{plans.map(p => { const c = toCard(p, NOW); return <article key={c.id}><h2>{c.title}</h2>{c.body}</article>; })}</>);
   }],
+  // T-3747: News › Insights (the market mood per index, news flow, your names, extracted facts; SIMULATED fixture)
+  ['News › Insights (market mood, news flow, your names, extracted facts)', async () => {
+    const {insightCardNodes} = await import('../components/mood/InsightsView.jsx');
+    const {INSIGHTS} = await import('./fixtures/mood-insights.js');
+    return renderWithQuery(<>{insightCardNodes(INSIGHTS).map(c => <article key={c.id}><h2>{c.title}</h2>{c.chip}{c.body}{c.footer}{c.detail}</article>)}</>);
+  }],
   ['Home (watchlist, how it did, events)', async () => {
     const block = {state: 'UPCOMING', label: 'RESEARCH', title: "Tomorrow's watchlist", heading: 'For Tue 17 Nov, from Mon 16 Nov close: 2 picks',
       target_session: '2026-11-17', provisional: false, changes: {text: 'Since 15:10: added SBIN, dropped NMDC'},

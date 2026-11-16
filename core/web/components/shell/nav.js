@@ -51,7 +51,7 @@ export const PAGE_TABS = Object.freeze({
     {href: '/research?tab=jump-risk', label: 'Jump risk', title: 'Gap and event risk across indices and stocks (being built)'},
     {href: '/research?tab=companies', label: 'Companies', title: 'One place per company: results, filings, holdings, news, levels (being built)'}],
   news: [{href: '/news', label: 'India', title: 'Stories about Indian markets'}, {href: '/news?tab=world', label: 'World', title: 'Global stories'},
-    {href: '/news?tab=insights', label: 'Insights', title: 'Themes, sector tone and story clusters, written by the local AI (being built)'}],
+    {href: '/news?tab=insights', label: 'Insights', title: 'The market mood of every index and of your names, with its parts and record; news flow by class and extracted facts'}],
   // T-3409 (owner 12 Nov 2026: "consolidate the System pages"): three System pages, not seven tabs
   // (components/system/system-tabs.jsx); the old tab addresses land on their new page and card, AI is its own page
   system: [
