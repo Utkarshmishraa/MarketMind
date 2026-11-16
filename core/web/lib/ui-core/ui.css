@@ -342,3 +342,7 @@
 .ui-fact dd { margin: 0; font-size: var(--f14); line-height: 18px; color: var(--text); font-variant-numeric: tabular-nums; overflow-wrap: break-word; min-width: 0; }
 .ui-fact dd[data-tone="calm"] { color: var(--text); }
 .ui-factlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: var(--f14); line-height: 18px; font-variant-numeric: tabular-nums; }
+/* Owner 16 Nov 2026 (one look): the ONE row of choice chips (components/ui/ChoiceChips): pressed buttons that wrap */
+.ui-choices { display: flex; flex-wrap: wrap; gap: var(--gap); min-width: 0; }
+.ui-choices > button { max-width: 100%; overflow-wrap: break-word; }
+.ui-choice-note { color: var(--muted); font-size: var(--f12); }

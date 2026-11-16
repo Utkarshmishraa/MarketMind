@@ -9,6 +9,27 @@ import {viewOf} from './support/system-view';
 import {screenGuardHits} from '../lib/plain-words.js';
 import STRATEGIES from './fixtures/mvp028-strategy-status.json';
 import KiteApiCard from '../components/system/KiteApiCard';
+import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {DeskCase, DeskScreen} from '../components/desk/DeskView';
+import KindSwitcher from '../components/desk/KindSwitcher';
+import {deskSections} from '../components/desk/desk-view-model';
+import {kindCatalogue} from '../components/desk/kinds';
+import {FIXTURE_RENDERERS, OptionsPrint, SCREEN_DATA} from './market-insight-screen-fixtures.jsx';
+import * as MI from './market-insight-fixtures.js';
+
+// SIMULATED Ideas body (the kind switcher and a selected index option), the served words as the ideas service sends them
+const IDEA_NOW = Date.parse('2026-11-16T10:40:00+05:30');
+const IDEA_KINDS = [
+  {id: 'index_options', title: 'Index options', covers: ['NIFTY', 'BANKNIFTY'], watches: 'Watches NIFTY 50 and Bank NIFTY: a candle close past the last session\'s high or low.',
+    sides: [{id: 'call', label: 'Buy calls', produced: true}, {id: 'put', label: 'Buy puts', produced: true}, {id: 'sell', label: 'Sell options', produced: false, line: 'Not produced yet.'}]},
+  {id: 'stocks', title: 'Stocks', covers: [], watches: 'Watches NIFTY 500 stocks for breakouts and pullbacks.', sides: [{id: 'buy', label: 'Buy', produced: true}]}];
+const IDEA_ROW = {key: 'idea:O1', band: 'act', group: 'index_option', label: 'Buy NIFTY 25300 Call (SIMULATED)', status: 'Ready', numbers: [],
+  why: null, at: null, kind: 'idea', idea_kind: 'index_options', side: 'call', underlying: 'NIFTY', underlying_kind: 'index',
+  facts: [{name: 'Entry', value: '120.50'}, {name: 'Stop', value: '101.25'}, {name: 'Targets', value: '140.00 · 160.00'}, {name: 'Risk per lot', value: '₹1,444'}],
+  case: {why: ['Trigger: the 10:30 candle close of NIFTY'], levels: [{key: 't2', name: 'Target 2', value: '160.00'}], chart: {symbol: 'NIFTY'}}};
+const IDEAS = {view: 'desk', version: 'v1', parts: {}, kpis: [], scanner: null, kinds: IDEA_KINDS, rows: [IDEA_ROW]};
+const withQuery = el => renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}>{el}</QueryClientProvider>);
 
 // SIMULATED Kite API list body: the codes the review found on screen (ticket ids, source paths) in served sentences
 const KITE_API = {total: 2, counts: {used: 1, helpful: 1, future: 0, never: 0}, retrieved: '2026-11-12', groups: [
@@ -39,15 +60,30 @@ const PAGES = [
     return renderWithQuery(<V />);
   }],
   // K1: the area fold-outs open in the test, so every row's words are checked
+  ['Ideas (kind switcher and list)', async () => withQuery(<DeskScreen now={IDEA_NOW} body={IDEAS} />)],
+  ['Ideas › Index options (sides and covers)', async () => withQuery(<KindSwitcher sections={deskSections(IDEAS)} catalogue={kindCatalogue(IDEAS)}
+    kind="index_options" onChoose={() => {}} />)],
+  ['Ideas › selected idea (case cards)', async () => withQuery(<DeskCase row={IDEA_ROW} now={IDEA_NOW} />)],
+  ['Option chain (every KPI and card)', async () => withQuery(<OptionsPrint symbol="NIFTY" symbols={['NIFTY', 'BANKNIFTY']} pair="NIFTY_BANKNIFTY"
+    q="q1" strike={null} drawer={null} now={MI.NOW} actions={new Proxy({}, {get: () => () => {}})} renderers={FIXTURE_RENDERERS} staleAfter={180}
+    ui={{bandWhy: '', aWhy: false, term: '', tour: 0, learn: false}} data={SCREEN_DATA} />)],
   ['System › Kite and accounts (Kite API list)', async () => renderWithQuery(<KiteApiCard body={KITE_API} />).replace(/<details /g, '<details open ')],
 ];
+
+// Leaks a page builder still has to fix (their files, their package): each listed token may stay until its fix lands, and
+// the list only shrinks (a listed token no longer on screen fails, so the entry is deleted with the fix).
+const KNOWN = {
+};
 
 describe('UI refinement X10: no internal code reaches a screen', () => {
   for (const [name, render] of PAGES) {
     it(name, async () => {
       const text = visibleText(await render());
       expect(text.length).toBeGreaterThan(100);
-      expect(screenGuardHits(text)).toEqual([]);
+      const tokens = [...new Set(screenGuardHits(text).map(h => h.token))];
+      const known = KNOWN[name] || [];
+      expect(tokens.filter(t => !known.includes(t))).toEqual([]);
+      expect(known.filter(t => !tokens.includes(t)), 'fixed: delete it from KNOWN').toEqual([]);
     });
   }
 });

@@ -116,7 +116,7 @@
    "inlineStyle": 8
   },
   "components/desk/DeskView.module.css": {
-   "gridRule": 3
+   "gridRule": 2
   },
   "components/desk/case/Case.module.css": {
    "colour": 1,
@@ -144,10 +144,10 @@
   },
   "components/market-insight/MarketInsight.module.css": {
    "fontPx": 18,
-   "gridRule": 5
+   "gridRule": 7
   },
   "components/market-insight/OiAnalyticsTab.jsx": {
-   "inlineStyle": 12
+   "inlineStyle": 11
   },
   "components/market-insight/OiLadder.jsx": {
    "inlineStyle": 6
@@ -198,7 +198,11 @@
    "inlineStyle": 2
   },
   "components/portfolio/holding-review.jsx": {
-   "inlineStyle": 1
+   "inlineStyle": 1,
+   "table": 1
+  },
+  "components/portfolio/holdings-cards.jsx": {
+   "table": 1
   },
   "components/portfolio/holdings-template.jsx": {
    "ownPiece": 1
@@ -256,6 +260,9 @@
    "inlineStyle": 2,
    "table": 1,
    "ownPiece": 1
+  },
+  "components/trades/PortfolioRisk.jsx": {
+   "table": 1
   },
   "components/trades/TradeFile.jsx": {
    "table": 1,

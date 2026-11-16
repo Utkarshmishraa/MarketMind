@@ -15,18 +15,11 @@
 .processForm { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
 .processForm label { display: flex; flex-direction: column; gap: 2px; color: var(--muted); font-size: var(--f12); }
 .processForm input, .processForm select, .processForm textarea { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: var(--r-control); padding: 2px 6px; font: inherit; font-size: var(--f14); resize: vertical; }
-.plainlist, .moneylist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.plainlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
 .plainq { display: grid; grid-template-columns: 10px minmax(0, 1fr); gap: 0 6px; align-items: baseline; }
 .plainq .dot { margin-top: 3px; }
 .plainqq { color: var(--muted); }
 .plaina { grid-column: 2; color: var(--text); }
-.money { display: flex; justify-content: space-between; gap: 8px; }
-.money[data-tone="crit"] .moneyv { color: var(--crit); }
-.money[data-tone="act"] .moneyv { color: var(--act); }
-.money[data-tone="up"] .moneyv, .money[data-tone="ok"] .moneyv { color: var(--ok); }
-.moneyk { color: var(--muted); }
-.moneyv { font-variant-numeric: tabular-nums; text-align: right; }
-.moneysub { color: var(--muted); }
 .label { margin: 4px 0 0; color: var(--muted); font-size: var(--f12); }
 .facts h4 { margin: 6px 0 2px; font-size: var(--f12); color: var(--muted); font-weight: 600; }
 .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
