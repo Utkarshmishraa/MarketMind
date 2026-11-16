@@ -10,7 +10,7 @@ import {LAYOUT} from '../lib/ui-layout.js';
 vi.mock('next/navigation', () => ({usePathname: () => '/research', useRouter: () => ({push: () => {}}), useSearchParams: () => new URLSearchParams('')}));
 vi.mock('@/hooks/usePaperLedger', () => ({usePaperLedger: () => ({data: {status: 'OK', min_n: 30}}), usePaperToday: () => globalThis.__today}));
 vi.mock('@/components/ui', () => ({
-  Chip: ({children}) => <b>{children}</b>,
+  Chip: ({children, tone, ...rest}) => <b {...rest}>{children}</b>,
   useDrawer: () => ({open: vi.fn(), close: vi.fn(), openId: null}),
   FactTiles: ({tiles}) => <div>{tiles.map(t => <i key={t.key} data-tile={t.key}>{`${t.label}: ${t.value}`}</i>)}</div>,
   DetailPanel: () => <div data-testid="detail" />,

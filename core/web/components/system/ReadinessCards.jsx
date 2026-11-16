@@ -130,8 +130,10 @@ export function stagesCard(part) {
     sentence: r.sentence, title: r.label, detail: <StageDetail row={r} />}));
   const reads = warmReads(body).filter(r => r.level !== 'info');
   const optional = optionalRows(body).map(o => ({...o, testId: `optional-${o.key}`}));
-  return {id: 'health-stages', title: 'Ready for the session', urgency: stagesUrgency(body), count: rows.length,
-    chip: <span className="ui-chip" data-testid="health-stages-word">{overallWords(body)}</span>,
+  // UI refinement S5 (review of 16 Nov 2026: three verdicts: "Ready to trade", "Safe to trade?", "Ready for the
+  // session"): the one verdict is Safe to trade? at the top; this card lists the stages under it, with no verdict of its own
+  return {id: 'health-stages', title: 'Session stages', urgency: stagesUrgency(body), count: rows.length,
+    help: `Behind Safe to trade?: ${overallWords(body)}.`,
     body: <>
       <GlanceRows scope="health-stages" label="Ready for the session" rows={rows} testId="health-stages-rows" />
       {reads.length ? <ul className={styles.causes} data-testid="health-warm-reads-face">

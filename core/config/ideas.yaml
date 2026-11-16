@@ -258,6 +258,7 @@ option_lane:
   shock:
     enabled: true
     maturity: experimental
+    mode: alert                     # 17 Nov 2026: alert | paper (option_lane/watch.py PAPER_MODE); OWNER_CHOICE
     candle_minutes: 5
     start_after_minutes: 15
     opening_range_minutes: 15
@@ -293,6 +294,11 @@ option_lane:
   index_expansion:
     enabled: true
     maturity: experimental
+    # 17 Nov 2026 (16 Nov replay: 23 of 32 index moves caught, the 6 priced alerts all missed T1, stress net -4,682 per
+    # lot): paper first. paper = a decision passing every check is recorded and tracked as an alert (idea, paper ledger,
+    # lane log) and shown on Ideas as a Paper Watch row, with no alert, budget or cap use; alert = it alerts as before.
+    # OWNER_CHOICE: one switch flips it to alert.
+    mode: paper
     candle_minutes: 5
     start_after_minutes: 10
     opening_range_minutes: 15

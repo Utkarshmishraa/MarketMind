@@ -25,7 +25,9 @@ export const MOVE_UNAVAILABLE = 'move today not available';
 /** `session`: the closed session the move belongs to ("Fri 6 Nov"), empty for today's; `reason`: why it is not known. */
 export interface StockMove {pct: number | null; text: string; session?: string; reason?: string}
 /** `note`: the plain line of a symbol of yours with no story (it was checked, or why it could not be). */
-export interface SymbolRow {symbol: string; tie: Tie; ties: Tie[]; why: string; move: StockMove; stories: StoryView[]; newestAt: string | null; india: boolean; note?: string}
+export interface SymbolRow {symbol: string; tie: Tie; ties: Tie[]; why: string; move: StockMove; stories: StoryView[]; newestAt: string | null; india: boolean; note?: string;
+  /** owner 16 Nov 2026: list articles that only mention this stock ("also mentioned in"), never its stories */
+  alsoIn?: StoryView[]}
 export interface NewsView {
   mine: SymbolRow[];
   watch: SymbolRow[];
@@ -274,7 +276,19 @@ export function groupBySymbol(stories: ReadonlyArray<StoryView>, mine: Mine = {}
       bySym.set(sym, list);
     }
   }
-  const rows: SymbolRow[] = [...bySym].map(([symbol, list]) => rowOf(symbol, list, mine));
+  // owner 16 Nov 2026: a list article that only mentions a stock is "also mentioned in" on that stock's row (a row of
+  // yours is drawn for it), never one of its stories
+  const alsoIn = new Map<string, StoryView[]>();
+  for (const story of stories) {
+    for (const sym of story.mentions || []) {
+      if (!bySym.has(sym) && !Object.values(sets).some((set) => set.has(sym))) continue;
+      const list = alsoIn.get(sym) || [];
+      if (!list.some((s) => s.key === story.key)) list.push(story);
+      alsoIn.set(sym, list);
+    }
+  }
+  for (const sym of alsoIn.keys()) if (!bySym.has(sym)) bySym.set(sym, []);
+  const rows: SymbolRow[] = [...bySym].map(([symbol, list]) => ({...rowOf(symbol, list, mine), ...(alsoIn.has(symbol) ? {alsoIn: alsoIn.get(symbol)} : {})}));
   rows.sort((a, b) => TIES.indexOf(a.tie) - TIES.indexOf(b.tie) || ms(b.newestAt) - ms(a.newestAt) || a.symbol.localeCompare(b.symbol));
   const mineRows = rows.filter((r) => r.tie === 'position' || r.tie === 'holding');
   const watchRows = rows.filter((r) => r.tie === 'idea');

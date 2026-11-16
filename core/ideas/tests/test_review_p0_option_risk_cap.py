@@ -72,3 +72,27 @@ def test_the_lane_card_inside_the_cap_has_no_plain_line():
     d = _alert(NEAR)
     assert d.state == record.ALERTED and d.stop_note is None and d.stop < ENTRY
 
+
+# P0 check 17 Nov 2026 (live paper row of 16 Nov: BANKNIFTY NOV 61400 CE, entry 491.7, stop 3.65 = 99.3 % of the premium
+# at risk, GET /api/ideas/paper-today). Producer: the options lane, source my_strategy (MY_BANKNIFTY_TREND_CALLS_SAME_DAY,
+# a same-day row, so no far backstop): runner._decision -> option_lane/contract.levels -> options.premium_levels. Its
+# underlying invalidation 58,540.43 (4.6 % under the 61,347.9 spot) mapped at the ask's implied volatility to 3.65, kept by
+# min() against the 17.5 % floor. Decided 16 Nov, before the cap; the cap sits in that same branch, so it applies now.
+BANK = Contract("BANKNIFTY26NOV61400CE", 15961602, "BANKNIFTY", date(2026, 11, 23), 61400.0, "CE", 30, 0.05, "NFO")
+BANK_AT = datetime(2026, 11, 16, 9, 30, 17, tzinfo=IST)
+
+
+class _SameDay:   # the My strategy row's only field the levels read (my_strategies.Strategy.holds_overnight)
+    holds_overnight = False
+
+
+def test_the_16_nov_banknifty_my_strategy_stop_is_now_capped_through_the_one_function():
+    trigger = fire.Trigger("t-bank", "BANKNIFTY", "CE", "MY_BANKNIFTY_TREND_CALLS_SAME_DAY", fire.MY_STRATEGY, None,
+                           datetime(2026, 11, 16, 9, 30, tzinfo=IST), 61347.9, 58540.43, "No edge yet")
+    verdict = check.Verdict(True, None, True, "Alert sent", {"bid": 490.05, "ask": 491.7, "oi_lots": 7035.0})
+    d = runner._decision(trigger, BANK, verdict, BANK_AT, PARAMS, _SameDay(), None, {"slippage_ticks": 0})
+    assert d.state == record.ALERTED and d.entry == 491.7
+    assert d.stop == 319.65                                   # 491.7 x 0.65 = 319.605, up to the tick
+    assert (d.entry - d.stop) / d.entry * 100 <= 35.0
+    assert "would risk 99% of the premium" in d.stop_note     # the chart stop (about 3.65) named, not the plan
+

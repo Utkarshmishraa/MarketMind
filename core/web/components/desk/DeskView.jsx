@@ -143,7 +143,7 @@ export function caseCards(row, {take = null, actions = null} = {}) {
   const news = newsView(row);
   const cards = [{id: 'row-trade', title: tradeTitle(row), urgency, body: <div className={styles.rowCase} data-testid="desk-trade" data-idea-kind={rowKind(row) || undefined}>
     {take}
-    {/* the one key-value row of the app (WP-1: replace with its shared key-value row once it lands) */}
+    {/* the one key-value row of the app (components/ui/FactRows) */}
     <FactRows rows={facts.map(f => ({key: f.name, label: f.name, value: f.value}))} label="Trade facts" testId="desk-facts" />
     {!take && row.why && !view?.why.length ? <p className={styles.why} data-testid="desk-case-why">{row.why}</p> : null}
     {row.href ? <a className="ui-btn" href={row.href}>Open on Trades ›</a> : null}

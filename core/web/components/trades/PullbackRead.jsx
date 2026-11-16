@@ -9,6 +9,7 @@ import {getJson} from '@/lib/get-json';
 import {istClock} from '@/lib/ist-format';
 import {percentOf, signedNumber} from '@/lib/ui-core/money';
 import cs from '@/components/desk/case/Case.module.css';
+import {Chip} from '@/components/ui';
 
 const POLL_WAITING_MS = 5000;
 const POLL_QUIET_MS = 30000;
@@ -38,7 +39,7 @@ export function futuresOiChips(v = {}) {
 function FuturesOi({fact}) {
   const {chips, reason, contract} = futuresOiChips(fact);
   return <span data-testid="pullback-futures-oi" title={contract}>
-    {chips.map(c => <span key={c.key} className="ui-chip" data-tone={c.tone} data-testid={`futures-oi-${c.key}`}>{c.text}</span>)}
+    {chips.map(c => <Chip key={c.key} tone={c.tone} data-testid={`futures-oi-${c.key}`}>{c.text}</Chip>)}
     {reason ? <span className={cs.label}> {reason}</span> : null}
   </span>;
 }
@@ -99,9 +100,9 @@ export function PullbackView({body}) {
   // owner 10 Nov 2026: the verdict on top, a short timeline (time | event per line), the label and value columns
   // aligned, the longer reasoning folded; the Desk case cards' styles (desk/case/Case.module.css)
   return <div className={cs.facts} data-testid="pullback-read" data-state={read.state}>
-    {verdict ? <p className={cs.head} data-testid="pullback-verdict"><span className="ui-chip">{verdict.label}</span>
+    {verdict ? <p className={cs.head} data-testid="pullback-verdict"><Chip>{verdict.label}</Chip>
       <strong>{verdict.head}</strong> <span className={cs.state}>{verdict.words}</span></p> : null}
-    <p className={verdict ? undefined : cs.head} data-testid="pullback-answer"><span className="ui-chip" data-tone="info">AI</span>
+    <p className={verdict ? undefined : cs.head} data-testid="pullback-answer"><Chip tone="info">AI</Chip>
       {verdict ? <span>AI's own call, scored apart: </span> : null}<strong>{answerWords(read, body.limit_seconds)}</strong>
       {read.state === 'READY' && read.provider ? <span className={cs.state}>AI: {read.provider}{read.model ? ` (${read.model})` : ''}{typeof read.seconds === 'number' ? `, ${Math.round(read.seconds)} s` : ''}</span> : null}
     </p>

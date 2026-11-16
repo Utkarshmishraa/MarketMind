@@ -97,7 +97,7 @@ describe('System › AI', () => {
   it('cards: now (model and GPU, queue), the past record, what it did, checked answers, jobs, where each task runs', () => {
     const c = byId(systemAiCards(on));
     expect(Object.keys(c)).toEqual(['model', 'queue', 'past', 'tasks', 'library', 'read', 'sources', 'pullback', 'checked', 'jobs', 'admission']);
-    expect(c.model.rows[1]).toEqual({label: 'Loaded', value: 'qwen2.5:7b-instruct'});
+    expect(c.model.rows[0]).toMatchObject({label: 'Model', value: 'Loaded · Qwen 2.5 (7B)'});   // UI refinement A3: one status
     // T-2142: from AIAD's own 7-day request record, never the server's in-memory usage (empty after a restart)
     expect(c.tasks.rows).toEqual([{label: 'Idea answers and explanations', value: '41 calls · 2 failed'},
       {label: 'Reading ideas evidence into the library', value: '12 calls · 0 failed'}]);
@@ -133,13 +133,15 @@ describe('System › AI', () => {
     const c = byId(systemAiCards(on));
     expect(c.model.title).toMatch(/^Now/);
     const now = Object.fromEntries(c.model.rows.map((r: any) => [r.label, r.value]));
-    expect(now.Runtime).toBe('Ready');
+    expect(now.Model).toBe('Loaded · Qwen 2.5 (7B)');   // UI refinement A3
     expect(now['Last check']).toMatch(/IST$/);
     expect(c.model.rows.map((r: any) => r.label)).not.toEqual(expect.arrayContaining(['Calls, 24 h', 'Errors, 24 h']));
     expect(c.past.title).toBe('Past 24 h and 7 days');
     const past = Object.fromEntries(c.past.rows.map((r: any) => [r.label, r.value]));
-    expect(past).toMatchObject({'Calls, 24 h': '96', 'Errors, 24 h': '2 · 2.1 %', 'Answer time, 24 h': '2.1 s · slowest 6.4 s', 'Calls, 7 days': '53',
-      'Answers with sources, 7 days': '88 %'});
+    // UI refinement A4: errors and answer time, 24 h, are the KPI tiles; the Calls row's sentence keeps them
+    expect(past).toMatchObject({'Calls, 24 h': '96', 'Calls, 7 days': '53', 'Answers with sources, 7 days': '88 %'});
+    expect(past['Errors, 24 h']).toBeUndefined();
+    expect(c.past.rows.find((r: any) => r.label === 'Calls, 24 h').sentence).toMatch(/Errors in the last 24 h: 2 \(2\.1 %\); typical answer 2\.1 s/);
     // the fixture's record has no reasons: it cannot split withheld from errors, and says so
     expect(past['No answer, 7 days']).toBe('2');
     expect(c.past.rows.find((r: any) => r.label === 'No answer, 7 days').sentence).toMatch(/does not say which were withheld/);
@@ -154,7 +156,7 @@ describe('System › AI', () => {
     expect(by['Errors, 7 days'].value).toBe('13');
     expect(by['Withheld, 7 days'].sentence).toMatch(/Not errors/);
     expect(by['No answer, 7 days']).toBeUndefined();
-    expect(by['Errors, 24 h'].sentence).toMatch(/does not split the 24 h figure/);
+    expect(by['Errors, 24 h']).toBeUndefined();   // UI refinement A4: the KPI strip's
   });
   it('T-2143: the knowledge index card shows documents, the newest document, the last refresh and the engine, with dates', () => {
     const c = byId(systemAiCards(on));
@@ -172,7 +174,8 @@ describe('System › AI', () => {
   it('T-2143: answers and their sources: how many Idea answers used the library and what the newest ones read', () => {
     const c = byId(systemAiCards(on));
     expect(c.sources.rows[0]).toEqual({label: 'Idea answers, 7 days', value: '12 · 5 with sources', sentence: 'Idea answers in 7 days: 12, of which 5 used the library.'});
-    expect(c.sources.rows[1]).toEqual({label: 'SIMULATED Ltd wins order', value: '21 Oct', sentence: 'SIMULATED Ltd wins order: 21 Oct · News · answer 22 Oct, 10:40 IST'});
+    // UI refinement A8: one row per answer, its sources in its sentence
+    expect(c.sources.rows[1]).toMatchObject({value: '1 source', sentence: expect.stringContaining('SIMULATED Ltd wins order, 21 Oct (News)')});
     expect(byId(systemAiCards({...on, retrieval: null})).sources).toMatchObject({state: 'na', reason: 'the AI service sent no retrieval summary'});
   });
   it('T-2142: an AI job run on an earlier day shows its date, and a job that never ran says so', () => {

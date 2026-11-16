@@ -260,7 +260,7 @@ def _nifty_rising_five(at) -> list[Bar]:
     return [b for b in out if b.ts + timedelta(minutes=5) <= at]
 
 
-def _deps(store, at, pending) -> LaneDeps:
+def _deps(store, at, pending, mode: str = "alert") -> LaneDeps:
     ticks = itertools.count()
     clock = at + timedelta(seconds=3)
     bank_minutes = _minutes(NIFTY_16NOV)
@@ -288,6 +288,7 @@ def _deps(store, at, pending) -> LaneDeps:
         return []
     params = baseline_only(load_params())   # the scenarios off; this source on (baseline_only switches it off too)
     params["option_lane"]["index_expansion"]["enabled"] = True
+    params["option_lane"]["index_expansion"]["mode"] = mode   # 17 Nov 2026: the config says paper; alert = flipped
     return LaneDeps(params=params, tokens={}, contracts={"BANKNIFTY": _chain()},
                     index_tokens={"NIFTY": NIFTY_T, "BANKNIFTY": BANK_T}, bars=bars, quote_reader=quotes,
                     watchlist=lambda day: None, prev_levels=lambda day, roots: {}, signals=signals,

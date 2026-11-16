@@ -39,8 +39,8 @@ from datetime import date, datetime, timedelta
 
 from ideas.ideas.lifecycle import stable_id
 from ideas.ideas.option_lane.check import SPREAD
-from ideas.ideas.option_lane.fire import RETRIED_AFTER, Trigger, Window
-from ideas.ideas.option_lane.watch import SHOCK
+from ideas.ideas.option_lane.fire import RETRIED_AFTER, TAKEN, Trigger, Window
+from ideas.ideas.option_lane.watch import MODES, SHOCK, source_mode
 
 CANDLE = timedelta(minutes=5)          # the scanner's candle (next_up.CANDLE_MINUTES); config candle_minutes must say 5
 ONE_MINUTE = timedelta(minutes=1)
@@ -90,6 +90,9 @@ def settings(params: dict) -> dict | None:
     if block.get("maturity") not in MATURITIES:
         raise ShockConfigError(f"option_lane shock maturity: one of {', '.join(MATURITIES)}")
     out["maturity"] = block["maturity"]
+    if (mode := source_mode(block, SHOCK)) is None:
+        raise ShockConfigError(f"option_lane shock mode: one of {', '.join(MODES)}")
+    out["mode"] = mode
     rule = block.get("contract")
     if not isinstance(rule, dict) or rule.get("expiry") not in ("nearest", "next") or rule.get("strike") not in _STRIKES \
             or isinstance(rule.get("steps", 1), bool) or not isinstance(rule.get("steps", 1), int) \
@@ -262,7 +265,7 @@ def triggers(shocks: dict, minutes_of: dict, decided: dict, session: date, at: d
     first traded minute. At most ``max_per_session`` alerts (ALERTED in ``decided``) and ``max_per_close`` triggers."""
     flat = int(cfg["band_flat_minutes"])
     alerted = sum(1 for (symbol, side) in shocks for n in range(int(cfg["retries"]) + 1)
-                  if decided.get(trigger_id(session, symbol, side, n)) == "ALERTED")
+                  if decided.get(trigger_id(session, symbol, side, n)) in TAKEN)
     room = min(int(cfg["max_per_close"]), int(cfg["max_per_session"]) - alerted)
     candidates, held = [], []
     for (symbol, side), seen in shocks.items():

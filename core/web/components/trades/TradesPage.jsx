@@ -8,7 +8,7 @@
 // Decision support only: nothing here places, modifies or cancels an order.
 import {useEffect, useState} from 'react';
 import {useRouter, useSearchParams} from 'next/navigation';
-import {PageLayout} from '@/components/ui';
+import {PageLayout, Chip} from '@/components/ui';
 import Loading from '@/components/ui/Loading';
 import {useNow} from '@/components/ui/use-now';
 import {useOwnerTradesAccess} from '@/lib/use-shell-status';
@@ -87,7 +87,7 @@ export function tradesCards({view, selected, now, canTrack = false, history = nu
     : {id: 'trade', title: 'Trade file', w: 2, body: <p className="ui-state" data-testid="no-trade">No trade yet: pick one in the list when there is.</p>};
   const ladder = open ? [{id: 'targets', title: 'Targets and stop', body: <TargetsCard row={selected.row} now={now} />}] : [];
   // owner 7 Nov 2026: the Pullback read of the selected open position, labelled AI (the service's stored read only)
-  const pullback = selected?.kind === 'open' ? [{id: 'pullback', title: 'Pullback read', chip: <span className="ui-chip" data-tone="info">AI</span>,
+  const pullback = selected?.kind === 'open' ? [{id: 'pullback', title: 'Pullback read', chip: <Chip tone="info">AI</Chip>,
     body: <PullbackRead positionId={selected.row.id} />}] : [];
   // owner 13 Nov 2026: Alerts on your trades sits right below the Pullback read (was at the foot of the list)
   const alerts = {id: 'alerts', title: 'Alerts on your trades', body: <div data-testid="list-alerts"><TradeAlerts now={now} /></div>};

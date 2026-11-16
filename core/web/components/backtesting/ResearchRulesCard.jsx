@@ -24,7 +24,7 @@ export const CELL_COLUMNS = Object.freeze(['Rule', 'Grade', 'Timeframe', 'Side',
 // the one table (components/ui DataTable, stacked on a phone)
 const CELL_TABLE = [
   {key: 'name', header: CELL_COLUMNS[0], render: r => <span data-testid="research-cell" data-grade={r.grade || 'NONE'} title={r.title}>{r.name}</span>},
-  {key: 'grade', header: CELL_COLUMNS[1], render: r => <span className="ui-chip" data-tone={r.badge.tone}>{r.badge.word}</span>},
+  {key: 'grade', header: CELL_COLUMNS[1], render: r => <Chip tone={r.badge.tone}>{r.badge.word}</Chip>},
   {key: 'timeframe', header: CELL_COLUMNS[2]}, {key: 'side', header: CELL_COLUMNS[3]}, {key: 'market', header: CELL_COLUMNS[4]},
   {key: 'trades', header: CELL_COLUMNS[5], align: 'end'}, {key: 'win', header: CELL_COLUMNS[6], align: 'end'},
   {key: 'mean', header: CELL_COLUMNS[7], align: 'end', render: r => <span className={own.fig} data-tone={r.tone}>{r.mean}</span>},

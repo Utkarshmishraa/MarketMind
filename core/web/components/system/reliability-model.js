@@ -143,7 +143,8 @@ export function memoryLines(body) {
   const day = rec(body).day;
   return Object.fromEntries(list(m.services).map(s => {
     const since = s.since_at ? `${istClock(s.since_at)}${day && istDateKey(s.since_at) !== day ? ` ${istDateWeekday(s.since_at)}` : ''}` : null;
-    const grown = since && num(s.since_start_mb) !== null;
+    // UI refinement S9: a growth that rounds to nothing ("+0 B") is not said
+    const grown = since && num(s.since_start_mb) !== null && Math.abs(num(s.since_start_mb)) >= 0.5;
     const text = `Memory ${sizeFromMb(s.now_mb)} of ${sizeFromMb(s.limit_mb)}${grown ? `, ${sizeFromMb(s.since_start_mb, {sign: true})} since ${since}` : ''}`;
     const value = `${sizeFromMb(s.now_mb)} / ${sizeFromMb(s.limit_mb)}${grown ? ` · ${sizeFromMb(s.since_start_mb, {sign: true})}` : ''}`;
     const why = list(s.why).map(w => (w === 'growing' ? `growing ${sizeFromMb(s.per_hour_mb)} an hour since it warmed up`

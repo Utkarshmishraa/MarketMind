@@ -9,6 +9,7 @@ import {takeSummary} from './take-summary';
 import {useTradesResults} from '@/hooks/useTradesView';
 import {useAccountChoice} from '@/lib/account-choice';
 import {useOwnerTradesAccess} from '@/lib/use-shell-status';
+import FactRows from '@/components/ui/FactRows';
 import styles from './DeskView.module.css';
 
 /** The drawn summary (pure; tests render it with fixed data). */
@@ -17,9 +18,7 @@ export function TakeView({summary}) {
   return <section className={styles.take} aria-label="Take this?" data-testid="take-this" data-answer={s.answer.tone}>
     <p className={styles.takeHead}><span>Take this?</span> <span className="ui-chip" data-tone={s.answer.tone} data-testid="take-answer">{s.answer.word}</span>
       {s.experimental ? <span className="ui-chip" data-tone="act" data-testid="take-experimental">Experimental scenario</span> : null}</p>
-    {s.facts.length ? <dl className={styles.facts} data-testid="take-facts">
-      {s.facts.map(f => <div key={f.key} data-fact={f.key}><dt>{f.label}</dt><dd className="num" data-tone={f.tone || undefined}>{f.value}</dd></div>)}
-    </dl> : null}
+    {s.facts.length ? <FactRows rows={s.facts.map(f => ({key: f.key, label: f.label, value: f.value, tone: f.tone || undefined}))} label="Take this: the trade" testId="take-facts" /> : null}
     {s.warn ? <p className={styles.warn} role="status" data-testid="take-warn">{s.warn}</p> : null}
     {s.why ? <p className={styles.why} data-testid="take-why">{s.why}</p> : null}
     {s.setting ? <p className={styles.dim} data-testid="take-setting">{s.setting}</p> : null}

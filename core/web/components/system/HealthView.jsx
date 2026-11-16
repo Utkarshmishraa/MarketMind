@@ -16,9 +16,11 @@ import {useSystemView} from '@/hooks/useSystemView';
 import {useServedSchedule} from '@/hooks/query-core';
 import {useShellSession} from '@/lib/shell-session';
 import {layoutPhase} from '@/lib/poll-cadence';
+import {offMarketMode} from '@/lib/ui-core/session-mode.js';
 import {orderedSections} from '@/lib/urgency';
-import {ChromeChip, ChromeNotifyBody} from './ChromeNotify';
+import {ChromeNotifyBody} from './ChromeNotify';
 import {useJobsCards} from './JobsCards';
+import {useStorageCards} from './StorageCards';
 import {healthAreas, healthKpis, healthSummary} from './health-summary';
 import {readinessCards, useKiteNotice} from './ReadinessCards';
 import {OverallDetail, serviceSectionCards} from './ServiceCards';
@@ -41,6 +43,7 @@ export function SafeToTrade({verdict}) {
 export default function HealthView() {
   const view = useSystemView('health');
   const jobsPart = useJobsCards();
+  const storageCards = useStorageCards().cards;   // UI refinement ST5: the stores and backups live on Health
   const notice = useKiteNotice();
   const schedule = useServedSchedule();
   const session = useShellSession();
@@ -59,13 +62,15 @@ export default function HealthView() {
   // back from the Kite login (its notice): the Kite row is read again at once, not at the board's next build
   useEffect(() => { if (notice) view.rebuild(['board']).catch(() => view.refetch()); }, [notice]);   // eslint-disable-line react-hooks/exhaustive-deps
   const onBan = () => view.rebuild(['board']).catch(() => view.refetch());
-  const slow = slowCard(board.body);
+  const slow = slowCard(board.body, {offMarket: offMarketMode(session)});
   const cards = placed ? [
     ...readinessCards({summary, areas: healthAreas(summary), board: board.body, onBan, stages}),
-    ...(slow ? [{...slow, urgency: slow.urgent ? 'act' : 'info'}] : []),
+    ...(slow ? [{...slow, urgency: slow.urgent ? 'act' : slow.watch ? 'watch' : 'info'}] : []),
     ...serviceSectionCards({board, restarts: view.part('restarts'), collection: view.part('collection'), reliability: view.part('reliability')}),
     ...jobsPart.cards,
-    {id: 'chrome-notify', title: 'Chrome notifications', urgency: 'info', chip: <ChromeChip />, body: <ChromeNotifyBody />},
+    ...storageCards,
+    // UI refinement S10: the state is the card's first row, never a chip saying it again
+    {id: 'chrome-notify', title: 'Chrome notifications', urgency: 'info', body: <ChromeNotifyBody />},
   ] : [];
   const ordered = orderedSections('system', layoutPhase(session), cards, card => card.urgency);
   useCardAnchor(ordered.length);   // an old Jobs address lands on #jobs-chain once that card is drawn

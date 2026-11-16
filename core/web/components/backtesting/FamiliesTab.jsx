@@ -48,13 +48,13 @@ export function FamiliesTable({rows, view}) {
   const columns = [
     {key: 'name', header: FAMILY_COLUMNS[0], render: r => <span data-testid="family-row" data-family-key={r.key} data-grade={r.grade || 'NONE'}>
       <button type="button" className={own.open} data-testid="backtest-family-row" aria-haspopup="dialog" onClick={() => openFamily(drawer, r, view)}>{r.name}</button></span>},
-    {key: 'grade', header: FAMILY_COLUMNS[1], render: r => <><span className="ui-chip" data-tone={r.badge.tone} title={[r.why, ...r.missing.map(m => `missing: ${m}`)].filter(Boolean).join('; ') || undefined}>{r.badge.word}</span>
+    {key: 'grade', header: FAMILY_COLUMNS[1], render: r => <><Chip tone={r.badge.tone} title={[r.why, ...r.missing.map(m => `missing: ${m}`)].filter(Boolean).join('; ') || undefined}>{r.badge.word}</Chip>
       {r.earned ? <> <small data-testid="family-grade-layer" data-layer={r.earned.layer}>{r.earned.text}</small></> : null}</>},
     {key: 'record', header: FAMILY_COLUMNS[2], render: r => <span data-testid="family-record">{recordText(r)}</span>},
     // T-3547: a result that counts modelled trades is an estimate, its upper-bound warning beside it
     {key: 'result', header: FAMILY_COLUMNS[3], render: r => <span className={own.fig} data-tone={r.tone}>{r.result}</span>},
     // T-3635: the label is its own column, so every row says it in the same place
-    {key: 'label', header: FAMILY_COLUMNS[4], render: r => (r.estimate && r.result !== '—' ? <span className="ui-chip" data-tone="mute" data-testid="family-estimate" title={r.raw?.upper_bound?.text || undefined}>estimate, an upper bound</span> : null)},
+    {key: 'label', header: FAMILY_COLUMNS[4], render: r => (r.estimate && r.result !== '—' ? <Chip tone="mute" data-testid="family-estimate" title={r.raw?.upper_bound?.text || undefined}>estimate, an upper bound</Chip> : null)},
     {key: 'lastRun', header: FAMILY_COLUMNS[5]},
   ];
   return <div>{tested.length ? <div data-testid="families-table"><DataTable columns={columns} rows={tested} rowKey={r => r.key} label="Idea types" /></div> : null}
@@ -82,7 +82,7 @@ export function familiesCard(q, rows) {
   if (fam?.state === 'UNAVAILABLE' && !rows.length) return {...base, state: 'na', reason: `Could not be read: ${fam.reason || 'no reason given'}`};
   const edges = rows.filter(r => r.grade === 'PROVEN' || r.grade === 'SMALL EDGE').length;
   return {...base, urgency: 'info', count: rows.length, provenance: MODELLED,
-    chip: <span className="ui-chip" data-tone={edges ? 'ok' : 'info'} title={gradeCounts(rows).map(c => `${c.label} ${c.value}`).join(' · ')}>{edges ? `${edges} with an edge` : 'No edge yet'}</span>,
+    chip: <Chip tone={edges ? 'ok' : 'info'} title={gradeCounts(rows).map(c => `${c.label} ${c.value}`).join(' · ')}>{edges ? `${edges} with an edge` : 'No edge yet'}</Chip>,
     body: rows.length ? <FamiliesTable rows={rows} view={q.data} />
       : <p className="ui-state" data-testid="families-none">No idea type in the latest run: the nightly backtest after the close fills this table.</p>,
     footer: 'After costs · advisory'};
@@ -95,7 +95,7 @@ export function winningCard({rows, strategies, strategiesFailed = '', loading = 
   if (loading) return null;
   const w = winningNow({rows, strategies, strategiesFailed});
   return {id: 'winning-now', title: 'Winning now', w: 3, urgency: w.urgency, count: w.lines.length, provenance: MODELLED, help: WINNING_HELP,
-    chip: <span className="ui-chip" data-tone={w.winning ? 'ok' : 'info'} data-testid="winning-chip">{w.chip}</span>,
+    chip: <Chip tone={w.winning ? 'ok' : 'info'} data-testid="winning-chip">{w.chip}</Chip>,
     body: w.lines.length ? <GlanceRows scope="winning-now" label="Winning now" testId="winning-now" rows={w.lines} />
       : <p className="ui-state" data-testid="winning-none">No idea type with an edge yet, and no options lane result recorded: an idea type that earns an edge in the nightly backtest shows here first.</p>,
     footer: 'After costs · stress model · advisory'};

@@ -5,7 +5,7 @@
 // IV shifts, the legs behind the worst case, the funds needed after it) and the margin per account. Unknown is said as unknown, never 0.
 // Presentation only: information, never a gate; no order control (nothing here places, changes or blocks anything).
 import Loading from '@/components/ui/Loading';
-import {DataTable} from '@/components/ui';
+import {DataTable, Chip} from '@/components/ui';
 import {useQuery} from '@tanstack/react-query';
 import {getJson} from '@/lib/get-json';
 import {trackerBaseUrl} from '@/lib/backend-transport';
@@ -84,7 +84,7 @@ export function PortfolioRiskBody({data, error = ''}) {
   const {face, reasons} = faceLines(lines, events.replaced);
   return <div data-testid="portfolio-risk">
     {face.length ? <ul className={styles.list} aria-label="Portfolio risk, most urgent first">{face.map((l, i) => (
-      <li key={`${l.rank}-${i}`} data-rank={l.rank}><span className="ui-chip" data-tone={TONE[l.rank] || 'mute'}>{WORD[l.rank] || l.rank}</span>
+      <li key={`${l.rank}-${i}`} data-rank={l.rank}><Chip tone={TONE[l.rank] || 'mute'}>{WORD[l.rank] || l.rank}</Chip>
         <span>{l.text}</span></li>))}</ul> : null}
     <ul className={styles.list} aria-label="Net Greeks by underlying">{unders.map(u => (
       <li key={u.underlying} data-testid="portfolio-risk-underlying">

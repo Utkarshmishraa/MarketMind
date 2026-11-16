@@ -7,6 +7,7 @@ import {DASH, amount, price, tone, whenText} from './trades-words';
 import Help from './Help';
 import {istDateWeekday} from '@/lib/ist-format';
 import styles from './Trades.module.css';
+import {Chip} from '@/components/ui';
 
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
 const STATE_WORDS = {OPEN: 'waiting', EXITED: 'exited', NOT_PLACED: 'not placed'};
@@ -37,7 +38,7 @@ export function VsLine({vs}) {
     <div><dt>System</dt><dd className={styles.num} data-testid="gtt-vs-system">{price(sys.exit_price)} · <span data-tone={tone(sys.net)}>{amount(sys.net)}</span>
       {sys.open_lots ? <small className={styles.dim}> · {sys.open_lots} open</small> : null}</dd></div>
     <div><dt>Difference</dt><dd className={styles.num} data-testid="gtt-vs-diff"><span data-tone={tone(vs.difference)}>{amount(vs.difference)}</span>{' '}
-      <span className="ui-chip" data-tone={VS_TONES[vs.word] || 'info'}>{vs.word}</span><Help text={vs.help} /></dd></div>
+      <Chip tone={VS_TONES[vs.word] || 'info'}>{vs.word}</Chip><Help text={vs.help} /></dd></div>
   </dl>;
 }
 
@@ -47,7 +48,7 @@ export function GttPlanBlock({plan, now}) {
   const lots = Array.isArray(plan.lots) ? plan.lots : [];
   const events = Array.isArray(plan.events) ? plan.events : [];
   return <section className={styles.fileCard} data-testid="gtt-plan">
-    <h4 className={styles.subHead}>System GTT plan <span className="ui-chip" data-tone="info">shadow</span><Help text={plan.label} /></h4>
+    <h4 className={styles.subHead}>System GTT plan <Chip tone="info">shadow</Chip><Help text={plan.label} /></h4>
     <dl className={styles.signals}>
       <div><dt>Stop now</dt><dd className={styles.num} data-testid="gtt-trail-stop">{price(plan.trail_stop)}
         {isNum(plan.initial_stop) && plan.initial_stop !== plan.trail_stop ? <small className={styles.dim}> from {price(plan.initial_stop)}</small> : null}</dd></div>
@@ -79,6 +80,6 @@ export function GttDays({part}) {
       <td>{istDateWeekday(`${d.day}T12:00:00+05:30`) || d.day}</td><td className={styles.num}>{d.legs}{d.unknown ? ` (${d.unknown} not known)` : ''}</td>
       <td className={styles.num} data-tone={tone(d.you)}>{amount(d.you)}</td>
       <td className={styles.num} data-tone={tone(d.system)}>{amount(d.system)}</td>
-      <td className={styles.num}><span data-tone={tone(d.difference)}>{amount(d.difference)}</span> <span className="ui-chip" data-tone={VS_TONES[d.word] || 'info'}>{d.word}</span></td></tr>)}</tbody>
+      <td className={styles.num}><span data-tone={tone(d.difference)}>{amount(d.difference)}</span> <Chip tone={VS_TONES[d.word] || 'info'}>{d.word}</Chip></td></tr>)}</tbody>
   </table>;
 }

@@ -23,7 +23,7 @@
 .filters > summary { cursor: pointer; list-style: none; min-height: var(--tap-min); display: inline-flex; align-items: center; }
 .filters > summary::-webkit-details-marker { display: none; }
 .filters[open] { flex: 1 1 100%; order: 10; }
-.filterBody { display: flex; flex-wrap: wrap; align-items: center; gap: 6px var(--gap); margin-top: 6px; min-width: 0; }
+.filterBody { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp3) var(--gap); margin-top: var(--sp3); min-width: 0; }
 .filterBody > div { margin-bottom: 0; }
 /* UI WP-2 (spec N8, review 16 Nov: nine tap targets under the touch size on a phone): every control and row of this page
    takes the one touch floor (ui.css --tap-min: the touch target on a coarse pointer, 0 with a mouse) */

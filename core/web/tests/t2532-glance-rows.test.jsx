@@ -274,8 +274,9 @@ describe('T-2532 nothing is dropped: each moved sentence is one click away (the 
     'System › Health': ['Kite login needed: the token has expired', 'Market closed: last update 23 h 49 min ago; nothing new until the next session',
       'No session today (weekend or exchange holiday): no recording expected', 'Research: Families answers in 7.1 s (budget 500 ms)',
       'Ticks today: 0 accepted, 0 rejected', 'Machine can close at ~18:10 IST once the backups finish.'],
+    // UI refinement ST5: the stores and backups moved to Health; their sentence was asserted on Settings
+
     'System › Kite and accounts': ['Kite API use is under 80% of every limit', 'Portfolio analysis includes your mutual funds'],
-    'System › Settings': ['Sizes are measured by this machine’s watchdog every 6 hours'],
     'Research › Results': ['no plain-buying control for this idea type: graded on its own result after costs; missing: after-cost result above zero',
       'Bull and bear flag, day candles — bull flag: no edge on development'],
     'Research › Test a day': ['2026-10-26 · failed · ran out of its memory allowance', 'Each trading day runs by itself after the close'],

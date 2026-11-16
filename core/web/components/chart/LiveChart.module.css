@@ -38,7 +38,7 @@
 .grid { display: grid; grid-template-columns: var(--side-col) minmax(0, 1fr) minmax(280px, 23%); gap: 10px; align-items: start; }   /* Part 9: the symbol rail is the one left-menu width (layout.json bp.*.side, the Desk's too); T-610: the context panel 23% */
 .rail, .context { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .rail { background: var(--s1); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
-.railHead { margin: 0 0 4px; font-size: 12px; color: var(--dim); font-weight: 600; display: flex; gap: 6px; align-items: center; }
+.railHead { margin: 0 0 var(--sp2); font-size: 12px; color: var(--dim); font-weight: 600; display: flex; gap: var(--sp3); align-items: center; }
 .railSection { display: flex; flex-direction: column; gap: 2px; min-width: 0; }   /* Part 9: a section of the one left menu (SideHead) */
 .railHead kbd { font-size: 12px; border: 1px solid var(--line2); border-radius: 3px; padding: 0 4px; letter-spacing: 0; }
 .railList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -94,7 +94,7 @@
 .frame :global(.mia-chart-chip) { position: absolute; right: 8px; top: 8px; z-index: 5; background: var(--s3); border: 1px solid var(--line2); border-radius: 999px; padding: 2px 10px; font-size: 13px; }
 .readout { margin: 0; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 13.5px; color: var(--tx); min-height: 18px; }
 .card { background: var(--s1); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; min-width: 0; }
-.cardHead { margin: 0 0 8px; font-size: 12px; color: var(--dim); font-weight: 600; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cardHead { margin: 0 0 var(--sp4); font-size: 12px; color: var(--dim); font-weight: 600; display: flex; flex-wrap: wrap; gap: var(--sp3); align-items: center; }
 .cardHead .dim { text-transform: none; letter-spacing: 0; font-weight: 400; }
 .swatch { display: inline-block; width: 16px; height: 0; border-top: 2px solid; flex: none; }
 .reason { margin: 6px 0 0; font-size: 13px; color: var(--mu); }
@@ -188,7 +188,7 @@
   /* UI WP-2 (spec CH8, owner review 16 Nov: on a phone the chart started at y 760 of 812 under five KPI tiles, nine
      index chips and the toolbar): the chart first, then the key figures, the controls, the context and the symbol list;
      the index chips are one select */
-  .page { display: flex; flex-direction: column; gap: 8px; }
+  .page { display: flex; flex-direction: column; gap: var(--sp4); }
   .page > .root, .page .grid { display: contents; }
   .page .main { order: 1; }
   .page > :global(.ui-kpis) { order: 2; }
@@ -285,7 +285,7 @@
 /* Owner 6 Nov: the zoom buttons sit on the chart's top left, one set per chart; sizes are the shared control tokens */
 .zoomBar { position: absolute; top: 4px; left: 4px; z-index: 3; display: inline-flex; gap: 2px; }
 .zoomBtn { min-height: var(--ctl-h); min-width: var(--ctl-h); padding: 0 6px; border: 1px solid var(--line); border-radius: 5px; background: var(--s2); color: var(--tx); font-size: 12px; cursor: pointer; }
-.toggle { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; min-height: var(--ctl-h); background: var(--s2); color: var(--mu); font-size: 12px; cursor: pointer; white-space: nowrap; max-width: 100%; }
+.toggle { display: inline-flex; align-items: center; gap: var(--sp2); border: 1px solid var(--line); border-radius: 999px; padding: var(--sp1) var(--sp4); min-height: var(--ctl-h); background: var(--s2); color: var(--mu); font-size: 12px; cursor: pointer; white-space: nowrap; max-width: 100%; }
 /* UI WP-2 (spec CH7, review 16 Nov: a My trades chip ran 8 px past the window at 1366): chips in the menu, the toggles and
    the trade card wrap inside their column instead of running past it */
 .toggle, .railItem :global(.ui-chip), .fillList :global(.ui-chip) { white-space: normal; overflow-wrap: break-word; max-width: 100%; }

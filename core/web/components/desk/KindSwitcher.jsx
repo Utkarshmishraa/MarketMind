@@ -4,6 +4,7 @@
 // MarketMind does not produce is still drawn and says so) and the indices or stocks it covers. The buttons wrap on a
 // narrow screen, so nothing is cut off. Every word is served (core/ideas/desk_view_kinds.py) or ./kinds.js. Presentation only.
 import EmptyState from '@/components/ui/EmptyState';
+import ChoiceChips from '@/components/ui/ChoiceChips';
 import {KINDS, emptyLine, kindCounts, kindSections, notProduced, sideChips, underChips} from './kinds';
 import styles from './DeskView.module.css';
 
@@ -17,27 +18,20 @@ export default function KindSwitcher({sections, catalogue, kind = 'all', side = 
   const shown = rowsIn(kindSections(sections, kind, side, under));
   const line = emptyLine(catalogue, kind, side, shown);
   const gaps = k ? notProduced(catalogue, kind) : [];
-  // WP-1: replace the three button rows with the shared tabs / chips pattern once it lands (same buttons, same words)
+  // the three rows are the shared choice chips (components/ui/ChoiceChips): same buttons, same words
   return <div className={styles.kinds} data-testid="desk-kinds" data-kind={kind}>
-    <div role="group" aria-label="Kind of idea" className={styles.segRow} data-testid="desk-kind-switcher">
-      {KINDS.map(([id, label]) => <button key={id} type="button" className="ui-btn" aria-pressed={kind === id} data-kind={id}
-        onClick={() => onChoose({kind: id, side: 'all', under: 'all'})}>{label} <span className="num">{counts[id]}</span></button>)}
-    </div>
+    <ChoiceChips label="Kind of idea" testId="desk-kind-switcher" value={kind}
+      choices={KINDS.map(([id, label]) => ({id, label, count: counts[id], data: {'data-kind': id}}))}
+      onChoose={(id) => onChoose({kind: id, side: 'all', under: 'all'})} />
     {k ? <>
       {k.watches ? <p className={styles.dim} data-testid="desk-kind-watches">{k.watches}</p> : null}
-      <div role="group" aria-label="Side" className={styles.segRow} data-testid="desk-side-chips">
-        <button type="button" className="ui-btn" aria-pressed={side === 'all'} data-side="all" onClick={() => onChoose({side: 'all'})}>
-          Every side <span className="num">{rowsIn(kindSections(sections, kind, 'all', under))}</span></button>
-        {sides.chips.map(s => <button key={s.id} type="button" className="ui-btn" aria-pressed={side === s.id} data-side={s.id}
-          data-produced={s.produced ? undefined : 'no'} title={s.produced ? undefined : s.line} onClick={() => onChoose({side: s.id})}>
-          {s.label} {s.produced ? <span className="num">{s.n}</span> : <span className={styles.dim}>not yet</span>}</button>)}
-        {sides.waiting && side === 'all' ? <span className={styles.dim} data-testid="desk-no-side">{`${sides.waiting} watching, no side yet`}</span> : null}
-      </div>
-      {unders.length ? <div role="group" aria-label="Covers" className={styles.segRow} data-testid="desk-under-chips">
-        <button type="button" className="ui-btn" aria-pressed={under === 'all'} data-under="all" onClick={() => onChoose({under: 'all'})}>All</button>
-        {unders.map(u => <button key={u.id} type="button" className="ui-btn" aria-pressed={under === u.id} data-under={u.id}
-          onClick={() => onChoose({under: u.id})}>{u.label} <span className="num">{u.n}</span></button>)}
-      </div> : null}
+      <ChoiceChips label="Side" testId="desk-side-chips" value={side} onChoose={(id) => onChoose({side: id})}
+        choices={[{id: 'all', label: 'Every side', count: rowsIn(kindSections(sections, kind, 'all', under)), data: {'data-side': 'all'}},
+          ...sides.chips.map(s => ({id: s.id, label: s.label, count: s.produced ? s.n : null, note: s.produced ? null : 'not yet',
+            title: s.produced ? undefined : s.line, data: {'data-side': s.id, 'data-produced': s.produced ? undefined : 'no'}}))]}
+        extra={sides.waiting && side === 'all' ? <span className={styles.dim} data-testid="desk-no-side">{`${sides.waiting} watching, no side yet`}</span> : null} />
+      {unders.length ? <ChoiceChips label="Covers" testId="desk-under-chips" value={under} onChoose={(id) => onChoose({under: id})}
+        choices={[{id: 'all', label: 'All', data: {'data-under': 'all'}}, ...unders.map(u => ({id: u.id, label: u.label, count: u.n, data: {'data-under': u.id}}))]} /> : null}
       {gaps.length && side === 'all' ? <div data-testid="desk-kind-gaps">{gaps.map(g => <p key={g} className={styles.dim}>{g}</p>)}</div> : null}
     </> : null}
     {line ? <div data-testid="desk-kind-empty"><EmptyState title={line} /></div> : null}

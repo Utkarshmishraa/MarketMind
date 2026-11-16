@@ -7,7 +7,6 @@ import {backendFetch} from '@/lib/api-client';
 import {ideasBaseUrl} from '@/lib/backend-transport';
 import {istClock} from '@/lib/ist-format';
 import {QUERY_KEYS, POLL_DEFAULTS} from '@/hooks/query-core';
-import {Chip} from '@/components/ui/StateLine';
 import GlanceRows from '@/components/ui/GlanceRows';
 import {DELIVERY_PATH, NEEDS_TAB, chromeState, disableChrome, enableChrome, onChromeState, sendChromeTest} from '@/components/alerts-global/chrome-notify';
 import styles from './SystemScreens.module.css';
@@ -68,7 +67,3 @@ export function ChromeNotifyBody() {
   </div>;
 }
 
-export const ChromeChip = () => {
-  const words = STATE_WORDS[useChromeState()];
-  return <Chip tone={words.tone}>{words.chip}</Chip>;
-};

@@ -26,12 +26,8 @@ export function DecisionBody({card}) {
 
 export function LevelsBody({card, chart = null}) {
   return <>
-    <ul className={styles.moneylist} data-testid="levels-card">
-      {card.rows.map(r => <li key={r.key} className={styles.money} data-tone={r.tone || undefined} data-level={r.key}>
-        <span className={styles.moneyk}>{r.label}</span>
-        <span className={styles.moneyv}>{r.value}{r.sub ? <> <span className={styles.moneysub}>{r.sub}</span></> : null}</span>
-      </li>)}
-    </ul>
+    {/* the one key-value row (components/ui/FactRows), as the other case cards */}
+    <FactRows rows={facts(card.rows)} label="Trade levels" testId="levels-card" />
     {card.text ? <p className={styles.state} data-testid="levels-paper">{card.text}</p> : null}
     <p className={styles.label}>{card.note}</p>
     {chart}

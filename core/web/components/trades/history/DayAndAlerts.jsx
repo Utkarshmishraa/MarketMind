@@ -19,6 +19,7 @@ import {kiteDisplayName} from '@/lib/personal-trades';
 import {DAY, F} from '@/lib/desk-shared';
 import {DEFAULT_ACCOUNT, withAccount} from '@/lib/account-choice';
 import styles from './History.module.css';
+import {Chip} from '@/components/ui';
 
 const kv = lines => lines.map((line, i) => ({key: `${line.k}-${i}`, label: line.k, value: line.v ?? '—', tone: line.tone || 'calm'}));
 // T-3419: `account` = the viewer's Kite account choice (a, b or both): your side is that account's own trades
@@ -41,7 +42,7 @@ export function DayVsIdeasView({body}) {
   if (!view.available) return <EmptyState state="unavailable" title={view.text} reason="The review compares your trades with the ideas; it is read again on the next refresh." />;
   return <div data-testid="trades-day-review">
     {[view.yours, view.mia].map((part, i) => <section key={part.title} data-testid={i === 0 ? 'dayreview-yours' : 'dayreview-mia'}>
-      <h4 className={styles.dim}>{part.title} <span className="ui-chip" data-tone="mute">{part.tag}</span></h4>
+      <h4 className={styles.dim}>{part.title} <Chip tone="mute">{part.tag}</Chip></h4>
       {part.unavailable ? <p className={styles.dim}>Not available: {part.unavailable}</p> : <FactRows facts={kv(part.rows)} label={part.title} />}
     </section>)}
     {view.overlap.length ? <p className={styles.dim} data-testid="dayreview-overlap">Both: {view.overlap.join(' · ')}</p> : null}

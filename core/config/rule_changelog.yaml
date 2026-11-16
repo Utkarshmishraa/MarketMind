@@ -282,6 +282,19 @@ entries:
      what: "ideas.yaml options loses the intraday signal keys (opening_range_minutes, last_signal_ist, min_bar_volume_ratio) with the intraday option lane; the family's ideas now come from the options alert lane."}
   - {<<: *lane8nov, family: INTRADAY_BREAKDOWN, from_version: intraday-v1@ac621d22eb86, to_version: intraday-v1@544b1b534025,
      what: "ideas.yaml options loses the intraday signal keys (opening_range_minutes, last_signal_ist, min_bar_volume_ratio) with the intraday option lane; the family's ideas now come from the options alert lane."}
+  # ---- 16 Nov 2026: the premium-risk cap (committee P0)
+  - &cap16nov
+    family: STAGED_BREAKOUT
+    from_version: staged-v1@ae66909e78f3
+    to_version: staged-v1@772ce36f5cac
+    date: "2026-11-16"
+    what: "ideas.yaml options gains max_risk_pct 35: when the chart stop would risk more than 35% of the option premium the plan stop is capped there, the chart stop is kept and shown, and risk per lot and the R targets use the plan stop."
+    why: Trading committee review of 16 Nov 2026 (P0) - the stop had a floor but no ceiling; a 12 Nov replay alert risked 72% of its premium and a live 16 Nov alert 99%. Starting value from the 16 Nov live alerts (26 of 28 at 17.5-18.1%, the rest under 24%), UNCALIBRATED.
+    evidence: commit 232de92e7; local-data/reviews/2026-11-17-committee-rules-and-values.md; core/ideas/tests/test_review_p0_option_risk_cap.py
+    approval_ref: 'owner 16 Nov 2026 (committee review; P0 fixes to ship)'
+  - {<<: *cap16nov, family: STAGED_BREAKDOWN}
+  - {<<: *cap16nov, family: INTRADAY_BREAKOUT, from_version: intraday-v1@544b1b534025, to_version: intraday-v1@ecdd98780deb}
+  - {<<: *cap16nov, family: INTRADAY_BREAKDOWN, from_version: intraday-v1@544b1b534025, to_version: intraday-v1@ecdd98780deb}
   # ---- research strategies (config/research_strategies.yaml), 15 Oct 2026 (T-776)
   - &research
     family: S01_ORB
