@@ -126,7 +126,7 @@ class Inputs:
 
     @staticmethod
     def _ai() -> tuple[str, str | None]:
-        from shared.contracts.aiad_client import client_token
+        from shared.contracts.ai_client import client_token
         return os.getenv("AIAD_URL", "http://127.0.0.1:8766").strip().rstrip("/"), client_token()
 
     async def news_items(self, window_hours: int, pages: int, limit: int) -> list[dict] | None:

@@ -49,7 +49,7 @@ class StreamSummary:
 
 
 def ai_reader(timeout: float, transport: httpx.BaseTransport | None = None) -> Reader:
-    from shared.contracts.aiad_client import client_token
+    from shared.contracts.ai_client import client_token
     base = os.getenv("AIAD_URL", "http://127.0.0.1:8766").strip().rstrip("/")
     token = client_token("SCHEDULER_AIAD_TOKEN_FILE")
 
