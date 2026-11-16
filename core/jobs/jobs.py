@@ -14,8 +14,8 @@ from jobs import blackout
 from config_cache import load_yaml
 
 from shared.session import IST   # T-2838: the one IST constant
-MIA_ROOT = Path(__file__).resolve().parents[1]
-CONFIG_PATH = MIA_ROOT / "config" / "batches.yaml"
+CORE_ROOT = Path(__file__).resolve().parents[1]
+CONFIG_PATH = CORE_ROOT / "config" / "batches.yaml"
 
 
 class ConfigError(ValueError):
@@ -24,7 +24,7 @@ class ConfigError(ValueError):
 
 def resolve(path: str | Path) -> Path:
     path = Path(path)
-    return path if path.is_absolute() else MIA_ROOT / path
+    return path if path.is_absolute() else CORE_ROOT / path
 
 
 def _hhmm(value: str, what: str) -> time:
@@ -111,7 +111,7 @@ class LoopSchedule:
     recorder_start: str                    # trading days: the live-session recorder runs from here ...
     recorder_stop: str                     # ... until here (also its --stop)
     recorder_max_starts: int               # a crashing recorder is not restarted all day
-    # T-1206: AIAD's knowledge intake (POST /v1/knowledge/intake): every aiad_session_minutes inside the session window
+    # T-1206: ai's knowledge intake (POST /v1/knowledge/intake): every aiad_session_minutes inside the session window
     # on a session day, every aiad_other_minutes otherwise
     aiad_session_from: str = "CM_CAS.open-30m"
     aiad_session_to: str = "FO.close+5m"

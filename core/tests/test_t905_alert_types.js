@@ -46,7 +46,7 @@ test('no retired type has an effect, and no retired type is a live tier', () => 
   }
 });
 
-test('a held MIA idea that hits TIME_EXIT / EXPIRY_EXIT sounds, banners and flashes like a plan exit', () => {
+test('a held core idea that hits TIME_EXIT / EXPIRY_EXIT sounds, banners and flashes like a plan exit', () => {
   // the user holds the idea: an open position linked to the idea (no position_id on the idea's own alert row)
   const active = [{position_id: 'P7', key: 'P7', name: 'SIMULATED NIFTY 25000 CE', tradingsymbol: 'NIFTY26O2025000CE', link: {idea_id: 'IDEA-1'}}];
   for (const type of ['TIME_EXIT', 'EXPIRY_EXIT']) {

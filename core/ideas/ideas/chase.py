@@ -1,10 +1,10 @@
-"""T-1337: the chase warning (live 22 Oct 2026: RADICO NOV 4200 PE bought at 134.00, 10.6% above MIA's 121.15 entry;
-with MIA's stop 99.90 and T1 142.40 the reward:risk from 134 was about 0.25).
+"""T-1337: the chase warning (live 22 Oct 2026: RADICO NOV 4200 PE bought at 134.00, 10.6% above core's 121.15 entry;
+with core's stop 99.90 and T1 142.40 the reward:risk from 134 was about 0.25).
 
 One pure fact, used in two places: the entry card (``plain_facts.plain_block``: the live buy price with its age against
-the card's entry) and your own trade linked or matched to an MIA idea (``monitor.build_monitor`` active rows: your
-average fill against the idea's entry). It says how far the price is past MIA's entry in rupees per unit and per lot,
-as a share of the way from the entry to T1, and the reward:risk to T1 / T2 from that price with MIA's own stop.
+the card's entry) and your own trade linked or matched to a core idea (``monitor.build_monitor`` active rows: your
+average fill against the idea's entry). It says how far the price is past core's entry in rupees per unit and per lot,
+as a share of the way from the entry to T1, and the reward:risk to T1 / T2 from that price with core's own stop.
 
 A LABEL only (D-006: personal limits are advisory, never gates): nothing is blocked, held or changed. The amber tone uses
 the gate's own thresholds (risk.yaml entry.max_premium_chase_percent and entry.min_risk_reward, passed in by the

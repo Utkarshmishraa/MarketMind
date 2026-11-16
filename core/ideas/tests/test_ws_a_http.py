@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.testclient import TestClient
 
 from ideas.api import create_app
-from ideas.http_perf import ChartCache, SelectiveGZip, chart_ttl_seconds
+from ideas.http_perf import SelectiveGZip
 from ideas.operations import Operations
 from ideas.market_client import MarketClient
 from ideas.storage import Repository
@@ -108,68 +108,6 @@ def _alert(repo, decision_id, at, decision="ALERT_CE"):
                      (decision_id, at, "NIFTY", decision, 0, "HIGH", json.dumps({"decision_id": decision_id, "decision": decision})))
 
 # ---- chart cache -----------------------------------------------------------------------------------------
-def test_chart_ttl_follows_the_bar_boundary():
-    t = datetime(2026, 10, 5, 10, 30, 20, tzinfo=IST)
-    assert 40 < chart_ttl_seconds("1m", t) < 44              # 40 s to the minute + 3 s grace
-    assert 279 < chart_ttl_seconds("5m", t) < 284            # next 5m boundary 10:35:00
-    assert 879 < chart_ttl_seconds("15m", t) < 884           # next 15m boundary 10:45:00
-    assert 2680 < chart_ttl_seconds("60m", t) < 2690         # hourly bars close at :15 -> 11:15:00
-    after_close = datetime(2026, 10, 5, 16, 0, tzinfo=IST)
-    assert 23 * 3600 < chart_ttl_seconds("day", after_close) <= 86400    # until tomorrow 15:35
-    assert chart_ttl_seconds("day", datetime(2026, 10, 5, 9, 0, tzinfo=IST)) == pytest.approx(6.58 * 3600, abs=60)
-
-def test_chart_cache_serves_stale_marked_never_fabricated():
-    cache = ChartCache()
-    assert cache.stale(("k",), "kite down") is None          # nothing cached: no invented data
-    cache.put(("k",), {"candles": [1, 2, 3]}, "5m")
-    assert cache.fresh(("k",)) == {"candles": [1, 2, 3]}
-    stale = cache.stale(("k",), "HTTPStatusError 429")
-    assert stale["stale"] is True and stale["candles"] == [1, 2, 3] and "429" in stale["stale_reason"]
-    assert "stale" not in cache.fresh(("k",))
-
-def test_watch_chart_hits_kite_once_per_bar_and_serves_stale_on_failure(app_repo, monkeypatch):
-    app, repo = app_repo
-    import ideas.candles as candles_module
-    calls = []
-    outcomes = {"fail": False}
-
-    class Candle:
-        is_closed = True
-        close_time = datetime(2020, 1, 1, tzinfo=timezone.utc)
-
-    async def fake_fetch(**kwargs):
-        calls.append(kwargs["interval"])
-        if outcomes["fail"]:
-            raise RuntimeError("Kite 502")
-        return [Candle()]
-
-    async def resolve(token):
-        return {"exchange": "NSE", "symbol": "X", "token": token}
-
-    monkeypatch.setattr(candles_module, "fetch_zerodha_candles", fake_fetch)
-    import ideas.api as api_module
-    monkeypatch.setattr(api_module, "chart_projection", lambda c, i, tf: {"candles": [1], "timeframe": tf}, raising=False)
-    import ideas.option_charts as option_charts
-    monkeypatch.setattr(option_charts, "chart_projection", lambda c, i, tf: {"candles": [1], "timeframe": tf})
-    with TestClient(app) as client:
-        monkeypatch.setattr(app.state.market, "zerodha_credentials", lambda: ("k", "t"))
-        # watch_market is a closure; patch its resolve through the class
-        from ideas.watch_market import WatchMarket
-        monkeypatch.setattr(WatchMarket, "resolve", lambda self, token: resolve(token))
-        first = client.get("/api/ideas/watch/chart?instrument_token=1&timeframe=5m")
-        second = client.get("/api/ideas/watch/chart?instrument_token=1&timeframe=5m")
-        assert first.status_code == 200 and second.status_code == 200 and len(calls) == 1
-        # expire the entry, then make Kite fail: last good candles come back marked stale
-        key = ("watch", 1, "5m")
-        expires, stored, result = app.state.chart_cache._items[key]
-        app.state.chart_cache._items[key] = (0.0, stored, result)      # expire the entry deterministically
-        outcomes["fail"] = True
-        third = client.get("/api/ideas/watch/chart?instrument_token=1&timeframe=5m")
-        assert key and third.status_code == 200 and third.json()["stale"] is True and "Kite 502" in third.json()["stale_reason"]
-        assert len(calls) == 2
-        # a different key with nothing cached surfaces the error (no fabricated candles)
-        with pytest.raises(RuntimeError):
-            client.get("/api/ideas/watch/chart?instrument_token=2&timeframe=5m")
 
 # ---- operations summary ----------------------------------------------------------------------------------
 def test_summary_is_computed_in_sql_and_cached(tmp_path, monkeypatch):

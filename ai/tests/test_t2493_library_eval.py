@@ -1,6 +1,6 @@
 """T-2493 item 6: the real-question evaluation of the AI library (ai/docs/evaluation/T-2493-library-eval.md).
 
-20 questions of the kinds the AIAD request log holds (why is X moving, latest news, results, index direction, history)
+20 questions of the kinds the ai request log holds (why is X moving, latest news, results, index direction, history)
 over a 28-document SIMULATED library with the faults measured live on 29 Oct (another company with the same first word,
 a wrong tag, the same story twice under two names, stale and future-dated stories, the retired engine's records). Each
 question runs through the production path (library.find_documents over store.search_knowledge, as the Desk and Ask

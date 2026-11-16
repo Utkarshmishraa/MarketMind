@@ -1,9 +1,9 @@
 """Load the machine's local model for the market session, and keep it until the session ends (T-2459).
 
-`ai-router warm --until HH:MM` loads the model AIAD would pick (resident, configured or chosen from the GPU:
+`ai-router warm --until HH:MM` loads the model ai would pick (resident, configured or chosen from the GPU:
 `pick_model`) and records the end of today's session window; `ai-router warm --unload` frees the GPU. The host watchdog
 runs the load ONCE per verified session day at its warm window start and passes the window end (G9: the one hold rule,
-a special session such as Muhurat included), so the first answer at the open is fast; AIAD has no market clock of its
+a special session such as Muhurat included), so the first answer at the open is fast; ai has no market clock of its
 own.
 
 Ollama keeps a model for the keep_alive of the *latest* request, so every chat request uses `session_keep_alive`. Every
@@ -55,13 +55,13 @@ def idle_keep_alive() -> str | int:
         return raw
 
 
-# G9 (time-awareness audit, 24 Oct 2026): MIA owns the market calendar (core/shared/session.py); AIAD keeps no clock
+# G9 (time-awareness audit, 24 Oct 2026): core owns the market calendar (core/shared/session.py); ai keeps no clock
 # rule of its own (the old AIAD_MARKET_WINDOW_IST 08:55-15:45 + weekday rule held the GPU ~6 h on a weekday holiday and,
 # not knowing Muhurat Sun 8 Nov 2026, kept only the idle keep-alive there, so the host watchdog reloaded the model every
-# 10 minutes). The caller that knows the session tells AIAD the IST day and the end of today's session window:
+# 10 minutes). The caller that knows the session tells ai the IST day and the end of today's session window:
 # the host watchdog with `ai-router warm --until HH:MM` (its warm window from the one hold rule) and the server's Start
 # AI relay (POST /v1/model/warm: trading_day false clears it, session_until sets it). One small file in the data dir,
-# shared by the CLI process and the API process; a day nobody told AIAD about keeps only the idle keep-alive.
+# shared by the CLI process and the API process; a day nobody told ai about keeps only the idle keep-alive.
 SESSION_FILE = "session-until.json"
 _session_lock = threading.Lock()
 
@@ -90,7 +90,7 @@ def set_session_until(day: str, until: str | None) -> None:
 
 
 def session_end(now: datetime | None = None) -> datetime | None:
-    """The end of today's session window as an aware IST datetime, or None (nobody told AIAD about today, the file is
+    """The end of today's session window as an aware IST datetime, or None (nobody told ai about today, the file is
     unreadable, or the end has passed)."""
     local = (now or datetime.now(timezone.utc)).astimezone(IST)
     try:

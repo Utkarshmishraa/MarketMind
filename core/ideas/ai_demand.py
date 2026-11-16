@@ -1,6 +1,6 @@
 """T-3495 (owner 13 Nov 2026: "ai should go down with stack; only up when required or used"): the AI service and the
 local model runtime (Ollama) are not kept running for nothing. When the ideas service asks the AI for text (an idea
-review, a decision explanation, a Desk answer: ideas.aiad_text), it leaves ONE small file for the host watchdog,
+review, a decision explanation, a Desk answer: ideas.ai_text), it leaves ONE small file for the host watchdog,
 ``ai-demand.json`` in MARKETMIND_RESTART_REQUESTS_DIR (the folder of the T-1519 restart request, the one folder ideas
 writes for the watchdog): ``{"schema": "mm.ai_demand.v1", "at": <ISO time>}``. The watchdog (deploy/docker/rest_cycle.py
 ai_demand_step) reads it as untrusted data: a fresh demand while ai is not running starts ai and Ollama; ai it started

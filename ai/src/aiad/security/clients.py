@@ -1,4 +1,4 @@
-"""Named service clients (for example MIA) and their bearer tokens — AIAD's application registry.
+"""Named service clients (for example core) and their bearer tokens — ai's application registry.
 
 A token is shown once when created and stored only as a SHA-256 hash, so the database cannot leak a
 usable credential. Each client has scopes, can be revoked, and is separate from the browser session

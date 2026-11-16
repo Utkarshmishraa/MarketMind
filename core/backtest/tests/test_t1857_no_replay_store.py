@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-MIA = Path(__file__).resolve().parents[2]
-REPO = MIA.parent
+CORE = Path(__file__).resolve().parents[2]
+REPO = CORE.parent
 CONFIGS = ["core/config/backtest.yaml", "core/config/selection.yaml", "core/config/storage_stores.json",
            "deploy/docker/data-volumes.json", "docs/architecture/owners.yaml"]
 

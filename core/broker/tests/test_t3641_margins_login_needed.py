@@ -10,9 +10,9 @@ from zoneinfo import ZoneInfo
 import httpx
 import pytest
 
-MIA_ROOT = Path(__file__).resolve().parents[2]
-if str(MIA_ROOT) not in sys.path:
-    sys.path.append(str(MIA_ROOT))
+CORE_ROOT = Path(__file__).resolve().parents[2]
+if str(CORE_ROOT) not in sys.path:
+    sys.path.append(str(CORE_ROOT))
 
 from src.services import broker_positions as bp  # noqa: E402
 from src.services import margins_service as ms  # noqa: E402

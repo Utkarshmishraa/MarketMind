@@ -73,29 +73,3 @@ def test_knowledge_metrics_route_returns_service_payload(monkeypatch, client):
     body = res.json()
     assert body["documents"]["count"] == 12
 
-
-def test_candle_report_route_returns_storage_report(monkeypatch, client):
-    from src.services import candle_sync
-
-    monkeypatch.setattr(
-        candle_sync,
-        "storage_report",
-        lambda: {
-            "generatedAt": "2026-08-02T00:00:00Z",
-            "totalSymbols": 2,
-            "totalSizeBytes": 2048,
-            "noDataSymbols": 0,
-            "sampleSize": 2,
-            "symbols": [
-                {"symbol": "INFY", "bars": 200},
-                {"symbol": "SBIN", "bars": 180},
-            ],
-        },
-    )
-
-    res = client.get("/zerodha/candles/report")
-
-    assert res.status_code == 200
-    body = res.json()
-    assert body["totalSymbols"] == 2
-    assert len(body["symbols"]) == 2

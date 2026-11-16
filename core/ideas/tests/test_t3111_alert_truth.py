@@ -214,10 +214,7 @@ def test_shown_is_gone_and_recorded_at_is_stated(store):
     history = _history(store)
     body = history.day(DAY)
     assert "shown" not in body["by_state"] and "shown" not in body["items"][0]
-    assert "shown" not in alert_history.CSV_FIELDS
     assert "recorded_at is when this list copied it" in body["note"]
-    with pytest.raises(alert_history.HistoryError):
-        history.mark([{"event_id": "x", "state": "SHOWN"}])
 
 
 # ── item 5: stored verdicts and the day's story ─────────────────────────────────────────────────────────────────────

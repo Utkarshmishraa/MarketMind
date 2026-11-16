@@ -1,15 +1,15 @@
-"""The server's news-derived market events, fed from AIAD news (T-1259).
+"""The server's news-derived market events, fed from ai news (T-1259).
 
 Before T-1159 every server news refresh published MarketIngested and the knowledge sink projected the snapshot into
-market_events / stock_objects. With AIAD as the news writer the server no longer refreshes, so that projection
-stopped. Owner (docs/architecture/owners.yaml): AIAD owns news; the server owns its own market_events table. So the
-server projects AIAD's stories itself, through its one news read adapter (`news_reader.list_news`): no second
+market_events / stock_objects. With ai as the news writer the server no longer refreshes, so that projection
+stopped. Owner (docs/architecture/owners.yaml): ai owns news; the server owns its own market_events table. So the
+server projects ai's stories itself, through its one news read adapter (`news_reader.list_news`): no second
 collector and no clock of its own.
 
 A market_events reader calls `refresh()`: when the last projection is older than REFRESH_SECONDS it starts ONE
-background projection and returns at once (MIA never waits on AIAD), and `freshness()` labels what the reader serves:
-  OK     the last projection used an AIAD page that AIAD itself calls OK, younger than STALE_AFTER_SECONDS
-  STALE  not projected since the server started, AIAD gave no page (off / refused), AIAD's page is STALE, or the
+background projection and returns at once (core never waits on ai), and `freshness()` labels what the reader serves:
+  OK     the last projection used an ai page that ai itself calls OK, younger than STALE_AFTER_SECONDS
+  STALE  not projected since the server started, ai gave no page (off / refused), ai's page is STALE, or the
          last good projection is older than STALE_AFTER_SECONDS; `reason` says which
 """
 from __future__ import annotations
@@ -24,8 +24,8 @@ from src.services import ai_gateway, knowledge_repository, news_reader
 
 _log = get_logger("broker.news_events", component="NEWS")   # shared.observability transport
 
-REFRESH_SECONDS = 5 * 60           # AIAD ingests every 15 min; a reader sees a new batch within 5 min of its page
-STALE_AFTER_SECONDS = 45 * 60      # AIAD's own STALE rule (aiad.news.contracts.STALE_AFTER_SECONDS)
+REFRESH_SECONDS = 5 * 60           # ai ingests every 15 min; a reader sees a new batch within 5 min of its page
+STALE_AFTER_SECONDS = 45 * 60      # ai's own STALE rule (aiad.news.contracts.STALE_AFTER_SECONDS)
 PAGE_PARAMS = dict(region="IN", large_only=False, include_us_macro=True, min_sources=1, offset=0, limit=200,
                    force=False)    # the page the old MarketIngested publisher projected
 
@@ -38,7 +38,7 @@ def _now_iso() -> str:
 
 
 def project_now() -> dict:
-    """Read AIAD's current page through the adapter and project it into market_events. Returns the attempt."""
+    """Read ai's current page through the adapter and project it into market_events. Returns the attempt."""
     page = news_reader.list_news(**PAGE_PARAMS)
     fresh = page.get("freshness") or {}
     if fresh.get("source") != "aiad":   # the adapter fell back to this server's old stored headlines: nothing new
@@ -46,7 +46,7 @@ def project_now() -> dict:
                   "as_of": _state.get("as_of"), "events": 0}
     else:
         snapshot = {"items": page.get("items") or [], "fetched_at": fresh.get("asOf")}
-        # AIAD indexes its own stories into its knowledge store; publishing them back would index them twice
+        # ai indexes its own stories into its knowledge store; publishing them back would index them twice
         out = knowledge_repository.project_market_knowledge_from_snapshot(snapshot, index_knowledge=False)
         stale = fresh.get("status") != "OK"
         result = {"status": "STALE" if stale else "OK",
@@ -68,7 +68,7 @@ def _run() -> None:
 
 def refresh(now: float | None = None) -> bool:
     """Start one background projection when due. Never blocks; True when one started."""
-    if not ai_gateway.configured():   # no AIAD on this machine: nothing to project, and the label says so
+    if not ai_gateway.configured():   # no ai on this machine: nothing to project, and the label says so
         _state.update(status="STALE", reason="The AI service is not configured on this machine (no client token)", events=0)
         return False
     now = time.monotonic() if now is None else now

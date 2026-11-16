@@ -11,6 +11,7 @@ from functools import lru_cache
 from typing import Any
 
 from ideas.session import IST, MarketSession, MarketSessionEngine
+from ideas.clock import parse_iso_utc
 
 _TABLES = {"regime": "regime_snapshots"}   # T-2144: breadth snapshots retired with the NIFTY engine
 
@@ -20,22 +21,12 @@ def _engine() -> MarketSessionEngine:
     return MarketSessionEngine()
 
 
-def _parse(value: str | None) -> datetime | None:
-    if not value:
-        return None
-    try:
-        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
-
-
 def data_status(captured_at: str | None, now: datetime | None = None, engine: MarketSessionEngine | None = None) -> dict[str, Any]:
     """status LIVE | CLOSED | STALE | UNAVAILABLE plus the session name and the snapshot's own ``as_of``."""
     now = now or datetime.now(timezone.utc)
     engine = engine or _engine()
     session = engine.current_session(now)
-    captured = _parse(captured_at)
+    captured = parse_iso_utc(captured_at)
     out: dict[str, Any] = {"session": session.value, "as_of": captured.isoformat() if captured else None}
     if captured is None:
         return {**out, "status": "UNAVAILABLE", "status_reason": "snapshot has no capture time"}

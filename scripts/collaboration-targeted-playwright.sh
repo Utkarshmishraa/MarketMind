@@ -59,7 +59,7 @@ trap stop_servers EXIT
 
 (cd "$C" && NEXT_TELEMETRY_DISABLED=1 AI_PORT=9 ORCHESTRATOR_PORT=9 TRACKER_PORT=9 ./node_modules/.bin/next build) >"$LOGDIR/client-build.log" 2>&1 || { tail -30 "$LOGDIR/client-build.log"; exit 1; }
 
-# T-1208: server-rendered pages read MIA's config from the Orchestrator; the stub answers that one read with the fixture
+# T-1208: server-rendered pages read core's config from the Orchestrator; the stub answers that one read with the fixture
 start_ideas_stub "$C" "$LOGDIR"
 (cd "$C" && exec setsid env NEXT_TELEMETRY_DISABLED=1 AI_PORT=9 ORCHESTRATOR_PORT=9 TRACKER_PORT=9 MARKETMIND_BUILD_SHA="${MARKETMIND_BUILD_SHA:-e2e0b1d5}" node server.mjs -p "$CLIENT_PORT" -H 127.0.0.1) >"$LOGDIR/client-start.log" 2>&1 & CLIENT_PID=$!
 export PLAYWRIGHT_BASE_URL="http://127.0.0.1:$CLIENT_PORT"

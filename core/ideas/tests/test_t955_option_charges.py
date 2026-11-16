@@ -20,7 +20,7 @@ from option_charges import costs_for
 from option_charges import load_costs
 from trades import fills_basis
 
-MIA = Path(__file__).resolve().parents[2]
+CORE = Path(__file__).resolve().parents[2]
 COSTS = load_costs()
 SENSEX = "SENSEX26OCT82000CE"
 NIFTY = "NIFTY26OCT25000CE"
@@ -168,8 +168,8 @@ RATE_KEYS = re.compile(r"sell_side_pct_of_premium|nse_txn_pct_of_premium|buy_sid
 def test_guard_no_other_module_computes_option_charges():
     """Only core/option_charges.py reads the option charge rates (tests and costs.yaml excepted)."""
     offenders = []
-    for path in MIA.rglob("*.py"):
-        rel = path.relative_to(MIA).as_posix()
+    for path in CORE.rglob("*.py"):
+        rel = path.relative_to(CORE).as_posix()
         if "/tests/" in f"/{rel}" or rel == "option_charges.py" or "node_modules" in rel or ".venv" in rel:
             continue
         text = path.read_text(encoding="utf-8", errors="ignore")
@@ -179,7 +179,7 @@ def test_guard_no_other_module_computes_option_charges():
 
 
 def test_option_charges_is_standalone():
-    text = (MIA / "option_charges.py").read_text(encoding="utf-8")
+    text = (CORE / "option_charges.py").read_text(encoding="utf-8")
     assert not re.search(r"^\s*(from|import)\s+(ideas|backtest|trades|collector|src)\b", text, re.M)
 
 
@@ -191,7 +191,7 @@ def test_costs_yaml_has_one_reader_in_the_shared_module():
     assert COSTS["config_version"] and "brokerage" in COSTS
     for rel in ("trades/personal_trades.py", "trades/console_compare.py", "ideas/session_outcomes_inputs.py",
                 "ideas/paper_ledger.py", "ideas/session_outcomes.py"):
-        text = (MIA / rel).read_text(encoding="utf-8")
+        text = (CORE / rel).read_text(encoding="utf-8")
         assert not re.search(r"^\s*(from|import)\s+backtest\b", text, re.M), rel
 
 
@@ -205,7 +205,7 @@ def test_every_costs_yaml_read_goes_through_option_charges(monkeypatch):
     monkeypatch.setattr(option_charges, "load_costs", lambda path=None: dict(marker))
     assert risk_budget.load_costs() == marker and facts.load_config()["costs"] == marker
     assert not hasattr(validation, "load_costs")
-    readers = [p.relative_to(MIA).as_posix() for p in MIA.rglob("*.py")
+    readers = [p.relative_to(CORE).as_posix() for p in CORE.rglob("*.py")
                if "tests" not in p.parts and "node_modules" not in p.parts
                and re.search(r"""(/|_yaml\()\s*["']costs\.yaml["']""", p.read_text(encoding="utf-8"))]
     assert readers == ["option_charges.py"], readers

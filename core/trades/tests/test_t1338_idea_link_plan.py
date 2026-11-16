@@ -1,6 +1,6 @@
 """T-1338 (live 22 Oct 13:35-13:43): HDFCBANK26NOV690PE, TMPV26NOV270PE and RADICO26NOV4200PE were bought on the exact
 contracts of alerted ideas; the Tracker asked for levels once, at the first sight of the leg (seconds after the fill),
-got rule levels from the fill price (HDFCBANK stop 13.15 vs the idea's 13.40) and never asked again, so even after MIA
+got rule levels from the fill price (HDFCBANK stop 13.15 vs the idea's 13.40) and never asked again, so even after core
 linked the leg to the idea it stayed on a second plan. A young leg on rule levels now asks again every
 plan_recheck_seconds (30 s) within plan_link_window_seconds (5 min), with a cheap plan_check request, and switches to the idea's plan once the Orchestrator answers
 with one. Every price is SIMULATED; no Kite, no network, no orders."""
@@ -58,7 +58,7 @@ def test_idea_link_a_young_leg_on_rule_levels_switches_to_the_linked_ideas_plan(
     assert len(calls) == 1
     asyncio.run(tracker._ensure_levels(None, pos, T0 + timedelta(seconds=61)))   # not linked yet: NO_PLAN
     assert len(calls) == 2 and pos["levels"]["basis"] == "RULE_LEVELS" and pos["current_stop"] == 13.15
-    asyncio.run(tracker._ensure_levels(None, pos, T0 + timedelta(seconds=125)))  # MIA linked it: the idea's plan
+    asyncio.run(tracker._ensure_levels(None, pos, T0 + timedelta(seconds=125)))  # core linked it: the idea's plan
     assert calls == [False, True, True], "old code asked for levels once and never again"
     assert pos["levels"]["basis"] == "ALERTED_IDEA_PLAN" and pos["current_stop"] == 13.40
     assert pos["levels"]["idea_id"] == "750ba83d" and pos["levels_at_entry"]["stop"] == 13.40

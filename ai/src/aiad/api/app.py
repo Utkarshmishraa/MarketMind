@@ -5,13 +5,12 @@ Localhost binding alone does not stop malicious websites, so every request is ch
 from __future__ import annotations
 
 import hmac
-import json
 import os
 import re
 import threading
 import time
 from collections import defaultdict, deque
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
@@ -19,38 +18,31 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from aiad.api.jobs import DEFAULT_DEADLINE_SECONDS, MAX_ANSWER_WAIT_SECONDS, JobManager, answer_budget
-from aiad.api.proposals import ProposalStore
-from aiad.api.propose_stream import propose_events
 from aiad.api import knowledge_routes, model_rounds_routes, pullback_routes, second_opinion_routes
 from aiad.api.sse import stream_sync_events
-from aiad.context.repository import RepositoryIndex
-from aiad.core.apply import apply_proposal
 from aiad.core.doctor import run_doctor
-from aiad.core.router import PrivacyMode, Risk, TaskProfile
-from aiad.core.router import route as decide
 from aiad.hardware.detector import snapshot
 from aiad.hardware.planner import max_model_weight_for_gguf_probe, should_probe_gguf
 from aiad.intelligence import request_log
-from aiad.intelligence.connectors.mia import ConnectorError, MiaConnector
+from aiad.intelligence.connectors.core import ConnectorError, CoreConnector
 from aiad.intelligence.contracts import IntelligenceRequest
 from aiad.intelligence.runner import run_intelligence
 from aiad.knowledge import store as knowledge
 from aiad.models.registry import build_registry
-from aiad.models.trust import assess
 from aiad.providers.ollama_discovery import discover
 from aiad.security import clients as client_registry
 from aiad.security.clients import verify as verify_client
 from aiad.security.redact import redact
-from aiad.storage import disk, runtime_settings
+from aiad.storage import runtime_settings
 from aiad.storage.db import connect, default_data_dir, migrate
-from aiad.storage.observations import categories, recent, summary
+from aiad.storage.observations import summary
 
 ALLOWED_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
 _SERVICE_HOST = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
 
 
 def service_hosts() -> frozenset[str]:
-    """T-795 (owner 15 Oct): in Docker, MIA reaches AIAD on the private compose network by its service name. Only the
+    """T-795 (owner 15 Oct): in Docker, core reaches ai on the private compose network by its service name. Only the
     bearer-token SERVICE routes accept that one name (AIAD_SERVICE_HOST, a single DNS label such as 'aiad'); the
     browser-session routes stay loopback-only. Unset or malformed = loopback only (the default)."""
     name = os.environ.get("AIAD_SERVICE_HOST", "").strip().lower()
@@ -61,11 +53,6 @@ def _hostname(host_header: str) -> str:
     if host_header.startswith("["):  # IPv6 literal, optionally followed by :port
         return host_header.split("]", 1)[0] + "]"
     return host_header.split(":", 1)[0]
-
-
-class ApplyRequest(BaseModel):
-    proposal_id: str = Field(min_length=8, max_length=128)
-    confirm: bool
 
 
 class NewsExtractRequest(BaseModel):
@@ -81,8 +68,8 @@ class NewsExtractRequest(BaseModel):
 
 
 class AskMarketMindRequest(BaseModel):
-    """T-2450 Ask MarketMind: the question, MarketMind's facts (computed by MIA with no AI), an optional subject and the
-    conversation to continue (kept in AIAD's database, never in the browser)."""
+    """T-2450 Ask MarketMind: the question, MarketMind's facts (computed by core with no AI), an optional subject and the
+    conversation to continue (kept in ai's database, never in the browser)."""
     question: str = Field(min_length=3, max_length=500)
     facts: dict = Field(default_factory=dict)
     symbol: str | None = Field(default=None, max_length=30, pattern=r"^[A-Za-z0-9&_.-]+$")
@@ -96,27 +83,14 @@ class NewsWatchRequest(BaseModel):
     symbols: list[str] = Field(max_length=500)
 
 
-class RetentionRequest(BaseModel):
-    """T-159: change the request detail window. None = back to the machine default (AIAD_REQUEST_DETAIL_DAYS).
-    Without confirm=true nothing changes; the answer shows what would be compacted."""
-    request_detail_days: int | None = Field(default=None, ge=runtime_settings.REQUEST_DETAIL_RANGE[0],
-                                            le=runtime_settings.REQUEST_DETAIL_RANGE[1])
-    confirm: bool = False
-
-
 class ModelWarmRequest(BaseModel):
-    """T-1271: MIA's market-calendar answer for today (core/shared/session.py), sent by the server's Start AI relay.
-    trading_day None = MIA's calendar does not cover the day (fail closed: not a session). G9: session_until = the end
+    """T-1271: core's market-calendar answer for today (core/shared/session.py), sent by the server's Start AI relay.
+    trading_day None = core's calendar does not cover the day (fail closed: not a session). G9: session_until = the end
     'HH:MM' IST of today's session window (kept as the keep-alive end); a trading day without it keeps the end the
     host watchdog already told today (aiad.core.warm.set_session_until)."""
     session_day: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     trading_day: bool | None = None
     session_until: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
-
-
-class ProposeRequest(BaseModel):
-    project_id: str = Field(min_length=1, max_length=128)
-    task: str = Field(min_length=3, max_length=2000)
 
 
 STREAM_HEADERS = {"Cache-Control": "no-store", "X-Accel-Buffering": "no"}
@@ -128,14 +102,12 @@ def create_app(
     token: str,
     allowed_origins: frozenset[str] = frozenset(),
     db_path: Path | None = None,
-    mia_url: str | None = None,
-    mia_transport=None,
+    core_url: str | None = None,
+    core_transport=None,
     model_warmer=None,
 ) -> FastAPI:
     database = db_path or default_data_dir() / "aiad.sqlite3"
-    index_dir = database.parent / "repo-index"
     inference = threading.Lock()  # one expensive local inference at a time (resource safety)
-    proposals = ProposalStore()
     jobs = JobManager(inference)
     hits: dict[str, deque[float]] = defaultdict(deque)  # per-client request times for rate limiting
 
@@ -165,18 +137,6 @@ def create_app(
     def hardware() -> dict:
         return snapshot().model_dump(mode="json")
 
-    @app.get("/v1/models", dependencies=[Depends(guard)])
-    def models() -> dict:
-        return {"models": [m.model_dump(mode="json") for m in build_registry(discover())]}
-
-    @app.get("/v1/status", dependencies=[Depends(guard)])
-    def status() -> dict:
-        report = run_doctor()
-        data = report.model_dump(mode="json")
-        data["warnings"] = [redact(w) for w in report.warnings]
-        data["healthy"] = report.healthy
-        return data
-
     @app.get("/v1/evidence", dependencies=[Depends(guard)])
     def evidence() -> dict:
         conn = open_db()
@@ -185,147 +145,7 @@ def create_app(
         finally:
             conn.close()
 
-    @app.get("/v1/trust", dependencies=[Depends(guard)])
-    def trust() -> dict:
-        conn = open_db()
-        try:
-            keys = conn.execute(
-                "SELECT DISTINCT COALESCE(model_digest, model_id), model_id, task_category "
-                "FROM capability_observations ORDER BY 2, 3"
-            ).fetchall()
-            out = []
-            for key, model_id, category in keys:
-                a = assess(conn, key, category)
-                out.append({
-                    **a.model_dump(mode="json"), "model_id": model_id, "pass_rate": a.pass_rate,
-                })
-            return {"assessments": out}
-        finally:
-            conn.close()
-
-    @app.get("/v1/route", dependencies=[Depends(guard)])
-    def route_preview(
-        category: str,
-        risk: Risk = Risk.LOW,
-        privacy: PrivacyMode = PrivacyMode.ASK_BEFORE_CLOUD,
-        security_sensitive: bool = False,
-        attempts: int = 0,
-        no_validator: bool = False,
-    ) -> dict:
-        """Read-only: shows the routing decision; never runs a model or calls a provider."""
-        if not category.strip() or len(category) > 64:
-            raise HTTPException(status_code=422, detail="invalid category")
-        profile = TaskProfile(
-            category=category.strip(), risk=risk, security_sensitive=security_sensitive,
-            privacy_mode=privacy, local_attempts=max(0, min(attempts, 20)),
-            validation_available=not no_validator,
-        )
-        conn = open_db()
-        try:
-            snap = snapshot()
-            models = build_registry(discover(
-                include_gguf=should_probe_gguf(snap),
-                max_model_weight_bytes=max_model_weight_for_gguf_probe(snap),
-            ))
-            d = decide(profile, models, snap, conn)
-        finally:
-            conn.close()
-        out = d.model_dump(mode="json")
-        out["reason"] = redact(out["reason"])
-        return out
-
-    @app.get("/v1/projects", dependencies=[Depends(guard)])
-    def projects() -> dict:
-        """Attached projects (attach with `ai-router attach`). Roots are never taken from a request."""
-        if not (index_dir / "repository-index.sqlite3").exists():
-            return {"projects": []}
-        index = RepositoryIndex(index_dir)
-        try:
-            rows = index.conn.execute(
-                "SELECT p.project_id, p.root, (SELECT COUNT(*) FROM files f WHERE f.project_id = p.project_id), "
-                "p.metadata FROM projects p ORDER BY p.root"
-            ).fetchall()
-        finally:
-            index.close()
-
-        def indexed_at(metadata: str) -> str | None:
-            # T-156: the UI defaults to the most recently indexed project.
-            try:
-                value = json.loads(metadata).get("indexed_at")
-            except (ValueError, AttributeError):
-                return None
-            return value if isinstance(value, str) else None
-
-        return {
-            "projects": [
-                {"project_id": r[0], "root": r[1], "files": r[2], "indexed_at": indexed_at(r[3])}
-                for r in rows
-            ]
-        }
-
-    @app.post("/v1/propose", dependencies=[Depends(guard)])
-    async def propose(req: ProposeRequest, request: Request) -> StreamingResponse:
-        """Propose (never apply) a validated patch for a task in an attached project."""
-        cancel = threading.Event()
-
-        def make_events():
-            return propose_events(
-                index_dir, req.project_id, req.task.strip(), open_db, cancel, store=proposals
-            )
-
-        return StreamingResponse(
-            stream_sync_events(request, inference, make_events, cancel=cancel),
-            media_type="text/event-stream", headers=STREAM_HEADERS,
-        )
-
-    @app.post("/v1/apply", dependencies=[Depends(guard)])
-    def apply(req: ApplyRequest) -> dict:
-        """Write a previously proposed patch to the repository. Explicit, single-use, hash-checked."""
-        if not req.confirm:
-            raise HTTPException(status_code=422, detail="confirmation required")
-        # Do not touch files while a proposal is being generated or indexed.
-        if not inference.acquire(blocking=False):
-            raise HTTPException(status_code=409, detail="the local model is busy; try again in a moment")
-        try:
-            stored = proposals.take(req.proposal_id)  # single use: a replay finds nothing
-            if stored is None:
-                raise HTTPException(status_code=404, detail="proposal not found or expired; propose again")
-            index = RepositoryIndex(index_dir)
-            try:
-                root = Path(index.project(stored.project_id).root)
-                result = apply_proposal(root, stored.new_sources, stored.source_hashes)
-                if result.ok:
-                    try:
-                        index.index(stored.project_id)
-                    except Exception:  # noqa: BLE001 - write succeeded; report refresh separately
-                        return {
-                            **result.model_dump(),
-                            "warnings": ["Files were applied, but index refresh failed. Reindex before another proposal."],
-                        }
-            except Exception as exc:
-                raise HTTPException(status_code=500, detail="apply failed; no changes were reported") from exc
-            finally:
-                index.close()
-            return result.model_dump()
-        finally:
-            inference.release()
-
-    @app.get("/v1/runs", dependencies=[Depends(guard)])
-    def runs(limit: int = 50, category: str | None = None, outcome: str | None = None) -> dict:
-        """Recent recorded runs (usage and outcomes only; never prompts or replies)."""
-        if not 1 <= limit <= 200:
-            raise HTTPException(status_code=422, detail="limit must be between 1 and 200")
-        if category is not None and not 1 <= len(category) <= 64:
-            raise HTTPException(status_code=422, detail="invalid category")
-        if outcome is not None and outcome not in {"pass", "fail", "completed", "error"}:
-            raise HTTPException(status_code=422, detail="invalid outcome")
-        conn = open_db()
-        try:
-            return {"runs": recent(conn, limit, category, outcome), "categories": categories(conn)}
-        finally:
-            conn.close()
-
-    # ---- service clients (for example MIA): bearer tokens, separate from the browser session ----
+    # ---- service clients (for example core): bearer tokens, separate from the browser session ----
 
     service_names = service_hosts()
 
@@ -436,7 +256,7 @@ def create_app(
 
     @app.post("/v1/ask")
     def ask_marketmind(body: AskMarketMindRequest, request: Request, client: str = Depends(client_guard)) -> dict:
-        """T-2450 Ask MarketMind: MIA's facts in, the answer's checked sentences out (each passed the wording guard and
+        """T-2450 Ask MarketMind: core's facts in, the answer's checked sentences out (each passed the wording guard and
         the figure check), with library sources and the provider label. Runs as one high-priority job behind the
         single-inference lock (the same queue and request log as every analysis). Never an order, never advice."""
         from aiad.intelligence import ask
@@ -533,12 +353,12 @@ def create_app(
         return StreamingResponse(stream_sync_events(request, inference, make_events),
                                  media_type="text/event-stream", headers=STREAM_HEADERS)
 
-    # ---- knowledge (moved from MIA, T-104): hosts publish documents and search; AIAD owns the store ----
+    # ---- knowledge (moved from core, T-104): hosts publish documents and search; ai owns the store ----
 
     knowledge_routes.register_service_routes(app, client_guard=client_guard, require_capability=require_capability,
                                              check_size=check_size, open_db=open_db, mia=lambda: mia())
 
-    # ---- news (T-1158/T-1159): AIAD owns ingestion, dedup and the news store; hosts read with capability news/read ----
+    # ---- news (T-1158/T-1159): ai owns ingestion, dedup and the news store; hosts read with capability news/read ----
 
     @app.get("/v1/news")
     def news_page(region: str = "IN", large_only: bool = False, include_us_macro: bool = True, min_sources: int = 1,
@@ -624,28 +444,6 @@ def create_app(
                                                  trailing_revenue_cr=body.trailing_revenue_cr)
         finally:
             conn.close()
-
-    @app.get("/v1/news/extractions")
-    def news_extractions(symbol: str = "", since: str = "", state: str = "ACCEPTED", limit: int = 200,
-                         client: str = Depends(client_guard)) -> dict:
-        """Stored extraction records (newest first; ACCEPTED unless ``state`` names NEEDS_REVIEW or REJECTED)."""
-        import sqlite3
-
-        from aiad.news import extract as news_extract
-        from aiad.news import store as news_store
-
-        require_capability(client, "news/read")
-        if state not in ("ACCEPTED", "NEEDS_REVIEW", "REJECTED"):
-            raise HTTPException(status_code=422, detail="state must be ACCEPTED, NEEDS_REVIEW or REJECTED")
-        try:
-            conn = news_store.connect()
-            try:
-                items = news_extract.extractions(conn, symbol=symbol[:40], since=since or None, state=state, limit=limit)
-            finally:
-                conn.close()
-        except sqlite3.Error as exc:
-            return {"items": [], "status": "UNAVAILABLE", "reason": f"the AI news store could not be read ({type(exc).__name__})"}
-        return {"items": items, "status": "OK", "schema_version": news_extract.SCHEMA_VERSION}
 
     @app.get("/v1/news/known_before")
     def news_known_before(at: str, lookback_hours: int = 72, source: str = "", limit: int = 500,
@@ -892,10 +690,10 @@ def create_app(
 
     @app.get("/v1/operations/jobs")
     def operations_jobs(client: str = Depends(client_guard)) -> dict:
-        """AIAD's scheduled jobs for a host's batch page (T-2142: the news job too)."""
+        """ai's scheduled jobs for a host's batch page (T-2142: the news job too)."""
         return {"jobs": _aiad_jobs()}
 
-    # T-1221: the board's Start AI button (through MIA's server). Loads the local model in Ollama; never a container.
+    # T-1221: the board's Start AI button (through core's server). Loads the local model in Ollama; never a container.
     if model_warmer is None:
         from aiad.api.model_warm import ModelWarmer, loaded_models
         from aiad.core.warm import warm as warm_model
@@ -910,7 +708,7 @@ def create_app(
     @app.post("/v1/model/warm", status_code=202)
     def model_warm(body: ModelWarmRequest | None = None, client: str = Depends(client_guard)) -> dict:
         """Start loading the session model (bounded keep-alive, aiad.core.warm). 429 while one runs or within a minute.
-        T-1271 / G9: ``session_day`` + ``trading_day`` (+ ``session_until``) are MIA's calendar answer: not a trading
+        T-1271 / G9: ``session_day`` + ``trading_day`` (+ ``session_until``) are core's calendar answer: not a trading
         day (or unknown) clears today's keep-alive end, so the model is kept only for the idle keep-alive; a start also
         clears the host's `mm ai off` marker in the data dir."""
         from aiad.api.model_warm import clear_manual_off
@@ -956,7 +754,7 @@ def create_app(
     @app.get("/v1/operations/summary")
     def operations_summary_client(client: str = Depends(client_guard)) -> dict:
         """T-1215: one read-only summary for a host's AI admin board (runtime, queue, requests, latency, errors,
-        validation, knowledge, jobs). Built only from AIAD's existing stores; no path, prompt, answer or token.
+        validation, knowledge, jobs). Built only from ai's existing stores; no path, prompt, answer or token.
         T-1296: runtime and knowledge come from the last background read (`checked_at`, `age_seconds`), so a busy
         model never makes this read slow."""
         now = datetime.now(UTC)
@@ -972,7 +770,7 @@ def create_app(
     @app.get("/v1/data/requests", dependencies=[Depends(guard)])
     def requests_ui(limit: int = 50, kind: str | None = None, status: str | None = None,
                     client: str | None = None) -> dict:
-        """Service-client requests for AIAD's Requests tab: capability, model, location, timing, status.
+        """Service-client requests for ai's Requests tab: capability, model, location, timing, status.
         Filters (T-117): kind = intelligence | text | knowledge, status, client."""
         if kind is not None and kind not in request_log.KINDS:
             raise HTTPException(status_code=422, detail="kind must be intelligence, text or knowledge")
@@ -987,107 +785,7 @@ def create_app(
         finally:
             conn.close()
 
-    # ---- T-159: data size, free disk space and the request detail window ----
-
-    def models_bytes() -> int | None:
-        try:
-            installed = [m for m in build_registry(discover()) if m.installed]
-        except Exception:  # noqa: BLE001 - Ollama down: the size is simply unknown
-            return None
-        return sum(m.size_bytes or 0 for m in installed) if installed else None
-
-    def storage_view(conn) -> dict:
-        out = disk.report(database.parent, conn, knowledge_db=Path(knowledge._db_path()), models_bytes=models_bytes())
-        out["retention"] = runtime_settings.request_detail_days(conn)
-        out["mia"] = {"evidence_retention": "managed by the ideas service",
-                      "detail": "The ideas service keeps its own decisions, ideas and paper trades; the AI service cannot read or "
-                                "change their retention (no ideas service API exposes it)."}
-        return out
-
-    @app.get("/v1/data/storage", dependencies=[Depends(guard)])
-    def storage_ui() -> dict:
-        conn = open_db()
-        try:
-            return storage_view(conn)
-        finally:
-            conn.close()
-
-    @app.post("/v1/settings/retention", dependencies=[Depends(guard)])
-    def retention_ui(body: RetentionRequest) -> dict:
-        """Preview (confirm=false) or apply (confirm=true) a new request detail window. Applying compacts rows
-        older than the new window right away (summary kept, evidence/answer text removed), never silently:
-        the preview lists exactly what will be compacted."""
-        conn = open_db()
-        try:
-            current = runtime_settings.request_detail_days(conn)
-            target = body.request_detail_days if body.request_detail_days is not None else current["env_default"]
-            preview = request_log.compaction_preview(conn, target)
-            if not body.confirm:
-                return {"applied": False, "current": current, "target_days": target, "preview": preview}
-            setting = runtime_settings.set_request_detail_days(conn, body.request_detail_days)
-            compacted = request_log.compact_old(conn, days=setting["value"])
-            conn.commit()
-            return {"applied": True, "current": setting, "target_days": setting["value"], "preview": preview,
-                    "compacted": compacted}
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        finally:
-            conn.close()
-
-    # ---- T-117: model/hardware admission and the application registry ----
-
-    @app.get("/v1/admission", dependencies=[Depends(guard)])
-    def admission_ui() -> dict:
-        from aiad.hardware import admission
-
-        conn = open_db()
-        try:
-            snap = snapshot()
-            models = build_registry(discover(
-                include_gguf=should_probe_gguf(snap),
-                max_model_weight_bytes=max_model_weight_for_gguf_probe(snap),
-            ))
-            return admission.status(snap, models, conn)
-        finally:
-            conn.close()
-
-    @app.get("/v1/clients", dependencies=[Depends(guard)])
-    def clients_ui() -> dict:
-        """Registered applications (never tokens), their metadata and recent use."""
-        from aiad.intelligence.runner import SUPPORTED
-
-        conn = open_db()
-        try:
-            rows = client_registry.list_clients(conn)
-            since = (datetime.now(UTC) - timedelta(days=7)).isoformat()
-            use: dict[str, list[dict]] = {}
-            for name, cap, state, n in conn.execute(
-                    "SELECT client, capability, status, COUNT(*) FROM intelligence_requests WHERE created_at >= ? "
-                    "GROUP BY client, capability, status", (since,)):
-                use.setdefault(name, []).append({"capability": cap, "status": state, "count": n})
-        finally:
-            conn.close()
-        capabilities = [f"{d}/{t}" for d, t in sorted(SUPPORTED)] + [
-            "knowledge/publish", "knowledge/search", "knowledge/purge", "knowledge/intake"]
-        for r in rows:
-            r["requests_7d"] = use.get(r["name"], [])
-        return {"clients": rows, "capabilities": capabilities,
-                "note": "Clients are added and changed with `ai-router client add|set|revoke` on the server; "
-                        "tokens are shown once at creation and stored only as hashes."}
-
-    @app.get("/v1/data/requests/{row_id}", dependencies=[Depends(guard)])
-    def request_detail_ui(row_id: int) -> dict:
-        """One request with the exact evidence sent and the full answer."""
-        conn = open_db()
-        try:
-            found = request_log.recent(conn, request_id=row_id)
-        finally:
-            conn.close()
-        if not found:
-            raise HTTPException(status_code=404, detail="request not found")
-        return found[0]
-
-    # Read-only views of the same store for AIAD's own UI (browser session token).
+    # Read-only views of the same store for ai's own UI (browser session token).
     knowledge_routes.register_ui_routes(app, guard=guard)
 
     @app.get("/v1/intelligence/status")
@@ -1142,11 +840,11 @@ def create_app(
         response.status_code = 202
         return {"job_id": job_id, "status": "queued_or_running"}
 
-    # ---- market (MIA) features: AIAD pulls, validates and analyzes; MIA is read-only input ----
+    # ---- market (core) features: ai pulls, validates and analyzes; core is read-only input ----
 
-    def mia() -> MiaConnector:
+    def mia() -> CoreConnector:
         try:
-            return MiaConnector(mia_url, transport=mia_transport)
+            return CoreConnector(core_url, transport=core_transport)
         except ConnectorError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
 

@@ -1,4 +1,4 @@
-"""Read-only client helpers for MIA consumers of the shared Insight market-data API."""
+"""Read-only client helpers for core consumers of the shared Insight market-data API."""
 from __future__ import annotations
 
 import os

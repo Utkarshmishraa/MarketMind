@@ -258,7 +258,7 @@ rounding:
 
 # ── Cash equity (T-225 EQUITY backtest layer and trades fills_basis for MIS/CNC legs) ─────────────────────────
 # VERIFIED 9 Oct 2026 (T-295): brokerage/DP [Z]; STT [STT] (no change for equity in Finance Act 2026); NSE 0.00307 %
-# = Rs 307/crore incl. IPFT [NTX]; SEBI [SEBI]; stamp [STAMP]. BSE cash is 0.00375 % per [Z] (not modelled: MIA
+# = Rs 307/crore incl. IPFT [NTX]; SEBI [SEBI]; stamp [STAMP]. BSE cash is 0.00375 % per [Z] (not modelled: core
 # trades NSE cash only). Percentages are in percent of the traded value on the named side(s).
 equity_intraday:
   brokerage: {pct_per_order: 0.03, cap_rupees_per_order: 20, orders_per_round_trip: 2}

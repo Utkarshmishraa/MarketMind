@@ -55,7 +55,7 @@ class NewsItem(BaseModel):
     rankScore: float
     whyThisCall: str
     aiPreview: AiPreview
-    # T-1158: citation fields of AIAD's news contract (aiad.news.v1); absent on stories from the old server store
+    # T-1158: citation fields of ai's news contract (aiad.news.v1); absent on stories from the old server store
     dedupKey: str | None = None
     sourceId: str | None = None
     ingestedAt: str | None = None
@@ -65,7 +65,7 @@ class NewsItem(BaseModel):
     firstReportedAt: str | None = None
     reportCount: int = 1
     reports: List[NewsReport] = []
-    # T-3611 step 8: the story's marks from AIAD (None: from the old server store, or AIAD gave none)
+    # T-3611 step 8: the story's marks from ai (None: from the old server store, or ai gave none)
     marks: Dict[str, Any] | None = None
 
 
@@ -105,7 +105,7 @@ class NewsFreshness(BaseModel):
     source: str
     reason: str | None = None
     asOf: str | None = None
-    contract: str | None = None  # aiad.news.v1 when the page came from AIAD
+    contract: str | None = None  # aiad.news.v1 when the page came from ai
 
 
 class NewsListResponse(BaseModel):
@@ -116,10 +116,10 @@ class NewsListResponse(BaseModel):
     page: NewsPage
     marketMood: MarketMood
     ingestion: Ingestion
-    supportedModels: List[str] = []  # AI models moved to AIAD (T-104); kept optional for old clients
+    supportedModels: List[str] = []  # AI models moved to ai (T-104); kept optional for old clients
     fetchedAt: str | None
     skippedInvalid: int = 0  # T-175: stories that did not fit the model (logged with the field errors)
-    freshness: NewsFreshness | None = None  # T-1159: OK from AIAD, or STALE stored headlines when AIAD is off
+    freshness: NewsFreshness | None = None  # T-1159: OK from ai, or STALE stored headlines when ai is off
 
 
 class AiExplain(BaseModel):
@@ -141,7 +141,7 @@ class FullSpec(BaseModel):
     objective: str
     pipeline: List[str]
     localModel: str
-    supportedModels: List[str] = []  # AI models moved to AIAD (T-104); kept optional for old clients
+    supportedModels: List[str] = []  # AI models moved to ai (T-104); kept optional for old clients
     sourceConsensus: Verification
 
 

@@ -5,9 +5,9 @@ import sys
 import threading
 from pathlib import Path
 
-MIA_ROOT = Path(__file__).resolve().parents[2]
-if str(MIA_ROOT) not in sys.path:
-    sys.path.append(str(MIA_ROOT))
+CORE_ROOT = Path(__file__).resolve().parents[2]
+if str(CORE_ROOT) not in sys.path:
+    sys.path.append(str(CORE_ROOT))
 
 import httpx  # noqa: E402
 

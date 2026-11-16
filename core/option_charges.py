@@ -1,6 +1,6 @@
 """Option charges: the ONE formula for index/stock option broker + statutory charges (T-955, audit T-912 row 2).
 
-Every MIA caller that turns option premium into rupees of charges calls THIS module: the risk budget and the
+Every core caller that turns option premium into rupees of charges calls THIS module: the risk budget and the
 option guide (planning), the daily budget (one order), the paper ledger, session outcomes and the replay
 labeller (:func:`costs_for`, here since T-1250), the signal-engine validation model and the Trade Tracker's
 fills-based legs (``trades.fills_basis.charges``). No other module may compute option charges (guard:
@@ -310,7 +310,7 @@ def tariff_charges(kind: str | None, product: str | None, buy_value: float, sell
     (``schedule_for`` / ``schedule_for_trade``): the futures STT is dated there.
 
     A futures leg's exchange charge is the venue's (``txn_pct``: NSE ``futures.nse_txn_pct``, BSE ``bse_fo``); an
-    unknown venue is None, never the NSE rate. Cash equity is priced at the NSE rate (MIA trades NSE cash only).
+    unknown venue is None, never the NSE rate. Cash equity is priced at the NSE rate (core trades NSE cash only).
     A rate the formula needs that is missing is None (UNAVAILABLE), never 0 (T-3357: the old copy read it as 0). Only
     the parts a segment does not charge at all may be absent: buy-side STT (futures), IPFT (inside the equity NSE
     charge) and the DP charge (futures). Returns {segment, part: rupees..., "total"} or None."""

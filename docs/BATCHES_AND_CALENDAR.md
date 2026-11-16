@@ -125,8 +125,8 @@ Configured jobs (the close is `market_close_ist` in batches.yaml settings; gener
 | `tomorrow_watchlist` | `ideas.tomorrow_watchlist` | close + 30 min | trading days | latest | 5 min | - |
 | `holding_review` | `ideas.holding_review` | close + 30 min | trading days | latest | 10 min | - |
 | `evening_stream_list` | `ideas.evening_stream_list` | close + 30 min | trading days | latest | 5 min | - |
-| `knowledge_refresh` | `jobs.aiad_intake` | close + 30 min | trading days | latest | 15 min | - |
-| `news_vectors` | `jobs.aiad_intake` | close + 30 min | trading days | latest | 15 min | - |
+| `knowledge_refresh` | `jobs.ai_intake` | close + 30 min | trading days | latest | 15 min | - |
+| `news_vectors` | `jobs.ai_intake` | close + 30 min | trading days | latest | 15 min | - |
 | `budget_report` | `ideas.budget_report` | close + 30 min | trading days | each | 5 min | - |
 | `raw_retention` | `backtest.tools.raw_retention` | close + 30 min | trading days | latest | 60 min | - |
 | `kite_archive` | `backtest.tools.kite_archive` | close + 30 min | trading days | each | 10 min | - |

@@ -11,7 +11,7 @@ from typing import Any
 from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from aiad.intelligence import pullback, pullback_eval, pullback_model, pullback_prompts, pullback_store as store
+from aiad.intelligence import pullback, pullback_eval, pullback_model, pullback_store as store
 from aiad.intelligence.contracts import IntelligenceRequest, IntelligenceResult
 from aiad.intelligence.safety import ContextRejected, check_context
 
@@ -129,16 +129,6 @@ def register(app: FastAPI, *, client_guard: Callable[..., str], require_capabili
             conn.close()
         return {"reads": [_view(r, rec) for r in rows], **lines(rec)}
 
-    @app.get("/v1/pullback/record")
-    def read_record(client: str = Depends(client_guard)) -> dict:
-        require_capability(client, "market/pullback_read")
-        conn = open_db()
-        try:
-            rec = store.record(conn)
-        finally:
-            conn.close()
-        return {**rec, **lines(rec)}
-
     @app.get("/v1/pullback/due")
     def due_reads(before: str, client: str = Depends(client_guard)) -> dict:
         require_capability(client, "market/pullback_read")
@@ -181,12 +171,3 @@ def register(app: FastAPI, *, client_guard: Callable[..., str], require_capabili
         finally:
             conn.close()
         return {"label": "AI", **out}
-
-    @app.get("/v1/pullback/prompts")
-    def prompt_versions(client: str = Depends(client_guard)) -> dict:
-        require_capability(client, "market/pullback_read")
-        conn = open_db()
-        try:
-            return {"in_use": pullback_prompts.current(conn), "versions": pullback_prompts.latest(conn)}
-        finally:
-            conn.close()

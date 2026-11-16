@@ -1,6 +1,6 @@
 """T-1296 (live 22 Oct 10:45): News said 'AI is off: not analysed' while the model was loaded and answering. Root cause:
 GET /v1/operations/summary ran the GPU probe, Ollama discovery and the knowledge store inline, so with the model busy it
-took longer than MIA's 8 s status read, and MIA reported the AI as not answering. Now those facts come from the last
+took longer than core's 8 s status read, and core reported the AI as not answering. Now those facts come from the last
 background read (checked_at, age_seconds) and the summary answers at once."""
 import threading
 import time

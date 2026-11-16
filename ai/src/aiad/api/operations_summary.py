@@ -1,6 +1,6 @@
-"""T-1215: one read-only operations summary for a host's AI admin board (MIA reads it with its client token).
+"""T-1215: one read-only operations summary for a host's AI admin board (core reads it with its client token).
 
-Everything comes from stores AIAD already keeps: the service-request log (intelligence_requests), the in-memory
+Everything comes from stores ai already keeps: the service-request log (intelligence_requests), the in-memory
 job queue, the hardware snapshot and admission planner, the knowledge store and its intake runs and the
 validation records (capability_observations). Nothing here loads, unloads or runs a
 model, and no path, prompt, answer or token is returned.
@@ -51,7 +51,7 @@ FIRST_READ_WAIT_SECONDS = 2.0      # the very first summary waits this long for 
 
 class CachedView:
     """T-1296 (live 22 Oct: News said 'AI is off' while the model answered): the summary blocked on the GPU probe,
-    Ollama and the knowledge store while the model was busy, so MIA's 8 s status read timed out. Now the summary
+    Ollama and the knowledge store while the model was busy, so core's 8 s status read timed out. Now the summary
     answers at once from the last facts read; a read older than max_age starts ONE background refresh. The value
     carries `checked_at` and `age_seconds`, so a caller can say how old the facts are. Only the very first call waits,
     at most first_wait seconds; without any facts yet the state is CHECKING."""
@@ -286,7 +286,7 @@ def knowledge_view(metrics_fn: Callable[[], dict], indexed_since_fn: Callable[[s
 
 
 def news_job(news_runs: list[dict], interval_seconds: int) -> dict[str, Any]:
-    """T-2142: AIAD's news job (the one news writer since T-1159), from its own run records (news_runs)."""
+    """T-2142: ai's news job (the one news writer since T-1159), from its own run records (news_runs)."""
     return {"id": "aiad-news", "name": "Market news collection", "owner": "AI / News",
             "interval_seconds": interval_seconds, "status": news_runs[0]["status"] if news_runs else "NO_RUNS",
             "last_run_at": news_runs[0]["at"] if news_runs else None,
@@ -297,7 +297,7 @@ def news_job(news_runs: list[dict], interval_seconds: int) -> dict[str, Any]:
 
 
 def refresh_job(runs: list[dict]) -> dict[str, Any]:
-    """T-2143: the knowledge index refresh, started by MIA's after-close chain (job knowledge_refresh)."""
+    """T-2143: the knowledge index refresh, started by core's after-close chain (job knowledge_refresh)."""
     keep = ("documents", "chunks", "fts_added", "fts_removed", "cache_expired", "seconds", "newest_document_at")
     return {"id": "aiad-knowledge-refresh", "name": "Knowledge index refresh", "owner": "AI / Knowledge",
             "interval_seconds": None, "status": runs[0]["status"] if runs else "NO_RUNS",
@@ -335,7 +335,7 @@ def retrieval_view(conn: sqlite3.Connection, now: datetime, latest: int = 3) -> 
 
 def jobs_view(intake_runs: list[dict], *, news: dict[str, Any] | None = None,
               refresh_runs: list[dict] | None = None) -> list[dict[str, Any]]:
-    """AIAD's scheduled jobs: news (the one news writer), evidence intake and the index refresh (also
+    """ai's scheduled jobs: news (the one news writer), evidence intake and the index refresh (also
     GET /v1/operations/jobs). T-2150 (owner 1 Nov): the daily reference comparison is retired."""
     runs = intake_runs
     return ([news] if news else []) + [

@@ -9,7 +9,7 @@ the NFO list (the same Kite F&O list the ideas service reads); each stock's name
 column (the company name). Curated aliases of STATIC_KEYWORD_MAP ("maruti", "l&t") stay only for a symbol in that
 universe, so a stale symbol drops out by itself; market and asset names (indices, gold, crude) always stay.
 
-The map is written to ``<AIAD data dir>/news_universe.json`` (or AIAD_NEWS_UNIVERSE_FILE) in the shape
+The map is written to ``<ai data dir>/news_universe.json`` (or AIAD_NEWS_UNIVERSE_FILE) in the shape
 ``aiad.news.sources`` already reads, refreshed at most once a day by the news job. Without the market-data address
 (AIAD_MARKET_DATA_URL), or when it fails, the last good file stays and with none the static list is used: the AI service
 never needs core to run.
@@ -117,7 +117,7 @@ def path() -> Path:
 
 
 def _http_fetch(base_url: str) -> Fetch:
-    from aiad.intelligence.connectors.mia import validate_base_url   # private-network service names only
+    from aiad.intelligence.connectors.core import validate_base_url   # private-network service names only
     base = validate_base_url(base_url)
 
     def fetch(exchange: str) -> list[dict]:

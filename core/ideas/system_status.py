@@ -33,6 +33,8 @@ from fastapi import APIRouter
 
 from shared.observability.ops_minutes import BUDGET_SERVICES
 from shared.observability.redact import redact_text
+from shared.contracts.numeric import env_float
+from ideas.clock import parse_iso_utc
 
 _log = logging.getLogger("ideas.system_status")
 
@@ -46,24 +48,6 @@ REQUIRED_SERVICES = frozenset({"ORCHESTRATOR", "SERVER", "TRACKER"})
 # missed runs mean the watchdog is not running.
 WATCHDOG_PERIOD_SECONDS = 60
 SourceFn = Callable[[], Any]
-
-
-def _env_float(name: str, default: float) -> float:
-    try:
-        value = float(os.getenv(name, "") or default)
-    except ValueError:
-        return default
-    return value if value > 0 else default
-
-
-def _parse(value: Any) -> datetime | None:
-    if not value:
-        return None
-    try:
-        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 
 
 def _iso(value: datetime) -> str:
@@ -165,8 +149,8 @@ class SystemStatus:
                  monotonic: Callable[[], float] = time.monotonic,
                  now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)):
         self.sources = sources
-        self.ttl = ttl if ttl is not None else _env_float("SYSTEM_STATUS_CACHE_SECONDS", 5.0)
-        self.source_timeout = source_timeout or _env_float("SYSTEM_STATUS_SOURCE_TIMEOUT_SECONDS", 2.0)
+        self.ttl = ttl if ttl is not None else env_float("SYSTEM_STATUS_CACHE_SECONDS", 5.0)
+        self.source_timeout = source_timeout or env_float("SYSTEM_STATUS_SOURCE_TIMEOUT_SECONDS", 2.0)
         self.context = context
         self._monotonic, self._now = monotonic, now
         self._lock = asyncio.Lock()
@@ -212,7 +196,7 @@ class SystemStatus:
         now = self._now()
         sources = {}
         for name, row in snapshot["sources"].items():
-            observed = _parse(row.get("observed_at"))
+            observed = parse_iso_utc(row.get("observed_at"))
             sources[name] = {**row, "age_seconds": (round(max(0.0, (now - observed).total_seconds()), 1)
                                                     if observed else None)}
         return {**snapshot, "served_at": _iso(now), "cache_ttl_seconds": self.ttl,
@@ -266,7 +250,7 @@ def services_source(store: Any, now: Callable[[], datetime]) -> SourceFn:
         if row is None:
             return unavailable("the Operations probe has not written a report yet")
         report = json.loads(row["payload"])
-        captured = _parse(report.get("captured_at"))
+        captured = parse_iso_utc(report.get("captured_at"))
         if captured is None:
             return unavailable("the latest probe report has no capture time")
         interval = float(report.get("interval_seconds") or 60)
@@ -329,7 +313,7 @@ def data_source(latest_context: Callable[[], dict | None], freshness_seconds: fl
     def read() -> dict[str, Any]:
         at = now()
         active = trading_active(at)
-        recorded = _parse((latest_context() or {}).get("as_of"))
+        recorded = parse_iso_utc((latest_context() or {}).get("as_of"))
         age = round((at - recorded).total_seconds(), 1) if recorded else None
         out = {"observed_at": _iso(recorded) if recorded else None, "market_trading": active,
                "nifty_context_age_seconds": age, "budget_seconds": freshness_seconds}
@@ -430,7 +414,7 @@ def watchdog_source(status_file: Path, now: Callable[[], datetime],
         if not status_file.is_file():
             return unavailable(f"{status_file} is missing: the watchdog has never run on this machine")
         body = json.loads(status_file.read_text(encoding="utf-8"))
-        checked = _parse(body.get("checked_at"))
+        checked = parse_iso_utc(body.get("checked_at"))
         if checked is None:
             return unavailable("the watchdog status file has no checked_at")
         period = body.get("interval_seconds")

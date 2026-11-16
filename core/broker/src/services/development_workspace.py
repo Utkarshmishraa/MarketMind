@@ -12,7 +12,7 @@ import os
 import re
 
 ROOT = Path(__file__).resolve().parents[3]
-# One board for MIA + AIAD at the MarketMind root (4 Oct 2026). T-2358: in Docker the live board is the checkout's
+# One board for core + ai at the MarketMind root (4 Oct 2026). T-2358: in Docker the live board is the checkout's
 # docs folder mounted read-only (MIA_BOARD_FILE), never a copy built into the image, so a tasks.py write shows at once.
 TRACKER = Path(os.getenv('MIA_BOARD_FILE') or ROOT.parent / 'docs' / 'BOARD.md')
 # T-2589 (owner 1 Nov 2026: "I have to keep asking for board update"): the host's deploy log, one row per deploy,
@@ -257,7 +257,7 @@ def _iso_time(value: str) -> datetime | None:
 
 
 def parse_deploy_log(text: str) -> list[dict]:
-    """deploy-log.tsv rows, oldest first: time, commit, services, outcome, folder, lane, evidence, the AIAD lock and
+    """deploy-log.tsv rows, oldest first: time, commit, services, outcome, folder, lane, evidence, the ai lock and
     (since T-2589) `commits <sha8,...>`: the commits since the previous release. A row without a time or commit is
     skipped."""
     rows = []
@@ -470,8 +470,8 @@ def batch_snapshot() -> dict:
     from src.services.knowledge_client import aiad_jobs
     now = datetime.now(timezone.utc).isoformat()
     jobs = []   # T-1257: the AI app is the one news writer; its own row (aiad-news, from its run records) is below
-    # Jobs that run in AIAD (news, evidence intake, knowledge refresh), shown here so one page covers all.
-    # T-1277: they link the in-app AI page; the separate AIAD web app (:3100) is retired (T-1225).
+    # Jobs that run in ai (news, evidence intake, knowledge refresh), shown here so one page covers all.
+    # T-1277: they link the in-app AI page; the separate ai web app (:3100) is retired (T-1225).
     for job in aiad_jobs():
         jobs.append({**job, 'href': '/news' if job.get('id') == 'aiad-news' else '/ai', 'source': 'AI service /v1/operations/jobs'})
     jobs.append({'id': 'broker-fill-capture', 'name': 'Broker fill capture', 'owner': 'MarketMind server / Portfolio',

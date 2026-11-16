@@ -1,7 +1,7 @@
 """T-1185 slice 1 (spec 8.6): a trade's ADVISORY levels are stored apart from its fill facts.
 
 The rule levels, the levels at entry, the trailed stop, the trail state and the user's own plan are advice: they change
-what MIA suggests, never what was filled or what the leg made. They live in ``personal_trade_advice``, one row per
+what core suggests, never what was filled or what the leg made. They live in ``personal_trade_advice``, one row per
 version (a new version only when the advice changes), written next to every ``personal_positions`` save; every load
 path merges the newest version back over the payload (``hydrate``: the table wins, a payload without a table row is
 read as it is). T-1828: no reader outside the Tracker reads advice from the raw payload (the ideas router reads the

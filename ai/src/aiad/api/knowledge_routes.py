@@ -1,10 +1,10 @@
-"""Knowledge routes of the AIAD API (Structure B A1, T-2159: moved out of api/app.py create_app unchanged).
+"""Knowledge routes of the ai API (Structure B A1, T-2159: moved out of api/app.py create_app unchanged).
 
 Two route tables over the one knowledge store (ai/knowledge/store.py), registered by create_app at the places they
 always had, so the app's route order is unchanged:
 - service clients (`client_guard`, capability check, call log): /v1/knowledge/documents (publish and list), search,
   metrics, purge, intake (T-1206) and refresh (T-2143);
-- AIAD's own UI (browser session `guard`): /v1/data/knowledge/search, documents, metrics.
+- ai's own UI (browser session `guard`): /v1/data/knowledge/search, documents, metrics.
 Same paths, guards, limits and answers as before; nothing here calls a model.
 """
 from __future__ import annotations
@@ -55,7 +55,7 @@ def knowledge_search(q: str, symbol: str | None, source_type: str | None, limit:
 
 def register_service_routes(app: FastAPI, *, client_guard: Callable, require_capability: Callable,
                             check_size: Callable, open_db: Callable, mia: Callable) -> None:
-    """The service-client knowledge routes (moved from MIA, T-104): hosts publish documents and search; AIAD owns the
+    """The service-client knowledge routes (moved from core, T-104): hosts publish documents and search; ai owns the
     store."""
     def log_call(client: str, capability: str, context: dict, result: dict, started: float,
                  status: str = "ok") -> dict | None:
@@ -110,7 +110,7 @@ def register_service_routes(app: FastAPI, *, client_guard: Callable, require_cap
                                 history: bool = False, client: str = Depends(client_guard)) -> dict:
         require_capability(client, "knowledge/search")
         started = time.monotonic()
-        if news_only:   # the desk's library rule (T-2478): over-fetch, drop MIA's own records, future and old stories
+        if news_only:   # the desk's library rule (T-2478): over-fetch, drop core's own records, future and old stories
             now = _library_now(as_of)
             cap = max(1, min(25, limit))
             if symbol and symbol.strip():   # the same tagged-then-mentioned rule the desk uses (T-2485, T-2493)
@@ -149,8 +149,8 @@ def register_service_routes(app: FastAPI, *, client_guard: Callable, require_cap
                             started)
         return answer(out, call_log)
 
-    # T-1206: the knowledge intake (pull recent Orchestrator evidence into the store), run by MIA's jobs loop on the
-    # batches.yaml schedule; the jobs image has no AIAD package and must not write AIAD's store, so it asks here.
+    # T-1206: the knowledge intake (pull recent Orchestrator evidence into the store), run by core's jobs loop on the
+    # batches.yaml schedule; the jobs image has no ai package and must not write ai's store, so it asks here.
     # One run at a time: a second request while one runs is 409 (the next slot tries again).
     intake_lock = threading.Lock()
 
@@ -171,7 +171,7 @@ def register_service_routes(app: FastAPI, *, client_guard: Callable, require_cap
 
     @app.post("/v1/knowledge/refresh")
     def knowledge_refresh(client: str = Depends(client_guard)) -> dict:
-        """T-2143: the index refresh (MIA's after-close chain job knowledge_refresh): FTS repair + optimise, expired
+        """T-2143: the index refresh (core's after-close chain job knowledge_refresh): FTS repair + optimise, expired
         query-cache rows, one recorded run. CPU only (hashed vectors, no embedding model). Same capability and the
         same one-at-a-time lock as the intake, since both write the knowledge store."""
         require_capability(client, "knowledge/intake")
@@ -188,7 +188,7 @@ def register_service_routes(app: FastAPI, *, client_guard: Callable, require_cap
 
 
 def register_ui_routes(app: FastAPI, *, guard: Callable) -> None:
-    """Read-only views of the same store for AIAD's own UI (browser session token)."""
+    """Read-only views of the same store for ai's own UI (browser session token)."""
     @app.get("/v1/data/knowledge/search", dependencies=[Depends(guard)])
     def knowledge_search_ui(q: str = "", symbol: str | None = None, source_type: str | None = None,
                             limit: int = 10, as_of: str | None = None) -> dict:

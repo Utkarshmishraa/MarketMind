@@ -17,7 +17,7 @@ from shared.observability import sqlite_pool
 from ideas.storage import Repository
 from trades.storage import TradeRepository
 
-MIA = Path(__file__).resolve().parents[2]
+CORE = Path(__file__).resolve().parents[2]
 
 
 @pytest.fixture(autouse=True)
@@ -130,7 +130,7 @@ def test_process_exit_closes_cleanly(tmp_path):
         "with r.connect() as c: c.execute('CREATE TABLE t (v TEXT)'); c.execute(\"INSERT INTO t VALUES ('a')\")\n"
         "print(os.path.exists(sys.argv[1] + '-wal'))\n"
     )
-    out = subprocess.run([sys.executable, "-c", code, str(db), str(MIA)], capture_output=True, text=True, timeout=60)
+    out = subprocess.run([sys.executable, "-c", code, str(db), str(CORE)], capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
     assert out.stdout.strip() == "True"                                     # alive while the process lived
     assert not Path(str(db) + "-wal").exists()                             # atexit closed it: WAL checkpointed away

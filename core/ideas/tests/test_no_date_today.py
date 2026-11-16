@@ -14,8 +14,8 @@ from pathlib import Path
 
 from shared.contracts.session_date import ist_today
 
-MIA = Path(__file__).resolve().parents[2]
-ROOTS = (MIA, MIA.parent / "ai" / "src")
+CORE = Path(__file__).resolve().parents[2]
+ROOTS = (CORE, CORE.parent / "ai" / "src")
 SKIP_PARTS = {"tests", "node_modules", ".venv", "venv", "__pycache__", "web", ".next"}
 
 # file (relative to the repo root) -> calls still allowed (owner group, why)
@@ -87,7 +87,7 @@ def _service_files():
 
 
 def test_no_host_local_or_utc_today_in_service_code():
-    repo = MIA.parent
+    repo = CORE.parent
     bad, over = [], []
     for path in _service_files():
         rel = path.relative_to(repo).as_posix()
@@ -104,7 +104,7 @@ def test_no_host_local_or_utc_today_in_service_code():
 
 
 def test_known_rows_name_existing_files():
-    repo = MIA.parent
+    repo = CORE.parent
     assert all((repo / rel).is_file() for rel in KNOWN), "a KNOWN row names a file that no longer exists: delete it"
 
 

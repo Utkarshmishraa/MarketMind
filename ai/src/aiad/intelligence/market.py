@@ -1,6 +1,6 @@
-"""Market plugin (AI-063 architecture): explain a MIA decision from its own evidence.
+"""Market plugin (AI-063 architecture): explain a core decision from its own evidence.
 
-The host (MIA) already decided; this plugin explains what its deterministic engines produced. It
+The host (core) already decided; this plugin explains what its deterministic engines produced. It
 computes data quality and derived figures in code, asks a local model for a strictly structured
 explanation, and validates the answer before anything is returned: schema, evidence references,
 numeric grounding, forbidden content, decision-token consistency and honesty about data quality.
@@ -23,7 +23,7 @@ DOMAIN = "market"
 TASK_EXPLAIN = "explain_decision"
 CATEGORY_EXPLAIN = "market-explain-decision"
 DEFAULT_FRESHNESS_SECONDS = 120.0
-NIFTY_KIND = "NIFTY_MARKET_CONTEXT"   # MIA's ideas/nifty_context.py KIND
+NIFTY_KIND = "NIFTY_MARKET_CONTEXT"   # core's ideas/nifty_context.py KIND
 DECISION_TOKENS = ("ALERT_CE", "ALERT_PE", "ARMED_CE", "ARMED_PE", "WATCH_CE", "WATCH_PE", "NO_TRADE")
 _TOKEN_RE = re.compile(r"\b(" + "|".join(DECISION_TOKENS) + r")\b")
 # Words that honestly describe each data-quality problem. The answer must use one that matches
@@ -51,7 +51,7 @@ class Observation(BaseModel):
 
 
 class ProviderResult(BaseModel):
-    """One provider's outcome for this decision, as MIA reports it."""
+    """One provider's outcome for this decision, as core reports it."""
     model_config = ConfigDict(extra="ignore")
     source: str
     status: str | None = None
@@ -60,7 +60,7 @@ class ProviderResult(BaseModel):
 
 
 class DecisionContext(BaseModel):
-    """What the explain task reads: a recorded decision as MIA's history returns it, or MIA's NIFTY market context
+    """What the explain task reads: a recorded decision as core's history returns it, or core's NIFTY market context
     in the same shape (kind NIFTY_MARKET_CONTEXT). A market context has no decision and none is
     made up; a decision record must have one. Unknown extra fields are tolerated."""
     model_config = ConfigDict(extra="ignore")
@@ -234,7 +234,7 @@ def build_evidence(
     return {k: v for k, v in evidence.items() if v not in (None, [], {})}, quality
 
 
-# T-2177 (live 22-28 Oct, MIA's ai_validations): 17 of 27 failed explanations were withheld by the output guard
+# T-2177 (live 22-28 Oct, core's ai_validations): 17 of 27 failed explanations were withheld by the output guard
 # because the model repeated the evidence's own setup.side "BUY" ("the setup is an option BUY ..."): every option-buy
 # idea carries it, so three bounded attempts kept failing. The side is shown in words the guard accepts; the guard
 # itself is unchanged. Segment-generic: an option is held or written, any other kind is long-side or bearish-side.

@@ -13,10 +13,10 @@ def no_kept_contract_checks():
 @pytest.fixture(autouse=True)
 def ai_not_known_off():
     """T-3040: "the model runtime is down" is remembered process-wide; one test's answer never reaches the next test."""
-    from ideas import aiad_text
-    aiad_text._off_checked_at = None
+    from ideas import ai_text
+    ai_text._off_checked_at = None
     yield
-    aiad_text._off_checked_at = None
+    ai_text._off_checked_at = None
 
 
 @pytest.fixture(autouse=True)

@@ -1,5 +1,5 @@
-"""T-1221: the server relays the board's Start AI button and model state to AIAD with its own client token (the browser
-never holds it). AIAD off or unreachable is state 'unavailable', not an error page. Fails on the old app: no routes."""
+"""T-1221: the server relays the board's Start AI button and model state to ai with its own client token (the browser
+never holds it). ai off or unreachable is state 'unavailable', not an error page. Fails on the old app: no routes."""
 import sys
 from pathlib import Path
 

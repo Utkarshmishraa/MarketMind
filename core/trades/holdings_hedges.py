@@ -19,7 +19,7 @@ import httpx
 
 from trades import hedges
 from trades.at_open import holding_legs
-from trades.personal_rules import _num
+from shared.contracts.numeric import parse_number
 
 HEDGE_READ_PATH = "/api/trades/personal/holdings/hedge-read"
 
@@ -50,8 +50,8 @@ def hedge_read(rows: list[dict] | None, items: list[dict] | None, now: datetime,
         symbol = leg["tradingsymbol"]
         row = by_symbol.get(symbol) or {}
         out.append({"symbol": symbol, "quantity": leg["quantity"],
-                    "avg_price": _num(row.get("avgPrice") or row.get("average_price")),
-                    "ltp": _num(row.get("ltp") or row.get("last_price")),
+                    "avg_price": parse_number(row.get("avgPrice") or row.get("average_price")),
+                    "ltp": parse_number(row.get("ltp") or row.get("last_price")),
                     "hedged": symbol in covered, "hedge": covered.get(symbol)})
     return {"state": "OK", "as_of": now.isoformat(), "holdings": out, "reason": None}
 

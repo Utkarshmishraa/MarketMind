@@ -10,8 +10,8 @@ from shared.contracts.kite_names import BSE_INDEX_ROOTS
 
 def test_every_bse_index_is_a_bfo_underlying_from_the_one_index_list():
     assert BSE_INDEX_ROOTS == ("SENSEX", "BANKEX", "SENSEX50")
-    from collector.config import MIA_ROOT
-    capture = yaml.safe_load((MIA_ROOT / "config" / "signal_engine.yaml").read_text(encoding="utf-8"))["capture"]
+    from collector.config import CORE_ROOT
+    capture = yaml.safe_load((CORE_ROOT / "config" / "signal_engine.yaml").read_text(encoding="utf-8"))["capture"]
     assert "bfo_underlyings" not in capture and capture["bfo"] is True      # no second list in the config
 
 

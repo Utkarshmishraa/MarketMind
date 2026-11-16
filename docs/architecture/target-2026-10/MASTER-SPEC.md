@@ -3,12 +3,12 @@
 
 # MARKETMIND — FINAL CONSOLIDATED MASTER PROMPT FOR CLAUDE
 
-## Full-System Forensic Audit, Architecture Redesign, MIA/AIAD Separation, Shared Caching, Desk & Personal Trades, Quantitative Strategy Research, Windows Memory Diagnosis, Session Forensics, Developer Board and Controlled Implementation
+## Full-System Forensic Audit, Architecture Redesign, core/ai Separation, Shared Caching, Desk & Personal Trades, Quantitative Strategy Research, Windows Memory Diagnosis, Session Forensics, Developer Board and Controlled Implementation
 
 **Project:** MarketMinds  
 **Repository:** `Utkarshmishraa/MarketMind`  
-**Core trading application:** MIA — Market Inteli Assist  
-**Independent intelligence platform:** AIAD — AI Admin  
+**Core trading application:** core — MarketMind  
+**Independent intelligence platform:** ai — AI Admin  
 **Existing components:** Athena, Insight, Signal Engine, Orchestrator, Trade Tracker, dashboards, APIs, data pipelines and supporting infrastructure  
 **Initial market-data provider:** Zerodha Kite exclusively  
 **Primary trading domain:** Intraday Indian index option buying — CE/PE  
@@ -114,7 +114,7 @@ Preserve:
 - Validated market-data capture.
 - Historical data.
 - Existing Insight functionality.
-- Existing Athena capabilities that belong in MIA.
+- Existing Athena capabilities that belong in core.
 - Signal Engine.
 - Orchestrator.
 - Existing trading rules.
@@ -129,9 +129,9 @@ Preserve:
 - Settings.
 - Notifications where still applicable.
 - APIs.
-- MIA frontend.
-- AIAD frontend.
-- AIAD features.
+- core frontend.
+- ai frontend.
+- ai features.
 - Deployment scripts.
 - Persistent data.
 - Existing user configurations.
@@ -242,9 +242,9 @@ Investigate the previously discussed 44-period EMA and its actual use.
 
 Do not privilege it or replace it without evidence and approval.
 
-## 2.9 AIAD is optional
+## 2.9 ai is optional
 
-MIA's trading-critical operation must continue without AIAD, Ollama or GPU inference.
+core's trading-critical operation must continue without ai, Ollama or GPU inference.
 
 ## 2.10 No autonomous order execution
 
@@ -286,11 +286,11 @@ flowchart TB
         CACHE[("Shared Cache<br/>Optional / Non-authoritative")]
     end
 
-    subgraph MIA["MIA — DETERMINISTIC CORE"]
+    subgraph core["core — DETERMINISTIC CORE"]
         SE["Signal Engine<br/>Indicators / Features / Candidates"]
         OR["Orchestrator<br/>Strategies / Risk / Eligibility"]
         ALERT["Existing Alerts<br/>Monitoring / Delivery"]
-        API["MIA API"]
+        API["core API"]
     end
 
     subgraph WORKSPACES["USER WORKSPACES"]
@@ -307,11 +307,11 @@ flowchart TB
         GOV["Owner Approval"]
     end
 
-    subgraph AIAD["AIAD — OPTIONAL INTELLIGENCE"]
-        AAPI["AIAD Gateway"]
+    subgraph ai["ai — OPTIONAL INTELLIGENCE"]
+        AAPI["ai Gateway"]
         NEWS["News / Sentiment / Events / RAG"]
         MODEL["Model Router / Ollama / Qwen"]
-        AUI["AIAD Research UI"]
+        AUI["ai Research UI"]
     end
 
     subgraph FOUNDATION["PLATFORM FOUNDATION"]
@@ -353,7 +353,7 @@ flowchart TB
     AAPI -. "Optional enrichment" .-> API
 
     CFG -.-> OR
-    LOG -.-> MIA
+    LOG -.-> core
     OPS -.-> DATA
     SCHED -.-> QUANT
 
@@ -388,7 +388,7 @@ flowchart TB
 
 **Indigo:** Quantitative research and controlled strategy improvement.
 
-**Cyan:** Independent optional AIAD.
+**Cyan:** Independent optional ai.
 
 **Grey:** Reusable platform infrastructure.
 
@@ -478,7 +478,7 @@ Earlier configurations have included six Docker services:
 - Insight Data
 - Signal Engine
 
-AIAD/Ollama have not necessarily been part of that Compose stack.
+ai/Ollama have not necessarily been part of that Compose stack.
 
 **Verify the current deployed container list instead of assuming this historical inventory remains accurate.**
 
@@ -738,7 +738,7 @@ Evaluate caching:
 - Dashboard aggregates.
 - Historical summaries.
 - Expensive deterministic calculations.
-- Optional AIAD research outputs.
+- Optional ai research outputs.
 
 Do not use an eviction-enabled cache as the sole authority for:
 
@@ -1156,7 +1156,7 @@ Target conceptual screen ownership:
 | Reports | Performance and historical reporting |
 | Operations | Service health, data freshness and failures |
 | Settings | Governed user-facing configuration |
-| AIAD Research | AI-assisted research and explanations |
+| ai Research | AI-assisted research and explanations |
 
 Do not combine Desk alert approval and personal trade journal editing into one ambiguous workflow.
 
@@ -1539,11 +1539,11 @@ Research parameters and production risk policies must be governed separately.
 
 ---
 
-# 13. ARCHITECTURE 5 — MIA TO AIAD SEPARATION
+# 13. ARCHITECTURE 5 — core TO ai SEPARATION
 
 ```mermaid
 flowchart LR
-    subgraph MIA["MIA — DETERMINISTIC"]
+    subgraph core["core — DETERMINISTIC"]
         DATA["Market Data"]
         SIG["Signal Engine"]
         OR["Orchestrator"]
@@ -1552,8 +1552,8 @@ flowchart LR
         UI["Trading UI"]
     end
 
-    subgraph AIAD["AIAD — OPTIONAL"]
-        GW["AIAD Gateway"]
+    subgraph ai["ai — OPTIONAL"]
+        GW["ai Gateway"]
         NEWS["News / Events / Sentiment"]
         RAG["Knowledge / RAG"]
         REG["Model / Capability Registry"]
@@ -1579,7 +1579,7 @@ flowchart LR
     class GW,NEWS,RAG,REG,MODEL,AUI ai
 ```
 
-## MIA responsibilities
+## core responsibilities
 
 - Market data.
 - Deterministic features.
@@ -1597,7 +1597,7 @@ flowchart LR
 - Reports.
 - Trading APIs/UI.
 
-## AIAD responsibilities
+## ai responsibilities
 
 - AI inference.
 - Model gateway.
@@ -1618,11 +1618,11 @@ flowchart LR
 - AI explanations.
 - Research history.
 - Capability registry.
-- AIAD research interface.
+- ai research interface.
 
 ## Migration audit
 
-Identify AI-specific code inside Athena, MIA APIs, Signal Engine, Orchestrator and supporting services.
+Identify AI-specific code inside Athena, core APIs, Signal Engine, Orchestrator and supporting services.
 
 Classify:
 
@@ -1633,17 +1633,17 @@ Classify:
 - Duplicate implementation.
 - Legacy unused code.
 
-Move AI-specific responsibilities to AIAD where justified.
+Move AI-specific responsibilities to ai where justified.
 
 Do not move deterministic eligibility decisions.
 
 Do not duplicate news ingestion.
 
-Reuse existing AIAD model/capability registries.
+Reuse existing ai model/capability registries.
 
 Preserve API compatibility.
 
-AIAD must consume read-only market facts and cannot mutate canonical MIA trading databases.
+ai must consume read-only market facts and cannot mutate canonical core trading databases.
 
 ## Resource isolation
 
@@ -1661,7 +1661,7 @@ Bound GPU loading, model concurrency, queue depth, CPU, RAM and timeouts.
 
 Support future local/free models and optional paid adapters.
 
-MIA must remain operational if AIAD is unavailable.
+core must remain operational if ai is unavailable.
 
 ---
 
@@ -1915,7 +1915,7 @@ Look for:
 - Container restarts.
 - CPU saturation.
 - Memory pressure.
-- AIAD interference.
+- ai interference.
 - Logging gaps.
 - Scheduler duplication.
 - Cache-related failures if a cache exists.
@@ -2118,14 +2118,14 @@ flowchart TB
         AUTH["Authentication"]
         COLLECT["Authoritative Market Capture"]
         BUFFER[("Seven-Day Cloud Buffer")]
-        CORE["MIA Critical Services"]
+        CORE["core Critical Services"]
         DESK["Desk / Alerts / User Access"]
     end
 
     subgraph LAPTOP["WINDOWS LAPTOP — OPTIONAL"]
         ARCHIVE[("Local Archive / Research Storage")]
         BACK["Research / Backtesting"]
-        AIAD["AIAD / Ollama / GPU"]
+        ai["ai / Ollama / GPU"]
         DEV["Development Tools"]
     end
 
@@ -2138,7 +2138,7 @@ flowchart TB
 
     BUFFER -. "Authorized reconciliation" .-> ARCHIVE
     ARCHIVE --> BACK
-    AIAD -. "Optional intelligence" .-> CORE
+    ai -. "Optional intelligence" .-> CORE
     DEV -. "Controlled deployment" .-> CLOUD
 
     classDef provider fill:#115E59,color:#FFFFFF,stroke:#0D9488,stroke-width:2px
@@ -2147,7 +2147,7 @@ flowchart TB
 
     class USER,K provider
     class AUTH,COLLECT,BUFFER,CORE,DESK cloud
-    class ARCHIVE,BACK,AIAD,DEV local
+    class ARCHIVE,BACK,ai,DEV local
 ```
 
 ## Previously agreed cloud target
@@ -2156,7 +2156,7 @@ flowchart TB
 - Owner manually authenticates Kite through the cloud VM's secure interface.
 - Cloud market data collection continues without the laptop.
 - Cloud maintains an independent seven-day data buffer.
-- Laptop AIAD remains optional.
+- Laptop ai remains optional.
 - Local archives and research synchronize through controlled reconciliation.
 - No competing cloud/laptop canonical writers.
 - Secure remote access remains available.
@@ -2229,8 +2229,8 @@ Inventory:
 - Risk policies.
 - Experiments.
 - Backtest outputs.
-- AIAD news.
-- AIAD knowledge stores.
+- ai news.
+- ai knowledge stores.
 - Model metadata.
 - Job checkpoints.
 - Cache entries.
@@ -2279,7 +2279,7 @@ Audit:
 - Kite secrets.
 - Authentication tokens.
 - API authorization.
-- AIAD credentials.
+- ai credentials.
 - Tailscale access.
 - Docker network exposure.
 - Production/dev isolation.
@@ -2297,7 +2297,7 @@ No Desk approval may become implicit authority to execute a broker order.
 
 No research job may mutate active trading policies.
 
-No AIAD request may directly write canonical trade/alert state.
+No ai request may directly write canonical trade/alert state.
 
 Preserve least privilege.
 
@@ -2376,14 +2376,14 @@ Create a comprehensive test matrix.
 - Correct realized P&L.
 - No auto-execution.
 
-## AIAD
+## ai
 
-- AIAD outage.
+- ai outage.
 - Model timeout.
 - Ollama outage.
 - GPU exhaustion.
 - Queue overload.
-- MIA independence.
+- core independence.
 - No trading-state mutation.
 
 ## Infrastructure
@@ -2521,8 +2521,8 @@ Cover all:
 15. Backtesting.
 16. Controlled optimization.
 17. Research certification.
-18. MIA-to-AIAD migration.
-19. AIAD enhancements.
+18. core-to-AIAD migration.
+19. ai enhancements.
 20. Shared utilities/refactoring.
 21. Docker/WSL performance.
 22. Existing-log enrichment.
@@ -2686,8 +2686,8 @@ Initial priorities should reflect risk and immediate operational impact.
 
 ## Priority E — Intelligence and infrastructure
 
-- MIA-to-AIAD migration.
-- AIAD enhancement.
+- core-to-AIAD migration.
+- ai enhancement.
 - GPU/resource isolation.
 - Cloud independence.
 - Archive/recovery.
@@ -2746,10 +2746,10 @@ Indicators, parameter rationale, existing rules, validation gaps and untrusted a
 **N. Quantitative research architecture**  
 Registry, backtests, optimization, walk-forward, robustness, regimes, shadow and approval.
 
-**O. MIA-to-AIAD migration matrix**  
+**O. core-to-AIAD migration matrix**  
 Exact functionality to retain, move, consolidate or replace.
 
-**P. AIAD enhancement plan**  
+**P. ai enhancement plan**  
 News, RAG, model registry, capability registry, GPU and independent operation.
 
 **Q. Docker/WSL performance review**  
@@ -2846,14 +2846,14 @@ Before declaring the mandate complete, explicitly verify every item:
 - Shadow comparison.
 - No autonomous promotion.
 
-## AIAD
+## ai
 
-- AI functionality inventoried across MIA.
+- AI functionality inventoried across core.
 - Migration opportunities identified.
 - Existing registries reused.
 - News and sentiment ownership clarified.
 - GPU resources bounded.
-- MIA operates independently.
+- core operates independently.
 - No AI override of risk/eligibility.
 
 ## Windows and infrastructure
@@ -3024,7 +3024,7 @@ Do not reintroduce historical risk limits.
 
 Do not hardcode arbitrary trading parameters.
 
-Do not treat AIAD as part of the mandatory trading path.
+Do not treat ai as part of the mandatory trading path.
 
 Do not enable strategies without quantitative evidence.
 
@@ -3044,7 +3044,7 @@ Do not start refactoring until integration and compatibility have been checked.
 
 **1. Discover** the actual repository, deployed runtime and existing Developer Board.
 
-**2. Audit** services, data flows, risk configuration, UI boundaries, existing alerts and AIAD capabilities.
+**2. Audit** services, data flows, risk configuration, UI boundaries, existing alerts and ai capabilities.
 
 **3. Diagnose** today's session and persistent Windows memory usage.
 
@@ -3078,7 +3078,7 @@ The intended result is:
 - Separate personal trade tracking and analysis.
 - Statistically rigorous strategy research.
 - Controlled automatic tuning.
-- Independent enhanced AIAD.
+- Independent enhanced ai.
 - Lightweight Docker/WSL operation.
 - Diagnosed Windows memory behavior.
 - Full session-level forensic traceability.

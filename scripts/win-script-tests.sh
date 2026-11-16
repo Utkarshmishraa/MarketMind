@@ -40,7 +40,7 @@ wtmp="$("$ps" -NoProfile -NonInteractive -Command '[IO.Path]::GetTempPath()' </d
 wdir=""; [ -n "$wtmp" ] && wdir="$(mktemp -d "$(wslpath -u "$wtmp")/mm-gate-ps.XXXXXX" 2>/dev/null)"
 # a one-commit git repo: Run-Docker.ps1 (Test-DeployImages) reads the commit id of the folder it runs from.
 # core/shared/session.py: the ops tools' one hold rule (scripts/mm_policy.py, G9) reads it; without it every day is held
-# ai/requirements: the deploy record's AIAD lock digest (T-1791, DeployEvidence.ps1) is read from this copy's commit
+# ai/requirements: the deploy record's ai lock digest (T-1791, DeployEvidence.ps1) is read from this copy's commit
 # tests/ops/t2508_front_door_public_reads.json: the front door's public reads (T-2629, Test-DeployEvidence.ps1)
 extra=(); [ -f "$TREE/tests/ops/t2508_front_door_public_reads.json" ] && extra+=(tests/ops/t2508_front_door_public_reads.json)
 if [ -z "$wdir" ] || ! tar -C "$TREE" -cf - deploy scripts core/config core/shared/session.py ai/requirements "${extra[@]}" \

@@ -140,8 +140,10 @@ def test_the_eval_route_is_off_market_only_and_records_the_versions(tmp_path, mo
     assert client.post("/v1/pullback/eval", json={"off_market": False}, headers=auth).status_code == 409
     body = client.post("/v1/pullback/eval", json={"off_market": True, "limit": 10}, headers=auth).json()
     assert body["label"] == "AI" and body["in_use"] == "v2"
-    versions = client.get("/v1/pullback/prompts", headers=auth).json()
-    assert versions["in_use"] == "v2" and [v["version"] for v in versions["versions"]] == ["v2", "v1"]
+    from aiad.intelligence import pullback_prompts
+    c = connect(db)
+    assert pullback_prompts.current(c) == "v2" and [v["version"] for v in pullback_prompts.latest(c)] == ["v2", "v1"]
+    c.close()
 
 
 def test_lora_dry_run_prepares_grounded_disjoint_data_and_trains_nothing(tmp_path):

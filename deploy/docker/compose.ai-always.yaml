@@ -3,12 +3,12 @@
 # Run-Docker.ps1 ONLY on a host whose ai-mode is `always` (deploy/docker/AiMode.ps1); every command on
 # such a host also passes `--profile ai`, so the ai service starts, is recreated and stops with the stack.
 #
-# Why: AIAD is the one news writer (T-1159), so on this host ai must run all the time and reach the publishers' feeds.
+# Why: ai is the one news writer (T-1159), so on this host ai must run all the time and reach the publishers' feeds.
 # The model itself runs in Ollama on Windows with T-1169's bounded keep-alive, so the container holds no model: its
 # limits are small. `scripts/mm.ps1 ai on|off` here only warms or unloads the model; the container keeps running.
 #
 # Egress: plain Docker networks cannot filter by domain (no per-host allow-list without a proxy), so `ai-egress` is
-# full outbound internet for the ai container only. Inbound stays closed (no published port); MIA still reaches it only
+# full outbound internet for the ai container only. Inbound stays closed (no published port); core still reaches it only
 # on the internal backend network with its client token, and ollama-egress stays for Ollama on the Windows host.
 services:
   ai:

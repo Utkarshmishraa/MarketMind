@@ -37,6 +37,7 @@ from fastapi import APIRouter
 
 import shared.session
 from ideas.clock import IST
+from ideas.clock import parse_iso_utc
 
 SCHEMA = "mm.storage_view.v1"
 CATALOGUE = Path(__file__).resolve().parents[1] / "config" / "storage_stores.json"
@@ -54,16 +55,6 @@ BACKUP_KINDS = (
      "an hourly copy of every database inside Docker during the session (09:00-16:00 IST, trading days)"),
     ("external", "External drive copy", None, "the nightly archive copied to the external drive"),
 )
-
-
-def _parse(value: Any) -> datetime | None:
-    if not value:
-        return None
-    try:
-        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 
 
 def _hours(now: datetime, at: datetime | None) -> float | None:
@@ -114,7 +105,7 @@ def _cleanup(raw: dict | None, now: datetime) -> tuple[dict | None, str | None]:
     its expected hours), from the survey's ``cleanup`` record. (None, None) for a store that declares none."""
     if not isinstance(raw, dict):
         return None, None
-    at = _parse(raw.get("at"))
+    at = parse_iso_utc(raw.get("at"))
     when = _ist_text(at)
     state = raw.get("state")
     verb = raw.get("verb") or "removed"   # T-1630: the Operations archive gains the days it records ("archived")
@@ -247,7 +238,7 @@ def _after_close_row(row: dict, now: datetime, th: dict, schedule: shared.sessio
 def _backup_row(kind: str, name: str, limit_key: str | None, what: str, raw: dict | None, now: datetime,
                 th: dict, schedule: shared.session.Schedule) -> dict:
     raw = raw or {}
-    at, ok_at = _parse(raw.get("at")), _parse(raw.get("last_ok_at"))
+    at, ok_at = parse_iso_utc(raw.get("at")), parse_iso_utc(raw.get("last_ok_at"))
     row = {"id": kind, "name": name, "what": what, "state": raw.get("state") or "none", "at": raw.get("at"),
            "last_ok_at": raw.get("last_ok_at"), "detail": raw.get("detail") or "", "limit_hours": th.get(limit_key) if limit_key else None}
     when = _ist_text(at)
@@ -285,7 +276,7 @@ def external_drive_row(row: dict, drive: dict | None) -> dict:
     words when the watchdog finds the drive not attached (storage.json ``external_drive``); otherwise unchanged."""
     if not isinstance(drive, dict) or drive.get("attached") is not False:
         return row
-    since = _ist_text(_parse(drive.get("missing_since")))
+    since = _ist_text(parse_iso_utc(drive.get("missing_since")))
     letter = drive.get("drive") or "The backup drive"
     return {**row, "level": "act", "word": "Drive missing",
             "why": f"{letter} is not attached{f' (since {since})' if since else ''}: no copy can reach it; plug it in"}
@@ -330,7 +321,7 @@ def _disk_file_rows(raw: dict | None, now: datetime, th: dict) -> list[dict]:
         if not isinstance(f, dict):
             continue
         size, data, slack = _gb(f.get("file_gb")), _gb(f.get("data_gb")), _gb(f.get("slack_gb"))
-        at = _parse(f.get("measured_at"))
+        at = parse_iso_utc(f.get("measured_at"))
         row = {"id": f"{f.get('id') or 'disk'}_file", "name": f.get("name") or "Disk file", "file_gb": size,
                "data_gb": data, "slack_gb": slack, "measured_at": f.get("measured_at"),
                "build_cache_gb": _gb(f.get("build_cache_gb")), "images_gb": _gb(f.get("images_gb")),
@@ -350,7 +341,7 @@ def _disk_file_rows(raw: dict | None, now: datetime, th: dict) -> list[dict]:
     every = compact.get("every_days")
     when = " ".join(x for x in (f"every {every} days" if every else None,
                                 f"from {compact['day']} {compact.get('time_ist') or ''} IST".rstrip() if compact.get("day") else None) if x)
-    ok_at, tried_at = _parse(compact.get("last_ok_at")), _parse(compact.get("last_attempt_at"))
+    ok_at, tried_at = parse_iso_utc(compact.get("last_ok_at")), parse_iso_utc(compact.get("last_attempt_at"))
     tried = f"; last try {_ist_text(tried_at)}: {compact['last_attempt']}" if tried_at and compact.get("last_attempt") else ""
     row = {"id": "compact", "name": "Disk file compact", "last_ok_at": compact.get("last_ok_at"),
            "last_attempt_at": compact.get("last_attempt_at"), "last_attempt": compact.get("last_attempt"),
@@ -379,7 +370,7 @@ def build_view(body: dict | None, now: datetime, *, th: dict | None = None,
     schedule = schedule or shared.session.load()
     body = body or {}
     survey = body.get("survey") or {}
-    measured = _parse(survey.get("measured_at"))
+    measured = parse_iso_utc(survey.get("measured_at"))
     today = now.astimezone(IST).date().isoformat()
     history = [h for h in body.get("history") or [] if isinstance(h, dict)]
     stores = [_store_row(s, history, today, now) for s in survey.get("stores") or [] if isinstance(s, dict)]
