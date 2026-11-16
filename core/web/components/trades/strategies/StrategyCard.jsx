@@ -10,6 +10,7 @@ import styles from './Strategies.module.css';
 import PayoffChart from './PayoffChart';
 import {RecoveryBody} from './RecoveryCard';   // owner 15 Nov 2026: chance to recover by expiry
 import {breakevenWords, chargesWords, closedGreeksWords, greekRows, inputLabels, legFacts, marginWords, netWords, movePct, pnlWords, points, moneyOrWord, stressTable,
+import {LAYOUT} from '@/lib/ui-layout.js';
   whyUnknown} from './strategy-words';
 
 const STRUCTURE = {LONG_CALL: 'long call', SHORT_CALL: 'short call', LONG_PUT: 'long put', SHORT_PUT: 'short put',
@@ -29,9 +30,13 @@ function Fact({label, value, note, testid}) {
 export const LEG_COLUMNS = Object.freeze(['Side', 'Kind', 'Strike', 'Expiry', 'Qty']);
 const LEG_TABLE = [{key: 'side', header: 'Side', render: f => <span title={f.symbol}>{f.side}</span>}, {key: 'kind', header: 'Kind'},
   {key: 'strike', header: 'Strike', align: 'end'}, {key: 'expiry', header: 'Expiry'}, {key: 'qty', header: 'Qty', align: 'end'}];
+// owner 16 Nov 2026 (cards grew long): the first legs on the face, the rest under Show all N
+const LEGS_FACE = LAYOUT.lists.groupRows;
 function Legs({legs}) {
-  return <div data-testid="strategy-legs"><DataTable columns={LEG_TABLE} rows={legs.map(leg => ({...legFacts(leg), key: leg.leg_key}))}
-    rowKey={f => f.key} label="Legs" /></div>;
+  const rows = legs.map(leg => ({...legFacts(leg), key: leg.leg_key}));
+  return <div data-testid="strategy-legs"><DataTable columns={LEG_TABLE} rows={rows.slice(0, LEGS_FACE)} rowKey={f => f.key} label="Legs" />
+    {rows.length > LEGS_FACE ? <details data-testid="strategy-legs-all"><summary className={styles.dim}>Show all {rows.length} legs</summary>
+      <DataTable columns={LEG_TABLE} rows={rows.slice(LEGS_FACE)} rowKey={f => f.key} label="More legs" /></details> : null}</div>;
 }
 
 function Stress({stress, math}) {
