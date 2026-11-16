@@ -29,6 +29,19 @@ try {
     Set-Content -LiteralPath "$last.attempt" -Encoding ascii -Value '2026-11-13T03:00:00.0000000Z'
     Run; Check ($code -eq 2 -and "$out" -match 'container') 'a failed attempt 25 hours ago: due again'
     Check ((Get-Content -LiteralPath "$last.attempt" -Raw).Trim() -eq '2026-11-13T03:00:00.0000000Z') 'a refused run does not move the attempt record'
+    # 16 Nov 2026: Docker is stopped for the compact, so never while a deploy or the nightly snapshot holds the Run-Docker
+    # lock, nor near the trading morning's start (MORNING_START); a dry run names every check and the disk plan
+    $rdName = "Global\MarketMind-RunDocker-due-$PID"
+    $held = New-Object System.Threading.Mutex($true, $rdName)
+    try {
+        $out = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $compact -DryRun -LastFile $last -Now $now -ExternalLockName "Global\MarketMind-ExternalCopy-due-$PID" -RunDockerLockName $rdName *>&1)
+        Check ($LASTEXITCODE -eq 2 -and "$out" -match 'Run-Docker lock') "a running deploy or snapshot refuses the compact ($out)"
+    } finally { $held.ReleaseMutex(); $held.Dispose() }
+    $out = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $compact -DryRun -LastFile $last -Now '2026-11-17T06:30:00+05:30' -ExternalLockName "Global\MarketMind-ExternalCopy-due-$PID" -RunDockerLockName $rdName *>&1)
+    Check ($LASTEXITCODE -eq 2 -and "$out" -match "trading morning's start" -and "$out" -match 'Would (compact|skip)') "a trading morning at 06:30 refuses, and the dry run still names the disk plan ($out)"
+    $out = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $compact -DryRun -LastFile $last -Now '2026-11-17T01:00:00+05:30' -ExternalLockName "Global\MarketMind-ExternalCopy-due-$PID" -RunDockerLockName $rdName *>&1)
+    Check ("$out" -notmatch "trading morning's start|Run-Docker lock") "a trading night at 01:00 is not held by the morning rule ($out)"
+
     # T-3648 root cause: diskpart cannot attach a sparse VHDX (-2147024809); Ubuntu's disk is sparse since 6 Nov. The script's
     # own functions (parsed, never run as a whole: no diskpart, no WSL shutdown) skip it with a reason; other disks compact.
     $ast = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $compact).Path, [ref]$null, [ref]$null)
