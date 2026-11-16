@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from config_cache import memo_by_stat
-from shared.data_dirs import BACKTEST_DATA_DIR, MIA_ROOT
+from shared.data_dirs import BACKTEST_DATA_DIR, CORE_ROOT
 
 SCHEMA = 1
 FILE = "backtest/lookup_view.json"   # under the backtest data root (MIA_BACKTEST_DATA_DIR in every container)
@@ -65,7 +65,7 @@ def view_path(root: Path | str) -> Path:
 
 
 def input_paths(config_dir: Path | None = None) -> list[Path]:
-    folder = Path(config_dir) if config_dir is not None else MIA_ROOT / "config"
+    folder = Path(config_dir) if config_dir is not None else CORE_ROOT / "config"
     return [folder / name for name in INPUTS]
 
 

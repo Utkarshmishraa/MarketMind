@@ -14,18 +14,18 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-MIA_ROOT = Path(__file__).resolve().parents[1]
+CORE_ROOT = Path(__file__).resolve().parents[1]
 
-BROKER_DATA_DIR = MIA_ROOT / "server" / "data"              # broker (was mia/server): candles, config, news, logs
-IDEAS_DATA_DIR = MIA_ROOT / "orchestrator" / "data"         # ideas (was mia/orchestrator): stores, market events
-TRADES_DATA_DIR = MIA_ROOT / "trade_tracker" / "data"       # trades (was mia/trade_tracker): tracker.sqlite3
-BACKTEST_DATA_DIR = MIA_ROOT / "replay_lab" / "data"        # backtest (was mia/replay_lab): bars, catalogue, tapes
-BACKTEST_REPORTS_DIR = MIA_ROOT / "replay_lab" / "reports"  # backtest reports in a writable checkout
-MARKET_DATA_CACHE_DIR = MIA_ROOT / "insight_data" / ".cache"  # market-data (was mia/insight_data): instrument cache
+BROKER_DATA_DIR = CORE_ROOT / "server" / "data"              # broker (was mia/server): candles, config, news, logs
+IDEAS_DATA_DIR = CORE_ROOT / "orchestrator" / "data"         # ideas (was mia/orchestrator): stores, market events
+TRADES_DATA_DIR = CORE_ROOT / "trade_tracker" / "data"       # trades (was mia/trade_tracker): tracker.sqlite3
+BACKTEST_DATA_DIR = CORE_ROOT / "replay_lab" / "data"        # backtest (was mia/replay_lab): bars, catalogue, tapes
+BACKTEST_REPORTS_DIR = CORE_ROOT / "replay_lab" / "reports"  # backtest reports in a writable checkout
+MARKET_DATA_CACHE_DIR = CORE_ROOT / "insight_data" / ".cache"  # market-data (was mia/insight_data): instrument cache
 # the Kite env file outside Docker (SERVER_KITE_ENV_FILE wins); a path only: nothing here reads it
-BROKER_ENV_FILE = MIA_ROOT / "server" / ".env.local"
+BROKER_ENV_FILE = CORE_ROOT / "server" / ".env.local"
 
-DOCKER_MIA_ROOT = Path("/opt/mia")   # the code root inside every MIA image: the volumes mount at /opt/mia/<old>/data
+DOCKER_MIA_ROOT = Path("/opt/mia")   # the code root inside every core image: the volumes mount at /opt/mia/<old>/data
 
 
 def minute_history_dir() -> Path:
@@ -36,6 +36,6 @@ def minute_history_dir() -> Path:
 
 
 def under(root: Path | str, path: Path) -> Path:
-    """``path`` (one of the paths above) under another MIA root: ``DOCKER_MIA_ROOT`` for a tool that always runs in a
+    """``path`` (one of the paths above) under another core root: ``DOCKER_MIA_ROOT`` for a tool that always runs in a
     container, a deployed checkout, or a service's own ``mia_root`` argument. The folder names stay the ones above."""
-    return Path(root) / path.relative_to(MIA_ROOT)
+    return Path(root) / path.relative_to(CORE_ROOT)

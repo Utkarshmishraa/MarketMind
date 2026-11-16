@@ -97,9 +97,13 @@ describe('T-2492 / T-2507 Health areas and Needs fixing', () => {
   });
 });
 
+// spec row S5: the Ready to trade tile shows the staged readiness's one verdict (readiness-stages sessionVerdict)
+const STAGES_READY = {overall: {ready: true, blocked_by: null, level: 'info'}, stages: [{id: 'MARKET_READY', title: 'Ready for the session', ok: true}]};
+const STAGES_KITE = {overall: {ready: false, blocked_by: 'AUTH_READY', level: 'act'},
+  stages: [{id: 'AUTH_READY', title: 'Kite login verified', ok: false, level: 'act'}]};
 describe('T-2507 Health KPIs: Ready to trade, Kite, Services, Tonight\'s jobs, Backups', () => {
   it('all fine: Ready, Kite good until, n of m up, n of m jobs, n of m backups', () => {
-    const k = healthKpis(healthSummary(calm()));
+    const k = healthKpis(healthSummary(calm()), true, {body: STAGES_READY});
     expect(k.map(x => x.label)).toEqual(['Ready to trade', 'Kite', 'Services', 'Tonight’s jobs', 'Backups']);
     expect(k.map(x => [x.id, x.value, x.state])).toEqual([['ready', 'Ready', 'ok'], ['kite', 'OK until 06:00', 'ok'], ['services', '7 of 7', 'ok'],
       ['jobs', '12 of 12', 'ok'], ['backups', '4 of 4 OK', 'ok']]);   // UI refinement S8
@@ -115,17 +119,17 @@ describe('T-2507 Health KPIs: Ready to trade, Kite, Services, Tonight\'s jobs, B
     const k = Object.fromEntries(healthKpis(healthSummary(r)).map(x => [x.id, x]));
     expect(k.kite).toMatchObject({value: 'Dev PC', change: 'no login, by design', state: 'ok'});
   });
-  it('logged out: Ready to trade says 1 to fix and names Kite login (the server\'s verdict); Kite is red; AI off is no KPI', () => {
+  it('logged out: Ready to trade says Not ready and names the Kite login stage (the server\'s verdict); Kite is red; AI off is no KPI', () => {
     const r = calm();
     r.board.header.readiness = servedReadiness({kite: {level: 'act', words: 'Kite login needed: the token has expired'}});
     r.board.ai = {state: 'UNAVAILABLE', message: 'AI is off (on demand; trading never waits on it)'};
-    const k = Object.fromEntries(healthKpis(healthSummary(r)).map(x => [x.id, x]));
-    expect(k.ready).toMatchObject({value: '1 to fix', state: 'crit', change: 'Kite login'});
+    const k = Object.fromEntries(healthKpis(healthSummary(r), true, {body: STAGES_KITE}).map(x => [x.id, x]));
+    expect(k.ready).toMatchObject({value: 'Not ready', state: 'crit', change: 'Kite login verified'});
     expect(k.kite).toMatchObject({value: 'Act now', state: 'crit', help: 'Kite login needed: the token has expired'});
     expect(k.ai).toBeUndefined();
   });
 
-  it('an older board without readiness: Ready to trade is "Not checked", never Ready', () => {
+  it('no staged readiness: Ready to trade is "Not checked", never Ready', () => {
     const r = calm();
     delete r.board.header.readiness;
     const k = Object.fromEntries(healthKpis(healthSummary(r)).map(x => [x.id, x]));

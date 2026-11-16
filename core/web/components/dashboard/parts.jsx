@@ -77,8 +77,8 @@ export function IndexToday({row, phase, spark, can, selected, onSelect, prev = n
             skeleton, so the card is its final height before the numbers land (CLS 0 at every card width) */}
         {/* the move from the open is a tile above (UI WP-2 H10); before the open the tile reads "—" */}
         {reading ? <span className={`${styles.dim} ${styles.openText}`} role="status" aria-label="Loading indices">Reading the index feed…</span> : null}
-        {can ? <button type="button" className="ui-btn" aria-pressed={selected} aria-label={`${name}: ${selected ? 'in the heatmap' : 'show its companies'}`} onClick={() => onSelect(row.provider)} title={`Load the ${name} companies in the heatmap`}>
-          {selected ? 'in the heatmap' : 'show its companies'}</button> : null}
+        {can ? <button type="button" className="ui-btn" aria-pressed={selected} aria-label={`${name}: ${selected ? 'chosen for this page' : 'choose it for this page'}`} onClick={() => onSelect(row.symbol)} title={`Show this page (the heatmap, every index) for ${name}`}>
+          {selected ? 'chosen for this page' : 'choose it for this page'}</button> : null}
         {/* the reading skeleton keeps the button's room (unseen, not a control), so the line wraps as it will */}
         {reading ? <span className={`ui-btn ${styles.reserve}`} aria-hidden="true">show its companies</span> : null}
       </p>
@@ -195,14 +195,10 @@ export function moveTint(move, stale = false, base = 'var(--panel2)') {
   return `color-mix(in srgb, ${Number(move) >= 0 ? 'var(--up)' : 'var(--down)'} ${strength}%, ${base})`;
 }
 
-export function HeatControls({mode, onMode, choices, more, selected, onSelect}) {
+// owner 16 Nov 2026: the heatmap follows the page's one index choice (home-index.js); its head keeps only the order
+export function HeatControls({mode, onMode}) {
   return (
     <span className={styles.heatCtl}>
-      <select className={styles.select} aria-label="Heatmap index" value={selected} onChange={e => e.target.value && onSelect(e.target.value)}>
-        {!choices.some(c => c.value === selected) && !more.some(r => r.provider_symbol === selected) && <option value={selected}>{selected.replace(/^NSE:/, '')}</option>}
-        {choices.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
-        {more.length > 0 && <optgroup label="More indices">{more.map(r => <option key={r.provider_symbol} value={r.provider_symbol}>{r.symbol}</option>)}</optgroup>}
-      </select>
       <span className={styles.seg} role="group" aria-label="Heatmap order">
         <button type="button" aria-pressed={mode === 'sector'} onClick={() => onMode('sector')}>By sector</button>
         <button type="button" aria-pressed={mode === 'move'} onClick={() => onMode('move')}>By move</button>

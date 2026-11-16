@@ -17,6 +17,7 @@ import {daySummary, moneyOrWait, myStrategyOrder, strategyFace} from './my-strat
 import styles from './MyStrategies.module.css';
 import own from './BacktestScreens.module.css';
 import {Chip} from '@/components/ui';
+import Icon from '@/components/ui/Icon';
 
 const signedR = v => (typeof v === 'number' ? `${v >= 0 ? '+' : ''}${v.toFixed(3)} R` : 'not yet');
 const WHO = {all: 'stocks and indexes', stock: 'stocks', index: 'indexes', other_index: 'other indexes', NIFTY: 'NIFTY', BANKNIFTY: 'BANKNIFTY'};
@@ -73,9 +74,9 @@ export const MY_COLUMNS = Object.freeze(['Setup', 'Grade', 'Backtest trades', 'A
 // mark with its count (the words in its tooltip) and one key line under the table; the card's face shows the first
 // rows (layout.json lists.groupRows), the rest open with the card's "more".
 // WP-1: replace the mark with the shared StatusChip icon variant once it lands.
-export const CAVEAT_KEY = '⚠ n = n caveats on that setup (hold or hover the mark to read them)';
+export const CAVEAT_KEY = 'The warning mark with a number: that many caveats on the setup (hold or hover the mark to read them)';
 const caveatCell = warnings => (warnings.length ? <Chip tone="act" data-warning="" title={warnings.join(' · ')}
-  aria-label={`${warnings.length} caveat${warnings.length === 1 ? '' : 's'}: ${warnings.join(', ')}`}>⚠ {warnings.length}</Chip> : '—');
+  aria-label={`${warnings.length} caveat${warnings.length === 1 ? '' : 's'}: ${warnings.join(', ')}`}><Icon name="warn" size={12} /> {warnings.length}</Chip> : '—');
 
 /** One row per setup (myStrategyOrder: live alerts on first, then the grade); the name opens its record in the drawer; the
  *  Monitoring cell is the setup's switch from `switches` (switch_list by family), or its on / off word when it has none. */

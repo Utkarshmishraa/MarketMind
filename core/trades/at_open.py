@@ -29,6 +29,7 @@ import httpx
 from shared.contracts import option_facts
 from shared.contracts import market_data_client
 from shared.contracts.kite_names import index_root, option_is_index
+from shared.contracts.numeric import to_float
 
 PATH = "/api/market/gift-nifty"
 INDICES_PATH = "/api/market/indices"
@@ -41,14 +42,6 @@ BETA_ASSUMPTION = "NIFTY's gap applied at an assumed beta of 1 (no beta is measu
 LOW_R2_ASSUMPTION = "NIFTY's gap explains little of this stock's open"
 GAP_BETA_PATH = Path(__file__).resolve().parents[1] / "config" / "gap_beta.yaml"
 IV_ENTRY, IV_FROM_PRICE = "entry IV of the rule levels", "IV from last option price"
-
-
-def _num(value) -> float | None:
-    try:
-        out = float(value)
-    except (TypeError, ValueError):
-        return None
-    return out if out == out and abs(out) != float("inf") else None
 
 
 def _base() -> str:
@@ -145,7 +138,7 @@ class SpotReader:
         for root in roots:
             row = rows.get(root) or {}
             last = row.get("last_session") if isinstance(row.get("last_session"), dict) else {}
-            close = _num(last.get("close"))
+            close = to_float(last.get("close"))
             out[root] = ({"price": close, "source": f"{root} last-session close {last.get('date')} (market-data)",
                           "kind": "close", "date": last.get("date")}
                          if close and close > 0 else
@@ -165,7 +158,7 @@ class SpotReader:
         quotes, pending = body.get("quotes") or {}, set(body.get("pending") or [])
         out, waiting = {}, set()
         for name, key in wanted.items():
-            price = _num((quotes.get(key) or {}).get("last_price"))
+            price = to_float((quotes.get(key) or {}).get("last_price"))
             if price and price > 0:
                 out[name] = {"price": price, "source": f"{name} last traded price (market-data quote)", "kind": "last_trade"}
             elif key in pending:
@@ -227,7 +220,7 @@ class SpotReader:
 
 
 def _direction(view: dict) -> tuple[float, float] | None:
-    qty = _num(view.get("quantity"))
+    qty = to_float(view.get("quantity"))
     if not qty:
         return None
     sold = str(view.get("side") or "").upper() == "SELL" or qty < 0
@@ -251,13 +244,13 @@ def leg_change(view: dict, gap_pct: float, now: datetime, rate: float,
     sign, units = held
     kind = str(view.get("kind") or "").upper()
     if kind in ("EQUITY", "FUTURE"):
-        price = _num(view.get("ltp"))
+        price = to_float(view.get("ltp"))
         return (None, "no last price") if not price else (round(sign * units * price * gap_pct / 100, 2), None)
     if kind != "OPTION":
         return None, f"{kind or 'this'} leg is not modelled"
-    spot, strike = _num(view.get("underlying_ltp")), _num(view.get("strike"))
+    spot, strike = to_float(view.get("underlying_ltp")), to_float(view.get("strike"))
     side, expiry = view.get("option_type"), _expiry(view.get("expiry"))
-    vol = _num(vol)
+    vol = to_float(vol)
     if not (spot and strike and side in ("CE", "PE") and expiry):
         return None, "underlying price, strike or expiry unknown"
     if not vol or vol <= 0:
@@ -281,23 +274,23 @@ def option_inputs(item: dict, entry_vol, spots: dict, now: datetime, rate: float
     collector's live underlying price, else market-data's last price (``spots``); the entry IV, else the IV solved from
     the leg's own last option price at that spot. Missing pieces keep their reason."""
     leg, inputs = dict(item), {}
-    spot = _num(item.get("underlying_ltp"))
+    spot = to_float(item.get("underlying_ltp"))
     if spot and spot > 0:
         inputs.update(spot=spot, spot_source="live underlying quote (data collector)", spot_kind="live")
     else:
         answer = spots.get(str(item.get("underlying") or "").strip().upper()) or {}
-        spot = _num(answer.get("price"))
+        spot = to_float(answer.get("price"))
         if spot and spot > 0:
             leg["underlying_ltp"] = spot
             inputs.update(spot=spot, spot_source=answer.get("source"),
                           **{f"spot_{k}": answer[k] for k in ("kind", "date") if answer.get(k)})
         else:
             inputs["spot_reason"] = answer.get("reason") or item.get("underlying_reason") or "underlying price unknown"
-    vol = _num(entry_vol)
+    vol = to_float(entry_vol)
     if vol and vol > 0:
         inputs.update(iv=round(vol, 4), iv_source=IV_ENTRY)
     else:
-        price, strike, expiry = _num(item.get("ltp")), _num(item.get("strike")), _expiry(item.get("expiry"))
+        price, strike, expiry = to_float(item.get("ltp")), to_float(item.get("strike")), _expiry(item.get("expiry"))
         side = item.get("option_type")
         index = option_is_index(item.get("underlying"), item.get("tradingsymbol"))   # T-3597
         years = option_facts.years_between(now, expiry, index=index) if expiry and index is not None else 0.0
@@ -336,12 +329,12 @@ def leg_beta(item: dict) -> tuple[float, list[float] | None, str | None, bool]:
         return 1.0, None, None, False
     cfg = gap_betas()
     row = (cfg.get("underlyings") or {}).get(name)
-    beta = _num((row or {}).get("beta"))
+    beta = to_float((row or {}).get("beta"))
     if beta is None:
         return 1.0, None, BETA_ASSUMPTION, True
     band = row.get("band_pct")
     band = [float(band[0]), float(band[1])] if isinstance(band, (list, tuple)) and len(band) == 2 else None
-    r2 = _num(row.get("r2"))
+    r2 = to_float(row.get("r2"))
     low = r2 is not None and r2 < float(cfg.get("low_r2_below", 0))
     return beta, band, (LOW_R2_ASSUMPTION if low else None), False
 
@@ -350,7 +343,7 @@ def needed_spots(items: list[dict]) -> set[str]:
     """The underlyings of open option legs that have no live underlying price (asked of SpotReader)."""
     return {str(i.get("underlying")).strip().upper() for i in items
             if i.get("status") == "OPEN" and str(i.get("kind") or "").upper() == "OPTION" and i.get("underlying")
-            and not (_num(i.get("underlying_ltp")) or 0) > 0}
+            and not (to_float(i.get("underlying_ltp")) or 0) > 0}
 
 
 UNDERLYING_AT_LABEL = "model estimate"
@@ -369,7 +362,7 @@ def _ladder_prices(item: dict) -> list[float]:
               force.get("stop"), plan.get("stop"), *(plan.get("targets") or []),
               *[t.get("trigger") for t in gtt.get("triggers") or [] if isinstance(t, dict)],
               item.get("avg_price"), item.get("ltp")]
-    return sorted({round(v, 2) for v in (_num(x) for x in values) if v is not None and v > 0})
+    return sorted({round(v, 2) for v in (to_float(x) for x in values) if v is not None and v > 0})
 
 
 def attach_underlying_at(items: list[dict], now: datetime, vols: dict | None = None, spots: dict | None = None) -> None:
@@ -384,9 +377,9 @@ def attach_underlying_at(items: list[dict], now: datetime, vols: dict | None = N
             continue
         name = str(item.get("underlying") or "underlying")
         _, inputs = option_inputs(item, (vols or {}).get(item.get("id")), spots or {}, now, rate)
-        strike, side, expiry = _num(item.get("strike")), item.get("option_type"), _expiry(item.get("expiry"))
+        strike, side, expiry = to_float(item.get("strike")), item.get("option_type"), _expiry(item.get("expiry"))
         index = option_is_index(item.get("underlying"), item.get("tradingsymbol"))   # T-3597
-        vol = _num(inputs.get("iv"))
+        vol = to_float(inputs.get("iv"))
         years = option_facts.years_between(now, expiry, index=index) if expiry and index is not None else 0.0
         why = (inputs.get("spot_reason") if not inputs.get("spot") else inputs.get("iv_reason") if not vol
                else "strike, option type or expiry unknown" if not (strike and side in ("CE", "PE") and years > 0)
@@ -397,7 +390,7 @@ def attach_underlying_at(items: list[dict], now: datetime, vols: dict | None = N
         # Owner 5 Nov 03:40 (live: the Now row read NIFTY 23,888 against its 23,960.60 close): the ladder is anchored on
         # the leg's own last price at the current underlying, so the Now row IS the underlying now; the IV that prices
         # the leg there (implied from its last premium) maps every other level. The entry IV only when that fails.
-        ltp = _num(item.get("ltp"))
+        ltp = to_float(item.get("ltp"))
         anchored = option_facts.implied_vol(ltp, inputs["spot"], strike, years, rate, side) if ltp else None
         if anchored:
             vol, inputs = anchored, {**inputs, "iv": round(anchored, 4), "iv_source": "IV from last option price"}
@@ -425,7 +418,7 @@ def attach(items: list[dict], estimate: dict, now: datetime, vols: dict | None =
              # owner 9 Nov 2026: the GIFT NIFTY price and its time for the Trades view's one GIFT line
              "gift_ltp": estimate.get("gift_ltp"), "gift_at": estimate.get("gift_at"),
              "rupees": None, "range_rupees": None, "legs_valued": 0, "legs_not_valued": 0, "legs_assumed_beta": 0}
-    gap = _num(estimate.get("implied_gap_pct"))
+    gap = to_float(estimate.get("implied_gap_pct"))
     if block["status"] != "OK" or gap is None:
         return block
     rng = estimate.get("range_pct") if isinstance(estimate.get("range_pct"), list) else None
@@ -494,7 +487,7 @@ def holding_legs(rows: list[dict]) -> list[dict]:
         if not isinstance(row, dict):
             continue
         symbol = str(row.get("symbol") or row.get("tradingsymbol") or "").strip().upper()
-        qty = _num(row.get("quantity"))
+        qty = to_float(row.get("quantity"))
         if symbol and qty and qty > 0:
             legs.append({"id": f"holding:{symbol}", "status": "OPEN", "kind": "EQUITY", "side": "BUY",
                          "tradingsymbol": symbol, "quantity": qty, "ltp": row.get("ltp")})

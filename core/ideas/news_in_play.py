@@ -54,7 +54,7 @@ def settings(params: dict | None = None) -> dict | None:
 
 async def fetch_counts(window_hours: int) -> dict | None:
     """The AI service's per-symbol story counts, or None (not set up, not answering, not 200)."""
-    from shared.contracts.aiad_client import client_token
+    from shared.contracts.ai_client import client_token
     from ideas.loopback_url import service_client
     token = client_token()
     if not token:

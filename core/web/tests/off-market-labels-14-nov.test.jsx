@@ -78,11 +78,13 @@ describe('System: service cards, the Ready verdict and the jobs tile off-market'
     b.header.readiness = servedReadiness({market: {level: 'watch', words: 'Market data stream not ready', glance: 'Not ready'}});
     return b;
   };
-  it('Ready stays the verdict; off-market the watch item is a named check before the next session', () => {
-    const off = healthKpis(healthSummary({board: board(false)})).find(k => k.id === 'ready');
-    expect(off).toMatchObject({value: 'Ready', change: '1 check before the next session: Market data'});
-    const on = healthKpis(healthSummary({board: board(true)})).find(k => k.id === 'ready');
-    expect(on).toMatchObject({value: 'Ready', change: '1 to watch'});
+  it('Ready stays the verdict (spec row S5: the staged readiness); a stage to watch is counted, never a second verdict', () => {
+    const stages = {overall: {ready: true, blocked_by: null, level: 'info'},
+      stages: [{id: 'DATA_READY', title: 'Market data stream', ok: false, level: 'watch'}]};
+    for (const open of [false, true]) {
+      const k = healthKpis(healthSummary({board: board(open)}), true, {body: stages}).find(x => x.id === 'ready');
+      expect(k).toMatchObject({value: 'Ready', change: '1 to watch'});
+    }
   });
   it('the jobs tile names a failed job with succeeded / failed / done', () => {
     const jobs = [...Array.from({length: 50}, (_, i) => ({job: `job_${i}`, status: 'SUCCESS'})), {job: 'warm_option_history', status: 'FAILED'}];

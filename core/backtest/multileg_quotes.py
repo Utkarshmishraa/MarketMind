@@ -12,7 +12,9 @@ One engine, built on the existing multi-leg package model (no second fill or exi
   The legs' books must be recorded within ``freshness_seconds`` of one common moment; else the structure is NOT FORMED
   and counted with the reason (a missing or stale leg quote is never filled from a model).
 * **Exit** by the structure's own researched rule (config/multileg_research.yaml template ``exits``: target as a share
-  of the max profit or the debit, stop as a share of the max loss, which for a debit structure is its debit, time stop
+  of the max profit or the debit, stop as a share of the max loss, which for a debit structure is its debit (a credit
+  structure's stop: buying it back costs ``exits.credit_stop_multiple`` times the credit received, capped by its max
+  loss, owner 16 Nov 2026), time stop
   in sessions, expiry settled at the dated final settlement value) at each session close
   (``backtest.research.package_exit``), liquidated on that close's recorded books; a close the tape cannot price is
   noted and skipped (``skip_unsynced``).
@@ -45,12 +47,16 @@ from typing import Callable
 from backtest.research import package_exit as px
 from backtest.research import package_fill as pf
 from backtest.research.execution import Quote
+from shared.contracts import multileg_exits as mx
 
 CONFIG = Path(__file__).resolve().parents[1] / "config" / "multileg_certification.yaml"
 LABEL = ("SIMULATED on recorded option quotes (the quote tape): each leg at its own ask (bought) or bid (sold) with the "
          "recorded depth, exits by the researched template rule at session closes, charges once per leg, a stress cost "
          "model on top; paper, no order. Settings UNCALIBRATED (config/multileg_certification.yaml)")
 FORMED, NOT_FORMED = "FORMED", "NOT_FORMED"
+# The engine's own version on every row: a NOT_FORMED row of an older engine is walked again (owner 16 Nov 2026: q2
+# reads a stream line's touch as a book, so ideas not formed on q1 may form now).
+ENGINE = "quotes-2"
 CLOSED = (px.TARGET, px.STOP, px.TIME, px.EXPIRY)
 KITE_MARGIN = "KITE_BASKET_MARGIN"
 ESTIMATE = "ESTIMATE: the max loss stands in for the margin (no Kite basket margin was recorded)"
@@ -81,22 +87,38 @@ def fill_cfg(cfg: dict) -> dict:
 
 
 # ── the books ─────────────────────────────────────────────────────────────────────────────────────────────────────
+def _touch(leg: dict, price: str, qty: str) -> tuple:
+    p, q = leg.get(price), leg.get(qty)
+    if isinstance(p, (int, float)) and isinstance(q, (int, float)) and p > 0 and q > 0:
+        return ((float(p), int(q)),)
+    return ()
+
+
 def tape_quote(body: dict) -> Quote | None:
     """One taped quote body (TapeReplay.quotes_between: ``depth`` compact {"buy": [[price, qty, orders]], "sell": ...},
-    ``replay.recorded_at``) as an order book at its receive time; None without a readable depth or time."""
+    ``replay.recorded_at``) as an order book at its receive time; None without a readable book or time.
+
+    Owner 16 Nov 2026 (4 NIFTY Strategy ideas did not form although their legs were taped every minute): a contract the
+    engine stream holds is answered from its WebSocket packet, which carries the TOUCH only (``leg`` bidprice / bidQty,
+    askPrice / askQty, feed KITE_WEBSOCKET), no five-level depth. With no depth the touch and its recorded quantity are
+    the book's one level: the fills here walk the touch only (``limit_ticks`` 0), so it is the same evidence. A line with
+    neither depth nor both price and quantity at a side is no book (counted ``no_depth``), never a guess."""
     depth = body.get("depth") if isinstance(body.get("depth"), dict) else None
     try:
         at = datetime.fromisoformat(str((body.get("replay") or {}).get("recorded_at")))
     except ValueError:
         return None
-    if depth is None or at.tzinfo is None:
+    if at.tzinfo is None:
         return None
 
     def side(rows, reverse):
         out = [(float(r[0]), int(r[1])) for r in rows or [] if isinstance(r, (list, tuple)) and len(r) >= 2
                and isinstance(r[0], (int, float)) and isinstance(r[1], (int, float)) and r[0] > 0 and r[1] > 0]
         return tuple(sorted(out, reverse=reverse))
-    bids, asks = side(depth.get("buy"), True), side(depth.get("sell"), False)
+    bids, asks = (side(depth.get("buy"), True), side(depth.get("sell"), False)) if depth is not None else ((), ())
+    if not bids and not asks:
+        leg = body.get("leg") if isinstance(body.get("leg"), dict) else {}
+        bids, asks = _touch(leg, "bidprice", "bidQty"), _touch(leg, "askPrice", "askQty")
     return Quote(at, bids, asks) if bids or asks else None
 
 
@@ -149,11 +171,12 @@ def _when(value) -> datetime | None:
     return at if at is not None and at.tzinfo is not None else None
 
 
-def package_of(alert: dict, templates: dict) -> dict:
+def package_of(alert: dict, templates: dict, exits_cfg: dict | None = None) -> dict:
     """One Strategy idea alert ({alert_id, session, first_fired_at | fired_at, detail: {idea}}) as a package: its legs as
     the idea listed them (contract, side, lots, lot size, strike, expiry from the live instrument master of that
     session), decided at the idea's pricing time (its legs' quotes; else the alert's first fire), the researched exits of
-    its template and the Kite basket margin it recorded."""
+    its template (a credit structure's stop as ``exits_cfg`` credit_stop_multiple times the credit, owner 16 Nov 2026:
+    shared.contracts.multileg_exits) and the Kite basket margin it recorded."""
     from backtest.research.scorecard import tick_of
     detail = alert.get("detail") if isinstance(alert.get("detail"), dict) else {}
     idea = detail.get("idea") if isinstance(detail.get("idea"), dict) else {}
@@ -172,7 +195,8 @@ def package_of(alert: dict, templates: dict) -> dict:
             "session": alert.get("session"), "at": _when(idea.get("priced_at")) or _when(alert.get("first_fired_at")
                                                                                         or alert.get("fired_at")),
             "units": 1, "legs": legs, "leg_info": info, "expiry": idea.get("expiry"),
-            "exits": (templates.get(name) or {}).get("exits"), "net": idea.get("net"),
+            "exits": mx.paper_exits((templates.get(name) or {}).get("exits"), idea.get("net"), exits_cfg),
+            "net": idea.get("net"),
             "margin": float(margin["final"]) if margin.get("state") == "ok" and margin.get("final") else None}
 
 
@@ -187,7 +211,7 @@ def run_package(pkg: dict, *, books_at: Callable, closes: list, settle: Callable
     may read (the paper run's day); ``settle(day)`` -> (value, basis) or None."""
     from shared.session import IST
     head = {"id": pkg["id"], "template": pkg.get("template"), "underlying": pkg.get("underlying"),
-            "decided_at": pkg["at"].isoformat() if pkg.get("at") else None, "label": "SIMULATED"}
+            "decided_at": pkg["at"].isoformat() if pkg.get("at") else None, "label": "SIMULATED", "engine": ENGINE}
     if pkg.get("at") is None or not pkg.get("legs") or any(leg.side not in pf.SIGN or leg.lot_size <= 0
                                                              for leg in pkg["legs"]):
         return {**head, "state": NOT_FORMED, "reason": "the idea states no decision time or a complete set of legs"}
@@ -236,13 +260,15 @@ def run_all(alerts: list[dict], *, books: TapeBooks, until: datetime | None, set
     (package_exit.settlement_value's official closing value) or None."""
     from shared.session import IST
     rows = []
+    exits_cfg = cfg.get("exits") if isinstance(cfg.get("exits"), dict) else {}
     for alert in alerts:
-        pkg = package_of(alert, templates)
+        pkg = package_of(alert, templates, exits_cfg)
         try:
             expiry = date.fromisoformat(str(pkg.get("expiry")))
         except ValueError:
             rows.append({"id": pkg["id"], "template": pkg.get("template"), "underlying": pkg.get("underlying"),
-                         "state": NOT_FORMED, "reason": "the idea states no expiry", "label": "SIMULATED"})
+                         "state": NOT_FORMED, "reason": "the idea states no expiry", "label": "SIMULATED",
+                         "engine": ENGINE})
             continue
         underlying = str(pkg.get("underlying") or "")
         exchange = "BSE" if pkg["legs"] and pkg["legs"][0].key.startswith(("BFO:", "BSE:")) else "NSE"

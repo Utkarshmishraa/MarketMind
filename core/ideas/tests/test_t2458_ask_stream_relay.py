@@ -1,6 +1,6 @@
-"""T-2458 Ask MarketMind streamed: POST /api/ideas/ask/stream sends the facts card at once, then relays AIAD's checked
-sentences event by event in order (each with its citation, the provider label at the end). When AIAD cannot stream
-(busy with another answer, unreachable, an older AIAD) the JSON route answers as one event; a stream cut after it
+"""T-2458 Ask MarketMind streamed: POST /api/ideas/ask/stream sends the facts card at once, then relays ai's checked
+sentences event by event in order (each with its citation, the provider label at the end). When ai cannot stream
+(busy with another answer, unreachable, an older ai) the JSON route answers as one event; a stream cut after it
 started ends with a plain error event and keeps what was sent. Old code: the route was 404. SIMULATED data only; no
 model, no Kite, no orders."""
 from __future__ import annotations

@@ -5,17 +5,17 @@ GET  /api/ideas/ask/evidence?symbol=  the facts card: computed here with NO AI, 
      price + change with its time and source, the MarketMind levels (option walls, max pain, PCR) and the market trend
      (Insight confluence) from the ONE MarketContext (``get(wait=False)``: never waits on market-data and makes no new
      Kite call; the newest answer this process has, labelled), the newest live idea of that share with its checks, its
-     family's backtest line (family_evidence), the F&O ban list and the newest library stories (AIAD knowledge search).
+     family's backtest line (family_evidence), the F&O ban list and the newest library stories (ai knowledge search).
      A missing part says ``available: false`` with the reason; nothing is invented.
-POST /api/ideas/ask  {question, symbol?, conversation_id?}: the same facts, then AIAD ``POST /v1/ask`` writes the
-     answer; AIAD returns only sentences that passed its wording guard and figure check, with the provider label.
+POST /api/ideas/ask  {question, symbol?, conversation_id?}: the same facts, then ai ``POST /v1/ask`` writes the
+     answer; ai returns only sentences that passed its wording guard and figure check, with the provider label.
 T-3045 a question naming a contract (ask_contract.find_contract: tradingsymbol or plain form) reads the facts of its
      underlying plus the contract's own: quote and modelled figures, events up to expiry, the arithmetic of what must
      happen, the known cost of each path, and the owner's own position. The position is owner-only: only the web server
      marks an owner's request (ask_contract.OWNER_READ_HEADER, lib/owner-private.mjs); without the mark it is not read.
-POST /api/ideas/ask/stream  the same turn as server-sent events (T-2458): ``facts`` (the card, at once), then AIAD
+POST /api/ideas/ask/stream  the same turn as server-sent events (T-2458): ``facts`` (the card, at once), then ai
      ``POST /v1/ask/stream`` relayed event by event (start, each checked sentence with its citation, done with the
-     provider label). When AIAD cannot stream (not set up, unreachable, busy with another answer, an older AIAD) the
+     provider label). When ai cannot stream (not set up, unreachable, busy with another answer, an older ai) the
      JSON route answers and is sent as one ``answer`` event; a stream cut after it started ends with an ``error`` event.
 MarketMind never places, modifies or cancels an order; the AI never approves, sizes or executes a trade.
 """
@@ -41,7 +41,7 @@ log = logging.getLogger(__name__)
 
 ASK_PART_TIMEOUT_S = 1.5      # each facts part: the card is served in under a second or two even when a source hangs
 ASK_CONTRACT_PART_S = 3.0     # a contract's quote and the owner's position: a thin contract's quote may need one Kite read
-ASK_AI_WAIT_S = 115.0         # AIAD answers within 110 s (its own cap); under the web write proxy's 120 s
+ASK_AI_WAIT_S = 115.0         # ai answers within 110 s (its own cap); under the web write proxy's 120 s
 FAMILY_KEEP_S = 300.0         # the family backtest table changes only with a deploy or a research run
 NEWS_LIMIT = 5
 IDEAS_MAX = 300
@@ -182,7 +182,7 @@ async def _part(make: Callable[[], Awaitable[Any]], timeout: float, label: str) 
 
 
 def _aiad() -> tuple[str, str]:
-    from shared.contracts.aiad_client import client_token
+    from shared.contracts.ai_client import client_token
     return os.getenv("AIAD_URL", "http://127.0.0.1:8766").strip().rstrip("/"), client_token()
 
 
@@ -215,12 +215,12 @@ async def aiad_ask(body: dict[str, Any]) -> dict[str, Any]:
 
 
 class NoStream(Exception):
-    """AIAD sent nothing to relay (not set up, unreachable, an HTTP error, busy): the JSON route answers instead."""
+    """ai sent nothing to relay (not set up, unreachable, an HTTP error, busy): the JSON route answers instead."""
 
 
 async def aiad_ask_stream(body: dict[str, Any]) -> AsyncIterator[dict[str, Any]]:
-    """AIAD ``POST /v1/ask/stream`` events in order. Raises NoStream before the first event when there is nothing to
-    relay; AIAD's BUSY event (another answer holds the local model) counts as nothing."""
+    """ai ``POST /v1/ask/stream`` events in order. Raises NoStream before the first event when there is nothing to
+    relay; ai's BUSY event (another answer holds the local model) counts as nothing."""
     base, token = _aiad()
     if not token:
         raise NoStream("the AI is not set up on this machine (no AI client token)")
@@ -541,7 +541,7 @@ def build_router(idea_store, ban_list_store, *, repo=None, nifty_fn=None, contex
 
     @router.post("/api/ideas/ask/stream")
     async def ask_stream(body: AskBody, http: Request):
-        """T-2458: the facts card at once, then the answer sentence by sentence as AIAD checks it (module doc)."""
+        """T-2458: the facts card at once, then the answer sentence by sentence as ai checks it (module doc)."""
         card = await facts(symbol_of(body.symbol), body.question, is_owner(http))
         request = {"question": body.question, "facts": card, "symbol": card["symbol"],
                    "conversation_id": body.conversation_id}

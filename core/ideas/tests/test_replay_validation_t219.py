@@ -33,7 +33,7 @@ def test_scoreboard_counts_only_entry_notified_trades():
     assert trades["d"]["notified"] is False and trades["d"]["signal_notified"] is False
 
 
-# ── F9-10: no MIA data reads "no data", never MIA scoring zero ────────────────────────────────────────────────
+# ── F9-10: no core data reads "no data", never core scoring zero ────────────────────────────────────────────────
 
 def test_scoreboard_marks_sessions_without_mia_data(tmp_path):
     reference = {"staged_alerts": [], "alerts": [

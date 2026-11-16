@@ -19,7 +19,7 @@ from backtest.tools import fetch_signal_contracts as tool
 from ideas.ideas.store import IdeaStore
 from ideas.signal_router import _SCHEMA as SIGNAL_SCHEMA
 
-MIA = Path(__file__).resolve().parents[2]
+CORE = Path(__file__).resolve().parents[2]
 SESSION = date(2026, 11, 6)
 CANDLES = [[f"2026-11-06T09:{15 + i}:00+0530", 5, 5.2, 4.9, 5.1, 100] for i in range(3)]
 TOKENS = {"NIFTY26N1025500CE": 101, "BANKNIFTY26NOV52000PE": 202, "STORED26NOV100CE": 303, "OTHERDAY26NOV10CE": 404}
@@ -102,13 +102,13 @@ def test_no_named_contract_is_a_success(tmp_path):
 
 
 def test_the_job_is_in_the_after_close_chain_after_traded_contracts_and_before_the_archive():
-    jobs = {j.name: j for j in load_settings(MIA / "config" / "batches.yaml").jobs}
+    jobs = {j.name: j for j in load_settings(CORE / "config" / "batches.yaml").jobs}
     names = list(jobs)
     assert names.index("session_options") < names.index("traded_contracts") < names.index("signal_contracts") \
         < names.index("kite_archive")
     job = jobs["signal_contracts"]
     assert job.module == "backtest.tools.fetch_signal_contracts" and job.require_output and job.kite_heavy
-    registry = yaml.safe_load((MIA / "config" / "settings_registry.yaml").read_text(encoding="utf-8"))
+    registry = yaml.safe_load((CORE / "config" / "settings_registry.yaml").read_text(encoding="utf-8"))
     declared = next(e for e in registry["settings"] if e.get("id") == "ops.batch_jobs")["default"]
     assert "signal_contracts" in [j["name"] for j in declared]
 

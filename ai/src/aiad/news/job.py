@@ -1,4 +1,4 @@
-"""The news ingestion job (T-1159): the one news writer, moved from MIA's server scheduler into AIAD.
+"""The news ingestion job (T-1159): the one news writer, moved from core's server scheduler into ai.
 
 `register_writer()` is called by `ai-router serve` and starts the clock (T-1257: the AI app is the one news writer; the
 server's old collector and the writer switch are deleted). Each run fetches
@@ -145,7 +145,7 @@ def tick() -> int:
 
 
 def _loop() -> None:
-    while True:   # the listed AIAD news clock (docs/architecture/owners.yaml, T-1159)
+    while True:   # the listed ai news clock (docs/architecture/owners.yaml, T-1159)
         if _stop.wait(tick()):
             return
 

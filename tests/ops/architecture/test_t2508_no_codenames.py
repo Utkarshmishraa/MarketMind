@@ -1,7 +1,8 @@
 """T-2508 (owner 31 Oct 2026): the product is MarketMind; the old codenames "MIA" and "AIAD" never reach a user.
 
-Every string a core service or the ai service can send (Python string constants: not docstrings, not comments, not log
-calls) is scanned for MIA or AIAD as a word. Names that only CONTAIN them stay (MIA_RULE, AIAD_CLIENT_TOKEN, the
+Every string a core service or the ai service can send or log (Python string constants, log calls included since the
+owner's 16 Nov 2026 "I STILL SEE MIA AND AIAD": the Logs page shows them; not docstrings, not comments) is scanned for
+MIA or AIAD as a word. Names that only CONTAIN them stay (MIA_RULE, AIAD_CLIENT_TOKEN, the
 ``aiad`` package, ``mia`` fields): they are data, env or code identifiers, not words. The web's own strings are guarded
 by core/web/tests/t2508-no-codenames.test.js.
 
@@ -17,7 +18,6 @@ from .index import ROOT
 
 WORD = re.compile(r"\b(?:MIA|AIAD|Orchestrator|Signal [Ee]ngine)\b")
 SCOPE = ("core", "ai/src")
-LOG_CALLS = {"debug", "info", "warning", "error", "exception", "critical", "log"}
 
 # (repo path, full-string pattern) -> why the value stays
 ALLOWED = {
@@ -51,11 +51,6 @@ def _visible_strings(path):
                 hidden.add(id(first.value))
         if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
             hidden.add(id(node.value))
-        if isinstance(node, ast.Call):
-            f = node.func
-            name = f.attr if isinstance(f, ast.Attribute) else (f.id if isinstance(f, ast.Name) else "")
-            if name in LOG_CALLS:
-                hidden.update(id(sub) for sub in ast.walk(node))
     for node in ast.walk(tree):
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in hidden:
             yield node.lineno, node.value
@@ -97,14 +92,14 @@ def test_allowed_entries_still_apply():
 
 
 def test_the_scan_sees_a_codename(tmp_path, monkeypatch):
-    # the guard is not blind: a served string with the codename is found, a docstring, a log line and an identifier are not
+    # the guard is not blind: a served string and a log line with the codename are found, a docstring and an identifier are not
     mod = tmp_path / "core" / "x.py"
     mod.parent.mkdir(parents=True)
     mod.write_text('"""MIA docstring."""\nimport logging\nlogging.info("AIAD log")\n'
                    'LABEL = "MIA rule stop"\nKEY = "MIA_RULE"\nENV = "AIAD_CLIENT_TOKEN"\n', encoding="utf-8")
     monkeypatch.setattr(sys.modules[__name__], "ROOT", tmp_path)
     hits, _ = scan()
-    assert hits == ["core/x.py:4: 'MIA rule stop'"]
+    assert sorted(hits) == ["core/x.py:3: 'AIAD log'", "core/x.py:4: 'MIA rule stop'"]
 
 
 def test_the_scan_sees_retired_service_names(tmp_path, monkeypatch):

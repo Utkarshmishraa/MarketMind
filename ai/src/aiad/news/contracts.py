@@ -1,8 +1,8 @@
-"""Versioned news/evidence contract (T-1158): what AIAD's news store holds and what GET /v1/news returns.
+"""Versioned news/evidence contract (T-1158): what ai's news store holds and what GET /v1/news returns.
 
 One story = one `NewsEvidence`, identified by ONE dedup key (`dedup_key`). Every field a citation needs is explicit:
 the feed that delivered it (`source_id`), the article link, the publisher, when it was published (`published_at`,
-None = unknown, never shown as fresh), when AIAD first stored it (`ingested_at`) and how it was gathered
+None = unknown, never shown as fresh), when ai first stored it (`ingested_at`) and how it was gathered
 (`provenance`). News is reported information: it never carries a trade signal, confidence or recommendation.
 
 A page answers with `status`:
@@ -23,7 +23,7 @@ SCHEMA_VERSION = "aiad.news.v1"
 COLLECTOR = "aiad.news.collector"
 RETENTION_DAYS_DEFAULT = 90           # T-1067: 90 days of headlines; company events kept longer (news/retention.py)
 STALE_AFTER_SECONDS = 45 * 60          # three missed 15-minute runs
-MAX_PAGE = 60                          # the MIA web news page's largest page
+MAX_PAGE = 60                          # the core web news page's largest page
 _TRACKING = re.compile(r"^(utm_[a-z]+|fbclid|gclid|ref|cmpid)$", re.IGNORECASE)
 
 

@@ -119,6 +119,41 @@ def ist_hhmm(at: datetime | None) -> str | None:
     return at.astimezone(IST).strftime("%H:%M") if at is not None else None
 
 
+def parse_iso_utc(value: str | None) -> datetime | None:
+    """An ISO instant ('Z' allowed); a naive one is read as UTC; None for empty or unreadable text."""
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def parse_time(value) -> datetime | None:
+    """``parse_iso_utc`` that also takes a datetime (a naive one is read as UTC)."""
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    return parse_iso_utc(value)
+
+
+def parse_aware(value) -> datetime | None:
+    """An ISO instant that names its zone, else None (a naive time is never guessed)."""
+    try:
+        moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return moment if moment.tzinfo is not None else None
+
+
+def hhmm_of(value) -> str | None:
+    """The IST 'HH:MM' of an ISO instant, None when unreadable."""
+    try:
+        return ist_hhmm(datetime.fromisoformat(str(value).replace("Z", "+00:00")))
+    except (TypeError, ValueError):
+        return None
+
+
 def epoch() -> float:
     return _current.epoch()
 

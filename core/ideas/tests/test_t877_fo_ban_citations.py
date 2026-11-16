@@ -13,7 +13,7 @@ from pathlib import Path
 
 import yaml
 
-MIA = Path(__file__).resolve().parents[2]
+CORE = Path(__file__).resolve().parents[2]
 CURRENT_SEBI = "SEBI/HO/MRD/TPD-1/P/CIR/2025/79"
 CURRENT_NSE = "NSE/SURV/71090"
 SEBI_ID = re.compile(r"SEBI/HO/[A-Za-z0-9/\-]+?/\d{4}/\d+")
@@ -21,7 +21,7 @@ TEXT_FIELDS = ("meaning", "note", "enforcement_evidence")
 
 
 def _fo_ban_entries() -> list[dict]:
-    registry = yaml.safe_load((MIA / "config" / "settings_registry.yaml").read_text(encoding="utf-8"))
+    registry = yaml.safe_load((CORE / "config" / "settings_registry.yaml").read_text(encoding="utf-8"))
     return [e for e in registry["settings"] if "fo_ban" in str(e.get("id", ""))]
 
 

@@ -180,9 +180,6 @@ def test_state_route_and_retry_fetch(store, tmp_path):
         return reply
 
     client = app_for(store, tmp_path, handler, now)
-    before = client.get("/api/ideas/ban-list/state").json()
-    assert before["check"] == "FAIL" and before["retry"]["path"] == "/api/ideas/ban-list/fetch"
-
     failed = client.post("/api/ideas/ban-list/fetch").json()
     assert failed["attempt"]["status"] == "FAILED" and "ReadTimeout" in failed["attempt"]["error"]
     assert failed["attempt"]["trigger"] == "RETRY" and failed["state"]["check"] == "FAIL"
@@ -190,7 +187,6 @@ def test_state_route_and_retry_fetch(store, tmp_path):
 
     too_soon = client.post("/api/ideas/ban-list/fetch")
     assert too_soon.status_code == 429 and len(calls) == 1                 # polite: refused, NSE not asked
-    assert client.get("/api/ideas/ban-list/state").json()["retry"]["wait_seconds"] == 60
 
     clock["t"] = AT_0805 + timedelta(seconds=61)
     ok = client.post("/api/ideas/ban-list/fetch").json()
@@ -251,5 +247,3 @@ def test_paste_with_require_today_refuses_another_date(monkeypatch, tmp_path):
         assert ok.status_code == 200
         load = BanListStore(db).load_for(DAY)
         assert load["source"] == "MANUAL" and load["file_trade_date"] == "2026-10-08" and load["names"] == ["SAIL"]
-        state = client.get("/api/ideas/ban-list/state")
-        assert state.status_code == 200 and "check" in state.json()

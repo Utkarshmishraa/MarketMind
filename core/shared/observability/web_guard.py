@@ -1,4 +1,4 @@
-"""Cross-site request guard shared by MIA's HTTP services (T-089, T-214).
+"""Cross-site request guard shared by core's HTTP services (T-089, T-214).
 
 CORS only stops a foreign page from *reading* responses; a browser still sends "simple" cross-site POSTs
 (forms, text/plain) to 127.0.0.1. This guard refuses every state-changing request (POST/PUT/PATCH/DELETE)

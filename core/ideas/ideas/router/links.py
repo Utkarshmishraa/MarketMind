@@ -6,8 +6,6 @@ import asyncio
 import hashlib
 from datetime import timezone
 from types import SimpleNamespace
-from typing import Literal
-
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
@@ -22,12 +20,6 @@ class LinkEnter(BaseModel):
 
 
 class LinkNote(BaseModel):
-    note: str = Field(default="", max_length=300)
-
-
-class LinkAttribution(BaseModel):
-    state: Literal["UNCONFIRMED", "CONFIRMED_IDEA", "INDEPENDENT"]
-    position_id: str = Field(min_length=1, max_length=64)
     note: str = Field(default="", max_length=300)
 
 
@@ -46,20 +38,6 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
         if link is None:
             raise HTTPException(404, "Link not found")
         return link
-
-    @router.post("/api/ideas/links/{link_id}/attribution")
-    async def classify_attribution(link_id: str, body: LinkAttribution, mode: str = "live"):
-        if mode != "live":
-            raise HTTPException(409, "Personal trade attribution is live-only")
-        from ideas.ideas import monitor
-        try:
-            return await asyncio.to_thread(live.set_link_attribution, link_id, body.state,
-                                           expected_position_id=body.position_id,
-                                           at=monitor.clock().astimezone(timezone.utc).isoformat(), note=body.note)
-        except KeyError as exc:
-            raise HTTPException(404, "Link not found") from exc
-        except ValueError as exc:
-            raise HTTPException(409, str(exc)) from exc
 
     @router.post("/api/ideas/links/adopt")
     async def link_adopt(body: LinkAdopt, mode: str = "live"):
@@ -219,17 +197,3 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
         note = (body or LinkNote()).note
         return await asyncio.to_thread(link_transition, link_id, "SKIPPED", ("WAITING_ENTRY",),
                                        "skipped by user" + (f": {note}" if note else ""))   # T-564: off the loop
-
-    @router.post("/api/ideas/links/{link_id}/unlink")
-    async def link_unlink(link_id: str, mode: str = "live", body: LinkNote | None = None):
-        """Undo a wrong link: ENTERED -> WAITING_ENTRY. That position is never auto-linked to this idea again."""
-        if mode != "live":
-            raise HTTPException(409, "Links are live-only")
-        note = (body or LinkNote()).note
-        link = await asyncio.to_thread(link_or_404, link_id)
-        # T-1338: an automatic alert link was never approved, so undoing it never leaves an "approved, waiting" idea:
-        # it ends SKIPPED (the idea is then never auto-linked again)
-        to = "SKIPPED" if link.get("link_basis") == "AUTO_ALERT" else "WAITING_ENTRY"
-        return await asyncio.to_thread(lambda: link_transition(   # T-564: SQLite write off the loop
-            link_id, to, ("ENTERED",), "unlinked by user" + (f": {note}" if note else ""),
-            clear_position=True))

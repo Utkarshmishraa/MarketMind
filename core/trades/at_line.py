@@ -14,7 +14,7 @@ import logging
 from pathlib import Path
 
 from shared.contracts import indicators
-from trades.personal_rules import _num
+from shared.contracts.numeric import parse_number
 
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "ideas.yaml"
 TIMEFRAMES = {"5m": ("5minute", 5), "15m": ("15minute", 15)}
@@ -30,7 +30,7 @@ def load_config(path: Path | str | None = None) -> dict | None:
         return None
     keys = ("band_atr", "trend_lookback_bars", "ema_fast", "ema_slow", "atr_period", "history_days_5m", "history_days_15m",
             "read_timeout_seconds")
-    cfg = {k: _num(raw.get(k)) for k in keys}
+    cfg = {k: parse_number(raw.get(k)) for k in keys}
     words = raw.get("measured_words")
     if any(v is None or v <= 0 for v in cfg.values()) or not isinstance(words, str) or not words.strip():
         log.warning("at_the_line config invalid (no fact on alerts): %r", raw)
@@ -64,7 +64,7 @@ def _line(bars: list[tuple[float, float, float]], spot: float, direction: int, c
 
 def fact(symbol: str | None, spot, direction: int, series: dict, cfg: dict | None) -> dict | None:
     """The at-the-line fact of a stop event: the nearest line of 5 and 15 minutes, or None."""
-    price = _num(spot)
+    price = parse_number(spot)
     if cfg is None or price is None or not series:
         return None
     found = [(tf, hit) for tf, bars in series.items() if bars

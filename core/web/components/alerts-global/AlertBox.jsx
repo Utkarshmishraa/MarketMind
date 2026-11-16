@@ -9,19 +9,23 @@
 // T-2116 (owner 29 Oct): the box lives in the shell's alerts rail, closed until the header's alert icon opens it; the box
 // reports its count, critical count, newest critical and the one-shot announcement up (onSummary) so the icon, the critical
 // notice and the screen-reader announcement work while the rail is closed. The phone's bottom bar and sheet are retired.
+// Owner 16 Nov 2026 (one job per surface, ./surfaces.js): this rail is the LIVE working list only (compact rows with the
+// one number that changed; no history, no sentence already on the card). From the same box it reports up the banner
+// (a new act-now alert, once) and the bell's history (today by time, with its state now), with the one `ack`, so Seen
+// in any of the three clears the others.
 import Link from 'next/link';
-import {safeHttpUrl} from '@/lib/safe-url';
 import {istClock as hm, timestampAge} from '@/lib/ist-format';   // R11-26: the one IST clock (24-hour HH:MM)
 import {lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {sameData} from '@/lib/ui-core/same-data.js';
 import {alertBox, checkedView, inSegment, membersOf, SEGMENTS, segmentCounts, visibleRows} from './alert-box';
+import {bannerView, bellView, railRows} from './surfaces';
 import {LAYOUT} from '@/lib/ui-layout.js';
 import {ACKED_KEY, activeSnoozes, alertsPollMs, canAcknowledge, canDismiss, canSnooze, clearAllPlan, readDaySet,
   readReceipts, snoozeChoices} from './model';
 import {useShellSession} from '@/lib/shell-session';
 import {useMonitorFeed} from './monitor-feed';
 import {restartOffer} from './service-alerts';
-import {alertsHref, ALERT_FOCUS_EVENT, ALERT_HISTORY_HREF, deskFocusOf, NO_ACTIVE_ALERTS} from './alert-count';
+import {alertsHref, ALERT_FOCUS_EVENT, deskFocusOf, NO_ACTIVE_ALERTS} from './alert-count';
 import {useSoundToggle} from './sound-toggle';
 import fx from './fx';
 import Icon from '../ui/Icon';
@@ -77,12 +81,8 @@ function ItemView({item, now, readOnly, onSeen, onSnooze, onDismiss, choices = [
     <li className={styles.item} data-tier={item.tier} data-alert={item.id} data-event={item.event}>
       <div className={styles.itemHead}><b>{item.word}{item.count > 1 ? <small data-testid="alert-repeat-count">{` ×${item.count}`}</small> : null}</b><span title={item.at ? timestampAge(item.at, now).title || undefined : undefined}>{item.at ? `${hm(item.at)} · ${ago(item.at, now)}` : ''}</span></div>
       {item.contract ? <div className={styles.contract}>{item.quick ? <ContractLink contract={item.quick} data-testid="alert-quick-view">{item.contract}</ContractLink> : item.contract}</div> : null}
-      <div className={styles.line}>{item.line}</div>
-      {item.levels ? <div className={styles.line} data-testid="alert-levels">{item.levels}</div> : null}
-      {item.news ? <div className={styles.line} data-testid="alert-news" data-kind="news-warning" data-tone={item.news.tone}>
-        News warning: {item.news.text}{item.news.links.map((l) => <span key={l.url}> · {safeHttpUrl(l.url) ? <a href={safeHttpUrl(l.url)} target="_blank" rel="noopener noreferrer">{l.title}</a> : l.title}</span>)}
-        {item.news.later ? <div>{item.news.later}</div> : null}</div> : null}
-      {item.what ? <div className={styles.line} data-testid="alert-service-what">{item.what}</div> : null}
+      {/* owner 16 Nov 2026: the one number that changed; the sentence, levels and news stay on the idea's card */}
+      {item.number ? <div className={styles.line} data-testid="alert-number">{item.number}</div> : null}
       {item.service ? <ServiceRestartControl service={item.service} readOnly={readOnly} /> : null}
       {item.snoozedUntil ? <div className={styles.line} data-testid="alert-snoozed-until">Snoozed until {hm(item.snoozedUntil)} IST</div> : null}
       <div className={styles.actions}>
@@ -120,15 +120,6 @@ export function ClearAll({items, readOnly, onDismiss, section}) {
     onClick={() => onDismiss(items)} title={title}>Clear all</button>;
 }
 
-function SoundLink({sound, children}) {
-  if (sound.trade) return <Link href={sound.trade} prefetch={false} className={styles.btn}>{children}</Link>;   // T-2507: your trade, on Trades
-  const focus = () => { try { window.dispatchEvent(new CustomEvent(ALERT_FOCUS_EVENT, {detail: {id: sound.focus || sound.id}})); } catch { /* the link still opens the Desk */ } };
-  return <Link href={alertsHref(sound.focus || sound.id)} prefetch={false} onClick={focus} className={styles.btn}>{children}</Link>;
-}
-
-const soundSeverity = severity => severity === 'critical' ? 'Urgent' : severity === 'warn' ? 'Needs a look'
-  : severity === 'good' ? 'On plan' : 'Information';
-
 // T-1405 c: one alert row; a poll that rebuilds the list re-renders only rows whose data or shown age changed (the
 // clock ticks every second, the row's age text far less often)
 const ageText = (item, now) => (item.at ? `${ago(item.at, now)} ${timestampAge(item.at, now).title || ''}` : '');
@@ -137,12 +128,13 @@ export const AlertRow = memo(ItemView, (a, b) => a.readOnly === b.readOnly && a.
   && a.onDismiss === b.onDismiss && choiceText(a.choices) === choiceText(b.choices) && sameData(a.item, b.item)
   && (a.now === b.now || ageText(a.item, a.now) === ageText(b.item, b.now)));
 
-export default function AlertBox({readOnly, onAck, onSnooze = null, onDismiss = null, soundBlocked = false, announce = '', sounds = [], onSummary = null}) {
+export default function AlertBox({readOnly, onAck, onSnooze = null, onDismiss = null, soundBlocked = false, announce = '', onSummary = null}) {
   const feed = useMonitorFeed();
   const now = useNow();
   const [version, setVersion] = useState(0);
-  const [fold, setFold] = useState({seen: false, info: false, snoozed: false});
+  const [fold, setFold] = useState({snoozed: false});
   const firstSeen = useRef(new Map());
+  const bannerShown = useRef(new Map());   // id -> ms the banner first showed it (this tab): each alert banners once
   const box = useMemo(() => {
     if (now === null) return null;
     const local = readDaySet(storage(), ACKED_KEY, fx.istDayOf(now));
@@ -163,15 +155,33 @@ export default function AlertBox({readOnly, onAck, onSnooze = null, onDismiss = 
   const [segment, setSegment] = useState('all');
   useEffect(() => { setSegment(readSegment()); }, []);
   const pick = (k) => { setSegment(k); try { storage()?.setItem(SEGMENT_KEY, k); } catch { /* the choice lasts this visit */ } };
-  const counts = segmentCounts(box?.items);
-  const live = visibleRows(inSegment(box?.items, segment), LAYOUT.alerts.boxVisible, more);
+  const rail = railRows(box?.items);
+  const counts = segmentCounts(rail);
+  const live = visibleRows(inSegment(rail, segment), LAYOUT.alerts.boxVisible, more);
   const choices = now === null ? [] : snoozeChoices(feed.acks, now);
   const session = useShellSession();
   const checked = checkedView(feed.at, now, alertsPollMs(false, session));   // off-market polls are minutes apart: no false amber
   const n = box?.needYou ?? 0;
-  const todaysSounds = sounds.filter(sound => fx.istDayOf(sound.at) === fx.istDayOf(now));
-  const lastSound = todaysSounds[0] && now - todaysSounds[0].at < 60_000 ? todaysSounds[0] : null;
   const crit = box?.critical ?? 0, state = box?.state || 'loading';
+  // the banner (a NEW act-now alert, once) and the bell's history, from this same box
+  const banner = box ? bannerView(box.items, now, bannerShown.current) : null;
+  const bannerKey = banner ? `${banner.id}|${banner.more}|${banner.line}` : '';
+  useEffect(() => {
+    if (!banner) return;
+    for (const id of banner.ids) if (!bannerShown.current.has(id)) bannerShown.current.set(id, now);
+  }, [bannerKey]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const history = box ? bellView(box).rows : [];
+  const historyKey = history.map((r) => `${r.id}:${r.state}:${r.unread ? 1 : 0}`).join(',');
+  // one acknowledgement for the three surfaces: Seen here, an opened banner or an opened bell entry
+  const boxRef = useRef(box);
+  boxRef.current = box;
+  const ackIds = useCallback((ids) => {
+    const b = boxRef.current, want = new Set(ids || []);
+    const rows = b ? [...b.items, ...b.seen, ...b.info, ...b.snoozed].filter((i) => want.has(i.id) && i.source !== 'data') : [];
+    if (!rows.length || !canAcknowledge(readOnly)) return;
+    membersOf(rows).forEach((m) => onAck?.(m));
+    setVersion((v) => v + 1);
+  }, [onAck, readOnly]);
   const top = box?.items.find((item) => item.tier === 'crit') || null;
   const topKey = top ? `${top.id}|${top.word}|${top.contract || ''}|${top.line || ''}` : '';
   const focus = deskFocusOf(box?.items);   // T-1261: the card the header's alert icon takes the Desk to
@@ -179,8 +189,9 @@ export default function AlertBox({readOnly, onAck, onSnooze = null, onDismiss = 
   const times = (box?.items || []).map((item) => item.at).filter(Number.isFinite);
   const timesKey = times.join(',');
   useEffect(() => {
-    onSummary?.({open: n, critical: crit, state, announce, focus, times, top: top ? {id: top.id, word: top.word, contract: top.contract || '', line: top.line || ''} : null});
-  }, [n, crit, state, announce, topKey, focus, timesKey]);   // eslint-disable-line react-hooks/exhaustive-deps
+    onSummary?.({open: n, critical: crit, state, announce, focus, times, top: top ? {id: top.id, word: top.word, contract: top.contract || ''} : null,
+      banner, history, ack: ackIds, key: [n, crit, state, announce, topKey, focus, timesKey, bannerKey, historyKey].join('~')});
+  }, [n, crit, state, announce, topKey, focus, timesKey, bannerKey, historyKey, ackIds]);   // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <aside id="shell-alerts" tabIndex={-1} className={styles.box} aria-label="Alerts" data-testid="alert-box" data-state={state}>
       <div className={styles.head}>
@@ -199,48 +210,22 @@ export default function AlertBox({readOnly, onAck, onSnooze = null, onDismiss = 
       <ol className={styles.list} data-testid="alert-list">
         {live.shown.map((item) => <AlertRow key={item.id} item={item} now={now} readOnly={readOnly} onSeen={seen}
           onSnooze={snoozeAll} onDismiss={dismissAll} choices={choices} />)}
-        {box && !box.items.length ? <li className={styles.empty}>{box.state === 'unreadable' ? 'Alerts not readable yet.' : `${NO_ACTIVE_ALERTS}.`}</li> : null}
+        {box && !rail.length ? <li className={styles.empty}>{box.state === 'unreadable' ? 'Alerts not readable yet.' : `${NO_ACTIVE_ALERTS}.`}</li> : null}
       </ol>
-      {box?.items.length ? <div className={styles.actions} data-testid="alert-list-actions">
+      {rail.length ? <div className={styles.actions} data-testid="alert-list-actions">
         {live.hidden || more ? <button type="button" className={`${styles.btn} ui-plain`} aria-expanded={more} data-testid="alert-show-more"
           onClick={() => setMore((m) => !m)}>{more ? 'Show fewer' : `Show ${live.hidden} more`}</button> : <span />}
-        <ClearAll items={box.items} readOnly={readOnly} onDismiss={dismissAll} section="live" /></div> : null}
-      {/* T-1298 / T-1895: the last sound's line sits UNDER the list: above it, the first gesture (which unlocks audio and
-          plays the waiting sound) inserted it between mousedown and mouseup, so the list moved and the Seen / contract click
-          was lost */}
-      {lastSound ? <div className={styles.item} data-testid="last-sound" role="status">
-        <div className={styles.itemHead}><b>Last sound</b><span>{hm(lastSound.at)} IST</span></div>
-        <SoundLink sound={lastSound}><Icon name="sound" size={13} /> {lastSound.label} · {lastSound.contract}</SoundLink>
-      </div> : null}
+        <ClearAll items={rail} readOnly={readOnly} onDismiss={dismissAll} section="live" /></div> : null}
       <div className={styles.folds}>
-        <button type="button" className="ui-plain" aria-expanded={fold.seen} onClick={() => setFold((f) => ({...f, seen: !f.seen}))} data-fold="seen">
-          {fold.seen ? '▾' : '▸'} Seen today ({box?.seen.length ?? 0})</button>
-        {fold.seen ? <><ol className={styles.list}>{inSegment(box.seen, segment).map((item) => <AlertRow key={item.id} item={item} now={now} readOnly={readOnly} onDismiss={dismissAll} />)}</ol>
-          <ClearAll items={box.seen} readOnly={readOnly} onDismiss={dismissAll} section="seen" /></> : null}
-        <button type="button" className="ui-plain" aria-expanded={fold.info} onClick={() => setFold((f) => ({...f, info: !f.info}))} data-fold="info">
-          {fold.info ? '▾' : '▸'} Information ({box?.info.length ?? 0})</button>
-        {fold.info ? <><ol className={styles.list}>{inSegment(box.info, segment).map((item) => <AlertRow key={item.id} item={item} now={now} readOnly={readOnly}
-          onSnooze={snoozeAll} onDismiss={dismissAll} choices={choices} />)}</ol>
-          <ClearAll items={box.info} readOnly={readOnly} onDismiss={dismissAll} section="info" /></> : null}
         {/* T-2037: snoozed alerts wait here and come back to the list when the snooze ends */}
         {box?.snoozed.length ? <button type="button" className="ui-plain" aria-expanded={fold.snoozed} onClick={() => setFold((f) => ({...f, snoozed: !f.snoozed}))} data-fold="snoozed">
           {fold.snoozed ? '▾' : '▸'} Snoozed ({box.snoozed.length})</button> : null}
         {fold.snoozed && box?.snoozed.length ? <><ol className={styles.list}>{box.snoozed.map((item) => <AlertRow key={item.id} item={item} now={now} readOnly={readOnly} onDismiss={dismissAll} />)}</ol>
           <ClearAll items={box.snoozed} readOnly={readOnly} onDismiss={dismissAll} section="snoozed" /></> : null}
-        <details data-testid="sound-history">
-          <summary>Sounds today ({todaysSounds.length})</summary>
-          {todaysSounds.length ? <ol className={styles.list}>{todaysSounds.map(sound => <li key={sound.id} className={styles.item} data-sound-entry={sound.sound}>
-            <div className={styles.itemHead}><b>{soundSeverity(sound.severity)}</b><span>{hm(sound.at)} IST</span></div>
-            <div className={styles.contract}>{sound.contract}</div>
-            <div className={styles.line}>{sound.label}</div>
-            <div className={styles.actions}><SoundLink sound={sound}>Open in Ideas</SoundLink></div>
-          </li>)}</ol> : <p className={styles.empty}>No sound today.</p>}
-        </details>
       </div>
-      {/* the rail's foot: the poll time and (T-2507) "see all": the one alert history, Desk › Review › Alert history */}
+      {/* the rail's foot: the poll time (today's history is the bell's) */}
       <div className={styles.foot}>
         <p className={styles.checked} data-stale={checked.stale ? 'true' : undefined} data-testid="alert-checked">{checked.text}</p>
-        <a className={styles.seeAll} href={ALERT_HISTORY_HREF} data-testid="alert-see-all">All alerts today ›</a>
       </div>
     </aside>
   );

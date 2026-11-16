@@ -60,8 +60,8 @@ def test_every_row_carries_its_latency_and_the_session_summary_survives_a_restar
 
 
 def test_a_late_early_notice_says_how_late(tmp_path, monkeypatch):
-    from ideas import aiad_validation
-    monkeypatch.setattr(aiad_validation, "submit_idea", lambda *a, **k: None)
+    from ideas import ai_validation
+    monkeypatch.setattr(ai_validation, "submit_idea", lambda *a, **k: None)
     store = IdeaStore(tmp_path / "o.sqlite3", "LIVE")
     store.initialize()
 

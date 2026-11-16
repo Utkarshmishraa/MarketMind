@@ -8,7 +8,7 @@
 #                                      COPY source is in it (scripts/docker_context_check.py).
 #
 # The context is built only from committed source (git archive), from the one path list deploy/docker/context-paths.txt
-# read from that commit (Run-Docker.ps1 reads the same list), and is refused when the committed MIA source holds a
+# read from that commit (Run-Docker.ps1 reads the same list), and is refused when the committed core source holds a
 # credential or runtime-state file path.
 set -euo pipefail
 
@@ -39,7 +39,7 @@ refuse_unsafe_paths() {  # same rule as Run-Docker.ps1: no credential or runtime
     local sha="$1" unsafe
     unsafe="$(git -C "$REPO_ROOT" ls-tree -r --name-only "$sha" -- core \
         | grep -E '(^|/)\.env($|\.)|\.(sqlite|sqlite3|db|pem|key)$' | grep -Ev '(^|/)\.env\.example$' | head -n 1 || true)"
-    [[ -z "$unsafe" ]] || die "refusing to build: committed MIA source contains a credential or runtime-state file path"
+    [[ -z "$unsafe" ]] || die "refusing to build: committed core source contains a credential or runtime-state file path"
 }
 
 build_context() {  # unpack core/ plus the UI's runtime docs at $sha into $CONTEXT_BASE/$sha (reused when present)

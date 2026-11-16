@@ -37,15 +37,21 @@ def load_history_max_days(path: Path = LIMITS_FILE) -> dict[str, int]:
 HISTORY_MAX_DAYS: dict[str, int] = load_history_max_days()
 
 
-def history_reads_per_second(path: Path = LIMITS_FILE) -> float:
-    """T-3187: the historical family's target (kite_limits.yaml), for a planning estimate only: the spending and its
-    spacing stay in market-data's limiter. Raises ValueError when the value is missing or not positive."""
+def family_reads_per_second(family: str, path: Path = LIMITS_FILE) -> float:
+    """An endpoint family's target (kite_limits.yaml ``families.<family>.target_per_second``) for callers that size
+    their own concurrency or planning from it: the spending and its spacing stay in market-data's limiter. Raises
+    ValueError when the value is missing or not positive (never a guessed limit)."""
     import yaml
-    family = ((yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}).get("families") or {}).get("historical") or {}
-    value = family.get("target_per_second")
+    row = ((yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}).get("families") or {}).get(family) or {}
+    value = row.get("target_per_second")
     if not isinstance(value, (int, float)) or value <= 0:
-        raise ValueError(f"kite_limits.yaml families.historical.target_per_second is invalid: {value!r}")
+        raise ValueError(f"kite_limits.yaml families.{family}.target_per_second is invalid: {value!r}")
     return float(value)
+
+
+def history_reads_per_second(path: Path = LIMITS_FILE) -> float:
+    """T-3187: the historical family's target (kite_limits.yaml), for a planning estimate only."""
+    return family_reads_per_second("historical", path)
 
 
 def load_history_complete_grace_seconds(path: Path = LIMITS_FILE) -> float:

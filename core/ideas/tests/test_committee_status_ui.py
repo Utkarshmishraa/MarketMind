@@ -36,7 +36,7 @@ def test_every_user_facing_surface_shares_the_message():
 
 
 def test_personal_event_message_states_the_rule_levels_label_once(tmp_path):
-    """F4-3: 'MIA rule levels — decision support' was printed twice in every personal-trade message."""
+    """F4-3: 'core rule levels — decision support' was printed twice in every personal-trade message."""
     from datetime import datetime, timezone
     from ideas.tests.test_personal_levels import _app
     client, store = _app(tmp_path)

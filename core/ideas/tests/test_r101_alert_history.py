@@ -47,22 +47,6 @@ def test_every_tier_is_recorded_once_and_never_rewritten(hist, repo):
         assert c.execute("SELECT COUNT(*) FROM alert_history").fetchone()[0] == 4
         assert c.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
 
-def test_display_marks_and_acks_are_reported(hist, repo):
-    hist.day(DAY)
-    assert hist.mark([{"event_id": "e2", "state": "capped"}, {"event_id": "e3", "state": "COLLAPSED"}]) == 2
-    assert hist.mark([{"event_id": "e2", "state": "CAPPED"}]) == 0          # the first fact is kept
-    with pytest.raises(HistoryError):
-        hist.mark([{"event_id": "e2", "state": "DELETED"}])
-    AlertAcks(repo, critical_events={"STOP_HIT"}).ack("e1", kind="STOP_HIT")
-    rows = {r["event_id"]: r for r in hist.day(DAY)["items"]}
-    assert rows["e1"]["acked"] and rows["e2"]["capped"] and rows["e3"]["collapsed"] and not rows["e2"]["acked"]
-
-def test_csv_export_has_every_alert(hist):
-    text = hist.csv(DAY)
-    lines = text.strip().splitlines()
-    assert lines[0].startswith("event_id,session,event_at,tier") and len(lines) == 4
-    assert lines[1].startswith("e1,") and ",critical," in lines[1]
-
 def test_cap_is_server_side_and_validated(hist, tmp_path):
     assert hist.cap()["value"] is None and hist.cap()["choices"]
     assert hist.set_cap(10, "phone")["value"] == 10
@@ -82,9 +66,6 @@ def test_router(hist):
     assert [s.split(";")[0] for s in first.headers["Server-Timing"].split(", ")] == [
         "sync", "rows", "states", "contracts", "shape", "encode"]
     assert client.get("/api/ideas/alerts/history?date=nope").status_code == 400
-    r = client.get(f"/api/ideas/alerts/history.csv?date={DAY}")
-    assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv") and "attachment" in r.headers["content-disposition"]
-    assert client.post("/api/ideas/alerts/history/marks", json={"items": [{"event_id": "e1", "state": "COLLAPSED"}]}).json()["new"] == 1
     assert client.post("/api/ideas/ui-prefs/alert-cap", json={"value": 20}).json()["value"] == 20
     assert client.post("/api/ideas/ui-prefs/alert-cap", json={"value": 0}).json()["value"] is None
     assert client.post("/api/ideas/ui-prefs/alert-cap", json={"value": 999}).status_code == 400

@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-MIA = ROOT / "core"
+CORE = ROOT / "core"
 USER_MODULES = ("strategy_lab.user_spec", "strategy_lab.user_store", "strategy_lab.user_replay",
                 "ideas.user_strategies_router")
 MOUNT = "ideas.api"
@@ -28,7 +28,7 @@ ALLOWED_ORCHESTRATOR = {"ideas.user_strategies_router"}
 
 
 def _module_file(name: str) -> Path | None:
-    base = MIA.joinpath(*name.split("."))
+    base = CORE.joinpath(*name.split("."))
     for cand in (base.with_suffix(".py"), base / "__init__.py"):
         if cand.is_file():
             return cand
@@ -111,8 +111,8 @@ def test_the_guard_catches_a_live_import():
 
 def test_only_the_api_mounts_the_user_strategy_router_and_nothing_imports_user_modules():
     offenders = []
-    for path in sorted(MIA.rglob("*.py")):
-        rel = path.relative_to(MIA)
+    for path in sorted(CORE.rglob("*.py")):
+        rel = path.relative_to(CORE)
         if "tests" in rel.parts or "node_modules" in rel.parts or rel.parts[0] in ("web", "docs"):
             continue
         name = ".".join(rel.with_suffix("").parts).removesuffix(".__init__")
@@ -142,8 +142,8 @@ RESEARCH_READERS = {
 
 def test_research_readers_of_user_modules_are_leaves():
     importers = []
-    for path in sorted(MIA.rglob("*.py")):
-        rel = path.relative_to(MIA)
+    for path in sorted(CORE.rglob("*.py")):
+        rel = path.relative_to(CORE)
         if "tests" in rel.parts or "node_modules" in rel.parts or rel.parts[0] in ("web", "docs"):
             continue
         name = ".".join(rel.with_suffix("").parts).removesuffix(".__init__")
@@ -158,8 +158,8 @@ def test_research_readers_of_user_modules_are_leaves():
 def test_only_the_user_store_names_the_user_database():
     names = ("user_strategies.sqlite3", "MIA_USER_STRATEGIES_DB", "user_strategy_versions", "user_strategy_runs")
     found = []
-    for path in sorted(MIA.rglob("*.py")):
-        rel = path.relative_to(MIA)
+    for path in sorted(CORE.rglob("*.py")):
+        rel = path.relative_to(CORE)
         if "tests" in rel.parts or rel.parts[0] in ("web",) or rel.as_posix() == "strategy_lab/user_store.py":
             continue
         text = path.read_text(encoding="utf-8", errors="ignore")
@@ -169,7 +169,7 @@ def test_only_the_user_store_names_the_user_database():
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
-    monkeypatch.syspath_prepend(str(MIA))
+    monkeypatch.syspath_prepend(str(CORE))
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
@@ -197,9 +197,9 @@ def test_router_serves_only_its_own_prefix_and_writes_only_the_user_store(client
 def test_t2122_the_old_user_rules_feature_is_deleted():
     """T-2122 (owner 28 Oct 2026): the owner's own-rules feature (T-643) is deleted, not switched off: no package, no
     yaml, no engine hook and no override variable (the runtime already refused it). Research stays in docs/research."""
-    assert not (MIA / "collector" / "user_rules").exists()
-    assert not (MIA / "config" / "user_rules.yaml").exists()
-    service = (MIA / "collector" / "service.py").read_text(encoding="utf-8")
+    assert not (CORE / "collector" / "user_rules").exists()
+    assert not (CORE / "config" / "user_rules.yaml").exists()
+    service = (CORE / "collector" / "service.py").read_text(encoding="utf-8")
     assert "bar_hook" not in service and "user_rules" not in service
-    for path in (MIA / "collector").rglob("*.py"):
+    for path in (CORE / "collector").rglob("*.py"):
         assert "MIA_USER_RULES_OVERRIDE" not in path.read_text(encoding="utf-8", errors="ignore"), path

@@ -7,6 +7,7 @@ import EmptyState from '@/components/ui/EmptyState';
 import { DASH, isNum, lakhs, price, strike as fmtStrike } from './lib/format';
 import { exactMoney, fixed } from '@/lib/ui-core/money.js';
 import { BUILDUP_KEYS, buildupLabel, chipTone } from './lib/labels';
+import Icon from '@/components/ui/Icon';
 
 // Original strike_lab.js (STRIKE BUILDUP LAB): pair badge with market-closed tag, Live / Historical, date picker,
 // ±5 / ±7 / ±10 strikes, All / CE / PE filter, quadrant legend with counts, one OI-change % vs price-change % bubble
@@ -123,14 +124,14 @@ export function StrikeLabView(p) {
       <StrikeCard x={picked} />
       <Panel title="Playback">
         <div className={s.headerGroup}>
-          <button type="button" className={s.btn} disabled={!tl.length} onClick={() => { if (mode === 'LIVE') setMode('HISTORICAL'); setPlaying(!playing); }}>{playing ? '⏸ Pause' : '▶ Play'}</button>
+          <button type="button" className={s.btn} disabled={!tl.length} onClick={() => { if (mode === 'LIVE') setMode('HISTORICAL'); setPlaying(!playing); }}><Icon name={playing ? 'pause' : 'play'} size={13} /> {playing ? 'Pause' : 'Play'}</button>
           <button type="button" className={s.btn} aria-pressed={mode === 'LIVE'} onClick={() => { setPlaying(false); setMode('LIVE'); }}>● LIVE</button>
           {/* T-913: the slider ends are the recorded snapshot times; with no snapshots there is no time to show */}
           <span className={s.tiny}>{tl[0]?.time || DASH}</span>
           <input type="range" className={s.slider} style={{ maxWidth: 420 }} min={0} max={Math.max(0, tl.length - 1)} value={Math.min(idx, Math.max(0, tl.length - 1))}
             aria-label="Snapshot time" onChange={e => { setPlaying(false); if (mode === 'LIVE') setMode('HISTORICAL'); setIdx(Number(e.target.value)); }} disabled={!tl.length} />
           <span className={s.tiny}>{tl[tl.length - 1]?.time || DASH}</span>
-          <span className="ui-chip">🕒 {scrubText}</span>
+          <span className="ui-chip"><Icon name="clock" size={12} /> {scrubText}</span>
         </div>
       </Panel>
     </div>

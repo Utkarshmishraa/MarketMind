@@ -1,4 +1,4 @@
-"""text/generate: a generic, validated, local-only capability for service clients (MIA's AI gateway)."""
+"""text/generate: a generic, validated, local-only capability for service clients (core's AI gateway)."""
 import json
 
 import pytest

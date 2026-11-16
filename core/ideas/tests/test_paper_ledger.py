@@ -12,7 +12,7 @@ from ideas import paper_ledger as pl
 from ideas.tests.test_t236_session_outcomes import ACT, DAY, STOP, T1, WATCH, at, make, store
 from option_charges import load_costs
 
-MIA = Path(__file__).resolve().parents[2]
+CORE = Path(__file__).resolve().parents[2]
 SYMBOL = "X26OCT105CE"
 
 
@@ -123,7 +123,7 @@ def test_t829_cli_writes_the_ledger_next_to_the_trading_database(tmp_path, monke
 
 def test_t829_nightly_job_is_registered_after_the_scoreboard():
     from jobs.jobs import load_settings
-    jobs = load_settings(MIA / "config" / "batches.yaml").jobs
+    jobs = load_settings(CORE / "config" / "batches.yaml").jobs
     names = [j.name for j in jobs]
     job = {j.name: j for j in jobs}["paper_ledger"]
     assert names.index("scoreboard") < names.index("paper_ledger")
@@ -134,7 +134,7 @@ def test_t829_nightly_job_is_registered_after_the_scoreboard():
 
 def test_t829_no_order_call_in_the_ledger_code():
     for name in ("paper_ledger.py", "paper_scores.py", "paper_ledger_router.py"):
-        text = (MIA / "ideas" / name).read_text(encoding="utf-8")
+        text = (CORE / "ideas" / name).read_text(encoding="utf-8")
         assert not any(word in text for word in ("place_order", "modify_order", "cancel_order")), name
 
 

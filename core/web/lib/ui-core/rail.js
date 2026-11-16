@@ -37,12 +37,3 @@ export function alertButtonView(summary, expanded = false) {
   return {open, critical, tone, count: open ? String(open) : '', critText: critical ? String(critical) : '',
     label: `${expanded ? 'Close' : 'Open'} alerts (${words})`, title: `Alerts: ${words}. Click to ${expanded ? 'close' : 'open'} the alert list.`};
 }
-
-/** The critical notice under the header: shown while a critical alert waits and the rail is closed. */
-export function criticalNotice(summary, railOpen) {
-  const critical = Math.max(0, Number(summary?.critical) || 0);
-  if (!critical || railOpen) return null;
-  const top = summary?.top || null;
-  const what = [top?.word, top?.contract].filter(Boolean).join(' · ');
-  return {critical, text: `${critical > 1 ? `${critical} critical alerts` : 'Critical alert'}${what ? `: ${what}` : ''}`, line: top?.line || ''};
-}

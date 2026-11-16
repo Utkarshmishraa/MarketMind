@@ -104,7 +104,7 @@ def reports_of(group: list[dict]) -> list[dict]:
 
 def story_key_of(group: list[dict]) -> str:
     """The key a briefing is kept under: the story's oldest report, which stays while newer reports join."""
-    return min(group, key=lambda s: (grouping._ts(s.get("published_at")) or float("inf"), s["dedup_key"]))["dedup_key"]
+    return min(group, key=lambda s: (store.epoch_of(s.get("published_at")) or float("inf"), s["dedup_key"]))["dedup_key"]
 
 
 def fingerprint(group: list[dict]) -> str:
@@ -419,7 +419,7 @@ def _pick(candidates: list[dict], group: list[dict], first_ts: float, how: str) 
     subject = set().union(*(_subject(s) for s in group))
     picked: list[dict] = []
     for story in candidates:
-        at = grouping._ts(story.get("published_at"))
+        at = store.epoch_of(story.get("published_at"))
         if story["dedup_key"] in mine or at is None or at >= first_ts or grouping.is_not_news(story):
             continue
         if not subject & _subject(story):
@@ -433,7 +433,7 @@ def _pick(candidates: list[dict], group: list[dict], first_ts: float, how: str) 
 
 
 def _first_ts(group: list[dict], now: datetime) -> float:
-    stamps = [t for t in (grouping._ts(s.get("published_at")) for s in group) if t is not None]
+    stamps = [t for t in (store.epoch_of(s.get("published_at")) for s in group) if t is not None]
     return min(stamps) if stamps else now.timestamp()
 
 

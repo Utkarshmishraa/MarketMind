@@ -18,7 +18,7 @@ from typing import Any
 import httpx
 
 import shared.session
-from shared.contracts.aiad_client import client_token
+from shared.contracts.ai_client import client_token
 
 TOKEN_FILE_ENV = "SCHEDULER_AIAD_TOKEN_FILE"
 TIMEOUT_SECONDS = 3000.0   # two prompt versions over 80 touches at a few seconds each, with room (the job's own limit is above)

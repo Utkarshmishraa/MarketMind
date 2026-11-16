@@ -2,7 +2,7 @@
 with no live quote, and "The idea has entered" for TATAELXSI NOV 3850 CE which the Desk shows as "no entry yet"; its
 evidence carried "LIVE (shadow: not traded by MarketMind)", which reached the screen. The evidence now carries the
 card's real state in plain fields (card_state: entered, quote live / stale / missing with its age) and no internal
-trading-mode phrase. SIMULATED ideas and a fake AIAD; no model, no Kite, no orders."""
+trading-mode phrase. SIMULATED ideas and a fake ai; no model, no Kite, no orders."""
 from __future__ import annotations
 
 import json

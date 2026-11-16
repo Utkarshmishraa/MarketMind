@@ -27,6 +27,10 @@ export function savedChip(refreshed, session, now = Date.now()) {
 const dayWords = d => (/^\d{4}-\d{2}-\d{2}/.test(String(d || '')) ? istDateWeekday(/T/.test(d) ? d : `${d}T12:00:00+05:30`) : '') || d;
 import {countText, figureText, rText, rangeText, toneOf} from './setup-test';
 import {tuneHref} from './backtest-routes';
+import {LAYOUT} from '@/lib/ui-layout.js';
+
+/** The rows on the card face (layout.json lists.groupRows); the rest open under the card's "more". */
+export const NAMED_FACE = LAYOUT.lists.groupRows;
 import own from './SetupTest.module.css';
 import table from './BacktestScreens.module.css';
 
@@ -73,7 +77,7 @@ const aliveChip = live => <Chip tone={live ? 'act' : 'dec'}>{live ? 'Live on ale
 /** The setups as one table, live on alerts first; a name opens its record in the drawer. */
 export function NamedTable({cards}) {
   const drawer = useDrawer();
-  const rows = [...cards].sort((a, b) => Number(Boolean(b.live)) - Number(Boolean(a.live)));
+  const rows = cards;
   return <div className={table.tableWrap}><table className={`${table.table} ${table.wide} ${table.stackTable}`} data-testid="named-table">
     <thead><tr>{NAMED_COLUMNS.map(c => <th key={c} scope="col">{c}</th>)}</tr></thead>
     <tbody>{rows.map(card => <tr key={card.id} data-testid="named-row" data-setup={card.id} data-live={card.live ? 'yes' : 'no'}>
@@ -92,10 +96,12 @@ export function namedCard({data, error, session = null, now = Date.now()}) {
   const base = {id: 'named', title: 'Named setups', urgency: 'info', help: NAMED_HELP};
   if (error) return {...base, body: <p className={own.say} role="status" data-testid="named-refused">{error}</p>};
   if (!data) return {...base, body: <Loading label="Loading…" lines={1} />};
-  const cards = data.cards || [];
+  // owner 16 Nov 2026 (cards grew long): the live setups first, the first rows on the face, the rest under "more"
+  const cards = [...(data.cards || [])].sort((a, b) => Number(Boolean(b.live)) - Number(Boolean(a.live)));
   const live = cards.filter(c => c.live).length;
   return {...base, urgency: live ? 'watch' : 'info', count: cards.length, chip: <Chip tone={live ? 'act' : 'dec'}>{live ? `${live} live on alerts` : 'Research'}</Chip>,
-    body: cards.length ? <NamedTable cards={cards} /> : <p className={own.say} data-testid="named-none">No named setup yet: a setup added to your list shows here with its saved report.</p>,
+    body: cards.length ? <NamedTable cards={cards.slice(0, NAMED_FACE)} /> : <p className={own.say} data-testid="named-none">No named setup yet: a setup added to your list shows here with its saved report.</p>,
+    full: cards.length > NAMED_FACE ? <NamedTable cards={cards.slice(NAMED_FACE)} /> : undefined,
     detail: <section data-testid="named-summary">
       <p className={own.say} data-testid="named-live-line">{plainText(data.line)}</p>
       <p className={own.say}>{plainText(data.source)}. Refreshed {dayWords(data.refreshed)}. A figure here is the saved report's, never worked out again when you open this page.</p></section>,

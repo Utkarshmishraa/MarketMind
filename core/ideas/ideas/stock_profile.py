@@ -22,8 +22,8 @@ from typing import Any
 
 import yaml
 
-MIA_ROOT = Path(__file__).resolve().parents[2]
-SETTINGS_PATH = MIA_ROOT / "backtest" / "settings.yaml"
+CORE_ROOT = Path(__file__).resolve().parents[2]
+SETTINGS_PATH = CORE_ROOT / "backtest" / "settings.yaml"
 SECTOR_FILE = "nifty_total_market"   # sector/company source: the NIFTY Total Market list (same as the scan universe)
 
 _lock = threading.Lock()

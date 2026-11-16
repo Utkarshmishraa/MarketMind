@@ -33,13 +33,14 @@ import threading
 from collections import Counter
 from concurrent.futures import BrokenExecutor, ProcessPoolExecutor
 from contextlib import contextmanager
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Iterator
 
 from shared.observability.sqlite_pool import pooled_connection
 from ideas import clock as clk
 from shared.session import IST
+from shared.contracts.numeric import parse_number
 
 _log = logging.getLogger(__name__)
 
@@ -57,6 +58,12 @@ BY_MAX = 64
 CACHE_TTL_S = 60
 SETTLED_BASIS = ("a settled session (after the next session's pre-open): kept until anything stored about its ideas "
                  "or its paper ledger run changes")
+# DB audit 17 Nov 2026 (GET /api/ideas/day-review p50 1.5 s, p95 6.5 s live 16 Nov): in session the carried-over ideas
+# of the last completed session still get events, so its data stamp moves and every first read after a restart (or
+# after the 60 s window) rebuilt the body while the owner waited. The router now serves the session's LAST KEPT body at
+# once, labelled stale with when it was built, and builds the fresh one behind it (``stale_ok``).
+STALE_BASIS = ("the last kept build of this session, made before the newest changes to its ideas or paper ledger; a "
+               "fresh build is under way and replaces it on a later read")
 CACHE_MAX_SESSIONS = 4   # kept bodies (each ~0.3-1 MB of rows): the sessions a review looks back over (technical)
 DISK_MAX_SESSIONS = 20   # T-2891: bodies kept on disk, newest sessions (about a month of sessions; technical, no trading value)
 LOOKBACK_DAYS = 15          # how far back the default looks for the last completed session (long holiday weeks)
@@ -176,14 +183,6 @@ def last_completed(now: datetime | None = None, sched=None) -> date | None:
 
 
 # -- one card --------------------------------------------------------------------------------------------------------
-def _num(value) -> float | None:
-    if isinstance(value, bool):
-        return None
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return number if number == number and abs(number) != float("inf") else None
 
 
 def _decisive_card(journal: dict) -> dict | None:
@@ -225,7 +224,7 @@ def gate_rows(item: dict, card: dict | None) -> list[dict]:
                 else "not stored for this card"})
     alert = (card or {}).get("at_alert") or (item.get("journal") or {}).get("at_alert") or {}
     verdict = alert.get("quote_verdict")
-    spread = _num(alert.get("spread_pct"))
+    spread = parse_number(alert.get("spread_pct"))
     out.append({"gate": "liquidity", "name": "Live quote when shown", "verdict": verdict,
                 "words": (f"{verdict}{f' · spread {spread:.1f} %' if spread is not None else ''}" if verdict else
                           alert.get("quote_missing_reason") or "no quote recorded when the card was shown")})
@@ -237,9 +236,9 @@ def gate_rows(item: dict, card: dict | None) -> list[dict]:
 def outcome_block(item: dict, ledger_row: dict | None) -> dict:
     """The PAPER outcome: the nightly ledger row when built, else the session outcomes figures (labelled)."""
     code = item.get("outcome") or "NOT_ENTERED"
-    entry, stop = _num(item.get("entry")), _num(item.get("stop"))
+    entry, stop = parse_number(item.get("entry")), parse_number(item.get("stop"))
     risk = abs(entry - stop) if entry is not None and stop is not None and entry != stop else None
-    mfe, mae = _num(item.get("mfe_r")), _num(item.get("mae_r"))
+    mfe, mae = parse_number(item.get("mfe_r")), parse_number(item.get("mae_r"))
     exit_type = str(item.get("exit_type") or "")
     block = {"code": code, "group": _GROUP_OF.get(code, "other_exit"), "words": GROUPS[_GROUP_OF.get(code, "other_exit")],
              "target_reached": code == "T1_BEFORE_STOP" or exit_type.startswith("TARGET"),
@@ -251,11 +250,11 @@ def outcome_block(item: dict, ledger_row: dict | None) -> dict:
              "label": "PAPER / SIMULATED"}
     if ledger_row is not None:
         block.update({"basis": "PAPER_LEDGER", "basis_words": "nightly paper ledger (1 lot, net after costs)",
-                      "entry": _num(ledger_row.get("entry_fill")), "entry_basis": ledger_row.get("entry_fill_basis"),
-                      "exit": _num(ledger_row.get("exit_fill")), "exit_basis": ledger_row.get("exit_fill_basis"),
-                      "net_rupees_1_lot": _num(ledger_row.get("net_rupees_1_lot")),
-                      "costs_rupees_1_lot": _num(ledger_row.get("costs_rupees_1_lot")),
-                      "net_r": _num(ledger_row.get("net_r")), "cost_basis": ledger_row.get("cost_basis"),
+                      "entry": parse_number(ledger_row.get("entry_fill")), "entry_basis": ledger_row.get("entry_fill_basis"),
+                      "exit": parse_number(ledger_row.get("exit_fill")), "exit_basis": ledger_row.get("exit_fill_basis"),
+                      "net_rupees_1_lot": parse_number(ledger_row.get("net_rupees_1_lot")),
+                      "costs_rupees_1_lot": parse_number(ledger_row.get("costs_rupees_1_lot")),
+                      "net_r": parse_number(ledger_row.get("net_r")), "cost_basis": ledger_row.get("cost_basis"),
                       "status": ledger_row.get("status")})
     else:
         settled = code not in ("NOT_ENTERED", "OPEN")
@@ -263,11 +262,11 @@ def outcome_block(item: dict, ledger_row: dict | None) -> dict:
                       "basis_words": ("before tonight's paper ledger: the session outcomes figures (candle fills, "
                                       "fallback slippage)") if code != "NOT_ENTERED" else "never entered: no trade to price",
                       "entry": entry if code != "NOT_ENTERED" else None, "entry_basis": "CARD" if code != "NOT_ENTERED" else None,
-                      "exit": _num(item.get("exit_price")) if settled else None,
+                      "exit": parse_number(item.get("exit_price")) if settled else None,
                       "exit_basis": "CANDLE" if settled and item.get("exit_price") is not None else None,
-                      "net_rupees_1_lot": _num(item.get("net_rupees_1_lot")),
-                      "costs_rupees_1_lot": _num(item.get("costs_rupees_1_lot")),
-                      "net_r": _num(item.get("r_multiple")), "cost_basis": None,
+                      "net_rupees_1_lot": parse_number(item.get("net_rupees_1_lot")),
+                      "costs_rupees_1_lot": parse_number(item.get("costs_rupees_1_lot")),
+                      "net_r": parse_number(item.get("r_multiple")), "cost_basis": None,
                       "status": "CLOSED" if settled else ("OPEN" if code == "OPEN" else None)})
     return block
 
@@ -295,8 +294,8 @@ def build_card(item: dict, ledger_row: dict | None) -> dict:
             "kind": item.get("kind"), "time": item.get("entry_at") or item.get("triggered_at"),
             "shown_at": (card or {}).get("received_at"), "state": state, "state_words": STATES[state],
             "decision_note": (card or {}).get("decision_note"),
-            "levels": {"entry": _num(item.get("entry")), "stop": _num(item.get("stop")),
-                       "targets": [t for t in (item.get("targets") or []) if _num(t) is not None]},
+            "levels": {"entry": parse_number(item.get("entry")), "stop": parse_number(item.get("stop")),
+                       "targets": [t for t in (item.get("targets") or []) if parse_number(t) is not None]},
             "gates": gate_rows(item, card), "outcome": outcome_block(item, ledger_row), "own_trade": own_trade(item),
             "feedback": None}
 
@@ -470,16 +469,6 @@ def family_counts(rows: list[dict]) -> dict[str, dict]:
         block[r["verdict"]] = block.get(r["verdict"], 0) + 1
         block["tags"].update(r.get("tags") or [])
     return {fam: {**b, "tags": {t: b["tags"][t] for t in TAGS if b["tags"][t]}} for fam, b in sorted(out.items())}
-
-
-def families_view(feedback: FeedbackStore, weeks: int = 4, now: datetime | None = None) -> dict:
-    last = (now or clk.now(IST)).astimezone(IST).date()
-    first = last - timedelta(days=7 * max(1, int(weeks)) - 1)
-    rows = feedback.between(first.isoformat(), last.isoformat())
-    return {"schema": SCHEMA, "label": "Your review marks (counts only)", "from": first.isoformat(),
-            "to": last.isoformat(), "weeks": int(weeks), "reviewed": len(rows), "families": family_counts(rows),
-            "verdicts": VERDICTS, "tags": TAGS,
-            "note": "Counts of your own marks per idea family. Data for the learning loop: no rule changes by itself."}
 
 
 # -- the read --------------------------------------------------------------------------------------------------------
@@ -669,8 +658,10 @@ def _rank(card: dict) -> tuple:
 
 
 def view(store, ledger, feedback: FeedbackStore, session: date | None = None, *, costs_cfg=None, positions=None,
-         positions_reason: str | None = None, now: datetime | None = None, sched=None) -> dict:
-    """GET body: the session's cards (unreviewed first, then by outcome group and time) with the owner's marks."""
+         positions_reason: str | None = None, now: datetime | None = None, sched=None, stale_ok: bool = False) -> dict:
+    """GET body: the session's cards (unreviewed first, then by outcome group and time) with the owner's marks.
+    ``stale_ok`` (DB audit 17 Nov 2026): when the session's kept body on disk is out of date, answer with it at once,
+    labelled (``kept.stale`` with its ``built_at``), instead of building; the caller builds the fresh one behind it."""
     sched = sched or _schedule()
     now = (now or clk.now(IST)).astimezone(IST)
     chosen = session or last_completed(now, sched)
@@ -697,6 +688,7 @@ def view(store, ledger, feedback: FeedbackStore, session: date | None = None, *,
     version = ledger_version(ledger, iso)
     data_stamp = (version, store.session_version(iso)) if settled or on_disk else None
     built_key = data_stamp if settled else version
+    stale = False
     with _lock:
         hit = _cache.get(iso)
     kept = hit is not None and hit[1] == built_key and (settled or hit[0] > clk.monotonic())
@@ -706,8 +698,13 @@ def view(store, ledger, feedback: FeedbackStore, session: date | None = None, *,
         data_key = json.dumps(data_stamp)
         body = _body_from_disk(feedback, iso, chosen, data_key) if on_disk else None
         kept = body is not None
+        if body is None and stale_ok and on_disk:
+            row = feedback.kept_body(iso)
+            if row is not None and isinstance(row[2], dict) and {"cards", "bar_sources"} <= set(row[2]):
+                body, kept, stale = row[2], True, True
         if body is None:
             body = _cards(store, ledger, chosen, costs_cfg, positions, positions_reason)
+            body["built_at"] = now.isoformat()
             # T-1800: where each underlying's bars come from that session (Kite, Kite-filled or our own recording, P6(a)).
             # Imported here: the replay data layer imports the market-data gateway client, which alert_review (a user of
             # this module's feedback store) must not load (test_t1343 test_no_market_data_or_broker_client).
@@ -717,11 +714,12 @@ def view(store, ledger, feedback: FeedbackStore, session: date | None = None, *,
             body = {**body, "bar_sources": sources if sources is not None else bar_sources(symbols, chosen)}
             if on_disk:
                 feedback.keep_body(iso, data_key, stamp, body)
-        with _lock:
-            _cache.pop(iso, None)
-            _cache[iso] = (clk.monotonic() + CACHE_TTL_S, built_key, body)
-            while len(_cache) > CACHE_MAX_SESSIONS:   # owner 5 Nov: one body per session ever read was kept
-                _cache.pop(next(iter(_cache)))
+        if not stale:   # a stale body is never kept in memory as the session's current answer
+            with _lock:
+                _cache.pop(iso, None)
+                _cache[iso] = (clk.monotonic() + CACHE_TTL_S, built_key, body)
+                while len(_cache) > CACHE_MAX_SESSIONS:   # owner 5 Nov: one body per session ever read was kept
+                    _cache.pop(next(iter(_cache)))
     marks = feedback.for_session(iso)
     sources = body["bar_sources"]["symbols"]
     cards = [{**c, "feedback": marks.get(c["idea_id"]), "bar_source": (sources.get(c.get("symbol")) or {}).get("source")}
@@ -739,7 +737,8 @@ def view(store, ledger, feedback: FeedbackStore, session: date | None = None, *,
     after = period.get("next_session")
     latest = last_completed(now, sched)
     return {**base, "status": "OK", "session": iso, "period": period, "period_state": state,
-            "kept": {"kept": kept, "basis": SETTLED_BASIS if settled else f"rebuilt at most every {CACHE_TTL_S} s"},
+            "kept": ({"kept": True, "stale": True, "built_at": body.get("built_at"), "basis": STALE_BASIS} if stale else
+                     {"kept": kept, "basis": SETTLED_BASIS if settled else f"rebuilt at most every {CACHE_TTL_S} s"}),
             "previous_session": before.isoformat() if before else None,
             "later_session": after if after and latest and after <= latest.isoformat() else None,
             "counts": counts, "cards": cards,

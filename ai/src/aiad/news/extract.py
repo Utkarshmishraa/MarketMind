@@ -458,7 +458,8 @@ def filings_for(conn: sqlite3.Connection, symbol: str, *, days: int = 30, now: d
     """The stored exchange filings (official EXCHANGE_FILING sources, whose link is the filing document) that name
     ``symbol``, published (else first captured) in the last ``days``: for the company research intake. Read-only."""
     from aiad.news.source_list import OFFICIAL_SOURCES
-    from aiad.news.store import MAX_SCAN, _stored, _ts, verified_tags
+    from aiad.news.store import MAX_SCAN, _stored, verified_tags
+    from aiad.news.store import epoch_of
     now = now or datetime.now(UTC)
     days = max(1, min(400, int(days)))
     wanted = str(symbol or "").strip().upper()
@@ -469,7 +470,7 @@ def filings_for(conn: sqlite3.Connection, symbol: str, *, days: int = 30, now: d
     found = []
     for payload, ingested in rows:
         story = _stored(payload)
-        ts = _ts(story.get("published_at") or ingested)
+        ts = epoch_of(story.get("published_at") or ingested)
         if story.get("source_id") in filing_sources and story.get("url") and ts is not None and ts >= cutoff:
             found.append(story)
     items = [{"url": s["url"], "title": s.get("title") or "", "publisher": s.get("publisher") or "",

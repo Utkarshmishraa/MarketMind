@@ -57,14 +57,3 @@ def test_confirmation_cannot_transfer_to_a_different_position(env):
                                     at=at('10:09').isoformat())
     assert relinked['attribution']['state'] == 'UNCONFIRMED'
 
-
-def test_api_requires_explicit_state_and_position(client):
-    c, store, _ = client
-    link = entered(store)
-    url = f"/api/ideas/links/{link['link_id']}/attribution"
-    assert c.post(url, json={'state': 'CONFIRMED_IDEA'}).status_code == 422
-    assert c.post(url, json={'state': 'INVALID', 'position_id': 'p1'}).status_code == 422
-    assert c.post(url, json={'state': 'CONFIRMED_IDEA', 'position_id': 'wrong'}).status_code == 409
-    result = c.post(url, json={'state': 'CONFIRMED_IDEA', 'position_id': 'p1', 'note': 'Synthetic choice'})
-    assert result.status_code == 200
-    assert result.json()['attribution']['state'] == 'CONFIRMED_IDEA'

@@ -1,6 +1,6 @@
 """Generic text capability for service clients (AI gateway): `text/generate`.
 
-A host application sends its own instructions and material and names its purpose; AIAD picks the local
+A host application sends its own instructions and material and names its purpose; ai picks the local
 model, runs it with bounded attempts and validates the answer (non-empty, valid JSON when asked, no trade
 instructions, advice or price predictions). The host never chooses a model.
 """

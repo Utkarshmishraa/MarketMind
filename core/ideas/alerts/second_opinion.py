@@ -48,7 +48,9 @@ RETRY_SECONDS = 300            # technical: an unanswered score is asked again a
 MAX_READS_PER_RUN = 12         # technical: one background run's alerts (the rest wait for the next run)
 T1_OUTCOMES = ("T1",)          # idea_outcomes.first_outcome: the first target came before the stop
 OUTCOME_CALC_VERSION = "outcome/2"   # T-3656: the three definitions apart (rows without it are outcome/1: label only)
-DEDUP_MINUTES = 30             # technical: alerts of one symbol, side and family this close are one opportunity
+# a chain's expiry is a contract term (a later date known in advance), never a fact dated after the alert (workstream C)
+CONTRACT_TERMS = ("expiry",)
+DEDUP_MINUTES = 30            # technical: alerts of one symbol, side and family this close are one opportunity
 EXPLAIN_TIMEOUT_S = 70.0       # technical: the explainer's answer (ai waits 60 s for the model)
 RESEARCH_AI, NUMERIC = "research_ai", "numeric"   # T-3656: the two readers' prediction rows (phase SCORE), kept apart
 
@@ -163,7 +165,7 @@ def fetch_chain(symbol: str, at: str) -> dict | None:
 
 async def _ai_post(path: str, body: dict, timeout: float) -> dict | None:
     from ideas.loopback_url import service_client
-    from shared.contracts.aiad_client import client_token
+    from shared.contracts.ai_client import client_token
     token = client_token()
     if not token:
         return None
@@ -609,7 +611,7 @@ def known(block: dict | None, at: datetime) -> dict | None:
     from shared.contracts.known_before import leaks
     if not isinstance(block, dict):
         return block
-    late = leaks(block, at)
+    late = leaks(block, at, skip=CONTRACT_TERMS)
     return unknown(f"dated after the alert ({late[0]})"[:200], **({"symbol": block["symbol"]} if block.get("symbol") else {})) \
         if late else block
 

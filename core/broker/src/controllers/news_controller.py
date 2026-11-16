@@ -7,18 +7,10 @@ from src.services.candle_sync import sync_symbol
 from src.services.holdings_sync_service import sync_holdings, holdings_sync_status, push_period
 from src.services.live_prices_service import get_live_prices
 from src.services.portfolio_service import delete_portfolio, import_csv_holdings, list_portfolios
-from src.services.news_reader import get_news_item, list_news  # T-1159: AIAD owns news; this reads it
+from src.services.news_reader import get_news_item, list_news  # T-1159: ai owns news; this reads it
 from src.services.knowledge_client import search_knowledge
 from src.services import broker_config_service
 from src.services import kite_auth_service
-from src.services.finance_service import (
-    create_bank_account,
-    create_transaction,
-    get_forecast,
-    list_bank_accounts,
-    list_transactions,
-    process_salary_credit,
-)
 from src.services.domain_views import (
     get_audit_view,
     get_ledger_maintenance_view,
@@ -32,10 +24,6 @@ from src.dto.domain_dto import (
     OrdersResponse,
     PortfolioResponse,
     SettingsResponse,
-)
-from src.dto.finance_dto import (
-    BankAccountDTO,
-    TransactionDTO,
 )
 
 router = APIRouter()   # this controller's own routes; the app's one aggregator is src/api/routes.py
@@ -95,16 +83,6 @@ async def ws_portfolio(websocket: WebSocket, portfolio: str = "utkarsh"):
             await websocket.close()
         except Exception:
             pass
-
-
-@router.get("/zerodha/offline-data/status")
-async def offline_data_status() -> dict:
-    """
-    Summary of the local offline OHLC/ISIN cache under data/tickers/ — lets the
-    UI show coverage (symbols cached, freshness) so the app's resilience
-    without live Kite access is visible, not just implicit.
-    """
-    return offline_data_store.offline_status()
 
 
 @router.post("/zerodha/offline-data/sync")

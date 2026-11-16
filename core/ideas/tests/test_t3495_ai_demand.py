@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from ideas import ai_demand, aiad_text
+from ideas import ai_demand, ai_text
 
 NOW = datetime(2026, 11, 14, 10, 30, tzinfo=timezone.utc)
 
@@ -41,8 +41,8 @@ def test_no_folder_configured_writes_nothing_and_a_failed_write_never_fails_the_
 
 def test_an_ai_request_marks_the_use_even_when_the_ai_is_off(tmp_path, monkeypatch):
     monkeypatch.setenv("MARKETMIND_RESTART_REQUESTS_DIR", str(tmp_path))
-    monkeypatch.setattr(aiad_text, "_cfg", lambda: ("http://ai.invalid:8766", "token"))
-    monkeypatch.setattr(aiad_text, "runtime_off", lambda: True)   # the AI rests: the old code sent nothing and said off
-    with pytest.raises(aiad_text.AiadUnavailable):
-        asyncio.run(aiad_text._analyze({"capability": "explain"}))
+    monkeypatch.setattr(ai_text, "_cfg", lambda: ("http://ai.invalid:8766", "token"))
+    monkeypatch.setattr(ai_text, "runtime_off", lambda: True)   # the AI rests: the old code sent nothing and said off
+    with pytest.raises(ai_text.AiadUnavailable):
+        asyncio.run(ai_text._analyze({"capability": "explain"}))
     assert (tmp_path / ai_demand.DEMAND_FILE).is_file()

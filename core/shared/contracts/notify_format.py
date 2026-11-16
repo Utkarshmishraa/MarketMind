@@ -37,7 +37,7 @@ def format_message(alert: dict[str, Any]) -> str:
     watch = setup.get("watch_level")
     inv = setup.get("invalidation")
     lines = [
-        f"Market Inteli Assist — {label}",
+        f"MarketMind — {label}",
         f"Instrument: {instrument}",
         # T-363 / D-005: no confidence or certainty line and no trend/range regime line: nothing validates them.
     ]

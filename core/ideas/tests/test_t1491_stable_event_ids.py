@@ -11,7 +11,7 @@ import sqlite3
 
 import pytest
 
-from ideas import aiad_validation
+from ideas import ai_validation
 from ideas.ideas import lifecycle
 from ideas.ideas.lifecycle import stable_id
 from ideas.ideas.store import IdeaStore
@@ -22,7 +22,7 @@ SCREEN: dict = {}   # no verdicts (the gate off)
 
 @pytest.fixture
 def store(tmp_path, monkeypatch):
-    monkeypatch.setattr(aiad_validation, "submit_idea", lambda *a, **k: None)
+    monkeypatch.setattr(ai_validation, "submit_idea", lambda *a, **k: None)
     s = IdeaStore(tmp_path / "o.sqlite3", "LIVE")
     s.initialize()
     return s

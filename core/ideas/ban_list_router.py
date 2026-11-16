@@ -70,10 +70,6 @@ def build_router(store: ban_mod.BanListStore, *, events_config: Callable[[], dic
 
     router.ban_state = state   # T-2509: the operations board header reads the same state (one rule)
 
-    @router.get("/api/ideas/ban-list/state")
-    async def ban_list_state():
-        return await asyncio.to_thread(state)
-
     @router.post("/api/ideas/ban-list/fetch")
     async def ban_list_fetch():
         if lock.locked():
