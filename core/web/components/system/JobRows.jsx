@@ -62,10 +62,23 @@ export const jobGlance = row => ({key: row.key, testId: 'job-row', level: row.le
   detail: row.job ? <JobRecord row={row} /> : <NoticeRecord row={row} />,
   action: row.action ? <a className="ui-btn" href={row.action.href}>{row.action.label}</a> : null});
 
-/** A job card's glance rows (or its empty line); the after-close card ends with when the chain ended. */
+/** A job card's glance rows (or its empty line); the after-close card ends with when the chain ended.
+ *  UI refinement S1: the after-close card's face is its count line, its failures, the extra rows and when it ended;
+ *  every job (plain names) is in the "All N jobs" fold-out. */
 export function jobRowsBody(plan) {
-  const rows = [...plan.rows.map(jobGlance), ...(plan.extraRows || [])];
-  if (plan.ended) rows.push({key: 'chain-ended', label: 'Chain ended', value: plan.ended.at, sentence: plan.ended.text, title: 'After-close chain'});
+  const ended = plan.ended ? [{key: 'chain-ended', label: 'Chain ended', value: plan.ended.at, sentence: plan.ended.text, title: 'After-close chain'}] : [];
+  if (plan.id === 'chain' && plan.summary) {
+    const face = [{key: 'chain-count', label: 'Tonight', value: plan.summary.text, level: plan.summary.level, title: 'After-close jobs'},
+      ...(plan.failures || []).map(jobGlance), ...(plan.extraRows || []), ...ended];
+    return <>
+      <GlanceRows scope="jobs-chain" label={plan.title} rows={face} testId="jobs-rows-chain" />
+      {plan.rows.length ? <details className={styles.group} data-testid="jobs-chain-all">
+        <summary>All {plan.summary.total} jobs <span>{plan.summary.done} done</span></summary>
+        <GlanceRows scope="jobs-chain-all" label={`${plan.title}: every job`} rows={plan.rows.map(jobGlance)} testId="jobs-rows-chain-all" />
+      </details> : null}
+    </>;
+  }
+  const rows = [...plan.rows.map(jobGlance), ...(plan.extraRows || []), ...ended];
   return rows.length ? <GlanceRows scope={`jobs-${plan.id}`} label={plan.title} rows={rows} testId={`jobs-rows-${plan.id}`} />
     : <p className="ui-state">{plan.empty}</p>;
 }

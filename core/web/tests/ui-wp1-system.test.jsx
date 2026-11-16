@@ -1,0 +1,50 @@
+// @vitest-environment node
+// UI refinement System rows (review of 16 Nov 2026). S1: 58 rows "After-close: <job> Succeeded" with internal job names
+// on the After-close card's face; S2: Needs a look listed a job that had succeeded. Fails on the old code: the face held
+// every job, names were "bar parity", "second opinion retrain", and a succeeded job with an old alert needed a look.
+import {describe, expect, it} from 'vitest';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {jobRows, jobsCardPlan} from '../components/system/jobs-model';
+import {jobRowsBody} from '../components/system/JobRows';
+import {DrawerProvider} from '../components/ui/Drawer';
+import {screenGuardHits} from '../lib/plain-words.js';
+
+const job = (id, status) => ({id: `scheduler-${id}`, name: `After-close: ${id.replace(/_/g, ' ')}`, status, last_run_at: '2026-11-16T12:30:00Z'});
+const HEALTH = {jobs: [], chain: {}, scheduler_jobs: []};
+
+function plan(jobs, alerts = []) {
+  const health = {...HEALTH, scheduler_cards: jobs, alerts};
+  // schedulerJobCards reads health; feed the rows directly through the overview path for a fixed shape
+  const rows = jobRows({health: {}, overview: {jobs}, next: {word: 'Today, after the close', short: 'Today'}})
+    .map(r => ({...r, kind: 'chain'}));
+  return {rows, plans: jobsCardPlan(rows, {health})};
+}
+
+describe('S1: the After-close card face is a count line and its failures', () => {
+  const jobs = [...['bar_parity', 'capture_recover', 'family_ladder', 'lane_challenger', 'second_opinion_retrain'].map(id => job(id, 'SUCCESS')),
+    job('pullback_prompt_eval', 'TIMEOUT')];
+
+  it('"5 of 6 done · 1 timed out"; the timed-out job on the face; every job in the fold-out with plain names', () => {
+    const {plans} = plan(jobs);
+    const chain = plans.find(p => p.id === 'chain');
+    expect(chain.summary.text).toBe('5 of 6 done · 1 timed out');
+    expect(chain.failures.map(r => r.name)).toEqual(['After-close: AI pullback read check']);
+    const html = renderToStaticMarkup(<DrawerProvider>{jobRowsBody(chain)}</DrawerProvider>);
+    const face = html.slice(0, html.indexOf('data-testid="jobs-chain-all"'));
+    expect(face).toContain('5 of 6 done · 1 timed out');
+    expect(face).not.toContain('Price bars check');
+    expect(html).toContain('All 6 jobs');
+    expect(html).toContain('After-close: Price bars check');
+    expect(html).toContain('After-close: AI second opinion retraining');
+    expect(html).not.toMatch(/bar parity|second opinion retrain\b/);
+  });
+});
+
+describe('S2: Needs a look lists only what needs action', () => {
+  it('a succeeded job is never a look, whatever an earlier alert said', () => {
+    const rows = jobRows({health: {}, overview: {jobs: [job('backtest_run', 'SUCCESS'), job('bar_parity', 'FAILED')]}, next: null});
+    expect(rows.find(r => r.key === 'scheduler-backtest_run').level).toBe('info');
+    expect(rows.find(r => r.key === 'scheduler-bar_parity').level).toBe('act');
+    expect(screenGuardHits(rows.map(r => `${r.name} ${r.state}`).join(' '))).toEqual([]);
+  });
+});
