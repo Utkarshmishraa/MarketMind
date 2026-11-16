@@ -33,7 +33,8 @@ export function AgeChip({age}: {age: {state: string; text: string; tone: string;
   return <span className="ui-age" data-state={age.state} data-tone={age.tone}>{text}</span>;
 }
 
-/** A state chip: word + tone, never colour alone. */
-export function Chip({tone = 'info', children}: {tone?: 'ok' | 'act' | 'crit' | 'dec' | 'info'; children: ReactNode}) {
-  return <span className="ui-chip" data-tone={tone}>{children}</span>;
+/** A state chip: word + tone, never colour alone. The ONE chip of every page (owner 16 Nov 2026: one look): its title
+ *  (the full words) and any data-* attribute (data-testid, data-account...) pass through. */
+export function Chip({tone = 'info', children, title, ...data}: {tone?: string; children?: ReactNode; title?: string} & {[attr: `data-${string}`]: string | number | boolean | undefined}) {
+  return <span className="ui-chip" data-tone={tone} {...data} title={title}>{children}</span>;
 }

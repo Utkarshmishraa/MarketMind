@@ -45,7 +45,7 @@ export function reviewCard(h, {account, at}) {
   const s = h.short || {};
   const href = reviewChartHref(h, at);
   return {id, title: `${h.symbol} · review`,
-    chip: <span className="ui-chip" data-tone={TONE[h.action] || 'info'} data-testid="review-action">{h.action_text}</span>,
+    chip: <Chip tone={TONE[h.action] || 'info'} data-testid="review-action">{h.action_text}</Chip>,
     body: <div data-testid="holding-review" data-symbol={h.symbol} data-action={h.action}>
       <FactRows rows={[
         {key: 'stop', label: 'Stop', value: s.stop || '—'},
@@ -56,7 +56,7 @@ export function reviewCard(h, {account, at}) {
         {key: 'sector', label: 'Sector', value: h.sector || 'Sector not known'},
       ]} label={`${h.symbol} review`} />
       <p className="ui-state"><Why h={h} />{href ? <> · <a href={href} data-testid="review-chart">Chart with levels</a></> : null}
-        {' '}<span className="ui-chip" data-tone="info">RESEARCH</span></p>
+        {' '}<Chip tone="info">RESEARCH</Chip></p>
     </div>};
 }
 
@@ -64,11 +64,11 @@ export function reviewCard(h, {account, at}) {
 export function afterExitCard(after) {
   const ideas = Array.isArray(after?.ideas) ? after.ideas : [];
   return {id: 'after-exit', title: 'After you exit',
-    chip: <span className="ui-chip" data-tone="info">RESEARCH</span>,
+    chip: <Chip tone="info">RESEARCH</Chip>,
     body: <div data-testid="after-exit">
       {ideas.length ? <ul className="ui-state">{ideas.map(i => <li key={i.symbol} data-testid="after-exit-idea">
         <b>{i.symbol}</b> · {i.setup} · entry {i.entry_low}–{i.entry_high} · stop {i.stop} · target {i.target} · {i.horizon_text}
-        {' '}<span className="ui-chip" data-tone="ok">{i.grade}</span>
+        {' '}<Chip tone="ok">{i.grade}</Chip>
         {(i.record || []).length ? <small style={{display: 'block', color: 'var(--muted)'}}>{i.record.join(' · ')}</small> : null}
       </li>)}</ul>
         : <EmptyState title="No researched idea with a measured edge" reason={after?.reason || 'Tonight’s watchlist has no stock buy setup graded Proven or Small edge.'} />}
@@ -107,7 +107,7 @@ function ReviewTable({rows, account, at}) {
   const columns = [
     {key: 'stock', header: REVIEW_COLUMNS[0], render: r => <button type="button" className={styles.link} aria-haspopup="dialog" data-testid="review-row"
       data-symbol={r.symbol} data-action={r.action || 'NONE'} onClick={() => open(r)}>{r.symbol}</button>},
-    {key: 'verdict', header: REVIEW_COLUMNS[1], render: r => <span className="ui-chip" data-tone={r.tone}>{r.verdict}</span>},
+    {key: 'verdict', header: REVIEW_COLUMNS[1], render: r => <Chip tone={r.tone}>{r.verdict}</Chip>},
     {key: 'stop', header: REVIEW_COLUMNS[2]}, {key: 'target', header: REVIEW_COLUMNS[3]}, {key: 'odds', header: REVIEW_COLUMNS[4]},
   ];
   return <div data-testid="review-table"><DataTable columns={columns} rows={rows} rowKey={r => r.key} label="Holding review" /></div>;

@@ -175,7 +175,7 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
 
 /* UI refinement X14: the phone's two header menus (Strip.jsx PhoneNav); hidden outside the phone */
 .phoneNav { display: none; }
-.phoneBtn { display: inline-flex; align-items: center; min-height: var(--touch-target); padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r-control);
+.phoneBtn { display: inline-flex; align-items: center; min-height: var(--touch-target); padding: 0 var(--sp5); border: 1px solid var(--line); border-radius: var(--r-control);
   background: var(--panel2); color: var(--text); font: inherit; font-size: var(--f14); font-weight: 600; cursor: pointer; white-space: nowrap; }
 /* UI refinement X14: the phone's index row: Nifty, Bank Nifty and VIX; the rest open with "+N" (MarketPanel.jsx) */
 .mktMore { display: none; }
@@ -276,11 +276,11 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
      screen): the swiping links give way to the two menus (Pages, this page's tabs), and the index row is one line of
      Nifty, Bank Nifty and VIX with "+N" for the rest */
   .navs { display: none; }
-  .phoneNav { grid-column: 1; grid-row: 1; display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
+  .phoneNav { grid-column: 1; grid-row: 1; display: flex; align-items: center; gap: var(--sp3); min-width: 0; overflow: hidden; }
   .mkt:not([data-expanded='true']) tr[data-phone='more'], .mkt:not([data-expanded='true']) tr[data-testid='gift-implied'],
   .mkt:not([data-expanded='true']) tr[data-testid='market-age'] { display: none; }
   .mkt:not([data-expanded='true']) .tickerTrack { white-space: nowrap; overflow: hidden; }
-  .mktMore { display: inline-flex; align-items: center; flex: none; min-height: var(--touch-target); padding: 0 8px; border: 0; background: none;
+  .mktMore { display: inline-flex; align-items: center; flex: none; min-height: var(--touch-target); padding: 0 var(--sp4); border: 0; background: none;
     color: var(--muted); font: inherit; font-size: var(--f12); cursor: pointer; }
   /* UI refinement X21: the floating Ask button never covers the last card: the page ends one button height lower */
   .content { padding-bottom: calc(var(--touch-target) + 16px); }

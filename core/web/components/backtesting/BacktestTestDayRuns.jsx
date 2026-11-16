@@ -57,7 +57,7 @@ function DayRow({row, summary, runDay = null}) {
   return <tr data-testid="test-day-row" data-state={row.state} data-level={STATE_LEVEL[row.state]}>
     <th scope="row" data-label={DAY_COLUMNS[0]}>{istDateWeekday(row.session) || row.session}</th>
     <td data-label={DAY_COLUMNS[1]} title={plainText(row.text)}>{word.charAt(0).toUpperCase() + word.slice(1)}</td>
-    <td data-label={DAY_COLUMNS[2]}>{c ? <span className="ui-chip" data-tone={COVERAGE_TONE[c.state]} data-testid="test-day-coverage" data-coverage={c.state} title={c.sentence}>{c.word}</span> : '—'}</td>
+    <td data-label={DAY_COLUMNS[2]}>{c ? <Chip tone={COVERAGE_TONE[c.state]} data-testid="test-day-coverage" data-coverage={c.state} title={c.sentence}>{c.word}</Chip> : '—'}</td>
     <td data-label={DAY_COLUMNS[3]}>{row.canShow ? <a className="ui-btn" href={`/ideas?testRun=${encodeURIComponent(row.id)}`}>Show in Ideas</a> : null}
       {runDay?.can(row.session) ? <button type="button" className="ui-btn" data-testid="test-day-run" data-session={row.session}
         disabled={runDay.busy} title={runDay.title || undefined} onClick={() => runDay.run(row.session)}>▶ Run</button> : null}</td>

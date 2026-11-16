@@ -5,7 +5,7 @@
 // the stress table, with labels on modelled, stale and market-closed inputs. Unknown is shown as unknown with its
 // reason. The owner may confirm a suggested grouping or dissolve a strategy: those change only how MarketMind groups
 // your legs. There is no order control here: nothing on this card places, modifies or cancels an order.
-import {DataTable} from '@/components/ui';
+import {DataTable, Chip} from '@/components/ui';
 import styles from './Strategies.module.css';
 import PayoffChart from './PayoffChart';
 import {RecoveryBody} from './RecoveryCard';   // owner 15 Nov 2026: chance to recover by expiry
@@ -94,7 +94,7 @@ export function StrategyBody({strategy, kind = 'confirmed', onConfirm = null, on
     {strategy?.source && strategy.source !== 'PERSONAL' ? <p className={styles.dim} data-testid="strategy-source">
       {strategy.source === 'IDEA' ? 'An idea' : 'Paper'}, not your trade</p> : null}
     {labels.length ? <div className={styles.labels} data-testid="strategy-labels">{labels.map(l =>
-      <span key={l.key} className="ui-chip" data-tone={l.tone} data-label={l.key}>{l.words}</span>)}</div> : null}
+      <Chip key={l.key} tone={l.tone} data-label={l.key}>{l.words}</Chip>)}</div> : null}
     <Legs legs={legs} />
     {math.state === 'unavailable' ? <p className={styles.dim} data-testid="strategy-unknown">Figures unknown: {math.reason}.</p> : null}
     {/* UI spec TS2 (16 Nov: every card's body scrolled, 974-1452 px in 538): the face is the legs and four numbers; the
@@ -166,7 +166,7 @@ export function aheadLines(workbench) {
 export function strategyCards(workbench, {onConfirm = null, onDissolve = null, busyId = null, errors = {}} = {}) {
   const card = (s, kind, id) => ({id, title: strategyTitle(s),
     urgency: kind === 'suggestion' ? 'watch' : 'info', asOf: workbench?.as_of || null, footer: INFO_FOOTER,
-    chip: KIND_CHIP[kind] ? <span className="ui-chip" data-tone={KIND_CHIP[kind][1]} data-testid="strategy-kind">{KIND_CHIP[kind][0]}</span> : null,
+    chip: KIND_CHIP[kind] ? <Chip tone={KIND_CHIP[kind][1]} data-testid="strategy-kind">{KIND_CHIP[kind][0]}</Chip> : null,
     body: <StrategyBody strategy={s} kind={kind} busy={busyId === id} error={errors[id] || ''}
       onConfirm={kind === 'suggestion' && onConfirm ? () => onConfirm(s, id) : null}
       onDissolve={kind === 'confirmed' && onDissolve ? () => onDissolve(s, id) : null} />});

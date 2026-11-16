@@ -6,7 +6,7 @@ import {
 } from '@/lib/market-display';
 import {istClock, istDate, istDateKey, istDateTime, timestampAge} from '@/lib/ist-format';
 import {safeHttpUrl} from '@/lib/safe-url';
-import {storySymbols} from '@/lib/story-match';
+import {storyMentions, storySymbols} from '@/lib/story-match';
 import type {NewsPageBody, NewsStory} from '@/hooks/useNews';
 import {markView, timesLine, type MarkView} from './intel';
 
@@ -38,6 +38,8 @@ export interface StoryView {
   key: string;
   /** T-3109: the server's id (a dedup key), which its briefing is read by; null when it gave none */
   id: string | null;
+  /** stocks the story only mentions (a list article): shown as "also mentioned in", never as their story */
+  mentions: string[];
   title: string;
   url: string | null;
   attribution: string;
@@ -112,6 +114,8 @@ export function mapStory(raw: NewsStory, now = Date.now()): StoryView {
     publishedTitle: timestampAge(item.publishedAt, now).title || 'Publication time, not time fetched. Older context is not a live update.',
     outlets: reportedOutletsText(item),
     symbols: storySymbols({tickers: item.tickers}).slice(0, 4),   // T-3583: the one story-symbol rule
+    // owner 16 Nov 2026: stocks only mentioned in a list article: "also mentioned in", never this story's subject
+    mentions: (storyMentions as (s: unknown) => string[])({tickers: item.tickers, mentions: (item as {mentions?: unknown[]}).mentions}).slice(0, 8),
 
     summary,
     headlineOnly: !summary,

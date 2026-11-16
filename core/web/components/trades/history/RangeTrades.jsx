@@ -19,6 +19,8 @@ import FactTiles from '@/components/ui/FactTiles';
 import {ClosedFile} from '../TradeFile';
 import {amount, tone, whenText} from '../trades-words';
 import styles from './History.module.css';
+import {Chip} from '@/components/ui';
+import DayInput from '@/components/ui/DayInput';
 
 export const RANGE_PATH = (from, to, account = DEFAULT_ACCOUNT) =>
   withAccount(`/api/trades/personal/closed?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, account);
@@ -50,7 +52,7 @@ const count = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 function Summary({s, named}) {
   return <p className={styles.rangeSum} data-testid="range-summary" data-account={s.account?.letter}>
-    {named ? <span className="ui-chip">{s.account?.label}</span> : null}
+    {named ? <Chip>{s.account?.label}</Chip> : null}
     <b data-tone={tone(s.net)}>{amount(s.net)}</b>
     <span>{count(s.trades ?? 0, 'trade')} · {s.won ?? 0} won · {s.lost ?? 0} lost{s.unknown ? ` · ${s.unknown} without a net yet` : ''}</span>
   </p>;
@@ -66,8 +68,8 @@ export default function RangeTrades({now = Date.now(), account = DEFAULT_ACCOUNT
   const sel = v?.rows.find(r => r.id === picked) || null;
   return <div data-testid="trades-range">
     <p className={styles.dim}>
-      <label>From <input type="date" aria-label="From" value={range.from} max={range.to} onChange={e => setRange(r => ({...r, from: e.target.value}))} /></label>{' '}
-      <label>To <input type="date" aria-label="To" value={range.to} min={range.from} onChange={e => setRange(r => ({...r, to: e.target.value}))} /></label>
+      <DayInput label="From" value={range.from} max={range.to} onChange={v => setRange(r => ({...r, from: v}))} />{' '}
+      <DayInput label="To" value={range.to} min={range.from} onChange={v => setRange(r => ({...r, to: v}))} />
     </p>
     {!valid ? <p className={styles.warn}>Pick a From day on or before the To day.</p>
       : q.error ? <ReadError what="your trades in this range" lastGood={lastGoodText(q.dataUpdatedAt)} onRetry={() => q.refetch()} />

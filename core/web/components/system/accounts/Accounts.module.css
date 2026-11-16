@@ -1,5 +1,5 @@
 /* System › Kite and accounts: the broker accounts card (accounts in a grid, the add form, one control height). */
-.stack { display: grid; gap: 12px; min-width: 0; font-size: var(--f14); line-height: 1.5; overflow-wrap: break-word; }
+.stack { display: grid; gap: var(--sp5); min-width: 0; font-size: var(--f14); line-height: 1.5; overflow-wrap: break-word; }
 .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .group { display: grid; gap: 8px; }
 .grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); }
@@ -9,22 +9,22 @@
   border: 1px solid var(--border); border-radius: 12px; background: var(--surface); min-width: 0; }
 .account[data-active='true'] { border-color: color-mix(in srgb, var(--buy-text) 60%, transparent);
   background: color-mix(in srgb, var(--buy-text) 7%, transparent); }
-.activeTag { position: absolute; top: -9px; right: 10px; padding: 1px 7px; border-radius: 999px; font-size: var(--f12); font-weight: 700;
+.activeTag { position: absolute; top: -9px; right: 10px; padding: 1px var(--sp4); border-radius: 999px; font-size: var(--f12); font-weight: 700;
   background: color-mix(in srgb, var(--buy-text) 20%, var(--surface)); color: var(--text); }
 .title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .name { font-size: var(--f14); font-weight: 600; color: var(--text); }
-.badge { padding: 2px 8px; border-radius: 999px; font-size: var(--f12); font-weight: 700; color: var(--buy-text);
+.badge { padding: var(--sp1) var(--sp4); border-radius: 999px; font-size: var(--f12); font-weight: 700; color: var(--buy-text);
   background: color-mix(in srgb, var(--buy-text) 12%, transparent); border: 1px solid color-mix(in srgb, var(--buy-text) 20%, transparent); }
 .row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
 .muted { font-size: var(--f12); color: var(--muted); }
 .mono { font-size: var(--f12); color: var(--muted); font-family: var(--font-mono); word-break: break-all; flex: 1; min-width: 0; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.result { font-size: var(--f12); padding: 5px 8px; border-radius: 6px; color: var(--buy-text);
+.result { font-size: var(--f12); padding: var(--sp3) var(--sp4); border-radius: 6px; color: var(--buy-text);
   background: color-mix(in srgb, var(--buy-text) 12%, transparent); }
 .result[data-error='true'] { color: var(--danger); background: color-mix(in srgb, var(--sell-text) 12%, transparent); }
 .danger { color: var(--sell-text); }
 .help { font-size: var(--f12); color: var(--muted); line-height: 1.6; }
-.help pre, .help code { padding: 1px 5px; border-radius: 4px; background: var(--surface-soft); font-size: var(--f12); overflow-x: auto; max-width: 100%; }
+.help pre, .help code { padding: 1px var(--sp3); border-radius: 4px; background: var(--surface-soft); font-size: var(--f12); overflow-x: auto; max-width: 100%; }
 
 .form { display: grid; gap: 10px; padding: 12px; border-radius: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
   border: 1px solid color-mix(in srgb, var(--buy-text) 30%, transparent); background: color-mix(in srgb, var(--buy-text) 6%, transparent); }

@@ -1,7 +1,7 @@
 // Owner 16 Nov 2026 ("No two UI pages should look completely different; layout and components must be reused so repeat
 // fix work is avoided"): the ONE design rules, as guards.
-//  1. Tokens only: outside components/ui no component defines its own colours (hex / rgb / hsl), px font sizes or grid
-//     column rules in CSS, inline style objects, its own <table> markup or its own chip / tag / pill / tile / dialog
+//  1. Tokens only: outside components/ui no component defines its own colours (hex / rgb / hsl), px font sizes, raw px
+//     spacing or grid column rules in CSS, inline style objects, its own <table> markup or its own chip / tag / pill / tile / dialog
 //     component. The shared pieces are components/ui (Card via CardGrid, Section, DataTable, Chip / StatusChip /
 //     ProvenanceChip, StatTile / FactTiles, KeyValueRows / FactRows / GlanceRows, Drawer, EmptyState, Loading,
 //     ErrorState / StateLine) on the tokens of core/config/ui (scripts/ui_tokens.py).
@@ -26,6 +26,8 @@ export const KINDS = Object.freeze({
   colour: {ext: /\.css$/, rx: /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/g},
   fontPx: {ext: /\.css$/, rx: /font-size:\s*[\d.]+px/g},
   gridRule: {ext: /\.css$/, rx: /grid-template-columns\s*:/g},
+  // owner 16 Nov 2026: spacing from the one scale (--sp1 .. --sp6, --gap, --pad), never a raw px padding, margin or gap
+  spacePx: {ext: /\.css$/, rx: /(?:padding|margin|gap)[a-z-]*\s*:[^;}]*?\b\d+px/g},
   inlineStyle: {ext: /\.(jsx|tsx)$/, rx: /style=\{\{/g},
   table: {ext: /\.(jsx|tsx)$/, rx: /<table\b/g},
   ownPiece: {ext: /\.(jsx|tsx)$/, rx: /^(?:export )?(?:function|const) (?:Chip|Tag|Badge|Pill|\w*Tiles?|\w*Dialog|\w*Modal)\b/gm},

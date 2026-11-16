@@ -313,9 +313,9 @@
 .optionsPage :global(.ui-card-body) > .ladder { min-height: 100%; padding: 0; gap: 3px; }
 /* T-3403: every card's "what this means for you" line under its title, the jargon notes, and the What to check now lines */
 .cardMeaning { margin: 0 0 6px; font-size: var(--f12); line-height: 16px; color: var(--mu); overflow-wrap: break-word; }
-.termNotes { margin: 6px 0 0; font-size: var(--f12); line-height: 16px; color: var(--mu); }
+.termNotes { margin: var(--sp3) 0 0; font-size: var(--f12); line-height: 16px; color: var(--mu); }
 .termNotes > summary { cursor: pointer; }
-.termNotes ul { margin: 2px 0 0; padding: 0; list-style: none; display: grid; gap: 2px; }
+.termNotes ul { margin: var(--sp1) 0 0; padding: 0; list-style: none; display: grid; gap: var(--sp1); }
 .termNotes li { overflow-wrap: break-word; }
 /* T-3637: a lead line, a few short bullets, the full sentences behind 'more' */
 .checkLead { margin: 0 0 4px; line-height: 20px; font-weight: 600; overflow-wrap: break-word; }

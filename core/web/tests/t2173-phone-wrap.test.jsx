@@ -58,11 +58,12 @@ describe('T-2173 phone: KPI tiles wrap, no sideways scroll', () => {
     expect(read('components/dashboard/Dashboard.jsx')).not.toContain('Swipe for more');
   });
 
-  it('the KPI strip counts a sideways phone (800 x 384) as a phone: every KPI is shown, none folded away', () => {
+  it('the KPI strip counts a sideways phone (800 x 384) as a phone: bp.phone.kpiTiles tiles, the rest behind the last tile (TO13 / H12)', () => {
     // the strip asks the one phone query (tests/t2163-layout-followups: it says what breakpointFor says)
     const sideways = breakpointFor(800, LAYOUT, 384) === 'phone';
     expect(sideways).toBe(true);
-    expect(kpisShown(sideways, 3, 6)).toBe(6);
+    expect(kpisShown(sideways, 3, 6)).toBe(LAYOUT.bp.phone.kpiTiles);
+    expect(kpisShown(sideways, 3, 3)).toBe(3);
     expect(kpisShown(false, 3, 6)).toBe(3);                  // a desktop row shows what its columns hold
     expect(kpisShown(false, Number.NaN, 6)).toBe(6);         // columns not known yet: nothing folded
   });

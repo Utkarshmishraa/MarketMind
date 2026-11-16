@@ -9,6 +9,7 @@ import {istDateWeekday} from '@/lib/ist-format';
 import {fixed} from '@/lib/ui-core/money.js';
 import {ruleGroups, resultsSummary} from './research-groups';
 import own from './BacktestScreens.module.css';
+import {Chip} from '@/components/ui';
 
 export const RULE_COLUMNS = Object.freeze(['Rule', 'Stocks', 'Index']);
 export const FAMILIES_RULES_HELP = 'Every research rule the nightly run grades after costs, grouped by kind: one row per rule with its stocks and index lines, '
@@ -16,8 +17,8 @@ export const FAMILIES_RULES_HELP = 'Every research rule the nightly run grades a
 
 function Cell({cell, label}) {
   if (!cell) return <td data-label={label}>—</td>;
-  return <td data-label={label}><span className="ui-chip" data-tone={cell.badge.tone} data-testid="rule-cell" data-grade={cell.grade || 'NONE'}
-    title={cell.title}>{cell.badge.word}</span></td>;
+  return <td data-label={label}><Chip tone={cell.badge.tone} data-testid="rule-cell" data-grade={cell.grade || 'NONE'}
+    title={cell.title}>{cell.badge.word}</Chip></td>;
 }
 
 const cellsOf = cells => (cells.one && !cells.stocks && !cells.index ? {stocks: cells.one, index: null, one: true} : {stocks: cells.stocks, index: cells.index});
@@ -26,12 +27,12 @@ function RuleRows({rule}) {
   const c = cellsOf(rule.cells);
   return <>
     <tr data-testid="research-rule" data-key={rule.key}>
-      <th scope="row" data-label={RULE_COLUMNS[0]} title={rule.title}>{rule.name}{rule.alone ? <> <span className="ui-chip" data-tone="mute">fast variant</span></> : null}</th>
+      <th scope="row" data-label={RULE_COLUMNS[0]} title={rule.title}>{rule.name}{rule.alone ? <> <Chip tone="mute">fast variant</Chip></> : null}</th>
       {c.one ? <Cell cell={c.stocks} label="Grade" /> : <><Cell cell={c.stocks} label={RULE_COLUMNS[1]} /><Cell cell={c.index} label={RULE_COLUMNS[2]} /></>}
       {c.one ? <td data-label={RULE_COLUMNS[2]} /> : null}
     </tr>
     {rule.fast.map(f => { const fc = cellsOf(f.cells); return <tr key={f.key} data-testid="research-rule-fast" data-key={f.key}>
-      <th scope="row" data-label={RULE_COLUMNS[0]} title={f.title} className={own.dim}>↳ <span className="ui-chip" data-tone="mute">fast variant</span> {f.name}</th>
+      <th scope="row" data-label={RULE_COLUMNS[0]} title={f.title} className={own.dim}>↳ <Chip tone="mute">fast variant</Chip> {f.name}</th>
       <Cell cell={fc.stocks} label={RULE_COLUMNS[1]} /><Cell cell={fc.index} label={RULE_COLUMNS[2]} />
     </tr>; })}
   </>;
@@ -62,7 +63,7 @@ export function ruleFamiliesCard(q) {
   const waiting = groups.reduce((n, g) => n + g.waiting, 0);
   const why = rows.find(r => r.kind === 'rule' && r.reason)?.reason;
   return {...base, urgency: edges ? 'watch' : 'info', count: groups.reduce((n, g) => n + g.total, 0),
-    chip: <span className="ui-chip" data-tone={edges ? 'ok' : 'info'} data-testid="research-families-chip">{`${edges} with an edge · ${waiting} waiting`}</span>,
+    chip: <Chip tone={edges ? 'ok' : 'info'} data-testid="research-families-chip">{`${edges} with an edge · ${waiting} waiting`}</Chip>,
     body: groups.length ? <div data-testid="research-families">{groups.map(g => <RuleGroup key={g.id} group={g} />)}
       {why ? <p className={own.line} data-testid="research-families-why">{why}</p> : null}</div>
       : <p className="ui-state">No research rule found yet.</p>,

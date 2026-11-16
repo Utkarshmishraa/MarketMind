@@ -70,4 +70,5 @@ export {default as Popover, useDismiss, placePanel, holdsTypedText} from './Popo
 export {default as ProvenanceChip} from './ProvenanceChip';
 export {default as BeingBuilt, BEING_BUILT} from './BeingBuilt';
 export {default as ChoiceChips} from './ChoiceChips';
+export {default as DayInput, dayInWords} from './DayInput';
 export type {Choice} from './ChoiceChips';

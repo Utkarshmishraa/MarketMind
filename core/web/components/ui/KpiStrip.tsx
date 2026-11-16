@@ -204,9 +204,12 @@ export default function KpiStrip({kpis, label = 'Key figures'}: {kpis: Kpi[]; la
 const FEWEST_KPI_COLS = Math.min(...Object.values(LAYOUT.bp as Record<string, {kpis?: number}>).map((b) => b.kpis ?? Infinity));
 export const kpiFillStyle = (n: number) => (n > 0 && n <= FEWEST_KPI_COLS ? {'--kpi-cols': String(n)} as React.CSSProperties : undefined);
 
-/** How many KPI tiles are shown: on the phone (portrait or held sideways: the one phone query) every tile, wrapped;
- *  otherwise the strip's grid columns at this width, the rest folded behind the last tile. */
-export const kpisShown = (phone: boolean, cols: number, n: number) => (!phone && Number.isFinite(cols) && cols > 0 ? Math.min(cols, n) : n);
+/** How many KPI tiles are shown: on the phone (portrait or held sideways: the one phone query) layout.json
+ *  bp.phone.kpiTiles (UI refinement TO13 / H12: the rest fold behind the last tile, "+N", so the page starts on the first
+ *  screen); otherwise the strip's grid columns at this width, the rest folded behind the last tile. */
+const PHONE_KPIS = Number((LAYOUT.bp.phone as {kpiTiles?: number}).kpiTiles) || Infinity;
+export const kpisShown = (phone: boolean, cols: number, n: number) => (phone ? Math.min(PHONE_KPIS, n)
+  : Number.isFinite(cols) && cols > 0 ? Math.min(cols, n) : n);
 
 function useVisibleCount(ref: RefObject<HTMLDivElement | null>, n: number) {
   const [count, setCount] = useState(n);

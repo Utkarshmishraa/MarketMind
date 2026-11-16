@@ -23,6 +23,7 @@ import {usePageHelpLines} from './use-page-help';
 import {offMarketMode} from '@/lib/ui-core/session-mode.js';
 import {EmptySessionContext} from './EmptyState';
 import ProvenanceChip from './ProvenanceChip';
+import {provenanceChip} from '@/lib/ui-core/provenance.js';
 
 const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
@@ -70,9 +71,13 @@ export interface GridCard {
 }
 
 /** T-2642 Part 8: the card's one plain provenance line, in its drawer; the card face shows the short chip in its head
- *  (UI refinement X16: ProvenanceChip). */
-export const ProvenanceLine = ({label}: {label?: string | null}) => (label
-  ? <p className="ui-provenance" data-provenance={label}>{label}</p> : null);
+ *  (UI refinement X16: ProvenanceChip). RR6: the line says the chip's word ("Modelled"), never the all-caps label,
+ *  which is its tooltip. */
+export const ProvenanceLine = ({label}: {label?: string | null}) => {
+  if (!label) return null;
+  const chip = (provenanceChip as (raw: string, ctx: string) => {word: string; title: string})(label, 'backtest');
+  return <p className="ui-provenance" data-provenance={label} title={chip.title}>{chip.word}</p>;
+};
 
 const widthStore = {
   subscribe(listener: () => void) { window.addEventListener('resize', listener); return () => window.removeEventListener('resize', listener); },

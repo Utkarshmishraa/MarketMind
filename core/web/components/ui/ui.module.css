@@ -170,9 +170,9 @@
 .table [data-align='end'] { text-align: end; }
 .table [data-align='center'] { text-align: center; }
 /* UI refinement X4: the folded columns of a row open under it (DataTable face) */
-.table .moreCol { width: 28px; padding-inline: 2px; }
+.table .moreCol { width: 28px; padding-inline: var(--sp1); }
 .moreBtn { min-width: 22px; min-height: 22px; border: 1px solid var(--border); border-radius: 4px; background: none; color: var(--muted); cursor: pointer; font: inherit; }
-.morePairs { margin: 0; display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: 2px 12px; font-size: var(--f12); }
+.morePairs { margin: 0; display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: var(--sp1) var(--sp5); font-size: var(--f12); }
 .morePairs > div { display: contents; }
 .morePairs dt { color: var(--muted); }
 .morePairs dd { margin: 0; min-width: 0; overflow-wrap: break-word; }
@@ -181,8 +181,8 @@
   .tableWrap[data-stack='phone'] { overflow-x: visible; }
   .tableWrap[data-stack='phone'] thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .tableWrap[data-stack='phone'] .table, .tableWrap[data-stack='phone'] tbody, .tableWrap[data-stack='phone'] tr { display: block; width: 100%; }
-  .tableWrap[data-stack='phone'] tr { border-bottom: 1px solid var(--border); padding: 4px 0; }
-  .tableWrap[data-stack='phone'] td { display: grid; grid-template-columns: minmax(0, 40%) minmax(0, 1fr); gap: 8px; border: 0; padding: 2px 4px; text-align: start; overflow-wrap: break-word; }
+  .tableWrap[data-stack='phone'] tr { border-bottom: 1px solid var(--border); padding: var(--sp2) 0; }
+  .tableWrap[data-stack='phone'] td { display: grid; grid-template-columns: minmax(0, 40%) minmax(0, 1fr); gap: var(--sp4); border: 0; padding: var(--sp1) var(--sp2); text-align: start; overflow-wrap: break-word; }
   .tableWrap[data-stack='phone'] td::before { content: attr(data-label); color: var(--muted); font-size: var(--f12); }
   .tableWrap[data-stack='phone'] td[data-label='']::before { content: none; }
   .tableWrap[data-stack='phone'] td[data-label=''] { display: block; }

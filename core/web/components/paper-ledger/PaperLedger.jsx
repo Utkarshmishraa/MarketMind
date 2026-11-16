@@ -40,7 +40,7 @@ function FamilyCells({row, kind}) {
   return <div data-testid="paper-family-detail">
     <p className={own.line}><Chip tone="dec">{simulationLabel(kind)}</Chip> {row.n} trades scored · {row.judgedText}{row.min !== null ? ` (minimum ${row.min} each)` : ''}</p>
     {row.cells.map(c => <section key={c.key} data-testid={c.testId} data-judged={c.judged ? 'yes' : 'no'} className={own.body}>
-      <h3 className={own.sub}>{c.split} <span className="ui-chip" data-tone={c.gate === 'HOLD' ? 'act' : 'info'} title={c.gateWhy}>{c.gateText}</span> <span className={own.dim}>Rules {c.rule}</span></h3>
+      <h3 className={own.sub}>{c.split} <Chip tone={c.gate === 'HOLD' ? 'act' : 'info'} title={c.gateWhy}>{c.gateText}</Chip> <span className={own.dim}>Rules {c.rule}</span></h3>
       <p className={own.line}>{c.sample} · {c.result}{c.r ? <> · after costs <span className={own.fig} data-tone={c.tone}>{c.r}</span></> : null}</p>
       <HitBar interval={c.interval} breakEven={c.breakEven} />
       {c.interval ? <p className={own.line}>{c.interval.label}{c.breakEven ? ` · break-even ${c.breakEven}` : ''}{c.noSkill ? ` · no-skill ${c.noSkill}` : ''}</p> : null}

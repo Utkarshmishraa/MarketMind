@@ -313,6 +313,8 @@
   /* Page modules can set their own rows; the shared rule wins so every KPI has room for wrapped copy. */
   .ui-page .ui-kpis .ui-kpi { height: auto; min-height: calc(var(--kpi-h) + 48px); grid-template-rows: auto auto; }
   .ui-page .ui-kpis .ui-kpi-l2 { height: auto; overflow: visible; }
+  /* UI refinement TO13 / H12: tiles past bp.phone.kpis are folded into the last tile's drawer ("+N"), not drawn */
+  .ui-kpis > .ui-kpi[data-kpi-hidden] { display: none; }
   /* UI refinement L6: an odd last tile takes the whole row, never a lone half-width tile */
   .ui-kpis > .ui-kpi:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
@@ -346,3 +348,6 @@
 .ui-choices { display: flex; flex-wrap: wrap; gap: var(--gap); min-width: 0; }
 .ui-choices > button { max-width: 100%; overflow-wrap: break-word; }
 .ui-choice-note { color: var(--muted); font-size: var(--f12); }
+/* UI refinement RT8: the one day picker (components/ui/DayInput): the field and the day in the app's words beside it */
+.ui-day-input { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp2); }
+.ui-day-words { color: var(--muted); font-size: var(--f12); }

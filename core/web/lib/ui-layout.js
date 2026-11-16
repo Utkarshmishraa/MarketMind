@@ -177,7 +177,8 @@ export const LAYOUT = deepFreeze({
       "kpiWidth": 150,
       "cols": 1,
       "gap": 6,
-      "pad": 6
+      "pad": 6,
+      "kpiTiles": 4
     }
   },
   "viewports": {
