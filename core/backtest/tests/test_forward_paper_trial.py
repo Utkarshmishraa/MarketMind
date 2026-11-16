@@ -74,3 +74,23 @@ def test_nightly_records_once_and_skips_before_start(tmp_path):
 
 def test_t1922_nightly_without_a_data_root_is_a_config_error(tmp_path, capsys):
     assert fpt.main(["nightly", "--session", "2026-10-26", "--data-dir", str(tmp_path / "missing")]) == 2
+
+
+def test_custom_trial_records_each_frozen_cell_forward_only(tmp_path, monkeypatch):
+    """CUSTOM v1 (owner 16 Nov 2026 night): a "custom" trial dispatches to the CUSTOM recorder, one ledger row per frozen
+    cell (an empty cell still counts its session), forward sessions only. Old behaviour: every trial went to the matrix
+    recorder, so a CUSTOM cell could never be recorded."""
+    spec = {"start": "2026-11-17", "kind": "custom", "cells": {"NIFTY|CE": {}, "BANKNIFTY|PE": {}},
+            "variants": ["NIFTY|CE", "BANKNIFTY|PE"]}
+    monkeypatch.setattr(fpt, "TRIALS", {"CUSTOM-V1": spec})
+
+    def matrix(*_a):
+        raise AssertionError("a custom trial never goes to the matrix recorder")
+
+    def custom(root, session, sp):
+        return {"NIFTY|CE": [120.0], "BANKNIFTY|PE": []}
+    assert fpt.nightly("2026-11-16", tmp_path, matrix, custom) == {"CUSTOM-V1": "not started"}
+    assert fpt.nightly("2026-11-17", tmp_path, matrix, custom) == {"CUSTOM-V1": 2}
+    rep = fpt.report(tmp_path / "forward_trials" / "ledger.jsonl")["trials"]["CUSTOM-V1"]["layers"]["MODELLED"]
+    assert rep["NIFTY|CE"]["trades"] == 1 and rep["NIFTY|CE"]["net_per_trade"] == 120.0
+    assert rep["BANKNIFTY|PE"]["sessions"] == 1 and rep["BANKNIFTY|PE"]["trades"] == 0
