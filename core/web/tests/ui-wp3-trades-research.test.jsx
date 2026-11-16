@@ -22,11 +22,26 @@ import {LAYOUT} from '../lib/ui-layout.js';
 import {winningNow} from '../components/backtesting/winning-now.js';
 import {screenTokens} from '../lib/ui-core/plain-words.js';
 import {buildHoldingsView} from '../components/portfolio/holdings-view.js';
+import {checkRows} from '../components/trades/history/history-cards.jsx';
+import {spanWords} from '../components/trades/history/history-model.js';
 import {HOLDING_COLUMNS, HoldingsTable} from '../components/portfolio/holdings-cards.jsx';
 import {reviewHeadLine} from '../components/portfolio/holding-review.jsx';
 import {KiteHoldingsTable} from '../components/portfolio/PortfolioPage.jsx';
 
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#x27;/g, "'").replace(/\s+/g, ' ').trim();
+
+describe('TH2 / TH4: Trades › History', () => {
+  it('the three near-empty check cards are one Checks card, a row per check with its count', () => {
+    expect(checkRows({adherence: [{}, {}], r_buckets: {n: 1}, booked_calendar: {days: []}}).map(r => `${r.label} · ${r.count}`))
+      .toEqual(['Rule adherence · 2 rules', 'Trade R buckets · 1 trade', 'Trading calendar · no booked day yet']);
+  });
+  it('the period span reads in words', () => {
+    expect(spanWords('2026-11-01', '2026-11-16')).toBe('1–16 Nov');
+    expect(spanWords('2026-10-28', '2026-11-03')).toBe('28 Oct – 3 Nov');
+    expect(spanWords('2026-11-16', '2026-11-16')).toBe('16 Nov');
+    expect(spanWords(null, null)).toBe('—');
+  });
+});
 
 describe('HO2 / HO3 / HO4 / HO7: Trades › Holdings', () => {
   const ROWS = [{symbol: 'AAA', quantity: 10, avgPrice: 100, ltp: 80, pnl: -200, dayChangePct: -2, exchange: 'NSE'},

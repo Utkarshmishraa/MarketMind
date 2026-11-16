@@ -43,12 +43,12 @@ const VIEW = {rev: 'e1', builtAt: '2026-11-06T11:00:00+05:30', parts: {open: {st
 describe('Trades history (owner 9 Nov: restored)', () => {
   it('the page has Performance with its period and every restored card', () => {
     expect(historyCards({history: history(), schedule: SCHEDULE, now: NOW}).map(c => c.id)).toEqual(
-      ['performance', 'gave-back', 'fix', 'adherence', 'r-buckets', 'calendar', 'day-review', 'charges', 'range']);   // owner 10 Nov: the old view's order; T-3397: + the charges check
+      ['performance', 'gave-back', 'fix', 'checks', 'day-review', 'charges', 'range']);   // UI spec TH2: one Checks card   // owner 10 Nov: the old view's order; T-3397: + the charges check
     const html = renderWithQuery(<TradesView tab="history" view={VIEW} loading={false} error="" now={NOW} selectedId={null} onSelect={() => {}}
       onSync={() => {}} syncing={false} syncMsg="" canTrack history={history()} schedule={SCHEDULE} />);
     for (const id of ['period-buttons', 'performance', 'calendar', 'bucket-table', 'adherence', 'what-to-fix', 'gave-back-record',
       ]) expect(html).toContain(`data-testid="${id}"`);
-    expect(text(html)).toContain('3 closed · 2 sessions · 2026-11-01 to 2026-11-06');
+    expect(text(html)).toContain('3 closed · 2 sessions · 1–6 Nov');   // UI spec TH4: the span in words, never ISO
   });
 
   it('the period buttons are today / week / month / all and ask the analytics read for that period', () => {
