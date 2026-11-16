@@ -1,0 +1,54 @@
+# Experimental ideas on Ideas (owner 16 Nov 2026, "make it work now"): hedges for the owner's holdings and single-leg
+# option SELL ideas. Code: core/ideas/experimental_ideas.py (labels, cadence, store, paper track, the worker),
+# core/ideas/hedge_ideas.py and core/ideas/option_sells.py (the two producers, pure). MarketMind never places, modifies or
+# cancels an order. Both are NEW families: maturity EXPERIMENTAL, not certified, paper-tracked from their real quotes,
+# NEVER takeable until certified AND approved by the owner (both switches below; neither is set by code).
+# Every number below is a house choice: UNCALIBRATED, no exchange source sets it. Lot sizes, expiries and strikes come
+# from the Kite instrument master; margins from Kite's basket margin calculation; settlement and delivery facts from
+# config/derivatives_settlement.yaml (primary sources on the registry rows rules.fo_*); the F&O ban list from the ban
+# store (data.events_fo_ban).
+schema_version: 1
+common:
+  maturity: EXPERIMENTAL        # EXPERIMENTAL | APPROVED: the owner's approval word; only APPROVED + certified is takeable
+  certified: false              # set only from a passing certification report; false = Not certified
+  check_seconds: 60             # how often the worker looks for a due run (plumbing)
+  paper: true                   # paper-track every produced idea from its real quotes to its exit
+hedges:
+  enabled: true
+  family: HOLDING_HEDGE
+  # runs (shared.session anchors on the F&O segment): after the open, midday, before the close, after the close
+  runs_at: ["FO.open+15m", "FO.open+195m", "FO.close-30m", "FO.close+20m"]
+  min_days_to_expiry: 10        # the nearest MONTHLY expiry at least this many calendar days away
+  put_below_pct: 5.0            # protective put: the listed strike nearest this far below the price
+  call_above_pct: [5.0, 8.0]    # covered call: the listed strike nearest the middle of this band above the price
+  index:
+    enabled: true
+    underlying: NIFTY
+    beta_sessions: 250          # daily log-return beta to the index over this many shared sessions (stored day bars)
+    max_unknown_share: 0.25     # more than this share of the holdings' value without a beta: no index hedge (said)
+    put_below_pct: 5.0          # the bought index put this far below the index
+    spread_width_pct: 5.0       # the put spread: the sold put this much further below the bought one
+sells:
+  enabled: true
+  index: true                   # index roots from config/ideas.yaml option_lane.index_roots (the one index list)
+  stocks: true                  # F&O stocks on today's evening watch list, liquid chains only
+  family_index: INDEX_OPTION_SELL
+  family_stock: STOCK_OPTION_SELL
+  first_run: "FO.open+30m"
+  last_run: "FO.close-60m"
+  every_minutes: 30
+  max_stocks: 15
+  min_days_to_expiry: 3         # the nearest listed expiry at least this many calendar days away
+  delta_band: [0.15, 0.30]      # |delta| of the sold strike (modelled at its own implied volatility); the middle is preferred
+  min_iv_premium: 0.20          # implied volatility over the hold at least this share above the forecast realised one
+  history_sessions: 500         # stored day bars read for the realised-volatility forecast
+  forecast_min_obs: 60          # HAR-RV fit rows needed before HAR is used (else EWMA)
+  ewma_lambda: 0.94             # RiskMetrics daily decay (J.P. Morgan RiskMetrics Technical Document 1996)
+  skip_event_in_hold: true      # no sell with a scheduled event (results, policy) before the time exit
+  spread_wing_strikes: 4        # the defined-risk equivalent: buy the option this many listed strikes further out
+  exits:
+    profit_target_share: 0.5    # buy back when half of the credit is earned
+    stop_multiple: 2.0          # buy back when the option costs this multiple of the credit
+    exit_sessions_before_expiry: 1   # time exit: this many sessions before the expiry session
+    expiry_last_hour_minutes: 60     # never held into the expiry session's last minutes (unless allowed below)
+    hold_into_expiry_last_hour: false

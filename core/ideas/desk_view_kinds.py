@@ -313,10 +313,16 @@ def _names(roots) -> str:
     return ", ".join(INDEX_LABELS.get(str(r), str(r)) for r in roots)
 
 
-def catalogue(params: dict | None = None, strategy_cfg: dict | None = None) -> list[dict]:
+EXPERIMENTAL_LINE = "Experimental and not certified: paper-tracked, never takeable until approved."
+
+
+def catalogue(params: dict | None = None, strategy_cfg: dict | None = None,
+              experimental_cfg: dict | None = None) -> list[dict]:
     """The page's kind switcher: [{id, title, covers: [roots], watches: words, sides: [{id, label, produced, line}]}],
     from config (option_lane.index_roots, option_lane.shock, universe.index, equity.allow_sell, strategy_ideas.yaml
-    proposer). A side MarketMind does not produce has ``produced`` False and the plain line ``NOT_YET``."""
+    proposer, experimental_ideas.yaml hedges / sells). A side MarketMind does not produce has ``produced`` False and the
+    plain line ``NOT_YET``; an experimental producer's side (owner 16 Nov 2026: hedges for holdings, option sells) is
+    produced with ``EXPERIMENTAL_LINE``."""
     if params is None:
         try:
             from shared.contracts.ideas_params import load_params
@@ -332,6 +338,12 @@ def catalogue(params: dict | None = None, strategy_cfg: dict | None = None) -> l
     strat_roots = [str(r) for r in proposer.get("underlyings") or []] if proposer.get("enabled", True) else []
     yes = lambda i, label: {"id": i, "label": label, "produced": True, "line": None}  # noqa: E731
     no = lambda i, label: {"id": i, "label": label, "produced": False, "line": NOT_YET}  # noqa: E731
+    exp = experimental_cfg if experimental_cfg is not None else _config("experimental_ideas.yaml")
+    hedges, sells = exp.get("hedges") or {}, exp.get("sells") or {}
+    trial = lambda on, i, label: ({"id": i, "label": label, "produced": True, "line": EXPERIMENTAL_LINE}  # noqa: E731
+                                  if on else no(i, label))
+    sell_index = bool(sells.get("enabled") and sells.get("index"))
+    sell_stock_options = bool(sells.get("enabled") and sells.get("stocks"))
     stock_sources = ["the evening list", "today's watch list"]
     if shock.get("enabled"):
         stock_sources.append("the breakout and breakdown scan (experimental)")
@@ -341,10 +353,10 @@ def catalogue(params: dict | None = None, strategy_cfg: dict | None = None) -> l
         {"id": INDEX_OPTIONS, "title": "Index options", "covers": roots,
          "watches": (f"Watches {_names(roots)}: a candle close past the last session's high or low, the market "
                      "scenarios and your own setups." if roots else "No index is watched for option alerts."),
-         "sides": [yes(CALL, "Buy calls"), yes(PUT, "Buy puts"), no(SELL, "Sell options")]},
+         "sides": [yes(CALL, "Buy calls"), yes(PUT, "Buy puts"), trial(sell_index, SELL, "Sell options")]},
         {"id": STOCK_OPTIONS, "title": "Stock options", "covers": [],
          "watches": f"Watches F&O stocks from {', '.join(stock_sources[:-1])} and {stock_sources[-1]}.",
-         "sides": [yes(CALL, "Buy calls"), yes(PUT, "Buy puts"), no(SELL, "Sell options")]},
+         "sides": [yes(CALL, "Buy calls"), yes(PUT, "Buy puts"), trial(sell_stock_options, SELL, "Sell options")]},
         {"id": STOCKS, "title": "Stocks", "covers": [],
          "watches": f"Watches {universe} stocks for breakouts and pullbacks; each idea says how long to hold.",
          "sides": [yes(BUY, "Buy")] + ([yes(SELL, "Sell")] if sell_stocks else [
@@ -354,5 +366,5 @@ def catalogue(params: dict | None = None, strategy_cfg: dict | None = None) -> l
          "watches": (f"Multi-leg setups on {_names(strat_roots)}: spreads, straddles and iron condors. Not certified "
                      "and never takeable yet." if strat_roots else "No underlying is set for multi-leg setups."),
          "sides": [yes(DEBIT, "Debit spreads and straddles"), yes(CREDIT, "Credit spreads and condors"),
-                   no(HEDGE, "Hedges for your holdings")]},
+                   trial(bool(hedges.get("enabled")), HEDGE, "Hedges for your holdings")]},
     ]

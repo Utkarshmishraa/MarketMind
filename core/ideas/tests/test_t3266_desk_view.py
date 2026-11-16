@@ -114,7 +114,8 @@ def test_no_ticket_number_or_internal_code_on_any_served_string():
 
 def test_a_part_that_cannot_be_built_says_why_never_empty():
     body = desk_view.build(monitor_result(active=None, active_reason="Tracker did not answer"))
-    assert set(body["parts"]) == {"ideas", "alerts", "watch"}   # the Desk reads no positions: the Tracker is Trades' part
+    # the Desk reads no positions: the Tracker is Trades' part; owner 16 Nov 2026: the experimental ideas are a part
+    assert set(body["parts"]) == {"ideas", "alerts", "watch", "experimental"}
     assert body["parts"]["ideas"] == {"state": "ok"} and body["rows"]
     body = desk_view.build(monitor_result(queue=None))
     assert body["parts"]["ideas"]["state"] == "error" and "no idea queue" in body["parts"]["ideas"]["reason"]
