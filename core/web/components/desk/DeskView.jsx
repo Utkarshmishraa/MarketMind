@@ -142,6 +142,7 @@ export function ExperimentalLead({card}) {
 
 // the "Take this?" summary already draws these facts (./take-summary.js)
 const TAKE_FACTS = new Set(['Entry', 'Stop', 'R:R']);
+const TAKE_SAYS = new Set(['Entry', 'Stop', 'T1', 'risk', 'why']);
 const URGENCY = Object.freeze({act: 'act', watch: 'watch', info: 'info'});
 
 /** Owner 16 Nov 2026 (the UI review: ~80% of the main column was empty beside the list): the selected row as cards in
@@ -152,7 +153,8 @@ export function caseCards(row, {take = null, actions = null, now = null} = {}) {
   const view = caseView(row, {take: Boolean(take)});
   const urgency = URGENCY[row.band] || 'info';
   // owner 16 Nov 2026: an act-now card (and every Strategy idea) leads with the decision facts; details never repeat them
-  const glance = decisionFacts(row, now);
+  // with a live idea's "Take this?" (entry, stop, T1, risk, why) right under it, the glance says only the rest
+  const glance = decisionFacts(row, now).filter(f => !(take && TAKE_SAYS.has(f.key)));
   const shown = new Set(glance.map(f => f.key));
   // owner 16 Nov 2026: a hedge, an option sell and a holding review have their own card (kinds.js experimentalCard)
   const exp = experimentalCard(row);

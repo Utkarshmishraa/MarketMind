@@ -57,6 +57,12 @@ export function serviceRow(svc, {memory = null, panel = null, restarts = null} =
     memoryWatch: memory?.level === 'watch', error: plainCode(error), panel};
 }
 
+const GLANCE_WORDS = 6;
+export const glanceWords = text => {
+  const w = String(text || '').split(/\s+/).filter(Boolean);
+  return w.length > GLANCE_WORDS ? `${w.slice(0, GLANCE_WORDS).join(' ')}…` : w.join(' ');
+};
+
 /** The row's drawer: the service's full detail and, when one is offered, its Restart… (the existing confirmed flow). */
 function ServiceRowDrawer({row, svc}) {
   return <div data-testid={`system-card-${row.name}`} data-health={svc.health} data-degrading={svc.degrading ? 'true' : 'false'}>
@@ -80,7 +86,8 @@ function ServicesTable({rows, byId}) {
     {key: 'state', header: 'State', render: r => <Chip tone={r.tone}>{r.state}</Chip>, sortValue: r => r.tone},
     {key: 'since', header: 'Since', render: r => r.since},
     {key: 'memory', header: 'Memory', render: r => (r.memoryWatch ? <Chip tone="act">{r.memory}</Chip> : r.memory)},
-    {key: 'error', header: 'Last error', render: r => r.error},
+    // a glance on the face (at most six words); the whole sentence is the cell's tooltip and the row's drawer
+    {key: 'error', header: 'Last error', render: r => <span title={r.error}>{glanceWords(r.error)}</span>},
   ];
   return <div data-testid="services-table"><DataTable label="Services" columns={columns} rows={rows} rowKey={r => r.id} /></div>;
 }

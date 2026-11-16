@@ -59,6 +59,6 @@
 /* owner 16 Nov 2026: a paper or experimental row is measured, not takeable: muted, never in Act now */
 .item[data-measured='true'] .label { color: var(--muted); font-weight: 400; }
 /* owner 16 Nov 2026: an option sell's risk line with its defined-risk alternative beside it (a hedge's over-hedge line) */
-.riskPair { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.riskPair { display: flex; flex-wrap: wrap; gap: var(--sp2) var(--sp5); align-items: baseline; }
 .riskPair > * { flex: 1 1 200px; min-width: 0; }
 .warn[data-tone='act'] { color: var(--act); }

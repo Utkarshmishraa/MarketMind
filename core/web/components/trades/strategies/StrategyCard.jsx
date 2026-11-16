@@ -10,8 +10,8 @@ import styles from './Strategies.module.css';
 import PayoffChart from './PayoffChart';
 import {RecoveryBody} from './RecoveryCard';   // owner 15 Nov 2026: chance to recover by expiry
 import {breakevenWords, chargesWords, closedGreeksWords, greekRows, inputLabels, legFacts, marginWords, netWords, movePct, pnlWords, points, moneyOrWord, stressTable,
-import {LAYOUT} from '@/lib/ui-layout.js';
   whyUnknown} from './strategy-words';
+import {LAYOUT} from '@/lib/ui-layout.js';
 
 const STRUCTURE = {LONG_CALL: 'long call', SHORT_CALL: 'short call', LONG_PUT: 'long put', SHORT_PUT: 'short put',
   LONG_FUTURE: 'long future', SHORT_FUTURE: 'short future', LONG_EQUITY: 'shares held', SHORT_EQUITY: 'shares sold'};

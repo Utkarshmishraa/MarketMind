@@ -70,7 +70,9 @@ describe('the Desk page', () => {
     expect(html).not.toContain('aria-label="Why: ');
     expect(html).not.toMatch(/>\?<\/button>/);
     const first = BODY.rows.find(r => r.why);
-    expect(render(<DeskCase row={first} now={NOW} />)).toContain(`data-testid="desk-case-why">${first.why}<`);
+    // owner 16 Nov 2026: an act-now case leads with the decision, its why now included (any other case: its reason line)
+    const caseHtml = render(<DeskCase row={first} now={NOW} />);
+    expect(first.band === 'act' ? text(caseHtml) : caseHtml).toContain(first.band === 'act' ? `Why now ${first.why}` : `data-testid="desk-case-why">${first.why}<`);
     expect(t).toContain('Alerts could not be read: the alert service did not answer');
   });
   it('one KPI line of the Desk\'s own figures; no index line under the header ticker (owner 10 Nov)', () => {

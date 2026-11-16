@@ -4,7 +4,7 @@
 // with their paper state) and the options lane's paper rows (a lane source in paper mode: the index watch). Both come
 // from the ONE Ideas view read the Ideas page uses (same query key: no new read). Every row is labelled; nothing here is
 // takeable, approves, sizes or orders anything.
-import {DataTable, EmptyLine} from '@/components/ui';
+import {Chip, DataTable, EmptyLine} from '@/components/ui';
 import {useLiveQuery} from '@/lib/use-live-query';
 import {ideasBaseUrl} from '@/lib/backend-transport';
 import {deskRead} from '@/components/desk/desk-view-model';
@@ -18,19 +18,19 @@ function ExperimentalTable({rows}) {
     {key: 'pnl', header: 'Paper result', render: r => r.pnl, align: 'end', sortValue: r => r.pnlValue},
   ];
   return <DataTable label="Experimental ideas on paper" columns={columns} rows={rows} rowKey={r => r.key}
-    empty={<EmptyLine reason="no experimental idea is on paper yet" />} />;
+    empty={<EmptyLine reason="none on paper yet" />} />;
 }
 
 function LaneTable({rows}) {
   const columns = [
     {key: 'label', header: 'Idea', render: r => r.label},
-    {key: 'status', header: 'State', render: r => r.status},
+    // every row is labelled: the chip, with its whole sentence (the owner's words) as its tooltip and the card's help
+    {key: 'status', header: 'State', render: r => <span data-testid="lane-paper-label"><Chip tone="dec" title={r.status}>Paper</Chip></span>},
     {key: 'numbers', header: 'Levels', render: r => r.numbers},
   ];
   return <>
-    <p className="ui-state" data-testid="lane-paper-line">{LANE_PAPER_LINE}</p>
     <DataTable label="Options lane on paper" columns={columns} rows={rows} rowKey={r => r.key}
-      empty={<EmptyLine reason="no lane row is on paper today" />} />
+      empty={<EmptyLine reason="none on paper today" />} />
   </>;
 }
 
@@ -41,7 +41,7 @@ export function paperIdeaCards(body, {failed = ''} = {}) {
   return [
     {id: 'paper-experimental', title: 'Experimental ideas on paper', urgency: 'info', count: v.experimental.length, ...state,
       body: <div data-testid="paper-experimental"><ExperimentalTable rows={v.experimental} /></div>},
-    {id: 'paper-lane', title: 'Options lane on paper', urgency: 'info', count: v.lane.length, ...state,
+    {id: 'paper-lane', title: 'Options lane on paper', urgency: 'info', count: v.lane.length, help: `${LANE_PAPER_LINE}.`, ...state,
       body: <div data-testid="paper-lane"><LaneTable rows={v.lane} /></div>},
   ];
 }

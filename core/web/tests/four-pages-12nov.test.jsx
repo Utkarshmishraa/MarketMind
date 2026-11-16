@@ -61,8 +61,10 @@ describe('Desk: Take this?', () => {
     expect(html).not.toContain('desk-case-why');
     expect(text(html)).toMatch(/Lots your room allows 3 lots/);
     expect(text(html)).toMatch(/never does/);
+    // owner 16 Nov 2026: with no summary, the act-now card leads with the decision, why now included
     const plain = render(<DeskCase row={ROW} now={null} />);
-    expect(plain).toContain('desk-case-why');
+    expect(plain).toContain('data-testid="desk-decision"');
+    expect(text(plain)).toContain('Why now Proven family');
     expect(plain).not.toContain('take-this');
   });
   it('MM-MVP-028: shows one trace line with the strategy, the short config hash and the quote time it used', () => {

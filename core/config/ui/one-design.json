@@ -123,7 +123,7 @@
   "components/dashboard/Dashboard.module.css": {
    "fontPx": 3,
    "gridRule": 5,
-   "spacePx": 45
+   "spacePx": 44
   },
   "components/dashboard/IndexSpark.jsx": {
    "inlineStyle": 2

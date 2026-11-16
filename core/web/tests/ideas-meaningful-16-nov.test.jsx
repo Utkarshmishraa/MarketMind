@@ -44,7 +44,7 @@ const paperLane = {key: 'idea:P1', band: 'act', kind: 'idea', status: 'Paper', l
 describe('an act-now card leads with the decision, once', () => {
   it('what to do, entry, stop, target, risk for 1 lot, time left and why now', () => {
     expect(decisionFacts(ready, NOW).map(f => [f.label, f.value])).toEqual([['What to do', 'Buy NIFTY 25300 CE'], ['Entry', '120.50'],
-      ['Stop', '101.25'], ['Target', '140.00'], ['Risk for 1 lot', '₹1,444'], ['Time left', 'until 11:12 · 42 min left'], ['Why now', 'all checks pass']]);
+      ['Stop', '101.25'], ['Target', '140.00'], ['Risk for 1 lot', '₹1,444'], ['Time left', 'until 11:12 · 42 min left'], ['Why now', 'all checks pass · Inside the entry window']]);
     expect(timeLeft('2026-11-16T10:00:00+05:30', NOW)).toBe('entry window closed');
     expect(decisionFacts({...ready, band: 'watch'}, NOW)).toEqual([]);
   });
@@ -107,8 +107,10 @@ describe('Research › Paper: the experimental table and the lane paper rows', (
     expect(v.experimental.map(r => [r.kind, r.state])).toEqual([['Option sell', 'Closed: profit target'], ['Hedge for your holdings', 'Not on paper yet']]);
     expect(v.experimental[0].pnl).toMatch(/840/);
     expect(v.lane).toEqual([{key: 'idea:P1', label: 'Buy NIFTY 25500 CE', status: LANE_PAPER_LINE, numbers: 'Entry 88.00'}]);
-    const html = renderToStaticMarkup(<>{paperIdeaCards(body).map(c => <div key={c.id}>{c.body}</div>)}</>);
-    expect(html).toContain('Paper: this rule is being measured before it alerts');
+    const cards = paperIdeaCards(body);
+    const html = renderToStaticMarkup(<>{cards.map(c => <div key={c.id}>{c.body}</div>)}</>);
+    expect(html).toContain('title="Paper: this rule is being measured before it alerts"');
+    expect(cards[1].help).toBe('Paper: this rule is being measured before it alerts.');
     expect(paperIdeaCards(null, {failed: 'HTTP 503'})[0]).toMatchObject({state: 'na'});
   });
 });

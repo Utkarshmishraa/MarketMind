@@ -89,7 +89,7 @@ export function decisionFacts(row, now) {
     {key: 'T1', label: 'Target', value: numOf(row, 'T1')},
     {key: 'risk', label: 'Risk for 1 lot', value: risk || null},
     {key: 'time', label: 'Time left', value: timeLeft(row.decision?.until, now) || null},
-    {key: 'why', label: 'Why now', value: row.why ? String(row.why).split(' · ')[0] : null},
+    {key: 'why', label: 'Why now', value: row.why || null},
   ].filter(f => f.value);
 }
 
