@@ -185,6 +185,10 @@ def idea_row(item: dict, lane: str, as_of: Any = None, priority: dict | None = N
         ready = False
     elif lane != "held" and not ready and state in ("NO_LONGER_TAKEABLE", "NOT_CONFIRMED", "DATA_UNAVAILABLE"):
         status, why = lifecycle.STATUS_WORD[state], plain(life.get("words"), WHY_MAX) or why
+        if state in lifecycle.SENT and life.get("sent_at"):
+            # T-3687 (owner 16 Nov 2026): a SENT alert stays in Act until its own exit (stop, target, invalidation,
+            # contract expiry, end of session: CLOSED / EXPIRED); its status and line still say not to enter fresh
+            band = ACT
     elif ready and state == "STILL_VALID":
         status = lifecycle.STATUS_WORD[state]
     elif ready and state == "READY" and int(life.get("episode") or 1) > 1:
