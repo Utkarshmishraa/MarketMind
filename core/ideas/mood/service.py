@@ -456,11 +456,12 @@ class MoodService:
 
 def fact_row(x: dict) -> dict:
     """One extracted record, plainly: what it is, its value or 'unknown' where the document did not say, and its link."""
-    fields = x.get("fields") if isinstance(x.get("fields"), dict) else x.get("result") if isinstance(x.get("result"), dict) else {}
-    shown = {k: ("unknown" if v is None else v) for k, v in fields.items() if not str(k).startswith("_")}
-    return {"kind": x.get("kind") or x.get("event_kind") or "document", "state": x.get("state"),
-            "title": x.get("title") or "", "url": x.get("url") or x.get("source_url"),
-            "at": x.get("published_at") or x.get("created_at"), "facts": shown}
+    record = x.get("record") if isinstance(x.get("record"), dict) else {}
+    kind = str(record.get("kind") or x.get("kind") or "document")
+    body = record.get(kind.lower()) if isinstance(record.get(kind.lower()), dict) else {}
+    shown = {k: ("unknown" if v is None else v) for k, v in body.items() if not str(k).startswith("_")}
+    return {"kind": kind, "state": x.get("state"), "by": "AI" if x.get("label") == "AI" else "rules",
+            "title": x.get("title") or "", "url": x.get("url"), "at": x.get("published_at"), "facts": shown}
 
 
 _SHARED: MoodService | None = None

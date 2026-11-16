@@ -56,8 +56,8 @@ class FakeInputs:
                                                           "category": "MACRO"}}]
 
     async def extractions(self, symbol, since):
-        return [{"kind": "ORDER", "state": "ACCEPTED", "title": "Order win", "url": "https://example.invalid/a",
-                 "fields": {"value_cr": 120.0, "customer": None}}]
+        return [{"kind": "ORDER", "state": "ACCEPTED", "title": "Order win", "url": "https://example.invalid/a", "label": "AI",
+                 "record": {"kind": "ORDER", "order": {"order_value": 120.0, "customer": None}}}]
 
     def daily_closes(self, key):
         return []
@@ -134,7 +134,8 @@ def test_insights_model_has_indices_news_flow_stocks_and_extracted_facts(tmp_pat
     assert len(body["indices"]) == len(ms.index_roots())
     assert body["news_flow"]["by_category"] == {"COMPANY": 1, "MACRO": 1}
     fact = body["extracted"][0]["items"][0]
-    assert fact["facts"] == {"value_cr": 120.0, "customer": "unknown"} and fact["url"].startswith("https://")
+    assert fact["facts"] == {"order_value": 120.0, "customer": "unknown"} and fact["url"].startswith("https://")
+    assert fact["by"] == "AI"
 
 
 def test_the_mood_module_never_writes_an_idea_or_alert():
