@@ -46,3 +46,11 @@ def test_the_watchdog_runs_wsl_through_the_hidden_helper(monkeypatch):
 def test_the_nightly_snapshot_powershell_starts_hidden():
     text = (DOCKER / "Install-NightlySnapshot.ps1").read_text(encoding="utf-8")
     assert text.count("-WindowStyle Hidden") == 2 and "-Hidden" in text
+
+
+def test_the_hourly_disk_compaction_retry_starts_with_no_window():
+    # owner 16 Nov 2026: "a powershell terminal keeps popping up": the task that retries every hour opened a window
+    text = (DOCKER / "Install-CompactDisks.ps1").read_text(encoding="utf-8")
+    assert "-Execute 'conhost.exe'" in text and "--headless powershell.exe" in text
+    assert "-WindowStyle Hidden" in text and "-Hidden" in text
+    assert "-Execute 'powershell.exe'" not in text
