@@ -47,7 +47,6 @@
    "spacePx": 19
   },
   "components/ask/AskMarketMind.module.css": {
-   "colour": 2,
    "gridRule": 3,
    "spacePx": 22
   },
@@ -139,7 +138,6 @@
    "spacePx": 21
   },
   "components/desk/case/Case.module.css": {
-   "colour": 1,
    "gridRule": 3,
    "spacePx": 22
   },
@@ -156,12 +154,10 @@
    "table": 1
   },
   "components/market-insight/AtmSignalsTable.jsx": {
-   "inlineStyle": 1,
-   "table": 2
+   "inlineStyle": 1
   },
   "components/market-insight/CandlesChart.jsx": {
-   "inlineStyle": 1,
-   "offScaleFont": 1
+   "inlineStyle": 1
   },
   "components/market-insight/DirectionMeters.jsx": {
    "inlineStyle": 1
@@ -171,9 +167,6 @@
    "gridRule": 5,
    "spacePx": 27
   },
-  "components/market-insight/model.js": {
-   "nonSharedIcon": 2
-  },
   "components/market-insight/OiAnalyticsTab.jsx": {
    "inlineStyle": 11
   },
@@ -181,7 +174,7 @@
    "inlineStyle": 6
   },
   "components/market-insight/OptionConfluenceTab.jsx": {
-   "table": 2
+   "table": 1
   },
   "components/market-insight/parts.jsx": {
    "inlineStyle": 1
@@ -247,7 +240,6 @@
    "table": 1
   },
   "components/shell/Shell.module.css": {
-   "colour": 4,
    "gridRule": 3,
    "spacePx": 51,
    "innerScroll": 1
