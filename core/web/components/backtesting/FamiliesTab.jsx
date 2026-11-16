@@ -28,10 +28,11 @@ export function recordText(row) {
   return parts.length ? parts.join(' · ') : '—';
 }
 
-/** UI spec RR7: the idea types with no backtest in one line, not one "Not tested — —" row each. */
+/** UI spec RR7: the idea types with no backtest in one short line (a glance row: their names in its tooltip), not one
+ *  "Not tested — —" row each. {text, names} or null. */
 export function untestedLine(rows) {
   const names = (rows || []).filter(r => r.kind === 'UNTESTED').map(r => r.name);
-  return names.length ? `${names.length} ${names.length === 1 ? 'type' : 'types'} not tested yet: ${names.join(', ')}` : '';
+  return names.length ? {text: `${names.length} ${names.length === 1 ? 'type' : 'types'} not tested yet`, names: names.join(', ')} : null;
 }
 
 const openFamily = (drawer, row, view) => drawer.open({id: `family:${row.key}`, title: row.name, size: 'wide',
@@ -56,7 +57,7 @@ export function FamiliesTable({rows, view}) {
       <td data-label={FAMILY_COLUMNS[5]}>{r.lastRun}</td>
     </tr>)}</tbody>
   </table> : null}
-    {untested ? <p className="ui-state" data-testid="families-untested">{untested}</p> : null}</div>;
+    {untested ? <p className="ui-state" data-testid="families-untested" title={untested.names}>{untested.text}</p> : null}</div>;
 }
 
 /** ?family=<FAMILY-SIDE>: that idea type's detail opens once its row has arrived. */

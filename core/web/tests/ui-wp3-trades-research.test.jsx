@@ -32,10 +32,10 @@ import {KiteHoldingsTable} from '../components/portfolio/PortfolioPage.jsx';
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#x27;/g, "'").replace(/\s+/g, ' ').trim();
 
 describe('RP7: the research summary in words', () => {
-  it('the session is a day and the top reason the server\'s plain words', () => {
+  it('the session is a day; the top reason stays a glance (its long plain words are in the lines below)', () => {
     const v = summaryLines({status: 'OK', kind: 'daily', period: '2026-11-13', top_failures: [{code: 'WRONG_REGIME', plain: 'the market type did not fit', count: 3}]});
     expect(v.title).toBe('Session Fri 13 Nov');
-    expect(v.face.map(l => l.text)).toContain('top reason: the market type did not fit');
+    expect(v.face.map(l => l.text)).toContain('top reason: wrong regime');
   });
 });
 
@@ -212,7 +212,7 @@ describe('RR1 / RR2 / RR7: Research › Idea types reads as words and numbers ap
   it('the untested types are one line, not one row each', () => {
     const rows = [ROW(), {key: 'A-untested', kind: 'UNTESTED', name: 'Index levels', trades: '—', win: '—', result: '—', badge: {word: 'Not tested', tone: 'mute'}, missing: []},
       {key: 'B-untested', kind: 'UNTESTED', name: 'Gap fill', trades: '—', win: '—', result: '—', badge: {word: 'Not tested', tone: 'mute'}, missing: []}];
-    expect(untestedLine(rows)).toBe('2 types not tested yet: Index levels, Gap fill');
+    expect(untestedLine(rows)).toEqual({text: '2 types not tested yet', names: 'Index levels, Gap fill'});
     const html = renderToStaticMarkup(<DrawerProvider><FamiliesTable rows={rows} view={null} /></DrawerProvider>);
     expect((html.match(/data-testid="family-row"/g) || []).length).toBe(1);
     expect(text(html)).not.toContain('Not tested');

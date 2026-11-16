@@ -102,7 +102,7 @@ describe('the families table: one row per family and side, graded, best grade fi
     expect(F.keys.filter(k => /backtest-view/.test(k))).toEqual(READS);   // one prepared read per part, no other
     expect(html).toContain('data-testid="families-table"');
     expect((html.match(/data-testid="family-row"/g) || []).length).toBe(2);   // UI spec RR7: the untested type is one line
-    expect(text(html)).toContain('1 type not tested yet: Index levels');
+    expect(html).toMatch(/title="Index levels">1 type not tested yet</);
     expect(html).toContain('data-testid="backtest-details"');
     const visible = text(html);
     expect(visible).toContain('Done');

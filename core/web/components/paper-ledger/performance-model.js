@@ -127,7 +127,7 @@ export function summaryLines(s) {
   ];
   const top = (s.top_failures || [])[0];
   const face = [{key: 'ideas', text: `${s.ideas ?? 0} ideas · ${s.overall?.closed ?? 0} closed`},
-    {key: 'reason', text: top ? `top reason: ${top.plain || words(top.code)}` : 'no failure reason'}];
+    {key: 'reason', text: top ? `top reason: ${words(top.code)}` : 'no failure reason'}];
   // UI spec RP7 (16 Nov: "Session 2026-11-13"): the session as a day ("Fri 13 Nov"); a week keeps its own label
   const day = s.kind === 'weekly' ? '' : istDateWeekday(/^\d{4}-\d{2}-\d{2}$/.test(String(s.period || '')) ? `${s.period}T12:00:00+05:30` : '');
   return {title: s.kind === 'weekly' ? `Week ${s.period}` : `Session ${day || s.period}`, lines, face, empty: null, why: null};
