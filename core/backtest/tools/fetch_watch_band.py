@@ -267,9 +267,8 @@ async def fetch_all(todo: dict[str, dict], out: Path, *, settings=None, client_f
     reads across every logged-in Kite key (each key paced by its own budget there; this job spends no budget of its own);
     ``served`` gets the account ids of the keys that served. A rate-limited ``label: contract n of N`` line goes to the
     jobs log (``shared.observability.progress``). Each answer is stored with fetch_session_options.store_answer (bars
-    merged; per final session the answer recorded, an empty one too, so it is never asked again)."""
+    merged; each final session the window covered is recorded, an empty one too: settled, never asked again)."""
     from backtest.tools.fetch_minute_history import fetch
-    from shared.session import IST
     from shared.observability.progress import Progress
     tally = {"written": 0, "empty": 0, "failed": 0}
     progress, done = Progress(label, len(todo), unit="contract"), [0]
@@ -286,8 +285,7 @@ async def fetch_all(todo: dict[str, dict], out: Path, *, settings=None, client_f
         async def one(name: str) -> None:
             item, path = todo[name], Path(out) / f"{name}.json"
             days = sorted(date.fromisoformat(d) for d in item["sessions"])
-            start = datetime.combine(days[0], datetime.min.time(), IST)
-            end = datetime.combine(days[-1], datetime.min.time(), IST) + timedelta(hours=16)
+            start, end = fetch_session_options.request_window(days)
             try:
                 rows = await fetch(client, settings, None, limiter, int(item["contract"]["instrument_token"]), "minute",
                                    start, end, **({} if served is None else {"served": served}))
@@ -298,7 +296,7 @@ async def fetch_all(todo: dict[str, dict], out: Path, *, settings=None, client_f
                 print(f"{name}: {type(exc).__name__}", flush=True)
                 return
             tally[fetch_session_options.store_answer(path, name, item["contract"], "OPTION", CAPTURE, days, rows,
-                                                     now)] += 1
+                                                     now, (start, end))] += 1
 
         tasks = [asyncio.ensure_future(worker()) for _ in range(max(1, workers))]
         try:

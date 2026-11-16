@@ -125,14 +125,28 @@ def covers(path: Path, session: date, now: datetime | None = None) -> bool:
     return answered(path, session, now) is not None
 
 
+def request_window(sessions: list[date]) -> tuple[datetime, datetime]:
+    """The one request window of these jobs for ``sessions``: from the first session's midnight to 16:00 of the last,
+    or the last session's own trading end (shared.session.fetch_end) when that is later (review 17 Nov: a special
+    session trading in the evening, Muhurat Sun 8 Nov, lay outside a fixed 00:00-16:00 window)."""
+    import shared.session
+    start = datetime.combine(min(sessions), datetime.min.time(), IST)
+    last = max(sessions)
+    end = max(datetime.combine(last, datetime.min.time(), IST) + timedelta(hours=16), shared.session.fetch_end(last))
+    return start, end
+
+
 def store_answer(path: Path, name: str, contract: dict, kind: str, capture: str, sessions: list[date], rows: list,
-                 now: datetime | None = None) -> str:
-    """One Kite answer for ``sessions`` of a contract: the bars merged into ``path`` and, per final session, the
-    answer recorded (history_gaps.note_answers: bars or KITE_EMPTY with the instant asked) in ``asked_path(path)``.
-    Returns "written" (bars stored) or "empty" (none)."""
+                 now: datetime | None = None, window: tuple[datetime, datetime] | None = None) -> str:
+    """One Kite answer for ``sessions`` of a contract, asked over ``window`` (default ``request_window``): the bars
+    merged into ``path`` and, per final session the window wholly covered (history_gaps.covered_sessions), the answer
+    recorded (history_gaps.note_answers: bars or KITE_EMPTY with the instant asked) in ``asked_path(path)``. An empty
+    record counts only when asked after the session settled (history_gaps.settled_empty: from the next morning on); one
+    asked the same evening or night is asked again on a later run. Returns "written" (bars stored) or "empty" (none)."""
     from shared.contracts import history_gaps
     got = {date.fromisoformat(str(row[0])[:10]) for row in rows}
-    records = history_gaps.note_answers("minute", sessions, got, _now(now))
+    covered = history_gaps.covered_sessions(sessions, *(window or request_window(sessions)))
+    records = history_gaps.note_answers("minute", covered, got, _now(now))
     if records:
         ledger = asked_path(path)
         asked = {**(_read_json(ledger).get("asked") or {}), **records}
@@ -191,8 +205,7 @@ async def archive_contracts(client, jobs: list[tuple[str, dict, Path, str]], ses
     from shared.observability.progress import Progress
     progress = Progress(label, len(jobs), unit="contract")
     progress.start(f"session {session.isoformat()}")
-    start = datetime.combine(session, datetime.min.time(), IST)
-    end = start + timedelta(hours=16)
+    start, end = request_window([session])
     for n, (name, contract, folder, kind) in enumerate(jobs, 1):
         try:
             path = folder / f"{name}.json"
@@ -210,7 +223,7 @@ async def archive_contracts(client, jobs: list[tuple[str, dict, Path, str]], ses
                 summary["failed"] += 1
                 print(f"{name}: {type(exc).__name__}", flush=True)
                 continue
-            summary[store_answer(path, name, contract, kind, capture, [session], rows, now)] += 1
+            summary[store_answer(path, name, contract, kind, capture, [session], rows, now, (start, end))] += 1
         finally:
             progress.step(n, name, [f"{summary['written']} written, {summary['already']} already there, "
                                     f"{summary['failed']} failed"])

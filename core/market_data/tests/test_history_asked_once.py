@@ -107,3 +107,116 @@ def test_the_evenings_day_candle_is_read_once_for_every_reader_then_once_more_wh
     backtest, evening_calls = asyncio.run(run())
     assert backtest[-1][4] == 16.0 and evening_calls == 1      # old code: 3 (each reader asked Kite)
     assert len(calls) == 2 and calls[1][0] == datetime(2026, 11, 16)   # the morning read: the provisional day only
+
+
+# ------------------------------------------------------------------------------------------- review 17 Nov fixes
+WINDOW = (datetime(2026, 11, 10), datetime(2026, 11, 16, 23, 59, 59))
+DAY_ROWS = [[f"2026-11-{d:02d}T00:00:00+0530", 1, 1, 1, float(d), 1] for d in (10, 11, 12, 13, 16)]
+
+
+def _day_cache(tmp_path, clock):
+    return hd.HistoryDays(tmp_path / "history_days.sqlite3", now=lambda: clock["now"],
+                          wall=lambda: clock["now"].timestamp())
+
+
+def test_a_known_tokens_day_candle_answered_empty_in_the_morning_is_asked_again(tmp_path):
+    """Review finding 1: the evening candle held, Kite answers [] at 08:05 (a transient): the old fix merged it as an
+    empty, final piece and served 16 Nov empty all session. Now the held candle stays and the day is asked again."""
+    clock, calls, answer = {"now": EVENING}, [], {"rows": DAY_ROWS}
+
+    async def fetch(lo, hi):
+        calls.append((lo, hi))
+        return [r for r in answer["rows"] if lo <= hd.bar_open(r[0]) <= hi]
+
+    async def run():
+        days = _day_cache(tmp_path, clock)
+        await days.get(256265, "day", *WINDOW, False, fetch)                          # evening: held for the night
+        answer["rows"] = DAY_ROWS[:-1]                                                # Kite drops 16 Nov for a moment
+        clock["now"] = datetime(2026, 11, 17, 8, 5, tzinfo=IST)
+        morning = await days.get(256265, "day", *WINDOW, False, fetch)
+        answer["rows"] = DAY_ROWS
+        clock["now"] = datetime(2026, 11, 17, 10, 0, tzinfo=IST)
+        later = await days.get(256265, "day", *WINDOW, False, fetch)
+        return morning, later
+    morning, later = asyncio.run(run())
+    assert len(calls) == 3                                    # the 10:00 read asked Kite (old fix: 2, served empty)
+    assert morning[-1][4] == 13.0 and later[-1][4] == 16.0   # the 08:05 read gets Kite's answer; 10:00 the candle
+
+
+def test_the_night_hold_reads_once_more_after_midnight_and_held_never_returns_the_provisional_candle(tmp_path):
+    """Review finding 4: held() (the no-Kite fallback) returned the evening's provisional close unlabelled, and the hold
+    hid an evening correction from the night jobs. Now held() leaves it out, and the first read after midnight asks
+    Kite once more (then that read is held until the morning)."""
+    clock, calls = {"now": EVENING}, []
+
+    async def fetch(lo, hi):
+        calls.append((lo, hi))
+        return [r for r in DAY_ROWS if lo <= hd.bar_open(r[0]) <= hi]
+
+    async def run():
+        days = _day_cache(tmp_path, clock)
+        await days.get(256265, "day", *WINDOW, False, fetch)
+        fallback = await days.held(256265, "day", *WINDOW, False)
+        clock["now"] = datetime(2026, 11, 17, 1, 30, tzinfo=IST)                     # the night jobs
+        await days.get(256265, "day", *WINDOW, False, fetch, caller="backtest")
+        await days.get(256265, "day", *WINDOW, False, fetch, caller="replay-lab")
+        return fallback
+    fallback = asyncio.run(run())
+    assert [r[0][:10] for r in fallback] == ["2026-11-10", "2026-11-11", "2026-11-12", "2026-11-13"]   # no 16 Nov
+    assert len(calls) == 2                                    # evening + one after midnight (old fix: 1)
+
+
+def test_an_empty_answer_of_the_night_is_not_final(tmp_path):
+    """Review finding 2 (market-data side): an empty answer asked at 01:30 for the session that closed the evening
+    before (Kite's 5 Nov 01:37 transient) is not recorded: the next read asks again."""
+    calls = []
+
+    async def fetch(lo, hi):
+        calls.append((lo, hi))
+        return []
+
+    async def run():
+        days = _days(tmp_path, datetime(2026, 11, 17, 1, 30, tzinfo=IST))
+        span = (datetime(2026, 11, 16), datetime(2026, 11, 16, 15, 59, 59))
+        await days.get(9_000_003, "minute", *span, False, fetch, caller="replay-lab")
+        await days.get(9_000_003, "minute", *span, False, fetch, caller="replay-lab")
+        return days.counters["empty_recorded"]
+    assert asyncio.run(run()) == 0 and len(calls) == 2
+
+
+def test_a_repeated_batch_window_is_held_in_its_own_pool(tmp_path):
+    """Review finding 5: batch windows were not held at all, so a repeat (Test a day in session) asked Kite again."""
+    calls = []
+
+    async def fetch(lo, hi):
+        calls.append((lo, hi))
+        return [["2026-11-13T09:15:00+0530", 1, 1, 1, 1, 1]]
+
+    async def run():
+        days = hd.HistoryDays(None, now=lambda: EVENING, wall=lambda: EVENING.timestamp())
+        window = (datetime(2026, 11, 13), datetime(2026, 11, 13, 16, 0))
+        await days.get(10_001, "minute", *window, False, fetch, caller="replay-lab")
+        await days.get(10_001, "minute", *window, False, fetch, caller="replay-lab")
+        for k in range(hd.MAX_BATCH_EXACT_ENTRIES + 5):                   # the pool is bounded
+            await days.get(20_000 + k, "minute", *window, False, fetch, caller="replay-lab")
+        return days.stats()
+    stats = asyncio.run(run())
+    assert len(calls) == 1 + hd.MAX_BATCH_EXACT_ENTRIES + 5
+    assert stats["batch_exact_entries"] == hd.MAX_BATCH_EXACT_ENTRIES
+
+
+def test_empty_pieces_are_bounded_by_count(tmp_path, monkeypatch):
+    """Review finding 6: an empty piece weighs no candle, so the candle bound never evicted it."""
+    monkeypatch.setattr(hd, "MAX_MEMORY_PIECES", 5)
+
+    async def fetch(lo, hi):
+        return []
+
+    async def run():
+        days = _days(tmp_path)
+        for k in range(12):
+            await days.get(9_100_000 + k, "minute", FRI_START, FRI_END, False, fetch, caller="replay-lab")
+        await asyncio.get_running_loop().run_in_executor(None, lambda: days.disk.pool.submit(lambda: None).result())
+        return days.stats()
+    stats = asyncio.run(run())
+    assert stats["entries"] == 5 and stats["empty_recorded"] == 12 and stats["disk"]["asked_rows"] == 12

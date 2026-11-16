@@ -15,6 +15,7 @@ from shared.data_dirs import BACKTEST_DATA_DIR   # T-2508: the data keeps its fo
 
 import httpx
 
+from shared.contracts.kite_history import moved_closes
 from shared.contracts.market_data_client import historical, instruments
 from shared.contracts.session_date import ist_today
 from backtest.kite_session import KiteSessionInvalid, exit_session_invalid, raise_if_session_invalid
@@ -48,23 +49,50 @@ def _stored(path: Path) -> dict:
     return payload if isinstance(payload, dict) else {}
 
 
-def tail_to_ask(interval: str, stored: dict, start: datetime, end_date: str, now: datetime) -> list[date]:
-    """The sessions still to ask for one file (owner 16 Nov 2026: fetch once, then append only what changed), oldest
-    first: the sessions (shared.session) after the newest stored candle, from ``start`` to ``end_date``, that
-    shared.contracts.history_gaps still calls missing (a final session Kite answered empty, recorded in the file's
-    ``asked``, is never asked again). Before, a file not reaching ``end_date`` re-downloaded its WHOLE window every
-    night (450 days of day candles, 21 days of 15-minute bars), and a stock with no candle on ``end_date`` (suspended)
-    was asked again every night (session study 2026-10-05 Finding 4 was the opposite: a file never refreshed)."""
+def to_ask(interval: str, stored: dict, start: datetime, end_date: str, now: datetime) -> tuple[date | None, bool]:
+    """(first day to ask or None, whether the request re-reads stored days) for one file. Owner 16 Nov 2026: fetch once,
+    then append only what changed; before, a file not reaching ``end_date`` re-downloaded its WHOLE window every night
+    (450 days of day candles, 21 days of 15-minute bars), and a stock with no candle on ``end_date`` (suspended) was
+    asked again every night. Due when a session (shared.session) of [start, end_date] is still missing
+    (shared.contracts.history_gaps: no candle and no settled empty answer in the file's ``asked``; a hole anywhere stays
+    due until filled or settled empty), or a stored day was read before it settled (``asked`` BARS read before
+    ``day_close_settled_at``: the evening's pre-auction day close). A due request also re-reads READJUST_OVERLAP_DAYS
+    before the newest stored day (review 17 Nov): the provisional close is replaced, and a moved close on an older
+    day means Kite re-adjusted the history (``main`` then refetches the window)."""
     import shared.session
     from shared.contracts import history_gaps
+    from shared.contracts.kite_history import READJUST_OVERLAP_DAYS
     candles = stored.get("candles") or []
-    first = start.astimezone(IST).date()
-    if candles:
-        first = max(first, date.fromisoformat(str(candles[-1][0])[:10]) + timedelta(days=1))
-    last = date.fromisoformat(end_date)
+    asked = stored.get("asked") or {}
+    held = {date.fromisoformat(str(c[0])[:10]) for c in candles}
+    first, last = start.astimezone(IST).date(), date.fromisoformat(end_date)
     days = [first + timedelta(days=k) for k in range((last - first).days + 1)]
-    return history_gaps.still_missing(interval, [d for d in days if shared.session.may_be_session(d)], set(),
-                                      stored.get("asked") or {}, now)
+    due = history_gaps.still_missing(interval, [d for d in days if shared.session.may_be_session(d)], held, asked, now)
+    due += [d for d in held if first <= d <= last and (asked.get(d.isoformat()) or {}).get("state") == history_gaps.BARS
+            and datetime.fromisoformat(asked[d.isoformat()]["asked_at"]) < shared.session.day_close_settled_at(d)]
+    if not due:
+        return None, False
+    ask = min(due)
+    if held:
+        ask = min(ask, max(first, max(held) - timedelta(days=READJUST_OVERLAP_DAYS)))
+    return ask, bool(held) and ask <= max(held)
+
+
+def answers(interval: str, asked: dict, candles: list, got: set, lo: datetime, hi: datetime, now: datetime) -> dict:
+    """The file's ``asked`` after one answer for [lo, hi] (history_gaps.note_answers per final session of the window):
+    an empty record stays while its day has no candle (a hole is never dropped silently); a BARS record (when the day
+    was read: a read before it settled is due again) is kept for the READJUST_OVERLAP_DAYS before the newest day only."""
+    import shared.session
+    from shared.contracts import history_gaps
+    from shared.contracts.kite_history import READJUST_OVERLAP_DAYS
+    held = {str(c[0])[:10] for c in candles}
+    days = [lo.date() + timedelta(days=k) for k in range((hi.date() - lo.date()).days + 1)]
+    out = {**asked, **history_gaps.note_answers(interval, [d for d in days if shared.session.may_be_session(d)], got,
+                                                 now)}
+    keep_from = ((date.fromisoformat(max(held)) - timedelta(days=READJUST_OVERLAP_DAYS)).isoformat() if held
+                 else "0000")
+    return {k: v for k, v in out.items() if (v["state"] == history_gaps.KITE_EMPTY and k not in held)
+            or (v["state"] == history_gaps.BARS and k >= keep_from)}
 
 
 # A run fails when it wrote nothing although something was due, or when more than this share of the due
@@ -131,13 +159,23 @@ async def main(intraday_from: str, end_date: str, daily_days: int, minute_from: 
         for symbol, interval, start in jobs:
             path = universe_dir / interval / f"{symbol}.json"
             stored = _stored(path)
-            ask = tail_to_ask(interval, stored, start, end_date, now)
-            if not ask:
+            ask, overlap = to_ask(interval, stored, start, end_date, now)
+            if ask is None:
                 continue
             due += 1
+            readjusted = None
             try:
-                candles = await historical(client, tokens[symbol], interval, datetime.combine(ask[0], time.min, IST),
-                                           end)
+                # the re-read of stored days rides on market-data's once-per-session corporate-action re-read
+                candles = await historical(client, tokens[symbol], interval, datetime.combine(ask, time.min, IST),
+                                           end, recheck=overlap)
+                moved = moved_closes(stored.get("candles") or [], candles) if overlap else []
+                if moved:                    # Kite re-adjusted the history: the window is refetched and REPLACES the file
+                    print(f"{symbol} {interval}: history re-adjusted by Kite ({moved[0]}); window refetched", flush=True)
+                    candles = await historical(client, tokens[symbol], interval,
+                                               datetime.combine(start.astimezone(IST).date(), time.min, IST), end)
+                    readjusted = {"detected_at": now.isoformat(timespec="seconds"), "moved": moved[:3],
+                                  "basis": "Kite re-adjusts past candles on a corporate-action ex-date; window refetched"}
+                    stored = {}
             except httpx.HTTPStatusError as exc:
                 raise_if_session_invalid(exc.response)
                 failed += 1
@@ -148,15 +186,14 @@ async def main(intraday_from: str, end_date: str, daily_days: int, minute_from: 
                 print(f"{symbol} {interval}: {type(exc).__name__}")
                 continue
             path.parent.mkdir(parents=True, exist_ok=True)
-            candles = merge_candles(path, candles)
-            # only the empty tail after the newest candle needs a record: earlier days are never asked again
-            newest = date.fromisoformat(str(candles[-1][0])[:10]) if candles else None
-            asked = {k: v for k, v in (stored.get("asked") or {}).items() if newest is None or k > newest.isoformat()}
-            asked.update(history_gaps.note_answers(interval, [d for d in ask if newest is None or d > newest], set(), now))
+            fresh_days = {date.fromisoformat(str(c[0])[:10]) for c in candles or []}
+            candles = candles if readjusted else merge_candles(path, candles)
+            asked = answers(interval, stored.get("asked") or {}, candles, fresh_days,
+                            datetime.combine(ask, time.min, IST) if not readjusted else start, end, now)
             tmp = path.with_suffix(".json.tmp")
             tmp.write_text(json.dumps({"symbol": symbol, "interval": interval, "instrument_token": tokens[symbol],
-                                       "source": "KITE_HISTORICAL", "candles": candles, "asked": asked}),
-                           encoding="utf-8")
+                                       "source": "KITE_HISTORICAL", "candles": candles, "asked": asked,
+                                       **({"readjusted": readjusted} if readjusted else {})}), encoding="utf-8")
             tmp.replace(path)
             done += 1
             if done % 100 == 0:
