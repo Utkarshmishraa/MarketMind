@@ -8,7 +8,7 @@ vi.mock('../components/CardGuide', () => ({default: () => null, PageAbout: () =>
 import Shell from '../components/shell/Shell.jsx';
 import Strip, {AlertsButton} from '../components/shell/Strip.jsx';
 import {PAGES} from '../components/shell/nav.js';
-import {alertButtonView, criticalNotice, railInitial, railReducer} from '../lib/ui-core/rail.js';
+import {alertButtonView, railInitial, railReducer} from '../lib/ui-core/rail.js';
 import {LAYOUT} from '../lib/ui-layout.js';
 
 // T-2116 / T-2117 (owner 29 Oct 2026): the alerts rail is closed on every load and opens only from the header's alert
@@ -49,13 +49,6 @@ describe('T-2116 the alerts rail rule (lib/ui-core/rail.js)', () => {
     expect(alertButtonView({open: 3, critical: 1, state: 'ok'}, true)).toMatchObject({tone: 'crit', count: '3', critText: '1', label: 'Close alerts (3 open alerts, 1 critical)'});
     expect(alertButtonView(null).label).toBe('Open alerts (alerts: checking)');
     expect(alertButtonView({open: 1, critical: 5}).critical, 'never more critical than open').toBe(1);
-  });
-  it('a waiting critical shows the notice while the rail is closed, never while it is open', () => {
-    const summary = {open: 2, critical: 1, top: {word: 'STOP HIT', contract: 'AXISBANK NOV 1200 PE', line: 'Exit now'}};
-    expect(criticalNotice(summary, false)).toEqual({critical: 1, text: 'Critical alert: STOP HIT · AXISBANK NOV 1200 PE', line: 'Exit now'});
-    expect(criticalNotice(summary, true)).toBeNull();
-    expect(criticalNotice({open: 2, critical: 0}, false)).toBeNull();
-    expect(criticalNotice({open: 3, critical: 2}, false).text).toBe('2 critical alerts');
   });
 });
 

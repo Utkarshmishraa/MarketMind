@@ -50,3 +50,12 @@
 /* owner 13 Nov 2026: All / Options / Stocks choice above the list; the pressed one is marked */
 .segments { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 6px; }
 .segments [aria-pressed='true'] { font-weight: 600; border-color: currentColor; }
+
+/* owner 16 Nov 2026: the bell's history panel (AlertHistory.jsx): one line per alert, newest first */
+.history { display: flex; flex-direction: column; gap: 6px; padding: 8px; background: var(--panel); color: var(--text); }
+.historyRow > button { display: flex; align-items: center; gap: 6px; width: 100%; padding: 4px 6px; border: 1px solid var(--line);
+  border-radius: var(--r-control); background: var(--panel2); color: inherit; font: inherit; font-size: var(--f12); text-align: left; cursor: pointer; }
+.historyRow[data-unread='true'] > button { border-left: 4px solid var(--act); }
+.historyRow > button:disabled { cursor: default; }
+.historyTime { flex: none; color: var(--faint); font-variant-numeric: tabular-nums; }
+.historyWhat { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

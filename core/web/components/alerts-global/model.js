@@ -6,6 +6,7 @@ import fx from './fx';
 import deskPoll from '@/lib/desk-logic/desk-poll.js';
 import {sessionPeriod} from '@/lib/poll-cadence';
 import {planServiceEffects} from './service-alerts';
+import {actNowEffect} from '@/lib/alert-view.js';
 // The /monitor URLs: ./monitor-paths.js (the web app's one GET /monitor module).
 export const ACKS_PATH = '/api/ideas/alerts/acks';
 export const ACK_PATH = '/api/ideas/alerts/ack';
@@ -237,8 +238,9 @@ export function activeSnoozes(acks, now) {
   return out;
 }
 
-/** The sounds the owner tab plays for this evaluation: new effects with a siren / coins sound (alerts-fx decided mute etc.). */
-export const soundsToPlay = (effects) => (effects || []).filter((e) => e.isNew && e.sound && (e.everyEvent || SHELL_SOUNDS.includes(e.sound)));
+/** The sounds the owner tab plays for this evaluation: new effects with a sound (alerts-fx decided mute etc.). Owner 16 Nov
+ *  2026: sounds follow the banner rule only (lib/alert-view.js actNowEffect): a watch or information alert is silent. */
+export const soundsToPlay = (effects) => (effects || []).filter((e) => e.isNew && e.sound && (e.everyEvent || e.flow === 'group' || SHELL_SOUNDS.includes(e.sound)) && actNowEffect(e));
 
 export const handledIds = fx.handledIds;
 

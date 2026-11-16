@@ -41,7 +41,7 @@
   "header": {
     "_about": "owner 22 Oct 19:05: the IST clock stays in the header and nothing from the footer is lost",
     "gap": 8,
-    "end": ["clock", "refresh", "alerts", "help"],
+    "end": ["clock", "refresh", "live", "alerts", "help"],
     "clock": {"format": "HH:MM", "timeZone": "Asia/Kolkata", "hover": "refresh age"},
     "helpMenu": ["help", "learn", "density", "version"],
     "_tabChars": "T-2574: the most characters of page-tab labels the header draws in its row (Backtest's five tabs, 45 characters, fit at 1366 x 768; System's six, 71, made the header 1,503 px wide). A page whose tabs need more keeps the open tab and, in order, every tab that still fits; the rest are links in a More menu at the end of the row. Rule: components/shell/nav.js foldTabs. T-3103: 56 = Backtest's six tabs, each drawn in full; T-3185: at 1366 they share the one row with the chips and the clock (fold below).",

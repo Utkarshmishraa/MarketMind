@@ -23,6 +23,20 @@ export function needsYou(alert, acked = false) { return !acked && needsYouTier(a
 /** The critical tier, in either spelling the wire uses. */
 export function isCriticalTier(tier) { return CRITICAL_TIERS.has(tierOf(tier)); }
 
+/** Owner 16 Nov 2026: THE act-now rule of the banner and of every sound (components/alerts-global/surfaces.js). An
+ *  alerts-fx effect is act now when it is still open and is a verified idea (Ready, verified, not folded into another
+ *  alert), a critical alert on your money, or a target reached on your trade. A new or watch idea, a near level, a
+ *  service or data alert is not: it waits in the live list or the history, silent. */
+export function actNowEffect(e) {
+  if (!e || e.visual === 'none' || e.service || e.capture || e.drive) return false;
+  // a window's one group notice rings for its ideas: act now when one of them is verified
+  if (e.flow === 'group') return (Array.isArray(e.members) ? e.members : []).some((m) => m && m.verified === true && !m.lapsed);
+  if (e.everyEvent === true) return e.verified === true && !e.lapsed && e.flow !== 'grouped' && e.flow !== 'joined';
+  return e.severity === 'critical' || ACT_NOW_EVENTS.has(e.event);
+}
+// a target reached, or your open positions not being watched at all
+const ACT_NOW_EVENTS = new Set(['TARGET_HIT', 'WATCH_LOST', 'MONITORING_FAILED']);
+
 /** The rail's counts: every item of its open list (unacknowledged, not snoozed, not information) needs you; the
  *  critical ones are counted apart (the header chip turns red). `items` = the rail's open list ({tier: crit|act|...}). */
 export function railCounts(items) {
