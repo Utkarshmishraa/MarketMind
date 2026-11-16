@@ -59,6 +59,22 @@ def peer_refused(exc: BaseException | None) -> bool:
     return isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout))
 
 
+class PeerNotReady(RuntimeError):
+    """A 503 from the broker that is not a Kite-login answer (no ``X-MarketMind-Unavailable: kite-login``): the broker
+    answers, but its positions read is not ready yet (16 Nov 2026 06:35 IST, right after a start-up)."""
+
+
+def peer_starting(exc: BaseException | None, first_read_pending: bool, tries: int) -> bool:
+    """T-3600 root cause (16 Nov 2026: trades started at 06:35 IST, the broker's /kite/positions answered 503, which is
+    a RuntimeError, not a refused connect, so the next try waited the off-hours 900 s): the start-up fast lane
+    (``peer_starting_wait``) also covers a not-ready 503 before this process's first good read, for at most
+    len(PEER_STARTING_BACKOFF_S) tries in a row (about a minute; that read may reach Kite), then the normal wait. A
+    refused connect stays in the lane at any time (nothing reaches Kite); a Kite-login answer never enters it."""
+    if peer_refused(exc):
+        return True
+    return first_read_pending and isinstance(exc, PeerNotReady) and tries < len(PEER_STARTING_BACKOFF_S)
+
+
 def peer_starting_wait(refused_in_a_row: int) -> float:
     """The wait before the next try after ``refused_in_a_row`` (>= 1) refused connects in a row."""
     steps = PEER_STARTING_BACKOFF_S
