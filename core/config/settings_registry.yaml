@@ -11175,6 +11175,7 @@ settings:
     min_sessions: 40
     next_hour_minutes: 60
     give_up_sessions: 5
+    max_snapshot_age_minutes: 5
   label: 'Market mood: measured record'
   meaning: Fixed read times (session anchors), their grace, the sessions needed before a base rate counts as measured, and the next-hour window.
   unit: block

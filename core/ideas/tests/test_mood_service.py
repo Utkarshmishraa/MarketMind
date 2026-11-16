@@ -243,3 +243,10 @@ def test_the_mood_module_never_writes_an_idea_or_alert():
     banned = re.compile(r"ideas\.(alerts|ideas\.risk_gate|ideas\.service|guardrails|risk_budget|inbox)")
     for f in root.glob("*.py"):
         assert not banned.search(f.read_text(encoding="utf-8")), f.name
+
+
+def test_c3_a_stock_read_off_market_is_as_of_the_last_close_not_today(tmp_path):
+    svc = service(tmp_path, FRI_CLOSE)
+    with clk.use(clk.ManualClock(datetime(2026, 11, 14, 11, 0, tzinfo=IST))):   # Saturday
+        got = asyncio.run(svc.stocks(["TCS"]))
+    assert got[0]["as_of_label"] == "As of the close, Fri 13 Nov"

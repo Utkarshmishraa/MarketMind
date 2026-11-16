@@ -19,6 +19,7 @@ fundamentals:
     days: 3                     # stored stories of the last N days (the AI news route reads at most 72 hours)
     max_names: 25               # watch names read per run
     max_stories_per_name: 5     # newest main-subject stories per name per run
+    max_extractions_per_run: 12   # AI extractions per run (each up to ai_timeout_seconds): fits the job's 1800 s
     page_limit: 60              # stories per news read
   reconcile:
     tolerance_pct: 2.0          # UNCALIBRATED: |residual| / reported book at or below this = RECONCILED

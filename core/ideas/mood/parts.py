@@ -215,9 +215,13 @@ def breadth(quotes: Iterable[dict], cfg: dict, *, basis: str, index_change_pct: 
                        source=basis, as_of=as_of)
     up = sum(1 for q in rows if q["last_price"] > q["close"])
     down = sum(1 for q in rows if q["last_price"] < q["close"])
+    vwap_n = sum(1 for q in rows if real(q.get("average_price")) and q["average_price"] > 0)
     ref = [(q["last_price"], q.get("average_price") if real(q.get("average_price")) and q["average_price"] > 0 else q.get("open"))
            for q in rows]
     ref = [(p, r) for p, r in ref if real(r) and r > 0]
+    # the reference said as it was: the day's average price, the open where a quote had none, or the open alone
+    against = ("the day's average price" if vwap_n == len(ref) else "the open" if vwap_n == 0
+               else f"the day's average price ({len(ref) - vwap_n} by the open: no average price in their quote)")
     above = sum(1 for p, r in ref if p > r)
     near = float(c["near_extreme_pct"]) / 100
     highs = sum(1 for q in rows if real(q.get("high")) and q["high"] > 0 and q["last_price"] >= q["high"] * (1 - near))
@@ -237,10 +241,10 @@ def breadth(quotes: Iterable[dict], cfg: dict, *, basis: str, index_change_pct: 
             divergence = "index down while most names rise"
     facts = {"names": n, "advancers": up, "decliners": down, "unchanged": n - up - down,
              "share_above_vwap_pct": round(share_above * 100, 1) if share_above is not None else None,
-             "at_day_high": highs, "at_day_low": lows, "thrust": thrust, "divergence": divergence, "basis": basis}
+             "reference": against, "at_day_high": highs, "at_day_low": lows, "thrust": thrust, "divergence": divergence, "basis": basis}
     reason = f"{up} up, {down} down of {n}"
     if share_above is not None:
-        reason += f"; {facts['share_above_vwap_pct']:g} % above the day's average price"
+        reason += f"; {facts['share_above_vwap_pct']:g} % above {against}"
     if divergence:
         reason += f"; {divergence}"
     return part("breadth", reading, reason, facts=facts, source=basis, as_of=as_of)

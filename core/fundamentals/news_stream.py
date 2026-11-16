@@ -107,6 +107,15 @@ def run(cfg: dict, store: Store, *, now: datetime | None = None, read: Reader | 
     per_name = int(stream.get("max_stories_per_name", 5))
     out = StreamSummary()
     progress = filing_job.Summary()
+    budget = int(stream.get("max_extractions_per_run", 12))   # AI calls per run: fits the job's timeout
+
+    def extract_now(company_id: int, symbol: str, doc: dict, text: str) -> None:
+        nonlocal budget
+        if extract is None or not text or budget <= 0:
+            return
+        budget -= 1
+        filing_job._extract_one(store, extract, progress, company_id, symbol, doc, text, now)
+
     for symbol in watch_names(cfg, read):
         out.names += 1
         try:
@@ -120,10 +129,14 @@ def run(cfg: dict, store: Store, *, now: datetime | None = None, read: Reader | 
             continue
         company_id = store.upsert_company(Company(nse_symbol=symbol, name=symbol), now)
         for item in stories:
-            if store.find_document(url=item["url"]) is not None:
-                out.already += 1
-                continue
             text = story_text(item)
+            known = store.find_document(url=item["url"])
+            if known is not None:
+                out.already += 1
+                # an extraction that waited for the AI is tried again from the stored text (never the publisher)
+                if known.get("source_id") == SOURCE_ID and known.get("extraction_state") == "PENDING":
+                    extract_now(company_id, symbol, known, text)
+                continue
             doc = FilingDocument(url=item["url"], source_id=SOURCE_ID, publisher=str(item.get("publisher") or "news")[:200],
                                  kind=intake._kind_for(item.get("topic"), item.get("title")), title=str(item.get("title") or "")[:400],
                                  published_at=_published(item), retrieved_at=now,
@@ -134,9 +147,7 @@ def run(cfg: dict, store: Store, *, now: datetime | None = None, read: Reader | 
                 out.already += 1
                 continue
             out.new_documents += 1
-            if extract is not None and text:
-                filing_job._extract_one(store, extract, progress, company_id, symbol, store.find_document(url=item["url"]),
-                                        text, now)
+            extract_now(company_id, symbol, store.find_document(url=item["url"]), text)
     out.extracted, out.extraction_failed = progress.extracted, progress.extraction_failed
     out.order_events, out.facts = progress.order_events, progress.facts
     return out

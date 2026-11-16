@@ -84,3 +84,34 @@ def test_ai_off_leaves_documents_pending(store):
     out = ns.run(CFG, store, now=NOW, read=read, extractor=down)
     assert out.new_documents == 2 and out.extraction_failed == 2 and out.extracted == 0
     assert {d["url"] for d in store.documents("PENDING")} == {"https://x.test/hal-1", "https://x.test/hal-2"}
+
+
+def test_c5_a_failed_extraction_is_retried_from_the_stored_text_and_runs_are_capped(store):
+    read, _ = reader()
+
+    def down(_body):
+        raise httpx.ConnectError("ai is off")
+    ns.run(CFG, store, now=NOW, read=read, extractor=down)
+    sent = []
+    again = ns.run(CFG, store, now=NOW, read=read, extractor=lambda body: sent.append(body["url"]) or record())
+    assert again.new_documents == 0 and sorted(sent) == ["https://x.test/hal-1", "https://x.test/hal-2"]
+    assert store.documents("PENDING") == []
+    capped = {**CFG, "news_stream": {**CFG["news_stream"], "max_extractions_per_run": 1}}
+    fresh = Store(store.path.parent / "g.sqlite3") if hasattr(store, "path") else store
+    calls = []
+    ns.run(capped, fresh, now=NOW, read=read, extractor=lambda body: calls.append(1) or record())
+    assert len(calls) == 1
+
+
+def test_c5_the_filing_refresh_never_fetches_a_stored_news_document(store, monkeypatch):
+    from fundamentals import job
+    read, _ = reader()
+
+    def down(_body):
+        raise httpx.ConnectError("ai is off")
+    ns.run(CFG, store, now=NOW, read=read, extractor=down)    # two news_stream documents left PENDING
+    fetched = []
+    monkeypatch.setattr(job.intake, "reread", lambda fetcher, doc: fetched.append(doc["url"]) or None)
+    cfg = {**CFG, "companies": [{"nse_symbol": "HAL", "name": "HAL"}], "sources": {}}
+    job.refresh(cfg, store, now=NOW, extractor=lambda body: record(), list_ai=lambda s, d: [])
+    assert fetched == []

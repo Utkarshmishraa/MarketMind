@@ -46,9 +46,14 @@ def _hhmm(stamp: str) -> str:
     return str(stamp)[11:16]
 
 
-def pick_snapshots(heads: list[dict], points: list[str]) -> dict:
+def _mins(hhmm: str) -> int:
+    return int(hhmm[:2]) * 60 + int(hhmm[3:5])
+
+
+def pick_snapshots(heads: list[dict], points: list[str], max_age_minutes: int = 5) -> dict:
     """{root: {"points": {point: head}, "last": head, "by_minute": {...}}} choosing, per root and minute, the nearest
-    expiry; a point takes the newest snapshot at or before it."""
+    expiry; a point takes the newest snapshot at or before it, at most ``max_age_minutes`` old (a recorder gap leaves the
+    point empty: a 10:00 chain is never labelled 12:45)."""
     by_root: dict[str, list[dict]] = {}
     for h in heads:
         if P.real(h.get("spot")) and h.get("expiry"):
@@ -62,7 +67,7 @@ def pick_snapshots(heads: list[dict], points: list[str]) -> dict:
         minutes = sorted(nearest)
         picks = {}
         for point in points:
-            before = [m for m in minutes if _hhmm(m) <= point]
+            before = [m for m in minutes if _hhmm(m) <= point and _mins(point) - _mins(_hhmm(m)) <= int(max_age_minutes)]
             if before:
                 picks[point] = nearest[before[-1]]
         out[root] = {"points": picks, "last": nearest[minutes[-1]] if minutes else None, "first": nearest[minutes[0]] if minutes else None}
@@ -87,7 +92,7 @@ def chain_of(rows: list[dict], prev_ltp: dict) -> dict:
 def rebuild_day(day: str, heads: list[dict], rows_by_id: dict, prev_last_ltp: dict, cfg: dict, points: list[str]) -> list[dict]:
     """The rebuilt reads of one session: [{symbol, point, mood, spot, close_spot}] (pure; fixture-tested)."""
     from ideas import market_context as mc
-    picks = pick_snapshots(heads, points)
+    picks = pick_snapshots(heads, points, int(cfg["record"].get("max_snapshot_age_minutes", 5)))
     out = []
     cfg_bu = {"buildup": {"atm_strikes_each_side": int(cfg["positioning"]["buildup_strikes_each_side"])}}
     for root, got in picks.items():
@@ -126,7 +131,8 @@ def run(max_days: int, cfg: dict | None = None, archive_root: Path | None = None
     sched = shared.session.load()
     days = archived_days(root)
     with store.connect() as conn:
-        done = {r[0] for r in conn.execute("SELECT DISTINCT day FROM mood_reads WHERE basis=?", (rec.REBUILT,))}
+        conn.execute(DAYS_TABLE)
+        done = {r[0] for r in conn.execute("SELECT day FROM mood_history_days")}
     todo = [d for d in days if d not in done][: int(max_days)]
     minutes = float(cfg["record"]["next_hour_minutes"])
     summary = {"archived_days": len(days), "rebuilt_days": [], "skipped": [], "reads": 0}
@@ -134,19 +140,21 @@ def run(max_days: int, cfg: dict | None = None, archive_root: Path | None = None
         try:
             pts = [label for label, _ in mood_config.read_points(cfg, date.fromisoformat(day), sched)]
             heads, _ = _load_day(day, root)
-            picks = pick_snapshots(heads, pts)
+            picks = pick_snapshots(heads, pts, int(cfg["record"].get("max_snapshot_age_minutes", 5)))
             want = {h["id"] for g in picks.values() for h in g["points"].values()}
             _, rows = _load_day(day, root, want)
             prev = previous_last_ltp(days, day, root)
             built = rebuild_day(day, heads, rows, prev, cfg, pts)
         except sa.SnapshotArchiveUnavailable as exc:
             summary["skipped"].append(f"{day}: {exc}")
+            mark_day(store, day, "SKIPPED", str(exc))   # never retried every night (a day stays skipped, with why)
             continue
         for b in built:
             store.put_read(day=day, point=b["point"], symbol=b["symbol"], basis=rec.REBUILT, read_at=b["read_at"],
                            mood=b["mood"], spot=b["spot"])
             if b["close_spot"]:
                 store.set_close(day, b["symbol"], b["close_spot"])
+        mark_day(store, day, "REBUILT" if built else "NO_READS", f"{len(built)} reads")
         summary["rebuilt_days"].append(day)
         summary["reads"] += len(built)
         fill_previous_next_hour(store, days, day, root, minutes, sched)
@@ -155,6 +163,16 @@ def run(max_days: int, cfg: dict | None = None, archive_root: Path | None = None
     for line in summary["skipped"]:
         print(f"  skipped {line}", file=out)
     return summary
+
+
+DAYS_TABLE = ("CREATE TABLE IF NOT EXISTS mood_history_days (day TEXT PRIMARY KEY, state TEXT NOT NULL, "
+              "reason TEXT NOT NULL)")
+
+
+def mark_day(store: rec.MoodStore, day: str, state: str, reason: str) -> None:
+    with store.connect() as conn:
+        conn.execute(DAYS_TABLE)
+        conn.execute("INSERT OR REPLACE INTO mood_history_days VALUES (?,?,?)", (day, state, reason[:300]))
 
 
 def previous_last_ltp(days: list[str], day: str, root: Path) -> dict:

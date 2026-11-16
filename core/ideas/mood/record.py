@@ -70,8 +70,15 @@ class MoodStore:
         from shared.observability.sqlite_pool import pooled_connection
         if not self.read_only and not self._ready:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-        with pooled_connection(self.path) as conn:
-            if not self.read_only and not self._ready:
+        with pooled_connection(self.path, busy_ms=500 if self.read_only else 30000) as conn:
+            if self.read_only:   # the jobs-state copy: SELECT only, never a schema or a write (as the paper ledger's read)
+                conn.execute("PRAGMA query_only = ON")
+                try:
+                    yield conn
+                finally:
+                    conn.execute("PRAGMA query_only = OFF")   # the pooled connection is reused by this thread
+                return
+            if not self._ready:
                 conn.executescript(SCHEMA)
                 self._ready = True
             yield conn

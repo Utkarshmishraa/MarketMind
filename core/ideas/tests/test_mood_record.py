@@ -132,7 +132,8 @@ def row(sid, k, side, oi, chg, ltp, iv=18.0):
 def test_history_rebuild_picks_the_nearest_expiry_at_or_before_each_point():
     heads = [head(1, "09:29", 100.0), head(2, "09:29", 100.0, expiry="2026-11-24"), head(3, "15:29", 103.0)]
     picks = hj.pick_snapshots(heads, ["09:30", "15:00"])
-    assert picks["NIFTY"]["points"]["09:30"]["id"] == 1 and picks["NIFTY"]["points"]["15:00"]["id"] == 1
+    assert picks["NIFTY"]["points"]["09:30"]["id"] == 1
+    assert "15:00" not in picks["NIFTY"]["points"]     # review C2: a 09:29 chain is never the 15:00 read (recorder gap)
     assert picks["NIFTY"]["last"]["id"] == 3
     rows = {1: [row(1, k, s, 100, 50 if s == "PE" else 5, 10.0) for k in (95, 100, 105) for s in ("CE", "PE")]}
     prev = {("NIFTY", "2026-11-17"): {(float(k), s): 12.0 for k in (95, 100, 105) for s in ("CE", "PE")}}
@@ -188,3 +189,12 @@ def test_a4_an_unreadable_config_is_one_line_and_no_restart_loop(caplog):
         pass
     assert waits == [recorder.CONFIG_RETRY_SECONDS] * 3
     assert sum("Market mood is off" in r.getMessage() for r in caplog.records) == 1
+
+def test_c2_a_day_without_an_archive_is_recorded_skipped_and_not_retried(tmp_path):
+    root = tmp_path / "archive"
+    (root / "2026-11-13").mkdir(parents=True)          # a dated folder with no verified archive
+    store = rec.MoodStore(tmp_path / "h.sqlite3")
+    first = hj.run(20, CFG, archive_root=root, store=store, out=open(tmp_path / "log.txt", "w"))
+    assert len(first["skipped"]) == 1
+    again = hj.run(20, CFG, archive_root=root, store=store, out=open(tmp_path / "log2.txt", "w"))
+    assert again["skipped"] == [] and again["rebuilt_days"] == []

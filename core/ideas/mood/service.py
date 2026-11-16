@@ -232,6 +232,9 @@ class MoodService:
                                                                          int(n["page_limit"])))
 
     async def _iv_history(self, root: str, day: str) -> list[float]:
+        for key in [k for k in self._cache if k.startswith(f"iv:{root}:") and not k.endswith(day)]:
+            self._cache.pop(key, None)   # one kept day per index
+            self._locks.pop(key, None)
         return await self._cached(f"iv:{root}:{day}", lambda: self.inputs.atm_iv_history(root, day)) or []
 
     # ── breadth: read at the fixed read points only ─────────────────────────────────────────────────────────────────
@@ -268,6 +271,7 @@ class MoodService:
                     quotes = await self.inputs.quotes(names) if names else []
                     for old in [k for k in self._breadth_reads if k.split(":")[1] == key.split(":")[1]]:
                         del self._breadth_reads[old]   # one kept read per basis
+                        self._locks.pop(old, None)
                     self._breadth_reads[key] = quotes
         part = P.breadth(self._breadth_reads[key], self.cfg, basis=basis, index_change_pct=index_change_pct)
         when = "the last close" if point[1] == "close" else point[1]
@@ -443,12 +447,16 @@ class MoodService:
             out.append(mood)
         return out
 
-    @staticmethod
-    def _quote_time(q: dict | None, now: datetime) -> datetime | None:
-        """A quote's own time: its stamp when it carries one, else now in session; None without a quote."""
+    def _quote_time(self, q: dict | None, now: datetime) -> datetime | None:
+        """A quote's own time: its stamp when it carries one; else now in session and, off-market, the close that began
+        the quiet spell (shared.session.quiet_since: a Saturday read is "as of the close, Fri"); None without a quote."""
+        from ideas import market_context as mc
         if not q:
             return None
-        return _parse(q.get("timestamp") or q.get("last_trade_time")) or now
+        stamp = _parse(q.get("timestamp") or q.get("last_trade_time"))
+        if stamp:
+            return stamp
+        return now if mc.in_session(now, self._sched()) else shared.session.quiet_since(now, self._sched())
 
     async def stocks(self, symbols: list[str]) -> list[dict]:
         fno = set(await asyncio.to_thread(self.inputs.fno_names))

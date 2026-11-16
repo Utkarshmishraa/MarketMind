@@ -183,3 +183,12 @@ def test_no_number_of_the_label_lives_in_code(tmp_path):
         bad = tmp_path / "bad.yaml"
         bad.write_text("weights: {}\n", encoding="utf-8")
         mood_config.load(bad)
+
+
+def test_c4_breadth_says_which_reference_price_it_used():
+    with_vwap = [q(f"S{i}", 101, 100, vwap=100) for i in range(10)]
+    no_vwap = [q(f"S{i}", 101, 100) for i in range(10)]
+    mixed = with_vwap[:6] + no_vwap[6:]
+    assert "above the day's average price" in P.breadth(with_vwap, CFG, basis="x")["reason"]
+    assert P.breadth(no_vwap, CFG, basis="x")["facts"]["reference"] == "the open"
+    assert "(4 by the open" in P.breadth(mixed, CFG, basis="x")["reason"]
