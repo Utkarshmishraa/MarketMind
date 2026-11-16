@@ -41,7 +41,10 @@ def lim(tmp_path):
     conf = tmp_path / "ops.conf"
     conf.write_text("DEV_MEMORY_GUARD=1\nHEAVY_RUN_SLOTS=2\nHOLD_MAX_MIN=15\nPW_GB_PER_WORKER=1.5\n", encoding="utf-8")
     env = {k: v for k, v in os.environ.items() if not k.startswith(("MM_HEAVY", "MM_DEV"))}
-    env.update(MM_HEAVY_LOCK_DIR=str(tmp_path / "lock"), MM_OPS_CONF=str(conf), MM_HEAVY_POLL_S="0.1")
+    # in session (Tue 17 Nov 2026 10:00 IST, the one freeze rule): the fixed HEAVY_RUN_SLOTS these tests count on; the
+    # off-market slot count is tests/ops/test_parallel_heavy_runs.py
+    env.update(MM_HEAVY_LOCK_DIR=str(tmp_path / "lock"), MM_OPS_CONF=str(conf), MM_HEAVY_POLL_S="0.1",
+               MM_TEST_CLOCK="1", MM_NOW="2026-11-17T10:00:00+05:30")
     procs = []
 
     def start(name: str, slots: int = 1, **extra):

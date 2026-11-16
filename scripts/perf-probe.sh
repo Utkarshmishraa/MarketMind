@@ -14,7 +14,11 @@ export PATH=/opt/node/bin:/usr/local/bin:/usr/bin:/bin TMPDIR=/dev/shm
 if heavy_run_held; then echo "[perf-probe] skipped: memory hold is on ($(head -c 200 "$HEAVY_DIR/hold" 2>/dev/null))"; exit 0; fi
 # owner, 11 Nov 2026: the shared heavy-work lock skips this probe too (never queues behind a backtest)
 if why="$(heavy_work_why)"; then echo "[perf-probe] skipped: $why"; exit 0; fi
-heavy_run_acquire 1 "perf probe"
+# Owner, 16 Nov 2026 (that evening the probe waited off-market: "all 2 heavy-run slots are busy"): off-market the probe
+# is its own light class (one browser, read-only) and takes no heavy-run slot, so it neither waits for test runs nor
+# holds one back. In session (the one freeze rule) it takes a slot as before.
+if heavy_in_session; then heavy_run_acquire 1 "perf probe"
+else echo "[perf-probe] off-market: runs beside the heavy test runs (light, read-only; no heavy-run slot)"; fi
 # T-2290: Playwright from the install that matches core/web/package-lock.json (scripts/nm-cache.sh nm_for, the gate's
 # cached `npm ci`; inside the slot, so a first install after a lock change is the one heavy run), never a shared folder
 . "$REPO/scripts/nm-cache.sh"

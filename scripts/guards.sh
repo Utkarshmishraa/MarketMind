@@ -43,6 +43,42 @@ if [ "${1:-}" = --tar ]; then
   # owner, 12 Nov 2026: `mm guards` hands the commit's tree id; while RELEASE_FAST_UNTIL holds its pass is stamped
   if [ -n "$tree_key" ] && fast="$(source "$HEAVY_RUN" && heavy_release_fast)"; then echo "$fast"; export GUARDS_TREE_KEY="$tree_key"; fi
   [ -f "$archive" ] || { echo "usage: guards.sh --tar <archive.tar> [label]   (no file '$archive')"; exit 2; }
+  # Owner, 16 Nov 2026 (four `mm guards` of the same commit queued at once, each ~70 s): one run per tree and manifest.
+  # Key = the tree id + a digest of the archive's tests/guards.txt. A recorded PASS answers at once; a caller that finds
+  # the same key running waits for that run's result instead of starting another; a FAILED result is never recorded
+  # (the next caller runs again). A branch record (MM_ARCH_DIFF) is outside the tree: such a run is never answered here.
+  cache="${GATE_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/marketmind-gate}"; stamps="$cache/guards-passed"
+  done_key=""
+  case "$tree_key" in ''|*[!0-9a-f]*) ;; *)
+    [ -z "${MM_ARCH_DIFF:-}" ] && done_key="$tree_key-m$(tar -xOf "$archive" tests/guards.txt 2>/dev/null | sha256sum | cut -c1-16)";;
+  esac
+  recorded() {   # -> 0 + the pass line when this tree and manifest passed before
+    [ -n "$done_key" ] && [ -f "$stamps/$done_key" ] || return 1
+    # while RELEASE_FAST_UNTIL holds the gate of the same tree reads the tree-alone stamp: keep it there too
+    [ -n "${GUARDS_TREE_KEY:-}" ] && [ ! -f "$stamps/$GUARDS_TREE_KEY" ] && cp "$stamps/$done_key" "$stamps/$GUARDS_TREE_KEY" 2>/dev/null
+    echo "[PASS] guards — this tree and manifest passed before (${done_key:0:12}, $(cut -d' ' -f1 "$stamps/$done_key" | head -1))"
+    echo "GUARDS PASSED $label (recorded $(cut -d' ' -f2 "$stamps/$done_key" | head -1))"
+  }
+  if [ -n "$done_key" ]; then
+    recorded && exit 0
+    running="$cache/guards-running"; mkdir -p "$running" "$stamps"
+    exec 8>>"$running/$done_key.lock"
+    if ! flock -n 8; then
+      echo "[guards] the guards of this tree are already running ($(head -1 "$running/$done_key.who" 2>/dev/null));" \
+           "waiting for that run's result instead of starting another"
+      t0="$(date +%s)"
+      flock -w "${GUARDS_SAME_TREE_WAIT_S:-5400}" 8 || echo "[guards] the other run did not end in time; checking here"
+      recorded && exit 0
+      if [ -f "$running/$done_key.failed" ] && [ "$(stat -c %Y "$running/$done_key.failed")" -ge "$t0" ]; then
+        cat "$running/$done_key.failed"
+        echo "GUARDS FAILED $label: the run of the same tree that was running failed (not recorded: the next call runs again)"
+        exit 1
+      fi
+      echo "[guards] that run ended without a result; checking here"
+    fi
+    echo "$label pid $$ since $(date -u +%H:%M:%SZ)" >"$running/$done_key.who"
+    rm -f "$running/$done_key.failed"
+  fi
   # owner, 11 Nov 2026: an agent's `mm guards` takes one heavy-run slot and the shared heavy-work lock (no run beside a
   # backtest in the jobs container or on a VM short of memory); inside a gate the gate's slot covers it
   source "$HEAVY_RUN" && heavy_run_acquire 1 "guards ${label:-$archive}"
@@ -57,8 +93,12 @@ if [ "${1:-}" = --tar ]; then
   trap 'rm -rf "$shm" "$gtmp"' EXIT
   trap 'exit 130' INT; trap 'exit 143' TERM HUP
   if ! tar -x -C "$shm" -f "$archive"; then echo "GUARDS FAILED $label: cannot unpack $archive"; exit 1; fi
-  TMPDIR="$gtmp" bash "${BASH_SOURCE[0]}" "$shm" "${label:-$archive}"
-  exit $?
+  if [ -z "$done_key" ]; then TMPDIR="$gtmp" bash "${BASH_SOURCE[0]}" "$shm" "${label:-$archive}"; exit $?; fi
+  TMPDIR="$gtmp" bash "${BASH_SOURCE[0]}" "$shm" "${label:-$archive}" 8>&- | tee "$gtmp/out.log"
+  rc="${PIPESTATUS[0]}"
+  if [ "$rc" = 0 ]; then echo "$label $(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$stamps/$done_key"
+  else tail -60 "$gtmp/out.log" >"$running/$done_key.failed"; fi
+  exit "$rc"
 fi
 
 DIR="${1:-}"

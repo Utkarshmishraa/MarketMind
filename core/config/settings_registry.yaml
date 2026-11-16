@@ -4849,6 +4849,38 @@ settings:
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: Edit deploy/ops.conf; the next test run reads it.
+- id: ops.heavy_run_slots_max
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: HEAVY_RUN_SLOTS_MAX
+  default: '6'
+  label: Heavy test runs at once off-market (most)
+  meaning: Off-market the heavy-run slot count follows the machine (the smallest of this, slots in use + free WSL memory / HEAVY_RUN_SLOT_MB, CPUs / 4; at least 1); in session or beside a backtest HEAVY_RUN_SLOTS stays.
+  unit: runs
+  range: 1-12
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next test run reads it.
+- id: ops.heavy_run_slot_mb
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: HEAVY_RUN_SLOT_MB
+  default: '2500'
+  label: Free memory per heavy test run off-market
+  meaning: One more heavy test run may start off-market for each this many MB of free WSL memory (first value, not measured per run yet).
+  unit: MB
+  range: 1000-8000
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next test run reads it.
 - id: ops.pw_gb_per_worker
   group: ops
   source:
@@ -5262,6 +5294,70 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf; the next reaper run reads it.
+- id: ops.win_orphan_max_age
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: WIN_ORPHAN_MAX_AGE_MIN
+  default: '30'
+  label: Leftover Windows tail / sleep age
+  meaning: The reaper ends Git Bash tail.exe / sleep.exe and wsl.exe wrappers running tail or sleep whose parent process is gone and that run longer than this; never any other process.
+  unit: minutes
+  range: 10-480
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next reaper run reads it.
+- id: ops.wsl_run_max_minutes
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: WSL_RUN_MAX_MINUTES
+  default: '45'
+  label: Longest wrapped WSL script
+  meaning: scripts/wsl-run.sh ends a wrapped script and its processes after this many minutes (exit 124, one plain line), so a stuck test cannot hold a heavy-run slot; MM_WSL_RUN_MAX_MIN sets one run (0 = no limit).
+  unit: minutes
+  range: 0-240
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next test run reads it.
+- id: ops.wsl_run_long_max_minutes
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: WSL_RUN_LONG_MAX_MINUTES
+  default: '240'
+  label: Longest wrapped gate run
+  meaning: The limit of scripts/wsl-run.sh for the scripts named in WSL_RUN_LONG_SCRIPTS (the gates and precheck; the full suite is long).
+  unit: minutes
+  range: 0-600
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next test run reads it.
+- id: ops.wsl_run_long_scripts
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: WSL_RUN_LONG_SCRIPTS
+  default: 'run-gate.sh release-gate.sh precheck.sh'
+  label: Scripts with the long WSL limit
+  meaning: Script file names that scripts/wsl-run.sh gives WSL_RUN_LONG_MAX_MINUTES instead of WSL_RUN_MAX_MINUTES.
+  unit: names
+  range: script names
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf; the next test run reads it.
 - id: ops.reaper_every
   group: ops
   source:

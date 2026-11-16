@@ -513,7 +513,10 @@ switch ($Command) {
         if ($LASTEXITCODE -ne 0 -or -not $sha) { Say "guards: unknown commit or folder '$target'"; exit 2 }
         $sha8 = "$sha".Substring(0, 8)
         if (& git -C $gitDir status --porcelain --untracked-files=no) { Say "guards: $gitDir has uncommitted changes; checking the committed $sha8 only" }
-        $tar = Join-Path $env:TEMP "mm-guards-$sha8.tar"
+        # owner, 16 Nov 2026: callers of the same commit at once each have their own archive (one caller's clean-up never
+        # removes another's); guards.sh then runs that tree once: a recorded pass answers at once ("GUARDS PASSED <sha8>
+        # (recorded <time>)"), a second caller waits for the running one's result
+        $tar = Join-Path $env:TEMP "mm-guards-$sha8-$PID.tar"
         & git -C $gitDir -c core.eol=lf archive --format=tar -o $tar $sha
         if ($LASTEXITCODE -ne 0) { Say "guards: git archive of $sha8 failed"; exit 2 }
         $wslTar = '/mnt/' + $tar.Substring(0, 1).ToLower() + ($tar.Substring(2) -replace '\\', '/')
