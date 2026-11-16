@@ -100,6 +100,18 @@ try {
     Check (-not (Test-Path -LiteralPath "$clashFinal.partial")) 'no duplicate .partial is left'
     $cs = Get-Content -LiteralPath (Join-Path $clashTarget 'copy_status.json') -Raw | ConvertFrom-Json
     Check ($cs.state -eq 'OK' -and $cs.note -match 'by hand') "status names the hand copy (got $($cs.note))"
+    # review 17 Nov 2026 (D2): a hand copy with one volume lacking its COMPLETE is not accepted as verified
+    $twoData = Join-Path $work 'two-data'; $twoDay = Join-Path $twoData 'volume-backup\2026-11-15'
+    New-Snap (Join-Path $twoDay 'tracker-state') 'tracker.sqlite3' 'a db' $t0
+    New-Snap (Join-Path $twoDay 'orchestrator-state') 'orch.sqlite3' 'b db' $t0
+    Set-Content -LiteralPath (Join-Path $twoDay 'COMPLETE') -Value 'done' -Encoding ascii
+    $twoTarget = Join-Path $work 'two-target'; $twoFinal = Join-Path $twoTarget "$env:COMPUTERNAME-volume-backup-2026-11-15"
+    New-Item -ItemType Directory -Force -Path $twoTarget | Out-Null
+    Copy-Item -LiteralPath $twoDay -Destination $twoFinal -Recurse
+    Remove-Item -LiteralPath (Join-Path $twoFinal 'orchestrator-state\COMPLETE')
+    Check ((Copy-Run @('-Target', $twoTarget, '-LocalData', $twoData, '-AllowSameDrive')) -eq 0) 'a hand copy with an unfinished volume is copied again'
+    Check (@(Get-ChildItem -LiteralPath $twoTarget -Directory -Filter "$env:COMPUTERNAME-volume-backup-2026-11-15.replaced-*").Count -eq 1 -and (Test-Path -LiteralPath (Join-Path $twoFinal 'orchestrator-state\COMPLETE'))) 'the unfinished hand copy is moved aside (old code: given COPIED_FROM)'
+
     # a different (damaged) folder under the final name: moved aside, never deleted, and the new copy takes the name
     Remove-Item -LiteralPath $clashFinal -Recurse -Force
     Copy-Item -LiteralPath $clashDay -Destination $clashFinal -Recurse

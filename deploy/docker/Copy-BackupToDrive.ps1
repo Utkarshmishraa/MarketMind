@@ -75,6 +75,9 @@ function Test-SameVerifiedCopy([string]$Existing, [string]$Reference) {
     $mine = Get-ManifestPrints $Existing; $want = Get-ManifestPrints $Reference
     if (-not $want.Count) { return "no manifest in $Reference" }
     if ($mine.Count -ne $want.Count -or @($want.Keys | Where-Object { $mine[$_] -ne $want[$_] }).Count) { return 'its manifests differ from the backup' }
+    # review 17 Nov 2026 (D2): Test-Copy checks only manifests with COMPLETE beside them; every wanted one must be checked
+    $finished = @($mine.Keys | Where-Object { Test-Path -LiteralPath (Join-Path (Split-Path -Parent ($Existing.TrimEnd('\') + $_)) 'COMPLETE') }).Count
+    if ($finished -ne $want.Count) { return "only $finished of $($want.Count) manifests are finished (COMPLETE)" }
     $problems = @(Test-Copy $Existing)
     if ($problems.Count) { return "$($problems.Count) file problem(s), first: $($problems[0])" }
     return ''
