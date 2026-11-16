@@ -198,9 +198,29 @@ def _official_industries() -> tuple[dict[str, str], str | None]:
     return listing.industries, f"NSE NIFTY 50 constituent list, Industry ({listing.source_url}, {when}, {listing.status})"
 
 
+def _sector_sources() -> tuple[dict[str, str], dict[str, str]]:
+    """Owner 16 Nov 2026 (10 of 13 holdings read "Sector not known": the NIFTY 50 list covers 50 stocks): the sector of
+    each symbol and its source label. The dated NIFTY 50 list first, then NSE's NIFTY 500 list with the same 'Industry'
+    column, which market_config already reads (no new source). A stock in neither stays "Sector not known"."""
+    sectors: dict[str, str] = {}
+    sources: dict[str, str] = {}
+    try:
+        from src.services.market_config import get_industries
+        wide, wide_source = get_industries()
+    except Exception as exc:  # noqa: BLE001 - no NIFTY 500 list: the NIFTY 50 list alone
+        _log.warning("holdings sector: NIFTY 500 industry list unreadable (%s)", type(exc).__name__)
+        wide, wide_source = {}, None
+    narrow, narrow_source = _official_industries()
+    for table, label in ((wide, wide_source), (narrow, narrow_source)):   # the NIFTY 50 list wins where both name one
+        for symbol, industry in table.items():
+            if industry:
+                sectors[symbol.upper()], sources[symbol.upper()] = industry, label
+    return sectors, sources
+
+
 def _normalize_holdings(raw: list, broker: str) -> list[dict]:
     out = []
-    industries, industry_source = _official_industries()
+    industries, industry_sources = _sector_sources()
     for item in raw:
         if not isinstance(item, dict):
             continue
@@ -262,7 +282,7 @@ def _normalize_holdings(raw: list, broker: str) -> list[dict]:
             "soldQuantity": sold,
             "pledgedQuantity": pledged,
             "sector": industries.get(symbol.upper()) or SECTOR_NOT_KNOWN,
-            "sectorSource": industry_source if symbol.upper() in industries else None,
+            "sectorSource": industry_sources.get(symbol.upper()),
             "exchange": str(item.get("exchange") or "NSE"),
             "isin": str(item.get("isin") or ""),
             "instrument_token": int(item.get("instrument_token") or 0),
