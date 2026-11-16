@@ -1,6 +1,6 @@
 """D-013 (owner 12 Nov 2026 ~19:00 IST: "going forward i dont want any alerts to be blocked now since we have data for
 backtesting"): no backtest, certification or proof result keeps an idea out of Ready to take or silences its alert. The
-idea flows with its backtest chip (PROVEN / SMALL EDGE / NO EDGE / NOT TESTED, with its sample size) and its proof line;
+idea flows with its backtest chip (PROVEN / POSITIVE SO FAR / NO EDGE / NOT TESTED, with its sample size) and its proof line;
 the data-quality and safety checks still refuse (fail closed).
 
 Old code: a card with a NO EDGE verdict in any mode but advisory, a card of an idea type not proven on paper (T-2688,
@@ -56,7 +56,7 @@ def test_the_ready_alert_and_its_verification_say_ready_with_the_lines():
 
 @pytest.mark.parametrize("gate, exp, grade", [
     ({"verdict": "ELIGIBLE"}, 120.0, desk_action.PROVEN),
-    ({"verdict": "HOLD"}, 40.0, desk_action.SMALL_EDGE),
+    ({"verdict": "HOLD"}, 40.0, desk_action.POSITIVE_SO_FAR),   # review C F-7: never SMALL EDGE on a card cell
     ({"verdict": "HOLD"}, 0.0, desk_action.NO_EDGE),
     ({"verdict": "HOLD", "code": "NO_CACHE"}, None, desk_action.NOT_TESTED),
 ])

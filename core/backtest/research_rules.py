@@ -113,6 +113,9 @@ DELIVERY_NOTIONAL = 100_000.0
 MIN_DEV_BARS = 60
 LAYERS = {"development": "UNDERLYING_REPLAY", "forward": "UNDERLYING_FORWARD"}
 PROVEN, SMALL_EDGE, NO_EDGE = "PROVEN", "SMALL EDGE", "NO EDGE"
+# review C F-7 (17 Nov 2026): a figure positive after costs that none of the SMALL EDGE checks below has judged (an idea
+# card's backtest cell): never called SMALL EDGE, which only ``tier_of`` gives
+POSITIVE_SO_FAR, NOT_TESTED = "POSITIVE SO FAR", "NOT TESTED"
 NOT_SCORED = "NOT SCORED YET"   # T-3433 C2: a registered line with no development result yet: never graded, never a p of 1
 CONTROL_PREFIX, CONTROL = "CONTROL_", "CONTROL"   # T-3256: a no-signal control row's name prefix and its result state
 TIERS = (NO_EDGE, SMALL_EDGE, PROVEN)
@@ -971,6 +974,17 @@ def edge_over_control(line: dict, control: dict | None) -> dict | None:
         halves[half] = {"n": h.get("n") or 0, "mean": round(_center(h) - _center(ch), 3) if ok else None}
     return {"all": {"n": a["n"], "days": a.get("days"), "mean": round(diff, 3), "t": t, "control_mean": c["mean"], "control_n": c["n"]},
             "halves": halves}
+
+
+def card_grade(certified: bool, expectancy: float | None) -> str:
+    """Review C F-7: the grade word of a figure the library's checks did not run on (an idea card's backtest cell). PROVEN
+    only when certification passed every test, POSITIVE SO FAR when the expectancy after costs is above zero, NO EDGE at
+    or below zero, NOT TESTED without a figure. SMALL EDGE is never given here: it means ``tier_of``'s checks passed."""
+    if expectancy is None:
+        return NOT_TESTED
+    if certified:
+        return PROVEN
+    return POSITIVE_SO_FAR if expectancy > 0 else NO_EDGE
 
 
 def tier_of(line: dict, neighbours: list[dict], holm_p: float | None, bh_q: float | None, forward: dict | None, proof: dict | None = None) -> dict:

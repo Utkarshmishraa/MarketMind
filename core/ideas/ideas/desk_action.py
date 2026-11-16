@@ -16,7 +16,7 @@ now since we have data for backtesting"): no backtest, certification or proof re
 take, whatever risk.yaml backtest_gate.mode says. Every row carries ``backtest_advisory`` {text, tone, grade, n}: the
 verdict in plain words ("Backtest (managed exit): loses ₹186 / lot after costs (604 past trades, T1 58% vs 64%
 needed) - advisory, not a block"; T-2421: the exit the figure judges is named), tone ``warn`` (amber) unless the
-expectancy after costs is above zero (``good``, green), and its chip ``grade`` (PROVEN / SMALL EDGE / NO EDGE /
+expectancy after costs is above zero (``good``, green), and its chip ``grade`` (PROVEN / POSITIVE SO FAR / NO EDGE /
 NOT TESTED) with the sample size ``n``. An idea type not yet proven on paper (card_readiness ``unproven``) and an index
 family with no backtest support (``no_backtest_support``) are lines on the card and its alert, never a block. A card
 stored HELD_BACKTEST before 29 Oct stays Watch only: stored statuses are history and are never rewritten.
@@ -237,19 +237,17 @@ def _rate(value) -> float | None:
     return None if v is None else v / 100 if v > 1 else v
 
 
-# D-013 (owner 12 Nov 2026): the one backtest chip of a card, beside its plain line; never a gate
-PROVEN, SMALL_EDGE, NO_EDGE, NOT_TESTED = "PROVEN", "SMALL EDGE", "NO EDGE", "NOT TESTED"
+# D-013 (owner 12 Nov 2026): the one backtest chip of a card, beside its plain line; never a gate. Review C F-7: its words
+# are the research library's (backtest.research_rules: one definition); a card cell is never SMALL EDGE (no t, n or
+# false-discovery check ran on it): positive after costs reads POSITIVE SO FAR
+from backtest.research_rules import NO_EDGE, NOT_TESTED, POSITIVE_SO_FAR, PROVEN  # noqa: E402
 
 
 def backtest_grade(verdict: dict, expectancy: float | None) -> str:
-    """D-013: PROVEN when the frozen verdict passed every certification test (ELIGIBLE), SMALL EDGE when the expectancy
-    after costs is above zero without that, NO EDGE at or below zero, NOT TESTED when there is no figure of the running
-    code. A label only."""
-    if expectancy is None:
-        return NOT_TESTED
-    if verdict.get("verdict") == "ELIGIBLE":
-        return PROVEN
-    return SMALL_EDGE if expectancy > 0 else NO_EDGE
+    """D-013 / review C F-7: research_rules.card_grade on the card's frozen verdict (PROVEN only when ELIGIBLE) and its
+    expectancy after costs. A label only."""
+    from backtest.research_rules import card_grade
+    return card_grade(verdict.get("verdict") == "ELIGIBLE", expectancy)
 
 
 def backtest_advisory(item: dict) -> dict:

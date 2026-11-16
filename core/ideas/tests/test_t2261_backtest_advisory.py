@@ -78,7 +78,7 @@ def test_a_positive_backtest_is_green_and_a_missing_figure_is_amber_never_a_bloc
     assert good["desk_action"] == "TAKE"
     assert good["backtest_advisory"] == {"text": "Backtest (managed exit): makes +₹420 / lot after costs — advisory",
                                          "tone": "good", "grade": good["backtest_advisory"]["grade"], "n": None}
-    assert good["backtest_advisory"]["grade"] in ("PROVEN", "SMALL EDGE")
+    assert good["backtest_advisory"]["grade"] in ("PROVEN", "POSITIVE SO FAR")
     none = desk_action.verdict(take_card(payload__backtest_gate={"verdict": "HOLD", "code": "NO_CACHE"}), "items")
     assert none["desk_action"] == "TAKE"
     assert none["backtest_advisory"] == {"text": "Backtest not available: no backtest results on this machine yet "
