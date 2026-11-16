@@ -51,6 +51,16 @@ def test_a_percent_is_not_a_price_level_and_a_price_is_not_a_percent():
     assert grounding.ungrounded(["NIFTY moved 24000%."], ev) == ["24000"]
 
 
+def test_a_percent_written_with_a_space_is_still_a_percent():
+    """Workstream C (17 Nov 2026): the house style writes "36.0 %". With the space the figure was read as a plain number,
+    so "won the first target 36.0 % of the time" failed as a price level against a held win_pct of 36.0."""
+    ev = {"similar": {"win_pct": 36.0, "alerts": 645}, "price": {"ltp": 24000}}
+    assert grounding.ungrounded(["Similar alerts reached the first target 36.0 % of the time."], ev) == []
+    assert grounding.ungrounded(["Similar alerts reached the first target 36.0 % of the time."], ev) == []
+    assert grounding.figures_in("up 2.4 %")[0].percent and not grounding.figures_in("2.4 points")[0].percent
+    assert grounding.ungrounded(["The target is 36.0 points away."], ev) == ["36.0"]   # still not a level
+
+
 def test_a_figure_written_in_an_evidence_string_is_bound_to_the_index_named_there():
     ev = {"subject": "BANKNIFTY", "library": [{"title": "NIFTY hit 24,000 on Friday", "excerpt": "Banks lagged."}]}
     assert grounding.ungrounded(["BANKNIFTY at 24,000."], ev) == ["24,000"]
