@@ -79,7 +79,7 @@ export function usePaperTodayCards() {
   const closedCard = {id: 'paper-today', title: view.title, w: 2, provenance: label, urgency: 'info', calm: true, help: HELP,
     count: view.closed.length || null, asOf: view.asOf, staleAfterS: view.live ? 120 : undefined, closed: !view.live,
     body: <div data-testid="paper-today-card">
-      <p className={own.line} data-testid="paper-today-summary">{view.counts}{view.heading ? <> · <span data-testid="paper-today-session">{view.heading}</span></> : null}</p>
+      <p className={own.line} data-testid="paper-today-summary">{view.counts}{String(view.heading || '').trim() ? <> · <span data-testid="paper-today-session">{view.heading}</span></> : null}</p>
       <FactTiles tiles={view.tiles} label="The day's result" testId="paper-today-tiles" />
       {view.state === 'empty' ? <p className={own.line} data-testid="paper-today-empty">{view.empty}</p> : null}
       <div data-testid="paper-today-trades">{view.groups.map(g => <Group key={g.key} group={g} />)}</div>

@@ -26,7 +26,7 @@ describe('T-2079 one backtest wording for the Desk and the Backtest page', () =>
   it('rules changed: says so with the rebuild finish time, on both', () => {
     // T-3273: the Backtest page's header line carries the same sentence behind its status word
     const head = runLine({backtest: {state: 'OLDER_VERSION', freshness: RULES, finished_at: RULES.rules.finished_at}, research: {state: 'OK', built_at: '2026-10-28T17:00:00Z'}}, NOW);
-    expect(head.word).toBe('Rebuilding');
+    expect(head.word).toBe('Being rebuilt');   // UI spec RR8
     expect(head.title).toContain('Rules changed since the last run (28 Oct): rebuild running, done ~04:10');
     const noRun = {...RULES, rules: {state: 'CHANGED', finished_at: RULES.rules.finished_at, rebuild: null}};
     expect(backtestStatus(noRun, {now: NOW}).text).toBe('Rules changed since the last run (28 Oct): rebuild not running yet (it runs after the close)');
@@ -50,10 +50,10 @@ describe('T-2079 one backtest wording for the Desk and the Backtest page', () =>
   it('T-3273: the Backtest header says Done only when current, and a research night that could not be read says so', () => {
     const ok = runLine({backtest: {state: 'OK', freshness: MINOR, finished_at: '2026-10-28T11:33:52+00:00'}, research: {state: 'OK', built_at: '2026-10-28T17:00:00Z', failed: 0, waiting: 3}}, NOW);
     expect(ok).toMatchObject({word: 'Done', tone: 'ok'});
-    expect(ok.text).toBe('Backtest 28 Oct 17:03 · Research rules 28 Oct (3 wait for the next night)');
+    expect(ok.text).toBe('Backtest Wed 28 Oct 17:03 · rules last run Wed 28 Oct (3 run next night)');   // UI spec RR8
     const bad = runLine({backtest: {state: 'OK', freshness: MINOR, finished_at: '2026-10-28T11:33:52+00:00'}, research: {state: 'UNAVAILABLE', reason: 'not run yet'}}, NOW);
     expect(bad).toMatchObject({word: 'Check', tone: 'act'});
-    expect(bad.text).toContain('Research rules could not be read');
+    expect(bad.text).toContain('research rules could not be read');
     expect(bad.title).toContain('not run yet');
   });
 });

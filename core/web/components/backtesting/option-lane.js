@@ -13,15 +13,19 @@ export function optionLaneModel(block) {
   if (block.state !== 'RAN') return {state: 'na', result: 'Fail', tone: 'act', rows: [], fails: fails.length ? fails : ['the lane block was not built']};
   const d = block.delay_s || {};
   const rows = [
-    {key: 'expected', label: 'Expected from the tape', value: n(block.expected), sentence: `The recorded tape should have triggered ${n(block.expected)} lane decisions in the window.`},
+    {key: 'expected', label: 'Expected', value: n(block.expected), sentence: `The recorded tape should have triggered ${n(block.expected)} lane decisions in the window.`},
     {key: 'reached', label: 'Reached the lane', value: n(block.reached), sentence: `${n(block.reached)} of them reached the options alert lane.`},
     {key: 'missed', label: 'Missed by the lane', value: n(block.missed), level: block.missed ? 'watch' : undefined, sentence: `${n(block.missed)} expected triggers the lane never decided.`},
     {key: 'refused', label: 'Refused by a check', value: String(sum(block.refused)), sentence: `Refused: ${Object.entries(block.refused || {}).map(([k, v]) => `${k.toLowerCase().replace(/_/g, ' ')} ${v}`).join(', ') || 'none'}.`},
     {key: 'contract', label: 'No eligible contract', value: n(block.no_contract), sentence: `${n(block.no_contract)} had no eligible contract or levels.`},
     {key: 'late', label: 'Seen late', value: n(block.seen_late), sentence: `${n(block.seen_late)} were first seen after their candle.`},
-    {key: 'delay', label: 'Delay p50 / p95', value: `${n(d.p50)} / ${n(d.p95)} s`, level: num(d.p95) !== null && num(d.hard) !== null && d.p95 > d.hard ? 'watch' : undefined,
+    {key: 'delay', label: 'Typical / slowest delay', value: `${n(d.p50)} / ${n(d.p95)} s`, level: num(d.p95) !== null && num(d.hard) !== null && d.p95 > d.hard ? 'watch' : undefined,
       sentence: `Decision delay p50 ${n(d.p50)} s, p95 ${n(d.p95)} s, max ${n(d.max)} s over ${n(d.n)} decisions; limits ${n(d.target)} / ${n(d.hard)} s. ${block.delay_note || ''}`.trim()},
     {key: 'alerts', label: 'Alerts sent', value: n(block.alerts_sent), sentence: `${n(block.alerts_sent)} alerts sent, ${n(block.outside_window)} outside the window. Evening list: ${block.watchlist || 'not stated'}.`},
   ];
-  return {state: 'ok', result: block.result === 'PASS' ? 'Pass' : 'Fail', tone: block.result === 'PASS' ? 'ok' : 'act', rows, fails};
+  // UI spec RT5 (16 Nov: a green "Pass" beside 224 of 252 refused): the verdict says what passed, the counts in its tooltip
+  const pass = block.result === 'PASS';
+  const resultTitle = `The lane check ${pass ? 'passed' : 'failed'}: ${n(block.reached)} of ${n(block.expected)} expected triggers reached the lane, `
+    + `${String(sum(block.refused))} were refused by a check (a refusal is a decision), ${n(block.missed)} were missed, ${n(block.alerts_sent)} alerts were sent.`;
+  return {state: 'ok', result: pass ? 'Lane check passed' : 'Lane check failed', resultTitle, tone: pass ? 'ok' : 'act', rows, fails};
 }

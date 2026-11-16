@@ -106,7 +106,7 @@ describe('the families table: one row per family and side, graded, best grade fi
     expect(html).toContain('data-testid="backtest-details"');
     const visible = text(html);
     expect(visible).toContain('Done');
-    expect(visible).toContain('Backtest 8 Nov 15:37 · Research rules 6 Nov');
+    expect(visible).toContain('Backtest Sun 8 Nov 15:37 · rules last run Fri 6 Nov');   // UI spec RR8
     expect(visible).not.toMatch(CODES);
   });
 });
@@ -251,8 +251,8 @@ describe('research rules: by market type, graded over plain buying', () => {
 describe('Results: one card per kind of detail, act / watch / info first', () => {
   it('T-3404 / T-3635: summary, my strategies, winning now, rules by family, the day, idea types, research rules; every card has a title', async () => {
     const html = await render();
-    expect(cardIds(html)).toEqual(['results-summary', 'my-strategies', 'winning-now', 'research-families', 'my-strategies-day', 'families', 'research-rules']);
-    expect((html.match(/<h2>[^<]+<\/h2>/g) || []).length).toBe(7);
+    expect(cardIds(html)).toEqual(['my-strategies', 'winning-now', 'research-families', 'my-strategies-day', 'families', 'research-rules']);   // UI spec RR5: the summary is the KPI strip
+    expect((html.match(/<h2>[^<]+<\/h2>/g) || []).length).toBe(6);
   });
 
   it('T-3404: My strategies is one table, a row per setup (live with an edge first), with the facts the old cards showed', async () => {
@@ -286,9 +286,10 @@ describe('Test a day: the options alert lane block of the newest run', () => {
     no_contract: 1, seen_late: 0, delay_s: {p50: 3, p95: 12, max: 20, n: 7, target: 5, hard: 10}, alerts_sent: 5, outside_window: 0, watchlist: 'read', delay_note: 'n'};
   it('counts as glance rows, one result word, the fail reasons in words', () => {
     const v = optionLaneModel(BLOCK);
-    expect(v).toMatchObject({state: 'ok', result: 'Fail', tone: 'act', fails: ['2 expected triggers the lane missed']});
-    expect(Object.fromEntries(v.rows.map(r => [r.label, r.value]))).toMatchObject({'Expected from the tape': '9', 'Reached the lane': '7',
-      'Missed by the lane': '2', 'Refused by a check': '1', 'Delay p50 / p95': '3 / 12 s', 'Alerts sent': '5'});
+    expect(v).toMatchObject({state: 'ok', result: 'Lane check failed', tone: 'act', fails: ['2 expected triggers the lane missed']});   // UI spec RT5
+    expect(v.resultTitle).toContain('7 of 9 expected triggers reached the lane');
+    expect(Object.fromEntries(v.rows.map(r => [r.label, r.value]))).toMatchObject({'Expected': '9', 'Reached the lane': '7',
+      'Missed by the lane': '2', 'Refused by a check': '1', 'Typical / slowest delay': '3 / 12 s', 'Alerts sent': '5'});
     expect(v.rows.find(r => r.key === 'delay').level).toBe('watch');   // p95 past the hard limit
     expect(v.rows.find(r => r.key === 'refused').sentence).toBe('Refused: quote stale 1.');
     expect(optionLaneModel({state: 'NOT_RUN', fail_reasons: ['the run holds no lane decisions file']})).toMatchObject({state: 'na', result: 'Fail'});

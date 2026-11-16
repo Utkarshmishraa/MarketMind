@@ -35,7 +35,9 @@ export default function BacktestPaper() {
   const [scores, sessions] = usePaperScoreCards(kind);
   const performance = usePerformanceCards();
   const bar = <div className={own.bar} data-testid="paper-ledger-page">
-    <span data-testid="paper-ledger-banner" aria-label={simulationLabel(kind)}><Chip tone="dec">{simulationLabel(kind)}</Chip></span>
+    {/* UI spec RP9 (16 Nov: all-caps "LIVE-DATA PAPER OUTCOME"): one short chip; the provenance words are its tooltip.
+        WP-1: the shared ProvenanceChip (X16) */}
+    <span data-testid="paper-ledger-banner" aria-label={simulationLabel(kind)} title={simulationLabel(kind)}><Chip tone="dec">{kind === 'REPLAY' ? 'Replay' : 'Paper'}</Chip></span>
     <span>No orders are placed, changed or cancelled.</span>
     <span className={own.barEnd}>
       <span className={own.seg} role="group" aria-label="Score source">

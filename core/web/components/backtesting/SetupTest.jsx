@@ -66,6 +66,12 @@ const extraOn = (group, config) => group.fields.some(f => f.kind === 'switch' &&
 /** T-3636 (owner 15 Nov 2026: a ~40-field form squeezed into one column): every section is a collapsible group (the
  *  first open, any with a problem open); the extras are one chip list (on / off), and an extra opens only when it is on
  *  or has a problem. */
+// UI spec RT3 (16 Nov: "Starting values: the owner's sentence and house values, not tuned or validated." from
+// core/backtest/setup_runs.py): the line in plain words; any other served line is shown as sent.
+// WP-1: use lib/plain-words.js once the display-name map carries served sentences.
+const STARTING_WORDS = {"Starting values: the owner's sentence and house values, not tuned or validated.": 'Starting values: your defaults, not tested.'};
+export const startingWords = text => STARTING_WORDS[String(text || '').trim()] || text || '';
+
 export function Groups({groups, config, problems, onChange}) {
   const fields = group => <div className={own.fields}>{group.fields.map(field => <Field key={field.path} field={field} config={config} problem={problemFor(problems, field.path)} onChange={onChange} />)}</div>;
   const bad = group => group.fields.some(f => problemFor(problems, f.path));
@@ -232,9 +238,10 @@ export function useSetupTestCards(card = null) {
   const loose = loosePlaces(problems, body?.groups);
 
   const cards = [
-    {id: 'setup', title: 'Your setup', w: 2, urgency: 'info', help: SETUP_HELP, chip: <Chip tone="dec">Research</Chip>, body: !config ? <p className={own.say} role="status">Loading…</p> : <section aria-label="Your setup" data-testid="setup-form">
+    {id: 'setup', title: 'Your setup', urgency: 'info',   // UI spec RT2: one column (the form used a third of two)
+      help: SETUP_HELP, chip: <Chip tone="dec">Research</Chip>, body: !config ? <p className={own.say} role="status">Loading…</p> : <section aria-label="Your setup" data-testid="setup-form">
       <p className={own.strong} data-testid="setup-no-change">{body.does_not_change_alerts}</p>
-      <p className={own.say}>{body.starting_values}</p>
+      <p className={own.say} title={body.starting_values || undefined}>{startingWords(body.starting_values)}</p>
       <div className={own.row}>
         <label>Name <input aria-label="Setup name" value={name} maxLength={60} onChange={e => setName(e.target.value)} /></label>
         <button type="button" className="ui-btn" data-testid="setup-save" disabled={busy || !name.trim()} onClick={save}>Save as named setup</button>
