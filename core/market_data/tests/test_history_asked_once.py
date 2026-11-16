@@ -7,7 +7,7 @@ network, no sleeps. Each test fails on the code before this change."""
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime
+from datetime import date, datetime, timedelta
 
 from market_data import history_days as hd
 from market_data.options import IST
@@ -20,7 +20,14 @@ def _days(tmp_path, now=EVENING):
     return hd.HistoryDays(tmp_path / "history_days.sqlite3", now=lambda: now, wall=lambda: now.timestamp())
 
 
-def test_an_empty_answer_for_a_closed_day_is_never_asked_again_not_even_after_a_restart(tmp_path):
+async def _flush(days) -> None:
+    await asyncio.get_running_loop().run_in_executor(None, lambda: days.disk.pool.submit(lambda: None).result())
+
+
+def test_an_empty_answer_for_a_closed_day_is_settled_by_a_second_one_and_then_never_asked_again(tmp_path):
+    """Before: every read asked Kite again (the empty answer was not stored). Second review C: one empty answer is
+    provisional (``_known`` is empty after a restart, so 'never seen with bars' proves little): it is asked again after
+    TODAY_TTL_SECONDS, also after a restart; the second empty answer settles it for good."""
     calls = []
 
     async def fetch(lo, hi):
@@ -29,14 +36,22 @@ def test_an_empty_answer_for_a_closed_day_is_never_asked_again_not_even_after_a_
 
     async def run():
         days = _days(tmp_path)
-        first = await days.get(9_000_001, "minute", FRI_START, FRI_END, False, fetch, caller="replay-lab")
-        again = await days.get(9_000_001, "minute", FRI_START, FRI_END, False, fetch, caller="replay-lab")
-        await asyncio.get_running_loop().run_in_executor(None, lambda: days.disk.pool.submit(lambda: None).result())
-        restarted = await _days(tmp_path).get(9_000_001, "minute", FRI_START, FRI_END, False, fetch)
-        return first, again, restarted, days.counters["empty_recorded"]
-    first, again, restarted, recorded = asyncio.run(run())
-    assert first == again == restarted == []
-    assert len(calls) == 1 and recorded == 1                 # old code: 3 Kite calls (the empty answer was not stored)
+        await days.get(9_000_001, "minute", FRI_START, FRI_END, False, fetch, caller="replay-lab")
+        await days.get(9_000_001, "minute", FRI_START, FRI_END, False, fetch, caller="replay-lab")   # inside the TTL
+        await _flush(days)
+        once = len(calls)
+        later = EVENING + timedelta(seconds=hd.TODAY_TTL_SECONDS)
+        restarted = _days(tmp_path, later)                                   # one empty answer after a restart ...
+        await restarted.get(9_000_001, "minute", FRI_START, FRI_END, False, fetch, caller="replay-lab")
+        await _flush(restarted)
+        second = len(calls)
+        final = _days(tmp_path, later + timedelta(hours=1))
+        await final.get(9_000_001, "minute", FRI_START, FRI_END, False, fetch, caller="replay-lab")
+        return once, second, restarted.counters["empty_recorded"]
+    once, second, recorded = asyncio.run(run())
+    assert once == 1                                         # held empty inside the TTL
+    assert second == 2                                       # ... is asked again (first review fix: 1, permanent)
+    assert len(calls) == 2 and recorded == 1                 # the second settles it: never asked again
 
 
 def test_an_empty_same_evening_day_candle_is_not_final_and_is_asked_again(tmp_path):
@@ -205,9 +220,18 @@ def test_a_repeated_batch_window_is_held_in_its_own_pool(tmp_path):
     assert stats["batch_exact_entries"] == hd.MAX_BATCH_EXACT_ENTRIES
 
 
-def test_empty_pieces_are_bounded_by_count(tmp_path, monkeypatch):
-    """Review finding 6: an empty piece weighs no candle, so the candle bound never evicted it."""
-    monkeypatch.setattr(hd, "MAX_MEMORY_PIECES", 5)
+def test_empty_pieces_are_bounded_by_count_and_candle_pieces_are_not(tmp_path, monkeypatch):
+    """Review finding 6: an empty piece weighs no candle, so the candle bound never evicted it. Second review A: the
+    count bound is for EMPTY pieces only: ideas holds ~750 names x several hundred one-candle day pieces."""
+    days = hd.HistoryDays(None, now=lambda: EVENING, wall=lambda: EVENING.timestamp())
+    first = date(2020, 1, 1)
+    for k in range(150_000):
+        d = first + timedelta(days=k % 1500)
+        opened = datetime(d.year, d.month, d.day)
+        candle = [f"{d.isoformat()}T00:00:00+0530", 1, 1, 1, 1, 1]
+        days._put((str(k // 1500), "day", 0, d), hd.Piece(opened, opened, opened, 0.0, [candle], [opened]))
+    assert days.stats()["entries"] == 150_000                # all held (first review fix: capped at 100,000)
+    monkeypatch.setattr(hd, "MAX_EMPTY_PIECES", 5)
 
     async def fetch(lo, hi):
         return []
@@ -219,4 +243,31 @@ def test_empty_pieces_are_bounded_by_count(tmp_path, monkeypatch):
         await asyncio.get_running_loop().run_in_executor(None, lambda: days.disk.pool.submit(lambda: None).result())
         return days.stats()
     stats = asyncio.run(run())
-    assert stats["entries"] == 5 and stats["empty_recorded"] == 12 and stats["disk"]["asked_rows"] == 12
+    assert stats["entries"] == 5 and stats["empty_once"] == 12 and stats["disk"]["asked_rows"] == 12
+
+
+def test_a_known_tokens_empty_answer_is_re_asked_after_the_ttl_not_on_every_read(tmp_path):
+    """Second review B: live re-asks an owed empty day candle every 300 s; the first review fix asked on every read (a
+    Kite outage: one call per name per scan). Now the held candle is served for TODAY_TTL_SECONDS after an empty answer."""
+    clock, calls, answer = {"now": EVENING}, [], {"rows": DAY_ROWS}
+
+    async def fetch(lo, hi):
+        calls.append((lo, hi))
+        return [r for r in answer["rows"] if lo <= hd.bar_open(r[0]) <= hi]
+
+    async def run():
+        days = _day_cache(tmp_path, clock)
+        await days.get(256265, "day", *WINDOW, False, fetch)                          # evening: held
+        answer["rows"] = DAY_ROWS[:-1]                                                # Kite drops 16 Nov
+        morning = datetime(2026, 11, 17, 8, 5, tzinfo=IST)
+        clock["now"] = morning
+        await days.get(256265, "day", *WINDOW, False, fetch)                          # asks: empty
+        clock["now"] = morning + timedelta(seconds=60)
+        inside = await days.get(256265, "day", *WINDOW, False, fetch)                 # inside the TTL: no call
+        calls_inside = len(calls)
+        clock["now"] = morning + timedelta(seconds=hd.TODAY_TTL_SECONDS + 1)
+        await days.get(256265, "day", *WINDOW, False, fetch)                          # after it: one more
+        return inside, calls_inside
+    inside, calls_inside = asyncio.run(run())
+    assert calls_inside == 2 and inside[-1][4] == 16.0        # first review fix: 3 (asked on every read)
+    assert len(calls) == 3

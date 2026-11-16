@@ -227,7 +227,7 @@ Volumes are listed in `deploy/docker/data-volumes.json`, stores in `core/config/
   `fo_bhavcopy_iv.py` and its market-data import exception are deleted.
 - **Kite history, fetched once then appended** (owner 16 Nov 2026): one rule, `core/shared/contracts/history_gaps.py`,
   says what is still missing: a day is final once its bars cannot change (shared.session), and a final day held, or
-  answered empty when asked after it settled (from the next morning, `day_close_settled_at`), is never asked again;
+  answered empty when asked after it settled (from the next morning, `day_close_settled_at`; market-data: twice), is never asked again;
   an empty answer of the evening or night is asked once more. Only sessions a request window wholly covered are
   recorded. The answers sit beside the bars: the `history_asked` table of market-data's `history_days.sqlite3`
   (never trimmed; rows on /health), `universe/options_minute/_asked/` for the option archive jobs, and an `asked` map
