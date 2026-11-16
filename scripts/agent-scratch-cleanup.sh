@@ -301,10 +301,64 @@ reap_docker() {   # REAPER_RULES "docker": one-off containers and their throwawa
   done <<<"$rules"
   echo "docker leftover reaper: removed $gone one-off container(s) / volume(s)"
 }
+# T-3786 (16-17 Nov 2026: a full core run left 1.6 GB of pytest temp trees in /dev/shm, the VM's RAM, for hours and held
+# Windows free memory at the 20% line; two pytest.ini retention settings broke live runs and were reverted): the reaper,
+# not pytest, removes old test temp folders in the memory disk:
+#   <root>/pytest-of-*/pytest-N          older than WSL_RUN_MAX_MINUTES (a wsl-run script is ended by then)
+#   <root>/mm-guards*.*, impact-gate*.*, guards.*, hotfix.*   (the guards / gate temp roots) older than
+#                                        WSL_RUN_LONG_MAX_MINUTES, and never while a release gate runs
+# Never one a live run still uses: pytest's .lock names a live pid, or a live process works in it (its working folder),
+# holds a file in it open, or names it in TMPDIR / on its command line. PYTEST_TMP_ROOTS=<dirs> (tests: a fake tree,
+# with REAP_PROC a fake process table) replaces /dev/shm; a fixture table without it skips this step.
+proc_uses() {   # one pass over the process table -> every path a live process uses (cwd, open files, TMPDIR, arguments)
+  local d f
+  for d in "$P"/[0-9]*; do
+    [ -d "$d" ] || continue
+    readlink "$d/cwd" 2>/dev/null; echo
+    for f in "$d"/fd/*; do readlink "$f" 2>/dev/null; echo; done
+    tr '\0' '\n' 2>/dev/null <"$d/environ" | sed -n 's/^\(TMPDIR\|PYTEST_DEBUG_TEMPROOT\|TEMP\|TMP\)=//p'
+    tr '\0' '\n' 2>/dev/null <"$d/cmdline" | grep -o '/[^ =]*' 2>/dev/null
+  done | sed 's/ (deleted)$//' | grep -v '^$' | sort -u
+}
+reap_test_tmp() {
+  local dry="$DRY" roots root max longmax p pid used why gate=0 cleared=0
+  heavy_run_enabled || return 0
+  if [ -n "${PYTEST_TMP_ROOTS:-}" ]; then roots="$PYTEST_TMP_ROOTS"; dry="$DRY_ARG"
+  elif [ "$P" != /proc ]; then return 0      # a fixture process table must never judge the real memory disk
+  else roots=/dev/shm; fi
+  max="$(heavy__conf WSL_RUN_MAX_MINUTES 45)"; longmax="$(heavy__conf WSL_RUN_LONG_MAX_MINUTES 240)"
+  gate_alive && gate=1
+  mapfile -t used < <(proc_uses)
+  in_use_by_proc() { local u; for u in "${used[@]}"; do case "$u" in "$1"|"$1"/*) return 0;; esac; done; return 1; }
+  for root in $roots; do
+    [ -d "$root" ] || continue
+    while IFS= read -r p; do
+      [ -n "$p" ] || continue
+      case "${p##*/}" in
+        pytest-[0-9]*) why="older than ${max} min";;
+        *) [ "$gate" = 1 ] && continue; why="older than ${longmax} min";;
+      esac
+      if [ -f "$p/.lock" ]; then
+        pid="$(tr -dc '0-9' <"$p/.lock" 2>/dev/null)"
+        [ -n "$pid" ] && [ -d "$P/$pid" ] && continue                  # a live run holds pytest's lock
+        why="$why, its lock names pid ${pid:-?}, which has ended"
+      else
+        case "${p##*/}" in pytest-[0-9]*) why="$why, its run finished (no lock)";; esac
+      fi
+      in_use_by_proc "$p" && continue
+      end_line "$dry" "rm -rf -- '$p'" "test temp folder $p ($(du -sm "$p" 2>/dev/null | cut -f1) MB), $why, no live process uses it" \
+        && cleared=$((cleared + 1))
+    done < <({ find "$root"/pytest-of-* -mindepth 1 -maxdepth 1 -type d -name 'pytest-[0-9]*' -mmin +"$max" 2>/dev/null
+               find "$root" -mindepth 1 -maxdepth 1 -type d \( -name 'mm-guards*.*' -o -name 'impact-gate*.*' \
+                 -o -name 'guards.*' -o -name 'hotfix.*' \) -mmin +"$longmax" 2>/dev/null; } | sort)
+  done
+  echo "test temp reaper: removed $cleared old test temp folder(s)"
+}
 reap
 reap_windows
 reap_wsl
 reap_docker
+reap_test_tmp
 [ "$ONLY_PROC" = 1 ] && exit 0
 rm_old() {  # $1 = folder; removes direct children older than AGE minutes
   [ -d "$1" ] || return 0

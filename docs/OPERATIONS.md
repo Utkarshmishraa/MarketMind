@@ -898,7 +898,10 @@ the settings registry):
 - **Orphan reaper** (`scripts/agent-scratch-cleanup.sh --processes`, every `REAPER_EVERY_MINUTES` = 15 by the host
   watchdog when the Ubuntu distro is running, and in the daily cleanup): stops next-server, Playwright, headless Chromium
   and node test runners whose folder was deleted or that are older than `ORPHAN_MAX_AGE_MIN` (90), never one below a
-  running gate or a held slot, never one in `/opt`. Every other idle leftover it ends is one list, `REAPER_RULES` in
+  running gate or a held slot, never one in `/opt`. T-3786: it also removes old test temp folders from the memory disk
+  `/dev/shm`: pytest's `pytest-of-*/pytest-N` older than `WSL_RUN_MAX_MINUTES` and the guards / gate temp roots older
+  than `WSL_RUN_LONG_MAX_MINUTES` (not while a gate runs), never one whose pytest lock names a live pid or that a live
+  process works in, holds a file in or names in `TMPDIR`. Every other idle leftover it ends is one list, `REAPER_RULES` in
   `deploy/ops.conf` (owner 16 Nov 2026: orphaned Git Bash `tail.exe -f` a day old, a 17-hour wait loop on a finished
   task): orphaned Git Bash tail / sleep and `wsl.exe` tail / sleep wrappers (30 min); Git Bash wait loops on a Claude
   task file (6 h, or at once when the task already ended); orphaned `wslhost.exe` / `conhost.exe` (30 min, never Docker
