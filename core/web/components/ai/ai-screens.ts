@@ -6,7 +6,7 @@ import type {OpsBoardAi} from '@/hooks/useOpsBoard';
 import {AI_OFF_TEXT, aiStatus, fmtBytes, fmtCount, type AiStatusView} from './model';
 import {fixed, percentOf} from '@/lib/ui-core/money.js';
 import {istDate, istDateTime} from '@/lib/ist-format';
-import {plainCode, taskName} from '@/lib/plain-words';
+import {modelName, plainCode, taskName} from '@/lib/plain-words';
 
 const when = (v: unknown) => (istDateTime(v) ? `${istDateTime(v)} IST` : '');
 
@@ -341,7 +341,9 @@ export function systemAiCards(ai: OpsBoardAi | undefined | null, model: ModelChe
       return {label: `${name} · ${cadence}`, value, sentence: `${name}: ${value}; ${cadence === 'on demand' ? 'no fixed interval: it runs when it is started' : `runs ${cadence}`}.`};
     })},   // T-2142: with the date: a run days ago never reads as today
     {id: 'admission', title: 'Where each task runs', rows: Object.entries(rec(runtime.admission)).map(([task, d]) => ({label: plainTask(task),
-      value: [str(rec(d).action), str(rec(d).model_id)].filter(Boolean).join(' · ') || '—'}))},
+      // UI refinement A7: the model in words ("Qwen 2.5 (7B)") on the face, where it runs in the row's sentence
+      value: str(rec(d).model_id) ? modelName(str(rec(d).model_id) as string, '') : str(rec(d).action) || '—',
+      sentence: [str(rec(d).action), str(rec(d).model_id) ? modelName(str(rec(d).model_id) as string, '') : null].filter(Boolean).join(' · ') || undefined}))},
   ];
 }
 
