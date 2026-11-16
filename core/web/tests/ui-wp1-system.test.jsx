@@ -142,6 +142,22 @@ describe('S3 / S8 / S9 / ST5 / K4 / A3 / A8: the remaining System and AI rows', 
   });
 });
 
+describe('S7: data collection off-market', () => {
+  it('folds the live capture rows and drops the news line when the market is closed', async () => {
+    const {default: DataCollectionBody} = await import('../components/system/DataCollection.jsx');
+    const card = {state: 'ok', word: 'Healthy', lines: [], rows: [{id: 'bars', name: 'Minute bars', word: 'Healthy', level: 'info', sentence: 's'}],
+      ticks: null, capture: null, backfill: null, coverage: [{key: 'nfo', label: 'NFO near the money', value: '0 of 120', level: 'watch', text: 't'}],
+      indices: [{key: 'NIFTY', label: 'NIFTY', value: 'Not recorded', level: 'watch', text: 'n'}]};
+    const off = renderToStaticMarkup(<DrawerProvider><DataCollectionBody card={card} offMarket /></DrawerProvider>);
+    expect(off.slice(0, off.indexOf('data-testid="data-collection-live"'))).not.toContain('0 of 120');
+    expect(off).toContain('Live capture details');
+    expect(off).not.toContain('system-news-sources-link');
+    const on = renderToStaticMarkup(<DrawerProvider><DataCollectionBody card={card} offMarket={false} /></DrawerProvider>);
+    expect(on).toContain('0 of 120');
+    expect(on).toContain('system-news-sources-link');
+  });
+});
+
 describe('S2: Needs a look lists only what needs action', () => {
   it('a succeeded job is never a look, whatever an earlier alert said', () => {
     const rows = jobRows({health: {}, overview: {jobs: [job('backtest_run', 'SUCCESS'), job('bar_parity', 'FAILED')]}, next: null});

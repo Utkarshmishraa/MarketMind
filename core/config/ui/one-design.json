@@ -217,7 +217,6 @@
    "table": 1
   },
   "components/settings/Settings.module.css": {
-   "fontPx": 7,
    "gridRule": 2
   },
   "components/settings/parts.jsx": {
@@ -243,7 +242,6 @@
    "gridRule": 3
   },
   "components/system/accounts/Accounts.module.css": {
-   "fontPx": 12,
    "gridRule": 2
   },
   "components/trades/ExecutionBlock.jsx": {

@@ -76,5 +76,4 @@
 @media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
   .btn { min-height: var(--touch-target); }
   .row dd { white-space: normal; text-align: left; }
-  .rows { grid-template-columns: minmax(0, 1fr); }
 }
