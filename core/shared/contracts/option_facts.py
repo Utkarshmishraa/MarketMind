@@ -242,7 +242,7 @@ def bs_theta_per_day(spot: float, strike: float, years: float, vol: float, rate:
 # ── The forward an option is priced off (T-3785) ─────────────────────────────
 # An NSE option and the same-expiry future settle on the same number (the underlying's final settlement price on the
 # last trading day: NSE Clearing consolidated circular 001/2020 Part B 4.4.1 and the NSE Clearing "Settlement Price"
-# page, cited in core/config/settings_registry.yaml rules.fo_index_final_settlement), so the option's underlying is that
+# page, cited in the settings registry under rules.fo_index_final_settlement), so the option's underlying is that
 # expiry's FORWARD, not the spot carried at a rate: the spot leaves out dividends to expiry and the futures basis.
 # Measured 17 Nov 2026 (local-data/reviews/2026-11-17-pricing-model-report.md 3.2): put-call parity error Rs 16 (NIFTY)
 # to Rs 141 (BANKNIFTY) median per strike pair off the spot at the rate, Rs 0.9 to 3.5 off the parity forward; ATM IV
