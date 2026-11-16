@@ -11,7 +11,7 @@
 | ai | `c9892f2b` | 16 Nov 07:47 IST | deploy/gate of c9892f2b, check passed |
 | broker | `c9892f2b` | 16 Nov 07:47 IST | deploy/gate of c9892f2b, check passed |
 | collector | `2dd41245` | 16 Nov 04:04 IST | deploy collector 2dd41245, check passed |
-| ideas | `c9892f2b` | 16 Nov 07:47 IST | deploy/gate of c9892f2b, check passed |
+| ideas | `7effe080` | 16 Nov 12:05 IST | hotfix of 7effe080, check passed |
 | jobs | `c9892f2b` | 16 Nov 07:47 IST | deploy/gate of c9892f2b, check passed |
 | market-data | `0cf10b2a` | 16 Nov 11:51 IST | emergency of 0cf10b2a, check passed |
 | trades | `c9892f2b` | 16 Nov 07:47 IST | deploy/gate of c9892f2b, check passed |
@@ -19,11 +19,11 @@
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 16 Nov 12:05 IST · `7effe080` · hotfix: ideas, check passed · ideas at 7effe080; no ticket names this commit
 - 16 Nov 11:51 IST · `0cf10b2a` · emergency fix: market-data, check passed · T-3685
 - 16 Nov 11:49 IST · `38366d5f` · hotfix: web, check passed · web at 38366d5f; no ticket names this commit
 - 16 Nov 09:16 IST · `cd89f067` · hotfix: web, check passed · web at cd89f067; no ticket names this commit
 - 16 Nov 08:38 IST · `4be433d1` · emergency fix: market-data, check passed · market-data at 4be433d1; no ticket names this commit
-- 16 Nov 07:47 IST · `c9892f2b` · deployed, check passed · T-2972, T-2980, T-2987, T-3001, T-3086, T-3208, T-3244
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (122):
