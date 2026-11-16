@@ -25,11 +25,11 @@ export const DRAWERS = {
   // title and description (the drawer) may use the terms. TOOLS below says which three are buttons and which sit in
   // "More tools". Retired: "OI table" (the Positions by strike drawer holds that table) and "Index chart" (Charts owns it).
   oi: { q: 'q1', short: 'Positions over time', icon: '▤', title: 'Intraday OI timeline and strike OI chart', from: 'Call vs put OI analytics',
-    desc: 'Put OI, call OI and spot through the day, and OI by strike. Always shown, the full width.' },
+    desc: 'Put OI, call OI and spot through the day, and OI by strike. Picked in the Option charts area.' },
   lab: { q: 'q2', short: 'Build-up by strike', icon: '◎', title: 'Strike build-up lab', from: 'Strike buildup lab', desc: 'OI change % vs price change % per strike, with play. Loaded only when opened.' },
   smartOi: { q: 'q2', short: 'Position flow through the day', icon: '▤', title: 'Smart OI trends', from: 'Smart OI trends', desc: 'OHLC with the Smart OI flow, OI change and PCR through the day. Loaded only when opened.' },
   pvo: { q: 'q3', short: 'Price vs positions', icon: '▤', title: 'Price vs OI for a strike', from: 'Price vs OI matrix', desc: 'CE and PE price vs OI, straddle and strike PCR through the day. Loaded only when opened.' },
-  optionChart: { q: 'q3', short: 'Option chart', icon: '▤', title: '5-minute option chart', from: 'Option chart', desc: 'Option candles with OTT and ADX/DMI. Always shown, the full width.' },
+  optionChart: { q: 'q3', short: 'Option chart', icon: '▤', title: '5-minute option chart', from: 'Option chart', desc: 'Option candles with OTT and ADX/DMI. Picked in the Option charts area.' },
   // T-2507 (design 8.2: Rules / reference leave the card grid): the rule readings, cut-offs and flow folds, on request
   rules: { q: 'ref', short: 'Rules and reference', icon: '?', title: 'Rules and reference', from: 'Rules · Reference',
     desc: 'Rule readings near the price, their untested cut-offs and the reference. Drawn when opened.' },
@@ -38,10 +38,44 @@ export const DRAWERS = {
 /** Owner 16 Nov 2026: the big tables are too much data for a popup and are never opened from a card: they sit in ONE
  *  fixed full-width section after every card of the page, always shown (InsightScreen TablesSection), in this order. */
 export const BIG_TABLES = Object.freeze([
-  Object.freeze({ id: 'chain', title: 'Full option chain', from: 'Option chain matrix', desc: 'Every strike: calls left, strike in the middle, puts right.' }),
-  Object.freeze({ id: 'matrix', title: 'Every strike near the price', from: 'Live ATM ± 2 signals & matrix', desc: 'Every strike near the price, filters and the 5-minute chart buttons.' }),
-  Object.freeze({ id: 'confluence', title: 'Where readings agree', from: 'Option confluence (ATM ± 2)', desc: 'Per strike, where the readings agree, and the corridor summary (not yet tested on past data).' }),
+  Object.freeze({ id: 'chain', title: 'Option chain', from: 'Option chain matrix', desc: 'Calls left, strike in the middle, puts right; pick the strikes and the columns.',
+    shape: Object.freeze({ cols: 7, textCols: 0 }) }),
+  Object.freeze({ id: 'matrix', title: 'Every strike near the price', from: 'Live ATM ± 2 signals & matrix', desc: 'The five strikes near the price, their patterns and the 5-minute chart buttons.',
+    shape: Object.freeze({ cols: 7, textCols: 3 }) }),
+  Object.freeze({ id: 'confluence', title: 'Where readings agree', from: 'Option confluence (ATM ± 2)', desc: 'Per strike, where the readings agree, and the corridor summary (not yet tested on past data).',
+    shape: Object.freeze({ cols: 5, textCols: 0 }) }),
 ]);
+
+/** T-3681: `shape` = what each table draws in the section (columns, and how many hold running text), so packSpans
+ *  gives it half or the full width: the chain shows one column group (at most 3 a side + strike), the near-price matrix
+ *  has three text columns, the agreement table its compact 5 columns. */
+/** T-3681 (owner 16 Nov 2026): the strikes the option chain table shows, ATM ± 2 by default; the viewer may widen it. */
+export const STRIKE_WINDOWS = Object.freeze([[2, 'ATM ± 2'], [5, '± 5'], [10, '± 10'], ['ALL', 'All']]);
+export const DEFAULT_STRIKE_WINDOW = 2;
+
+/** T-3681: the option chain table's column groups, one shown at a time (calls mirrored left of the strike, puts right).
+ *  `cols` = the columns of one side, listed from the strike outwards. */
+export const COLUMN_GROUPS = Object.freeze([
+  Object.freeze({ id: 'prices', label: 'Prices', cols: Object.freeze([['ltp', 'Price'], ['chg', 'Change %'], ['iv', 'Model IV']]) }),
+  Object.freeze({ id: 'oi', label: 'Positions (OI)', cols: Object.freeze([['oi', 'OI'], ['oiChg', 'OI change'], ['oiChgPct', 'OI change %']]) }),
+  Object.freeze({ id: 'flow', label: 'Flow', cols: Object.freeze([['vol', 'Volume'], ['buildup', 'Build-up']]) }),
+]);
+export const columnGroup = id => COLUMN_GROUPS.find(g => g.id === id) || COLUMN_GROUPS[0];
+
+/**
+ * T-3681 (owner 16 Nov 2026: "half width where the content fits, full width only when needed"): a table or chart takes
+ * half the area when its content fits there, the full width when it needs the room. A table fits half when it has at
+ * most HALF_FIT.cols columns and at most HALF_FIT.textCols columns of running text (a text column needs a card's width,
+ * layout cardMinW). A chart says `wide` when it needs the room. A half item with no half partner takes the full width,
+ * so no hole is left beside it. Returns 'half' | 'full' per item, in order.
+ */
+export const HALF_FIT = Object.freeze({ cols: 7, textCols: 1 });
+export const fitsHalf = ({ cols = 0, textCols = 0, wide = false } = {}) => !wide && cols <= HALF_FIT.cols && textCols <= HALF_FIT.textCols;
+export function packSpans(items) {
+  const fits = (items || []).map(fitsHalf);
+  const halves = fits.filter(Boolean).length;
+  return fits.map(f => (f && halves >= 2 ? 'half' : 'full'));
+}
 
 /** The expiries the contract catalogue lists for a symbol (nearest first), or [] while it is unread. */
 export function expiriesOf(catalogue, symbol) {
@@ -50,14 +84,25 @@ export function expiriesOf(catalogue, symbol) {
 }
 
 /** T-2507 L: the Find a contract card's tools: two buttons in plain words (these drawers), the rest
- *  behind one "More tools" menu (T-3663: the two charts left the tools for their own full-width rows, CHART_ROWS). The big tables are not tools: they are the page's own section (BIG_TABLES). */
+ *  behind one "More tools" menu (T-3663: the two charts left the tools for the chart area, CHART_ROWS). The big tables are not tools: they are the page's own section (BIG_TABLES). */
 export const TOOLS = Object.freeze({ main: Object.freeze(['lab', 'pvo']),
   more: Object.freeze(['smartOi', 'rules']) });
 
-/** T-3663 (owner 16 Nov 2026): the two charts are never in a card or a popup: each is a full-width row after every card,
- *  next to the Option tables section, always shown (layout.json grid.fullRow; components/ui/CardGrid FullRowCard).
- *  Drawer id -> the row's card id. */
-export const CHART_ROWS = Object.freeze({ oi: 'positions-chart', optionChart: 'option-chart' });
+/** T-3681 (owner 16 Nov 2026): the charts share ONE chart area, a full-width row after every card next to the Option
+ *  tables section (layout.json grid.fullRow; components/ui/CardGrid FullRowCard), with a picker: the viewer shows one
+ *  chart or several (side by side when they fit half, packSpans). Drawer id -> the area's card id. `CHARTS` = the
+ *  picker's charts in order; `wide` when a chart needs the full width (the option chart's candles and strike list). */
+export const CHART_AREA = 'option-chart';
+export const CHART_ROWS = Object.freeze({ oi: CHART_AREA, optionChart: CHART_AREA });
+export const CHARTS = Object.freeze([Object.freeze({ id: 'oi', wide: false }), Object.freeze({ id: 'optionChart', wide: true })]);
+export const DEFAULT_CHARTS = Object.freeze(['oi']);
+/** The picked charts after a press on `id` (in picker order). Pressing a picked chart unpicks it unless it is the last
+ *  one: one chart is always shown. `only` = pick that chart (a strike's chart button asks for the option chart). */
+export function toggleChart(picked, id, { only = false } = {}) {
+  const cur = (picked || DEFAULT_CHARTS).filter(x => CHARTS.some(c => c.id === x));
+  if (cur.includes(id)) return only || cur.length === 1 ? cur : cur.filter(x => x !== id);
+  return CHARTS.map(c => c.id).filter(x => x === id || cur.includes(x));
+}
 
 // T-1394 (spec 6.4): every question is a card on the one screen (Liquidity and cost, Rules · Reference included), so the
 // data those cards draw is read with the band; before, it was read only while its question tab was open and the cards

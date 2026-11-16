@@ -52,7 +52,7 @@ describe('T-3663 fullRow items render outside the card grid', () => {
     expect(rows).toContain('data-card="heat"');
   });
 
-  it('the Option chain draws Positions over time and Option chart as rows after every card, not as tools', () => {
+  it('the Option chain draws its chart area (Positions over time, Option chart: T-3681 one area with a picker) after every card, not as tools', () => {
     const page = renderWithQuery(<InsightScreenView symbol="NIFTY" symbols={['NIFTY', 'BANKNIFTY']} pair="NIFTY_BANKNIFTY" q="q1" strike={null} drawer={null}
       now={F.NOW} actions={new Proxy({}, {get: () => () => {}})} renderers={FIXTURE_RENDERERS} staleAfter={180}
       ui={{bandWhy: '', aWhy: false, term: '', tour: 0, learn: false}} data={SCREEN_DATA} placed drawPending />);
@@ -62,7 +62,7 @@ describe('T-3663 fullRow items render outside the card grid', () => {
       expect(inGrid).not.toContain(`data-card="${id}"`);
       expect(rows).toContain(`data-card="${id}"`);
     }
-    expect(rows.indexOf('data-card="positions-chart"')).toBeLessThan(rows.indexOf('data-card="option-chart"'));
+    expect(rows.indexOf('data-chart-pick="oi"')).toBeLessThan(rows.indexOf('data-chart-pick="optionChart"'));
     expect(rows.indexOf('data-card="option-chart"')).toBeLessThan(rows.indexOf('data-testid="option-tables-section"'));
     expect([...TOOLS.main, ...TOOLS.more]).not.toEqual(expect.arrayContaining(['oi']));
     expect([...TOOLS.main, ...TOOLS.more]).not.toContain('optionChart');

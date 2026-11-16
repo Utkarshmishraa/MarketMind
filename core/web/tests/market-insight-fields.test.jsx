@@ -170,7 +170,7 @@ export const LOCATIONS = {
   lab: { q: 'q2', drawer: 'lab', where: 'Q2 Who is building positions? · Strike build-up lab drawer' },
   pvo: { q: 'q3', drawer: 'pvo', where: 'Q3 What does it cost, and how volatile is it? · Price vs OI drawer' },
   smartOi: { q: 'q2', drawer: 'smartOi', where: 'Q2 Who is building positions? · Smart OI trends drawer' },
-  chain: { q: 'q3', where: 'Option tables section after the cards · Full option chain (owner 16 Nov 2026; was a drawer, T-608)' },
+  chain: { q: 'q3', where: 'Option tables section after the cards · Option chain (owner 16 Nov 2026; was a drawer, T-608)' },
   smartMoney: { q: 'ref', drawer: 'rules', where: 'Rules and reference drawer · OI-change premium flow fold (T-895: UNSOURCED flow index, out of the main tabs)' },
 };
 

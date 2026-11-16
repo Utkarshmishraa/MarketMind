@@ -47,7 +47,7 @@ describe('Option chain big tables: one fixed section after every card, nothing t
     expect(sec).not.toMatch(/role="dialog"|ui-drawer|data-chain-close|>Close</);
     const order = [...sec.matchAll(/data-big-table="(\w+)"/g)].map(m => m[1]);
     expect(order).toEqual(BIG_TABLES.map(t => t.id));
-    expect(text(sec)).toMatch(/Full option chain[\s\S]*Every strike near the price[\s\S]*Where readings agree/);
+    expect(text(sec)).toMatch(/Option chain[\s\S]*Every strike near the price[\s\S]*Where readings agree/);
   });
 
   it('the header holds the index and expiry pickers; the expiries come from the contract catalogue, nearest first', () => {
@@ -63,15 +63,12 @@ describe('Option chain big tables: one fixed section after every card, nothing t
     expect(expiriesOf(null, 'NIFTY')).toEqual([]);
   });
 
-  it('the chain keeps every column it had: calls left, strike in the middle, puts right, the ATM row marked', () => {
+  it('the chain: calls left, strike in the middle, puts right, the ATM row marked (T-3681: one column group at a time)', () => {
     const sec = section(html({}));
     const chain = sec.slice(sec.indexOf('data-big-table="chain"'), sec.indexOf('data-big-table="matrix"'));
     const head = chain.slice(chain.indexOf('<thead'), chain.indexOf('</thead>'));
     const cols = [...head.matchAll(/<th[^>]*>([\s\S]*?)<\/th>/g)].map(m => text(m[1]));
-    expect(cols).toHaveLength(3);
-    expect(cols[0]).toMatch(/^Calls \(CE\)/);
-    expect(cols[1]).toBe('Strike');
-    expect(cols[2]).toMatch(/^Puts \(PE\)/);
+    expect(cols.slice(0, 3)).toEqual(['Calls (CE)', 'Strike', 'Puts (PE)']);
     const atm = SCREEN_DATA.chain.data.atm_strike;
     const rows = [...chain.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map(m => text(m[1]));
     expect(rows.find(r => /\bATM\b/.test(r))).toContain(String(atm));
