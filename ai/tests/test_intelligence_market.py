@@ -72,7 +72,7 @@ def test_data_quality_degrades_for_each_kind_of_problem(mutate, level, needle):
 
 
 def test_a_real_off_hours_decision_without_observations_is_judged_stale_not_unknown():
-    """Shape captured from a live MIA on a Saturday: provider_results only, no observations."""
+    """Shape captured from a live core on a Saturday: provider_results only, no observations."""
     raw = {
         "decision_id": "x", "created_at": "2026-10-03T11:51:49.951388+00:00", "instrument": "NIFTY",
         "decision": "NO_TRADE", "mode": "SHADOW", "data_confidence": "LOW", "data_conflict": False,
@@ -410,6 +410,6 @@ def test_t2179_a_replayed_long_think_attempt_is_no_longer_cut_off(tmp_path):
     assert r.status == "ok", r.warnings
     assert not any("truncated" in w for w in r.warnings)
 
-# ---- T-2144: MIA's NIFTY context as the explain input ----
+# ---- T-2144: core's NIFTY context as the explain input ----
 
 

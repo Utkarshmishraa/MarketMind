@@ -23,10 +23,9 @@ import {monitorPath} from './monitor-paths';
 import fx from './fx';
 import {createShellSound} from './coordinator';
 import {offerToChrome} from './chrome-notify';   // T-3102
-import {tradeLinkOf} from './alert-count';
 import {ACK_PATH, ACKED_KEY, ACKS_PATH, ALERTS_POLL_MS, alertsPollMs, DISMISS_PATH, drainSounds, handledIds, isAlertRaised, pruneSoundQueue, rollSoundQueues, shellPollMs, FIRED_KEY, PREFS_KEY,
   SNOOZE_PATH, ackBody, activeSnoozes, bannerItems, bannerLine, clearAllPlan, criticalAlertKeys, dismissBody, evaluate,
-  isServerAlert, newClientRef, postClick, readDaySet, readPrefs, readReceipts, snoozeBody, soundsToPlay, stampReceipts, writeDaySet, writePrefs} from './model';
+  isServerAlert, newClientRef, postClick, readDaySet, readPrefs, readReceipts, shellSounds, snoozeBody, stampReceipts, writeDaySet, writePrefs} from './model';
 import {isSoundToggleEvent, soundToggle} from './sound-toggle';
 import {LAYOUT} from '@/lib/ui-layout';
 import {phoneMediaQuery} from '@/lib/ui-core/breakpoint';
@@ -73,14 +72,13 @@ export function touchPhone(win) {
 
 export function useGlobalAlerts(pathname, readOnly) {
   const [items, setItems] = useState([]);
-  const [sounds, setSounds] = useState([]);
   const [soundBlocked, setSoundBlocked] = useState(false);
   const [announce, setAnnounce] = useState('');
   const r = useRef(null);
   if (r.current === null) {
     r.current = {coord: null, monitor: null, audio: null, budget: {}, coal: {}, ideaCoal: {}, rings: new Map(), listed: new Set(),
       repeats: new Map(), pending: new Map(), serverAcked: new Set(), lastPoll: 0, polling: false, announced: new Set(),
-      items: [], soundSequence: 0,
+      items: [],
       // T-2037: running snoozes (id -> end ms, from the ack read or a snooze answer), ids dismissed here (hidden until
       // the next alerts read drops them), and the ack read's snooze offer (minutes, session end)
       snoozes: new Map(), dismissed: new Set(), ackMeta: {snooze_minutes: null, snooze_session_end: null}};
@@ -102,14 +100,6 @@ export function useGlobalAlerts(pathname, readOnly) {
     if (fresh) setAnnounce(`${fresh.severity === 'critical' ? 'Critical' : 'Alert'}: ${bannerLine(fresh)}`);   // announced once per new alert, not on a route change
   }, [s]);
 
-  const recordSound = useCallback((sound, source) => {
-    const at = Date.now(), id = `sound-${++s.soundSequence}`;
-    const day = fx.istDayOf(at);
-    const row = {id, focus: String(source.focus || source.id || ''), trade: source.trade || null, sound, label: String(source.label || 'Alert'),
-      contract: String(source.contract || source.tradingsymbol || source.symbol || 'Your trade'), severity: source.severity || 'info', at};
-    setSounds(current => [row, ...current.filter(item => fx.istDayOf(item.at) === day)].slice(0, 100));
-  }, [s]);
-
   // T-909: what the top-bar button shows (on / off, and whether the browser still blocks audio)
   const publish = useCallback(() => soundToggle.set({muted: readPrefs(storage()).muted, ready: soundReady()}), [s]);
   const playEffect = useCallback((e, repeat) => {
@@ -117,10 +107,8 @@ export function useGlobalAlerts(pathname, readOnly) {
     // T-3092: an idea's notification has no rate cap and takes nothing from your trades' sounds; T-3114: its own coalesce state
     const now = Date.now(), budget = () => e.everyEvent || fx.soundBudget(s.budget, now, e.severity, e.dedupe);
     if (repeat ? !budget() : !fx.trySound(s, now, e, coalesceMs(), budget)) return false;
-    const played = fx.synth(s.audio, e.sound, 1, fx.soundTimes ? fx.soundTimes(e) : 1);   // full level; 9 Oct: CRITICAL siren twice
-    if (played) recordSound(e.sound, {id: e.id, focus: e.id, trade: tradeLinkOf(e), label: e.label || e.event, contract: e.tradingsymbol || e.symbol, severity: e.severity});
-    return played;
-  }, [s, recordSound]);
+    return fx.synth(s.audio, e.sound, 1, fx.soundTimes ? fx.soundTimes(e) : 1);   // full level; 9 Oct: CRITICAL siren twice
+  }, [s]);
 
   // T-3092: the sound queues. T-3114: a sound (your trades' first, then the ideas') is marked handled only when it played, so
   // one that waits for its turn or the browser's audio unlock plays then, also after a reload. Run on every payload and every
@@ -151,7 +139,7 @@ export function useGlobalAlerts(pathname, readOnly) {
     // background tab nobody clicked has no audio, and sound off only silences the sound
     offerToChrome(prefs.muted ? evaluate({monitor, now, fired, acked, prefs: {muted: false}, soundReady: soundReady(), received}).effects : effects, {plays, readOnly: s.readOnly, monitor, now});
     if (plays) {
-      for (const e of soundsToPlay(effects)) {   // every sound waits its turn (drainRings)
+      for (const e of shellSounds(effects)) {   // every sound waits its turn (drainRings); owner 16 Nov: act now only
         if (e.everyEvent) s.rings.set(e.id, e);
         else if (!s.pending.has(e.id)) s.pending.set(e.id, {eff: e, at: now});
       }
@@ -167,7 +155,7 @@ export function useGlobalAlerts(pathname, readOnly) {
     }
     setSoundBlocked(plays && s.pending.size + s.rings.size > 0 && !soundReady());
     show(bannerItems(effects, monitor, now));
-  }, [s, drainRings, recordSound, show]);
+  }, [s, drainRings, show]);
 
   const poll = useCallback(async () => {
     if (s.polling) return;
@@ -366,5 +354,5 @@ export function useGlobalAlerts(pathname, readOnly) {
 
   useEffect(() => { s.coord?.setPath(pathname); }, [s, pathname]);
 
-  return {items, readOnly, soundBlocked, announce, ack, snooze, dismiss, sounds};
+  return {items, readOnly, soundBlocked, announce, ack, snooze, dismiss};
 }

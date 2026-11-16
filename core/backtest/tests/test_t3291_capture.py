@@ -32,8 +32,8 @@ from shared.contracts.ideas_params import load_params
 from ideas.ideas.store import IdeaStore
 from jobs.jobs import load_settings
 
-MIA = Path(__file__).resolve().parents[2]
-REPO = MIA.parent
+CORE = Path(__file__).resolve().parents[2]
+REPO = CORE.parent
 SESSION = date(2026, 11, 6)
 CANDLES = [[f"2026-11-06T09:{15 + i}:00+0530", 5, 5.2, 4.9, 5.1, 100] for i in range(3)]
 
@@ -179,21 +179,24 @@ def test_the_watch_band_asks_once_per_contract_for_all_its_sessions_labelled_aft
     some = dict(list(sorted(planned["todo"].items()))[:2])
     assert all(item["sessions"] == ["2026-11-06", "2026-11-09"] for item in some.values())
     client = Client()
-    tally = asyncio.run(band_tool.fetch_all(some, out, client_factory=lambda: client))
+    asked_at = datetime(2026, 11, 10, 20, 0, tzinfo=IST)               # a fixed clock: 9 Nov has settled
+    tally = asyncio.run(band_tool.fetch_all(some, out, client_factory=lambda: client, now=asked_at))
     assert tally == {"written": 2, "empty": 0, "failed": 0} and len(client.asked) == 2
     stored = json.loads((out / f"{sorted(some)[0]}.json").read_text(encoding="utf-8"))
     assert stored["capture"] == "FETCHED_AFTER_SESSION" and stored["from"] == "2026-11-06" and stored["to"] == "2026-11-09"
-    # the fake candles cover 6 Nov only: 9 Nov is still missing, and the coverage check says so
-    assert band_tool.still_missing(some, out) == sorted(some)
+    # the fake candles cover 6 Nov only: asked before 9 Nov was final, 9 Nov is still missing and the coverage check
+    # says so; once final, Kite's empty answer for it is recorded (history_gaps) and it is never asked again
+    assert band_tool.still_missing(some, out, datetime(2026, 11, 9, 11, 0, tzinfo=IST)) == sorted(some)
+    assert band_tool.still_missing(some, out, asked_at) == []
 
 
 def test_watch_band_runs_in_the_after_close_chain_after_signal_contracts_before_the_archive():
-    jobs = {j.name: j for j in load_settings(MIA / "config" / "batches.yaml").jobs}
+    jobs = {j.name: j for j in load_settings(CORE / "config" / "batches.yaml").jobs}
     names = list(jobs)
     assert names.index("signal_contracts") < names.index("watch_band") < names.index("kite_archive")
     job = jobs["watch_band"]
     assert job.module == "backtest.tools.fetch_watch_band" and job.kite_heavy and job.require_output
-    registry = yaml.safe_load((MIA / "config" / "settings_registry.yaml").read_text(encoding="utf-8"))
+    registry = yaml.safe_load((CORE / "config" / "settings_registry.yaml").read_text(encoding="utf-8"))
     declared = next(e for e in registry["settings"] if e.get("id") == "ops.batch_jobs")["default"]
     assert "watch_band" in [j["name"] for j in declared]
 
@@ -204,7 +207,7 @@ def test_the_backup_keeps_option_minute_bars_whole_and_nothing_prunes_them():
     replay = next(v for v in volumes if v["key"] == "replay-data")
     assert replay.get("copy", True) is not False and not any("options_minute" in e or "universe" in e
                                                             for e in replay["exclude"])
-    stores = json.loads((MIA / "config" / "storage_stores.json").read_text(encoding="utf-8"))["stores"]
+    stores = json.loads((CORE / "config" / "storage_stores.json").read_text(encoding="utf-8"))["stores"]
     bars = next(s for s in stores if s["id"] == "option-minute-bars")
     assert "universe/options_minute/**" in bars["paths"] and bars["retention"]["kept"] == "forever"
     assert (bars.get("snapshot") or {}).get("excluded") is not True

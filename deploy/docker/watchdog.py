@@ -576,10 +576,10 @@ def ai_state(rows: list[dict]) -> str:
 # warm window, the ai container running, Ollama answering on this host, and no successful load yet this IST day ->
 # `ai-router warm --until <end>` in the container (the same load as `mm ai on`). G9 (24 Oct 2026): the window is the one
 # hold rule (scripts/mm_policy.py day_window) over schedule anchors, so it is 08:55-15:45 on a regular day and
-# 14:00-15:50 on Muhurat Sun 8 Nov 2026 (widened to the special session's span); --until tells AIAD that end, so no
+# 14:00-15:50 on Muhurat Sun 8 Nov 2026 (widened to the special session's span); --until tells ai that end, so no
 # keep-alive lasts beyond it (ai/core/warm.py has no clock rule of its own).
 # Owner decision 30 Oct 2026 (T-2459, replacing T-2206's 30-minute idle unload): the model is loaded ONCE per
-# verified session day, so the first answer at the open is fast, and AIAD keeps it until the session end told here;
+# verified session day, so the first answer at the open is fast, and ai keeps it until the session end told here;
 # the watchdog never loads it again that day (state `ai_warm_day`). The next
 # question, or the board's Start AI, loads it when needed. A failed load is retried after AI_WARM_RETRY_S until one
 # succeeds. An unknown or pending day is never warmed (fails closed).
@@ -589,7 +589,7 @@ AI_WARM_RETRY_S = 600          # a failed load is retried after 10 minutes, not 
 IST = POLICY.session_module().IST   # the reader's zone (no second IST constant)
 # T-1271: `mm ai off` (scripts/mm.ps1 -> deploy/docker/AiMode.ps1 Set-AiManualOff) writes this marker with the IST day;
 # while it names today the market-hours load leaves the model unloaded for the rest of the window. `mm ai on` and the board's
-# Start AI (AIAD POST /v1/model/warm; AIAD clears it in its data dir, the same folder) undo it. A marker for another day is
+# Start AI (ai POST /v1/model/warm; ai clears it in its data dir, the same folder) undo it. A marker for another day is
 # ignored, so it lapses at the window end by itself.
 MANUAL_OFF_FILE = Path("aiad-state") / "ai-manual-off"
 
@@ -650,6 +650,24 @@ def ollama_models(url: str = "http://127.0.0.1:11434", timeout: float = 3.0) -> 
         return [m for m in body.get("models") or [] if isinstance(m, dict)]
     except (OSError, ValueError):
         return None
+
+
+HOST_DISK_FILE = "host-disk.json"   # collector.raw_capture.HOST_DISK_FILE reads it through its archive-outbox bind
+
+
+def write_host_disk_facts(folder: Path, usage, now: float, conf: dict) -> dict:
+    """16 Nov 2026 (storage audit): the raw capture's floor could not fire because the container sees the Docker disk
+    (hundreds of GB free) while D:, which holds that disk file, fills. Each run writes the data drive's free space
+    into the archive outbox, which the collector already binds read-only, so its raw spool stops under the floor
+    (signal_engine.yaml capture.min_free_mb) and never the bars or the alert path. warn_gb = deploy/ops.conf
+    DISK_FREE_FLOOR_GB (the watchdog's disk line warns there too)."""
+    body = {"schema": "mm.host_disk.v1", "at": datetime.fromtimestamp(now, timezone.utc).isoformat(), "at_epoch": int(now),
+            "drive": str(DATA_ROOT.anchor or ""), "free_gb": round(usage.free / 1024**3, 2),
+            "total_gb": round(getattr(usage, "total", 0) / 1024**3, 2) or None, "warn_gb": float(conf.get("DISK_FREE_FLOOR_GB", 60))}
+    if not Path(folder).is_dir():
+        raise FileNotFoundError(str(folder))
+    _write_atomic(Path(folder) / HOST_DISK_FILE, body)
+    return body
 
 
 def disk_state(free_bytes: int, *, warn_gb: float, fail_gb: float) -> dict:
@@ -2507,6 +2525,11 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
         kernel = kernel_state(paged, handles, windows_kernel(find_top=True)[2])
     usage = shutil.disk_usage(data_root if data_root.exists() else ROOT)
     disk = disk_state(usage.free, warn_gb=float(conf.get("DISK_WARN_GB", 20)), fail_gb=float(conf.get("DISK_FAIL_GB", 10)))
+    if not dry_run:
+        try:   # 16 Nov 2026: the host drive's free space for the raw capture's floor (collector.raw_capture)
+            write_host_disk_facts(data_root / "archive-outbox", usage, now, conf)
+        except Exception:   # noqa: BLE001 - never breaks a watchdog run
+            pass   # a missing outbox folder: the collector then judges on its own disk view, as before
     done = []
     for a in actions:
         if a["action"] != "restart":

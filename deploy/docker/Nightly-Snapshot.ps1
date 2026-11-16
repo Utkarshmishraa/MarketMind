@@ -44,11 +44,14 @@ param(
     [string]$CopyScript = '',     # T-3028: Copy-BackupToDrive.ps1 (tests pass a stub)
     [string]$DrillCommand = '',   # T-3541: the external restore drill's program (tests pass a stub script)
     [string]$EngineProbe = '',    # T-2147: a script that exits 0 when the Docker engine answers (tests pass a stub)
-    [ValidateRange(0, 60)] [int]$EngineWaitMinutes = 10
+    [ValidateRange(0, 60)] [int]$EngineWaitMinutes = 10,
+    [string]$IncidentFile = '',   # 16 Nov 2026: default the watchdog's incidents.jsonl (tests: next to their snapshot root)
+    [string]$RestoreRoot = ''     # where the snapshot's own restore drill is repeated (default: MarketMind-restore on the external drive, else the snapshot root)
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $snapRoot = if ($SnapshotRoot) { $SnapshotRoot } else { Join-Path $root 'local-data\snapshots' }
+if (-not $IncidentFile) { $IncidentFile = if ($SnapshotRoot) { Join-Path $SnapshotRoot 'incidents.jsonl' } else { Join-Path $root 'local-data\docker\watchdog\incidents.jsonl' } }
 if (-not $CalendarFile) { $CalendarFile = Join-Path $root 'core\config\market_calendar.json' }
 if (-not $RunDockerScript) { $RunDockerScript = Join-Path $PSScriptRoot 'Run-Docker.ps1' }
 New-Item -ItemType Directory -Path $snapRoot -Force | Out-Null
@@ -72,44 +75,79 @@ if ($hold.Held) {
 $before = @(Get-ChildItem -LiteralPath $snapRoot -Directory -ErrorAction SilentlyContinue | ForEach-Object Name)
 # T-2147: the docker CLI lost its engine (Docker Desktop or the engine restarted): not a fault of the snapshot itself
 $engineDropped = 'context canceled|client connection is closing|error during connect|Cannot connect to the Docker daemon'
+function ConvertTo-MmArgument([string]$Value) {
+    # one command-line argument, quoted by the Windows rules (backslashes before a quote doubled)
+    if ($Value -ne '' -and $Value -notmatch '[\s"]') { return $Value }
+    return '"' + (($Value -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"'
+}
+function Invoke-MmHiddenChild {
+    # 16 Nov 2026 root cause (snapshot ok:false; external_drill and mirror exit -1073741502 = 0xC0000142): at 04:42 Windows
+    # ran short of system resources (WER LiveKernelEvent 117/116 with STATUS_INSUFFICIENT_RESOURCES; Windows RAM 86-92 %
+    # under the backtest rebuild) and the task's headless console host ended about 04:56 ("No process is on the other end
+    # of the pipe" 0xE9 while PowerShell set the console title in Run-Docker.ps1, after the snapshot was written and
+    # before its restore drill), so the snapshot got no DRILL_OK, and every later child that inherited that dead console
+    # could not start at all (0xC0000142: a process whose initialisation failed). Every child now gets its OWN hidden
+    # console (CreateNoWindow), never the task's; stdout and stderr are kept apart from the console (never a terminating
+    # error: T-1073, T-3556) and the EXIT CODE judges it. Returns @{ exit; out (lines); error (could not start) }.
+    param([Parameter(Mandatory)] [string]$Exe, [string[]]$Arguments = @())
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $Exe
+    $psi.Arguments = (@($Arguments) | ForEach-Object { ConvertTo-MmArgument "$_" }) -join ' '
+    $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+    # 17 Nov 2026 (release gate): never the caller's folder: run from \\wsl.localhost\... (the gate) cmd.exe printed "UNC
+    # paths are not supported" as the child's only line. A local folder: this script's own when it is on a drive, else Windows
+    $psi.WorkingDirectory = if ($PSScriptRoot -match '^[A-Za-z]:\\') { $PSScriptRoot } else { $env:SystemRoot }
+    try { $p = [System.Diagnostics.Process]::Start($psi) }
+    catch { return @{ exit = $null; out = @(); error = "could not start $Exe ($($_.Exception.InnerException.Message))" } }
+    $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
+    $p.WaitForExit()
+    $outLines = @("$($o.Result)" -split "`r?`n" | Where-Object { $_.Trim() })
+    $errLines = @("$($e.Result)" -split "`r?`n" | Where-Object { $_.Trim() })
+    return @{ exit = $p.ExitCode; out = @($outLines + $errLines); stdout = $outLines; stderr = $errLines; error = '' }
+}
+function Get-MmExitWords($Code) {
+    # the exit codes a child can end with that say nothing by themselves, in plain words
+    switch ($Code) {
+        -1073741502 { return 'the program could not start (Windows 0xC0000142: its process failed to initialise; the PC was short of system resources or its console was gone)' }
+        -1073741819 { return 'the program crashed (Windows 0xC0000005, access violation)' }
+        -1073741510 { return 'the program was stopped (Windows 0xC000013A, Ctrl+C or the PC shutting down)' }
+        $null { return 'the program did not run' }
+    }
+    return "the program ended with exit code $Code and said nothing"
+}
 function Invoke-SnapshotAttempt {
     # T-1073 (root cause of ok:false on 17, 18 and 19 Oct): docker compose writes progress ("Container ... Creating") to
-    # stderr; captured with 2>&1 under 'Stop' the first such line became a terminating error, so this task stopped while
-    # the restore drill was starting and no snapshot got DRILL_OK. The child's stderr is only recorded here; success is
-    # judged from the files below, never from stderr or the exit code.
+    # stderr; that must never stop this task. The child's output is only recorded here; success is judged from the
+    # files below, never from stderr or the exit code.
     $r = @{ exit = 1; detail = ''; out = @() }
-    $eap = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
-    try {
-        $r.out = @(& powershell -NoProfile -ExecutionPolicy Bypass -Command "& '$RunDockerScript' -Action snapshot -NoBuild" 2>&1 | ForEach-Object { "$_" })
-        $r.exit = $LASTEXITCODE
-        # T-1073 (22/23 Oct): the detail starts with the FIRST error line: the last lines of a PowerShell error are only
-        # its stack, which hid the real cause.
-        $r.detail = (@($r.out) | Where-Object { $_ -match 'error|fail|throw|Exception' } | Select-Object -First 3) -join ' | '
-    } catch {
-        $r.detail = $_.Exception.Message
-    } finally {
-        $ErrorActionPreference = $eap
-    }
+    $c = Invoke-MmHiddenChild -Exe 'powershell' -Arguments (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $RunDockerScript) + ('-Action snapshot -NoBuild' -split ' '))
+    $r.out = @($c.out); $r.exit = $c.exit
+    # T-1073 (22/23 Oct): the detail starts with the FIRST error line: the last lines of a PowerShell error are only
+    # its stack, which hid the real cause.
+    $r.detail = (@(@($c.error) + @($r.out) | Where-Object { $_ -match 'error|fail|throw|Exception|could not start' } | Select-Object -First 3) -join ' | ')
     return $r
 }
 function Invoke-NightlyChild {
-    # T-3556 (the restore-drill fix 4fe692398, T-1073's pattern, for every after-snapshot step): a child program run with
-    # 2>&1 under 'Stop' turned its first stderr line (a warning, a log line, cmd.exe's UNC-folder notice) into a
-    # terminating error, so the step was cut off and logged with no exit code. The child runs under 'Continue' (restored
-    # in finally); its output is recorded and its EXIT CODE judges it. Fills $Row.exit and $Row.detail (the last line).
+    # T-3556: every after-snapshot step runs here (Invoke-MmHiddenChild: its own hidden console, output recorded, the
+    # EXIT CODE judges it). Fills $Row.exit and $Row.detail (the last line, or the exit code in plain words).
     param([Parameter(Mandatory)] $Row, [Parameter(Mandatory)] [string]$Exe, [string[]]$Arguments = @())
-    $eap = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
+    try { $c = Invoke-MmHiddenChild -Exe $Exe -Arguments $Arguments }
+    catch { $c = @{ exit = $null; stdout = @(); stderr = @(); error = "could not run $Exe ($($_.Exception.Message))" } }
+    $Row.exit = $c.exit
+    $last = @($c.stdout) | Select-Object -Last 1
+    if (-not $last) { $last = @($c.stderr) | Select-Object -Last 1 }
+    $Row.detail = if ($c.error) { $c.error } else { "$last" }
+    if (-not "$($Row.detail)".Trim()) { $Row.detail = Get-MmExitWords $c.exit }
+}
+function Write-NightlyIncident([string]$Step, [string]$Detail) {
+    # 16 Nov 2026: a failed step after the snapshot (external copy, external restore drill, archive mirror) raises one
+    # plain incident in the watchdog's incident file, as the after-close copy does
     try {
-        $out = @(& $Exe @Arguments 2>&1 | ForEach-Object { "$_" })
-        $Row.exit = $LASTEXITCODE
-        $Row.detail = (@($out) | Select-Object -Last 1) -join ''
-    } catch {
-        $Row.detail = $_.Exception.Message
-    } finally {
-        $ErrorActionPreference = $eap
-    }
+        New-Item -ItemType Directory -Path (Split-Path $IncidentFile) -Force | Out-Null
+        $row = [ordered]@{ at = (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ'); source = 'nightly-snapshot'; step = $Step; level = 'warn'; detail = $Detail }
+        Add-Content -LiteralPath $IncidentFile -Value ($row | ConvertTo-Json -Compress) -Encoding utf8
+    } catch { Write-Host "could not write the incident: $($_.Exception.Message)" -ForegroundColor Red }
 }
 function Test-EngineAnswers {
     $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
@@ -148,7 +186,44 @@ $detail = (@($retryNote, $attempt.detail) | Where-Object { $_ }) -join ' | '
 $new = @(Get-ChildItem -LiteralPath $snapRoot -Directory | Where-Object { $before -notcontains $_.Name -and $_.Name -notlike 'restore-drill-*' } | Sort-Object Name | ForEach-Object Name)
 $drillLeft = @(Get-ChildItem -LiteralPath $snapRoot -Directory -Filter 'restore-drill-*' | Where-Object { $before -notcontains $_.Name })
 $newest = if ($new.Count) { $new[-1] } else { '' }
-$complete = $new.Count -ge 1 -and $new.Count -le $attempts -and (Test-Path -LiteralPath (Join-Path $snapRoot "$newest\COMPLETE")) -and (Test-Path -LiteralPath (Join-Path $snapRoot "$newest\DRILL_OK"))
+# the external restore drill's program (python): also repeats the snapshot's own drill below
+if (-not $DrillCommand -and -not $SnapshotRoot) {
+    $DrillCommand = Join-Path $root '.venv-win\Scripts\python.exe'
+    if (-not (Test-Path -LiteralPath $DrillCommand)) { $DrillCommand = 'python' }
+}
+$written = $new.Count -ge 1 -and $new.Count -le $attempts -and (Test-Path -LiteralPath (Join-Path $snapRoot "$newest\COMPLETE"))
+$drillRepair = $null
+if ($written -and -not (Test-Path -LiteralPath (Join-Path $snapRoot "$newest\DRILL_OK")) -and $drillLeft.Count -eq 0 -and $DrillCommand) {
+    # 16 Nov 2026: the snapshot was written (COMPLETE) but its restore drill never ran (the task's console was gone, not a
+    # bad copy): the same drill (data_backup.snapshot drill: every file's bytes, every database's integrity and row
+    # counts; the free-space floor applies) is run once more here, into a new folder on the external drive when it is
+    # attached, and DRILL_OK is written only when it passed. A drill that FAILED in Run-Docker leaves its restored copy
+    # (restore-drill-*) and is never repeated: that failure stands.
+    $restoreBase = $RestoreRoot
+    if (-not $restoreBase) {
+        . (Join-Path $PSScriptRoot 'DataVolumes.ps1')
+        $ext = [string](Get-MmVolumeSettings).AfterClose.external_copy
+        $restoreBase = if ($ext -and (Test-Path -LiteralPath "$(Split-Path -Qualifier $ext)\")) { "$(Split-Path -Qualifier $ext)\MarketMind-restore" } else { $snapRoot }
+    }
+    $scratch = Join-Path $restoreBase "restore-drill-$newest"
+    $repairRow = @{ exit = $null; detail = '' }
+    $savedPath = $env:PYTHONPATH
+    try {
+        $env:PYTHONPATH = Join-Path $root 'core'
+        # --mark-ok: the tool itself writes DRILL_OK and removes its restored copy only after a pass (this step stays copy-only)
+        $c = Invoke-MmHiddenChild -Exe $DrillCommand -Arguments @('-m', 'data_backup.snapshot', 'drill', '--backup', (Join-Path $snapRoot $newest), '--scratch', $scratch, '--mark-ok')
+    } finally { $env:PYTHONPATH = $savedPath }
+    $json = @($c.stdout) | Where-Object { "$_".StartsWith('{') } | Select-Object -Last 1
+    $result = $null; try { $result = $json | ConvertFrom-Json } catch { }
+    if ($c.exit -eq 0 -and $result -and $result.ok -eq $true -and (Test-Path -LiteralPath (Join-Path $snapRoot "$newest\DRILL_OK"))) {
+        $drillRepair = "the restore drill did not run in the snapshot step; run again here: passed ($($result.files) files, $($result.databases) databases)"
+    } else {
+        $why = if ($c.error) { $c.error } elseif ($result) { (@($result.problems) | Select-Object -First 1) -join '' } else { Get-MmExitWords $c.exit }
+        $drillRepair = "the restore drill did not run in the snapshot step; run again here: failed: $why"
+    }
+}
+$drilled = $written -and (Test-Path -LiteralPath (Join-Path $snapRoot "$newest\DRILL_OK"))
+$complete = $drilled
 $files = $null; $databases = $null
 if ($complete) {
     $manifest = Get-Content -LiteralPath (Join-Path $snapRoot "$newest\manifest.json") -Raw | ConvertFrom-Json
@@ -159,8 +234,15 @@ $entry = [ordered]@{
     ok = $complete -and ($drillLeft.Count -eq 0); snapshot = $(if ($complete) { $newest } else { $new -join ',' }); exit = $exit
     attempts = $attempts; kept = @($new | Where-Object { $complete -and $_ -ne $newest })
     files = $files; databases = $databases; detail = $detail
+    # 16 Nov 2026: the two parts of the snapshot's own result, apart (the external steps have rows of their own)
+    written = [bool]$written; drill_ok = [bool]$drilled; drill_repair = $drillRepair
 }
+if (-not $entry.ok -and $written -and $drillRepair) { $entry.detail = (@($drillRepair, $detail) | Where-Object { $_ }) -join ' | ' }
 Add-Content -LiteralPath $log -Value ($entry | ConvertTo-Json -Compress) -Encoding utf8
+if (-not $entry.ok) {
+    $what = if ($written) { "snapshot $newest was written but has no passed restore drill" } else { 'no snapshot was written' }
+    Write-NightlyIncident 'snapshot' "Nightly snapshot failed: $what. $($entry.detail)"
+}
 
 # ── T-1649: compact the Operations database, only right after a verified snapshot (never fails the snapshot) ──
 if (-not $CompactScript -and -not $SnapshotRoot) { $CompactScript = Join-Path $PSScriptRoot 'Nightly-Compact.ps1' }
@@ -181,15 +263,12 @@ if ($CopyScript -and $entry.ok) {
     Invoke-NightlyChild -Row $copy -Exe 'powershell' -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $CopyScript,
         '-Target', $external, '-Kind', 'snapshot', '-LocalData', $localData)
     Add-Content -LiteralPath $log -Value ($copy | ConvertTo-Json -Compress) -Encoding utf8
+    if ($copy.exit -ne 0 -and $copy.exit -ne 2) { Write-NightlyIncident 'external_copy' "External copy of snapshot $newest failed: $($copy.detail). Run it again: powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Copy-BackupToDrive.ps1 -Kind snapshot" }
 }
 
 # ── T-3541: the restore drill of the newest copy ON the external drive (data_backup.snapshot external-drill: off-market
 # only by shared.session, every EXTERNAL_DRILL_EVERY_DAYS after a passed one, its own receipt on that drive; never
 # touches live data; never fails the snapshot). Runs after the copy step, for the real snapshot root or a test stub. ──
-if (-not $DrillCommand -and -not $SnapshotRoot) {
-    $DrillCommand = Join-Path $root '.venv-win\Scripts\python.exe'
-    if (-not (Test-Path -LiteralPath $DrillCommand)) { $DrillCommand = 'python' }
-}
 if ($DrillCommand -and $CopyScript) {
     . (Join-Path $PSScriptRoot 'DataVolumes.ps1')
     $external = [string](Get-MmVolumeSettings).AfterClose.external_copy
@@ -206,11 +285,22 @@ if ($DrillCommand -and $CopyScript) {
     # its exit code (T-3556: the same for every step here)
     try {
         $env:PYTHONPATH = Join-Path $root 'core'
-        Invoke-NightlyChild -Row $drillRow -Exe $DrillCommand -Arguments @('-m', 'data_backup.snapshot', 'external-drill', '--target', $external, '--every-days', "$every")
+        # 16 Nov 2026: the restore goes into MarketMind-restore on the drive (never the backups folder itself)
+        $drillArgs = @('-m', 'data_backup.snapshot', 'external-drill', '--target', $external, '--every-days', "$every")
+        if ($external -match '^[A-Za-z]:') { $drillArgs += @('--scratch-root', "$($external.Substring(0, 2))\MarketMind-restore") }
+        Invoke-NightlyChild -Row $drillRow -Exe $DrillCommand -Arguments $drillArgs
     } finally {
         $env:PYTHONPATH = $savedPath
     }
+    # the receipt line in plain words: passed / skipped (why) / failed (the first problem and where the receipt is)
+    $receipt = $null; try { $receipt = $drillRow.detail | ConvertFrom-Json } catch { }
+    if ($receipt) {
+        $drillRow.detail = if ($receipt.ok -eq $true) { "restore drill passed: $($receipt.copy): $($receipt.files) files, $($receipt.databases) databases, $($receipt.rows) rows" }
+                           elseif ($null -eq $receipt.ok) { "not run: $($receipt.skipped)" }
+                           else { "restore drill FAILED on $($receipt.copy): $((@($receipt.problems) | Select-Object -First 2) -join '; ') (receipt $external\restore-drill.json)" }
+    }
     Add-Content -LiteralPath $log -Value ($drillRow | ConvertTo-Json -Compress) -Encoding utf8
+    if ($drillRow.exit -ne 0) { Write-NightlyIncident 'external_drill' "The restore check of the backups on the external drive failed: $($drillRow.detail). Run it again (off-market): python -m data_backup.snapshot external-drill --target $external --scratch-root E:\MarketMind-restore --force" }
 }
 
 # ── T-1066: copy the market-data archive to the external drive (never fails the snapshot) ──
@@ -219,5 +309,6 @@ if ($MirrorScript) {
     $mirror = [ordered]@{ at = (Get-Date).ToUniversalTime().ToString('o'); event = 'mirror'; exit = $null; detail = '' }
     Invoke-NightlyChild -Row $mirror -Exe 'powershell' -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $MirrorScript)
     Add-Content -LiteralPath $log -Value ($mirror | ConvertTo-Json -Compress) -Encoding utf8
+    if ($mirror.exit -ne 0) { Write-NightlyIncident 'mirror' "The market-data archive copy to the external drive failed: $($mirror.detail). Run it again: powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Mirror-Archive.ps1" }
 }
 if (-not $entry.ok) { exit 1 }

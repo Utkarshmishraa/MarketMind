@@ -35,7 +35,7 @@
 .keys dd, .gloss dd { margin: 0; }
 .gloss dt { font-weight: 600; margin-top: 4px; }
 .tour { position: fixed; right: 16px; bottom: 16px; z-index: 40; width: min(360px, calc(100vw - 32px)); padding: 10px 12px; background: var(--panel2);
-  color: var(--text); border: 1px solid var(--focus); border-radius: var(--radius); font-size: var(--f12); box-shadow: 0 4px 16px rgba(0, 0, 0, .35); }
+  color: var(--text); border: 1px solid var(--focus); border-radius: var(--radius); font-size: var(--f12); box-shadow: var(--shadow-pop); }
 .tour p { margin: 6px 0; }
 .touracts { display: flex; gap: var(--space); }
 .head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 var(--gap); }

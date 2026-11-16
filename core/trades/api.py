@@ -227,7 +227,7 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     app = FastAPI(
         title="Trade Tracker",
         version="0.1.0",
-        description="Paper trade log and P&L for Market Inteli Assist.",
+        description="Paper trade log and P&L for MarketMind.",
         lifespan=lifespan,
     )
     from shared.observability.client import RequestTelemetry
@@ -390,12 +390,5 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
         date: str | None = Query(default=None, description="ISO date YYYY-MM-DD, defaults to today"),
     ) -> dict[str, Any]:
         return _repo.daily_performance(date)
-
-    @app.get("/api/trades/performance/history")
-    async def performance_history(
-        limit: int = Query(default=30, ge=1, le=90),
-    ) -> dict[str, Any]:
-        summaries = _repo.list_summaries(limit)
-        return {"items": summaries, "count": len(summaries)}
 
     return app

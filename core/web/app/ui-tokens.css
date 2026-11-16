@@ -42,6 +42,7 @@
   --r-control: 6px;
   --r-label: 4px;
   --r-pill: 999px;
+  --shadow-pop: 0 6px 18px rgb(0 0 0 / 0.35);
   --top-h: 36px;
   --header-gap: 8px;
   --strip-h: 28px;
@@ -57,6 +58,7 @@
   --chip-phaseShort-w: 15ch;
   --chip-kiteShort-w: 12ch;
   --kpi-h: 60px;
+  --oi-chart-h: 300px;
   --kpi-age-w: min(14ch, 45%);
   --gap: clamp(6px, calc(6px + 2 * (100vw - 384px) / 982), 8px);
   --pad: clamp(6px, calc(6px + 2 * (100vw - 384px) / 982), 8px);

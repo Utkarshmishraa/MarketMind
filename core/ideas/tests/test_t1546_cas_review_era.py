@@ -23,8 +23,8 @@ from ideas.ideas.simulate import fo_close_at
 from ideas.session import MarketSessionEngine
 
 IST = ZoneInfo("Asia/Kolkata")
-MIA = Path(__file__).resolve().parents[2]
-REAL = MIA / "config" / "session_schedule.yaml"
+CORE = Path(__file__).resolve().parents[2]
+REAL = CORE / "config" / "session_schedule.yaml"
 OLD, NEW_MON, NEW_TUE = date(2026, 12, 4), date(2026, 12, 7), date(2026, 12, 8)
 OLD_TUE = date(2026, 12, 1)                       # a Tuesday expiry in the old era
 SEBI = "https://www.sebi.gov.in/sebi_data/attachdocs/oct-2026/1792079571420.pdf"
@@ -96,7 +96,7 @@ def test_anchors_follow_the_era_last_entry_and_freeze():
 
 
 def test_ops_scripts_read_the_new_fo_close():
-    spec = importlib.util.spec_from_file_location("mm_policy_t1546", MIA.parent / "scripts" / "mm_policy.py")
+    spec = importlib.util.spec_from_file_location("mm_policy_t1546", CORE.parent / "scripts" / "mm_policy.py")
     policy = importlib.util.module_from_spec(spec)
     sys.modules["mm_policy_t1546"] = policy
     spec.loader.exec_module(policy)

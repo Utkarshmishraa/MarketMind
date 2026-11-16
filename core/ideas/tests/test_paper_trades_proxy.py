@@ -1,4 +1,4 @@
-"""MIA-T-101: the paper-trades proxy must use the loaded configuration, not the optional argument."""
+"""core-T-101: the paper-trades proxy must use the loaded configuration, not the optional argument."""
 from dataclasses import replace
 from pathlib import Path
 

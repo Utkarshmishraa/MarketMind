@@ -14,7 +14,7 @@ from backtest.core import engine
 from collector import validation as v
 from collector.bars import IST
 
-MIA = Path(__file__).resolve().parents[2]
+CORE = Path(__file__).resolve().parents[2]
 
 
 def test_option_guide_fallback_atm_ties_to_the_higher_strike():
@@ -27,7 +27,7 @@ def test_option_guide_fallback_atm_ties_to_the_higher_strike():
 
 
 def test_backtest_modelled_strike_grid_centres_on_the_same_rule():
-    model = {**yaml.safe_load((MIA / "config" / "backtest.yaml").read_text(encoding="utf-8"))["engine"]["modelled"],
+    model = {**yaml.safe_load((CORE / "config" / "backtest.yaml").read_text(encoding="utf-8"))["engine"]["modelled"],
              "strikes_each_side": 0}
     contracts = engine.modelled_contracts("AAA", date(2026, 10, 1), 1012.5, 5.0, model, engine.lot_reader("AAA", date(2026, 10, 1), model, 100))
     assert {c.strike for c in contracts} == {1015.0}      # old: round(202.5) * 5 = 1010
@@ -55,8 +55,8 @@ def test_one_atm_rule_definition_and_every_caller_uses_it():
 
     from shared.contracts import strikes
     assert v.atm_strike is strikes.atm_strike and engine.atm_strike is strikes.atm_strike
-    defs = [p for p in MIA.rglob("*.py") if "node_modules" not in p.parts and "tests" not in p.parts
+    defs = [p for p in CORE.rglob("*.py") if "node_modules" not in p.parts and "tests" not in p.parts
             and re.search(r"^def (atm_strike|atm_from_strikes)\(", p.read_text(encoding="utf-8", errors="ignore"), re.M)]
-    assert [p.relative_to(MIA).as_posix() for p in defs] == ["shared/contracts/strikes.py"]
+    assert [p.relative_to(CORE).as_posix() for p in defs] == ["shared/contracts/strikes.py"]
 
 

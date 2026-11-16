@@ -178,9 +178,6 @@ def test_feedback_is_validated_stored_with_who_and_when_editable_and_sorted_last
     assert body["cards"][-1]["idea_id"] == "HELD" and body["cards"][-1]["feedback"]["verdict"] == "right_to_skip"
     assert body["counts"]["reviewed"] == 1 and body["counts"]["by_verdict"]["right_to_skip"] == 1
     dr.save_feedback(s, marks, {"session": DAY.isoformat(), "idea_id": "WIN", "verdict": "worked"})
-    counts = dr.families_view(marks, 4, now=NEXT_0830)["families"]
-    assert counts["OTHER_FAM"] == {"reviewed": 1, "worked": 0, "did_not_work": 0, "right_to_skip": 1, "tags": {"news": 1}}
-    assert counts["STAGED_BREAKOUT"]["worked"] == 1
     fed = alert_review.owner_feedback(marks, [DAY.isoformat()])
     assert fed["status"] == "OK" and fed["reviewed"] == 2 and fed["families"]["OTHER_FAM"]["right_to_skip"] == 1
 
@@ -200,11 +197,6 @@ def test_routes_read_without_writing_and_the_write_needs_the_service_token(tmp_p
     ok = client.post("/api/ideas/day-review/feedback", json={"session": DAY.isoformat(), "idea_id": "WIN",
                                                                    "verdict": "worked", "tags": ["hard_to_exit"]})
     assert ok.status_code == 200 and ok.json()["feedback"]["tag_words"] == ["Hard to exit"]
-    # T-2760: the families route counts the last 4 weeks on the engine clock: read it the morning after DAY (on the
-    # wall clock this failed once 4 weeks had passed since 6 Oct)
-    with dr.clk.use(dr.clk.ManualClock(NEXT_0830)):
-        families = client.get("/api/ideas/day-review/families").json()["families"]
-    assert families["STAGED_BREAKOUT"]["worked"] == 1
     # the decisions app: the write route is behind the machine's service token (T-1190)
     real = TestClient(create_app(make_settings(tmp_path / "o.sqlite3")), raise_server_exceptions=False)
     real.headers.pop(HEADER, None)

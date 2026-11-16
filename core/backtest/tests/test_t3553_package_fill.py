@@ -119,6 +119,25 @@ def test_block_names_uncaptured_and_depthless_legs_and_counts_them_apart(tmp_pat
     assert any("not captured" in line for line in pr.lines(out))
 
 
+def test_a_day_past_the_raw_keep_window_says_where_its_ticks_went(tmp_path):
+    # storage audit 16 Nov 2026 (P3): the whole raw capture stays 3 sessions; an older day keeps only its reduced set
+    # and its originals are on the external drive. Old code said "not captured", which was not true
+    from backtest.tools import raw_ticks
+    day_dir = tmp_path / pr.RAW_ROOT / "raw" / "date=2026-11-12"
+    (day_dir / "reduced").mkdir(parents=True)
+    (day_dir / "reduced" / "kept-ticks.parquet").write_bytes(b"")
+    out = pr.block(tmp_path, _packages(), CFG, read=lambda _r, _k, _s, _e: [])
+    row = out["packages"][0]
+    assert row["state"] == pf.INCOMPLETE and "archived on the external drive" in row["reason"]
+    assert "not captured" not in row["reason"]
+    assert raw_ticks.day_note(tmp_path / pr.RAW_ROOT, T0.date()).startswith("raw ticks for 2026-11-12 are archived")
+    (day_dir / "reduced" / "kept-ticks.parquet").unlink()
+    assert "no longer kept here" in raw_ticks.day_note(tmp_path / pr.RAW_ROOT, T0.date())
+    (day_dir / "raw-0001.parquet").write_bytes(b"")
+    assert raw_ticks.day_note(tmp_path / pr.RAW_ROOT, T0.date()) is None          # the originals are here
+    assert raw_ticks.day_note(tmp_path / pr.RAW_ROOT, T0.date().replace(day=13)) is None   # never captured
+
+
 def test_block_fills_a_package_from_recorded_packets(tmp_path):
     out = pr.block(tmp_path, _packages(), CFG, read=lambda _r, _k, _s, _e: [_packet(100)])
     assert out["counts"][pf.FILLED] == 1 and out["fill_rate"] == 1.0 and not out["data_gaps"]

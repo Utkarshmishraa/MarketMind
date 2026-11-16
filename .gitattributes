@@ -14,7 +14,7 @@
 *.target      text eol=lf
 *.timer       text eol=lf
 deploy/**     text eol=lf
-# T-3557: the AIAD lock the deploy record digests (the committed blob) is the same bytes in every checkout and in the
+# T-3557: the ai lock the deploy record digests (the committed blob) is the same bytes in every checkout and in the
 # image build context (Run-Docker.ps1 git archive), never CRLF on Windows
 ai/requirements/runtime.lock.txt text eol=lf
 *.ps1         text eol=crlf

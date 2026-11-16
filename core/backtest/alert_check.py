@@ -46,10 +46,10 @@ from ideas.alerts.service import ENTRY_KINDS, READY_TO_TAKE   # T-3549: the entr
 from ideas.test_mode import LABEL   # the one TEST label
 from shared.data_dirs import BACKTEST_DATA_DIR   # T-2519: the one list of the data folders
 
-MIA = Path(__file__).resolve().parents[1]
-ALERTS_YAML = MIA / "config" / "alerts.yaml"
-RISK_YAML = MIA / "config" / "risk.yaml"
-IDEAS_YAML = MIA / "config" / "ideas.yaml"
+CORE = Path(__file__).resolve().parents[1]
+ALERTS_YAML = CORE / "config" / "alerts.yaml"
+RISK_YAML = CORE / "config" / "risk.yaml"
+IDEAS_YAML = CORE / "config" / "ideas.yaml"
 from shared.session import IST   # T-2838: the one IST constant
 
 RAISE = ("FIRED", "REFIRED", "ESCALATED")   # decisions that show a new alert to the trader

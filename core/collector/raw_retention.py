@@ -33,7 +33,6 @@ whole and the record says why. Every run writes ``raw/retention.json`` (System >
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import os
@@ -49,6 +48,7 @@ from shared.contracts.kite_names import INDEX_SPOT_NAMES
 from .bars import IST
 from .raw_capture import MANIFEST, RAW_DIR, _arrow_schema, _disk_free_mb, raw_day_dir, raw_day_files
 from .telemetry import emitter
+from shared.contracts.archive_copy import sha256_file
 
 log = logging.getLogger("collector.raw_retention")
 _emit = emitter(log)
@@ -224,12 +224,6 @@ def keep_reasons(stats: Dict[Optional[int], dict], ranges: Dict[str, Tuple[float
 
 
 # --- reduction ------------------------------------------------------------------------------------------------------
-def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with open(path, "rb") as fh:
-        for block in iter(lambda: fh.read(1 << 20), b""):
-            h.update(block)
-    return h.hexdigest()
 
 
 def _bars_schema(pa):

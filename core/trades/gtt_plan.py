@@ -35,7 +35,8 @@ from pathlib import Path
 from typing import Any, Callable
 
 from shared.contracts.kite_session import PRIMARY_ACCOUNT
-from trades.personal_rules import _iso, _num
+from trades.personal_rules import _iso
+from shared.contracts.numeric import parse_number
 
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "tracker.yaml"
 KITE_GTT_DOC = {"url": "https://kite.trade/docs/connect/v3/gtt/", "title": "Kite Connect v3: GTT",
@@ -57,8 +58,8 @@ def load_config(path: Path | str | None = None) -> dict | None:
         raw = ((load_yaml_view(path or CONFIG_PATH) or {}).get("tracker") or {}).get("gtt_plan") or {}
     except (OSError, ValueError):
         return None
-    cfg = {"enabled": raw.get("enabled") is True, "trail_step_r": _num(raw.get("trail_step_r")),
-           "limit_buffer_pct": _num(raw.get("limit_buffer_pct")), "tick": _num(raw.get("tick"))}
+    cfg = {"enabled": raw.get("enabled") is True, "trail_step_r": parse_number(raw.get("trail_step_r")),
+           "limit_buffer_pct": parse_number(raw.get("limit_buffer_pct")), "tick": parse_number(raw.get("tick"))}
     if not cfg["enabled"] or any(cfg[k] is None or cfg[k] <= 0 for k in ("trail_step_r", "tick")) \
             or cfg["limit_buffer_pct"] is None or cfg["limit_buffer_pct"] < 0:
         return None
@@ -117,7 +118,7 @@ def kite_gtt(pos: dict, quantity: float, stop: float, target: float, last_price:
 def placeable(gtt: dict) -> tuple[bool, str | None]:
     """Kite's OCO with the last price strictly between its two triggers (the docs' sample); else one side runs at once."""
     low, high = gtt["condition"]["trigger_values"]
-    last = _num(gtt["condition"].get("last_price"))
+    last = parse_number(gtt["condition"].get("last_price"))
     if last is None:
         return False, "no last price to place it against"
     if not low < last < high:
@@ -140,17 +141,17 @@ def build(pos: dict, now: datetime, cfg: dict) -> dict | None:
     if levels.get("status") != "AVAILABLE":
         return None
     sign = _sign(pos.get("side"))
-    entry = _num(pos.get("anchor_entry")) if _num(pos.get("anchor_entry")) is not None else _num(pos.get("avg_price"))
-    stop = _num(levels.get("stop"))
-    targets = [t for t in (_num(v) for v in levels.get("targets") or []) if t is not None]
-    qty = abs(_num(pos.get("quantity")) or 0)
-    lot = _num(pos.get("lot_size")) or 1.0
+    entry = parse_number(pos.get("anchor_entry")) if parse_number(pos.get("anchor_entry")) is not None else parse_number(pos.get("avg_price"))
+    stop = parse_number(levels.get("stop"))
+    targets = [t for t in (parse_number(v) for v in levels.get("targets") or []) if t is not None]
+    qty = abs(parse_number(pos.get("quantity")) or 0)
+    lot = parse_number(pos.get("lot_size")) or 1.0
     if entry is None or stop is None or not targets or not qty or sign * (entry - stop) <= 0:
         return None
-    tick = _num(pos.get("tick_size")) or cfg["tick"]
+    tick = parse_number(pos.get("tick_size")) or cfg["tick"]
     lots = max(1, int(round(qty / lot)))
     lot_qty = qty / lots
-    ltp = _num(pos.get("ltp"))
+    ltp = parse_number(pos.get("ltp"))
     plan_lots, events = [], []
     assigned = target_of_lots(lots, len(targets))
     groups = [(t, assigned.count(t)) for t in sorted(set(assigned))]
@@ -232,7 +233,7 @@ def advance(plan: dict | None, pos: dict, now: datetime, cfg: dict, charges: Cha
             return None, []
         events += list(plan["events"])
     if price_ok:
-        events += step(plan, _num(pos.get("ltp")), now, cfg, charges)
+        events += step(plan, parse_number(pos.get("ltp")), now, cfg, charges)
     return plan, events
 
 
@@ -248,7 +249,7 @@ def charges_for(pos: dict, costs_cfg: dict | None) -> Charges:
         out = fills_basis.charges(pos.get("kind"), pos.get("product"), buy, sell, [open_v, close_v], costs_cfg,
                                   "PLAN_ONE_ORDER_PER_SIDE", exchange=pos.get("exchange"),
                                   tradingsymbol=pos.get("tradingsymbol"))
-        return _num(out.get("total"))
+        return parse_number(out.get("total"))
     return charges
 
 
@@ -274,7 +275,7 @@ def compare(plan: dict | None, you: dict, ltp: float | None, charges: Charges | 
         if lot["state"] == "EXITED":
             price, net = lot["exit"]["price"], lot["exit"]["net"]
         else:
-            price = _num(you.get("exit_price")) if lot["state"] == "NOT_PLACED" and not you.get("open") else ltp
+            price = parse_number(you.get("exit_price")) if lot["state"] == "NOT_PLACED" and not you.get("open") else ltp
             open_lots += lot["state"] == "OPEN"
             if price is None:
                 return {"state": "unknown", "help": "No price yet to value the plan's open lots."}
@@ -286,10 +287,10 @@ def compare(plan: dict | None, you: dict, ltp: float | None, charges: Charges | 
     qty = sum(q for _, q in exits)
     system_net = round(sum(nets), 2) if nets and None not in nets else None
     system_exit = round(sum(p * q for p, q in exits) / qty, 2) if qty else None
-    you_net = _num(you.get("net"))
+    you_net = parse_number(you.get("net"))
     diff = round(system_net - you_net, 2) if system_net is not None and you_net is not None else None
     word = ("not known" if diff is None else "system better" if diff > 0 else "you better" if diff < 0 else "same")
-    return {"state": "ok", "you": {"exit_price": _num(you.get("exit_price")), "net": you_net, "open": bool(you.get("open"))},
+    return {"state": "ok", "you": {"exit_price": parse_number(you.get("exit_price")), "net": you_net, "open": bool(you.get("open"))},
             "system": {"exit_price": system_exit, "net": system_net, "open_lots": open_lots},
             "difference": diff, "word": word, "quantity": qty,
             "help": "After charges. The system's open lots and your open quantity are valued at the last price. "
@@ -318,14 +319,14 @@ def leg_view(pos: dict, contract: dict, costs_cfg) -> dict | None:
     if not plan:
         return None
     charges = charges_for(pos, costs_cfg)
-    ltp = _num(pos.get("ltp"))
+    ltp = parse_number(pos.get("ltp"))
     if pos.get("status") == "OPEN":
-        gross, entry, qty = _num(contract.get("gross_since_entry")), _num(pos.get("avg_price")), abs(_num(pos.get("quantity")) or 0)
+        gross, entry, qty = parse_number(contract.get("gross_since_entry")), parse_number(pos.get("avg_price")), abs(parse_number(pos.get("quantity")) or 0)
         cost = charges(entry, ltp, qty) if None not in (entry, ltp) and qty else None
         you = {"exit_price": None, "open": True,
                "net": round(gross - cost, 2) if gross is not None and cost is not None else None}
     else:
-        you = {"exit_price": _num(pos.get("exit_price")), "open": False, "net": _num(contract.get("net_since_entry"))}
+        you = {"exit_price": parse_number(pos.get("exit_price")), "open": False, "net": parse_number(contract.get("net_since_entry"))}
     return view(plan, you, ltp, pos.get("broker_gtt"), charges)
 
 

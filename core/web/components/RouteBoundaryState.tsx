@@ -38,9 +38,9 @@ export default function RouteBoundaryState({
           padding: 20,
         }}
       >
-        <div style={{ fontSize: 12, letterSpacing: '0.14em', color: style.accent, textTransform: 'uppercase' }}>{title}</div>
-        <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--text)' }}>{message}</div>
-        {detail && <div style={{ fontSize: 12, color: 'var(--muted)' }}>{detail}</div>}
+        <div style={{ fontSize: 'var(--f12)', letterSpacing: '0.14em', color: style.accent, textTransform: 'uppercase' }}>{title}</div>
+        <div style={{ fontSize: 'var(--f20)', fontWeight: 700, color: 'var(--text)' }}>{message}</div>
+        {detail && <div style={{ fontSize: 'var(--f12)', color: 'var(--muted)' }}>{detail}</div>}
         {actionLabel && onAction && (
           <div>
             <button className="load-btn" onClick={onAction}>

@@ -40,6 +40,7 @@ from ideas.indicators import compute_snapshot
 from ideas.instruments import get_registry
 from ideas.market_client import ProviderError
 from ideas.session import MarketSession, MarketSessionEngine
+from shared.contracts.numeric import env_float
 
 _log = logging.getLogger(__name__)
 
@@ -50,14 +51,6 @@ _STEP = timedelta(minutes=5)
 SOURCE_STATE = {"state": "SINGLE_SOURCE", "keys": ["ZERODHA"],
                 "label": "Kite via the market-data service (one live source; Insight is Kite-derived, not independent)"}
 NOT_AVAILABLE = "not available (T-2144: the retired NIFTY engine was its only source)"
-
-
-def _env_float(name: str, default: float) -> float:
-    try:
-        value = float(os.getenv(name, "") or default)
-    except ValueError:
-        return default
-    return value if value > 0 else default
 
 
 def enabled() -> bool:
@@ -241,9 +234,9 @@ class NiftyContextSource:
         self.sleep = sleep or clk.sleep
         # T-289 ADR-11: the config snapshot check rode on the retired decision cycle; it now runs after each refresh
         self.after_refresh = after_refresh
-        self.interval = _env_float("NIFTY_CONTEXT_INTERVAL_SECONDS", 30.0)
-        self.preopen_interval = _env_float("NIFTY_CONTEXT_PREOPEN_INTERVAL_SECONDS", 60.0)
-        self.idle_poll = _env_float("NIFTY_CONTEXT_IDLE_POLL_SECONDS", 15.0)
+        self.interval = env_float("NIFTY_CONTEXT_INTERVAL_SECONDS", 30.0)
+        self.preopen_interval = env_float("NIFTY_CONTEXT_PREOPEN_INTERVAL_SECONDS", 60.0)
+        self.idle_poll = env_float("NIFTY_CONTEXT_IDLE_POLL_SECONDS", 15.0)
         self._lock = asyncio.Lock()
         self.state: dict[str, Any] = {"runs": 0, "last_run_at": None, "last_error": None, "session": None,
                                       "idle_reason": None, "next_run_at": None, "consecutive_errors": 0}

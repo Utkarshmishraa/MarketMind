@@ -13,7 +13,8 @@ from shared.contracts.kite_session import account_meta, book_account, item_accou
 from shared.contracts.session_date import IST
 from trades import view_file, view_lines
 from trades.personal_config import tracked_tag
-from trades.personal_rules import _num, _parse
+from trades.personal_rules import _parse
+from shared.contracts.numeric import parse_number
 
 # the verdict's reason -> the open row's one status word (personal_rules.verdict_for)
 VERDICT_WORDS = {"STOP": "stop hit", "STOP_HIT_RECORDED": "stop hit", "ALL_TARGETS": "targets hit",
@@ -35,7 +36,7 @@ def now_block(item: dict) -> dict:
     """The open row's Now: the live price in session, the last close with its time off-market (the tracker's one
     price block, position_price); never empty: no price says why."""
     price = item.get("price") or {}
-    ltp = _num(price.get("ltp")) if price else _num(item.get("ltp"))
+    ltp = parse_number(price.get("ltp")) if price else parse_number(item.get("ltp"))
     state = str(price.get("state") or "")
     if ltp is None:
         return {"price": None, "at": None, "word": "not known", "help": price.get("label") or "No price read yet."}
@@ -46,7 +47,7 @@ def now_block(item: dict) -> dict:
 
 
 def _next_target(item: dict, ltp: float | None) -> float | None:
-    targets = [t for t in (_num(v) for v in ((item.get("levels") or {}).get("targets") or [])) if t is not None]
+    targets = [t for t in (parse_number(v) for v in ((item.get("levels") or {}).get("targets") or [])) if t is not None]
     if not targets:
         return None
     s = _sign(item.get("side"))
@@ -58,16 +59,16 @@ def open_row(item: dict) -> dict:
     now = now_block(item)
     risk = item.get("risk_now") or {}
     levels = item.get("levels") or {}
-    stop = _num(risk.get("stop"))
+    stop = parse_number(risk.get("stop"))
     if stop is None:
-        stop = _num(levels.get("current_stop")) if _num(levels.get("current_stop")) is not None else _num(levels.get("stop"))
+        stop = parse_number(levels.get("current_stop")) if parse_number(levels.get("current_stop")) is not None else parse_number(levels.get("stop"))
     verdict = item.get("verdict") or {}
     word = ("no stop" if stop is None else "stale" if now["word"] == "stale"
             else VERDICT_WORDS.get(verdict.get("reason"), "hold"))
     hedge = item.get("hedge") if isinstance(item.get("hedge"), dict) else None
     protection = bool(hedge) and hedge.get("role") == "PROTECTION"
     if protection:   # T-3356: the protection leg shows the pair's stop and no money-at-its-own-stop line
-        stop, word = _num(verdict.get("stop")), "protection"
+        stop, word = parse_number(verdict.get("stop")), "protection"
     expired = item.get("expired") if isinstance(item.get("expired"), dict) else None
     if expired:   # T-3398: the contract's expiry day has ended: settled, P&L final, no stop, target or risk at a stop
         stop, word = None, "expired"
@@ -76,10 +77,10 @@ def open_row(item: dict) -> dict:
     return {"id": item.get("id"), "name": item.get("name") or item.get("tradingsymbol"),
             "symbol": item.get("tradingsymbol"), "exchange": item.get("exchange"), "side": item.get("side"),
             "underlying": item.get("underlying"),
-            "product": item.get("product"), "qty": _num(item.get("quantity")), "lots": _num(item.get("lots")),
-            "entry": _num(item.get("avg_price")), "now": now, "pnl": _num(item.get("pnl")),
-            "pnl_pct": _num(item.get("pnl_pct")),
-            "pnl_help": None if _num(item.get("pnl")) is not None else "No price read yet, so no P&L.",
+            "product": item.get("product"), "qty": parse_number(item.get("quantity")), "lots": parse_number(item.get("lots")),
+            "entry": parse_number(item.get("avg_price")), "now": now, "pnl": parse_number(item.get("pnl")),
+            "pnl_pct": parse_number(item.get("pnl_pct")),
+            "pnl_help": None if parse_number(item.get("pnl")) is not None else "No price read yet, so no P&L.",
             "stop": stop, "target": None if expired else _next_target(item, now["price"]),
             "plan_exit": None if expired else plan, "expired": expired,
             "plan": {k: user.get(k) for k in ("stop", "targets", "exit_at", "source")},   # your own plan (the form)
@@ -102,8 +103,8 @@ def open_row(item: dict) -> dict:
 
 
 def closed_row(item: dict) -> dict:
-    entry, exit_ = _num(item.get("entry_price")), _num(item.get("exit_price"))
-    net = _num(item.get("net_since_entry"))
+    entry, exit_ = parse_number(item.get("entry_price")), parse_number(item.get("exit_price"))
+    net = parse_number(item.get("net_since_entry"))
     pct = (round(_sign(item.get("side")) * (exit_ - entry) / entry * 100, 2)
            if entry and exit_ is not None else None)
     # T-2389: shares sold from your holdings are a sale, not a trade with a result to judge
@@ -111,8 +112,8 @@ def closed_row(item: dict) -> dict:
             else "won" if net > 0 else "lost" if net < 0 else "flat")
     return {"id": item.get("id"), "rev": item.get("rev"), "name": item.get("name") or item.get("tradingsymbol"),
             "symbol": item.get("tradingsymbol"), "side": item.get("side"), "product": item.get("product"),
-            "underlying": item.get("underlying"), "qty": _num(item.get("quantity")), "entry": entry, "exit": exit_, "net": net, "pct": pct,
-            "r": _num(item.get("r_net")) if _num(item.get("r_net")) is not None else _num(item.get("r_multiple")),
+            "underlying": item.get("underlying"), "qty": parse_number(item.get("quantity")), "entry": entry, "exit": exit_, "net": net, "pct": pct,
+            "r": parse_number(item.get("r_net")) if parse_number(item.get("r_net")) is not None else parse_number(item.get("r_multiple")),
             "entry_at": item.get("entry_at"), "exit_at": item.get("exit_at"), "day": _ist_day(item.get("exit_at")),
             "word": word,
             "help": None if net is not None else (item.get("net_since_entry_reason") or "Its fills were not read."),
@@ -150,7 +151,7 @@ def totals(positions: dict, closed: list[dict], account: str | None = None, kite
     session = view.get("session") or day.get("date")
     net = day.get("day_net") or {}
     mine = [r for r in closed if item_account(r) == account]
-    open_pnls = [_num(i.get("pnl")) for i in positions.get("items") or []
+    open_pnls = [parse_number(i.get("pnl")) for i in positions.get("items") or []
                  if str(i.get("status")).upper() == "OPEN" and item_account(i) == account
                  and not i.get("expired")]   # committee review 13 Nov 2026: an expired leg is settled, booked, not open
     open_now = None if None in open_pnls else round(sum(open_pnls), 2)
@@ -161,12 +162,12 @@ def totals(positions: dict, closed: list[dict], account: str | None = None, kite
     # The fills day summary's wins/losses count gross realised before charges, so they are not used here.
     t = tally([r for r in mine if session and r.get("day") == session])
     if account == book_account().id:
-        today = {**base, "net": _num(net.get("value")), "charges": _num(net.get("charges")),
+        today = {**base, "net": parse_number(net.get("value")), "charges": parse_number(net.get("charges")),
                  "trades": t["trades"], "won": t["won"], "lost": t["lost"],
                  "word": _day_word(net), "help": net.get("reason") or net.get("label"), **_m2m(net, kite)}
     else:
         own = next((a for a in net.get("tracked") or [] if isinstance(a, dict) and a.get("account") == account), {})
-        today = {**base, "net": _num(own.get("value")), "charges": None, "trades": t["trades"], "won": t["won"],
+        today = {**base, "net": parse_number(own.get("value")), "charges": None, "trades": t["trades"], "won": t["won"],
                  "lost": t["lost"], "word": _day_word(own),
                  "help": own.get("words") or "This account's own trades today, after charges.", **_m2m(own, kite)}
     who = {"account": account_meta(account)} if len(kite_session.ACCOUNTS) > 1 else {}
@@ -209,7 +210,7 @@ def kite_m2m(kite_read: dict | None, account: str, session: str | None) -> dict:
     if isinstance(read, list) and account not in read:
         return {"value": None, "reason": "This account's Kite positions were not read in the last pass."}
     rows = [r for r in net if isinstance(r, dict) and (r.get("account_id") or kite_session.PRIMARY_ACCOUNT) == account]
-    values = [_num(r.get("m2m")) for r in rows]
+    values = [parse_number(r.get("m2m")) for r in rows]
     if None in values:
         return {"value": None, "reason": "Kite sent a position without its m2m."}
     return {"value": round(sum(values), 2), "as_of": body.get("as_of") or (kite_read or {}).get("at")}
@@ -221,7 +222,7 @@ def _m2m(net: dict, kite: dict | None = None) -> dict:
     fills); both known and more than M2M_DIFF_RUPEES apart: ``m2m_difference`` (Kite minus ours) for the help. When no
     figure is a number its reason goes with it, never a 0 in its place."""
     m2m = net.get("m2m") if isinstance(net.get("m2m"), dict) else {}
-    ours, theirs = _num(m2m.get("gross")), _num((kite or {}).get("value"))
+    ours, theirs = parse_number(m2m.get("gross")), parse_number((kite or {}).get("value"))
     value = theirs if theirs is not None else ours
     gap = round(theirs - ours, 2) if theirs is not None and ours is not None else None
     return {"m2m": value, "m2m_source": None if value is None else M2M_FROM_KITE if theirs is not None else M2M_WORKED_OUT,
@@ -240,7 +241,7 @@ def _day_word(net: dict) -> str:
     if net.get("value") is None:
         return "not known"
     return ("live" if state == "LIVE" else "stale" if net.get("stale") else "closed" if state == "MARKET_CLOSED"
-            else _money_word(_num(net.get("value"))))
+            else _money_word(parse_number(net.get("value"))))
 
 
 def sync_line(positions: dict, quote: dict | None = None) -> dict:

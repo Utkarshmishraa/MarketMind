@@ -1,4 +1,4 @@
-"""Session study 2026-10-05 Finding 6: AIAD instability on restart.
+"""Session study 2026-10-05 Finding 6: ai instability on restart.
 
 - aiad-api crash-looped with "Port 8766 is not available (Address already in use)" right after a stop (old
   connections in TIME_WAIT); T-168 binds with SO_REUSEADDR and waits up to 30 s. These tests pin that behaviour.

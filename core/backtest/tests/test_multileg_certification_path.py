@@ -128,7 +128,7 @@ def days(start: date, n: int) -> list[date]:
     return out
 
 
-def passing(start=date(2026, 11, 16), n=40):
+def passing(start=date(2026, 10, 1), n=40):   # 40 sessions before the window (15 Dec 2026)
     return [paper(d, 900.0 + (i % 5) * 40) for i, d in enumerate(days(start, n))]
 
 
@@ -144,16 +144,16 @@ def test_thin_record_is_not_certifiable():
 
 def test_passing_synthetic_record_is_certifiable_and_takeable_only_with_the_owner_approval(tmp_path):
     cfg = mc.load_config()
-    rows = passing() + passing(date(2027, 1, 4), 15)       # development + the frozen window
-    reading = mc.evaluate(rows, cfg, today=date(2027, 2, 1), variants=18)
+    rows = passing() + passing(date(2026, 12, 15), 12)     # development + the frozen window
+    reading = mc.evaluate(rows, cfg, today=date(2027, 1, 4), variants=18)
     assert reading["development_passes"] and reading["grade"] == mc.PROVEN and reading["holdout_due"]
     store = gate_store.GateStore(tmp_path / "gate.sqlite3")
     store.initialize()
     ver = mc.version(cfg, TEMPLATES)
-    now = datetime(2027, 2, 1, 18, 0, tzinfo=IST)
+    now = datetime(2027, 1, 4, 18, 0, tzinfo=IST)
     ledger = tmp_path / "holdout_spent.jsonl"
     row = mc.read_holdout(store, "BULL_CALL_DEBIT", "NIFTY", rows, reading, cfg, ver, now, ledger)
-    assert row["verdict"] == "CERTIFIED" and len(row["holdout_sessions"]) == 15
+    assert row["verdict"] == "CERTIFIED" and len(row["holdout_sessions"]) == 12
     again = mc.read_holdout(store, "BULL_CALL_DEBIT", "NIFTY", rows, reading, cfg, ver, now, ledger)
     assert "already read" in again["waits"]                 # the window is read once
     assert len(ledger.read_text().splitlines()) == 1

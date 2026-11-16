@@ -9,7 +9,7 @@ import sqlite3
 
 import pytest
 
-from ideas import aiad_validation, rule_version
+from ideas import ai_validation, rule_version
 from shared.contracts import ideas_params
 from ideas.ideas.store import IdeaStore
 from shared.observability import provenance
@@ -18,7 +18,7 @@ from ideas.tests.test_monitor_links import at, make_idea
 
 @pytest.fixture
 def store(tmp_path, monkeypatch):
-    monkeypatch.setattr(aiad_validation, "submit_idea", lambda *a, **k: None)
+    monkeypatch.setattr(ai_validation, "submit_idea", lambda *a, **k: None)
     real = ideas_params.load_params()
     monkeypatch.setattr(ideas_params, "load_params", lambda path=None: {**real, "direction_arbiter": {"rule": "off"}})
     s = IdeaStore(tmp_path / "o.sqlite3", "LIVE")

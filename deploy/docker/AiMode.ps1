@@ -28,7 +28,7 @@ function Resolve-AiHostMode {
 # T-1271: `mm ai off` is respected for the rest of that IST day's AI window. The watchdog (deploy/docker/watchdog.py
 # warm_step) loads the model in its warm window on verified session days (08:55-15:45 on a regular day); without this marker it reloaded the model ~2 minutes after
 # the owner turned it off. The marker lives in aiad-state (mounted in the ai container at /var/lib/aiad), so `mm ai on`
-# here and the board's Start AI (AIAD POST /v1/model/warm, ai/api/model_warm.py) both clear it. It holds only the IST
+# here and the board's Start AI (ai POST /v1/model/warm, ai/api/model_warm.py) both clear it. It holds only the IST
 # day, so it lapses at that day's window end by itself (no clock arithmetic here; the window lives in deploy/ops.conf).
 $script:AiManualOffName = 'ai-manual-off'
 function Set-AiManualOff {

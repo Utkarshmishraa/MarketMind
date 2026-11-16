@@ -31,7 +31,8 @@ from shared.contracts.event_kinds import STOP_HIT_KINDS, target_number
 from shared.contracts.money import rupees
 from shared.contracts.session_date import IST
 from shared import session as market_session
-from trades.personal_rules import _fmt_price, _hit_time, _num, _parse, stop_in_force
+from trades.personal_rules import _fmt_price, _hit_time, _parse, stop_in_force
+from shared.contracts.numeric import parse_number
 from trades.stop_read import STOP_PRICE_DOUBT
 
 FOLDED = 3   # personal_events.delivered: kept in History, never sent to the alert service (0 pending, 1 sent, 2 rejected)
@@ -50,7 +51,7 @@ def load_config(path: Path | str | None = None) -> dict | None:
     except (OSError, ValueError) as exc:
         log.warning("position_alerts config unreadable (every event delivered): %s", exc)
         return None
-    deeper = _num(raw.get("deeper_r"))
+    deeper = parse_number(raw.get("deeper_r"))
     if deeper is None or deeper <= 0:
         log.warning("position_alerts config invalid (every event delivered): %r", raw)
         return None
@@ -58,7 +59,7 @@ def load_config(path: Path | str | None = None) -> dict | None:
 
 
 def _key(level) -> str | None:
-    number = _num(level)
+    number = parse_number(level)
     return None if number is None else f"{number:.2f}"
 
 
@@ -128,7 +129,7 @@ def deeper_level(pos: dict, sign: int, cfg: dict | None, day: str) -> tuple[floa
     last = memory["stops"][-1]
     if last in (memory.get("deeper") or []):
         return None
-    entry, initial, level = _num(pos.get("anchor_entry")), _num((pos.get("levels") or {}).get("stop")), _num(last)
+    entry, initial, level = parse_number(pos.get("anchor_entry")), parse_number((pos.get("levels") or {}).get("stop")), parse_number(last)
     if entry is None or initial is None or level is None or entry == initial:
         return None
     return level - sign * cfg["deeper_r"] * abs(entry - initial), level
@@ -138,7 +139,7 @@ def settle_deeper(pos: dict, sign: int, cfg: dict | None, day: str) -> None:
     """T-3382: after a session's escalated stop alert, a price already beyond today's 'deeper' level needs no second alert
     for the same fall: that level counts as said (the escalated alert carried the distance)."""
     found = deeper_level(pos, sign, cfg, day)
-    ltp = _num(pos.get("ltp"))
+    ltp = parse_number(pos.get("ltp"))
     if found is not None and ltp is not None and sign * (ltp - found[0]) <= 0:
         pos["alert_memory"]["deeper"] = [*(pos["alert_memory"].get("deeper") or []), _key(found[1])]
 
@@ -147,7 +148,7 @@ def through_stop(pos: dict) -> bool:
     """Committee review 13 Nov 2026 (action 7, live: NIFTY 25500 CE at 102.60 under its stop 113.20 read ON PLAN): the live
     price is at or through the stop in force (personal_rules.stop_in_force: own plan > broker GTT > rule), by the side: a
     bought leg at or under it, a sold leg at or over it. False when the price or the stop is not known."""
-    price, stop = _num(pos.get("ltp")), _num(stop_in_force(pos)["stop"])
+    price, stop = parse_number(pos.get("ltp")), parse_number(stop_in_force(pos)["stop"])
     if price is None or stop is None:
         return False
     return price <= stop if str(pos.get("side") or "BUY").upper() == "BUY" else price >= stop
@@ -156,7 +157,7 @@ def through_stop(pos: dict) -> bool:
 def distance_past(price, stop, side) -> dict | None:
     """T-3382: how far ``price`` is through ``stop``, by the side (a bought leg under it, a sold leg over it): {points,
     pct} with pct = points / stop x 100. None when either is unknown or the price is on the safe side of the stop."""
-    price, stop = _num(price), _num(stop)
+    price, stop = parse_number(price), parse_number(stop)
     if price is None or stop is None or stop == 0:
         return None
     points = (stop - price) if str(side or "BUY").upper() == "BUY" else (price - stop)
@@ -200,8 +201,8 @@ def past_stop(price, stop, side, since: dict | None, now: datetime, schedule=Non
         n = market_session.sessions_between(at.astimezone(IST).date(), now.astimezone(IST).date(),
                                             schedule=schedule) + 1
     when = f"{_ordinal(n)} session past it (hit {_hit_time(since.get('at'))})" if n is not None else ""
-    words = f"{_fmt_price(gap['points'])} ({gap['pct']:g}%) past the stop {_fmt_price(_num(stop))}"
-    return {**gap, "stop": _num(stop), "since": since.get("at") if since else None, "session": n,
+    words = f"{_fmt_price(gap['points'])} ({gap['pct']:g}%) past the stop {_fmt_price(parse_number(stop))}"
+    return {**gap, "stop": parse_number(stop), "since": since.get("at") if since else None, "session": n,
             "session_words": when, "words": f"{words} · {when}" if when else words}
 
 
@@ -225,9 +226,9 @@ def state_line(pos: dict) -> str:
     """"BANKNIFTY NOV 58000 CE · RUNNER · +₹7,370 open, ₹44,244 booked · T6 passed"."""
     name = pos.get("display_name") or pos.get("tradingsymbol") or "Position"
     money = []
-    if (opened := _num(pos.get("unrealised"))) is not None:
+    if (opened := parse_number(pos.get("unrealised"))) is not None:
         money.append(f"{rupees(opened, signed=True)} open")
-    if (booked := _num(pos.get("realised"))):
+    if (booked := parse_number(pos.get("realised"))):
         money.append(f"{rupees(booked)} booked")
     parts = [name, word_of(pos)]
     if money:

@@ -103,6 +103,35 @@ def test_no_signal_and_a_falling_hit_rate_never_beats_the_base_rate():
     assert model["ready"] and model["beats_base"] is False and model["skill"]["state"] == so.NO_SKILL
 
 
+def only_similar(sessions=60, per=30, seed=5):
+    """The only signal is the similar-alert win share, and it is exactly calibrated (workstream C, 17 Nov 2026)."""
+    rng = random.Random(seed)
+    out, day = [], date(2026, 8, 1)
+    for i in range(sessions):
+        s = (day + timedelta(days=i)).isoformat()
+        for _ in range(per):
+            win = rng.choice([15.0, 30.0, 45.0, 60.0, 75.0])
+            out.append({"session": s, "at": f"{s}T10:00:00+05:30",
+                        "facts": facts(rng.uniform(0.6, 1.4), rng.choice(["CE", "PE"]), similar={"status": "OK", "win_pct": win}),
+                        "label": int(rng.random() < win / 100)})
+    return out
+
+
+def test_a_model_that_only_repeats_the_similar_win_share_does_not_count_as_skilled():
+    """Workstream C: the model beats the base rate here, but only by re-learning the similar-alert win share, so it must
+    not be shown as skilled. Fails on the old code (skill judged against the base rate alone: BEATS)."""
+    model = so.train(only_similar(), trained_at=TRAINED)
+    assert model["skill"]["lower"] > 0                         # it does beat the base rate
+    assert model["skill"]["vs_simple"]["lower"] <= 0 and model["skill"]["state"] == so.NO_SKILL
+    assert model["beats_base"] is False and "similar-alert win share" in model["skill"]["words"]
+    assert model["metrics"]["brier_simple_reader"] < model["metrics"]["brier_base_rate"]
+
+
+def test_the_simple_reader_is_the_win_share_known_before_else_the_base_rate():
+    assert so.simple_reader(facts(similar={"status": "OK", "win_pct": 40.0}), 0.3) == pytest.approx(0.4)
+    assert so.simple_reader(facts(), 0.3) == 0.3
+
+
 def test_an_example_with_a_fact_dated_after_its_alert_is_never_trained_on():
     """Workstream A7 (review C, 17 Nov 2026): fails on the old code, which trained on every example given."""
     rows = examples()

@@ -22,14 +22,14 @@ DEFAULT_DEADLINE_SECONDS = 600.0
 MAX_DEADLINE_SECONDS = 3600.0
 # T-2451, one timeout chain: a caller that waits for an answer sends its whole time budget
 # (`constraints.budget_seconds`); the job (queue wait and every model attempt) ends REPLY_MARGIN_SECONDS before it, so
-# AIAD answers ("timed out" at worst) while the caller still listens. The longest an analyze request may hold its HTTP
+# ai answers ("timed out" at worst) while the caller still listens. The longest an analyze request may hold its HTTP
 # connection open is MAX_ANSWER_WAIT_SECONDS (was a hidden 120 s cap below the Orchestrator's 150 s wait).
 MAX_ANSWER_WAIT_SECONDS = 300.0
 REPLY_MARGIN_SECONDS = 3.0
 
 
 def answer_budget(constraints: dict[str, Any]) -> float | None:
-    """Seconds AIAD may spend on a request whose caller waits (`budget_seconds` less the reply margin), at most
+    """Seconds ai may spend on a request whose caller waits (`budget_seconds` less the reply margin), at most
     MAX_ANSWER_WAIT_SECONDS; None when the caller sent no budget (it polls the job instead)."""
     raw = constraints.get("budget_seconds")
     if raw is None:

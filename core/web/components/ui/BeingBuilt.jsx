@@ -9,9 +9,7 @@ import PageLayout from './PageLayout';
 export const BEING_BUILT = Object.freeze({
   simulations: {page: 'Research · Simulations', holds: 'Simulation results: modelled outcomes of your setups and the options lane, each marked Modelled.'},
   'jump-risk': {page: 'Research · Jump risk', holds: 'Gap and event risk across indices and stocks: how far a price could jump at the open or on an event.'},
-  companies: {page: 'Research · Companies', holds: 'One place per company: results, filings, your holding review, news and price levels, with a search.'},
-  insights: {page: 'News · Insights', holds: 'Themes, sector tone and story clusters from the day’s news, written by the local AI and marked AI.'},
-});
+  companies: {page: 'Research · Companies', holds: 'One place per company: results, filings, your holding review, news and price levels, with a search.'},});
 
 /** The placeholder of one tab (null for a tab that is not a placeholder). */
 export default function BeingBuilt({tab}) {

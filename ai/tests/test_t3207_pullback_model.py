@@ -54,7 +54,7 @@ def test_the_context_takes_model_facts_and_the_language_model_never_sees_them():
         pullback.PullbackContext.model_validate(ctx(model_facts={**facts(), "lane": "crypto"}))
 
 
-def test_the_route_stores_the_model_read_beside_the_ai_read_and_scores_it(api):  # noqa: F811
+def test_the_route_stores_the_model_read_beside_the_ai_read_and_scores_it(api, tmp_path):  # noqa: F811
     client, auth = api
     body = {**BODY, "read_id": "read-model-1", "context": ctx(model_facts=facts())}
     first = client.post("/v1/pullback/reads", json=body, headers=auth).json()
@@ -67,7 +67,8 @@ def test_the_route_stores_the_model_read_beside_the_ai_read_and_scores_it(api): 
     assert rows[0]["model_read"] == first["model_read"]
     client.post("/v1/pullback/outcomes", json={"outcomes": [{"read_id": "read-model-1", "outcome": {
         "held_day": False, "held_next": False, "held_second": False}}]}, headers=auth)
-    record = client.get("/v1/pullback/record", headers=auth).json()["model"]
+    from aiad.storage.db import connect as open_store
+    record = store.record(open_store(tmp_path / "aiad.sqlite3"))["model"]   # the store the api fixture writes
     p = first["model_read"]["held_day"]["probability"]
     assert record["held_day"] == {"n": 1, "said": round(p, 4), "held": 0.0, "brier": round(p * p, 4),
                                   "brier_base_rate": round(first["model_read"]["held_day"]["base_rate"] ** 2, 4)}

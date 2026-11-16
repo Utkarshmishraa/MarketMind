@@ -36,17 +36,17 @@ class Tape:
         self.quotes = quotes
 
     def quote_at(self, symbol, at, relabel=True):
-        from ideas.paper_ledger import _at
-        found = [q for q in self.quotes.get(symbol, []) if _at(q[0]) <= at]
+        from ideas.clock import parse_aware
+        found = [q for q in self.quotes.get(symbol, []) if parse_aware(q[0]) <= at]
         if not found:
             return None
         rec, bid, ask = found[-1]
         return {"leg": {"bidprice": bid, "askPrice": ask}, "replay": {"recorded_at": rec}}
 
     def quotes_between(self, symbol, start, end):
-        from ideas.paper_ledger import _at
+        from ideas.clock import parse_aware
         return [{"leg": {"bidprice": bid, "askPrice": ask}, "replay": {"recorded_at": rec}}
-                for rec, bid, ask in self.quotes.get(symbol, []) if start <= _at(rec) <= end]
+                for rec, bid, ask in self.quotes.get(symbol, []) if start <= parse_aware(rec) <= end]
 
 
 def inbox(store, event_id, idea_id, event_type, status, gate=GATE, category="OPTION_IDEA"):

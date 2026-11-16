@@ -1,4 +1,4 @@
-"""T-1257: the one-time copy of MIA's stored headlines (server news_history export) into AIAD's news store."""
+"""T-1257: the one-time copy of core's stored headlines (server news_history export) into ai's news store."""
 import hashlib
 import json
 from datetime import UTC, datetime, timedelta

@@ -2,16 +2,21 @@
 Certifiable -> Certified (the owner approves) -> Takeable. Decision support only: nothing here places, sizes or orders.
 
 A family is one research template on one index (gate-store family ``MULTILEG_<TEMPLATE>``, side = the index, market
-type ALL, layer ``certification.layer``). Its evidence is the LIVE paper record only (ideas.paper_multileg: every Strategy
-idea the Desk showed, followed on its recorded quotes by backtest.multileg_quotes), never a replay or a model.
+type ALL, layer ``certification.layer``). Its evidence is the LIVE paper record (ideas.paper_multileg: every Strategy
+idea the Desk showed, followed on its recorded quotes by backtest.multileg_quotes) and, owner 16 Nov 2026 night ("see
+if you can expedite it"), at most ``replayed_share_max`` of the required sessions and trades from the set "replayed from
+recorded quotes" (backtest.multileg_retro: the live proposer code on past sessions' quote tapes, its own table, rows
+with provenance ``REPLAYED``), newest sessions first; never a model. The window is read on the LIVE rows only.
 
 The rule (config/multileg_certification.yaml ``certification``, UNCALIBRATED), on the stress-cost net of closed trades:
 
-* development = the paper sessions before the frozen out-of-sample window: at least ``min_sessions`` sessions and
+* development = the paper sessions before the frozen out-of-sample window (forward rows plus the counted replayed
+  rows): at least ``min_sessions`` sessions and
   ``min_trades`` closed trades; mean net per trade above 0 with a session-clustered t at least the Bonferroni bound of
   ``alpha`` over the variants tried (grade PROVEN; SMALL EDGE below it with t >= ``small_edge_t``; else NO EDGE); max
   drawdown and worst single loss within their shares of the mean margin blocked;
-* the window ``holdout_from`` .. ``holdout_to`` is read ONCE, after its last day and only when development passes: the
+* the window ``holdout_from`` .. ``holdout_to`` is read ONCE, after its last day once every trade decided in it has
+  closed (an open one would be lost to the read), and only when development passes: the
   read is appended to the holdout ledger (backtest.core.holdout_once.record_read) and recorded as the family's
   certification in the gate store (CERTIFIED when the window's mean stress net is above 0 on at least
   ``holdout_min_trades`` trades, else NOT_CERTIFIED). A family with any earlier certification is never read again;
@@ -24,7 +29,8 @@ Research outputs beside the rule (labelled SIMULATED / MODEL, never part of it):
 (backtest.quant.montecarlo + risk) and, for a credit structure, its implied against forecast variance
 (backtest.quant.volatility).
 
-    python -m backtest.multileg_certify show
+    python -m backtest.multileg_certify show       # each family's state, what it still needs, its earliest date
+    python -m backtest.multileg_certify register   # the window as every family's candidate window (refused if read)
     python -m backtest.multileg_certify approve IRON_CONDOR NIFTY --who owner
     python -m backtest.multileg_certify withdraw IRON_CONDOR NIFTY --who owner
 """
@@ -37,7 +43,7 @@ import logging
 import math
 import statistics
 import sys
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from statistics import NormalDist
 
@@ -52,6 +58,7 @@ REPORT = Path("backtest") / "multileg_quotes" / "certification.json"   # under t
 NOT_CERTIFIED, PAPER, WAITS, CERTIFIABLE, FAILED, TAKEABLE, HELD = (
     "NOT_CERTIFIED", "PAPER_RECORD", "WAITS_FOR_HOLDOUT", "CERTIFIABLE", "FAILED_HOLDOUT", "TAKEABLE", "APPROVAL_HELD")
 PROVEN, SMALL_EDGE, NO_EDGE = "PROVEN", "SMALL EDGE", "NO EDGE"
+LIVE, REPLAYED = "LIVE", "REPLAYED"   # a row's provenance: the forward paper record, or replayed from recorded quotes
 # Hook (16 Nov 2026): the backtest-correctness agent is building ONE dated holdout table; until it is on develop the
 # multi-leg window is read once through the existing holdout ledger (holdout_once.LEDGER when None).
 HOLDOUT_LEDGER: Path | None = None
@@ -75,12 +82,13 @@ def load_config(path: Path | None = None) -> dict:
         ok = (int(c["min_sessions"]) >= 1 and int(c["min_trades"]) >= 1 and 0 < float(c["alpha"]) < 1
               and float(c["max_drawdown_share_of_margin"]) > 0 and float(c["worst_loss_share_of_margin"]) > 0
               and date.fromisoformat(str(c["holdout_from"])) <= date.fromisoformat(str(c["holdout_to"]))
-              and int(c["holdout_min_trades"]) >= 1 and str(c["layer"]))
+              and int(c["holdout_min_trades"]) >= 1 and str(c["layer"])
+              and 0 <= float(c.get("replayed_share_max", 0)) < 1)
     except (KeyError, TypeError, ValueError):
         ok = False
     if not ok:
         raise mq.ConfigError("certification: min_sessions, min_trades, alpha in (0, 1), the two margin shares, "
-                             "holdout_from <= holdout_to, holdout_min_trades and layer are required")
+                             "holdout_from <= holdout_to, holdout_min_trades, layer and replayed_share_max in [0, 1) are required")
     return cfg
 
 
@@ -136,19 +144,57 @@ def _stats(rows: list[dict]) -> dict:
             "max_drawdown": mq._max_drawdown(nets), "margin": round(statistics.fmean(margins), 2) if margins else None}
 
 
+def provenance(row: dict) -> str:
+    return REPLAYED if str(row.get("provenance") or "").upper().startswith(REPLAYED) else LIVE
+
+
+def caps(cfg: dict) -> tuple[int, int]:
+    """(sessions, trades) the replayed set may supply at most: ``replayed_share_max`` of each minimum, rounded down."""
+    c = cfg["certification"]
+    share = float(c.get("replayed_share_max", 0))
+    return int(math.floor(int(c["min_sessions"]) * share)), int(math.floor(int(c["min_trades"]) * share))
+
+
+def counted_replayed(rows: list[dict], cfg: dict) -> list[dict]:
+    """The replayed development rows that count: whole sessions, newest first, while both caps hold."""
+    cap_s, cap_t = caps(cfg)
+    by: dict[str, list[dict]] = {}
+    for r in rows:
+        by.setdefault(_day(r), []).append(r)
+    out, sessions = [], 0
+    for day in sorted(by, reverse=True):
+        if sessions + 1 > cap_s or len(out) + len(by[day]) > cap_t:
+            break
+        out += by[day]
+        sessions += 1
+    return out
+
+
 def evaluate(rows: list[dict], cfg: dict, *, today: date, variants: int) -> dict:
     """The development reading of one family's paper rows (closed, stress net known): {state, grade, checks, dev,
-    holdout_due, words}. Never reads the holdout window (``read_holdout`` does, once)."""
+    holdout_due, words}. Never reads the holdout window (``read_holdout`` does, once). Replayed rows count up to the
+    caps (``counted_replayed``); ``sources`` says what each set holds and what counted."""
     c = cfg["certification"]
     h_from, h_to = date.fromisoformat(str(c["holdout_from"])), date.fromisoformat(str(c["holdout_to"]))
     closed = [r for r in rows if r.get("outcome") in mq.CLOSED and isinstance(r.get("net_stress"), (int, float))]
-    dev = [r for r in closed if _day(r) and date.fromisoformat(_day(r)) < h_from]
+    before = [r for r in closed if _day(r) and date.fromisoformat(_day(r)) < h_from]
+    forward = [r for r in before if provenance(r) == LIVE]
+    replayed = [r for r in before if provenance(r) == REPLAYED]
+    counted = counted_replayed(replayed, cfg)
+    dev = forward + counted
     s = _stats(dev)
+    f, rp = _stats(forward), _stats(replayed)
+    sources = {"forward": {"sessions": f["sessions"], "trades": f["trades"], "total": f["total"]},
+               "replayed": {"sessions": rp["sessions"], "trades": rp["trades"], "total": rp["total"],
+                            "counted_sessions": len({_day(r) for r in counted}), "counted_trades": len(counted),
+                            "cap_sessions": caps(cfg)[0], "cap_trades": caps(cfg)[1]}}
     need = required_t(c["alpha"], variants)
     g = grade(s["mean"], s["t_raw"], need, float(c["small_edge_t"]))
     margin = s["margin"]
+    split = (f" ({sources['forward']['sessions']} forward, {sources['replayed']['counted_sessions']} replayed from "
+             "recorded quotes)")
     checks = [
-        ("sessions", s["sessions"] >= int(c["min_sessions"]), f"{s['sessions']} of {c['min_sessions']} sessions"),
+        ("sessions", s["sessions"] >= int(c["min_sessions"]), f"{s['sessions']} of {c['min_sessions']} sessions{split}"),
         ("trades", s["trades"] >= int(c["min_trades"]), f"{s['trades']} of {c['min_trades']} trades"),
         ("net", s["mean"] is not None and s["mean"] > 0, "net positive after the stress costs"),
         ("edge", g == PROVEN, f"grade {g} (t {s['t']} against {need:.2f} for {variants} variants)"),
@@ -160,11 +206,78 @@ def evaluate(rows: list[dict], cfg: dict, *, today: date, variants: int) -> dict
     passed = all(ok for _n, ok, _w in checks)
     s.pop("t_raw")
     state = NOT_CERTIFIED if not rows else WAITS if passed else PAPER
+    is_open = [r for r in rows if r.get("state") == mq.FORMED and r.get("outcome") not in mq.CLOSED]
+    window_open = sum(1 for r in is_open if provenance(r) == LIVE and str(h_from) <= _day(r) <= str(h_to))
     return {"state": state, "grade": g, "required_t": round(need, 3), "variants": variants, "dev": s,
+            "sources": sources, "open_forward_before_window": sum(1 for r in is_open if provenance(r) == LIVE
+                                                                  and _day(r) and _day(r) < str(h_from)),
             "checks": [{"name": n, "ok": bool(ok), "words": w} for n, ok, w in checks], "development_passes": passed,
-            "holdout_window": [h_from.isoformat(), h_to.isoformat()], "holdout_due": passed and today > h_to,
-            "open": sum(1 for r in rows if r.get("state") == mq.FORMED and r.get("outcome") not in mq.CLOSED),
-            "not_formed": sum(1 for r in rows if r.get("state") == mq.NOT_FORMED)}
+            "holdout_window": [h_from.isoformat(), h_to.isoformat()], "window_open_trades": window_open,
+            "holdout_due": passed and today > h_to and window_open == 0,
+            "open": len(is_open), "not_formed": sum(1 for r in rows if r.get("state") == mq.NOT_FORMED)}
+
+
+def _sessions_between(after: date, before: date, schedule) -> tuple[list[date], bool]:
+    """(the trading sessions d with after < d < before, every day in between verified by the calendar)."""
+    out, d = [], after + timedelta(days=1)
+    while d < before:
+        state = schedule.is_trading_day(d)
+        if state is None:
+            return out, False
+        if state:
+            out.append(d)
+        d += timedelta(days=1)
+    return out, True
+
+
+def next_session(after: date, schedule, limit: int = 15) -> date | None:
+    """The first trading session after ``after`` (None: the calendar does not verify the days to it)."""
+    got, _known = _sessions_between(after, after + timedelta(days=limit), schedule)
+    return got[0] if got else None
+
+
+def status(reading: dict, cfg: dict, *, today: date, schedule=None) -> dict:
+    """The certification status read of one family (owner 16 Nov 2026 night): sessions and trades so far (forward /
+    replayed, what counted), net after the stress costs, what is still missing and the EARLIEST date it could become
+    certifiable. The arithmetic: one Strategy idea per family per session (strategy_ideas.post), so each forward
+    session left before the window adds at most one trade; an open forward trade counts as one that may still close.
+    When the sessions left are enough (or development already passes) and the window holds at least
+    ``holdout_min_trades`` sessions, the earliest date is the first session after the window ends (the read also waits
+    for the window's trades to close); else not in this window. Days the trading calendar (shared.session) does not
+    verify are never counted (fails closed)."""
+    import shared.session
+    sched = schedule or shared.session.load()
+    c = cfg["certification"]
+    h_from, h_to = (date.fromisoformat(x) for x in reading["holdout_window"])
+    src = reading.get("sources") or {}
+    fw, rp = src.get("forward") or {}, src.get("replayed") or {}
+    counted_s, counted_t = int(rp.get("counted_sessions") or 0), int(rp.get("counted_trades") or 0)
+    need_s = max(int(c["min_sessions"]) - int(fw.get("sessions") or 0) - counted_s, 0)
+    need_t = max(int(c["min_trades"]) - int(fw.get("trades") or 0) - counted_t
+                 - int(reading.get("open_forward_before_window") or 0), 0)
+    more = max(need_s, need_t)
+    left, _known = _sessions_between(today, h_from, sched)
+    window, window_known = _sessions_between(h_from - timedelta(days=1), h_to + timedelta(days=1), sched)
+    out = {"forward": fw, "replayed": rp, "net_after_stress": (reading.get("dev") or {}).get("total"),
+           "missing": [ch["words"] for ch in reading.get("checks") or [] if not ch["ok"]],
+           "more_forward_sessions": more, "sessions_left_before_window": len(left), "window_sessions": len(window),
+           "earliest": None}
+    if not (reading.get("development_passes") or more <= len(left)):
+        out["earliest_words"] = (f"not in this window: {more} more forward sessions needed, {len(left)} left before "
+                                 f"{_d(h_from.isoformat())}")
+        return out
+    if not window_known or len(window) < int(c["holdout_min_trades"]):
+        out["earliest_words"] = (f"not in this window: {_d(h_from.isoformat())} to {_d(h_to.isoformat())} holds "
+                                 f"{len(window)} verified sessions, fewer than {c['holdout_min_trades']} trades")
+        return out
+    first = next_session(h_to, sched)
+    out["dev_complete_by"] = left[more - 1].isoformat() if more else today.isoformat()
+    out["earliest"] = first.isoformat() if first else None
+    out["earliest_words"] = (f"certifiable {_d(first.isoformat())} at the earliest, if every check passes and the "
+                             "window's trades have closed" if first else
+                             f"certifiable after {_d(h_to.isoformat())} at the earliest, once the next trading "
+                             "calendar is loaded")
+    return out
 
 
 def holdout_reading(rows: list[dict], cfg: dict) -> dict:
@@ -172,7 +285,7 @@ def holdout_reading(rows: list[dict], cfg: dict) -> dict:
     c = cfg["certification"]
     lo, hi = str(c["holdout_from"]), str(c["holdout_to"])
     inside = [r for r in rows if r.get("outcome") in mq.CLOSED and isinstance(r.get("net_stress"), (int, float))
-              and lo <= _day(r) <= hi]
+              and lo <= _day(r) <= hi and provenance(r) == LIVE]
     s = _stats(inside)
     s.pop("t_raw")
     s["passed"] = s["trades"] >= int(c["holdout_min_trades"]) and s["mean"] is not None and s["mean"] > 0
@@ -193,7 +306,7 @@ def read_holdout(store, template: str, underlying: str, rows: list[dict], readin
         return {"waits": "the development record does not pass yet, or the window has not ended"}
     if store.first_certification(family, underlying, ALL_MARKETS, layer) is not None:
         return {"waits": "the window was already read for this family"}
-    window = f"MULTILEG {family} {underlying} {layer}"
+    window = window_of(template, underlying, cfg)
     try:
         holdout_once.record_read(window, str(c["holdout_from"]), "multi-leg certification (backtest.multileg_certify)",
                                  now.date().isoformat(), None, f"the paper record of {family} {underlying}",
@@ -206,6 +319,39 @@ def read_holdout(store, template: str, underlying: str, rows: list[dict], readin
            "evaluated_at": now.isoformat(), "holdout_sessions": held["sessions_read"]}
     store.record_certification(row)
     return row
+
+
+def window_of(template: str, underlying: str, cfg: dict) -> str:
+    """The holdout ledger's name of one family's window (its first session is recorded beside it)."""
+    return f"MULTILEG {family_of(template)} {underlying} {cfg['certification']['layer']}"
+
+
+def proposer_cells(path: Path | None = None) -> list[tuple[str, str]]:
+    """Every family the Desk proposes: (template, index) of config/strategy_ideas.yaml ``proposer``."""
+    from config_cache import load_yaml
+    raw = load_yaml(path or Path(__file__).resolve().parents[1] / "config" / "strategy_ideas.yaml") or {}
+    block = raw.get("proposer") if isinstance(raw, dict) else None
+    block = block if isinstance(block, dict) else {}
+    return [(t, u) for t in block.get("templates") or [] for u in block.get("underlyings") or []]
+
+
+def register_windows(cells: list[tuple[str, str]], cfg: dict, ver: str, ledger: Path | None = None) -> list[dict]:
+    """Owner 16 Nov 2026 night (workstream A, the one-time holdout ledger): record ``holdout_from`` .. ``holdout_to`` as
+    each family's CANDIDATE window for certification version ``ver`` (holdout_once.record_candidate), refused for a
+    family whose window any analysis has already read (holdout_once.window_spent). One row per family and answer."""
+    from backtest.core import holdout_once
+    c = cfg["certification"]
+    out = []
+    for template, underlying in cells:
+        window = window_of(template, underlying, cfg)
+        if holdout_once.window_spent(window, str(c["holdout_from"]), ledger=ledger):
+            out.append({"window": window, "state": "REFUSED", "why": "this window was already read"})
+            continue
+        row = holdout_once.record_candidate(window, ver, str(c["holdout_from"]),
+                                            f"multi-leg certification window {c['holdout_from']} to {c['holdout_to']}, "
+                                            "read once after it ends (backtest.multileg_certify)", ledger=ledger)
+        out.append({"window": window, "state": "REGISTERED" if row else "ALREADY_REGISTERED"})
+    return out
 
 
 def switch(store, template: str, underlying: str, cfg: dict, ver: str) -> dict:
@@ -235,8 +381,10 @@ def words(state: dict, cfg: dict) -> str:
     c = cfg["certification"]
     dev = state.get("dev") or {}
     s = state.get("state")
-    record = (f"Paper record: {dev.get('sessions', 0)} of {c['min_sessions']} sessions, {dev.get('trades', 0)} trades, "
-              f"net {_rupees(dev.get('total'))} after costs")
+    rp = ((state.get("sources") or {}).get("replayed") or {}).get("counted_sessions") or 0
+    record = (f"Paper record: {dev.get('sessions', 0)} of {c['min_sessions']} sessions"
+              + (f" ({rp} replayed from recorded quotes)" if rp else "")
+              + f", {dev.get('trades', 0)} trades, net {_rupees(dev.get('total'))} after costs")
     if s == TAKEABLE:
         return "Certified and approved by you: takeable"
     if s == HELD:
@@ -312,7 +460,8 @@ def credit_iv_read(idea: dict, daily_closes: list[float], hold_sessions: int | N
 
 # ── the nightly report ────────────────────────────────────────────────────────────────────────────────────────────
 def report(rows: list[dict], cfg: dict, templates: dict, *, store, now: datetime, cells: list[tuple[str, str]],
-           ideas: dict | None = None, closes: dict | None = None, ledger: Path | None = None) -> dict:
+           ideas: dict | None = None, closes: dict | None = None, ledger: Path | None = None,
+           schedule=None) -> dict:
     """Evaluate every family of ``cells`` (template, index) on the paper ``rows``, read a due holdout once, attach the
     owner's switch and the research outputs. ``ideas``: the newest idea per cell (for the IV read); ``closes``: {index:
     stored day closes}. Returns the report written by ``write_report``."""
@@ -329,6 +478,7 @@ def report(rows: list[dict], cfg: dict, templates: dict, *, store, now: datetime
         sw = switch(store, template, underlying, cfg, ver) if store else {"switch": "OFF", "missing": "no gate store"}
         state = final_state(reading, cert, sw)
         state["words"] = words(state, cfg)
+        state["status"] = status(reading, cfg, today=now.date(), schedule=schedule)
         state["monte_carlo"] = monte_carlo(mine, (state.get("dev") or {}).get("margin"))
         idea = (ideas or {}).get(cell_key(template, underlying))
         if idea is not None:
@@ -391,12 +541,19 @@ def store_and_root():
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["show", "approve", "withdraw"])
+    parser.add_argument("command", choices=["show", "register", "approve", "withdraw"])
     parser.add_argument("template", nargs="?")
     parser.add_argument("underlying", nargs="?")
     parser.add_argument("--who", default="owner", help="approve / withdraw: who presses (recorded on the press row)")
     args = parser.parse_args(argv)
     from backtest.core import approvals, go_live, multileg
+    if args.command == "register":   # the committed holdout ledger only: no data root needed
+        cfg = load_config()
+        ver = version(cfg, dict(multileg.load_config().get("templates") or {}))
+        rows = register_windows(proposer_cells(), cfg, ver)
+        for r in rows:
+            print(f"{r['window']}: {r['state']}" + (f" ({r['why']})" if r.get("why") else ""))
+        return 1 if any(r["state"] == "REFUSED" for r in rows) else 0
     store, root = store_and_root()
     if store is None:
         print("no replay data root found (config/backtest.yaml data.roots or MIA_BACKTEST_DATA_DIR)", file=sys.stderr)
@@ -406,7 +563,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "show":
         body = read_report(root) or {}
         for key, state in sorted((body.get("cells") or {}).items()):
-            print(f"{key}: {state.get('words')}")
+            st = state.get("status") or {}
+            print(f"{key}: {state.get('words')}" + (f"; {st['earliest_words']}" if st.get("earliest_words") else ""))
         return 0
     if not (args.template and args.underlying):
         print("give the TEMPLATE and the INDEX", file=sys.stderr)

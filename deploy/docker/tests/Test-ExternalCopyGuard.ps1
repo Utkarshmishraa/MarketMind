@@ -67,6 +67,7 @@ try {
     $stubCopy = Join-Path $stubs 'copy.ps1'
     Set-Content -LiteralPath $stubCopy -Encoding utf8 -Value @'
 param([string]$Target, [string]$Kind, [string]$LocalData, [switch]$LockHeldByCaller)
+if ($env:STUB_COPY_FAIL) { [Console]::Error.WriteLine($env:STUB_COPY_FAIL); exit 1 }   # 16 Nov 2026: the rename error of that night
 function Free([string]$name) { $m = New-Object System.Threading.Mutex($false, $name); try { $got = $m.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $got = $true }; if ($got) { $m.ReleaseMutex() }; $m.Dispose(); return $got }
 $day = Get-ChildItem -LiteralPath (Join-Path $LocalData 'volume-backup') -Directory | Where-Object { $_.Name -match '^\d{4}-\d{2}-\d{2}$' } | Sort-Object Name | Select-Object -Last 1
 "docker_free=$(Free $env:STUB_DOCKER_LOCK) external_free=$(Free $env:STUB_EXTERNAL_LOCK) held_by_caller=$LockHeldByCaller newest=$($day.Name)" | Set-Content -LiteralPath $env:STUB_PROBE
@@ -75,13 +76,13 @@ foreach ($d in ($env:STUB_COPY_DAYS -split ',' | Where-Object { $_ })) {
     Set-Content -LiteralPath (Join-Path $dir 'COPIED_FROM') -Value 'stub'
 }
 '@
-    function Run-VolumeCopy([string]$Root, [string]$Ext, [string]$CopyDays) {
+    function Run-VolumeCopy([string]$Root, [string]$Ext, [string]$CopyDays, [string]$Fail = '', [string[]]$More = @()) {
         $ErrorActionPreference = 'Continue'   # the exit code decides; PowerShell 5.1 would throw on a native stderr line
-        $env:STUB_DOCKER_LOCK = $dockerLock; $env:STUB_EXTERNAL_LOCK = $externalLock; $env:STUB_PROBE = $probe; $env:STUB_COPY_DAYS = $CopyDays
+        $env:STUB_DOCKER_LOCK = $dockerLock; $env:STUB_EXTERNAL_LOCK = $externalLock; $env:STUB_PROBE = $probe; $env:STUB_COPY_DAYS = $CopyDays; $env:STUB_COPY_FAIL = $Fail
         $savedPath = $env:PATH; $env:PATH = "$stubs;$env:PATH"
         try {
             $null = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot '..\Volume-Copy.ps1') -Mode after-close -Force `
-                -Now '2026-11-07T10:00:00+05:30' -Prefix $prefix -BackupRoot $Root -ExternalLockName $externalLock -External $Ext -CopyScript $stubCopy *>&1
+                -Now '2026-11-07T10:00:00+05:30' -Prefix $prefix -BackupRoot $Root -ExternalLockName $externalLock -External $Ext -CopyScript $stubCopy -IncidentFile (Join-Path $work 'incidents.jsonl') @More *>&1
             return $LASTEXITCODE
         } finally { $env:PATH = $savedPath }
     }
@@ -117,6 +118,31 @@ foreach ($d in ($env:STUB_COPY_DAYS -split ',' | Where-Object { $_ })) {
     $root5 = Join-Path $work 'data5\volume-backup'; $old5 = New-OldDay $root5
     $older5 = Join-Path $root5 '2026-11-05'; New-Item -ItemType Directory -Force -Path $older5 | Out-Null; Set-Content -LiteralPath (Join-Path $older5 'COMPLETE') -Value 'x'
     Check ((Run-VolumeCopy $root5 (Join-Path $work 'ext5') '') -eq 0 -and (Test-Path -LiteralPath $older5) -and (Test-Path -LiteralPath $old5)) 'no copy on the external drive: nothing is deleted'
+
+    # 16 Nov 2026 ("After-close copy: Failed" although the day was complete on D:): the external copy step failed with
+    # "Rename-Item : Cannot create a file when that file already exists." on stderr; under 'Stop' that line failed the whole
+    # after-close row. Now the D: backup's row is a success and the external step has its own failed row and an incident.
+    $root6 = Join-Path $work 'data6\volume-backup'; $ext6 = Join-Path $work 'ext6'
+    $code6 = Run-VolumeCopy $root6 $ext6 '' 'Rename-Item : Cannot create a file when that file already exists.'
+    $rows6 = @(Get-Content -LiteralPath (Join-Path $root6 'copies.jsonl') | ForEach-Object { $_ | ConvertFrom-Json })
+    $after6 = @($rows6 | Where-Object { $_.mode -eq 'after-close' })[-1]; $ext6row = @($rows6 | Where-Object { $_.mode -eq 'external-copy' })[-1]
+    Check ($code6 -eq 0 -and $after6.ok -eq $true -and $after6.day -eq '2026-11-07') "a failed external step does not fail the D: backup's row (exit $code6, ok $($after6.ok))"
+    Check ($ext6row.state -eq 'failed' -and $ext6row.ok -eq $false -and $ext6row.detail -match 'Cannot create a file' -and $ext6row.rerun -match 'Copy-BackupToDrive') "the external step has its own failed row with the plain reason and the command ($($ext6row | ConvertTo-Json -Compress))"
+    $inc6 = @(Get-Content -LiteralPath (Join-Path $work 'incidents.jsonl') -ErrorAction SilentlyContinue | ForEach-Object { $_ | ConvertFrom-Json })
+    Check (@($inc6 | Where-Object { $_.detail -match 'External drive copy of 2026-11-07 failed' }).Count -eq 1) 'the failed external step raises one plain incident'
+    # -Recheck after the repair by hand: new rows from the markers, history untouched
+    $ext6dir = Join-Path $ext6 "$env:COMPUTERNAME-volume-backup-2026-11-07"; New-Item -ItemType Directory -Force -Path $ext6dir | Out-Null
+    Set-Content -LiteralPath (Join-Path $ext6dir 'COPIED_FROM') -Value 'by hand'
+    $before6 = Get-Content -LiteralPath (Join-Path $root6 'copies.jsonl')
+    $codeR = Run-VolumeCopy $root6 $ext6 '' '' @('-Recheck', '-Day', '2026-11-07')
+    $all6 = @(Get-Content -LiteralPath (Join-Path $root6 'copies.jsonl'))
+    $new6 = @($all6 | Select-Object -Skip $before6.Count | ForEach-Object { $_ | ConvertFrom-Json })
+    Check ($codeR -eq 0 -and (($all6 | Select-Object -First $before6.Count) -join "`n") -eq ($before6 -join "`n")) "the recheck never edits earlier rows (exit $codeR)"
+    Check ($new6.Count -eq 2 -and @($new6 | Where-Object { $_.mode -eq 'external-copy' -and $_.state -eq 'ok' -and $_.recheck }).Count -eq 1 -and
+           @($new6 | Where-Object { $_.mode -eq 'after-close' -and $_.ok -eq $true -and $_.recheck -and $_.day -eq '2026-11-07' }).Count -eq 1) "the recheck appends a true row for each part ($($new6 | ConvertTo-Json -Compress))"
+    $codeM = Run-VolumeCopy $root6 $ext6 '' '' @('-Recheck', '-Day', '2026-11-01')
+    $miss = @(Get-Content -LiteralPath (Join-Path $root6 'copies.jsonl') | ForEach-Object { $_ | ConvertFrom-Json })[-1]
+    Check ($codeM -eq 1 -and $miss.ok -eq $false -and $miss.detail -match 'no finished copy') 'a recheck of a day that is on neither drive says failed'
 
     # the external-copy lock keeps a second copy, a direct copy and Compact-Disks out; a held lock is a test holder process
     $lockFile = (Resolve-Path (Join-Path $PSScriptRoot '..\RunDockerLock.ps1')).Path

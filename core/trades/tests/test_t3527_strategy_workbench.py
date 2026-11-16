@@ -236,12 +236,12 @@ def test_the_workbench_joins_payoff_greeks_stress_and_margin(book):
     charges = spread["math"]["charges"]                                             # T-3551: Kite's contract note
     assert charges["state"] == "ok" and charges["total"] == 55.2 and charges["source"] == "KITE"
     margin_asks = [r for r in seen if r.url.path == "/api/kite/basket-margin"]
-    assert len(margin_asks[0].url.params.get_list("leg")) == 2                     # one calculation, 2 legs
+    # DB audit 17 Nov 2026: the calculations run concurrently, so they are compared in any order
+    assert sorted(len(r.url.params.get_list("leg")) for r in margin_asks) == [1, 2]   # one calculation each
     [naked] = body["single_legs"]
     assert naked["math"]["payoff"]["max_loss"] == sm.UNLIMITED                      # said in words, never a number
     # T-3551: a single leg gets Kite's margin too (old code: "read for a strategy of 2 to 4 legs")
     assert naked["math"]["margin"]["state"] == "ok" and "not the maximum loss" in naked["math"]["margin"]["note"]
-    assert len(margin_asks[1].url.params.get_list("leg")) == 1
     assert _paths(seen) == ["/api/kite/basket-margin"] * 2 + ["/api/kite/charges/legs"] * 2
     TestClient(app).get(wb.ROUTE)
     assert len(seen) == 4                                                           # kept answers are reused

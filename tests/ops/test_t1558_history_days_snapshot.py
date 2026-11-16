@@ -42,6 +42,11 @@ def test_excluded_stores_name_exact_files_on_volumes_mounted_by_their_key():
         vols = store["volume"] if isinstance(store["volume"], list) else [store["volume"]]
         for vol in vols:
             assert VOLUMES[vol]["host_dir"] == vol and VOLUMES[vol].get("copy", True) is not False, store["id"]
+        if store["snapshot"].get("paths"):
+            # storage audit 16 Nov 2026 (P2): a store left out by pattern names its globs, each inside the store's paths
+            roots = [p.split("*", 1)[0] for p in store["paths"]]
+            assert all(any(g.startswith(r) for r in roots) for g in store["snapshot"]["paths"]), store["id"]
+            continue
         assert all(not set("*?[") & set(p) for p in store["paths"]), store["id"]
 
 
@@ -152,6 +157,10 @@ def test_the_survey_carries_the_registry_exclusion(tmp_path):
                                "shown": "Not in the nightly backup: it can be fetched again from Kite"}
     # the stores the survey calls excluded are exactly the files the snapshot leaves out: the one list is the registry
     excluded = {s["id"] for s in STORES if SS.snapshot_rule(s)["excluded"]}
-    assert {f"{s['volume']}/{p}" for s in STORES if s["id"] in excluded for p in s["paths"]} == set(sn.SKIPPED_FILES)
+    exact = {s["id"] for s in STORES if s["id"] in excluded and not s["snapshot"].get("paths")}
+    assert {f"{s['volume']}/{p}" for s in STORES if s["id"] in exact for p in s["paths"]} == set(sn.SKIPPED_FILES)
+    # storage audit 16 Nov 2026 (P2): the pattern exclusions come from the same registry entries
+    assert {f"{s['volume']}/{g}".replace("**", "*") for s in STORES if s["id"] in excluded - exact
+            for g in s["snapshot"]["paths"]} == set(sn.SKIPPED_PATTERNS)
     kept = next(s for s in STORES if s["id"] not in excluded)
     assert SS.snapshot_rule(kept) == {"excluded": False, "why": None, "shown": None}

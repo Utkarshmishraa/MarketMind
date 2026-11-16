@@ -59,7 +59,7 @@ export default function CandlesChart({ candles, contractKey, height = 380, volum
       const pal = chartPalette();   // T-1070: house colours (up blue, down orange), per theme
       const c = mod.createChart(el, {
         width: el.clientWidth, height: typeof height === 'number' ? height : el.clientHeight,
-        layout: { background: { type: 'solid', color: 'transparent' }, textColor: pal.text, fontSize: 11 },
+        layout: { background: { type: 'solid', color: 'transparent' }, textColor: pal.text, fontSize: pal.fontPx, fontFamily: pal.font },
         grid: { vertLines: { color: pal.grid }, horzLines: { color: pal.grid } },
         // T-1510: a chart of a pair takes the pair's price-axis width, right offset and the library's minimum bar spacing,
         // so it can show the same window as the other chart with each time at the same x

@@ -157,7 +157,7 @@ def test_the_desk_pass_never_waits_for_the_ai_service(store, monkeypatch):
     assert news_context.kick(store, at("10:02:32"), fetch=hangs) is False   # no AI client here: nothing is asked
     with store.connect() as conn:
         shown = service.read(conn, open_only=False, now=at("10:03:00"))
-    assert shown and shown[0]["news"]["label"] == "NEWS_UNAVAILABLE"   # MIA reads its alerts as before
+    assert shown and shown[0]["news"]["label"] == "NEWS_UNAVAILABLE"   # core reads its alerts as before
 
 
 def test_a_scheduled_event_in_the_window_is_high_event_risk_even_with_ai_down(store):

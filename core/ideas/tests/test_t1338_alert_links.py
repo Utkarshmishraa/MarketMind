@@ -1,13 +1,13 @@
 """T-1338 (live 22 Oct 13:35-13:43): HDFCBANK26NOV690PE, TMPV26NOV270PE and RADICO26NOV4200PE were bought on the exact
 contracts of alerted LIVE ideas (750ba83d, 098a1bf6, 81141d5b) minutes after the alerts; no link was recorded, so the
-Desk and the review could not compare the fill with MIA's plan and the Tracker planned each fill again.
+Desk and the review could not compare the fill with core's plan and the Tracker planned each fill again.
 
 Root cause: the only automatic link (monitor.auto_link, AUTO_SYMBOL) matches a position to a WAITING_ENTRY link, and a
 WAITING_ENTRY link exists only after the card is approved in Ideas (create_link_on_approval). None of the three
 cards was approved, so there was nothing to match; the exact-contract match existed only as a read-only hint
-("matches MIA idea (not approved)") and as personal_match's derived SESSION_MATCH, never as a link.
+("matches core idea (not approved)") and as personal_match's derived SESSION_MATCH, never as a link.
 
-Fix: the worker pass links an OPEN BUY on the exact tradingsymbol (and exchange) of an idea whose entry card MIA put up
+Fix: the worker pass links an OPEN BUY on the exact tradingsymbol (and exchange) of an idea whose entry card core put up
 today, bought at or after that card, as an ENTERED link with basis AUTO_ALERT (no approval time, labelled "linked
 automatically (alerted, not approved)"); the Tracker's levels then are that idea's plan, labelled as such. Never a
 different strike or expiry; two alerted ideas on one contract stay unlinked with the reason. Every idea and position
@@ -16,18 +16,14 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
-from dataclasses import replace
 from datetime import timezone
 
 import pytest
-from fastapi.testclient import TestClient
 
-from ideas.api import create_app
 from ideas.ideas import levels, monitor
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_monitor_links import (Tracker, at, build, make_idea, position,
                                                    simulated_eligible_evidence)
-from ideas.tests.test_runtime import make_settings
 
 SYMBOL = "X26OCT100CE"
 
@@ -43,7 +39,7 @@ def env(tmp_path, monkeypatch):
 
 
 def alert(store, idea_id: str, symbol: str, token: int, hm: str) -> dict:
-    """Save an idea and put its entry card up at ``hm`` IST (received_at: when MIA put the card up)."""
+    """Save an idea and put its entry card up at ``hm`` IST (received_at: when core put the card up)."""
     created = store.save_ideas([make_idea(idea_id, symbol, token, hm)])
     card = next(c for c in created if c["payload"]["event_type"] == "IDEA")
     with store.inbox.connect() as conn:
@@ -142,25 +138,6 @@ def test_levels_of_an_automatic_link_are_the_ideas_plan_labelled_not_approved(mo
     out = asyncio.run(levels.levels_for(Service(), req))
     assert out["basis"] == "ALERTED_IDEA_PLAN" and out["stop"] == 13.40 and out["idea_id"] == "750ba83d"
     assert "linked automatically" in out["method"] and "you approved" not in out["method"]
-
-
-def test_unlinking_an_automatic_link_skips_it_and_it_never_relinks(tmp_path, monkeypatch):
-    simulated_eligible_evidence(monkeypatch)
-    monkeypatch.setattr(monitor, "clock", lambda: at("13:40"))
-    settings = replace(make_settings(tmp_path / "o.sqlite3", insight=False), trade_tracker_url="http://tracker.test")
-    store = IdeaStore(settings.database_path, "LIVE")
-    store.initialize()
-    tracker = Tracker()
-    monkeypatch.setattr(monitor, "tracker_positions", tracker)
-    alert(store, "a", SYMBOL, 1, "13:30")
-    tracker.items = [position("p1", SYMBOL, "13:35")]
-    build(store, "13:36")
-    link = store.links()[0]
-    with TestClient(create_app(settings)) as c:
-        out = c.post(f"/api/ideas/links/{link['link_id']}/unlink", json={"note": "not that idea"}).json()
-    assert out["state"] == "SKIPPED" and out["position_id"] is None, "never an approved idea waiting for entry"
-    build(store, "13:41")
-    assert [ln["state"] for ln in store.links()] == ["SKIPPED"]
 
 
 def test_migration_keeps_every_link_and_allows_the_automatic_basis(tmp_path):

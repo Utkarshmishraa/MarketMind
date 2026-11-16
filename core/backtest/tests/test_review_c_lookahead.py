@@ -51,3 +51,7 @@ def test_the_second_opinion_backfill_never_trains_on_a_later_fact():
     assert leaks({k: v for k, v in facts.items() if k not in ("at", "session")}, AT) == []
     kept = so.backfill_join([alert], [{"key": "k1", "market_chain": before}], [], {})[0]["facts"]
     assert kept["market_chain"] == before
+    # workstream C (17 Nov 2026): every recorded chain names its expiry, a later date known in advance (a contract term)
+    with_expiry = {**before, "expiry": "2026-11-17"}
+    kept = so.backfill_join([alert], [{"key": "k1", "market_chain": with_expiry}], [], {})[0]["facts"]
+    assert kept["market_chain"] == with_expiry

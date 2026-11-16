@@ -410,17 +410,6 @@ def last_delivery_sales(lookback_days=SALE_LOOKBACK_DAYS, account=None):
             for symbol, day in days.items()}
 
 
-def save_note(trade_id, note, session_date=None):
-    state=stored(session_date=session_date); account=state.get('_account')
-    if not account or trade_id not in {row['trade_id'] for row in state['items']}:
-        raise ValueError('Fill unavailable in current account session')
-    conn=connection()
-    try:
-        with conn: conn.execute('INSERT OR REPLACE INTO broker_trade_notes VALUES (?,?,?,?)',(account,trade_id,state['session_date'],json.dumps({**note,'reviewed_at':datetime.now(timezone.utc).isoformat()})))
-        _snapshots.clear()
-    finally: conn.close()
-
-
 def plan(now, final_done):
     """G1 (time-awareness audit #3): when the background fill capture runs. Returns (run_now, wait_seconds).
 

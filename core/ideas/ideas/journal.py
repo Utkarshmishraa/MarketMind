@@ -21,7 +21,7 @@ Tables (in the idea database, created on first use, additive, nothing is rewritt
   which rule was broken, failure reason from the FIXED vocabulary of 05 §11.4, free-text note, optional mood tag.
 
 Read side (``session_journal``) joins these with what the inbox and the idea-position links already store: inbox
-``received_at`` (MIA put the card up), ``decided_at`` / status (approve / reject = ``acted_at``), an approval whose note
+``received_at`` (core put the card up), ``decided_at`` / status (approve / reject = ``acted_at``), an approval whose note
 starts with ``OVERRIDE`` (the written override reason, risk.yaml idea_gate.min_override_chars) and the link state
 (ENTERED / SKIPPED / LAPSED, the user's own take).
 """
@@ -35,6 +35,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from shared.session import IST
 from ideas import clock as clk, memory_policy
 from ideas.inbox import IDEA_ID_EXPR
+from shared.contracts.numeric import parse_number
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 SCHEMA = "idea_journal/1"
@@ -60,16 +61,6 @@ class JournalError(ValueError):
 
 def _now() -> str:
     return clk.now().isoformat()
-
-
-def _num(value) -> float | None:
-    if isinstance(value, bool):
-        return None
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return number if number == number and abs(number) != float("inf") else None
 
 
 def _parse(value) -> datetime | None:
@@ -123,9 +114,9 @@ def record_first_shown(store, item: dict, now: datetime | None = None) -> bool:
             " first_shown_at, idea_price, bid, ask, ltp, spread_pct, quote_as_of, quote_source, quote_verdict,"
             " quote_missing_reason) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (event_id, idea_id, store.mode, _ist_day(item.get("event_at")), payload.get("event_type"),
-             item.get("received_at"), shown_at, _num(payload.get("price")),
-             _num(quote.get("bid")) if two_sided else None, _num(quote.get("ask")) if two_sided else None,
-             _num(quote.get("ltp")) if quote else None, _num(quote.get("spread_pct")) if two_sided else None,
+             item.get("received_at"), shown_at, parse_number(payload.get("price")),
+             parse_number(quote.get("bid")) if two_sided else None, parse_number(quote.get("ask")) if two_sided else None,
+             parse_number(quote.get("ltp")) if quote else None, parse_number(quote.get("spread_pct")) if two_sided else None,
              (quote or {}).get("as_of"), (quote or {}).get("source"), (quote or {}).get("verdict"), missing))
     _shown[key] = True
     return cursor.rowcount == 1
@@ -171,7 +162,7 @@ def _plain(value):
     """A check value / limit as stored: a number, a short text, or None (never an object of unknown size)."""
     if value is None or isinstance(value, bool):
         return value
-    number = _num(value)
+    number = parse_number(value)
     return number if number is not None else _text(value)
 
 
@@ -208,9 +199,9 @@ def verdict_row(item: dict, at: datetime) -> dict:
     return {"event_id": item.get("event_id"), "idea_id": payload.get("idea_id"), "session": _ist_day(item.get("event_at")),
             "event_type": payload.get("event_type"), "inbox_status": item.get("status"),
             "received_at": item.get("received_at"), "recorded_at": at.astimezone(timezone.utc).isoformat(),
-            "quote_verdict": q.get("verdict"), "bid": _num(q.get("bid")), "ask": _num(q.get("ask")),
-            "ltp": _num(q.get("ltp")), "spread_pct": _num(q.get("spread_pct")), "volume_lots": _num(q.get("volume_lots")),
-            "oi_lots": _num(q.get("oi_lots")), "quote_as_of": q.get("as_of"), "quote_age_s": _age_s(q.get("as_of"), at),
+            "quote_verdict": q.get("verdict"), "bid": parse_number(q.get("bid")), "ask": parse_number(q.get("ask")),
+            "ltp": parse_number(q.get("ltp")), "spread_pct": parse_number(q.get("spread_pct")), "volume_lots": parse_number(q.get("volume_lots")),
+            "oi_lots": parse_number(q.get("oi_lots")), "quote_as_of": q.get("as_of"), "quote_age_s": _age_s(q.get("as_of"), at),
             "quote_source": _text(q.get("source")),
             "quote_missing_reason": quote_missing_reason(quote, at),
             "risk_verdict": gate.get("verdict"), "risk_checks_json": json.dumps(checks, separators=(",", ":")),
@@ -396,7 +387,7 @@ def record_marks(store, idea_id: str, marks: list[dict], bar_minutes: int) -> in
     written, now = 0, _now()
     with store.connect() as conn:
         for mark in marks:
-            if mark.get("kind") not in MARK_KINDS or _num(mark.get("price")) is None:
+            if mark.get("kind") not in MARK_KINDS or parse_number(mark.get("price")) is None:
                 continue
             written += conn.execute(
                 "INSERT OR IGNORE INTO idea_marks (idea_id, kind, mode, session, at, price, bar_minutes, recorded_at)"

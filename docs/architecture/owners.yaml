@@ -29,7 +29,9 @@
 schema_version: 1
 
 services:   # role name (docs/ARCHITECTURE.md section 1) -> code paths, top-level import packages, owned route prefixes
-  web: {paths: [core/web/], packages: [], routes: []}
+  # cleanup 17 Nov 2026 (file inventory: 986 files matched no owner): every folder has one owner. core/tests/ holds the
+  # Desk's JS tests and docs/designs/ the UI design record, so both are the web's.
+  web: {paths: [core/web/, core/tests/, docs/designs/], packages: [], routes: []}
   broker: {paths: [core/broker/], packages: [src], routes: [/broker/, /zerodha/]}
   ideas: {paths: [core/ideas/], packages: [ideas], routes: [/api/ideas/]}
   trades: {paths: [core/trades/], packages: [trades], routes: [/api/trades/, /api/trades]}
@@ -43,8 +45,13 @@ services:   # role name (docs/ARCHITECTURE.md section 1) -> code paths, top-leve
     paths: [core/jobs/, core/backtest/, core/strategy_lab/, core/market_events/, core/data_quality/, core/fundamentals/]
     packages: [jobs, backtest, strategy_lab, market_events, data_quality, fundamentals]
     routes: []
-  ai: {paths: [ai/src/], packages: [aiad], routes: [/v1/]}
-  ops: {paths: [scripts/, core/data_backup/, core/scripts/], packages: [data_backup], routes: []}
+  # ai/ whole: its tests, docs and pinned requirements belong to the service they test and build (cleanup 17 Nov)
+  ai: {paths: [ai/], packages: [aiad], routes: [/v1/]}
+  # ops also owns the repo-wide guards and release checks (tests/ops/, run by scripts/guards.sh and the gate), the
+  # Docker stack and host scripts (deploy/), the docs (docs/: the generated tables, rules sources, reviews), the
+  # evidence records (evidence/, core/evidence/) and the agent skills (.claude/skills/) (cleanup 17 Nov 2026)
+  ops: {paths: [scripts/, core/data_backup/, core/scripts/, tests/ops/, deploy/, docs/, evidence/, core/evidence/,
+                .claude/skills/], packages: [data_backup], routes: []}
 
 shared:   # importable by every service; a shared module imports no service package. Verified from each docstring.
   # T-2508 R1: one top-level package `shared` (was market_contracts, market_observability, market_schedule.py):
@@ -52,7 +59,7 @@ shared:   # importable by every service; a shared module imports no service pack
   # shared telemetry transport, the only logging path (CLAUDE.md); session.py = the single reader of
   # config/session_schedule.yaml (T-360, D-003); data_dirs.py = where each service's data folder stays on disk
   - {path: core/shared/, package: shared, reason: "contracts, the one logging path, the one session schedule reader, the data folders (T-2508)"}
-  - {path: core/ai_state.py, package: ai_state, reason: "the one AI-off vs AI-failed rule and host AI mode for every AIAD caller (T-1195)"}
+  - {path: core/ai_state.py, package: ai_state, reason: "the one AI-off vs AI-failed rule and host AI mode for every ai caller (T-1195)"}
   - {path: core/kite_limiter.py, package: kite_limiter, reason: "one request budget per Kite endpoint family, shared by every process (T-374)"}
   - {path: core/market_rates.py, package: market_rates, reason: "the single reader of config/market_rates.yaml (T-377)"}
   - {path: core/option_charges.py, package: option_charges, reason: "the one option charges formula (T-955)"}
@@ -211,7 +218,6 @@ domains:
           - {path: core/backtest/sandbox/run_day.py, store: orchestrator.sqlite3, reason: "Test a day: copies an after-close backup of the ideas store into the run folder (read-only source) and runs the live store on that copy", ticket: T-1390}
           - {path: core/backtest/sandbox/day_runs.py, store: orchestrator.sqlite3, reason: "Test a day: reads a finished run's sandbox copy of the ideas store (read-only, in the run folder) for Ideas TEST time slider; never the live store", ticket: T-1392}
           - {path: core/backtest/sandbox/sample_run.py, store: orchestrator.sqlite3, reason: "local copy only: writes the SIMULATED sample run's sandbox inbox in its run folder of the dev stack (never the live store)", ticket: T-2585}
-          - {path: scripts/runtime_state.py, store: orchestrator.sqlite3, reason: *OPS_READER, ticket: T-2994}
 
   - id: alerts
     domain: "Alerts, acks, in-app notifications"
@@ -236,7 +242,6 @@ domains:
       - fact: sqlite_store
         exceptions:
           - {path: core/backtest/tools/friction_table.py, store: tracker.sqlite3, reason: "research tool measures real order cost against quotes on a read-only after-close copy (mode=ro); only aggregates leave it, never an order, price or quantity", ticket: T-3132}
-          - {path: scripts/runtime_state.py, store: tracker.sqlite3, reason: *OPS_READER, ticket: T-2994}
 
   - id: desk_trade_link
     domain: "Desk-to-trade association"
@@ -269,7 +274,7 @@ domains:
       - {fact: sqlite_store}
 
   - id: company_fundamentals
-    domain: "Company research: identity, versioned statements, order books, metric and valuation calculators, filing intake"
+    domain: "Company research: identity, versioned statements, order books, metric calculators, filing intake"
     owner: {service: jobs, label: "jobs (`core/fundamentals`, after-close job `fundamentals_refresh`)", modules: [core/fundamentals/]}
     store: "`fundamentals.sqlite3` in the jobs-state volume (facts and short quotes only, no document bodies)"
     db_files: [fundamentals.sqlite3]
@@ -279,9 +284,20 @@ domains:
     checks:
       - {fact: sqlite_store}
 
+  - id: market_mood
+    domain: "Market mood per index and per F&O stock: its measurable parts, the label and its measured record (information only, never a gate)"
+    owner: {service: ideas, label: "ideas (`ideas/mood/`)", modules: [core/ideas/mood/]}
+    store: "`mood.sqlite3` in the ideas data folder (live fixed-time reads, wall and IV marks, news events per class); `mood_history.sqlite3` in jobs-state (reads rebuilt from the chain archive by the after-close job mood_history, run by jobs, read-only in ideas)"
+    db_files: [mood.sqlite3, mood_history.sqlite3]
+    writers: [core/ideas/mood/]
+    readers: "ideas (GET /api/ideas/mood*); web (News Insights, Home, Option chain, Charts, the Ideas chip)"
+    gap: "home (T-3747/T-3748): ideas owns what is shown with ideas; market-data owns the data. The mood reads market-data, ai and the stored day bars over their routes and owns only the composition and its record"
+    checks:
+      - {fact: sqlite_store}
+
   - id: settings
     domain: "Settings and risk policy"
-    owner: {service: shared, label: "`core/config/*.yaml` + `settings_registry.yaml`", modules: [core/config/settings_registry.yaml]}
+    owner: {service: shared, label: "`core/config/*.yaml` + `settings_registry.yaml`", modules: [core/config/]}   # cleanup 17 Nov 2026: the whole config folder (60 files matched no owner)
     store: "git"
     writers: [core/config/]
     readers: "all"
@@ -327,7 +343,7 @@ domains:
     store: "-"
     writers: [core/config/batches.yaml]
     readers: "-"
-    gap: "AIAD news clock runs in ai outside batches.yaml (listed exception; T-1178 superseded)"
+    gap: "ai news clock runs in ai outside batches.yaml (listed exception; T-1178 superseded)"
     checks:
       - {fact: config_schedule, allowed: [core/config/batches.yaml]}
       - fact: scheduler
@@ -335,8 +351,7 @@ domains:
         exceptions:
           - {path: ai/src/aiad/api/jobs.py, reason: *WAIT, ticket: T-1162}
           - {path: ai/src/aiad/cli/main.py, reason: "local server accept loop (serve)", ticket: T-1162}
-          - {path: ai/src/aiad/news/job.py, reason: "AIAD news clock, the one news writer (moved from the server's market_feed clock; under Docker AIAD runs no batches.yaml loop: T-1178)", ticket: T-1159}
-          - {path: core/market_data/api.py, reason: *WORKER, ticket: T-1162}
+          - {path: ai/src/aiad/news/job.py, reason: "ai news clock, the one news writer (moved from the server's market_feed clock; under Docker ai runs no batches.yaml loop: T-1178)", ticket: T-1159}
           - {path: core/market_data/chain.py, reason: *WAIT, ticket: T-1162}
           - {path: core/market_data/snapshots.py, reason: *WORKER, ticket: T-1162}
           - {path: core/kite_limiter.py, reason: *WAIT, ticket: T-1162}
@@ -352,6 +367,7 @@ domains:
           - {path: core/ideas/loop_watchdog.py, reason: *WORKER, ticket: T-1162}
           - {path: core/ideas/system_view/prepared.py, reason: "the System page's prepared views: one pass every 5 s checks each part's fingerprint (file times, the newest incident) and builds again only what changed, under the supervisor heartbeat; a batches.yaml job is a subprocess per run and cannot hold the in-memory answers the page reads", ticket: T-3274}
           - {path: core/ideas/market_context.py, reason: *WORKER, ticket: T-1162}
+          - {path: core/ideas/mood/recorder.py, reason: "the market mood recorder in the ideas process (supervised, api.py lifespan): stores the indices' mood at the fixed read points of mood.yaml (shared.session anchors) from the ideas service's own per-minute mood cache, and fills their outcomes; a batches.yaml job is a subprocess and cannot read that cache", ticket: T-3747}
           - {path: core/ideas/observed_signals.py, reason: *WORKER, ticket: T-1162}
           - {path: core/ideas/operations.py, reason: *WORKER, ticket: T-1162}
           - {path: core/ideas/risk_budget_router.py, reason: *WORKER, ticket: T-1162}
@@ -375,19 +391,19 @@ domains:
 
   - id: news
     domain: "News ingestion, dedup and news store (T-1158/T-1159)"
-    owner: {service: ai, label: "ai (AIAD `aiad.news`), the one writer (T-1257: no switch, no server collector)", modules: [ai/src/aiad/news/]}
-    store: "AIAD `news.sqlite3` (aiad.news.v1, one dedup key) + RAG"
+    owner: {service: ai, label: "ai (`aiad.news`), the one writer (T-1257: no switch, no server collector)", modules: [ai/src/aiad/news/]}
+    store: "ai `news.sqlite3` (aiad.news.v1, one dedup key) + RAG"
     db_files: [news.sqlite3]
     writers: [ai/src/aiad/news/]
-    readers: "server /news read adapter (`news_reader.py`); AIAD off = last stored server headlines (news.db, `market_feed.py` read-only), labelled STALE; the local copy runs no writer and says so"
-    gap: "market_events from AIAD news T-1259"
+    readers: "server /news read adapter (`news_reader.py`); ai off = last stored server headlines (news.db, `market_feed.py` read-only), labelled STALE; the local copy runs no writer and says so"
+    gap: "market_events from ai news T-1259"
     checks:
       - {fact: sqlite_store}
 
   - id: ai_analysis
     domain: "AI analysis"
-    owner: {service: ai, label: "ai (AIAD), optional", modules: [ai/src/aiad/]}
-    store: "AIAD stores"
+    owner: {service: ai, label: "ai, optional", modules: [ai/src/aiad/]}
+    store: "ai stores"
     db_files: [aiad.sqlite3, knowledge.sqlite3, eval.sqlite3, repository-index.sqlite3]
     writers: [ai/src/]
     readers: "server and ideas adapters (degrade when off)"
@@ -397,7 +413,7 @@ domains:
 
   - id: ui
     domain: "Screens (every page a person opens; owner 22 Oct: one role per component, no page in two places)"
-    owner: {service: web, label: "web (core/web) only; AIAD is backend only (models, news ingestion, knowledge/RAG, AI APIs)", modules: [core/web/]}
+    owner: {service: web, label: "web (core/web) only; ai is backend only (models, news ingestion, knowledge/RAG, AI APIs)", modules: [core/web/]}
     store: "-"
     readers: "the owner (browser, phone over Tailscale)"
     gap: "-"   # T-1645: Ideas is the React Ideas page in core/web; the old framed Desk page served by ideas is deleted
@@ -415,7 +431,6 @@ domains:
     checks:
       - fact: sqlite_store
         exceptions:
-          - {path: scripts/runtime_state.py, store: news.db, reason: *OPS_READER, ticket: T-2994}
 
   - id: task_board
     table: false
@@ -499,6 +514,7 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/ideas/backtest_view.py, imports: backtest, reason: "the Research page's prepared read reads the research rule library's one view (backtest.research_rules.view) and the validation config (backtest.splits) for its tabs; display only", ticket: T-3273}
     - {path: core/ideas/backtest_view_parts.py, imports: backtest, reason: "an idea type's evidence grade uses the research library's one grader constants (backtest.research_rules tiers, MIN_N) and its equity curve the gate's own trade rules (backtest.core.stats judged_rows, certifying_rows); display only", ticket: T-3273}
     - {path: core/ideas/holding_review.py, imports: backtest, reason: "the holding review reads each holding's 10-year day bars with the backtest day store's own reader (backtest.core.data.Cache.daily, data_root, load_config) and grades an After you exit idea with the research library's read (backtest.research_rules.view) for the one grade source; an after-close job in the jobs container, display only", ticket: T-3427}
+    - {path: core/ideas/mood/quant_read.py, imports: backtest, reason: "the market mood's realised volatility (index realised vs implied, shown, never voted) uses the one quant volatility model (backtest.quant.volatility.ewma_variance, numpy only), never a copy of the maths", ticket: T-3747}
     - {path: core/ideas/option_sells.py, imports: backtest, reason: "the experimental option SELL ideas (owner 16 Nov 2026) judge rich premium with the one quant volatility model (backtest.quant.volatility: HAR-RV / EWMA hold forecast and implied_vs_forecast, numpy only), never a copy; a slow worker off the alert path, EXPERIMENTAL and never takeable", ticket: T-3673}
     - {path: core/ideas/day_runs_router.py, imports: backtest, reason: "the TEST API of the one Test-a-day runner reads its run folders through its owner (backtest.sandbox.day_runs)", ticket: T-1392}
     - {path: core/ideas/day_review.py, imports: backtest, reason: "Day Review names each card's bar source (Kite, Kite-filled, our own recording) through the one reader backtest.core.recorded (design P6(a), display only)", ticket: T-1800}
@@ -508,6 +524,8 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/backtest/tools/alert_filter_lab.py, imports: ideas, reason: *JO, ticket: T-3103}
     - {path: core/backtest/tools/my_strategy_rules.py, imports: ideas, reason: "the nightly research rule of each live My strategy runs the live pass itself (ideas.ideas.my_strategies.scan), so its backtest is the rule that alerts (owner 8 Nov 2026)", ticket: T-3244}
     - {path: core/backtest/tools/bearish_lane_scenarios.py, imports: ideas, reason: "the nightly research row of the lane's bearish scenarios judges with the live scenario code and registry (option_lane.scenarios evaluate.judge, registry.load), so its research is the rule that would alert, never a copy", ticket: T-3516}
+    - {path: core/backtest/tools/rules_test_program.py, imports: ideas, reason: "the rules test program replays the live rule code itself (the scenario judge and registry, the index-expansion trigger, the equity setups), never a copy, so each research grade is the rule that alerts", ticket: T-3721}
+    - {path: core/backtest/multileg_retro.py, imports: ideas, reason: "the multi-leg Strategy ideas replayed from recorded quotes run the live proposer itself (ideas.ideas.strategy_ideas.live.run_close, the live regime classifier) on decision-time inputs and write only the paper ledger's replayed table (ideas.paper_multileg.store_replayed), so the replayed set is the rule that alerts, never a copy (owner 16 Nov 2026 night)", ticket: T-3612}
     - {path: core/backtest/tools/retune_search.py, imports: ideas, reason: "the retune search of a My strategy runs the same live pass (ideas.ideas.my_strategies.scan and its row parser) with a pre-registered MA pair, stop and hold, research only (owner 13 Nov 2026: retune, never drop)", ticket: T-3442}
     - {path: core/backtest/core/engine.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/core/gate_store.py, imports: ideas, reason: *JO, ticket: T-2994}
@@ -600,7 +618,7 @@ store_mounts:
     client-cache: web
     secrets: ops                   # the service token, written by Run-Docker.ps1
     telemetry: ops                 # T-3415: the telemetry token (ai's own log rows), written by Run-Docker.ps1
-    aiad-client: ops               # the AIAD client token, written by the host runner
+    aiad-client: ops               # the ai client token, written by the host runner
     insight-session: broker        # the Kite session file (kite_auth_service STAYS with the server, owner 23 Oct)
     board-docs: broker             # T-2358: the checkout's docs folder, read-only: the live board for the Development page
     deploy-log: broker             # T-2589: the host's local-data/deploy-smoke, read-only: releases on the Development page

@@ -115,6 +115,14 @@ class KeptAnswers:
             return "stale", hit[3]
         return None
 
+    def seed(self, query, hard, soft, answer) -> None:
+        """Keep ``answer`` as if built now (DB audit 17 Nov 2026: an answer of this same code build read back from disk
+        on its exact inputs, ideas.kept_on_disk), unless the query holds an answer already."""
+        if query not in self.kept and (self.keepable is None or self.keepable(answer)):
+            self.kept[query] = (self.clock(), hard, soft, answer)
+            while len(self.kept) > self.max_queries:
+                self.kept.pop(min(self.kept, key=self.rank) if self.rank else next(iter(self.kept)))
+
     async def build(self, query, hard, soft, build):
         """``await build()`` for (query, hard, soft), shared with identical concurrent builds; kept unless an answer
         whose build started later is kept already."""

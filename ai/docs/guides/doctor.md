@@ -24,7 +24,7 @@ The exit code is `0` if Ollama is reachable, and `1` if it is not.
 ## Troubleshooting
 
 - **Ollama is not reachable**: Start Ollama manually. No cloud fallback is used.
-- **No Qwen-family model installed**: Install a Qwen model using the Ollama CLI. AIAD does not automatically download models.
+- **No Qwen-family model installed**: Install a Qwen model using the Ollama CLI. ai does not automatically download models.
 - **Cloud-backed Ollama models detected**: These models are excluded from LOCAL_ONLY mode.
 - **Ollama endpoint is not loopback**: Inference may not be verified as local or private.
 - **GPU has less than 10% VRAM free**: A resident model may be using VRAM from another application.

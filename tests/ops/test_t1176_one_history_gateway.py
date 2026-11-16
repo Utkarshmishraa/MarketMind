@@ -16,7 +16,7 @@ from pathlib import Path
 from architecture.index import ROOT, index
 from architecture.rules import result_for
 
-MIA = ROOT / "core"
+CORE = ROOT / "core"
 
 
 def test_no_kite_historical_call_outside_insight_data():
@@ -57,7 +57,7 @@ def _fetch_uses(path: Path) -> list[tuple[str, int, str | None]]:
 
 
 def _production_files():
-    for path in sorted(MIA.rglob("*.py")):
+    for path in sorted(CORE.rglob("*.py")):
         rel = path.relative_to(ROOT).as_posix()
         if "/tests/" in rel or rel.startswith("core/web/") or "/node_modules/" in rel:
             continue
@@ -76,7 +76,7 @@ def test_no_insight_history_caller_outside_the_one_insight_client():
 
 def test_live_orchestrator_readers_go_through_the_one_bar_path():
     for rel in ("ideas/ideas/bar_reads.py", "ideas/nifty_context_source.py"):   # T-2144: was pipeline.py; 8 Nov: the bar reads left service.py
-        text = (MIA / rel).read_text(encoding="utf-8")
+        text = (CORE / rel).read_text(encoding="utf-8")
         assert "bar_source.read_candles(" in text and "bar_source.insight_history(" in text, rel
 
 

@@ -18,7 +18,7 @@ from jobs.jobs import IST, load_settings, parse_config
 from jobs.runner import DEFERRED, FAILED, SUCCESS, Runner
 from jobs.tests.test_batch_scheduler import CALENDAR, at, job, settings_for
 
-MIA = Path(__file__).resolve().parents[2]
+CORE = Path(__file__).resolve().parents[2]
 
 
 class Writes:
@@ -90,7 +90,7 @@ def test_a_job_that_does_not_require_output_is_unchanged(tmp_path):
 # ── the real chain ───────────────────────────────────────────────────────────────────────────────────────────
 
 def real_settings():
-    return load_settings(MIA / "config" / "batches.yaml")
+    return load_settings(CORE / "config" / "batches.yaml")
 
 
 def test_labelling_runs_before_the_backfill_and_the_long_jobs():

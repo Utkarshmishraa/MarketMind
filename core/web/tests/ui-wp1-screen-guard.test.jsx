@@ -107,6 +107,12 @@ const PAGES = [
     const plans = [...newsCardPlan(groupBySymbol(stories, {}), ok), ...worldCardPlan(stories, ok)];
     return renderWithQuery(<>{plans.map(p => { const c = toCard(p, NOW); return <article key={c.id}><h2>{c.title}</h2>{c.body}</article>; })}</>);
   }],
+  // T-3747: News › Insights (the market mood per index, news flow, your names, extracted facts; SIMULATED fixture)
+  ['News › Insights (market mood, news flow, your names, extracted facts)', async () => {
+    const {insightCardNodes} = await import('../components/mood/InsightsView.jsx');
+    const {INSIGHTS} = await import('./fixtures/mood-insights.js');
+    return renderWithQuery(<>{insightCardNodes(INSIGHTS).map(c => <article key={c.id}><h2>{c.title}</h2>{c.chip}{c.body}{c.footer}{c.detail}</article>)}</>);
+  }],
   ['Home (watchlist, how it did, events)', async () => {
     const block = {state: 'UPCOMING', label: 'RESEARCH', title: "Tomorrow's watchlist", heading: 'For Tue 17 Nov, from Mon 16 Nov close: 2 picks',
       target_session: '2026-11-17', provisional: false, changes: {text: 'Since 15:10: added SBIN, dropped NMDC'},
@@ -144,6 +150,40 @@ const PAGES = [
     const {scorecardView} = await import('../components/paper-ledger/scorecard.js');
     const v = scorecardView(SCORECARD);
     return `<div>${[v.title, v.headline, ...v.splits.flatMap(x => [x.label, ...x.rows.map(r => r.name)])].join(' · ')} and the paper scores of each study period</div>`;
+  }],
+  // owner 16 Nov 2026: the bell's history, the rail's compact rows, Home's index switcher and Every index, the
+  // experimental cards on Ideas and Research › Paper's experimental and lane paper tables
+  ['Alerts (bell history, live rail rows)', async () => {
+    const {default: AlertHistory} = await import('../components/alerts-global/AlertHistory.jsx');
+    const {AlertRow} = await import('../components/alerts-global/AlertBox.jsx');
+    const {bellView, railRows} = await import('../components/alerts-global/surfaces.js');
+    const at = Date.parse('2026-11-16T10:30:00+05:30');
+    const items = [{id: 'a1', tier: 'dec', word: 'READY, VERIFIED', event: 'READY_VERIFIED', kind: 'idea', actNow: true, contract: 'NIFTY 25300 CE (SIMULATED)',
+      plan: {entry: 120.5, stop: 101.25, t1: 140}, nowPrice: 122, at, desk: true, focus: 'e1'},
+      {id: 'a2', tier: 'crit', word: 'YOUR STOP', event: 'STOP_HIT', kind: 'trade', actNow: true, contract: 'BANKNIFTY 52000 PE (SIMULATED)',
+        plan: {entry: 200, stop: 184}, nowPrice: 182, at: at - 60000, trade: '/trades?trade=P1'}];
+    const box = {items, seen: [], info: [], snoozed: [], needYou: 2, critical: 1, state: 'ok'};
+    return renderWithQuery(<><AlertHistory rows={bellView(box).rows} />{railRows(items).map(i => <AlertRow key={i.id} item={i} now={at} readOnly />)}</>);
+  }],
+  ['Home (index switcher, every index)', async () => {
+    const {EveryIndexBody, HomeIndexBar} = await import('../components/dashboard/Dashboard.jsx');
+    const {everyIndexRows} = await import('../components/dashboard/model.js');
+    const rows = everyIndexRows([{symbol: 'NIFTY', last: 25210, percent_change: 0.4, high: 25250, low: 25100, last_session: {high: 25200, low: 25000}}], {chosen: 'NIFTY'});
+    return renderWithQuery(<><HomeIndexBar value="NIFTY" onChoose={() => {}} /><EveryIndexBody rows={rows} chosen="NIFTY" /></>);
+  }],
+  ['Ideas (an option sell, a hedge) and Research › Paper (experimental, lane paper)', async () => {
+    const {paperIdeaCards} = await import('../components/paper-ledger/PaperIdeas.jsx');
+    const sell = {key: 'exp:sells:NIFTY:X', band: 'watch', kind: 'strategy', experimental: true, producer: 'sells', label: 'Sell NIFTY 24000 PE (SIMULATED)',
+      status: 'Experimental', lines: [], paper: {state: 'open', pnl: -120, reason: null},
+      facts: [{name: 'Credit', value: '₹3,000 for 1 lot of 75'}, {name: 'Risk', value: 'Loss is not limited: a naked short option'},
+        {name: 'Defined risk', value: 'Sell 24000 PE, buy 23800 PE: most it can lose ₹12,000'}]};
+    const hedge = {key: 'exp:hedges:RELIANCE:collar', band: 'watch', kind: 'strategy', experimental: true, producer: 'hedges', template: 'collar',
+      label: 'Collar · RELIANCE (SIMULATED)', status: 'Experimental', lines: ['you hold 40, one lot covers 500: this over-hedges'],
+      facts: [{name: 'You receive', value: '₹1,200'}, {name: 'Protection', value: 'below 1,300.00 (5.0% under)'}, {name: 'Upside cap', value: '1,500.00 (8.0% above)'}]};
+    const lane = {key: 'idea:P1', band: 'watch', kind: 'idea', status: 'Paper', label: 'Buy NIFTY 25500 CE (SIMULATED)', numbers: [{name: 'Entry', value: '88.00'}]};
+    const now = Date.parse('2026-11-16T10:40:00+05:30');
+    return renderWithQuery(<>{[sell, hedge].map(r => <DeskCase key={r.key} row={r} now={now} />)}
+      {paperIdeaCards({rows: [sell, hedge, lane]}).map(c => <article key={c.id}><h2>{c.title}</h2>{c.body}</article>)}</>);
   }],
 ];
 

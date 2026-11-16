@@ -22,7 +22,10 @@ param(
     [string]$Distro = 'Ubuntu-22.04',
     # tests only: the clock of the freeze check and their own external-copy lock
     [string]$Now = '',
-    [string]$ExternalLockName = 'Global\MarketMind-ExternalCopy'
+    [string]$ExternalLockName = 'Global\MarketMind-ExternalCopy',
+    [string]$RunDockerLockName = 'Global\MarketMind-RunDocker',
+    # 16 Nov 2026: no compact this close before the nightly snapshot's next start (Docker is stopped meanwhile); UNCALIBRATED
+    [int]$SnapshotGapMinutes = 120
 )
 $ErrorActionPreference = 'Stop'
 if (-not $LastFile) { $LastFile = Join-Path $PSScriptRoot '..\..\local-data\compact-disks-last.txt' }
@@ -57,20 +60,49 @@ if ($IfDue -and (Test-Path -LiteralPath $LastFile)) {
     $since = if ($Now) { [datetimeoffset]::Parse($Now).UtcDateTime } else { [datetime]::UtcNow }
     if (($since - $last.ToUniversalTime()).TotalDays -lt $every) { exit 0 }   # done this week: nothing to say, the task asks hourly
 }
+# Every check refuses at once in a real run; -DryRun (16 Nov 2026) runs them all and then says what a run at rest would do
+$refusals = @()
+function Refuse([string]$Why) { if (-not $DryRun) { Write-Host "Refused: $Why"; exit 2 }; $script:refusals += $Why; Write-Host "Would refuse now: $Why" }
 $freeze = Get-ChangeFreezeHold -Now $Now
-if ($freeze.Held) { Write-Host "Refused: the change freeze holds until $($freeze.End) IST."; exit 2 }
+if ($freeze.Held) { Refuse "the change freeze holds until $($freeze.End) IST." }
 # T-3084: never across a copy to the external drive (which no longer holds the Run-Docker lock); held until this run ends
 try { $externalLock = Enter-MmExternalCopyLock -Action 'Compact-Disks' -WaitMinutes 0 -Name $ExternalLockName }
-catch { Write-Host "Refused: a copy to the external drive is running. Try again when it finishes."; exit 2 }
+catch { Refuse 'a copy to the external drive is running. Try again when it finishes.' }
+# 16 Nov 2026: Docker is stopped for the compact, so never while a deploy or the nightly snapshot holds the Run-Docker lock
+# (asked without creating it: an elevated owner could lock the others out), nor so close to the nightly snapshot that it
+# would start with Docker stopped (the snapshot task's own next start, never a clock time here)
+$rdLock = $null; $rdHeld = $false   # the same question as watchdog.py run_docker_running
+try { $rdHeld = [System.Threading.Mutex]::TryOpenExisting($RunDockerLockName, [ref]$rdLock); if ($rdLock) { $rdLock.Dispose() } }
+catch { $rdHeld = $true }   # access denied: it exists (another user's process); anything else: not safe to go on
+if ($rdHeld) { Refuse 'a deploy or the nightly snapshot is running (Run-Docker lock). Try again when it finishes.' }
+if (-not $Now) {
+    $snapTask = Get-ScheduledTask -TaskName 'MarketMind nightly snapshot' -ErrorAction SilentlyContinue
+    $next = if ($snapTask) { (Get-ScheduledTaskInfo -TaskName 'MarketMind nightly snapshot' -ErrorAction SilentlyContinue).NextRunTime } else { $null }
+    if ($next -and $next -gt (Get-Date) -and ($next - (Get-Date)).TotalMinutes -lt $SnapshotGapMinutes) { Refuse "the nightly snapshot starts at $($next.ToString('HH:mm')), within $SnapshotGapMinutes min; the compact runs after it." }
+}
+# ...nor so close to the trading morning's start (deploy\ops.conf MORNING_START, an anchor of the one session rule) that
+# the host watchdog would start the stack while Docker is stopped: from that anchor minus the same gap to the session end
+$morning = "$((Select-String -LiteralPath (Join-Path $PSScriptRoot '..\ops.conf') -Pattern '^MORNING_START=(\S+)' | Select-Object -First 1).Matches.Groups[1].Value)".Trim('"')
+if ($morning -match '^(.+?)([-+]\d+)m$') {
+    $early = "$($Matches[1])$('{0:+0;-0;+0}' -f ([int]$Matches[2] - $SnapshotGapMinutes))m"
+    $morningHold = Get-MarketHoursHold -Now $Now -CalendarFile (Join-Path $PSScriptRoot '..\..\core\config\market_calendar.json') -Start $early -End 'FO.close+5m'
+    if ($morningHold.Held) { Refuse "the trading morning's start ($morning) is within $SnapshotGapMinutes min or the session runs (hold $($morningHold.Start)-$($morningHold.End) IST)." }
+}
 $running = @(& docker ps -q 2>$null)
-if ($running.Count) { Write-Host "Refused: $($running.Count) container(s) still run. Compact only at rest (scripts\mm.ps1 rest, or after the night rest)."; exit 2 }
+if ($running.Count) { Refuse "$($running.Count) container(s) still run. Compact only at rest (scripts\mm.ps1 rest, or after the night rest)." }
 # A gate, the nightly suite, a study or an AI training / scoring run (T-3648) in WSL would die at the shutdown: skip this run instead.
 $busy = "$(& wsl.exe -d $Distro -u root -- bash -c "pgrep -fc '[r]un-gate.sh|[p]ytest|[v]itest|[p]laywright|[b]acktest.tools|[l]ora-venv|[a]iad.intelligence'" 2>$null)".Trim()
-if ($busy -and $busy -ne '0') { Write-Host "Refused: $busy test or study process(es) run in WSL. Try again when they finish."; exit 2 }
+if ($busy -and $busy -ne '0') { Refuse "$busy test or study process(es) run in WSL. Try again when they finish." }
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 $before = @{}; foreach ($d in $Disks) { $before[$d] = SizeGb $d; Write-Host "$d : $($before[$d]) GB" }
 $free = [math]::Round((Get-PSDrive D).Free / 1GB, 1); Write-Host "D: free $free GB"
-if ($DryRun) { Write-Host "Dry run: administrator=$admin; nothing changed."; exit 0 }
+if ($DryRun) {
+    foreach ($d in $Disks) { $skip = Get-CompactSkip $d; Write-Host $(if ($skip) { "Would skip ${d}: $skip" } else { "Would compact $d ($($before[$d]) GB)" }) }
+    Write-Host "Result recorded in $LastFile (only after a compact that succeeded; the System page reads it as 'Disk file compact'); a failed try in $AttemptFile."
+    Write-Host 'Afterwards: Docker Desktop is started again; WSL starts on first use; the containers stay at rest until scripts\mm.ps1 start or the morning start.'
+    Write-Host "Dry run: administrator=$admin (the scheduled task runs elevated); nothing changed."
+    exit $(if ($refusals.Count) { 2 } else { 0 })
+}
 if (-not $admin) { Write-Host 'Refused: open PowerShell as administrator (diskpart needs it).'; exit 2 }
 
 # Trim first, so the free blocks inside ext4 are known to the disk file; a failed trim only compacts less.

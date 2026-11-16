@@ -11,7 +11,7 @@ COMPOSE = ROOT / "deploy" / "docker" / "compose.yaml"
 DOCKER_RUNNER = ROOT / "deploy" / "docker" / "Run-Docker.ps1"
 SERVICES = json.loads((ROOT / "deploy" / "docker" / "services.json").read_text(encoding="utf-8"))["services"]   # T-1495
 EXPECTED_SERVICES = {s["name"] for s in SERVICES}   # T-1225: ai-web retired
-# T-795: AIAD is a separate application (its own logging and runtime); the MIA Python-service rules do not apply to it.
+# T-795: ai is a separate application (its own logging and runtime); the core Python-service rules do not apply to it.
 NOT_MIA_PYTHON = {"web", "ai"}
 
 
@@ -213,7 +213,7 @@ def test_state_uses_project_local_windows_bind_mounts_and_api_urls_use_service_d
 
 # T-1190 (replaces T-1189's dead-flag check): every write route of ideas, trades and server needs the service token.
 # The flag MARKETMIND_API_TOKEN_REQUIRED that no code read is deleted; the contract is now the real token: compose mounts
-# the token folder read-only into the web server and every MIA service that writes to another, ai does not get it, the
+# the token folder read-only into the web server and every core service that writes to another, ai does not get it, the
 # three write services install the guard, and the runners create the token file once.
 DEAD_FLAG = "MARKETMIND_API_TOKEN_REQUIRED"
 TOKEN_ENV = "MARKETMIND_SERVICE_TOKEN_FILE"
@@ -246,7 +246,7 @@ def test_service_token_is_mounted_read_only_into_exactly_the_writers():
             assert env[TOKEN_ENV] == "/run/marketmind/service-token", name
             assert len(mounts) == 1 and mounts[0]["read_only"] is True, name
             assert mounts[0]["source"].endswith("}/secrets"), name
-    assert holders == TOKEN_HOLDERS, "ai only reads MIA; it must never get the write token"
+    assert holders == TOKEN_HOLDERS, "ai only reads core; it must never get the write token"
     assert services["web"]["group_add"] == ["10001"]   # the client (uid 1000) reads the 0640 file on Linux hosts
 
 
@@ -514,7 +514,7 @@ def test_python_services_receive_the_build_commit_for_provenance():
 
 
 def test_t795_aiad_is_private_reaches_only_host_ollama_and_its_token_is_a_read_only_file():
-    """T-795 (owner 15 Oct): AIAD runs on the private compose network, never published; only its service routes accept
+    """T-795 (owner 15 Oct): ai runs on the private compose network, never published; only its service routes accept
     the name 'ai'; Ollama is the host's (GPU); the client token is a machine-only file, never in the compose file."""
     config = load_compose()
     services, networks = config["services"], config["networks"]
@@ -525,8 +525,8 @@ def test_t795_aiad_is_private_reaches_only_host_ollama_and_its_token_is_a_read_o
     assert env["AIAD_SERVICE_HOST"] == "ai" and env["AIAD_BIND_HOST"] == "0.0.0.0"
     assert env["AIAD_OLLAMA_URL"] == "http://host.docker.internal:11434" and env["AIAD_OLLAMA_DOCKER_HOST"] == "1"
     assert env["AIAD_ANALYSIS_PROVIDERS"] == "local"                       # no cloud CLI provider in the container
-    # T-1881: the evidence intake and market explain reach MIA's ideas service over backend (the default
-    # 127.0.0.1:8001 is the ai container itself: every intake run was DEGRADED, "MIA is not reachable")
+    # T-1881: the evidence intake and market explain reach core's ideas service over backend (the default
+    # 127.0.0.1:8001 is the ai container itself: every intake run was DEGRADED, "core is not reachable")
     assert env["AIAD_MIA_URL"] == "http://ideas:8001" and "backend" in services["ideas"]["networks"]
     # T-2775: the news tagger's stock names come from market-data's Kite instrument list (read-only GET, backend)
     assert env["AIAD_MARKET_DATA_URL"] == "http://market-data:8004" and "backend" in services["market-data"]["networks"]

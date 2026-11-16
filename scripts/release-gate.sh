@@ -30,7 +30,7 @@
 #    test_t530_loop_stall) are left out of their suite's parallel run with --ignore and run afterwards, one pytest
 #    process per file (they leak state into each other without the rest of the suite), in a
 #    serial low-contention phase; the suite's one verdict line covers both runs, so the set of tests is unchanged.
-#  * Order inside a dependency chain is kept: the next build -> client e2e (T-1225: the AIAD web app is retired).
+#  * Order inside a dependency chain is kept: the next build -> client e2e (T-1225: the ai web app is retired).
 #  * Results print as suites finish; the failed-suite list in the final line follows FAIL_ORDER.
 set -uo pipefail
 
@@ -53,7 +53,7 @@ MIA_PY="${MIA_PY:-/opt/marketmind/mia/.venv/bin/python}"
 # T-867: the signal-engine tests fail (not skip) when MIA_PY lacks pyarrow/polars/duckdb/numba
 # (core/collector/tests/conftest.py); provision with core/scripts/install-signal-engine-optional.sh.
 export SIGNAL_ENGINE_REQUIRE_STACK=1
-# The deployed AIAD venv has no pytest; the dev venv does (pip install -e "aiad[dev]").
+# The deployed ai venv has no pytest; the dev venv does (pip install -e "aiad[dev]").
 AIAD_PY="${AIAD_PY:-$( [ -x /var/tmp/aiad-test/bin/python ] && echo /var/tmp/aiad-test/bin/python || echo /opt/marketmind/aiad/.venv/bin/python)}"
 # T-929: worker slots scale with the VM's CPUs (owner 17 Oct: WSL raised to 16): 3/4 of them outside market hours
 # (6 on 8 CPUs, 12 on 16), half inside the change freeze so the live Docker stack keeps CPU headroom (the
@@ -340,7 +340,7 @@ pysuite() {   # id label dir target nprefix prefix... args...   (a pytest suite,
   fi
 }
 
-# --- web clients (T-209, T-618), in web/: vitest, the production build, client e2e (T-1225: no AIAD web app)
+# --- web clients (T-209, T-618), in web/: vitest, the production build, client e2e (T-1225: no ai web app)
 # T-2290: no default folder: nm_for (scripts/nm-cache.sh) gives the cached `npm ci` of the commit's lock; CLIENT_NM
 # is only an override that nm_for checks against the lock first.
 CLIENT_NM="${CLIENT_NM:-}"

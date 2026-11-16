@@ -452,7 +452,9 @@ def test_no_clean_up_or_keep_rule_touches_raw_data(tmp_path):
     assert sorted(p.relative_to(root).as_posix() for p in (root / "raw").rglob("*")) == before and before
 
 
-def test_the_nightly_backup_restores_the_raw_day_and_coverage_exactly(tmp_path):
+def test_the_nightly_backup_leaves_the_raw_originals_to_the_archive_and_restores_the_rest_exactly(tmp_path):
+    # storage audit 16 Nov 2026 (P2): the whole raw originals (3.3 GB a session) reach the external drive through the Kite
+    # archive (the next test), so the backup leaves them out; the day's manifest and coverage restore exactly
     import pyarrow.parquet as pq
     from data_backup import snapshot as sn
     data = tmp_path / "volumes" / "replay-data"
@@ -468,11 +470,11 @@ def test_the_nightly_backup_restores_the_raw_day_and_coverage_exactly(tmp_path):
     assert drill["ok"]
     restored = tmp_path / "scratch" / "replay-data" / "market_minds"
     src_file = raw_day_files(root, DAY)[0]
-    back = restored / "raw" / f"date={DAY}" / src_file.name
-    assert back.read_bytes() == src_file.read_bytes()
-    assert pq.read_table(back).num_rows == 20
+    assert pq.read_table(src_file).num_rows == 20
+    assert not (restored / "raw" / f"date={DAY}" / src_file.name).exists()
+    assert not any(e["path"].endswith(src_file.name) for e in manifest["files"])
+    assert "replay-data/market_minds/raw/date=*/raw-*.parquet" in manifest["excluded_patterns"]
     assert (restored / "capture" / "coverage-2026-11-10.json").is_file()
-    assert any(e["path"].endswith(src_file.name) for e in manifest["files"])
 
 
 def test_the_archive_day_copies_the_raw_files_with_rows_and_checksums(tmp_path):

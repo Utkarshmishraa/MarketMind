@@ -13,10 +13,10 @@ def no_kept_contract_checks():
 @pytest.fixture(autouse=True)
 def ai_not_known_off():
     """T-3040: "the model runtime is down" is remembered process-wide; one test's answer never reaches the next test."""
-    from ideas import aiad_text
-    aiad_text._off_checked_at = None
+    from ideas import ai_text
+    ai_text._off_checked_at = None
     yield
-    aiad_text._off_checked_at = None
+    ai_text._off_checked_at = None
 
 
 @pytest.fixture(autouse=True)
@@ -79,6 +79,7 @@ def no_background_idea_scans(monkeypatch):
     monkeypatch.setenv("CAPITAL_SNAPSHOT_WORKER_ENABLED", "false")   # T-948: no Kite margins read in unit tests
     monkeypatch.setenv("OPERATIONS_SUMMARY_CACHE_SECONDS", "0")
     monkeypatch.setenv("MARKET_CONTEXT_WARM_ENABLED", "false")   # T-968: no warm-up Insight reads in unit tests
+    monkeypatch.setenv("MOOD_RECORDER_ENABLED", "false")   # T-3747: no mood recorder reads in unit tests
     monkeypatch.setenv("CHAIN_SYMBOLS_READ_ENABLED", "false")    # T-1566: no background served-list read in unit tests
     monkeypatch.setenv("ORCHESTRATOR_ENGINE_BARS", "false")   # T-1176: no read of a live engine's bars in unit tests
     monkeypatch.setenv("STARTUP_WARM_ENABLED", "false")   # T-2198: no start-up self-reads (test_t2198_startup_warm.py runs it)

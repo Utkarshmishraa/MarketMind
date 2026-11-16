@@ -122,7 +122,7 @@ STALE_SECONDS = 120.0
 
 
 def _read_inputs(_key=None) -> dict:
-    """T-451 (02 FT-51, 03 V14): the slow reads (Kite status, Orchestrator health, AIAD) run concurrently, so the
+    """T-451 (02 FT-51, 03 V14): the slow reads (Kite status, Orchestrator health, ai) run concurrently, so the
     page waits for the slowest one rather than their sum. T-2122: the Orchestrator status read fed only the deleted
     trading-mode check."""
     from concurrent.futures import ThreadPoolExecutor
@@ -142,7 +142,7 @@ def _stale_seconds() -> float:
     """How old a measured answer may be served at once (one background read replaces it). T-2298 / T-2420 (perf probe
     29-30 Oct: the first /session/today of every half-hourly probe 0.45-1.19 s at 06:44, 16:08, 18:09 IST, every later
     read 20-120 ms): outside the watched hours nobody reads for longer than STALE_SECONDS, so every read after a quiet
-    spell waited for the Kite profile check, the Orchestrator health and AIAD status again. Outside them the last
+    spell waited for the Kite profile check, the Orchestrator health and ai status again. Outside them the last
     measured answer is served whatever its age, labelled ``checked_at``; inside them STALE_SECONDS still applies
     (the one rule: market_state_service.stale_limit)."""
     from src.services import market_state_service as ms
@@ -178,7 +178,7 @@ KEEPER = Keeper("session-today", _inputs, KEEP_SECONDS, KEEP_READ_WITHIN_SECONDS
 
 def warm_inputs() -> bool:
     """T-2738 (live 2 Nov 21:33: /session/today 684 ms against 500 ms): after a start nothing was held, so the first read
-    waited for the Kite profile check, the ideas health and the AIAD status together. The service start measures them
+    waited for the Kite profile check, the ideas health and the ai status together. The service start measures them
     once in the background (the app's lifespan), so that read is served at once."""
     return _inputs.warm()
 

@@ -14,7 +14,7 @@ from pathlib import Path
 
 import shared.session as ms
 
-MIA = Path(__file__).resolve().parents[2]
+CORE = Path(__file__).resolve().parents[2]
 IST = ms.IST
 
 
@@ -23,8 +23,8 @@ def _copy(tmp_path: Path) -> tuple[Path, Path]:
     folder.mkdir()
     sched = folder / "session_schedule.yaml"
     cal = folder / "market_calendar.json"
-    shutil.copy(MIA / "config/session_schedule.yaml", sched)
-    shutil.copy(MIA / "config/market_calendar.json", cal)
+    shutil.copy(CORE / "config/session_schedule.yaml", sched)
+    shutil.copy(CORE / "config/market_calendar.json", cal)
     return sched, cal
 
 

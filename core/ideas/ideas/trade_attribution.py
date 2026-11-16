@@ -116,7 +116,7 @@ def _inputs_hash(*parts) -> str:
     return sha256(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
-# the user's attribution of an idea <-> position link (IdeaStore.set_link_attribution) -> the association state read here
+# the user's attribution of an idea <-> position link (stored history; its writer route was retired 17 Nov 2026) -> the association state read here
 _ASSOCIATION_OF = {"CONFIRMED_IDEA": "CONFIRMED", "INDEPENDENT": "REJECTED", "UNCONFIRMED": "INFERRED"}
 
 

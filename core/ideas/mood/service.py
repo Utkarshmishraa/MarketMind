@@ -1,0 +1,601 @@
+"""The market mood service: gathers each part's data from its one owner, composes the label, serves it.
+
+Reads (over HTTP from their owners, never their stores), each with a short upstream deadline (UPSTREAM_S):
+  market-data   the option chain of an index from ideas.market_context's own cached read (shared_context + kept_chain:
+                no second option-context request; an index the context does not warm is read once per fixed read point), the index list with India VIX and the GIFT NIFTY estimate (the one
+                MarketClient read), quotes of the breadth names ONLY at the fixed read points (record.read_points; the
+                part says "as of HH:MM"), quotes of the asked F&O stocks (per symbol, cached), the stored ATM IV per
+                session (once per index per day)
+  ai            the stored news (GET /v1/news, main subject in ``symbols``), the watch names (GET /v1/news/briefings/watch:
+                holdings and today's ideas, read server-side, never in the browser's query) and their extractions
+  ideas' own    the stored day bars and the mood record: every SQLite read and write runs in a worker thread
+                (asyncio.to_thread), never on the event loop the alert workers share
+Time: in session a mood is cached ``serve.cache_seconds``; off-market the last read is served labelled "as of the close"
+(ideas.market_context.in_session / closed_market_since) and kept ``serve.closed_cache_seconds``. Every failure is a missing
+part with its reason, never an error. INFORMATION ONLY: no alert, idea, gate or size reads this.
+
+Routes (owner only: front-door-routes.json private): GET /api/ideas/mood?symbol= · /api/ideas/mood/indices ·
+/api/ideas/mood/stocks?symbols=A,B (F&O stocks only) · /api/ideas/mood/insights (the News › Insights page model)
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import re
+from datetime import datetime, timedelta
+from typing import Any, Callable
+
+from fastapi import APIRouter, Query
+
+import shared.session
+from ideas import clock as clk
+from ideas.clock import IST
+from ideas.mood import compose as comp
+from ideas.mood import config as mood_config
+from ideas.mood import parts as P
+from ideas.mood import record as rec
+
+_log = logging.getLogger(__name__)
+CALLER = "ideas-mood"
+UPSTREAM_S = 3.0   # technical: one upstream read's deadline (a slow source is a missing part, never a slow page)
+STOCK_CACHE_MAX = 400   # technical: kept stock moods (oldest dropped first)
+_SYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{0,29}$")
+STOCK_POSITIONING_GAP = "option chains are recorded for the indices only (no stock chain is stored)"
+CONFIG_OFF = {"label": comp.NO_DATA, "available": False, "information_only": True,
+              "reason": "the market mood is off: its settings could not be read"}
+
+
+def index_roots() -> list[str]:
+    from shared.contracts.kite_names import INDEX_SPOT_NAMES
+    return list(INDEX_SPOT_NAMES)
+
+
+def is_index(symbol: str) -> bool:
+    return symbol in index_roots()
+
+
+def as_of_label(as_of: datetime | None, now: datetime, schedule=None) -> dict:
+    """In session: live. Off-market: 'As of the close, <day>' (the last session's data cannot change before the next
+    pre-open; the one rule is ideas.market_context.closed_market_since). No time at all: 'No live read'."""
+    from ideas import market_context as mc
+    if as_of is None:
+        closed = not mc.in_session(now, schedule)
+        return {"market_closed": closed, "as_of_label": "No live read"}
+    if mc.closed_market_since(as_of, now, schedule) is not None:
+        return {"market_closed": True, "as_of_label": f"As of the close, {as_of.astimezone(IST):%a %d %b}"}
+    if not mc.in_session(now, schedule):
+        return {"market_closed": True, "as_of_label": f"Last read {as_of.astimezone(IST):%a %d %b %H:%M}"}
+    return {"market_closed": False, "as_of_label": f"Live, {as_of.astimezone(IST):%H:%M}"}
+
+
+def _parse(value: Any) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        at = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return at if at.tzinfo else at.replace(tzinfo=IST)
+
+
+async def _within(awaitable, seconds: float = UPSTREAM_S):
+    try:
+        return await asyncio.wait_for(awaitable, seconds)
+    except Exception:  # noqa: BLE001 - a slow or failed source is a missing part
+        return None
+
+
+class Inputs:
+    """The data reads, one method each (tests replace them with fixtures). Async reads are network only; the sync ones
+    (stores, files) are called by the service from a worker thread."""
+
+    def __init__(self, market=None, idea_store=None, client_factory: Callable | None = None):
+        self.market = market
+        self.store = idea_store
+        self._factory = client_factory
+
+    def _client(self, timeout: float):
+        from ideas.loopback_url import caller_headers, service_client
+        return self._factory(timeout) if self._factory else service_client(timeout, headers=caller_headers(CALLER))
+
+    async def option_context(self, root: str) -> tuple[dict | None, dict | None]:
+        """(the condensed context, its served chain) from ideas.market_context's one cache: a warm answer at once, a
+        cold one within UPSTREAM_S (the read goes on in the background and fills the shared cache)."""
+        from ideas import market_context as mc
+        svc = mc.shared_context()
+        ctx = await _within(asyncio.shield(svc.get(root, wait=not svc.answered(root))))
+        return (ctx if isinstance(ctx, dict) else None), mc.kept_chain(root)
+
+    async def indices(self) -> dict | None:
+        if self.market is None:
+            return None
+        return await _within(self.market.fetch_kite_indices())
+
+    async def quotes(self, symbols: list[str]) -> list[dict]:
+        from ideas.candles import fetch_zerodha_batch_quotes
+
+        async def read():
+            async with self._client(UPSTREAM_S) as client:
+                return await fetch_zerodha_batch_quotes(client, "", "", "", [f"NSE:{s}" for s in symbols])
+        return await _within(read(), UPSTREAM_S * 3) or []   # up to a few 50-name calls
+
+    async def atm_iv_history(self, root: str, before: str) -> list[float]:
+        from shared.contracts import market_data_client
+
+        async def read():
+            async with self._client(UPSTREAM_S) as client:
+                return list(await market_data_client.atm_iv_history(client, root, before))
+        return await _within(read()) or []
+
+    @staticmethod
+    def _ai() -> tuple[str, str | None]:
+        from shared.contracts.ai_client import client_token
+        return os.getenv("AIAD_URL", "http://127.0.0.1:8766").strip().rstrip("/"), client_token()
+
+    async def _ai_get(self, path: str, params: dict) -> Any:
+        base, token = self._ai()
+        if not token:
+            return None
+
+        async def read():
+            async with self._client(UPSTREAM_S) as client:
+                r = await client.get(f"{base}{path}", params=params, headers={"Authorization": f"Bearer {token}"})
+            return r.json() if r.status_code == 200 else None
+        return await _within(read())
+
+    async def news_items(self, window_hours: int, pages: int, limit: int) -> list[dict] | None:
+        items: list[dict] = []
+        for page in range(int(pages)):
+            body = await self._ai_get("/v1/news", {"window_hours": window_hours, "limit": limit, "offset": page * limit})
+            if not isinstance(body, dict):
+                return items or None
+            items.extend(i for i in body.get("items") or [] if isinstance(i, dict))
+            if not (body.get("page") or {}).get("hasMore"):
+                break
+        return items
+
+    async def watch_names(self) -> list[str] | None:
+        body = await self._ai_get("/v1/news/briefings/watch", {})
+        return [str(s).upper() for s in body.get("symbols") or []] if isinstance(body, dict) else None
+
+    async def extractions(self, symbol: str, since: str) -> list[dict] | None:
+        body = await self._ai_get("/v1/news/extractions", {"symbol": symbol, "since": since, "limit": 10})
+        return body.get("items") if isinstance(body, dict) else None
+
+    def daily_closes(self, key: str) -> list[tuple[str, float]]:
+        if self.store is None:
+            return []
+        try:
+            return [(b.session.isoformat() if hasattr(b.session, "isoformat") else str(b.session), float(b.close))
+                    for b in self.store.daily_bars(key) if P.real(getattr(b, "close", None))]
+        except Exception:  # noqa: BLE001
+            return []
+
+    def daily_bars(self, key: str) -> list:
+        if self.store is None:
+            return []
+        try:
+            return list(self.store.daily_bars(key))
+        except Exception:  # noqa: BLE001
+            return []
+
+    @staticmethod
+    def fno_names() -> list[str]:
+        from ideas.tomorrow_watchlist import fno_names
+        return sorted(fno_names() or [])
+
+    @staticmethod
+    def nifty50() -> tuple[list[str], str]:
+        import index_constituents
+        lst = index_constituents.load_nifty50()
+        return [r["symbol"] for r in lst.rows], lst.status
+
+
+class MoodService:
+    def __init__(self, inputs: Inputs, cfg: dict | None = None, store: rec.MoodStore | None = None,
+                 history: rec.MoodStore | None = None, schedule=None):
+        self.inputs = inputs
+        self.cfg = cfg or mood_config.load()
+        self.store = store or rec.MoodStore()
+        self.history = history or rec.MoodStore(rec.history_path(), read_only=True)
+        self.schedule = schedule
+        self._cache: dict[str, tuple[float, Any]] = {}
+        self._locks: dict[str, asyncio.Lock] = {}
+        self._stocks: dict[str, tuple[float, dict]] = {}
+        self._breadth_reads: dict[str, list[dict]] = {}
+        self._chain_reads: dict[str, tuple] = {}   # non-warmed index -> (read point, context, chain)
+
+    def _sched(self):
+        return self.schedule or shared.session.load()
+
+    def _ttl(self) -> float:
+        from ideas import market_context as mc
+        ttl = float(self.cfg["serve"]["cache_seconds"])
+        return ttl if mc.in_session(clk.now(), self._sched()) else float(self.cfg["serve"].get("closed_cache_seconds", ttl))
+
+    async def _cached(self, key: str, make):
+        lock = self._locks.setdefault(key, asyncio.Lock())
+        async with lock:
+            hit = self._cache.get(key)
+            if hit and clk.monotonic() - hit[0] < self._ttl():
+                return hit[1]
+            value = await make()
+            self._cache[key] = (clk.monotonic(), value)
+            return value
+
+    async def _indices(self) -> dict:
+        return await self._cached("indices", self.inputs.indices) or {}
+
+    async def _news(self) -> list[dict] | None:
+        n = self.cfg["news"]
+        return await self._cached("news", lambda: self.inputs.news_items(int(n["window_hours"]), int(n.get("pages", 3)),
+                                                                         int(n["page_limit"])))
+
+    async def _iv_history(self, root: str, day: str) -> list[float]:
+        for key in [k for k in self._cache if k.startswith(f"iv:{root}:") and not k.endswith(day)]:
+            self._cache.pop(key, None)   # one kept day per index
+            self._locks.pop(key, None)
+        return await self._cached(f"iv:{root}:{day}", lambda: self.inputs.atm_iv_history(root, day)) or []
+
+    # ── breadth: read at the fixed read points only ─────────────────────────────────────────────────────────────────
+    def breadth_point(self, now: datetime) -> tuple[str, str] | None:
+        """(day, point label) of the breadth read this moment uses: the newest read point passed today; off-market with
+        none passed today, one read of the last close ('close'); None in session before the first point."""
+        from ideas import market_context as mc
+        sched = self._sched()
+        day = now.astimezone(IST).date()
+        if sched.is_trading_day(day) is not True:   # a holiday, a weekend or an unverified day: the last close
+            return day.isoformat(), "close"
+        passed = [label for label, at in mood_config.read_points(self.cfg, day, sched) if at <= now]
+        if passed:
+            return day.isoformat(), passed[-1]
+        return None if mc.in_session(now, sched) else (day.isoformat(), "close")
+
+    async def _breadth(self, root: str | None, index_change_pct: Any, now: datetime) -> dict:
+        nifty = root == "NIFTY"
+        if nifty:
+            names, status = await asyncio.to_thread(self.inputs.nifty50)
+            basis = "NIFTY 50 constituents (official list" + ("" if status == "FRESH" else f", {status.lower()}") + ")"
+        else:
+            names = await asyncio.to_thread(self.inputs.fno_names)
+            basis = "all F&O stocks (no constituent list for this index in the repository)"
+        point = self.breadth_point(now)
+        if point is None:
+            first = mood_config.read_points(self.cfg, now.astimezone(IST).date(), self._sched())
+            return P.missing("breadth", f"breadth is read at the fixed read times, the first at {first[0][0]}"
+                             if first else "breadth is read at the fixed read times", source=basis)
+        key = f"breadth:{'nifty50' if nifty else 'fno'}:{point[0]}:{point[1]}"
+        if key not in self._breadth_reads:
+            async with self._locks.setdefault(key, asyncio.Lock()):
+                if key not in self._breadth_reads:
+                    quotes = await self.inputs.quotes(names) if names else []
+                    for old in [k for k in self._breadth_reads if k.split(":")[1] == key.split(":")[1]]:
+                        del self._breadth_reads[old]   # one kept read per basis
+                        self._locks.pop(old, None)
+                    self._breadth_reads[key] = quotes
+        part = P.breadth(self._breadth_reads[key], self.cfg, basis=basis, index_change_pct=index_change_pct)
+        when = "the last close" if point[1] == "close" else point[1]
+        part["reason"] = f"{part['reason']} (read at {when})"
+        part["as_of"] = when
+        return part
+
+    # ── records (sync: called in a worker thread) ─────────────────────────────────────────────────────────────────
+    def _record_lines(self, symbol: str, mood: dict, point: str) -> dict:
+        try:
+            live = self.store.reads(symbol)
+        except Exception:  # noqa: BLE001
+            live = []
+        try:
+            rebuilt = self.history.reads(symbol)
+        except Exception:  # noqa: BLE001 - no history file yet, or not readable here
+            rebuilt = []
+        rc = self.cfg["record"]
+        label_rate = rec.base_rate(live, symbol=symbol, label=mood["label"], point=point, min_sessions=rc["min_sessions"])
+        merged = rec.merge_reads(live, rebuilt)
+        per_part = {}
+        for p in mood["parts"]:
+            if p.get("reading") is not None:
+                per_part[p["key"]] = rec.part_rate(merged, symbol=symbol, key=p["key"], reading=p["reading"], point=point,
+                                                   min_sessions=rc["min_sessions"], name=p["name"])
+        return {"label": label_rate, "parts": per_part, "point": point}
+
+    def _point_now(self, now: datetime) -> str:
+        pts = mood_config.read_points(self.cfg, now.astimezone(IST).date(), self._sched())
+        passed = [label for label, at in pts if at <= now]
+        return passed[-1] if passed else (pts[0][0] if pts else "close")
+
+    def _mark(self, day: str, root: str, kind: str) -> dict | None:
+        try:
+            return self.store.mark(day, root, kind)
+        except Exception:  # noqa: BLE001
+            return None
+
+    def _store_marks(self, day: str, root: str, now: datetime, pos: dict) -> None:
+        try:
+            for kind in ("open", "last"):
+                self.store.put_mark(day, root, kind, now.isoformat(), pos["facts"]["walls"], pos["facts"]["atm_iv"])
+        except Exception:  # noqa: BLE001 - a record write never stops a read
+            _log.warning("mood_mark_write_failed", exc_info=True)
+
+    def _volatility(self, indices: dict, root: str | None, positioning: dict | None) -> dict:
+        from ideas.ideas.vix_context import DAILY_KEY, vix_context
+        vix_hist = vix_context(self.inputs.daily_bars(DAILY_KEY), clk.now())
+        realised, implied = None, None
+        if root:
+            from shared.contracts.kite_names import INDEX_DAILY_KEYS
+            closes = [c for _, c in self.inputs.daily_closes(INDEX_DAILY_KEYS.get(root, root))]
+            closes = closes[-int(self.cfg["volatility"]["history_days"]):]
+            realised = P.annualised_realised(closes, self.cfg) if closes else None
+            implied = ((positioning or {}).get("facts") or {}).get("atm_iv")
+        return P.volatility(indices.get("vix"), self.cfg, vix_history=vix_hist, realised=realised, implied=implied,
+                            as_of=clk.now().isoformat())
+
+    def _macro_counts(self, items: list[dict] | None) -> dict:
+        if items is None:
+            return {}
+        cats = set(self.cfg["news"]["index_categories"])
+        out: dict[str, int] = {}
+        for item in items:
+            marks = P.story_marks(item)
+            if marks.get("category") in cats:
+                out[marks["category"]] = out.get(marks["category"], 0) + 1
+        return out
+
+    def _news_part(self, items: list[dict] | None, symbol: str, *, index: bool, day: str) -> dict:
+        n = self.cfg["news"]
+        if items is None:
+            return P.news(None, self.cfg, window_hours=int(n["window_hours"]), scope="")
+        if index:
+            cats = set(n["index_categories"])
+            counts = P.news_counts([i for i in items if P.story_marks(i).get("category") in cats])
+            scope = "market-wide " + " and ".join(c.lower() for c in sorted(cats)) + " stories"
+        else:
+            counts = P.news_counts(items, symbol)
+            scope = f"stories about {symbol} (mentions left out)"
+        effects = {}
+        try:
+            effects = rec.class_effects(self.store.news_moves(), int(n["effect_min_events"]))
+            if counts["by_class"]:
+                self.store.put_news(day, symbol, counts["by_class"])
+        except Exception:  # noqa: BLE001
+            _log.warning("mood_news_record_failed", exc_info=True)
+        seen = {k: effects.get(k, {"status": "NOT_ENOUGH_DATA", "events": 0, "min_events": int(n["effect_min_events"])})
+                for k in counts["by_class"]}
+        return P.news(counts, self.cfg, window_hours=int(n["window_hours"]), scope=scope, effects=seen,
+                      as_of=clk.now().isoformat())
+
+    def _finish(self, symbol: str, kind: str, parts: list[dict], spot, as_of: datetime | None, now: datetime) -> dict:
+        weights = self.cfg["weights"]
+        parts = [p for p in parts if p["key"] in weights]
+        mood = {"symbol": symbol, "kind": kind, **comp.compose(parts, self.cfg), "parts": parts,
+                "spot": spot, "as_of": as_of.isoformat() if as_of else None, "read_at": now.isoformat(),
+                **as_of_label(as_of, now, self._sched())}
+        mood["chip"] = comp.chip_text(mood)
+        mood["record"] = self._record_lines(symbol, mood, self._point_now(now))
+        return mood
+
+    # ── one index ──────────────────────────────────────────────────────────────────────────────────────────────────
+    async def index_mood(self, root: str) -> dict:
+        return await self._cached(f"index:{root}", lambda: self._build_index(root))
+
+    async def _option_context(self, root: str, now: datetime) -> tuple[dict | None, dict | None]:
+        """The warmed indices (ideas.market_context.warm_symbols: its own one-minute warm-up keeps them) are read through
+        the shared context every build. Every other index is read ONCE per fixed read point (breadth_point) and kept
+        between them: no market-data or collector read per minute for them (review 17 Nov). Before the first point of
+        the session it has no read yet, said so."""
+        from ideas import market_context as mc
+        if root in mc.warm_symbols():
+            return await self.inputs.option_context(root)
+        point = self.breadth_point(now)
+        kept = self._chain_reads.get(root)
+        if point is not None and (kept is None or kept[0] != point):
+            async with self._locks.setdefault(f"chain:{root}", asyncio.Lock()):
+                kept = self._chain_reads.get(root)
+                if kept is None or kept[0] != point:
+                    ctx, chain = await self.inputs.option_context(root)
+                    kept = (point, ctx, chain)
+                    self._chain_reads[root] = kept
+        if kept is None:
+            return {"symbol": root, "available": False, "reason": "NOT_READ_YET"}, None
+        ctx = dict(kept[1]) if isinstance(kept[1], dict) else kept[1]
+        if isinstance(ctx, dict):
+            ctx["read_point"] = "the last close" if kept[0][1] == "close" else kept[0][1]
+        return ctx, kept[2]
+
+    async def _build_index(self, root: str) -> dict:
+        now = clk.now()
+        today = now.astimezone(IST).date()
+        (ctx, chain), indices, news_items = await asyncio.gather(self._option_context(root, now), self._indices(),
+                                                                 self._news())
+        row = next((r for r in indices.get("indices") or [] if isinstance(r, dict) and r.get("symbol") == root), None)
+        ivs = await self._iv_history(root, today.isoformat()) if ctx and ctx.get("available") else []
+        breadth = await self._breadth(root, (row or {}).get("percent_change"), now)
+        return await asyncio.to_thread(self._compose_index, root, now, ctx, chain, row, indices, ivs, breadth, news_items)
+
+    def _compose_index(self, root, now, ctx, chain, row, indices, ivs, breadth, news_items) -> dict:
+        from ideas import market_context as mc
+        sched = self._sched()
+        today = now.astimezone(IST).date()
+        spot, as_of = None, None
+        if isinstance(ctx, dict) and ctx.get("available") and isinstance(chain, dict):
+            spot, as_of = ctx.get("spot"), _parse(ctx.get("as_of"))
+            prev = shared.session.previous_session(today, schedule=sched)
+            opening = self._mark(today.isoformat(), root, "open")
+            cfg_bu = {"buildup": {"atm_strikes_each_side": int(self.cfg["positioning"]["buildup_strikes_each_side"])}}
+            pos = P.positioning(chain, ctx.get("atm_strike"), self.cfg, pcr_bias=(ctx.get("pcr") or {}).get("bias"),
+                                buildup=mc.atm_buildup(chain, ctx.get("atm_strike"), cfg_bu),
+                                max_pain=(ctx.get("max_pain") or {}).get("strike"), opening_walls=opening,
+                                previous_walls=self._mark(prev.isoformat(), root, "last"), iv_history=ivs,
+                                atm_iv_open=(opening or {}).get("atm_iv"), source="recorded option chain (market-data, Kite)",
+                                as_of=ctx.get("as_of"))
+            if opening and pos["facts"].get("atm_iv_change_today") is not None:
+                pos["facts"]["atm_iv_change_basis"] = f"since the first read at {_parse(opening['at']).astimezone(IST):%H:%M}"
+            if ctx.get("read_point"):
+                pos["reason"] = f"{pos['reason']} (read at {ctx['read_point']})"
+            if mc.in_session(now, sched) and pos["status"] == P.OK:
+                self._store_marks(today.isoformat(), root, now, pos)
+        elif isinstance(ctx, dict) and ctx.get("reason") == "NOT_READ_YET":
+            first = mood_config.read_points(self.cfg, today, sched)
+            pos = P.missing("positioning", "this index's option chain is read at the fixed read times"
+                            + (f", the first at {first[0][0]}" if first else ""), source="market-data")
+        elif isinstance(ctx, dict) and ctx.get("reason") == "CHAIN_NOT_SERVED":
+            pos = P.missing("positioning", "no option chain is served for this index", source="market-data")
+        else:
+            pos = P.missing("positioning", "the option chain could not be read now", source="market-data")
+        if spot is None and isinstance(row, dict) and P.real(row.get("last")):
+            spot, as_of = float(row["last"]), as_of or _parse(row.get("timestamp"))
+        window_end = mood_config.anchor_at(self.cfg["cues"]["valid_until"], today, sched)
+        parts = [pos, breadth, self._volatility(indices, root, pos),
+                 P.cues(indices.get("gift_nifty"), self.cfg, today=today.isoformat(),
+                        in_window=bool(window_end and mc.in_session(now, sched) and now < window_end),
+                        macro_counts=self._macro_counts(news_items), as_of=now.isoformat()),
+                 self._news_part(news_items, root, index=True, day=today.isoformat())]
+        return self._finish(root, "index", parts, spot, as_of, now)
+
+    # ── stocks (F&O only, cached per symbol) ────────────────────────────────────────────────────────────────────────
+    async def stock_moods(self, symbols: list[str]) -> list[dict]:
+        now = clk.now()
+        indices, items = await asyncio.gather(self._indices(), self._news())
+        breadth = await self._breadth(None, None, now)
+        quotes = {q["symbol"]: q for q in await self.inputs.quotes(symbols)}
+        return await asyncio.to_thread(self._compose_stocks, symbols, now, indices, items, breadth, quotes)
+
+    def _compose_stocks(self, symbols, now, indices, items, breadth, quotes) -> list[dict]:
+        today = now.astimezone(IST).date().isoformat()
+        backdrop = {**breadth, "reason": "market backdrop: " + breadth["reason"]}
+        vol = self._volatility(indices, None, None)
+        vol = {**vol, "reason": "market backdrop: " + vol["reason"]}
+        out = []
+        for sym in symbols:
+            q = quotes.get(sym)
+            # option positioning and the overnight cue never apply to a stock: they are not counted in its parts
+            parts = [backdrop, vol, self._news_part(items, sym, index=False, day=today),
+                     P.price(q, self.cfg, as_of=now.isoformat())]
+            mood = self._finish(sym, "stock", parts, (q or {}).get("last_price"), self._quote_time(q, now), now)
+            mood["not_applicable"] = [P.missing("positioning", STOCK_POSITIONING_GAP),
+                                      P.missing("cues", "the overnight cue is read for the indices")]
+            out.append(mood)
+        return out
+
+    def _quote_time(self, q: dict | None, now: datetime) -> datetime | None:
+        """A quote's own time: its stamp when it carries one; else now in session and, off-market, the close that began
+        the quiet spell (shared.session.quiet_since: a Saturday read is "as of the close, Fri"); None without a quote."""
+        from ideas import market_context as mc
+        if not q:
+            return None
+        stamp = _parse(q.get("timestamp") or q.get("last_trade_time"))
+        if stamp:
+            return stamp
+        return now if mc.in_session(now, self._sched()) else shared.session.quiet_since(now, self._sched())
+
+    async def stocks(self, symbols: list[str]) -> list[dict]:
+        fno = set(await asyncio.to_thread(self.inputs.fno_names))
+        clean = [s for s in dict.fromkeys(s.strip().upper() for s in symbols)
+                 if _SYMBOL.match(s) and not is_index(s) and s in fno][: int(self.cfg["serve"]["max_stocks"])]
+        ttl, at = self._ttl(), clk.monotonic()
+        missing = [s for s in clean if not (s in self._stocks and at - self._stocks[s][0] < ttl)]
+        if missing:
+            for m in await self.stock_moods(missing):
+                self._stocks[m["symbol"]] = (clk.monotonic(), m)
+            for old in sorted(self._stocks, key=lambda k: self._stocks[k][0])[: max(0, len(self._stocks) - STOCK_CACHE_MAX)]:
+                del self._stocks[old]
+        return [self._stocks[s][1] for s in clean if s in self._stocks]
+
+    async def mood(self, symbol: str) -> dict:
+        sym = symbol.strip().upper()
+        if not _SYMBOL.match(sym):
+            return {"symbol": sym, "label": comp.NO_DATA, "reason": "not a symbol", "information_only": True}
+        if is_index(sym):
+            return await self.index_mood(sym)
+        found = await self.stocks([sym])
+        return found[0] if found else {"symbol": sym, "label": comp.NO_DATA, "information_only": True,
+                                       "reason": "not an F&O stock or index"}
+
+    async def all_indices(self) -> list[dict]:
+        out = []
+        for root in index_roots():   # one after another: never a burst on market-data
+            out.append(await self.index_mood(root))
+        return out
+
+    async def insights(self) -> dict:
+        """The News › Insights page model: every index's mood with its parts and record, the day's news flow by class,
+        the moods of the watch names (holdings and today's ideas, read server-side from ai's watch list) and their
+        extracted facts."""
+        n = self.cfg["news"]
+        items = await self._news()
+        flow = None
+        if items is not None:
+            counts = P.news_counts(items)
+            cats: dict[str, int] = {}
+            for item in items:
+                c = P.story_marks(item).get("category") or "UNKNOWN"
+                cats[c] = cats.get(c, 0) + 1
+            flow = {**counts, "by_category": dict(sorted(cats.items())), "window_hours": int(n["window_hours"])}
+        names = await self.inputs.watch_names()
+        stocks = await self.stocks(names or [])
+        since = (clk.now() - timedelta(days=int(n.get("extract_days", 7)))).date().isoformat()
+        facts = []
+        for s in stocks[: int(n.get("extract_names", 10))]:
+            got = await self.inputs.extractions(s["symbol"], since)
+            facts.append({"symbol": s["symbol"], "status": "UNAVAILABLE" if got is None else "OK",
+                          "items": [fact_row(x) for x in (got or [])]})
+        return {"indices": await self.all_indices(), "news_flow": flow, "stocks": stocks, "extracted": facts,
+                "watch_names": "UNAVAILABLE" if names is None else "OK",
+                "status": mood_config.STATUS, "status_reason": mood_config.STATUS_REASON, "information_only": True}
+
+
+def fact_row(x: dict) -> dict:
+    """One extracted record, plainly: what it is, its value or 'unknown' where the document did not say, and its link."""
+    record = x.get("record") if isinstance(x.get("record"), dict) else {}
+    kind = str(record.get("kind") or x.get("kind") or "document")
+    body = record.get(kind.lower()) if isinstance(record.get(kind.lower()), dict) else {}
+    shown = {k: ("unknown" if v is None else v) for k, v in body.items() if not str(k).startswith("_")}
+    return {"kind": kind, "state": x.get("state"), "by": "AI" if x.get("label") == "AI" else "rules",
+            "title": x.get("title") or "", "url": x.get("url"), "at": x.get("published_at"), "facts": shown}
+
+
+_SHARED: MoodService | None = None
+
+
+def shared_service(market=None, idea_store=None) -> MoodService:
+    """The process's one mood service; raises mood_config.MoodConfigError when mood.yaml is unreadable (the routes
+    answer 'the mood is off', the recorder logs one line; the ideas service is untouched)."""
+    global _SHARED
+    if _SHARED is None:
+        _SHARED = MoodService(Inputs(market, idea_store))
+    return _SHARED
+
+
+def build_router(idea_store=None, market=None, service: MoodService | None = None) -> APIRouter:
+    api = APIRouter()
+
+    def svc() -> MoodService | None:
+        try:
+            return service or shared_service(market, idea_store)
+        except mood_config.MoodConfigError:
+            return None
+
+    @api.get("/api/ideas/mood")
+    async def mood(symbol: str = Query("NIFTY", max_length=30)):
+        s = svc()
+        return await s.mood(symbol) if s else {**CONFIG_OFF, "symbol": symbol}
+
+    @api.get("/api/ideas/mood/indices")
+    async def indices():
+        s = svc()
+        return {"items": await s.all_indices(), "information_only": True} if s else {**CONFIG_OFF, "items": []}
+
+    @api.get("/api/ideas/mood/stocks")
+    async def stocks(symbols: str = Query("", max_length=1200)):
+        s = svc()
+        if not s:
+            return {**CONFIG_OFF, "items": []}
+        return {"items": await s.stocks([x for x in symbols.split(",") if x.strip()]), "information_only": True}
+
+    @api.get("/api/ideas/mood/insights")
+    async def insights():
+        s = svc()
+        return await s.insights() if s else {**CONFIG_OFF, "indices": [], "stocks": [], "extracted": []}
+
+    return api

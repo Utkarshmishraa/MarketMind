@@ -64,7 +64,7 @@ Extractor = Callable[[dict], dict]
 
 def ai_extractor(timeout: float, transport: httpx.BaseTransport | None = None) -> Extractor:
     """POST one document's text to ai. Raises on AI off / HTTP errors; the caller isolates it."""
-    from shared.contracts.aiad_client import client_token
+    from shared.contracts.ai_client import client_token
     base = os.getenv("AIAD_URL", "http://127.0.0.1:8766").strip().rstrip("/")
     token = client_token("SCHEDULER_AIAD_TOKEN_FILE")
 
@@ -238,8 +238,10 @@ def refresh(cfg: dict, store: Store, *, now: datetime | None = None, transport: 
                                  store.find_document(url=item.url), got.text, now)
             # documents whose extraction waited for the AI (it was off): read again politely, within the same budget
             if extract is not None:
+                # a stored-news document (fundamentals.news_stream, T-3747) is retried by that job from the news store,
+                # never fetched from its publisher here
                 for doc in [d for d in store.documents("PENDING") if d["company_id"] == company_id
-                            and d["extraction_note"] and d["doc_id"] not in this_run]:
+                            and d["extraction_note"] and d["doc_id"] not in this_run and d.get("source_id") != "news_stream"]:
                     if fetched >= per_company:
                         break
                     fetched += 1

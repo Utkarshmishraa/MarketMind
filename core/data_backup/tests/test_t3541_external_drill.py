@@ -59,6 +59,51 @@ def test_a_damaged_file_on_the_drive_fails_the_drill_and_keeps_the_scratch(root,
     assert len(kept) == 1                                     # only the newest failed scratch stays
 
 
+def volume_backup_copy(src, drive, name="PC-volume-backup-2026-11-16"):
+    """An after-close copy as Copy-BackupToDrive.ps1 leaves it: one finished snapshot per volume, COPIED_FROM last."""
+    for volume in ("ideas-state", "jobs-state"):
+        sn.snapshot(src, drive / name / volume, compress=True)
+    (drive / name / "COPIED_FROM").write_text("D:\\local-data\\volume-backup\\2026-11-16", encoding="utf-8")
+    return drive / name
+
+
+def test_every_backup_kind_on_the_drive_is_drilled_and_named_in_the_receipt(root, tmp_path):  # noqa: F811
+    # 16 Nov 2026 (committee: a restore from the drive was never proven): old code drilled only the newest copy of any
+    # kind, so the volume backup a real recovery uses went unproven whenever a snapshot was copied after it
+    drive, snap = drive_with_copy(root, tmp_path)
+    vols = volume_backup_copy(root, drive)
+    r = sn.external_drill(drive, NOW, held=OFF)
+    assert r["ok"] is True, r["problems"]
+    assert [(c["kind"], c["copy"], c["ok"]) for c in r["copies"]] == [("snapshot", snap.name, True), ("volume-backup", vols.name, True)]
+    assert r["files"] == 6 and r["databases"] == 3 and r["manifests"] == 3
+    assert not Path(r["scratch"]).exists()
+
+
+def test_a_damaged_volume_backup_fails_the_drill_although_the_snapshot_passed(root, tmp_path):  # noqa: F811
+    drive, _snap = drive_with_copy(root, tmp_path)
+    vols = volume_backup_copy(root, drive)
+    stored = next(p for p in (vols / "jobs-state" / "data").rglob("*") if p.is_file())
+    stored.write_bytes(stored.read_bytes() + b"x")
+    r = sn.external_drill(drive, NOW, held=OFF)
+    assert r["ok"] is False and [c["ok"] for c in r["copies"]] == [True, False]
+    assert all(p.startswith(vols.name) for p in r["problems"]) and r["scratch_kept"] is True
+
+
+def test_drill_mark_ok_writes_the_marker_only_after_a_pass(root, tmp_path, capsys):  # noqa: F811
+    # 16 Nov 2026: the snapshot was written but its drill never ran; Nightly-Snapshot.ps1 runs it again with --mark-ok
+    snap = tmp_path / "snapshots" / "20261116-043003"
+    sn.snapshot(root, snap, compress=True)
+    scratch = tmp_path / "restore" / "restore-drill-20261116-043003"
+    assert sn.main(["drill", "--backup", str(snap), "--scratch", str(scratch), "--mark-ok"]) == 0
+    assert json.loads((snap / "DRILL_OK").read_text(encoding="utf-8"))["ok"] is True and not scratch.exists()
+    (snap / "DRILL_OK").unlink()
+    stored = next(p for p in (snap / "data").rglob("*") if p.is_file())
+    stored.write_bytes(stored.read_bytes() + b"x")
+    assert sn.main(["drill", "--backup", str(snap), "--scratch", str(scratch), "--mark-ok"]) == 1
+    assert not (snap / "DRILL_OK").exists() and scratch.exists()   # a failed drill keeps its restored copy, no marker
+    capsys.readouterr()
+
+
 def test_the_expected_files_an_unfinished_copy_fails(root, tmp_path):  # noqa: F811
     drive, copy = drive_with_copy(root, tmp_path)
     (copy / "COMPLETE").unlink()

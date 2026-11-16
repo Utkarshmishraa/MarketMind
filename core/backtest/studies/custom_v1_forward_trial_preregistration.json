@@ -1,0 +1,36 @@
+{
+  "id": "CUSTOM v1 forward paper trial (owner 16 Nov 2026 night: build one from our data, call it CUSTOM, keep tuning it)",
+  "written": "2026-11-17 ~02:00 IST, after the development-session study and BEFORE any forward session of this trial (the first forward session is 17 Nov 2026, the next NSE trading session)",
+  "family": "CUSTOM",
+  "maturity": "EXPERIMENTAL",
+  "mode": "PAPER",
+  "alerts": false,
+  "label": "PAPER ONLY / SIMULATED: a forward record in the paper-trial ledger (backtest.tools.forward_paper_trial, trial CUSTOM-V1). It never raises an alert, never makes a card Ready, never approves, sizes or places anything. Promotion needs the owner's proof rule on forward sessions and the owner's approval",
+  "evidence_so_far": {
+    "report": "local-data/reviews/2026-11-17-custom-strategy.md",
+    "study": "core/backtest/tools/custom_family.py on the rules test program runner, development sessions 2018-01-01..2024-04-25 only (no holdout read, nothing added to holdout_spent.jsonl)",
+    "method": "purged expanding walk-forward (backtest.splits.walk_forward; test blocks of 250 sessions from 2020-01-01, 2 sessions purged); inside each TRAINING window the cell picks, among 20 variants, the one with the highest session-clustered t of the base net per lot (>= 30 trades, positive mean), applied unchanged to the next test block",
+    "cell_NIFTY_PE_walk_forward_out_of_sample": "332 trades 2020-2024: +558 / lot base, +537 stress, t 2.87, halves +1,039 / +78, 4 of 5 years positive, mirror (same instant, opposite side) +400 a trade p 0.08: SMALL EDGE (below the 95-cell Bonferroni bar t 3.28)",
+    "frozen_variant_on_all_development_sessions": "555 trades 2018-2024: +440 / lot base, +409 stress, t 4.07, 7 of 7 years: selected on these sessions, so this figure is in-sample",
+    "costs": "MODELLED premium (Black-Scholes on the engine's VIX path), measured half-spread NIFTY 0.13 % median; no real option price before Oct 2026"
+  },
+  "cells": {
+    "NIFTY|PE": {
+      "rule": "CUSTOM_IDX|k=1.0|s=FO.open+60m|t=em",
+      "iv": "any",
+      "in_words": "NIFTY 50 index, put side. Norm = the mean |5-minute close - session open| at the same 5-minute slot over the previous 14 sessions (each slot needs 10). From the close one hour after the F&O open to the close one hour before the F&O close (shared.session anchors FO.open + 60m .. FO.close - 60m): the FIRST close where (close - open) <= -1.0 x norm on that close AND the previous close, the close in the bottom 30 % of the session's range so far, and NIFTY's own 15-minute EMA 9 below EMA 20. Buy the ATM put of the nearest expiry with >= 3 NSE sessions left. Premium stop = the index at open - 1.0 x norm mapped to the premium, at least 17.5 % and at most 40 % below the entry. Target = the premium at the index one expected move lower (spot x IV x sqrt(hold to the close)); else held to the close. One trade a session at most."
+    }
+  },
+  "free_parameters": {
+    "per_cell": "the variant choice among 20 = 16 grid (k 1.0/2.0, start open+30m/open+60m, target expected move/close, IV filter none/<= 1.25 x EWMA forecast) + the 2 published trend-day rules (LIT_NOISE_AREA, LIT_ORB60) x the IV filter",
+    "fixed": "14-session norm, two closes, close location 30 %, own EMA 9/20, 17.5 % floor, 40 % cap, ATM, first trigger only",
+    "trades_per_parameter": "555 development trades / 4 binary choices = about 139"
+  },
+  "forward": {
+    "start": "2026-11-17",
+    "window": "every NSE session from 17 Nov 2026, recorded nightly by the forward_paper_trial job (after the session's bars are final)",
+    "judged_by": "the owner's proof rule: >= 30 forward paper trades with mean net per lot after costs > 0 (base and stress), and the owner's verification; until then 'Being tested on paper'",
+    "caveat": "the runner's exit is the 15:30 close (rules_test_program FO_CLOSE) while the 2026 schedule era closes F&O at 15:40: the forward exit is 10 minutes early until the runner reads shared.session (its guard failure on develop)"
+  },
+  "never": "no rule above changes while the trial runs; a change is a tuning-log round (core/backtest/studies/custom_tuning_log.jsonl) and a new pre-registration with a new start; the frozen lane holdout (16-27 Nov 2026) is never read for tuning"
+}

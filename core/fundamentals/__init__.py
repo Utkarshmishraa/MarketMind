@@ -1,5 +1,5 @@
 """Company research (jobs service, domain company_fundamentals): identity, versioned financial statements, corporate
-order books and their reconciliation, deterministic metric and valuation calculators, and the filing intake.
+order books and their reconciliation, deterministic metric calculators, and the filing intake.
 
 Store: ``fundamentals.sqlite3`` (``fundamentals.store``), opened only through the shared pooled connection (WAL +
 busy_timeout). Facts and short evidence quotes only: no document body is kept on disk. Decision support only: nothing

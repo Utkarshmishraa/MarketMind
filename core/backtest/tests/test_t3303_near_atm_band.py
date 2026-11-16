@@ -19,9 +19,9 @@ from backtest.tools import fetch_watch_band as band_tool
 from jobs.jobs import load_settings
 
 try:
-    from .test_t3291_capture import MIA, SESSION, _band_fixture, _listing
+    from .test_t3291_capture import CORE, SESSION, _band_fixture, _listing
 except ImportError:                                                     # pragma: no cover
-    from test_t3291_capture import MIA, SESSION, _band_fixture, _listing
+    from test_t3291_capture import CORE, SESSION, _band_fixture, _listing
 
 
 def _stock_day(data: Path, day: date, name: str, price: float, volume: int) -> None:
@@ -80,13 +80,13 @@ def test_the_request_cap_keeps_the_most_liquid_first_and_names_the_rest(tmp_path
 
 
 def test_near_atm_band_runs_after_watch_band_before_the_archive_and_holds_the_heavy_work_lock():
-    jobs = {j.name: j for j in load_settings(MIA / "config" / "batches.yaml").jobs}
+    jobs = {j.name: j for j in load_settings(CORE / "config" / "batches.yaml").jobs}
     names = list(jobs)
     assert names.index("watch_band") < names.index("near_atm_band") < names.index("kite_archive")
     job = jobs["near_atm_band"]
     assert job.module == "backtest.tools.fetch_watch_band" and job.kite_heavy and job.require_output
     assert job.args[job.args.index("--scope") + 1] == "fno" and int(job.args[job.args.index("--max-requests") + 1]) > 0
     assert names.index("raw_retention") < names.index("kite_archive")
-    registry = yaml.safe_load((MIA / "config" / "settings_registry.yaml").read_text(encoding="utf-8"))
+    registry = yaml.safe_load((CORE / "config" / "settings_registry.yaml").read_text(encoding="utf-8"))
     declared = [j["name"] for j in next(e for e in registry["settings"] if e.get("id") == "ops.batch_jobs")["default"]]
     assert "near_atm_band" in declared and "raw_retention" in declared

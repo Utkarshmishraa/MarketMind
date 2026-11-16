@@ -141,13 +141,6 @@ def candle_sync_all() -> dict:
     return {"synced": results, "count": len(results)}
 
 
-@router.post("/zerodha/candles/sync/{symbol}")
-def candle_sync_symbol(symbol: str) -> dict:
-    from src.services.candle_sync import sync_symbol
-
-    return sync_symbol(symbol.upper())
-
-
 @router.get("/zerodha/candles/history")
 async def candle_history(
     symbol: str = Query(default="NIFTY", max_length=40, pattern=r"^[A-Za-z0-9&\-_. ]+$"),
@@ -248,21 +241,6 @@ async def chart_view_mine(
                              underlying=underlying, underlying_exchange=underlying_exchange, oi=oi)
 
 
-@router.get("/zerodha/candles/report")
-def candle_storage_report() -> dict:
-    from src.services.candle_sync import storage_report
-
-    return storage_report()
-
-
-@router.get("/zerodha/candles/integrity")
-def candle_integrity_report(sample: int = Query(default=20, ge=1, le=200)) -> dict:
-    """Return quality scores and gap analysis for a sample of cached candle files."""
-    from src.services.candle_sync import integrity_report
-
-    return integrity_report(sample_limit=sample)
-
-
 @router.get("/zerodha/holdings/mutual-funds")
 def zerodha_mutual_funds(account: str | None = Query(default=None, max_length=16)) -> dict:
     """T-3584: Kite's mutual fund units and SIPs per account (GET /mf/holdings + /mf/sips, read only), each account on
@@ -278,9 +256,4 @@ def zerodha_mutual_funds(account: str | None = Query(default=None, max_length=16
 @router.post("/zerodha/holdings/sync")
 def holdings_sync(account_id: str | None = Query(default=None)) -> dict:
     return _facade().sync_holdings(account_id)
-
-
-@router.get("/zerodha/holdings/sync-status")
-def holdings_sync_status_view() -> dict:
-    return _facade().holdings_sync_status()
 

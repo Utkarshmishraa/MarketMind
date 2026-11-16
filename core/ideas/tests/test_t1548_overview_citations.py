@@ -9,8 +9,8 @@ from pathlib import Path
 from ideas import settings_overview as so
 
 IST = timezone(timedelta(hours=5, minutes=30))
-MIA = Path(__file__).resolve().parents[1].parent
-ROOT = MIA.parent
+CORE = Path(__file__).resolve().parents[1].parent
+ROOT = CORE.parent
 
 
 def _overview() -> dict:

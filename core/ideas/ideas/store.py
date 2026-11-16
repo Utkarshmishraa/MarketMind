@@ -37,7 +37,7 @@ DAILY_BAR_COLUMNS = ("session", "open", "high", "low", "close", "volume")
 # had not arrived. Such events stay in the database (append-only evidence) with this void_reason; read models skip them.
 PREMATURE_EXPIRY = "premature expiry (RC5)"
 LINK_STATES = ("WAITING_ENTRY", "ENTERED", "SKIPPED", "LAPSED", "CLOSED")
-# T-1338: AUTO_ALERT = linked automatically, never approved: the user's buy on the exact contract of an idea MIA alerted
+# T-1338: AUTO_ALERT = linked automatically, never approved: the user's buy on the exact contract of an idea core alerted
 # today, after the alert (monitor.alert_matches). Such a link has no approval time (approved_at NULL).
 AUTO_ALERT = "AUTO_ALERT"
 _LINKS_TABLE = """
@@ -454,7 +454,7 @@ class IdeaStore:
             columns = {row["name"] for row in conn.execute("PRAGMA table_info(idea_events)")}
             if "void_reason" not in columns:
                 conn.execute("ALTER TABLE idea_events ADD COLUMN void_reason TEXT")
-            for name in ("bar_time", "detected_at"):   # T-252: when the market did it / when MIA saw it
+            for name in ("bar_time", "detected_at"):   # T-252: when the market did it / when core saw it
                 if name not in columns:
                     conn.execute(f"ALTER TABLE idea_events ADD COLUMN {name} TEXT")
             for name in PROVENANCE_COLUMNS:   # T-365: which code / config / data produced it; quarantine flag
@@ -548,7 +548,7 @@ class IdeaStore:
         """T-365 migration (one-time, idempotent; nothing is deleted): mark live-store events that were not observed
         on their own session day as ``REPLAYED_INTO_LIVE`` (K-003: a live pass re-simulated past sessions).
 
-        An event is replayed when the day MIA saw it (``detected_at``, else the inbox ``received_at`` of its alert) is
+        An event is replayed when the day core saw it (``detected_at``, else the inbox ``received_at`` of its alert) is
         later than the IST day of its bar (``bar_time``, else ``at``); every IDEAS inbox row whose ``event_at`` day is
         before its ``received_at`` day is replayed too. An idea is quarantined when its first event is replayed, or
         when none of its events has any detection time and the idea was written (``updated_at``) after its session.
@@ -853,7 +853,7 @@ class IdeaStore:
         return watchlist.on_list_fact(row["body"] if row else None, idea.symbol, underlying)
 
     def _entry_stamp(self, idea: Idea, event, gate_config) -> dict:
-        """Regime and the risk-gate verdict as known when MIA detected the entry (never recomputed later)."""
+        """Regime and the risk-gate verdict as known when core detected the entry (never recomputed later)."""
         stamp: dict = {}
         try:
             regime = self.regime_source() if self.regime_source else None
@@ -885,7 +885,7 @@ class IdeaStore:
 
         ``verdicts`` ({event_id: verdict}, T-225 / T-3591): the backtest verdicts of the new entry events, read here
         from the nightly verdict file when absent. A label only (D-013): stored and shown, routing unchanged.
-        ``detected_at``: the wall clock at which MIA saw these events (default now); every new event stores it next
+        ``detected_at``: the wall clock at which core saw these events (default now); every new event stores it next
         to its bar time. A stored idea only grows by appended events (``history_check``); ``self.last_save`` reports
         what the call did (new event latencies, frozen / conflicting ideas).
         ``live_session`` (T-365, K-003; passed by the live ideas pass): the session a live pass observes. An idea opened
@@ -895,7 +895,7 @@ class IdeaStore:
         ``own_levels`` (T-1491): the ids in ``ideas`` advanced on their own stored levels (ideas/own_levels.py): the
         only way a named idea (idea_own_levels) still grows. Their new events carry the rule version it opened under."""
         created: list[dict] = []
-        triggered: list[tuple[dict, object]] = []  # live ideas whose entry triggered now, for AIAD analysis
+        triggered: list[tuple[dict, object]] = []  # live ideas whose entry triggered now, for ai analysis
         test = self.mode == "REPLAY"
         detected = detected_at or clk.now()
         now = detected.isoformat()
@@ -1271,9 +1271,9 @@ class IdeaStore:
                         title=f"{prefix}{event.type.replace('_', ' ')} · {subject}{note}", message=message,
                         payload=payload, symbol=idea.symbol, event_at=event.at.isoformat(), **extra))
         if triggered:
-            from ideas import aiad_validation  # advisory only; never affects the idea or its alert
+            from ideas import ai_validation  # advisory only; never affects the idea or its alert
             for payload, event in triggered:
-                aiad_validation.submit_idea(self, payload, event)
+                ai_validation.submit_idea(self, payload, event)
         return created
 
     def record_lane_idea(self, conn: sqlite3.Connection, idea: Idea, detected: datetime) -> bool:
@@ -1856,7 +1856,7 @@ class IdeaStore:
         log_monitoring(idea_id, contract["tradingsymbol"], None, "ENTERED", "adopted after entry")
 
     def alerted_entry_cards(self, start_utc: str, end_utc: str, tradingsymbols: set[str]) -> list[dict]:
-        """T-1338: the inbox entry cards MIA put up between ``start_utc`` and ``end_utc`` (received_at, UTC ISO) on these
+        """T-1338: the inbox entry cards core put up between ``start_utc`` and ``end_utc`` (received_at, UTC ISO) on these
         exact option contracts, oldest first. Rejected cards and replay rows quarantined into live are left out (the
         user said no / it was never a live alert). T-3110: so is a paper trial's labelled alert: a buy never links to a
         trial, so its ledger row stays as measured. Read-only."""
@@ -1933,10 +1933,10 @@ class IdeaStore:
         return [self._link(r) for r in rows]
 
     def transition_link(self, link_id: str, to: str, *, only_from: tuple[str, ...], reason: str, at: str,
-                        basis: str | None = None, position_id: str | None = None, clear_position: bool = False,
+                        basis: str | None = None, position_id: str | None = None,
                         by: str = "system", close_kind: str | None = None) -> dict:
         """One audited state change. Raises KeyError (unknown link) or ValueError (wrong state, or the position is
-        already linked elsewhere). The history keeps every transition, including the position an unlink removed."""
+        already linked elsewhere). The history keeps every transition, including a position an earlier unlink removed."""
         if to not in LINK_STATES:
             raise ValueError(f"Unknown link state {to}")
         with self.connect() as conn:
@@ -1953,8 +1953,8 @@ class IdeaStore:
             history = json.loads(row["history_json"] or "[]")
             history.append({"at": at, "from": row["state"], "to": to, "basis": basis, "note": reason[:300], "by": by,
                             "position_id": position_id if position_id is not None else row["position_id"]})
-            keep = None if clear_position else (position_id if position_id is not None else row["position_id"])
-            # T-412 (a): the SELECT above is not in a write transaction, so another writer (the user's skip / unlink on
+            keep = position_id if position_id is not None else row["position_id"]
+            # T-412 (a): the SELECT above is not in a write transaction, so another writer (the user's skip on
             # the event loop, auto-link or the lapse sweep in a worker thread, another process) can change this row in
             # between. The UPDATE applies only if the row is still exactly what was read (same state and history), and
             # the position is still unlinked elsewhere; otherwise nothing is written and the caller gets ValueError,
@@ -1964,8 +1964,8 @@ class IdeaStore:
                 " entered_at=?, closed_at=?, updated_at=?, history_json=?, close_kind=? WHERE link_id=? AND state=?"
                 " AND history_json IS ? AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM idea_position_links o"
                 " WHERE o.position_id=? AND o.link_id<>?))",
-                (to, reason[:300], None if clear_position else (basis or row["link_basis"]), keep,
-                 at if to == "ENTERED" else (None if clear_position else row["entered_at"]),
+                (to, reason[:300], basis or row["link_basis"], keep,
+                 at if to == "ENTERED" else row["entered_at"],
                  at if to in ("CLOSED", "SKIPPED", "LAPSED") else (None if to == "ENTERED" else row["closed_at"]),
                  at, _json(history),
                  # T-1038: set when the link closes; a re-entry clears it
@@ -1993,36 +1993,6 @@ class IdeaStore:
         row = conn.execute("SELECT * FROM idea_position_links WHERE link_id=?", (link_id,)).fetchone()
         alert_service.report_entry_detected_in(conn, dict(row), bus=self.change_bus)
 
-    def set_link_attribution(self, link_id: str, state: str, *, expected_position_id: str,
-                             at: str, note: str = "") -> dict:
-        """Explicit user classification; contract matching never calls this method.
-
-        Reuse the existing append-only link audit history. No schema migration or
-        change to the original idea/event evidence is needed.
-        """
-        if state not in {"UNCONFIRMED", "CONFIRMED_IDEA", "INDEPENDENT"}:
-            raise ValueError("Unknown attribution state")
-        note = note.strip()[:300]
-        with self.connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")
-            row = conn.execute("SELECT * FROM idea_position_links WHERE link_id=?", (link_id,)).fetchone()
-            if row is None:
-                raise KeyError(link_id)
-            if (not row["position_id"] or row["position_id"] != expected_position_id
-                    or row["state"] not in {"ENTERED", "CLOSED"}):
-                raise ValueError("The linked position changed or is not entered")
-            current = self._link(row)
-            attribution = current["attribution"]
-            if attribution.get("source") == "USER" and attribution["state"] == state and attribution.get("note") == note:
-                return current
-            history = current["history"]
-            history.append({"type": "IDEA_ATTRIBUTION", "state": state, "at": at,
-                            "position_id": expected_position_id, "note": note, "by": "person"})
-            conn.execute("UPDATE idea_position_links SET history_json=?, updated_at=? WHERE link_id=?",
-                         (_json(history), at, link_id))
-            self._note(conn, "idea_state_changed", [row["idea_id"]], attribution=state)
-            return self._link(conn.execute("SELECT * FROM idea_position_links WHERE link_id=?", (link_id,)).fetchone())
-
     @staticmethod
     def _link(row: sqlite3.Row) -> dict:
         item = dict(row)
@@ -2035,7 +2005,8 @@ class IdeaStore:
             if event.get("type") == "IDEA_ATTRIBUTION" and event.get("position_id") == item.get("position_id"):
                 attribution = {"state": event["state"], "source": "USER", "at": event["at"], "note": event.get("note")}
         item["attribution"] = attribution
-        # positions a person unlinked from this idea are never auto-linked to it again
+        # positions a person unlinked from this idea (stored history: the unlink route was retired 17 Nov 2026)
+        # are never auto-linked to it again
         item["unlinked_positions"] = sorted({h["position_id"] for h in item["history"]
                                              if h.get("from") == "ENTERED" and h.get("to") == "WAITING_ENTRY"
                                              and h.get("position_id")})

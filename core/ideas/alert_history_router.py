@@ -8,7 +8,6 @@ import logging
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from ideas.alert_history import HistoryError, parse_day
@@ -21,11 +20,6 @@ _log = logging.getLogger(__name__)
 class Mark(BaseModel):
     event_id: str = Field(max_length=200)
     state: str = Field(max_length=16)
-
-
-class MarksBody(BaseModel):
-    items: list[Mark] = Field(default_factory=list, max_length=2000)
-    source: str = Field(default="", max_length=40)
 
 
 class CapBody(BaseModel):
@@ -59,18 +53,6 @@ def build_router(history) -> APIRouter:
         steps.lap("encode")
         response.headers[SERVER_TIMING] = steps.header()
         return response
-
-    @router.get("/api/ideas/alerts/history.csv")
-    async def export(date: str | None = None):
-        day = day_of(date)
-        text = await run(history.csv, day)
-        return Response(text, media_type="text/csv; charset=utf-8",
-                        headers={"Content-Disposition": f'attachment; filename="alert-history-{day}.csv"'})
-
-    @router.post("/api/ideas/alerts/history/marks")
-    async def marks(body: MarksBody):
-        items = [m.model_dump() for m in body.items]
-        return {"ok": True, "new": await run(history.mark, items, body.source or "dashboard")}
 
     @router.get("/api/ideas/ui-prefs/alert-cap")
     async def cap():

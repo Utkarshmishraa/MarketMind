@@ -11,7 +11,7 @@ from shared.contracts import minute_universe
 from ideas import batch_health
 from backtest.tools import catalogue, fetch_minute_history
 
-MIA = Path(__file__).resolve().parents[2]
+CORE = Path(__file__).resolve().parents[2]
 
 
 def _catalogue(path: Path, names: list[str]) -> Path:
@@ -56,7 +56,7 @@ def test_t2262_missing_catalogue_counts_every_file(monkeypatch, tmp_path):
 
 
 def test_t2262_one_list_no_replay_lab_import_in_readiness():
-    tree = ast.parse((MIA / "ideas" / "batch_health.py").read_text(encoding="utf-8"))
+    tree = ast.parse((CORE / "ideas" / "batch_health.py").read_text(encoding="utf-8"))
     imported = {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module}
     assert not any(m == "backtest" or m.startswith("backtest.") for m in imported)
     assert not hasattr(fetch_minute_history, "minute_history_symbols")

@@ -24,7 +24,7 @@
 .scope [data-dir='flat'] { color: var(--dim); }
 .scope [data-dir='critical'], .scope [data-tone='critical'] { color: var(--crit); }
 .scope [data-unavailable] { color: var(--crit); }
-.btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--s2); color: var(--tx); border-radius: 6px; padding: 1px 10px; cursor: pointer; text-decoration: none; font-size: var(--f14); min-height: var(--ctl-h); }
+.btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--s2); color: var(--tx); border-radius: var(--r-control); padding: 1px 10px; cursor: pointer; text-decoration: none; font-size: var(--f14); min-height: var(--ctl-h); }
 .btn:hover { background: var(--s3); }
 .btn[aria-pressed='true'] { background: var(--learnBg); border-color: var(--learnL); color: var(--learn); }
 .primary { background: var(--pri); border-color: var(--priL); color: var(--onpri); justify-content: center; font-size: var(--f14); min-height: var(--ctl-h); flex-shrink: 0; margin-top: 8px; }
@@ -32,22 +32,22 @@
 .linkBtn[aria-pressed='true'] { font-weight: 700; color: var(--dec); }
 
 /* ── the market in one line: index tiles, India VIX, breadth ─────────────────────────────────────────────────── */
-.scope [data-tick='up'], .scope [data-tick='down'] { border-radius: 2px; animation: dash-tick-up .4s ease-out; }
+.scope [data-tick='up'], .scope [data-tick='down'] { border-radius: var(--r-label); animation: dash-tick-up .4s ease-out; }
 .scope [data-tick='down'] { animation-name: dash-tick-down; }
 @keyframes dash-tick-up { from { background-color: color-mix(in srgb, var(--up) 24%, transparent); } to { background-color: transparent; } }
 @keyframes dash-tick-down { from { background-color: color-mix(in srgb, var(--down) 24%, transparent); } to { background-color: transparent; } }
-.range { position: relative; display: block; height: 10px; min-width: 60px; border-radius: 5px; background: var(--s3); margin: 6px 0 2px; }
-.range b { position: absolute; top: -2px; width: 3px; height: 14px; background: var(--tx); transform: translateX(-50%); border-radius: 1px; }
+.range { position: relative; display: block; height: 10px; min-width: 60px; border-radius: var(--r-label); background: var(--s3); margin: 6px 0 2px; }
+.range b { position: absolute; top: -2px; width: 3px; height: 14px; background: var(--tx); transform: translateX(-50%); border-radius: var(--r-label); }
 .markPrev { position: absolute; top: -2px; width: 2px; height: 14px; background: var(--dim); transform: translateX(-50%); }
-.rangeToday { position: absolute; top: 0; height: 10px; border-radius: 5px; background: var(--line2); }   /* T-2507: today's low..high inside the bar that also spans yesterday */
-.markOpen { position: absolute; top: 0; width: 8px; height: 10px; border: 2px solid var(--dec); transform: translateX(-50%); border-radius: 2px; }
+.rangeToday { position: absolute; top: 0; height: 10px; border-radius: var(--r-label); background: var(--line2); }   /* T-2507: today's low..high inside the bar that also spans yesterday */
+.markOpen { position: absolute; top: 0; width: 8px; height: 10px; border: 2px solid var(--dec); transform: translateX(-50%); border-radius: var(--r-label); }
 /* T-1536: the range bar's key (its marks were unlabelled): low ... marks ... high, the marks drawn as in the bar */
 .rangeKey { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: var(--f12); line-height: 14px; color: var(--mu); }
 .rangeKeyMarks { display: inline-flex; align-items: center; gap: 4px; }
 .rangeKeyMarks i { display: inline-block; flex: none; margin-left: 4px; }
 .keyPrev { width: 2px; height: 10px; background: var(--dim); }
-.keyOpen { width: 7px; height: 8px; border: 2px solid var(--dec); border-radius: 2px; }
-.keyNow { width: 3px; height: 10px; background: var(--tx); border-radius: 1px; }
+.keyOpen { width: 7px; height: 8px; border: 2px solid var(--dec); border-radius: var(--r-label); }
+.keyNow { width: 3px; height: 10px; background: var(--tx); border-radius: var(--r-label); }
 /* T-1536: the day line's end dot (2 px surface ring) and its value beside the line, in text ink */
 .sparkBox, .idx span.sparkBox { display: flex; gap: 6px; align-items: stretch; }   /* beats span.spark's display: block */
 .sparkPlot { position: relative; flex: 1 1 auto; min-width: 0; }
@@ -60,7 +60,7 @@ span.sparkSvg { display: block; height: 100%; }
 .sparkEnd b { position: absolute; left: 2px; transform: translateY(-50%); font-weight: 600; color: var(--tx); white-space: nowrap; }
 /* T-1536: the heatmap colour key, one line, the tiles' own tints */
 .heatKey { display: flex; align-items: center; gap: 3px; margin: 0 0 4px; font-size: var(--f12); line-height: 14px; color: var(--mu); flex-shrink: 0; }
-.heatKey i { display: inline-block; width: 14px; height: 10px; border-radius: 2px; }
+.heatKey i { display: inline-block; width: 14px; height: 10px; border-radius: var(--r-label); }
 .heatKey small { margin-left: 6px; font-size: var(--f12); }
 /* T-1536: a 2 px surface gap between the breadth segments */
 
@@ -71,13 +71,13 @@ p.from { margin: 0 0 4px; flex-shrink: 0; }
 .h3 { display: flex; align-items: center; gap: var(--sp3); font-size: var(--f12); color: var(--dim); font-weight: 600; margin: var(--sp4) 0 var(--sp2); }
 .h3:first-child { margin-top: 0; }
 .notice { font-size: var(--f14); color: var(--act); margin: 0 0 6px; flex-shrink: 0; }
-.unavailable { color: var(--crit); border: 1px solid var(--critL); border-radius: 6px; padding: 6px 10px; font-size: 13.5px; margin: 0; }
+.unavailable { color: var(--crit); border: 1px solid var(--critL); border-radius: var(--r-control); padding: 6px 10px; font-size: var(--f14); margin: 0; }
 .scope [data-loading] { color: var(--dim); font-style: italic; }
-.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; flex-wrap: wrap; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--r-control); overflow: hidden; flex-wrap: wrap; }
 .seg button { background: var(--s2); color: var(--mu); border: 0; padding: 2px 9px; cursor: pointer; font-size: var(--f14); min-height: var(--ctl-h); }
 .seg button[aria-pressed='true'] { background: var(--s3); color: var(--tx); font-weight: 600; }
 .seg :focus-visible { outline-offset: -2px; }   /* T-1484: the segment box clips; the ring is drawn inside the button */
-.select { background: var(--s2); border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; font-size: var(--f14); color: var(--tx); min-height: var(--ctl-h); }
+.select { background: var(--s2); border: 1px solid var(--line); border-radius: var(--r-control); padding: 2px 6px; font-size: var(--f14); color: var(--tx); min-height: var(--ctl-h); }
 
 /* T-2507 H (owner 31 Oct: square tiles): every size is a variable HeatBody sets from layout.json dashboardHeat (heatVars).
    The map box is as tall as its content up to --heat-max-h and scrolls inside, never sideways; the sector blocks flow in
@@ -87,12 +87,12 @@ p.from { margin: 0 0 4px; flex-shrink: 0; }
 .heat[data-frozen] { filter: grayscale(.85); }
 .heatMap { columns: var(--heat-col-min); column-gap: calc(2 * var(--heat-gap)); column-fill: balance; }
 .heat[data-mode='move'] .heatMap { columns: auto; display: grid; grid-template-columns: repeat(auto-fill, var(--heat-tile)); gap: var(--heat-gap); }
-.sector { break-inside: avoid; display: grid; grid-template-columns: repeat(auto-fill, var(--heat-tile)); gap: var(--heat-gap); margin-bottom: calc(2 * var(--heat-gap)); padding: var(--heat-gap); border: 1px solid var(--line); border-radius: 5px; }
+.sector { break-inside: avoid; display: grid; grid-template-columns: repeat(auto-fill, var(--heat-tile)); gap: var(--heat-gap); margin-bottom: calc(2 * var(--heat-gap)); padding: var(--heat-gap); border: 1px solid var(--line); border-radius: var(--r-label); }
 .sector:not([data-sector]) { display: contents; }
 .sectorHead { grid-column: 1 / -1; display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 2px 4px; font-size: var(--f12); line-height: 1.2; color: var(--mu); min-width: 0; }
 .sectorHead > span { white-space: nowrap; }
 .sectorHead em { font-style: normal; font-family: var(--font-mono); }
-.tile { box-sizing: border-box; width: var(--heat-tile); height: auto; aspect-ratio: 1 / 1; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: var(--s2); cursor: pointer; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 4px; text-align: center; color: var(--tx); min-width: 0; overflow: hidden; }
+.tile { box-sizing: border-box; width: var(--heat-tile); height: auto; aspect-ratio: 1 / 1; padding: 0; border: 1px solid var(--line); border-radius: var(--r-label); background: var(--s2); cursor: pointer; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 4px; text-align: center; color: var(--tx); min-width: 0; overflow: hidden; }
 .tile[data-stale] { color: var(--mu); border-style: dashed; }
 /* owner 12 Nov 2026: a pick's name opens the heatmap on that stock (?heatmap=SYMBOL): its tile and its sector stand out */
 .tile[data-focus] { outline: 2px solid var(--text); outline-offset: 1px; }
@@ -110,23 +110,23 @@ p.from { margin: 0 0 4px; flex-shrink: 0; }
 .sectorBars li > .num { text-align: right; white-space: nowrap; }
 .sectorBars[data-stale] { opacity: .7; }
 .secName { white-space: nowrap; min-width: 0; font-size: var(--f14); }
-.divTrack { position: relative; height: 10px; background: var(--s2); border-radius: 3px; }
+.divTrack { position: relative; height: 10px; background: var(--s2); border-radius: var(--r-label); }
 .divTrack::after { content: ''; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--line2); }
-.divTrack i, .barTrack i { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
+.divTrack i, .barTrack i { position: absolute; top: 0; bottom: 0; border-radius: var(--r-label); }
 .divTrack i[data-dir='up'], .barTrack i[data-dir='up'] { background: var(--up); }
 .divTrack i[data-dir='down'], .barTrack i[data-dir='down'] { background: var(--down); }
 .movers { display: flex; flex-direction: column; gap: 6px; }
 .movers > div { display: flex; flex-direction: column; flex: 1 1 auto; }
 .movers[data-stale] { opacity: .7; }
 .barList { flex: 1; }
-.barList li { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; align-items: center; gap: 6px; font-size: 13.5px; border-top: 1px solid var(--line); min-width: 0; }
+.barList li { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; align-items: center; gap: 6px; font-size: var(--f14); border-top: 1px solid var(--line); min-width: 0; }
 .barList li:first-child { border-top: 0; }
 .barList li > button { overflow-wrap: break-word; font-weight: 600; }
 .barList li > .num { text-align: right; white-space: nowrap; }
-.barTrack { position: relative; height: 10px; background: var(--s2); border-radius: 3px; }
+.barTrack { position: relative; height: 10px; background: var(--s2); border-radius: var(--r-label); }
 .barTrack i { left: 0; }
 
-.sources { padding-left: 18px; font-size: 13.5px; }
+.sources { padding-left: 18px; font-size: var(--f14); }
 .sources a { color: var(--dec); }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .phoneTabs { display: none; }
@@ -154,7 +154,7 @@ p.from { margin: 0 0 4px; flex-shrink: 0; }
 
   /* T-2971: each section tab is as wide as its word (no equal-share stretch), the row wraps if it must */
   .phoneTabs { display: flex; flex-wrap: wrap; gap: 4px; }
-  .phoneTabs button { flex: none; white-space: nowrap; padding: 0 12px; border-radius: 6px; min-height: var(--ctl-h); background: var(--s2); border: 0; color: var(--mu); cursor: pointer; }
+  .phoneTabs button { flex: none; white-space: nowrap; padding: 0 12px; border-radius: var(--r-control); min-height: var(--ctl-h); background: var(--s2); border: 0; color: var(--mu); cursor: pointer; }
   .phoneTabs button[aria-pressed='true'] { background: var(--s3); color: var(--tx); font-weight: 600; }
   .scope [data-region='sec'] { display: none; }
   .linkBtn { pointer-events: none; text-decoration: none; }   /* T-2120: a heatmap tile opens its details on tap */
@@ -189,7 +189,6 @@ span.idxSpark { display: none; }
 .scope :global(.ui-card-head) { min-height: 30px; }
 /* T-1481: a footer line gives way (ellipsis, full text in its title) so the Glossary button beside it stays on a 390 px screen */
 .footText { overflow-wrap: break-word; flex: 1 1 auto; min-width: 0; }
-.heatCtl .select { width: 132px; min-height: 22px; height: 22px; padding: 0 4px; font-size: var(--f12); }
 .heatCtl .seg button { min-height: 22px; height: 22px; padding: 0 8px; font-size: var(--f12); }
 
 /* T-1394 port: the card bodies of the one-layout Dashboard (parts.jsx). Each body fits its half-height card; a long list
@@ -223,3 +222,7 @@ p.dim { line-height: 16px; }
 /* T-3637: Events: the nearest event leads, a few bullets, the rest behind more */
 .eventLead { margin: 0 0 4px; font-weight: 600; overflow-wrap: break-word; }
 .eventBullets { margin: 0 0 4px; padding-left: 16px; display: grid; gap: 2px; overflow-wrap: break-word; }
+/* owner 16 Nov 2026: the page's one index switcher: one row that scrolls sideways inside itself, nothing else moves */
+.indexBar { min-width: 0; max-width: 100%; }
+.indexBar :global(.ui-choices) { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+.indexBar :global(.ui-choices) > * { flex: none; }

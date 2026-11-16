@@ -58,15 +58,15 @@ def sources(refresh: bool = Query(default=False)) -> dict:
 
 @router.get("/ai/status")
 def ai_status() -> dict:
-    """MIA owns no AI runtime: report AIAD (capabilities, local models, GPU) and MIA's call counts."""
+    """core owns no AI runtime: report ai (capabilities, local models, GPU) and core's call counts."""
     from src.services import ai_gateway
 
     return {**ai_gateway.status(), "usage": ai_gateway.usage_snapshot(), "last": ai_gateway.last_telemetry()}
 
 
 def _ai_model_call(method: str, path: str, body: dict | None = None):
-    """T-1221: the board's Start AI button and model state, relayed to AIAD with the server's AIAD client token
-    (the browser never holds it). AIAD off or unreachable answers state 'unavailable', never an error page."""
+    """T-1221: the board's Start AI button and model state, relayed to ai with the server's ai client token
+    (the browser never holds it). ai off or unreachable answers state 'unavailable', never an error page."""
     from datetime import datetime, timezone
 
     import httpx
@@ -102,14 +102,14 @@ def ai_model():
 @router.get("/ai/model/rounds")
 def ai_model_rounds():
     """T-3650: the AI page's training rounds (each round's data, settings, scorecard per setup, hallucinations, trend),
-    read by AIAD from the host's round results folder; this server only relays them."""
+    read by ai from the host's round results folder; this server only relays them."""
     return _ai_model_call("GET", "/v1/model/rounds")
 
 
 def _session_today(now=None) -> dict:
-    """T-1271: MIA owns the market calendar (core/shared/session.py via market_state_service), so the Start AI relay
-    tells AIAD whether today is a session; only then does the session end bound AIAD's keep-alive (T-2206: the idle
-    keep-alive, never beyond that end). trading_day None = the calendar does not cover today (AIAD fails closed)."""
+    """T-1271: core owns the market calendar (core/shared/session.py via market_state_service), so the Start AI relay
+    tells ai whether today is a session; only then does the session end bound ai's keep-alive (T-2206: the idle
+    keep-alive, never beyond that end). trading_day None = the calendar does not cover today (ai fails closed)."""
     from datetime import datetime, timezone
     from shared.session import IST   # T-2838: the one IST constant
 
@@ -118,7 +118,7 @@ def _session_today(now=None) -> dict:
     day = (now or datetime.now(timezone.utc)).astimezone(IST).date()
     try:
         trading = market_state_service.is_trading_day(day)
-    except Exception:   # noqa: BLE001 - an unreadable calendar is "unknown" (fail closed in AIAD), never a failed start
+    except Exception:   # noqa: BLE001 - an unreadable calendar is "unknown" (fail closed in ai), never a failed start
         trading = None
     return {"session_day": day.isoformat(), "trading_day": trading}
 
@@ -129,7 +129,7 @@ def ai_model_warm():
 
 
 # Every part of MarketMind with a link and a live check (board T-135). Checked from the server, so the page
-# works without cross-origin access to each service. 401/403 means "running, needs a token" (AIAD API).
+# works without cross-origin access to each service. 401/403 means "running, needs a token" (ai API).
 SYSTEM_LINKS = [
     ("MarketMind", "Home", "http://127.0.0.1:3000/home", "http://127.0.0.1:3000/home", "Market overview, heatmap, movers"),
     ("MarketMind", "ideas service", "http://127.0.0.1:8001/", "http://127.0.0.1:8001/health", "Decisions, ideas, approval inbox, charts, replay"),
@@ -139,7 +139,7 @@ SYSTEM_LINKS = [
     ("Service APIs", "MarketMind server API", "http://127.0.0.1:8000/docs", "http://127.0.0.1:8000/health", "Kite session, quotes, news, portfolio (API docs)"),
     ("Service APIs", "ideas service API", "http://127.0.0.1:8001/docs", "http://127.0.0.1:8001/health", "Decisions, ideas, AI validations (API docs)"),
     ("Service APIs", "Trade Tracker API", "http://127.0.0.1:8002/docs", "http://127.0.0.1:8002/api/trades/status", "Trade lifecycle (API docs)"),
-    # T-1277: the AIAD web app (:3100) is retired (T-1225); its screens live in this site under /ai.
+    # T-1277: the ai web app (:3100) is retired (T-1225); its screens live in this site under /ai.
     ("AI", "AI", "http://127.0.0.1:3000/ai", "http://127.0.0.1:3000/ai", "The AI page: model state, local model, answer times (T-1403; its own page since T-3409)"),
     ("AI", "News & knowledge", "http://127.0.0.1:3000/news?tab=knowledge", "http://127.0.0.1:3000/news?tab=knowledge", "News › Knowledge: market news and evidence search (T-1403)"),
     ("AI", "AI service API", "http://127.0.0.1:8766/docs", "http://127.0.0.1:8766/v1/health", "AI gateway (needs a token)"),
@@ -153,7 +153,7 @@ SYSTEM_LINKS = [
 DOCKER_PROBE_HOSTS = {
     "127.0.0.1:3000": "web:3000", "127.0.0.1:8001": "ideas:8001", "127.0.0.1:8002": "trades:8002",
     "127.0.0.1:8004": "market-data:8004",
-    "127.0.0.1:8766": "ai:8766",   # T-1128: AIAD runs in the stack (compose service ai); its port is not published to the host
+    "127.0.0.1:8766": "ai:8766",   # T-1128: ai runs in the stack (compose service ai); its port is not published to the host
     "127.0.0.1:11434": "host.docker.internal:11434",
 }
 DOCKER_LINK_PREFIXES = (

@@ -58,7 +58,7 @@ _run_lock = threading.Lock()
 
 def configured() -> bool:
     """True when this machine has an AI client token (the news context can be asked for)."""
-    from shared.contracts.aiad_client import client_token
+    from shared.contracts.ai_client import client_token
     try:
         return bool(client_token())
     except Exception:  # noqa: BLE001 - an unreadable token file: not set up
@@ -74,7 +74,7 @@ def has_table(conn: sqlite3.Connection) -> bool:
 
 async def _get(params: dict) -> dict | None:
     from ideas.loopback_url import service_client
-    from shared.contracts.aiad_client import client_token
+    from shared.contracts.ai_client import client_token
     token = client_token()
     if not token:
         return None

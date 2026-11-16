@@ -88,6 +88,19 @@ try {
     $res = Invoke-Retention $r -NoExternalCopy
     Check (($res.Exit -eq 0) -and ((Get-Stamps $r) -join ',') -eq '20261016-220001,20261017-220002') "older copy: the newest 2 stay, the covered ones go ($((Get-Stamps $r) -join ','), exit $($res.Exit))"
 
+    # 2d. 16 Nov 2026: the snapshots were moved to the external drive by hand: none left on D:. A finished one with its
+    # receipt (DRILL_OK or COPIED_FROM) is "kept on the external drive"; one without a receipt is not counted
+    $r = New-Case 'external-only'
+    $ext = Join-Path (Split-Path -Parent $r) 'external'
+    foreach ($s in @(@('20261115-043005', 'DRILL_OK'), @('20261116-043003', ''), @('20261114-043004', 'COPIED_FROM'))) {
+        $dir = Join-Path $ext "$env:COMPUTERNAME-snapshot-$($s[0])"; New-Item -ItemType Directory -Path $dir -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $dir 'COMPLETE') -Value 'done'
+        if ($s[1]) { Set-Content -LiteralPath (Join-Path $dir $s[1]) -Value 'x' }
+    }
+    $res = Invoke-Retention $r -NoExternalCopy
+    $sum = @(Get-Log $r | Where-Object { $_.event -eq 'summary' })[-1]
+    Check ($res.Exit -eq 0 -and $sum.ok -eq $true -and (@($sum.kept_external) -join ',') -eq '20261114-043004,20261115-043005' -and $sum.detail -match 'kept on the external drive only: 20261115-043005 and 1 older') "a snapshot only on the external drive reads as kept there ($($sum | ConvertTo-Json -Compress))"
+
     # 3. keep=2 -> the two newest verified copies stay (and the unverified folder between them)
     $r = New-Case 'keep2'
     New-Snap $r '20261014-220000' -Complete -Drill

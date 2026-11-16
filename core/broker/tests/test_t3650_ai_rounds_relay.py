@@ -1,5 +1,5 @@
-"""T-3650: the server relays the AI page's training rounds from AIAD (GET /v1/model/rounds) with its own client token; the
-numbers are AIAD's, passed through unchanged. AIAD off is state 'unavailable', not an error page. Fails on the old app: no
+"""T-3650: the server relays the AI page's training rounds from ai (GET /v1/model/rounds) with its own client token; the
+numbers are ai's, passed through unchanged. ai off is state 'unavailable', not an error page. Fails on the old app: no
 route."""
 import sys
 from pathlib import Path

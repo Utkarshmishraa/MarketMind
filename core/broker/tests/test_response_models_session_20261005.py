@@ -1,7 +1,7 @@
 """Session study 2026-10-05 Finding 5: server logged ResponseValidationError (missing `supportedModels`)
 and `ValidationError for SettingsResponse` (missing `summary.gpu` / `summary.npu`) — HTTP 500 to the client.
 
-Both come from T-104 (AI moved to AIAD) removing those fields from the payloads while the response models still
+Both come from T-104 (AI moved to ai) removing those fields from the payloads while the response models still
 required them; fixed by T-153 (news models) and T-154 (SettingsSummary). The earlier tests mocked the view
 functions with the *old* payload shape (including gpu/npu/supportedModels), so they could not catch it. These
 tests drive the real view functions through the routes. SIMULATED data only; no network, no broker."""
@@ -31,7 +31,7 @@ def client(tmp_path, monkeypatch):
 
 
 def test_settings_route_validates_real_payload_without_hardware_fields(client):
-    """GET /settings: the real get_settings_view() no longer sends gpu/npu (AIAD owns hardware)."""
+    """GET /settings: the real get_settings_view() no longer sends gpu/npu (ai owns hardware)."""
     from src.services import domain_views
     raw = domain_views.get_settings_view()
     assert "gpu" not in raw["summary"] and "npu" not in raw["summary"] and "supportedModels" not in raw

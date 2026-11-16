@@ -11,7 +11,6 @@ for candidate in (AI_APP_ROOT,):
 
 
 from src.dto.ai_insight_dto import AIInsightCardDTO  # noqa: E402
-from src.dto.finance_dto import AllocationRecommendationDTO, ForecastDTO  # noqa: E402
 from src.dto.zerodha_dto import HoldingDTO, PortfolioAnalysisDTO  # noqa: E402
 
 
@@ -32,58 +31,6 @@ def test_ai_insight_card_contract_news_detail():
         },
     )
     assert model.moduleTag == "news"
-
-
-
-
-def test_finance_contracts_allocation_and_forecast():
-    allocation = AllocationRecommendationDTO(
-        accountId="acc-1",
-        salaryAmount=100000,
-        currency="INR",
-        buckets=[
-            {"bucket": "essentials", "amount": 40000, "ratio": 0.4},
-            {"bucket": "emergency_fund", "amount": 20000, "ratio": 0.2},
-            {"bucket": "investment", "amount": 30000, "ratio": 0.3},
-            {"bucket": "buffer", "amount": 10000, "ratio": 0.1},
-        ],
-        explanationCard={
-            "id": "card-fin-1",
-            "moduleTag": "finance",
-            "title": "Allocation explanation",
-            "summary": "Rule based",
-            "confidence": 0.9,
-            "sourceCount": 1,
-            "timestamp": "2026-07-01T00:00:00+00:00",
-            "detail": {
-                "accountId": "acc-1",
-                "allocationSummary": "rule split",
-                "forecastWindowDays": 30,
-                "forecastDelta": 1000,
-            },
-        },
-    )
-    forecast = ForecastDTO(
-        currency="INR",
-        accounts=[{"accountId": "acc-1", "points": [{"date": "2026-07-01", "projectedBalance": 120000}]}],
-        explanationCard={
-            "id": "card-fin-2",
-            "moduleTag": "finance",
-            "title": "Forecast explanation",
-            "summary": "Trend based",
-            "confidence": 0.85,
-            "sourceCount": 1,
-            "timestamp": "2026-07-01T00:00:00+00:00",
-            "detail": {
-                "accountId": "acc-1",
-                "allocationSummary": "trend",
-                "forecastWindowDays": 30,
-                "forecastDelta": 1200,
-            },
-        },
-    )
-    assert allocation.currency == "INR"
-    assert forecast.accounts[0].accountId == "acc-1"
 
 
 def test_zerodha_contracts():

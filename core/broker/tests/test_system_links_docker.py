@@ -30,7 +30,7 @@ def _run(monkeypatch, docker: bool):
 def test_docker_probes_use_service_names_and_links_use_this_site(monkeypatch):
     items, seen = _run(monkeypatch, docker=True)
     assert not any("127.0.0.1:3000" in u or "127.0.0.1:8001" in u or "127.0.0.1:8002" in u for u in seen)
-    assert "http://ai:8766/v1/health" in seen   # T-1128: host.docker.internal:8766 refused, so AIAD read DOWN while healthy
+    assert "http://ai:8766/v1/health" in seen   # T-1128: host.docker.internal:8766 refused, so ai read DOWN while healthy
     assert "http://ideas:8001/health" in seen and "http://host.docker.internal:11434/api/version" in seen
     by = {i["name"]: i for i in items}
     assert by["Home"]["url"] == "/home" and by["ideas service"]["url"] == "/orchestrator-ui/"

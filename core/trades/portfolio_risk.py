@@ -53,7 +53,8 @@ from trades.at_open import leg_beta, underlying_name
 from trades.day_range import recorded_day_rows
 from trades.kite_calcs import BasketMargins
 from trades.personal_config import contract_expired, tracked_tag
-from trades.personal_rules import _fmt_rupees, _num
+from trades.personal_rules import _fmt_rupees
+from shared.contracts.numeric import parse_number
 from trades.pullback_read import SECTOR_LIST, broker_base, sector_fact
 
 log = logging.getLogger(__name__)
@@ -99,7 +100,7 @@ def name_of(pos: dict) -> str:
 
 
 def side_of(pos: dict) -> str:
-    qty = _num(pos.get("quantity")) or 0.0
+    qty = parse_number(pos.get("quantity")) or 0.0
     return "SELL" if str(pos.get("side") or "").upper() == "SELL" or qty < 0 else "BUY"
 
 
@@ -107,17 +108,17 @@ def to_leg(pos: dict) -> tuple[sm.Leg | None, str | None]:
     """One stored personal leg as a strategy-math leg, or (None, the plain reason it cannot be valued)."""
     kind = str(pos.get("kind") or "").upper()
     kind = str(pos.get("option_type") or "").upper() if kind == "OPTION" else KINDS.get(kind, kind)
-    qty, avg = abs(_num(pos.get("quantity")) or 0.0), _num(pos.get("avg_price"))
+    qty, avg = abs(parse_number(pos.get("quantity")) or 0.0), parse_number(pos.get("avg_price"))
     if not qty:
         return None, "no open quantity"
     if avg is None:
         return None, "no entry price"
-    lot = _num(pos.get("lot_size"))
+    lot = parse_number(pos.get("lot_size"))
     lot = int(lot) if lot and lot > 0 and float(lot).is_integer() and qty % lot == 0 else 1
-    ltp = _num(pos.get("ltp"))
+    ltp = parse_number(pos.get("ltp"))
     try:
         return sm.Leg(kind=kind, side=side_of(pos), price=avg, lot_size=lot, lots=qty / lot,
-                      strike=_num(pos.get("strike")), expiry=_day(pos.get("expiry")),
+                      strike=parse_number(pos.get("strike")), expiry=_day(pos.get("expiry")),
                       quote=sm.Quote(ltp, _at(pos.get("price_at"))) if ltp is not None else None,
                       exchange=pos.get("exchange"), tradingsymbol=pos.get("tradingsymbol"),
                       product=pos.get("product")), None
@@ -131,12 +132,12 @@ def spot_of(positions: list[dict]) -> tuple[sm.Quote | None, str, str]:
     (quote, SPOT | FUTURE, source words) or (None, SPOT, why not)."""
     for pos in positions:
         quote = pos.get("underlying_quote") or {}
-        if _num(quote.get("ltp")) is not None:
-            return sm.Quote(_num(quote["ltp"]), _at(quote.get("as_of"))), "SPOT", "the underlying's live quote"
+        if parse_number(quote.get("ltp")) is not None:
+            return sm.Quote(parse_number(quote["ltp"]), _at(quote.get("as_of"))), "SPOT", "the underlying's live quote"
     for kind, under, words in (("EQUITY", "SPOT", "the share's own price"), ("FUTURE", "FUTURE", "the future's price")):
         for pos in positions:
-            if str(pos.get("kind") or "").upper() == kind and _num(pos.get("ltp")) is not None:
-                return sm.Quote(_num(pos["ltp"]), _at(pos.get("price_at"))), under, words
+            if str(pos.get("kind") or "").upper() == kind and parse_number(pos.get("ltp")) is not None:
+                return sm.Quote(parse_number(pos["ltp"]), _at(pos.get("price_at"))), under, words
     return None, "SPOT", "no price of the underlying is held"
 
 

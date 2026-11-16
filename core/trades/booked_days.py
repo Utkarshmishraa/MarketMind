@@ -12,7 +12,8 @@ from shared.contracts.kite_session import PRIMARY_ACCOUNT
 from trades.fills_basis import (_booked_segments, _order_split, build_legs, charges, contract_key, exit_source,
                                 parse_fill, split_key, square_off_charge, tag_account)
 from trades.personal_config import account_of_key, session_day
-from trades.personal_rules import _num, _parse
+from trades.personal_rules import _parse
+from shared.contracts.numeric import parse_number
 
 
 def _leg_day_charges(leg: dict, session_of, kind: str | None, product: str | None, exchange: str | None,
@@ -118,9 +119,9 @@ def booked_days(tracker, stored: dict, account: str = PRIMARY_ACCOUNT) -> dict[s
             continue
         kinds[key] = pos.get("kind") or kinds.get(key)
         carry = pos.get("carry_day") or {}
-        quantity = abs(int(_num(carry.get("quantity")) or 0))
+        quantity = abs(int(parse_number(carry.get("quantity")) or 0))
         if carry.get("day") and quantity:
             signed = quantity if pos.get("side") == "BUY" else -quantity
-            evidence.setdefault(key, []).append((carry["day"], signed, _num(carry.get("carry_price"))))
+            evidence.setdefault(key, []).append((carry["day"], signed, parse_number(carry.get("carry_price"))))
     return booked_by_day(stored["fills"], lambda at: session_day(_parse(at), tracker.cfg), kinds,
                                      tracker._costs_cfg(), tracker._square_off_charge_cfg(), evidence, stored["unusable"])

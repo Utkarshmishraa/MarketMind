@@ -1,5 +1,5 @@
-"""T-2050 (live 29 Oct 03:20, 776ac4f2): RELIANCE NOV 1200 CE (anonymised: bought 1,000 at 32.15, MIA's rule stop trailed
-to 38.15, no GTT, no own plan). Trades said "If the price falls to MIA rule stop 38.15, the loss is not known" while its
+"""T-2050 (live 29 Oct 03:20, 776ac4f2): RELIANCE NOV 1200 CE (anonymised: bought 1,000 at 32.15, core's rule stop trailed
+to 38.15, no GTT, no own plan). Trades said "If the price falls to core rule stop 38.15, the loss is not known" while its
 own ladder showed +6,000 at that stop: the entry charges were unknown (no fills after a night read), so leg_at_stop gave
 no figure at all, and a non-option leg never had one ("exit charges modelled for options only").
 

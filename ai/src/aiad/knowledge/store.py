@@ -1,8 +1,8 @@
-"""AIAD knowledge store (moved from MIA's Server rag_repository on 4 Oct 2026, T-104).
+"""ai knowledge store (moved from core's Server rag_repository on 4 Oct 2026, T-104).
 
 Domain-neutral: host applications publish documents (source_type, source_key, title, body, symbol, url,
-published_at, metadata) through the service-client API; AIAD chunks, indexes (FTS5 + hashed vectors),
-keeps immutable revisions for point-in-time (as_of) retrieval and answers searches. AIAD never reads a
+published_at, metadata) through the service-client API; ai chunks, indexes (FTS5 + hashed vectors),
+keeps immutable revisions for point-in-time (as_of) retrieval and answers searches. ai never reads a
 host's database; hosts decide what to publish.
 """
 from __future__ import annotations
@@ -27,7 +27,7 @@ _READY_PATHS: set[str] = set()   # stores whose schema and revision index this p
 # them). Nothing writes them any more; the stored history is kept (revisions are immutable) but a search returns them
 # only when it names the type explicitly (an audit), never in a plain or a news search.
 RETIRED_SOURCE_TYPES = frozenset({"orchestrator_decision", "orchestrator_daily_report"})
-# T-2493: news was filed under two names: the server's old copy ('market_news', 12-21 Oct) and AIAD's own news job
+# T-2493: news was filed under two names: the server's old copy ('market_news', 12-21 Oct) and ai's own news job
 # ('news'); 680 headlines were in both. One name on write and on read; the stored rows are not rewritten.
 SOURCE_TYPE_ALIASES = {"market_news": "news"}
 # T-2493: two copies of one story (same canonical URL, or the same headline within this window) are one result.
@@ -1207,10 +1207,10 @@ def purge_source_type(source_type: str) -> dict:
 
 
 def import_from_sqlite(source_path: str, *, merge: bool = False) -> dict:
-    """Copy a host's existing knowledge tables (same schema, e.g. MIA's news.db) into the AIAD store.
+    """Copy a host's existing knowledge tables (same schema, e.g. core's news.db) into the ai store.
     The source is opened read-only and never modified. Without ``merge`` the store must be empty and
-    revisions, documents and chunks keep their identities. With ``merge`` only documents AIAD does not
-    already have (by document id or source key) are added — AIAD's own copy wins, being the newer one —
+    revisions, documents and chunks keep their identities. With ``merge`` only documents ai does not
+    already have (by document id or source key) are added — ai's own copy wins, being the newer one —
     with their revision history; their chunks get new chunk ids so nothing collides. Point-in-time
     answers for existing documents are unchanged."""
     if not _ensure_db():

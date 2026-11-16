@@ -5,7 +5,7 @@ it, T-1678), single-flight aggregation of what the Orchestrator already
 holds: the platform-health model (``/api/ideas/system/status``), the Operations collector's last-hour summary
 (``/api/ideas/operations/summary``), the 60 s probe reports and the raw ``operational_events`` (7-day same-hour baseline,
 24 h sparkline through ``shared.observability.ops_minutes.minute_stats``). Functions are called directly, never over
-HTTP; the only network reads are AIAD's ``/v1/operations/summary`` (decisions' existing AIAD client token) and the
+HTTP; the only network reads are ai's ``/v1/operations/summary`` (decisions' existing ai client token) and the
 server's ``/ai/status`` usage counts, each with a bounded timeout and its own cache refreshed in the background, so
 AI being off or slow never slows or fails the board: that section is ``UNAVAILABLE`` with a message that says which
 (off, slow, not configured, error; T-1276).
@@ -19,7 +19,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
 import sqlite3
 import time
 from datetime import datetime, timedelta, timezone
@@ -36,6 +35,7 @@ from shared.observability.percentile import nearest_rank
 from shared.observability.redact import redact_text
 
 from shared.contracts import ideas_params as params
+from shared.contracts.numeric import env_float
 
 _log = logging.getLogger("ideas.ops_board")
 
@@ -50,34 +50,25 @@ AI_NOT_CONFIGURED_MESSAGE = "AI is not configured for this service (no AI client
 AI_ERROR_MESSAGE = "AI answered with an error (trading never waits on it)"
 
 
-
-def _env_float(name: str, default: float) -> float:
-    try:
-        value = float(os.getenv(name, "") or default)
-    except ValueError:
-        return default
-    return value if value > 0 else default
-
-
 # Named thresholds (env-overridable; defaults are the owner's 22 Oct spec).
-CACHE_SECONDS = _env_float("OPS_BOARD_CACHE_SECONDS", 10.0)
-HISTORY_CACHE_SECONDS = _env_float("OPS_BOARD_HISTORY_CACHE_SECONDS", 300.0)   # baseline/sparkline/restarts move slowly
-DEGRADING_RATIO = _env_float("OPS_BOARD_DEGRADING_RATIO", 1.5)
-BASELINE_DAYS = int(_env_float("OPS_BOARD_BASELINE_DAYS", 7))
-MIN_SAMPLES = int(_env_float("OPS_BOARD_MIN_SAMPLES", 30))
-ERROR_RATE_FLOOR = _env_float("OPS_BOARD_ERROR_RATE_FLOOR", 0.01)   # a zero-error baseline compares against 1 %
-BASELINE_ROWS_PER_WINDOW = int(_env_float("OPS_BOARD_BASELINE_ROWS_PER_WINDOW", 10000))
-DECISION_FRESHNESS_BUDGET_SECONDS = _env_float("OPS_BOARD_DECISION_FRESHNESS_SECONDS", 300.0)
-# T-1276: AIAD's /v1/operations/summary is not a cheap ping: it samples CPU (0.2 s), runs nvidia-smi, asks Ollama for
+CACHE_SECONDS = env_float("OPS_BOARD_CACHE_SECONDS", 10.0)
+HISTORY_CACHE_SECONDS = env_float("OPS_BOARD_HISTORY_CACHE_SECONDS", 300.0)   # baseline/sparkline/restarts move slowly
+DEGRADING_RATIO = env_float("OPS_BOARD_DEGRADING_RATIO", 1.5)
+BASELINE_DAYS = int(env_float("OPS_BOARD_BASELINE_DAYS", 7))
+MIN_SAMPLES = int(env_float("OPS_BOARD_MIN_SAMPLES", 30))
+ERROR_RATE_FLOOR = env_float("OPS_BOARD_ERROR_RATE_FLOOR", 0.01)   # a zero-error baseline compares against 1 %
+BASELINE_ROWS_PER_WINDOW = int(env_float("OPS_BOARD_BASELINE_ROWS_PER_WINDOW", 10000))
+DECISION_FRESHNESS_BUDGET_SECONDS = env_float("OPS_BOARD_DECISION_FRESHNESS_SECONDS", 300.0)
+# T-1276: ai's /v1/operations/summary is not a cheap ping: it samples CPU (0.2 s), runs nvidia-smi, asks Ollama for
 # its inventory (3 calls to the Windows host) and reads the request and knowledge stores. 1.5 s cut that off on a
-# healthy AI (live 22 Oct: "AIAD unreachable: ReadTimeout" while the ai container was healthy). The read is cached
+# healthy AI (live 22 Oct: "ai unreachable: ReadTimeout" while the ai container was healthy). The read is cached
 # and refreshed in the background (_Timed), so a longer limit never slows the board after its first read.
-AI_TIMEOUT_SECONDS = _env_float("OPS_BOARD_AI_TIMEOUT_SECONDS", 8.0)
-AI_CACHE_SECONDS = _env_float("OPS_BOARD_AI_CACHE_SECONDS", 30.0)
+AI_TIMEOUT_SECONDS = env_float("OPS_BOARD_AI_TIMEOUT_SECONDS", 8.0)
+AI_CACHE_SECONDS = env_float("OPS_BOARD_AI_CACHE_SECONDS", 30.0)
 SPARKLINE_HOURS = 24
 # a service that starts after another one's health check (trades after decisions) shows its restart one probe report
 # (~60 s) later: restart reports this close are one stack-wide event (restart_history)
-STACK_RESTART_WINDOW_S = _env_float("OPS_BOARD_STACK_RESTART_WINDOW_SECONDS", 180.0)
+STACK_RESTART_WINDOW_S = env_float("OPS_BOARD_STACK_RESTART_WINDOW_SECONDS", 180.0)
 
 # card id (the compose service name, T-2508) -> (label, telemetry service, probe name in the 60 s Operations report;
 # telemetry / probe names are stored log values and keep their old spelling)
@@ -527,7 +518,6 @@ COLLECTOR_CARD = "collector"
 COLLECTOR_REST_MESSAGE = "Resting until the morning start (it stops on purpose after its after-close work)"
 
 
-
 COLLECTOR_CLOSED_MESSAGE = "Collector not answering while the market is closed (nothing to capture until the next session)"
 
 
@@ -634,7 +624,7 @@ def ai_card(ai: dict[str, Any]) -> dict[str, Any]:
     latency, errors = body.get("latency") or {}, body.get("errors") or {}
     runtime = body.get("runtime") or {}
     seconds = lambda v: round(v * 1000, 1) if isinstance(v, (int, float)) else None   # noqa: E731
-    # T-2474: an AIAD that answers while its model runtime (Ollama) does not is not ready (NO_RUNTIME)
+    # T-2474: an ai that answers while its model runtime (Ollama) does not is not ready (NO_RUNTIME)
     health = {"READY": OK, "BLOCKED": WARN, "NO_MODEL": WARN, "NO_RUNTIME": WARN}.get(runtime.get("state"), UNAVAILABLE)
     return {"id": "ai", "label": "AI", "service": "AI service", "health": health, "degrading": False,
             "degrading_reasons": [], "baseline_comparable": False,
@@ -660,7 +650,7 @@ async def _http_get(url: str, headers: dict[str, str], timeout: float) -> tuple[
 
 class _Timed:
     """A cached async read with its own TTL and single flight; a failure is cached too (AI off stays cheap).
-    T-1276: once a value is held, an expired one is served while ONE background read refreshes it, so a slow AIAD
+    T-1276: once a value is held, an expired one is served while ONE background read refreshes it, so a slow ai
     summary delays only the very first board, never a later one."""
 
     def __init__(self, fn: Callable[[], Awaitable[dict]], ttl: float, monotonic: Callable[[], float]):
@@ -889,7 +879,7 @@ class OpsBoard:
         self.computations += 1
         now = self._now()
         # T-2142: the "where AI helped" read of the server's in-memory usage (empty after every server restart) is gone;
-        # the AI page reads AIAD's own 7-day request record (ai.requests.by_task) instead.
+        # the AI page reads ai's own 7-day request record (ai.requests.by_task) instead.
         status, summary, probe, hist, ai, jobs = await asyncio.gather(
             self.status_get(), asyncio.to_thread(self.summary), asyncio.to_thread(latest_probe, self.store, now),
             asyncio.to_thread(self._read_history, now), self.ai.get(), asyncio.to_thread(self.jobs, now))
@@ -993,9 +983,9 @@ def _config_facts() -> dict:
 
 def wire(*, status_model: Any, operations: Any, collection: Callable[[], Awaitable[dict]] | None = None,
          ban: Callable[[], dict] | None = None) -> OpsBoard:
-    from ideas import aiad_text, capital_snapshot
+    from ideas import ai_text, capital_snapshot
     return OpsBoard(status_get=status_model.get, summary=operations.summary, store=operations.store,
-                    aiad_cfg=aiad_text._cfg, slow=getattr(operations, "slow", None), collection=collection, ban=ban,
+                    aiad_cfg=ai_text._cfg, slow=getattr(operations, "slow", None), collection=collection, ban=ban,
                     machine=_machine, cash=capital_snapshot.first_read, recorder=session_checks_reader(),
                     contracts=_contract_facts, facts=_config_facts)
 
