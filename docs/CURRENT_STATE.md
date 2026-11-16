@@ -26,7 +26,7 @@
 - 16 Nov 02:31 IST · `80e24683` · deployed, check passed · T-3656
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (140):
+**Open P0/P1 tickets** (141):
 
 - T-3094 P0 (in progress): Deep review of the idea-to-notification system: every limit with source and evidence, past patches, root caus…
 - T-3114 P0 (in review): Notification review fixes before a session: a late idea silent after its window's notice, 'Ready' shown on an…
@@ -53,7 +53,7 @@
 - T-3026 P1 (in review): Disk build-up slows the PC (owner 6 Nov: D: 62 GB free): web package cache 53 GB (keyed by work-copy name, ne…
 - T-3028 P1 (in progress): Data diet (owner 6 Nov): raw ticks / quote tapes / chain snapshots stay 5 trading days in the live stores, ol…
 - T-3103 P1 (in review): Alert filter lab: test any setup against recorded alerts; first 9/20 EMA cross on 15 min, large volume, price…
-- … and 115 more (Development page)
+- … and 116 more (Development page)
 
 **Waits on the owner** (7; the Development page's Needs you rule):
 
