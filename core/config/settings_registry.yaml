@@ -11322,10 +11322,10 @@ code_constants:
      reason: "T-3266: the allowed range of each option_lane setting (a config check that fails closed); the values themselves are config/ideas.yaml option_lane, registry row rules.option_lane"}
   - {file: core/ideas/ideas/option_lane/shock.py, class: PROTOCOL, names: ["_NUMBERS"],
      reason: "T-3704: the allowed range of each option_lane.shock setting (a config check that fails closed); the values themselves are config/ideas.yaml option_lane.shock, registry row rules.option_lane_shock"}
-  - {file: core/ideas/ideas/option_lane/expansion.py, class: PROTOCOL, names: ["_NUMBERS", "_STRIKES"],
-     reason: "Owner 16 Nov 2026: the allowed range of each option_lane.index_expansion setting and the allowed strike rules (a config check that fails closed); the values themselves are config/ideas.yaml option_lane.index_expansion, registry row rules.option_lane_index_expansion"}
-  - {file: core/ideas/ideas/option_lane/expansion.py, class: MATH, names: ["SIGN", "QUALIFIED_SCORE", "CANDLE"],
-     reason: "Owner 16 Nov 2026: the side's sign (CE +1, PE -1), the 5-minute trigger candle the config's candle_minutes must equal, and an expansion's place in a close's ordering (equal to the baseline rule's 3 agreeing components, as a shock's): no tunable value"}
+  - {file: core/ideas/ideas/option_lane/expansion.py, class: PROTOCOL, names: ["_NUMBERS"],
+     reason: "Owner 16 Nov 2026: the allowed range of each option_lane.index_expansion setting (a config check that fails closed); the values themselves are config/ideas.yaml option_lane.index_expansion, registry row rules.option_lane_index_expansion"}
+  - {file: core/ideas/ideas/option_lane/expansion.py, class: MATH, names: ["SIGN", "QUALIFIED_SCORE"],
+     reason: "Owner 16 Nov 2026: the side's sign (CE +1, PE -1) and an expansion's place in a close's ordering (equal to the baseline rule's 3 agreeing components, as a shock's): no tunable value"}
   - {file: core/ideas/ideas/option_lane/shock.py, class: MATH, names: ["SIGN", "QUALIFIED_SCORE"],
      reason: "T-3704: the side's sign (CE +1, PE -1) and a shock's place in a close's ordering, equal to the baseline rule's 3 agreeing components so a qualified shock is ordered like a qualified list row: no tunable value"}
   - {file: core/ideas/ideas/option_lane/scenarios/registry.py, class: PROTOCOL, names: ["SPECS", "R2_WINDOWS"],
