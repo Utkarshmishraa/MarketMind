@@ -11168,9 +11168,9 @@ settings:
     read_points:
     - CM_CAS.open+15m
     - CM_CAS.open+60m
-    - '12:00'
-    - '14:00'
-    - '15:00'
+    - CM_CAS.open+165m
+    - CM_CAS.close-75m
+    - CM_CAS.close-15m
     grace_minutes: 20
     min_sessions: 40
     next_hour_minutes: 60

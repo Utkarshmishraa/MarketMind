@@ -69,7 +69,7 @@ price:
   strong_pct: 1.5           # ... +/-2
 
 record:
-  read_points: ["CM_CAS.open+15m", "CM_CAS.open+60m", "12:00", "14:00", "15:00"]   # fixed read times (shared.session anchors or IST)
+  read_points: ["CM_CAS.open+15m", "CM_CAS.open+60m", "CM_CAS.open+165m", "CM_CAS.close-75m", "CM_CAS.close-15m"]   # shared.session anchors: the session's first quarter hour and first hour, midday, and 75 and 15 minutes before the cash close (they follow the era)
   grace_minutes: 20         # a read point missed by more than this (service down) is left empty, never back-dated
   min_sessions: 40          # the base rate says "not measured yet" below this many sessions (roadmap Phase 3)
   next_hour_minutes: 60     # "the next session's first hour": the move from the previous close to open + this
