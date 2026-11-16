@@ -11,6 +11,7 @@ import EmptyState from '@/components/ui/EmptyState';
 import { DASH, isNum, lakhs, strike as fmtStrike } from './lib/format';
 import { exactMoney, fixed } from '@/lib/ui-core/money.js';
 import { SYMBOLS } from './lib/labels';
+import { plainCode } from '@/lib/plain-words';
 
 // Original option_chart.js (OPTION PINESCRIPT CHART): index, CALLS / PUTS, ATM ± 2 strike pills (strike, tag, LTP,
 // OTT state), the contract status banner (premium, OTT line, distance from OTT, OI and change, build-up, option ADX),
@@ -90,7 +91,7 @@ export function OptionChartView({ symbol, setSymbol, optionType, setOptionType, 
           contract: {symbol: meta.tradingsymbol || label, exchange: 'NFO', label, kind: 'option', freezeKind: null}}}
           range="1D" timeframe="5minute" paneHeight={240}
           panes={{contract: {key: `${symbol}|${strike}|${optionType}`, closed: bars, candles: bars, label: `${label} candles`, title: label,
-            meta: <p className={s.tiny}>Insight 5-minute candles{meta.source ? ` · ${meta.source}` : ''}</p>}}} />
+            meta: <p className={s.tiny}>Insight 5-minute candles{meta.source ? ` · ${plainCode(meta.source)}` : ''}</p>}}} />
           : <EmptyState state="waiting" what={`5-minute candles for ${label}`} />}
       </Panel>
       <Panel title="Option premium ADX & DMI momentum (5-min)">
