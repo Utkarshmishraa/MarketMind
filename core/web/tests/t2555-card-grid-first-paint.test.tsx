@@ -53,7 +53,7 @@ describe('T-2555 the card grid before the width is known', () => {
     const src = readFileSync(path.join(__dirname, '..', 'components/ui/CardGrid.tsx'), 'utf8');
     expect(src).toMatch(/let kept(: [^=]+)? = keepFlow\(flow\.current, cols,/);
     expect(keepFlow(flow, 3, ids, heights.map((h) => h + 40), GAP)?.map((p) => p.col)).toEqual([0, 1, 2, 0]);   // never across
-    expect(src).toMatch(/const planned(: [^=]+)? = placeCards\(heights,[\s\S]*?const places = kept \|\| planned;/);   // T-3663: kept only at the rule's widths
+    expect(src).toMatch(/const planned(: [^=]+)? = placeCards\(heights,[\s\S]*?const places = levelColumns\(kept \|\| planned, heights, cols, gap, \{move: !kept\}\)/);   // X1: a kept flow is only filled, never moved   // T-3663: kept only at the rule's widths
     expect(src).toMatch(/if \(!cols\) \{[\s\S]*?flowPlaces\(/);
   });
 });

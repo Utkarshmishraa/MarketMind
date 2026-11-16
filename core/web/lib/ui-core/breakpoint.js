@@ -96,6 +96,63 @@ export function placeCards(heights, wants, cols, gap = 0, rules = null) {
   return {places, ends};
 }
 
+// UI refinement X2 (owner 16 Nov 2026 review: News drew 4 cards in 4 columns, one column nearly empty): the columns a
+// grid draws = the breakpoint's (fitted), capped by the page (pageColsCap) and by its number of cards, so a page with few
+// cards draws fewer, taller columns. `cardCount` = the grid cards (full rows and gathered empty cards excluded).
+export function gridColsFor(breakCols, label, cardCount, rules) {
+  if (!breakCols) return breakCols;
+  const n = Math.floor(Number(cardCount));
+  const byCards = Number.isFinite(n) && n >= 1 ? n : Infinity;
+  return Math.max(1, Math.min(breakCols, pageColsCap(label, rules), byCards));
+}
+
+// UI refinement X1 (owner 16 Nov 2026 review: Home 185 px empty under column 1 above the full-width heatmap at 1366,
+// 493 px at 1920; Option chain 205 px; Research about 440 px): after placeCards the columns end ragged, and a full row
+// under the grid leaves the short columns' space empty. levelColumns evens them out:
+//  1. (move) while the tallest column's last card is one column wide and moving it to the top of the shortest column
+//     makes the spread between the highest and the lowest column end smaller, it moves there;
+//  2. (fill) the last card of every column gets `fill` = px it is stretched so its column ends where the tallest ends
+//     (a wide card only when it is the last card of every column it spans), so the grid ends flush.
+// `places` = placeCards' places (or keepFlow's); `opts.move` false keeps every card in its column (fill only). Returns
+// {places: [{col, top, w, fill}], ends} with `ends` = the columns' ends after the fill (all equal when every column's
+// last card could be stretched). Pure; heights and gap in the same unit.
+export function levelColumns(places, heights, cols, gap = 0, opts = {}) {
+  const c = Math.max(1, Math.floor(Number(cols)) || 1);
+  const g = Math.max(0, Number(gap) || 0);
+  const hs = (heights || []).map(h => Math.max(0, Number(h) || 0));
+  const ps = (places || []).map(p => ({col: p.col, top: p.top, w: p.w || 1}));
+  const bottom = i => ps[i].top + hs[i] + g;
+  const endsOf = () => {
+    const ends = new Array(c).fill(0);
+    ps.forEach((p, i) => { for (let k = p.col; k < p.col + p.w && k < c; k += 1) ends[k] = Math.max(ends[k], bottom(i)); });
+    return ends;
+  };
+  const spread = ends => Math.max(...ends) - Math.min(...ends);
+  if (opts.move !== false && c > 1) {
+    for (let step = 0; step < ps.length; step += 1) {
+      const ends = endsOf();
+      const hi = ends.indexOf(Math.max(...ends));
+      const lo = ends.indexOf(Math.min(...ends));
+      const last = ps.findIndex((p, i) => p.w === 1 && p.col === hi && bottom(i) === ends[hi]);
+      if (last < 0 || hi === lo) break;
+      const was = {col: ps[last].col, top: ps[last].top};
+      const before = spread(ends);
+      ps[last].col = lo; ps[last].top = ends[lo];
+      if (spread(endsOf()) >= before) { ps[last].col = was.col; ps[last].top = was.top; break; }
+    }
+  }
+  const ends = endsOf();
+  const end = ends.length ? Math.max(...ends) : 0;
+  ps.forEach((p, i) => {
+    let lastEverywhere = true;
+    for (let k = p.col; k < p.col + p.w && k < c; k += 1) if (ends[k] !== bottom(i)) lastEverywhere = false;
+    p.fill = lastEverywhere ? end - bottom(i) : 0;
+  });
+  const filled = ends.slice();
+  ps.forEach((p, i) => { if (p.fill > 0) for (let k = p.col; k < p.col + p.w && k < c; k += 1) filled[k] = bottom(i) + p.fill; });
+  return {places: ps, ends: filled};
+}
+
 // T-2555 (the shared blocker of T-2555..T-2565: the grid drew no card before it knew the browser width, so no page could
 // show its cards' titles and loading skeletons on the first paint): before the width is known the grid draws every card
 // in the CSS flow (ui.css .ui-grid[data-grid-flow]: the breakpoint's columns, fitted to the grid by auto-fill like

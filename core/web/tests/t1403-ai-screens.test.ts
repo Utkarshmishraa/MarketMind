@@ -14,9 +14,11 @@ describe('System › AI', () => {
       verdict_record_line: "Verdict record: Numeric model right 20 of 30; saying 'fails' every time: 19 of 30, same day",
       record_line: "AI right 17 of 36; saying 'fails' every time: 19 of 36, same day", grounding: {answers: 40, hallucinations: 2, rate: 0.05}};
     const rows = pullbackCard({...on, pullback} as never).rows!;
-    expect(rows[0]).toMatchObject({label: 'AI right', value: '17 of 36 · "fails" every time 19 of 36', tone: 'act'});
-    expect(rows[1].value).toContain('Numeric model right 20 of 30');
-    expect(rows[2]).toMatchObject({label: 'Hallucinations', value: '2 of 40 · 5.0 %', tone: 'act'});
+    // UI refinement A1: the rate beside the simple guess, critical (act now) while below it
+    expect(rows[0]).toMatchObject({label: 'AI right', value: '47 % (17 of 36)', tone: 'crit'});
+    expect(rows[1]).toMatchObject({label: 'Always saying "fails"', value: '53 % (19 of 36)'});
+    expect(rows[2].value).toContain('Numeric model right 20 of 30');
+    expect(rows[3]).toMatchObject({label: 'Hallucinations', value: '2 of 40 · 5.0 %', tone: 'act'});
     expect(pullbackCard({...on} as never).rows![0].value).toBe('No record yet');
     expect(byId(systemAiCards(on)).pullback).toBeTruthy();
   });

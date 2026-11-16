@@ -11,12 +11,13 @@
 // off is a settings change (docs/COMMANDS.md); nothing here writes, places, modifies or cancels anything.
 import GlanceRows from '@/components/ui/GlanceRows';
 import {useSystemView} from '@/hooks/useSystemView';
-import {strategyCards, strategyKpis} from './strategies-model';
+import {maturityWords, strategyCards, strategyKpis} from './strategies-model';
+import {runTitle, scenarioName} from '@/lib/plain-words';
 import styles from './SystemScreens.module.css';
 
 function ScenarioDetail({r}) {
   return <dl className={styles.pairs} data-testid="strategy-scenario-detail">
-    {[['Name', r.name], ['Kind', r.engine], ['Maturity', r.maturity], ['Version', r.version], ['Settings hash', r.config_hash],
+    {[['Name', scenarioName(r.id, r.name)], ['Full name', r.name], ['Maturity', maturityWords(r.maturity)], ['Version', r.version], ['Settings version', r.config_hash],
       ['Switch', r.enabled ? 'On' : 'Off'], ['Regimes', (r.regimes || []).join(', ') || '—'], ['Alert budget', r.budget ?? '—'],
       ...(r.decisions_read ? [['Alerts', r.alerts], ['Not alerted', r.refusals], ['For data', r.data_refusals]] : []),
       ...(r.problem ? [['Unavailable', r.problem]] : [])].map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{String(v)}</dd></div>)}
@@ -26,7 +27,7 @@ function ScenarioDetail({r}) {
 
 function ResultsDetail({row}) {
   return <div data-testid="strategy-results-detail"><p className={styles.line}>{row.sentence}</p>
-    <ul>{(row.results || []).map(x => <li key={x.name}>{x.name}: {x.trades} trades, net ₹{Number(x.net).toLocaleString('en-IN')}
+    <ul>{(row.results || []).map(x => <li key={x.name}>{runTitle(x.name)}: {x.trades} trades, net ₹{Number(x.net).toLocaleString('en-IN')}
       {x.pf !== undefined && x.pf !== null ? `, profit factor ${x.pf}` : ''}</li>)}</ul></div>;
 }
 

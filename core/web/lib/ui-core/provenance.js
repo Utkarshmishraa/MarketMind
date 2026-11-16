@@ -57,5 +57,18 @@ export function provenanceTable() {
     Object.entries({...ANY, ...BY_CONTEXT[ctx]}).map(([raw, key]) => [raw, PROVENANCE[key]]))]));
 }
 
+// UI refinement X16 (review of 16 Nov 2026: seven label styles, "MODELLED / SYNTHETIC", "LIVE-DATA PAPER OUTCOME",
+// "RESEARCH", all caps in card bodies): the ONE short chip word of a provenance, drawn in the card head
+// (components/ui/ProvenanceChip). The long label stays its tooltip. Real past prices say so ("Past prices"); a demo or test
+// fixture always says "Demo"; AI output is the AI chip (components/ui/AiLabel), never a provenance.
+export const PROVENANCE_CHIP = Object.freeze({
+  REAL_LIVE: 'Live', REAL_HISTORICAL: 'Past prices', MODELLED: 'Modelled', REPLAY: 'Replay', TEST: 'Demo', PAPER_OUTCOME: 'Paper',
+});
+/** {word, title, key} for a stored label or a PROVENANCE label in a context; an unknown one is "Modelled". */
+export function provenanceChip(raw, context) {
+  const key = provenanceKey(raw, context) || 'MODELLED';
+  return {key, word: PROVENANCE_CHIP[key], title: PROVENANCE[key]};
+}
+
 /** Only a LIVE-DATA PAPER OUTCOME is paper proof (as the server's counts_as_paper_proof). */
 export const countsAsPaperProof = label => label === PROVENANCE.PAPER_OUTCOME;

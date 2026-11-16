@@ -149,11 +149,15 @@ export function KiteConnection({state, status, redirect, onChanged, account = nu
     <section className={styles.root} data-testid="kite-account" data-account={scope} aria-label={`Kite login: ${label}`}>
       <p className={styles.mu} data-account-line="">{accountLine(account, connected)}</p>
       <GlanceRows scope={`kite-${scope}`} label={`Kite session: ${label}`} rows={kiteRows(state, status)} />
+      {/* UI refinement K3 (review of 16 Nov 2026: the three setup steps stayed open when logged in, 735 / 786 px bodies):
+          logged in, the face is the session; the steps fold (open again for a new key or a re-login) */}
+      <details className={styles.setup} open={!connected} data-testid="kite-setup" data-connected={connected ? 'true' : undefined}>
+      <summary className={styles.mu}>{connected ? 'Set up again: key, login, permission checks' : 'Set up: three steps'}</summary>
       <ol className={styles.steps}>
         <li className={`${styles.stp} ${status?.hasApiKey ? styles.done : ''}`} data-step="key">
           <span className={styles.n}>1</span>
           <form onSubmit={save} className={styles.stack} autoComplete="off">
-            <h3 className={styles.h3t}>API key and secret {status?.hasApiKey ? <Tag tone="ok">SAVED</Tag> : null}</h3>
+            <h3 className={styles.h3t}>API key and secret {status?.hasApiKey ? <Tag tone="ok">Saved</Tag> : null}</h3>
             <div className={styles.fields}>
               <label className={styles.field}><span>API key</span>
                 <input name={`kite-api-key-${scope}`} value={form.apiKey} onChange={e => setForm(f => ({...f, apiKey: e.target.value}))} autoComplete="off" spellCheck={false} /></label>
@@ -190,6 +194,7 @@ export function KiteConnection({state, status, redirect, onChanged, account = nu
           </div>
         </li>
       </ol>
+      </details>
       <div className={styles.row}>
         <button type="button" className={`${styles.btn} ${styles.neg}`} onClick={disconnect} disabled={busy === 'disc' || !status?.hasAccessToken}>Disconnect</button>
         <span className={styles.note} title={KITE_TEXT.disconnect}>Asks to confirm</span>
@@ -201,14 +206,19 @@ export function KiteConnection({state, status, redirect, onChanged, account = nu
 
 const LEVEL = {ok: 'info', info: 'info', act: 'watch', crit: 'act'};
 
-/** the session facts as glance rows (session, API key, user, when a login ends); each opens its sentence. */
+/** the session facts as glance rows (session, API key, when a login ends); each opens its sentence.
+ *  UI refinement K2 (review of 16 Nov 2026: "API key: None saved" beside step 1 "API key and secret SAVED"): ONE source
+ *  for "key saved", the account's status.hasApiKey; the masked hint only adds the first letters when it is known.
+ *  K5: the user row is gone while the server does not report a user (an unknown row says nothing). */
 export function kiteRows(state, status) {
   const hint = String(status?.apiKeyHint || '').replace(/[…·.]+$/u, '');
+  const saved = Boolean(status?.hasApiKey) || Boolean(hint);
   return [
     {key: 'session', label: 'Session', value: state.short || state.tag, level: LEVEL[state.tone] || 'watch', testId: 'kite-session',
       sentence: [state.line, state.banner].filter(Boolean).join(' ')},
-    {key: 'key', label: 'API key', value: hint ? `${hint.slice(0, 4)}····` : 'None saved', sentence: `API key: ${keyHintText(status?.apiKeyHint)}.`},
-    {key: 'user', label: 'User', value: 'Not reported', sentence: 'The user is not reported by the MarketMind server’s status (masked user ID not available).'},
+    {key: 'key', label: 'API key', value: hint ? `${hint.slice(0, 4)}····` : saved ? 'Saved' : 'None saved',
+      sentence: saved && !hint ? 'API key: saved on this machine (its first letters are not reported).' : `API key: ${keyHintText(status?.apiKeyHint)}.`},
+    ...(status?.userId ? [{key: 'user', label: 'User', value: String(status.userId), sentence: `Kite user ${status.userId}.`}] : []),
     {key: 'ends', label: 'A login ends', value: `${KITE_TOKEN.expiresAt} next day`, title: 'When a Kite session ends',
       detail: <p className={styles.note}>Session expiry: {KITE_TOKEN.expiresAt} IST the next day (<a href={KITE_TOKEN.url} target="_blank" rel="noopener noreferrer">{KITE_TOKEN.source}</a>, read {KITE_TOKEN.read}).</p>},
   ];

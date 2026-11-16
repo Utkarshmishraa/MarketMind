@@ -261,6 +261,28 @@ CRITICAL pinned, newest first). The shell reads `GET /api/market/indices` once p
 values come from `core/config/ui/` (generated `ui-tokens.css`, `ui-layout.js`); shared logic in `core/web/lib/ui-core/`.
 Budgets in `core/config/ui/perf-budget.json` are enforced by the gate. Tests check behaviour, never pixels.
 
+**How to build a page (owner 16 Nov 2026: "no two UI pages should look completely different"; System is the reference).**
+- *Frame:* render through `PageLayout` (`@/components/ui`): `kpis` (KpiStrip), `cards` (CardGrid: 3 columns, 4 on a light
+  page, levelled, no holes; act now, watch, info order by `urgency`, `lead` for your own open trades, `calm` / `empty`
+  rank info), `top`, `list` (SideNav), `state` = loading / error / empty / closed (one state line), `drawers`. A card is
+  a `GridCard` (`scroll` only for an unbounded list, `empty` gathers into "Nothing yet", `provenance` draws the chip).
+  New tabs that are not built yet render `BeingBuilt`. Routes outside the frame are listed with a reason in
+  `core/config/ui/one-design.json` `frameExempt` (Charts, Development board, Kite callback).
+- *Components (one each, `@/components/ui`):* card = CardGrid / GridCard; section header = `Section` / `FoldHead`; table
+  = `DataTable` (`face` columns, stacked rows on a phone, never sideways); chip = `Chip` (tones ok / act / crit / dec /
+  info), `StatusChip`, `ProvenanceChip`, `AiLabel` for AI output; stat tile = `StatTile` / `FactTiles` / KpiStrip;
+  key-value row = `KeyValueRows` / `FactRows` / `GlanceRows`; drawer = `useDrawer` / `DrawerEntry`; empty = `EmptyState`
+  / `EmptyLine`; loader = `Loading`; error = `ErrorState` / `ReadError` / `UnavailableState`.
+- *Words and values:* names through `lib/plain-words.js` (`displayName`, `scenarioName`, `familyName`, `jobName`,
+  `gttWords`, `taskName`, `modelName`, `runTitle`, `withoutCodes`); days through `lib/ist-format.js` (`dayWords`,
+  `dayRange`, `isoDaysInWords`); off-market values through `lib/data-freshness.js` (`valueFreshness`, `CLOSED_CHIP`).
+- *Tokens only:* spacing, type scale, colours and radii come from `core/config/ui` through `scripts/ui_tokens.py`.
+  `core/web/tests/ui-one-design.test.js` fails on a new raw colour, px font size, grid rule, inline style, raw table or
+  own chip / tile / dialog outside `components/ui` (existing debt per file in `one-design.json` `debt`, which only goes
+  down; `allow` = charts and the Option chain's full- and half-width content), and on a route outside the frame.
+  `tests/ui-wp1-screen-guard.test.jsx` holds every page model's text to `SCREEN_GUARD` (no codes, ticket ids, paths
+  or ISO dates on screen): add your page there.
+
 ## 9. Alert quality loop
 - **Backtest gate:** `risk.yaml backtest_gate.mode: advisory` (D-013: a label, never a hold; the holding modes are
   deleted). The jobs step `backtest_verdicts` (`backtest/core/live_verdict.py`) writes the next session's verdict of

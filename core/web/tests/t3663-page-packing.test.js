@@ -96,13 +96,14 @@ describe('T-3663 one packing rule for every page (System is the reference)', () 
     expect(fs.existsSync(path.join(WEB, 'components/ui/PageGrid.tsx'))).toBe(false);   // the second, unused grid is gone
   });
 
-  it('a long card body scrolls inside the card outside the phone (it never stretches its column)', () => {
+  it('a card marked scroll keeps its long body inside the card outside the phone', () => {
     const tokens = read('app/ui-tokens.css');
     const phoneAt = tokens.indexOf('@media (max-width: ' + LAYOUT.bp.phone.maxWidth);
     expect(phoneAt).toBeGreaterThan(0);
     expect(tokens.slice(0, phoneAt)).toContain(`--card-body-max: ${RULES.bodyMaxVh}vh;`);
     expect(tokens.slice(phoneAt)).toContain('--card-body-max: none;');
-    expect(read('lib/ui-core/ui.css')).toMatch(/\.ui-grid > \.ui-card > \.ui-card-body \{[^}]*max-height: var\(--card-body-max[^}]*overflow: auto/);
+    // UI refinement X3: only a card marked scroll (an unbounded list) keeps the inner scroll; the rest grow
+    expect(read('lib/ui-core/ui.css')).toMatch(/\.ui-grid > \.ui-card\[data-scroll\] > \.ui-card-body \{[^}]*max-height: var\(--card-body-max[^}]*overflow: auto/);
   });
 
   it('every page, the Option chain too, uses the grid; a fullRow item is drawn outside it (t3663-full-rows)', () => {
@@ -122,7 +123,7 @@ describe('T-3663 one packing rule for every page (System is the reference)', () 
     expect(cols('Home: cards', 1920, 1080)).toBe(4);
     expect(cols('Trades \u00b7 Open: cards', 390, 844)).toBe(1);
     expect(cols('Option chain \u00b7 NIFTY: cards', 1920, 1080)).toBe(3);   // owner 16 Nov: the Option chain too
-    expect(read('components/ui/CardGrid.tsx')).toMatch(/breakCols \? Math\.min\(breakCols, pageColsCap\(label, LAYOUT\.grid\)\)/);
+    expect(read('components/ui/CardGrid.tsx')).toMatch(/gridColsFor\(breakCols, label, .*LAYOUT\.grid\)/);   // X2: pageColsCap inside gridColsFor
   });
 
   // owner 16 Nov 2026: no text or number on a card face is cut off, clipped or hidden behind an ellipsis

@@ -232,7 +232,10 @@ export function storeFacts(row) {
  * then disks, then stores, each in the service's order. Each item: its name, its word and the service's reason (the
  * reason is the tooltip and the drawer, never the card face).
  */
-export function actNowItems(view, now = Date.now()) {
+// UI refinement ST4 (review of 16 Nov 2026: the same Old / Failed / Waiting backup rows in two act-now cards):
+// `withCopies` false leaves out the backups, disks and disk files when the Backups and disks card shows them (with its
+// own urgency), so each problem is listed once.
+export function actNowItems(view, now = Date.now(), {withCopies = true} = {}) {
   if (!view) return [];
   const items = [
     ...list(view.backups).map(b => ({kind: 'backup', id: b.id, name: b.name, level: levelOf(b.level),
@@ -241,7 +244,7 @@ export function actNowItems(view, now = Date.now()) {
       word: LEVEL_WORD[levelOf(d.level)], why: plainText(d.why || ''), when: ''})),
     ...diskFileRows(view).map(f => ({kind: 'diskfile', id: f.id, name: f.name, level: f.level, word: f.word, why: f.why, when: ''})),
     ...storeRows(view, now).map(r => ({kind: 'store', id: r.id, name: r.name, level: r.level, word: r.word, why: r.why, when: '', row: r})),
-  ].filter(i => i.level !== 'ok');
+  ].filter(i => i.level !== 'ok' && (withCopies || i.kind === 'store'));
   return items.map((it, i) => ({...it, tone: TONE[it.level], order: i}))
     .sort((a, b) => RANK[a.level] - RANK[b.level] || a.order - b.order)
     .map(({order, ...it}) => it);
