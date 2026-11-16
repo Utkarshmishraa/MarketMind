@@ -383,7 +383,8 @@ def notify_tracker_login() -> bool:
     thread with a 2 s timeout and no body (no credentials ever leave this process); any failure is logged and the login
     still succeeds. Returns whether a request was started. TRADE_TRACKER_URL (default the systemd loopback port;
     compose: http://trades:8002). T-2122: the never-set off switch is deleted; the test suite stubs the request."""
-    base = (os.environ.get("TRADE_TRACKER_URL") or "http://127.0.0.1:8002").strip().rstrip("/")
+    from shared.contracts import trades_client   # T-2838: the one trades URL rule
+    base = trades_client.base_url() or trades_client.DEFAULT_URL
     try:
         threading.Thread(target=_post_tracker_sync_request, args=(base,), name="tracker-login-sync",
                          daemon=True).start()

@@ -23,6 +23,7 @@ from ideas.ideas.risk_gate import DayRiskMeter
 from ideas.storage import Repository, utc_iso
 from ideas.clock import IST
 from ideas.option_charts import TIMEFRAMES, chart_projection, sample_option_chart
+from shared.contracts import trades_client   # T-2838: the one trades URL rule
 
 
 def web_desk_url(request: Request) -> str:
@@ -726,7 +727,7 @@ def create_app(
         insight_data_base = config.insight_data_url or INSIGHT_DATA_DEFAULT
         tracker_base = require_loopback(
             getattr(config, "tracker_url", None) or getattr(config, "trade_tracker_url", None),
-            "http://127.0.0.1:8002", "TRADE_TRACKER_URL")
+            trades_client.DEFAULT_URL, trades_client.URL_ENV)
 
         def _probes():
             # built only when they will run: creating them on a cache hit left un-awaited coroutines (a RuntimeWarning

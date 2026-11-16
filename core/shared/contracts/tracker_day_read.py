@@ -7,11 +7,10 @@ Fail closed: no URL, an HTTP error, or an answer not of the expected shape (the 
 row objects or null) is TrackerDayUnavailable with its reason, never an empty day."""
 from __future__ import annotations
 
-import os
 from typing import Any
 
-URL_ENV = "TRADE_TRACKER_URL"
-DEFAULT_URL = "http://127.0.0.1:8002"
+from shared.contracts.trades_client import base_url   # T-2838: the one trades URL rule
+
 PATH = "/api/trades/personal/day-archive"
 ARCHIVE_DATASETS = ("account_positions", "account_position_advice", "account_orders", "account_order_events",
                     "account_position_events")   # what the nightly Kite archive copies
@@ -21,10 +20,6 @@ DATASETS = (*ARCHIVE_DATASETS, HELD)
 
 class TrackerDayUnavailable(Exception):
     """The session's account rows could not be read from trades (reason in the message)."""
-
-
-def base_url() -> str:
-    return os.getenv(URL_ENV, DEFAULT_URL).strip().rstrip("/")
 
 
 def check(body: Any, day: str) -> dict[str, list[dict] | None]:
@@ -42,7 +37,7 @@ def check(body: Any, day: str) -> dict[str, list[dict] | None]:
 
 
 def day_url() -> str:
-    """The day-archive read's URL (``TRADE_TRACKER_URL``, else :8002); raises TrackerDayUnavailable when it is not an
+    """The day-archive read's URL (trades_client.base_url); raises TrackerDayUnavailable when it is not an
     http(s) URL. The caller sends GET with ``params={"day": day}`` and passes the JSON body to check()."""
     url = base_url()
     if not url.startswith(("http://", "https://")):

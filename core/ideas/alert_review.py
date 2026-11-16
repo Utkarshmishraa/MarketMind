@@ -49,6 +49,7 @@ from shared.contracts.event_kinds import closes_idea
 from shared.data_dirs import BACKTEST_DATA_DIR   # T-2519: the one list of the data folders
 from ideas.paper_ledger import LIVE, PaperLedger, ledger_path
 from ideas import clock as clk, reward_risk
+from shared.contracts import trades_client   # T-2838: the one trades URL rule
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 
@@ -968,8 +969,8 @@ def main(argv=None) -> int:
     parser.add_argument("--minute-dir", default=None, help=f"archived bars root (default {MINUTE_DIR_ENV} or "
                                                            "replay_lab/data/minute_history)")
     parser.add_argument("--tapes", nargs="*", default=None, help="quote tape roots (default MIA_QUOTE_TAPE_DIR)")
-    parser.add_argument("--tracker-url", default=None, help="Trade Tracker (default TRADE_TRACKER_URL or "
-                                                            "http://127.0.0.1:8002)")
+    parser.add_argument("--tracker-url", default=None, help=f"Trade Tracker (default {trades_client.URL_ENV} or "
+                                                            f"{trades_client.DEFAULT_URL})")
     parser.add_argument("--no-tracker", action="store_true", help="do not read the owner's trades (CHASED_FILL "
                                                                   "UNAVAILABLE)")
     parser.add_argument("--trades-file", default=None,
@@ -1006,7 +1007,7 @@ def main(argv=None) -> int:
     elif args.trades_file:
         trades, trades_reason = json.loads(Path(args.trades_file).read_text(encoding="utf-8")), None
     else:
-        url = args.tracker_url or os.getenv("TRADE_TRACKER_URL", "http://127.0.0.1:8002").strip() or None
+        url = args.tracker_url or trades_client.base_url() or None
         trades, trades_reason = _tracker_trades(url, session.isoformat())
     minute_dir = Path(args.minute_dir or os.getenv(MINUTE_DIR_ENV, "").strip() or DEFAULT_MINUTE_DIR)
     result = run(store, ledger, session, cuts, minute_dir, rows=rows, trades=trades, trades_reason=trades_reason,

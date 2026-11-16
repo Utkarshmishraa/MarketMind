@@ -16,7 +16,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
-import os
 import sys
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -26,6 +25,7 @@ from ideas import clock as clk, paper_scores
 from ideas.ideas import my_strategies as my
 from ideas.paper_ledger import PaperLedger, ledger_path, report_job
 from shared.contracts.provenance import counts_as_paper_proof
+from shared.contracts import trades_client   # T-2838: the one trades URL rule
 
 EXIT_CONFIG_ERROR = 2
 OWNER_LABEL = "Real fills, from your trades; net as the Trade Tracker reports it, for your quantity"
@@ -156,7 +156,7 @@ def main(argv=None) -> int:
         print(f"CONFIG: paper ledger not found beside {db}", file=sys.stderr, flush=True)
         return EXIT_CONFIG_ERROR
     from ideas.personal_summary_router import fetch_past_day
-    body, reason = asyncio.run(fetch_past_day(os.environ.get("TRADE_TRACKER_URL"), session))
+    body, reason = asyncio.run(fetch_past_day(trades_client.base_url() or None, session))
     items = body.get("items") if isinstance(body, dict) else None
     owner = [owner_trade(i) for i in items if isinstance(i, dict)] if isinstance(items, list) else None
     settings = my.load()

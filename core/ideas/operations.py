@@ -26,6 +26,7 @@ from shared.observability.ops_minutes import counts_as_server_error, request_wei
 from shared.observability.percentile import nearest_rank
 from shared.observability.redact import redact_text
 from shared.observability.settings import get as get_setting
+from shared.contracts import trades_client   # T-2838: the one trades URL rule
 
 _log = logging.getLogger('ideas.operations')
 
@@ -221,7 +222,7 @@ def probe_targets(insight_data_url: str, port: int, tracker_url: str | None, env
         'CLIENT': (f'{web}/home', {'Host': '127.0.0.1:3000'}, f'{web}/api/shell/machine'),
         'INSIGHT': f'{insight_data_url}/api/runtime',   # MIA's Kite-built Insight data service (:8004)
         'ORCHESTRATOR': f'http://127.0.0.1:{port}/api/runtime',
-        'TRACKER': f"{tracker_url or 'http://127.0.0.1:8002'}/api/runtime",
+        'TRACKER': f"{tracker_url or trades_client.DEFAULT_URL}/api/runtime",
     }
     collector = (env.get('SIGNAL_ENGINE_URL') or ('http://collector:8005' if docker else '')).rstrip('/')
     if collector:

@@ -31,6 +31,7 @@ from __future__ import annotations
 import logging
 from datetime import date, datetime
 from typing import Any, Awaitable, Callable
+from shared.contracts import trades_client   # T-2838: the one trades URL rule
 
 SCHEMA = "mm.readiness_stages.v1"
 STAGES = ("PROCESS_STARTED", "DEPENDENCIES_READY", "AUTH_READY", "DATA_READY", "WARM_COMPLETE", "MARKET_READY")
@@ -379,7 +380,6 @@ def reader(app: Any, *, tracker_url: str | None = None, http_ready: Callable[[st
     """The readiness part's build: the board and data-collection reads in process (their own caches), the services'
     /health/ready bodies (ideas in process; broker and trades inside the stack) and the broker's Kite accounts."""
     import asyncio
-    import os
     from datetime import timezone
 
     import httpx
@@ -388,7 +388,7 @@ def reader(app: Any, *, tracker_url: str | None = None, http_ready: Callable[[st
     from ideas.loopback_url import service_client
     from shared.observability.client import STARTUP_WARM_CALLER as BUILD_CALLER
     get_ready = http_ready or _ready_read
-    trades = (tracker_url or os.getenv("TRADE_TRACKER_URL") or "http://127.0.0.1:8002").rstrip("/")
+    trades = (tracker_url or trades_client.base_url() or trades_client.DEFAULT_URL).rstrip("/")
 
     async def local(path: str, accept: tuple = (200,)) -> tuple:
         try:

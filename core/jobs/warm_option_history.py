@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 from datetime import date, datetime, timedelta
 
@@ -30,6 +29,7 @@ import httpx
 import shared.session
 from shared.contracts import market_data_client
 from shared.session import IST
+from shared.contracts import trades_client   # T-2838: the one trades URL rule
 
 DOWN = 3
 OFF_HOURS = 5
@@ -86,7 +86,7 @@ def run(session: date, *, now: datetime | None = None, symbols: tuple[str, ...] 
     close = shared.session.quiet_since(now, sched)
     following = shared.session.next_session(close.date(), schedule=sched)
     base = market_data_client.base_url()
-    tracker = os.getenv("TRADE_TRACKER_URL", "http://127.0.0.1:8002").strip().rstrip("/")
+    tracker = trades_client.base_url()
     headers = {"X-MarketMind-Caller": CALLER}
     notes: list[str] = []
     contracts: list[dict] = []
