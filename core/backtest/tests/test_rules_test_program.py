@@ -84,3 +84,18 @@ def test_day_high_break_needs_two_closes():
     d = day_of(date(2023, 1, 2), [95, 95.5, 95.2, 95.4, 96, 96.2] + [95] * 60)
     sigs = rtp.day_hl_sustain([d], "NIFTY", "N8")
     assert [(s.side, s.close_at.strftime("%H:%M")) for s in sigs] == [("CE", "09:45")]
+
+
+def test_min_hold_time_stop_and_early_exit():
+    bars = [P(100, 121, 99, 110), P(110, 112, 95, 100), P(100, 101, 90, 92)]
+    assert rtp.walk_legs(bars, 100.0, 100.0, 80.0, 0.0, [(1, 1.0)], "none")[0][2] == "TARGET"
+    assert rtp.walk_legs(bars, 100.0, 100.0, 80.0, 0.0, [(1, 1.0)], "none", min_hold=2)[0][2] == "TIME"
+    assert rtp.walk_legs(bars, 100.0, 100.0, 80.0, 0.0, [(1, None)], "none", max_bars=2)[0][1:] == (99.95, "TIME_STOP")
+    early = rtp.walk_legs(bars, 100.0, 100.0, 80.0, 0.0, [(1, None)], "none", adverse=(3, 0.25))
+    assert early[0][2] == "EARLY_EXIT" and round(early[0][1], 2) == 99.95
+
+
+def test_add_to_winner_moves_the_stop_to_the_first_entry():
+    bars = [P(100, 111, 99, 110), P(110, 112, 99, 100)]
+    legs, added = rtp.add_winner(bars, 100.0, 80.0, 0.0, 0.5)
+    assert added and [round(e, 2) for e, _, _ in legs] == [100.05, 110.05] and legs[0][2] == "STOP"
