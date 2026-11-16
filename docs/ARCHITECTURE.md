@@ -263,7 +263,10 @@ the web server attaches it to proxied browser writes, ai (internet access) does 
 Spec `543472879:docs/designs/T-1394-layout-system.md`. Every screen (the React Ideas page in `core/web/components/desk` on
 `core/web/lib/desk-logic`, and every web page including the AI tab) uses the same zones: header with the page tabs, a
 KPI strip, an equal-height card grid with a detail drawer, and the right rail (Market & status panel, Alert box:
-CRITICAL pinned, newest first). The shell reads `GET /api/market/indices` once per poll for the whole app. Visual
+CRITICAL pinned, newest first). Alerts have one job per surface (owner 16 Nov 2026,
+`core/web/components/alerts-global/surfaces.js`): the banner shows only a new act-now alert once (what, entry, stop, T1,
+one action; sounds follow the same rule), the bell is today's history with each alert's state now, the rail (the Live
+button) is the live working list; all three read one Alert box answer and one acknowledgement. The shell reads `GET /api/market/indices` once per poll for the whole app. Visual
 values come from `core/config/ui/` (generated `ui-tokens.css`, `ui-layout.js`); shared logic in `core/web/lib/ui-core/`.
 Budgets in `core/config/ui/perf-budget.json` are enforced by the gate. Tests check behaviour, never pixels.
 

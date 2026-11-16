@@ -37,7 +37,7 @@ describe('ATM ± 2 signals', () => {
     for (const part of ['8.10 Cr', '(+4.00 L CE : +9.00 L PE change)', 'Corridor PCR · ATM ±2 strikes', '1.13', 'OTT Bullish', 'ADX 23.4',
       'PCR by window', 'ATM ±5 strikes: 0.94 / 1.01', 'CE long build-up pattern', 'pattern: call-side confluence 72 (not yet tested on past data) · 25000 CE long build-up',
       'CE short build-up pattern', 'pattern: call-side confluence 66 (not yet tested on past data) · 25050 CE short build-up', 'Balanced range (cut-offs ≥ 1.20 / ≤ 0.80, not yet tested on past data)',
-      'band MEDIUM (not yet tested on past data)', 'Rule match (unvalidated)', 'Unclassified', 'Long buildup', 'Left out: 24900', 'Score (not yet tested on past data)', '-10.5 pts from spot',
+      'band MEDIUM', 'Rule match (unvalidated)', 'Unclassified', 'Long buildup', 'Left out: 24900', 'Score of 100 (not yet tested on past data)', '-10.5 pts from spot',
       'ΔOI since 09:15 today', 'score 65 / 55, band 85 / 70) are not yet tested on past data']) expect(t).toContain(part);
     expect(t).not.toMatch(/\b(BUY|SELL)\b (CE|PE)|T1:|SL:|Credit:|Tgt:/);
     expect(filterMatrix(F.ATM.data[0].strikes_matrix, 'BUYER').map(r => r.strike)).toEqual([25000]);
@@ -149,13 +149,13 @@ describe('strike buildup lab', () => {
   it('counts classes as the backend gave them and shows materiality, quadrants and playback', () => {
     const t = R(<StrikeLabView {...props} mode="LIVE" isOpen />);
     for (const part of ['Long buildup: 1', 'Short buildup: 1', 'Unclassified: 1', 'Class threshold: price change ≥ 1.50% and OI change ≥ 2.25%',
-      'NIFTY strike quadrant', 'ATM: 25000 · Spot: 25,010.5', 'OI change % →', 'Price change % →', '25000 CE', '1 contracts left out', '● LIVE', '🕒 LIVE',
+      'NIFTY strike quadrant', 'ATM: 25000 · Spot: 25,010.5', 'OI change % →', 'Price change % →', '25000 CE', '1 contracts left out', '● LIVE', 'Play', 'LIVE',
       '±7 strikes', 'Calls (CE)']) expect(t).toContain(part);
     expect(countBuildups(F.LAB_STRIKES.strikes)).toEqual({ LONG_BUILDUP: 1, SHORT_BUILDUP: 1, SHORT_COVERING: 0, LONG_UNWINDING: 0, UNCLASSIFIED: 1 });
   });
   it('historical mode shows the scrubbed time and a no-data message per symbol', () => {
     const t = R(<StrikeLabView {...props} mode="HISTORICAL" isOpen={false} />);
-    expect(t).toContain('🕒 2026-10-07 09:30');
+    expect(t).toContain('2026-10-07 09:30');   // the clock glyph is the shared Icon (owner 16 Nov 2026)
     expect(t).toContain('MARKET CLOSED');
     expect(t).toContain('No recorded strike snapshots for 2026-10-07');
   });
@@ -166,8 +166,8 @@ describe('price vs OI', () => {
     const t = R(<PriceVsOiView symbol="NIFTY" setSymbol={noop} mode="HISTORICAL" setMode={noop} dates={['2026-10-07']} date="2026-10-07" setDate={noop}
       interval={1} setInterval={noop} strike={null} setStrike={noop} data={F.PVO} loading={false} {...base} />);
     for (const part of ['Expiry: 2026-10-13', 'ATM: 25000', 'Straddle: ₹210', 'Strike PCR: 1.092', '25000 strike matrix', 'Spot: ≈ ₹25,010.5',
-      'CE price ₹112', 'PE price ₹98', 'Straddle premium ₹210', 'CE open interest 76.00 L (+1.00 L)', '📈 Price (call vs put)', '25000 - straddle price + PCR',
-      '📊 OI (call vs put)', '📊 OI change (call vs put)', '25000 CE - price vs OI', '25000 PE - price vs OI']) expect(t).toContain(part);
+      'CE price ₹112', 'PE price ₹98', 'Straddle premium ₹210', 'CE open interest 76.00 L (+1.00 L)', 'Price (call vs put)', '25000 - straddle price + PCR',
+      'OI (call vs put)', 'OI change (call vs put)', '25000 CE - price vs OI', '25000 PE - price vs OI']) expect(t).toContain(part);
     expect(pointReading(F.PVO.series[1])).toMatch(/put OI rose more than call OI.*does not show who traded/);
   });
 });

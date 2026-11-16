@@ -95,7 +95,7 @@ export function serviceCards(board) {
       // a card with no latency names its service in words
       line: [p95 ? `Slow replies ${p95}` : null, v.freshness?.detail || null].filter(Boolean).join(' · ') || plainText(v.service || ''),
       p95: p95 || null, age: v.freshness?.age || null, late: String(v.freshness?.state || '').toUpperCase() === 'STALE',
-      stats: v.stats, sparkline: v.sparkline, sparklineLabel: v.sparklineLabel, footer: window || undefined, notes, freshness: v.freshness, service: v.service,
+      stats: v.stats, sparkline: v.sparkline, sparklineLabel: v.sparklineLabel, footer: window || undefined, notes, freshness: v.freshness, service: v.service, startingSince: c?.starting === true ? c.starting_since || null : null,
     };
   });
 }

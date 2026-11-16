@@ -6,7 +6,6 @@ import {createRequire} from 'node:module';
 import {describe, expect, it} from 'vitest';
 import {alertBox} from '../components/alerts-global/alert-box';
 import {evaluate, handledIds, isAlertRaised, nextRings, shellPollMs, soundsToPlay} from '../components/alerts-global/model';
-import {criticalNotice} from '../lib/ui-core/rail.js';
 
 const require = createRequire(import.meta.url);
 const FX = require('../lib/desk-logic/alerts-fx.js');
@@ -98,10 +97,6 @@ describe('T-3092 flow: how loudly, never whether', () => {
     const {effects} = evaluate({monitor: monitor(twenty), now: NOW, prefs: {muted: true}});
     expect(soundsToPlay(effects)).toEqual([]);
     expect(effects.filter(e => e.event === 'NEW_IDEA')).toHaveLength(20);
-  });
-  it('owner 13 Nov: an idea never shows a banner over the Market strip; only a critical alert does', () => {
-    expect(criticalNotice({critical: 0, idea: {word: 'NEW IDEA', contract: 'S1'}}, false)).toBeNull();
-    expect(criticalNotice({critical: 1, top: {word: 'YOUR STOP', contract: 'X'}}, false).text).toBe('Critical alert: YOUR STOP · X');
   });
 });
 

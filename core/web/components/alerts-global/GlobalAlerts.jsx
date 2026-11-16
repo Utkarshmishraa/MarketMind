@@ -26,10 +26,7 @@ function PendingBox({failed}) {
         <span className={styles.sound} aria-hidden="true"><Icon name="sound" size={13} /></span>
       </div>
       <ol className={styles.list}>{failed ? <li className={styles.empty}>Alerts not loaded yet: retrying.</li> : null}</ol>
-      <div className={styles.folds} aria-hidden="true">
-        <button type="button" className="ui-plain" tabIndex={-1}>▸ Seen today (0)</button>
-        <button type="button" className="ui-plain" tabIndex={-1}>▸ Information (0)</button>
-      </div>
+      <div className={styles.folds} aria-hidden="true" />
       <div className={styles.foot}>
         <p className={styles.checked}>Not checked yet</p>
       </div>

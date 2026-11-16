@@ -14,6 +14,7 @@
 // tests/t2492-health-areas.test.js). A read that did not answer is said plainly ("could not check"), never shown as fine.
 import {istClock, istClockLabel} from '@/lib/ist-format';
 import {readinessWords} from '@/lib/readiness';
+import {sessionVerdict} from './readiness-stages';
 import {plainText} from '@/lib/plain-words';
 import {sessionDayEra, sessionDayLine} from '@/lib/session-phase';
 
@@ -255,29 +256,20 @@ export function healthAreas(summary) {
 export const needsFixing = summary => summary.items.filter(x => x.urgency === 'act');
 
 /**
- * the Health KPI strip: Ready to trade (the server's verdict, lib/readiness.js readinessWords: the
- * header chip's) · Kite (good until) · Services (n of m up) · Tonight's jobs (n of m) · Backups. Loading until the page
- * has placed its cards.
+ * the Health KPI strip: Ready to trade · Kite (good until) · Services (n of m up) · Tonight's jobs (n of m) · Backups.
+ * Loading until the page has placed its cards. Spec row S5 (owner 16 Nov 2026): the Ready to trade tile computes no
+ * verdict of its own: it shows readiness-stages.js sessionVerdict over the server's staged readiness (`stages` = the
+ * readiness part {body, reason}), the same object the Session stages card shows, with the failing stage named.
  */
-export function healthKpis(summary, ready = true) {
+export function healthKpis(summary, ready = true, stages = null) {
   const source = 'System › Health items';
   const TONE = {act: 'crit', watch: 'act', unknown: 'act', info: 'ok'};
   const ids = [['ready', 'Ready to trade'], ['kite', 'Kite'], ['services', 'Services'], ['jobs', 'Tonight’s jobs'], ['backups', 'Backups']];
   if (!ready) return ids.map(([id, label]) => ({id, label, value: null, loading: true, source}));
-  const verdict = readinessWords(rec(summary.board?.header).readiness);
   const byId = Object.fromEntries(summary.items.map(x => [x.id, x]));
-  const worst = verdict.worst ? SHORT[verdict.worst.id] || verdict.worst.title : '';
-  // System 14 Nov ('Ready to trade' beside 'Market data stream not ready' on a weekend): off-market (the server's
-  // header.market_open false, from the session owner) a watch item is a check before the next session, named
-  const offMarket = rec(summary.board?.header).market_open === false;
-  const watchName = verdict.worst ? verdict.worst.title || worst : '';
-  const watchLine = offMarket
-    ? `${verdict.watch} ${verdict.watch === 1 ? 'check' : 'checks'} before the next session${watchName ? `: ${watchName}` : ''}`
-    : `${verdict.watch} to watch`;
-  const readyKpi = {id: 'ready', label: 'Ready to trade', state: verdict.tone === 'info' ? 'info' : verdict.tone,
-    value: verdict.state === 'fix' ? `${verdict.count} to fix` : verdict.state === 'ready' ? 'Ready' : 'Not checked',
-    change: verdict.state === 'fix' ? worst + (verdict.count > 1 ? ` +${verdict.count - 1}` : '') : verdict.state === 'ready' ? (verdict.watch ? watchLine : 'all fine') : '',
-    help: verdict.title.replace(/ Opens System › Health\.$/, ''), source};
+  const verdict = sessionVerdict(stages?.body || null, {reason: stages?.reason || ''});
+  const readyKpi = {id: 'ready', label: 'Ready to trade', state: verdict.tone, value: verdict.value, change: verdict.change,
+    help: verdict.help, source: 'System › Health › Session stages'};
   const tile = (id, label) => {
     const x = byId[id];
     if (!x) return {id, label, value: null, loading: !summary.board, reason: summary.board ? 'not in the server\'s readiness answer' : undefined, source};

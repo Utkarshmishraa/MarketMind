@@ -41,7 +41,7 @@
   "header": {
     "_about": "owner 22 Oct 19:05: the IST clock stays in the header and nothing from the footer is lost",
     "gap": 8,
-    "end": ["clock", "refresh", "alerts", "help"],
+    "end": ["clock", "refresh", "live", "alerts", "help"],
     "clock": {"format": "HH:MM", "timeZone": "Asia/Kolkata", "hover": "refresh age"},
     "helpMenu": ["help", "learn", "density", "version"],
     "_tabChars": "T-2574: the most characters of page-tab labels the header draws in its row (Backtest's five tabs, 45 characters, fit at 1366 x 768; System's six, 71, made the header 1,503 px wide). A page whose tabs need more keeps the open tab and, in order, every tab that still fits; the rest are links in a More menu at the end of the row. Rule: components/shell/nav.js foldTabs. T-3103: 56 = Backtest's six tabs, each drawn in full; T-3185: at 1366 they share the one row with the chips and the clock (fold below).",
@@ -68,6 +68,11 @@
     "shortNames": {"NIFTY": "Nifty", "BANKNIFTY": "Bank Nifty", "FINNIFTY": "Fin Nifty", "MIDCPNIFTY": "Midcap", "NIFTYNXT50": "Next 50", "SENSEX": "Sensex", "BANKEX": "Bankex", "NIFTYFPI": "FPI 150", "SENSEX50": "Sensex 50", "INDIAVIX": "VIX", "GIFTNIFTY": "GIFT Nifty"},
     "_phoneMinW": "T-2576: on a phone the index row keeps at least this many px of the strip (one index name and price); T-2764 (owner 4 Nov): nothing in the price strip is cut: the index row wraps to another line inside the strip instead",
     "phoneMinW": 120
+  },
+  "optionCharts": {
+    "_about": "Owner 16 Nov 2026 (Option chain item 9: the OI charts looked too big): chartMaxH = the tallest an OI / buildup / price-vs-OI chart draws (px, the CSS variable --oi-chart-h), so a chart plus its heading and its key numbers fits in about half a 1366 x 768 screen (384 px). strikeNear = the strikes either side of ATM a strike list shows before Show all.",
+    "chartMaxH": 300,
+    "strikeNear": 5
   },
   "alertsRail": {
     "_about": "T-2116 (owner 29 Oct): the right alerts rail is CLOSED on every page and width when a page loads (nothing remembers it open). It opens only from the alert icon in the header (the count of open alerts, critical highlighted); the icon again, Esc, a click outside or a page change close it. Open, it lies over the page at the breakpoint's box width (bp.*.box; the full width on a phone). Rule: lib/ui-core/rail.js.",

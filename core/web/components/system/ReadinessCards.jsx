@@ -12,7 +12,7 @@ import {istClock} from '@/lib/ist-format';
 import BanListPanel from '@/components/BanListPanel';
 import GlanceRows, {GlanceDot, LinkChips} from '@/components/ui/GlanceRows';
 import {loginNotice, needsFixing} from './health-summary';
-import {optionalRows, overallWords, serviceLines, stageRows, stagesUrgency, warmReads} from './readiness-stages';
+import {optionalRows, serviceLines, sessionVerdict, stageRows, stagesUrgency, warmReads} from './readiness-stages';
 import styles from './SystemScreens.module.css';
 
 /** The ban-list fixes: one NSE fetch (refused within a minute of the last try), or paste NSE's list. */
@@ -131,9 +131,11 @@ export function stagesCard(part) {
   const reads = warmReads(body).filter(r => r.level !== 'info');
   const optional = optionalRows(body).map(o => ({...o, testId: `optional-${o.key}`}));
   // UI refinement S5 (review of 16 Nov 2026: three verdicts: "Ready to trade", "Safe to trade?", "Ready for the
-  // session"): the one verdict is Safe to trade? at the top; this card lists the stages under it, with no verdict of its own
+  // session"): the one verdict is Safe to trade? at the top; this card lists the stages under it. Spec row S5: the
+  // Ready to trade tile and this card show the same sessionVerdict object, so they can never disagree
+  const verdict = sessionVerdict(body);
   return {id: 'health-stages', title: 'Session stages', urgency: stagesUrgency(body), count: rows.length,
-    help: `Behind Safe to trade?: ${overallWords(body)}.`,
+    verdict, help: `Ready to trade: ${[verdict.value, verdict.change].filter(Boolean).join(', ')}.`,
     body: <>
       <GlanceRows scope="health-stages" label="Ready for the session" rows={rows} testId="health-stages-rows" />
       {reads.length ? <ul className={styles.causes} data-testid="health-warm-reads-face">
