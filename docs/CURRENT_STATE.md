@@ -20,13 +20,13 @@
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
 - 16 Nov 19:21 IST · `fc2185c7` · collector deployed, check passed · collector at fc2185c7; no ticket names this commit
-- 16 Nov 19:19 IST · `fc2185c7` · deployed, check passed · T-3699, T-3704, T-3709, T-3710, T-3711, T-3712
-- 16 Nov 16:05 IST · `52301ece` · deployed, check passed · T-2892, T-2969, T-3067, T-3600, T-3676, T-3677, T-3678, T-3679, T-3687, T-3692, T-3693, T-3701, T-3702, T-3703
+- 16 Nov 19:19 IST · `fc2185c7` · deployed, check passed · T-3699, T-3704, T-3709, T-3710, T-3711, T-3712, T-3732
+- 16 Nov 16:05 IST · `52301ece` · deployed, check passed · T-2892, T-2969, T-3067, T-3457, T-3600, T-3676, T-3677, T-3678, T-3679, T-3687, T-3692, T-3693, T-3701, T-3702, T-3703
 - 16 Nov 14:48 IST · `cbc65889` · hotfix: web, check passed · T-3570
 - 16 Nov 13:52 IST · `fd507e97` · hotfix: ideas, check passed · ideas at fd507e97; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (115):
+**Open P0/P1 tickets** (122):
 
 - T-3094 P0 (in progress): Deep review of the idea-to-notification system: every limit with source and evidence, past patches, root caus…
 - T-3188 P0 (in review): Data lost in session is always backfilled: from Kite history, or the whole day refetched once connected
@@ -40,6 +40,7 @@
 - T-3560 P0 (in review): Release gate fd98dd2e: five stale tests after tonight's merges (lane OI/volume fixtures, config-context fixtu…
 - T-3561 P0 (in review): a failed Kite holdings read with an MCP fallback can overwrite holdings_snapshot.json with an empty list
 - T-3653 P0 (in review): Trades: Chance to recover by expiry card (owner 15 Nov, Tue 17 Nov expiry)
+- T-3726 P0 (in review): an option alert's plan stop never risks more than 35% of its premium; 1 tick slippage by default
 - T-2755 P1 (todo): Wire approved research-loop candidates into live cards (effective_config in the card builder), owner go-ahead…
 - T-2892 P1 (in review): Option bars still fall back to Kite history in session (~520 option history reads 09:30-10:30, historical bus…
 - T-3026 P1 (in review): Disk build-up slows the PC (owner 6 Nov: D: 62 GB free): web package cache 53 GB (keyed by work-copy name, ne…
@@ -52,8 +53,7 @@
 - T-3325 P1 (todo): Dashboard lists (owner 12 Nov): bring back how the last list did (worked/did not), pick lists as a tile grid…
 - T-3327 P1 (in review): AI note on a Desk idea withheld: 'Answer withheld: the model's answer contained a trade instruction ("buy")'…
 - T-3329 P1 (in review): Chart re-centred on every new candle (owner 12 Nov live)
-- T-3352 P1 (in review): Tonight after all jobs: compact the Docker disk file (Docker stopped; never succeeded so far, 74 GB file for…
-- … and 90 more (Development page)
+- … and 97 more (Development page)
 
 **Waits on the owner** (4; the Development page's Needs you rule):
 
@@ -62,7 +62,7 @@
 - T-3299 (in progress): MVP program (owner 11 Nov): incident fixes + lost Desk/Trades info + MVP backlog MM-MVP-001..031 (scenario fr…
 - T-3524 (in review): deeper F&O membership history so research grades can use the dated list (follow-up T-3500)
 
-**In-session checks pending** (18; open tickets whose notes say Monday or in session):
+**In-session checks pending** (30; open tickets whose notes say Monday or in session):
 
 - T-2273 (todo): [perf] api market-data /api/market/historical/{instrument_token}/{interval} over budget
 - T-2891 (todo): Past-session Day Review read takes 4.9 s in session (GET /api/ideas/day-review?session=2026-11-04, budget 500…
@@ -80,8 +80,16 @@
 - T-3677 (in review): S2 Broker writes 0 rows to the central log store
 - T-3678 (in review): S3 Manual job run prints every jobs log line twice
 - T-3679 (in review): S2 Readiness: BSE contracts are not judged
+- T-3687 (in review): a sent alert stays in Act now until its own exit (owner 16 Nov)
+- T-3692 (in review): a missed or price-failed first trigger ends an index's level trigger for the whole session
+- T-3693 (in review): the scenario alert limit (2 a session) counts across all 7 index roots
 - T-3695 (todo): an in-session quote older than 120 s is labelled KITE_CLOSED; NIFTYNXT50 option quotes stale all day
-- T-568 (todo): Reduce equity-scan latency with a measured fast lane
+- T-3699 (in review): System page Capacity card adds every index against the per-index scenario limit
+- T-3701 (in review): a lane alert waits a full minute for its confirmation pass
+- T-3702 (in review): spread flapping at the 2% limit sends 'Ready again' five times and the card shows the last time
+- T-3703 (in review): an evening-list row refused once is never tried again that day (only index rows retry)
+- T-3704 (in review): a breakdown in any F&O stock reaches the owner on time, not only evening-list stocks
+- … and 5 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
