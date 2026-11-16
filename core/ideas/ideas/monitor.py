@@ -215,8 +215,10 @@ def _detected(bar: datetime, seen: Any) -> datetime:
     return bar
 
 
-def cutoff_for(item: dict, idea: dict | None, cfg: dict) -> tuple[datetime | None, str]:
-    """(when this pending item stops being actionable, the reason it lapses then)."""
+def cutoff_for(item: dict, idea: dict | None, cfg: dict, sent: bool = False) -> tuple[datetime | None, str]:
+    """(when this pending item stops being actionable, the reason it lapses then). T-3687 (owner 16 Nov 2026): ``sent``
+    (its alert went out to the owner, ``sent_ideas``): the approval age window no longer applies; it ends at its own
+    exit (the idea ends, its contract stops trading) or at the end of the session."""
     at = _event_time(item)
     if at is None:
         return None, "no event time"
@@ -238,6 +240,8 @@ def cutoff_for(item: dict, idea: dict | None, cfg: dict) -> tuple[datetime | Non
     close = _at(day, close_on(cfg, day))
     if category == "OPTION_IDEA":
         if event_type in ACTIVATION_EVENTS:
+            if sent:
+                return close, "end of session"
             seen = _detected(at, item.get("received_at"))
             aged = seen + cfg["after_activation"]
             minutes = int(cfg["after_activation"].total_seconds() // 60)
@@ -252,7 +256,7 @@ def cutoff_for(item: dict, idea: dict | None, cfg: dict) -> tuple[datetime | Non
                       else "end of session")
             activated = next((_detected(_parse(e.get("at")), e.get("detected_at")) for e in (idea or {}).get("events") or []
                               if e.get("type") in ACTIVATION_EVENTS and _parse(e.get("at"))), None)
-            if activated is not None and activated + cfg["after_activation"] < cutoff:
+            if not sent and activated is not None and activated + cfg["after_activation"] < cutoff:
                 minutes = int(cfg["after_activation"].total_seconds() // 60)
                 return activated + cfg["after_activation"], f"age ({minutes} min after activation)"
             return min(cutoff, close), reason
@@ -260,15 +264,17 @@ def cutoff_for(item: dict, idea: dict | None, cfg: dict) -> tuple[datetime | Non
     return close, "end of session"
 
 
-def lapse_reason(item: dict, idea: dict | None, now: datetime, cfg: dict, contract: dict | None = None) -> str | None:
+def lapse_reason(item: dict, idea: dict | None, now: datetime, cfg: dict, contract: dict | None = None,
+                 sent: bool = False) -> str | None:
     """Why a PENDING item has lapsed at ``now``, or None while it is still actionable. ``contract`` is the
     contract_check result for the item's contract (None = not checked)."""
     if item.get("status") != PENDING:
         return None
-    return window_reason(item, idea, now, cfg, contract)
+    return window_reason(item, idea, now, cfg, contract, sent)
 
 
-def window_reason(item: dict, idea: dict | None, now: datetime, cfg: dict, contract: dict | None = None) -> str | None:
+def window_reason(item: dict, idea: dict | None, now: datetime, cfg: dict, contract: dict | None = None,
+                  sent: bool = False) -> str | None:
     """The approval window rule of a queue item whatever its status: why its window has passed at ``now``, or None while
     it is inside it. ``lapse_reason`` applies it to PENDING rows (and the sweep stores the lapse); T-1731 applies it to
     HELD_BACKTEST rows at read / approve time only (``held_window_passed``), so a held card keeps its status."""
@@ -284,10 +290,28 @@ def window_reason(item: dict, idea: dict | None, now: datetime, cfg: dict, contr
         return f"idea no longer valid ({last or status})"
     if contract is not None and contract["state"] in NOT_LIVE:
         return f"contract {contract['state']} ({contract['reason']})"
-    cutoff, reason = cutoff_for(item, idea, cfg)
+    cutoff, reason = cutoff_for(item, idea, cfg, sent)
     if cutoff is not None and now >= cutoff:
         return reason
     return None
+
+
+def sent_ideas(store, today: date) -> set[str]:
+    """T-3687: the ideas of ``today``'s session whose alert was SENT to the owner and has not ended (lifecycle state in
+    SENT, ideas/alerts/lifecycle.py): their queue rows keep their window to their own exit or the end of the session.
+    An unreadable store gives none (the approval window applies as before) and says so in the log."""
+    from ideas.alerts import lifecycle, service as alert_service
+    try:
+        with store.connect() as conn:
+            found = alert_service.tracks(conn, today.isoformat())
+    except Exception:  # noqa: BLE001 - the 30-min approval window still applies; logged, never silent
+        _log.warning("sent_ideas_unreadable", exc_info=True)
+        return set()
+    return {i for i, t in found.items() if t.get("sent_at") and t.get("state") in lifecycle.SENT}
+
+
+def _sent(item: dict, sent: set[str]) -> bool:
+    return str((item.get("payload") or {}).get("idea_id") or "") in sent
 
 
 def _item_contract(item: dict, rows, today: date) -> dict | None:
@@ -329,9 +353,10 @@ def _sweep(store, now: datetime, today: date, catalogue_rows, cfg: dict, before:
     # every other writer of the Orchestrator queued behind it ('database is locked', /health unanswered). Decide every
     # lapse first, with no transaction open; then apply them in one short transaction.
     due: list[tuple[str, str, bool]] = []
+    sent = sent_ideas(store, today)
     for item in items:
         idea = ideas.get((item.get("payload") or {}).get("idea_id"))
-        reason = lapse_reason(item, idea, now, cfg, _item_contract(item, catalogue_rows, today))
+        reason = lapse_reason(item, idea, now, cfg, _item_contract(item, catalogue_rows, today), _sent(item, sent))
         if reason:
             due.append((item["event_id"], reason, queue_kind(item, cfg) == "lifecycle"))
     lapsed: list[tuple[str, str]] = []
@@ -365,9 +390,10 @@ def project_lapses(store, items: list[dict], now: datetime | None = None, catalo
     ideas = store.ideas_by_id((i.get("payload") or {}).get("idea_id") for i in candidates)
     out: list[tuple[str, str]] = []
     at = _iso(now)
+    sent = sent_ideas(store, today)
     for item in candidates:
         reason = lapse_reason(item, ideas.get((item.get("payload") or {}).get("idea_id")), now, cfg,
-                              _item_contract(item, catalogue_rows, today))
+                              _item_contract(item, catalogue_rows, today), _sent(item, sent))
         if not reason:
             continue
         lifecycle = queue_kind(item, cfg) == "lifecycle"   # T-3111: Inbox.close_notice's status and note
@@ -398,9 +424,10 @@ def held_window_passed(store, items: list[dict], now: datetime | None = None, ca
     today = now.astimezone(IST).date()
     ideas = store.ideas_by_id((i.get("payload") or {}).get("idea_id") for i in held)
     out: dict[str, str] = {}
+    sent = sent_ideas(store, today)
     for item in held:
         reason = window_reason(item, ideas.get((item.get("payload") or {}).get("idea_id")), now, cfg,
-                               _item_contract(item, catalogue_rows, today))
+                               _item_contract(item, catalogue_rows, today), _sent(item, sent))
         if reason:
             out[item["event_id"]] = f"held card's window passed ({reason})"
     return out
@@ -434,7 +461,9 @@ def check_before_approval(store, event_id: str, now: datetime | None = None, cat
         return None
     now = now or clock()
     idea = store.ideas_by_id([(item.get("payload") or {}).get("idea_id")]).get((item.get("payload") or {}).get("idea_id"))
-    reason = lapse_reason(item, idea, now, cfg, _item_contract(item, catalogue_rows, now.astimezone(IST).date()))
+    today = now.astimezone(IST).date()
+    reason = lapse_reason(item, idea, now, cfg, _item_contract(item, catalogue_rows, today),
+                          _sent(item, sent_ideas(store, today)))
     if reason:
         store.inbox.lapse(event_id, reason, by="approval check")
     return reason
