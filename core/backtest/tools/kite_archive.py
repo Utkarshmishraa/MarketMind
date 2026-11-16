@@ -467,24 +467,22 @@ def add_reduced(day: str, outbox: Path = OUTBOX, market_minds: Path | None = Non
 
 
 def retire_raw(day: str, outbox: Path = OUTBOX, market_minds: Path | None = None) -> int:
-    """T-3302: the D: copy of a reduced day's ORIGINAL raw files goes once (a) the live originals are gone, (b) the day's
-    manifest lists the reduced datasets and (c) its external-drive receipt verifies that manifest, so the external drive
-    holds the originals checked against their SHA-256. Their entries move to ``external_only`` (kept with rows and
-    SHA-256, read by the live retention check); the files stay on the external drive. Returns the files removed."""
-    from collector.raw_retention import ARCHIVE_DATASETS
+    """T-3302: the D: copy of a day's ORIGINAL raw files goes once its external-drive receipt verifies the manifest that
+    lists them, so the external drive holds the originals checked against their SHA-256. Their entries move to
+    ``external_only`` (kept with rows and SHA-256, read by the live retention check); the files stay on the external
+    drive. Returns the files removed. Storage audit 16 Nov 2026 (P4, lead): the receipt alone decides; until then it
+    also waited for the live originals to go and the reduced copy (about 10 sessions), keeping a second and third D: copy
+    of 3.3 GB a session. The live originals still go only behind their own checks (collector.raw_retention), which accept
+    originals listed in ``external_only``; ``market_minds`` is kept for the callers' signature."""
     from shared.contracts.archive_copy import RECEIPT, mirrored_blocker
-    market_minds = market_minds or DATA / "market_minds"
     folder = outbox / f"date={day}"
-    if list((market_minds / "raw" / f"date={day}").glob("raw-*.parquet")):
-        return 0
     try:
         manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return 0
     files = [f for f in manifest.get("files") or [] if isinstance(f, dict)]
     raw = [f for f in files if f.get("dataset") == "raw_ticks"]
-    sets = {f.get("dataset") for f in files}
-    if not raw or not set(ARCHIVE_DATASETS.values()) <= sets or mirrored_blocker(folder, manifest):
+    if not raw or mirrored_blocker(folder, manifest):
         return 0
     receipt = json.loads((folder / RECEIPT).read_text(encoding="utf-8-sig"))
     at = datetime.now(timezone.utc).isoformat()
@@ -511,6 +509,17 @@ def reduced_pass(outbox: Path = OUTBOX, market_minds: Path | None = None) -> dic
             added = add_reduced(iso, outbox, market_minds)
             if added:
                 out["added"][iso] = added
+            gone = retire_raw(iso, outbox, market_minds)
+            if gone:
+                out["retired"][iso] = gone
+        except Exception as exc:
+            out["errors"].append(f"{iso}: {type(exc).__name__}: {str(exc)[:160]}")
+    # P4 (16 Nov 2026): every archive day whose originals have their verified external copy, reduced or not
+    for folder in sorted(outbox.glob("date=*")) if outbox.is_dir() else []:
+        iso = folder.name.split("=", 1)[1]
+        if iso in out["retired"]:
+            continue
+        try:
             gone = retire_raw(iso, outbox, market_minds)
             if gone:
                 out["retired"][iso] = gone

@@ -48,6 +48,22 @@ def day_files(root: Path, day: date) -> List[Path]:
     return [kept] if kept.is_file() else []
 
 
+def day_note(root: Path, day: date) -> Optional[str]:
+    """Storage audit 16 Nov 2026 (P3): the whole raw capture stays only ``capture.keep_raw_sessions`` (3) sessions; after
+    that a day holds only its reduced kept set and its originals live on the external drive (the Kite archive), for a
+    configured number of sessions there. None when the day's originals are here (or the day was never captured: then
+    "not captured" is the true answer); else the plain words a reader shows instead of failing."""
+    if rc.raw_day_files(root, day):
+        return None
+    folder = rc.raw_day_dir(root, day)
+    if (folder / rr.REDUCED_DIR / rr.KEPT_FILE).is_file():
+        return (f"raw ticks for {day.isoformat()} are archived on the external drive; only the kept set (positions, "
+                f"ideas, picks, indices and index options near the money) is still here")
+    if folder.is_dir():
+        return f"raw ticks for {day.isoformat()} are no longer kept here (archived on the external drive)"
+    return None
+
+
 def _filter(instrument: Union[str, int], start: datetime, end: datetime):
     import pyarrow as pa
     import pyarrow.dataset as ds

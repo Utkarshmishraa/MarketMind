@@ -42,7 +42,7 @@
 <text class="mm-t mm-small" x="18" y="407" text-anchor="start" font-size="12" fill="currentColor">Live ticks</text>
 <text class="mm-t mm-small mm-muted" x="582" y="407" text-anchor="end" font-size="12" fill="currentColor">5 trading days (signal_engine.yaml)</text>
 <text class="mm-t mm-small" x="18" y="424" text-anchor="start" font-size="12" fill="currentColor">Raw market capture</text>
-<text class="mm-t mm-small mm-muted" x="582" y="424" text-anchor="end" font-size="12" fill="currentColor">10 trading days (signal_engine.yaml)</text>
+<text class="mm-t mm-small mm-muted" x="582" y="424" text-anchor="end" font-size="12" fill="currentColor">3 trading days (signal_engine.yaml)</text>
 <text class="mm-t mm-small" x="18" y="441" text-anchor="start" font-size="12" fill="currentColor">NSE F&amp;O end-of-day store</text>
 <text class="mm-t mm-small mm-muted" x="582" y="441" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
 <text class="mm-t mm-small" x="18" y="458" text-anchor="start" font-size="12" fill="currentColor">Raw capture spool</text>

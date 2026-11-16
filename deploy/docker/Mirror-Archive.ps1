@@ -24,7 +24,8 @@ jobs side removes the run's files, and then the package, only behind that receip
 param(
     [string]$Outbox = '',
     [string]$Target = 'E:\MarketMind-archive',
-    [string]$Now = ''        # tests: the receipt time
+    [string]$Now = '',       # tests: the receipt time
+    [int]$RawKeepSessions = -1   # tests; -1 = deploy\ops.conf ARCHIVE_RAW_KEEP_EXTERNAL_SESSIONS
 )
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -138,7 +139,46 @@ foreach ($ext in @(Get-ArchiveDays $Target | Where-Object { $_.Name -like 'date=
         $seeded += $ext.Name
     } catch { $failed += "$($ext.Name) ($($_.Exception.Message))" }
 }
+# Storage audit 16 Nov 2026 (P14, lead): the whole raw originals (3.3 GB a session) are kept on the external drive for
+# deploy\ops.conf ARCHIVE_RAW_KEEP_EXTERNAL_SESSIONS sessions (archive days that still hold raw originals there), not
+# forever. An older day's raw_ticks\ files go, oldest first, only when ALL of these hold: its D: manifest no longer lists
+# them (retired on D:, kept as external_only), its manifest lists the reduced kept set, bars and summary (kept forever)
+# and those files verify on the drive, and a NEWER raw day has a verified copy (its receipt). One record per day:
+# raw-pruned.json in that drive folder (file, SHA-256, when, why). Nothing else in the day is touched.
+$prunedRaw = @()
+try {
+    . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')   # Get-MmOpsNumber
+    $keepExt = if ($RawKeepSessions -ge 0) { $RawKeepSessions } else { [int](Get-MmOpsNumber -Key 'ARCHIVE_RAW_KEEP_EXTERNAL_SESSIONS' -Default 20) }
+    $rawOnE = @(Get-ChildItem -LiteralPath $Target -Directory -Filter 'date=*' -ErrorAction SilentlyContinue |
+        Where-Object { @(Get-ChildItem -LiteralPath (Join-Path $_.FullName 'raw_ticks') -Filter '*.parquet' -File -ErrorAction SilentlyContinue).Count } |
+        Sort-Object Name)
+    if ($keepExt -gt 0 -and $rawOnE.Count -gt $keepExt) {
+        $newerVerified = @($rawOnE | Where-Object { Test-Mirrored (Join-Path $Outbox $_.Name) } | ForEach-Object Name)
+        foreach ($old in @($rawOnE[0..($rawOnE.Count - $keepExt - 1)])) {
+            if (-not @($newerVerified | Where-Object { $_ -gt $old.Name }).Count) { continue }
+            $dManifest = Join-Path (Join-Path $Outbox $old.Name) 'manifest.json'
+            if (-not (Test-Path -LiteralPath $dManifest)) { continue }
+            $dm = Get-Content -LiteralPath $dManifest -Raw | ConvertFrom-Json
+            if (@($dm.files | Where-Object { $_.dataset -eq 'raw_ticks' }).Count) { continue }   # not retired on D: yet
+            $reduced = @($dm.files | Where-Object { $_.dataset -in @('raw_kept', 'raw_bars_1m', 'raw_minute_summary') })
+            if ($reduced.Count -lt 3) { continue }                                                 # no reduced copy: keep
+            $ok = $true
+            foreach ($f in $reduced) { $p = Join-Path $old.FullName $f.file; if (-not (Test-Path -LiteralPath $p) -or (Get-Hash $p) -ne $f.sha256) { $ok = $false } }
+            if (-not $ok) { continue }
+            $gone = @()
+            foreach ($file in @(Get-ChildItem -LiteralPath (Join-Path $old.FullName 'raw_ticks') -Filter '*.parquet' -File)) {
+                $gone += [ordered]@{ file = "raw_ticks/$($file.Name)"; sha256 = (Get-Hash $file.FullName); bytes = $file.Length }
+                Remove-Item -LiteralPath $file.FullName -Force
+            }
+            [ordered]@{ schema = 'mm.archive_raw_pruned.v1'; day = $old.Name; at = $(if ($Now) { $Now } else { (Get-Date).ToString('o') })
+                        kept_sessions = $keepExt; files = $gone
+                        why = "older than the newest $keepExt raw days on this drive; the reduced kept set, bars and summary stay (verified)" } |
+                ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $old.FullName 'raw-pruned.json') -Encoding utf8
+            $prunedRaw += $old.Name
+        }
+    }
+} catch { $failed += "raw retention on the drive ($($_.Exception.Message))" }
 $left = Get-Waiting
-Write-Status ($(if ($failed.Count) { 'VERIFY_FAILED' } else { 'OK' })) $copied $left ($(if ($failed.Count) { "checksum or copy failed for: $($failed -join ', ') (kept in the outbox, no receipt)" } else { '' })) $seeded
+Write-Status ($(if ($failed.Count) { 'VERIFY_FAILED' } else { 'OK' })) $copied $left ($(if ($failed.Count) { "checksum or copy failed for: $($failed -join ', ') (kept in the outbox, no receipt)" } elseif ($prunedRaw.Count) { "raw originals older than the kept sessions removed from the drive: $($prunedRaw -join ', ')" } else { '' })) $seeded
 Write-Host "Archive mirror: copied and verified $($copied.Count) day(s) to $Target; copied back $($seeded.Count); failed $($failed.Count); waiting $(@($left).Count)."
 if ($failed.Count) { exit 1 }

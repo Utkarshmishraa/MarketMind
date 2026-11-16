@@ -1187,7 +1187,7 @@ settings:
     min_free_mb: 20000
     max_pending: 50000
     silent_after_s: 600
-    keep_raw_sessions: 10
+    keep_raw_sessions: 3
     near_money_pct: 2.0
     budget_warn_days: 30
     budget_act_days: 7
@@ -4376,6 +4376,22 @@ settings:
   meaning: 'An unfinished copy of a failed backup run is removed once its day is this many days old (owner 16 Nov 2026).'
   unit: days
   range: 1-7
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
+- id: ops.archive_raw_keep_external_sessions
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: ARCHIVE_RAW_KEEP_EXTERNAL_SESSIONS
+  default: '20'
+  label: Raw capture sessions kept on the external drive
+  meaning: 'The whole raw capture originals stay in the Kite archive on the external drive for this many sessions; an older day keeps its reduced kept set, 1-minute bars and summary forever (storage audit 16 Nov 2026, P14; Mirror-Archive.ps1). 0 keeps every day. UNCALIBRATED.'
+  unit: sessions
+  range: 0-250
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
   enforcement: ENFORCED

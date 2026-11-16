@@ -125,7 +125,7 @@ capture:                      # MVP-004..008 (owner 11 Nov 2026): every Kite Web
   # indices, index futures and index options near the money; 1-minute bars and per-minute bid/ask/OI summaries of
   # everything. Other raw ticks stay whole keep_raw_sessions trading sessions, then are reduced; an original is deleted
   # only after its reduced copy verified and the archive holds both on D: and on the external drive. 0 = keep all.
-  keep_raw_sessions: 10       # owner example "for example 10". UNCALIBRATED
+  keep_raw_sessions: 3        # was the owner's example 10; lead 16 Nov 2026 (storage audit P3: 3.3 GB a session): 3. UNCALIBRATED
   near_money_pct: 2.0         # index option strikes within 2 % of the underlying's day low-high are kept raw. UNCALIBRATED
   budget_warn_days: 30        # System check: a disk (data, D: archive, external) holds fewer days of raw capture. UNCALIBRATED
   budget_act_days: 7          # System act now below this. UNCALIBRATED
