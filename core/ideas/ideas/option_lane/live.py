@@ -147,7 +147,8 @@ class LiveLane:
                         schedule=self._schedule(), pending=self.pending, follow=self.follow,
                         scanner=getattr(getattr(svc, "next_up", None), "lane_rows", None),
                         ban=lambda day: ban_gate.status(getattr(svc, "ban_list", None), day),
-                        first_bar=lambda token, day: bar_source.first_bar(token=token, day=day), bar_levels=True)
+                        first_bar=lambda token, day: bar_source.first_bar(token=token, day=day), bar_levels=True,
+                        sleep=clk.sleep)
 
     def _schedule(self):
         """The service's loaded session schedule (None: shared.session loads it): no file stat on the event loop."""

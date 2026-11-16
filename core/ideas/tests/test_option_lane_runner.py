@@ -264,3 +264,42 @@ def test_a_refused_lane_row_stays_watch_with_its_words(store):
                                           now=OPENED + timedelta(minutes=11))
     assert out == {"desk_action": desk_action.WATCH, "watch_reason": "Not alerted: spread 4% (max 1%)"}
     assert group == "liquidity"
+
+
+def _rereading(lane: Lane, at: datetime, waited: list) -> LaneDeps:
+    """The lane's deps with a sleep that moves the fixed clock (3 s after ``at``) by what it waits."""
+    from dataclasses import replace
+    now = [at + timedelta(seconds=3)]
+
+    async def sleep(seconds):
+        waited.append(seconds)
+        now[0] += timedelta(seconds=seconds)
+    return replace(lane.deps(at), sleep=sleep, clock=lambda: now[0])
+
+
+def test_t3658_a_failed_price_read_is_read_again_within_the_close_not_a_minute_later(store):
+    """Live 16 Nov 2026: a contract picked this close gave "no quote came back" and waited for the next one-minute close
+    (alerts 70-127 s after their candle). Now it is read once more ``QUOTE_REREAD_S`` later in the same close and judged
+    by the same four checks: written 15 s after the candle, one decision, no RETRY. Fails on the code before T-3658."""
+    answers = iter([(None, "no quote came back")])
+    lane = Lane(store, lambda c, now: next(answers, None) or _good(c, now))
+    at, waited = OPENED + timedelta(minutes=10, seconds=2), []
+    (result,) = asyncio.run(runner.run_bar_close(at, _rereading(lane, at, waited)))
+    assert waited == [runner.QUOTE_REREAD_S] and lane.quote_reads == 2
+    assert result.state == "ALERTED" and result.delay_s == 15.0
+    assert [r["state"] for r in _rows(store, "SELECT state FROM option_lane_log")] == ["ALERTED"]
+
+
+def test_t3658_a_second_stale_read_still_retries_on_the_next_close(store):
+    lane = Lane(store, lambda c, now: _good(c, now, age_s=40.0))   # stale both times: the price gate holds
+    at, waited = OPENED + timedelta(minutes=10, seconds=2), []
+    (result,) = asyncio.run(runner.run_bar_close(at, _rereading(lane, at, waited)))
+    assert result.state == "RETRY" and result.check["failed_check"] == "price" and waited == [runner.QUOTE_REREAD_S]
+    assert lane.quote_reads == 2 and not _rows(store, "SELECT * FROM notification_inbox")
+
+
+def test_t3658_a_good_read_never_waits(store):
+    lane = Lane(store, _good)
+    at, waited = OPENED + timedelta(minutes=10, seconds=2), []
+    (result,) = asyncio.run(runner.run_bar_close(at, _rereading(lane, at, waited)))
+    assert result.state == "ALERTED" and result.delay_s == 5.0 and waited == [] and lane.quote_reads == 1

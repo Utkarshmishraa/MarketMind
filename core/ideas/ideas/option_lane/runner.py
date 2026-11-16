@@ -51,6 +51,11 @@ from ideas.ideas.simulate import contract_payload
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 FINAL = (record.ALERTED, record.REFUSED)   # decisions whose delay is the lane's (a missed trigger was seen late)
+# T-3658 (live 16 Nov 2026: 23 of 33 decisions written 60-190 s after their candle were price reads retried on the next
+# one-minute close: "no quote came back" for a contract picked this close, a quote 15-43 s old): a contract whose price
+# could not be read is read once more this many seconds later, inside the same close. An engineering margin (a new
+# contract's first ticks / a fresh quote), not a market value; the four checks judge the second read exactly as the first
+QUOTE_REREAD_S = 10.0
 
 
 def _strategies(deps: LaneDeps):
@@ -162,6 +167,7 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
     if deps.follow is not None:   # every contract the lane picked this close: its quotes are taped for the session
         deps.follow([contract_payload(c) for c, _ in chosen.values() if c is not None])
     answers = await deps.quote_reader(wanted) if wanted else {}
+    answers = await _read_again(deps, wanted, answers, win.close, cfg)
     decisions = []
     for trigger in fresh.values():
         contract, strategy = chosen[trigger.trigger_id]
@@ -242,6 +248,22 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
         _log_result(result, cfg["hard_delay_s"])
         results.append(result)
     return results
+
+
+async def _read_again(deps: LaneDeps, wanted: list[dict], answers: dict, close_at, cfg: dict) -> dict:
+    """The contracts whose price read failed a retryable price check (check.judge: no quote, not live, stale, no bid
+    and ask) are read once more ``QUOTE_REREAD_S`` later; their new answers replace the old. Nothing is waited for when
+    every read passed or ``deps.sleep`` is None (a replay, a test). A read still failing is judged as before (RETRY on
+    the next close, ended after max_retry_closes): the price gate is unchanged."""
+    if deps.sleep is None or not wanted:
+        return answers
+    now = deps.clock()
+    again = [p for p in wanted if (v := check.judge(answers.get(str(p["tradingsymbol"]).upper()), p, now, close_at, cfg))
+             .failed == check.PRICE and not v.final]
+    if not again:
+        return answers
+    await deps.sleep(QUOTE_REREAD_S)
+    return {**answers, **await deps.quote_reader(again)}
 
 
 _BAR_LEVELS: dict = {}   # (session, root) -> (high, low) read from the previous session's 1-minute bars

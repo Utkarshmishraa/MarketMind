@@ -79,6 +79,9 @@ class LaneDeps:
     # T-3658: an index root with no stored day candle takes the previous session's high and low from its complete
     # 1-minute bars (runner._bar_levels). The live lane (live and replay) sets it; False: stored day candles only (a test)
     bar_levels: bool = False
+    # T-3658: waits seconds (the live lane: ideas.clock.sleep); a failed price read is read once more within the close
+    # (runner._read_again). None: no second read, the next close retries (a replay, a test)
+    sleep: Callable[[float], Awaitable[Any]] | None = None
 
 
 @dataclass(frozen=True)
