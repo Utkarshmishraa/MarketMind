@@ -6313,6 +6313,18 @@ settings:
     config_error_exit_codes:
     - 2
     require_output: false
+  - name: fundamentals_refresh
+    module: fundamentals.job
+    schedule:
+      after_close_minutes: 30
+      hold: night
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 1800
+    max_retries: 0
+    config_error_exit_codes:
+    - 2
+    require_output: false
   - name: fo_bhavcopy_fetch
     module: backtest.tools.fo_bhavcopy
     args:
@@ -10579,6 +10591,77 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'House choices; no exchange source sets them.'
+- id: ops.fundamentals_refresh
+  group: data
+  source:
+    kind: yaml
+    file: core/config/fundamentals.yaml
+    path: fundamentals
+  label: Company research refresh
+  meaning: 'Owner 16 Nov 2026 ("work on missing", "scraping allowed" politely). The after-close job fundamentals_refresh reads the watchlist in companies (NSE symbol, BSE code, ISIN, the company IR page once the owner names it): ai''s stored exchange filings, BSE announcements and the IR page, each source with its own switch (enabled), hard daily request cap (daily_request_cap; robots.txt reads count) and pause between requests to one host. A source that answers 401 / 403 / 429 / 451 or a login or captcha page is disabled until the owner re-enables it (python -m fundamentals.job --enable-source <id>). At most max_companies companies and max_documents_per_company new documents each per run, filings of the last listing_days days; ai_extract sends each new text to ai for extraction (ai_timeout_seconds); hold_ist is the window (schedule anchors) inside which the job never runs on a day that is or may be a session. Rs 0: no paid or metered service and no paid fallback. Decision support only.'
+  unit: block
+  range: see keys
+  risk_class: OPERATIONS
+  status: OWNER_CHOICE
+  choice: 'Request caps, pauses, the watchlist and the hold window are politeness and scope choices (no exchange or regulator source sets them); the reconcile tolerance has its own row.'
+  enforcement: ENFORCED
+  enforcement_evidence: core/fundamentals/job.py (held, refresh) and core/fundamentals/intake.py PoliteFetcher (switch, daily cap counted in fundamentals.sqlite3, robots.txt, refusal disables); core/fundamentals/tests/test_intake.py, test_job.py
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: rules.fundamentals_reconcile_tolerance
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/fundamentals.yaml
+    path: fundamentals.reconcile.tolerance_pct
+  default: 2.0
+  label: Order book reconciliation tolerance
+  meaning: 'Closing order book = opening + new firm orders - revenue executed - cancellations + adjustments. A residual within this percent of the reported closing book is RECONCILED, beyond it UNEXPLAINED (shown, never hidden). Display only: no alert, gate or size reads it.'
+  unit: percent
+  range: 0-20
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: core/fundamentals/backlog.py reconcile; core/fundamentals/tests/test_store_records.py
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'To be measured on the first companies'' reported books (audit 2026-11-16 section 6.3).'
+- id: data.news_extract_model
+  group: data
+  source:
+    kind: env
+    name: AIAD_NEWS_EXTRACT_MODEL
+    service: ai
+  default: '1'
+  label: AI extraction of filings (local model switch)
+  meaning: 'ai''s schema-locked local Qwen extraction of order and results facts (aiad.news.extract). 0 = off: the rule-based reader alone, labelled RULES. Local and free only; there is no other provider and never a paid fallback.'
+  unit: switch
+  range: 0 or 1
+  risk_class: OPERATIONS
+  status: OWNER_CHOICE
+  choice: 'An on/off switch for a free local model; no market value.'
+  enforcement: ENFORCED
+  enforcement_evidence: ai/src/aiad/news/extract.py model_enabled; ai/tests/test_news_extract.py
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.news_extract_daily_cap
+  group: data
+  source:
+    kind: env
+    name: AIAD_NEWS_EXTRACT_DAILY_CAP
+    service: ai
+  default: '40'
+  label: AI extraction calls per day (hard cap)
+  meaning: 'At most this many local-model extraction calls a day (counted in news.sqlite3 news_extract_calls); beyond it the rule-based reader alone, labelled.'
+  unit: calls per day
+  range: 0-1000
+  risk_class: OPERATIONS
+  status: OWNER_CHOICE
+  choice: 'A load bound on the local model; no market value.'
+  enforcement: ENFORCED
+  enforcement_evidence: ai/src/aiad/news/extract.py daily_cap, _take_call; ai/tests/test_news_extract.py
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 ignored:
 - file: core/config/strategy_ideas.yaml
   pattern: schema_version

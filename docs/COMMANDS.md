@@ -195,6 +195,11 @@ python -m backtest.tools.fo_bhavcopy load; python -m backtest.tools.fo_iv
 # 3. MODELLED premium vs REAL closes, 2025 onward, by moneyness / days to expiry / VIX (reads the backtest daily cache):
 python -m backtest.tools.fo_model_check --out ..\local-data\reviews\fo-model-check.json
 # Tests (WSL, from core): pytest backtest/tests/test_t3449_fo_real_prices.py
+# Company research (core/fundamentals, store fundamentals.sqlite3 in jobs-state; config/fundamentals.yaml): the after-close
+# job by hand (off-market only; it exits SKIPPED inside the hold), and the owner's re-enable of a source that refused us:
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m fundamentals.job"
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m fundamentals.job --enable-source bse_announcements"
+# Tests (WSL, from core): pytest fundamentals/tests ; ai extraction (WSL, from ai): pytest tests/test_news_extract.py
 # T-3454: research rows on day candles with costs futures price their development trades on these dated futures day bars
 # (FUTURES_DAILY_BARS, backtest.research.futures_bars). Tests: pytest backtest/tests/test_t3454_futures_daily_bars.py
 # 4. T-3524: the dated F&O stock list + membership history from every inbox file (about 18 min, ~300 MB; WSL, from core),

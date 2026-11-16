@@ -68,6 +68,18 @@ class ApplyRequest(BaseModel):
     confirm: bool
 
 
+class NewsExtractRequest(BaseModel):
+    """One filing's text for aiad.news.extract (core's company research intake sends it; the text is never stored)."""
+    model_config = {"extra": "forbid"}
+    text: str = Field(min_length=1, max_length=400_000)
+    title: str = Field(default="", max_length=400)
+    url: str = Field(default="", max_length=2000)
+    symbol: str = Field(default="", max_length=40)
+    kind: str = Field(default="AUTO", pattern=r"^(AUTO|ORDER|RESULTS)$")
+    published_at: str | None = Field(default=None, max_length=40)
+    trailing_revenue_cr: float | None = Field(default=None, gt=0)
+
+
 class AskMarketMindRequest(BaseModel):
     """T-2450 Ask MarketMind: the question, MarketMind's facts (computed by MIA with no AI), an optional subject and the
     conversation to continue (kept in AIAD's database, never in the browser)."""
@@ -573,6 +585,67 @@ def create_app(
         except sqlite3.Error as exc:
             return {"symbols": {}, "window_hours": window_hours, "as_of": None, "status": "UNAVAILABLE",
                     "reason": f"the AI news store could not be read ({type(exc).__name__})"}
+
+    @app.get("/v1/news/filings")
+    def news_filings(symbol: str, days: int = 30, client: str = Depends(client_guard)) -> dict:
+        """The stored exchange filings that name ``symbol`` (link = the filing document), for core's company research
+        intake (core/fundamentals/intake.py). Read-only; never fetches feeds."""
+        import sqlite3
+
+        from aiad.news import extract as news_extract
+        from aiad.news import store as news_store
+
+        require_capability(client, "news/read")
+        if not symbol.strip() or len(symbol) > 40:
+            raise HTTPException(status_code=422, detail="symbol is required (at most 40 characters)")
+        try:
+            conn = news_store.connect()
+            try:
+                return news_extract.filings_for(conn, symbol, days=days)
+            finally:
+                conn.close()
+        except sqlite3.Error as exc:
+            return {"symbol": symbol.upper(), "days": days, "items": [], "status": "UNAVAILABLE",
+                    "reason": f"the AI news store could not be read ({type(exc).__name__})"}
+
+    @app.post("/v1/news/extract")
+    def news_extract_route(body: NewsExtractRequest, client: str = Depends(client_guard)) -> dict:
+        """Financial facts from one filing's text (aiad.news.extract): sanitised, schema-locked local model with the rule
+        reader as fallback, every number checked against the text, stored in news_extractions. The jobs client's run
+        grant (knowledge/intake). A model failure never fails the call: the rule reader's record is returned, labelled."""
+        from aiad.news import extract as news_extract
+        from aiad.news import store as news_store
+
+        require_capability(client, "knowledge/intake")
+        conn = news_store.connect(timeout=10.0)
+        try:
+            return news_extract.extract_document(conn, text=body.text, title=body.title, url=body.url,
+                                                 symbol=body.symbol, kind=body.kind, published_at=body.published_at,
+                                                 trailing_revenue_cr=body.trailing_revenue_cr)
+        finally:
+            conn.close()
+
+    @app.get("/v1/news/extractions")
+    def news_extractions(symbol: str = "", since: str = "", state: str = "ACCEPTED", limit: int = 200,
+                         client: str = Depends(client_guard)) -> dict:
+        """Stored extraction records (newest first; ACCEPTED unless ``state`` names NEEDS_REVIEW or REJECTED)."""
+        import sqlite3
+
+        from aiad.news import extract as news_extract
+        from aiad.news import store as news_store
+
+        require_capability(client, "news/read")
+        if state not in ("ACCEPTED", "NEEDS_REVIEW", "REJECTED"):
+            raise HTTPException(status_code=422, detail="state must be ACCEPTED, NEEDS_REVIEW or REJECTED")
+        try:
+            conn = news_store.connect()
+            try:
+                items = news_extract.extractions(conn, symbol=symbol[:40], since=since or None, state=state, limit=limit)
+            finally:
+                conn.close()
+        except sqlite3.Error as exc:
+            return {"items": [], "status": "UNAVAILABLE", "reason": f"the AI news store could not be read ({type(exc).__name__})"}
+        return {"items": items, "status": "OK", "schema_version": news_extract.SCHEMA_VERSION}
 
     @app.get("/v1/news/known_before")
     def news_known_before(at: str, lookback_hours: int = 72, source: str = "", limit: int = 500,
