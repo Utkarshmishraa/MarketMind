@@ -1933,10 +1933,10 @@ class IdeaStore:
         return [self._link(r) for r in rows]
 
     def transition_link(self, link_id: str, to: str, *, only_from: tuple[str, ...], reason: str, at: str,
-                        basis: str | None = None, position_id: str | None = None, clear_position: bool = False,
+                        basis: str | None = None, position_id: str | None = None,
                         by: str = "system", close_kind: str | None = None) -> dict:
         """One audited state change. Raises KeyError (unknown link) or ValueError (wrong state, or the position is
-        already linked elsewhere). The history keeps every transition, including the position an unlink removed."""
+        already linked elsewhere). The history keeps every transition, including a position an earlier unlink removed."""
         if to not in LINK_STATES:
             raise ValueError(f"Unknown link state {to}")
         with self.connect() as conn:
@@ -1953,8 +1953,8 @@ class IdeaStore:
             history = json.loads(row["history_json"] or "[]")
             history.append({"at": at, "from": row["state"], "to": to, "basis": basis, "note": reason[:300], "by": by,
                             "position_id": position_id if position_id is not None else row["position_id"]})
-            keep = None if clear_position else (position_id if position_id is not None else row["position_id"])
-            # T-412 (a): the SELECT above is not in a write transaction, so another writer (the user's skip / unlink on
+            keep = position_id if position_id is not None else row["position_id"]
+            # T-412 (a): the SELECT above is not in a write transaction, so another writer (the user's skip on
             # the event loop, auto-link or the lapse sweep in a worker thread, another process) can change this row in
             # between. The UPDATE applies only if the row is still exactly what was read (same state and history), and
             # the position is still unlinked elsewhere; otherwise nothing is written and the caller gets ValueError,
@@ -1964,8 +1964,8 @@ class IdeaStore:
                 " entered_at=?, closed_at=?, updated_at=?, history_json=?, close_kind=? WHERE link_id=? AND state=?"
                 " AND history_json IS ? AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM idea_position_links o"
                 " WHERE o.position_id=? AND o.link_id<>?))",
-                (to, reason[:300], None if clear_position else (basis or row["link_basis"]), keep,
-                 at if to == "ENTERED" else (None if clear_position else row["entered_at"]),
+                (to, reason[:300], basis or row["link_basis"], keep,
+                 at if to == "ENTERED" else row["entered_at"],
                  at if to in ("CLOSED", "SKIPPED", "LAPSED") else (None if to == "ENTERED" else row["closed_at"]),
                  at, _json(history),
                  # T-1038: set when the link closes; a re-entry clears it
@@ -1993,36 +1993,6 @@ class IdeaStore:
         row = conn.execute("SELECT * FROM idea_position_links WHERE link_id=?", (link_id,)).fetchone()
         alert_service.report_entry_detected_in(conn, dict(row), bus=self.change_bus)
 
-    def set_link_attribution(self, link_id: str, state: str, *, expected_position_id: str,
-                             at: str, note: str = "") -> dict:
-        """Explicit user classification; contract matching never calls this method.
-
-        Reuse the existing append-only link audit history. No schema migration or
-        change to the original idea/event evidence is needed.
-        """
-        if state not in {"UNCONFIRMED", "CONFIRMED_IDEA", "INDEPENDENT"}:
-            raise ValueError("Unknown attribution state")
-        note = note.strip()[:300]
-        with self.connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")
-            row = conn.execute("SELECT * FROM idea_position_links WHERE link_id=?", (link_id,)).fetchone()
-            if row is None:
-                raise KeyError(link_id)
-            if (not row["position_id"] or row["position_id"] != expected_position_id
-                    or row["state"] not in {"ENTERED", "CLOSED"}):
-                raise ValueError("The linked position changed or is not entered")
-            current = self._link(row)
-            attribution = current["attribution"]
-            if attribution.get("source") == "USER" and attribution["state"] == state and attribution.get("note") == note:
-                return current
-            history = current["history"]
-            history.append({"type": "IDEA_ATTRIBUTION", "state": state, "at": at,
-                            "position_id": expected_position_id, "note": note, "by": "person"})
-            conn.execute("UPDATE idea_position_links SET history_json=?, updated_at=? WHERE link_id=?",
-                         (_json(history), at, link_id))
-            self._note(conn, "idea_state_changed", [row["idea_id"]], attribution=state)
-            return self._link(conn.execute("SELECT * FROM idea_position_links WHERE link_id=?", (link_id,)).fetchone())
-
     @staticmethod
     def _link(row: sqlite3.Row) -> dict:
         item = dict(row)
@@ -2035,7 +2005,8 @@ class IdeaStore:
             if event.get("type") == "IDEA_ATTRIBUTION" and event.get("position_id") == item.get("position_id"):
                 attribution = {"state": event["state"], "source": "USER", "at": event["at"], "note": event.get("note")}
         item["attribution"] = attribution
-        # positions a person unlinked from this idea are never auto-linked to it again
+        # positions a person unlinked from this idea (stored history: the unlink route was retired 17 Nov 2026)
+        # are never auto-linked to it again
         item["unlinked_positions"] = sorted({h["position_id"] for h in item["history"]
                                              if h.get("from") == "ENTERED" and h.get("to") == "WAITING_ENTRY"
                                              and h.get("position_id")})
