@@ -27,9 +27,30 @@ export function chartInteractionOptions(options = {}) {
   };
 }
 
+// T-3570 (live 16 Nov 14:30: opening a NIFTY option quick view took the whole tab down, "Value is null at
+// getVisibleRange"): lightweight-charts 5 answers getVisibleRange() with a throw, not null, while its time scale has a
+// visible window but no bar yet (a pane before its first candles, or right after its data was emptied), and every range
+// call throws on a removed chart. Every range read goes through these: null when the chart has no window to tell.
+/** The visible time range {from, to} of a chart, or null (no chart, no bars yet, removed). Never throws. */
+export function visibleTimeRange(chart) {
+  try { return chart?.timeScale?.().getVisibleRange?.() ?? null; } catch { return null; }
+}
+/** The visible bar-index range {from, to} of a chart, or null (no chart, no window yet, removed). Never throws. */
+export function visibleLogicalRange(chart) {
+  try {
+    const r = chart?.timeScale?.().getVisibleLogicalRange?.() ?? null;
+    return r && Number.isFinite(r.from) && Number.isFinite(r.to) ? r : null;
+  } catch { return null; }
+}
+/** Sets a chart's bar-index window; false (nothing thrown) when the range or the chart cannot take it. */
+export function setLogicalRange(chart, range) {
+  if (!range || !Number.isFinite(range.from) || !Number.isFinite(range.to) || range.from > range.to) return false;
+  try { chart.timeScale().setVisibleLogicalRange(range); return true; } catch { return false; }
+}
+
 function zoomRange(chart, factor, anchorX, container) {
   const scale = chart.timeScale();
-  const range = scale.getVisibleLogicalRange();
+  const range = visibleLogicalRange(chart);
   if (!range) return;
   let at = (range.from + range.to) / 2;
   if (Number.isFinite(anchorX)) {
@@ -37,17 +58,15 @@ function zoomRange(chart, factor, anchorX, container) {
     const logical = scale.coordinateToLogical(anchorX - left);
     if (logical != null) at = logical;
   }
-  scale.setVisibleLogicalRange({ from: at - (at - range.from) * factor, to: at + (range.to - at) * factor });
+  setLogicalRange(chart, { from: at - (at - range.from) * factor, to: at + (range.to - at) * factor });
 }
 
 /** The zoom buttons: 'in' | 'out', keeping the window's right edge, so the current candle stays where it is. */
 export function zoomChart(chart, direction) {
-  const scale = chart?.timeScale();
-  const range = scale?.getVisibleLogicalRange();
+  const range = visibleLogicalRange(chart);
   if (!range) return false;
   const factor = direction === 'in' ? 1 / ZOOM_FACTOR : ZOOM_FACTOR;
-  scale.setVisibleLogicalRange({ from: range.to - (range.to - range.from) * factor, to: range.to });
-  return true;
+  return setLogicalRange(chart, { from: range.to - (range.to - range.from) * factor, to: range.to });
 }
 
 /**
@@ -61,11 +80,10 @@ export function defaultWindow(times, rangeStart, rightOffset = 0) {
 }
 
 function panRange(chart, direction) {
-  const scale = chart.timeScale();
-  const range = scale.getVisibleLogicalRange();
+  const range = visibleLogicalRange(chart);
   if (!range) return;
   const step = (range.to - range.from) * PAN_FRACTION * direction;
-  scale.setVisibleLogicalRange({ from: range.from + step, to: range.to + step });
+  setLogicalRange(chart, { from: range.from + step, to: range.to + step });
 }
 
 // T-398 (additive): keyboard crosshair stepping. Returns the new candle index for an arrow / Home / End key, or null
@@ -91,12 +109,11 @@ export function wireTouchPan(chart, container) {
   const onMove = e => {
     if (e.touches?.length !== 2 || lastX === null) return;
     const x = mid(e);
-    const scale = chart.timeScale();
-    const range = scale.getVisibleLogicalRange();
+    const range = visibleLogicalRange(chart);
     const width = container.clientWidth || 1;
     if (range) {
       const bars = ((x - lastX) / width) * (range.to - range.from);
-      scale.setVisibleLogicalRange({ from: range.from - bars, to: range.to - bars });
+      setLogicalRange(chart, { from: range.from - bars, to: range.to - bars });
     }
     lastX = x;
   };

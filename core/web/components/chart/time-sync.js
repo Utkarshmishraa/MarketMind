@@ -15,6 +15,7 @@
 // `data-hover-time` on each chart element names the time under the shared crosshair (for the tests and the readout).
 // lightweight-charts spaces bars by the plot width, so both charts of a pair keep the same price-axis width and right
 // offset (dataviz review 23 Oct, section 8: "the same rightPriceScale.minimumWidth on both")
+import { setLogicalRange, visibleLogicalRange, visibleTimeRange } from '../../lib/chart-interaction.js';
 export const PRICE_AXIS_PX = 72;
 export const RIGHT_OFFSET = 4;
 const QUIET_MS = 250, ACTIVE_MS = 2000;   // a scroll or zoom counts as the trader's for 2 s
@@ -48,25 +49,27 @@ export function createTimeSync({ now = () => Date.now() } = {}) {
       try { c.applyOptions?.({ rightPriceScale: { minimumWidth: want } }); } catch { /* old API */ }
     }
   };
+  // T-3570: the stamps read the window through the never-throwing readers (a pane with no bar yet threw 'Value is null'
+  // inside the library's range event and took the tab down); a chart this sync no longer holds (removed) is never read
   const record = (chart, st) => {
-    const range = chart.timeScale().getVisibleRange?.();
+    if (!charts.has(chart)) return;
+    const range = visibleTimeRange(chart);
     if (st.element?.dataset && range) {
       st.element.dataset.visibleFrom = String(range.from);
       st.element.dataset.visibleTo = String(range.to);
       st.element.dataset.barSpacing = String(chart.timeScale().options?.().barSpacing ?? '');
       // T-1510: the bar-index window (a time range reports only the real bars, so a sparse option's ends differ)
-      const logical = chart.timeScale().getVisibleLogicalRange?.();
+      const logical = visibleLogicalRange(chart);
       if (logical) { st.element.dataset.logicalFrom = Number(logical.from).toFixed(2); st.element.dataset.logicalTo = Number(logical.to).toFixed(2); }
     }
   };
   const apply = (chart, st, range) => {
     st.quietUntil = now() + QUIET_MS;
-    try {
-      chart.timeScale().setVisibleLogicalRange(range);
+    if (setLogicalRange(chart, range)) {
       st.pending = false;
       if (st.element?.dataset) { st.element.dataset.timeSync = 'ready'; st.element.removeAttribute?.('title'); }
       record(chart, st);
-    } catch {
+    } else {
       st.quietUntil = 0;
       st.pending = true;
       if (st.element?.dataset) {

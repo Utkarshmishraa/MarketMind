@@ -5,7 +5,7 @@ import { istTickFormatter } from '@/lib/ist-format';
 import { candleColors, chartPalette } from '@/lib/chart-palette';
 import { PRICE_AXIS_PX, RIGHT_OFFSET } from '@/components/chart/time-sync';
 import { loadChartLibrary } from '@/lib/chart-library';   // T-2103: the one loader (only the parts MIA draws with)
-import { wireChartInteraction } from '@/lib/chart-interaction';   // T-3265: click / Ctrl + wheel zoom, as the main chart
+import { setLogicalRange, wireChartInteraction } from '@/lib/chart-interaction';   // T-3265: click / Ctrl + wheel zoom, as the main chart
 
 // Candlestick chart for the index and option chart tabs (the original used TradingView Lightweight Charts too). The
 // library is loaded in the browser only. One chart per contract key; the data is replaced on each poll and the first
@@ -134,9 +134,8 @@ export default function CandlesChart({ candles, contractKey, height = 380, volum
       lineStyle: l.lineStyle ?? 2, axisLabelVisible: true, title: l.title || '' }));
     if (!fitted.current && list.length) {
       const w = timeSync?.current?.();
-      let adopted = false;
-      if (w) { try { chart.current.timeScale().setVisibleLogicalRange(w); adopted = true; } catch { /* outside this chart's candles: fit its own */ } }
-      if (!adopted) chart.current.timeScale().fitContent();
+      // outside this chart's candles (or no window yet): it fits its own
+      if (!setLogicalRange(chart.current, w)) chart.current.timeScale().fitContent();
       fitted.current = true;
     }
     timeSync?.reapply?.(chart.current);
