@@ -21,7 +21,7 @@ import shared.session
 from shared.contracts import engine_bars
 from ideas.ideas.lifecycle import stable_id
 from ideas.ideas.option_lane.check import DATA, PRICE
-from ideas.ideas.option_lane.watch import INDEX, SHOCK, WATCHLIST, Row
+from ideas.ideas.option_lane.watch import INDEX, INDEX_EXPANSION, SHOCK, WATCHLIST, Row
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 
@@ -123,8 +123,9 @@ RETRIED_AFTER = frozenset({"regime", "qualification", "open_cap", "scenario_off"
 # signal that OUR side failed (a quote or bars read, seen late) or whose held alert was never sent is tried again on a
 # later candle that still gives the signal; its own rule's refusals (qualification, regime) stay final, as before
 MINE_RETRIED_AFTER = frozenset({MISSED, PRICE, NOT_SENT, DATA})
-RETRIED_SOURCES = frozenset({WATCHLIST, INDEX, SHOCK})   # T-3703: the evening list retries like an index level;
-# T-3704: a shock (option_lane/shock.py) retries once by its own rule; here only: no new one while one waits on its read
+RETRIED_SOURCES = frozenset({WATCHLIST, INDEX, SHOCK, INDEX_EXPANSION})   # T-3703: the evening list retries like an
+# index level; T-3704: a shock (option_lane/shock.py) and an index expansion (option_lane/expansion.py) retry by their
+# own rule; here only: no new one while one waits on its read
 
 
 def _row_id(row: Row, session: date, retry_close: datetime | None) -> str:

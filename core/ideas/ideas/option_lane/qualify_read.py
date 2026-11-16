@@ -9,8 +9,8 @@ from datetime import date, datetime, timedelta
 
 import shared.session
 from ideas.ideas import my_strategies
-from ideas.ideas.option_lane import check, qualify, shock
-from ideas.ideas.option_lane.watch import SHOCK
+from ideas.ideas.option_lane import check, expansion_read, qualify, shock
+from ideas.ideas.option_lane.watch import INDEX_EXPANSION, SHOCK
 from ideas.ideas.option_lane.types import LaneDeps
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
@@ -108,6 +108,9 @@ async def qualify_triggers(deps: LaneDeps, triggers: list, day: date, qcfg: dict
         r, i = regimes.get(t.bar_close_at, (None, None))
         if getattr(t, "source", None) == SHOCK:   # T-3704: its own rule, never NIFTY's regime (relative weakness is the point)
             out[t.trigger_id] = shock_qualified(t, r, i, qcfg)
+            continue
+        if getattr(t, "source", None) == INDEX_EXPANSION:   # owner 16 Nov 2026: its own rule and trend, never NIFTY's
+            out[t.trigger_id] = expansion_read.qualified(t, r, qcfg)
             continue
         if nifty_unread:
             out[t.trigger_id] = _unread(NIFTY_UNREAD, {"regime": r, "classifier_inputs": i})
