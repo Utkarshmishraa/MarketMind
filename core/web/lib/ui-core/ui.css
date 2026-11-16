@@ -46,8 +46,9 @@
   max-height: var(--ui-scroller-h, 100vh); overflow-y: auto; scrollbar-width: thin; }
 .ui-content[data-list] > .ui-main { overscroll-behavior: contain; }
 
-/* ---- KPI strip + KPI card (section 3.2): --kpis columns; extra KPIs wrap into a clipped second row (no layout shift) ---- */
-.ui-kpis { display: grid; grid-template-columns: repeat(var(--kpis), minmax(0, 1fr)); grid-template-rows: var(--kpi-h); grid-auto-rows: var(--kpi-h);
+/* ---- KPI strip + KPI card (section 3.2): --kpis columns (--kpi-cols, KpiStrip kpiFillStyle: as many as the page has
+   KPIs when it has fewer, so no empty slot); extra KPIs wrap into a clipped second row (no layout shift) ---- */
+.ui-kpis { display: grid; grid-template-columns: repeat(var(--kpi-cols, var(--kpis)), minmax(0, 1fr)); grid-template-rows: var(--kpi-h); grid-auto-rows: var(--kpi-h);
   column-gap: var(--gap); row-gap: var(--gap); height: var(--kpi-h); overflow: hidden; min-width: 0; margin: 0; padding: 0; list-style: none; }
 .ui-kpi { box-sizing: border-box; height: var(--kpi-h); min-width: 0; margin: 0; border: 1px solid var(--line); border-left: 3px solid var(--info);
   border-radius: var(--radius); background: var(--panel); color: var(--text); padding: 6px 10px; display: grid;
@@ -143,7 +144,13 @@
 /* T-3663 (owner 16 Nov 2026: cards too long): outside the phone a card's body is at most --card-body-max tall
    (layout.json grid.bodyMaxVh) and a longer list scrolls inside the card, so it never stretches its column; a table
    wider than a one-column card scrolls sideways inside it. On a phone the token is none (one column). */
-.ui-grid > .ui-card > .ui-card-body { max-height: var(--card-body-max, none); overflow: auto; overscroll-behavior: contain; }
+/* T-3663 (owner 16 Nov 2026: 'click a card, then scroll: the scroll is blocked'): a card body scrolls inside its card but
+   never contains the scroll (no overscroll-behavior: contain). Chrome applies contain to every scroll container, even one
+   with nothing to scroll, so every card face swallowed the wheel and the page under it never moved. */
+.ui-grid > .ui-card > .ui-card-body { max-height: var(--card-body-max, none); overflow: auto; }
+/* T-3663: the fullRow items (layout.json grid.fullRow) under the grid, each the full width, as tall as its content */
+.ui-full-rows { display: flex; flex-direction: column; gap: var(--gap); margin-top: var(--gap); min-width: 0; }
+.ui-full-rows > .ui-card { width: 100%; min-width: 0; }
 /* T-2642 Part 8: where a card's numbers come from (lib/ui-core/provenance.js), one small line over its body */
 .ui-provenance { margin: 0 0 2px; font-size: var(--f12); color: var(--muted); letter-spacing: .02em; }
 /* owner 4 Nov 2026: a card's one-line help ("what this is / how it works"): the head's "?" shows it; the drawer opens with it */

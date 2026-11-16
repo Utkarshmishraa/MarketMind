@@ -87,11 +87,6 @@ export function placeCards(heights, wants, cols, gap = 0, rules = null) {
   };
   const places = (heights || []).map((raw, i) => {
     const h = Math.max(0, Number(raw) || 0);
-    if ((wants || [])[i] === 'full') {   // T-3663: a full-row card (layout.json grid.fullRow) under every card before it
-      const top = Math.max(...ends);
-      ends.fill(top + h + g);
-      return {col: 0, top, w: c};
-    }
     let w = Math.min(limit,Math.max(1, Math.floor(Number((wants || [])[i])) || 1));
     let at = best(w, holeMax);
     if (!at) { w = 1; at = best(1, Infinity); }

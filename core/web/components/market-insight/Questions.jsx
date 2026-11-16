@@ -91,7 +91,7 @@ export function Q1View({ ctx }) {
     { label: 'Between them', value: isNum(walls?.rangePts) ? `${walls.rangePts} pts` : DASH, sub: 'largest put ↔ call' },
   ];
   return (
-    <View answer={<AnswerCard id="q1" ctx={ctx} facts={facts} drawers={['oi']} query={ctx.data.oi} />} side={
+    <View answer={<AnswerCard id="q1" ctx={ctx} facts={facts} query={ctx.data.oi} />} side={
       <MiCard name="pcr" title="PCR (OI) by window" st={cardState(ctx.data.atm, ctx)} data={entry || ctx.data.atm?.data} staleAfter={ctx.staleAfter} className={s.grow1}
         info={`Puts per call; ±20 = recorded ATM ±20. 1.00 = parity. Ticks ${fixed(PCR_BAND.bearishBelow, 2)} / ${fixed(PCR_BAND.bullishAbove, 2)}: ${UNCALIBRATED}.`}>
         <PcrGauge entry={entry} oi={oi} />
@@ -330,7 +330,7 @@ export function Q3View({ ctx }) {
     { label: 'Premium', value: isNum(leg?.lastPrice) ? price(leg.lastPrice) : DASH, sub: 'last traded' },
   ];
   return (
-    <View answer={<AnswerCard id="q3" ctx={ctx} facts={facts} drawers={['pvo', 'optionChart']} query={data.chain} />}>
+    <View answer={<AnswerCard id="q3" ctx={ctx} facts={facts} drawers={['pvo']} query={data.chain} />}>
       <MiCard name="iv" className={s.grow1} title={<span title={modelIvNote(chain?.iv_basis)}>{MODEL_IV_LABEL} ⓘ</span>} infoLabel="Model IV" tag={<Tag kind="MODEL" title={modelIvNote(chain?.iv_basis)} />}
         info={`${modelIvNote(chain?.iv_basis)} Per strike, calls and puts, from the loaded chain.`}>
         <IvSmile chain={chain} frozen={frozen.frozen} contract={contract} />

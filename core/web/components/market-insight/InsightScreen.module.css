@@ -284,7 +284,10 @@
 .scope * { box-sizing: border-box; }
 :where(.scope) button, :where(.scope) a, :where(.scope) select { font: inherit; color: inherit; }
 .optionsPage { height: 100%; min-height: 0; position: relative; display: flex; flex-direction: column; }
-.optionsPage > :global(.ui-page) { flex: 1; min-height: 0; }
+/* T-3663 (owner 16 Nov 2026: large gaps between the cards): the template page is exactly as tall as its KPI strip and
+   card grid. flex: 1 with the shared height: 100% stretched it to the grid's pre-placement height (3909 px live for a
+   929 px grid at 1707x898), a ~2900 px hole between the last card and the charts / Option tables below. */
+.optionsPage > :global(.ui-page) { flex: none; height: auto; min-height: 0; }
 .scope :global(.ui-card-head) { min-height: 30px; }   /* CLS 0: a chip or age arriving never pushes a card body */
 .cardQ { min-width: 0; }
 .cardQ > * { min-width: 0; }

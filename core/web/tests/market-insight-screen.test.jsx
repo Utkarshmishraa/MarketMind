@@ -133,7 +133,8 @@ describe('charts only on demand: no chart instance or chart request until a draw
   it('self-fetching chart panels are never created while their drawer is closed', () => {
     const spies = Object.fromEntries(Object.keys(FIXTURE_RENDERERS).map(k => [k, vi.fn(FIXTURE_RENDERERS[k])]));
     for (const q of QUESTION_IDS) view({ q, renderers: spies });
-    for (const k of ['lab', 'smartOi', 'pvo', 'optionChart']) expect(spies[k]).not.toHaveBeenCalled();
+    for (const k of ['lab', 'smartOi', 'pvo']) expect(spies[k]).not.toHaveBeenCalled();
+    expect(spies.optionChart).toHaveBeenCalled();   // T-3663: the option chart is a full-width row, always shown
     const html = view({ q: 'q2', renderers: spies });
     expect(html).not.toContain('role="dialog"');
     expect(html).not.toMatch(/strike quadrant|Candles, Smart OI flow/);
@@ -591,8 +592,8 @@ describe('T-2507 L Options declutter', () => {
     const outside = find.replace(/<details[\s\S]*?<\/details>/, '');
     const shown = [...outside.matchAll(/data-drawer-launcher="(\w+)"/g)].map(m => m[1]);
     expect(outside).not.toContain('data-chain-launcher');   // owner 16 Nov 2026: the big tables are the page's own section
-    expect(shown).toEqual(['oi', 'optionChart']);
-    expect(text(outside)).toMatch(/Positions over time[\s\S]*Option chart/);
+    expect(shown).toEqual(['lab', 'pvo']);   // T-3663: the two charts are full-width rows, not tools
+    expect(text(outside)).toMatch(/Build-up by strike[\s\S]*Price vs positions/);
     expect(find).toMatch(/<details[^>]*data-tools-more=""[^>]*><summary>More tools<\/summary>/);
     expect(find).not.toMatch(/aria-label="Index pair"|aria-label="Context index"/);
     expect(Object.keys(DRAWERS)).not.toContain('oiTable');   // one strike table: the Positions by strike drawer

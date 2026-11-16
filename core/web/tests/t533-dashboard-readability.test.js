@@ -23,9 +23,8 @@ describe('T-533 Dashboard v2 readability at 1366 and 1920', () => {
     expect(renderToStaticMarkup(createElement(RangeBar, { low: null, high: null, last: null }))).toMatch(/aria-label="Day range unavailable" data-testid="index-range"/);
   });
 
-  it('the heatmap is a wide card of the template grid (T-1402; T-1765: its size comes from layout.json dashboardHeat)', () => {
-    const heat = layout.dashboardHeat;
-    for (const at of [heat.default, heat.byCols['3'], heat.byCols['4']]) expect(at.w).toBe(2);
+  it('the heatmap is a full-width row of the template (T-3663: layout.json grid.fullRow)', () => {
+    expect(layout.grid.fullRow).toContain('heat');
   });
 
   it('sets heatmap tile symbols from layout.json, never under 12 px (T-2507 H: square tiles, t2120)', () => {

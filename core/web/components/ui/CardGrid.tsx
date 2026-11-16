@@ -106,10 +106,11 @@ function useFittedCols(gridRef: React.RefObject<HTMLDivElement | null>, cols: nu
  * first row, spanning its height plus the gap). So a short column always takes the next card (no hole under it).
  * Writes straight to the cards' style, so a measure never re-renders the page.
  */
-/** T-3663 (owner 16 Nov 2026): a card layout.json grid.fullRow names spans the whole grid under every card before it
- *  (the Option chain's charts); every other card asks for its own columns, capped by the packing rule. */
+/** T-3663 (owner 16 Nov 2026): a card layout.json grid.fullRow names (the Option chain's charts, the Home heatmap) is
+ *  never a grid card: it is drawn after the grid in the full-width rows (FullRowCard), always shown, no fold, no popup.
+ *  Every other card asks for its own columns, capped by the packing rule. */
 export const isFullRow = (id: string) => (LAYOUT.grid.fullRow as readonly string[]).includes(id);
-const wantOf = (el: HTMLElement): number | 'full' => (el.dataset.cols === 'full' ? 'full' : Number(el.dataset.cols) || 1);
+const wantOf = (el: HTMLElement): number => Number(el.dataset.cols) || 1;
 
 interface Flow { cols: number; ids: string[]; heights: number[]; places: {col: number; top: number; w: number}[] }
 
@@ -199,8 +200,8 @@ function CardView({c, cols, now, open, onFold, grown, onMore, store, grip, drop}
   const bodyId = `card-body-${c.id}`;
   const urgencyWord = c.urgency && !c.calm ? URGENCY_WORDS[c.urgency] || '' : '';
   return (
-    <article className="ui-card" data-card={c.id} data-urgency={c.urgency} data-state={state} data-cols={isFullRow(c.id) ? 'full' : w} data-folded={open ? undefined : true} data-drop={drop || undefined}
-      style={isFullRow(c.id) ? {gridColumn: '1 / -1'} : w > 1 ? {gridColumn: `span ${w}`} : undefined}>
+    <article className="ui-card" data-card={c.id} data-urgency={c.urgency} data-state={state} data-cols={w} data-folded={open ? undefined : true} data-drop={drop || undefined}
+      style={w > 1 ? {gridColumn: `span ${w}`} : undefined}>
       <header className="ui-card-head">
         {grip}
         <button type="button" className="ui-fold-btn" data-card-fold="" aria-expanded={open} aria-controls={bodyId}
@@ -230,6 +231,26 @@ function CardView({c, cols, now, open, onFold, grown, onMore, store, grip, drop}
 }
 
 
+/** T-3663 (owner 16 Nov 2026): a full-row item (layout.json grid.fullRow): the whole width of the page under the card
+ *  grid, its face always shown (no fold, no "more", no popup: the title is a plain heading). */
+function FullRowCard({c, now}: {c: GridCard; now: number | null}) {
+  const age = c.asOf !== undefined && now !== null ? (ageChip as (o: object) => {chip: string; exact: string; state: string; tone: string})({asOf: c.asOf, now, staleAfterS: c.staleAfterS, closed: c.closed}) : null;
+  const state = c.state === 'na' ? 'na' : c.state === 'stale' || age?.state === 'stale' ? 'stale' : 'ok';
+  return (
+    <article className="ui-card" data-card={c.id} data-full-row="" data-urgency={c.urgency} data-state={state}>
+      <header className="ui-card-head">
+        <h3 className="ui-card-title" data-plain="" title={age?.exact || undefined}>{c.title}</h3>
+        {c.chip || age?.chip ? <span className="ui-card-right">{c.chip || null}{age?.chip ? <span className="ui-age" data-state={age.state} data-tone={age.tone}>{age.chip}</span> : null}</span> : null}
+      </header>
+      <div className="ui-card-body" data-card-body="" role="region" aria-label={typeof c.title === 'string' ? c.title : 'Card'}>
+        {state === 'na' ? <UnavailableState reason={c.reason || 'no answer from its source'} lastGood={c.lastGood} /> : <><ProvenanceLine label={c.provenance} />{c.body}{c.full || null}</>}
+      </div>
+      {c.footer ? <footer className="ui-card-foot">{c.footer}</footer> : null}
+    </article>
+  );
+}
+
+
 /** T-3663 (owner 16 Nov 2026, System is the reference): every page packs with the one rule (placeCards with
  *  layout.json grid); the old `fill` (T-2491), which widened cards into full-width rows, is retired. */
 export default function CardGrid({cards, hasList = false, label = 'Cards'}: {cards: GridCard[]; hasList?: boolean; label?: string}) {
@@ -254,11 +275,14 @@ export default function CardGrid({cards, hasList = false, label = 'Cards'}: {car
   const [drag, setDrag] = useState<Drag | null>(null);
   const [said, setSaid] = useState('');
   const focusGrip = useRef<string | null>(null);
-  const canMove = Boolean(cols && cols > 1 && cards.length > 1);
+  const gridCount = cards.length - cards.filter((c) => isFullRow(c.id)).length;
+  const canMove = Boolean(cols && cols > 1 && gridCount > 1);
   // T-2555: before the width is known the grips are drawn too (the CSS flow hides them on a phone), so a title never
   // moves sideways when the width arrives
-  const showGrip = cols ? canMove : cards.length > 1;
-  const ordered = useMemo(() => applyOrder(cards, saved), [cards, saved]);
+  const showGrip = cols ? canMove : gridCount > 1;
+  // T-3663: the fullRow items leave the grid (drawn after it, full width); only the grid cards are packed and moved
+  const fullRows = useMemo(() => cards.filter((c) => isFullRow(c.id)), [cards]);
+  const ordered = useMemo(() => applyOrder(cards.filter((c) => !isFullRow(c.id)), saved), [cards, saved]);
   const order = ordered.map((c) => c.id);
   useMasonry(gridRef, cols, `${cols}|${order.join(' ')}|${JSON.stringify(folds)}|${JSON.stringify(grown)}`);
   useIsoLayoutEffect(() => {
@@ -320,6 +344,7 @@ export default function CardGrid({cards, hasList = false, label = 'Cards'}: {car
             grip={showGrip ? <button type="button" className="ui-card-grip" data-card-grip="" aria-label={`Move ${c.title} (drag, or arrow keys)`}
               title="Drag to move this card (or focus it and use the arrow keys)" onPointerDown={pointerMove(c.id)} onKeyDown={keyMove(c.id)} /> : null} />))}
       </div>
+      {fullRows.length ? <div className="ui-full-rows" data-full-rows="">{fullRows.map((c) => <FullRowCard key={c.id} c={c} now={now} />)}</div> : null}
       <p className="ui-sr" aria-live="polite">{said}</p>
     </>
   );

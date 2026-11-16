@@ -105,14 +105,11 @@ describe('T-3663 one packing rule for every page (System is the reference)', () 
     expect(read('lib/ui-core/ui.css')).toMatch(/\.ui-grid > \.ui-card > \.ui-card-body \{[^}]*max-height: var\(--card-body-max[^}]*overflow: auto/);
   });
 
-  it('every page, the Option chain too, uses the grid; only a fullRow card (its charts) spans the whole width', () => {
+  it('every page, the Option chain too, uses the grid; a fullRow item is drawn outside it (t3663-full-rows)', () => {
     expect(RULES.ownLayout).toBeUndefined();
-    expect(Array.isArray(RULES.fullRow)).toBe(true);
-    const {places} = placeCards([100, 300, 50, 200], [1, 1, 1, 'full'], 3, GAP, RULES);
-    expect(places[3]).toEqual({col: 0, top: 300 + GAP, w: 3});   // under every card before it, never over a column
+    expect(RULES.fullRow).toEqual(expect.arrayContaining(['positions-chart', 'option-chart', 'heat']));
     const grid = read('components/ui/CardGrid.tsx');
-    expect(grid).toMatch(/data-cols=\{isFullRow\(c\.id\) \? 'full' : w\}/);
-    expect(grid).not.toMatch(/ownLayout|packsOwn/);
+    expect(grid).not.toMatch(/'full'|ownLayout|packsOwn/);
   });
   it('3 columns per screen, 4 at most on a page of light cards, 1 on a phone (owner 16 Nov)', () => {
     const cols = (label, w, h, list = false) => Math.min(gridCols(w, list, LAYOUT, h), pageColsCap(label, RULES));

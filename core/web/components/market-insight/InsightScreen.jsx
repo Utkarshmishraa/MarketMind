@@ -17,7 +17,7 @@ import { firstClause, leadBullets } from '@/lib/lead-bullets';
 import { CARD_MEANINGS, firstUses } from './page-words';
 import { ivCardFact } from './lib/charts';
 import { PICKER_LABELS, researchHref, symbolPicks } from './research-model';
-import { BIG_TABLES, DRAWERS, TOOLS, expiriesOf, countsWords, lotsText, pcrWindows, requestPlan, shortDate } from './model';
+import { BIG_TABLES, CHART_ROWS, DRAWERS, TOOLS, expiriesOf, countsWords, lotsText, pcrWindows, requestPlan, shortDate } from './model';
 import { insightScreenModel } from './screen-model';
 import { OiSymbolBlock } from './OiAnalyticsTab';
 import { INSIGHT_QUERIES, useDirectionReads, useInsight, useMarketInsight } from '@/hooks/useMarketInsight';
@@ -135,9 +135,13 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
     setQ: id => { setQ(id); setUi(u => ({ ...u, aWhy: false })); },
     setSymbol: pickSymbol,
     setStrike: v => { setStrike(v); setChartRequest(null); },
-    openDrawer: id => setDrawers(cur => [...cur.filter(x => x !== id), id]),
+    // T-3663: a chart row (CHART_ROWS) is never a popup: asking for it brings its full-width row into view
+    openDrawer: id => (CHART_ROWS[id] ? document.querySelector(`[data-card="${CHART_ROWS[id]}"]`)?.scrollIntoView({ block: 'start' })
+      : setDrawers(cur => [...cur.filter(x => x !== id), id])),
     closeDrawer: id => setDrawers(cur => (id ? cur.filter(x => x !== id) : [])),
-    openChart: (sym, k, type) => { setSymbol(sym); setStrike({ strike: k, type }); setQ('q3'); setChartRequest({ symbol: sym, strike: k, optionType: type, at: Date.now() }); setDrawers(cur => [...cur.filter(x => x !== 'optionChart'), 'optionChart']); },
+    // T-3663: the option chart is its own full-width row (no popup): a strike's chart button loads it there and brings it into view
+    openChart: (sym, k, type) => { setSymbol(sym); setStrike({ strike: k, type }); setQ('q3'); setChartRequest({ symbol: sym, strike: k, optionType: type, at: Date.now() });
+      requestAnimationFrame(() => document.querySelector(`[data-card="${CHART_ROWS.optionChart}"]`)?.scrollIntoView({ block: 'start' })); },
     openTerm: id => setUi(u => ({ ...u, term: id })),
     closeTerm: () => setUi(u => ({ ...u, term: '' })),
     setBandWhy: id => setUi(u => ({ ...u, bandWhy: id })),
@@ -422,14 +426,15 @@ export function InsightScreenView(props) {
   const drawnOrder = useRef(null);
   const kept = keepCardOrder(drawnOrder.current, gridCards(cards, extraCards, layoutPhase(shellSession)));
   if (kept.cards.length) drawnOrder.current = kept.ids;
-  const orderedCards = withTermNotes(kept.cards);
+  // T-3663: the two charts follow every card as full-width rows (layout.json grid.fullRow), once the grid is placed
+  const orderedCards = [...withTermNotes(kept.cards), ...(kept.cards.length ? chartRows(ctx, chartRequest) : [])];
   return (
     <main className={`${s.scope} ${s.optionsPage}`} data-layout="market-insight" data-testid="market-insight-screen" data-symbol={symbol}>
       <h1 className="ui-sr">Option chain · {symbol}</h1>
       {layoutToggle}
       {demoView.label ? <span className="ui-sr">{demoView.label}</span> : null}
       {/* T-1666: the chart drawers are drawn in the page's one drawer: a chart opened from a card's drawer stacks on it */}
-      <PageLayout label={`Option chain · ${symbol}`} kpis={kpis} cards={orderedCards} drawers={Object.keys(DRAWERS).map(id => (
+      <PageLayout label={`Option chain · ${symbol}`} kpis={kpis} cards={orderedCards} drawers={Object.keys(DRAWERS).filter(id => !CHART_ROWS[id]).map(id => (
         <ChartDrawer key={id} id={id} open={openDrawers.includes(id)} onClose={() => actions.closeDrawer(id)}>
           {() => drawerBody(id, ctx, chartRequest)}
         </ChartDrawer>
@@ -504,7 +509,17 @@ export function TablesSection({ ctx, indices = null }) {
   );
 }
 
-/** Drawer contents; called only while that drawer is open. */
+/** T-3663 (owner 16 Nov 2026): the Positions over time and Option chart rows: always shown, the full width, no popup. */
+export function chartRows(ctx, chartRequest) {
+  return Object.entries(CHART_ROWS).map(([drawer, id]) => {
+    const d = DRAWERS[drawer];
+    return { id, title: d.short, urgency: 'info', help: `${d.title}: ${d.desc}`,
+      chip: <span className="ui-state">from {d.from} · Reference only. Kite-derived.</span>,
+      body: <div data-chart-row={drawer}>{drawerBody(drawer, ctx, chartRequest)}</div> };
+  });
+}
+
+/** Drawer contents (and the chart rows' bodies); called only while drawn. */
 export function drawerBody(id, ctx, chartRequest) {
   const { symbol, symbols, session, now, data, renderers, actions, strike } = ctx;
   const request = chartRequest || (strike ? { symbol, strike: strike.strike, optionType: strike.type, at: 0 } : { symbol, strike: null, optionType: 'CE', at: 0 });
