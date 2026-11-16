@@ -152,7 +152,8 @@ def prepare(rows: list[dict], data_dir: Path) -> list[dict]:
                                              bars=bars, start=start,
                                              exit_at=execution.exit_time(e, start, plan, close),
                                              lot=r.get("lot_size"), model=execution.MODELS[m], cell=cell, tick=tick,
-                                             costs=day_costs, symbol=r["contract"])
+                                             costs=day_costs, symbol=r["contract"],
+                                             bar_close=execution.row_bar_close(r))
         out.append({**r, "tick": tick, "tick_basis": tick_basis, "sim": sim, "fired_at": r["bar_close_at"]})
     return sorted(out, key=lambda r: (r["session"], r["bar_close_at"], r["symbol"], r["side"]))
 
