@@ -79,6 +79,25 @@ def event_lines(idea: dict) -> list[str]:
     return [_cut(f"Event check unavailable: {ev.get('detail') or 'not read'}")]
 
 
+STATUS = {"TAKEABLE": "Certified, takeable", "CERTIFIABLE": "Certifiable", "WAITS_FOR_HOLDOUT": "Paper record",
+          "PAPER_RECORD": "Paper record", "APPROVAL_HELD": "Approval on hold", "FAILED_HOLDOUT": "Not certified"}
+
+
+def status_of(idea: dict) -> str:
+    """The row's status word from the family's certification state (backtest.multileg_certify)."""
+    cert = idea.get("certification") or {}
+    return "Certified, takeable" if idea.get("takeable") else STATUS.get(str(cert.get("state")), "Not certified")
+
+
+def certification_lines(idea: dict) -> list[str]:
+    """The certification state in words, then whether it is takeable (only with the owner's approval)."""
+    cert = idea.get("certification") or {}
+    said = [_cut(f"Certification: {cert['words']}")] if cert.get("words") else []
+    if idea.get("takeable"):
+        return [*said, "Takeable: certified on its paper record and approved by you. Never an order."]
+    return [*said, "Not takeable yet: it needs a certified paper record and your approval. Never an order."]
+
+
 def card(idea: dict) -> dict:
     """The Desk card of one attached Strategy idea (propose.attach)."""
     u = idea["underlying"]
@@ -91,11 +110,10 @@ def card(idea: dict) -> dict:
                   f"Max profit {rupees(idea['max_profit'], unknown='not capped')}"),
              _cut(f"Breakevens at expiry: {_points(idea.get('breakevens'))}"),
              margin_line(idea.get("margin") or {}), fits_line(idea.get("fits") or {}),
-             _cut(f"Evidence: {idea['evidence']['words']}"),
-             "Not takeable yet: multi-leg setups are not verified. Never an order."]
+             _cut(f"Evidence: {idea['evidence']['words']}"), *certification_lines(idea)]
     risks = [_cut(SHAPE_RISK.get(idea["template"], "You can lose up to the max loss.").format(u=u)), *event_lines(idea),
              "Prices are the live bid and ask now; fills can be worse in a fast market."]
     numbers = [{"name": "Credit" if credit else "Cost", "value": rupees(idea["net_rupees"])},
                {"name": "Max loss", "value": rupees(idea["max_loss"], unknown="not capped")}]
-    return {"label": f"Strategy idea · {name_of(idea)}", "status": "Not certified", "numbers": numbers,
+    return {"label": f"Strategy idea · {name_of(idea)}", "status": status_of(idea), "numbers": numbers,
             "lines": lines, "risks": risks, "breakevens": idea.get("breakevens") or []}

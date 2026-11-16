@@ -25,6 +25,7 @@ from shared.session import IST
 
 YES, NO, UNKNOWN = "YES", "NO", "UNKNOWN"
 NOT_TESTED, NOT_CERTIFIED = "NOT TESTED", "NOT CERTIFIED"
+TAKEABLE = "TAKEABLE"   # backtest.multileg_certify.TAKEABLE: certified on its paper record and approved by the owner
 ATM_CALL = {"legs": [{"side": "BUY", "type": "CE", "lots": 1, "strike": {"rule": "ATM", "n": 0}}]}
 
 
@@ -154,8 +155,10 @@ def grade_of(name: str, research: dict | None) -> dict:
 
 
 def attach(proposal: dict, *, margin: dict, room: dict | None, free_cash: Any, events: dict | None,
-           research: dict | None, share: float) -> dict:
-    """The proposal with its margin, fits-budget word, event check and research grade (all labels)."""
+           research: dict | None, share: float, certification: dict | None = None) -> dict:
+    """The proposal with its margin, fits-budget word, event check, research grade (all labels) and its family's
+    certification (backtest.multileg_certify.state_for: the paper record in words; ``takeable`` True ONLY when the
+    owner's approval of a CERTIFIED record is in force in the gate store, read when the idea is posted)."""
     out = {k: v for k, v in proposal.items() if k != "_legs"}
     out["margin"] = {k: margin.get(k) for k in ("state", "final", "initial", "benefit", "reason", "fetched_at", "note")
                      if margin.get(k) is not None}
@@ -165,5 +168,8 @@ def attach(proposal: dict, *, margin: dict, room: dict | None, free_cash: Any, e
                      "events": [{"kind": e.get("kind"), "date": e.get("date"), "label": e.get("label")}
                                 for e in ev.get("events") or [] if isinstance(e, dict)]}
     out["evidence"] = grade_of(proposal["template"], research)
-    out["takeable"] = False   # the verified-only rule: no multi-leg setup is verified, so none is takeable
+    cert = dict(certification or {"state": "NOT_CERTIFIED", "words": "Not certified: no paper record yet"})
+    cert["takeable"] = cert.get("takeable") is True and cert.get("state") == TAKEABLE
+    out["certification"] = cert
+    out["takeable"] = cert["takeable"]   # never without the owner's approval record (multileg_certify.takeable)
     return out

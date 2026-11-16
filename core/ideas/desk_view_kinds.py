@@ -12,7 +12,8 @@ the same view keep working):
 * ``underlying`` and ``underlying_kind`` (index | stock);
 * ``facts``: [{name, value}] the kind's fact row (options: contract, entry, stop, targets, now, R:R, risk per lot,
   spread, OI, what cancels it; stocks: buy zone, stop, targets, now, hold time, risk per share; strategies: net, max
-  profit, max loss, margin, what it hedges);
+  profit, max loss, margin, what it hedges, and its family's certification in plain words, owner 16 Nov 2026: "Paper
+  record: 6 of 20 sessions, 9 trades, net -₹1,240 after costs: not yet certifiable");
 * ``hold``: a stock idea's tentative hold time in words, from its horizon's time stop in config/ideas.yaml and the
   tenure label of config/equity_tenure.yaml (never a typed number); ``legs``: a Strategy idea's legs in words.
 
@@ -201,6 +202,13 @@ def hedge_words(legs: list[dict], net: Any) -> str | None:
     return None
 
 
+def certification_words(idea: dict) -> str:
+    """A Strategy idea's family certification in plain words (backtest.multileg_certify.words, carried on the idea when
+    it was posted); an idea posted before the paper record existed says Not certified."""
+    cert = idea.get("certification") if isinstance(idea.get("certification"), dict) else {}
+    return str(cert.get("words") or "Not certified: no paper record yet")
+
+
 def strategy_facts(alert: dict, card: dict, plain: Callable[..., str]) -> tuple[list[dict], list[str], str | None]:
     """(facts, legs in words, side) of a Strategy idea alert (ideas/ideas/strategy_ideas: detail {card, idea})."""
     from shared.contracts.money import rupees
@@ -225,7 +233,7 @@ def strategy_facts(alert: dict, card: dict, plain: Callable[..., str]) -> tuple[
     facts = _facts(("You receive" if side == CREDIT else "You pay", money("net_rupees") or named.get("Credit") or named.get("Cost")),
                    ("Max profit", money("max_profit")), ("Max loss", money("max_loss") or named.get("Max loss")),
                    ("Margin", margin_words), ("Legs", str(len(legs)) if legs else None),
-                   ("Hedge", hedge_words(legs, net)))
+                   ("Hedge", hedge_words(legs, net)), ("Certification", certification_words(idea)))
     return [{"name": f["name"], "value": plain(str(f["value"]))} for f in facts], [w for w in words if w], side
 
 
