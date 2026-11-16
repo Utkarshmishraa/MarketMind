@@ -2,7 +2,7 @@
 
 Live 9 Oct 2026: the desk read "loss Rs 1,036.75 before charges (charges UNKNOWN)" while Personal trades read
 "Rs 1,181.42 after Rs 144.67 charges" for the same leg: /monitor's closed rows (desk) and /personal/closed (desk
-Review card) passed only the gross `realised`, and the personal summary (AIAD desk) gave gross only, while the
+Review card) passed only the gross `realised`, and the personal summary (ai desk) gave gross only, while the
 Tracker's closed-trades read (Personal trades, served to the server through the Tracker proxy) added charges.
 
 Here ONE real Tracker (mocked Kite, SIMULATED fills) feeds the real Orchestrator readers. Old code: the monitor and
@@ -59,7 +59,7 @@ def test_one_closed_leg_has_the_same_gross_charges_and_net_on_every_surface(setu
     assert _figures(closed["gross_pnl"], closed["charges"], closed["net_pnl"]) == truth
     assert _figures(closed["gross_since_entry"], closed["charges_since_entry"], closed["net_since_entry"]) == truth
 
-    # Orchestrator GET /personal/summary (AIAD trade desk)
+    # Orchestrator GET /personal/summary (ai trade desk)
     summary = personal_summary_router.summarise(positions, None)
     [row] = summary["closed_legs_latest"]
     assert _figures(row["realised_gross"], row["charges"], row["realised_net"]) == truth

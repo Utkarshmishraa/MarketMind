@@ -105,7 +105,7 @@ loop:
   # started in this window (08:50 = 10 min before the pre-open; Muhurat 13:55), stopped at the F&O close (15:40: the
   # last 5 minutes of F&O were never recorded at the old 15:35), restarted after a crash at most max_starts times a day
   recorder: {start_ist: "CM_CAS.open-25m", stop_ist: "FO.close", max_starts: 5}
-  # T-1206: AIAD's knowledge intake (POST http://ai:8766/v1/knowledge/intake with the AIAD client token), the deleted
+  # T-1206: ai's knowledge intake (POST http://ai:8766/v1/knowledge/intake with the ai client token), the deleted
   # aiad-intake timers' cadence: every 2 min from 08:45 (30 min before the open; Muhurat 13:45) to 15:45 (5 min after
   # the F&O close) on a session day, every 30 min otherwise. AI off (the ai service not running) = skipped, logged once.
   aiad_intake: {session_from_ist: "CM_CAS.open-30m", session_to_ist: "FO.close+5m", session_every_minutes: 2,
@@ -580,13 +580,13 @@ jobs:
     require_output: false                     # the file is the output; a missing one has its own fallback
 
   - name: knowledge_refresh
-    # T-2143 (owner 29 Oct: "RAG is not visible and not used"): AIAD's knowledge index refresh (POST
-    # http://ai:8766/v1/knowledge/refresh with the AIAD client token): repairs and merges the search index, drops
+    # T-2143 (owner 29 Oct: "RAG is not visible and not used"): ai's knowledge index refresh (POST
+    # http://ai:8766/v1/knowledge/refresh with the ai client token): repairs and merges the search index, drops
     # expired cached searches, records one run that System > AI and System > Jobs show. CPU only (hashed vectors, no
     # embedding model, no GPU), seconds on the live store; after the close only (the chain), never in the session.
     # AI off (exit 3) or an intake holding the store (409) fails this run; the chain's back-off tries again. No Kite
     # call, never an order.
-    module: jobs.aiad_intake
+    module: jobs.ai_intake
     args: ["--refresh"]
     schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order
     trading_days_only: true
@@ -597,11 +597,11 @@ jobs:
     require_output: true
 
   - name: news_vectors
-    # T-3109 / T-3119: asks AIAD to give the day's news reports their meaning vectors (POST http://ai:8766/v1/news/embed with
-    # the AIAD client token): one queued task on AIAD's own briefing worker, in the chain because Qwen's day is done here and
+    # T-3109 / T-3119: asks ai to give the day's news reports their meaning vectors (POST http://ai:8766/v1/news/embed with
+    # the ai client token): one queued task on ai's own briefing worker, in the chain because Qwen's day is done here and
     # well before chain_summary, because the night rest stops Ollama after the chain. AI off (exit 3) fails this run; the
     # chain goes on. Reads stored news only, no Kite call, never an order.
-    module: jobs.aiad_intake
+    module: jobs.ai_intake
     args: ["--news-vectors"]
     schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order
     trading_days_only: true

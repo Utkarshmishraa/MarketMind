@@ -32,7 +32,7 @@ and your ticket: `python scripts/tasks.py list --owner Codex`, then `python scri
 ## Since 31 Oct 2026 (read before any change)
 - Layout: `core/` (services `broker`, `ideas`, `trades`, `market_data`, `collector`, `jobs`, `backtest`, `shared`; web app
   `core/web`; config `core/config`) and `ai/` (the local AI app). Browser addresses are `/api/<service>/...`
-  (`core/web/lib/front-door-routes.json`). The names MIA / AIAD are retired on screen.
+  (`core/web/lib/front-door-routes.json`). The names core / ai are retired on screen.
 - One job per page, one home per fact (`docs/designs/T-2507-one-job-per-page.md`): never add a fact to a page that is
   not its home; `core/web/tests/fact-homes.test.ts` fails if you do. Plain words on card faces (no PCR, OI, ATM, codes).
 - Retire means delete: no dead code, no shims; `bash scripts/cleanup-check.sh` must pass.
@@ -90,7 +90,7 @@ Owner, 2 Nov night: Codex works this list until Claude is back (Wed 4 Nov night)
   deploy, never push, never merge, never touch `main`; no Kite, no secrets, no live-app writes.
 - **API addresses changed on 2 Nov (T-2681):** the service name appears once: `/api/ideas/status`,
   `/api/ideas/operations/slow`, `/api/trades/personal/positions`, `/api/broker/...`. The old doubled form
-  (`/api/ideas/api/ideas/...`) and `/mia-backend/...` answer 404. Any route mock or URL you write uses the new form
+  (`/api/ideas/api/ideas/...`) answers 404. Any route mock or URL you write uses the new form
   (`core/web/lib/front-door-routes.json`).
 - **Tests that fail on the old behaviour** (unit / component / node / pytest on mocked data with a fixed clock; no
   screenshots, no pixel checks). Run every test that reaches the files you change (step 3 above) on a Linux copy of
@@ -99,7 +99,7 @@ Owner, 2 Nov night: Codex works this list until Claude is back (Wed 4 Nov night)
   `scripts/wsl-run.sh`). In the task list, **VT** `<files>` = Vitest files in `core/web` through
   `scripts/collaboration-targeted.sh`; **NODE** `<file>` = `node --test` from `core/`; **PY** `<dir>` `<files>` = the core
   venv's pytest from that folder of the copy.
-- **Plain words** on screen: no service names (Tracker, Orchestrator, MIA, AIAD), no ticket or rule ids (T-123, R-083,
+- **Plain words** on screen: no service names (Tracker, Orchestrator, core, ai), no ticket or rule ids (T-123, R-083,
   D-006), no raw codes. "Your trade record" / "MarketMind" instead of a service name. One home per fact
   (`core/web/tests/fact-homes.test.ts`). Segment-generic: wording works for option buy and sell, equity and futures.
 - **No duplicates:** where a task replaces a local copy (time, money, palette), delete the copy in the same commit and

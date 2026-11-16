@@ -1,4 +1,4 @@
-"""Runtime settings the user changes from AIAD's UI (board T-159), stored in the AIAD database.
+"""Runtime settings the user changes from ai's UI (board T-159), stored in the ai database.
 
 The machine's environment (/etc/aiad/aiad.env, written by the installer) stays the *default*; a value set
 from the UI overrides it until it is reset, and takes effect without a reinstall or a restart because

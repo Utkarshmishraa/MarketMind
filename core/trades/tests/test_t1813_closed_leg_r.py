@@ -1,7 +1,7 @@
 """T-1813: a closed leg's trade R is computed ONCE (personal_trades.closed_r) and carried by every closed record the
 Tracker serves: /personal/closed-trades (analytics) and /personal/positions (the Desk's monitor and, through
 /api/ideas/personal/closed, its Review card). Before, positions carried no R and the Review card computed its
-own from a different stop rule (your stop first, first entry) than the Tracker's (MIA rule stop first, average entry)."""
+own from a different stop rule (your stop first, first entry) than the Tracker's (core rule stop first, average entry)."""
 from __future__ import annotations
 
 from datetime import date, datetime

@@ -120,7 +120,7 @@ Section 3 is **live** since the 29-30 Oct releases (PRs #105-#108).
   | market-data | the one Kite REST owner: quotes, option chains, OI, history; the minute Recorder (T-2105) |
   | live-signals | the one Kite WebSocket: ticks, bars, signals (observe-only) |
   | jobs | `batches.yaml` loop: after-close chain, nightly history, backtests, archives |
-  | ai | AIAD backend: news writer, knowledge, AI answers (always on this PC) |
+  | ai | ai backend: news writer, knowledge, AI answers (always on this PC) |
 
   Ollama (local Qwen) runs on Windows, outside Docker; it unloads its model at the market-window end.
 - **Day cycle:** `scripts/mm.ps1 start` in the morning (last good release, health, readiness, waits for the Kite

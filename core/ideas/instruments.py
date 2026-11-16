@@ -184,7 +184,7 @@ def get_registry() -> InstrumentRegistry:
 
 
 # ── Kite contract facts (R-068, T-157 follow-up T-189) ────────────────────────────────────────────────
-# Lot size, strike step, tick size and expiries come from Kite's instrument list, served by MIA's Kite-backed
+# Lot size, strike step, tick size and expiries come from Kite's instrument list, served by core's Kite-backed
 # Insight data service at /api/instruments/{symbol}. config/instruments.yaml values are compared against them
 # (config drift) but never used to size a position. Facts are loaded at start-up and again each trading day;
 # a copy whose Kite list predates the shared instrument-list boundary is "early" and is replaced once that time has passed.

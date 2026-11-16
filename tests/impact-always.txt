@@ -18,7 +18,6 @@ safety tests/ops/test_t490_docker_hardening.py   # containers: read-only, no pri
 integrity core/shared/observability/tests/test_t488_sqlite_migrations.py
 integrity core/broker/tests/test_migration_scripts_outside_data.py
 integrity core/ideas/tests/test_t494_persistence.py
-integrity tests/ops/test_runtime_state_migration.py
 integrity tests/ops/test_t946_volumes.py
 integrity tests/ops/test_volume_copy_rollback_fallback.py
 integrity core/backtest/tests/test_restart_midday.py

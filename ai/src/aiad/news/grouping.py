@@ -12,12 +12,12 @@ from __future__ import annotations
 
 import re
 from collections import Counter, defaultdict
-from datetime import UTC, datetime
 from functools import lru_cache
 
 from aiad.news import collector, official
 from aiad.news.taxonomy import ROUTINE
 from aiad.news.sources import GENERAL_FEEDS
+from aiad.news.store import epoch_of
 
 NEAR_HOURS = 18      # reworded headlines older than this apart are a later story ("Sensex rallies" comes daily)
 EXACT_HOURS = 48     # the same headline repeated
@@ -31,16 +31,6 @@ _MARKET_WORD = re.compile(
     r"elections?|midterms?|trump)\b", re.I)
 _NUMBER = re.compile(r"(?<![A-Za-z0-9.,])\d[\d,.]*")   # "1,718", "5%", "2.01"; not the 2 of "Q2"
 _YEAR = re.compile(r"(19|20)\d\d")
-
-
-def _ts(value: str | None) -> float | None:
-    if not value:
-        return None
-    try:
-        moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return (moment if moment.tzinfo else moment.replace(tzinfo=UTC)).timestamp()
 
 
 @lru_cache(maxsize=50000)
@@ -72,7 +62,7 @@ def same_story(a: dict, b: dict) -> bool:
     An undated report joins only on the same headline, because its age is unknown."""
     if official.is_official(a.get("source_id")) or official.is_official(b.get("source_id")):
         return False   # T-3609: a filing is its own story, never joined with another report on a read
-    ta, tb = _ts(a.get("published_at")), _ts(b.get("published_at"))
+    ta, tb = epoch_of(a.get("published_at")), epoch_of(b.get("published_at"))
     apart = abs(ta - tb) / 3600 if ta is not None and tb is not None else None
     if normal_title(a) == normal_title(b):
         return apart is None or apart <= EXACT_HOURS
@@ -100,7 +90,7 @@ def group_stories(stories: list[dict]) -> list[list[dict]]:
         return ids
 
     for story in stories:
-        ts, title = _ts(story.get("published_at")), normal_title(story)
+        ts, title = epoch_of(story.get("published_at")), normal_title(story)
         words = collector._canonical_tokens(title)
         candidates = dict.fromkeys(live(by_title[title], ts, EXACT_HOURS))
         if ts is not None:   # an undated report joins only on the same headline (same_story)
@@ -151,7 +141,7 @@ def merged_story(group: list[dict]) -> dict:
     prov = rep.get("provenance") or {}
     union = {f: list(dict.fromkeys(x for s in group for x in (s.get("provenance") or {}).get(f) or []))
              for f in ("feed_ids", "sources", "display_sources")}
-    dated = sorted(s["published_at"] for s in group if _ts(s.get("published_at")) is not None)
+    dated = sorted(s["published_at"] for s in group if epoch_of(s.get("published_at")) is not None)
     symbols = list(rep.get("symbols") or [])
     evidence = list(rep.get("symbol_evidence") or [])
     for other in group:

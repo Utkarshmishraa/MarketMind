@@ -3,7 +3,7 @@
 CLAUDE.md "No order execution": place_order, modify_order and cancel_order are never called, and the Kite MCP is limited
 to a read-only allow-list. The MCP refusal and the GET-only order book have their own tests (tests/impact-always.txt
 "safety"); this guard covers EVERY service and the web app, including code added later (outside calls, watchlist, Ask
-MarketMind, AIAD /v1/ask): no source names an order mutation (Kite's pykiteconnect methods), and no file that talks to
+MarketMind, ai /v1/ask): no source names an order mutation (Kite's pykiteconnect methods), and no file that talks to
 Kite sends a POST / PUT / PATCH / DELETE to an order, GTT, position-conversion or alert path.
 
 T-2509 (owner decision 31 Oct 2026: "ALLOW Kite's margin calculation in the read-only allowlist"): the ONE Kite call with

@@ -47,7 +47,7 @@ REQUEST_FILE = "request.json"   # T-3101: the chain's own runs (jobs cannot writ
 SANDBOX_DB = "sandbox/orchestrator.sqlite3"   # backtest.sandbox.run_day SANDBOX_DB
 QUEUED, RUNNING, DONE, FAILED, REFUSED = "QUEUED", "RUNNING", "DONE", "FAILED", "REFUSED"
 OPEN_STATES = (QUEUED, RUNNING)
-MIA = Path(__file__).resolve().parents[2]
+CORE = Path(__file__).resolve().parents[2]
 # T-2080 (26 Oct runs FAILED MemoryError at 988 MB resident: the 2 GB RLIMIT_AS cap counted virtual address space, which
 # pyarrow / thread arenas reserve far beyond what is used): the guard is the run's resident-memory budget (run_day
 # --memory-budget-mb, a clean ABORTED stop after the pass that passes it), inside the jobs container's 6 GB.
@@ -338,7 +338,7 @@ def _child(cmd: list[str], timeout_s: int) -> str | None:
     """Run one step as a low-priority child process; None when it finished, else the reason it did not."""
     nice = (lambda: os.nice(10)) if hasattr(os, "nice") else None
     try:
-        proc = subprocess.run(cmd, cwd=str(MIA), capture_output=True, text=True, timeout=timeout_s, preexec_fn=nice)
+        proc = subprocess.run(cmd, cwd=str(CORE), capture_output=True, text=True, timeout=timeout_s, preexec_fn=nice)
     except subprocess.TimeoutExpired:
         return f"stopped after {timeout_s // 60} minutes"
     if proc.returncode != 0:

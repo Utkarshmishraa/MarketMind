@@ -1,6 +1,6 @@
 """T-871 (owner 16 Oct 2026: "Equity should tell which stock to buy only, with SL, target and horizon").
 
-MIA's equity ideas are positional (Flash 0-10 sessions, Short Term 1-3 months) and SEBI's short-selling framework
+core's equity ideas are positional (Flash 0-10 sessions, Short Term 1-3 months) and SEBI's short-selling framework
 (SEBI/HO/MRD/MRD-PoD-3/P/CIR/2024/1, 5 Jan 2024: no naked short selling, delivery due at settlement) makes a carried
 cash short impossible for a retail trader. So no SELL stock idea is offered anywhere (ideas, inbox, top view, picks,
 Tracker handoff); the backtest keeps measuring bearish setups as research. SIMULATED fixtures; no Kite, no orders."""

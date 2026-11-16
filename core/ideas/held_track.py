@@ -44,8 +44,9 @@ from statistics import mean, stdev
 
 from ideas.inbox import IDEA_ID_EXPR
 from quote_tape import first_side_quote
-from ideas.paper_ledger import (TAPE_WINDOW_S, LABEL, LIVE, PaperLedger, _at, _num, basis_label, cost_base, ledger_path,
-                                       floored_at_trigger, load_costs_config, option_costs)
+from ideas.paper_ledger import (TAPE_WINDOW_S, LABEL, LIVE, PaperLedger, basis_label, cost_base, ledger_path, floored_at_trigger, load_costs_config, option_costs)
+from ideas.clock import parse_aware
+from shared.contracts.numeric import to_float
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 
@@ -106,14 +107,14 @@ def modelled_cell(gate: dict | None) -> dict:
     cell = gate.get("cell") if isinstance(gate.get("cell"), dict) else {}
     for name in ("own", "peer"):
         found = cell.get(name)
-        if isinstance(found, dict) and _num(found.get("expectancy")) is not None:
-            return {"expectancy": _num(found.get("expectancy")),
-                    "stressed_expectancy": _num(found.get("stressed_expectancy")),
+        if isinstance(found, dict) and to_float(found.get("expectancy")) is not None:
+            return {"expectancy": to_float(found.get("expectancy")),
+                    "stressed_expectancy": to_float(found.get("stressed_expectancy")),
                     "regime_key": found.get("regime_key"), "n": found.get("n"), "source": name.upper()}
     older = gate.get("older_version")
-    if isinstance(older, dict) and _num(older.get("expectancy")) is not None:
-        return {"expectancy": _num(older.get("expectancy")),
-                "stressed_expectancy": _num(older.get("stressed_expectancy")), "regime_key": older.get("regime_key"),
+    if isinstance(older, dict) and to_float(older.get("expectancy")) is not None:
+        return {"expectancy": to_float(older.get("expectancy")),
+                "stressed_expectancy": to_float(older.get("stressed_expectancy")), "regime_key": older.get("regime_key"),
                 "n": older.get("n"), "source": f"OLDER_VERSION:{older.get('source') or 'UNKNOWN'}"}
     return {}
 
@@ -157,25 +158,25 @@ def held_row(row: dict, hold: dict, tape, costs_cfg: dict | None, multiplier: fl
     """One HELD track row from one LIVE paper-ledger row (dict with paper_ledger columns) and its hold."""
     side = str(row.get("side") or "BUY").upper()
     symbol = row.get("tradingsymbol")
-    quote = first_side_quote(tape, symbol, _at(row.get("entry_at")), side, TAPE_WINDOW_S)
+    quote = first_side_quote(tape, symbol, parse_aware(row.get("entry_at")), side, TAPE_WINDOW_S)
     if quote is not None:   # T-3132: the first ask at or after the entry, floored at the card's trigger
-        fill, fill_basis = floored_at_trigger(quote["price"], _num(row.get("card_entry")), side), "TAPE"
-    elif row.get("entry_fill_basis") == "ALERT_QUOTE" and _num(row.get("entry_fill")) is not None:
-        fill, fill_basis = _num(row["entry_fill"]), "ALERT_QUOTE"
+        fill, fill_basis = floored_at_trigger(quote["price"], to_float(row.get("card_entry")), side), "TAPE"
+    elif row.get("entry_fill_basis") == "ALERT_QUOTE" and to_float(row.get("entry_fill")) is not None:
+        fill, fill_basis = to_float(row["entry_fill"]), "ALERT_QUOTE"
     else:
-        fill = _num(row.get("card_entry"))
+        fill = to_float(row.get("card_entry"))
         fill_basis = "FALLBACK" if fill is not None else None
     status = row.get("status") or "OPEN"
     exit_fill = exit_basis = None
     if status == "CLOSED":
-        out = first_side_quote(tape, symbol, _at(row.get("exit_at")), "SELL" if side == "BUY" else "BUY", TAPE_WINDOW_S)
+        out = first_side_quote(tape, symbol, parse_aware(row.get("exit_at")), "SELL" if side == "BUY" else "BUY", TAPE_WINDOW_S)
         if out is not None:
             exit_fill, exit_basis = out["price"], "TAPE"
-        elif _num(row.get("exit_fill")) is not None:
-            exit_fill, exit_basis = _num(row["exit_fill"]), "CANDLE"
+        elif to_float(row.get("exit_fill")) is not None:
+            exit_fill, exit_basis = to_float(row["exit_fill"]), "CANDLE"
     gross = costs = net = net_r = stressed = None
     cost_basis = "NOT_MODELLED"
-    lot, risk = _num(row.get("lot_size")), _num(row.get("risk_points"))
+    lot, risk = to_float(row.get("lot_size")), to_float(row.get("risk_points"))
     if (status == "CLOSED" and fill is not None and exit_fill is not None and row.get("kind") == "OPTION"
             and side == "BUY" and lot and lot > 0 and costs_cfg is not None):
         try:
@@ -200,8 +201,8 @@ def held_row(row: dict, hold: dict, tape, costs_cfg: dict | None, multiplier: fl
     return {"idea_id": row["idea_id"], "session": row["session"], "track": TRACK, "family": row.get("family"),
             "regime_label": row.get("regime_label") or "UNKNOWN", "kind": row.get("kind"), "side": side,
             "symbol": row.get("symbol"), "tradingsymbol": symbol, "lot_size": lot, "hold_event_id": hold.get("event_id"),
-            "hold_code": hold.get("code"), "entry_at": row.get("entry_at"), "card_entry": _num(row.get("card_entry")),
-            "stop": _num(row.get("stop")), "target_1": _num(row.get("target_1")), "risk_points": risk,
+            "hold_code": hold.get("code"), "entry_at": row.get("entry_at"), "card_entry": to_float(row.get("card_entry")),
+            "stop": to_float(row.get("stop")), "target_1": to_float(row.get("target_1")), "risk_points": risk,
             "outcome": row.get("outcome") or "OPEN", "status": status, "exit_type": row.get("exit_type"),
             "exit_at": row.get("exit_at"), "entry_fill": fill, "entry_fill_basis": fill_basis, "exit_fill": exit_fill,
             "exit_fill_basis": exit_basis, "gross_rupees_1_lot": gross, "costs_rupees_1_lot": costs,
@@ -226,7 +227,7 @@ def session_t(rows: list[dict]) -> tuple[float | None, int]:
     backtest/core/stats.py cell_metrics; (None, sessions) below 2 sessions or with no spread."""
     by: dict[str, list[float]] = {}
     for r in rows:
-        if _num(r.get("net_r")) is not None:
+        if to_float(r.get("net_r")) is not None:
             by.setdefault(r["session"], []).append(float(r["net_r"]))
     means = [mean(v) for _, v in sorted(by.items())]
     if len(means) < 2:
@@ -238,11 +239,11 @@ def session_t(rows: list[dict]) -> tuple[float | None, int]:
 def cell(rows: list[dict], rule: dict) -> dict:
     """The block of one family x market type: counts, net rupees per lot after costs, stressed, t, and the manual
     promotion checklist (each check PASS / FAIL / UNKNOWN); the verdict is always HELD (manual promotion only)."""
-    priced = [r for r in rows if r["status"] == "CLOSED" and _num(r.get("net_rupees_1_lot")) is not None]
+    priced = [r for r in rows if r["status"] == "CLOSED" and to_float(r.get("net_rupees_1_lot")) is not None]
     nets = [float(r["net_rupees_1_lot"]) for r in priced]
-    stressed = [float(r["stressed_net_rupees_1_lot"]) for r in priced if _num(r.get("stressed_net_rupees_1_lot")) is not None]
+    stressed = [float(r["stressed_net_rupees_1_lot"]) for r in priced if to_float(r.get("stressed_net_rupees_1_lot")) is not None]
     t, sessions = session_t(priced)
-    modelled = [float(r["modelled_expectancy"]) for r in rows if _num(r.get("modelled_expectancy")) is not None]
+    modelled = [float(r["modelled_expectancy"]) for r in rows if to_float(r.get("modelled_expectancy")) is not None]
     modelled_mean = round(mean(modelled), 2) if modelled else None
     forward_mean = round(mean(nets), 2) if nets else None
     min_sessions, min_t = int(rule["min_regime_sessions"]), float(rule["min_session_t"])

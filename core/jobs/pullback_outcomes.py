@@ -22,7 +22,7 @@ from typing import Any
 import httpx
 
 import shared.session
-from shared.contracts.aiad_client import client_token
+from shared.contracts.ai_client import client_token
 from shared.contracts.ema_pullback import Candle, score
 from shared.contracts.market_data_client import historical
 from shared.contracts.session_date import IST

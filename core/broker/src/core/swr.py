@@ -1,7 +1,7 @@
 """The server's one stale-while-revalidate cache (T-1693/T-1689, 24 Oct 2026).
 
-A read that needs a slow input (AIAD's status, the Session checks, an AIAD news page) used to wait for it whenever its
-short cache had expired, so every page view after a quiet spell paid the slowest source (AIAD status ~0.4 s, an AIAD
+A read that needs a slow input (ai's status, the Session checks, an ai news page) used to wait for it whenever its
+short cache had expired, so every page view after a quiet spell paid the slowest source (ai status ~0.4 s, an ai
 news page ~0.2 s). Here a value younger than ``fresh_seconds`` is served as is; a value younger than
 ``stale_seconds`` is served at once while ONE background refresh replaces it; anything older (or nothing yet) is
 loaded while the caller waits, one load per key at a time (concurrent callers share it). Every value carries the

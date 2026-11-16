@@ -1,5 +1,5 @@
 """T-1538: the live docs follow the Docker stack. Only the web app publishes a port (127.0.0.1:4000 live, localhost:3000
-local); the services (server 8000, ideas 8001, trades 8002, market-data 8004, collector 8005, the retired AIAD
+local); the services (server 8000, ideas 8001, trades 8002, market-data 8004, collector 8005, the retired ai
 8766) are reached inside the stack by service name, from the PC through the web app or `docker exec`. Old docs told the
 reader to `curl localhost:8001/...` (connection refused on the Docker PC), carried a path with two BEL bytes
 (`local-data\\docker<BEL>iad-state<BEL>i-manual-off`), and listed 4 of the 20 batch jobs by hand."""

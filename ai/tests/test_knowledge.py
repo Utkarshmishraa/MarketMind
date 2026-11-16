@@ -1,4 +1,4 @@
-"""Knowledge store (moved from MIA, T-104): revisions, point-in-time search, evaluation, client API."""
+"""Knowledge store (moved from core, T-104): revisions, point-in-time search, evaluation, client API."""
 import sqlite3
 from datetime import UTC, datetime
 
@@ -135,9 +135,9 @@ def test_merge_import_adds_only_missing_documents_and_keeps_aiad_copies(tmp_path
                         body="Pharma exporters gained on a weaker rupee.", published_at="2026-10-01T08:00:00Z")
     monkeypatch.setenv("AIAD_KNOWLEDGE_DB", str(tmp_path / "aiad.db"))
     rag.ensure_rag_schema()
-    rag.ingest_document(source_type="market_event", source_key="shared", title="SIMULATED AIAD copy",
-                        body="AIAD version of the shared story about metals.", published_at="2026-10-02T07:00:00Z")
-    rag.ingest_document(source_type="market_event", source_key="aiad-only", title="SIMULATED AIAD only",
+    rag.ingest_document(source_type="market_event", source_key="shared", title="SIMULATED ai copy",
+                        body="ai version of the shared story about metals.", published_at="2026-10-02T07:00:00Z")
+    rag.ingest_document(source_type="market_event", source_key="aiad-only", title="SIMULATED ai only",
                         body="Auto makers reported strong festive bookings.", published_at="2026-10-02T08:00:00Z")
 
     counts = rag.import_from_sqlite(str(tmp_path / "host.db"), merge=True)
@@ -147,7 +147,7 @@ def test_merge_import_adds_only_missing_documents_and_keeps_aiad_copies(tmp_path
     assert rag.search_knowledge("pharma exporters rupee")["count"] == 1
     assert rag.search_knowledge("festive bookings auto")["count"] == 1
     shared = rag.search_knowledge("shared story metals")
-    assert [r["title"] for r in shared["results"]] == ["SIMULATED AIAD copy"]
+    assert [r["title"] for r in shared["results"]] == ["SIMULATED ai copy"]
     again = rag.import_from_sqlite(str(tmp_path / "host.db"), merge=True)
     assert again["documents_added"] == 0 and again["rag_documents"] == 3
 

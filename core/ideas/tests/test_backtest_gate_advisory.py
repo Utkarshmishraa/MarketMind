@@ -21,7 +21,7 @@ from ideas.tests.test_backtest_gate import (BT, GATE, LAYER, PROMOTING_RISK, RIS
                                                    daily, gate_root, idea, live_store, published_families)
 from backtest.core import gate_store
 
-MIA = Path(__file__).resolve().parents[2]
+CORE = Path(__file__).resolve().parents[2]
 PARAMS = load_params()
 
 
@@ -174,12 +174,12 @@ def test_advisory_budget_and_silencing_ignore_the_gate():
 def test_no_order_calls_in_the_changed_files():
     changed = ["ideas/inbox.py", "ideas/ideas/store.py", "ideas/ideas/service.py",
                "ideas/ideas/policy.py", "ideas/ideas/backtest_gate.py",
-               "ideas/release.py", "backtest/core/gate_store.py", "backtest/core/live_verdict.py",
+               "backtest/core/gate_store.py", "backtest/core/live_verdict.py",
                "shared/contracts/backtest_verdict.py", "config/risk.yaml"]
     # T-2146: the ideas router is the ideas/ideas/router package (every module of it)
-    changed += sorted(str(p.relative_to(MIA)) for p in (MIA / "ideas/ideas/router").glob("*.py"))
+    changed += sorted(str(p.relative_to(CORE)) for p in (CORE / "ideas/ideas/router").glob("*.py"))
     assert len(changed) > 10 + 10, changed
     for rel in changed:
-        text = (MIA / rel).read_text(encoding="utf-8")
+        text = (CORE / rel).read_text(encoding="utf-8")
         for name in ("place_order", "modify_order", "cancel_order"):
             assert name not in text, (rel, name)

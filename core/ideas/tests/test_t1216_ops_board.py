@@ -144,7 +144,7 @@ async def test_a_hanging_ai_does_not_slow_the_board(store, monkeypatch):
 @pytest.mark.asyncio
 async def test_a_slow_but_running_ai_is_not_called_off_or_unreachable(store):
     """T-1276, live 22 Oct: a healthy ai container whose summary took longer than 1.5 s read 'AI is off (on demand)
-    Reason: AIAD unreachable: ReadTimeout'. A read timeout means AIAD accepted the connection: running, slow."""
+    Reason: ai unreachable: ReadTimeout'. A read timeout means ai accepted the connection: running, slow."""
     async def slow(url, headers, timeout):
         raise httpx.ReadTimeout("slow", request=httpx.Request("GET", url))
     board = await make_board(store, {}, slow).get()
@@ -192,7 +192,7 @@ async def test_an_expired_ai_read_is_served_while_one_background_read_refreshes(
 @pytest.mark.asyncio
 async def test_ai_up_fills_the_section_from_aiads_own_7_day_record(store):
     """T-2142 (owner 29 Oct): 'What it does' came from the server's in-memory usage, empty after every server restart
-    (live 29 Oct: by_task [] while AIAD recorded 1,929 requests in 7 days). The board reads only AIAD's summary."""
+    (live 29 Oct: by_task [] while ai recorded 1,929 requests in 7 days). The board reads only ai's summary."""
     seen = []
     async def up(url, headers, timeout):
         seen.append(url)
@@ -206,7 +206,7 @@ async def test_ai_up_fills_the_section_from_aiads_own_7_day_record(store):
     assert card(board, "ai")["health"] == "OK" and card(board, "ai")["p95_ms"] == 8000.0
     assert board["ai"]["requests"]["by_task"][0]["task"] == "market/answer_question"
     assert "helped" not in board["ai"] and seen == ["http://ai:8766/v1/operations/summary"]
-    assert "retrieval" in board["ai"]   # T-2143: the library use AIAD reports reaches the AI page
+    assert "retrieval" in board["ai"]   # T-2143: the library use ai reports reaches the AI page
     assert "aiad_secret_token" not in json.dumps(board)
 
 

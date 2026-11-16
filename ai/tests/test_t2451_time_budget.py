@@ -1,8 +1,8 @@
-"""T-2451 items 1 and 5: one timeout chain. The caller's time budget (`constraints.budget_seconds`) bounds AIAD's whole
+"""T-2451 items 1 and 5: one timeout chain. The caller's time budget (`constraints.budget_seconds`) bounds ai's whole
 run: every model attempt's timeout is cut to the time left, no retry starts without time for it, and a caller that
 waits for its whole budget gets "timed_out" (job stopped) instead of a 202 it never collects.
 
-Old code: AIAD capped the wait at 120 s while the Orchestrator waited 150 s and dropped the 202, the GPU kept working;
+Old code: ai capped the wait at 120 s while the Orchestrator waited 150 s and dropped the 202, the GPU kept working;
 attempts ran with fixed 180-300 s timeouts whatever the caller's wait. Fixed clock, mocked model; no Ollama, no orders.
 """
 from __future__ import annotations

@@ -4,7 +4,7 @@ The basis comes from risk.yaml `entry.rr_basis` (t1 | t2 | blended; advisor deci
 no I/O. Unknown targets give status UNAVAILABLE, never a pass; a missing T2 falls back to the highest available
 target and says so.
 
-T-1522: this is the ONLY reward:risk formula in MIA. The card, picks, sizing, the personal-trade risk card, the alert
+T-1522: this is the ONLY reward:risk formula in core. The card, picks, sizing, the personal-trade risk card, the alert
 review, paper scores, the chase fact, the evidence stamp and the messages all call it (test_t1522_one_reward_risk fails
 on a second copy). A figure that is T1 by definition (it is paired with a hit rate counted at T1) asks for basis "t1"
 and says so in its field name. `side` (BUY | SELL) makes the measure directional: the stop must be on the loss side of

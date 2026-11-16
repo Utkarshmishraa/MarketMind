@@ -20,7 +20,7 @@ _spec.loader.exec_module(gs)
 # the exact command the scheduler runs). T-1496: read from the gate's own job table run with recording stubs
 # (tests/ops/gate_harness.py); this was a list of verbatim script lines that broke on every re-wrap or reworded comment.
 # "$WORK" / "$WEB" are the gate's two exports, MIA_PY / AIAD_PY its interpreters.
-# T-1225 (owner 22 Oct): the AIAD web app is retired, so its build and typecheck jobs (aiadbuild, aiadtsc) and the
+# T-1225 (owner 22 Oct): the ai web app is retired, so its build and typecheck jobs (aiadbuild, aiadtsc) and the
 # client build's NEXT_PUBLIC_AIAD_URL are gone; RETIRED below pins that they stay gone.
 PY = ("-q", "-p", "no:cacheprovider")
 MIA_DIRS = ("trades/tests", "shared/observability/tests", "collector/tests", "strategy_lab/tests",

@@ -10,7 +10,7 @@ Requirements are recorded as R-xxx in `docs/BOARD.md`. This file collects the de
 | One Kite calculation is allowed beside the reads (owner, 31 Oct 2026, T-2509): Kite's order-margin calculation `POST /margins/orders` (Kite Connect v3 "Margin calculation", https://kite.trade/docs/connect/v3/margins/, retrieved 2026-10-31), read by `core/market_data/order_margin.py` and guarded by `tests/ops/test_t2498_no_order_path.py`. It calculates the margin one lot needs; it places, modifies and cancels nothing. T-3393 (12 Nov 2026): Kite's other read-only calculations are allowed by name only (same docs page, retrieved 2026-11-12): the charges calculation `POST /charges/orders` (virtual contract note) and the basket margin `POST /margins/basket` (hedge / spread margin); every calculation is sent by the one sender `core/market_data/kite_calculations.py`, which refuses any other path | the Desk Size card states what one lot of an option sell or a future needs; no order path exists |
 | Secrets only in the machine's env files. Never read, printed, logged or committed | credential leak risk; R-004 fix (host allowlist, https only) |
 | No order code and a read-only Kite allowlist; approval checks every alert's quality before it is shown as takeable; a strategy family goes live only when certified and approved by the owner (owner, 28 Oct 2026; replaces "approval first; trading mode SHADOW; signal engine observe-only") | the SHADOW / PAPER / ALERT mode was a label nothing acted on; the real rails are the missing order path and the certification (T-2122) |
-| AI never executes a trade or approves one through a gate; it may read, predict and suggest adding and how much (owner 7 Nov 2026, section below); AI work lives in AIAD | user 4 Oct, changed 7 Nov; no LLM output reaches an order or a gate |
+| AI never executes a trade or approves one through a gate; it may read, predict and suggest adding and how much (owner 7 Nov 2026, section below); AI work lives in ai | user 4 Oct, changed 7 Nov; no LLM output reaches an order or a gate |
 | D-004: market rules are verified from primary sources with URL and date; the user's statements are not evidence. The user decides products, the lead decides technical correctness | several believed rules were wrong (15:30 close after 3 Aug 2026) |
 | R-086 (revised by the owner 18 Oct): DONE needs a recorded live check on the live machine; Claude as PM closes tickets | agents marked work DONE on their own review |
 
@@ -50,7 +50,7 @@ Board decisions whose values came from our reviews, not from the owner's knowled
 ## Platform and operations decisions
 | Decision | Why |
 |---|---|
-| One repo (MarketMind); the original MIA/AIAD folders and repos are frozen | single project from 4 Oct |
+| One repo (MarketMind); the original core/ai folders and repos are frozen | single project from 4 Oct |
 | One live machine (5070 Ti), dev machine never on Kite | one Kite session per API key |
 | WSL + systemd only; Windows only runs launch/ops scripts; everything on the live machine is a one-click script | reliability; the live-machine agent cannot run root WSL commands |
 | Release: develop gets instant syntax checks, main gets the full release gate (user, 8 Oct); change freeze 08:15–15:45 IST on trading days, releases any other time (user, 8 Oct); removed code is deleted after a call-graph check; git history is the recovery copy, no archive folder in the tree (owner 17 Oct, R-107; was archive/removed-code, recoverable from commit 385e4668) | stable live sessions |
@@ -192,7 +192,7 @@ the continuous open), the null opening no-trade window and the stock-options blo
 `signal_engine.yaml candidate_filters` (all off since T-303) and the live `reconcile` sample (`live_enabled`, never on),
 and the never-set kill switches `PERSONAL_TRADES_ENABLED`, `PERSONAL_PLAN_EXIT_ALERTS`, `INSIGHT_RECORD`,
 `ORDER_HISTORY_ENABLED`, `PERSONAL_LIVE_TICKS`, `ENABLE_TRACKER_LOGIN_SYNC`, `IDEAS_BAR_CACHE_PERSIST`, `AIAD_VALIDATION`
-(the AIAD token is the one switch) and `AIAD_LOCAL_SHADOW` (the finished local-vs-cloud experiment). The safe-defaults
+(the ai token is the one switch) and `AIAD_LOCAL_SHADOW` (the finished local-vs-cloud experiment). The safe-defaults
 rule in CLAUDE.md now names the real rails. Items 5-6 of the audit (one family status; calibrated thresholds) wait for
 a replay proof.
 

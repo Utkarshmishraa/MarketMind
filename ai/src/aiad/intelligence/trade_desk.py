@@ -3,7 +3,7 @@ user's own trades, answered only from the evidence the caller sends (the ideas s
 core; Ask MarketMind builds its own in ask.py). Checks on every answer: not empty, no trade instructions / advice /
 price predictions, and every figure in the answer must appear in the evidence (grounding); a figure stated as a stop
 must be a stop level; the explained idea's card state is not contradicted. Advisory only (R-069): MarketMind's
-decisions never depend on an answer. T-2618 (1 Nov 2026): AIAD's own evidence gathering (gather and its compaction
+decisions never depend on an answer. T-2618 (1 Nov 2026): ai's own evidence gathering (gather and its compaction
 helpers) had no caller and was deleted.
 """
 from __future__ import annotations
@@ -248,7 +248,7 @@ def grounding_check(answer: str, ctx: DeskContext) -> tuple[ValidationCheck, lis
 
 
 # T-1292 / T-1355 (reopened live 29 Oct 10:37): Desk explanations said "The data is live" for a card with no live quote
-# and "The idea has entered" for a card the Desk shows as "no entry yet", although MIA's evidence said otherwise. MIA
+# and "The idea has entered" for a card the Desk shows as "no entry yet", although core's evidence said otherwise. core
 # sends the explained idea's real state as idea.card_state (entered true/false; quote live / last trade / stale /
 # missing / market closed / not an option / not read, with its age); an answer that contradicts it fails validation
 # (the model is asked again with the reason, then the answer is not shown). Only the explained idea's own card_state is
@@ -329,7 +329,7 @@ def card_state_check(answer: str, evidence: Any, *, whole: bool = True) -> tuple
 
 
 def answer_checks(answer: str, ctx: DeskContext, *, whole: bool = True) -> tuple[list[ValidationCheck], list[str]]:
-    """Every Desk-specific check on an answer after AIAD's own text checks: grounding (figures, stops), card state.
+    """Every Desk-specific check on an answer after ai's own text checks: grounding (figures, stops), card state.
     ``whole=False``: the checks one sentence of a streamed answer must pass (T-2458)."""
     grounded, errors = grounding_check(answer, ctx)
     card, more = card_state_check(answer, ctx.evidence, whole=whole)

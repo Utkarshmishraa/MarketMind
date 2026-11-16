@@ -20,10 +20,10 @@ from typing import Any, Iterable
 import yaml
 
 _log = logging.getLogger(__name__)
-MIA = Path(__file__).resolve().parents[1]
-REPO = MIA.parent
-BASIS_PATH = MIA / "config" / "family_basis.yaml"
-VALIDATION_PATH = MIA / "config" / "validation.yaml"
+CORE = Path(__file__).resolve().parents[1]
+REPO = CORE.parent
+BASIS_PATH = CORE / "config" / "family_basis.yaml"
+VALIDATION_PATH = CORE / "config" / "validation.yaml"
 BELOW, AT, ABOVE, NOT_MEASURED = "BELOW_CHANCE", "AT_CHANCE", "ABOVE_CHANCE", "NOT_MEASURED"
 VERDICTS = (BELOW, AT, ABOVE, NOT_MEASURED)
 SPLITS = ("held_out", "development")

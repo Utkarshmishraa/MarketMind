@@ -30,7 +30,8 @@ from __future__ import annotations
 
 from shared.contracts import strategy_legs
 from trades.at_open import underlying_name
-from trades.personal_rules import _fmt_price, _fmt_rupees, _num
+from trades.personal_rules import _fmt_price, _fmt_rupees
+from shared.contracts.numeric import parse_number
 
 BASE, PROTECTION = "BASE", "PROTECTION"
 HEDGE_LEG = "HEDGE_LEG"   # the protection leg's verdict reason (view_parts.VERDICT_WORDS: "protection")
@@ -41,14 +42,14 @@ FLOOR_BASIS = "held to the option's expiry, the lowest P&L of the pair (at a str
 
 
 def _side(leg: dict) -> int:
-    qty = _num(leg.get("quantity"))
+    qty = parse_number(leg.get("quantity"))
     if str(leg.get("side") or "").upper() == "SELL" or (qty is not None and qty < 0):
         return -1
     return 1
 
 
 def _qty(leg: dict) -> float:
-    return abs(_num(leg.get("quantity")) or 0.0)
+    return abs(parse_number(leg.get("quantity")) or 0.0)
 
 
 def _is_open(leg: dict) -> bool:
@@ -57,7 +58,7 @@ def _is_open(leg: dict) -> bool:
 
 def _protects(leg: dict, direction: int) -> bool:
     """A bought put protects a long base, a bought call a short one."""
-    if str(leg.get("kind") or "").upper() != "OPTION" or _side(leg) != 1 or _num(leg.get("strike")) is None:
+    if str(leg.get("kind") or "").upper() != "OPTION" or _side(leg) != 1 or parse_number(leg.get("strike")) is None:
         return False
     return str(leg.get("option_type") or "").upper() == ("PE" if direction == 1 else "CE")
 
@@ -89,18 +90,18 @@ def _stop_of(item: dict) -> float | None:
     """The leg's stop in force as its row shows it: the verdict's stop, else the open risk's, else the rule stop."""
     for value in ((item.get("verdict") or {}).get("stop"), (item.get("risk_now") or {}).get("stop"),
                   (item.get("levels") or {}).get("current_stop"), (item.get("levels") or {}).get("stop")):
-        if _num(value) is not None:
-            return _num(value)
+        if parse_number(value) is not None:
+            return parse_number(value)
     return None
 
 
 def _pnl_at(leg: dict, price: float) -> float | None:
     """The leg's gross P&L if the underlying contract trades at ``price`` (an option at its intrinsic value)."""
-    avg, qty = _num(leg.get("avg_price")), _qty(leg)
+    avg, qty = parse_number(leg.get("avg_price")), _qty(leg)
     if avg is None:
         return None
     if str(leg.get("kind") or "").upper() == "OPTION":
-        strike = _num(leg.get("strike"))
+        strike = parse_number(leg.get("strike"))
         value = max(strike - price, 0.0) if str(leg.get("option_type")).upper() == "PE" else max(price - strike, 0.0)
         return _side(leg) * qty * (value - avg)
     return _side(leg) * qty * (price - avg)
@@ -118,10 +119,10 @@ def _name(leg: dict) -> str:
 def _combined(base: list[dict], cover: list[dict], d: int) -> dict:
     """Owner 12 Nov 2026: the pair's own figures: break-even at expiry, the level covered, the premium paid and worth now."""
     q = sum(_qty(b) for b in base)
-    avgs = [_num(b.get("avg_price")) for b in base]
-    paid = [_num(c.get("avg_price")) for c in cover]
-    ltps = [_num(c.get("ltp")) for c in cover]
-    strikes = [_num(c.get("strike")) for c in cover]
+    avgs = [parse_number(b.get("avg_price")) for b in base]
+    paid = [parse_number(c.get("avg_price")) for c in cover]
+    ltps = [parse_number(c.get("ltp")) for c in cover]
+    strikes = [parse_number(c.get("strike")) for c in cover]
     premium = None if None in paid else round(sum(_qty(c) * p for c, p in zip(cover, paid)), 2)
     breakeven = None
     if q and None not in avgs and premium is not None:
@@ -129,7 +130,7 @@ def _combined(base: list[dict], cover: list[dict], d: int) -> dict:
         breakeven = round(avg + d * premium / q, 2)
     # owner 12 Nov 2026 16:10 ("price ... must be calculated together"): the pair's own price per base unit, entry and
     # now: the future's price plus the put's (minus the call's for a short), so (now - entry) x quantity is the net P&L
-    ltp_b = [_num(b.get("ltp")) for b in base]
+    ltp_b = [parse_number(b.get("ltp")) for b in base]
     worth = None if None in ltps else sum(_qty(c) * v for c, v in zip(cover, ltps))
     pair_now = None
     if q and None not in ltp_b and worth is not None:
@@ -137,7 +138,7 @@ def _combined(base: list[dict], cover: list[dict], d: int) -> dict:
     return {"pair_entry": breakeven, "pair_now": pair_now, "breakeven": breakeven, "covered_at": (max(strikes) if d == 1 else min(strikes)) if None not in strikes else None,
             "covered_side": "below" if d == 1 else "above", "premium_paid": premium,
             "protection_now": None if None in ltps else round(sum(_qty(c) * v for c, v in zip(cover, ltps)), 2),
-            "base_now": _num(base[0].get("ltp")), "base_qty": q}
+            "base_now": parse_number(base[0].get("ltp")), "base_qty": q}
 
 
 def strategy_of(hedge: dict, group_id: str) -> dict:
@@ -155,14 +156,14 @@ def group_of(hedge: dict) -> dict:
     """One protective hedge as the page shows it: its legs, combined P&L, the pair's stop and its worst cases."""
     base, cover, d = hedge["base"], hedge["protection"], hedge["direction"]
     legs = [*base, *cover]
-    pnls = [_num(leg.get("pnl")) for leg in legs]
+    pnls = [parse_number(leg.get("pnl")) for leg in legs]
     pnl = None if None in pnls else round(sum(pnls), 2)
     stops = [_stop_of(leg) for leg in base]
     known = [s for s in stops if s is not None]
     stop = (max(known) if d == 1 else min(known)) if known and len(known) == len(stops) else None
     farthest = (min(known) if d == 1 else max(known)) if stop is not None else None
     at_stop = _total(legs, farthest) if farthest is not None else None
-    lows = [v for v in (_total(legs, _num(c.get("strike"))) for c in cover) if v is not None]
+    lows = [v for v in (_total(legs, parse_number(c.get("strike"))) for c in cover) if v is not None]
     floor = min(lows) if lows and len(lows) == len(cover) else None
     kind = "put" if d == 1 else "call"
     what = f"{'long' if d == 1 else 'short'} {' + '.join(_name(b) for b in base)} protected by {' + '.join(_name(c) for c in cover)}"
@@ -185,7 +186,7 @@ def group_of(hedge: dict) -> dict:
 def protection_verdict(item: dict, group: dict, base_by_id: dict) -> dict:
     """The protection leg's verdict: never EXIT on its own premium stop (the pair's stop decides). The leg's own rule
     verdict is kept by name (``leg_verdict``) for its trade file."""
-    ltp, qty, strike = _num(item.get("ltp")), _qty(item), _num(item.get("strike"))
+    ltp, qty, strike = parse_number(item.get("ltp")), _qty(item), parse_number(item.get("strike"))
     worth = f"worth {_fmt_rupees(ltp * qty, signed=False)} now" if ltp is not None else "its price is not read yet"
     side = "below" if str(item.get("option_type")).upper() == "PE" else "above"
     base = base_by_id.get(group["base_ids"][0]) or {}

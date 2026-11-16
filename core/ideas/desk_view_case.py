@@ -13,12 +13,11 @@ Every word goes through ``desk_view.plain``. Pure: no clock, no I/O. Decision su
 sizes or orders anything.
 """
 from __future__ import annotations
-
-from datetime import datetime
 from typing import Any
 
 from ideas.ideas import desk_action
 from shared.contracts.numeric import finite_number as _num
+from ideas.clock import hhmm_of
 
 WHY_LINES_MAX = 6
 SUPPORT_MAX = 3          # a stock setup's further reasons shown after its rule and trigger
@@ -43,14 +42,6 @@ def _lane(item: dict) -> dict:
     """The options lane's record on the alert (detail or payload), {} for any other idea."""
     from ideas.ideas.option_lane.record import PAYLOAD_KEY
     return next((x for x in (_detail(item).get(PAYLOAD_KEY), _pay(item).get(PAYLOAD_KEY)) if isinstance(x, dict)), {})
-
-
-def _hhmm(value: Any) -> str | None:
-    from ideas.clock import ist_hhmm
-    try:
-        return ist_hhmm(datetime.fromisoformat(str(value).replace("Z", "+00:00")))
-    except (TypeError, ValueError):
-        return None
 
 
 def lean_of(option_type: Any, side: Any) -> str | None:
@@ -110,7 +101,7 @@ def _trigger(item: dict, plain) -> str | None:
         return plain(f"Trigger: {words}{tail}", 160)
     if not lane:
         return None
-    at = _hhmm(lane.get("bar_close_at"))
+    at = hhmm_of(lane.get("bar_close_at"))
     level = _num(lane.get("level"))
     c = _contract(item)
     lean = lean_of(c.get("option_type"), _pay(item).get("side"))

@@ -5,8 +5,6 @@
   If-None-Match names it, so an unchanged poll sends no body. SelectiveGZip wraps it (hash of the plain body).
 * `json_body` / `json_off_loop` - (T-1515) a large JSON body encoded the way FastAPI encodes a returned dict, but
   in a worker thread, so a 1 MB list read does not hold the event loop while every other read waits.
-* `ChartCache` - candle cache whose lifetime follows the bar interval, keeps the last good result for stale
-  serving when Kite fails (marked stale, never fabricated).
 """
 from __future__ import annotations
 
@@ -16,18 +14,12 @@ import json
 import os
 import time
 from collections import OrderedDict
-from datetime import datetime, timezone
 from typing import Any
 
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse, Response
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.middleware.gzip import GZipMiddleware, GZipResponder
-
-import shared.session
-
-from ideas.clock import IST
-
 
 class OffLoopGZipResponder(GZipResponder):
     """T-2677: Starlette's gzip responder, but a whole (single-message) body is compressed in a worker thread.
@@ -508,61 +500,3 @@ class JsonETag:
 # Minutes per bar; "day" handled separately.
 _BAR_MINUTES = {"1m": 1, "3m": 3, "5m": 5, "15m": 15, "60m": 60}
 
-
-def chart_ttl_seconds(timeframe: str, now: datetime | None = None, grace: float = 3.0) -> float:
-    """Seconds a fetched chart stays fresh: until the next bar boundary plus `grace` (a new closed bar can only
-    appear then). Bars are anchored at the session open and `day` bars change once the official close is known;
-    both come from the session schedule (T-492: shared.session, CM_CAS: open 09:15, official close 15:35 in the
-    closing-auction era from 3 Aug 2026, 15:30 before; NSE/CMTR/74466). No schedule row -> 60 s."""
-    now = (now or datetime.now(timezone.utc)).astimezone(IST)
-    schedule = shared.session.load()
-    today = now.date()
-    # F1: session times are day-aware (None on a weekend / holiday / unknown day): the next change on a day with no
-    # session is the next session's (a Saturday read keeps until Monday, capped at a day; unknown -> 60 s).
-    following = shared.session.next_session(today, schedule=schedule)
-    if timeframe == "day":
-        known = schedule.at(today, schedule.official_close_known_at(today, "CM_CAS"))
-        if known is None or known <= now:
-            known = schedule.at(following, schedule.official_close_known_at(following, "CM_CAS"))
-            if known is None:
-                return 60.0
-        return max(5.0, min((known - now).total_seconds(), 86400.0))
-    minutes = _BAR_MINUTES.get(timeframe)
-    if minutes is None:
-        return 60.0
-    anchor = shared.session.session_open_at(today, schedule=schedule)
-    if anchor is None:
-        opens = shared.session.session_open_at(following, schedule=schedule)
-        return 60.0 if opens is None else max(5.0, min((opens - now).total_seconds() + grace, 86400.0))
-    since_anchor = (now - anchor).total_seconds()
-    step = minutes * 60
-    into_bar = since_anchor % step          # python modulo: valid before 09:15 too
-    return max(5.0, step - into_bar + grace)
-
-
-class ChartCache:
-    def __init__(self, max_entries: int = 50):
-        self.max_entries = max_entries
-        self._items: OrderedDict[Any, tuple[float, float, dict]] = OrderedDict()   # key -> (expires, stored_at, result)
-
-    def fresh(self, key) -> dict | None:
-        item = self._items.get(key)
-        if item and time.monotonic() < item[0]:
-            self._items.move_to_end(key)
-            return item[2]
-        return None
-
-    def stale(self, key, reason: str) -> dict | None:
-        """Last good result for `key`, marked stale with its age. Never invents data."""
-        item = self._items.get(key)
-        if not item:
-            return None
-        return {**item[2], "stale": True, "stale_reason": reason[:200],
-                "stale_age_seconds": round(time.monotonic() - item[1], 1)}
-
-    def put(self, key, result: dict, timeframe: str) -> None:
-        now = time.monotonic()
-        self._items[key] = (now + chart_ttl_seconds(timeframe), now, result)
-        self._items.move_to_end(key)
-        while len(self._items) > self.max_entries:
-            self._items.popitem(last=False)

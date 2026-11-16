@@ -1,7 +1,7 @@
 """T-411 / T-396: NSE downloads and the ban-list slots.
 
 Measured 8 Oct 2026 from the live machine's WSL (curl, one request each): NSE's www host resets a request whose
-User-Agent carries the identifying "MarketMind-MIA/1.0 (personal research tool ...)" tokens, on the home-page
+User-Agent carries the identifying "MarketMind/1.0 (personal research tool ...)" tokens, on the home-page
 handshake and on the event-calendar JSON alike; a browser UA gets the cookies and HTTP 200 JSON. The ban CSV on
 nsearchives had the same block (fixed in 0ad0325, confirmed by the 17:30 timer run: OK, 4 names, under 1 s).
 """

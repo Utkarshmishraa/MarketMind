@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from shared.contracts import minute_universe
 from collector import collector as col
 
-MIA = Path(__file__).resolve().parents[2]
+CORE = Path(__file__).resolve().parents[2]
 DAY = date(2026, 10, 29)
 _COLS = "instrument_token,exchange_token,tradingsymbol,name,last_price,expiry,strike,tick_size,lot_size,instrument_type,segment,exchange\n"
 # (token, tradingsymbol, name, expiry, type, segment)
@@ -70,9 +70,9 @@ def test_t2280_collector_core_and_minute_universe_get_the_same_set_from_the_same
 def test_t2280_no_second_definition_in_the_callers():
     """The collector and the catalogue reader import the owner; neither re-reads NFO-OPT rows by hand."""
     for rel in ("collector/collector.py", "backtest/tools/catalogue.py"):
-        tree = ast.parse((MIA / rel).read_text(encoding="utf-8"))
+        tree = ast.parse((CORE / rel).read_text(encoding="utf-8"))
         names = {a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)
                  and n.module == "shared.contracts.minute_universe" for a in n.names}
         assert names & {"master_fno_underlyings", "fno_underlyings", "fno_underlyings_of"}, rel
-    text = (MIA / "collector" / "collector.py").read_text(encoding="utf-8")
+    text = (CORE / "collector" / "collector.py").read_text(encoding="utf-8")
     assert '== "NFO-OPT"' not in text

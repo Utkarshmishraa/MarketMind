@@ -29,6 +29,7 @@ from shared.contracts import fo_settlement
 from shared.contracts.kite_names import INDEX_EXCHANGE, index_root, is_index, parse_tradingsymbol
 from shared.contracts.session_date import IST
 from trades.personal_config import EXIT_FILLS, close_kind_of
+from shared.contracts.numeric import to_float
 
 # states of the record
 CASH_EXERCISED = "CASH_SETTLED_EXERCISED"       # index option, in the money: settled at its intrinsic value
@@ -40,14 +41,6 @@ FINAL_PRICE_SOURCE = "UNDERLYING_CLOSE_QUOTE"   # the index close: the underlyin
 BASIS = ("T-3518: a leg held into expiry; index options cash settled at the final settlement price (exercised in the "
          "money at intrinsic, else worthless), exercise STT on a bought option exercised in the money at the dated "
          "costs.yaml rate; stock options and futures settle by delivery from the broker's fills / holdings")
-
-
-def _num(value: Any) -> float | None:
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return number if number == number and number not in (float("inf"), float("-inf")) else None
 
 
 def _day(value: Any) -> date | None:
@@ -106,7 +99,7 @@ def final_price(pos: dict, expiry: date, day_end: datetime | None, basis: str) -
                             if basis != fo_settlement.UNKNOWN else
                             f"no dated final settlement rule is known for {expiry.isoformat()} on this exchange")
     quote = pos.get("underlying_quote") if isinstance(pos.get("underlying_quote"), dict) else {}
-    price, as_of = _num(quote.get("ltp")), parse_at(quote.get("as_of"))
+    price, as_of = to_float(quote.get("ltp")), parse_at(quote.get("as_of"))
     if price is None or price <= 0:
         return None, None, "the underlying index's close on the expiry day was not read"
     if day_end is None:
@@ -132,11 +125,11 @@ def settlement_record(pos: dict, *, day_end: datetime | None, costs: dict | None
         return None
     facts = facts if facts is not None else fo_settlement.load_facts()
     underlying = underlying_of(pos)
-    quantity = abs(int(_num(pos.get("closed_quantity") if pos.get("status") == "CLOSED" else None)
-                       or _num(pos.get("quantity")) or 0)) or None
+    quantity = abs(int(to_float(pos.get("closed_quantity") if pos.get("status") == "CLOSED" else None)
+                       or to_float(pos.get("quantity")) or 0)) or None
     side = "LONG" if pos.get("side") == "BUY" else "SHORT" if pos.get("side") == "SELL" else None
     option_type = str(pos.get("option_type") or "").upper() or None
-    strike = _num(pos.get("strike"))
+    strike = to_float(pos.get("strike"))
     if kind == "OPTION" and (option_type not in ("CE", "PE") or strike is None):
         parsed = parse_tradingsymbol(str(pos.get("tradingsymbol") or ""), underlying)
         if parsed and parsed.get("option_type") in ("CE", "PE"):
@@ -147,7 +140,7 @@ def settlement_record(pos: dict, *, day_end: datetime | None, costs: dict | None
         "underlying": underlying, "quantity": quantity, "side": side, "option_type": option_type, "strike": strike,
         "final_price": None, "final_price_source": None, "final_price_basis": None, "intrinsic": None,
         "settlement_value": None, "exercise_stt": None, "charges": None, "delivery": None,
-        "broker_last_price": _num(pos.get("ltp")), "reason": None, "basis": BASIS}
+        "broker_last_price": to_float(pos.get("ltp")), "reason": None, "basis": BASIS}
     if out["settlement"] == "PHYSICAL" and not is_index(underlying):
         return _physical(out, pos, kind)
     if out["settlement"] != "CASH" or kind != "OPTION":
@@ -206,7 +199,7 @@ def _physical(out: dict, pos: dict, kind: str) -> dict:
     # the exchange's); in the money -> delivery pending; otherwise the broker's reads decide (still pending)
     quote = pos.get("underlying_quote") if isinstance(pos.get("underlying_quote"), dict) else {}
     as_of = parse_at(quote.get("as_of"))
-    spot = _num(quote.get("ltp")) if as_of is not None and as_of.astimezone(IST).date().isoformat() == out["expiry"] \
+    spot = to_float(quote.get("ltp")) if as_of is not None and as_of.astimezone(IST).date().isoformat() == out["expiry"] \
         else None
     money = fo_settlement.moneyness(out["option_type"], strike, spot)
     if money is not None and money["in_the_money"]:

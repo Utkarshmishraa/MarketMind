@@ -32,7 +32,7 @@ import logging
 import os
 import re
 import threading
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 from pathlib import Path
 from shared.data_dirs import BROKER_DATA_DIR   # T-2508: the data keeps its folder (core/server/data)
 from typing import Any
@@ -386,96 +386,3 @@ def _summarize_candle_file(path: Path) -> dict[str, Any]:
         "sessionsBehind": stale_days,
     }
 
-
-def storage_report(sample_limit: int = 40) -> dict[str, Any]:
-    """Return a summary of what candle data is currently on disk.
-
-    For large universes (thousands of symbols) reading every file is too slow.
-    We do a fast metadata-only pass for totals and read only the most-recently
-    modified ``sample_limit`` files for the per-symbol detail table.
-    """
-    now_ts = datetime.now(timezone.utc).timestamp()
-    with _report_cache_lock:
-        cached = _report_cache.get("payload")
-        cached_at = float(_report_cache.get("at") or 0.0)
-        cached_limit = _report_cache.get("sampleLimit")
-        if cached and cached_limit == sample_limit and (now_ts - cached_at) < _REPORT_CACHE_TTL_S:
-            return dict(cached)
-
-    _CANDLE_DIR.mkdir(parents=True, exist_ok=True)
-    all_day_files = list(_CANDLE_DIR.glob("candles_*_day.json"))
-    nodata_files = list(_CANDLE_DIR.glob("candles_*_nodata.json"))
-
-    total_symbols = len(all_day_files)
-    total_size_bytes = sum(f.stat().st_size for f in all_day_files)
-
-    # Sort by modification time descending; read only the sample for detail.
-    recent_files = sorted(all_day_files, key=lambda f: f.stat().st_mtime, reverse=True)[:sample_limit]
-
-    symbols = []
-    for f in recent_files:
-        sym = f.stem.replace("candles_", "").replace("_day", "")
-        summary = _summarize_candle_file(f)
-        symbols.append({
-            "symbol": sym,
-            "bars": summary["bars"],
-            "firstDate": summary["firstDate"],
-            "lastDate": summary["lastDate"],
-            "sessionsBehind": summary["sessionsBehind"],
-        })
-
-    payload = {
-        "generatedAt": datetime.now(timezone.utc).isoformat(),
-        "totalSymbols": total_symbols,
-        "totalSizeBytes": total_size_bytes,
-        "noDataSymbols": len(nodata_files),
-        "sampleSize": len(symbols),
-        "symbols": symbols,
-    }
-    with _report_cache_lock:
-        _report_cache["at"] = now_ts
-        _report_cache["sampleLimit"] = sample_limit
-        _report_cache["payload"] = dict(payload)
-    return payload
-
-
-def integrity_report(sample_limit: int = 20) -> dict[str, Any]:
-    """Run full candle integrity checks on the most-recently modified symbol files.
-
-    More expensive than storage_report because it deserialises the full candle array
-    for each file. Limited to *sample_limit* files to stay within a safe latency budget.
-    Returns per-symbol quality scores and aggregated fleet metrics.
-    """
-    from src.services.data_fetcher import check_candle_integrity
-
-    _CANDLE_DIR.mkdir(parents=True, exist_ok=True)
-    all_day_files = list(_CANDLE_DIR.glob("candles_*_day.json"))
-    recent_files = sorted(all_day_files, key=lambda f: f.stat().st_mtime, reverse=True)[:sample_limit]
-
-    results: list[dict[str, Any]] = []
-    for f in recent_files:
-        sym = f.stem.replace("candles_", "").replace("_day", "")
-        try:
-            candles: list[dict] = json.loads(f.read_text(encoding="utf-8"))
-        except Exception:
-            candles = []
-        report = check_candle_integrity(candles)
-        report["symbol"] = sym
-        results.append(report)
-
-    results.sort(key=lambda r: r["quality"])  # lowest quality first
-
-    quality_scores = [r["quality"] for r in results]
-    avg_quality = round(sum(quality_scores) / len(quality_scores), 1) if quality_scores else 0.0
-    low_quality = sum(1 for q in quality_scores if q < 70)
-    stale_count = sum(1 for r in results if (r.get("sessionsBehind") or 0) > 0)
-
-    return {
-        "generatedAt": datetime.now(timezone.utc).isoformat(),
-        "totalSymbolsOnDisk": len(all_day_files),
-        "sampleSize": len(results),
-        "averageQuality": avg_quality,
-        "lowQualityCount": low_quality,
-        "staleCount": stale_count,
-        "symbols": results,
-    }

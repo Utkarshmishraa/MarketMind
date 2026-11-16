@@ -675,7 +675,7 @@ def ack_rows_for(conn: sqlite3.Connection, keys: Iterable[str]) -> list[dict]:
 # ── the one read API ────────────────────────────────────────────────────────────────────────────────────────────────
 
 def view(row: dict, now: datetime) -> dict:
-    """One alert as every reader sees it (Desk, the web app's global alerts, AIAD). ``event_id`` = the latest
+    """One alert as every reader sees it (Desk, the web app's global alerts, ai). ``event_id`` = the latest
     producer's evidence row (the field older readers key on)."""
     state = effective_state(row, now)
     fired = parse_time(row["fired_at"])
@@ -1145,7 +1145,7 @@ def entry_warnings(conn: sqlite3.Connection, idea_id: str | None) -> tuple[list[
 
 
 def report_entry_detected_in(conn: sqlite3.Connection, link: dict, now: datetime | None = None, bus=None) -> dict:
-    """T-1041 (approve-to-track AT-7): a position was linked to an MIA idea (auto-link on the exact contract, the
+    """T-1041 (approve-to-track AT-7): a position was linked to a core idea (auto-link on the exact contract, the
     alert-match link, or the user's "I took this" / adoption). One quiet ACTION alert per entry of the link (subject
     ``link:<link_id>``; alerts.yaml action tier: visible, no sound). It reports a fact and changes no other alert.
     T-2001: a buy of an idea the backtest gate held, or whose contract was thin when shown, is instead ONE CRITICAL

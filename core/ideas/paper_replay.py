@@ -39,7 +39,8 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Callable
 
-from ideas.paper_ledger import COLUMNS, LIVE, PaperLedger, _at, ledger_path, paper_row
+from ideas.paper_ledger import COLUMNS, LIVE, PaperLedger, ledger_path, paper_row
+from ideas.clock import parse_aware
 from ideas import clock as clk
 
 _log = logging.getLogger(__name__)
@@ -53,7 +54,7 @@ NOTE = ("REPLAY / SIMULATED: a candidate rule version replayed over recorded ses
 REPO = Path(__file__).resolve().parents[2]
 # In the Docker image the code lives at /opt/mia and the build context ships the pre-registrations under core/docs/reviews
 # (deploy/docker/context-paths.txt); in a checkout they are at the repository's docs/reviews.
-MIA = Path(__file__).resolve().parents[1]
+CORE = Path(__file__).resolve().parents[1]
 EXIT_CONFIG_ERROR = 2
 CONTEXT_STALE_S = 60.0      # ideas/config.py freshness_seconds default: the live NIFTY context card's stale rule
 EXTRA = ("rule_version_id", "source_rule_version", "source_provenance", "admitted", "replay_reason")
@@ -110,7 +111,7 @@ def nifty_agreement(row: dict, timeline: list[tuple[datetime, dict]]) -> dict:
     """The live card's own label (ideas.nifty_context.label: fresh, integrity PASS, bias = idea direction)."""
     from ideas import nifty_context
     bias = direction(row)
-    context, stale = context_at(timeline, _at(row.get("entry_at")))
+    context, stale = context_at(timeline, parse_aware(row.get("entry_at")))
     probe = {"family": row.get("family"),
              "contract": {"option_type": {"BULLISH": "CE", "BEARISH": "PE"}.get(bias or "", "")}}
     return nifty_context.label(context, probe, stale=stale)
@@ -125,7 +126,7 @@ def context_timeline(trading_db: "str | Path") -> Callable[[date], tuple[list[tu
     def load(session: date) -> tuple[list[tuple[datetime, dict]], str]:
         out = []
         for context in repo.nifty_contexts_for_date(session.isoformat()):
-            moment = _at((context or {}).get("as_of"))
+            moment = parse_aware((context or {}).get("as_of"))
             if isinstance(context, dict) and moment is not None:
                 out.append((moment, context))
         out.sort(key=lambda tc: tc[0])
@@ -164,7 +165,7 @@ def candidate_of(cid: str) -> Candidate:
     return CANDIDATES[cid]
 
 
-def check_preregistration(candidate: Candidate, repo: Path = REPO, mia: Path = MIA) -> None:
+def check_preregistration(candidate: Candidate, repo: Path = REPO, mia: Path = CORE) -> None:
     """Refuse a candidate whose pre-registration file is missing or does not state its id and parameters."""
     if candidate.preregistration is None:
         if candidate.id != CURRENT:
@@ -189,7 +190,7 @@ def select(candidate: Candidate, entered: list[dict], timeline: list[tuple[datet
         if candidate.rule == "all":
             out[iid] = (True, "CURRENT_RULES")
             continue
-        at, bias = _at(row.get("entry_at")), direction(row)
+        at, bias = parse_aware(row.get("entry_at")), direction(row)
         if at is None or bias is None:
             out[iid] = (False, "NO_ENTRY_TIME" if at is None else "DIRECTION_UNKNOWN")   # fail closed
             continue

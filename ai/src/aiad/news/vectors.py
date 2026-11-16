@@ -161,7 +161,7 @@ def from_blob(blob: bytes) -> list[float]:
 
 
 def _ts(value: str | None) -> float | None:
-    from aiad.news.grouping import _ts as parse
+    from aiad.news.store import epoch_of as parse
 
     return parse(value)
 

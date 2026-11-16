@@ -75,12 +75,4 @@ def build_router(store, trading_db: "str | Path", tracker_url: str | None = None
             raise HTTPException(503, "Day review feedback could not be saved; check Operations.") from exc
         return {"ok": True, "feedback": saved}
 
-    @router.get("/api/ideas/day-review/families")
-    async def day_review_families(weeks: int = Query(4, ge=1, le=52)):
-        try:
-            return await asyncio.to_thread(day_review.families_view, marks, weeks)
-        except Exception as exc:
-            _log.warning("day_review_families_failed error=%s", type(exc).__name__)
-            raise HTTPException(503, "Day review counts unavailable; check Operations.") from exc
-
     return router

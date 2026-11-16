@@ -1,7 +1,7 @@
 """T-1485 (design review 23 Oct 2026, ticket 14): News tagged the wrong stock. A Bata India campaign story was tagged
 INDIANB (Indian Bank) and a "Bank of Maharashtra" story BANKBARODA. Root cause: the server's Nifty-500 keyword map
 (`core/broker/src/services/market_config._name_to_keywords`) added each company's FIRST WORD as a shorthand ("indian"
-from "Indian Bank", "bank" from "Bank of Baroda"). T-1631 fixed the builder at the source and AIAD trusts its list.
+from "Indian Bank", "bank" from "Bank of Baroda"). T-1631 fixed the builder at the source and ai trusts its list.
 Also a short name inside a longer one tagged both ("tech mahindra" also M&M, "bank nifty" also NIFTY50). SIMULATED
 fixture: `fixtures/news/server_universe_v1.json` is the builder's output for these companies (the server test
 `test_t1631_name_keywords.py` checks it still matches)."""

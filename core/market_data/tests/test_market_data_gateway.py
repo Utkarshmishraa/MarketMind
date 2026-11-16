@@ -1,4 +1,4 @@
-"""T-287: loopback market-data gateway for downstream MIA services."""
+"""T-287: loopback market-data gateway for downstream core services."""
 from fastapi.testclient import TestClient
 
 from market_data.api import create_app

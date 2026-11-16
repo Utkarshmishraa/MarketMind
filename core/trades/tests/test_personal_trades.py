@@ -1,4 +1,4 @@
-"""Personal trades: the user's own positions tracked against MIA rule levels (mocked the server / ideas service)."""
+"""Personal trades: the user's own positions tracked against core rule levels (mocked the server / ideas service)."""
 from __future__ import annotations
 
 import asyncio
@@ -151,7 +151,7 @@ def test_open_levels_once_events_deduped_and_delivered(setup):
     assert event["category"] == "PERSONAL_TRADE" and event["source"] == "PERSONAL" and event["mode"] != "SHADOW"
     assert event["message"].startswith(PREFIX)
     assert {m for m, p, _ in upstream.calls if p == "/kite/positions"} == {"GET"}
-    # Personal trades never enter MIA's own risk-day state.
+    # Personal trades never enter core's own risk-day state.
     day = repo.risk_day(NOW.date().isoformat())
     assert day["trades_taken"] == 0 and day["daily_loss_rupees"] == 0
 
@@ -333,7 +333,7 @@ def test_target_and_trailing_then_close_with_net_pnl(setup):
 
 
 def test_t1115_a_trailed_stop_hit_is_a_trailing_stop_hit_with_its_history(setup):
-    """T-1115 (live 22 Oct NIFTY26OCT22600PE: TRAIL_MOVED 108.4 -> 147.45, then STOP_HIT 'the MIA rule stop 147.45',
+    """T-1115 (live 22 Oct NIFTY26OCT22600PE: TRAIL_MOVED 108.4 -> 147.45, then STOP_HIT 'the core rule stop 147.45',
     detail {}): the stop hit after a trail is TRAILING_STOP_HIT, says so, and carries the trail (initial stop, each move)."""
     tracker, upstream, _ = setup
     run(sync(upstream, tracker, NOW))
@@ -361,8 +361,8 @@ def test_t1115_a_trailed_stop_hit_is_a_trailing_stop_hit_with_its_history(setup)
 
 
 def test_t1311_level_sources_keep_mias_sl_and_your_gtt_apart():
-    """T-1311 (live 22 Oct KALYANKJIL26OCT530PE): MIA stop 4.05 / targets 8.7, 10.85, 13.3 and the owner's GTT
-    STOP_TRIGGER 5.0 / TARGET_TRIGGER 11.0 are one block with two clearly labelled sides; SL is MIA's (trailed)."""
+    """T-1311 (live 22 Oct KALYANKJIL26OCT530PE): core stop 4.05 / targets 8.7, 10.85, 13.3 and the owner's GTT
+    STOP_TRIGGER 5.0 / TARGET_TRIGGER 11.0 are one block with two clearly labelled sides; SL is core's (trailed)."""
     from trades.personal_rules import level_sources
     pos = {"levels": {"status": "AVAILABLE", "stop": 4.05, "targets": [8.7, 10.85, 13.3], "method": "staged.staged_levels"},
            "current_stop": 4.6,
@@ -412,9 +412,9 @@ def test_t1311_the_positions_view_carries_the_level_block(setup):
 
 
 def test_t1529_a_closed_leg_carries_the_level_block_with_no_stop_in_force(setup):
-    """T-1529: the chart's MIA stop / target lines of a closed trade came only from a fallback to the raw ``levels``
+    """T-1529: the chart's core stop / target lines of a closed trade came only from a fallback to the raw ``levels``
     (the view sent level_sources = None once the leg closed). The one level block now rides on closed legs too, with
-    MIA's stop at entry and targets; nothing is IN FORCE on a closed leg."""
+    core's stop at entry and targets; nothing is IN FORCE on a closed leg."""
     tracker, upstream, _ = setup
     run(sync(upstream, tracker, NOW))
     upstream.open = False

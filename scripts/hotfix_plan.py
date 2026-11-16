@@ -7,7 +7,7 @@ This module is the rule book, pure functions over the changed paths and the expo
 
 * refusals(): the change must touch at most one deployable service, and that one must be the named, hotfixable service;
   no compose / Docker / deploy file, no dependency lock, no schema migration (file or CREATE/ALTER/DROP TABLE in the
-  diff), no shared config (core/config: risk limits, calendars, settings), no shared MIA code (it is in every Python
+  diff), no shared config (core/config: risk limits, calendars, settings), no shared core code (it is in every Python
   image), and every changed source file must be covered by at least one selected test. Those changes wait for the freeze end
   and the full gate.
 * plan(): the checks. Python service: its test files that import or name a changed module, the changed test files, the
@@ -61,7 +61,7 @@ REFUSE_PREFIX = {
     "deploy/": "deploy / compose / Docker files",
     "core/deploy/": "deploy files",
     "core/requirements/": "Python dependency locks (rebuilds every image's dependency layer)",
-    "ai/requirements/": "the AIAD dependency lock (rebuilds the ai image's dependency layer)",
+    "ai/requirements/": "the ai dependency lock (rebuilds the ai image's dependency layer)",
     "core/config/": "shared config (risk limits, calendars, settings) read by every service",
     "docs/designs/": "runtime design register copied into every image",
 }
@@ -141,7 +141,7 @@ def refusals(service: str, changed: list[str], diff: str = "", owner_approved: b
                 out.append(f"{f}: a schema migration")
         svcs = services_of(f)
         if "*shared" in svcs:
-            out.append(f"{f}: shared MIA code (in every Python image)")
+            out.append(f"{f}: shared core code (in every Python image)")
         elif "*unknown" in svcs:
             out.append(f"{f}: not part of a known service")
         touched |= {s for s in svcs if not s.startswith("*")}
@@ -517,7 +517,7 @@ AREA_PREFIX = (   # path prefix -> area (first match wins); services.json `owns`
 
 
 def area_of(path: str) -> str:
-    """The one area a changed path belongs to: a service name (services.json owns), config, shared (other MIA code in
+    """The one area a changed path belongs to: a service name (services.json owns), config, shared (other core code in
     every Python image), deploy tooling, or '' (docs, notes, the board: nothing runs them)."""
     for prefix, area in AREA_PREFIX:
         if path.startswith(prefix):

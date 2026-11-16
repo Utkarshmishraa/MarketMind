@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-MIA = Path(__file__).resolve().parents[2]
+CORE = Path(__file__).resolve().parents[2]
 
 CHILD = textwrap.dedent(r"""
     import json, os, socket, sqlite3, subprocess, sys, tempfile
@@ -125,11 +125,11 @@ def outcome(tmp_path_factory):
             conn.execute("INSERT INTO t VALUES (1), (2)")
     secret = outside / "session.env"
     secret.write_text("FAKE=not-a-real-value\n", encoding="utf-8")
-    env = {**os.environ, "PYTHONPATH": str(MIA), "SERVER_KITE_ENV_FILE": str(secret),
+    env = {**os.environ, "PYTHONPATH": str(CORE), "SERVER_KITE_ENV_FILE": str(secret),
            "MARKETMIND_SERVICE_TOKEN_FILE": str(outside / "token"), "ORCHESTRATOR_URL": "http://ideas:8001",
            "KITE_API_KEY": "fake", "ORCHESTRATOR_ENGINE_BARS": "true"}
     proc = subprocess.run([sys.executable, "-c", CHILD, str(run), str(snap), str(live), str(outside), str(secret)],
-                          cwd=MIA, env=env, capture_output=True, text=True, timeout=120)
+                          cwd=CORE, env=env, capture_output=True, text=True, timeout=120)
     assert proc.returncode == 0, proc.stderr
     data = json.loads(proc.stdout.strip().splitlines()[-1])
     return data, outside, live

@@ -27,59 +27,6 @@ def _insight_card(module_tag: str, detail: dict) -> dict:
     }
 
 
-
-
-def test_orchestrator_routes_finance_allocation_contract():
-    payload = {
-        "accountId": "acc-1",
-        "salaryAmount": 100000.0,
-        "currency": "INR",
-        "buckets": [
-            {"bucket": "essentials", "amount": 40000.0, "ratio": 0.4},
-            {"bucket": "emergency_fund", "amount": 20000.0, "ratio": 0.2},
-            {"bucket": "investment", "amount": 30000.0, "ratio": 0.3},
-            {"bucket": "buffer", "amount": 10000.0, "ratio": 0.1},
-        ],
-        "explanationCard": _insight_card(
-            "finance",
-            {
-                "accountId": "acc-1",
-                "allocationSummary": "rule-based split",
-                "forecastWindowDays": 30,
-                "forecastDelta": 5000.0,
-            },
-        ),
-    }
-    out = AIOrchestrator.handle("finance_allocation_explain", payload)
-    assert out["accountId"] == "acc-1"
-
-
-def test_orchestrator_routes_finance_forecast_contract():
-    payload = {
-        "currency": "INR",
-        "accounts": [
-            {
-                "accountId": "acc-1",
-                "points": [
-                    {"date": "2026-07-01", "projectedBalance": 120000.0},
-                    {"date": "2026-07-02", "projectedBalance": 121000.0},
-                ],
-            }
-        ],
-        "explanationCard": _insight_card(
-            "finance",
-            {
-                "accountId": "acc-1",
-                "allocationSummary": "forecast explanation",
-                "forecastWindowDays": 30,
-                "forecastDelta": 1000.0,
-            },
-        ),
-    }
-    out = AIOrchestrator.handle("finance_forecast_explain", payload)
-    assert out["currency"] == "INR"
-
-
 def test_orchestrator_routes_portfolio_analysis_contract():
     payload = {
         "concentrationRisk": "medium",

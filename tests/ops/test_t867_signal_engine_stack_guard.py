@@ -11,9 +11,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-MIA = ROOT / "core"
+CORE = ROOT / "core"
 GATE = (ROOT / "scripts/release-gate.sh").read_text(encoding="utf-8")
-CONFTEST = MIA / "collector/tests/conftest.py"
+CONFTEST = CORE / "collector/tests/conftest.py"
 SMALL = "collector/tests/test_store.py"
 
 
@@ -23,7 +23,7 @@ def _collect(env_extra: dict[str, str], shadow: Path | None = None) -> subproces
     if shadow is not None:
         env["PYTHONPATH"] = str(shadow) + os.pathsep + env.get("PYTHONPATH", "")
     return subprocess.run([sys.executable, "-m", "pytest", SMALL, "--collect-only", "-q", "-p", "no:cacheprovider"],
-                          cwd=MIA, env=env, capture_output=True, text=True, timeout=300)
+                          cwd=CORE, env=env, capture_output=True, text=True, timeout=300)
 
 
 def test_gate_exports_the_require_stack_switch_before_any_suite():
@@ -33,17 +33,17 @@ def test_gate_exports_the_require_stack_switch_before_any_suite():
 
 
 def test_required_stack_matches_engine_and_image_pins():
-    sys.path.insert(0, str(MIA))
+    sys.path.insert(0, str(CORE))
     try:
         from collector import capabilities
     finally:
-        sys.path.remove(str(MIA))
+        sys.path.remove(str(CORE))
     text = CONFTEST.read_text(encoding="utf-8")
     m = re.search(r"REQUIRED_STACK = \(([^)]*)\)", text)
     assert m
     required = tuple(re.findall(r'"([^"]+)"', m.group(1)))
     assert required == capabilities.PACKAGES
-    pins = (MIA / "requirements/signal-engine.optional.txt").read_text(encoding="utf-8")
+    pins = (CORE / "requirements/signal-engine.optional.txt").read_text(encoding="utf-8")
     for name in required:
         assert re.search(rf"^{name}==\S+$", pins, re.M), f"{name} is not pinned in signal-engine.optional.txt"
 

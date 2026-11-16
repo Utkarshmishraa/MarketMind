@@ -1,7 +1,7 @@
-"""In a session the local model is kept until the session end the caller tells AIAD (T-2459, owner 30 Oct 2026; replaces
-the 30-minute idle unload of T-2206). Fails on the T-2206 AIAD: every in-session request kept it for 30m only.
+"""In a session the local model is kept until the session end the caller tells ai (T-2459, owner 30 Oct 2026; replaces
+the 30-minute idle unload of T-2206). Fails on the T-2206 ai: every in-session request kept it for 30m only.
 
-G9 (time-awareness audit, 24 Oct 2026): AIAD has no market clock of its own. Fails on the old AIAD: its own
+G9 (time-awareness audit, 24 Oct 2026): ai has no market clock of its own. Fails on the old ai: its own
 AIAD_MARKET_WINDOW_IST 08:55-15:45 + weekday rule kept the model to 15:45 on a weekday NSE holiday (~5.75 h of GPU for one
 chat) and kept only the 30 min idle keep-alive on Muhurat Sun 8 Nov 2026, so the watchdog reloaded it every 10 minutes.
 """
@@ -58,7 +58,7 @@ def test_muhurat_end_is_the_special_sessions_and_a_holiday_clears_it():
 
 def test_idle_value_comes_from_aiad_keep_alive_outside_a_told_session(monkeypatch):
     monkeypatch.setenv("AIAD_KEEP_ALIVE", "10m")
-    assert session_keep_alive(ist(9, 30)) == "10m"                # nobody told AIAD about today
+    assert session_keep_alive(ist(9, 30)) == "10m"                # nobody told ai about today
     set_session_until("2026-10-05", "10:00")
     assert session_keep_alive(ist(9, 30)) == "1800s"              # in session the idle value does not apply
     assert session_keep_alive(ist(10, 30)) == "10m"

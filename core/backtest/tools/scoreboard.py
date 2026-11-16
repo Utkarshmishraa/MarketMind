@@ -1,12 +1,12 @@
-"""Daily scoreboard: MIA option ideas vs the external reference alerts, on the same rules and costs (T-182).
+"""Daily scoreboard: core option ideas vs the external reference alerts, on the same rules and costs (T-182).
 
-Per session and overall, for each system: coverage of the reference alerts, timing delta (MIA − reference,
-minutes; negative = MIA earlier), accuracy (T1 traded before the stop, user decision 5 Oct 2026) together with
+Per session and overall, for each system: coverage of the reference alerts, timing delta (core − reference,
+minutes; negative = core earlier), accuracy (T1 traded before the stop, user decision 5 Oct 2026) together with
 net rupees after costs (config/costs.yaml, 1 lot), worst trade, worst day, noise (no follow-through) and how many
 outcomes needed the ambiguous-bar rule (T-053). Outcomes come from backtest/outcomes.py.
 
 Read-only: ideas through ``IdeaStore.ideas()`` (SELECT only); premium bars from the replay/recorder caches under
-``replay_lab/data`` — never the broker API. MIA ideas are reported twice: ``notified`` (inside the notification
+``replay_lab/data`` — never the broker API. core ideas are reported twice: ``notified`` (inside the notification
 budget, what the user would receive) and ``all`` (every generated idea, for research).
 
     python -m backtest.tools.scoreboard --sessions 2026-09-29 2026-09-30 2026-10-01 --mode replay
@@ -34,8 +34,8 @@ from option_charges import load_costs
 from backtest.paths import reports_dir
 from backtest.reference import SKIPPED as REFERENCE_SKIPPED, load_reference
 
-MIA = Path(__file__).resolve().parents[2]
-CONFIG = MIA / "config"
+CORE = Path(__file__).resolve().parents[2]
+CONFIG = CORE / "config"
 STAGED_ENTRY = "ACTIVATED"            # staged ideas enter on activation
 DIRECT_ENTRY = "NEW_IDEA"             # intraday option ideas enter when posted
 SIGNAL_EVENTS = {"WATCHLIST", "IDEA", "NEW_IDEA", "ACTIVATED"}
@@ -110,7 +110,7 @@ def _hm(value: datetime | None) -> str | None:
 
 
 def mia_trades(ideas: Iterable[dict], sessions: set[str]) -> list[dict]:
-    """One record per MIA option idea opened in ``sessions`` (payload dicts as ``IdeaStore.ideas()`` returns)."""
+    """One record per core option idea opened in ``sessions`` (payload dicts as ``IdeaStore.ideas()`` returns)."""
     out = []
     for idea in ideas:
         if idea.get("kind") != "OPTION" or str(idea.get("opened_session")) not in sessions:
@@ -152,7 +152,7 @@ def _contract_lookup(catalogue: list[dict]) -> dict:
 
 
 def reference_signals(reference: dict, sessions: set[str]) -> list[dict]:
-    """Reference option alerts that MIA should cover (watchlists, ideas, activations)."""
+    """Reference option alerts that core should cover (watchlists, ideas, activations)."""
     rows = []
     for a in reference.get("staged_alerts") or []:
         if a["session"] in sessions and a.get("stage") in {"WATCHLIST", "IDEA", "ACTIVATED"} and a.get("contract"):
@@ -300,7 +300,7 @@ def _baseline_row(t: dict) -> dict:
 
 
 def coverage(ref_signals: list[dict], mia: list[dict]) -> dict:
-    """Share of reference alerts where MIA had an idea on the same underlying/direction/session, plus timing."""
+    """Share of reference alerts where core had an idea on the same underlying/direction/session, plus timing."""
     rows = []
     for r in ref_signals:
         same = [m for m in mia if m["session"] == r["session"] and m["symbol"] == r["symbol"]
@@ -330,8 +330,8 @@ def coverage(ref_signals: list[dict], mia: list[dict]) -> dict:
 
 def build(sessions: list[str], ideas: list[dict], reference: dict | None, catalogue: list[dict], bars: PremiumBars,
           cfg: dict, mode: str, mia_data_sessions: set[str] | None = None) -> dict:
-    """``mia_data_sessions``: sessions for which MIA output exists at all (F9-10). Default: sessions with at least
-    one stored idea of any kind. Sessions outside it are reported as "no data", never as MIA scoring zero.
+    """``mia_data_sessions``: sessions for which core output exists at all (F9-10). Default: sessions with at least
+    one stored idea of any kind. Sessions outside it are reported as "no data", never as core scoring zero.
     ``reference`` None: the reference file is not on this machine (T-3505); MarketMind is still scored and the report
     says the comparison was skipped."""
     reference_skipped = REFERENCE_SKIPPED if reference is None else None
@@ -353,7 +353,7 @@ def build(sessions: list[str], ideas: list[dict], reference: dict | None, catalo
             "reference": summarise([t for t in ref if t["session"] == s]),
             "coverage": coverage([r for r in signals if r["session"] == s], mia),
             "mia_data": s in mia_data_sessions}
-    # Coverage and MIA totals only over sessions where MIA output exists; reference totals over all sessions.
+    # Coverage and core totals only over sessions where core output exists; reference totals over all sessions.
     overall = {"mia_notified": summarise([t for t in mia if t["notified"]]), "mia_all": summarise(mia),
                "reference": summarise(ref), "coverage": coverage([r for r in signals if r["session"] in with_data], mia),
                "mia_data": bool(with_data), "sessions_without_mia_data": without_data,
@@ -458,7 +458,7 @@ def render(report: dict) -> str:
 
 
 def mia_data_sessions(db: Path, mode: str, sessions: list[str], ideas: list[dict], data_dir: Path) -> set[str]:
-    """Sessions with any MIA output (F9-10): an idea opened that day, an idea event dated that day, or (live) a
+    """Sessions with any core output (F9-10): an idea opened that day, an idea event dated that day, or (live) a
     live-session recorder log. SELECT-only on the store."""
     import sqlite3
     from ideas.ideas.store import IdeaStore
@@ -520,7 +520,7 @@ def main() -> None:
     (out / f"{stem}.json").write_text(json.dumps(report, indent=1, default=str), encoding="utf-8")
     (out / f"{stem}.md").write_text(render(report), encoding="utf-8")
     print(f"written {out / stem}.json and .md")
-    # T-252 evidence loop: say how many entered MIA ideas got a label; labelling none of them is a failure, not a
+    # T-252 evidence loop: say how many entered core ideas got a label; labelling none of them is a failure, not a
     # success with an empty file (5 Oct: 0 of 67 labelled while the job read SUCCESS).
     entered = [t for t in report["trades"] if t["system"] == "MIA" and t.get("entry_at")]
     labelled = [t for t in entered if t.get("outcome") in {"T1_BEFORE_STOP", "STOP_FIRST", "NEITHER"}]

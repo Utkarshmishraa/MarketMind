@@ -1,11 +1,11 @@
-"""MIA's side of the knowledge store, which lives in AIAD (moved 4 Oct 2026, T-104).
+"""core's side of the knowledge store, which lives in ai (moved 4 Oct 2026, T-104).
 
-MIA publishes what it produces itself (news snapshots it ingested, research documents) to AIAD's knowledge
-API; searches are answered by AIAD. Orchestrator decision evidence is pulled by AIAD itself (aiad-knowledge-intake),
-and AIAD refreshes its index after the close (T-2143); the server's manual bulk republish is retired (T-2149).
+core publishes what it produces itself (news snapshots it ingested, research documents) to ai's knowledge
+API; searches are answered by ai. Orchestrator decision evidence is pulled by ai itself (aiad-knowledge-intake),
+and ai refreshes its index after the close (T-2143); the server's manual bulk republish is retired (T-2149).
 
-When AIAD is unavailable: publishing returns {"locked": True} so callers retry later, searches return an
-empty, explicitly unavailable result, and metrics say "offline". Deterministic MIA features never depend
+When ai is unavailable: publishing returns {"locked": True} so callers retry later, searches return an
+empty, explicitly unavailable result, and metrics say "offline". Deterministic core features never depend
 on it.
 """
 from __future__ import annotations
@@ -29,12 +29,12 @@ def _now_iso() -> str:
 
 
 def _connect_db(timeout: float | None = None) -> sqlite3.Connection:
-    """MIA's own database (intake queue / checkpoints). Knowledge documents are not stored here."""
+    """core's own database (intake queue / checkpoints). Knowledge documents are not stored here."""
     return connect_db(db_path(), timeout=3 if timeout is None else timeout)
 
 
 def ensure_rag_schema(timeout: float | None = None) -> bool:
-    """Kept for the startup hook: the store's schema belongs to AIAD."""
+    """Kept for the startup hook: the store's schema belongs to ai."""
     return True
 
 
@@ -44,7 +44,7 @@ def _empty(query: str, limit: int, reason: str) -> dict:
 
 
 def publish(documents: list[dict]) -> dict:
-    """Send documents to AIAD in batches. Returns {"accepted", "rejected", "locked"}."""
+    """Send documents to ai in batches. Returns {"accepted", "rejected", "locked"}."""
     accepted = rejected = 0
     results: list[dict] = []
     if not ai_gateway.configured():
@@ -56,7 +56,7 @@ def publish(documents: list[dict]) -> dict:
             r.raise_for_status()
             body = r.json()
         except (httpx.HTTPError, ValueError) as exc:
-            log.info("knowledge publish to AIAD failed: %s", type(exc).__name__)
+            log.info("knowledge publish to ai failed: %s", type(exc).__name__)
             return {"accepted": accepted, "rejected": rejected, "locked": True, "reason": type(exc).__name__,
                     "results": results}
         accepted += int(body.get("accepted", 0))
@@ -87,7 +87,7 @@ def ingest_document(**fields) -> dict:
 
 
 def index_market_snapshot(snapshot: dict) -> dict:
-    """Publish MIA's ingested news items (MIA decides the document shape)."""
+    """Publish core's ingested news items (core decides the document shape)."""
     docs = []
     for item in snapshot.get("items") or []:
         item_id = str(item.get("id") or "").strip()
@@ -96,7 +96,7 @@ def index_market_snapshot(snapshot: dict) -> dict:
         symbols = [str(t or "").strip().upper() for t in (item.get("tickers") or []) if str(t or "").strip()]
         verification = item.get("verification") or {}
         docs.append(_document(
-            # T-2493: one name for news in AIAD's library ('market_news' was the server's old copy; AIAD files any
+            # T-2493: one name for news in ai's library ('market_news' was the server's old copy; ai files any
             # 'market_news' it still receives as 'news')
             source_type="news", source_key=item_id, title=str(item.get("title") or ""),
             body=" ".join([str(item.get("description") or ""), str(item.get("whyThisCall") or ""),
@@ -126,7 +126,7 @@ def _get(path: str, params: dict, timeout: float = 10.0) -> dict | None:
         r.raise_for_status()
         return r.json()
     except httpx.HTTPError as exc:
-        log.info("knowledge request to AIAD failed: %s", type(exc).__name__)
+        log.info("knowledge request to ai failed: %s", type(exc).__name__)
         return None
 
 
@@ -188,7 +188,7 @@ _JOBS = None
 
 
 def aiad_jobs() -> list[dict]:
-    """AIAD's scheduled jobs for MIA's Batch page; one UNAVAILABLE row when AIAD cannot be asked."""
+    """ai's scheduled jobs for core's Batch page; one UNAVAILABLE row when ai cannot be asked."""
     global _JOBS
     if _JOBS is None:
         from src.core.swr import SWRCache

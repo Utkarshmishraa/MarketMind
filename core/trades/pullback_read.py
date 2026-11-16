@@ -36,7 +36,7 @@ from fastapi import APIRouter
 import shared.session
 from shared.contracts import ema_pullback as rule
 from shared.contracts import option_facts
-from shared.contracts.aiad_client import client_token
+from shared.contracts.ai_client import client_token
 from shared.contracts.engine_bars import SESSION_GRID, bucket_open, parse_bars_body
 from shared.contracts.kite_names import is_index, option_is_index
 from shared.contracts.market_data_client import recorded_url
