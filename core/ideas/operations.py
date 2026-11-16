@@ -41,6 +41,14 @@ TELEMETRY_ONLY_SERVICES = frozenset({'AI'})
 # Batch events that surface as incidents (ERROR) or warnings on the Batch page / Operations tab.
 BATCH_MAX_BYTES, BATCH_MAX_EVENTS = 262144, 100
 SLOW_CACHE_SECONDS = 30.0   # T-1661: GET /api/ideas/operations/slow and the board share one computation per 30 s
+# DB audit 17 Nov 2026 (the slow list's first read after a start read 100,000 request rows, 525 ms of JSON work in
+# SQLite): the settled request rows are also kept in a file beside the observability store, written at most once per
+# SLOW_SETTLED_SAVE_SECONDS, so the first read after a restart fetches only the rows since the file's cut, like every
+# later read. A missing, unreadable or differently shaped file (other window, row cap or left-out callers): the full
+# read of before. The file is a re-creatable cache of rows the store keeps, never a source of its own.
+SLOW_SETTLED_FILE = 'slow-list-settled.bin'
+SLOW_SETTLED_SAVE_SECONDS = 1800.0
+SLOW_SETTLED_VERSION = 1
 BATCH_ALERT_EVENTS = ('batch_job_failed', 'market_events_source_unavailable', 'market_events_ban_push_failed')
 
 
@@ -477,13 +485,58 @@ class Operations:
         long_from, cut = stamp(now - timedelta(hours=hours)), stamp(short_from)
         kept = getattr(self, '_slow_api_settled', None)
         if kept is None:
+            kept = self._slow_settled_load(hours, now)
+            if kept is not None:   # the file is current: the next save is due a full period from now
+                self._slow_settled_saved = time.monotonic()
+        if kept is None:
             fetched, settled = page_timing.api_rows_since(conn, now - timedelta(hours=hours)), []
         else:
             fetched, settled = page_timing.api_rows_since(conn, kept[0]), kept[1]
         settled = [r for r in fetched if r[0] < cut] + settled          # both newest first
         settled = [r for r in settled[:page_timing.MAX_API_ROWS] if r[0] >= long_from]
         self._slow_api_settled = (short_from, settled)
+        saved = getattr(self, '_slow_settled_saved', None)
+        if saved is None or time.monotonic() - saved >= SLOW_SETTLED_SAVE_SECONDS:
+            self._slow_settled_save(hours, short_from, settled)
         return settled + [r for r in fetched if r[0] >= cut]
+
+    def _slow_settled_shape(self, hours) -> list:
+        from shared.observability.client import unjudged_callers
+        return [SLOW_SETTLED_VERSION, int(hours), page_timing.MAX_API_ROWS, sorted(unjudged_callers())]
+
+    def _slow_settled_path(self) -> Path:
+        return Path(self.store.database_path).parent / SLOW_SETTLED_FILE
+
+    def _slow_settled_load(self, hours, now):
+        """(cut, settled rows) from the file, or None (no file, unreadable, another shape, or a cut older than the
+        long window: the full read then)."""
+        import marshal
+        import zlib
+        try:
+            body = marshal.loads(zlib.decompress(self._slow_settled_path().read_bytes()))
+            if not isinstance(body, dict) or body.get('shape') != self._slow_settled_shape(hours):
+                return None
+            cut = datetime.fromisoformat(body['cut'])
+            rows = [tuple(r) for r in body['rows']]
+        except (OSError, ValueError, EOFError, TypeError, KeyError, zlib.error):
+            return None
+        if cut.tzinfo is None or cut < now - timedelta(hours=hours) or cut > now \
+                or any(len(r) != 5 or not isinstance(r[0], str) for r in rows):
+            return None
+        return cut, rows
+
+    def _slow_settled_save(self, hours, cut, settled) -> None:
+        import marshal
+        import zlib
+        path = self._slow_settled_path()
+        tmp = path.with_name(path.name + '.tmp')
+        try:
+            body = {'shape': self._slow_settled_shape(hours), 'cut': cut.isoformat(), 'rows': [list(r) for r in settled]}
+            tmp.write_bytes(zlib.compress(marshal.dumps(body), 1))
+            os.replace(tmp, path)
+            self._slow_settled_saved = time.monotonic()
+        except (OSError, ValueError) as exc:   # the slow list is unchanged; the next start reads the whole window
+            _log.warning('operations_slow_settled_save_failed: %s', type(exc).__name__)
 
     def warm_slow(self):
         """T-1696: compute the slow list once at start-up so the first System open never reads a day of rows."""
