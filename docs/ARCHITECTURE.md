@@ -225,6 +225,16 @@ Volumes are listed in `deploy/docker/data-volumes.json`, stores in `core/config/
   F&O bhavcopy files) and `fo_iv.py` (`fo_iv`, `fo_term`: Black-76 implied volatility from those prices). Read by the
   backtest (REAL_PRICES label) and `fo_model_check.py`; no live service reads or writes it. The older
   `fo_bhavcopy_iv.py` and its market-data import exception are deleted.
+- **Kite history, fetched once then appended** (owner 16 Nov 2026): one rule, `core/shared/contracts/history_gaps.py`,
+  says what is still missing: a day is final once its bars cannot change (shared.session), and a final day held, or
+  answered empty when asked after it settled (from the next morning, `day_close_settled_at`; market-data: twice), is never asked again;
+  an empty answer of the evening or night is asked once more. Only sessions a request window wholly covered are
+  recorded. The answers sit beside the bars: the `history_asked` table of market-data's `history_days.sqlite3`
+  (never trimmed; rows on /health), `universe/options_minute/_asked/` for the option archive jobs, and an `asked` map
+  in the replay universe and minute history files; reset paths are in the module text. The replay universe re-reads
+  the 7 days before its newest day (provisional close, re-adjustment). The quiet session's day candle is held for
+  every reader until midnight, read once more after midnight, and read again when final (next morning); the no-Kite
+  fallback (`held`) never returns it.
 - **Copies:** hourly safety copy 09:00-16:00 into `marketmind-prod-safety` (keep 3), after-close copy into
   `local-data/volume-backup/<date>` (keep 2), nightly snapshot reads the volumes. Secrets, the Kite env file,
   morning-check, watchdog and archive outbox stay bind mounts. Migration and rollback: `docs/COMMANDS.md` "Data volumes".

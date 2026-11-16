@@ -22,10 +22,16 @@ shared anything (22 Oct live: 5,723 misses, 0 hits). Now:
   waits on a queued bulk fetch.
 - Recent bars of today are re-checked: bars that ended less than ``TODAY_TTL_SECONDS`` before they were fetched are
   served for ``TODAY_TTL_SECONDS`` and then fetched again (the T-1173 late-correction bound, kept), older ones stay.
-- Errors are never stored. An empty answer is stored only for an instrument already known to have bars (a holiday or
-  the empty tail after the close), so an unknown token is asked again next time. An EMPTY day-candle piece of the
-  previous session (shared.session.previous_session) is not final: it is served for ``TODAY_TTL_SECONDS`` and then
-  asked again (live 5 Nov: Kite answered the 4 Nov day candle with nothing after midnight, held for good before).
+- Errors are never stored. An empty answer is stored for an instrument already known to have bars (a holiday or
+  the empty tail after the close). For a token never seen with bars (an option that did not trade), owner 16 Nov 2026:
+  the whole days the empty answer covered that are final and SETTLED (shared.contracts.history_gaps: the one "what is
+  still missing" rule; asked from the next morning on) are recorded in the ``history_asked`` table with the instant
+  asked, never trimmed: the first empty answer provisionally (asked again after ``TODAY_TTL_SECONDS``, also after a
+  restart), the second, on a later read, for good; an empty answer of the same evening or night is not recorded and
+  is asked again. An EMPTY day-candle piece of the previous session (shared.session.previous_session) of a token
+  known to have bars is never final: it is served for ``TODAY_TTL_SECONDS`` and then asked again (live 5 Nov: Kite
+  answered the 4 Nov day candle with nothing after midnight, held for good before), and an empty answer never
+  replaces a day candle already held (that candle is served for ``TODAY_TTL_SECONDS``, then asked again).
 - Pieces are kept on disk in ``history_days.sqlite3`` (SQLite through the shared pool: WAL + busy_timeout), bounded by
   ``INSIGHT_HISTORY_DAYS_MAX_MB`` (least recently used first), and in memory up to ``MAX_MEMORY_CANDLES`` rows. A
   restart reads held days back from disk instead of asking Kite.
@@ -59,6 +65,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import shared.session
+from shared.contracts import history_gaps
 from shared.contracts.kite_history import (HISTORY_COMPLETE_GRACE_SECONDS, bar_step, candle_readjusted,  # T-2995: one grid
                                           last_bar_open, naive_ist, session_grid_check)
 
@@ -73,6 +80,16 @@ ONE_S = timedelta(seconds=1)
 TODAY_TTL_SECONDS = shared.session.BAR_SETTLE_SECONDS
 MAX_MEMORY_CANDLES = 300_000    # ~100 MB worst case as Python lists; least recently used pieces leave memory first
 MAX_EXACT_ENTRIES = 1024        # ambiguous-edge windows kept whole (T-1173 rules)
+# Review 17 Nov (finding 6, second review A): an empty piece (a day Kite had nothing for) weighs no candle, so the
+# candle bound never evicted it; EMPTY pieces are bounded by count (least recently stored first). Pieces with candles
+# stay under the candle bound alone (ideas holds ~750 names x several hundred day pieces). UNCALIBRATED technical bound
+# (~200 bytes per empty piece: ~20 MB at the bound), no trading value.
+MAX_EMPTY_PIECES = 100_000
+# Review 17 Nov (finding 5): a batch caller's exact windows (replay-lab, jobs, backtest; Test a day runs in session)
+# are held in a small pool of their own, least recently used first, so they never push out an interactive reader's
+# window. UNCALIBRATED technical bounds (~3.5 MB at ~353 bytes per candle).
+MAX_BATCH_EXACT_ENTRIES = 256
+MAX_BATCH_EXACT_CANDLES = 10_000
 # Runtime review 4 Nov item 15 (market-data 610-623 MB of its 640 MB after the close on 3 and 4 Nov): the exact-window
 # cache was bounded by entries only. The after-close history fetch (replay-lab: ~984 distinct day / 5-minute windows
 # ending yesterday 16:00, never asked twice) filled it with ~1,000 windows of a few hundred candles each, kept for good
@@ -209,6 +226,44 @@ def _day_bounds(day: date) -> tuple[datetime, datetime]:
     return start, start + timedelta(days=1) - ONE_S
 
 
+def empty_piece(day: date, fetched_at: float) -> Piece:
+    """A whole final day Kite answered with nothing (owner 16 Nov 2026): no bar from midnight to midnight, settled."""
+    lo, hi = _day_bounds(day)
+    return Piece(lo, hi, hi, fetched_at, [], [])
+
+
+# Second review C: the history_asked state of a FIRST empty answer (provisional): asked again after TODAY_TTL_SECONDS.
+EMPTY_ONCE = "KITE_EMPTY_ONCE"
+
+
+def provisional_empty_piece(day: date, fetched_at: float) -> Piece:
+    """A day Kite answered with nothing ONCE: served as empty for TODAY_TTL_SECONDS (nothing settled), then asked again."""
+    lo, hi = _day_bounds(day)
+    return Piece(lo, hi, lo - ONE_S, fetched_at, [], [])
+
+
+def whole_days(interval: str, span: tuple[datetime, datetime]) -> list[date]:
+    """The days whose every possible bar lies inside ``span`` (an empty answer for ``span`` says those days have none):
+    a day candle opens at midnight; an intraday session day from its grid open to the end of its last bar (the session
+    owner's close, shared.session.quiet_since); a day that is no session from midnight to midnight."""
+    out, d = [], span[0].date()
+    while d <= span[1].date():
+        lo_d, hi_d = _day_bounds(d)
+        if interval == "day":
+            whole = span[0] <= lo_d <= span[1]
+        elif not shared.session.may_be_session(d):
+            whole = span[0] <= lo_d and span[1] >= hi_d
+        else:
+            close = shared.session.quiet_since(datetime.combine(d, datetime.max.time(), IST))
+            opened = datetime.combine(d, shared.session.grid_open(d))
+            whole = (close is not None and close.date() == d and span[0] <= opened
+                     and span[1] >= last_possible_bar_end(interval, close))
+        if whole:
+            out.append(d)
+        d += timedelta(days=1)
+    return out
+
+
 def read_day_pieces(db: Path, day: date, interval: str) -> list[tuple[str, int, Piece]]:
     """(token, oi flag, Piece) of every held ``interval`` piece of ``day`` in a ``history_days.sqlite3`` file, opened
     READ-ONLY (``mode=ro``): the after-close reports (settle_reconcile, backtest.tools.option_bar_shadow) read
@@ -257,13 +312,21 @@ class DiskStore:
         lo TEXT NOT NULL, hi TEXT NOT NULL, settled TEXT NOT NULL, fetched_at REAL NOT NULL,
         candles BLOB NOT NULL, rows INTEGER NOT NULL, bytes INTEGER NOT NULL, used_at REAL NOT NULL,
         PRIMARY KEY (token, interval, oi, day)) WITHOUT ROWID;
-        CREATE INDEX IF NOT EXISTS history_days_used ON history_days (used_at);"""
+        CREATE INDEX IF NOT EXISTS history_days_used ON history_days (used_at);
+        CREATE TABLE IF NOT EXISTS history_asked (
+        token TEXT NOT NULL, interval TEXT NOT NULL, oi INTEGER NOT NULL, day TEXT NOT NULL,
+        state TEXT NOT NULL, asked_at TEXT NOT NULL,
+        PRIMARY KEY (token, interval, oi, day)) WITHOUT ROWID;"""
 
     def __init__(self, path: Path, max_bytes: int, clock=time.time):
         self.path, self.max_bytes, self.clock = Path(path), max_bytes, clock
         self.pool = _writer(self.path)
         self.reader = ThreadPoolExecutor(max_workers=1, thread_name_prefix="history-days-read")
         self.bytes: int | None = None
+        # Review 17 Nov (finding 6): rows of ``history_asked`` (one per token, interval, oi and day Kite answered with
+        # nothing after it settled, tokens never seen with bars only; ~80 bytes each, never trimmed: a few MB a year at
+        # the measured band volume). Shown on /health (historical_cache.disk.asked_rows); reset: history_gaps module text.
+        self.asked_rows = 0
         self.evicted = 0
         self.write_errors = 0           # T-3019: writes no read awaits are counted here (/health disk_errors)
 
@@ -275,6 +338,7 @@ class DiskStore:
         if self.bytes is None:
             conn.executescript(self.SCHEMA)
             self.bytes = int(conn.execute("SELECT COALESCE(SUM(bytes), 0) FROM history_days").fetchone()[0])
+            self.asked_rows = int(conn.execute("SELECT COUNT(*) FROM history_asked").fetchone()[0])
 
     async def run(self, fn, *args):
         """``fn`` on the writer thread, awaited (holds_token, drop_token: after every write submitted before them)."""
@@ -346,12 +410,32 @@ class DiskStore:
             rows = conn.execute("SELECT day, lo, hi, settled, fetched_at, candles FROM history_days WHERE token = ? "
                                 "AND interval = ? AND oi = ? AND day BETWEEN ? AND ?",
                                 (token, interval, oi, first.isoformat(), last.isoformat())).fetchall()
+            asked = conn.execute("SELECT day, state, asked_at FROM history_asked WHERE token = ? AND interval = ? AND "
+                                 "oi = ? AND day BETWEEN ? AND ?",
+                                 (token, interval, oi, first.isoformat(), last.isoformat())).fetchall()
         out = {}
         for day, lo, hi, settled, fetched_at, blob in rows:
             out[date.fromisoformat(day)] = Piece(datetime.fromisoformat(lo), datetime.fromisoformat(hi),
                                                  datetime.fromisoformat(settled), float(fetched_at),
                                                  json.loads(zlib.decompress(blob)))
+        for day, state, asked_at in asked:    # owner 16 Nov 2026: a final day Kite had nothing for, never asked again
+            d = date.fromisoformat(day)
+            if d in out:
+                continue
+            if history_gaps.settled_empty(interval, d, {"state": state, "asked_at": asked_at}):
+                out[d] = empty_piece(d, datetime.fromisoformat(asked_at).timestamp())
+            elif state == EMPTY_ONCE:          # second review C: one empty answer so far; the next read asks again
+                out[d] = provisional_empty_piece(d, datetime.fromisoformat(asked_at).timestamp())
         return out
+
+    def save_asked(self, base: tuple, records: dict[str, dict]) -> None:
+        """The answers of ``base`` (history_gaps.note_answers: ISO day -> state, asked_at) recorded; never trimmed."""
+        token, interval, oi = base
+        with self._connect() as conn:
+            self._ready(conn)
+            conn.executemany("INSERT OR REPLACE INTO history_asked VALUES (?, ?, ?, ?, ?, ?)",
+                             [(token, interval, oi, day, r["state"], r["asked_at"]) for day, r in records.items()])
+            self.asked_rows = int(conn.execute("SELECT COUNT(*) FROM history_asked").fetchone()[0])
 
     def save(self, base: tuple, pieces: dict[date, Piece]) -> None:
         token, interval, oi = base
@@ -383,6 +467,8 @@ class DiskStore:
             gone = conn.execute("SELECT COUNT(*), COALESCE(SUM(bytes), 0) FROM history_days WHERE token = ?",
                                 (token,)).fetchone()
             conn.execute("DELETE FROM history_days WHERE token = ?", (token,))
+            conn.execute("DELETE FROM history_asked WHERE token = ?", (token,))
+            self.asked_rows = int(conn.execute("SELECT COUNT(*) FROM history_asked").fetchone()[0])
             self.bytes -= int(gone[1])
             return int(gone[0])
 
@@ -421,14 +507,18 @@ class HistoryDays:
         self._batch: OrderedDict[tuple, int] = OrderedDict()        # T-2983: keys held for batch callers -> candles
         self._batch_candles = 0
         self._known: set[tuple] = set()                             # (token, interval, oi) seen with bars
+        self._empties: OrderedDict[tuple, None] = OrderedDict()     # keys of empty pieces (MAX_EMPTY_PIECES)
+        self._empty_at: dict[tuple, float] = {}                     # held day candle answered empty: when (B)
         self._loaded: set[tuple] = set()                            # (token, interval, oi, day) looked up on disk
         self._inflight: dict[tuple, list[tuple[datetime, datetime, asyncio.Future, int]]] = {}   # + lane rank
         self._exact: OrderedDict[tuple, tuple[float | None, list]] = OrderedDict()
         self._exact_candles = 0
+        self._batch_exact: OrderedDict[tuple, int] = OrderedDict()  # keys of _exact held for batch callers -> candles
+        self._batch_exact_candles = 0
         self._exact_inflight: dict[tuple, tuple[asyncio.Future, int]] = {}         # key -> (task, lane rank)
         self.counters = {"requests": 0, "hits": 0, "misses": 0, "coalesced": 0, "upstream_calls": 0,
                          "upstream_errors": 0, "day_piece_hits": 0, "day_pieces_fetched": 0, "stored": 0,
-                         "empty_not_stored": 0, "exact_window": 0, "exact_hits": 0, "disk_loads": 0,
+                         "empty_not_stored": 0, "empty_recorded": 0, "empty_once": 0, "exact_window": 0, "exact_hits": 0, "disk_loads": 0,
                          "disk_errors": 0, "memory_evicted": 0, "exact_evicted": 0, "rechecks": 0, "readjusted": 0,
                          "close_rereads": 0, "closes_corrected": 0,
                          "readjust_unverified": 0, "batch_evicted": 0, "closed_hits": 0, "forming_bar_not_stored": 0,
@@ -457,9 +547,11 @@ class HistoryDays:
         return {**counters, "entries": len(self._pieces), "candles": self._candles,
                 "batch_entries": len(self._batch), "batch_candles": self._batch_candles,
                 "exact_entries": len(self._exact), "exact_candles": self._exact_candles,
+                "batch_exact_entries": len(self._batch_exact), "batch_exact_candles": self._batch_exact_candles,
                 "session_grid": list(self.session_grid.values()),
                 "disk": None if disk is None else {"path": disk.path.name, "bytes": disk.bytes,
-                                                   "max_bytes": disk.max_bytes, "evicted": disk.evicted},
+                                                   "max_bytes": disk.max_bytes, "evicted": disk.evicted,
+                                                   "asked_rows": disk.asked_rows},
                 "by_caller": {name: dict(row) for name, row in sorted(self.by_caller.items())},
                 "limits": {"max_memory_candles": self.max_memory_candles, "max_exact_candles": self.max_exact_candles,
                            "max_batch_candles": self.max_batch_candles, "today_ttl_seconds": TODAY_TTL_SECONDS,
@@ -478,6 +570,9 @@ class HistoryDays:
         old = self._pieces.pop(key, None)
         if old is not None:
             self._candles -= len(old.candles)
+        self._empties.pop(key, None)
+        if not piece.candles:
+            self._empties[key] = None
         in_batch = key in self._batch
         self._unbatch(key)
         self._pieces[key] = piece
@@ -491,13 +586,22 @@ class HistoryDays:
                 gone_key, n = self._batch.popitem(last=False)
                 self._batch_candles -= n
                 self._candles -= len(self._pieces.pop(gone_key).candles)
+                self._empties.pop(gone_key, None)
                 self._loaded.discard(gone_key)      # still on disk: the next read loads it back
                 self.counters["batch_evicted"] += 1
         while self._candles > self.max_memory_candles and len(self._pieces) > 1:
             gone_key, gone = self._pieces.popitem(last=False)
             self._candles -= len(gone.candles)
+            self._empties.pop(gone_key, None)
             self._unbatch(gone_key)
             self._loaded.discard(gone_key)          # still on disk: the next read loads it back
+            self.counters["memory_evicted"] += 1
+        while len(self._empties) > MAX_EMPTY_PIECES:
+            gone_key = next(iter(self._empties))
+            self._empties.pop(gone_key)
+            self._pieces.pop(gone_key, None)
+            self._unbatch(gone_key)
+            self._loaded.discard(gone_key)
             self.counters["memory_evicted"] += 1
 
     async def _ensure_loaded(self, base: tuple, days: list[date], batch: bool = False) -> None:
@@ -535,7 +639,10 @@ class HistoryDays:
             piece = self._pieces.get(base + (d,))
             if piece is not None:
                 lo_d, hi_d = _day_bounds(d)
-                out.extend(piece.between(max(start, lo_d), min(end, hi_d)))
+                # review 17 Nov (finding 4): a day candle not settled (the evening's provisional, pre-auction close
+                # held for the night) is never served here, as before the night hold
+                top = min(end, hi_d, piece.settled) if interval == "day" else min(end, hi_d)
+                out.extend(piece.between(max(start, lo_d), top))
         return out
 
     def _outcome(self, caller: str, name: str, record: dict | None) -> None:
@@ -605,8 +712,12 @@ class HistoryDays:
                         self._unbatch(base + (d,))
                 if piece.lo <= need_lo:
                     reach = piece.reach(wall)
-                    if d == owed and not piece.candles and wall - piece.fetched_at >= TODAY_TTL_SECONDS:
+                    if (d == owed and not piece.candles and wall - piece.fetched_at >= TODAY_TTL_SECONDS
+                            and not self._settled_empty(base, interval, d, piece)):
                         reach = need_lo - ONE_S             # the owed session's candle: ask Kite again
+                    elif reach < need_hi and (self._night_held(interval, d, piece)
+                                              or wall - self._empty_at.get(base + (d,), -1e18) < TODAY_TTL_SECONDS):
+                        reach = piece.hi                    # second review B: an empty answer re-asked after the TTL
                     covered_to = min(reach, need_hi)
                     if covered_to >= need_lo:
                         held.append(piece.segment(need_lo, covered_to))
@@ -805,9 +916,11 @@ class HistoryDays:
         """Every held piece and exact window of ``token`` out of memory and disk (a re-adjusted history, T-2636)."""
         for key in [k for k in self._pieces if k[0] == token]:
             self._candles -= len(self._pieces.pop(key).candles)
+            self._empties.pop(key, None)
             self._unbatch(key)
         self._loaded = {k for k in self._loaded if k[0] != token}
         self._known = {k for k in self._known if k[0] != token}
+        self._empty_at = {k: v for k, v in self._empty_at.items() if k[0] != token}
         for key in [k for k in self._exact if k[0] == token]:
             self._exact_drop(key)
         if self.disk is not None:
@@ -844,11 +957,14 @@ class HistoryDays:
     async def _store(self, base: tuple, interval: str, span: tuple[datetime, datetime], pairs: list,
                      batch: bool = False) -> None:
         if not pairs and base not in self._known:
-            self.counters["empty_not_stored"] += 1
+            self._note_empty(base, interval, span, batch)
             return
         now, wall = naive_ist(self._now()), self._wall()
         complete = complete_through(interval, now, HISTORY_COMPLETE_GRACE_SECONDS)
         settled = complete_through(interval, now, TODAY_TTL_SECONDS)
+        quiet_day = self._quiet_day_candle(interval)
+        if quiet_day is not None:                   # the quiet session's day candle: held for the night (_night_held)
+            complete = max(complete, _day_bounds(quiet_day)[1])
         # The caller's 'to' is strictly inside a bar (edges_are_clear), so the bars it selected run to that bar's end.
         top = min(last_bar_open(interval, span[1]) + bar_step(interval) - ONE_S, complete)
         self._note_session_grid(interval, pairs)
@@ -875,6 +991,15 @@ class HistoryDays:
                 piece_settled = min(hi, settled)
                 old = self._pieces.get(key)
                 rows = sorted(by_day.get(d, []), key=lambda p: p[0])
+                if interval == "day" and not rows and old is not None and old.candles:
+                    # Review 17 Nov (finding 1): Kite answering a traded day's candle with nothing is a transient (5 Nov
+                    # 01:37); it never replaces the held candle, and the day stays unsettled: the held candle is served
+                    # for TODAY_TTL_SECONDS, then asked again (second review B: the 300 s rule, not every read)
+                    self._empty_at[key] = wall
+                    self.counters["empty_not_stored"] += 1
+                    d += timedelta(days=1)
+                    continue
+                self._empty_at.pop(key, None)
                 piece = (old.merge(lo, hi, piece_settled, wall, rows) if old is not None
                          else Piece(lo, hi, piece_settled, wall, [c for _o, c in rows], [o for o, _c in rows]))
                 self._put(key, piece, batch)
@@ -885,6 +1010,77 @@ class HistoryDays:
         if changed and self.disk is not None:
             try:
                 self.disk.save_later(base, changed)     # T-3019: not awaited; the pieces are in memory already
+            except RuntimeError:                        # the writer is shut down (process exit): memory only
+                self.counters["disk_errors"] += 1
+
+    def _settled_empty(self, base: tuple, interval: str, day: date, piece: Piece) -> bool:
+        """An empty piece that is a FINAL answer (history_gaps.settled_empty): only for a token never seen with bars
+        (an instrument that did not trade), asked after the day settled. A token known to have bars owes its candle:
+        an empty answer for it is a Kite transient (5 Nov 01:37) and is asked again every TODAY_TTL_SECONDS."""
+        if base in self._known or piece.settled < piece.hi:      # known to trade, or only one empty answer so far
+            return False
+        asked = datetime.fromtimestamp(piece.fetched_at, IST).isoformat()
+        return history_gaps.settled_empty(interval, day, {"state": history_gaps.KITE_EMPTY, "asked_at": asked})
+
+    def _quiet_day_candle(self, interval: str) -> date | None:
+        """The session whose day candle stopped moving and is still provisional now (shared.session.settled_since with
+        day bars: after the CM post-close + settle; day_close_provisional: until the next morning), else None."""
+        if interval != "day":
+            return None
+        now = self._now()
+        final = shared.session.settled_since(now, day_bars=True)
+        if final is None or not shared.session.day_close_provisional(final.date(), now):
+            return None
+        return final.date()
+
+    def _night_held(self, interval: str, day: date, piece: Piece) -> bool:
+        """Owner 16 Nov 2026 (audit 17 Nov: ideas, the backtest and the replay-lab tools each read the newest day
+        candle of the same ~750 names every evening, each a Kite call): the quiet session's day candle read after it
+        stopped moving is served to every reader until midnight, then a read after midnight until the next morning,
+        when it is no longer provisional (shared.session.day_close_settled_at) and the first read takes Kite's final
+        candle once (then it is final). T-3186: measured final at 08:03, still the pre-auction close at 16:28. The held
+        candle is provisional: ``held`` (the no-Kite fallback) never returns it."""
+        if not piece.candles or self._quiet_day_candle(interval) != day:
+            return False
+        now = self._now()
+        final = shared.session.bars_final_at(now, day_bars=True)
+        if final is None:
+            return False
+        # Review 17 Nov (finding 4): the hold ends at midnight; the first read after it asks Kite once more (a correction
+        # made in the evening is seen by the night jobs) and that read is held until the morning.
+        midnight = datetime.combine(day + timedelta(days=1), datetime.min.time(), IST)
+        since = midnight if naive_ist(now) >= naive_ist(midnight) else final
+        return piece.fetched_at >= since.timestamp()
+
+    def _note_empty(self, base: tuple, interval: str, span: tuple[datetime, datetime], batch: bool) -> None:
+        """Owner 16 Nov 2026 (audit 17 Nov: 56 % of the near-ATM band reads were empty answers asked again on every
+        run): an empty answer for a token not seen with bars is recorded for the whole days it covered that are FINAL
+        and settled (history_gaps.settled_empty: asked from the next morning on). Second review C: "not seen with bars"
+        is only this process's memory (``_known`` is empty after every restart), so ONE empty answer is a provisional
+        record (``EMPTY_ONCE``: held for TODAY_TTL_SECONDS, then asked again, also after a restart) and only a SECOND
+        empty answer, on a read after the first one's TTL, is the permanent KITE_EMPTY. An empty answer of the same
+        evening or night is not recorded at all: it is asked again."""
+        records = {day: r for day, r in history_gaps.note_answers(interval, whole_days(interval, span), set(),
+                                                                   self._now()).items()
+                   if history_gaps.settled_empty(interval, date.fromisoformat(day), r)}
+        if not records:
+            self.counters["empty_not_stored"] += 1
+            return
+        wall = self._wall()
+        for day in list(records):
+            d = date.fromisoformat(day)
+            old = self._pieces.get(base + (d,))
+            if (old is not None and not old.candles and old.settled < old.hi
+                    and wall - old.fetched_at >= TODAY_TTL_SECONDS):
+                self._put(base + (d,), empty_piece(d, wall), batch)          # the second empty answer: final
+                self.counters["empty_recorded"] += 1
+            else:
+                records[day] = {**records[day], "state": EMPTY_ONCE}
+                self._put(base + (d,), provisional_empty_piece(d, wall), batch)
+                self.counters["empty_once"] += 1
+        if self.disk is not None:
+            try:
+                self.disk.pool.submit(self.disk._counted, self.disk.save_asked, base, records)
             except RuntimeError:                        # the writer is shut down (process exit): memory only
                 self.counters["disk_errors"] += 1
 
@@ -902,6 +1098,32 @@ class HistoryDays:
         entry = self._exact.pop(key, None)
         if entry is not None:
             self._exact_candles -= len(entry[1])
+        n = self._batch_exact.pop(key, None)
+        if n is not None:
+            self._batch_exact_candles -= n
+
+    def _exact_put(self, key: tuple, expires: float | None, candles: list, batch: bool) -> None:
+        """Hold one exact window. Owner 16 Nov 2026 (audit 17 Nov, Sat 14 Nov: one orchestrator minute series asked of
+        Kite 54 times while the near-ATM band backfill ran; the band's windows are all exact: ``to`` 16:00 is a minute
+        bar open): a batch caller's window goes to a small pool of its own (MAX_BATCH_EXACT_*, least recently used
+        first), so ~1,000 of them a run no longer push every interactive window out; the interactive bounds count the
+        other windows only."""
+        if len(candles) > (MAX_BATCH_EXACT_CANDLES if batch else self.max_exact_candles):
+            return
+        self._exact_drop(key)
+        self._exact[key] = (expires, candles)
+        self._exact_candles += len(candles)
+        if batch:
+            self._batch_exact[key] = len(candles)
+            self._batch_exact_candles += len(candles)
+            while len(self._batch_exact) > MAX_BATCH_EXACT_ENTRIES or self._batch_exact_candles > MAX_BATCH_EXACT_CANDLES:
+                self._exact_drop(next(iter(self._batch_exact)))
+                self.counters["exact_evicted"] += 1
+            return
+        while (len(self._exact) - len(self._batch_exact) > MAX_EXACT_ENTRIES
+               or self._exact_candles - self._batch_exact_candles > self.max_exact_candles):
+            self._exact_drop(next(k for k in self._exact if k not in self._batch_exact))
+            self.counters["exact_evicted"] += 1
 
     async def _exact_get(self, key: tuple, interval: str, end: datetime, fetch, caller: str,
                          record: dict | None = None) -> list:
@@ -911,6 +1133,8 @@ class HistoryDays:
             expires, candles = entry
             if expires is None or self._wall() < expires:
                 self._exact.move_to_end(key)
+                if key in self._batch_exact:
+                    self._batch_exact.move_to_end(key)
                 self.counters["exact_hits"] += 1
                 self._outcome(caller, "hits", record)
                 return list(candles)
@@ -931,14 +1155,9 @@ class HistoryDays:
                 except BaseException:
                     self.counters["upstream_errors"] += 1
                     raise
-                if policy is not False and candles and len(candles) <= self.max_exact_candles:
-                    self._exact_drop(key)
-                    self._exact[key] = (None if policy is None else self._wall() + policy, candles)
-                    self._exact_candles += len(candles)
-                    while len(self._exact) > MAX_EXACT_ENTRIES or self._exact_candles > self.max_exact_candles:
-                        _gone, (_expires, gone) = self._exact.popitem(last=False)
-                        self._exact_candles -= len(gone)
-                        self.counters["exact_evicted"] += 1
+                if policy is not False and candles:
+                    self._exact_put(key, None if policy is None else self._wall() + policy, candles,
+                                    caller in BATCH_CALLERS)
                 return candles
             task = asyncio.ensure_future(run())
             self._exact_inflight[key] = (task, rank)
