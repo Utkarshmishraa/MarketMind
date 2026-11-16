@@ -2,13 +2,14 @@
 import { useState } from 'react';
 import s from './MarketInsight.module.css';
 import { INSIGHT_QUERIES, useInsight } from '@/hooks/useMarketInsight';
-import { BtnGroup, DataStateBar, Panel, Pill } from './ui';
+import { BtnGroup, DataStateBar, Panel } from './ui';
 import EmptyState from '@/components/ui/EmptyState';
+import FactTiles from '@/components/ui/FactTiles';
 import { DASH, enumLabel, isNum, price, strike as fmtStrike } from './lib/format';
 import { fixed } from '@/lib/ui-core/money.js';
-import { SCORE_NOTE, SYMBOLS, buildupLabel, modelIvNote } from './lib/labels';
+import { buildupLabel, chipTone, modelIvNote, SCORE_NOTE, SYMBOLS } from './lib/labels';
 import { plainCode } from '@/lib/plain-words';
-import { istDateWeekday } from '@/lib/ist-format';   // WP-1: the shared day format (X9) once it lands
+import { expiryDay } from './model';
 
 // Original option_confluence.js (OPTION CONFLUENCE ANALYSIS ATM ± 2): index, corridor (± 2 / 3 / 5), signal filter
 // (all / bullish / bearish / high score), the summary panel and the 23-column table (sticky strike; CE 6 columns;
@@ -27,37 +28,34 @@ const biasTone = b => (String(b || '').includes('BULLISH') ? 'bull' : String(b |
 
 /**
  * UI WP-2 (spec OC3 + OC5, owner review 16 Nov: "Corridor PCR", "Shonya / MaxPainGravity", "TrendStr" on screen, and
- * five tiles leaving a hole): the summary as six tiles in a two-column grid of equal rows, in plain words. The service's
- * own indicator names (CorridorPosition, MaxPainGravity, the original's Shonya / Proximity) are each tile's tooltip.
+ * five tiles leaving a hole): the summary as six tiles of the one tile grid (components/ui FactTiles), in plain words.
+ * The service's own indicator names (CorridorPosition, MaxPainGravity, the original's Shonya / Proximity) are tooltips.
  */
 export function ConfluenceSummary({ data }) {
   const sm = data?.summary || {};
   const i1 = sm.indicator_1 || {}, i2 = sm.indicator_2 || {}, i3 = sm.indicator_3 || {}, i4 = sm.indicator_4 || {};
   const near = `${data?.range ?? DASH} strikes each side`;
-  const expiry = data?.expiry ? istDateWeekday(data.expiry) || data.expiry : '';
-  return (
-    <div className={`${s.stats} ${s.stats2}`} data-testid="confluence-summary">
-      <div className={s.stat}><span className={s.statLabel}>{data?.symbol} price</span>
-        <span className={s.statValue}>₹{price(data?.spot_price, 1)}</span>
-        <span className={s.statSub}>Strike at the price {fmtStrike(data?.atm_strike)} · step {data?.strike_step ?? DASH} pts{expiry ? ` · expiry ${expiry}` : ''}</span></div>
-      <div className={s.stat} title={`Confluence score of the corridor (ATM ± ${data?.range ?? DASH}); untested weights`}><span className={s.statLabel}>Lean near the price</span>
-        <span className={s.statValue}><Pill tone={biasTone(sm.overall_bias)}>{enumLabel(sm.overall_bias)}</Pill> {fixed(sm.confluence_score, 1)} <span className={s.muted}>/100</span></span>
-        <span className={s.statSub} title={`Corridor PCR (ATM ± ${data?.range ?? DASH} strikes)`}>Puts vs calls, near the price ({near}): <strong>{fixed(sm.corridor_pcr, 2)}</strong></span>
-        <span className={s.statSub}>Change in open puts minus calls: <strong>{sm.corridor_oi_chg_diff_formatted || DASH}</strong></span></div>
-      <div className={s.stat}><span className={s.statLabel}>Most open positions</span>
-        <span className={s.statSub}>Puts: <strong>{fmtStrike(sm.strong_support)}</strong></span>
-        <span className={s.statSub}>Calls: <strong>{fmtStrike(sm.strong_resistance)}</strong></span></div>
-      <div className={s.stat}><span className={s.statLabel}>Call and put flow</span>
-        <span className={s.statSub}>Calls: {sm.ce_positioning || DASH}</span>
-        <span className={s.statSub}>Puts: {sm.pe_positioning || DASH}</span></div>
-      <div className={s.stat}><span className={s.statLabel}>Trend</span>
-        <span className={s.statSub}>Trend line: {enumLabel(i1.state)}{i1.position ? ` (${String(i1.position).toLowerCase()}${isNum(i1.value) ? ` ${fixed(i1.value, 1)}` : ''})` : ''}</span>
-        <span className={s.statSub} title={i2.name || 'TrendDir'}>Trend strength: {isNum(i2.strength) ? `${i2.strength > 0 ? '+' : ''}${i2.strength.toFixed(2)}` : enumLabel(i2.state)}</span></div>
-      <div className={s.stat}><span className={s.statLabel}>Max pain and the walls</span>
-        <span className={s.statSub} title={`Shonya / ${i3.name || 'MaxPainGravity'}`}>Price against max pain: <strong>{enumLabel(i3.state)}</strong></span>
-        <span className={s.statSub} title={`Proximity / ${i4.name || 'CorridorPosition'}`}>Between the largest put and call strikes: <strong>{isNum(i4.per) ? `${i4.per.toFixed(0)}%` : DASH}</strong></span></div>
-    </div>
-  );
+  const expiry = data?.expiry ? expiryDay(data.expiry) : '';
+  const lines = (...xs) => <>{xs.filter(Boolean).map(([key, title, body]) => <span key={key} className={s.statSub} title={title || undefined}>{body}</span>)}</>;
+  const tiles = [
+    { key: 'price', label: `${data?.symbol || ''} price`, value: `₹${price(data?.spot_price, 1)}`,
+      foot: `Strike at the price ${fmtStrike(data?.atm_strike)} · step ${data?.strike_step ?? DASH} pts${expiry ? ` · expiry ${expiry}` : ''}` },
+    { key: 'lean', label: 'Lean near the price',
+      value: <><span className="ui-chip" data-tone={chipTone(biasTone(sm.overall_bias))}>{enumLabel(sm.overall_bias)}</span> {fixed(sm.confluence_score, 1)}</>, unit: '/100',
+      foot: lines(['pcr', `Corridor PCR (ATM ± ${data?.range ?? DASH} strikes); confluence score of untested weights`, <>Puts vs calls, near the price ({near}): <strong>{fixed(sm.corridor_pcr, 2)}</strong></>],
+        ['diff', '', <>Change in open puts minus calls: <strong>{sm.corridor_oi_chg_diff_formatted || DASH}</strong></>]) },
+    { key: 'most', label: 'Most open positions', value: `${fmtStrike(sm.strong_support)} / ${fmtStrike(sm.strong_resistance)}`,
+      foot: lines(['puts', '', <>Puts: <strong>{fmtStrike(sm.strong_support)}</strong></>], ['calls', '', <>Calls: <strong>{fmtStrike(sm.strong_resistance)}</strong></>]) },
+    { key: 'flow', label: 'Call and put flow', value: sm.ce_positioning || sm.pe_positioning ? 'Calls · Puts' : null,
+      foot: lines(['ce', '', `Calls: ${sm.ce_positioning || DASH}`], ['pe', '', `Puts: ${sm.pe_positioning || DASH}`]) },
+    { key: 'trend', label: 'Trend', value: enumLabel(i1.state),
+      foot: lines(['line', '', `Trend line: ${enumLabel(i1.state)}${i1.position ? ` (${String(i1.position).toLowerCase()}${isNum(i1.value) ? ` ${fixed(i1.value, 1)}` : ''})` : ''}`],
+        ['strength', i2.name || 'TrendDir', `Trend strength: ${isNum(i2.strength) ? `${i2.strength > 0 ? '+' : ''}${i2.strength.toFixed(2)}` : enumLabel(i2.state)}`]) },
+    { key: 'pain', label: 'Max pain and the walls', value: enumLabel(i3.state),
+      foot: lines(['mp', `Shonya / ${i3.name || 'MaxPainGravity'}`, <>Price against max pain: <strong>{enumLabel(i3.state)}</strong></>],
+        ['walls', `Proximity / ${i4.name || 'CorridorPosition'}`, <>Between the largest put and call strikes: <strong>{isNum(i4.per) ? `${i4.per.toFixed(0)}%` : DASH}</strong></>]) },
+  ];
+  return <FactTiles tiles={tiles} label="Option tables summary" testId="confluence-summary" />;
 }
 
 /**
@@ -84,7 +82,7 @@ function LegCells({ leg, side }) {
       <td>₹{fixed(leg?.ltp, 1)} <span className={isNum(leg?.pchange) && leg.pchange < 0 ? s.bear : s.bull}>({isNum(leg?.pchange) ? `${leg.pchange >= 0 ? '+' : ''}${leg.pchange.toFixed(1)}%` : DASH})</span></td>
       <td>{leg?.volume_formatted || DASH}</td>
       <td>{fixed(leg?.iv, 1)}</td>
-      <td className="left" data-flow-view={side}><Pill tone={fv.tone} title={fv.sentence}>{fv.chip}</Pill>{fv.view ? <span className={s.tiny}> {fv.view}</span> : null}</td>
+      <td className="left" data-flow-view={side}><span className="ui-chip" data-tone={chipTone(fv.tone)} title={fv.sentence}>{fv.chip}</span>{fv.view ? <span className={s.tiny}> {fv.view}</span> : null}</td>
     </>
   );
 }
@@ -107,12 +105,12 @@ function CompactConfluenceTable({ rows, data, onOpenChart }) {
           </tr></thead>
           <tbody>{rows.length ? rows.map(r => (
             <tr key={r.strike} className={r.step_tag === 'ATM' ? s.atmRow : undefined}>
-              <td className={s.sticky}><strong>{fmtStrike(r.strike)}</strong> <Pill>{r.step_tag}</Pill>
+              <td className={s.sticky}><strong>{fmtStrike(r.strike)}</strong> <span className="ui-chip">{r.step_tag}</span>
                 <div className={s.tiny}>{isNum(r.distance_pts) ? `${r.distance_pts > 0 ? '+' : ''}${r.distance_pts}` : DASH} pts</div></td>
               {side !== 'PUTS' && <td><strong>{r.ce?.oi_formatted || DASH}</strong> · {r.ce?.oi_chg_formatted || DASH}<br />₹{fixed(r.ce?.ltp, 1)} <span className={s.tiny}>{r.ce?.volume_formatted || DASH} vol</span></td>}
               {side === 'KEY' && <td>{r.oi_diff_formatted || DASH}<br /><span className={s.tiny}>PCR {fixed(r.pcr, 2)}</span></td>}
               {side !== 'CALLS' && <td><strong>{r.pe?.oi_formatted || DASH}</strong> · {r.pe?.oi_chg_formatted || DASH}<br />₹{fixed(r.pe?.ltp, 1)} <span className={s.tiny}>{r.pe?.volume_formatted || DASH} vol</span></td>}
-              {side !== 'CALLS' && <td><strong>{fixed(r.confluence?.score, 1)}</strong><br /><Pill tone={biasTone(r.confluence?.final_bias)}>{enumLabel(r.confluence?.final_bias)}</Pill></td>}
+              {side !== 'CALLS' && <td><strong>{fixed(r.confluence?.score, 1)}</strong><br /><span className="ui-chip" data-tone={chipTone(biasTone(r.confluence?.final_bias))}>{enumLabel(r.confluence?.final_bias)}</span></td>}
               {side === 'CALLS' && <td>{r.ce?.buildup || DASH}<br />Score {fixed(r.confluence?.score, 1)} · {enumLabel(r.confluence?.final_bias)}</td>}
             </tr>
           )) : <tr><td colSpan={5} className="center">No strikes matched the active filter.</td></tr>}</tbody>
@@ -147,7 +145,7 @@ export function ConfluenceTable({ data, filter, onOpenChart, compact = false }) 
             return (
               <tr key={r.strike} className={r.step_tag === 'ATM' ? s.atmRow : undefined}
                 title={`${fmtStrike(r.strike)} · CE: ${legFlowView(r.ce, 'CE').sentence} · PE: ${legFlowView(r.pe, 'PE').sentence}`}>
-                <td className={s.sticky}><strong>{fmtStrike(r.strike)}</strong> <Pill>{r.step_tag}</Pill>
+                <td className={s.sticky}><strong>{fmtStrike(r.strike)}</strong> <span className="ui-chip">{r.step_tag}</span>
                   <div className={s.tiny}>{isNum(r.distance_pts) ? `${r.distance_pts > 0 ? '+' : ''}${r.distance_pts}` : DASH} pts | CE:{r.moneyness_ce} PE:{r.moneyness_pe}</div></td>
                 <LegCells leg={r.ce} side="CE" />
                 <td>{r.oi_diff_formatted || DASH}</td>
@@ -158,7 +156,7 @@ export function ConfluenceTable({ data, filter, onOpenChart, compact = false }) 
                 <td>{ind.ind3?.detail || enumLabel(ind.ind3?.state)}</td>
                 <td>{ind.ind4?.detail || (isNum(ind.ind4?.per) ? `${ind.ind4.per}%` : DASH)}</td>
                 <td><strong>{fixed(r.confluence?.score, 1)}</strong></td>
-                <td><Pill tone={biasTone(r.confluence?.final_bias)}>{enumLabel(r.confluence?.final_bias)}</Pill></td>
+                <td><span className="ui-chip" data-tone={chipTone(biasTone(r.confluence?.final_bias))}>{enumLabel(r.confluence?.final_bias)}</span></td>
                 <td className="wrap"><div>{r.confluence?.signal || DASH}</div><div className={`${s.tiny} ${s.muted}`}>{r.confluence?.interpretation || DASH}</div></td>
                 <td><button type="button" className={s.btn} aria-label={`Open ${data.symbol} ${fmtStrike(r.strike)} call chart`} onClick={() => onOpenChart && onOpenChart(data.symbol, r.strike, 'CE')}>CE</button>{' '}
                   <button type="button" className={s.btn} aria-label={`Open ${data.symbol} ${fmtStrike(r.strike)} put chart`} onClick={() => onOpenChart && onOpenChart(data.symbol, r.strike, 'PE')}>PE</button></td>
@@ -176,7 +174,7 @@ export function ConfluenceTable({ data, filter, onOpenChart, compact = false }) 
 export function ConfluenceView({ symbol, setSymbol, range, setRange, filter, setFilter, data, error, loading, session, now, onOpenChart, compact = false }) {
   return (
     <div className={s.column}>
-      <Panel title="Option confluence analysis (ATM ± 2)" actions={<Pill tone={data?.source === 'KITE_LIVE' ? 'live' : 'neutral'}>{data?.source ? plainCode(data.source) : 'no data'}</Pill>}>
+      <Panel title="Option confluence analysis (ATM ± 2)" actions={<span className="ui-chip" data-tone={chipTone(data?.source === 'KITE_LIVE' ? 'live' : 'neutral')}>{data?.source ? plainCode(data.source) : 'no data'}</span>}>
         <p className={`${s.small} ${s.muted}`}>Chain + build-up + trend line &amp; trend direction + confluence score (untested weights).</p>
         <div className={s.headerGroup}>
           <span className={s.tiny}>Index</span>

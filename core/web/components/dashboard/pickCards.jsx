@@ -1,16 +1,18 @@
 // The Dashboard's pick cards (moved out of Dashboard.jsx, owner 12 Nov 2026): Trade ideas with the next session's
 // list, Tomorrow's watchlist, the provisional list built in session for the next one, and how the last list did. Every
-// list is a grid of compact tiles (PickRow / ResultTile: name and side chip, numbers as chips, one short line); the long
+// list is a grid of compact tiles (PickRow: name and side chip, numbers as chips, one short line); the long
 // sentences sit in each card's detail popup. Words from lib/tomorrow-watchlist.js; RESEARCH only.
 import {DetailPanel, Loading} from '@/components/ui';
-import PickRow, {PickGrid, ResultTile} from './PickRow';
+import {CLOSED_CHIP} from '@/lib/data-freshness.js';
+import PickRow, {PickGrid} from './PickRow';
 import {WatchlistItems, WatchlistResults} from './TomorrowWatchlist';
 import {watchlistView} from '@/lib/tomorrow-watchlist.js';
 import {LAYOUT} from '@/lib/ui-layout.js';
 import styles from './Dashboard.module.css';
 
 /** UI WP-2 (spec H5, review 16 Nov: an unexplained all-caps "RESEARCH" tag): the list's provenance in plain words, with
- *  what it means in the tooltip. WP-1: replace with the one ProvenanceChip (X16) when it lands. */
+ *  what it means in the tooltip. The one ProvenanceChip has no research value (RESEARCH reads Modelled there, which these
+ *  picks are not: real closes, untested rules), so the list keeps this chip on the shared ui-chip class. */
 export const RESEARCH_CHIP = Object.freeze({text: 'Research · not tested',
   title: 'Picked by the research rules after the close. Not tested on paper or live; never an alert or advice.'});
 const ResearchChip = ({label}) => <span className="ui-chip" data-testid="research-chip" title={RESEARCH_CHIP.title}>
@@ -36,10 +38,9 @@ export function deskCard(view) {
   // UI WP-2 (spec H2, owner review 16 Nov: off-market "STALE · 1 min" and ranked act now while it said "No idea
   // waiting"): off-market the card says Closed · last session instead of an age. An empty card keeps its place, calm
   // (owner 6 Nov 2026 and T-2555: no urgency word, no move when an idea arrives), so it is not re-ranked to info.
-  // WP-1: the closed words should come from lib/data-freshness.js once its off-market helper lands
   const closed = Boolean(view.closed);
   return {id: 'desk', title: 'Trade ideas', urgency: 'act', calm: !view.desk?.count,
-    ...(closed ? {chip: <span className="ui-chip" data-tone="info" data-testid="desk-closed">Closed · last session</span>}
+    ...(closed ? {chip: <span className="ui-chip" data-tone="info" data-testid="desk-closed">{CLOSED_CHIP}</span>}
       : view.desk?.asOf ? {asOf: view.desk.asOf, staleAfterS: 60} : {}),
     body: <p className={styles.line} data-testid="desk-waiting">{deskLine}</p>};
 }
@@ -95,9 +96,9 @@ export function watchlistCards(view, onPick = null) {
       {wl.resultNote ? <p className={styles.line} data-testid="watchlist-result-note">{wl.resultNote}</p> : null}
       <p className={styles.line} data-testid="watchlist-results-summary"><b>{r.summary}</b></p>
       {/* UI WP-2 (spec H6): the first picks, the rest under Show all N (no scroll inside the card) */}
-      <PickGrid testId="results-grid">{splitPicks(r.picks)[0].map(p => <ResultTile key={p.symbol} r={p} onOpen={onPick} />)}</PickGrid>
+      <PickGrid testId="results-grid">{splitPicks(r.picks)[0].map(p => <PickRow key={p.symbol} result={p} onOpen={onPick} />)}</PickGrid>
       {splitPicks(r.picks)[1].length ? <details data-testid="results-show-all"><summary>Show all {r.picks.length}</summary>
-        <PickGrid testId="results-grid-rest">{splitPicks(r.picks)[1].map(p => <ResultTile key={p.symbol} r={p} onOpen={onPick} />)}</PickGrid></details> : null}
+        <PickGrid testId="results-grid-rest">{splitPicks(r.picks)[1].map(p => <PickRow key={p.symbol} result={p} onOpen={onPick} />)}</PickGrid></details> : null}
     </div>,
     detail: <DetailPanel label={r.title} testId="watchlist-results-detail"><WatchlistResults results={r} previous={wl.previous} note={wl.resultNote} /></DetailPanel>}
     : {id: 'watchlist-results', title: 'How the last list did', urgency: 'watch', calm: true,

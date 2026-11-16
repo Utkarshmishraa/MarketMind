@@ -34,7 +34,7 @@ describe('OI change state (OC1)', () => {
 describe('Option tables summary in plain words (OC3, OC5)', () => {
   it('six tiles, no service code on the face, the codes in the tooltips', () => {
     const html = renderToStaticMarkup(<ConfluenceSummary data={F.CONFLUENCE} />);
-    expect(html.match(/statLabel/g)).toHaveLength(6);   // an even set in two columns: no tile alone on a row
+    expect(html.match(/data-tile=/g)).toHaveLength(6);   // six tiles of the one tile grid (components/ui FactTiles)
     const face = text(html);
     for (const code of ['Corridor', 'Shonya', 'MaxPainGravity', 'CorridorPosition', 'TrendDir', 'Proximity']) expect(face).not.toContain(code);
     expect(face).toContain('Puts vs calls, near the price');

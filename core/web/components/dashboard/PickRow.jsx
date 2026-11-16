@@ -22,7 +22,9 @@ export function PickGrid({children, testId = 'pick-grid'}) {
 }
 
 /** `onOpen(symbol)`: on Home itself the link focuses the heatmap in place (no page load); elsewhere it is a link. */
-export default function PickRow({row, extra = '', testId = 'pick-row', onOpen = null}) {
+export default function PickRow({row = null, result = null, extra = '', testId = 'pick-row', onOpen = null}) {
+  // UI WP-2 (one design): ONE pick piece for every list; `result` = a share of the last list's result (its verdict)
+  if (result) return <PickResult r={result} onOpen={onOpen} />;
   return <li className={styles.pick} data-testid={testId}>
     <div className={styles.pickHead}>
       <a href={row.href} data-testid="pick-name" title={`Open ${row.symbol} on the heatmap${row.sector ? ` · ${row.sector}` : ''}`}
@@ -43,7 +45,7 @@ const VERDICT_TONE ={WORKED: 'ok', FADED: 'crit', NOT_REACHED: 'crit'};
 
 /** One share of the last list's result: name and its call's side, the verdict chip (worked / did not), the move in %,
  *  and the verdict's first sentence. */
-export function ResultTile({r, onOpen = null}) {
+function PickResult({r, onOpen = null}) {
   const first = String(r.text || '').split(/(?<=\.)\s/)[0];
   return <li className={styles.pick} data-testid="watchlist-result" data-verdict={r.verdict}>
     <div className={styles.pickHead}>

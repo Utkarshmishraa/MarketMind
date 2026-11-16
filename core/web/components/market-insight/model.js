@@ -1,4 +1,4 @@
-import {ageLabel, istClock as formatIstClock, istDateWeekday} from '@/lib/ist-format';
+import {ageLabel, dayWords, istClock as formatIstClock} from '@/lib/ist-format';
 import {isIsoDay} from '@/lib/market-calendar';
 // T-392 Market insight ("context first, then questions"): pure functions behind the band, the five questions and
 // the request plan. No React, no fetch. Every number is Kite-derived (Insight data :8004) and never counts as
@@ -151,9 +151,9 @@ export function parseDeepLink(params) {
 // page's short date words stay here.
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export const shortDate = iso => (isIsoDay(iso) ? `${iso.slice(8, 10)} ${MON[Number(iso.slice(5, 7)) - 1]}` : DASH);
-/** UI WP-2 (spec OC10): an expiry as its day, "Tue 17 Nov" (never 2026-11-17); the raw value when it is not a day.
- *  WP-1: the shared day format of lib/ist-format.js (X9) once it lands. */
-export const expiryDay = iso => (iso ? istDateWeekday(iso) || String(iso) : DASH);
+/** UI WP-2 (spec OC10): an expiry as its day, "Tue 17 Nov" (the one day format, lib/ist-format dayWords; never
+ *  2026-11-17); the raw value when it is not a day. */
+export const expiryDay = iso => (iso ? dayWords(iso) || String(iso) : DASH);
 
 const DEMO = /DEMO|SIMULAT|REPLAY|MOCK|TEST|FIXTURE/i;
 export const isDemoSource = src => Boolean(src && DEMO.test(String(src)));

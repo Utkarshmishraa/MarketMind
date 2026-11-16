@@ -2,11 +2,11 @@
 import { useState } from 'react';
 import s from './MarketInsight.module.css';
 import { actionLabel } from './AtmSignalsTable';
-import { BtnGroup, BuildupPill, DataStateBar, OiChangeState, Panel, Pill } from './ui';
+import { BtnGroup, BuildupPill, DataStateBar, OiChangeState, Panel } from './ui';
 import EmptyState from '@/components/ui/EmptyState';
 import { DASH, isNum, lakhs, oiChangePct, price, strike as fmtStrike } from './lib/format';
 import { fixed, signedNumber } from '@/lib/ui-core/money.js';
-import { MODEL_IV_LABEL, OI_ANALYTICS_PCR5_WINDOW, OI_ANALYTICS_PCR_WINDOW, modelIvNote } from './lib/labels';
+import { chipTone, MODEL_IV_LABEL, modelIvNote, OI_ANALYTICS_PCR5_WINDOW, OI_ANALYTICS_PCR_WINDOW } from './lib/labels';
 import { ContractLink } from '@/components/chart/quick-view-context';
 import { COLUMN_GROUPS, DEFAULT_STRIKE_WINDOW, STRIKE_WINDOWS, columnGroup, expiryDay } from './model';
 
@@ -66,7 +66,7 @@ function SignalTag({ sig, inCorridor }) {
   if (!inCorridor) return <span className={s.muted} title="Beyond ATM ± 2 strikes">-</span>;
   if (!sig) return <span className={s.muted} title="No signal from the service for this strike">n/a</span>;
   const a = actionLabel(sig.action);
-  return <Pill tone={a.tone} title={[sig.pattern_label, sig.reason].filter(Boolean).join(' · ')}>{a.text}</Pill>;   // T-898: a pattern, never BUY / SELL
+  return <span className="ui-chip" data-tone={chipTone(a.tone)} title={[sig.pattern_label, sig.reason].filter(Boolean).join(' · ')}>{a.text}</span>;   // T-898: a pattern, never BUY / SELL
 }
 
 function metricCell(metric, leg, sig, inCorridor, deep, side) {
@@ -105,7 +105,8 @@ export function GroupedChainTable({ c, rows, group, sigs, inCorr }) {
   const spot = c.spot_price, step = c.strike_step, atmStrike = c.atm_strike, mp = c.max_pain;
   const cellClass = key => (key === 'buildup' ? 'center' : undefined);
   // UI WP-2 (spec OC11): each column's place in its group (0 = the group's main figure); on a phone only rank 0 shows
-  // a side (MarketInsight.module.css), so the chain fits the screen. WP-1: replace with DataTable's phone mode (X4)
+  // a side (MarketInsight.module.css), so the chain fits the screen. The chain is the Option chain's own full-width strike
+  // table (one-design.json allow), so it keeps its mirrored layout instead of the DataTable phone rows
   const rank = key => g.cols.findIndex(([k]) => k === key);
   return (
     <div className={s.tableWrap} data-chain-scroll="" data-column-group={g.id}>
@@ -125,7 +126,7 @@ export function GroupedChainTable({ c, rows, group, sigs, inCorr }) {
             return (
               <tr key={k} className={k === atmStrike ? s.atmRow : undefined} data-strike={k}>
                 {callCols.map(([key]) => <td key={`ce-${key}`} data-col-rank={rank(key)} className={[callItm ? s.itmCall : '', cellClass(key) || ''].join(' ').trim() || undefined}>{groupCell(key, ce, ceCtx)}</td>)}
-                <td className="center"><strong>{fmtStrike(k)}</strong>{k === atmStrike ? <> <Pill tone="watch">ATM</Pill></> : null}{k === mp ? <> <Pill tone="cover">Max pain</Pill></> : null}
+                <td className="center"><strong>{fmtStrike(k)}</strong>{k === atmStrike ? <> <span className="ui-chip" data-tone="act">ATM</span></> : null}{k === mp ? <> <span className="ui-chip" data-tone="dec">Max pain</span></> : null}
                   {g.id === 'flow' ? <div><SignalTag sig={sigs.byStrike.get(k)} inCorridor={inCorr(k)} /></div> : null}</td>
                 {g.cols.map(([key]) => <td key={`pe-${key}`} data-col-rank={rank(key)} className={[putItm ? s.itmPut : '', cellClass(key) || ''].join(' ').trim() || undefined}>{groupCell(key, pe, peCtx)}</td>)}
               </tr>
@@ -198,7 +199,7 @@ export function ChainView({ symbols, active, setActive, chain, atm, session, now
                     <td className={ci}>{isNum(cc) ? `${cc >= 0 ? '+' : ''}${cc}%` : DASH}</td>
                     <OiCell leg={ce} max={maxCe} side="CE" />
                     <td className={ci}><LegLink c={c} k={k} leg={ce} side="CE"><Ltp leg={ce} deep={deepC} /></LegLink></td>
-                    <td className="center"><strong>{fmtStrike(k)}</strong>{k === mp ? <div><Pill tone="cover">Max Pain</Pill></div> : null}</td>
+                    <td className="center"><strong>{fmtStrike(k)}</strong>{k === mp ? <div><span className="ui-chip" data-tone="dec">Max Pain</span></div> : null}</td>
                     <td className="center"><SignalTag sig={sigs.byStrike.get(k)} inCorridor={inCorr(k)} /></td>
                     <td className="center">{fixed(ce.impliedVolatility, 1)} / {fixed(pe.impliedVolatility, 1)}</td>
                     <td className={pi}><LegLink c={c} k={k} leg={pe} side="PE"><Ltp leg={pe} deep={deepP} /></LegLink></td>
@@ -229,7 +230,7 @@ export function ChainView({ symbols, active, setActive, chain, atm, session, now
                 {rows.map(r => {
                   const k = r.strikePrice, ce = r.CE || {}, pe = r.PE || {};
                   const sig = sigs.byStrike.get(k), corr = inCorr(k);
-                  const tags = <>{k === atmStrike ? <Pill tone="watch">ATM</Pill> : null}{k === mp ? <Pill tone="cover">Max Pain</Pill> : null}</>;
+                  const tags = <>{k === atmStrike ? <span className="ui-chip" data-tone="act">ATM</span> : null}{k === mp ? <span className="ui-chip" data-tone="dec">Max Pain</span> : null}</>;
                   const deepC = isNum(spot) && isNum(step) && spot - k >= 3 * step, deepP = isNum(spot) && isNum(step) && k - spot >= 3 * step;
                   const oiTxt = leg => { const p = oiChangePct(leg.openInterest, leg.changeinOpenInterest); return `${lakhs(leg.openInterest)} (${isNum(p) ? `${p >= 0 ? '+' : ''}${p}%` : DASH})`; };
                   if (side === 'PUTS') return <tr key={k} className={k === atmStrike ? s.atmRow : undefined}><td className="center"><strong>{fmtStrike(k)}</strong> {tags}</td>

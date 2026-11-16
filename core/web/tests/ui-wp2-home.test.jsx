@@ -19,7 +19,7 @@ describe('Trade ideas card (H2)', () => {
     const empty = deskCard({desk: {count: 0, watching: 0, asOf: '2026-11-16T10:00:00Z'}, closed: true});
     expect(empty).toMatchObject({urgency: 'act', calm: true});   // owner 6 Nov 2026: its place kept, no urgency word
     expect(empty.asOf).toBeUndefined();
-    expect(renderToStaticMarkup(empty.chip)).toContain('Closed · last session');
+    expect(renderToStaticMarkup(empty.chip)).toContain('Closed · as of close');   // lib/data-freshness CLOSED_CHIP
     expect(deskCard({desk: {count: 2, asOf: '2026-11-16T10:00:00Z'}, closed: false})).toMatchObject({urgency: 'act', staleAfterS: 60});
   });
 });
