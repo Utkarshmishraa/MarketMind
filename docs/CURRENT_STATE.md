@@ -26,7 +26,7 @@
 - 16 Nov 14:48 IST · `cbc65889` · hotfix: web, check passed · web at cbc65889; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (43):
+**Open P0/P1 tickets** (44):
 
 - T-3372 P0 (in review): 7 Dec 2026 session rules: 4 UNVALIDATED rows (close time, F&O close method, two windows); read the NSE implem…
 - T-3373 P0 (in progress): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
@@ -41,7 +41,7 @@
 - T-3715 P1 (in progress): WORKSTREAM B · research for option buying: target-before-stop, implied vs forecast volatility, time-of-day, j…
 - T-3721 P1 (in progress): WORKSTREAM B · ideas in every market condition: coverage matrix, then calibrated rules (owner 16 Nov)
 - T-3727 P1 (in review): breakouts and breakdowns on every index, both sides, each on its own trend (index watch)
-- T-3728 P1 (in progress): UI refinement of every page: one design, Ideas by kind, one alert surface, Home index switcher
+- T-3728 P1 (in review): UI refinement of every page: one design, Ideas by kind, one alert surface, Home index switcher
 - T-3729 P1 (in review): new idea kinds: hedges for holdings and the portfolio, single-leg option sell ideas, holding review on Ideas
 - T-3730 P1 (in review): multi-leg strategies become takeable: replay on recorded quotes, daily paper record, certification rule, owne…
 - T-3732 P1 (in review): machine and pipeline: parallel heavy runs by capacity (max 4), checks once per tree, idle-process reaper, no…
@@ -53,7 +53,7 @@
 - T-3741 P1 (todo): Execution cost measured per alert: bid, ask and depth at fire and +10/+30/+60 s, the owner's real fill, and a…
 - T-3743 P1 (todo): Automate the lead's manual steps: in-session live checks, DONE proposals, perf auto-close, night cleanup, bac…
 - T-3745 P1 (todo): Retire the NSE and BSE website API calls and yfinance in broker; candles from Kite only
-- … and 18 more (Development page)
+- … and 19 more (Development page)
 
 **Waits on the owner** (1; the Development page's Needs you rule):
 
