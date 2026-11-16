@@ -15,18 +15,18 @@
 | jobs | `c9892f2b` | 16 Nov 07:47 IST | deploy/gate of c9892f2b, check passed |
 | market-data | `0cf10b2a` | 16 Nov 11:51 IST | emergency of 0cf10b2a, check passed |
 | trades | `c9892f2b` | 16 Nov 07:47 IST | deploy/gate of c9892f2b, check passed |
-| web | `38366d5f` | 16 Nov 11:49 IST | hotfix of 38366d5f, check passed |
+| web | `cbc65889` | 16 Nov 14:48 IST | hotfix of cbc65889, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 16 Nov 14:48 IST · `cbc65889` · hotfix: web, check passed · T-3570
 - 16 Nov 13:52 IST · `fd507e97` · hotfix: ideas, check passed · ideas at fd507e97; no ticket names this commit
 - 16 Nov 12:05 IST · `7effe080` · hotfix: ideas, check passed · ideas at 7effe080; no ticket names this commit
 - 16 Nov 11:51 IST · `0cf10b2a` · emergency fix: market-data, check passed · T-3685
 - 16 Nov 11:49 IST · `38366d5f` · hotfix: web, check passed · web at 38366d5f; no ticket names this commit
-- 16 Nov 09:16 IST · `cd89f067` · hotfix: web, check passed · web at cd89f067; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (123):
+**Open P0/P1 tickets** (124):
 
 - T-3094 P0 (in progress): Deep review of the idea-to-notification system: every limit with source and evidence, past patches, root caus…
 - T-3188 P0 (in review): Data lost in session is always backfilled: from Kite history, or the whole day refetched once connected
@@ -53,7 +53,7 @@
 - T-3259 P1 (in review): Special sessions: the Desk says 'no setups today yet' for index options when the staged lane deliberately doe…
 - T-3289 P1 (todo): System 10 Nov owner marks: collector shown Unavailable/Restart while resting; old tick gaps (19 Oct-2 Nov) as…
 - T-3294 P1 (in review): Regime router hardening (10 Nov review): one source for the 260-bar window (report consumes option_lane.quali…
-- … and 98 more (Development page)
+- … and 99 more (Development page)
 
 **Waits on the owner** (4; the Development page's Needs you rule):
 
