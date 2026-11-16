@@ -21,6 +21,20 @@ def test_coverage_ok_warn_and_block_by_days_left():
     assert schedule().coverage(date(2026, 10, 15))["state"] == "BLOCK"            # no calendar at all
 
 
+def test_t3373_the_missing_next_year_alerts_from_1_december():
+    """NSE had not published the 2027 list on 16 Nov 2026 (the 2026 list came 12 Dec 2025, NSE/CMTR/71775), so 2027
+    is not guessed: the header raises the calendar item from 1 December while the next year is still missing."""
+    from ideas import header_facts as hf
+    s = schedule(2026)
+    assert s.coverage(date(2026, 11, 30))["state"] == "OK"
+    first = s.coverage(date(2026, 12, 1))
+    assert first["state"] == "WARN" and first["days_left"] == 30 and "add 2027" in first["detail"]
+    item = hf.calendar_item("OPEN", first)
+    assert item["level"] == hf.WATCH and "add 2027 from the NSE circular" in item["words"]
+    assert hf.calendar_item("OPEN", s.coverage(date(2026, 11, 30)))["level"] == hf.INFO
+    assert hf.calendar_item("OPEN", s.coverage(date(2027, 1, 4)))["level"] == hf.ACT     # still missing: fail closed
+
+
 def test_the_repository_calendar_is_covered_today_and_reports_its_end():
     cov = shared.session.load().coverage(date(2026, 10, 15))
     assert cov["state"] == "OK" and cov["through"] == "2026-12-31" and cov["days_left"] == 77
