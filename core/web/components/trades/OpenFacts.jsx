@@ -34,7 +34,7 @@ export function TargetsCard({row, now}) {
   const moves = Array.isArray(row.file?.stop_moves) ? row.file.stop_moves : [];
   const net = lad.rungs.some(r => r.netPerLot != null);
   return <section className={styles.fileCard} data-testid="file-targets">
-    <h4 className={styles.subHead}>Targets &amp; stop</h4>
+    <h4 className={styles.subHead}>Targets and stop</h4>
     <div className={styles.ladder} role="table" aria-label="Price ladder, highest first" data-testid="price-ladder"
       data-under={lad.underlying ? 'true' : undefined} data-net={net ? 'true' : undefined}>
       <div className={styles.ladderHead} role="row">

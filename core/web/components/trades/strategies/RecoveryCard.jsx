@@ -7,11 +7,12 @@ import styles from './Strategies.module.css';
 import {useStrategyWorkbench} from '@/hooks/useStrategyWorkbench';
 import {INFO_LINE, RECOVERY_TITLE, recoveryWords} from './recovery-words';
 
-export function RecoveryBody({recovery, name}) {
+/** `head` false: the card around it already carries the title (UI spec TO9: Trades › Open said it twice). */
+export function RecoveryBody({recovery, name, head = true}) {
   const words = recoveryWords(recovery, name);
   if (!words) return null;
   return <div data-testid="recovery-card" data-state={recovery.state} data-market={recovery.market_open === false ? 'closed' : 'open'}>
-    <p className={styles.head}>{RECOVERY_TITLE}</p>
+    {head ? <p className={styles.head}>{RECOVERY_TITLE}</p> : null}
     {words.status ? <p className={styles.dim} data-testid="recovery-status">{words.status}</p> : null}
     {words.unavailable ? <p className={styles.dim} data-testid="recovery-unknown">{words.unavailable}</p> : null}
     {words.lines.length ? <ul data-testid="recovery-lines">{words.lines.map(l => <li key={l.key} data-line={l.key}>{l.text}
@@ -36,12 +37,12 @@ export function recoveryOf(workbench, positionId) {
 /** Trades > Open: the selected position's card (reads the same workbench query as Trades > Strategies). */
 export default function PositionRecovery({positionId}) {
   const {data, loading, error} = useStrategyWorkbench(true);
-  if (loading) return <p className={styles.dim}>{RECOVERY_TITLE}: reading…</p>;
-  if (error) return <p className={styles.dim} data-testid="recovery-unknown">{RECOVERY_TITLE}: unknown ({error}).</p>;
+  if (loading) return <p className={styles.dim}>Reading…</p>;
+  if (error) return <p className={styles.dim} data-testid="recovery-unknown">Not known: {error}.</p>;
   const found = recoveryOf(data, positionId);
-  if (!found?.recovery) return <p className={styles.dim} data-testid="recovery-unknown">{RECOVERY_TITLE}: not read for this position.</p>;
+  if (!found?.recovery) return <p className={styles.dim} data-testid="recovery-unknown">Not read for this position.</p>;
   return <div className={styles.scope}>
     {found.grouped ? <p className={styles.dim}>For the strategy this position is grouped in.</p> : null}
-    <RecoveryBody recovery={found.recovery} name={found.underlying} />
+    <RecoveryBody recovery={found.recovery} name={found.underlying} head={false} />
   </div>;
 }

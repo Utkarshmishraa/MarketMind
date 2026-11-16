@@ -8,6 +8,8 @@ import {gttChip, planChips} from '../components/trades/OpenFacts.jsx';
 import {WONLOST_LABEL, extraKpis, oneCountTotals, shortKpiLabels} from '../components/trades/trades-extras.js';
 import {shortContract} from '../components/trades/trades-words.js';
 import {LEG_COLUMNS, StrategyBody, aheadLines, strategyCards} from '../components/trades/strategies/StrategyCard.jsx';
+import {PortfolioRiskBody, eventRows, faceLines} from '../components/trades/PortfolioRisk.jsx';
+import {tradesCards} from '../components/trades/TradesPage.jsx';
 import {totalsKpis} from '../lib/trade-totals.js';
 import {FamiliesTable, recordText, untestedLine} from '../components/backtesting/FamiliesTab.jsx';
 import {DrawerProvider} from '../components/ui/Drawer.tsx';
@@ -65,6 +67,33 @@ describe('TO3 / TO5: short tile labels and short contract names on Trades', () =
     expect(shortContract('NIFTY 1st w DEC 24000.5 CE (SIMULATED)')).toBe('NIFTY 1 Dec 24000.5 Call (SIMULATED)');
     expect(shortContract('NIFTY NOV FUT')).toBe('NIFTY NOV FUT');
     expect(shortContract('INFY')).toBe('INFY');
+  });
+});
+
+const RISK = {label: 'Portfolio risk: modelled. Information only', measures: {},
+  lines: [{rank: 'watch', text: 'Greeks incomplete: BANKNIFTY26NOV56000CE: price 142 is under the no-arbitrage floor 421.9444'},
+    {rank: 'watch', text: 'BANKNIFTY: US EIA crude stocks 18 Nov: a 1.5% gap = −₹20,234.12 down, +₹21,408.55 up on this BANKNIFTY book (measured)'},
+    {rank: 'info', text: 'Largest exposure: BANKNIFTY 100 % of the book\'s 1 % move'}],
+  greeks: {by_underlying: [{underlying: 'BANKNIFTY', delta_rupees_1pct: -100, theta_session: -10, vega: 5}]},
+  events: [{underlying: 'BANKNIFTY', state: 'ok', scheduled: [{key: 'eia', label: 'US EIA crude stocks (weekly)', date: '2026-11-18', gap_pct: 1.5,
+    scenario: {down: -20234.12, up: 21408.55}, line: 'US EIA crude stocks 18 Nov: a 1.5% gap = −₹20,234.12 down, +₹21,408.55 up on this BANKNIFTY book (measured)'}]}]};
+
+describe('TO6 / TO9 / TO10: Trades › Open cards', () => {
+  it('an open position is two cards: Position now, then Targets and stop', () => {
+    const cards = tradesCards({view: {parts: {}}, selected: {kind: 'open', row: {id: 'p1', name: 'NIFTY 17th w NOV 25200 CE'}}, now: 0, tab: 'today'});
+    expect(cards.slice(0, 2).map(c => [c.id, c.title])).toEqual([['trade', 'Position now'], ['targets', 'Targets and stop']]);
+    expect(renderToStaticMarkup(cards[0].body)).not.toContain('data-testid="price-ladder"');
+  });
+  it('Portfolio risk: the events are one table with rounded rupees; the engineering reason is folded', () => {
+    const {rows, replaced} = eventRows(RISK.events);
+    expect(rows).toEqual([expect.objectContaining({underlying: 'BANKNIFTY', event: 'US EIA crude stocks', date: 'Wed 18 Nov', down: '−₹20,234', up: '+₹21,409'})]);
+    const {face, reasons} = faceLines(RISK.lines, replaced);
+    expect(face.map(l => l.text)).toEqual(['Greeks incomplete for some legs (why: below)', 'Largest exposure: BANKNIFTY 100 % of the book\'s 1 % move']);
+    expect(reasons).toHaveLength(1);
+    const html = renderToStaticMarkup(<PortfolioRiskBody data={RISK} />);
+    expect(html).toContain('data-testid="portfolio-risk-events"');
+    const faceText = text(html.split('data-testid="portfolio-risk-why"')[0]);
+    expect(faceText).not.toMatch(/421\.9444|20,234\.12/);
   });
 });
 

@@ -66,7 +66,13 @@ export function moveLines(rec, name = 'the underlying') {
 export function recoveryWords(rec, name) {
   if (!rec || typeof rec !== 'object') return null;
   const who = name || 'the underlying';
-  if (rec.state !== 'ok') return {status: null, unavailable: `Unknown: ${rec.reason || 'not read'}`, lines: [], moves: []};
+  // UI spec TO9: off-market an unknown read is one line that says the market is closed, never a bare "Unknown"
+  // (the last close of the underlying is the trades service's to send: reported to the lead as a data defect)
+  if (rec.state !== 'ok') {
+    const why = rec.reason || 'not read';
+    return {status: null, unavailable: rec.market_open === false ? `Market closed: not known until the underlying has a price (${why})` : `Not known: ${why}`,
+      lines: [], moves: []};
+  }
   return {
     status: statusWords(rec), unavailable: null,
     lines: [{key: 'breakeven', text: breakevenLine(rec, who)}, ...oddsLines(rec, who), {key: 'decay', text: decayLine(rec, who),
