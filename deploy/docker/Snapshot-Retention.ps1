@@ -93,7 +93,7 @@ if ($MyInvocation.InvocationName -eq '.') { return }
 if (-not $SnapshotRoot) { $SnapshotRoot = Join-Path (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path 'local-data\snapshots' }
 $started = Get-Date
 $log = $null
-$deleted = @(); $refused = @(); $kept = @(); $keptNoCopy = @(); $freed = [int64]0
+$deleted = @(); $refused = @(); $kept = @(); $keptNoCopy = @(); $keptExternal = @(); $freed = [int64]0
 $newest = $null; $detail = ''; $failed = $false
 
 function Write-RetentionLog([System.Collections.IDictionary]$Entry) {
@@ -180,6 +180,10 @@ try {
     } finally {
         $lock.ReleaseMutex(); $lock.Dispose()
     }
+    # 16 Nov 2026: a snapshot that is only on the external drive (finished, with its receipt) is kept there, not missing
+    $onD = @((New-Object System.IO.DirectoryInfo $rootPath).GetDirectories() | ForEach-Object Name)
+    $keptExternal = @(Get-MmExternalKeptSnapshots -External $External | Where-Object { $onD -notcontains $_ })
+    if ($keptExternal.Count) { $detail = "$detail; kept on the external drive only: $($keptExternal[-1])$(if ($keptExternal.Count -gt 1) { " and $($keptExternal.Count - 1) older" })" }
 } catch {
     $failed = $true
     $detail = $_.Exception.Message
@@ -188,7 +192,7 @@ try {
 $summary = [ordered]@{
     at = $started.ToUniversalTime().ToString('o'); event = 'summary'; seconds = [int]((Get-Date) - $started).TotalSeconds
     ok = (-not $failed) -and ($refused.Count -eq 0); dry_run = [bool]$DryRun; keep = $Keep; newest = $newest
-    kept = @($kept); deleted = @($deleted); refused = @($refused); kept_no_external_copy = @($keptNoCopy)
+    kept = @($kept); deleted = @($deleted); refused = @($refused); kept_no_external_copy = @($keptNoCopy); kept_external = @($keptExternal)
     freed_bytes = $freed; detail = $detail
 }
 Write-RetentionLog $summary
