@@ -13,20 +13,20 @@
 | collector | `2dd41245` | 16 Nov 04:04 IST | deploy collector 2dd41245, check passed |
 | ideas | `c9892f2b` | 16 Nov 07:47 IST | deploy/gate of c9892f2b, check passed |
 | jobs | `c9892f2b` | 16 Nov 07:47 IST | deploy/gate of c9892f2b, check passed |
-| market-data | `c9892f2b` | 16 Nov 07:47 IST | deploy/gate of c9892f2b, check passed |
+| market-data | `4be433d1` | 16 Nov 08:38 IST | emergency of 4be433d1, check passed |
 | trades | `c9892f2b` | 16 Nov 07:47 IST | deploy/gate of c9892f2b, check passed |
 | web | `c9892f2b` | 16 Nov 07:47 IST | deploy/gate of c9892f2b, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 16 Nov 08:38 IST · `4be433d1` · emergency fix: market-data, check passed · market-data at 4be433d1; no ticket names this commit
 - 16 Nov 07:47 IST · `c9892f2b` · deployed, check passed · T-2972, T-2980, T-2987, T-3001, T-3086, T-3208, T-3244
 - 16 Nov 06:36 IST · `6c0d78b1` · deployed, check passed · T-3364, T-3463
 - 16 Nov 04:28 IST · `b8a991ed` · deployed, check passed · every service at b8a991ed; no ticket names this commit
 - 16 Nov 04:04 IST · `2dd41245` · collector deployed, check passed · collector at 2dd41245; no ticket names this commit
-- 16 Nov 04:03 IST · `2dd41245` · deployed, check passed · T-3659, T-3661, T-3662
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (119):
+**Open P0/P1 tickets** (120):
 
 - T-3094 P0 (in progress): Deep review of the idea-to-notification system: every limit with source and evidence, past patches, root caus…
 - T-3188 P0 (in review): Data lost in session is always backfilled: from Kite history, or the whole day refetched once connected
@@ -53,7 +53,7 @@
 - T-3249 P1 (in review): Oscillators and crossovers backtested per market type (bull, sideways, bear) on the same timeframes
 - T-3259 P1 (in review): Special sessions: the Desk says 'no setups today yet' for index options when the staged lane deliberately doe…
 - T-3289 P1 (todo): System 10 Nov owner marks: collector shown Unavailable/Restart while resting; old tick gaps (19 Oct-2 Nov) as…
-- … and 94 more (Development page)
+- … and 95 more (Development page)
 
 **Waits on the owner** (6; the Development page's Needs you rule):
 
