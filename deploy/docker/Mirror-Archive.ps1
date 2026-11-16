@@ -160,7 +160,7 @@ foreach ($ext in @(Get-ArchiveDays $Target | Where-Object { $_.Name -like 'date=
 $prunedRaw = @()
 try {
     . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')   # Get-MmOpsNumber
-    $keepExt = if ($RawKeepSessions -ge 0) { $RawKeepSessions } else { [int](Get-MmOpsNumber -Key 'ARCHIVE_RAW_KEEP_EXTERNAL_SESSIONS' -Default 20) }
+    $keepExt = if ($RawKeepSessions -ge 0) { $RawKeepSessions } else { [int](Get-MmOpsNumber -Key 'ARCHIVE_RAW_KEEP_EXTERNAL_SESSIONS' -Default 0) }
     $rawOnE = @(Get-ChildItem -LiteralPath $Target -Directory -Filter 'date=*' -ErrorAction SilentlyContinue |
         Where-Object { @(Get-ChildItem -LiteralPath (Join-Path $_.FullName 'raw_ticks') -Filter '*.parquet' -File -ErrorAction SilentlyContinue).Count } |
         Sort-Object Name)
