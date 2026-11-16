@@ -67,6 +67,32 @@ def test_two_failed_lane_closes_in_a_row_raise_the_monitoring_alert_and_a_finish
     assert monitor.monitoring_causes(store, {}, None) == []
 
 
+def test_a_lane_run_hung_past_the_stall_limit_raises_the_monitoring_alert_and_clears_once_it_ends(store, monkeypatch):
+    """A run that never ends skips every later close (start returns None) with no word; now a close that finds the run
+    going for live.STALL_S or longer marks the lane stalled, and the next run that starts clears it."""
+    lane = _lane(store)
+    gate_box: list = []
+
+    async def hung(at, deps):
+        await gate_box[0].wait()
+        return []
+    monkeypatch.setattr(runner, "run_bar_close", hung)
+
+    async def scenario():
+        gate_box.append(asyncio.Event())
+        first = lane.start(OPENED + timedelta(minutes=5))
+        await asyncio.sleep(0)
+        assert lane.start(OPENED + timedelta(minutes=6)) is None
+        assert monitor.LANE_STALLED_CAUSE not in monitor.monitoring_causes(store, {}, None)   # 1 min: not stalled
+        assert lane.start(OPENED + timedelta(minutes=5, seconds=live.STALL_S)) is None
+        assert monitor.monitoring_causes(store, {}, None) == [monitor.LANE_STALLED_CAUSE]
+        gate_box[0].set()
+        await first
+        await lane.start(OPENED + timedelta(minutes=9))
+        assert monitor.monitoring_causes(store, {}, None) == []
+    asyncio.run(scenario())
+
+
 def test_a_single_failed_close_between_good_ones_never_alerts(store, monkeypatch):
     lane = _lane(store)
     for minute, fails in ((5, True), (6, False), (7, True)):

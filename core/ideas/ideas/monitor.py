@@ -1646,6 +1646,7 @@ READY_SEND_CAUSE = "READY_ALERT_NOT_SENT"
 # store.option_lane_failed_closes; 0 after a close that finished): the monitoring alert, cleared by a finished close
 LANE_FAILED_CLOSES = 2
 LANE_FAILED_CAUSE = "OPTION_LANE_FAILED"
+LANE_STALLED_CAUSE = "OPTION_LANE_STALLED"   # store.option_lane_stalled: a lane run past live.STALL_S
 
 
 def _send_streak(store, failed: bool) -> None:
@@ -1853,7 +1854,7 @@ def monitoring_causes(store, state: dict, tracker_reason: str | None) -> list[st
     approved idea is waiting or bought; APPROVED_DATA_STALE: every bought approved idea's price is stale (a single stale
     position is QUOTE_STALE, its own Desk check); READY_ALERT_NOT_SENT (review A F-19): a confirmed alert was not sent
     on SEND_FAILED_PASSES worker passes in a row; OPTION_LANE_FAILED (review A F-12): the options alert lane failed on
-    LANE_FAILED_CLOSES closes in a row."""
+    LANE_FAILED_CLOSES closes in a row; OPTION_LANE_STALLED: one lane run still going past option_lane.live.STALL_S."""
     causes = []
     # T-3111: rules that could not be read inside the last save (IdeaStore.last_save.rules_unreadable): it saved with those
     # rules off. Named here, so it is an alert until a save reads them again, never only a line nobody reads.
@@ -1867,6 +1868,8 @@ def monitoring_causes(store, state: dict, tracker_reason: str | None) -> list[st
         causes.append(READY_SEND_CAUSE)
     if int(getattr(store, "option_lane_failed_closes", 0) or 0) >= LANE_FAILED_CLOSES:   # review A F-12
         causes.append(LANE_FAILED_CAUSE)
+    if getattr(store, "option_lane_stalled", False) is True:   # review A F-12
+        causes.append(LANE_STALLED_CAUSE)
     return causes
 
 

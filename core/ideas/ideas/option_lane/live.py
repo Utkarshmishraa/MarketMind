@@ -36,6 +36,9 @@ BARS_S = 4.0
 CONFIRM_MARGIN_S = 1.0
 CONFIRM_BUSY_S = 2.0
 CONFIRM_TRIES = 3
+# review A F-12: a lane run still going this long after the close it started for is stalled (every later close is
+# skipped): store.option_lane_stalled, a monitoring alert (monitor.monitoring_causes). Plumbing, no trading value
+STALL_S = 180.0
 
 
 class BarsLate(Exception):
@@ -90,6 +93,7 @@ class LiveLane:
         self.tape_task: asyncio.Future | None = None
         self.strategy_ideas = LiveStrategyIdeas(service)   # T-3612: the Desk's multi-leg Strategy ideas
         self.confirms: set = set()         # T-3701: the confirm wakes still waiting (held until done)
+        self.task_at: datetime | None = None   # review A F-12: the close the running task started for
 
     def follow(self, contracts: list[dict]) -> None:
         """T-3291 (owner 10 Nov 2026: "never miss storing those details"): remember every contract the lane picked or
@@ -122,8 +126,11 @@ class LiveLane:
         """Run the lane for the close before ``at``; a run still going is left to finish (the next close carries on).
         A failure is logged and shown in the service state; it never stops the worker."""
         self.keep_taped()
+        store = self.service.store
         if self.task is not None and not self.task.done():
+            store.option_lane_stalled = (at - self.task_at).total_seconds() >= STALL_S
             return None
+        store.option_lane_stalled, self.task_at = False, at
 
         async def run() -> None:
             try:
@@ -132,13 +139,12 @@ class LiveLane:
                 results = await runner.run_bar_close(at, deps)
                 self.service.state["option_lane"] = {**runner.summary(at, results),
                                                      **await self._alert_counts(deps, at)}
-                self.service.store.option_lane_failed_closes = 0
+                store.option_lane_failed_closes = 0
                 self.confirm_soon(results)
             except Exception as exc:   # noqa: BLE001 - this close does nothing, the next close carries on
                 self.service.state["option_lane"] = {"at": at.isoformat(),
                                                      "state": f"failed: {type(exc).__name__}: {exc}"[:300]}
                 # review A F-12: closes failed in a row; monitor.monitoring_causes turns it into the monitoring alert
-                store = self.service.store
                 store.option_lane_failed_closes = int(getattr(store, "option_lane_failed_closes", 0) or 0) + 1
                 _log.warning("option_lane_close_failed error=%s closes_in_a_row=%d", type(exc).__name__,
                              store.option_lane_failed_closes, exc_info=True)
