@@ -42,8 +42,8 @@ from datetime import date, datetime, timedelta
 
 import shared.session
 from ideas.ideas.lifecycle import stable_id
-from ideas.ideas.option_lane.fire import RETRIED_AFTER, Trigger, Window
-from ideas.ideas.option_lane.watch import INDEX_EXPANSION
+from ideas.ideas.option_lane.fire import RETRIED_AFTER, TAKEN, Trigger, Window
+from ideas.ideas.option_lane.watch import INDEX_EXPANSION, MODES, source_mode
 
 CANDLE = timedelta(minutes=5)          # the trigger candle (config candle_minutes must say 5: the lane's index candle)
 FAMILY = {"CE": "INDEX_BREAKOUT", "PE": "INDEX_BREAKDOWN"}
@@ -100,6 +100,9 @@ def settings(params: dict) -> dict | None:
     if block.get("maturity") not in MATURITIES:
         raise ExpansionConfigError(f"option_lane index_expansion maturity: one of {', '.join(MATURITIES)}")
     out["maturity"] = block["maturity"]
+    if (mode := source_mode(block, INDEX_EXPANSION)) is None:
+        raise ExpansionConfigError(f"option_lane index_expansion mode: one of {', '.join(MODES)}")
+    out["mode"] = mode
     rule = block.get("contract")
     steps = (rule or {}).get("steps", 0) if isinstance(rule, dict) else None
     if not isinstance(rule, dict) or rule.get("expiry") != "nearest" or rule.get("strike") not in _STRIKES \
@@ -299,8 +302,9 @@ def _trigger(h: Hit, session: date, cfg: dict) -> Trigger:
 
 
 def alerted(found: list[Hit], side: str, decided: dict, session: date) -> int:
-    """This index and side's alerts of the session (ALERTED in record.decided_ids: sent or still confirming)."""
-    return sum(1 for h in found if h.side == side and decided.get(trigger_id(session, h.root, side, h.close_at)) == "ALERTED")
+    """This index and side's alerts of the session (ALERTED in record.decided_ids: sent or still confirming; in paper
+    mode its paper decisions, fire.TAKEN)."""
+    return sum(1 for h in found if h.side == side and decided.get(trigger_id(session, h.root, side, h.close_at)) in TAKEN)
 
 
 def triggers(found: list[Hit], candles: list, decided: dict, session: date, at: datetime, win: Window,
