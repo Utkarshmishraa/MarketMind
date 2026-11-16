@@ -26,7 +26,7 @@
 - 16 Nov 09:16 IST · `cd89f067` · hotfix: web, check passed · web at cd89f067; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (123):
+**Open P0/P1 tickets** (125):
 
 - T-3094 P0 (in progress): Deep review of the idea-to-notification system: every limit with source and evidence, past patches, root caus…
 - T-3188 P0 (in review): Data lost in session is always backfilled: from Kite history, or the whole day refetched once connected
@@ -53,7 +53,7 @@
 - T-3249 P1 (in review): Oscillators and crossovers backtested per market type (bull, sideways, bear) on the same timeframes
 - T-3259 P1 (in review): Special sessions: the Desk says 'no setups today yet' for index options when the staged lane deliberately doe…
 - T-3289 P1 (todo): System 10 Nov owner marks: collector shown Unavailable/Restart while resting; old tick gaps (19 Oct-2 Nov) as…
-- … and 98 more (Development page)
+- … and 100 more (Development page)
 
 **Waits on the owner** (5; the Development page's Needs you rule):
 
@@ -63,7 +63,7 @@
 - T-3524 (in review): deeper F&O membership history so research grades can use the dated list (follow-up T-3500)
 - T-3658 (in review): OWNER DECISION: index puts in a downtrend and the 3-open cap
 
-**In-session checks pending** (21; open tickets whose notes say Monday or in session):
+**In-session checks pending** (22; open tickets whose notes say Monday or in session):
 
 - T-2273 (in review): [perf] api market-data /api/market/historical/{instrument_token}/{interval} over budget
 - T-2891 (in review): Past-session Day Review read takes 4.9 s in session (GET /api/ideas/day-review?session=2026-11-04, budget 500…
@@ -85,6 +85,7 @@
 - T-3677 (in review): S2 Broker writes 0 rows to the central log store
 - T-3678 (in review): S3 Manual job run prints every jobs log line twice
 - T-3679 (in review): S2 Readiness: BSE contracts are not judged
+- T-3695 (todo): an in-session quote older than 120 s is labelled KITE_CLOSED; NIFTYNXT50 option quotes stale all day
 - T-568 (in review): Reduce equity-scan latency with a measured fast lane
 <!-- status:end -->
 
