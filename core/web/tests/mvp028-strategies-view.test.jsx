@@ -42,7 +42,7 @@ describe('MVP 028 System › Strategies', () => {
     expect(out).toMatch(/BANKNIFTY 26 Nov options[\s\S]*?300 not watched/);
     expect(out).toContain('Sideways → Uptrend');
     // UI refinement ST2 / ST7: the registry's label and run ids in words
-    expect(out).toContain('Compared after tuning (not an independent test)');
+    expect(out).toContain('Checked after tuning, not independently');
     expect(out).toContain('Lane regime router');
     expect(out).toContain('746 trades');
     expect(out).toMatch(/data-glance="B1"[\s\S]*?On · 0 alerts/);
@@ -71,7 +71,7 @@ describe('MVP 028 System › Strategies', () => {
     expect(out).toContain('The collector could not be read: it did not answer (ConnectError)');
     expect(out).toMatch(/data-card="strategy-collector"[\s\S]*?The collector could not be read/);
     expect(out).toContain('Scenarios');
-    expect(out).toContain('Compared after tuning (not an independent test)');   // the label stays, in words
+    expect(out).toContain('Checked after tuning, not independently');   // the label stays, in words
   });
 
   it('the whole read failing is said, never an empty page that looks quiet', async () => {

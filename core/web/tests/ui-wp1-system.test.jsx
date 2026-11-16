@@ -40,6 +40,27 @@ describe('S1: the After-close card face is a count line and its failures', () =>
   });
 });
 
+describe('K2 / K3 / K5: one source for the saved key; setup folds once logged in', () => {
+  it('a saved key without its hint says Saved, never None saved; no unknown user row', async () => {
+    const {kiteRows} = await import('../components/settings/KiteSection.jsx');
+    const state = {short: 'Logged in', tone: 'ok', line: ''};
+    const rows = kiteRows(state, {hasApiKey: true, apiKeyHint: null});
+    expect(rows.find(r => r.key === 'key').value).toBe('Saved');
+    expect(rows.some(r => r.key === 'user')).toBe(false);
+    expect(kiteRows(state, {hasApiKey: false}).find(r => r.key === 'key').value).toBe('None saved');
+  });
+
+  it('the three steps are a fold-out, closed while logged in', async () => {
+    const {KiteConnection} = await import('../components/settings/KiteSection.jsx');
+    const state = {short: 'Logged in', tag: 'Connected', tone: 'ok', line: '', step2: true, validUntil: '06:00', login: 'Log in again'};
+    const on = renderToStaticMarkup(<DrawerProvider><KiteConnection state={state} status={{connected: true, hasApiKey: true}} /></DrawerProvider>);
+    expect(on).toMatch(/<details[^>]*data-testid="kite-setup"[^>]*data-connected="true"/);
+    expect(on).not.toMatch(/<details[^>]*open=""[^>]*data-testid="kite-setup"/);
+    const off = renderToStaticMarkup(<DrawerProvider><KiteConnection state={state} status={{connected: false, hasApiKey: false}} /></DrawerProvider>);
+    expect(off).toMatch(/<details[^>]*open=""[^>]*data-testid="kite-setup"/);
+  });
+});
+
 describe('S2: Needs a look lists only what needs action', () => {
   it('a succeeded job is never a look, whatever an earlier alert said', () => {
     const rows = jobRows({health: {}, overview: {jobs: [job('backtest_run', 'SUCCESS'), job('bar_parity', 'FAILED')]}, next: null});

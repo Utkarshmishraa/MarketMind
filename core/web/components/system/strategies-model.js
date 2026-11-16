@@ -11,7 +11,7 @@ import {runTitle, scenarioName} from '@/lib/plain-words';
 const MATURITY = {experimental: 'Experimental', approved: 'Approved', 'shadow validated': 'Checked on past data',
   'shadow-validated': 'Checked on past data', shadow_validated: 'Checked on past data', retired: 'Retired', research: 'Research'};
 export const maturityWords = m => MATURITY[String(m || '').toLowerCase()] || (m ? String(m).charAt(0).toUpperCase() + String(m).slice(1).replace(/_/g, ' ') : 'Not set');
-export const POST_TUNING_PLAIN = 'Compared after tuning (not an independent test)';
+export const POST_TUNING_PLAIN = 'Checked after tuning, not independently';
 const strategyName = s => (/^[A-Z]\d?[AB]?$/.test(String(s.scenario || '')) ? scenarioName(s.scenario) : runTitle(s.id));
 const tuningWords = t => (/post-initial-tuning|not independent validation/i.test(String(t || '')) ? POST_TUNING_PLAIN : isoDaysInWords(t));
 
