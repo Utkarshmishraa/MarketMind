@@ -1,10 +1,16 @@
 // T-1405 slice c: the smallest DOM React's client renderer needs, so a Vitest test can re-render a tree and count renders
 // (React Profiler, memo bail-outs) without a DOM library (none is installed: no jsdom / testing-library). Nodes keep
 // children, attributes and text; events, layout and CSS are inert. Test support only; never shipped.
+// A style keeps CSS custom properties too: React writes a '--name' style through style.setProperty, as a browser does.
+const miniStyle = () => Object.defineProperties({}, {
+  setProperty: {value(name, value) { this[name] = value; }},
+  removeProperty: {value(name) { delete this[name]; }},
+  getPropertyValue: {value(name) { return this[name] ?? ''; }},
+});
 class Node {
   constructor(type, name, doc) {
     this.nodeType = type; this.nodeName = name; this.tagName = name; this.ownerDocument = doc;
-    this.childNodes = []; this.parentNode = null; this.attributes = {}; this.style = {}; this.namespaceURI = 'http://www.w3.org/1999/xhtml';
+    this.childNodes = []; this.parentNode = null; this.attributes = {}; this.style = miniStyle(); this.namespaceURI = 'http://www.w3.org/1999/xhtml';
   }
   get firstChild() { return this.childNodes[0] || null; }
   get children() { return this.childNodes.filter((n) => n.nodeType === 1); }
