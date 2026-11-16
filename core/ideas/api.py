@@ -612,10 +612,9 @@ def create_app(
             raise HTTPException(422,str(exc)) from exc
 
     @app.get("/", include_in_schema=False)
-    @app.get("/dashboard", include_in_schema=False)
-    async def dashboard(request: Request):
-        # T-1401 / T-1645 (owner 24 Oct: the old framed Desk is deleted): the Desk is the web app's React Desk; any visit
-        # to this service's old Desk page is sent there.
+    async def root_page(request: Request):
+        # T-1401 / T-1645 (owner 24 Oct: the old framed Desk is deleted): the Desk is the web app's Ideas page; a visit
+        # to this service's root is sent there. T-2838: the retired Dashboard name's /dashboard route is deleted.
         return RedirectResponse(web_desk_url(request), status_code=302)
 
     health_probe_cache: dict[str, Any] = {}   # T-374 (M-008): outbound probe results shared for a few seconds
