@@ -125,7 +125,7 @@ describe('T-2507 Health KPIs: Ready to trade, Kite, Services, Tonight\'s jobs, B
     expect(k.ai).toBeUndefined();
   });
 
-  it('an older board without readiness: Ready to trade is "Not checked", never Ready', () => {
+  it('no staged readiness: Ready to trade is "Not checked", never Ready', () => {
     const r = calm();
     delete r.board.header.readiness;
     const k = Object.fromEntries(healthKpis(healthSummary(r)).map(x => [x.id, x]));
