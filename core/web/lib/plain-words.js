@@ -9,7 +9,7 @@
 // and the rendered-text guard (tests/ui-wp1-screen-guard.test.jsx) holds every page model to SCREEN_GUARD, the one
 // list of what never reaches a screen. Other builders send new names to the foundations owner (WP-1); they never keep
 // a map of their own. Display only: the key stays the title tooltip where a page wants it.
-import {CODES as CORE_CODES, SCREEN_FORBIDDEN_SOURCE} from './ui-core/plain-words.js';
+import {CODES as CORE_CODES, SCREEN_FORBIDDEN_SOURCE, plainText} from './ui-core/plain-words.js';
 import {dayWords} from './ist-format.js';
 
 export {CODES, internalTokens, plain, plainCode, plainLabel, plainText, statusWord} from './ui-core/plain-words.js';
@@ -155,6 +155,25 @@ export function displayName(kind, key, fallback = '') {
   const fn = KINDS[kind];
   if (!fn) return clean(fallback) || clean(key);
   return kind === 'scenario' ? fn(key, fallback) : fn(key) || clean(fallback);
+}
+
+// UI refinement K1 (review of 16 Nov 2026: ticket numbers T-3584 and source paths core/broker/src/services/...py in the
+// Kite API list): a served sentence with its ticket ids dropped and every repository path or source file said as the
+// part of MarketMind it belongs to. The raw text stays the caller's tooltip.
+const PATH_OWNER = [[/^core\/broker\b/, 'the broker service'], [/^core\/market_data\b/, 'the market data service'],
+  [/^core\/ideas\b/, 'the ideas service'], [/^core\/orchestrator\b/, 'the ideas service'], [/^core\/trades\b/, 'the trades service'],
+  [/^core\/collector\b/, 'the collector'], [/^core\/web\b/, 'the web app'], [/^core\/jobs\b|^core\/backtest\b/, 'the night jobs'],
+  [/^ai\//, 'the AI service'], [/^core\/config\b/, 'the settings'], [/^(?:scripts|deploy)\//, 'the machine scripts']];
+const pathOwner = path => (PATH_OWNER.find(([rx]) => rx.test(path)) || [null, 'MarketMind'])[1];
+export function withoutCodes(text) {
+  if (typeof text !== 'string') return text;
+  let s = text
+    .replace(/\s*\((?:[TD]-\d{3,}(?:\.[A-Z0-9]+)?(?:,\s*)?)+\)/g, '')
+    .replace(/\b[TD]-\d{3,}(?:\.[A-Z0-9]+)?:?\s*/g, '')
+    .replace(/\b(?:core|ai|scripts|deploy)\/[\w/.-]+/g, m => pathOwner(m))
+    .replace(/\b[\w-]+\.(?:py|ts|tsx|jsx|js)\b/g, 'MarketMind code');
+  s = s.replace(/\b(the [a-z ]+? service|the collector|MarketMind code)(?:,\s*\1)+/g, '$1');
+  return plainText(s).replace(/\s{2,}/g, ' ').replace(/\s+([,.;:])/g, '$1').trim();
 }
 
 // What never reaches a screen (UI refinement X9 / X10): the one pattern list every rendered-text guard uses. The base is
