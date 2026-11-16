@@ -17,7 +17,7 @@ SUFFIXES = {".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".json", ".sh",
 RETIRED = re.compile(r"holdings/manual|zerodha/holdings/import|manual_holdings_store|manual_holdings_controller"
                      r"|importHoldingsManual|getManualHoldings|replaceManualHoldings")
 # this ticket's own tests name the retired paths to prove they are gone
-ALLOWED = {"core/broker/tests/test_t2590_manual_holdings_retired.py"}
+ALLOWED = {"core/broker/tests/test_retired_reads_and_tables.py"}
 
 
 def code_files():

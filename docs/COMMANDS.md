@@ -254,7 +254,7 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && nice -n 10 python -m back
 # News feed's source health). Tests (WSL): ai: pytest tests/test_t3611_news_page_marks.py; core: pytest
 # broker/tests/test_t3611_news_marks_relay.py backtest/tests/test_t3611_event_studies_view.py ideas/tests/test_t3611_event_studies_route.py
 # ideas/tests/test_t3611_events_upcoming.py; web Vitest file tests/t3611-news-intel.test.tsx
-# T-3610 / step 9 (broker VADER sentiment and the unread ticker reads deleted): core/broker pytest tests/test_t3610_retired_vader_and_ticker_reads.py
+# T-3610 / step 9 (broker VADER sentiment and the unread ticker reads deleted): core/broker pytest tests/test_retired_reads_and_tables.py
 # T-3367: a library rule's cached development figure reruns only when its own cost, development bars or detector code changes; the night's
 # latest.json says why per rule (development_rerun_because). Tests (WSL, from core): pytest backtest/tests/test_t3367_research_cache_key.py
 # T-3446: the same night also runs the whole-search check (Hansen SPA / White Reality Check over every try's daily series, one synchronized
@@ -550,9 +550,9 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mn
   Linux copy's repository root run `CI=1 PW_WORKERS=2 TMPDIR=/var/tmp nice -n 10 bash scripts/collaboration-targeted-playwright.sh "$PWD/core/web" tests/e2e/t1434-paper-sample-wording.spec.ts tests/e2e/t1394-backtest.spec.ts`.
   Ideas' shared logic is inside the web app (`core/web/lib/desk-logic`, T-1745); `core/web` and `core/config` are enough.
   The runner builds with dead backend ports and uses the browser test safety net; no live-service checks.
-- **Ideas' browser check (T-3266):** the client Playwright spec `core/web/tests/e2e/t3266-desk-view.spec.ts`, run
-  with the targeted Playwright runner (T-1434 bullet above) on its SIMULATED Ideas view (`tests/e2e/support/react-desk.ts`
-  `deskView`; the shell's other reads go to the SIMULATED fixture `tests/e2e/desk-fixture.cjs`).
+- **Ideas' page check (T-3266):** the ranked rows and a row opening its case are Vitest
+  (`core/web/tests/t3266-desk-view.test.jsx`, SIMULATED Ideas view); the browser-only scroll of a row below the fold
+  is `tests/e2e/t2086-page-scroll.spec.ts` (Playwright off until 2 Dec, `deploy/ops.conf` PLAYWRIGHT_OFF_UNTIL).
 - **Cleanup check (part of done, owner 18 Oct):** `bash scripts/cleanup-check.sh` (Git Bash or WSL) fails on untracked files,
   leftover `scripts/.tmp_*`, stale worktree records and merged local branches; `scripts/precheck.sh ops|all` runs it.
 - The gate's verdict line is `RELEASE GATE PASSED for <sha>` or `RELEASE GATE FAILED ... — do not push`; `mm deploy` reads it (T-1488).

@@ -10,6 +10,7 @@ vi.mock('next/navigation', () => ({useSearchParams: () => new URLSearchParams(''
 
 const {aiHiddenFrom, withoutAiSummaries, AI_HIDDEN_SWITCH} = await import('../lib/ai-visibility.js');
 const switches = value => ({switches: {[AI_HIDDEN_SWITCH]: {value, default: false, source: 'core/config/ideas.yaml'}}});
+const FIXED_NOW = Date.parse('2026-11-16T10:00:00+05:30');   // a fixed clock, never the wall clock
 
 describe('T-1082 hide AI for a demo', () => {
   it('reads only the owner\'s value: on hides, off, unread or a failed read shows AI as usual', () => {
@@ -31,14 +32,14 @@ describe('T-1082 hide AI for a demo', () => {
   it('the Dashboard research drawer drops a model\'s answer and the AI library link; fixed rule text stays', async () => {
     const {DrawerBody} = await import('../components/dashboard/ResearchDrawer.jsx');
     const model = {answer: 'A model wrote this.', answer_source: 'model', model: 'qwen3:8b', local: true, results: []};
-    const shown = renderToStaticMarkup(<DrawerBody symbol="INFY" item={null} now={Date.now()} research={model} error="" />);
+    const shown = renderToStaticMarkup(<DrawerBody symbol="INFY" item={null} now={FIXED_NOW} research={model} error="" />);
     expect(shown).toContain('A model wrote this.');
     expect(shown).toContain('AI library');
-    const hidden = renderToStaticMarkup(<DrawerBody symbol="INFY" item={null} now={Date.now()} research={model} error="" aiHidden />);
+    const hidden = renderToStaticMarkup(<DrawerBody symbol="INFY" item={null} now={FIXED_NOW} research={model} error="" aiHidden />);
     expect(hidden).not.toContain('A model wrote this.');
     expect(hidden).not.toMatch(/data-ai-label|AI library/);
     const rule = {answer: 'Fixed words.', answer_source: 'rule_text', results: []};
-    expect(renderToStaticMarkup(<DrawerBody symbol="INFY" item={null} now={Date.now()} research={rule} error="" aiHidden />)).toContain('Fixed words.');
+    expect(renderToStaticMarkup(<DrawerBody symbol="INFY" item={null} now={FIXED_NOW} research={rule} error="" aiHidden />)).toContain('Fixed words.');
   });
 
   it('News keeps every story but none carries its AI summary', () => {
