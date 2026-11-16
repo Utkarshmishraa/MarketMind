@@ -98,7 +98,7 @@ def rebuild_day(day: str, heads: list[dict], rows_by_id: dict, prev_last_ltp: di
     for root, got in picks.items():
         last = got["last"]
         for point, h in got["points"].items():
-            chain = chain_of(rows_by_id.get(h["id"], []), prev_last_ltp.get((root, h["expiry"]), {}))
+            chain = chain_of(rows_by_id.get(h["snapshot_id"], []), prev_last_ltp.get((root, h["expiry"]), {}))
             atm = h.get("atm") if P.real(h.get("atm")) else h["spot"]
             band = mc.pcr_band(h.get("pcr"))
             pos = P.positioning(chain, atm, cfg, pcr_bias=(band or {}).get("bias"),
@@ -145,7 +145,7 @@ def run(max_days: int, cfg: dict | None = None, archive_root: Path | None = None
             pts = [label for label, _ in mood_config.read_points(cfg, date.fromisoformat(day), sched)]
             heads, _ = _load_day(day, root)
             picks = pick_snapshots(heads, pts, int(cfg["record"].get("max_snapshot_age_minutes", 5)))
-            want = {h["id"] for g in picks.values() for h in g["points"].values()}
+            want = {h["snapshot_id"] for g in picks.values() for h in g["points"].values()}
             _, rows = _load_day(day, root, want)
             prev = previous_last_ltp(days, day, root)
             built = rebuild_day(day, heads, rows, prev, cfg, pts)
@@ -195,7 +195,7 @@ def previous_last_ltp(days: list[str], day: str, root: Path) -> dict:
         key = (h["symbol"], h["expiry"])
         if key not in last or str(h["captured_at"]) > str(last[key]["captured_at"]):
             last[key] = h
-    ids = {h["id"]: key for key, h in last.items()}
+    ids = {h["snapshot_id"]: key for key, h in last.items()}
     out: dict = {}
     for r in sa.read_jsonl_gz(sa.verified_file(prev, "chain_rows", root)):
         key = ids.get(r.get("snapshot_id"))
