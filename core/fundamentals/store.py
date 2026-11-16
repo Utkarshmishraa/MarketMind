@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS financial_fact (
     evidence TEXT NOT NULL DEFAULT '', method TEXT NOT NULL, state TEXT NOT NULL, available_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS financial_fact_key ON financial_fact(company_id, line_item, period_end, period_type, basis);
 CREATE TABLE IF NOT EXISTS corporate_order_event (
-    event_id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL REFERENCES company(company_id), announced_at TEXT NOT NULL,
+    event_id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL REFERENCES company(company_id), announced_at TEXT,
     kind TEXT NOT NULL, status TEXT NOT NULL, firm INTEGER NOT NULL, value REAL, unit TEXT NOT NULL, currency TEXT NOT NULL,
     value_cr REAL, customer TEXT, customer_type TEXT, segment TEXT, duration_months REAL, doc_id INTEGER,
     source_url TEXT, evidence TEXT NOT NULL DEFAULT '', method TEXT NOT NULL, available_at TEXT NOT NULL,
@@ -81,7 +81,8 @@ def _event_key(company_id: int, event: OrderEvent, value_cr: float | None) -> st
     filing read from two sources) is a duplicate. NULL-safe, unlike a UNIQUE over nullable columns."""
     from hashlib import sha256
     value = "null" if value_cr is None else f"{value_cr:.4f}"
-    parts = (str(company_id), event.announced_at.astimezone(UTC).date().isoformat(), event.kind.value, value,
+    day = event.announced_at.astimezone(UTC).date().isoformat() if event.announced_at else f"unknown|{event.source_url}"
+    parts = (str(company_id), day, event.kind.value, value,
              f"{(event.customer or '').strip().lower()}|{event.source_url or ''}" if value_cr is None else "")
     return sha256("|".join(parts).encode()).hexdigest()
 
@@ -190,7 +191,7 @@ class Store:
                 "INSERT OR IGNORE INTO corporate_order_event (company_id, announced_at, kind, status, firm, value, unit, "
                 "currency, value_cr, customer, customer_type, segment, duration_months, doc_id, source_url, evidence, "
                 "method, available_at, dedup_key) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (company_id, utc_iso(event.announced_at), event.kind.value, event.status.value, int(event.firm),
+                (company_id, utc_iso(event.announced_at) if event.announced_at else None, event.kind.value, event.status.value, int(event.firm),
                  event.value, event.unit, event.currency, value_cr, event.customer, event.customer_type, event.segment,
                  event.duration_months, event.doc_id, event.source_url, event.evidence, event.method.value,
                  utc_iso(event.available_at), _event_key(company_id, event, value_cr)))

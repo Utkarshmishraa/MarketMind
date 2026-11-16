@@ -184,7 +184,7 @@ class OrderKind(str, Enum):
 
 class OrderEvent(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    announced_at: datetime
+    announced_at: datetime | None    # the publisher's time; None when the source states none (never the fetch time)
     kind: OrderKind = OrderKind.WIN
     status: OrderStatus
     value: float | None = None

@@ -144,12 +144,12 @@ class PoliteFetcher:
             self._robots[host] = parser
         return self._robots[host].can_fetch(USER_AGENT, url)
 
-    def get(self, source_id: str, url: str) -> Fetched:
+    def get(self, source_id: str, url: str, *, conditional: bool = True) -> Fetched:
         cfg = self._admit(source_id)
         if not self._allowed(source_id, cfg, url):
             raise FetchRefused("ROBOTS_DISALLOW", url)
         self._admit(source_id)                     # the robots read counted too
-        cached = self.store.cache_entry(url)
+        cached = self.store.cache_entry(url) if conditional else None
         headers = {}
         if cached and cached["status"] == 200:
             if cached["etag"]:
@@ -376,7 +376,8 @@ def intake(fetcher: PoliteFetcher, store: Store, company_id: int | None, item: L
     except Exception as exc:   # a broken PDF is recorded with its reason, never retried in a loop
         text, pages = "", None
         item.notes.append(f"text not readable: {type(exc).__name__}")
-    doc = FilingDocument(url=item.url, source_id=item.source_id, publisher=item.publisher, kind=item.kind,
+    # source_id = the source it was FETCHED under (its switch and cap); publisher = who published it
+    doc = FilingDocument(url=item.url, source_id=source_id or item.source_id, publisher=item.publisher, kind=item.kind,
                          title=item.title[:400], published_at=item.published_at, retrieved_at=got.retrieved_at,
                          sha256=digest, mime=got.content_type, pages=pages, bytes=len(got.body))
     doc_id, created = store.add_document(company_id, doc)
@@ -386,3 +387,18 @@ def intake(fetcher: PoliteFetcher, store: Store, company_id: int | None, item: L
         store.set_extraction(doc_id, "NO_TEXT", "; ".join(item.notes) or "no text layer (no OCR)")
         return Intaken(doc_id, True, None, "NEW")
     return Intaken(doc_id, True, text, "NEW")
+
+
+def reread(fetcher: PoliteFetcher, doc: dict) -> str | None:
+    """A stored document's text again (its extraction waited for the AI; the text is never kept): the same polite
+    fetch under the source it was fetched from. None when refused, changed or unreadable."""
+    try:
+        got = fetcher.get(doc["source_id"], doc["url"], conditional=False)
+    except FetchRefused:
+        return None
+    if got.status != 200 or hashlib.sha256(got.body).hexdigest() != doc["sha256"]:
+        return None     # a changed document is a new document: the next listing finds it under its own hash
+    try:
+        return document_text(got)[0] or None
+    except Exception:  # noqa: BLE001 - an unreadable body stays pending with its reason in the caller's count
+        return None

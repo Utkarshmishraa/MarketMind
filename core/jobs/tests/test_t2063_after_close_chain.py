@@ -22,7 +22,7 @@ MUHURAT = date(2026, 11, 8)                     # Sun, served special session (F
 NIGHT_HOLD = {"backtest_fetch", "backtest_run", "backtest_certify", "backtest_verdicts", "forward_paper_trial",
               "test_day_run", "user_strategies_replay", "lab_strategies_replay", "fo_eod_load", "research_rules", "research_loop",
               "lane_challenger",
-              "session_backfill"}
+              "session_backfill", "fundamentals_refresh"}   # company research: web fetches, never in the market-day hold
 DAY_BARS = {"vix_history", "gift_nifty_score", "replay_universe", "tomorrow_watchlist", "evening_stream_list", "session_backfill",
             "holding_review"}   # T-3427: each holding's trend / zones read the session's final day bar and tonight's watchlist; T-2771: ranks the session's stored day bars; T-2908: the GIFT score reads NIFTY's final day bar
 

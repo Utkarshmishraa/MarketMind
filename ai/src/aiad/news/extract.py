@@ -126,6 +126,8 @@ _RESULT_LINES = {
     "pat": re.compile(r"(?:net profit|profit after tax|\bpat\b)[^0-9\n]{0,40}" + _NUM, re.IGNORECASE),
     "eps_diluted": re.compile(r"diluted[^0-9\n]{0,40}" + _NUM, re.IGNORECASE),
 }
+_PERIOD_END = re.compile(r"(?:quarter|year|half[- ]year|period|months)\s+ended\s+(?:on\s+)?(\d{1,2})(?:st|nd|rd|th)?"
+                         r"\s+([A-Za-z]{3,9}),?\s+(\d{4})", re.IGNORECASE)
 _TABLE_UNIT = re.compile(r"(?:rs\.?|inr|₹)\s*(?:in\s+)?(crores?|lakhs?|million)", re.IGNORECASE)
 
 
@@ -170,6 +172,11 @@ def rule_extract(text: str, title: str = "", kind: str = "AUTO") -> Extraction:
         res.basis = "CONSOLIDATED" if "consolidated" in lowered else "STANDALONE" if "standalone" in lowered else None
         res.period_type = "Q" if re.search(r"quarter ended", lowered) else \
             "FY" if re.search(r"year ended", lowered) else None
+        if (pe := _PERIOD_END.search(text)) is not None:
+            try:
+                res.period_end = datetime.strptime(f"{pe.group(1)} {pe.group(2)[:3]} {pe.group(3)}", "%d %b %Y").date().isoformat()
+            except ValueError:
+                res.period_end = None
         if (tu := _TABLE_UNIT.search(text)) is not None:
             res.unit = _UNITS.get(tu.group(1).lower())
         for field_name, pattern in _RESULT_LINES.items():

@@ -58,7 +58,9 @@ def test_rule_reader_order_facts_and_unknown_stays_null():
     r = res.results
     assert res.kind == "RESULTS" and (r.basis, r.period_type, r.unit) == ("CONSOLIDATED", "Q", "CRORE")
     assert (r.revenue, r.ebitda, r.pat, r.eps_diluted) == (5764.11, 1712.40, 1286.32, 1.75)   # diluted, not basic 1.76
-    assert r.period_end is None
+    assert r.period_end == "2026-09-30"
+    assert ex.rule_extract(RESULTS.replace("for the quarter ended 30 September 2026", "for the quarter"),
+                           "Financial Results").results.period_end is None   # not stated: null
 
 
 def test_model_answer_is_schema_locked_and_checked(conn):
