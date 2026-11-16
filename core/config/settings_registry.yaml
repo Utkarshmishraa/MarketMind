@@ -6416,6 +6416,18 @@ settings:
     config_error_exit_codes:
     - 2
     require_output: false
+  - name: fundamentals_news
+    module: fundamentals.news_stream
+    schedule:
+      after_close_minutes: 30
+      hold: night
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 1800
+    max_retries: 0
+    config_error_exit_codes:
+    - 2
+    require_output: false
   - name: mood_history
     module: ideas.mood.history_job
     args:
@@ -10873,7 +10885,7 @@ settings:
     file: core/config/fundamentals.yaml
     path: fundamentals
   label: Company research refresh
-  meaning: 'Owner 16 Nov 2026 ("work on missing", "scraping allowed" politely). The after-close job fundamentals_refresh reads the watchlist in companies (NSE symbol, BSE code, ISIN, the company IR page once the owner names it): ai''s stored exchange filings, BSE announcements and the IR page, each source with its own switch (enabled), hard daily request cap (daily_request_cap; robots.txt reads count) and pause between requests to one host. A source that answers 401 / 403 / 429 / 451 or a login or captcha page is disabled until the owner re-enables it (python -m fundamentals.job --enable-source <id>). At most max_companies companies and max_documents_per_company new documents each per run, filings of the last listing_days days; ai_extract sends each new text to ai for extraction (ai_timeout_seconds); hold_ist is the window (schedule anchors) inside which the job never runs on a day that is or may be a session. Rs 0: no paid or metered service and no paid fallback. Decision support only.'
+  meaning: 'Owner 16 Nov 2026 ("work on missing", "scraping allowed" politely). The after-close job fundamentals_refresh reads the watchlist in companies (NSE symbol, BSE code, ISIN, the company IR page once the owner names it): ai''s stored exchange filings, BSE announcements and the IR page, each source with its own switch (enabled), hard daily request cap (daily_request_cap; robots.txt reads count) and pause between requests to one host. A source that answers 401 / 403 / 429 / 451 or a login or captcha page is disabled until the owner re-enables it (python -m fundamentals.job --enable-source <id>). At most max_companies companies and max_documents_per_company new documents each per run, filings of the last listing_days days; ai_extract sends each new text to ai for extraction (ai_timeout_seconds); hold_ist is the window (schedule anchors) inside which the job never runs on a day that is or may be a session. Rs 0: no paid or metered service and no paid fallback. news_stream (T-3747): the after-close job fundamentals_news extracts facts from the stored news of the watch names (ai''s watch list plus companies), days back, max_names, max_stories_per_name per run; no publisher is fetched. Decision support only.'
   unit: block
   range: see keys
   risk_class: OPERATIONS

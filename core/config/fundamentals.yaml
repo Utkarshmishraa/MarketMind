@@ -12,6 +12,14 @@ fundamentals:
   max_documents_per_company: 5  # new documents fetched per company per run
   ai_extract: true              # send each new document's text to ai (POST /v1/news/extract); false = store provenance only
   ai_timeout_seconds: 120
+  # T-3747 (owner 16 Nov 2026): the after-close job fundamentals_news extracts facts from the STORED news stream of the
+  # watch names (ai's watch list: holdings and today's ideas, plus the companies below); no publisher is fetched
+  news_stream:
+    enabled: true
+    days: 3                     # stored stories of the last N days (the AI news route reads at most 72 hours)
+    max_names: 25               # watch names read per run
+    max_stories_per_name: 5     # newest main-subject stories per name per run
+    page_limit: 60              # stories per news read
   reconcile:
     tolerance_pct: 2.0          # UNCALIBRATED: |residual| / reported book at or below this = RECONCILED
   sources:                      # each with its own switch and a hard daily request cap (robots.txt reads count)

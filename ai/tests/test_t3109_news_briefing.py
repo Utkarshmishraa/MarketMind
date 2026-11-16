@@ -483,3 +483,12 @@ def test_the_watch_route_needs_the_run_grant_and_takes_symbols_only(api, news):
     assert out.json() == {"status": "OK", "symbols": 2}
     assert briefing.watch_symbols(news) == {"SBIN", "RELIANCE"}
     assert client.post("/v1/news/briefings/watch", json={"symbols": "SBIN"}, headers=auth(tokens["all"])).status_code == 422
+
+
+def test_t3747_the_watch_names_are_readable_with_news_read(api, news):
+    """T-3747: core's extraction over the stored news stream reads the watch names (symbols only)."""
+    client, tokens = api
+    assert client.get("/v1/news/briefings/watch").status_code == 401
+    assert client.get("/v1/news/briefings/watch", headers=auth(tokens["reader"])).json() == {"status": "OK", "symbols": []}
+    client.post("/v1/news/briefings/watch", json={"symbols": ["SBIN", "RELIANCE"]}, headers=auth(tokens["all"]))
+    assert client.get("/v1/news/briefings/watch", headers=auth(tokens["reader"])).json()["symbols"] == ["RELIANCE", "SBIN"]

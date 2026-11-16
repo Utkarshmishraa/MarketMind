@@ -838,6 +838,20 @@ def create_app(
         finally:
             conn.close()
 
+    @app.get("/v1/news/briefings/watch")
+    def news_briefing_watch_read(client: str = Depends(client_guard)) -> dict:
+        """T-3747: the watch names (holdings and today's ideas, symbols only) for core's extraction over the stored news
+        stream (core/fundamentals/news_stream.py). Read-only."""
+        from aiad.news import briefing as news_briefing_module
+        from aiad.news import store as news_store
+
+        require_capability(client, "news/read")
+        conn = news_store.connect()
+        try:
+            return {"status": "OK", "symbols": sorted(news_briefing_module.watch_symbols(conn))}
+        finally:
+            conn.close()
+
     @app.post("/v1/news/embed")
     def news_embed(client: str = Depends(client_guard)) -> dict:
         """T-3109 / T-3119: the after-close chain job news_vectors: Qwen's day is done, so the day's reports get their
