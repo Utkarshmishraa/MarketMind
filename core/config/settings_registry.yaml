@@ -5374,17 +5374,17 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf; the next reaper run reads it.
-- id: ops.win_orphan_max_age
+- id: ops.reaper_rules
   group: ops
   source:
     kind: conf
     file: deploy/ops.conf
-    key: WIN_ORPHAN_MAX_AGE_MIN
-  default: '30'
-  label: Leftover Windows tail / sleep age
-  meaning: The reaper ends Git Bash tail.exe / sleep.exe and wsl.exe wrappers running tail or sleep whose parent process is gone and that run longer than this; never any other process.
-  unit: minutes
-  range: 10-480
+    key: REAPER_RULES
+  default: 'win|tail.exe,sleep.exe|\\usr\\bin\\|parent-gone|30; win|wsl.exe|[ /]tail[ ],[ /]sleep[ ]|parent-gone|30; win|bash.exe|\buntil\b,\bwhile\b|claude-task-wait|360; win|wslhost.exe,conhost.exe||parent-gone-alone|30; win|robocopy.exe||parent-gone|360; wsl|python*,pytest,node,vitest|pytest,vitest,node --test,playwright|wrapper-gone|WSL_RUN_MAX_MINUTES; wsl|sleep,tail||wrapper-gone|WSL_RUN_MAX_MINUTES; docker|container|^marketmind-|one-off|180; docker|volume|^mm-lane-replay-,^mm-t[0-9]+-|unused|0'
+  label: Idle leftovers the reaper ends
+  meaning: 'The one list of idle leftover kinds the reaper ends (where | names | must match | condition | minimum age): orphaned Git Bash tail / sleep and wsl.exe wrappers, Claude task wait loops, orphaned wslhost / conhost (never Docker Desktop''s) and robocopy, WSL test runners whose wrapper is gone, one-off Docker containers and throwaway replay volumes; never a marketmind-prod container or volume or the safety volume.'
+  unit: rules
+  range: rule list
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
   enforcement: ENFORCED
