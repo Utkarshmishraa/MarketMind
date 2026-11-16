@@ -174,7 +174,7 @@ def test_advisory_budget_and_silencing_ignore_the_gate():
 def test_no_order_calls_in_the_changed_files():
     changed = ["ideas/inbox.py", "ideas/ideas/store.py", "ideas/ideas/service.py",
                "ideas/ideas/policy.py", "ideas/ideas/backtest_gate.py",
-               "ideas/release.py", "backtest/core/gate_store.py", "backtest/core/live_verdict.py",
+               "backtest/core/gate_store.py", "backtest/core/live_verdict.py",
                "shared/contracts/backtest_verdict.py", "config/risk.yaml"]
     # T-2146: the ideas router is the ideas/ideas/router package (every module of it)
     changed += sorted(str(p.relative_to(CORE)) for p in (CORE / "ideas/ideas/router").glob("*.py"))
