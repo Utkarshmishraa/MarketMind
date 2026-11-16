@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `2dd41245` | 16 Nov 04:03 IST | deploy/gate of 2dd41245, check passed |
-| broker | `2dd41245` | 16 Nov 04:03 IST | deploy/gate of 2dd41245, check passed |
+| ai | `b8a991ed` | 16 Nov 04:28 IST | deploy/gate of b8a991ed, check passed |
+| broker | `b8a991ed` | 16 Nov 04:28 IST | deploy/gate of b8a991ed, check passed |
 | collector | `2dd41245` | 16 Nov 04:04 IST | deploy collector 2dd41245, check passed |
-| ideas | `2dd41245` | 16 Nov 04:03 IST | deploy/gate of 2dd41245, check passed |
-| jobs | `2dd41245` | 16 Nov 04:03 IST | deploy/gate of 2dd41245, check passed |
-| market-data | `2dd41245` | 16 Nov 04:03 IST | deploy/gate of 2dd41245, check passed |
-| trades | `2dd41245` | 16 Nov 04:03 IST | deploy/gate of 2dd41245, check passed |
-| web | `2dd41245` | 16 Nov 04:03 IST | deploy/gate of 2dd41245, check passed |
+| ideas | `b8a991ed` | 16 Nov 04:28 IST | deploy/gate of b8a991ed, check passed |
+| jobs | `b8a991ed` | 16 Nov 04:28 IST | deploy/gate of b8a991ed, check passed |
+| market-data | `b8a991ed` | 16 Nov 04:28 IST | deploy/gate of b8a991ed, check passed |
+| trades | `b8a991ed` | 16 Nov 04:28 IST | deploy/gate of b8a991ed, check passed |
+| web | `b8a991ed` | 16 Nov 04:28 IST | deploy/gate of b8a991ed, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 16 Nov 04:28 IST · `b8a991ed` · deployed, check passed · every service at b8a991ed; no ticket names this commit
 - 16 Nov 04:04 IST · `2dd41245` · collector deployed, check passed · collector at 2dd41245; no ticket names this commit
 - 16 Nov 04:03 IST · `2dd41245` · deployed, check passed · T-3655, T-3659, T-3661, T-3662
 - 16 Nov 02:31 IST · `80e24683` · deployed, check passed · T-3656
 - 16 Nov 01:13 IST · `c5e60016` · collector deployed, check passed · collector at c5e60016; no ticket names this commit
-- 16 Nov 01:12 IST · `c5e60016` · deployed, check passed · T-3259, T-3327, T-3357, T-3562, T-3634, T-3642, T-3646, T-3648, T-3650, T-3651, T-3652, T-3653, T-3658
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (139):

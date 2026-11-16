@@ -3,9 +3,9 @@
 // children, attributes and text; events, layout and CSS are inert. Test support only; never shipped.
 // A style keeps CSS custom properties too: React writes a '--name' style through style.setProperty, as a browser does.
 const miniStyle = () => Object.defineProperties({}, {
-  setProperty: {value(name, value) { this[name] = value; }},
-  removeProperty: {value(name) { delete this[name]; }},
-  getPropertyValue: {value(name) { return this[name] ?? ''; }},
+  setProperty: {value(name, value) { this[name] = value; }, writable: true, configurable: true},
+  removeProperty: {value(name) { delete this[name]; }, writable: true, configurable: true},
+  getPropertyValue: {value(name) { return this[name] ?? ''; }, writable: true, configurable: true},
 });
 class Node {
   constructor(type, name, doc) {
