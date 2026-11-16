@@ -6420,7 +6420,6 @@ settings:
     module: fundamentals.news_stream
     schedule:
       after_close_minutes: 30
-      hold: night
     trading_days_only: true
     catch_up: latest
     timeout_seconds: 1800
