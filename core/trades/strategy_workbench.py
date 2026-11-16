@@ -34,7 +34,7 @@ from shared.contracts import strategy_legs as sl
 from shared.contracts import strategy_math as sm
 from shared.contracts.kite_names import option_is_index
 from trades.kite_calcs import MARGIN_SECONDS
-from trades.personal_rules import _num
+from shared.contracts.numeric import parse_number
 from trades.strategies import FEED_REUSE_S, FEED_TIMEOUT_S, PERSONAL, StrategyBook, _iso, _when, leg_of
 
 log = logging.getLogger(__name__)
@@ -57,12 +57,12 @@ def math_leg(leg: dict, pos: dict | None) -> tuple[sm.Leg | None, str | None]:
         if str(pos.get("status")).upper() != "OPEN":
             return None, (f"{name} is closed: the payoff covers open legs only (its booked P&L is in the combined "
                           "P&L)")
-        qty, price, lot = abs(_num(pos.get("quantity")) or 0.0), _num(pos.get("avg_price")), _num(pos.get("lot_size"))
-        ltp = _num(pos.get("ltp"))
+        qty, price, lot = abs(parse_number(pos.get("quantity")) or 0.0), parse_number(pos.get("avg_price")), parse_number(pos.get("lot_size"))
+        ltp = parse_number(pos.get("ltp"))
         quote = sm.Quote(ltp, _when(pos.get("price_at"))) if ltp is not None else None
         product = pos.get("product") or None
     else:
-        qty, price, lot = _num(leg.get("quantity")) or 0.0, _num(leg.get("entry_price")), _num(leg.get("lot_size"))
+        qty, price, lot = parse_number(leg.get("quantity")) or 0.0, parse_number(leg.get("entry_price")), parse_number(leg.get("lot_size"))
         quote, product = None, None
     if not qty:
         return None, f"{name}: no open quantity"
@@ -83,7 +83,7 @@ def math_leg(leg: dict, pos: dict | None) -> tuple[sm.Leg | None, str | None]:
 def underlying_quote(payloads: list[dict | None], legs: list[sm.Leg]) -> sm.Quote | None:
     """The underlying's price: the newest underlying quote a personal leg holds, else a share leg's own quote (the
     share IS the underlying), else None (unknown)."""
-    seen = [(_when(p["underlying_quote"].get("price_at")), _num(p["underlying_quote"].get("ltp")))
+    seen = [(_when(p["underlying_quote"].get("price_at")), parse_number(p["underlying_quote"].get("ltp")))
             for p in payloads if p and isinstance(p.get("underlying_quote"), dict)]
     seen = [(at, px) for at, px in seen if px is not None]
     if seen:

@@ -41,7 +41,7 @@ from shared.contracts.kite_names import option_is_index
 from shared.session import SYSTEM_CLOCK
 from trades import hedges
 from trades.at_open import underlying_name
-from trades.personal_rules import _num
+from shared.contracts.numeric import parse_number
 
 # How close in time two legs on one underlying must open for the read to SUGGEST them as one strategy (the owner
 # confirms; nothing is grouped without that). A house value, no exchange source: settings_registry.yaml code_constants.
@@ -127,7 +127,7 @@ def stated_leg(raw: dict, ref_kind: str) -> dict:
     ref = str(raw.get("ref") or raw.get("leg_ref") or "").strip()
     if not ref:
         raise ValueError(f"an {ref_kind.lower()} leg names what it references (ref)")
-    qty = _num(raw.get("quantity"))
+    qty = parse_number(raw.get("quantity"))
     stated = str(raw.get("transaction_side") or raw.get("side") or "").strip().upper()
     side = sl.side_of(raw) if qty is not None and qty < 0 else (stated or None)
     if side is None:
@@ -135,7 +135,7 @@ def stated_leg(raw: dict, ref_kind: str) -> dict:
     item = sl.leg(raw, ref_kind=ref_kind, leg_ref=ref, role=str(raw.get("role") or "SINGLE"), side=side)
     if item["quantity"] is None or item["quantity"] <= 0:
         raise ValueError(f"{ref}: a positive quantity")
-    price = _num(raw.get("price") if raw.get("price") is not None else raw.get("entry_price"))
+    price = parse_number(raw.get("price") if raw.get("price") is not None else raw.get("entry_price"))
     if price is None or price < 0:
         raise ValueError(f"{ref}: the entry price (a number, 0 or more)")
     if item["instrument_type"] in ("OPTION", "FUTURE"):
@@ -153,12 +153,12 @@ def figures_of(pos: dict | None, key: str) -> dict:
     closed). A missing leg or an unknown part is None, never 0."""
     if pos is None:
         return {"leg_key": key, "realised": None, "unrealised": None, "reason": "the leg is not in the tracker"}
-    realised = _num(pos.get("realised"))
+    realised = parse_number(pos.get("realised"))
     before = (pos.get("carry_in") or {}).get("realised_before", 0.0) if pos.get("carry_in") else 0.0
     if realised is not None:   # what a carried leg booked in earlier sessions; unknown there = unknown here
-        realised = None if _num(before) is None else round(realised + _num(before), 2)
+        realised = None if parse_number(before) is None else round(realised + parse_number(before), 2)
     closed = str(pos.get("status")).upper() == "CLOSED"
-    return {"leg_key": key, "realised": realised, "unrealised": 0.0 if closed else _num(pos.get("unrealised"))}
+    return {"leg_key": key, "realised": realised, "unrealised": 0.0 if closed else parse_number(pos.get("unrealised"))}
 
 
 def legs_state(payloads: list[dict | None]) -> str:

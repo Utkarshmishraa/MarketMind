@@ -40,30 +40,8 @@ from trades.personal_config import (
     session_day,
     SOURCE,
 )
-from trades.personal_rules import (
-    _iso,
-    _num,
-    _parse,
-    _plan_exit_at,
-    _plan_source,
-    _superseded_carry_close,
-    advisory_limits,
-    advisory_rules,
-    closed_r,
-    closed_rule_review,
-    entries_advisory,
-    entries_history,
-    event_level,
-    exit_slip,
-    level_sources,
-    lots_of,
-    OPENED,
-    opened_event_view,
-    position_facts,
-    recorded_hits,
-    sizing_for,
-    verdict_for,
-)
+from trades.personal_rules import (_iso, _parse, _plan_exit_at, _plan_source, _superseded_carry_close, advisory_limits, advisory_rules, closed_r, closed_rule_review, entries_advisory, entries_history, event_level, exit_slip, level_sources, lots_of, OPENED, opened_event_view, position_facts, recorded_hits, sizing_for, verdict_for)
+from shared.contracts.numeric import parse_number
 from trades.wire import json_bytes
 from urllib.parse import quote
 
@@ -102,7 +80,7 @@ class ViewsMixin:
             payloads = trade_advice.hydrate(conn, [json.loads(r["payload"]) for r in rows])
         carried_today = {r["position_key"] for r in records if r.get("carried")}
         day = self._day(records, today, now)
-        entries_today = _num(day.get("entries_today"))
+        entries_today = parse_number(day.get("entries_today"))
         items, superseded, open_now = [], [], []
         for pos in payloads:
             if pos["status"] == "CLOSED" and _parse(pos["closed_at"]).astimezone(IST).date().isoformat() != today:
@@ -269,8 +247,8 @@ class ViewsMixin:
             since = self._contract(pos, costs_cfg, self._carried_on(pos, today))
             of_today = self._session_day(pos) == today or self._carried_on(pos, today)
             paid = fills_basis.open_leg_charges(pos.get("kind"), pos.get("product"), pos.get("side"),
-                                                _num(pos.get("entry_value_today")), pos.get("entry_order_values"),
-                                                _num(pos.get("exit_value")), pos.get("exit_order_values"), costs_cfg,
+                                                parse_number(pos.get("entry_value_today")), pos.get("entry_order_values"),
+                                                parse_number(pos.get("exit_value")), pos.get("exit_order_values"), costs_cfg,
                                                 exchange=pos.get("exchange"), tradingsymbol=pos.get("tradingsymbol"))
             charges = (None if paid["entry"] is None or paid["partial_exit"] is None
                        else round(paid["entry"] + paid["partial_exit"], 2)) if of_today else 0.0
@@ -396,8 +374,8 @@ class ViewsMixin:
     def _today(cls, pos: dict, today: str | None) -> dict:
         """T-539: today's figures of one leg record (fills_basis.today_figures); carried = carried into `today`."""
         carried = cls._carried_on(pos, today) if today else bool(pos.get("carried"))
-        return fills_basis.today_figures(pos.get("side"), pos.get("status"), _num(pos.get("realised")),
-                                         _num(pos.get("unrealised")), carried, pos.get("carry_day"))
+        return fills_basis.today_figures(pos.get("side"), pos.get("status"), parse_number(pos.get("realised")),
+                                         parse_number(pos.get("unrealised")), carried, pos.get("carry_day"))
 
     @classmethod
     def _open_figures(cls, day: dict, open_now: list[dict], today: str | None = None) -> None:
@@ -409,7 +387,7 @@ class ViewsMixin:
         the since-entry open figure stays in `unrealised_since_entry` / `total_since_entry`."""
         un = [cls._today(p, today)["unrealised_today"] for p in open_now]
         unreal = None if any(u is None for u in un) else round(sum(un), 2)
-        un_entry = [_num(p.get("unrealised")) for p in open_now]
+        un_entry = [parse_number(p.get("unrealised")) for p in open_now]
         unreal_entry = None if any(u is None for u in un_entry) else round(sum(un_entry), 2)
         day["open_legs"] = len(open_now)
         day["unrealised"] = unreal
@@ -422,7 +400,7 @@ class ViewsMixin:
     def _day(self, records: list[dict], today: str, now: datetime | None = None) -> dict:
         """THE day summary (fills_basis.day_summary) over today's leg records; entries vs the configured limit is
         information only. Costs come from costs.yaml for bought options (None when any closed leg has none)."""
-        limit = next((v for v in (_num(((r.get("levels") or {}).get("risk") or {}).get("max_trades_per_day"))
+        limit = next((v for v in (parse_number(((r.get("levels") or {}).get("risk") or {}).get("max_trades_per_day"))
                                   for r in records) if v), None)
         costs_cfg = self._costs_cfg()
         items, since_entry = [], []
@@ -435,7 +413,7 @@ class ViewsMixin:
             # a leg carried into today is not an entry of today (T-405), whatever its own session recorded
             # T-539: day figures are TODAY's (carried quantity marked from the previous close, Kite's day view)
             tf = self._today(r, today)
-            since_entry.append(_num(r.get("realised")))
+            since_entry.append(parse_number(r.get("realised")))
             items.append({**r, "carried": self._carried_on(r, today), "costs": c["charges_today"] if c else None,
                           "charges": ch, "realised": tf["realised_today"], "unrealised": tf["unrealised_today"],
                           "pnl_today_reason": tf["pnl_today_reason"]})
@@ -447,7 +425,7 @@ class ViewsMixin:
                    pnl_day_reason="; ".join(reasons) or None)
         out["budget"] = self._day_budget(records, today, now)
         losses = [_parse(r.get("closed_at")) for r in records if r.get("status") == "CLOSED"
-                  and _num(r.get("realised")) is not None and r["realised"] < 0 and r.get("closed_at")]
+                  and parse_number(r.get("realised")) is not None and r["realised"] < 0 and r.get("closed_at")]
         last = max(losses) if losses else None
         out["last_loss_closed_at"] = _iso(last)
         now = datetime.now(timezone.utc)
@@ -544,7 +522,7 @@ class ViewsMixin:
         rows = {}
         with self.repo.connect() as conn:
             for account, raw, state in figures:
-                value = _num(raw)
+                value = parse_number(raw)
                 if value is None or (not close and state != "LIVE"):
                     continue
                 rows[account] = keep_gains.record_best(conn, session, value, now, close=close, account=account)
@@ -867,12 +845,12 @@ class ViewsMixin:
         # T-512 (re-review D-01): trade R is measured from the AVERAGE entry of the quantity held (the same FIFO
         # average the P&L uses), against the stop recorded at entry (T-391 MF2). The first lot's price (anchor_entry)
         # overstated R after lots were added and could give R the opposite sign to the rupee result.
-        entry, ltp = _num(pos.get("avg_price")), _num(pos.get("ltp"))
+        entry, ltp = parse_number(pos.get("avg_price")), parse_number(pos.get("ltp"))
         if entry is None:
-            entry = _num(pos.get("anchor_entry"))
-        initial = _num(((pos.get("levels_at_entry") or {}).get("stop")))
+            entry = parse_number(pos.get("anchor_entry"))
+        initial = parse_number(((pos.get("levels_at_entry") or {}).get("stop")))
         if initial is None:
-            initial = _num((pos.get("user_plan") or {}).get("initial_stop") or (pos.get("user_plan") or {}).get("stop"))
+            initial = parse_number((pos.get("user_plan") or {}).get("initial_stop") or (pos.get("user_plan") or {}).get("stop"))
         side = 1 if pos.get("side") == "BUY" else -1
         risk = None if at["pnl_at_stop"] is None else round(-at["pnl_at_stop"], 2)
         return {"stop": inputs.get("current_stop"), "stop_source": inputs.get("stop_source"),
@@ -900,10 +878,10 @@ class ViewsMixin:
         the ones recorded before."""
         self.initialize()
         now = now or datetime.now(timezone.utc)
-        stop = _num(stop)
+        stop = parse_number(stop)
         if stop is None or stop <= 0:
             raise ValueError("stop must be a positive price")
-        clean = [t for t in (_num(v) for v in (targets or [])) if t is not None and t > 0][:3]
+        clean = [t for t in (parse_number(v) for v in (targets or [])) if t is not None and t > 0][:3]
         exit_iso = _plan_exit_at(exit_at, now) if exit_at not in (None, "") else None
         source = _plan_source(source)
         with self.repo.connect() as conn:
@@ -913,19 +891,19 @@ class ViewsMixin:
             pos = trade_advice.hydrate(conn, [json.loads(row["payload"])])[0]
             if pos.get("status") != "OPEN":
                 raise ValueError("a stop can only be recorded while the position is open")
-            entry = _num(pos.get("anchor_entry")) or _num(pos.get("avg_price"))
+            entry = parse_number(pos.get("anchor_entry")) or parse_number(pos.get("avg_price"))
             buy = pos.get("side") == "BUY"
             if entry is not None and ((buy and stop >= entry) or (not buy and stop <= entry)):
                 raise ValueError(f"stop must be {'below' if buy else 'above'} the entry {entry:g} to define the risk")
             prior = pos.get("user_plan") or {}
             # Trader review (T-400): R is measured against the stop recorded FIRST (at entry, or the first time the user
             # recorded one), never the latest; the current stop is a separate field and every move is an event.
-            initial = _num(prior.get("initial_stop")) if prior else None
+            initial = parse_number(prior.get("initial_stop")) if prior else None
             if initial is None:
-                initial = _num(prior.get("stop")) if prior else None
+                initial = parse_number(prior.get("stop")) if prior else None
             first = initial is None
             moves = list(prior.get("moves") or [])
-            if not first and _num(prior.get("stop")) != stop:
+            if not first and parse_number(prior.get("stop")) != stop:
                 moves.append({"from": prior.get("stop"), "to": stop, "at": _iso(now)})
             pos["user_plan"] = {"stop": stop, "targets": clean, "set_at": _iso(now), "entry_at_set": entry,
                                 "source": "USER", "initial_stop": stop if first else initial,
@@ -934,7 +912,7 @@ class ViewsMixin:
                                 "exit_at": exit_iso or prior.get("exit_at"),
                                 "idea_source": source or prior.get("idea_source"),
                                 "alerts": prior.get("alerts") or {"targets_hit": 0, "stop_hit": False}}
-            if not first and _num(prior.get("stop")) != stop:
+            if not first and parse_number(prior.get("stop")) != stop:
                 self._emit(conn, pos, "USER_STOP_MOVED", f"{len(moves)}|{stop}", stop, now,
                            f"{pos['tradingsymbol']}: your stop moved from {prior.get('stop')} to {stop} "
                            f"(R stays measured from the stop recorded first, {initial}).")

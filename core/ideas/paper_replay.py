@@ -39,7 +39,8 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Callable
 
-from ideas.paper_ledger import COLUMNS, LIVE, PaperLedger, _at, ledger_path, paper_row
+from ideas.paper_ledger import COLUMNS, LIVE, PaperLedger, ledger_path, paper_row
+from ideas.clock import parse_aware
 from ideas import clock as clk
 
 _log = logging.getLogger(__name__)
@@ -110,7 +111,7 @@ def nifty_agreement(row: dict, timeline: list[tuple[datetime, dict]]) -> dict:
     """The live card's own label (ideas.nifty_context.label: fresh, integrity PASS, bias = idea direction)."""
     from ideas import nifty_context
     bias = direction(row)
-    context, stale = context_at(timeline, _at(row.get("entry_at")))
+    context, stale = context_at(timeline, parse_aware(row.get("entry_at")))
     probe = {"family": row.get("family"),
              "contract": {"option_type": {"BULLISH": "CE", "BEARISH": "PE"}.get(bias or "", "")}}
     return nifty_context.label(context, probe, stale=stale)
@@ -125,7 +126,7 @@ def context_timeline(trading_db: "str | Path") -> Callable[[date], tuple[list[tu
     def load(session: date) -> tuple[list[tuple[datetime, dict]], str]:
         out = []
         for context in repo.nifty_contexts_for_date(session.isoformat()):
-            moment = _at((context or {}).get("as_of"))
+            moment = parse_aware((context or {}).get("as_of"))
             if isinstance(context, dict) and moment is not None:
                 out.append((moment, context))
         out.sort(key=lambda tc: tc[0])
@@ -189,7 +190,7 @@ def select(candidate: Candidate, entered: list[dict], timeline: list[tuple[datet
         if candidate.rule == "all":
             out[iid] = (True, "CURRENT_RULES")
             continue
-        at, bias = _at(row.get("entry_at")), direction(row)
+        at, bias = parse_aware(row.get("entry_at")), direction(row)
         if at is None or bias is None:
             out[iid] = (False, "NO_ENTRY_TIME" if at is None else "DIRECTION_UNKNOWN")   # fail closed
             continue

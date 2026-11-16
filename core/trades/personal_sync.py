@@ -30,7 +30,8 @@ from trades.personal_config import (
     tracker_schedule,
 )
 from trades.fills_basis import tag_account
-from trades.personal_rules import _iso, _num, _parse, stop_side_problem
+from trades.personal_rules import _iso, _parse, stop_side_problem
+from shared.contracts.numeric import parse_number
 from urllib.parse import quote
 
 
@@ -146,16 +147,16 @@ class SyncMixin:
         age = abs((now - as_of).total_seconds())
         if age > self.cfg.quote_max_age_seconds:
             return unavailable(f"data collector quote is stale ({age:.1f}s old)")
-        ltp = _num((body.get("price") or {}).get("ltp"))
+        ltp = parse_number((body.get("price") or {}).get("ltp"))
         if ltp is None or ltp <= 0:
             return unavailable("data collector underlying LTP is missing or not positive")
         tfs = body.get("tf") if isinstance(body.get("tf"), dict) else {}
         return {"ltp": ltp, "as_of": body.get("as_of"), "source": "SIGNAL_ENGINE", "reason": None,
                 "token": body.get("instrument_token"),   # T-3194: the underlying's closed bars (the at-the-line fact)
                 "price_at": as_of.isoformat(),   # T-2844: the price's own time, re-checked whenever the quote is used
-                "atr": {tf: _num((v or {}).get("atr14")) for tf, v in tfs.items() if isinstance(v, dict)},
+                "atr": {tf: parse_number((v or {}).get("atr14")) for tf, v in tfs.items() if isinstance(v, dict)},
                 # T-2005: the last CLOSED bar's close per timeframe (the engine's indicators are closed-bar values)
-                "close": {tf: _num((v or {}).get("close")) for tf, v in tfs.items() if isinstance(v, dict)},
+                "close": {tf: parse_number((v or {}).get("close")) for tf, v in tfs.items() if isinstance(v, dict)},
                 # T-2663: that bar's open time when the engine sends it (absent from older engines)
                 "bar_at": {tf: v.get("bar_at") for tf, v in tfs.items() if isinstance(v, dict) and v.get("bar_at")}}
 
@@ -461,8 +462,8 @@ class SyncMixin:
         Tracker calendar) until the fills prove where the leg started, at most CARRY_REPAIR_MAX_SESSIONS. Earlier
         sessions do not change: the store reads and answers are kept for the read day; an unreadable store is asked
         again at the next read. {key: carried_entries result} (a result without ``lots`` carries the reason)."""
-        wanted = {key: int(_num(row.get("overnight_quantity")) or 0) for key, row in net.items()
-                  if not delivery.is_delivery(row) and int(_num(row.get("overnight_quantity")) or 0)}
+        wanted = {key: int(parse_number(row.get("overnight_quantity")) or 0) for key, row in net.items()
+                  if not delivery.is_delivery(row) and int(parse_number(row.get("overnight_quantity")) or 0)}
         if not wanted:
             return {}
         sched = tracker_schedule(self.cfg)
@@ -525,10 +526,10 @@ class SyncMixin:
                 "underlying": row.get("underlying"), "expiry": row.get("expiry"), "strike": row.get("strike"),
                 "option_type": row.get("option_type"), "product": row.get("product"), "quantity": quantity,
                 "display_name": row.get("display_name"), "broker_gtt": row.get("broker_gtt"),
-                "lot_size": row.get("lot_size"), "lots": row.get("lots"), "avg_price": _num(row.get("average_price")),
-                "avg_basis": "KITE_NET_AVERAGE", "ltp": _num(row.get("last_price")),
+                "lot_size": row.get("lot_size"), "lots": row.get("lots"), "avg_price": parse_number(row.get("average_price")),
+                "avg_basis": "KITE_NET_AVERAGE", "ltp": parse_number(row.get("last_price")),
                 # T-2844: Kite's previous-session close; a REST last_price equal to it is no trade of today yet
-                "close_price": _num(row.get("close_price")),
+                "close_price": parse_number(row.get("close_price")),
                 **({"kite_user": row["kite_user"]} if row.get("kite_user") else {}),   # T-3313: whose login
                 **({"account_id": row["account_id"]} if row.get("account_id") else {}),
                 "side": "BUY" if (quantity or 0) > 0 else "SELL"}

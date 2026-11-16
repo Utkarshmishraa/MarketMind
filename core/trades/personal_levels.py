@@ -21,18 +21,8 @@ from trades import at_line, expiry_settlement, fills_basis, gtt_plan, hedges, pl
 from trades.live_ticks import _int
 from trades.personal_config import (_bar_closed_since, _local, _provenance, account_of_key, contract_expired, log,
                                     MIA_STOP_REACHED, PRIMARY_ACCOUNT, session_bounds)
-from trades.personal_rules import (
-    _fmt_rupees,
-    _iso,
-    _num,
-    _parse,
-    advisory_limits,
-    event_level,
-    level_sources,
-    own_plan,
-    PLAN_BASES,
-    stop_in_force,
-)
+from trades.personal_rules import (_fmt_rupees, _iso, _parse, advisory_limits, event_level, level_sources, own_plan, PLAN_BASES, stop_in_force)
+from shared.contracts.numeric import parse_number
 from urllib.parse import quote
 
 
@@ -90,7 +80,7 @@ class LevelsMixin:
             return
         if asked and (have or (now - asked).total_seconds() < self.cfg.levels_retry_seconds):
             return
-        if _num(pos.get("anchor_entry")) is None and not have:
+        if parse_number(pos.get("anchor_entry")) is None and not have:
             # T-2031: no entry price of this leg's own yet (a re-opened contract before its fills arrive): no levels
             pos["levels"] = {"status": "UNAVAILABLE", "reasons": [pos.get("anchor_reason") or "no entry price for this leg yet"]}
             await asyncio.to_thread(self._save_one, pos, now)
@@ -121,8 +111,8 @@ class LevelsMixin:
             return {"status": "UNAVAILABLE", "reasons": [f"ideas signal plan unreachable ({type(exc).__name__})"]}
         if not isinstance(body, dict) or body.get("status") not in ("ACTIVE", "NO_SIGNAL", "UNAVAILABLE"):
             return {"status": "UNAVAILABLE", "reasons": ["invalid signal plan body"]}
-        if body["status"] == "ACTIVE" and (_num(body.get("stop")) is None or not body.get("targets")
-                                           or any(_num(t) is None for t in body["targets"])):
+        if body["status"] == "ACTIVE" and (parse_number(body.get("stop")) is None or not body.get("targets")
+                                           or any(parse_number(t) is None for t in body["targets"])):
             return {"status": "UNAVAILABLE", "reasons": ["signal plan without a usable stop and targets"]}
         return body
 
@@ -157,7 +147,7 @@ class LevelsMixin:
                              "targets": out["changes"]["targets"]}
             # T-2957: the targets reached are counted on the new plan (a kept T6 count read 'every target reached')
             hit = signal_levels.targets_still_hit(pos.get("targets_hit"), out["changes"]["targets"], pos["side"],
-                                                  _num(pos.get("peak")))
+                                                  parse_number(pos.get("peak")))
             pos["targets_hit"] = hit
             if isinstance(pos.get("trail_state"), dict) and int(pos["trail_state"].get("targets_hit") or 0) > hit:
                 pos["trail_state"] = {**pos["trail_state"], "targets_hit": hit}
@@ -409,9 +399,9 @@ class LevelsMixin:
             return
         stop, risk = mia_stop, abs(entry - initial)   # core's own trail moves core's stop only
         state = dict(pos.get("trail_state") or {})
-        peak = max(_num(state.get("peak")) or entry, ltp)
-        step = _num(trailing.get("step_r"))
-        base = _num(state.get("trail_level")) or entry
+        peak = max(parse_number(state.get("peak")) or entry, ltp)
+        step = parse_number(trailing.get("step_r"))
+        base = parse_number(state.get("trail_level")) or entry
         # T-2844: a target reached since the last trail answer is a rung of the target ladder (levels.trailing_step):
         # asked even when the peak is not one trail step beyond the last trail level
         ladder_due = int(pos.get("targets_hit") or 0) > int(state.get("targets_hit") or 0)
@@ -420,27 +410,27 @@ class LevelsMixin:
         # price of the read that first finds a leg starts no trail. The stop stays and the best price starts from the
         # entry; from the next read the rule runs as always. A target reached on that read still moves the stop to its
         # ladder rung (T-2844): only ``first_read`` changes, never a stop already moved.
-        first_read = _num(pos.get("peak")) is None and _num(state.get("peak")) is None
+        first_read = parse_number(pos.get("peak")) is None and parse_number(state.get("peak")) is None
         if first_read and not ladder_due:
             pos["peak"] = entry
             await asyncio.to_thread(self._save_one, pos, now)
             return
-        if step is None or (not ladder_due and (peak <= (_num(pos.get("peak")) or entry)
+        if step is None or (not ladder_due and (peak <= (parse_number(pos.get("peak")) or entry)
                                                 or peak < base + step * risk)):
-            pos["peak"] = max(_num(pos.get("peak")) or entry, peak)
+            pos["peak"] = max(parse_number(pos.get("peak")) or entry, peak)
             return
         pos["peak"] = peak
         # owner 5 Nov 2026: the trail is measured on the levels this leg is tracked on (its stop at entry and its
         # targets, the table's), never on levels the ideas service recomputes at the moment of the trail call
         # T-2793: the targets the last answer covered, so a target reached since restarts the trail from it (the idea
         # engine's rule, lifecycle.step_option); a state stored before T-2793 counts as answered up to now
-        answered = int(state["targets_hit"]) if _num(state.get("targets_hit")) is not None \
+        answered = int(state["targets_hit"]) if parse_number(state.get("targets_hit")) is not None \
             else int(pos.get("targets_hit") or 0)
         answer = await self._levels(client, pos, {**state, "peak": peak, "stop": stop,
                                                   "targets_hit": pos.get("targets_hit", 0), "targets_answered": answered,
                                                   "initial_stop": initial, "targets": list(targets)})
         moved = (answer.get("trailing") or {}) if answer.get("status") == "AVAILABLE" else {}
-        new_stop = _num(moved.get("trailing_stop"))
+        new_stop = parse_number(moved.get("trailing_stop"))
 
         def trail_events() -> None:
             """T-3520: the TRAIL_MOVED emit and the save, on a worker thread (one connect, same order)."""
@@ -478,7 +468,7 @@ class LevelsMixin:
         """T-3194: a leg past a stop already reported today, a believable price ``exits.position_alerts.deeper_r`` R further
         past it: one more stop alert for that level, so a folded re-hit is never silence on a real fall."""
         found = position_state.deeper_level(pos, sign, position_state.load_config(), position_state.day_of(now))
-        ltp = _num(pos.get("ltp"))
+        ltp = parse_number(pos.get("ltp"))
         if found is None or ltp is None or sign * (ltp - found[0]) > 0:
             return None
         read = await self._read_stop(client, pos, found[0], sign, now)
@@ -605,23 +595,23 @@ class LevelsMixin:
         """T-1115: the trail behind a stop that is no longer the rule stop as first set: the initial stop, the stop now
         and each TRAIL_MOVED of the leg (time, from, to, peak; an event stored before T-1115 has no previous / new stop
         and reads them from its stored current_stop). None when the stop was never trailed (the plain STOP_HIT)."""
-        if _num(stop) is None or _num(initial) is None or _num(stop) == _num(initial):
+        if parse_number(stop) is None or parse_number(initial) is None or parse_number(stop) == parse_number(initial):
             return None
         rows = conn.execute("SELECT at, type, payload FROM personal_events WHERE position_id=? AND type IN (?, ?) "
                             "ORDER BY at, rowid", (pos["id"], "TRAIL_MOVED", signal_levels.LEVELS_UPDATED)).fetchall()
-        history, previous = [], _num(initial)
+        history, previous = [], parse_number(initial)
         for row in rows:
             payload = json.loads(row["payload"])
             if row["type"] == signal_levels.LEVELS_UPDATED and payload.get("new_stop") is None:
                 continue   # T-2792: a signal update that moved only the targets is no stop move
-            to = _num(payload["new_stop"] if payload.get("new_stop") is not None else payload.get("current_stop"))
-            start = _num(payload["previous_stop"]) if payload.get("previous_stop") is not None else previous
-            history.append({"at": row["at"], "from": start, "to": to, "peak": _num(payload.get("peak"))})
+            to = parse_number(payload["new_stop"] if payload.get("new_stop") is not None else payload.get("current_stop"))
+            start = parse_number(payload["previous_stop"]) if payload.get("previous_stop") is not None else previous
+            history.append({"at": row["at"], "from": start, "to": to, "peak": parse_number(payload.get("peak"))})
             previous = to if to is not None else previous
         moved_at = _parse(history[-1]["at"]) if history else None
-        text = f"trailed from {_num(initial):g}" + (
+        text = f"trailed from {parse_number(initial):g}" + (
             f", last moved at {moved_at.astimezone(IST):%H:%M} IST" if moved_at else "")
-        return {"initial_stop": _num(initial), "stop": _num(stop), "moves": len(history), "history": history,
+        return {"initial_stop": parse_number(initial), "stop": parse_number(stop), "moves": len(history), "history": history,
                 "text": text}
 
     @staticmethod
@@ -638,10 +628,10 @@ class LevelsMixin:
         (premium bars' ATR) is not available to the Tracker, so a trailed or user stop gives no STOP_NEAR (UNAVAILABLE),
         never a percent-of-risk guess. None when any input is unknown or the index spot is frozen (RV-003)."""
         levels = pos.get("levels") or {}
-        level, initial = _num(levels.get("underlying_invalidation")), _num(levels.get("stop"))
+        level, initial = parse_number(levels.get("underlying_invalidation")), parse_number(levels.get("stop"))
         if pos.get("kind") != "OPTION" or pos.get("side") != "BUY" or level is None:
             return None
-        if _num(pos.get("current_stop")) != initial:
+        if parse_number(pos.get("current_stop")) != initial:
             return None   # the stop was trailed: it is a premium level now (path b), not the invalidation
         cfg = self._rb_cfg()
         timeframe = levels.get("setup_timeframe") or (cfg.get("stop_check") or {}).get("personal_setup_timeframe")
@@ -658,13 +648,13 @@ class LevelsMixin:
         if not self._underlying_fresh(data, now):
             return None
         atr = (data.get("atr") or {}).get(str(timeframe))
-        k = _num((cfg.get("stop_check") or {}).get("atr_multiple"))
+        k = parse_number((cfg.get("stop_check") or {}).get("atr_multiple"))
         if atr is None or atr <= 0 or k is None:
             return None
         direction = 1 if pos.get("option_type") == "CE" else -1   # long CE: the invalidation is below the spot
         spot = data["ltp"]
         distance = round(direction * (spot - level), 2)
-        entry_spot = _num((levels.get("inputs") or {}).get("spot"))
+        entry_spot = parse_number((levels.get("inputs") or {}).get("spot"))
         initial_distance = None if entry_spot is None else direction * (entry_spot - level)
         suppressed = initial_distance is not None and initial_distance < k * atr   # the card said TOO_TIGHT
         # T-2005 (26 Oct IREDA 105CE: a critical STOP_HIT on a 0.02-point LTP touch of the invalidation while the
@@ -672,7 +662,7 @@ class LevelsMixin:
         # timeframe closes through it, the rule the idea engine exits on (lifecycle.manage_exits "exits at a bar
         # close": underlying.close beyond underlying_invalidation; config/ideas.yaml exits.underlying_invalidation).
         # A last-trade touch without that close is a warning (STOP_NEAR), never the critical stop hit.
-        close = _num((data.get("close") or {}).get(str(timeframe)))
+        close = parse_number((data.get("close") or {}).get(str(timeframe)))
         # T-2663 (2 Nov NTPC 322.5CE: STOP_HIT at the open instant 09:17:36, "closed a 5m bar at 315.55" = the previous
         # session's last bar, before today's first 5m bar had closed; premium 7.20 far above the stop 4.95): only a bar
         # that closed at or after the position opened can break its invalidation.
@@ -704,7 +694,7 @@ class LevelsMixin:
                                                      costs=costs_cfg)
         known = record is not None and record["state"] in (expiry_settlement.CASH_EXERCISED,
                                                            expiry_settlement.EXPIRED_WORTHLESS)
-        settle = record["intrinsic"] if known else _num(expired.get("settle_price"))
+        settle = record["intrinsic"] if known else parse_number(expired.get("settle_price"))
         qty = abs(pos.get("quantity") or 0)
         sign = 1 if pos.get("side") == "BUY" else -1
         base = {"status": "CLOSED", "name": name, "side": pos.get("side"), "kind": pos.get("kind"),
@@ -722,20 +712,20 @@ class LevelsMixin:
             return {**base, "realised_gross": None, "charges": None, "realised_reason": why, "charges_reason": why}
         if day_basis:
             carried = self._carried_on(pos, today) if today else bool(pos.get("carried"))
-            tf = fills_basis.today_figures(pos.get("side"), "OPEN", _num(pos.get("realised")),
-                                           round(sign * (settle - (_num(pos.get("avg_price")) or 0.0)) * qty, 2)
-                                           if _num(pos.get("avg_price")) is not None else None,
+            tf = fills_basis.today_figures(pos.get("side"), "OPEN", parse_number(pos.get("realised")),
+                                           round(sign * (settle - (parse_number(pos.get("avg_price")) or 0.0)) * qty, 2)
+                                           if parse_number(pos.get("avg_price")) is not None else None,
                                            carried, pos.get("carry_day"))
             gross = (None if tf["realised_today"] is None or tf["unrealised_today"] is None
                      else round(tf["realised_today"] + tf["unrealised_today"], 2))
             reason = tf["pnl_today_reason"]
         else:
-            avg, realised = _num(pos.get("avg_price")), _num(pos.get("realised"))
+            avg, realised = parse_number(pos.get("avg_price")), parse_number(pos.get("realised"))
             gross = None if avg is None or realised is None else round(realised + sign * (settle - avg) * qty, 2)
             reason = None if gross is not None else f"entry or realised P&L unknown on {name}"
         paid = fills_basis.open_leg_charges(pos.get("kind"), pos.get("product"), pos.get("side"),
-                                            _num(pos.get("entry_value_today")), pos.get("entry_order_values"),
-                                            _num(pos.get("exit_value")), pos.get("exit_order_values"), costs_cfg,
+                                            parse_number(pos.get("entry_value_today")), pos.get("entry_order_values"),
+                                            parse_number(pos.get("exit_value")), pos.get("exit_order_values"), costs_cfg,
                                             exchange=pos.get("exchange"), tradingsymbol=pos.get("tradingsymbol"))
         stt, stt_why = 0.0, None   # exercise STT is a bought option's only (a sold option or a future pays none)
         if record is not None and pos.get("kind") == "OPTION" and sign == 1:
@@ -759,7 +749,7 @@ class LevelsMixin:
         if expired is not None and pos.get("status") != "CLOSED":
             return self._expired_inputs(pos, expired, costs_cfg, day_basis, today)
         name = pos.get("display_name") or pos.get("tradingsymbol")
-        realised = _num(pos.get("realised"))
+        realised = parse_number(pos.get("realised"))
         extra: dict = {}
         carried = self._carried_on(pos, today) if today else bool(pos.get("carried"))
         if day_basis:
@@ -792,13 +782,13 @@ class LevelsMixin:
         force = stop_in_force(pos)   # T-2003: the one stop (owner plan > broker GTT > core rule)
         stop, source = force["stop"], force["source"]
         open_qty = abs(pos.get("quantity") or 0) or None
-        avg = _num(pos.get("avg_price"))
+        avg = parse_number(pos.get("avg_price"))
         # owner 5 Nov 2026: since entry (risk_now), a leg whose fills were never stored has its entry charges ESTIMATED
         # from the average entry x quantity (labelled); the day basis keeps "unknown" (today's orders are not known)
         estimate = round(avg * open_qty, 2) if not day_basis and avg and open_qty else None
         paid = fills_basis.open_leg_charges(pos.get("kind"), pos.get("product"), pos.get("side"),
-                                            _num(pos.get("entry_value_today")), pos.get("entry_order_values"),
-                                            _num(pos.get("exit_value")), pos.get("exit_order_values"), costs_cfg,
+                                            parse_number(pos.get("entry_value_today")), pos.get("entry_order_values"),
+                                            parse_number(pos.get("exit_value")), pos.get("exit_order_values"), costs_cfg,
                                             exchange=pos.get("exchange"), tradingsymbol=pos.get("tradingsymbol"),
                                             estimate_value=estimate)
         if day_basis:
@@ -825,7 +815,7 @@ class LevelsMixin:
         """T-539: average of the open lots with the carried lots still open priced at the previous close instead of the
         carry price (FIFO: the carried lot is the oldest). None when the close or carry price is unknown."""
         cd = pos.get("carry_day") or {}
-        price, close = _num(cd.get("carry_price")), _num(cd.get("prev_close"))
+        price, close = parse_number(cd.get("carry_price")), parse_number(cd.get("prev_close"))
         if avg is None or not open_qty or price is None or close is None:
             return None
         closed = min(int(cd.get("quantity") or 0), int(cd.get("closed_quantity") or 0))
@@ -842,7 +832,7 @@ class LevelsMixin:
         inputs = self._risk_inputs({**pos, "current_stop": stop, "user_plan": None}, self._costs())
         # T-2004 (26 Oct NIFTY 22600CE leg 3: the message named the trailing stop 150.6 but said Rs 7,009.76, the loss
         # at the broker GTT stop 120, the farther stop the risk read then picked): the loss is at THIS stop only
-        inputs["current_stop"] = _num(stop)
+        inputs["current_stop"] = parse_number(stop)
         at = daily_budget.leg_at_stop(inputs, self._costs())
         if at["pnl_at_stop"] is None:
             return ""
@@ -882,8 +872,8 @@ class LevelsMixin:
         plan (state in ``user_plan.alerts``; the event discriminator names the plan level). The core rule levels stay
         reference only. No STOP_NEAR: the near check is one ATR of the rule's underlying invalidation, which an own
         stop does not have (UNAVAILABLE, as for a user stop before)."""
-        plan, ltp = pos["user_plan"], _num(pos.get("ltp"))
-        stop = _num(plan.get("stop"))
+        plan, ltp = pos["user_plan"], parse_number(pos.get("ltp"))
+        stop = parse_number(plan.get("stop"))
         if ltp is None or stop is None:
             with self.repo.connect() as conn:
                 self._save(conn, pos, now)
@@ -925,7 +915,7 @@ class LevelsMixin:
         facts = self._time_facts(pos, now)
         # T-2100: a carried plan (NRML / CNC, expiry after today) has no rule plan exit (time_facts.plan_exit_applies,
         # option_facts.plan_exit_rule): minutes_to_plan_exit is None, so only the owner's own exit time can fire
-        minutes, before = facts.get("minutes_to_plan_exit"), _num(facts.get("minutes_before"))
+        minutes, before = facts.get("minutes_to_plan_exit"), parse_number(facts.get("minutes_before"))
         at = (facts.get("plan_exit_at") or "")[11:16]
         whose, key = "Plan exit", at
         own_exit = _parse((own_plan(pos) or {}).get("exit_at"))
@@ -940,7 +930,7 @@ class LevelsMixin:
             charge = facts.get("auto_square_off_charge") or {}
             tail = (f" Zerodha squares off MIS F&O at {facts.get('mis_square_off_at')}"
                     + (f" ({rupees(charge['rupees_per_order'])} + {charge['gst_pct']:g} % GST per order)."
-                       if _num(charge.get("rupees_per_order")) is not None and _num(charge.get("gst_pct")) is not None
+                       if parse_number(charge.get("rupees_per_order")) is not None and parse_number(charge.get("gst_pct")) is not None
                        else "."))
         elif facts.get("mis_applies") is False:
             tail = f" {pos.get('product')}: not auto squared off; overnight carry (the rules are intraday only by default)."   # D-001
@@ -989,11 +979,11 @@ class LevelsMixin:
                 expiry = None
             g = self._greek_inputs(pos)
             return option_facts.profit_steps(
-                avg=_num(pos.get("avg_price")), lot=g["lot"], ltp=g["premium"],
+                avg=parse_number(pos.get("avg_price")), lot=g["lot"], ltp=g["premium"],
                 targets=(pos.get("levels") or {}).get("targets") or [], costs=costs_cfg or {},
                 cfg=type(self)._tf_cfg, now=now, side=pos.get("side"), option_type=g["side"], strike=g["strike"],
                 expiry=expiry, spot=g["spot"], iv_pct=g["iv_pct"], symbol=pos.get("underlying"),
-                exchange=pos.get("exchange"), tick=_num(pos.get("tick_size")))
+                exchange=pos.get("exchange"), tick=parse_number(pos.get("tick_size")))
         except Exception:  # noqa: BLE001 - information only: a failed build leaves the card without steps
             log.warning("profit_steps_failed id=%s", pos.get("id"), exc_info=True)
             return None
@@ -1006,13 +996,13 @@ class LevelsMixin:
         Missing values stay None: option_guide then says the Greeks are UNAVAILABLE, never a guess."""
         levels = pos.get("levels") or {}
         inputs = levels.get("inputs") or {}
-        vol = _num(inputs.get("implied_vol"))
-        spot = _num((pos.get("underlying_quote") or {}).get("ltp")) or _num(inputs.get("spot"))
+        vol = parse_number(inputs.get("implied_vol"))
+        spot = parse_number((pos.get("underlying_quote") or {}).get("ltp")) or parse_number(inputs.get("spot"))
         return {"horizon": levels.get("horizon"), "tradingsymbol": pos.get("tradingsymbol"),
-                "underlying": pos.get("underlying"), "strike": _num(pos.get("strike")),
+                "underlying": pos.get("underlying"), "strike": parse_number(pos.get("strike")),
                 "side": pos.get("option_type") if pos.get("option_type") in ("CE", "PE") else None,
-                "spot": spot, "iv_pct": vol * 100.0 if vol else None, "premium": _num(pos.get("ltp")),
-                "lot": _num(pos.get("lot_size"))}
+                "spot": spot, "iv_pct": vol * 100.0 if vol else None, "premium": parse_number(pos.get("ltp")),
+                "lot": parse_number(pos.get("lot_size"))}
 
     def _maintenance(self, now: datetime) -> str | None:
         """T-408: the planned-update flag written by `marketmind update/restart` ($MAINT in scripts/marketmind.sh),
