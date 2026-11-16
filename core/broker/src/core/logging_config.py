@@ -12,6 +12,14 @@ class ServerLoggerAdapter(logging.LoggerAdapter):
     Logger adapter that automatically adds structured event metadata.
     """
 
+    def process(self, msg, kwargs):
+        """16 Nov 2026 (live: broker 0 rows in the central log store in an hour, 27 lines in docker logs): the stock
+        LoggerAdapter.process (Python < 3.13) REPLACES a call's ``extra`` with the adapter's own, so every
+        ``event()`` lost its log_event / log_fields and reached shared.observability's CentralHandler as a plain INFO
+        line, which stays out of the store by design. The call's extra is merged over the adapter's instead."""
+        kwargs["extra"] = {**(self.extra or {}), **(kwargs.get("extra") or {})}
+        return msg, kwargs
+
     def event(
         self,
         event: str,
