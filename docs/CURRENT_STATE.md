@@ -13,17 +13,17 @@
 | collector | `2dd41245` | 16 Nov 04:04 IST | deploy collector 2dd41245, check passed |
 | ideas | `c9892f2b` | 16 Nov 07:47 IST | deploy/gate of c9892f2b, check passed |
 | jobs | `c9892f2b` | 16 Nov 07:47 IST | deploy/gate of c9892f2b, check passed |
-| market-data | `4be433d1` | 16 Nov 08:38 IST | emergency of 4be433d1, check passed |
+| market-data | `0cf10b2a` | 16 Nov 11:51 IST | emergency of 0cf10b2a, check passed |
 | trades | `c9892f2b` | 16 Nov 07:47 IST | deploy/gate of c9892f2b, check passed |
-| web | `cd89f067` | 16 Nov 09:16 IST | hotfix of cd89f067, check passed |
+| web | `38366d5f` | 16 Nov 11:49 IST | hotfix of 38366d5f, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 16 Nov 11:51 IST · `0cf10b2a` · emergency fix: market-data, check passed · T-3685
+- 16 Nov 11:49 IST · `38366d5f` · hotfix: web, check passed · web at 38366d5f; no ticket names this commit
 - 16 Nov 09:16 IST · `cd89f067` · hotfix: web, check passed · web at cd89f067; no ticket names this commit
 - 16 Nov 08:38 IST · `4be433d1` · emergency fix: market-data, check passed · market-data at 4be433d1; no ticket names this commit
 - 16 Nov 07:47 IST · `c9892f2b` · deployed, check passed · T-2972, T-2980, T-2987, T-3001, T-3086, T-3208, T-3244
-- 16 Nov 06:36 IST · `6c0d78b1` · deployed, check passed · T-3364, T-3463
-- 16 Nov 04:28 IST · `b8a991ed` · deployed, check passed · every service at b8a991ed; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (122):
