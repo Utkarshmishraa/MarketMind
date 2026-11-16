@@ -28,10 +28,15 @@ export function RowMood({symbol}) {
 
 /** One line for an underlying: the chip and its time words ('Live, 10:19' / 'As of the close, Fri 13 Nov'). */
 export default function MoodLine({symbol}) {
+  const client = useContext(QueryClientContext);
   const sym = moodSymbol(symbol);
+  return client && sym ? <MoodLineRead sym={sym} /> : null;   // nothing in a static render without a query client
+}
+
+function MoodLineRead({sym}) {
   const read = useMood(sym);
   const line = moodLine(read.data);
-  if (!sym || !line) return null;
+  if (!line) return null;
   return (
     <p className="ui-state" data-testid="mood-line" data-symbol={sym}>
       <MoodBadge mood={read.data} /> {line.when}

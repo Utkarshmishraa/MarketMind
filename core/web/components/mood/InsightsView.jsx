@@ -9,9 +9,13 @@ import {useMoodInsights} from '@/hooks/useMood';
 import {useNewsMine} from '@/components/ai/news/useNewsMine';
 import {MoodBadge} from './MoodLine';
 import {insightsCards} from './insights-model';
+import {safeHttpUrl} from '@/lib/safe-url';
 
 function linkRows(rows) {
-  return rows.map(r => ({label: r.label, value: r.url ? <a href={r.url} target="_blank" rel="noreferrer">{r.value}</a> : r.value}));
+  return rows.map(r => {
+    const href = safeHttpUrl(r.url);
+    return {label: r.label, value: href ? <a href={href} target="_blank" rel="noreferrer">{r.value}</a> : r.value};
+  });
 }
 
 /** The cards of the page from the server's model (pure model in insights-model.js; React nodes here). */
