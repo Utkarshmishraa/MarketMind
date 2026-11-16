@@ -10,7 +10,7 @@
     "report": "local-data/reviews/2026-11-17-custom-strategy.md",
     "study": "core/backtest/tools/custom_family.py on the rules test program runner, development sessions 2018-01-01..2024-04-25 only (no holdout read, nothing added to holdout_spent.jsonl)",
     "method": "purged expanding walk-forward (backtest.splits.walk_forward; test blocks of 250 sessions from 2020-01-01, 2 sessions purged); inside each TRAINING window the cell picks, among 20 variants, the one with the highest session-clustered t of the base net per lot (>= 30 trades, positive mean), applied unchanged to the next test block",
-    "cell_NIFTY_PE_walk_forward_out_of_sample": "332 trades 2020-2024: +558 / lot base, +537 stress, t 2.87, halves +1,039 / +78, 4 of 5 years positive, mirror (same instant, opposite side) +400 a trade p 0.08: SMALL EDGE (below the 75-cell Bonferroni bar t 3.21)",
+    "cell_NIFTY_PE_walk_forward_out_of_sample": "332 trades 2020-2024: +558 / lot base, +537 stress, t 2.87, halves +1,039 / +78, 4 of 5 years positive, mirror (same instant, opposite side) +400 a trade p 0.08: SMALL EDGE (below the 95-cell Bonferroni bar t 3.28)",
     "frozen_variant_on_all_development_sessions": "555 trades 2018-2024: +440 / lot base, +409 stress, t 4.07, 7 of 7 years: selected on these sessions, so this figure is in-sample",
     "costs": "MODELLED premium (Black-Scholes on the engine's VIX path), measured half-spread NIFTY 0.13 % median; no real option price before Oct 2026"
   },
