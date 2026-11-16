@@ -326,3 +326,12 @@ def test_t3340_the_cleanup_records_the_wsl_disk_file_read_only():
     assert "df -B1 --output=used /" in body
     for forbidden in ("Optimize-VHD", "diskpart", "--shutdown", "--terminate", "fstrim", "Remove-Item"):
         assert forbidden not in body, forbidden
+
+
+def test_t2972_operations_log_retention_is_read_as_whole_utc_days():
+    """T-2972: the Operations log is pruned by whole UTC days (shared.observability.archive), so its registry row says
+    so and the survey passes it on; every other store keeps the IST-day default."""
+    stores = json.loads((ROOT / "core" / "config" / "storage_stores.json").read_text(encoding="utf-8"))["stores"]
+    spec = next(s for s in stores if s["id"] == "operations-log")["retention"]
+    assert ss.retention(spec, None)["day_basis"] == "utc"
+    assert ss.retention({"kept": "forever"}, None)["day_basis"] == "ist"

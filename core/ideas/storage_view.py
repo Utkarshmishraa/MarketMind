@@ -178,7 +178,11 @@ def _store_row(raw: dict, history: list[dict], today: str, now: datetime) -> dic
     if raw.get("state") != "ok":
         return {**row, "level": "check", "why": f"could not be read: {raw.get('reason') or 'no reason given'}"}
     keep = row["kept_days"]
-    if keep and isinstance(row["span_days"], int) and row["span_days"] > keep + 1:
+    # a rule of N whole days keeps N days plus today (N + 1 dates). T-2972 root cause (16 Nov 01:11 survey: "holds 9
+    # days but its rule keeps 7" on a correct prune): a store cleaned by whole UTC days, read as IST dates, spans one
+    # date more (its newest rows after 18:30 UTC are already tomorrow in IST; the nightly survey runs then).
+    allowed = (keep + 2 if ret.get("day_basis") == "utc" else keep + 1) if keep else None
+    if keep and isinstance(row["span_days"], int) and row["span_days"] > allowed:
         return {**row, "level": "check",
                 "why": f"holds {row['span_days']} days but its rule keeps {keep}: the clean-up may not be running"
                 + (f"; {cleanup_why}" if cleanup_why else "")}
