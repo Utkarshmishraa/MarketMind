@@ -1,5 +1,4 @@
 import json
-import math
 import os
 from datetime import datetime, timezone
 from pathlib import Path
@@ -9,6 +8,7 @@ from shared.contracts.kite_session import PRIMARY_ACCOUNT
 from src.services.ai_orchestrator import AIOrchestrator
 from src.services import broker_config_service
 from src.core.numbers import finite_or
+from shared.contracts.numeric import parse_number
 
 
 def _load_env_files() -> dict[str, str]:
@@ -105,22 +105,11 @@ def _normalize_mutual_funds(raw: list) -> list[dict]:
             "navPrice": nav,
             "currentValue": current_value,
             "pnl": pnl,
-            "dayChangePct": _known(item.get("dayChangePct")),   # review 23 Oct: unknown stays None, never 0 %
+            "dayChangePct": parse_number(item.get("dayChangePct")),   # review 23 Oct: unknown stays None, never 0 %
             "category": str(item.get("category", "Equity")),
             "broker": str(item.get("broker", "zerodha")),
         })
     return out
-
-
-def _known(value) -> float | None:
-    """A finite number, or None when missing/invalid (T-154: never a silent 0)."""
-    if value is None or isinstance(value, bool) or value == "":
-        return None
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return number if math.isfinite(number) else None
 
 
 def _load_snapshot_holdings(kite_account: str | None = None) -> list[dict]:
@@ -144,16 +133,16 @@ def _load_snapshot_holdings(kite_account: str | None = None) -> list[dict]:
                 "symbol": str(item.get("symbol", "UNKNOWN")),
                 # T-154: unknown numbers stay None (never a silent 0) and the snapshot's completeness flags
                 # travel with the holding, so the analysis can report PARTIAL totals.
-                "quantity": _known(item.get("quantity")),
-                "avgPrice": _known(item.get("avgPrice")),
-                "ltp": _known(item.get("ltp")),
-                "pnl": _known(item.get("pnl")),
-                "dataComplete": item.get("dataComplete", all(_known(item.get(k)) is not None
+                "quantity": parse_number(item.get("quantity")),
+                "avgPrice": parse_number(item.get("avgPrice")),
+                "ltp": parse_number(item.get("ltp")),
+                "pnl": parse_number(item.get("pnl")),
+                "dataComplete": item.get("dataComplete", all(parse_number(item.get(k)) is not None
                                                              for k in ("quantity", "avgPrice", "ltp", "pnl"))),
                 "missingFields": list(item.get("missingFields") or []),
                 # T-1438: a day change the broker did not send stays None (the page says so), never 0.00 %.
-                "dayChangePct": _known(item.get("dayChangePct")),
-                "soldQuantity": _known(item.get("soldQuantity")),   # T-2389: sold, not settled (never held)
+                "dayChangePct": parse_number(item.get("dayChangePct")),
+                "soldQuantity": parse_number(item.get("soldQuantity")),   # T-2389: sold, not settled (never held)
                 "sector": str(item.get("sector", "Unknown") or "Unknown"),
                 "exchange": str(item.get("exchange", "") or ""),
                 "instrumentToken": item.get("instrument_token") or item.get("instrumentToken"),
@@ -167,18 +156,18 @@ def _load_snapshot_holdings(kite_account: str | None = None) -> list[dict]:
 def _normalize_holding(item: dict) -> dict:
     # T-154: CSV and snapshot-fallback holdings follow the same rule as live ones — unknown stays None.
     if {"symbol", "avgPrice", "ltp"}.issubset(item.keys()):
-        quantity, avg_price, ltp = _known(item.get("quantity")), _known(item.get("avgPrice")), _known(item.get("ltp"))
-        day_change_pct = _known(item.get("dayChangePct"))
+        quantity, avg_price, ltp = parse_number(item.get("quantity")), parse_number(item.get("avgPrice")), parse_number(item.get("ltp"))
+        day_change_pct = parse_number(item.get("dayChangePct"))
         symbol = item.get("symbol") or "UNKNOWN"
     else:
-        quantity = _known(item.get("quantity"))
-        avg_price, ltp = _known(item.get("average_price")), _known(item.get("last_price"))
-        day_change_pct = _known(item.get("day_change_percentage"))
-        close = _known(item.get("close_price"))
+        quantity = parse_number(item.get("quantity"))
+        avg_price, ltp = parse_number(item.get("average_price")), parse_number(item.get("last_price"))
+        day_change_pct = parse_number(item.get("day_change_percentage"))
+        close = parse_number(item.get("close_price"))
         if "close_price" in item and (close is None or close <= 0):
             day_change_pct = None   # no previous close: Kite's 0 % is not a measurement (holdings_sync_service, 23 Oct)
         symbol = item.get("tradingsymbol") or item.get("instrument_token") or "UNKNOWN"
-    pnl = _known(item.get("pnl"))
+    pnl = parse_number(item.get("pnl"))
     if pnl is None and None not in (ltp, avg_price, quantity):
         pnl = (ltp - avg_price) * quantity
 
@@ -188,7 +177,7 @@ def _normalize_holding(item: dict) -> dict:
         "avgPrice": avg_price,
         "ltp": ltp,
         "pnl": pnl,
-        "soldQuantity": _known(item.get("soldQuantity")),   # T-2389 (holdings_sync_service: Kite used_quantity)
+        "soldQuantity": parse_number(item.get("soldQuantity")),   # T-2389 (holdings_sync_service: Kite used_quantity)
         "soldSettlesOn": item.get("soldSettlesOn"),
         "dataComplete": None not in (quantity, avg_price, ltp, pnl),
         "missingFields": [k for k, v in (("quantity", quantity), ("avgPrice", avg_price), ("ltp", ltp), ("pnl", pnl))
@@ -205,7 +194,7 @@ def _normalize_holding(item: dict) -> dict:
 def _holding_signal(holding: dict) -> str:
     """Return today's direction from dayChangePct (not overall cost-basis PnL). Review 23 Oct (T-1438 rule): a day
     change the broker did not send is "unknown", never read as 0 % (flat) or replaced by the cost-basis return."""
-    day_pct = _known(holding.get("dayChangePct"))
+    day_pct = parse_number(holding.get("dayChangePct"))
     if day_pct is None:
         return "unknown"
     if day_pct >= 2.0:
@@ -249,7 +238,7 @@ def _default_analysis(holdings: list[dict]) -> dict:
         avg_price = float(holding.get("avgPrice", 0) or 0)
         last_price = float(holding.get("ltp", 0) or 0)
         pnl = float(holding.get("pnl", 0) or 0)
-        day_pct = _known(holding.get("dayChangePct"))   # None = unknown (T-1438), never 0 %
+        day_pct = parse_number(holding.get("dayChangePct"))   # None = unknown (T-1438), never 0 %
         portfolio_weight = 0.0 if total_value <= 0 else round((last_price * quantity) / total_value * 100, 2)
         pnl_pct = 0.0 if avg_price <= 0 else round(((last_price / avg_price) - 1) * 100, 2)
         drawdown_from_high = 0.0
@@ -442,7 +431,7 @@ def mark_sold_not_settled(holdings: list[dict], kite_account: str | None = None)
             settles = market_state_service.settlement_day(sale["day"]) if sale else None
         except Exception:   # noqa: BLE001 - a date we cannot read stays unknown; the sold quantity is still shown
             settles = None
-        sold, held = _known(item.get("soldQuantity")) or 0.0, _known(item.get("quantity"))
+        sold, held = parse_number(item.get("soldQuantity")) or 0.0, parse_number(item.get("quantity"))
         if sale and settles and today and today <= settles and held is not None:
             missed = sale["quantity"] - sold
             if 0 < missed <= held:   # Kite still lists the sold shares as held

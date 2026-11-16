@@ -50,6 +50,7 @@ from shared.data_dirs import BACKTEST_DATA_DIR   # T-2519: the one list of the d
 from ideas.paper_ledger import LIVE, PaperLedger, ledger_path
 from ideas import clock as clk, reward_risk
 from shared.contracts import trades_client   # T-2838: the one trades URL rule
+from shared.contracts.numeric import to_float
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 
@@ -144,12 +145,6 @@ def tag_version(cuts: dict) -> str:
 
 
 # -- small helpers ---------------------------------------------------------------------------------------------------
-def _num(value) -> float | None:
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return number if number == number and abs(number) != float("inf") else None
 
 
 def _at(value) -> datetime | None:
@@ -238,8 +233,8 @@ def level_inputs(events: list[dict]) -> dict | None:
 
 def seen_after_s(event: dict) -> float | None:
     late = event["detail"].get("late_detection")
-    if isinstance(late, dict) and _num(late.get("seconds")) is not None:
-        return _num(late["seconds"])
+    if isinstance(late, dict) and to_float(late.get("seconds")) is not None:
+        return to_float(late["seconds"])
     bar, seen = _at(event.get("bar_time") or event.get("at")), _at(event.get("detected_at"))
     return (seen - bar).total_seconds() if bar and seen else None
 
@@ -316,7 +311,7 @@ def tag_premium_only(ev, ctx, cuts) -> dict:
 def tag_levels_scale(ev, ctx, cuts) -> dict:
     tag = "LEVELS_OUT_OF_SCALE"
     li = ev["level_inputs"] or {}
-    stop_atr, daily = _num(li.get("stop_atr")), _num(li.get("atr"))
+    stop_atr, daily = to_float(li.get("stop_atr")), to_float(li.get("atr"))
     if stop_atr is None or daily is None:
         return _missing(tag, "levels are not ATR-scaled for this idea (no level_inputs stop_atr / atr stored; the "
                              "5-minute ATR is not stored at entry either)")
@@ -348,7 +343,7 @@ def tag_rr_fail_shown(ev, ctx, cuts) -> dict:
     if shown is None:
         return _missing(tag, "no notification-log row for the entry event")
     failed = "risk_reward" in (gate.get("failed") or [])
-    value = {"reward_risk_t1": _num(entry["detail"]["evidence"].get("reward_risk_t1")), "shown": bool(shown),
+    value = {"reward_risk_t1": to_float(entry["detail"]["evidence"].get("reward_risk_t1")), "shown": bool(shown),
              "rr_failed": failed}
     return _row(tag, TAGGED if failed and shown else CLEAR, value)
 
@@ -367,7 +362,7 @@ def tag_late(ev, ctx, cuts) -> dict:
     entry = ev["entry"]
     late = (entry or {}).get("detail", {}).get("late_detection")
     if isinstance(late, dict):
-        return _row(tag, TAGGED, {"seconds": _num(late.get("seconds")), "target_seconds": _num(late.get("target_seconds"))})
+        return _row(tag, TAGGED, {"seconds": to_float(late.get("seconds")), "target_seconds": to_float(late.get("target_seconds"))})
     if entry is None or seen_after_s(entry) is None:
         return _missing(tag, "the entry event has no bar time / detection time")
     return _row(tag, CLEAR, {"seconds": round(seen_after_s(entry), 1)})
@@ -448,7 +443,7 @@ def tag_chased(ev, ctx, cuts) -> dict:
     if match["state"] != "MATCHED":
         return _missing(tag, f"own trade match ambiguous ({match.get('reason')}) and no recorded idea-position link")
     row = ev["row"]
-    fill, entry = _num(match.get("entry_price")), _num(row.get("card_entry"))
+    fill, entry = to_float(match.get("entry_price")), to_float(row.get("card_entry"))
     if fill is None and match.get("reason"):
         return _missing(tag, match["reason"])
     if fill is None or not entry:
@@ -457,7 +452,7 @@ def tag_chased(ev, ctx, cuts) -> dict:
     sign = 1 if side == "BUY" else -1
     pct = round(sign * (fill - entry) / entry * 100, 2)
     # T-1522: the one helper from the fill; T1 by name (the journal row keeps the first target only)
-    rr = reward_risk.value(fill, _num(row.get("stop")), [_num(row.get("target_1"))], "t1", side=side)
+    rr = reward_risk.value(fill, to_float(row.get("stop")), [to_float(row.get("target_1"))], "t1", side=side)
     value = {"fill": fill, "card_entry": entry, "pct_past_entry": pct, "reward_risk_from_fill": rr,
              "basis": match.get("basis"), "position_id": match.get("position_id")}
     return _row(tag, TAGGED if pct > float(cuts["chase_pct"]) else CLEAR, value)
@@ -491,7 +486,7 @@ def tag_exit_illiquid(ev, ctx, cuts) -> dict:
         quote = tape.quote_at(symbol, probe, relabel=False)
         recorded = _at(((quote or {}).get("replay") or {}).get("recorded_at"))
         leg = (quote or {}).get("leg") or {}
-        bid, ask = _num(leg.get("bidprice")), _num(leg.get("askPrice"))
+        bid, ask = to_float(leg.get("bidprice")), to_float(leg.get("askPrice"))
         if recorded is None or abs((recorded - at).total_seconds()) > TAPE_WINDOW_S or not bid or not ask or ask < bid:
             continue
         gap = abs((recorded - at).total_seconds())
@@ -575,7 +570,7 @@ def reentries(found: dict) -> dict[str, dict | None]:
             continue
         at, other, stop, entry = max(earlier, key=lambda s: (s[0], s[1]))
         out[idea_id] = {"earlier_stopped": other, "stop_event": stop["type"], "stop_at": clk.ist_hhmm(at),
-                        "earlier_entry": _num((entry or {}).get("price")), "earlier_exit": _num(stop.get("price"))}
+                        "earlier_entry": to_float((entry or {}).get("price")), "earlier_exit": to_float(stop.get("price"))}
     return out
 
 
@@ -777,7 +772,7 @@ def _envelope(ledger: PaperLedger, **body) -> dict:
 def _outcome(rows: list[dict], cfg: dict | None) -> dict:
     from ideas.paper_scores import OK, score_cell
     block = score_cell(rows, cfg) if rows else {**score_cell([], cfg)}
-    priced = [r for r in rows if r.get("status") == "CLOSED" and _num(r.get("net_rupees_1_lot")) is not None]
+    priced = [r for r in rows if r.get("status") == "CLOSED" and to_float(r.get("net_rupees_1_lot")) is not None]
     block["net_rupees_1_lot"] = (round(sum(float(r["net_rupees_1_lot"]) for r in priced), 2)
                                  if block["status"] == OK and priced else None)
     block["net_rupees_priced"] = len(priced) if block["status"] == OK else None
@@ -894,7 +889,7 @@ def takes_block(rows: list[dict]) -> dict:
     if not rows or "taken" not in rows[0]:
         return {"status": "UNAVAILABLE", "reason": "the paper ledger rows carry no take yet (rebuilt by the next run)"}
     taken = [r for r in rows if r.get("taken") == 1]
-    priced = [r for r in taken if _num(r.get("net_rupees_1_lot")) is not None]
+    priced = [r for r in taken if to_float(r.get("net_rupees_1_lot")) is not None]
     return {"status": "OK", "ideas": len(rows), "taken": len(taken),
             "skipped": sum(r.get("taken") == 0 for r in rows), "no_link": sum(r.get("taken") is None for r in rows),
             "by_basis": dict(sorted(Counter(r.get("take_basis") for r in taken).items(), key=lambda kv: str(kv[0]))),

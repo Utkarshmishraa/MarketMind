@@ -46,6 +46,7 @@ from shared.contracts.event_kinds import STOP_HIT_KINDS, closes_idea
 from shared.contracts.provenance import record_label   # T-2642 Part 8: the one record rule, beside the vocabulary
 from ideas import clock as clk
 from ideas.paper_ledger import PaperLedger, ledger_path
+from shared.contracts.numeric import to_float
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 
@@ -133,22 +134,6 @@ def ensure_schema(conn) -> None:
 def load_cuts(path: Path = CUTS_FILE) -> dict:
     """config/alert_review.yaml ``outcomes`` (raises when missing: the job's config error)."""
     return dict((yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {})["outcomes"])
-
-
-def _num(value) -> float | None:
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return number if number == number and abs(number) != float("inf") else None
-
-
-def _at(value) -> datetime | None:
-    try:
-        moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except (TypeError, ValueError):
-        return None
-    return moment if moment.tzinfo is not None else None
 
 
 # ── signal-time facts (read from what the stores recorded then; never recomputed) ─────────────────────────────────
@@ -242,12 +227,11 @@ def quote_at_signal(card: dict | None) -> dict | None:
     if not shown and not queued:
         return None
     pick = lambda k: shown.get(k) if shown.get(k) is not None else queued.get(k)   # noqa: E731
-    return {"bid": _num(pick("bid")), "ask": _num(pick("ask")), "ltp": _num(pick("ltp")),
-            "spread_pct": _num(pick("spread_pct")), "quote_as_of": pick("quote_as_of"),
-            "quote_age_s": _num(queued.get("quote_age_s")), "verdict": pick("quote_verdict"),
+    return {"bid": to_float(pick("bid")), "ask": to_float(pick("ask")), "ltp": to_float(pick("ltp")),
+            "spread_pct": to_float(pick("spread_pct")), "quote_as_of": pick("quote_as_of"),
+            "quote_age_s": to_float(queued.get("quote_age_s")), "verdict": pick("quote_verdict"),
             "source": pick("quote_source"), "missing_reason": pick("quote_missing_reason"),
-            "volume_lots": _num(queued.get("volume_lots")), "oi_lots": _num(queued.get("oi_lots"))}
-
+            "volume_lots": to_float(queued.get("volume_lots")), "oi_lots": to_float(queued.get("oi_lots"))}
 
 
 # ── lifecycle ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -256,8 +240,8 @@ def terminal_state(row: dict, paper: dict | None) -> str | None:
     exit_type = row.get("exit_type")
     if not exit_type or row.get("outcome") == "OPEN":
         return None
-    net = _num((paper or {}).get("net_r"))
-    result = net if net is not None else _num(row.get("r_multiple"))
+    net = to_float((paper or {}).get("net_r"))
+    result = net if net is not None else to_float(row.get("r_multiple"))
     if exit_type in ("TIME_EXIT", "EXPIRY_EXIT"):
         return "TIME_EXIT"
     if exit_type == "TARGET_HIT" or (exit_type.startswith("TARGET_") and exit_type.endswith("_HIT")):
@@ -349,16 +333,16 @@ def lifecycle(idea: dict, events: list[dict], row: dict, paper: dict | None, not
 
 # ── failure reasons (deterministic rules over the record; several allowed) ──────────────────────────────────────
 def _is_loss(rec: dict) -> bool:
-    net = _num(rec.get("net_r"))
+    net = to_float(rec.get("net_r"))
     return rec["state"] in LOSS_STATES and (net is None or net < 0) and rec["state"] != "TARGET_HIT"
 
 
 def _mfe(rec: dict) -> float | None:
-    return _num(rec.get("mfe_r"))
+    return to_float(rec.get("mfe_r"))
 
 
 def _r_false_breakout(rec, cuts):
-    minutes, mfe = _num(rec.get("minutes_to_outcome")), _mfe(rec)
+    minutes, mfe = to_float(rec.get("minutes_to_outcome")), _mfe(rec)
     return (rec["state"] == "STOP_HIT" and minutes is not None and mfe is not None
             and minutes <= cuts["quick_stop_minutes"] and cuts["against_max_mfe_r"] < mfe < cuts["false_breakout_max_mfe_r"])
 
@@ -370,7 +354,7 @@ def _r_no_follow_through(rec, cuts):
 
 
 def _r_entry_too_late(rec, cuts):
-    lag = _num((rec.get("facts") or {}).get("cross_to_activated_min"))
+    lag = to_float((rec.get("facts") or {}).get("cross_to_activated_min"))
     return _is_loss(rec) and lag is not None and lag > cuts["late_trigger_minutes"]
 
 
@@ -384,29 +368,29 @@ def _r_choppy(rec, cuts):
 
 
 def _r_poor_rr(rec, cuts):
-    rr = _num(rec.get("reward_risk_t1"))
+    rr = to_float(rec.get("reward_risk_t1"))
     return _is_loss(rec) and rr is not None and rr < cuts["min_reward_risk"]
 
 
 def _r_premium_high(rec, cuts):
-    fill, entry = _num((rec.get("facts") or {}).get("entry_fill")), _num(rec.get("entry"))
+    fill, entry = to_float((rec.get("facts") or {}).get("entry_fill")), to_float(rec.get("entry"))
     return (_is_loss(rec) and rec.get("kind") == "OPTION" and fill is not None and entry
             and 100 * (fill - entry) / entry > cuts["premium_chase_pct"])
 
 
 def _r_theta(rec, cuts):
-    minutes = _num(rec.get("minutes_to_outcome"))
+    minutes = to_float(rec.get("minutes_to_outcome"))
     return (rec["state"] == "TIME_EXIT" and _is_loss(rec) and rec.get("kind") == "OPTION"
             and str(rec.get("side") or "BUY") == "BUY" and minutes is not None and minutes >= cuts["theta_hold_minutes"])
 
 
 def _r_iv_crush(rec, cuts):
-    change = _num((rec.get("facts") or {}).get("iv_change_pct"))   # no store records it yet: silent until one does
+    change = to_float((rec.get("facts") or {}).get("iv_change_pct"))   # no store records it yet: silent until one does
     return _is_loss(rec) and change is not None and change <= cuts["iv_crush_pct"]
 
 
 def _r_wide_spread(rec, cuts):
-    spread = _num((rec.get("quote") or {}).get("spread_pct"))
+    spread = to_float((rec.get("quote") or {}).get("spread_pct"))
     return _is_loss(rec) and spread is not None and spread > cuts["wide_spread_pct"]
 
 
@@ -416,12 +400,12 @@ def _r_liquidity(rec, cuts):
 
 
 def _r_stale(rec, cuts):
-    age = _num((rec.get("quote") or {}).get("quote_age_s"))
+    age = to_float((rec.get("quote") or {}).get("quote_age_s"))
     return _is_loss(rec) and age is not None and age > cuts["stale_quote_seconds"]
 
 
 def _r_slippage(rec, cuts):
-    beyond = _num((rec.get("facts") or {}).get("r_beyond_stop"))
+    beyond = to_float((rec.get("facts") or {}).get("r_beyond_stop"))
     return beyond is not None and beyond > cuts["slippage_r"]
 
 
@@ -505,7 +489,7 @@ def build_record(idea: dict, row: dict, paper: dict | None, notify: dict[str, di
         "rule_version": row.get("rule_version"), "config_id": (entry_ev or first).get("config_id"),
         "code_commit": (entry_ev or first).get("code_commit"), "signal_at": first.get("at"),
         "signal_detected_at": first.get("detected_at"), "triggered_at": row.get("entry_at"),
-        "entry": _num(row.get("entry")), "stop": _num(row.get("stop")), "targets": row.get("targets") or [],
+        "entry": to_float(row.get("entry")), "stop": to_float(row.get("stop")), "targets": row.get("targets") or [],
         "reward_risk_t1": reward_risk.value(row.get("entry"), row.get("stop"), (row.get("targets") or [])[:1], "t1",
                                             side=row.get("side")),
         "regime_label": row.get("regime_label"),
@@ -517,10 +501,10 @@ def build_record(idea: dict, row: dict, paper: dict | None, notify: dict[str, di
         "paper_status": paper.get("status") or "NONE", "entry_fill_basis": paper.get("entry_fill_basis"),
         "state": state, "path": path, "horizon_complete": bool(complete), "outcome": row.get("outcome"),
         "exit_type": row.get("exit_type"), "exit_at": row.get("exit_at"),
-        "gross_r": _num(paper.get("gross_r")), "net_r": _num(paper.get("net_r")),
-        "net_rupees_1_lot": _num(paper.get("net_rupees_1_lot")), "costs_rupees_1_lot": _num(paper.get("costs_rupees_1_lot")),
-        "mfe_r": _num(row.get("mfe_r")), "mae_r": _num(row.get("mae_r")),
-        "minutes_to_outcome": _num(row.get("minutes_to_outcome")),
+        "gross_r": to_float(paper.get("gross_r")), "net_r": to_float(paper.get("net_r")),
+        "net_rupees_1_lot": to_float(paper.get("net_rupees_1_lot")), "costs_rupees_1_lot": to_float(paper.get("costs_rupees_1_lot")),
+        "mfe_r": to_float(row.get("mfe_r")), "mae_r": to_float(row.get("mae_r")),
+        "minutes_to_outcome": to_float(row.get("minutes_to_outcome")),
         "chart": chart_ref(row),
         "stages": [{"event_id": e.get("event_id"), "type": e.get("type"), "at": e.get("at"),
                     "detected_at": e.get("detected_at"), "price": e.get("price")} for e in events],

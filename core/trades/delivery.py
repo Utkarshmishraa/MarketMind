@@ -19,6 +19,7 @@ Desk. The rules here (one place; every Tracker path asks them):
     trade and never a made-up exit.
 Pure functions; the holdings read itself is the server's (GET /zerodha/holdings)."""
 from __future__ import annotations
+from shared.contracts.numeric import to_float
 
 SOLD_FROM_HOLDINGS = "SOLD_FROM_HOLDINGS"
 MOVED_TO_HOLDINGS = "MOVED_TO_HOLDINGS"           # record status: the bought shares are now the account's holding
@@ -32,14 +33,6 @@ def _int(value) -> int:
         return int(float(value or 0))
     except (TypeError, ValueError):
         return 0
-
-
-def _num(value) -> float | None:
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return number if number == number and number not in (float("inf"), float("-inf")) else None
 
 
 def is_delivery(row: dict) -> bool:
@@ -88,8 +81,8 @@ def holding_carry(row: dict, holdings: list[dict] | None, read_error: str | None
     holding = holding_for(row, holdings)
     if holding is None:
         return unknown(f"the server's holdings read has no {row.get('tradingsymbol')} holding")
-    held, sold = _num(holding.get("quantity")), _num(holding.get("soldQuantity")) or 0.0
-    avg = _num(holding.get("avgPrice"))
+    held, sold = to_float(holding.get("quantity")), to_float(holding.get("soldQuantity")) or 0.0
+    avg = to_float(holding.get("avgPrice"))
     facts = {"quantity": held, "sold_quantity": sold, "average_price": avg, "exchange": holding.get("exchange")}
     if held is None or held + sold < qty:
         return unknown(f"the holding ({held} held + {sold:g} sold) does not cover the {qty} shares sold", facts)

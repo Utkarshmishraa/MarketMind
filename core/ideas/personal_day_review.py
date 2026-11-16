@@ -30,6 +30,7 @@ from ideas import pnl_contract
 from shared.contracts import kite_session
 from shared.contracts.kite_session import ACCOUNT_CHOICE_PATTERN, account_scope
 from shared.contracts.money import rupees
+from ideas.clock import parse_aware
 
 log = logging.getLogger(__name__)
 from ideas.clock import IST
@@ -49,16 +50,8 @@ def _num(value: Any) -> float | None:
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
-def _at(value: Any) -> datetime | None:
-    try:
-        moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except (TypeError, ValueError):
-        return None
-    return moment if moment.tzinfo is not None else None
-
-
 def _day_of(value: Any) -> str | None:
-    moment = _at(value)
+    moment = parse_aware(value)
     return moment.astimezone(IST).date().isoformat() if moment else None
 
 
@@ -150,11 +143,11 @@ def mark_flips(trades: list[dict], window_minutes: float) -> None:
     LOSING close (known net < 0) of that underlying."""
     window = timedelta(minutes=window_minutes)
     for trade in trades:
-        opened = _at(trade["opened_at"])
+        opened = parse_aware(trade["opened_at"])
         if opened is None or not trade["underlying"] or trade["direction"] is None:
             continue
         for prior in trades:
-            closed = _at(prior["closed_at"])
+            closed = parse_aware(prior["closed_at"])
             if (prior is trade or closed is None or prior["underlying"] != trade["underlying"]
                     or prior["direction"] in (None, trade["direction"]) or prior["net"] is None or prior["net"] >= 0):
                 continue

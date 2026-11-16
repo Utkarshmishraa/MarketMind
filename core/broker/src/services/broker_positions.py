@@ -16,7 +16,6 @@ import hashlib
 import io
 import json
 import logging
-import math
 import os
 import re
 import threading
@@ -26,6 +25,7 @@ from typing import Any
 
 import httpx
 from shared.contracts import market_data_client
+from shared.contracts.numeric import parse_number
 
 try:  # T-374: shared per-key Kite budget; absent in a standalone checkout = no extra spacing
     import kite_limiter as _kite_limiter
@@ -86,19 +86,8 @@ class KiteUnavailable(Exception):
     pass
 
 
-def _known(value) -> float | None:
-    """A finite number, or None when missing/invalid (never a silent 0)."""
-    if value is None or isinstance(value, bool) or value == "":
-        return None
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return number if math.isfinite(number) else None
-
-
 def _int_or_none(value) -> int | None:
-    number = _known(value)
+    number = parse_number(value)
     return int(number) if number is not None and number == int(number) else None
 
 
@@ -282,8 +271,6 @@ class InstrumentsUnavailable(ValueError):
     """Today's instrument list for an exchange could not be read."""
 
 
-
-
 def _ist_day() -> str:
     return datetime.now(IST).date().isoformat()
 
@@ -308,7 +295,7 @@ def parse_instruments(text: str) -> dict[int, dict]:
         if token is None:
             continue
         out[token] = {"tradingsymbol": row.get("tradingsymbol") or None, "name": (row.get("name") or "").strip() or None,
-                      "expiry": (row.get("expiry") or "").strip() or None, "strike": _known(row.get("strike")),
+                      "expiry": (row.get("expiry") or "").strip() or None, "strike": parse_number(row.get("strike")),
                       "lot_size": _int_or_none(row.get("lot_size")),
                       "instrument_type": (row.get("instrument_type") or "").strip() or None,
                       "segment": (row.get("segment") or "").strip() or None}
@@ -337,7 +324,7 @@ def _fetch_catalogue(exchange: str, client: httpx.Client | None = None) -> list[
 
 def _by_token(rows: list[dict]) -> dict[int, dict]:
     return {token: {"tradingsymbol": row.get("tradingsymbol"), "name": row.get("name") or None,
-                    "expiry": row.get("expiry") or None, "strike": _known(row.get("strike")),
+                    "expiry": row.get("expiry") or None, "strike": parse_number(row.get("strike")),
                     "lot_size": _int_or_none(row.get("lot_size")),
                     "instrument_type": row.get("instrument_type") or None, "segment": row.get("segment") or None}
             for row in rows
@@ -551,18 +538,18 @@ def normalise_position(row: dict, instrument: dict | None) -> dict:
            "instrument_token": _int_or_none(row.get("instrument_token")), "product": row.get("product"),
            "quantity": quantity, "overnight_quantity": _int_or_none(row.get("overnight_quantity")),
            "buy_quantity": _int_or_none(row.get("buy_quantity")), "sell_quantity": _int_or_none(row.get("sell_quantity")),
-           "average_price": _known(row.get("average_price")), "buy_price": _known(row.get("buy_price")),
-           "sell_price": _known(row.get("sell_price")), "last_price": _known(row.get("last_price")),
-           "pnl": _known(row.get("pnl")), "unrealised": _known(row.get("unrealised")),
-           "realised": _known(row.get("realised")), "multiplier": _known(row.get("multiplier")),
+           "average_price": parse_number(row.get("average_price")), "buy_price": parse_number(row.get("buy_price")),
+           "sell_price": parse_number(row.get("sell_price")), "last_price": parse_number(row.get("last_price")),
+           "pnl": parse_number(row.get("pnl")), "unrealised": parse_number(row.get("unrealised")),
+           "realised": parse_number(row.get("realised")), "multiplier": parse_number(row.get("multiplier")),
            # T-539: "Closing price of the instrument from the last trading day" (kite.trade/docs/connect/v3/portfolio,
            # read 9 Oct 2026): the Tracker marks a carried quantity from it for today's P&L (Kite's m2m basis)
-           "close_price": _known(row.get("close_price")),
+           "close_price": parse_number(row.get("close_price")),
            # T-3584: Kite's own m2m, "Mark to market returns (computed based on the last close and the last traded
            # price)" (https://kite.trade/docs/connect/v3/portfolio/, retrieved 2026-11-14): today's move of the
            # row, a carried quantity from the previous close. The Trades M2M tile prefers its sum; 0 is a real value
            # here (a flat row), a missing field stays None.
-           "m2m": _known(row.get("m2m"))}
+           "m2m": parse_number(row.get("m2m"))}
     if out["close_price"] == 0:   # 0 is Kite's "unknown", never a real close
         out["close_price"] = None
     if out["average_price"] == 0 and quantity:  # Kite sends 0 when the basis is unknown; never a real price
@@ -589,7 +576,7 @@ def _note_fills_change(net: list, account: str | None = None) -> None:
     each account's book is compared with its own last read (two accounts' books are never a "change")."""
     global _fills_signature
     signature = tuple(sorted((str(r.get("exchange")), str(r.get("tradingsymbol")), str(r.get("product")),
-                              _known(r.get("quantity")), _known(r.get("buy_quantity")), _known(r.get("sell_quantity")))
+                              parse_number(r.get("quantity")), parse_number(r.get("buy_quantity")), parse_number(r.get("sell_quantity")))
                              for r in net if isinstance(r, dict)))
     if account and account != kite_auth_service.PRIMARY_ACCOUNT:
         before = _fills_signatures.get(account)
@@ -630,7 +617,7 @@ def gtts(client: httpx.Client | None = None) -> dict:
             items.append({"id": row.get("id"), "status": row.get("status"), "type": row.get("type"),
                           "exchange": condition.get("exchange"), "tradingsymbol": condition.get("tradingsymbol"),
                           "instrument_token": condition.get("instrument_token"),
-                          "legs": [{"trigger": _known(trigger), "price": _known(order.get("price")),
+                          "legs": [{"trigger": parse_number(trigger), "price": parse_number(order.get("price")),
                                     **{k: order.get(k) for k in ("exchange", "tradingsymbol", "transaction_type", "product", "quantity")}}
                                    for trigger, order in zip(triggers, orders)]})
         return {"status": "AVAILABLE", "as_of": datetime.now(timezone.utc).isoformat(), "items": items}
@@ -669,7 +656,7 @@ def normalise_order(row: dict) -> dict:
     for key in ORDER_FIELDS:
         value = row.get(key)
         if key in _NUMERIC:
-            value = _known(value)
+            value = parse_number(value)
         elif key.endswith("timestamp"):
             value = _ist_iso(value)
         elif key == "modified":
@@ -931,7 +918,7 @@ def parse_tradebook(content: bytes) -> tuple[list[dict], list[str]]:
         row = {(k or "").strip().lower(): (v or "").strip() for k, v in raw.items()}
         try:
             side = row["trade_type"].upper()
-            quantity, price = _known(row["quantity"]), _known(row["price"])
+            quantity, price = parse_number(row["quantity"]), parse_number(row["price"])
             if side not in {"BUY", "SELL"}:
                 raise ValueError("trade_type must be buy or sell")
             if quantity is None or quantity <= 0 or quantity != int(quantity):

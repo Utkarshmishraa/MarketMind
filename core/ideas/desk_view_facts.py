@@ -22,18 +22,11 @@ from typing import Any
 from ideas.ideas import desk_action, my_strategies
 from shared.session import IST
 from shared.contracts.numeric import finite_number as _num
+from ideas.clock import hhmm_of
 
 ASSET_WORDS = {"index_option": "Index option", "stock_option": "Stock option", "stock": "Stock"}
 LINES_MAX = 5          # the row keeps its height: the rest of the facts are in the case cards
 IDEA_LINES_MAX = 2
-
-
-def _clock(value: Any) -> str | None:
-    from ideas.clock import ist_hhmm
-    try:
-        return ist_hhmm(datetime.fromisoformat(str(value).replace("Z", "+00:00")))
-    except (TypeError, ValueError):
-        return None
 
 
 def _day(value: Any) -> date | None:
@@ -154,7 +147,7 @@ def trace(audit: dict) -> dict:
     quote = audit.get("quote") if isinstance(audit.get("quote"), dict) else {}
     out = {"strategy_id": _strategy_words(audit.get("strategy_id")),
            "config_hash": str(audit.get("config_hash") or ""),
-           "quote_at": _clock(quote.get("quote_at")) if quote.get("quote_at") else None}
+           "quote_at": hhmm_of(quote.get("quote_at")) if quote.get("quote_at") else None}
     return {k: v for k, v in out.items() if v}
 
 
@@ -190,7 +183,7 @@ def extras(item: dict, group: str, ready: bool, as_of: Any, plain) -> dict:
     lines: list[str] = []
     risk = item.get("risk_1_lot") if isinstance(item.get("risk_1_lot"), dict) else {}
     if ready:
-        since = _clock(item.get("ready_since"))
+        since = hhmm_of(item.get("ready_since"))
         lines.append(" · ".join(x for x in (plain(risk.get("text")), f"Ready since {since}" if since else "Ready now") if x))
     advice = item.get("backtest_advisory") if isinstance(item.get("backtest_advisory"), dict) else {}
     if advice.get("text"):

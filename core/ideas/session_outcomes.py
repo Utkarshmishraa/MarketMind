@@ -40,6 +40,8 @@ from ideas.ideas.level_check import levels_issue
 from ideas.ideas.lifecycle import STAGED_FAMILIES
 from shared.session import IST
 from ideas import clock as clk
+from shared.contracts.numeric import to_float
+from ideas.clock import parse_aware
 
 _log = logging.getLogger(__name__)
 SCHEMA = "session_outcomes/1"
@@ -85,14 +87,6 @@ def provenance(idea: dict, store_mode: str, outcome_row: dict | None) -> str:
         if idea.get(key) is True:
             return names[key.upper()]
     return LIVE
-
-
-def _num(value) -> float | None:
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return number if number == number and abs(number) != float("inf") else None
 
 
 def _json(text):
@@ -151,10 +145,10 @@ def _fail_reason(label: str, exit_event: dict | None, events: list[dict], outcom
         return code, "the idea closed without reaching target 1 or the stop"
     detail = exit_event.get("detail") or {}
     parts = []
-    minutes = _num(outcome.get("minutes_to_outcome"))
+    minutes = to_float(outcome.get("minutes_to_outcome"))
     if minutes is not None:
         parts.append(f"{'stop' if label == 'STOP_FIRST' else 'exit'} {minutes:g} min after the entry alert")
-    mfe = _num(outcome.get("mfe_r"))
+    mfe = to_float(outcome.get("mfe_r"))
     if mfe is not None:
         parts.append(f"best excursion {mfe:+.2f}R before it")
     if detail.get("reason"):
@@ -165,7 +159,7 @@ def _fail_reason(label: str, exit_event: dict | None, events: list[dict], outcom
 def _rupees(kind, entry, exit_price, side, lot_size, costs_cfg, symbol=None, base=None, entry_quoted=False,
             exit_quoted=False, at_entry=None, at_exit=None) -> dict:
     """T-3132 (finding 5): the one net of a trade (paper_ledger.net_of -> option_charges.trade_net) on the session's base."""
-    entry, exit_price, lot = _num(entry), _num(exit_price), _num(lot_size)
+    entry, exit_price, lot = to_float(entry), to_float(exit_price), to_float(lot_size)
     if kind != "OPTION" or costs_cfg is None or entry is None or exit_price is None or not lot or lot <= 0:
         return dict(_NO_MONEY)
     from ideas.paper_ledger import net_of, priced_side
@@ -186,16 +180,8 @@ def _rupees(kind, entry, exit_price, side, lot_size, costs_cfg, symbol=None, bas
 def _session_base(entry_at) -> dict | None:
     """The paper cost base of the session a trade entered in (paper_ledger.cost_base), so old sessions stay on their own."""
     from ideas.paper_ledger import cost_base
-    moment = _at(entry_at)
+    moment = parse_aware(entry_at)
     return cost_base(moment.astimezone(IST).date().isoformat()) if moment is not None else None
-
-
-def _at(value) -> datetime | None:
-    try:
-        moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except (TypeError, ValueError):
-        return None
-    return moment if moment.tzinfo is not None else None
 
 
 def carry_state(events: list[dict], entry_ev: dict | None, close_ev: dict | None, plan_exit: time | None,
@@ -203,13 +189,13 @@ def carry_state(events: list[dict], entry_ev: dict | None, close_ev: dict | None
     """T-494: for an entered idea, whether it ended by the plan exit, was still open at it, and was carried overnight
     (None = not known yet, or not measurable)."""
     out = {"closed_by_plan_exit": None, "open_at_plan_exit": None, "carried_overnight": None}
-    entry_at = _at(entry_ev["at"]) if entry_ev else None
+    entry_at = parse_aware(entry_ev["at"]) if entry_ev else None
     if entry_at is None:
         return out
     day = entry_at.astimezone(IST).date()
     today = now.astimezone(IST).date()
     end = close_ev or next((e for e in events if e["type"] in _END_TYPES and e["at"] >= entry_ev["at"]), None)
-    end_at = _at(end["at"]) if end else None
+    end_at = parse_aware(end["at"]) if end else None
     out["carried_overnight"] = end_at.astimezone(IST).date() > day if end_at else (True if today > day else None)
     if plan_exit is None:
         return out
@@ -228,7 +214,7 @@ def _carry(state: dict, marks: dict, plan_exit: time | None, entry_ev: dict | No
     """T-494 (panel Q1): the plan-exit result beside the horizon result and the COUNTERFACTUAL carry from the
     recorded marks (journal.idea_marks). Nothing is interpolated: a missing mark is a null with its reason."""
     def price(kind):
-        return _num((marks.get(kind) or {}).get("price"))
+        return to_float((marks.get(kind) or {}).get("price"))
 
     plan_r = plan_basis = None
     if valid and state["closed_by_plan_exit"] and settled:
@@ -243,7 +229,7 @@ def _carry(state: dict, marks: dict, plan_exit: time | None, entry_ev: dict | No
     night = None
     next_session = (marks.get("NEXT_OPEN") or {}).get("session")
     if held and next_session and entry_ev is not None:
-        days = (date.fromisoformat(next_session) - _at(entry_ev["at"]).astimezone(IST).date()).days
+        days = (date.fromisoformat(next_session) - parse_aware(entry_ev["at"]).astimezone(IST).date()).days
         night = "WEEKNIGHT" if days == 1 else "PRE_WEEKEND_OR_HOLIDAY"
     return {**state, "plan_exit_ist": plan_exit.strftime("%H:%M") if plan_exit else None,
             "plan_exit_r": plan_r, "plan_exit_basis": plan_basis,
@@ -304,13 +290,13 @@ def _stop_touch(tape, symbol: str | None, level: float | None, at: datetime | No
     seen = priced = False
     for quote in tape.quotes_between(symbol, at - timedelta(minutes=1), at + timedelta(seconds=STOP_TAPE_WINDOW_S)):
         seen = True
-        price = _num((quote.get("leg") or {}).get(key))
+        price = to_float((quote.get("leg") or {}).get(key))
         if price is None or price <= 0:
             continue
         priced = True
-        last = _num((quote.get("leg") or {}).get("lastPrice"))
+        last = to_float((quote.get("leg") or {}).get("lastPrice"))
         if sign * (level - price) >= 0 or (last is not None and last > 0 and sign * (level - last) >= 0):
-            recorded = _at(quote["replay"]["recorded_at"])
+            recorded = parse_aware(quote["replay"]["recorded_at"])
             return {"price": min(price, level) if side == "BUY" else max(price, level), "recorded_at": recorded.isoformat(), "gap_s": round(abs((recorded - at).total_seconds()), 1),
                     "price_field": key, "source": quote.get("source")}, None
     if not seen:
@@ -333,17 +319,17 @@ def stop_slippage(close_ev: dict | None, stop, entry, risk, side: str, lot_size,
     if (close_ev.get("detail") or {}).get("reason") == "UNDERLYING_INVALIDATION":
         return None
     sign = 1 if side == "BUY" else -1
-    candle = _num(close_ev.get("price"))
+    candle = to_float(close_ev.get("price"))
     level = stop if kind == "STOP_HIT" else candle
-    at = _at(close_ev.get("at"))
+    at = parse_aware(close_ev.get("at"))
     quote, why = _stop_touch(tape, symbol, level, at, side)
     fill, basis = (quote["price"], "TAPE") if quote else (candle, "CANDLE")
     if fill is None or level is None:
         return None
     beyond = round(sign * (level - fill) / risk, 3) + 0.0   # + 0.0: never a "-0.0" in the report
-    lot = _num(lot_size)
-    detected = _at(close_ev.get("detected_at"))
-    mae = _num(mae_r)
+    lot = to_float(lot_size)
+    detected = parse_aware(close_ev.get("detected_at"))
+    mae = to_float(mae_r)
     return {"basis": basis, "basis_reason": None if quote else why, "stop_kind": kind, "stop": level, "fill": fill,
             "candle_fill": candle, "r_at_fill": round(sign * (fill - entry) / risk, 3), "r_beyond_stop": beyond,
             "rupees_beyond_stop_1_lot": round(sign * (level - fill) * lot, 2) if lot else None,
@@ -361,18 +347,18 @@ def target_fill(close_ev: dict, side: str, symbol: str | None, tape) -> tuple[fl
     its bar reached it (TAPE_BID_TOUCH). Quotes in the bar that never bid there: the first bid after the bar, whatever it
     is (TAPE_BID_AFTER). No quote in the bar, or none after it to price from: the level on a candle touch, labelled
     'touch, no quote' (TOUCH_NO_QUOTE). Queue position cannot be known from these quotes."""
-    level, at = _num(close_ev.get("price")), _at(close_ev.get("at"))
+    level, at = to_float(close_ev.get("price")), parse_aware(close_ev.get("at"))
     if tape is None or not symbol or level is None or at is None:
         return level, TOUCH_NO_QUOTE, "touch, no quote"
     key, sign = _sell_key(side), 1 if side == "BUY" else -1
-    bids = [p for p in (_num((q.get("leg") or {}).get(key)) for q in tape.quotes_between(symbol, at - timedelta(minutes=1), at))
+    bids = [p for p in (to_float((q.get("leg") or {}).get(key)) for q in tape.quotes_between(symbol, at - timedelta(minutes=1), at))
             if p is not None and p > 0]
     if not bids:
         return level, TOUCH_NO_QUOTE, "touch, no quote"
     if any(sign * (bid - level) >= 0 for bid in bids):
         return level, "TAPE_BID_TOUCH", None
     for quote in tape.quotes_between(symbol, at, at + timedelta(seconds=STOP_TAPE_WINDOW_S)):
-        price = _num((quote.get("leg") or {}).get(key))
+        price = to_float((quote.get("leg") or {}).get(key))
         if price is not None and price > 0:
             return price, "TAPE_BID_AFTER", None
     return level, TOUCH_NO_QUOTE, "touch, no quote"
@@ -384,11 +370,11 @@ def exit_fill(close_ev: dict | None, side: str, symbol: str | None, slip: dict |
     if close_ev is None:
         return {"price": None, "basis": None, "label": None}
     if slip and slip.get("basis") == "TAPE":
-        return {"price": _num(slip.get("fill")), "basis": "TAPE", "label": None}
+        return {"price": to_float(slip.get("fill")), "basis": "TAPE", "label": None}
     if str(close_ev.get("type") or "").startswith("TARGET"):
         price, basis, label = target_fill(close_ev, side, symbol, tape)
         return {"price": price, "basis": basis, "label": label}
-    return {"price": _num(close_ev.get("price")), "basis": "CANDLE", "label": None}
+    return {"price": to_float(close_ev.get("price")), "basis": "CANDLE", "label": None}
 
 
 def _minutes(a: datetime | None, b: datetime | None) -> float | None:
@@ -407,15 +393,15 @@ def trigger_timing(idea: dict, events: list[dict], plan_exit: time | None, plan_
         return None, None
     idea_ev = next((e for e in events if e["type"] == "IDEA"), None)
     act_ev = next((e for e in events if e["type"] == "ACTIVATED"), None)
-    idea_at = _at(idea_ev["at"]) if idea_ev else None
-    act_at = _at(act_ev["at"]) if act_ev else None
+    idea_at = parse_aware(idea_ev["at"]) if idea_ev else None
+    act_at = parse_aware(act_ev["at"]) if act_ev else None
     level = cross_at = None
     for event in (e for e in events if e["type"] in ("WATCHLIST", "IDEA")):
         for reason in (event.get("detail") or {}).get("reasons") or []:
             match = _SINCE.search(str(reason))
-            if match and _at(event["at"]) is not None:
-                day = _at(event["at"]).astimezone(IST).date()
-                level = _num(match.group(1).replace(",", ""))
+            if match and parse_aware(event["at"]) is not None:
+                day = parse_aware(event["at"]).astimezone(IST).date()
+                level = to_float(match.group(1).replace(",", ""))
                 cross_at = datetime.combine(day, time(int(match.group(2)), int(match.group(3))), IST)
                 break
         if cross_at is not None:
@@ -459,19 +445,19 @@ def build_row(idea: dict, outcome_row: dict | None, store_mode: str, costs_cfg: 
     closed = bool(stored.get("closed")) or bool((computed or {}).get("closed")) or idea.get("status") in ("CLOSED", "EXPIRED")
     entered = entry_ev is not None
     label = classify(first, entered, closed)
-    entry = _num(stored.get("entry_price")) or _num((computed or {}).get("entry_price")) or _num(idea.get("entry"))
-    stop = _num(stored.get("initial_stop"))
+    entry = to_float(stored.get("entry_price")) or to_float((computed or {}).get("entry_price")) or to_float(idea.get("entry"))
+    stop = to_float(stored.get("initial_stop"))
     if stop is None:
-        stop = _num((computed or {}).get("initial_stop")) if computed else _num(idea.get("stop"))
-    targets = [t for t in (idea.get("targets") or []) if _num(t) is not None]
+        stop = to_float((computed or {}).get("initial_stop")) if computed else to_float(idea.get("stop"))
+    targets = [t for t in (idea.get("targets") or []) if to_float(t) is not None]
     side = str(idea.get("side") or "BUY").upper()
     # T-335: R and rupees are never computed from incoherent initial levels (stored rows stay as evidence)
     issue = levels_issue(side, entry, stop, targets) if entered else None
     risk = abs(entry - stop) if entry is not None and stop is not None and issue is None else None
     first_ev = _exit_event(events, first, entry_ev["at"]) if entered else None   # first of T1 / stop / other exit
     close_ev = _closing_event(events, entry_ev["at"]) if entered else None       # how the idea actually ended
-    exit_price = _num(close_ev["price"]) if close_ev else None
-    first_price = _num(first_ev["price"]) if first_ev else None
+    exit_price = to_float(close_ev["price"]) if close_ev else None
+    first_price = to_float(first_ev["price"]) if first_ev else None
     settled = entered and label != "OPEN"
     sign = 1 if side == "BUY" else -1
 
@@ -511,7 +497,7 @@ def build_row(idea: dict, outcome_row: dict | None, store_mode: str, costs_cfg: 
                 if settled and issue is None and cf_r is not None else dict(_NO_MONEY))
     exit_ev = first_ev
     # T-494 costs in R (05 §14.9): the 1-lot cost over the 1-lot risk
-    one_r = risk * _num(lot_size) if risk and _num(lot_size) else None
+    one_r = risk * to_float(lot_size) if risk and to_float(lot_size) else None
     costs_r = round(money["costs_rupees_1_lot"] / one_r, 3) if money["costs_rupees_1_lot"] is not None and one_r else None
     carry = _carry(carry_state(events, entry_ev, close_ev, plan_exit, now or clk.now(IST)),
                    (journal or {}).get("marks") or {}, plan_exit, entry_ev, r_at, r_multiple, settled,
@@ -533,14 +519,14 @@ def build_row(idea: dict, outcome_row: dict | None, store_mode: str, costs_cfg: 
         OVERNIGHT_GAP_ENTRY: gap_entry,
         "provenance": provenance(idea, store_mode, stored), "status": idea.get("status"),
         "triggered_at": idea.get("entry_at"), "entry_at": entry_ev["at"] if entry_ev else None,
-        "entry": entry, "stop": stop, "targets": targets, "lot_size": _num(lot_size),
+        "entry": entry, "stop": stop, "targets": targets, "lot_size": to_float(lot_size),
         "levels_valid": issue is None, "levels_issue": issue,
         "outcome": label, "outcome_at": exit_ev["at"] if exit_ev else None,
-        "minutes_to_outcome": _num(merged.get("minutes_to_outcome")),
+        "minutes_to_outcome": to_float(merged.get("minutes_to_outcome")),
         # T-558: what actually happened (the idea's own exit) ...
         "exit_type": close_ev["type"] if close_ev else None, "exit_at": close_ev["at"] if close_ev else None,
         "exit_price": exit_price, "exit_reason": exit_reason(close_ev, r_multiple) if close_ev else None,
-        "r_multiple": r_multiple, "mfe_r": _num(stored.get("mfe_r")), "mae_r": _num(stored.get("mae_r")),
+        "r_multiple": r_multiple, "mfe_r": to_float(stored.get("mfe_r")), "mae_r": to_float(stored.get("mae_r")),
         **money, "costs_r_1_lot": costs_r,
         "exit_efficiency": exit_efficiency(r_multiple, costs_r, stored.get("mfe_r")) if settled else None,
         # ... and, separately labelled, what booking the whole position at T1 would have paid
@@ -686,7 +672,7 @@ def journal_summary(live: list[dict]) -> dict:
         if note.get("failure_code"):
             codes[note["failure_code"]] = codes.get(note["failure_code"], 0) + 1
     waits = sorted(r["journal"]["minutes_to_act"] for r in live
-                   if _num((r.get("journal") or {}).get("minutes_to_act")) is not None)
+                   if to_float((r.get("journal") or {}).get("minutes_to_act")) is not None)
     median = None
     if waits:
         mid = len(waits) // 2
@@ -712,7 +698,7 @@ def exit_efficiency(r_multiple, costs_r, mfe_r) -> dict | None:
     idea. 1.0 = exited at the best point; 0 = gave it all back; negative = closed below entry after being in favour.
     None when the idea is not closed or MFE is unknown; not computable (with why) when it was never in favour.
     Research only: it never feeds a gate, a size or an alert."""
-    r, best = _num(r_multiple), _num(mfe_r)
+    r, best = to_float(r_multiple), to_float(mfe_r)
     if r is None or best is None:
         return None
     if best <= 0:
@@ -722,15 +708,15 @@ def exit_efficiency(r_multiple, costs_r, mfe_r) -> dict | None:
         # T-849 (live 16 Oct: -27.7 for a ~0.04 R best move): a tiny denominator makes the ratio meaningless
         return {"value": None, "net_r": None, "best_r": best, "label": EXIT_EFFICIENCY_LABEL,
                 "reason": f"best excursion {best:.2f} R is under {EXIT_EFFICIENCY_MIN_BEST_R} R: too small to judge the exit"}
-    net = r - (_num(costs_r) or 0.0)
+    net = r - (to_float(costs_r) or 0.0)
     return {"value": round(net / best, 3), "net_r": round(net, 3), "best_r": best, "label": EXIT_EFFICIENCY_LABEL,
-            "reason": None if _num(costs_r) is not None else "costs unknown: net R = gross R"}
+            "reason": None if to_float(costs_r) is not None else "costs unknown: net R = gross R"}
 
 
 def exit_efficiency_summary(live: list[dict]) -> dict:
     """Median exit efficiency of the closed live ideas; INSUFFICIENT SAMPLE below MIN_JUDGE_N (no number then)."""
     values = sorted(r["exit_efficiency"]["value"] for r in live
-                    if isinstance(r.get("exit_efficiency"), dict) and _num(r["exit_efficiency"].get("value")) is not None)
+                    if isinstance(r.get("exit_efficiency"), dict) and to_float(r["exit_efficiency"].get("value")) is not None)
     n = len(values)
     if n < MIN_JUDGE_N:
         return {"median": None, "n": n, "label": EXIT_EFFICIENCY_LABEL,
@@ -764,7 +750,7 @@ def stop_slippage_summary(live: list[dict]) -> dict:
 
 
 def _total(rows: list[dict], key: str) -> dict:
-    values = [r[key] for r in rows if _num(r.get(key)) is not None]
+    values = [r[key] for r in rows if to_float(r.get(key)) is not None]
     return {"sum": round(sum(values), 3) if values else None, "n": len(values)}
 
 

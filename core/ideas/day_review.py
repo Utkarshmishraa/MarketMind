@@ -40,6 +40,7 @@ from typing import Any, Iterator
 from shared.observability.sqlite_pool import pooled_connection
 from ideas import clock as clk
 from shared.session import IST
+from shared.contracts.numeric import parse_number
 
 _log = logging.getLogger(__name__)
 
@@ -176,14 +177,6 @@ def last_completed(now: datetime | None = None, sched=None) -> date | None:
 
 
 # -- one card --------------------------------------------------------------------------------------------------------
-def _num(value) -> float | None:
-    if isinstance(value, bool):
-        return None
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return number if number == number and abs(number) != float("inf") else None
 
 
 def _decisive_card(journal: dict) -> dict | None:
@@ -225,7 +218,7 @@ def gate_rows(item: dict, card: dict | None) -> list[dict]:
                 else "not stored for this card"})
     alert = (card or {}).get("at_alert") or (item.get("journal") or {}).get("at_alert") or {}
     verdict = alert.get("quote_verdict")
-    spread = _num(alert.get("spread_pct"))
+    spread = parse_number(alert.get("spread_pct"))
     out.append({"gate": "liquidity", "name": "Live quote when shown", "verdict": verdict,
                 "words": (f"{verdict}{f' · spread {spread:.1f} %' if spread is not None else ''}" if verdict else
                           alert.get("quote_missing_reason") or "no quote recorded when the card was shown")})
@@ -237,9 +230,9 @@ def gate_rows(item: dict, card: dict | None) -> list[dict]:
 def outcome_block(item: dict, ledger_row: dict | None) -> dict:
     """The PAPER outcome: the nightly ledger row when built, else the session outcomes figures (labelled)."""
     code = item.get("outcome") or "NOT_ENTERED"
-    entry, stop = _num(item.get("entry")), _num(item.get("stop"))
+    entry, stop = parse_number(item.get("entry")), parse_number(item.get("stop"))
     risk = abs(entry - stop) if entry is not None and stop is not None and entry != stop else None
-    mfe, mae = _num(item.get("mfe_r")), _num(item.get("mae_r"))
+    mfe, mae = parse_number(item.get("mfe_r")), parse_number(item.get("mae_r"))
     exit_type = str(item.get("exit_type") or "")
     block = {"code": code, "group": _GROUP_OF.get(code, "other_exit"), "words": GROUPS[_GROUP_OF.get(code, "other_exit")],
              "target_reached": code == "T1_BEFORE_STOP" or exit_type.startswith("TARGET"),
@@ -251,11 +244,11 @@ def outcome_block(item: dict, ledger_row: dict | None) -> dict:
              "label": "PAPER / SIMULATED"}
     if ledger_row is not None:
         block.update({"basis": "PAPER_LEDGER", "basis_words": "nightly paper ledger (1 lot, net after costs)",
-                      "entry": _num(ledger_row.get("entry_fill")), "entry_basis": ledger_row.get("entry_fill_basis"),
-                      "exit": _num(ledger_row.get("exit_fill")), "exit_basis": ledger_row.get("exit_fill_basis"),
-                      "net_rupees_1_lot": _num(ledger_row.get("net_rupees_1_lot")),
-                      "costs_rupees_1_lot": _num(ledger_row.get("costs_rupees_1_lot")),
-                      "net_r": _num(ledger_row.get("net_r")), "cost_basis": ledger_row.get("cost_basis"),
+                      "entry": parse_number(ledger_row.get("entry_fill")), "entry_basis": ledger_row.get("entry_fill_basis"),
+                      "exit": parse_number(ledger_row.get("exit_fill")), "exit_basis": ledger_row.get("exit_fill_basis"),
+                      "net_rupees_1_lot": parse_number(ledger_row.get("net_rupees_1_lot")),
+                      "costs_rupees_1_lot": parse_number(ledger_row.get("costs_rupees_1_lot")),
+                      "net_r": parse_number(ledger_row.get("net_r")), "cost_basis": ledger_row.get("cost_basis"),
                       "status": ledger_row.get("status")})
     else:
         settled = code not in ("NOT_ENTERED", "OPEN")
@@ -263,11 +256,11 @@ def outcome_block(item: dict, ledger_row: dict | None) -> dict:
                       "basis_words": ("before tonight's paper ledger: the session outcomes figures (candle fills, "
                                       "fallback slippage)") if code != "NOT_ENTERED" else "never entered: no trade to price",
                       "entry": entry if code != "NOT_ENTERED" else None, "entry_basis": "CARD" if code != "NOT_ENTERED" else None,
-                      "exit": _num(item.get("exit_price")) if settled else None,
+                      "exit": parse_number(item.get("exit_price")) if settled else None,
                       "exit_basis": "CANDLE" if settled and item.get("exit_price") is not None else None,
-                      "net_rupees_1_lot": _num(item.get("net_rupees_1_lot")),
-                      "costs_rupees_1_lot": _num(item.get("costs_rupees_1_lot")),
-                      "net_r": _num(item.get("r_multiple")), "cost_basis": None,
+                      "net_rupees_1_lot": parse_number(item.get("net_rupees_1_lot")),
+                      "costs_rupees_1_lot": parse_number(item.get("costs_rupees_1_lot")),
+                      "net_r": parse_number(item.get("r_multiple")), "cost_basis": None,
                       "status": "CLOSED" if settled else ("OPEN" if code == "OPEN" else None)})
     return block
 
@@ -295,8 +288,8 @@ def build_card(item: dict, ledger_row: dict | None) -> dict:
             "kind": item.get("kind"), "time": item.get("entry_at") or item.get("triggered_at"),
             "shown_at": (card or {}).get("received_at"), "state": state, "state_words": STATES[state],
             "decision_note": (card or {}).get("decision_note"),
-            "levels": {"entry": _num(item.get("entry")), "stop": _num(item.get("stop")),
-                       "targets": [t for t in (item.get("targets") or []) if _num(t) is not None]},
+            "levels": {"entry": parse_number(item.get("entry")), "stop": parse_number(item.get("stop")),
+                       "targets": [t for t in (item.get("targets") or []) if parse_number(t) is not None]},
             "gates": gate_rows(item, card), "outcome": outcome_block(item, ledger_row), "own_trade": own_trade(item),
             "feedback": None}
 

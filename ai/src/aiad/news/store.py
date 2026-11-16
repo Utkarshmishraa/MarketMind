@@ -321,7 +321,7 @@ def ingestion(conn: sqlite3.Connection) -> dict:
             "source_total_count": last[2], "total_raw_fetched": last[3], "errors": json.loads(last[4]), "sources": sources}
 
 
-def _ts(value: str | None) -> float | None:
+def epoch_of(value: str | None) -> float | None:
     if not value:
         return None
     try:
@@ -348,7 +348,7 @@ def symbol_counts(conn: sqlite3.Connection, *, window_hours: int = 24, now: date
     for payload, ingested in rows:
         story = _stored(payload)
         when = story.get("published_at") or ingested
-        ts = _ts(when)
+        ts = epoch_of(when)
         if ts is not None and cutoff <= ts <= now.timestamp():
             fresh.append({**story, "_at": when, "_ts": ts})
     out: dict[str, dict] = {}
@@ -359,7 +359,7 @@ def symbol_counts(conn: sqlite3.Connection, *, window_hours: int = 24, now: date
             if story["_ts"] > row["_ts"]:
                 row.update(latest_at=story["_at"], _ts=story["_ts"])
     info = ingestion(conn)
-    last_ok = _ts(info.get("last_ok_at"))
+    last_ok = epoch_of(info.get("last_ok_at"))
     if last_ok is None:
         status, reason = "UNAVAILABLE", "no news has been ingested by the AI service yet"
     elif now.timestamp() - last_ok > STALE_AFTER_SECONDS:
@@ -393,10 +393,10 @@ def _window_groups(conn: sqlite3.Connection, hours: int, now: datetime) -> list[
     stories = []
     for row in rows:
         story = _stored(row[0])
-        ts = _ts(story.get("published_at"))
+        ts = epoch_of(story.get("published_at"))
         if ts is None or ts >= cutoff:   # stories without a date are kept rather than hidden (server rule)
             stories.append(story)
-    stories.sort(key=lambda s: (_ts(s.get("published_at")) is not None, _ts(s.get("published_at")) or 0.0,
+    stories.sort(key=lambda s: (epoch_of(s.get("published_at")) is not None, epoch_of(s.get("published_at")) or 0.0,
                                 float(s.get("rank_score") or 0)), reverse=True)
     groups = [(grouping.merged_story(g), g) for g in grouping.group_stories(stories)]
     _WINDOWS[key] = (state, cutoff, groups)
@@ -426,7 +426,7 @@ def story_group(conn: sqlite3.Connection, key: str, now: datetime | None = None)
         if any(s.get("dedup_key") == key for s in group):
             return group
     story = _stored(row[0])
-    at = _ts(story.get("published_at"))
+    at = epoch_of(story.get("published_at"))
     if at is None:
         return [story]
     lo = datetime.fromtimestamp(at - STORY_SEARCH_HOURS * 3600, UTC).isoformat()
@@ -493,7 +493,7 @@ def page(conn: sqlite3.Connection, *, region: str = "IN", large_only: bool = Fal
     has_more = offset + limit < len(candidates)
     merged = [g[0] for g in candidates]
     info = ingestion(conn)
-    last_ok = _ts(info.get("last_ok_at"))
+    last_ok = epoch_of(info.get("last_ok_at"))
     if last_ok is None and not window:
         status, reason = "UNAVAILABLE", "no news has been ingested by the AI service yet"
     elif last_ok is None or now.timestamp() - last_ok > STALE_AFTER_SECONDS:

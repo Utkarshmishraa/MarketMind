@@ -19,7 +19,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
 import sqlite3
 import time
 from datetime import datetime, timedelta, timezone
@@ -36,6 +35,7 @@ from shared.observability.percentile import nearest_rank
 from shared.observability.redact import redact_text
 
 from shared.contracts import ideas_params as params
+from shared.contracts.numeric import env_float
 
 _log = logging.getLogger("ideas.ops_board")
 
@@ -50,34 +50,25 @@ AI_NOT_CONFIGURED_MESSAGE = "AI is not configured for this service (no AI client
 AI_ERROR_MESSAGE = "AI answered with an error (trading never waits on it)"
 
 
-
-def _env_float(name: str, default: float) -> float:
-    try:
-        value = float(os.getenv(name, "") or default)
-    except ValueError:
-        return default
-    return value if value > 0 else default
-
-
 # Named thresholds (env-overridable; defaults are the owner's 22 Oct spec).
-CACHE_SECONDS = _env_float("OPS_BOARD_CACHE_SECONDS", 10.0)
-HISTORY_CACHE_SECONDS = _env_float("OPS_BOARD_HISTORY_CACHE_SECONDS", 300.0)   # baseline/sparkline/restarts move slowly
-DEGRADING_RATIO = _env_float("OPS_BOARD_DEGRADING_RATIO", 1.5)
-BASELINE_DAYS = int(_env_float("OPS_BOARD_BASELINE_DAYS", 7))
-MIN_SAMPLES = int(_env_float("OPS_BOARD_MIN_SAMPLES", 30))
-ERROR_RATE_FLOOR = _env_float("OPS_BOARD_ERROR_RATE_FLOOR", 0.01)   # a zero-error baseline compares against 1 %
-BASELINE_ROWS_PER_WINDOW = int(_env_float("OPS_BOARD_BASELINE_ROWS_PER_WINDOW", 10000))
-DECISION_FRESHNESS_BUDGET_SECONDS = _env_float("OPS_BOARD_DECISION_FRESHNESS_SECONDS", 300.0)
+CACHE_SECONDS = env_float("OPS_BOARD_CACHE_SECONDS", 10.0)
+HISTORY_CACHE_SECONDS = env_float("OPS_BOARD_HISTORY_CACHE_SECONDS", 300.0)   # baseline/sparkline/restarts move slowly
+DEGRADING_RATIO = env_float("OPS_BOARD_DEGRADING_RATIO", 1.5)
+BASELINE_DAYS = int(env_float("OPS_BOARD_BASELINE_DAYS", 7))
+MIN_SAMPLES = int(env_float("OPS_BOARD_MIN_SAMPLES", 30))
+ERROR_RATE_FLOOR = env_float("OPS_BOARD_ERROR_RATE_FLOOR", 0.01)   # a zero-error baseline compares against 1 %
+BASELINE_ROWS_PER_WINDOW = int(env_float("OPS_BOARD_BASELINE_ROWS_PER_WINDOW", 10000))
+DECISION_FRESHNESS_BUDGET_SECONDS = env_float("OPS_BOARD_DECISION_FRESHNESS_SECONDS", 300.0)
 # T-1276: ai's /v1/operations/summary is not a cheap ping: it samples CPU (0.2 s), runs nvidia-smi, asks Ollama for
 # its inventory (3 calls to the Windows host) and reads the request and knowledge stores. 1.5 s cut that off on a
 # healthy AI (live 22 Oct: "ai unreachable: ReadTimeout" while the ai container was healthy). The read is cached
 # and refreshed in the background (_Timed), so a longer limit never slows the board after its first read.
-AI_TIMEOUT_SECONDS = _env_float("OPS_BOARD_AI_TIMEOUT_SECONDS", 8.0)
-AI_CACHE_SECONDS = _env_float("OPS_BOARD_AI_CACHE_SECONDS", 30.0)
+AI_TIMEOUT_SECONDS = env_float("OPS_BOARD_AI_TIMEOUT_SECONDS", 8.0)
+AI_CACHE_SECONDS = env_float("OPS_BOARD_AI_CACHE_SECONDS", 30.0)
 SPARKLINE_HOURS = 24
 # a service that starts after another one's health check (trades after decisions) shows its restart one probe report
 # (~60 s) later: restart reports this close are one stack-wide event (restart_history)
-STACK_RESTART_WINDOW_S = _env_float("OPS_BOARD_STACK_RESTART_WINDOW_SECONDS", 180.0)
+STACK_RESTART_WINDOW_S = env_float("OPS_BOARD_STACK_RESTART_WINDOW_SECONDS", 180.0)
 
 # card id (the compose service name, T-2508) -> (label, telemetry service, probe name in the 60 s Operations report;
 # telemetry / probe names are stored log values and keep their old spelling)
@@ -525,7 +516,6 @@ def build_card(card: str, label: str, service: str, probe_name: str | None, *, s
 
 COLLECTOR_CARD = "collector"
 COLLECTOR_REST_MESSAGE = "Resting until the morning start (it stops on purpose after its after-close work)"
-
 
 
 COLLECTOR_CLOSED_MESSAGE = "Collector not answering while the market is closed (nothing to capture until the next session)"

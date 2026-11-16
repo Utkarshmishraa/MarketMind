@@ -58,6 +58,7 @@ from .bars import to_ist
 from .config import DEFAULT_CONFIG, MIA_ROOT, load_config
 from .replay_report import (TARGETS_R, TIME_EXIT, VARIANTS, fingerprint, find_data_dir, run_symbol_variants, wilson)
 from .warmup import load_minute_history
+from shared.contracts.numeric import nice_step
 
 DEFAULT_OUT = "docs/reviews/2026-10/13-engine-validation.md"
 BOOTSTRAP_SAMPLES = 2000
@@ -132,16 +133,6 @@ def modelled_expiries(underlying: str, session: date, model: dict, months: int =
         day += timedelta(days=1)
     # T-377 / T-1652: an expiry on a holiday moves to the previous regular session, never onto a special session
     return sorted(e for e in {shared.session.expiry_day(d, holidays) for d in out} if e >= session)
-
-
-def nice_step(value: float) -> float:
-    if value <= 0:
-        return 1.0
-    exponent = 10 ** math.floor(math.log10(value))
-    for m in (1, 2, 2.5, 5, 10):
-        if value <= m * exponent * 1.25:
-            return m * exponent
-    return 10 * exponent
 
 
 def realised_vol(closes: Sequence[float], model: dict) -> Optional[float]:
