@@ -593,6 +593,22 @@ def _body_from_disk(feedback: FeedbackStore, iso: str, session: date, data_key: 
     return row[2] if row[1] == bar_sources_stamp([c.get("symbol") for c in row[2]["cards"]], session) else None
 
 
+def _kept_sources(feedback: FeedbackStore, iso: str, symbols: list, stamp: str) -> dict | None:
+    """T-2891 (live 13 Nov in session: first reads of 12 Nov 1.06 s, 11 Nov 2.22 s; repeats 50-70 ms): in session the
+    ideas carried over from a past session still get events, so its data stamp moves and the body is rebuilt; the
+    rebuild also re-read every underlying's bar sources in a new process although those files had not changed. The kept
+    body's bar sources are reused when they cover the same underlyings and are final or their files' stamp is the
+    same; anything else reads them again (None)."""
+    row = feedback.kept_body(iso)
+    if row is None:
+        return None
+    kept = row[2] or {}
+    sources = kept.get("bar_sources") or {}
+    if set((sources.get("symbols") or {})) != {s for s in symbols if s}:
+        return None
+    return sources if _sources_final(kept) or row[1] == stamp else None
+
+
 def _sources_final(body: dict) -> bool:
     """A kept body whose every underlying's bars are Kite exchange history: that label cannot change. Live 6 Nov: the
     after-close fetch rewrites each symbol's current-year file, so the stamp moved every evening and every kept body of
@@ -697,7 +713,8 @@ def view(store, ledger, feedback: FeedbackStore, session: date | None = None, *,
             # this module's feedback store) must not load (test_t1343 test_no_market_data_or_broker_client).
             symbols = [c.get("symbol") for c in body["cards"]]
             stamp = bar_sources_stamp(symbols, chosen) if on_disk else ""   # before the read: a write meanwhile rebuilds
-            body = {**body, "bar_sources": bar_sources(symbols, chosen)}
+            sources = _kept_sources(feedback, iso, symbols, stamp) if on_disk else None
+            body = {**body, "bar_sources": sources if sources is not None else bar_sources(symbols, chosen)}
             if on_disk:
                 feedback.keep_body(iso, data_key, stamp, body)
         with _lock:
