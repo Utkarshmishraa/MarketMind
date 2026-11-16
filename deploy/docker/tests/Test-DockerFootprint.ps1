@@ -17,6 +17,11 @@ Check ($f.line -match 'owner step' -and $f.line -match 'VM memory 9 of 14 GB') "
 Check ((ConvertTo-MmGB '872.4kB') -eq 0) 'kB rounds to 0 GB'
 Check ($null -eq (ConvertTo-MmGB 'n/a')) 'unknown size -> $null, never 0'
 
+# T-2987: the build cache's part shared with kept images is counted once (under Images), not twice
+$s = Get-MmDockerFootprint -DfLines $df -MemInfo $mem -VhdxBytes 61.9e9 -CacheDuLines @('Shared:   2.29GB', 'Private:  500MB')
+Check ($s.build_cache_shared_gb -eq 2.29 -and $s.held_gb -eq 20.41 -and $s.vhdx_slack_gb -eq 41.49) "shared counted once: $($s | ConvertTo-Json -Compress)"
+Check ($null -eq $f.build_cache_shared_gb) "no buildx split: shared unknown, df total kept: $($f.build_cache_shared_gb)"
+
 # no memory reading: the numbers are missing (null), not invented
 $g = Get-MmDockerFootprint -DfLines $df -MemInfo @() -VhdxBytes 1e9
 Check ($g.vhdx_slack_gb -eq 0) "a disk file smaller than its data never shows negative slack: $($g.vhdx_slack_gb)"

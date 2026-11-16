@@ -30,7 +30,8 @@ function Get-MmDockerVhdx {
 }
 
 function Get-MmDockerFootprint {
-    param([string[]]$DfLines = $null, [string[]]$MemInfo = $null, $VhdxBytes = $null, [string]$Image = '')
+    param([string[]]$DfLines = $null, [string[]]$MemInfo = $null, $VhdxBytes = $null, [string]$Image = '', [string[]]$CacheDuLines = $null)
+    $fixture = $null -ne $DfLines
     if ($null -eq $DfLines) { $DfLines = @(& docker system df --format '{{.Type}}|{{.Size}}|{{.Reclaimable}}' 2>$null) }
     $df = @{}
     foreach ($line in $DfLines) {
@@ -43,9 +44,16 @@ function Get-MmDockerFootprint {
     if ($null -eq $VhdxBytes) { $v = Get-MmDockerVhdx; if ($v) { $VhdxBytes = $v.Length } }
     $held = 0.0
     foreach ($t in 'Images', 'Containers', 'Local Volumes', 'Build Cache') { if ($df[$t] -and $null -ne $df[$t].size) { $held += $df[$t].size } }
+    # T-2987: the build cache's Shared part is kept images' layers, already counted under Images; counted twice it
+    # hid 8 GB of the disk file's slack (16 Nov: 65.1 GB "data" for 57 GB)
+    . (Join-Path $PSScriptRoot 'BuildCache.ps1')
+    if ($null -eq $CacheDuLines -and $fixture) { $CacheDuLines = @() }   # fixture df lines: never ask the real docker
+    $split = Get-MmBuildCacheSplit -DuLines $CacheDuLines
+    $shared = if ($null -ne $split) { [math]::Round($split.Shared / 1e9, 2) } else { $null }
+    if ($null -ne $shared) { $held = [math]::Max([double]0, $held - $shared) }
     $vhdx = if ($null -ne $VhdxBytes) { [math]::Round([double]$VhdxBytes / 1e9, 2) } else { $null }
     $out = [ordered]@{
-        build_cache_gb = $df['Build Cache'].size; images_gb = $df['Images'].size; images_reclaimable_gb = $df['Images'].reclaimable
+        build_cache_gb = $df['Build Cache'].size; build_cache_shared_gb = $shared; images_gb = $df['Images'].size; images_reclaimable_gb = $df['Images'].reclaimable
         volumes_gb = $df['Local Volumes'].size; held_gb = [math]::Round($held, 2)
         vhdx_gb = $vhdx; vhdx_slack_gb = $(if ($null -ne $vhdx) { [math]::Round([math]::Max([double]0, [double]($vhdx - $held)), 2) } else { $null })
         vm_mem_total_gb = $mem['MemTotal']; vm_mem_available_gb = $mem['MemAvailable']
