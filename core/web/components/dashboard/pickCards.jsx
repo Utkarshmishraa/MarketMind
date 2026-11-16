@@ -18,7 +18,14 @@ export function deskCard(view) {
   const deskLine = !view.desk && !view.readFailures?.monitor?.error
     ? <span role="status" aria-busy="true">Reading waiting ideas…</span>
     : view.desk?.count ? <a href="/ideas">{view.desk.count} ready · verified ›</a> : view.desk?.watching ? <a className={styles.dim} href="/ideas">None verified · {view.desk.watching} on watch ›</a> : <span className={styles.dim}>No idea waiting</span>;
-  return {id: 'desk', title: 'Trade ideas', urgency: 'act', calm: !view.desk?.count, ...(view.desk?.asOf ? {asOf: view.desk.asOf, staleAfterS: 60} : {}),
+  // UI WP-2 (spec H2, owner review 16 Nov: off-market "STALE · 1 min" and ranked act now while it said "No idea
+  // waiting"): off-market the card says Closed · last session instead of an age. An empty card keeps its place, calm
+  // (owner 6 Nov 2026 and T-2555: no urgency word, no move when an idea arrives), so it is not re-ranked to info.
+  // WP-1: the closed words should come from lib/data-freshness.js once its off-market helper lands
+  const closed = Boolean(view.closed);
+  return {id: 'desk', title: 'Trade ideas', urgency: 'act', calm: !view.desk?.count,
+    ...(closed ? {chip: <span className="ui-chip" data-tone="info" data-testid="desk-closed">Closed · last session</span>}
+      : view.desk?.asOf ? {asOf: view.desk.asOf, staleAfterS: 60} : {}),
     body: <p className={styles.line} data-testid="desk-waiting">{deskLine}</p>};
 }
 

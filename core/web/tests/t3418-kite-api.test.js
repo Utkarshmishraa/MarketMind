@@ -82,7 +82,7 @@ describe('the card model', () => {
         url: 'https://kite.trade/docs/connect/v3/market-quotes/', retrieved: '2026-11-12', use: 'the market-data gateway'}});
     expect(quote).toMatchObject({alwaysOn: true, alwaysOnLine: 'Always on — the app needs it', switchName: null, canTest: false});
     expect(quote.doc.lines.map(([label]) => label)).toEqual(['What it does', 'Inputs', 'Returns', 'Rate limit', 'How MarketMind uses it']);
-    expect(quote.doc).toMatchObject({url: 'https://kite.trade/docs/connect/v3/market-quotes/', retrieved: '2026-11-12'});
+    expect(quote.doc).toMatchObject({url: 'https://kite.trade/docs/connect/v3/market-quotes/', retrieved: 'Thu 12 Nov'});   // UI refinement X9
     expect(docLines({does: '20-level depth', inputs: '-', fields: '-'}).lines).toEqual([['What it does', '20-level depth']]);
   });
 

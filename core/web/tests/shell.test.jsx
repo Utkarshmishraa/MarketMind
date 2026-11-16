@@ -158,7 +158,7 @@ describe('T-1399 navigation: 8 pages, page tabs, no page lost (review must-fix 4
     expect(pageTabs('/system', '', true).map(t => t.label)).toEqual(['Health', 'Kite and accounts', 'Settings', 'Logs', 'Dev board']);
     expect(pageTabs('/system', '', true).find(t => t.active).label).toBe('Health');
     expect(pageTabs('/ai', '', true)).toEqual([]);
-    expect(pageTabs('/news', 'tab=knowledge', true).map(t => t.label)).toEqual(['India', 'World']);   // T-2448: no Knowledge tab
+    expect(pageTabs('/news', 'tab=knowledge', true).map(t => t.label)).toEqual(['India', 'World', 'Insights']);   // T-2448: no Knowledge tab; UI refinement section 19: Insights
     expect(pageTabs('/system', '', false).map(t => t.label)).not.toContain('Dev board');
     expect(pageTabs('/system', '', true).map(t => t.label)).toContain('Dev board');
     expect(pageTabs('/trades?tab=holdings').find(t => t.active).label).toBe('Holdings');

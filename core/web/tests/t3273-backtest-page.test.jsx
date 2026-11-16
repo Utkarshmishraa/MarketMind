@@ -339,7 +339,9 @@ describe('the route passes only plain ids; the old tabs land on their new page a
 
   it('the shell header names the two pages and Paper', async () => {
     const {PAGE_TABS} = await import('../components/shell/nav.js');
-    expect(PAGE_TABS.research.map(t => t.label)).toEqual(['Results', 'Test', 'Paper']);
-    expect(PAGE_TABS.research.map(t => t.href)).toEqual(['/research', '/research?tab=test', '/research?tab=paper']);
+    // UI refinement section 19: the new research pages are tabs after Paper
+    expect(PAGE_TABS.research.map(t => t.label)).toEqual(['Results', 'Test', 'Paper', 'Simulations', 'Jump risk', 'Companies']);
+    expect(PAGE_TABS.research.map(t => t.href)).toEqual(['/research', '/research?tab=test', '/research?tab=paper',
+      '/research?tab=simulations', '/research?tab=jump-risk', '/research?tab=companies']);
   });
 });

@@ -120,8 +120,8 @@ export function useStorageCards() {
     }
   }
   const head = headline(view);
-  const items = actNowItems(view, now);
   const groups = storeGroups(view, now);
+  const items = actNowItems(view, now, {withCopies: !groups.some(g => g.id === 'copies')});   // ST4: each problem listed once
   const worst = items[0]?.level;
   const cards = [
     {id: 'storage-act', title: 'Stores to check', urgency: worst === 'act' ? 'act' : worst ? 'watch' : 'info', calm: !items.length, count: items.length,

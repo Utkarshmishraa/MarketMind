@@ -32,4 +32,6 @@
 .counts td, .counts th { padding: 2px 4px; border-bottom: 1px solid var(--line); }
 .link { background: none; border: 0; padding: 0; color: var(--text); font: inherit; cursor: pointer; text-decoration: underline; }
 .link[aria-pressed='true'] { font-weight: 600; }
-.notes { margin: 0; padding-left: 1.2em; font-size: var(--f12); color: var(--muted); }
+/* UI refinement L4: the whole day as plain sentences (the raw lines are behind the Raw lines switch) */
+.dayPlain { margin: 0; padding-left: 0; list-style: none; display: grid; gap: 2px; font-size: var(--f12); overflow-wrap: break-word; }
+.dayPlain li { min-width: 0; }

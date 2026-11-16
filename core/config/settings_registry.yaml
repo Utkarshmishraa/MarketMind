@@ -4935,7 +4935,7 @@ settings:
     kind: conf
     file: deploy/ops.conf
     key: HEAVY_RUN_SLOTS_MAX
-  default: '6'
+  default: '4'
   label: Heavy test runs at once off-market (most)
   meaning: Off-market the heavy-run slot count follows the machine (the smallest of this, slots in use + free WSL memory / HEAVY_RUN_SLOT_MB, CPUs / 4; at least 1); in session or beside a backtest HEAVY_RUN_SLOTS stays.
   unit: runs

@@ -506,7 +506,7 @@ export function TablesSection({ ctx, indices = null }) {
       {BIG_TABLES.map((tb, i) => (
         <div key={tb.id} className={`ui-card-body ${s.tablesPart}`} data-big-table={tb.id} data-span={spans[i]}>
           <h3 className="ui-card-title">{tb.title}</h3>
-          <p className="ui-state">{tb.desc} (from {tb.from}){tb.id !== 'chain' && expiry ? ' Nearest expiry.' : ''}</p>
+          <p className="ui-state" title={`from ${tb.from}`}>{tb.desc}{tb.id !== 'chain' && expiry ? ' Nearest expiry.' : ''}</p>
           <div className={s.tablesBody}>{tb.id === 'chain' && expiry ? <ExpiryChain ctx={ctx} expiry={expiry} /> : bigTableBody(tb.id, ctx)}</div>
         </div>
       ))}
@@ -523,7 +523,6 @@ export function TablesSection({ ctx, indices = null }) {
 export function chartRows(ctx, chartRequest, picked = DEFAULT_CHARTS, onToggle = null) {
   const shown = CHARTS.filter(c => (picked || DEFAULT_CHARTS).includes(c.id));
   const spans = packSpans(shown);
-  const from = CHARTS.map(c => `from ${DRAWERS[c.id].from}`).join(' · ');
   const picker = (
     <div role="group" aria-label="Charts" className={s.tablesPicks} data-chart-picker="">
       {CHARTS.map(c => (
@@ -533,7 +532,8 @@ export function chartRows(ctx, chartRequest, picked = DEFAULT_CHARTS, onToggle =
     </div>
   );
   return [{ id: CHART_AREA, title: 'Option charts', urgency: 'info', help: CHARTS.map(c => `${DRAWERS[c.id].title}: ${DRAWERS[c.id].desc}`).join(' '),
-    chip: <span className="ui-state">{from} · Reference only. Kite-derived.</span>,
+    // UI WP-2 (spec OC13): the source in plain words, never the names of the original's tabs
+    chip: <span className="ui-state" data-testid="charts-source" title={CHARTS.map(c => `from ${DRAWERS[c.id].from}`).join(' · ')}>{chartsSource(ctx.session)}</span>,
     body: (
       <div className={s.chartArea}>
         {picker}
@@ -543,6 +543,9 @@ export function chartRows(ctx, chartRequest, picked = DEFAULT_CHARTS, onToggle =
         </div>
       </div>) }];
 }
+
+/** UI WP-2 (spec OC13): where the charts' numbers come from, in plain words; off-market they are the close's. */
+export const chartsSource = session => (session?.is_market_open ? 'Source: Kite · reference only' : 'Source: Kite, last values at the close · reference only');
 
 /** Drawer contents (and the chart rows' bodies); called only while drawn. */
 export function drawerBody(id, ctx, chartRequest) {

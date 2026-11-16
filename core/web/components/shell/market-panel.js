@@ -253,9 +253,21 @@ export function giftView(g) {
     title: [`GIFT NIFTY ${q.tradingsymbol || ''} (NSE IX)`.trim(), at ? when : '',
       Number.isFinite(pct) ? since : (live?.reference_reason || ''), why].filter(Boolean).join(' · '),
   } : null;
-  const words = openWords(g);
-  const implied = words ? {text: words, label: 'RESEARCH', title: [g.line, g.advisory].filter(Boolean).join(' · ')} : null;
+  // UI refinement X15 (review of 16 Nov 2026: the strip's tail read "close  open ~+0.1% research"): one plain sentence,
+  // labelled an estimate; the full line stays the tooltip
+  const gap = num(g.implied_gap_pct);
+  const implied = openWords(g) ? {text: `GIFT Nifty points to a ${signedNumber(gap, 1, ' %')} open`, label: 'estimate',
+    title: [g.line, g.advisory].filter(Boolean).join(' · ')} : null;
   return {row, implied};
+}
+
+/** UI refinement X14: the index rows a phone keeps in its one-line strip: the first two (Nifty, Bank Nifty) and VIX. */
+export function phoneIndexRows(rows) {
+  const list = rows || [];
+  const keep = new Set(list.slice(0, 2).map((r) => r.name));
+  const vix = list.find((r) => /vix/i.test(`${r.short || ''} ${r.name || ''}`));
+  if (vix) keep.add(vix.name);
+  return keep;
 }
 
 /**

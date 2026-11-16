@@ -28,7 +28,7 @@
 .ladder { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .ladderHead { display: flex; align-items: center; gap: 2px; min-height: 22px; }
 .ladderCols, .ladderRow { display: grid; grid-template-columns: minmax(0, 1fr) 64px minmax(0, 1fr); align-items: center; gap: 4px; }
-.ladderCols { font: 600 var(--f12)/16px var(--sans); color: var(--dim); letter-spacing: 0.05em; text-transform: uppercase; }
+.ladderCols { font: 600 var(--f12)/16px var(--sans); color: var(--dim); }
 .ladderCols span:first-child { text-align: right; } .ladderCols span:nth-child(2) { text-align: center; }
 .ladderBody { position: relative; display: grid; min-height: 0; }
 .ladderRow { min-height: 16px; cursor: help; }
@@ -126,7 +126,7 @@
 .mcard { background: var(--s1); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 4px 12px 8px; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
 .mcardHead { display: flex; align-items: center; gap: 2px; min-height: 24px; min-width: 0; }
 /* T-895: labels are never cut: a long card title wraps instead of an ellipsis */
-.mcardTitle { margin: 0; font: 600 var(--f12)/16px var(--sans); letter-spacing: 0.05em; text-transform: uppercase; color: var(--dim); min-width: 0; overflow-wrap: break-word; }
+.mcardTitle { margin: 0; font: 600 var(--f12)/16px var(--sans); color: var(--dim); min-width: 0; overflow-wrap: break-word; }
 .answerCard .mcardTitle { font: 700 var(--f14)/20px var(--sans); letter-spacing: 0; text-transform: none; color: var(--tx); white-space: normal; }
 /* T-1145 RECURRING: the answer title wraps to a second line or not depending on the freshness chip's words (24 <-> 40 px);
    its header reserves both lines, so the card never changes height (the full title stays readable) */
@@ -139,7 +139,7 @@
 .facts { --card-min: 180px; margin: 0; gap: 8px; }   /* T-2357: a fit-grid (globals.css) */
 .scope .tbl { font-size: var(--f14); }
 .fact { display: grid; grid-template-rows: auto auto auto; border-left: 3px solid var(--decL); padding-left: 8px; min-width: 0; }
-.fact dt { font: 600 var(--f12)/16px var(--sans); letter-spacing: 0.05em; text-transform: uppercase; color: var(--dim); overflow-wrap: break-word; }   /* the t895 spec fails on any cut label; owner 16 Nov 2026: a long label wraps */
+.fact dt { font: 600 var(--f12)/16px var(--sans); color: var(--dim); overflow-wrap: break-word; }   /* the t895 spec fails on any cut label; owner 16 Nov 2026: a long label wraps */
 .fact dd { margin: 0; min-width: 0; }
 .factValue { display: flex; align-items: baseline; gap: 6px; font: 600 var(--f20)/26px var(--mono); font-variant-numeric: tabular-nums; flex-wrap: wrap; }
 .factSub { font: 400 var(--f12)/16px var(--sans); color: var(--mu); overflow-wrap: break-word; }
@@ -257,7 +257,7 @@
 @media (min-width: 1181px) {
   .visualPanel { min-width: 0; min-height: 0; overflow: auto; background: var(--s1); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 4px 10px 8px; }
   .visualPanel { display: flex; flex-direction: column; gap: 6px; }
-  .visualTitle { margin: 0; font-size: var(--f12); letter-spacing: .07em; color: var(--dim); text-transform: uppercase; }
+  .visualTitle { margin: 0; font-size: var(--f12); color: var(--dim); }
   /* T-895: the ladder's 21 rows share the column height. T-1145: with no strikes the column keeps its size (no re-flow) */
   .ladderBody { flex: 1 1 0; }
   .ladderEmpty { flex: 1 1 0; display: grid; place-items: center; text-align: center; color: var(--dim); font-size: var(--f12); padding: 8px; }

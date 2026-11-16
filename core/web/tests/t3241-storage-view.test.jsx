@@ -25,11 +25,12 @@ describe('T-3241 Storage cards on System › Settings', () => {
     const html = await render();
     const cards = [...html.matchAll(/data-card="([^"]+)" data-urgency="([^"]+)" data-w="(\d)"/g)].map(m => [m[1], m[2], m[3]])
       .filter(([id]) => id === 'storage-act' || id.startsWith('stores-'));
-    expect(cards).toEqual([['storage-act', 'act', '1'], ['stores-copies', 'act', '1'], ['stores-market', 'watch', '1'],
+    // UI refinement ST4: the backups and disk files are on Backups and disks only (act now); Stores to check keeps the stores
+    expect(cards).toEqual([['stores-copies', 'act', '1'], ['storage-act', 'watch', '1'], ['stores-market', 'watch', '1'],
       ['stores-news', 'watch', '1'], ['stores-decisions', 'info', '1']]);
     for (const s of STORAGE.stores) expect(html.match(new RegExp(`data-store-row="${s.id}"`, 'g'))).toHaveLength(1);
-    const act = html.slice(html.indexOf('data-card="storage-act"'), html.indexOf('data-card="stores-copies"'));
-    expect([...act.matchAll(/data-act-item="([^"]+)"/g)].map(m => m[1])).toEqual(['backup:nightly', 'backup:external', 'diskfile:compact', 'store:news', 'store:spool']);
+    const act = html.slice(html.indexOf('data-card="storage-act"'), html.indexOf('data-card="stores-market"'));
+    expect([...act.matchAll(/data-act-item="([^"]+)"/g)].map(m => m[1])).toEqual(['store:news', 'store:spool']);
   });
 
   it('a survey that could not be read says so with the reason, never an empty page that looks fine', async () => {

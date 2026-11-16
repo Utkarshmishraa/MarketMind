@@ -8,6 +8,7 @@ import { DASH, enumLabel, isNum, price, strike as fmtStrike } from './lib/format
 import { fixed } from '@/lib/ui-core/money.js';
 import { SCORE_NOTE, SYMBOLS, buildupLabel, modelIvNote } from './lib/labels';
 import { plainCode } from '@/lib/plain-words';
+import { istDateWeekday } from '@/lib/ist-format';   // WP-1: the shared day format (X9) once it lands
 
 // Original option_confluence.js (OPTION CONFLUENCE ANALYSIS ATM ± 2): index, corridor (± 2 / 3 / 5), signal filter
 // (all / bullish / bearish / high score), the summary panel and the 23-column table (sticky strike; CE 6 columns;
@@ -24,27 +25,37 @@ export function filterConfluence(rows, filter) {
 
 const biasTone = b => (String(b || '').includes('BULLISH') ? 'bull' : String(b || '').includes('BEARISH') ? 'bear' : 'neutral');
 
+/**
+ * UI WP-2 (spec OC3 + OC5, owner review 16 Nov: "Corridor PCR", "Shonya / MaxPainGravity", "TrendStr" on screen, and
+ * five tiles leaving a hole): the summary as six tiles in a two-column grid of equal rows, in plain words. The service's
+ * own indicator names (CorridorPosition, MaxPainGravity, the original's Shonya / Proximity) are each tile's tooltip.
+ */
 export function ConfluenceSummary({ data }) {
   const sm = data?.summary || {};
   const i1 = sm.indicator_1 || {}, i2 = sm.indicator_2 || {}, i3 = sm.indicator_3 || {}, i4 = sm.indicator_4 || {};
+  const near = `${data?.range ?? DASH} strikes each side`;
+  const expiry = data?.expiry ? istDateWeekday(data.expiry) || data.expiry : '';
   return (
-    <div className={s.stats}>
-      <div className={s.stat}><span className={s.statLabel}>{data?.symbol} underlying spot</span>
+    <div className={`${s.stats} ${s.stats2}`} data-testid="confluence-summary">
+      <div className={s.stat}><span className={s.statLabel}>{data?.symbol} price</span>
         <span className={s.statValue}>₹{price(data?.spot_price, 1)}</span>
-        <span className={s.statSub}>(ATM: {fmtStrike(data?.atm_strike)}) · Step: {data?.strike_step ?? DASH} pts | Scope: ATM ± {data?.range ?? DASH}{data?.expiry ? ` · expiry ${data.expiry}` : ''}</span></div>
-      <div className={s.stat}><span className={s.statLabel}>Overall corridor confluence</span>
+        <span className={s.statSub}>Strike at the price {fmtStrike(data?.atm_strike)} · step {data?.strike_step ?? DASH} pts{expiry ? ` · expiry ${expiry}` : ''}</span></div>
+      <div className={s.stat} title={`Confluence score of the corridor (ATM ± ${data?.range ?? DASH}); untested weights`}><span className={s.statLabel}>Lean near the price</span>
         <span className={s.statValue}><Pill tone={biasTone(sm.overall_bias)}>{enumLabel(sm.overall_bias)}</Pill> {fixed(sm.confluence_score, 1)} <span className={s.muted}>/100</span></span>
-        <span className={s.statSub}>Corridor PCR (ATM ± {data?.range ?? DASH} strikes): <strong>{fixed(sm.corridor_pcr, 2)}</strong> | Net ΔOI: <strong>{sm.corridor_oi_chg_diff_formatted || DASH}</strong></span></div>
-      <div className={s.stat}><span className={s.statLabel}>Largest OI per side</span>
-        <span className={s.statSub}>Largest put OI: <strong>{fmtStrike(sm.strong_support)}</strong></span>
-        <span className={s.statSub}>Largest call OI: <strong>{fmtStrike(sm.strong_resistance)}</strong></span></div>
-      <div className={s.stat}><span className={s.statLabel}>CE &amp; PE positioning flow</span>
-        <span className={s.statSub}>CE: {sm.ce_positioning || DASH}</span>
-        <span className={s.statSub}>PE: {sm.pe_positioning || DASH}</span></div>
-      <div className={s.stat}><span className={s.statLabel}>Price behaviour indicators</span>
-        <span className={s.statSub}>Trend line: {enumLabel(i1.state)}{i1.position ? ` (${i1.position}${isNum(i1.value) ? ` ${fixed(i1.value, 1)}` : ''})` : ''}</span>
-        <span className={s.statSub}>{i2.name || 'TrendDir'}: {isNum(i2.strength) ? `${i2.strength > 0 ? '+' : ''}${i2.strength.toFixed(2)}` : enumLabel(i2.state)}</span>
-        <span className={s.statSub}>Shonya / {i3.name || 'MaxPainGravity'}: <strong>{enumLabel(i3.state)}</strong> | Proximity / {i4.name || 'CorridorPosition'}: <strong>{isNum(i4.per) ? `${i4.per.toFixed(0)}%` : DASH}</strong></span></div>
+        <span className={s.statSub} title={`Corridor PCR (ATM ± ${data?.range ?? DASH} strikes)`}>Puts vs calls, near the price ({near}): <strong>{fixed(sm.corridor_pcr, 2)}</strong></span>
+        <span className={s.statSub}>Change in open puts minus calls: <strong>{sm.corridor_oi_chg_diff_formatted || DASH}</strong></span></div>
+      <div className={s.stat}><span className={s.statLabel}>Most open positions</span>
+        <span className={s.statSub}>Puts: <strong>{fmtStrike(sm.strong_support)}</strong></span>
+        <span className={s.statSub}>Calls: <strong>{fmtStrike(sm.strong_resistance)}</strong></span></div>
+      <div className={s.stat}><span className={s.statLabel}>Call and put flow</span>
+        <span className={s.statSub}>Calls: {sm.ce_positioning || DASH}</span>
+        <span className={s.statSub}>Puts: {sm.pe_positioning || DASH}</span></div>
+      <div className={s.stat}><span className={s.statLabel}>Trend</span>
+        <span className={s.statSub}>Trend line: {enumLabel(i1.state)}{i1.position ? ` (${String(i1.position).toLowerCase()}${isNum(i1.value) ? ` ${fixed(i1.value, 1)}` : ''})` : ''}</span>
+        <span className={s.statSub} title={i2.name || 'TrendDir'}>Trend strength: {isNum(i2.strength) ? `${i2.strength > 0 ? '+' : ''}${i2.strength.toFixed(2)}` : enumLabel(i2.state)}</span></div>
+      <div className={s.stat}><span className={s.statLabel}>Max pain and the walls</span>
+        <span className={s.statSub} title={`Shonya / ${i3.name || 'MaxPainGravity'}`}>Price against max pain: <strong>{enumLabel(i3.state)}</strong></span>
+        <span className={s.statSub} title={`Proximity / ${i4.name || 'CorridorPosition'}`}>Between the largest put and call strikes: <strong>{isNum(i4.per) ? `${i4.per.toFixed(0)}%` : DASH}</strong></span></div>
     </div>
   );
 }
@@ -89,7 +100,7 @@ function CompactConfluenceTable({ rows, data, onOpenChart }) {
         <table className={`${s.table} ${s.compactTable}`}>
           <thead><tr><th className={s.sticky}>Strike</th>
             {side !== 'PUTS' && <th>Call · OI / Δ / LTP</th>}
-            {side === 'KEY' && <th>Corridor · ΔDiff / PCR</th>}
+            {side === 'KEY' && <th title="Corridor: OI difference and PCR">Puts vs calls</th>}
             {side !== 'CALLS' && <th>Put · OI / Δ / LTP</th>}
             {side !== 'CALLS' && <th>Score / bias</th>}
             {side === 'CALLS' && <th>Flow / score</th>}
@@ -127,7 +138,7 @@ export function ConfluenceTable({ data, filter, onOpenChart, compact = false }) 
             <th title="PE OI - CE OI">ΔDiff</th><th title="Strike PCR (PE OI / CE OI)">PCR</th>
             <th>OI</th><th>ΔOI</th><th>LTP</th><th>Vol</th><th title={modelIvNote()}>Model IV</th><th className="left">Flow / view</th>
             <th title="Trailing trend line of the underlying (ATR based)">Trend line</th><th title="tanh((close - EMA) / ATR) of the underlying">TrendDir</th>
-            <th title="Strike vs max pain (MaxPainGravity)">Shonya</th><th title="Strike position between the OI walls (CorridorPosition)">Proximity</th>
+            <th title="Strike vs max pain (MaxPainGravity, the original's Shonya)">Max pain</th><th title="Strike position between the OI walls (CorridorPosition, the original's Proximity)">Between walls</th>
             <th title={SCORE_NOTE}>Score</th><th>Bias</th><th className="left">Signal &amp; interpretation</th><th>5m chart</th></tr>
         </thead>
         <tbody>
@@ -168,9 +179,9 @@ export function ConfluenceView({ symbol, setSymbol, range, setRange, filter, set
       <Panel title="Option confluence analysis (ATM ± 2)" actions={<Pill tone={data?.source === 'KITE_LIVE' ? 'live' : 'neutral'}>{data?.source ? plainCode(data.source) : 'no data'}</Pill>}>
         <p className={`${s.small} ${s.muted}`}>Chain + build-up + trend line &amp; trend direction + confluence score (untested weights).</p>
         <div className={s.headerGroup}>
-          <span className={s.tiny}>INDEX:</span>
+          <span className={s.tiny}>Index</span>
           <BtnGroup label="Confluence index" value={symbol} onChange={setSymbol} options={SYMBOLS.map(x => [x, x])} />
-          <span className={s.tiny}>CORRIDOR:</span>
+          <span className={s.tiny}>Strikes near the price</span>
           <BtnGroup label="Confluence corridor" value={range} onChange={setRange} options={[[2, 'ATM ± 2 (5)'], [3, '± 3 (7)'], [5, '± 5 (11)']]} />
           <BtnGroup label="Confluence filter" value={filter} onChange={setFilter}
             options={[['ALL', 'All'], ['BULLISH', 'Bullish'], ['BEARISH', 'Bearish'], ['HIGH_SCORE', 'High score (≥65 or ≤35, not yet tested on past data)']]} />

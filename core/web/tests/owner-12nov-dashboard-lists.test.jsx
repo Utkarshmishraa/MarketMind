@@ -49,7 +49,7 @@ describe('owner 12 Nov: every pick list is a grid of compact tiles', () => {
       expect(tile).not.toContain('<p');
       expect(tile.match(/class="ui-chip"/g).length).toBeGreaterThanOrEqual(3);   // side, price, change / distance
     }
-    expect(tiles[0]).toMatch(/data-testid="pick-levels"[^>]*>CE</);
+    expect(tiles[0]).toMatch(/data-testid="pick-levels"[^>]*>Up pick</);   // UI WP-2 (spec H4): no option word on a stock list
     expect(tiles[1]).toMatch(/data-testid="pick-change" data-move="loss"/);
     expect(html).not.toContain('was picked');                // the long sentences sit in the popup
     expect(render(card.detail)).toContain('A long sentence about why INFY was picked.');

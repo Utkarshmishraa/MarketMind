@@ -6,6 +6,7 @@ import {Loading} from '@/components/ui';
 import EmptyState from '@/components/ui/EmptyState';
 import {ideaContractWords} from '@/lib/chart-history';
 import {positionPriceStatus} from '@/lib/live-prices';
+import {levelName} from './display';
 import {INTERVAL_SECONDS, contractLabel, fmtQty, istHM, lastCandlesRows, readoutText, timeframeLabel} from './model';
 import styles from './LiveChart.module.css';
 
@@ -32,15 +33,19 @@ export function LevelsCard({onFocusLevel, lines, mineNotes, hasTrade, show, why,
     <section className={styles.card} aria-labelledby="live-chart-lv" tabIndex={0}>
       <h2 id="live-chart-lv" className={styles.cardHead}>Levels <Help label="levels" text={why.levels} /></h2>
       <ul className={styles.levelList} aria-label="Levels">
-        {lines.map(l => (
+        {lines.map(l => {
+          // UI WP-2 (spec CH3): the plain name ("Yesterday high"); the canvas code (PDH) is in the tooltip
+          const n = levelName(l.title);
+          return (
           <li key={l.id} data-group={l.group}>
-            <button type="button" className={styles.levelButton} data-testid="live-chart-level" aria-label={`Focus chart on ${l.title} at ${fixed(l.price)}`} title={l.source || undefined} onClick={() => onFocusLevel(l)}>
+            <button type="button" className={styles.levelButton} data-testid="live-chart-level" data-code={n.code || undefined} aria-label={`Focus chart on ${n.name} at ${fixed(l.price)}`}
+              title={[n.code, l.source].filter(Boolean).join(' · ') || undefined} onClick={() => onFocusLevel(l)}>
               <i aria-hidden="true" className={styles.swatch} style={{borderTopColor: l.color, borderTopStyle: LINE_STYLE_CSS[l.lineStyle] || 'solid', borderTopWidth: (l.lineWidth || 1) + 1}} />
-              <span className={styles.levelName}><span className={styles.num}>{l.title}</span></span>
+              <span className={styles.levelName}>{n.code ? n.name : <span className={styles.num}>{l.title}</span>}</span>
               <span className={styles.levelPrice}>{fixed(l.price)}</span>
             </button>
-          </li>
-        ))}
+          </li>);
+        })}
       </ul>
       {lines.length === 0 && loading ? <Loading label="Loading the levels" lines={2} /> : null}
       {lines.length === 0 && !loading ? <EmptyState title="No levels drawn" reason="Switch a group on in the Lines menu." /> : null}
@@ -50,10 +55,12 @@ export function LevelsCard({onFocusLevel, lines, mineNotes, hasTrade, show, why,
   );
 }
 
-export function HighLowCard({facts, timeframe, loading = false}) {
+export function HighLowCard({facts, timeframe, loading = false, closed = false}) {
   return (
     <section className={styles.card} aria-labelledby="live-chart-sess" data-testid="live-chart-session-facts">
-      <h2 id="live-chart-sess" className={styles.cardHead}>High-low</h2>
+      {/* UI WP-2 (spec CH2): off-market the last session's values, labelled. WP-1: use lib/data-freshness.js's closed
+          words ("Closed · as of close") here once that helper lands */}
+      <h2 id="live-chart-sess" className={styles.cardHead}>High-low{closed && facts ? <span className="ui-chip" data-tone="info" data-testid="live-chart-closed-chip">Closed · as of the close</span> : null}</h2>
       {!facts && loading ? <Loading label="Loading the high-low" lines={2} /> : !facts ? <EmptyState title="No closed candle yet" today /> : (
         <dl className={`${styles.kv} fit-grid`}>
           <div><dt>High / low</dt><dd className={styles.num}>{fixed(facts.high)} / {fixed(facts.low)}</dd></div>
