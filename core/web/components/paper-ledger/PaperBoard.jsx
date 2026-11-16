@@ -20,16 +20,16 @@ import {usePerformanceCards} from './Performance';   // T-2642 performance matri
 import {paperKpis, withoutPageLabel} from './paper-board';
 import {simulationLabel} from './model';
 import {useShellSession} from '@/lib/shell-session';
-import {sessionWords} from '@/lib/ui-core/empty-words.js';
+import {marketClosed} from '@/lib/data-freshness.js';
 import own from '@/components/backtesting/BacktestScreens.module.css';
 
 export default function BacktestPaper() {
   const [kind, setKind] = useState('LIVE');
   const live = usePaperLedger('LIVE');
   const replay = usePaperLedger('REPLAY');
-  const phase = sessionWords(useShellSession()).phase;   // UI spec RP4: outside the session the last build is the newest
+  // UI spec RP4 / X5: the one off-market rule (lib/data-freshness.js marketClosed): closed, the last build is the newest
   const kpis = paperKpis({live: live.isError ? null : live.data, replay: replay.isError ? null : replay.data,
-    errors: {paper: live.isError, replay: replay.isError}, closed: phase === 'closed' || phase === 'holiday' || phase === 'before'});
+    errors: {paper: live.isError, replay: replay.isError}, closed: marketClosed(useShellSession())});
   const today = usePaperTodayCards();
   const scorecard = usePaperScorecardCard();
   const [scores, sessions] = usePaperScoreCards(kind);

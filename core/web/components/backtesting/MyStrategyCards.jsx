@@ -5,6 +5,7 @@
 // T-3242 (owner 8 Nov 2026): each card's face is a headline, badges and a few numbers (my-strategy-model.js); the sentences
 // below fold into one Details, and the cards come live-with-an-edge first. T-3404: one card, one table row per setup; a
 // row's name opens its whole record in the drawer.
+import Loading from '@/components/ui/Loading';
 import {LAYOUT} from '@/lib/ui-layout.js';
 import {fixed, signedNumber} from '@/lib/ui-core/money';
 import {istClock, istDateWeekday} from '@/lib/ist-format';
@@ -108,7 +109,7 @@ export const MY_HELP = 'Your own setups that alert live, approved by you and not
 const FACE_ROWS = LAYOUT.lists.groupRows;
 export function myStrategiesCard(q, onSaved) {
   const base = {id: 'my-strategies', title: 'My strategies', w: 2, help: MY_HELP};
-  if (q.isPending) return {...base, urgency: 'watch', body: <p className="ui-state" role="status">Loading…</p>};
+  if (q.isPending) return {...base, urgency: 'watch', body: <Loading label="Loading…" lines={1} />};
   if (q.isError) return {...base, urgency: 'watch', state: 'na', reason: `Could not be read: ${q.error.message}`};
   const data = q.data?.my_strategies;
   if (!data || !Array.isArray(data.strategies)) return {...base, urgency: 'watch', state: 'na', reason: `Could not be read: ${q.data?.parts?.my_strategies?.reason || 'no reason given'}`};

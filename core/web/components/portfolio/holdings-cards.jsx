@@ -1,4 +1,5 @@
 // T-2446: the cards of the long-term Holdings view (act now, watch, news, concentration), drawn from buildHoldingsView.
+import {DataTable} from '@/components/ui';
 import {exactMoney, fixed, signedNumber} from '@/lib/ui-core/money.js';
 import {NEEDS_A_LOOK_RULE} from './holdings-view';
 import {holdingsAge} from './holdings-template';
@@ -59,28 +60,25 @@ const ordinalOf = n => (n ? `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({1: 
 /** The rows biggest loss first (a holding with no P&L last). */
 export const byLoss = rows => [...rows].sort((a, b) => (typeof a.pnl === 'number' ? a.pnl : Infinity) - (typeof b.pnl === 'number' ? b.pnl : Infinity));
 
-// WP-1: replace with the shared table component (DataTable, phone mode)
+// The one table (components/ui DataTable: stacked rows on a phone). UI spec HO10 (16 Nov: 12 "Ask about" buttons
+// without an AI label): the Ask buttons are one column whose head carries the one AI label (AiLabel).
+const holdingColumns = showRupees => [
+  {key: 'stock', header: 'Stock', render: h => <b data-testid="holding-line" data-symbol={h.symbol}>{h.symbol}</b>},
+  {key: 'today', header: 'Today', align: 'end', render: h => h.dayChangeText || '—'},
+  {key: 'total', header: 'Total', align: 'end', render: h => (showRupees && h.pnl != null ? exactMoney(h.pnl, {sign: true}) : '—')},
+  {key: 'cost', header: 'From cost', align: 'end', render: h => (typeof h.pnlPct === 'number' ? signedNumber(h.pnlPct, 1, '%') : '—')},
+  {key: 'size', header: 'Size', align: 'end', render: h => <span title={h.sizeRank ? `${ordinalOf(h.sizeRank)} largest holding` : undefined}>{ordinalOf(h.sizeRank)}</span>},
+  {key: 'ask', header: <>Ask AI <AiLabel /></>, label: 'Ask AI', render: h => <AskAbout symbol={h.symbol} className="ui-chip" />},   // T-2458
+];
+
 export function HoldingsTable({rows, showRupees, testid}) {
-  return <div className={styles.tableWrap}><table className={styles.table} data-testid={testid}>
-    {/* UI spec HO10 (16 Nov: 12 "Ask about" buttons without an AI label): the Ask buttons are one column whose head
-        carries the one AI label (AiLabel) */}
-    <thead><tr>{HOLDING_COLUMNS.map(c => <th key={c} scope="col" className={c === 'Stock' || c === 'Ask AI' ? undefined : styles.num}>
-      {c === 'Ask AI' ? <>Ask AI <AiLabel /></> : c}</th>)}</tr></thead>
-    <tbody>{byLoss(rows).map(h => <tr key={h.symbol} data-testid="holding-line" data-symbol={h.symbol}>
-      <th scope="row" data-label="Stock"><b>{h.symbol}</b></th>
-      <td data-label="Today" className={styles.num}>{h.dayChangeText || '—'}</td>
-      <td data-label="Total" className={styles.num}>{showRupees && h.pnl != null ? exactMoney(h.pnl, {sign: true}) : '—'}</td>
-      <td data-label="From cost" className={styles.num}>{typeof h.pnlPct === 'number' ? signedNumber(h.pnlPct, 1, '%') : '—'}</td>
-      <td data-label="Size" className={styles.num} title={h.sizeRank ? `${ordinalOf(h.sizeRank)} largest holding` : undefined}>{ordinalOf(h.sizeRank)}</td>
-      <td data-label="Ask AI"><AskAbout symbol={h.symbol} className="ui-chip" />{/* T-2458 */}</td>
-    </tr>)}</tbody>
-  </table></div>;
+  return <div data-testid={testid}><DataTable columns={holdingColumns(showRupees)} rows={byLoss(rows)} rowKey={h => h.symbol} label="Holdings to look at" /></div>;
 }
 
 
 // UI spec HO6 (16 Nov: an explainer card): what this page holds is a line of the page help (About this page)
 export const HOLDINGS_PAGE_HELP = [{title: 'Long-term holdings only',
-  help: 'These are shares you hold in your demat account. Today’s buys (CNC) and F&O positions are on Trades › Open.'}];
+  help: 'Shares in your demat account. Today’s buys and F&O positions are on Trades › Open.'}];
 
 export function holdingsViewCards(view, {showRupees, kiteAt, closed = false, news = null}) {
   if (!view.holdings.length) return [];

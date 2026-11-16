@@ -62,7 +62,7 @@ describe('Trades round 2 (owner 11 Nov 2026)', () => {
     execution_summary: {text: 'exits waited 2 min on average; 3 of 5 above the bid', cut_basis: 'limit vs bid at placement'}});
     expect(v.rows.map(r => r.id)).toEqual(['c', 'b', 'a']);
     expect(v.summaries.map(s => [s.trades, s.won, s.lost, s.net, s.unknown])).toEqual([[3, 1, 1, 700, 1]]);
-    expect(v.pattern).toEqual({text: 'exits waited 2 min on average; 3 of 5 above the bid', title: 'limit vs bid at placement'});
+    expect(v.pattern).toEqual({text: 'exits waited 2 min on average; 3 of 5 above the bid', title: 'limit vs bid at placement', tiles: []});   // UI spec TH5: no exit counts, no tiles
     expect(executionPattern(null)).toBeNull();
     const cards = historyCards({history: {period: 'month', data: null, error: '', setPeriod: () => {}, retry: () => {}}});
     expect(cards.map(c => c.id)).toContain('range');

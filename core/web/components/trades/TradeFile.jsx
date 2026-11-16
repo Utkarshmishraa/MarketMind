@@ -3,6 +3,7 @@
 // /api/trades/personal/closed/{id}, read once per selection and again only when its row changed): the figures, the rule
 // checks, the fills and what happened. An open position (owner 12 Nov 2026): the plan chips, the Targets & stop price
 // ladder, the key numbers as tiles with the money at the stop, each explanation behind its ?. Presentation only.
+import FactTiles from '@/components/ui/FactTiles';
 import {useQuery} from '@tanstack/react-query';
 import {backendFetch} from '@/lib/api-client';
 import {QUERY_KEYS} from '@/hooks/query-core';
@@ -14,7 +15,7 @@ import {DASH, amount, changePct, heldText, keepText, price, qtyText, rMult, tone
 import styles from './Trades.module.css';
 import TrackWithPlan from './TrackWithPlan';   // owner 9 Nov 2026: restored
 // owner 11-12 Nov 2026: the old file's Targets & stop ladder, the money at the stop, the plan chips, events and basis
-import {MoreDetails, PlanChips, StopTile, TargetsCard} from './OpenFacts';
+import {MoreDetails, PlanChips, StopFigure, TargetsCard} from './OpenFacts';
 import ExecutionBlock from './ExecutionBlock';
 import {GttPlanBlock, VsLine} from './GttPlan';   // T-3420: the system's shadow GTT plan vs yours
 import {ContractLink} from '@/components/chart/quick-view-context';
@@ -50,17 +51,6 @@ function Facts({rows}) {
   </dl>;
 }
 
-/** Labelled number tiles (owner 12 Nov 2026: figures, not sentences; each explanation behind its ?). */
-function Tiles({tiles, children}) {
-  return <div className={styles.tiles} data-testid="trade-facts">
-    {tiles.map(t => <div key={t.label} className={styles.tile} data-big={t.big ? 'true' : undefined}>
-      <span className={styles.tileLabel} title={t.help || undefined}>{t.label}</span>
-      <b className={`${styles.num} ${styles.tileValue}`} data-tone={t.tone}>{t.value}</b>
-      {t.sub ? <small className={styles.tileSub}>{t.sub}</small> : null}
-    </div>)}
-    {children}
-  </div>;
-}
 
 /** `ladder` false: the Targets & stop ladder is its own card on the page (UI spec TO6), not inside this one. */
 export function OpenFile({row, now, canTrack = false, ladder = true}) {
@@ -72,7 +62,8 @@ export function OpenFile({row, now, canTrack = false, ladder = true}) {
     {row.help ? <p className="ui-state" data-testid="file-note">{row.help}</p> : null}
     <PlanChips row={row} />
     {ladder ? <TargetsCard row={row} now={now} /> : null}
-    <Tiles tiles={[
+    {/* the figures as the shared FactTiles (owner 12 Nov 2026: figures, not sentences); each note is its label's tooltip */}
+    <FactTiles label="Position figures" testId="trade-facts" tiles={[
       {label: 'P&L', value: amount(row.pnl), sub: changePct(row.pnl_pct), tone: tone(row.pnl), big: true, help: row.pnl_help},
       {label: 'Now', value: price(n.price), sub: `${n.word || DASH}${n.at ? ` ${whenText(n.at, now)}` : ''}`, help: n.help},
       row.stop_of === 'pair'   // owner 12 Nov 2026: a protection leg's stop is the pair's, a price of the future
@@ -85,7 +76,8 @@ export function OpenFile({row, now, canTrack = false, ladder = true}) {
       {label: 'Entry', value: price(row.entry), help: `Your average ${sideWord} price of the quantity still open.`},
       {label: 'Held', value: heldText(row.opened_at, now), sub: [qtyText(row), row.plan_exit ? `exit ${row.plan_exit}` : ''].filter(Boolean).join(' · '),
         help: [row.carried ? 'Carried from an earlier session.' : '', row.plan_exit ? 'Exit: the time you set to exit.' : ''].filter(Boolean).join(' ') || null},
-    ]}><StopTile row={row} /></Tiles>
+    ].map(t => ({key: t.label, label: <span title={t.help || undefined}>{t.label}</span>, value: t.value, foot: t.sub, tone: t.tone}))} />
+    <StopFigure row={row} />
     <dl className={styles.signals} data-testid="trade-signals">
       <div><dt>Keep gains</dt><dd title={row.keep?.help || 'Nothing to keep yet: the stop is below your entry and no target is reached.'}>{row.keep ? keepText(row.keep) : DASH}</dd></div>
       <div><dt>Last alert</dt><dd title={row.alert?.help || undefined}>{row.alert ? `${eventName(row.alert.type)} · ${whenText(row.alert.at, now)}` : DASH}</dd></div>

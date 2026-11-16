@@ -3,6 +3,7 @@
 // test-year stability, the owner's decisions, what reached live cards (nothing yet), and the offline studies with their
 // verdicts. One read, shared with the Research loop card (same query key: GET /api/ideas/research-loop, its `tuning`
 // block). Presentation only (./tuning-progress). RESEARCH / SIMULATED: nothing here changes a live value.
+import Loading from '@/components/ui/Loading';
 import {useQuery} from '@tanstack/react-query';
 import GlanceRows from '@/components/ui/GlanceRows';
 import {provenanceLabel} from '@/lib/ui-core/provenance.js';
@@ -36,7 +37,7 @@ export function useTuningSoFarCard() {
   const q = useQuery(researchLoopQuery());
   const v = tuningModel(q?.data, Boolean(q?.isError));
   const base = {id: 'tuning-so-far', title: 'Tuning so far', help: TUNING_HELP};
-  if (v.state === 'loading') return {...base, body: <p className="ui-state" role="status">Loading…</p>};
+  if (v.state === 'loading') return {...base, body: <Loading label="Loading…" lines={1} />};
   if (v.state === 'na') return {...base, state: 'na', reason: v.reason};
   const rows = withLines(v.rows);
   return {...base, urgency: v.waiting ? 'watch' : 'info', count: v.rows.length,

@@ -5,6 +5,7 @@
 // the stress table, with labels on modelled, stale and market-closed inputs. Unknown is shown as unknown with its
 // reason. The owner may confirm a suggested grouping or dissolve a strategy: those change only how MarketMind groups
 // your legs. There is no order control here: nothing on this card places, modifies or cancels an order.
+import {DataTable} from '@/components/ui';
 import styles from './Strategies.module.css';
 import PayoffChart from './PayoffChart';
 import {RecoveryBody} from './RecoveryCard';   // owner 15 Nov 2026: chance to recover by expiry
@@ -23,17 +24,14 @@ function Fact({label, value, note, testid}) {
   return <><dt>{label}</dt><dd data-testid={testid}><span className={styles.num}>{value}</span>{note ? <small>{note}</small> : null}</dd></>;
 }
 
-// UI spec TS6 (16 Nov: every legs table scrolled sideways on a phone): in a narrow card each leg stacks as label and
-// value (container query in Strategies.module.css), so the table never scrolls sideways.
-// WP-1: use the shared DataTable phone mode (X4) once it lands, and delete the page-local stacking rule.
+// UI spec TS6 (16 Nov: every legs table scrolled sideways on a phone): the one table (components/ui DataTable), whose
+// rows stack as label and value on a phone, so the legs never scroll sideways.
 export const LEG_COLUMNS = Object.freeze(['Side', 'Kind', 'Strike', 'Expiry', 'Qty']);
+const LEG_TABLE = [{key: 'side', header: 'Side', render: f => <span title={f.symbol}>{f.side}</span>}, {key: 'kind', header: 'Kind'},
+  {key: 'strike', header: 'Strike', align: 'end'}, {key: 'expiry', header: 'Expiry'}, {key: 'qty', header: 'Qty', align: 'end'}];
 function Legs({legs}) {
-  return <div className={styles.legsWrap}><table className={`${styles.table} ${styles.stackLegs}`} data-testid="strategy-legs">
-    <thead><tr>{LEG_COLUMNS.map(c => <th key={c} scope="col" className={c === 'Strike' || c === 'Qty' ? styles.num : undefined}>{c}</th>)}</tr></thead>
-    <tbody>{legs.map(leg => { const f = legFacts(leg);
-      return <tr key={leg.leg_key} title={f.symbol}><td data-label="Side">{f.side}</td><td data-label="Kind">{f.kind}</td>
-        <td data-label="Strike" className={styles.num}>{f.strike}</td>
-        <td data-label="Expiry">{f.expiry}</td><td data-label="Qty" className={styles.num}>{f.qty}</td></tr>; })}</tbody></table></div>;
+  return <div data-testid="strategy-legs"><DataTable columns={LEG_TABLE} rows={legs.map(leg => ({...legFacts(leg), key: leg.leg_key}))}
+    rowKey={f => f.key} label="Legs" /></div>;
 }
 
 function Stress({stress, math}) {

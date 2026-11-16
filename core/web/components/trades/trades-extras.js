@@ -66,8 +66,8 @@ export function oneCountTotals(part) {
 }
 
 // UI spec TO3 (16 Nov: "Positions P&L from entry, less today's c…", "Today's M2M (before charges" cut at 1366): short
-// tile labels; the full wording of lib/trade-totals stays in front of the tile's (?) text.
-// WP-1: use the KpiStrip label limit (layout.json text.kpiLabelMax, X13) once it lands.
+// tile labels; the full wording of lib/trade-totals stays in front of the tile's (?) text. KpiStrip's kpiLabel (X13) is
+// the floor under them: a label still over layout.json text.kpiLabelMax shows its head, the whole in the tooltip.
 const SHORT_LABELS = [[/^Positions P&L from entry, less today's charges/, 'P&L after charges'],
   [/^Positions P&L from entry, less charges/, 'P&L after charges'], [/^Today's M2M \(before charges\)/, 'Today (Kite M2M)'],
   [/^M2M before charges/, 'Kite M2M']];

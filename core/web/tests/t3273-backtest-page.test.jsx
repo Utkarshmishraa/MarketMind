@@ -117,7 +117,9 @@ describe('T-3404 the stacked tables never take the 12 px bar class', () => {
   it('every backtest table the Results page draws is a stacked table, none carries the bar class', async () => {
     const html = await render();
     const tables = [...html.matchAll(/<table class="([^"]*)" data-testid="([^"]+)"/g)].map(([, cls, id]) => [id, cls.split(/\s+/)]);
-    expect(tables.map(([id]) => id)).toEqual(expect.arrayContaining(['families-table', 'my-strategies-table', 'research-cells']));
+    expect(tables.map(([id]) => id)).toEqual(expect.arrayContaining(['my-strategies-table']));
+    // Idea types and the research cells are the shared DataTable now (components/ui: its own phone stacking)
+    for (const id of ['families-table', 'research-cells']) expect(html).toMatch(new RegExp(`data-testid="${id}"><div class="[^"]*" data-ui="data-table" data-stack="phone"`));
     for (const [id, cls] of tables) {
       expect(cls.some(c => /stackTable/.test(c)), `${id}: ${cls}`).toBe(true);
       expect(cls.some(c => /(^|_)stack(_|$)/.test(c)), `${id}: ${cls}`).toBe(false);

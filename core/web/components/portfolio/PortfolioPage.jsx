@@ -3,6 +3,7 @@
 // Trades › Holdings: the Kite holdings, read-only (T-2590, owner 1 Nov 2026: the manual-holdings import, its imported list,
 // the Insights and Portfolio summary cards that read only that list, and the per-holding analysis opened from it are
 // deleted; Kite holdings show by themselves and nothing is held outside Kite).
+import {DataTable} from '@/components/ui';
 import { useMemo } from 'react';
 import styles from './portfolio.module.css';
 import {exactMoney, fixed} from '@/lib/ui-core/money.js';
@@ -38,6 +39,25 @@ export function isIndiaMarketOpen(config, now = Date.now()) {
 const holdingNumber = value => holdingValue(value) == null ? '—' : fixed(holdingValue(value), 0);
 const holdingRupees = value => holdingValue(value) == null ? '—' : exactMoney(value);
 
+// The one table (components/ui DataTable, stacked on a phone): Kite's columns; `face` keeps Stock · Qty · Value · P&L.
+function kiteColumns({showRupees, face, noQuoteTime, quoteTime, checkedAt, closed}) {
+  return [
+    {key: 'instrument', header: 'INSTRUMENT', render: row => <><span data-testid="kite-holding-tile" />
+      <ContractLink contract={{symbol: row.symbol || row.tradingsymbol, exchange: row.exchange || 'NSE', kind: 'EQUITY'}} data-testid="holding-quick-view">{row.symbol || row.tradingsymbol || 'Symbol not known'}</ContractLink>
+      {showRupees && !face ? <small data-testid="kite-market-value" className={styles.sub}>Market value {holdingRupees(row.marketValue)}</small> : null}</>},
+    {key: 'qty', header: 'QTY', render: row => <>{row.sharesText}
+      {row.soldText ? <small className={styles.sub}>{row.soldText}</small> : null}
+      {row.t1Visible ? <small className={styles.sub}>T1 {holdingNumber(row.t1Quantity)}</small> : null}
+      {row.pledgedVisible ? <small className={styles.sub}>pledged {holdingNumber(row.pledgedQuantity)}</small> : null}</>},
+    ...(showRupees && face ? [{key: 'value', header: 'VALUE', align: 'end', render: row => holdingRupees(row.marketValue)}] : []),
+    ...(showRupees && !face ? [{key: 'avg', header: 'AVG COST', align: 'end', render: row => holdingRupees(row.avgPrice)},
+      {key: 'ltp', header: 'LTP', align: 'end', render: row => <>{holdingRupees(row.ltp)}{noQuoteTime ? null : <QuoteAge
+        at={quoteTime(row)} checkedAt={checkedAt} basis={row.priceBasis || row.price_basis} asOf={row.priceAsOf || row.price_as_of} closed={closed} />}</>}] : []),
+    ...(!face ? [{key: 'day', header: 'DAY CHG%', align: 'end', render: row => <span data-dir={row.dayDirection} aria-label={row.dayChange !== null ? row.dayChangeAccessible : undefined}>{row.dayChangeText}</span>}] : []),
+    ...(showRupees ? [{key: 'pnl', header: 'P&L', align: 'end', render: row => <span data-dir={row.pnlDirection}>{row.pnl == null ? '—' : exactMoney(row.pnl, {sign: true})}</span>}] : []),
+  ];
+}
+
 /** Kite's read-only holding snapshot. UI spec HO7 (16 Nov: the table scrolled both ways inside its card, 887 / 538 px and
  *  sideways): `face` = the card's face, Stock · Qty · Value · P&L; the full table (avg cost, LTP, day change) is the
  *  card's drawer. */
@@ -50,45 +70,9 @@ export function KiteHoldingsTable({rows = [], showRupees = false, checkedAt = nu
   return (
     <div className={styles.kiteCards} data-testid="kite-holding-tiles">
         {noQuoteTime ? <NoQuoteTimeNote checkedAt={checkedAt} /> : null}
-        <table aria-label="Kite holdings from Kite" data-testid="kite-holdings-table">
-          <thead><tr>
-            <th scope="col">INSTRUMENT</th>
-            <th scope="col">QTY</th>
-            {showRupees && face && <th scope="col">VALUE</th>}
-            {showRupees && !face && <th scope="col">AVG COST</th>}
-            {showRupees && !face && <th scope="col">LTP</th>}
-            {!face && <th scope="col">DAY CHG%</th>}
-            {showRupees && <th scope="col">P&amp;L</th>}
-          </tr></thead>
-          <tbody>{mappedRows.map((row, i) => <tr data-testid="kite-holding-tile" key={`${row.symbol || row.tradingsymbol || 'holding'}-${i}`}>
-            <td>
-              <ContractLink contract={{symbol: row.symbol || row.tradingsymbol, exchange: row.exchange || 'NSE', kind: 'EQUITY'}} data-testid="holding-quick-view">{row.symbol || row.tradingsymbol || 'Symbol not known'}</ContractLink>
-              {showRupees && !face && <small data-testid="kite-market-value" style={{ display: 'block', color: 'var(--muted)' }}>
-                Market value {holdingRupees(row.marketValue)}
-              </small>}
-            </td>
-            <td data-label="QTY">
-              {row.sharesText}
-              {row.soldText && <small style={{ display: 'block', color: 'var(--muted)' }}>{row.soldText}</small>}
-              {row.t1Visible && <small style={{ display: 'block', color: 'var(--muted)' }}>T1 {holdingNumber(row.t1Quantity)}</small>}
-              {row.pledgedVisible && <small style={{ display: 'block', color: 'var(--muted)' }}>pledged {holdingNumber(row.pledgedQuantity)}</small>}
-            </td>
-            {showRupees && face && <td data-label="VALUE">{holdingRupees(row.marketValue)}</td>}
-            {showRupees && !face && <td data-label="AVG COST">{holdingRupees(row.avgPrice)}</td>}
-            {showRupees && !face && <td data-label="LTP">{holdingRupees(row.ltp)}{noQuoteTime ? null : <QuoteAge
-              at={quoteTime(row)} checkedAt={checkedAt}
-              basis={row.priceBasis || row.price_basis} asOf={row.priceAsOf || row.price_as_of} closed={closed} />}</td>}
-            {!face && <td data-label="DAY CHG%" data-dir={row.dayDirection}>
-              {row.dayChangeText}
-              {row.dayChange !== null && <span className={styles.pnlTrack} role="img" aria-label={row.dayChangeAccessible}>
-                <i data-dir={row.dayDirection} style={{width: `${row.dayChangeBar}%`}} />
-              </span>}
-            </td>}
-            {showRupees && <td data-label="P&L" data-dir={row.pnlDirection}>
-              {row.pnl == null ? '—' : exactMoney(row.pnl, {sign: true})}
-            </td>}
-          </tr>)}</tbody>
-        </table>
+        <div data-testid="kite-holdings-table"><DataTable columns={kiteColumns({showRupees, face, noQuoteTime, quoteTime, checkedAt, closed})}
+          rows={mappedRows.map((row, i) => ({...row, key: `${row.symbol || row.tradingsymbol || 'holding'}-${i}`}))} rowKey={r => r.key}
+          label="Kite holdings from Kite" /></div>
     </div>
   );
 }
@@ -141,7 +125,7 @@ export default function PortfolioPage() {
   const kpis = holdingsKpis({kite, kiteAt, kiteReason, broker, needsLook: kite ? holdingsView.needsLook.length : null, showRupees, closed, session: shellSession,
     scope: headline && groups.length > 1 ? accountTitle(headline) : null, lastSession});   // UI spec HO9: the account once
   // T-3427: the holding review cards (owner only: shown where rupee values are shown), after the act-now / watch cards
-  const reviewCards = showRupees ? holdingReviewCards(portfolio.review?.data) : [];
+  const reviewCards = showRupees ? holdingReviewCards(portfolio.review?.data, {session: shellSession, lastSession}) : [];
   // T-3584: Kite's mutual funds and SIPs, one card per account for the same account choice, after the stock holdings
   const fundCards = mutualFundsCards(portfolio.mutualFunds?.data, {showRupees, choice: account,
     pending: !portfolio.mutualFunds || portfolio.mutualFunds.isPending});

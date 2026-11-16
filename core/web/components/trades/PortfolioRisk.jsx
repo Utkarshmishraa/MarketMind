@@ -4,6 +4,8 @@
 // watch, info in that order, then the net Greeks, T-3517's stress report (the book's change on each index move with the
 // IV shifts, the legs behind the worst case, the funds needed after it) and the margin per account. Unknown is said as unknown, never 0.
 // Presentation only: information, never a gate; no order control (nothing here places, changes or blocks anything).
+import Loading from '@/components/ui/Loading';
+import {DataTable} from '@/components/ui';
 import {useQuery} from '@tanstack/react-query';
 import {getJson} from '@/lib/get-json';
 import {trackerBaseUrl} from '@/lib/backend-transport';
@@ -52,24 +54,25 @@ export function faceLines(lines, replaced = new Set()) {
   return {face, reasons};
 }
 
-// WP-1: replace with the shared table component (DataTable)
+// The one table (components/ui DataTable, stacked on a phone)
 function EventTable({rows}) {
   if (!rows.length) return null;
   const gaps = [...new Set(rows.map(r => r.gap).filter(g => g !== null))];
   const gapWord = gaps.length === 1 ? ` ${gaps[0]} %` : '';
-  return <table className={styles.riskTable} data-testid="portfolio-risk-events">
-    <caption className={styles.dim}>Scheduled events before expiry: the modelled gap on your open legs</caption>
-    <thead><tr><th scope="col">Event</th><th scope="col">Date</th><th scope="col" className={styles.num}>If down{gapWord}</th>
-      <th scope="col" className={styles.num}>If up{gapWord}</th></tr></thead>
-    <tbody>{rows.map(r => <tr key={r.key}><td data-label="Event">{r.underlying} · {r.event}{gaps.length > 1 && r.gap !== null ? ` (${r.gap} %)` : ''}</td>
-      <td data-label="Date">{r.date}</td><td data-label="If down" className={styles.num}>{r.down}</td><td data-label="If up" className={styles.num}>{r.up}</td></tr>)}</tbody>
-  </table>;
+  const columns = [
+    {key: 'event', header: 'Event', render: r => `${r.underlying} · ${r.event}${gaps.length > 1 && r.gap !== null ? ` (${r.gap} %)` : ''}`},
+    {key: 'date', header: 'Date'},
+    {key: 'down', header: `If down${gapWord}`, align: 'end'}, {key: 'up', header: `If up${gapWord}`, align: 'end'},
+  ];
+  return <div data-testid="portfolio-risk-events">
+    <p className={styles.dim}>Scheduled events before expiry: the modelled gap on your open legs</p>
+    <DataTable columns={columns} rows={rows} rowKey={r => r.key} label="Scheduled events before expiry" /></div>;
 }
 
 /** The card's body for one answer (pure: tests render it with a fixed answer). */
 export function PortfolioRiskBody({data, error = ''}) {
   if (error) return <p className="ui-state" data-tone="act" data-testid="portfolio-risk-unreadable">Portfolio risk not read: {error}</p>;
-  if (!data) return <p className={styles.dim} role="status" aria-busy="true">Reading your portfolio risk…</p>;
+  if (!data) return <Loading label="Reading your portfolio risk…" lines={1} />;
   const lines = Array.isArray(data.lines) ? data.lines : [];
   const unders = data.greeks?.by_underlying || [];
   const margins = Object.entries(data.margin || {});

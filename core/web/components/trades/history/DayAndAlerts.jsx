@@ -3,6 +3,7 @@
 // "Your day vs the ideas" (T-1323 / T-1923: GET /api/ideas/personal/day-review, worded by lib/desk-shared.js DAY
 // dayReviewView: your trades | the paper ideas, facts only) and "Alerts on your trades" (T-1184: today's whole list from
 // the shell's one alerts feed, lib/alert-view.js tradeAlertLines; acknowledge in the Alert box). Read-only.
+import Loading from '@/components/ui/Loading';
 import {useQuery} from '@tanstack/react-query';
 import FactRows from '@/components/ui/FactRows';
 import EmptyState from '@/components/ui/EmptyState';
@@ -53,7 +54,7 @@ export function DayVsIdeas({account = DEFAULT_ACCOUNT}) {
   const q = useQuery({queryKey: ['trades-day-review', day, account], retry: false, refetchIntervalInBackground: false,
     queryFn: () => getJson(`${ideasBaseUrl()}${DAY_REVIEW_PATH(day, account)}`), refetchInterval: () => sessionPeriod(60000)});
   if (q.error) return <ReadError what="today's review" lastGood={lastGoodText(q.dataUpdatedAt)} onRetry={() => q.refetch()} />;
-  if (!q.data) return <p className={styles.dim} role="status">Reading today’s review…</p>;
+  if (!q.data) return <Loading label="Reading today’s review…" lines={1} />;
   // Both: each account's own review, named, one after the other (never one mixed tally)
   if (Array.isArray(q.data.accounts)) return <div data-testid="dayreview-accounts">{q.data.accounts.map(body =>
     <section key={body.account?.id} data-account={body.account?.letter}><h4 className={styles.dim}>{body.account?.label}</h4>

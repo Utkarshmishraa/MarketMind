@@ -7,6 +7,7 @@
 // The run model is the Desk's shared one (desk-review testDayView); nothing here approves, sizes or places a trade.
 // T-3404 (owner 12 Nov 2026: "consolidate similar details into one"): these cards are part of Research › Test (./TestTab),
 // beside Test a setup; days read as "Thu 12 Nov" (the one IST formatter), the server's sentences in plain words.
+import Loading from '@/components/ui/Loading';
 import {useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {Chip} from '@/components/ui';
@@ -100,7 +101,7 @@ export function optionLaneCard(q, run, provenance) {
     help: 'The newest finished replay: what the recorded tape should have triggered in the options alert lane, what the lane decided and how fast.'};
   if (!run) return {...base, body: <p className={own.line}>No finished run yet: the first replayed day after the close shows its options lane check here.</p>};
   if (q.error) return {...base, state: 'na', reason: `Could not be read: ${q.error.message || 'network'}`};
-  if (!q.data) return {...base, body: <p className="ui-state" role="status">Loading…</p>};
+  if (!q.data) return {...base, body: <Loading label="Loading…" lines={1} />};
   const v = optionLaneModel(q.data.option_lane);
   if (v.state === 'none') return {...base, state: 'na', reason: 'Could not be read: this run has no options lane block'};
   return {...base, chip: <span title={v.resultTitle} data-testid="option-lane-verdict"><Chip tone={v.tone}>{v.result}</Chip></span>, body: <section data-testid="test-day-option-lane">
@@ -117,7 +118,7 @@ export function packagesCard(q, run, provenance) {
     help: "The newest finished replay: that day's Strategy ideas and held strategies entered and exited on the recorded order books, net after costs. Simulated, never an order."};
   if (!run) return {...base, body: <p className={own.line}>No finished run yet.</p>};
   if (q.error) return {...base, state: 'na', reason: `Could not be read: ${q.error.message || 'network'}`};
-  if (!q.data) return {...base, body: <p className="ui-state" role="status">Loading…</p>};
+  if (!q.data) return {...base, body: <Loading label="Loading…" lines={1} />};
   const v = packageModel(q.data.packages);
   if (v.state === 'none') return null;
   if (v.state === 'na') return {...base, state: 'na', reason: `Could not be read: ${plainText(v.reason)}`};

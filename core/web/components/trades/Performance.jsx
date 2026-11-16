@@ -3,6 +3,7 @@
 // moved back from components/personal/Performance.jsx (deleted in e2cc54be4) onto the new Trades page. The figures are the
 // trades service's (the Trades view's results part `performance`, core/trades/view_results.py); this only says them.
 // Descriptive statistics of your own closed trades, no advice.
+import StatTile from '@/components/ui/StatTile';
 import {istDateWeekday} from '@/lib/ist-format';
 import {useEffect, useState} from 'react';
 import {exactMoney, percentOf} from '@/lib/ui-core/money.js';
@@ -44,37 +45,33 @@ export function EarlyChip({early}) {
 
 /** One figure: its label, the value (toned) with its early chip, an optional picture, at most one short line. The notes
  * sit in the tooltip. */
-function Tile({label, value, valueTone, early, tip, line, children, testId = 'perf-kpi'}) {
-  return <div className={styles.kpi} data-testid={testId} title={tip}>
-    <span>{label}</span>
-    <div className={styles.kpiValue}><b className={styles.num} data-tone={valueTone}>{value}</b><EarlyChip early={early} /></div>
-    {children}
-    {line ? <small>{line}</small> : null}
-  </div>;
+function Figure({label, value, valueTone, early, tip, line, children, testId = 'perf-kpi'}) {
+  return <div data-testid={testId} title={tip}><StatTile label={label} value={<><b data-tone={valueTone}>{value}</b><EarlyChip early={early} /></>}
+    sparkline={children} footnote={line || undefined} /></div>;
 }
 
 function Kpi({label, metric, fmt, toneOf, line}) {
   const t = metricText(metric, fmt);
-  return <Tile label={label} value={t.value} valueTone={toneOf ? toneOf(t.raw) : undefined} early={t.early} tip={t.tip} line={line} />;
+  return <Figure label={label} value={t.value} valueTone={toneOf ? toneOf(t.raw) : undefined} early={t.early} tip={t.tip} line={line} />;
 }
 
 /** Win rate as a won / lost bar; the counts in one short line, the 95% range in the tooltip. */
 export function WinRateKpi({metric}) {
   const t = metricText(metric, v => percentOf(v));
   const n = Number(metric?.n) || 0, won = isNum(t.raw) ? Math.round(t.raw * n) : null;
-  return <Tile label="Win rate" value={t.value} early={t.early} tip={t.tip} line={won === null ? '' : `${won} won · ${n - won} lost`}>
+  return <Figure label="Win rate" value={t.value} early={t.early} tip={t.tip} line={won === null ? '' : `${won} won · ${n - won} lost`}>
     {won === null || !n ? null : <div className={styles.gaugeBar} data-testid="win-bar" role="img" aria-label={`${won} won, ${n - won} lost`}>
       <span className={styles.gaugeFill} data-tone="up" style={{width: `${(100 * won) / n}%`}} />
       <span className={styles.gaugeFill} data-tone="down" style={{left: `${(100 * won) / n}%`, width: `${(100 * (n - won)) / n}%`}} />
     </div>}
-  </Tile>;
+  </Figure>;
 }
 
 /** Net P&L: the partial sum (with its coverage) when some trades have no charges yet (old NetKpi, live 23 Oct). */
 export function NetKpi({metric}) {
   if (isNum(metric?.value) || !isNum(metric?.partial_value)) return <Kpi label="Net P&L" metric={metric} fmt={v => exactMoney(v, {sign: true})} toneOf={signTone} />;
   const missing = Number(metric.n_missing_costs) || 0, total = (Number(metric.n) || 0) + missing;
-  return <Tile testId="net-pnl-partial" label="Net P&L" value={exactMoney(metric.partial_value, {sign: true})} valueTone={signTone(metric.partial_value)}
+  return <Figure testId="net-pnl-partial" label="Net P&L" value={exactMoney(metric.partial_value, {sign: true})} valueTone={signTone(metric.partial_value)}
     tip={`Sum of the ${metric.n} closed trades whose charges are known; ${missing} without charges are not counted`}
     line={`${metric.n} of ${total} with charges`} />;
 }
@@ -102,11 +99,11 @@ export default function Performance({perf, initialOpen}) {
       <Kpi label="Expectancy (trade R, gross)" metric={f.expectancy_r} fmt={v => rMult(v)} toneOf={signTone}
         line={perf.r_unknown ? `${perf.r_unknown} without a stop` : ''} />
       <Kpi label="Profit factor" metric={f.profit_factor} fmt={v => Number(v).toFixed(2)} toneOf={v => (isNum(v) ? signTone(v - 1) : undefined)} />
-      <Tile label="Max drawdown" value={isNum(mdd.value) ? exactMoney(mdd.value, {sign: true}) : DASH}
+      <Figure label="Max drawdown" value={isNum(mdd.value) ? exactMoney(mdd.value, {sign: true}) : DASH}
         valueTone={isNum(mdd.value) && mdd.value < 0 ? 'down' : undefined} tip={trades(mdd.n)} />
-      <Tile label="Charges" value={isNum(f.charges?.value) ? exactMoney(f.charges.value) : DASH} tip={trades(f.charges?.n)}
+      <Figure label="Charges" value={isNum(f.charges?.value) ? exactMoney(f.charges.value) : DASH} tip={trades(f.charges?.n)}
         line={isNum(f.charges?.drag_pct_of_gross) ? `${f.charges.drag_pct_of_gross}% of gross` : ''} />
-      <Tile label="Longest losing streak" value={isNum(st.longest_loss) ? st.longest_loss : DASH} tip={trades(st.n)} />
+      <Figure label="Longest losing streak" value={isNum(st.longest_loss) ? st.longest_loss : DASH} tip={trades(st.n)} />
     </div>
     <h4 className={styles.subHead}>Equity and drawdown <button type="button" className={styles.pill} aria-expanded={open}
       aria-label={`${open ? 'Close' : 'Open'} equity and drawdown chart`} onClick={toggle}>{open ? 'Close chart' : 'Open chart'}</button></h4>

@@ -7,6 +7,7 @@
 // T-3125: ?card=<id> opens with a named setup's settings (Research > My strategies); T-3129: an idea of a run opens its saved chart.
 // T-3404 (owner 12 Nov 2026: "consolidate similar details into one"): these cards are part of Research › Test (./TestTab),
 // beside Test a day; the named setups are one card (./NamedSetups).
+import Loading from '@/components/ui/Loading';
 import {useEffect, useRef, useState} from 'react';
 import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {Chip} from '@/components/ui';
@@ -239,7 +240,7 @@ export function useSetupTestCards(card = null) {
 
   const cards = [
     {id: 'setup', title: 'Your setup', urgency: 'info',   // UI spec RT2: one column (the form used a third of two)
-      help: SETUP_HELP, chip: <Chip tone="dec">Research</Chip>, body: !config ? <p className={own.say} role="status">Loading…</p> : <section aria-label="Your setup" data-testid="setup-form">
+      help: SETUP_HELP, chip: <Chip tone="dec">Research</Chip>, body: !config ? <Loading label="Loading…" lines={1} /> : <section aria-label="Your setup" data-testid="setup-form">
       <p className={own.strong} data-testid="setup-no-change">{body.does_not_change_alerts}</p>
       <p className={own.say} title={body.starting_values || undefined}>{startingWords(body.starting_values)}</p>
       <div className={own.row}>

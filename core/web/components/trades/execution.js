@@ -65,5 +65,5 @@ export function executionPattern(summary) {
     {key: 'slow', label: `Slow exits (over ${n(summary.cut_s) ?? '—'} s)`, value: `${n(summary.waited_over_cut) ?? 0} of ${summary.exits}`},
     ...(Array.isArray(summary.bands) ? summary.bands : []).map(b => ({key: `band-${b.band}`, label: BAND_WORDS[b.band] || 'Other contracts',
       value: `${n(b.waited_over_cut) ?? 0} of ${n(b.exits) ?? 0} slow`, foot: n(b.median_wait_s) !== null ? `median wait ${b.median_wait_s} s` : undefined}))] : [];
-  return {text: summary.text, title: [summary.text, summary.cut_basis].filter(Boolean).join(' · '), tiles};
+  return {text: summary.text, title: tiles.length ? [summary.text, summary.cut_basis].filter(Boolean).join(' · ') : summary.cut_basis || '', tiles};
 }

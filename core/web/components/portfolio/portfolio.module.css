@@ -1,49 +1,11 @@
 .kiteCards { grid-column: 1; grid-row: 3; min-width: 0; min-height: 0; overflow: auto; scrollbar-width: thin; }
-/* T-1394 (t1095 root cause): the 700 px table minimum is deleted; it forced a sideways scroll inside the Kite holdings card */
-.kiteCards th { position: sticky; top: 0; z-index: 1; background: var(--surface-soft); color: var(--muted); font-size: var(--f12); white-space: nowrap; }
-.kiteCards td { border-bottom: 1px solid var(--border); white-space: nowrap; }
-.kiteCards table { width: 100%; border-collapse: collapse; font-size: var(--f12); }
-.kiteCards :is(th, td) { padding: 9px; text-align: right; }
-.kiteCards :is(th, td):first-child { text-align: left; }
-.pnlTrack { display: block; height: 4px; margin-top: 4px; overflow: hidden; border-radius: 4px; background: var(--border); }
-.pnlTrack i { display: block; height: 100%; border-radius: inherit; }
-.pnlTrack i[data-dir='up'] { background: var(--up); } .pnlTrack i[data-dir='down'] { background: var(--down); }
+/* the table itself is components/ui DataTable (its own phone stacking); a cell's second line */
+.sub { display: block; color: var(--muted); }
 
-/* T-2173 (live 29 Oct, phone 384 px: the Kite holdings table was 688 px wide in a 327 px box and scrolled sideways): on a
-   phone (the one phone query, lib/ui-core/breakpoint.js) each holding is a card of label / value pairs that wrap, never a
-   sideways scroll */
-@media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
-  .kiteCards { grid-column: 1; grid-row: auto; overflow: visible; }
-  .kiteCards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .kiteCards :is(table, tbody, tr, td) { display: block; }
-  .kiteCards tbody { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(var(--card-min-w), 100%), 1fr)); gap: var(--gap); }
-  .kiteCards tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; padding: 8px; border: 1px solid var(--border); border-radius: 7px; min-width: 0; }
-  .kiteCards td { padding: 0; border-bottom: 0; text-align: left; white-space: normal; overflow-wrap: break-word; min-width: 0; }
-  .kiteCards td:first-child { grid-column: 1 / -1; font-weight: 600; }
-  .kiteCards td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: var(--f12); }
-}
-
-/* UI spec HO1 / HO2: the Holding review and Keep an eye on tables. In a narrow card (the card's own width, never the
-   screen's) each row stacks label and value, so no table scrolls sideways.
-   WP-1: use the shared DataTable phone mode (X4) once it lands, and delete this rule. */
-.tableWrap { container-type: inline-size; min-width: 0; }
-.table { width: 100%; border-collapse: collapse; font-size: var(--f12); }
-.table :is(th, td) { padding: 4px 6px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
-.table thead th { color: var(--muted); font-weight: 600; white-space: nowrap; }
-.table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.link { all: unset; cursor: pointer; font-weight: 600; color: var(--text); }
-/* UI spec HO11 (16 Nov: 25 tap targets under 40 px on a phone): every link and button in these tables takes the shared
-   touch floor (--tap-min: 0 with a mouse, the touch size on a touch screen) */
-.table :is(a, button) { display: inline-flex; align-items: center; min-height: var(--tap-min); }
+/* UI spec HO1 (the review's stock opens its drawer) and HO11 (16 Nov: 25 tap targets under 40 px on a phone): the link
+   takes the shared touch floor (--tap-min: 0 with a mouse, the touch size on a touch screen) */
+.link { all: unset; cursor: pointer; font-weight: 600; color: var(--text); display: inline-flex; align-items: center; min-height: var(--tap-min); }
 .link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-@container (max-width: 420px) {
-  .table thead { display: none; }
-  .table, .table tbody, .table tr { display: block; width: 100%; }
-  .table tr { padding: 4px 0; border-bottom: 1px solid var(--border); }
-  .table :is(th, td), .table .num { display: inline-flex; gap: 4px; border: 0; padding: 1px 10px 1px 0; text-align: left; }
-  .table th[scope='row'] { display: block; }
-  .table td::before { content: attr(data-label); color: var(--muted); }
-}
 
 /* T-1402 (T-1394 spec 6.3): Trades › Holdings on the one-layout template; the zones size from the layout tokens. */
 .holdingsPage { height: 100%; min-height: 0; }

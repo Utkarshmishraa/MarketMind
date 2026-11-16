@@ -5,6 +5,8 @@
 // (price-ladder.js) with the profit steps on its rungs; the money at the stop is a tile with a trade R bar; the plan,
 // the time facts and the broker GTT are chips; the events and how the money is counted sit folded at the bottom. Every
 // long sentence is behind its ?. Presentation only: nothing here places or changes an order.
+import StatTile from '@/components/ui/StatTile';
+import {gttWords} from '@/lib/plain-words';
 import carry from '@/lib/carry-words';
 import {eventName} from '@/lib/personal-trades';
 import {istClock} from '@/lib/ist-format';
@@ -68,40 +70,33 @@ export function TargetsCard({row, now}) {
 const RISK_TONES = {at_risk: 'down', keeps: 'up'};
 
 /** At the stop: the rupees at the stop in force (toned) and trade R now as a bar; the sentence is behind the ?. */
-export function StopTile({row}) {
+export function StopFigure({row}) {
   const r = row.risk;
   if (!r) return null;
   const g = rGauge(r.r_now);
   const value = isNum(r.value) ? sentenceMoney(-r.value, {sign: true}) : r.text;
-  return <div className={styles.tile} data-testid="file-risk" data-state={r.state}>
-    <span className={styles.tileLabel} title={[r.text, r.help].filter(Boolean).join(' · ') || undefined}>At the stop</span>
-    <b className={`${styles.num} ${styles.tileValue}`} data-tone={RISK_TONES[r.state] || 'act'} data-testid="risk-value">{value}</b>
-    {g ? <span className={styles.gauge} role="meter" aria-valuemin={-1} aria-valuemax={3} aria-valuenow={g.value} aria-label="Trade R now"
+  return <div data-testid="file-risk" data-state={r.state}><StatTile
+    label={<span title={[r.text, r.help].filter(Boolean).join(' · ') || undefined}>At the stop</span>}
+    value={<b data-tone={RISK_TONES[r.state] || 'act'} data-testid="risk-value">{value}</b>}
+    sparkline={g ? <span className={styles.gauge} role="meter" aria-valuemin={-1} aria-valuemax={3} aria-valuenow={g.value} aria-label="Trade R now"
       data-testid="r-gauge" title="1 trade R = the loss down to the stop at entry">
       <span className={styles.gaugeBar}><span className={styles.gaugeFill} data-tone={g.tone} style={{width: `${g.fill}%`}} />
-        <span className={styles.gaugeZero} style={{left: `${g.zero}%`}} /></span>
-      <small className={styles.num}>{signedNumber(g.value, 2, ' R')} now</small></span>
-      : <small className={styles.dim}>Trade R not known</small>}
-  </div>;
+        <span className={styles.gaugeZero} style={{left: `${g.zero}%`}} /></span></span> : null}
+    footnote={g ? `${signedNumber(g.value, 2, ' R')} now` : 'Trade R not known'} /></div>;
 }
 
 // UI spec TO1 (16 Nov): the broker GTT state in words, never the trades service's code (core/trades/personal_config.py
-// broker_gtt_for: AVAILABLE, NO_MATCHING_ACTIVE_EXIT, UNAVAILABLE). The raw code stays in the help text's tooltip.
-// WP-1: use lib/plain-words.js CODES for NO_MATCHING_ACTIVE_EXIT once the display-name map has it.
-const GTT_WORDS = Object.freeze({
-  NO_MATCHING_ACTIVE_EXIT: ['No Kite GTT exit', 'No Kite GTT exit found for this position.'],
-  UNAVAILABLE: ['GTT not read', 'Kite GTTs could not be read just now.'],
-});
+// broker_gtt_for: AVAILABLE, NO_MATCHING_ACTIVE_EXIT, UNAVAILABLE), through the one display-name map (gttWords). A read
+// that did not answer (UNAVAILABLE) is a read state, not a GTT state: "GTT not read".
 const triggerList = triggers => (Array.isArray(triggers) && triggers.length ? ` · triggers ${triggers.map(t => price(t?.trigger ?? t)).join(', ')}` : '');
 /** The broker GTT chip: {key, text, tone, help}. */
 export function gttChip(gtt) {
   if (!gtt) return {key: 'gtt', text: 'No GTT', tone: 'info', help: 'No broker GTT is set for this position.'};
   const status = String(gtt.status || '').toUpperCase();
-  const known = GTT_WORDS[status];
-  if (known) return {key: 'gtt', text: known[0], tone: status === 'UNAVAILABLE' ? 'act' : 'info', help: known[1]};
+  if (status === 'UNAVAILABLE') return {key: 'gtt', text: 'GTT not read', tone: 'act', help: 'Kite GTTs could not be read just now.'};
   const set = Array.isArray(gtt.triggers) && gtt.triggers.length > 0;
-  return {key: 'gtt', text: set ? 'Kite GTT set' : 'No Kite GTT exit', tone: set ? 'ok' : 'info',
-    help: set ? `Kite GTT exit set${triggerList(gtt.triggers)}` : GTT_WORDS.NO_MATCHING_ACTIVE_EXIT[1]};
+  if (!set) return {key: 'gtt', text: 'No Kite GTT exit', tone: 'info', help: `${gttWords('no_matching_active_exit')}.`};
+  return {key: 'gtt', text: 'Kite GTT set', tone: 'ok', help: `${gttWords('matching_active_exit')}${triggerList(gtt.triggers)}`};
 }
 
 /** The plan, time facts and broker GTT as chips (each long note behind its ?). */

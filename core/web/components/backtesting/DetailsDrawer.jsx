@@ -5,6 +5,7 @@
 // stages (T-2642), tuning so far, alert flaws and the research loop (the old Tuning tab), your own strategy builder
 // (T-1245), and how to read the figures. The facts come from the Families tab's prepared read (shared, cached); the
 // tuning sections and the builder read their own data only when this drawer opens. Never an order or an approval.
+import Loading from '@/components/ui/Loading';
 import GlanceRows from '@/components/ui/GlanceRows';
 import {istStamp} from '@/lib/ist-format';
 import {LAYOUT} from '@/lib/ui-layout.js';
@@ -35,7 +36,7 @@ const reviewRows = list => list.map(r => ({key: r.family, label: r.label || r.fa
 /** The evidence sections from the Families read (`drawer` block of GET /api/ideas/backtest/view/families). */
 export function EvidenceSections({families, error}) {
   if (error) return <p className={own.line}>Backtest details could not be read: {error}</p>;
-  if (!families) return <p className="ui-state" role="status">Loading…</p>;
+  if (!families) return <Loading label="Loading…" lines={1} />;
   const d = families.drawer || {};
   const body = {closest_to_certified: d.closest_to_certified, study_evidence: d.study_evidence};
   const check = certChecklist(body);

@@ -6,6 +6,7 @@
 // here (the closed trade file, its own read). T-3419 (owner 12 Nov 23:40 "Trades in a range - ui not proper"): each row
 // is a two-line button (name and net whole on top; when, and the account under Both, below) in a list that scrolls
 // inside the card; the sums are the server's (never added here). Read-only: nothing here places, modifies or cancels an order.
+import Loading from '@/components/ui/Loading';
 import {useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import ReadError from '@/components/ui/ReadError';
@@ -70,7 +71,7 @@ export default function RangeTrades({now = Date.now(), account = DEFAULT_ACCOUNT
     </p>
     {!valid ? <p className={styles.warn}>Pick a From day on or before the To day.</p>
       : q.error ? <ReadError what="your trades in this range" lastGood={lastGoodText(q.dataUpdatedAt)} onRetry={() => q.refetch()} />
-        : !v ? <p className={styles.dim} role="status">Reading this range…</p> : <>
+        : !v ? <Loading label="Reading this range…" lines={1} /> : <>
           {v.summaries.map(s => <Summary key={s.account?.id || 'one'} s={s} named={v.named} />)}
           {v.pattern ? (v.pattern.tiles.length ? <div data-testid="exec-patterns" title={v.pattern.title || undefined}>
             <FactTiles tiles={v.pattern.tiles} label="Exits in this range" /></div>

@@ -4,6 +4,7 @@
 // fast variants nested under it, the rules not graded yet as one count per group; why a research rule has no switch is
 // said once, under the card (the server's words). The summary card holds the page's numbers. RESEARCH, not certified:
 // nothing here raises an idea, an alert or an order.
+import Loading from '@/components/ui/Loading';
 import {istDateWeekday} from '@/lib/ist-format';
 import {fixed} from '@/lib/ui-core/money.js';
 import {ruleGroups, resultsSummary} from './research-groups';
@@ -52,7 +53,7 @@ export function RuleGroup({group}) {
 /** The card from the my-strategies read `q` (its switch_list). */
 export function ruleFamiliesCard(q) {
   const base = {id: 'research-families', title: 'Research rules by kind', w: 2, help: FAMILIES_RULES_HELP};
-  if (q.isPending) return {...base, urgency: 'info', body: <p className="ui-state" role="status">Loading…</p>};
+  if (q.isPending) return {...base, urgency: 'info', body: <Loading label="Loading…" lines={1} />};
   if (q.isError) return {...base, urgency: 'info', state: 'na', reason: `Could not be read: ${q.error.message}`};
   const rows = q.data?.switch_list;
   if (!Array.isArray(rows)) return {...base, urgency: 'info', state: 'na', reason: `Could not be read: ${q.data?.parts?.my_strategies?.reason || 'no reason given'}`};
