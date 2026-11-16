@@ -248,10 +248,28 @@ What each backup holds, and which one a recovery needs (16 Nov 2026):
 | Backup | Where | Holds | Leaves out |
 |---|---|---|---|
 | Hourly safety copy | volume `marketmind-prod-safety` (newest 1) | every SQLite database (online backup) and today's live tape/bar files, in session only | everything else; not a full tree, never copied off the PC |
-| After-close volume backup (16:10) | `local-data/volume-backup/<date>/<volume>/`, then `E:\MarketMind-Backups\<PC>-volume-backup-<date>` | every data volume of `data-volumes.json` with `copy` (all but the web cache), one verified snapshot per volume, laid out by volume key | secrets, each volume's refetchable caches (T-1558), the host bind folders |
-| Nightly snapshot (04:30) | `local-data/snapshots/<stamp>/`, then `E:\MarketMind-Backups\<PC>-snapshot-<stamp>` | the data root with every volume laid over its old folder name, so the night's job results too, plus the host bind folders under the data root (morning check and the others above; secret files left out) | secrets (Kite env file, service and client tokens), refetchable caches, the web cache |
+| After-close volume backup (16:10) | `local-data/volume-backup/<date>/<volume>/`, then `E:\MarketMind-Backups\<PC>-volume-backup-<date>` | every data volume of `data-volumes.json` with `copy` (all but the web cache), one verified snapshot per volume, laid out by volume key | secrets, each volume's refetchable caches (T-1558), the raw capture originals, fo_eod and replay-check (P2), the host bind folders |
+| Nightly snapshot (04:30) | `local-data/snapshots/<stamp>/`, then `E:\MarketMind-Backups\<PC>-snapshot-<stamp>` | the data root with every volume laid over its old folder name, so the night's job results too, plus the host bind folders under the data root (morning check and the others above; secret files left out) | secrets (Kite env file, service and client tokens), refetchable caches, the raw capture originals, fo_eod and replay-check (P2), the web cache |
 
-A full recovery of the live databases uses the newest verified **after-close volume backup**: it is per volume, so each
+Since 16 Nov 2026 (storage audit P2) both the after-close backup and the nightly snapshot also leave out the whole raw
+capture originals (`replay-data/market_minds/raw/date=*/raw-*.parquet`, about 3.3 GB a session; their reduced copy
+`raw/date=*/reduced/` stays in), the NSE F&O end-of-day store (`replay-data/fo_eod`, rebuilt from the bhavcopy zips in
+`local-data/bhavcopy-inbox/fo`) and the 8 Nov replay investigation (`jobs-state/replay-check`, read by nothing). The one
+list is the storage registry `core/config/storage_stores.json` (`snapshot.excluded` with `paths`); each manifest names
+it (`excluded_patterns`). The raw originals reach the external drive by their own path: the Kite archive
+(`E:\MarketMind-archive\date=<day>\raw_ticks`, Mirror-Archive.ps1, verified file by file), kept there for
+`deploy/ops.conf` ARCHIVE_RAW_KEEP_EXTERNAL_SESSIONS (20) sessions, then only the reduced kept set, bars and summary
+(forever; `raw-pruned.json` in the day folder says what went). On the live volume the whole raw day stays
+`signal_engine.yaml` `capture.keep_raw_sessions` (3) sessions; the D: outbox copy goes as soon as its external receipt
+verifies. A reader of an older day (the Test-a-day package block) says "raw ticks for <day> are archived on the
+external drive" instead of failing.
+
+A full recovery of the live databases uses the newest verified **after-close volume backup**, plus two things it no
+longer carries: the raw capture days from the Kite archive on the external drive (copy `date=<day>\raw_ticks\*.parquet`
+back to `market_minds/raw/date=<day>/` for the days a replay needs) and the F&O end-of-day store, rebuilt by the
+`fo_eod_load` job from the bhavcopy zips. The weekly external restore drill proves both backup kinds (the newest
+snapshot copy and the newest volume-backup copy); the Kite archive days are verified by Mirror-Archive.ps1 each night.
+The volume backup itself: it is per volume, so each
 `<date>\<volume>` folder restores one-to-one into its named volume (`data_backup.snapshot drill --backup <folder>\<volume>
 --scratch <new folder>` restores and verifies it; then copy the restored tree into the empty volume with the stack
 stopped, as `docs/COMMANDS.md` Data volumes shows), and it is the copy replays read. The nightly snapshot is the newer

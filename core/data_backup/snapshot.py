@@ -104,7 +104,29 @@ def cache_exclusions(catalogue: Path = CATALOGUE) -> dict[str, str]:
     return out
 
 
+def backup_exclusions(catalogue: Path = CATALOGUE) -> dict[str, str]:
+    """Storage audit 16 Nov 2026 (P2): {<volume>/<glob>: why} of the stores whose ``snapshot`` entry names ``paths``:
+    files the after-close backup and the nightly snapshot leave out because they reach the external drive by another
+    path (the raw capture originals, through the Kite archive), are rebuilt from a source kept on D: (fo_eod from the
+    bhavcopy zips) or are read by nothing. ``**`` matches any depth. Same reading rule as ``cache_exclusions``."""
+    try:
+        stores = json.loads(catalogue.read_text(encoding="utf-8"))["stores"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+    out = {}
+    for store in stores:
+        snap = store.get("snapshot") or {}
+        if snap.get("excluded") is not True or not snap.get("paths"):
+            continue
+        vols = store["volume"] if isinstance(store["volume"], list) else [store["volume"]]
+        for vol in vols:
+            for path in snap["paths"]:
+                out[f"{vol}/{path}".replace("**", "*")] = str(snap.get("why", ""))
+    return out
+
+
 SKIPPED_FILES = cache_exclusions()
+SKIPPED_PATTERNS = backup_exclusions()
 SQLITE_HEADER = b"SQLite format 3\x00"
 BUSY_MS = 30_000
 # T-3028: stored gzip-compressed, level 1. Measured 6 Nov 2026 on the 5 Nov after-close copy (12.76 GB, sampled per
@@ -148,7 +170,8 @@ def source_files(source: Path, include_secrets: bool = False, volume: str = "") 
                 continue
             if not include_secrets and is_secret(name):
                 continue
-            if (prefix / rel_root / name).as_posix() in SKIPPED_FILES:
+            rel = (prefix / rel_root / name).as_posix()
+            if rel in SKIPPED_FILES or any(fnmatch.fnmatchcase(rel, p) for p in SKIPPED_PATTERNS):
                 continue
             out.append(Path(root) / name)
     return out
@@ -310,7 +333,7 @@ def snapshot(source: Path, dest: Path, include_secrets: bool = False, clock=time
             vanished.append(rel.as_posix())
     manifest = {"schema": 1, "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "source": str(source),
                 "includes_secrets": include_secrets, "excluded_dirs": sorted(SKIPPED_DIRS),
-                "excluded_files": sorted(SKIPPED_FILES), "files": entries, "vanished": vanished,
+                "excluded_files": sorted(SKIPPED_FILES), "excluded_patterns": sorted(SKIPPED_PATTERNS), "files": entries, "vanished": vanished,
                 "databases": sum(1 for e in entries if e["kind"] == "sqlite"), "bytes": sum(e["bytes"] for e in entries),
                 "seconds": round(clock() - started, 1),
                 # T-3028: what this copy wrote itself (the rest are hard links to the base's verified files)
