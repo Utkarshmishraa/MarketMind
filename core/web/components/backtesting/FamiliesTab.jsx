@@ -5,8 +5,9 @@
 // result a trade, last run. A row opens that family's detail (rules, equity curve, live against backtest) in the drawer;
 // ?family=<FAMILY-SIDE> opens it on load. One read: GET /api/ideas/backtest/view/families. T-3404: the page around it is
 // ./ResultsTab; this module holds the Idea types and Winning now cards.
+import Loading from '@/components/ui/Loading';
 import {useEffect, useRef} from 'react';
-import {Chip, useDrawer} from '@/components/ui';
+import {Chip, DataTable, useDrawer} from '@/components/ui';
 import {provenanceLabel} from '@/lib/ui-core/provenance.js';
 import {gradeCounts} from './view-model';
 import FamilyDetail from './FamilyDetail';
@@ -43,20 +44,20 @@ export function FamiliesTable({rows, view}) {
   const drawer = useDrawer();
   const tested = rows.filter(r => r.kind !== 'UNTESTED');
   const untested = untestedLine(rows);
-  return <div className={own.tableWrap}>{tested.length ? <table className={`${own.table} ${own.wide} ${own.stackTable}`} data-testid="families-table">
-    <thead><tr>{FAMILY_COLUMNS.map(c => <th key={c} scope="col">{c}</th>)}</tr></thead>
-    <tbody>{tested.map(r => <tr key={r.key} data-testid="family-row" data-family-key={r.key} data-grade={r.grade || 'NONE'}>
-      <th scope="row" data-label={FAMILY_COLUMNS[0]}><button type="button" className={own.open} data-testid="backtest-family-row" aria-haspopup="dialog" onClick={() => openFamily(drawer, r, view)}>{r.name}</button></th>
-      <td data-label={FAMILY_COLUMNS[1]}><span className="ui-chip" data-tone={r.badge.tone} title={[r.why, ...r.missing.map(m => `missing: ${m}`)].filter(Boolean).join('; ') || undefined}>{r.badge.word}</span>
-        {r.earned ? <> <small data-testid="family-grade-layer" data-layer={r.earned.layer}>{r.earned.text}</small></> : null}</td>
-      <td data-label={FAMILY_COLUMNS[2]} data-testid="family-record">{recordText(r)}</td>
-      {/* T-3547: a result that counts modelled trades is an estimate, its upper-bound warning beside it */}
-      <td data-label={FAMILY_COLUMNS[3]}><span className={own.fig} data-tone={r.tone}>{r.result}</span></td>
-      {/* T-3635: the label is its own column, so every row says it in the same place */}
-      <td data-label={FAMILY_COLUMNS[4]}>{r.estimate && r.result !== '—' ? <span className="ui-chip" data-tone="mute" data-testid="family-estimate" title={r.raw?.upper_bound?.text || undefined}>estimate, an upper bound</span> : null}</td>
-      <td data-label={FAMILY_COLUMNS[5]}>{r.lastRun}</td>
-    </tr>)}</tbody>
-  </table> : null}
+  // the one table (components/ui DataTable, stacked on a phone)
+  const columns = [
+    {key: 'name', header: FAMILY_COLUMNS[0], render: r => <span data-testid="family-row" data-family-key={r.key} data-grade={r.grade || 'NONE'}>
+      <button type="button" className={own.open} data-testid="backtest-family-row" aria-haspopup="dialog" onClick={() => openFamily(drawer, r, view)}>{r.name}</button></span>},
+    {key: 'grade', header: FAMILY_COLUMNS[1], render: r => <><span className="ui-chip" data-tone={r.badge.tone} title={[r.why, ...r.missing.map(m => `missing: ${m}`)].filter(Boolean).join('; ') || undefined}>{r.badge.word}</span>
+      {r.earned ? <> <small data-testid="family-grade-layer" data-layer={r.earned.layer}>{r.earned.text}</small></> : null}</>},
+    {key: 'record', header: FAMILY_COLUMNS[2], render: r => <span data-testid="family-record">{recordText(r)}</span>},
+    // T-3547: a result that counts modelled trades is an estimate, its upper-bound warning beside it
+    {key: 'result', header: FAMILY_COLUMNS[3], render: r => <span className={own.fig} data-tone={r.tone}>{r.result}</span>},
+    // T-3635: the label is its own column, so every row says it in the same place
+    {key: 'label', header: FAMILY_COLUMNS[4], render: r => (r.estimate && r.result !== '—' ? <span className="ui-chip" data-tone="mute" data-testid="family-estimate" title={r.raw?.upper_bound?.text || undefined}>estimate, an upper bound</span> : null)},
+    {key: 'lastRun', header: FAMILY_COLUMNS[5]},
+  ];
+  return <div>{tested.length ? <div data-testid="families-table"><DataTable columns={columns} rows={tested} rowKey={r => r.key} label="Idea types" /></div> : null}
     {untested ? <p className="ui-state" data-testid="families-untested" title={untested.names}>{untested.text}</p> : null}</div>;
 }
 
@@ -76,7 +77,7 @@ export function OpenOnLoad({openKey, rows, view}) {
 export function familiesCard(q, rows) {
   const fam = q.data?.families;
   const base = {id: 'families', title: 'Idea types', w: 3, help: FAMILIES_HELP};
-  if (q.isPending) return {...base, body: <p className="ui-state" role="status">Loading…</p>};
+  if (q.isPending) return {...base, body: <Loading label="Loading…" lines={1} />};
   if (q.isError) return {...base, state: 'na', reason: `Could not be read: ${q.error.message}`};
   if (fam?.state === 'UNAVAILABLE' && !rows.length) return {...base, state: 'na', reason: `Could not be read: ${fam.reason || 'no reason given'}`};
   const edges = rows.filter(r => r.grade === 'PROVEN' || r.grade === 'SMALL EDGE').length;

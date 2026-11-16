@@ -6,6 +6,7 @@
 // and the card say "Paper: no order placed". Words: ./paper-today; figures: the server (GET /api/ideas/paper-today).
 // T-3636 (owner 15 Nov 2026: 62 Breakout rows, mostly 'In a trade'): closed and open apart (open = its own Watch card),
 // each group folded to its head with the first rows and 'Show all'; the page bar says "no order" once, not every row.
+import Loading from '@/components/ui/Loading';
 import {useState} from 'react';
 import {Chip, DetailPanel, FactTiles, useDrawer} from '@/components/ui';
 import {LAYOUT} from '@/lib/ui-layout';
@@ -74,12 +75,12 @@ export function usePaperTodayCards() {
   const ledger = usePaperLedger('LIVE');
   const label = simulationLabel('LIVE');
   if (read.error && !read.data) return [{id: 'paper-today', title: TODAY_TITLE, state: 'na', reason: `Paper trades unavailable: ${read.error?.message || 'Request failed'}`}];
-  if (!read.data) return [{id: 'paper-today', title: TODAY_TITLE, w: 2, provenance: label, urgency: 'watch', calm: true, help: HELP, body: <p className="ui-state" role="status">Loading paper trades…</p>}];
+  if (!read.data) return [{id: 'paper-today', title: TODAY_TITLE, w: 2, provenance: label, urgency: 'watch', calm: true, help: HELP, body: <Loading label="Loading paper trades…" lines={1} />}];
   const view = paperTodayView(read.data, {minN: ledger.data?.min_n ?? null});
   const closedCard = {id: 'paper-today', title: view.title, w: 2, provenance: label, urgency: 'info', calm: true, help: HELP,
     count: view.closed.length || null, asOf: view.asOf, staleAfterS: view.live ? 120 : undefined, closed: !view.live,
     body: <div data-testid="paper-today-card">
-      <p className={own.line} data-testid="paper-today-summary">{view.counts}{view.heading ? <> · <span data-testid="paper-today-session">{view.heading}</span></> : null}</p>
+      <p className={own.line} data-testid="paper-today-summary">{view.counts}{String(view.heading || '').trim() ? <> · <span data-testid="paper-today-session">{view.heading}</span></> : null}</p>
       <FactTiles tiles={view.tiles} label="The day's result" testId="paper-today-tiles" />
       {view.state === 'empty' ? <p className={own.line} data-testid="paper-today-empty">{view.empty}</p> : null}
       <div data-testid="paper-today-trades">{view.groups.map(g => <Group key={g.key} group={g} />)}</div>

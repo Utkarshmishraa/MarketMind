@@ -18,7 +18,7 @@ const PERF = {
   max_drawdown: {value: -3890.05, n: 9}, streaks: {longest_loss: 4, n: 9}, r_unknown: 0, equity: [], days: []};
 const html = renderToStaticMarkup(<Performance perf={PERF} initialOpen={false} />);
 const t = text(html);
-const tile = label => html.split('data-testid="perf-kpi"').find(part => part.includes(`<span>${label}</span>`)) || '';
+const tile = label => html.split('data-testid="perf-kpi"').find(part => part.includes(`>${label}</span>`)) || '';   // the shared StatTile
 
 describe('owner 12 Nov: the range figures are short and visual', () => {
   it('an early figure is shown with its small early mark, never a dash and a sentence', () => {

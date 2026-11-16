@@ -4,6 +4,7 @@
 // daily / weekly research summary. Formatting only (./performance-model): every figure comes from the server. Faces are
 // glance rows (T-2532); the sentences are the row's tooltip and drawer. PAPER / SIMULATED; replay and the modelled
 // backtest are their own lines, never mixed into a paper row.
+import Loading from '@/components/ui/Loading';
 import {useEffect, useState} from 'react';
 import {Chip, useDrawer} from '@/components/ui';
 import {istStamp} from '@/lib/ist-format';
@@ -37,7 +38,7 @@ function RowRecords({params, row}) {
       {row.regimes?.length ? <p className={own.line}>By market type: {row.regimes.join(' · ')}</p> : null}
     </> : null}
     {error ? <p className={own.said} data-ok="no" role="alert">Alerts unavailable: {error}</p> : null}
-    {!body && !error ? <p className="ui-state" role="status">Loading alerts…</p> : null}
+    {!body && !error ? <Loading label="Loading alerts…" lines={1} /> : null}
     {body ? <ul className={own.rows}>{items.map(i => <li key={i.key} className={`${own.row} ${own.srow}`} data-testid="performance-record">
       <span className={own.name}>{i.title}</span>
       <span className={own.fig} data-tone={i.tone}>{i.result || i.state}</span>
@@ -131,7 +132,7 @@ export function usePerformanceCards() {
   const matrixCard = matrix.error ? {id: 'performance', title: 'Performance by idea type', help: PERFORMANCE_HELP.performance, state: 'na', reason: `Performance unavailable: ${matrix.error?.message || 'Request failed'}`}
     : matrix.data?.status === 'UNAVAILABLE' ? {id: 'performance', title: 'Performance by idea type', help: PERFORMANCE_HELP.performance, state: 'na', reason: matrix.data.reason || 'No outcome records yet.'}
       : {id: 'performance', title: 'Performance by idea type', w: 2, provenance: PAPER, help: PERFORMANCE_HELP.performance, count: rows.length || null, urgency: 'info',
-        body: matrix.isPending && !matrix.data ? <p className="ui-state" role="status">Loading performance…</p>
+        body: matrix.isPending && !matrix.data ? <Loading label="Loading performance…" lines={1} />
           : rows.length ? <><TypeRows rows={rows.slice(0, ROWS_IN_CARD)} /><MatrixLegend /></> : <p className={own.line}>No idea recorded yet.</p>,
         full: rows.length > ROWS_IN_CARD ? <TypeRows rows={rows.slice(ROWS_IN_CARD)} /> : undefined,
         footer: 'After costs, 1 lot',

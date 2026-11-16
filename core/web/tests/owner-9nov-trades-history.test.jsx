@@ -65,9 +65,9 @@ describe('Trades history (owner 9 Nov: restored)', () => {
     expect(periodPerf(data).days.map(d => d.missing)).toEqual(['Unavailable · 1 trade without net', null]);
     const html = renderWithQuery(<TradesView tab="history" view={VIEW} loading={false} error="" now={NOW} selectedId={null} onSelect={() => {}}
       onSync={() => {}} syncing={false} syncMsg="" canTrack history={history({data})} schedule={SCHEDULE} />);
-    const row = text(html.match(/<tr><td>2026-11-03<\/td>[\s\S]*?<\/tr>/)[0]);
+    const row = text(html.match(/<tr><td data-label="Date">Tue 3 Nov<\/td>[\s\S]*?<\/tr>/)[0]);   // UI spec X9/TH9: the day in words, labelled cells
     expect(row).toContain('Unavailable · 1 trade without net');
-    expect(row).not.toMatch(/2026-11-03 — /);
+    expect(row).not.toMatch(/Tue 3 Nov — /);
   });
 
   it('draws the calendar (booked day, month total, weekend, special session), R buckets, adherence, fixes and gave back', () => {

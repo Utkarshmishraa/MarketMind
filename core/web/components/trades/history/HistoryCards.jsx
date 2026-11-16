@@ -81,9 +81,10 @@ export function FixList({fixes, findings}) {
 export function GaveBack({record}) {
   const g = gaveBackRows(record);
   return <div data-testid="gave-back-record">
-    <p className={styles.dim}>Each session&apos;s best day net, where it closed, and how much of the best was given back.</p>
+    {/* UI spec TH6 (16 Nov: "Best −₹1,42,818" on a losing day read oddly): the column says what it is, the key says why */}
+    <p className={styles.dim}>Best point of the day: the highest the day&apos;s net reached (on a losing day, the smallest loss). Gave back: from that point to the close.</p>
     {g.rows.length ? <table className={styles.table}>
-      <thead><tr><th scope="col">Date</th><th scope="col" className={styles.r}>Best</th><th scope="col" className={styles.r}>Close</th><th scope="col" className={styles.r}>Gave back</th></tr></thead>
+      <thead><tr><th scope="col">Date</th><th scope="col" className={styles.r}>Best point of the day</th><th scope="col" className={styles.r}>Close</th><th scope="col" className={styles.r}>Gave back</th></tr></thead>
       <tbody>{g.rows.map(r => <tr key={r.key}><td>{r.date}</td><td className={styles.r}>{r.best}</td><td className={styles.r}>{r.close}</td><td className={styles.r}>{r.gaveBack}</td></tr>)}</tbody>
     </table> : <EmptyState title={g.empty} reason="Each finished session adds one row after the close." />}
     {g.basis ? <p className={styles.dim}>{g.basis}</p> : null}

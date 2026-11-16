@@ -62,6 +62,16 @@ export function priceLadder(row = {}) {
   else missing.stopEnd.push({key: 'stop', kind: 'stop', label: 'Stop', note: 'No stop is set'});
 
   priced.sort((a, b) => b.price - a.price);
+  // UI spec TO8 (16 Nov: Target 2 and the Stop both at 125.25 on two rows): levels at the same price are one rung,
+  // named together, the stop first ("Stop = Target 2")
+  const KIND_RANK = {stop: 0, target: 1, entry: 2, now: 3, step: 4};
+  for (let i = priced.length - 1; i > 0; i -= 1) {
+    const a = priced[i - 1], b = priced[i];
+    if (Math.abs(a.price - b.price) >= 0.005 || a.kind === 'step' || b.kind === 'step') continue;
+    const [first, second] = (KIND_RANK[a.kind] ?? 9) <= (KIND_RANK[b.kind] ?? 9) ? [a, b] : [b, a];
+    priced.splice(i - 1, 2, {...first, key: `${first.key}-${second.key}`, label: `${first.label} = ${second.label}`,
+      reachedAt: first.reachedAt || second.reachedAt || null, step: first.step || second.step || null, moved: first.moved || second.moved});
+  }
   const asRung = r => ({...r, missing: false, reachedAt: r.reachedAt || null,
     rupees: r.kind === 'entry' ? null : fromEntry(r.price, qty),
     perLot: r.kind === 'entry' ? null : fromEntry(r.price, lot),

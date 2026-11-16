@@ -39,15 +39,16 @@ describe('Holdings: largest holding and largest loss as facts, sector coverage',
     expect(holdingsFactsLines(none).map(l => l.text)).toContain('No holding is below your buy price');
   });
 
-  it('the facts card sits right after Needs a look; sector known for X of N on the concentration card', () => {
+  // UI spec HO5 (16 Nov): the largest holding and loss lines lead the Concentration card (no card of their own)
+  it('the facts lead the concentration card; sector known for X of N on it', () => {
     const view = buildHoldingsView({rows: HOLD});
     expect(sectorCoverageText(view)).toBe('Sector known for 2 of 3 holdings');
     const cards = holdingsViewCards(view, {showRupees: true});
-    const ids = cards.map(c => c.id);
-    expect(ids.indexOf('hold-facts')).toBe(ids.indexOf('act-now') + 1);
+    expect(cards.map(c => c.id)).not.toContain('hold-facts');
     const conc = renderToStaticMarkup(<>{cards.find(c => c.id === 'concentration').body}</>);
     expect(text(conc)).toContain('Sector known for 2 of 3 holdings');
-    const facts = text(renderToStaticMarkup(<>{cards.find(c => c.id === 'hold-facts').body}</>));
+    expect(conc).toContain('data-testid="holdings-facts"');
+    const facts = text(conc);
     expect(facts).not.toMatch(/sell|reduce|should|trim/i);   // facts, never advice
   });
 });

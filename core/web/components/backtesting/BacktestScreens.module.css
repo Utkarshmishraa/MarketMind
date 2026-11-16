@@ -160,7 +160,6 @@ table.examples thead th { color: var(--faint); font-weight: 400; }
    cell its column's label (data-label) and value (.stackTable: .stack is the 12 px bar above), so no table scrolls sideways or squeezes its numbers. By the card's
    own width (container query), never the screen's. */
 .tableWrap { container-type: inline-size; }
-.cautions { display: flex; flex-wrap: wrap; gap: 2px 4px; margin-top: 2px; white-space: normal; }
 .stackTable th[scope='row'] { white-space: normal; text-align: left; }
 .stackTable .open { white-space: normal; }
 @container (max-width: 560px) {

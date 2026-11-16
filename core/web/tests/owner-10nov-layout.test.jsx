@@ -86,17 +86,15 @@ describe('Trades in its old organisation', () => {
       now={NOW} selectedId={null} onSelect={() => {}} onSync={() => {}} />);
     expect(failed).toContain('stale');   // a Kite read that is not ok still says so
   });
-  it('History: the closed trades only, and one view at a time (Performance first, the journal on its button)', () => {
+  // UI spec TH8 (16 Nov): no second tab row; Performance's cards and the journal's are one grid
+  it('History: the closed trades only, and Performance and the journal as cards of one grid', () => {
     const perf = page({tab: 'history'});
     expect(perf).not.toContain('data-testid="trades-open"');
     expect(perf).toContain('data-testid="trades-closed"');
     expect(perf).not.toContain('data-testid="list-alerts"');
-    expect(perf).toMatch(/data-view="performance"[^>]*>Performance</);
-    expect(perf).toContain('data-view="performance"');
-    expect(perf).not.toContain('Import tradebook');
-    const journal = page({tab: 'history', historyView: 'journal'});
-    expect(journal).toContain('Import tradebook');
-    expect(journal).not.toContain('Last 30 days');
+    expect(perf).not.toContain('data-testid="history-views"');
+    expect(perf).toContain('Last 30 days');
+    expect(perf).toContain('Import tradebook');
   });
 });
 

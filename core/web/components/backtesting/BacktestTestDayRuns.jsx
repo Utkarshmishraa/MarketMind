@@ -7,6 +7,7 @@
 // The run model is the Desk's shared one (desk-review testDayView); nothing here approves, sizes or places a trade.
 // T-3404 (owner 12 Nov 2026: "consolidate similar details into one"): these cards are part of Research › Test (./TestTab),
 // beside Test a setup; days read as "Thu 12 Nov" (the one IST formatter), the server's sentences in plain words.
+import Loading from '@/components/ui/Loading';
 import {useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {Chip} from '@/components/ui';
@@ -50,21 +51,23 @@ export const DAY_COLUMNS = Object.freeze(['Day', 'Run', 'Coverage', '']);
 
 /** T-3636 (owner 15 Nov 2026: 'Evidence coverage / Early · no stream · no tick' under every day): one table row per day,
  *  one coverage chip on a finished day (its counts in the chip's tooltip, the coverage words said once in the card's help). */
-function DayRow({row, summary}) {
+function DayRow({row, summary, runDay = null}) {
   const word = row.state === 'DONE' ? 'finished' : String(row.state || 'unknown').replace('_', ' ').toLowerCase();
   const c = row.state === 'DONE' ? evidenceCoverage(summary) : null;
   return <tr data-testid="test-day-row" data-state={row.state} data-level={STATE_LEVEL[row.state]}>
     <th scope="row" data-label={DAY_COLUMNS[0]}>{istDateWeekday(row.session) || row.session}</th>
     <td data-label={DAY_COLUMNS[1]} title={plainText(row.text)}>{word.charAt(0).toUpperCase() + word.slice(1)}</td>
     <td data-label={DAY_COLUMNS[2]}>{c ? <span className="ui-chip" data-tone={COVERAGE_TONE[c.state]} data-testid="test-day-coverage" data-coverage={c.state} title={c.sentence}>{c.word}</span> : '—'}</td>
-    <td data-label={DAY_COLUMNS[3]}>{row.canShow ? <a className="ui-btn" href={`/ideas?testRun=${encodeURIComponent(row.id)}`}>Show in Ideas</a> : null}</td>
+    <td data-label={DAY_COLUMNS[3]}>{row.canShow ? <a className="ui-btn" href={`/ideas?testRun=${encodeURIComponent(row.id)}`}>Show in Ideas</a> : null}
+      {runDay?.can(row.session) ? <button type="button" className="ui-btn" data-testid="test-day-run" data-session={row.session}
+        disabled={runDay.busy} title={runDay.title || undefined} onClick={() => runDay.run(row.session)}>▶ Run</button> : null}</td>
   </tr>;
 }
 
-function DayTable({rows, summaries, testId}) {
+function DayTable({rows, summaries, testId, runDay = null}) {
   return <div className={own.tableWrap}><table className={`${own.table} ${own.stackTable}`} data-testid={testId}>
     <thead><tr>{DAY_COLUMNS.map(c => <th key={c || 'open'} scope="col">{c}</th>)}</tr></thead>
-    <tbody>{rows.map(r => <DayRow key={r.id} row={r} summary={summaries[r.id]} />)}</tbody>
+    <tbody>{rows.map(r => <DayRow key={r.id} row={r} summary={summaries[r.id]} runDay={runDay} />)}</tbody>
   </table></div>;
 }
 
@@ -79,13 +82,15 @@ export function summariesOf(body) {
 
 /** The Recorded days card: a compact table, one row per day with one coverage chip, the first days on its face, the others
  *  under "more". `summaries`: run id -> its summary (summariesOf). */
-export function recordedDaysCard(shown, provenance, summaries = {}) {
+/** UI spec RT7 (16 Nov: a select of days that repeated the Recorded days list): `runDay` = {can(session), run(session),
+ *  busy, title}: each runnable day's row carries its own Run button. */
+export function recordedDaysCard(shown, provenance, summaries = {}, runDay = null) {
   return {id: 'test-day-runs', title: 'Recorded days', urgency: 'info', count: shown.length, provenance,
     help: 'One row per recorded trading day: whether its replay ran and how complete its evidence was (Complete, Partial, Not stated; '
       + 'a chip\'s tooltip counts what was asked too early, never on the stream or missing a tick size); a finished day opens in Ideas.',
-    body: shown.length ? <DayTable rows={shown.slice(0, DAYS_IN_CARD)} summaries={summaries} testId="test-day-runs" />
+    body: shown.length ? <DayTable rows={shown.slice(0, DAYS_IN_CARD)} summaries={summaries} testId="test-day-runs" runDay={runDay} />
       : <p className={own.line} title={REVIEW.TEST_DAY_TEXT.none}>No day tested yet: each trading day is replayed by itself after the close and shows here.</p>,
-    full: shown.length > DAYS_IN_CARD ? <DayTable rows={shown.slice(DAYS_IN_CARD)} summaries={summaries} testId="test-day-runs-more" /> : undefined};
+    full: shown.length > DAYS_IN_CARD ? <DayTable rows={shown.slice(DAYS_IN_CARD)} summaries={summaries} testId="test-day-runs-more" runDay={runDay} /> : undefined};
 }
 
 const ABOUT = 'Each trading day runs by itself after the close, and the button runs any recorded day: the real idea lanes in the jobs container (temporary stores, no Kite, no orders).';
@@ -96,10 +101,10 @@ export function optionLaneCard(q, run, provenance) {
     help: 'The newest finished replay: what the recorded tape should have triggered in the options alert lane, what the lane decided and how fast.'};
   if (!run) return {...base, body: <p className={own.line}>No finished run yet: the first replayed day after the close shows its options lane check here.</p>};
   if (q.error) return {...base, state: 'na', reason: `Could not be read: ${q.error.message || 'network'}`};
-  if (!q.data) return {...base, body: <p className="ui-state" role="status">Loading…</p>};
+  if (!q.data) return {...base, body: <Loading label="Loading…" lines={1} />};
   const v = optionLaneModel(q.data.option_lane);
   if (v.state === 'none') return {...base, state: 'na', reason: 'Could not be read: this run has no options lane block'};
-  return {...base, chip: <Chip tone={v.tone}>{v.result}</Chip>, body: <section data-testid="test-day-option-lane">
+  return {...base, chip: <span title={v.resultTitle} data-testid="option-lane-verdict"><Chip tone={v.tone}>{v.result}</Chip></span>, body: <section data-testid="test-day-option-lane">
     {v.rows.length ? <GlanceRows scope="option-lane" label="Options alert lane" rows={v.rows} /> : null}
     {v.fails.map(f => <p key={f} className={own.line} data-testid="option-lane-fail">{plainText(f)}</p>)}
   </section>};
@@ -113,7 +118,7 @@ export function packagesCard(q, run, provenance) {
     help: "The newest finished replay: that day's Strategy ideas and held strategies entered and exited on the recorded order books, net after costs. Simulated, never an order."};
   if (!run) return {...base, body: <p className={own.line}>No finished run yet.</p>};
   if (q.error) return {...base, state: 'na', reason: `Could not be read: ${q.error.message || 'network'}`};
-  if (!q.data) return {...base, body: <p className="ui-state" role="status">Loading…</p>};
+  if (!q.data) return {...base, body: <Loading label="Loading…" lines={1} />};
   const v = packageModel(q.data.packages);
   if (v.state === 'none') return null;
   if (v.state === 'na') return {...base, state: 'na', reason: `Could not be read: ${plainText(v.reason)}`};
@@ -124,7 +129,6 @@ export function packagesCard(q, run, provenance) {
 /** The Test a day cards (run a recorded day, the recorded days, the options lane of the newest run), for ./TestTab. */
 export function useTestDayCards() {
   const {status} = useTestMode();
-  const [picked, setPicked] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const runs = useQuery({queryKey: ['backtest-test-day-runs'], retry: false, refetchOnWindowFocus: false,
@@ -134,10 +138,9 @@ export function useTestDayCards() {
   const done = [...view.dayRows, ...view.rows].find(r => r.state === 'DONE') || null;
   const lane = useQuery({queryKey: ['backtest-test-day-report', done?.id], enabled: Boolean(done?.id), retry: false, refetchOnWindowFocus: false,
     queryFn: () => getJson(`${deskApi()}/test-day/runs/${encodeURIComponent(done.id)}/report`)});
-  const day = picked || view.days[0] || '';
   const shown = view.dayRows.length ? view.dayRows : view.rows;
   const facts = Object.fromEntries((view.blocks.find(b => b.t === 'kv')?.rows || []).map(r => [r.k, r.v]));
-  const run = async () => {
+  const run = async day => {
     if (busy || view.run.disabled || !day) return;
     setBusy(true); setMessage('');
     try {
@@ -156,23 +159,19 @@ export function useTestDayCards() {
     {id: 'test-day', title: 'Run a recorded day', urgency: 'info', chip: label, provenance: replayLabel,
       help: 'Replays one recorded trading day through the real idea lanes in the jobs container (temporary stores, no Kite, no orders) and keeps its report.',
       body: <section aria-label="Recorded-day test" data-testid="backtest-test-day-runs">
-      {/* T-2532: what it runs and the change freeze as glance rows (the sentence opens in the drawer) */}
+      {/* T-2532: what it runs as glance rows (the sentence opens in the drawer). UI spec RT4: no change-freeze row (a
+          development rule, not the trader's) */}
       <GlanceRows scope="test-day" label="Recorded-day test" rows={[
         {key: 'about', label: 'Runs', value: 'Daily, after the close', sentence: ABOUT},
-        {key: 'freeze', label: 'Change freeze', value: facts['Change freeze'] || '—', sentence: `Change freeze: ${facts['Change freeze'] || '—'}.`},
         ...(view.run.disabled && view.run.title ? [{key: 'why', testId: 'test-day-why', label: 'Run now', value: 'Not now', level: 'watch', sentence: view.run.title}] : []),
       ]} />
-      <div className={own.form}>
-        <label>Recorded day <select aria-label="Recorded day" value={day} onChange={event => setPicked(event.target.value)} disabled={!view.days.length}>
-          {view.days.map(date => <option key={date} value={date}>{istDateWeekday(date) || date}</option>)}</select></label>
-        <button type="button" className="ui-btn" data-testid="test-day-run" disabled={busy || view.run.disabled || !day} title={view.run.title} onClick={run}>▶ Run this day</button>
-      </div>
+      <p className={own.line} data-testid="test-day-pick">{view.days.length ? 'Run a day from its row' : 'No recorded day yet'}</p>
       {runs.error ? <p className={own.said} data-ok="no" role="status">{REVIEW.TEST_DAY_TEXT.unavailable(runs.error.message || 'network')}</p> : null}
       {message ? <p className={own.said} role="status">{message}</p> : null}
     </section>},
     // T-2532: one glance row per run (day, state); what it found is the row's sentence; a finished run opens in Ideas.
     // T-3101: one row per recorded day; a day with no run says "Not run" and why
-    recordedDaysCard(shown, replayLabel, summariesOf(runs.data)),
+    recordedDaysCard(shown, replayLabel, summariesOf(runs.data), {can: s => view.days.includes(s) && !view.run.disabled, run, busy, title: view.run.title}),
     optionLaneCard(lane, done ? {id: done.id, label: done.session} : null, replayLabel),
     packagesCard(lane, done ? {id: done.id, label: done.session} : null, replayLabel),
   ].filter(Boolean);

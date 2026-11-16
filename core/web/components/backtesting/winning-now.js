@@ -5,14 +5,13 @@
 // stress results, and the options-lane scenarios by maturity). Nothing is graded here. Research and modelled figures,
 // labelled; never an alert, an approval or an order. Pure: no fetch, no clock.
 import {percentOf, sentenceMoney} from '@/lib/ui-core/money.js';
+import {runTitle} from '@/lib/plain-words';
 
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const EDGE = new Set(['PROVEN', 'SMALL EDGE']);
 
-// UI spec RR2: the lane result names the research registry sends, in words (the raw name stays in the row's sentence).
-// WP-1: use lib/plain-words.js (the display-name map) for these once it has the lane result names.
-const LANE_RESULT_NAMES = Object.freeze({'router plan': 'all scenarios together'});
-const laneResultName = name => LANE_RESULT_NAMES[String(name).toLowerCase()] || name;
+// UI spec RR2: the lane result names the research registry sends, through the one display-name map (runTitle)
+const laneResultName = name => runTitle(name) || name;
 
 /** The options lane's results under the stress model (each result name once, newest experiment first). */
 export function stressRows(strategies) {

@@ -24,11 +24,17 @@ export function runLine(run, now = Date.now()) {
   const bt = run?.backtest || {}, rr = run?.research || {};
   if (!run) return {word: 'Loading', tone: 'mute', text: '', title: ''};
   const status = backtestStatus(bt.state === 'UNAVAILABLE' && !bt.freshness ? null : bt.freshness, {now, olderRules: bt.state === 'OLDER_VERSION'});
-  const backtest = bt.finished_at ? `Backtest ${istDate(bt.finished_at)} ${istClock(bt.finished_at)}` : 'Backtest not run';
-  const research = rr.state === 'OK' ? `Research rules ${istDate(rr.built_at) || rr.session}` : 'Research rules could not be read';
-  const problems = [rr.failed ? `${rr.failed} failed` : '', rr.waiting ? `${rr.waiting} wait for the next night` : ''].filter(Boolean).join(', ');
+  // UI spec RR8 (16 Nov: "Rebuilding" chip; "Backtest 16 Nov 06:07 · Research rules 13 Nov (116 wait for the next night)"):
+  // "Results are being rebuilt (started 06:07) · rules last run Fri 13 Nov (116 run next night)"
+  const rebuilding = Boolean(bt.rebuilding) || status.kind === 'rules';
+  const backtest = !bt.finished_at ? 'Backtest not run'
+    : rebuilding ? `Results are being rebuilt (last built ${istDateWeekday(bt.finished_at)} ${istClock(bt.finished_at)})`
+      : `Backtest ${istDateWeekday(bt.finished_at)} ${istClock(bt.finished_at)}`;
+  const ruleDay = rr.built_at ? istDateWeekday(rr.built_at) : rr.session ? istDateWeekday(`${rr.session}T12:00:00+05:30`) || rr.session : '';
+  const research = rr.state === 'OK' ? `rules last run ${ruleDay || 'day not known'}` : 'research rules could not be read';
+  const problems = [rr.failed ? `${rr.failed} failed` : '', rr.waiting ? `${rr.waiting} run next night` : ''].filter(Boolean).join(', ');
   const bad = status.kind === 'unavailable' || rr.state !== 'OK' || rr.failed;
-  const word = bad ? 'Check' : status.kind === 'current' && !bt.rebuilding ? 'Done' : status.kind === 'rules' ? 'Rebuilding' : 'Not current';
+  const word = bad ? 'Check' : status.kind === 'current' && !bt.rebuilding ? 'Done' : rebuilding ? 'Being rebuilt' : 'Not current';
   return {word, tone: word === 'Done' ? 'ok' : 'act', text: [backtest, `${research}${problems ? ` (${problems})` : ''}`].join(' · '),
     title: [status.text, rr.state !== 'OK' ? rr.reason : ''].filter(Boolean).join('. ')};
 }

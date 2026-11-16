@@ -5,41 +5,11 @@
 import {percentOf, sentenceMoney} from '@/lib/ui-core/money.js';
 import {alertChartHref} from '@/lib/alert-chart-link';
 import {istDateTimeLong} from '@/lib/ist-format';
-import {plainLabel} from '@/lib/ui-core/plain-words.js';   // Part 9: the one alert -> Charts link
 
 // ── nightly results per idea type (T-1021, T-1056, T-1063) ─────────────────────────────────────────────────────────
-// UI spec RR2 (16 Nov: "Trial banknifty st30", "Trial nifty orb60", "S02 trend pullback" on Research): the register ids
-// of core/config/family_basis.yaml and research_strategies.yaml in words (their labels there, shortened).
-// WP-1: use lib/plain-words.js (the display-name map, X10) for these family names once it has them; then delete this map.
-const FAMILY_NAMES = {
-  STAGED_BREAKOUT: 'Staged breakout', STAGED_BREAKDOWN: 'Staged breakdown',
-  INTRADAY_BREAKOUT: 'Intraday breakout', INTRADAY_BREAKDOWN: 'Intraday breakdown',
-  TRIAL_NIFTY_ORB60: 'NIFTY 60-min opening range (trial)', TRIAL_NIFTY_GAPDOWN_GO: 'NIFTY gap-down continuation (trial)',
-  TRIAL_BANKNIFTY_ST30: 'BANKNIFTY Supertrend 30 min (trial)',
-  S01_ORB: 'Opening range breakout', S02_TREND_PULLBACK: 'Trend pullback', S03_VOL_COMPRESSION: 'Quiet-range breakout',
-};
-// UI spec RP1 (16 Nov: "Scenario s2a", "Scenario s3" on Research › Paper): the options lane's scenario families
-// (SCENARIO_<id>, core/ideas/ideas/option_lane) by their names in core/config/ideas.yaml option_lane.scenarios.
-// WP-1: use lib/plain-words.js (the display-name map, X10) once it has the scenario names; then delete this map.
-const SCENARIO_NAMES = {B1: 'Bullish trend continuation', R: 'Range', D: 'Bearish trend continuation', B2: 'Bullish pullback completion',
-  B3: 'Bullish breakout or reversal', S1: 'Bearish trend day', S2A: 'Pullback short in a bullish market', S2B: 'Pullback completion',
-  S3: 'Bearish breakdown after consolidation', R1: 'Range mean reversion', R2: 'Consolidation breakout', R3: 'Failed breakout or breakdown',
-  T1: 'Trend change'};
-/** A lane scenario's name ("S2A" -> "Pullback short in a bullish market"), or null when it is not a known id. */
-export const scenarioName = id => SCENARIO_NAMES[String(id || '').toUpperCase()] || null;
-// a My strategy record whose setup is no longer in my_strategies.yaml (the server sends no name for it):
-// MY_DEMA_10_20_15_BREAKDOWN -> "DEMA 10/20, 15 min breakdown (my strategy)"
-const MY_SETUP = /^MY_(D?EMA)_(\d+)_(\d+)_(\d+)_(BREAKOUT|BREAKDOWN)$/;
-function derivedName(f) {
-  const key = String(f || '').toUpperCase();
-  const lane = /^SCENARIO_(\w+)$/.exec(key);
-  if (lane && scenarioName(lane[1])) return `${scenarioName(lane[1])} (lane)`;
-  const my = MY_SETUP.exec(key);
-  return my ? `${my[1]} ${my[2]}/${my[3]}, ${my[4]} min ${my[5].toLowerCase()} (my strategy)` : null;
-}
-// T-3406: any other family through the one plain-words map (INTRADAY_44EMA_PULLBACK -> '44 EMA pullback (intraday)', EMA kept
-// upper case), never its register id with the underscores dropped
-export const familyName = f => FAMILY_NAMES[f] || FAMILY_NAMES[String(f || '').toUpperCase()] || derivedName(f) || plainLabel(String(f || ''));
+// UI spec RR2 / RP1 (16 Nov: "Trial banknifty st30", "Scenario s2a" on Research): every family and scenario name comes from
+// the ONE display-name map (lib/plain-words.js, X10); this module re-exports it for the Research and Paper pages.
+export {familyName, scenarioName} from '@/lib/plain-words';
 // T-2507 audit M5: the shared formats (lib/ui-core/money.js); a missing figure reads "unknown" on this page
 export const moneyOrUnknown = v => (v == null ? 'unknown' : sentenceMoney(v, {sign: true}));
 export const shareOrUnknown = v => (v == null ? 'unknown' : percentOf(v));

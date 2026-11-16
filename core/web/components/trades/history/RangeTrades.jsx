@@ -6,6 +6,7 @@
 // here (the closed trade file, its own read). T-3419 (owner 12 Nov 23:40 "Trades in a range - ui not proper"): each row
 // is a two-line button (name and net whole on top; when, and the account under Both, below) in a list that scrolls
 // inside the card; the sums are the server's (never added here). Read-only: nothing here places, modifies or cancels an order.
+import Loading from '@/components/ui/Loading';
 import {useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import ReadError from '@/components/ui/ReadError';
@@ -14,6 +15,7 @@ import {trackerBaseUrl} from '@/lib/backend-transport';
 import {lastGoodText} from '@/lib/read-failure';
 import {DEFAULT_ACCOUNT, withAccount} from '@/lib/account-choice';
 import {executionPattern} from '../execution';
+import FactTiles from '@/components/ui/FactTiles';
 import {ClosedFile} from '../TradeFile';
 import {amount, tone, whenText} from '../trades-words';
 import styles from './History.module.css';
@@ -69,9 +71,11 @@ export default function RangeTrades({now = Date.now(), account = DEFAULT_ACCOUNT
     </p>
     {!valid ? <p className={styles.warn}>Pick a From day on or before the To day.</p>
       : q.error ? <ReadError what="your trades in this range" lastGood={lastGoodText(q.dataUpdatedAt)} onRetry={() => q.refetch()} />
-        : !v ? <p className={styles.dim} role="status">Reading this range…</p> : <>
+        : !v ? <Loading label="Reading this range…" lines={1} /> : <>
           {v.summaries.map(s => <Summary key={s.account?.id || 'one'} s={s} named={v.named} />)}
-          {v.pattern ? <p className={styles.dim} data-testid="exec-patterns" title={v.pattern.title || undefined}>Range · {v.pattern.text}</p> : null}
+          {v.pattern ? (v.pattern.tiles.length ? <div data-testid="exec-patterns" title={v.pattern.title || undefined}>
+            <FactTiles tiles={v.pattern.tiles} label="Exits in this range" /></div>
+            : <p className={styles.dim} data-testid="exec-patterns">{v.pattern.text}</p>) : null}
           {sel ? <div data-testid="range-file"><ClosedFile row={sel} now={now} /></div> : null}
           {v.rows.length ? <ul className={styles.rangeList} data-testid="range-rows" aria-label="Trades in this range">{v.rows.map(r => <li key={r.id}>
             <button type="button" className={styles.rangeRow} aria-pressed={picked === r.id} data-word={r.word} onClick={() => setPicked(p => (p === r.id ? null : r.id))}>
