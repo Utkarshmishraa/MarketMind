@@ -93,7 +93,10 @@ def launch_probe(root: Path, log: Path) -> str:
         return "skipped: the probe is started from the Windows host"
     w = wsl_path(root)
     log.parent.mkdir(parents=True, exist_ok=True)
-    flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    # owner, 16 Nov 2026 ("one WSL ... terminal keeps popping up"): a detached start gave wsl.exe NO console, so the
+    # System32 wsl.exe stub's child (C:\Program Files\WSL\wsl.exe) opened a new, visible one every probe (30 min).
+    # CREATE_NO_WINDOW gives it a hidden console that its children share; the new group still outlives the watchdog run.
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     with open(log, "wb") as out:
         subprocess.Popen(["wsl.exe", "-d", "Ubuntu-22.04", "-u", "root", "--", "env", "MM_KEEP_CACHE=1", "bash",
                           f"{w}/scripts/wsl-run.sh", f"{w}/scripts/perf-probe.sh"],

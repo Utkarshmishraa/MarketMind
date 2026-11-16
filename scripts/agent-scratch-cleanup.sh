@@ -78,7 +78,52 @@ reap() {
   if [ "$stopped" -gt 0 ] && tail -n 500 "$REAP_LOG" >"$REAP_LOG.tmp" 2>/dev/null; then mv -f "$REAP_LOG.tmp" "$REAP_LOG"; fi
   echo "orphan reaper: stopped $stopped leftover test process(es)"
 }
+# Owner, 16 Nov 2026 ("make sure no running process is left idle; a lot of tail and sleep processes fill up memory": 16
+# Git Bash `tail.exe -f` whose parents had ended, some a day old, followed finished logs): the same reaper ends, on the
+# Windows side, ONLY Git Bash tail.exe / sleep.exe (their program under a \usr\bin\ folder) and wsl.exe wrappers running
+# tail or sleep, whose parent process is gone (no such pid, or the pid now belongs to a younger process) and that are
+# older than WIN_ORPHAN_MAX_AGE_MIN (deploy/ops.conf, 30). Never anything else. Each end is one plain line in REAP_LOG.
+# The table comes from Windows (powershell.exe through WSL interop: pid, parent pid, minutes running, name, program,
+# command line, tab separated); WIN_PROC_TABLE=<file> reads that table from a file instead (tests: nothing is ended).
+WIN_PS="${WIN_POWERSHELL:-/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe}"
+WIN_TASKKILL="${WIN_TASKKILL:-/mnt/c/Windows/System32/taskkill.exe}"
+win_table() {
+  if [ -n "${WIN_PROC_TABLE:-}" ]; then cat "$WIN_PROC_TABLE"; return; fi
+  [ -x "$WIN_PS" ] || return 1
+  timeout 60 "$WIN_PS" -NoProfile -NonInteractive -Command '$n = Get-Date; Get-CimInstance Win32_Process | ForEach-Object { "{0}`t{1}`t{2}`t{3}`t{4}`t{5}" -f $_.ProcessId, $_.ParentProcessId, [int](($n - $_.CreationDate).TotalMinutes), $_.Name, $_.ExecutablePath, ("" + $_.CommandLine -replace "[`t`r`n]", " ") }' 2>/dev/null | tr -d '\r'
+}
+reap_windows() {
+  local max dry="$DRY" stopped=0 pid ppid age name exe cmd why line
+  heavy_run_enabled || return 0
+  [ "$P" != /proc ] && [ -z "${WIN_PROC_TABLE:-}" ] && return 0   # a fixture Linux table: no real Windows list either
+  max="${WIN_ORPHAN_MAX_AGE_MIN:-$(heavy__conf WIN_ORPHAN_MAX_AGE_MIN 30)}"
+  [ -n "${WIN_PROC_TABLE:-}" ] && dry=1
+  declare -A age_of=()
+  local rows; rows="$(win_table)" || { echo "windows orphan reaper: no Windows process list (powershell.exe not reachable)"; return 0; }
+  while IFS=$'\t' read -r pid ppid age name exe cmd; do
+    case "$pid" in ''|*[!0-9]*) continue;; esac
+    age_of[$pid]="${age:-0}"
+  done <<<"$rows"
+  while IFS=$'\t' read -r pid ppid age name exe cmd; do
+    case "$pid" in ''|*[!0-9]*) continue;; esac
+    case "${name,,}" in
+      tail.exe|sleep.exe) case "${exe,,}" in *'\usr\bin\'*) ;; *) continue;; esac ;;
+      wsl.exe) printf '%s' " $cmd " | grep -qE '[ /"'"'"'](tail|sleep)[ "'"'"']' || continue ;;
+      *) continue ;;
+    esac
+    [ "${age:-0}" -ge "$max" ] 2>/dev/null || continue
+    if [ -n "${age_of[$ppid]:-}" ] && [ "${age_of[$ppid]}" -ge "$age" ]; then continue; fi   # its parent still runs
+    why="its parent process $ppid is gone, running ${age} min (limit ${max})"
+    line="$(date -u +%Y-%m-%dT%H:%M:%SZ) Windows pid $pid ($name), $why: ${cmd:0:160}"
+    if [ "$dry" = 1 ]; then echo "would stop $line"
+    elif "$WIN_TASKKILL" /PID "$pid" /F >/dev/null 2>&1; then
+      echo "stopped $line"; echo "stopped $line" >>"$REAP_LOG" 2>/dev/null; stopped=$((stopped + 1))
+    fi
+  done <<<"$rows"
+  echo "windows orphan reaper: stopped $stopped leftover tail / sleep / wsl wrapper process(es)"
+}
 reap
+reap_windows
 [ "$ONLY_PROC" = 1 ] && exit 0
 rm_old() {  # $1 = folder; removes direct children older than AGE minutes
   [ -d "$1" ] || return 0

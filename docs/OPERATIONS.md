@@ -833,14 +833,30 @@ Owner 24 Oct 2026: "again memory is throttling ... we should cleanup this automa
 WSL 12.1 GB of its 14 GB cap; one Playwright run with ~12 headless Chromium; an orphan next-server from a deleted
 `/var/tmp` copy ran 5.7 h). Three parts, one switch (`DEV_MEMORY_GUARD` in `deploy/ops.conf`, all values there and in
 the settings registry):
-- **Heavy-run limit** (`scripts/heavy-run.sh`): at most `HEAVY_RUN_SLOTS` (2) heavy test runs at once on the machine
-  (`client-e2e.sh`, `collaboration-targeted-playwright.sh`, `precheck.sh` one slot each, `precheck all` and
-  `run-gate.sh` both). A caller waits and prints why; it never fails. Playwright workers are sized from free WSL memory
-  (one per `PW_GB_PER_WORKER` = 1.5 GB, at least 1, at most the run's default).
+- **Heavy-run limit** (`scripts/heavy-run.sh`): `client-e2e.sh`, `collaboration-targeted-playwright.sh`,
+  `collaboration-targeted.sh` (Vitest), `precheck.sh` and `mm guards` take one slot each, `precheck all` and the release
+  gate two. A caller waits and prints why; it never fails. Playwright workers are sized from free WSL memory (one per
+  `PW_GB_PER_WORKER` = 1.5 GB, at least 1, at most the run's default).
+  **How many run in parallel** (owner 16 Nov 2026: "every work can happen in parallel without blocking anything"):
+  in session (the change freeze of a session day, `scripts/market_hours_guard.py --held`; an unknown answer counts as
+  in session) and while a backtest runs: `HEAVY_RUN_SLOTS` (2). Off-market: the smallest of `HEAVY_RUN_SLOTS_MAX` (6),
+  the slots in use + free WSL MB / `HEAVY_RUN_SLOT_MB` (2500) and WSL CPUs / 4 (22 CPUs: 5), at least 1, asked again
+  while a caller waits. Every caller prints one line with the count and why. The memory holds (`VM_FREE_HOLD_*`,
+  `WINDOWS_FREE_FLOOR_MB`) still stop every new run. Light work takes no slot: the perf probe off-market (one browser,
+  read-only). `mm guards` of a tree + manifest that already PASSED answers at once (`GUARDS PASSED <sha8> (recorded
+  <time>)`); a second caller of a tree whose guards are running waits for that run's result; a failure is never
+  recorded. `scripts/wsl-run.sh` ends a wrapped script after `WSL_RUN_MAX_MINUTES` (45; the gates and precheck
+  `WSL_RUN_LONG_MAX_MINUTES` 240; `MM_WSL_RUN_MAX_MIN=0` for none), so a stuck run frees its slot.
+  **What holds the slots** (WSL, root): `bash scripts/heavy-run.sh status` (slots in use of the count now, the one
+  "why" line, each holder's label and pid, and a memory hold); `cat /mnt/d/MarketMind/local-data/docker/watchdog/heavy-work.json`
+  (backtest running, VM and Windows free memory); `bash scripts/heavy-run.sh tmp-report /dev/shm` (what fills the temp RAM).
 - **Orphan reaper** (`scripts/agent-scratch-cleanup.sh --processes`, every `REAPER_EVERY_MINUTES` = 15 by the host
   watchdog when the Ubuntu distro is running, and in the daily cleanup): stops next-server, Playwright, headless Chromium
   and node test runners whose folder was deleted or that are older than `ORPHAN_MAX_AGE_MIN` (90), never one below a
-  running gate or a held slot, never one in `/opt`. Log: `/var/log/marketmind-reaper.log` (last 500 lines).
+  running gate or a held slot, never one in `/opt`. On the Windows side (owner 16 Nov 2026: orphaned Git Bash
+  `tail.exe -f` a day old) it also ends Git Bash `tail.exe` / `sleep.exe` and `wsl.exe` wrappers running tail or sleep
+  whose parent process is gone and that are older than `WIN_ORPHAN_MAX_AGE_MIN` (30), nothing else (the list comes from
+  powershell.exe through WSL interop). Log: `/var/log/marketmind-reaper.log` (last 500 lines).
 - **Memory guard** (`deploy/docker/watchdog.py`): below `MEMORY_GUARD_FREE_PCT` (20 %, owner 24 Oct "make it 20%")
   Windows free memory it sets the hold in WSL through `scripts/wsl-run.sh` (which drops the WSL page cache), again every
   5 minutes while low; new heavy runs wait until free memory is above `MEMORY_GUARD_RESUME_PCT` (30 %). A hold the

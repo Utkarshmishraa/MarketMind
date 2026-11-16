@@ -1900,7 +1900,7 @@ LIVE_CHECKS_DEFAULTS = {"LIVE_CHECKS_START": "FO.open", "LIVE_CHECKS_END": "FO.c
 def launch_live_checks(log: Path = LIVE_CHECKS_LOG) -> str:   # pragma: no cover - a process start on Windows
     log.parent.mkdir(parents=True, exist_ok=True)
     with open(log, "ab") as out:
-        subprocess.Popen([sys.executable, str(LIVE_CHECKS_SCRIPT), "run", "--record"], cwd=ROOT, stdout=out,
+        subprocess.Popen([REST.console_python(), str(LIVE_CHECKS_SCRIPT), "run", "--record"], cwd=ROOT, stdout=out,
                          stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
     return "started"
 

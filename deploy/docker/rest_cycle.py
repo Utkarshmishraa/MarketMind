@@ -922,7 +922,7 @@ def ai_start_step(mine: dict, now: float, *, window_open: bool, ai_on: bool, ans
         line = "local AI (Ollama) not found (not on PATH, not in the default folder): not started"
     else:
         try:
-            launch([str(found)])
+            launch(ollama_start_argv(found))
             line = f"local AI (Ollama) was not running with the stack up: started {found}"
         except OSError as exc:
             line = f"local AI (Ollama) did not start ({type(exc).__name__})"
@@ -1012,8 +1012,18 @@ def ai_demand_decision(now: float, *, conf: dict, resting: dict | None, ai_runni
     return no("not asked for")
 
 
-AI_UP = [sys.executable, str(Path(__file__).resolve()), "ai-up"]
-AI_DOWN = [sys.executable, str(Path(__file__).resolve()), "ai-down"]
+def console_python() -> str:
+    """Owner, 16 Nov 2026 (consoles popping up): the watchdog runs under pythonw.exe (no console). A Python it starts as
+    pythonw again has no console either, so each console child of it (git, docker, wsl.exe, python) without its own
+    CREATE_NO_WINDOW opens a visible window. python.exe started with CREATE_NO_WINDOW has one hidden console that every
+    child shares, so nothing it starts can open a window. The one helper for every Python the host scripts start."""
+    exe = Path(sys.executable)
+    console = exe.with_name("python.exe")
+    return str(console) if exe.name.lower() == "pythonw.exe" and console.is_file() else str(exe)
+
+
+AI_UP = [console_python(), str(Path(__file__).resolve()), "ai-up"]
+AI_DOWN = [console_python(), str(Path(__file__).resolve()), "ai-down"]
 
 
 def ai_demand_step(state: dict, new_state: dict, conf: dict, now: float, *, ai_running: bool, resting: dict | None,
@@ -1080,7 +1090,7 @@ def do_ai_up(host, by: str, *, state_dir: Path = STATE_DIR, answering=None, app=
         if found is None:
             said.append("Ollama not found: not started")
         else:
-            host.start([str(found)])
+            host.start(ollama_start_argv(found))
             said.append("Ollama started")
     ref = last_good() if ref is None else ref
     code, out = host.run(run_docker("ai-on", *(["-Ref", ref] if ref else [])), timeout=600)
@@ -1687,6 +1697,15 @@ def ollama_app() -> Path | None:
     return default if default.is_file() else None
 
 
+def ollama_start_argv(app: Path) -> list[str]:
+    """Owner, 16 Nov 2026 ("one ... Ollama terminal keeps popping up"): the tray app (a windowed program) opened its window
+    on every automatic start; CREATE_NO_WINDOW hides only console programs. Start its server instead, ``ollama.exe serve``
+    next to the app (a console program, so Host.start keeps it windowless; it reads the same OLLAMA_* user settings);
+    the app only when that server is missing."""
+    server = Path(app).with_name("ollama.exe")
+    return [str(server), "serve"] if server.is_file() else [str(app)]
+
+
 # ── 11 Nov 2026 incident: the Docker engine itself was not running ───────────────────────────────────────────────────
 # 16:01:47 IST the PC was restarted from the Start menu; Docker Desktop came back with the stack at 16:03; at 16:12:23 it
 # was quit from its own window (its log: "[APP] Quitting whole Docker Desktop"). Every automatic morning start after it
@@ -1818,7 +1837,7 @@ def do_start(host, *, state_dir: Path = STATE_DIR, wait_login: bool = True, logi
         else:
             ai_line = f"starting the local AI (Ollama): {app}"
             try:
-                host.start([str(app)])
+                host.start(ollama_start_argv(app))
             except OSError as exc:
                 ai_line = f"local AI (Ollama) did not start ({type(exc).__name__}): starting the stack without it"
     host.say(ai_line)
@@ -1871,7 +1890,7 @@ def do_start(host, *, state_dir: Path = STATE_DIR, wait_login: bool = True, logi
         host.say(f"NOT HEALTHY after {healthy_wait_minutes:g} min: {', '.join(missing)} (scripts\\mm.ps1 smoke; docker logs)")
         return 1
     host.say("every service is healthy")
-    python = sys.executable
+    python = console_python()
     c, out = host.run([python, str(ROOT / "scripts" / "settings_overview.py"), "--verify-live", "--expect-sha", sha],
                       timeout=300)
     host.say("policy check: " + ("POLICY OK" if c == 0 else "POLICY NOT VERIFIED (see below)"))

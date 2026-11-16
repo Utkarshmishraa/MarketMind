@@ -14,6 +14,13 @@
 #                                       container runs a backtest (the host watchdog's HEAVY_WORK_FILE, fresh within
 #                                       HOLD_MAX_MIN), Windows has less than WINDOWS_FREE_FLOOR_MB free (T-3202, the
 #                                       same file) or the WSL VM has less than VM_FREE_HOLD_MB free; else 1
+#   heavy_run_slots [-v]                owner, 16 Nov 2026 ("every work can happen in parallel without blocking
+#                                       anything"): how many heavy-run slots the machine takes NOW. In session (the one
+#                                       freeze rule, scripts/market_hours_guard.py --held; an unknown answer counts as in
+#                                       session): HEAVY_RUN_SLOTS. Off-market: min(HEAVY_RUN_SLOTS_MAX, slots in use + VM
+#                                       free MB / HEAVY_RUN_SLOT_MB, CPUs / 4), at least 1; HEAVY_RUN_SLOTS again while a
+#                                       backtest runs in the jobs container. -v: the one plain line saying why
+#   heavy_in_session                    0 inside the session's change freeze (or when it cannot be told), else 1
 #   heavy_run_held                      0 while the guard is on and a memory hold is active (never waits): a periodic
 #                                       run that must not queue (the perf probe) skips instead
 #   heavy_pw_workers [default]          Playwright workers sized from free memory: one per PW_GB_PER_WORKER GB of
@@ -41,7 +48,8 @@
 #   bash scripts/heavy-run.sh release           lift the hold
 #   bash scripts/heavy-run.sh status            slots in use and the hold
 #   bash scripts/heavy-run.sh tmp-report [dir]  T-2628: what fills a temp dir (default /dev/shm), read-only
-# Values: deploy/ops.conf (DEV_MEMORY_GUARD = the one on/off switch, HEAVY_RUN_SLOTS, PW_GB_PER_WORKER, GATE_*); registered in
+# Values: deploy/ops.conf (DEV_MEMORY_GUARD = the one on/off switch, HEAVY_RUN_SLOTS(_MAX), HEAVY_RUN_SLOT_MB,
+# PW_GB_PER_WORKER, GATE_*); registered in
 # core/config/settings_registry.yaml. Retirement: docs/OPERATIONS.md "Dev memory guard".
 # How a slot is held: a small background holder takes flock on <dir>/slot.<n> and lives while the caller's shell does,
 # so no test process inherits the lock and a crashed caller frees its slot within 2 s. A run that already holds slots
@@ -101,6 +109,54 @@ heavy__hold_active() {   # 0 while a hold file exists and was refreshed within H
 }
 
 heavy_run_held() { heavy_run_enabled && heavy__hold_active; }
+
+HEAVY__REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+heavy_in_session() {   # -> 0 inside today's change freeze on a session day (or when that cannot be told), else 1
+  # The one session rule (scripts/market_hours_guard.py over core/shared/session.py; MM_NOW counts only with
+  # MM_TEST_CLOCK=1), never an own clock rule. A missing reader or any answer other than "not held" fails closed.
+  local g="$HEAVY__REPO/scripts/market_hours_guard.py" rc
+  [ -f "$g" ] || return 0
+  python3 "$g" --held >/dev/null 2>&1; rc=$?
+  [ "$rc" = 1 ] && return 1
+  return 0
+}
+
+heavy__backtest_running() {   # -> 0 while the watchdog's heavy-work file says a backtest runs (fresh within HOLD_MAX_MIN)
+  local f at
+  f="${MM_HEAVY_WORK_FILE:-$(heavy__conf HEAVY_WORK_FILE "")}"
+  [ -n "$f" ] && [ -f "$f" ] && grep -q '"backtest": *true' "$f" 2>/dev/null || return 1
+  at="$(sed -n 's/.*"at_epoch": *\([0-9][0-9]*\).*/\1/p' "$f" | head -1)"
+  [ -n "$at" ] && [ $(( $(date +%s) - at )) -le $(( 60 * $(heavy__conf HOLD_MAX_MIN 15) )) ]
+}
+
+heavy__slots_calc() {   # sets HEAVY__SLOTS and HEAVY__SLOTS_WHY; HEAVY__SESSION (1/0) is asked once per caller
+  # Memory counts the slots in use plus what fits in the free memory: a running test already took its share out of
+  # MemAvailable, so free / HEAVY_RUN_SLOT_MB alone would count it twice and shrink the count under its own runs.
+  local fixed cap per cpus free used by_mem by_cpu n
+  fixed="$(heavy__conf HEAVY_RUN_SLOTS 2)"
+  [ -n "${HEAVY__SESSION:-}" ] || { if heavy_in_session; then HEAVY__SESSION=1; else HEAVY__SESSION=0; fi; }
+  if [ "$HEAVY__SESSION" = 1 ]; then
+    HEAVY__SLOTS="$fixed"; HEAVY__SLOTS_WHY="in session (or the session cannot be told): the fixed HEAVY_RUN_SLOTS"; return 0
+  fi
+  if heavy__backtest_running; then
+    HEAVY__SLOTS="$fixed"; HEAVY__SLOTS_WHY="off-market, but a backtest runs in the jobs container: the fixed HEAVY_RUN_SLOTS"
+    return 0
+  fi
+  cap="$(heavy__conf HEAVY_RUN_SLOTS_MAX 6)"; per="$(heavy__conf HEAVY_RUN_SLOT_MB 2500)"
+  [ "${per:-0}" -gt 0 ] 2>/dev/null || per=2500
+  cpus="${MM_NPROC:-$(nproc 2>/dev/null || echo 2)}"; free="$(heavy__avail_mb)"
+  used="$(ls "$HEAVY_DIR"/slot.*.owner 2>/dev/null | wc -l)"
+  by_cpu=$(( cpus / 4 ))
+  if [ -n "$free" ]; then by_mem=$(( used + free / per )); else by_mem="$fixed"; free="unknown"; fi
+  n="$cap"; [ "$by_mem" -lt "$n" ] && n="$by_mem"; [ "$by_cpu" -lt "$n" ] && n="$by_cpu"; [ "$n" -lt 1 ] && n=1
+  HEAVY__SLOTS="$n"
+  HEAVY__SLOTS_WHY="off-market: the smallest of HEAVY_RUN_SLOTS_MAX $cap, memory $by_mem ($used in use + $free MB free / $per MB each) and CPUs $by_cpu ($cpus / 4), at least 1"
+}
+
+heavy_run_slots() {   # [-v] -> the number of slots now (-v: the one plain line instead)
+  heavy__slots_calc
+  if [ "${1:-}" = -v ]; then echo "heavy-run slots: $HEAVY__SLOTS ($HEAVY__SLOTS_WHY)"; else echo "$HEAVY__SLOTS"; fi
+}
 
 heavy__busy() {   # the labels of the slots in use, for the waiting line
   local o out=""
@@ -192,9 +248,11 @@ heavy_run_acquire() {
     heavy__say "$why"
     sleep "$HEAVY_POLL_S"
   done
-  max="$(heavy__conf HEAVY_RUN_SLOTS 2)"
-  [ "$want" -gt "$max" ] && want="$max"
   mkdir -p "$HEAVY_DIR" 2>/dev/null || { echo "[heavy-run] no lock folder $HEAVY_DIR: running without the limit" >&2; return 0; }
+  # owner, 16 Nov 2026: the slot count follows what the machine takes now (heavy_run_slots), asked again while waiting
+  unset HEAVY__SESSION; heavy__slots_calc; max="$HEAVY__SLOTS"
+  echo "[heavy-run] $HEAVY__LABEL: $max slot(s) now, $HEAVY__SLOTS_WHY" >&2
+  [ "$want" -gt "$max" ] && want="$max"
   while heavy__hold_active; do
     heavy__say "memory is low ($(head -c 200 "$HEAVY_DIR/hold" 2>/dev/null)); new heavy runs wait until it recovers"
     sleep "$HEAVY_POLL_S"
@@ -211,6 +269,7 @@ heavy_run_acquire() {
     fi
     heavy__say "all $max heavy-run slots are busy ($(heavy__busy)); waiting for one to finish"
     sleep "$HEAVY_POLL_S"
+    heavy__slots_calc; max="$HEAVY__SLOTS"
   done
   export MM_HEAVY_SLOT_HELD=1
   [ "${HEAVY__SAID:-0}" = 0 ] || echo "[heavy-run] $HEAVY__LABEL starts ($want slot(s))" >&2
@@ -335,7 +394,8 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     release) rm -f "$HEAVY_DIR/hold"; echo "heavy-run hold released";;
     status)
       if heavy__hold_active; then echo "hold: $(cat "$HEAVY_DIR/hold")"; else echo "hold: none"; fi
-      echo "slots in use: $(ls "$HEAVY_DIR"/slot.*.owner 2>/dev/null | wc -l) of $(heavy__conf HEAVY_RUN_SLOTS 2)"
+      echo "slots in use: $(ls "$HEAVY_DIR"/slot.*.owner 2>/dev/null | wc -l) of $(heavy_run_slots)"
+      heavy_run_slots -v
       if [ -n "$(ls "$HEAVY_DIR"/slot.*.owner 2>/dev/null)" ]; then echo "held by: $(heavy__busy)"; fi;;
     tmp-report) heavy_tmp_report "${2:-/dev/shm}";;
     *) echo "usage: heavy-run.sh hold <reason> | release | status | tmp-report [dir]" >&2; exit 2;;
