@@ -40,7 +40,7 @@ export function TargetsCard({row, now}) {
   const rung = r => <div key={r.key} role="row" className={styles.ladderRow} data-kind={r.kind} data-missing={r.missing ? 'true' : undefined}
     data-reached={r.reachedAt ? 'true' : undefined} data-testid={`ladder-${r.key}`} title={rungTitle(r, now)}>
     <span className={styles.rLabel} role="cell"><span className={styles.rung} aria-hidden="true" />{r.label}
-      {r.reachedAt ? <small className={styles.reached} data-testid={`ladder-${r.key}-hit`}> <Icon name="check" size={12} /> {whenText(r.reachedAt, now)}</small> : null}</span>
+      {r.reachedAt ? <small className={styles.reached} data-testid={`ladder-${r.key}-hit`}> <Icon name="check" size={12} /> reached {whenText(r.reachedAt, now)}</small> : null}</span>
     <span className={styles.num} role="cell">{r.missing ? DASH : price(r.price)}</span>
     {lad.underlying ? <span className={styles.num} role="cell" data-testid={`ladder-${r.key}-under`}>{isNum(r.underlyingAt) ? r.underlyingAt.toFixed(1) : ''}</span> : null}
     <span className={styles.num} role="cell" data-tone={moneyTone(r.rupees)}>{whole(r.rupees)}</span>
