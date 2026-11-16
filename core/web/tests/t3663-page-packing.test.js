@@ -177,7 +177,9 @@ describe('T-3663 one packing rule for every page (System is the reference)', () 
     for (const r of all.filter(x => wrapped.includes(x.sel))) expect(r.body, r.sel).not.toMatch(/white-space:\s*nowrap/);
     expect(byName['.cardRows .glyphRow']).toBeUndefined();
     expect(byName['.tablesHead']).toMatch(/position: sticky/);
-    expect(byName['.tablesBody [data-chain-scroll], .tablesBody [data-table-scroll]']).toMatch(/max-height: 70vh; overflow: auto/);
+    // owner 16 Nov 2026 (Option chain item 9): only the chain matrix keeps its bounded box; the other tables grow
+    expect(byName['.tablesBody [data-chain-scroll]']).toMatch(/max-height: 70vh; overflow: auto/);
+    expect(css).not.toMatch(/\[data-table-scroll\][^{]*\{[^}]*max-height/);
   });
 
   // owner 16 Nov 2026: every card opens with its details shown on every load; a fold is for the visit only, so no saved

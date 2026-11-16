@@ -8,6 +8,7 @@ import EmptyState from '@/components/ui/EmptyState';
 import { DASH, isNum, price } from './lib/format';
 import { fixed } from '@/lib/ui-core/money.js';
 import { SYMBOLS } from './lib/labels';
+import Icon from '@/components/ui/Icon';
 
 // Original smart_oi_view.js (SMART OI TRENDS): index, expiry, 1/3/5/15 m, Live / Historical with a date, strike range
 // All / ±10 / ±5 with the strike-bounds label, spot chip, refresh; the main pane (index OHLC candles, Smart OI flow
@@ -68,7 +69,7 @@ export function SmartOiView(p) {
   return (
     <div className={s.column}>
       <Panel title="Smart OI trends" actions={<span className={s.headerGroup}><span className="ui-chip">{symbol} SPOT {price(d.current_spot, 1)}</span>
-        <button type="button" className={s.btn} onClick={reload}>⚡ Refresh</button></span>}>
+        <button type="button" className={s.btn} onClick={reload}><Icon name="refresh" size={13} /> Refresh</button></span>}>
         <div className={s.headerGroup}>
           <select className={s.select} aria-label="Smart OI index" value={symbol} onChange={e => setSymbol(e.target.value)}>{SYMBOLS.map(x => <option key={x}>{x}</option>)}</select>
           <span className={s.tiny}>Expiry: <strong>{(d.expiries || [])[0] || DASH}</strong></span>

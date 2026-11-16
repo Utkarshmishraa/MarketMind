@@ -1,5 +1,5 @@
 /* T-2507: the rules and strategies register on Backtest > My strategies (moved from the System > Kite tab) */
-.note { margin: 0; font-size: 13.5px; color: var(--mu); }
+.note { margin: 0; font-size: var(--f14); color: var(--mu); }
 .mu { color: var(--mu); font-size: var(--f14); }
 .strategyBody { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .strategyStrip { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

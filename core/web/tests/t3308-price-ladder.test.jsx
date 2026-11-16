@@ -88,7 +88,7 @@ describe('the open file as figures (owner 12 Nov 2026)', () => {
     expect(at('trade-facts')).toBeGreaterThan(at('price-ladder'));
     expect(at('file-more')).toBeGreaterThan(at('trade-facts'));
     const lad = text(html.slice(at('price-ladder'), at('trade-facts')));
-    for (const part of ['Target 2 120.00 +₹3,000 +₹1,500', 'Target 1 ✓ 10:05 105.00 24512.4 +₹750 +₹375 +₹310', 'Stop 92.00 −₹1,200 −₹600',
+    for (const part of ['Target 2 120.00 +₹3,000 +₹1,500', 'Target 1 reached 10:05 105.00 24512.4 +₹750 +₹375 +₹310', 'Stop 92.00 −₹1,200 −₹600',
       'Target 3 —', 'NIFTY at', 'Net / lot', 'Stop 90.00 → 92.00 · 10:10 · you']) expect(lad).toContain(part);
     expect(html).toContain('data-testid="ladder-t1-hit"');
     expect(html).not.toContain('data-testid="ladder-t2-hit"');

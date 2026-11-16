@@ -200,7 +200,16 @@ def idea_row(item: dict, lane: str, as_of: Any = None, priority: dict | None = N
         # T-3554: a new episode, linked: "Ready again, verified at 10:30: second time today, first at 10:02"
         status, why = lifecycle.READY_AGAIN, plain(life.get("words"), WHY_MAX) or why
     detail = pay.get("detail") if isinstance(pay.get("detail"), dict) else {}
+    if isinstance(item.get("paper_only"), dict) and band == ACT:
+        band = WATCH   # owner 16 Nov 2026: a paper row is measured, never in Act now
+    # owner 16 Nov 2026: the decision facts the page leads an act-now card with: the server's risk for one lot and
+    # until when the entry holds (the lane's entry window, else the idea's own valid_until)
+    risk = item.get("risk_1_lot") if isinstance(item.get("risk_1_lot"), dict) else {}
+    lane_facts = pay.get(desk_action.LANE_KEY) if isinstance(pay.get(desk_action.LANE_KEY), dict) else {}
+    decision = {"risk": plain(risk.get("text")) or None,
+                "until": lane_facts.get("window_end") or detail.get("valid_until") or None}
     row = {"key": f"idea:{item.get('event_id')}", "band": band, "group": group, "label": idea_label(item),
+           "decision": decision,
            "status": status, "numbers": numbers, "why": why or None, "at": _time(item),
            "idea_id": pay.get("idea_id"), "kind": "idea", "case": desk_view_case.idea_case(item, plain),
            **desk_view_facts.extras(item, group, ready, as_of, plain)}
@@ -349,8 +358,8 @@ def alert_row(alert: dict, as_of: Any = None) -> dict:
 
 
 def strategy_row(alert: dict, card: dict, seen: bool) -> dict:
-    """T-3612: a Strategy idea (a ready multi-leg setup, ideas/ideas/strategy_ideas): Watch while unseen; owner 16 Nov
-    2026 night: a TAKEABLE one (posted with the owner's approval of a certified family) is Act now while unseen;
+    """T-3612: a Strategy idea (a ready multi-leg setup, ideas/ideas/strategy_ideas): Watch while unseen, Act now only
+    when takeable (owner 16 Nov 2026);
     its lines say the legs, cost, max loss and profit, breakevens, margin, budget fit, evidence and its family's
     certification (owner 16 Nov 2026: the paper record in words, ``certification``); its chip says Takeable only when
     the idea was posted with the owner's approval of a certified family, else Not takeable. Its case says what could
@@ -364,8 +373,11 @@ def strategy_row(alert: dict, card: dict, seen: bool) -> dict:
     detail = alert.get("alert_detail") if isinstance(alert.get("alert_detail"), dict) else {}
     idea = detail.get("idea") if isinstance(detail.get("idea"), dict) else {}
     takeable = idea.get("takeable") is True
+    # owner 16 Nov 2026: a TAKEABLE Strategy idea (posted with the owner's approval of a certified family) is Act now
+    # while unseen, as every takeable idea; a not takeable one never is
     row = {"key": f"alert:{alert.get('alert_id') or alert.get('event_id')}",
-           "band": INFO if seen else ACT if takeable else WATCH, "group": "strategy", "label": plain(card.get("label")) or "Strategy idea",
+            "band": INFO if seen else ACT if takeable else WATCH, "takeable": takeable,
+            "group": "strategy", "label": plain(card.get("label")) or "Strategy idea",
             "status": plain(card.get("status")) or "Not certified",
             "numbers": [{"name": plain(n.get("name")), "value": plain(n.get("value"))} for n in card.get("numbers") or []
                         if isinstance(n, dict) and n.get("value")],
@@ -566,7 +578,15 @@ def experimental_row(idea: dict) -> dict:
                       if isinstance(f, dict) and f.get("value") not in (None, "")],
             "legs": [plain(x) for x in idea.get("legs") or [] if isinstance(x, str)],
             "idea_kind": idea.get("idea_kind"), "side": idea.get("side"), "underlying": idea.get("underlying"),
-            "underlying_kind": idea.get("underlying_kind")}
+            "underlying_kind": idea.get("underlying_kind"),
+            # owner 16 Nov 2026: the page draws a card per producer (a hedge, an option sell) and the Paper page's
+            # experimental table: which producer, which suggestion (the key's last part) and the paper state as figures
+            "producer": idea.get("producer"), "template": str(idea.get("key") or "").rsplit(":", 1)[-1] or None,
+            "paper": ({"state": "closed" if (paper or {}).get("closed") else "open",
+                       "pnl": _num(((paper or {}).get("closed") or {}).get("pnl") if (paper or {}).get("closed")
+                                   else last.get("pnl")),
+                       "reason": plain(str(((paper or {}).get("closed") or {}).get("reason") or "").lower()
+                                       .replace("_", " ")) or None} if paper else None)}
 
 
 def review_row(review: dict) -> dict:
