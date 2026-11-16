@@ -139,9 +139,11 @@ def test_after_a_restart_the_retry_limit_counts_from_the_first_candle(store):
     (ended,) = asyncio.run(runner.run_bar_close(_at("10:03"), deps))
     assert ended.state == "REFUSED" and ended.bar_close_at.strftime("%H:%M") == "10:00" and reads == []
     assert ended.check == {"passed": False, "failed_check": "price",
-                           "words": "Not alerted: price could not be read for 2 min"}
-    assert asyncio.run(runner.run_bar_close(_at("10:04"), _deps(store, _at("10:04"), itertools.repeat(1.0),
-                                                                  rows=False, signals=[_signal("10:03")]))) == []
+                           "words": "Not alerted yet: could not read the quote for 2 min; tried again on a later close"}
+    # review A F-2 (P0): our own read failed, so the same signal on a later, fresh candle is tried again (old code: [])
+    (retry,) = asyncio.run(runner.run_bar_close(_at("10:04"), _deps(store, _at("10:04"), itertools.repeat(1.0),
+                                                                     rows=False, signals=[_signal("10:03")])))
+    assert retry.state == "ALERTED" and retry.bar_close_at.strftime("%H:%M") == "10:04" and retry.delay_s == 5.0
 
 
 def test_one_alert_per_signal_over_a_five_candle_running_trend(store):
@@ -179,9 +181,9 @@ def test_a_price_read_is_retried_for_at_most_two_closes_then_not_alerted_without
         last = dict(conn.execute("SELECT * FROM option_lane_log ORDER BY id DESC LIMIT 1").fetchone())
         desk = [dict(r) for r in conn.execute("SELECT status, title FROM notification_inbox")]
         severities = [r[0] for r in conn.execute("SELECT severity FROM alerts")]
-    assert last["words"] == "Not alerted: price could not be read for 2 min" and last["failed_check"] == "price"
+    assert last["words"] == "Not alerted yet: could not read the quote for 2 min; tried again on a later close" and last["failed_check"] == "price"
     assert len(desk) == 1 and desk[0]["status"] == "ALERT_ONLY"
-    assert desk[0]["title"].endswith("Not alerted: price could not be read for 2 min")
+    assert desk[0]["title"].endswith("Not alerted yet: could not read the quote for 2 min; tried again on a later close")
     assert all(s == "info" for s in severities)
 
 
@@ -224,7 +226,7 @@ def test_the_retry_limit_reads_the_config():
     failed = check.Verdict(False, check.PRICE, False, "Price could not be read: no bid and ask", {})
     assert check.retry_over(failed, close, close + timedelta(minutes=1, seconds=59), cfg) is failed
     ended = check.retry_over(failed, close, close + timedelta(minutes=2, seconds=2), cfg)
-    assert ended.final and ended.words == "Not alerted: price could not be read for 2 min"
+    assert ended.final and ended.words == "Not alerted yet: could not read the quote for 2 min; tried again on a later close"
     spread = check.Verdict(False, check.SPREAD, True, "Not alerted: spread 2% (max 1.5%)", {})
     assert check.retry_over(spread, close, close + timedelta(hours=1), cfg) is spread
 

@@ -1054,9 +1054,16 @@ NOT_READY_WORDS = {
     "unreadable": "readiness rules unreadable",
     "against_trend": "contradicted by direction now", "against_day": "not with the NIFTY day",
     "ended": "alerted and already ended", "no_contract": "no contract or levels",
+    "not_sent": "decided but not sent (did not hold on the re-check)",
 }
 # T-3405: a lane trigger with no row in the queue now, by its logged decision (an alert's row lapses when its idea ends)
 LANE_STATE_GROUP = {"ALERTED": "ended", "MISSED": "missed", "NO_CONTRACT": "no_contract", "NO_LEVELS": "no_contract"}
+NOT_SENT_GROUP = "not_sent"   # review A F-1: an ALERTED decision held for confirmation that ended never sent
+
+
+def _held_unsent(t: dict) -> bool:
+    """A lane trigger decided ALERTED whose held alert ended never sent (record.session_setups: sent / held)."""
+    return t.get("state") == "ALERTED" and t.get("sent") is False and t.get("held") == "NOT_CONFIRMED"
 
 
 def lane_setups(triggers: list | None, seen: list) -> list:
@@ -1069,7 +1076,8 @@ def lane_setups(triggers: list | None, seen: list) -> list:
     for t in triggers or []:
         if t.get("event_id") and t["event_id"] in shown:
             continue
-        group = LANE_STATE_GROUP.get(str(t.get("state"))) or LANE_GROUP.get(str(t.get("failed_check")), "liquidity")
+        group = (NOT_SENT_GROUP if _held_unsent(t) else LANE_STATE_GROUP.get(str(t.get("state")))
+                 or LANE_GROUP.get(str(t.get("failed_check")), "liquidity"))
         out.append(({"category": "OPTION_IDEA", "symbol": t.get("symbol"), "event_at": t.get("bar_close_at"),
                      "event_id": t.get("event_id"), LANE_ROW_KEY: _lane_row(t)}, group))
     return out
@@ -1085,10 +1093,19 @@ def _lane_row(t: dict) -> dict:
     trigger that has no queue row (an alert whose idea ended, a missed or refused one): what, when, and its own words."""
     state = str(t.get("state") or "")
     words = str(t.get("words") or "")
-    if state == "ALERTED":
+    status = LANE_STATE_WORD.get(state, "Not alerted")
+    if state == "ALERTED" and t.get("sent") is False:
+        # review A F-1 (P0): decided at the close, held for the confirmation step, never sent: never "Alert sent"
+        decided_at = _hhmm(t.get("fired_at") or t.get("bar_close_at")) or "the close"
+        if t.get("held") == "NOT_CONFIRMED":
+            why = str(t.get("held_reason") or "").strip().rstrip(".") or "it did not hold on the re-check"
+            status, words = "Not alerted", f"Decided at {decided_at}, not sent: {why}"
+        else:
+            status, words = "Confirming", f"Decided at {decided_at}, not sent yet: confirming on a fresh quote"
+    elif state == "ALERTED":
         words = f"Alerted; the idea has ended. {words}".strip()
     return {"trigger_id": t.get("trigger_id"), "symbol": t.get("symbol"), "tradingsymbol": t.get("tradingsymbol"),
-            "side": t.get("side"), "status": LANE_STATE_WORD.get(state, "Not alerted"), "words": words,
+            "side": t.get("side"), "status": status, "words": words,
             "at": t.get("bar_close_at"), "idea_id": t.get("idea_id")}
 
 

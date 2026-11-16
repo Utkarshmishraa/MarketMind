@@ -141,7 +141,7 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
                      if t.trigger_id in deps.pending or (t.root, t.side, t.source) not in waiting]
     listed = fire.listed_roots(deps.contracts, day)   # a My strategy signal on an underlying with no contract: nothing
     signals = [s for s in (await deps.signals(at) if settings.live() else []) if str(s.get("symbol")) in listed]
-    triggers += fire.strategy_triggers(signals, grades, windows)
+    triggers += fire.strategy_triggers(signals, grades, windows, done, at, int(cfg["max_retry_closes"]))
     if deps.follow is not None:   # T-3291 capture: the contract each watched row would pick at its level, taped all session
         deps.follow(await asyncio.to_thread(watched_contracts, rows, deps.contracts, day, deps.params, at))
     fresh: dict = {}
@@ -187,8 +187,7 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
             decision = record.Decision(trigger, record.MISSED, _missed_words(trigger, now), now, 0.0, contract=contract,
                                        strategy=strategy)
         elif trigger.trigger_id in expired:
-            ended = check.Verdict(False, check.PRICE, True, f"Not alerted: price could not be read for {int(limit)} min",
-                                  {})
+            ended = check.Verdict(False, check.PRICE, True, check.READ_ENDED.format(int(limit)), {})
             decision = record.Decision(trigger, record.REFUSED, ended.words, now, 0.0, contract=contract, verdict=ended,
                                        strategy=strategy)
         elif contract is None:

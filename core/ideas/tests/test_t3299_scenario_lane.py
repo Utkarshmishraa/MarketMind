@@ -170,7 +170,7 @@ def test_a_stale_quote_is_retried_then_refused_never_a_late_alert(store, monkeyp
     (second,) = lane.run(66)
     assert second.state == "RETRY"
     (last,) = lane.run(67)
-    assert last.state == "REFUSED" and "could not be read for 2 min" in last.check["words"]
+    assert last.state == "REFUSED" and "could not read the quote for 2 min" in last.check["words"]   # review A F-2
     assert lane.run(68) == [] and not any(r["state"] == "ALERTED" for r in _log(store))
 
 
