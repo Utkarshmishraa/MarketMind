@@ -94,15 +94,60 @@ def test_while_refused_the_state_says_the_peer_is_starting_and_the_wait_never_ex
 
 
 def test_an_answer_from_the_broker_keeps_the_slow_back_off(tmp_path):
-    """Logged out (HTTP 503 from a running broker): Kite would be called, so the 900 s back-off stays."""
+    """Logged out (HTTP 503 from a running broker, tagged as a Kite-login answer as the broker's _personal_error
+    sends it): Kite would be called, so the 900 s back-off stays."""
+    from shared.contracts.kite_session import kite_login_headers
+
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(503, json={"detail": "Kite session not valid"})
+        return httpx.Response(503, json={"detail": "Kite session not valid"}, headers=kite_login_headers())
     repo = TradeRepository(tmp_path / "tracker.sqlite3")
     repo.initialize()
     tr = PersonalTracker(repo, PersonalConfig(), transport=httpx.MockTransport(handler))
     at = ist(SAT, "11:00")
     asyncio.run(tr.offhours_pass(at))
     assert tr._refused_failures == 0 and tr._offhours_wait(at) == 900.0
+
+
+MON = date(2026, 11, 16)
+
+
+def test_a_not_ready_503_at_start_up_retries_in_seconds(tmp_path):
+    """16 Nov 2026 06:35 IST: trades started, the broker's /kite/positions answered a plain 503 (not a Kite-login
+    answer), a RuntimeError, so the next try waited 900 s (read again 06:50). Now it is the start-up fast lane."""
+    broker = Broker()
+    broker.up = True
+    ready_at = ist(MON, "06:35") + timedelta(seconds=40)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/kite/positions" and broker.clock < ready_at:
+            return httpx.Response(503, json={"detail": "Broker positions unavailable (starting)"})
+        return broker.handler(request)
+    repo = TradeRepository(tmp_path / "tracker.sqlite3")
+    repo.initialize()
+    tr = PersonalTracker(repo, PersonalConfig(), transport=httpx.MockTransport(handler))
+    start = ist(MON, "06:35")
+
+    async def go():
+        for i in range(0, 120):
+            at = start + timedelta(seconds=i)
+            broker.clock = at
+            await tr.offhours_pass(at)
+            if tr.state.get("last_sync_status") == "OK":
+                return at
+        return None
+
+    ok_at = asyncio.run(go())
+    assert ok_at is not None, "old code: next try 900 s after the 503"
+    assert (ok_at - start).total_seconds() <= 40 + 30
+
+
+def test_the_start_up_503_lane_is_bounded_and_ends_after_the_first_good_read():
+    not_ready = account_reads.PeerNotReady("MarketMind server positions HTTP 503: unavailable")
+    steps = len(account_reads.PEER_STARTING_BACKOFF_S)
+    assert [account_reads.peer_starting(not_ready, True, n) for n in range(steps + 2)] == [True] * steps + [False] * 2
+    assert not account_reads.peer_starting(not_ready, False, 0)                 # after a good read: normal waits
+    assert not account_reads.peer_starting(RuntimeError("body incomplete"), True, 0)
+    assert account_reads.peer_starting(httpx.ConnectError("refused"), False, 99)  # a refused connect: any time
 
 
 def test_tick_stream_refused_while_the_collector_starts_retries_in_seconds(caplog):

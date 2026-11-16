@@ -11,7 +11,7 @@ import httpx
 import json
 import shared.session
 from datetime import date, datetime, time, timedelta, timezone
-from shared.contracts.kite_session import PRIMARY_ACCOUNT, account_ids
+from shared.contracts.kite_session import KITE_LOGIN_TAG, PRIMARY_ACCOUNT, UNAVAILABLE_HEADER, account_ids
 from shared.contracts.session_date import IST
 from shared.observability.service_token import service_headers
 from trades import account_reads, delivery, fills_basis, holdings_sale_repair, trade_advice
@@ -47,7 +47,11 @@ class SyncMixin:
                 detail = response.json().get("detail")
             except ValueError:
                 detail = None
-            raise RuntimeError(f"MarketMind server positions HTTP {response.status_code}: {detail or 'unavailable'}")
+            message = f"MarketMind server positions HTTP {response.status_code}: {detail or 'unavailable'}"
+            login = str(response.headers.get(UNAVAILABLE_HEADER) or "").strip().lower() == KITE_LOGIN_TAG
+            if response.status_code == 503 and not login:
+                raise account_reads.PeerNotReady(message)
+            raise RuntimeError(message)
         body = response.json()
         if body.get("status") != "AVAILABLE" or not isinstance(body.get("open"), list) \
                 or not isinstance(body.get("net"), list):
@@ -221,7 +225,10 @@ class SyncMixin:
             except Exception as exc:  # noqa: BLE001 - handled under the lock below
                 error = exc
             self.reads.note_read(account_reads.POSITIONS, error is None)
-            self._last_read_refused = account_reads.peer_refused(error)   # T-3600: the broker is starting
+            # T-3600: the broker is starting (refused, or a not-ready 503 before this process's first good read)
+            earlier = getattr(self, "_not_ready_answers", 0)   # not-ready 503s so far (bounds the start-up lane)
+            self._not_ready_answers = earlier + isinstance(error, account_reads.PeerNotReady)
+            self._last_read_refused = account_reads.peer_starting(error, not self._had_ok, earlier)
             if error is None:
                 body = await self._with_accounts(client, body, now)   # T-3313: further accounts, tracking only
             self._note_kite_read(body, error, now)

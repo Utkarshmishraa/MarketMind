@@ -89,6 +89,26 @@ def test_a_stream_that_already_is_pid_1s_is_not_mirrored(tmp_path, monkeypatch):
         shared.close()
 
 
+def test_a_run_redirected_into_pid_1s_stdout_writes_each_line_once(tmp_path, monkeypatch):
+    """16 Nov 2026 06:47 IST: a rebuild started as `docker exec ... > /proc/1/fd/1 2>&1` printed every log line twice
+    in docker logs jobs: its stderr (on PID 1's stdout) was also mirrored to PID 1's stderr."""
+    fd = tmp_path / "fd"
+    fd.mkdir()
+    (fd / "2").write_bytes(b"")
+    both = open(fd / "1", "w", encoding="utf-8")
+    monkeypatch.setattr(sys, "stdout", both)
+    monkeypatch.setattr(sys, "stderr", both)
+    monkeypatch.setenv("MIA_LOG_FORMAT", "text")
+    try:
+        assert container_stream.mirror_to_container(str(fd), pid=4242, environ={}) == []
+        JsonLineHandler("BATCH_SCHEDULER").emit(_record("batch plan"))
+        both.flush()
+    finally:
+        container_stream.unmirror()
+        both.close()
+    assert (fd / "1").read_text(encoding="utf-8") == "INFO  Batch plan\n" and (fd / "2").read_bytes() == b""
+
+
 def test_a_relayed_stderr_is_left_to_the_parent(proc, monkeypatch):
     fd, _ = proc, _terminal(monkeypatch)
     env = {container_stream.RELAYED_ENV: "1"}
