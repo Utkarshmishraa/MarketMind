@@ -30,8 +30,38 @@ try {
     $last = Get-Content -LiteralPath (Join-Path $snap 'nightly.jsonl') | Select-Object -Last 1 | ConvertFrom-Json
     if ($last.ok -ne $true) { $failures += "a drilled snapshot with docker progress on stderr was logged ok=$($last.ok): $($last.detail)" }
     if ($last.snapshot -ne '20261024-043000') { $failures += "snapshot name not recorded: '$($last.snapshot)'" }
+    # T-3788 (c): a step that hangs (here the compaction, with a child of its own) is stopped after its limit, with its
+    # children, and reported plainly; the night goes on. Fails on the old code: the wait had no limit.
+    Remove-Item -LiteralPath (Join-Path $snap '20261024-043000') -Recurse -Force
+    $pidFile = Join-Path $base 'grandchild.pid'
+    $hang = Join-Path $base 'Compact-hang-stub.ps1'
+    Set-Content -LiteralPath $hang -Encoding utf8 -Value @"
+Write-Output 'compacting the Operations database'
+`$g = Start-Process -FilePath (Join-Path `$env:SystemRoot 'System32\PING.EXE') -ArgumentList '-n 600 127.0.0.1' -WindowStyle Hidden -PassThru
+Set-Content -LiteralPath '$pidFile' -Value `$g.Id
+Start-Sleep -Seconds 600
+"@
+    $t0 = Get-Date
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File $script -Now '2026-10-24T23:00:00Z' -SnapshotRoot $snap `
+        -CalendarFile $calendar -RunDockerScript $stub -CompactScript $hang -StepMaxSeconds 8 2>&1 | ForEach-Object { "$_" }
+    $took = ((Get-Date) - $t0).TotalSeconds
+    $rows = @(Get-Content -LiteralPath (Join-Path $snap 'nightly.jsonl') | ForEach-Object { $_ | ConvertFrom-Json })
+    $compact = $rows | Where-Object { $_.event -eq 'compact' } | Select-Object -Last 1
+    if ($took -gt 120) { $failures += "a hung step held the nightly run for $([int]$took) s (limit 8 s)" }
+    if (-not $compact) { $failures += 'no compact row after a hung compaction' }
+    elseif ("$($compact.detail)" -notmatch 'the step hung: Compact-hang-stub\.ps1 had not finished after 8 s, so it was stopped') {
+        $failures += "the hung step was not reported plainly: '$($compact.detail)'"
+    } elseif ($null -ne $compact.exit) { $failures += "a stopped step recorded exit $($compact.exit)" }
+    if ($rows[-2].ok -ne $true) { $failures += "the snapshot before the hung step was logged ok=$($rows[-2].ok)" }
+    if (Test-Path -LiteralPath $pidFile) {
+        $gp = [int](Get-Content -LiteralPath $pidFile | Select-Object -First 1)
+        if (Get-Process -Id $gp -ErrorAction SilentlyContinue) {
+            Stop-Process -Id $gp -Force -ErrorAction SilentlyContinue
+            $failures += "the hung step's own child process $gp was left running"
+        }
+    } else { $failures += 'the hang stub never started its child' }
 } finally {
     if (Test-Path -LiteralPath $base) { Remove-Item -LiteralPath $base -Recurse -Force }   # this test's own temp folder
 }
 if ($failures) { $failures | ForEach-Object { Write-Host "FAIL: $_" }; exit 1 }
-Write-Host 'PASS: docker progress on stderr no longer stops the nightly snapshot before its restore drill'
+Write-Host 'PASS: docker progress on stderr no longer stops the nightly snapshot before its restore drill; a hung step is stopped after its limit and reported'
