@@ -93,6 +93,11 @@ options:                      # D-001 (T-2348): the default plan is flat by the 
   # contract to watch and the signal router's contract. UNCALIBRATED: one roll week; re-score in the 17-20 Nov roll week.
   min_sessions_to_expiry: 3
   min_risk_pct: 17.5          # premium stop is at least this far below entry (noise floor)
+  # Committee review 17 Nov 2026 P0: the plan stop never risks more than this share of the premium. A structural stop
+  # further away (12 Nov replay: PAGEIND NOV PE 999.85 / 280.05 = 72 %) is shown on the card with the capped plan stop;
+  # risk per lot, R:R and targets use the plan stop. UNCALIBRATED: 35 = twice the floor, above every live option alert
+  # of 16 Nov 2026 (28 paper rows: 26 at 17.5-18.1 %, then 21.1 and 23.5 %).
+  max_risk_pct: 35.0
   targets_r: [1.0, 1.5, 2.33]
   risk_free_rate: 0.0552      # = config/market_rates.yaml (RBI 91-day T-bill cut-off 5.5199 %, 30 Sep 2026)
   # Expiry exit (T-1610, replaces exit_days_before_expiry 7 calendar days, which closed a current-month idea at its next
@@ -352,9 +357,10 @@ option_lane:
       downtrend: {components: [adx, breakout, ema, market], min_agree: 3, adx_min: 20, min_di_gap: 10}
   # MM-MVP-018 (owner 11 Nov 2026): an alert is priced as it could be executed: entry at the live ask plus slippage,
   # an exit at the bid minus slippage; the round trip's estimated cost per lot is shown (ideas/ideas/option_lane/
-  # execution.py). UNCALIBRATED: no slippage has been measured yet, so 0 ticks (the cost shown is the spread alone).
+  # execution.py). UNCALIBRATED: no slippage has been measured yet; committee review 17 Nov 2026 (L27): unmeasured is not
+  # zero, so 1 tick each way until measured fills set it.
   execution:
-    slippage_ticks: 0
+    slippage_ticks: 1
   # Owner 12 Nov 2026 ("keep tuning and fixing the alert lane so the user is not overwhelmed"): optional quality filters
   # judged after the four checks (ideas/ideas/option_lane/check.py quality): a minimum premium, one tick as at most this
   # % of the premium (the contract's own tick), a tighter half-spread and more open interest than the four checks; null =

@@ -366,7 +366,7 @@ def _decision(trigger, contract, verdict: check.Verdict, now: datetime, params: 
                                **common)
     levels, targets = priced
     return record.Decision(trigger, record.ALERTED, verdict.words, now, 0.0, entry=levels.entry, stop=levels.stop,
-                           targets=tuple(targets), **common)
+                           targets=tuple(targets), stop_note=levels.stop_note, **common)
 
 
 def _result(d: record.Decision, written: dict) -> LaneResult:

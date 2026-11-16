@@ -71,6 +71,7 @@ class Decision:
     audit: dict | None = None            # MM-MVP-019: the decision's audit (runner._audit)
     hold_to_close: bool = False          # owner 12 Nov 2026 (option_lane.exit_plan close): the idea is held to the close
     context: dict | None = None          # T-3362: fire-time facts (fire_context: risk, IV, decay, results, market)
+    stop_note: str | None = None         # review 17 Nov P0: the plan stop is capped (options.OptionLevels.stop_note)
 
     @property
     def maturity_words(self) -> str:
@@ -254,6 +255,9 @@ def record(store, d: Decision) -> dict:
         if d.hold_to_close and not holds_overnight(idea.exit_state):   # owner 12 Nov 2026: option_lane.exit_plan close
             idea.exit_state[HOLD_TO_CLOSE] = True
             lines.append(exit_plan_line(list(d.targets), float(d.stop), at_close=True))
+        if d.stop_note:
+            lines.append(d.stop_note)
+            facts["stop_note"] = d.stop_note
         if d.context:   # T-3362: risk in rupees, IV and decay, results before expiry, a trade against the market
             from ideas.ideas.option_lane.fire_context import lines as context_lines
             lines += context_lines(d.context)

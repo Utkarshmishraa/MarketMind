@@ -137,10 +137,10 @@ def test_an_enabled_experimental_scenario_alerts_labelled_with_its_full_audit(st
     lane = Lane(store, _params(("R2",)))
     (result,) = lane.run(65)
     assert result.state == "ALERTED" and result.source == "scenario" and result.family == "SCENARIO_R2"
-    assert result.contract == "NIFTY26NOV24100CE" and result.entry == 100.0 and lane.reads == [["NIFTY26NOV24100CE"]]
+    assert result.contract == "NIFTY26NOV24100CE" and result.entry == 100.05 and lane.reads == [["NIFTY26NOV24100CE"]]
     (inbox,) = _inbox(store)
-    assert inbox["title"].startswith("EXPERIMENTAL · NIFTY 24100 CE · entry 100 · stop ")
-    assert "round trip ~₹37.5/lot" in inbox["title"] and record.DECISION_SUPPORT in inbox["message"]
+    assert inbox["title"].startswith("EXPERIMENTAL · NIFTY 24100 CE · entry 100.05 · stop ")
+    assert "round trip ~₹45/lot" in inbox["title"] and record.DECISION_SUPPORT in inbox["message"]
     (row,) = _log(store)
     audit = row["facts"]["audit"]
     assert audit["decision_support"] == record.DECISION_SUPPORT and audit["strategy_id"] == "OPTION_LANE"
@@ -154,8 +154,8 @@ def test_an_enabled_experimental_scenario_alerts_labelled_with_its_full_audit(st
     assert audit["quote"]["spread_rs"] == 0.5 and audit["quote"]["volume"] == 60000.0   # T-3558: the fixture trades 800 lots (the lane's floor is 100)
     assert audit["quote"]["extra_limits"] == {"spread_rs": 2, "volume": 1000}
     assert audit["execution"] == {**audit["execution"], "entry_basis": "ask", "exit_basis": "bid",
-                                  "entry_fill_estimate": 100.0, "exit_fill_estimate_now": 99.5, "est_cost_per_lot": 37.5}
-    assert audit["levels"]["entry"] == 100.0 and audit["levels"]["time_exit"]["at"] == \
+                                  "entry_fill_estimate": 100.05, "exit_fill_estimate_now": 99.45, "est_cost_per_lot": 45.0}
+    assert audit["levels"]["entry"] == 100.05 and audit["levels"]["time_exit"]["at"] == \
         (OPENED + timedelta(minutes=65 + 60)).isoformat()
     assert row["levels"]["time_exit"] == audit["levels"]["time_exit"]
     assert audit["warnings"] == ["no research sample recorded: experimental evidence only"]
@@ -372,9 +372,9 @@ def test_the_baseline_reproduces_the_same_decisions_with_or_without_the_scenario
     assert first == _baseline(fresh("d"), _all_on(), _five(step))               # new scenarios never touch it
     # the frozen decisions: uptrend -> alert on the first OTM strike at the ask; owner 16 Nov 2026: a downtrend has
     # its rule (D) too, so it alerts the same way (was vetoed)
-    assert first == [("RELIANCE", "CE", "INTRADAY_BREAKOUT", "watchlist", "ALERTED", "RELIANCE26NOV1520CE", 25.2,
+    assert first == [("RELIANCE", "CE", "INTRADAY_BREAKOUT", "watchlist", "ALERTED", "RELIANCE26NOV1520CE", 25.25,
                       first[0][7], first[0][8], None, "Alert sent")]
-    assert first[0][7] < 25.2 and first[0][8][0] > 25.2
+    assert first[0][7] < 25.25 and first[0][8][0] > 25.25   # the ask + one tick of slippage
 
 
 def test_the_live_config_is_the_frozen_baseline_and_each_baseline_row_carries_its_audit(store, judged):
@@ -393,12 +393,12 @@ def test_the_live_config_is_the_frozen_baseline_and_each_baseline_row_carries_it
     assert audit["regime"]["state"] == "uptrend" and audit["regime"]["rule"].startswith("uptrend: 3 of")
     assert audit["contract"]["chosen"]["tradingsymbol"] == "RELIANCE26NOV1520CE"
     assert {r.get("tradingsymbol") for r in audit["contract"]["rejected"]} >= {"RELIANCE26NOV1500CE", "RELIANCE26NOV1540CE"}
-    assert audit["execution"]["entry_basis"] == "ask" and audit["execution"]["est_cost_per_lot"] == 150.0
+    assert audit["execution"]["entry_basis"] == "ask" and audit["execution"]["est_cost_per_lot"] == 200.0   # (spread 0.3 + 2 ticks) x 500
     # owner 12 Nov 2026 (option_lane.exit_plan close): held to the session close
     assert audit["levels"]["time_exit"]["rule"] == "hold to the session close (the F&O close)" and audit["warnings"] == []
     assert audit["decision_support"] == record.DECISION_SUPPORT and audit["reason"] == "Alert sent"
     (inbox,) = _inbox(store)
-    assert inbox["title"].startswith("RELIANCE 1520 CE · entry 25.2 · stop ")       # approved: no maturity word
+    assert inbox["title"].startswith("RELIANCE 1520 CE · entry 25.25 · stop ")      # approved: no maturity word
     assert record.DECISION_SUPPORT in inbox["message"]
 
 

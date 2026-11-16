@@ -178,6 +178,30 @@ class OptionLevels:
     implied_vol: float
     delta: float
     potential_return_pct: float
+    # Committee review 17 Nov 2026 P0 (12 Nov replay: PAGEIND NOV PE entry 999.85, structural stop 280.05, 72 % of the
+    # premium at risk): when the underlying invalidation maps to a stop further below entry than ``options.max_risk_pct``,
+    # ``stop`` is the capped plan stop and the structural stop is kept here; None when the structural stop is the plan.
+    structural_stop: float | None = None
+
+    @property
+    def stop_note(self) -> str | None:
+        """The card's plain line when the plan stop is the capped one, else None."""
+        if self.structural_stop is None:
+            return None
+        share = (self.entry - self.structural_stop) / self.entry * 100
+        plan = (self.entry - self.stop) / self.entry * 100
+        return (f"The chart stop ({self.structural_stop:g}) would risk {share:.0f}% of the premium: the plan stop is "
+                f"{self.stop:g}, capped at {plan:.0f}% of the premium; risk and targets use the plan stop")
+
+
+def max_risk_stop(entry: float, tick: float | None, opts: dict) -> float | None:
+    """The furthest stop below entry that risks at most ``options.max_risk_pct`` of the premium, rounded UP to the tick
+    so the plan's risk is never more than the cap. None when the block names no cap (a hand-built params dict)."""
+    cap = opts.get("max_risk_pct")
+    if cap is None:
+        return None
+    step = tick if tick and tick > 0 else OPTION_TICK_FALLBACK
+    return round(math.ceil(entry * (1 - float(cap) / 100) / step - 1e-9) * step, 2)
 
 
 def r_targets(entry: float, stop: float, tick: float | None, opts: dict) -> tuple[float, ...]:
@@ -214,6 +238,8 @@ def premium_at(level: float, contract: Contract, at: datetime, vol: float, param
 def premium_levels(entry: float, spot: float, invalidation: float, contract: Contract, at: datetime,
                    params: dict, far_backstop: bool = False) -> OptionLevels | None:
     """Map the underlying invalidation to a premium stop with the entry's implied volatility; targets are R multiples.
+    A mapped stop further than ``options.max_risk_pct`` below entry is kept as ``structural_stop`` and the plan stop (the
+    one risk, R:R and targets use) is the capped one; the card says so (``OptionLevels.stop_note``).
     T-3199 / T-3286: ``far_backstop``: a row tested with no stop (its 20 ATR is only a far backstop, set by its My strategies row; the caller
     passes it) gets the rule's premium floor as its stop (never a refusal, never the one-tick stop T-3199 gave, whose 1 R target doubled the entry)."""
     opts = params["options"]
@@ -224,6 +250,7 @@ def premium_levels(entry: float, spot: float, invalidation: float, contract: Con
     if vol is None:
         return None
     tick = contract.tick_size   # T-876: the contract's own tick; round_premium falls back to 0.05 when unknown
+    structural = None
     if far_backstop:
         # T-3286 (owner 9 Nov 2026: "TATAPOWER 360 CE · entry 9.6 · stop 0.05 · T1 19.15"): a 20 ATR backstop maps to a premium
         # that rounds to nothing, and T-3199 then put the stop one tick above zero, so T1 (1 R) sat at about twice the entry.
@@ -238,7 +265,10 @@ def premium_levels(entry: float, spot: float, invalidation: float, contract: Con
         stop = round_premium(min(mapped, entry * (1 - opts["min_risk_pct"] / 100)), round_down=True, tick=tick)
         if stop <= 0 or stop >= entry:
             return None
+        cap = max_risk_stop(entry, tick, opts)
+        if cap is not None and stop < cap < entry:   # the structural stop risks more than the cap: the plan stop is the capped one, said
+            structural, stop = stop, cap
         targets = r_targets(entry, stop, tick, opts)
     return OptionLevels(round(entry, 2), stop, targets, round(vol, 4),
                         round(bs_delta(spot, contract.strike, years, vol, rate, contract.option_type), 3),
-                        round((targets[-1] - entry) / entry * 100, 1))
+                        round((targets[-1] - entry) / entry * 100, 1), structural)
