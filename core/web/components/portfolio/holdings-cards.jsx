@@ -1,4 +1,5 @@
 // T-2446: the cards of the long-term Holdings view (act now, watch, news, concentration), drawn from buildHoldingsView.
+import {DataTable} from '@/components/ui';
 import {exactMoney, fixed, signedNumber} from '@/lib/ui-core/money.js';
 import {NEEDS_A_LOOK_RULE} from './holdings-view';
 import {holdingsAge} from './holdings-template';
@@ -6,6 +7,7 @@ import {safeHttpUrl} from '@/lib/safe-url';
 import EmptyState from '@/components/ui/EmptyState';
 import ErrorState from '@/components/ui/ErrorState';
 import AskAbout from '@/components/ask/AskAbout';
+import AiLabel from '@/components/ui/AiLabel';
 import {atOpenBookTitle, atOpenText} from '@/lib/at-open-words';
 import {openWords} from '@/components/shell/market-panel.js';   // the one few-words reader of the implied open
 import styles from './portfolio.module.css';
@@ -53,25 +55,30 @@ export function sectorCoverageText(view) {
 
 // UI spec HO2 (16 Nov: one sentence per stock, "· total −₹13,017.15 · down 20.3% from cost, down 4.1% today, 3rd largest
 // holding Ask about …"): the holdings to look at are one table (Stock · Today · Total · From cost · Size), biggest loss first.
-export const HOLDING_COLUMNS = Object.freeze(['Stock', 'Today', 'Total', 'From cost', 'Size']);
+export const HOLDING_COLUMNS = Object.freeze(['Stock', 'Today', 'Total', 'From cost', 'Size', 'Ask AI']);
 const ordinalOf = n => (n ? `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({1: 'st', 2: 'nd', 3: 'rd'})[n % 10] || 'th'}` : '—');
 /** The rows biggest loss first (a holding with no P&L last). */
 export const byLoss = rows => [...rows].sort((a, b) => (typeof a.pnl === 'number' ? a.pnl : Infinity) - (typeof b.pnl === 'number' ? b.pnl : Infinity));
 
-// WP-1: replace with the shared table component (DataTable, phone mode)
+// The one table (components/ui DataTable: stacked rows on a phone). UI spec HO10 (16 Nov: 12 "Ask about" buttons
+// without an AI label): the Ask buttons are one column whose head carries the one AI label (AiLabel).
+const holdingColumns = showRupees => [
+  {key: 'stock', header: 'Stock', render: h => <b data-testid="holding-line" data-symbol={h.symbol}>{h.symbol}</b>},
+  {key: 'today', header: 'Today', align: 'end', render: h => h.dayChangeText || '—'},
+  {key: 'total', header: 'Total', align: 'end', render: h => (showRupees && h.pnl != null ? exactMoney(h.pnl, {sign: true}) : '—')},
+  {key: 'cost', header: 'From cost', align: 'end', render: h => (typeof h.pnlPct === 'number' ? signedNumber(h.pnlPct, 1, '%') : '—')},
+  {key: 'size', header: 'Size', align: 'end', render: h => <span title={h.sizeRank ? `${ordinalOf(h.sizeRank)} largest holding` : undefined}>{ordinalOf(h.sizeRank)}</span>},
+  {key: 'ask', header: <>Ask AI <AiLabel /></>, label: 'Ask AI', render: h => <AskAbout symbol={h.symbol} className="ui-chip" />},   // T-2458
+];
+
 export function HoldingsTable({rows, showRupees, testid}) {
-  return <div className={styles.tableWrap}><table className={styles.table} data-testid={testid}>
-    <thead><tr>{HOLDING_COLUMNS.map(c => <th key={c} scope="col" className={c === 'Stock' ? undefined : styles.num}>{c}</th>)}</tr></thead>
-    <tbody>{byLoss(rows).map(h => <tr key={h.symbol} data-testid="holding-line" data-symbol={h.symbol}>
-      <th scope="row" data-label="Stock"><b>{h.symbol}</b> <AskAbout symbol={h.symbol} className="ui-chip" />{/* T-2458 */}</th>
-      <td data-label="Today" className={styles.num}>{h.dayChangeText || '—'}</td>
-      <td data-label="Total" className={styles.num}>{showRupees && h.pnl != null ? exactMoney(h.pnl, {sign: true}) : '—'}</td>
-      <td data-label="From cost" className={styles.num}>{typeof h.pnlPct === 'number' ? signedNumber(h.pnlPct, 1, '%') : '—'}</td>
-      <td data-label="Size" className={styles.num} title={h.sizeRank ? `${ordinalOf(h.sizeRank)} largest holding` : undefined}>{ordinalOf(h.sizeRank)}</td>
-    </tr>)}</tbody>
-  </table></div>;
+  return <div data-testid={testid}><DataTable columns={holdingColumns(showRupees)} rows={byLoss(rows)} rowKey={h => h.symbol} label="Holdings to look at" /></div>;
 }
 
+
+// UI spec HO6 (16 Nov: an explainer card): what this page holds is a line of the page help (About this page)
+export const HOLDINGS_PAGE_HELP = [{title: 'Long-term holdings only',
+  help: 'Shares in your demat account. Today’s buys and F&O positions are on Trades › Open.'}];
 
 export function holdingsViewCards(view, {showRupees, kiteAt, closed = false, news = null}) {
   if (!view.holdings.length) return [];
@@ -81,9 +88,8 @@ export function holdingsViewCards(view, {showRupees, kiteAt, closed = false, new
     chip: <span className="ui-chip" data-tone="act">{view.actNow.length}</span>,
     body: <><p className="ui-state" data-testid="holdings-rule">{NEEDS_A_LOOK_RULE}</p>
       <HoldingsTable rows={view.actNow} showRupees={showRupees} testid="holdings-act-now" /></>});
+  // UI spec HO5 (16 Nov: "Largest holding and loss" repeated the Concentration card): its lines lead Concentration
   const facts = holdingsFactsLines(view, {showRupees});
-  if (facts.length) cards.push({id: 'hold-facts', title: 'Largest holding and loss', ...base,
-    body: <ul className="ui-state" data-testid="holdings-facts">{facts.map((f) => <li key={f.id} data-fact={f.id}>{f.text}</li>)}</ul>});
   if (view.watch.length) cards.push({id: 'watch', title: 'Keep an eye on', ...base,
     body: <HoldingsTable rows={view.watch} showRupees={showRupees} testid="holdings-watch" />});
   // T-2560: the news read failed with nothing to show: say so with a Retry of the news read only (never "no news")
@@ -98,7 +104,8 @@ export function holdingsViewCards(view, {showRupees, kiteAt, closed = false, new
   const {largest, topThreePct, perStock} = view.concentration;
   cards.push({id: 'concentration', title: 'Concentration and sectors', ...base,
     body: <div data-testid="holdings-concentration">
-      {largest ? <p className="ui-state">Largest: {largest.symbol}, {share(largest.pct)} of the portfolio · top three {share(topThreePct)}</p>
+      {facts.length ? <ul className="ui-state" data-testid="holdings-facts">{facts.map((f) => <li key={f.id} data-fact={f.id}>{f.text}</li>)}</ul> : null}
+      {largest ? <p className="ui-state">Top three {share(topThreePct)} of the portfolio</p>
         : <EmptyState state="waiting" what="Kite last prices" reason="Each holding's share of the portfolio needs its last price from Kite." />}
       <ul className="ui-state">{perStock.slice(0, 8).map((s) => <li key={s.symbol}>{s.symbol} {share(s.pct)}</li>)}</ul>
       {sectorCoverageText(view) ? <p className="ui-state" data-testid="holdings-sector-coverage">{sectorCoverageText(view)}</p> : null}
@@ -107,13 +114,6 @@ export function holdingsViewCards(view, {showRupees, kiteAt, closed = false, new
       {view.sectorSources?.length ? <p className="ui-state" data-testid="holdings-sector-source">Sectors: {view.sectorSources.join('; ')}</p> : null}
       {view.excluded > 0 ? <p className="ui-state" data-testid="holdings-excluded">{view.excluded} holding(s) left out: value unavailable</p> : null}
       <p className="ui-state">Shares only: you set your own limits (advisory).</p>
-    </div>});
-  cards.push({id: 'apart', title: 'Long-term holdings only',
-    // T-2428: the link has its own line; inside the one-line state text its ellipsis cut it off the card
-    body: <div data-testid="holdings-apart">
-      <p className="ui-state">These are shares you hold in your demat account.</p>
-      <p className="ui-state">Today&apos;s buys and F&amp;O positions are kept apart:</p>
-      <p className="ui-state"><a href="/trades">Trades › Open</a></p>
     </div>});
   return cards;
 }

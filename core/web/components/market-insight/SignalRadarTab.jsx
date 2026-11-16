@@ -1,9 +1,9 @@
 'use client';
 import s from './MarketInsight.module.css';
 import AtmSignalsTable from './AtmSignalsTable';
-import { DataStateBar, Dial, Panel, Pill } from './ui';
+import { DataStateBar, Dial, Panel } from './ui';
 import { DASH, isNum, price } from './lib/format';
-import { AGREEMENT_LABEL, AGREEMENT_NOTE, DECISION_SUPPORT, RULE_MATCH, UNCALIBRATED } from './lib/labels';
+import { AGREEMENT_LABEL, AGREEMENT_NOTE, chipTone, DECISION_SUPPORT, RULE_MATCH, UNCALIBRATED } from './lib/labels';
 import { plainText } from '@/lib/plain-words';
 
 // Original signal_radar.js (SIGNAL RADAR & TRADE GUIDE): the ATM ± 2 table on top, then per symbol: regime banner,
@@ -34,14 +34,14 @@ export function SignalBlock({ symbol, sig, spot, error, loading, session, now })
       </div>
       <DataStateBar data={sig} error={error} loading={loading} session={session} now={now} />
       <Panel title={d.regime_title ? plainText(d.regime_title) : 'Readings not reported'}
-        actions={<Pill tone="watch" title={d.agreement_note || AGREEMENT_NOTE}>{AGREEMENT_LABEL}: {agreement === null ? DASH : `${Math.round(agreement)} / 100`}</Pill>}>
+        actions={<span className="ui-chip" data-tone="act" title={d.agreement_note || AGREEMENT_NOTE}>{AGREEMENT_LABEL}: {agreement === null ? DASH : `${Math.round(agreement)} / 100`}</span>}>
         <p className={s.small}>{d.regime_description ? plainText(d.regime_description) : DASH}</p>
         <p className={s.caveat}>{d.agreement_note || AGREEMENT_NOTE}</p>
       </Panel>
       <Panel title={`Confluence score & radar (${UNCALIBRATED})`}>
         <Dial value={d.confluence_score} label={`score / 100 (${UNCALIBRATED})`} tone={tone} />
         <div style={{ textAlign: 'center' }}>
-          <Pill tone={tone || 'watch'}>{dir || 'NO DIRECTION'} {dir === 'BULLISH' ? '▲' : dir === 'BEARISH' ? '▼' : '◆'}</Pill>
+          <span className="ui-chip" data-tone={chipTone(tone || 'watch')}>{dir || 'NO DIRECTION'} {dir === 'BULLISH' ? '▲' : dir === 'BEARISH' ? '▼' : '◆'}</span>
           <div className={s.small}>STATE: <strong>{d.operational_state || DASH}</strong></div>
           <div className={s.tiny}>Direction cut-offs ≥ {cut.direction_bullish_at_least ?? 60} / ≤ {cut.direction_bearish_at_most ?? 40}: {UNCALIBRATED}</div>
         </div>

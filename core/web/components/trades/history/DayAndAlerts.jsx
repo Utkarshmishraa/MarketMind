@@ -3,6 +3,7 @@
 // "Your day vs the ideas" (T-1323 / T-1923: GET /api/ideas/personal/day-review, worded by lib/desk-shared.js DAY
 // dayReviewView: your trades | the paper ideas, facts only) and "Alerts on your trades" (T-1184: today's whole list from
 // the shell's one alerts feed, lib/alert-view.js tradeAlertLines; acknowledge in the Alert box). Read-only.
+import Loading from '@/components/ui/Loading';
 import {useQuery} from '@tanstack/react-query';
 import FactRows from '@/components/ui/FactRows';
 import EmptyState from '@/components/ui/EmptyState';
@@ -23,15 +24,27 @@ const kv = lines => lines.map((line, i) => ({key: `${line.k}-${i}`, label: line.
 // T-3419: `account` = the viewer's Kite account choice (a, b or both): your side is that account's own trades
 export const DAY_REVIEW_PATH = (day, account = DEFAULT_ACCOUNT) => withAccount(`/api/ideas/personal/day-review?date=${encodeURIComponent(day)}`, account);
 
+// UI spec TH7 (16 Nov: "T1 before stop"): the paper row in words. TH3 (21 repeated labels "NIFTY NIFTY … PAGEIND" under
+// the chart): the overlap lines counted once each ("NIFTY ×18 · PAGEIND"). Page-local, over desk-day.js's served words.
+// WP-1: use lib/plain-words.js for the row label once the display-name map has it.
+const ROW_WORDS = {'T1 before stop': 'Reached target 1 first'};
+export function countedLines(lines) {
+  const by = new Map();
+  for (const l of lines || []) by.set(l, (by.get(l) || 0) + 1);
+  return [...by].map(([l, n]) => (n > 1 ? `${l} ×${n}` : l));
+}
+const wordRows = part => ({...part, rows: (part.rows || []).map(r => ({...r, k: ROW_WORDS[r.k] || r.k}))});
+
 export function DayVsIdeasView({body}) {
-  const view = DAY.dayReviewView(body);
+  const raw = DAY.dayReviewView(body);
+  const view = raw.available ? {...raw, yours: wordRows(raw.yours), mia: wordRows(raw.mia), overlap: countedLines(raw.overlap)} : raw;
   if (!view.available) return <EmptyState state="unavailable" title={view.text} reason="The review compares your trades with the ideas; it is read again on the next refresh." />;
   return <div data-testid="trades-day-review">
     {[view.yours, view.mia].map((part, i) => <section key={part.title} data-testid={i === 0 ? 'dayreview-yours' : 'dayreview-mia'}>
       <h4 className={styles.dim}>{part.title} <span className="ui-chip" data-tone="mute">{part.tag}</span></h4>
       {part.unavailable ? <p className={styles.dim}>Not available: {part.unavailable}</p> : <FactRows facts={kv(part.rows)} label={part.title} />}
     </section>)}
-    {view.overlap.length ? <ul>{view.overlap.map((line, i) => <li key={i}>{line}</li>)}</ul> : null}
+    {view.overlap.length ? <p className={styles.dim} data-testid="dayreview-overlap">Both: {view.overlap.join(' · ')}</p> : null}
     <p className={styles.dim}>{view.label}</p>
   </div>;
 }
@@ -41,7 +54,7 @@ export function DayVsIdeas({account = DEFAULT_ACCOUNT}) {
   const q = useQuery({queryKey: ['trades-day-review', day, account], retry: false, refetchIntervalInBackground: false,
     queryFn: () => getJson(`${ideasBaseUrl()}${DAY_REVIEW_PATH(day, account)}`), refetchInterval: () => sessionPeriod(60000)});
   if (q.error) return <ReadError what="today's review" lastGood={lastGoodText(q.dataUpdatedAt)} onRetry={() => q.refetch()} />;
-  if (!q.data) return <p className={styles.dim} role="status">Reading today’s review…</p>;
+  if (!q.data) return <Loading label="Reading today’s review…" lines={1} />;
   // Both: each account's own review, named, one after the other (never one mixed tally)
   if (Array.isArray(q.data.accounts)) return <div data-testid="dayreview-accounts">{q.data.accounts.map(body =>
     <section key={body.account?.id} data-account={body.account?.letter}><h4 className={styles.dim}>{body.account?.label}</h4>

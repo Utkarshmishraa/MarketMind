@@ -20,7 +20,33 @@ from option_charges import costs_for
 
 
 OUTCOMES = ("T1_BEFORE_STOP", "STOP_FIRST", "NEITHER", "NO_DATA")
-AMBIGUOUS_RULES = ("stop_first", "target_first", "ohlc_path")
+# stop_first / open_heuristic: the live rule's values (ideas.ideas.lifecycle.ambiguous_rule, config/ideas.yaml
+# ambiguous_bar_rule); target_first / ohlc_path: research sensitivity readings only
+AMBIGUOUS_RULES = ("stop_first", "open_heuristic", "target_first", "ohlc_path")
+
+
+# ── the one ambiguous-bar rule ──────────────────────────────────────────────────────────────────────────────────
+
+def ambiguous_rule() -> str:
+    """The configured rule for a bar touching both the stop and the target: config/ideas.yaml ``ambiguous_bar_rule`` through
+    its one reader (shared.contracts.ambiguous_bar.configured, which the live lifecycle step reads too)."""
+    from shared.contracts.ambiguous_bar import configured
+    return configured()
+
+
+def first_in_bar(bar, stop: float, target: float, ticks=None, rule: str | None = None) -> tuple[str, bool]:
+    """Review C (17 Nov 2026): which of the stop and the target a long-premium bar touching BOTH traded first, the one
+    resolver of every outcome path (lane_outcome.walk, research.execution.simulate, this labeller's 1-minute bars).
+    ``ticks``: the trades inside the bar, oldest first, as (time, price) pairs (the recorded tick tape) or None. The
+    first tick at or below ``stop`` or at or above ``target`` decides, and the bar is then NOT ambiguous. Without a
+    deciding tick the configured rule decides (``ambiguous_rule``; ``rule`` overrides it for a sensitivity reading)
+    and the bar IS ambiguous. -> ("stop" | "t1", ambiguous)."""
+    for _at, price in ticks or ():
+        if price <= stop:
+            return "stop", False
+        if price >= target:
+            return "t1", False
+    return _order_in_bar(bar, stop, target, rule or ambiguous_rule()), True
 
 
 # ── labeller ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -33,8 +59,12 @@ def _interval(bars: list) -> timedelta:
 
 def _order_in_bar(bar, stop: float, t1: float, rule: str) -> str:
     """'stop' or 't1' for a bar touching both levels, by rule (no finer data)."""
+    if rule not in AMBIGUOUS_RULES:
+        raise ValueError(f"unknown ambiguous_bar_rule {rule!r}")
     if rule == "target_first":
         return "t1"
+    if rule == "open_heuristic":   # the live lifecycle's reading: a bar that OPENED at or beyond the target took it first
+        return "t1" if bar.open >= t1 else "stop"
     if rule == "ohlc_path":  # TradingView broker-emulator heuristic: the extreme nearer the open trades first
         return "t1" if (bar.high - bar.open) <= (bar.open - bar.low) else "stop"
     return "stop"

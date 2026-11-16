@@ -6,7 +6,7 @@ import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 
 vi.mock('@/hooks/usePaperLedger', () => ({usePaperScorecard: () => globalThis.__card}));
-vi.mock('@/components/ui', () => ({Chip: ({children, tone}) => <b data-chip={tone}>{children}</b>}));
+vi.mock('@/components/ui', async (orig) => ({DataTable: (await orig()).DataTable, Chip: ({children, tone}) => <b data-chip={tone}>{children}</b>}));
 
 import {scorecardView, scoreRow, SCORECARD_TITLE} from '../components/paper-ledger/scorecard';
 import {usePaperScorecardCard} from '../components/paper-ledger/Scorecard';

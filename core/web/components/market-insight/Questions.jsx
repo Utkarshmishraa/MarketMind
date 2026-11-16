@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import s from './InsightScreen.module.css';
-import { DrawerLauncher, Facts, Fresh, Info, Pill, Seg, Tag, Term } from './parts';
+import { DrawerLauncher, Facts, Fresh, Info, Seg, Term } from './parts';
 import { TEACH } from './teach';
 import { ladderRows } from './OiLadder';
 import {
@@ -331,7 +331,7 @@ export function Q3View({ ctx }) {
   ];
   return (
     <View answer={<AnswerCard id="q3" ctx={ctx} facts={facts} drawers={['pvo']} query={data.chain} />}>
-      <MiCard name="iv" className={s.grow1} title={<span title={modelIvNote(chain?.iv_basis)}>{MODEL_IV_LABEL} ⓘ</span>} infoLabel="Model IV" tag={<Tag kind="MODEL" title={modelIvNote(chain?.iv_basis)} />}
+      <MiCard name="iv" className={s.grow1} title={<span title={modelIvNote(chain?.iv_basis)}>{MODEL_IV_LABEL} ⓘ</span>} infoLabel="Model IV" tag={<span className="ui-chip" data-tone="dec" data-state="MODEL" title={modelIvNote(chain?.iv_basis)}>Modelled</span>}
         info={`${modelIvNote(chain?.iv_basis)} Per strike, calls and puts, from the loaded chain.`}>
         <IvSmile chain={chain} frozen={frozen.frozen} contract={contract} />
       </MiCard>

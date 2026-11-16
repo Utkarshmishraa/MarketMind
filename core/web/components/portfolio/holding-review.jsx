@@ -8,6 +8,8 @@ import EmptyState from '@/components/ui/EmptyState';
 import {useDrawer} from '@/components/ui';
 import {alertChartHref} from '@/lib/alert-chart-link.js';
 import {istDateWeekday} from '@/lib/ist-format';
+import {valueFreshness} from '@/lib/data-freshness.js';
+import {Chip, DataTable} from '@/components/ui';
 import styles from './portfolio.module.css';
 import {plainCode} from '@/lib/plain-words';
 
@@ -77,7 +79,7 @@ export function afterExitCard(after) {
 // UI spec HO1 (16 Nov: 14 "<stock> · review · Account B (main)" cards and two empty ones made a long wall): ONE "Holding
 // review" table card (Stock · Verdict · Stop · Target · Odds), riskiest first; a row opens the drawer with that holding's
 // full review card. HO4: the head line in plain words, "Settings not tested yet · built Fri 13 Nov close".
-// WP-1: use lib/data-freshness.js (X5) for a stale chip when the build is older than the last session.
+// The chip is lib/data-freshness.js valueFreshness (X5): "From Fri 13 Nov" when the build is older than the last session.
 export const REVIEW_COLUMNS = Object.freeze(['Stock', 'Verdict', 'Stop', 'Target', 'Odds']);
 
 /** The head line: research label, when it was built, and that its settings are not tested yet. */
@@ -97,24 +99,23 @@ export function reviewRows(holdings) {
   });
 }
 
-// WP-1: replace with the shared table component (DataTable, phone mode) and the shared drawer row
+// The one table (components/ui DataTable, stacked on a phone); a stock opens its full review in the drawer
 function ReviewTable({rows, account, at}) {
   const drawer = useDrawer();
   const open = r => { const card = reviewCard(r.h, {account, at}); drawer.open({id: card.id, title: card.title, state: card.chip,
     body: card.body || <p className="ui-state">{card.reason}</p>}); };
-  return <div className={styles.tableWrap}><table className={styles.table} data-testid="review-table">
-    <thead><tr>{REVIEW_COLUMNS.map(c => <th key={c} scope="col">{c}</th>)}</tr></thead>
-    <tbody>{rows.map(r => <tr key={r.key} data-testid="review-row" data-symbol={r.symbol} data-action={r.action || 'NONE'}>
-      <th scope="row" data-label="Stock"><button type="button" className={styles.link} aria-haspopup="dialog" onClick={() => open(r)}>{r.symbol}</button></th>
-      <td data-label="Verdict"><span className="ui-chip" data-tone={r.tone}>{r.verdict}</span></td>
-      <td data-label="Stop">{r.stop}</td><td data-label="Target">{r.target}</td><td data-label="Odds">{r.odds}</td>
-    </tr>)}</tbody>
-  </table></div>;
+  const columns = [
+    {key: 'stock', header: REVIEW_COLUMNS[0], render: r => <button type="button" className={styles.link} aria-haspopup="dialog" data-testid="review-row"
+      data-symbol={r.symbol} data-action={r.action || 'NONE'} onClick={() => open(r)}>{r.symbol}</button>},
+    {key: 'verdict', header: REVIEW_COLUMNS[1], render: r => <span className="ui-chip" data-tone={r.tone}>{r.verdict}</span>},
+    {key: 'stop', header: REVIEW_COLUMNS[2]}, {key: 'target', header: REVIEW_COLUMNS[3]}, {key: 'odds', header: REVIEW_COLUMNS[4]},
+  ];
+  return <div data-testid="review-table"><DataTable columns={columns} rows={rows} rowKey={r => r.key} label="Holding review" /></div>;
 }
 
 /** Every card of the review: ONE table card (per account a section, book first, as served), then After you exit. A
  *  review not computed yet is one waiting card. */
-export function holdingReviewCards(review) {
+export function holdingReviewCards(review, {session = null, lastSession = null} = {}) {
   if (!review) return [];
   if (review.state !== 'OK') {
     return [{id: 'review-waiting', title: 'Holding review', state: 'na', reason: review.reason || 'not available'}];
@@ -123,8 +124,9 @@ export function holdingReviewCards(review) {
   const accounts = [...(review.accounts || [])].sort((a, b) => (a.role === 'book' ? 0 : 1) - (b.role === 'book' ? 0 : 1));
   const shown = accounts.filter(a => a.state === 'OK');
   const exits = shown.flatMap(a => a.holdings || []).filter(h => h.action === 'EXIT').length;
+  const fresh = valueFreshness({session, value: review.computed_at || review.session, asOf: review.computed_at, lastSession});
   const table = {id: 'review-head', title: 'Holding review', w: 2, urgency: exits ? 'watch' : 'info',
-    chip: <span className="ui-chip" data-tone="info">Research</span>,
+    chip: <><Chip tone="info">Research</Chip>{fresh.state === 'old' ? <> <Chip tone="act">{fresh.chip}</Chip></> : null}</>,
     count: shown.reduce((n, a) => n + (a.holdings || []).length, 0) || null,
     body: <div data-testid="review-head"><p className="ui-state">{reviewHeadLine(review)}</p>
       {accounts.filter(a => a.state !== 'OK').map(a => <p key={a.account} className="ui-state" data-tone="act">{a.label}: {a.reason}</p>)}

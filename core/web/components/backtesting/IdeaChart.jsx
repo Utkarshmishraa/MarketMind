@@ -2,6 +2,7 @@
 // T-3129 (owner 6 Nov 2026: "charts on the results that ran so user can verify if that crossover actually happened and how long
 // before our system detected"): one idea's saved chart of a Test a setup run, on the app's candle chart. The server words the gap
 // and the rules (backtest.setup_chart); recorded candles only, up to the idea's time. Research only; never an order.
+import Loading from '@/components/ui/Loading';
 import {useMemo} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import CandlesChart from '@/components/market-insight/CandlesChart';
@@ -40,6 +41,6 @@ export default function IdeaChart({run, idea}) {
   const chart = useQuery({queryKey: ['setup-test-chart', run, idea], retry: false, refetchOnWindowFocus: false, staleTime: Infinity,
     queryFn: () => getJson(`${deskApi()}/setup-test/chart?run=${encodeURIComponent(run)}&idea=${encodeURIComponent(idea)}`, LONG_READ)});
   if (chart.error) return <p className={own.bad} role="status" data-testid="idea-chart-error">{chart.error.message}</p>;
-  if (!chart.data) return <p className={own.say} role="status">Loading…</p>;
+  if (!chart.data) return <Loading label="Loading…" lines={1} />;
   return <IdeaChartBody body={chart.data} />;
 }

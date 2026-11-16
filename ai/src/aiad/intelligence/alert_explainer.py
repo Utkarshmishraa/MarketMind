@@ -85,8 +85,13 @@ def _fact(block: Any) -> dict[str, Any]:
 
 
 def verdict_of(score: dict[str, Any] | None) -> dict[str, Any] | None:
-    """The numeric verdict (Track A's form): WORKS at a chance of at least one half, else FAILS. None without a score."""
-    if not isinstance(score, dict) or score.get("probability") is None:
+    """The numeric verdict (Track A's form): WORKS at a chance of at least one half, else FAILS. None without a score, and
+    None while the model has no measured skill (review C F-6: ``beats_base`` False, the badge says measuring): no WORKS
+    or FAILS word then, and the explainer is not called."""
+    from aiad.intelligence.second_opinion import BEATS
+    if not isinstance(score, dict) or score.get("probability") is None or not score.get("beats_base"):
+        return None
+    if score.get("skill_state") != BEATS:
         return None
     p = float(score["probability"])
     return {"read": "WORKS" if p >= 0.5 else "FAILS", "source": f"second-opinion model {score.get('version') or ''}".strip(),

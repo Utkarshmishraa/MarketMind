@@ -132,22 +132,58 @@ def is_google_item(source_id: str, url: str = "") -> bool:
     return "google" in str(source_id or "") or "news.google.com" in str(url or "")
 
 
-def tag_story(google: bool, headline: str, summary: str, keyword_map: list[tuple[str, str]]) -> tuple[list[str], list[dict]]:
-    """The stocks a story is about, with the evidence for each tag: (symbols, symbol_evidence).
+# Owner 16 Nov 2026 (News and Home: "PNB among 4 stocks ..." showed under FEDERALBNK and KOTAKBANK): the tagger's
+# version. 1 = every company named in the headline and lede was a tag; 2 = the story's main subject only, every other
+# company a mention. A stored row keeps the version it was tagged with; a read re-tags it (store.verified_tags).
+TAG_VERSION = 2
+# A list or roundup headline ("X among 4 stocks to buy", "Stocks to watch", "Top gainers", "5 bank stocks"): it is about
+# several stocks, so a company it names is its subject only when the headline starts with that one company.
+_LIST_HEADLINE = re.compile(r"(?<![a-z0-9])(among|stocks? to (watch|buy|sell|track|bet on)|top (gainers?|losers?|picks?)|"
+                            r"buzzing stocks|stocks in (news|focus)|stocks? (picks?|ideas)|shares? to (watch|buy)|"
+                            r"\d+ (\w+ )?(stocks|shares|picks)|trade setup|market wrap|stocks? recommendations?)(?![a-z0-9])")
+SUBJECT_AT_MAX = 2   # a headline's subject begins it (characters allowed before the name: a quote or a dash)
+
+
+def story_tags(google: bool, headline: str, summary: str, keyword_map: list[tuple[str, str]]) -> dict:
+    """The stocks a story is about: {symbols, symbol_evidence, mentions, list_article}.
 
     T-1882 (live 29 Oct: "3 Defense Stocks to Watch..." tagged INFY/SUNPHARMA/TITAN/TATAMOTORS): a Google News item's
     description is not the article but Google's list of OTHER outlets' headlines on nearby stories (page chrome), so a
-    Google item is tagged from its own headline only. A direct publisher feed's description is the article's own lede
-    and counts too. A name in the headline is high confidence, one only in the lede medium; anything else is untagged
-    (untagged is better than wrong)."""
-    evidence: dict[str, dict] = {}
-    for _, ticker, name in _matches(headline, keyword_map):
-        evidence.setdefault(ticker, {"symbol": ticker, "name": name, "where": "headline", "confidence": "high"})
-    if not google:
-        for _, ticker, name in _matches(summary, keyword_map):
-            evidence.setdefault(ticker, {"symbol": ticker, "name": name, "where": "summary", "confidence": "medium"})
-    rows = list(evidence.values())[:8]
-    return [r["symbol"] for r in rows], rows
+    Google item is tagged from its own headline only. A direct publisher feed's description is the article's own lede.
+    Owner 16 Nov 2026 (TAG_VERSION 2): a story is attached as the MAIN story only to the stock it is mainly about:
+      * the one company its headline names (a list headline: only when it starts with that name, "PNB among 4 stocks");
+      * with no company in the headline, the one company its lede names;
+      * two or more in the headline, or in a lede without a headline name: about several, the main stock of none.
+    Every other company named is a ``mentions`` entry ("also mentioned in"), never a tag. High confidence: named in the
+    headline; medium: only in the lede. Untagged is better than wrong."""
+    from aiad.news import universe
+
+    assets = {symbol for _, symbol in universe._asset_names()}   # an index or asset is a market tag, never a subject
+
+    def first_each(found: list[tuple[int, str, str]]) -> list[tuple[int, str, str]]:
+        return sorted({t: (pos, t, name) for pos, t, name in reversed(found)}.values())
+
+    head = first_each(_matches(headline, keyword_map))
+    lede = [] if google else first_each([m for m in _matches(summary, keyword_map) if m[1] not in {h[1] for h in head}])
+    markets = ([{"symbol": t, "name": n, "where": "headline", "confidence": "high"} for _, t, n in head if t in assets]
+               + [{"symbol": t, "name": n, "where": "summary", "confidence": "medium"} for _, t, n in lede if t in assets])
+    head, lede = [h for h in head if h[1] not in assets], [m for m in lede if m[1] not in assets]
+    is_list = bool(_LIST_HEADLINE.search(_normalize(headline)))
+    main: dict | None = None
+    if len(head) == 1 and (not is_list or head[0][0] <= SUBJECT_AT_MAX):
+        main = {"symbol": head[0][1], "name": head[0][2], "where": "headline", "confidence": "high"}
+    elif not head and len(lede) == 1 and not is_list:
+        main = {"symbol": lede[0][1], "name": lede[0][2], "where": "summary", "confidence": "medium"}
+    named = [t for _, t, _ in head + lede]
+    rows = sorted(([main] if main else []) + markets, key=lambda r: r["where"] != "headline")[:8]
+    return {"symbols": [r["symbol"] for r in rows], "symbol_evidence": rows,
+            "mentions": [t for t in named if not main or t != main["symbol"]][:8], "list_article": is_list or len(named) > 1}
+
+
+def tag_story(google: bool, headline: str, summary: str, keyword_map: list[tuple[str, str]]) -> tuple[list[str], list[dict]]:
+    """(symbols, symbol_evidence) of ``story_tags``: the story's main stock with its evidence."""
+    tags = story_tags(google, headline, summary, keyword_map)
+    return tags["symbols"], tags["symbol_evidence"]
 
 
 def _infer_factors(body: str) -> list[str]:
@@ -253,7 +289,8 @@ def parse_feed(source: dict, content: bytes, keyword_map: list[tuple[str, str]],
         if google:
             headline, publisher = _split_google_headline(title)
         body = f"{headline} {description}"
-        tickers, symbol_evidence = tag_story(google, headline or title, description, keyword_map)
+        tags = story_tags(google, headline or title, description, keyword_map)
+        tickers, symbol_evidence = tags["symbols"], tags["symbol_evidence"]
         region = _infer_region(source["region"], body)
         raw.append({
             "title": headline or title,
@@ -268,6 +305,7 @@ def parse_feed(source: dict, content: bytes, keyword_map: list[tuple[str, str]],
             "region": region,
             "tickers": tickers,
             "symbolEvidence": symbol_evidence,
+            "mentions": tags["mentions"],
             "macroFactors": _infer_factors(body),
             "marketCapBucket": _infer_market_cap_bucket(region, tickers, body),
         })
@@ -317,6 +355,8 @@ def build_story(cluster: list[dict]) -> dict:
         # stocks its OWN headline and lede name, never the union of every joined report's stocks.
         "symbols": list(rep.get("tickers") or []),
         "symbol_evidence": list(rep.get("symbolEvidence") or []),
+        "mentions": list(rep.get("mentions") or []),
+        "tag_version": TAG_VERSION,
         "summary": rep.get("description", ""),
         "provenance": {"feed_ids": list(dict.fromkeys(s["sourceId"] for s in cluster)), "sources": counted,
                        "display_sources": shown, "source_count": len(counted), "cluster_size": len(cluster)},

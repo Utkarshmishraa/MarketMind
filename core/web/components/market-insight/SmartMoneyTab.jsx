@@ -1,9 +1,9 @@
 import s from './MarketInsight.module.css';
-import { DataStateBar, Dial, Panel, Pill, Stat } from './ui';
+import { DataStateBar, Dial, Panel, Stat } from './ui';
 import { chainWalls } from '@/lib/option-context';
 import { DASH, enumLabel, isNum, price, strike as fmtStrike } from './lib/format';
 import { exactMoney } from '@/lib/ui-core/money.js';
-import { AGREEMENT_LABEL, AGREEMENT_NOTE } from './lib/labels';
+import { AGREEMENT_LABEL, AGREEMENT_NOTE, chipTone } from './lib/labels';
 
 // Original smart_money.js (SMART MONEY & WALLS), per symbol: header with spot, the "institutional conviction" dial
 // with bias and label, net capital flow (PE writing flow, CE writing flow, bias) and defense walls & straddle (range,
@@ -29,11 +29,11 @@ export function SmartMoneyBlock({ symbol, sm, oiData, error, loading, session, n
       <DataStateBar data={sm} error={error} loading={loading} session={session} now={now} />
       <Panel title={`Flow ${AGREEMENT_LABEL.toLowerCase()}`}>
         <Dial value={agreement} label={`${AGREEMENT_LABEL} / 100`} tone={tone} />
-        <div style={{ textAlign: 'center' }}><Pill tone={tone || 'watch'}>{enumLabel(d.bias)}</Pill></div>
+        <div style={{ textAlign: 'center' }}><span className="ui-chip" data-tone={chipTone(tone || 'watch')}>{enumLabel(d.bias)}</span></div>
         <p className={`${s.small} ${s.muted}`} style={{ textAlign: 'center' }}>{d.label || DASH}</p>
         <p className={s.caveat}>{d.agreement_note || AGREEMENT_NOTE}</p>
       </Panel>
-      <Panel title="Net classed premium flow" actions={<Pill tone={tone}>{crore(d.net_flow_cr)} net</Pill>}>
+      <Panel title="Net classed premium flow" actions={<span className="ui-chip" data-tone={chipTone(tone)}>{crore(d.net_flow_cr)} net</span>}>
         <div className={s.stats}>
           <Stat label="PE short-buildup premium (consistent with put writing)" tone="bull" value={crore(d.pe_flow_cr)} />
           <Stat label="CE short-buildup premium (consistent with call writing)" tone="bear" value={crore(d.ce_flow_cr)} />
@@ -42,7 +42,7 @@ export function SmartMoneyBlock({ symbol, sm, oiData, error, loading, session, n
         {d.by_class_cr ? <div className={`${s.tiny} ${s.muted}`}>By class: {Object.entries(d.by_class_cr).map(([k, v]) => `${enumLabel(k)} ${crore(v)}`).join(' · ')}</div> : null}
         {d.flow_definition ? <p className={s.caveat}>{d.flow_definition}</p> : null}
       </Panel>
-      <Panel title="Largest OI & straddle" actions={<Pill tone="watch">Range: {isNum(walls.rangePts) ? `${walls.rangePts} pts` : DASH}</Pill>}>
+      <Panel title="Largest OI & straddle" actions={<span className="ui-chip" data-tone="act">Range: {isNum(walls.rangePts) ? `${walls.rangePts} pts` : DASH}</span>}>
         <div className={s.stats}>
           <Stat label="Largest put OI" value={walls.put ? `${fmtStrike(walls.put.strike)} PE` : DASH} sub={enumLabel(walls.put?.strength)} />
           <Stat label="Largest call OI" value={walls.call ? `${fmtStrike(walls.call.strike)} CE` : DASH} sub={enumLabel(walls.call?.strength)} />

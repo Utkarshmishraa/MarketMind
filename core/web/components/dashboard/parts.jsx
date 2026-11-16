@@ -5,6 +5,7 @@
 // VIX, session, Kite or open risk here: the header strip shows them once.
 import {IndexDayLine} from './IndexSpark';
 import EmptyState from '../ui/EmptyState';
+import FactTiles from '../ui/FactTiles';
 import styles from './Dashboard.module.css';
 import LiveValue from './LiveValue';
 import {NOT_AVAILABLE, dir, eventText, indexName, isNum, price} from './model';
@@ -62,15 +63,20 @@ export function IndexToday({row, phase, spark, can, selected, onSelect, prev = n
       {row.move_label ? <small className={styles.dim}>{row.move_label}</small> : null}
       <IndexDayLine symbol={row.symbol} closes={spark} previous={row.previous_close} className={styles.spark} />
       <RangeBar low={row.low} high={row.high} last={row.last} open={row.open} prevHigh={prev?.high} prevLow={prev?.low} reading={reading} />
-      <p className={`${styles.line} ${styles.num} ${styles.twoLines}`} data-testid="index-levels">
-        Low {rangeAvailable ? price(row.low) : '—'} · High {rangeAvailable ? price(row.high) : '—'} · previous close {price(row.previous_close)}
-        {isNum(prev?.high) ? <span className={styles.dim} data-testid="index-yesterday"> · {prev.text}</span> : null}</p>
+      {/* UI WP-2 (spec H10, review 16 Nov: monospace sentences over three lines): four small fact tiles of the one tile
+          grid (Low, High, Previous close, From open), numbers in tabular figures */}
+      <div data-testid="index-levels"><FactTiles label="Today's levels" tiles={[
+        {key: 'low', label: 'Low', value: rangeAvailable ? price(row.low) : null},
+        {key: 'high', label: 'High', value: rangeAvailable ? price(row.high) : null},
+        {key: 'prev', label: 'Previous close', value: isNum(row.previous_close) ? price(row.previous_close) : null},
+        {key: 'open', label: 'From the open', value: fo ? signedNumber(fo.pts) : null, unit: fo ? moveText(fo.pct) : undefined, tone: fo ? dir(fo.pts) : undefined},
+      ]} />
+      {isNum(prev?.high) ? <p className={styles.dim} data-testid="index-yesterday">{prev.text}</p> : null}</div>
       <p className={`${styles.line} ${styles.num} ${styles.openLine}`}>
         {/* T-2115: the levels and the move keep two lines of room and the button its own line, the same in the reading
             skeleton, so the card is its final height before the numbers land (CLS 0 at every card width) */}
-        {reading ? <span className={`${styles.dim} ${styles.openText}`} role="status" aria-label="Loading indices">Reading the index feed…</span>
-          : fo ? <span className={styles.openText} data-dir={dir(fo.pts)} title="Now against today's open">from the open {signedNumber(fo.pts)} ({moveText(fo.pct)})</span>
-            : <span className={`${styles.dim} ${styles.openText}`}>from the open: after trading opens</span>}
+        {/* the move from the open is a tile above (UI WP-2 H10); before the open the tile reads "—" */}
+        {reading ? <span className={`${styles.dim} ${styles.openText}`} role="status" aria-label="Loading indices">Reading the index feed…</span> : null}
         {can ? <button type="button" className="ui-btn" aria-pressed={selected} aria-label={`${name}: ${selected ? 'in the heatmap' : 'show its companies'}`} onClick={() => onSelect(row.provider)} title={`Load the ${name} companies in the heatmap`}>
           {selected ? 'in the heatmap' : 'show its companies'}</button> : null}
         {/* the reading skeleton keeps the button's room (unseen, not a control), so the line wraps as it will */}

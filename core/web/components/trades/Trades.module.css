@@ -29,11 +29,6 @@
 .pick[data-active] { box-shadow: none; background: transparent; }
 .line { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; min-width: 0; }
 .line > .num { white-space: nowrap; }   /* T-3401: a row's money stays whole; the name beside it wraps */
-/* UI spec TO10: Portfolio risk's scheduled events as one table. WP-1: replace with the shared table (DataTable) and delete these rules */
-.riskTable { width: 100%; border-collapse: collapse; font-size: var(--f12); margin: 6px 0; }
-.riskTable caption { text-align: left; padding-bottom: 2px; }
-.riskTable th, .riskTable td { text-align: left; padding: 2px 6px; border-top: 1px solid var(--line); }
-.riskTable th.num, .riskTable td.num { text-align: right; }
 .name { font-weight: 700; font-size: var(--f14); overflow-wrap: break-word; min-width: 0; }
 .facts { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: var(--f12); color: var(--muted); }
 .facts small, .line small { color: var(--faint); font-size: var(--f12); }
@@ -57,6 +52,16 @@
 .table { width: 100%; border-collapse: collapse; font-size: var(--f14); }
 .table th, .table td { text-align: left; padding: 2px 6px; border-top: 1px solid var(--line); vertical-align: top; }
 .table small { display: block; color: var(--faint); font-size: var(--f12); }
+/* UI spec TH9: a table that stacks label / value in a narrow card (the card's own width) instead of scrolling sideways.
+   WP-1: replace with the shared DataTable phone mode (X4) and delete these rules */
+.stackWrap { container-type: inline-size; min-width: 0; }
+@container (max-width: 420px) {
+  .stackRows thead { display: none; }
+  .stackRows, .stackRows tbody, .stackRows tr { display: block; width: 100%; }
+  .stackRows tr { border-top: 1px solid var(--line); padding: 2px 0; }
+  .stackRows td, .stackRows td.num { display: inline-flex; gap: 4px; border: 0; text-align: left; }
+  .stackRows td::before { content: attr(data-label); color: var(--faint); font-size: var(--f12); }
+}
 /* a wide table scrolls inside its own box on a phone, never the page (T-1481) */
 .scroll { max-width: 100%; overflow-x: auto; }
 .kiteRow { display: grid; gap: 2px; padding: 4px 0; border-top: 1px solid var(--line); justify-items: start; }

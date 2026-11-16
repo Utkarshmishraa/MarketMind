@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import s from './MarketInsight.module.css';
 import MultiLine from './MultiLine';
 import { INSIGHT_QUERIES, useInsight } from '@/hooks/useMarketInsight';
-import { DataStateBar, Panel, Pill, BtnGroup } from './ui';
+import { DataStateBar, Panel, BtnGroup } from './ui';
 import EmptyState from '@/components/ui/EmptyState';
 import { DASH, isNum, price } from './lib/format';
 import { fixed } from '@/lib/ui-core/money.js';
@@ -64,10 +64,10 @@ export function SmartOiView(p) {
   const c = candles[idx], oi = oiT[idx] || {}, pc = pcrT[idx] || {};
   const times = candles.map(x => x.time);
   const toggle = k => setShow(v => ({ ...v, [k]: !v[k] }));
-  const T = (k, text, value) => <button type="button" className={s.btn} aria-pressed={show[k]} onClick={() => toggle(k)}>{text} <Pill>{value}</Pill></button>;
+  const T = (k, text, value) => <button type="button" className={s.btn} aria-pressed={show[k]} onClick={() => toggle(k)}>{text} <span className="ui-chip">{value}</span></button>;
   return (
     <div className={s.column}>
-      <Panel title="Smart OI trends" actions={<span className={s.headerGroup}><Pill>{symbol} SPOT {price(d.current_spot, 1)}</Pill>
+      <Panel title="Smart OI trends" actions={<span className={s.headerGroup}><span className="ui-chip">{symbol} SPOT {price(d.current_spot, 1)}</span>
         <button type="button" className={s.btn} onClick={reload}>⚡ Refresh</button></span>}>
         <div className={s.headerGroup}>
           <select className={s.select} aria-label="Smart OI index" value={symbol} onChange={e => setSymbol(e.target.value)}>{SYMBOLS.map(x => <option key={x}>{x}</option>)}</select>
@@ -78,7 +78,7 @@ export function SmartOiView(p) {
             {(dates.length ? dates : ['']).map(x => <option key={x} value={x}>{x || 'No dates found'}</option>)}</select>}
           <span className={s.tiny}>Range:</span>
           <BtnGroup label="Smart OI strike range" value={range} onChange={setRange} options={[['ALL', 'All'], ['10', '±10'], ['5', '±5']]} />
-          <Pill>{d.strike_bounds?.label || 'strike bounds n/a'}</Pill>
+          <span className="ui-chip">{d.strike_bounds?.label || 'strike bounds n/a'}</span>
         </div>
         <DataStateBar data={data} error={error} loading={loading} session={session} now={now} />
         <p className={s.caveat}>Smart OI per candle = change in (sum PE OI - sum CE OI) over the candle, in units. Index candles come from recorded minute snapshots of the index level. Volume = {d.volume_basis || 'option contracts traded in the candle'}. OI change {d.change_basis || 'since the first snapshot of the session'}.</p>

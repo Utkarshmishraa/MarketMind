@@ -3,7 +3,7 @@
 // (T-2340: kept per viewer by the toolbar, toolbar-model.js); turning a group off removes its series data / price lines without refetching anything.
 import { chartColor } from '@/lib/chart-palette';
 import { alertBarTime, linkTimeframe } from '@/lib/alert-chart-link';
-import { istClock, istDateWeekday } from '@/lib/ist-format';
+import { dayWords, istClock, istDateWeekday } from '@/lib/ist-format';
 import { provenanceLabel } from '@/lib/ui-core/provenance.js';   // T-2642 Part 8: the one vocabulary
 import { INDEX_ROOTS } from '@/lib/indices';
 
@@ -67,7 +67,7 @@ function unitKey(date, unit) {   // date: 'YYYY-MM-DD' (IST)
     const t = Date.UTC(y, m - 1, d), monday = new Date(t - ((new Date(t).getUTCDay() + 6) % 7) * 86400000);
     return { key: monday.toISOString().slice(0, 10), text: `WEEK ${monday.getUTCDate()} ${MONTHS[monday.getUTCMonth()]}` };
   }
-  return { key: date, text: istDateWeekday(`${date}T12:00:00+05:30`) || date };   // UI WP-2 (spec CH4): "Wed 11 Nov", never ISO
+  return { key: date, text: dayWords(date) || date };   // UI WP-2 (spec CH4): "Wed 11 Nov", never ISO (the one day format)
 }
 /** One marker at the first candle of each new day / week / month / year in the candles. Pure. */
 export function sessionDividers(closed, dateOf, show = SHOW_DEFAULT, timeframe = '5minute') {

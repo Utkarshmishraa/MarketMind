@@ -2,11 +2,12 @@
 // status word; a figure's source or rule sits behind its "?" in one line (owner 10 Nov 2026: a "?" only for a figure). A part that could not be read says so with its reason.
 import {useState} from 'react';
 import {fixed, signedNumber} from '@/lib/ui-core/money.js';
-import {Loading} from '@/components/ui';
+import {DataTable, Loading} from '@/components/ui';
 import EmptyState from '@/components/ui/EmptyState';
 import {ideaContractWords} from '@/lib/chart-history';
 import {positionPriceStatus} from '@/lib/live-prices';
 import {levelName} from './display';
+import {CLOSED_CHIP} from '@/lib/data-freshness.js';
 import {INTERVAL_SECONDS, contractLabel, fmtQty, istHM, lastCandlesRows, readoutText, timeframeLabel} from './model';
 import styles from './LiveChart.module.css';
 
@@ -58,9 +59,8 @@ export function LevelsCard({onFocusLevel, lines, mineNotes, hasTrade, show, why,
 export function HighLowCard({facts, timeframe, loading = false, closed = false}) {
   return (
     <section className={styles.card} aria-labelledby="live-chart-sess" data-testid="live-chart-session-facts">
-      {/* UI WP-2 (spec CH2): off-market the last session's values, labelled. WP-1: use lib/data-freshness.js's closed
-          words ("Closed · as of close") here once that helper lands */}
-      <h2 id="live-chart-sess" className={styles.cardHead}>High-low{closed && facts ? <span className="ui-chip" data-tone="info" data-testid="live-chart-closed-chip">Closed · as of the close</span> : null}</h2>
+      {/* UI WP-2 (spec CH2): off-market the last session's values, labelled with the one closed words */}
+      <h2 id="live-chart-sess" className={styles.cardHead}>High-low{closed && facts ? <span className="ui-chip" data-tone="info" data-testid="live-chart-closed-chip">{CLOSED_CHIP}</span> : null}</h2>
       {!facts && loading ? <Loading label="Loading the high-low" lines={2} /> : !facts ? <EmptyState title="No closed candle yet" today /> : (
         <dl className={`${styles.kv} fit-grid`}>
           <div><dt>High / low</dt><dd className={styles.num}>{fixed(facts.high)} / {fixed(facts.low)}</dd></div>
@@ -122,16 +122,19 @@ function NoPositionCard({rows, onSelect}) {
 
 export function CandleTable({closed, timeframe, indexSeries}) {
   const rows = lastCandlesRows(closed, 20);
+  // UI WP-2 (one design): the one table (components/ui DataTable: sorting, stacked rows on a phone)
+  const columns = [
+    {key: 'time', header: 'Time', render: c => readoutText(c, timeframe, {index: indexSeries}).split(' · ')[0], sortValue: c => c.time},
+    {key: 'open', header: 'Open', align: 'end', render: c => fixed(c.open), sortValue: c => c.open},
+    {key: 'high', header: 'High', align: 'end', render: c => fixed(c.high), sortValue: c => c.high},
+    {key: 'low', header: 'Low', align: 'end', render: c => fixed(c.low), sortValue: c => c.low},
+    {key: 'close', header: 'Close', align: 'end', render: c => fixed(c.close), sortValue: c => c.close},
+    {key: 'volume', header: 'Volume', align: 'end', render: c => (indexSeries ? '—' : fmtQty(c.volume)), sortValue: c => (indexSeries ? null : c.volume)},
+  ];
   return (
     <div className={styles.tables} data-testid="live-chart-table">
-      <table className={styles.table}>
-        <caption>Last {rows.length} closed candles ({timeframeLabel(timeframe)})</caption>
-        <thead><tr><th scope="col">Time</th><th scope="col">Open</th><th scope="col">High</th><th scope="col">Low</th><th scope="col">Close</th><th scope="col">Volume</th></tr></thead>
-        <tbody>{rows.map(c => (
-          <tr key={c.time}><td>{readoutText(c, timeframe, {index: indexSeries}).split(' · ')[0]}</td><td className={styles.num}>{fixed(c.open)}</td><td className={styles.num}>{fixed(c.high)}</td>
-            <td className={styles.num}>{fixed(c.low)}</td><td className={styles.num}>{fixed(c.close)}</td><td className={styles.num}>{indexSeries ? '—' : fmtQty(c.volume)}</td></tr>
-        ))}</tbody>
-      </table>
+      <p className={styles.dim}>Last {rows.length} closed candles ({timeframeLabel(timeframe)})</p>
+      <DataTable columns={columns} rows={rows} rowKey={c => String(c.time)} label={`Last ${rows.length} closed candles`} />
     </div>
   );
 }

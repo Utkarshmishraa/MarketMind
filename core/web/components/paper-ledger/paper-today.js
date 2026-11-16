@@ -117,7 +117,8 @@ function summaryFacts(closed, open, minN) {
   if (!closed?.count) out.push(['Day result', 'Nothing closed yet', 'none']);
   else if (!closed.priced) out.push(['Day result', 'Costs unavailable', 'none']);
   else out.push(['Day result, after costs', sumText(closed), toneOf(closed.net_rupees)]);
-  if (open?.count) out.push(open.priced ? ['Open now, not booked', sumText(open), toneOf(open.net_rupees)] : ['Open now', 'Not available', 'none']);
+  // UI spec RP8 (16 Nov: "Open now, not booked —" on both rows): the open result only when it is priced
+  if (open?.count && open.priced && isNum(open.net_rupees)) out.push(['Open now, not booked', sumText(open), toneOf(open.net_rupees)]);
   const average = averageText(closed, minN);
   if (average) out.push(['Average per closed trade', average, 'none']);
   const prices = [open?.stale_prices ? `${open.stale_prices} old` : '', open?.no_price ? `${open.no_price} missing` : ''].filter(Boolean).join(', ');

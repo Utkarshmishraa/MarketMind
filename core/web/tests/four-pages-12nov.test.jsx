@@ -151,7 +151,7 @@ describe('Backtest: winning now', () => {
   it('shows the options lane under the stress model, the newest result once', () => {
     const rows = stressRows(STRATEGIES);
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({label: 'Options lane · all scenarios together', value: 'Loses under stress', level: 'act', wins: false});
+    expect(rows[0]).toMatchObject({label: 'Options lane · Router plan', value: 'Loses under stress', level: 'act', wins: false});
     expect(rows[0].sentence).toMatch(/746 trades/);
   });
   it('splits the edges by their last 60 sessions and lists the experimental scenarios', () => {

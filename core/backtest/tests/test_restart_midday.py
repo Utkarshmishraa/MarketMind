@@ -46,6 +46,7 @@ def day_runs(tmp_path_factory):
     write_json(day.data / "universe" / "options_minute" / "NIFTY26OCT22600CE.json",
                {"symbol": "NIFTY26OCT22600CE", "kind": "OPTION", "instrument_token": 9000, "interval": "minute",
                 "source": "KITE_HISTORICAL", "capture": "FETCHED_AFTER_SESSION", "candles": premium()})
+    test_lane_day.write_previous_oi(day.data)   # review C F-1: the bar-priced quote's open interest estimate
     morning, afternoon = root / "morning", root / "afternoon"
     first = finish(start(day, morning, "09:15", "09:50"), morning)
     second = finish(start(day, afternoon, "09:50", "10:15", "--resume-from", str(morning)), afternoon)

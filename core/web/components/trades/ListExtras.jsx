@@ -14,6 +14,13 @@ export function RedChips({counts, filter, onFilter}) {
   </span>;
 }
 
+/** True when DayNotes draws anything (an advisory line, the entries line or the after-exit card). */
+export function hasDayNotes(notes, now) {
+  if (!notes || notes.state !== 'ok') return false;
+  if (Array.isArray(notes.accounts)) return notes.accounts.some(b => hasDayNotes({state: 'ok', ...b}, now));
+  return Boolean((notes.advisories || []).length || notes.entries || afterExitWords(notes.after_exit, now));
+}
+
 export function DayNotes({notes, now}) {
   if (!notes || notes.state !== 'ok') return null;
   // T-3432: under Both each Kite account's own lines, named (its own best, its own legs), one after the other

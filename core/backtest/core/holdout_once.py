@@ -98,6 +98,35 @@ def record_read(window: str, holdout_from: str, reader: str, read_on: str, appro
     return row
 
 
+CANDIDATE = "CANDIDATE"   # review C (17 Nov 2026): the live settings frozen for a holdout window, from a dated session
+
+
+def record_candidate(window: str, config: str, from_session: str, what: str, ledger: Path | None = None) -> dict | None:
+    """Append one CANDIDATE event: the live settings ``config`` (a hash of them) were in force for ``window`` from
+    ``from_session`` on, so only the window's sessions from that day count as out-of-sample for them. A config already
+    recorded for the window is not recorded again (None). Raises LedgerNotWritable."""
+    if not (window and config and from_session and what):
+        raise ValueError("a holdout candidate needs its window, settings hash, first session and what it is")
+    ledger = ledger or LEDGER
+    if any(r.get("config") == config for r in window_candidates(window, [ledger])):
+        return None
+    row = {"event": CANDIDATE, "window": window, "config": config, "from": from_session, "what": what,
+           "recorded_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    try:
+        with ledger.open("a", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps(row, sort_keys=True) + "\n")
+    except OSError as exc:
+        raise LedgerNotWritable(f"the holdout ledger {ledger} cannot be written here ({type(exc).__name__})") from exc
+    return row
+
+
+def window_candidates(window: str, ledgers: list[Path | None] | None = None) -> list[dict]:
+    """The CANDIDATE events of ``window`` in ``ledgers`` (default: the committed one), oldest first session first."""
+    rows = [r for path in (ledgers or [None]) for r in ledger_rows(path)
+            if r.get("event") == CANDIDATE and r.get("window") == window]
+    return sorted(rows, key=lambda r: (str(r.get("from")), str(r.get("recorded_at"))))
+
+
 def window_reads(window: str, holdout_from: str | None = None, ledger: Path | None = None) -> list[dict]:
     """The READ events of ``window`` (of its first session ``holdout_from`` when given), oldest first."""
     return [r for r in ledger_rows(ledger) if r.get("event") == READ and r.get("window") == window
@@ -134,6 +163,8 @@ def summary(rows: list[dict] | None = None, ledger: Path | None = None) -> list[
     ``rows`` (default: the ledger's)."""
     groups: dict[tuple, list[dict]] = {}
     for row in ledger_rows(ledger) if rows is None else rows:
+        if row.get("event") == CANDIDATE:   # settings frozen for a window: not a read
+            continue
         key = (row["window"], row.get("holdout_from")) if row.get("event") == READ else ("PREREGISTERED_STUDIES", None)
         groups.setdefault(key, []).append(row)
     return [{"window": w, "holdout_from": f, "reads": len(g), "words": spent_words(g)} for (w, f), g in groups.items()]

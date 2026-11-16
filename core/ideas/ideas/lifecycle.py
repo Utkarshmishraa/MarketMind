@@ -37,8 +37,6 @@ MULTI_DAY_HORIZONS = ("FLASH", "SHORT_TERM")
 # owner 12 Nov 2026 (the options lane exit plan "close" in config/ideas.yaml, read by the lane, not here): exit_state, this idea is held to its entry
 # session's F&O close (shared.session) instead of the plan exit; the stop and targets still apply
 HOLD_TO_CLOSE = "hold_to_close"
-# Used only when a caller's params lack the key: the conservative rule the user chose (T-053, 5 Oct 2026).
-STOP_FIRST = "stop_first"
 # user 8 Oct 2026 (market expert panel Q3, DECISION-LEDGER ~22:00): a hit flash stop closes the flash idea with its loss;
 # a positional follow-up is a SEPARATE new idea of this family (own id, entry, stop, target, gates and approval). The
 # family is deliberately not in config/strategies.yaml: the follow-on rule is untested (panel Quant), so the backtest
@@ -150,11 +148,10 @@ def _bar_end(bar: Bar, minutes: int) -> datetime:
 
 
 def ambiguous_rule(params: dict) -> str:
-    """How a bar touching both the stop and the next target is counted (config `ambiguous_bar_rule`)."""
-    rule = params.get("ambiguous_bar_rule", STOP_FIRST)
-    if rule not in {STOP_FIRST, "open_heuristic"}:
-        raise ValueError(f"Unknown ambiguous_bar_rule: {rule}")
-    return rule
+    """How a bar touching both the stop and the next target is counted (config `ambiguous_bar_rule`): the one reading,
+    shared with every backtest outcome path (shared.contracts.ambiguous_bar, workstream A6)."""
+    from shared.contracts.ambiguous_bar import configured
+    return configured(params)
 
 
 def stop_fill(stop: float, bar: Bar, buy: bool) -> float:

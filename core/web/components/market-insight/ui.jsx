@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react';
 import s from './MarketInsight.module.css';
-import { buildupLabel, dataState, PROVIDER_NOTE } from './lib/labels';
+import { buildupLabel, chipTone, dataState, PROVIDER_NOTE } from './lib/labels';
 
 /**
  * T-392: the stale limit every DataStateBar below uses. The single Insight screen provides the ONE shared limit read
@@ -24,10 +24,6 @@ export function BtnGroup({ options, value, onChange, label }) {
   );
 }
 
-export function Pill({ tone = 'neutral', children, title }) {
-  return <span className={s.pill} data-tone={tone} title={title}>{children}</span>;
-}
-
 export function Stat({ label, value, sub, tone, title }) {
   return (
     <div className={s.stat} title={title}>
@@ -42,7 +38,7 @@ export function Stat({ label, value, sub, tone, title }) {
  * leg (T-898: `side` CE / PE; PE short build-up reads bullish like the service, labels.js BUILDUP_READING). */
 export function BuildupPill({ value, side, full = true }) {
   const b = buildupLabel(value, side);
-  return <Pill tone={b.tone} title={value ? `${b.name} (backend class)` : 'No class: zero change or below the materiality threshold'}>{full ? b.name : b.short}</Pill>;
+  return <span className="ui-chip" data-tone={chipTone(b.tone)} title={value ? `${b.name} (backend class)` : 'No class: zero change or below the materiality threshold'}>{full ? b.name : b.short}</span>;
 }
 
 
@@ -52,7 +48,7 @@ export function DataStateBar({ data, error, loading, session, now, extra }) {
   const st = dataState({ data, error, loading, session, now, staleAfter });
   return (
     <div className={s.state} data-kind={st.kind} role="status" title={st.title}>
-      <Pill tone={st.tone}>{st.label}</Pill>{st.title ? <span>0 s</span> : null}
+      <span className="ui-chip" data-tone={chipTone(st.tone)}>{st.label}</span>{st.title ? <span>0 s</span> : null}
       {st.detail ? <span className={s.muted}>{st.detail}</span> : null}
       {data?.snapshot_last && st.kind !== 'UNAVAILABLE' ? <span className={s.muted}>· last snapshot {istTime(data.snapshot_last)} IST</span> : null}
       {data ? <SourceBadge data={data} /> : null}
@@ -93,9 +89,9 @@ export function SourceBadge({ data }) {
   const provider = String(data.provider || 'KITE').toUpperCase();
   const other = provider !== 'KITE';
   return (
-    <Pill tone={other ? 'remote' : data.source === 'KITE_LIVE' ? 'live' : 'neutral'} title={other ? `${provider}: not Kite` : PROVIDER_NOTE}>
+    <span className="ui-chip" data-tone={chipTone(other ? 'remote' : data.source === 'KITE_LIVE' ? 'live' : 'neutral')} title={other ? `${provider}: not Kite` : PROVIDER_NOTE}>
       {other ? `NOT KITE · ${provider}` : `KITE · ${data.source ? plainCode(data.source) : 'source not reported'}`}
-    </Pill>
+    </span>
   );
 }
 

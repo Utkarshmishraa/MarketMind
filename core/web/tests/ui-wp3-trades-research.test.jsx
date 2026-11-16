@@ -65,7 +65,8 @@ describe('HO2 / HO3 / HO4 / HO7: Trades › Holdings', () => {
     const v = buildHoldingsView({rows: ROWS, closed: true});
     const html = renderToStaticMarkup(<HoldingsTable rows={v.watch} showRupees testid="holdings-watch" />);
     expect([...html.matchAll(/data-symbol="(\w+)"/g)].map(m => m[1])).toEqual(['BBB', 'AAA']);
-    for (const c of HOLDING_COLUMNS) expect(html).toContain(`>${c}</th>`);
+    for (const c of HOLDING_COLUMNS.slice(0, 5)) expect(html).toContain(`>${c}</th>`);
+    expect(html).toMatch(/Ask AI <span[^>]*data-ai-label="on"/);   // HO10: the one AI label heads the Ask column
     expect(text(html)).toMatch(/BBB .*−30\.0%/);
   });
   it('the review head says when it was built and that its settings are not tested yet, in words', () => {
@@ -73,7 +74,7 @@ describe('HO2 / HO3 / HO4 / HO7: Trades › Holdings', () => {
   });
   it('the Kite holdings face is Stock · Qty · Value · P&L; the full table keeps every column', () => {
     const face = renderToStaticMarkup(<KiteHoldingsTable rows={ROWS} showRupees face />);
-    expect([...face.matchAll(/<th scope="col">([^<]+)<\/th>/g)].map(m => m[1])).toEqual(['INSTRUMENT', 'QTY', 'VALUE', 'P&amp;L']);
+    expect([...new Set([...face.matchAll(/data-label="([^"]+)"/g)].map(m => m[1]))]).toEqual(['INSTRUMENT', 'QTY', 'VALUE', 'P&amp;L']);
     const full = renderToStaticMarkup(<KiteHoldingsTable rows={ROWS} showRupees />);
     expect(full).toContain('data-label="AVG COST"');
     expect(full).toContain('data-label="DAY CHG%"');
@@ -84,7 +85,7 @@ describe('TO1: the broker GTT state in words', () => {
   it('NO_MATCHING_ACTIVE_EXIT, UNAVAILABLE and a set GTT read as words; no served code on the chip', () => {
     expect(gttChip({status: 'NO_MATCHING_ACTIVE_EXIT', triggers: []})).toMatchObject({text: 'No Kite GTT exit', help: 'No Kite GTT exit found for this position.'});
     expect(gttChip({status: 'UNAVAILABLE', triggers: []})).toMatchObject({text: 'GTT not read', tone: 'act'});
-    expect(gttChip({status: 'AVAILABLE', triggers: [{trigger: 92, label: 'STOP_TRIGGER'}]})).toMatchObject({text: 'Kite GTT set', help: 'Kite GTT exit set · triggers 92.00'});
+    expect(gttChip({status: 'AVAILABLE', triggers: [{trigger: 92, label: 'STOP_TRIGGER'}]})).toMatchObject({text: 'Kite GTT set', help: 'GTT exit set on Kite · triggers 92.00'});
     expect(gttChip(null).text).toBe('No GTT');
     const chips = planChips({file: {gtt: {status: 'NO_MATCHING_ACTIVE_EXIT', triggers: []}}});
     for (const c of chips) expect(screenTokens(`${c.text} ${c.help || ''}`)).toEqual([]);
@@ -179,7 +180,7 @@ describe('TS2 / TS3 / TS4 / TS6 / TS7: Trades › Strategies cards', () => {
     for (const id of ['strategy-legs', 'strategy-net', 'strategy-max-loss', 'strategy-breakevens', 'strategy-margin']) expect(face).toContain(`data-testid="${id}"`);
     for (const id of ['strategy-max-profit', 'strategy-pnl', 'strategy-greeks']) expect(face).not.toContain(`data-testid="${id}"`);
     expect(html).toMatch(/<details[^>]*data-testid="strategy-more"/);
-    expect((html.match(/<td data-label="/g) || []).length).toBe(LEGS.length * LEG_COLUMNS.length);
+    for (const c of LEG_COLUMNS) expect((html.match(new RegExp(`data-label="${c}"`, 'g')) || []).length).toBe(LEGS.length);   // DataTable: every cell labelled for the phone stack
     expect(html).not.toContain('data-testid="strategy-ahead"');
   });
   it('the forward view is one page card, each line once', () => {
@@ -205,7 +206,7 @@ describe('RR1 / RR2 / RR7: Research › Idea types reads as words and numbers ap
   it('register ids are names: no "Trial nifty orb60", "S02 trend pullback"', () => {
     expect(familyName('TRIAL_NIFTY_ORB60')).toBe('NIFTY 60-min opening range (trial)');
     expect(familyName('TRIAL_BANKNIFTY_ST30')).toBe('BANKNIFTY Supertrend 30 min (trial)');
-    expect(familyName('trial_nifty_gapdown_go')).toBe('NIFTY gap-down continuation (trial)');
+    expect(familyName('trial_nifty_gapdown_go')).toBe('NIFTY Gap-down follow-through (trial)');   // the shared map (X10)
     expect(familyName('S02_TREND_PULLBACK')).toBe('Trend pullback');
     expect(familyName('S03_VOL_COMPRESSION')).not.toMatch(/S03|vol compression/i);
   });
@@ -233,9 +234,9 @@ describe('RR3 / RT1: research rule rows name their rule; a run with no package b
 
 describe('RP1 / RP2 / RP4 / RP5: Research › Paper in plain words', () => {
   it('lane scenarios and a retired My strategy id read as names', () => {
-    expect(familyName('SCENARIO_S2A')).toBe('Pullback short in a bullish market (lane)');
-    expect(familyName('SCENARIO_S3')).toBe('Bearish breakdown after consolidation (lane)');
-    expect(familyName('MY_DEMA_10_20_15_BREAKDOWN')).toBe('DEMA 10/20, 15 min breakdown (my strategy)');
+    expect(familyName('SCENARIO_S2A')).toBe('Pullback short in a rising market');   // the shared map (X10)
+    expect(familyName('SCENARIO_S3')).toBe('Bearish breakdown');
+    expect(familyName('MY_DEMA_10_20_15_BREAKDOWN')).toBe('My DEMA 10 / 20 / 15 breakdown');
     expect(scenarioName('s1')).toBe('Bearish trend day');
   });
   it('the scorecard face has four columns; the drawer keeps all of them', () => {

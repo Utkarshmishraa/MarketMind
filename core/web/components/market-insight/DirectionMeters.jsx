@@ -15,10 +15,11 @@ export function DirectionMeters({meters}) {
       <span className={s.meterScale} aria-hidden="true">
         {m.at !== null ? <b className={s.meterMark} data-tone={m.tone} style={{left: `${m.at}%`}} /> : null}
       </span>
-      <span className={s.meterAgree}>{m.score === null ? m.reason : <>{m.agreement} · <span data-untested>{SCORE_UNTESTED}</span></>}</span>
+      {/* UI WP-2 (spec OC9): "Untested" once in the footnote, not on every row; the row's tooltip still says it */}
+      <span className={s.meterAgree}>{m.score === null ? m.reason : m.agreement}</span>
     </li>)}</ul>
     <p className={s.meterEnds} aria-hidden="true"><span>Down</span><span>Neutral</span><span>Up</span></p>
-    <p className={s.cardNote} data-testid="direction-note">{METER_NOTE}</p>
+    <p className={s.cardNote} data-testid="direction-note">{meters.some(m => m.score !== null) ? <><span data-untested>{SCORE_UNTESTED}</span>: every score here. </> : null}{METER_NOTE}</p>
   </div>;
 }
 

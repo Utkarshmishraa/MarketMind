@@ -150,7 +150,7 @@ def run_models(rows: list[dict], walker: Walker, models: list[str], variants: li
                                          bars=walker.bars(r["session"], r["contract"]), start=start,
                                          exit_at=execution.exit_time(v, start, plan, close), lot=r.get("lot_size"),
                                          model=execution.MODELS[m], cell=cells[id(r)], tick=tick, costs=day_costs,
-                                         symbol=r["contract"])
+                                         symbol=r["contract"], bar_close=execution.row_bar_close(r))
                 trades.append({**{k: r.get(k) for k in ("session", "bar_close_at", "symbol", "side", "family",
                                                         "contract", "regime", "sector", "index_group", "score",
                                                         "maturity")}, "fired_at": alert_at(r), **sim, "exit_rule": v})

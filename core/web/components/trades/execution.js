@@ -54,7 +54,16 @@ export function executionOf(p) {
 }
 
 /** The range's exit-wait pattern line, or null when the body has none. */
+// UI spec TH5 (16 Nov: "Range · Exits that waited more than 30 s: 19 of 261 (thin contracts 4 of 8, median 35 s; liquid
+// con…"): the pattern as fact tiles from the summary's own fields (cut_s, exits, waited_over_cut, bands[]); the served
+// sentence stays the tooltip. {text, title, tiles}.
+const BAND_WORDS = {THIN: 'Thin contracts', LIQUID: 'Liquid contracts', UNKNOWN: 'No recorded volume'};
 export function executionPattern(summary) {
   if (!summary || typeof summary.text !== 'string') return null;
-  return {text: summary.text, title: summary.cut_basis || ''};
+  const n = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const tiles = n(summary.exits) ? [
+    {key: 'slow', label: `Slow exits (over ${n(summary.cut_s) ?? '—'} s)`, value: `${n(summary.waited_over_cut) ?? 0} of ${summary.exits}`},
+    ...(Array.isArray(summary.bands) ? summary.bands : []).map(b => ({key: `band-${b.band}`, label: BAND_WORDS[b.band] || 'Other contracts',
+      value: `${n(b.waited_over_cut) ?? 0} of ${n(b.exits) ?? 0} slow`, foot: n(b.median_wait_s) !== null ? `median wait ${b.median_wait_s} s` : undefined}))] : [];
+  return {text: summary.text, title: tiles.length ? [summary.text, summary.cut_basis].filter(Boolean).join(' · ') : summary.cut_basis || '', tiles};
 }

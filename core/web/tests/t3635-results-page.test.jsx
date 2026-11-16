@@ -11,7 +11,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 vi.mock('next/navigation', () => ({usePathname: () => '/research', useRouter: () => ({push: () => {}}),
   useSearchParams: () => new URLSearchParams('')}));
 const {ruleGroups, resultsSummary, baseOf, splitName} = await import('../components/backtesting/research-groups.js');
-const {ruleFamiliesCard, summaryCard} = await import('../components/backtesting/ResearchFamilies.jsx');
+const {ruleFamiliesCard, summaryKpis} = await import('../components/backtesting/ResearchFamilies.jsx');
 const {resultsCards} = await import('../components/backtesting/ResultsTab.jsx');
 const {FamiliesTable} = await import('../components/backtesting/FamiliesTab.jsx');
 const {DrawerProvider} = await import('../components/ui/Drawer.tsx');
@@ -82,10 +82,11 @@ describe('T-3635 Results page order, summary and My strategies table', () => {
   const families = {data: {run: {backtest: {finished_at: '2026-11-14T16:30:00+05:30'}}, families: {rows: []}}, isPending: false};
   const research = {data: {research_rules: RESEARCH}};
 
-  it('summary first, then My strategies; no list of every setup and rule', () => {
-    const {cards} = resultsCards({families, mine, research, lane: {body: null}});
+  it('the summary is the KPI strip, then My strategies first; no list of every setup and rule', () => {
+    const {cards, kpis} = resultsCards({families, mine, research, lane: {body: null}});
     const ids = cards.map(c => c.id);
-    expect(ids.slice(0, 2)).toEqual(['results-summary', 'my-strategies']);
+    expect(ids[0]).toBe('my-strategies');
+    expect(kpis.map(k => k.id)).toEqual(['live', 'edge', 'rules', 'lines', 'night', 'backtest']);
     expect(ids).toContain('research-families');
     expect(ids).not.toContain('strategy-switches');
   });
@@ -93,11 +94,10 @@ describe('T-3635 Results page order, summary and My strategies table', () => {
   it('the summary counts live setups, edges and lines scored from the server rows', () => {
     expect(resultsSummary({strategies: STRATS, switchRows: SWITCH, research: RESEARCH, backtestFinished: 'x'}))
       .toMatchObject({live: 1, liveEdge: 1, linesScored: 3, lines: 4, ruleEdges: 2, rules: 10, researchNight: '2026-11-13'});
-    const card = summaryCard({mine, research, families});
-    const t = text(renderToStaticMarkup(card.body));
-    expect(t).toContain('My strategies live 1');
-    expect(t).toContain('Research lines scored 3 of 4');
-    expect(card.urgency).toBe('act');
+    const k = Object.fromEntries(summaryKpis({mine, research, families}).map(x => [x.id, x]));
+    expect(k.live).toMatchObject({label: 'My strategies live', value: '1'});
+    expect(k.lines).toMatchObject({label: 'Research lines scored', value: '3 of 4'});
+    expect(k.edge.state).toBe('ok');
   });
 
   it('My strategies rows carry their Monitoring switch, no "From the settings file" line on the face', () => {

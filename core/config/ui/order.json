@@ -57,10 +57,12 @@
     "closed": [
       "desk",
       "phase",
+      "watchlist",
+      "watchlist-results",
+      "events",
       "n50",
       "bank",
       "every-index",
-      "events",
       "sectors",
       "moves",
       "heat"

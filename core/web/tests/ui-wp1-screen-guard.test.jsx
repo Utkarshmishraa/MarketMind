@@ -15,8 +15,6 @@ import {DeskCase, DeskScreen} from '../components/desk/DeskView';
 import KindSwitcher from '../components/desk/KindSwitcher';
 import {deskSections} from '../components/desk/desk-view-model';
 import {kindCatalogue} from '../components/desk/kinds';
-import {FIXTURE_RENDERERS, OptionsPrint, SCREEN_DATA} from './market-insight-screen-fixtures.jsx';
-import * as MI from './market-insight-fixtures.js';
 
 // SIMULATED Ideas body (the kind switcher and a selected index option), the served words as the ideas service sends them
 const IDEA_NOW = Date.parse('2026-11-16T10:40:00+05:30');
@@ -30,6 +28,17 @@ const IDEA_ROW = {key: 'idea:O1', band: 'act', group: 'index_option', label: 'Bu
   case: {why: ['Trigger: the 10:30 candle close of NIFTY'], levels: [{key: 't2', name: 'Target 2', value: '160.00'}], chart: {symbol: 'NIFTY'}}};
 const IDEAS = {view: 'desk', version: 'v1', parts: {}, kpis: [], scanner: null, kinds: IDEA_KINDS, rows: [IDEA_ROW]};
 const withQuery = el => renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}>{el}</QueryClientProvider>);
+import {FIXTURE_RENDERERS, OptionsPrint, SCREEN_DATA} from './market-insight-screen-fixtures.jsx';
+import * as MI from './market-insight-fixtures.js';
+import {mapStory} from '../components/ai/news/model';
+import {groupBySymbol} from '../components/ai/news/priority';
+import {newsCardPlan, worldCardPlan} from '../components/ai/news/news-screens';
+import {toCard} from '../components/ai/news/NewsBoard';
+import {watchlistCards} from '../components/dashboard/pickCards';
+import {eventsView} from '../components/dashboard/model';
+import {EventsBody} from '../components/dashboard/parts.jsx';
+import {HighLowCard, LevelsCard} from '../components/chart/ChartCards';
+import {chartKpis} from '../components/chart/chart-kpis';
 
 // SIMULATED Kite API list body: the codes the review found on screen (ticket ids, source paths) in served sentences
 const KITE_API = {total: 2, counts: {used: 1, helpful: 1, future: 0, never: 0}, retrieved: '2026-11-12', groups: [
@@ -41,6 +50,24 @@ const KITE_API = {total: 2, counts: {used: 1, helpful: 1, future: 0, never: 0}, 
     {id: 'holdings', method: 'GET', path: '/portfolio/holdings', status: 'helpful', status_word: 'Helpful', returns: 'Your holdings',
       note: '', where: [], rate: 'other', switch: {name: 'kite.holdings', on: true, own: true, set_at: '2026-11-12T22:50:00', set_by: 'the owner'}, test: true}]},
 ]};
+
+// SIMULATED WP-3 bodies: the codes the review found on Trades and Research (NO_MATCHING_ACTIVE_EXIT, trial and scenario
+// family keys, an ISO session)
+const TRADES_VIEW = {rev: 'e1', builtAt: '2026-11-16T11:00:00+05:30', parts: {
+  open: {state: 'ok', rows: [{id: 'o1', name: 'NIFTY 17th w NOV 25200 CE', symbol: 'NIFTY26N1725200CE', side: 'BUY', qty: 75, lots: 1, entry: 100,
+    now: {price: 120, at: '2026-11-16T10:59:00+05:30', word: 'live'}, pnl: 1500, pnl_pct: 20, stop: 90, target: 140, opened_at: '2026-11-16T09:40:00+05:30', word: 'hold',
+    file: {gtt: {status: 'NO_MATCHING_ACTIVE_EXIT', triggers: []}, targets: [{n: 1, price: 140}, {n: 2, price: 90}]}}]},
+  closed: {state: 'ok', rows: []},
+  totals: {state: 'ok', today: {label: 'Today', is_today: true, net: 1500, trades: 1, won: 1, lost: 0, open: 1500},
+    week: {from: '2026-11-16', to: '2026-11-16', net: 1500, trades: 1, won: 1, lost: 0}}}};
+const WB_STRATEGY = {strategy_id: 's1', source: 'PERSONAL', underlying: 'BANKNIFTY', structure: 'LONG_FUTURE + LONG_PUT',
+  legs: [{leg_key: 'a', side: 'BUY', instrument: 'FUT', tradingsymbol: 'BANKNIFTY26NOVFUT', quantity: 30}],
+  math: {state: 'ok', payoff: {state: 'ok', net: -5000, max_profit: 'UNLIMITED', max_loss: 4000, breakevens: [52100]}, mark: {state: 'ok', quality: 'OK', greeks: {}}}};
+const FAMILIES = {rows: [{key: 'TRIAL_NIFTY_ORB60-CE', family: 'TRIAL_NIFTY_ORB60', side: 'CE', trades: 35, t1_rate: 0.4, expectancy_rs: -12, grade: {grade: 'NO EDGE'}},
+  {key: 'SCENARIO_S2A-PE', family: 'SCENARIO_S2A', side: 'PE', trades: 2121, t1_rate: 0.04, expectancy_rs: 5, grade: {grade: 'SMALL EDGE'}}],
+  untested: [{family: 'TRIAL_BANKNIFTY_ST30'}, {family: 'S03_VOL_COMPRESSION'}]};
+const SCORECARD = {status: 'OK', session: '2026-11-16', totals: {alerts: 9, t1: 3, stopped: 4},
+  splits: {scenario: {S2A: {alerts: 3}, S3: {alerts: 6}}, family: {TRIAL_NIFTY_ORB60: {alerts: 2}}, regime: {uptrend: {alerts: 9}}}};
 
 const F = vi.hoisted(() => ({view: null}));
 vi.mock('@/hooks/useSystemView', async (orig) => ({...(await orig()), useSystemView: () => F.view}));
@@ -54,36 +81,78 @@ vi.mock('@/components/ui', async (orig) => ({...(await orig()),
 export const visibleText = html => String(html).replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ');
 
 const PAGES = [
+  ['Ideas (kind switcher and list)', async () => withQuery(<DeskScreen now={IDEA_NOW} body={IDEAS} />)],
+  ['Ideas › Index options (sides and covers)', async () => withQuery(<KindSwitcher sections={deskSections(IDEAS)} catalogue={kindCatalogue(IDEAS)}
+    kind="index_options" onChoose={() => {}} />)],
+  ['Ideas › selected idea (case cards)', async () => withQuery(<DeskCase row={IDEA_ROW} now={IDEA_NOW} />)],
   ['System › Settings (lane and scenarios)', async () => {
     F.view = viewOf({strategies: STRATEGIES});
     const V = (await import('../components/system/SetupView.jsx')).default;
     return renderWithQuery(<V />);
   }],
   // K1: the area fold-outs open in the test, so every row's words are checked
-  ['Ideas (kind switcher and list)', async () => withQuery(<DeskScreen now={IDEA_NOW} body={IDEAS} />)],
-  ['Ideas › Index options (sides and covers)', async () => withQuery(<KindSwitcher sections={deskSections(IDEAS)} catalogue={kindCatalogue(IDEAS)}
-    kind="index_options" onChoose={() => {}} />)],
-  ['Ideas › selected idea (case cards)', async () => withQuery(<DeskCase row={IDEA_ROW} now={IDEA_NOW} />)],
-  ['Option chain (every KPI and card)', async () => withQuery(<OptionsPrint symbol="NIFTY" symbols={['NIFTY', 'BANKNIFTY']} pair="NIFTY_BANKNIFTY"
-    q="q1" strike={null} drawer={null} now={MI.NOW} actions={new Proxy({}, {get: () => () => {}})} renderers={FIXTURE_RENDERERS} staleAfter={180}
-    ui={{bandWhy: '', aWhy: false, term: '', tour: 0, learn: false}} data={SCREEN_DATA} />)],
   ['System › Kite and accounts (Kite API list)', async () => renderWithQuery(<KiteApiCard body={KITE_API} />).replace(/<details /g, '<details open ')],
+  // UI WP-2: the market pages, through their own models and views (SIMULATED fixtures; the rows' fold-outs open)
+  ['Option chain (cards and the Option tables section)', async () => renderWithQuery(<OptionsPrint symbol="NIFTY" symbols={['NIFTY', 'BANKNIFTY']} pair="NIFTY_BANKNIFTY"
+    q="q1" strike={null} drawer={null} ui={{bandWhy: '', aWhy: false, term: '', tour: 0, learn: false}} now={MI.NOW} actions={new Proxy({}, {get: () => () => {}})}
+    renderers={FIXTURE_RENDERERS} data={SCREEN_DATA} staleAfter={MI.CONTEXT_CONFIG.stale_after_seconds} />).replace(/<details /g, '<details open ')],
+  ['News › India and World (cards by kind, world by region)', async () => {
+    const NOW = Date.parse('2026-11-16T06:00:00Z');
+    const st = (id, title, extra = {}) => mapStory({id, title, url: `https://x.test/${id}`, publishedAt: '2026-11-16T05:00:00Z', tickers: [], region: 'IN',
+      publisher: 'SIMULATED Wire', description: 'SIMULATED story text for the screen guard.', ...extra}, NOW);
+    const stories = [st('a', 'SIMULATED RBI holds rates', {marks: {category: 'MACRO', severity: 'HIGH', classified: 'CLASSIFIED'}}),
+      st('b', 'SIMULATED SEBI circular on derivatives', {marks: {category: 'REGULATORY', classified: 'CLASSIFIED'}}),
+      st('c', 'SIMULATED Fed holds', {region: 'US'}), st('d', 'SIMULATED Infosys wins a deal', {tickers: ['INFY']})];
+    const ok = {status: 'ok', loaded: 4, matching: 4};
+    const plans = [...newsCardPlan(groupBySymbol(stories, {}), ok), ...worldCardPlan(stories, ok)];
+    return renderWithQuery(<>{plans.map(p => { const c = toCard(p, NOW); return <article key={c.id}><h2>{c.title}</h2>{c.body}</article>; })}</>);
+  }],
+  ['Home (watchlist, how it did, events)', async () => {
+    const block = {state: 'UPCOMING', label: 'RESEARCH', title: "Tomorrow's watchlist", heading: 'For Tue 17 Nov, from Mon 16 Nov close: 2 picks',
+      target_session: '2026-11-17', provisional: false, changes: {text: 'Since 15:10: added SBIN, dropped NMDC'},
+      picks: [{symbol: 'SBIN', plain: {direction: 'PE, bearish'}, close: 800}, {symbol: 'INFY', plain: {direction: 'CE, bullish'}, close: 1500}]};
+    const cards = watchlistCards({plan: {tomorrow_watchlist: block}});
+    const ev = eventsView({calendar: {events_today: [{label: 'SIMULATED US oil stocks report: scheduled 21:00 IST, 2026-11-18 10:30 EST', symbols: []}]}}, '', {id: 'SESSION'});
+    return renderWithQuery(<>{cards.map(c => <article key={c.id}><h2>{c.title}</h2>{c.body}</article>)}<EventsBody events={ev} /></>).replace(/<details /g, '<details open ');
+  }],
+  ['Charts (key figures, levels, high-low)', async () => {
+    const lines = [{id: 'a', group: 'prev', title: 'PDH 25,400', price: 25400}, {id: 'b', group: 'orb', title: 'ORL 25,100', price: 25100},
+      {id: 'c', group: 'long', title: '52W H 26,300', price: 26300}];
+    const t0 = Math.floor(Date.parse('2026-11-16T09:15:00+05:30') / 1000);
+    const closed = [0, 1].map(i => ({time: t0 + i * 300, open: 25200 + i, high: 25250, low: 25150, close: 25210, volume: 0}));
+    const kpis = chartKpis({d: {closed, lastPrice: 25210, age: {}, indexSeries: true, lines}, view: {trade: null}});
+    return renderWithQuery(<>{kpis.map(k => <i key={k.id}>{k.label} {k.value ?? ''} {k.unit ?? ''} {k.detail ?? ''}</i>)}
+      <LevelsCard lines={lines} mineNotes={[]} why={{levels: 'x', average: 'y'}} onFocusLevel={() => {}} />
+      <HighLowCard facts={{high: 25250, low: 25150, range: 100, open: 25200, close: 25210, volume: 0}} closed /></>);
+  }],
+  // WP-3 (Trades and Research): the served codes the review found (GTT state, family keys, scenario codes, ISO dates)
+  ['Trades › Open (position, GTT, ladder)', async () => {
+    const {TradesView} = await import('../components/trades/TradesPage.jsx');
+    return renderWithQuery(<TradesView view={TRADES_VIEW} loading={false} error="" now={Date.parse('2026-11-16T11:00:00+05:30')} selectedId="o1"
+      onSelect={() => {}} onSync={() => {}} syncing={false} syncMsg="" />);
+  }],
+  ['Trades › Strategies', async () => {
+    const {StrategiesBoard} = await import('../components/trades/strategies/StrategiesView.jsx');
+    return renderWithQuery(<StrategiesBoard data={{strategies: [WB_STRATEGY], single_legs: [], suggestions: []}} />).replace(/<details /g, '<details open ');
+  }],
+  ['Research › Results (idea types)', async () => {
+    const {FamiliesTable} = await import('../components/backtesting/FamiliesTab.jsx');
+    const {familyRows} = await import('../components/backtesting/view-model.js');
+    return renderWithQuery(<FamiliesTable rows={familyRows(FAMILIES, '2026-11-16T06:07:00+05:30')} view={null} />);
+  }],
+  ['Research › Paper (lane scorecard split by scenario)', async () => {
+    const {scorecardView} = await import('../components/paper-ledger/scorecard.js');
+    const v = scorecardView(SCORECARD);
+    return `<div>${[v.title, v.headline, ...v.splits.flatMap(x => [x.label, ...x.rows.map(r => r.name)])].join(' · ')} and the paper scores of each study period</div>`;
+  }],
 ];
-
-// Leaks a page builder still has to fix (their files, their package): each listed token may stay until its fix lands, and
-// the list only shrinks (a listed token no longer on screen fails, so the entry is deleted with the fix).
-const KNOWN = {
-};
 
 describe('UI refinement X10: no internal code reaches a screen', () => {
   for (const [name, render] of PAGES) {
     it(name, async () => {
       const text = visibleText(await render());
       expect(text.length).toBeGreaterThan(100);
-      const tokens = [...new Set(screenGuardHits(text).map(h => h.token))];
-      const known = KNOWN[name] || [];
-      expect(tokens.filter(t => !known.includes(t))).toEqual([]);
-      expect(known.filter(t => !tokens.includes(t)), 'fixed: delete it from KNOWN').toEqual([]);
+      expect(screenGuardHits(text)).toEqual([]);
     });
   }
 });

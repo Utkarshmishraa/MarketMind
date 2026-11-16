@@ -258,7 +258,8 @@ def build_router(live_store, *, answer_fn: Callable[..., Awaitable[dict]] | None
         snap = await asyncio.to_thread(read)
         if snap is None:
             return {}
-        card = await asyncio.to_thread(explain_fn, snap["facts"], snap["score"]) if snap["score"] else None
+        card = (await asyncio.to_thread(explain_fn, snap["facts"], snap["score"])
+                if so.numeric_verdict(snap["score"]) else None)   # review C F-6: no measured skill, no AI call
         return {"explainer": so.explainer_block(snap, card)}
 
     async def generate(make: Callable[[], Awaitable[dict | None]]) -> dict | None:

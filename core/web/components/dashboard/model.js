@@ -147,7 +147,15 @@ export function prevDayRange(plan, symbol) {
   return {high: null, low: null, text: `${NOT_AVAILABLE} · ${b.reasons?.pdh || b.reasons?.pdl || 'not held'}`};
 }
 
-export const eventText = e => `${e.label}${(e.symbols || []).length ? ` (${e.symbols.join(', ')})` : ''}`;
+/** UI WP-2 (spec H11, review 16 Nov: "US oil stocks report: scheduled 21:00 IST, 2026-11-18 10:30 EST"): an event's
+ *  words with its IST time first and the issuer's own time (ISO day, foreign zone) left out: "21:00 · US oil stocks
+ *  report". The day is the group's heading. Words only: the time is the served one. */
+export function eventWords(label) {
+  const s = String(label ?? '');
+  const m = /:\s*scheduled (\d{1,2}:\d{2}) IST(?:,\s*\d{4}-\d{2}-\d{2}\s+\d{1,2}:\d{2}\s*[A-Z]{2,4})?/.exec(s);
+  return m ? `${m[1]} · ${(s.slice(0, m.index) + s.slice(m.index + m[0].length)).trim()}` : s;
+}
+export const eventText = e => `${eventWords(e.label)}${(e.symbols || []).length ? ` (${e.symbols.join(', ')})` : ''}`;
 
 /**
  * T-2507 (design 8.2 / 8.4.9): the Events card from the pre-market plan calendar (config/event_calendar.yaml): today's
@@ -176,7 +184,7 @@ export function eventsView(plan, error = '', phase = null, nextDay = phase?.next
   // T-3611 step 8: results dates and scheduled releases further out (scheduled time; the actual once the issuer's
   // announcement was seen), each with its day; the group shows only when the plan lists one (no empty hole)
   const upcoming = Array.isArray(cal.events_upcoming) ? cal.events_upcoming : [];
-  if (upcoming.length) groups.push({when: 'Coming up', items: upcoming.map(e => ({...e, label: `${dayLabel(e.date)} · ${e.label}`})), empty: ''});
+  if (upcoming.length) groups.push({when: 'Coming up', items: upcoming.map(e => ({...e, label: `${dayLabel(e.date)} · ${eventWords(e.label)}`})), empty: ''});
   return {detail, groups, nextListed: nextListedEvent(groups, cal.next_listed)};
 }
 

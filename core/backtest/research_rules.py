@@ -112,7 +112,9 @@ HOLM_ALPHA, BH_Q = 0.05, 0.10
 DELIVERY_NOTIONAL = 100_000.0
 MIN_DEV_BARS = 60
 LAYERS = {"development": "UNDERLYING_REPLAY", "forward": "UNDERLYING_FORWARD"}
-PROVEN, SMALL_EDGE, NO_EDGE = "PROVEN", "SMALL EDGE", "NO EDGE"
+# review C F-7 (17 Nov 2026): the grade words live in one place (shared.contracts.edge_grade); SMALL EDGE is only ever
+# given by ``tier_of`` below, an idea card's positive cell reads POSITIVE SO FAR (card_grade)
+from shared.contracts.edge_grade import NO_EDGE, NOT_TESTED, POSITIVE_SO_FAR, PROVEN, SMALL_EDGE, card_grade  # noqa: E402,F401
 NOT_SCORED = "NOT SCORED YET"   # T-3433 C2: a registered line with no development result yet: never graded, never a p of 1
 CONTROL_PREFIX, CONTROL = "CONTROL_", "CONTROL"   # T-3256: a no-signal control row's name prefix and its result state
 TIERS = (NO_EDGE, SMALL_EDGE, PROVEN)

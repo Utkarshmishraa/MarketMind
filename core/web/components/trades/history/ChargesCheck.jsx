@@ -3,6 +3,7 @@
 // contract note) against our charges model, worked out by the trades service (core/trades/kite_calcs.py charges_check,
 // GET /api/trades/personal/kite-charges): the totals, the biggest difference, and the orders our model cannot price or
 // Kite's answer did not match, said plainly. Presentation only; read only (a calculation, nothing is ordered).
+import Loading from '@/components/ui/Loading';
 import {useQuery} from '@tanstack/react-query';
 import {getJson} from '@/lib/get-json';
 import {trackerBaseUrl} from '@/lib/backend-transport';
@@ -15,7 +16,7 @@ export const CHARGES_PATH = '/api/trades/personal/kite-charges';
 /** The card's body for one answer (pure: tests render it with a fixed answer). */
 export function ChargesCheckBody({data, error = ''}) {
   if (error) return <p className="ui-state" data-tone="act" data-testid="charges-unreadable">Charges check not read: {error}</p>;
-  if (!data) return <p className={styles.dim} role="status" aria-busy="true">Reading Kite's charges…</p>;
+  if (!data) return <Loading label="Reading Kite's charges…" lines={1} />;
   if (data.state !== 'ok') return <p className="ui-state" data-testid="charges-not-read">Charges check not read: {data.reason || 'no answer'}</p>;
   const rows = Array.isArray(data.rows) ? data.rows : [];
   return <div data-testid="charges-check">

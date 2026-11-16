@@ -16,6 +16,9 @@
       "region": "IN",
       "symbols": ["RELIANCE"],
       "symbol_evidence": [{"symbol": "RELIANCE", "name": "reliance industries", "where": "headline", "confidence": "high"}],
+      "mentions": [],
+      "tag_version": 2,
+      "tags_corrected": false,
       "summary": "Reliance Industries reported quarterly profit above analyst estimates.",
       "provenance": {
         "collector": "aiad.news.collector",

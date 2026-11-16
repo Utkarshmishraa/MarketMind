@@ -240,8 +240,7 @@ def test_the_reaper_ends_only_orphaned_git_bash_tail_sleep_and_wsl_wrappers(tmp_
     proc.mkdir()
     (proc / "uptime").write_text("100.0 1.0\n")
     env = {**os.environ, "REAP_PROC": str(proc), "WIN_PROC_TABLE": str(table), "MM_DEV_MEMORY_GUARD": "1",
-           "MM_HEAVY_LOCK_DIR": str(tmp_path / "lock"), "WIN_ORPHAN_MAX_AGE_MIN": "30",
-           "REAP_LOG": str(tmp_path / "reap.log")}
+           "MM_HEAVY_LOCK_DIR": str(tmp_path / "lock"), "REAP_LOG": str(tmp_path / "reap.log")}
     out = subprocess.run([BASH, str(ROOT / "scripts" / "agent-scratch-cleanup.sh"), "--processes"], env=env,
                          capture_output=True, text=True, timeout=60).stdout
     lines = [ln for ln in out.splitlines() if ln.startswith("would stop") and "Windows pid" in ln]
@@ -253,7 +252,142 @@ def test_the_reaper_ends_only_orphaned_git_bash_tail_sleep_and_wsl_wrappers(tmp_
                          env={**env, "MM_DEV_MEMORY_GUARD": "0"}, capture_output=True, text=True, timeout=60).stdout
     assert "Windows pid" not in off
     conf = (ROOT / "deploy" / "ops.conf").read_text(encoding="utf-8")
-    assert "\nWIN_ORPHAN_MAX_AGE_MIN=30\n" in conf
+    assert "win|tail.exe,sleep.exe|\\\\usr\\\\bin\\\\|parent-gone|30;" in conf
+
+
+# ── 4b. owner 16 Nov 2026 "idle processes: check if there are any others": one REAPER_RULES list in ops.conf ─────────
+REAPER = ROOT / "scripts" / "agent-scratch-cleanup.sh"
+
+
+def _fake(tmp_path: Path, name: str, body: str) -> Path:
+    f = tmp_path / name
+    f.write_text("#!/usr/bin/env bash\n" + body, encoding="utf-8")
+    f.chmod(0o755)
+    return f
+
+
+def _reap(env: dict, *args: str) -> str:
+    r = subprocess.run([BASH, str(REAPER), "--processes", *args], env=env, capture_output=True, text=True, timeout=120)
+    return r.stdout + r.stderr
+
+
+def _base_env(tmp_path: Path, proc: Path) -> dict:
+    env = {k: v for k, v in os.environ.items() if k not in ("WIN_PROC_TABLE", "WIN_TASKKILL", "REAP_DOCKER", "REAPER_RULES")}
+    env.update(REAP_PROC=str(proc), MM_DEV_MEMORY_GUARD="1", MM_HEAVY_LOCK_DIR=str(tmp_path / "lock"),
+               GATE_RUNS=str(tmp_path / "gates"), REAP_LOG=str(tmp_path / "reap.log"))
+    return env
+
+
+def test_the_reaper_ends_a_17_hour_task_wait_loop_and_orphans_but_keeps_live_loops_and_docker(tmp_path):
+    tasks = tmp_path / "claude" / "proj" / "sess" / "tasks"
+    tasks.mkdir(parents=True)
+    (tasks / "done.output").write_text("...\nexited with code 0\n", encoding="utf-8")
+    (tasks / "busy.output").write_text("still running\n", encoding="utf-8")
+    loop = "bash.exe -c \"until grep -q 'exited with code' {}; do sleep 15; done\""
+    gb = r"C:\Program Files\Git\usr\bin\bash.exe"
+    rows = [
+        (10, 4, 2000, "claude.exe", r"C:\x\claude.exe", "claude"),                                   # alive
+        (11, 10, 1020, "bash.exe", gb, loop.format(tasks / "busy.output")),                         # 17 h: ended
+        (12, 10, 10, "bash.exe", gb, loop.format(tasks / "busy.output")),                           # 10 min, live
+        (13, 10, 20, "bash.exe", gb, loop.format(tasks / "done.output")),                           # task ended
+        (14, 10, 1020, "bash.exe", gb, "bash.exe -l"),                                              # a shell: kept
+        (20, 4, 3000, "com.docker.backend.exe", r"C:\Docker\com.docker.backend.exe", "backend"),
+        (21, 20, 3000, "wsl.exe", r"C:\WINDOWS\system32\wsl.exe", "wsl.exe -d docker-desktop"),
+        (22, 21, 3000, "wslhost.exe", r"C:\WINDOWS\system32\wslhost.exe", "wslhost.exe {abc}"),   # Docker's: kept
+        (23, 900, 120, "wslhost.exe", r"C:\WINDOWS\system32\wslhost.exe", "wslhost.exe {def}"),   # orphan: ended
+        (24, 901, 120, "conhost.exe", r"C:\WINDOWS\system32\conhost.exe", "conhost.exe 0x4"),      # orphan, but
+        (25, 901, 120, "node.exe", r"C:\node\node.exe", "node a.js"),                              # serves this one
+        (26, 902, 420, "robocopy.exe", r"C:\WINDOWS\system32\robocopy.exe", "robocopy a b /MIR"),  # 7 h: ended
+        (27, 903, 60, "robocopy.exe", r"C:\WINDOWS\system32\robocopy.exe", "robocopy c d /MIR"),   # 1 h: kept
+    ]
+    table = tmp_path / "table.tsv"
+    table.write_text("".join("\t".join(map(str, r)) + "\n" for r in rows), encoding="utf-8")
+    proc = tmp_path / "proc"
+    proc.mkdir()
+    (proc / "uptime").write_text("100.0 1.0\n")
+    killed = tmp_path / "killed"
+    taskkill = _fake(tmp_path, "taskkill", f'echo "$*" >> "{killed}"\n')
+    env = {**_base_env(tmp_path, proc), "WIN_PROC_TABLE": str(table), "WIN_TASKKILL": str(taskkill)}
+
+    dry = _reap(env, "--dry-run")
+    assert not killed.exists(), dry                                  # the dry run ends nothing ...
+    assert not (tmp_path / "reap.log").exists()
+    would = {int(ln.split("Windows pid ")[1].split(" ")[0]) for ln in dry.splitlines() if ln.startswith("would stop")}
+    assert would == {11, 13, 23, 26}, dry                            # ... and prints what it would end
+
+    out = _reap(env)
+    ended = {int(ln.split()[1]) for ln in killed.read_text().splitlines()}
+    assert ended == {11, 13, 23, 26}, out
+    assert all("/T /F" in ln for ln in killed.read_text().splitlines())   # with its children
+    log = (tmp_path / "reap.log").read_text()
+    assert "Windows pid 11 (bash.exe), a wait loop on a Claude task file, running 1020 min (limit 360)" in log
+    assert "Windows pid 13 (bash.exe), a wait loop whose task already ended" in log
+    assert "Windows pid 26 (robocopy.exe), its parent process 902 is gone, running 420 min (limit 360)" in log
+
+
+def _proc_entry(proc: Path, pid: int, comm: str, ppid: int, age_min: int, cmd: str, cwd: Path, cgroup: str = "0::/") -> None:
+    d = proc / str(pid)
+    d.mkdir()
+    hz = int(subprocess.run(["getconf", "CLK_TCK"], capture_output=True, text=True).stdout.strip() or 100)
+    start = (100000 - age_min * 60) * hz
+    fields = ["S", str(ppid)] + ["0"] * 17 + [str(start)]
+    (d / "stat").write_text(f"{pid} ({comm}) " + " ".join(fields) + "\n")
+    (d / "cmdline").write_bytes(cmd.replace(" ", "\0").encode() + b"\0")
+    (d / "cgroup").write_text(cgroup + "\n")
+    (d / "cwd").symlink_to(cwd)
+
+
+def test_the_reaper_ends_wsl_test_runners_whose_wrapper_is_gone_never_a_container_or_under_a_gate(tmp_path):
+    proc = tmp_path / "proc"
+    proc.mkdir()
+    (proc / "uptime").write_text("100000.0 1.0\n")
+    work = tmp_path / "work"
+    work.mkdir()
+    _proc_entry(proc, 1, "systemd", 0, 1600, "/sbin/init", work)
+    _proc_entry(proc, 50, "bash", 1, 120, "bash wsl-run.sh t.sh", work)
+    _proc_entry(proc, 51, "python", 50, 60, "python -m pytest tests", work)                 # wrapper alive: kept
+    _proc_entry(proc, 60, "python", 1, 60, "python -m pytest tests/ops", work)              # orphan: ended
+    _proc_entry(proc, 61, "sleep", 1, 300, "sleep 600", work)                               # orphan: ended
+    _proc_entry(proc, 62, "python", 1, 10, "python -m pytest x", work)                      # young: kept
+    _proc_entry(proc, 63, "python", 1, 300, "python -m pytest y", work, "0::/docker/abc")   # container: kept
+    _proc_entry(proc, 64, "python", 1, 300, "python server.py", work)                       # not a test: kept
+    env = _base_env(tmp_path, proc)
+    out = _reap(env)
+    would = {int(ln.split("WSL pid ")[1].split(" ")[0]) for ln in out.splitlines() if "WSL pid" in ln}
+    assert would == {60, 61}, out
+    assert "WSL pid 60 (python), its wrapper is gone, running 60 min (limit 45)" in out
+    (tmp_path / "gates" / "run.1").mkdir(parents=True)
+    (tmp_path / "gates" / "run.1" / "gate.pid").write_text("50\n")                   # a live release gate
+    paused = _reap(env)
+    assert "WSL pid" not in paused and "paused, a release gate runs" in paused
+
+
+def test_the_reaper_removes_one_off_containers_and_unused_replay_volumes_never_prod(tmp_path):
+    import datetime as dt
+    now = dt.datetime.now().astimezone()
+    at = lambda h: (now - dt.timedelta(hours=h)).strftime("%Y-%m-%d %H:%M:%S %z %Z")   # noqa: E731
+    ps = "\\n".join([f"marketmind-prod-web\\t{at(30)}\\tmarketmind-prod", f"marketmind-prod-collector\\t{at(30)}\\tmarketmind-prod-feed",
+                     f"marketmind-dev-web\\t{at(30)}\\tmarketmind-dev", f"mm-t3704-replay\\t{at(4)}\\t",
+                     f"mm-lane-replay-a\\t{at(1)}\\t", f"happy_turing\\t{at(5)}\\t", f"mm-slot-held\\t{at(9)}\\t"])
+    log = tmp_path / "docker.log"
+    docker = _fake(tmp_path, "docker", f'''case "$1 $2" in
+  "ps -a") if [ "${{3:-}}" = -q ]; then [ "$5" = volume=mm-t3704-data ] && echo abc; exit 0; fi; printf '{ps}\\n';;
+  "volume ls") printf 'mm-lane-replay-a\\nmm-t3704-data\\nmarketmind-prod-safety\\nmarketmind-dev-replay-data\\n';;
+  "rm -f") echo "rm $3" >> "{log}";;
+  "volume rm") echo "volume rm $3" >> "{log}";;
+esac
+''')
+    (tmp_path / "lock").mkdir()
+    (tmp_path / "lock" / "slot.1.owner").write_text(f"{os.getpid()} replay mm-slot-held\n")
+    proc = tmp_path / "proc"
+    proc.mkdir()
+    (proc / "uptime").write_text("100.0 1.0\n")
+    env = {**_base_env(tmp_path, proc), "REAP_DOCKER": str(docker)}
+    dry = _reap(env, "--dry-run")
+    assert not log.exists(), dry                                     # the dry run ends nothing
+    _reap(env)
+    assert sorted(log.read_text().splitlines()) == ["rm happy_turing", "rm mm-t3704-replay", "volume rm mm-lane-replay-a"]
+    assert "container mm-t3704-replay, a one-off container (not part of a stack)" in (tmp_path / "reap.log").read_text()
 
 
 # ── 5. wsl-run.sh ends a stuck script ─────────────────────────────────────────────────────────────────────────────

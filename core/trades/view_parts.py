@@ -156,13 +156,16 @@ def totals(positions: dict, closed: list[dict], account: str | None = None, kite
     open_now = None if None in open_pnls else round(sum(open_pnls), 2)
     base = {"label": view.get("words") or "Today", "is_today": view.get("is_today", True), "open": open_now}
     kite = kite_m2m(kite_read, account, session)   # T-3584: Kite's own m2m first, ours the fallback
+    # One won/lost rule everywhere (owner 16 Nov 2026): a closed trade is won or lost by its NET result after
+    # charges, counted by tally() over the closed rows; today, the week and the 30-day list differ only in window.
+    # The fills day summary's wins/losses count gross realised before charges, so they are not used here.
+    t = tally([r for r in mine if session and r.get("day") == session])
     if account == book_account().id:
         today = {**base, "net": _num(net.get("value")), "charges": _num(net.get("charges")),
-                 "trades": _num(day.get("trades")), "won": _num(day.get("wins")), "lost": _num(day.get("losses")),
+                 "trades": t["trades"], "won": t["won"], "lost": t["lost"],
                  "word": _day_word(net), "help": net.get("reason") or net.get("label"), **_m2m(net, kite)}
     else:
         own = next((a for a in net.get("tracked") or [] if isinstance(a, dict) and a.get("account") == account), {})
-        t = tally([r for r in mine if session and r.get("day") == session])
         today = {**base, "net": _num(own.get("value")), "charges": None, "trades": t["trades"], "won": t["won"],
                  "lost": t["lost"], "word": _day_word(own),
                  "help": own.get("words") or "This account's own trades today, after charges.", **_m2m(own, kite)}

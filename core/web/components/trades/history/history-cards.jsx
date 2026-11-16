@@ -4,6 +4,7 @@
 // same period (calendar, trade R buckets, rule adherence, What to fix), the gave-back record, your day vs the ideas,
 // and, as its own view (owner 10 Nov 2026), the journal; the alerts on your trades are on Today's list. ONE read for the period (GET /api/trades/analytics); while it
 // is read, or when it fails, the Performance card shows the Trades view's last-30-days figures, labelled so.
+import Loading from '@/components/ui/Loading';
 import {useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import ReadError from '@/components/ui/ReadError';
@@ -49,7 +50,7 @@ function PerformanceBody({history, fallback}) {
 
 const needs = (history, draw) => (history.data ? draw(history.data) : history.error
   ? <ReadError what="your results for this period" lastGood={lastGoodText(history.at)} onRetry={history.retry} />
-  : <p className={styles.dim} role="status">Reading this period…</p>);
+  : <Loading label="Reading this period…" lines={1} />);
 
 // owner 10 Nov 2026 (the old Performance view's folds): the tables open on request, as before the rebuild
 const folded = (summary, id, body) => <details data-testid={`fold-${id}`}><summary className={styles.dim}>{summary}</summary>{body}</details>;
