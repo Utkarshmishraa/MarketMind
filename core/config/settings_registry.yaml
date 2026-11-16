@@ -4,7 +4,8 @@
 #
 # Entry: id, group, source (yaml file+path | conf file+key | env name | manual), default (the documented default = the
 # committed value), label, meaning, unit, range, risk_class (TRADING_RULE | SAFETY_LIMIT | OPERATIONS | DISPLAY),
-# status (VALIDATED | UNVALIDATED | UNCALIBRATED | DECISION_PENDING | NOT_APPLICABLE), decided_by (USER | ARCHITECT),
+# status (VALIDATED | UNVALIDATED | UNCALIBRATED | DECISION_PENDING | NOT_APPLICABLE | OWNER_CHOICE: a switch, words,
+# presentation, an operations bound or a convention, no market claim; needs `choice`, T-1023), decided_by (USER | ARCHITECT),
 # how_to_change, optional note and glance (a tag for the "Your limits at a glance" strip), optional runtime_override
 # (T-2430: the owner changes it at runtime, no deploy: by, store, route, applies; the file value is then the default).
 # A yaml `path` may point at a block: it then covers every key below it. Secrets list only the NAME and whether set.
@@ -189,7 +190,8 @@ settings:
   unit: minutes
   range: '> 0'
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): How the app shows, folds or sounds things; presentation, not a market claim (the T-1023 class of 18 Oct 2026).'
   enforcement: ADVISORY
   enforcement_evidence: 'trades/personal_rules.py advisory_limits -> trades/keep_gains.py after_exit / reentry_record (served as day.after_exit); read only to show the Desk card; no gate, alert or approval reads it.'
   decided_by: USER
@@ -207,7 +209,8 @@ settings:
   unit: percent
   range: '> 0'
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): The owner''s own advisory line on his day (D-006: personal limits only warn, never block); his choice, shown with the day''s record.'
   enforcement: ADVISORY
   enforcement_evidence: 'trades/personal_rules.py advisory_limits -> trades/keep_gains.py give_back_advisory (served as day.keep_advisories, shown on Trades > Today); no gate, alert or approval reads it.'
   decided_by: USER
@@ -263,7 +266,8 @@ settings:
   unit: block (seconds)
   range: '5 <= first_seconds <= max_seconds <= 3600'
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): An operations pace or bound of the app itself (no market behaviour is measured by it); tuned from the service''s own health figures, never fitted on market data.'
   enforcement: ENFORCED
   enforcement_evidence: core/ideas/backtest_view.py retry_settings -> Part._due (the retry time of a failed build).
   decided_by: ARCHITECT
@@ -346,7 +350,8 @@ settings:
   unit: true/false
   range: 'true / false'
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): The owner''s on/off decision; nothing about the market to measure.'
   enforcement: ADVISORY
   enforcement_evidence: 'trades/pullback_read.py PullbackWatch.tick.'
   decided_by: USER
@@ -364,7 +369,8 @@ settings:
   unit: true/false
   range: 'true / false'
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): The owner''s on/off decision; nothing about the market to measure.'
   enforcement: ADVISORY
   enforcement_evidence: 'trades/pullback_read.py PullbackWatch._start_read; ai/src/aiad/intelligence/pullback_model.py.'
   decided_by: USER
@@ -400,7 +406,8 @@ settings:
   unit: lots
   range: '0 to 20'
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): A hard ceiling on what an add suggestion may say, set low on purpose as caution; a limit chosen, not a market threshold.'
   enforcement: ADVISORY
   enforcement_evidence: 'ai/src/aiad/intelligence/pullback.py check_answer.'
   decided_by: ARCHITECT
@@ -438,7 +445,8 @@ settings:
   unit: list
   range: '5m, 15m'
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): Which bar clocks start a read: a design choice of where the read looks, not a fitted value.'
   enforcement: ADVISORY
   enforcement_evidence: 'shared/contracts/ema_pullback.py line_state.'
   decided_by: ARCHITECT
@@ -564,7 +572,8 @@ settings:
   unit: reads
   range: 'whole number'
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): An operations pace or bound of the app itself (no market behaviour is measured by it); tuned from the service''s own health figures, never fitted on market data.'
   enforcement: ADVISORY
   enforcement_evidence: 'trades/pullback_read.py _trigger_pass.'
   decided_by: ARCHITECT
@@ -582,7 +591,8 @@ settings:
   unit: days
   range: 'whole number'
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): The look-back of the owner''s own record shown beside a read; a reporting window, not a market threshold.'
   enforcement: ADVISORY
   enforcement_evidence: 'trades/pullback_read.py own_record_fact.'
   decided_by: ARCHITECT
@@ -600,7 +610,8 @@ settings:
   unit: text
   range: 'not empty'
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): Words shown on screen, not a value; nothing to measure.'
   enforcement: ADVISORY
   enforcement_evidence: 'trades/pullback_read.py panel.'
   decided_by: ARCHITECT
@@ -618,7 +629,8 @@ settings:
   unit: true/false
   range: 'true / false'
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): The owner''s on/off decision; nothing about the market to measure.'
   enforcement: ADVISORY
   enforcement_evidence: 'ideas/ideas/my_strategies.py Settings.live.'
   decided_by: USER
@@ -636,7 +648,8 @@ settings:
   unit: text
   range: 'not empty'
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): Words shown on screen, not a value; nothing to measure.'
   enforcement: ADVISORY
   enforcement_evidence: 'ideas/ideas/store.py save_ideas; empty fails closed (ideas/my_strategies.py).'
   decided_by: USER
@@ -1315,7 +1328,8 @@ settings:
   unit: choice
   range: off | withdraw_older | hold_newer
   risk_class: TRADING_RULE
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): The owner''s on/off decision; nothing about the market to measure.'
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Owner decision after the replay comparison (docs/reviews/2026-10/t1353-direction-arbiter.md): ask your developer or assistant to make the change.'
@@ -1333,7 +1347,8 @@ settings:
   unit: block
   range: 'max_age_minutes > 0; hold_against true | false'
   risk_class: TRADING_RULE
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): A data-freshness cut-off (how old an answer may be and still count as current), an operations rule; not a market claim.'
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Owner decision after the replay comparison (docs/reviews/2026-10/t1354-intraday-regime.md): ask your developer or assistant to make the change.'
@@ -1509,7 +1524,8 @@ settings:
   unit: seconds
   range: '> 0'
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): An operations pace or bound of the app itself (no market behaviour is measured by it); tuned from the service''s own health figures, never fitted on market data.'
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Ask your developer or assistant to make the change.'
@@ -1549,7 +1565,8 @@ settings:
   unit: list
   range: 'names of groups in groups'
   risk_class: TRADING_RULE
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): Owner mandate 4 Nov 2026: which confirmation groups hold a card; his choice until the performance matrix measures the others.'
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change.'
@@ -2818,7 +2835,8 @@ settings:
   unit: block
   range: counts
   risk_class: TRADING_RULE
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): An attention budget (how many ideas may queue; both count limits are switched off by owner decision), not a market claim (the T-1023 class of 18 Oct 2026).'
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -2956,7 +2974,8 @@ settings:
   unit: ideas
   range: 'max_per_session >= 0; max_per_symbol >= 0'
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): An operations pace or bound of the app itself (no market behaviour is measured by it); tuned from the service''s own health figures, never fitted on market data.'
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -3117,7 +3136,8 @@ settings:
   unit: minutes
   range: 1-375
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): How the app shows, folds or sounds things; presentation, not a market claim (the T-1023 class of 18 Oct 2026).'
   enforcement: ADVISORY
   enforcement_evidence: 'core/trades/idea_match.py load_window / match_leg, called by PersonalTracker.match_ideas every worker pass; read only to label a trade.'
   decided_by: ARCHITECT
@@ -3135,7 +3155,8 @@ settings:
   unit: strike steps
   range: 0-10
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): How the app shows, folds or sounds things; presentation, not a market claim (the T-1023 class of 18 Oct 2026).'
   enforcement: ADVISORY
   enforcement_evidence: 'core/shared/contracts/nearby_strike.py load_rule / nearby, called by trades/idea_match.py match_leg (the Trades file) and ideas/ideas/personal_match.py match (taken status, paper vs real); read only to label a trade.'
   decided_by: ARCHITECT
@@ -4083,7 +4104,8 @@ settings:
   unit: MB
   range: 0-16000
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): An operations pace or bound of the app itself (no market behaviour is measured by it); tuned from the service''s own health figures, never fitted on market data.'
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -4100,7 +4122,8 @@ settings:
   unit: MB
   range: 0-6000
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): An operations pace or bound of the app itself (no market behaviour is measured by it); tuned from the service''s own health figures, never fitted on market data.'
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -4134,7 +4157,8 @@ settings:
   unit: MB
   range: 512-4096
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): An operations pace or bound of the app itself (no market behaviour is measured by it); tuned from the service''s own health figures, never fitted on market data.'
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -4151,7 +4175,8 @@ settings:
   unit: MB
   range: 0-6000
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): An operations pace or bound of the app itself (no market behaviour is measured by it); tuned from the service''s own health figures, never fitted on market data.'
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -4168,7 +4193,8 @@ settings:
   unit: MB
   range: 256-4096
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): An operations pace or bound of the app itself (no market behaviour is measured by it); tuned from the service''s own health figures, never fitted on market data.'
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -4461,7 +4487,8 @@ settings:
   unit: minutes
   range: 0-240
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): An operations pace or bound of the app itself (no market behaviour is measured by it); tuned from the service''s own health figures, never fitted on market data.'
   enforcement: ENFORCED
   enforcement_evidence: deploy/docker/rest_cycle.py ai_demand_decision; tests/ops/test_t3495_ai_on_use.py
   decided_by: ARCHITECT
@@ -4479,7 +4506,8 @@ settings:
   unit: minutes
   range: 0-1440
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): An operations pace or bound of the app itself (no market behaviour is measured by it); tuned from the service''s own health figures, never fitted on market data.'
   enforcement: ENFORCED
   enforcement_evidence: deploy/docker/rest_cycle.py ai_demand_decision; tests/ops/test_t3495_ai_on_use.py
   decided_by: ARCHITECT
@@ -4645,7 +4673,8 @@ settings:
   unit: seconds
   range: 1-3600
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): An operations pace or bound of the app itself (no market behaviour is measured by it); tuned from the service''s own health figures, never fitted on market data.'
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment (deploy/docker/compose.yaml), restart outside market hours; ask Claude.'
@@ -4662,7 +4691,8 @@ settings:
   unit: seconds
   range: 1-3600
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): An operations pace or bound of the app itself (no market behaviour is measured by it); tuned from the service''s own health figures, never fitted on market data.'
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment (deploy/docker/compose.yaml), restart outside market hours; ask Claude.'
@@ -4679,7 +4709,8 @@ settings:
   unit: fraction
   range: 0-1
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): An operations pace or bound of the app itself (no market behaviour is measured by it); tuned from the service''s own health figures, never fitted on market data.'
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment (deploy/docker/compose.yaml), restart outside market hours; ask Claude.'
@@ -4696,7 +4727,8 @@ settings:
   unit: retries
   range: 0-1000
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): An operations pace or bound of the app itself (no market behaviour is measured by it); tuned from the service''s own health figures, never fitted on market data.'
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment (deploy/docker/compose.yaml), restart outside market hours; ask Claude.'
@@ -4713,7 +4745,8 @@ settings:
   unit: seconds
   range: 1-3600
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): An operations pace or bound of the app itself (no market behaviour is measured by it); tuned from the service''s own health figures, never fitted on market data.'
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment (deploy/docker/compose.yaml), restart outside market hours; ask Claude.'
@@ -4730,7 +4763,8 @@ settings:
   unit: seconds
   range: 10-86400
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): An operations pace or bound of the app itself (no market behaviour is measured by it); tuned from the service''s own health figures, never fitted on market data.'
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment (deploy/docker/compose.yaml), restart outside market hours; ask Claude.'
@@ -5141,7 +5175,8 @@ settings:
   unit: percent
   range: 50-99
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): An operations pace or bound of the app itself (no market behaviour is measured by it); tuned from the service''s own health figures, never fitted on market data.'
   enforcement: ENFORCED
   enforcement_evidence: deploy/docker/watchdog.py jobs_cpu_step; tests/ops/test_jobs_dynamic_profile.py
   decided_by: ARCHITECT
@@ -6557,7 +6592,8 @@ settings:
   unit: objects
   range: 700-50000
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): An operations pace or bound of the app itself (no market behaviour is measured by it); tuned from the service''s own health figures, never fitted on market data.'
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
@@ -7835,7 +7871,8 @@ settings:
   unit: block
   range: 'window_seconds > 0'
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): How the app shows, folds or sounds things; presentation, not a market claim (the T-1023 class of 18 Oct 2026).'
   enforcement: ADVISORY
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -7853,7 +7890,8 @@ settings:
   unit: block
   range: 'enabled true or false'
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): The owner''s on/off decision; nothing about the market to measure.'
   enforcement: ADVISORY
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -10006,7 +10044,8 @@ settings:
   unit: callers; seconds per lane
   range: max_waiters whole number >= 1; each lane 0 < seconds <= 3600
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): An operations pace or bound of the app itself (no market behaviour is measured by it); tuned from the service''s own health figures, never fitted on market data.'
   enforcement: ENFORCED
   enforcement_evidence: 'core/kite_limiter.py _load_queue (a missing or malformed block is an import error), LaneGate (max_waiters, slot max_wait), acquire_sync / wait_limit; market_data/kite.py KiteClient._send_on; core/market_data/tests/test_t3506_bounded_kite_queue.py.'
   decided_by: ARCHITECT
@@ -10045,7 +10084,8 @@ settings:
   unit: switch; seconds
   range: enabled true or false; 0 < bench_seconds_after_429 <= 3600
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): The owner''s switch (D2, 14 Nov 2026) and a cool-down of the app''s own Kite budget; operations, not a market claim.'
   enforcement: ENFORCED
   enforcement_evidence: 'market_data/kite.py load_bulk_spread (a missing or malformed block is an error at start), KiteClient._send / _bulk_rotation / _bench; core/market_data/tests/test_d2_bulk_history_spread.py.'
   decided_by: USER
@@ -10846,8 +10886,8 @@ code_constants:
   - {file: core/shared/contracts/forward_events.py, name: EXTRAORDINARY_DIVIDEND_PCT, class: MARKET_FACT, value: 2.0, status: VALIDATED,
      meaning: "T-3552: a dividend at or above 2% of the underlying's market value is extraordinary and NSE adjusts the stock option strikes by it (below 2%: ordinary, no adjustment); the forward view says so for an open leg (act-now when the price shows it at or above 2%). Information only",
      evidence: [{"url": "https://www.nseindia.com/static/products-services/equity-derivatives-corporate-actions-adjustments", "title": "NSE, Adjustments in case of Corporate Actions (updated 14/03/2023): stock benefits adjusted (bonus, rights, merger / de-merger, amalgamation, splits, consolidations, hive-off, warrants, SPNs); dividends at and above 2% of the market value adjust the strike price; adjustment after the close of the last cum day", "retrieved": "2026-11-14"}]}
-  - {file: core/ideas/ban_list.py, name: MWPL_MAX_AGE_DAYS, class: TRADING_VALUE, value: 5, status: UNCALIBRATED,
-     meaning: "T-991: an MWPL / FutEq OI file older than this many calendar days is unknown (the card shows no near-ban line)"}
+  - {file: core/ideas/ban_list.py, name: MWPL_MAX_AGE_DAYS, class: OPERATIONS,
+     reason: "T-991: an MWPL / FutEq OI file older than this many calendar days is unknown (the card shows no near-ban line). T-1023 (16 Nov 2026): A data-freshness cut-off (how old an answer may be and still count as current), an operations rule; not a market claim."}
   - {file: core/ideas/ideas/equity.py, name: NSE_EQUITY_TICK_ABOVE, class: MARKET_FACT, value: 5.0, status: VALIDATED,
      meaning: "NSE equity tick above Rs 20,000",
      evidence: [{"url": "https://nsearchives.nseindia.com/content/circulars/CMTR67133.pdf", "title": "NSE/CMTR/67133 Revision in tick size of securities in CM segment - Update", "retrieved": "2026-10-24"}]}
@@ -10874,8 +10914,8 @@ code_constants:
      meaning: "max entry age default; mirrors settings registry alerts.max_entry_age"}
   - {file: core/ideas/ideas/vix_context.py, name: KITE_TOKEN, class: MARKET_FACT, value: 264969, status: UNVALIDATED,
      meaning: "Kite instrument token of INDIA VIX"}
-  - {file: core/ideas/ideas/vix_context.py, name: MAX_AGE_DAYS, class: TRADING_VALUE, value: 5, status: UNCALIBRATED,
-     meaning: "VIX close older than this many calendar days is stale"}
+  - {file: core/ideas/ideas/vix_context.py, name: MAX_AGE_DAYS, class: OPERATIONS,
+     reason: "VIX close older than this many calendar days is stale. T-1023 (16 Nov 2026): A data-freshness cut-off (how old an answer may be and still count as current), an operations rule; not a market claim."}
   - {file: core/ideas/ideas/vix_context.py, name: MIN_SESSIONS, class: TRADING_VALUE, value: 60, status: UNCALIBRATED,
      meaning: "fewest VIX closes before a percentile is shown"}
   - {file: core/ideas/ideas/vix_context.py, name: PERCENTILE_SESSIONS, class: TRADING_VALUE, value: 252, status: UNCALIBRATED,
@@ -10888,8 +10928,8 @@ code_constants:
      meaning: "calendar-day year used for option time to expiry (a convention)"}
   - {file: core/ideas/paper_ledger.py, name: TAPE_WINDOW_S, class: TRADING_VALUE, value: 60, status: UNCALIBRATED,
      meaning: "seconds around an event a recorded quote may price the paper fill"}
-  - {file: core/ideas/paper_replay.py, name: CONTEXT_STALE_S, class: TRADING_VALUE, value: 60.0, status: UNCALIBRATED,
-     meaning: "replay copy of the live NIFTY context stale rule (ideas/config.py freshness_seconds default)"}
+  - {file: core/ideas/paper_replay.py, name: CONTEXT_STALE_S, class: OPERATIONS,
+     reason: "replay copy of the live NIFTY context stale rule (ideas/config.py freshness_seconds default). T-1023 (16 Nov 2026): A data-freshness cut-off (how old an answer may be and still count as current), an operations rule; not a market claim."}
   - {file: core/ideas/paper_scores.py, name: HOLM_ALPHA, class: TRADING_VALUE, value: 0.05, status: UNVALIDATED,
      meaning: "family-wise alpha of the Holm correction on paper scores (a statistical convention)"}
   - {file: core/ideas/personal_day_review.py, name: FLIP_WINDOW_DEFAULT, class: TRADING_VALUE, value: 30, status: UNCALIBRATED,

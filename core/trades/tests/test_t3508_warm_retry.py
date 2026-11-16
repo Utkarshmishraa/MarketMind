@@ -1,6 +1,6 @@
 """T-3508 follow-up (coordinator 13 Nov 2026): a REQUIRED start-up warm read that failed was never asked again, so
 readiness stayed 503 until the process restarted. Now the shared runner (shared/startup_warm.py) retries it with
-back-off + jitter up to a configured limit (RetryPolicy, settings registry ops.startup_warm_retry_*, UNCALIBRATED);
+back-off + jitter up to a configured limit (RetryPolicy, settings registry ops.startup_warm_retry_*, OWNER_CHOICE);
 readiness stays honestly 503 'failed' until a retry succeeds, then recovers on its own; each read's status shows its
 attempts and last error. Optional reads are not retried. No real waits: the retry wait is a fake that records the
 seconds and holds until the test lets it go; the jitter is a seeded Random. No network, no Kite."""
@@ -173,4 +173,4 @@ def test_the_retry_values_come_from_the_environment_and_are_registered(monkeypat
                           ("STARTUP_WARM_RETRY_JITTER", 0.5), ("STARTUP_WARM_RETRY_LIMIT", 20),
                           ("STARTUP_WARM_READ_TIMEOUT_SECONDS", 90), ("STARTUP_WARM_SLOW_RETRY_SECONDS", 600)):
         assert name in rows, name
-        assert float(rows[name]["default"]) == default and rows[name]["status"] == "UNCALIBRATED"
+        assert float(rows[name]["default"]) == default and rows[name]["status"] == "OWNER_CHOICE"   # T-1023: plumbing pace
