@@ -14,6 +14,7 @@ import {trackerBaseUrl} from '@/lib/backend-transport';
 import {lastGoodText} from '@/lib/read-failure';
 import {DEFAULT_ACCOUNT, withAccount} from '@/lib/account-choice';
 import {executionPattern} from '../execution';
+import FactTiles from '@/components/ui/FactTiles';
 import {ClosedFile} from '../TradeFile';
 import {amount, tone, whenText} from '../trades-words';
 import styles from './History.module.css';
@@ -71,7 +72,9 @@ export default function RangeTrades({now = Date.now(), account = DEFAULT_ACCOUNT
       : q.error ? <ReadError what="your trades in this range" lastGood={lastGoodText(q.dataUpdatedAt)} onRetry={() => q.refetch()} />
         : !v ? <p className={styles.dim} role="status">Reading this range…</p> : <>
           {v.summaries.map(s => <Summary key={s.account?.id || 'one'} s={s} named={v.named} />)}
-          {v.pattern ? <p className={styles.dim} data-testid="exec-patterns" title={v.pattern.title || undefined}>Range · {v.pattern.text}</p> : null}
+          {v.pattern ? (v.pattern.tiles.length ? <div data-testid="exec-patterns" title={v.pattern.title || undefined}>
+            <FactTiles tiles={v.pattern.tiles} label="Exits in this range" /></div>
+            : <p className={styles.dim} data-testid="exec-patterns">{v.pattern.text}</p>) : null}
           {sel ? <div data-testid="range-file"><ClosedFile row={sel} now={now} /></div> : null}
           {v.rows.length ? <ul className={styles.rangeList} data-testid="range-rows" aria-label="Trades in this range">{v.rows.map(r => <li key={r.id}>
             <button type="button" className={styles.rangeRow} aria-pressed={picked === r.id} data-word={r.word} onClick={() => setPicked(p => (p === r.id ? null : r.id))}>

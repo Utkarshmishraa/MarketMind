@@ -3,6 +3,7 @@
 // moved back from components/personal/Performance.jsx (deleted in e2cc54be4) onto the new Trades page. The figures are the
 // trades service's (the Trades view's results part `performance`, core/trades/view_results.py); this only says them.
 // Descriptive statistics of your own closed trades, no advice.
+import {istDateWeekday} from '@/lib/ist-format';
 import {useEffect, useState} from 'react';
 import {exactMoney, percentOf} from '@/lib/ui-core/money.js';
 import {EquityChart} from './EquityChart';
@@ -10,6 +11,7 @@ import {DASH, rMult, tone} from './trades-words';
 import styles from './Trades.module.css';
 
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
+const dayOf = d => (/^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) ? istDateWeekday(`${d}T12:00:00+05:30`) : '') || d;   // UI spec X9: a day in words
 const ci = m => (Array.isArray(m?.ci95) && m.ci95.length === 2 ? m.ci95 : null);
 const trades = n => `${n ?? 0} trade${n === 1 ? '' : 's'}`;
 const signTone = v => tone(v);
@@ -109,10 +111,10 @@ export default function Performance({perf, initialOpen}) {
     <h4 className={styles.subHead}>Equity and drawdown <button type="button" className={styles.pill} aria-expanded={open}
       aria-label={`${open ? 'Close' : 'Open'} equity and drawdown chart`} onClick={toggle}>{open ? 'Close chart' : 'Open chart'}</button></h4>
     {open ? <EquityChart points={perf.equity} /> : null}
-    {days.length ? <details className={styles.noteShots}><summary>Daily figures ({days.length})</summary><div className={styles.scroll}><table className={styles.table} data-testid="equity-table">
+    {days.length ? <details className={styles.noteShots}><summary>Daily figures ({days.length})</summary><div className={styles.stackWrap}><table className={`${styles.table} ${styles.stackRows}`} data-testid="equity-table">
       <thead><tr><th scope="col">Date</th><th scope="col" className={styles.num}>Net</th><th scope="col" className={styles.num}>Cumulative</th><th scope="col" className={styles.num}>Drawdown ₹</th></tr></thead>
-      <tbody>{days.map(d => <tr key={d.date}><td>{d.date}</td><td className={styles.num} data-tone={tone(d.net)}>{d.missing || exactMoney(d.net, {sign: true})}</td>
-        <td className={styles.num} data-tone={tone(d.cumulative)}>{exactMoney(d.cumulative, {sign: true})}</td><td className={styles.num}>{exactMoney(d.drawdown, {sign: true})}</td></tr>)}</tbody>
+      <tbody>{days.map(d => <tr key={d.date}><td data-label="Date">{dayOf(d.date)}</td><td data-label="Net" className={styles.num} data-tone={tone(d.net)}>{d.missing || exactMoney(d.net, {sign: true})}</td>
+        <td data-label="Cumulative" className={styles.num} data-tone={tone(d.cumulative)}>{exactMoney(d.cumulative, {sign: true})}</td><td data-label="Drawdown ₹" className={styles.num}>{exactMoney(d.drawdown, {sign: true})}</td></tr>)}</tbody>
     </table></div></details> : null}
   </div>;
 }

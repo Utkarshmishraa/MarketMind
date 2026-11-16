@@ -676,11 +676,6 @@
      "sel": "data-testid=evening-notes",
      "restored": "owner 10 Nov 2026 (the old page's places): the evening notes are on History with the journal"
     }
-   ],
-   "steps": [
-    {
-     "click": "role=button[name=\"Journal and evening notes\"]"
-    }
    ]
   },
   {

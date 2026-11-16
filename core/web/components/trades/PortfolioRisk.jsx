@@ -108,9 +108,14 @@ export function PortfolioRiskBody({data, error = ''}) {
   </div>;
 }
 
-/** The card (its own read: every minute in session, rarely off-market). */
-export default function PortfolioRisk() {
-  const q = useQuery({queryKey: ['trades', 'portfolio-risk'], retry: false, refetchOnWindowFocus: false,
+/** The one portfolio-risk read (every minute in session, rarely off-market); Trades › Strategies' strip shares it. */
+export function usePortfolioRisk() {
+  return useQuery({queryKey: ['trades', 'portfolio-risk'], retry: false, refetchOnWindowFocus: false,
     refetchInterval: () => sessionPeriod(60_000), queryFn: () => getJson(`${trackerBaseUrl()}${PORTFOLIO_RISK_PATH}`)});
+}
+
+/** The card. */
+export default function PortfolioRisk() {
+  const q = usePortfolioRisk();
   return <PortfolioRiskBody data={q.data ?? null} error={q.error ? q.error.message || 'no answer' : ''} />;
 }

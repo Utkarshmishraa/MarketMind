@@ -101,10 +101,13 @@ export function extraKpis({totals = null, notes = null, open = [], closed = [], 
 function givenBackTile(notes, {loading, preOpen, id = 'givenback', suffix = ''}) {
   const notesOk = notes && notes.state === 'ok';
   const known = notesOk && isNum(notes.given_back);
+  // UI spec TO4 (16 Nov: "Given back · Not available"): the tile stays (T-2604) and says a value: read with no best point
+  // recorded today, nothing was given back (₹0, "no best point today"); only an unread note keeps its reason
+  const none = notesOk && !known && !preOpen;
   return {id, label: `Given back${suffix}`, help: EXTRA_HELP.givenback, ...(loading ? {value: null, loading: true} : {
-    value: known && !preOpen ? kpiMoney(notes.given_back) : null,
-    change: known && !preOpen && isNum(notes.best) ? `of today's best ${sentenceMoney(notes.best)}` : '',
-    reason: known && !preOpen ? undefined : preOpen || (notesOk ? 'No best point recorded today yet.' : notes?.reason || 'Not read yet.')})};
+    value: known && !preOpen ? kpiMoney(notes.given_back) : none ? kpiMoney(0) : null,
+    change: known && !preOpen && isNum(notes.best) ? `of today's best ${sentenceMoney(notes.best)}` : none ? 'no best point today' : '',
+    reason: (known && !preOpen) || none ? undefined : preOpen || notes?.reason || 'Not read yet.'})};
 }
 
 function allExtraKpis({totals, notes, open, closed, riskDay, loading, sessionMode}) {

@@ -66,12 +66,13 @@ describe('T-2428 Market insight first paint: nothing on screen moves when the op
   });
 });
 
-describe('T-2428 Holdings: the "kept apart" card never cuts its Trades link', () => {
-  it('the link is a line of its own, not the tail of a one-line ellipsis', () => {
+// UI spec HO6 (16 Nov): the "kept apart" explainer is a page-help line (About this page), no card of its own
+describe('T-2428 Holdings: what is kept apart is said in the page help', () => {
+  it('no explainer card; the page help names Trades › Open', async () => {
+    const {HOLDINGS_PAGE_HELP} = await import('../components/portfolio/holdings-cards.jsx');
     const view = {holdings: [{symbol: 'AAA'}], actNow: [], watch: [], withNews: [], concentration: {largest: null, topThreePct: null, perStock: []},
       sectorsKnown: false, sectors: [], sectorNote: '', excluded: 0};
-    const apart = holdingsViewCards(view, {showRupees: true, kiteAt: null}).find(c => c.id === 'apart');
-    const html = renderToStaticMarkup(apart.body);
-    expect(html).toContain('<p class="ui-state"><a href="/trades">Trades › Open</a></p>');
+    expect(holdingsViewCards(view, {showRupees: true, kiteAt: null}).find(c => c.id === 'apart')).toBeUndefined();
+    expect(HOLDINGS_PAGE_HELP[0].help).toContain('Trades › Open');
   });
 });

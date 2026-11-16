@@ -54,7 +54,7 @@ function Facts({rows}) {
 function Tiles({tiles, children}) {
   return <div className={styles.tiles} data-testid="trade-facts">
     {tiles.map(t => <div key={t.label} className={styles.tile} data-big={t.big ? 'true' : undefined}>
-      <span className={styles.tileLabel}>{t.label}<Help text={t.help} /></span>
+      <span className={styles.tileLabel} title={t.help || undefined}>{t.label}</span>
       <b className={`${styles.num} ${styles.tileValue}`} data-tone={t.tone}>{t.value}</b>
       {t.sub ? <small className={styles.tileSub}>{t.sub}</small> : null}
     </div>)}
@@ -87,9 +87,9 @@ export function OpenFile({row, now, canTrack = false, ladder = true}) {
         help: [row.carried ? 'Carried from an earlier session.' : '', row.plan_exit ? 'Exit: the time you set to exit.' : ''].filter(Boolean).join(' ') || null},
     ]}><StopTile row={row} /></Tiles>
     <dl className={styles.signals} data-testid="trade-signals">
-      <div><dt>Keep gains</dt><dd>{row.keep ? keepText(row.keep) : DASH}<Help text={row.keep?.help || 'Nothing to keep yet: the stop is below your entry and no target is reached.'} /></dd></div>
-      <div><dt>Last alert</dt><dd>{row.alert ? `${eventName(row.alert.type)} · ${whenText(row.alert.at, now)}` : DASH}<Help text={row.alert?.help || null} /></dd></div>
-      <div><dt>GIFT NIFTY read</dt><dd>{row.gift?.word || DASH}<Help text={row.gift?.help || null} /></dd></div>
+      <div><dt>Keep gains</dt><dd title={row.keep?.help || 'Nothing to keep yet: the stop is below your entry and no target is reached.'}>{row.keep ? keepText(row.keep) : DASH}</dd></div>
+      <div><dt>Last alert</dt><dd title={row.alert?.help || undefined}>{row.alert ? `${eventName(row.alert.type)} · ${whenText(row.alert.at, now)}` : DASH}</dd></div>
+      <div><dt>GIFT NIFTY read</dt><dd title={row.gift?.help || undefined}>{row.gift?.word || DASH}</dd></div>
     </dl>
     {/* owner 12 Nov 2026: no My stop / Targets / Exit at form here; the stop and targets come from Kite (GTT) and the rules */}
     <GttPlanBlock plan={row.gtt_plan} now={now} />

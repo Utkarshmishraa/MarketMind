@@ -8,8 +8,10 @@ import styles from './portfolio.module.css';
 import {exactMoney, fixed} from '@/lib/ui-core/money.js';
 import {holdingsAge, holdingsKpis, kiteFigures} from './holdings-template';
 import {buildHoldingsView} from './holdings-view';
-import {HoldingsAtOpen, holdingsViewCards} from './holdings-cards.jsx';
+import {HOLDINGS_PAGE_HELP, HoldingsAtOpen, holdingsViewCards} from './holdings-cards.jsx';
 import {holdingReviewCards} from './holding-review.jsx';
+import {usePageHelpLines} from '@/components/ui/use-page-help';
+
 import {mutualFundsCards} from './mutual-funds.jsx';
 import {useNews} from '@/hooks/useNews';
 import {mapStory} from '@/components/ai/news/model';
@@ -133,10 +135,11 @@ export default function PortfolioPage() {
   const holdingsView = useMemo(() => buildHoldingsView({rows: kiteRows, stories: (newsRead.data?.items || []).map((x) => mapStory(x)), closed}), [kiteRows, newsRead.data, closed]);
   const newsState = {error: newsRead.error ? newsRead.error.message || 'no answer' : '', at: newsRead.dataUpdatedAt || null, retry: () => newsRead.refetch()};
   const viewCards = kite ? holdingsViewCards(holdingsView, {showRupees, kiteAt, closed, news: newsState}) : [];
+  usePageHelpLines('holdings-apart', HOLDINGS_PAGE_HELP);
   // T-2507 C (design 8.2): Holdings value, Today, Total P&L, Needs a look; cash is the Desk's Size card
   const shellSession = useShellSession();   // T-2856: the shell's one session answer (before-the-open words)
   const kpis = holdingsKpis({kite, kiteAt, kiteReason, broker, needsLook: kite ? holdingsView.needsLook.length : null, showRupees, closed, session: shellSession,
-    scope: headline ? accountTitle(headline) : null, lastSession});
+    scope: headline && groups.length > 1 ? accountTitle(headline) : null, lastSession});   // UI spec HO9: the account once
   // T-3427: the holding review cards (owner only: shown where rupee values are shown), after the act-now / watch cards
   const reviewCards = showRupees ? holdingReviewCards(portfolio.review?.data) : [];
   // T-3584: Kite's mutual funds and SIPs, one card per account for the same account choice, after the stock holdings
@@ -178,7 +181,7 @@ export function accountHoldingsCards(groups, {showRupees = false, closed = false
       ? {tone: 'neutral', state: 'not-connected', title: `${name}: not logged in`, detail: g.detail || 'Log in to Kite from Settings to read its holdings.'}
       : brokerHoldingsState({connected: true}, g);
     const reason = g.ok ? undefined : notLoggedIn ? `${name}: not logged in to Kite` : broker.detail || broker.title;
-    return {id: i === 0 ? 'kite' : `kite-${g.account}`, title: `Kite holdings · ${name}`, ...holdingsAge(kite ? g.syncedAt || null : null, closed), w: 2,
+    return {id: i === 0 ? 'kite' : `kite-${g.account}`, title: groups.length > 1 ? `Kite holdings · ${name}` : 'Kite holdings', ...holdingsAge(kite ? g.syncedAt || null : null, closed), w: 2,
       ...(kite ? {} : {state: 'na', reason}),
       chip: <span className="ui-chip" data-tone={broker.tone === 'good' ? 'ok' : broker.tone === 'warn' ? 'act' : 'info'}>{notLoggedIn ? 'not logged in' : kite ? 'read-only' : 'not read'}</span>,
       body: <div data-testid="kite-account-group" data-account={g.account} data-role={g.role}>

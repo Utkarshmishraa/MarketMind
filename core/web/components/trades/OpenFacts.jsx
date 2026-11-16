@@ -9,7 +9,6 @@ import carry from '@/lib/carry-words';
 import {eventName} from '@/lib/personal-trades';
 import {istClock} from '@/lib/ist-format';
 import {sentenceMoney, signedNumber} from '@/lib/ui-core/money.js';
-import Help from './Help';
 import {priceLadder, rGauge} from './price-ladder';
 import {DASH, price, whenText} from './trades-words';
 import styles from './Trades.module.css';
@@ -33,6 +32,17 @@ export function TargetsCard({row, now}) {
   const lad = priceLadder(row);
   const moves = Array.isArray(row.file?.stop_moves) ? row.file.stop_moves : [];
   const net = lad.rungs.some(r => r.netPerLot != null);
+  const steps = lad.rungs.filter(r => r.kind === 'step');   // UI spec TO8: the per-lot milestones behind a fold
+  const rung = r => <div key={r.key} role="row" className={styles.ladderRow} data-kind={r.kind} data-missing={r.missing ? 'true' : undefined}
+    data-reached={r.reachedAt ? 'true' : undefined} data-testid={`ladder-${r.key}`} title={rungTitle(r, now)}>
+    <span className={styles.rLabel} role="cell"><span className={styles.rung} aria-hidden="true" />{r.label}
+      {r.reachedAt ? <small className={styles.reached} data-testid={`ladder-${r.key}-hit`}> ✓ {whenText(r.reachedAt, now)}</small> : null}</span>
+    <span className={styles.num} role="cell">{r.missing ? DASH : price(r.price)}</span>
+    {lad.underlying ? <span className={styles.num} role="cell" data-testid={`ladder-${r.key}-under`}>{isNum(r.underlyingAt) ? r.underlyingAt.toFixed(1) : ''}</span> : null}
+    <span className={styles.num} role="cell" data-tone={moneyTone(r.rupees)}>{whole(r.rupees)}</span>
+    <span className={styles.num} role="cell" data-tone={moneyTone(r.perLot)} data-testid={`ladder-${r.key}-lot`}>{whole(r.perLot)}</span>
+    {net ? <span className={styles.num} role="cell" data-tone={moneyTone(r.netPerLot)} data-testid={`ladder-${r.key}-net`}>{whole(r.netPerLot)}</span> : null}
+  </div>;
   return <section className={styles.fileCard} data-testid="file-targets">
     <h4 className={styles.subHead}>Targets and stop</h4>
     <div className={styles.ladder} role="table" aria-label="Price ladder, highest first" data-testid="price-ladder"
@@ -45,17 +55,11 @@ export function TargetsCard({row, now}) {
         <span role="columnheader" title="One lot, from your entry, before charges">Per lot</span>
         {net ? <span role="columnheader" title="One lot, after the round-trip charges (the profit steps)">Net / lot</span> : null}
       </div>
-      {lad.rungs.map(r => <div key={r.key} role="row" className={styles.ladderRow} data-kind={r.kind} data-missing={r.missing ? 'true' : undefined}
-        data-reached={r.reachedAt ? 'true' : undefined} data-testid={`ladder-${r.key}`} title={rungTitle(r, now)}>
-        <span className={styles.rLabel} role="cell"><span className={styles.rung} aria-hidden="true" />{r.label}
-          {r.reachedAt ? <small className={styles.reached} data-testid={`ladder-${r.key}-hit`}> ✓ {whenText(r.reachedAt, now)}</small> : null}</span>
-        <span className={styles.num} role="cell">{r.missing ? DASH : price(r.price)}</span>
-        {lad.underlying ? <span className={styles.num} role="cell" data-testid={`ladder-${r.key}-under`}>{isNum(r.underlyingAt) ? r.underlyingAt.toFixed(1) : ''}</span> : null}
-        <span className={styles.num} role="cell" data-tone={moneyTone(r.rupees)}>{whole(r.rupees)}</span>
-        <span className={styles.num} role="cell" data-tone={moneyTone(r.perLot)} data-testid={`ladder-${r.key}-lot`}>{whole(r.perLot)}</span>
-        {net ? <span className={styles.num} role="cell" data-tone={moneyTone(r.netPerLot)} data-testid={`ladder-${r.key}-net`}>{whole(r.netPerLot)}</span> : null}
-      </div>)}
+      {lad.rungs.filter(r => r.kind !== 'step').map(rung)}
     </div>
+    {steps.length ? <details data-testid="ladder-steps"><summary className={styles.dim}>Per-lot milestones ({steps.length})</summary>
+      <div className={styles.ladder} role="table" aria-label="Per-lot milestones" data-under={lad.underlying ? 'true' : undefined} data-net={net ? 'true' : undefined}>
+        {steps.map(rung)}</div></details> : null}
     {moves.length ? <ul className={styles.moves} aria-label="Stop moves">{moves.map((m, i) => <li key={`${m.at}-${i}`} data-testid="stop-move">
       Stop {isNum(m.from) ? `${price(m.from)} → ` : ''}<b className={styles.num}>{price(m.to)}</b> · {whenText(m.at, now)}{m.who ? ` · ${m.who}` : ''}</li>)}</ul> : null}
   </section>;
@@ -70,7 +74,7 @@ export function StopTile({row}) {
   const g = rGauge(r.r_now);
   const value = isNum(r.value) ? sentenceMoney(-r.value, {sign: true}) : r.text;
   return <div className={styles.tile} data-testid="file-risk" data-state={r.state}>
-    <span className={styles.tileLabel}>At the stop<Help text={[r.text, r.help].filter(Boolean).join(' · ')} /></span>
+    <span className={styles.tileLabel} title={[r.text, r.help].filter(Boolean).join(' · ') || undefined}>At the stop</span>
     <b className={`${styles.num} ${styles.tileValue}`} data-tone={RISK_TONES[r.state] || 'act'} data-testid="risk-value">{value}</b>
     {g ? <span className={styles.gauge} role="meter" aria-valuemin={-1} aria-valuemax={3} aria-valuenow={g.value} aria-label="Trade R now"
       data-testid="r-gauge" title="1 trade R = the loss down to the stop at entry">
@@ -129,7 +133,7 @@ export function planChips(row) {
 export function PlanChips({row}) {
   const chips = planChips(row);
   return <ul className={styles.chips} aria-label="Plan and GTT" data-testid="file-plan">{chips.map(c => <li key={c.key} data-chip={c.key}>
-    <span className="ui-chip" data-tone={c.tone}>{c.text}</span><Help text={c.help} /></li>)}</ul>;
+    <span className="ui-chip" data-tone={c.tone} title={c.help || undefined}>{c.text}</span></li>)}</ul>;
 }
 
 /** Events and how the money is counted, folded at the bottom of the file. */
