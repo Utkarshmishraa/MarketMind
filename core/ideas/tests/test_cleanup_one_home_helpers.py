@@ -47,9 +47,20 @@ def test_parse_number_never_reads_a_bool(value, expected) -> None:
     assert numeric.parse_number(value) == expected
 
 
-@pytest.mark.parametrize("value,expected", [(0, 1.0), (13.0, 10.0), (14.0, 20.0), (230.0, 250.0), (0.07, 0.05)])
-def test_nice_step(value, expected) -> None:
+# The answers of the two former copies (backtest.core.engine.nice_step: the fallback strike step from spot;
+# collector.validation.nice_step: a variant's step from a share of the entry), whose bodies were identical (AST hash
+# checked when they were merged): the step is the first of 1, 2, 2.5, 5, 10 x 10^k with value <= step x 1.25.
+@pytest.mark.parametrize("value,expected", [(0, 1.0), (-1, 1.0), (0.06, 0.05), (0.07, 0.1), (1, 1), (12, 10),
+                                            (12.5, 10), (13.0, 20), (25, 20), (30, 25), (62.5, 50), (63, 100),
+                                            (230.0, 200), (1250, 1000), (1300, 2000)])
+def test_nice_step_keeps_the_former_copies_answers(value, expected) -> None:
     assert numeric.nice_step(value) == pytest.approx(expected)
+
+
+def test_every_former_nice_step_caller_uses_the_one_home() -> None:
+    from backtest.core import engine
+    from collector import validation
+    assert engine.nice_step is numeric.nice_step and validation.nice_step is numeric.nice_step
 
 
 def test_env_float(monkeypatch) -> None:
