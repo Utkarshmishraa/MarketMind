@@ -286,7 +286,9 @@ def _deps(store, at, pending) -> LaneDeps:
 
     async def signals(_at):
         return []
-    return LaneDeps(params=baseline_only(load_params()), tokens={}, contracts={"BANKNIFTY": _chain()},
+    params = baseline_only(load_params())   # the scenarios off; this source on (baseline_only switches it off too)
+    params["option_lane"]["index_expansion"]["enabled"] = True
+    return LaneDeps(params=params, tokens={}, contracts={"BANKNIFTY": _chain()},
                     index_tokens={"NIFTY": NIFTY_T, "BANKNIFTY": BANK_T}, bars=bars, quote_reader=quotes,
                     watchlist=lambda day: None, prev_levels=lambda day, roots: {}, signals=signals,
                     clock=lambda: clock, monotonic=lambda: next(ticks) * 0.01, recorder=record.StoreRecorder(store),

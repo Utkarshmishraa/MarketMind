@@ -53,9 +53,21 @@ def _due(at: datetime, opened: datetime) -> bool:
     return int((at - opened).total_seconds() // 60) % int(expansion.CANDLE.total_seconds() // 60) <= 2
 
 
-async def lane_triggers(deps: LaneDeps, xcfg: dict, index_roots: tuple, day: date, at: datetime, win,
-                        done: dict) -> list:
-    """This close's index expansion triggers of every judged index (expansion.triggers)."""
+async def lane_triggers(deps: LaneDeps, xcfg: dict | None, index_roots: tuple, day: date, at: datetime, win,
+                        done: dict, others: list = (), waiting: set = frozenset()) -> list:
+    """This close's index expansion triggers of every judged index (expansion.triggers); [] when switched off
+    (``xcfg`` None). A trigger on the same index, side and candle as a level row of this close (``others``) stays the
+    row's; none while one of the same index and side waits on its price read (``waiting``, as the runner's other
+    retried sources), unless it is that one."""
+    if xcfg is None:
+        return []
+    rowed = {(t.root, t.side, t.bar_close_at) for t in others}
+    return [t for t in await _triggers(deps, xcfg, index_roots, day, at, win, done)
+            if (t.root, t.side, t.bar_close_at) not in rowed
+            and (t.trigger_id in deps.pending or (t.root, t.side, t.source) not in waiting)]
+
+
+async def _triggers(deps: LaneDeps, xcfg: dict, index_roots: tuple, day: date, at: datetime, win, done: dict) -> list:
     judged, skipped = roots(deps, day, tuple(index_roots))
     for root, why in skipped.items():
         if (day, root) not in _SKIPPED_SAID:

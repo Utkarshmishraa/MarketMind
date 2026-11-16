@@ -140,11 +140,7 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
         triggers += [t for t in await shock_read.lane_triggers(deps, scfg, rows, day, at, win, done, _bars_of)
                      if t.trigger_id in deps.pending or (t.root, t.side, t.source) not in waiting]
     ecfg = expansion_read.settings(deps.params)   # owner 16 Nov 2026: index breakout / breakdown on its own trend
-    if ecfg is not None:   # the same index candle as a level row this close stays the row's
-        rowed = {(t.root, t.side, t.bar_close_at) for t in triggers}
-        triggers += [t for t in await expansion_read.lane_triggers(deps, ecfg, cfg["index_roots"], day, at, win, done)
-                     if (t.root, t.side, t.bar_close_at) not in rowed
-                     and (t.trigger_id in deps.pending or (t.root, t.side, t.source) not in waiting)]
+    triggers += await expansion_read.lane_triggers(deps, ecfg, cfg["index_roots"], day, at, win, done, triggers, waiting)
     listed = fire.listed_roots(deps.contracts, day)   # a My strategy signal on an underlying with no contract: nothing
     signals = [s for s in (await deps.signals(at) if settings.live() else []) if str(s.get("symbol")) in listed]
     triggers += fire.strategy_triggers(signals, grades, windows, done, at, int(cfg["max_retry_closes"]))
@@ -163,8 +159,7 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
             fresh[tid] = replace(fresh[tid], bar_close_at=first)
     retried = set(deps.pending) | set(firsts)
     # the contract choice counts sessions to expiry on the calendar file (options.sessions_to_expiry): off the loop
-    rules = {watch.SHOCK: scfg["contract"] if scfg is not None else None,
-             watch.INDEX_EXPANSION: ecfg["contract"] if ecfg is not None else None}
+    rules = {watch.SHOCK: (scfg or {}).get("contract"), watch.INDEX_EXPANSION: (ecfg or {}).get("contract")}
     chosen, choices = await asyncio.to_thread(_choose_all, list(fresh.values()), settings, deps.contracts, day,
                                               deps.params, rules)
     seen_at = deps.clock()
@@ -321,9 +316,8 @@ async def _bar_levels(deps: LaneDeps, day: date, roots: list[str]) -> dict[str, 
 
 def _choose_all(triggers: list, settings, contracts: dict, day: date, params: dict,
                 rules: dict | None = None) -> tuple[dict, dict]:
-    """({trigger id: (contract | None, My strategy | None)}, {trigger id: the record of the choice}). ``rules``:
-    {source: its own contract rule} (T-3704: a shock's ATM; owner 16 Nov 2026: an index expansion's ATM or one strike
-    in the money, its expiry by the lane's one rule); any other source the baseline rule."""
+    """({trigger id: (contract | None, My strategy | None)}, {trigger id: the record of the choice}). ``rules``: {source:
+    its own contract rule} (T-3704 shock, owner 16 Nov 2026 index expansion); any other source the baseline rule."""
     chosen, choices = {}, {}
     for trigger in triggers:
         strategy = settings.by_family(trigger.family) if trigger.source == fire.MY_STRATEGY else None
