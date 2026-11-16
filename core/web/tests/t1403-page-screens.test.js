@@ -4,7 +4,7 @@ import {kiteAccountsKpis, kiteUseFigure} from '../components/system/kite-account
 import {kiteUsageRows} from '../components/system/kite-usage';
 import {paperKpi} from '../components/paper-ledger/paper-board';
 import {newsKpis} from '../components/ai/news/news-screens';
-import {chartKpis, INDEX_PRICE_REASON} from '../components/chart/chart-kpis';
+import {chartKpis} from '../components/chart/chart-kpis';
 import {candleSession} from '../lib/market-day.js';
 import {BOARD_AI_ON} from './e2e/support/ops-board-fixture';
 import LIVE_BOARD from './fixtures/t1623-board-live-24-oct.json';
@@ -90,32 +90,39 @@ describe('Charts', () => {
     expect(v.price.change).toBe('+3.0 % from the open');
     expect(v.price.detail).toMatch(/Change: from the shown session's first candle open to the price now \(not the previous close the market strip uses\)\.$/);
   });
-  it('no trade: the levels say so; an index shows no price (the header has it) and no volume; a stop already passed is red', () => {
-    const v = byId(chartKpis({d: {closed, lastPrice: 103, age: {}, indexSeries: true}, view: {option: false, trade: null}}));
-    // T-2907: the tile says why on its face (old: value null, drawn as a bare "Not available"); the reason stays its tooltip
-    expect(v.price).toMatchObject({label: 'Price now', value: 'Top strip', reason: INDEX_PRICE_REASON});   // T-2620: the tile stays
-    expect([v.stop.value, v.t1.value, v.volume.value]).toEqual(['No trade', 'No trade', 'None']);
-    expect(byId(chartKpis({d: {closed, lastPrice: 103, age: {}}, view: {option: true, trade: {...trade, status: 'CLOSED'}}})).stop)
-      .toMatchObject({value: 'Trade shut', reason: 'your trade on this symbol is closed'});
-    expect(byId(chartKpis({d: {closed, lastPrice: 103, age: {}}, view: {option: false, trade: null}})).price.label).toBe('Price now');
-    expect(v.stop.reason).toBe('no trade of yours on this symbol today');
-    expect(v.volume.reason).toBe('indices have no traded volume');
+  // UI WP-2 (spec CH1, owner review 17 Nov 2026): no "Top strip", "No trade" or "None" tiles: an index shows its price and
+  // its change from the open; without an open trade the stop and Target 1 tiles are the nearest levels above and below
+  const lines = [{title: 'PDH 108', price: 108, group: 'prev'}, {title: 'PDL 96', price: 96, group: 'prev'}, {title: 'ORH 105', price: 105, group: 'orb'},
+    {title: 'RNG H 104', price: 104, group: 'range'}];
+  it('no open trade: the nearest level above and below; an index shows its price and its change from the open', () => {
+    const v = byId(chartKpis({d: {closed, lastPrice: 103, age: {}, indexSeries: true, lines}, view: {option: false, trade: null}}));
+    expect(v.price).toMatchObject({label: 'Price now', value: '103.00'});
+    expect(v.price.change).toBeUndefined();
+    expect(v.change).toMatchObject({label: 'From the open', value: '+3.00 %'});
+    expect(v.above).toMatchObject({label: 'Level above', value: '2.00', change: '105.00', detail: 'Opening range high at 105.00'});
+    expect(v.below).toMatchObject({label: 'Level below', value: '7.00', detail: 'Yesterday low at 96.00'});
+    expect(v.stop).toBeUndefined();
+    expect(v.volume).toBeUndefined();
+    const all = chartKpis({d: {closed, lastPrice: 103, age: {}, indexSeries: true, lines}, view: {trade: null}});
+    for (const k of all) expect(String(k.value)).not.toMatch(/^(Top strip|No trade|None|Trade shut)$/);
+    const shut = byId(chartKpis({d: {closed, lastPrice: 103, age: {}, lines}, view: {option: true, trade: {...trade, status: 'CLOSED'}}}));
+    expect(shut.stop).toBeUndefined();
+    expect(shut.above.value).toBe('2.00');
+    expect(byId(chartKpis({d: {closed, lastPrice: 120, age: {}, lines}, view: {trade: null}})).above).toMatchObject({value: null, reason: 'no level drawn above the price'});
     expect(byId(chartKpis({d: {closed, lastPrice: 97, age: {}}, view: {option: true, trade}})).stop).toMatchObject({unit: 'past', state: 'crit'});
     expect(byId(chartKpis({d: {closed, lastPrice: 97, age: {tone: 'CLOSED'}}, view: {option: true, trade}})).stop).toMatchObject({unit: 'past', state: 'info', closed: true});
     expect(chartKpis({d: {closed: [], lastPrice: null, age: {}}, view: {}, loading: true}).every(k => k.loading)).toBe(true);
   });
   // T-2620: the strip added "Price now" once the subject was decided (an index while nothing is picked, then the open
-  // trade's option): phone CLS 0.22. The tile set is the same before and after the subject is known, loading or not.
-  it('T-2620: the same five tiles in the same order before and after the subject is known', () => {
-    const ids = kpis => kpis.map(k => k.id);
-    const five = ['price', 'stop', 't1', 'range', 'volume'];
+  // trade's option): phone CLS 0.22. The strip has five tiles before and after the subject is known, loading or not.
+  it('T-2620: five tiles before and after the subject is known', () => {
     const undecided = chartKpis({d: {closed: [], lastPrice: null, age: {}, indexSeries: true}, view: {option: false, trade: null, indexSeries: true}, loading: true});
-    expect(ids(undecided)).toEqual(five);
+    expect(undecided).toHaveLength(5);
     expect(undecided.every(k => k.loading)).toBe(true);
     for (const d of [{closed, lastPrice: 103, age: {}, indexSeries: true}, {closed, lastPrice: 103, age: {}}, {closed: [], lastPrice: null, age: {}}]) {
       for (const view of [{option: true, trade}, {option: false, trade: null}]) {
-        expect(ids(chartKpis({d, view, staleSeconds: 60})), JSON.stringify({index: d.indexSeries, option: view.option})).toEqual(five);
-        expect(ids(chartKpis({d: {...d, closed: [], lastPrice: null}, view, loading: true}))).toEqual(five);
+        expect(chartKpis({d, view, staleSeconds: 60}), JSON.stringify({index: d.indexSeries, option: view.option})).toHaveLength(5);
+        expect(chartKpis({d: {...d, closed: [], lastPrice: null}, view, loading: true})).toHaveLength(5);
       }
     }
   });

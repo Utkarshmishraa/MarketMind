@@ -10,6 +10,15 @@ import {whenText} from '@/components/trades/trades-words';
 export const KITE_ALERTS_PATH = '/api/trades/personal/kite-alerts';
 const SHOWN = 8;   // a compact list: the latest triggered first; the rest are on Kite
 
+/** UI WP-2 (spec H8, owner review 16 Nov: "1 alert on Kite, 1 on" and "COCHINSHIP on" read as a cut account name): an
+ *  alert's status as a word of its own ("Active", "Off") and the count line in full words. */
+export const alertStatusWord = s => (s === 'on' ? 'Active' : s ? String(s).charAt(0).toUpperCase() + String(s).slice(1) : 'Not known');
+export function alertsHeadline(rows) {
+  if (!rows.length) return 'No alert set on Kite';
+  const active = rows.filter(r => r.status === 'on').length;
+  return `${rows.length} alert${rows.length === 1 ? '' : 's'} on Kite · ${active} active`;
+}
+
 /** The card's body for one answer (pure: tests render it with a fixed answer and clock). */
 export function KiteAlertsBody({data, error = '', now = Date.now()}) {
   if (error) return <p className="ui-state" data-tone="act" data-testid="kite-alerts-unreadable">Your Kite alerts not read: {error}</p>;
@@ -17,9 +26,9 @@ export function KiteAlertsBody({data, error = '', now = Date.now()}) {
   if (data.state !== 'ok') return <p className="ui-state" data-testid="kite-alerts-not-read">Your Kite alerts not read: {data.reason || 'no answer'}</p>;
   const rows = Array.isArray(data.rows) ? data.rows : [];
   return <div data-testid="kite-alerts">
-    <p className="ui-state">{data.headline}</p>
+    <p className="ui-state" data-testid="kite-alerts-headline">{alertsHeadline(rows)}</p>
     {rows.length ? <ul aria-label="Your Kite alerts">{rows.slice(0, SHOWN).map(r => <li key={r.id || r.name} data-testid="kite-alert" data-status={r.status}>
-      <b>{r.name}</b> <span className="ui-chip" data-tone={r.status === 'on' ? 'ok' : 'info'} title={r.why_off || undefined}>{r.status}</span>
+      <b>{r.name}</b> <span className="ui-chip" data-tone={r.status === 'on' ? 'ok' : 'info'} title={r.why_off || undefined}>{alertStatusWord(r.status)}</span>
       <br /><small>{r.condition || 'condition not given'}</small>
       <br /><small>{r.last_triggered ? `Last triggered ${whenText(r.last_triggered, now)}` : r.times ? `Triggered ${r.times} time${r.times === 1 ? '' : 's'}` : 'Not triggered yet'}
         {r.kind ? ` · ${r.kind}` : ''}</small>

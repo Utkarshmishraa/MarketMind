@@ -65,9 +65,10 @@ describe('Dashboard: your Kite alerts', () => {
   it('lists name, condition, on or off and the last trigger', () => {
     const now = Date.parse('2026-11-12T15:00:00+05:30');
     const words = text(render(<KiteAlertsBody data={ALERTS} now={now} />));
-    expect(words).toMatch(/2 alerts on Kite, 1 on/);
-    expect(words).toMatch(/SIM NIFTY above on NIFTY 50 last price at or above 26,000\.00 Last triggered 09:31/);
-    expect(words).toMatch(/SIM SBIN below off SBIN last price at or below 780\.50 Not triggered yet/);
+    // UI WP-2 (spec H8): the status is a word of its own (Active / Off), never a bare "on" that reads like a cut name
+    expect(words).toMatch(/2 alerts on Kite · 1 active/);
+    expect(words).toMatch(/SIM NIFTY above Active NIFTY 50 last price at or above 26,000\.00 Last triggered 09:31/);
+    expect(words).toMatch(/SIM SBIN below Off SBIN last price at or below 780\.50 Not triggered yet/);
     expect(text(render(<KiteAlertsBody data={{state: 'not_read', reason: 'Kite is not logged in'}} />)))
       .toMatch(/Your Kite alerts not read: Kite is not logged in/);
   });

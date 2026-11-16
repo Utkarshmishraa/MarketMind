@@ -29,6 +29,12 @@ export function PickBar({indices = [], selectedKey, onSelect, stockValue = '', o
       <div className={styles.indexPick} role="group" aria-label="Indices" data-rail="indices">
         {indices.map(it => <button key={it.key} type="button" className={styles.pickBtn} aria-pressed={selectedKey === it.key} onClick={() => onSelect(it)}>{it.label}</button>)}
       </div>
+      {/* UI WP-2 (spec CH8): on a phone the index chips are this one select (CSS shows one or the other) */}
+      <select className={`${styles.select} ${styles.indexSelect}`} aria-label="Index" data-testid="chart-index-select"
+        value={indices.some(it => it.key === selectedKey) ? selectedKey : ''} onChange={e => { const it = indices.find(x => x.key === e.target.value); if (it) onSelect(it); }}>
+        {indices.some(it => it.key === selectedKey) ? null : <option value="">Index…</option>}
+        {indices.map(it => <option key={it.key} value={it.key}>{it.label}</option>)}
+      </select>
       <form className={styles.stockForm} onSubmit={onStockSubmit} role="search" onKeyDown={e => { if (e.key === 'Escape' && open) { e.preventDefault(); onStockClear?.(); } }}>
         <label htmlFor="live-chart-stock" className="ui-sr">Search stocks or options</label>
         <div className={styles.row}>
@@ -59,7 +65,7 @@ export function Toolbar({pick = null, d, liveStatus, range, onRange, timeframe, 
     <div className={styles.toolbar} data-testid="live-chart-toolbar">
       <div className={styles.toolRow}>
         {pick}
-        <label className={styles.segWrap}><span className={styles.segLabel}>Timeframe</span>
+        <label className={styles.segWrap}><span className={styles.segLabel}>Candle</span>
           <select className={styles.select} aria-label="Timeframe" value={timeframe} onChange={e => onTimeframe(e.target.value)} data-testid="live-chart-timeframe">
             {TIMEFRAMES.map(t => <option key={t.id} value={t.id}>{timeframeLabel(t.id).split(' (')[0]}</option>)}
           </select></label>
