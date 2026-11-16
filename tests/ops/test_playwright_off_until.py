@@ -116,5 +116,5 @@ def test_the_change_impact_gate_drops_the_browser_set_and_its_build_and_says_so(
 
 def test_the_specs_stay():
     specs = list((ROOT / "core" / "web" / "tests" / "e2e").glob("*.spec.ts"))
-    assert len(specs) > 30, "the switch pauses runs; it never deletes a spec"
+    assert len(specs) >= 29, "the switch pauses runs; it never deletes a spec (29 since the 17 Nov duplicate cleanup)"
     assert "BROWSER_SET" in (ROOT / "core" / "web" / "playwright.config.ts").read_text(encoding="utf-8")
