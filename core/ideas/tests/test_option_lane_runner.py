@@ -304,3 +304,35 @@ def test_t3658_a_good_read_never_waits(store):
     at, waited = OPENED + timedelta(minutes=10, seconds=2), []
     (result,) = asyncio.run(runner.run_bar_close(at, _rereading(lane, at, waited)))
     assert result.state == "ALERTED" and result.delay_s == 5.0 and waited == [] and lane.quote_reads == 1
+
+
+def test_review_a_f4_a_good_quote_is_judged_at_its_own_read_time_not_aged_by_another_contracts_re_read(store):
+    """Review A F-4: two triggers on one close; one contract's first read fails, the other's quote is 6 s old. Before,
+    the lane slept QUOTE_REREAD_S and judged EVERY contract at the later clock: the good quote became 16 s old (> the
+    15 s limit) and waited a minute as RETRY. Now each quote is judged at its own read time: both are alerted."""
+    from dataclasses import replace
+    tcs = [Contract(f"TCS26NOV{k}CE", 2000 + k, "TCS", EXPIRY, float(k), "CE", 500, 0.05, "NFO")
+           for k in range(1460, 1560, 20)]
+    body = {**BODY, "picks": [*BODY["picks"], {**BODY["picks"][0], "symbol": "TCS", "daily_key": "TCS"}]}
+    first = {"TCS": True}
+
+    def answer(c, now):
+        if c["tradingsymbol"].startswith("TCS") and first["TCS"]:
+            first["TCS"] = False
+            return None, "no quote came back"
+        return _good(c, now, age_s=6.0)
+    lane = Lane(store, answer)
+    at, waited = OPENED + timedelta(minutes=10, seconds=2), []
+    deps = _rereading(lane, at, waited)
+
+    async def bars(token, interval, since):
+        return _bars(int((at - OPENED).total_seconds() // 60))
+    clock = deps.clock
+
+    async def quotes(contracts):   # each answer stamped 6 s before the moment it is read
+        return {c["tradingsymbol"]: answer(c, clock()) for c in contracts}
+    deps = replace(deps, bars=bars, quote_reader=quotes, tokens={"RELIANCE": 7, "TCS": 8}, contracts={"RELIANCE": CHAIN, "TCS": tcs},
+                   watchlist=lambda day: body)
+    results = asyncio.run(runner.run_bar_close(at, deps))
+    assert waited == [runner.QUOTE_REREAD_S]
+    assert sorted((r.symbol, r.state) for r in results) == [("RELIANCE", "ALERTED"), ("TCS", "ALERTED")]
