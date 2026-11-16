@@ -386,11 +386,6 @@ def _get_config() -> _Config:
         return _config
 
 
-def get_keyword_ticker_map() -> list[tuple[str, str]]:
-    """Return the keyword → NSE symbol map (auto-built from Nifty 500)."""
-    return _get_config().keyword_ticker_map
-
-
 def get_sector_benchmarks() -> dict[str, list[dict]]:
     """Return sector → benchmark stock list, keyed by NSE industry name."""
     return _get_config().sector_benchmarks

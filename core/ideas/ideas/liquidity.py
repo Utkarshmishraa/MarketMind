@@ -326,23 +326,6 @@ def _running_flights() -> list[Flight]:
     return _FLIGHTS.running() + _HELD_FLIGHTS.running() + _NO_WAIT_FLIGHTS.running()
 
 
-def quote_coming(answer) -> bool:
-    """T-2396: True for a no-wait read's answer whose quote was asked in the background and has not arrived yet."""
-    return isinstance(answer, tuple) and len(answer) == 2 and answer[0] is None and answer[1] == QUOTE_COMING
-
-
-def stale_copy(answer) -> bool:
-    """T-2402 (live 2 Nov: first sights 25-178 min after their bar, contracts flipping strike between passes): True for
-    a no-wait read's expired copy of an earlier read (cache_read STALE_CACHE / LAST_LIVE / STREAM_*: NOT_FRESH_READS)
-    while a fresh read is fetched in the background. Such a copy says nothing about the strike's liquidity NOW: judged
-    on it, a screen symbol revisited a minute after its quote landed read 'option chain is stale (61s old)', so the walk
-    refused the rule strike and chose a farther one, or no strike at all, pass after pass."""
-    if not (isinstance(answer, tuple) and len(answer) == 2 and isinstance(answer[0], dict)):
-        return False
-    read = answer[0].get("cache_read")
-    return isinstance(read, dict) and read.get("read") in NOT_FRESH_READS
-
-
 def _quote_key(tradingsymbol: str) -> str:
     return f"{_base()}|quote|{tradingsymbol}"
 
