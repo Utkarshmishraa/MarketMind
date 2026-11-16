@@ -189,7 +189,6 @@ span.idxSpark { display: none; }
 .scope :global(.ui-card-head) { min-height: 30px; }
 /* T-1481: a footer line gives way (ellipsis, full text in its title) so the Glossary button beside it stays on a 390 px screen */
 .footText { overflow-wrap: break-word; flex: 1 1 auto; min-width: 0; }
-.heatCtl .select { width: 132px; min-height: 22px; height: 22px; padding: 0 4px; font-size: var(--f12); }
 .heatCtl .seg button { min-height: 22px; height: 22px; padding: 0 8px; font-size: var(--f12); }
 
 /* T-1394 port: the card bodies of the one-layout Dashboard (parts.jsx). Each body fits its half-height card; a long list
@@ -223,3 +222,7 @@ p.dim { line-height: 16px; }
 /* T-3637: Events: the nearest event leads, a few bullets, the rest behind more */
 .eventLead { margin: 0 0 4px; font-weight: 600; overflow-wrap: break-word; }
 .eventBullets { margin: 0 0 4px; padding-left: 16px; display: grid; gap: 2px; overflow-wrap: break-word; }
+/* owner 16 Nov 2026: the page's one index switcher: one row that scrolls sideways inside itself, nothing else moves */
+.indexBar { min-width: 0; max-width: 100%; }
+.indexBar :global(.ui-choices) { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+.indexBar :global(.ui-choices) > * { flex: none; }
