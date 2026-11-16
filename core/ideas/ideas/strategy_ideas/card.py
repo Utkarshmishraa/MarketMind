@@ -111,6 +111,8 @@ def certification_lines(idea: dict) -> list[str]:
     """The certification state in words, then whether it is takeable (only with the owner's approval)."""
     cert = idea.get("certification") or {}
     said = [_cut(f"Certification: {cert['words']}")] if cert.get("words") else []
+    if cert.get("earliest_words") and not idea.get("takeable"):   # owner 16 Nov 2026 night: when it could be ready
+        said.append(_cut(f"When: {cert['earliest_words']}"))
     if idea.get("takeable"):
         return [*said, "Takeable: certified on its paper record and approved by you. Never an order."]
     return [*said, "Not takeable yet: it needs a certified paper record and your approval. Never an order."]

@@ -89,8 +89,10 @@ def certification_reader(root: Path | None) -> Callable[[str, str], dict]:
     def read(template: str, underlying: str) -> dict:
         cell = ((body or {}).get("cells") or {}).get(f"{template}|{underlying}") or {}
         ok = cell.get("state") == pp.TAKEABLE and cell.get("takeable") is True
+        status = cell.get("status") if isinstance(cell.get("status"), dict) else {}
         return {"state": cell.get("state") or "NOT_CERTIFIED", "words": cell.get("words")
-                or "Not certified: no paper record yet", "takeable": ok, "as_of": (body or {}).get("generated_at")}
+                or "Not certified: no paper record yet", "takeable": ok, "as_of": (body or {}).get("generated_at"),
+                "earliest": status.get("earliest"), "earliest_words": status.get("earliest_words")}
     return read
 
 

@@ -76,3 +76,18 @@ def _legs_of(store, template):
     with store.connect() as conn:
         rows = [a for a in service.read(conn, now=t3612.NOW) if a["kind"] == "STRATEGY_IDEA"]
     return next(a["detail"]["idea"]["legs"] for a in rows if a["detail"]["idea"]["template"] == template)
+
+
+def test_the_row_reads_the_status_and_says_when_it_could_be_certifiable(tmp_path):
+    import json
+    path = tmp_path / live.CERTIFICATION
+    path.parent.mkdir(parents=True)
+    words = "not in this window: 19 more forward sessions needed, 18 left before 15 Dec 2026"
+    path.write_text(json.dumps({"cells": {"IRON_CONDOR|NIFTY": {
+        "state": "PAPER_RECORD", "words": "Paper record: 1 of 20 sessions",
+        "status": {"earliest": None, "earliest_words": words}}}}), encoding="utf-8")
+    cert = live.certification_reader(tmp_path)("IRON_CONDOR", "NIFTY")
+    assert cert["earliest_words"] == words and cert["takeable"] is False
+    idea = {**t3612._attached("IRON_CONDOR"), "certification": cert}
+    lines = card_mod.card(idea)["lines"]
+    assert f"When: {words}" in lines and all(len(x) < 100 for x in lines)
