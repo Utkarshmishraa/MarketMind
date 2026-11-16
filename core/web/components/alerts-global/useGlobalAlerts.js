@@ -23,7 +23,6 @@ import {monitorPath} from './monitor-paths';
 import fx from './fx';
 import {createShellSound} from './coordinator';
 import {offerToChrome} from './chrome-notify';   // T-3102
-import {deskInPage, onDeskInPage} from './desk-presence';
 import {tradeLinkOf} from './alert-count';
 import {ACK_PATH, ACKED_KEY, ACKS_PATH, ALERTS_POLL_MS, alertsPollMs, DISMISS_PATH, drainSounds, handledIds, isAlertRaised, pruneSoundQueue, rollSoundQueues, shellPollMs, FIRED_KEY, PREFS_KEY,
   SNOOZE_PATH, ackBody, activeSnoozes, bannerItems, bannerLine, clearAllPlan, criticalAlertKeys, dismissBody, evaluate,
@@ -289,7 +288,6 @@ export function useGlobalAlerts(pathname, readOnly) {
     const coord = createShellSound({
       isPhone: () => touchPhone(window),
       storage: storage(),
-      deskInPage,   // T-1601: the React Desk in this page: a desk tab in the election; the shell plays the Desk's sounds itself
       audioReady: soundReady,   // T-3111: a tab whose audio runs wins the election over one nobody clicked
       id: `s-${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`,
     });
@@ -318,8 +316,6 @@ export function useGlobalAlerts(pathname, readOnly) {
     // Unlock after the target's click handler: unlocking on pointerdown can rerender the rail before its first button click.
     const unlock = (ev) => { if (ev.isTrusted && !isSoundToggleEvent(ev)) enableSound(); };
     const detach = soundToggle.attach(toggleSound);
-    // T-1601: the React Desk mounting / leaving re-runs the election at once (a desk tab owns sound) and reads alerts now
-    const offDesk = onDeskInPage(() => { coord.tick(); if (coord.shouldPoll(document.hidden) && Date.now() - s.lastPoll >= ALERTS_POLL_MS) poll(); });
     publish();
     const onHide = () => coord.leave();
     window.addEventListener('focus', onFocus);
@@ -362,7 +358,7 @@ export function useGlobalAlerts(pathname, readOnly) {
       document.removeEventListener('visibilitychange', onVisible);
       document.removeEventListener('click', unlock);
       document.removeEventListener('keydown', unlock);
-      detach(); offDesk();
+      detach();
       coord.stop(); s.coord = null;
       setTitleFlash(null);
     };

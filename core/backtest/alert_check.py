@@ -50,7 +50,7 @@ MIA = Path(__file__).resolve().parents[1]
 ALERTS_YAML = MIA / "config" / "alerts.yaml"
 RISK_YAML = MIA / "config" / "risk.yaml"
 IDEAS_YAML = MIA / "config" / "ideas.yaml"
-IST = timezone(timedelta(hours=5, minutes=30))
+from shared.session import IST   # T-2838: the one IST constant
 
 RAISE = ("FIRED", "REFIRED", "ESCALATED")   # decisions that show a new alert to the trader
 RANK = {"info": 1, "action": 2, "critical": 3}

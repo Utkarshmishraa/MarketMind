@@ -4,6 +4,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 from shared.data_dirs import BROKER_ENV_FILE, IDEAS_DATA_DIR   # T-2508: the data keeps its folder
+from shared.contracts import trades_client   # T-2838: the one trades URL rule
 
 
 # the store's default place when ORCHESTRATOR_DB_PATH is unset (T-3023: research guards read it here, never name the file)
@@ -157,7 +158,7 @@ def load_settings() -> Settings:
         ).strip(),
         config_dir=config_dir,
         trade_tracker_url=(
-            os.getenv("TRADE_TRACKER_URL", "http://127.0.0.1:8002").strip() or None
+            trades_client.base_url() or None
         ),
         candle_history_minutes=int(os.getenv("CANDLE_HISTORY_MINUTES", "200")),
         candle_refresh_interval_seconds=int(

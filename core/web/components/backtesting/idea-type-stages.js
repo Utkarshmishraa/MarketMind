@@ -3,7 +3,6 @@
 // monitor's queue.proven_types.stages). RESEARCH -> BACKTESTED -> PAPER TESTING -> PROVEN -> READY FOR USER REVIEW, with
 // WATCH apart. Pure: no fetch, no clock, no rule (every state and sentence is the server's).
 
-export const STAGES_PATH = '/api/ideas/idea-types/stages';
 export const LADDER = Object.freeze(['RESEARCH', 'BACKTESTED', 'PAPER TESTING', 'PROVEN', 'READY FOR USER REVIEW']);
 // the card face's short value (GlanceRows: a 1-3 word answer); the full sentence is the row's drawer
 const SHORT = Object.freeze({RESEARCH: 'Research', BACKTESTED: 'Backtested', 'PAPER TESTING': 'Paper testing',

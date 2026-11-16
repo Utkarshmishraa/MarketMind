@@ -21,10 +21,11 @@ def test_top_level_visit_redirects_to_the_web_desk(monkeypatch):
     monkeypatch.delenv("MARKETMIND_WEB_URL", raising=False)
     monkeypatch.delenv("MARKETMIND_WEB_PORT", raising=False)
     with tempfile.TemporaryDirectory() as directory, _client(directory) as client:
-        for path in ("/", "/dashboard"):
-            r = client.get(path, headers={"Sec-Fetch-Dest": "document"}, follow_redirects=False)
-            assert r.status_code == 302, path
-            assert r.headers["location"] == "http://testserver:4000/ideas", path   # T-1603: the live port
+        r = client.get("/", headers={"Sec-Fetch-Dest": "document"}, follow_redirects=False)
+        assert r.status_code == 302
+        assert r.headers["location"] == "http://testserver:4000/ideas"   # T-1603: the live port
+        # T-2838: the retired Dashboard name has no route left (old code: 302 to the Desk)
+        assert client.get("/dashboard", follow_redirects=False).status_code == 404
         # behind the web app's proxy (/orchestrator-ui): the same origin's Desk page
         r = client.get("/", headers={"Sec-Fetch-Dest": "document", "X-Forwarded-Host": "127.0.0.1:4000"}, follow_redirects=False)
         assert r.status_code == 302 and r.headers["location"] == "/ideas"

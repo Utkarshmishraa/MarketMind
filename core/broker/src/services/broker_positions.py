@@ -23,7 +23,6 @@ import threading
 import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
-from zoneinfo import ZoneInfo
 
 import httpx
 from shared.contracts import market_data_client
@@ -45,7 +44,7 @@ except ImportError:  # pragma: no cover
 
 from src.services import kite_auth_service, trade_journal
 
-IST = ZoneInfo("Asia/Kolkata")
+from shared.session import IST   # T-2838: the one IST constant
 log = logging.getLogger(__name__)
 
 SESSION_INVALID = "Kite session not valid on this machine today (T-207)"

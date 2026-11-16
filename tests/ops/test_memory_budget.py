@@ -8,7 +8,7 @@
    with one line (exit 75), while a backtest runs in the jobs container or the VM is short of memory; the watchdog writes
    the file it reads; the backtest rebuild yields when the VM is short of memory.
 3. Test copies on disk (/var/tmp), only the tests' temp files in /dev/shm.
-4. The watchdog writes an incident row below VM_FREE_INCIDENT_MB (UNCALIBRATED, in config).
+4. The watchdog writes an incident row below VM_FREE_INCIDENT_MB (OWNER_CHOICE: an operations bound, in config; T-1023).
 Each test fails on the old behaviour. No Docker or WSL is called; fixed inputs."""
 from __future__ import annotations
 
@@ -139,12 +139,12 @@ def test_the_backtest_workers_fit_the_jobs_limit_below_the_rebuild_stop():
     assert float(parallel["vm_free_min_mb"]) > 0
 
 
-def test_the_thresholds_are_in_config_and_marked_uncalibrated():
+def test_the_thresholds_are_in_config_and_marked_owner_choice():
     registry = yaml.safe_load((ROOT / "core" / "config" / "settings_registry.yaml").read_text(encoding="utf-8"))
     rows = {r.get("source", {}).get("key"): r for r in registry["settings"] if isinstance(r, dict)}
     for key in ("VM_FREE_HOLD_MB", "VM_FREE_INCIDENT_MB"):
         assert _conf(key).isdigit(), key
-        assert rows[key]["status"] == "UNCALIBRATED", key
+        assert rows[key]["status"] == "OWNER_CHOICE", key   # T-1023: an operations bound, no market claim
     assert int(_conf("VM_FREE_INCIDENT_MB")) < int(_conf("VM_FREE_HOLD_MB")), "tests stop before the incident level"
     assert _conf("HEAVY_WORK_WAIT_MINUTES").isdigit() and _conf("HEAVY_WORK_FILE").endswith("heavy-work.json")
 

@@ -424,27 +424,28 @@
 
   // ── T-394.3 sound ownership (docs/designs/T-394-app-shell.md §5; docs/reviews/2026-10/ux-T-394-review.md must-fix 3) ──
   // Exactly ONE MarketMind tab plays alert sounds: a tab that can sound first (T-3111: `audio`, its AudioContext is running: a
-  // hidden Desk tab nobody clicked outranked a visible tab with sound on, so nothing played), then a Desk tab, then the most recently focused tab.
+  // hidden Desk tab nobody clicked outranked a visible tab with sound on, so nothing played), then the most recently focused tab.
   // Every tab writes one small record to localStorage and runs the same election, so all of them agree without a leader
-  // (T-1758: the framed Desk and its parent-verdict rule are gone with the old Desk, T-1645). Sound only: every banner,
+  // (T-1758: the framed Desk and its parent-verdict rule are gone with the old Desk, T-1645; its desk-tab priority went
+  // with the old Desk page, T-3266). Sound only: every banner,
   // flash and title change stays in every tab. No storage (blocked): each tab owns itself (never silent by error).
   const OWNER_PREFIX = 'mm-sound-peer:';
   const OWNER_STALE_MS = 90000;   // longer than Chrome's 1-minute timer alignment for long-hidden tabs; a closed tab removes its record
   const OWNER_BEAT_MS = 10000;
-  // Pure: the winning record id, or null. Records whose audio runs first; then Desk records; then the most recent focus; then the smaller id (stable tie).
+  // Pure: the winning record id, or null. Records whose audio runs first; then the most recent focus; then the smaller id (stable tie).
   function electSoundOwner(peers, now, staleMs = OWNER_STALE_MS) {
     const live = (Array.isArray(peers) ? peers : []).filter(p => p && p.id && Number.isFinite(Number(p.seen)) && now - Number(p.seen) <= staleMs);
     if (!live.length) return null;
     const heard = live.some(p => p.audio) ? live.filter(p => p.audio) : live;
-    const pool = heard.some(p => p.desk) ? heard.filter(p => p.desk) : heard;
+    const pool = [...heard];
     pool.sort((a, b) => (Number(b.focusedAt) || 0) - (Number(a.focusedAt) || 0) || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
     return String(pool[0].id);
   }
-  // One participant. env = {storage, id, desk, focusedAt, now(), onChange(owner, winnerId), prefix, staleMs}. No timers inside:
+  // One participant. env = {storage, id, focusedAt, now(), onChange(owner, winnerId), prefix, staleMs}. No timers inside:
   // the caller calls beat() on its own tick and onStorage() from the window 'storage' event (both tested in node).
   function createSoundOwner(env = {}) {
     const prefix = env.prefix || OWNER_PREFIX, staleMs = env.staleMs || OWNER_STALE_MS, now = env.now || (() => Date.now());
-    const self = {id: str(env.id) || `t-${Math.random().toString(36).slice(2, 10)}`, desk: Boolean(env.desk), focusedAt: Number(env.focusedAt) || 0, audio: false};
+    const self = {id: str(env.id) || `t-${Math.random().toString(36).slice(2, 10)}`, focusedAt: Number(env.focusedAt) || 0, audio: false};
     let owner = false, winner = null, stopped = false;
     const store = () => env.storage || null;
     const remove = key => { try { if (store()) store().removeItem(key); } catch { /* storage blocked */ } };
@@ -480,9 +481,8 @@
     return {
       get id() { return self.id; },
       beat, elect,
-      // patch: {desk, focusedAt, audio}
+      // patch: {focusedAt, audio}
       update(patch = {}) {
-        if ('desk' in patch) self.desk = Boolean(patch.desk);
         if ('audio' in patch) self.audio = Boolean(patch.audio);
         if ('focusedAt' in patch) self.focusedAt = Number(patch.focusedAt) || 0;
         return beat();

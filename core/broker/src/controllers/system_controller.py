@@ -110,11 +110,12 @@ def _session_today(now=None) -> dict:
     """T-1271: MIA owns the market calendar (core/shared/session.py via market_state_service), so the Start AI relay
     tells AIAD whether today is a session; only then does the session end bound AIAD's keep-alive (T-2206: the idle
     keep-alive, never beyond that end). trading_day None = the calendar does not cover today (AIAD fails closed)."""
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timezone
+    from shared.session import IST   # T-2838: the one IST constant
 
     from src.services import market_state_service
 
-    day = (now or datetime.now(timezone.utc)).astimezone(timezone(timedelta(hours=5, minutes=30))).date()
+    day = (now or datetime.now(timezone.utc)).astimezone(IST).date()
     try:
         trading = market_state_service.is_trading_day(day)
     except Exception:   # noqa: BLE001 - an unreadable calendar is "unknown" (fail closed in AIAD), never a failed start

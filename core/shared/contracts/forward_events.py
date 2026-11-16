@@ -278,6 +278,3 @@ def next_master_expiry(events: Iterable[dict], day: date) -> date | None:
     days = [d for d in (_day(e.get("effective_at")) for e in events if e.get("kind") == "EXPIRY") if d and d >= day]
     return min(days) if days else None
 
-
-def next_session_after(day: date, schedule=None) -> date:
-    return shared.session.next_session(day, schedule=schedule)

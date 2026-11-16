@@ -364,8 +364,3 @@ def get_news_item(item_id: str, force: bool) -> dict | None:
             pass
     return market_feed.get_news_item(item_id=item_id, force=False)
 
-
-def recent_items(limit: int = 200) -> list[dict]:
-    """The current stories (legacy shape) for consolidation and deep dives: AIAD's, else the stored ones."""
-    return list_news(region="ALL", large_only=False, include_us_macro=True, min_sources=1, offset=0,
-                     limit=limit, force=False).get("items", [])

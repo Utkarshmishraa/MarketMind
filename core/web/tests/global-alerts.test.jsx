@@ -187,18 +187,18 @@ describe('T-1399 the one Alert box (T-1360): on every page; CRITICAL pinned; See
   });
 });
 
-// T-1645: the Desk is the React Desk in the page (desk-presence.js); the framed Desk's hello / verdict protocol is deleted
+// T-1645: the framed Desk's hello / verdict protocol is deleted; the desk-tab priority went with the old Desk page (T-3266)
 describe('sound ownership: exactly one tab plays', () => {
   const origin = () => {
     const m = new Map();
     return { get length() { return m.size; }, key: (i) => [...m.keys()][i] ?? null, getItem: (k) => (m.has(k) ? m.get(k) : null),
       setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) };
   };
-  function shells(n, deskTabs = []) {
+  function shells(n) {
     let t = 1000;
     const storage = origin();
     const now = () => t;
-    const list = Array.from({ length: n }, (_, i) => createShellSound({ storage, id: `S${i}`, now, deskInPage: () => deskTabs.includes(i) }));
+    const list = Array.from({ length: n }, (_, i) => createShellSound({ storage, id: `S${i}`, now }));
     list.forEach((s) => { s.start(); s.setPath('/home'); });
     return { list, step: (ms = 1000) => { t += ms; return t; }, elect: () => list.forEach((s) => s.onStorage({ key: fx.OWNER_PREFIX })) };
   }
@@ -210,13 +210,6 @@ describe('sound ownership: exactly one tab plays', () => {
     expect(list.map((s) => s.isOwner())).toEqual([false, true, false]);
     step(); list[2].focus(); elect();
     expect(list.map((s) => s.shellPlays())).toEqual([false, false, true]);
-    expect(playing(list)).toBe(1);
-  });
-
-  it('the Desk tab wins over a more recently focused tab and plays itself; exactly one plays', () => {
-    const { list, step, elect } = shells(3, [0]);
-    step(); list[0].focus(); step(); list[2].focus(); elect();
-    expect(list.map((s) => s.shellPlays())).toEqual([true, false, false]);
     expect(playing(list)).toBe(1);
   });
 

@@ -77,22 +77,6 @@ def load_records(conn) -> list[dict]:
     return out
 
 
-def load_fills(conn, account: str | None = None) -> list[dict]:
-    """The server's captured broker fills (broker_fills, one account). Every row must parse (fills_basis.parse_fill)."""
-    accounts = [r[0] for r in conn.execute("SELECT DISTINCT account FROM broker_fills").fetchall()]
-    if account is None:
-        if len(accounts) != 1:
-            raise SystemExit(f"broker_fills holds {len(accounts)} accounts; pass --account")
-        account = accounts[0]
-    fills = []
-    for row in conn.execute("SELECT payload FROM broker_fills WHERE account=?", (account,)).fetchall():
-        fill = fills_basis.parse_fill(json.loads(row[0]))
-        if fill is None:
-            raise SystemExit("an unusable broker fill was found; nothing is planned")
-        fills.append(fill)
-    return fills
-
-
 def _signed(fill: dict) -> int:
     return fill["quantity"] if fill["side"] == "BUY" else -fill["quantity"]
 

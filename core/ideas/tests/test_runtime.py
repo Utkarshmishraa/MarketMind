@@ -241,7 +241,7 @@ class ApiTests(unittest.TestCase):
             # T-1645: the old Desk page and its files are deleted; this service's page sends every visit to the web Desk
             self.assertEqual(dashboard.status_code, 302)
             self.assertTrue(dashboard.headers["location"].endswith("/ideas"))
-            self.assertEqual(dashboard_route.status_code, 302)
+            self.assertEqual(dashboard_route.status_code, 404)   # T-2838: the retired Dashboard route is gone
             self.assertEqual(review_js.status_code, 404)
             self.assertEqual(documentation.status_code, 404)
             self.assertEqual(status.status_code, 200)
