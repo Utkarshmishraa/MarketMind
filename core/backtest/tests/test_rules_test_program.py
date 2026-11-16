@@ -58,3 +58,29 @@ def test_grade_bars():
     assert rtp.grade(100, 80, 100, 3.5, True, 10) == "PROVEN"
     assert rtp.grade(100, 80, 100, 3.5, True, -5) == "SMALL EDGE"
     assert rtp.grade(100, 80, 100, 1.0, True, 10) == "NO EDGE"
+
+
+class P:
+    def __init__(self, o, h, l, c):
+        self.open, self.high, self.low, self.close = o, h, l, c
+
+
+def test_thirds_ladder_moves_the_stop_up_the_ladder():
+    # entry 100, stop 80 (R 20): T1 120, T2 130, T3 146.6; after T1 the stop is at cost, after T2 at T1
+    bars = [P(100, 121, 99, 118), P(118, 131, 117, 125), P(125, 126, 119, 119)]
+    f = rtp.walk_legs(bars, 100.0, 100.0, 80.0, 0.0, [(1, 1.0), (1, 1.5), (1, 2.33)], "ladder")
+    assert [(round(px, 2), what) for _, px, what in f] == [(120.0, "TARGET"), (130.0, "TARGET"), (119.95, "STOP_AT_COST")]
+
+
+def test_near_miss_moves_the_stop_to_cost():
+    bars = [P(100, 119.5, 99, 110), P(110, 111, 99.5, 100)]
+    f = rtp.walk_legs(bars, 100.0, 100.0, 80.0, 0.0, [(1, 1.0)], "none", near_miss=True)
+    assert f[0][2] == "STOP_AT_COST"
+    plain = rtp.walk_legs(bars, 100.0, 100.0, 80.0, 0.0, [(1, 1.0)], "none")
+    assert plain[0][2] == "TIME"
+
+
+def test_day_high_break_needs_two_closes():
+    d = day_of(date(2023, 1, 2), [95, 95.5, 95.2, 95.4, 96, 96.2] + [95] * 60)
+    sigs = rtp.day_hl_sustain([d], "NIFTY", "N8")
+    assert [(s.side, s.close_at.strftime("%H:%M")) for s in sigs] == [("CE", "09:45")]

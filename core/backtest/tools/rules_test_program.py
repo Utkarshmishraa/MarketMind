@@ -209,14 +209,24 @@ def level_signals(days: list[Day], root: str, trend: Trend15, regime: Regime, ni
     3 of 4 with the breakout vote given); ``retry``: a refused trigger is tried again on a later close still beyond the
     level (owner 16 Nov 2026)."""
     out = []
+    ranges: list[float] = []
     for d in days:
+        atr = statistics.mean(ranges[-14:]) if len(ranges) >= 14 else None
+        if d.c5:
+            ranges.append(max(x.high for x in d.c5) - min(x.low for x in d.c5))
         if d.prev is None:
             continue
         for side, level, sg in (("CE", d.prev[0], 1), ("PE", d.prev[1], -1)):
+            near = None          # the first close within 0.25 x the 14-session mean range of the level (the "watch")
             for c in d.c5:
                 close_at = c.at + STEP
+                if near is None and atr and abs(c.close - level) <= 0.25 * atr:
+                    near = close_at
                 if not in_window(d, close_at) or sg * (c.close - level) <= 0:
                     continue
+                lag = None if near is None else int((close_at - near).total_seconds() // 60)
+                lag_tag = ("lag=cold" if lag is None or lag <= 5 else "lag=<15" if lag < 15 else "lag=15-40" if lag <= 40
+                           else "lag=>40")
                 if router:
                     word = (own_regime or regime).word(close_at)
                     if word not in ROUTER:
@@ -229,9 +239,9 @@ def level_signals(days: list[Day], root: str, trend: Trend15, regime: Regime, ni
                         if retry:
                             continue
                         break
-                    tags = (f"regime={word}",)
+                    tags = (f"regime={word}", lag_tag)
                 else:
-                    tags = ()
+                    tags = (lag_tag,)
                 out.append(Signal(rule, root, d.day, close_at, side, c.close, level, tags=tags, **kw))
                 break
     return out
@@ -521,6 +531,27 @@ def expiry_momentum(days, root, rule, expiry_days: set, at=time(13, 30), min_mov
     return out
 
 
+def day_hl_sustain(days, root, rule, after=time(9, 30)):
+    """N8 (evidence images, tips channel: a hypothesis): a 5-minute close after ``after`` beyond the session's running
+    high (low) of the earlier candles, and the NEXT close also beyond that level: CE (PE) on the second close;
+    invalidation = the broken level; one per side a session; first OTM, held to the close."""
+    out = []
+    for d in days:
+        done = set()
+        for i in range(1, len(d.c5) - 1):
+            c, nxt = d.c5[i], d.c5[i + 1]
+            if (c.at + STEP).time() <= after:
+                continue
+            hi, lo = max(x.high for x in d.c5[:i]), min(x.low for x in d.c5[:i])
+            for side, lvl, sg in (("CE", hi, 1), ("PE", lo, -1)):
+                if side in done or sg * (c.close - lvl) <= 0 or sg * (nxt.close - lvl) <= 0:
+                    continue
+                if in_window(d, nxt.at + STEP):
+                    out.append(Signal(rule, root, d.day, nxt.at + STEP, side, nxt.close, lvl))
+                    done.add(side)
+    return out
+
+
 def gap_rules(days, root, go: bool, rule, min_gap=0.3, minutes=15):
     """N6: gap >= ``min_gap`` % from the previous close. GO: the first close beyond the opening range IN the gap's
     direction; FADE: the first close beyond it AGAINST the gap. Tagged by gap size (<0.5, 0.5-1, >=1 %); invalidation =
@@ -653,8 +684,101 @@ class OptionModel:
                             lot=c.lot_size, model=ex.MODELS[name], cell=cell, tick=TICK, costs=costs, symbol=self.root,
                             bar_close=p0)
             out[name] = {"result": r["result"], "net": r["net"], "r": r["r"], "loss_per_lot": r["loss_per_lot"],
-                         "why": r.get("reason")}
+                         "why": r.get("reason"), "exit_at": r.get("exit_at")}
+        h = ex.half_spread(cell, ex.MODELS["base"])
+        if h is not None and bars:
+            out["exits"] = exit_policies(bars, p0, stop, h, c.lot_size, costs, self.root)
+            out["limit_retrace"] = limit_retrace(bars, p0, stop, h, c.lot_size, costs, self.root, max(1, 15 // d.bar_minutes))
         return out
+
+
+LADDER = (1.0, 1.5, 2.33)        # options.targets_r (the lane's T1 / T2 / T3)
+
+
+def walk_legs(bars: list, entry_fill: float, p0: float, stop: float, h: float, legs: list, manage: str,
+              near_miss: bool = False) -> list:
+    """Units held from ``entry_fill`` on premium bars (the base model: a sale at the bar's mid x (1 - h) - 1 tick; a target
+    limit fills at its level when the bid trades 1 tick through it; a stop-market at min(stop, open) x (1 - h) - 1 tick;
+    stop first on a bar touching both; a stop change applies from the next bar). ``legs`` = [(units, target R or None)];
+    ``manage``: "none", "cost" (stop to entry after the first target) or "ladder" (after the k-th target the stop moves to
+    the (k-1)-th, after the first to entry). ``near_miss``: the stop moves to entry once a bar's high reached 95 % of T1's
+    distance and it closed back under that. -> [(units, fill, outcome)]."""
+    R = p0 - stop
+    open_legs = [(u, None if k is None else p0 + k * R) for u, k in legs]
+    cur, filled, done, armed = stop, [], 0, False
+    for b in bars:
+        if b.low <= cur:
+            px = max(min(cur, b.open) * (1 - h) - TICK, 0.0)
+            filled += [(u, px, "STOP" if cur < p0 else "STOP_AT_COST") for u, _ in open_legs]
+            return filled
+        new_cur = cur
+        for u, t in list(open_legs):
+            if t is not None and b.high * (1 - h) >= t + TICK:
+                filled.append((u, t, "TARGET"))
+                open_legs.remove((u, t))
+                done += 1
+                if manage == "cost":
+                    new_cur = max(new_cur, p0)
+                elif manage == "ladder":
+                    new_cur = max(new_cur, p0 if done == 1 else p0 + LADDER[done - 2] * R)
+        if not open_legs:
+            return filled
+        if near_miss and not armed and b.high >= p0 + 0.95 * R and b.close < p0 + 0.95 * R:
+            armed, new_cur = True, max(new_cur, p0)
+        cur = new_cur
+    last = bars[-1]
+    filled += [(u, max(last.close * (1 - h) - TICK, 0.0), "TIME") for u, _ in open_legs]
+    return filled
+
+
+def _net(filled: list, entry_fill: float, lot: int, costs, symbol) -> float | None:
+    import option_charges
+    total = 0.0
+    for u, px, _ in filled:
+        fee = option_charges.round_trip(entry_fill, px, u * lot, costs, None, symbol)
+        if fee is None:
+            return None
+        total += (px - entry_fill) * u * lot - fee
+    return round(total, 2)
+
+
+POLICIES = {"single_T0.85": ([(1, 0.85)], "none", False), "single_T1.0": ([(1, 1.0)], "none", False),
+            "single_T1.5": ([(1, 1.5)], "none", False), "single_hold": ([(1, None)], "none", False),
+            "single_T1_nearmiss": ([(1, 1.0)], "none", True),
+            "half_T1_2T1": ([(1, 1.0), (1, 2.0)], "cost", False),
+            "thirds_ladder": ([(1, 1.0), (1, 1.5), (1, 2.33)], "ladder", False),
+            "thirds_ladder_nearmiss": ([(1, 1.0), (1, 1.5), (1, 2.33)], "ladder", True),
+            "thirds_T0.85": ([(1, 0.85), (1, 1.5), (1, 2.33)], "ladder", False)}
+
+
+def exit_policies(bars: list, p0: float, stop: float, h: float, lot: int, costs, symbol) -> dict:
+    """The same alert under each exit policy (evidence-image items 1, 7, 9): net per lot (a 2- or 3-lot policy is
+    divided by its lots; one brokerage per order) and the first leg's outcome."""
+    entry = p0 * (1 + h) + TICK
+    out = {}
+    for name, (legs, manage, nm) in POLICIES.items():
+        f = walk_legs(bars, entry, p0, stop, h, legs, manage, nm)
+        net = _net(f, entry, lot, costs, symbol)
+        lots = sum(u for u, _ in legs)
+        out[name] = {"net_per_lot": None if net is None else round(net / lots, 2), "lots": lots,
+                     "first": f[0][2] if f else None}
+    return out
+
+
+def limit_retrace(bars: list, p0: float, stop: float, h: float, lot: int, costs, symbol, minutes: int = 15) -> dict:
+    """Evidence-image item 6: instead of paying the ask now, rest a buy limit at the trigger's mid premium ``p0`` for
+    ``minutes`` bars: it fills when the ask (mid x (1 + h)) trades at or under it; then the single T1 exit from the next
+    bar. -> {state: FILLED_WON / FILLED_LOST / FILLED_TIME / NEVER_FILLED, net}."""
+    for i, b in enumerate(bars[:minutes]):
+        if b.low * (1 + h) <= p0:
+            rest = bars[i + 1:]
+            if not rest:
+                break
+            f = walk_legs(rest, p0, p0, stop, h, [(1, 1.0)], "none")
+            net = _net(f, p0, lot, costs, symbol)
+            word = {"TARGET": "FILLED_WON", "STOP": "FILLED_LOST"}.get(f[0][2], "FILLED_TIME")
+            return {"state": word, "net": net, "minute": i}
+    return {"state": "NEVER_FILLED", "net": 0.0}
 
 
 # -- conditions (labels for the coverage matrix and the per-cell results) --
@@ -695,7 +819,7 @@ RULES = ("L1_ALONE", "L1_ROUTER", "L1_ROUTER_NORETRY", "L1_ROUTER_OWNREGIME", "L
          "L1_ROUTER_RISKSKIP40", "L1_ROUTER_EMTARGET", "L1_ROUTER_ATM", "L1_ROUTER_EXIT60", "L1_ROUTER_EXIT120",
          "EXPANSION", "EXPANSION_WHOLEDAY", "EXPANSION_RISKCAP40", "EXPANSION_EMTARGET",
          "SCEN", "SCEN_T1POLICY", "SCEN_OWNREGIME", "S2A_V", "N1_ORB_RETEST", "N2_TWAP_RECLAIM", "N3_SHOCK_PULLBACK",
-         "N4_FAILED_BREAK", "N5_EXPIRY_MOMENTUM", "N6_GAP_GO", "N6_GAP_FADE")
+         "N4_FAILED_BREAK", "N5_EXPIRY_MOMENTUM", "N6_GAP_GO", "N6_GAP_FADE", "N8_DAYHL_SUSTAIN")
 SCENARIOS = ("S1", "S2A", "S3", "B2", "B3", "S2B", "R1", "R2", "R3")
 
 
@@ -750,6 +874,8 @@ def signals_for(root: str, days: list[Day], trend: Trend15, nifty_regime: Regime
         out["N5_EXPIRY_MOMENTUM"] = expiry_momentum(days, root, "N5_EXPIRY_MOMENTUM", expiry_days)
     if w("N6_GAP_GO"):
         out["N6_GAP_GO"] = gap_rules(days, root, True, "N6_GAP_GO")
+    if w("N8_DAYHL_SUSTAIN"):
+        out["N8_DAYHL_SUSTAIN"] = day_hl_sustain(days, root, "N8_DAYHL_SUSTAIN")
     if w("N6_GAP_FADE"):
         out["N6_GAP_FADE"] = gap_rules(days, root, False, "N6_GAP_FADE")
     return out
@@ -1012,6 +1138,77 @@ def equity_rows(sym: str, daily: list, dev_last: str, params: dict, costs: dict)
     return out
 
 
+def ema_reclaim_rows(sym: str, daily: list, days: list[Day], costs, min_below: int = 5, hold_sessions: int = 5) -> list[dict]:
+    """N9 (evidence images, tips channel: a hypothesis): after >= ``min_below`` sessions closing under both the daily
+    EMA100 and EMA200 (as of the previous close), the first hourly candle (12 five-minute bars from the open) closing above
+    both, with the daily RSI(14) rising: buy at the next 5-minute open; stop = the lowest low of the last 3 hourly candles;
+    target 2 R; held at most ``hold_sessions`` sessions (time exit at the last close). On the UNDERLYING (cash, Rs 1,00,000,
+    dated delivery charges), one trade at a time: the option leg is not modelled for multi-session holds here."""
+    import option_charges
+    from shared.contracts import indicators as ind
+    closes = [b.close for b in daily]
+    sess = [b.session for b in daily]
+    e100, e200, rsi = ind.ema(closes, 100), ind.ema(closes, 200), ind.rsi(closes, 14)
+    pos = {d: i for i, d in enumerate(sess)}
+    flat = [(k, b) for k, d in enumerate(days) for b in d.m1]
+    start_of = {}
+    for n, (k, _) in enumerate(flat):
+        start_of.setdefault(k, n)
+    out, busy = [], -1
+    for k, d in enumerate(days):
+        i = pos.get(d.day)
+        if i is None or i < 3 or None in (e100[i - 1], e200[i - 1], rsi[i - 1], rsi[i - 2]) or start_of.get(k, -1) <= busy:
+            continue
+        below = 0
+        for j in range(i - 1, max(i - 40, 0), -1):
+            if e100[j] is not None and e200[j] is not None and closes[j] < min(e100[j], e200[j]):
+                below += 1
+            else:
+                break
+        if below < min_below or not rsi[i - 1] > rsi[i - 2]:
+            continue
+        level = max(e100[i - 1], e200[i - 1])
+        rows = d.m1
+        hours = [rows[x:x + 12] for x in range(0, len(rows), 12) if len(rows[x:x + 12]) == 12]
+        for hidx, hcandle in enumerate(hours):
+            if hcandle[-1].close <= level:
+                continue
+            n = start_of[k] + (hidx + 1) * 12
+            if n >= len(flat):
+                break
+            entry = flat[n][1].open
+            stop = min(b.low for hc in hours[max(0, hidx - 2):hidx + 1] for b in hc)
+            if not stop < entry:
+                break
+            target = entry + 2 * (entry - stop)
+            px, res, m = None, "TIME", n
+            for m in range(n, len(flat)):
+                kk, b = flat[m]
+                if kk - k >= hold_sessions:
+                    m -= 1
+                    break
+                if b.low <= stop:
+                    px, res = min(stop, b.open), "STOP"
+                    break
+                if b.high >= target:
+                    px, res = max(target, b.open), "TARGET"
+                    break
+            if px is None:
+                px = flat[m][1].close
+            busy = m
+            qty = 100000.0 / entry
+            block = (option_charges.schedule_for(costs, d.day)[0] or {}).get("equity_delivery")
+            fee = option_charges.tariff_round_trip(entry, px, qty, "BUY", block, "equity_delivery")
+            if fee is not None:
+                net = (px - entry) * qty - fee["total"]
+                out.append({"rule": "N9_EMA100_200_RECLAIM", "root": "STOCK", "symbol": sym, "session": d.day.isoformat(),
+                            "side": "BUY", "state": "PRICED", "risk_pct": round((entry - stop) / entry * 100, 2),
+                            "base": {"result": res, "net": round(net, 2)}, "stress": {"net": round(net - 200.0, 2)},
+                            "conditions": None, "hour": None})
+            break
+    return out
+
+
 def run_stocks(out: Path, limit: int | None = None, span: tuple[str, str] | None = None, parts: set[str] | None = None) -> dict:
     """The stock rules over the development sessions: L5 shock and N7 RS leaders (MODELLED ATM option on the stock's
     5-minute bars, the corrected cost model) on today's F&O stocks (survivorship: said on every figure), and the equity
@@ -1022,7 +1219,7 @@ def run_stocks(out: Path, limit: int | None = None, span: tuple[str, str] | None
     from backtest.tools.index_study_common import development_windows
     from shared.contracts.ideas_params import load_params
     from shared.contracts.kite_names import INDEX_SPOT_NAMES
-    parts = parts or {"options", "equity"}
+    parts = parts or {"options", "equity", "reclaim"}
     out.mkdir(parents=True, exist_ok=True)
     config = load_config()
     cache = Cache(data_root(config), config)
@@ -1073,6 +1270,18 @@ def run_stocks(out: Path, limit: int | None = None, span: tuple[str, str] | None
                             "side": c["side"], "hour": hour_bucket(c["close_at"]), "rel_pct": round(c["rel"], 2)})
                 sink.write(json.dumps(row, default=str) + "\n")
         sink.flush()
+    if "reclaim" in parts:
+        costs = option_charges.load_costs()
+        n = 0
+        for sym in fo:
+            daily = [b for b in cache.daily(sym) if b.session.isoformat() <= max(dev)]
+            if len(daily) < 260:
+                continue
+            rows = ema_reclaim_rows(sym, daily, stock_days(cache.bars("5minute", sym), dev), costs)
+            for r in rows:
+                sink.write(json.dumps(r) + "\n")
+            n += len(rows)
+        facts["reclaim_rows"] = n
     if "equity" in parts:
         params = load_params()
         costs = option_charges.load_costs()
@@ -1190,7 +1399,7 @@ def main(argv=None) -> int:
     st.add_argument("--out", required=True)
     st.add_argument("--limit", type=int, default=None)
     st.add_argument("--span", default=None)
-    st.add_argument("--parts", default="options,equity")
+    st.add_argument("--parts", default="options,equity,reclaim")
     s = sub.add_parser("summary")
     s.add_argument("--out", required=True)
     s.add_argument("--capital", type=float, default=200000.0)
