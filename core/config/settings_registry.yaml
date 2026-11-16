@@ -11811,7 +11811,7 @@ code_constants:
   - {file: core/collector/raw_capture.py, name: DEPTH_LEVELS, class: MARKET_FACT, value: 5, status: VALIDATED,
      meaning: "Kite full-mode market depth: five bid and five offer entries per packet (MVP-005 raw schema)",
      evidence: [{"url": "https://kite.trade/docs/connect/v3/websocket/", "title": "Kite Connect v3 WebSocket streaming: five [64 - 124] bid entries and five [124 - 184] offer entries", "retrieved": "2026-11-11"}]}
-  - {file: core/collector/raw_capture.py, class: OPERATIONS, names: ["COMPACT_BATCH", "DISK_CHECK_EVERY_S", "RATE_WINDOW_S", "RECENT_FAILURE_S", "SEQ_BLOCK"],
+  - {file: core/collector/raw_capture.py, class: OPERATIONS, names: ["COMPACT_BATCH", "DISK_CHECK_EVERY_S", "HOST_DISK_MAX_AGE_S", "RATE_WINDOW_S", "RECENT_FAILURE_S", "SEQ_BLOCK"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/collector/raw_retention.py, class: OPERATIONS, names: ["BATCH_ROWS", "BUDGET_DAYS", "GROUP_ROWS"],
      reason: "T-3302 retention plumbing: Parquet read batch and in-memory group sizes while a raw day is reduced, and how many newest days the disk budget averages; no trading value"}
