@@ -11566,6 +11566,8 @@ code_constants:
      reason: "what a chart or report shows; it changes no idea, level or verdict"}
   - {file: core/ideas/paper_ledger.py, class: OPERATIONS, names: ["REFRESH_OPEN_SESSIONS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/paper_multileg.py, class: OPERATIONS, names: ["REFRESH_SESSIONS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/paper_ledger.py, class: PROTOCOL, names: ["EXIT_CONFIG_ERROR"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: core/ideas/contract_search.py, class: PROTOCOL, names: ["_MONTHS"],

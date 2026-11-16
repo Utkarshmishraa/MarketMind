@@ -153,7 +153,7 @@ def certify(store, rows: list[dict], cfg: dict, templates: dict, now: datetime, 
     root = verdict_root()
     if root is None:
         return None
-    gate, _root = mc._store_and_root()
+    gate, _root = mc.store_and_root()
     newest = {}
     for a in alerts:
         idea = (a.get("detail") or {}).get("idea") or {}

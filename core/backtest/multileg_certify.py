@@ -41,6 +41,8 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from statistics import NormalDist
 
+from shared.contracts.session_date import ist_today
+
 from backtest import multileg_quotes as mq
 
 _log = logging.getLogger(__name__)   # routed through shared.observability by the service setup
@@ -360,7 +362,7 @@ def refresh_switch(body: dict, store, template: str, underlying: str, cfg: dict,
     """The report with one family's owner switch read again from the gate store (an owner press counts at once on the
     Desk, which reads only this jobs-written report). Fails closed: an unreadable switch is OFF."""
     key = cell_key(template, underlying)
-    cell = dict((body.get("cells") or {}).get(key) or evaluate([], cfg, today=date.today(), variants=1))
+    cell = dict((body.get("cells") or {}).get(key) or evaluate([], cfg, today=ist_today(), variants=1))
     ver = version(cfg, templates)
     from backtest.core.gate_rules import ALL_MARKETS
     try:
@@ -376,7 +378,7 @@ def refresh_switch(body: dict, store, template: str, underlying: str, cfg: dict,
 
 
 # ── command line (owner only, never run by a job) ─────────────────────────────────────────────────────────────────
-def _store_and_root():
+def store_and_root():
     from backtest.core import data_root, gate_store, load_config as bt_config
     bt = bt_config()
     root = data_root(bt)
@@ -395,7 +397,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--who", default="owner", help="approve / withdraw: who presses (recorded on the press row)")
     args = parser.parse_args(argv)
     from backtest.core import approvals, go_live, multileg
-    store, root = _store_and_root()
+    store, root = store_and_root()
     if store is None:
         print("no replay data root found (config/backtest.yaml data.roots or MIA_BACKTEST_DATA_DIR)", file=sys.stderr)
         return 2
