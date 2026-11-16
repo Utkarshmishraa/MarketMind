@@ -155,6 +155,17 @@ def test_bse_judged_only_where_the_bse_session_is_known():
     assert d["ok"] and any("not judged" in line for line in d["lines"])
 
 
+def test_bse_is_judged_on_the_list_day_before_todays_list_is_due():
+    """16 Nov 2026 07:30 IST: 'BSE session hours not known for today' on a verified BSE day. Before 08:35 the list due
+    is Friday's, and BSE F&O is judged on it like NSE F&O, never left unjudged."""
+    early = datetime(2026, 11, 16, 2, 0, tzinfo=timezone.utc)      # Mon 07:30 IST, before the instrument list
+    held = stage(view(early, strm=stream(day="2026-11-13", connected=False, packets=0)), "DATA_READY")
+    assert held["ok"] and any(line.startswith("BSE F&O: 900") for line in held["lines"] + [held["words"]])
+    assert not any("not judged" in line for line in held["lines"])
+    empty = stage(view(early, strm=stream(day="2026-11-13", bfo=0, connected=False, packets=0)), "DATA_READY")
+    assert not empty["ok"] and "BSE F&O instrument list is not loaded" in empty["words"]
+
+
 def test_optional_ai_down_and_second_account_out_never_block():
     accounts = {"accounts": [{"account": "a", "primary": True},
                              {"account": "b", "label": "Second", "primary": False, "connected": False}]}

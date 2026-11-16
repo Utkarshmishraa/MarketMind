@@ -215,7 +215,10 @@ def data_stage(stream: dict | None, collection_error: str | None, ph: dict, now:
         return _stage(sid, False, level, "Not known", f"The collector's stream could not be read ({why})")
     try:
         want = shared.session.instrument_list_day(now, schedule)
-        bse = schedule.bse_fo_day_state(ph["today"])
+        # 16 Nov 2026 (07:30 IST, "BSE session hours not known for today" on a verified BSE day): BSE was judged only
+        # once today's list was due, so before INSTRUMENT_LIST_READY and on a weekend an OPEN BSE day read as unknown.
+        # BSE F&O is judged the NSE way: on the list's own day (the list the collector should hold).
+        bse = schedule.bse_fo_day_state(want) if want is not None else None
     except Exception as exc:  # noqa: BLE001 - an unreadable schedule: the list cannot be judged (fails closed)
         want, bse = None, None
         _log.warning("readiness_list_day_unreadable error=%s", type(exc).__name__)
@@ -232,13 +235,13 @@ def data_stage(stream: dict | None, collection_error: str | None, ph: dict, now:
                        + (f" (the collector holds {held}'s)" if held and held != want.isoformat() else ""))
     else:
         lines.append(f"Instrument list of {_day(held_day)}: {lists['NFO']:,} NSE F&O contracts")
-        if bse == "OPEN" and want == ph["today"]:
+        if bse == "OPEN":
             if lists.get("BFO"):
                 lines.append(f"BSE F&O: {lists['BFO']:,} contracts")
             else:
                 missing.append("the BSE F&O instrument list is not loaded")
         elif bse not in ("WEEKEND", "HOLIDAY"):
-            lines.append("BSE session hours not known for today: BSE contracts are not judged")
+            lines.append(f"BSE trading on {_day(want)} is not in a verified BSE calendar: BSE contracts are not judged")
     connected, packets = bool(stream.get("connected")), int(stream.get("packets_today") or 0)
     if phase == "session":
         if not connected:
