@@ -23,6 +23,8 @@ import pytest
 
 from gate_harness import BASH, NM_SCRIPTS, ROOT, nm_cached_install
 
+pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
+
 HEAVY = ROOT / "scripts" / "heavy-run.sh"
 OFF_MARKET = "2026-11-15T20:00:00+05:30"   # a Sunday
 IN_SESSION = "2026-11-17T10:00:00+05:30"   # a Tuesday session, inside the 08:15-15:45 freeze
