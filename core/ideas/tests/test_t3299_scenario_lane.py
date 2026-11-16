@@ -219,15 +219,44 @@ def test_priority_takes_the_close_and_the_budget_caps_the_session(store, monkeyp
     assert by["SCENARIO_R2"].state == "REFUSED" and by["SCENARIO_R2"].check["failed_check"] == "scenario_priority"
 
 
-def test_the_session_budget_caps_a_scenario(store, monkeypatch):
+def _earlier_alert(store, root: str, side: str, family: str = "SCENARIO_R2") -> None:
+    """An alert of ``family`` on ``root`` ``side`` decided earlier this session (SIMULATED row)."""
+    at = (OPENED + timedelta(minutes=30)).isoformat()
+    with store.connect() as conn:
+        conn.execute("INSERT INTO option_lane_log (mode, session, trigger_id, state, failed_check, words, source, family,"
+                     " symbol, side, level, bar_close_at, fired_at, delay_s, work_s, tradingsymbol, quote_json,"
+                     " levels_json, idea_id, event_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                     ("LIVE", DAY.isoformat(), f"earlier-{root}-{side}", "ALERTED", None, "", "scenario", family, root,
+                      side, None, at, at, 1.0, 0.1, None, "{}", "{}", None, None))
+
+
+def test_the_session_budget_caps_a_scenario_per_underlying_and_side(store, monkeypatch):
+    """T-3693 (16 Nov: MIDCPNIFTY PE used both S3 alerts, so SENSEX, BANKEX, BANKNIFTY and NIFTYNXT50 puts were
+    refused): the budget counts one underlying and side. Old code: BANKNIFTY refused here (NIFTY's alert counted)."""
     monkeypatch.setattr(regime_state, "environment", _env("sideways"))
 
     def two_roots(p):
         entry = p["option_lane"]["scenarios"]["entries"]["R2"]
         entry.update(instruments=["NIFTY", "BANKNIFTY"], sides=["CE"], risk={"max_alerts_per_session": 1, "lots": 1})
+    _earlier_alert(store, "NIFTY", "PE")           # the other side of NIFTY: not this budget
+    _earlier_alert(store, "BANKNIFTY", "CE", "SCENARIO_B3")   # another scenario: not this budget
     out = Lane(store, _params(("R2",), two_roots)).run(65)
     assert sorted((r.symbol, r.state, r.check["failed_check"]) for r in out) == [
-        ("BANKNIFTY", "REFUSED", "scenario_budget"), ("NIFTY", "ALERTED", None)]
+        ("BANKNIFTY", "ALERTED", None), ("NIFTY", "ALERTED", None)]
+
+
+def test_a_used_underlying_and_side_is_refused_while_another_root_still_alerts(store, monkeypatch):
+    monkeypatch.setattr(regime_state, "environment", _env("sideways"))
+
+    def two_roots(p):
+        entry = p["option_lane"]["scenarios"]["entries"]["R2"]
+        entry.update(instruments=["NIFTY", "BANKNIFTY"], sides=["CE"], risk={"max_alerts_per_session": 1, "lots": 1})
+    _earlier_alert(store, "NIFTY", "CE")
+    out = Lane(store, _params(("R2",), two_roots)).run(65)
+    assert sorted((r.symbol, r.state, r.check["failed_check"]) for r in out) == [
+        ("BANKNIFTY", "ALERTED", None), ("NIFTY", "REFUSED", "scenario_budget")]
+    (nifty,) = [r for r in out if r.symbol == "NIFTY"]
+    assert nifty.check["words"] == "Not alerted: R2: its 1 alert(s) for today on NIFTY CE are used"
 
 
 def test_a_transition_runs_only_what_t1_allows(store, monkeypatch):

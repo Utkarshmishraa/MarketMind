@@ -37,8 +37,9 @@ class Recorder(Protocol):
     def alerted(self, session: date) -> int:
         """How many lane alerts ``session`` already holds (the short list's count, T-3291)."""
 
-    def alerted_family(self, session: date, family: str) -> int:
-        """How many lane alerts of one family ``session`` holds (a scenario's risk budget, MM-MVP-014)."""
+    def alerted_family(self, session: date, family: str, root: str, side: str) -> int:
+        """How many lane alerts of one family ``session`` holds on one underlying and side (a scenario's risk budget,
+        MM-MVP-014; per underlying and side, T-3693)."""
 
     def alerts(self, session: date) -> list[dict]:
         """``session``'s lane alerts with their contract and levels (record.alerts_of; the open cap, owner 12 Nov)."""

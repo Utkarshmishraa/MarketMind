@@ -189,16 +189,18 @@ async def run(at: datetime, deps, day: date, win, cfg: dict, xcfg: dict, book, b
             refuse(o, key, PRIORITY, f"Not alerted: {s.scenario_id}: a higher-priority scenario took {o.root} {o.side}"
                                      " on this close", o.candle_close, policy)
             continue
-        if trigger.family not in spent:
-            spent[trigger.family] = await asyncio.to_thread(deps.recorder.alerted_family, day, trigger.family)
-        used = spent[trigger.family]
+        # T-3693: the budget is per underlying and side (16 Nov: MIDCPNIFTY PE used S3's 2, so 4 other puts were refused)
+        held = (trigger.family, o.root, o.side)
+        if held not in spent:
+            spent[held] = await asyncio.to_thread(deps.recorder.alerted_family, day, trigger.family, o.root, o.side)
+        used = spent[held]
         budget = s.settings["risk"]["max_alerts_per_session"]
         if used >= budget:
-            refuse(o, key, BUDGET, f"Not alerted: {s.scenario_id}: its {budget} alert(s) for today are used",
-                   o.candle_close, policy)
+            refuse(o, key, BUDGET, f"Not alerted: {s.scenario_id}: its {budget} alert(s) for today on {o.root} "
+                                   f"{o.side} are used", o.candle_close, policy)
             continue
         taken.add((o.root, o.side))
-        spent[trigger.family] = used + 1   # reserved before pricing: one close never overspends the budget
+        spent[held] = used + 1   # reserved before pricing: one close never overspends the budget
         contract, choice = await asyncio.to_thread(   # sessions to expiry read the calendar file: off the loop
             pick_contract.choose_detailed, trigger, deps.contracts.get(o.root) or [], day, deps.params, None,
             s.settings["contract"])
