@@ -23,7 +23,7 @@ from typing import Callable, Dict, List, Optional, Protocol, Sequence, Set, Tupl
 
 import shared.session
 from shared.contracts import evening_stream_list
-from shared.contracts.kite_names import INDEX_SPOT_NAMES, index_spot_name
+from shared.contracts.kite_names import INDEX_EXCHANGE, INDEX_SPOT_NAMES, index_spot_name
 from shared.contracts.kite_session import active_session_credentials
 from shared.contracts.minute_universe import master_fno_underlyings
 import shared.data_dirs   # T-2519: the one list of the data folders
@@ -141,13 +141,17 @@ class Universe:
     stream_wanted: int = 0
     # owner 7 Nov 2026: which list chose them (source evening | turnover, for which day, why not the evening list), for health
     stream_list: Dict[str, object] = field(default_factory=dict)
+    # T-3709: every index spot of shared.contracts.kite_names.INDEX_SPOT_NAMES outside ``tokens`` (spot name -> token):
+    # pinned, ticks stored and 1m bars built (leases.StreamIndexRuntime), never warm-up, rules or the scanner
+    stream_indices: Dict[str, int] = field(default_factory=dict)
 
     def subscribe_tokens(self) -> List[int]:
         return sorted(set(self.tokens.values()) | set(self.volume_token.values()) | set(self.core.values())
-                      | set(self.stream_stocks.values()))
+                      | set(self.stream_stocks.values()) | set(self.stream_indices.values()))
 
     def token_symbols(self) -> Dict[int, str]:
         m = {tok: sym for sym, tok in self.stream_stocks.items()}
+        m.update({tok: sym for sym, tok in self.stream_indices.items()})
         m.update({tok: sym for sym, tok in self.tokens.items()})
         for sym, tok in self.volume_token.items():
             m[tok] = sym + FUT_SUFFIX
@@ -248,6 +252,36 @@ def without_nse_equity(names, insight_cache: Optional[Path], nse: Optional[Dict[
     if not nse:
         return frozenset()
     return frozenset(n for n in names if ("NSE", n) not in nse)
+
+
+def stream_indices(insight_cache: Optional[Path], tokens: Dict[str, int]) -> Dict[str, int]:
+    """T-3709: {spot name: token} of every index of the one index-name home (``INDEX_SPOT_NAMES``) that is not already
+    an engine-universe symbol (``tokens``: NIFTY 50 ... from minute history). Their ticks are stored and their 1m bars
+    built like NIFTY's (leases.StreamIndexRuntime); before, only ``universe.indices`` were, and the rest were quote-only
+    core instruments whose ticks were skipped. Tokens from the cached Kite masters only (no Kite call, D6): segment INDICES
+    of the NSE master, of the BSE master for a BSE index (``INDEX_EXCHANGE``: SENSEX, BANKEX, SENSEX50 = SNSX50). A spot
+    missing from its master is a WARN, never a guessed token."""
+    nse = bse = None
+    held = set(tokens.values())
+    out: Dict[str, int] = {}
+    missing: List[str] = []
+    for root, spot in INDEX_SPOT_NAMES.items():
+        if spot in tokens:
+            continue
+        if INDEX_EXCHANGE.get(root) == "BSE":
+            bse = _bse_index_tokens(insight_cache) if bse is None else bse
+            tok = bse.get(("INDICES", spot))
+        else:
+            nse = _nse_master_tokens(insight_cache) if nse is None else nse
+            tok = nse.get(("INDICES", spot))
+        if tok is None:
+            missing.append(spot)
+        elif tok not in held:
+            out[spot] = tok
+    if missing:
+        log.warning("stream_index_missing", extra={"log_event": "stream_index_missing", "log_fields": {
+            "missing": len(missing), "symbols": missing}})
+    return out
 
 
 def core_instruments(cfg, insight_cache: Optional[Path], tokens: Dict[str, int], today: date) -> Dict[str, int]:
@@ -365,12 +399,13 @@ def load_universe(cfg, mia_root: Path, insight_cache: Optional[Path] = None, his
     day = today or datetime.now(IST).date()
     futs = _nearest_fut_tokens(insight_cache, day)
     volume_token = {s: futs[_INDEX_FUT_NAME[s]] for s in idx if _INDEX_FUT_NAME.get(s) in futs}
-    core = core_instruments(cfg, insight_cache, tokens, day)
-    pinned = set(tokens.values()) | set(volume_token.values()) | set(core.values())
+    indices = stream_indices(insight_cache, tokens)    # T-3709: before the core set, which then skips them
+    core = core_instruments(cfg, insight_cache, {**tokens, **indices}, day)
+    pinned = set(tokens.values()) | set(volume_token.values()) | set(core.values()) | set(indices.values())
     at = now or (datetime(day.year, day.month, day.day, tzinfo=IST) if today else datetime.now(IST))
-    extra, wanted, chosen_by = (stream_stocks(cfg, replay, insight_cache, pinned, tokens, core, day, at)
+    extra, wanted, chosen_by = (stream_stocks(cfg, replay, insight_cache, pinned, {**tokens, **indices}, core, day, at)
                                 if want_stocks else ({}, 0, {}))
-    return Universe(tokens, volume_token, kinds, core, extra, wanted, chosen_by)
+    return Universe(tokens, volume_token, kinds, core, extra, wanted, chosen_by, indices)
 
 
 def stream_stock_room(cfg, pinned: int) -> int:
@@ -1764,8 +1799,8 @@ class Collector:
         age = None if self._last_tick_at is None else round(now - self._last_tick_at, 3)
         instruments = {}
         for symbol in self._token_symbol.values():
-            if symbol in self.universe.stream_stocks:   # T-3050: counted in ``capacity``; a quiet one never degrades health
-                continue
+            if symbol in self.universe.stream_stocks or symbol in self.universe.stream_indices:
+                continue   # T-3050 / T-3709: counted in ``capacity``; a bars-only series never degrades health
             tick = self._live_ticks.get(symbol)
             received = None if tick is None else tick.ts_recv
             exchange = None if tick is None else tick.ts_exchange

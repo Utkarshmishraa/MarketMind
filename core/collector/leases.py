@@ -31,6 +31,7 @@ from .types import Bar, Tick
 UTC = timezone.utc
 FO = "FO"                                   # config/session_schedule.yaml segment of equity derivatives
 STREAM_STOCK_SEGMENT = "CM_NONCAS"          # same file: equity cash, stocks without derivatives (T-3050)
+STREAM_INDEX_SEGMENT = "INDEX"              # same file: published index values (T-3709)
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 BARS_PER_SESSION = 375                     # 09:15-15:30 continuous F&O session
 BACKFILL_SETTLE_S = 5.0                    # after the close grace: the minute before stream_from is final at Kite
@@ -182,3 +183,16 @@ class StreamStockRuntime(ContractRuntime):
 
     def __init__(self, token: int, symbol: str, grace_s: float, epoch: float, backfill: bool):
         super().__init__(token, symbol, "A", epoch, grace_s, 1, backfill, segment=STREAM_STOCK_SEGMENT)
+
+
+class StreamIndexRuntime(ContractRuntime):
+    """T-3709: one index spot of ``shared.contracts.kite_names.INDEX_SPOT_NAMES`` outside the engine universe
+    (``universe.stream_indices``: MIDCPNIFTY, NIFTYNXT50, SENSEX, BANKEX, NIFTYFPI, SENSEX50 ...): pinned from connect, its
+    ticks stored in the tick tape and its 1m bars built on the INDEX session (config/session_schedule.yaml), like a stream
+    stock: no warm-up history, rules or scanner row. An index has no traded volume (Kite sends 0), and none is borrowed
+    from a future here."""
+    kind = "INDEX"
+    volume_source = "TRADED"     # store.TRADED_VOLUME: the index's own (zero) volume, never a future's
+
+    def __init__(self, token: int, symbol: str, grace_s: float, epoch: float, backfill: bool):
+        super().__init__(token, symbol, "A", epoch, grace_s, 1, backfill, segment=STREAM_INDEX_SEGMENT)
