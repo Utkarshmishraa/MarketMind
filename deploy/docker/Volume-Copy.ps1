@@ -8,7 +8,8 @@
                      holiday-aware; outside it exits 0 at once), a throwaway container at the lowest CPU/I/O priority
                      (nice 19, idle I/O class, at most one CPU) mounts every data volume READ-ONLY and copies each SQLite
                      database (online backup API, one step: never blocks the writers under WAL) and the live tape/bar
-                     files changed today (append-safe) into the Docker volume <prefix>-safety, keeping the newest 3.
+                     files changed today (append-safe) into the Docker volume <prefix>-safety, keeping the newest 1
+                     (data-volumes.json safety.keep; owner 6 Nov 2026, T-3087: one copy, was 3).
   -Mode after-close  16:10 (one copy a day, owner 24 Oct): refused on a trading day inside the change freeze, skipped on a day without a session; per volume, the snapshot tool of the
                      running image (data_backup.snapshot: backup API for SQLite, SHA-256 manifest, COMPLETE, then
                      verify) writes local-data\volume-backup\<YYYY-MM-DD>\<volume>\. The day's folder is built as
@@ -176,6 +177,9 @@ try {
     $externalLock = Enter-MmExternalCopyLock -Action 'after-close-copy' -WaitMinutes 20 -Name $ExternalLockName
     $day =[DateTime]::Parse($window.ClockIst.Substring(0, 10)).ToString('yyyy-MM-dd')
     $partial = Join-Path $BackupRoot "$day.partial"
+    # owner 16 Nov 2026: an EARLIER day's unfinished copy (a failed run) was never removed (2026-11-11.partial stayed
+    # on D:); it goes once it is BACKUP_PARTIAL_MAX_DAYS old (deploy\ops.conf), at the start of every run, failed or not
+    $entry.removed_partials = @(Remove-MmStalePartials -Root $BackupRoot -Today $day -MaxDays ([int](Get-MmOpsNumber -Key 'BACKUP_PARTIAL_MAX_DAYS' -Default 1)))
     if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial -Recurse -Force }   # an earlier failed run's unfinished copy
     New-Item -ItemType Directory -Path $partial -Force | Out-Null
     # T-3028 (owner 6 Nov 2026): incremental. The backup root is mounted ONCE (a hard link cannot cross two mounts), the
@@ -229,7 +233,11 @@ try {
     # 2026: "data on D drive only to be deleted once a copy is done on external drive") only when Copy-BackupToDrive.ps1
     # has a verified copy of that day on the external drive (<external_copy>\<PC>-volume-backup-<day>; that folder is
     # renamed from .partial only after every file's SHA-256 matched). No drive or no copy = the day stays on D:.
+    # Owner 16 Nov 2026 (DataVolumes.ps1 Get-MmBackupKeepPlan): keep_days once the newest day has its verified copy
+    # there, BACKUP_KEEP_NO_EXTERNAL (deploy\ops.conf) while it has none; an older day goes behind a verified copy of
+    # it OR of a newer day (a day made while the drive was away used to stay on D: for good).
     $keep = [int]$settings.AfterClose.keep_days
+    $keepNoCopy = [int](Get-MmOpsNumber -Key 'BACKUP_KEEP_NO_EXTERNAL' -Default 2)
     $external = if ($External) { $External } else { [string]$settings.AfterClose.external_copy }
     if (-not $CopyScript) { $CopyScript = Join-Path $PSScriptRoot 'Copy-BackupToDrive.ps1' }
     # copy today's verified day to the external drive first (exit 2 = drive not attached: nothing is removed below)
@@ -237,13 +245,9 @@ try {
         & powershell -NoProfile -ExecutionPolicy Bypass -File $CopyScript -Target $external -Kind volume-backup -LocalData (Split-Path -Parent $BackupRoot) -LockHeldByCaller *>&1 | Out-Host
     }
     $days = @(Get-ChildItem -LiteralPath $BackupRoot -Directory | Where-Object { $_.Name -match '^\d{4}-\d{2}-\d{2}$' -and (Test-Path -LiteralPath (Join-Path $_.FullName 'COMPLETE')) } | Sort-Object Name)
-    $removed = @(); $keptNoCopy = @()
-    if ($days.Count -gt $keep) {
-        foreach ($d in $days[0..($days.Count - $keep - 1)]) {
-            if (Test-ExternalCopy -External $external -Day $d.Name) { Remove-Item -LiteralPath $d.FullName -Recurse -Force; $removed += $d.Name }
-            else { $keptNoCopy += $d.Name }
-        }
-    }
+    $plan = Get-MmBackupKeepPlan -Names @($days | ForEach-Object Name) -External $external -Kind 'volume-backup' -KeepCopied $keep -KeepNotCopied $keepNoCopy
+    $removed = @(); $keptNoCopy = @($plan.KeptNoCopy)
+    foreach ($d in @($days | Where-Object { $plan.Remove -contains $_.Name })) { Remove-Item -LiteralPath $d.FullName -Recurse -Force; $removed += $d.Name }
     $files = 0; foreach ($p in $summary.Keys) { $files += [int]$summary[$p].files }
     Finish $true "$final : $($volumes.Count) volumes, $files files verified (commit $buildSha)" @{ day = $day; files = $files; removed = $removed; kept_no_external_copy = $keptNoCopy }
 } catch {

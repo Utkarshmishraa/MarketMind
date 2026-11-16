@@ -205,7 +205,15 @@ def _repository(path: Path):
 
 
 def copy_database(source: Path, dest: Path) -> None:
-    """A consistent copy of ``source`` (its WAL included) through SQLite's backup API; the source is opened read-only."""
+    """A consistent copy of ``source`` (its WAL included) through SQLite's backup API; the source is opened read-only.
+    Owner 16 Nov 2026: refused in plain words, before a byte is written, when the copy would leave the drive under
+    deploy/ops.conf DISK_FREE_FLOOR_GB (shared.disk_room; a restore into WSL filled D: to 0.2 GB that day)."""
+    from shared.disk_room import external_restore_root, restore_room
+    wal = source.with_name(source.name + "-wal")
+    need = source.stat().st_size + (wal.stat().st_size if wal.is_file() else 0)
+    refusal = restore_room(dest.parent, need, external=external_restore_root())
+    if refusal:
+        raise SystemExit(refusal)
     src = sqlite3.connect(ro_uri(source), uri=True)
     try:
         with _repository(dest).connect() as conn:

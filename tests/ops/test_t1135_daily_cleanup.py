@@ -38,7 +38,7 @@ def test_one_off_containers_go_but_the_stack_containers_stay_and_a_running_gate_
 
 
 def test_owner_22_oct_limits_and_a_second_nightly_run():
-    assert "[int]$KeepImageHours = 2," in SCRIPT and "KeepImageDays" not in SCRIPT and "[int]$KeepCacheGB = 10," in SCRIPT
+    assert "[int]$KeepImageHours = 2," in SCRIPT and "KeepImageDays" not in SCRIPT and "[int]$KeepCacheGB = 0," in SCRIPT
     installer = (ROOT / "deploy" / "docker" / "Install-DailyCleanup.ps1").read_text(encoding="utf-8-sig")
     assert "[string]$AtNight = '23:30'" in installer and "-Clock $AtNight" in installer
 
@@ -58,16 +58,18 @@ def test_build_cache_prune_uses_the_docker_29_flag_and_reports_failure():
     assert "WARN: build cache prune failed" in cache and "Invoke-MmBuildCacheTrim -KeepGB $KeepCacheGB" in SCRIPT
 
 
-def test_t2315_one_10_gb_cap_everywhere_and_no_all_unused_prune():
-    """Owner 29 Oct / 1 Nov: cap ~10 GB, never 'all unused' (keeps the pip/npm caches). The trim's dead 'all unused'
-    branch and the manual command's old 6 GB figure went with it; a cap always applies."""
+def test_t2315_one_cache_cap_everywhere_and_no_all_unused_prune():
+    """Owner 29 Oct / 1 Nov: one cap, never 'all unused' (keeps the pip/npm caches). The trim's dead 'all unused'
+    branch and the manual command's old 6 GB figure went with it; a cap always applies. Owner 16 Nov 2026: the cap is
+    4 GB (was 10), kept once in deploy/ops.conf BUILD_CACHE_KEEP_GB (the cleanup's 0 means: read it)."""
     cache = (ROOT / "deploy" / "docker" / "BuildCache.ps1").read_text(encoding="utf-8-sig")
     code = "\n".join(line for line in cache.splitlines() if not line.lstrip().startswith("#"))
     assert "all unused" not in code.replace("never 'all unused'", "")   # no branch and no step label for it
-    assert "[int]$KeepGB = 10" in cache and "[int]$KeepCacheGB = 10," in SCRIPT
+    assert "[int]$KeepGB = 4" in cache and "[int]$KeepCacheGB = 0," in SCRIPT
+    assert "Get-MmOpsNumber -Key 'BUILD_CACHE_KEEP_GB' -Default 4" in SCRIPT
     commands = (ROOT / "docs" / "COMMANDS.md").read_text(encoding="utf-8")
     prunes = [line for line in commands.splitlines() if line.startswith("docker builder prune")]
-    assert prunes == ["docker builder prune -f --max-used-space 10gb"]
+    assert prunes == ["docker builder prune -f --max-used-space 4gb"]
 
 
 def test_t1083_the_cleanup_records_dockers_numbers_read_only():

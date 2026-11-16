@@ -33,6 +33,17 @@ function Read-MmOpsConf {
     return $conf
 }
 
+function Get-MmOpsNumber {
+    # one number of deploy\ops.conf (owner 16 Nov 2026: the disk values live there); a missing or unreadable file or
+    # a value that is not a number gives -Default. -Path / MM_OPS_CONF replace the repository's file (tests).
+    param([Parameter(Mandatory)] [string]$Key, [Parameter(Mandatory)] [double]$Default, [string]$Path = '')
+    if (-not $Path) { $Path = if ($env:MM_OPS_CONF) { $env:MM_OPS_CONF } else { Join-Path $PSScriptRoot '..\ops.conf' } }
+    $number = [double]0
+    $raw = "$((Read-MmOpsConf -Path $Path)[$Key])".Trim()
+    if ([double]::TryParse($raw, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$number)) { return $number }
+    return $Default
+}
+
 function Get-MmPythonCandidates {
     # the host Python that runs the repository's scripts: the repo's .venv-win (watchdog, morning check), then the py
     # launcher, then python3 / python on PATH (pwsh on Linux); the Microsoft Store stubs are never used

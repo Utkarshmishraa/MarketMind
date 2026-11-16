@@ -78,6 +78,16 @@ try {
     Check (($res.Exit -eq 0) -and ((Get-Stamps $r).Count -eq 2)) "no external copy: deleted on D: (exit $($res.Exit))"
     Check ($last.detail -match 'external drive' -and @($last.kept_no_external_copy) -contains '20261016-220001') "no external copy: $($last | ConvertTo-Json -Compress)"
 
+    # 2c. owner 16 Nov 2026: the newest has no copy but an older one has: the newest 2 stay (BACKUP_KEEP_NO_EXTERNAL) and
+    # a snapshot at or before the copied one goes (until then nothing at all was deleted in this state)
+    $r = New-Case 'older-copy'
+    foreach ($s in @('20261014-220000', '20261015-220000', '20261016-220001', '20261017-220002')) { New-Snap $r $s -Complete -Drill }
+    $ext = Join-Path (Split-Path -Parent $r) 'external'
+    New-Item -ItemType Directory -Path (Join-Path $ext "$env:COMPUTERNAME-snapshot-20261015-220000") -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $ext "$env:COMPUTERNAME-snapshot-20261015-220000\COPIED_FROM") -Value 'x'
+    $res = Invoke-Retention $r -NoExternalCopy
+    Check (($res.Exit -eq 0) -and ((Get-Stamps $r) -join ',') -eq '20261016-220001,20261017-220002') "older copy: the newest 2 stay, the covered ones go ($((Get-Stamps $r) -join ','), exit $($res.Exit))"
+
     # 3. keep=2 -> the two newest verified copies stay (and the unverified folder between them)
     $r = New-Case 'keep2'
     New-Snap $r '20261014-220000' -Complete -Drill

@@ -292,7 +292,7 @@ def external_drive_row(row: dict, drive: dict | None) -> dict:
 
 
 def _disk_row(did: str, name: str, disk: dict | None, growth: float | None, basis: str, th: dict,
-              warn_gb: float | None) -> dict:
+              warn_gb: float | None, watch_gb: float | None = None) -> dict:
     if not disk or not isinstance(disk.get("free_bytes"), (int, float)):
         return {"id": did, "name": name, "level": "check", "free_bytes": None, "total_bytes": None, "headroom_days": None,
                 "growth_bytes_per_day": growth, "basis": basis, "why": "free space unknown"}
@@ -306,6 +306,8 @@ def _disk_row(did: str, name: str, disk: dict | None, growth: float | None, basi
         return {**row, "level": "act", "why": f"full in about {days:.0f} days at the current growth"}
     if days is not None and days < th["headroom_check_days"]:
         return {**row, "level": "check", "why": f"full in about {days:.0f} days at the current growth"}
+    if watch_gb is not None and free < watch_gb * GIB:   # owner 16 Nov 2026: the drive should keep this much free
+        return {**row, "level": "check", "why": f"{_size(free)} free, under the {watch_gb:g} GB this drive should keep free"}
     if days is None:
         return {**row, "level": "ok", "why": f"{_size(free)} free; growth {'unknown yet' if growth is None else 'none'}"}
     return {**row, "level": "ok", "why": f"{_size(free)} free, about {days:.0f} days at the current growth"}
@@ -402,6 +404,7 @@ def build_view(body: dict | None, now: datetime, *, th: dict | None = None,
     docker_growth = sum(max(0, g) for g in growths) if growths else None
     copies = int(policy.get("after_close_keep_days") or 0) + int(policy.get("snapshot_keep") or 0)
     warn_gb = policy.get("disk_warn_gb")
+    watch_gb = policy.get("disk_watch_gb")   # the drive that holds local-data only (the Docker row is the VM's own view)
     grown = f"{len(growths)} of {len(stores)} stores have a measured growth so far" if stores else "no store measured"
     disks = [
         _disk_row("docker", "Docker data disk", survey.get("disk"), docker_growth,
@@ -409,7 +412,8 @@ def build_view(body: dict | None, now: datetime, *, th: dict | None = None,
         _disk_row("backup", "Backup drive", body.get("backup_disk"),
                   None if docker_growth is None or not copies else docker_growth * copies,
                   f"{copies} copies on this drive ({policy.get('after_close_keep_days', '?')} after-close days and "
-                  f"{policy.get('snapshot_keep', '?')} nightly snapshot) each grow with the data; {grown}", th, warn_gb),
+                  f"{policy.get('snapshot_keep', '?')} nightly snapshot) each grow with the data; {grown}", th, warn_gb,
+                  watch_gb if isinstance(watch_gb, (int, float)) and not isinstance(watch_gb, bool) else None),
     ]
     disk_files = _disk_file_rows(body.get("disk_files"), now, th) if body else []
     all_rows = backup_rows + disks + disk_files + stores + problems
