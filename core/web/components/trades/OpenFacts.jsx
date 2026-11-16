@@ -81,6 +81,25 @@ export function StopTile({row}) {
   </div>;
 }
 
+// UI spec TO1 (16 Nov): the broker GTT state in words, never the trades service's code (core/trades/personal_config.py
+// broker_gtt_for: AVAILABLE, NO_MATCHING_ACTIVE_EXIT, UNAVAILABLE). The raw code stays in the help text's tooltip.
+// WP-1: use lib/plain-words.js CODES for NO_MATCHING_ACTIVE_EXIT once the display-name map has it.
+const GTT_WORDS = Object.freeze({
+  NO_MATCHING_ACTIVE_EXIT: ['No Kite GTT exit', 'No Kite GTT exit found for this position.'],
+  UNAVAILABLE: ['GTT not read', 'Kite GTTs could not be read just now.'],
+});
+const triggerList = triggers => (Array.isArray(triggers) && triggers.length ? ` · triggers ${triggers.map(t => price(t?.trigger ?? t)).join(', ')}` : '');
+/** The broker GTT chip: {key, text, tone, help}. */
+export function gttChip(gtt) {
+  if (!gtt) return {key: 'gtt', text: 'No GTT', tone: 'info', help: 'No broker GTT is set for this position.'};
+  const status = String(gtt.status || '').toUpperCase();
+  const known = GTT_WORDS[status];
+  if (known) return {key: 'gtt', text: known[0], tone: status === 'UNAVAILABLE' ? 'act' : 'info', help: known[1]};
+  const set = Array.isArray(gtt.triggers) && gtt.triggers.length > 0;
+  return {key: 'gtt', text: set ? 'Kite GTT set' : 'No Kite GTT exit', tone: set ? 'ok' : 'info',
+    help: set ? `Kite GTT exit set${triggerList(gtt.triggers)}` : GTT_WORDS.NO_MATCHING_ACTIVE_EXIT[1]};
+}
+
 /** The plan, time facts and broker GTT as chips (each long note behind its ?). */
 export function planChips(row) {
   // T-3400: an expired leg (its expiry day has ended) has no expiry, plan-exit or MIS clock left
@@ -96,9 +115,7 @@ export function planChips(row) {
     const m = Math.max(0, Math.round(t.minutes_to_plan_exit));
     out.push({key: 'plan-exit', text: `Plan exit in ${m} min`, tone: m <= 15 ? 'act' : 'info', help: t.plan_exit_at ? `Your plan exit at ${clockOf(t.plan_exit_at)}` : null});
   }
-  out.push(gtt ? {key: 'gtt', text: `GTT ${String(gtt.status || 'set').toLowerCase()}`, tone: 'ok',
-    help: `Broker GTT: ${gtt.status || 'set'}${Array.isArray(gtt.triggers) && gtt.triggers.length ? ` · triggers ${gtt.triggers.map(price).join(', ')}` : ''}`}
-    : {key: 'gtt', text: 'No GTT', tone: 'info', help: 'No broker GTT is set for this position.'});
+  out.push(gttChip(gtt));
   if (words) {
     out.push({key: 'carry-expiry', text: words.expiry, tone: 'info', help: null});
     out.push({key: 'carry-cost', text: 'Holding cost', tone: 'info', help: [words.cost, words.costTitle].filter(Boolean).join(' · ')});

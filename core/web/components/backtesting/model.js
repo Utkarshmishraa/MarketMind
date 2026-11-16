@@ -8,13 +8,20 @@ import {istDateTimeLong} from '@/lib/ist-format';
 import {plainLabel} from '@/lib/ui-core/plain-words.js';   // Part 9: the one alert -> Charts link
 
 // ── nightly results per idea type (T-1021, T-1056, T-1063) ─────────────────────────────────────────────────────────
+// UI spec RR2 (16 Nov: "Trial banknifty st30", "Trial nifty orb60", "S02 trend pullback" on Research): the register ids
+// of core/config/family_basis.yaml and research_strategies.yaml in words (their labels there, shortened).
+// WP-1: use lib/plain-words.js (the display-name map, X10) for these family names once it has them; then delete this map.
 const FAMILY_NAMES = {
   STAGED_BREAKOUT: 'Staged breakout', STAGED_BREAKDOWN: 'Staged breakdown',
   INTRADAY_BREAKOUT: 'Intraday breakout', INTRADAY_BREAKDOWN: 'Intraday breakdown',
+  BREAKOUT: 'Stock breakout', PULLBACK: 'Stock pullback',
+  TRIAL_NIFTY_ORB60: 'NIFTY 60-min opening range (trial)', TRIAL_NIFTY_GAPDOWN_GO: 'NIFTY gap-down continuation (trial)',
+  TRIAL_BANKNIFTY_ST30: 'BANKNIFTY Supertrend 30 min (trial)',
+  S01_ORB: 'Opening range breakout', S02_TREND_PULLBACK: 'Trend pullback', S03_VOL_COMPRESSION: 'Quiet-range breakout',
 };
 // T-3406: any other family through the one plain-words map (INTRADAY_44EMA_PULLBACK -> '44 EMA pullback (intraday)', EMA kept
 // upper case), never its register id with the underscores dropped
-export const familyName = f => FAMILY_NAMES[f] || plainLabel(String(f || ''));
+export const familyName = f => FAMILY_NAMES[f] || FAMILY_NAMES[String(f || '').toUpperCase()] || plainLabel(String(f || ''));
 // T-2507 audit M5: the shared formats (lib/ui-core/money.js); a missing figure reads "unknown" on this page
 export const moneyOrUnknown = v => (v == null ? 'unknown' : sentenceMoney(v, {sign: true}));
 export const shareOrUnknown = v => (v == null ? 'unknown' : percentOf(v));

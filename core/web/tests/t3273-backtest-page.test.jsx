@@ -90,8 +90,8 @@ describe('the families table: one row per family and side, graded, best grade fi
   it('rows carry the grade word, trades, win %, the after-cost result and the last run; untested families come last', () => {
     const rows = familyRows(FAMILIES.families, RUN.backtest.finished_at);
     expect(rows.map(r => [r.name, r.badge.word, r.trades, r.win, r.result, r.lastRun])).toEqual([
-      ['Staged breakout · CE', 'Small edge', '3,308', '41%', '+₹55', '8 Nov'],
-      ['Staged breakdown · PE', 'No edge yet', '3,308', '41%', '−₹97', '8 Nov'],
+      ['Staged breakout · CE', 'Small edge', '3,308', '41%', '+₹55', 'Sun 8 Nov'],
+      ['Staged breakdown · PE', 'No edge yet', '3,308', '41%', '−₹97', 'Sun 8 Nov'],
       ['Index levels', 'Not tested', '—', '—', '—', '—']]);
     expect(gradeCounts(rows).map(c => `${c.label} ${c.value}`)).toEqual(['Proven 0', 'Small edge 1', 'No edge yet 1', 'Not tested 1']);
   });
@@ -101,7 +101,8 @@ describe('the families table: one row per family and side, graded, best grade fi
     const html = await render();
     expect(F.keys.filter(k => /backtest-view/.test(k))).toEqual(READS);   // one prepared read per part, no other
     expect(html).toContain('data-testid="families-table"');
-    expect((html.match(/data-testid="family-row"/g) || []).length).toBe(3);
+    expect((html.match(/data-testid="family-row"/g) || []).length).toBe(2);   // UI spec RR7: the untested type is one line
+    expect(text(html)).toContain('1 type not tested yet: Index levels');
     expect(html).toContain('data-testid="backtest-details"');
     const visible = text(html);
     expect(visible).toContain('Done');

@@ -151,16 +151,16 @@ describe('Backtest: winning now', () => {
   it('shows the options lane under the stress model, the newest result once', () => {
     const rows = stressRows(STRATEGIES);
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({label: 'Options lane · router plan', value: 'Loses under stress', level: 'act', wins: false});
+    expect(rows[0]).toMatchObject({label: 'Options lane · all scenarios together', value: 'Loses under stress', level: 'act', wins: false});
     expect(rows[0].sentence).toMatch(/746 trades/);
   });
   it('splits the edges by their last 60 sessions and lists the experimental scenarios', () => {
     expect(edgeRows(FAM).map(r => [r.label, r.value])).toEqual([['Opening range · LONG', 'Winning now'], ['VWAP · SHORT', 'Edge, not lately']]);
     expect(experimentalRows(STRATEGIES).map(r => [r.label, r.value])).toEqual([['Scenario S2', 'Experimental · on']]);
   });
-  it('builds the card: one winning, act now because the lane loses under stress; says so when the lane is unread', () => {
+  it('builds the card: one winning ranks watch (UI spec RR4: research is never act-now); says so when the lane is unread', () => {
     const w = winningNow({rows: FAM, strategies: STRATEGIES});
-    expect(w).toMatchObject({winning: 1, chip: '1 winning', urgency: 'act'});
+    expect(w).toMatchObject({winning: 1, chip: '1 winning', urgency: 'watch'});
     expect(w.lines.map(l => l.value).join(' ')).not.toMatch(CODE);
     const unread = winningNow({rows: FAM, strategies: null, strategiesFailed: 'no answer'});
     expect(unread.lines.at(-1)).toMatchObject({label: 'Options lane', value: 'Could not be read'});
