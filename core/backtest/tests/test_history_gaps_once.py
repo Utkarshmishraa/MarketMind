@@ -106,3 +106,81 @@ def test_the_session_archive_asks_an_empty_contract_once(tmp_path):
     assert kite.asked == 1                                                    # old code: 2
     assert json.loads(fso.asked_path(tmp_path / "NIFTY26NOV25500CE.json").read_text(encoding="utf-8"))["asked"] == {
         SESSION.isoformat(): {"state": gaps.KITE_EMPTY, "asked_at": NEXT_WEEK.isoformat(timespec="seconds")}}
+
+
+# ------------------------------------------------------------------------------------------- the backtest night fetch
+def test_the_night_fetch_asks_whole_days_with_the_shared_corporate_action_reread(tmp_path):
+    """Old code: day windows ran from a session's open to "now" (an exact window at market-data: a Kite call every
+    time, even for days ideas had read) and the overlap check was a Kite read of its own every night."""
+    try:
+        from . import test_t2797_t2798_night_fetch as night
+    except ImportError:                                                 # pragma: no cover
+        import test_t2797_t2798_night_fetch as night
+
+    class Market(night.Market):
+        def __init__(self):
+            super().__init__()
+            self.params = []
+
+        async def get(self, url, headers=None, params=None):
+            if "/historical/" in url:
+                self.params.append(dict(params))
+            return await super().get(url, headers, params)
+    night.root_with(tmp_path, night.WINDOW[:-2])
+    market = Market()
+    night.run(tmp_path, market)
+    assert market.params
+    assert all(p["from"].endswith("00:00:00") and p["to"].endswith("23:59:59") for p in market.params)
+    assert all(p.get("recheck") == "true" for p in market.params)      # the overlap rides on market-data's re-read
+
+
+# ------------------------------------------------------------------------------------------- the replay universe
+class UniverseKite:
+    """market-data in small for fetch_universe: one NSE name; history answers ``rows`` and records each window."""
+    def __init__(self, rows):
+        self.rows, self.windows = rows, []
+
+    def handler(self, request):
+        if request.url.path == "/api/market/instruments/NSE":
+            return httpx.Response(200, json={"provider": "KITE", "exchange": "NSE", "instruments": [
+                {"instrument_token": 101, "tradingsymbol": "AAA", "segment": "NSE"}]})
+        self.windows.append((request.url.path.rsplit("/", 1)[1], request.url.params["from"], request.url.params["to"]))
+        return httpx.Response(200, json={"provider": "KITE", "candles": self.rows})
+
+    def factory(self):
+        return lambda: httpx.AsyncClient(transport=httpx.MockTransport(self.handler))
+
+
+def test_the_replay_universe_appends_only_the_missing_tail_and_never_reasks_an_empty_one(tmp_path, monkeypatch):
+    """Old code: a file not reaching the end date was downloaded WHOLE again (450 days of day candles), and a name with
+    no candle on the end date (suspended) was asked again every night."""
+    from backtest.tools import fetch_universe
+    (tmp_path / "catalogue").mkdir()
+    (tmp_path / "catalogue" / "nifty_total_market.json").write_text(json.dumps({"rows": [{"symbol": "AAA"}]}))
+    monkeypatch.setattr(fetch_universe, "option_underlyings", lambda: set())
+    for interval in ("day", "15minute"):
+        folder = tmp_path / "universe" / interval
+        folder.mkdir(parents=True)
+        (folder / "AAA.json").write_text(json.dumps({"candles": [["2026-11-05T00:00:00+0530", 1, 1, 1, 1, 1]]}))
+
+    def run(kite):
+        return asyncio.run(fetch_universe.main("2026-10-16", "2026-11-06", 450, client_factory=kite.factory(),
+                                               data_dir=tmp_path, now=NEXT_WEEK))
+    first = UniverseKite([])                                            # suspended on 6 Nov: Kite has nothing
+    assert run(first)["due"] == 2
+    assert sorted(first.windows) == [("15minute", "2026-11-06 00:00:00", "2026-11-06 23:59:59"),
+                                     ("day", "2026-11-06 00:00:00", "2026-11-06 23:59:59")]   # only the tail
+    again = UniverseKite([])
+    assert run(again)["due"] == 0 and again.windows == []              # the empty final session is not asked again
+
+
+# ------------------------------------------------------------------------------------------- the minute history archive
+def test_the_minute_archive_counts_a_session_kite_answered_empty_as_answered():
+    """Old code: a stock with no minute on a session (suspended) never covered its span, so every pass asked again."""
+    from backtest.tools import fetch_minute_history as fmh
+    first, last = date(2026, 11, 5), SESSION
+    meta = {"from": first.isoformat(), "to": last.isoformat(), "candles": []}
+    assert not fmh.covers(meta, first, last, "STOCK", now=NEXT_WEEK)
+    assert set(fmh.empty_answers(first, last, [], IN_SESSION)) == {"2026-11-05"}   # 6 Nov still trading: no record
+    meta["asked"] = fmh.empty_answers(first, last, [], NEXT_WEEK)
+    assert fmh.covers(meta, first, last, "STOCK", now=NEXT_WEEK)

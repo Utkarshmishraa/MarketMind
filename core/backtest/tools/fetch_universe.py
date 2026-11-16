@@ -9,7 +9,7 @@ import argparse
 import asyncio
 import json
 import sys
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from shared.data_dirs import BACKTEST_DATA_DIR   # T-2508: the data keeps its folder (core/replay_lab/data)
 
@@ -40,15 +40,31 @@ def merge_candles(path: Path, fresh: list) -> list:
     return [by_ts[k] for k in sorted(by_ts)]
 
 
-def is_current(path: Path, end_date: str) -> bool:
-    """A stored file counts as done only when its last candle reaches ``end_date`` (YYYY-MM-DD). The old
-    ``path.exists()`` check never refreshed a file after its first download, so the nightly job wrote nothing
-    and reported SUCCESS on stale bars (session study 2026-10-05, Finding 4)."""
+def _stored(path: Path) -> dict:
     try:
-        candles = json.loads(path.read_text(encoding="utf-8")).get("candles") or []
-    except (OSError, ValueError, AttributeError):
-        return False
-    return bool(candles) and str(candles[-1][0])[:10] >= end_date
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
+def tail_to_ask(interval: str, stored: dict, start: datetime, end_date: str, now: datetime) -> list[date]:
+    """The sessions still to ask for one file (owner 16 Nov 2026: fetch once, then append only what changed), oldest
+    first: the sessions (shared.session) after the newest stored candle, from ``start`` to ``end_date``, that
+    shared.contracts.history_gaps still calls missing (a final session Kite answered empty, recorded in the file's
+    ``asked``, is never asked again). Before, a file not reaching ``end_date`` re-downloaded its WHOLE window every
+    night (450 days of day candles, 21 days of 15-minute bars), and a stock with no candle on ``end_date`` (suspended)
+    was asked again every night (session study 2026-10-05 Finding 4 was the opposite: a file never refreshed)."""
+    import shared.session
+    from shared.contracts import history_gaps
+    candles = stored.get("candles") or []
+    first = start.astimezone(IST).date()
+    if candles:
+        first = max(first, date.fromisoformat(str(candles[-1][0])[:10]) + timedelta(days=1))
+    last = date.fromisoformat(end_date)
+    days = [first + timedelta(days=k) for k in range((last - first).days + 1)]
+    return history_gaps.still_missing(interval, [d for d in days if shared.session.may_be_session(d)], set(),
+                                      stored.get("asked") or {}, now)
 
 
 # A run fails when it wrote nothing although something was due, or when more than this share of the due
@@ -69,15 +85,19 @@ def outcome(summary: dict) -> tuple[int, str]:
 
 
 async def main(intraday_from: str, end_date: str, daily_days: int, minute_from: str | None = None, *,
-               settings=None, client_factory=None, data_dir: Path | None = None) -> dict:
-    """Download what is missing or stale. Raises KiteSessionInvalid on the first HTTP 401/403 (no further
-    requests). Returns {"written", "failed", "due", "jobs"}."""
+               settings=None, client_factory=None, data_dir: Path | None = None, now: datetime | None = None) -> dict:
+    """Download what is missing (``tail_to_ask``): one read per file from its first missing session to ``end_date``, in
+    whole days (midnight to 23:59:59 IST: the same candles, and market-data serves days it already holds without a Kite
+    call); every answer is recorded per final session in the file's ``asked`` (history_gaps.note_answers). Raises
+    KiteSessionInvalid on the first HTTP 401/403 (no further requests). Returns {"written", "failed", "due", "jobs"}."""
+    from shared.contracts import history_gaps
+    now = now or datetime.now(IST)
     settings = settings
     data = Path(data_dir) if data_dir else DATA
     universe_dir = data / "universe"
     members = json.loads((data / "catalogue" / "nifty_total_market.json").read_text(encoding="utf-8"))["rows"]
     fno = option_underlyings()
-    end = datetime.combine(datetime.fromisoformat(end_date).date(), datetime.min.time(), IST) + timedelta(hours=16)
+    end = datetime.combine(datetime.fromisoformat(end_date).date(), time(23, 59, 59), IST)
     start_intraday = datetime.combine(datetime.fromisoformat(intraday_from).date(), datetime.min.time(), IST)
     factory = client_factory or (lambda: httpx.AsyncClient(timeout=60))
     async with factory() as client:
@@ -110,11 +130,14 @@ async def main(intraday_from: str, end_date: str, daily_days: int, minute_from: 
         done = failed = due = 0
         for symbol, interval, start in jobs:
             path = universe_dir / interval / f"{symbol}.json"
-            if is_current(path, end_date):
+            stored = _stored(path)
+            ask = tail_to_ask(interval, stored, start, end_date, now)
+            if not ask:
                 continue
             due += 1
             try:
-                candles = await historical(client, tokens[symbol], interval, start, end)
+                candles = await historical(client, tokens[symbol], interval, datetime.combine(ask[0], time.min, IST),
+                                           end)
             except httpx.HTTPStatusError as exc:
                 raise_if_session_invalid(exc.response)
                 failed += 1
@@ -126,9 +149,14 @@ async def main(intraday_from: str, end_date: str, daily_days: int, minute_from: 
                 continue
             path.parent.mkdir(parents=True, exist_ok=True)
             candles = merge_candles(path, candles)
+            # only the empty tail after the newest candle needs a record: earlier days are never asked again
+            newest = date.fromisoformat(str(candles[-1][0])[:10]) if candles else None
+            asked = {k: v for k, v in (stored.get("asked") or {}).items() if newest is None or k > newest.isoformat()}
+            asked.update(history_gaps.note_answers(interval, [d for d in ask if newest is None or d > newest], set(), now))
             tmp = path.with_suffix(".json.tmp")
             tmp.write_text(json.dumps({"symbol": symbol, "interval": interval, "instrument_token": tokens[symbol],
-                                       "source": "KITE_HISTORICAL", "candles": candles}), encoding="utf-8")
+                                       "source": "KITE_HISTORICAL", "candles": candles, "asked": asked}),
+                           encoding="utf-8")
             tmp.replace(path)
             done += 1
             if done % 100 == 0:

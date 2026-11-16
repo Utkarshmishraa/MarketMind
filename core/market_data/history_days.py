@@ -660,6 +660,8 @@ class HistoryDays:
                     if (d == owed and not piece.candles and wall - piece.fetched_at >= TODAY_TTL_SECONDS
                             and not history_gaps.day_final(interval, d, datetime.fromtimestamp(piece.fetched_at, IST))):
                         reach = need_lo - ONE_S             # the owed session's candle: ask Kite again (not once final)
+                    elif reach < need_hi and self._night_held(interval, d, piece):
+                        reach = piece.hi
                     covered_to = min(reach, need_hi)
                     if covered_to >= need_lo:
                         held.append(piece.segment(need_lo, covered_to))
@@ -902,6 +904,9 @@ class HistoryDays:
         now, wall = naive_ist(self._now()), self._wall()
         complete = complete_through(interval, now, HISTORY_COMPLETE_GRACE_SECONDS)
         settled = complete_through(interval, now, TODAY_TTL_SECONDS)
+        quiet_day = self._quiet_day_candle(interval)
+        if quiet_day is not None:                   # the quiet session's day candle: held for the night (_night_held)
+            complete = max(complete, _day_bounds(quiet_day)[1])
         # The caller's 'to' is strictly inside a bar (edges_are_clear), so the bars it selected run to that bar's end.
         top = min(last_bar_open(interval, span[1]) + bar_step(interval) - ONE_S, complete)
         self._note_session_grid(interval, pairs)
@@ -940,6 +945,29 @@ class HistoryDays:
                 self.disk.save_later(base, changed)     # T-3019: not awaited; the pieces are in memory already
             except RuntimeError:                        # the writer is shut down (process exit): memory only
                 self.counters["disk_errors"] += 1
+
+    def _quiet_day_candle(self, interval: str) -> date | None:
+        """The session whose day candle stopped moving and is still provisional now (shared.session.settled_since with
+        day bars: after the CM post-close + settle; day_close_provisional: until the next morning), else None."""
+        if interval != "day":
+            return None
+        now = self._now()
+        final = shared.session.settled_since(now, day_bars=True)
+        if final is None or not shared.session.day_close_provisional(final.date(), now):
+            return None
+        return final.date()
+
+    def _night_held(self, interval: str, day: date, piece: Piece) -> bool:
+        """Owner 16 Nov 2026 (audit 17 Nov: ideas, the backtest and the replay-lab tools each read the newest day
+        candle of the same ~750 names every evening, each a Kite call): the quiet session's day candle read after it
+        stopped moving is served to every reader until the next morning, when it is no longer provisional
+        (shared.session.day_close_settled_at) and the first read takes Kite's final candle once (then it is final). One
+        read per quiet spell: the rule of shared.session.bars_final_at. Kite's own correction in the night is taken by
+        that morning read (T-3186: measured final at 08:03, still the pre-auction close at 16:28)."""
+        if not piece.candles or self._quiet_day_candle(interval) != day:
+            return False
+        final = shared.session.bars_final_at(self._now(), day_bars=True)
+        return final is not None and piece.fetched_at >= final.timestamp()
 
     def _note_empty(self, base: tuple, interval: str, span: tuple[datetime, datetime], batch: bool) -> None:
         """Owner 16 Nov 2026 (audit 17 Nov: 56 % of the near-ATM band reads were empty answers asked again on every
