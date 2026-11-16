@@ -16,6 +16,7 @@ import {CONFIG_CONTEXT_PATH} from '@/lib/config-context';
 import {SHELL_HEALTH_PATH} from '@/lib/shell-health';
 import {personalPollMs} from '@/lib/personal-poll';
 import {monitorPath} from '@/components/alerts-global/monitor-paths';
+import {privateReadRefused, seesOwnerTrades} from '@/lib/owner-private.mjs';
 
 export const SHELL_MACHINE_PATH = '/api/shell/machine';
 
@@ -200,9 +201,35 @@ export function datasetQuery<T = unknown>(name: DatasetName, {enabled = true, se
     staleTime: Math.min(Number(basePeriod(name, undefined)) || 15_000, 15_000),
   };
 }
+/** T-3383 (compliance): who this screen is, from the shell's one machine read in the cache (lib/use-shell-status):
+ *  'owner' (the owner or, owner 16 Nov 2026, a tester: lib/owner-private.mjs seesOwnerTrades), 'other' (a viewer),
+ *  'pending' (asked, not answered yet) or 'none' (no shell asked: a page alone, as in a component test). An unreadable
+ *  answer counts as the owner, as useOwnerTradesAccess: the front door still refuses every private read
+ *  (middleware.js), so this only saves a viewer's screen the refused calls. */
+export function useScreenAccess(): 'owner' | 'other' | 'pending' | 'none' {
+  const client = useContext(QueryClientContext);
+  const get = () => {
+    const state = client?.getQueryState(QUERY_KEYS.shellMachine);
+    if (!state) return 'none';
+    if (state.status === 'error') return 'owner';
+    if (state.data === undefined) return 'pending';
+    return seesOwnerTrades((state.data as {access?: string} | null)?.access) ? 'owner' : 'other';
+  };
+  const subscribe = (l: () => void) => (client ? client.getQueryCache().subscribe(l) : () => {});
+  return useSyncExternalStore(subscribe, get, get);
+}
+/** T-3383: may this screen ask `url`? A private read (a trade idea, AI trade note, sizing or the owner's trades:
+ *  lib/owner-private.mjs privateReadRefused) only once the shell said the owner or a tester; every other read always. */
+export function useOwnerReadOpen(url: string | undefined): boolean {
+  const access = useScreenAccess();
+  if (!url || !privateReadRefused(pathOfUrl(url))) return true;
+  return access === 'owner' || access === 'none';
+}
+const pathOfUrl = (url: string) => { try { return new URL(url, 'http://x').pathname; } catch { return url; } };
 /** THE hook of a dataset. */
 export function useDataset<T = unknown>(name: DatasetName, options: DatasetOptions<T> = {}) {
-  return useQuery(datasetQuery<T>(name, options) as any) as UseQueryResult<T>;
+  const open = useOwnerReadOpen(datasetUrl(name));
+  return useQuery(datasetQuery<T>(name, {...options, enabled: (options.enabled ?? true) && open}) as any) as UseQueryResult<T>;
 }
 
 /** QueryProvider: answers another tab fetched land in this tab's cache at once; a change event re-reads what it names;

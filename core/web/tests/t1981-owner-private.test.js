@@ -1,7 +1,7 @@
 // T-1981 (owner 26 Oct 2026): the owner's trades and P&L are private. The front door (middleware.js +
-// lib/owner-private.mjs) refuses every personal read for a viewer or an unknown role (fail closed). Owner 16 Nov 2026: a
-// tester (a Tailscale login that is not the owner's) reads them like the owner, and the T-3383 owner-only rule for trade
-// ideas, AI trade notes and sizing is deleted; the owner is unchanged.
+// lib/owner-private.mjs) refuses every personal read and (T-3383) every trade idea, AI trade note and sizing read for a
+// viewer or an unknown role (fail closed). Owner 16 Nov 2026: a tester (a Tailscale login that is not the owner's) reads
+// them like the owner: one list, one role check; the owner is unchanged.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { middleware } from '../middleware.js';
@@ -57,8 +57,8 @@ const rewriteOf = (response) => {
   return to ? new URL(to).pathname : null;
 };
 
-// The reads T-3383 refused to anyone but the owner (owner 16 Nov 2026: open to every reader again). The AI explanation
-// is generated on read, so a tester is refused it as work (tests/t1917-tester-access.test.js).
+// T-3383: trade ideas with levels, AI trade notes and sizing: refused for a viewer; owner 16 Nov 2026: a tester reads
+// them. The AI explanation is generated on read, so a tester is refused it as work (tests/t1917-tester-access.test.js).
 const IDEA_READS = [
   '/api/ideas/monitor?mode=live&view=desk',
   '/api/ideas/monitor?mode=live&view=alerts',
@@ -110,16 +110,20 @@ describe('the front door keeps the owner trades private', () => {
     expect(['owner', 'tester', 'viewer', '', undefined].map(seesOwnerTrades)).toEqual([true, true, false, false, false]);
   });
 
-  it('owner 16 Nov 2026: every trade idea, AI trade note and sizing read passes for a tester and a viewer (old code: 403)', async () => {
+  it('every trade idea, AI trade note and sizing read: a tester gets it (old code: 403), a viewer is refused (T-3383)', async () => {
     process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
-    for (const who of [TESTER, VIEWER]) {
-      for (const path of IDEA_READS) {
-        const response = await middleware(request(path, who));
-        expect(response.status, path).toBe(200);
-        expect(rewriteOf(response), path).toBe(null);
-        expect(privateReadRefused(new URL(path, 'https://x').pathname), path).toBe(false);
-      }
+    for (const path of IDEA_READS) {
+      const tester = await middleware(request(path, TESTER));
+      expect(tester.status, path).toBe(200);
+      expect(rewriteOf(tester), path).toBe(null);
+      expect(tester.headers.get('x-middleware-request-x-marketmind-owner-read'), path).toBe('1');
+      const viewer = await middleware(request(path, VIEWER));
+      expect(viewer.status, path).toBe(403);
+      expect(await viewer.json(), path).toEqual({ detail: PRIVATE_LINE, private: true });
     }
+    // any spelling, and the AI explanation, for a viewer
+    for (const path of ['/api/ideas/%6Donitor?mode=live&view=desk', '/api/ideas//desk/%76iew', '/api/%69deas/list/top',
+      '/api/ideas/desk/ai/explain?idea_id=E1']) expect((await middleware(request(path, VIEWER))).status, path).toBe(403);
   });
 
   it('leaves the owner (listed login and this PC) unchanged', async () => {

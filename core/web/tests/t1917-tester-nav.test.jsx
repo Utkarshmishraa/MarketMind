@@ -15,7 +15,7 @@ vi.mock('../components/CardGuide', () => ({default: () => null, PageAbout: () =>
 
 import Shell from '../components/shell/Shell.jsx';
 import PersonalTrades from '../components/trades/TradesPage.jsx';
-import {QUERY_KEYS} from '../hooks/query-core';
+import {QUERY_KEYS, useOwnerReadOpen} from '../hooks/query-core';
 import {PRIVATE_LINE} from '../lib/owner-private.mjs';
 import {AI_HIDDEN_SWITCH, AI_SWITCH_KEY} from '../lib/ai-visibility.js';
 
@@ -119,9 +119,20 @@ describe('T-1981 the owner\'s trades: the owner and a tester (owner 16 Nov 2026)
   });
 });
 
-describe('owner 16 Nov 2026: a tester screen reads ideas', () => {
-  it('the alert rail (it reads the monitor) is mounted on a tester screen too (old code: not mounted)', () => {
+describe('owner 16 Nov 2026: a tester screen reads ideas; a viewer screen asks no private read (T-3383)', () => {
+  function Probe({url}) { return <i data-open={String(useOwnerReadOpen(url))} />; }
+  const openOf = (url, machine) => /data-open="true"/.test(render(<Probe url={url} />, machine));
+  it('the monitor, the idea list, Next up and the plan are asked on the owner and tester screens, never a viewer screen', () => {
+    for (const url of ['/api/ideas/monitor?mode=live&view=alerts', '/api/ideas/list?mode=live', '/api/ideas/next-up', '/api/ideas/premarket-plan']) {
+      expect(openOf(url, {role: 'live', access: 'tester', readOnly: true}), url).toBe(true);   // old code: false
+      expect(openOf(url, {role: 'live', access: 'viewer', readOnly: true}), url).toBe(false);
+      expect(openOf(url, {role: 'live', access: 'owner', readOnly: false}), url).toBe(true);
+    }
+    expect(openOf('/api/ideas/market/indices', {role: 'live', access: 'viewer', readOnly: true})).toBe(true);
+  });
+  it('the alert rail (it reads the monitor) is mounted on a tester screen too (old code: not mounted), never a viewer screen', () => {
     expect(render(<Shell>content</Shell>, {role: 'live', access: 'tester', readOnly: true})).toContain('alert-box-pending');
     expect(render(<Shell>content</Shell>, {role: 'live', access: 'owner', readOnly: false})).toContain('alert-box-pending');
+    expect(render(<Shell>content</Shell>, {role: 'live', access: 'viewer', readOnly: true})).not.toContain('alert-box-pending');
   });
 });

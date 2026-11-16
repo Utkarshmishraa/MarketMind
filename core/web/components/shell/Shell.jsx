@@ -17,7 +17,7 @@ import {LAYOUT} from '@/lib/ui-layout';
 import {isTrustedAppLocation} from '@/lib/app-access';
 import {requestRefresh, MIA_REFRESHED_EVENT} from '@/lib/mia-refresh';
 import {useShellStatus} from '@/lib/use-shell-status';
-import {useDataset} from '@/hooks/query-core';
+import {useDataset, useScreenAccess} from '@/hooks/query-core';
 import {useAiHidden} from '@/lib/ai-visibility';
 import GlobalAlerts from '../alerts-global/GlobalAlerts';
 import {ALERT_FOCUS_EVENT, ALERTS_SEEN_KEY, alertsClick} from '../alerts-global/alert-count';
@@ -122,6 +122,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   const local = localProp ?? trusted;
   const [density, setDensity] = useState('comfort');
   const status = useShellStatus();
+  const screenAccess = useScreenAccess();   // T-3383: the alert rail reads ideas: the owner's or (16 Nov 2026) a tester's screen
   // open risk for the Market panel: the risk-day dataset (one key and one read for the browser, shared with Trades)
   const riskQuery = useDataset('riskDay');
   const aiHidden = useAiHidden();   // T-1082: the owner's demo switch (no AI links in the menu)
@@ -159,7 +160,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   const page = pageFor(pathname);
   const documentName = documentTitleFor(pathname, search);
   // T-1917, owner 16 Nov 2026: a tester (the server's answer from the request headers, /api/shell/machine access) sees
-  // every page but System and Trades.
+  // every page but System.
   // T-1953: until that answer arrives no owner-only link is shown. gate 26 Oct: nor does the header move when it arrives: the
   // owner's list is drawn with its owner-only pages and tabs held (their space kept, invisible, not links), so the owner
   // sees them appear in place and nothing shifts; a tester's answer drops them (routes stay guarded by middleware).
@@ -337,7 +338,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
       {/* the one critical announcement for screen readers (a NEW critical only), outside the rail so a closed rail never mutes it */}
       <div className={styles.sr} data-testid="global-alert-announcer" role="alert" aria-live="assertive">{alerts.announce}</div>
       <div id="shell-rail" ref={railBox} className={styles.rail} data-testid="shell-rail" data-open={rail.open ? 'true' : 'false'}>
-        <GlobalAlerts pathname={pathname} readOnly={status.machine?.readOnly} onSummary={onAlertSummary} />
+        {screenAccess === 'other' ? null : <GlobalAlerts pathname={pathname} readOnly={status.machine?.readOnly} onSummary={onAlertSummary} />}
       </div>
       {/* T-2450 (owner D1, 30 Oct): Ask MarketMind, one floating button at the bottom right of every page; it carries the
           page's subject (?symbol=) */}

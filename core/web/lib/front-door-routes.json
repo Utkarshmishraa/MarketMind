@@ -23,7 +23,7 @@
     {"path": "/api/shell/stream", "services": ["collector"], "why": "the status bar's WS state from the collector's /health; the collector has no proxy prefix"}
   ],
   "private": {
-    "_doc": "T-1981 / T-2498 / T-2508 R2: the owner's personal reads, checked by lib/owner-private.mjs in middleware.js on the percent-decoded path. refused: a read that is the owner's own trading data as a whole: 403 for a viewer or an unknown role; the owner and (owner 16 Nov 2026) a tester read it. Owner 16 Nov 2026: the T-3383 owner_only list (trade ideas with levels, AI trade notes and sizing) is deleted; those reads are public (tests/ops/t2508_front_door_public_reads.json).",
+    "_doc": "T-1981 / T-2498 / T-2508 R2: the reads only the owner and (owner 16 Nov 2026) a tester get, checked by lib/owner-private.mjs in middleware.js on the percent-decoded path; a viewer or an unknown role gets 403 (fail closed). refused: the owner's own trading data as a whole and (T-3383, compliance: owner 30 Oct no public broadcast; SEBI RA review 12 Nov) trade ideas with levels, AI trade notes and position sizing. One list, one role check (seesOwnerTrades); the separate owner_only list is deleted.",
     "refused": [
       {"pattern": "^/api/trades/(?:personal|analytics|manual-trades|risk-day)(?:/|$)", "why": "trades: personal positions / trades / prices / day KPIs, the journal, analytics of personal trades, the account's day risk"},
       {"pattern": "^/api/ideas/(?:personal|risk-day|risk-budget)(?:/|$)", "why": "ideas: the personal reads, the account's day risk (alert bar 'Open 2 · risk at stops') and budget"},
@@ -40,7 +40,11 @@
       {"pattern": "^/api/broker/zerodha/chart/view/mine(?:/|$)", "why": "owner 8 Nov 2026 (Charts rebuild): the chart view with the owner's recorded fills of the contract (the trade's marks)"},
       {"pattern": "^/api/broker/kite/(?:positions|orders|trades|trade-journal|margins|gtts)(?:/|$)", "why": "T-2508 R2 (found by the every-read guard; served whole to a viewer before): the broker's personal Kite reads (positions, order book and order history, fills and trade history, the trade journal, margins, GTT exit triggers)"},
       {"pattern": "^/api/broker/(?:finance|wealth/portfolio|ws/portfolio)(?:/|$)", "why": "T-2508 R2 (found by the every-read guard): the owner's finance accounts, transactions and forecast, the portfolio optimisation and the portfolio push stream"},
-      {"pattern": "^/api/trades/active(?:/|$)", "why": "the Tracker's tracked trades (entry, stop, targets): Trades data (T-3383 made it owner-only; owner 16 Nov 2026: personal like the rest of this list)"}
+      {"pattern": "^/api/ideas/(?:monitor|inbox|alerts|day-review|desk/view|desk/idea|desk/ai|ai-validations|ask|next-up|premarket-plan|signals|signal-engine|scanner|events|evidence|history|paper-trades|paper-today|option-guide)(?:/|$)", "why": "T-3383: the idea feeds (the alert rail's monitor, the inbox and alerts, the Desk view and an idea's case, the day review, Next up, the pre-market picks, the scanner and signals, the decision stream, evidence and history, today's paper trades), the AI trade notes (desk AI, AI validations, Ask MarketMind's facts with the newest idea) and sizing (the option guide's strike and budget fit)"},
+      {"pattern": "^/api/ideas/list(?:/(?!(?:status|stock-profiles|why-quiet)(?:/|$))[^/]+(?:/.*)?)?$", "why": "T-3383: the idea list, its top list, near misses and each idea's chart, process and review; the list status, stock profiles and the why-quiet family counts stay open"},
+      {"pattern": "^/api/ideas/(?:paper-ledger/sessions|performance/records)(?:/|$)", "why": "T-3383: the paper rows of past ideas with their levels; the scored cells and summaries stay open"},
+      {"pattern": "^/api/trades/(?:active|paper-log)(?:/|$)", "why": "T-3383: the Tracker's tracked idea trades (entry, stop, targets) and the paper-trade log"},
+      {"pattern": "^/api/broker/wealth/(?:recommendations|signals)(?:/|$)", "why": "T-3383: the broker's recommendations and signal feedback (T-3610: the ticker alerts, crossovers and analysis are deleted; T-3614: the alert recommendation reads and signal feedback too)"}
     ]
   },
   "redirects": [
@@ -51,7 +55,7 @@
     {"sources": ["/holdings"], "destination": "/trades?tab=holdings", "why": "live check 29 Oct: /holdings was a 404; Holdings is Trades > Holdings (/trades?tab=holdings, lib/page-names.js)"}
   ],
   "removed": [
-    {"path": "/api/private-read/[...path]", "why": "T-3383 (compliance, 14 Nov 2026): every mixed ideas read it served stripped to a tester or viewer (monitor, inbox, alerts, day review, the Desk view and an idea's case) is an idea read, so it is refused whole (private.owner_only); the strip handler and its strip rule are deleted, not aliased"},
+    {"path": "/api/private-read/[...path]", "why": "T-3383 (compliance, 14 Nov 2026): every mixed ideas read it served stripped to a tester or viewer (monitor, inbox, alerts, day review, the Desk view and an idea's case) is an idea read, so it is refused whole to a viewer (private.refused); the strip handler and its strip rule are deleted, not aliased"},
     {"path": "/api/zerodha/prices/stream", "why": "T-1209: one live-price stream path; the browser opens /api/broker/zerodha/prices/stream (the broker answers no-transform, so the rewrite passes each message as sent)"},
     {"path": "/api/shell/context", "why": "T-1208: core/config is read by ideas only (GET /api/ideas/config-context); the machine role moved to /api/shell/machine"},
     {"path": "/api/market-insight/context", "why": "T-1208: the Market insight context is part of ideas' config/context answer"},

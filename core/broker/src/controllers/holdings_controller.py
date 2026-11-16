@@ -177,6 +177,17 @@ async def candle_history(
     return body
 
 
+# T-3383: the web front door's owner-read mark (core/web/lib/owner-private.mjs OWNER_READ_HEADER; a browser's own copy
+# is always removed there)
+OWNER_READ_HEADER = "x-marketmind-owner-read"
+OWNER_ONLY_LINE = "Trade ideas, AI notes and sizing are for the account owner only."
+
+
+def withhold_ideas(body: dict) -> dict:
+    """The chart view without its ideas part (a new dict; the prepared view is not changed)."""
+    return {**body, "alerts": {"status": "PRIVATE", "reason": OWNER_ONLY_LINE, "items": []}}
+
+
 _CHART_SYMBOL = r"^[A-Za-z0-9&\-_. ]+$"
 _CHART_EXCHANGE = r"^(NSE|BSE|NFO|BFO)?$"
 
@@ -205,14 +216,18 @@ async def chart_view_read(
     underlying_exchange: str = Query(default="", pattern=_CHART_EXCHANGE),
     oi: str = Query(default="", max_length=20, pattern=r"^[A-Za-z0-9 ]*$"),
     *,
+    request: Request,
     response: Response,
 ) -> dict:
     """Owner 8 Nov 2026 (Charts rebuild): the Charts page's ONE read per chart view (services/chart_view.py): candles,
     indicators and levels, the pair's underlying candles, the ideas priced on this chart, the OI figures when asked.
-    Prepared once per key and served from memory, the same view for every reader (owner 16 Nov 2026: the ideas part is
-    no longer withheld from a tester); a failed part names its reason."""
-    return await _chart_view(response, mine=False, symbol=symbol, interval=interval, range_key=range, exchange=exchange,
+    Prepared once per key and served from memory; a failed part names its reason. T-3383 (compliance): the ideas part
+    (entry, stop, targets) only on a marked request (the web front door's owner-read mark, set for the owner and, owner
+    16 Nov 2026, a tester);
+    anyone else gets the chart and its data with the ideas part withheld (fail closed: no mark, no ideas)."""
+    body = await _chart_view(response, mine=False, symbol=symbol, interval=interval, range_key=range, exchange=exchange,
                              underlying=underlying, underlying_exchange=underlying_exchange, oi=oi)
+    return body if request.headers.get(OWNER_READ_HEADER) == "1" else withhold_ideas(body)
 
 
 @router.get("/zerodha/chart/view/mine")

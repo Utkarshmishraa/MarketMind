@@ -1,7 +1,8 @@
 // Owner 16 Nov 2026 (tester report: Home showed no list for today's or the next session): a tester (a Tailscale login that
 // is not the owner's) gets every read Home makes, the idea list, Next up, the pre-market plan with the next session's
 // watchlist and its live prices included, and Home draws those lists for a tester like for the owner. Fails on the old
-// code: the front door answered 403 (T-3383 owner-only) and Home dropped the list cards for a non-owner (ideasPrivate).
+// code: the front door answered 403 (T-3383 owner-only) and Home dropped the list cards for every non-owner. A viewer
+// (no Tailscale login) still gets neither.
 // SIMULATED reads, fixed clock; behaviour only, no pixels.
 import {afterEach, describe, expect, it} from 'vitest';
 import {NextRequest} from 'next/server';
@@ -82,17 +83,23 @@ describe('Home draws the lists for a tester', () => {
     expect(accessOf({role: 'live', access: 'owner', readOnly: false})).toBe('owner');
     expect(accessOf({role: 'live', access: 'viewer', readOnly: true})).toBe('private');
   });
-  it('the next session\'s watchlist card shows its picks; the old ideasPrivate switch is gone', () => {
-    // the old Dashboard passed ideasPrivate: true for every non-owner and dropped the list cards; it is ignored now
+  // Home drops the idea and list cards when the screen is private (Dashboard.jsx: ideasPrivate = access === 'private')
+  const cardsFor = (machine) => {
     const view = {...buildView({config, now: ist('18:00:00'), insight: {data: null, error: ''}, universe, catalogue: {rows: []},
-      monitor: {data: {events: []}, error: ''}, plan: {data: PLAN, error: ''}, news: {data: null, error: ''}, ui, ideasPrivate: true}),
-    sectorOf: () => ''};
-    expect(view.ideasPrivate).toBeUndefined();
-    const cards = dashboardCards({view, ui, set, universe, cols: 3, now: ist('18:00:00')});
+      monitor: {data: {events: []}, error: ''}, plan: {data: PLAN, error: ''}, news: {data: null, error: ''}, ui,
+      ideasPrivate: accessOf(machine) === 'private'}), sectorOf: () => ''};
+    return dashboardCards({view, ui, set, universe, cols: 3, now: ist('18:00:00')});
+  };
+  it('a tester gets the next session watchlist card with its picks (old code: no list card); a viewer gets none', () => {
+    const cards = cardsFor({role: 'live', access: 'tester', readOnly: true});
     const list = cards.find(c => c.id === 'watchlist');
     expect(list, cards.map(c => c.id).join(',')).toBeTruthy();
+    expect(cards.some(c => c.id === 'desk')).toBe(true);
     const html = renderToStaticMarkup(<>{list.body}</>);
     for (const symbol of ['INFY', 'PNB']) expect(html).toContain(symbol);
     expect(html).not.toMatch(/owner only|private/i);
+    const viewer = cardsFor({role: 'live', access: 'viewer', readOnly: true}).map(c => c.id);
+    expect(viewer).not.toContain('watchlist');
+    expect(viewer).not.toContain('desk');
   });
 });

@@ -3,6 +3,7 @@ import {useQuery, replaceEqualDeep} from '@tanstack/react-query';
 import {getJson} from './get-json';
 import {canonicalKey, pollPeriod} from './data-hub';
 import {sessionPeriod} from './poll-cadence';
+import {useOwnerReadOpen} from '@/hooks/query-core';
 
 /**
  * @typedef {Object} LiveQueryOptions
@@ -51,5 +52,7 @@ export function liveResult(query) {
 
 /** @param {LiveQueryOptions} options */
 export function useLiveQuery(options) {
-  return liveResult(useQuery(liveQueryOptions(options)));
+  // T-3383: a private url (a trade idea, AI note, sizing, the owner's trades) is asked only on the owner's or a tester's screen
+  const open = useOwnerReadOpen(options.url);
+  return liveResult(useQuery(liveQueryOptions({...options, enabled: (options.enabled ?? true) && open})));
 }

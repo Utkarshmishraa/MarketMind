@@ -1,8 +1,8 @@
 // T-1981: the ONE front-door rule for the owner's personal trading data. Owner 16 Nov 2026: the owner and a tester
 // (lib/host-guard.mjs accessRole) read it; a viewer or a role this code does not know (fail closed) gets
-// 403 { detail: PRIVATE_LINE, private: true } on a browser read that is personal as a whole (PRIVATE_READS). Trade ideas
-// with levels, AI trade notes and sizing are no longer owner-only (the T-3383 rule is deleted); a tester sees every page
-// but System (components/shell/nav.js) and writes nothing (middleware.js).
+// 403 { detail: PRIVATE_LINE, private: true } on a browser read in PRIVATE_READS: the owner's own trading data and
+// (T-3383) trade ideas with levels, AI trade notes and sizing. One list, one role check (seesOwnerTrades); a tester sees
+// every page but System (components/shell/nav.js) and writes nothing (middleware.js).
 // Applied in middleware.js only, never per page. Checks: tests/t1981-owner-private.test.js and
 // tests/ops/test_t2508_front_door_privacy.py (every proxied read is private or classified public).
 import { ROUTES } from './front-door.cjs';
@@ -17,7 +17,8 @@ export const OWNER_READ_HEADER = 'x-marketmind-owner-read';
 // name, so tests/ops/test_t2508_front_door_privacy.py can check every proxied service read against the same list.
 const PRIVATE = ROUTES.private;
 
-/** Reads that are the owner's own trading data as a whole: refused for anyone but the owner (trades: personal
+/** Reads refused for anyone but the owner and a tester: T-3383's trade ideas, AI notes and sizing, and the owner's own
+ *  trading data as a whole (trades: personal
  *  positions / trades / prices / day KPIs, the journal, analytics, the account's day risk; ideas: the personal reads,
  *  day risk and budget, the desk AI's debrief; broker: holdings, orders and the Kite account reads). */
 export const PRIVATE_READS = PRIVATE.refused.map(({pattern}) => new RegExp(pattern));

@@ -45,12 +45,18 @@ export async function fetchShellMachine() {
   return body;
 }
 
+const MACHINE_QUERY = {queryKey: QUERY_KEYS.shellMachine, queryFn: fetchShellMachine, staleTime: 15_000, refetchOnWindowFocus: false, retry: false};
+
+/** The server's role answer for this screen ('owner' | 'tester' | 'viewer'); null until it arrives or when unreadable. */
+export function useShellAccess() {
+  return useQuery(MACHINE_QUERY).data?.access ?? null;
+}
+
 /** T-1981: may this screen show the owner's trades? 'owner' (the owner or, owner 16 Nov 2026, a tester) | 'private'
  *  (the server said another role) | 'pending' (not answered yet). An unreadable answer shows the owner view: the front door still refuses or strips every personal read
  *  for anyone who is not the owner (middleware.js, lib/owner-private.mjs), so nothing private can leak from here. */
 export function useOwnerTradesAccess() {
-  const q = useQuery({queryKey: QUERY_KEYS.shellMachine, queryFn: fetchShellMachine,
-    staleTime: 15_000, refetchOnWindowFocus: false, retry: false});
+  const q = useQuery(MACHINE_QUERY);
   if (q.isError) return 'owner';
   if (q.data === undefined) return 'pending';
   return seesOwnerTrades(q.data?.access) ? 'owner' : 'private';
