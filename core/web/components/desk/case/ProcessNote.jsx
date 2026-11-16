@@ -14,7 +14,6 @@ import {istClock} from '@/lib/ist-format';
 import {PROCESS_PATH} from './case-model';
 import styles from './Case.module.css';
 
-export const PROCESS_TITLE = 'Your process note';
 const SHOWN = 5;   // the newest notes in the card; older ones are counted, never scrolled
 const EMPTY = {followed: '', rule: '', code: '', note: '', mood: ''};
 const reasonText = code => plainLabel(code);

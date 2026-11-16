@@ -74,13 +74,6 @@ export function tradingSessions(from, to, sessionDays) {
 /** The served special session on `iso` (its own era, e.g. Muhurat Sun 8 Nov 2026), or null: the server reader's answer. */
 export const specialSession = (schedule, iso) => schedule?.session_days?.special?.[iso] || null;
 
-/** T-2180: the server's cited special-session Zerodha MIS answer (config/context facts.misToday, the one reader
- *  market_contracts/broker_mis.py) for ``iso``, else null (fail closed: no citation, another day or not special). */
-export function misOfDay(config, iso) {
-  const m = config?.facts?.misToday;
-  return m && m.day === iso && m.special === true && Array.isArray(m.evidence) && m.evidence.length ? m : null;
-}
-
 /** T-2507: days to expiry in plain words from expiryInfo(): "Expires today", "Expires tomorrow", "Expires in 3
  *  sessions", or the date when the session count is not known. Null when the expiry is not known. */
 export function expiryWords(info) {

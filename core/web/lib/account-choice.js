@@ -58,5 +58,3 @@ export function accountTitle(account) {
   return `${account?.label || account?.account || 'Kite account'}${account?.role === 'tracked' ? ' (tracked)' : ''}`;
 }
 
-/** The chip text of an account on a card shown under Both: its label (e.g. "Account B (main)"). */
-export const accountChip = account => (account?.label ? account.label : account?.letter ? `Account ${String(account.letter).toUpperCase()}` : '');
