@@ -567,9 +567,11 @@ def provisional_finished(state: LoopState, code: int) -> None:
 
 
 def test_day_waiting() -> bool:
-    """T-1392: a Test-a-day request waits for the worker (read-only look at the spool; unreadable = no)."""
+    """T-1392: a Test-a-day request waits for the worker (read-only look at the spool; unreadable = no). T-3784: first
+    the jobs container clears a RUNNING mark whose process a restart ended, so it never refuses the button's run."""
     from backtest.sandbox import day_runs
     try:
+        day_runs.clear_stale()
         return bool(day_runs.waiting())
     except OSError:
         return False

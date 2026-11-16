@@ -354,7 +354,7 @@ def test_the_end_of_day_mark_is_the_collectors_own_compaction_marker_on_the_shar
 
 
 @pytest.mark.parametrize("jobs_state,compacted,why", [
-    ({}, True, "live_reconcile (not run)"),                                          # the chain has not reached them
+    ({}, True, "live_reconcile (not started yet)"),                                  # the chain has not reached them
     (_jobs_state("2026-10-16", kite_archive="RUNNING"), True, "kite_archive (running)"),
     (_jobs_state("2026-10-16", live_reconcile="FAILED"), True, "live_reconcile (failed)"),
     (_jobs_state("2026-10-15"), True, "not yet succeeded"),                           # yesterday's results only

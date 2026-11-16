@@ -34,6 +34,7 @@ import argparse
 import json
 import math
 import os
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -134,6 +135,82 @@ def _abandoned(status: dict | None, now: datetime) -> bool:
         return False
     started = _epoch(status.get("started_at"))
     return started is not None and now.timestamp() - started > ABANDONED_AFTER_S
+
+
+# T-3784 (16 Nov 2026: an evening deploy restarted the jobs container mid-run; its RUNNING mark then refused the night's
+# run "one run at a time", the chain retried it and the night rest waited): a RUNNING mark names the process that owns
+# it (container host name, kernel boot, pid and that pid's start time). Something that changes on every restart proves
+# the owner gone, never the mark's age: the jobs worker clears such a mark (clear_stale) before it starts anything.
+OWNER_GONE = "stopped without finishing: the process running it is gone (the jobs container restarted during the run)"
+
+
+def _boot_id() -> str | None:
+    try:
+        return Path("/proc/sys/kernel/random/boot_id").read_text(encoding="ascii").strip() or None
+    except OSError:
+        return None
+
+
+def _pid_start(pid: int) -> str | None:
+    """The pid's start time in clock ticks since boot (/proc/<pid>/stat field 22): a reused pid has another one."""
+    try:
+        stat = Path(f"/proc/{int(pid)}/stat").read_text(encoding="ascii", errors="replace")
+    except (OSError, ValueError):
+        return None
+    fields = stat.rpartition(")")[2].split()   # the command name may hold spaces; the fields after it start at 3
+    return fields[19] if len(fields) > 19 else None
+
+
+def run_owner(pid: int | None = None) -> dict:
+    """This process as the owner of a RUNNING mark."""
+    pid = os.getpid() if pid is None else pid
+    return {"host": socket.gethostname(), "boot_id": _boot_id(), "pid": pid, "pid_start": _pid_start(pid)}
+
+
+def owner_gone(status: dict | None, here: dict | None = None, alive=None) -> str | None:
+    """Why a RUNNING mark's owner is provably gone, else None. Only the jobs container (the one writer of the runs
+    volume) may ask: any other container has another host name. ``here``: this process's run_owner(); ``alive(pid)``:
+    the pid's current start time or None (tests). A mark without an owner was written by the code before T-3784,
+    which cannot still be running after the deploy that brought this code (that deploy restarted the container)."""
+    if not status or status.get("state") != RUNNING:
+        return None
+    owner = status.get("owner")
+    if not isinstance(owner, dict) or not owner.get("pid"):
+        return "its mark names no owner (written by the version before this one; the container restarted since)"
+    here = here or run_owner()
+    if owner.get("host") != here.get("host"):
+        return f"it was started in container {owner.get('host')}, which has been replaced (now {here.get('host')})"
+    if owner.get("boot_id") and here.get("boot_id") and owner["boot_id"] != here["boot_id"]:
+        return "the machine restarted after it started"
+    started = (alive or _pid_start)(owner["pid"])
+    if started is None:
+        return f"its process {owner['pid']} no longer exists"
+    if owner.get("pid_start") and str(started) != str(owner["pid_start"]):
+        return f"its process {owner['pid']} is gone (that number now belongs to a newer process)"
+    return None
+
+
+def clear_stale(runs: Path | None = None, now: datetime | None = None, here: dict | None = None,
+                alive=None) -> list[dict]:
+    """The jobs worker's first step: every RUNNING mark whose owner is gone becomes FAILED with the reason, so it
+    never refuses a later run. Returns the statuses it changed (jobs container only: see owner_gone)."""
+    runs = runs or runs_dir()
+    if runs is None or not runs.is_dir():
+        return []
+    now = now or datetime.now(timezone.utc)
+    cleared = []
+    for path in sorted(runs.glob(f"*/{STATUS_FILE}")):
+        status = _read_json(path)
+        why = owner_gone(status, here, alive)
+        if why is None:
+            continue
+        body = {**status, "state": FAILED, "finished_at": now.isoformat(), "error": f"{OWNER_GONE}: {why}"}
+        _write_json(path, body)
+        cleared.append(body)
+    if cleared:
+        print("Test a day: cleared a stale running mark: " + "; ".join(
+            f"{c.get('session')} ({c['error']})" for c in cleared), file=sys.stderr, flush=True)
+    return cleared
 
 
 def state_of(request: dict, runs: Path | None, now: datetime | None = None) -> dict:
@@ -352,6 +429,7 @@ def work(now: datetime | None = None, *, requests: Path | None = None, runs: Pat
     """Run the oldest waiting request (one per call). ``runner(cmd, timeout_s)`` -> None | reason (tests)."""
     now = now or datetime.now(timezone.utc)
     runs = runs or runs_dir()
+    clear_stale(runs, now)
     pending = waiting(requests, runs)
     if not pending or runs is None:
         return None
@@ -367,7 +445,8 @@ def _execute(req: dict, now: datetime, runs: Path, runner=None) -> dict | None:
         _write_json(out / STATUS_FILE, {**base, "state": REFUSED, "finished_at": now.isoformat(),
                                         "error": f"refused inside the change freeze {f['start']}-{f['end']} IST"})
         return _read_json(out / STATUS_FILE)
-    _write_json(out / STATUS_FILE, {**base, "state": RUNNING, "started_at": now.isoformat()})
+    _write_json(out / STATUS_FILE, {**base, "state": RUNNING, "started_at": now.isoformat(),
+                                    "owner": run_owner()})
     runner = runner or _child
     py = sys.executable
     source = os.getenv("ORCHESTRATOR_DB_PATH", "").strip()
@@ -415,6 +494,7 @@ def daily(session: str, now: datetime | None = None, *, requests: Path | None = 
     if runs is None:
         raise TestDayError(503, f"Test a day is not set up on this machine ({RUNS_ENV} unset)")
     recorded = days if days is not None else recorded_days()
+    clear_stale(runs, clock())
     known = all_runs(requests, runs, clock())
     busy = next((r for r in known if r["state"] in OPEN_STATES), None)
     ran: list[dict] = []

@@ -297,8 +297,10 @@ def newest_closed_session(now: datetime, schedule, ms=None) -> date | None:
 
 
 def rest_decision(summary: dict | None, *, session: date | None, rested: str | None,
-                  awake: str | None, enabled: bool, freeze_held: bool, maintenance: bool) -> dict:
-    """Pure: may the host stop the stack for the night now? {"action": "rest"|"none", "reason", "session"}."""
+                  awake: str | None, enabled: bool, freeze_held: bool, maintenance: bool,
+                  jobs_state: dict | None = None) -> dict:
+    """Pure: may the host stop the stack for the night now? {"action": "rest"|"none", "reason", "session"}.
+    ``jobs_state``: the scheduler state's ``jobs`` (read_state_jobs), so a held rest names the job and its state."""
     def no(why: str) -> dict:
         return {"action": "none", "reason": why, "session": session.isoformat() if session else None}
     if not enabled:
@@ -314,14 +316,16 @@ def rest_decision(summary: dict | None, *, session: date | None, rested: str | N
         return no("inside the change freeze: the stack keeps running")
     if maintenance:
         return no("a deploy is running (maintenance flag)")
+    progress = chain_progress(jobs_state, key)   # T-3784: which job holds it, in which state
     if not summary:
-        return no("no chain summary yet")
+        return no("no chain summary yet" + (f"; {progress}" if progress else ""))
     if summary.get("session") != key:
-        return no(f"the chain of {key} has not finished (newest summary: {summary.get('session')})")
+        return no(f"the chain of {key} has not finished (newest summary: {summary.get('session')})"
+                  + (f"; {progress}" if progress else ""))
     if not summary.get("done"):
         waiting = (summary.get("waiting") or []) + (summary.get("retrying") or [])
         out = no(f"the chain of {key} is still running"
-                 + (f" (still to run: {', '.join(waiting)})" if waiting else ""))
+                 + (f" (still to run: {', '.join(waiting)})" if waiting else "") + (f"; {progress}" if progress else ""))
         stuck = stuck_jobs(summary)
         return {**out, "stuck": stuck} if stuck else out
     # T-2098: the stack rests only when every critical job (config/batches.yaml critical: true) succeeded
@@ -362,6 +366,40 @@ def stuck_jobs(summary: dict) -> list[str]:
     names = list(summary.get("waiting") or [])
     names += [b.get("job") for b in summary.get("critical_not_ok") or [] if b.get("job") not in names]
     return [str(n) for n in names if n]
+
+
+def _ist_clock(raw) -> str:
+    at = _parse_at(raw)
+    ms = POLICY.session_module()
+    if at is None or ms is None:
+        return str(raw)
+    return f"{at.astimezone(ms.IST):%H:%M} IST"
+
+
+def chain_progress(jobs_state: dict | None, key: str) -> str:
+    """Pure (T-3784, 16 Nov 2026: the rest log said only "the chain of 2026-11-16 has not finished (newest summary:
+    2026-11-13)" for two hours while test_day_run waited for a retry): the session's jobs that have a result other than
+    success, each with its state, its retry and its reason; '' when the state was not read."""
+    if not isinstance(jobs_state, dict):
+        return ""
+    other = []   # no success count: the rest log writes one row per new reason, not one per finished job
+    for name, per_session in jobs_state.items():
+        record = per_session.get(key) if isinstance(per_session, dict) else None
+        if not isinstance(record, dict):
+            continue
+        status = str(record.get("status") or "").upper()
+        if status == "SUCCESS":
+            continue
+        text = f"{name} {status.lower() or 'started'}"
+        if _record_retrying(record):
+            text += (f", tried again at about {_ist_clock(record['next_attempt_at'])}" if record.get("next_attempt_at")
+                     else f", tried again until about {_ist_clock(record.get('retry_until'))}")
+        elif status in ("FAILED", "TIMEOUT"):
+            text += ", no retry left"
+        if record.get("reason"):
+            text += f" ({str(record['reason'])[:160]})"
+        other.append(text)
+    return f"not succeeded so far: {'; '.join(other)}" if other else ""
 
 
 def _record_retrying(record: dict) -> bool:
@@ -508,9 +546,12 @@ def rest_step(state: dict, new_state: dict, conf: dict, now: float, *, dry_run: 
     if pre["action"] != "rest":
         new_state["rest"] = rest
         return {**pre, "retry": retry} if retry else pre
-    decision = rest_decision(read_summary(docker), session=session,
+    summary = read_summary(docker)
+    # T-3784: a chain that has not ended reads the scheduler state too, so the held line names the job and its state
+    unfinished = not summary or summary.get("session") != session.isoformat() or not summary.get("done")
+    decision = rest_decision(summary, session=session,
                              rested=rest.get("rested_session"), awake=awake, enabled=True, freeze_held=freeze_held,
-                             maintenance=maintenance)
+                             maintenance=maintenance, jobs_state=read_state_jobs(docker) if unfinished else None)
     over = bounded_hold(rest, "stuck_hold", session=decision["session"], stuck=decision.get("stuck") or [], when=when,
                         max_minutes=hold_max_minutes(conf), dry_run=dry_run)
     if over:   # T-3304: the stuck jobs held the rest for REST_HOLD_MAX_MINUTES: it goes ahead, with one incident row
@@ -602,7 +643,9 @@ def collector_rest_decision(jobs_state: dict | None, compacted: bool | None, *, 
         record = ((jobs_state.get(name) or {}).get(key)) or {}
         status = record.get("status")
         if status != "SUCCESS":
-            waiting.append(f"{name} ({str(status or 'not run').lower()})")
+            # T-3784: no record = the chain has not reached it yet (it starts after_close_minutes after the close; the
+            # 16 Nov line "live_reconcile (not run)" at 15:45 IST read like a job that was skipped)
+            waiting.append(f"{name} ({str(status).lower() if status else 'not started yet'})")
             # T-3304: waiting (DEFERRED / SKIPPED) or failed with no retry left: nothing more comes by itself
             if status in ("DEFERRED", "SKIPPED") or (status in ("FAILED", "TIMEOUT") and not _record_retrying(record)):
                 stuck.append(name)
