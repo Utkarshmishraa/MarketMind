@@ -1449,6 +1449,30 @@ def _readjust_paths(cache: Cache, kind: str, symbol: str) -> tuple[Path, Path]:
     return base / file_name(symbol), base / f"{file_name(symbol)}.old"
 
 
+CONTAMINATION_BASIS = ("the stored span held another instrument's bars (backtest coverage report); the whole span was "
+                       "refetched by the series' own token and replaced")
+
+
+def stage_whole_refetch(cache: Cache, kind: str, symbol: str, now: datetime) -> bool:
+    """T-2969 (``fetch --refetch-whole``): stage a whole-span refetch of one own store, the T-2798 path a moved close
+    starts: the next fetch of the series asks every session of its span again into the staging store and swaps it in
+    when complete (the old store is the one read until then; resumable). The span starts at the store's oldest asked
+    session. Returns False when a refetch is already staged (it is continued, not restarted). No Kite call here."""
+    staging, _ = _readjust_paths(cache, kind, symbol)
+    if (staging / "meta.json").is_file():
+        return False
+    meta = cache.own_meta(kind, symbol)
+    firsts = sorted(str(r[0]) for r in meta.get("asked") or [] if r)
+    span_from = firsts[0] if firsts else meta.get("from")
+    record = {"symbol": symbol, "interval": kind, "source": "KITE_HISTORICAL", "format": "gzip_yearly", "asked": [],
+              "readjusted": {"detected_at": now.astimezone(IST).isoformat(timespec="seconds"), "moved": [],
+                             "basis": CONTAMINATION_BASIS}}
+    if span_from:
+        record["span_from"] = str(span_from)[:10]
+    _write(staging / "meta.json", record)
+    return True
+
+
 def _swap_in(cache: Cache, kind: str, symbol: str) -> None:
     """Replace the store by its completed refetch: old store aside, staging in, old deleted. A stop between the two
     renames is finished by the next run (the staging store is complete; the store is missing)."""

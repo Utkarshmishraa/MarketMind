@@ -139,6 +139,17 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.core.c
 # Tests: core/backtest/tests/test_t3225_minute_span_fetch.py, core/backtest/tests/test_t2797_t2798_night_fetch.py
 ```
 
+A store that holds another instrument's bars for a whole span (T-2969: NIFTY NEXT 50 and PIIND 5-minute, found by the
+coverage report) is refetched whole by its own token with `--refetch-whole`: it stages the T-2798 whole-span refetch
+(`<data root>/backtest/_readjust/<interval>/<SYMBOL>`), the old store stays the one read until the new one is complete
+and swapped in; a stopped run carries on when the same command runs again. Same rules as above (off-market, Kite login,
+not beside `backtest_run`); then the coverage report:
+
+```powershell
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.core.cli fetch --symbols 'NIFTY NEXT 50' PIIND --only 5minute --refetch-whole"
+# Test: core/backtest/tests/test_t2969_refetch_whole.py
+```
+
 A session the store asked but holds short (T-3434: 21 Oct 2026, a regular session, held 16 bars from 15:14) is never asked
 again by itself. Take it out of "asked" for the short stores only, then fetch (same rules as above: off-market, Kite login,
 not beside `backtest_run`):

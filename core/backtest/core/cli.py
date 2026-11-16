@@ -308,6 +308,28 @@ def _session_date(text: str):
     return date.fromisoformat(text)
 
 
+def _stage_refetch(config: dict, args) -> str | None:
+    """T-2969: stage the whole-span refetch of each named series (data.stage_whole_refetch), refused in the change freeze
+    and the fetch blackout (data.fetch_refusal) or without named symbols and intervals; the fetch that follows asks."""
+    from datetime import datetime
+    from backtest.core.data import IST, Cache, fetch_refusal, stage_whole_refetch
+    if not args.symbols or not args.only:
+        return "--refetch-whole needs --symbols and --only"
+    kinds = [k for k in args.only if k in ("day", "5minute", "minute")]
+    if kinds != list(args.only):
+        return "--refetch-whole takes the stored bar intervals only (day, 5minute, minute)"
+    now = datetime.now(IST)
+    refused = fetch_refusal(now, config)
+    if refused:
+        return refused
+    cache = Cache(_root(config), config)
+    for kind in kinds:
+        for symbol in args.symbols:
+            staged = stage_whole_refetch(cache, kind, symbol, now)
+            print(f"{kind} {symbol}: whole-span refetch {'staged' if staged else 'already staged: continued'}", flush=True)
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -320,6 +342,9 @@ def main(argv: list[str] | None = None) -> int:
     f.add_argument("--session", help="the batch session (YYYY-MM-DD) to record as missed when the run stops early")
     f.add_argument("--from", dest="since", type=_session_date,
                    help="first session to ask (YYYY-MM-DD) instead of each interval's configured days back")
+    f.add_argument("--refetch-whole", action="store_true",
+                   help="T-2969: refetch the whole stored span of --symbols for the --only intervals (staged, swapped in "
+                        "when complete); off-market only")
     r = sub.add_parser("run", help="replay the idea families and write trades + statistics")
     r.add_argument("--symbols", nargs="*")
     r.add_argument("--intervals", nargs="*", choices=["5minute", "minute"])
@@ -362,6 +387,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "fetch":
         from shared.observability.client import configure
         from backtest.core.data import fetch
+        if args.refetch_whole:
+            refused = _stage_refetch(config, args)
+            if refused:
+                print(f"refetch not started: {refused}", file=sys.stderr, flush=True)
+                return 1
         if args.budget_minutes:
             config = {**config, "fetch": {**(config.get("fetch") or {}), "max_runtime_minutes": args.budget_minutes}}
         telemetry = configure("BACKTEST")
