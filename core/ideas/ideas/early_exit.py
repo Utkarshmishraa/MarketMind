@@ -638,6 +638,33 @@ def _annotate_one(store, row: dict, raw: dict, now: datetime, source: BarsSource
 _running = False   # single-flight flag (one event loop thread: check-and-set is atomic): a slow pass is never overlapped
 
 
+LANE_PAYLOAD_KEY = "option_lane"   # = ideas.ideas.option_lane.record.PAYLOAD_KEY (the lane's facts on its inbox rows)
+
+
+async def annotate_lane_rows(items: list) -> None:
+    """T-3658 (live 16 Nov 2026: all 13 options lane alerts of the session were held, never sent, and lapsed 30 min
+    later as "Ended"). This worker pass is the only build that drives the alert lifecycle (monitor._stamp_desk ->
+    alerts.service.lifecycle_in), and since T-3489 a lane row is TAKE only on this pass's own live quote and premium
+    chase check (desk_action._lane_live reads item["liquidity"] and the risk gate). The pass annotated nothing, so every
+    lane row was WATCH "no live quote" (a data fault), its held alert never confirmed and never sounded. The pending
+    options lane rows now get the Desk's one card annotation (journal's registered annotator: live quote, risk gate),
+    the same the Desk GET and the card verdicts use; other rows stay unannotated (this pass does not need them). No
+    annotator registered or a failure leaves the rows without a quote: they stay WATCH (fail closed), logged."""
+    from ideas.ideas import journal
+    annotate = journal.card_annotator()
+    rows = [i for i in items or [] if isinstance(i, dict) and i.get("status") == "PENDING_APPROVAL"
+            and isinstance((i.get("payload") or {}).get(LANE_PAYLOAD_KEY), dict)]
+    if not rows:
+        return
+    if annotate is None:
+        _log.warning("lane_rows_not_annotated reason=no card annotator registered rows=%d", len(rows))
+        return
+    try:
+        await annotate(rows)
+    except Exception as exc:   # noqa: BLE001 - the rows keep no quote: WATCH, never TAKE (fail closed)
+        _log.warning("lane_rows_not_annotated error=%s rows=%d", type(exc).__name__, len(rows))
+
+
 async def run_once(store, tracker_url: str | None, now: datetime | None = None, build=None) -> dict:
     """One server-side evaluation pass over the user's open positions: files each warning once (ledger and alert in one
     transaction) exactly as the browser-driven path used to, but without any browser. Single-flight: returns
@@ -649,8 +676,8 @@ async def run_once(store, tracker_url: str | None, now: datetime | None = None, 
     try:
         from ideas.ideas import monitor
 
-        async def no_annotation(items: list) -> None:   # the approval-queue annotation is not needed here
-            return None
+        async def lane_annotation(items: list) -> None:
+            await annotate_lane_rows(items)
         from ideas.ideas import liquidity
         builder = build or monitor.build_monitor
         try:
@@ -661,7 +688,7 @@ async def run_once(store, tracker_url: str | None, now: datetime | None = None, 
         # which only reads the cache and never waits, finds them. Display values only: nothing below reads them.
         # G6 #8: while the market is quiet (shared.session.quiet_since) that read sends nothing (no Kite, no Insight):
         # each leg is valued from its last stored quote, labelled "market closed: last close".
-        body = await builder(store, tracker_url, catalogue, no_annotation, None, now, persist_early_exit=True,
+        body = await builder(store, tracker_url, catalogue, lane_annotation, None, now, persist_early_exit=True,
                              quotes=liquidity.prefetch_contract_quotes)
         rows = body.get("active") or []
         # owner 10 Nov 2026: the new cards' verdicts are recorded by their own loop (journal.CardRecorder), woken by the

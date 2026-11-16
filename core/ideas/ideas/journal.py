@@ -244,6 +244,11 @@ def set_card_annotator(fn) -> None:
     _annotator["fn"] = fn
 
 
+def card_annotator():
+    """The registered card annotation (None until a router is built). T-3658: the worker pass annotates lane rows."""
+    return _annotator["fn"]
+
+
 async def record_new_card_verdicts(store, now: datetime | None = None, limit: int = VERDICTS_PER_PASS) -> int:
     """T-1579 (worker pass only, never a GET; early_exit.run_once): the entry cards of today that are pending or held
     and have no idea_card_verdicts row get one, judged as the Desk judges them (the registered annotation: live quote,
