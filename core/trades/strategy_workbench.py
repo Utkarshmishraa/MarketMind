@@ -95,6 +95,28 @@ def underlying_quote(payloads: list[dict | None], legs: list[sm.Leg]) -> sm.Quot
     return None
 
 
+def off_market_close(under: sm.Quote | None, underlying: str | None, now: datetime, schedule,
+                     last_close: Callable[[str | None, datetime, Any], dict] | None) -> tuple[sm.Quote | None, dict]:
+    """Owner 16 Nov 2026: off-market (shared.session: F&O not in its continuous session) the tracker's
+    underlying quote is gone or older than the last close (the collector rests after the close), so the marks and the
+    recovery use the underlying's last close from market-data's recorded bars, labelled "as of close <time>". In
+    session, or with no ``last_close`` reader, the tracker's quote stays. (quote, basis)."""
+    live = {"source": "TRACKER_QUOTE" if under is not None else None, "label": None}
+    try:
+        in_session = schedule.in_continuous(now, "FO")
+    except ValueError:   # a day the calendar cannot state: no off-market close is named
+        return under, {**live, "reason": "the session calendar cannot state today"}
+    if in_session or last_close is None:
+        return under, live
+    close = last_close(underlying, now, schedule)
+    if close.get("price") is None:
+        return under, live if under is not None else {**live, "reason": close.get("reason")}
+    if under is not None and under.at is not None and under.at >= close["at"]:
+        return under, live   # the tracker's quote is from after the close: it is the last good value
+    return sm.Quote(float(close["price"]), close["at"]), {"source": "LAST_CLOSE", "label": close["label"],
+                                                           "session": close.get("session")}
+
+
 class KiteReads:
     """Kite's two CALCULATIONS of a strategy's legs through market-data: the basket margin (sm.read_margin) and the
     charges (sm.read_charges, T-3551). One calculation of each kind per leg set per MARGIN_SECONDS (kept answers are
@@ -211,13 +233,16 @@ def strategy_math(legs: list[dict], payloads: dict[str, dict], now: datetime, *,
                   margin: Callable[[list[sm.Leg]], dict] | None, margin_reason: str | None = None,
                   charges: Callable[[list[sm.Leg]], dict] | None = None, underlying: str | None = None,
                   events: dict | None = None, entry_at: datetime | None = None,
-                  day_range: Callable[[str | None, date], dict] | None = None) -> dict:
+                  day_range: Callable[[str | None, date], dict] | None = None,
+                  last_close: Callable[[str | None, datetime, Any], dict] | None = None) -> dict:
     """The payoff, mark, stress, margin and charges of one strategy's legs. Each part is its engine's answer or
     {state: unavailable, reason}; a leg the engine cannot take makes every part unavailable with that leg named.
     ``underlying``: the strategy's own (its legs' expiry instant, index or stock option: ``index_of``).
     ``events`` (T-3611 step 6): the event risk read (``ideas_event_risk``); with it the answer has ``event_risk``.
     ``recovery`` (owner 15 Nov 2026): the chance to recover by expiry (sm.recovery over the payoff and mark), with the
-    underlying's average day range from ``day_range`` (trades.day_range.DayRanges; None: the move lines say not read)."""
+    underlying's average day range from ``day_range`` (trades.day_range.DayRanges; None: the move lines say not read).
+    ``last_close`` (owner 16 Nov 2026, trades.day_range.LastCloses): off-market the underlying's last close
+    (``off_market_close``); ``underlying_basis`` says which price the marks use."""
     built = [math_leg(leg, payloads.get(leg["leg_ref"]) if leg["ref_kind"] == PERSONAL else None) for leg in legs]
     problems = [reason for _, reason in built if reason]
     if not legs or problems:
@@ -231,7 +256,8 @@ def strategy_math(legs: list[dict], payloads: dict[str, dict], now: datetime, *,
                    if events is not None else {})}
     mlegs = [leg for leg, _ in built]
     under = underlying_quote([payloads.get(leg["leg_ref"]) for leg in legs if leg["ref_kind"] == PERSONAL], mlegs)
-    out: dict[str, Any] = {"information_only": True, "state": "ok", "reason": None}
+    under, basis = off_market_close(under, underlying, now, schedule, last_close)
+    out: dict[str, Any] = {"information_only": True, "state": "ok", "reason": None, "underlying_basis": basis}
     try:
         out["payoff"] = {"state": "ok", **sm.payoff(mlegs)}
         if out["payoff"]["unavailable"]:
@@ -248,6 +274,8 @@ def strategy_math(legs: list[dict], payloads: dict[str, dict], now: datetime, *,
                                              schedule=schedule, cfg=cfg)}
         except ValueError as exc:   # a day the session calendar cannot state, an input the model refuses
             out[name] = unavailable(str(exc))
+    if basis.get("source") == "LAST_CLOSE" and isinstance(out["mark"].get("underlying"), dict):
+        out["mark"]["underlying"] = {**out["mark"]["underlying"], "label": basis["label"]}
     out["recovery"] = _recovery(mlegs, out, now, index=index_of(legs, payloads, underlying), underlying=underlying,
                                 day_range=day_range, schedule=schedule)
     if out["stress"].get("unavailable"):
@@ -271,9 +299,10 @@ class Workbench:
     """The strategies read joined with the strategy math, over the strategy book (trades.strategies)."""
 
     def __init__(self, book: StrategyBook, kite: KiteReads | None = None, cfg_loader=sm.load_config,
-                 schedule_loader=shared.session.load, events=None, day_range=None):
+                 schedule_loader=shared.session.load, events=None, day_range=None, last_close=None):
         self.book, self.kite = book, kite or KiteReads()
         self.day_range = day_range   # owner 15 Nov 2026: trades.day_range.DayRanges in the service (None: not read)
+        self.last_close = last_close   # owner 16 Nov 2026: trades.day_range.LastCloses (None: no off-market close)
         self.cfg_loader, self.schedule_loader = cfg_loader, schedule_loader
         self.events = events   # T-3611 step 6: ``ideas_event_risk`` in the service (None: no event context)
 
@@ -306,7 +335,7 @@ class Workbench:
                                                margin=self.kite.margin, charges=self.kite.charges,
                                                underlying=s.get("underlying"), events=risk,
                                                entry_at=entry_of(s, payloads) if risk is not None else None,
-                                               day_range=self.day_range)}
+                                               day_range=self.day_range, last_close=self.last_close)}
 
         strategies = [joined(s, events) for s in view["strategies"]]
         single_legs = [joined(s) for s in view["single_legs"]]
@@ -324,7 +353,8 @@ class Workbench:
             suggestions.append({**s, "legs": legs, "structure": structure,
                                 "math": strategy_math(legs, payloads, now, cfg=cfg, schedule=schedule, margin=None,
                                                       margin_reason=SUGGESTION_MARGIN,
-                                                      underlying=s.get("underlying")) if ok else
+                                                      underlying=s.get("underlying"),
+                                                      last_close=self.last_close) if ok else
                                 unavailable("a leg of this grouping cannot be read")})
         return {"as_of": _iso(now), "contract": sl.CONTRACT, "label": LABEL, "information_only": True,
                 "margin_note": sm.MARGIN_NOTE, "strategies": strategies, "single_legs": single_legs,
