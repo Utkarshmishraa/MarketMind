@@ -94,3 +94,16 @@ export function firstUses(cards = []) {
   }
   return out;
 }
+
+/**
+ * UI WP-2 (spec OC1, owner review 16 Nov: "OI change: LOADING (previous-session OI is being fetched)" stood all
+ * evening): the OI change state in plain words, from the served `oi_change_status` (core/market_data/chain.py) and the
+ * page's session answer. Off-market the change is measured only in session, so it is "not recorded" with the close's
+ * OI shown, never a loading word; in session it waits for the last session's OI. Null when the change is ready.
+ * WP-1: the off-market wording should come from lib/data-freshness.js once its closed-state helper lands.
+ */
+export function oiChangeWords(status, session) {
+  if (!status || status === 'READY') return null;
+  if (!session?.is_market_open) return { text: 'OI change: not recorded off-market · open interest as of the close', tone: 'info' };
+  return { text: 'OI change: waiting for the last session’s open interest', tone: 'watch' };
+}

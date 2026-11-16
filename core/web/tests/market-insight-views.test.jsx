@@ -92,8 +92,9 @@ describe('signal radar', () => {
 describe('option confluence', () => {
   it('maps summary and the 23-column table, with backend build-up', () => {
     const t = R(<ConfluenceView symbol="NIFTY" range={2} filter="ALL" data={F.CONFLUENCE} loading={false} setSymbol={noop} setRange={noop} setFilter={noop} {...base} />);
-    for (const part of ['₹25,010.5', 'Step: 50 pts | Scope: ATM ± 2', 'Corridor PCR (ATM ± 2 strikes): 1.08', 'Net ΔOI: +5.00 L', 'Largest put OI: 24900',
-      'CE: Consistent with call buying', 'Shonya / MaxPainGravity: Above', 'Proximity / CorridorPosition: 37%', '79.00 L', '+1.50 L', '₹120.5', '(+4.2%)', '32.00 L',
+    // UI WP-2 (spec OC3): plain words, the service's indicator names in the tooltips
+    for (const part of ['₹25,010.5', 'step 50 pts', 'Puts vs calls, near the price (2 strikes each side): 1.08', 'Change in open puts minus calls: +5.00 L', 'Puts: 24900',
+      'Calls: Consistent with call buying', 'Price against max pain: Above', 'Between the largest put and call strikes: 37%', '79.00 L', '+1.50 L', '₹120.5', '(+4.2%)', '32.00 L',
       '11.8', 'Unclassified', 'ABOVE 24980.0 (BULLISH)', '+0.31', '+50 vs MP 24950', '33%', '68.5', '-10.5 pts | CE:ITM PE:OTM']) expect(t).toContain(part);
     expect(filterConfluence(F.CONFLUENCE.strikes, 'BEARISH')).toHaveLength(0);
     expect(filterConfluence(F.CONFLUENCE.strikes, 'HIGH_SCORE')).toHaveLength(1);

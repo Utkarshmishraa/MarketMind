@@ -1,9 +1,10 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import s from './MarketInsight.module.css';
-import { BtnGroup, DataStateBar, Panel, Stat } from './ui';
+import { BtnGroup, DataStateBar, OiChangeState, Panel, Stat } from './ui';
 import EmptyState from '@/components/ui/EmptyState';
 import { DASH, enumLabel, isNum, lakhs, price, strike as fmtStrike } from './lib/format';
+import { expiryDay } from './model';
 import { fixed } from '@/lib/ui-core/money.js';
 import { OI_ANALYTICS_PCR5_WINDOW, OI_ANALYTICS_PCR_WINDOW, TIMELINE_PCR_WINDOW, pcrBand } from './lib/labels';
 import { hmText } from '@/lib/market-calendar';
@@ -161,9 +162,38 @@ export function visibleStrikes(rows, atm, range) {
   return list.slice(Math.max(0, i - range), Math.min(list.length, i + range + 1));
 }
 
+/** The bars chart's one strike column width (px of the drawn chart). */
+export const STRIKE_COL_W = 34;
+/**
+ * UI WP-2 (spec OC11, owner review 16 Nov: on a phone the strike bars scrolled sideways, 1074 px in a 317 px box): the
+ * strikes either side of the ATM that fit the chart's own width at STRIKE_COL_W each (never more than asked, at least
+ * one); `width` null (not measured yet) keeps the asked range.
+ */
+export function fitRange(range, width) {
+  if (!isNum(width) || width <= 0) return range;
+  const cols = Math.floor((width - 20) / STRIKE_COL_W);
+  return Math.max(1, Math.min(range, Math.floor((cols - 1) / 2)));
+}
+
+/** The chart box's own width, measured whenever the box is drawn (a callback ref: the box may appear after the data). */
+function useBoxWidth() {
+  const [el, setEl] = useState(null);
+  const [width, setWidth] = useState(null);
+  useEffect(() => {
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
+    ro.observe(el);
+    setWidth(el.clientWidth);
+    return () => ro.disconnect();
+  }, [el]);
+  return [setEl, width];
+}
+
 export function StrikeOiBars({ rows, atm, spot, maxPain, mode, range, symbol }) {
   const [hover, setHover] = useState(null);
-  const vis = visibleStrikes(rows, atm, range);
+  const [box, boxWidth] = useBoxWidth();
+  const shownRange = fitRange(range, boxWidth);
+  const vis = visibleStrikes(rows, atm, shownRange);
   if (!vis.length) return <EmptyState state="waiting" what={`strike option data for ${symbol}`} />;
   const val = (v) => (isNum(v) ? v : 0);
   let max = 1;
@@ -174,7 +204,7 @@ export function StrikeOiBars({ rows, atm, spot, maxPain, mode, range, symbol }) 
     max = Math.max(max, ...peaks);
   });
   const nearestSpot = isNum(spot) ? vis.reduce((b, r) => (Math.abs(r.strike - spot) < Math.abs(b.strike - spot) ? r : b), vis[0]).strike : null;
-  const colW = 34, W = Math.max(320, vis.length * colW + 20), H = 220, base = 180, top = 26, hgt = base - top;
+  const colW = STRIKE_COL_W, W = Math.max(Math.min(320, boxWidth || 320), vis.length * colW + 20), H = 220, base = 180, top = 26, hgt = base - top;
   const segs = (tot, chg) => {
     const t = Math.max(0, val(tot)), c = val(chg);
     if (mode === 'total') return [{ k: 'solid', v: t }];
@@ -198,7 +228,8 @@ export function StrikeOiBars({ rows, atm, spot, maxPain, mode, range, symbol }) 
           {h.net_bias ? <span>Service tag: {enumLabel(h.net_bias)}</span> : null}
         </> : <span className={s.muted}>Hover a strike for its call / put OI and change</span>}
       </div>
-      <div className={s.chartBox} style={{ overflowX: 'auto' }}>
+      {shownRange < range ? <p className={s.tiny} data-testid="oi-bars-fit">ATM ± {shownRange} shown to fit this screen; wider screens show ± {range}</p> : null}
+      <div className={s.chartBox} ref={box}>
         <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${symbol} strike OI bars`}>
           {vis.map((r, i) => {
             const x = 10 + i * colW;
@@ -250,10 +281,10 @@ export function OiSymbolBlock({ symbol, data, error, loading, session, now }) {
     <div className={s.column}>
       <div className={s.colHead}>
         <span className={s.colTitle}>⚡ {symbol}</span>
-        <span className={`${s.mono} ${s.small}`}>SPOT: {price(d.spot_price, 1)}{d.expiry ? ` · expiry ${d.expiry}` : ''}</span>
+        <span className={`${s.mono} ${s.small}`}>Price {price(d.spot_price, 1)}{d.expiry ? ` · expiry ${expiryDay(d.expiry)}` : ''}</span>
       </div>
       <DataStateBar data={data} error={error} loading={loading} session={session} now={now}
-        extra={d.oi_change_status && d.oi_change_status !== 'READY' ? <span className={s.watch}>OI change: {d.oi_change_status}</span> : null} />
+        extra={<OiChangeState status={d.oi_change_status} session={session} />} />
       <div className={s.stats}>
         <Stat label={`Put / call ratio (PCR) · ${OI_ANALYTICS_PCR_WINDOW}`} value={fixed(d.pcr, 2)} tone={pt.tone}
           sub={`${pt.text} · ATM ±5 PCR ${fixed(d.pcr_atm_5, 2)} (${OI_ANALYTICS_PCR5_WINDOW})`} />

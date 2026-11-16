@@ -10,6 +10,7 @@ import { buildupLabel, dataState, PROVIDER_NOTE } from './lib/labels';
 export const StaleAfterContext = createContext(null);
 import { DASH, istTime } from './lib/format';
 import { plainCode } from '@/lib/plain-words';
+import { oiChangeWords } from './page-words';
 
 /** Toggle buttons; `options` = [[value, label, title?]]. */
 export function BtnGroup({ options, value, onChange, label }) {
@@ -58,6 +59,12 @@ export function DataStateBar({ data, error, loading, session, now, extra }) {
       {extra}
     </div>
   );
+}
+
+/** UI WP-2 (spec OC1): the OI change state in plain words (./page-words oiChangeWords); nothing when the change is ready. */
+export function OiChangeState({ status, session }) {
+  const w = oiChangeWords(status, session);
+  return w ? <span className={w.tone === 'watch' ? s.watch : s.muted} data-testid="oi-change-state" data-tone={w.tone}>{w.text}</span> : null;
 }
 
 /** Radial 0-100 dial (the original's confluence / conviction ring), labelled by the caller. */

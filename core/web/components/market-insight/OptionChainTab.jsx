@@ -2,13 +2,13 @@
 import { useState } from 'react';
 import s from './MarketInsight.module.css';
 import { actionLabel } from './AtmSignalsTable';
-import { BtnGroup, BuildupPill, DataStateBar, Panel, Pill } from './ui';
+import { BtnGroup, BuildupPill, DataStateBar, OiChangeState, Panel, Pill } from './ui';
 import EmptyState from '@/components/ui/EmptyState';
 import { DASH, isNum, lakhs, oiChangePct, price, strike as fmtStrike } from './lib/format';
 import { fixed, signedNumber } from '@/lib/ui-core/money.js';
 import { MODEL_IV_LABEL, OI_ANALYTICS_PCR5_WINDOW, OI_ANALYTICS_PCR_WINDOW, modelIvNote } from './lib/labels';
 import { ContractLink } from '@/components/chart/quick-view-context';
-import { COLUMN_GROUPS, DEFAULT_STRIKE_WINDOW, STRIKE_WINDOWS, columnGroup } from './model';
+import { COLUMN_GROUPS, DEFAULT_STRIKE_WINDOW, STRIKE_WINDOWS, columnGroup, expiryDay } from './model';
 
 /** T-1475: one chain leg as the Contract quick view's contract (the chain's own snapshot facts: price, OI, IV, bid / ask).
  *  The price's time is the leg's own quote time (options.py: timestamp, else lastTradeTime), never the chain's snapshot
@@ -168,10 +168,10 @@ export function ChainView({ symbols, active, setActive, chain, atm, session, now
         <span title={OI_ANALYTICS_PCR5_WINDOW}>PCR ({OI_ANALYTICS_PCR5_WINDOW}): <strong>{fixed(c.pcr_atm_5, 2)}</strong></span>
         <span>MAX PAIN: <strong>{fmtStrike(mp)}</strong></span>
         <span>ATM ± 2: <strong>{sigs.available ? `${sigs.buying} long build-up` : DASH}</strong> | <strong>{sigs.available ? `${sigs.selling} short build-up` : DASH}</strong> patterns (not yet tested on past data)</span>
-        <span className={s.tiny}>Expiry {c.expiry || DASH} · lot {c.lot_size ?? DASH} · step {step ?? DASH}</span>
+        <span className={s.tiny}>Expiry {expiryDay(c.expiry)} · lot {c.lot_size ?? DASH} · step {step ?? DASH}</span>
       </div>
       <DataStateBar data={chain.data} error={chain.error} loading={chain.loading} session={session} now={now}
-        extra={c.oi_change_status && c.oi_change_status !== 'READY' ? <span className={s.watch}>OI change: {c.oi_change_status}</span> : null} />
+        extra={<OiChangeState status={c.oi_change_status} session={session} />} />
       {!rows.length ? <EmptyState state="waiting" what={`the option chain for ${active}`} />
         : compact ? <GroupedChainTable c={c} rows={rows} group={group} sigs={sigs} inCorr={inCorr} /> : view === 'TABLE' ? (
         <div className={s.tableWrap} data-chain-scroll="">
