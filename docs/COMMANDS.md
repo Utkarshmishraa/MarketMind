@@ -921,6 +921,10 @@ archived.json stay). Tests: `backtest/tests/test_t3112_run_retention.py`, `deplo
 # judged on 1-minute bars fetched after the session, seen late, delay). Two days at a time, ~2.5 min a pair; --judge-only
 # re-judges existing run folders. Inputs: read-only copies of the data root, the decisions store and the paper ledger.
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/var/tmp /opt/marketmind/mia/.venv/bin/python -m backtest.sandbox.lane_check --days 2026-11-06,2026-11-08 --data-dir /var/tmp/replay-src/data --orchestrator-db /var/tmp/replay-src/orchestrator/orchestrator.sqlite3 --watchlist-ledger /var/tmp/replay-src/jobs/orchestrator-paper-ledger.sqlite3 --memory-budget-mb 2048 --out /var/tmp/lane-check'
+# Review C (17 Nov 2026): one replayed day against what the live lane did (read-only on both): per live alert MATCHED (same
+# contract, within one close) / DIFFERENT / LIVE ONLY with the replay's reason, and every REPLAY ONLY alert with the live
+# lane's reason; writes local-data/live-checks/<day>-replay-vs-live.md (+ .json). Tests: backtest/tests/test_review_c_replay_vs_live.py
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/var/tmp /opt/marketmind/mia/.venv/bin/python -m backtest.sandbox.replay_vs_live --session 2026-11-16 --run /var/tmp/lane-check/<run folder of that day> --db /var/tmp/replay-src/orchestrator/orchestrator.sqlite3'
 # One recorded day from its after-close volume backup (default --source local-data/volume-backup/<date>); refused
 # 08:15-15:45 IST on trading days (CPU-heavy, ~1 h for a full day, ~0.8 GB RAM); output on the WSL disk, never a live volume
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/var/tmp /opt/marketmind/mia/.venv/bin/python -m backtest.sandbox.run_day --date 2026-10-22 --memory-budget-mb 2048 --out /var/tmp/test-a-day/2026-10-22-a'
