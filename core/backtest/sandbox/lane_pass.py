@@ -62,11 +62,10 @@ class BarEstimates:
     VOLUME = "sum of the session's closed 1-minute bars"
     DEPTH = "last closed minute's traded quantity (no order book in a bar)"
 
-    def __init__(self, data_dir: Path | None = None, friction=None, open_interest=None) -> None:
-        self.data_dir = Path(data_dir) if data_dir is not None else None
+    def __init__(self, oi_table: dict | None = None, friction=None, open_interest=None) -> None:
+        self.oi_table = oi_table or {}       # previous_oi: {(symbol, expiry, strike, CE|PE): units}, read before the run
         self._friction = friction            # (name, price, at) -> friction cell | None; None: option_charges.friction_for
-        self._open_interest = open_interest  # (payload, session) -> units | None; None: the fo_eod store
-        self._oi_cache: dict = {}
+        self._open_interest = open_interest  # (payload, session) -> units | None; None: ``oi_table``
 
     def half_spread_pct(self, name: str, price: float, at: datetime) -> float | None:
         if self._friction is None:
@@ -80,28 +79,10 @@ class BarEstimates:
     def open_interest(self, payload: dict, session) -> float | None:
         if self._open_interest is not None:
             return self._open_interest(payload, session)
-        key = (payload.get("underlying"), payload.get("expiry"), payload.get("strike"), payload.get("option_type"), session)
-        if key not in self._oi_cache:
-            self._oi_cache[key] = self._store_oi(*key)
-        return self._oi_cache[key]
-
-    @property
-    def store_path(self) -> Path | None:
-        """The fo_eod store the replay may read (read-only: run_day allows it in the sandbox guard)."""
-        return self.data_dir / "fo_eod" / "fo_eod.sqlite3" if self.data_dir is not None else None
-
-    def _store_oi(self, underlying, expiry, strike, option_type, session) -> float | None:
-        path = self.store_path
-        if path is None or not path.is_file() or not underlying or not expiry or strike is None or not option_type:
+        if payload.get("strike") is None:
             return None
-        import sqlite3
-        from contextlib import closing
-        with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as conn:   # read-only, never a write
-            row = conn.execute("SELECT open_interest FROM fo_eod WHERE symbol = ? AND expiry = ? AND option_type = ? "
-                               "AND abs(strike - ?) < 0.001 AND trade_date < ? ORDER BY trade_date DESC LIMIT 1",
-                               (str(underlying).upper(), str(expiry)[:10], str(option_type).upper(), float(strike),
-                                str(session))).fetchone()
-        return float(row[0]) if row and row[0] is not None else None
+        return self.oi_table.get((str(payload.get("underlying") or "").upper(), str(payload.get("expiry") or "")[:10],
+                                  round(float(payload["strike"]), 2), str(payload.get("option_type") or "").upper()))
 
     def quote(self, payload: dict, closed: list, session, now: datetime) -> tuple[dict, dict]:
         """(the leg and depth fields of an estimated quote from the closed bars, the sources) for ``check.judge``."""
@@ -120,6 +101,23 @@ class BarEstimates:
                    "open_interest": self.OI if oi is not None else "no previous-session open interest",
                    "volume": self.VOLUME, "depth": self.DEPTH}
         return leg, sources
+
+
+def previous_oi(data_dir: Path, session) -> dict:
+    """{(symbol, expiry, strike, CE|PE): open interest} of every option in the NSE F&O bhavcopy of the latest session
+    BEFORE ``session`` (the fo_eod store ``<data dir>/fo_eod/fo_eod.sqlite3``; {} without it). Read once, before the
+    sandbox guard is installed, through the shared pool (query-only): known before the open, no look-ahead."""
+    path = Path(data_dir) / "fo_eod" / "fo_eod.sqlite3"
+    if not path.is_file():
+        return {}
+    from shared.observability.sqlite_pool import pooled_connection
+    with pooled_connection(path, busy_ms=5000, foreign_keys=False) as conn:
+        conn.execute("PRAGMA query_only = ON")
+        day = conn.execute("SELECT MAX(trade_date) FROM fo_eod WHERE trade_date < ? AND option_type IN ('CE', 'PE')",
+                           (str(session),)).fetchone()[0]
+        rows = conn.execute("SELECT symbol, expiry, strike, option_type, open_interest FROM fo_eod WHERE trade_date = ? "
+                            "AND option_type IN ('CE', 'PE') AND open_interest IS NOT NULL", (day,)).fetchall() if day else []
+    return {(r[0], r[1], round(float(r[2]), 2), r[3]): float(r[4]) for r in rows}
 
 
 class TapeQuotes:
@@ -219,10 +217,10 @@ def result_row(result, at: datetime, quotes: TapeQuotes) -> dict:
 class LanePass:
     """Runs the lane once per 1-minute close of the replay and writes every decision to ``out/lane.jsonl``."""
 
-    def __init__(self, service, tape, out: Path, warm_reads=None, bars=None, data_dir: Path | None = None) -> None:
+    def __init__(self, service, tape, out: Path, warm_reads=None, bars=None, oi_table: dict | None = None) -> None:
         self.service = service
         self.warm_reads = warm_reads   # () -> None: reads the recorded files the lane reads (live holds them in memory)
-        self.quotes = TapeQuotes(tape, bars, BarEstimates(data_dir))
+        self.quotes = TapeQuotes(tape, bars, BarEstimates(oi_table))
         self.bars = bars
         self.path = Path(out) / LANE_FILE
         self._file = self.path.open("w", encoding="utf-8")

@@ -242,7 +242,8 @@ def test_the_store_open_interest_is_the_latest_session_before_the_replayed_one(t
         for day, oi in (("2026-11-04", 1000), ("2026-11-05", 2000), ("2026-11-06", 9999)):   # 6 Nov = the replayed day
             conn.execute(f"INSERT INTO fo_eod ({', '.join(COLUMNS)}) VALUES ({', '.join('?' for _ in COLUMNS)})",
                          tuple((base | {"trade_date": day, "open_interest": oi})[c] for c in COLUMNS))
-    est = lane_pass.BarEstimates(tmp_path)
+    est = lane_pass.BarEstimates(lane_pass.previous_oi(tmp_path, AT.date()))
     payload = {"underlying": "NIFTY", "expiry": "2026-11-25", "strike": 22600, "option_type": "CE"}
     assert est.open_interest(payload, AT.date()) == 2000.0
-    assert lane_pass.BarEstimates(tmp_path / "none").open_interest(payload, AT.date()) is None
+    assert est.open_interest({**payload, "strike": 22700}, AT.date()) is None
+    assert lane_pass.previous_oi(tmp_path / "none", AT.date()) == {}

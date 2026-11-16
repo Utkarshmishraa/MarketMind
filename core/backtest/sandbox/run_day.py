@@ -651,9 +651,10 @@ def run(args) -> dict:
     from ideas.paper_ledger import ledger_path
     ledger = Path(args.watchlist_ledger).resolve() if getattr(args, "watchlist_ledger", None) else ledger_path(source_db)
     ledger = ledger if ledger.is_file() else None   # the evening lists the options lane reads (absent: said in its block)
-    fo_eod = data_dir / "fo_eod" / "fo_eod.sqlite3"   # review C F-1: the bar-priced quotes' previous-session open interest
+    from backtest.sandbox.lane_pass import previous_oi   # review C F-1: the bar-priced quotes' previous-session OI,
+    oi_table = previous_oi(data_dir, session)             # read before the guard (no store is opened after it)
     fence = guard.install(out, allowed_ro_paths=[gate_db, source_db] + ([ledger] if ledger else [])
-                          + ([resumed["db"]] if resumed else []) + ([fo_eod] if fo_eod.is_file() else []))
+                          + ([resumed["db"]] if resumed else []))
     import logging
     logging.basicConfig(filename=str(out / "engine.log"), level=logging.WARNING, force=True,
                         format=f"%(asctime)s {LABEL} %(name)s %(levelname)s %(message)s")   # wall time; sim time is in passes
@@ -699,7 +700,7 @@ def run(args) -> dict:
         service._strike_liquidity = _strike_rule_only
     grid = pass_grid(start, end, service.tuning.bar_settle_s, max(1, round(service.tuning.slow_interval_s / 60)))
     lanes = getattr(args, "lanes", None) or "all"
-    lane = LanePass(service, tape, out, warm_reads=lambda: warm_underlyings(bars, catalogue), bars=bars, data_dir=data_dir)
+    lane = LanePass(service, tape, out, warm_reads=lambda: warm_underlyings(bars, catalogue), bars=bars, oi_table=oi_table)
 
     passes_file = (out / "passes.jsonl").open("w", encoding="utf-8")
     passes_file.write(json.dumps({"label": f"{LABEL}: replay of {session}", "schema": SCHEMA}) + "\n")

@@ -28,11 +28,10 @@ AMBIGUOUS_RULES = ("stop_first", "open_heuristic", "target_first", "ohlc_path")
 # ── the one ambiguous-bar rule ──────────────────────────────────────────────────────────────────────────────────
 
 def ambiguous_rule() -> str:
-    """The configured rule for a bar touching both the stop and the target: config/ideas.yaml ``ambiguous_bar_rule`` read
-    by its one owner (ideas.ideas.lifecycle.ambiguous_rule, which the live lifecycle step reads too)."""
-    from ideas.ideas.lifecycle import ambiguous_rule as live_rule
-    from shared.contracts.ideas_params import load_params
-    return live_rule(load_params())
+    """The configured rule for a bar touching both the stop and the target: config/ideas.yaml ``ambiguous_bar_rule`` through
+    its one reader (shared.contracts.ambiguous_bar.configured, which the live lifecycle step reads too)."""
+    from shared.contracts.ambiguous_bar import configured
+    return configured()
 
 
 def first_in_bar(bar, stop: float, target: float, ticks=None, rule: str | None = None) -> tuple[str, bool]:

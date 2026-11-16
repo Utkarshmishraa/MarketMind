@@ -238,15 +238,14 @@ def _rate(value) -> float | None:
 
 
 # D-013 (owner 12 Nov 2026): the one backtest chip of a card, beside its plain line; never a gate. Review C F-7: its words
-# are the research library's (backtest.research_rules: one definition); a card cell is never SMALL EDGE (no t, n or
+# are the research library's (shared.contracts.edge_grade: one definition); a card cell is never SMALL EDGE (no t, n or
 # false-discovery check ran on it): positive after costs reads POSITIVE SO FAR
-from backtest.research_rules import NO_EDGE, NOT_TESTED, POSITIVE_SO_FAR, PROVEN  # noqa: E402
+from shared.contracts.edge_grade import NO_EDGE, NOT_TESTED, POSITIVE_SO_FAR, PROVEN, card_grade  # noqa: E402
 
 
 def backtest_grade(verdict: dict, expectancy: float | None) -> str:
-    """D-013 / review C F-7: research_rules.card_grade on the card's frozen verdict (PROVEN only when ELIGIBLE) and its
+    """D-013 / review C F-7: edge_grade.card_grade on the card's frozen verdict (PROVEN only when ELIGIBLE) and its
     expectancy after costs. A label only."""
-    from backtest.research_rules import card_grade
     return card_grade(verdict.get("verdict") == "ELIGIBLE", expectancy)
 
 

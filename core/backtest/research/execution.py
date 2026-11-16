@@ -176,13 +176,13 @@ def half_spread(cell: dict | None, model: Model) -> float | None:
 def bar_close(quote_facts: dict | None) -> float | None:
     """The 1-minute bar close a replay alert was priced from, from its quote facts (check.judge facts); None for an
     alert priced from a quote's ask. Before review C F-1 a bar-priced quote's ask WAS the bar close (``judged_on`` "bars");
-    after it, the close is kept in ``estimated`` (``judged_on`` check.BARS_ESTIMATED)."""
-    from ideas.ideas.option_lane.check import BARS_ESTIMATED
+    after it, the close is kept in its ``estimated`` sources (``judged_on`` check.BARS_ESTIMATED; read by shape here so
+    this module stays outside the lane's import closure)."""
     q = quote_facts or {}
     if q.get("judged_on") == "bars":
         value = q.get("ask")
-    elif q.get("judged_on") == BARS_ESTIMATED:
-        value = (q.get("estimated") or {}).get("bar_close")
+    elif isinstance(q.get("estimated"), dict):
+        value = q["estimated"].get("bar_close")
     else:
         value = None
     return float(value) if isinstance(value, (int, float)) and value > 0 else None
