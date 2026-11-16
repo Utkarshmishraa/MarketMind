@@ -48,7 +48,7 @@ DECISION_SUPPORT = "Decision support only: MarketMind places no order."
 SCENARIO = "scenario"   # the source of a scenario trigger (option_lane.scenarios)
 PAYLOAD_KEY = "option_lane"
 SOURCE_WORDS = {"watchlist": "Watchlist", "index": "Index", MY_STRATEGY: "My strategy", "scenario": "Scenario",
-                "scanner": "Scanner (experimental)"}
+                "scanner": "Scanner (experimental)", "shock": "F&O breakout/breakdown"}   # T-3704: shock
 
 
 @dataclass(frozen=True)

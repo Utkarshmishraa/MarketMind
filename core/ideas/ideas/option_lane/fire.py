@@ -21,7 +21,7 @@ import shared.session
 from shared.contracts import engine_bars
 from ideas.ideas.lifecycle import stable_id
 from ideas.ideas.option_lane.check import PRICE
-from ideas.ideas.option_lane.watch import INDEX, WATCHLIST, Row
+from ideas.ideas.option_lane.watch import INDEX, SHOCK, WATCHLIST, Row
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 
@@ -114,7 +114,8 @@ def _record_incomplete(row: Row, candle, minutes: int) -> None:
 # for the day: those gates stay closed.
 MISSED = "MISSED"   # = record.MISSED (record imports this module)
 RETRIED_AFTER = frozenset({"regime", "qualification", "open_cap", "scenario_off", "daily_list_full", MISSED, PRICE})
-RETRIED_SOURCES = frozenset({WATCHLIST, INDEX})   # T-3703: the evening list retries like an index level
+RETRIED_SOURCES = frozenset({WATCHLIST, INDEX, SHOCK})   # T-3703: the evening list retries like an index level;
+# T-3704: a shock (option_lane/shock.py) retries once by its own rule; here only: no new one while one waits on its read
 
 
 def _row_id(row: Row, session: date, retry_close: datetime | None) -> str:

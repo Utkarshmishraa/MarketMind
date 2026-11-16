@@ -237,6 +237,40 @@ option_lane:
   # 5-minute candle closes beyond its level reaches the lane as a watch-list row does (labelled Scanner (experimental));
   # false = the baseline exactly as before. Off until the owner switches it on.
   scanner_feed: false
+  # T-3704 (owner 16 Nov 2026: "a breakdown or breakout in ANY F&O stock reaches the owner on time"; 12 Nov PAGEIND fell
+  # 36,335 -> 33,640 in the 14:30 candle with NIFTY +0.2 % and nothing fired). EXPERIMENTAL, labelled on the card. The
+  # Next up scan of every F&O stock (collector 1-minute bars, no Kite call) judges each new 5-minute candle
+  # (ideas/ideas/option_lane/shock.py): PE (CE the mirror) when the close is under one of `levels` (previous day low,
+  # session low before the candle, opening-range low, n_day low), the range >= min_range_x and the volume >=
+  # min_volume_x x the median 5-minute candle (baseline_sessions earlier sessions + today), the close in the bottom
+  # max_close_pct_of_range % of the candle and the stock >= min_rs_pct % weaker than NIFTY since the open. Its own rule is
+  # its qualification: never refused for NIFTY's regime (a label only). More than market_wide_names on one side in a
+  # close: only the market_wide_keep largest relative moves; then at most max_per_close a close (best range x volume x
+  # relative move), max_per_session alerts a session, one per stock and side plus `retries` after a selection or read
+  # refusal; held while 1-minute bars sit flat (band_flat_minutes) at the band. Then the same contract choice (its own
+  # `contract` rule), four checks, quality filters, open cap (it counts as a stock alert) and Desk confirmation as a list
+  # row. UNCALIBRATED: replay 12-16 Nov in local-data/live-checks/2026-11-16-fno-breakdown-replay.md.
+  shock:
+    enabled: true
+    maturity: experimental
+    candle_minutes: 5
+    start_after_minutes: 15
+    opening_range_minutes: 15
+    levels: [previous_day, session, opening_range, n_day]
+    n_day: 20
+    min_range_x: 3
+    min_volume_x: 3
+    baseline_sessions: 5
+    min_baseline_candles: 12
+    max_close_pct_of_range: 30
+    min_rs_pct: 1.5
+    market_wide_names: 15
+    market_wide_keep: 3
+    max_per_close: 3
+    max_per_session: 8
+    retries: 1
+    band_flat_minutes: 2
+    contract: {expiry: nearest, strike: atm, steps: 0}
   # T-3291 (owner 10 Nov 2026: "too many alerts reaching the desk ... only qualified alerts"): before its quote is read a
   # trigger is scored on its underlying's closed candles (ideas/ideas/option_lane/qualify.py); it alerts only when at
   # least min_agree of `components` agree with its side and every `required` one does. The list is short because only

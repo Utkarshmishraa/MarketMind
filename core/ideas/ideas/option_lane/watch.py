@@ -19,6 +19,9 @@ from ideas.tomorrow_watchlist_read import KEY_TO_ROOT
 SIDE_OF_WAY = {"up": "CE", "down": "PE"}
 WATCHLIST, INDEX = "watchlist", "index"
 SCANNER = "scanner"   # owner 12 Nov 2026: a Next up shortlist row (ideas/ideas/next_up.py), only with option_lane.scanner_feed
+# T-3704 (owner 16 Nov 2026): a range and volume expansion through a level in any F&O stock (option_lane/shock.py, found
+# by the Next up scan of every F&O stock), only with option_lane.shock enabled; EXPERIMENTAL
+SHOCK = "shock"
 # the family of a level row: the evening list's own names (ideas/tomorrow_watchlist.LEVEL_FAMILY), so the list's
 # record of what fired matches the lane's ideas
 INDEX_FAMILY = {"CE": "STAGED_BREAKOUT", "PE": "STAGED_BREAKDOWN"}

@@ -20,6 +20,10 @@ alert path (T-3266); this one is light:
 * Desk: one compact line, the shortlist with the scanner's own count of scanned names and its age (desk_view).
   It never alerts by itself. With ``option_lane.scanner_feed`` (experimental, off by default) a shortlisted stock's
   level becomes a lane row (``lane_rows``), judged exactly as a watch-list row; off, the lane is the baseline as before.
+* T-3704 (owner 16 Nov 2026, option_lane.shock, EXPERIMENTAL): the same pass judges every scanned name's new candle for
+  a shock (option_lane/shock.detect: range and volume expansion through a level, against NIFTY) and keeps the session's
+  shocks (``shock_rows``) for the lane, which decides them like a list row. Nothing more is read for it: the candles are
+  the ones above, the baseline the service's held 5-minute candles, the levels the stored day candles read once a day.
 
 Every weight and threshold below is UNCALIBRATED (settings registry code_constants): it orders a display list only and
 never decides, sizes or approves anything. Decision support only: MarketMind places no order.
@@ -38,7 +42,7 @@ import shared.session
 from ideas import clock as clk
 from ideas.clock import IST
 from ideas.ideas.index_targets import NIFTY
-from ideas.ideas.option_lane import qualify, watch
+from ideas.ideas.option_lane import qualify, shock, watch
 from ideas.ideas.option_lane.fire import listed_roots
 from shared.contracts import engine_bars
 from shared.contracts.kite_names import INDEX_DAILY_KEYS, INDEX_SPOT_NAMES
@@ -75,6 +79,7 @@ class Tape:
     seed: tuple = ()                                # earlier sessions' closed 5-minute candles (o, h, l, c, v)
     pending: dict = field(default_factory=dict)     # minute open -> minute candle of a bucket still forming
     candles: list = field(default_factory=list)     # today's closed 5-minute candles (engine_bars.Bucket, no rows)
+    base: tuple = ()                                # T-3704: (range, volume) of earlier sessions' 5-minute candles
 
 
 @dataclass(frozen=True)
@@ -112,6 +117,8 @@ class Day:
     prev: dict           # symbol -> (high, low, close)
     sector: dict         # symbol -> industry
     nifty_close: float | None
+    n_day: dict = field(default_factory=dict)   # T-3704: symbol -> (high, low) of the last option_lane.shock n_day sessions
+    shock: dict | None = None                   # T-3704: option_lane.shock settings of the session (None: off)
 
 
 def _clamp(value: float | None) -> float:
@@ -160,6 +167,16 @@ def reading_of(tape: Tape, prev_close: float | None) -> Reading | None:
     return Reading(float(last.close), last.at + timedelta(minutes=CANDLE_MINUTES), _pct(last.close, prev_close),
                    _pct(last.close, back), volume_x, strength, plus, minus,
                    max(prior) if prior else None, min(prior) if prior else None)
+
+
+def nifty_move_at(candles: list, close_at: datetime) -> float | None:
+    """T-3704: NIFTY's move since today's first candle's open to its candle closing at ``close_at`` (%); None when that
+    candle is not held (a shock is then not judged: fails closed)."""
+    step = timedelta(minutes=CANDLE_MINUTES)
+    at = next((c for c in reversed(candles) if c.at + step == close_at), None)
+    if at is None or not candles or not candles[0].open:
+        return None
+    return (float(at.close) - float(candles[0].open)) / float(candles[0].open) * 100.0
 
 
 def _sector_moves(readings: dict, sector: dict) -> dict:
@@ -251,6 +268,7 @@ class NextUpScanner:
         self.compute_threads: set[int] = set()   # where the computations ran (a test checks: never the loop's thread)
         self.error: str | None = None
         self._offset = 0
+        self.shocks: dict = {}                   # T-3704: (symbol, side) -> [shock.Shock] of the session, oldest first
 
     # -- when
 
@@ -286,6 +304,9 @@ class NextUpScanner:
             try:
                 await self.scan(through)
                 self.error = None
+                lane = getattr(self.service, "option_lane", None)   # T-3704: a shock is decided right after the scan
+                if self.work.get("shocks") and callable(getattr(lane, "again_after_scan", None)):
+                    lane.again_after_scan()
             except Exception as exc:   # noqa: BLE001 - this close shows nothing new, the next close scans again
                 self.error = f"{type(exc).__name__}: {exc}"[:200]
                 _log.warning("next_up_scan_failed error=%s", type(exc).__name__, exc_info=True)
@@ -300,13 +321,24 @@ class NextUpScanner:
             return None
         return await engine.minute_bars(self.service.manager.client, token, since)
 
+    def _shock_settings(self) -> dict | None:
+        """option_lane.shock (shock.settings); unreadable or invalid: no shocks this session, said in the log."""
+        try:
+            return shock.settings(self.service.params())
+        except Exception as exc:   # noqa: BLE001 - the shortlist itself carries on
+            _log.warning("next_up_shock_settings_invalid error=%s", exc)
+            return None
+
     async def _new_day(self, session: date) -> None:
         svc, sched = self.service, self._schedule()
         tokens, contracts = await svc.catalogue()
         roots = sorted(r for r in listed_roots(contracts, session) if r not in INDEX_SPOT_NAMES and r in tokens)
         prev_day = shared.session.previous_session(session, schedule=sched)
         nifty_key = INDEX_DAILY_KEYS["NIFTY"]
-        stored = await asyncio.to_thread(svc.store.daily_bars_since, [*roots, nifty_key], prev_day)
+        scfg = await asyncio.to_thread(self._shock_settings)
+        # T-3704: the n_day levels come from the same stored day candles (calendar days enough for n_day sessions)
+        since = prev_day - timedelta(days=2 * int(scfg["n_day"]) + 10) if scfg is not None else prev_day
+        stored = await asyncio.to_thread(svc.store.daily_bars_since, [*roots, nifty_key], since)
 
         def prev_of(key):
             bar = next((b for b in stored.get(key) or [] if b.session == prev_day), None)
@@ -319,14 +351,27 @@ class NextUpScanner:
             members = {}
         sector = {s: str((members.get(s) or {}).get("industry") or "") for s in prev}
         nifty_prev = prev_of(nifty_key)
-        self.day = Day(session, {s: int(tokens[s]) for s in prev}, prev, sector, nifty_prev[2] if nifty_prev else None)
+        n_day = {}
+        if scfg is not None:
+            for s in prev:
+                days = [b for b in stored.get(s) or [] if b.session < session][-int(scfg["n_day"]):]
+                if len(days) >= int(scfg["n_day"]):   # fewer stored sessions: no N-day level (never a shorter one)
+                    n_day[s] = (max(float(b.high) for b in days), min(float(b.low) for b in days))
+        self.day = Day(session, {s: int(tokens[s]) for s in prev}, prev, sector, nifty_prev[2] if nifty_prev else None,
+                       n_day, scfg)
         opened = shared.session.fetch_start(session, schedule=sched)
         seed_from = shared.session.fetch_start(session - timedelta(days=7), schedule=sched)
+        base_from = shared.session.fetch_start(
+            session - timedelta(days=2 * int(scfg["baseline_sessions"]) + 4), schedule=sched) if scfg else seed_from
         self.tapes = {}
         for token in [*self.day.names.values(), NIFTY.token]:   # the bars the service already holds: no read
-            held = [b for b in svc.cache.bars(token, "5m", seed_from) if b.session < session][-SEED_CANDLES:]
-            self.tapes[token] = Tape(opened, tuple((b.open, b.high, b.low, b.close, b.volume) for b in held))
+            earlier = [b for b in svc.cache.bars(token, "5m", min(seed_from, base_from)) if b.session < session]
+            held = [b for b in earlier if b.ts >= seed_from][-SEED_CANDLES:]
+            kept = sorted({b.session for b in earlier})[-int(scfg["baseline_sessions"]):] if scfg else []
+            base = tuple((float(b.high) - float(b.low), float(b.volume or 0)) for b in earlier if b.session in kept)
+            self.tapes[token] = Tape(opened, tuple((b.open, b.high, b.low, b.close, b.volume) for b in held), base=base)
         self.readings, self.nifty, self.picks, self.through = {}, None, [], None
+        self.shocks = {}
 
     async def scan(self, through: datetime) -> list[Pick]:
         session = through.astimezone(IST).date()
@@ -383,6 +428,7 @@ class NextUpScanner:
         self.compute_threads.add(threading.get_ident())
         sched = self._schedule()
         day = self.day
+        fresh = []   # T-3704: the names that gained a closed candle this close
         for symbol, (token, answer) in answers.items():
             if answer is None:
                 continue
@@ -393,6 +439,7 @@ class NextUpScanner:
             work["candles"] += added
             if not added:
                 continue
+            fresh.append((symbol, token))
             prev_close = day.nifty_close if symbol == "NIFTY" else day.prev[symbol][2]
             reading = reading_of(tape, prev_close)
             work["readings"] += 1
@@ -402,7 +449,39 @@ class NextUpScanner:
                 self.readings[symbol] = reading
         picks = rank(day, self.readings, levels, regime, self.nifty.change_pct if self.nifty else None)
         work["ranked"] = len(self.readings)
+        found = self._shocks(fresh, sched) if day.shock is not None else 0
+        if found:
+            work["shocks"] = found
         return picks
+
+    def _shocks(self, fresh: list, sched) -> int:
+        """T-3704: each name's new candle judged by shock.detect against NIFTY's move since the open at that close;
+        what it finds is kept for the session (the lane decides it). Returns how many were found."""
+        day, found = self.day, 0
+        opened = shared.session.session_open_at(day.session, "CM_CAS", sched)
+        nifty = self.tapes.get(NIFTY.token)
+        if opened is None or nifty is None:
+            return 0
+        for symbol, token in fresh:
+            if symbol == "NIFTY":
+                continue
+            tape = self.tapes[token]
+            close_at = tape.candles[-1].at + timedelta(minutes=CANDLE_MINUTES)
+            nifty_move = nifty_move_at(nifty.candles, close_at)
+            prev = day.prev.get(symbol)
+            for s in shock.detect(symbol, token, tape.candles, list(tape.base), prev[:2] if prev else None,
+                                  day.n_day.get(symbol), nifty_move, opened, day.shock):
+                kept = self.shocks.setdefault((symbol, s.side), [])
+                if not kept or kept[-1].close_at < s.close_at:
+                    kept.append(s)
+                    found += 1
+        return found
+
+    def shock_rows(self, session: date) -> dict:
+        """T-3704: {(symbol, side): [shock.Shock, oldest first]} of ``session`` (another session's: none)."""
+        if self.day is None or self.day.session != session:
+            return {}
+        return {k: list(v) for k, v in self.shocks.items()}
 
     # -- outputs
 

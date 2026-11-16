@@ -9,6 +9,8 @@ the words "decision support only". Pure.
 from __future__ import annotations
 
 from ideas.ideas.option_lane import execution, qualify, record
+from ideas.ideas.option_lane.shock import MATURITY_WORDS
+from ideas.ideas.option_lane.watch import SHOCK
 
 # owner 12 Nov 2026 (option_lane.exit_plan close): the recorded time-exit rule of an alert held to the F&O close; the
 # scorecard reads it back to price each session with the exit plan in force that day (lane_outcome.recorded_exit_variant)
@@ -68,9 +70,14 @@ def baseline(d: record.Decision, book, qcfg: dict | None, choice: dict | None, x
         time_exit = {"rule": HOLD_TO_CLOSE_RULE, "at": win.close.isoformat()}
     else:
         time_exit = {"rule": "the plan exit", "at": exit_at.isoformat()}
+    scenario = {**entry.facts(), "label": entry.label} if entry is not None else None
+    if d.trigger.source == SHOCK:   # T-3704: its own source and maturity, never the regime's B1 / R / D
+        maturity = str((d.trigger.signal or {}).get("maturity") or "experimental")
+        scenario = {"id": "SHOCK", "name": "F&O breakout/breakdown", "engine": SHOCK, "version": 1,
+                    "maturity": maturity, "label": MATURITY_WORDS.get(maturity, maturity.upper())}
     return build(d, strategy_id=book.baseline["strategy_id"] if book is not None else None,
                  config_hash=(qcfg or {}).get("version"),
-                 scenario={**entry.facts(), "label": entry.label} if entry is not None else None,
+                 scenario=scenario,
                  regime={"state": regime, "rule": q.get("rule"), "classifier_inputs": q.get("classifier_inputs")},
                  inputs={k: q.get(k) for k in ("rule", "agree", "counted", "score", "passed", "refusal") if k in q},
                  choice=choice, xcfg=xcfg, time_exit=time_exit, warnings=warnings)
