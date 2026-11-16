@@ -40,7 +40,6 @@ ROOTS = ("NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50")
 STEP = timedelta(minutes=5)
 FIRST_CLOSE = timedelta(minutes=5)          # the first 5-minute close after the open
 LAST_TRIGGER = timedelta(minutes=15)        # option_lane.min_minutes_left before the F&O close
-FO_CLOSE = time(15, 30)
 TICK = 0.05
 MIN_RISK_PCT = 17.5                         # ideas.yaml options.min_risk_pct (read in settings(); default for tests)
 MIN_SESSIONS = 3                            # ideas.yaml options.min_sessions_to_expiry
@@ -69,21 +68,30 @@ class Day:
     c5: list                 # whole 5-minute candles (Candle), oldest first
     prev: tuple | None       # (high, low, close) of the previous session
     bar_minutes: int = 1     # the interval of ``m1`` (stocks: 5-minute bars; the premium path is priced on them)
+    close: datetime | None = None   # the F&O close of the day (shared.session); None = unknown, the day is skipped
+
+
+_SCHEDULE: dict = {}
+UNKNOWN_DAYS: list = []      # sessions skipped because the session owner does not know their F&O close (fail closed)
+
+
+def fo_close(day: date) -> datetime | None:
+    """The F&O close of ``day`` from the one session owner (shared.session: era, special sessions, holidays); None when
+    the day has no known session."""
+    import shared.session
+    if "s" not in _SCHEDULE:
+        _SCHEDULE["s"] = shared.session.load()
+    sched = _SCHEDULE["s"]
+    return sched.at(day, sched.close_time(day, "FO"))
 
 
 def five_minute(m1: list, opened: datetime) -> list[Candle]:
-    """Whole 5-minute candles on the session grid from its open; a bucket missing a minute is not a candle (as live)."""
-    buckets: dict[int, list] = defaultdict(list)
-    for b in m1:
-        buckets[int((b.ts - opened).total_seconds() // 300)].append(b)
-    out = []
-    for k in sorted(buckets):
-        g = sorted(buckets[k], key=lambda b: b.ts)
-        if len(g) != 5 or k < 0:
-            continue
-        out.append(Candle(opened + k * STEP, g[0].open, max(b.high for b in g), min(b.low for b in g), g[-1].close,
-                          sum(float(b.volume or 0) for b in g)))
-    return out
+    """Whole 5-minute candles on the session grid from its open (THE resampler, shared.contracts.engine_bars.resample,
+    anchored at the open); a bucket missing a minute is not a candle (as live); bars before the open are in none."""
+    from shared.contracts.engine_bars import resample
+    rows = sorted(m1, key=lambda b: b.ts)
+    return [Candle(k.at, k.open, k.high, k.low, k.close, float(k.volume)) for k in
+            resample(rows, 5, opened, open_of=lambda b: b.ts, row_step=timedelta(minutes=1)) if k.at >= opened]
 
 
 def build_days(m1: list, keep: set[str]) -> list[Day]:
@@ -99,8 +107,13 @@ def build_days(m1: list, keep: set[str]) -> list[Day]:
             prev = None if len(rows) < 60 else (max(b.high for b in rows), min(b.low for b in rows), rows[-1].close)
             continue
         opened = rows[0].ts.replace(hour=9, minute=15, second=0, microsecond=0)
+        close = fo_close(date.fromisoformat(s))
+        if close is None:
+            UNKNOWN_DAYS.append(s)
+            prev = (max(b.high for b in rows), min(b.low for b in rows), rows[-1].close)
+            continue
         c5 = five_minute(rows, opened)
-        out.append(Day(date.fromisoformat(s), opened, rows, c5, prev))
+        out.append(Day(date.fromisoformat(s), opened, rows, c5, prev, 1, close))
         prev = (max(b.high for b in rows), min(b.low for b in rows), rows[-1].close)
     return out
 
@@ -177,7 +190,7 @@ class Signal:
 
 
 def in_window(d: Day, close_at: datetime) -> bool:
-    return d.opened + FIRST_CLOSE <= close_at <= d.opened.replace(hour=FO_CLOSE.hour, minute=FO_CLOSE.minute) - LAST_TRIGGER
+    return d.close is not None and d.opened + FIRST_CLOSE <= close_at <= d.close - LAST_TRIGGER
 
 
 def votes(side: str, t: dict, market_move: float | None, adx_min: float, gap_min: float) -> dict:
@@ -736,7 +749,7 @@ class OptionModel:
             return {**base, "state": "REFUSED", "why": "no premium stop below the entry"}
         if sig.risk_skip is not None and risk_pct > sig.risk_skip:
             return {**base, "state": "REFUSED", "why": f"premium risk {risk_pct:.0f} % over the cap"}
-        close_dt = d.opened.replace(hour=FO_CLOSE.hour, minute=FO_CLOSE.minute)
+        close_dt = d.close
         if sig.exit.startswith("m"):
             exit_at = min(sig.close_at + timedelta(minutes=int(sig.exit[1:])), close_dt)
         elif sig.exit.startswith("t"):
@@ -1096,6 +1109,7 @@ def run(out: Path, roots: list[str], wanted: set[str], span: tuple[str, str] | N
                     n += 1
             sink.flush()
             facts["roots"][root] = {"sessions": len(days), "signals": n, "expiry_days": len(expiry_days),
+                                    "unknown_session_days": len(UNKNOWN_DAYS),
                                     "seconds": round(_time.time() - t0)}
             print(root, facts["roots"][root], flush=True)
     (out / f"run_facts_{'_'.join(roots)}.json").write_text(json.dumps(facts, indent=1, default=str), encoding="utf-8")
@@ -1117,8 +1131,13 @@ def stock_days(bars5: list, keep: set[str]) -> list[Day]:
             prev = None
             continue
         opened = rows[0].ts.replace(hour=9, minute=15, second=0, microsecond=0)
+        close = fo_close(date.fromisoformat(s))
+        if close is None:
+            UNKNOWN_DAYS.append(s)
+            prev = None
+            continue
         c5 = [Candle(b.ts, b.open, b.high, b.low, b.close, float(b.volume or 0)) for b in rows if b.ts >= opened]
-        out.append(Day(date.fromisoformat(s), opened, rows, c5, prev, 5))
+        out.append(Day(date.fromisoformat(s), opened, rows, c5, prev, 5, close))
         prev = (max(b.high for b in rows), min(b.low for b in rows), rows[-1].close)
     return out
 
