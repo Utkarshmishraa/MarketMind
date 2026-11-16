@@ -19,7 +19,8 @@ resting sell limit at T1 is not filled just because one trade printed at T1. Her
   stop fill is ``gap_cost``.
 * **Target** (a resting sell limit at T1): fills at T1 only when the bid traded THROUGH it: bar high x (1 - h) at or
   above T1 + ``through_ticks`` ticks. A touch is not a fill.
-* **Both in one bar:** the stop first (config/ideas.yaml ambiguous_bar_rule stop_first), flagged ``ambiguous``.
+* **Both in one bar:** the one resolver (backtest.outcomes.first_in_bar): the recorded trades inside the bar when
+  ``ticks_of`` gives them, else config/ideas.yaml ambiguous_bar_rule (stop_first), flagged ``ambiguous``.
 * **Time exit** (a market sell): the last held bar's close x (1 - h) minus the slippage ticks. Variants: the plan exit
   (the live flat time), 15 / 30 / 45 / 60 minutes after entry (never past the plan exit) and the session close.
 * **Charges**: ``option_charges.round_trip`` (the one formula: brokerage, STT, exchange, SEBI, stamp duty, GST) on the
@@ -178,7 +179,12 @@ def bar_close(quote_facts: dict | None) -> float | None:
     after it, the close is kept in ``estimated`` (``judged_on`` check.BARS_ESTIMATED)."""
     from ideas.ideas.option_lane.check import BARS_ESTIMATED
     q = quote_facts or {}
-    value = q.get("ask") if q.get("judged_on") == "bars" else         (q.get("estimated") or {}).get("bar_close") if q.get("judged_on") == BARS_ESTIMATED else None
+    if q.get("judged_on") == "bars":
+        value = q.get("ask")
+    elif q.get("judged_on") == BARS_ESTIMATED:
+        value = (q.get("estimated") or {}).get("bar_close")
+    else:
+        value = None
     return float(value) if isinstance(value, (int, float)) and value > 0 else None
 
 
@@ -198,11 +204,13 @@ def _down(price: float, h: float, ticks: float) -> float:
 def simulate(*, ask: float, stop: float, target: float | None, bars: list, start: datetime, exit_at: datetime,
              lot: float | None, model: Model, cell: dict | None, tick: float, costs: dict | None,
              symbol: str | None = None, quotes: list | None = None, lots: int = 1,
-             bar_close: float | None = None) -> dict:
+             bar_close: float | None = None, ticks_of=None) -> dict:
     """The execution-aware outcome of one alert (module docstring). ``bars``: the contract's 1-minute candles
     (open_time aware, open/high/low/close), any order. ``quotes``: the contract's recorded ``Quote`` snapshots, or
     None (no recorded source: the friction model). ``lots``: the lots wanted (the figures stay per lot). ``bar_close``:
-    the 1-minute bar close a replay alert was priced from (None: priced from an ask); its entry pays the half-spread."""
+    the 1-minute bar close a replay alert was priced from (None: priced from an ask); its entry pays the half-spread.
+    ``ticks_of(bar)``: the recorded trades inside a bar as (time, price) pairs, or None (resolves a bar touching both)."""
+    from backtest.outcomes import first_in_bar
     from option_charges import round_trip
     base = {"model": model.name, "result": UNAVAILABLE, "reason": None, "entry_fill": None, "exit_fill": None,
             "exit_at": None, "net": None, "r": None, "loss_per_lot": None, "reward_r": None, "charges": None,
@@ -246,15 +254,19 @@ def simulate(*, ask: float, stop: float, target: float | None, bars: list, start
         if t_charges is not None and loss > 0:
             out["reward_r"] = round(((float(target) - entry) * lot - t_charges) / loss, 4)
     result, fill, at, seen = None, None, None, 0
+    through = None if target is None else float(target) + model.through_ticks * tick   # the bid must trade through
     for b in held:
         seen += 1
-        if b.low <= stop:
+        hit_stop, hit_t1 = b.low <= stop, through is not None and b.high * (1.0 - h) >= through
+        if hit_stop and hit_t1:   # the one rule (outcomes.first_in_bar): the trades inside the bar, else the config
+            first, out["ambiguous"] = first_in_bar(b, stop, through / (1.0 - h), ticks_of(b) if ticks_of else None)
+            hit_t1 = first == "t1"
+        if hit_stop and not hit_t1:
             gap = b.open < stop
             fill, result, at = _down(min(stop, b.open), h, slip), STOP, b.open_time
             out["gap"] = gap
-            out["ambiguous"] = target is not None and b.high * (1.0 - h) >= float(target) + model.through_ticks * tick
             break
-        if target is not None and b.high * (1.0 - h) >= float(target) + model.through_ticks * tick:
+        if hit_t1:
             fill, result, at = float(target), TARGET, b.open_time
             break
     if result is None:

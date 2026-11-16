@@ -5,7 +5,8 @@ Each ALERTED decision of a run's ``lane.jsonl`` is walked on its contract's 1-mi
 RecordedBars: the recorded bars, else those fetched after the session) from the first minute after the alert:
 
 * ``T1``: the first target reached before the stop (the alert's own T1);
-* ``STOP``: the stop reached first; a bar touching both counts as the stop (ideas.yaml ``ambiguous_bar_rule`` stop_first),
+* ``STOP``: the stop reached first; a bar touching both is resolved by the one rule (backtest.outcomes.first_in_bar: the
+  recorded trades inside it when the day's tick tape has them, else ideas.yaml ``ambiguous_bar_rule`` stop_first),
   flagged ``ambiguous`` with ``net_target_first``, the result had T1 come first (a report's sensitivity line);
 * ``TIME``: neither by the lane's exit plan (owner 12 Nov 2026, option_lane.exit_plan: ``close`` = the F&O close from
   shared.session; ``plan`` = lifecycle.plan_exit_time, else the session's last bar): out at that bar's close;
@@ -36,20 +37,30 @@ T1, STOP, TIME, NO_BARS = "T1", "STOP", "TIME", "NO_BARS"
 LABEL = "SIMULATED: replay outcomes on recorded or after-session 1-minute bars; same-day judge; in-sample"
 
 
-def walk(entry: float, stop: float, target: float | None, bars: list, start: datetime, exit_at: datetime | None) -> dict:
+def walk(entry: float, stop: float, target: float | None, bars: list, start: datetime, exit_at: datetime | None,
+         ticks_of=None) -> dict:
     """The outcome of one alert on ``bars`` (ideas.candles.Candle, oldest first) opened at or after ``start`` and
-    before ``exit_at`` (None: every bar). Stop first on a bar touching both."""
+    before ``exit_at`` (None: every bar). A bar touching both the stop and T1 is resolved by the one rule
+    (backtest.outcomes.first_in_bar): the trades inside it when ``ticks_of(bar)`` gives them, else the configured
+    ambiguous_bar_rule (stop_first), flagged ``ambiguous`` so a report can price the target-first reading too."""
+    from backtest.outcomes import first_in_bar
     held = [b for b in bars if b.open_time >= start and (exit_at is None or b.open_time < exit_at)]
     if not held:
         return {"result": NO_BARS, "exit": None, "exit_at": None}
     for b in held:
-        if b.low <= stop:
-            # the same bar also reached T1: the order inside the minute is unknown; stop first (the conservative
-            # ambiguous_bar_rule), flagged so a report can price the target-first reading too
-            both = target is not None and b.high >= target
+        hit_stop, hit_t1 = b.low <= stop, target is not None and b.high >= target
+        if hit_stop and hit_t1:
+            first, ambiguous = first_in_bar(b, stop, target, ticks_of(b) if ticks_of else None)
+            hit_stop = first == "stop"
+            if hit_stop:
+                return {"result": STOP, "exit": float(stop), "exit_at": b.open_time.astimezone(IST).isoformat(),
+                        "ambiguous": ambiguous}
+            return {"result": T1, "exit": float(target), "exit_at": b.open_time.astimezone(IST).isoformat(),
+                    "ambiguous": ambiguous}
+        if hit_stop:
             return {"result": STOP, "exit": float(stop), "exit_at": b.open_time.astimezone(IST).isoformat(),
-                    "ambiguous": both}
-        if target is not None and b.high >= target:
+                    "ambiguous": False}
+        if hit_t1:
             return {"result": T1, "exit": float(target), "exit_at": b.open_time.astimezone(IST).isoformat(),
                     "ambiguous": False}
     last = held[-1]
@@ -222,8 +233,9 @@ def run_outcomes(run_dir: Path, write: bool = False, models: tuple = ("base", "s
         start = fired.replace(second=0, microsecond=0) + timedelta(minutes=1)
         target = (row.get("targets") or [None])[0]
         minute = session_bars(bars, row["contract"], session)
+        ticks_of = tape_ticks(data_dir, session, row["contract"])   # finer data for a bar touching both levels
         walked = walk(float(row["entry"]), float(row["stop"]), float(target) if target is not None else None,
-                      minute, start, exit_at)
+                      minute, start, exit_at, ticks_of)
         walked["target"] = target
         lot = lots.get(row["contract"])
         cell = friction_for(row["contract"], float(row["entry"]), row["fired_at"])
@@ -233,7 +245,7 @@ def run_outcomes(run_dir: Path, write: bool = False, models: tuple = ("base", "s
                                           start=start, exit_at=execution.exit_time(variant, start, plan_at, close_at),
                                           lot=float(lot) if lot else None, model=execution.MODELS[m], cell=cell,
                                           tick=tick, costs=costs, symbol=row["contract"],
-                                          bar_close=execution.bar_close(row.get("quote")))
+                                          bar_close=execution.bar_close(row.get("quote")), ticks_of=ticks_of)
                     for m in models}
         out.append({"trigger_id": row.get("trigger_id"), "idea_id": row.get("idea_id"), "event_id": row.get("event_id"),
                     "symbol": row["symbol"], "side": row["side"], "family": row["family"], "source": row["source"],
@@ -244,6 +256,23 @@ def run_outcomes(run_dir: Path, write: bool = False, models: tuple = ("base", "s
         (run_dir / OUTCOME_FILE).write_text(json.dumps({"label": LABEL, "session": session.isoformat(), "alerts": out},
                                                        indent=1, default=str), encoding="utf-8")
     return out
+
+
+def tape_ticks(data_dir: Path, session: date, contract: str):
+    """``ticks_of(bar)`` for the one ambiguous-bar resolver: the contract's recorded trades (the tick tape,
+    ports.tape_minutes) inside a 1-minute bar as (exchange time, price), oldest first; [] when the day has no tape of
+    it. The tape is read only when a bar touching both levels asks (once per contract)."""
+    from datetime import timezone
+    cache: dict = {}
+
+    def ticks_of(bar) -> list:
+        if "tape" not in cache:
+            from backtest.sandbox.ports import tape_minutes
+            day = tape_minutes(data_dir, session, contract)
+            cache["tape"] = [((t.ts_exchange if t.ts_exchange.tzinfo else t.ts_exchange.replace(tzinfo=timezone.utc)),
+                              float(t.ltp)) for t in (day or {}).get("tape") or [] if t.ts_exchange is not None]
+        return [(at, px) for at, px in cache["tape"] if bar.open_time <= at < bar.close_time]
+    return ticks_of
 
 
 def _tick(value) -> float | None:
