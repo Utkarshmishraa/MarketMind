@@ -265,6 +265,24 @@ def lit_orb60(days, root, rvf: dict, minutes: int = 60) -> list:
     return out
 
 
+SELECTIONS = ("t", "mean")       # v1 picks by the training t; "mean" (round 1) is kept in the report and the count
+SEL_KEY = {"t": "", "mean": "|sel=mean"}
+TREND_DAY_RULES = ("LIT_NOISE_AREA", "LIT_ORB60")     # v1: the two published trend-day entries join the index grid
+
+
+def signals_for_rule(rule: str, days: list, root: str, trend: rtp.Trend15) -> list:
+    """One frozen index variant's signals by its rule name (the forward recorder's entry point): a CUSTOM_IDX grid
+    rule (k, start anchor, target parsed back from the name) or one of TREND_DAY_RULES."""
+    norms, rvf = SlotNorm(days), rv_forecast(days)
+    if rule == "LIT_NOISE_AREA":
+        return lit_noise_area(days, root, norms, rvf)
+    if rule == "LIT_ORB60":
+        return lit_orb60(days, root, rvf)
+    parts = dict(x.split("=", 1) for x in rule.split("|")[1:])
+    start = parts["s"].replace("+", " + ").replace("-", " - ")
+    return custom_index(days, root, trend, norms, rvf, float(parts["k"]), start, parts["t"])
+
+
 def index_signals(root: str, days: list, trend: rtp.Trend15, wanted: set[str]) -> dict[str, list]:
     """The runner's hook: CUSTOM (the grid), CUSTOM_CARRY, LIT (the four literature rules); each with its mirror."""
     out: dict[str, list] = {}
@@ -502,9 +520,11 @@ def folds(sessions: list[str], first_test: str = "2020-01-01", step: int = 250, 
     return walk_forward(dev, min_train=start, step=step, exclude_holdout=False, embargo=embargo)
 
 
-def walk_cell(rows_by_rule: dict, vs: list[tuple], sessions: list[str], keep) -> dict:
-    """One cell (``keep(row)`` selects its rows): per fold choose the variant with the best mean base net in TRAIN
-    (>= TRAIN_MIN_TRADES trades; none positive = the cell abstains that fold), apply it to TEST. Returns the
+def walk_cell(rows_by_rule: dict, vs: list[tuple], sessions: list[str], keep, criterion: str = "t") -> dict:
+    """One cell (``keep(row)`` selects its rows): per fold choose the variant with the best TRAIN score (``criterion``
+    "t" = the session-clustered t of the base net, v1; "mean" = the mean base net, round 1, which chased thin
+    high-mean variants) among those with >= TRAIN_MIN_TRADES trades and a positive mean (none = the cell abstains that
+    fold), apply it to TEST. Returns the
     out-of-sample rows, the paired mirror differences and the choices; plus the final choice on all sessions."""
     def rows_of(rule, iv, ss):
         return [r for r in priced(rows_by_rule.get(rule, [])) if keep(r) and r["session"] in ss and iv_ok(r, iv)]
@@ -516,8 +536,9 @@ def walk_cell(rows_by_rule: dict, vs: list[tuple], sessions: list[str], keep) ->
             if len(rr) < TRAIN_MIN_TRADES:
                 continue
             m = statistics.fmean(r["base"]["net"] for r in rr)
-            if best is None or m > best[0]:
-                best = (m, name, rule, iv, len(rr))
+            score = m if criterion == "mean" else (rtp.clustered_t([r["base"]["net"] for r in rr], [r["session"] for r in rr]) or 0.0)
+            if m > 0 and (best is None or score > best[5]):
+                best = (m, name, rule, iv, len(rr), score)
         return best
     oos, diffs, dsess, picks = [], [], [], []
     for train, test in folds(sessions):
@@ -527,7 +548,7 @@ def walk_cell(rows_by_rule: dict, vs: list[tuple], sessions: list[str], keep) ->
             picks.append({"test_from": test[0], "test_to": test[-1], "choice": None,
                           "train_mean": None if best is None else round(best[0], 1)})
             continue
-        _, name, rule, iv, n = best
+        _, name, rule, iv, n, _score = best
         got = rows_of(rule, iv, te)
         oos += got
         mir = {(r.get("symbol") or r["root"], r["session"], r.get("close_at")): r for r in priced(rows_by_rule.get(rule + MIRROR, []))}
@@ -606,11 +627,13 @@ def analyse(index_dir: Path | None, stocks_dir: Path | None, extra_dir: Path | N
                 by[rule] = more.get(rule, [])
         sessions = sorted({r["session"] for rr in by.values() for r in rr})
         roots = sorted({r["root"] for rr in by.values() for r in rr})
-        vs = variants(GRID_INDEX, lambda k, start, target: index_rule(k, start, target))
+        vs = variants(GRID_INDEX, lambda k, start, target: index_rule(k, start, target)) + [
+            (f"{r}|iv={iv}", r, iv) for r in TREND_DAY_RULES for iv in GRID_INDEX["iv"]]
         for root in roots:
             for side in ("CE", "PE"):
-                res = walk_cell(by, vs, sessions, lambda r, _a=root, _s=side: r["root"] == _a and r["side"] == _s)
-                out["cells"][f"INDEX|{root}|{side}"] = {**cell_report(res), "variants_tried": len(vs)}
+                for crit in SELECTIONS:
+                    res = walk_cell(by, vs, sessions, lambda r, _a=root, _s=side: r["root"] == _a and r["side"] == _s, crit)
+                    out["cells"][f"INDEX|{root}|{side}" + SEL_KEY[crit]] = {**cell_report(res), "variants_tried": len(vs)}
             for rule in ("LIT_LAST30", "LIT_NOISE_AREA", "LIT_ORB5_BIG", "LIT_ORB60", "EXPANSION_EMTARGET", "N3_SHOCK_PULLBACK",
                          "N5_EXPIRY_MOMENTUM", "N6_GAP_FADE"):
                 rr = [r for r in by.get(rule, []) if r["root"] == root]
@@ -633,8 +656,9 @@ def analyse(index_dir: Path | None, stocks_dir: Path | None, extra_dir: Path | N
         groups = sorted({r.get("group") for rr in by.values() for r in rr if r.get("group")})
         for g in groups:
             for side in ("CE", "PE"):
-                res = walk_cell(by, vs, sessions, lambda r, _g=g, _s=side: r.get("group") == _g and r["side"] == _s)
-                out["cells"][f"STOCK|{g}|{side}"] = {**cell_report(res), "variants_tried": len(vs)}
+                for crit in SELECTIONS:
+                    res = walk_cell(by, vs, sessions, lambda r, _g=g, _s=side: r.get("group") == _g and r["side"] == _s, crit)
+                    out["cells"][f"STOCK|{g}|{side}" + SEL_KEY[crit]] = {**cell_report(res), "variants_tried": len(vs)}
             cv = [(f"CUSTOM_STK_CASH|k={k}|iv={iv}", f"CUSTOM_STK_CASH|k={k}", iv) for k in GRID_STOCK["k"] for iv in ("any",)]
             res = walk_cell(by, cv, sessions, lambda r, _g=g: r.get("group") == _g)
             out["cells"][f"CASH|{g}|BUY"] = {**cell_report(res), "variants_tried": len(cv)}

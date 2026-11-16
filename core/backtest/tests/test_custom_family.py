@@ -138,3 +138,13 @@ def test_session_times_come_from_the_session_owner_and_follow_the_era():
     from datetime import time
     assert cf.at(cf.END, date(2019, 1, 2)) == time(14, 30)
     assert cf.at(cf.END, date(2026, 11, 17)) == time(14, 40)
+
+
+def test_a_frozen_rule_name_rebuilds_the_same_signals():
+    """The forward recorder rebuilds a frozen cell from its rule name alone (k, start anchor and target parsed back)."""
+    days = days_with_trend_day()
+    name = cf.index_rule(1.0, "FO.open + 30m", "em")
+    again = cf.signals_for_rule(name, days, "NIFTY", UpTrend())
+    assert [(s.rule, s.close_at, s.side) for s in again] == [
+        (s.rule, s.close_at, s.side) for s in cf.custom_index(days, "NIFTY", UpTrend(), cf.SlotNorm(days), {}, 1.0, "FO.open + 30m", "em")]
+    assert again and again[0].rule == name

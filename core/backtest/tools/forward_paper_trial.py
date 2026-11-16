@@ -39,6 +39,12 @@ TRIALS = {
     "T-2770": {"start": "2026-11-05", "kind": "matrix", "study": "backtest.tools.strategy_matrix_study",
                "root": "BANKNIFTY", "variant": ("ST", "30m", (7, 4)),
                "variants": ["NIFTY BANK|ST(7,4)|30m"]},
+    # CUSTOM v1 (owner 16 Nov 2026 night; core/backtest/studies/custom_v1_forward_trial_preregistration.json): only the
+    # cells that graded SMALL EDGE or better out of sample in the purged walk-forward on development sessions, frozen;
+    # PAPER ONLY, never an alert, a card's Ready state, an approval, a size or an order.
+    "CUSTOM-V1": {"start": "2026-11-17", "kind": "custom",
+                  "cells": {"NIFTY|PE": {"rule": "CUSTOM_IDX|k=1.0|s=FO.open+60m|t=em", "iv": "any"}},
+                  "variants": ["NIFTY|PE"]},
 }
 def check_forward(trial: str, session: str) -> None:
     if trial not in TRIALS:
@@ -114,8 +120,8 @@ def from_custom(root: Path, session: str, spec: dict) -> dict[str, list[float]] 
         if not days or days[-1].day.isoformat() != session:
             return None
         trend = rtp.Trend15(days)
-        sigs = [s for s in cf.custom_index(days, index, trend, cf.SlotNorm(days), cf.rv_forecast(days), p["k"], p["start"],
-                                           p["target"]) if s.day.isoformat() == session and s.side == side]
+        sigs = [s for s in cf.signals_for_rule(p["rule"], days, index, trend)
+                if s.day.isoformat() == session and s.side == side]
         calendar = sorted({b.ts.date() for b in m1})
         model = rtp.OptionModel(ctx, index, INDEX_SPOT_NAMES[index], calendar)
         nets = []
