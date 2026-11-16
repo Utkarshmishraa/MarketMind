@@ -35,7 +35,7 @@ def test_a_day_gets_its_receipt_only_after_both_copies_match_and_stays_in_the_ou
     code = _code(MIRROR)
     verify = code.index("Get-FileHash")
     receipt = code.index("Write-Receipt $day.FullName $dest")
-    assert verify < receipt and "if ($same -and (Test-ArchiveFolder $dest)) { Write-Receipt" in code
+    assert verify < receipt and "if ($same -and (Test-ArchiveFolder $dest -WithExternalOnly)) { Write-Receipt" in code   # review 17 Nov (A1)
     assert "TARGET_MISSING" in code and "VERIFY_FAILED" in code
     assert "Remove-Item -LiteralPath $day.FullName" not in code
     # nothing else is ever deleted, except (storage audit 16 Nov 2026, P14) the raw originals of a day older than the
