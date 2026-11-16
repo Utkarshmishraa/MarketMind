@@ -10687,6 +10687,25 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'House conventions; no exchange source sets them and no recorded multi-leg fills exist to measure them.'
+- id: rules.multileg_paper_exits
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/multileg_certification.yaml
+    path: exits
+  default:
+    credit_stop_multiple: 2.0
+  label: Multi-leg stop of a credit structure
+  meaning: 'Owner 16 Nov 2026 night. The stop of a CREDIT multi-leg structure (a credit spread, the iron condor) in the paper record and on its Strategy idea card: exit when buying the structure back costs credit_stop_multiple times the credit received (a loss of multiple - 1 credits), never more than the structure''s max loss. The card says it in those words ("received Rs X, exit if it costs Rs 2X to close"). A debit structure keeps the template''s stop as a share of the debit paid. The research templates are unchanged.'
+  unit: times the credit received
+  range: above 1
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Read by core/shared/contracts/multileg_exits.py for the paper record exits (backtest.research.package_exit through backtest.multileg_quotes) and the Strategy idea card line; SIMULATED / PAPER rows only, nothing is gated or alerted.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'House start value 2 (the lead''s choice, a loss of one credit); no recorded multi-leg fills exist to calibrate it. A change is a new certification version.'
 - id: rules.multileg_certification
   group: rules
   source:
@@ -10701,11 +10720,12 @@ settings:
     small_edge_t: 1.0
     max_drawdown_share_of_margin: 1.5
     worst_loss_share_of_margin: 1.0
-    holdout_from: '2027-01-04'
-    holdout_to: '2027-01-29'
+    replayed_share_max: 0.5
+    holdout_from: '2026-12-15'
+    holdout_to: '2026-12-31'
     holdout_min_trades: 10
   label: Multi-leg certification rule
-  meaning: 'Owner 16 Nov 2026. When a multi-leg Strategy idea family (a template on one index) is certifiable on its LIVE paper record (stress-cost net): enough development sessions and trades, mean net above 0 with a session-clustered t at the Bonferroni bound of alpha over the variants tried, drawdown and worst loss within their shares of the margin, then a frozen out-of-sample window read once after its last day. Certifiable only; takeable needs the owner''s approval in the gate store.'
+  meaning: 'Owner 16 Nov 2026. When a multi-leg Strategy idea family (a template on one index) is certifiable on its paper record (stress-cost net): enough development sessions and trades, mean net above 0 with a session-clustered t at the Bonferroni bound of alpha over the variants tried, drawdown and worst loss within their shares of the margin, then a frozen out-of-sample window read once after its last day and once its trades have closed. Owner 16 Nov 2026 night ("see if you can expedite it"): the development record may count ideas the live proposer forms on RECORDED quote tapes of past sessions (the set replayed from recorded quotes, its own table) for at most replayed_share_max of the required sessions and of the required trades, newest sessions first; the forward paper record supplies the rest and the window is read on forward rows only. Why at most half: a replayed idea uses the same proposer, quotes and engine but was never shown live and the tapes hold only contracts the app happened to read, so the forward record stays the larger part of the evidence. The window 15 - 31 Dec 2026 is the first forward window after the rule and the templates were frozen (17 Nov 2026): one idea per family per session means 30 trades need 30 sessions, 10 may be replayed, so the forward record runs 16 Nov - 14 Dec and the window holds 12 sessions (25 Dec is a holiday); before it was 4 - 29 Jan 2027. Every other test is unchanged. Certifiable only; takeable needs the owner''s approval in the gate store.'
   unit: block
   range: see keys
   risk_class: TRADING_RULE

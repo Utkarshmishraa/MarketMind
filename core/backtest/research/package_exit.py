@@ -3,7 +3,9 @@ only: MarketMind never places, modifies or cancels an order, and nothing here bu
 
 The exit rule is the package's own (``exits``: the research template's, config/multileg_research.yaml, checked at each
 session close: ``target_pct`` of ``target_of`` MAX_PROFIT or DEBIT, ``stop_pct`` of the max loss, ``time_stop_sessions``;
-all None = held to expiry), as backtest.core.multileg checks a research unit:
+all None = held to expiry), as backtest.core.multileg checks a research unit; owner 16 Nov 2026: with
+``stop_credit_multiple`` N a credit structure stops when buying it back costs N x the credit received, capped by its max
+loss (shared.contracts.multileg_exits.stop_loss, the one formula the Strategy idea card also states):
 
 * at each session close from the entry day (the contract's own close, shared.session ``contract_close_time``), the
   package is LIQUIDATED on that close's recorded books with the entry's rules: the first synchronised snapshot of every
@@ -111,8 +113,10 @@ def exit_package(entry: dict, legs: list[pf.PackageLeg], leg_info: list[dict], e
     base_of = max_profit if exits.get("target_of") == "MAX_PROFIT" else debit
     target = (float(exits["target_pct"]) / 100 * base_of
               if exits.get("target_pct") is not None and isinstance(base_of, (int, float)) and base_of > 0 else None)
-    stop = (float(exits["stop_pct"]) / 100 * max_loss
-            if exits.get("stop_pct") is not None and isinstance(max_loss, (int, float)) else None)
+    # owner 16 Nov 2026: a credit structure with ``stop_credit_multiple`` stops when closing costs that many times the
+    # credit (capped by the max loss); else ``stop_pct`` of the max loss (shared.contracts.multileg_exits, the one formula)
+    from shared.contracts.multileg_exits import stop_loss
+    stop = stop_loss(exits, pay.get("net_premium"), max_loss)
     time_stop = exits.get("time_stop_sessions")
     expiry = min(date.fromisoformat(info[leg.key]["expiry"]) for leg in order)
     head = {"rule": "HOLD_TO_EXPIRY" if target is None and stop is None and time_stop is None else "TEMPLATE_EXITS",
