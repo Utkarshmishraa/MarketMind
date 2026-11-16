@@ -172,7 +172,9 @@ def test_alert_history_reads_and_sync_skip_rows_it_holds(tmp_path, counted):
                         category="POSITION", position_id="pn")
     with store.connect() as conn:
         service.report_in(conn, fresh, now=AT + timedelta(minutes=2))
-    hist.mark([{"event_id": "ref-3", "state": "COLLAPSED"}, {"event_id": "ref-3", "state": "CAPPED"}])
+    with store.connect() as conn:   # marks stored before the marks route was retired (17 Nov 2026) are still read
+        conn.executemany("INSERT INTO alert_history_marks (event_id, state, marked_at) VALUES (?, ?, ?)",
+                         [("ref-3", "COLLAPSED", AT.isoformat()), ("ref-3", "CAPPED", AT.isoformat())])
     counted["reset"]()
     after = hist.day(DAY)
     assert counted["inserts"] == 1 and after["count"] == 31 and after["items"][0]["event_id"] == "ref-new"

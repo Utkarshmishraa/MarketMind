@@ -281,6 +281,13 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && nice -n 10 python -m back
 python -m backtest.quant risk --file <outcomes.jsonl> --capital <rupees> --seed 7 [--daily-loss-limit R] [--capital-limit R] [--ruin-threshold 0.5] [--extra-cost R]
 python -m backtest.quant jump --file <day_bars.json> [--bootstrap 30]   # also: first-passage, profile (see backtest/quant/entry.py)
 # Tests (WSL, from core): pytest backtest/tests/test_quant_resample.py backtest/tests/test_quant_risk.py backtest/tests/test_quant_jump.py backtest/tests/test_quant_alert_models.py
+# Pricing model (owner 16 Nov 2026; backtest/quant pricing / surface / pricing_check; MODEL, never a gate; report
+# local-data/reviews/2026-11-17-pricing-model-report.md). <day folder> = one day of market-data's chain archive
+# (insight-data-state/archive/<YYYY-MM-DD>: chain_snapshots + chain_rows .jsonl.gz; from a backup, restored to E: only):
+python -m backtest.quant price --forward 25000 --strike 25200 --days 7 --iv 0.14 --side CE [--jump-rate 3 --jump-mean -0.03 --jump-sd 0.04]
+python -m backtest.quant surface --archive <day folder> --symbol NIFTY --at 10:00 [--min-oi 500] [--max-spread 0.10] [--save <data root>]   # cache: <data root>/backtest/quant_surface/<day>/<ROOT>.json.gz
+python -m backtest.quant calibrate --archive <day folder> --symbol NIFTY --at 10:00 [--weight spread|vega]   # Merton-Q per expiry, about 1-5 s an expiry
+# Tests (WSL, from core): pytest backtest/tests/test_quant_pricing.py
 # T-3366: ANY analysis that reads a holdout records it first (append-only core/backtest/holdout_spent.jsonl; commit the new row), from a checkout
 # where the ledger is writable (Windows, from core):
 python -m backtest.core.holdout_once read --window BACKTEST_HOLDOUT --holdout-from <first holdout session> --reader "<ticket> (<analysis>)" --read-on <YYYY-MM-DD> --what "<file and rows read>" --approval-ref "<owner approval or omit>"
@@ -401,6 +408,8 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider trades/tests/test_t3194_stop_read.py trades/tests/test_t3194_position_state.py trades/tests/test_t3194_at_line.py'
 # T-3177 Trades against Kite's book: open figure, sold lots in words, the session named, the check on what Kite shows now (web Vitest file tests/t3180-kite-book-basis.test.js; broker tests/test_broker_positions.py)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider trades/tests/test_t3180_kite_book_basis.py'
+# T-3747 market mood: each part's definition, the label, the record and base-rate text, the routes' closed-market label, the history rebuild; the stored-news extraction (web Vitest files tests/mood-view.test.jsx and the News › Insights row of tests/ui-wp1-screen-guard.test.jsx). Rebuild the record by hand (jobs container, off-market): python -m ideas.mood.history_job --max-days 20
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_mood_parts.py ideas/tests/test_mood_record.py ideas/tests/test_mood_service.py fundamentals/tests/test_news_stream.py'
 # T-3144 My strategy live alerts: config, closed candles, Muhurat anchor, route, three-sided day (web Vitest file tests/t3144-my-strategy.test.jsx)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t3144_my_strategies.py'
 # T-3148 an index card reads its bars and levels; T-3149 every resampler and bar clock anchors on the day's real open, Kite's special-session grid is reported. Sunday check: after 14:35 on 8 Nov open a 15-minute NIFTY chart, then read `session_grid` in market-data's /health (`historical_cache.session_grid`) or its log line `session_grid day=... verdict=`: ON_SESSION_OPEN = Kite anchors on 14:20, OFF_SESSION_OPEN = it does not (bars are kept as Kite sends them, not stored while forming)

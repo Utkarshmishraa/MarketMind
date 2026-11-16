@@ -112,6 +112,12 @@ def rv_forecast(days: list[rtp.Day], window: int = 120) -> dict[date, float]:
     return out
 
 
+def signal_target(t: str) -> str:
+    """The grid's exit name -> the runner's target: "em" = the expected-move target; "close" = no target ("none"),
+    held with the stop to the F&O close."""
+    return "none" if t == "close" else t
+
+
 def mirror(s: rtp.Signal) -> rtp.Signal:
     return replace(s, rule=s.rule + MIRROR, side="PE" if s.side == "CE" else "CE", invalidation=2 * s.spot - s.invalidation)
 
@@ -159,7 +165,7 @@ def custom_index(days, root, trend: rtp.Trend15, norms: SlotNorm, rvf: dict, k: 
         c, sg, z, cl, n = got
         o = d.c5[0].open
         out.append(rtp.Signal(rule, root, d.day, c.at + rtp.STEP, "CE" if sg > 0 else "PE", c.close, o + sg * k * n,
-                              exit="close", strike="atm", target=target, risk_cap=RISK_CAP,
+                              exit="close", strike="atm", target=signal_target(target), risk_cap=RISK_CAP,
                               tags=(f"z={z:.2f}", f"cl={cl:.2f}", f"rv_fc={rvf.get(d.day)}")))
     return out
 
@@ -199,7 +205,7 @@ def lit_last30(days, root, prev_norms: SlotNorm, rvf: dict, x: float = 0.7) -> l
         if abs(r) >= x * n:
             sg = 1 if r > 0 else -1
             out.append(rtp.Signal("LIT_LAST30", root, d.day, c.at + rtp.STEP, "CE" if sg > 0 else "PE", c.close,
-                                  c.close - sg * 0.25 * n, exit=f"t{at(LAST30_EXIT, d.day):%H%M}", strike="atm", target="close",
+                                  c.close - sg * 0.25 * n, exit=f"t{at(LAST30_EXIT, d.day):%H%M}", strike="atm", target="none",
                                   tags=(f"rv_fc={rvf.get(d.day)}",)))
     return out
 
@@ -223,7 +229,7 @@ def lit_noise_area(days, root, norms: SlotNorm, rvf: dict, k: float = 1.0) -> li
             if n and abs(c.close - o) >= k * n:
                 sg = 1 if c.close > o else -1
                 out.append(rtp.Signal("LIT_NOISE_AREA", root, d.day, ca, "CE" if sg > 0 else "PE", c.close, o + sg * k * n,
-                                      strike="atm", target="close", tags=(f"rv_fc={rvf.get(d.day)}",)))
+                                      strike="atm", target="none", tags=(f"rv_fc={rvf.get(d.day)}",)))
                 break
     return out
 
@@ -241,7 +247,7 @@ def lit_orb5_big(days, root, rvf: dict, mult: float = 1.5, look: int = 20) -> li
         if len(hist) >= look // 2 and rng > mult * statistics.median(hist) and c.close != c.open:
             sg = 1 if c.close > c.open else -1
             out.append(rtp.Signal("LIT_ORB5_BIG", root, d.day, c.at + rtp.STEP, "CE" if sg > 0 else "PE", c.close,
-                                  c.low if sg > 0 else c.high, strike="atm", target="close", tags=(f"rv_fc={rvf.get(d.day)}",)))
+                                  c.low if sg > 0 else c.high, strike="atm", target="none", tags=(f"rv_fc={rvf.get(d.day)}",)))
         hist.append(rng)
     return out
 
@@ -260,7 +266,7 @@ def lit_orb60(days, root, rvf: dict, minutes: int = 60) -> list:
             if sg:
                 if rtp.in_window(d, c.at + rtp.STEP):
                     out.append(rtp.Signal("LIT_ORB60", root, d.day, c.at + rtp.STEP, "CE" if sg > 0 else "PE", c.close,
-                                          lo if sg > 0 else hi, strike="atm", target="close", tags=(f"rv_fc={rvf.get(d.day)}",)))
+                                          lo if sg > 0 else hi, strike="atm", target="none", tags=(f"rv_fc={rvf.get(d.day)}",)))
                 break
     return out
 
@@ -449,7 +455,7 @@ def run_stocks(out: Path, limit: int | None = None, span: tuple[str, str] | None
                 tags = (f"z={c['z']:.2f}", f"rv_fc={c['rv_fc']}", f"group={group}", f"rel={c['rel']:.2f}")
                 for t in GRID_STOCK["target"]:
                     sig = rtp.Signal(stock_rule(c["k"], t), sym, c["day"], c["close_at"], c["side"], c["spot"], c["inv"],
-                                     strike="atm", target=t, risk_cap=RISK_CAP, tags=tags)
+                                     strike="atm", target=signal_target(t), risk_cap=RISK_CAP, tags=tags)
                     for s in (sig, mirror(sig)):
                         row = model.price(s, days[c["day"]], models=("base", "stress"))
                         row.pop("exits", None)

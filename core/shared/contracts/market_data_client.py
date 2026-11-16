@@ -84,13 +84,16 @@ def recorded_url() -> str:
 
 
 async def historical(client: Any, instrument_token: int, interval: str, start: datetime, end: datetime,
-                     *, oi: bool = False, close_reread: bool = False, served: list | None = None) -> list[list]:
+                     *, oi: bool = False, close_reread: bool = False, recheck: bool = False,
+                     served: list | None = None) -> list[list]:
     """Candles of one history read. ``served`` (owner decision D2) gets the account ids of the Kite keys market-data
-    sent the read on (the body's ``kite_accounts``; none when held days answered it)."""
+    sent the read on (the body's ``kite_accounts``; none when held days answered it). ``recheck`` (T-2636): the read is
+    market-data's corporate-action re-read, fresh from Kite once per token, interval and session for every caller."""
     response = await client.get(
         historical_url(instrument_token, interval),
         params={"from": start.strftime("%Y-%m-%d %H:%M:%S"), "to": end.strftime("%Y-%m-%d %H:%M:%S"),
-                "oi": oi, **({"close_reread": "true"} if close_reread else {})},
+                "oi": oi, **({"close_reread": "true"} if close_reread else {}),
+                **({"recheck": "true"} if recheck else {})},
         headers={"X-MarketMind-Caller": "replay-lab"},   # T-1313: market-data records who used the Kite budget
     )
     response.raise_for_status()

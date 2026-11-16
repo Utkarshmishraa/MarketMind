@@ -17,14 +17,49 @@ def day_of(d: date, closes: list[float], prev=(100.0, 90.0, 95.0)) -> rtp.Day:
     for k, c in enumerate(closes):
         for j in range(5):
             m1.append(B(opened + timedelta(minutes=5 * k + j), c, c + 0.1, c - 0.1, c))
-    return rtp.Day(d, opened, m1, rtp.five_minute(m1, opened), prev)
+    return rtp.Day(d, opened, m1, _old_five_minute(m1, opened), prev, 1, opened.replace(hour=15, minute=30))
 
 
-def test_five_minute_drops_an_incomplete_bucket():
+def _old_five_minute(m1, opened):
+    """The runner's own grouping before it called the one resampler (kept here as the reference)."""
+    from collections import defaultdict
+    buckets = defaultdict(list)
+    for b in m1:
+        buckets[int((b.ts - opened).total_seconds() // 300)].append(b)
+    out = []
+    for k in sorted(buckets):
+        g = sorted(buckets[k], key=lambda b: b.ts)
+        if len(g) != 5 or k < 0:
+            continue
+        out.append(rtp.Candle(opened + k * rtp.STEP, g[0].open, max(b.high for b in g), min(b.low for b in g), g[-1].close,
+                              sum(float(b.volume or 0) for b in g)))
+    return out
+
+
+def test_close_comes_from_the_session_owner_and_an_unknown_day_is_skipped():
+    def bars(d):
+        o = datetime(d.year, d.month, d.day, 9, 15, tzinfo=IST)
+        return [B(o + timedelta(minutes=i), 1, 1, 1, 1) for i in range(375)]
+    known, sunday = date(2023, 1, 2), date(2023, 1, 1)
+    rtp.UNKNOWN_DAYS.clear()
+    days = rtp.build_days(bars(sunday) + bars(known), {known.isoformat(), sunday.isoformat()})
+    assert [d.day for d in days] == [known] and rtp.UNKNOWN_DAYS == [sunday.isoformat()]
+    assert days[0].close.strftime("%H:%M") == "15:30"
+
+
+def test_day_candles_come_from_the_one_resampler_with_the_old_result():
+    """build_days' 5-minute candles (engine_bars.resample at the session open) equal the runner's former grouping on a
+    day with a pre-open bar, a bucket missing a minute and a short last bucket."""
+    d = date(2023, 1, 2)
     opened = datetime(2023, 1, 2, 9, 15, tzinfo=IST)
-    m1 = [B(opened + timedelta(minutes=i), 1, 1, 1, 1) for i in range(9)]   # one whole bucket, one with 4 minutes
-    c5 = rtp.five_minute(m1, opened)
-    assert len(c5) == 1 and c5[0].at == opened
+    m1 = [B(opened - timedelta(minutes=2), 1, 2, 0.5, 1.5)]                                         # pre-open
+    m1 += [B(opened + timedelta(minutes=i), 10 + i % 7, 11 + i % 7, 9 + i % 7, 10.5 + i % 7) for i in range(372) if i != 7]
+    for b in m1:                                                    # 09:22 missing; the last bucket (15:25) has 2 minutes
+        b.volume = 7
+    days = rtp.build_days(list(reversed(m1)), {d.isoformat()})
+    assert days[0].c5 == _old_five_minute(m1, days[0].opened)
+    starts = [c.at.strftime("%H:%M") for c in days[0].c5]
+    assert starts[:2] == ["09:15", "09:25"] and "15:25" not in starts and len(starts) == 73
 
 
 def test_level_alone_fires_once_per_side_on_the_first_close_beyond():

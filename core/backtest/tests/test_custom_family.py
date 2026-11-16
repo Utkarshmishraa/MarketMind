@@ -22,7 +22,8 @@ def day_of(d: date, closes: list[float], prev=(101.0, 99.0, 100.0)) -> rtp.Day:
     for k, c in enumerate(closes):
         for j in range(5):
             m1.append(B(opened + timedelta(minutes=5 * k + j), c, c + 0.1, c - 0.1, c))
-    return rtp.Day(d, opened, m1, rtp.five_minute(m1, opened), prev)
+    c5 = [rtp.Candle(opened + timedelta(minutes=5 * k), c, c + 0.1, c - 0.1, c) for k, c in enumerate(closes)]
+    return rtp.Day(d, opened, m1, c5, prev, 1, opened.replace(hour=15, minute=30))
 
 
 QUIET = [100.0] + [100.5, 99.5] * 37            # |close - open| = 0.5 on every slot after the first

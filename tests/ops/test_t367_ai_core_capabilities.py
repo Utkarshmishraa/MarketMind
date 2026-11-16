@@ -37,6 +37,7 @@ ROUTES = {
     "/v1/news/known_before": "news/read",   # T-3611 step 7: the event studies' known-before snapshots (backtest/event_studies.py)
     "/v1/news/filings": "news/read",   # company research intake: a symbol's stored exchange filings (fundamentals/intake.py)
     "/v1/news/extract": "knowledge/intake",   # company research: one filing's facts, the jobs client's run grant (fundamentals/job.py)
+    "/v1/news/extractions": "news/read",   # T-3747: News › Insights' extracted facts of the watch names (ideas/mood/service.py)
     "/v1/news/symbols": "news/read",   # T-2778: the Desk's advisory "stock in play" counts (ideas/news_in_play.py)
     "/v1/model/warm": "model/warm",
     "/v1/ask": "market/answer_question",   # T-2450 Ask MarketMind: the Desk answer capability, checked per sentence

@@ -30,6 +30,10 @@ def repo(tmp_path):
     r = Repository(tmp_path / "orchestrator.sqlite3")
     r.initialize()
     av._recent.clear()
+    # The schema cache is per process and keyed by the database path; pytest's retention policy "failed" (pytest.ini,
+    # 17 Nov 2026) reuses the same tmp_path name for the next parametrized case once a passed case's folder is gone,
+    # so a fresh database must not inherit the previous case's "schema made" mark.
+    av._schema_ready.clear()
     return r
 
 

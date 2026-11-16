@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 1286" role="img" aria-label="Batches: the jobs container&#x27;s day, the evening chain after the close and the night chain, in run order." font-family="system-ui, sans-serif" class="mm-diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 1322" role="img" aria-label="Batches: the jobs container&#x27;s day, the evening chain after the close and the night chain, in run order." font-family="system-ui, sans-serif" class="mm-diagram">
 <title>Batches: the jobs container&#x27;s day, the evening chain after the close and the night chain, in run order.</title>
 <defs><marker id="arch-batches-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
 <text class="mm-t mm-strong" x="10" y="18" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">One weekday (IST), 7 Sep 2026 to 6 Dec 2026</text>
@@ -298,16 +298,25 @@
 <text class="mm-t mm-small mm-muted" x="548" y="1210" text-anchor="end" font-size="12" fill="currentColor">heavy</text>
 <text class="mm-t mm-small mm-muted" x="14" y="1228" text-anchor="start" font-size="12" fill="currentColor">57</text>
 <text class="mm-t mm-small" x="34" y="1228" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="1228" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">research_loop</text>
-<text class="mm-t mm-small mm-muted" x="252" y="1228" text-anchor="start" font-size="12" fill="currentColor">bounded search, live-vs-backtest drift, morning research report, candidates for approval</text>
+<text class="mm-t mm-small mm-strong" x="76" y="1228" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">fundamentals_news</text>
+<text class="mm-t mm-small mm-muted" x="252" y="1228" text-anchor="start" font-size="12" fill="currentColor">has the AI pull facts out of the stored news of your watch names (holdings and today&#x27;s ideas), with their links, and unknown where not said</text>
 <text class="mm-t mm-small mm-muted" x="548" y="1228" text-anchor="end" font-size="12" fill="currentColor">heavy</text>
-<text class="mm-t mm-small mm-crit-text" x="588" y="1228" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
 <text class="mm-t mm-small mm-muted" x="14" y="1246" text-anchor="start" font-size="12" fill="currentColor">58</text>
 <text class="mm-t mm-small" x="34" y="1246" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="1246" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">fo_bhavcopy_fetch</text>
-<text class="mm-t mm-small mm-muted" x="252" y="1246" text-anchor="start" font-size="12" fill="currentColor">fetches the session&#x27;s NSE F&amp;O end-of-day file into the inbox if NSE has published it, else the next night (never waits)</text>
+<text class="mm-t mm-small mm-strong" x="76" y="1246" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">mood_history</text>
+<text class="mm-t mm-small mm-muted" x="252" y="1246" text-anchor="start" font-size="12" fill="currentColor">rebuilds the market mood&#x27;s option-positioning reads of past sessions from the stored option chains, with what followed, for the mood&#x27;s measured record</text>
 <text class="mm-t mm-small mm-muted" x="14" y="1264" text-anchor="start" font-size="12" fill="currentColor">59</text>
 <text class="mm-t mm-small" x="34" y="1264" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="1264" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">chain_summary</text>
-<text class="mm-t mm-small mm-muted" x="252" y="1264" text-anchor="start" font-size="12" fill="currentColor">checks every job, writes the summary, then the host rests</text>
+<text class="mm-t mm-small mm-strong" x="76" y="1264" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">research_loop</text>
+<text class="mm-t mm-small mm-muted" x="252" y="1264" text-anchor="start" font-size="12" fill="currentColor">bounded search, live-vs-backtest drift, morning research report, candidates for approval</text>
+<text class="mm-t mm-small mm-muted" x="548" y="1264" text-anchor="end" font-size="12" fill="currentColor">heavy</text>
+<text class="mm-t mm-small mm-crit-text" x="588" y="1264" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
+<text class="mm-t mm-small mm-muted" x="14" y="1282" text-anchor="start" font-size="12" fill="currentColor">60</text>
+<text class="mm-t mm-small" x="34" y="1282" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
+<text class="mm-t mm-small mm-strong" x="76" y="1282" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">fo_bhavcopy_fetch</text>
+<text class="mm-t mm-small mm-muted" x="252" y="1282" text-anchor="start" font-size="12" fill="currentColor">fetches the session&#x27;s NSE F&amp;O end-of-day file into the inbox if NSE has published it, else the next night (never waits)</text>
+<text class="mm-t mm-small mm-muted" x="14" y="1300" text-anchor="start" font-size="12" fill="currentColor">61</text>
+<text class="mm-t mm-small" x="34" y="1300" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
+<text class="mm-t mm-small mm-strong" x="76" y="1300" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">chain_summary</text>
+<text class="mm-t mm-small mm-muted" x="252" y="1300" text-anchor="start" font-size="12" fill="currentColor">checks every job, writes the summary, then the host rests</text>
 </svg>

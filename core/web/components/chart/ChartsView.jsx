@@ -15,6 +15,7 @@ import {whyTexts} from './teaching';
 import {SHOW_DEFAULT} from './display';
 import {learnNotes, toolbarButtons, trendReasonFor} from './toolbar-model';
 import {CandleTable, Help, HighLowCard, IdeasCard, LevelsCard, TradeCard} from './ChartCards';
+import ChartMoodCard from '@/components/mood/ChartMoodCard';   // T-3747: the open symbol's market mood (information only)
 import {ChartRail} from './ChartRail';
 import {PickBar, Toolbar} from './ChartToolbar';
 import styles from './LiveChart.module.css';
@@ -125,6 +126,7 @@ export function ChartsView(p) {
               </div> : null}
               <LevelsCard show={show} onFocusLevel={p.onFocusLevel} lines={shownLines} mineNotes={d.mineNotes} hasTrade={Boolean(view.trade)} why={why} loading={contextLoading} />
               <HighLowCard facts={session} timeframe={p.timeframe} loading={contextLoading} closed={d.age?.tone === 'CLOSED'} />
+              <ChartMoodCard symbol={view.chartSymbol} />
               <IdeasCard ideas={p.symbolIdeas || []} loading={Boolean(p.symbolIdeasLoading)} problem={p.ideasProblem || ''} />
               {/* last: your leg joins when the positions answer, so its arrival moves no card above it */}
               <TradeCard trade={view.trade} nowMs={p.nowMs} fills={p.fills || []} journalProblem={p.journalProblem || ''}

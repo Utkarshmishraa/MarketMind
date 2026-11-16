@@ -1073,6 +1073,40 @@ jobs:
     config_error_exit_codes: [2]
     require_output: false     # a night with no new filing is a normal result
 
+  - name: fundamentals_news
+    # T-3747 (owner 16 Nov 2026): facts from the STORED news stream of the watch names (ai's watch list: holdings and
+    # today's ideas, plus config/fundamentals.yaml companies): each new main-subject story of the last news_stream.days
+    # days (its stored title and summary, no publisher fetched) to ai for extraction, its provenance and record into
+    # fundamentals.sqlite3 by the filing refresh's own rule (unknown stays unknown). Off-market only (the same hold).
+    # Shown in News > Insights as extracted facts with their links. AI off: documents wait (PENDING). Never an order.
+    module: fundamentals.news_stream
+    schedule: {after_close_minutes: 30, hold: night}
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 1800     # at most 25 names x 5 stories, each one AI extraction
+    max_retries: 0
+    config_error_exit_codes: [2]
+    require_output: false     # a night with no new story is a normal result
+
+  - name: mood_history
+    # T-3747 (owner 16 Nov 2026 "build sentiment"): the market mood's measured record from the past. ideas/mood/history_job.py
+    # rebuilds the option-positioning part at each fixed read point (config/mood.yaml record.read_points) of every
+    # archived session not yet rebuilt, oldest first, at most --max-days per night, from market-data's verified chain
+    # archive (read-only), with what followed (the close, the next session's first hour), into jobs-state
+    # mood/mood_history.sqlite3 (the ideas service reads it read-only). One archived day in memory at a time (only the
+    # snapshots it needs are kept). Information only: never an alert, a gate or an order; no Kite call.
+    module: ideas.mood.history_job
+    args: ["--max-days", "20"]
+    schedule: {after_close_minutes: 30}      # in the chain, after the archive of the session
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 1800
+    max_retries: 0
+    kite_heavy: false
+    memory_heavy: true                        # one archived day in memory: never beside a backtest run (T-3407)
+    config_error_exit_codes: [2]
+    require_output: false                     # a night with no new archived session is a normal result
+
   - name: research_loop
     # T-2733 (owner 2 Nov: the system backtests, tunes and reports by itself; the owner only approves): ideas/research_loop.py
     # in three steps, in order: (1) the T-1154 bounded search (backtest.tools.param_search) on DEVELOPMENT folds of each
