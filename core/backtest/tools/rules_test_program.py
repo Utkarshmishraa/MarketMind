@@ -756,11 +756,13 @@ class OptionModel:
             target = e.premium_bars([tb], c, vol, rate, 1)[0].close
             if target <= p0:
                 target = p0 + TARGET_R * (p0 - stop)
+        elif sig.target == "none":
+            target = None                         # held with the stop only, to the rule's exit
         else:
             target = p0 + TARGET_R * (p0 - stop)
         costs, info = option_charges.schedule_for(self.ctx.costs, sig.day)
         cell = option_charges.friction_for(self.root, p0, sig.close_at)
-        out = {**base, "state": "PRICED", "t1": round(target, 2), "fee_basis": info.get("basis"),
+        out = {**base, "state": "PRICED", "t1": None if target is None else round(target, 2), "fee_basis": info.get("basis"),
                "half_spread_pct": None if not cell else cell.get("pct")}
         for name in models:
             r = ex.simulate(ask=p0, stop=stop, target=target, bars=bars, start=sig.close_at, exit_at=exit_at,
@@ -962,6 +964,8 @@ RULES = ("L1_ALONE", "L1_ROUTER", "L1_ROUTER_NORETRY", "L1_ROUTER_OWNREGIME", "L
          "N4_FAILED_BREAK", "N5_EXPIRY_MOMENTUM", "N6_GAP_GO", "N6_GAP_FADE", "N8_DAYHL_SUSTAIN",
          "H1_LATE_DAY_CALLS_OVERNIGHT")
 SCENARIOS = ("S1", "S2A", "S3", "B2", "B3", "S2B", "R1", "R2", "R3")
+HOLD_BASE = ("L1_ROUTER", "L1_ROUTER_ALL3", "EXPANSION", "N1_ORB_RETEST", "N3_SHOCK_PULLBACK", "N4_FAILED_BREAK",
+             "N5_EXPIRY_MOMENTUM", "N6_GAP_GO", "N6_GAP_FADE", "N8_DAYHL_SUSTAIN", "SCEN")
 
 
 def signals_for(root: str, days: list[Day], trend: Trend15, nifty_regime: Regime, own: Regime | None, nifty: dict,
@@ -1021,6 +1025,13 @@ def signals_for(root: str, days: list[Day], trend: Trend15, nifty_regime: Regime
         out["N8_DAYHL_SUSTAIN"] = day_hl_sustain(days, root, "N8_DAYHL_SUSTAIN")
     if w("N6_GAP_FADE"):
         out["N6_GAP_FADE"] = gap_rules(days, root, False, "N6_GAP_FADE")
+    if w("HOLD_VARIANTS"):
+        # the same alerts held with the stop only (no premium target) to the rule's own exit: the exit-policy study
+        # showed the 1 R target as the main drag on every index rule
+        base = signals_for(root, days, trend, nifty_regime, own, nifty, expiry_days, set(HOLD_BASE))
+        for name, items in base.items():
+            if name in HOLD_BASE or name in ("S1", "S3"):
+                out[name + "_HOLD"] = [replace(x, rule=name + "_HOLD", target="none") for x in items]
     return out
 
 
