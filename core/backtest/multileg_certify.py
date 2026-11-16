@@ -16,16 +16,17 @@ The rule (config/multileg_certification.yaml ``certification``, UNCALIBRATED), o
   certification in the gate store (CERTIFIED when the window's mean stress net is above 0 on at least
   ``holdout_min_trades`` trades, else NOT_CERTIFIED). A family with any earlier certification is never read again;
 * the system says "certifiable" only. The family becomes takeable when the owner approves that CERTIFIED record through
-  the existing approval (``approve`` below calls backtest.core.approvals.approve_cell, the write of ``certify approve`` and
-  of the go-live button; a withdraw / suspend goes through approvals.act). ``switch`` reads it (manifest.go_live_switch).
+  the existing owner go-live press (``approve`` / ``withdraw`` below call backtest.core.go_live.press, the button's own
+  path: approvals.approve_cell / act, every press recorded). ``switch`` reads it (manifest.go_live_switch); the nightly
+  report and every press write it into the report the Desk reads (the live pass never imports backtest).
 
 Research outputs beside the rule (labelled SIMULATED / MODEL, never part of it): Monte Carlo risk of the paper outcomes
 (backtest.quant.montecarlo + risk) and, for a credit structure, its implied against forecast variance
 (backtest.quant.volatility).
 
     python -m backtest.multileg_certify show
-    python -m backtest.multileg_certify approve IRON_CONDOR NIFTY --ref "owner, <date>: <words>"
-    python -m backtest.multileg_certify withdraw IRON_CONDOR NIFTY --reason "why"
+    python -m backtest.multileg_certify approve IRON_CONDOR NIFTY --who owner
+    python -m backtest.multileg_certify withdraw IRON_CONDOR NIFTY --who owner
 """
 from __future__ import annotations
 
@@ -258,6 +259,8 @@ def final_state(reading: dict, cert: dict | None, sw: dict) -> dict:
                         else CERTIFIABLE) if cert.get("verdict") == "CERTIFIED" else FAILED
         out["certified_at"] = cert.get("evaluated_at")
         out["hold"] = (sw.get("owner_hold") or "").lower() or None
+    elif out.get("state") in (TAKEABLE, HELD, CERTIFIABLE):
+        out["state"] = PAPER   # no certification of this version (a changed rule): certify again, never carried over
     out["takeable"] = out["state"] == TAKEABLE
     out["switch"] = {k: sw.get(k) for k in ("switch", "owner_approved", "approval_ref", "approved_at", "missing")}
     return out
@@ -353,41 +356,23 @@ def read_report(root: Path | None) -> dict | None:
         return None
 
 
-def takeable(store, template: str, underlying: str, cfg: dict, templates: dict) -> bool:
-    """True only when the owner's approval of this version's CERTIFIED record is in force (``switch`` ON). Any doubt
-    (no store, a read error) is False: an idea is never takeable without the owner's approval record."""
-    if store is None:
-        return False
+def refresh_switch(body: dict, store, template: str, underlying: str, cfg: dict, templates: dict) -> dict:
+    """The report with one family's owner switch read again from the gate store (an owner press counts at once on the
+    Desk, which reads only this jobs-written report). Fails closed: an unreadable switch is OFF."""
+    key = cell_key(template, underlying)
+    cell = dict((body.get("cells") or {}).get(key) or evaluate([], cfg, today=date.today(), variants=1))
+    ver = version(cfg, templates)
+    from backtest.core.gate_rules import ALL_MARKETS
     try:
-        return switch(store, template, underlying, cfg, version(cfg, templates)).get("switch") == "ON"
-    except Exception as exc:   # noqa: BLE001 - fails closed: not takeable, said in the log
-        _log.warning("multileg_takeable_unreadable template=%s underlying=%s error=%s", template, underlying,
+        cert = store.certification(family_of(template), underlying, ALL_MARKETS, str(cfg["certification"]["layer"]), ver)
+        sw = switch(store, template, underlying, cfg, ver)
+    except Exception as exc:   # noqa: BLE001 - fails closed: OFF, said in the log
+        _log.warning("multileg_switch_unreadable template=%s underlying=%s error=%s", template, underlying,
                      type(exc).__name__)
-        return False
-
-
-def read_only_store():
-    """The gate store, read only (the Desk's reads); None when no backtest data root or store file exists."""
-    from backtest.core import data_root, gate_store, load_config as bt_config
-    root = data_root(bt_config())
-    path = gate_store.store_path(root, bt_config()) if root is not None else None
-    return gate_store.GateStore(path, read_only=True) if path is not None and path.is_file() else None
-
-
-def state_for(body: dict | None, template: str, underlying: str, *, store, cfg: dict, templates: dict) -> dict:
-    """What a Strategy idea of ``template`` on ``underlying`` carries: the nightly report's state and words, and
-    ``takeable`` read NOW from the gate store's owner approval (never from the report: a withdrawal counts at once)."""
-    cell = ((body or {}).get("cells") or {}).get(cell_key(template, underlying)) or {}
-    ok = takeable(store, template, underlying, cfg, templates)
-    state = cell.get("state") or NOT_CERTIFIED
-    if not ok and state == TAKEABLE:
-        state = HELD   # the report said approved; the store no longer does
-    out = {"state": state, "dev": cell.get("dev"), "holdout_window": cell.get("holdout_window"),
-           "hold": cell.get("hold"), "version": (body or {}).get("version"), "as_of": (body or {}).get("generated_at")}
-    out["state"] = TAKEABLE if ok else out["state"]
-    out["words"] = words(out, cfg)
-    out["takeable"] = ok
-    return out
+        cert, sw = None, {"switch": "OFF", "missing": "the gate store could not be read"}
+    state = final_state({k: v for k, v in cell.items() if k not in ("takeable", "switch", "words")}, cert, sw)
+    state["words"] = words(state, cfg)
+    return {**body, "cells": {**(body.get("cells") or {}), key: state}, "version": body.get("version") or ver}
 
 
 # ── command line (owner only, never run by a job) ─────────────────────────────────────────────────────────────────
@@ -404,13 +389,12 @@ def _store_and_root():
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["show", "approve", "withdraw", "suspend", "resume"])
+    parser.add_argument("command", choices=["show", "approve", "withdraw"])
     parser.add_argument("template", nargs="?")
     parser.add_argument("underlying", nargs="?")
-    parser.add_argument("--ref", default="", help="approve: the owner's approval reference")
-    parser.add_argument("--reason", default="", help="withdraw / suspend / resume: why")
+    parser.add_argument("--who", default="owner", help="approve / withdraw: who presses (recorded on the press row)")
     args = parser.parse_args(argv)
-    from backtest.core import approvals, multileg
+    from backtest.core import approvals, go_live, multileg
     store, root = _store_and_root()
     if store is None:
         print("no replay data root found (config/backtest.yaml data.roots or MIA_BACKTEST_DATA_DIR)", file=sys.stderr)
@@ -425,24 +409,18 @@ def main(argv: list[str] | None = None) -> int:
     if not (args.template and args.underlying):
         print("give the TEMPLATE and the INDEX", file=sys.stderr)
         return 2
-    family, side, layer = family_of(args.template.upper()), args.underlying.upper(), str(cfg["certification"]["layer"])
-    ledger = approvals.ledger_path(root)
-    if args.command == "approve":
-        if not args.ref.strip():
-            print("an approval needs --ref (the owner's words and date)", file=sys.stderr)
-            return 2
-        done, errors = approvals.approve_cell(store, family, side, args.ref, version(cfg, templates), [layer], ledger)
-    else:
-        if not args.reason.strip():
-            print("a --reason is required", file=sys.stderr)
-            return 2
-        done, errors = approvals.act(store, {layer: layer}, family, side, args.command.upper(), args.reason, None,
-                                     ledger)
-    for r in done:
-        print(f"{args.command} {family} {side} {layer}: recorded")
-    for e in errors:
-        print(f"not recorded: {e}", file=sys.stderr)
-    return 0 if done else 1
+    template, side = args.template.upper(), args.underlying.upper()
+    layer = str(cfg["certification"]["layer"])
+    try:   # the owner go-live press: the one approval write (approvals.approve_cell / act), every press recorded
+        out = go_live.press(store, [layer], family_of(template), side, args.command.upper(), args.who,
+                            version(cfg, templates), approvals.ledger_path(root))
+    except go_live.Refused as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 1
+    write_report(root, refresh_switch(read_report(root) or {"cells": {}}, store, template, side, cfg, templates))
+    print(f"{args.command} {family_of(template)} {side}: {out['press']['reference']}; switch "
+          f"{out['owner_go_live']['switch']}")
+    return 0
 
 
 if __name__ == "__main__":

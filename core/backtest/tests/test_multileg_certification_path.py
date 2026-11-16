@@ -13,7 +13,7 @@ import pytest
 from backtest import multileg_certify as mc
 from backtest import multileg_quotes as mq
 from backtest.core import gate_store
-from backtest.core.approvals import approve_cell
+from backtest.core import go_live
 from shared.session import IST
 
 DAY = date(2026, 11, 16)
@@ -160,12 +160,17 @@ def test_passing_synthetic_record_is_certifiable_and_takeable_only_with_the_owne
     body = mc.report(rows, cfg, TEMPLATES, store=store, now=now, cells=[("BULL_CALL_DEBIT", "NIFTY")])
     cell = body["cells"]["BULL_CALL_DEBIT|NIFTY"]
     assert cell["state"] == mc.CERTIFIABLE and cell["takeable"] is False      # certifiable is not takeable
-    assert mc.state_for(body, "BULL_CALL_DEBIT", "NIFTY", store=store, cfg=cfg, templates=TEMPLATES)["takeable"] is False
-    done, errors = approve_cell(store, mc.family_of("BULL_CALL_DEBIT"), "NIFTY", "owner, 1 Feb 2027: yes", ver,
-                                [cfg["certification"]["layer"]], None, now=now, now_parts=PARTS)
-    assert done and not errors
-    got = mc.state_for(body, "BULL_CALL_DEBIT", "NIFTY", store=store, cfg=cfg, templates=TEMPLATES)
-    assert got["takeable"] is True and got["state"] == mc.TAKEABLE
+    layer = [cfg["certification"]["layer"]]
+    # the existing owner go-live press is the only approval write; every press is recorded
+    out = go_live.press(store, layer, mc.family_of("BULL_CALL_DEBIT"), "NIFTY", "APPROVE", "owner", ver, None,
+                        now_parts=PARTS)
+    assert out["owner_go_live"]["switch"] == "ON"
+    approved = mc.refresh_switch(body, store, "BULL_CALL_DEBIT", "NIFTY", cfg, TEMPLATES)["cells"]["BULL_CALL_DEBIT|NIFTY"]
+    assert approved["takeable"] is True and approved["state"] == mc.TAKEABLE
+    assert approved["words"] == "Certified and approved by you: takeable"
+    go_live.press(store, layer, mc.family_of("BULL_CALL_DEBIT"), "NIFTY", "WITHDRAW", "owner", ver, None)
+    withdrawn = mc.refresh_switch(body, store, "BULL_CALL_DEBIT", "NIFTY", cfg, TEMPLATES)["cells"]["BULL_CALL_DEBIT|NIFTY"]
+    assert withdrawn["takeable"] is False and withdrawn["state"] == mc.HELD
 
 
 def test_development_pass_never_reads_the_window_before_it_ends(tmp_path):

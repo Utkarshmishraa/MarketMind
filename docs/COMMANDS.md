@@ -248,9 +248,9 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && nice -n 10 python -m back
 # Replay on recorded quotes (SIMULATED; the ideas JSON = Strategy idea alerts {alert_id, session, first_fired_at, detail}; run from a Linux copy, known problem 22):
 python -m backtest.multileg_quotes replay --tapes <live_sessions root> --ideas <ideas.json> --from 2026-11-12 --to 2026-11-16 --out <report.md> [--json <rows.json>]
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.multileg_certify show"   # every family's state in words
-# Owner only: approve a CERTIFIED family (takeable from then on; the existing approval write), or withdraw it:
-docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.multileg_certify approve IRON_CONDOR NIFTY --ref 'owner, <date>: <words>'"
-docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.multileg_certify withdraw IRON_CONDOR NIFTY --reason 'why'"
+# Owner only: approve a CERTIFIED family (takeable from then on) or withdraw it, through the existing go-live press (backtest.core.go_live):
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.multileg_certify approve IRON_CONDOR NIFTY --who owner"
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.multileg_certify withdraw IRON_CONDOR NIFTY --who owner"
 # Tests (WSL, from core): pytest backtest/tests/test_multileg_certification_path.py ideas/tests/test_multileg_paper_record.py backtest/tests/test_t3553_package_sources_exit.py
 # T-3611 step 7 news and macro event studies (pre-registered in backtest/studies/t3611_event_studies_preregistration.json; availability-based:
 # visible at the news store's first sight, never published_at; forward sessions after 15 Nov only; thin tries INSUFFICIENT; output

@@ -12,8 +12,8 @@ session (my_strategies.latest_close: the one candle grid) while the F&O market t
    events before expiry (event_check.for_card), the Room and free cash (risk_budget_router.budget_fit_inputs, advisory),
    the research grade; T-3611 step 6: the event risk (shared.contracts.event_risk over event_risk_read.inputs: the
    scheduled events to expiry with a modelled gap scenario, linked news, past same-type moves, what the market already
-   moved); owner 16 Nov 2026: the family's certification (backtest.multileg_certify.state_for: the paper record in words,
-   takeable only with the owner's approval in the gate store); then the card and the one write (post.report).
+   moved); owner 16 Nov 2026: the family's certification (the jobs-written report of backtest multileg_certify: the
+   paper record in words, takeable only with the owner's approval); then the card and the one write (post.report).
 
 Owner 16 Nov 2026 (the paper record): every due close also hands the legs of the earlier Strategy ideas not yet expired
 to the lane's followed contracts (``deps.follow``), so the quote tape records them at every close until their exit.
@@ -42,6 +42,7 @@ from shared.session import IST
 _log = logging.getLogger(__name__)   # routed through shared.observability by the service setup
 CONFIG_DIR = Path(__file__).resolve().parents[3] / "config"
 RESEARCH = Path("backtest") / "multileg_research" / "latest.json"   # under the backtest data root (multileg_research.OUT)
+CERTIFICATION = Path("backtest") / "multileg_quotes" / "certification.json"   # the same root (multileg_certify.REPORT)
 
 
 def load_config(path: Path | None = None) -> dict:
@@ -71,19 +72,23 @@ def read_research(root: Path | None) -> dict | None:
         return None
 
 
-def certification_reader() -> Callable[[str, str], dict]:
-    """(template, underlying) -> the family's certification state (backtest.multileg_certify.state_for over the nightly
-    report and the gate store's owner approval, read once per close). Unreadable: Not certified, never takeable."""
-    from backtest import multileg_certify as mc
-    from backtest.core import multileg
-    from ideas.ideas.backtest_gate import verdict_root
-    try:
-        cfg, templates = mc.load_config(), dict(multileg.load_config().get("templates") or {})
-        body, store = mc.read_report(verdict_root()), mc.read_only_store()
-    except Exception as exc:   # noqa: BLE001 - every family then reads Not certified (never takeable); logged
-        _log.warning("strategy_ideas_certification_unreadable error=%s", type(exc).__name__)
-        return lambda _t, _u: {"state": "NOT_CERTIFIED", "words": "Certification not readable now", "takeable": False}
-    return lambda t, u: mc.state_for(body, t, u, store=store, cfg=cfg, templates=templates)
+def certification_reader(root: Path | None) -> Callable[[str, str], dict]:
+    """(template, underlying) -> the family's certification as the jobs-written report states it (backtest
+    multileg_certify: written by the after-close paper record and again by every owner go-live press, so a withdrawal
+    counts at once). Takeable only when the report says TAKEABLE with ``takeable`` true; no report: Not certified."""
+    body = None
+    if root is not None:
+        try:
+            body = json.loads((Path(root) / CERTIFICATION).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            body = None   # none written yet: every family reads Not certified, never takeable
+
+    def read(template: str, underlying: str) -> dict:
+        cell = ((body or {}).get("cells") or {}).get(f"{template}|{underlying}") or {}
+        ok = cell.get("state") == pp.TAKEABLE and cell.get("takeable") is True
+        return {"state": cell.get("state") or "NOT_CERTIFIED", "words": cell.get("words")
+                or "Not certified: no paper record yet", "takeable": ok, "as_of": (body or {}).get("generated_at")}
+    return read
 
 
 def due(at: datetime, every: int, schedule=None) -> datetime | None:
@@ -127,7 +132,7 @@ async def run_close(at: datetime, *, contracts: dict, spots: Callable[[str], Awa
     """Propose, attach and post every due Strategy idea of this close; returns {posted, skipped, state}.
     ``event_inputs`` (T-3611 step 6): (underlying, expiry) -> that underlying's event_risk_inputs entry; ``model``: the
     strategy math config (strategy_math.load_config); ``certification``: (template, underlying) -> the family's state
-    (backtest.multileg_certify.state_for; None: Not certified, never takeable)."""
+    (``certification_reader``; None: Not certified, never takeable)."""
     lots, min_days = int(cfg.get("lots", 1)), int(cfg.get("min_days_to_expiry", 4))
     share = float(cfg.get("max_loss_share_of_room", 1.0))
     names = [n for n in cfg.get("templates") or [] if n in templates and pp.wanted(templates[n], direction)]
@@ -271,7 +276,7 @@ class LiveStrategyIdeas:
             return body["symbols"].get(root.upper())
 
         await asyncio.to_thread(self._follow_open, at, deps)
-        certification = await asyncio.to_thread(certification_reader)
+        certification = await asyncio.to_thread(certification_reader, verdict_root())
         from ideas.risk_budget_router import budget_fit_inputs   # the Room and free cash: a label only (D-006)
         return await run_close(at, contracts=deps.contracts, spots=spots, quote_reader=deps.quote_reader, margin=margin,
                                events=events, room=budget_fit_inputs, direction=self._direction(at), research=research,

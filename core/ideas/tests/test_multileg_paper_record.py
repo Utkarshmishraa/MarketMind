@@ -110,3 +110,17 @@ def test_the_after_close_paper_record_follows_each_shown_idea_into_the_ledger_fi
     # a closed row is never walked again
     again = paper_multileg.run(Store(tmp_path / "trading2.sqlite3"), ledger, DAY, [roots], now=now)
     assert again["rows"] == 0
+
+
+def test_the_live_pass_reads_takeable_only_from_the_report_it_never_imports_backtest(tmp_path):
+    from ideas.ideas.strategy_ideas import live
+    assert live.certification_reader(None)("IRON_CONDOR", "NIFTY")["takeable"] is False
+    path = tmp_path / live.CERTIFICATION
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"cells": {
+        "IRON_CONDOR|NIFTY": {"state": "TAKEABLE", "takeable": True, "words": "Certified and approved by you: takeable"},
+        "IRON_CONDOR|BANKNIFTY": {"state": "CERTIFIABLE", "takeable": True, "words": "Certifiable"}}}), encoding="utf-8")
+    read = live.certification_reader(tmp_path)
+    assert read("IRON_CONDOR", "NIFTY")["takeable"] is True
+    assert read("IRON_CONDOR", "BANKNIFTY")["takeable"] is False      # a takeable flag without the approval state
+    assert read("LONG_STRADDLE", "NIFTY")["words"] == "Not certified: no paper record yet"
