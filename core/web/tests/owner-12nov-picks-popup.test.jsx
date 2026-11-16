@@ -69,7 +69,7 @@ describe('the Dashboard pick cards', () => {
     const [card] = watchlistCards(view);
     const html = renderToStaticMarkup(card.body);
     expect(html.match(/data-testid="pick-row"/g)).toHaveLength(2);
-    expect(html).toContain('2.0 % to CE');
+    expect(html).toContain('2.0 % to the level');   // UI WP-2 (spec H4)
     expect(html).toContain('title="₹30.00 (2.0 %) to the CE level"');   // the full sentence stays the chip's title
   });
 });
