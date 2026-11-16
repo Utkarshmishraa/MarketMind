@@ -130,7 +130,8 @@ class LiveLane:
                 deps = await self.deps()
                 self.strategy_ideas.start(at, deps)   # T-3612: its own task, on its own grid closes only
                 results = await runner.run_bar_close(at, deps)
-                self.service.state["option_lane"] = runner.summary(at, results)
+                self.service.state["option_lane"] = {**runner.summary(at, results),
+                                                     **await self._alert_counts(deps, at)}
                 self.confirm_soon(results)
             except Exception as exc:   # noqa: BLE001 - this close does nothing, the next close carries on
                 self.service.state["option_lane"] = {"at": at.isoformat(),
@@ -138,6 +139,19 @@ class LiveLane:
                 _log.warning("option_lane_close_failed error=%s", type(exc).__name__, exc_info=True)
         self.task = asyncio.ensure_future(run())
         return self.task
+
+    @staticmethod
+    async def _alert_counts(deps, at: datetime) -> dict:
+        """Review A F-1: the session's lane alerts decided vs sent ({"alerts_today": {decided, sent, confirming,
+        not_sent}}, record.alert_counts) for the System page; {} when the recorder cannot say (a test's)."""
+        counts = getattr(getattr(deps, "recorder", None), "counts", None)
+        if counts is None:
+            return {}
+        try:
+            return {"alerts_today": await asyncio.to_thread(counts, at.astimezone(IST).date())}
+        except Exception as exc:   # noqa: BLE001 - the counts are information only; logged, the close's summary stays
+            _log.warning("option_lane_alert_counts_failed error=%s", type(exc).__name__)
+            return {}
 
     def again_after_scan(self) -> asyncio.Future:
         """T-3704: the Next up scan of a 5-minute close found a shock (option_lane.shock) after this close's lane run

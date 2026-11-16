@@ -113,7 +113,11 @@ def _record_incomplete(row: Row, candle, minutes: int) -> None:
 # alert. A quality refusal (spread, OI, volume, depth, quality, time, contract, levels) or an alert still ends the level
 # for the day: those gates stay closed.
 MISSED = "MISSED"   # = record.MISSED (record imports this module)
-RETRIED_AFTER = frozenset({"regime", "qualification", "open_cap", "scenario_off", "daily_list_full", MISSED, PRICE})
+# Review A F-1 (P0, 17 Nov 2026): an alert held for the confirmation step that ended never sent (record.NOT_SENT) is no
+# alert: its level is tried again like a price-read failure, never ended for the day by an alert nobody heard
+NOT_SENT = "NOT_SENT"   # = record.NOT_SENT
+RETRIED_AFTER = frozenset({"regime", "qualification", "open_cap", "scenario_off", "daily_list_full", MISSED, PRICE,
+                           NOT_SENT})
 RETRIED_SOURCES = frozenset({WATCHLIST, INDEX, SHOCK})   # T-3703: the evening list retries like an index level;
 # T-3704: a shock (option_lane/shock.py) retries once by its own rule; here only: no new one while one waits on its read
 
