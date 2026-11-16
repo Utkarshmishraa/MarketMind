@@ -9,13 +9,14 @@ import statistics
 from datetime import date
 
 from trades import analytics, idea_match, order_history
-from trades.personal_rules import _num, advisory_limits
+from trades.personal_rules import advisory_limits
+from shared.contracts.numeric import parse_number
 
 
 def _row(kind: str, family: str | None, tally: dict) -> dict:
     """``kind``: IDEA (``family``: the idea's family code, the web names it), OWN_CALL or THIN."""
     return {"kind": kind, "family": family, "trades": tally.get("trades"), "won": tally.get("wins"),
-            "lost": tally.get("losses"), "net": _num(tally.get("net_pnl"))}
+            "lost": tally.get("losses"), "net": parse_number(tally.get("net_pnl"))}
 
 
 PERFORMANCE_FIGURES = ("net_pnl", "win_rate", "expectancy", "expectancy_r", "profit_factor", "charges")

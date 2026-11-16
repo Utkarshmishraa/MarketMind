@@ -13,9 +13,9 @@ from pathlib import Path
 import shared.session as ms
 from backtest.core.data import full_session_bars
 
-MIA = Path(__file__).resolve().parents[2]
-REAL = MIA / "config" / "session_schedule.yaml"
-CALENDAR = MIA / "config" / "market_calendar.json"
+CORE = Path(__file__).resolve().parents[2]
+REAL = CORE / "config" / "session_schedule.yaml"
+CALENDAR = CORE / "config" / "market_calendar.json"
 
 # date: (CM normal market, F&O normal market, circulars)
 CITED = {

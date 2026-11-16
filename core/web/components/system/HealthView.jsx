@@ -54,7 +54,7 @@ export default function HealthView() {
   const placed = !view.isPending;
   const overall = overallKpi({board: board.body, failed: board.failed && !board.body});
   if (board.body) overall.detail = <OverallDetail board={board.body} />;
-  const kpis = [...healthKpis(summary, placed), overall];
+  const kpis = [...healthKpis(summary, placed, stages), overall];
   // the morning start opens /system#kite: bring the Kite row into view
   useEffect(() => {
     if (placed && window.location.hash === '#kite') document.getElementById('kite')?.scrollIntoView({block: 'center'});

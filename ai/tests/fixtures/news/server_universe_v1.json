@@ -1,5 +1,5 @@
 {
- "_comment": "SIMULATED: market_config._build_from_nifty500(rows) output (the cache keys AIAD reads). Regenerate only by running the builder; core/server/tests/test_t1631_name_keywords.py checks it matches.",
+ "_comment": "SIMULATED: market_config._build_from_nifty500(rows) output (the cache keys ai reads). Regenerate only by running the builder; core/server/tests/test_t1631_name_keywords.py checks it matches.",
  "rows": [
   {
    "symbol": "INDIANB",

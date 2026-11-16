@@ -11,7 +11,7 @@ from datetime import timedelta, timezone
 
 
 from backtest.sandbox.ports import TapeOptionBars, tape_minutes
-from backtest.tests.test_run_day import MIA, SESSION, ist, make_day, write_json
+from backtest.tests.test_run_day import CORE, SESSION, ist, make_day, write_json
 from backtest.tools import stage3_compare as S
 
 import pyarrow  # noqa: F401
@@ -115,7 +115,7 @@ def test_compare_runs_the_day_both_ways_and_reports_identical(tmp_path, monkeypa
     day = make_day(tmp_path)
     rows = contract_rows()
     write_contract(day, rows, rows[5:])
-    monkeypatch.setenv("PYTHONPATH", str(MIA))
+    monkeypatch.setenv("PYTHONPATH", str(CORE))
     monkeypatch.setenv("PYTHONDONTWRITEBYTECODE", "1")
     out = tmp_path / "cmp"
     args = Namespace(date=SESSION.isoformat(), out=str(out), source=None, orchestrator_db=str(day.db),

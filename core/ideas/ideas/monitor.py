@@ -206,7 +206,7 @@ def _event_time(item: dict) -> datetime | None:
 
 
 def _detected(bar: datetime, seen: Any) -> datetime:
-    """User decision 9 Oct 2026: the approval window after ACTIVATED / NEW_IDEA counts from DETECTION (when MIA saw
+    """User decision 9 Oct 2026: the approval window after ACTIVATED / NEW_IDEA counts from DETECTION (when core saw
     the event / it reached the inbox), not from the bar time, so a late detection never shortens the user's window.
     The later of the two on the same IST day; a detection on a later day (backfill / replay) keeps the bar time."""
     stamp = _parse(seen)
@@ -620,7 +620,7 @@ ALERT_LINK_REASON = ("linked automatically: your buy on the exact contract of th
 def alert_matches(store, positions: list[dict], now: datetime, cfg: dict) -> dict[str, dict]:
     """T-1338 (live 22 Oct: HDFCBANK / TMPV / RADICO bought on the exact contracts of alerted ideas minutes after the
     alerts, none approved, so nothing linked and the Tracker planned each fill from scratch). Read-only. For every OPEN
-    BUY position with no link, the ideas whose entry card MIA put up today (inbox received_at; link.categories /
+    BUY position with no link, the ideas whose entry card core put up today (inbox received_at; link.categories /
     link.entry_events; rejected and quarantined cards excluded) on the SAME tradingsymbol and exchange, at or before the
     position's first fill in the same IST session. Never a different strike or expiry (exact symbol only).
     {position_id: {"state": "MATCH", "card", "idea"} | {"state": "UNLINKED", "reason", "idea_ids"}}; a position with no
@@ -641,7 +641,7 @@ def alert_matches(store, positions: list[dict], now: datetime, cfg: dict) -> dic
     start = datetime.combine(session, time(0, 0), IST)
     cards = store.alerted_entry_cards(_iso(start), _iso(start + timedelta(days=1)),
                                       {str(p["tradingsymbol"]) for p, _ in open_buys})
-    first: dict[str, dict] = {}   # idea_id -> its first entry card today (MIA put it up: received_at)
+    first: dict[str, dict] = {}   # idea_id -> its first entry card today (core put it up: received_at)
     for card in cards:
         payload = card.get("payload") or {}
         if (card.get("category") in cfg["link_categories"] and payload.get("event_type") in cfg["link_entry_events"]
@@ -984,8 +984,8 @@ def _matched_idea(hint: dict | None, ideas: dict) -> dict | None:
 
 
 def position_chase(position: dict, idea: dict | None, lim: dict) -> dict | None:
-    """T-1337: your own trade against the MIA idea it is linked or matched to: how far your average fill is past MIA's
-    entry (rupees per lot, share of the way to T1, reward:risk from your fill with MIA's stop). Only on the idea's own
+    """T-1337: your own trade against the core idea it is linked or matched to: how far your average fill is past core's
+    entry (rupees per lot, share of the way to T1, reward:risk from your fill with core's stop). Only on the idea's own
     contract and side; a label, never a gate (ideas/chase.py)."""
     if not idea or position.get("status") != "OPEN":
         return None
@@ -1540,7 +1540,7 @@ async def _exit_values(state: dict, quotes, now: datetime, watch: bool = False) 
 
 def record_shown_cards(store, state: dict, cfg: dict, now: datetime) -> int:
     """T-1345: the alert journal (idea_alert_snapshots, ideas/journal.record_first_shown) for every entry card of the
-    queue: the first worker pass that sees a pending entry card (within early_exit.yaml worker_interval_seconds of MIA
+    queue: the first worker pass that sees a pending entry card (within early_exit.yaml worker_interval_seconds of core
     putting it up; the Desk shows the same queue) records when, the idea's price and the live quote this pass judged
     for the card's contract (the liquidity watch's build_quote with risk.yaml option_quality, the option gate's own
     rule). First write wins, so each alert is written once. Root cause: T-494 added the writer, documented as "called
@@ -1975,8 +1975,8 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
                 "display_name": position.get("display_name"),
                 "broker_gtt": position.get("broker_gtt"),
                 "risk_now": position.get("risk_now"), "product_reconciliation": position.get("product_reconciliation"),
-                # T-1311: SL is MIA's own stop (rule / adopted plan, trailed) on every view and every stop check; the
-                # risk stop (the farther of MIA / your own / your GTT stop, for the money at risk) is its own field and
+                # T-1311: SL is core's own stop (rule / adopted plan, trailed) on every view and every stop check; the
+                # risk stop (the farther of core / your own / your GTT stop, for the money at risk) is its own field and
                 # your GTT levels are in level_sources.yours. Before, current_stop WAS the risk stop, so a GTT stop could
                 # show as SL and drive STOP_APPROACHING.
                 "stop": levels.get("stop"), "current_stop": levels.get("current_stop"),

@@ -16,7 +16,7 @@ are in WAL mode and a reader from Windows across Docker Desktop's file sharing c
 * Refetchable caches (``SKIPPED_FILES``, T-1558) are left out: the stores of core/config/storage_stores.json marked
   ``"snapshot": {"excluded": true}`` (the market-data day-piece history cache, up to 256 MB, which the service refills
   from Kite after a restore). They are named in the manifest's ``excluded_files``.
-* Secrets (Kite key/secret/session, the AIAD client token) are left out unless ``--include-secrets``, so
+* Secrets (Kite key/secret/session, the ai client token) are left out unless ``--include-secrets``, so
   deploy/docker/Copy-BackupToDrive.ps1 never carries them to the external disk: after a restore, enter them again in Settings / rerun -Action aiad-token.
 * Nothing is ever deleted or overwritten: an existing destination is refused. ``drill`` restores into a scratch root
   (never the live one), re-verifies the SHA-256 of every file and the integrity and row counts of every database, and

@@ -226,9 +226,9 @@ def test_service_endpoints_refuse_browsers_and_foreign_hosts(svc):
     assert client.post("/v1/intelligence/jobs", json=BODY, headers={**auth(token), "Host": "evil.example"}).status_code == 403
 
 
-def test_a_client_token_cannot_reach_ui_or_apply_endpoints(svc):
+def test_a_client_token_cannot_reach_ui_endpoints(svc):
     client, token, _ = svc
-    for method, path in (("get", "/v1/status"), ("get", "/v1/trust"), ("post", "/v1/apply")):
+    for method, path in (("get", "/v1/health"), ("get", "/v1/evidence"), ("get", "/v1/hardware")):
         r = getattr(client, method)(path, headers=auth(token))
         assert r.status_code == 401, path
 
@@ -278,7 +278,4 @@ def test_every_request_is_logged_with_evidence_model_and_timing(svc):
     items = client.get("/v1/data/requests", headers=ui).json()["items"]
     assert items[0]["client"] == "mia" and items[0]["capability"] == "market/explain_decision"
     assert items[0]["priority"] == "high" and items[0]["status"] == "ok" and items[0]["context"] is None
-    detail = client.get(f"/v1/data/requests/{items[0]['id']}", headers=ui).json()
-    assert detail["context"] == BODY["context"] and detail["result"]["status"] == "ok"
     assert client.get("/v1/data/requests").status_code == 401  # UI session token required
-    assert client.get("/v1/data/requests/999", headers=ui).status_code == 404

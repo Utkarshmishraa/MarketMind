@@ -1,5 +1,5 @@
-"""T-2050 (live 26 Oct, NIFTY 22600 CE): the Desk's stop check measured MIA's trailed stop (150.60) while the stop in
-force was the owner's broker GTT (120; trades stop_in_force, T-2003: your plan > your GTT > MIA rule). The check
+"""T-2050 (live 26 Oct, NIFTY 22600 CE): the Desk's stop check measured core's trailed stop (150.60) while the stop in
+force was the owner's broker GTT (120; trades stop_in_force, T-2003: your plan > your GTT > core rule). The check
 now reads level_sources.in_force, the same stop every view shows (alerts-fx.js rowStop is the browser copy of the rule).
 Fails on the old code: STOP_APPROACHING fired 1.40 above the trail although the stop in force was 32 away.
 Every value is SIMULATED; no Kite, no network, no orders."""

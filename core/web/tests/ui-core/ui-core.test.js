@@ -141,12 +141,13 @@ describe('the core is loadable by the Desk as plain static ES modules', () => {
     // its sibling plain-words.js)
     // T-1528: + the NIFTY plan words (it imports its sibling age.js); T-1405 c: + the memo comparators' one equality
     // T-2115: - layout-cards.js and card-scroll.js (retired); T-2114: + viewer-prefs.js (folds and card order; storage passed in)
+    // owner 16 Nov 2026: + inner-scroll.js (the one inner-scroll rule of the one-design guard)
     // T-1928: + intl-cache.js (the one kept-formatter cache); T-1098: + empty-words.js (the one empty/waiting wording)
     // T-2603: + size.js (the one size format: storage stores and service memory; imports its sibling money.js)
     // T-2642 Part 8: + provenance.js (the one provenance vocabulary, no import)
     // T-2875: + urgency-words.js (the one urgency levels and words, no import: the card grid says them)
     // T-3290: + page-help.js (the page's one help store: card and control lines for About this page, no import)
-    expect(files.sort()).toEqual(['age.js', 'backtest-status.js', 'breakpoint.js', 'empty-words.js', 'fact-format.js', 'intl-cache.js', 'kpi-state.js', 'money.js', 'nifty-plan.js', 'page-frame.js', 'page-help.js', 'plain-words.js', 'provenance.js', 'rail.js', 'same-data.js', 'session-mode.js', 'size.js', 'urgency-words.js', 'viewer-prefs.js']);
+    expect(files.sort()).toEqual(['age.js', 'backtest-status.js', 'breakpoint.js', 'empty-words.js', 'fact-format.js', 'inner-scroll.js', 'intl-cache.js', 'kpi-state.js', 'money.js', 'nifty-plan.js', 'page-frame.js', 'page-help.js', 'plain-words.js', 'provenance.js', 'rail.js', 'same-data.js', 'session-mode.js', 'size.js', 'urgency-words.js', 'viewer-prefs.js']);
     for (const f of files) {
       const src = readFileSync(join(CORE, f), 'utf8');
       // the one import form a static Desk page can load: a sibling file of this folder by its relative path

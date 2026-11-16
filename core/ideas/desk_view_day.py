@@ -17,11 +17,11 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import Counter
-from datetime import datetime
 from typing import Any
 
 from ideas.desk_view import ACT, INFO, WATCH, plain, price
 from shared.contracts.numeric import finite_number as _num
+from ideas.clock import hhmm_of
 
 SIMULATED = "SIMULATED"
 LIVE_HREF = "/ideas"
@@ -30,14 +30,6 @@ LANE_STATUS = {"REACHED": ("Alerted", ACT), "JUDGED_ON_BARS": ("Judged on bars",
                "NO_TAPE": ("No quote", INFO), "MISSED": ("Missed", WATCH), "NOT_ON_DESK": ("Not in Ideas", WATCH),
                "SEEN_LATE": ("Seen late", WATCH), "SEEN_LATE_RUN_START": ("Before the run", INFO),
                "NO_CONTRACT": ("No contract", INFO), "NO_LEVELS": ("No levels", INFO), "SAME_SIDE": ("Same side", INFO)}
-
-
-def _hm(value: Any) -> str | None:
-    from ideas.clock import ist_hhmm
-    try:
-        return ist_hhmm(datetime.fromisoformat(str(value).replace("Z", "+00:00")))
-    except (TypeError, ValueError):
-        return None
 
 
 def _numbers(*pairs) -> list[dict]:
@@ -60,7 +52,7 @@ def lane_row(t: dict, i: int) -> dict:
     why = t.get("why") or t.get("words") or (f"refused by the {plain(t['failed_check'])} check" if t.get("failed_check") else None)
     return {"key": f"lane:{i}", "band": band, "group": "lane", "kind": "replay",
             "label": plain(f"{root} {side} {plain(t.get('family') or '')}".strip()), "status": status,
-            "numbers": _numbers(("Level", price(t.get("level"))), ("Candle", _hm(t.get("bar_close_at"))),
+            "numbers": _numbers(("Level", price(t.get("level"))), ("Candle", hhmm_of(t.get("bar_close_at"))),
                                 ("Contract", plain(t.get("contract") or "")), ("Delay", _seconds(t.get("delay_s")))),
             "why": plain(why, 160) or None, "at": t.get("bar_close_at")}
 
@@ -84,7 +76,7 @@ def idea_row(idea: dict, entered: bool) -> dict:
             "label": plain(f"{idea.get('side') or ''} {idea.get('tradingsymbol') or idea.get('symbol') or 'Idea'}".strip()),
             "status": "Alert" if entered else "Not entered",
             "numbers": _numbers(("Entry", price(facts.get("entry"))), ("Stop", price(facts.get("stop"))),
-                                ("T1", price(targets[0]) if targets else None), ("Seen", _hm(idea.get("entry_seen") or idea.get("first_seen"))),
+                                ("T1", price(targets[0]) if targets else None), ("Seen", hhmm_of(idea.get("entry_seen") or idea.get("first_seen"))),
                                 ("Paper", f"{rupees:+,.0f} (1 lot)" if rupees is not None else None),
                                 ("Outcome", plain(idea.get("outcome") or ""))),
             "why": plain(" · ".join(x for x in (plain(idea.get("family") or ""), plain(facts.get("regime") or ""),
@@ -106,7 +98,7 @@ def regime_rows(lane: list[dict]) -> list[dict]:
         row["last"], row["n"] = r.get("bar_close_at"), row["n"] + 1
         row["refused"] += (r.get("failed_check") or (r.get("check") or {}).get("failed_check")) == "regime"
     return [{"key": f"regime:{name}", "band": INFO, "group": "regime", "kind": "replay", "label": plain(f"NIFTY {name}"),
-             "status": "Regime", "numbers": _numbers(("From", _hm(v["first"])), ("To", _hm(v["last"])),
+             "status": "Regime", "numbers": _numbers(("From", hhmm_of(v["first"])), ("To", hhmm_of(v["last"])),
                                                      ("Decisions", v["n"]), ("Refused", v["refused"])),
              "why": plain(f"Rule: {v['rule']}") if v.get("rule") else None, "at": v["first"]} for name, v in seen.items()]
 
@@ -177,7 +169,7 @@ def review_row(idea: dict) -> dict:
                                  plain(held.get("words") or ""), plain(held.get("reason") or "", 100)) if x)
     return {"key": f"review:{idea.get('idea_id')}", "band": band, "group": "idea", "kind": "review",
             "label": plain(idea.get("contract") or idea.get("symbol") or "Idea"), "status": status,
-            "numbers": _numbers(("Alerts", len(fired) or None), ("First", _hm(fired[0].get("at")) if fired else None),
+            "numbers": _numbers(("Alerts", len(fired) or None), ("First", hhmm_of(fired[0].get("at")) if fired else None),
                                 ("Paper", f"{rupees:+,.0f} (1 lot)" if rupees is not None else plain(paper.get("status") or "") or None)),
             "why": plain(why, 160) or None, "at": fired[0].get("at") if fired else held.get("since")}
 

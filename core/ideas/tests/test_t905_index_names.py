@@ -10,7 +10,7 @@ import pytest
 
 from shared.contracts import kite_names as K
 
-MIA = Path(__file__).resolve().parents[2]
+CORE = Path(__file__).resolve().parents[2]
 
 
 @pytest.mark.parametrize("name,root", [
@@ -71,9 +71,9 @@ def test_signal_engine_future_names_come_from_the_home():
 
 def test_selection_pipeline_names_indices_from_the_home():
     import yaml
-    cfg = yaml.safe_load((MIA / "config" / "selection.yaml").read_text(encoding="utf-8"))
+    cfg = yaml.safe_load((CORE / "config" / "selection.yaml").read_text(encoding="utf-8"))
     assert "symbol_aliases" not in cfg["data"]          # the yaml copy (NIFTY / BANKNIFTY only) is gone
-    src = (MIA / "backtest" / "selection" / "dataset.py").read_text(encoding="utf-8")
+    src = (CORE / "backtest" / "selection" / "dataset.py").read_text(encoding="utf-8")
     assert '["symbol_aliases"]' not in src and "INDEX_SPOT_NAMES" in src
 
 
@@ -91,10 +91,10 @@ _SKIP_DIRS = {"tests", "server", "node_modules", "__pycache__", "deploy", "data_
 
 
 def _sources():
-    for path in MIA.rglob("*.py"):
-        if not _SKIP_DIRS & set(path.relative_to(MIA).parts[:-1]):
+    for path in CORE.rglob("*.py"):
+        if not _SKIP_DIRS & set(path.relative_to(CORE).parts[:-1]):
             yield path
-    yield from (MIA / "web" / "lib" / "desk-logic").glob("*.js")
+    yield from (CORE / "web" / "lib" / "desk-logic").glob("*.js")
 
 
 def _offences(rel: str, text: str) -> list[str]:
@@ -115,7 +115,7 @@ def _offences(rel: str, text: str) -> list[str]:
 def test_no_hard_coded_index_alias_map_outside_the_home():
     offences = []
     for path in _sources():
-        rel = path.relative_to(MIA).as_posix()
+        rel = path.relative_to(CORE).as_posix()
         offences += _offences(rel, path.read_text(encoding="utf-8", errors="replace"))
     assert not offences, ("index alias maps must come from shared/contracts/kite_names.py (T-905):\n"
                           + "\n".join(offences))

@@ -55,9 +55,10 @@ from shared.contracts.option_facts import bs_price   # T-2979 / T-2788: the one 
 from shared.contracts.strikes import atm_strike   # T-967 / T-1250: the one ATM rule (was a mirror copy here)
 
 from .bars import to_ist
-from .config import DEFAULT_CONFIG, MIA_ROOT, load_config
+from .config import DEFAULT_CONFIG, CORE_ROOT, load_config
 from .replay_report import (TARGETS_R, TIME_EXIT, VARIANTS, fingerprint, find_data_dir, run_symbol_variants, wilson)
 from .warmup import load_minute_history
+from shared.contracts.numeric import nice_step
 
 DEFAULT_OUT = "docs/reviews/2026-10/13-engine-validation.md"
 BOOTSTRAP_SAMPLES = 2000
@@ -66,7 +67,7 @@ CI_LEVEL = 0.95
 ALPHA = 0.05
 DEFAULT_FOLDS = 4
 INDEX_NAMES = {"NIFTY 50", "NIFTY BANK", "NIFTY FIN SERVICE", "NIFTY MID SELECT", "NIFTY NEXT 50"}
-CONFIG_DIR = MIA_ROOT / "config"
+CONFIG_DIR = CORE_ROOT / "config"
 
 
 # --- costs: the one futures / cash-equity formula (option_charges.tariff_round_trip, T-3385; the mirror copy is gone) -----
@@ -132,16 +133,6 @@ def modelled_expiries(underlying: str, session: date, model: dict, months: int =
         day += timedelta(days=1)
     # T-377 / T-1652: an expiry on a holiday moves to the previous regular session, never onto a special session
     return sorted(e for e in {shared.session.expiry_day(d, holidays) for d in out} if e >= session)
-
-
-def nice_step(value: float) -> float:
-    if value <= 0:
-        return 1.0
-    exponent = 10 ** math.floor(math.log10(value))
-    for m in (1, 2, 2.5, 5, 10):
-        if value <= m * exponent * 1.25:
-            return m * exponent
-    return 10 * exponent
 
 
 def realised_vol(closes: Sequence[float], model: dict) -> Optional[float]:
@@ -625,7 +616,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         elapsed_s=_time.monotonic() - t0, samples=S, calibration=calib, stocks_only=stocks_only)
     out = Path(args.out)
     if not out.is_absolute():
-        out = MIA_ROOT.parent / out
+        out = CORE_ROOT.parent / out
     out.parent.mkdir(parents=True, exist_ok=True)
     with open(out, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(text)

@@ -1,9 +1,9 @@
-"""AIAD's news store (T-1158/T-1159): one row per story under its dedup key, aliases, run history and a writer lease.
+"""ai's news store (T-1158/T-1159): one row per story under its dedup key, aliases, run history and a writer lease.
 
-File: AIAD_NEWS_DB, else <AIAD data dir>/news.sqlite3 (WAL + busy_timeout through the knowledge store's connect_db).
+File: AIAD_NEWS_DB, else <ai data dir>/news.sqlite3 (WAL + busy_timeout through the knowledge store's connect_db).
 Retention: stories not seen for AIAD_NEWS_RETENTION_DAYS (default 90, T-1067) are pruned after each run, except a
 company's results and corporate actions (aiad.news.retention), and every prune is counted in news_retention_runs.
-MIA's server keeps
+core's server keeps
 its own old store (news.db) untouched as evidence until the owner verifies the move; its copy (T-1257,
 `aiad.news.archive`) lives in news_archive / news_archive_captures, which the prune never touches.
 """
@@ -102,7 +102,7 @@ def _iso(moment: datetime) -> str:
 
 
 def acquire_lease(conn: sqlite3.Connection, holder: str, now: datetime) -> bool:
-    """One writer at a time across AIAD processes (serve's scheduler and a manual `ai-router news ingest`). A lease
+    """One writer at a time across ai processes (serve's scheduler and a manual `ai-router news ingest`). A lease
     left by a crashed run expires after LEASE_SECONDS and is taken over (restart recovery)."""
     with conn:
         conn.execute("INSERT OR IGNORE INTO news_writer_lease VALUES (1, '', ?)", (_iso(now - timedelta(seconds=1)),))
@@ -125,7 +125,7 @@ ORIGINAL_FIELDS = ("source_id", "url", "title", "publisher", "published_at", "su
 def merge_stories(old: dict, new: dict, *, keep_first: bool = True) -> dict:
     """The same story seen again: its first text, publish time and link kept (T-3609), the newest tags, the union of its
     sources, its first ingestion time kept. T-1882: the tags are not unioned run after run (one wrong cluster stuck).
-    keep_first=False: `new` is the representative (the T-1257 copy of MIA's captures orders them itself)."""
+    keep_first=False: `new` is the representative (the T-1257 copy of core's captures orders them itself)."""
     po, pn = old.get("provenance") or {}, new.get("provenance") or {}
     union = {f: list(dict.fromkeys((po.get(f) or []) + (pn.get(f) or []))) for f in ("feed_ids", "sources", "display_sources")}
     kept = {f: old[f] for f in ORIGINAL_FIELDS if old.get(f)} if keep_first else {}
@@ -246,7 +246,7 @@ def mark_indexed(conn: sqlite3.Connection, keys: list[str]) -> None:
         conn.executemany("UPDATE news_items SET rag_indexed = 1 WHERE dedup_key = ?", [(k,) for k in keys])
 
 
-# T-3210 / T-3224 (perf probe 11 Nov: the News page's "about" read, four AIAD pages, took 0.9-1.3 s in session): the tag
+# T-3210 / T-3224 (perf probe 11 Nov: the News page's "about" read, four ai pages, took 0.9-1.3 s in session): the tag
 # check runs every name of the keyword map (hundreds) as its own regex over each report's headline and lede, for every
 # report of every story on the page, on every read. Its answer depends only on that text and the map, so it is kept per
 # (map, google, headline, lede) and a read re-checks only text it has not seen. Bounded: cleared past _TAGS_MAX entries.
@@ -292,7 +292,7 @@ def verified_tags(stories: list[dict]) -> list[dict]:
 
 
 def get(conn: sqlite3.Connection, key: str) -> dict | None:
-    """A story by dedup key: a current one, else one copied from MIA's old store (T-1257)."""
+    """A story by dedup key: a current one, else one copied from core's old store (T-1257)."""
     row = (conn.execute("SELECT payload_json FROM news_items WHERE dedup_key = ?", (key,)).fetchone()
            or conn.execute("SELECT payload_json FROM news_archive WHERE dedup_key = ?", (key,)).fetchone())
     if not row:
@@ -321,7 +321,7 @@ def ingestion(conn: sqlite3.Connection) -> dict:
             "source_total_count": last[2], "total_raw_fetched": last[3], "errors": json.loads(last[4]), "sources": sources}
 
 
-def _ts(value: str | None) -> float | None:
+def epoch_of(value: str | None) -> float | None:
     if not value:
         return None
     try:
@@ -348,7 +348,7 @@ def symbol_counts(conn: sqlite3.Connection, *, window_hours: int = 24, now: date
     for payload, ingested in rows:
         story = _stored(payload)
         when = story.get("published_at") or ingested
-        ts = _ts(when)
+        ts = epoch_of(when)
         if ts is not None and cutoff <= ts <= now.timestamp():
             fresh.append({**story, "_at": when, "_ts": ts})
     out: dict[str, dict] = {}
@@ -359,7 +359,7 @@ def symbol_counts(conn: sqlite3.Connection, *, window_hours: int = 24, now: date
             if story["_ts"] > row["_ts"]:
                 row.update(latest_at=story["_at"], _ts=story["_ts"])
     info = ingestion(conn)
-    last_ok = _ts(info.get("last_ok_at"))
+    last_ok = epoch_of(info.get("last_ok_at"))
     if last_ok is None:
         status, reason = "UNAVAILABLE", "no news has been ingested by the AI service yet"
     elif now.timestamp() - last_ok > STALE_AFTER_SECONDS:
@@ -393,10 +393,10 @@ def _window_groups(conn: sqlite3.Connection, hours: int, now: datetime) -> list[
     stories = []
     for row in rows:
         story = _stored(row[0])
-        ts = _ts(story.get("published_at"))
+        ts = epoch_of(story.get("published_at"))
         if ts is None or ts >= cutoff:   # stories without a date are kept rather than hidden (server rule)
             stories.append(story)
-    stories.sort(key=lambda s: (_ts(s.get("published_at")) is not None, _ts(s.get("published_at")) or 0.0,
+    stories.sort(key=lambda s: (epoch_of(s.get("published_at")) is not None, epoch_of(s.get("published_at")) or 0.0,
                                 float(s.get("rank_score") or 0)), reverse=True)
     groups = [(grouping.merged_story(g), g) for g in grouping.group_stories(stories)]
     _WINDOWS[key] = (state, cutoff, groups)
@@ -426,7 +426,7 @@ def story_group(conn: sqlite3.Connection, key: str, now: datetime | None = None)
         if any(s.get("dedup_key") == key for s in group):
             return group
     story = _stored(row[0])
-    at = _ts(story.get("published_at"))
+    at = epoch_of(story.get("published_at"))
     if at is None:
         return [story]
     lo = datetime.fromtimestamp(at - STORY_SEARCH_HOURS * 3600, UTC).isoformat()
@@ -493,7 +493,7 @@ def page(conn: sqlite3.Connection, *, region: str = "IN", large_only: bool = Fal
     has_more = offset + limit < len(candidates)
     merged = [g[0] for g in candidates]
     info = ingestion(conn)
-    last_ok = _ts(info.get("last_ok_at"))
+    last_ok = epoch_of(info.get("last_ok_at"))
     if last_ok is None and not window:
         status, reason = "UNAVAILABLE", "no news has been ingested by the AI service yet"
     elif last_ok is None or now.timestamp() - last_ok > STALE_AFTER_SECONDS:

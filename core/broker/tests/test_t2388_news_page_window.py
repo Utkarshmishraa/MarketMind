@@ -1,5 +1,5 @@
-"""T-2388 / T-2299: /news (0.8-0.9 s): a page older than 120 s waited for AIAD although AIAD ingests news once per
-15-minute run. SIMULATED AIAD page; fixed SWR clock."""
+"""T-2388 / T-2299: /news (0.8-0.9 s): a page older than 120 s waited for ai although ai ingests news once per
+15-minute run. SIMULATED ai page; fixed SWR clock."""
 from __future__ import annotations
 
 import time
@@ -14,7 +14,7 @@ pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time (as T-1693);
 
 
 def test_a_news_page_one_aiad_run_old_is_served_at_once(monkeypatch, stored):  # noqa: F811
-    """Old code (stale window 120 s): the read 5 minutes after the last one waited for AIAD (SLOW)."""
+    """Old code (stale window 120 s): the read 5 minutes after the last one waited for ai (SLOW)."""
     _page, calls = _aiad_page(monkeypatch)
     clock = Clock()
     monkeypatch.setattr(news_reader, "_PAGES", SWRCache("aiad-news", news_reader._load_page, news_reader.PAGE_FRESH_SECONDS,

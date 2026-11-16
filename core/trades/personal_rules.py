@@ -15,24 +15,15 @@ import shared.session
 from shared.contracts.event_kinds import STOP_HIT_KINDS
 from shared.contracts.session_date import IST   # the one IST (was a second copy here)
 from trades.delivery import SOLD_FROM_HOLDINGS   # T-2389
+from shared.contracts.numeric import parse_number
 
-# T-1115: a stop exit of a leg. TRAILING_STOP_HIT = the stop that was hit had been moved by the MIA trailing rule
+# T-1115: a stop exit of a leg. TRAILING_STOP_HIT = the stop that was hit had been moved by the core trailing rule
 # (TRAIL_MOVED), the same kind the idea engine raises for a trailed idea stop (ideas/lifecycle.py), so the alert is
 # labelled "Trailing stop reached" and carries the trail history; STOP_HIT = the rule stop as first set. The one set of
 # both kinds is shared.contracts.event_kinds.STOP_HIT_KINDS (T-1530).
 
 # T-1338: levels that are an idea's plan (Orchestrator levels.apply_plan), not rule levels computed from the fill
 PLAN_BASES = ("APPROVED_PLAN", "ALERTED_IDEA_PLAN")
-
-
-def _num(value) -> float | None:
-    if value is None or isinstance(value, bool):
-        return None
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return number if number == number and abs(number) != float("inf") else None
 
 
 def event_level(payload: dict) -> float | None:
@@ -42,7 +33,7 @@ def event_level(payload: dict) -> float | None:
     key read it from what they did record (the rule targets at the time, new_stop / current_stop, the trail detail);
     an own-plan event without it, or any other type, -> None (never a guess)."""
     kind = str(payload.get("event_type") or "")
-    level = _num(payload.get("level"))
+    level = parse_number(payload.get("level"))
     if level is not None:
         return level
     mine = payload.get("plan_basis") == "USER_PLAN"
@@ -52,12 +43,12 @@ def event_level(payload: dict) -> float | None:
         except ValueError:
             return None
         targets = (payload.get("levels") or {}).get("targets") or []
-        return _num(targets[n - 1]) if 0 < n <= len(targets) else None
+        return parse_number(targets[n - 1]) if 0 < n <= len(targets) else None
     if kind == "TRAIL_MOVED":
-        return _num(payload.get("new_stop")) if payload.get("new_stop") is not None else _num(payload.get("current_stop"))
+        return parse_number(payload.get("new_stop")) if payload.get("new_stop") is not None else parse_number(payload.get("current_stop"))
     if kind in STOP_HIT_KINDS and not mine and payload.get("stop_source") in (None, "MIA_RULE"):
         trail = (payload.get("detail") or {}).get("trail") or {}
-        return _num(trail.get("stop")) if trail.get("stop") is not None else _num(payload.get("current_stop"))
+        return parse_number(trail.get("stop")) if trail.get("stop") is not None else parse_number(payload.get("current_stop"))
     return None
 
 
@@ -71,7 +62,7 @@ def opened_text(pos: dict, exits_today: int | None) -> str:
     day it blends the closed lot in ((448.45 + 519.60) / 2 = 484.025): it is then said as a blend, never as the entry."""
     qty = abs(pos.get("quantity") or 0)
     head = f"{pos['tradingsymbol']} {pos.get('side')} {qty}"
-    avg = _num(pos.get("avg_price"))
+    avg = parse_number(pos.get("avg_price"))
     if pos.get("avg_basis") != "KITE_NET_AVERAGE":
         return f"{head} at an average {avg} (your fills) is now tracked."
     if exits_today:
@@ -87,8 +78,8 @@ def opened_event_view(payload: dict, view: dict) -> dict:
     position (never a fill); an average first recorded that differs from today's is named for what it was (Kite's day
     average at that read). The stored payload is never rewritten (evidence)."""
     at = datetime.fromisoformat(str(payload.get("event_timestamp")).replace("Z", "+00:00")).astimezone(IST)
-    entry, first = _num(view.get("avg_price")), _num(payload.get("avg_price"))
-    seen = _num(payload.get("price"))
+    entry, first = parse_number(view.get("avg_price")), parse_number(payload.get("avg_price"))
+    seen = parse_number(payload.get("price"))
     qty = abs(payload.get("quantity") or view.get("quantity") or 0)
     parts = [f"Opened {at.day} {at:%b %H:%M}", f"{payload.get('side') or view.get('side')} {qty}"]
     said = [f"traded ₹{seen:,.2f} when first seen"] if seen is not None else []
@@ -130,7 +121,7 @@ def lots_of(quantity, lot_size, fallback=None):
     """Lots = |quantity| / lot_size of THIS record (a closed leg's quantity is the leg's opened quantity). The server's
     `lots` is the live net quantity of the row last read, so a leg scaled out to 1 lot before its last exit kept
     `lots: 1` with quantity 260 / lot 65 (live 8 Oct 2026). Not a whole number of lots, or unknown -> `fallback`."""
-    qty, lot = _num(quantity), _num(lot_size)
+    qty, lot = parse_number(quantity), parse_number(lot_size)
     if not qty or not lot or lot <= 0:
         return fallback
     n = abs(qty) / lot
@@ -203,8 +194,8 @@ def _verdict(p: dict) -> dict | None:
 
     T-2225 (live 29 Oct, NIFTY NOV 22500 CE: stop in force 529.80 on Trades and the Desk, the verdict "keep the rest
     with stop 548.90"): the verdict measures and names THE stop in force (``level_sources.in_force``, T-2003: your plan
-    > your GTT > MIA's rule stop with its trail); without that block, MIA's rule stop with its trail. A level the rules
-    would move the stop to (after T1 the lifecycle rule moves it to cost, the first entry; or a tighter MIA trail) is
+    > your GTT > core's rule stop with its trail); without that block, core's rule stop with its trail. A level the rules
+    would move the stop to (after T1 the lifecycle rule moves it to cost, the first entry; or a tighter core trail) is
     ``advised_stop``, said as advice in the headline, never as the stop.
 
     Adding size changes the average and the quantity but never moves the stop or the targets. The levels follow the
@@ -215,19 +206,19 @@ def _verdict(p: dict) -> dict | None:
     "T1 reached"; BOOK is offered only with two or more lots. None without LTP, entry or stop: never invented. Sizing
     is separate (sizing_for)."""
     lv = p.get("levels") or {}
-    ltp, entry, stop, trail = _num(p.get("ltp")), _num(p.get("anchor_entry")), _num(lv.get("stop")), _num(lv.get("trailing_stop"))
+    ltp, entry, stop, trail = parse_number(p.get("ltp")), parse_number(p.get("anchor_entry")), parse_number(lv.get("stop")), parse_number(lv.get("trailing_stop"))
     if entry is None:
-        entry = _num(p.get("avg_price"))
+        entry = parse_number(p.get("avg_price"))
     if ltp is None or stop is None or entry is None:
         return None
-    qty = _num(p.get("quantity"))
+    qty = parse_number(p.get("quantity"))
     short = (qty is not None and qty < 0) or stop > entry
     s = -1 if short else 1
-    targets = [t for t in (_num(v) for v in (lv.get("targets") if isinstance(lv.get("targets"), list) else [])) if t is not None]
-    lots = _num(p.get("lots"))
+    targets = [t for t in (parse_number(v) for v in (lv.get("targets") if isinstance(lv.get("targets"), list) else [])) if t is not None]
+    lots = parse_number(p.get("lots"))
     rule_active = trail if trail is not None and s * (trail - stop) > 0 else stop
     force = (p.get("level_sources") or {}).get("in_force") or {}
-    force_stop = _num(force.get("stop"))
+    force_stop = parse_number(force.get("stop"))
     active = force_stop if force_stop is not None else rule_active
     source = force.get("source") if force_stop is not None else "MIA_RULE"
     kind = (("the trailing stop" if trail is not None and active == trail else "the stop") if source == "MIA_RULE"
@@ -242,11 +233,11 @@ def _verdict(p: dict) -> dict | None:
                 "headline": f"Exit — LTP {_fmt_price(ltp)} is {where} {kind} {_fmt_price(active)}"}
     hits = recorded_hits(p.get("events"))
     hit = hits["stop"]
-    if hit and _num(hit.get("level")) is not None and abs(_num(hit["level"]) - active) < 1e-6:
+    if hit and parse_number(hit.get("level")) is not None and abs(parse_number(hit["level"]) - active) < 1e-6:
         # owner 5 Nov 2026 (chip "Trailing stop hit · Wed 10:17" beside "T1 reached · next T2" for a leg whose T2 and
         # trailing stop were both recorded): the stop in force WAS hit; the price coming back does not undo that
         when = _hit_time(hit.get("at"))
-        traded = f" (traded {_fmt_price(_num(hit.get('traded')))})" if _num(hit.get("traded")) is not None else ""
+        traded = f" (traded {_fmt_price(parse_number(hit.get('traded')))})" if parse_number(hit.get("traded")) is not None else ""
         return {"action": "EXIT", "tone": "bad", "stop": active, "advised_stop": None, "reason": "STOP_HIT_RECORDED",
                 "hit_at": hit.get("at"),
                 "headline": f"Exit — {kind} {_fmt_price(active)} was hit {when}{traded}; LTP now {_fmt_price(ltp)}"}
@@ -281,9 +272,9 @@ def sizing_for(p: dict) -> dict:
     personal rules): no 1R, lot count or OVER_BUDGET / SKIP_SIZE flag exists; any `risk.one_r` a caller passes is ignored.
     Unknown stop, average, quantity or lot size -> None (never a guess)."""
     lv = p.get("levels") or {}
-    stop, avg = _num(lv.get("stop")), _num(p.get("avg_price"))
-    qty = abs(_num(p.get("quantity")) or 0) or None
-    lot = _num(p.get("lot_size")) or (1.0 if p.get("kind") == "EQUITY" else None)
+    stop, avg = parse_number(lv.get("stop")), parse_number(p.get("avg_price"))
+    qty = abs(parse_number(p.get("quantity")) or 0) or None
+    lot = parse_number(p.get("lot_size")) or (1.0 if p.get("kind") == "EQUITY" else None)
     if None in (stop, avg, qty, lot):
         return {"risk_at_stop": None, "one_lot_risk": None}
     per_unit = abs(avg - stop)
@@ -390,7 +381,7 @@ REVIEW_BASIS = ("your fills, the stop recorded at entry and the risk / exit-time
                 "advisory, never a gate (D-006)")
 
 
-# ── T-2031: THE anchor entry of a leg (the price its MIA rule levels are computed from), set in this one place ──
+# ── T-2031: THE anchor entry of a leg (the price its core rule levels are computed from), set in this one place ──
 ANCHOR_FILLS = "LEG_FIRST_FILL"                  # the first fill of THIS leg (fills_basis first_entry_price)
 ANCHOR_KITE = "KITE_AVERAGE_NO_EXIT_TODAY"       # Kite's net average, only while the contract had no exit today
 ANCHOR_WAIT_REASON = ("waiting for this leg's own fills: Kite's average price of this contract includes legs already "
@@ -410,9 +401,9 @@ def set_leg_anchor(pos: dict, leg: dict | None, *, exits_today: int | None = Non
     * no fills leg: Kite's net average only when the contract had no exit today (``exits_today`` = Kite's sold
       quantity for a long, bought for a short); otherwise no anchor (fail closed: no levels) until the fills arrive.
     Returns True when an anchor was corrected."""
-    old = _num(pos.get("anchor_entry"))
+    old = parse_number(pos.get("anchor_entry"))
     if leg is not None:
-        first = _num(leg.get("first_entry_price"))
+        first = parse_number(leg.get("first_entry_price"))
         if first is None:
             return False
         if old is None or old == first:
@@ -435,7 +426,7 @@ def set_leg_anchor(pos: dict, leg: dict | None, *, exits_today: int | None = Non
     if exits_today:
         pos.update(anchor_entry=None, anchor_basis=None, anchor_reason=ANCHOR_WAIT_REASON)
         return False
-    avg = _num(pos.get("avg_price"))
+    avg = parse_number(pos.get("avg_price"))
     pos.update(anchor_entry=avg, anchor_basis=ANCHOR_KITE if avg is not None else None,
                anchor_reason=None if avg is not None else "no entry price for this leg yet")
     return False
@@ -452,7 +443,7 @@ def exits_today_of(row: dict | None, side: str | None) -> int | None:
 def stop_side_problem(side: str | None, entry, stop) -> str | None:
     """A stop must sit on the loss side of the entry (below it for a long, above it for a short). The plain reason when
     it does not, so no wrong stop is ever shown or alerted (T-2031, fail closed); None when it is fine or unknown."""
-    entry, stop = _num(entry), _num(stop)
+    entry, stop = parse_number(entry), parse_number(stop)
     if entry is None or stop is None:
         return None
     long = side != "SELL"
@@ -463,32 +454,32 @@ def stop_side_problem(side: str | None, entry, stop) -> str | None:
 
 
 def entry_stop_problem(pos: dict) -> str | None:
-    """Why the MIA rule stop recorded at entry is not this leg's own stop (anchor corrected from another leg's price,
+    """Why the core rule stop recorded at entry is not this leg's own stop (anchor corrected from another leg's price,
     or a stop on the wrong side of the leg's own entry); None when it is valid or there is none."""
     at_entry = pos.get("levels_at_entry") or {}
-    if _num(at_entry.get("stop")) is None:
+    if parse_number(at_entry.get("stop")) is None:
         return ANCHOR_FIX_REASON if pos.get("anchor_corrected") and pos.get("levels_wrong_anchor") else None
     entry = pos.get("entry_price") if pos.get("entry_price") is not None else pos.get("avg_price")
     return stop_side_problem(pos.get("side"), entry, at_entry.get("stop"))
 
 
 def entry_stop_of(pos: dict) -> tuple[float | None, str | None, str | None]:
-    """The stop trade R is measured from: the MIA rule stop recorded at entry, else the user's own stop as FIRST
-    recorded (trader review, T-400). Returns (stop, source MIA_RULE | USER_AT_ENTRY, recorded at). T-2031: a MIA rule
+    """The stop trade R is measured from: the core rule stop recorded at entry, else the user's own stop as FIRST
+    recorded (trader review, T-400). Returns (stop, source MIA_RULE | USER_AT_ENTRY, recorded at). T-2031: a core rule
     stop that is not this leg's own (``entry_stop_problem``) is never used."""
     at_entry = pos.get("levels_at_entry") or {}
-    if _num(at_entry.get("stop")) is not None and entry_stop_problem(pos) is None:
-        return _num(at_entry.get("stop")), "MIA_RULE", pos.get("opened_at")
+    if parse_number(at_entry.get("stop")) is not None and entry_stop_problem(pos) is None:
+        return parse_number(at_entry.get("stop")), "MIA_RULE", pos.get("opened_at")
     plan = pos.get("user_plan") or {}
-    first = _num(plan.get("initial_stop"))
+    first = parse_number(plan.get("initial_stop"))
     if first is None:
-        first = _num(plan.get("stop"))
+        first = parse_number(plan.get("stop"))
     return (first, "USER_AT_ENTRY", plan.get("initial_set_at") or plan.get("set_at")) if first is not None \
         else (None, None, None)
 
 
 def no_stop_reason_of(pos: dict) -> str:
-    """Why a leg has no stop (6 Oct: the old NO_LEVELS hid WHY): it opened and closed between two reads, or its MIA rule
+    """Why a leg has no stop (6 Oct: the old NO_LEVELS hid WHY): it opened and closed between two reads, or its core rule
     levels request failed. Nothing is invented after the fact. T-2031: a stop that was not this leg's own says why."""
     problem = entry_stop_problem(pos)
     if problem:
@@ -502,8 +493,8 @@ def closed_trade_risk(pos: dict) -> tuple[float | None, float | None]:
     """(entry anchor, trade risk in rupees) of a closed leg. T-512 (re-review D-01): the leg's own average entry (FIFO
     entry average), never the first lot's price, so the sign of R always matches the rupee result; risk =
     |anchor - stop recorded at entry| x closed quantity."""
-    entry = _num(pos.get("entry_price")) if pos.get("entry_price") is not None else _num(pos.get("avg_price"))
-    anchor = entry if entry is not None else _num(pos.get("anchor_entry"))
+    entry = parse_number(pos.get("entry_price")) if pos.get("entry_price") is not None else parse_number(pos.get("avg_price"))
+    anchor = entry if entry is not None else parse_number(pos.get("anchor_entry"))
     stop = entry_stop_of(pos)[0]
     quantity = abs(pos.get("closed_quantity") or pos.get("quantity") or 0) or None
     risk = abs(anchor - stop) * quantity if None not in (anchor, stop, quantity) and anchor != stop else None
@@ -533,12 +524,12 @@ def exit_slip(pos: dict, event_types, quantity, trade_risk) -> dict | None:
     """How far a closed leg's exit went past the stop in force (only after a stop event): points, rupees and the share
     of the trade's OWN risk (T-887: no R against a personal 1R). None when the exit was not past the stop."""
     sign = 1 if pos.get("side") == "BUY" else -1
-    exit_ = _num(pos.get("exit_price"))
+    exit_ = parse_number(pos.get("exit_price"))
     plan = pos.get("user_plan") or {}
-    # T-2031: the MIA stop in force derives from the stop recorded at entry; when that was not this leg's own, only the
+    # T-2031: the core stop in force derives from the stop recorded at entry; when that was not this leg's own, only the
     # user's own stop can be judged
     mia_stop = None if entry_stop_problem(pos) else pos.get("current_stop")
-    last_stop = _num(mia_stop) if mia_stop is not None else _num(plan.get("stop"))
+    last_stop = parse_number(mia_stop) if mia_stop is not None else parse_number(plan.get("stop"))
     if None in (last_stop, exit_, quantity) or sign * (exit_ - last_stop) >= 0 or not STOP_HIT_KINDS & set(event_types):
         return None
     slip_rs = round(abs(last_stop - exit_) * quantity, 2)
@@ -564,7 +555,7 @@ def chase_check(pos: dict, label: str, chase: float | None, idea_linked: bool, i
     receiving less, a sale) is BROKEN. No linked idea: N/A; a linked idea without a recorded entry or fill: UNAVAILABLE."""
     if not idea_linked:
         return {"id": "chase", "label": label, "status": "N/A", "detail": "personal trade, no alert linked"}
-    fill = _num(pos.get("entry_price") if pos.get("entry_price") is not None else pos.get("avg_price"))
+    fill = parse_number(pos.get("entry_price") if pos.get("entry_price") is not None else pos.get("avg_price"))
     if idea_entry is None or fill is None or idea_entry <= 0:
         return {"id": "chase", "label": label, "status": "UNAVAILABLE",
                 "detail": "the linked idea's entry price is not recorded with the leg" if idea_entry is None
@@ -642,7 +633,7 @@ def closed_rule_review(pos: dict, *, event_types, idea_linked: bool, limits: dic
     elif slip:
         tr = f" = {slip['of_trade_risk']:.2f} trade R" if slip.get("of_trade_risk") is not None else ""
         checks.append({"id": "exitStop", "label": "Exit at or before the stop", "status": "BROKEN", "slip": slip,
-                       "detail": f"exit {_fmt_price(_num(pos.get('exit_price')))} was {slip['points']:.2f} pts past the stop "
+                       "detail": f"exit {_fmt_price(parse_number(pos.get('exit_price')))} was {slip['points']:.2f} pts past the stop "
                                  f"{_fmt_price(slip['stop'])}: {_fmt_rupees(slip['rupees'], signed=False)}{tr}"})
     else:
         checks.append({"id": "exitStop", "label": "Exit at or before the stop", "status": "KEPT",
@@ -713,7 +704,7 @@ def entries_history(records_by_day: dict[str, list[dict]], limit: int) -> dict |
         ordered = sorted(recs, key=lambda r: (_parse(r.get("opened_at")) or _parse(r.get("first_seen"))
                                               or datetime.max.replace(tzinfo=timezone.utc)))
         late = [r for r in ordered[limit:] if r.get("status") == "CLOSED"]
-        known = [r for r in late if _num(r.get("realised")) is not None and _num(r.get("costs")) is not None]
+        known = [r for r in late if parse_number(r.get("realised")) is not None and parse_number(r.get("costs")) is not None]
         unknown += len(late) - len(known)
         if known:
             days.append(day)
@@ -758,7 +749,7 @@ def _gtt_level(pos: dict, label: str) -> float | None:
     give no single level (code review 23 Oct #8: two equal ones, a duplicate left by a modify, are one level)."""
     broker = pos.get("broker_gtt") or {}
     triggers = (broker.get("triggers") or []) if broker.get("status") == "AVAILABLE" else []
-    values = {_num(t.get("trigger")) for t in triggers if t.get("label") == label and t.get("covers_position")}
+    values = {parse_number(t.get("trigger")) for t in triggers if t.get("label") == label and t.get("covers_position")}
     values.discard(None)
     return values.pop() if len(values) == 1 else None
 
@@ -767,10 +758,10 @@ def stop_in_force(pos: dict) -> dict:
     """T-2003 (26 Oct: the open NIFTY 22700PE showed 133.4 on the Tracker, 89.6 as the GTT risk stop and "no plan" on
     the monitor): THE stop of an open leg, read by the Tracker (risk, day facts), the monitor and the Desk through
     ``level_sources.in_force`` / ``risk_now``. Precedence (owner): the owner's own plan stop > the broker GTT stop
-    (covering the whole quantity) > MIA's rule stop with its trail. {stop, source, label}; all None when none exists."""
+    (covering the whole quantity) > core's rule stop with its trail. {stop, source, label}; all None when none exists."""
     levels = pos.get("levels") or {}
-    rule = _num(pos.get("current_stop")) if levels.get("status") == "AVAILABLE" or levels.get("status") is None else None
-    found = {"USER_PLAN": _num((pos.get("user_plan") or {}).get("stop")), "BROKER_GTT": _gtt_level(pos, "STOP_TRIGGER"),
+    rule = parse_number(pos.get("current_stop")) if levels.get("status") == "AVAILABLE" or levels.get("status") is None else None
+    found = {"USER_PLAN": parse_number((pos.get("user_plan") or {}).get("stop")), "BROKER_GTT": _gtt_level(pos, "STOP_TRIGGER"),
              "MIA_RULE": rule}
     source = next((s for s in STOP_PRECEDENCE if found[s] is not None), None)
     return {"stop": found[source] if source else None, "source": source,
@@ -781,13 +772,13 @@ def level_sources(pos: dict) -> dict:
     """T-1311 (owner 22 Oct: "system should keep its own sl and mine for reference"; "sl should stay unified across"):
     the ONE level block of an open leg, read by every view (Desk row, Trades, /charts, alerts). ``mia`` is the SL and
     targets (MIA_RULE: the rule or adopted-plan levels, the trailed stop as current_stop); ``yours`` is the owner's own
-    broker GTT triggers and own stop with their source and time. Before, the Desk row mixed them (SL = MIA 4.05, T1 =
-    GTT 11.00) and the Orchestrator monitor's current_stop was the risk stop (the farther of MIA / own / GTT stop).
-    T-1529: every leg carries it, a closed one too (its MIA rule stop at entry and targets for the chart lines, which
+    broker GTT triggers and own stop with their source and time. Before, the Desk row mixed them (SL = core 4.05, T1 =
+    GTT 11.00) and the Orchestrator monitor's current_stop was the risk stop (the farther of core / own / GTT stop).
+    T-1529: every leg carries it, a closed one too (its core rule stop at entry and targets for the chart lines, which
     had no other source but a fallback to the raw ``levels``); a closed leg has no stop IN FORCE, so ``in_force`` is None."""
     levels = pos.get("levels") or {}
     available = levels.get("status") == "AVAILABLE"
-    initial, current = (_num(levels.get("stop")), _num(pos.get("current_stop"))) if available else (None, None)
+    initial, current = (parse_number(levels.get("stop")), parse_number(pos.get("current_stop"))) if available else (None, None)
     broker = pos.get("broker_gtt") or {}
     user = pos.get("user_plan") or {}
     return {"rule": LEVEL_RULE, "in_force": None if pos.get("status") == "CLOSED" else stop_in_force(pos),
@@ -797,7 +788,7 @@ def level_sources(pos: dict) -> dict:
                     "targets": list(levels.get("targets") or []) if available else []},
             "yours": {"source": "BROKER_GTT", "gtt_status": broker.get("status"), "gtt_as_of": broker.get("as_of"),
                       "gtt_stop": _gtt_level(pos, "STOP_TRIGGER"), "gtt_target": _gtt_level(pos, "TARGET_TRIGGER"),
-                      "own_stop": _num(user.get("stop")), "own_stop_source": "USER_PLAN" if _num(user.get("stop")) is not None else None}}
+                      "own_stop": parse_number(user.get("stop")), "own_stop_source": "USER_PLAN" if parse_number(user.get("stop")) is not None else None}}
 
 
 OWN_PLAN_SOURCE_MAX = 40   # characters of the owner's "where the idea came from" label (display only)
@@ -836,7 +827,7 @@ def own_plan(pos: dict) -> dict | None:
     """T-1906: the owner's own plan when it drives this position's alerts: a recorded stop on a leg that has no
     MarketMind idea plan behind it (levels basis not APPROVED_PLAN / ALERTED_IDEA_PLAN). A linked idea keeps its plan."""
     plan = pos.get("user_plan") or {}
-    if _num(plan.get("stop")) is None or (pos.get("levels") or {}).get("basis") in PLAN_BASES:
+    if parse_number(plan.get("stop")) is None or (pos.get("levels") or {}).get("basis") in PLAN_BASES:
         return None
     return plan
 

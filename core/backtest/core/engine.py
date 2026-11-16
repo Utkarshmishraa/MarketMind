@@ -59,6 +59,7 @@ from backtest.outcomes import (MANAGED_EXIT, MARKET, label_managed_exit, label_w
                                label_option_trade)
 from option_charges import backtest_costs, load_costs, tariff_round_trip
 from backtest.splits import load_validation
+from shared.contracts.numeric import nice_step
 
 EQUITY_FAMILIES = ("BREAKOUT", "PULLBACK")
 EQUITY = "EQUITY"
@@ -146,16 +147,6 @@ def modelled_expiries(underlying: str, session: date, model: dict, months: int =
         day += timedelta(days=1)
     shifted = {previous_trading_day(d, holidays) for d in out}           # T-377: holiday -> previous trading day
     return sorted(e for e in shifted if e >= session)
-
-
-def nice_step(value: float) -> float:
-    if value <= 0:
-        return 1.0
-    exponent = 10 ** math.floor(math.log10(value))
-    for m in (1, 2, 2.5, 5, 10):
-        if value <= m * exponent * 1.25:
-            return m * exponent
-    return 10 * exponent
 
 
 FALLBACK_STRIKE = "CONFIGURED_FALLBACK_PERCENT_OF_SPOT"
@@ -1254,7 +1245,6 @@ def _has_file(cache: Cache, tradingsymbol: str) -> bool:
 
 
 # ── EQUITY layer (T-225) ──────────────────────────────────────────────────────────────────────────────────────
-
 
 
 def mirror_bars(bars: list[Bar], pivot: float) -> list[Bar]:

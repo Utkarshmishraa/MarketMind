@@ -168,7 +168,7 @@ def test_the_full_gate_has_no_area_from_the_environment():
 
 
 # ---- every test file is run by a gate suite -----------------------------------------------------------------------
-# Not tests, despite the name: modules of the product (the TEST/REPLAY mode switch and AIAD's test-mode gate) and the
+# Not tests, despite the name: modules of the product (the TEST/REPLAY mode switch and ai's test-mode gate) and the
 # runner `mm test-js` uses for core/tests/*.js (the gate's nodetest job runs those files itself).
 NOT_TESTS = {"core/ideas/test_mode.py", "scripts/test-js.sh"}
 # docs/ holds audit and review records (one-off scripts kept as evidence; their checks are suite tests now:

@@ -13,15 +13,8 @@ from shared.contracts.event_kinds import STOP_HIT_KINDS
 from shared.contracts.session_date import IST
 from trades import expiry_settlement, fills_basis, gtt_plan, trade_advice
 from trades.personal_config import close_kind_of, contract_expired, position_key, retired_event_types, SOURCE
-from trades.personal_rules import (
-    _num,
-    _parse,
-    _superseded_carry_close,
-    closed_r,
-    entry_stop_of,
-    exit_slip,
-    no_stop_reason_of,
-)
+from trades.personal_rules import (_parse, _superseded_carry_close, closed_r, entry_stop_of, exit_slip, no_stop_reason_of)
+from shared.contracts.numeric import parse_number
 from trades.wire import leg_rev, wire_of
 from typing import Any
 
@@ -183,10 +176,10 @@ class ClosedMixin:
         slip = exit_slip(pos, types, quantity, trade_risk)
         opened, closed = _parse(pos.get("opened_at")), _parse(pos.get("closed_at"))
         first = next((t for t in types if t in {"TARGET_1_HIT", *STOP_HIT_KINDS}), None)
-        # 6 Oct ("outcome is coming as no levels"): the old NO_LEVELS hid WHY. A leg has a stop only when the MIA rule
+        # 6 Oct ("outcome is coming as no levels"): the old NO_LEVELS hid WHY. A leg has a stop only when the core rule
         # levels were AVAILABLE while it was open; a leg that opened and closed between two reads (backfilled from
         # fills) or whose levels request failed has none. Nothing is invented after the fact.
-        has_stop = _num(stop) is not None
+        has_stop = parse_number(stop) is not None
         outcome = ("T1_BEFORE_STOP" if first == "TARGET_1_HIT" else "STOP_FIRST" if first in STOP_HIT_KINDS
                    else "NEITHER" if has_stop else "NO_STOP_RECORDED")
         no_stop_reason = None if has_stop else no_stop_reason_of(pos)

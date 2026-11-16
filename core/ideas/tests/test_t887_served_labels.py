@@ -132,7 +132,7 @@ def test_unavailable_paths_and_premarket_block_have_no_removed_vocabulary():
 
 
 # T-950: the sizing block kept dead 1R fields after T-882 ("unit_r": "1R (budget unit)", one_r, one_r_available, ...).
-# No reader needs them (Desk desk-model.js / ideas-view.js, the Next.js client and AIAD read the cash / margin facts only).
+# No reader needs them (Desk desk-model.js / ideas-view.js, the Next.js client and ai read the cash / margin facts only).
 DEAD_SIZING_KEYS = {"unit_r", "one_r", "one_r_available", "budget", "loss_per_lot_all_in_r", "worst_case_r",
                     "lots_that_fit_by_risk", "lots_that_fit_by_capital", "capital_cap_rupees"}
 

@@ -1,9 +1,9 @@
 """T-166 manual trade journal: what the user traded by hand, recorded as evidence only.
 
-The user trades 1 lot manually while MIA stays in SHADOW. These records say what the *user* did; they never
-place, size, approve or reject anything, never feed MIA's risk engine and never reach Telegram. Every record
-carries ``source: "MANUAL"`` and ``evidence_only: true`` so it cannot be confused with an MIA idea or a
-paper trade. The post-market review joins them to MIA's decisions by session date, contract/idea and time.
+The user trades 1 lot manually while core stays in SHADOW. These records say what the *user* did; they never
+place, size, approve or reject anything, never feed core's risk engine and never reach Telegram. Every record
+carries ``source: "MANUAL"`` and ``evidence_only: true`` so it cannot be confused with a core idea or a
+paper trade. The post-market review joins them to core's decisions by session date, contract/idea and time.
 
 Rupee P&L is gross (exit - entry) x lots x lot_size for a long position, before brokerage, taxes and slippage.
 """
@@ -70,7 +70,7 @@ class ManualTradeIn(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     session: date | None = None
     contract: str = Field(min_length=1, max_length=80)
-    idea_id: str | None = Field(default=None, max_length=120)  # optional link to the MIA idea it followed
+    idea_id: str | None = Field(default=None, max_length=120)  # optional link to the core idea it followed
     side: Literal["BUY"] = "BUY"  # long options / long positions only
     lots: int = Field(ge=1, le=50)
     lot_size: int = Field(ge=1, le=100_000)  # no silent default (T-146): rupee P&L needs the real lot

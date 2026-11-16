@@ -28,6 +28,7 @@ from datetime import datetime, timezone
 
 import option_charges
 from shared.contracts.kite_session import PRIMARY_ACCOUNT
+from shared.contracts.numeric import parse_number
 
 BASIS = "FILLS_FIFO_V1"
 CARRY_FROM_KITE_PNL = "DERIVED_FROM_KITE_PNL"
@@ -55,16 +56,6 @@ def split_key(key: str) -> tuple[str, str, str]:
 def tag_account(fill: dict | None, account: str | None) -> dict | None:
     """A parsed stored fill of ``account``'s store (None: unusable, kept None) with its ``account_id``."""
     return fill if fill is None or not account else {**fill, "account_id": account}
-
-
-def _num(value) -> float | None:
-    if value is None or isinstance(value, bool):
-        return None
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return number if number == number and abs(number) != float("inf") else None
 
 
 def carry_price(overnight_qty: int | None, net_average: float | None, day_fills: list[dict],
@@ -161,9 +152,9 @@ def build_legs(fills: list[dict], carries: dict[str, dict] | None = None) -> dic
                     leg["_orders"][okey] = (leg["_orders"].get(okey) or 0.0) + lot_qty * lot_price
                     leg["_orders_open"][okey] = leg["_orders"][okey]
                     leg["_fill_list"].append(dict(lot["row"]))
-                leg["first_entry_price"] = _num(carry.get("first_entry_price")) or float(lots[0]["price"])
+                leg["first_entry_price"] = parse_number(carry.get("first_entry_price")) or float(lots[0]["price"])
             else:
-                price = _num(carry.get("price"))
+                price = parse_number(carry.get("price"))
                 if price is None:
                     leg["_unknown"] = True
                 else:
@@ -302,15 +293,15 @@ def today_figures(side: str | None, status: str | None, realised: float | None, 
     if not carried:
         return out(realised, unreal, PNL_TODAY_OPENED_BASIS, "since-entry figure unknown")
     cd = carry_day or {}
-    price, close = _num(cd.get("carry_price")), _num(cd.get("prev_close"))
-    qty = abs(int(_num(cd.get("quantity")) or 0))
+    price, close = parse_number(cd.get("carry_price")), parse_number(cd.get("prev_close"))
+    qty = abs(int(parse_number(cd.get("quantity")) or 0))
     reason = ("carried leg recorded before the day basis was kept (T-539)" if not carry_day
               else cd.get("reason") or "previous session close unknown (Kite close_price missing)" if close is None
               else "carry price unknown" if price is None or not qty
               else "since-entry figure unknown" if realised is None or unreal is None else None)
     if reason:
         return out(None, None, PNL_TODAY_CARRY_BASIS, reason)
-    closed = qty if status == "CLOSED" else min(qty, abs(int(_num(cd.get("closed_quantity")) or 0)))
+    closed = qty if status == "CLOSED" else min(qty, abs(int(parse_number(cd.get("closed_quantity")) or 0)))
     sign = 1 if side == "BUY" else -1
     closed_cost, open_cost = carry_costs(cd, closed)
     return out(round(realised + sign * (closed_cost - close * closed), 2),
@@ -340,10 +331,10 @@ def carry_costs(carry_day: dict, closed: int) -> tuple[float, float]:
     carried lot first, so with the carried quantity's own entry lots (``carry_day['lots']``, T-2809) the closed units
     are priced lot by lot; a partly closed carried leg no longer prices both parts at the lots' single average. Without
     lots (or lots that do not add up to the carried quantity) both parts use ``carry_price`` as before."""
-    qty = abs(int(_num(carry_day.get("quantity")) or 0))
+    qty = abs(int(parse_number(carry_day.get("quantity")) or 0))
     price = float(carry_day["carry_price"])
     lots = [(int(l["qty"]), float(l["price"])) for l in carry_day.get("lots") or []
-            if _num(l.get("qty")) and _num(l.get("price")) is not None]
+            if parse_number(l.get("qty")) and parse_number(l.get("price")) is not None]
     if not lots or sum(q for q, _ in lots) != qty:
         return price * closed, price * (qty - closed)
     closed_cost, left = 0.0, closed
@@ -395,10 +386,10 @@ def leg_charges(pos: dict, cfg: dict | None) -> dict:
     if pos.get("realised") is None:
         return {"total": None, "reason": "entry, exit or quantity unknown (no fills for this leg)"}
     values, basis = pos.get("order_values"), "FILLS_ORDER_IDS"
-    buy, sell = _num(pos.get("buy_value")), _num(pos.get("sell_value"))
+    buy, sell = parse_number(pos.get("buy_value")), parse_number(pos.get("sell_value"))
     if not values or buy is None or sell is None:
-        entry, exit_ = _num(pos.get("entry_price")), _num(pos.get("exit_price"))
-        qty = abs(_num(pos.get("closed_quantity")) or _num(pos.get("quantity")) or 0)
+        entry, exit_ = parse_number(pos.get("entry_price")), parse_number(pos.get("exit_price"))
+        qty = abs(parse_number(pos.get("closed_quantity")) or parse_number(pos.get("quantity")) or 0)
         if entry is None or exit_ is None or not qty:
             return {"total": None, "reason": "entry, exit or quantity unknown"}
         open_v, close_v = entry * qty, exit_ * qty
@@ -684,10 +675,10 @@ def leg_from_stored(pos: dict, held: int | None, day: str) -> dict | None:
     carries = None
     if pos.get("carried") or pos.get("carried_into") == day:
         cd = pos.get("carry_day") or {}
-        qty = abs(int(_num(cd.get("quantity")) or 0))
+        qty = abs(int(parse_number(cd.get("quantity")) or 0))
         if cd.get("day") != day or not qty:
             return None
-        carries = {key: {"quantity": sign * qty, "price": _num(cd.get("carry_price")), "basis": pos.get("carry_basis")}}
+        carries = {key: {"quantity": sign * qty, "price": parse_number(cd.get("carry_price")), "basis": pos.get("carry_basis")}}
     elif not rows:
         return None
     try:
@@ -711,8 +702,8 @@ def leg_from_stored(pos: dict, held: int | None, day: str) -> dict | None:
     leg.update(leg_no=pos.get("leg_no") or 1, session=day, fills_source=STORED_FILLS_SOURCE)
     if carries:
         cd = pos["carry_day"]
-        leg.update(carry_quantity=abs(int(_num(cd.get("quantity")) or 0)), carry_price=_num(cd.get("carry_price")),
-                   carry_prev_close=_num(cd.get("prev_close")))
+        leg.update(carry_quantity=abs(int(parse_number(cd.get("quantity")) or 0)), carry_price=parse_number(cd.get("carry_price")),
+                   carry_prev_close=parse_number(cd.get("prev_close")))
     return leg
 
 
@@ -805,7 +796,7 @@ def square_off_charge(source: dict, charge_cfg: dict | None) -> dict | None:
     orders = source.get("broker_orders")
     if source.get("source") not in (EXIT_BROKER_MIS_SQUARE_OFF, EXIT_BROKER_PLACED) or not orders:
         return None
-    per, gst = _num((charge_cfg or {}).get("rupees_per_order")), _num((charge_cfg or {}).get("gst_pct"))
+    per, gst = parse_number((charge_cfg or {}).get("rupees_per_order")), parse_number((charge_cfg or {}).get("gst_pct"))
     if per is None or gst is None:
         return {"total": None, "orders": len(orders),
                 "reason": "broker_rules.yaml zerodha.auto_square_off_charge not readable"}
@@ -853,7 +844,7 @@ def open_estimate(pos: dict, cfg: dict | None) -> dict | None:
     price is unknown (then the contract keeps its own reason)."""
     if pos.get("status") != "OPEN" or pos.get("pnl_basis") != NO_FILLS_BASIS:
         return None
-    avg, ltp, qty = _num(pos.get("avg_price")), _num(pos.get("ltp")), abs(_num(pos.get("quantity")) or 0)
+    avg, ltp, qty = parse_number(pos.get("avg_price")), parse_number(pos.get("ltp")), abs(parse_number(pos.get("quantity")) or 0)
     side = pos.get("side")
     if avg is None or avg <= 0 or ltp is None or not qty or side not in ("BUY", "SELL"):
         return None
@@ -904,8 +895,8 @@ def pnl_contract(pos: dict, cfg: dict | None, carried: bool, square_off_cfg: dic
     OPEN_CHARGES_REASON (exit charges are not paid yet)."""
     status = pos.get("status")
     closed = status == "CLOSED"
-    realised = _num(pos.get("realised"))
-    unreal = 0.0 if closed else _num(pos.get("unrealised"))
+    realised = parse_number(pos.get("realised"))
+    unreal = 0.0 if closed else parse_number(pos.get("unrealised"))
     carry_in = pos.get("carry_in") or None
     before = carry_in.get("realised_before", 0.0) if carry_in else 0.0
     gross_reason = ("no fills-based P&L for this leg (entry, exit or quantity unknown)" if realised is None

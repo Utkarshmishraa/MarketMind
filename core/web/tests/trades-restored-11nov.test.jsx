@@ -50,7 +50,7 @@ describe('Trades: the old page\'s information is back (owner 11 Nov 2026)', () =
     // owner 12 Nov 2026: the targets, steps and stop moves are the Targets & stop ladder; plan and GTT are chips
     for (const id of ['file-targets', 'price-ladder', 'file-risk', 'file-plan', 'file-events', 'file-basis']) expect(html).toContain(`data-testid="${id}"`);
     const t = text(html);
-    for (const part of ['Target 1 ✓ 10:05 105.00', 'Target 2 120.00', 'Stop 90.00 → 92.00 · 10:10 · you',
+    for (const part of ['Target 1 reached 10:05 105.00', 'Target 2 120.00', 'Stop 90.00 → 92.00 · 10:10 · you',
       '+0.80 R now', '+₹310', 'MIS 15:20', 'Kite GTT set', 'Holding above the stop; T1 reached',
       'P&L: your own Kite fills']) expect(t).toContain(part);
     expect(html).toContain('title="GTT exit set on Kite · triggers 92.00, 135.00"');

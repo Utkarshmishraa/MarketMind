@@ -22,7 +22,7 @@ import pytest
 import shared.session as ms
 
 IST = ZoneInfo("Asia/Kolkata")
-MIA = Path(__file__).resolve().parents[2]
+CORE = Path(__file__).resolve().parents[2]
 OPEN_DAY, SATURDAY, HOLIDAY = date(2026, 10, 6), date(2026, 10, 10), date(2026, 10, 20)
 PENDING, UNKNOWN_DAY = date(2026, 10, 7), date(2027, 1, 4)    # a pending special session on a weekday / 2027 Monday
 CASES = [(OPEN_DAY, ms.OPEN, True), (SATURDAY, ms.WEEKEND, False), (HOLIDAY, ms.HOLIDAY, False),
@@ -32,12 +32,12 @@ COUNTS = {OPEN_DAY: True, SATURDAY: False, HOLIDAY: False, PENDING: False, UNKNO
 
 @pytest.fixture()
 def cal(tmp_path):
-    real = json.loads((MIA / "config" / "market_calendar.json").read_text(encoding="utf-8"))
+    real = json.loads((CORE / "config" / "market_calendar.json").read_text(encoding="utf-8"))
     real["special_sessions_pending_times"] = [PENDING.isoformat()]
     path = tmp_path / "config" / "market_calendar.json"
     path.parent.mkdir()
     path.write_text(json.dumps(real), encoding="utf-8")
-    shutil.copy(MIA / "config" / "session_schedule.yaml", tmp_path / "config" / "session_schedule.yaml")
+    shutil.copy(CORE / "config" / "session_schedule.yaml", tmp_path / "config" / "session_schedule.yaml")
     return path
 
 
@@ -85,7 +85,7 @@ def test_every_session_count_agrees(cal, day, state, answer):
     assert option_facts.is_trading_day(day, sched.closed_days()) is want
     assert desk_day.is_trading_day(day, sched.closed_days()) is want
     assert live_verdict.trading_day(day, MarketSessionEngine(cal)) is want
-    files = settings_overview.Files(MIA.parent, config_dir=cal.parent)
+    files = settings_overview.Files(CORE.parent, config_dir=cal.parent)
     assert settings_overview.is_trading_day(datetime(day.year, day.month, day.day, 10, tzinfo=IST), files) is want
 
 
@@ -114,7 +114,7 @@ def test_session_engine_pending_special_session_is_closed_not_unknown(cal):
 
 def _server(monkeypatch, cal):
     monkeypatch.setenv("MARKET_CALENDAR_FILE", str(cal))
-    path = MIA / "broker" / "src" / "services" / "market_state_service.py"
+    path = CORE / "broker" / "src" / "services" / "market_state_service.py"
     spec = importlib.util.spec_from_file_location("t956_market_state_service", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -134,8 +134,8 @@ WEEKDAY_RULE = re.compile(r"weekday\(\)\s*(<|>|<=|>=|==|in)\s|isoweekday\(")
 
 def test_guard_one_trading_day_implementation():
     found = set()
-    for path in MIA.rglob("*.py"):
-        rel = path.relative_to(MIA).as_posix()
+    for path in CORE.rglob("*.py"):
+        rel = path.relative_to(CORE).as_posix()
         if "/tests/" in f"/{rel}" or ".venv" in rel or "node_modules" in rel or rel == "shared/session.py":
             continue
         if WEEKDAY_RULE.search(path.read_text(encoding="utf-8", errors="ignore")):

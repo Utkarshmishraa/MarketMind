@@ -38,7 +38,11 @@ TIMEOUT_S = 60.0
 UNAVAILABLE = "explanation unavailable"
 OUTCOME_KEYS = frozenset({"outcome", "outcomes", "first_outcome", "realised_r", "exit_type", "exit_at", "exit_price", "closed_at",
                           "held_day"})
-_SIDE = {"CE": "call (gains when the underlying rises)", "PE": "put (gains when the underlying falls)"}
+# Contract terms, not observations: an option chain's expiry is a later DATE that is known in advance (the exchange lists
+# it), so it is never read as a value dated after the alert. Without this every alert with a recorded chain was refused
+# (workstream C, 17 Nov 2026: 1,159 of 1,592 logged facts bodies; core shared.contracts.known_before skips it the same way).
+CONTRACT_TERMS = frozenset({"expiry"})
+_SIDE = {"CE":"call (gains when the underlying rises)", "PE": "put (gains when the underlying falls)"}
 _SKIP = {"status", "reason", "symbol"}
 
 
@@ -65,6 +69,8 @@ def check_known_before(node: Any, at: datetime, path: str = "") -> None:
         for k, v in node.items():
             if str(k) in OUTCOME_KEYS:
                 raise FutureData(f"an outcome field is not known at the alert's time: {path}{k}")
+            if str(k) in CONTRACT_TERMS:
+                continue
             check_known_before(v, at, f"{path}{k}.")
     elif isinstance(node, list):
         for v in node:

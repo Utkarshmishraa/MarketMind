@@ -28,7 +28,7 @@ retention:
   # T-567: decision evidence (orchestrator-evidence.sqlite3) older than this is archived (verified daily
   # decision-evidence-<day>.jsonl.gz under archive.root, kept indefinitely) and only then removed from the hot file.
   # 30 days (to calibrate): covers one monthly expiry cycle, so the evidence behind any alert whose contract can still
-  # be live is served from the hot file (alert chart, AIAD validation, go/no-go read the latest); at the measured
+  # be live is served from the hot file (alert chart, ai validation, go/no-go read the latest); at the measured
   # ~80 MB/day (112 KB x ~700 decisions) the hot file stays near 2.4 GB.
   decision_evidence_days: 30
   prune_interval_seconds: 3600

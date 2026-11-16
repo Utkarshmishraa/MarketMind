@@ -9,7 +9,9 @@ import BOARD_LIVE from './fixtures/t1623-board-live-24-oct.json';
 import STORAGE from './fixtures/t1516-storage-view.json';
 import {servedReadiness} from './support/served-readiness.js';
 import {codesOnScreen, viewOf} from './support/system-view';
-import {optionalRows, overallWords, stageRows, stagesUrgency, warmReads} from '../components/system/readiness-stages.js';
+import {optionalRows, sessionVerdict, stageRows, stagesUrgency, warmReads} from '../components/system/readiness-stages.js';
+import {healthKpis} from '../components/system/health-summary.js';
+import {stagesCard} from '../components/system/ReadinessCards.jsx';
 import {safeVerdict} from '../components/system/safe-verdict.js';
 
 const F = vi.hoisted(() => ({view: null}));
@@ -59,8 +61,26 @@ describe('T-3509 readiness stages model', () => {
     expect(stagesUrgency(body())).toBe('info');
     expect(stagesUrgency(body({warmFail: true}))).toBe('act');
     expect(stageRows(body({auth: false})).find(r => r.key === 'AUTH_READY')).toMatchObject({level: 'act', value: 'Not verified'});
-    expect(overallWords(body({auth: false}))).toBe('Not yet: Kite login verified');
-    expect(overallWords(null)).toBe('Not known');
+    expect(sessionVerdict(body({auth: false}))).toMatchObject({value: 'Not ready', change: 'Kite login verified', tone: 'crit'});
+    expect(sessionVerdict(null)).toMatchObject({value: 'Not checked', tone: 'act'});
+  });
+
+  it('spec row S5: the Ready to trade tile and the Session stages card can never disagree', () => {
+    const watch = body();
+    Object.assign(watch.stages[0], {ok: false, level: 'watch', glance: '6 of 7 up'});
+    watch.overall = {ready: false, blocked_by: 'PROCESS_STARTED', level: 'watch'};
+    const ready = body();
+    const ok1 = body(); Object.assign(ok1.stages[5], {ok: false, level: 'watch'});   // ready overall, one stage to watch
+    for (const b of [body(), body({auth: false}), body({warmFail: true}), watch, ready, ok1]) {
+      const tile = healthKpis({items: [], board: {header: {readiness: servedReadiness()}}}, true, {body: b}).find(k => k.id === 'ready');
+      const card = stagesCard({body: b});
+      expect(tile).toMatchObject({value: card.verdict.value, change: card.verdict.change, state: card.verdict.tone});
+      expect(card.help).toBe(`Ready to trade: ${[tile.value, tile.change].filter(Boolean).join(', ')}.`);
+    }
+    // the tile never reads the header verdict: a header saying FIX with ready stages still says Ready, as the card does
+    const fix = {items: [], board: {header: {readiness: servedReadiness({kite: {level: 'act', words: 'Kite login needed'}})}}};
+    expect(healthKpis(fix, true, {body: body()}).find(k => k.id === 'ready').value).toBe('Ready');
+    expect(healthKpis(fix, true, null).find(k => k.id === 'ready').value).toBe('Not checked');
   });
 
   it('T-3519: a start-up read that gave up is act now with its attempts and last error', () => {

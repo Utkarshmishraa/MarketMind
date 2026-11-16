@@ -21,7 +21,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from shared.contracts.session_date import IST
-from trades.personal_rules import _hit_time, _iso, _num, _parse
+from trades.personal_rules import _hit_time, _iso, _parse
+from shared.contracts.numeric import parse_number
 
 PLAN_RESTARTED = "PLAN_RESTARTED"
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "ideas.yaml"
@@ -37,7 +38,7 @@ def load_config(path: Path | str | None = None) -> dict | None:
     except (OSError, ValueError) as exc:
         log.warning("restart_after_stop config unreadable (no plan restart): %s", exc)
         return None
-    minutes = _num(raw.get("after_minutes"))
+    minutes = parse_number(raw.get("after_minutes"))
     if minutes is None or minutes < 0:
         log.warning("restart_after_stop config invalid (no plan restart): after_minutes=%r", raw.get("after_minutes"))
         return None
@@ -52,7 +53,7 @@ def due(pos: dict, hit: dict | None, now: datetime, cfg: dict | None) -> bool:
     if (pos.get("levels") or {}).get("status") != "AVAILABLE":
         return False
     at = _parse(hit.get("at")) if hit.get("at") else None
-    ltp, stop = _num(pos.get("ltp")), _num(pos.get("current_stop"))
+    ltp, stop = parse_number(pos.get("ltp")), parse_number(pos.get("current_stop"))
     if at is None or ltp is None or stop is None:
         return False
     if any(r.get("after_hit_at") == hit.get("at") for r in pos.get("plan_restarts") or []):
@@ -67,17 +68,17 @@ def due(pos: dict, hit: dict | None, now: datetime, cfg: dict | None) -> bool:
 def record(pos: dict, hit: dict, now: datetime) -> dict:
     """The restart record kept on the leg (plan_restarts)."""
     return {"at": _iso(now), "after_hit_at": hit.get("at"), "after_hit_type": hit.get("type"),
-            "after_hit_level": _num(hit.get("level")), "stop_before": _num(pos.get("current_stop")),
+            "after_hit_level": parse_number(hit.get("level")), "stop_before": parse_number(pos.get("current_stop")),
             "hit_words": _hit_time(hit.get("at"))}
 
 
 def event(pos: dict, restart: dict, now: datetime) -> tuple[str, str, dict]:
     """(text, summary, extra) of the PLAN_RESTARTED event, with the stop and next target the restarted plan has."""
     levels = pos.get("levels") or {}
-    targets = [t for t in (_num(v) for v in levels.get("targets") or []) if t is not None]
+    targets = [t for t in (parse_number(v) for v in levels.get("targets") or []) if t is not None]
     hit_n = int(pos.get("targets_hit") or 0)
     nxt = (hit_n + 1, targets[hit_n]) if hit_n < len(targets) else None
-    stop = _num(pos.get("current_stop"))
+    stop = parse_number(pos.get("current_stop"))
     hm = now.astimezone(IST).strftime("%H:%M")
     parts = [f"Plan restarted {hm}", f"held past the rule stop hit {restart['hit_words']}".rstrip(),
              f"new stop {stop:,.2f}" if stop is not None else "no stop",

@@ -9,6 +9,7 @@ import { fixed, signedNumber } from '@/lib/ui-core/money.js';
 import { chipTone, MODEL_IV_LABEL, modelIvNote, OI_ANALYTICS_PCR5_WINDOW, OI_ANALYTICS_PCR_WINDOW } from './lib/labels';
 import { ContractLink } from '@/components/chart/quick-view-context';
 import { COLUMN_GROUPS, DEFAULT_STRIKE_WINDOW, STRIKE_WINDOWS, columnGroup, expiryDay } from './model';
+import Icon from '@/components/ui/Icon';
 
 /** T-1475: one chain leg as the Contract quick view's contract (the chain's own snapshot facts: price, OI, IV, bid / ask).
  *  The price's time is the leg's own quote time (options.py: timestamp, else lastTradeTime), never the chain's snapshot
@@ -53,7 +54,7 @@ export function atmSignalIndex(atmData, symbol) {
 }
 
 function Ltp({ leg, deep }) {
-  return <>{deep ? <span title="Deep in-the-money: lower liquidity, wide spread, exercise risk">⚠️ </span> : null}
+  return <>{deep ? <span title="Deep in-the-money: lower liquidity, wide spread, exercise risk"><Icon name="warn" size={12} /> </span> : null}
     <span>{fixed(leg?.lastPrice, 2)}</span> <span className={isNum(leg?.pChange) && leg.pChange < 0 ? s.bear : s.bull}>{isNum(leg?.pChange) ? `${leg.pChange >= 0 ? '+' : ''}${leg.pChange.toFixed(0)}%` : DASH}</span></>;
 }
 
@@ -83,7 +84,7 @@ function metricCell(metric, leg, sig, inCorridor, deep, side) {
 /** T-3681: one leg's cell of a column group (numbers right-aligned and tabular; build-up a short chip). */
 function groupCell(key, leg, ctx) {
   const { c, k, side, deep } = ctx;
-  if (key === 'ltp') return <LegLink c={c} k={k} leg={leg} side={side}>{deep ? <span title="Deep in-the-money: lower liquidity, wide spread, exercise risk">⚠️ </span> : null}{fixed(leg.lastPrice, 2)}</LegLink>;
+  if (key === 'ltp') return <LegLink c={c} k={k} leg={leg} side={side}>{deep ? <span title="Deep in-the-money: lower liquidity, wide spread, exercise risk"><Icon name="warn" size={12} /> </span> : null}{fixed(leg.lastPrice, 2)}</LegLink>;
   if (key === 'chg') return <span className={isNum(leg.pChange) && leg.pChange < 0 ? s.bear : s.bull}>{signedNumber(leg.pChange, 1, '%')}</span>;
   if (key === 'iv') return fixed(leg.impliedVolatility, 1);
   if (key === 'oi') return lakhs(leg.openInterest);

@@ -165,13 +165,13 @@ describe('T-1399 the one Alert box (T-1360): on every page; CRITICAL pinned; See
 
   // 29 Oct: "About this page" moved from the rail foot (the rail is closed on every load, T-2116) to the header ? menu
   // (tests/e2e/t1576-page-help-rail.spec.ts opens it on every page); the rail foot is the Checked line alone
-  // T-2507 (8.4.7): the foot also links the one alert history (Desk › Review › Alert history)
-  it('T-1576: the rail foot holds Checked and the alert history link; the page explanation is not in the rail; nothing floats over the page', () => {
+  // owner 16 Nov 2026: the alert history link is the bell's (its panel's foot); the rail is the live list only
+  it('T-1576: the rail foot holds Checked alone; the page explanation is not in the rail; nothing floats over the page', () => {
     currentPath = '/trades?tab=holdings';
     const html = renderShell();
     const box = html.slice(html.indexOf('data-testid="alert-box"'));
     const foot = box.slice(box.indexOf('data-testid="alert-checked"'));
-    expect(foot).toMatch(/^[^<]*<\/p><a [^>]*href="\/ideas\?review=alerts"[^>]*data-testid="alert-see-all">All alerts today ›<\/a><\/div><\/aside>/);
+    expect(foot).toMatch(/^[^<]*<\/p><\/div><\/aside>/);
     expect(box).not.toContain('About this page');
     expect(html).not.toContain('page-learning-help');
     expect(html).not.toContain('Explain this information');

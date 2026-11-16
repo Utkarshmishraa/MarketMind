@@ -15,11 +15,11 @@ describe('Dashboard control names', () => {
       const html = renderToStaticMarkup(<IndexToday row={{symbol, provider: symbol}} phase={{id: 'LIVE'}} spark={[]} can selected={false} onSelect={noop} />);
       names(html);
       // the spoken name holds the visible words (WCAG 2.5.3 label in name) and the index, so the buttons differ
-      expect(html).toContain(`aria-label="${symbol}: show its companies"`);
+      expect(html).toContain(`aria-label="${symbol}: choose it for this page"`);
     }
   });
   it('names heatmap and mover controls on empty fixtures', () => {
-    names(renderToStaticMarkup(<HeatControls mode="sector" onMode={noop} choices={[]} more={[]} selected="NIFTY 50" onSelect={noop} />));
+    names(renderToStaticMarkup(<HeatControls mode="sector" onMode={noop} />));
     names(renderToStaticMarkup(<MoversBody lists={{rising: [], falling: []}} basis="prev" onBasis={noop} onOpen={noop} />));
   });
 });

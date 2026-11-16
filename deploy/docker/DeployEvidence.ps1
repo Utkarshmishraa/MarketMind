@@ -364,7 +364,7 @@ function Get-MmDeployEvidence {
 }
 
 function Get-MmAiadLockDigest {
-    # T-1791 (T-1772 follow-up): 'sha256:<hex>' of the AIAD dependency lock (ai/requirements/runtime.lock.txt) as
+    # T-1791 (T-1772 follow-up): 'sha256:<hex>' of the ai dependency lock (ai/requirements/runtime.lock.txt) as
     # committed at $Ref - the exact bytes the ai image installs from - or 'none' when the commit has no lock / no repo.
     param([string]$Repo = '', [string]$Ref = '')
     if (-not $Repo -or -not $Ref) { return 'none' }
@@ -404,7 +404,7 @@ function Get-MmPreviousRelease {
 }
 
 function Add-MmDeployRecord {
-    # T-1459 / T-1488: one append-only row per deploy attempt, from every deploy path; T-1791: with the AIAD lock digest
+    # T-1459 / T-1488: one append-only row per deploy attempt, from every deploy path; T-1791: with the ai lock digest
     # of the deployed commit (8th column), so the ai image's dependency set is on record; T-2589: the commits since the
     # previous passed release (9th column, 'commits ...'), read by the Development page's Releases section
     param([Parameter(Mandatory)] [string]$LocalData, [string]$Sha = '', [string]$Services = '', [string]$Outcome = '',

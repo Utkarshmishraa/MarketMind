@@ -1,11 +1,11 @@
-"""T-2139: the Tracker's critical stop alert fires on the stop IN FORCE (level_sources.in_force, T-2050), not on MIA's
+"""T-2139: the Tracker's critical stop alert fires on the stop IN FORCE (level_sources.in_force, T-2050), not on core's
 trailed stop.
 
-Before: T-2050 made every reader and the Desk use the stop in force (your plan > your broker GTT > MIA's rule stop with
-its trail), but the Tracker's price check still compared the price with MIA's current_stop, so a tighter MIA trail
+Before: T-2050 made every reader and the Desk use the stop in force (your plan > your broker GTT > core's rule stop with
+its trail), but the Tracker's price check still compared the price with core's current_stop, so a tighter core trail
 raised a critical STOP_HIT / TRAILING_STOP_HIT (siren, banner) while the GTT stop the owner runs still held.
 Lead decision 29 Oct (industry practice: the alarm is on the stop the trader runs): STOP_HIT on the stop in force; a
-tighter MIA level crossed while yours holds is one informational MIA_STOP_REACHED notice (no tier: INFO, no sound).
+tighter core level crossed while yours holds is one informational MIA_STOP_REACHED notice (no tier: INFO, no sound).
 Directional for long and short, options, futures and equity. Fixed clock, mocked server."""
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ STOP_KINDS = ("STOP_HIT", "TRAILING_STOP_HIT")
 
 
 class GttUpstream(Upstream):
-    """test_personal_trades' server (MIA trail apply: 42 -> 54.25 at peak 61) plus the broker GTT read."""
+    """test_personal_trades' server (core trail apply: 42 -> 54.25 at peak 61) plus the broker GTT read."""
 
     def __init__(self, gtts):
         super().__init__()
@@ -55,7 +55,7 @@ def trailed_with_gtt(tmp_path, gtt_trigger):
     cfg.inbox_path, cfg.sync_min_seconds = "/api/ideas/inbox/personal-events", 0
     tracker = PersonalTracker(repo, cfg, transport=httpx.MockTransport(upstream.handler))
     run(sync(upstream, tracker, NOW))
-    upstream.ltp = 61.0                                       # T1 60 reached; MIA trails its stop 42 -> 54.25
+    upstream.ltp = 61.0                                       # T1 60 reached; core trails its stop 42 -> 54.25
     run(sync(upstream, tracker, NOW + timedelta(minutes=5)))
     run(sync(upstream, tracker, NOW + timedelta(minutes=6)))
     assert types(tracker)[-1] == "TRAIL_MOVED"
@@ -67,13 +67,13 @@ def trailed_with_gtt(tmp_path, gtt_trigger):
 
 def test_a_tighter_mia_trail_crossed_while_your_gtt_stop_holds_is_a_notice_not_a_critical_stop(tmp_path):
     tracker, upstream = trailed_with_gtt(tmp_path, 45.0)
-    upstream.ltp = 54.0                                       # through MIA's trail 54.25, above the GTT stop 45
+    upstream.ltp = 54.0                                       # through core's trail 54.25, above the GTT stop 45
     run(sync(upstream, tracker, NOW + timedelta(minutes=7)))
     run(sync(upstream, tracker, NOW + timedelta(minutes=8)))
     sent = [e["event_type"] for e in upstream.inbox]
-    assert not set(STOP_KINDS) & set(sent)                    # old: TRAILING_STOP_HIT (critical) on MIA's trail
+    assert not set(STOP_KINDS) & set(sent)                    # old: TRAILING_STOP_HIT (critical) on core's trail
     notices = [e for e in upstream.inbox if e["event_type"] == MIA_STOP_REACHED]
-    assert len(notices) == 1                                  # once per MIA level, never on every poll
+    assert len(notices) == 1                                  # once per core level, never on every poll
     note = notices[0]
     assert "rule trail 54.25 crossed; your broker GTT stop 45.0 is the stop in force and still holds" in note["message"]
     assert (note["stop_source"], note["stop_in_force"], note["mia_stop"]) == ("BROKER_GTT", 45.0, 54.25)
@@ -92,8 +92,8 @@ def test_a_tighter_mia_trail_crossed_while_your_gtt_stop_holds_is_a_notice_not_a
 
 
 def test_a_gtt_stop_tighter_than_mias_fires_the_stop_hit_on_the_gtt_first(env):
-    """The T-400 long option: the GTT stop 100 in force, MIA's rule stop 96 farther. The stop in force is hit first and
-    the critical alert names it (old: nothing until MIA's 96)."""
+    """The T-400 long option: the GTT stop 100 in force, core's rule stop 96 farther. The stop in force is hit first and
+    the critical alert names it (old: nothing until core's 96)."""
     tracker, up = env
     up.gtts = [gtt_stop(100.0, 100.0)]
     open_b(up)
@@ -109,14 +109,14 @@ def test_a_gtt_stop_tighter_than_mias_fires_the_stop_hit_on_the_gtt_first(env):
 
 
 def test_mias_rule_stop_crossed_under_a_farther_gtt_stop_is_not_a_stop_hit(env):
-    """The T-400 long option: MIA rule stop 96 (untrailed), the GTT stop 80 in force."""
+    """The T-400 long option: core rule stop 96 (untrailed), the GTT stop 80 in force."""
     tracker, up = env
     up.gtts = [gtt_stop(80.0, 80.0)]
     open_b(up)
     poll(tracker, up, T400_NOW)
     up.rows[0]["last_price"] = 95.0
     poll(tracker, up, T400_NOW + timedelta(minutes=1))
-    assert "STOP_HIT" not in up.types()                       # old: STOP_HIT 'the MIA rule stop 96.0'
+    assert "STOP_HIT" not in up.types()                       # old: STOP_HIT 'the core rule stop 96.0'
     note = [e for e in up.inbox if e["event_type"] == MIA_STOP_REACHED][0]
     assert "rule stop 96.0 crossed; your broker GTT stop 80.0 is the stop in force" in note["message"]
     up.rows[0]["last_price"] = 79.0
@@ -138,7 +138,7 @@ def test_without_your_stop_mias_stop_is_the_stop_in_force_and_alerts_as_before(e
 # ── short positions, futures and equity: the comparison is directional (a short's stop sits above the price) ──
 
 class ShortUp(Up):
-    """A SELL position: MIA's rule stop 130 above the 120 entry, targets below; no trailing."""
+    """A SELL position: core's rule stop 130 above the 120 entry, targets below; no trailing."""
 
     def __init__(self, kind, symbol, exchange):
         super().__init__()
@@ -180,9 +180,9 @@ def test_a_short_positions_stop_alert_is_on_its_gtt_stop_in_force_above_the_pric
     item = tracker.positions(T400_NOW)["items"][0]
     assert item["side"] == "SELL" and item["level_sources"]["in_force"]["source"] == "BROKER_GTT"
     assert item["level_sources"]["in_force"]["stop"] == 140.0
-    up.rows = [up.short_row(131.0)]                           # above MIA's 130, below the GTT stop 140
+    up.rows = [up.short_row(131.0)]                           # above core's 130, below the GTT stop 140
     poll(tracker, up, T400_NOW + timedelta(minutes=1))
-    assert "STOP_HIT" not in up.types()                       # old: STOP_HIT on MIA's 130
+    assert "STOP_HIT" not in up.types()                       # old: STOP_HIT on core's 130
     assert up.types().count(MIA_STOP_REACHED) == 1
     up.rows = [up.short_row(119.0)]                           # back below: nothing more
     poll(tracker, up, T400_NOW + timedelta(minutes=2))

@@ -1,4 +1,4 @@
-# Deterministic runtime set for all MIA Python services (server, Orchestrator, Tracker, market data, signal engine, jobs).
+# Deterministic runtime set for all core Python services (server, Orchestrator, Tracker, market data, signal engine, jobs).
 # Frozen from the working production venv (Python 3.10, Ubuntu 22.04 WSL) on 2026-10-03.
 # T-1423 (23 Oct 2026): Python 3.11 (python:3.11-slim); pillow 12.3.0 -> 13.0.0 (needs Python >= 3.11; Scout 4 critical / 24 high).
 # Every other pin unchanged: all install as cp311 / py3 wheels (pip --only-binary=:all:, pip check clean).

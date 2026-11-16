@@ -119,8 +119,8 @@ describe('T-2124 Data collection card', () => {
   it('comes after every service card, so a healthy Data collection never pushes a service card under More', () => {
     for (const phase of ['preopen', 'session', 'closed']) {
       const order = ORDER.system[phase];
-      const services = order.filter(id => id.startsWith('svc-'));
-      expect(services).toHaveLength(7);
+      const services = order.filter(id => id === 'services' || id.startsWith('svc-'));
+      expect(services).toEqual(['services']);   // spec row S4: one Services table card
       for (const id of services) expect(order.indexOf('data'), `${phase}: data after ${id}`).toBeGreaterThan(order.indexOf(id));
     }
   });

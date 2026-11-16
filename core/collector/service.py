@@ -29,7 +29,7 @@ from shared.contracts.kite_history import HISTORY_COMPLETE_GRACE_SECONDS
 from shared.contracts.kite_names import BSE_INDEX_ROOTS
 import shared.data_dirs   # T-2519: the one list of the data folders
 
-from .config import MIA_ROOT, Config, ConfigError, load_config
+from .config import CORE_ROOT, Config, ConfigError, load_config
 from .guard import apply_cpu_guard, gpu_evidence
 from .loop_lag import LoopLag
 from .health import (build_health, capture_state, clock_skew_alarm, count_signals, disabled_config_health, disk_free_mb,
@@ -38,7 +38,7 @@ from .types import Bar, MarketContext, Signal, SymbolState
 from .telemetry import emitter
 
 IST = timezone(timedelta(hours=5, minutes=30))
-CALENDAR_PATH = MIA_ROOT / "config" / "market_calendar.json"
+CALENDAR_PATH = CORE_ROOT / "config" / "market_calendar.json"
 INSIGHT_DATA_BASE_ENV = "INSIGHT_DATA_BASE_URL"
 INSIGHT_DATA_BASE_DEFAULT = "http://127.0.0.1:8004"
 INSIGHT_CACHE_ENV = "INSIGHT_DATA_CACHE"
@@ -175,7 +175,7 @@ class Engine:
                  calendar: dict | None = None, insight_cache: Path | None = None, auto_backfill: bool = True,
                  collector_kwargs: dict | None = None):
         self.cfg = cfg
-        self.mia_root = Path(mia_root or MIA_ROOT)
+        self.mia_root = Path(mia_root or CORE_ROOT)
         self.port, self.credentials = port, credentials
         self.stream_keys = None              # T-3408: collector.StreamKeys, which key each WebSocket connection runs on
         self.now = now or (lambda: datetime.now(timezone.utc))

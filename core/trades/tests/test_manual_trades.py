@@ -118,4 +118,4 @@ def test_manual_trades_stay_out_of_paper_trades_and_risk_day(tmp_path):
     client.post("/api/trades/manual-trades", json=_entry(exit_at=f"{DAY}T11:00:00+05:30", exit_price=100.0))
     assert client.get("/api/trades/paper-log", params={"date": DAY}).json()["items"] == []
     risk = client.get("/api/trades/risk-day", params={"date": DAY}).json()
-    assert risk["trades_taken"] == 0 and risk["daily_loss_rupees"] == 0  # the user's trades never drive MIA's risk
+    assert risk["trades_taken"] == 0 and risk["daily_loss_rupees"] == 0  # the user's trades never drive core's risk

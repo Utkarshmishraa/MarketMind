@@ -13,7 +13,7 @@ const { alertsHref, focusFromSearch, deskFocusOf, alertsClick, tradeLinkOf, NO_A
 const { AlertRow } = await import('../components/alerts-global/AlertBox.jsx');
 const { alertBox } = await import('../components/alerts-global/alert-box');
 const { alertButtonView } = await import('../lib/ui-core/rail.js');
-const { AlertsButton } = await import('../components/shell/Strip');
+const { LiveButton } = await import('../components/shell/Strip');
 const require = createRequire(import.meta.url);
 
 const NOW = Date.parse('2026-10-30T05:00:00Z');   // 10:30 IST
@@ -52,8 +52,9 @@ describe('T-1261 owner decision 30 Oct: an action-tier alert drives the header i
   });
 
   it('the icon carries the link to that card; nothing waiting carries none', () => {
-    expect(renderToStaticMarkup(<AlertsButton alerts={summary} open={false} onClick={() => {}} />)).toContain('data-focus="/ideas?focus=E-1"');
-    expect(renderToStaticMarkup(<AlertsButton alerts={{ open: 0, critical: 0, state: 'ok', focus: null }} open={false} onClick={() => {}} />)).not.toContain('data-focus');
+    // owner 16 Nov 2026: the live list's button opens the rail and the card; the bell is today's history
+    expect(renderToStaticMarkup(<LiveButton alerts={summary} open={false} onClick={() => {}} />)).toContain('data-focus="/ideas?focus=E-1"');
+    expect(renderToStaticMarkup(<LiveButton alerts={{ open: 0, critical: 0, state: 'ok', focus: null }} open={false} onClick={() => {}} />)).not.toContain('data-focus');
   });
 
   it('opening the rail elsewhere goes to the Desk card; in Ideas it focuses in place; closing or nothing waiting never moves the page', () => {

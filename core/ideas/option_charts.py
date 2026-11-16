@@ -46,31 +46,3 @@ def chart_projection(candles, contract, timeframe):
                     "Underlying breakdown levels belong on the NIFTY chart, not the premium price axis."],
         "as_of":datetime.now(timezone.utc).astimezone().isoformat()}   # same instant + local offset as before
 
-
-def sample_option_chart(option_type, timeframe):
-    """Synthetic UI fixture, never a provider observation or trading decision."""
-    from datetime import timedelta, timezone
-    from ideas.candles import Candle
-    if option_type not in {"CE","PE"} or timeframe not in TIMEFRAMES:
-        raise ValueError("Unsupported sample contract or timeframe")
-    end=datetime.now(timezone.utc).replace(second=0,microsecond=0)
-    interval={"1m":1,"3m":3,"5m":5,"15m":15,"60m":60,"day":1440}[timeframe]
-    count=120 if timeframe=='day' else 240
-    candles=[]
-    for i in range(count):
-        close_time=end-timedelta(minutes=interval*(count-1-i))
-        open_time=close_time-timedelta(minutes=interval)
-        base=100+i*0.08+8*math.sin(i/15)+(3 if option_type=='PE' else 0)
-        close=base+math.sin(i)*0.8
-        candles.append(Candle(open_time,close_time,base,max(base,close)+1.2,
-            min(base,close)-1.2,close,1000+i*7,True,timeframe))
-    contract={"underlying":"NIFTY","option_type":option_type,"strike":23000 if option_type=='PE' else 23100,
-        "provider_symbol":f"DEMO NIFTY {option_type} — NOT A LIVE CONTRACT",
-        "instrument_token":"SIMULATED", "expiry":"DEMO EXPIRY",
-        "entry":115,"option_stop":100,"target_1":130,"target_2":145,
-        "entry_trigger_level":23000 if option_type=='PE' else 23100,
-        "underlying_invalidation":23100 if option_type=='PE' else 23000}
-    result=chart_projection(candles,contract,timeframe)
-    result["mode"]="SIMULATED"
-    result["warnings"].insert(0,"SYNTHETIC UI DATA — no real market results, trade or notification.")
-    return result

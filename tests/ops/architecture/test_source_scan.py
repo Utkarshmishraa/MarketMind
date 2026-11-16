@@ -85,8 +85,8 @@ def test_wall_clock_upper_bounds_are_found_and_lower_bounds_are_not():
 
 
 def test_repo_walks_and_code_index_users():
-    walk = ("from pathlib import Path\nimport os\nROOT = Path(__file__).resolve().parents[2]\nMIA = ROOT / 'core'\n"
-            "def test_a():\n    list(MIA.rglob('*.py'))\n"
+    walk = ("from pathlib import Path\nimport os\nROOT = Path(__file__).resolve().parents[2]\nCORE = ROOT / 'core'\n"
+            "def test_a():\n    list(CORE.rglob('*.py'))\n"
             "def test_b(tmp_path):\n    list(tmp_path.rglob('*.py'))\n"
             "def test_c():\n    for d, _, f in os.walk(ROOT):\n        pass\n"
             "def test_d():\n    list(ROOT.glob('scripts/one.sh'))\n"

@@ -114,7 +114,7 @@ describe('the selected idea as cards in the main column', () => {
         {name: 'Hedge', value: 'The bought calls and puts cap the loss of the sold calls and puts.'}],
       legs: ['Sell 1 lot 23,500 PE at ₹60.50 (lot 75)', 'Buy 1 lot 23,300 PE at ₹30.50 (lot 75)']});
     const html = render(<DeskCase row={strat} now={NOW} />), t = text(html);
-    expect(html).toContain('data-card="row-legs"');
+    expect(html).toContain('data-testid="desk-decision"');   // owner 16 Nov 2026: the legs lead the card
     expect(t).toContain('The setup');
     expect(t).toContain('Sell 1 lot 23,500 PE');
     expect(t).toContain('cap the loss of the sold calls and puts');

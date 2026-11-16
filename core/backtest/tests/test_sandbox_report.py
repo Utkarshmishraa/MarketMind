@@ -30,7 +30,7 @@ from backtest.sandbox import report as rp
 from backtest.sandbox import run_day
 
 DAY = date(2026, 10, 22)
-MIA = Path(__file__).resolve().parents[2]
+CORE = Path(__file__).resolve().parents[2]
 LEVELS = dict(stop=4.2, targets=[6.0, 6.5, 7.2], reasons=["t"])
 GATE = {"verdict": "HOLD", "code": "NOT_CERTIFIED", "mode": "advisory", "reason": "no certification"}
 
@@ -146,9 +146,9 @@ def made(tmp_path_factory):
     before = files_outside(fx["root"], fx["run"])
     live_bytes = fx["live_db"].read_bytes()
     # the fixture's alerts are option ideas: the T-2018 paper-only switch (its own tests) is off for this report
-    env = {**os.environ, "PYTHONPATH": str(MIA), "PYTHONDONTWRITEBYTECODE": "1", "OPTION_PAPER_ONLY": "false"}
+    env = {**os.environ, "PYTHONPATH": str(CORE), "PYTHONDONTWRITEBYTECODE": "1", "OPTION_PAPER_ONLY": "false"}
     done = subprocess.run([sys.executable, "-m", "backtest.sandbox.report", "--run", str(fx["run"])],
-                          cwd=MIA, env=env, capture_output=True, text=True, timeout=600)
+                          cwd=CORE, env=env, capture_output=True, text=True, timeout=600)
     assert done.returncode == 0, done.stderr[-3000:]
     fx["after"], fx["before"] = files_outside(fx["root"], fx["run"]), before
     fx["live_unchanged"] = fx["live_db"].read_bytes() == live_bytes

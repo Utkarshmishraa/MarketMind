@@ -1,4 +1,4 @@
-# config/instruments.yaml — Canonical instrument definitions for Market Inteli Assist.
+# config/instruments.yaml — Canonical instrument definitions for MarketMind.
 # Update nifty50_constituents when NSE announces reconstitution (quarterly review).
 # lot_size: verified against the Kite NFO instrument list on 2026-10-04 (T-146). Option contracts carry their
 # own lot size from Kite at runtime; these values are only display/fallback and must be re-checked when NSE revises lots.

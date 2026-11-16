@@ -231,13 +231,13 @@ try {
     # T-1488: the one record, every column on one line
     Add-MmDeployRecord -LocalData $ld -Sha 'fee655e6' -Services 'ideas' -Outcome 'DEPLOYED, smoke passed' -Folder 'd:/x' -Lane 'hotfix' -Evidence "a`tb"
     Add-MmDeployRecord -LocalData $ld -Sha 'ffae037f' -Outcome 'ROLLBACK after fee655e6' -Lane 'auto-rollback' -Evidence 'good: last-good.txt'
-    # T-1791: the AIAD lock digest of the deployed commit, read from the commit itself (this repository's HEAD)
+    # T-1791: the ai lock digest of the deployed commit, read from the commit itself (this repository's HEAD)
     $repoRoot = (Resolve-Path (Join-Path $dockerDir '..\..')).Path
     $lockHead = ((& git -C $repoRoot rev-parse HEAD) | Out-String).Trim()
     Add-MmDeployRecord -LocalData $ld -Sha $lockHead -Outcome 'DEPLOYED, smoke passed' -Lane 'gate' -Evidence 'gate: x' -Repo $repoRoot
     $rows = @(Get-Content -LiteralPath (Join-Path $ld 'deploy-smoke\deploy-log.tsv'))
     $c0 = $rows[0] -split "`t"; $c1 = $rows[1] -split "`t"; $c2 = $rows[2] -split "`t"
-    Check 'deploy-log.tsv: 9 columns with lane, evidence, the AIAD lock and the commits' ($rows.Count -eq 3 -and $c0.Count -eq 9 -and $c0[5] -eq 'hotfix' -and $c0[6] -eq 'a b' -and $c0[7] -eq 'aiad-lock none' -and $c0[8] -eq 'commits none')
+    Check 'deploy-log.tsv: 9 columns with lane, evidence, the ai lock and the commits' ($rows.Count -eq 3 -and $c0.Count -eq 9 -and $c0[5] -eq 'hotfix' -and $c0[6] -eq 'a b' -and $c0[7] -eq 'aiad-lock none' -and $c0[8] -eq 'commits none')
     Check 'deploy-log.tsv: no repository: commits none' ($c1[8] -eq 'commits none')
     Check 'deploy-log.tsv: at most 300 commits are listed' (($c2[8] -split ',').Count -le 300)
     # T-2589: the commits since the previous passed release, read from the fixture repository above (develop commit
@@ -266,7 +266,7 @@ try {
     $lockFile = Join-Path $ld 'aiad-lock.blob'
     $lp = Start-Process -FilePath 'git' -ArgumentList @('-C', "`"$repoRoot`"", 'cat-file', 'blob', "${lockHead}:ai/requirements/runtime.lock.txt") -NoNewWindow -Wait -PassThru -RedirectStandardOutput $lockFile
     $want = if ($lp.ExitCode -eq 0) { (Get-FileHash -Algorithm SHA256 -LiteralPath $lockFile).Hash.ToLowerInvariant() } else { 'git cat-file failed' }
-    Check "deploy-log.tsv: the AIAD lock digest is the committed file's sha256 ($($c2[7]))" ($c2[7] -eq "aiad-lock sha256:$want")
+    Check "deploy-log.tsv: the ai lock digest is the committed file's sha256 ($($c2[7]))" ($c2[7] -eq "aiad-lock sha256:$want")
 
     # T-1488: scripts\mm.ps1 deploy/rollback, with MM_EVIDENCE_ONLY_ROOT (it stops after the evidence check: nothing deploys)
     $mm = Join-Path $dockerDir '..\..\scripts\mm.ps1'

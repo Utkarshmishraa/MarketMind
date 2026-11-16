@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence
 
 from .bars import IST, to_ist
-from .config import MIA_ROOT
+from .config import CORE_ROOT
 from .store import PART_NAME, ParquetStore, StoreUnavailable, duckdb_views, safe_symbol
 from .types import Bar
 from .warmup import load_minute_history

@@ -1,4 +1,4 @@
-"""T-1259: with AIAD as the news writer the server's market_events are projected from AIAD's news pages (through the
+"""T-1259: with ai as the news writer the server's market_events are projected from ai's news pages (through the
 one read adapter, in the background, never waited on), and every market_events reader labels how current they are."""
 import copy
 import json

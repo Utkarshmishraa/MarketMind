@@ -1,5 +1,5 @@
 # Kite Connect request limits per endpoint class (T-1520): the ONE place the limits live. `families` is read only by
-# core/kite_limiter.py, the shared request budget every MIA process takes its Kite REST slots from (T-374, T-413).
+# core/kite_limiter.py, the shared request budget every core process takes its Kite REST slots from (T-374, T-413).
 # The limits are per API key; one key is shared by every service here.
 #
 # Primary source: Kite Connect 3 API documentation, "Exceptions and errors", section "API rate limit"

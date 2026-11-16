@@ -120,9 +120,51 @@ export function rowFacts(row) {
 /** A Strategy idea's legs as served. */
 export const rowLegs = row => (Array.isArray(row?.legs) ? row.legs.filter(l => typeof l === 'string' && l) : []);
 
+const HEDGE_NAMES = Object.freeze({protective_put: 'Protective put', covered_call: 'Covered call', collar: 'Collar',
+  index_put: 'NIFTY portfolio hedge', index_put_spread: 'NIFTY portfolio hedge (spread)'});
+// the facts each experimental card leads with, in order (the server's names, core/ideas/hedge_ideas.py, option_sells.py)
+const HEDGE_LEAD = ['You pay', 'You receive', 'Protection', 'Protects below', 'Upside cap', 'Break-even', 'Margin',
+  'Most it can lose to expiry', 'Most it can lose', 'Most it pays'];
+const SELL_LEAD = ['Credit', 'Margin', 'Return on margin', 'Take profit', 'Stop', 'Time exit'];
+
+/**
+ * Owner 16 Nov 2026: the proper card of an experimental kind (the rows were drawn generically), from the served row
+ * only: a holding hedge (protective put, covered call, collar, the NIFTY portfolio hedge: cost or credit, protection
+ * level, upside cap, break-even, margin, the over-hedge line), a single-leg option sell (credit, margin, return on margin,
+ * the exits, "Loss is not limited" with the defined-risk spread beside it) and the holding review. null for any other row.
+ * -> {kind, title, lead: [{name, value, tone}], warn, beside, lines, rest: the facts not led with}
+ */
+export function experimentalCard(row) {
+  if (!row) return null;
+  const facts = rowFacts(row);
+  const pick = names => names.map(n => facts.find(f => f.name === n)).filter(Boolean);
+  const rest = names => facts.filter(f => !names.includes(f.name));
+  const lines = Array.isArray(row.lines) ? row.lines.filter(Boolean) : [];
+  if (row.kind === 'review') {
+    return {kind: 'review', title: 'Your holding review',
+      lead: [{name: 'What the review says', value: row.status}, ...(row.numbers || []).filter(n => n && n.value)],
+      warn: '', beside: '', lines: [...lines, 'Research, not advice: you decide, and you act in Kite.'], rest: []};
+  }
+  if (!row.experimental) return null;
+  if (row.producer === 'sells') {
+    const risk = facts.find(f => f.name === 'Risk')?.value || 'Loss is not limited';
+    return {kind: 'sell', title: 'The option sell', lead: pick(SELL_LEAD).map(f => (f.name === 'Stop' ? {...f, tone: 'act'} : f)),
+      warn: risk, beside: facts.find(f => f.name === 'Defined risk')?.value || '', lines,
+      rest: rest([...SELL_LEAD, 'Risk', 'Defined risk'])};
+  }
+  if (row.producer === 'hedges') {
+    const over = lines.find(l => /over-hedges|under-hedges/.test(l)) || '';
+    return {kind: 'hedge', title: HEDGE_NAMES[row.template] || 'The hedge', lead: pick(HEDGE_LEAD), warn: over, beside: '',
+      lines: lines.filter(l => l !== over), rest: rest(HEDGE_LEAD)};
+  }
+  return null;
+}
+
 /** The title of the selected row's first card, by what the row is. */
 export function tradeTitle(row) {
   if (row?.kind === 'level' || row?.kind === 'pick') return 'What it watches';
+  const exp = experimentalCard(row);
+  if (exp) return exp.title;
   const kind = rowKind(row);
   if (kind === 'strategies') return 'The setup';
   if (kind === 'stocks') return 'The stock trade';

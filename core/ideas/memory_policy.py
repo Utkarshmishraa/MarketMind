@@ -22,7 +22,7 @@ bars; 30 cycles of every read route over the real database gained 25 MB, all of 
 SQLite's own counter), Python's heap flat. A connection's page cache is up to 2 MB, one connection per thread per database,
 so 32 threads could hold hundreds of MB; ``sqlite_mb`` on the pass line now says how much a session really holds.
 Three process-wide memories had no bound in code; none is big on what was measured, but only the night rest ended them, so
-they are capped (``BoundedDict``): ``liquidity.CACHE`` (711 entries at the 6 Nov close), ``aiad_validation``'s cooldown
+they are capped (``BoundedDict``): ``liquidity.CACHE`` (711 entries at the 6 Nov close), ``ai_validation``'s cooldown
 keys and ``journal``'s shown-card keys.
 """
 from __future__ import annotations

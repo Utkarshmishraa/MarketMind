@@ -1,6 +1,6 @@
-"""Read-only export of the server's stored headlines (news.db news_history) for AIAD's one-time copy (T-1257).
+"""Read-only export of the server's stored headlines (news.db news_history) for ai's one-time copy (T-1257).
 
-The server owns news.db, so the server reads it; AIAD imports the stream into its own news store
+The server owns news.db, so the server reads it; ai imports the stream into its own news store
 (`ai-router news archive-import`, ai/src/aiad/news/archive.py). Nothing here writes: the connection is opened
 read-only (SQLite mode=ro, no WAL checkpoint on close), and the source rows stay untouched until the owner signs off.
 

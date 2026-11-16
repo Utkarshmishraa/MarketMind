@@ -35,7 +35,7 @@ RETRY_STATUS = {401, 403, 429, 500, 502, 503, 504}
 MAX_DOWNLOAD_BYTES = 5 * 1024 * 1024
 
 # T-396 follow-up (8 Oct 2026, measured from the live machine's WSL): NSE's archive host (Akamai) never answers a
-# request whose User-Agent carries our "MarketMind-MIA/1.0 (personal research tool ...)" tokens. Over HTTP/1.1 it
+# request whose User-Agent carries our "MarketMind/1.0 (personal research tool ...)" tokens. Over HTTP/1.1 it
 # accepts TCP+TLS and then sends nothing (httpx ReadTimeout); over HTTP/2 it resets the stream. The same request with
 # a plain browser User-Agent gets HTTP 200 in ~0.1 s over IPv4 and IPv6. Static archive files therefore send this
 # browser User-Agent (overridable with http.static_user_agent); since T-411 the cookie-handshake JSON path too (below).

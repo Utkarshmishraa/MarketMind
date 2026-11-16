@@ -60,6 +60,7 @@ export const LAYOUT = deepFreeze({
     "end": [
       "clock",
       "refresh",
+      "live",
       "alerts",
       "help"
     ],
@@ -136,6 +137,11 @@ export const LAYOUT = deepFreeze({
     },
     "_phoneMinW": "T-2576: on a phone the index row keeps at least this many px of the strip (one index name and price); T-2764 (owner 4 Nov): nothing in the price strip is cut: the index row wraps to another line inside the strip instead",
     "phoneMinW": 120
+  },
+  "optionCharts": {
+    "_about": "Owner 16 Nov 2026 (Option chain item 9: the OI charts looked too big): chartMaxH = the tallest an OI / buildup / price-vs-OI chart draws (px, the CSS variable --oi-chart-h), so a chart plus its heading and its key numbers fits in about half a 1366 x 768 screen (384 px). strikeNear = the strikes either side of ATM a strike list shows before Show all.",
+    "chartMaxH": 300,
+    "strikeNear": 5
   },
   "alertsRail": {
     "_about": "T-2116 (owner 29 Oct): the right alerts rail is CLOSED on every page and width when a page loads (nothing remembers it open). It opens only from the alert icon in the header (the count of open alerts, critical highlighted); the icon again, Esc, a click outside or a page change close it. Open, it lies over the page at the breakpoint's box width (bp.*.box; the full width on a phone). Rule: lib/ui-core/rail.js.",

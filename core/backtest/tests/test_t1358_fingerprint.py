@@ -11,7 +11,7 @@ from pathlib import Path
 
 from backtest.core import closure, gate_store
 
-MIA = Path(gate_store.__file__).resolve().parents[2]
+CORE = Path(gate_store.__file__).resolve().parents[2]
 CONFIG_NAME = re.compile(r"\b([a-z_]+\.(?:yaml|json))\b")
 
 
@@ -29,8 +29,8 @@ def test_every_configuration_file_the_backtest_code_names_is_fingerprinted():
     hashed = set(gate_store.IMPLEMENTATION_FILES) | {f"config/{n}" for n in gate_store.VERSIONED_CONFIG}
     named = set()
     for rel in import_closure():
-        for name in CONFIG_NAME.findall((MIA / rel).read_text(encoding="utf-8")):
-            if (MIA / "config" / name).is_file():
+        for name in CONFIG_NAME.findall((CORE / rel).read_text(encoding="utf-8")):
+            if (CORE / "config" / name).is_file():
                 named.add(f"config/{name}")
     assert named and named <= hashed, sorted(named - hashed)
     for name in ("config/selection.yaml", "config/market_rates.yaml", "config/broker_rules.yaml"):
@@ -41,7 +41,7 @@ def _copy(root: Path) -> Path:
     for name in gate_store.IMPLEMENTATION_FILES:
         target = root / name
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes((MIA / name).read_bytes())
+        target.write_bytes((CORE / name).read_bytes())
     return root
 
 

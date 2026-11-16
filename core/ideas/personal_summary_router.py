@@ -1,7 +1,7 @@
-"""GET /api/ideas/personal/summary: a compact, read-only summary of the user's own trades today for AIAD's
+"""GET /api/ideas/personal/summary: a compact, read-only summary of the user's own trades today for ai's
 trade desk (review S6, 8 Oct 2026).
 
-AIAD's desk said "nothing is traded" while the user had 33 personal trades. This route gives it a small, projected
+ai's desk said "nothing is traded" while the user had 33 personal trades. This route gives it a small, projected
 view of the day from the Trade Tracker (`/api/trades/personal/positions?status=all`, the same body the risk-day and
 Review card read) plus today's facts: realised net and open risk at the stops (T-887: no personal 1R or daily
 budget exists, T-882; the same facts as `/api/ideas/risk-day`). Only named fields are copied: no fills, no order or trade ids, no instrument tokens, no
@@ -42,7 +42,7 @@ def _text(value: Any, limit: int = 140) -> str | None:
 
 
 def _position(side: Any) -> str | None:
-    # Wording the AIAD answer guard accepts when echoed (it rejects the bare words buy / sell / short).
+    # Wording the ai answer guard accepts when echoed (it rejects the bare words buy / sell / short).
     return {"BUY": "long (bought)", "SELL": "written (sold first)"}.get(str(side or "").upper())
 
 

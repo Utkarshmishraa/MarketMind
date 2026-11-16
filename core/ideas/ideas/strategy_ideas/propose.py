@@ -7,6 +7,10 @@
   last trade or the mid). A leg with no live two-sided quote (missing, stale, one-sided) means NO idea, with the reason:
   a stale chain is never proposed (fails closed);
 * numbers: strategy_math.payoff (EXACT at expiry): net debit / credit, max loss, max profit, breakevens;
+* exits (owner 16 Nov 2026 night): the template's exits as the paper record applies them
+  (shared.contracts.multileg_exits.paper_exits: a credit structure stops when buying it back costs
+  ``credit_stop_multiple`` times the credit received, capped by its max loss), so the card states the rule the record
+  follows;
 * then ``attach``: the Kite basket margin (a CALCULATION, never the max loss), the advisory fits-budget word against the
   Room (D-006: a label, never a gate), the scheduled events before expiry and the research grade (NOT CERTIFIED).
 
@@ -18,6 +22,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
 
+from shared.contracts import multileg_exits as mx
 from shared.contracts import strategy_math as sm
 from shared.contracts.numeric import finite_number as _num
 from shared.contracts.strike_rules import choose_legs, years_to_expiry
@@ -73,8 +78,9 @@ def atm_iv(underlying: str, contracts: list, books: dict, *, session: date, now:
 
 def propose(name: str, template: dict, *, underlying: str, spot: float, contracts: list, books: dict, now: datetime,
             rate: float, min_days: int, lots: int, stale_after: float | None, iv: float | None,
-            schedule=None) -> dict:
-    """{state: PROPOSED, ...the setup} or {state: NOT_PROPOSED, reason}. ``books``: {tradingsymbol: Book}."""
+            schedule=None, exit_cfg: dict | None = None) -> dict:
+    """{state: PROPOSED, ...the setup} or {state: NOT_PROPOSED, reason}. ``books``: {tradingsymbol: Book};
+    ``exit_cfg``: config/multileg_certification.yaml ``exits`` (None: read it)."""
     head = {"template": name, "underlying": underlying, "direction": template.get("direction")}
     session = now.astimezone(IST).date()
     picked, why = choose_legs(template, contracts, underlying, session, now, spot, iv, rate, min_days)
@@ -99,6 +105,7 @@ def propose(name: str, template: dict, *, underlying: str, spot: float, contract
     return {**head, "state": "PROPOSED", "expiry": picked[0].expiry.isoformat(), "spot": spot, "iv": iv,
             "legs": rows, "net": pay["net"], "net_rupees": abs(pay["net_premium"]), "max_loss": pay["max_loss"],
             "max_profit": pay["max_profit"], "breakevens": pay["breakevens"], "basis": pay["basis"],
+            "exits": mx.paper_exits(template.get("exits"), pay["net"], mx.load() if exit_cfg is None else exit_cfg),
             "priced_at": oldest.isoformat() if oldest else None,
             "price_basis": "bought legs at the live ask, sold legs at the live bid", "_legs": legs}
 

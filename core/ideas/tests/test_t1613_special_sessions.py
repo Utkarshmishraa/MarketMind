@@ -20,9 +20,9 @@ import shared.session as ms
 from ideas.session import MarketSession, MarketSessionEngine
 
 IST = ZoneInfo("Asia/Kolkata")
-MIA = Path(__file__).resolve().parents[2]
-REAL = MIA / "config" / "session_schedule.yaml"
-CALENDAR = MIA / "config" / "market_calendar.json"
+CORE = Path(__file__).resolve().parents[2]
+REAL = CORE / "config" / "session_schedule.yaml"
+CALENDAR = CORE / "config" / "market_calendar.json"
 MUHURAT, BUDGET = date(2026, 11, 8), date(2026, 2, 1)
 
 

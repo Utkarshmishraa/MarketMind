@@ -40,7 +40,7 @@ def _web_redirect_sources() -> set[str]:
 
 
 def test_system_links_name_no_retired_or_redirecting_screen():
-    """T-1277: the AIAD web app (:3100, T-1225) and /session, /batches are retired; a row for them reads DOWN or
+    """T-1277: the ai web app (:3100, T-1225) and /session, /batches are retired; a row for them reads DOWN or
     lands on another page. Every web-app row must be a page that answers itself, never a redirect source."""
     from urllib.parse import urlparse
 
