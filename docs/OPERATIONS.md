@@ -1097,9 +1097,10 @@ logins. It is machine-only (never commit the value): set it once as a Windows us
 terminal and redeploy the web container; `deploy/docker/compose.yaml` passes it from the deploying shell to the web
 container. Check: `docker inspect marketmind-prod-web --format '{{range .Config.Env}}{{println .}}{{end}}' | Select-String MIA_OWNER`. Roles (`core/web/lib/host-guard.mjs` `accessRole`, from the request headers):
 - **owner**: this PC (loopback, not through Serve) or a Tailscale login in the list: every page, writes allowed.
-- **tester**: any other signed-in Tailscale login: Home, Ideas, Trades, Options, Charts, Backtest and AI (the /ai page)
-  only (`components/shell/nav.js` `testerPageAllowed`); every other page answers "Not available on this screen", the
-  Development board and Kite login APIs are refused, and every write is refused (view only).
+- **tester**: any other signed-in Tailscale login (owner 16 Nov 2026): every page and tab but System
+  (`components/shell/nav.js` `testerPageAllowed`; System answers "Not available on this screen"), the owner's trades and
+  ideas included; every write and every read that starts work (AI explanation or ask, knowledge search, a forced
+  re-fetch) is refused, as are System's logs and Kite API list and the Development board and Kite login APIs (view only).
 - Unset or empty: fails closed (committee review 13 Nov 2026): no Tailscale login is the owner (testers only; the owner only on this PC), and a production up or build of `web` on the live machine is refused until the list exists (`deploy/docker/OwnerList.ps1`, test `deploy/docker/tests/Test-OwnerList.ps1`). Simplest: put the list in the machine-only file `local-data/docker/owner-tailscale-logins` (git-ignored); every deploy reads it when the variable is not set.
 
 ## Targets: the shadow study vs the paper ideas (T-448)

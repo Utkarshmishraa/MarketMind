@@ -1,33 +1,12 @@
 // @vitest-environment node
 // T-3144 (owner decision 6 Nov 2026): a My strategy row names its setup in Ideas and states the owner's plain line; a filter keeps
-// only them; a viewer reads none of them (T-3383: the idea reads are owner-only). Fails on the old code: no such name, no filter, and a viewer read them.
+// only them. Fails on the old code: no such name, no filter. (The T-3383 owner-only idea reads went 16 Nov 2026.)
 // SIMULATED data, fixed clock; behaviour only, no pixels.
-import {createRequire} from 'node:module';
 import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {ownerOnlyRefused} from '../lib/owner-private.mjs';
 import {dayLines, strategyLines} from '../components/backtesting/MyStrategyCards.jsx';
 
 vi.mock('next/navigation', () => ({usePathname: () => '/ideas', useRouter: () => ({push: () => {}}), useSearchParams: () => new URLSearchParams()}));
-
-const require = createRequire(import.meta.url);
-
-const LINE = 'My strategy, not proven: did not beat the luck test';
-const NOW = Date.parse('2026-11-05T05:00:00Z');
-const card = (id, over = {}) => ({event_id: `E-${id}`, status: 'PENDING_APPROVAL', category: 'OPTION_IDEA', segment: 'FNO', event_at: new Date(NOW - 60000).toISOString(), symbol: 'SIMCO',
-  payload: {symbol: 'SIMCO', event_type: 'ACTIVATED', side: 'BUY', price: 121.68, idea_id: id, contract: {tradingsymbol: `SIMCO26NOV${id}CE`, option_type: 'CE', lot_size: 100, underlying: 'SIMCO'}, detail: {stop: 100, targets: [140]}},
-  risk_gate: {verdict: 'PASS', checks: []}, desk_action: 'WATCH', watch_reason: 'Type not proven yet', ...over});
-const MINE = card('M1', {idea_lines: [LINE, 'Strategy: EMA 9/20 cross, 45 min breakout']});
-const OTHER = card('O1');
-const src = {session: {mode: 'LIVE', calendar_verified: true}, limits: {}, monitor: {config: {}, active: [], waiting: [], alerts: [], queue: {items: [MINE, OTHER], blocked: [], hard_to_exit: []}}};
-
-describe('a viewer', () => {
-  it('gets no row of a My strategy: every read that carries one is refused whole (T-3383)', () => {
-    for (const path of ['/api/ideas/monitor', '/api/ideas/alerts', '/api/ideas/inbox', '/api/ideas/desk/view', '/api/ideas/list']) {
-      expect(ownerOnlyRefused(path), path).toBe(true);
-    }
-  });
-});
 
 describe('Research > My strategies', () => {
   const base = {average: 'EMA', fast: 9, slow: 20, timeframe_minutes: 45, direction: 'breakout', universe: 'stock', today: 2,
