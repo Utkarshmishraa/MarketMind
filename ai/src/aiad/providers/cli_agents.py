@@ -3,9 +3,9 @@
 Opt-in per machine (user decision, 4 Oct 2026: allowed on the RTX 5070 Ti analysis machine while local
 Qwen 14B is being proven; the goal is to switch them off once local results are good enough).
 
-Only the prompt AIAD built from validated, credential-free evidence is sent. The tools run without a
+Only the prompt ai built from validated, credential-free evidence is sent. The tools run without a
 shell, from an empty temporary directory, with a minimal environment, a time limit and no file or
-network tools granted by AIAD. A rate/usage-limit answer is reported as RATE_LIMITED so the next
+network tools granted by ai. A rate/usage-limit answer is reported as RATE_LIMITED so the next
 provider in the order can answer instead.
 
 Configuration (environment of aiad-api, e.g. /etc/aiad/aiad.env):

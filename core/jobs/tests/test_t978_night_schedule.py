@@ -18,7 +18,7 @@ from jobs.loop import LoopState, due_actions
 from jobs.runner import DEFERRED, FAILED, SUCCESS
 from jobs.tests.test_batch_scheduler import CALENDAR, Exec, at, job, runner, settings_for
 
-MIA = Path(__file__).resolve().parents[2]
+CORE = Path(__file__).resolve().parents[2]
 BLACKOUT = {"start": "08:45", "end": "15:45"}
 THU, FRI, SAT, SUN, MON, TUE, WED = (date(2026, 10, d) for d in (15, 16, 17, 18, 19, 20, 21))
 
@@ -51,7 +51,7 @@ def test_a_night_hold_job_is_due_at_the_chain_start_of_its_own_session(tmp_path)
 def test_the_hold_comes_from_the_fetch_blackout_in_backtest_yaml(tmp_path):
     s = settings_for(tmp_path, [night()])          # no explicit window: config/backtest.yaml fetch.blackout_ist
     import yaml
-    fetch = yaml.safe_load((MIA / "config" / "backtest.yaml").read_text(encoding="utf-8"))["fetch"]
+    fetch = yaml.safe_load((CORE / "config" / "backtest.yaml").read_text(encoding="utf-8"))["fetch"]
     assert (s.night_blackout_start, s.night_blackout_end) == (fetch["blackout_ist"]["start"], fetch["blackout_ist"]["end"])
     assert "blackout_weekdays" not in fetch        # G8 #5: the trading-day answer decides the day, no weekday list
     assert s.blackout_on(FRI) == (time(8, 45), time(15, 45))
@@ -99,7 +99,7 @@ def test_an_expired_kite_token_in_a_morning_catch_up_says_so(tmp_path):
 # ── the real schedule ─────────────────────────────────────────────────────────────────────────────────────────
 
 def real():
-    return load_settings(MIA / "config" / "batches.yaml")
+    return load_settings(CORE / "config" / "batches.yaml")
 
 
 def test_the_loop_hold_start_matches_the_runner_rule():

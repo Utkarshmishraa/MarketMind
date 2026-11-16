@@ -1,10 +1,10 @@
-"""Personal trades (source PERSONAL): track the user's own broker positions against MIA rule levels.
+"""Personal trades (source PERSONAL): track the user's own broker positions against core rule levels.
 
 Evidence and decision support only. The Tracker reads positions from the server (`GET /kite/positions`,
-which itself only reads Kite), asks the Orchestrator for MIA rule levels (`POST /api/ideas/levels`), and
+which itself only reads Kite), asks the Orchestrator for core rule levels (`POST /api/ideas/levels`), and
 records events. It never places, modifies or cancels anything, never approves anything and makes no trading
 decision: every event goes to the Orchestrator approval inbox as category PERSONAL_TRADE. Personal trades are
-stored in their own tables and are NOT part of `risk_day` (MIA's own risk-day state reads `tracked_setups` only).
+stored in their own tables and are NOT part of `risk_day` (core's own risk-day state reads `tracked_setups` only).
 
 Fail-safe: a failed or partial position read never closes a position and never emits a price event; while positions
 are open it raises ONE WATCH_LOST fact per confirmed outage (T-400, review should-fix 12: money at risk with no

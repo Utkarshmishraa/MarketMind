@@ -1,4 +1,4 @@
-"""T-2451: the server's AIAD text gateway sends its wait as the request's time budget, so AIAD answers (or says "timed
+"""T-2451: the server's ai text gateway sends its wait as the request's time budget, so ai answers (or says "timed
 out", job stopped) inside it, and a timed-out answer is recorded as TIMEOUT, not as an unknown failure.
 Old code: no budget, so a slow job outlived the wait and kept the GPU working. SIMULATED transport; no AI, no orders."""
 from __future__ import annotations

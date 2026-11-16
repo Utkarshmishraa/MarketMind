@@ -1,4 +1,4 @@
-"""MIA-T-103: ideas can be read by IST trading date (SIMULATED rows)."""
+"""core-T-103: ideas can be read by IST trading date (SIMULATED rows)."""
 import json
 from pathlib import Path
 

@@ -1,4 +1,4 @@
-"""Review S6 (8 Oct 2026): GET /api/ideas/personal/summary gives AIAD's trade desk a compact, read-only,
+"""Review S6 (8 Oct 2026): GET /api/ideas/personal/summary gives ai's trade desk a compact, read-only,
 advisory summary of the user's own trades: counts, realised gross/net/charges, open legs with R now and the advisory
 rules broken, exit sources, today's 1R and daily budget. Nothing outside the projection (fills, ids, account) leaves."""
 from __future__ import annotations

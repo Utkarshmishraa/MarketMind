@@ -25,17 +25,8 @@ from trades.personal_config import (
     SOURCE,
     tracker_schedule,
 )
-from trades.personal_rules import (
-    _iso,
-    _num,
-    _parse,
-    exits_today_of,
-    lots_of,
-    OPENED,
-    opened_text,
-    set_leg_anchor,
-    stop_in_force,
-)
+from trades.personal_rules import (_iso, _parse, exits_today_of, lots_of, OPENED, opened_text, set_leg_anchor, stop_in_force)
+from shared.contracts.numeric import parse_number
 
 
 class LegsMixin:
@@ -62,7 +53,7 @@ class LegsMixin:
                 hold = held_carries.get(key)
                 if hold:
                     carries[key] = {"quantity": hold["quantity"], "price": hold["price"], "basis": hold["basis"],
-                                    "prev_close": _num(row.get("close_price")), "from_holdings": True,
+                                    "prev_close": parse_number(row.get("close_price")), "from_holdings": True,
                                     "holding": hold["holding"], "holding_reason": hold["reason"]}
                 continue
             overnight = row.get("overnight_quantity") or 0
@@ -70,16 +61,16 @@ class LegsMixin:
                 continue
             # flat contract: Kite's `pnl` is the whole-contract result; its `realised` is 0.0 on flat NFO rows
             # (live, 8 Oct 2026), so it is never used here (fills_basis.carry_price)
-            flat = None if row.get("quantity") else _num(row.get("pnl"))
+            flat = None if row.get("quantity") else parse_number(row.get("pnl"))
             found = (entries or {}).get(key) or {}
             if found.get("lots"):   # T-2809: the carried quantity's own entry fills (server's stored fills)
                 price, basis = found["price"], fills_basis.STORED_CARRY_BASIS
             else:
-                price, basis = fills_basis.carry_price(overnight, _num(row.get("average_price")), by_key.get(key, []),
+                price, basis = fills_basis.carry_price(overnight, parse_number(row.get("average_price")), by_key.get(key, []),
                                                        flat)
             # T-539: Kite's close_price (previous session close) marks the carried quantity for TODAY's P&L
             carries[key] = {"quantity": overnight, "price": price, "basis": basis,
-                            "prev_close": _num(row.get("close_price"))}
+                            "prev_close": parse_number(row.get("close_price"))}
             if found.get("lots"):
                 carries[key].update(lots=found["lots"], first_entry_price=found["first_entry_price"])
         legs = fills_basis.build_legs(fills, carries)
@@ -182,14 +173,14 @@ class LegsMixin:
             return
         today = leg.get("session") or now.astimezone(IST).date().isoformat()
         old = pos.get("carry_day") or {}
-        close = _num(leg.get("carry_prev_close"))
-        if old.get("day") == today and _num(old.get("prev_close")) is not None:
-            close = _num(old["prev_close"])
+        close = parse_number(leg.get("carry_prev_close"))
+        if old.get("day") == today and parse_number(old.get("prev_close")) is not None:
+            close = parse_number(old["prev_close"])
         qty = int(leg.get("carry_quantity") or 0)
         # T-2810: the carried quantity's own entry lots (T-2809), oldest first, so today's P&L of a partly closed
         # carried leg prices the closed and the open carried units lot by lot (fills_basis.carry_costs)
         lots = [{"qty": lot["qty"], "price": lot["price"]} for lot in fills_basis.lots_from_rows(leg.get("fill_list") or [])]
-        pos["carry_day"] = {"day": today, "quantity": qty, "carry_price": _num(leg.get("carry_price")),
+        pos["carry_day"] = {"day": today, "quantity": qty, "carry_price": parse_number(leg.get("carry_price")),
                             "lots": lots if sum(lot["qty"] for lot in lots) == abs(qty) and lots else None,
                             "prev_close": close,
                             "prev_close_source": fills_basis.PREV_CLOSE_SOURCE if close is not None else None,
@@ -259,7 +250,7 @@ class LegsMixin:
         if leg is not None:
             proven = leg.get("session") == session and not leg.get("carried")
         else:
-            proven = (int(_num(pos.get("leg_no")) or 0) > 1 and pos.get("pnl_basis") == fills_basis.BASIS
+            proven = (int(parse_number(pos.get("leg_no")) or 0) > 1 and pos.get("pnl_basis") == fills_basis.BASIS
                       and (pos.get("session_realised") or {}).get("session") == session)
         if not proven:
             return False
@@ -310,7 +301,7 @@ class LegsMixin:
                 with self.repo.connect() as conn:
                     self._save(conn, pos, now)
             row = net.get(key) or {}
-            overnight = int(_num(row.get("overnight_quantity")) or 0)
+            overnight = int(parse_number(row.get("overnight_quantity")) or 0)
             if not overnight or (overnight > 0) != (pos.get("side") == "BUY") or delivery.is_delivery(row):
                 continue   # T-2389: a delivery's overnight quantity is a holding (_move_to_holdings), not a carry
             prior = pos.get("carry_in") or {}
@@ -334,10 +325,10 @@ class LegsMixin:
         stored before T-2168 has no session figure: its ``realised`` is used, as before."""
         known = pos.get("session_realised")
         if known is None:
-            return _num(pos.get("realised"))
-        if known.get("session") != session or int(_num(known.get("open_quantity")) or 0) != abs(int(overnight)):
+            return parse_number(pos.get("realised"))
+        if known.get("session") != session or int(parse_number(known.get("open_quantity")) or 0) != abs(int(overnight)):
             return None
-        return _num(known.get("realised"))
+        return parse_number(known.get("realised"))
 
     CARRY_REPAIR_MAX_SESSIONS = 10   # sessions of stored fills one carry-in repair reads (a load bound, not a market rule)
 
@@ -408,7 +399,7 @@ class LegsMixin:
         seen = _parse(pos.get("first_seen"))
         entry = _parse(leg.get("entry_at")) if leg else None
         if leg is None or leg["status"] != "OPEN" or leg["side"] != pos.get("side") \
-                or leg["open_quantity"] != abs(int(_num(carry.get("overnight_quantity")) or 0)) \
+                or leg["open_quantity"] != abs(int(parse_number(carry.get("overnight_quantity")) or 0)) \
                 or entry is None or seen is None or entry > seen or session_day(entry, self.cfg) != first \
                 or not leg.get("realised_known"):
             return unknown("the stored fills do not match this leg (side, carried quantity or entry)")
@@ -462,8 +453,8 @@ class LegsMixin:
                 end = _parse(leg.get("exit_at")) if leg["status"] == "CLOSED" else now
                 if entry is None or end is None or not entry <= seen <= end or closed > now:
                     continue
-                if pos.get("side") != leg["side"] or abs(_num(pos.get("quantity")) or 0) != leg["opened_qty"] \
-                        or _num(pos.get("avg_price")) != leg["entry_avg"]:
+                if pos.get("side") != leg["side"] or abs(parse_number(pos.get("quantity")) or 0) != leg["opened_qty"] \
+                        or parse_number(pos.get("avg_price")) != leg["entry_avg"]:
                     continue
                 premature_poll_close = leg["status"] == "CLOSED" and closed < end
                 candidates.append((key, leg, prior_product, premature_poll_close))
@@ -579,7 +570,7 @@ class LegsMixin:
         (the Holdings view carries the shares) and no close alert."""
         pos.update(status=delivery.MOVED_TO_HOLDINGS, closed_at=_iso(now),
                    moved_to_holdings={"at": _iso(now), "session": today, "quantity": abs(pos.get("quantity") or 0),
-                                      "average_price": _num(pos.get("avg_price")),
+                                      "average_price": parse_number(pos.get("avg_price")),
                                       "overnight_quantity": (row or {}).get("overnight_quantity"),
                                       "basis": "Kite CNC: a delivery still held after its session is a holding "
                                                "(kite.trade/docs/connect/v3/orders product CNC, retrieved 2026-10-30)"})
@@ -733,10 +724,10 @@ class LegsMixin:
             pos["add_pending"] = {"from_qty": base}   # the add's fills are not read yet
             return
         pos.pop("add_pending", None)
-        lot = _num(pos.get("lot_size")) or 1.0
+        lot = parse_number(pos.get("lot_size")) or 1.0
         added = new_qty - base
         price = add_price(pos.get("fill_list"), pos.get("side"), added)
-        entry, initial = _num(pos.get("anchor_entry")), _num((pos.get("levels") or {}).get("stop"))
+        entry, initial = parse_number(pos.get("anchor_entry")), parse_number((pos.get("levels") or {}).get("stop"))
         side = 1 if pos.get("side") == "BUY" else -1
         r_at_add = (round(side * (price - entry) / abs(entry - initial), 2)
                     if None not in (price, entry, initial) and entry != initial else None)

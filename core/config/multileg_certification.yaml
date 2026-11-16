@@ -30,6 +30,19 @@ quote_record:
   # assumes; no recorded multi-leg fills exist to measure it.
   stress_ticks_per_side: 2
 
+# The paper record's exits (owner 16 Nov 2026 night: "I have no idea how it works" for the stop of a credit structure).
+# Target and time stop stay the researched template's (config/multileg_research.yaml ``exits``); the STOP is:
+# * a CREDIT structure (a credit spread, the iron condor): exit when buying the structure back costs
+#   ``credit_stop_multiple`` times the credit received, so the loss is (multiple - 1) x the credit, never more than the
+#   structure's max loss. Why: it is the rule a person can check on the screen ("received Rs X, exit if it costs Rs 2X to
+#   close"); a share of the max loss (the research's stop_pct) is a number no screen shows. Why 2: the start value the
+#   lead chose (UNCALIBRATED), a loss of one credit;
+# * a DEBIT structure keeps the template's stop: exit when it is worth (100 - stop_pct) % of the debit paid or less.
+# Only the paper record and the Strategy idea card read this (shared.contracts.multileg_exits); the research templates
+# stay as they are (they enter the backtest gate's version).
+exits:
+  credit_stop_multiple: 2.0
+
 certification:
   layer: QUOTE_PAPER            # the gate-store layer of a multi-leg certification (family MULTILEG_<TEMPLATE>, side = index)
   # Development record (paper sessions before the holdout window): enough sessions and closed trades per family.
@@ -43,9 +56,21 @@ certification:
   # estimate): the paper record's max drawdown and its worst single loss.
   max_drawdown_share_of_margin: 1.5
   worst_loss_share_of_margin: 1.0
-  # The frozen out-of-sample window: its sessions never count as development; it is read ONCE, after its last day and
-  # only when the development record passes (backtest.core.holdout_once.record_read + the gate-store certification).
-  # Why these dates: the paper record starts 16 Nov 2026; about 20 development sessions come before 2027-01-04.
-  holdout_from: "2027-01-04"
-  holdout_to: "2027-01-29"
+  # Replayed evidence (owner 16 Nov 2026 night, "see if you can expedite it"): Strategy ideas the live proposer code
+  # forms on RECORDED quote tapes of past sessions (backtest.multileg_retro, the set "replayed from recorded quotes", kept
+  # in its own table) may supply at most this share of min_sessions and of min_trades; the forward paper record must
+  # supply the rest, and every other test runs on the counted rows together. The newest replayed sessions count first.
+  # What it does to confidence: a replayed idea uses the same proposer, quotes and engine, but its decision was never
+  # shown live (no owner reaction, no live latency) and the tapes hold only the contracts the app happened to read;
+  # capping it at half keeps the forward record the larger part of the evidence.
+  replayed_share_max: 0.5
+  # The frozen out-of-sample window: the FIRST forward window after the rule and the templates were frozen (17 Nov
+  # 2026); its sessions never count as development; it is read ONCE, after its last day and once every trade decided in
+  # it has closed, only when the development record passes (backtest.core.holdout_once.record_read + the gate-store
+  # certification). Why these dates: one Strategy idea per family per session, so 30 trades take 30 sessions; with 10
+  # replayed sessions the forward record needs 20 (16 Nov - 14 Dec 2026), then the window 15 - 31 Dec 2026 holds 12
+  # sessions (25 Dec is an NSE holiday, shared.session) for at least 10 trades. Before: 4 - 29 Jan 2027, certifiable in
+  # February at the earliest.
+  holdout_from: "2026-12-15"
+  holdout_to: "2026-12-31"
   holdout_min_trades: 10

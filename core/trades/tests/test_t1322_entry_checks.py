@@ -1,4 +1,4 @@
-"""T-1322 (owner 22 Oct: weak-entry warning): 7 of 15 entries that day failed MIA's reward:risk check at entry, but the
+"""T-1322 (owner 22 Oct: weak-entry warning): 7 of 15 entries that day failed core's reward:risk check at entry, but the
 positions read kept only rupees_to_stop and reward_risk_t1, so the Desk chip and the evening review could not see the
 FAIL. The view now carries the stored entry checks. SIMULATED rows; no Kite, no orders."""
 from __future__ import annotations

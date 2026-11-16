@@ -4,7 +4,7 @@ SIMULATED fixtures modelled on the 22 Oct 2026 live cases (numbers from T-1342, 
 HDFCBANK 750ba83d (wick activation, stop 4.6 x the 5-minute ATR, reward:risk failed but shown, regime UNMAPPED),
 TMPV 098a1bf6 (premium-only trigger: bar low 268.90 above the day low 268.20), the PRESTIGE successor chain (7 ids,
 repeat alert, one outcome per chain), MAXHEALTH 8c073686 (stop seen 57 min after its bar) and RADICO 81141d5b (bought
-134.00 against MIA's 121.15). Before T-1343 ideas.alert_review did not exist, so every test here failed."""
+134.00 against core's 121.15). Before T-1343 ideas.alert_review did not exist, so every test here failed."""
 from __future__ import annotations
 
 import json
@@ -27,7 +27,7 @@ from ideas.ideas.store import IdeaStore, successor_id
 DAY = date(2026, 10, 22)
 ISO = DAY.isoformat()
 IST = timezone(timedelta(hours=5, minutes=30))
-MIA = Path(__file__).resolve().parents[2]
+CORE = Path(__file__).resolve().parents[2]
 CUTS = ar.load_cuts()
 CFG = {"min_n": 30, "ci_level": 0.95, "bootstrap_samples": 200, "bootstrap_seed": 293}
 
@@ -350,7 +350,7 @@ def test_a_final_staged_target_is_the_exit_and_the_counts_add_up(tmp_path):
 
 def test_alert_review_keeps_no_local_copy_of_the_exit_rule():
     """T-2530: the one rule shared.contracts.event_kinds.closes_idea, no second spelling of it here."""
-    source = (MIA / "ideas" / "alert_review.py").read_text(encoding="utf-8")
+    source = (CORE / "ideas" / "alert_review.py").read_text(encoding="utf-8")
     assert "closes_idea(" in source and "TERMINAL_EVENT_KINDS" not in source and '"TARGET_' not in source
 
 
@@ -472,13 +472,13 @@ def test_board_get_route_is_read_only(fx, tmp_path):
 
 # -- boundaries ------------------------------------------------------------------------------------------------------
 def test_no_market_data_or_broker_client():
-    source = (MIA / "ideas" / "alert_review.py").read_text(encoding="utf-8")
+    source = (CORE / "ideas" / "alert_review.py").read_text(encoding="utf-8")
     for banned in ("market_data", "kiteconnect", "KiteConnect", "read_candles", "fetch_zerodha_candles",
                    "gateway_client", "historical_data"):
         assert banned not in source, banned
     code = ("import sys, ideas.alert_review, ideas.alert_review_router; "
             "bad = [m for m in sys.modules if m.split('.')[0] in ('market_data', 'kiteconnect')]; print(bad)")
-    out = subprocess.run([sys.executable, "-c", code], cwd=MIA, capture_output=True, text=True, timeout=120)
+    out = subprocess.run([sys.executable, "-c", code], cwd=CORE, capture_output=True, text=True, timeout=120)
     assert out.returncode == 0 and out.stdout.strip() == "[]", out.stderr[-500:]
 
 
@@ -489,8 +489,8 @@ def test_tagger_is_never_imported_by_gates_policy_or_risk():
                "backtest/sandbox/report.py"}
     pattern = re.compile(r"\balert_review\b")
     users = []
-    for path in MIA.rglob("*.py"):
-        rel = path.relative_to(MIA).as_posix()
+    for path in CORE.rglob("*.py"):
+        rel = path.relative_to(CORE).as_posix()
         if "/tests/" in f"/{rel}" or rel.startswith(".") or "node_modules" in rel or rel in allowed:
             continue
         text = path.read_text(encoding="utf-8", errors="ignore")

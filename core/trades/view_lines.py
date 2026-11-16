@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import Any
 
 from shared.contracts import kite_session
-from trades.personal_rules import _num
+from shared.contracts.numeric import parse_number
 
 # the events that are an alert on your own trade (trades.personal_trades ALERT_CLASS and the pullback reads)
 ALERT_TYPES = frozenset({"STOP_NEAR", "STOP_HIT", "TRAILING_STOP_HIT", "PLAN_EXIT_NEAR", "PLAN_EXIT_REACHED", "WATCH_LOST",
@@ -31,17 +31,17 @@ def keep(item: dict) -> dict | None:
     """Keep the gains: the stop the rules would move to and what it locks (``verdict.advised_stop``), or that the stop
     in force already locks a gain, or to book part at the target reached. None when there is nothing to keep."""
     verdict = item.get("verdict") or {}
-    entry, qty = _num(item.get("avg_price")), _num(item.get("quantity"))
+    entry, qty = parse_number(item.get("avg_price")), parse_number(item.get("quantity"))
     sign = -1 if str(item.get("side") or "").upper() == "SELL" else 1
 
     def locks(stop: float | None) -> float | None:
         return None if stop is None or entry is None or qty is None else round(sign * (stop - entry) * abs(qty), 2)
-    advised = _num(verdict.get("advised_stop"))
+    advised = parse_number(verdict.get("advised_stop"))
     if advised is not None:
         return {"word": "trail", "stop": advised, "locks": locks(advised), "help": verdict.get("headline")}
     if verdict.get("action") == "BOOK":
         return {"word": "book part", "stop": None, "locks": None, "help": verdict.get("headline")}
-    stop = _num((item.get("risk_now") or {}).get("stop"))
+    stop = parse_number((item.get("risk_now") or {}).get("stop"))
     held = locks(stop)
     if held is not None and held > 0:
         return {"word": "locked", "stop": stop, "locks": held, "help": "The stop in force is past your entry: this is kept if it fills."}
@@ -73,12 +73,12 @@ def _account_notes(block: dict, entries: dict) -> dict:
     record = (after or {}).get("record") if isinstance((after or {}).get("record"), dict) else None
     return {"advisories": [a["text"] for a in block.get("keep_advisories") or [] if isinstance(a, dict) and a.get("text")],
             "entries": entries.get("text") or entries.get("label"),
-            "given_back": _num(kept.get("given_back")) if kept.get("state") == "OK" else None,
-            "best": _num(kept.get("best")) if kept.get("state") == "OK" else None, "best_at": kept.get("best_at"),
+            "given_back": parse_number(kept.get("given_back")) if kept.get("state") == "OK" else None,
+            "best": parse_number(kept.get("best")) if kept.get("state") == "OK" else None, "best_at": kept.get("best_at"),
             "after_exit": None if not after else {
                 "name": after.get("name"), "underlying": after.get("underlying"), "exit_at": after.get("exit_at"),
                 "show_until": after.get("show_until"),
-                "reentries": (record or {}).get("reentries"), "won": (record or {}).get("won"), "net": _num((record or {}).get("net")),
+                "reentries": (record or {}).get("reentries"), "won": (record or {}).get("won"), "net": parse_number((record or {}).get("net")),
                 "window_minutes": (record or {}).get("window_minutes"), "lookback_days": (record or {}).get("lookback_days")}}
 
 

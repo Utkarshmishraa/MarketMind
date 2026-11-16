@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from datetime import date
 
+from shared.contracts import multileg_exits as mx
 from shared.contracts.money import group, rupee_price, rupees
 from ideas.ideas.strategy_ideas.propose import NO, YES
 
@@ -79,6 +80,23 @@ def event_lines(idea: dict) -> list[str]:
     return [_cut(f"Event check unavailable: {ev.get('detail') or 'not read'}")]
 
 
+def stop_line(idea: dict) -> str | None:
+    """The stop in words a person can check on the screen (owner 16 Nov 2026 night): a credit structure "Stop: received
+    Rs X, exit if it costs Rs 2X to close", a debit one "Stop: paid Rs X, exit if it is worth Rs Y or less"; the loss
+    named, capped by the max loss. None when the idea carries no exits (posted before they were attached)."""
+    terms = mx.stop_terms(idea.get("exits"), idea.get("net"), idea.get("net_rupees"), idea.get("max_loss"))
+    if terms is None:
+        return None
+    if terms["basis"] == mx.CREDIT_MULTIPLE:
+        tail = f" (the max loss, {rupees(terms['loss'])})" if terms["capped"] else f" (a loss of {rupees(terms['loss'])})"
+        return _cut(f"Stop: received {rupees(terms['received'])}, exit if it costs {rupees(terms['exit_at'])} to close"
+                    + tail)
+    if terms["basis"] == mx.SHARE_OF_DEBIT:
+        return _cut(f"Stop: paid {rupees(terms['paid'])}, exit if it is worth {rupees(terms['exit_at'])} or less "
+                    f"(a loss of {rupees(terms['loss'])})")
+    return _cut(f"Stop: exit at a loss of {rupees(terms['loss'])}")
+
+
 STATUS = {"TAKEABLE": "Certified, takeable", "CERTIFIABLE": "Certifiable", "WAITS_FOR_HOLDOUT": "Paper record",
           "PAPER_RECORD": "Paper record", "APPROVAL_HELD": "Approval on hold", "FAILED_HOLDOUT": "Not certified"}
 
@@ -93,6 +111,8 @@ def certification_lines(idea: dict) -> list[str]:
     """The certification state in words, then whether it is takeable (only with the owner's approval)."""
     cert = idea.get("certification") or {}
     said = [_cut(f"Certification: {cert['words']}")] if cert.get("words") else []
+    if cert.get("earliest_words") and not idea.get("takeable"):   # owner 16 Nov 2026 night: when it could be ready
+        said.append(_cut(f"When: {cert['earliest_words']}"))
     if idea.get("takeable"):
         return [*said, "Takeable: certified on its paper record and approved by you. Never an order."]
     return [*said, "Not takeable yet: it needs a certified paper record and your approval. Never an order."]
@@ -105,7 +125,7 @@ def card(idea: dict) -> dict:
     cost = (f"You receive {rupees(idea['net_rupees'])} now (credit)" if credit
             else f"You pay {rupees(idea['net_rupees'])} now (debit)")
     lines = [_cut(f"{_day(idea['expiry'])} expiry · {u} at {rupee_price(idea['spot'])}"),
-             *[leg_line(leg) for leg in idea["legs"]], _cut(cost),
+             *[leg_line(leg) for leg in idea["legs"]], _cut(cost), *[x for x in [stop_line(idea)] if x],
              _cut(f"Max loss {rupees(idea['max_loss'], unknown='not capped')} · "
                   f"Max profit {rupees(idea['max_profit'], unknown='not capped')}"),
              _cut(f"Breakevens at expiry: {_points(idea.get('breakevens'))}"),

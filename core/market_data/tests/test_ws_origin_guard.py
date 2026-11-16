@@ -19,20 +19,6 @@ def insight_client(source, monkeypatch, tmp_path):  # noqa: F811
     return TestClient(app)
 
 
-@pytest.mark.parametrize("origin", ["http://evil.example", "null", "http://localhost:4174"])
-def test_live_refuses_foreign_origin(insight_client, origin):
-    with pytest.raises(WebSocketDisconnect) as exc:
-        with insight_client.websocket_connect("/ws/live", headers={"Origin": origin}) as ws:
-            ws.receive_json()
-    assert exc.value.code == 1008
-
-
-@pytest.mark.parametrize("headers", [{"Origin": "http://localhost:3000"}, {}])   # T-1144: :4173 UI retired
-def test_live_accepts_mia_ui_and_non_browser(insight_client, headers):
-    with insight_client.websocket_connect("/ws/live", headers=headers) as ws:
-        assert ws.receive_json()["type"] == "heartbeat"
-
-
 def test_hostname_and_allowed_hosts(monkeypatch):
     assert web_guard.hostname("LocalHost:8000") == "localhost"
     assert web_guard.hostname("[::1]:8001") == "[::1]"

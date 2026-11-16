@@ -379,7 +379,7 @@ def test_plain_news_passes_the_level_rules(text):
 
 
 def test_the_level_rules_are_only_for_text_without_trade_evidence():
-    # The market explain / Desk path describes MIA's own idea's levels; its guard is unchanged (levels off).
+    # The market explain / Desk path describes core's own idea's levels; its guard is unchanged (levels off).
     described = "The idea's entry at 24500 and its stop at 24300 were set by MIA."
     assert forbidden_content(described) == []
     assert forbidden_content(described, levels=True)

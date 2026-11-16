@@ -4,7 +4,7 @@
     SMA-seeded EMA and Wilder RMA, TR with H-L on the first bar, Wilder ATR/RSI, the one flat-price RSI rule (100),
     TA-Lib MACD seeding (histogram from index 33), population-sd Bollinger, typical-price VWAP with session reset,
     the T-875 Supertrend fixture and the audit oracle's ADX.
-(2) Every former MIA copy now returns exactly the shared result (bit for bit): the signal engine's Python path and its
+(2) Every former core copy now returns exactly the shared result (bit for bit): the signal engine's Python path and its
     streaming IndicatorSeries, the ideas engine's Bar adapters and direct imports, the Orchestrator technical snapshot
     and the option chart projection. The server side is checked in broker/tests/test_wilder_indicators.py.
 SIMULATED data only."""
@@ -22,9 +22,9 @@ import pytest
 
 from shared.contracts import indicators as MI
 
-MIA = Path(__file__).resolve().parents[2]
-FIXTURES = MIA / "tests" / "fixtures"
-ORACLE = MIA / "tests" / "fixtures" / "indicator_oracle.py"   # the T-369 audit oracle
+CORE = Path(__file__).resolve().parents[2]
+FIXTURES = CORE / "tests" / "fixtures"
+ORACLE = CORE / "tests" / "fixtures" / "indicator_oracle.py"   # the T-369 audit oracle
 T0 = datetime(2026, 9, 1, 3, 45, tzinfo=timezone.utc)
 
 
@@ -148,7 +148,7 @@ def test_roc_and_period_validation():
 
 
 def test_the_shared_module_imports_the_standard_library_only():
-    tree = ast.parse((MIA / "shared" / "contracts" / "indicators.py").read_text(encoding="utf-8"))
+    tree = ast.parse((CORE / "shared" / "contracts" / "indicators.py").read_text(encoding="utf-8"))
     mods = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
     mods |= {n.module.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module}
     assert mods <= {"__future__", "math", "typing"}, mods

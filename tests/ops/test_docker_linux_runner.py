@@ -40,7 +40,7 @@ def test_runner_is_only_the_context_command_and_never_calls_docker_or_deletes():
 def _fixture_repo(tmp_path, extra: dict[str, str]):
     repo = tmp_path / "repo"
     files = {"core/app.py": "print('x')\n", "ai/src/aiad/__init__.py": "", "ai/pyproject.toml": "[project]\n",
-             # T-1772: every commit carries the AIAD dependency lock; the context fallback list names ai/requirements
+             # T-1772: every commit carries the ai dependency lock; the context fallback list names ai/requirements
              "ai/requirements/runtime.lock.txt": "fixture==1.0\n",
              "docs/designs/ux-register.json": "{}\n", **extra}
     for rel, text in files.items():

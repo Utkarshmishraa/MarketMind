@@ -1,19 +1,19 @@
 """The knowledge library behind desk answers (T-2143, owner 29 Oct: "RAG is not visible and not used to give better
 analysis").
 
-Root cause: AIAD's knowledge store (news, MIA decision evidence and reviews, ~26 k documents) was filled every few
+Root cause: ai's knowledge store (news, core decision evidence and reviews, ~26 k documents) was filled every few
 minutes, but no answer task read it: ``market/answer_question`` (Desk explain, ask and debrief) and
-``market/explain_decision`` sent the model only MIA's evidence, and only the server's research chat searched the
+``market/explain_decision`` sent the model only core's evidence, and only the server's research chat searched the
 store. Now a desk question about one stock or index retrieves up to LIBRARY_DOCS related library documents (news and
-notes; MIA's own records are already in the evidence) and sends them as a labelled ``library`` section, and the
-result names every document sent (title, date, source) so the Desk shows them. The library is background, never MIA's
+notes; core's own records are already in the evidence) and sends them as a labelled ``library`` section, and the
+result names every document sent (title, date, source) so the Desk shows them. The library is background, never core's
 evidence or advice; every figure in the answer is still checked against what was sent. Nothing here reads a
 credential, and a failed search is stated in the result, never hidden.
 
 T-2493 (Desk answers 29 Oct: ITC got "ITC Hotels" stories, CGPOWER got budget stories, one title twice, a 9-year-old
 story): a document is a source for a stock only when its headline or excerpt NAMES that company (``about``), one story
 is sent once (``store.same_story``), and stories older than LIBRARY_MAX_AGE_DAYS are left out unless the question asks
-for history. The library is explanation only: no MIA decision, gate, sizing or alert path reads it
+for history. The library is explanation only: no core decision, gate, sizing or alert path reads it
 (tests/ops/architecture/test_t2493_rag_never_decides.py).
 
 T-2453 (owner D5, 30 Oct): an Ask question may name several stocks or indices ("Compare TATAMOTORS and Maruti"):
@@ -39,7 +39,7 @@ LIBRARY_DOCS = 3          # documents sent with one question (prompt budget: ~3 
 LIBRARY_SYMBOLS = 3
 MARKET_SYMBOL = "NIFTY"
 EXCERPT_CHARS = 220       # characters of each document's best passage
-# MIA's own records: the desk evidence already carries them, so the library adds news and notes only; the retired
+# core's own records: the desk evidence already carries them, so the library adds news and notes only; the retired
 # NIFTY engine's records (T-2144) are never a source
 SKIP_TYPES = frozenset({"orchestrator_review", *RETIRED_SOURCE_TYPES})
 # T-2493 news age limit for Desk / Ask sources. Reason: measured 29 Oct on 187 Desk answers, sources had a median age of
@@ -82,7 +82,7 @@ def _when(value: Any) -> datetime | None:
 
 
 def library_item(item: dict, now: datetime, *, history: bool = False) -> bool:
-    """The ONE library rule (T-2478, T-2493): news and notes only, never MIA's own records or the retired engine's,
+    """The ONE library rule (T-2478, T-2493): news and notes only, never core's own records or the retired engine's,
     never a future-dated story, and no story older than LIBRARY_MAX_AGE_DAYS unless `history`. The desk (``retrieve``)
     and the client search's ``news_only`` switch (Ask MarketMind's facts card) both use it."""
     published = _when(item.get("publishedAt"))

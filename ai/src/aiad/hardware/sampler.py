@@ -1,6 +1,6 @@
 """GPU peak sampler: measures real VRAM/utilization during an inference window.
 
-Generalized from the idea in the server's GpuSampler (not its code): sampling uses AIAD's own bounded,
+Generalized from the idea in the server's GpuSampler (not its code): sampling uses ai's own bounded,
 environment-isolated nvidia-smi runner, a gentler default interval (each poll spawns a process),
 unknown stays None, and failures degrade to "no samples" rather than raising.
 """

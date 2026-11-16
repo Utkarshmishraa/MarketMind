@@ -18,15 +18,15 @@ from ideas.tests import test_t1723_session_ideas_and_history_view as t1723
 from ideas.tests.test_runtime import make_settings
 from ideas.tests.test_t1723_session_ideas_and_history_view import FRI, THU, saturday  # noqa: F401 (fixture)
 
-MIA = Path(__file__).resolve().parents[2]
+CORE = Path(__file__).resolve().parents[2]
 ROWS = t1723.ROWS + [("thu-stopped", THU, "STOP_HIT"), ("thu-lapsed", THU, "LAPSED")]
 
 
 def test_one_list_for_the_server_and_the_desk():
-    shared = set(json.loads((MIA / "config" / "idea_carry.json").read_text(encoding="utf-8"))["ended"])
+    shared = set(json.loads((CORE / "config" / "idea_carry.json").read_text(encoding="utf-8"))["ended"])
     assert store_mod.CARRY_ENDED == shared and store_mod.IDEA_TERMINAL_STATUS <= shared
     # T-3266: the browser's carry facts went with the old Desk; no web module keeps a second copy of the list
-    for js in (MIA / "web" / "lib" / "desk-logic").glob("*.js"):
+    for js in (CORE / "web" / "lib" / "desk-logic").glob("*.js"):
         assert not re.search(r"CARRY_ENDED = new Set\(\[", js.read_text(encoding="utf-8")), js.name
 
 

@@ -54,6 +54,7 @@ from typing import Callable
 from ideas import clock as clk
 from ideas.paper_ledger import PaperLedger
 from shared.observability.progress import Progress, minutes_words
+from shared.contracts.numeric import to_float
 
 SCHEMA = "research_loop/1"
 LABEL = "RESEARCH / SIMULATED"
@@ -71,14 +72,6 @@ _log = logging.getLogger(__name__)
 
 def _hash(value) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()[:16]
-
-
-def _num(value) -> float | None:
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return number if number == number and abs(number) != float("inf") else None
 
 
 def _r(value, digits=4):
@@ -302,7 +295,7 @@ def slice_minutes(history: list[dict], tf: str) -> float | None:
     """How long the newest DONE slice of ``tf`` took (None before the first)."""
     for body in history:
         for row in (body.get("matrix") or {}).get("timeframes") or []:
-            if row.get("timeframe") == tf and row.get("state") == "DONE" and _num(row.get("minutes")) is not None:
+            if row.get("timeframe") == tf and row.get("state") == "DONE" and to_float(row.get("minutes")) is not None:
                 return float(row["minutes"])
     return None
 

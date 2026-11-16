@@ -1,7 +1,7 @@
-"""News source configuration (T-1159: moved with the collector from MIA's server `market_feed.py` / `market_config.py`).
+"""News source configuration (T-1159: moved with the collector from core's server `market_feed.py` / `market_config.py`).
 
 The publisher list, Google RSS queries, keyword -> NSE symbol map and topic rules are the server's, copied verbatim so
-the AIAD collector tags stories exactly as the server did. T-2775: the stock names now come from the traded universe
+the ai collector tags stories exactly as the server did. T-2775: the stock names now come from the traded universe
 (`aiad.news.universe`: every Kite F&O stock by its company name, written to news_universe.json, keys
 `keyword_ticker_map`, `india_feed_queries`); without that file the static lists below are used, and the static map's
 stock entries are the curated aliases the universe keeps for traded symbols.
@@ -148,7 +148,7 @@ _cache: dict[str, tuple] = {}
 
 def _universe() -> tuple[list[tuple[str, str]], list[str], list[str]]:
     """The keyword map, India queries and the names traded companies share (T-3611): the traded-universe file (T-2775, aiad.news.universe: AIAD_NEWS_UNIVERSE_FILE,
-    else <AIAD data dir>/news_universe.json) when present and valid, else the static lists. Re-read only when the file
+    else <ai data dir>/news_universe.json) when present and valid, else the static lists. Re-read only when the file
     changes (every news read re-checks its tags)."""
     from aiad.news import universe
     path = universe.path()

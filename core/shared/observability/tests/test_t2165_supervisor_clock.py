@@ -16,7 +16,7 @@ from shared.observability.supervisor import STALE, Supervisor, SupervisorConfig,
 from shared.session import SYSTEM_CLOCK
 
 T0 = datetime(2026, 10, 29, 4, 0, tzinfo=timezone.utc)
-MIA = Path(supervision.__file__).resolve().parents[2]
+CORE = Path(supervision.__file__).resolve().parents[2]
 
 
 class FakeClock:
@@ -104,11 +104,11 @@ def test_system_clock_is_aware_utc_and_stop_tasks_is_bounded():
 
 
 def test_trades_imports_no_decisions_code_and_the_old_module_is_gone():
-    offenders = [str(p.relative_to(MIA)) for p in (MIA / "trades").rglob("*.py")
+    offenders = [str(p.relative_to(CORE)) for p in (CORE / "trades").rglob("*.py")
                  if "tests" not in p.parts
                  and re.search(r"^\s*(from|import)\s+ideas\b", p.read_text(encoding="utf-8"), re.M)]
     assert offenders == []
-    assert not (MIA / "ideas" / "supervisor.py").exists()
+    assert not (CORE / "ideas" / "supervisor.py").exists()
     from ideas import shutdown
     assert not hasattr(shutdown, "stop_tasks")
 

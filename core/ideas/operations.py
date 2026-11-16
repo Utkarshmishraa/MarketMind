@@ -220,7 +220,7 @@ def probe_targets(insight_data_url: str, port: int, tracker_url: str | None, env
         # T-3337: the web serves no /api/runtime (no pid), so its build stamp (GET /api/shell/machine 'build', the
         # container's MARKETMIND_BUILD_SHA) is read beside the liveness page: a new build is a web restart
         'CLIENT': (f'{web}/home', {'Host': '127.0.0.1:3000'}, f'{web}/api/shell/machine'),
-        'INSIGHT': f'{insight_data_url}/api/runtime',   # MIA's Kite-built Insight data service (:8004)
+        'INSIGHT': f'{insight_data_url}/api/runtime',   # core's Kite-built Insight data service (:8004)
         'ORCHESTRATOR': f'http://127.0.0.1:{port}/api/runtime',
         'TRACKER': f"{tracker_url or trades_client.DEFAULT_URL}/api/runtime",
     }
@@ -694,9 +694,6 @@ class Operations:
         async def slow():
             """T-1661: pages and data reads over budget, worst first (contract: docs/ARCHITECTURE.md section 11). Read-only."""
             return await asyncio.to_thread(self.slow)
-        @router.post('/batch')
-        async def batch():
-            return await self.probe()
         # T-491: the cached platform-health read model lives beside the collector it reads; it is mounted here because
         # this router is already included by the Orchestrator app (no new include point in api.py).
         outer = APIRouter()

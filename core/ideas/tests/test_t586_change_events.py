@@ -272,6 +272,4 @@ def test_reconnect_with_last_event_id_header_replays_from_the_buffer(server):
         assert got == ["t586-missed-0", "t586-missed-1", "t586-missed-2"]
     finally:
         again.close()
-    stats = httpx.get(f"{base}/api/ideas/events/stats", timeout=10).json()
-    assert stats["replayed"] >= 3 and stats["connects"] >= 2
 

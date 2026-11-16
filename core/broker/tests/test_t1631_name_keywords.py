@@ -1,7 +1,7 @@
 """T-1631: the Nifty-500 keyword builder added each company's first word as a shorthand ("indian" -> INDIANB from
 "Indian Bank", "bank" -> BANKBARODA from "Bank of Baroda"), so one common word tagged the wrong stock in news. The
 builder now keeps the full name and the name without filler words; a first word only when it is a hand-made alias of
-the same symbol in _STATIC_KEYWORD_MAP ("maruti"). AIAD reads this output as is (its fixture is the file below)."""
+the same symbol in _STATIC_KEYWORD_MAP ("maruti"). ai reads this output as is (its fixture is the file below)."""
 import json
 from pathlib import Path
 

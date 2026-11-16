@@ -1,9 +1,9 @@
 """T-1652 / G9: the watchdog's change freeze (freeze_now) and market-hours AI load (warm_step / ai_warm_decision) ask the
 one hold rule (scripts/mm_policy.py day_window over the one schedule reader), so the cited Diwali Muhurat session on
 Sun 8 Nov 2026 (14:05-15:50, cash open 14:20; NSE/FAOP/76940, NSE/CMTR/76941) is frozen from 13:20 (the regular 60 min
-lead) and warmed from 14:00 (20 min before the open) to 15:50, and the load tells AIAD that end
+lead) and warmed from 14:00 (20 min before the open) to 15:50, and the load tells ai that end
 (`ai-router warm --until 15:50`). Fixed clocks against the REAL schedule files. Fails on the old watchdog: freeze and
-warm used only the bare span 14:05-15:50 (no lead before the pre-open) and the load sent no end, so AIAD kept its idle
+warm used only the bare span 14:05-15:50 (no lead before the pre-open) and the load sent no end, so ai kept its idle
 30 min keep-alive on a Sunday and the watchdog reloaded the model every 10 minutes."""
 import importlib.util
 import subprocess

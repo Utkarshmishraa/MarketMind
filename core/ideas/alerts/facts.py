@@ -13,6 +13,7 @@ from datetime import datetime, timedelta
 
 from shared.contracts.event_kinds import STOP_HIT_KINDS, target_number
 from ideas.alerts.model import IST, Fact, alert_id, parse_time
+from shared.contracts.numeric import to_float
 
 DESK_CHECK = "DESK_CHECK"
 DERIVED_KINDS = ("QUOTE_STALE", "STOP_APPROACHING", "TARGET_APPROACHING")
@@ -28,14 +29,6 @@ NEW_ENTRY_STATUSES = ("PENDING_APPROVAL", "ALERT_ONLY", *NOT_ALERT_STATUSES)
 # Desk showed never reached history. The expiry note of a held idea is an INFO alert (no sound, no banner); the row
 # keeps HELD_BACKTEST and every other held row (its entry, target, stop) stays out of the alerts, as before.
 HELD_END_NOTES = ("IDEA_EXPIRED",)
-
-
-def _num(value) -> float | None:
-    try:
-        out = float(value)
-    except (TypeError, ValueError):
-        return None
-    return out if out == out and abs(out) != float("inf") else None
 
 
 def _contract(payload: dict) -> dict:
@@ -131,19 +124,19 @@ def from_inbox(item: dict, acfg: dict | None, at: datetime | None = None) -> Fac
 
 def row_stop(row: dict) -> float | None:
     """T-2050: the stop a Desk check measures is the stop IN FORCE the Tracker sends (level_sources.in_force, T-2003: your
-    plan > your GTT > MIA rule with its trail), the one every view shows; never a tighter MIA trail (26 Oct NIFTY 22600 CE:
+    plan > your GTT > core rule with its trail), the one every view shows; never a tighter core trail (26 Oct NIFTY 22600 CE:
     trail 150.60 vs your GTT 120). A row without an in-force answer keeps its own stop (alerts-fx.js rowStop, same rule)."""
     force = (row.get("level_sources") or {}).get("in_force") if isinstance(row.get("level_sources"), dict) else None
     if isinstance(force, dict):
-        return _num(force.get("stop"))
-    return _num(row.get("current_stop") if row.get("current_stop") is not None else row.get("stop"))
+        return to_float(force.get("stop"))
+    return to_float(row.get("current_stop") if row.get("current_stop") is not None else row.get("stop"))
 
 
 def _is_long(row: dict) -> bool:
     side = str(row.get("side") or "").upper()
     if side in ("BUY", "SELL"):
         return side == "BUY"
-    stop, avg = row_stop(row), _num(row.get("avg_price"))
+    stop, avg = row_stop(row), to_float(row.get("avg_price"))
     return stop < avg if stop is not None and avg is not None else True
 
 
@@ -190,7 +183,7 @@ def derived(active: list[dict] | None, now: datetime, cfg: dict, open_ids=frozen
             continue
         base = dict(subject=f"pos:{key}", producer=DESK_CHECK, at=now, position_id=key, category="PERSONAL_TRADE",
                     symbol=r.get("underlying"), tradingsymbol=r.get("tradingsymbol"), title=r.get("name"))
-        age = _num(r.get("quote_age_seconds"))
+        age = to_float(r.get("quote_age_seconds"))
         as_of = now - timedelta(seconds=age) if age is not None else None
         if r.get("quote_stale"):
             if r.get("quote_state") == "AWAITING_OPEN":   # T-3458: a pre-open price in the open's first minute: no
@@ -198,7 +191,7 @@ def derived(active: list[dict] | None, now: datetime, cfg: dict, open_ids=frozen
             out.append(Fact(kind="QUOTE_STALE", severity="action", producer_ref="", data_as_of=as_of,
                             data_source="quote", detail={"quote_age_seconds": age}, **base))
             continue
-        ltp, avg = _num(r.get("ltp")), _num(r.get("avg_price"))
+        ltp, avg = to_float(r.get("ltp")), to_float(r.get("avg_price"))
         if ltp is None or avg is None:
             continue
         stop_hit, targets_hit = levels_reached(r)
@@ -215,7 +208,7 @@ def derived(active: list[dict] | None, now: datetime, cfg: dict, open_ids=frozen
             if (left > 0 or hold) and denom > 0 and left / denom <= line and (hold or told.get(key) != stop):
                 out.append(Fact(kind="STOP_APPROACHING", severity="action", producer_ref="", data_as_of=as_of,
                                 data_source="quote", detail={"stop": stop, "ltp": ltp}, **base))
-        targets = sorted((t for t in (_num(x) for x in (r.get("targets") or [])) if t is not None), key=lambda t: sgn * t)
+        targets = sorted((t for t in (to_float(x) for x in (r.get("targets") or [])) if t is not None), key=lambda t: sgn * t)
         nxt = next(((i, t) for i, t in enumerate(targets) if i >= targets_hit and sgn * (t - ltp) > 0), None)
         if nxt is not None:
             idx, target = nxt
@@ -253,8 +246,8 @@ def _quote_facts(q: dict) -> dict:
 
 def hard_to_exit(q: dict, factor: float) -> bool:
     """A judged quote (liquidity.build_quote) with no bid to sell into, or a spread past ``factor`` x the limit. Volume or open interest under its limit with a tight spread is thin, not hard to leave."""
-    spread, limit = _num(q.get("spread_pct")), _num((q.get("limits") or {}).get("max_spread_pct"))
-    return not (_num(q.get("bid")) or 0) > 0 or (spread is not None and limit is not None and spread > limit * factor)
+    spread, limit = to_float(q.get("spread_pct")), to_float((q.get("limits") or {}).get("max_spread_pct"))
+    return not (to_float(q.get("bid")) or 0) > 0 or (spread is not None and limit is not None and spread > limit * factor)
 
 
 def exit_read(q: dict | None, factor: float) -> str:
@@ -273,8 +266,8 @@ def read_failed(q: dict) -> bool:
 
 def liquidity_clear(q: dict, margin: float, factor: float) -> bool:
     """Back under the hard-to-exit line by ``margin`` (a share of it), with a bid: a spread sitting on the line stays one alert."""
-    spread, limit = _num(q.get("spread_pct")), _num((q.get("limits") or {}).get("max_spread_pct"))
-    return (_num(q.get("bid")) or 0) > 0 and spread is not None and limit is not None and spread <= limit * factor * (1 - margin)
+    spread, limit = to_float(q.get("spread_pct")), to_float((q.get("limits") or {}).get("max_spread_pct"))
+    return (to_float(q.get("bid")) or 0) > 0 and spread is not None and limit is not None and spread <= limit * factor * (1 - margin)
 
 
 def _reason_kinds(q: dict) -> frozenset[str]:
@@ -285,12 +278,12 @@ def _reason_kinds(q: dict) -> frozenset[str]:
 def material_step(q: dict, before: dict, step: float) -> bool:
     """T-2002: is this thin read materially worse than ``before`` (the last firing's read, or the quote the idea was
     shown with)? No bid where there was one, a limit past that was not past, or the spread up by ``step`` of it."""
-    had_bid, bid = (_num(before.get("bid")) or 0) > 0, (_num(q.get("bid")) or 0) > 0
+    had_bid, bid = (to_float(before.get("bid")) or 0) > 0, (to_float(q.get("bid")) or 0) > 0
     if had_bid and not bid:
         return True
     if before.get("reasons") is not None and not _reason_kinds(q) <= _reason_kinds(before):
         return True
-    spread, was = _num(q.get("spread_pct")), _num(before.get("spread_pct"))
+    spread, was = to_float(q.get("spread_pct")), to_float(before.get("spread_pct"))
     return spread is not None and (was is None or spread >= was * (1 + step))
 
 

@@ -13,7 +13,7 @@ an exclusive lock (POSIX flock), so separate processes share it; without the loc
 process.
 T-413 (8 Oct 2026): the state directory must be the SAME for every service. The temp directory is not: every unit has
 PrivateTmp=true, so each service had its own budget. Directory, first that is usable: MIA_KITE_LIMITER_DIR (set to
-/run/mia/kite-limiter in every MIA unit; created by /etc/tmpfiles.d/mia.conf), KITE_LIMITER_DIR (older name),
+/run/mia/kite-limiter in every core unit; created by /etc/tmpfiles.d/mia.conf), KITE_LIMITER_DIR (older name),
 /run/mia/kite-limiter when it exists and is writable (manual runs as the service user), else the temp directory
 (dev machines and tests). No network and no credentials here. Hooks: `await acquire(family)` for async clients, `acquire_sync(family)` for
 threads and scripts; `family_for_path(path)` maps a Kite URL path to its family.

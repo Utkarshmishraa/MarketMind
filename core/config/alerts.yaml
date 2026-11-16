@@ -18,7 +18,7 @@ tiers:
     # T-890 (owner 16 Oct: no personal rules): DAILY_BUDGET_USED / DAILY_BUDGET_LOW / DAILY_LIMIT_REACHED / LIMIT_LOSS_EXIT
     # are retired with the personal daily budget and loss limit (T-882 / T-887); stored rows fall to INFO.
     # T-502 (desk 7 Oct #5, D-24 "exits always sound": recommended by the UI/UX review 04-ui-ux.md 6.1-6.3 and the market
-    # expert panel 8 Oct Q4; accepted by the owner 9 Oct 2026 ~08:00; T-879): an MIA idea's TIME_EXIT / EXPIRY_EXIT is CRITICAL when you hold
+    # expert panel 8 Oct Q4; accepted by the owner 9 Oct 2026 ~08:00; T-879): a core idea's TIME_EXIT / EXPIRY_EXIT is CRITICAL when you hold
     # it (an ENTERED idea <-> position link at the event time); the Tracker emits no time / expiry exit of its own.
     # T-1040 (approve-to-track AT-6, UX table "Still holding N min later": one re-fire, then silence): PLAN_EXIT_OVERDUE,
     # a tracked trade (ENTERED link) still open service.plan_exit_overdue_minutes after its plan ended. Once per link.
@@ -40,7 +40,7 @@ tiers:
     # AT-8 (T-1042, owner 18 Oct): only while you TRACK the idea (approved: waiting for your buy, or bought; link state
     # WAITING_ENTRY / ENTERED, ideas/alert_budget.TRACKED_LINK_STATES). A stop hit on an idea you did not take
     # is INFO, the same tier as that idea's target hit.
-    # A STOP_HIT on an MIA idea (premium stop, or the underlying invalidation: reason UNDERLYING_INVALIDATION) is emitted
+    # A STOP_HIT on a core idea (premium stop, or the underlying invalidation: reason UNDERLYING_INVALIDATION) is emitted
     # only while the idea is ACTIVATED (ideas/lifecycle.py), so an approver who has not linked a fill yet still sees that
     # the setup failed. Held ideas stay CRITICAL above. Only rows of these categories that carry an idea_id qualify.
     categories: [OPTION_IDEA, STOCK_IDEA]

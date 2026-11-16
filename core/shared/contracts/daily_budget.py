@@ -103,7 +103,7 @@ def _tariff_exit(leg: dict, stop: float, qty: float, costs: dict | None, exit_si
 
 def leg_at_stop(leg: dict, costs: dict | None, settled: bool = False) -> dict:
     """{pnl_at_stop, gross_at_stop, exit_charges, exit_slippage, entry_charges, reason} for one OPEN leg (see the module
-    formula). T-2050 (live 29 Oct, RELIANCE NOV 1200 CE: "If the price falls to MIA rule stop 38.15, the loss is not
+    formula). T-2050 (live 29 Oct, RELIANCE NOV 1200 CE: "If the price falls to core rule stop 38.15, the loss is not
     known" while its ladder showed +6,000 there): ``gross_at_stop`` = side x (stop - avg_entry) x open_qty, before
     charges, for any segment and either side, known whenever the stop, entry, quantity and side are; ``pnl_at_stop``
     (charges and slippage included) stays None while a charge is unknown."""

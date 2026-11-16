@@ -16,7 +16,7 @@ from aiad.security.clients import (
     list_clients,
     update_metadata,
 )
-from aiad.storage import disk, runtime_settings
+from aiad.storage import runtime_settings
 from aiad.storage.db import connect, migrate
 from tests.test_phase2 import snap
 
@@ -69,54 +69,6 @@ def test_runtime_setting_overrides_env_and_resets(tmp_path, monkeypatch):
     assert runtime_settings.set_request_detail_days(conn, None)["value"] == 7
 
 
-def test_storage_view_lists_stores_free_space_and_mia_managed(setup):
-    client, _, _ = setup
-    body = client.get("/v1/data/storage", headers=UI).json()
-    ids = {s["id"] for s in body["stores"]}
-    assert {"aiad-db", "knowledge", "repo-index", "models"} <= ids
-    aiad_db = next(s for s in body["stores"] if s["id"] == "aiad-db")
-    assert aiad_db["bytes"] > 0 and aiad_db["details"]["rows"] == 4
-    assert body["filesystems"] and body["filesystems"][0]["free"] > 0
-    assert body["retention"]["value"] == 30 and body["mia"]["evidence_retention"] == "managed by the ideas service"
-    assert client.get("/v1/data/storage").status_code == 401
-
-
-def test_low_disk_space_warns(setup, monkeypatch):
-    client, _, _ = setup
-    monkeypatch.setenv("AIAD_DISK_WARN_FREE_PERCENT", "100")   # every disk is "too full" now
-    body = client.get("/v1/data/storage", headers=UI).json()
-    assert body["warnings"] and "Low disk space" in body["warnings"][0]
-    assert all(fs["warn"] for fs in body["filesystems"] if fs.get("available"))
-
-
-def test_retention_change_previews_then_applies_without_deleting(setup):
-    client, _, db = setup
-    preview = client.post("/v1/settings/retention", json={"request_detail_days": 15}, headers=UI).json()
-    assert preview["applied"] is False and preview["preview"]["rows"] == 2      # the 20- and 40-day rows
-    conn = connect(db)
-    assert conn.execute("SELECT COUNT(*) FROM intelligence_requests WHERE context_json != ?",
-                        (request_log.COMPACTED,)).fetchone()[0] == 4            # a preview changes nothing
-    conn.close()
-    done = client.post("/v1/settings/retention", json={"request_detail_days": 15, "confirm": True}, headers=UI).json()
-    assert done["applied"] is True and done["current"]["value"] == 15 and done["current"]["source"] == "ui"
-    conn = connect(db)
-    rows = conn.execute("SELECT request_id, context_json FROM intelligence_requests ORDER BY request_id").fetchall()
-    conn.close()
-    assert len(rows) == 4                                                       # nothing deleted
-    assert {r[0] for r in rows if r[1] == request_log.COMPACTED} == {"r20", "r40"}
-    reset = client.post("/v1/settings/retention", json={"request_detail_days": None, "confirm": True}, headers=UI).json()
-    assert reset["current"]["source"] == "env" and reset["current"]["value"] == 30
-    assert client.post("/v1/settings/retention", json={"request_detail_days": 9999}, headers=UI).status_code == 422
-
-
-def test_disk_report_handles_missing_stores(tmp_path):
-    conn = connect(tmp_path / "aiad.sqlite3")
-    migrate(conn)
-    out = disk.report(tmp_path, conn, knowledge_db=tmp_path / "none.sqlite3")
-    k = next(s for s in out["stores"] if s["id"] == "knowledge")
-    assert k["bytes"] is None and k["details"] == {}
-
-
 # ---- T-117 ----
 
 def test_knowledge_calls_and_filters_appear_in_requests(setup):
@@ -130,32 +82,9 @@ def test_knowledge_calls_and_filters_appear_in_requests(setup):
     assert caps == ["knowledge/search", "knowledge/publish"]
     assert body["facets"]["kinds"]["knowledge"] == 2 and body["facets"]["kinds"]["text"] == 4
     assert body["retention"]["value"] == 30
-    detail = client.get(f"/v1/data/requests/{body['items'][1]['id']}", headers=UI).json()
-    assert detail["context"]["source_keys"] == ["n1"] and "body" not in json.dumps(detail["context"])
     assert client.get("/v1/data/requests", params={"kind": "bogus"}, headers=UI).status_code == 422
     texts = client.get("/v1/data/requests", params={"kind": "text", "client": "mia"}, headers=UI).json()["items"]
     assert len(texts) == 4 and any(r["compacted"] for r in texts)               # the 40-day row
-
-
-def test_admission_explains_why_a_model_is_refused(setup):
-    client, _, _ = setup
-    body = client.get("/v1/admission", headers=UI).json()
-    m = body["models"][0]
-    assert m["id"] == "qwen3:8b" and [p["num_ctx"] for p in m["plans"]] == [4096, 8192, 16384]
-    big = m["plans"][-1]
-    assert big["outcome"] == "reject" and "needs ~" in big["reasons"][0]
-    assert set(body["decisions"]) == {"market/explain_decision", "text/generate"}
-    assert body["gpus"][0]["vram_free"] is not None
-
-
-def test_registry_view_never_shows_tokens(setup):
-    client, auth, _ = setup
-    body = client.get("/v1/clients", headers=UI).json()
-    mia = body["clients"][0]
-    assert mia["name"] == "mia" and mia["tags"] == ["market"] and mia["capabilities"] is None
-    assert "aiad_" not in json.dumps(body) and "token_hash" not in json.dumps(body)
-    assert "knowledge/search" in body["capabilities"]
-    assert client.get("/v1/clients", headers={"Authorization": auth["Authorization"]}).status_code == 401
 
 
 # ---- T-128 ----

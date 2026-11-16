@@ -90,7 +90,7 @@ class Settings:
     zerodha_instrument: str
     # Phase 3+
     insight_option_path: str = "/api/market/option-chain/{symbol}"
-    # Owner 20 Oct: ONE setting for MIA's Kite-built Insight data service (INSIGHT_DATA_BASE_URL). It replaced
+    # Owner 20 Oct: ONE setting for core's Kite-built Insight data service (INSIGHT_DATA_BASE_URL). It replaced
     # INSIGHT_API_BASE_URL (the retired remote Fyers-backed server) and INSIGHT_OPTION_BASE_URL. Local services only.
     insight_data_url: str = "http://127.0.0.1:8004"
     config_dir: Path = Path("config")

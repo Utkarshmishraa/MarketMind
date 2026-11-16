@@ -228,7 +228,7 @@ def _run_text(
     extra_check=None,
     **run_kw: Any,
 ) -> IntelligenceResult:
-    """`text/generate`: the host's own instructions, AIAD's model choice and output validation.
+    """`text/generate`: the host's own instructions, ai's model choice and output validation.
     `ctx_override` + `extra_check` let another capability (trade desk) reuse this path with its own prompt and
     an additional answer check (grounding); the context is then validated by the caller."""
     if ctx_override is not None:
@@ -380,7 +380,7 @@ def _desk_inputs(req: IntelligenceRequest, search: library.Search | None, now: d
     if library_rows:
         ctx = trade_desk.DeskContext(question=ctx.question,
                                      evidence={**ctx.evidence, "library_note": library.NOTE, "library": library_rows})
-    # T-2179: every BUY / SELL side in the evidence (AIAD's own gather or MIA's) is shown in the words the output guard
+    # T-2179: every BUY / SELL side in the evidence (ai's own gather or core's) is shown in the words the output guard
     # accepts, as for the explanation (T-2177); the guard is unchanged
     ctx = trade_desk.DeskContext(question=ctx.question, evidence=market.neutral_sides(ctx.evidence))
     # T-500 / E-06: build_prompt keeps the prompt within trade_desk.PROMPT_CHARS by whole evidence sections; a character
@@ -402,7 +402,7 @@ def desk_problems(answer: str, ctx: trade_desk.DeskContext, text_ctx: text.TextC
 
 def _run_desk(req: IntelligenceRequest, conn: sqlite3.Connection, *, search: library.Search | None = None,
               now: datetime | None = None, **kw: Any) -> IntelligenceResult:
-    """`market/answer_question` (T-178): a question about MIA's trades, answered only from the evidence sent."""
+    """`market/answer_question` (T-178): a question about core's trades, answered only from the evidence sent."""
     ctx, text_ctx, sources, retrieval = _desk_inputs(req, search, now)
     if text_ctx is None:
         return ctx

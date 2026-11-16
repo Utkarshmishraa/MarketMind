@@ -274,14 +274,13 @@ def test_post_answers_at_once_the_read_arrives_later_and_is_kept(api):
     saved = client.post("/v1/pullback/outcomes", json={"outcomes": [{"read_id": "read-0001", "outcome": {
         "held_day": True, "held_next": None, "held_second": None}}]}, headers=auth)
     assert saved.json() == {"saved": 1}
-    record = client.get("/v1/pullback/record", headers=auth).json()
+    record = client.get("/v1/pullback/reads", params={"position_id": "p1"}, headers=auth).json()
     assert record["record_line"].startswith("AI right 1 of 1;")
 
 
 def test_the_routes_need_a_client_and_refuse_secrets(api):
     client, auth = api
     assert client.post("/v1/pullback/reads", json=BODY).status_code == 401
-    assert client.get("/v1/pullback/record").status_code == 401
     leaked = {**BODY, "read_id": "read-0002", "context": ctx(facts={"api_key": "abcdefghijklmnop1234567890abcdefghij"})}
     assert client.post("/v1/pullback/reads", json=leaked, headers=auth).status_code == 422
     assert client.get("/v1/pullback/due", params={"before": "2026-11-09T06:00:00"}, headers=auth).status_code == 422

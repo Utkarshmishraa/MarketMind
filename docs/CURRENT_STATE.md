@@ -8,25 +8,25 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `fc2185c7` | 16 Nov 19:19 IST | deploy/gate of fc2185c7, check passed |
-| broker | `fc2185c7` | 16 Nov 19:19 IST | deploy/gate of fc2185c7, check passed |
+| ai | `8e77c521` | 16 Nov 21:32 IST | deploy/gate of 8e77c521, check passed |
+| broker | `8e77c521` | 16 Nov 21:32 IST | deploy/gate of 8e77c521, check passed |
 | collector | `fc2185c7` | 16 Nov 19:21 IST | deploy collector fc2185c7, check passed |
-| ideas | `fc2185c7` | 16 Nov 19:19 IST | deploy/gate of fc2185c7, check passed |
-| jobs | `fc2185c7` | 16 Nov 19:19 IST | deploy/gate of fc2185c7, check passed |
-| market-data | `fc2185c7` | 16 Nov 19:19 IST | deploy/gate of fc2185c7, check passed |
-| trades | `fc2185c7` | 16 Nov 19:19 IST | deploy/gate of fc2185c7, check passed |
-| web | `fc2185c7` | 16 Nov 19:19 IST | deploy/gate of fc2185c7, check passed |
+| ideas | `8e77c521` | 16 Nov 21:32 IST | deploy/gate of 8e77c521, check passed |
+| jobs | `8e77c521` | 16 Nov 21:32 IST | deploy/gate of 8e77c521, check passed |
+| market-data | `8e77c521` | 16 Nov 21:32 IST | deploy/gate of 8e77c521, check passed |
+| trades | `8e77c521` | 16 Nov 21:32 IST | deploy/gate of 8e77c521, check passed |
+| web | `8e77c521` | 16 Nov 21:32 IST | deploy/gate of 8e77c521, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 16 Nov 21:32 IST · `8e77c521` · deployed, check passed · T-3714, T-3726, T-3727, T-3729
 - 16 Nov 19:21 IST · `fc2185c7` · collector deployed, check passed · collector at fc2185c7; no ticket names this commit
 - 16 Nov 19:19 IST · `fc2185c7` · deployed, check passed · T-3084, T-3088, T-3259, T-3385, T-3416, T-3473, T-3474, T-3486, T-3488, T-3491, T-3492, T-3493, T-3494, T-3498, T-3499, T-3506, T-3510, T-3523, T-3542, T-3558, T-3561, T-3566, T-3577, T-3585, T-3601, T-3616, T-3618, T-3619, T-3638, T-3652, T-3732
 - 16 Nov 16:05 IST · `52301ece` · deployed, check passed · every service at 52301ece; no ticket names this commit
 - 16 Nov 14:48 IST · `cbc65889` · hotfix: web, check passed · web at cbc65889; no ticket names this commit
-- 16 Nov 13:52 IST · `fd507e97` · hotfix: ideas, check passed · ideas at fd507e97; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (31):
+**Open P0/P1 tickets** (43):
 
 - T-3372 P0 (in review): 7 Dec 2026 session rules: 4 UNVALIDATED rows (close time, F&O close method, two windows); read the NSE implem…
 - T-3373 P0 (in progress): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
@@ -43,17 +43,17 @@
 - T-3727 P1 (in review): breakouts and breakdowns on every index, both sides, each on its own trend (index watch)
 - T-3728 P1 (in progress): UI refinement of every page: one design, Ideas by kind, one alert surface, Home index switcher
 - T-3729 P1 (in review): new idea kinds: hedges for holdings and the portfolio, single-leg option sell ideas, holding review on Ideas
-- T-3730 P1 (in progress): multi-leg strategies become takeable: replay on recorded quotes, daily paper record, certification rule, owne…
+- T-3730 P1 (in review): multi-leg strategies become takeable: replay on recorded quotes, daily paper record, certification rule, owne…
 - T-3732 P1 (in review): machine and pipeline: parallel heavy runs by capacity (max 4), checks once per tree, idle-process reaper, no…
 - T-3733 P1 (in progress): every file has one role: remove unused files, dead routes, duplicates and old names (MIA, AIAD); split the si…
-- T-3735 P1 (todo): Performance program: every slow read and page back under its budget for 5 sessions in a row
+- T-3735 P1 (in progress): Performance program: every slow read and page back under its budget for 5 sessions in a row
 - T-3737 P1 (todo): Data and capture correctness program: repairs, BSE as a first-class market, capture capacity on two keys, col…
 - T-3738 P1 (todo): News facts honest on screen: one symbol rule from the resolver, and an alert when an official source goes emp…
 - T-3740 P1 (todo): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
 - T-3741 P1 (todo): Execution cost measured per alert: bid, ask and depth at fire and +10/+30/+60 s, the owner's real fill, and a…
 - T-3743 P1 (todo): Automate the lead's manual steps: in-session live checks, DONE proposals, perf auto-close, night cleanup, bac…
 - T-3745 P1 (todo): Retire the NSE and BSE website API calls and yfinance in broker; candles from Kite only
-- … and 6 more (Development page)
+- … and 18 more (Development page)
 
 **Waits on the owner** (1; the Development page's Needs you rule):
 
@@ -120,7 +120,7 @@ Section 3 is **live** since the 29-30 Oct releases (PRs #105-#108).
   | market-data | the one Kite REST owner: quotes, option chains, OI, history; the minute Recorder (T-2105) |
   | live-signals | the one Kite WebSocket: ticks, bars, signals (observe-only) |
   | jobs | `batches.yaml` loop: after-close chain, nightly history, backtests, archives |
-  | ai | AIAD backend: news writer, knowledge, AI answers (always on this PC) |
+  | ai | ai backend: news writer, knowledge, AI answers (always on this PC) |
 
   Ollama (local Qwen) runs on Windows, outside Docker; it unloads its model at the market-window end.
 - **Day cycle:** `scripts/mm.ps1 start` in the morning (last good release, health, readiness, waits for the Kite

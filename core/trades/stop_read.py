@@ -34,7 +34,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from shared.contracts.money import rupee_price
-from trades.personal_rules import _num, _parse
+from trades.personal_rules import _parse
+from shared.contracts.numeric import parse_number
 
 STOP_PRICE_DOUBT = "STOP_PRICE_DOUBT"
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "ideas.yaml"
@@ -52,7 +53,7 @@ def load_config(path: Path | str | None = None) -> dict | None:
         log.warning("stop_read config unreadable (every read through a stop fires): %s", exc)
         return None
     keys = ("confirm_prints", "stale_trade_seconds", "book_max_age_seconds", "opening_wait_seconds", "quote_retry_seconds")
-    cfg = {k: _num(raw.get(k)) for k in keys}
+    cfg = {k: parse_number(raw.get(k)) for k in keys}
     if any(v is None or v < 0 for v in cfg.values()) or cfg["confirm_prints"] < 1:
         log.warning("stop_read config invalid (every read through a stop fires): %r", raw)
         return None
@@ -84,7 +85,7 @@ def _exit_side(book: dict | None, sign: int, now: datetime, cfg: dict) -> tuple[
     """(best bid of a long / best ask of a short, its age) while fresh; (None, age) otherwise."""
     if not isinstance(book, dict):
         return None, None
-    price, age = _num(book.get("bid" if sign > 0 else "ask")), _age(now, book.get("at"))
+    price, age = parse_number(book.get("bid" if sign > 0 else "ask")), _age(now, book.get("at"))
     if price is None or price <= 0 or age is None or age > cfg["book_max_age_seconds"]:
         return None, age
     return price, age
@@ -98,7 +99,7 @@ def _book_words(price: float | None, age: float | None, sign: int) -> str:
 def _state(pos: dict, stop: float) -> dict:
     """The count of this stop level, kept on the leg."""
     state = pos.get("stop_read")
-    if not isinstance(state, dict) or _num(state.get("level")) != stop:
+    if not isinstance(state, dict) or parse_number(state.get("level")) != stop:
         state = {"level": stop, "prints": []}
         pos["stop_read"] = state
     return state
@@ -114,7 +115,7 @@ def judge(pos: dict, stop: float, sign: int, now: datetime, cfg: dict | None, op
           quote: dict | None = None) -> Read:
     """The read of this leg's price against ``stop``. ``quote`` = an option quote {bid, ask, at} asked for after an
     ``ask_quote`` answer. Keeps its count on ``pos["stop_read"]``."""
-    ltp = _num(pos.get("ltp"))
+    ltp = parse_number(pos.get("ltp"))
     if ltp is None:
         return Read()
     source = pos.get("price_source")
@@ -159,7 +160,7 @@ def judge(pos: dict, stop: float, sign: int, now: datetime, cfg: dict | None, op
 def _judge_rest(pos: dict, stop: float, sign: int, now: datetime, cfg: dict, state: dict, ltp: float, quote: dict | None,
                 facts: dict) -> Read:
     tick = pos.get("last_tick") if isinstance(pos.get("last_tick"), dict) else None
-    tick_ltp = _num((tick or {}).get("ltp"))
+    tick_ltp = parse_number((tick or {}).get("ltp"))
     if tick_ltp is None:
         return Read(hit=True, basis="Kite's positions read (no stream trade today to compare)", facts=facts)
     if sign * (tick_ltp - stop) <= 0:
@@ -183,7 +184,7 @@ def _judge_rest(pos: dict, stop: float, sign: int, now: datetime, cfg: dict, sta
 
 def _print_quantity(pos: dict) -> float | None:
     book = pos.get("book") if isinstance(pos.get("book"), dict) else {}
-    now, before = _num(book.get("volume")), _num(book.get("previous_volume"))
+    now, before = parse_number(book.get("volume")), parse_number(book.get("previous_volume"))
     return now - before if now is not None and before is not None and now > before else None
 
 
@@ -204,4 +205,4 @@ def quote_body(body) -> dict | None:
     no time or no leg, so an unreadable answer is never taken for a book."""
     if not isinstance(body, dict) or not isinstance(body.get("leg"), dict) or not isinstance(body.get("timestamp"), str):
         return None
-    return {"bid": _num(body["leg"].get("bidprice")), "ask": _num(body["leg"].get("askPrice")), "at": body["timestamp"]}
+    return {"bid": parse_number(body["leg"].get("bidprice")), "ask": parse_number(body["leg"].get("askPrice")), "at": body["timestamp"]}

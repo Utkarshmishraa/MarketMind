@@ -1,6 +1,6 @@
 """T-1221 (owner 22 Oct 2026): "a Start AI button. default should be on in market hours and need basis when required."
 
-The board's Start AI button asks AIAD (through MIA's server and its AIAD client token) to load the local model now.
+The board's Start AI button asks ai (through core's server and its ai client token) to load the local model now.
 ``ModelWarmer`` runs ``aiad.core.warm.warm`` (the same load as ``ai-router warm`` / ``mm ai on``: bounded keep-alive,
 the model stays until the told session end (T-2459; the idle AIAD_KEEP_ALIVE when no end was told), then Ollama
 unloads it by itself) on one background thread, so the request answers at once and the board shows Loading until Ollama reports the

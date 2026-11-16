@@ -22,7 +22,7 @@ from pathlib import Path
 import pytest
 
 from backtest.sandbox import lane_check
-from test_run_day import MIA, SESSION, ist, make_day, write_json
+from test_run_day import CORE, SESSION, ist, make_day, write_json
 
 FAMILY = "MY_NIFTY_TREND_CALLS_SAME_DAY"
 CANDLE = "09:30"          # the 15-minute candle 09:30-09:45 (closes 09:45)
@@ -89,14 +89,14 @@ def replay(root: Path, *, with_premium: bool = True, after_close: bool = False) 
                     "candles": premium()})
     write_previous_oi(day.data)
     out = root / "run"
-    env = {**os.environ, "PYTHONPATH": str(MIA), "PYTHONDONTWRITEBYTECODE": "1", "OPTION_PAPER_ONLY": "false"}
+    env = {**os.environ, "PYTHONPATH": str(CORE), "PYTHONDONTWRITEBYTECODE": "1", "OPTION_PAPER_ONLY": "false"}
     done = subprocess.run([sys.executable, __file__, "--date", SESSION.isoformat(), "--out", str(out),
                            "--orchestrator-db", str(day.db), "--data-dir", str(day.data), "--start", "09:15",
                            "--end", "10:15", "--allow-during-freeze"],
-                          cwd=MIA, env=env, capture_output=True, text=True, timeout=600)
+                          cwd=CORE, env=env, capture_output=True, text=True, timeout=600)
     assert done.returncode == 0, done.stderr[-3000:]
     report = subprocess.run([sys.executable, "-m", "backtest.sandbox.report", "--run", str(out)],
-                            cwd=MIA, env=env, capture_output=True, text=True, timeout=600)
+                            cwd=CORE, env=env, capture_output=True, text=True, timeout=600)
     assert report.returncode == 0, report.stderr[-3000:]
     lines = (out / "events.jsonl").read_text(encoding="utf-8").splitlines()
     return {"out": out, "events": [json.loads(x) for x in lines[1:]],

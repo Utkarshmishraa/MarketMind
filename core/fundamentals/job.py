@@ -64,7 +64,7 @@ Extractor = Callable[[dict], dict]
 
 def ai_extractor(timeout: float, transport: httpx.BaseTransport | None = None) -> Extractor:
     """POST one document's text to ai. Raises on AI off / HTTP errors; the caller isolates it."""
-    from shared.contracts.aiad_client import client_token
+    from shared.contracts.ai_client import client_token
     base = os.getenv("AIAD_URL", "http://127.0.0.1:8766").strip().rstrip("/")
     token = client_token("SCHEDULER_AIAD_TOKEN_FILE")
 

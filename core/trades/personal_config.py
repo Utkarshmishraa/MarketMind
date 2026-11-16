@@ -16,7 +16,8 @@ from shared.contracts.kite_names import index_spot_name
 from shared.contracts.kite_session import PRIMARY_ACCOUNT, account_of_key
 from shared.contracts.session_date import IST
 from trades import account_reads, fills_basis, plan_restart, signal_levels, stop_read, target_extension
-from trades.personal_rules import _num, _parse
+from trades.personal_rules import _parse
+from shared.contracts.numeric import parse_number
 from typing import Any
 from urllib.parse import quote, urlparse
 
@@ -54,7 +55,7 @@ def retired_event_types() -> frozenset[str]:
         log.warning("retired alert types unavailable (events shown without the retired label): %s", exc)
         return frozenset()
 # T-400 alert classes (design 7): only STOP_HIT and PLAN_EXIT_REACHED interrupt (CRITICAL).
-# T-2139: MIA's (trailed) stop crossed while YOUR stop (plan / GTT) is the one in force: a labelled notice, never critical
+# T-2139: core's (trailed) stop crossed while YOUR stop (plan / GTT) is the one in force: a labelled notice, never critical
 # (no alerts.yaml tier: the alert service files it as INFO, no sound)
 MIA_STOP_REACHED = "MIA_STOP_REACHED"
 ALERT_CLASS = {"STOP_HIT": "CRITICAL", "TRAILING_STOP_HIT": "CRITICAL", "PLAN_EXIT_REACHED": "CRITICAL",
@@ -127,14 +128,14 @@ class PersonalConfig:
     # PERSONAL_DAILY_LIMIT_ALERT are removed with the personal daily budget (T-882).
     levels_retry_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_LEVELS_RETRY_SECONDS", 300))
     # T-1338: a new leg tracked on rule levels asks again this often, for plan_link_window_seconds after it was first
-    # seen, whether MIA linked it to an idea (the Orchestrator worker links within ~30 s of the fill); a linked leg then
+    # seen, whether core linked it to an idea (the Orchestrator worker links within ~30 s of the fill); a linked leg then
     # switches to that idea's plan before any alert fired on the rule levels
     plan_recheck_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_PLAN_RECHECK_SECONDS", 30))
     plan_link_window_seconds: float = field(
         default_factory=lambda: _float_env("PERSONAL_PLAN_LINK_WINDOW_SECONDS", 300))
     sync_min_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_SYNC_MIN_SECONDS", 10))
     # T-2258 (live 29 Oct: /personal/positions p95 401 ms, 172 of 188 reads in 15 min from other services): the
-    # positions answer other MIA services read is built at most once per this many seconds per filter and shared by
+    # positions answer other core services read is built at most once per this many seconds per filter and shared by
     # every service reader of that window (its as_of says when it was built); browser reads are built per request.
     # Default = one Tracker poll (poll_seconds); 0 = off.
     positions_shared_seconds: float = field(
@@ -354,7 +355,7 @@ def contract_expired(pos: dict, now: datetime, cfg: PersonalConfig) -> dict | No
         day_end = sched.day_bar_end(expiry, any_day=True) if sched is not None else None
     except Exception:  # noqa: BLE001 - no era covers the day: the close time is unknown
         day_end = None
-    price = _num(pos.get("ltp"))
+    price = parse_number(pos.get("ltp"))
     settled = f"settled at {price:,.2f}" if price is not None else "settled at the exchange's price (no last price read)"
     return {"expiry": expiry.isoformat(), "ended_at": ended_at.isoformat() if ended_at else None,
             "day_end": datetime.combine(expiry, day_end, IST).isoformat() if day_end is not None else None,
@@ -381,7 +382,7 @@ def _local(base: str) -> None:
     if parsed.hostname in LOCAL_HOSTS and parsed.scheme in {"http", "https"}:
         return
     # In Docker, service DNS is private to the un-published backend network.
-    # Permit only the exact internal MIA service origins used by Tracker.
+    # Permit only the exact internal core service origins used by Tracker.
     docker_service = (
         os.getenv("MARKETMIND_DOCKER_NETWORK", "").strip() == "1"
         and parsed.scheme == "http"
@@ -409,11 +410,11 @@ def carry_still_open(row: dict) -> bool:
     day, while ``day_sell_quantity`` / ``day_buy_quantity`` are the quantity "sold off from" / "bought and added to the
     position during the day". FIFO (fills_basis) closes the carried lot first, so once the day's exit side reaches the
     overnight quantity the quantity held now was opened today: not carried. Without the day fields: carried as before."""
-    overnight = int(_num(row.get("overnight_quantity")) or 0)
+    overnight = int(parse_number(row.get("overnight_quantity")) or 0)
     if not overnight:
         return False
     exit_side = row.get("day_sell_quantity") if overnight > 0 else row.get("day_buy_quantity")
-    if _num(exit_side) is None:
+    if parse_number(exit_side) is None:
         return True
     return abs(int(exit_side)) < abs(overnight)
 
@@ -438,7 +439,7 @@ def add_price(fill_list: list[dict] | None, side: str | None, added: float) -> f
             break
         if row.get("effect") != "OPEN" or row.get("side") != want or row.get("carried"):
             continue
-        qty, price = _num(row.get("qty")), _num(row.get("price"))
+        qty, price = parse_number(row.get("qty")), parse_number(row.get("price"))
         if not qty or price is None:
             return None
         take = min(qty, left)
@@ -474,9 +475,9 @@ def stable_id(key: str, opened_day: str) -> str:
 
 
 def broker_gtt_for(position: dict, snapshot: dict) -> dict:
-    """Broker triggers are display evidence, never MIA risk levels or fills."""
+    """Broker triggers are display evidence, never core risk levels or fills."""
     result = {"status": snapshot.get("status", "UNAVAILABLE"), "as_of": snapshot.get("as_of"), "triggers": []}
-    quantity = _num(position.get("quantity"))
+    quantity = parse_number(position.get("quantity"))
     if result["status"] != "AVAILABLE" or not quantity:
         return result
     for item in snapshot.get("items", []):
@@ -487,10 +488,10 @@ def broker_gtt_for(position: dict, snapshot: dict) -> dict:
         legs = item.get("legs") or []
         valid = [leg for leg in legs if all(leg.get(k) == position.get(k) for k in ("exchange", "tradingsymbol", "product"))
                  and leg.get("transaction_type") == ("SELL" if quantity > 0 else "BUY")
-                 and (_num(leg.get("quantity")) or 0) > 0 and (_num(leg.get("trigger")) or 0) > 0
-                 and (_num(leg.get("price")) or 0) > 0]
+                 and (parse_number(leg.get("quantity")) or 0) > 0 and (parse_number(leg.get("trigger")) or 0) > 0
+                 and (parse_number(leg.get("price")) or 0) > 0]
         paired = item.get("type") == "two-leg" and len(valid) == len(legs) == 2
-        average = _num(position.get("average_price"))
+        average = parse_number(position.get("average_price"))
         ordered = sorted(valid, key=lambda leg: leg["trigger"], reverse=quantity < 0)
         for index, leg in enumerate(ordered):
             label = "STOP_TRIGGER" if paired and index == 0 else "TARGET_TRIGGER" if paired else "EXIT_TRIGGER"
