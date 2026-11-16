@@ -4272,11 +4272,11 @@ settings:
     kind: conf
     file: deploy/ops.conf
     key: DISK_WARN_GB
-  default: '20'
+  default: '60'
   label: Disk warning
-  meaning: Morning check warns below this free space.
+  meaning: Morning check and watchdog warn below this free space; System > Storage reads Act now below it (owner 16 Nov 2026, was 20).
   unit: GB
-  range: 10-100
+  range: 10-200
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
   enforcement: ADVISORY
@@ -4298,6 +4298,86 @@ settings:
   status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
+- id: ops.disk_watch
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: DISK_WATCH_GB
+  default: '150'
+  label: Disk watch line
+  meaning: System > Storage reads Watch when the drive that holds local-data (D:) has less free space than this (owner 16 Nov 2026).
+  unit: GB
+  range: 60-500
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ADVISORY
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
+- id: ops.disk_free_floor
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: DISK_FREE_FLOOR_GB
+  default: '60'
+  label: Restore free-space floor
+  meaning: A restore of a backup (snapshot drill, sandbox replay copy) is refused when it would leave a drive with less free space than this (owner 16 Nov 2026).
+  unit: GB
+  range: 0-200
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
+- id: ops.backup_keep_no_external
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: BACKUP_KEEP_NO_EXTERNAL
+  default: '2'
+  label: Backups kept without an external copy
+  meaning: Nightly snapshots and after-close backups kept on D: while the newest one has no verified copy on the external drive; with one, only the newest stays (owner 16 Nov 2026).
+  unit: copies
+  range: 1-5
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
+- id: ops.backup_partial_max_days
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: BACKUP_PARTIAL_MAX_DAYS
+  default: '1'
+  label: Unfinished backup copies kept
+  meaning: An unfinished copy of a failed backup run is removed once its day is this many days old (owner 16 Nov 2026).
+  unit: days
+  range: 1-7
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
+- id: ops.build_cache_keep
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: BUILD_CACHE_KEEP_GB
+  default: '4'
+  label: Docker build cache cap
+  meaning: The nightly and post-deploy cleanup trims the Docker build cache to this size (owner 16 Nov 2026, was 10).
+  unit: GB
+  range: 2-20
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: USER
   how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
 - id: ops.clock_warn
   group: ops
