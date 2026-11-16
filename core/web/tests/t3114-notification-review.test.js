@@ -7,7 +7,6 @@ import {alertBox} from '../components/alerts-global/alert-box';
 import {dayIdsToKeep, drainSounds, evaluate, handledIds, pruneSoundQueue, readDaySet, rollSoundQueues, soundsToPlay, writeDaySet} from '../components/alerts-global/model';
 import {HIDDEN_MONITOR_PATH, monitorPath} from '../components/alerts-global/monitor-paths';
 import {startSideReads} from '../components/alerts-global/useGlobalAlerts.js';
-import {ownerOnlyRefused} from '../lib/owner-private.mjs';
 
 const require = createRequire(import.meta.url);
 const FX = require('../lib/desk-logic/alerts-fx.js');
@@ -178,16 +177,6 @@ describe('T-3114 every open alert is looked up, however many', () => {
     let n = 0;
     expect((await startSideReads({base: '/o', ids}, () => Promise.resolve(n++ ? null : {acks: []})).acks).partial).toBe(true);
     expect(await startSideReads({base: '/o', ids}, () => Promise.resolve(null)).acks).toBeNull();
-  });
-});
-
-describe('T-3114 a viewer never sees your held direction', () => {
-  const words = '2nd bullish idea open now; you hold 2 bullish positions.';
-  it('reads no idea or alert row that carries it: the reads are refused whole (T-3383)', () => {
-    expect(words).toContain('you hold');
-    for (const path of ['/api/ideas/monitor', '/api/ideas/inbox', '/api/ideas/alerts', '/api/ideas/desk/idea/E1']) {
-      expect(ownerOnlyRefused(path), path).toBe(true);
-    }
   });
 });
 

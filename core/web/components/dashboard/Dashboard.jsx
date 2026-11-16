@@ -69,7 +69,7 @@ const readPref = (key, fallback) => { try { return window.localStorage.getItem(k
 const writePref = (key, value) => { try { window.localStorage.setItem(key, value); } catch { /* preference only */ } };
 
 /** Pure: everything the page shows, from the raw endpoint bodies, the config and the clock. */
-export function buildView({config, now, insight, universe, catalogue, monitor, plan, news, ui, ideasPrivate = false}) {
+export function buildView({config, now, insight, universe, catalogue, monitor, plan, news, ui}) {
   const phase = phaseAt(config, now);
   const staleSeconds = config?.staleSeconds ?? null;
   // T-3660: the option indices (indices) and every other recorded index (other_indices, market-data)
@@ -117,7 +117,7 @@ export function buildView({config, now, insight, universe, catalogue, monitor, p
   const prevRanges = Object.fromEntries(['NIFTY', 'BANKNIFTY'].map(sym => [sym, prevDayRange(plan?.data, sym)]));
   const moverLists = movers(items, ui.moversBasis, 6, phase);
   // T-3383: a tester's screen reads no idea (the monitor and the plan are owner-only): their cards are left out, never loading
-  const planLoading = !ideasPrivate && !plan?.data && !plan?.error;
+  const planLoading = !plan?.data && !plan?.error;
 
   return {
     phase, indexRows, everyIndex: everyIndexRows(indexRows), indexFresh, nifty, bank, frozen, closed: CLOSED_PHASES.has(phase.id) || isAfterClose(phase.id),
@@ -125,10 +125,10 @@ export function buildView({config, now, insight, universe, catalogue, monitor, p
     staleSeconds, groups, choices, more, selectable, heatFresh, heatAsOf: heatStamp, heatError: universe?.error || '',
     sectors, breadth, desk: deskWaiting(monitor?.data),
     // which cards exist depends on the monitor (Trade ideas) and the plan (phase card): place them once both answered
-    cardsPending: (!ideasPrivate && isLoading(monitor)) || planLoading || universe?.status === 'LOADING', ideasPrivate,
+    cardsPending: isLoading(monitor) || planLoading || universe?.status === 'LOADING',
     news: newsView(news, monitor?.data), gap: gapFor(nifty, phase), closedUntil: closedUntil(config, phase), prevRanges,
     events: eventsView(plan?.data, plan?.error, phase, phase.next || (isAfterClose(phase.id) ? nearestSession(config?.schedule, phase.date, 1) : null)), trend: marketTrend(plan?.data, now),
-    phaseCard: phaseCardView(phase, plan?.data || (plan?.error || ideasPrivate ? {} : null), insight?.data?.gift_nifty),
+    phaseCard: phaseCardView(phase, plan?.data || (plan?.error ? {} : null), insight?.data?.gift_nifty),
     plan: plan?.data, planError: plan?.error || '', planAsOf: plan?.data?.as_of || null, planLoading,
     dashboardAsOf: heatStamp, moverLists,
     readFailures: {
@@ -193,8 +193,7 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, pagePhase 
         rows={row ? [{label: 'Source', value: 'Kite index quote (market-data service)'}, {label: 'Day range', value: 'Day high minus day low'}] : []} />};
   };
   // T-2555 (owner 1 Nov): Trade ideas and the NIFTY plan are always on the page, in their final places
-  const cards = view.ideasPrivate ? [] : [deskCard(view)];
-  cards.push(
+  const cards = [deskCard(view),
     indexCard('n50', view.nifty, 'NIFTY 50 today', 'NIFTY'),
     indexCard('bank', view.bank, 'Bank NIFTY today', 'BANKNIFTY'),
     // T-3660 (owner 16 Nov 2026): every recorded index, one glance row each; no price yet = "not recorded"
@@ -202,12 +201,10 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, pagePhase 
       body: view.indexLoading ? <Loading label="Reading the index prices" lines={3} />
         : <div data-testid="home-every-index"><GlanceRows scope="every-index" label="Every index" rows={view.everyIndex.map(r => ({key: r.symbol,
           label: r.label, value: r.value, tone: r.tone, sentence: r.sentence, testId: `home-index-${r.symbol}`}))} /></div>},
-  );
-  if (!view.ideasPrivate) cards.push(
     {id: 'events', title: 'Events', urgency: 'watch', ...(view.planAsOf ? {asOf: view.planAsOf, staleAfterS: 24 * 3600} : {}),
       ...(view.plan || !view.planError ? {} : {state: 'na', reason: `pre-market plan: ${view.planError}`}),
       body: view.planLoading || !view.events ? <Loading label="Loading the events" lines={2} /> : <EventsBody events={view.events} />},
-  );
+  ];
   // T-2555: the info cards (sectors, biggest moves, the phase card and the heatmap) come after every card above in the
   // page order and their sizes follow the company list and the plan, so they join once those reads have answered
   // (appended after the others, they move nothing that is already drawn)
@@ -220,7 +217,7 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, pagePhase 
   if (view.phaseCard) cards.push({id: 'phase', title: view.phaseCard.title, urgency: 'info',
     ...(view.phaseCard.asOf ? {asOf: view.phaseCard.asOf, staleAfterS: 24 * 3600} : {}), body: <PhaseCard view={view.phaseCard} />});
   // T-2771 / T-3098: Tomorrow's watchlist (RESEARCH) and how the last list did
-  if (!view.ideasPrivate) cards.push(...watchlistCards(view, set.focus));
+  cards.push(...watchlistCards(view, set.focus));
   // T-3397 (owner 12 Nov 2026): the owner's own Kite alerts, a compact list (read only; the trades service's read)
   if (view.ownerKite) cards.push({id: 'kite-alerts', title: 'Your Kite alerts', urgency: 'info', body: <KiteAlerts now={now} />});
   return finish(cards, true);
@@ -304,7 +301,6 @@ function DashboardLive({config}) {
   const universe = useIndexUniverse(selected, intervals.companies);
   const [lastCloseCache, setLastCloseCache] = useState(readLastCloseCache);
   const access = useOwnerTradesAccess();
-  const ideasPrivate = access === 'private';   // T-3383: ideas are the owner's alone
   const monitor = useMonitor();
   const plan = usePremarketPlan(true);
   const watchlistLive = useWatchlistLive(plan.data?.tomorrow_watchlist, intervals.companies);
@@ -351,7 +347,7 @@ function DashboardLive({config}) {
     closeDate: closeSnapshot.date,
   } : universe;
   const ownerKite = access === 'owner';   // T-3397: Your Kite alerts is the owner's card alone
-  const view = {...buildView({config, now, insight, universe: displayUniverse, catalogue, monitor, plan, news, ui, ideasPrivate}), watchlistLive, ownerKite,
+  const view = {...buildView({config, now, insight, universe: displayUniverse, catalogue, monitor, plan, news, ui}), watchlistLive, ownerKite,
     sectorOf: sym => sectorMap.get(sym) || universe.items.find(i => i.symbol === sym)?.sector || ''};
   if (showLastClose) view.heatFresh = {...view.heatFresh, stale: false, closed: true,
     text: `last close · ${dayLabel(closeSnapshot.date)}`, title: `Company values from the last session close · ${dayLabel(closeSnapshot.date)}`};

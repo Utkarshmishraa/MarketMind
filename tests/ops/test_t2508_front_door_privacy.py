@@ -7,8 +7,8 @@ the address unchanged, the broker gets it without the prefix). This walks every 
 decorators in their source, with an APIRouter prefix and module string constants resolved), turns each into the address
 the browser uses (a keep_prefix service's routes outside its namespace, such as Docker's root /health, are not reachable
 from the browser), and requires exactly one of:
-  - a `private.refused` or (T-3383) `private.owner_only` pattern of the route table matches it (lib/owner-private.mjs
-    answers 403 for anyone but the owner), or
+  - a `private.refused` pattern of the route table matches it (lib/owner-private.mjs answers 403 for a viewer or an
+    unknown role; owner 16 Nov 2026: the owner and a tester read it), or
   - it is listed in tests/ops/t2508_front_door_public_reads.json (a reviewed, non-personal read).
 A route in none of them fails (add it to the public list only when it carries no personal trade, position, order,
 holding or P&L; otherwise give it a private pattern). The list may not name a route that no longer exists or one a
@@ -124,12 +124,10 @@ def sample(template: str) -> str:
 
 
 REFUSED = [re.compile(r["pattern"]) for r in ROUTES["private"]["refused"]]
-# T-3383 (compliance): trade ideas with levels, AI trade notes and sizing, refused for anyone but the owner
-OWNER_ONLY = [re.compile(r["pattern"]) for r in ROUTES["private"]["owner_only"]]
 
 
 def classify(address: str) -> str | None:
-    if any(rx.search(address) for rx in REFUSED + OWNER_ONLY):
+    if any(rx.search(address) for rx in REFUSED):
         return "refused"
     return None
 
@@ -184,12 +182,6 @@ def test_the_personal_reads_are_private_at_their_new_addresses():
                     "/api/broker/zerodha/holdings", "/api/broker/zerodha/orders", "/api/broker/zerodha/margins",
                     "/api/broker/zerodha/profile", "/api/ideas/personal/summary"]:
         assert classify(address) == "refused", address
-    # the T-1981 mixed reads (T-3266: the Desk view; owner 9 Nov: the selected idea's case): served stripped before
-    # T-3383, refused whole since (each is an idea read)
-    for address in ["/api/ideas/monitor", "/api/ideas/inbox", "/api/ideas/alerts",
-                    "/api/ideas/alerts/history", "/api/ideas/day-review",
-                    "/api/ideas/desk/view", "/api/ideas/desk/idea/E1"]:
-        assert classify(address) == "refused", address
     # no old spelling is left in the rule (an old prefix would match nothing and hide a gap)
     blob = json.dumps(ROUTES["private"])
     for old in ("mia-backend", "/api/orchestrator", "/api/tracker", "/api/ideas/api/", "/api/trades/api/", "/api/broker/broker/"):
@@ -202,26 +194,15 @@ def test_every_web_api_handler_is_classified():
                                                  sorted(set(PUBLIC["handlers"]) - handlers))
 
 
-def test_ideas_ai_notes_and_sizing_are_owner_only():
-    """T-3383 (compliance: owner 30 Oct no public broadcast; SEBI RA review 12 Nov): a tester or viewer sees ops and
-    data, never a trade idea with its levels, an AI trade note or sizing. Each of these was a public read before."""
+def test_ideas_ai_notes_and_sizing_are_public():
+    """Owner 16 Nov 2026 (testers see every page but System): the T-3383 owner-only list is deleted. Trade ideas with
+    their levels, AI trade notes and sizing are public reads; the Tracker's tracked trades stay private as Trades data."""
     reads = {t for v in service_reads().values() for t in v}
-    owner_only = ["/api/ideas/list", "/api/ideas/list/top", "/api/ideas/list/index-near-misses",
-                  "/api/ideas/list/{idea_id}/chart", "/api/ideas/list/{idea_id}/process", "/api/ideas/list/{idea_id}/review",
-                  "/api/ideas/next-up", "/api/ideas/premarket-plan", "/api/ideas/premarket-plan/watchlist-live",
-                  "/api/ideas/signals", "/api/ideas/signal-engine", "/api/ideas/scanner", "/api/ideas/events",
-                  "/api/ideas/evidence/{decision_id}", "/api/ideas/evidence/{decision_id}/image", "/api/ideas/history",
-                  "/api/ideas/paper-trades", "/api/ideas/paper-today", "/api/ideas/paper-ledger/sessions/{session}",
-                  "/api/ideas/performance/records",
-                  "/api/ideas/desk/ai/explain", "/api/ideas/ai-validations", "/api/ideas/ask/evidence",   # AI notes
-                  "/api/ideas/option-guide",   # sizing: the strike and its fit to the day budget
-                  "/api/trades/active", "/api/trades/paper-log"]
-    for address in owner_only:
+    public = set(PUBLIC["public_reads"])
+    assert "owner_only" not in ROUTES["private"]
+    for address in ["/api/ideas/list", "/api/ideas/list/top", "/api/ideas/next-up", "/api/ideas/premarket-plan",
+                    "/api/ideas/premarket-plan/watchlist-live", "/api/ideas/monitor", "/api/ideas/desk/view",
+                    "/api/ideas/desk/ai/explain", "/api/ideas/option-guide", "/api/ideas/scanner", "/api/trades/paper-log"]:
         assert address in reads, address   # still a route at this address
-        assert classify(sample(address)) == "refused", address
-    # ops and data stay open to a tester
-    for address in ["/api/ideas/list/status", "/api/ideas/list/stock-profiles", "/api/ideas/list/why-quiet",
-                    "/api/ideas/operations/board", "/api/ideas/market/indices", "/api/ideas/options",
-                    "/api/ideas/backtest/view/families", "/api/broker/zerodha/chart/view", "/api/broker/news",
-                    "/api/trades/performance", "/api/ideas/health"]:
-        assert classify(address) is None, address
+        assert classify(sample(address)) is None and address in public, address
+    assert classify("/api/trades/active") == "refused"

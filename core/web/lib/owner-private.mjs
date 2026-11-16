@@ -1,10 +1,8 @@
-// T-1981 (owner 26 Oct 2026: "testers must NOT see the owner's trades or P&L anywhere"): the ONE front-door rule for the
-// owner's personal trading data. Anyone whose accessRole (lib/host-guard.mjs) is not 'owner' (tester, viewer, or a role
-// this code does not know: fail closed) gets, on a browser read,
-//   - 403 { detail: PRIVATE_LINE, private: true } for a read that is personal as a whole (PRIVATE_READS), and
-//   - T-3383: 403 { detail: OWNER_ONLY_LINE, private: true } for a trade idea, an AI trade note or sizing, any method
-//     (OWNER_ONLY_READS). The T-1981 strip handler (app/api/private-read) went with it: every read it stripped is an
-//     idea read, so it is refused whole.
+// T-1981: the ONE front-door rule for the owner's personal trading data. Owner 16 Nov 2026: the owner and a tester
+// (lib/host-guard.mjs accessRole) read it; a viewer or a role this code does not know (fail closed) gets
+// 403 { detail: PRIVATE_LINE, private: true } on a browser read that is personal as a whole (PRIVATE_READS). Trade ideas
+// with levels, AI trade notes and sizing are no longer owner-only (the T-3383 rule is deleted); a tester sees every page
+// but System (components/shell/nav.js) and writes nothing (middleware.js).
 // Applied in middleware.js only, never per page. Checks: tests/t1981-owner-private.test.js and
 // tests/ops/test_t2508_front_door_privacy.py (every proxied read is private or classified public).
 import { ROUTES } from './front-door.cjs';
@@ -24,14 +22,9 @@ const PRIVATE = ROUTES.private;
  *  day risk and budget, the desk AI's debrief; broker: holdings, orders and the Kite account reads). */
 export const PRIVATE_READS = PRIVATE.refused.map(({pattern}) => new RegExp(pattern));
 
-/** T-3383 (compliance: owner 30 Oct no public broadcast; SEBI RA review 12 Nov): trade ideas with levels, AI trade notes
- *  and position sizing, refused for anyone but the owner (front-door-routes.json private.owner_only). */
-export const OWNER_ONLY_READS = PRIVATE.owner_only.map(({pattern}) => new RegExp(pattern));
-export const OWNER_ONLY_LINE = 'Trade ideas, AI notes and sizing are for the account owner only.';
-const SERVICE_WRITE = /^\/api\/service-write\/(broker|ideas|trades)(\/.*)?$/;
-
-/** The role that may see personal data; anything else (tester, viewer, unknown) may not. */
-export const seesOwnerTrades = (role) => role === 'owner';
+/** The roles that may see personal data: the owner and, owner 16 Nov 2026, a tester (a Tailscale login that is not the
+ *  owner's); anything else (viewer, unknown) may not (fail closed). */
+export const seesOwnerTrades = (role) => role === 'owner' || role === 'tester';
 
 /** T-2498 (live 31 Oct: `/…/orchestrator/%70ersonal/summary` and `/…/%6Donitor` were served whole to a viewer): the path
  *  the backend will route, not the spelling the browser sent. The proxy passes the raw path and the service decodes
@@ -52,14 +45,4 @@ export function canonicalPath(pathname) {
 export function privateReadRefused(pathname) {
   const path = canonicalPath(pathname);
   return path === null || PRIVATE_READS.some((re) => re.test(path));
-}
-
-/** An idea, AI note or sizing request (any method, any spelling: percent-encoded, doubled slashes, or the write proxy's
- *  /api/service-write/<service>/... address of the same route); an undecodable path is refused too (fail closed). */
-export function ownerOnlyRefused(pathname) {
-  const path = canonicalPath(pathname);
-  if (path === null) return true;
-  const write = SERVICE_WRITE.exec(path);
-  const address = write ? `/api/${write[1]}${write[2] || ''}` : path;
-  return OWNER_ONLY_READS.some((re) => re.test(address));
 }

@@ -27,6 +27,7 @@ import {BUILD_WATCH_MS} from './build-watch';
 import {publishShellSession} from './shell-session';
 import {readKiteAccounts} from './api-client';
 import {kiteItem} from './readiness';
+import {seesOwnerTrades} from './owner-private.mjs';
 
 export const SHELL_POLL_MS = 15000;
 /** How often the header re-reads the Kite account list (a login lasts the day; System › Kite reads it on its own). */
@@ -44,15 +45,15 @@ export async function fetchShellMachine() {
   return body;
 }
 
-/** T-1981: may this screen show the owner's trades? 'owner' | 'private' (the server said another role) | 'pending' (not
- *  answered yet). An unreadable answer shows the owner view: the front door still refuses or strips every personal read
+/** T-1981: may this screen show the owner's trades? 'owner' (the owner or, owner 16 Nov 2026, a tester) | 'private'
+ *  (the server said another role) | 'pending' (not answered yet). An unreadable answer shows the owner view: the front door still refuses or strips every personal read
  *  for anyone who is not the owner (middleware.js, lib/owner-private.mjs), so nothing private can leak from here. */
 export function useOwnerTradesAccess() {
   const q = useQuery({queryKey: QUERY_KEYS.shellMachine, queryFn: fetchShellMachine,
     staleTime: 15_000, refetchOnWindowFocus: false, retry: false});
   if (q.isError) return 'owner';
   if (q.data === undefined) return 'pending';
-  return q.data?.access === 'owner' ? 'owner' : 'private';
+  return seesOwnerTrades(q.data?.access) ? 'owner' : 'private';
 }
 
 /** Re-read the context every 10 s until it carries the limit, then stop (it only changes with a config deploy). */

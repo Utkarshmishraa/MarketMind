@@ -9,7 +9,7 @@ core/web/lib/front-door-routes.json) and their other roots moved into their name
 /broker/{kite,accounts,active} routes lost their repeated /broker.
 
 This test maps every route of broker, ideas and trades back to the address the browser used before the change and
-checks that its access class is unchanged: refused to anyone but the owner, served stripped, or neither (reads), and
+checks that its access class is unchanged: refused (personal) or open (reads), and
 whether a viewer may send it (writes). The old rules are frozen here as they stood on develop 468d1069b; the new ones
 are read from the live route table and core/web/lib/service-write-routes.js.
 """
@@ -43,19 +43,11 @@ OLD_REFUSED = [re.compile(p) for p in (
     r"^/api/broker/zerodha/(?:positions|holdings|orders|trades|margins|funds|profile|portfolio-analysis|portfolios)(?:/|$)",
     r"^/api/broker/broker/kite/(?:positions|orders|trades|trade-journal|margins|gtts)(?:/|$)",
     r"^/api/broker/(?:finance|wealth/portfolio|ws/portfolio)(?:/|$)",
-    # 14 Nov: T-3383 (compliance) made trade ideas, AI trade notes and sizing owner-only, at their old spellings
-    r"^/api/ideas/api/ideas/(?:desk/ai|ai-validations|ask|next-up|premarket-plan|signals|signal-engine|scanner|events"
-    r"|evidence|history|paper-trades|paper-today|option-guide|paper-ledger/sessions|performance/records)(?:/|$)",
-    r"^/api/ideas/api/ideas/ideas(?:/(?!(?:status|stock-profiles|why-quiet)(?:/|$))[^/]+(?:/.*)?)?$",
-    r"^/api/trades/api/trades/active(?:/|$)", r"^/api/trades/api/trades/trades(?:/|$)",
-    r"^/api/broker/(?:wealth/(?:recommendations|signals)|tickers/(?:alerts|crossovers|[^/]+/analysis))(?:/|$)",
+    # 14 Nov: T-3383 made trade ideas, AI trade notes and sizing owner-only (and refused the T-1981 stripped mixed reads
+    # whole); owner 16 Nov 2026 deleted that rule, so those reads are open again. The Tracker's tracked trades stay
+    # private (Trades data).
+    r"^/api/trades/api/trades/active(?:/|$)",
 )]
-# 8 Nov: + desk/view, new and served stripped from the start (T-3266: the Desk's one prepared read holds the owner's
-# open positions, so a tester gets it with every personal row removed). Owner 9 Nov: + desk/idea, the selected idea's case,
-# stripped from the start (its sizing reads the owner's account; an owner's own setup is removed whole).
-# 14 Nov: T-3383 refuses every one of them whole (each is an idea read), so their class is now "refused"
-OLD_STRIPPED = re.compile(r"^/api/ideas/api/ideas/((?:monitor|inbox|alerts|alerts/history|session-outcomes|day-review|desk/view|desk/idea)"
-                          r"(?:/[^/]+)?)$")
 OLD_VIEW_ONLY = re.compile(r"/(?:api/ideas/desk/ai/ask|api/ideas/ask(?:/stream)?|knowledge/ask|broker/kite/complete)$")
 OLD_PREFIX = {"broker": "/api/broker", "ideas": "/api/ideas", "trades": "/api/trades"}
 
@@ -91,9 +83,7 @@ def old_address(service: str, route: str) -> str:
 
 
 def old_read_class(address: str) -> str:
-    if any(rx.search(address) for rx in OLD_REFUSED):
-        return "refused"
-    return "refused" if OLD_STRIPPED.match(address) else "open"
+    return "refused" if any(rx.search(address) for rx in OLD_REFUSED) else "open"
 
 
 def new_read_class(address: str) -> str:
@@ -148,7 +138,6 @@ def test_the_personal_reads_moved_with_their_rule():
              "/api/ideas/api/ideas/risk-budget": "/api/ideas/risk-budget",
              "/api/broker/broker/kite/positions": "/api/broker/kite/positions",
              "/api/broker/broker/kite/margins": "/api/broker/kite/margins",
-             "/api/ideas/api/ideas/monitor": "/api/ideas/monitor",
              "/api/trades/api/trades/personal/trades": "/api/trades/personal/closed"}
     for old, new in pairs.items():
         assert old_read_class(old) == new_read_class(new) != "open", (old, new)

@@ -50,12 +50,10 @@ describe('T-3633 page names', () => {
     expect(pageNameFor('/option-chain')).toBe('Option chain');
   });
 
-  it('a tester never opens Ideas, Holdings or Strategies', () => {
-    expect(testerPageAllowed('/ideas')).toBe(false);
-    expect(testerPageAllowed('/trades', '?tab=holdings')).toBe(false);
-    expect(testerPageAllowed('/trades', '?tab=strategies')).toBe(false);
-    expect(testerPageAllowed('/trades')).toBe(true);
-    expect(testerPageAllowed('/research', '?tab=paper')).toBe(true);
+  it('a tester opens Ideas and every Trades tab, never System (owner 16 Nov 2026)', () => {
+    for (const href of ['/ideas', '/trades', '/trades?tab=holdings', '/trades?tab=strategies', '/research?tab=paper'])
+      expect(testerPageAllowed(href), href).toBe(true);
+    expect(testerPageAllowed('/system?view=kite')).toBe(false);
   });
 
   it('the old app folders are deleted (no redirect page, no alias)', () => {

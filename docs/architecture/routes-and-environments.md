@@ -45,17 +45,19 @@ through the write proxy (service token attached).
   `host-ingress`, the only network with the published port (`127.0.0.1:4000 -> 3000`): Docker's port forward connects
   there. `backend` is `internal: true` (no default route), so a backend container's connection arrives on web's backend
   address and is `other`. No readable route table (not Linux): only loopback is `local` (fails closed).
-- **The roles** (`lib/host-guard.mjs` `accessRole`): without `local` everyone is a **viewer** (view only, no private
+- **The roles** (`lib/host-guard.mjs` `accessRole`): without `local` everyone is a **viewer** (view only, no personal
   reads), whatever its `Host` or `Tailscale-User-Login` says. With `local`: loopback `Host` and no login = **owner** (this
   PC); a `*.ts.net` `Host` with a login in `MIA_OWNER_TAILSCALE_LOGINS` = **owner**, another login = **tester**, no login =
   **viewer** (Tailscale Serve on the PC proxies to `127.0.0.1:4000`, so the tailnet arrives through the published port and
   Serve sets the login header itself).
-- **Owner-only ideas (T-3383, compliance: owner 30 Oct no public broadcast; SEBI RA review 12 Nov).** Anyone who is not
-  the owner gets 403 "Trade ideas, AI notes and sizing are for the account owner only." for every trade idea with its
-  levels, AI trade note and sizing read or ask (the route table's `private.owner_only`, any method, any spelling,
-  `middleware.js`); the Charts view keeps its candles and data but withholds its ideas part unless the owner-read mark
-  is set. A tester or viewer sees ops and data, never ideas. Guards: `core/web/tests/t1981-owner-private.test.js`,
-  `tests/ops/test_t2508_front_door_privacy.py`.
+- **What a tester sees (owner 16 Nov 2026; the T-3383 owner-only ideas rule is deleted).** A tester sees every page
+  and tab but System (`/system`, `/settings`, `/logs`, `/development`, `/kite-callback`: `components/shell/nav.js`),
+  reads trade ideas, AI notes, sizing and the owner's trades, positions, holdings and P&L (the owner-read mark is set
+  for the owner and a tester), and is refused every write, every read that starts work (an AI explanation, the company
+  ask, the knowledge search, a `refresh` / `force` re-fetch), System's own reads (logs, the Kite API list) and the
+  Development board and Kite login APIs (`middleware.js`). A viewer is refused the personal reads (`private.refused`,
+  any spelling). Guards: `core/web/tests/t1917-tester-access.test.js`, `core/web/tests/t1981-owner-private.test.js`,
+  `core/web/tests/tester-home-reads.test.jsx`, `tests/ops/test_t2508_front_door_privacy.py`.
 - **Every server runs `server.mjs`:** the image's CMD, `scripts/client-e2e.sh` and
   `scripts/collaboration-targeted-playwright.sh`. A plain `next start` sets no stamp: nobody is the owner there.
   Guard and tests: `core/web/tests/t3512-peer-owner.test.js`.
@@ -129,7 +131,7 @@ Every browser address names the service it reaches, by its compose name, **once*
 
 The old addresses are removed, not aliased. The access rules moved with them, endpoint for endpoint:
 `tests/ops/test_t2681_one_service_name.py` maps every route of broker, ideas and trades back to its old address and
-checks its class is unchanged (refused to anyone but the owner, or open; T-3383 refuses the once-stripped mixed reads whole; for a write, whether a viewer
+checks its class is unchanged (refused as personal, or open; for a write, whether a viewer
 may send it), and that no address has `api` or its service name as a segment after `/api/<service>`, at any depth.
 
 **No clash with the web's own handlers.** The first segment after `/api/` is either a service name (`broker`, `ideas`,

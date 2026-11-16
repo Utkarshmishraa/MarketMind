@@ -1,5 +1,5 @@
-// T-1917 (owner 25 Oct): only the owner's Tailscale logins write; any other signed-in login is a tester who sees seven
-// pages, view only. Unset list = no signed-in login is the owner, only this PC (committee review 13 Nov 2026: fail closed).
+// T-1917 (owner 25 Oct): only the owner's Tailscale logins write; any other signed-in login is a tester who sees (owner
+// 16 Nov 2026) every page but System, view only. Unset list = no signed-in login is the owner, only this PC (committee review 13 Nov 2026: fail closed).
 import { afterEach, describe, expect, it } from 'vitest';
 import { NextRequest } from 'next/server';
 import { middleware } from '../middleware.js';
@@ -42,13 +42,13 @@ describe('accessRole', () => {
   });
 });
 
-describe('tester pages', () => {
-  it('allows the six pages (AI is its own page, T-3409; no Desk, T-3383) and refuses the rest', () => {
-    for (const path of ['/', '/home', '/trades', '/option-chain', '/option-chain', '/charts',
-      '/research', '/research?tab=paper', '/ai', '/system?tab=ai']) expect(testerPageAllowed(path), path).toBe(true);   // the old AI address redirects to /ai
-    for (const path of ['/ideas', '/system', '/system?view=setup', '/news', '/development', '/trades?tab=holdings', '/kite-callback', '/ui-fixture'])
+describe('tester pages (owner 16 Nov 2026: every page but System)', () => {
+  it('allows every page and tab but System; the header shows all but System', () => {
+    for (const path of ['/', '/home', '/ideas', '/trades', '/trades?tab=holdings', '/trades?tab=strategies', '/option-chain',
+      '/charts', '/news', '/research', '/research?tab=paper', '/ai', '/ui-fixture']) expect(testerPageAllowed(path), path).toBe(true);
+    for (const path of ['/system', '/system?view=setup', '/system?tab=ai', '/development', '/kite-callback', '/settings', '/logs'])
       expect(testerPageAllowed(path), path).toBe(false);
-    expect(pagesFor('tester').map(p => p.label)).toEqual(['Home', 'Trades', 'Option chain', 'Charts', 'Research', 'AI']);
+    expect(pagesFor('tester').map(p => p.label)).toEqual(['Home', 'Ideas', 'Trades', 'Option chain', 'Charts', 'News', 'Research', 'AI']);
   });
 });
 
@@ -68,28 +68,46 @@ describe('middleware for a tester', () => {
   afterEach(() => { delete process.env.MIA_OWNER_TAILSCALE_LOGINS; });
   const tester = { login: 'friend@example.com' };
 
-  it('refuses other pages with a plain page, serves the six', async () => {
+  it('refuses the System pages with a plain page (any spelling), serves every other page', async () => {
     process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
-    for (const path of ['/ideas', '/system', '/news', '/development', '/trades?tab=holdings', '/system?view=setup']) {
+    for (const path of ['/system', '/system?view=setup', '/logs', '/development', '/settings', '/kite-callback', '/%73ystem', '/system/', '/logs/x']) {
       const response = await middleware(request(path, tester));
       expect(response.status, path).toBe(403);
       expect(await response.text()).toContain('Not available on this screen');
     }
-    for (const path of ['/home', '/ai', '/system?tab=ai', '/icon.svg', '/api/shell/machine',
-      '/api/ideas/operations/board']) expect((await middleware(request(path, tester))).status, path).toBe(200);
-    // T-3383: the six pages open, but no trade idea, AI trade note or sizing read behind them
-    expect((await middleware(request('/api/ideas/inbox', tester))).status).toBe(403);
+    for (const path of ['/home', '/ideas', '/option-chain', '/trades', '/trades?tab=holdings', '/news', '/ai', '/icon.svg',
+      '/api/shell/machine', '/api/ideas/operations/board']) expect((await middleware(request(path, tester))).status, path).toBe(200);
   });
 
-  it('refuses every write (asking the AI too) and the Development board / Kite login APIs', async () => {
+  it('reads ideas, AI notes, sizing and the owner's trades with the owner-read mark (old code: 403)', async () => {
     process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
-    for (const path of ['/api/ideas/inbox/1/approve', '/api/ideas/desk/ai/ask',
-      '/api/broker/kite/complete']) {
+    for (const path of ['/api/ideas/inbox', '/api/ideas/list?mode=live', '/api/ideas/desk/view', '/api/ideas/option-guide',
+      '/api/ideas/ai-validations', '/api/trades/personal/view', '/api/trades/active', '/api/broker/zerodha/holdings']) {
+      const response = await middleware(request(path, tester));
+      expect(response.status, path).toBe(200);
+      expect(response.headers.get('x-middleware-request-x-marketmind-owner-read'), path).toBe('1');
+    }
+    // a viewer (no Tailscale login) is still refused the owner's personal reads (fail closed)
+    expect((await middleware(request('/api/trades/personal/view'))).status).toBe(403);
+  });
+
+  it('refuses every write (asking the AI too), every read that starts work, System's reads and the Development board / Kite login APIs', async () => {
+    process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
+    for (const path of ['/api/ideas/inbox/1/approve', '/api/ideas/desk/ai/ask', '/api/ideas/ask', '/api/ideas/test-day/runs',
+      '/api/ideas/setup-test/runs', '/api/ideas/backtest/variants', '/api/ideas/ui-prefs/switches/x', '/api/broker/kite/complete']) {
       const response = await middleware(request(path, { ...tester, method: 'POST' }));
       expect(response.status, path).toBe(403);
       expect(await response.json()).toEqual({ detail: 'View only from this device' });
     }
-    for (const path of ['/api/development/board', '/api/kite/login', '/api/kite/credentials'])
+    for (const path of ['/api/broker/sources?refresh=true', '/api/broker/news/n1?refresh=1', '/api/broker/news?refresh=true']) {
+      const response = await middleware(request(path, tester));
+      expect(response.status, path).toBe(403);
+      expect(await response.json()).toEqual({ detail: 'View only from this device' });
+    }
+    expect((await middleware(request('/api/broker/news?refresh=false', tester))).status).toBe(200);   // the News page's plain read
+    for (const path of ['/api/development/board', '/api/kite/login', '/api/kite/credentials', '/api/ideas/operations/logs',
+      '/api/ideas/operations/logs/day', '/api/ideas/system/kite-api', '/api/ideas/desk/ai/explain?idea_id=E1',
+      '/api/broker/research/company/INFY/ask?q=why', '/api/broker/knowledge/search?q=x', '/api/ideas/%64esk/ai/explain'])
       expect((await middleware(request(path, tester))).status, path).toBe(403);
   });
 
