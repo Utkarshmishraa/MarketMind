@@ -132,7 +132,11 @@ def run(max_days: int, cfg: dict | None = None, archive_root: Path | None = None
     days = archived_days(root)
     with store.connect() as conn:
         conn.execute(DAYS_TABLE)
-        done = {r[0] for r in conn.execute("SELECT day FROM mood_history_days")}
+        ledger = conn.execute("SELECT day, state, reason FROM mood_history_days").fetchall()
+    # a day skipped because its archive did not exist yet is tried again once the archive is there (its manifest is
+    # written last); a day skipped for any other reason (a broken file) stays skipped, with why
+    done = {d for d, state, reason in ledger
+            if not (state == "SKIPPED" and str(reason).startswith("no option-chain archive") and sa.read_manifest(d, root))}
     todo = [d for d in days if d not in done][: int(max_days)]
     minutes = float(cfg["record"]["next_hour_minutes"])
     summary = {"archived_days": len(days), "rebuilt_days": [], "skipped": [], "reads": 0}

@@ -2,7 +2,7 @@
 
 Reads (over HTTP from their owners, never their stores), each with a short upstream deadline (UPSTREAM_S):
   market-data   the option chain of an index from ideas.market_context's own cached read (shared_context + kept_chain:
-                no second option-context request), the index list with India VIX and the GIFT NIFTY estimate (the one
+                no second option-context request; an index the context does not warm is read once per fixed read point), the index list with India VIX and the GIFT NIFTY estimate (the one
                 MarketClient read), quotes of the breadth names ONLY at the fixed read points (record.read_points; the
                 part says "as of HH:MM"), quotes of the asked F&O stocks (per symbol, cached), the stored ATM IV per
                 session (once per index per day)
@@ -204,6 +204,7 @@ class MoodService:
         self._locks: dict[str, asyncio.Lock] = {}
         self._stocks: dict[str, tuple[float, dict]] = {}
         self._breadth_reads: dict[str, list[dict]] = {}
+        self._chain_reads: dict[str, tuple] = {}   # non-warmed index -> (read point, context, chain)
 
     def _sched(self):
         return self.schedule or shared.session.load()
@@ -378,10 +379,34 @@ class MoodService:
     async def index_mood(self, root: str) -> dict:
         return await self._cached(f"index:{root}", lambda: self._build_index(root))
 
+    async def _option_context(self, root: str, now: datetime) -> tuple[dict | None, dict | None]:
+        """The warmed indices (ideas.market_context.warm_symbols: its own one-minute warm-up keeps them) are read through
+        the shared context every build. Every other index is read ONCE per fixed read point (breadth_point) and kept
+        between them: no market-data or collector read per minute for them (review 17 Nov). Before the first point of
+        the session it has no read yet, said so."""
+        from ideas import market_context as mc
+        if root in mc.warm_symbols():
+            return await self.inputs.option_context(root)
+        point = self.breadth_point(now)
+        kept = self._chain_reads.get(root)
+        if point is not None and (kept is None or kept[0] != point):
+            async with self._locks.setdefault(f"chain:{root}", asyncio.Lock()):
+                kept = self._chain_reads.get(root)
+                if kept is None or kept[0] != point:
+                    ctx, chain = await self.inputs.option_context(root)
+                    kept = (point, ctx, chain)
+                    self._chain_reads[root] = kept
+        if kept is None:
+            return {"symbol": root, "available": False, "reason": "NOT_READ_YET"}, None
+        ctx = dict(kept[1]) if isinstance(kept[1], dict) else kept[1]
+        if isinstance(ctx, dict):
+            ctx["read_point"] = "the last close" if kept[0][1] == "close" else kept[0][1]
+        return ctx, kept[2]
+
     async def _build_index(self, root: str) -> dict:
         now = clk.now()
         today = now.astimezone(IST).date()
-        (ctx, chain), indices, news_items = await asyncio.gather(self.inputs.option_context(root), self._indices(),
+        (ctx, chain), indices, news_items = await asyncio.gather(self._option_context(root, now), self._indices(),
                                                                  self._news())
         row = next((r for r in indices.get("indices") or [] if isinstance(r, dict) and r.get("symbol") == root), None)
         ivs = await self._iv_history(root, today.isoformat()) if ctx and ctx.get("available") else []
@@ -406,8 +431,14 @@ class MoodService:
                                 as_of=ctx.get("as_of"))
             if opening and pos["facts"].get("atm_iv_change_today") is not None:
                 pos["facts"]["atm_iv_change_basis"] = f"since the first read at {_parse(opening['at']).astimezone(IST):%H:%M}"
+            if ctx.get("read_point"):
+                pos["reason"] = f"{pos['reason']} (read at {ctx['read_point']})"
             if mc.in_session(now, sched) and pos["status"] == P.OK:
                 self._store_marks(today.isoformat(), root, now, pos)
+        elif isinstance(ctx, dict) and ctx.get("reason") == "NOT_READ_YET":
+            first = mood_config.read_points(self.cfg, today, sched)
+            pos = P.missing("positioning", "this index's option chain is read at the fixed read times"
+                            + (f", the first at {first[0][0]}" if first else ""), source="market-data")
         elif isinstance(ctx, dict) and ctx.get("reason") == "CHAIN_NOT_SERVED":
             pos = P.missing("positioning", "no option chain is served for this index", source="market-data")
         else:

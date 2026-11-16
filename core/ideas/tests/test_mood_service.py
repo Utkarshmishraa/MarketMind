@@ -41,11 +41,13 @@ class FakeInputs:
         self.stamp = stamp
         self.quoted: list[list[str]] = []
         self.threads: list[bool] = []   # True = called on the main (event loop) thread
+        self.chain_reads: list[str] = []
 
     def _on_loop(self):
         self.threads.append(threading.current_thread() is threading.main_thread())
 
     async def option_context(self, root):
+        self.chain_reads.append(root)
         if root != "NIFTY":
             return {"symbol": root, "available": False, "reason": "CHAIN_NOT_SERVED"}, None
         analytics, chain = nifty_chain(self.stamp)
@@ -250,3 +252,36 @@ def test_c3_a_stock_read_off_market_is_as_of_the_last_close_not_today(tmp_path):
     with clk.use(clk.ManualClock(datetime(2026, 11, 14, 11, 0, tzinfo=IST))):   # Saturday
         got = asyncio.run(svc.stocks(["TCS"]))
     assert got[0]["as_of_label"] == "As of the close, Fri 13 Nov"
+
+def test_review2_non_warm_indices_read_their_chain_once_per_read_point(tmp_path, monkeypatch):
+    """A minute of /mood/indices builds outside a read point makes no option-context (or collector) read for an index
+    the market context does not warm; at a read point each is read once; the warmed ones go through the shared context."""
+    monkeypatch.setattr(mc, "warm_symbols", lambda: ("NIFTY", "BANKNIFTY"))
+    svc = service(tmp_path, MON_LIVE)
+    cold = [r for r in ms.index_roots() if r not in ("NIFTY", "BANKNIFTY")]
+
+    def build(hh, mm):
+        svc._cache.clear()
+        with clk.use(clk.ManualClock(datetime(2026, 11, 16, hh, mm, tzinfo=IST))):
+            return asyncio.run(svc.all_indices())
+    build(10, 16)                                        # the 10:15 point: every root read once
+    assert sorted(svc.inputs.chain_reads) == sorted(ms.index_roots())
+    svc.inputs.chain_reads.clear()
+    for minute in range(20, 26):                         # six minutes outside a read point
+        moods = build(10, minute)
+    assert all(r in ("NIFTY", "BANKNIFTY") for r in svc.inputs.chain_reads)
+    assert len(svc.inputs.chain_reads) == 6 * 2          # only the warmed two, through the shared context
+    assert "(read at 10:15)" in next(m for m in moods if m["symbol"] == "FINNIFTY")["parts"][0]["reason"] or \
+        next(m for m in moods if m["symbol"] == "FINNIFTY")["parts"][0]["status"] != "OK"
+    svc.inputs.chain_reads.clear()
+    build(12, 1)                                         # the 12:00 point: each cold root once more
+    assert sorted(r for r in svc.inputs.chain_reads if r in cold) == sorted(cold)
+
+
+def test_review2_before_the_first_read_point_a_cold_index_says_so(tmp_path, monkeypatch):
+    monkeypatch.setattr(mc, "warm_symbols", lambda: ("NIFTY", "BANKNIFTY"))
+    svc = service(tmp_path, MON_LIVE)
+    with clk.use(clk.ManualClock(datetime(2026, 11, 16, 9, 20, tzinfo=IST))):
+        mood = asyncio.run(svc.index_mood("FINNIFTY"))
+    assert svc.inputs.chain_reads == []
+    assert mood["parts"][0]["reason"] == "this index's option chain is read at the fixed read times, the first at 09:30"

@@ -83,6 +83,7 @@ describe('the idea row chip and the batched reads', () => {
     expect(withChip).toContain('data-band="act"');
     expect(withChip).toMatch(/data-testid="desk-row-status"[^>]*>Ready</);
     expect(rowUnderlying({case: {chart: {symbol: 'NIFTY26N1725200CE'}}})).toBe('NIFTY');
+    expect(html({})).toContain('Market mood: not available');   // a failed read says so on the row
   });
 
   it('every row of the list reads its mood from ONE batched read (no read per row)', () => {

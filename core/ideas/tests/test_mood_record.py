@@ -198,3 +198,13 @@ def test_c2_a_day_without_an_archive_is_recorded_skipped_and_not_retried(tmp_pat
     assert len(first["skipped"]) == 1
     again = hj.run(20, CFG, archive_root=root, store=store, out=open(tmp_path / "log2.txt", "w"))
     assert again["skipped"] == [] and again["rebuilt_days"] == []
+
+def test_review2_a_skipped_day_is_retried_once_its_archive_exists(tmp_path, monkeypatch):
+    from shared.contracts import snapshot_archive as sa
+    root = tmp_path / "archive"
+    (root / "2026-11-13").mkdir(parents=True)
+    store = rec.MoodStore(tmp_path / "h.sqlite3")
+    assert len(hj.run(20, CFG, archive_root=root, store=store, out=open(tmp_path / "a.txt", "w"))["skipped"]) == 1
+    monkeypatch.setattr(sa, "read_manifest", lambda day, r=None: {"tables": {}})    # the archive arrived
+    again = hj.run(20, CFG, archive_root=root, store=store, out=open(tmp_path / "b.txt", "w"))
+    assert len(again["skipped"]) == 1 and "2026-11-13" in again["skipped"][0]       # tried again (still unreadable here)
