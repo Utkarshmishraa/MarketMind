@@ -66,7 +66,7 @@ def test_statement_walk_finds_exactly_the_imports_ast_walk_finds():
 
 def test_statement_walk_matches_ast_walk_on_real_modules():
     files = [ROOT / "scripts" / "hotfix_plan.py", ROOT / "scripts" / "gate_shards.py",
-             *sorted((ROOT / "core" / "shared").rglob("*.py"))[:40]]
+             *sorted((ROOT / "core" / "shared").glob("*.py"))]   # one folder, not a repo walk
     for f in files:
         tree = ast.parse(f.read_text(encoding="utf-8"))
         assert sorted(ast.dump(n) for n in hp._import_nodes(tree)) == walk_imports(tree), f
