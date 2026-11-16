@@ -26,7 +26,7 @@
 - 16 Nov 11:49 IST · `38366d5f` · hotfix: web, check passed · web at 38366d5f; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (124):
+**Open P0/P1 tickets** (125):
 
 - T-3094 P0 (in progress): Deep review of the idea-to-notification system: every limit with source and evidence, past patches, root caus…
 - T-3188 P0 (in review): Data lost in session is always backfilled: from Kite history, or the whole day refetched once connected
@@ -53,7 +53,7 @@
 - T-3259 P1 (in review): Special sessions: the Desk says 'no setups today yet' for index options when the staged lane deliberately doe…
 - T-3289 P1 (todo): System 10 Nov owner marks: collector shown Unavailable/Restart while resting; old tick gaps (19 Oct-2 Nov) as…
 - T-3294 P1 (in review): Regime router hardening (10 Nov review): one source for the 260-bar window (report consumes option_lane.quali…
-- … and 99 more (Development page)
+- … and 100 more (Development page)
 
 **Waits on the owner** (4; the Development page's Needs you rule):
 
