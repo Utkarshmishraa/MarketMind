@@ -14,6 +14,7 @@ vi.mock('next/navigation', () => ({ usePathname: () => '/ideas', useRouter: () =
 const { sentenceMoney, kpiMoney } = await import('../lib/ui-core/money.js');
 const { alertBox, ideaLevelsLine } = await import('../components/alerts-global/alert-box');
 const { AlertRow } = await import('../components/alerts-global/AlertBox');
+const { bannerLine, railRows } = await import('../components/alerts-global/surfaces');
 
 const web = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const NOW = Date.parse('2026-10-30T05:00:00Z');   // 10:30 IST
@@ -53,9 +54,12 @@ describe('T-2383 (3) a phone alert card carries entry, stop and risk', () => {
     const alert = { event_id: 'E-1', alert_key: 'k-1', event_type: 'ACTIVATED', category: 'OPTION_IDEA', tier: 'action', event_at: new Date(NOW - 60000).toISOString(), idea_id: IDEA.payload.idea_id, tradingsymbol: IDEA.payload.contract.tradingsymbol };
     const box = alertBox({ now: NOW, monitor: { alerts: [alert], active: [], alerts_derived: [], queue: { items: [IDEA] } } });
     expect(box.items[0].levels).toBe(ideaLevelsLine(IDEA));
-    const html = renderToStaticMarkup(<AlertRow item={box.items[0]} now={NOW} readOnly />);
-    expect(html).toContain('data-testid="alert-levels"');
-    expect(html).toContain('Entry 121.68 · Stop 100.00 · Risk 1 lot: ₹2,380');
+    // owner 16 Nov 2026 (one job per alert surface): the live rail row carries the one number that changed, never the
+    // levels sentence; the idea's levels are its card's, and a new act-now alert's entry and stop are its banner's
+    const html = renderToStaticMarkup(<AlertRow item={railRows(box.items)[0]} now={NOW} readOnly />);
+    expect(html).not.toContain('Risk 1 lot: ₹2,380');
+    expect(html).toContain('data-testid="alert-number"');
+    expect(bannerLine(box.items[0])).toContain('Entry 121.68 · Stop 100.00');
   });
 
   it('a level the card does not carry yet is said in words; an approaching idea with nothing set shows no levels line', () => {

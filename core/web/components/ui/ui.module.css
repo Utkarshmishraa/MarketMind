@@ -11,7 +11,7 @@
 }
 .headingGroup { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1 1 auto; flex-wrap: wrap; }
 /* Doubled class outranks the legacy global `.viewport-layout .content-wrap main>header h1` rule. */
-.pageHeader.pageHeader .headingGroup h1 { margin: 0; font-size: var(--f16); font-weight: 650; letter-spacing: -0.01em; line-height: 1.2; white-space: nowrap; color: var(--text); }
+.pageHeader.pageHeader .headingGroup h1 { margin: 0; font-size: var(--f16); font-weight: 600; letter-spacing: -0.01em; line-height: 1.2; white-space: nowrap; color: var(--text); }
 .meta { overflow-wrap: break-word; font-size: var(--f14); color: var(--muted); min-width: 0; font-variant-numeric: tabular-nums; }
 .headerSide { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .actions { display: flex; align-items: center; gap: 4px; }
@@ -35,9 +35,9 @@
 .tip {
   position: absolute; top: calc(100% + 6px); right: 0; z-index: 50;
   padding: 4px 8px; border-radius: 6px;
-  font-size: var(--f12); font-weight: 500; line-height: 1.3; white-space: nowrap;
+  font-size: var(--f12); font-weight: 600; line-height: 1.3; white-space: nowrap;
   color: var(--text); background: var(--surface-soft); border: 1px solid var(--border-strong);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, .35);
+  box-shadow: var(--shadow-pop);
   opacity: 0; pointer-events: none; transform: translateY(-2px); transition: opacity .1s, transform .1s;
 }
 .tip[data-align='left'] { right: auto; left: 0; }
@@ -74,7 +74,7 @@
 .about > summary:hover, .about[open] > summary { color: var(--text); border-color: var(--border-strong); }
 .about > summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .aboutText.aboutText { position: absolute; top: calc(100% + 6px); left: 0; z-index: 40; width: min(460px, calc(100vw - 32px)); margin: 0; padding: 10px 12px;
-  border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--text); box-shadow: 0 10px 28px rgba(0, 0, 0, .45);
+  border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--text); box-shadow: var(--shadow-pop);
   font-size: var(--f14); line-height: 1.45; white-space: normal; }
 @media (max-width: 700px) { .about > summary span { display: none; } }
 /* With the title in the app header there is room for the short meta line on phones too. */
@@ -121,7 +121,7 @@
 }
 .chipShape { flex-shrink: 0; }
 .chipWord { text-transform: uppercase; }
-.chipDetail { font-weight: 500; letter-spacing: 0; text-transform: none; font-variant-numeric: tabular-nums; opacity: 0.9; }
+.chipDetail { font-weight: 600; letter-spacing: 0; text-transform: none; font-variant-numeric: tabular-nums; opacity: 0.9; }
 .chip[data-tone='ok'] { color: var(--ok); background: var(--okBg); border-color: transparent; }
 .chip[data-tone='action'] { color: var(--act); background: var(--actBg); border-color: var(--actL); }
 .chip[data-tone='info'] { color: var(--info); background: var(--infoBg); border-color: var(--chip-border); }

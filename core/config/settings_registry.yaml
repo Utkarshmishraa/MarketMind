@@ -10941,6 +10941,67 @@ settings:
   enforcement_evidence: ai/src/aiad/news/extract.py daily_cap, _take_call; ai/tests/test_news_extract.py
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: storage.gate_versions
+  group: data
+  source:
+    kind: yaml
+    file: core/config/storage_retention.yaml
+    path: gate_versions
+  default:
+    enabled: false
+    keep_newest: 5
+  label: Old backtest gate versions (retention)
+  meaning: 'DB audit 17 Nov 2026: the backtest gate store keeps every config version''s results (50 versions, ~350 MB on 16 Nov, ~10 MB per new version). With enabled, the after-close job run_retention keeps the newest keep_newest versions, the current one, a running one and every version a certification, approval or go-live press names; the cells and example trades of the others are packed for the external drive and removed only behind its verified copy, then the file is compacted.'
+  unit: block (switch, versions)
+  range: 'keep_newest >= 1'
+  risk_class: OPERATIONS
+  status: DECISION_PENDING
+  enforcement: ENFORCED
+  enforcement_evidence: core/backtest/sandbox/store_retention.py gate_plan, gate_night; core/backtest/tests/test_db_audit_store_retention.py
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'Owner review: is 5 the right number, and may it be switched on? Also needs Mirror-Archive.ps1 to copy gate-versions=* packages (lead).'
+- id: storage.migration_backups
+  group: data
+  source:
+    kind: yaml
+    file: core/config/storage_retention.yaml
+    path: migration_backups
+  default:
+    enabled: false
+    keep_newest: 2
+    keep_days: 14
+  label: Copies made before database upgrades (retention)
+  meaning: 'DB audit 17 Nov 2026: each database upgrade keeps a full copy (backups/*.bak, 2.3 GB on 16 Nov, no rule). With enabled, run_retention keeps the newest keep_newest copies of each database and every copy younger than keep_days; older ones are packed for the external drive and removed only behind its verified copy. Only folders the jobs container may write are reached.'
+  unit: block (switch, copies, days)
+  range: 'keep_newest >= 1, keep_days >= 1'
+  risk_class: OPERATIONS
+  status: DECISION_PENDING
+  enforcement: ENFORCED
+  enforcement_evidence: core/backtest/sandbox/store_retention.py backup_candidates, backups_night; core/backtest/tests/test_db_audit_store_retention.py
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'Owner review: 2 copies and 14 days, and switching it on. Also needs Mirror-Archive.ps1 to copy migration-backup=* packages (lead).'
+- id: storage.compaction
+  group: data
+  source:
+    kind: yaml
+    file: core/config/storage_retention.yaml
+    path: compaction
+  default:
+    min_free_mb: 200
+    min_free_ratio: 0.2
+  label: Gate store compaction after the old versions leave
+  meaning: 'After storage.gate_versions removed rows, shared.observability.compaction gives the space back: one full VACUUM when at least min_free_mb and min_free_ratio of the file are free, afterwards PRAGMA incremental_vacuum. The same values as the operations database''s compaction.'
+  unit: block (MB, ratio)
+  range: 'min_free_mb > 0, 0 < min_free_ratio <= 1'
+  risk_class: OPERATIONS
+  status: OWNER_CHOICE
+  choice: 'T-1023: an operations bound of the app itself (disk housekeeping); no market behaviour is measured by it.'
+  enforcement: ENFORCED
+  enforcement_evidence: core/backtest/sandbox/store_retention.py night -> shared.observability.compaction.compact
+  decided_by: ARCHITECT
+  how_to_change: 'Ask your developer or assistant to make the change.'
 ignored:
 - file: core/config/strategy_ideas.yaml
   pattern: schema_version
@@ -11482,7 +11543,7 @@ code_constants:
      reason: "T-3495: how often the AI use mark for the host watchdog is rewritten at most: plumbing with no trading value"}
   - {file: core/ideas/operations_logs.py, class: OPERATIONS, names: ["DAY_SCAN_MAX_BYTES", "PINNED_MAX", "SCAN_MAX"],
      reason: "T-3414: how many log rows the Logs read scans, returns and pins; T-3477: the bytes one Whole day answer reads: plumbing with no trading value"}
-  - {file: core/ideas/operations.py, class: OPERATIONS, names: ["SLOW_CACHE_SECONDS"],
+  - {file: core/ideas/operations.py, class: OPERATIONS, names: ["SLOW_CACHE_SECONDS", "SLOW_SETTLED_SAVE_SECONDS", "SLOW_SETTLED_VERSION"],
      reason: "T-1661 dev tooling: how often the slow pages/APIs list and the 24 h request rows are recomputed (cache ages): plumbing with no trading value"}
   - {file: core/ideas/alert_history.py, class: OPERATIONS, names: ["MAX_TEXT", "SCAN_LIMIT", "SYNC_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
@@ -11506,6 +11567,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/backtest_freshness.py, class: OPERATIONS, names: ["_CACHE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/kept_on_disk.py, class: OPERATIONS, names: ["SCHEMA"],
+     reason: "DB audit 17 Nov 2026: the format number of a kept read answer on disk; plumbing with no trading value"}
   - {file: core/ideas/backtest_view.py, class: OPERATIONS, names: ["REGISTER_MAX_AGE_S", "DEFAULT_RETRY"],
      reason: "T-3273: how often the Backtest page's kept register part is rebuilt behind the read (a cache age); T-3545: the fallback copy of config/ideas.yaml backtest_view_retry (row ops.backtest_view_retry), used only when the file is unreadable: plumbing with no trading value"}
   - {file: core/ideas/alerts/news_context.py, class: OPERATIONS, names: ["FETCH_TIMEOUT_S", "RETRY_SECONDS", "LATER_SECONDS", "MAX_READS_PER_RUN", "MAX_LINKS"],
@@ -11788,6 +11851,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/backtest/sandbox/run_retention.py, class: OPERATIONS, names: ["GZIP_LEVEL", "KEEP_DESK_STORES", "MAX_WAITING_PACKAGES"],
      reason: "T-3112 file retention: how many test runs stay whole on disk, how many packages may wait for the external drive, the gzip level; no trading value"}
+  - {file: core/backtest/sandbox/store_retention.py, class: OPERATIONS, names: ["GZIP_LEVEL", "MAX_WAITING_PACKAGES"],
+     reason: "DB audit 17 Nov 2026 store retention: how many packages may wait for the external drive, the gzip level; no trading value"}
   - {file: core/collector/bars.py, class: MATH, names: ["TF_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
   - {file: core/collector/bars_read.py, class: OPERATIONS, names: ["BARS_READ_MAX", "HOLES_KEPT", "IDLE_FINAL_MARGIN_S", "IDLE_MAX_TICK_AGE_S"],

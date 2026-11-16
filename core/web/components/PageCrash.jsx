@@ -30,9 +30,9 @@ export default function PageCrash({error, reset, where = 'page'}) {
       display: 'grid', gap: 10, margin: 16, padding: 20, maxWidth: 560, borderRadius: 8,
       border: '1px solid var(--critL, currentColor)', background: 'var(--critBg, transparent)', color: 'var(--text, inherit)',
     }}>
-      <strong style={{fontSize: 18}}>{words.title}</strong>
+      <strong style={{fontSize: 'var(--f20)'}}>{words.title}</strong>
       <div>{words.line}</div>
-      {reloading ? null : <div style={{color: 'var(--muted, inherit)', fontSize: 12}}>{where === 'page' ? `${KEEPS_RUNNING} ` : ''}{NOTED}</div>}
+      {reloading ? null : <div style={{color: 'var(--muted, inherit)', fontSize: 'var(--f12)'}}>{where === 'page' ? `${KEEPS_RUNNING} ` : ''}{NOTED}</div>}
       <div style={{display: 'flex', flexWrap: 'wrap', gap: 8}}>
         {reloading ? null : <button type="button" className="ui-btn" data-testid="crash-try-again" onClick={() => reset?.()}>Try again</button>}
         <button type="button" className="ui-btn" data-testid="crash-reload" onClick={() => window.location.reload()}>Reload</button>

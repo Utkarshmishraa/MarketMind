@@ -59,7 +59,7 @@ export default function ProcessNote({ideaId, readOnly, save, lessonOnly = false,
     try {
       await save(ideaId, body);
       setForm(EMPTY);
-      setStatus({text: lessonOnly ? '✓ Lesson saved. Recorded only, nothing is ordered.' : '✓ Saved. Recorded only, nothing is ordered.', tone: 'ok'});
+      setStatus({text: lessonOnly ? 'Lesson saved. Recorded only, nothing is ordered.' : 'Saved. Recorded only, nothing is ordered.', tone: 'ok'});
       load();
     } catch (err) { setStatus({text: `Not saved: ${plainText(err.message)}`, tone: 'act'}); }
   };
@@ -71,7 +71,7 @@ export default function ProcessNote({ideaId, readOnly, save, lessonOnly = false,
     setStatus({text: 'Saving…', tone: ''});
     try {
       await save(ideaId, {followed_plan: true});
-      setStatus({text: '✓ Lesson saved. Recorded only, nothing is ordered.', tone: 'ok'});
+      setStatus({text: 'Lesson saved. Recorded only, nothing is ordered.', tone: 'ok'});
       load();
     } catch (err) { setStatus({text: `Not saved: ${plainText(err.message)}`, tone: 'act'}); }
   };

@@ -20,7 +20,7 @@ import {useShellStatus} from '@/lib/use-shell-status';
 import {useDataset, useScreenAccess} from '@/hooks/query-core';
 import {useAiHidden} from '@/lib/ai-visibility';
 import GlobalAlerts from '../alerts-global/GlobalAlerts';
-import {ALERT_FOCUS_EVENT, ALERTS_SEEN_KEY, alertsClick} from '../alerts-global/alert-count';
+import {ALERT_FOCUS_EVENT, ALERTS_SEEN_KEY, alertsClick, DESK_PATH, focusFromSearch} from '../alerts-global/alert-count';
 import CardGuide, {PageAbout} from '../CardGuide';
 import styles from './Shell.module.css';
 import Strip from './Strip';
@@ -28,7 +28,7 @@ import MarketPanel from './MarketPanel';
 import StatusChips from './StatusChips';
 import {CLOSED_PHASES, sessionView} from './market-panel';
 import {decisionsDownNotice} from './system-health';
-import {criticalNotice, railInitial, railReducer} from '@/lib/ui-core/rail.js';
+import {railInitial, railReducer} from '@/lib/ui-core/rail.js';
 import {BUILD_NOTICE, buildChanged, buildPlan, loadedBuild} from '@/lib/build-watch';
 import {clearChunkFlagWhenHealthy, noteBuilds} from '@/lib/page-crash';
 import {soundToggle} from '@/components/alerts-global/sound-toggle';
@@ -135,10 +135,9 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   const [refreshedAt, setRefreshedAt] = useState(null);
   // T-2116: the alerts rail (closed on every load) and what the Alert box reports while it is closed
   const [rail, railDo] = useReducer(railReducer, LAYOUT.alertsRail.openOnLoad, railInitial);
-  const [alerts, setAlerts] = useState({open: 0, critical: 0, state: 'loading', announce: '', focus: null, top: null, times: []});
-  const onAlertSummary = useCallback((next) => setAlerts((old) => (old.open === next.open && old.critical === next.critical && old.state === next.state
-    && old.announce === next.announce && old.focus === next.focus && old.top?.id === next.top?.id && old.top?.line === next.top?.line
-    && String(old.times) === String(next.times) ? old : next)), []);
+  const [alerts, setAlerts] = useState({open: 0, critical: 0, state: 'loading', announce: '', focus: null, top: null, times: [], banner: null, history: [], ack: null, key: ''});
+  // the Alert box's summary carries its own change key (counts, banner, history states)
+  const onAlertSummary = useCallback((next) => setAlerts((old) => (old.key && old.key === next.key && old.ack === next.ack ? old : next)), []);
   // T-2507 (design 8.4.6): when this viewer last opened the rail, for the strip's "new since HH:MM" (this browser only)
   const [seenAt, setSeenAt] = useState(null);
   useEffect(() => {
@@ -157,6 +156,16 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
     if (click.event) { try { window.dispatchEvent(new CustomEvent(ALERT_FOCUS_EVENT, {detail: {id: click.event}})); } catch { /* the rail still opens */ } }
     else if (click.href) router.push(click.href);
   };
+  // owner 16 Nov 2026 (one job per alert surface): an opened banner or bell entry is seen (the rail clears it too) and
+  // opens its idea (the Ideas focus when already there) or its trade
+  const onOpenAlert = useCallback((row) => {
+    if (row?.id) alerts.ack?.([row.id]);
+    const href = row?.href;
+    if (!href) return;
+    const focus = href.startsWith(`${DESK_PATH}?`) ? focusFromSearch(href.slice(DESK_PATH.length)) : null;
+    if (focus && pathname === DESK_PATH) { try { window.dispatchEvent(new CustomEvent(ALERT_FOCUS_EVENT, {detail: {id: focus}})); } catch { /* the page stays */ } }
+    else router.push(href);
+  }, [alerts, pathname, router]);
   const page = pageFor(pathname);
   const documentName = documentTitleFor(pathname, search);
   // T-1917, owner 16 Nov 2026: a tester (the server's answer from the request headers, /api/shell/machine access) sees
@@ -255,9 +264,8 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   const hideTitle = !KEEP_TITLE.has(pathname);
   // T-1475: the one Contract quick view of the app (opened from any page, the Alert box and the framed Desk)
   const quoteClosed = CLOSED_PHASES.has(sessionView(status, now).id);
-  // owner 13 Nov 2026: no idea banner over the Market strip (it hid NIFTY; the header's alert button opens the list):
-  // only a critical alert on your money still shows here
-  const notice = criticalNotice(alerts, rail.open);
+  // owner 16 Nov 2026: the banner is only a NEW act-now alert, once and for a short time (components/alerts-global/surfaces.js)
+  const banner = alerts.banner;
   const down = decisionsDownNotice(status);   // T-2132: the front door says decisions (the alert service) is not answering
   // T-3111: a new build went live while this tab stayed open: a hidden tab with no audio running reloads, any other says so
   const firstBuild = useRef('');
@@ -298,7 +306,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
         <Strip pages={pages} tabs={tabs} now={now} refreshedAt={refreshedAt} statusAt={status.at} pollMs={status.pollMs} busy={status.busy}
           onRefresh={() => requestRefresh('shell')} learn={learn} onLearn={toggleLearn} density={density} onDensity={chooseDensity}
           onAbout={() => setAbout((open) => !open)} onHelp={() => setHelp((open) => !open)} onTour={() => setTour((open) => !open)} version={status?.machine?.build || 'not read yet'}
-          alerts={alerts} seenAt={seenAt} railOpen={rail.open} onAlerts={onAlerts}
+          alerts={alerts} seenAt={seenAt} railOpen={rail.open} onAlerts={onAlerts} onOpenAlert={onOpenAlert}
           chips={<StatusChips status={status} now={now} risk={risk} learn={learn} />} />
         <div className={styles.mktSlot}>
           <MarketPanel status={status} now={now} risk={risk} />
@@ -310,11 +318,14 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
             <p className={styles.critNotice} role="status" data-testid="decisions-down" title={down.line}>
               <b>{down.text}</b><span>{down.line}</span>
             </p>
-          ) : notice ? (
-            <button type="button" className={`${styles.critNotice} ui-plain`} data-testid={notice.critical ? 'critical-notice' : 'idea-notice'} data-tone={notice.critical ? 'crit' : 'act'} data-control="alerts"
-              aria-controls="shell-rail" aria-expanded={false} onClick={() => railDo('open')} title={notice.line || notice.text}>
-              <b>{notice.text}</b>{notice.line ? <span>{notice.line}</span> : null}<span className={styles.critOpen}>Open alerts</span>
-            </button>
+          ) : banner ? (
+            <p className={styles.critNotice} role="status" data-testid="alert-banner" data-tone={banner.tier === 'crit' ? 'crit' : 'act'} title={banner.line}>
+              <b>{banner.line}</b>
+              {banner.more ? <button type="button" className="ui-plain" data-control="alerts" data-testid="alert-banner-more" onClick={() => railDo('open')}
+                title="Open the live list">{`+${banner.more} more`}</button> : null}
+              {banner.href ? <button type="button" className={`${styles.critOpen} ui-plain`} data-testid="alert-banner-open"
+                onClick={() => onOpenAlert(banner)}>{banner.action}</button> : null}
+            </p>
           ) : staleBuild ? (
             <button type="button" className={`${styles.critNotice} ui-plain`} data-testid="build-notice" data-tone="act" onClick={() => window.location.reload()} title={BUILD_NOTICE.line}>
               <b>{BUILD_NOTICE.text}</b><span>{BUILD_NOTICE.line}</span><span className={styles.critOpen}>{BUILD_NOTICE.action}</span>

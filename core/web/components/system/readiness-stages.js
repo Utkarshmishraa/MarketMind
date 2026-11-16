@@ -51,9 +51,28 @@ export function optionalRows(body) {
   }));
 }
 
-/** The card head: "Ready" or the stage that stops it, in words. */
-export function overallWords(body) {
+const LEVEL_TONE = {act: 'crit', watch: 'act', info: 'ok'};
+
+/**
+ * Spec row S5 (owner 16 Nov 2026): THE one "Ready to trade" verdict of System › Health, read from the server's staged
+ * readiness (`overall` of the `readiness` part). The KPI tile and the Session stages card both show this object, so they
+ * can never disagree. `body` = the readiness part body (null when not served or not read): then "Not checked", never a
+ * verdict of the browser's own. -> {state: 'ready' | 'not-ready' | 'unknown', value, change, tone, stage, help}
+ */
+export function sessionVerdict(body, {reason = ''} = {}) {
   const o = body?.overall;
-  if (!o) return 'Not known';
-  return o.ready ? 'Ready' : o.glance || 'Not yet';
+  if (!o || typeof o.ready !== 'boolean') {
+    return {state: 'unknown', value: 'Not checked', change: '', tone: 'act', stage: null,
+      help: `Not checked: ${reason || 'the staged readiness was not read'}.`};
+  }
+  const stages = Array.isArray(body.stages) ? body.stages : [];
+  if (o.ready) {
+    const watch = stages.filter(s => !s.ok).length;
+    return {state: 'ready', value: 'Ready', change: watch ? `${watch} to watch` : 'every stage ready', tone: watch ? 'act' : 'ok',
+      stage: null, help: String(o.words || 'Every stage is ready.')};
+  }
+  const stage = stages.find(s => s.id === o.blocked_by) || null;
+  const name = stage?.title || 'a stage';
+  return {state: 'not-ready', value: 'Not ready', change: name, tone: LEVEL_TONE[o.level] || 'crit', stage: stage ? stage.id : null,
+    help: String(o.words || `${name}: not ready`)};
 }

@@ -41,6 +41,7 @@ OWNER_ONLY = "Only the owner's own browser can read My strategies."
 REGISTER_MAX_AGE_S = 300.0   # the register's watched-signal counts move in session: rebuilt behind the read at most this often
 RETRY_KEY = "backtest_view_retry"   # T-3545: config/ideas.yaml, a failed part's retry pacing
 DEFAULT_RETRY = (60.0, 900.0)   # the fallback copy of that block, used only when the file is unreadable
+FROM_DISK = ("kept on disk",)   # DB audit 17 Nov 2026: the stamp of a value read back from disk (never a current stamp)
 
 
 class Part:
@@ -54,11 +55,18 @@ class Part:
     if any); UNAVAILABLE (no value: the reason and ``retry_in_s``); BUILDING (a first build that does not hold the read)."""
 
     def __init__(self, name: str, stamp: Callable[[], Any], compute: Callable[[], Any], wait_first: bool = True, *,
-                 clock: Callable[[], float] = time.monotonic, retry: tuple[float, float] = DEFAULT_RETRY) -> None:
+                 clock: Callable[[], float] = time.monotonic, retry: tuple[float, float] = DEFAULT_RETRY,
+                 disk=None) -> None:
         self.name, self.stamp, self.compute, self.wait_first = name, stamp, compute, wait_first
-        self.clock, self.retry = clock, retry
+        self.clock, self.retry, self.disk = clock, retry, disk
         self.lock = threading.Lock()
         self.kept: tuple[Any, Any, float] | None = None   # (stamp, value, built at)
+        # DB audit 17 Nov 2026: a new process starts from the last build kept on disk (ideas.kept_on_disk, same code
+        # build only), served at once as the last good value with its age while the first build of this process runs
+        # behind it; it never counts as current (its stamp is FROM_DISK).
+        got = disk.load(name) if disk is not None else None
+        if got is not None:
+            self.kept = (FROM_DISK, got[0], self.clock() - max(0.0, time.time() - got[1]))
         self.error: dict | None = None   # the last failed build: stamp, reason, attempts on that stamp, retry_at
         self.building: threading.Thread | None = None
 
@@ -71,6 +79,8 @@ class Part:
             value = self.compute()
             with self.lock:
                 self.kept, self.error = (stamp, value, self.clock()), None
+            if self.disk is not None:
+                self.disk.save(self.name, value)
         except Exception as exc:  # noqa: BLE001 - stated on the part, never an empty value
             now = self.clock()
             with self.lock:
@@ -116,6 +126,8 @@ class Part:
         if error is not None:
             return {"state": "STALE" if held else "UNAVAILABLE", **held, "reason": error["reason"],
                     "retry_in_s": max(0, round(error["retry_at"] - now))}
+        if held and kept[0] == FROM_DISK:   # honest: the last build of an earlier process, with its age
+            return {"state": "OK", **held, "rebuilding": True, "kept_from": "disk"}
         if held:
             return {"state": "OK", "value": kept[1], "rebuilding": True}
         return {"state": "BUILDING", "reason": "being built now"}
@@ -208,7 +220,10 @@ class BacktestView:
         self._summary = summary
         self._research = research
         self._live_vs_kite = live_vs_kite
-        paced = {"clock": clock, "retry": retry_settings()}
+        from ideas.kept_on_disk import DiskKept
+        trading = Path(trading_db)
+        self.disk = DiskKept(trading.with_name(f"{trading.stem}-kept-views"))
+        paced = {"clock": clock, "retry": retry_settings(), "disk": self.disk}
         self.register = Part("register", self._register_stamp, self._register_build, **paced)
         self.curves = Part("curves", self._curves_stamp, self._curves_build, wait_first=False, **paced)
         self.mine = Part("my-strategies", self._mine_stamp, self._mine_build, **paced)
@@ -218,7 +233,7 @@ class BacktestView:
         if self._summary is not None:
             return self._summary()
         from ideas.backtest_summary import kept_page_summary
-        return await kept_page_summary()
+        return await kept_page_summary(self.disk)
 
     def research(self) -> dict:
         if self._research is not None:
