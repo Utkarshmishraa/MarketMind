@@ -115,7 +115,9 @@ def test_a_stale_quote_or_missing_data_never_alerts():
     assert check.judge((None, "no quote came back"), PAYLOAD, NOW, CLOSE, _cfg()).failed == check.PRICE
     crossed = check.judge(_quote(bid=101.0, ask=100.0), PAYLOAD, NOW, CLOSE, _cfg())
     assert crossed.failed == check.PRICE and "no bid and ask" in crossed.words
-    assert check.judge(_quote(oi=None), PAYLOAD, NOW, CLOSE, _cfg()).failed == check.OI
+    # review A P0-2: a quote that came back without open interest is our own failed read (tried again), never an OI refusal
+    no_oi = check.judge(_quote(oi=None), PAYLOAD, NOW, CLOSE, _cfg())
+    assert no_oi.failed == check.PRICE and not no_oi.final
 
 
 # ------------------------------------------------------------------------------------------------ 018 execution
