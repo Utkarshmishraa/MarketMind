@@ -41,3 +41,9 @@ def test_a_stale_or_missing_host_file_leaves_the_containers_own_view(tmp_path, m
 def test_the_tick_spool_keeps_its_own_disk_view():
     # the bars and the alert path never stop for the host drive: the tick spool's default is the plain disk view
     assert "raw_disk_free_mb" not in Path(tick_spool.__file__).read_text(encoding="utf-8")
+
+
+def test_a_file_stamped_by_a_host_clock_slightly_ahead_still_counts(tmp_path):
+    # review 17 Nov 2026 (B1): old code ignored the file whenever the container clock was even 1 s behind the host
+    assert rc.host_drive_free_mb(facts(tmp_path, 15.0, age_s=-60), now=lambda: NOW) == 15 * 1024
+    assert rc.host_drive_free_mb(facts(tmp_path, 15.0, age_s=-900), now=lambda: NOW) is None   # far ahead: not trusted

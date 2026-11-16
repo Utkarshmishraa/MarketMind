@@ -414,7 +414,8 @@ def host_drive_free_mb(facts_file: Optional[Path] = None, now: Callable[[], floa
         at, free_gb = float(body["at_epoch"]), float(body["free_gb"])
     except (OSError, ValueError, KeyError, TypeError):
         return None
-    if not 0 <= now() - at <= HOST_DISK_MAX_AGE_S:
+    # review 17 Nov 2026 (B1): the container clock may run a little behind the host (WSL after sleep): up to 5 min ahead ok
+    if not -300 <= now() - at <= HOST_DISK_MAX_AGE_S:
         return None
     return round(free_gb * 1024, 1)
 
