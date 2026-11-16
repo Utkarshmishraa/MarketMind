@@ -22,11 +22,11 @@ services:
     build:
       context: ${MARKETMIND_FEED_CONTEXT:?Run Run-Docker.ps1 -Action feed-up first}
       dockerfile_inline: |
-        FROM python:3.11-slim AS source
+        FROM python:3.11-slim@sha256:07d4824036af339fa1b6ef769cc99d9c10a141769538b52b3b597c84f7a7b535 AS source
         COPY . /src
         # T-1749: no tests folders (the feed context holds no web app or board)
         RUN find /src -depth -type d \( -name tests -o -name __pycache__ \) -exec rm -rf {} +
-        FROM python:3.11-slim
+        FROM python:3.11-slim@sha256:07d4824036af339fa1b6ef769cc99d9c10a141769538b52b3b597c84f7a7b535
         ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
         WORKDIR /opt/mia
         COPY requirements/runtime.lock.txt /tmp/runtime.lock.txt

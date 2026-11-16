@@ -158,7 +158,8 @@ def bars_view(engine, rt, since: datetime | None, now: datetime) -> dict:
         rows = rows[-BARS_READ_MAX:]
         covers = max(covers, to_ist(rows[0].ts_open)) if covers is not None else None
     return {"token": int(rt.token), "tf": "1m", "symbol": rt.symbol, "kind": getattr(rt, "kind", None),
-            "volume_source": INDEX_FUTURE_VOLUME if getattr(rt, "kind", None) == "INDEX" else TRADED_VOLUME,
+            "volume_source": getattr(rt, "volume_source", None)
+            or (INDEX_FUTURE_VOLUME if getattr(rt, "kind", None) == "INDEX" else TRADED_VOLUME),
             "covers_from": _iso(covers) if covers is not None else None,
             "complete_through": _iso(through), "gap_open": _gap_open(engine, rt), "truncated": truncated,
             # T-3593: a stock's first bar of today: Kite's settled candle, or provisional (live ticks) until it is read

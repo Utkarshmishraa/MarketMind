@@ -4,6 +4,7 @@
 // same period (calendar, trade R buckets, rule adherence, What to fix), the gave-back record, your day vs the ideas,
 // and, as its own view (owner 10 Nov 2026), the journal; the alerts on your trades are on Today's list. ONE read for the period (GET /api/trades/analytics); while it
 // is read, or when it fails, the Performance card shows the Trades view's last-30-days figures, labelled so.
+import Loading from '@/components/ui/Loading';
 import {useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import ReadError from '@/components/ui/ReadError';
@@ -49,7 +50,7 @@ function PerformanceBody({history, fallback}) {
 
 const needs = (history, draw) => (history.data ? draw(history.data) : history.error
   ? <ReadError what="your results for this period" lastGood={lastGoodText(history.at)} onRetry={history.retry} />
-  : <p className={styles.dim} role="status">Reading this period…</p>);
+  : <Loading label="Reading this period…" lines={1} />);
 
 // owner 10 Nov 2026 (the old Performance view's folds): the tables open on request, as before the rebuild
 const folded = (summary, id, body) => <details data-testid={`fold-${id}`}><summary className={styles.dim}>{summary}</summary>{body}</details>;
@@ -86,10 +87,25 @@ function periodCards(history, fallback, schedule) {
     {id: 'fix', title: `What to fix · ${label}`, body: needs(history, d => <>
       <p className={styles.dim}>{(d.fixes || []).length ? `${d.fixes.length} priorities from your closed trades` : 'No behaviour findings yet.'}</p>
       {folded('Review checks and evidence', 'fix', <FixList fixes={d.fixes} findings={d.behaviour} />)}</>)},
-    {id: 'adherence', title: `Rule adherence · ${label}`, body: needs(history, d => folded('Review all checks', 'adherence', <Adherence rows={d.adherence} />))},
-    {id: 'r-buckets', title: `Trade R buckets · ${label}`, body: needs(history, d => folded('Review bucket counts', 'r-buckets', <RBuckets buckets={d.r_buckets} />))},
-    {id: 'calendar', title: `Calendar · ${label}`, w: 2, body: needs(history, d => folded('Review trading calendar', 'calendar',
-      <TradingCalendar period={d.period} schedule={schedule} calendar={d.booked_calendar} />))},
+    // UI spec TH2 (16 Nov: Rule adherence, Trade R buckets and Calendar were near-empty cards of one folded link each):
+    // ONE "Checks" card, a row per check with its count, each table folded under its row as before
+    {id: 'checks', title: `Checks · ${label}`, w: 2, body: needs(history, d => <div data-testid="history-checks">{checkRows(d).map(r =>
+      <div key={r.id} data-check={r.id}>{folded(`${r.label} · ${r.count}`, r.id, r.id === 'adherence' ? <Adherence rows={d.adherence} />
+        : r.id === 'r-buckets' ? <RBuckets buckets={d.r_buckets} />
+          : <TradingCalendar period={d.period} schedule={schedule} calendar={d.booked_calendar} />)}</div>)}</div>)},
+  ];
+}
+
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** The Checks card's rows: each check with the count it holds (the analytics read's own rows; nothing is computed). */
+export function checkRows(d = {}) {
+  const adherence = Array.isArray(d.adherence) ? d.adherence.length : 0;
+  const bucketed = typeof d.r_buckets?.n === 'number' ? d.r_buckets.n : 0;
+  const days = Array.isArray(d.booked_calendar?.days) ? d.booked_calendar.days.length : 0;
+  return [
+    {id: 'adherence', label: 'Rule adherence', count: adherence ? plural(adherence, 'rule') : 'no rule checked yet'},
+    {id: 'r-buckets', label: 'Trade R buckets', count: bucketed ? plural(bucketed, 'trade') : 'no trade with a stop yet'},
+    {id: 'calendar', label: 'Trading calendar', count: days ? plural(days, 'booked day') : 'no booked day yet'},
   ];
 }
 

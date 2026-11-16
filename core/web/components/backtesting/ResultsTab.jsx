@@ -18,7 +18,7 @@ import {PageLayout} from '@/components/ui';
 import {useSystemView} from '@/hooks/useSystemView';
 import {familyRows} from './view-model';
 import {VIEW_KEY, useBacktestView} from './use-backtest-view';
-import {ruleFamiliesCard, summaryCard} from './ResearchFamilies';
+import {ruleFamiliesCard, summaryKpis} from './ResearchFamilies';
 import {RunHeader} from './RunHeader';
 import {OpenOnLoad, familiesCard, winningCard} from './FamiliesTab';
 import {dayCard, myStrategiesCard} from './MyStrategyCards';
@@ -33,7 +33,7 @@ export function resultsCards({families, mine, research, lane, onSwitched}) {
   const day = !mine.isError && mine.data?.my_strategies ? [dayCard(mine.data.my_day)] : [];
   // T-3663: each card's w is the columns it would like; the grid's one packing rule (layout.json grid) caps it and draws a
   // wide card one column wide where it would leave a hole under the short Summary, so the columns pack like System's
-  return {rows, cards: [summaryCard({mine, research, families}), myStrategiesCard(mine, onSwitched), ...(winning ? [winning] : []),
+  return {rows, kpis: summaryKpis({mine, research, families}), cards: [myStrategiesCard(mine, onSwitched), ...(winning ? [winning] : []),
     ruleFamiliesCard(mine), ...day, familiesCard(families, rows), researchCard(research)]};
 }
 
@@ -44,11 +44,11 @@ export default function ResultsTab({openKey = null}) {
   const lane = useSystemView('strategies').part('strategies');
   const client = useQueryClient();
   const onSwitched = () => client.invalidateQueries({queryKey: VIEW_KEY('my-strategies')});
-  const {rows, cards} = resultsCards({families, mine, research, lane, onSwitched});
+  const {rows, cards, kpis} = resultsCards({families, mine, research, lane, onSwitched});
   useCardAnchor(!mine.isPending && !research.isPending);
   return <main className={own.screen} data-page="backtest-results" data-testid="backtest-results">
     <h1 className="ui-sr">Research · Results</h1>
-    <PageLayout label="Research · Results" top={<><RunHeader view={families.data} error={families.error?.message} /><OpenOnLoad openKey={openKey} rows={rows} view={families.data} /></>}
+    <PageLayout label="Research · Results" kpis={kpis} top={<><RunHeader view={families.data} error={families.error?.message} /><OpenOnLoad openKey={openKey} rows={rows} view={families.data} /></>}
       cards={cards} />
   </main>;
 }

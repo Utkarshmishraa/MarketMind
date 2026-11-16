@@ -12,7 +12,11 @@ session (my_strategies.latest_close: the one candle grid) while the F&O market t
    events before expiry (event_check.for_card), the Room and free cash (risk_budget_router.budget_fit_inputs, advisory),
    the research grade; T-3611 step 6: the event risk (shared.contracts.event_risk over event_risk_read.inputs: the
    scheduled events to expiry with a modelled gap scenario, linked news, past same-type moves, what the market already
-   moved); then the card and the one write (post.report).
+   moved); owner 16 Nov 2026: the family's certification (the jobs-written report of backtest multileg_certify: the
+   paper record in words, takeable only with the owner's approval); then the card and the one write (post.report).
+
+Owner 16 Nov 2026 (the paper record): every due close also hands the legs of the earlier Strategy ideas not yet expired
+to the lane's followed contracts (``deps.follow``), so the quote tape records them at every close until their exit.
 
 A failure is logged and kept in the service state; it never stops the lane. Decision support only: never an order.
 """
@@ -38,6 +42,7 @@ from shared.session import IST
 _log = logging.getLogger(__name__)   # routed through shared.observability by the service setup
 CONFIG_DIR = Path(__file__).resolve().parents[3] / "config"
 RESEARCH = Path("backtest") / "multileg_research" / "latest.json"   # under the backtest data root (multileg_research.OUT)
+CERTIFICATION = Path("backtest") / "multileg_quotes" / "certification.json"   # the same root (multileg_certify.REPORT)
 
 
 def load_config(path: Path | None = None) -> dict:
@@ -65,6 +70,25 @@ def read_research(root: Path | None) -> dict | None:
         return json.loads((Path(root) / RESEARCH).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+
+
+def certification_reader(root: Path | None) -> Callable[[str, str], dict]:
+    """(template, underlying) -> the family's certification as the jobs-written report states it (backtest
+    multileg_certify: written by the after-close paper record and again by every owner go-live press, so a withdrawal
+    counts at once). Takeable only when the report says TAKEABLE with ``takeable`` true; no report: Not certified."""
+    body = None
+    if root is not None:
+        try:
+            body = json.loads((Path(root) / CERTIFICATION).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            body = None   # none written yet: every family reads Not certified, never takeable
+
+    def read(template: str, underlying: str) -> dict:
+        cell = ((body or {}).get("cells") or {}).get(f"{template}|{underlying}") or {}
+        ok = cell.get("state") == pp.TAKEABLE and cell.get("takeable") is True
+        return {"state": cell.get("state") or "NOT_CERTIFIED", "words": cell.get("words")
+                or "Not certified: no paper record yet", "takeable": ok, "as_of": (body or {}).get("generated_at")}
+    return read
 
 
 def due(at: datetime, every: int, schedule=None) -> datetime | None:
@@ -104,10 +128,11 @@ async def run_close(at: datetime, *, contracts: dict, spots: Callable[[str], Awa
                     direction: int | None, research: dict | None, connect: Callable, cfg: dict, templates: dict,
                     rate: float, stale_after: float | None, schedule=None, bus=None,
                     event_inputs: Callable[[str, date], Awaitable[dict | None]] | None = None,
-                    model: dict | None = None) -> dict:
+                    model: dict | None = None, certification: Callable[[str, str], dict] | None = None) -> dict:
     """Propose, attach and post every due Strategy idea of this close; returns {posted, skipped, state}.
     ``event_inputs`` (T-3611 step 6): (underlying, expiry) -> that underlying's event_risk_inputs entry; ``model``: the
-    strategy math config (strategy_math.load_config)."""
+    strategy math config (strategy_math.load_config); ``certification``: (template, underlying) -> the family's state
+    (``certification_reader``; None: Not certified, never takeable)."""
     lots, min_days = int(cfg.get("lots", 1)), int(cfg.get("min_days_to_expiry", 4))
     share = float(cfg.get("max_loss_share_of_room", 1.0))
     names = [n for n in cfg.get("templates") or [] if n in templates and pp.wanted(templates[n], direction)]
@@ -147,7 +172,8 @@ async def run_close(at: datetime, *, contracts: dict, spots: Callable[[str], Awa
                 budget = await room()
             attached = pp.attach(idea, margin=await margin(idea["_legs"]), room=(budget or {}).get("room"),
                                  free_cash=(budget or {}).get("free_cash"), research=research, share=share,
-                                 events=await events(underlying, date.fromisoformat(idea["expiry"])))
+                                 events=await events(underlying, date.fromisoformat(idea["expiry"])),
+                                 certification=certification(name, underlying) if certification else None)
             if event_inputs is not None:
                 attached["event_risk"] = await risk_of(idea, at, event_inputs, model or sm.load_config(), schedule)
             with connect() as conn:
@@ -249,12 +275,31 @@ class LiveStrategyIdeas:
                                            cfg=model, schedule=deps.schedule)
             return body["symbols"].get(root.upper())
 
+        await asyncio.to_thread(self._follow_open, at, deps)
+        certification = await asyncio.to_thread(certification_reader, verdict_root())
         from ideas.risk_budget_router import budget_fit_inputs   # the Room and free cash: a label only (D-006)
         return await run_close(at, contracts=deps.contracts, spots=spots, quote_reader=deps.quote_reader, margin=margin,
                                events=events, room=budget_fit_inputs, direction=self._direction(at), research=research,
                                connect=svc.store.connect, cfg=cfg, templates=templates, rate=model["risk_free_rate"],
                                stale_after=model["quote_stale_seconds"], schedule=deps.schedule,
-                               event_inputs=event_inputs, model=model)
+                               event_inputs=event_inputs, model=model, certification=certification)
+
+    def _follow_open(self, at: datetime, deps) -> int:
+        """Hand the open Strategy ideas' legs to the lane's followed contracts (taped at every close); returns how many
+        were found in today's chain. A leg no longer listed is skipped."""
+        if getattr(deps, "follow", None) is None:
+            return 0
+        try:
+            with self.service.store.connect() as conn:
+                legs = post.open_legs(conn, at)
+        except Exception as exc:   # noqa: BLE001 - this close tapes no open legs; proposals carry on (logged)
+            _log.warning("strategy_ideas_open_legs_unreadable error=%s", type(exc).__name__)
+            return 0
+        listed = {c.tradingsymbol.upper(): c for chain in (deps.contracts or {}).values() for c in chain or []}
+        found = [_payload(listed[x["tradingsymbol"]]) for x in legs if x["tradingsymbol"] in listed]
+        if found:
+            deps.follow(found)
+        return len(found)
 
     def _direction(self, at: datetime) -> int | None:
         """+1 / -1 / 0 from the live NIFTY regime snapshot (intraday_regime.current); None when not known."""

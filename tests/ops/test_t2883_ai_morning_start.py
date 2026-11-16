@@ -45,7 +45,7 @@ def test_a_morning_with_the_stack_already_up_starts_ollama(tmp_path):
     launched = []
     out, state = step({}, at(8, 1), "08:01", tmp_path, launched)
     assert out["action"] == "none" and out["reason"] == "the stack is up"       # no stack start
-    assert launched == [[str(APP)]] and "started" in out["ai"]                  # but the local AI is started
+    assert launched == [rc.ollama_start_argv(APP)] and "started" in out["ai"]                  # but the local AI is started
     row = rows(tmp_path)[-1]
     assert row["event"] == "ai_start" and row["by"] == "watchdog" and row["attempt"] == 1
     out, state = step(state, at(8, 2), "08:02", tmp_path, launched, answering=True)   # it answers: said once
@@ -81,7 +81,7 @@ def test_the_ai_mode_switch_is_the_one_ai_mode_file(tmp_path):
     rc.start_step({}, {}, at(8, 1), window=window("08:01"), rested="2026-11-04", rows=UP, maintenance=False,
                   dry_run=False, launch=launched.append, state_dir=data / "watchdog", ollama_up=lambda: False,
                   ai_app=lambda: APP)
-    assert launched == [[str(APP)]]
+    assert launched == [rc.ollama_start_argv(APP)]
 
 
 class StartHost:
@@ -114,6 +114,6 @@ def test_mm_start_says_and_logs_the_local_ai_start(tmp_path, monkeypatch):
     monkeypatch.setattr(rc, "ollama_app", lambda: APP)
     host = StartHost()
     rc.do_start(host, state_dir=data / "watchdog", wait_login=False)
-    assert host.started == [[str(APP)]] and any("starting the local AI (Ollama)" in x for x in host.lines)
+    assert host.started == [rc.ollama_start_argv(APP)] and any("starting the local AI (Ollama)" in x for x in host.lines)
     row = rows(data / "watchdog")[-1]
     assert row["event"] == "ai_start" and row["by"] == "mm start" and str(APP) in row["result"]

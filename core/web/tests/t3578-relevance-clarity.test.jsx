@@ -11,7 +11,7 @@ import {breadthRestWords, dashboardKpis, newsView} from '../components/dashboard
 import {breadthView} from '../lib/market-day.js';
 import {chartUnderlying, positionsOnUnderlying} from '../components/chart/rail-model.js';
 import {TradeCard} from '../components/chart/ChartCards.jsx';
-import {groupByReason, segmentCountWords, waitReason} from '../components/desk/desk-view-model.js';
+import {groupByReason, waitReason} from '../components/desk/desk-view-model.js';
 import DeskRows from '../components/desk/DeskRows.jsx';
 
 vi.useFakeTimers();
@@ -39,15 +39,16 @@ describe('Holdings: largest holding and largest loss as facts, sector coverage',
     expect(holdingsFactsLines(none).map(l => l.text)).toContain('No holding is below your buy price');
   });
 
-  it('the facts card sits right after Needs a look; sector known for X of N on the concentration card', () => {
+  // UI spec HO5 (16 Nov): the largest holding and loss lines lead the Concentration card (no card of their own)
+  it('the facts lead the concentration card; sector known for X of N on it', () => {
     const view = buildHoldingsView({rows: HOLD});
     expect(sectorCoverageText(view)).toBe('Sector known for 2 of 3 holdings');
     const cards = holdingsViewCards(view, {showRupees: true});
-    const ids = cards.map(c => c.id);
-    expect(ids.indexOf('hold-facts')).toBe(ids.indexOf('act-now') + 1);
+    expect(cards.map(c => c.id)).not.toContain('hold-facts');
     const conc = renderToStaticMarkup(<>{cards.find(c => c.id === 'concentration').body}</>);
     expect(text(conc)).toContain('Sector known for 2 of 3 holdings');
-    const facts = text(renderToStaticMarkup(<>{cards.find(c => c.id === 'hold-facts').body}</>));
+    expect(conc).toContain('data-testid="holdings-facts"');
+    const facts = text(conc);
     expect(facts).not.toMatch(/sell|reduce|should|trim/i);   // facts, never advice
   });
 });
@@ -117,13 +118,7 @@ function findButton(node) {
   return null;
 }
 
-describe('Desk: segment counts say what they count; waiting rows grouped by reason', () => {
-  it('"7 index-option ideas watched"', () => {
-    expect(segmentCountWords('index', 'all', 7)).toBe('7 index-option ideas watched');
-    expect(segmentCountWords('stock', 'buy', 1)).toBe('1 buy stock idea watched');
-    expect(segmentCountWords('all', 'all', 12)).toBe('12 rows in Ideas');
-  });
-
+describe('Desk: waiting rows grouped by reason', () => {
   it('rows sharing a reason group under it (two or more); each row stays whole; Act now never groups', () => {
     const WAIT = 'Waits for Mon 16 Nov open';
     const rows = [

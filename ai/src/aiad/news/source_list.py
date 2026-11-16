@@ -68,6 +68,24 @@ OFFICIAL_SOURCES: list[dict] = [
          "RSS 2.0 corporate actions (dividend, split, record date), pubDate with no time zone"),
     _nse("nse-insider-trading", "NSE insider trading disclosures", "Insider_Trading.xml", 1800, 200, "INSIDER_TRADING",
          "RSS 2.0 insider trading disclosures, pubDate with no time zone"),
+    # ---- company research intake (audit 2026-11-16 section 3: BSE and company IR missing; owner 16 Nov "scraping
+    # allowed", politely). Both are read by core's filing intake (core/fundamentals/intake.py: its own switch, daily
+    # request cap, robots check; a refusal disables the source). Held here: this collector never fetches them. ----
+    _source("bse-announcements", "BSE corporate announcements", "EXCHANGE_FILING", "IN",
+            "https://www.bseindia.com/corporates/ann.html", state="DISCOVERED", cadence=86400, max_items=50,
+            licence=_licence("UNREVIEWED", "Source: BSE (bseindia.com)",
+                             "BSE website terms not yet reviewed. Metadata, link and facts with short quotes only."),
+            verified={"checked_at": "2026-11-16T12:00:00+05:30", "http": 403, "returned": "HTTP 403 to an automated "
+                      "read on the audit's one check (2026-11-16 Phase 0 section 10). Held; core's intake disables "
+                      "itself on the same answer and never works around it"}),
+    _source("company-ir", "Company investor-relations pages (one per company)", "COMPANY_DISCLOSURE", "IN",
+            "https://per-company.invalid/", state="DISCOVERED", cadence=86400, max_items=20, per_company=True,
+            licence=_licence("UNREVIEWED", "Source: the company's own website",
+                             "Each company's robots.txt is read before any fetch; terms per company not yet reviewed. "
+                             "Facts and short quotes only."),
+            verified={"checked_at": "2026-11-16T12:00:00+05:30", "http": None, "returned": "not one URL: each company's "
+                      "page is listed in core config/fundamentals.yaml companies[].ir_page and fetched at most once a "
+                      "day by core's filing intake"}),
     _source("rbi-press-releases", "RBI press releases", "REGULATOR", "IN", "https://www.rbi.org.in/pressreleases_rss.xml",
             licence=_RBI_LICENCE, verified={"checked_at": CHECKED, "http": 200, "returned": "RSS 2.0: CDATA title, HTML "
             "body in CDATA, link BS_PressReleaseDisplay.aspx?prid=..., pubDate 'Fri, 13 Nov 2026 17:50:00' with no time zone"}),

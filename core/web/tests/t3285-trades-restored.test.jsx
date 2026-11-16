@@ -13,7 +13,7 @@ const VIEW = {rev: 'e1', builtAt: '2026-11-06T11:00:00+05:30', parts: {open: {st
 
 describe('T-3285 the Trades page keeps the tradebook import', () => {
   it('draws the import form', () => {
-    const html = renderWithQuery(<TradesView tab="history" historyView="journal" view={VIEW} loading={false} error="" now={Date.parse('2026-11-06T11:00:00+05:30')}
+    const html = renderWithQuery(<TradesView tab="history" view={VIEW} loading={false} error="" now={Date.parse('2026-11-06T11:00:00+05:30')}
       selectedId={null} onSelect={() => {}} onSync={() => {}} syncing={false} syncMsg="" canTrack />);
     expect(html).toContain('aria-label="Import Zerodha Console tradebook"');
   });

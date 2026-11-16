@@ -68,6 +68,7 @@ IMPLEMENTATION_FILES = (
     "ideas/ideas/options.py", "shared/contracts/ideas_params.py",
     "ideas/ideas/series.py", "ideas/ideas/simulate.py",
     "shared/contracts/bar.py", "shared/contracts/option_contract.py",   # T-3022: the Bar and Contract types (moved from ideas)
+    "shared/contracts/ambiguous_bar.py",   # review C A6: the one ambiguous_bar_rule reader (lifecycle, outcomes)
     "shared/contracts/daily_context.py",   # T-3023: the DailyContext type (moved from ideas/ideas/equity.py)
     "shared/contracts/numeric.py", "ideas/reward_risk.py",   # T-1522: the backtest now calls the one parser / R:R helper
     "shared/contracts/money.py",   # T-2823: the one money formatter the loss filters / messages text through
@@ -85,6 +86,8 @@ IMPLEMENTATION_FILES = (
     "backtest/baseline.py",
     "backtest/outcomes.py", "backtest/selection/__init__.py", "backtest/selection/regime.py",
     "backtest/splits.py", "strategy_lab/stats.py",
+    # audit 16 Nov 2026 (F4): the one bootstrap the certification interval, the baseline and the replay interval call
+    "backtest/quant/__init__.py", "backtest/quant/resample.py", "backtest/quant/rng.py",
     "config/session_schedule.yaml", "config/session_days.json", "config/market_calendar.json", "config/instruments.yaml",
     "config/selection.yaml", "config/market_rates.yaml", "config/broker_rules.yaml",   # T-1358: regime labels, rates, MIS
     "config/early_exit.yaml",   # T-2348: the one plan exit time (time_stop.last_exit_ist) the idea lifecycle exits at

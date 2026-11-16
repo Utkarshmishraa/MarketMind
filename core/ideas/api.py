@@ -23,6 +23,7 @@ from ideas.ideas.risk_gate import DayRiskMeter
 from ideas.storage import Repository, utc_iso
 from ideas.clock import IST
 from ideas.option_charts import TIMEFRAMES, chart_projection, sample_option_chart
+from shared.contracts import trades_client   # T-2838: the one trades URL rule
 
 
 def web_desk_url(request: Request) -> str:
@@ -215,6 +216,12 @@ def create_app(
                 recorder.attach(getattr(idea_store, "change_bus", None), asyncio.get_running_loop())
                 await recorder.run()
             sv.spawn("card_verdicts", card_verdicts, required=False, max_silence=600)
+            # owner 16 Nov 2026: experimental hedges for holdings and option sell ideas, on their own slow cadence, off
+            # the alert path (a failure is this loop's state, never an alert's wait)
+            from ideas.experimental_ideas import ExperimentalIdeas
+            experimental = ExperimentalIdeas(ideas_service)
+            sv.spawn("experimental_ideas", lambda: experimental.worker(sleep=lambda s: sv.nap("experimental_ideas", s)),
+                     required=False, max_silence=900)
             # T-953: observed-signal bar outcomes are stored here after the time exit (for the strategy register).
             sv.spawn("observed_outcomes", lambda: app.state.observed_signals.worker(
                 sleep=lambda s: sv.nap("observed_outcomes", s),
@@ -611,10 +618,9 @@ def create_app(
             raise HTTPException(422,str(exc)) from exc
 
     @app.get("/", include_in_schema=False)
-    @app.get("/dashboard", include_in_schema=False)
-    async def dashboard(request: Request):
-        # T-1401 / T-1645 (owner 24 Oct: the old framed Desk is deleted): the Desk is the web app's React Desk; any visit
-        # to this service's old Desk page is sent there.
+    async def root_page(request: Request):
+        # T-1401 / T-1645 (owner 24 Oct: the old framed Desk is deleted): the Desk is the web app's Ideas page; a visit
+        # to this service's root is sent there. T-2838: the retired Dashboard name's /dashboard route is deleted.
         return RedirectResponse(web_desk_url(request), status_code=302)
 
     health_probe_cache: dict[str, Any] = {}   # T-374 (M-008): outbound probe results shared for a few seconds
@@ -726,7 +732,7 @@ def create_app(
         insight_data_base = config.insight_data_url or INSIGHT_DATA_DEFAULT
         tracker_base = require_loopback(
             getattr(config, "tracker_url", None) or getattr(config, "trade_tracker_url", None),
-            "http://127.0.0.1:8002", "TRADE_TRACKER_URL")
+            trades_client.DEFAULT_URL, trades_client.URL_ENV)
 
         def _probes():
             # built only when they will run: creating them on a cache hit left un-awaited coroutines (a RuntimeWarning

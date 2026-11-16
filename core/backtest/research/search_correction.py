@@ -69,10 +69,10 @@ def settings(validation: dict | None = None) -> dict:
 
 
 def block_length(n: int, rule, hold: int = 1) -> float:
-    """The stationary bootstrap's mean block: ``auto`` = max(hold, round(n^(1/3)), 1) (backtest.research.inference.default_block), or a
+    """The stationary bootstrap's mean block: ``auto`` = max(hold, round(n^(1/3)), 1) (backtest.quant.resample.default_block), or a
     number."""
     if rule in (None, "auto"):
-        from backtest.research.inference import default_block
+        from backtest.quant.resample import default_block
         return default_block(n, hold)
     return float(max(float(rule), 1.0))
 
@@ -94,8 +94,8 @@ def align(series: dict) -> tuple[list, list[str], "object"]:
 def _counts(n: int, reps: int, block: float, seed: int):
     """reps x n: how often each session appears in each synchronized replicate (Politis-Romano index draws, seeded)."""
     import numpy as np
-    from backtest.research.inference import stationary_index_matrix
-    idx = stationary_index_matrix(n, reps, block, seed)
+    from backtest.quant.resample import stationary_indices
+    idx = stationary_indices(n, reps, block, seed)
     out = np.zeros((reps, n), dtype=float)
     np.add.at(out, (np.repeat(np.arange(reps), n), idx.ravel()), 1.0)
     return out

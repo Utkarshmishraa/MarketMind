@@ -506,7 +506,12 @@ try {
         $volumeMounts += @('-v', "${env:MARKETMIND_DATA_ROOT}/orchestrator-state/morning-check:/data/orchestrator-state/morning-check:ro")
         # T-1134: low priority (nice 19, idle I/O) like the after-close copy - a 22-67 min snapshot at normal priority
         # coincided with 2-75 s event-loop lags on 24 Oct 04:29-04:40.
-        $run = @('run', '--rm', '--no-deps', '-v', "${env:MARKETMIND_DATA_ROOT}:/data") + $volumeMounts + @('-v', "${snapMount}:/snapshots", 'ideas',
+        # owner 16 Nov 2026: the restore drill is refused when it would leave D: under deploy\ops.conf DISK_FREE_FLOOR_GB
+        # (data_backup.snapshot restore_room). The value goes in as an environment variable, never a new argument: an
+        # image older than the floor (a checkout ahead of the deployed image, a rollback) simply ignores it
+        $floorGb = "$($opsConf['DISK_FREE_FLOOR_GB'])".Trim()
+        $floorEnv = if ($floorGb -match '^\d+(\.\d+)?$') { @('-e', "MM_DISK_FREE_FLOOR_GB=$floorGb") } else { @() }
+        $run = @('run', '--rm', '--no-deps') + $floorEnv + @('-v', "${env:MARKETMIND_DATA_ROOT}:/data") + $volumeMounts + @('-v', "${snapMount}:/snapshots", 'ideas',
                  'nice', '-n', '19', 'ionice', '-c', '3', 'python', '-m', 'data_backup.snapshot')
         # T-3028 (owner 6 Nov 2026): incremental and compressed. The newest snapshot that passed its restore drill is the
         # base: an unchanged file is hard-linked to its verified copy there (same /snapshots mount), so a night costs
@@ -523,7 +528,13 @@ try {
         $drillOut = & docker @dockerArgs @run drill --backup "/snapshots/$stamp" --scratch "/snapshots/restore-drill-$stamp"
         $drillExit = $LASTEXITCODE
         $scratch = Join-Path $snapRoot "restore-drill-$stamp"
-        if ($drillExit -ne 0) { throw "restore drill FAILED; the restored copy is kept at $scratch" }
+        if ($drillExit -ne 0) {
+            # a refusal for want of free space wrote nothing: give its plain reason, not a copy that is not there
+            $why = ''
+            try { $why = [string]@((@($drillOut) | Where-Object { "$_".StartsWith('{') } | Select-Object -Last 1 | ConvertFrom-Json).problems)[0] } catch { $why = '' }
+            if ($why -like 'not restored:*') { throw "restore drill FAILED, $why" }
+            throw "restore drill FAILED; the restored copy is kept at $scratch"
+        }
         Remove-Item -LiteralPath $scratch -Recurse -Force   # only the drill's own temporary restored copy
         # T-814: the success marker, written only after a passed drill (PowerShell 5.1 turns docker's stderr progress into
         # error records, so a caller cannot trust the exit code); it carries the drill's own JSON result.
@@ -617,10 +628,13 @@ try {
                     # Owner, 12 Nov 2026 (release speed): web (its own recipe, the longest build: next build ~75 s) builds
                     # in that first pass beside them instead of after it, and the second pass builds only what is left
                     $firstOfRecipe = @(@('ideas', 'jobs') | Where-Object { $_ -in $buildServices })
+                    # Pipeline 17 Nov 2026: ai (its own recipe as well: no shared layer to wait for) builds in that first
+                    # pass too, so the second pass is only the three images that reuse the first pass's Python layers
                     $firstPass = @()
                     if ($Service.Count -eq 0 -and $firstOfRecipe.Count -gt 0) {
-                        $firstPass = @($firstOfRecipe + @(@('web') | Where-Object { $_ -in $buildServices }))
-                        & docker @dockerArgs build @firstPass
+                        $firstPass = @($firstOfRecipe + @(@('web') | Where-Object { $_ -in $buildServices }) +
+                            @(@($AiServices) | Where-Object { $_ -in $buildServices -and $buildProfile.Count -gt 0 }))
+                        & docker @dockerArgs @buildProfile build @firstPass
                         if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
                     }
                     $rest = @($buildServices | Where-Object { $_ -notin $firstPass })

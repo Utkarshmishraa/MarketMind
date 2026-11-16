@@ -1421,7 +1421,8 @@ def _write_update(conn: sqlite3.Connection, track: dict, move: dict, producer: s
 def _hold_for_confirmation(conn: sqlite3.Connection, item: dict, fact: Fact, now: datetime) -> dict | None:
     """An options lane entry row written with ``confirm_first`` (option_lane/record.py, live store, lifecycle
     confirm_lane) is not sent at intake: its NEW_IDEA waits as a CONFIRMING track until the Desk pass confirms it
-    (lifecycle_in). Nothing is written to the alerts: no sound, nothing to take back. None = report it now."""
+    (lifecycle_in). Nothing is written to the alerts: no sound, nothing to take back. None = report it now.
+    T-3701: the lane wakes its two confirming Desk passes itself (option_lane/live.LiveLane.confirm_soon)."""
     lane = (item.get("payload") or {}).get(LANE_KEY)
     if not (isinstance(lane, dict) and lane.get("confirm_first") and fact.entry and fact.idea_id and not fact.test
             and has_lifecycle(conn)):
@@ -1524,6 +1525,22 @@ def _absent(conn: sqlite3.Connection, track: dict) -> tuple[str | None, str | No
     return None, None
 
 
+def _spread_of(row: dict) -> tuple[float | None, float | None, bool]:
+    """T-3702: (this pass's live spread %, its limit %, True when the quote is THIN for the spread alone) of a Desk row's
+    judged quote (liquidity.build_quote); (None, None, False) when it has none."""
+    q = row.get("liquidity") if isinstance(row.get("liquidity"), dict) else {}
+    lim = q.get("limits") if isinstance(q.get("limits"), dict) else {}
+    try:
+        spread = float(q["spread_pct"]) if q.get("spread_pct") is not None else None
+        top = float(lim["max_spread_pct"]) if lim.get("max_spread_pct") is not None else None
+    except (TypeError, ValueError):
+        return None, None, False
+    reasons = [str(r) for r in q.get("reasons") or []]
+    only = (q.get("verdict") == "THIN" and spread is not None and top is not None and spread > top
+            and bool(reasons) and all(r.startswith("spread ") for r in reasons))
+    return spread, top, only
+
+
 def lifecycle_in(conn: sqlite3.Connection, seen: list[tuple[dict, str | None]], now: datetime | None = None, bus=None,
                  cfg: dict | None = None) -> dict:
     """The Desk worker pass (LIVE): every stamped queue row with an idea (``seen``: desk_action.stamp's (row, why group)
@@ -1551,11 +1568,13 @@ def lifecycle_in(conn: sqlite3.Connection, seen: list[tuple[dict, str | None]], 
             continue
         contract = _pay(row).get("contract") if isinstance(_pay(row).get("contract"), dict) else {}
         take = row.get("desk_action") == TAKE
-        obs = lifecycle.Observation(idea_id, take,
-                                    str(row.get("why_take") if take else row.get("watch_reason") or ""),
-                                    "take" if take else str(group or "watch"),
+        spread, spread_max, spread_only = _spread_of(row)
+        why = str(row.get("why_take") if take else row.get("watch_reason") or "")
+        if not take and group == "liquidity" and spread_only:   # T-3702: the spread alone failed (hysteresis)
+            group, why = lifecycle.SPREAD, f"spread {spread:g}%"
+        obs = lifecycle.Observation(idea_id, take, why, "take" if take else str(group or "watch"),
                                     label=str(contract.get("display_name") or contract.get("tradingsymbol") or row.get("symbol") or ""),
-                                    data=not take and data_fault(row, group))
+                                    data=not take and data_fault(row, group), spread=spread, spread_max=spread_max)
         before = dict(track) if track is not None else None
         track, moves = lifecycle.step(track, obs, now, cfg, session, kind)
         for move in moves:

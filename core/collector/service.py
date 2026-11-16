@@ -1178,16 +1178,19 @@ class Engine:
     def _new_stream_stocks(self) -> None:
         """A fresh bars-only series per session day (today's bars are all they hold). Ticks reach them like a leased
         contract's: from the first one, also while warm-up holds the bar path; a replay never feeds them."""
-        from .leases import StreamStockRuntime
+        from .leases import StreamIndexRuntime, StreamStockRuntime
         for rt in self.stream_stocks.values():
             self.contract_symbols.pop(rt.symbol, None)
         self.stream_stocks = {}
         grace, backfill = self.cfg.sessions.close_grace_seconds, bool(self.auto_backfill)
         epoch = self.now().timestamp()
-        for symbol, token in self.universe.stream_stocks.items():
-            rt = StreamStockRuntime(token, symbol, grace, epoch, backfill)
-            self.stream_stocks[int(token)] = rt
-            self.contract_symbols[symbol] = rt
+        # T-3709: the index spots outside the engine universe follow the same bars-only path (their own INDEX session)
+        for kind, members in ((StreamIndexRuntime, getattr(self.universe, "stream_indices", None) or {}),
+                              (StreamStockRuntime, self.universe.stream_stocks)):
+            for symbol, token in members.items():
+                rt = kind(token, symbol, grace, epoch, backfill)
+                self.stream_stocks[int(token)] = rt
+                self.contract_symbols[symbol] = rt
 
     def _write_stream_stock_bars(self, day: date) -> None:
         """At the close only: some 490 more files every ``bars_flush_minutes`` would add disk work to a live session
@@ -1244,7 +1247,11 @@ class Engine:
         if not bars or self.parquet is None:
             return
         try:
-            self.parquet.write_bars(rt.symbol, day, bars)
+            label = getattr(rt, "volume_source", None)   # T-3709: a stream-only index's own (zero) volume
+            if label:
+                self.parquet.write_bars(rt.symbol, day, bars, volume_source=label)
+            else:
+                self.parquet.write_bars(rt.symbol, day, bars)
         except Exception as exc:
             emit("contract_bars_flush_failed", symbol=rt.symbol, error=type(exc).__name__)
 
@@ -1282,7 +1289,9 @@ class Engine:
 
     async def backfill_contracts(self) -> int:
         """Once per lease: the closed minutes before its stream started, from market-data (its day cache). Paced by
-        the engine's own spacing; a failure keeps the hole (fail closed). Returns how many back-fills ran."""
+        the engine's own spacing; a failure keeps the hole (fail closed) and is retried later (T-2892: leases.BACKFILL_RETRY_S,
+        at most BACKFILL_ATTEMPTS calls per lease). Runs on the lease loop's own task, never on the tick path. Returns how
+        many back-fills ran."""
         now = self.now()
         grace = self.cfg.sessions.close_grace_seconds
         due = [c for c in self._bars_only() if c.backfill_due(now, grace)]
@@ -1302,14 +1311,17 @@ class Engine:
             try:
                 bars = await self._fetch_contract(c.token, c.symbol, start, end, c.segment)
             except Exception as exc:
-                c.backfill = "failed"
                 failed += 1
                 self.lease_counts["backfill_failed"] += 1
                 emit("contract_backfill_failed", symbol=c.symbol, error=type(exc).__name__)
                 if getattr(exc, "session_invalid", False):
                     emit("kite_session_invalid", where="contract_backfill")
+                    c.backfill_failed(now)            # not this contract's fault: tried again later, no attempt used
                     break
+                c.backfill_attempts += 1
+                c.backfill_failed(now)                # T-2892: the hole stays (fail closed) and is retried later
                 continue
+            c.backfill_attempts += 1
             if self.contracts.get(c.token) is c or self.stream_stocks.get(c.token) is c:      # still leased / same day
                 self.lease_counts["backfill_bars"] += c.merge_backfill(bars, start)
         for c in due:                                 # a round cut short by an invalid session: try again later

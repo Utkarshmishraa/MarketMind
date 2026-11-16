@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import s from './InsightScreen.module.css';
-import { DrawerLauncher, Facts, Fresh, Info, Pill, Seg, Tag, Term } from './parts';
+import { DrawerLauncher, Facts, Fresh, Info, Seg, Term } from './parts';
 import { TEACH } from './teach';
 import { ladderRows } from './OiLadder';
 import {
@@ -12,7 +12,7 @@ import { SOURCE_PANELS } from './source-panels';
 import { SmartMoneyBlock } from './SmartMoneyTab';
 import { SignalBlock } from './SignalRadarTab';
 import { visibleStrikes } from './OiAnalyticsTab';
-import { BuildupPill } from './ui';
+import { BuildupPill, OiChangeState } from './ui';
 import { DASH, clamp, isNum, lakhs, price, strike as fmtStrike } from './lib/format';
 import { exactMoney, fixed, signedNumber } from '@/lib/ui-core/money.js';
 import { formatOiLakh } from './oi-format';
@@ -173,7 +173,7 @@ export function OiTable({ ctx }) {
   return (
     <div className={s.oiTable}>
       <Seg label="Strike window" value={range} onChange={setRange} options={[[4, 'ATM ±4'], [10, '±10'], [20, '±20']]} />
-      {oi.oi_change_status && oi.oi_change_status !== 'READY' ? <Pill tone="act">OI change: {oi.oi_change_status}</Pill> : null}
+      <OiChangeState status={oi.oi_change_status} session={ctx.session} />
       <div className={s.tblWrap}>
         <table className={s.tbl}>
           {/* T-608: lots sit under the L units in the same cell (5 columns instead of 7), so the table never scrolls sideways */}
@@ -331,7 +331,7 @@ export function Q3View({ ctx }) {
   ];
   return (
     <View answer={<AnswerCard id="q3" ctx={ctx} facts={facts} drawers={['pvo']} query={data.chain} />}>
-      <MiCard name="iv" className={s.grow1} title={<span title={modelIvNote(chain?.iv_basis)}>{MODEL_IV_LABEL} ⓘ</span>} infoLabel="Model IV" tag={<Tag kind="MODEL" title={modelIvNote(chain?.iv_basis)} />}
+      <MiCard name="iv" className={s.grow1} title={<span title={modelIvNote(chain?.iv_basis)}>{MODEL_IV_LABEL} ⓘ</span>} infoLabel="Model IV" tag={<span className="ui-chip" data-tone="dec" data-state="MODEL" title={modelIvNote(chain?.iv_basis)}>Modelled</span>}
         info={`${modelIvNote(chain?.iv_basis)} Per strike, calls and puts, from the loaded chain.`}>
         <IvSmile chain={chain} frozen={frozen.frozen} contract={contract} />
       </MiCard>

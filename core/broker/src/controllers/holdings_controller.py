@@ -222,7 +222,8 @@ async def chart_view_read(
     """Owner 8 Nov 2026 (Charts rebuild): the Charts page's ONE read per chart view (services/chart_view.py): candles,
     indicators and levels, the pair's underlying candles, the ideas priced on this chart, the OI figures when asked.
     Prepared once per key and served from memory; a failed part names its reason. T-3383 (compliance): the ideas part
-    (entry, stop, targets) only on the owner's request (the web front door's owner-read mark, set for the owner alone);
+    (entry, stop, targets) only on a marked request (the web front door's owner-read mark, set for the owner and, owner
+    16 Nov 2026, a tester);
     anyone else gets the chart and its data with the ideas part withheld (fail closed: no mark, no ideas)."""
     body = await _chart_view(response, mine=False, symbol=symbol, interval=interval, range_key=range, exchange=exchange,
                              underlying=underlying, underlying_exchange=underlying_exchange, oi=oi)

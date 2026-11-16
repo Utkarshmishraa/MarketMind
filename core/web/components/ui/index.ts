@@ -66,3 +66,9 @@ export {UnavailableState, StaleState, EmptyLine, AgeChip, Chip} from './StateLin
 // T-1445: the clock for ages is the minute clock (an age can change at most once a minute); useAgeNow is the same hook
 export {useAgeNow, useNow} from './use-now';
 export {default as Popover, useDismiss, placePanel, holdsTypedText} from './Popover';
+// UI refinement (owner 16 Nov 2026: one look on every page): the provenance chip and the "Being built" placeholder
+export {default as ProvenanceChip} from './ProvenanceChip';
+export {default as BeingBuilt, BEING_BUILT} from './BeingBuilt';
+export {default as ChoiceChips} from './ChoiceChips';
+export {default as DayInput, dayInWords} from './DayInput';
+export type {Choice} from './ChoiceChips';

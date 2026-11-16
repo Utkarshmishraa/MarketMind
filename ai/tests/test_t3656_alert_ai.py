@@ -30,7 +30,17 @@ def facts(**over):
     return f
 
 
-SCORE = {"probability": 0.31, "base_rate": 0.4, "version": "so-test", "n": 1118}
+SCORE = {"probability": 0.31, "base_rate": 0.4, "version": "so-test", "n": 1118, "beats_base": True,
+         "skill_state": "BEATS_BASE_RATE"}
+
+
+def test_no_measured_skill_no_works_or_fails_and_no_model_call():
+    """Review C F-6: a score whose model does not beat the base rate gives no verdict word and never calls the model."""
+    called = []
+    unskilled = {**SCORE, "beats_base": False}
+    assert ax.verdict_of(unskilled) is None and "verdict" not in ax.evidence_of(facts(), unskilled)
+    card = ax.explain(facts(), unskilled, call=lambda *a: called.append(a) or "", now=lambda: NOW)
+    assert card["verdict"] is None and card["status"] == "unavailable" and not called
 
 
 def good_answer(ev):

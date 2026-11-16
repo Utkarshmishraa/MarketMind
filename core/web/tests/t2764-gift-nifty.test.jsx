@@ -23,7 +23,8 @@ describe('the strip GIFT NIFTY row and implied open', () => {
     const v = giftView(OK);
     expect(v.row).toMatchObject({name: 'GIFT NIFTY', short: 'GIFT Nifty', last: '25,200.00', change: '▲ +0.40%', ageState: 'gift'});
     expect(v.row.title).toContain('change since the last NSE close');
-    expect(v.implied).toMatchObject({text: 'open ~+0.4%', label: 'RESEARCH'});   // owner 5 Nov: few words, the line is the tooltip
+    // UI refinement X15: one plain sentence labelled an estimate; the full line is the tooltip
+    expect(v.implied).toMatchObject({text: 'GIFT Nifty points to a +0.4 % open', label: 'estimate'});
   });
 
   it('no estimate: the last GIFT price with no change and no line; the reason is the row title', () => {
@@ -53,12 +54,12 @@ describe('the strip GIFT NIFTY row and implied open', () => {
     expect(view.rows.at(-1).name).toBe('GIFT NIFTY');
     expect(view.rows.at(-2).name).toBe('India VIX');
     expect(view.age.title || '').not.toContain('GIFT');
-    expect(view.implied.label).toBe('RESEARCH');
+    expect(view.implied.label).toBe('estimate');
   });
 
-  it('the strip draws the implied line with its RESEARCH label', () => {
+  it('the strip draws the implied line with its estimate label', () => {
     const html = renderToStaticMarkup(<MarketPanel status={{indices: {indices: [], vix: {current: 12.5}, gift_nifty: OK}}} now={Date.parse('2026-11-05T03:00:00Z')} risk={null} />);
-    expect(html).toMatch(/data-testid="gift-implied"[^>]*>.*open ~\+0\.4%.*RESEARCH/);
+    expect(html).toMatch(/data-testid="gift-implied"[^>]*>.*GIFT Nifty points to a \+0\.4 % open.*\(estimate\)/);
     expect(html).not.toMatch(/data-testid="gift-implied"[^>]*>[^<]*range/);
     expect(html).toMatch(/data-index="GIFT NIFTY"/);
   });
@@ -113,7 +114,7 @@ describe('Trades expected-open words', () => {
     expect(openWords(up)).toBe('open ~+1.7%');
     expect(openWords(OK)).toBe('open ~+0.4%');
     expect(openWords({status: 'NO_BASIS'})).toBeNull();
-    expect(giftView(up).implied).toMatchObject({text: 'open ~+1.7%', title: expect.stringContaining(up.line)});
+    expect(giftView(up).implied).toMatchObject({text: 'GIFT Nifty points to a +1.7 % open', title: expect.stringContaining(up.line)});   // X15
   });
   it('market-data 5 Nov: outside GIFT hours the row says when GIFT opens; with no read at the NSE close it says why there is no change', () => {
     const live = {ltp: 24600, tradingsymbol: 'GIFT NIFTY', quote_time: '2026-11-05T21:14:00+05:30', state: 'CLOSED',

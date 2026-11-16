@@ -591,14 +591,15 @@ class Schedule:
     def coverage(self, today: date, warn_days: int = 30) -> dict:
         """T-766 (C-08): how far ahead the verified holiday calendar reaches. NSE publishes next year's list around
         December; until it is added (from the circular, D-004) every later day is UNVERIFIED and fails closed, so the
-        operator is warned ``warn_days`` before that happens. Pure: no clock of its own."""
+        operator is warned from ``warn_days`` before that happens (from 1 December for a calendar ending 31 December;
+        NSE published the 2026 list on 12 Dec 2025, NSE/CMTR/71775). Pure: no clock of its own."""
         years = sorted(y for y in self.holidays if isinstance(y, int))
         last = date(years[-1], 12, 31) if years else None
         if last is None or today > last or today.year not in self.holidays:
             return {"state": "BLOCK", "through": last.isoformat() if last else None, "days_left": None,
                     "detail": f"no verified NSE holiday calendar for {today.year}: trading days are UNVERIFIED and ideas fail closed"}
         days = (last - today).days
-        if days < warn_days:
+        if days <= warn_days:   # T-3373: 31 Dec - 30 days = 1 Dec, so the warning starts on 1 December
             return {"state": "WARN", "through": last.isoformat(), "days_left": days,
                     "detail": f"holiday calendar verified only through {last.isoformat()} ({days} days left): add {last.year + 1} from the NSE circular"}
         return {"state": "OK", "through": last.isoformat(), "days_left": days, "detail": f"holiday calendar verified through {last.isoformat()}"}
@@ -1446,6 +1447,15 @@ def change_freeze(now: datetime, schedule: Schedule | None = None, anchors: tupl
     clock = ist.strftime("%H:%M")
     held = bool(w["session"]) and w["start"] is not None and w["start"] <= clock < w["end"]
     return {**w, "held": held, "day": ist.date().isoformat(), "clock": clock}
+
+
+def live_data_write_refusal(now: datetime, what: str, schedule: Schedule | None = None) -> str | None:
+    """T-3001 / T-2980: the one refusal of a one-off repair that writes live data: off-market only (CLAUDE.md change
+    freeze). None = allowed now; else the line the tool stops with."""
+    f = change_freeze(now, schedule)
+    if f["held"]:
+        return f"refused: {what} writes live data; the change freeze holds {f['start']}-{f['end']} IST today (now {f['clock']})"
+    return None
 
 
 def _read_calendar(path: Path) -> tuple[dict, frozenset, tuple[str, ...], list[str]]:

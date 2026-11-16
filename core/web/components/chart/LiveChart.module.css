@@ -38,7 +38,7 @@
 .grid { display: grid; grid-template-columns: var(--side-col) minmax(0, 1fr) minmax(280px, 23%); gap: 10px; align-items: start; }   /* Part 9: the symbol rail is the one left-menu width (layout.json bp.*.side, the Desk's too); T-610: the context panel 23% */
 .rail, .context { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .rail { background: var(--s1); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
-.railHead { margin: 0 0 4px; font-size: 12px; letter-spacing: .07em; color: var(--dim); text-transform: uppercase; font-weight: 600; display: flex; gap: 6px; align-items: center; }
+.railHead { margin: 0 0 var(--sp2); font-size: 12px; color: var(--dim); font-weight: 600; display: flex; gap: var(--sp3); align-items: center; }
 .railSection { display: flex; flex-direction: column; gap: 2px; min-width: 0; }   /* Part 9: a section of the one left menu (SideHead) */
 .railHead kbd { font-size: 12px; border: 1px solid var(--line2); border-radius: 3px; padding: 0 4px; letter-spacing: 0; }
 .railList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -73,7 +73,7 @@
 .segLabel { font-size: 12px; color: var(--dim); letter-spacing: .04em; }
 .select { min-height: var(--ctl-h); padding: 1px 6px; border: 1px solid var(--line2); border-radius: 6px; background: var(--s2); color: var(--tx); font-size: 12.5px; }
 .select option:disabled { color: var(--dim); }
-@media (max-width: 1799px) { .toolbar label.segWrap > .segLabel { display: none; } }   /* T-1142: the selects keep their names (aria-label) */
+/* UI WP-2 (spec CH6): the two selects that both read "1D" are named on their face, Candle and Range, at every width */
 .kv dd[data-dir='up'] { color: var(--up); }
 .kv dd[data-dir='down'] { color: var(--down); }
 .tfWhy { display: flex; flex-direction: column; gap: 1px; font-size: 12px; color: var(--dim); }
@@ -94,7 +94,7 @@
 .frame :global(.mia-chart-chip) { position: absolute; right: 8px; top: 8px; z-index: 5; background: var(--s3); border: 1px solid var(--line2); border-radius: 999px; padding: 2px 10px; font-size: 13px; }
 .readout { margin: 0; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 13.5px; color: var(--tx); min-height: 18px; }
 .card { background: var(--s1); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; min-width: 0; }
-.cardHead { margin: 0 0 8px; font-size: 12px; letter-spacing: .07em; color: var(--dim); text-transform: uppercase; font-weight: 600; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cardHead { margin: 0 0 var(--sp4); font-size: 12px; color: var(--dim); font-weight: 600; display: flex; flex-wrap: wrap; gap: var(--sp3); align-items: center; }
 .cardHead .dim { text-transform: none; letter-spacing: 0; font-weight: 400; }
 .swatch { display: inline-block; width: 16px; height: 0; border-top: 2px solid; flex: none; }
 .reason { margin: 6px 0 0; font-size: 13px; color: var(--mu); }
@@ -120,10 +120,6 @@
 .side .whyText { left: 8px; right: 8px; width: auto; top: auto; margin-top: 30px; }
 
 .tables { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 10px; }
-.table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.table caption { text-align: left; color: var(--dim); font-size: 12px; padding-bottom: 4px; }
-.table th, .table td { border-bottom: 1px solid var(--line); padding: 3px 6px; text-align: left; }
-.table td.num { text-align: right; }
 .disclaimer { margin: 0; font-size: 13px; color: var(--dim); }
 
 .pairedFrame { overflow: visible; }
@@ -189,6 +185,18 @@
   .main { order: -1; padding: 4px 0; border: 0; background: transparent; }
   .context > .sideFold { display: flex; }
   .context[data-folded] > :not(.sideFold) { display: none; }
+  /* UI WP-2 (spec CH8, owner review 16 Nov: on a phone the chart started at y 760 of 812 under five KPI tiles, nine
+     index chips and the toolbar): the chart first, then the key figures, the controls, the context and the symbol list;
+     the index chips are one select */
+  .page { display: flex; flex-direction: column; gap: var(--sp4); }
+  .page > .root, .page .grid { display: contents; }
+  .page .main { order: 1; }
+  .page > :global(.ui-kpis) { order: 2; }
+  .page .toolbar { order: 3; }
+  .page .context { order: 4; }
+  .page .rail { order: 5; }
+  .indexPick { display: none; }
+  .indexSelect { display: block; }
 }
 
 /* T-1020 (owner 18 Oct): "too old-fashioned, controls and indicators take too much space, the chart shows a scroll bar".
@@ -218,7 +226,6 @@
 /* T-1020: 1181-1535 px is too narrow for the labelled one-row toolbar (it pushed the page sideways at 1280); the group
    names stay for screen readers (role=group aria-label), only the visible words go, and the title is shorter */
 @media (min-width: 1181px) and (max-width: 1535px) {
-  .segLabel { display: none; }
   .toolbar > [data-testid='live-chart-last-price'] { flex: 0 1 auto; min-width: 0; }
   .toolbar { gap: 4px; }
 }
@@ -262,6 +269,7 @@
 .toolRow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
 .pickBar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; flex: 1 1 auto; }
 .indexPick { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.indexSelect { display: none; }
 .pickBtn { border: 1px solid var(--line); border-radius: 6px; padding: 1px 10px; min-height: var(--ctl-h); background: var(--s2); color: var(--mu); font-size: 13px; cursor: pointer; white-space: nowrap; }
 .pickBtn[aria-pressed='true'] { color: var(--tx); background: var(--s3); border-color: var(--decL); }
 .stockForm { position: relative; display: flex; flex-direction: column; gap: 4px; flex: 1 1 220px; min-width: 0; max-width: 360px; }
@@ -277,7 +285,10 @@
 /* Owner 6 Nov: the zoom buttons sit on the chart's top left, one set per chart; sizes are the shared control tokens */
 .zoomBar { position: absolute; top: 4px; left: 4px; z-index: 3; display: inline-flex; gap: 2px; }
 .zoomBtn { min-height: var(--ctl-h); min-width: var(--ctl-h); padding: 0 6px; border: 1px solid var(--line); border-radius: 5px; background: var(--s2); color: var(--tx); font-size: 12px; cursor: pointer; }
-.toggle { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; min-height: var(--ctl-h); background: var(--s2); color: var(--mu); font-size: 12px; cursor: pointer; white-space: nowrap; }
+.toggle { display: inline-flex; align-items: center; gap: var(--sp2); border: 1px solid var(--line); border-radius: 999px; padding: var(--sp1) var(--sp4); min-height: var(--ctl-h); background: var(--s2); color: var(--mu); font-size: 12px; cursor: pointer; white-space: nowrap; max-width: 100%; }
+/* UI WP-2 (spec CH7, review 16 Nov: a My trades chip ran 8 px past the window at 1366): chips in the menu, the toggles and
+   the trade card wrap inside their column instead of running past it */
+.toggle, .railItem :global(.ui-chip), .fillList :global(.ui-chip) { white-space: normal; overflow-wrap: break-word; max-width: 100%; }
 .toggle::before { content: ''; width: 7px; height: 7px; border-radius: 50%; border: 1px solid currentColor; flex: none; }
 .toggle[aria-pressed='true'] { color: var(--tx); background: var(--s3); border-color: var(--decL); }   /* no bold: a switch never changes width (CLS) */
 .toggle[aria-pressed='true']::before { background: currentColor; }

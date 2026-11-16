@@ -8,7 +8,8 @@
 // market-data's implied-open line labelled research; every item keeps its full words and the row wraps to another line
 // where they do not fit (T-2767: the old moving loop, never reached since the row wraps, is deleted). T-3410: the alert
 // signs left this strip (Chrome alerts: the header's Status popover; blocked sound: the bell), so it holds prices only.
-import {marketPanelView} from './market-panel';
+import {useState} from 'react';
+import {marketPanelView, phoneIndexRows} from './market-panel';
 import LiveValue from '../dashboard/LiveValue';
 import styles from './Shell.module.css';
 
@@ -21,11 +22,12 @@ export function changeCell(text) {
 /** The index rows and their ONE shared data age (T-2580; each index's own age is its title, a stale one that lags
  *  the others shows its own). */
 function IndexRows({rows, age, implied = null}) {
+  const keep = phoneIndexRows(rows);
   return (
     <table className={styles.mktTable} data-testid="market-indices" aria-label="Index prices">
       <tbody>
         {rows.map((r) => (
-          <tr key={r.name} data-index={r.name} data-age-state={r.ageState} data-recorded={r.notRecorded ? 'no' : undefined} title={[r.name, r.title].filter(Boolean).join(' · ')}>
+          <tr key={r.name} data-index={r.name} data-age-state={r.ageState} data-phone={keep.has(r.name) ? 'keep' : 'more'} data-recorded={r.notRecorded ? 'no' : undefined} title={[r.name, r.title].filter(Boolean).join(' · ')}>
             {/* T-2580: the short plain name (layout.json ticker.shortNames); the full name is the title and the accessible name */}
             <th scope="row" aria-label={r.name}>{r.short || r.name}</th>
             {/* a new price cues up / down for 400 ms (T-584); T-1616: each value in a .cell span (no shift when it gains a digit) */}
@@ -41,7 +43,7 @@ function IndexRows({rows, age, implied = null}) {
             T-3410 (owner 12 Nov 2026): the label is a plain word beside the estimate, not a capital-letter chip */}
         {implied ? (
           <tr data-testid="gift-implied" data-strip-item="gift-implied" title={implied.title}>
-            <td className={styles.implied}>{implied.text} <span className={styles.label} data-label={implied.label}>{implied.label.toLowerCase()}</span></td>
+            <td className={styles.implied}>{implied.text} <span className={styles.label} data-label={implied.label}>({implied.label.toLowerCase()})</span></td>
           </tr>
         ) : null}
       </tbody>
@@ -52,15 +54,20 @@ function IndexRows({rows, age, implied = null}) {
 export default function MarketPanel({status, now, risk}) {
   const v = marketPanelView(status, now, risk, status?.kiteAccounts ?? null);
   const warn = v.kite.loggedOut ? null : v.indices.warn;
+  const [expanded, setExpanded] = useState(false);
+  const hidden = v.indices.rows.length - phoneIndexRows(v.indices.rows).size;
   return (
     <section className={styles.mkt} data-testid="market-panel" data-state={v.indices.state} aria-label="Market prices"
-      data-warn={v.kite.loggedOut || v.indices.warn ? 'true' : undefined}>
+      data-warn={v.kite.loggedOut || v.indices.warn ? 'true' : undefined} data-expanded={expanded ? 'true' : undefined}>
       {warn ? <span className={styles.mktWarn} role="status" data-testid="market-warn" title={v.indices.warnTitle}>{warn}</span> : null}
       <div className={styles.ticker} data-testid="index-ticker">
         <div className={styles.tickerTrack}>
           <IndexRows rows={v.indices.rows} age={v.indices.age} implied={v.indices.implied} />
         </div>
       </div>
+      {/* UI refinement X14: on a phone the row shows Nifty, Bank Nifty and VIX; this opens the rest (hidden outside a phone) */}
+      {hidden > 0 ? <button type="button" className={styles.mktMore} data-testid="market-more" aria-expanded={expanded}
+        aria-label={expanded ? 'Show fewer index prices' : `Show ${hidden} more index prices`} onClick={() => setExpanded((x) => !x)}>{expanded ? 'Less' : `+${hidden}`}</button> : null}
     </section>
   );
 }

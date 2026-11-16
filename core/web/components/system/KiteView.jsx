@@ -1,6 +1,6 @@
 'use client';
 // System › Kite and accounts, everything that connects MarketMind to the broker:
-//   KPI strip   Kite login (state, good until) · Kite API use (the family nearest its limit) · Broker accounts
+//   KPI strip   Kite login (state, good until) · Kite API use (the family nearest its limit); the broker accounts are their card's
 //   cards       Kite connection (key and secret, log in, permission checks; Disconnect) · Kite API use (each family
 //               against its documented limit) · Broker accounts (accounts/AccountsCard.jsx) · Kite API list (T-3418,
 //               owner only: KiteApiCard.jsx)
@@ -103,7 +103,7 @@ export default function KiteView({config}) {
     : kiteTabView({item, status: kite.isError ? null : kite.data || null, error: reason, phase: phaseOf(config, now), now});
   const usage = board.loading ? undefined : header?.kite_usage || null;
   const boardFailed = board.failed && !board.body;
-  const kpis = kiteAccountsKpis({state, usage, boardFailed, accounts: accounts.isError ? null : accounts.data, accountsFailed: accounts.isError});
+  const kpis = kiteAccountsKpis({state, usage, boardFailed});
   const summary = kiteUsageSummary(usage || null, boardFailed ? `the Kite use could not be read: ${board.reason}` : '');
   const cards = [
     // owner 16 Nov 2026: the main account and each further one are the same card (kiteAccountCard)

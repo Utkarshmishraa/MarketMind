@@ -5,7 +5,7 @@
 // count follows the screen with no layout shift. A KPI the screen hides is inert and stays one click away in the
 // drawer of the last visible KPI. Click / Enter on a KPI opens the drawer with its basis, source field and rule.
 // Presentation only: values arrive formatted (lib/ui-core/money for rupees), the page config owns the colour rules.
-import {memo, useEffect, useRef, useState, type ReactNode, type RefObject} from 'react';
+import {memo, useContext, useEffect, useRef, useState, type ReactNode, type RefObject} from 'react';
 import {sameData} from '@/lib/ui-core/same-data.js';
 import {LAYOUT} from '@/lib/ui-layout.js';
 import {phoneMediaQuery} from '@/lib/ui-core/breakpoint.js';
@@ -16,6 +16,8 @@ import {useAgeNow} from './use-now';
 import {ageChip as ageChipJs} from '@/lib/ui-core/age.js';
 import {kpiBasisFacts} from '@/lib/ui-core/fact-format.js';
 import FactRows, {type FactRow} from './FactRows';
+import {offMarketMode} from '@/lib/ui-core/session-mode.js';
+import {EmptySessionContext} from './EmptyState';
 // T-1473 / T-1512: help, reason and source read in words (lib/ui-core/fact-format.js on plain-words); the raw source field
 // stays in the tooltip
 
@@ -68,14 +70,43 @@ export interface Kpi {
 const asOfFor = (kpi: Kpi, now: number) => (kpi.asOf !== undefined && kpi.asOf !== null ? kpi.asOf
   : Number.isFinite(kpi.ageS) ? now - Number(kpi.ageS) * 1000 : null);
 
-/** The view of one KPI at `now` (pure, unit-tested): age text, colour state, change tone, what the value slot says. */
-export function kpiView(kpi: Kpi, now: number | null) {
+// UI refinement X12 (review of 16 Nov 2026: "+1" on Home Next event, System Backups, AI Errors; "+0 B" on memory): a
+// bare signed delta ("+1", "-3", "+0 B") shows only beside a measured figure (a numeric changeValue and a value that is
+// not a plain count or a text, and not a zero change); a context line ("today", "3 of 4", "for data") always shows.
+const BARE_DELTA = /^[+\-\u2212]\s*[\d.,]+\s*[A-Za-z%]*$/;
+const ZERO_DELTA = /^[+\-\u2212]?\s*0(?:[.,]0+)?\s*[A-Za-z%]*$/;
+export function showChange(kpi: Pick<Kpi, 'value' | 'change' | 'changeValue' | 'unit'>): boolean {
+  const change = String(kpi.change ?? '').trim();
+  if (!change || !kpi.value) return false;
+  if (!BARE_DELTA.test(change)) return true;
+  const value = String(kpi.value).trim();
+  const count = /^[\d,]+$/.test(value);
+  return Number.isFinite(kpi.changeValue) && /\d/.test(value) && (!count || Boolean(kpi.unit)) && !ZERO_DELTA.test(change);
+}
+
+// UI refinement X13 (review of 16 Nov 2026: "Positions P&L from entry, less today's c...", "Today's M2M (before charges"
+// cut at 1366): a tile label is at most layout.json text.kpiLabelMax characters; a longer label keeps its head (before
+// " (", ", " or " · ") on the tile and the whole label is the tooltip and the drawer title. Pages write short labels;
+// this is the floor so nothing is cut.
+export function kpiLabel(label: string): string {
+  const s = String(label || '');
+  const max = (LAYOUT.text as {kpiLabelMax?: number}).kpiLabelMax || Infinity;
+  if (s.length <= max) return s;
+  const head = s.split(/ \(| \u00b7 |, /)[0];
+  return head.length <= max ? head : s;
+}
+
+/** The view of one KPI at `now` (pure, unit-tested): age text, colour state, change tone, what the value slot says.
+ *  `offMarket` (UI refinement X5): the shell's session says closed, so a KPI that does not say otherwise holds the last
+ *  session's value (never STALE against the clock). */
+export function kpiView(kpi: Kpi, now: number | null, offMarket = false) {
+  const closed = kpi.closed ?? offMarket;
   const age = now === null ? {state: 'pending', seconds: null, text: '', tone: 'info'}
-    : ageOf({asOf: asOfFor(kpi, now), now, staleAfterS: kpi.staleAfterS, closed: kpi.closed, stale: kpi.stale});
+    : ageOf({asOf: asOfFor(kpi, now), now, staleAfterS: kpi.staleAfterS, closed, stale: kpi.stale});
   if (kpi.loading) return {age, ageState: 'pending', state: 'info' as KpiStateName, word: 'Loading', value: '…', ageText: '', exact: '', tone: 'info'};
   const missing = kpi.value === null || kpi.value === undefined || kpi.value === '';
   const ageState = missing ? 'unavailable' : age.state;
-  const chip = now === null ? {chip: '', exact: ''} : ageChip({asOf: asOfFor(kpi, now), now, staleAfterS: kpi.staleAfterS, closed: kpi.closed, stale: kpi.stale});
+  const chip = now === null ? {chip: '', exact: ''} : ageChip({asOf: asOfFor(kpi, now), now, staleAfterS: kpi.staleAfterS, closed, stale: kpi.stale});
   const st = missing ? {state: 'info', word: 'Not available', greyed: true}
     : kpi.state && age.state !== 'stale' ? {state: kpi.state, word: '', greyed: false}
       : kpiState({value: kpi.numeric ?? undefined, age: age.state === 'pending' ? undefined : age, rules: kpi.rules || []});
@@ -105,21 +136,21 @@ function basis(kpi: Kpi, v: ReturnType<typeof kpiView>) {
 const NO_EXTRA: Kpi[] = [];
 /** Owner 10 Nov 2026: the tile carries no "?" mark; its accessible label says that it opens the figure's source and rule. */
 export const KPI_OPENS = 'opens its source and rule';
-type KpiCardProps = {kpi: Kpi; now: number | null; hidden?: boolean; extra?: Kpi[]; latest?: RefObject<Map<string, Kpi>>};
+type KpiCardProps = {kpi: Kpi; now: number | null; hidden?: boolean; extra?: Kpi[]; latest?: RefObject<Map<string, Kpi>>; offMarket?: boolean};
 const sameKpis = (a: Kpi[], b: Kpi[]) => a.length === b.length && a.every((k, i) => sameData(k, b[i], ['detail']));
 
-function KpiCardView({kpi, now, hidden = false, extra = NO_EXTRA, latest}: KpiCardProps) {
+function KpiCardView({kpi, now, hidden = false, extra = NO_EXTRA, latest, offMarket = false}: KpiCardProps) {
   const drawer = useDrawer();
   // T-1405 c: the card is memoised on its data, not on `detail` (an element rebuilt on every render); the drawer opens
   // with the strip's latest KPIs, so a skipped render never shows an older detail
   const fresh = (k: Kpi) => latest?.current?.get(k.id) || k;
-  const v = kpiView(kpi, now);
+  const v = kpiView(kpi, now, offMarket);
   const title = [kpi.label, v.value, kpi.change, v.word, kpi.reason, v.exact, kpi.source ? `source: ${kpi.source}` : '',
     extra.length ? `${extra.length} more: ${extra.map((k) => k.label).join(', ')}` : '', KPI_OPENS].filter(Boolean).join(' · ');
   const open = () => {
     const k0 = fresh(kpi);
     drawer.open({id: `kpi:${kpi.id}`, title: kpi.label, state: v.ageText ? <span className="ui-age" data-state={v.ageState}>{v.ageText}</span> : null,
-      body: <>{basis(k0, v)}{extra.map(fresh).map((k) => <section key={k.id} data-kpi-extra={k.id}><h3>{k.label}</h3>{basis(k, kpiView(k, now))}</section>)}</>});
+      body: <>{basis(k0, v)}{extra.map(fresh).map((k) => <section key={k.id} data-kpi-extra={k.id}><h3>{k.label}</h3>{basis(k, kpiView(k, now, offMarket))}</section>)}</>});
   };
   return (
     <button type="button" className="ui-kpi" data-kpi={kpi.id} data-state={v.state} data-age={v.ageState} data-age-tone={v.age.tone}
@@ -127,21 +158,21 @@ function KpiCardView({kpi, now, hidden = false, extra = NO_EXTRA, latest}: KpiCa
       title={title} aria-label={title} onClick={open}>
       <span className="ui-kpi-l1">
         {/* owner 10 Nov 2026 (too many ?): no "?" mark on the tile; the whole tile opens its source and rule (KPI_OPENS) */}
-        <span className="ui-kpi-label">{kpi.label}</span>
+        <span className="ui-kpi-label">{kpiLabel(kpi.label)}</span>
         <span className="ui-kpi-age">{v.ageText}</span>
         {/* T-1533: the strip folded KPIs into this tile's drawer: say how many, so none is hidden without a hint */}
         {extra.length ? <span className="ui-kpi-more" data-kpi-more={extra.length} title={`${extra.length} more in this drawer: ${extra.map((k) => k.label).join(', ')}`}>+{extra.length}</span> : null}
       </span>
       <span className="ui-kpi-l2">
         <span className="ui-kpi-value">{v.value}{kpi.unit && kpi.value ? <span className="ui-kpi-unit">{kpi.unit}</span> : null}</span>
-        <span className="ui-kpi-change ui-tone" data-tone={v.tone}>{kpi.value ? kpi.change || '' : ''}</span>
+        <span className="ui-kpi-change ui-tone" data-tone={v.tone}>{showChange(kpi) ? kpi.change : ''}</span>
       </span>
     </button>
   );
 }
 
 /** T-1405 c: one KPI card; re-renders only when its own data, the minute clock, its hidden state or its folded KPIs change. */
-export const KpiCard = memo(KpiCardView, (a, b) => a.now === b.now && a.hidden === b.hidden && a.latest === b.latest
+export const KpiCard = memo(KpiCardView, (a, b) => a.now === b.now && a.hidden === b.hidden && a.latest === b.latest && a.offMarket === b.offMarket
   && sameData(a.kpi, b.kpi, ['detail']) && sameKpis(a.extra || NO_EXTRA, b.extra || NO_EXTRA));
 
 /**
@@ -150,6 +181,7 @@ export const KpiCard = memo(KpiCardView, (a, b) => a.now === b.now && a.hidden =
  */
 export default function KpiStrip({kpis, label = 'Key figures'}: {kpis: Kpi[]; label?: string}) {
   const now = useAgeNow();
+  const offMarket = offMarketMode(useContext(EmptySessionContext));   // X5: the shell's one session answer
   const ref = useRef<HTMLDivElement>(null);
   const list = (kpis || []).slice(0, LAYOUT.kpiMax);
   const latest = useRef(new Map<string, Kpi>());
@@ -161,7 +193,7 @@ export default function KpiStrip({kpis, label = 'Key figures'}: {kpis: Kpi[]; la
   return (
     <div ref={ref} className="ui-kpis" role="group" aria-label={label} data-kpi-count={list.length} data-kpi-visible={visible}
       data-kpi-ready={ready ? 'true' : undefined} style={kpiFillStyle(list.length)}>
-      {list.map((kpi, i) => <KpiCard key={kpi.id} kpi={kpi} now={now} hidden={i >= visible} extra={i === last ? list.slice(visible) : NO_EXTRA} latest={latest} />)}
+      {list.map((kpi, i) => <KpiCard key={kpi.id} kpi={kpi} now={now} hidden={i >= visible} extra={i === last ? list.slice(visible) : NO_EXTRA} latest={latest} offMarket={offMarket} />)}
     </div>
   );
 }
@@ -172,9 +204,12 @@ export default function KpiStrip({kpis, label = 'Key figures'}: {kpis: Kpi[]; la
 const FEWEST_KPI_COLS = Math.min(...Object.values(LAYOUT.bp as Record<string, {kpis?: number}>).map((b) => b.kpis ?? Infinity));
 export const kpiFillStyle = (n: number) => (n > 0 && n <= FEWEST_KPI_COLS ? {'--kpi-cols': String(n)} as React.CSSProperties : undefined);
 
-/** How many KPI tiles are shown: on the phone (portrait or held sideways: the one phone query) every tile, wrapped;
- *  otherwise the strip's grid columns at this width, the rest folded behind the last tile. */
-export const kpisShown = (phone: boolean, cols: number, n: number) => (!phone && Number.isFinite(cols) && cols > 0 ? Math.min(cols, n) : n);
+/** How many KPI tiles are shown: on the phone (portrait or held sideways: the one phone query) layout.json
+ *  bp.phone.kpiTiles (UI refinement TO13 / H12: the rest fold behind the last tile, "+N", so the page starts on the first
+ *  screen); otherwise the strip's grid columns at this width, the rest folded behind the last tile. */
+const PHONE_KPIS = Number((LAYOUT.bp.phone as {kpiTiles?: number}).kpiTiles) || Infinity;
+export const kpisShown = (phone: boolean, cols: number, n: number) => (phone ? Math.min(PHONE_KPIS, n)
+  : Number.isFinite(cols) && cols > 0 ? Math.min(cols, n) : n);
 
 function useVisibleCount(ref: RefObject<HTMLDivElement | null>, n: number) {
   const [count, setCount] = useState(n);

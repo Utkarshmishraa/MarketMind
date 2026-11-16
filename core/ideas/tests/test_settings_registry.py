@@ -77,6 +77,29 @@ def test_a_stale_ignore_rule_is_reported(registry):
     assert any("matches no key" in p for p in so.registry_problems(stale))
 
 
+def test_an_owner_choice_says_why_and_is_never_a_safety_limit(registry):
+    """T-1023 (16 Nov 2026): OWNER_CHOICE is a status (old code: 'bad status'); it needs its choice sentence."""
+    rows = copy.deepcopy(registry)
+    row = next(r for r in rows["settings"] if r["id"] == "ops.startup_warm_retry_limit")
+    assert row["status"] == "OWNER_CHOICE" and row["choice"].strip()
+    assert not [p for p in so.registry_problems(rows) if p.startswith("ops.startup_warm_retry_limit")]
+    row.pop("choice")
+    assert "ops.startup_warm_retry_limit: OWNER_CHOICE needs choice (why it is a choice, not a market value to fit)" in         so.registry_problems(rows)
+    row.update(choice="a choice", risk_class="SAFETY_LIMIT")
+    assert any(p.startswith("ops.startup_warm_retry_limit: a SAFETY_LIMIT is never only a choice")
+               for p in so.registry_problems(rows))
+
+
+def test_no_operations_or_presentation_switch_is_left_uncalibrated(registry):
+    """T-1023: UNCALIBRATED is left for market thresholds; these are switches, words or plumbing (old registry: UNCALIBRATED)."""
+    by_id = {r["id"]: r for r in registry["settings"]}
+    for rid in ("rules.pullback_read_run", "rules.my_strategies_words_and_times", "ops.vm_free_hold_mb",
+                "data.kite_limiter_queue", "alerts.budget"):
+        assert by_id[rid]["status"] == "OWNER_CHOICE", rid
+    for rid in ("rules.max_premium_chase_pct", "alerts.max_entry_age", "rules.costs_slippage"):   # fits pending
+        assert by_id[rid]["status"] == "UNCALIBRATED", rid
+
+
 def _yaml_default_mismatches(registry: dict) -> list[str]:
     """O-03/O-04: every yaml-sourced entry that has a path and a `default` must equal the value in the file."""
     files = so.Files()

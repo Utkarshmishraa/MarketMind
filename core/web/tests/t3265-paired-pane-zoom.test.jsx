@@ -7,7 +7,8 @@ import { act } from 'react';
 import { installMiniDom } from './support/mini-dom.js';
 
 const wired = vi.hoisted(() => ({ calls: [], unwired: 0 }));
-vi.mock('@/lib/chart-interaction', () => ({
+vi.mock('@/lib/chart-interaction', async (importOriginal) => ({
+  ...(await importOriginal()),   // T-3570: the never-throwing range helpers stay real
   wireChartInteraction: (chart, el) => { wired.calls.push({ chart, el }); return () => { wired.unwired += 1; }; },
 }));
 vi.mock('@/lib/chart-library', () => {

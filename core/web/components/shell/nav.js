@@ -44,14 +44,20 @@ export const PAGE_TABS = Object.freeze({
   // tab addresses redirect to their new home (app/research/page.jsx).
   research: [{href: '/research', label: 'Results', title: 'What wins now, your setups, every idea type and the research rules, graded after costs'},
     {href: '/research?tab=test', label: 'Test', title: 'Run a recorded day, or change a setup and rerun it on recorded ideas · your alerts stay as they are'},
-    {href: '/research?tab=paper', label: 'Paper'}],
-  news: [{href: '/news', label: 'India', title: 'Stories about Indian markets'}, {href: '/news?tab=world', label: 'World', title: 'Global stories'}],
+    {href: '/research?tab=paper', label: 'Paper'},
+    // UI refinement section 19 (review of 16 Nov 2026): the new research pages are tabs (45 characters with these,
+    // within header.tabChars); each says "Being built" until its page lands (components/ui/BeingBuilt)
+    {href: '/research?tab=simulations', label: 'Simulations', title: 'Simulation results: modelled outcomes (being built)'},
+    {href: '/research?tab=jump-risk', label: 'Jump risk', title: 'Gap and event risk across indices and stocks (being built)'},
+    {href: '/research?tab=companies', label: 'Companies', title: 'One place per company: results, filings, holdings, news, levels (being built)'}],
+  news: [{href: '/news', label: 'India', title: 'Stories about Indian markets'}, {href: '/news?tab=world', label: 'World', title: 'Global stories'},
+    {href: '/news?tab=insights', label: 'Insights', title: 'Themes, sector tone and story clusters, written by the local AI (being built)'}],
   // T-3409 (owner 12 Nov 2026: "consolidate the System pages"): three System pages, not seven tabs
   // (components/system/system-tabs.jsx); the old tab addresses land on their new page and card, AI is its own page
   system: [
-    {href: '/system', label: 'Health', title: 'Can you trade, every service, data age, slow pages and tonight’s jobs'},
+    {href: '/system', label: 'Health', title: 'Can you trade, every service, data age, slow pages, tonight’s jobs, the stores and backups'},
     {href: '/system?view=kite', label: 'Kite and accounts', title: 'Kite login for each account, the key and secret, API use, broker accounts'},
-    {href: '/system?view=setup', label: 'Settings', title: 'The options lane’s strategies, every setting and switch, what each store holds and the backups'},
+    {href: '/system?view=setup', label: 'Settings', title: 'The options lane’s strategies and scenarios, every setting and switch'},
     {href: '/logs', label: 'Logs', title: 'Every service’s log lines in one place: incidents and errors first'},   // T-3414
     {href: '/development', label: 'Dev board', localOnly: true, title: 'Development board (this PC only)'},
   ],
@@ -60,28 +66,18 @@ export const PAGE_TABS = Object.freeze({
 const routeOf = (href) => String(href || '').split(/[?#]/)[0];
 const queryOf = (href) => { const i = String(href || '').indexOf('?'); return i < 0 ? '' : String(href).slice(i + 1); };
 
-// T-1917 (owner 25 Oct): a tester (a Tailscale login that is not the owner's; lib/host-guard.mjs accessRole) sees Home,
-// Trades, Option chain, Charts, Research and AI (T-3409: its own page, /ai). Holdings and every other page are refused by
-// middleware.js; the header shows only these. T-3383 (owner 14 Nov 2026: "Remove Desk for testers"): Ideas is trade
-// ideas as a whole, so a tester has six pages and /ideas is refused like any other page.
-const TESTER_PAGE_IDS = ['home', 'trades', 'option-chain', 'charts', 'research', 'ai'];
-const TESTER_ROUTES = PAGES.filter((p) => TESTER_PAGE_IDS.includes(p.id)).flatMap((p) => p.match);
-// T-3527: Trades > Strategies reads the owner's own legs; Trades > Holdings the owner's Kite holdings: never a tester's tab
-const TESTER_REFUSED_TABS = Object.freeze({'/trades': ['strategies', 'holdings']});
+// owner 16 Nov 2026 ("remove tailscale restriction of any sort from all pages except System"; Trades opened the same
+// evening): a tester (a Tailscale login that is not the owner's; lib/host-guard.mjs accessRole) sees every page and tab
+// except System (its Logs, Development board, Kite login and settings addresses too). middleware.js refuses it and every
+// tester write; the header shows the rest.
+const TESTER_HIDDEN_PAGE_IDS = Object.freeze(['system']);
 
-/** True when a tester may open this page (`search` = the query string, else the href's own). System only as its old AI
- *  address (/system?tab=ai), which the System page redirects to /ai. */
-export function testerPageAllowed(pathname, search = '') {
-  const route = routeOf(pathname) || '/';
-  if (route === '/system') return new URLSearchParams(String(search || queryOf(pathname)).replace(/^\?/, '')).get('tab') === 'ai';
-  const tab = new URLSearchParams(String(search || queryOf(pathname)).replace(/^\?/, '')).get('tab');
-  if ((TESTER_REFUSED_TABS[route] || []).includes(tab)) return false;
-  return TESTER_ROUTES.some((r) => route === r || (r !== '/' && route.startsWith(`${r}/`)));
-}
+/** True when a tester may open this page: any route outside System (a route outside the nine too). */
+export const testerPageAllowed = (pathname) => !TESTER_HIDDEN_PAGE_IDS.includes(pageFor(pathname)?.id);
 
-/** The header pages for a role: everything for the owner, the six for a tester; the AI page is left out while the
- *  owner's T-1082 demo switch hides AI (lib/ai-visibility.js). */
-export const pagesFor = (role, aiHidden = false) => (role === 'tester' ? PAGES.filter((p) => TESTER_PAGE_IDS.includes(p.id)) : PAGES)
+/** The header pages for a role: everything for the owner, all but System for a tester; the AI page is left
+ *  out while the owner's T-1082 demo switch hides AI (lib/ai-visibility.js). */
+export const pagesFor = (role, aiHidden = false) => (role === 'tester' ? PAGES.filter((p) => !TESTER_HIDDEN_PAGE_IDS.includes(p.id)) : PAGES)
   .filter((p) => !(aiHidden && p.id === 'ai'));
 
 /** The page a route belongs to (null for a route outside the nine, e.g. /ui-fixture). */

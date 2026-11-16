@@ -4,6 +4,7 @@
 // the row opens the family's cells in the drawer (sample, hit rate with the server's 95 % range and the break-even
 // mark, R after costs, rule, gate, split). Session rows: pick a session, show its paper rows. Formatting only: every
 // figure comes from the server (./paper-board, ./model). PAPER / SIMULATED; replay stays apart from LIVE.
+import {istDateWeekday} from '@/lib/ist-format';
 import {useEffect, useState} from 'react';
 import {Chip, useDrawer} from '@/components/ui';
 import {istStamp} from '@/lib/ist-format';
@@ -39,7 +40,7 @@ function FamilyCells({row, kind}) {
   return <div data-testid="paper-family-detail">
     <p className={own.line}><Chip tone="dec">{simulationLabel(kind)}</Chip> {row.n} trades scored · {row.judgedText}{row.min !== null ? ` (minimum ${row.min} each)` : ''}</p>
     {row.cells.map(c => <section key={c.key} data-testid={c.testId} data-judged={c.judged ? 'yes' : 'no'} className={own.body}>
-      <h3 className={own.sub}>{c.split} <span className="ui-chip" data-tone={c.gate === 'HOLD' ? 'act' : 'info'} title={c.gateWhy}>{c.gateText}</span> <span className={own.dim}>Rules {c.rule}</span></h3>
+      <h3 className={own.sub}>{c.split} <Chip tone={c.gate === 'HOLD' ? 'act' : 'info'} title={c.gateWhy}>{c.gateText}</Chip> <span className={own.dim}>Rules {c.rule}</span></h3>
       <p className={own.line}>{c.sample} · {c.result}{c.r ? <> · after costs <span className={own.fig} data-tone={c.tone}>{c.r}</span></> : null}</p>
       <HitBar interval={c.interval} breakEven={c.breakEven} />
       {c.interval ? <p className={own.line}>{c.interval.label}{c.breakEven ? ` · break-even ${c.breakEven}` : ''}{c.noSkill ? ` · no-skill ${c.noSkill}` : ''}</p> : null}
@@ -58,9 +59,10 @@ function ScoreRows({rows, kind}) {
         title={`${r.title}: ${r.n} trades scored, ${r.judgedText} · open its scores`}
         onClick={() => drawer.open({id: `paper:${kind}:${r.key}`, title: r.title, state: <Chip tone="dec">{simulationLabel(kind)}</Chip>, body: <FamilyCells row={r} kind={kind} />})}>
         <span className={own.name}>{r.title}</span>
-        <span className={own.num}>{r.n}<span className={own.sr}> trades</span></span>
+        <span className={own.num} aria-label={`${r.n} trades`}>{r.n}</span>
         <span className={own.num}>{r.judgedText}</span>
-        <span className={own.chips}>{r.judged.length ? r.judged.slice(0, 3).map(c => <span key={c.key} className={own.dim}>{c.split} <span className={own.fig} data-tone={c.tone}>{c.r || c.hit || '—'}</span></span>)
+        <span className={own.chips}>{/* UI spec RP5: one unit in this column (R after costs); the hit rate, when shown, carries its own word */}
+          {r.judged.length ? r.judged.slice(0, 3).map(c => <span key={c.key} className={own.dim} data-testid="paper-family-judged">{c.split} <span className={own.fig} data-tone={c.tone}>{c.r || 'R not known'}</span>{c.hit ? ` · ${c.hit} hit target 1` : ''}</span>)
           : <span className={own.dim}>too few to judge</span>}</span>
       </button>
     </li>)}
@@ -119,7 +121,8 @@ export function usePaperScoreCards(kind) {
     <div className={own.form}>
       <label>Session date
         <select value={selectedSession} onChange={event => { setSelectedSession(event.target.value); setSessionResult(null); setSessionError(''); }}>
-          {sessions.length ? sessions.map(date => <option key={date} value={date}>{date}</option>) : <option value="">No sessions available</option>}
+          {/* UI spec RP6 (16 Nov: a list of 39 ISO dates): each session as a day ("Fri 13 Nov") */}
+          {sessions.length ? sessions.map(date => <option key={date} value={date}>{istDateWeekday(`${date}T12:00:00+05:30`) || date}</option>) : <option value="">No sessions available</option>}
         </select>
       </label>
       <button className="ui-btn" type="button" onClick={showSession} disabled={!selectedSession || sessionLoading}>{sessionLoading ? 'Loading session…' : 'Show session'}</button>

@@ -4,6 +4,8 @@
 // (Proven / Small edge / No edge), n, the after-cost mean and t, and the fired-today list shows the same beside each signal.
 // RESEARCH · NOT CERTIFIED: a research rule never makes an idea, an alert or an order.
 import {fixed, signedNumber} from '@/lib/ui-core/money.js';
+import {LAYOUT} from '@/lib/ui-layout.js';
+import {ruleName} from './research-cells';
 
 const TIERS = {PROVEN: ['Proven', 'act'], 'SMALL EDGE': ['Small edge', 'watch'], 'NO EDGE': ['No edge', 'info'],
   'NOT SCORED YET': ['Not scored yet', 'info']};   // T-3433: a line not scored yet is never graded
@@ -96,17 +98,31 @@ export function decayRow(b, rows) {
       + `left out. Page's CUSUM (1954), thresholds not calibrated: a warning only, nothing is switched off and no alert is held.`};
 }
 
+// UI spec RR3 (16 Nov: 12 rows said only "Signal · No edge"): a line whose own label does not name its rule (an
+// oscillator's or crossover's one "signal" line) is labelled with the rule's short name ("CCI(10) · stocks"), cut to the
+// glance-row word limit (layout.json glanceWords); the full title stays in the row's sentence.
+const NAMED_LINE = line => Boolean(FILTER_SHORT[line] || cellLabel(line) || /^(BREAKOUT|RETEST|REVERSAL)\|\d+$/.test(String(line || '')) || SIDE_LINES[line]);
+const wordsOf = s => String(s || '').split(/\s+/).filter(w => /[A-Za-z0-9]/.test(w));
+/** The row's face label: the line's own words when they name the rule, else the rule's short name. */
+export function rowLabel(rule, line) {
+  if (NAMED_LINE(line)) return lineLabel(line);
+  const name = ruleName(rule?.name, rule?.title);
+  const max = LAYOUT.glanceWords;
+  const w = wordsOf(name);
+  return w.length <= max ? name : `${String(name).split(/\s+/).filter(Boolean).slice(0, max).join(' ')}…`;
+}
+
 /** One rule x line -> its glance row. */
 export function tierRow(rule, line, t) {
   const [word, level] = tierWords(t.tier);
   if (t.tier === 'NOT SCORED YET') {
-    return {key: `rr-${rule.name}-${line}`, testId: 'research-rule-line', label: lineLabel(line), value: word, level, tier: t.tier,
+    return {key: `rr-${rule.name}-${line}`, testId: 'research-rule-line', label: rowLabel(rule, line), value: word, level, tier: t.tier,
       sentence: `${rule.title} — ${lineWords(line)}: not scored yet, so not graded. It runs on a coming night.`};
   }
   const f = t.forward || {};
   const reasons = (t.reasons || []).length ? ` Why not higher: ${t.reasons.join('; ')}.` : '';
   const decay = t.decay?.state || null;
-  return {key: `rr-${rule.name}-${line}`, testId: 'research-rule-line', label: lineLabel(line), value: decay === DECAY ? `${word} · decay warning` : word, level,
+  return {key: `rr-${rule.name}-${line}`, testId: 'research-rule-line', label: rowLabel(rule, line), value: decay === DECAY ? `${word} · decay warning` : word, level,
     tier: t.tier, decay, sentence: `${rule.title} — ${lineWords(line)}: ${word.toLowerCase()} on development (${figures(t.primary)}; neighbour readings positive `
       + `${t.neighbours_positive}).${costWords(t)}${controlWords(t)} Forward since ${rule.registered}: ${figures(f)}.${reasons}${decayWords(t.decay)}`};
 }

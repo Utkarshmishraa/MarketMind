@@ -5,14 +5,16 @@
 // (price-ladder.js) with the profit steps on its rungs; the money at the stop is a tile with a trade R bar; the plan,
 // the time facts and the broker GTT are chips; the events and how the money is counted sit folded at the bottom. Every
 // long sentence is behind its ?. Presentation only: nothing here places or changes an order.
+import StatTile from '@/components/ui/StatTile';
+import {gttWords} from '@/lib/plain-words';
 import carry from '@/lib/carry-words';
 import {eventName} from '@/lib/personal-trades';
 import {istClock} from '@/lib/ist-format';
 import {sentenceMoney, signedNumber} from '@/lib/ui-core/money.js';
-import Help from './Help';
 import {priceLadder, rGauge} from './price-ladder';
 import {DASH, price, whenText} from './trades-words';
 import styles from './Trades.module.css';
+import {Chip} from '@/components/ui';
 
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
 // the time facts send the MIS square-off as "HH:MM" (shared/contracts/option_facts.py) and the plan exit as an IST ISO time
@@ -33,8 +35,19 @@ export function TargetsCard({row, now}) {
   const lad = priceLadder(row);
   const moves = Array.isArray(row.file?.stop_moves) ? row.file.stop_moves : [];
   const net = lad.rungs.some(r => r.netPerLot != null);
+  const steps = lad.rungs.filter(r => r.kind === 'step');   // UI spec TO8: the per-lot milestones behind a fold
+  const rung = r => <div key={r.key} role="row" className={styles.ladderRow} data-kind={r.kind} data-missing={r.missing ? 'true' : undefined}
+    data-reached={r.reachedAt ? 'true' : undefined} data-testid={`ladder-${r.key}`} title={rungTitle(r, now)}>
+    <span className={styles.rLabel} role="cell"><span className={styles.rung} aria-hidden="true" />{r.label}
+      {r.reachedAt ? <small className={styles.reached} data-testid={`ladder-${r.key}-hit`}> ✓ {whenText(r.reachedAt, now)}</small> : null}</span>
+    <span className={styles.num} role="cell">{r.missing ? DASH : price(r.price)}</span>
+    {lad.underlying ? <span className={styles.num} role="cell" data-testid={`ladder-${r.key}-under`}>{isNum(r.underlyingAt) ? r.underlyingAt.toFixed(1) : ''}</span> : null}
+    <span className={styles.num} role="cell" data-tone={moneyTone(r.rupees)}>{whole(r.rupees)}</span>
+    <span className={styles.num} role="cell" data-tone={moneyTone(r.perLot)} data-testid={`ladder-${r.key}-lot`}>{whole(r.perLot)}</span>
+    {net ? <span className={styles.num} role="cell" data-tone={moneyTone(r.netPerLot)} data-testid={`ladder-${r.key}-net`}>{whole(r.netPerLot)}</span> : null}
+  </div>;
   return <section className={styles.fileCard} data-testid="file-targets">
-    <h4 className={styles.subHead}>Targets &amp; stop</h4>
+    <h4 className={styles.subHead}>Targets and stop</h4>
     <div className={styles.ladder} role="table" aria-label="Price ladder, highest first" data-testid="price-ladder"
       data-under={lad.underlying ? 'true' : undefined} data-net={net ? 'true' : undefined}>
       <div className={styles.ladderHead} role="row">
@@ -45,17 +58,11 @@ export function TargetsCard({row, now}) {
         <span role="columnheader" title="One lot, from your entry, before charges">Per lot</span>
         {net ? <span role="columnheader" title="One lot, after the round-trip charges (the profit steps)">Net / lot</span> : null}
       </div>
-      {lad.rungs.map(r => <div key={r.key} role="row" className={styles.ladderRow} data-kind={r.kind} data-missing={r.missing ? 'true' : undefined}
-        data-reached={r.reachedAt ? 'true' : undefined} data-testid={`ladder-${r.key}`} title={rungTitle(r, now)}>
-        <span className={styles.rLabel} role="cell"><span className={styles.rung} aria-hidden="true" />{r.label}
-          {r.reachedAt ? <small className={styles.reached} data-testid={`ladder-${r.key}-hit`}> ✓ {whenText(r.reachedAt, now)}</small> : null}</span>
-        <span className={styles.num} role="cell">{r.missing ? DASH : price(r.price)}</span>
-        {lad.underlying ? <span className={styles.num} role="cell" data-testid={`ladder-${r.key}-under`}>{isNum(r.underlyingAt) ? r.underlyingAt.toFixed(1) : ''}</span> : null}
-        <span className={styles.num} role="cell" data-tone={moneyTone(r.rupees)}>{whole(r.rupees)}</span>
-        <span className={styles.num} role="cell" data-tone={moneyTone(r.perLot)} data-testid={`ladder-${r.key}-lot`}>{whole(r.perLot)}</span>
-        {net ? <span className={styles.num} role="cell" data-tone={moneyTone(r.netPerLot)} data-testid={`ladder-${r.key}-net`}>{whole(r.netPerLot)}</span> : null}
-      </div>)}
+      {lad.rungs.filter(r => r.kind !== 'step').map(rung)}
     </div>
+    {steps.length ? <details data-testid="ladder-steps"><summary className={styles.dim}>Per-lot milestones ({steps.length})</summary>
+      <div className={styles.ladder} role="table" aria-label="Per-lot milestones" data-under={lad.underlying ? 'true' : undefined} data-net={net ? 'true' : undefined}>
+        {steps.map(rung)}</div></details> : null}
     {moves.length ? <ul className={styles.moves} aria-label="Stop moves">{moves.map((m, i) => <li key={`${m.at}-${i}`} data-testid="stop-move">
       Stop {isNum(m.from) ? `${price(m.from)} → ` : ''}<b className={styles.num}>{price(m.to)}</b> · {whenText(m.at, now)}{m.who ? ` · ${m.who}` : ''}</li>)}</ul> : null}
   </section>;
@@ -64,21 +71,33 @@ export function TargetsCard({row, now}) {
 const RISK_TONES = {at_risk: 'down', keeps: 'up'};
 
 /** At the stop: the rupees at the stop in force (toned) and trade R now as a bar; the sentence is behind the ?. */
-export function StopTile({row}) {
+export function StopFigure({row}) {
   const r = row.risk;
   if (!r) return null;
   const g = rGauge(r.r_now);
   const value = isNum(r.value) ? sentenceMoney(-r.value, {sign: true}) : r.text;
-  return <div className={styles.tile} data-testid="file-risk" data-state={r.state}>
-    <span className={styles.tileLabel}>At the stop<Help text={[r.text, r.help].filter(Boolean).join(' · ')} /></span>
-    <b className={`${styles.num} ${styles.tileValue}`} data-tone={RISK_TONES[r.state] || 'act'} data-testid="risk-value">{value}</b>
-    {g ? <span className={styles.gauge} role="meter" aria-valuemin={-1} aria-valuemax={3} aria-valuenow={g.value} aria-label="Trade R now"
+  return <div data-testid="file-risk" data-state={r.state}><StatTile
+    label={<span title={[r.text, r.help].filter(Boolean).join(' · ') || undefined}>At the stop</span>}
+    value={<b data-tone={RISK_TONES[r.state] || 'act'} data-testid="risk-value">{value}</b>}
+    sparkline={g ? <span className={styles.gauge} role="meter" aria-valuemin={-1} aria-valuemax={3} aria-valuenow={g.value} aria-label="Trade R now"
       data-testid="r-gauge" title="1 trade R = the loss down to the stop at entry">
       <span className={styles.gaugeBar}><span className={styles.gaugeFill} data-tone={g.tone} style={{width: `${g.fill}%`}} />
-        <span className={styles.gaugeZero} style={{left: `${g.zero}%`}} /></span>
-      <small className={styles.num}>{signedNumber(g.value, 2, ' R')} now</small></span>
-      : <small className={styles.dim}>Trade R not known</small>}
-  </div>;
+        <span className={styles.gaugeZero} style={{left: `${g.zero}%`}} /></span></span> : null}
+    footnote={g ? `${signedNumber(g.value, 2, ' R')} now` : 'Trade R not known'} /></div>;
+}
+
+// UI spec TO1 (16 Nov): the broker GTT state in words, never the trades service's code (core/trades/personal_config.py
+// broker_gtt_for: AVAILABLE, NO_MATCHING_ACTIVE_EXIT, UNAVAILABLE), through the one display-name map (gttWords). A read
+// that did not answer (UNAVAILABLE) is a read state, not a GTT state: "GTT not read".
+const triggerList = triggers => (Array.isArray(triggers) && triggers.length ? ` · triggers ${triggers.map(t => price(t?.trigger ?? t)).join(', ')}` : '');
+/** The broker GTT chip: {key, text, tone, help}. */
+export function gttChip(gtt) {
+  if (!gtt) return {key: 'gtt', text: 'No GTT', tone: 'info', help: 'No broker GTT is set for this position.'};
+  const status = String(gtt.status || '').toUpperCase();
+  if (status === 'UNAVAILABLE') return {key: 'gtt', text: 'GTT not read', tone: 'act', help: 'Kite GTTs could not be read just now.'};
+  const set = Array.isArray(gtt.triggers) && gtt.triggers.length > 0;
+  if (!set) return {key: 'gtt', text: 'No Kite GTT exit', tone: 'info', help: `${gttWords('no_matching_active_exit')}.`};
+  return {key: 'gtt', text: 'Kite GTT set', tone: 'ok', help: `${gttWords('matching_active_exit')}${triggerList(gtt.triggers)}`};
 }
 
 /** The plan, time facts and broker GTT as chips (each long note behind its ?). */
@@ -96,9 +115,7 @@ export function planChips(row) {
     const m = Math.max(0, Math.round(t.minutes_to_plan_exit));
     out.push({key: 'plan-exit', text: `Plan exit in ${m} min`, tone: m <= 15 ? 'act' : 'info', help: t.plan_exit_at ? `Your plan exit at ${clockOf(t.plan_exit_at)}` : null});
   }
-  out.push(gtt ? {key: 'gtt', text: `GTT ${String(gtt.status || 'set').toLowerCase()}`, tone: 'ok',
-    help: `Broker GTT: ${gtt.status || 'set'}${Array.isArray(gtt.triggers) && gtt.triggers.length ? ` · triggers ${gtt.triggers.map(price).join(', ')}` : ''}`}
-    : {key: 'gtt', text: 'No GTT', tone: 'info', help: 'No broker GTT is set for this position.'});
+  out.push(gttChip(gtt));
   if (words) {
     out.push({key: 'carry-expiry', text: words.expiry, tone: 'info', help: null});
     out.push({key: 'carry-cost', text: 'Holding cost', tone: 'info', help: [words.cost, words.costTitle].filter(Boolean).join(' · ')});
@@ -112,7 +129,7 @@ export function planChips(row) {
 export function PlanChips({row}) {
   const chips = planChips(row);
   return <ul className={styles.chips} aria-label="Plan and GTT" data-testid="file-plan">{chips.map(c => <li key={c.key} data-chip={c.key}>
-    <span className="ui-chip" data-tone={c.tone}>{c.text}</span><Help text={c.help} /></li>)}</ul>;
+    <Chip tone={c.tone} title={c.help || undefined}>{c.text}</Chip></li>)}</ul>;
 }
 
 /** Events and how the money is counted, folded at the bottom of the file. */

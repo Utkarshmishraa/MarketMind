@@ -90,8 +90,8 @@ describe('the families table: one row per family and side, graded, best grade fi
   it('rows carry the grade word, trades, win %, the after-cost result and the last run; untested families come last', () => {
     const rows = familyRows(FAMILIES.families, RUN.backtest.finished_at);
     expect(rows.map(r => [r.name, r.badge.word, r.trades, r.win, r.result, r.lastRun])).toEqual([
-      ['Staged breakout · CE', 'Small edge', '3,308', '41%', '+₹55', '8 Nov'],
-      ['Staged breakdown · PE', 'No edge yet', '3,308', '41%', '−₹97', '8 Nov'],
+      ['Staged breakout · CE', 'Small edge', '3,308', '41%', '+₹55', 'Sun 8 Nov'],
+      ['Staged breakdown · PE', 'No edge yet', '3,308', '41%', '−₹97', 'Sun 8 Nov'],
       ['Index levels', 'Not tested', '—', '—', '—', '—']]);
     expect(gradeCounts(rows).map(c => `${c.label} ${c.value}`)).toEqual(['Proven 0', 'Small edge 1', 'No edge yet 1', 'Not tested 1']);
   });
@@ -101,11 +101,12 @@ describe('the families table: one row per family and side, graded, best grade fi
     const html = await render();
     expect(F.keys.filter(k => /backtest-view/.test(k))).toEqual(READS);   // one prepared read per part, no other
     expect(html).toContain('data-testid="families-table"');
-    expect((html.match(/data-testid="family-row"/g) || []).length).toBe(3);
+    expect((html.match(/data-testid="family-row"/g) || []).length).toBe(2);   // UI spec RR7: the untested type is one line
+    expect(html).toMatch(/title="Index levels">1 type not tested yet</);
     expect(html).toContain('data-testid="backtest-details"');
     const visible = text(html);
     expect(visible).toContain('Done');
-    expect(visible).toContain('Backtest 8 Nov 15:37 · Research rules 6 Nov');
+    expect(visible).toContain('Backtest Sun 8 Nov 15:37 · rules last run Fri 6 Nov');   // UI spec RR8
     expect(visible).not.toMatch(CODES);
   });
 });
@@ -116,7 +117,9 @@ describe('T-3404 the stacked tables never take the 12 px bar class', () => {
   it('every backtest table the Results page draws is a stacked table, none carries the bar class', async () => {
     const html = await render();
     const tables = [...html.matchAll(/<table class="([^"]*)" data-testid="([^"]+)"/g)].map(([, cls, id]) => [id, cls.split(/\s+/)]);
-    expect(tables.map(([id]) => id)).toEqual(expect.arrayContaining(['families-table', 'my-strategies-table', 'research-cells']));
+    expect(tables.map(([id]) => id)).toEqual(expect.arrayContaining(['my-strategies-table']));
+    // Idea types and the research cells are the shared DataTable now (components/ui: its own phone stacking)
+    for (const id of ['families-table', 'research-cells']) expect(html).toMatch(new RegExp(`data-testid="${id}"><div class="[^"]*" data-ui="data-table" data-stack="phone"`));
     for (const [id, cls] of tables) {
       expect(cls.some(c => /stackTable/.test(c)), `${id}: ${cls}`).toBe(true);
       expect(cls.some(c => /(^|_)stack(_|$)/.test(c)), `${id}: ${cls}`).toBe(false);
@@ -250,8 +253,8 @@ describe('research rules: by market type, graded over plain buying', () => {
 describe('Results: one card per kind of detail, act / watch / info first', () => {
   it('T-3404 / T-3635: summary, my strategies, winning now, rules by family, the day, idea types, research rules; every card has a title', async () => {
     const html = await render();
-    expect(cardIds(html)).toEqual(['results-summary', 'my-strategies', 'winning-now', 'research-families', 'my-strategies-day', 'families', 'research-rules']);
-    expect((html.match(/<h2>[^<]+<\/h2>/g) || []).length).toBe(7);
+    expect(cardIds(html)).toEqual(['my-strategies', 'winning-now', 'research-families', 'my-strategies-day', 'families', 'research-rules']);   // UI spec RR5: the summary is the KPI strip
+    expect((html.match(/<h2>[^<]+<\/h2>/g) || []).length).toBe(6);
   });
 
   it('T-3404: My strategies is one table, a row per setup (live with an edge first), with the facts the old cards showed', async () => {
@@ -285,9 +288,10 @@ describe('Test a day: the options alert lane block of the newest run', () => {
     no_contract: 1, seen_late: 0, delay_s: {p50: 3, p95: 12, max: 20, n: 7, target: 5, hard: 10}, alerts_sent: 5, outside_window: 0, watchlist: 'read', delay_note: 'n'};
   it('counts as glance rows, one result word, the fail reasons in words', () => {
     const v = optionLaneModel(BLOCK);
-    expect(v).toMatchObject({state: 'ok', result: 'Fail', tone: 'act', fails: ['2 expected triggers the lane missed']});
-    expect(Object.fromEntries(v.rows.map(r => [r.label, r.value]))).toMatchObject({'Expected from the tape': '9', 'Reached the lane': '7',
-      'Missed by the lane': '2', 'Refused by a check': '1', 'Delay p50 / p95': '3 / 12 s', 'Alerts sent': '5'});
+    expect(v).toMatchObject({state: 'ok', result: 'Lane check failed', tone: 'act', fails: ['2 expected triggers the lane missed']});   // UI spec RT5
+    expect(v.resultTitle).toContain('7 of 9 expected triggers reached the lane');
+    expect(Object.fromEntries(v.rows.map(r => [r.label, r.value]))).toMatchObject({'Expected': '9', 'Reached the lane': '7',
+      'Missed by the lane': '2', 'Refused by a check': '1', 'Typical / slowest delay': '3 / 12 s', 'Alerts sent': '5'});
     expect(v.rows.find(r => r.key === 'delay').level).toBe('watch');   // p95 past the hard limit
     expect(v.rows.find(r => r.key === 'refused').sentence).toBe('Refused: quote stale 1.');
     expect(optionLaneModel({state: 'NOT_RUN', fail_reasons: ['the run holds no lane decisions file']})).toMatchObject({state: 'na', result: 'Fail'});
@@ -337,7 +341,9 @@ describe('the route passes only plain ids; the old tabs land on their new page a
 
   it('the shell header names the two pages and Paper', async () => {
     const {PAGE_TABS} = await import('../components/shell/nav.js');
-    expect(PAGE_TABS.research.map(t => t.label)).toEqual(['Results', 'Test', 'Paper']);
-    expect(PAGE_TABS.research.map(t => t.href)).toEqual(['/research', '/research?tab=test', '/research?tab=paper']);
+    // UI refinement section 19: the new research pages are tabs after Paper
+    expect(PAGE_TABS.research.map(t => t.label)).toEqual(['Results', 'Test', 'Paper', 'Simulations', 'Jump risk', 'Companies']);
+    expect(PAGE_TABS.research.map(t => t.href)).toEqual(['/research', '/research?tab=test', '/research?tab=paper',
+      '/research?tab=simulations', '/research?tab=jump-risk', '/research?tab=companies']);
   });
 });

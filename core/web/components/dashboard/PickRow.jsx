@@ -6,25 +6,38 @@
 // lib/tomorrow-watchlist.js (pickRow / resultsView); nothing is decided here. RESEARCH only.
 import styles from './TomorrowWatchlist.module.css';
 
+/** UI WP-2 (spec H4, owner review 16 Nov: a "PE" badge on every stock row, "0.5 % to PE", "PE passed"): a pick's side is
+ *  "Up pick" / "Down pick" (CE / PE in the tooltip) and its level words say "the level". Words only. */
+export function pickSideWord(side) {
+  const parts = String(side || '').split('·').map(s => s.trim().toUpperCase()).filter(Boolean);
+  if (parts.includes('CE') && parts.includes('PE')) return 'Up or down pick';
+  return parts[0] === 'CE' ? 'Up pick' : parts[0] === 'PE' ? 'Down pick' : side;
+}
+export const pickLevelWords = text => String(text ?? '').replace(/\b(CE|PE) passed\b/g, 'Level broken')
+  .replace(/\bto (CE|PE)\b/g, 'to the level').replace(/\b(above|below|past) (CE|PE)\b/g, '$1 the level');
+
 /** The grid every Dashboard pick list draws in. */
 export function PickGrid({children, testId = 'pick-grid'}) {
   return <ul className={styles.pickGrid} data-testid={testId}>{children}</ul>;
 }
 
 /** `onOpen(symbol)`: on Home itself the link focuses the heatmap in place (no page load); elsewhere it is a link. */
-export default function PickRow({row, extra = '', testId = 'pick-row', onOpen = null}) {
+export default function PickRow({row = null, result = null, extra = '', testId = 'pick-row', onOpen = null}) {
+  // UI WP-2 (one design): ONE pick piece for every list; `result` = a share of the last list's result (its verdict)
+  if (result) return <PickResult r={result} onOpen={onOpen} />;
   return <li className={styles.pick} data-testid={testId}>
     <div className={styles.pickHead}>
-      <a href={row.href} data-testid="pick-name" title={`Open ${row.symbol} on the heatmap`}
+      <a href={row.href} data-testid="pick-name" title={`Open ${row.symbol} on the heatmap${row.sector ? ` · ${row.sector}` : ''}`}
         onClick={onOpen ? event => { event.preventDefault(); onOpen(row.symbol); } : undefined}><b>{row.symbol}</b></a>
-      {row.side ? <span className="ui-chip" data-testid="pick-levels" title={row.levels || undefined}>{row.side}</span> : null}
+      {row.side ? <span className="ui-chip" data-testid="pick-levels" title={[row.side, row.levels].filter(Boolean).join(' · ')}>{pickSideWord(row.side)}</span> : null}
     </div>
     <div className={styles.pickFacts}>
       <span className="ui-chip" data-testid="pick-price" title={row.at || undefined}>{row.price}{row.at ? <span className={styles.wlMuted}> · {row.at}</span> : null}</span>
       {row.changePct ? <span className="ui-chip" data-testid="pick-change" data-move={row.tone} title={row.change}>{row.changePct}</span> : null}
-      {row.near ? <span className="ui-chip" data-testid="pick-distance" title={row.distance}>{row.near}</span> : null}
+      {row.near ? <span className="ui-chip" data-testid="pick-distance" title={row.distance}>{pickLevelWords(row.near)}</span> : null}
     </div>
-    <div className={styles.pickLine} data-testid={extra ? 'pick-extra' : 'pick-sector'} title={extra ? row.sector : undefined}>{extra || row.sector}</div>
+    {/* UI WP-2 (spec H6): one short tile; the sector is the name's tooltip, only the provisional list's line stays */}
+    {extra ? <div className={styles.pickLine} data-testid="pick-extra" title={row.sector || undefined}>{extra}</div> : null}
   </li>;
 }
 
@@ -32,13 +45,13 @@ const VERDICT_TONE ={WORKED: 'ok', FADED: 'crit', NOT_REACHED: 'crit'};
 
 /** One share of the last list's result: name and its call's side, the verdict chip (worked / did not), the move in %,
  *  and the verdict's first sentence. */
-export function ResultTile({r, onOpen = null}) {
+function PickResult({r, onOpen = null}) {
   const first = String(r.text || '').split(/(?<=\.)\s/)[0];
   return <li className={styles.pick} data-testid="watchlist-result" data-verdict={r.verdict}>
     <div className={styles.pickHead}>
       <a href={r.href} data-testid="pick-name" title={`Open ${r.symbol} on the heatmap`}
         onClick={onOpen ? event => { event.preventDefault(); onOpen(r.symbol); } : undefined}><b>{r.symbol}</b></a>
-      {r.side ? <span className="ui-chip" data-testid="pick-levels">{r.side}</span> : null}
+      {r.side ? <span className="ui-chip" data-testid="pick-levels" title={r.side}>{pickSideWord(r.side)}</span> : null}
       {r.word ? <span className="ui-chip" data-testid="result-verdict" data-tone={VERDICT_TONE[r.verdict] || undefined}>{r.word}</span> : null}
     </div>
     {r.movePct ? <div className={styles.pickFacts}>

@@ -5,9 +5,13 @@
 // stress results, and the options-lane scenarios by maturity). Nothing is graded here. Research and modelled figures,
 // labelled; never an alert, an approval or an order. Pure: no fetch, no clock.
 import {percentOf, sentenceMoney} from '@/lib/ui-core/money.js';
+import {runTitle} from '@/lib/plain-words';
 
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const EDGE = new Set(['PROVEN', 'SMALL EDGE']);
+
+// UI spec RR2: the lane result names the research registry sends, through the one display-name map (runTitle)
+const laneResultName = name => runTitle(name) || name;
 
 /** The options lane's results under the stress model (each result name once, newest experiment first). */
 export function stressRows(strategies) {
@@ -20,7 +24,7 @@ export function stressRows(strategies) {
       if (!/\bstress\b/i.test(name) || seen.has(name) || num(r.net) === null) continue;
       seen.add(name);
       const wins = r.net > 0;
-      const label = name.replace(/\bstress\b/i, '').replace(/\s+/g, ' ').trim() || name;
+      const label = laneResultName(name.replace(/\bstress\b/i, '').replace(/\s+/g, ' ').trim() || name);
       out.push({key: `stress-${name}`, testId: 'winning-stress', label: `Options lane · ${label}`, value: wins ? 'Wins under stress' : 'Loses under stress',
         level: wins ? 'info' : 'act', wins,
         sentence: `${e.name}: ${sentenceMoney(r.net, {sign: true})} over ${r.trades} trades with wider spreads and late fills`
@@ -66,6 +70,8 @@ export function winningNow({rows = [], strategies = null, strategiesFailed = ''}
       sentence: `The research registry and scenarios could not be read: ${strategiesFailed}`});
   }
   const winning = [...stress, ...edges].filter(r => r.wins).length;
+  // UI spec RR4 / X17: urgency follows the content. Research figures are never act-now: a card with something winning
+  // is watch, one that says "None winning now" is info
   return {lines, winning, chip: winning ? `${winning} winning` : 'None winning now',
-    urgency: stress.some(r => !r.wins) ? 'act' : 'watch'};
+    urgency: winning ? 'watch' : 'info'};
 }

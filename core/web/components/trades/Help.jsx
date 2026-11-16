@@ -3,6 +3,7 @@
 // (components/ui/Popover: Esc and a click outside close it, focus returns to the ?).
 import Popover from '@/components/ui/Popover';
 import styles from './Trades.module.css';
+import {Chip} from '@/components/ui';
 
 export default function Help({text, label = 'What this means'}) {
   if (!text) return null;
@@ -12,5 +13,5 @@ export default function Help({text, label = 'What this means'}) {
 
 /** The one status word of a row, as a chip. */
 export function Word({word, tone}) {
-  return <span className="ui-chip" data-tone={tone} data-testid="status-word">{word}</span>;
+  return <Chip tone={tone} data-testid="status-word">{word}</Chip>;
 }

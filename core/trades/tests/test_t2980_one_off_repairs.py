@@ -61,7 +61,34 @@ def test_dry_run_plans_both_repairs_and_changes_nothing(tmp_path, capsys):
     assert "DRY RUN" in capsys.readouterr().out
 
 
-def test_apply_backs_up_applies_once_and_a_new_plan_is_empty(tmp_path):
+def test_apply_refused_in_the_change_freeze_and_latest_plan_is_found(tmp_path, monkeypatch):
+    """T-2980 prepared run: --apply stops while the change freeze holds (fixed clock: Mon 16 Nov 2026 10:00 IST, a
+    session) and changes nothing; off-market --plan latest takes the newest dry-run plan."""
+    import shared.session
+    repo = _db(tmp_path)
+    db, out = str(tmp_path / "tracker.sqlite3"), str(tmp_path / "out")
+    repair_t2980.main(["--db", db, "--out", out])
+    before = _payloads(repo)
+    held = datetime(2026, 11, 16, 10, 0, tzinfo=IST)
+    real = shared.session.live_data_write_refusal
+    monkeypatch.setattr(shared.session, "live_data_write_refusal",
+                        lambda now, what, schedule=None: real(held, what, schedule))
+    try:
+        repair_t2980.main(["--db", db, "--out", out, "--apply", "--plan", "latest"])
+        raise AssertionError("not refused")
+    except SystemExit as exc:
+        assert "change freeze" in str(exc)
+    assert _payloads(repo) == before
+    quiet = datetime(2026, 11, 16, 20, 0, tzinfo=IST)
+    monkeypatch.setattr(shared.session, "live_data_write_refusal",
+                        lambda now, what, schedule=None: real(quiet, what, schedule))
+    assert repair_t2980.main(["--db", db, "--out", out, "--apply", "--plan", "latest"]) == 0
+    assert _payloads(repo)["s23450"]["trail"]["stop"] == 593.35
+
+
+def test_apply_backs_up_applies_once_and_a_new_plan_is_empty(tmp_path, monkeypatch):
+    import shared.session
+    monkeypatch.setattr(shared.session, "live_data_write_refusal", lambda now, what, schedule=None: None)
     repo = _db(tmp_path)
     db, out = str(tmp_path / "tracker.sqlite3"), str(tmp_path / "out")
     repair_t2980.main(["--db", db, "--out", out])

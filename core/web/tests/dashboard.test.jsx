@@ -236,7 +236,7 @@ describe('pre-open honesty (must-fix 1)', () => {
   it('does not claim a zero-width pre-open tick is a day range', () => {
     const html = renderToStaticMarkup(<IndexToday row={indexRow('NIFTY', {low: 22364.15, high: 22364.15, last: 22364.15})}
       phase={at('09:10:00')} can={false} selected={false} onSelect={() => {}} />);
-    expect(text(html)).toMatch(/Low — · High —|L — H —/);
+    expect(text(html)).toMatch(/Low — High —/);   // UI WP-2 (spec H10): the level tiles, unavailable before the open
     const {view} = page(ist(D, '09:10:00'), {insight: insightAt(`${D}T09:09:30+05:30`, {low: 22364.15, high: 22364.15, last: 22364.15})});
     expect(dashboardKpis(view).map(k => k.id)).not.toContain('range');   // T-2507: the range is the index card's bar only
   });

@@ -12,6 +12,7 @@ shows one figure; a row whose fills are not resolved yet is priced at the card's
 """
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from typing import Any
 
@@ -271,5 +272,54 @@ def build_body(items: list[dict], quotes: dict, session: str | None, costs_cfg: 
                      "stale_prices": sum(1 for r in in_trade if r["price"] and r["price"]["stale"]),
                      "no_price": sum(1 for r in in_trade if not r["price"])},
             "closed": _sum_block(closed, "result"), "rows": in_trade + closed,
-            "family_names": {f: (names or {})[f] for f in sorted({r.get("family") for r in in_trade + closed} - {None})
-                             if (names or {}).get(f)}}
+            "family_names": family_names(items, in_trade + closed, names)}
+
+
+_MY_SETUP = re.compile(r"^MY_(D?EMA|SMA)_(\d+)_(\d+)_(\d+)_(BREAKOUT|BREAKDOWN)$")
+_UPPER_WORDS = {"EMA", "DEMA", "SMA", "ORB", "VWAP", "ATR", "RSI", "ADX", "CE", "PE", "OI", "NIFTY", "BANKNIFTY",
+                "FINNIFTY", "MIDCPNIFTY", "SENSEX", "BANKEX"}
+
+
+def derived_name(family: str) -> str:
+    """A plain name from a family id when no stored definition names it (a retired My strategy setup, an id no
+    config lists any more): MY_DEMA_10_20_15_BREAKDOWN -> "DEMA 10/20, 15 min breakdown (my strategy)";
+    SCENARIO_S3 -> "Scenario S3 (lane)"; INTRADAY_BREAKOUT -> "Intraday breakout". Never the bare register id."""
+    key = str(family).upper()
+    my = _MY_SETUP.match(key)
+    if my:
+        return f"{my[1]} {my[2]}/{my[3]}, {my[4]} min {my[5].lower()} (my strategy)"
+    lane = re.match(r"^SCENARIO_(\w+)$", key)
+    if lane:
+        return f"Scenario {lane[1]} (lane)"
+    mine = key.startswith("MY_")
+    words = [w if w in _UPPER_WORDS or any(c.isdigit() for c in w) else w.lower()
+             for w in (key[3:] if mine else key).split("_") if w]
+    text = " ".join(words) or key
+    text = text[0].upper() + text[1:]
+    return f"{text} (my strategy)" if mine else text
+
+
+def _stored_name(item: dict) -> str | None:
+    """The setup's name the stored idea itself carries (its My strategy detail or the alert's name line)."""
+    mine = item.get("my_strategy")
+    payload = item.get("payload") if isinstance(item.get("payload"), dict) else {}
+    detail = payload.get("detail") if isinstance(payload.get("detail"), dict) else {}
+    for value in (mine, detail.get("my_strategy")):
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+        if isinstance(value, dict) and str(value.get("name") or "").strip():
+            return str(value["name"]).strip()
+    return None
+
+
+def family_names(items: list[dict], rows: list[dict], names: dict | None) -> dict[str, str]:
+    """Owner 16 Nov 2026: a plain name for EVERY family on the card, so the page needs no fallback: the configured
+    name (``names``: My strategy setups, lane scenarios, the family register), else the name the stored idea carries,
+    else one derived from the id (``derived_name``)."""
+    stored: dict[str, str] = {}
+    for item in items:
+        name = _stored_name(item)
+        if name and item.get("family"):
+            stored.setdefault(str(item["family"]), name)
+    families = sorted({str(r["family"]) for r in rows if r.get("family")})
+    return {f: (names or {}).get(f) or stored.get(f) or derived_name(f) for f in families}

@@ -42,7 +42,7 @@ describe('the order', () => {
   it('T-3404: the one card lists every setup as a table row in that order; no setup says what will appear', () => {
     const card = myStrategiesCard({data: {my_strategies: {line: 'My strategy, not proven', strategies: ROWS}}});
     expect(card).toMatchObject({id: 'my-strategies', title: 'My strategies', count: 6, urgency: 'info'});
-    const html = text(<DrawerProvider>{card.body}</DrawerProvider>);
+    const html = text(<DrawerProvider>{card.body}{card.full}</DrawerProvider>);   // UI spec RR9: the first rows on the face, the rest behind more
     expect([...html.matchAll(/data-family="MY_(\w+)"/g)].map(m => m[1])).toEqual(['proven', 'small', 'strong', 'weak', 'ungraded', 'off']);
     expect(text(card.chip)).toContain('5 live · 2 with an edge');
     const none = myStrategiesCard({data: {my_strategies: {line: 'x', strategies: []}}});
@@ -103,7 +103,7 @@ describe('the day card', () => {
   it('shows the sides as short numbers and folds the contracts', () => {
     const card = dayCard(day);
     expect(card.title).toBe('The day against your trades, Fri 6 Nov');
-    expect(text(card.chip)).toContain('Owner only');
+    expect(card.chip).toBeUndefined();   // UI spec RR11: no "Owner only" chip
     const html = text(card.body);
     expect(face(html)).toContain('50 trades, +₹18,251');
     expect(face(html)).toContain('10 trades, +₹24,328');

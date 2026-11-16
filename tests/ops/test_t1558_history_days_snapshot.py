@@ -5,9 +5,13 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+# the snapshot tool runs with core on its path (python -m data_backup.snapshot; Nightly-Snapshot.ps1 sets PYTHONPATH)
+if str(ROOT / "core") not in sys.path:
+    sys.path.insert(0, str(ROOT / "core"))
 
 
 def _load(name: str, path: Path):

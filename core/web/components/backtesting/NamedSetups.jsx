@@ -6,11 +6,25 @@
 // T-3404 (owner 12 Nov 2026: "consolidate similar details into one"): ONE card on Research › Test, one table row per setup
 // (live on alerts first); a name opens its whole record (evidence, figures, status, last rerun, tuning) and its "Tune or
 // rerun" in the drawer; the card's long summary is in the card's own detail. Served sentences read in plain words.
+import Loading from '@/components/ui/Loading';
 import {useQuery} from '@tanstack/react-query';
 import {Chip, useDrawer} from '@/components/ui';
 import {getJson} from '@/lib/get-json';
 import {deskApi} from '@/lib/desk-shared';
 import {plainText} from '@/lib/plain-words';
+import {valueFreshness} from '@/lib/data-freshness.js';
+import {istDateWeekday} from '@/lib/ist-format';
+
+// UI spec RT6 (16 Nov: "Saved reports · refreshed 2026-11-07", 9 days old, no stale mark): the day in words ("Sat 7 Nov")
+// and the shared freshness chip (lib/data-freshness.js valueFreshness: off-market "Closed · as of close", in session
+// STALE once older than a day and a half)
+const SAVED_STALE_S = 36 * 3600;
+export function savedChip(refreshed, session, now = Date.now()) {
+  if (!refreshed) return '';
+  const asOf = /^\d{4}-\d{2}-\d{2}$/.test(String(refreshed)) ? `${refreshed}T12:00:00+05:30` : refreshed;
+  return valueFreshness({session, value: refreshed, asOf, now, staleAfterS: SAVED_STALE_S}).chip;
+}
+const dayWords = d => (/^\d{4}-\d{2}-\d{2}/.test(String(d || '')) ? istDateWeekday(/T/.test(d) ? d : `${d}T12:00:00+05:30`) : '') || d;
 import {countText, figureText, rText, rangeText, toneOf} from './setup-test';
 import {tuneHref} from './backtest-routes';
 import own from './SetupTest.module.css';
@@ -74,18 +88,18 @@ export function NamedTable({cards}) {
 }
 
 /** The one Named setups card from one read ({data, error}). */
-export function namedCard({data, error}) {
+export function namedCard({data, error, session = null, now = Date.now()}) {
   const base = {id: 'named', title: 'Named setups', urgency: 'info', help: NAMED_HELP};
   if (error) return {...base, body: <p className={own.say} role="status" data-testid="named-refused">{error}</p>};
-  if (!data) return {...base, body: <p className={own.say} role="status">Loading…</p>};
+  if (!data) return {...base, body: <Loading label="Loading…" lines={1} />};
   const cards = data.cards || [];
   const live = cards.filter(c => c.live).length;
   return {...base, urgency: live ? 'watch' : 'info', count: cards.length, chip: <Chip tone={live ? 'act' : 'dec'}>{live ? `${live} live on alerts` : 'Research'}</Chip>,
     body: cards.length ? <NamedTable cards={cards} /> : <p className={own.say} data-testid="named-none">No named setup yet: a setup added to your list shows here with its saved report.</p>,
     detail: <section data-testid="named-summary">
       <p className={own.say} data-testid="named-live-line">{plainText(data.line)}</p>
-      <p className={own.say}>{plainText(data.source)}. Refreshed {data.refreshed}. A figure here is the saved report's, never worked out again when you open this page.</p></section>,
-    footer: `Saved reports · refreshed ${data.refreshed || 'not known'}`};
+      <p className={own.say}>{plainText(data.source)}. Refreshed {dayWords(data.refreshed)}. A figure here is the saved report's, never worked out again when you open this page.</p></section>,
+    footer: [`Saved reports · ${data.refreshed ? dayWords(data.refreshed) : 'refresh day not known'}`, savedChip(data.refreshed, session, now)].filter(Boolean).join(' · ')};
 }
 
 export function useNamedSetupCard() {

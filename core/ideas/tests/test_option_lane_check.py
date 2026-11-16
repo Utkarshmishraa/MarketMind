@@ -55,7 +55,8 @@ def test_each_check_passes_at_its_threshold_and_fails_just_past_it():
     assert quiet.facts["volume_lots"] == 98.0
     # a quote without volume is never alerted (the approval's quote is never OK without it)
     blind = check.judge(_quote(volume=None), CONTRACT, NOW, CLOSE, CFG)
-    assert blind.failed == check.VOLUME and blind.final and blind.words == "Not alerted: traded volume could not be read"
+    # review A F-2 (P0): no volume in the quote is our read that failed, retried, never a final volume refusal
+    assert blind.failed == check.PRICE and not blind.final and blind.words == "Could not read the quote: it had no traded volume"
     # (d) minutes left
     assert check.judge(_quote(), CONTRACT, NOW, NOW + timedelta(minutes=15), CFG).passed
     late = check.judge(_quote(), CONTRACT, NOW, NOW + timedelta(minutes=14), CFG)

@@ -501,7 +501,8 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
             idea_id=stable_id(family, root, signal.side, signal.session, signal.trigger_bar.ts_open.isoformat()),
             kind="OPTION", symbol=root, side="BUY", family=family, horizon="OPTION", entry=levels.entry,
             entry_at=bar_close, stop=levels.stop, targets=targets,
-            reasons=build_reasons(signal, root) + [f"IV {levels.implied_vol * 100:.0f}%, delta {levels.delta}"],
+            reasons=build_reasons(signal, root) + [f"IV {levels.implied_vol * 100:.0f}%, delta {levels.delta}"]
+            + ([levels.stop_note] if levels.stop_note else []),
             opened_session=session_date, contract=contract_payload(contract),
             underlying_invalidation=signal.invalidation)
         from ideas.ideas.evidence import entry_evidence

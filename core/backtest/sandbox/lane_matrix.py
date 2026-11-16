@@ -36,7 +36,7 @@ LABEL = ("SIMULATED: replay of recorded days, outcomes on recorded or after-sess
 CSV_FIELDS = ("session", "bar_close_at", "fired_at", "symbol", "side", "family", "source", "contract", "lot_size",
               "entry", "stop", "t1", "result", "exit", "r", "net_per_lot", "adx", "plus_di", "minus_di", "di_gap",
               "adx_side", "supertrend", "breakout", "ema", "fisher", "edge", "market", "nifty_move", "regime",
-              "day_regime", "exit_at", "ambiguous", "net_target_first", "half_spread_pct", "oi_lots", "volume", "judged_on")
+              "day_regime", "exit_at", "ambiguous", "net_target_first", "half_spread_pct", "oi_lots", "volume", "judged_on", "bar_close")
 # the quote's liquidity facts at the alert (check.judge facts; owner 12 Nov 2026 tuning: the quality filters' inputs)
 QUOTE_FACTS = ("half_spread_pct", "oi_lots", "volume", "judged_on")
 # NIFTY's regime in the owner's words (owner 10 Nov 2026: uptrend, downtrend or sideways), from the gate vocabulary
@@ -114,6 +114,8 @@ def flat(session: str, outcome: dict, parts: dict, fired_at: str | None, quote: 
         row[c] = (parts.get(c) or {}).get("agree")
     for k in QUOTE_FACTS:
         row[k] = (quote or {}).get(k)
+    from backtest.research.execution import bar_close
+    row["bar_close"] = bar_close(quote)   # review C F-2: a bar-priced alert's entry pays the half-spread
     return row
 
 

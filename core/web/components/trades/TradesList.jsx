@@ -11,10 +11,11 @@ import {rowsOf} from '@/lib/trades-view';
 import {Word} from './Help';
 import KiteCheck from './KiteCheck';
 import {eventName} from '@/lib/personal-trades';
-import {DASH, amount, changePct, heldText, keepText, price, qtyText, tone, whenText, wordTone} from './trades-words';
-import {DayNotes, RedChips} from './ListExtras';
+import {DASH, amount, changePct, heldText, keepText, price, qtyText, shortContract, tone, whenText, wordTone} from './trades-words';
+import {RedChips} from './ListExtras';
 import {byRisk, chipCounts, filterRows, nextAction, planLine, riskLine} from './trades-extras';
 import styles from './Trades.module.css';
+import {Chip} from '@/components/ui';
 
 function PartState({part, what}) {
   if (!part) return <p className="ui-state" aria-busy="true" data-testid="part-loading">Reading {what}…</p>;
@@ -28,8 +29,8 @@ export function OpenRow({row, now, selected, onSelect}) {
   return <div className={styles.row} data-row-card="" data-testid="open-row" data-word={row.word}>
     <button type="button" className={`ui-side-item ${styles.pick}`} {...sideActive(selected)} onClick={() => onSelect(row.id)}>
       <span className={styles.line}>
-        <b className={styles.name}>{row.name}{row.account?.label
-          ? <small className="ui-chip" data-testid="open-account" data-account={row.account.letter}> {row.account.label}</small> : null}</b>
+        <b className={styles.name} title={row.name} data-testid="open-name">{shortContract(row.name)}{row.account?.label
+          ? <Chip data-testid="open-account" data-account={row.account.letter}> {row.account.label}</Chip> : null}</b>
         <b className={styles.num} data-tone={tone(row.pnl)} data-testid="open-pnl">{amount(row.pnl)} <small>{changePct(row.pnl_pct)}</small></b>
       </span>
       <span className={styles.facts} data-testid="next-action" data-action={next.key}>Next: <b data-tone={next.tone}>{next.word}</b> <small>{next.text}</small></span>
@@ -46,7 +47,7 @@ export function OpenRow({row, now, selected, onSelect}) {
       {riskLine(row) ? <span className={styles.facts} data-testid="open-risk"><b data-tone={riskLine(row).tone}>{riskLine(row).text}</b>
         {row.booked ? <small> · {row.booked}</small> : null}{row.estimate ? <small> · estimate</small> : null}</span> : null}
       {row.chips?.length ? <span className={styles.facts} data-testid="open-chips">{row.chips.map(c =>
-        <span key={c.key} className="ui-chip" data-tone={c.tone}>{c.text}</span>)}</span> : null}
+        <Chip key={c.key} tone={c.tone}>{c.text}</Chip>)}</span> : null}
       {row.keep ? <span className={styles.facts} data-testid="keep-line">Keep gains: <b>{keepText(row.keep)}</b></span> : null}
       {row.alert ? <span className={styles.facts} data-testid="alert-line">Alert <b>{eventName(row.alert.type)}</b> {whenText(row.alert.at, now)}</span> : null}
       {row.gift ? <span className={styles.facts} data-testid="gift-leg">GIFT NIFTY read <b>{row.gift.word}</b></span> : null}
@@ -119,8 +120,8 @@ export function ClosedRow({row, now, selected, onSelect, ready = false}) {
   return <div className={styles.row} data-row-card="" data-testid="closed-row" data-word={row.word}>
     <button type="button" className={`ui-side-item ${styles.pick}`} {...sideActive(selected)} onClick={() => onSelect(row.id)}>
       <span className={styles.line}>
-        <b className={styles.name}>{row.name}{row.account?.label  /* T-3419: under Both every card names its account */
-          ? <small className="ui-chip" data-testid="closed-account" data-account={row.account.letter}> {row.account.label}</small> : null}</b>
+        <b className={styles.name} title={row.name}>{shortContract(row.name)}{row.account?.label  /* T-3419: under Both every card names its account */
+          ? <Chip data-testid="closed-account" data-account={row.account.letter}> {row.account.label}</Chip> : null}</b>
         <b className={styles.num} data-tone={tone(row.net)}>{amount(row.net)} <small>{changePct(row.pct)}</small></b>
       </span>
       <span className={styles.facts}>
@@ -129,11 +130,11 @@ export function ClosedRow({row, now, selected, onSelect, ready = false}) {
         <span>{row.qty == null ? DASH : `${Math.abs(row.qty)} qty`}{row.product ? <small> {row.product}</small> : null}</span>
         <span>{whenText(row.exit_at, now)}</span>
       </span>
-      {ready ? <span className={styles.facts}><span className="ui-chip" data-tone="ok" data-testid="review-ready"
-        title="Closed today and not opened yet: its file has the rule checks, fills and what to learn">Review ready</span></span> : null}
+      {ready ? <span className={styles.facts}><Chip tone="ok" data-testid="review-ready"
+        title="Closed today and not opened yet: its file has the rule checks, fills and what to learn">Review ready</Chip></span> : null}
       {row.broken?.length || row.no_stop ? <span className={styles.facts} data-testid="closed-marks">
-        {row.broken?.length ? <span className="ui-chip" data-tone="crit" title={row.broken.join(', ')}>Rule broken</span> : null}
-        {row.no_stop ? <span className="ui-chip" data-tone="act">No stop</span> : null}</span> : null}
+        {row.broken?.length ? <Chip tone="crit" title={row.broken.join(', ')}>Rule broken</Chip> : null}
+        {row.no_stop ? <Chip tone="act">No stop</Chip> : null}</span> : null}
     </button>
     <span className={styles.end}><Word word={row.word} tone={wordTone(row.word)} /></span>
   </div>;
@@ -171,7 +172,7 @@ export default function TradesList({view, error = '', now, selectedId, onSelect,
     {/* T-2604: until the one view lands the loading line holds the phone's screen, so the arriving list moves nothing in view */}
     {!view ? (error ? null : <p className={`ui-state ${styles.listLoading}`} aria-busy="true" data-testid="part-loading">Reading your trades…</p>) : <>
     {today && parts.open?.state === 'ok' ? (pl => <p className="ui-state" data-tone={pl.tone} role="status" data-testid="plan-line">{pl.text}</p>)(planLine({open: allOpen, riskDay})) : null}
-    {today ? <DayNotes notes={parts.notes} now={now} /> : null}
+    {/* UI spec TO12: the day's advisory lines are the act-now card at the top of the grid (TradesPage tradesCards) */}
     {today ? <Fold id="trades-open" title={sortByRisk ? 'Open · most at risk first' : 'Open'} count={positions.pairs.length + positions.alone.length} newest={newestTime(open.map(r => r.opened_at))}>
       <PartState part={parts.open} what="your open positions" />
       {positions.pairs.map(p => <HedgeGroup key={p.group.id} group={p.group} legs={p.legs} selectedId={selectedId} onSelect={onSelect} />)}

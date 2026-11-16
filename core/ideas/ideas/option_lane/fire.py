@@ -20,7 +20,8 @@ from datetime import date, datetime, timedelta
 import shared.session
 from shared.contracts import engine_bars
 from ideas.ideas.lifecycle import stable_id
-from ideas.ideas.option_lane.watch import INDEX, WATCHLIST, Row
+from ideas.ideas.option_lane.check import DATA, PRICE
+from ideas.ideas.option_lane.watch import INDEX, INDEX_EXPANSION, SHOCK, WATCHLIST, Row
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 
@@ -104,10 +105,33 @@ def _record_incomplete(row: Row, candle, minutes: int) -> None:
 
 
 # Owner 16 Nov 2026 ("No such restriction from now on for settings"): an index level refused for one of these checks is
-# tried again on a later 5-minute close beyond it (was: never that day). These are the lane's selection checks, never a
-# data-quality gate: a level refused for a price, quote, spread, contract, levels or quality reason, missed, or alerted,
-# is not tried again (those gates stay closed).
-RETRIED_AFTER = frozenset({"regime", "qualification", "open_cap", "scenario_off", "daily_list_full"})
+# tried again on a later 5-minute close beyond it (was: never that day); T-3703: an evening-list level the same way (13
+# Nov PAGEIND put refused 10:20 for regime, never tried again); a scanner row and a My strategy keep their own rule. The
+# lane's selection checks, and (T-3692) a trigger the system itself failed: MISSED (decided too late, e.g. bars arrived
+# late: 16 Nov SENSEX / BANKEX CE 09:25) or a price / quote read that failed (check.PRICE: 16 Nov NIFTYNXT50 PE 09:30).
+# The retry is a NEW candle beyond the level, judged afresh by every gate, so a late or stale read never becomes a late
+# alert. A quality refusal (spread, OI, volume, depth, quality, time, contract, levels) or an alert still ends the level
+# for the day: those gates stay closed.
+MISSED = "MISSED"   # = record.MISSED (record imports this module)
+# Review A F-1 (P0, 17 Nov 2026): an alert held for the confirmation step that ended never sent (record.NOT_SENT) is no
+# alert: its level is tried again like a price-read failure, never ended for the day by an alert nobody heard
+NOT_SENT = "NOT_SENT"   # = record.NOT_SENT
+# Review A F-2 (P0, 17 Nov 2026): our own bars read that failed (check.DATA) retries like a price read
+RETRIED_AFTER = frozenset({"regime", "qualification", "open_cap", "scenario_off", "daily_list_full", MISSED, PRICE,
+                           NOT_SENT, DATA})
+# Review A F-2 (live 16 Nov: BANKEX CE 09:45, NIFTYNXT50 PE 10:30 and 14:15 ended "price", no alert all day): a My strategy
+# signal that OUR side failed (a quote or bars read, seen late) or whose held alert was never sent is tried again on a
+# later candle that still gives the signal; its own rule's refusals (qualification, regime) stay final, as before
+# 17 Nov 2026 (watch.PAPER_MODE): a paper decision of a source in paper mode, stored in the lane log as REFUSED with this
+# check (record.PAPER_CHECK, the log's state list unchanged). It ends its leg as an alert would, and a source's OWN
+# per-session rule counts it as one (TAKEN: the paper record measures what the rule would alert); the lane's budgets
+# and caps count ALERTED only, so a paper decision never takes an alerting source's room
+PAPER = "paper"
+TAKEN = frozenset({"ALERTED", PAPER})
+MINE_RETRIED_AFTER = frozenset({MISSED, PRICE, NOT_SENT, DATA})
+RETRIED_SOURCES = frozenset({WATCHLIST, INDEX, SHOCK, INDEX_EXPANSION})   # T-3703: the evening list retries like an
+# index level; T-3704: a shock (option_lane/shock.py) and an index expansion (option_lane/expansion.py) retry by their
+# own rule; here only: no new one while one waits on its read
 
 
 def _row_id(row: Row, session: date, retry_close: datetime | None) -> str:
@@ -120,9 +144,9 @@ def row_trigger(row: Row, bars: list, at: datetime, win: Window, minutes: int, s
                 decided: dict | None = None) -> Trigger | None:
     """The first closed candle of the session beyond ``row.level``, when it closed inside the window; else None.
     T-3491: for a list or index row a candle with a missing minute is never a trigger (candle incomplete, recorded).
-    ``decided`` ({trigger id: failed check, or the state when not refused}; record.decided_ids): an INDEX row whose
+    ``decided`` ({trigger id: failed check, or the state when not refused}; record.decided_ids): an INDEX or WATCHLIST row (RETRIED_SOURCES) whose
     first trigger and every retry since were refused for a RETRIED_AFTER check gives the newest closed candle beyond
-    the level as a new trigger (owner 16 Nov 2026)."""
+    the level as a new trigger (owner 16 Nov 2026; the list since T-3703)."""
     sign = SIGN[row.side]
     incomplete: list | None = [] if row.source in WHOLE_CANDLE_SOURCES else None
     candles = closed_candles(bars, minutes, win.opened, at, incomplete)
@@ -134,7 +158,7 @@ def row_trigger(row: Row, bars: list, at: datetime, win: Window, minutes: int, s
         return None
     first = beyond[0]
     trigger = _candle_trigger(row, first, minutes, session, win, None)
-    if trigger is None or row.source != INDEX or decided is None or trigger.trigger_id not in decided:
+    if trigger is None or row.source not in RETRIED_SOURCES or decided is None or trigger.trigger_id not in decided:
         return trigger
     retries = [_row_id(row, session, c.at + timedelta(minutes=minutes)) for c in beyond[1:]]
     if any(decided[tid] not in RETRIED_AFTER for tid in [trigger.trigger_id, *retries] if tid in decided):
@@ -170,9 +194,31 @@ def listed_roots(contracts: dict, day: date) -> set[str]:
     return {root for root, chain in contracts.items() if any(c.expiry >= day for c in chain or ())}
 
 
-def strategy_triggers(signals: list[dict], grades: dict[str, str], windows: dict[str, tuple | None]) -> list[Trigger]:
+def _mine_id(signal: dict, retry: int) -> str:
+    """A My strategy signal's trigger id: its first as always; a retry adds its number (shock.trigger_id's pattern)."""
+    parts = ("option_lane", signal.get("session"), MY_STRATEGY, signal["signal_id"])
+    return stable_id(*parts) if retry == 0 else stable_id(*parts, "retry", retry)
+
+
+def _mine_retry(signal: dict, decided: dict | None) -> int | None:
+    """The retry number of this signal's next trigger: 0 when never decided; the first undecided number while every
+    decided one failed on our side (MINE_RETRIED_AFTER); None once one was alerted or refused by a check."""
+    n = 0
+    while decided is not None and (tid := _mine_id(signal, n)) in decided:
+        if decided[tid] not in MINE_RETRIED_AFTER:
+            return None
+        n += 1
+    return n
+
+
+def strategy_triggers(signals: list[dict], grades: dict[str, str], windows: dict[str, tuple | None],
+                      decided: dict | None = None, at: datetime | None = None,
+                      fresh_closes: int | None = None) -> list[Trigger]:
     """The triggers of my_strategies.scan's signals. ``grades``: family -> its grade label; ``windows``: family -> its
-    entry window (my_strategies.entry_window; None: the day cannot say, no trigger)."""
+    entry window (my_strategies.entry_window; None: the day cannot say, no trigger). ``decided`` (record.decided_ids):
+    review A F-2: a signal whose trigger failed on our side (MINE_RETRIED_AFTER) gives a retry trigger on a later
+    candle that still gives it, inside its window and at most ``fresh_closes`` one-minute closes after that candle
+    (bounded as fire.row_trigger's retries: a new candle judged afresh by every gate, never a late alert)."""
     out = []
     for signal in signals:
         bar = signal.get("trigger_bar") or {}
@@ -192,8 +238,14 @@ def strategy_triggers(signals: list[dict], grades: dict[str, str], windows: dict
         target = signal.get("target_level")
         # ONE trigger per signal id and session: scan repeats one signal id (one cross) on every later candle of a
         # running trend; the trigger's candle is the first one that gave it (the runner keeps the first seen, and a
-        # decided id is never decided again), so a later candle of the same signal adds nothing
-        out.append(Trigger(stable_id("option_lane", signal.get("session"), MY_STRATEGY, signal["signal_id"]),
+        # decided id is never decided again), so a later candle of the same signal adds nothing, unless (review A F-2)
+        # the decided ones all failed on our side: then this later candle is a retry
+        retry = _mine_retry(signal, decided)
+        if retry is None:
+            continue
+        if retry and at is not None and fresh_closes is not None and (at - close_at).total_seconds() // 60 > fresh_closes:
+            continue   # a retry only on a fresh candle: never a late alert from an old one
+        out.append(Trigger(_mine_id(signal, retry),
                            str(signal["symbol"]), str(signal["side"]), family, MY_STRATEGY, None, close_at,
                            float(signal["trigger_close"]), float(signal["invalidation"]), grades.get(family, "Not graded"),
                            float(target) if target is not None else None, dict(signal)))

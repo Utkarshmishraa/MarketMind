@@ -14,22 +14,28 @@ vi.mock('@/hooks/useSystemView', async (orig) => ({...(await orig()), useSystemV
 
 import STORAGE from './fixtures/t1516-storage-view.json';
 
+// UI refinement ST5: the storage cards are System › Health's; the cards and tiles are drawn alone here (Health reads
+// many more parts), through the same page frame
 const render = async () => {
-  const V = (await import('../components/system/SetupView.jsx')).default;
-  return renderWithQuery(<V />);
+  const {useStorageCards} = await import('../components/system/StorageCards.jsx');
+  const {PageLayout} = await import('@/components/ui');
+  const Storage = () => { const {kpis, cards} = useStorageCards(); return <PageLayout label="System · Health" kpis={kpis} cards={cards} />; };
+  return renderWithQuery(<Storage />);
 };
 
-describe('T-3241 Storage cards on System › Settings', () => {
+describe('T-3241 Storage cards on System › Health', () => {
   it('ranks the cards act now first and keeps every store on the page', async () => {
     F.view = viewOf({storage: STORAGE});
     const html = await render();
     const cards = [...html.matchAll(/data-card="([^"]+)" data-urgency="([^"]+)" data-w="(\d)"/g)].map(m => [m[1], m[2], m[3]])
       .filter(([id]) => id === 'storage-act' || id.startsWith('stores-'));
-    expect(cards).toEqual([['storage-act', 'act', '1'], ['stores-copies', 'act', '1'], ['stores-market', 'watch', '1'],
+    // UI refinement ST4: the backups and disk files are on Backups and disks only (act now); Stores to check keeps the stores
+    // the cards in their own order (this file mocks the page frame; the real PageLayout ranks act now first: rankCards)
+    expect(cards).toEqual([['storage-act', 'watch', '1'], ['stores-copies', 'act', '1'], ['stores-market', 'watch', '1'],
       ['stores-news', 'watch', '1'], ['stores-decisions', 'info', '1']]);
     for (const s of STORAGE.stores) expect(html.match(new RegExp(`data-store-row="${s.id}"`, 'g'))).toHaveLength(1);
     const act = html.slice(html.indexOf('data-card="storage-act"'), html.indexOf('data-card="stores-copies"'));
-    expect([...act.matchAll(/data-act-item="([^"]+)"/g)].map(m => m[1])).toEqual(['backup:nightly', 'backup:external', 'diskfile:compact', 'store:news', 'store:spool']);
+    expect([...act.matchAll(/data-act-item="([^"]+)"/g)].map(m => m[1])).toEqual(['store:news', 'store:spool']);
   });
 
   it('a survey that could not be read says so with the reason, never an empty page that looks fine', async () => {

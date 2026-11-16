@@ -137,10 +137,10 @@ def test_an_enabled_experimental_scenario_alerts_labelled_with_its_full_audit(st
     lane = Lane(store, _params(("R2",)))
     (result,) = lane.run(65)
     assert result.state == "ALERTED" and result.source == "scenario" and result.family == "SCENARIO_R2"
-    assert result.contract == "NIFTY26NOV24100CE" and result.entry == 100.0 and lane.reads == [["NIFTY26NOV24100CE"]]
+    assert result.contract == "NIFTY26NOV24100CE" and result.entry == 100.05 and lane.reads == [["NIFTY26NOV24100CE"]]
     (inbox,) = _inbox(store)
-    assert inbox["title"].startswith("EXPERIMENTAL · NIFTY 24100 CE · entry 100 · stop ")
-    assert "round trip ~₹37.5/lot" in inbox["title"] and record.DECISION_SUPPORT in inbox["message"]
+    assert inbox["title"].startswith("EXPERIMENTAL · NIFTY 24100 CE · entry 100.05 · stop ")
+    assert "round trip ~₹45/lot" in inbox["title"] and record.DECISION_SUPPORT in inbox["message"]
     (row,) = _log(store)
     audit = row["facts"]["audit"]
     assert audit["decision_support"] == record.DECISION_SUPPORT and audit["strategy_id"] == "OPTION_LANE"
@@ -154,8 +154,8 @@ def test_an_enabled_experimental_scenario_alerts_labelled_with_its_full_audit(st
     assert audit["quote"]["spread_rs"] == 0.5 and audit["quote"]["volume"] == 60000.0   # T-3558: the fixture trades 800 lots (the lane's floor is 100)
     assert audit["quote"]["extra_limits"] == {"spread_rs": 2, "volume": 1000}
     assert audit["execution"] == {**audit["execution"], "entry_basis": "ask", "exit_basis": "bid",
-                                  "entry_fill_estimate": 100.0, "exit_fill_estimate_now": 99.5, "est_cost_per_lot": 37.5}
-    assert audit["levels"]["entry"] == 100.0 and audit["levels"]["time_exit"]["at"] == \
+                                  "entry_fill_estimate": 100.05, "exit_fill_estimate_now": 99.45, "est_cost_per_lot": 45.0}
+    assert audit["levels"]["entry"] == 100.05 and audit["levels"]["time_exit"]["at"] == \
         (OPENED + timedelta(minutes=65 + 60)).isoformat()
     assert row["levels"]["time_exit"] == audit["levels"]["time_exit"]
     assert audit["warnings"] == ["no research sample recorded: experimental evidence only"]
@@ -170,7 +170,7 @@ def test_a_stale_quote_is_retried_then_refused_never_a_late_alert(store, monkeyp
     (second,) = lane.run(66)
     assert second.state == "RETRY"
     (last,) = lane.run(67)
-    assert last.state == "REFUSED" and "could not be read for 2 min" in last.check["words"]
+    assert last.state == "REFUSED" and "could not read the quote for 2 min" in last.check["words"]   # review A F-2
     assert lane.run(68) == [] and not any(r["state"] == "ALERTED" for r in _log(store))
 
 
@@ -219,15 +219,44 @@ def test_priority_takes_the_close_and_the_budget_caps_the_session(store, monkeyp
     assert by["SCENARIO_R2"].state == "REFUSED" and by["SCENARIO_R2"].check["failed_check"] == "scenario_priority"
 
 
-def test_the_session_budget_caps_a_scenario(store, monkeypatch):
+def _earlier_alert(store, root: str, side: str, family: str = "SCENARIO_R2") -> None:
+    """An alert of ``family`` on ``root`` ``side`` decided earlier this session (SIMULATED row)."""
+    at = (OPENED + timedelta(minutes=30)).isoformat()
+    with store.connect() as conn:
+        conn.execute("INSERT INTO option_lane_log (mode, session, trigger_id, state, failed_check, words, source, family,"
+                     " symbol, side, level, bar_close_at, fired_at, delay_s, work_s, tradingsymbol, quote_json,"
+                     " levels_json, idea_id, event_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                     ("LIVE", DAY.isoformat(), f"earlier-{root}-{side}", "ALERTED", None, "", "scenario", family, root,
+                      side, None, at, at, 1.0, 0.1, None, "{}", "{}", None, None))
+
+
+def test_the_session_budget_caps_a_scenario_per_underlying_and_side(store, monkeypatch):
+    """T-3693 (16 Nov: MIDCPNIFTY PE used both S3 alerts, so SENSEX, BANKEX, BANKNIFTY and NIFTYNXT50 puts were
+    refused): the budget counts one underlying and side. Old code: BANKNIFTY refused here (NIFTY's alert counted)."""
     monkeypatch.setattr(regime_state, "environment", _env("sideways"))
 
     def two_roots(p):
         entry = p["option_lane"]["scenarios"]["entries"]["R2"]
         entry.update(instruments=["NIFTY", "BANKNIFTY"], sides=["CE"], risk={"max_alerts_per_session": 1, "lots": 1})
+    _earlier_alert(store, "NIFTY", "PE")           # the other side of NIFTY: not this budget
+    _earlier_alert(store, "BANKNIFTY", "CE", "SCENARIO_B3")   # another scenario: not this budget
     out = Lane(store, _params(("R2",), two_roots)).run(65)
     assert sorted((r.symbol, r.state, r.check["failed_check"]) for r in out) == [
-        ("BANKNIFTY", "REFUSED", "scenario_budget"), ("NIFTY", "ALERTED", None)]
+        ("BANKNIFTY", "ALERTED", None), ("NIFTY", "ALERTED", None)]
+
+
+def test_a_used_underlying_and_side_is_refused_while_another_root_still_alerts(store, monkeypatch):
+    monkeypatch.setattr(regime_state, "environment", _env("sideways"))
+
+    def two_roots(p):
+        entry = p["option_lane"]["scenarios"]["entries"]["R2"]
+        entry.update(instruments=["NIFTY", "BANKNIFTY"], sides=["CE"], risk={"max_alerts_per_session": 1, "lots": 1})
+    _earlier_alert(store, "NIFTY", "CE")
+    out = Lane(store, _params(("R2",), two_roots)).run(65)
+    assert sorted((r.symbol, r.state, r.check["failed_check"]) for r in out) == [
+        ("BANKNIFTY", "ALERTED", None), ("NIFTY", "REFUSED", "scenario_budget")]
+    (nifty,) = [r for r in out if r.symbol == "NIFTY"]
+    assert nifty.check["words"] == "Not alerted: R2: its 1 alert(s) for today on NIFTY CE are used"
 
 
 def test_a_transition_runs_only_what_t1_allows(store, monkeypatch):
@@ -343,9 +372,9 @@ def test_the_baseline_reproduces_the_same_decisions_with_or_without_the_scenario
     assert first == _baseline(fresh("d"), _all_on(), _five(step))               # new scenarios never touch it
     # the frozen decisions: uptrend -> alert on the first OTM strike at the ask; owner 16 Nov 2026: a downtrend has
     # its rule (D) too, so it alerts the same way (was vetoed)
-    assert first == [("RELIANCE", "CE", "INTRADAY_BREAKOUT", "watchlist", "ALERTED", "RELIANCE26NOV1520CE", 25.2,
+    assert first == [("RELIANCE", "CE", "INTRADAY_BREAKOUT", "watchlist", "ALERTED", "RELIANCE26NOV1520CE", 25.25,
                       first[0][7], first[0][8], None, "Alert sent")]
-    assert first[0][7] < 25.2 and first[0][8][0] > 25.2
+    assert first[0][7] < 25.25 and first[0][8][0] > 25.25   # the ask + one tick of slippage
 
 
 def test_the_live_config_is_the_frozen_baseline_and_each_baseline_row_carries_its_audit(store, judged):
@@ -364,12 +393,12 @@ def test_the_live_config_is_the_frozen_baseline_and_each_baseline_row_carries_it
     assert audit["regime"]["state"] == "uptrend" and audit["regime"]["rule"].startswith("uptrend: 3 of")
     assert audit["contract"]["chosen"]["tradingsymbol"] == "RELIANCE26NOV1520CE"
     assert {r.get("tradingsymbol") for r in audit["contract"]["rejected"]} >= {"RELIANCE26NOV1500CE", "RELIANCE26NOV1540CE"}
-    assert audit["execution"]["entry_basis"] == "ask" and audit["execution"]["est_cost_per_lot"] == 150.0
+    assert audit["execution"]["entry_basis"] == "ask" and audit["execution"]["est_cost_per_lot"] == 200.0   # (spread 0.3 + 2 ticks) x 500
     # owner 12 Nov 2026 (option_lane.exit_plan close): held to the session close
     assert audit["levels"]["time_exit"]["rule"] == "hold to the session close (the F&O close)" and audit["warnings"] == []
     assert audit["decision_support"] == record.DECISION_SUPPORT and audit["reason"] == "Alert sent"
     (inbox,) = _inbox(store)
-    assert inbox["title"].startswith("RELIANCE 1520 CE · entry 25.2 · stop ")       # approved: no maturity word
+    assert inbox["title"].startswith("RELIANCE 1520 CE · entry 25.25 · stop ")      # approved: no maturity word
     assert record.DECISION_SUPPORT in inbox["message"]
 
 

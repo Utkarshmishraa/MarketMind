@@ -14,11 +14,17 @@ import DayLog from './DayLog';
 import {PageLayout, Chip} from '@/components/ui';
 import {useLogs, LOGS_POLL_MS} from '@/hooks/useLogs';
 import {istClock} from '@/lib/ist-format.js';
-import {LEVEL_CHOICES, WINDOWS, countRows, customReady, foldRepeats, levelTone, levelWord, logKpis, repeatWords, rowFacts, rowText, rowTime,
+import {DEFAULT_LEVEL, LEVEL_CHOICES, WINDOWS, countRows, customReady, foldRepeats, levelTone, levelWord, logKpis, repeatWords, rowFacts, rowText, rowTime,
   serviceWord} from './logs-model.js';
 import styles from './Logs.module.css';
 
 const SEARCH_WAIT_MS = 400;
+
+/** UI refinement L5: what this page does not collect, as the page help line of the line list. */
+export const notCollectedHelp = (list) => {
+  const items = Array.isArray(list) ? list : [];
+  return items.length ? `Not collected here: ${items.map((n) => `${serviceWord(n.service)} (${n.why})`).join('; ')}.` : 'Every service’s lines are collected here.';
+};
 
 export function LogRow({row, now, group = null}) {
   const {facts, fields, traceback} = rowFacts(row);
@@ -53,7 +59,7 @@ export default function LogsPage() {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [service, setService] = useState('');
-  const [level, setLevel] = useState('');
+  const [level, setLevel] = useState(DEFAULT_LEVEL);   // UI refinement L3: warnings and errors first
   const [typed, setTyped] = useState('');
   const [q, setQ] = useState('');
   useEffect(() => {
@@ -117,17 +123,16 @@ export default function LogsPage() {
     // T-3477: every container's full docker log, a day at a time (the host watchdog's copy, 14 days). T-3640 (owner 15 Nov
     // 2026: the long line list beside an empty right half): the whole day (two columns) comes before the line list (one),
     // so the long list stacks in its own column and the masonry fills the rest
-    {id: 'whole-day', title: 'Whole day', urgency: 'info', w: 2, body: <DayLog />},
-    {id: 'lines', title: 'All lines, newest first', urgency: 'info', count: body.matched ?? items.length,
+    // UI refinement L5: the line list is the page's main content: two columns wide, its long list scrolls inside the card
+    // (X3), and what is not collected here is the page help, not a card
+    {id: 'lines', title: level ? 'Warnings and errors, newest first' : 'All lines, newest first', urgency: 'info', w: 2, scroll: true, count: body.matched ?? items.length,
+      help: notCollectedHelp(body.not_collected),
       body: <>
         <LogList rows={items} now={now} testId="logs-lines" empty="No line matches these filters in this window." />
         {body.matched > items.length ? <p className={styles.more}>{body.matched - items.length} older lines not shown: narrow the window or search.</p> : null}
         {body.truncated ? <p className={styles.more}>This window is busy: only its newest lines were read.</p> : null}
       </>},
-    {id: 'not-here', title: 'Not collected here', urgency: 'info', count: (body.not_collected || []).length,
-      body: <ul className={styles.notes} data-testid="logs-not-collected">
-        {(body.not_collected || []).map((n) => <li key={n.service + n.why}><b>{serviceWord(n.service)}</b>: {n.why}</li>)}
-      </ul>},
+    {id: 'whole-day', title: 'Whole day', urgency: 'info', w: 2, scroll: true, body: <DayLog />},
   ];
 
   return <main data-page="system-logs" data-testid="logs-page">

@@ -12,7 +12,10 @@ States of one idea in one IST session (a "track"):
                       NEW_IDEA; for any other idea READY_TO_TAKE (its NEW_IDEA already rang at intake as SETTING_UP:
                       owner decision T-3092, "every new entry alerts, labelled not verified").
 * NO_LONGER_TAKEABLE  a sent alert whose re-check failed (reason, time). Silent update, fail closed: one failing pass is
-                      enough (a safety change is never confirmed first).
+                      enough (a safety change is never confirmed first). T-3702 exception, the spread alone (live 16 Nov
+                      2026, PAGEIND 31000 PE flapping at the 2 % limit, five sounds): a takeable alert turns only after
+                      ``spread_exit_passes`` passes in a row over the limit, and a spread-ended one is ready again only
+                      once the spread is ``spread_ready_margin`` of the limit under it (2 % -> 1.8 %).
 * DATA_UNAVAILABLE    T-3554: a sent alert whose re-check could not run (no live quote, a stale or unjudged quote, its
                       levels unreadable). Silent update in its own words: a data failure never reads as the setup failing.
 * STILL_VALID         a DATA_UNAVAILABLE alert whose re-check held again through the same confirmation (data back,
@@ -57,8 +60,12 @@ READY_AGAIN = "Ready again"
 _ORDINAL = {2: "second", 3: "third", 4: "fourth", 5: "fifth", 6: "sixth", 7: "seventh", 8: "eighth", 9: "ninth"}
 # config/alerts.yaml lifecycle (UNCALIBRATED). An invalid block uses these committed values (never a weaker rule:
 # the confirmation step is a gate before the sound and fails closed) and says why.
-SAFE = {"confirm_passes": 2, "confirm_seconds": 10.0, "confirm_lane": True}
-_RANGES = {"confirm_passes": (1, 10), "confirm_seconds": (0, 300)}
+SAFE = {"confirm_passes": 2, "confirm_seconds": 10.0, "confirm_lane": True, "spread_exit_passes": 2,
+        "spread_ready_margin": 0.1}
+_RANGES = {"confirm_passes": (1, 10), "confirm_seconds": (0, 300), "spread_exit_passes": (1, 10),
+           "spread_ready_margin": (0, 0.5)}
+_WHOLE = ("confirm_passes", "spread_exit_passes")
+SPREAD = "spread"   # T-3702: the why group of a sent alert's re-check that failed on the spread alone (service.lifecycle_in)
 
 
 class LifecycleConfigError(ValueError):
@@ -76,7 +83,7 @@ def parse(raw: dict) -> dict:
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) \
                 or not low <= value <= high:
             raise LifecycleConfigError(f"lifecycle.{key} must be a number in [{low}, {high}]")
-        out[key] = int(value) if key == "confirm_passes" else float(value)
+        out[key] = int(value) if key in _WHOLE else float(value)
     lane = block.get("confirm_lane")
     if not isinstance(lane, bool):
         raise LifecycleConfigError("lifecycle.confirm_lane must be true or false")
@@ -101,7 +108,8 @@ class Observation:
     """What one Desk pass saw of one idea. ``ok``: the Desk's one rule says TAKE now. ``reason``: its plain words (the
     watch reason, or why it is takeable). ``ended``: plain words when the idea itself ended (CLOSED); ``expired``: its
     entry window or its day ended without that (EXPIRED). ``data``: T-3554, a failing pass whose check could not run on
-    the data it had (no live quote, a stale or unjudged quote): DATA_UNAVAILABLE, never NO_LONGER_TAKEABLE."""
+    the data it had (no live quote, a stale or unjudged quote): DATA_UNAVAILABLE, never NO_LONGER_TAKEABLE. ``spread`` /
+    ``spread_max``: T-3702, this pass's live spread and its limit (% of the premium; None: not quoted)."""
     idea_id: str
     ok: bool
     reason: str = ""
@@ -110,6 +118,8 @@ class Observation:
     expired: str | None = None
     label: str = ""
     data: bool = False
+    spread: float | None = None
+    spread_max: float | None = None
 
 
 def _parse(value) -> datetime | None:
@@ -138,9 +148,13 @@ def again_words(track: dict) -> str:
 
 
 def words(state: str, track: dict, at: datetime, reason: str = "") -> str:
-    """The one plain line of a state (the alert's update text and the Desk row's line)."""
-    sent = f"Was ready at {hhmm(track.get('sent_at'))}" if track.get("sent_at") else ""
+    """The one plain line of a state (the alert's update text and the Desk row's line). T-3702: a sent alert names its
+    FIRST send of the session (a later episode's send read "Was ready at 14:28" for an alert sent at 14:11)."""
+    first = track.get("first_sent_at") or track.get("sent_at")
+    sent = f"Was ready at {hhmm(first)}" if first else ""
     why = reason.strip().rstrip(".")
+    if state == NO_LONGER_TAKEABLE and track.get("group") == SPREAD and first:
+        return f"Alert sent {hhmm(first)}; {why or 'spread over the limit'} at {hhmm(at)}"
     if state == READY:
         if (again := again_words(track)):
             return f"Ready again, verified at {hhmm(at)}: {again}"
@@ -183,6 +197,19 @@ def _move(track: dict, state: str, now: datetime, reason: str, group: str | None
             "send": send}
 
 
+def _cfg(cfg: dict, key: str):
+    """A lifecycle value; a block written before it (a test's or replay's dict) uses the committed one."""
+    return cfg.get(key, SAFE[key])
+
+
+def _spread_clear(obs: Observation, cfg: dict) -> bool:
+    """T-3702: this pass's spread is at least ``spread_ready_margin`` of its limit under it (2 % -> 1.8 %); unknown is
+    not clear (fails closed: the alert stays No longer takeable)."""
+    if obs.spread is None or obs.spread_max is None:
+        return False
+    return obs.spread <= obs.spread_max * (1 - float(_cfg(cfg, "spread_ready_margin")))
+
+
 def _reopen(track: dict, now: datetime, kind: str) -> None:
     """T-3554: the next episode of a track whose alert ended its run (no longer takeable, closed, expired) or was never
     sent. A sent episode is linked (its alert id, the first send of the session); a never-sent one is simply retried."""
@@ -217,6 +244,11 @@ def step(track: dict | None, obs: Observation, now: datetime, cfg: dict, session
         if obs.label:
             track["label"] = obs.label
         if track["state"] in TAKEABLE:
+            if not track.get("ok_since"):   # T-3702: the spread is back under its limit: the count over it restarts
+                track["passes"] = 0
+            return track, []
+        if track["state"] == NO_LONGER_TAKEABLE and track.get("group") == SPREAD and not _spread_clear(obs, cfg):
+            track.update(ok_since=None, passes=0)   # T-3702: ready again only once the spread is clearly under
             return track, []
         if not track.get("ok_since"):
             track.update(ok_since=now.isoformat(), passes=0)
@@ -236,7 +268,14 @@ def step(track: dict | None, obs: Observation, now: datetime, cfg: dict, session
     if track is None:
         return None, []
     track = dict(track)
+    # T-3702: a takeable track whose ok_since was cleared counts in ``passes`` its spread passes over the limit in a row
+    over = 0
+    if track["state"] in TAKEABLE and obs.group == SPREAD and not obs.data:
+        over = (0 if track.get("ok_since") else int(track.get("passes") or 0)) + 1
     track.update(ok_since=None, passes=0)
+    if over and over < _cfg(cfg, "spread_exit_passes"):   # T-3702: the spread alone, not yet enough passes in a row
+        track["passes"] = over
+        return track, []
     if track["state"] == CONFIRMING:   # never sent: the count restarts, nothing is said
         track.update(reason=obs.reason, group=obs.group)
         return track, []

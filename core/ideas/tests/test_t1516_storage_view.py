@@ -165,6 +165,21 @@ def test_storage_view_missing_failed_and_over_rule_stores_are_check_and_first():
     assert view["stores"][1]["retention_setting"] == "signal_engine.yaml data.spool_keep_days"
 
 
+def test_t2972_utc_day_store_spans_one_ist_date_more_without_a_false_check():
+    """T-2972 (16 Nov 01:11 IST survey): the Operations log, pruned by whole UTC days with a 7-day rule, read as IST
+    dates 8..16 Nov = 9 dates: a correct prune, not a clean-up that "may not be running". One more date is a check."""
+    rule = {"text": "events older than 7 days are archived", "setting": "logging.yaml retention.operations_events_days",
+            "value": 7, "forever": False, "unit": "days", "day_basis": "utc"}
+    raw = body()
+    raw["survey"]["stores"] = [store("opslog", first_day="2026-11-08", last_day="2026-11-16", span_days=9, retention=rule),
+                               store("over", first_day="2026-11-07", last_day="2026-11-16", span_days=10, retention=rule),
+                               store("istday", span_days=9, retention={**rule, "day_basis": "ist"})]
+    rows = {s["id"]: s for s in sv.build_view(raw, NOW)["stores"]}
+    assert rows["opslog"]["level"] == "ok", rows["opslog"]["why"]
+    assert "holds 10 days but its rule keeps 7" in rows["over"]["why"]
+    assert "holds 9 days but its rule keeps 7" in rows["istday"]["why"]
+
+
 def test_storage_view_growth_falls_back_to_dated_files_then_unknown():
     growth, basis = sv.store_growth("x", [], {"2026-10-17": 700, "2026-10-22": 700, "2026-10-23": 999}, "2026-10-23")
     assert growth == 200 and basis == "estimated from the dated files of the last 7 days"   # today is incomplete: left out

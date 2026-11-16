@@ -12,7 +12,6 @@ import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 from shared.data_dirs import BACKTEST_DATA_DIR   # T-2508: the data keeps its folder (core/replay_lab/data)
-from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -21,7 +20,7 @@ from shared.contracts.session_date import ist_today
 from backtest.kite_session import KiteSessionInvalid, exit_session_invalid, raise_if_session_invalid
 from backtest.tools.catalogue import option_underlyings
 
-IST = ZoneInfo("Asia/Kolkata")
+from shared.session import IST   # T-2838: the one IST constant
 DATA = BACKTEST_DATA_DIR
 UNIVERSE_DIR = DATA / "universe"
 

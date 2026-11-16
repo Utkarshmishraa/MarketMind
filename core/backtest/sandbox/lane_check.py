@@ -26,6 +26,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from backtest.sandbox.words import hm as _hm
+from ideas.ideas.option_lane.check import BARS_ESTIMATED
 from shared.session import IST
 
 CHECK_FILE = "lane_check.json"
@@ -33,7 +34,7 @@ FINAL = ("ALERTED", "REFUSED", "NO_CONTRACT", "NO_LEVELS", "MISSED", "SAME_SIDE"
 SAME_SIDE = "SAME_SIDE"   # T-3286: a My strategy signal on a stock and side already alerted that session joins that alert
 SAME_SIDE_CHECK = "same_side"   # its failed_check in the lane log (stored REFUSED)
 SEEN_LATE = "SEEN_LATE"   # the lane first saw the trigger too long after its candle (its own MISSED decision)
-JUDGED_ON_BARS = "JUDGED_ON_BARS"   # the tape had no quote: judged on price and time from a closed 1-minute bar
+JUDGED_ON_BARS = "JUDGED_ON_BARS"   # the tape had no quote: bar-priced, every check run on estimated liquidity (F-1)
 CHECK_WORDS = {"price": "price", "spread": "spread", "oi": "open interest", "time": "time left"}
 DELAY_NOTE = ("each trigger is judged at the lane's first decision of it; delay = that decision's time minus the candle "
               "close, on the replay clock (the live settle wait); the lane's own work seconds in the replay are shown "
@@ -93,7 +94,7 @@ def judge_trigger(expected: dict, rows: list[dict], inbox: dict, fired: set, max
     if state == SAME_SIDE or failed == SAME_SIDE_CHECK:   # joined the session's first My strategy alert: decided, no new alert
         out.update(status=SAME_SIDE, why=check.get("words"))
         return out
-    if on_bars and state != "ALERTED":   # judged on price and time with the bar price; spread and OI not recorded
+    if on_bars and state != "ALERTED":   # bar-priced, checks estimated (lane_pass.BarEstimates): counted apart
         out.update(status=JUDGED_ON_BARS, outcome=f"refused: {CHECK_WORDS.get(failed, failed)}" if failed else state,
                    failed_check=failed)
         return out
@@ -226,9 +227,11 @@ def verdict(table: list[dict], unexpected: list[dict], outside: list, lane_error
     if outside:
         reasons.append(f"{len(outside)} alert(s) outside the session window")
     # a scenario alert (option_lane.scenarios, owner 16 Nov 2026: S1 / S2A / S3 on) has no row in the expected table,
-    # which models the list, index and My strategy rows only: it stays listed as unexpected, never a FAIL
+    # which models the list, index and My strategy rows only: it stays listed as unexpected, never a FAIL; so does a
+    # T-3704 shock alert (option_lane.shock: any F&O stock, judged by its own rule the table does not model) and an
+    # index expansion alert (owner 16 Nov 2026, option_lane.index_expansion: its own intraday rule on each index)
     sent_unexpected = [u for u in unexpected if u["state"] == "ALERTED" and not u.get("retry")
-                       and u.get("source") != "scenario"]
+                       and u.get("source") not in ("scenario", "shock", "index_expansion")]
     if sent_unexpected:
         reasons.append(f"{len(sent_unexpected)} alert(s) the tape does not show")
     if lane_errors:
@@ -323,9 +326,19 @@ def block(run_dir: Path) -> dict:
 
 
 def _quote_words(q: dict) -> str:
-    if q and q.get("judged_on") == "bars" and q.get("ask") is not None:
+    if q and q.get("judged_on") == "bars" and q.get("ask") is not None:   # a run before F-1 (17 Nov 2026)
         age = f", {q['quote_age_s']:g} s old" if q.get("quote_age_s") is not None else ""
         return f"bar close {q['ask']:g}{age}; spread and open interest not recorded"
+    if q and q.get("judged_on") == BARS_ESTIMATED:
+        close = (q.get("estimated") or {}).get("bar_close")
+        parts = [f"bar close {close:g}" if close is not None else "bar close -"]
+        if q.get("half_spread_pct") is not None:
+            parts.append(f"est. spread {q['half_spread_pct']:g}%")
+        if q.get("oi_lots") is not None:
+            parts.append(f"est. OI {q['oi_lots']:g} lots")
+        if q.get("quote_age_s") is not None:
+            parts.append(f"{q['quote_age_s']:g} s old")
+        return ", ".join(parts) + f" ({BARS_ESTIMATED})"
     if not q or q.get("bid") is None:
         return "-"
     parts = [f"bid {q['bid']:g} ask {q['ask']:g}" if q.get("ask") is not None else f"bid {q['bid']:g}"]
@@ -346,7 +359,8 @@ def lines(b: dict) -> list[str]:
     d, old = b["delay_s"], b["old_lane_alerts"]
     refused = ", ".join(f"{CHECK_WORDS.get(k, k)} {v}" for k, v in b["refused"].items()) or "0"
     out += [f"**{b['result']}**" + (": " + "; ".join(b["fail_reasons"]) if b["fail_reasons"] else ""), "",
-            f"Expected {b['expected']} | reached {b['reached']} | refused {refused} | judged on bars "
+            f"Expected {b['expected']} | reached on the recorded quote tape {b['reached']} | refused {refused} | "
+            f"{BARS_ESTIMATED} "
             f"{_counts(b['judged_on_bars'])} | no tape {b['no_tape']} | no eligible contract or levels "
             f"{b['no_contract']} | seen late {b['seen_late']} | "
             f"missed by the lane {b['missed']} | delay p50 {d['p50']} s, p95 {d['p95']} s, max {d['max']} s (n {d['n']}; limits "

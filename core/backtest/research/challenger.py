@@ -7,11 +7,11 @@ One after-close step (config/batches.yaml ``lane_challenger``, after ``lane_scor
   ``<scorecard folder>/matrix`` (or ``--csv``); none there = nothing to challenge tonight (said, exit 0);
 * backtest.research.tuning runs on it unchanged: the live option_lane rule (the regime router read from config/ideas.yaml
   by lane_matrix.router, read-only) against every candidate of the grid, chosen on the development days and judged on
-  the FIXED dated holdout window (config/validation.yaml lane_tuning; T-3496: never development, read once per candidate
-  set and only when complete), each run a backtest.trial_ledger row with the running try count;
-* the challenger is the tuning run's first proposal (a development leader that stays positive under base AND stress on
-  the held-out days); with none, the best development leader is recorded as the night's challenger that did not beat
-  the live rule;
+  the FIXED dated holdout window (config/validation.yaml lane_tuning; T-3496: never development, read once per
+  period and only when complete; review C F-3), each run a backtest.trial_ledger row with the running try count;
+* the challenger is the tuning run's first proposal (a development leader that stays positive under base AND stress,
+  multiple-testing corrected, on the held-out days); with none, the best development leader is recorded as the night's
+  challenger that did not beat the live rule;
 * the result goes to ``<scorecard folder>/challengers/<session>.json`` (+ the tuning report beside it), and where the
   research registry is mounted (MM_RESEARCH_REGISTRY, as the scorecard) to the existing registries: one experiment row
   with the evidence, and a strategy row of maturity CANDIDATE when the challenger beats the live rule (once per

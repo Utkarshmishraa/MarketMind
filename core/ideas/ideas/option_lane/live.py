@@ -30,6 +30,12 @@ _log = logging.getLogger(__name__)   # routed to the central Operations collecto
 # and how long one close's bar reads may take (inside the 10 s alert target)
 LIST_TTL_S = 120.0
 BARS_S = 4.0
+# T-3701: the two confirming Desk passes a lane alert wakes are confirm_seconds (alerts.yaml lifecycle, the one place)
+# plus this margin apart (a pass takes its time a moment after it starts); a regular worker pass already running is
+# waited out this often, this many times (then the regular passes confirm, as before). Plumbing, no trading value
+CONFIRM_MARGIN_S = 1.0
+CONFIRM_BUSY_S = 2.0
+CONFIRM_TRIES = 3
 
 
 class BarsLate(Exception):
@@ -83,6 +89,7 @@ class LiveLane:
         self.followed: dict = {}           # T-3291 capture: (day, tradingsymbol) -> contract payload, taped all session
         self.tape_task: asyncio.Future | None = None
         self.strategy_ideas = LiveStrategyIdeas(service)   # T-3612: the Desk's multi-leg Strategy ideas
+        self.confirms: set = set()         # T-3701: the confirm wakes still waiting (held until done)
 
     def follow(self, contracts: list[dict]) -> None:
         """T-3291 (owner 10 Nov 2026: "never miss storing those details"): remember every contract the lane picked or
@@ -123,13 +130,83 @@ class LiveLane:
                 deps = await self.deps()
                 self.strategy_ideas.start(at, deps)   # T-3612: its own task, on its own grid closes only
                 results = await runner.run_bar_close(at, deps)
-                self.service.state["option_lane"] = runner.summary(at, results)
+                self.service.state["option_lane"] = {**runner.summary(at, results),
+                                                     **await self._alert_counts(deps, at)}
+                self.confirm_soon(results)
             except Exception as exc:   # noqa: BLE001 - this close does nothing, the next close carries on
                 self.service.state["option_lane"] = {"at": at.isoformat(),
                                                      "state": f"failed: {type(exc).__name__}: {exc}"[:300]}
                 _log.warning("option_lane_close_failed error=%s", type(exc).__name__, exc_info=True)
         self.task = asyncio.ensure_future(run())
         return self.task
+
+    @staticmethod
+    async def _alert_counts(deps, at: datetime) -> dict:
+        """Review A F-1: the session's lane alerts decided vs sent ({"alerts_today": {decided, sent, confirming,
+        not_sent}}, record.alert_counts) for the System page; {} when the recorder cannot say (a test's)."""
+        counts = getattr(getattr(deps, "recorder", None), "counts", None)
+        if counts is None:
+            return {}
+        try:
+            return {"alerts_today": await asyncio.to_thread(counts, at.astimezone(IST).date())}
+        except Exception as exc:   # noqa: BLE001 - the counts are information only; logged, the close's summary stays
+            _log.warning("option_lane_alert_counts_failed error=%s", type(exc).__name__)
+            return {}
+
+    def again_after_scan(self) -> asyncio.Future:
+        """T-3704: the Next up scan of a 5-minute close found a shock (option_lane.shock) after this close's lane run
+        may already have started: the lane runs once more for the same close as soon as that run is done, so the shock
+        is decided seconds after the scan, not at the next 1-minute close. The run is the same as any (decided triggers
+        are never decided again), so a second run changes nothing else."""
+        async def again() -> None:
+            if self.task is not None and not self.task.done():
+                await asyncio.wait([self.task])
+            self.start(self.service.clock())
+        task = asyncio.ensure_future(again())
+        self.confirms.add(task)   # held until done, as the confirm wakes
+        task.add_done_callback(self.confirms.discard)
+        return task
+
+    def confirm_soon(self, results: list) -> asyncio.Future | None:
+        """T-3701 (live 16 Nov 2026, PAGEIND NOV 31000 PE: decided ALERTED 14:10:07, sent 14:11:07): a lane alert held
+        for the Desk's confirmation step (alerts/service._hold_for_confirmation, T-3549: two passing Desk passes at least
+        confirm_seconds apart, each on a fresh live quote) waited for the 30-second worker passes. An ALERTED decision on
+        the live store now runs those two Desk passes itself (early_exit.run_once: the row's fresh live quote, the same
+        Desk checks, the same lifecycle step): one at once and one confirm_seconds later, so a passing alert sounds
+        about 10-15 s after its decision. Nothing about the rule changes: a failing pass restarts the count, a card is
+        Ready only once its alert is sent, and the regular passes carry on. Each close's alerts get their own wake
+        (run_once is single-flight, so two wakes never overlap a pass)."""
+        if getattr(self.service.store, "mode", "LIVE") != "LIVE" or not any(
+                getattr(r, "state", None) == record.ALERTED for r in results or ()):
+            return None
+        task = asyncio.ensure_future(self._confirm())
+        self.confirms.add(task)
+        task.add_done_callback(self.confirms.discard)
+        return task
+
+    async def _confirm(self) -> None:
+        from ideas.alerts import service as alert_service
+        try:
+            cfg = await asyncio.to_thread(alert_service.lifecycle_config)
+            began = clk.monotonic()
+            if not await self._desk_pass():
+                return
+            await clk.sleep(max(0.0, float(cfg["confirm_seconds"]) + CONFIRM_MARGIN_S - (clk.monotonic() - began)))
+            await self._desk_pass()
+        except Exception as exc:   # noqa: BLE001 - the regular worker passes confirm it, as before
+            _log.warning("option_lane_confirm_failed error=%s", type(exc).__name__, exc_info=True)
+
+    async def _desk_pass(self) -> bool:
+        """One Desk worker pass now (early_exit.run_once); a pass already running is waited out. False: left to the
+        regular passes."""
+        from ideas.ideas import early_exit
+        url = getattr(getattr(self.service, "settings", None), "trade_tracker_url", None)
+        for _ in range(CONFIRM_TRIES):
+            if (await early_exit.run_once(self.service.store, url)).get("skipped") != "busy":
+                return True
+            await clk.sleep(CONFIRM_BUSY_S)
+        _log.info("option_lane_confirm_left_to_worker reason=worker pass busy")
+        return False
 
     async def deps(self) -> LaneDeps:
         svc = self.service
@@ -146,8 +223,10 @@ class LiveLane:
                         clock=svc.clock, monotonic=clk.monotonic, recorder=record.StoreRecorder(svc.store),
                         schedule=self._schedule(), pending=self.pending, follow=self.follow,
                         scanner=getattr(getattr(svc, "next_up", None), "lane_rows", None),
+                        shock=getattr(getattr(svc, "next_up", None), "shock_rows", None),
                         ban=lambda day: ban_gate.status(getattr(svc, "ban_list", None), day),
-                        first_bar=lambda token, day: bar_source.first_bar(token=token, day=day), bar_levels=True)
+                        first_bar=lambda token, day: bar_source.first_bar(token=token, day=day), bar_levels=True,
+                        sleep=clk.sleep)
 
     def _schedule(self):
         """The service's loaded session schedule (None: shared.session loads it): no file stat on the event loop."""

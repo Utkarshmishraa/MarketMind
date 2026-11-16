@@ -1,5 +1,5 @@
 """T-3061: the ideas service's young garbage-collection threshold is one registry setting (IDEAS_GC_GEN0_THRESHOLD,
-UNCALIBRATED 5,000 from a synthetic bench), set once at service start whatever the freeze switch says, shown in the
+OWNER_CHOICE 5,000 from a synthetic bench), set once at service start whatever the freeze switch says, shown in the
 loop status, and anything out of range or unreadable falls back to CPython's 700 (the behaviour before). Old code:
 4ae842812 hard-coded 10,000 and was reverted, so the process kept 700 with no setting at all. No real collector changes:
 the setter is injected."""
@@ -42,4 +42,4 @@ def test_the_registry_row_states_the_default_and_its_label():
     registry = yaml.safe_load((ROOT / "core" / "config" / "settings_registry.yaml").read_text(encoding="utf-8"))
     row = next(r for r in registry["settings"] if r["id"] == "ops.ideas_gc_gen0_threshold")
     assert row["source"]["name"] == "IDEAS_GC_GEN0_THRESHOLD"
-    assert int(row["default"]) == int(gc_policy.GEN0_DEFAULT) and row["status"] == "UNCALIBRATED"
+    assert int(row["default"]) == int(gc_policy.GEN0_DEFAULT) and row["status"] == "OWNER_CHOICE"   # T-1023: an operations value, no market claim

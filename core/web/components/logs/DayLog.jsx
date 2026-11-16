@@ -5,7 +5,7 @@
 // hour; the newest lines come last; "Older lines" pages back inside the hour; a search filters the hour. Read only.
 import {useEffect, useState} from 'react';
 import {useDayLog, DAY_LOG_POLL_MS} from '@/hooks/useDayLog';
-import {dayWord, hourWord, serviceWord, sizeWord} from './logs-model.js';
+import {dayWord, hourWord, plainLogText, serviceWord, sizeWord} from './logs-model.js';
 import styles from './Logs.module.css';
 
 const SEARCH_WAIT_MS = 400;
@@ -17,6 +17,7 @@ export default function DayLog() {
   const [pages, setPages] = useState([]);   // the `before` of each older page opened, newest first
   const [typed, setTyped] = useState('');
   const [q, setQ] = useState('');
+  const [raw, setRaw] = useState(false);   // UI refinement L4: plain sentences first, the raw lines behind a switch
   useEffect(() => {
     const timer = setTimeout(() => setQ(typed.trim()), SEARCH_WAIT_MS);
     return () => clearTimeout(timer);
@@ -48,7 +49,10 @@ export default function DayLog() {
         onChange={(e) => { setTyped(e.target.value); setPages([]); }} aria-label="Search the whole-day log" />
       <span className={styles.barEnd}>{before == null ? `Newest lines last · refreshes every ${DAY_LOG_POLL_MS / 1000} s` : 'An older page (not refreshed)'}</span>
     </div>
-    {lines.length ? <pre className={styles.dayLines} data-testid="day-log-lines">{lines.join('\n')}</pre>
+    {lines.length ? <p className={styles.more}><button type="button" className={styles.link} aria-pressed={raw} data-testid="day-log-raw"
+      onClick={() => setRaw((x) => !x)}>{raw ? 'Plain sentences' : 'Raw lines'}</button></p> : null}
+    {lines.length ? (raw ? <pre className={styles.dayLines} data-testid="day-log-lines">{lines.join('\n')}</pre>
+      : <ol className={styles.dayPlain} data-testid="day-log-plain">{lines.map((l, i) => <li key={i}>{plainLogText(l, body.service)}</li>)}</ol>)
       : <p className={styles.empty} data-testid="day-log-none">{body.q ? 'No line of this hour holds that text.' : 'No lines in this hour.'}</p>}
     <p className={styles.more}>
       {body.before ? <button type="button" className={styles.link} onClick={() => setPages([...pages, body.before])}

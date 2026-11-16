@@ -3,7 +3,10 @@
   T-1135 (owner, 20 Oct 2026: "perform system cleanup everyday so nothing piles up"): one daily cleanup after the close.
 
   Removes only rebuildable debris:
-    - Docker build cache above -KeepCacheGB (default 10 GB, owner 29 Oct T-2315, measured with docker system df: BuildCache.ps1) and dangling images
+    - Docker build cache above -KeepCacheGB (default: deploy\ops.conf BUILD_CACHE_KEEP_GB, 4 GB, owner 16 Nov 2026; was 10 GB,
+      owner 29 Oct T-2315; measured with docker system df: BuildCache.ps1) and dangling images
+    - with -OlderThanLastGood (the post-deploy run, owner 16 Nov 2026): an image of any name that no container uses
+      and that was built before the last good deploy (DeployImages.ps1 Test-MmImageOlderThanLastGood)
     - MarketMind images no container uses: gate leftovers, and marketmind/* older
       than -KeepImageHours (default 2; was 1 day until 23 Oct; owner 22 Oct: "images are getting build up on docker... cleanup everyday is
       necessary for everything on docker" - retired names like aiad-web / client / python-api / signal-engine held ~5 GB)
@@ -23,12 +26,13 @@
   local-data\cleanup\cleanup.jsonl. -DryRun lists what would go and removes nothing.
 #>
 param(
-    [int]$KeepCacheGB = 10,
+    [int]$KeepCacheGB = 0,   # 0 = deploy\ops.conf BUILD_CACHE_KEEP_GB (4)
     [int]$KeepContexts = 3,
     [int]$KeepDays = 7,
     [int]$KeepImageHours = 2,
     [int]$KeepRollbackShas = 3,
     [string]$SmokeDir = '',   # T-1416: where last-good.txt / good-history.txt live (tests point it elsewhere)
+    [switch]$OlderThanLastGood,
     [switch]$DryRun,
     [switch]$Force
 )
@@ -38,6 +42,7 @@ $ist = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'India 
 # the one holiday-aware market-hours rule (trading day per core\config\market_calendar.json, 08:45-15:45 IST)
 . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
 $inSession = (Get-MarketHoursHold -CalendarFile (Join-Path $repo 'core\config\market_calendar.json')).Held
+if ($KeepCacheGB -le 0) { $KeepCacheGB = [int](Get-MmOpsNumber -Key 'BUILD_CACHE_KEEP_GB' -Default 4) }
 if ($inSession -and -not $Force) { Write-Output "SKIP: market hours ($($ist.ToString('HH:mm')) IST); cleanup runs after the close"; exit 0 }
 # a running release gate holds the VM's CPUs and memory: the cleanup's docker prune waits for the next run
 $gateRunning = @(& wsl.exe -d Ubuntu-22.04 -u root -- pgrep -f 'release-gate.sh' 2>$null).Count -gt 0
@@ -74,15 +79,19 @@ if (Get-Command docker -ErrorAction SilentlyContinue) {
     . (Join-Path $PSScriptRoot 'DeployImages.ps1')
     if (-not $SmokeDir) { $SmokeDir = Join-Path $repo 'local-data\deploy-smoke' }
     $keepTags = @(Get-MmKeepShas -SmokeDir $SmokeDir -Count $KeepRollbackShas)
+    $pinnedBases = @(Get-MmPinnedBaseIds)   # Pipeline 17 Nov 2026: the digest-pinned bases of the recipes always stay
     foreach ($line in @(& docker images --format '{{.Repository}}|{{.Tag}}|{{.ID}}|{{.CreatedAt}}' 2>$null)) {
         $imgRepo, $tag, $id, $created = $line -split '\|', 4
         $ref = "${imgRepo}:${tag}"   # never $repo: that is the checkout folder (20 Oct bug)
         if ($inUse -contains $ref -or $inUse -contains $id -or ($inUse | Where-Object { $_ -like "sha256:$id*" })) { continue }
         if ($imgRepo -like 'marketmind/*' -and $keepTags -contains $tag) { continue }   # T-1416: a rollback target
         if ($tag -eq 'prod') { continue }   # the tag the stack starts from (compose image: marketmind/<svc>:prod), never removed
-        $old = $false
-        try { $old = [DateTime]::Parse(($created -replace ' [A-Z]{3,4}$', '' -replace ' \+\d{4}', '')) -lt $cut } catch { $old = $false }
-        $drop = $tag -like 'gate-*' -or ($imgRepo -like 'marketmind/*' -and $old)
+        if ($pinnedBases -contains "$id".Replace('sha256:', '').Substring(0, [Math]::Min(12, "$id".Replace('sha256:', '').Length))) { continue }
+        $old = $false; $builtAt = $null
+        try { $builtAt = [DateTime]::Parse(($created -replace ' [A-Z]{3,4}$', '' -replace ' \+\d{4}', '')); $old = $builtAt -lt $cut } catch { $old = $false }
+        # owner 16 Nov 2026: after a good deploy also an unused image of any other name built before that deploy
+        $beforeLastGood = $OlderThanLastGood -and (Test-MmImageOlderThanLastGood -Created $builtAt -SmokeDir $SmokeDir)
+        $drop = $tag -like 'gate-*' -or ($imgRepo -like 'marketmind/*' -and $old) -or $beforeLastGood
         if (-not $drop) { continue }
         $removed.Add("image $ref")
         if (-not $DryRun) { & docker rmi $ref 2>&1 | Out-Null }

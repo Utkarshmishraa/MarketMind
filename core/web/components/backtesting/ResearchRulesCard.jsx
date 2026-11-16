@@ -6,6 +6,8 @@
 // idea, alert or order comes from a rule. T-3404 (owner 12 Nov 2026: "consolidate similar details into one"): ONE card on
 // Research › Results (was a tab of three cards): last night, fired today and the market-type count on its face, the
 // strongest lines under them; "more" opens the other lines and the market-type table in place.
+import Loading from '@/components/ui/Loading';
+import {DataTable} from '@/components/ui';
 import {Chip} from '@/components/ui';
 import GlanceRows from '@/components/ui/GlanceRows';
 import {provenanceLabel} from '@/lib/ui-core/provenance.js';
@@ -19,17 +21,16 @@ export const RESEARCH_HELP = 'Every research rule runs each night on past sessio
 export const FACE_ROWS = 12;
 export const CELL_COLUMNS = Object.freeze(['Rule', 'Grade', 'Timeframe', 'Side', 'Market', 'Trades', 'Win %', 'A trade after costs', 'Over plain buying']);
 
+// the one table (components/ui DataTable, stacked on a phone)
+const CELL_TABLE = [
+  {key: 'name', header: CELL_COLUMNS[0], render: r => <span data-testid="research-cell" data-grade={r.grade || 'NONE'} title={r.title}>{r.name}</span>},
+  {key: 'grade', header: CELL_COLUMNS[1], render: r => <Chip tone={r.badge.tone}>{r.badge.word}</Chip>},
+  {key: 'timeframe', header: CELL_COLUMNS[2]}, {key: 'side', header: CELL_COLUMNS[3]}, {key: 'market', header: CELL_COLUMNS[4]},
+  {key: 'trades', header: CELL_COLUMNS[5], align: 'end'}, {key: 'win', header: CELL_COLUMNS[6], align: 'end'},
+  {key: 'mean', header: CELL_COLUMNS[7], align: 'end', render: r => <span className={own.fig} data-tone={r.tone}>{r.mean}</span>},
+  {key: 'edge', header: CELL_COLUMNS[8], align: 'end'}];
 export function CellTable({rows}) {
-  return <div className={own.tableWrap}><table className={`${own.table} ${own.wide} ${own.stackTable}`} data-testid="research-cells">
-    <thead><tr>{CELL_COLUMNS.map(c => <th key={c} scope="col">{c}</th>)}</tr></thead>
-    <tbody>{rows.map(r => <tr key={r.key} data-testid="research-cell" data-grade={r.grade || 'NONE'}>
-      <th scope="row" title={r.title} data-label={CELL_COLUMNS[0]}>{r.name}</th>
-      <td data-label={CELL_COLUMNS[1]}><span className="ui-chip" data-tone={r.badge.tone}>{r.badge.word}</span></td>
-      <td data-label={CELL_COLUMNS[2]}>{r.timeframe}</td><td data-label={CELL_COLUMNS[3]}>{r.side}</td><td data-label={CELL_COLUMNS[4]}>{r.market}</td>
-      <td data-label={CELL_COLUMNS[5]}>{r.trades}</td><td data-label={CELL_COLUMNS[6]}>{r.win}</td>
-      <td data-label={CELL_COLUMNS[7]}><span className={own.fig} data-tone={r.tone}>{r.mean}</span></td><td data-label={CELL_COLUMNS[8]}>{r.edge}</td>
-    </tr>)}</tbody>
-  </table></div>;
+  return <div data-testid="research-cells"><DataTable columns={CELL_TABLE} rows={rows} rowKey={r => r.key} label="Research rules by market type" /></div>;
 }
 
 /** The face rows: last night, the rules waiting for the next night, fired today, and the market-type split's count. */
@@ -66,7 +67,7 @@ export function researchCard(q) {
   const body = q.data?.research_rules;
   const v = q.isError ? {state: 'na', reason: `Could not be read: ${q.error.message}`} : researchRulesModel(body ? {research_rules: body} : null);
   const base = {id: 'research-rules', title: 'Research rules', w: 2, help: RESEARCH_HELP};
-  if (q.isPending || v.state === 'loading') return {...base, body: <p className="ui-state" role="status">Loading…</p>};
+  if (q.isPending || v.state === 'loading') return {...base, body: <Loading label="Loading…" lines={1} />};
   if (v.state === 'na') return {...base, state: 'na', reason: v.reason.startsWith('Could not') ? v.reason : `Could not be read: ${v.reason}`};
   const label = provenanceLabel(body?.label || 'RESEARCH', 'backtest');
   const cells = marketCellRows(body);

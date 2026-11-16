@@ -10,8 +10,10 @@ import math
 import sys
 import types
 from datetime import date, timedelta
+from pathlib import Path
 
 import pytest
+import yaml
 
 import shared.session
 from backtest import research_rules as rr
@@ -52,8 +54,32 @@ def test_every_live_my_strategy_is_one_registry_row():
             assert not s.config["extras"][name]["enabled"], f"{key}: an option-only check cannot run on stored bars: list it UNAVAILABLE"
 
 
+def _stored_indexes() -> set[str]:
+    """The index roots the backtest fetches and stores bars for (backtest.yaml fetch.index_symbols)."""
+    cfg = yaml.safe_load((Path(rr.__file__).resolve().parents[1] / "config" / "backtest.yaml").read_text(encoding="utf-8"))
+    return set(cfg["fetch"]["index_symbols"])
+
+
+def test_every_watched_index_with_stored_bars_is_scored():
+    """16 Nov 2026 root cause: the live watchlists name FINNIFTY, MIDCPNIFTY and NIFTYNXT50 (owner 13 Nov), the backtest stores their
+    5-minute bars since 2016-2022, but the Other indexes row was UNAVAILABLE ("no bars") and Late-day calls / Strong running trend read NIFTY and
+    BANKNIFTY only, so those live alerts had no nightly figure. Fails on the old registry."""
+    stored = _stored_indexes()
+    live = {s.id: s for s in my.load().live()}
+    for row in _registry_rows():
+        s = live[row["params"]["my_strategy"]]
+        if s.watchlist is None:
+            continue
+        watched = {w for w in s.watchlist if w in stored}
+        if row.get("unavailable"):
+            assert not watched, f"{row['name']}: UNAVAILABLE although the backtest stores bars for {sorted(watched)}"
+            continue
+        if rr.FNO_STOCKS not in row["universe"]:
+            assert watched <= set(row["universe"]), f"{row['name']}: watched {sorted(watched - set(row['universe']))} not scored"
+
+
 def test_an_unavailable_row_is_listed_with_its_reason_and_never_run(tmp_path):
-    row = next(r for r in _registry_rows() if r.get("unavailable"))
+    row = {**_registry_rows()[0], "unavailable": "needs a data source the library does not hold"}
     registry = {"night": {}, "rules": [row]}
 
     class NoData:

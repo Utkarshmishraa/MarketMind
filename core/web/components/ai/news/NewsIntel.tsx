@@ -20,7 +20,7 @@ export const NO_FILTERS: FilterValues = {category: '', severity: '', officialOnl
 export const filtersOn = (f: FilterValues) => Boolean(f.category || f.severity || f.officialOnly || f.source.trim() || f.sector.trim());
 
 export function NewsFilters({value, onChange, state}: {value: FilterValues; onChange: (v: FilterValues) => void;
-  state: {id: NewsStateId; text: string}}) {
+  state?: {id: NewsStateId; text: string} | null}) {
   const set = (patch: Partial<FilterValues>) => onChange({...value, ...patch});
   return <div className={own.toolbar} role="group" aria-label="Filter stories" data-testid="news-filters">
     <select value={value.category} onChange={(e) => set({category: e.target.value})} aria-label="Category">
@@ -36,20 +36,48 @@ export function NewsFilters({value, onChange, state}: {value: FilterValues; onCh
     <input className={own.search} type="search" value={value.sector} onChange={(e) => set({sector: e.target.value})}
       placeholder="Sector" aria-label="Sector" />
     {filtersOn(value) ? <button type="button" className="ui-btn" onClick={() => onChange(NO_FILTERS)}>Clear filters</button> : null}
-    {state.id !== 'ok' ? <span role="status" className="ui-chip" data-testid="news-state" data-state={state.id}
-      data-tone={state.id === 'source-unavailable' || state.id === 'stale' ? 'act' : 'info'}>{state.text}</span> : null}
+    {state ? <NewsStateChip state={state} /> : null}
   </div>;
 }
 
-/** A row's chips: official, high impact, labels pending, corrected / denied. Nothing for an old stored headline. */
-export function MarkChips({marks}: {marks: MarkView | null}) {
-  if (!marks) return null;
+/** The news state chip (no news found, source unavailable, stale, labels pending); nothing when all is well. UI WP-2:
+ *  drawn on the toolbar row itself, so it shows while the filters are folded. */
+export function NewsStateChip({state}: {state: {id: NewsStateId; text: string}}) {
+  return state.id !== 'ok' ? <span role="status" className="ui-chip" data-testid="news-state" data-state={state.id}
+    data-tone={state.id === 'source-unavailable' || state.id === 'stale' ? 'act' : 'info'}>{state.text}</span> : null;
+}
+
+/** How many story filters are set (the "Filters (n)" button's count). */
+export const filterCount = (f: FilterValues) => [f.category, f.severity, f.officialOnly, f.source.trim(), f.sector.trim()].filter(Boolean).length;
+
+export interface RowChip {key: string; text: string; tone: string; testid?: string; title?: string}
+
+/** A story's mark chips in the order they matter on a row: high impact, corrected / denied, official, labels pending.
+ *  Nothing for an old stored headline. */
+export function markChips(marks: MarkView | null): RowChip[] {
+  if (!marks) return [];
+  return [
+    marks.high ? {key: 'high', text: 'High impact', tone: 'act', testid: 'news-mark-high'} : null,
+    marks.corrections ? {key: 'corrected', text: marks.eventStatus || 'Corrected', tone: 'dec', testid: 'news-mark-corrected'} : null,
+    marks.official ? {key: 'official', text: 'Official', tone: 'info', testid: 'news-mark-official'} : null,
+    marks.pending ? {key: 'pending', text: 'Labels pending', tone: 'info', testid: 'news-mark-pending'} : null,
+  ].filter(Boolean) as RowChip[];
+}
+
+/** UI WP-2 (spec N7: up to five chips on a row): a row shows at most ROW_CHIPS_MAX chips; the rest are named in the
+ *  tooltip of one small "+n" mark. */
+export const ROW_CHIPS_MAX = 2;
+export function RowChips({chips, max = ROW_CHIPS_MAX}: {chips: RowChip[]; max?: number}) {
+  const shown = chips.slice(0, max), rest = chips.slice(max);
   return <>
-    {marks.official ? <span className="ui-chip" data-tone="info" data-testid="news-mark-official">Official</span> : null}
-    {marks.high ? <span className="ui-chip" data-tone="act" data-testid="news-mark-high">High impact</span> : null}
-    {marks.pending ? <span className="ui-chip" data-tone="info" data-testid="news-mark-pending">Labels pending</span> : null}
-    {marks.corrections ? <span className="ui-chip" data-tone="dec" data-testid="news-mark-corrected">{marks.eventStatus || 'Corrected'}</span> : null}
+    {shown.map((c) => <span key={c.key} className="ui-chip" data-tone={c.tone} data-testid={c.testid} title={c.title}>{c.text}</span>)}
+    {rest.length ? <span className="ui-small" data-testid="news-more-chips" title={rest.map((c) => c.title || c.text).join(' · ')}>+{rest.length}</span> : null}
   </>;
+}
+
+/** Every mark chip of a story (the drawer has room for all of them). */
+export function MarkChips({marks}: {marks: MarkView | null}) {
+  return <RowChips chips={markChips(marks)} max={Infinity} />;
 }
 
 /** One event, read when opened: its status, then every article under it with its role and times. */

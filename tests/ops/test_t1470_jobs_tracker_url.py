@@ -28,7 +28,9 @@ def _batch_modules_reading_tracker_url():
             continue
         source = ROOT / "core" / Path(*module.split("."))
         source = source.with_suffix(".py") if source.with_suffix(".py").is_file() else source / "__main__.py"
-        if source.is_file() and "TRADE_TRACKER_URL" in source.read_text(encoding="utf-8"):
+        # T-2838: the URL is read through the one rule (shared.contracts.trades_client, URL_ENV = TRADE_TRACKER_URL)
+        text = source.read_text(encoding="utf-8") if source.is_file() else ""
+        if "TRADE_TRACKER_URL" in text or "trades_client" in text:
             found.append(module)
     return found
 

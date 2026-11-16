@@ -48,4 +48,3 @@ def test_the_owner_gets_the_ideas_part(monkeypatch):
 def test_the_mark_name_matches_the_front_door():
     source = (SERVER.parents[0] / "web" / "lib" / "owner-private.mjs").read_text(encoding="utf-8")
     assert f"OWNER_READ_HEADER = '{hc.OWNER_READ_HEADER}'" in source
-    assert f"OWNER_ONLY_LINE = '{hc.OWNER_ONLY_LINE}'" in source

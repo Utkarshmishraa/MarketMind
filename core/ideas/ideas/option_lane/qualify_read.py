@@ -9,15 +9,42 @@ from datetime import date, datetime, timedelta
 
 import shared.session
 from ideas.ideas import my_strategies
-from ideas.ideas.option_lane import qualify
+from ideas.ideas.option_lane import check, expansion_read, qualify, shock
+from ideas.ideas.option_lane.watch import INDEX_EXPANSION, SHOCK
 from ideas.ideas.option_lane.types import LaneDeps
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 SCENARIO_OFF = "scenario_off"   # a baseline trigger whose scenario (B1 / R) the owner switched off (record.LOG_ONLY_CHECKS)
+# Review A F-2 (P0, 17 Nov 2026): bars WE could not read are our own failure (check.DATA), never "did not qualify" or an
+# unknown regime: the trigger is tried again on a later close (fire.RETRIED_AFTER)
+NIFTY_UNREAD = "Not alerted yet: could not read NIFTY's 5-minute bars; tried again on a later close"
+BARS_UNREAD = "Not alerted yet: could not read the underlying's bars; tried again on a later close"
+
+
+def _unread(words: str, facts: dict) -> qualify.Qualification:
+    return qualify.Qualification(False, 0.0, words, {**facts, "agree": 0, "passed": False, "refusal": words},
+                                 check.DATA)
 
 
 REGIME_MAX_SESSIONS = 30    # the walk-back bound of the regime's bars (a read bound, not a trading value)
 SESSION_FIVE_MINUTE_BARS = 75   # a full CM session's 5-minute bars: only the first guess of how far back to ask
+
+
+SHOCK_RULE = ("F&O breakout/breakdown: the shock rule (range and volume expansion through a level, close near the "
+              "extreme, weaker / stronger than NIFTY); NIFTY's regime a label only")
+
+
+def shock_qualified(t, regime: str | None, inputs: dict | None, qcfg: dict) -> qualify.Qualification:
+    """T-3704: a shock (option_lane/shock.py) is qualified by its own trigger rule, already met when it was found:
+    range and volume expansion, the close near the candle's extreme and the stock's move against NIFTY's. It is never
+    refused for NIFTY's regime (an unknown one too), for "NIFTY agrees" or for a lagging 15-minute ADX / average: a
+    stock breaking down while NIFTY is flat or rising is exactly the event. The regime is kept as a label (the alert's
+    "against the market" line, fire_context) and every number of the shock is in the facts."""
+    facts = dict((t.signal or {}).get("shock") or {})
+    return qualify.Qualification(
+        True, shock.QUALIFIED_SCORE, f"Qualified: {(t.signal or {}).get('words') or SHOCK_RULE}",
+        {"regime": regime, "classifier_inputs": inputs, "version": qcfg.get("version"), "rule": SHOCK_RULE,
+         "agree": None, "passed": True, "shock": facts})
 
 
 async def nifty_regime_bars(deps: LaneDeps, nifty: int, day: date, at: datetime, bars: int) -> list:
@@ -63,10 +90,12 @@ async def qualify_triggers(deps: LaneDeps, triggers: list, day: date, qcfg: dict
         series[tok] = my_strategies.series_of(warm or [], minutes or [], day, deps.schedule)
     market = series.get(nifty) if nifty is not None else None
     regimes: dict = {}
+    nifty_unread = False
     if routing:   # classified once per candle close, on NIFTY's 5-minute bars closed by that close
         five_bars = got[-1] if five else None
         if five_bars is None or isinstance(five_bars, BaseException):
             _log.warning("option_lane_regime_bars_unreadable token=%s", nifty)
+            nifty_unread = isinstance(five_bars, BaseException)
             regimes = {c: ("unknown", {"why": "NIFTY 5-minute bars could not be read"}) for c in closes}
         else:
             regimes = {c: qualify.regime_of(five_bars, c, int(qcfg["regime_bars"])) for c in closes}
@@ -77,6 +106,15 @@ async def qualify_triggers(deps: LaneDeps, triggers: list, day: date, qcfg: dict
     out = {}
     for t in triggers:
         r, i = regimes.get(t.bar_close_at, (None, None))
+        if getattr(t, "source", None) == SHOCK:   # T-3704: its own rule, never NIFTY's regime (relative weakness is the point)
+            out[t.trigger_id] = shock_qualified(t, r, i, qcfg)
+            continue
+        if getattr(t, "source", None) == INDEX_EXPANSION:   # owner 16 Nov 2026: its own rule and trend, never NIFTY's
+            out[t.trigger_id] = expansion_read.qualified(t, r, qcfg)
+            continue
+        if nifty_unread:
+            out[t.trigger_id] = _unread(NIFTY_UNREAD, {"regime": r, "classifier_inputs": i})
+            continue
         rule, routed = qualify.route(qcfg, r, i)
         if rule is None:
             out[t.trigger_id] = qualify.refused_by_regime(r, routed)
@@ -90,9 +128,7 @@ async def qualify_triggers(deps: LaneDeps, triggers: list, day: date, qcfg: dict
             continue
         bars = series.get(token_of[t.trigger_id])
         if not bars:
-            out[t.trigger_id] = qualify.Qualification(False, 0.0, "Not alerted: the underlying's bars could not be read",
-                                                      {**routed, "agree": 0, "passed": False,
-                                                       "refusal": "the underlying's bars could not be read"})
+            out[t.trigger_id] = _unread(BARS_UNREAD, routed)
             continue
         tok = token_of[t.trigger_id]   # T-3594: an opening range on a provisional first bar says so
         fb = deps.first_bar(tok, day) if deps.first_bar is not None and tok is not None else None

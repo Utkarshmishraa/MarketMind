@@ -154,10 +154,25 @@ def _max_age() -> float:
 
 
 def _setup_names() -> dict[str, str]:
-    """T-3406: {family: name} of the My strategy setups (config/my_strategies.yaml, the file as written; an unreadable
-    file gives none, so the page falls back to the idea type's plain words)."""
+    """T-3406 / owner 16 Nov 2026: {family: name} from the stored definitions: the My strategy setups
+    (config/my_strategies.yaml), the options lane's scenarios (ideas.yaml option_lane.scenarios, as SCENARIO_<id>) and
+    the family register's labels (config/family_basis.yaml). An unreadable file gives none of its names; every other
+    family is named by paper_today.family_names from the stored idea or its id."""
+    from ideas import family_evidence, runtime_switches
     from ideas.ideas import my_strategies
-    return {s.family: s.name for s in my_strategies.parse_file().strategies if s.name}
+    from shared.contracts.ideas_params import load_params
+    names: dict[str, str] = {}
+    readers = (lambda: {f: str(fam["label"]) for f, fam in family_evidence.load_basis()["families"].items()
+                        if isinstance(fam, dict) and fam.get("label")},
+               lambda: {f"SCENARIO_{sid}": str(e["name"]) for sid, e in runtime_switches._entries(load_params()).items()
+                        if e.get("name")},
+               lambda: {s.family: s.name for s in my_strategies.parse_file().strategies if s.name})
+    for read in readers:
+        try:
+            names.update(read())
+        except Exception as exc:  # noqa: BLE001 - one unreadable file: its families take the derived name
+            _log.warning("paper_today_names_unreadable error=%s", type(exc).__name__)
+    return names
 
 
 def _start_behind(store, session: str, ids: frozenset, costs_cfg: dict | None) -> None:

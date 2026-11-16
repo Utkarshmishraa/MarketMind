@@ -16,7 +16,7 @@ now since we have data for backtesting"): no backtest, certification or proof re
 take, whatever risk.yaml backtest_gate.mode says. Every row carries ``backtest_advisory`` {text, tone, grade, n}: the
 verdict in plain words ("Backtest (managed exit): loses ₹186 / lot after costs (604 past trades, T1 58% vs 64%
 needed) - advisory, not a block"; T-2421: the exit the figure judges is named), tone ``warn`` (amber) unless the
-expectancy after costs is above zero (``good``, green), and its chip ``grade`` (PROVEN / SMALL EDGE / NO EDGE /
+expectancy after costs is above zero (``good``, green), and its chip ``grade`` (PROVEN / POSITIVE SO FAR / NO EDGE /
 NOT TESTED) with the sample size ``n``. An idea type not yet proven on paper (card_readiness ``unproven``) and an index
 family with no backtest support (``no_backtest_support``) are lines on the card and its alert, never a block. A card
 stored HELD_BACKTEST before 29 Oct stays Watch only: stored statuses are history and are never rewritten.
@@ -237,19 +237,16 @@ def _rate(value) -> float | None:
     return None if v is None else v / 100 if v > 1 else v
 
 
-# D-013 (owner 12 Nov 2026): the one backtest chip of a card, beside its plain line; never a gate
-PROVEN, SMALL_EDGE, NO_EDGE, NOT_TESTED = "PROVEN", "SMALL EDGE", "NO EDGE", "NOT TESTED"
+# D-013 (owner 12 Nov 2026): the one backtest chip of a card, beside its plain line; never a gate. Review C F-7: its words
+# are the research library's (shared.contracts.edge_grade: one definition); a card cell is never SMALL EDGE (no t, n or
+# false-discovery check ran on it): positive after costs reads POSITIVE SO FAR
+from shared.contracts.edge_grade import NO_EDGE, NOT_TESTED, POSITIVE_SO_FAR, PROVEN, card_grade  # noqa: E402
 
 
 def backtest_grade(verdict: dict, expectancy: float | None) -> str:
-    """D-013: PROVEN when the frozen verdict passed every certification test (ELIGIBLE), SMALL EDGE when the expectancy
-    after costs is above zero without that, NO EDGE at or below zero, NOT TESTED when there is no figure of the running
-    code. A label only."""
-    if expectancy is None:
-        return NOT_TESTED
-    if verdict.get("verdict") == "ELIGIBLE":
-        return PROVEN
-    return SMALL_EDGE if expectancy > 0 else NO_EDGE
+    """D-013 / review C F-7: edge_grade.card_grade on the card's frozen verdict (PROVEN only when ELIGIBLE) and its
+    expectancy after costs. A label only."""
+    return card_grade(verdict.get("verdict") == "ELIGIBLE", expectancy)
 
 
 def backtest_advisory(item: dict) -> dict:
@@ -616,7 +613,7 @@ def _verdict(item: dict, lane: str) -> tuple[dict, str | None]:
     if item.get("test"):
         return watch("Test data: never a trade", None)
     if paper_only.applies(item):
-        return watch(paper_only.REASON, "paper_only")
+        return watch(paper_only.reason(item), paper_only.group(item))
     if isinstance(pay.get(LANE_KEY), dict):   # T-3266: the options alert lane decides its own rows (four checks)
         return lane_verdict(item, pay[LANE_KEY], status)
     if lane == "watch":   # an index plan / watchlist row: information, no setup (never counted by why_none)
@@ -669,7 +666,8 @@ def _verdict(item: dict, lane: str) -> tuple[dict, str | None]:
 
 
 LANE_KEY = "option_lane"   # = ideas.ideas.option_lane.record.PAYLOAD_KEY (the lane's facts on its inbox rows)
-LANE_GROUP = {"price": "no_price", "spread": "liquidity", "oi": "liquidity", "time": "too_late"}
+LANE_GROUP = {"price": "no_price", "spread": "liquidity", "oi": "liquidity", "time": "too_late",
+              "paper": "paper"}   # 17 Nov 2026: a lane source in paper mode (option_lane fire.PAPER, paper_only.LANE_GROUP)
 
 
 def lane_verdict(item: dict, facts: dict, status: str, now: datetime | None = None) -> tuple[dict, str | None]:
@@ -1045,6 +1043,7 @@ def _event_window(item: dict) -> dict | None:
 # listed in this order.
 NOT_READY_WORDS = {
     "backtest": "held by the backtest", "paper_only": "paper only (options are being rebuilt)",
+    "paper": "on paper (the rule is measured before it alerts)",
     "near_exit": "too close to the plan exit", "approved": "already approved", "not_open": "no longer open",
     "too_late": "too late to enter", "market_closed": "market closed", "expiry": "contract expiring",
     "liquidity": "failed liquidity", "risk": "failed a risk check", "no_price": "no live price",
@@ -1054,9 +1053,16 @@ NOT_READY_WORDS = {
     "unreadable": "readiness rules unreadable",
     "against_trend": "contradicted by direction now", "against_day": "not with the NIFTY day",
     "ended": "alerted and already ended", "no_contract": "no contract or levels",
+    "not_sent": "decided but not sent (did not hold on the re-check)",
 }
 # T-3405: a lane trigger with no row in the queue now, by its logged decision (an alert's row lapses when its idea ends)
 LANE_STATE_GROUP = {"ALERTED": "ended", "MISSED": "missed", "NO_CONTRACT": "no_contract", "NO_LEVELS": "no_contract"}
+NOT_SENT_GROUP = "not_sent"   # review A F-1: an ALERTED decision held for confirmation that ended never sent
+
+
+def _held_unsent(t: dict) -> bool:
+    """A lane trigger decided ALERTED whose held alert ended never sent (record.session_setups: sent / held)."""
+    return t.get("state") == "ALERTED" and t.get("sent") is False and t.get("held") == "NOT_CONFIRMED"
 
 
 def lane_setups(triggers: list | None, seen: list) -> list:
@@ -1069,7 +1075,8 @@ def lane_setups(triggers: list | None, seen: list) -> list:
     for t in triggers or []:
         if t.get("event_id") and t["event_id"] in shown:
             continue
-        group = LANE_STATE_GROUP.get(str(t.get("state"))) or LANE_GROUP.get(str(t.get("failed_check")), "liquidity")
+        group = (NOT_SENT_GROUP if _held_unsent(t) else LANE_STATE_GROUP.get(str(t.get("state")))
+                 or LANE_GROUP.get(str(t.get("failed_check")), "liquidity"))
         out.append(({"category": "OPTION_IDEA", "symbol": t.get("symbol"), "event_at": t.get("bar_close_at"),
                      "event_id": t.get("event_id"), LANE_ROW_KEY: _lane_row(t)}, group))
     return out
@@ -1085,10 +1092,21 @@ def _lane_row(t: dict) -> dict:
     trigger that has no queue row (an alert whose idea ended, a missed or refused one): what, when, and its own words."""
     state = str(t.get("state") or "")
     words = str(t.get("words") or "")
-    if state == "ALERTED":
+    status = LANE_STATE_WORD.get(state, "Not alerted")
+    if state == "ALERTED" and t.get("sent") is False:
+        # review A F-1 (P0): decided at the close, held for the confirmation step, never sent: never "Alert sent"
+        decided_at = _hhmm(t.get("fired_at") or t.get("bar_close_at")) or "the close"
+        if t.get("held") == "NOT_CONFIRMED":
+            why = str(t.get("held_reason") or "").strip().rstrip(".") or "it did not hold on the re-check"
+            status, words = "Not alerted", f"Decided at {decided_at}, not sent: {why}"
+        else:
+            status, words = "Confirming", f"Decided at {decided_at}, not sent yet: confirming on a fresh quote"
+    elif state == "ALERTED":
         words = f"Alerted; the idea has ended. {words}".strip()
+    elif t.get("failed_check") == "paper":   # 17 Nov 2026: a lane source in paper mode: recorded, never alerted
+        status = "Paper"
     return {"trigger_id": t.get("trigger_id"), "symbol": t.get("symbol"), "tradingsymbol": t.get("tradingsymbol"),
-            "side": t.get("side"), "status": LANE_STATE_WORD.get(state, "Not alerted"), "words": words,
+            "side": t.get("side"), "status": status, "words": words,
             "at": t.get("bar_close_at"), "idea_id": t.get("idea_id")}
 
 

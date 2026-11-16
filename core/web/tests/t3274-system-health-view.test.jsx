@@ -18,7 +18,7 @@ vi.mock('@/lib/shell-session', () => ({useShellSession: () => ({mode: 'CLOSED'})
 vi.mock('@/lib/api-client', () => ({KITE_LOGIN_PATH: '/api/kite/login'}));
 vi.mock('@/components/BanListPanel', () => ({default: () => <div data-testid="ban-list" />}));
 vi.mock('next/dynamic', () => ({default: () => function Later() { return null; }}));
-vi.mock('@/components/system/ChromeNotify', () => ({ChromeChip: () => null, ChromeNotifyBody: () => null}));
+vi.mock('@/components/system/ChromeNotify', () => ({ChromeNotifyBody: () => null}));
 vi.mock('@/components/system/ServiceRestart', () => ({RestartOpener: ({title}) => <button type="button">Restart {title}</button>}));
 vi.mock('@/components/ui', async (orig) => ({...(await orig()),
   useDrawer: () => ({open: () => {}}),
@@ -50,7 +50,7 @@ describe('T-3274 System › Health', () => {
       'svc-ideas', 'svc-market-data', 'chrome-notify', 'jobs-chain', 'jobs-other', 'ban']));
     expect(ids).not.toContain('health-ai');
     expect(ids.indexOf('health-fix')).toBeLessThan(ids.indexOf('svc-ideas'));
-    expect(html).toMatch(/data-kpis="ready=2 to fix kite=Act now services=\d+ of \d+ jobs=Not run backups=\d of \d overall=\w+"/);
+    expect(html).toMatch(/data-kpis="ready=2 to fix kite=Act now services=\d+ of \d+ jobs=Not run backups=\d of \d OK overall=\w+"/);
   });
 
   it('every blocking item is in Needs fixing with its Fix; the Kite row is #kite; fine items carry no fix', async () => {

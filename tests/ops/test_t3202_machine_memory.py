@@ -1,7 +1,7 @@
 """T-3202 (owner 7 Nov 2026: "PC at 80-90 % memory and heating ... add a check before heavy runs, a warning on the
 System page, keep 6 GB free").
 
-1. deploy/ops.conf WINDOWS_FREE_FLOOR_MB (registered, UNCALIBRATED): the free-memory floor.
+1. deploy/ops.conf WINDOWS_FREE_FLOOR_MB (registered, OWNER_CHOICE: an operations bound): the free-memory floor.
 2. The watchdog writes Windows free memory into heavy-work.json and a machine memory verdict (Windows RAM above
    JOBS_HEAVY_WINDOWS_RAM_MAX_PCT, Windows free below the floor, the VM below VM_FREE_HOLD_MB) into status.json.
 3. scripts/heavy-run.sh heavy_work_why holds a test run below the floor (heavy_run_acquire then waits and refuses with
@@ -27,7 +27,7 @@ def test_the_floor_is_in_config_and_registered_uncalibrated():
     registry = yaml.safe_load((ROOT / "core" / "config" / "settings_registry.yaml").read_text(encoding="utf-8"))
     rows = {r.get("source", {}).get("key"): r for r in registry["settings"] if isinstance(r, dict)}
     assert _conf("WINDOWS_FREE_FLOOR_MB") == "6144", "owner 7 Nov: keep 6 GB free"
-    assert rows["WINDOWS_FREE_FLOOR_MB"]["status"] == "UNCALIBRATED"
+    assert rows["WINDOWS_FREE_FLOOR_MB"]["status"] == "OWNER_CHOICE"   # T-1023: an operations bound
     assert _conf("JOBS_HEAVY_WINDOWS_RAM_MAX_PCT") == "85"
 
 

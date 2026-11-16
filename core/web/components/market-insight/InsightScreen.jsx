@@ -17,7 +17,7 @@ import { firstClause, leadBullets } from '@/lib/lead-bullets';
 import { CARD_MEANINGS, firstUses } from './page-words';
 import { ivCardFact } from './lib/charts';
 import { PICKER_LABELS, researchHref, symbolPicks } from './research-model';
-import { BIG_TABLES, CHART_ROWS, DRAWERS, TOOLS, expiriesOf, countsWords, lotsText, pcrWindows, requestPlan, shortDate } from './model';
+import { BIG_TABLES, CHART_AREA, CHART_ROWS, CHARTS, DEFAULT_CHARTS, DRAWERS, TOOLS, expiriesOf, packSpans, toggleChart, countsWords, lotsText, pcrWindows, requestPlan, shortDate } from './model';
 import { insightScreenModel } from './screen-model';
 import { OiSymbolBlock } from './OiAnalyticsTab';
 import { INSIGHT_QUERIES, useDirectionReads, useInsight, useMarketInsight } from '@/hooks/useMarketInsight';
@@ -64,9 +64,9 @@ export const DEFAULT_RENDERERS = {
   smartOi: ({ symbol, session, now }) => <SmartOiTab initialSymbol={symbol} session={session} now={now} />,
   pvo: ({ symbol, session, now, pvo }) => <PriceVsOiTab key={symbol} initialSymbol={symbol} session={session} now={now} link={pvo && pvo.symbol === symbol ? pvo : null} />,
   optionChart: ({ request, atm, session, now, onOpenChart }) => <OptionChartTab request={request} atm={atm} session={session} now={now} onOpenChart={onOpenChart} />,
-  confluence: ({ symbol, session, now, onOpenChart, compact = false }) => <OptionConfluenceTab key={symbol} initialSymbol={symbol} session={session} now={now} onOpenChart={onOpenChart} compact={compact} />,
+  confluence: ({ symbol, session, now, onOpenChart, compact = true }) => <OptionConfluenceTab key={symbol} initialSymbol={symbol} session={session} now={now} onOpenChart={onOpenChart} compact={compact} />,
   // T-1655: the page's own reads, drawn by panels whose code comes when their drawer opens
-  matrix: ({ symbol, atm, session, now, onOpenChart }) => <AtmSignalsTable {...(atm || {})} session={session} now={now} onOpenChart={onOpenChart} initialSymbol={symbol} />,
+  matrix: ({ symbol, atm, session, now, onOpenChart }) => <AtmSignalsTable {...(atm || {})} session={session} now={now} onOpenChart={onOpenChart} initialSymbol={symbol} compact />,
   chain: ({ symbol, symbols, setSymbol, chain, atm, session, now }) => <ChainView symbols={symbols} active={symbol} setActive={setSymbol} chain={chain || {}} atm={atm} session={session} now={now} compact />,
 };
 
@@ -88,7 +88,7 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
   // stack decides: one opened from the page replaces the others (they are closed through onClose).
   const [drawers, setDrawers] = useState(initial.pvo ? ['pvo'] : []);   // T-1062: an alert link opens Price vs OI
   const [chartRequest, setChartRequest] = useState(null);
-  const [ui, setUi] = useState({ bandWhy: '', aWhy: false, term: '', learn: false });
+  const [ui, setUi] = useState({ bandWhy: '', aWhy: false, term: '', learn: false, charts: DEFAULT_CHARTS });
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const id = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(id); }, []);
   useEffect(() => { if (readLearn()) setUi(u => ({ ...u, learn: true })); }, []);
@@ -135,13 +135,16 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
     setQ: id => { setQ(id); setUi(u => ({ ...u, aWhy: false })); },
     setSymbol: pickSymbol,
     setStrike: v => { setStrike(v); setChartRequest(null); },
-    // T-3663: a chart row (CHART_ROWS) is never a popup: asking for it brings its full-width row into view
-    openDrawer: id => (CHART_ROWS[id] ? document.querySelector(`[data-card="${CHART_ROWS[id]}"]`)?.scrollIntoView({ block: 'start' })
+    // T-3663 / T-3681: a chart (CHART_ROWS) is never a popup: asking for it picks it in the chart area and brings the area into view
+    openDrawer: id => (CHART_ROWS[id] ? (setUi(u => ({ ...u, charts: toggleChart(u.charts, id, { only: true }) })),
+      document.querySelector(`[data-card="${CHART_AREA}"]`)?.scrollIntoView({ block: 'start' }))
       : setDrawers(cur => [...cur.filter(x => x !== id), id])),
+    toggleChart: id => setUi(u => ({ ...u, charts: toggleChart(u.charts, id) })),
     closeDrawer: id => setDrawers(cur => (id ? cur.filter(x => x !== id) : [])),
     // T-3663: the option chart is its own full-width row (no popup): a strike's chart button loads it there and brings it into view
     openChart: (sym, k, type) => { setSymbol(sym); setStrike({ strike: k, type }); setQ('q3'); setChartRequest({ symbol: sym, strike: k, optionType: type, at: Date.now() });
-      requestAnimationFrame(() => document.querySelector(`[data-card="${CHART_ROWS.optionChart}"]`)?.scrollIntoView({ block: 'start' })); },
+      setUi(u => ({ ...u, charts: toggleChart(u.charts, 'optionChart', { only: true }) }));
+      requestAnimationFrame(() => document.querySelector(`[data-card="${CHART_AREA}"]`)?.scrollIntoView({ block: 'start' })); },
     openTerm: id => setUi(u => ({ ...u, term: id })),
     closeTerm: () => setUi(u => ({ ...u, term: '' })),
     setBandWhy: id => setUi(u => ({ ...u, bandWhy: id })),
@@ -426,8 +429,8 @@ export function InsightScreenView(props) {
   const drawnOrder = useRef(null);
   const kept = keepCardOrder(drawnOrder.current, gridCards(cards, extraCards, layoutPhase(shellSession)));
   if (kept.cards.length) drawnOrder.current = kept.ids;
-  // T-3663: the two charts follow every card as full-width rows (layout.json grid.fullRow), once the grid is placed
-  const orderedCards = [...withTermNotes(kept.cards), ...(kept.cards.length ? chartRows(ctx, chartRequest) : [])];
+  // T-3663 / T-3681: the chart area follows every card as a full-width row (layout.json grid.fullRow), once the grid is placed
+  const orderedCards = [...withTermNotes(kept.cards), ...(kept.cards.length ? chartRows(ctx, chartRequest, ui.charts, actions.toggleChart) : [])];
   return (
     <main className={`${s.scope} ${s.optionsPage}`} data-layout="market-insight" data-testid="market-insight-screen" data-symbol={symbol}>
       <h1 className="ui-sr">Option chain · {symbol}</h1>
@@ -451,7 +454,7 @@ export function bigTableBody(id, ctx) {
   const { symbol, symbols, session, now, data, renderers, actions } = ctx;
   if (id === 'chain') return renderers.chain({ symbol, symbols, setSymbol: actions.setSymbol, chain: data.chain, atm: data.atm, session, now });
   if (id === 'matrix') return renderers.matrix({ symbol, atm: data.atm, session, now, onOpenChart: actions.openChart });
-  if (id === 'confluence') return renderers.confluence({ symbol, session, now, onOpenChart: actions.openChart });
+  if (id === 'confluence') return renderers.confluence({ symbol, session, now, onOpenChart: actions.openChart, compact: true });
   return null;
 }
 
@@ -469,7 +472,7 @@ function ExpiryChain({ ctx, expiry }) {
  * LAYOUT EXCEPTION (owner 16 Nov 2026, asked for by the owner themself): this section spans the full page width, an
  * explicit exception to the card grid; it is marked data-full-width for the layout. Do not fold it into the grid. Shared
  * card classes only (ui-card, ui-card-head, ui-card-title, ui-card-body, ui-btn, ui-state); its CSS module holds only the
- * sticky header and the scroll boxes.
+ * sticky header, the scroll boxes and the half / full width of each table (T-3681: packSpans by the table's shape).
  */
 export function TablesSection({ ctx, indices = null }) {
   const { symbol, data } = ctx;
@@ -478,6 +481,7 @@ export function TablesSection({ ctx, indices = null }) {
   const [picked, setPicked] = useState(null);
   const expiry = picked && picked !== nearest && expiries.includes(picked) ? picked : null;   // null: the nearest
   const picks = symbolPicks({ indices }).indices.filter(i => i.recorded);
+  const spans = packSpans(BIG_TABLES.map(tb => tb.shape));
   return (
     <section id="option-tables" className={`ui-card ${s.tablesSection}`} data-full-width="" data-testid="option-tables-section" aria-label={`Option tables · ${symbol}`}>
       <header className={`ui-card-head ${s.tablesHead}`} data-tables-head="">
@@ -498,26 +502,50 @@ export function TablesSection({ ctx, indices = null }) {
         </div>
         <span className="ui-state">Reference only. Kite-derived.</span>
       </header>
-      {BIG_TABLES.map(tb => (
-        <div key={tb.id} className={`ui-card-body ${s.tablesPart}`} data-big-table={tb.id}>
+      <div className={s.spanGrid}>
+      {BIG_TABLES.map((tb, i) => (
+        <div key={tb.id} className={`ui-card-body ${s.tablesPart}`} data-big-table={tb.id} data-span={spans[i]}>
           <h3 className="ui-card-title">{tb.title}</h3>
-          <p className="ui-state">{tb.desc} (from {tb.from}){tb.id !== 'chain' && expiry ? ' Nearest expiry.' : ''}</p>
+          <p className="ui-state" title={`from ${tb.from}`}>{tb.desc}{tb.id !== 'chain' && expiry ? ' Nearest expiry.' : ''}</p>
           <div className={s.tablesBody}>{tb.id === 'chain' && expiry ? <ExpiryChain ctx={ctx} expiry={expiry} /> : bigTableBody(tb.id, ctx)}</div>
         </div>
       ))}
+      </div>
     </section>
   );
 }
 
-/** T-3663 (owner 16 Nov 2026): the Positions over time and Option chart rows: always shown, the full width, no popup. */
-export function chartRows(ctx, chartRequest) {
-  return Object.entries(CHART_ROWS).map(([drawer, id]) => {
-    const d = DRAWERS[drawer];
-    return { id, title: d.short, urgency: 'info', help: `${d.title}: ${d.desc}`,
-      chip: <span className="ui-state">from {d.from} · Reference only. Kite-derived.</span>,
-      body: <div data-chart-row={drawer}>{drawerBody(drawer, ctx, chartRequest)}</div> };
-  });
+/**
+ * T-3681 (owner 16 Nov 2026: the charts were stacked, 3300 px of page): ONE chart area, a full-width row after every
+ * card (layout.json grid.fullRow), with a picker. The viewer shows one chart or several; picked charts that fit half sit
+ * side by side, a wide one takes the full width (packSpans). Only the picked charts are drawn (and read).
+ */
+export function chartRows(ctx, chartRequest, picked = DEFAULT_CHARTS, onToggle = null) {
+  const shown = CHARTS.filter(c => (picked || DEFAULT_CHARTS).includes(c.id));
+  const spans = packSpans(shown);
+  const picker = (
+    <div role="group" aria-label="Charts" className={s.tablesPicks} data-chart-picker="">
+      {CHARTS.map(c => (
+        <button key={c.id} type="button" className="ui-btn" data-chart-pick={c.id} aria-pressed={shown.some(x => x.id === c.id)}
+          title={DRAWERS[c.id].title} onClick={() => onToggle && onToggle(c.id)}>{DRAWERS[c.id].short}</button>
+      ))}
+    </div>
+  );
+  return [{ id: CHART_AREA, title: 'Option charts', urgency: 'info', help: CHARTS.map(c => `${DRAWERS[c.id].title}: ${DRAWERS[c.id].desc}`).join(' '),
+    // UI WP-2 (spec OC13): the source in plain words, never the names of the original's tabs
+    chip: <span className="ui-state" data-testid="charts-source" title={CHARTS.map(c => `from ${DRAWERS[c.id].from}`).join(' · ')}>{chartsSource(ctx.session)}</span>,
+    body: (
+      <div className={s.chartArea}>
+        {picker}
+        <div className={s.spanGrid}>
+          {shown.map((c, i) => <div key={c.id} data-chart-row={c.id} data-span={spans[i]} className={s.tablesPart}>
+            {shown.length > 1 ? <h3 className="ui-card-title">{DRAWERS[c.id].short}</h3> : null}{drawerBody(c.id, ctx, chartRequest)}</div>)}
+        </div>
+      </div>) }];
 }
+
+/** UI WP-2 (spec OC13): where the charts' numbers come from, in plain words; off-market they are the close's. */
+export const chartsSource = session => (session?.is_market_open ? 'Source: Kite · reference only' : 'Source: Kite, last values at the close · reference only');
 
 /** Drawer contents (and the chart rows' bodies); called only while drawn. */
 export function drawerBody(id, ctx, chartRequest) {

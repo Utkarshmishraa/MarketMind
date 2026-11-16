@@ -6,6 +6,10 @@ import styles from './ui.module.css';
 // T-1212: the one table. Columns say how to show a cell (`render`) and what to sort by (`sortValue`, a field read,
 // not a calculation). Above `virtualizeAbove` rows (default 200) only the visible window is rendered, with spacer rows
 // keeping the scroll height; no virtualisation library is added for this.
+// UI refinement X4 (review of 16 Nov 2026: tables scrolled sideways inside cards at 1366 and on a phone): `face` names
+// the columns drawn in the table (the priority columns); every other column opens under its row with "More" as label /
+// value pairs, so a table fits its card. On a phone (the one phone query) every row is stacked: one block per row, each
+// cell with its column's label (data-label), so nothing scrolls sideways.
 export interface Column<Row> {
   key: string;
   header: ReactNode;
@@ -14,6 +18,8 @@ export interface Column<Row> {
   sortValue?: (row: Row) => string | number | null | undefined;
   align?: 'start' | 'end' | 'center';
   width?: string;
+  /** plain text of the header (the stacked phone row's label and the More pairs); defaults to a string header */
+  label?: string;
 }
 
 export type SortDir = 'asc' | 'desc';
@@ -33,6 +39,19 @@ export interface DataTableProps<Row> {
   virtualizeAbove?: number;
   /** Scroll height of a virtualised table in px (default 480). */
   height?: number;
+  /** UI refinement X4: the column keys on the face; the others open under the row ("More"). Default: every column. */
+  face?: ReadonlyArray<string>;
+}
+
+/** The plain label of a column (its `label`, a string header, else its key). Exported for tests. */
+export const columnLabel = <Row,>(c: Column<Row>): string => c.label ?? (typeof c.header === 'string' ? c.header : c.key);
+
+/** The face and the folded columns for a `face` list (unknown keys ignored; an empty face keeps every column). */
+export function splitColumns<Row>(columns: ReadonlyArray<Column<Row>>, face?: ReadonlyArray<string>) {
+  if (!face || !face.length) return {shown: columns.slice(), more: [] as Column<Row>[]};
+  const keep = new Set(face);
+  const shown = columns.filter((c) => keep.has(c.key));
+  return shown.length ? {shown, more: columns.filter((c) => !keep.has(c.key))} : {shown: columns.slice(), more: [] as Column<Row>[]};
 }
 
 export const ROW_HEIGHT = 32;
@@ -64,12 +83,15 @@ export function visibleWindow(total: number, scrollTop: number, height: number, 
   return {start, end};
 }
 
-export default function DataTable<Row>({columns, rows, rowKey, label, initialSort, empty, onSortChange, virtualizeAbove = 200, height = 480}: DataTableProps<Row>) {
+export default function DataTable<Row>({columns: all, rows, rowKey, label, initialSort, empty, onSortChange, virtualizeAbove = 200, height = 480, face}: DataTableProps<Row>) {
   const [sort, setSort] = useState<SortState | undefined>(initialSort);
+  const [opened, setOpened] = useState<Record<string, boolean>>({});
+  const {shown: columns, more} = useMemo(() => splitColumns(all, face), [all, face]);
+  const cell = (c: Column<Row>, row: Row) => (c.render ? c.render(row) : String((row as Record<string, unknown>)[c.key] ?? ''));
   const [scrollTop, setScrollTop] = useState(0);
   const sorted = useMemo(
-    () => sortRows(rows || [], columns.find((c) => c.key === sort?.key), sort?.dir || 'asc'),
-    [rows, columns, sort],
+    () => sortRows(rows || [], all.find((c) => c.key === sort?.key), sort?.dir || 'asc'),
+    [rows, all, sort],
   );
   if (!sorted.length) return <>{empty ?? null}</>;
 
@@ -83,11 +105,12 @@ export default function DataTable<Row>({columns, rows, rowKey, label, initialSor
   const onScroll = virtual ? (event: UIEvent<HTMLDivElement>) => setScrollTop(event.currentTarget.scrollTop) : undefined;
 
   return (
-    <div className={styles.tableWrap} data-ui="data-table" data-virtual={virtual ? 'true' : undefined}
+    <div className={styles.tableWrap} data-ui="data-table" data-stack="phone" data-virtual={virtual ? 'true' : undefined}
       style={virtual ? {maxHeight: height, overflowY: 'auto'} : undefined} onScroll={onScroll}>
       <table className={styles.table} aria-label={label} aria-rowcount={sorted.length + 1}>
         <thead>
           <tr>
+            {more.length ? <th scope="col" className={styles.moreCol}><span className="ui-sr">More</span></th> : null}
             {columns.map((c) => {
               const active = sort?.key === c.key;
               const ariaSort = active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : c.sortValue ? 'none' : undefined;
@@ -105,13 +128,24 @@ export default function DataTable<Row>({columns, rows, rowKey, label, initialSor
         </thead>
         <tbody>
           {start > 0 ? <tr aria-hidden="true" data-spacer="top" style={{height: start * ROW_HEIGHT}} /> : null}
-          {sorted.slice(start, end).map((row, i) => (
-            <tr key={rowKey(row)} aria-rowindex={start + i + 2} style={virtual ? {height: ROW_HEIGHT} : undefined}>
-              {columns.map((c) => (
-                <td key={c.key} data-align={c.align}>{c.render ? c.render(row) : String((row as Record<string, unknown>)[c.key] ?? '')}</td>
-              ))}
-            </tr>
-          ))}
+          {sorted.slice(start, end).map((row, i) => {
+            const key = rowKey(row);
+            const open = Boolean(opened[key]);
+            return [
+              <tr key={key} aria-rowindex={start + i + 2} style={virtual ? {height: ROW_HEIGHT} : undefined}>
+                {more.length ? <td className={styles.moreCol} data-label="">
+                  <button type="button" className={styles.moreBtn} data-row-more={key} aria-expanded={open}
+                    aria-label={`${open ? 'Less' : 'More'} about this row`} onClick={() => setOpened((o) => ({...o, [key]: !o[key]}))}>{open ? '−' : '+'}</button>
+                </td> : null}
+                {columns.map((c) => (
+                  <td key={c.key} data-align={c.align} data-label={columnLabel(c)}>{cell(c, row)}</td>
+                ))}
+              </tr>,
+              open && more.length ? <tr key={`${key}:more`} data-row-detail={key}>
+                <td colSpan={columns.length + 1}><dl className={styles.morePairs}>{more.map((c) => <div key={c.key}><dt>{columnLabel(c)}</dt><dd>{cell(c, row)}</dd></div>)}</dl></td>
+              </tr> : null,
+            ];
+          })}
           {end < sorted.length ? <tr aria-hidden="true" data-spacer="bottom" style={{height: (sorted.length - end) * ROW_HEIGHT}} /> : null}
         </tbody>
       </table>

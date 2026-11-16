@@ -43,7 +43,8 @@ describe('T-3611 marks on every story', () => {
 
   it('a row carries its chips and the drawer its marks, times and event', () => {
     const row = wrap(<StoryRows stories={[story(OFFICIAL)]} now={NOW} />);
-    expect(row).toContain('data-testid="news-mark-official"');
+    // UI WP-2 (spec N7): two chips on a row (high impact, corrected); Official is named in the "+1" tooltip
+    expect(row).toMatch(/data-testid="news-more-chips" title="Official">\+1</);
     expect(row).toContain('data-testid="news-mark-high"');
     expect(row).toContain('Corrected');
     const full = wrap(<StoryFull story={story(OFFICIAL)} />);
@@ -146,7 +147,7 @@ describe('T-3611 the Events card and System', () => {
     const view = eventsView(plan, '', {id: 'SESSION'});
     const up = view.groups.find((g: any) => g.when === 'Coming up');
     expect(up.items.map((e: any) => e.label)).toEqual([expect.stringContaining('Results (F&O stocks): SIMULATED'),
-      expect.stringContaining('scheduled 19:00 IST, released 19:02 IST')]);
+      expect.stringContaining('19:00 · SIMULATED US CPI, released 19:02 IST')]);   // UI WP-2 (spec H11): the IST time first
     expect(eventsView({calendar: {events_today: []}}, '', {id: 'SESSION'}).groups.some((g: any) => g.when === 'Coming up')).toBe(false);
   });
 

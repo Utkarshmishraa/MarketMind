@@ -6,6 +6,7 @@
 import {exactMoney, fixed} from '@/lib/ui-core/money.js';
 import {dayLabel} from '@/lib/market-calendar.js';
 import EmptyState from '@/components/ui/EmptyState';
+import {Chip} from '@/components/ui';
 
 const HIDDEN = 'Rupee figures hidden on this host';
 const PER = {monthly: 'a month', weekly: 'a week', quarterly: 'a quarter'};
@@ -72,7 +73,7 @@ export function mutualFundsCards(data, {showRupees = false, choice = 'both', pen
   const shown = one.length ? one : accounts;
   return shown.map((a, i) => ({id: i === 0 ? 'mf' : `mf-${a.id}`, title: many ? `Mutual funds · ${a.label || a.id}` : 'Mutual funds',
     ...(a.ok ? {} : {state: 'na', reason: a.detail || 'Not read'}),
-    chip: <span className="ui-chip" data-tone={a.ok ? 'ok' : 'info'}>{a.ok ? 'read-only' : a.loggedIn === false ? 'not logged in' : 'not read'}</span>,
+    chip: <Chip tone={a.ok ? 'ok' : 'info'}>{a.ok ? 'read-only' : a.loggedIn === false ? 'not logged in' : 'not read'}</Chip>,
     body: a.ok ? <MutualFundsBody account={a} showRupees={showRupees} />
       : <p className="ui-state" role="status" data-testid="mf-unread">{a.detail || 'Not read'}</p>}));
 }

@@ -4,7 +4,7 @@ import {describe, expect, it} from 'vitest';
 
 const files = [
   'system/accounts/Accounts.module.css',   // the broker accounts card
-  'portfolio/PortfolioPage.jsx',
+  'portfolio/portfolio.module.css',   // UI WP-3: the Holdings page's colours left its JSX (the shared DataTable); its CSS keeps the tokens
   'trades/Trades.module.css',   // owner 8 Nov 2026: the rebuilt Trades page, shared tokens only
   'personal/CopyKiteSymbol.module.css',
   'settings/Settings.module.css',   // R11-34

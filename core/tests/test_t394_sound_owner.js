@@ -17,11 +17,11 @@ const now = () => clock;
 const tab = (storage, id, extra = {}) => fx.createSoundOwner({storage, id, now, ...extra});
 const owners = list => list.filter(t => t.elect()).map(t => t.id);
 
-test('election: a desk record wins, else the most recently focused; stale records are ignored; ties are stable', () => {
+test('election: the most recently focused wins; stale records are ignored; ties are stable (16 Nov: the retired Desk rank is gone)', () => {
   const t = 5000;
   assert.equal(fx.electSoundOwner([], t), null);
   assert.equal(fx.electSoundOwner([{id: 'a', focusedAt: 1, seen: t}, {id: 'b', focusedAt: 2, seen: t}], t), 'b');
-  assert.equal(fx.electSoundOwner([{id: 'a', focusedAt: 9, seen: t}, {id: 'b', desk: true, focusedAt: 2, seen: t}], t), 'b');
+  assert.equal(fx.electSoundOwner([{id: 'a', focusedAt: 9, seen: t}, {id: 'b', desk: true, focusedAt: 2, seen: t}], t), 'a');   // a stale desk flag no longer outranks focus
   assert.equal(fx.electSoundOwner([{id: 'a', focusedAt: 9, seen: t - fx.OWNER_STALE_MS - 1}, {id: 'b', focusedAt: 2, seen: t}], t), 'b');
   assert.equal(fx.electSoundOwner([{id: 'b', focusedAt: 3, seen: t}, {id: 'a', focusedAt: 3, seen: t}], t), 'a');
   assert.ok(fx.OWNER_STALE_MS > 60000, 'longer than the 1-minute timer alignment of hidden tabs');
@@ -34,10 +34,8 @@ test('three Server tabs on one origin: exactly one owner, and it follows focus',
   assert.deepEqual(owners([a, b, c]), ['B']);
   clock += 1000; c.update({focusedAt: clock});            // the user focuses tab C
   assert.deepEqual(owners([a, b, c]), ['C']);
-  b.update({desk: true});                                  // B opens the desk: the desk tab wins over focus
-  assert.deepEqual(owners([a, b, c]), ['B']);
-  b.leave();                                               // the desk tab closes (pagehide)
-  assert.deepEqual(owners([a, c]), ['C']);
+  c.leave();                                               // the focused tab closes (pagehide): the next most recent owns
+  assert.deepEqual(owners([a, b]), ['B']);
 });
 
 test('a crashed owner stops counting after the stale time; storage blocked = the tab owns itself (never silent by error)', () => {

@@ -19,6 +19,31 @@ from ideas.tomorrow_watchlist_read import KEY_TO_ROOT
 SIDE_OF_WAY = {"up": "CE", "down": "PE"}
 WATCHLIST, INDEX = "watchlist", "index"
 SCANNER = "scanner"   # owner 12 Nov 2026: a Next up shortlist row (ideas/ideas/next_up.py), only with option_lane.scanner_feed
+# T-3704 (owner 16 Nov 2026): a range and volume expansion through a level in any F&O stock (option_lane/shock.py, found
+# by the Next up scan of every F&O stock), only with option_lane.shock enabled; EXPERIMENTAL
+SHOCK = "shock"
+# owner 16 Nov 2026: a range expansion through an intraday level on an index, judged on its own trend
+# (option_lane/expansion.py), only with option_lane.index_expansion enabled; EXPERIMENTAL
+INDEX_EXPANSION = "index_expansion"
+# 17 Nov 2026 (the 16 Nov index replay: 23 of 32 moves caught, the 6 priced alerts all missed T1): each source of its own
+# rule has a ``mode`` in its config block. ``alert`` = its decisions alert as every lane row; ``paper`` = a decision that
+# passes every check is recorded and tracked exactly as an alert (idea, paper ledger, lane log) but raises no alert,
+# takes no budget or cap and is shown on Ideas as a Paper Watch row (ideas/ideas/paper_only.py). One switch flips it.
+ALERT_MODE, PAPER_MODE = "alert", "paper"
+MODES = (ALERT_MODE, PAPER_MODE)
+DEFAULT_MODE = {SHOCK: ALERT_MODE, INDEX_EXPANSION: PAPER_MODE}   # a block without ``mode``: alert / paper first
+
+
+def source_mode(block: dict, source: str) -> str | None:
+    """The block's ``mode`` (its source's default when absent); None when it is not one of MODES (the caller's config
+    check then fails closed)."""
+    mode = block.get("mode", DEFAULT_MODE[source])
+    return mode if mode in MODES else None
+
+
+def paper_sources(*cfgs: tuple[str, dict | None]) -> frozenset[str]:
+    """The sources of ``(source, its checked settings)`` switched to paper (a source switched off is none)."""
+    return frozenset(source for source, cfg in cfgs if cfg is not None and cfg.get("mode") == PAPER_MODE)
 # the family of a level row: the evening list's own names (ideas/tomorrow_watchlist.LEVEL_FAMILY), so the list's
 # record of what fired matches the lane's ideas
 INDEX_FAMILY = {"CE": "STAGED_BREAKOUT", "PE": "STAGED_BREAKDOWN"}

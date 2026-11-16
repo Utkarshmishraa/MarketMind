@@ -5,6 +5,11 @@ import {anchoredTime, enforcementChip, gateBlock, plainWords} from '@/components
 import {readableValue} from './setting-value';
 
 export const displayWords = value => plainWords(String(value ?? '')).text;
+// UI refinement ST6 / A2 (review of 16 Nov 2026: "limits 16 / ops 119 / rules 141 / data 66 / engine 20", "rules 1 / ops
+// 6"): the settings registry's groups in plain words (the registry class stays in the row's tooltip)
+export const GROUP_WORDS = Object.freeze({limits: 'Risk limits', ops: 'Jobs and machine', rules: 'Alert rules', data: 'Data',
+  engine: 'Idea engine', alerts: 'Alerts', safety: 'Safety', ui: 'Screens', ai: 'AI', backtest: 'Research', research: 'Research'});
+export const groupWords = group => GROUP_WORDS[String(group || '').toLowerCase()] || displayWords(group);
 
 /** One setting's value in plain words: secrets only as set / not set; anchored times with their clock in the tooltip. */
 export function settingValue(row) {
@@ -76,7 +81,7 @@ export function settingsGroups(rows, query = '', controls = []) {
     const group = row.group || row.category || 'Other settings';
     grouped.set(group, [...(grouped.get(group) || []), row]);
   }
-  return [...out, ...[...grouped.entries()].map(([group, items]) => ({group, title: displayWords(group), rows: items.map((row, i) => settingRow(row, i, group, gate))}))];
+  return [...out, ...[...grouped.entries()].map(([group, items]) => ({group, title: groupWords(group), rows: items.map((row, i) => settingRow(row, i, group, gate))}))];
 }
 
 /** System › Kite and accounts: the broker accounts grouped by broker; an unreadable body is empty. */

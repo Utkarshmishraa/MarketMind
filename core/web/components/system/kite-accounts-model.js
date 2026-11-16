@@ -56,8 +56,8 @@ export function furtherKiteAccounts({dev = false, query} = {}) {
   return {state: 'available', rows, text: ''};
 }
 
-/** The strip: Kite login · Kite API use · Broker accounts. */
-export function kiteAccountsKpis({state, usage, boardFailed = false, accounts, accountsFailed = false}) {
+/** The strip: Kite login · Kite API use (UI refinement K4: the broker accounts are their card's, not a third tile). */
+export function kiteAccountsKpis({state, usage, boardFailed = false}) {
   const login = state ? {id: 'login', label: 'Kite login', value: LOGIN_WORDS[state.code] || 'Not known', state: STATE[state.tone] || 'info',
     change: state.code === 'CONNECTED' ? (state.validUntil ? `until ${state.validUntil}` : '') : state.code === 'DEV_PC' ? 'dev PC' : '',
     help: state.line, source: 'MarketMind server Kite status'}
@@ -68,10 +68,5 @@ export function kiteAccountsKpis({state, usage, boardFailed = false, accounts, a
     : boardFailed ? {id: 'use', label: 'Kite API use', value: null, reason: 'the operations board did not answer', source: SOURCE}
       : usage === undefined ? {id: 'use', label: 'Kite API use', value: null, loading: true, source: SOURCE}
         : {id: 'use', label: 'Kite API use', value: null, reason: 'the limiter count is not reported', source: SOURCE};
-  const list = Array.isArray(accounts) ? accounts : null;
-  const acc = list ? {id: 'accounts', label: 'Broker accounts', value: String(list.length), change: list.find(a => a.active)?.nickname || (list.length ? 'none active' : 'none added'),
-    state: 'info', help: 'Broker accounts added for holdings sync (read-only).', source: 'MarketMind server broker accounts'}
-    : accountsFailed ? {id: 'accounts', label: 'Broker accounts', value: null, reason: 'the broker accounts did not answer', source: SOURCE}
-      : {id: 'accounts', label: 'Broker accounts', value: null, loading: true, source: SOURCE};
-  return [login, use, acc];
+  return [login, use];
 }

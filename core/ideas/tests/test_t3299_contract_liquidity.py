@@ -115,13 +115,20 @@ def test_a_stale_quote_or_missing_data_never_alerts():
     assert check.judge((None, "no quote came back"), PAYLOAD, NOW, CLOSE, _cfg()).failed == check.PRICE
     crossed = check.judge(_quote(bid=101.0, ask=100.0), PAYLOAD, NOW, CLOSE, _cfg())
     assert crossed.failed == check.PRICE and "no bid and ask" in crossed.words
-    assert check.judge(_quote(oi=None), PAYLOAD, NOW, CLOSE, _cfg()).failed == check.OI
+    # review A P0-2: a quote that came back without open interest is our own failed read (tried again), never an OI refusal
+    no_oi = check.judge(_quote(oi=None), PAYLOAD, NOW, CLOSE, _cfg())
+    assert no_oi.failed == check.PRICE and not no_oi.final
 
 
 # ------------------------------------------------------------------------------------------------ 018 execution
 def test_entry_at_the_ask_exit_at_the_bid_with_slippage_and_the_cost_shown():
-    assert execution.settings(load_params()) == {"slippage_ticks": 0}
+    # committee review 17 Nov 2026 (L27): unmeasured slippage is not zero: the default is one tick, once each way
+    default = execution.settings(load_params())
+    assert default == {"slippage_ticks": 1}
     facts = check.judge(_quote(), PAYLOAD, NOW, CLOSE, _cfg()).facts
+    one = execution.costs(facts, 75, 0.05, default)
+    assert (one["entry_fill_estimate"], one["exit_fill_estimate_now"], one["est_cost_per_lot"]) == (100.05, 99.45, 45.0)
+    assert execution.entry_price(100.0, 0.05, default) == 100.05
     zero = execution.costs(facts, 75, 0.05, {"slippage_ticks": 0})
     assert (zero["entry_basis"], zero["exit_basis"]) == ("ask", "bid")
     assert (zero["entry_fill_estimate"], zero["exit_fill_estimate_now"], zero["est_cost_per_lot"]) == (100.0, 99.5, 37.5)

@@ -68,8 +68,8 @@ describe('T-898 M20: one meaning per build-up colour', () => {
       }
     }
     // the old bug: PE short build-up ("consistent with put writing", bullish for the service) was painted bearish
-    expect(renderToStaticMarkup(<BuildupPill value="SHORT_BUILDUP" side="PE" />)).toContain('data-tone="bull"');
-    expect(renderToStaticMarkup(<BuildupPill value="SHORT_BUILDUP" side="CE" />)).toContain('data-tone="bear"');
+    expect(renderToStaticMarkup(<BuildupPill value="SHORT_BUILDUP" side="PE" />)).toContain('data-tone="ok"');   // UI WP-2: the one chip's tones (lib/labels chipTone)
+    expect(renderToStaticMarkup(<BuildupPill value="SHORT_BUILDUP" side="CE" />)).toContain('data-tone="crit"');
     expect(buildupLabel('SHORT_BUILDUP').tone).toBe('neutral');            // no leg: never a guessed direction
     expect(buildupLabel(null, 'PE')).toMatchObject({ name: 'Unclassified', tone: 'neutral' });
   });
@@ -81,7 +81,7 @@ describe('T-898 M20: one meaning per build-up colour', () => {
     // the Q2 card only: since T-3663 (owner 16 Nov) the chart rows (the option chart's own build-up pills) and then the big tables follow the cards
     const cards = html.slice(0, html.indexOf(`data-card="${CHART_ROWS.oi}"`));
     const pills = [...cards.matchAll(/data-tone="(\w+)"[^>]*title="Short buildup \(backend class\)"/g)].map(m => m[1]);
-    expect(pills.sort()).toEqual(['bear', 'bull']);                       // CE short build-up bearish, PE short build-up bullish
+    expect(pills.sort()).toEqual(['crit', 'ok']);   // the one chip's tones (lib/labels chipTone):                     // CE short build-up bearish, PE short build-up bullish
   });
 });
 

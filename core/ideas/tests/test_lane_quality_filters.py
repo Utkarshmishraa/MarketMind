@@ -68,12 +68,15 @@ def test_spread_and_oi_tighter_than_the_four_tests():
     assert thin.failed == check.QUALITY and "OI 150 lots" in thin.words
 
 
-def test_a_replay_bar_quote_is_judged_on_price_and_tick_only():
-    bar = ({"replay_bars": True, "source": "REPLAY_BARS", "timestamp": (NOW - timedelta(seconds=5)).isoformat(),
-            "leg": {"lastPrice": 3.0}}, None)
+def test_a_replay_bar_quote_runs_every_quality_filter_on_its_estimates():
+    """Review C F-1 (17 Nov 2026): a bar-priced replay quote carries estimated bid, ask and OI; the quality filters
+    judge them (before, OI and spread were "not recorded" and passed unjudged)."""
+    quote, _why = _quote()
+    bar = ({**quote, "source": "RECORDED_BARS", check.REPLAY_BARS: {"spread": "measured"}}, None)
     assert check.judge(bar, CONTRACT, NOW, CLOSE, cfg(min_premium=20)).failed == check.QUALITY
-    passed = check.judge(bar, CONTRACT, NOW, CLOSE, cfg(min_oi_lots=500))
-    assert passed.passed and passed.facts["quality"]["oi_lots"] == check.NOT_RECORDED
+    refused = check.judge(bar, CONTRACT, NOW, CLOSE, cfg(min_oi_lots=600))     # 500 lots estimated
+    assert refused.failed == check.QUALITY and refused.facts["judged_on"] == check.BARS_ESTIMATED
+    assert check.judge(bar, CONTRACT, NOW, CLOSE, cfg(min_oi_lots=500)).passed
 
 
 def test_a_quality_refusal_is_log_only_never_a_desk_row():

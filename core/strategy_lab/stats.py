@@ -1,27 +1,18 @@
-"""Session-clustered bootstrap of mean R (moved from strategy_lab/replay.py for T-1244, unchanged maths): the one
-interval used by the S01-S03 replay and the user-strategy night replay. Pure Python; imports nothing of the engine."""
+"""Session-clustered bootstrap interval of mean R used by the S01-S03 replay and the user-strategy night replay (T-1244);
+its resampling is the one research bootstrap, backtest.quant.resample.cluster_means (imported on call)."""
 from __future__ import annotations
 
-import random
-from collections import defaultdict
-from statistics import mean
 from typing import Iterable, Optional
 
 
 def bootstrap_ci(trades: Iterable, samples: int = 2000, seed: int = 7) -> tuple[Optional[float], Optional[float]]:
     """95% interval of the mean R, resampling whole sessions; ``trades`` need ``.session`` and ``.r``."""
-    by_session = defaultdict(list)
-    for t in trades:
-        by_session[t.session].append(t.r)
-    keys = list(by_session)
-    if len(keys) < 2:
+    pairs = [(t.session, t.r) for t in trades]
+    if len({str(s) for s, _ in pairs}) < 2:
         return None, None
-    rnd = random.Random(seed)
-    means = []
-    for _ in range(samples):
-        pick = [r for k in (rnd.choice(keys) for _ in keys) for r in by_session[k]]
-        means.append(mean(pick))
-    means.sort()
+    from backtest.quant.resample import cluster_means   # the one bootstrap (audit 16 Nov 2026, F4)
+    draws, _ = cluster_means([r for _, r in pairs], [s for s, _ in pairs], reps=int(samples), seed=seed)
+    means = sorted(float(m) for m in draws)
     return round(means[int(0.025 * samples)], 4), round(means[int(0.975 * samples) - 1], 4)
 
 

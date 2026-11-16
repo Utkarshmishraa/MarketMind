@@ -355,10 +355,11 @@ def ticks_block(engine: dict | None, engine_error: str | None, phase: str, today
             "instrument_capacity": engine.get("instrument_capacity")}   # T-3050: instruments against Kite's limit
 
 
-def raw_capture_line(engine: dict | None) -> dict | None:
+def raw_capture_line(engine: dict | None, phase: str = "session") -> dict | None:
     """MVP-008 (owner 11 Nov 2026): the collector's raw capture verdict in its own words (collector/raw_capture.py
     CaptureHealth: act = a data failure, check = minutes with no update, ok = capturing or market closed). It raises the
-    card's level, so a data failure never looks like a quiet market. None when the engine did not answer or is older."""
+    card's level, so a data failure never looks like a quiet market. None when the engine did not answer or is older.
+    ``phase`` (phase_of): off-market the coverage rows count what was updated today (T-3710)."""
     raw = (engine or {}).get("raw_capture")
     if not isinstance(raw, dict) or not raw.get("word"):
         return None
@@ -370,7 +371,7 @@ def raw_capture_line(engine: dict | None) -> dict | None:
     return {"label": "Raw market capture", "word": str(raw["word"]), "tone": raw.get("level") or "check",
             "text": f"{raw.get('text') or ''}.{cover}{(' Check: ' + checks + '.') if checks else ''}".strip(),
             "subscribed": inst.get("subscribed"), "received": inst.get("received"),
-            "coverage_rows": coverage_rows(cov)}
+            "coverage_rows": coverage_rows(cov, phase)}
 
 
 def stream_facts(engine: dict | None, engine_error: str | None, today: str) -> dict:
@@ -399,12 +400,15 @@ EXCHANGE_WORDS = {"NFO": "NSE F&O", "BFO": "BSE F&O"}
 BAND_WORDS = {"near": "near the money", "wings": "spread wings and hedges", "far": "far strikes", "future": "futures"}
 
 
-def coverage_rows(cov: dict) -> list[dict]:
+def coverage_rows(cov: dict, phase: str = "session") -> list[dict]:
     """T-3515: captured vs not captured in plain words, one row per exchange and strike band (collector coverage record
     ``bands``: intended, subscribed now, seen today). A count, never 'complete': every row names what is NOT captured;
-    a BSE row says its quiet contracts are not judged (no BSE session in the one schedule)."""
+    a BSE row says its quiet contracts are not judged (no BSE session in the one schedule).
+    T-3710: the value is the contracts updated today (seen), never "subscribed now": after the close the sockets are
+    idle, so "0 of N captured" read as a loss. Outside the session a row is information (nothing is held to lose)."""
     rows = []
     unjudged = cov.get("unjudged") or {}
+    in_session = phase == "session"
     for b in cov.get("bands") or []:
         ex, band = str(b.get("exchange") or ""), str(b.get("band") or "")
         intended, sub, seen = (int(b.get(k) or 0) for k in ("intended", "subscribed", "seen"))
@@ -412,12 +416,16 @@ def coverage_rows(cov: dict) -> list[dict]:
             continue
         label = f"{EXCHANGE_WORDS.get(ex, ex)} {BAND_WORDS.get(band, band)}"
         missing = intended - sub
-        text = (f"{label}: {sub:,} of {intended:,} contracts captured now, {seen:,} updated today; "
-                f"{missing:,} not captured.")
+        if in_session:
+            text = (f"{label}: {sub:,} of {intended:,} contracts captured now, {seen:,} updated today; "
+                    f"{missing:,} not captured.")
+        else:
+            text = (f"{label}: {seen:,} of {intended:,} contracts updated today; {max(intended - seen, 0):,} not "
+                    "updated. Market closed: no contract is held now.")
         if ex in unjudged:
             text += " BSE session hours are not verified, so a quiet BSE contract is not judged."
-        rows.append({"key": f"{ex}-{band}", "label": label, "value": f"{sub:,} of {intended:,} captured",
-                     "level": "info" if not missing else "watch", "text": text})
+        rows.append({"key": f"{ex}-{band}", "label": label, "value": f"{seen:,} of {intended:,} updated today",
+                     "level": "watch" if in_session and missing else "info", "text": text})
     return rows
 
 
@@ -485,7 +493,7 @@ def build_view(now: datetime, *, schedule, live: dict[str, dict], record: dict |
     rows.update({k: history_row(k, layers.get(k), history_window, phase, schedule,
                                 record_error or "not in the data coverage record") for k in HISTORY})
     datasets = [rows[k] for k in ORDER]
-    raw = raw_capture_line(engine)
+    raw = raw_capture_line(engine, phase)
     toned = datasets + ([raw] if raw else [])
     level = next((lv for lv in LEVELS if any(TONE_LEVEL.get(r["tone"]) == lv for r in toned)), "ok")
     act = [r["label"] for r in toned if r["tone"] == "act"]

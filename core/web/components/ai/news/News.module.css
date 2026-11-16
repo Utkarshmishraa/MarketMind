@@ -18,6 +18,17 @@
 .actions { display: inline-flex; gap: 6px; margin-left: auto; }
 .actions button { box-sizing: border-box; height: 22px; padding-top: 0; padding-bottom: 0; }   /* the same height as the select and search box beside them; the touch floor (ui.css) still lifts it on a phone */
 .error { flex-basis: 100%; margin: 0; color: var(--act); }
+/* UI WP-2 (spec N5): the "Filters (n)" menu on the toolbar row; open, its body takes a full row under the toolbar */
+.filters { flex: none; }
+.filters > summary { cursor: pointer; list-style: none; min-height: var(--tap-min); display: inline-flex; align-items: center; }
+.filters > summary::-webkit-details-marker { display: none; }
+.filters[open] { flex: 1 1 100%; order: 10; }
+.filterBody { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp3) var(--gap); margin-top: var(--sp3); min-width: 0; }
+.filterBody > div { margin-bottom: 0; }
+/* UI WP-2 (spec N8, review 16 Nov: nine tap targets under the touch size on a phone): every control and row of this page
+   takes the one touch floor (ui.css --tap-min: the touch target on a coarse pointer, 0 with a mouse) */
+.toolbar select, .toolbar input:not([type='checkbox']), .actions button, .indexFilter a, .row, .filters > summary { min-height: var(--tap-min); }
+.indexFilter a { display: inline-flex; align-items: center; }
 
 /* rows: one per symbol (two lines) or per story (two lines); the whole row is the button that opens the drawer.
    T-2428: a narrow card wraps the first line (chips, time) instead of pushing the time out of the row */

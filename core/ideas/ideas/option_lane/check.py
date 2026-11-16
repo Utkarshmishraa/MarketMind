@@ -3,7 +3,7 @@
 
 (a) price: a readable live price: a live feed, bid and ask both there (ask >= bid > 0), quote age <= quote_max_age_s;
 (b) spread: half the bid-ask spread, as % of the middle, <= max_half_spread_pct;
-(c) open interest in lots >= min_oi_lots, then (T-3558) the day's traded volume in lots >= min_volume_lots (none: final);
+(c) open interest in lots >= min_oi_lots, then (T-3558) the day's traded volume in lots >= min_volume_lots;
 (d) time: minutes left in the session (the F&O close) >= min_minutes_left.
 
 T-3514 (review 13 Nov 2026): after (c), depth: the best bid AND best ask quantity each hold the order size
@@ -13,12 +13,10 @@ little is final (DEPTH). (b) and (c) are never looser than the approval's risk.y
 max_bid_ask_spread_percent >= 2 x max_half_spread_pct; T-3558: min_option_oi, min_option_volume, lots), because the Desk
 shows a lane row Ready to take only on the approval's OK quote (desk_action._lane_live): a looser limit sent alerts that
 could never be taken.
-
-A failed (d) is final. A failed (a) is retried on the next close, never sticky, while the trigger candle is at most
-``max_retry_closes`` one-minute closes old (``retry_over``). (b) and (c) are final for that trigger. Pure: no I/O, no
-clock of its own. Every word the trader sees is a label and its numbers (no codes).
-MM-MVP-017 (owner 11 Nov 2026): every evaluated contract stores its liquidity facts: quote age, bid and ask, the spread
-in rupees and %, open interest, volume and the best-level depth where the quote supplies them. The spread formulas:
+A failed (d) is final. A failed (a) (review A F-2: also a quote with no OI or volume) is retried on the next close
+while the candle is at most ``max_retry_closes`` closes old (``retry_over``), then a later candle tries again
+(fire.RETRIED_AFTER); (b) and (c) are final. Pure: no I/O, no clock; plain words. MM-MVP-017 (owner 11 Nov 2026): every
+evaluated contract stores its quote age, bid, ask, spread in rupees and %, OI, volume and depth. The spread formulas:
 
     mid = (ask + bid) / 2
     spread_rs = ask - bid                 spread_pct = spread_rs / mid x 100
@@ -38,15 +36,17 @@ null = not judged); a refusal is QUALITY, final, and written to the lane log onl
 so it never adds to what the trader reads. Evidence: local-data/reviews/2026-11-12-tuning.md (backtest.research.tuning).
 UNCALIBRATED.
 
-Test-a-day replay only: a quote carrying ``REPLAY_BARS`` (set by the replay's quote read, backtest.sandbox.lane_pass, for
-a contract the day's quote tape did not hold; no live quote read ever sets it) is priced from a 1-minute bar fetched
-after the session. It has no bid, ask or open interest, so (a) judges its bar price and age, (d) as always, and (b) and
-(c) are not judged: the verdict says so and its facts carry ``judged_on`` = "bars".
+Test-a-day replay only (review C F-1, 17 Nov 2026): a quote carrying ``REPLAY_BARS`` = {fact: where its estimate came
+from} (set by the replay's quote read, backtest.sandbox.lane_pass.BarEstimates, for a contract the day's quote tape did
+not hold; no live quote read ever sets it) is priced from a 1-minute bar with its bid, ask, open interest, volume and
+depth ESTIMATED from measured or recorded sources. Every test runs on it exactly as on a live quote; only the live-feed
+label of (a) is not asked of it. Its facts carry ``judged_on`` = BARS_ESTIMATED and ``estimated``, and its words say so.
+Any other value of the key (the old ``True``, which skipped (b) and (c)) is ignored: the quote is judged as a live one.
 """
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 
 from shared.contracts.money import rupee_price
@@ -55,6 +55,8 @@ PRICE, SPREAD, OI, TIME = "price", "spread", "oi", "time"
 TESTS = (PRICE, SPREAD, OI, TIME)
 VOLUME, DEPTH = "volume", "depth"     # MM-MVP-017: a scenario's extra liquidity tests (failed_check)
 QUALITY = "quality"                   # owner 12 Nov 2026: the optional quality filters (option_lane.quality)
+DATA = "data"   # review A F-2 (P0): OUR OWN bars read failed: its own reason, retried later (fire.RETRIED_AFTER)
+READ_ENDED = "Not alerted yet: could not read the quote for {} min; tried again on a later close"   # review A F-2
 OPEN_CAP = "open_cap"                 # owner 12 Nov 2026: a qualified alert refused while max_open_alerts are open
 OPEN_CAP_RANGE = (1, 50)              # the allowed range of option_lane.max_open_alerts (a config check)
 EXIT_PLAN, EXIT_CLOSE = "plan", "close"   # option_lane.exit_plan: the default plan exit, or hold to the F&O close
@@ -65,6 +67,7 @@ EXTRA_LIMITS = ("max_spread_rs", "min_volume", "min_depth_qty")   # a scenario's
 NOT_SUPPLIED = "not supplied"
 LIVE_SOURCES = frozenset({"KITE_LIVE", "NSE_LIVE", "FYERS_LIVE", "KITE_WS_LIVE"})   # = liquidity._LIVE (the live feeds)
 REPLAY_BARS = "replay_bars"   # the replay's bar-priced quote (see the module docstring); never on a live quote
+BARS_ESTIMATED = "bar-priced, checks estimated"   # an estimated replay quote's facts["judged_on"] and its words
 NOT_RECORDED = "not recorded"
 _NUMBERS = {"quote_max_age_s": (1, 120), "max_half_spread_pct": (0.05, 10), "min_oi_lots": (0, 100000),
             "min_volume_lots": (0, 100000), "min_minutes_left": (0, 120), "max_retry_closes": (1, 10),
@@ -185,7 +188,18 @@ class Verdict:
 def judge(answer, contract: dict, now: datetime, close_at: datetime | None, cfg: dict) -> Verdict:
     """The four tests on one contract's live quote. ``answer`` = (quote, why) as the quote read gives it; ``close_at`` =
     the session's F&O close (None: the day cannot say, the time test fails closed). ``cfg`` may carry a scenario's
-    ``EXTRA_LIMITS`` (judged after the four, only when above 0)."""
+    ``EXTRA_LIMITS`` (judged after the four, only when above 0). A replay's estimated quote (``REPLAY_BARS``) runs the
+    same tests and is labelled BARS_ESTIMATED."""
+    quote = answer[0] if isinstance(answer, tuple) and len(answer) == 2 else None
+    estimated = quote.get(REPLAY_BARS) if isinstance(quote, dict) and isinstance(quote.get(REPLAY_BARS), dict) else None
+    verdict = _judge(answer, contract, now, close_at, cfg, estimated is not None)
+    if estimated is None:
+        return verdict
+    return replace(verdict, words=f"{verdict.words} (replay: {BARS_ESTIMATED})",
+                   facts={**verdict.facts, "judged_on": BARS_ESTIMATED, "estimated": dict(estimated)})
+
+
+def _judge(answer, contract: dict, now: datetime, close_at: datetime | None, cfg: dict, estimated: bool) -> Verdict:
     quote, why = answer if isinstance(answer, tuple) and len(answer) == 2 else (None, "no quote came back")
     facts: dict = dict.fromkeys(("bid", "ask", "mid", "half_spread_pct", "oi_lots", "quote_age_s", "minutes_left", "source",
                                  "quote_at", "spread_rs", "spread_pct", "half_spread_rs", "volume", "bid_qty", "ask_qty",
@@ -197,8 +211,6 @@ def judge(answer, contract: dict, now: datetime, close_at: datetime | None, cfg:
         return Verdict(False, TIME, True, "Not alerted: session close could not be read", facts)
     if left < cfg["min_minutes_left"]:
         return Verdict(False, TIME, True, f"Not alerted: {left} min left (min {cfg['min_minutes_left']:g})", facts)
-    if isinstance(quote, dict) and quote.get(REPLAY_BARS) is True:
-        return _on_bars(quote, now, cfg, facts)
     if not isinstance(quote, dict) or not isinstance(quote.get("leg"), dict):
         reason = str(why or "no quote came back")
         return Verdict(False, PRICE, False, f"Price could not be read: {reason}", facts)
@@ -211,7 +223,7 @@ def judge(answer, contract: dict, now: datetime, close_at: datetime | None, cfg:
     age = (now - stamp).total_seconds() if stamp is not None else None
     if age is not None:
         facts["quote_age_s"] = round(max(0.0, age), 1)
-    if quote.get("source") not in LIVE_SOURCES:
+    if quote.get("source") not in LIVE_SOURCES and not estimated:
         return Verdict(False, PRICE, False, f"Price could not be read: not a live feed ({quote.get('source')})", facts)
     if stamp is None:
         return Verdict(False, PRICE, False, "Price could not be read: the quote has no time", facts)
@@ -233,16 +245,16 @@ def judge(answer, contract: dict, now: datetime, close_at: datetime | None, cfg:
     facts["oi_lots"] = None if oi is None else round(oi, 1)
     if half > cfg["max_half_spread_pct"]:
         return Verdict(False, SPREAD, True, f"Not alerted: spread {half:g}% (max {cfg['max_half_spread_pct']:g}%)", facts)
-    if oi is None:
-        return Verdict(False, OI, True, "Not alerted: open interest could not be read", facts)
+    if oi is None:   # review A F-2: a quote with no open interest is a read that failed, retried, never a refusal
+        return Verdict(False, PRICE, False, "Could not read the quote: it had no open interest", facts)
     if oi < cfg["min_oi_lots"]:
         return Verdict(False, OI, True, f"Not alerted: OI {lots(facts['oi_lots'])} lots (min {lots(cfg['min_oi_lots'])})",
                        facts)
     volume = facts["volume"] / lot if facts["volume"] is not None else None   # T-3558: in lots, as the approval
     facts["volume_lots"] = None if volume is None else round(volume, 1)
-    if volume is None or volume < cfg["min_volume_lots"]:
-        return Verdict(False, VOLUME, True, "Not alerted: traded volume could not be read" if volume is None else
-                       f"Not alerted: volume {lots(facts['volume_lots'])} lots (min {lots(cfg['min_volume_lots'])})", facts)
+    if volume is None or volume < cfg["min_volume_lots"]:   # review A F-2: no volume = a read that failed, retried
+        return Verdict(False, PRICE, False, "Could not read the quote: it had no traded volume", facts) if volume is None \
+            else Verdict(False, VOLUME, True, f"Not alerted: volume {lots(facts['volume_lots'])} lots (min {lots(cfg['min_volume_lots'])})", facts)
     thin = _depth(facts, lot, cfg["order_lots"])
     if thin is not None:
         return thin
@@ -366,26 +378,6 @@ def _extra_limits(facts: dict, cfg: dict) -> Verdict | None:
     return None
 
 
-def _on_bars(quote: dict, now: datetime, cfg: dict, facts: dict) -> Verdict:
-    """A replay quote priced from a fetched 1-minute bar: the price test on the bar's close and age; spread and open
-    interest not judged (no bid, ask or open interest in a bar)."""
-    price = _num((quote.get("leg") or {}).get("lastPrice"))
-    stamp = _stamp(quote.get("timestamp"))
-    facts.update(source=quote.get("source"), quote_at=stamp.isoformat() if stamp else None, judged_on="bars",
-                 half_spread_pct=None, oi_lots=None, spread=NOT_RECORDED, open_interest=NOT_RECORDED)
-    if stamp is None or price is None or price <= 0:
-        return Verdict(False, PRICE, False, "Price could not be read: no bar price", facts)
-    facts["quote_age_s"] = round(max(0.0, (now - stamp).total_seconds()), 1)
-    if facts["quote_age_s"] > cfg["quote_max_age_s"]:
-        return Verdict(False, PRICE, False, f"Price could not be read: bar {facts['quote_age_s']:.0f} s old "
-                                            f"(max {cfg['quote_max_age_s']:g} s)", facts)
-    facts.update(ask=price, mid=price)
-    poor = quality(facts, price, None, cfg.get("quality"))
-    if poor is not None:
-        return poor
-    return Verdict(True, None, True, "Alert sent (replay, priced from a 1-minute bar; spread and open interest not "
-                                     "recorded)", facts)
-
 
 def retry_over(verdict: Verdict, bar_close_at: datetime, now: datetime, cfg: dict) -> Verdict:
     """A failed price read is retried only while its trigger candle is at most ``max_retry_closes`` one-minute closes
@@ -397,4 +389,4 @@ def retry_over(verdict: Verdict, bar_close_at: datetime, now: datetime, cfg: dic
     limit = int(cfg["max_retry_closes"])
     if closes_old < limit:
         return verdict
-    return Verdict(False, PRICE, True, f"Not alerted: price could not be read for {limit} min", verdict.facts)
+    return Verdict(False, PRICE, True, READ_ENDED.format(limit), verdict.facts)

@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import os
 import sys
 from datetime import date, datetime
 from pathlib import Path
@@ -27,10 +26,10 @@ import httpx
 from shared.contracts.session_date import IST
 from backtest.kite_session import KiteSessionInvalid, exit_session_invalid
 from backtest.tools import fetch_minute_history, fetch_session_options
+from shared.contracts import trades_client   # T-2838: the one trades URL rule
 
 OPTIONS_OUT = fetch_session_options.OUT                      # options and futures, one file per tradingsymbol
 STOCKS_OUT = fetch_minute_history.OUT / "minute"             # cash stocks, the minute_history layout
-DEFAULT_TRACKER = "http://127.0.0.1:8002"
 MAX_FAILED_SHARE = fetch_session_options.MAX_FAILED_SHARE
 TRACKER_TIMEOUT_S = 30.0     # the closed-legs read builds each leg's fills and costs
 
@@ -149,9 +148,9 @@ def verdict(summary: dict) -> tuple[int, str]:
 def run(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--session", required=True, help="trading session (YYYY-MM-DD)")
-    parser.add_argument("--tracker-url", default=None, help=f"Trade Tracker (default TRADE_TRACKER_URL or {DEFAULT_TRACKER})")
+    parser.add_argument("--tracker-url", default=None, help=f"Trade Tracker (default {trades_client.URL_ENV} or {trades_client.DEFAULT_URL})")
     args = parser.parse_args(argv)
-    url = args.tracker_url or os.getenv("TRADE_TRACKER_URL", DEFAULT_TRACKER).strip() or None
+    url = args.tracker_url or trades_client.base_url() or None
     try:
         result = asyncio.run(main(date.fromisoformat(args.session), url))
     except KiteSessionInvalid as exc:

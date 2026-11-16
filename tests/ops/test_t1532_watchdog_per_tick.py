@@ -54,7 +54,7 @@ def test_watchdog_reads_ops_conf_with_the_one_parser(tmp_path):
     assert "def ops_conf" not in src and "conf = POLICY.load_conf()" in src
     assert "FREEZE = (" not in src and "POLICY.freeze_at(now, conf, schedule=schedule)" in src   # G9: the one rule
     conf = wd.POLICY.load_conf()
-    assert conf["DISK_WARN_GB"] == "20" and conf["RESTART_BACKOFF_SECONDS"] == "0 120 600"
+    assert conf["DISK_WARN_GB"] == "60" and conf["RESTART_BACKOFF_SECONDS"] == "0 120 600"
     f = tmp_path / "ops.conf"
     f.write_text('READY_FAIL_LIMIT=4   # minutes\nCLOCK_REFERENCE_URL=https://x.example/#frag\n', encoding="utf-8")
     parsed = wd.POLICY.load_conf(f)

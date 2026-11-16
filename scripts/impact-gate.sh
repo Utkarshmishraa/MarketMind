@@ -128,7 +128,11 @@ queue guards "guards — tests/guards.txt" "$S" env MIA_PY="$MIA_PY" GUARDS_JOBS
 # 2. syntax of the changed files
 MIA_PY="$MIA_PY" bash "$S/scripts/syntax-check.sh" "$S" "$W/changed.txt" || failed+=(syntax)
 # 3. the selection
-if ! "$MIA_PY" "$S/scripts/hotfix_plan.py" impact --root "$S" --changed "$W/changed.txt" --diff "$W/diff.txt" >"$W/plan.txt" 2>&1; then
+# Pipeline 17 Nov 2026: each module's imports are kept by content in the gate cache (hotfix_plan.py --cache), so only
+# the files that changed are parsed again (the plan took 16-22 s on fc2185c7, 4 s with the cache, the same plan)
+GATE_CACHE="${GATE_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/marketmind-gate}"
+mkdir -p "$GATE_CACHE" 2>/dev/null || true
+if ! "$MIA_PY" "$S/scripts/hotfix_plan.py" impact --root "$S" --changed "$W/changed.txt" --diff "$W/diff.txt"      --cache "$GATE_CACHE/impact-imports.json" >"$W/plan.txt" 2>&1; then
   cat "$W/plan.txt"; echo "RELEASE GATE FAILED for $sha8: the change-impact plan failed — do not deploy."; exit 1
 fi
 cp "$W/plan.txt" "${IMPACT_PLAN_OUT:-/dev/null}" 2>/dev/null || true
@@ -157,8 +161,6 @@ pycmd() {   # run dir -> CMD: the pytest command of that suite, as the full gate
   # recorded. --rootdir keeps the names relative to the folder the suite runs in (the ini file is still the root one).
   CMD+=(--rootdir "$S/$1")
 }
-GATE_CACHE="${GATE_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/marketmind-gate}"
-mkdir -p "$GATE_CACHE" 2>/dev/null || true
 # T-2310 (T-2308 review: one shard at 115-151 s beside a ~40 s median; the weights knew only 71 orchestrator files):
 # every job is first described (estimate, id, label, dir, command), then queued heaviest first. Python suites are planned
 # on the committed seed + this machine's per-file AND per-test seconds of every suite (durations-impact-<dir>.json,
@@ -275,8 +277,11 @@ if [ -n "$vit" ]; then
 fi
 if [ -n "$node_t" ]; then read -r -a N <<<"$node_t"; spec "$(job_est node 10)" node "desk node tests (${#N[@]} files)" "$S/core" node --test "${N[@]#core/}"; fi
 if [ -n "$ps_t" ]; then read -r -a P <<<"$ps_t"; spec "$(job_est winps 30)" winps "Windows script tests (${#P[@]})" "$S" bash "$S/scripts/win-script-tests.sh" "$S" "$W/res/winps.detail.log" "${P[@]}"; fi
+# Pipeline 17 Nov 2026: the phase seconds, so the next change to the gate is measured against its own log
+P0=$(date +%s); echo "Set-up before the test jobs: $(( P0 - T0 )) s (copy, plan, shard plan; the guards already run)"
 queue_heaviest_first
 wait
+P1=$(date +%s); echo "Parallel phase: $(( P1 - P0 )) s"
 # the timing-marked files (T-1709), one process each, after the parallel phase (4 at a time off-market, 1 in session),
 # heaviest first as well
 TJOBS=4; [ "$IN_SESSION" = 1 ] && TJOBS=1
@@ -288,6 +293,7 @@ while IFS=$'\t' read -r key run_dir files; do
 done <"$W/plan.txt"
 queue_heaviest_first
 wait
+echo "Timing phase (one process per timing file): $(( $(date +%s) - P1 )) s"
 # T-2310: this run's seconds for the next plan - per file and per test of every Python suite, wall time of the others
 for r in "${REC[@]}"; do
   IFS='|' read -r prefix n durf xmls <<<"$r"

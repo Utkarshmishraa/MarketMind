@@ -40,8 +40,8 @@ services:   # role name (docs/ARCHITECTURE.md section 1) -> code paths, top-leve
              /api/buildup-lab, /api/price-vs-oi, /api/confluence, /api/fyers/, /api/provider/]
   collector: {paths: [core/collector/], packages: [collector], routes: [/ticks/, /bars/]}
   jobs:
-    paths: [core/jobs/, core/backtest/, core/strategy_lab/, core/market_events/, core/data_quality/]
-    packages: [jobs, backtest, strategy_lab, market_events, data_quality]
+    paths: [core/jobs/, core/backtest/, core/strategy_lab/, core/market_events/, core/data_quality/, core/fundamentals/]
+    packages: [jobs, backtest, strategy_lab, market_events, data_quality, fundamentals]
     routes: []
   ai: {paths: [ai/src/], packages: [aiad], routes: [/v1/]}
   ops: {paths: [scripts/, core/data_backup/, core/scripts/], packages: [data_backup], routes: []}
@@ -268,6 +268,17 @@ domains:
     checks:
       - {fact: sqlite_store}
 
+  - id: company_fundamentals
+    domain: "Company research: identity, versioned statements, order books, metric and valuation calculators, filing intake"
+    owner: {service: jobs, label: "jobs (`core/fundamentals`, after-close job `fundamentals_refresh`)", modules: [core/fundamentals/]}
+    store: "`fundamentals.sqlite3` in the jobs-state volume (facts and short quotes only, no document bodies)"
+    db_files: [fundamentals.sqlite3]
+    writers: [core/fundamentals/]
+    readers: "none yet (no screen in this phase); the extraction it stores comes from ai (POST /v1/news/extract)"
+    gap: "audit 2026-11-16 Phase 0, owner 16 Nov 'work on missing': replaces the broker research_* store later (retire = delete)"
+    checks:
+      - {fact: sqlite_store}
+
   - id: settings
     domain: "Settings and risk policy"
     owner: {service: shared, label: "`core/config/*.yaml` + `settings_registry.yaml`", modules: [core/config/settings_registry.yaml]}
@@ -332,6 +343,7 @@ domains:
           - {path: core/market_events/sources.py, reason: *WAIT, ticket: T-1162}
           - {path: core/shared/observability/client.py, reason: *WORKER, ticket: T-1162}
           - {path: core/ideas/ideas/early_exit.py, reason: *WORKER, ticket: T-1162}
+          - {path: core/ideas/experimental_ideas.py, reason: "the experimental hedge and option sell producers (owner 16 Nov 2026): a supervised loop in the ideas process looks every check_seconds whether a run is due at its shared.session anchors (hedges) or its in-session slot (sells); it reads live quotes held by this process, so it is not a batch job; off the alert path, a failure is its own state", ticket: T-3673}
           - {path: core/ideas/ideas/journal.py, reason: "the card-verdict loop (CardRecorder): woken at once by the ideas service's own new-card change hint in this process, with a 30 s idle pass, under the supervisor heartbeat; a batches.yaml job is a subprocess per run and cannot hear the in-process hint (owner 10 Nov 2026: cards p95 128 s late)", ticket: T-3289}
           - {path: core/ideas/nifty_context_source.py, reason: "the NIFTY market context on market time (30 s in session, 60 s pre-open, nothing off-market) in the ideas process: one refresh in flight on the in-memory 5-minute bar buffer under the supervisor heartbeat; a batches.yaml job is a subprocess per run and cannot hold that state (replaces the retired decision_scheduler)", ticket: T-2144}
           - {path: core/ideas/ideas/picks.py, reason: *WORKER, ticket: T-1162}
@@ -480,12 +492,14 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/ideas/ideas/stock_profile.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/family_ladder.py, imports: backtest, reason: "the family ladder reads certifications and appends demotions in the gate cache by its one owner (backtest.core.gate_store)", ticket: T-1589}
     - {path: core/ideas/paper_scores.py, imports: backtest, reason: *RL, ticket: T-3004}
+    - {path: core/ideas/paper_multileg.py, imports: backtest, reason: "the multi-leg paper record follows each shown Strategy idea with the one multi-leg outcome engine on recorded quotes (backtest.multileg_quotes over package_fill / package_exit) and evaluates the one certification rule (backtest.multileg_certify); after-close job, never a gate", ticket: T-3612}
     - {path: core/ideas/research_loop.py, imports: backtest, reason: "the nightly research loop runs the one bounded search (backtest.tools.param_search: split, folds, trial ledger, report) and its multiple-testing helpers (backtest.core.certify, backtest.splits)", ticket: T-2733}
     - {path: core/ideas/performance.py, imports: backtest, reason: "the performance matrix uses the one reporting baseline (backtest.baseline: Wilson, after-costs break-even, session bootstrap, validation.yaml min_n), exactly as paper_scores.py does", ticket: T-2642}
     - {path: core/ideas/setup_test_router.py, imports: backtest, reason: "the API of the Backtest tab Test a setup reads its run folders and queues a run through its owner (backtest.setup_runs); research only, never an alert", ticket: T-3103}
     - {path: core/ideas/backtest_view.py, imports: backtest, reason: "the Research page's prepared read reads the research rule library's one view (backtest.research_rules.view) and the validation config (backtest.splits) for its tabs; display only", ticket: T-3273}
     - {path: core/ideas/backtest_view_parts.py, imports: backtest, reason: "an idea type's evidence grade uses the research library's one grader constants (backtest.research_rules tiers, MIN_N) and its equity curve the gate's own trade rules (backtest.core.stats judged_rows, certifying_rows); display only", ticket: T-3273}
     - {path: core/ideas/holding_review.py, imports: backtest, reason: "the holding review reads each holding's 10-year day bars with the backtest day store's own reader (backtest.core.data.Cache.daily, data_root, load_config) and grades an After you exit idea with the research library's read (backtest.research_rules.view) for the one grade source; an after-close job in the jobs container, display only", ticket: T-3427}
+    - {path: core/ideas/option_sells.py, imports: backtest, reason: "the experimental option SELL ideas (owner 16 Nov 2026) judge rich premium with the one quant volatility model (backtest.quant.volatility: HAR-RV / EWMA hold forecast and implied_vs_forecast, numpy only), never a copy; a slow worker off the alert path, EXPERIMENTAL and never takeable", ticket: T-3673}
     - {path: core/ideas/day_runs_router.py, imports: backtest, reason: "the TEST API of the one Test-a-day runner reads its run folders through its owner (backtest.sandbox.day_runs)", ticket: T-1392}
     - {path: core/ideas/day_review.py, imports: backtest, reason: "Day Review names each card's bar source (Kite, Kite-filled, our own recording) through the one reader backtest.core.recorded (design P6(a), display only)", ticket: T-1800}
     - {path: core/ideas/settings_overview.py, imports: backtest, reason: *RL, ticket: T-3004}

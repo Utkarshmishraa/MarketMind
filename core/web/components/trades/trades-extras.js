@@ -45,11 +45,41 @@ export function riskLine(row) {
 }
 
 const EXTRA_HELP = Object.freeze({
-  wonlost: 'Trades closed today that made money and that lost money, after charges, from your Kite fills.',
+  wonlost: 'Trades closed since Monday that made money and that lost money, after charges, from your Kite fills: the same count as the Net this week tile.',
   givenback: 'How much of today\'s best P&L (realised plus open) is gone now. Advisory: it never blocks a trade.',
   broken: 'Open positions and trades closed today with one of your own rules broken (entry window, chase, size, stop). Advisory only.',
   room: 'Today\'s loss against your own daily loss limit (System › Every setting). Amber near the limit, red past it; it only warns and never blocks a trade.',
 });
+
+// UI spec TO2/TH1 (16 Nov: "5 won · 16 lost" on the day tile, "6 won · 15 lost" on the week tile and "5 / 16" on Won /
+// lost, all for the same 21 trades of one Monday): the trades service counts the day's won / lost from the tracker's
+// gross realised P&L (core/trades/fills_basis.py day_summary) but the week's from each closed leg's net after charges
+// (core/trades/view_parts.py tally, the rule every closed row's won / lost word uses). ONE counting rule on this page:
+// net after charges, the week's tally; the window is in the label. The day tile keeps its net but drops the counts of
+// the other basis until the service counts the day the same way.
+export const WONLOST_LABEL = 'Won / lost · this week';
+const dropDayCounts = block => (block?.today ? {...block, today: {...block.today, won: undefined, lost: undefined}} : block);
+/** The totals part with the day's won / lost (the other basis) left out, every account block alike. */
+export function oneCountTotals(part) {
+  if (!part || part.state === 'unreadable') return part;
+  return Array.isArray(part.accounts) ? {...part, accounts: part.accounts.map(dropDayCounts)} : dropDayCounts(part);
+}
+
+// UI spec TO3 (16 Nov: "Positions P&L from entry, less today's c…", "Today's M2M (before charges" cut at 1366): short
+// tile labels; the full wording of lib/trade-totals stays in front of the tile's (?) text. KpiStrip's kpiLabel (X13) is
+// the floor under them: a label still over layout.json text.kpiLabelMax shows its head, the whole in the tooltip.
+const SHORT_LABELS = [[/^Positions P&L from entry, less today's charges/, 'P&L after charges'],
+  [/^Positions P&L from entry, less charges/, 'P&L after charges'], [/^Today's M2M \(before charges\)/, 'Today (Kite M2M)'],
+  [/^M2M before charges/, 'Kite M2M']];
+/** The strip's tiles with short labels; a shortened label's full words lead its help text. */
+export function shortKpiLabels(kpis) {
+  return (kpis || []).map(k => {
+    const hit = SHORT_LABELS.find(([rx]) => rx.test(k.label || ''));
+    if (!hit) return k;
+    const long = String(k.label).split(' · ')[0];
+    return {...k, label: k.label.replace(hit[0], hit[1]), help: k.help ? `${long}. ${k.help}` : long};
+  });
+}
 
 /** The KPI tiles the old Today strip had beside the totals: Won / lost, Given back, Rules broken, Room today. The four
  *  tiles are always drawn (loading until the view lands), so the strip never grows under the page as reads land (T-2604). */
@@ -71,24 +101,27 @@ export function extraKpis({totals = null, notes = null, open = [], closed = [], 
 function givenBackTile(notes, {loading, preOpen, id = 'givenback', suffix = ''}) {
   const notesOk = notes && notes.state === 'ok';
   const known = notesOk && isNum(notes.given_back);
+  // UI spec TO4 (16 Nov: "Given back · Not available"): the tile stays (T-2604) and says a value: read with no best point
+  // recorded today, nothing was given back (₹0, "no best point today"); only an unread note keeps its reason
+  const none = notesOk && !known && !preOpen;
   return {id, label: `Given back${suffix}`, help: EXTRA_HELP.givenback, ...(loading ? {value: null, loading: true} : {
-    value: known && !preOpen ? kpiMoney(notes.given_back) : null,
-    change: known && !preOpen && isNum(notes.best) ? `of today's best ${sentenceMoney(notes.best)}` : '',
-    reason: known && !preOpen ? undefined : preOpen || (notesOk ? 'No best point recorded today yet.' : notes?.reason || 'Not read yet.')})};
+    value: known && !preOpen ? kpiMoney(notes.given_back) : none ? kpiMoney(0) : null,
+    change: known && !preOpen && isNum(notes.best) ? `of today's best ${sentenceMoney(notes.best)}` : none ? 'no best point today' : '',
+    reason: (known && !preOpen) || none ? undefined : preOpen || notes?.reason || 'Not read yet.'})};
 }
 
 function allExtraKpis({totals, notes, open, closed, riskDay, loading, sessionMode}) {
   const tile = (id, label, extra) => ({id, label, help: EXTRA_HELP[id], ...(loading ? {value: null, loading: true} : extra)});
-  const today = totals?.today || {};
-  const session = totals?.week?.to || null;   // the session of the figures (the service's calendar)
-  const known = isNum(today.won) || isNum(today.lost);
+  const week = totals?.week || {};
+  const session = week.to || null;   // the session of the figures (the service's calendar)
+  const known = isNum(week.won) || isNum(week.lost);
   const broken = open.filter(r => isBroken('open', r)).length + closed.filter(r => isBroken('closed', r) && r.day === session).length;
   const room = roomToday(riskDay);
   // T-2856 (live 12 Nov 09:08: Given back 'Not available' with no reason): before today's open the figures of today wait
   // with the shared before-the-open words (the open from the shell's session answer), the same line as Holdings
   const preOpen = beforeOpenLine(sessionMode, 'today’s trades');
   return [
-    tile('wonlost', 'Won / lost', {value: known ? `${today.won ?? 0} / ${today.lost ?? 0}` : null,
+    tile('wonlost', WONLOST_LABEL, {value: known ? `${week.won ?? 0} / ${week.lost ?? 0}` : null,
       reason: known ? undefined : preOpen || 'Not known yet.'}),
     givenBackTile(notes, {loading, preOpen}),
     tile('broken', 'Rules broken', {value: String(broken)}),

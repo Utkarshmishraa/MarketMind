@@ -13,7 +13,7 @@ import json
 import os
 import re
 import threading
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 import httpx
@@ -24,7 +24,7 @@ from shared.data_dirs import BACKTEST_DATA_DIR   # T-2519: the one list of the d
 from src.core.swr import Keeper, SWRCache
 
 router = APIRouter()
-IST = timezone(timedelta(hours=5, minutes=30))
+from shared.session import IST   # T-2838: the one IST constant
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 STEPS = ("zerodha_login", "health_check", "mode_check", "recorder_check")
 _lock = threading.Lock()

@@ -44,13 +44,18 @@ import shared.session
 from ideas.clock import IST
 from ideas.ideas import my_strategies
 from ideas.ideas.option_lane import audit, check, contract as pick_contract, execution, fire, fire_context, open_cap, \
-    qualify, qualify_read, record, watch
+    expansion_read, paper as lane_paper, qualify, qualify_read, record, shock_read, watch
 from ideas.ideas.option_lane.scenarios import lane as scenario_lane, registry
 from ideas.ideas.option_lane.types import LaneDeps, LaneResult
 from ideas.ideas.simulate import contract_payload
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
-FINAL = (record.ALERTED, record.REFUSED)   # decisions whose delay is the lane's (a missed trigger was seen late)
+FINAL = (record.ALERTED, record.REFUSED, record.PAPER)   # decisions whose delay is the lane's (a missed trigger was seen late)
+# T-3658 (live 16 Nov 2026: 23 of 33 decisions written 60-190 s after their candle were price reads retried on the next
+# one-minute close: "no quote came back" for a contract picked this close, a quote 15-43 s old): a contract whose price
+# could not be read is read once more this many seconds later, inside the same close. An engineering margin (a new
+# contract's first ticks / a fresh quote), not a market value; the four checks judge the second read exactly as the first
+QUOTE_REREAD_S = 10.0
 
 
 def _strategies(deps: LaneDeps):
@@ -124,14 +129,21 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
     settings = _strategies(deps)
     windows, grades = await asyncio.to_thread(_mine_windows, settings, deps.params, day, deps.grades)   # schedule reads
     done = await asyncio.to_thread(deps.recorder.decided, day)
-    # owner 16 Nov 2026: a refused index level is tried again on a later close (fire.RETRIED_AFTER); never while a
-    # trigger of that level still waits on its price read
-    waiting = {(t.root, t.side) for t in deps.pending.values() if t.source == watch.INDEX}
+    # owner 16 Nov 2026: a refused index (T-3703: or evening-list) level is tried again on a later close
+    # (fire.RETRIED_AFTER); never while a trigger of that level still waits on its price read
+    waiting = {(t.root, t.side, t.source) for t in deps.pending.values() if t.source in fire.RETRIED_SOURCES}
     triggers = [t for t in fire.row_triggers(rows, bars_of, at, win, int(cfg["pick_candle_minutes"]), day, done)
-                if t.source != watch.INDEX or t.trigger_id in deps.pending or (t.root, t.side) not in waiting]
+                if t.source not in fire.RETRIED_SOURCES or t.trigger_id in deps.pending
+                or (t.root, t.side, t.source) not in waiting]
+    scfg = shock_read.settings(deps.params)   # T-3704: a breakout / breakdown in any F&O stock (option_lane.shock)
+    if scfg is not None and deps.shock is not None:
+        triggers += [t for t in await shock_read.lane_triggers(deps, scfg, rows, day, at, win, done, _bars_of)
+                     if t.trigger_id in deps.pending or (t.root, t.side, t.source) not in waiting]
+    ecfg = expansion_read.settings(deps.params)   # owner 16 Nov 2026: index breakout / breakdown on its own trend
+    triggers += await expansion_read.lane_triggers(deps, ecfg, cfg["index_roots"], day, at, win, done, triggers, waiting)
     listed = fire.listed_roots(deps.contracts, day)   # a My strategy signal on an underlying with no contract: nothing
     signals = [s for s in (await deps.signals(at) if settings.live() else []) if str(s.get("symbol")) in listed]
-    triggers += fire.strategy_triggers(signals, grades, windows)
+    triggers += fire.strategy_triggers(signals, grades, windows, done, at, int(cfg["max_retry_closes"]))
     if deps.follow is not None:   # T-3291 capture: the contract each watched row would pick at its level, taped all session
         deps.follow(await asyncio.to_thread(watched_contracts, rows, deps.contracts, day, deps.params, at))
     fresh: dict = {}
@@ -147,8 +159,9 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
             fresh[tid] = replace(fresh[tid], bar_close_at=first)
     retried = set(deps.pending) | set(firsts)
     # the contract choice counts sessions to expiry on the calendar file (options.sessions_to_expiry): off the loop
+    rules = {watch.SHOCK: (scfg or {}).get("contract"), watch.INDEX_EXPANSION: (ecfg or {}).get("contract")}
     chosen, choices = await asyncio.to_thread(_choose_all, list(fresh.values()), settings, deps.contracts, day,
-                                              deps.params)
+                                              deps.params, rules)
     seen_at = deps.clock()
     limit = cfg["max_retry_closes"]
     late = {tid for tid, t in fresh.items() if _closes_old(t, seen_at) > limit}
@@ -162,6 +175,7 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
     if deps.follow is not None:   # every contract the lane picked this close: its quotes are taped for the session
         deps.follow([contract_payload(c) for c, _ in chosen.values() if c is not None])
     answers = await deps.quote_reader(wanted) if wanted else {}
+    answers = await _read_again(deps, wanted, answers, win.close, cfg)
     decisions = []
     for trigger in fresh.values():
         contract, strategy = chosen[trigger.trigger_id]
@@ -176,8 +190,7 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
             decision = record.Decision(trigger, record.MISSED, _missed_words(trigger, now), now, 0.0, contract=contract,
                                        strategy=strategy)
         elif trigger.trigger_id in expired:
-            ended = check.Verdict(False, check.PRICE, True, f"Not alerted: price could not be read for {int(limit)} min",
-                                  {})
+            ended = check.Verdict(False, check.PRICE, True, check.READ_ENDED.format(int(limit)), {})
             decision = record.Decision(trigger, record.REFUSED, ended.words, now, 0.0, contract=contract, verdict=ended,
                                        strategy=strategy)
         elif contract is None:
@@ -199,6 +212,7 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
         decisions.append((decision, q.score if q is not None else 0.0))
     regimes = {tid: (q.facts or {}).get("regime") for tid, q in graded.items()}   # T-3362: the fire-time checks
     decisions = await fire_context.check_scored(decisions, deps, day, at, regimes)
+    decisions = lane_paper.mark(decisions, scfg, ecfg)   # 17 Nov 2026: paper mode, no list room, cap or budget below
     # the short list: this close's alerts best score first, none past the session's limit
     decisions.sort(key=lambda pair: (pair[0].state != record.ALERTED, -pair[1]))
     per_day = (qcfg or {}).get("max_alerts_per_session")
@@ -244,6 +258,22 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
     return results
 
 
+async def _read_again(deps: LaneDeps, wanted: list[dict], answers: dict, close_at, cfg: dict) -> dict:
+    """The contracts whose price read failed a retryable price check (check.judge: no quote, not live, stale, no bid
+    and ask) are read once more ``QUOTE_REREAD_S`` later; their new answers replace the old. Nothing is waited for when
+    every read passed or ``deps.sleep`` is None (a replay, a test). A read still failing is judged as before (RETRY on
+    the next close, ended after max_retry_closes): the price gate is unchanged."""
+    if deps.sleep is None or not wanted:
+        return answers
+    now = deps.clock()
+    again = [p for p in wanted if (v := check.judge(answers.get(str(p["tradingsymbol"]).upper()), p, now, close_at, cfg))
+             .failed == check.PRICE and not v.final]
+    if not again:
+        return answers
+    await deps.sleep(QUOTE_REREAD_S)
+    return {**answers, **await deps.quote_reader(again)}
+
+
 _BAR_LEVELS: dict = {}   # (session, root) -> (high, low) read from the previous session's 1-minute bars
 
 
@@ -285,13 +315,16 @@ async def _bar_levels(deps: LaneDeps, day: date, roots: list[str]) -> dict[str, 
     return out
 
 
-def _choose_all(triggers: list, settings, contracts: dict, day: date, params: dict) -> tuple[dict, dict]:
-    """({trigger id: (contract | None, My strategy | None)}, {trigger id: the record of the choice})."""
+def _choose_all(triggers: list, settings, contracts: dict, day: date, params: dict,
+                rules: dict | None = None) -> tuple[dict, dict]:
+    """({trigger id: (contract | None, My strategy | None)}, {trigger id: the record of the choice}). ``rules``: {source:
+    its own contract rule} (T-3704 shock, owner 16 Nov 2026 index expansion); any other source the baseline rule."""
     chosen, choices = {}, {}
     for trigger in triggers:
         strategy = settings.by_family(trigger.family) if trigger.source == fire.MY_STRATEGY else None
+        rule = (rules or {}).get(trigger.source)
         picked, choices[trigger.trigger_id] = pick_contract.choose_detailed(
-            trigger, contracts.get(trigger.root) or [], day, params, strategy)
+            trigger, contracts.get(trigger.root) or [], day, params, strategy, rule)
         chosen[trigger.trigger_id] = (picked, strategy)
     return chosen, choices
 
@@ -334,7 +367,7 @@ def _decision(trigger, contract, verdict: check.Verdict, now: datetime, params: 
                                **common)
     levels, targets = priced
     return record.Decision(trigger, record.ALERTED, verdict.words, now, 0.0, entry=levels.entry, stop=levels.stop,
-                           targets=tuple(targets), **common)
+                           targets=tuple(targets), stop_note=levels.stop_note, **common)
 
 
 def _result(d: record.Decision, written: dict) -> LaneResult:
@@ -342,7 +375,7 @@ def _result(d: record.Decision, written: dict) -> LaneResult:
     return LaneResult(symbol=t.root, side=t.side, family=t.family, source=t.source, level=t.level,
                       bar_close_at=t.bar_close_at, contract=getattr(d.contract, "tradingsymbol", None),
                       quote=dict(v.facts) if v else {},
-                      check={"passed": d.state == record.ALERTED, "failed_check": v.failed if v else None,
+                      check={"passed": d.state in (record.ALERTED, record.PAPER), "failed_check": v.failed if v else None,
                              "words": d.words},
                       state=written.get("state") or d.state, fired_at=d.fired_at, delay_s=d.delay_s,
                       work_s=round(d.work_s, 3), entry=d.entry, stop=d.stop, targets=tuple(d.targets),

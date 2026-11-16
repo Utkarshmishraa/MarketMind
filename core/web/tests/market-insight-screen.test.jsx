@@ -134,7 +134,7 @@ describe('charts only on demand: no chart instance or chart request until a draw
     const spies = Object.fromEntries(Object.keys(FIXTURE_RENDERERS).map(k => [k, vi.fn(FIXTURE_RENDERERS[k])]));
     for (const q of QUESTION_IDS) view({ q, renderers: spies });
     for (const k of ['lab', 'smartOi', 'pvo']) expect(spies[k]).not.toHaveBeenCalled();
-    expect(spies.optionChart).toHaveBeenCalled();   // T-3663: the option chart is a full-width row, always shown
+    expect(spies.optionChart).not.toHaveBeenCalled();   // T-3681: the option chart is drawn only once picked in the chart area (Positions over time is the default)
     const html = view({ q: 'q2', renderers: spies });
     expect(html).not.toContain('role="dialog"');
     expect(html).not.toMatch(/strike quadrant|Candles, Smart OI flow/);
@@ -373,7 +373,7 @@ describe('context band and questions', () => {
 
   it('Part 9: Q3 keeps the premium and the model IV by strike; the separate liquidity comparison is gone', () => {
     const t = T({ q: 'q3' });
-    for (const part of ['What does it cost, and how volatile is it?', 'model IV (spot, no dividend) ⓘ', '◆ MODEL', 'Contract 25000 CE', 'Premium 120.5',
+    for (const part of ['What does it cost, and how volatile is it?', 'model IV (spot, no dividend) ⓘ', 'Modelled', 'Contract 25000 CE', 'Premium 120.5',
       '11.8% at ATM 25000', 'Price vs positions', 'Option chart']) expect(t).toContain(part);
     // old code: the "Easy to trade?" card's picker, spread / volume / OI meters against the limits and the ATM ±2 quotes table
     for (const gone of ['Liquidity and cost', 'Quotes · ATM ±2', 'bid 120.4', 'limit ≤ 2%', 'Cost of 1 lot', 'Spread 0.17%', 'On this snapshot']) expect(t).not.toContain(gone);

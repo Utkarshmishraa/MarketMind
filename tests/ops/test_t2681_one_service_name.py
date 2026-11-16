@@ -56,7 +56,8 @@ OLD_REFUSED = [re.compile(p) for p in (
 # 14 Nov: T-3383 refuses every one of them whole (each is an idea read), so their class is now "refused"
 OLD_STRIPPED = re.compile(r"^/api/ideas/api/ideas/((?:monitor|inbox|alerts|alerts/history|session-outcomes|day-review|desk/view|desk/idea)"
                           r"(?:/[^/]+)?)$")
-OLD_VIEW_ONLY = re.compile(r"/(?:api/ideas/desk/ai/ask|api/ideas/ask(?:/stream)?|knowledge/ask|broker/kite/complete)$")
+# owner 16 Nov 2026: the idea asks left the list (T-3383 had refused them to a viewer; they stay with the owner)
+OLD_VIEW_ONLY = re.compile(r"/(?:knowledge/ask|broker/kite/complete)$")
 OLD_PREFIX = {"broker": "/api/broker", "ideas": "/api/ideas", "trades": "/api/trades"}
 
 # T-2681's moves inside the services: new own path -> the own path before

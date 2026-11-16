@@ -401,6 +401,11 @@ def uncovered(registry: dict, root: Path | None = None) -> list[tuple[str, str]]
 # fit_date (YYYY-MM-DD, not in the future)}. Anything missing or not matching fails the guard (closed).
 
 VALIDATED_BY_FIT = "VALIDATED_BY_FIT"
+# T-1023 (owner 16 Nov 2026: every UNCALIBRATED setting is UNCALIBRATED, VALIDATED or OWNER CHOICE): a value that makes
+# no claim about the market (an on/off switch, words, presentation, an operations pace or bound, a statistics
+# convention, the owner's own advisory line) is OWNER_CHOICE with a ``choice`` sentence saying why; UNCALIBRATED is
+# then left for market thresholds still to fit. Never on a SAFETY_LIMIT.
+OWNER_CHOICE = "OWNER_CHOICE"
 HOLDOUT_LEDGER = "core/backtest/holdout_spent.jsonl"
 _HEX = re.compile(r"[0-9a-f]+")
 _DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -477,7 +482,7 @@ def registry_problems(registry: dict, root: Path | None = None) -> list[str]:
     required = ("id", "group", "source", "label", "meaning", "unit", "range", "risk_class", "status", "decided_by", "how_to_change",
                 "enforcement")
     risk = {"TRADING_RULE", "SAFETY_LIMIT", "OPERATIONS", "DISPLAY"}
-    status = {"VALIDATED", VALIDATED_BY_FIT, "UNVALIDATED", "UNCALIBRATED", "DECISION_PENDING", "NOT_APPLICABLE"}
+    status = {"VALIDATED", VALIDATED_BY_FIT, "UNVALIDATED", "UNCALIBRATED", "DECISION_PENDING", "NOT_APPLICABLE", OWNER_CHOICE}
     for entry in registry["settings"]:
         rid = entry.get("id", "?")
         for key in required:
@@ -492,6 +497,10 @@ def registry_problems(registry: dict, root: Path | None = None) -> list[str]:
             problems.append(f"{rid}: bad risk_class {entry.get('risk_class')}")
         if entry.get("status") not in status:
             problems.append(f"{rid}: bad status {entry.get('status')}")
+        if entry.get("status") == OWNER_CHOICE and not str(entry.get("choice") or "").strip():
+            problems.append(f"{rid}: OWNER_CHOICE needs choice (why it is a choice, not a market value to fit)")
+        if entry.get("status") == OWNER_CHOICE and entry.get("risk_class") == "SAFETY_LIMIT":
+            problems.append(f"{rid}: a SAFETY_LIMIT is never only a choice: VALIDATED, UNVALIDATED or UNCALIBRATED")
         if entry.get("status") == VALIDATED_BY_FIT or "fit_evidence" in entry:
             problems += [f"{rid}: {p}" for p in fit_evidence_problems(entry.get("fit_evidence"), entry.get("default"),
                                                                       root, entry.get("status"))]

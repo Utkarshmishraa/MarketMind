@@ -54,7 +54,7 @@ describe('app access through localhost and private Tailscale Serve', () => {
     expect((await middleware(req)).status).toBe(403);
   });
 
-  it('lets the phone read ops and ask the library; ideas and the AI trade notes stay the owner\'s (T-3383)', async () => {
+  it('lets the phone read ops and ask the library; ideas and asking about one stay private to a viewer (T-3383)', async () => {
     const host = 'utkarsh-1.tailfa041a.ts.net';
     expect((await middleware(request('/api/ideas/operations/board', {host}))).status).toBe(200);
     expect((await middleware(request('/api/ideas/inbox', {host}))).status).toBe(403);
@@ -88,7 +88,7 @@ describe('app access through localhost and private Tailscale Serve', () => {
     expect(await forwarded({host: 'localhost:3000', 'tailscale-user-login': 'owner@example.com'})).toBeNull();
   });
 
-  // T-3045: Ask's facts carry the owner's position only with this mark; a viewer may ask, but never gets it
+  // T-3045: Ask's facts carry the owner's position only with this mark; a viewer never gets it
   it('marks a proxied read as the owner\'s only for the owner and removes a browser copy everywhere', async () => {
     const mark = (response) => response.headers.get(`x-middleware-request-${OWNER_READ_HEADER}`);
     const read = (host, login, forged) => {

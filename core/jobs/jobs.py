@@ -5,7 +5,6 @@ import os
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 import yaml
 
@@ -14,7 +13,7 @@ from shared.data_dirs import IDEAS_DATA_DIR   # T-2519: the one list of the data
 from jobs import blackout
 from config_cache import load_yaml
 
-IST = ZoneInfo("Asia/Kolkata")
+from shared.session import IST   # T-2838: the one IST constant
 MIA_ROOT = Path(__file__).resolve().parents[1]
 CONFIG_PATH = MIA_ROOT / "config" / "batches.yaml"
 

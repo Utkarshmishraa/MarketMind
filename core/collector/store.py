@@ -115,14 +115,17 @@ class ParquetStore:
             "v": [int(b.v) for _, b in ordered], "source": [b.source for _, b in ordered],
             "n_ticks": [int(b.n_ticks) for _, b in ordered]}
 
-    def write_bars(self, symbol: str, day: date, bars: Sequence[Bar]) -> Path:
-        """(Re)write the day's 1m bars for one symbol atomically (zstd). Idempotent: same bars, same file."""
+    def write_bars(self, symbol: str, day: date, bars: Sequence[Bar], volume_source: Optional[str] = None) -> Path:
+        """(Re)write the day's 1m bars for one symbol atomically (zstd). Idempotent: same bars, same file.
+        ``volume_source``: what ``v`` is; None = by symbol (an index: its future's, T-3002). T-3709: a stream-only index
+        has no future joined, so its writer says TRADED (its own zero volume)."""
         if any(b.tf != "1m" or not b.complete for b in bars):
             raise ValueError("minute archive accepts completed 1m bars only")
         pa, _pq = _pa()
         schema = _bars_schema(pa)
-        if symbol in _INDEX_SYMBOLS:   # T-3002: a reader of the file can tell this volume is not the index's own
-            schema = schema.with_metadata({_VOLUME_SOURCE_KEY: INDEX_FUTURE_VOLUME.encode()})
+        label = volume_source or (INDEX_FUTURE_VOLUME if symbol in _INDEX_SYMBOLS else None)
+        if label:   # T-3002: a reader of the file can tell whether this volume is the index's own
+            schema = schema.with_metadata({_VOLUME_SOURCE_KEY: label.encode()})
         table = pa.Table.from_pydict(self._rows(bars), schema=schema)
         path = self.part_path("bars_1m", symbol, day)
         self._atomic_table(table, path)

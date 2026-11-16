@@ -52,6 +52,16 @@
 .table { width: 100%; border-collapse: collapse; font-size: var(--f14); }
 .table th, .table td { text-align: left; padding: 2px 6px; border-top: 1px solid var(--line); vertical-align: top; }
 .table small { display: block; color: var(--faint); font-size: var(--f12); }
+/* UI spec TH9: a table that stacks label / value in a narrow card (the card's own width) instead of scrolling sideways.
+   WP-1: replace with the shared DataTable phone mode (X4) and delete these rules */
+.stackWrap { container-type: inline-size; min-width: 0; }
+@container (max-width: 420px) {
+  .stackRows thead { display: none; }
+  .stackRows, .stackRows tbody, .stackRows tr { display: block; width: 100%; }
+  .stackRows tr { border-top: 1px solid var(--line); padding: var(--sp1) 0; }
+  .stackRows td, .stackRows td.num { display: inline-flex; gap: var(--sp2); border: 0; text-align: left; }
+  .stackRows td::before { content: attr(data-label); color: var(--faint); font-size: var(--f12); }
+}
 /* a wide table scrolls inside its own box on a phone, never the page (T-1481) */
 .scroll { max-width: 100%; overflow-x: auto; }
 .kiteRow { display: grid; gap: 2px; padding: 4px 0; border-top: 1px solid var(--line); justify-items: start; }

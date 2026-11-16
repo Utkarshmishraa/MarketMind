@@ -59,7 +59,11 @@ describe('chance to recover by expiry', () => {
 
   it('an unavailable read says why; the Open tab finds the position in its single leg or its strategy', () => {
     expect(text(renderToStaticMarkup(<RecoveryBody recovery={{state: 'unavailable', reason: 'no option leg: there is no expiry to recover by'}} />)))
-      .toContain('Unknown: no option leg: there is no expiry to recover by');
+      .toContain('Not known: no option leg: there is no expiry to recover by');
+    // UI spec TO9: off-market the one line says the market is closed; inside a card of its own the title is not repeated
+    const closed = {state: 'unavailable', market_open: false, reason: 'no underlying price'};
+    expect(text(renderToStaticMarkup(<RecoveryBody recovery={closed} name="NIFTY" head={false} />)))
+      .toBe('Market closed: not known until the underlying has a price (no underlying price) Information only: what the option prices imply, not advice. Nothing here places an order.');
     const leg = id => ({ref_kind: 'PERSONAL_LEG', leg_ref: id});
     const bench = {single_legs: [{underlying: 'NIFTY', legs: [leg('7')], math: {recovery: LIVE}}],
       strategies: [{underlying: 'BANKNIFTY', legs: [leg('8'), leg('9')], math: {recovery: {...LIVE, pnl_now: 1}}}]};

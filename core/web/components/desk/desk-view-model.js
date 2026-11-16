@@ -6,7 +6,7 @@ import {coarseDuration} from '@/lib/ui-core/age.js';
 import {alertChartHref} from '@/lib/alert-chart-link';
 import {settingLine} from './take-summary';
 import {istDateWeekday} from '@/lib/ist-format';
-import {INDEX_LIST, indexRoot} from '@/lib/indices';
+import {kindStrings} from './kinds';
 
 export const DESK_VIEW_PATH = '/api/ideas/desk/view';
 /** An approved idea's bookkeeping link: "I took this" (enter) or Skip (the write proxy carries the POST). */
@@ -215,51 +215,8 @@ export function screenStrings(body, now) {
     if (n) out.push(n.text, n.note, ...n.links.map(l => l.title), ...n.later);
   }
   if (body?.day?.text) out.push(body.day.text);
+  out.push(...kindStrings(body));   // owner 16 Nov 2026: the kind switcher and each row's kind facts
   return out.filter(Boolean);
-}
-
-/** Owner 13 Nov 2026 (Desk segment buttons, two rows): which instrument a row is ('index' | 'stock_option' | 'stock';
- *  null = a row with no instrument of its own: shown only under All) and which side ('buy' | 'sell' | null), from the
- *  row's served group and its label's first word ("Buy RADICO NOV 4650 CE"). Pure. */
-// T-3612: a Strategy idea (group strategy) is a multi-leg index option setup: under Index options
-const INSTRUMENT_OF = {index_option: 'index', index_level: 'index', strategy: 'index', stock_option: 'stock_option', stock: 'stock'};
-export const INSTRUMENTS = Object.freeze([['all', 'All'], ['index', 'Index options'], ['stock_option', 'Stock options'], ['stock', 'Stocks']]);
-export const SIDES = Object.freeze([['all', 'All'], ['buy', 'Buy'], ['sell', 'Sell']]);
-export const rowInstrument = row => INSTRUMENT_OF[row?.group] || null;
-export function rowSide(row) {
-  const w = String(row?.label || '').trim().split(/\s+/)[0].toLowerCase();
-  return w === 'buy' ? 'buy' : w === 'sell' ? 'sell' : null;
-}
-/** T-3660 (owner 16 Nov 2026): the index filter under Index options: All and every recorded index (lib/indices.js). */
-export const INDEX_CHOICES = Object.freeze([['all', 'All'], ...INDEX_LIST.map(i => [i.symbol, i.label])]);
-/** The index an index row is about (its label's first symbol word: "NIFTY", "Buy SENSEX 20 NOV 81000 CE"); else null. */
-export function rowIndex(row) {
-  if (rowInstrument(row) !== 'index') return null;
-  const words = String(row?.label || '').trim().split(/\s+/);
-  return indexRoot(/^(buy|sell)$/i.test(words[0] || '') ? words[1] : words[0]);
-}
-const keep = (row, inst, side, idx = 'all') => (inst === 'all' || rowInstrument(row) === inst) && (side === 'all' || rowSide(row) === side)
-  && (idx === 'all' || rowIndex(row) === idx);
-/** The sections with only the chosen instrument, side and (under Index options) index; the bands stay, each with its count. */
-export const segmentSections = (sections, inst = 'all', side = 'all', idx = 'all') => (sections || [])
-  .map(s => ({...s, rows: s.rows.filter(r => keep(r, inst, side, inst === 'index' ? idx : 'all'))}));
-/** Row counts per button: an instrument button counts under the chosen side, a side button under the chosen instrument,
- *  an index button (T-3660) the index rows under the chosen side. */
-export function segmentButtonCounts(sections, inst = 'all', side = 'all', idx = 'all') {
-  const rows = (sections || []).flatMap(s => s.rows);
-  const pick = inst === 'index' ? idx : 'all';
-  return {inst: Object.fromEntries(INSTRUMENTS.map(([k]) => [k, rows.filter(r => keep(r, k, side)).length])),
-    side: Object.fromEntries(SIDES.map(([k]) => [k, rows.filter(r => keep(r, inst, k, pick)).length])),
-    idx: Object.fromEntries(INDEX_CHOICES.map(([k]) => [k, rows.filter(r => keep(r, 'index', side, k)).length]))};
-}
-
-/** What a segment count counts, in words: "7 index-option ideas watched" (a side chosen: "4 buy index-option ideas
- *  watched"); All counts every row in Ideas. */
-const COUNT_NOUN = {index: ['index-option idea', 'index-option ideas'], stock_option: ['stock-option idea', 'stock-option ideas'], stock: ['stock idea', 'stock ideas']};
-export function segmentCountWords(inst = 'all', side = 'all', n = 0) {
-  const pre = side === 'buy' || side === 'sell' ? `${side} ` : '';
-  if (!COUNT_NOUN[inst]) return `${n} ${pre}${n === 1 ? 'row' : 'rows'} in Ideas`;
-  return `${n} ${pre}${COUNT_NOUN[inst][n === 1 ? 0 : 1]} watched`;
 }
 
 /** The reason a row waits (never on an Act now row): the next open it waits for, else its own short reason. */

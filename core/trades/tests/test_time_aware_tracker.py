@@ -131,8 +131,9 @@ class Account:
         path = request.url.path
         self.calls.append(path)
         if path == "/kite/positions":
-            if self.down:
-                return httpx.Response(503, json={"detail": "Kite session not valid"})
+            if self.down:   # logged out: the broker tags its 503 as a Kite-login answer (8aed8e24c), so the slow back-off stays
+                from shared.contracts.kite_session import kite_login_headers
+                return httpx.Response(503, json={"detail": "Kite session not valid"}, headers=kite_login_headers())
             return httpx.Response(200, json={"status": "AVAILABLE", "as_of": self.clock.isoformat(),
                                              "open": [], "net": [], "day": []})
         if path in ("/kite/gtts", "/kite/trade-journal"):

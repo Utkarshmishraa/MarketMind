@@ -174,9 +174,11 @@ def _dig(data, dotted: str):
 
 def retention(spec: dict, config_dir: Path | None) -> dict:
     """{text, setting, value, forever, unit}: the rule in words, the setting that sets it and the unit of its value
-    (days unless the registry says otherwise, e.g. a size cap in MB)."""
+    (days unless the registry says otherwise, e.g. a size cap in MB). T-2972: "day_basis": "utc" marks a store whose
+    clean-up removes whole UTC days while its dates are read as IST days (the view allows that one day's spill)."""
     spec = spec or {}
-    return {**_retention(spec, config_dir), "unit": spec.get("unit") or "days"}
+    return {**_retention(spec, config_dir), "unit": spec.get("unit") or "days",
+            "day_basis": spec.get("day_basis") or "ist"}
 
 
 def _retention(spec: dict, config_dir: Path | None) -> dict:

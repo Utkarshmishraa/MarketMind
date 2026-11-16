@@ -9,7 +9,12 @@ the words "decision support only". Pure.
 from __future__ import annotations
 
 from ideas.ideas.option_lane import execution, qualify, record
+from ideas.ideas.option_lane.shock import MATURITY_WORDS
+from ideas.ideas.option_lane.watch import INDEX_EXPANSION, SHOCK
 
+# the sources judged by their own rule, not the regime's baseline scenario: (scenario id, name) in the audit
+OWN_RULE_SOURCES = {SHOCK: ("SHOCK", "F&O breakout/breakdown"),
+                    INDEX_EXPANSION: ("INDEX_EXPANSION", "Index breakout/breakdown")}
 # owner 12 Nov 2026 (option_lane.exit_plan close): the recorded time-exit rule of an alert held to the F&O close; the
 # scorecard reads it back to price each session with the exit plan in force that day (lane_outcome.recorded_exit_variant)
 HOLD_TO_CLOSE_RULE = "hold to the session close (the F&O close)"
@@ -68,9 +73,15 @@ def baseline(d: record.Decision, book, qcfg: dict | None, choice: dict | None, x
         time_exit = {"rule": HOLD_TO_CLOSE_RULE, "at": win.close.isoformat()}
     else:
         time_exit = {"rule": "the plan exit", "at": exit_at.isoformat()}
+    scenario = {**entry.facts(), "label": entry.label} if entry is not None else None
+    own = OWN_RULE_SOURCES.get(d.trigger.source)   # T-3704 shock, owner 16 Nov 2026 index expansion: never B1 / R / D
+    if own is not None:
+        maturity = str((d.trigger.signal or {}).get("maturity") or "experimental")
+        scenario = {"id": own[0], "name": own[1], "engine": d.trigger.source, "version": 1,
+                    "maturity": maturity, "label": MATURITY_WORDS.get(maturity, maturity.upper())}
     return build(d, strategy_id=book.baseline["strategy_id"] if book is not None else None,
                  config_hash=(qcfg or {}).get("version"),
-                 scenario={**entry.facts(), "label": entry.label} if entry is not None else None,
+                 scenario=scenario,
                  regime={"state": regime, "rule": q.get("rule"), "classifier_inputs": q.get("classifier_inputs")},
                  inputs={k: q.get(k) for k in ("rule", "agree", "counted", "score", "passed", "refusal") if k in q},
                  choice=choice, xcfg=xcfg, time_exit=time_exit, warnings=warnings)

@@ -13,7 +13,7 @@ import {indicesView} from '../components/shell/market-panel.js';
 import {everyIndexRows} from '../components/dashboard/model.js';
 import {indexPicks} from '../components/chart/rail-model.js';
 import {parseChartLink} from '../components/chart/display.js';
-import {INDEX_CHOICES, rowIndex, segmentButtonCounts, segmentSections} from '../components/desk/desk-view-model.js';
+import {kindCatalogue, kindSections, rowUnder, underChips} from '../components/desk/kinds.js';
 import {IndexFilter} from '../components/ai/news/NewsBoard';
 import {dataCollectionCard} from '../components/system/data-collection.js';
 import IndexDatalist from '../components/trades/IndexDatalist.jsx';
@@ -63,20 +63,23 @@ describe('T-3660 every place lists every recorded index; no data = "not recorded
     expect(parseChartLink('?symbol=NIFTYNXT50')).toEqual({kind: 'index', symbol: 'NIFTYNXT50'});
   });
 
-  it('Ideas: an index filter under Index options with every index, counting its rows', () => {
-    expect(INDEX_CHOICES.map(([k]) => k)).toEqual(['all', ...ROOTS]);
+  it('Ideas: Index options lists every index it covers and every index a row is about, counting its rows', () => {
+    // owner 16 Nov 2026: the served covers (the lane's indices) first, then the recorded ones the rows name (not recorded)
+    const cat = kindCatalogue({kinds: [{id: 'index_options', title: 'Index options', watches: '', covers: ROOTS.slice(0, 7), sides: []}]});
     const sections = [{id: 'watch', rows: [
       {key: 'level:NIFTY', group: 'index_level', label: 'NIFTY', band: 'watch'},
       {key: 'level:SENSEX', group: 'index_level', label: 'SENSEX', band: 'watch', status: 'Not recorded'},
+      {key: 'level:SENSEX50', group: 'index_level', label: 'SENSEX50', band: 'watch', status: 'Not recorded'},
       {key: 'idea:1', group: 'index_option', label: 'Buy SENSEX 20 NOV 84500 CE', band: 'watch'},
       {key: 'idea:2', group: 'stock', label: 'Buy RELIANCE', band: 'watch'}]}];
-    expect(rowIndex(sections[0].rows[2])).toBe('SENSEX');
-    expect(rowIndex(sections[0].rows[3])).toBeNull();
-    const counts = segmentButtonCounts(sections, 'index', 'all', 'SENSEX');
-    expect(counts.idx).toMatchObject({all: 3, NIFTY: 1, SENSEX: 2, SENSEX50: 0});
-    expect(segmentSections(sections, 'index', 'all', 'SENSEX')[0].rows.map(r => r.key)).toEqual(['level:SENSEX', 'idea:1']);
-    // outside Index options the index choice filters nothing
-    expect(segmentSections(sections, 'all', 'all', 'SENSEX')[0].rows).toHaveLength(4);
+    expect(rowUnder(sections[0].rows[3])).toBe('SENSEX');
+    const chips = underChips(sections, cat, 'index_options');
+    expect(chips.map(u => u.id)).toEqual([...ROOTS.slice(0, 7), 'SENSEX50']);
+    expect(Object.fromEntries(chips.map(u => [u.id, u.n]))).toMatchObject({NIFTY: 1, SENSEX: 2, SENSEX50: 1, BANKEX: 0});
+    expect(chips.find(u => u.id === 'SENSEX50').label).toBe('SENSEX 50');
+    expect(kindSections(sections, 'index_options', 'all', 'SENSEX')[0].rows.map(r => r.key)).toEqual(['level:SENSEX', 'idea:1']);
+    // under All the underlying choice filters nothing
+    expect(kindSections(sections, 'all', 'all', 'SENSEX')[0].rows).toHaveLength(5);
   });
 
   it('News: the index filter links every index', () => {

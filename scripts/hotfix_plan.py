@@ -32,8 +32,10 @@ from __future__ import annotations
 
 import argparse
 import ast
+import hashlib
 import importlib.util
 import json
+import os
 import re
 import sys
 from pathlib import Path, PurePosixPath
@@ -543,6 +545,25 @@ def _module_of(path: str) -> list[str]:
     return out
 
 
+_STMT_FIELDS = ("body", "orelse", "finalbody", "handlers", "cases")
+
+
+def _import_nodes(tree: ast.AST):
+    """Every Import / ImportFrom of a module, also inside functions, classes, if / try / with / match blocks: the same
+    nodes ast.walk finds (an import is a statement, so only statement lists can hold one), without walking every
+    expression. Pipeline 17 Nov 2026: ast.walk was 10 of the plan's 16 s (2,756 files, 4.4 M nodes)."""
+    stack = list(getattr(tree, "body", []))
+    while stack:
+        node = stack.pop()
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            yield node
+            continue
+        for field in _STMT_FIELDS:
+            children = getattr(node, field, None)
+            if isinstance(children, list):
+                stack.extend(c for c in children if isinstance(c, ast.AST))
+
+
 def _imported(text: str, path: str) -> set[str]:
     """Every dotted name a module imports (absolute, and relative ones resolved against its package), with the
     `from a import b` member names as a.b candidates. A file that does not parse imports nothing."""
@@ -554,7 +575,7 @@ def _imported(text: str, path: str) -> set[str]:
     pkg = _module_of(path)
     here = pkg[0].split(".") if pkg else []
     is_pkg = PurePosixPath(path).name == "__init__.py"
-    for node in ast.walk(tree):
+    for node in _import_nodes(tree):
         if isinstance(node, ast.Import):
             names |= {a.name for a in node.names}
         elif isinstance(node, ast.ImportFrom):
@@ -569,15 +590,27 @@ def _imported(text: str, path: str) -> set[str]:
     return names
 
 
-def python_graph(sources: dict[str, str]) -> dict[str, set[str]]:
-    """Reverse import graph over repo .py files: file -> files that import it (or a module inside its package)."""
+def python_graph(sources: dict[str, str], cache: dict | None = None) -> dict[str, set[str]]:
+    """Reverse import graph over repo .py files: file -> files that import it (or a module inside its package).
+    ``cache`` (Pipeline 17 Nov 2026: parsing was 5 of the plan's 8 s): path -> [sha1 of the text, imported names]; an
+    entry whose text is unchanged is reused, every other file is parsed and its entry replaced (the caller saves it)."""
     by_name: dict[str, str] = {}
     for f in sources:
         for name in _module_of(f):
             by_name.setdefault(name, f)
     rev: dict[str, set[str]] = {}
     for f, text in sources.items():
-        for name in _imported(text, f):
+        if cache is None:
+            imported = _imported(text, f)
+        else:
+            digest = hashlib.sha1(text.encode("utf-8", "surrogatepass")).hexdigest()
+            hit = cache.get(f)
+            if isinstance(hit, list) and len(hit) == 2 and hit[0] == digest:
+                imported = set(hit[1])
+            else:
+                imported = _imported(text, f)
+                cache[f] = [digest, sorted(imported)]
+        for name in imported:
             parts = name.split(".")
             for i in range(len(parts), 0, -1):
                 target = by_name.get(".".join(parts[:i]))
@@ -622,10 +655,12 @@ def _mentions(text: str, path: str) -> bool:
         return True
     if p.suffix == ".py" and path.startswith(("core/", "ai/")):   # import roots: the graph finds the importers
         return f"{p.parent.name}/{p.name}" in text
+    if p.name not in text:   # Pipeline 17 Nov 2026: the regex below needs the name verbatim; skip it (7.7 s of the plan)
+        return False
     return bool(re.search(rf"(?<![\w.-]){re.escape(p.name)}(?![\w-])", text))
 
 
-def impact(changed: list[str], read, listdir, diff: str = "", guards: tuple[str, ...] = ()) -> dict:
+def impact(changed: list[str], read, listdir, diff: str = "", guards: tuple[str, ...] = (), cache: dict | None = None) -> dict:
     """The change-impact plan of one change set. ``read``/``listdir`` as in plan(); ``guards`` = the guard manifest's
     entries (tests/guards.txt, run by the runner first), left out of the selection. Returns
     {areas, pytest: {run_dir: [test files relative to it]}, timing: {run_dir: [...]}, vitest, vitest_all, node, ps,
@@ -643,7 +678,7 @@ def impact(changed: list[str], read, listdir, diff: str = "", guards: tuple[str,
     def guarded(t: str) -> bool:
         return any(t == e or t.startswith(e.rstrip("/") + "/") for e in guards)
 
-    rev = python_graph({f: t for f, t in texts.items() if f.startswith(("core/", "ai/"))})
+    rev = python_graph({f: t for f, t in texts.items() if f.startswith(("core/", "ai/"))}, cache)
     chosen: set[str] = set()
     full: list[str] = []
     vitest: set[str] = set()
@@ -804,6 +839,8 @@ def main(argv: list[str] | None = None) -> int:
     q.add_argument("--root", required=True, help="the exported tree of the commit")
     q.add_argument("--changed", required=True, help="file with one changed repo-relative path per line")
     q.add_argument("--diff", help="file with the unified diff base..sha")
+    q.add_argument("--cache", help="Pipeline 17 Nov 2026: a JSON file of each module's imports by content (read, then "
+                                   "rewritten); scripts/impact-gate.sh keeps it in the gate cache. Missing or bad = parse all")
     a = ap.parse_args(argv)
     root = Path(getattr(a, "root", None) or ".")
     if a.cmd == "impact":
@@ -857,6 +894,29 @@ def main_backtest(a) -> int:
     return 3 if refused else 0
 
 
+def _load_cache(path: str | None) -> dict | None:
+    if not path:
+        return None
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_cache(path: str | None, cache: dict | None) -> None:
+    """Atomic (a stopped gate never leaves half a file); a failure only costs the next run its reuse."""
+    if not path or cache is None:
+        return
+    try:
+        target = Path(path)
+        tmp = target.with_name(f"{target.name}.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(cache, separators=(",", ":")), encoding="utf-8")
+        os.replace(tmp, target)
+    except OSError:
+        pass
+
+
 def main_impact(root: Path, a) -> int:
     """Print the impact plan as TAB-separated lines (scripts/impact-gate.sh reads them):
     AREAS / FULL / SKIPPED / ALWAYS lines, PYTEST<TAB><run dir><TAB>files, TIMING<TAB><run dir><TAB>files,
@@ -870,7 +930,9 @@ def main_impact(root: Path, a) -> int:
         for e in errors:
             print(f"ERROR\t{e}")
         return 2
-    r = impact(changed, read, listdir, diff, tuple(entries))
+    cache = _load_cache(a.cache)
+    r = impact(changed, read, listdir, diff, tuple(entries), cache)
+    _save_cache(a.cache, cache)
     print(f"AREAS\t{' '.join(r['areas']) or 'none'}")
     for why in r["full"]:
         print(f"FULL\t{why}")

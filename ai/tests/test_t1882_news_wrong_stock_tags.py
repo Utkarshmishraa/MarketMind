@@ -106,7 +106,10 @@ def test_a_wrong_tag_stored_by_the_old_collector_is_dropped_on_read(conn):
     ]
     store.upsert(conn, [(r, [r["dedup_key"]]) for r in rows], now)
     got = {s["title"][:12]: s["symbols"] for s in store.page(conn, now=now)["items"]}
-    assert got == {"Q2 Results 2": [], "Broker’s Cal": [], "Q2 Results T": ["COALINDIA", "ASIANPAINT", "ADANIPORTS"]}
+    # owner 16 Nov 2026: a results roundup naming several companies is the main story of none; they are its mentions
+    assert got == {"Q2 Results 2": [], "Broker’s Cal": [], "Q2 Results T": []}
+    roundup = next(s for s in store.page(conn, now=now)["items"] if s["title"].startswith("Q2 Results T"))
+    assert roundup["mentions"][:2] == ["COALINDIA", "ASIANPAINT"] and roundup["tags_corrected"] is True
     assert store.get(conn, "a" * 32)["symbols"] == []
 
 

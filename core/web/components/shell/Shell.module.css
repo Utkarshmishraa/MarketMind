@@ -173,6 +173,13 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
 .mktTable td[data-tick='down'] { color: var(--down); text-decoration: underline; }
 .mktTable .age[data-age-tone='crit'] { color: var(--crit); }
 
+/* UI refinement X14: the phone's two header menus (Strip.jsx PhoneNav); hidden outside the phone */
+.phoneNav { display: none; }
+.phoneBtn { display: inline-flex; align-items: center; min-height: var(--touch-target); padding: 0 var(--sp5); border: 1px solid var(--line); border-radius: var(--r-control);
+  background: var(--panel2); color: var(--text); font: inherit; font-size: var(--f14); font-weight: 600; cursor: pointer; white-space: nowrap; }
+/* UI refinement X14: the phone's index row: Nifty, Bank Nifty and VIX; the rest open with "+N" (MarketPanel.jsx) */
+.mktMore { display: none; }
+
 /* ---- dialogs: keyboard help, tour, phone page menu ---- */
 .help { position: fixed; right: 16px; top: calc(var(--top-h) + 8px); z-index: 120; width: min(340px, calc(100vw - 32px));
   padding: 12px 14px; display: grid; gap: 8px; background: var(--panel); color: var(--text); border: 1px solid var(--lineStrong); border-radius: var(--radius);
@@ -265,6 +272,18 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
   .mktWarn { display: none; }
   .ticker { flex: 1 0 var(--ticker-phone-min-w); }
   .help { right: 8px; }
+  /* UI refinement X14 (review of 16 Nov 2026: about 250 px of header and strip before the content; links and tabs off
+     screen): the swiping links give way to the two menus (Pages, this page's tabs), and the index row is one line of
+     Nifty, Bank Nifty and VIX with "+N" for the rest */
+  .navs { display: none; }
+  .phoneNav { grid-column: 1; grid-row: 1; display: flex; align-items: center; gap: var(--sp3); min-width: 0; overflow: hidden; }
+  .mkt:not([data-expanded='true']) tr[data-phone='more'], .mkt:not([data-expanded='true']) tr[data-testid='gift-implied'],
+  .mkt:not([data-expanded='true']) tr[data-testid='market-age'] { display: none; }
+  .mkt:not([data-expanded='true']) .tickerTrack { white-space: nowrap; overflow: hidden; }
+  .mktMore { display: inline-flex; align-items: center; flex: none; min-height: var(--touch-target); padding: 0 var(--sp4); border: 0; background: none;
+    color: var(--muted); font: inherit; font-size: var(--f12); cursor: pointer; }
+  /* UI refinement X21: the floating Ask button never covers the last card: the page ends one button height lower */
+  .content { padding-bottom: calc(var(--touch-target) + 16px); }
   /* T-1951: the header clips (overflow hidden), so the ? menu opens fixed under the header like the page menu */
   .menu { position: fixed; top: 50px; right: 8px; max-height: calc(100dvh - 64px); overflow-y: auto; }
 }

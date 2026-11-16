@@ -7,20 +7,25 @@ resting sell limit at T1 is not filled just because one trade printed at T1. Her
 
 * **Prices.** A 1-minute bar's prices are traded prices, read as the mid. The bid is mid x (1 - h), h = the measured
   half-spread of the contract's class, time of day and premium band (config/friction_table.json through
-  ``option_charges.friction_for``: Kite quotes, labelled there). The ask is the alert's own entry (it was priced from
-  the ask).
-* **Entry** = the alert's ask + the model's slippage ticks. The stress model also pays a late fill: the worse of that
+  ``option_charges.friction_for``: Kite quotes, labelled there). The ask is the alert's own entry when it was priced
+  from a quote's ask (live, or the replay's recorded tape).
+* **Bar-priced entry** (review C F-2, 17 Nov 2026): a replay alert priced from a 1-minute bar (``bar_close``, read from
+  its quote facts by ``bar_close``) has no ask: its entry is bar close x (1 + h) in EVERY model (h the model's own
+  half-spread), never the traded price, so "net base" pays the half-spread on entry and on exit.
+* **Entry** = the alert's ask (or the bar-priced entry) + the model's slippage ticks. The stress model also pays a late fill: the worse of that
   and the next minute's open x (1 + h).
 * **Stop** (a stop-market sell): triggers when a bar trades at or below the stop; fills at min(stop, that bar's open)
   x (1 - h) minus the slippage ticks. A bar that OPENS below the stop is a gap (``gap``), and its cost beyond the planned
   stop fill is ``gap_cost``.
 * **Target** (a resting sell limit at T1): fills at T1 only when the bid traded THROUGH it: bar high x (1 - h) at or
   above T1 + ``through_ticks`` ticks. A touch is not a fill.
-* **Both in one bar:** the stop first (config/ideas.yaml ambiguous_bar_rule stop_first), flagged ``ambiguous``.
+* **Both in one bar:** the one resolver (backtest.outcomes.first_in_bar): the recorded trades inside the bar when
+  ``ticks_of`` gives them, else config/ideas.yaml ambiguous_bar_rule (stop_first), flagged ``ambiguous``.
 * **Time exit** (a market sell): the last held bar's close x (1 - h) minus the slippage ticks. Variants: the plan exit
   (the live flat time), 15 / 30 / 45 / 60 minutes after entry (never past the plan exit) and the session close.
-* **Charges**: ``option_charges.round_trip`` (the one formula) on the date's fee schedule (research.costs.dated).
-  Slippage is in the fills, so it is never charged twice.
+* **Charges**: ``option_charges.round_trip`` (the one formula: brokerage, STT, exchange, SEBI, stamp duty, GST) on the
+  date's fee schedule (research.costs.dated), once per round trip. Slippage and the half-spread are in the fills, so
+  they are never charged twice. "Net" = exit fill - entry fill - charges: after the spread, slippage and every charge.
 * **Missing data** is an outcome of its own, never a guess: no lot size (contract missing), no measured spread for the
   class, no bar after the alert, or charges UNAVAILABLE give ``DATA_UNAVAILABLE`` with the reason. Minutes missing
   inside the hold are counted (``missing_minutes``); a time exit whose last bar is more than ``STALE_MINUTES`` before
@@ -168,22 +173,51 @@ def half_spread(cell: dict | None, model: Model) -> float | None:
     return float(cell[model.spread_stat]) / 100.0 * model.spread_mult
 
 
+def bar_close(quote_facts: dict | None) -> float | None:
+    """The 1-minute bar close a replay alert was priced from, from its quote facts (check.judge facts); None for an
+    alert priced from a quote's ask. Before review C F-1 a bar-priced quote's ask WAS the bar close (``judged_on`` "bars");
+    after it, the close is kept in its ``estimated`` sources (``judged_on`` check.BARS_ESTIMATED; read by shape here so
+    this module stays outside the lane's import closure)."""
+    q = quote_facts or {}
+    if q.get("judged_on") == "bars":
+        value = q.get("ask")
+    elif isinstance(q.get("estimated"), dict):
+        value = q["estimated"].get("bar_close")
+    else:
+        value = None
+    return float(value) if isinstance(value, (int, float)) and value > 0 else None
+
+
+def row_bar_close(row: dict) -> float | None:
+    """A lane-matrix row's bar close (its ``bar_close`` column; a row written before the column with ``judged_on``
+    "bars" falls back to its entry, the bar close plus the lane's slippage). None: a quote-priced row."""
+    value = row.get("bar_close")
+    if isinstance(value, (int, float)) and value > 0:
+        return float(value)
+    return float(row["entry"]) if row.get("judged_on") == "bars" and row.get("entry") is not None else None
+
+
 def _down(price: float, h: float, ticks: float) -> float:
     return max(price * (1.0 - h) - ticks, 0.0)
 
 
 def simulate(*, ask: float, stop: float, target: float | None, bars: list, start: datetime, exit_at: datetime,
              lot: float | None, model: Model, cell: dict | None, tick: float, costs: dict | None,
-             symbol: str | None = None, quotes: list | None = None, lots: int = 1) -> dict:
+             symbol: str | None = None, quotes: list | None = None, lots: int = 1,
+             bar_close: float | None = None, ticks_of=None) -> dict:
     """The execution-aware outcome of one alert (module docstring). ``bars``: the contract's 1-minute candles
     (open_time aware, open/high/low/close), any order. ``quotes``: the contract's recorded ``Quote`` snapshots, or
-    None (no recorded source: the friction model). ``lots``: the lots wanted (the figures stay per lot)."""
+    None (no recorded source: the friction model). ``lots``: the lots wanted (the figures stay per lot). ``bar_close``:
+    the 1-minute bar close a replay alert was priced from (None: priced from an ask); its entry pays the half-spread.
+    ``ticks_of(bar)``: the recorded trades inside a bar as (time, price) pairs, or None (resolves a bar touching both)."""
+    from backtest.outcomes import first_in_bar
     from option_charges import round_trip
     base = {"model": model.name, "result": UNAVAILABLE, "reason": None, "entry_fill": None, "exit_fill": None,
             "exit_at": None, "net": None, "r": None, "loss_per_lot": None, "reward_r": None, "charges": None,
             "gap": False, "gap_cost": None, "ambiguous": False, "missing_minutes": None, "stale_exit": False,
             "half_spread": None, "lot": lot, "stop_fill_plan": None, "quote_source": SOURCE_FRICTION,
-            "quote_missing": quotes is not None, "fill": ASSUMED, "wanted_lots": lots, "filled_lots": None}
+            "quote_missing": quotes is not None, "fill": ASSUMED, "wanted_lots": lots, "filled_lots": None,
+            "entry_basis": "bar close + half-spread" if bar_close is not None else "ask"}
     if not lot:
         return {**base, "reason": "contract missing: no lot size"}
     h = half_spread(cell, model)
@@ -193,6 +227,7 @@ def simulate(*, ask: float, stop: float, target: float | None, bars: list, start
     if not held:
         return {**base, "reason": "no bar of the contract after the alert", "half_spread": h}
     slip = model.slip_ticks * tick
+    ask = float(bar_close) * (1.0 + h) if bar_close is not None else ask   # F-2: a bar close is a traded price, not an ask
     entry = ask + slip
     q = entry_quote(quotes, start) if quotes is not None else None
     if q is not None:
@@ -219,15 +254,19 @@ def simulate(*, ask: float, stop: float, target: float | None, bars: list, start
         if t_charges is not None and loss > 0:
             out["reward_r"] = round(((float(target) - entry) * lot - t_charges) / loss, 4)
     result, fill, at, seen = None, None, None, 0
+    through = None if target is None else float(target) + model.through_ticks * tick   # the bid must trade through
     for b in held:
         seen += 1
-        if b.low <= stop:
+        hit_stop, hit_t1 = b.low <= stop, through is not None and b.high * (1.0 - h) >= through
+        if hit_stop and hit_t1:   # the one rule (outcomes.first_in_bar): the trades inside the bar, else the config
+            first, out["ambiguous"] = first_in_bar(b, stop, through / (1.0 - h), ticks_of(b) if ticks_of else None)
+            hit_t1 = first == "t1"
+        if hit_stop and not hit_t1:
             gap = b.open < stop
             fill, result, at = _down(min(stop, b.open), h, slip), STOP, b.open_time
             out["gap"] = gap
-            out["ambiguous"] = target is not None and b.high * (1.0 - h) >= float(target) + model.through_ticks * tick
             break
-        if target is not None and b.high * (1.0 - h) >= float(target) + model.through_ticks * tick:
+        if hit_t1:
             fill, result, at = float(target), TARGET, b.open_time
             break
     if result is None:

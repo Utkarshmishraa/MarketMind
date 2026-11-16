@@ -6,7 +6,7 @@ import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 
 vi.mock('@/hooks/usePaperLedger', () => ({usePaperScorecard: () => globalThis.__card}));
-vi.mock('@/components/ui', () => ({Chip: ({children, tone}) => <b data-chip={tone}>{children}</b>}));
+vi.mock('@/components/ui', async (orig) => ({DataTable: (await orig()).DataTable, Chip: ({children, tone}) => <b data-chip={tone}>{children}</b>}));
 
 import {scorecardView, scoreRow, SCORECARD_TITLE} from '../components/paper-ledger/scorecard';
 import {usePaperScorecardCard} from '../components/paper-ledger/Scorecard';
@@ -24,7 +24,7 @@ const render = card => renderToStaticMarkup(<div>{card.title}{card.state === 'na
 describe('scorecardView', () => {
   it('counts each outcome and shows paper, base and stress after costs side by side', () => {
     const v = scorecardView(body);
-    expect(v.headline).toBe('9 alerts · 3 reached T1 · 4 stopped · 1 time exit · 1 still open');
+    expect(v.headline).toBe('9 alerts · 3 reached target 1 · 4 stopped · 1 time exit · 1 still open');
     expect(v.total).toMatchObject({alerts: 9, t1: 3, stopped: 4, timeUp: 1, open: 1, baseTone: 'gain', stressTone: 'loss'});
     expect(v.total.stress.startsWith('−') || v.total.stress.startsWith('-')).toBe(true);
     expect(v.splits.map(s => s.label)).toEqual(['By NIFTY trend', 'By idea type', 'By scenario']);

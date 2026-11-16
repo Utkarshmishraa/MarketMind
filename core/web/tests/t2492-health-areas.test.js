@@ -88,7 +88,7 @@ describe('T-2492 / T-2507 Health areas and Needs fixing', () => {
   it('links each area to where its details live instead of repeating them; no link to a retired tab', () => {
     expect(HEALTH_AREAS.find(a => a.id === 'trading').links.map(l => l[0])).toEqual(['/system?view=kite', '/system#jobs-chain']);
     expect(DETAIL_LINKS.kite[0]).toBe('/system?view=kite');
-    expect(DETAIL_LINKS.backups[0]).toBe('/system?view=setup#storage-act');
+    expect(DETAIL_LINKS.backups[0]).toBe('/system#storage-act');   // UI refinement ST5
     expect(DETAIL_LINKS.jobs[0]).toBe('/system#jobs-chain');
     expect(DETAIL_LINKS.ban[0]).toBe('/system#ban');
     expect(DETAIL_LINKS.ai).toBeUndefined();
@@ -102,7 +102,7 @@ describe('T-2507 Health KPIs: Ready to trade, Kite, Services, Tonight\'s jobs, B
     const k = healthKpis(healthSummary(calm()));
     expect(k.map(x => x.label)).toEqual(['Ready to trade', 'Kite', 'Services', 'Tonight’s jobs', 'Backups']);
     expect(k.map(x => [x.id, x.value, x.state])).toEqual([['ready', 'Ready', 'ok'], ['kite', 'OK until 06:00', 'ok'], ['services', '7 of 7', 'ok'],
-      ['jobs', '12 of 12', 'ok'], ['backups', '4 of 4', 'ok']]);
+      ['jobs', '12 of 12', 'ok'], ['backups', '4 of 4 OK', 'ok']]);   // UI refinement S8
     for (const x of k) {
       expect(String(x.value).length, x.id).toBeLessThanOrEqual(14);
       expect(String(x.change || '').length, x.id).toBeLessThanOrEqual(20);

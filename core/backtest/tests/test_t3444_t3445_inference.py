@@ -8,6 +8,7 @@ import random
 from datetime import date, timedelta
 
 from backtest import research_rules as rr
+from backtest.quant.resample import mean_interval
 from backtest.research import inference as inf
 
 
@@ -66,9 +67,9 @@ def test_nw_lag_rule_and_hold():
 
 def test_bootstrap_is_seeded_and_repeatable():
     x = [v for _, v in inf.daily_series(_clustered_trades())]
-    a = inf.stationary_bootstrap(x, reps=300, seed=7)
-    b = inf.stationary_bootstrap(x, reps=300, seed=7)
-    c = inf.stationary_bootstrap(x, reps=300, seed=8)
+    a = mean_interval(x, reps=300, seed=7)
+    b = mean_interval(x, reps=300, seed=7)
+    c = mean_interval(x, reps=300, seed=8)
     assert a == b and a != c
 
 

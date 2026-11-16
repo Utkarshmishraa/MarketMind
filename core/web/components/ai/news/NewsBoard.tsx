@@ -41,12 +41,12 @@ import {ACCEPTED_LAG, countLine, FIRST_OFFSETS, FIRST_PAGE_SIZE, mapFeed, pageLi
 import {groupBySymbol, holdingLines, holdingsAbout, HOLDINGS_NEWS_HOURS, HOLDINGS_NEWS_LIMIT, movePct, moveFacts, MOVE_UNAVAILABLE, symbolsNeedingPrice, TIE_WORD, widelyReported, type HoldingsRead, type SymbolRow} from './priority';
 import StoryBriefing from './StoryBriefing';
 import {useNewsMine} from './useNewsMine';
-import {newsCardPlan, newsKpis, ROWS_IN_CARD, type CardPlan} from './news-screens';
+import {newsCardPlan, newsKpis, ROWS_IN_CARD, worldCardPlan, worldKpis, type CardPlan} from './news-screens';
 import {storiesOn} from '@/lib/story-match';
 import {ALL_INDICES as INDICES} from '@/components/chart/quick-contract';   // T-3660: every recorded index
 import own from './News.module.css';
 import {useAiHidden, withoutAiSummaries} from '@/lib/ai-visibility';
-import {filtersOn, MarkChips, NewsFilters, NO_FILTERS, StoryMarks, type FilterValues} from './NewsIntel';
+import {filterCount, filtersOn, markChips, NewsFilters, NewsStateChip, NO_FILTERS, RowChips, StoryMarks, type FilterValues, type RowChip} from './NewsIntel';
 import {newsState} from './intel';
 
 const selectAi = (board: OpsBoard) => board.ai;
@@ -108,10 +108,42 @@ function SymbolDetail({row}: {row: SymbolRow}) {
     {row.note ? <p className={own.note} data-testid="news-no-story-detail">{row.note}</p> : null}
     {/* T-3109: the newest story's briefing at once; the others when they are opened (30 stories never ask for 30 briefings) */}
     {row.stories.map((s, i) => <StoryFull key={s.key} story={s} briefing={i === 0 ? 'open' : 'on-demand'} />)}
+    <AlsoMentioned row={row} />
   </div>;
 }
 
-/** One row per symbol: symbol, move, tie, count, time; the newest headline on one line. Click: the drawer. */
+/** Owner 16 Nov 2026: the list articles that only mention this stock, apart from its stories. */
+export function AlsoMentioned({row}: {row: SymbolRow}) {
+  const list = row.alsoIn || [];
+  if (!list.length) return null;
+  return <p className="ui-small" data-testid="news-also-mentioned">Also mentioned in: {list.map((s, i) => <span key={s.key}>{i ? '; ' : ''}
+    {safeHttpUrl(s.url) ? <a href={safeHttpUrl(s.url) as string} target="_blank" rel="noopener noreferrer">{s.title}</a> : s.title}</span>)}</p>;
+}
+
+/** UI WP-2 (spec N4, until the story-to-stock matcher is fixed on the server): a story naming several stocks whose
+ *  headline does not name this one is "In a list", never presented as news about it. */
+export const inAList = (symbol: string, story: StoryView | undefined) => Boolean(story && story.symbols.length >= 3
+  && !new RegExp(`\\b${symbol.replace(/[^A-Za-z0-9]/g, '')}\\b`, 'i').test(story.title));
+
+/** A symbol row's chips in order (kind first, then impact); RowChips draws two and names the rest in a tooltip. */
+export function symbolChips(row: SymbolRow): RowChip[] {
+  const top = row.stories[0];
+  return [
+    row.tie !== 'other' ? {key: 'tie', text: TIE_WORD[row.tie], tone: row.tie === 'position' || row.tie === 'holding' ? 'act' : 'dec'} : null,
+    inAList(row.symbol, top) ? {key: 'list', text: 'In a list', tone: 'info', testid: 'news-in-list', title: `This story names ${top?.symbols.length} stocks; its headline does not name ${row.symbol}`} : null,
+    ...markChips(top?.marks ?? null),
+    row.india ? {key: 'india', text: 'India effect', tone: 'info'} : null,
+  ].filter(Boolean) as RowChip[];
+}
+
+/** UI WP-2 (spec N3: seven rows each saying "No story in the last 3 days"): the stocks with no story are one muted
+ *  line, "No news: A, B, C"; the rows are the stocks with stories. */
+export function NoNewsLine({rows}: {rows: SymbolRow[]}) {
+  const quiet = rows.filter((r) => !r.stories.length && !(r.alsoIn || []).length);
+  return quiet.length ? <p className="ui-small" data-testid="news-no-news" title={quiet[0].note || undefined}>No news: {quiet.map((r) => r.symbol).join(', ')}</p> : null;
+}
+
+/** One row per symbol: symbol, move, at most two chips, count, time; the newest headline on one line. Click: the drawer. */
 export function SymbolRows({rows, now}: {rows: SymbolRow[]; now: number}) {
   const drawer = useDrawer();
   return <ul className={own.rows} data-testid="news-symbol-rows">
@@ -124,20 +156,20 @@ export function SymbolRows({rows, now}: {rows: SymbolRow[]; now: number}) {
           <span className={own.line1}>
             <span className={own.sym}>{row.symbol}</span>
             <Move pct={row.move.pct} session={row.move.session} reason={row.move.reason} />
-            {row.tie !== 'other' ? <span className="ui-chip" data-tone={row.tie === 'position' || row.tie === 'holding' ? 'act' : 'dec'}>{TIE_WORD[row.tie]}</span> : null}
-            {row.india ? <span className="ui-chip" data-tone="info">India effect</span> : null}
-            {top ? <MarkChips marks={top.marks} /> : null}
+            <RowChips chips={symbolChips(row)} />
             <span className={own.count}>{row.stories.length > 1 ? `${row.stories.length} stories` : ''}</span>
             {top ? <time className={own.time} dateTime={row.newestAt || undefined} title={top.publishedTitle}>{rowTime(row.newestAt, now)}</time> : null}
           </span>
-          <span className={own.line2} data-testid={top ? undefined : 'news-no-story'}>{top ? top.title : row.note}</span>
+          <span className={own.line2} data-testid={top ? undefined : row.alsoIn?.length ? 'news-also-mentioned-line' : 'news-no-story'}>{top ? top.title
+            : row.alsoIn?.length ? `Also mentioned in: ${row.alsoIn[0].title}${row.alsoIn.length > 1 ? ` (+${row.alsoIn.length - 1})` : ''}` : row.note}</span>
         </button>
       </li>;
     })}
   </ul>;
 }
 
-/** One row per story that names no stock: headline on one line, then time, outlet. Click: the story in the drawer. */
+/** One row per story that names no stock: headline on one line, then time, outlet, at most two chips; the outlet's own
+ *  text under it, labelled with the outlet (spec N6: it is the source's words, not an AI summary). Click: the drawer. */
 export function StoryRows({stories, now}: {stories: StoryView[]; now: number}) {
   const drawer = useDrawer();
   return <ul className={own.rows} data-testid="news-story-rows">
@@ -148,10 +180,11 @@ export function StoryRows({stories, now}: {stories: StoryView[]; now: number}) {
         <span className={own.line1}>
           <time className={own.timeLead} dateTime={s.publishedAt || undefined} title={s.publishedTitle}>{rowTime(s.publishedAt, now)}</time>
           <span className={own.src}>{s.outlet}</span>
-          {s.outletCount > 1 ? <span className="ui-chip" data-tone={widelyReported(s) ? 'act' : 'info'} data-testid="news-outlets" title={s.outlets}>{s.outletCount} outlets</span> : null}
-          <MarkChips marks={s.marks} />
+          <RowChips chips={[...markChips(s.marks),
+            ...(s.outletCount > 1 ? [{key: 'outlets', text: `${s.outletCount} outlets`, tone: widelyReported(s) ? 'act' : 'info', testid: 'news-outlets', title: s.outlets}] : []),
+            ...(s.india ? [{key: 'india', text: 'India effect', tone: 'info'}] : [])]} />
         </span>
-        {s.summary ? <span className={own.lede} data-testid="news-lede">{s.summary}</span> : null}
+        {s.summary ? <span className={own.lede} data-testid="news-lede"><span className={own.label}>From {s.outlet || 'the source'}:</span> {s.summary}</span> : null}
       </button>
     </li>)}
   </ul>;
@@ -167,20 +200,32 @@ export function IndexFilter({focus = ''}: {focus?: string}) {
   </nav>;
 }
 
-/** The slim toolbar over the cards (owner: no tall "Find stories" card, no empty column under it). */
-export function NewsToolbar({windowHours, onWindow, search, onSearch, linkedOnly, onLinked, count, onRefresh, refreshing, refreshDisabled, onMore, moreLabel, moreDisabled, error, focus = '', allHref = '/news'}: {
+/** The slim toolbar over the cards (owner: no tall "Find stories" card, no empty column under it). UI WP-2 (spec N5:
+ *  three rows of chips and a long status line): ONE row of search, period, a "Filters (n)" button and the actions; the
+ *  index chips, NSE-linked and the story filters (`filters`, ./NewsIntel NewsFilters) open under that button; the
+ *  count's short form is on the row and the full status line is its tooltip. `world`: News › World has no index chips
+ *  and no NSE-linked box (they are India's). */
+export function NewsToolbar({windowHours, onWindow, search, onSearch, linkedOnly, onLinked, count, onRefresh, refreshing, refreshDisabled, onMore, moreLabel, moreDisabled, error, focus = '', allHref = '/news',
+  filters = null, filterCount = 0, world = false}: {
   windowHours: number; onWindow: (h: number) => void; search: string; onSearch: (s: string) => void; linkedOnly: boolean; onLinked: (v: boolean) => void;
   count: string; onRefresh: () => void; refreshing: boolean; refreshDisabled: boolean; onMore: () => void; moreLabel: string; moreDisabled: boolean; error: string;
-  focus?: string; allHref?: string}) {
+  focus?: string; allHref?: string; filters?: ReactNode; filterCount?: number; world?: boolean}) {
+  const on = filterCount + (!world && linkedOnly ? 1 : 0);
   return <div className={own.toolbar} role="search" aria-label="Find stories" data-testid="news-toolbar">
     {focus ? <span className="ui-chip" data-testid="news-focus">Only {focus} · <a href={allHref}>Show all</a></span> : null}
-    <IndexFilter focus={focus} />
+    <input className={own.search} type="search" value={search} onChange={(e) => onSearch(e.target.value)} placeholder="Search headlines" aria-label="Search headlines" />
     <select value={windowHours} onChange={(e) => onWindow(Number(e.target.value))} aria-label="Publication window">
       {WINDOWS.map((w) => <option key={w.hours} value={w.hours}>{w.label}</option>)}
     </select>
-    <input className={own.search} type="search" value={search} onChange={(e) => onSearch(e.target.value)} placeholder="Search headlines" aria-label="Search headlines" />
-    <label className={own.check}><input type="checkbox" aria-label="Only stories linked to Indian stocks" checked={linkedOnly} onChange={(e) => onLinked(e.target.checked)} /> NSE-linked only</label>
-    <span role="status" className={own.countLine} data-testid="news-count">{count}</span>
+    <details className={own.filters} data-testid="news-filter-menu">
+      <summary className="ui-chip" data-testid="news-filter-button">{on ? `Filters (${on})` : 'Filters'}</summary>
+      <div className={own.filterBody}>
+        {world ? null : <IndexFilter focus={focus} />}
+        {world ? null : <label className={own.check}><input type="checkbox" aria-label="Only stories linked to Indian stocks" checked={linkedOnly} onChange={(e) => onLinked(e.target.checked)} /> NSE-linked only</label>}
+        {filters}
+      </div>
+    </details>
+    <span role="status" className={own.countLine} data-testid="news-count" title={count}>{count.split(' · ')[0]}</span>
     <span className={own.actions}>
       <button type="button" className="ui-btn" disabled={refreshDisabled} onClick={onRefresh}>{refreshing ? 'Refreshing…' : 'Refresh'}</button>
       <button type="button" className="ui-btn" disabled={moreDisabled} onClick={onMore}>{moreLabel || 'Load more stories'}</button>
@@ -228,8 +273,10 @@ function plainNewsCard(plan: CardPlan, now: number): GridCard {
   if (plan.state === 'na') return {...head, state: 'na', reason: plan.line};
   const extra = plan.footer ? <span data-testid="news-unread">{plan.footer}</span> : undefined;
   if (plan.rows?.length) {
-    return {...head, footer: extra, body: <SymbolRows rows={plan.rows.slice(0, ROWS_IN_CARD)} now={now} />,
-      full: plan.rows.length > ROWS_IN_CARD ? <SymbolRows rows={plan.rows.slice(ROWS_IN_CARD)} now={now} /> : undefined};
+    // UI WP-2 (spec N3): the stocks with stories are rows; the quiet ones are one "No news: ..." line under them
+    const told = plan.rows.filter((r) => r.stories.length);
+    return {...head, footer: extra, body: <>{told.length ? <SymbolRows rows={told.slice(0, ROWS_IN_CARD)} now={now} /> : null}<NoNewsLine rows={plan.rows} /></>,
+      full: told.length > ROWS_IN_CARD ? <SymbolRows rows={told.slice(ROWS_IN_CARD)} now={now} /> : undefined};
   }
   if (plan.stories?.length) {
     return {...head, body: <StoryRows stories={plan.stories.slice(0, ROWS_IN_CARD)} now={now} />,
@@ -322,7 +369,8 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
   const grouped = groupBySymbol(feed.stories, moved);
   const view = heldAbout ? {...grouped, mine: holdingLines(heldStories, moved, held)} : grouped;
 
-  const kpis = newsKpis(bodies, {stories: feed.stories, view, mineState, aiOff, aiBusy, failed: first.isError, now, closed});
+  const kpiInput = {stories: feed.stories, view, mineState, aiOff, aiBusy, failed: first.isError, now, closed};
+  const kpis = newsKpis(bodies, kpiInput);
   const feedKpi = kpis.find((k) => k.id === 'feed');
   if (feedKpi) {
     (feedKpi as {detail?: ReactNode}).detail = <div data-testid="news-feed-state" data-ai={aiState.kind}>
@@ -338,16 +386,22 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
     </div>;
   }
 
-  const plans = newsCardPlan(view, {status: first.isError ? 'error' : first.isPending ? 'loading' : 'ok',
+  // UI WP-2 (spec N2): News › World is the world feed by where it matters (India effect, US, rest of the world), with
+  // its own figures; your trades, today's ideas and India's index chips are India's (./news-screens worldCardPlan)
+  const world = tab === 'world';
+  const planInput = {status: first.isError ? 'error' as const : first.isPending ? 'loading' as const : 'ok' as const,
     error: first.error instanceof Error ? first.error.message : '', loaded: feed.loaded, matching: feed.matching,
-    refreshing: feed.refreshing, noSources: feed.noSources, mineState, unread});
+    refreshing: feed.refreshing, noSources: feed.noSources, mineState, unread};
+  const plans = world ? worldCardPlan(feed.stories, planInput) : newsCardPlan(view, planInput);
   const busy = refreshing || feed.refreshing;
+  const setFilter = (v: FilterValues) => { setFilters(v); setOffsets([...FIRST_OFFSETS]); };
   const toolbar = <NewsToolbar windowHours={windowHours} onWindow={(h) => { setWindowHours(h); setOffsets([...FIRST_OFFSETS]); }} search={search} onSearch={setSearch}
     linkedOnly={linkedOnly} onLinked={(v) => { setLinkedOnly(v); setOffsets([...FIRST_OFFSETS]); }} count={first.isSuccess ? countLine(feed) : 'Reading the news feed…'}
     onRefresh={refresh} refreshing={busy} refreshDisabled={first.isPending || busy}
     onMore={() => setOffsets((list) => (list.includes(feed.nextOffset) ? list : [...list, feed.nextOffset]))}
     moreLabel={loadingMore ? 'Loading…' : feed.hasMore ? 'Load more' : 'All loaded'} moreDisabled={loadingMore || !feed.hasMore} error={refreshError}
-    focus={focus} allHref={tab === 'world' ? '/news?tab=world' : '/news'} />;
+    focus={focus} allHref={world ? '/news?tab=world' : '/news'} world={world} filterCount={filterCount(filters)}
+    filters={<NewsFilters value={filters} onChange={setFilter} />} />;
   const failedRead = (id: string, what: string, read: {data?: unknown; dataUpdatedAt: number; refetch: () => unknown}, hasData = Boolean(read.data)): NewsReadFailure =>
     ({id, what, at: read.dataUpdatedAt, hasData, retry: () => read.refetch()});
   const feedFailures = pages.flatMap((read, index) => read.isError ? [failedRead(`feed:${index}`, 'news stories', read)] : []);
@@ -370,14 +424,12 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
   const state = newsState({error: first.isError ? (first.error instanceof Error ? first.error.message : 'read failed') : '',
     total: Number(firstBody?.total || 0), matching: feed.matching, items: bodies.flatMap((b) => (b?.items || []) as Array<{marks?: unknown}>),
     freshness: firstBody?.freshness || null, filtersOn: filtersOn(filters) || Boolean(search.trim()) || Boolean(focus)});
-  const filterRow = <NewsFilters value={filters} onChange={(v) => { setFilters(v); setOffsets([...FIRST_OFFSETS]); }}
-    state={first.isPending ? {id: 'ok', text: ''} : state} />;
-  const top = <>{toolbar}{filterRow}</>;
+  const top = <>{toolbar}{first.isPending ? null : <NewsStateChip state={state} />}</>;
   const label = tab === 'india' ? 'News · India' : 'News · World';
   return (
     <main className={own.screen} data-page="news" data-tab={tab}>
       <h1 className="ui-sr">{label}</h1>
-      <PageLayout label={label} kpis={kpis} top={top} cards={plans.map((p) => toCard(p, now, failuresFor(p), ['yours', 'other', 'mine'].includes(p.id) ? holdingsNote : null))} />
+      <PageLayout label={label} kpis={world ? worldKpis(kpis, bodies, kpiInput) : kpis} top={top} cards={plans.map((p) => toCard(p, now, failuresFor(p), ['yours', 'other', 'mine'].includes(p.id) ? holdingsNote : null))} />
     </main>
   );
 }

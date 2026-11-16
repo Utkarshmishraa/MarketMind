@@ -201,6 +201,17 @@ try {
     Check 'cleanup keeps the last good commit images' ($out -notmatch 'image marketmind/ideas:cccc3333')
     Check 'cleanup keeps the previous good commit images' ($out -notmatch 'image marketmind/ideas:bbbb2222' -and $out -notmatch 'image marketmind/ideas:eeee5555')
     Check 'cleanup removes an old commit outside the keep set' ($out -match 'image marketmind/ideas:aaaa1111' -and $out -match 'image marketmind/web:ffff6666')
+    # Pipeline 17 Nov 2026: the digest-pinned bases of compose.yaml / compose.feed.yaml stay, also after a good deploy
+    # (-OlderThanLastGood); another unused image built before it still goes
+    $pins = @(Get-MmPinnedBaseIds)
+    Check "the recipes pin a python and a node base ($($pins -join ','))" ($pins.Count -eq 2)
+    $fixture = Join-Path $smoke 'compose.fixture.yaml'
+    Set-Content -LiteralPath $fixture -Value "x: |`n  FROM python:3.11-slim@sha256:$('a' * 64) AS source`n  FROM node:20@sha256:$('b' * 64)`n  FROM build" -Encoding ascii
+    Check 'a pinned base is read as its 12-character image id' ((@(Get-MmPinnedBaseIds -ComposeFiles @($fixture)) -join ',') -eq "$('a' * 12),$('b' * 12)")
+    $global:Listing = @("python|<none>|$($pins[0])|$old", "alpine|<none>|0123456789ab|$old")
+    $out = (& (Join-Path $dockerDir 'Daily-Cleanup.ps1') -DryRun -Force -SmokeDir $smoke -KeepImageHours 0 -OlderThanLastGood) | Out-String
+    Check 'cleanup keeps a pinned base image after a good deploy' ($out -notmatch 'image python:')
+    Check 'cleanup still removes an unpinned unused image built before the last good deploy' ($out -match 'image alpine:')
 } finally { Remove-Item -LiteralPath $smoke -Recurse -Force -ErrorAction SilentlyContinue }
 
 # 7. T-1707: the main merge commit reuses the images of the develop commit with the same tree (fixture repository)

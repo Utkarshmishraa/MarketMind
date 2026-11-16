@@ -6,6 +6,8 @@
 .table th, .table td { text-align: left; padding: 2px 6px; border-top: 1px solid var(--line); vertical-align: top; }
 .table th.num, .table td.num { text-align: right; }
 .scroll { max-width: 100%; overflow-x: auto; }
+.more { margin: var(--sp3) 0 0; }
+.more > summary { cursor: pointer; padding: var(--sp1) 0; }
 .facts { display: grid; grid-template-columns: minmax(8em, max-content) 1fr; gap: 2px 10px; margin: 6px 0; font-size: var(--f14); }
 .facts dt { color: var(--muted); }
 .facts dd { margin: 0; }

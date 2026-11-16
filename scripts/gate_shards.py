@@ -215,11 +215,6 @@ def failure_detail(log: str, max_lines: int = 80, tail: int = 15) -> str:
     return "\n".join(out + (["--- end of the log:"] + end if end else [])) + "\n"
 
 
-def file_seconds(xml_paths: list[str], files: set[str]) -> dict[str, float]:
-    """Per-file seconds from junit xml: a testcase's classname is the dotted module path (+ class)."""
-    return file_and_test_seconds(xml_paths, files)[0]
-
-
 def file_and_test_seconds(xml_paths: list[str], files: set[str]) -> tuple[dict[str, float], dict[str, float]]:
     """(per-file seconds, per-test seconds by node id 'file.py::Class::name') from junit xml (T-2310: the tests too,
     so a heavy file can be split by test)."""

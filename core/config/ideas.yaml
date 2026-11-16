@@ -93,6 +93,11 @@ options:                      # D-001 (T-2348): the default plan is flat by the 
   # contract to watch and the signal router's contract. UNCALIBRATED: one roll week; re-score in the 17-20 Nov roll week.
   min_sessions_to_expiry: 3
   min_risk_pct: 17.5          # premium stop is at least this far below entry (noise floor)
+  # Committee review 17 Nov 2026 P0: the plan stop never risks more than this share of the premium. A structural stop
+  # further away (12 Nov replay: PAGEIND NOV PE 999.85 / 280.05 = 72 %) is shown on the card with the capped plan stop;
+  # risk per lot, R:R and targets use the plan stop. UNCALIBRATED: 35 = twice the floor, above every live option alert
+  # of 16 Nov 2026 (28 paper rows: 26 at 17.5-18.1 %, then 21.1 and 23.5 %).
+  max_risk_pct: 35.0
   targets_r: [1.0, 1.5, 2.33]
   risk_free_rate: 0.0552      # = config/market_rates.yaml (RBI 91-day T-bill cut-off 5.5199 %, 30 Sep 2026)
   # Expiry exit (T-1610, replaces exit_days_before_expiry 7 calendar days, which closed a current-month idea at its next
@@ -237,6 +242,86 @@ option_lane:
   # 5-minute candle closes beyond its level reaches the lane as a watch-list row does (labelled Scanner (experimental));
   # false = the baseline exactly as before. Off until the owner switches it on.
   scanner_feed: false
+  # T-3704 (owner 16 Nov 2026: "a breakdown or breakout in ANY F&O stock reaches the owner on time"; 12 Nov PAGEIND fell
+  # 36,335 -> 33,640 in the 14:30 candle with NIFTY +0.2 % and nothing fired). EXPERIMENTAL, labelled on the card. The
+  # Next up scan of every F&O stock (collector 1-minute bars, no Kite call) judges each new 5-minute candle
+  # (ideas/ideas/option_lane/shock.py): PE (CE the mirror) when the close is under one of `levels` (previous day low,
+  # session low before the candle, opening-range low, n_day low), the range >= min_range_x and the volume >=
+  # min_volume_x x the median 5-minute candle (baseline_sessions earlier sessions + today), the close in the bottom
+  # max_close_pct_of_range % of the candle and the stock >= min_rs_pct % weaker than NIFTY since the open. Its own rule is
+  # its qualification: never refused for NIFTY's regime (a label only). More than market_wide_names on one side in a
+  # close: only the market_wide_keep largest relative moves; then at most max_per_close a close (best range x volume x
+  # relative move), max_per_session alerts a session, one per stock and side plus `retries` after a selection or read
+  # refusal; held while 1-minute bars sit flat (band_flat_minutes) at the band. Then the same contract choice (its own
+  # `contract` rule), four checks, quality filters, open cap (it counts as a stock alert) and Desk confirmation as a list
+  # row. UNCALIBRATED: replay 12-16 Nov in local-data/live-checks/2026-11-16-fno-breakdown-replay.md.
+  shock:
+    enabled: true
+    maturity: experimental
+    mode: alert                     # 17 Nov 2026: alert | paper (option_lane/watch.py PAPER_MODE); OWNER_CHOICE
+    candle_minutes: 5
+    start_after_minutes: 15
+    opening_range_minutes: 15
+    levels: [previous_day, session, opening_range, n_day]
+    n_day: 20
+    min_range_x: 3
+    min_volume_x: 3
+    baseline_sessions: 5
+    min_baseline_candles: 12
+    max_close_pct_of_range: 30
+    min_rs_pct: 1.5
+    market_wide_names: 15
+    market_wide_keep: 3
+    max_per_close: 3
+    max_per_session: 8
+    retries: 1
+    band_flat_minutes: 2
+    contract: {expiry: nearest, strike: atm, steps: 0}
+  # Owner 16 Nov 2026 ("the breakout/breakdown watch does not cover INDICES, we must fix this"; 26 index moves >= 0.4 %,
+  # 6 caught: local-data/live-checks/2026-11-16-index-signal-timing.md). EXPERIMENTAL, labelled on the card. Every index
+  # root of index_roots with listed contracts (an index without one is skipped and logged), both sides
+  # (ideas/ideas/option_lane/expansion.py): CE (PE the mirror) on a closed 5-minute candle from start_after_minutes after
+  # the open whose close is above one of `levels` (the session high before it, the opening-range high once complete, the
+  # highest of the last swing_closes closes), whose range is >= min_range_x x the index's own median 5-minute range for
+  # that time of day (bucket_minutes slots of the last baseline_sessions sessions, at least min_baseline_candles of them)
+  # and whose close is in the top max_close_pct_of_range % of the candle. Judged on the index's OWN trend, never NIFTY's
+  # regime: against its own strong opposite trend (trend_minutes candles: ADX >= trend_adx_min, DI gap >= trend_di_gap,
+  # EMA trend_ema_fast vs trend_ema_slow) only a candle of `reversal_classes`. One alert per leg; a new leg after the
+  # price closed back inside the leg's level and rearm_minutes passed; `retries` more after our own failure or a
+  # selection refusal; at most max_per_side_session alerts per index and side. Its own rule is its qualification; then
+  # the same contract expiry rule (`contract`: nearest eligible expiry, atm or one strike itm), four checks, quality
+  # filters and Desk confirmation as an index row. UNCALIBRATED: local-data/live-checks/2026-11-17-index-expansion-replay.md.
+  index_expansion:
+    enabled: true
+    maturity: experimental
+    # 17 Nov 2026 (16 Nov replay: 23 of 32 index moves caught, the 6 priced alerts all missed T1, stress net -4,682 per
+    # lot): paper first. paper = a decision passing every check is recorded and tracked as an alert (idea, paper ledger,
+    # lane log) and shown on Ideas as a Paper Watch row, with no alert, budget or cap use; alert = it alerts as before.
+    # OWNER_CHOICE: one switch flips it to alert.
+    mode: paper
+    candle_minutes: 5
+    start_after_minutes: 10
+    opening_range_minutes: 15
+    levels: [session, opening_range, swing]
+    swing_closes: 6
+    min_range_x: 1.5
+    bucket_minutes: 15
+    baseline_sessions: 5
+    min_baseline_candles: 6
+    max_close_pct_of_range: 40
+    trend_minutes: 15
+    trend_warm_days: 10
+    trend_adx_period: 14
+    trend_adx_min: 25
+    trend_di_gap: 10
+    trend_needs_rising_adx: true    # a strong trend also needs ADX not falling on the last candle (a fading one is not)
+    trend_ema_fast: 9
+    trend_ema_slow: 20
+    reversal_classes: [engulfing, outside]
+    rearm_minutes: 20
+    max_per_side_session: 3
+    retries: 1
+    contract: {expiry: nearest, strike: atm, steps: 0}
   # T-3291 (owner 10 Nov 2026: "too many alerts reaching the desk ... only qualified alerts"): before its quote is read a
   # trigger is scored on its underlying's closed candles (ideas/ideas/option_lane/qualify.py); it alerts only when at
   # least min_agree of `components` agree with its side and every `required` one does. The list is short because only
@@ -278,9 +363,10 @@ option_lane:
       downtrend: {components: [adx, breakout, ema, market], min_agree: 3, adx_min: 20, min_di_gap: 10}
   # MM-MVP-018 (owner 11 Nov 2026): an alert is priced as it could be executed: entry at the live ask plus slippage,
   # an exit at the bid minus slippage; the round trip's estimated cost per lot is shown (ideas/ideas/option_lane/
-  # execution.py). UNCALIBRATED: no slippage has been measured yet, so 0 ticks (the cost shown is the spread alone).
+  # execution.py). UNCALIBRATED: no slippage has been measured yet; committee review 17 Nov 2026 (L27): unmeasured is not
+  # zero, so 1 tick each way until measured fills set it.
   execution:
-    slippage_ticks: 0
+    slippage_ticks: 1
   # Owner 12 Nov 2026 ("keep tuning and fixing the alert lane so the user is not overwhelmed"): optional quality filters
   # judged after the four checks (ideas/ideas/option_lane/check.py quality): a minimum premium, one tick as at most this
   # % of the premium (the contract's own tick), a tighter half-spread and more open interest than the four checks; null =
@@ -337,7 +423,7 @@ option_lane:
       contract: {expiry: nearest, strike: first_otm, steps: 1}
       liquidity: {max_spread_rs: 2, min_volume: 1000, min_depth_qty: 0}   # beyond the four checks (0 = not judged)
       exits: {trail_after_r: 1, trail_lock_r: 0.5, time_exit_minutes: 60}
-      risk: {max_alerts_per_session: 2, lots: 1}
+      risk: {max_alerts_per_session: 2, lots: 1}   # T-3693: per underlying and side (was all roots together)
       priority: 50                  # lower first: one alert per underlying and side a close
       research_sample: null
     entries:

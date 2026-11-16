@@ -15,7 +15,7 @@
 .row { border-bottom: 1px solid var(--line); }
 .row:last-child { border-bottom: 0; }
 .summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 4px 0; cursor: pointer; font-size: var(--f12); min-width: 0; }
-.time { font-family: var(--font-mono); color: var(--muted); }
+.time { font-variant-numeric: tabular-nums; color: var(--muted); }   /* X7 */
 .service { color: var(--muted); }
 .text { color: var(--text); flex: 1 1 12em; min-width: 0; overflow-wrap: anywhere; }   /* anywhere: a log line carries paths, ids and hashes with no spaces */
 .detail { padding: 4px 0 8px; font-size: var(--f12); }
@@ -32,4 +32,6 @@
 .counts td, .counts th { padding: 2px 4px; border-bottom: 1px solid var(--line); }
 .link { background: none; border: 0; padding: 0; color: var(--text); font: inherit; cursor: pointer; text-decoration: underline; }
 .link[aria-pressed='true'] { font-weight: 600; }
-.notes { margin: 0; padding-left: 1.2em; font-size: var(--f12); color: var(--muted); }
+/* UI refinement L4: the whole day as plain sentences (the raw lines are behind the Raw lines switch) */
+.dayPlain { margin: 0; padding-left: 0; list-style: none; display: grid; gap: var(--sp1); font-size: var(--f12); overflow-wrap: break-word; }
+.dayPlain li { min-width: 0; }

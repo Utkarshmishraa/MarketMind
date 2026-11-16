@@ -5,6 +5,7 @@
 // the stress table, with labels on modelled, stale and market-closed inputs. Unknown is shown as unknown with its
 // reason. The owner may confirm a suggested grouping or dissolve a strategy: those change only how MarketMind groups
 // your legs. There is no order control here: nothing on this card places, modifies or cancels an order.
+import {DataTable, Chip} from '@/components/ui';
 import styles from './Strategies.module.css';
 import PayoffChart from './PayoffChart';
 import {RecoveryBody} from './RecoveryCard';   // owner 15 Nov 2026: chance to recover by expiry
@@ -23,13 +24,14 @@ function Fact({label, value, note, testid}) {
   return <><dt>{label}</dt><dd data-testid={testid}><span className={styles.num}>{value}</span>{note ? <small>{note}</small> : null}</dd></>;
 }
 
+// UI spec TS6 (16 Nov: every legs table scrolled sideways on a phone): the one table (components/ui DataTable), whose
+// rows stack as label and value on a phone, so the legs never scroll sideways.
+export const LEG_COLUMNS = Object.freeze(['Side', 'Kind', 'Strike', 'Expiry', 'Qty']);
+const LEG_TABLE = [{key: 'side', header: 'Side', render: f => <span title={f.symbol}>{f.side}</span>}, {key: 'kind', header: 'Kind'},
+  {key: 'strike', header: 'Strike', align: 'end'}, {key: 'expiry', header: 'Expiry'}, {key: 'qty', header: 'Qty', align: 'end'}];
 function Legs({legs}) {
-  return <div className={styles.scroll}><table className={styles.table} data-testid="strategy-legs">
-    <thead><tr><th scope="col">Side</th><th scope="col">Kind</th><th scope="col" className={styles.num}>Strike</th>
-      <th scope="col">Expiry</th><th scope="col" className={styles.num}>Qty</th></tr></thead>
-    <tbody>{legs.map(leg => { const f = legFacts(leg);
-      return <tr key={leg.leg_key} title={f.symbol}><td>{f.side}</td><td>{f.kind}</td><td className={styles.num}>{f.strike}</td>
-        <td>{f.expiry}</td><td className={styles.num}>{f.qty}</td></tr>; })}</tbody></table></div>;
+  return <div data-testid="strategy-legs"><DataTable columns={LEG_TABLE} rows={legs.map(leg => ({...legFacts(leg), key: leg.leg_key}))}
+    rowKey={f => f.key} label="Legs" /></div>;
 }
 
 function Stress({stress, math}) {
@@ -86,24 +88,31 @@ export function StrategyBody({strategy, kind = 'confirmed', onConfirm = null, on
   const labels = inputLabels(math);
   const legs = Array.isArray(strategy?.legs) ? strategy.legs : [];
   const closed = closedGreeksWords(math.mark);
+  // UI spec TS3: the structure and the underlying are the card's title (strategyCards); the body says only whose legs
+  // these are when they are not your own trade
   return <div className={styles.scope} data-testid="strategy-card" data-kind={kind}>
-    <p className={styles.dim}>{structureWords(strategy?.structure)}{strategy?.underlying ? ` on ${strategy.underlying}` : ''}
-      {strategy?.source && strategy.source !== 'PERSONAL' ? ` · ${strategy.source === 'IDEA' ? 'an idea' : 'paper'}, not your trade` : ''}</p>
+    {strategy?.source && strategy.source !== 'PERSONAL' ? <p className={styles.dim} data-testid="strategy-source">
+      {strategy.source === 'IDEA' ? 'An idea' : 'Paper'}, not your trade</p> : null}
     {labels.length ? <div className={styles.labels} data-testid="strategy-labels">{labels.map(l =>
-      <span key={l.key} className="ui-chip" data-tone={l.tone} data-label={l.key}>{l.words}</span>)}</div> : null}
+      <Chip key={l.key} tone={l.tone} data-label={l.key}>{l.words}</Chip>)}</div> : null}
     <Legs legs={legs} />
     {math.state === 'unavailable' ? <p className={styles.dim} data-testid="strategy-unknown">Figures unknown: {math.reason}.</p> : null}
-    <dl className={styles.facts}>
+    {/* UI spec TS2 (16 Nov: every card's body scrolled, 974-1452 px in 538): the face is the legs and four numbers; the
+        P&L, Greeks, payoff, stress, recovery and events sit in one fold-out (allowed closed) */}
+    <dl className={styles.facts} data-testid="strategy-face">
       <Fact label="Net premium" value={netWords(payoff)} testid="strategy-net" />
-      <Fact label="Max profit" value={moneyOrWord(payoff.max_profit)} testid="strategy-max-profit" note={exact ? 'at expiry' : whyUnknown(payoff, math)} />
       <Fact label="Max loss" value={moneyOrWord(payoff.max_loss)} testid="strategy-max-loss"
         note={payoff.max_loss === 'UNLIMITED' ? 'the loss keeps growing as the price rises' : exact ? 'at expiry' : whyUnknown(payoff, math)} />
       <Fact label="Breakeven" value={breakevenWords(payoff)} testid="strategy-breakevens" note={exact ? 'at expiry' : null} />
-      <Fact label="Combined P&L" value={pnl.value} note={pnl.note} testid="strategy-pnl" />
       <Fact label="Margin" value={margin.value} note={margin.note} testid="strategy-margin" />
-      {math.charges ? <Fact label="Charges" value={charges.value} note={charges.note} testid="strategy-charges" /> : null}
     </dl>
     {math.margin?.note ? <p className={styles.dim} data-testid="margin-note">{math.margin.note}.</p> : null}
+    <details className={styles.more} data-testid="strategy-more"><summary className={styles.dim}>P&amp;L, Greeks, payoff, stress and events</summary>
+    <dl className={styles.facts}>
+      <Fact label="Max profit" value={moneyOrWord(payoff.max_profit)} testid="strategy-max-profit" note={exact ? 'at expiry' : whyUnknown(payoff, math)} />
+      <Fact label="Combined P&L" value={pnl.value} note={pnl.note} testid="strategy-pnl" />
+      {math.charges ? <Fact label="Charges" value={charges.value} note={charges.note} testid="strategy-charges" /> : null}
+    </dl>
     <p className={styles.head}>Greeks{math.mark?.greeks_label ? ` · ${String(math.mark.greeks_label).toLowerCase()}` : ''}</p>
     <dl className={styles.facts} data-testid="strategy-greeks">
       {greekRows(math.mark).map(g => <Fact key={g.key} label={g.label} value={g.value} />)}
@@ -115,8 +124,8 @@ export function StrategyBody({strategy, kind = 'confirmed', onConfirm = null, on
     <PayoffChart curve={math.curve} breakevens={exact ? payoff.breakevens : []} spot={closed ? null : math.mark?.underlying?.price ?? null} />
     <Stress stress={math.stress} math={math} />
     {kind !== 'suggestion' ? <RecoveryBody recovery={math.recovery} name={strategy?.underlying} /> : null}
-    <Ahead forward={strategy?.forward} />
     <EventRisk risk={math.event_risk} />
+    </details>
     {onConfirm || onDissolve ? <div className={styles.actions}>
       {onConfirm ? <button type="button" className={styles.button} disabled={busy} data-testid="strategy-confirm"
         onClick={() => onConfirm(strategy)}>Group these legs as one strategy</button> : null}
@@ -128,19 +137,45 @@ export function StrategyBody({strategy, kind = 'confirmed', onConfirm = null, on
   </div>;
 }
 
-const TITLE = {confirmed: 'Strategy', single: 'Single leg', suggestion: 'Suggested grouping'};
+const KIND_CHIP = {suggestion: ['Suggested', 'watch'], single: ['Single leg', 'mute']};
+export const INFO_FOOTER = 'Information only · no orders';
 
-/** The view's cards, in reading order: suggestions waiting for you (watch), your strategies, then single legs (info). */
+/** UI spec TS3 (16 Nov: "Suggested grouping: long future + long p…" cut, then the same words in the body): the title is
+ *  "BANKNIFTY · long future + long put"; whether it is a suggestion or a single leg is the chip. */
+export function strategyTitle(s) {
+  return [s?.underlying, structureWords(s?.structure) || 'legs'].filter(Boolean).join(' · ');
+}
+
+/** UI spec TS4: the lines of every card's "Ahead" (the forward view) once, in their first order, for one page card. */
+export function aheadLines(workbench) {
+  const all = [...(workbench?.suggestions || []), ...(workbench?.strategies || []), ...(workbench?.single_legs || [])];
+  const seen = new Set(), lines = [];
+  let notCovered = null, error = null;
+  for (const s of all) {
+    const f = s?.forward;
+    if (!f || typeof f !== 'object') continue;
+    for (const l of Array.isArray(f.lines) ? f.lines : []) if (!seen.has(l)) { seen.add(l); lines.push(l); }
+    notCovered = notCovered || f.not_covered || null;
+    error = error || f.error || null;
+  }
+  return lines.length || error ? {lines, not_covered: notCovered, error} : null;
+}
+
+/** The view's cards, in reading order: suggestions waiting for you (watch), your strategies, then single legs (info),
+ *  then one "Coming up" card with the forward view of them all. */
 export function strategyCards(workbench, {onConfirm = null, onDissolve = null, busyId = null, errors = {}} = {}) {
-  const card = (s, kind, id) => ({id, title: `${TITLE[kind]}: ${structureWords(s.structure) || 'legs'}`,
-    urgency: kind === 'suggestion' ? 'watch' : 'info', asOf: workbench?.as_of || null,
-    chip: s.underlying ? <span className="ui-chip">{s.underlying}</span> : null,
+  const card = (s, kind, id) => ({id, title: strategyTitle(s),
+    urgency: kind === 'suggestion' ? 'watch' : 'info', asOf: workbench?.as_of || null, footer: INFO_FOOTER,
+    chip: KIND_CHIP[kind] ? <Chip tone={KIND_CHIP[kind][1]} data-testid="strategy-kind">{KIND_CHIP[kind][0]}</Chip> : null,
     body: <StrategyBody strategy={s} kind={kind} busy={busyId === id} error={errors[id] || ''}
       onConfirm={kind === 'suggestion' && onConfirm ? () => onConfirm(s, id) : null}
       onDissolve={kind === 'confirmed' && onDissolve ? () => onDissolve(s, id) : null} />});
+  const ahead = aheadLines(workbench);
   return [
     ...(workbench?.suggestions || []).map(s => card(s, 'suggestion', s.suggestion_id)),
     ...(workbench?.strategies || []).map(s => card(s, 'confirmed', s.strategy_id)),
     ...(workbench?.single_legs || []).map(s => card(s, 'single', s.strategy_id)),
+    ...(ahead ? [{id: 'coming-up', title: 'Coming up', urgency: 'info', asOf: workbench?.as_of || null, footer: INFO_FOOTER,
+      body: <Ahead forward={ahead} />}] : []),
   ];
 }

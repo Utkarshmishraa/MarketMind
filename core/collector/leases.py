@@ -31,9 +31,15 @@ from .types import Bar, Tick
 UTC = timezone.utc
 FO = "FO"                                   # config/session_schedule.yaml segment of equity derivatives
 STREAM_STOCK_SEGMENT = "CM_NONCAS"          # same file: equity cash, stocks without derivatives (T-3050)
+STREAM_INDEX_SEGMENT = "INDEX"              # same file: published index values (T-3709)
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 BARS_PER_SESSION = 375                     # 09:15-15:30 continuous F&O session
 BACKFILL_SETTLE_S = 5.0                    # after the close grace: the minute before stream_from is final at Kite
+# T-2892: a failed back-fill (market-data down, Kite error) is tried again this long later, at most BACKFILL_ATTEMPTS
+# times in all, so a lease's hole heals once the source is back and a broken source costs at most that many calls per
+# lease. A load control inside the recorder's Kite share, no trading value; UNCALIBRATED.
+BACKFILL_RETRY_S = 60.0
+BACKFILL_ATTEMPTS = 3
 
 
 class _MinuteSeries:
@@ -80,6 +86,8 @@ class ContractRuntime:
         self.known_from: Optional[datetime] = None   # the series is complete from this minute (bars_read.covers_from)
         self.backfill = "waiting" if backfill else "off"   # waiting | done | failed | not_needed | off
         self.backfill_bars = 0
+        self.backfill_attempts = 0
+        self.backfill_retry_at: Optional[datetime] = None
         self.partial_dropped = 0
         self.ticks = 0
         self.last_tick = None
@@ -126,8 +134,15 @@ class ContractRuntime:
         return sf > sf.replace(hour=window[0].hour, minute=window[0].minute)   # a session minute before the stream
 
     def backfill_due(self, now: datetime, grace_s: float) -> bool:
+        if self.backfill == "failed":           # T-2892: retried later, a bounded number of times
+            return (self.backfill_attempts < BACKFILL_ATTEMPTS and self.backfill_retry_at is not None
+                    and to_ist(now) >= self.backfill_retry_at)
         return (self.backfill == "waiting" and self.stream_from is not None
                 and to_ist(now) >= self.stream_from + timedelta(seconds=grace_s + BACKFILL_SETTLE_S))
+
+    def backfill_failed(self, now: datetime) -> None:
+        self.backfill = "failed"
+        self.backfill_retry_at = to_ist(now) + timedelta(seconds=BACKFILL_RETRY_S)
 
     def backfill_window(self, first_day: date) -> tuple:
         """[start, end] for the history read: the schedule's open of ``first_day`` (Muhurat 14:20) through the last
@@ -168,3 +183,16 @@ class StreamStockRuntime(ContractRuntime):
 
     def __init__(self, token: int, symbol: str, grace_s: float, epoch: float, backfill: bool):
         super().__init__(token, symbol, "A", epoch, grace_s, 1, backfill, segment=STREAM_STOCK_SEGMENT)
+
+
+class StreamIndexRuntime(ContractRuntime):
+    """T-3709: one index spot of ``shared.contracts.kite_names.INDEX_SPOT_NAMES`` outside the engine universe
+    (``universe.stream_indices``: MIDCPNIFTY, NIFTYNXT50, SENSEX, BANKEX, NIFTYFPI, SENSEX50 ...): pinned from connect, its
+    ticks stored in the tick tape and its 1m bars built on the INDEX session (config/session_schedule.yaml), like a stream
+    stock: no warm-up history, rules or scanner row. An index has no traded volume (Kite sends 0), and none is borrowed
+    from a future here."""
+    kind = "INDEX"
+    volume_source = "TRADED"     # store.TRADED_VOLUME: the index's own (zero) volume, never a future's
+
+    def __init__(self, token: int, symbol: str, grace_s: float, epoch: float, backfill: bool):
+        super().__init__(token, symbol, "A", epoch, grace_s, 1, backfill, segment=STREAM_INDEX_SEGMENT)

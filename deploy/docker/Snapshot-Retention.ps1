@@ -17,6 +17,10 @@
     Snapshots are incremental (data_backup.snapshot --base): an unchanged file is a hard link shared with the previous
     snapshot, so deleting an older folder frees only its own changed files (freed_bytes counts every file it listed).
   * The newest -Keep verified snapshots (default 1) are kept; only folders older than the oldest kept one are deleted.
+  * Owner 16 Nov 2026 (D: must keep 150 GB free; DataVolumes.ps1 Get-MmBackupKeepPlan): while the newest verified
+    snapshot has no verified external copy, the newest -KeepNoExternal stay (deploy\ops.conf BACKUP_KEEP_NO_EXTERNAL,
+    2) and an older folder is deleted only when the drive holds a verified copy of it or of a newer snapshot. Until
+    then nothing at all was deleted in that state, so one failed copy kept every night's snapshot on D:.
   * A symlink or junction (the root, a snapshot folder, or anything inside one) is refused, never followed; a path
     that does not resolve to a direct child of the root is refused.
   * Holds the machine-wide Run-Docker lock (RunDockerLock.ps1), so it never races a snapshot or a deploy.
@@ -29,6 +33,7 @@
 param(
     [string]$SnapshotRoot = '',
     [ValidateRange(1, 365)] [int]$Keep = 1,
+    [ValidateRange(0, 365)] [int]$KeepNoExternal = 0,   # 0 = deploy\ops.conf BACKUP_KEEP_NO_EXTERNAL (2)
     [switch]$DryRun,
     [double]$LockWaitMinutes = 20,
     [string]$LockName = 'Global\MarketMind-RunDocker',
@@ -42,6 +47,10 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'RunDockerLock.ps1')
 . (Join-Path $PSScriptRoot 'DataVolumes.ps1')
 if (-not $External) { $External = [string](Get-MmVolumeSettings).AfterClose.external_copy }
+if ($KeepNoExternal -le 0) {
+    . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
+    $KeepNoExternal = [int](Get-MmOpsNumber -Key 'BACKUP_KEEP_NO_EXTERNAL' -Default 2)
+}
 $StampPattern = '^\d{8}-\d{6}$'
 
 function Test-IsLink([System.IO.FileSystemInfo]$Item) {
@@ -119,19 +128,22 @@ try {
             $newest = $snaps[0].Name
             $kept = @($snaps | ForEach-Object Name)
             $detail = "newest snapshot $newest has no COMPLETE + DRILL_OK (not verified); nothing deleted"
-        } elseif (-not (Test-ExternalCopy -External $External -Day $snaps[0].Name -Kind snapshot)) {
-            # T-3028: the newest verified snapshot is not yet copied and verified on the external drive (Copy-BackupToDrive.ps1
-            # -Kind snapshot after the snapshot): every older one stays on D: until it is
-            $newest = $snaps[0].Name
-            $kept = @($snaps | ForEach-Object Name)
-            $keptNoCopy = @($snaps | Select-Object -Skip 1 | ForEach-Object Name)
-            $detail = "newest snapshot $newest has no verified copy on the external drive ($External); nothing deleted"
         } else {
+            # owner 16 Nov 2026: the newest 1 once the newest verified snapshot has its verified external copy, the newest
+            # -KeepNoExternal while it has none; an older folder goes only behind a verified external copy of it or of a
+            # newer snapshot (T-3028, owner 6 Nov: no drive or no copy = it stays on D:)
             $newest = $snaps[0].Name
-            $keepSet = @($snaps | Where-Object { Test-VerifiedSnapshot $_ } | Select-Object -First $Keep)
+            $verified = @($snaps | Where-Object { Test-VerifiedSnapshot $_ })
+            $plan = Get-MmBackupKeepPlan -Names @($verified | ForEach-Object Name) -External $External -Kind snapshot -KeepCopied $Keep -KeepNotCopied $KeepNoExternal
+            $keepSet = @($verified | Select-Object -First $plan.Keep)
             $cutoff = $keepSet[-1].Name
             $kept = @($snaps | Where-Object { $_.Name -ge $cutoff } | ForEach-Object Name)
-            foreach ($old in @($snaps | Where-Object { $_.Name -lt $cutoff })) {
+            foreach ($uncovered in @($snaps | Where-Object { $_.Name -lt $cutoff -and -not (Test-MmCoveredByExternal -Name $_.Name -CoveredThrough $plan.CoveredThrough) })) {
+                $kept += $uncovered.Name
+            }
+            if (-not $plan.NewestCopied) { $keptNoCopy = @($kept | Where-Object { $_ -ne $newest }) }
+            else { $keptNoCopy = @($kept | Where-Object { $_ -lt $cutoff }) }
+            foreach ($old in @($snaps | Where-Object { $_.Name -lt $cutoff -and $kept -notcontains $_.Name })) {
                 $entry = [ordered]@{ at = (Get-Date).ToUniversalTime().ToString('o'); event = ''; snapshot = $old.Name
                                      path = $old.FullName; bytes = $null; dry_run = [bool]$DryRun; reason = '' }
                 try {
@@ -163,6 +175,7 @@ try {
                 if (-not (Test-Path -LiteralPath (Join-Path $rootPath $name))) { throw "kept snapshot $name is missing after retention" }
             }
             $detail = "kept $($kept -join ', ')"
+            if (-not $plan.NewestCopied) { $detail = "newest snapshot $newest has no verified copy on the external drive ($External): the newest $($plan.Keep) stay, older ones only go behind a verified copy there; $detail" }
         }
     } finally {
         $lock.ReleaseMutex(); $lock.Dispose()

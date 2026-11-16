@@ -3,9 +3,26 @@
 // (T-2340: kept per viewer by the toolbar, toolbar-model.js); turning a group off removes its series data / price lines without refetching anything.
 import { chartColor } from '@/lib/chart-palette';
 import { alertBarTime, linkTimeframe } from '@/lib/alert-chart-link';
-import { istClock, istDateWeekday } from '@/lib/ist-format';
+import { dayWords, istClock, istDateWeekday } from '@/lib/ist-format';
 import { provenanceLabel } from '@/lib/ui-core/provenance.js';   // T-2642 Part 8: the one vocabulary
 import { INDEX_ROOTS } from '@/lib/indices';
+
+/**
+ * UI WP-2 (spec CH3, owner review 16 Nov: the Levels list read PDH, PDL, ORH, 20D H/L, 52W H/L, SWING H): a market
+ * level's plain name for the Levels list. The canvas keeps the short code (its line label must stay short); the list
+ * shows the name, with the code in the row's tooltip. A title with no known code is shown as it is.
+ */
+const LEVEL_WORDS = Object.freeze([
+  ['PDH', 'Yesterday high'], ['PDL', 'Yesterday low'], ['PDC', 'Yesterday close'], ['DAY H', 'Session high'], ['DAY L', 'Session low'],
+  ['ORH', 'Opening range high'], ['ORL', 'Opening range low'], ['20D H', '20-day high'], ['20D L', '20-day low'],
+  ['52W H', '52-week high'], ['52W L', '52-week low'], ['SWING H', 'Swing high'], ['SWING L', 'Swing low'],
+  ['RNG H', 'Shown range high'], ['RNG L', 'Shown range low'],
+]);
+export function levelName(title) {
+  const t = String(title ?? '').trim();
+  const hit = LEVEL_WORDS.find(([code]) => t === code || t.startsWith(`${code} `));
+  return hit ? { name: hit[1], code: hit[0] } : { name: t, code: null };
+}
 
 // T-1510 (owner 23 Oct 22:30: "simplify the selectors and other indicators on chart", no duplicate controls): the old
 // master switches "Levels" and "Indicators" duplicated the per-group and per-indicator switches and are gone. MIA levels
@@ -50,7 +67,7 @@ function unitKey(date, unit) {   // date: 'YYYY-MM-DD' (IST)
     const t = Date.UTC(y, m - 1, d), monday = new Date(t - ((new Date(t).getUTCDay() + 6) % 7) * 86400000);
     return { key: monday.toISOString().slice(0, 10), text: `WEEK ${monday.getUTCDate()} ${MONTHS[monday.getUTCMonth()]}` };
   }
-  return { key: date, text: `SESSION ${date}` };
+  return { key: date, text: dayWords(date) || date };   // UI WP-2 (spec CH4): "Wed 11 Nov", never ISO (the one day format)
 }
 /** One marker at the first candle of each new day / week / month / year in the candles. Pure. */
 export function sessionDividers(closed, dateOf, show = SHOW_DEFAULT, timeframe = '5minute') {

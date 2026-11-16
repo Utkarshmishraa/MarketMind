@@ -38,6 +38,8 @@ export const aiCardUrgency = (c: AiCardSpec): 'act' | 'watch' | 'info' => ((c.ro
   : (c.rows || []).some((r) => r.tone === 'act') || c.state === 'na' ? 'watch' : 'info');
 const toCard = (c: AiCardSpec, asOf: string | null): GridCard => ({
   id: c.id, title: c.title, w: c.w, state: c.state, reason: c.reason, footer: c.footer, urgency: aiCardUrgency(c),
+  // UI refinement A6 / X20: a card whose rows are only dashes or empty gathers into the grid's "Nothing yet" line
+  empty: c.state !== 'na' && Array.isArray(c.rows) && (c.rows.length === 0 || c.rows.every((r) => /^[—–-]?$/.test(String(r.value ?? '').trim()))),
   ...(asOf && c.state !== 'na' && c.rows ? {asOf, staleAfterS: 600} : {}),
   body: c.rows ? <Rows id={c.id} rows={c.rows} /> : null,
 });

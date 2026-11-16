@@ -5,7 +5,7 @@
 // tests/dashboard.test.jsx.
 import {isNum, nextEvent, withoutUnavailable} from './model';
 import {signedNumber, moveText} from '../../lib/ui-core/money.js';
-import {monitorSymbolSets, storiesAbout} from '../../lib/story-match.js';
+import {monitorSymbolSets, storiesAbout, storiesMentioning} from '../../lib/story-match.js';
 
 /** T-2567: each KPI tile's (?) text, the one place: what the number is and where it comes from, then what to do when it
  *  is amber or red. Plain words only (tests/t2567-kpi-help.test.js). */
@@ -30,18 +30,24 @@ export function newsView(news, monitor) {
   const sets = monitorSymbolSets(monitor);
   const mine = [...new Set([...sets.trades, ...sets.ideas])];
   const byMine = storiesAbout(items, mine);   // T-2507 audit M10: the one story-to-symbol matcher
+  // owner 16 Nov 2026: a list article that only mentions one of them is "also mentioned in", never counted as its news
+  const mentioned = storiesMentioning(items, mine);
+  const told = new Set([...byMine.values()].flat());
+  const alsoIn = new Set([...mentioned.values()].flat().filter(s => !told.has(s))).size;
   const about = new Set([...byMine.values()].flat());
   // the count says what it counts: stories on open trades and on trade ideas, apart (held stocks are not read here)
   const storiesOn = syms => new Set(syms.flatMap(s => byMine.get(s) || [])).size;
   return {available: Boolean(body), error: news?.error || '', loading: !body && !news?.error, asOf: body?.fetchedAt || null,
-    count: about.size, named: [...byMine.keys()], symbols: mine, onTrades: storiesOn(sets.trades), onIdeas: storiesOn(sets.ideas)};
+    count: about.size, named: [...byMine.keys()], symbols: mine, onTrades: storiesOn(sets.trades), onIdeas: storiesOn(sets.ideas),
+    alsoIn, alsoNamed: [...mentioned.keys()]};
 }
 
 /** "RELIANCE · 0 on open trades, 1 on trade ideas": the names, then the two counts apart (a story on both counts in each). */
 export function newsCountWords(news) {
   if (!news.symbols.length) return 'no open trades or trade ideas';
   const split = `${news.onTrades} on open trades, ${news.onIdeas} on trade ideas`;
-  return news.named.length ? `${news.named.join(', ')} · ${split}` : `none named · ${split}`;
+  const also = news.alsoIn ? ` · also mentioned in ${news.alsoIn} list ${news.alsoIn === 1 ? 'article' : 'articles'}` : '';
+  return news.named.length ? `${news.named.join(', ')} · ${split}${also}` : `none named · ${split}${also}`;
 }
 
 /** Up / down / the rest add to the total quoted: "unchanged" only when the feed sends that count, otherwise the rest is

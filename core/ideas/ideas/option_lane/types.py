@@ -37,8 +37,9 @@ class Recorder(Protocol):
     def alerted(self, session: date) -> int:
         """How many lane alerts ``session`` already holds (the short list's count, T-3291)."""
 
-    def alerted_family(self, session: date, family: str) -> int:
-        """How many lane alerts of one family ``session`` holds (a scenario's risk budget, MM-MVP-014)."""
+    def alerted_family(self, session: date, family: str, root: str, side: str) -> int:
+        """How many lane alerts of one family ``session`` holds on one underlying and side (a scenario's risk budget,
+        MM-MVP-014; per underlying and side, T-3693)."""
 
     def alerts(self, session: date) -> list[dict]:
         """``session``'s lane alerts with their contract and levels (record.alerts_of; the open cap, owner 12 Nov)."""
@@ -70,6 +71,9 @@ class LaneDeps:
     # owner 12 Nov 2026 (option_lane.scanner_feed, experimental): the session's Next up shortlist as watch rows
     # (ideas/ideas/next_up.NextUpScanner.lane_rows). None: no scanner (a replay, a test)
     scanner: Callable[[date], list] | None = None
+    # T-3704 (option_lane.shock, experimental): the session's F&O shocks {(symbol, side): [shock.Shock, oldest first]}
+    # (ideas/ideas/next_up.NextUpScanner.shock_rows, found on its scan of every F&O stock). None: no scanner (a test)
+    shock: Callable[[date], dict] | None = None
     # T-3362: the session's F&O ban status (ideas.ideas.ban_gate.status on the service's ban list store; called on a
     # worker thread). None: no ban store (a replay, a test): the ban check is not judged, as ban_gate says
     ban: Callable[[date], dict | None] | None = None
@@ -79,6 +83,9 @@ class LaneDeps:
     # T-3658: an index root with no stored day candle takes the previous session's high and low from its complete
     # 1-minute bars (runner._bar_levels). The live lane (live and replay) sets it; False: stored day candles only (a test)
     bar_levels: bool = False
+    # T-3658: waits seconds (the live lane: ideas.clock.sleep); a failed price read is read once more within the close
+    # (runner._read_again). None: no second read, the next close retries (a replay, a test)
+    sleep: Callable[[float], Awaitable[Any]] | None = None
 
 
 @dataclass(frozen=True)
@@ -87,7 +94,7 @@ class LaneResult:
     symbol: str                  # the option root (NIFTY, RELIANCE, ...)
     side: str                    # CE | PE
     family: str
-    source: str                  # watchlist | index | scanner | my_strategy
+    source: str                  # watchlist | index | scanner | shock | my_strategy
     level: float | None          # the row's level (None for a My strategy)
     bar_close_at: datetime       # the trigger candle's close
     contract: str | None         # the chosen tradingsymbol (None: no listed contract)

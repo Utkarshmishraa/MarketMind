@@ -19,20 +19,25 @@ import {usePaperScorecardCard} from './Scorecard';   // owner 12 Nov 2026: the l
 import {usePerformanceCards} from './Performance';   // T-2642 performance matrix + research summary
 import {paperKpis, withoutPageLabel} from './paper-board';
 import {simulationLabel} from './model';
+import {useShellSession} from '@/lib/shell-session';
+import {marketClosed} from '@/lib/data-freshness.js';
 import own from '@/components/backtesting/BacktestScreens.module.css';
 
 export default function BacktestPaper() {
   const [kind, setKind] = useState('LIVE');
   const live = usePaperLedger('LIVE');
   const replay = usePaperLedger('REPLAY');
+  // UI spec RP4 / X5: the one off-market rule (lib/data-freshness.js marketClosed): closed, the last build is the newest
   const kpis = paperKpis({live: live.isError ? null : live.data, replay: replay.isError ? null : replay.data,
-    errors: {paper: live.isError, replay: replay.isError}});
+    errors: {paper: live.isError, replay: replay.isError}, closed: marketClosed(useShellSession())});
   const today = usePaperTodayCards();
   const scorecard = usePaperScorecardCard();
   const [scores, sessions] = usePaperScoreCards(kind);
   const performance = usePerformanceCards();
   const bar = <div className={own.bar} data-testid="paper-ledger-page">
-    <span data-testid="paper-ledger-banner" aria-label={simulationLabel(kind)}><Chip tone="dec">{simulationLabel(kind)}</Chip></span>
+    {/* UI spec RP9 (16 Nov: all-caps "LIVE-DATA PAPER OUTCOME"): one short chip; the provenance words are its tooltip.
+        WP-1: the shared ProvenanceChip (X16) */}
+    <span data-testid="paper-ledger-banner" aria-label={simulationLabel(kind)} title={simulationLabel(kind)}><Chip tone="dec">{kind === 'REPLAY' ? 'Replay' : 'Paper'}</Chip></span>
     <span>No orders are placed, changed or cancelled.</span>
     <span className={own.barEnd}>
       <span className={own.seg} role="group" aria-label="Score source">

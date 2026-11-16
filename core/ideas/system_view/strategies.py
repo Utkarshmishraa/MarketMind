@@ -52,7 +52,8 @@ CHECK_WORDS = {
     "daily_list_full": "today's short list was full", "scenario": "scenario conditions not met",
     "scenario_data": "data could not be used", "scenario_budget": "the scenario's alerts for today were used",
     "scenario_priority": "a higher-priority scenario took it", "scenario_off": "scenario switched off",
-    "same_side": "joined an earlier alert", "price": "price could not be read", "spread": "spread too wide",
+    "same_side": "joined an earlier alert", "price": "could not read the quote", "spread": "spread too wide",
+    "data": "could not read the bars",
     "oi": "open interest too low", "time": "too close to the close", "volume": "volume too low",
     "depth": "too little depth at the best price",
 }
@@ -103,6 +104,29 @@ def late_ticks(block: Any) -> dict | None:
     return {"total": int(block.get("total") or 0), "top": top}
 
 
+KIND_WORDS = {"OPT": "options", "FUT": "futures"}
+SIDE_WORDS = {"CE": "calls", "PE": "puts"}
+
+
+def _expiry_words(expiry: Any) -> str:
+    """'2026-12-31' -> '31 Dec' (a gap is a listed, unexpired contract group: the day and month name it)."""
+    try:
+        return datetime.strptime(str(expiry), "%Y-%m-%d").strftime("%d %b").lstrip("0")
+    except ValueError:
+        return str(expiry or "")
+
+
+def gap_row(g: dict, rotating: bool) -> dict:
+    """T-3710: one coverage gap in plain words, naming its contract group ("SENSEX 31 Dec options"), how many of it the
+    collector does not watch now, and whether they take turns in the rotating window (the plan cannot hold them all)."""
+    count = int(g.get("not_subscribed") or 0)
+    kind = str(g.get("kind") or "")
+    group = " ".join(x for x in (str(g.get("underlying") or ""), _expiry_words(g.get("expiry")),
+                                  KIND_WORDS.get(kind, kind.lower())) if x)
+    text = f"{group}: {count:,} not watched" + (" (rotating)" if rotating else "")
+    return {"label": group, "text": text, "count": count}
+
+
 def collector_block(engine: dict | None, engine_error: str | None, phase: str, resting: str | None) -> dict:
     """The collector's health and coverage (raw capture's own verdict, the coverage record's gaps)."""
     if engine is None:
@@ -119,9 +143,8 @@ def collector_block(engine: dict | None, engine_error: str | None, phase: str, r
                 "text": "the collector reports no raw capture (switched off, or an older collector)"}
     cov = raw.get("coverage") or {}
     tone = {"act": "act", "check": "watch"}.get(str(raw.get("level")), "info")
-    gaps = [{"text": f"{g.get('underlying')} {g.get('expiry')} {g.get('kind')}: {int(g.get('not_subscribed') or 0):,} "
-                     "not subscribed", "count": int(g.get("not_subscribed") or 0)}
-            for g in (cov.get("gaps") or [])[:GAP_ROWS]]
+    rotating = isinstance(cov.get("rotation"), dict) and bool(cov["rotation"].get("today"))
+    gaps = [gap_row(g, rotating) for g in (cov.get("gaps") or [])[:GAP_ROWS]]
     coverage = None
     if cov.get("intended"):
         coverage = {"intended": int(cov["intended"]), "subscribed": int(cov.get("subscribed") or 0),
@@ -169,14 +192,15 @@ def lane_rows(store, session: str) -> list[dict]:
     """The session's lane log, one dict a row, with the audit's scenario and regime (json_extract: no row parsed)."""
     with store.connect() as conn:
         cur = conn.execute(
-            "SELECT trigger_id, state, failed_check, source, family, words, bar_close_at, fired_at,"
+            "SELECT trigger_id, state, failed_check, source, family, words, bar_close_at, fired_at, symbol, side,"
             " json_extract(quote_json, '$.audit.scenario.id'), json_extract(quote_json, '$.audit.regime.state'),"
             " json_extract(quote_json, '$.audit.regime.current'), json_extract(quote_json, '$.audit.regime.previous'),"
             " json_extract(quote_json, '$.audit.regime.change_reason'), json_extract(quote_json,"
             " '$.audit.scenario.config_hash') FROM option_lane_log WHERE mode=? AND session=? ORDER BY fired_at, rowid",
             (store.mode, session))
         keys = ("trigger_id", "state", "failed_check", "source", "family", "words", "bar_close_at", "fired_at",
-                "scenario", "regime_state", "regime_current", "regime_previous", "regime_reason", "scenario_hash")
+                "symbol", "side", "scenario", "regime_state", "regime_current", "regime_previous", "regime_reason",
+                "scenario_hash")
         return [dict(zip(keys, row)) for row in cur.fetchall()]
 
 
@@ -226,13 +250,15 @@ def decisions(rows: list[dict]) -> list[dict]:
 
 
 def tally(rows: list[dict]) -> dict[str, dict]:
-    """{scenario: {alerts, refusals, data_refusals, retrying, reasons Counter}} of the session's decisions."""
+    """{scenario: {alerts, refusals, data_refusals, retrying, reasons Counter, alerted_by Counter}} of the session's
+    decisions; ``alerted_by`` counts the alerts per (underlying, side), the scenario budget's unit (T-3693)."""
     out: dict[str, dict] = defaultdict(lambda: {"alerts": 0, "refusals": 0, "data_refusals": 0, "retrying": 0,
-                                                "reasons": Counter()})
+                                                "reasons": Counter(), "alerted_by": Counter()})
     for row in decisions(rows):
         t = out[scenario_of(row)]
         if row["state"] == "ALERTED":
             t["alerts"] += 1
+            t["alerted_by"][(str(row.get("symbol") or ""), str(row.get("side") or ""))] += 1
         elif row["state"] not in FINAL:
             t["retrying"] += 1
         else:
@@ -342,8 +368,12 @@ def capacity_block(open_rows: list[dict] | Failed, book: Any, counts: dict | Fai
     if book is not None and not isinstance(book, Failed) and not isinstance(counts, Failed):
         for s in book.rules():
             limit = s.settings["risk"]["max_alerts_per_session"]
-            used = (counts.get(s.scenario_id) or {}).get("alerts", 0)
-            budgets.append({"id": s.scenario_id, "used": used, "limit": limit, "full": used >= limit})
+            by = (counts.get(s.scenario_id) or {}).get("alerted_by") or Counter()
+            # T-3699: the budget is per underlying and side (T-3693), never a sum across them
+            rows = [{"root": root, "side": side, "words": f"{root} {SIDE_WORDS.get(side, side)}".strip(), "used": n,
+                     "full": n >= limit} for (root, side), n in sorted(by.items(), key=lambda kv: (-kv[1], kv[0]))]
+            budgets.append({"id": s.scenario_id, "name": s.name, "limit": limit, "by": rows,
+                            "most": rows[0] if rows else None, "full": any(r["full"] for r in rows)})
     return {"status": "ok", "open": len(open_rows), "cap": None,
             "open_rows": [{"text": f"{r['symbol']} · {str(r['family'] or '').replace('_', ' ').lower()}",
                            "session": r["session"]} for r in open_rows[:10]],

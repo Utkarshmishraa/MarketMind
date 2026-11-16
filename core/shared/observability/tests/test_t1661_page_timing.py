@@ -51,7 +51,7 @@ def test_slow_page_names_its_slowest_read_and_opens_an_incident_with_enough_view
     assert page["slowest_read"]["label"] == "ATM signals" and page["slowest_read"]["p95_ms"] == 1500
     assert page["text"].startswith("Option chain takes 6.5 s to finish (budget 2.0 s); slowest read: ATM signals 1.5 s")
     read = by_id(model, "read", "/api/market-insight/atm-signals")
-    assert read["incident"] and read["label"] == "ATM signals"
+    assert read["incident"] and read["label"] == "ATM signals (page read)"
     assert by_id(model, "read", "/api/market-insight/chain") is None      # 300 ms, own budget 800 ms
     assert model["incidents"] == 2 and model["items"][0]["kind"] == "page"   # worst ratio first: 3.25 vs 3.0
 
@@ -163,3 +163,23 @@ def test_t2110_a_stream_is_never_a_slow_read_and_is_reported_as_connection_healt
                                  "first_event_p50_ms": 40.0, "first_event_p95_ms": 40.0}]
     assert pt.is_stream_path("/api/ideas/events?x=1", capture)
     assert not pt.is_stream_path("/api/shell/stream", capture)
+
+
+def test_t3710_slow_rows_name_the_page_never_a_bare_segment_and_tell_page_read_from_server():
+    """T-3710 (System page, 16 Nov 2026). Old behaviour: '/zerodha/chart/view/mine' read as 'Mine' and its server row as
+    'Broker connection: Mine'; '/zerodha/candles/history' as 'History'; the browser read and the server answer of one
+    route were two rows with the same name."""
+    assert pt.read_label("/api/broker/zerodha/chart/view/mine") == "Charts: chart view"
+    assert pt.read_label("/zerodha/chart/view/mine") == "Charts: chart view"
+    assert pt.read_label("/api/broker/zerodha/candles/history") == "Charts: candle history"
+    assert pt.read_label("/api/trades/orders/latest") == "Orders latest"      # a vague last word keeps its parent
+    mine = "/api/broker/zerodha/chart/view/mine"
+    rows = [view(m, "/charts", 1000, [(mine, 4100)]) for m in (1, 3, 5, 7, 9)]
+    raw = [(ts(1 + i % 10), "SERVER", "/zerodha/chart/view/mine", "/zerodha/chart/view/mine", 4087, None, "browser")
+           for i in range(25)]
+    model = pt.slow_model(rows, {**CAPTURE, "apiP95Ms": {**CAPTURE["apiP95Ms"], "broker": 500}}, NOW, pt.api_samples(raw))
+    read = by_id(model, "read", mine)
+    server = by_id(model, "api", "SERVER /zerodha/chart/view/mine")
+    assert read["label"] == "Charts: chart view (page read)" and server["label"] == "Charts: chart view (server)"
+    assert server["text"].startswith("Charts: chart view answers in 4.1 s")
+    assert all("Mine" not in i["label"] and "ticket" not in i for i in model["items"])

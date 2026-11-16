@@ -9,6 +9,7 @@ import AiLabel from '@/components/ui/AiLabel';
 import {getJson} from '@/lib/get-json';
 import {ideasBaseUrl} from '@/lib/backend-transport';
 import {markdownBlocks} from '@/lib/ui-core/fact-format.js';
+import {useShellAccess} from '@/lib/use-shell-status';
 import {AI_PATH} from './case-model';
 import styles from './Case.module.css';
 
@@ -98,7 +99,15 @@ function ExplainerBlock({block}) {
   </div>;
 }
 
-export function AiNoteView({body, error = '', brief = false}) {
+// Owner 16 Nov 2026: a tester reads Ideas but starts no work on the local AI, and the note is written on read, so the
+// front door refuses a tester this read (middleware.js). The card says so in plain words: no error, no retry.
+export const OWNER_SCREEN_LINE = 'AI note: on the owner’s screen only';
+
+/** True when the note is not for this screen: a tester's, or any screen the front door refused the read (403). */
+export const ownerScreenOnly = (access, error) => access === 'tester' || Number(error?.status) === 403;
+
+export function AiNoteView({body, error = '', brief = false, ownerScreen = false}) {
+  if (ownerScreen) return <div data-testid="ai-note" data-state="owner-screen"><p className={styles.state} data-testid="ai-owner-screen">{OWNER_SCREEN_LINE}</p></div>;
   const state = error ? 'unavailable' : noteState(body);
   return <div data-testid="ai-note" data-state={state}>
     {!brief && body?.explainer ? <ExplainerBlock block={body.explainer} /> : null}
@@ -113,8 +122,10 @@ export function AiNoteView({body, error = '', brief = false}) {
 }
 
 export default function AiNote({ideaId, brief = false}) {
-  const q = useQuery({queryKey: ['desk-ai-note', ideaId], enabled: Boolean(ideaId), retry: false, refetchOnWindowFocus: false,
+  const access = useShellAccess();   // not asked on a tester's screen
+  const q = useQuery({queryKey: ['desk-ai-note', ideaId], enabled: Boolean(ideaId) && access !== 'tester', retry: false, refetchOnWindowFocus: false,
     queryFn: () => getJson(`${ideasBaseUrl()}${AI_PATH(ideaId)}`, {maxAgeMs: 0}),
     refetchInterval: query => (query.state.data?.pending ? Math.max(2, Number(query.state.data.retry_after_s) || 5) * 1000 : false)});
-  return <AiNoteView body={q.data ?? null} error={q.error ? q.error.message || 'no answer' : ''} brief={brief} />;
+  return <AiNoteView body={q.data ?? null} error={q.error ? q.error.message || 'no answer' : ''} brief={brief}
+    ownerScreen={ownerScreenOnly(access, q.error)} />;
 }

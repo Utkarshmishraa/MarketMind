@@ -240,7 +240,21 @@ async def watch_inputs(live_read, store, now: datetime, scanner=None) -> dict:
     return {"levels": levels, "levels_missing": missing_levels(levels, roots),   # T-3494: said, never silently dropped
             "session": day.isoformat(), "off_session": off, "special": special_note(now, day),
             "live": await live_read() if live_read is not None else None,
-            "scanner": scanner() if scanner is not None else None}
+            "scanner": scanner() if scanner is not None else None,
+            "experimental": await asyncio.to_thread(experimental_inputs, store)}
+
+
+def experimental_inputs(store) -> dict:
+    """Owner 16 Nov 2026: the experimental hedge and sell ideas (ideas/experimental_ideas.py, the newest run of each)
+    and the newest holding review (ideas/holding_review.py), read-only; a failed read is said, never an empty list."""
+    from ideas import experimental_ideas, holding_review
+    from ideas.paper_ledger import PaperLedger, ledger_path
+    try:
+        review = holding_review.read(PaperLedger(ledger_path(store.database_path)))
+    except Exception as exc:  # noqa: BLE001 - the review rows say it could not be read
+        _log.warning("desk_view_holding_review_unreadable error=%s", type(exc).__name__)
+        review = None
+    return experimental_ideas.read_view(store, review)
 
 
 SPECIAL_PENDING_NOTE = ("Today's special session has no times confirmed from the exchange circular yet, so the options "

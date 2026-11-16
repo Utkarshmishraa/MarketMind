@@ -30,6 +30,7 @@ import re
 from datetime import datetime
 from typing import Any
 
+from ideas import desk_view_kinds
 from ideas.alerts import lifecycle
 from ideas.ideas import desk_action, my_strategies
 from shared.session import IST
@@ -183,8 +184,16 @@ def idea_row(item: dict, lane: str, as_of: Any = None, priority: dict | None = N
         # T-3554: takeable again on this pass, but its new (or data-back) alert waits for the confirmation step
         status, band, why = "Confirming", WATCH, plain(f"Confirming again. {life.get('words') or ''}", WHY_MAX) or why
         ready = False
+        if state in lifecycle.SENT and life.get("sent_at"):
+            # T-3687 (owner 16 Nov 2026; live 16 Nov PAGEIND 31000 PE flipped Act <-> Watch five times): a SENT alert
+            # stays in Act until its own exit (CLOSED / EXPIRED); only a never-sent card waits in Watch
+            status, band = "Confirming again", ACT
     elif lane != "held" and not ready and state in ("NO_LONGER_TAKEABLE", "NOT_CONFIRMED", "DATA_UNAVAILABLE"):
         status, why = lifecycle.STATUS_WORD[state], plain(life.get("words"), WHY_MAX) or why
+        if state in lifecycle.SENT and life.get("sent_at"):
+            # T-3687 (owner 16 Nov 2026): a SENT alert stays in Act until its own exit (stop, target, invalidation,
+            # contract expiry, end of session: CLOSED / EXPIRED); its status and line still say not to enter fresh
+            band = ACT
     elif ready and state == "STILL_VALID":
         status = lifecycle.STATUS_WORD[state]
     elif ready and state == "READY" and int(life.get("episode") or 1) > 1:
@@ -261,9 +270,10 @@ def lane_row(entry: dict) -> dict:
     symbol = str(entry.get("symbol") or "")
     group = _LANE_GROUP.get(desk_action.asset_lane({"category": "OPTION_IDEA", "symbol": symbol}), "stock_option")
     name = entry.get("tradingsymbol") or " ".join(x for x in (symbol, str(entry.get("side") or "")) if x)
-    return {"key": f"lane:{entry.get('trigger_id')}", "band": INFO, "group": group, "label": plain(f"Buy {name}"),
-            "status": plain(entry.get("status")) or "Not alerted", "numbers": [], "why": plain(entry.get("words"), WHY_MAX) or None,
-            "at": entry.get("at"), "idea_id": entry.get("idea_id"), "kind": "setup"}   # its idea's alert row is not repeated
+    row = {"key": f"lane:{entry.get('trigger_id')}", "band": INFO, "group": group, "label": plain(f"Buy {name}"),
+           "status": plain(entry.get("status")) or "Not alerted", "numbers": [], "why": plain(entry.get("words"), WHY_MAX) or None,
+           "at": entry.get("at"), "idea_id": entry.get("idea_id"), "kind": "setup"}   # its idea's alert row is not repeated
+    return desk_view_kinds.classify(row, plain=plain, underlying=symbol)
 
 
 def lifecycle_row(entry: dict) -> dict:
@@ -285,7 +295,7 @@ def waiting_row(link: dict, choices: list[dict] | None = None) -> dict:
     and your open positions not linked yet (``choices``), for the case's "I took this" / Skip (bookkeeping only)."""
     from ideas import desk_view_case
     name = link.get("name") or link.get("display_name") or link.get("tradingsymbol") or "Approved idea"
-    return {"key": f"waiting:{link.get('key') or link.get('link_id') or link.get('idea_id')}", "band": WATCH,
+    row = {"key": f"waiting:{link.get('key') or link.get('link_id') or link.get('idea_id')}", "band": WATCH,
             "group": "other", "label": plain(name), "status": "Approved",
             "numbers": _numbers(("Entry", price(link.get("entry") or link.get("trigger")))),
             "why": "Approved; waiting for your buy before it lapses." if link.get("lapse_at") else None,
@@ -293,6 +303,7 @@ def waiting_row(link: dict, choices: list[dict] | None = None) -> dict:
             "link_id": link.get("link_id") or link.get("key"), "choices": choices or [],
             "case": desk_view_case.waiting_case(link, plain),
             "source": "PERSONAL"}   # your approval and positions: the front door refuses this read to anyone else (T-3383)
+    return desk_view_kinds.classify(row, plain=plain, underlying=link.get("underlying"))
 
 
 def link_choices(active: Any) -> list[dict]:
@@ -338,24 +349,34 @@ def alert_row(alert: dict, as_of: Any = None) -> dict:
 
 
 def strategy_row(alert: dict, card: dict, seen: bool) -> dict:
-    """T-3612: a Strategy idea (a ready multi-leg setup, ideas/ideas/strategy_ideas): Watch while unseen, never Act now
-    (not takeable: no multi-leg setup is verified); its lines say the legs, cost, max loss and profit, breakevens,
-    margin, budget fit and evidence; its case says what could go wrong and marks the breakevens. Never an order."""
+    """T-3612: a Strategy idea (a ready multi-leg setup, ideas/ideas/strategy_ideas): Watch while unseen, never Act now;
+    its lines say the legs, cost, max loss and profit, breakevens, margin, budget fit, evidence and its family's
+    certification (owner 16 Nov 2026: the paper record in words, ``certification``); its chip says Takeable only when
+    the idea was posted with the owner's approval of a certified family, else Not takeable. Its case says what could
+    go wrong and marks the breakevens. Never an order."""
     lines = [plain(x, LINE_MAX) for x in card.get("lines") or [] if isinstance(x, str)]
     breakevens = [_num(x) for x in card.get("breakevens") or [] if _num(x) is not None]
     levels = [{"key": f"be{i + 1}", "name": "Breakeven", "value": price(x), "sub": "at expiry"}
               for i, x in enumerate(breakevens)]
     symbol = alert.get("symbol")
-    return {"key": f"alert:{alert.get('alert_id') or alert.get('event_id')}", "band": INFO if seen else WATCH,
+    facts, legs, side = desk_view_kinds.strategy_facts(alert, card, plain)
+    detail = alert.get("alert_detail") if isinstance(alert.get("alert_detail"), dict) else {}
+    idea = detail.get("idea") if isinstance(detail.get("idea"), dict) else {}
+    takeable = idea.get("takeable") is True
+    row = {"key": f"alert:{alert.get('alert_id') or alert.get('event_id')}", "band": INFO if seen else WATCH,
             "group": "strategy", "label": plain(card.get("label")) or "Strategy idea",
             "status": plain(card.get("status")) or "Not certified",
             "numbers": [{"name": plain(n.get("name")), "value": plain(n.get("value"))} for n in card.get("numbers") or []
                         if isinstance(n, dict) and n.get("value")],
             "why": None, "at": alert.get("fired_at") or alert.get("event_at"), "kind": "strategy",
             "lines": [x for x in lines if x],
-            "chips": [{"text": "Strategy idea", "tone": "info"}, {"text": "Not takeable", "tone": "mute"}],
+            "chips": [{"text": "Strategy idea", "tone": "info"},
+                      {"text": "Takeable", "tone": "info"} if takeable else {"text": "Not takeable", "tone": "mute"}],
+            "certification": plain(desk_view_kinds.certification_words(idea), LINE_MAX * 2),
             "case": {"why": [plain(x, LINE_MAX) for x in card.get("risks") or [] if isinstance(x, str)],
-                     "levels": levels, "chart": {"symbol": symbol} if symbol else None}}
+                     "levels": levels, "chart": {"symbol": symbol} if symbol else None},
+           "facts": facts, "legs": legs}
+    return desk_view_kinds.classify(row, plain=plain, underlying=symbol or idea.get("underlying") or "", side=side)
 
 
 INDEX_LEVEL_WHY = "An option alert fires when a candle closes above the high or below the low of the last session."
@@ -410,9 +431,10 @@ def next_pick_row(symbol: str, live: dict, waits: str) -> dict:
     numbers = _numbers(*((f"{s} {'above' if s == 'CE' else 'below'}", price(t.get("level"))) for s, t in zip(sides, triggers)),
                        ("Grade", plain(live.get("grade")) or None))
     from ideas import desk_view_case
-    return {"key": f"pick:{symbol}", "band": WATCH, "group": "pick", "label": plain(symbol), "status": waits,
-            "numbers": numbers, "why": plain(live.get("call"), WHY_MAX) or None, "at": None, "kind": "pick",
-            "case": desk_view_case.pick_case(symbol, live, plain, [plain(waits)])}
+    row = {"key": f"pick:{symbol}", "band": WATCH, "group": "pick", "label": plain(symbol), "status": waits,
+           "numbers": numbers, "why": plain(live.get("call"), WHY_MAX) or None, "at": None, "kind": "pick",
+           "case": desk_view_case.pick_case(symbol, live, plain, [plain(waits)])}
+    return desk_view_kinds.classify(row, plain=plain, underlying=symbol, side=desk_view_kinds.pick_side(live))
 
 
 def pick_row(symbol: str, live: dict) -> dict:
@@ -428,9 +450,10 @@ def pick_row(symbol: str, live: dict) -> dict:
                        ("Move", f"{pct:+.1f}% {plain(live.get('since'))}".strip() if pct is not None else None))
     why = " · ".join(w for w in (plain(live.get("call")), plain(live.get("note")), plain(live.get("word"))) if w)
     from ideas import desk_view_case
-    return {"key": f"pick:{symbol}", "band": INFO if fired else WATCH, "group": "pick", "label": plain(symbol),
-            "status": "Crossed" if fired else "Watch", "numbers": numbers, "why": plain(why, WHY_MAX) or None,
-            "at": None, "kind": "pick", "case": desk_view_case.pick_case(symbol, live, plain)}
+    row = {"key": f"pick:{symbol}", "band": INFO if fired else WATCH, "group": "pick", "label": plain(symbol),
+           "status": "Crossed" if fired else "Watch", "numbers": numbers, "why": plain(why, WHY_MAX) or None,
+           "at": None, "kind": "pick", "case": desk_view_case.pick_case(symbol, live, plain)}
+    return desk_view_kinds.classify(row, plain=plain, underlying=symbol, side=desk_view_kinds.pick_side(live))
 
 
 def _watch(watch: dict | None) -> list[dict]:
@@ -498,11 +521,84 @@ def provisional_pick_row(symbol: str, live: dict, nxt: dict) -> dict:
 
 def changes_row(change: dict) -> dict:
     """Owner 11 Nov 2026: what the after-close list changed against the provisional one: added and dropped names."""
-    return {"key": "next:changes", "band": WATCH, "group": "pick", "label": "List changes",
+    return {"key": "next:changes", "band": WATCH, "group": "pick", "label": "List changes", "idea_kind": "stock_options",
+            "side": None, "underlying": None, "underlying_kind": None,
             "status": f"Since {plain(change.get('provisional_at'))}" if change.get("provisional_at") else "Changes",
             "numbers": _numbers(("Added", ", ".join(map(str, change.get("added") or [])) or "none"),
                                 ("Dropped", ", ".join(map(str, change.get("dropped") or [])) or "none")),
             "why": plain(change.get("text"), WHY_MAX * 3) or None, "at": None, "kind": "pick"}
+
+
+EXPERIMENTAL_GROUP = {"strategies": "strategy", "index_options": "index_option", "stock_options": "stock_option"}
+
+
+def experimental_row(idea: dict) -> dict:
+    """Owner 16 Nov 2026: one experimental idea (a hedge for a holding, an option sell; ideas/experimental_ideas.py):
+    Watch, never Act now (not takeable: EXPERIMENTAL, not certified), labelled so, with its kind fields, facts, legs and
+    paper record. Never an order."""
+    paper = idea.get("paper_state") if isinstance(idea.get("paper_state"), dict) else None
+    marks = (paper or {}).get("marks") or []
+    last = marks[-1] if marks else {}
+    paper_line = None
+    if paper:
+        closed = paper.get("closed") or {}
+        pnl = closed.get("pnl") if closed else last.get("pnl")
+        paper_line = (f"Paper: {('closed ' + str(closed.get('reason')).lower().replace('_', ' ')) if closed else 'open'}"
+                      + (f", {pnl:+,.0f} rupees" if isinstance(pnl, (int, float)) else ""))
+    takeable = idea.get("takeable") is True
+    chips = [{"text": "Experimental", "tone": "info"}, {"text": "Not certified", "tone": "mute"},
+             {"text": "Paper-tracked", "tone": "info"}] + ([] if takeable else [{"text": "Not takeable", "tone": "mute"}])
+    lines = [plain(x, LINE_MAX) for x in [*(idea.get("lines") or []), paper_line] if isinstance(x, str)]
+    return {"key": f"exp:{idea.get('producer')}:{idea.get('key')}", "band": WATCH,
+            "group": EXPERIMENTAL_GROUP.get(str(idea.get("idea_kind")), "other"),
+            "label": plain(idea.get("label")) or "Experimental idea", "status": plain(idea.get("status")) or "Experimental",
+            "numbers": [{"name": plain(n.get("name")), "value": plain(str(n.get("value")))}
+                        for n in idea.get("numbers") or [] if isinstance(n, dict) and n.get("value")],
+            # kind strategy: the page titles its case "What could go wrong" (the risks), as a Strategy idea's
+            "why": plain(idea.get("quote_basis"), WHY_MAX) or None, "at": idea.get("at"), "kind": "strategy",
+            "experimental": True,
+            "lines": [x for x in lines if x], "chips": chips, "takeable": takeable,
+            "maturity": idea.get("maturity"), "certified": idea.get("certified") is True, "family": idea.get("family"),
+            "case": {"why": [plain(x, LINE_MAX) for x in idea.get("risks") or [] if isinstance(x, str)], "levels": [],
+                     "chart": {"symbol": idea.get("underlying")} if idea.get("underlying") else None},
+            "facts": [{"name": plain(f.get("name")), "value": plain(str(f.get("value")))} for f in idea.get("facts") or []
+                      if isinstance(f, dict) and f.get("value") not in (None, "")],
+            "legs": [plain(x) for x in idea.get("legs") or [] if isinstance(x, str)],
+            "idea_kind": idea.get("idea_kind"), "side": idea.get("side"), "underlying": idea.get("underlying"),
+            "underlying_kind": idea.get("underlying_kind")}
+
+
+def review_row(review: dict) -> dict:
+    """Owner 16 Nov 2026: the holding recovery review of one holding (ideas/holding_review.py, after the close) under
+    Stocks, in plain words: the action word, the stop, the first target, the horizon and the odds. Research, not advice."""
+    short = review.get("short") if isinstance(review.get("short"), dict) else {}
+    symbol = str(review.get("symbol") or "")
+    ok = review.get("state") == "OK"
+    return {"key": f"review:{review.get('account') or ''}:{symbol}", "band": INFO, "group": "stock",
+            "label": plain(f"Your holding · {symbol}"),
+            "status": plain(review.get("action_text")) if ok else "Not reviewed",
+            "numbers": _numbers(("Stop", plain(short.get("stop")) or None), ("Target", plain(short.get("target")) or None),
+                                ("Odds", plain(short.get("odds")) or None)),
+            "why": plain("Research, not advice: " + "; ".join(str(r) for r in review.get("reasons") or []), WHY_MAX * 3)
+            or None, "at": None, "kind": "review",
+            "lines": [plain(x, LINE_MAX) for x in (short.get("horizon") and f"Horizon: {short['horizon']}",
+                                                   review.get("session") and f"Reviewed after the close of {review['session']}")
+                      if x],
+            "chips": [{"text": "Holding review", "tone": "info"}],
+            "idea_kind": desk_view_kinds.STOCKS, "side": None, "underlying": symbol or None,
+            "underlying_kind": "stock" if symbol else None}
+
+
+def _experimental(watch: dict | None) -> list[dict]:
+    if watch is None:
+        raise LookupError("the experimental ideas were not read")
+    exp = watch.get("experimental")
+    if not isinstance(exp, dict):
+        return []
+    if exp.get("error"):
+        raise LookupError(str(exp["error"]))
+    return ([experimental_row(i) for i in exp.get("ideas") or [] if isinstance(i, dict)]
+            + [review_row(r) for r in exp.get("reviews") or [] if isinstance(r, dict)])
 
 
 def _part(build, *args) -> tuple[list[dict], dict]:
@@ -520,8 +616,10 @@ def _ideas(result: dict, priority: dict | None = None) -> list[dict]:
     if not isinstance(queue, dict):
         raise ValueError("the monitor build has no idea queue")
     # T-3287 (owner 9 Nov 2026): the Desk shows the ideas still to take; an idea you hold ("held") is on Trades
-    rows = [idea_row(i, lane, result.get("as_of"), priority) for lane in desk_action.LANES if lane != "held" for i in queue.get(lane) or []
-            if isinstance(i, dict)]
+    params, tenures = desk_view_kinds.config_once()
+    rows = [desk_view_kinds.classify(idea_row(i, lane, result.get("as_of"), priority), i, plain=plain, params=params,
+                                     tenures=tenures)
+            for lane in desk_action.LANES if lane != "held" for i in queue.get(lane) or [] if isinstance(i, dict)]
     why = queue.get("why_none") if isinstance(queue.get("why_none"), dict) else {}
     # T-3549: an idea whose alert was sent and whose row left the queue stays on the Desk with its last state
     ended = {str(e["idea_id"]): e for e in why.get("lifecycle_rows") or [] if isinstance(e, dict) and e.get("idea_id")}
@@ -571,24 +669,29 @@ def build(result: dict | None, meta: dict | None = None, error: str | None = Non
     ``priority``: the night's paper priority list ({family: entry}, ideas/ideas/priority_list.py; owner 12 Nov 2026)."""
     from ideas import desk_view_kpis
     watching, p_watch = _part(_watch, watch)
+    experimental, p_exp = _part(_experimental, watch)   # owner 16 Nov 2026: hedges, option sells, holding reviews
     scanner = scanner_line(watch.get("scanner")) if isinstance(watch, dict) else None
     if result is None:
         reason = plain(error or "the ideas service did not answer", WHY_MAX)
         parts = {name: {"state": "error", "reason": reason} for name in ("ideas", "alerts")}
-        return _body(rank(watching), {**parts, "watch": p_watch}, meta, [], scanner)
+        return _body(rank([*watching, *experimental]), {**parts, "watch": p_watch, "experimental": p_exp}, meta, [],
+                     scanner)
     ideas, p_ideas = _part(_ideas, result, priority)
     listed = {r["idea_id"] for r in ideas if r.get("idea_id")}
     alerts, p_alerts = _part(_alerts, result, listed)
-    rows = rank([*ideas, *alerts, *watching])
-    return _body(rows, {"ideas": p_ideas, "alerts": p_alerts, "watch": p_watch}, meta, desk_view_kpis.kpis(result, rows),
-                 scanner)
+    rows = rank([*ideas, *alerts, *watching, *experimental])
+    return _body(rows, {"ideas": p_ideas, "alerts": p_alerts, "watch": p_watch, "experimental": p_exp}, meta,
+                 desk_view_kpis.kpis(result, rows), scanner)
 
 
 def _body(rows: list[dict], parts: dict, meta: dict | None, kpis: list[dict], scanner: dict | None = None) -> dict:
     for row in rows:
         row.pop("idea_id", None)
-    # no row counts here: the page counts the rows it is served (a stripped read must not count the owner's own rows)
-    core = {"rows": rows, "parts": parts, "kpis": kpis, "scanner": scanner}
+        if "idea_kind" not in row:   # owner 16 Nov 2026: every row says its kind (levels, picks, alerts, lifecycle rows)
+            desk_view_kinds.classify(row, plain=plain)
+    # no row counts here: the page counts the rows it is served (a stripped read must not count the owner's own rows);
+    # owner 16 Nov 2026: ``kinds`` is the page's kind switcher (what each kind watches, its sides, what is not produced)
+    core = {"rows": rows, "parts": parts, "kpis": kpis, "scanner": scanner, "kinds": desk_view_kinds.catalogue_safe()}
     version = hashlib.sha1(json.dumps(core, sort_keys=True, default=str).encode()).hexdigest()[:16]
     return {"view": "desk", **core, "version": version,
             "source": {"monitor_version": (meta or {}).get("version"), "monitor_built_at": (meta or {}).get("built_at")},

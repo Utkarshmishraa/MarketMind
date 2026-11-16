@@ -8,17 +8,23 @@ import {kpiMoney, percentOf} from '../../lib/ui-core/money.js';
 import rFormat from '../../lib/r-format.js';
 import {familyName} from '../backtesting/model.js';
 import {cellTestId, cellView} from './model.js';
+import {istDateWeekday} from '../../lib/ist-format.js';
 
 const list = v => (Array.isArray(v) ? v : []);
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const toneOf = v => (num(v) === null || v === 0 ? 'none' : v > 0 ? 'gain' : 'loss');
 const STALE_AFTER_S = 36 * 3600;   // the paper scores are built once a session: a day and a half old is stale
-const SPLIT = {development: 'Development', holdout: 'Holdout', embargo: 'Embargo'};
+// UI spec RP5 (16 Nov: "Development / Embargo / Holdout"): the study periods in plain words
+const SPLIT = {development: 'Tuning period', holdout: 'Final test', embargo: 'Held back'};
 export const splitWord = s => SPLIT[s] || (s ? String(s).replace(/_/g, ' ') : 'Split not recorded');
 
 /** Paper results: the distinct LIVE paper ideas (the server's live_rows: one ledger row per idea); the cells' n summed is
  *  "scored observations", never called trades or ideas. The minimum is a sample requirement, never a denominator. */
-export function paperKpi(paper, errors = {}) {
+// UI spec RP4 (16 Nov, Monday evening: "STALE · 3 d" on scores built after Friday's close, beside the card of Monday's
+// session): the scores are built after each session's close, so outside the session the last build is the newest one
+// there can be; the tile then shows no stale chip and says when it was built. In session the 36 h budget stands.
+// `closed` = lib/data-freshness.js marketClosed (the one off-market rule, X5).
+export function paperKpi(paper, errors = {}, {closed = false} = {}) {
   const help = 'Live paper ideas scored by the server, against the minimum sample before a result means anything.';
   const source = 'paper-ledger live_rows; cells[].n summed as scored observations vs min_n';
   if (paper === undefined && !errors.paper) return {id: 'paper', label: 'Paper results', value: null, loading: true, help, source};
@@ -32,7 +38,9 @@ export function paperKpi(paper, errors = {}) {
   const minText = min === null ? 'minimum not reported' : `minimum ${min} to judge`;
   const head = ideas === null ? {value: String(observed), unit: 'scored observations', change: minText}
     : {value: String(ideas), unit: ideas === 1 ? 'idea' : 'ideas', change: `${observed} scored observations · ${minText}`};
-  return {id: 'paper', label: 'Paper results', ...head, state: enough ? 'info' : 'act',
+  const builtDay = built ? istDateWeekday(built) : '';
+  return {id: 'paper', label: 'Paper results', ...head, ...(closed && builtDay ? {change: `${head.change} · built ${builtDay}`} : {}),
+    state: enough ? 'info' : 'act', closed,
     asOf: built, staleAfterS: STALE_AFTER_S, stale: Boolean(paper.freshness?.stale),   // T-2507: the old Scores built tile's "last scores kept"
     help: `${help} ${enough} of ${cells.length} idea types have enough (per type).${enough ? '' : ' Too few to judge.'}`, source};
 }
@@ -55,7 +63,7 @@ export function withoutPageLabel(cards, label) {
   return (cards || []).map(c => (c && c.provenance === label ? {...c, provenance: undefined} : c));
 }
 
-export function paperKpis({live, replay, errors = {}}) {
+export function paperKpis({live, replay, errors = {}, closed = false}) {
   const help = 'Server-scored paper rows; replay stays separate from LIVE.';
   const mm = live?.status === 'OK' ? live.recent || null : null;
   const score = mm?.score || null;
@@ -68,7 +76,7 @@ export function paperKpis({live, replay, errors = {}}) {
   const weeks = mm?.weeks || 4;
   const replayCells = list(replay?.cells);
   return [
-    paperKpi(errors.paper && !live ? null : live, {paper: errors.paper}),
+    paperKpi(errors.paper && !live ? null : live, {paper: errors.paper}, {closed}),
     mm ? {id: 'net', label: 'Paper net', value: net === null ? null : kpiMoney(net, {sign: true}), reason: net === null ? 'nothing priced yet' : undefined,
       change: `${weeks} wk · 1 lot`, changeValue: net ?? undefined, changeKind: 'money', state: 'info',
       help: `Paper (simulated) · last ${weeks} weeks · 1 lot each · after costs · ${mm.priced ?? 0} of ${mm.calls ?? 0} priced`,

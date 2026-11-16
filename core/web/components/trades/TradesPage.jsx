@@ -8,7 +8,7 @@
 // Decision support only: nothing here places, modifies or cancels an order.
 import {useEffect, useState} from 'react';
 import {useRouter, useSearchParams} from 'next/navigation';
-import {PageLayout} from '@/components/ui';
+import {PageLayout, Chip} from '@/components/ui';
 import Loading from '@/components/ui/Loading';
 import {useNow} from '@/components/ui/use-now';
 import {useOwnerTradesAccess} from '@/lib/use-shell-status';
@@ -21,12 +21,14 @@ import AccountSelector from '@/components/ui/AccountSelector';
 import {useTradesView} from '@/hooks/useTradesView';
 import TradesList from './TradesList';
 import {ClosedFile, OpenFile} from './TradeFile';
+import {TargetsCard} from './OpenFacts';
 import Results from './Results';
 import {GttDays} from './GttPlan';
 import Performance from './Performance';
 import {historyCards, journalCards, useTradesHistory} from './history/history-cards';
 import {useDataset, useServedSchedule} from '@/hooks/query-core';
-import {extraKpis} from './trades-extras';
+import {extraKpis, oneCountTotals, shortKpiLabels} from './trades-extras';
+import {DayNotes, hasDayNotes} from './ListExtras';
 import TradebookImport from './TradebookImport';
 import PullbackRead from './PullbackRead';
 import PortfolioRisk from './PortfolioRisk';
@@ -36,6 +38,20 @@ import {EVENING_NOTES_ANCHOR, atEveningNotes} from './evening-notes';
 import styles from './Trades.module.css';
 import StrategiesView from './strategies/StrategiesView';   // T-3527: Trades > Strategies
 import PositionRecovery from './strategies/RecoveryCard';   // owner 15 Nov 2026: chance to recover by expiry
+
+// UI spec TO7 (16 Nov: ten "?" buttons, one beside each tile and chip): ONE "how to read this" per card; each tile's
+// and chip's own note is its tooltip (hover or long-press)
+export const POSITION_HELP = 'How to read this: P&L is from your entry, before charges. Stop is the one in force (yours, your Kite GTT, or the rule stop). '
+  + 'Target is the next one not reached. The chips are the plan, time facts and your Kite GTT. Hold a tile or chip to read its note.';
+
+// UI spec TO13 (16 Nov: on a phone 6 tiles and the advisory pushed the open trades below the first screen): the four
+// tiles a phone needs first lead the strip: P&L, Today (Kite M2M), Open P&L, Won / lost; the rest follow.
+// WP-1: KpiStrip's phone limit (show 4, the rest behind "More") folds the tail once it lands.
+const PHONE_FIRST = ['today', 'm2m', 'open', 'wonlost'];
+export function phoneOrder(kpis) {
+  const rank = k => { const i = PHONE_FIRST.indexOf(String(k.id).replace(/-[a-z]+$/, '')); return i < 0 ? PHONE_FIRST.length : i; };
+  return [...kpis].map((k, i) => [k, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([k]) => k);
+}
 
 /** The rows the page can select, open first (the first open row is selected until you pick one). */
 export function selectable(view) {
@@ -49,23 +65,29 @@ export function selectable(view) {
  *  Today = the selected trade's own facts (its file, the AI pullback read of a held position). History = one view:
  *  Performance (the last 30 days, the period figures, gave back, what to fix, rule adherence, trade R buckets, calendar,
  *  your day vs the ideas; the tables folded as before) or Journal and evening notes (notes, manual journal, import). */
-export function tradesCards({view, selected, now, canTrack = false, history = null, schedule = null, tab = 'today', historyView = 'performance'}) {
+export function tradesCards({view, selected, now, canTrack = false, history = null, schedule = null, tab = 'today'}) {
   const parts = view?.parts || {};
   if (tab === 'history') {
-    if (historyView === 'journal') return journalCards({schedule, notes: <EveningNotes />, importer: <TradebookImport />});
+    // UI spec TH8 (16 Nov: a second tab row "Performance / Journal and evening notes" inside History): one grid, the
+    // performance cards then the journal's
+    const journal = journalCards({schedule, notes: <EveningNotes />, importer: <TradebookImport />});
     const results = parts.results?.state === 'ok' ? parts.results.performance || null : null;
     const perf = history ? historyCards({history, fallback: results, schedule})
       : results ? [{id: 'performance', title: 'Performance · last 30 days', w: 2, body: <Performance perf={results} />}] : [];   // T-3284
     // T-3420: the system's shadow GTT plan vs your own exits, per day of closed trades
     const gtt = {id: 'gtt-vs', title: 'System GTT plan vs you', body: <GttDays part={parts.gtt} />};
-    return [{id: 'results', title: 'Last 30 days', body: <Results part={parts.results} />}, gtt, ...perf];
+    return [{id: 'results', title: 'Last 30 days', body: <Results part={parts.results} />}, gtt, ...perf, ...journal];
   }
+  // UI spec TO6 (16 Nov: one card held the position, the ladder, the tiles and the events, 795 px in 538): an open
+  // position is two cards, "Position now" and "Targets and stop" (the ladder)
+  const open = selected?.kind === 'open';
   const file = selected
-    ? {id: 'trade', title: selected.kind === 'open' ? 'Open position' : 'Trade file', w: 2,
-      body: selected.kind === 'open' ? <OpenFile row={selected.row} now={now} canTrack={canTrack} /> : <ClosedFile row={selected.row} now={now} />}
+    ? {id: 'trade', title: open ? 'Position now' : 'Trade file', w: 2, help: open ? POSITION_HELP : undefined,
+      body: open ? <OpenFile row={selected.row} now={now} canTrack={canTrack} ladder={false} /> : <ClosedFile row={selected.row} now={now} />}
     : {id: 'trade', title: 'Trade file', w: 2, body: <p className="ui-state" data-testid="no-trade">No trade yet: pick one in the list when there is.</p>};
+  const ladder = open ? [{id: 'targets', title: 'Targets and stop', body: <TargetsCard row={selected.row} now={now} />}] : [];
   // owner 7 Nov 2026: the Pullback read of the selected open position, labelled AI (the service's stored read only)
-  const pullback = selected?.kind === 'open' ? [{id: 'pullback', title: 'Pullback read', chip: <span className="ui-chip" data-tone="info">AI</span>,
+  const pullback = selected?.kind === 'open' ? [{id: 'pullback', title: 'Pullback read', chip: <Chip tone="info">AI</Chip>,
     body: <PullbackRead positionId={selected.row.id} />}] : [];
   // owner 13 Nov 2026: Alerts on your trades sits right below the Pullback read (was at the foot of the list)
   const alerts = {id: 'alerts', title: 'Alerts on your trades', body: <div data-testid="list-alerts"><TradeAlerts now={now} /></div>};
@@ -74,39 +96,32 @@ export function tradesCards({view, selected, now, canTrack = false, history = nu
   // owner 15 Nov 2026: the chance to recover by expiry of the selected open position (owner's own read: the workbench)
   const recover = selected?.kind === 'open' && canTrack ? [{id: 'recovery', title: 'Chance to recover by expiry',
     body: <PositionRecovery positionId={selected.row.id} />}] : [];
-  return [file, ...recover, ...pullback, alerts, risk];
-}
-
-export const HISTORY_VIEWS = Object.freeze([['performance', 'Performance'], ['journal', 'Journal and evening notes']]);
-
-/** History's view buttons: one view at a time, as the old page. */
-export function HistoryViews({value, onChange}) {
-  return <div className={styles.syncLine} role="group" aria-label="History view" data-testid="history-views">
-    {HISTORY_VIEWS.map(([k, label]) => <button key={k} type="button" className={styles.pill} aria-pressed={value === k}
-      data-view={k} onClick={() => onChange?.(k)}>{label}</button>)}
-  </div>;
+  // UI spec TO12 (16 Nov: the re-entry fact was loose amber text above the list): the day's advisory lines, act now, first
+  const advisories = hasDayNotes(parts.notes, now) ? [{id: 'advisories', title: 'Today’s advisories', urgency: 'act',
+    body: <DayNotes notes={parts.notes} now={now} />, footer: 'Advisory only: nothing is blocked'}] : [];
+  return [...advisories, file, ...ladder, ...recover, ...pullback, alerts, risk];
 }
 
 export function TradesView({view, loading, error, now, selectedId, onSelect, onSync, syncing, syncMsg, canTrack = false, history = null, schedule = null,
-  tab = 'today', historyView = 'performance', onHistoryView = null, filter = 'all', onFilter = null, sortByRisk = false, riskDay = null,
+  tab = 'today', filter = 'all', onFilter = null, sortByRisk = false, riskDay = null,
   seen = null, session = null}) {
   const all = selectable(view);
   const selected = all.find(s => s.row.id === selectedId) || all[0] || null;
   const parts = view?.parts || {};
   // owner 11 Nov 2026: the old Today strip's Won / lost, Given back, Rules broken and Room today beside the totals
-  const kpis = [...totalsKpis(parts.totals || null, {loading, builtAt: view?.builtAt || null}),
+  const kpis = phoneOrder([...shortKpiLabels(totalsKpis(oneCountTotals(parts.totals || null), {loading, builtAt: view?.builtAt || null})),
     ...(tab === 'today' ? extraKpis({totals: parts.totals?.state === 'ok' ? parts.totals : null, notes: parts.notes,
-      open: rowsOf(parts.open), closed: rowsOf(parts.closed), riskDay, loading: !view && !error, sessionMode: session, scope: viewScope(view)}) : [])];
+      open: rowsOf(parts.open), closed: rowsOf(parts.closed), riskDay, loading: !view && !error, sessionMode: session, scope: viewScope(view)}) : [])]);
   // T-3419: the one Kite account selector (A, B, Both) heads Today and History alike; drawn with two accounts only
   const selector = <AccountSelector choices={view?.choices} />;
-  const top = tab === 'history' ? <div className={styles.syncLine}>{selector}<HistoryViews value={historyView} onChange={onHistoryView} /></div> : selector;
+  const top = selector;
   const label = tab === 'history' ? 'Trades · History' : view?.parts?.totals?.today?.is_today === false ? `Trades · ${view.parts.totals.today.label}` : 'Trades · Open';
-  return <main className={styles.scope} data-testid="trades-page" data-tab={tab} data-view={tab === 'history' ? historyView : 'trade'}>
+  return <main className={styles.scope} data-testid="trades-page" data-tab={tab} data-view={tab === 'history' ? 'history' : 'trade'}>
     <h1 className="ui-sr">{label}</h1>
-    <PageLayout label={label} kpis={kpis} top={(view?.choices || []).length > 1 || tab === 'history' ? top : null}
+    <PageLayout label={label} kpis={kpis} top={(view?.choices || []).length > 1 ? top : null}
       list={<TradesList view={view} error={error} now={now} selectedId={selected?.row.id || null} onSelect={onSelect}
         onSync={onSync} syncing={syncing} syncMsg={syncMsg} tab={tab} filter={filter} onFilter={onFilter} sortByRisk={sortByRisk} seen={seen} riskDay={riskDay} />}
-      cards={view ? tradesCards({view, selected, now, canTrack, history, schedule, tab, historyView}) : error ? [{id: 'trade', title: 'Your trades', w: 2,
+      cards={view ? tradesCards({view, selected, now, canTrack, history, schedule, tab}) : error ? [{id: 'trade', title: 'Your trades', w: 2,
         body: <p className="ui-state" data-tone="act" data-testid="view-unreadable">Your trades could not be read: {error}</p>}] : undefined} />
   </main>;
 }
@@ -122,18 +137,14 @@ function OwnerTrades() {
   const schedule = useServedSchedule();
   const [selectedId, setSelectedId] = useState(null);
   const [syncMsg, setSyncMsg] = useState('');
-  const [historyView, setHistoryView] = useState('performance');
   const [filter, setFilter] = useState('all');   // the old list's red chips (Rule broken / No stop)
   const sortByRisk = params?.get('sort') === 'risk';   // the header's open-risk link and the Desk's stop line
   const riskDay = useDataset('riskDay')?.data ?? null;   // the header's shared read (no read of its own): Room today
   const session = useShellSession();   // T-2856: the shell's one session answer (before-the-open words)
   useEffect(() => { const id = params?.get('trade'); if (id) setSelectedId(id); }, [params]);   // ?trade=<id> opens that trade
-  useEffect(() => {   // the Dashboard's evening recap link (EVENING_NOTES_HREF): History's journal view, at the evening notes
-    if (tab === 'history' && atEveningNotes(window.location.hash)) setHistoryView('journal');
-  }, [tab]);
-  useEffect(() => {
+  useEffect(() => {   // the Dashboard's evening recap link (EVENING_NOTES_HREF): History, at the evening notes card
     if (view && atEveningNotes(window.location.hash)) document.getElementById(EVENING_NOTES_ANCHOR)?.scrollIntoView?.();
-  }, [Boolean(view), tab, historyView]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [Boolean(view), tab]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {   // the old page's F key: the selected trade's chart link (nothing is read here until it opens)
     const onKey = e => {
       if ((e.key !== 'f' && e.key !== 'F') || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || '')) return;
@@ -151,7 +162,7 @@ function OwnerTrades() {
   }
   return <TradesView view={view} loading={loading} error={error} now={now} selectedId={selectedId} onSelect={select} tab={tab}
     onSync={onSync} syncing={syncing} syncMsg={syncMsg} canTrack history={tab === 'history' ? history : null} schedule={schedule}
-    historyView={historyView} onHistoryView={setHistoryView} filter={filter} onFilter={setFilter} sortByRisk={sortByRisk} riskDay={riskDay} seen={seen} session={session} />;
+    filter={filter} onFilter={setFilter} sortByRisk={sortByRisk} riskDay={riskDay} seen={seen} session={session} />;
 }
 
 /** Owner 2 Nov 2026 (restored 11 Nov): the trades of the session you opened, kept per session in this browser only (a

@@ -2,7 +2,18 @@
 // strategies, part `strategies`: core/ideas/system_view/strategies.py) as KPIs and glance rows. Pure: the service judged
 // everything (the verdict, data failure against no opportunity, every count); this file only picks the words to show
 // and the urgency of each card. A block the service could not read keeps its reason ("could not be read: why").
-import {istClock} from '@/lib/ist-format';
+import {dayWords, istClock, isoDaysInWords} from '@/lib/ist-format';
+import {runTitle, scenarioName} from '@/lib/plain-words';
+
+// UI refinement ST1 / ST2 / ST7 (review of 16 Nov 2026: scenario codes S1 / B2 / T1, run ids and registry words on
+// screen): scenarios and runs by their plain names (lib/plain-words.js, the one display-name map); the settings hash and
+// the code stay in the scenario's drawer; maturity and validation in words.
+const MATURITY = {experimental: 'Experimental', approved: 'Approved', 'shadow validated': 'Checked on past data',
+  'shadow-validated': 'Checked on past data', shadow_validated: 'Checked on past data', retired: 'Retired', research: 'Research'};
+export const maturityWords = m => MATURITY[String(m || '').toLowerCase()] || (m ? String(m).charAt(0).toUpperCase() + String(m).slice(1).replace(/_/g, ' ') : 'Not set');
+export const POST_TUNING_PLAIN = 'Checked after tuning, not independently';
+const strategyName = s => (/^[A-Z]\d?[AB]?$/.test(String(s.scenario || '')) ? scenarioName(s.scenario) : runTitle(s.id));
+const tuningWords = t => (/post-initial-tuning|not independent validation/i.test(String(t || '')) ? POST_TUNING_PLAIN : isoDaysInWords(t));
 
 const SOURCE = 'System › Settings (options lane: collector, lane log, scenario settings, research registry)';
 const LEVEL = {act: 'act', watch: 'watch', info: 'info'};
@@ -16,7 +27,7 @@ export function strategyKpis(body, {failed = false, reason = '', loading = false
   if (loading) return ids.map(([id, label]) => ({id, label, value: null, loading: true, source: SOURCE}));
   if (!body) return ids.map(([id, label]) => ({id, label, value: null, reason: failed ? reason || 'could not be read' : 'not built yet', source: SOURCE}));
   const v = body.verdict || {};
-  const when = body.session_is_today ? 'today' : body.session ? `on ${body.session}` : 'today';
+  const when = body.session_is_today ? 'today' : body.session ? `on ${dayWords(body.session) || body.session}` : 'today';
   const cov = ok(body.collector) ? body.collector.coverage : null;
   const regime = body.regime || {};
   return [
@@ -51,20 +62,23 @@ export function strategyCards(body) {
   const head = {id: 'now', title: 'Lane now', urgency: LEVEL[v.tone] || 'info', rows: [
     {key: 'verdict', label: 'Verdict', value: v.word, level: LEVEL[v.tone] || 'info', sentence: v.text},
     ...reasonRows(body.top_reasons, 'reason'),
-  ], note: body.session_is_today === false && body.session ? `Last session with a decision: ${body.session}` : null};
+  ], note: body.session_is_today === false && body.session ? `Last session with a decision: ${dayWords(body.session) || body.session}` : null};
   const cards = [head];
   const col = body.collector;
+  // T-3710: outside the session the sockets are idle by design; a row only watches in session
+  const inSession = body.phase === 'session';
   cards.push(ok(col) ? {id: 'collector', title: 'Collector and coverage', urgency: LEVEL[col.tone] || 'info', rows: [
     {key: 'capture', label: 'Capture', value: col.word, level: LEVEL[col.tone] || 'info', sentence: col.text},
-    ...(col.coverage ? [{key: 'subscribed', label: 'Subscribed', value: `${n(col.coverage.subscribed)} of ${n(col.coverage.intended)}`,
-      level: col.coverage.not_subscribed ? 'watch' : 'info', sentence: `${n(col.coverage.subscribed)} of ${n(col.coverage.intended)} intended F&O contracts subscribed (${col.coverage.pct ?? '—'}%)`},
-    {key: 'received', label: 'Updated today', value: n(col.coverage.received), level: 'info'}] : []),
+    ...(col.coverage ? [{key: 'updated', label: 'Updated today', value: `${n(col.coverage.received)} of ${n(col.coverage.intended)}`,
+      level: inSession && col.coverage.not_subscribed ? 'watch' : 'info',
+      sentence: `${n(col.coverage.received)} of ${n(col.coverage.intended)} intended F&O contracts updated today; ${n(col.coverage.subscribed)} subscribed now${inSession ? '' : ' (market closed)'}`}] : []),
     ...(col.coverage?.rotation ? [{key: 'rotation', label: 'Rotating today', value: `${n(col.coverage.rotation.today)} of ${n(col.coverage.rotation.pool)}`,
       level: 'info', sentence: `${n(col.coverage.rotation.today)} of the ${n(col.coverage.rotation.pool)} contracts the plan cannot hold are captured today (${n(col.coverage.rotation.subscribed)} subscribed, ${n(col.coverage.rotation.seen)} updated); all of them take about ${n(col.coverage.rotation.cycle_sessions)} sessions`}] : []),
-    ...(col.ws ? [{key: 'ws', label: 'Connection', value: col.ws, level: col.ws === 'connected' ? 'info' : 'watch',
+    ...(col.ws ? [{key: 'ws', label: 'Connection', value: col.ws, level: col.ws === 'connected' || !inSession ? 'info' : 'watch',
       sentence: `Kite connection ${col.ws}; ${n(col.reconnects_today ?? 0)} reconnects today`}] : []),
     ...(col.late_ticks ? [lateRow(col.late_ticks)] : []),
-    ...(col.gaps || []).map((g, i) => ({key: `gap-${i}`, label: 'Gap', value: n(g.count), level: 'watch', sentence: g.text})),
+    ...(col.gaps || []).map((g, i) => ({key: `gap-${i}`, label: g.label || 'Contracts not watched', value: `${n(g.count)} contracts not watched`,
+      level: inSession ? 'watch' : 'info', sentence: g.text})),
   ]} : failedCard('collector', 'Collector and coverage', col));
   const fr = body.freshness;
   cards.push(ok(fr) ? {id: 'freshness', title: 'Data freshness', urgency: LEVEL[fr.tone] || 'info', rows: [
@@ -84,31 +98,42 @@ export function strategyCards(body) {
   const sc = body.scenarios;
   cards.push(ok(sc) ? {id: 'scenarios', title: 'Scenarios', urgency: sc.rows.some(r => r.problem && r.enabled) ? 'act' : 'info',
     note: sc.baseline && !sc.baseline.matches ? sc.baseline.text : null, empty: sc.rows.length ? null : sc.text,
-    rows: [...sc.rows.map(r => ({key: r.id, label: r.id, value: scenarioValue(r), level: r.problem ? 'act' : r.data_refusals ? 'watch' : 'info',
-      title: `${r.id} ${r.name}`, scenario: r, sentence: scenarioSentence(r)})),
+    rows: [...sc.rows.map(r => ({key: r.id, label: scenarioName(r.id, r.name), value: scenarioValue(r), level: r.problem ? 'act' : r.data_refusals ? 'watch' : 'info',
+      title: r.name, scenario: r, sentence: scenarioSentence(r)})),
     ...(sc.other ? [{key: 'other', label: 'No scenario', value: `${n(sc.other.refusals)} not alerted`, level: sc.other.data_refusals ? 'watch' : 'info',
       sentence: `${sc.other.name}: ${sc.other.top_reasons.map(t => `${t.text} ${n(t.count)}`).join('; ') || 'none'}`}] : [])]}
     : failedCard('scenarios', 'Scenarios', sc));
   const mt = body.maturity;
-  cards.push(ok(mt) ? {id: 'maturity', title: 'Experimental and approved', urgency: 'info', rows: mt.groups.map(g => ({key: g.maturity, label: g.maturity,
+  cards.push(ok(mt) ? {id: 'maturity', title: 'Experimental and approved', urgency: 'info', rows: mt.groups.map(g => ({key: g.maturity, label: maturityWords(g.maturity),
     value: `${n(g.scenarios.length)} · ${n(g.on)} on`, level: 'info',
-    sentence: g.scenarios.length ? g.scenarios.map(s => `${s.id}${s.enabled ? ' (on)' : ''}`).join(', ') : 'none'})), note: mt.text}
+    sentence: g.scenarios.length ? g.scenarios.map(s => `${scenarioName(s.id, s.name)}${s.enabled ? ' (on)' : ''}`).join(', ') : 'none'})), note: tuningWords(mt.text)}
     : failedCard('maturity', 'Experimental and approved', mt));
   const cp = body.capacity;
   cards.push(ok(cp) ? {id: 'capacity', title: 'Capacity', urgency: cp.budgets.some(b => b.full) ? 'watch' : 'info', rows: [
     {key: 'open', label: 'Open lane alerts', value: `${n(cp.open)} · no cap`, level: 'info',
       sentence: `${n(cp.open)} open${cp.open_rows.length ? ` (${cp.open_rows.map(r => r.text).join(', ')})` : ''}; ${cp.cap_text}`},
-    ...cp.budgets.map(b => ({key: `budget-${b.id}`, label: `${b.id} today`, value: `${n(b.used)} of ${n(b.limit)}`, level: b.full ? 'watch' : 'info',
-      sentence: `${b.id}: ${n(b.used)} of its ${n(b.limit)} alerts for the session used`})),
+    ...cp.budgets.map(budgetRow),
   ]} : failedCard('capacity', 'Capacity', cp));
   const pf = body.performance;
-  cards.push(ok(pf) ? {id: 'performance', title: 'Research results', urgency: 'info', note: pf.label, empty: pf.strategies.length || pf.experiments.length ? null : pf.text,
-    rows: [...pf.strategies.map(s => ({key: `s-${s.id}`, label: s.id, value: s.maturity, level: 'info',
-      sentence: `${s.id} v${s.version ?? 1} · ${s.regime || ''} · settings ${s.config_hash || '—'} · ${s.validation}`})),
-    ...pf.experiments.map((e, i) => ({key: `e-${i}`, label: e.name, value: e.results[0] ? `${n(e.results[0].trades)} trades` : e.status === 'OK' ? 'Recorded' : 'Failed',
-      level: 'info', sentence: `${e.name}: ${e.decision || ''} · ${e.validation || ''}`, results: e.results}))]}
-    : {...failedCard('performance', 'Research results', pf), note: pf?.label});
+  cards.push(ok(pf) ? {id: 'performance', title: 'Research results', urgency: 'info', note: tuningWords(pf.label), empty: pf.strategies.length || pf.experiments.length ? null : pf.text,
+    rows: [...pf.strategies.map(s => ({key: `s-${s.id}`, label: strategyName(s), value: maturityWords(s.maturity), level: 'info',
+      sentence: `${strategyName(s)} · version ${s.version ?? 1}${s.regime ? ` · ${s.regime}` : ''} · ${s.validation}`})),
+    ...pf.experiments.map((e, i) => {
+      const title = `${runTitle(e.name)}${e.recorded_at && !/\d{8}T|\d{4}-\d{2}-\d{2}/.test(String(e.name)) ? ` · ${dayWords(e.recorded_at)}` : ''}`;
+      return {key: `e-${i}`, label: title, value: e.results[0] ? `${n(e.results[0].trades)} trades` : e.status === 'OK' ? 'Recorded' : 'Failed',
+        level: 'info', title: e.name, sentence: `${title}: ${isoDaysInWords(e.decision || '')} · ${tuningWords(e.validation || '')}`, results: e.results};
+    })]}
+    : {...failedCard('performance', 'Research results', pf), note: tuningWords(pf?.label)});
   return cards;
+}
+
+/** T-3699: a scenario's alert budget counts per index and side (T-3693): its most used one, never a sum across them. */
+function budgetRow(b) {
+  const by = b.by || [];
+  const name = scenarioName(b.id, b.name);
+  return {key: `budget-${b.id}`, label: name, value: b.most ? `${b.most.words} ${n(b.most.used)} of ${n(b.limit)}` : `0 of ${n(b.limit)} each`,
+    level: b.full ? 'watch' : 'info',
+    sentence: `${name}: up to ${n(b.limit)} alerts a session on each index and side; ${by.length ? `used: ${by.map(r => `${r.words} ${n(r.used)}`).join(', ')}` : 'none used yet'}`};
 }
 
 function failedCard(id, title, block) {
@@ -123,7 +148,7 @@ function scenarioValue(r) {
 }
 
 function scenarioSentence(r) {
-  const parts = [`${r.name}`, `${r.engine}`, `${r.maturity}`, `version ${r.version}`, `settings ${r.config_hash}`, r.enabled ? 'switched on' : 'switched off'];
+  const parts = [scenarioName(r.id, r.name), maturityWords(r.maturity), `version ${r.version}`, r.enabled ? 'switched on' : 'switched off'];
   if (r.problem) parts.push(`unavailable: ${r.problem}`);
   if (r.decisions_read) {
     parts.push(`${n(r.alerts)} alerts, ${n(r.refusals)} not alerted (${n(r.data_refusals)} for data)`);

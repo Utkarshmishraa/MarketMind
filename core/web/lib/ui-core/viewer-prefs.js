@@ -34,10 +34,6 @@ function writeMap(storage, key, map) {
 
 const slot = (scope, id) => `${scope}/${id}`;
 
-/** Owner 2 Nov: what the viewer already opened today (e.g. Trades' REVIEW READY tag), kept for that IST day only so a
- *  reload does not mark every closed trade unread again. Opaque row ids, at most 200; another day reads as none. */
-export const SEEN_KEY = `mm-ui-seen:v${PREFS_VERSION}`;
-
 /** True = open. The viewer's saved choice for this fold, else `defaultOpen`. */
 export function readFold(storage, scope, id, defaultOpen) {
   const v = readMap(storage, FOLD_KEY)[slot(scope, id)];

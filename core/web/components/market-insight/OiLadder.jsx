@@ -88,7 +88,7 @@ export default function OiLadder({ ctx }) {
     return (
       <section className={`${s.visualPanel} ${s.ladder}`} data-empty="loading" aria-label="Open interest ladder" data-testid="mi-ladder" aria-busy="true">
         {head}
-        <div className={s.ladderCols} aria-hidden="true"><span>Calls (lakh)</span><span>strike</span><span>Puts (lakh)</span></div>
+        <div className={s.ladderCols} aria-hidden="true"><span>Calls (lakh)</span><span>Strike</span><span>Puts (lakh)</span></div>
         {/* the same children in the same places as the answer's (its edge lines are empty lists here), so React keeps each
             box when the rows land instead of moving one into another's place */}
         {[]}
@@ -147,7 +147,7 @@ export default function OiLadder({ ctx }) {
     <section className={`${s.visualPanel} ${s.ladder}`} aria-label="Open interest ladder" data-testid="mi-ladder" data-switching={switching || undefined} data-edge={off.length || undefined}
       data-stale={switching || ['STALE', 'UNAVAILABLE', 'UNCHECKED'].includes(st.kind) || undefined}>
       {head}
-      <div className={s.ladderCols} aria-hidden="true"><span>Calls (lakh)</span><span>strike</span><span>Puts (lakh)</span></div>
+      <div className={s.ladderCols} aria-hidden="true"><span>Calls (lakh)</span><span>Strike</span><span>Puts (lakh)</span></div>
       {edge('above')}
       <div className={s.ladderBody} data-viz="oi-ladder" role="img" aria-label={`OI ladder: ${rows.length} strikes, calls left, puts right`} style={{ gridTemplateRows: `repeat(${rows.length}, minmax(0, 1fr))` }}>
         {rows.map(r => (

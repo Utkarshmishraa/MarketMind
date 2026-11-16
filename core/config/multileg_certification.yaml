@@ -1,0 +1,51 @@
+# Multi-leg certification path (owner 16 Nov 2026: "how can we test them and make them takeable next?"): a multi-leg
+# Strategy idea family (one research template on one index) moves Not certified -> Paper record -> Certifiable ->
+# Certified by the owner's approval -> Takeable. Code: core/backtest/multileg_quotes.py (the outcome engine on RECORDED
+# option quotes), core/ideas/paper_multileg.py (the daily paper record), core/backtest/multileg_certify.py (this rule).
+# SIMULATED / PAPER, decision support only: MarketMind never places, modifies or cancels an order. The system only
+# reports "certifiable"; a family becomes takeable only through the owner's approval of its CERTIFIED record in the gate
+# store (backtest.core.approvals.approve_cell: the write of `certify approve` and of the go-live button).
+#
+# Why a file of its own and not validation.yaml: validation.yaml and multileg_research.yaml are inputs of the backtest
+# gate's config version (backtest/core/gate_store.py VERSIONED_CONFIG / IMPLEMENTATION_FILES); a block added there marks
+# every stored backtest result as an older version (T-1063). Nothing here changes a backtest cell.
+#
+# Every value below is a house choice: UNCALIBRATED, no exchange or broker source sets it (settings registry
+# rules.multileg_quote_record and rules.multileg_certification). A change is a new certification version.
+schema_version: 1
+
+quote_record:
+  # A leg's book must be recorded on the quote tape (quote_tape.py, with its five-level depth) within this many seconds
+  # before the common moment of all legs (backtest.research.package_fill.synchronise max_skew); else the structure is
+  # NOT FORMED and counted. Why 60: the options lane re-reads every followed contract at each 1-minute close.
+  freshness_seconds: 60
+  # The common moment is searched from the decision time up to this many seconds later (and before each session close
+  # for an exit check).
+  window_seconds: 60
+  # Base fills: each leg at its own touch (a bought leg at the ask, a sold leg at the bid) walking the recorded depth
+  # at the touch only (package_fill.fill_package with limit_ticks 0). Never the mid, never a bar close.
+  limit_ticks: 0
+  # Stress cost model: every leg pays this many extra ticks on each of its two sides (entry and exit), charged once on
+  # top of the base fills and the charges. Why 2: twice the one-tick slippage the backtest friction model's base case
+  # assumes; no recorded multi-leg fills exist to measure it.
+  stress_ticks_per_side: 2
+
+certification:
+  layer: QUOTE_PAPER            # the gate-store layer of a multi-leg certification (family MULTILEG_<TEMPLATE>, side = index)
+  # Development record (paper sessions before the holdout window): enough sessions and closed trades per family.
+  min_sessions: 20              # Why: about one month of sessions, the reporting floor of validation.yaml minimum_sample/2
+  min_trades: 30                # Why: validation.yaml reporting.min_n (n >= 30 before any rate is shown)
+  # Net positive after the stress cost model: the mean stress net per trade must be above 0, and its session-clustered
+  # t statistic at least the Bonferroni bound of alpha over the variants tried (template x index cells evaluated).
+  alpha: 0.05
+  small_edge_t: 1.0             # grade SMALL EDGE: mean stress net > 0 and t >= this (below the Bonferroni bound)
+  # Risk relative to the margin a trade blocked (the recorded Kite basket margin, else the max loss as a labelled
+  # estimate): the paper record's max drawdown and its worst single loss.
+  max_drawdown_share_of_margin: 1.5
+  worst_loss_share_of_margin: 1.0
+  # The frozen out-of-sample window: its sessions never count as development; it is read ONCE, after its last day and
+  # only when the development record passes (backtest.core.holdout_once.record_read + the gate-store certification).
+  # Why these dates: the paper record starts 16 Nov 2026; about 20 development sessions come before 2027-01-04.
+  holdout_from: "2027-01-04"
+  holdout_to: "2027-01-29"
+  holdout_min_trades: 10

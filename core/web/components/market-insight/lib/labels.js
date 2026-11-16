@@ -40,6 +40,15 @@ export const BUILDUP_READING = {
 
 /** Build-up as the backend classed it, coloured by the service's reading on that leg (`side` CE / PE). null/unknown ->
  * Unclassified (zero change or below the materiality threshold). */
+/**
+ * UI WP-2 (one design, owner 16 Nov 2026): the page's tone words on the ONE chip (components/ui ui-chip: ok / act / crit
+ * / dec): live and a rise read ok, a fall or a danger crit, watch / unwind act, cover / another provider dec; neutral and
+ * unknown have no tone. The page's own Pill and Tag are retired.
+ */
+const CHIP_TONES = Object.freeze({ live: 'ok', bull: 'ok', ok: 'ok', bear: 'crit', danger: 'crit', crit: 'crit', watch: 'act', unwind: 'act',
+  act: 'act', demo: 'act', cover: 'dec', remote: 'dec', dec: 'dec' });
+export const chipTone = tone => CHIP_TONES[tone] || undefined;
+
 export function buildupLabel(value, side) {
   const b = BUILDUP[value];
   if (!b) return { short: '—', name: 'Unclassified', tone: 'neutral' };

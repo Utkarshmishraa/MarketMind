@@ -19,7 +19,8 @@ export const LAYOUT = deepFreeze({
   "glanceWords": 6,
   "cardMinW": 250,
   "grid": {
-    "_about": "T-3663 (owner 16 Nov 2026: large gaps under the Research summary card, cards too long and too wide on Research and Paper; 'the System page is the reference: match its grid, card packing and spacing everywhere'). System packs with no holes because every card there is one column wide. The ONE packing rule of every card grid (lib/ui-core/breakpoint.js placeCards, components/ui/CardGrid): spanMax = the most columns one card may take at a drawn column count (never the whole width of a multi-column grid, so no full-width row; the owner's Option chain table sections are outside the grid); holeMax = the most px a wide card may start below the column that ends highest (so no column is left short above it): where no run of columns starts that high, the card is drawn one column wide in the column that ends highest (its wide table scrolls sideways inside it). bodyMaxVh = the tallest a card's body is outside the phone (percent of the window height): a long list scrolls inside the card, so it never stretches its column; on a phone (one column) a card is as tall as its content.",
+    "_about": "T-3663 (owner 16 Nov 2026: large gaps under the Research summary card, cards too long and too wide on Research and Paper; 'the System page is the reference: match its grid, card packing and spacing everywhere'). System packs with no holes because every card there is one column wide. The ONE packing rule of every card grid (lib/ui-core/breakpoint.js placeCards, components/ui/CardGrid): spanMax = the most columns one card may take at a drawn column count (never the whole width of a multi-column grid, so no full-width row; the owner's Option chain table sections are outside the grid); holeMax = the most px a wide card may start below the column that ends highest (so no column is left short above it): where no run of columns starts that high, the card is drawn one column wide in the column that ends highest (its wide table scrolls sideways inside it). bodyMaxVh = the tallest the body of a card marked scroll (an unbounded list: log lines, news, a long table; UI refinement X3) is outside the phone (percent of the window height); every other card grows with its content; on a phone (one column) a card is as tall as its content.",
+    "_level": "UI refinement X1/X2 (owner 16 Nov 2026 review: holes above the full rows on Home, Option chain, Research): after the placement the columns are levelled (the tallest column's last one-column card moves to the shortest column while that narrows the spread) and every column's last card is stretched to the common end, so the grid ends flush; a grid never draws more columns than it has cards. Rule: lib/ui-core/breakpoint.js levelColumns / gridColsFor.",
     "_fullRow": "Owner 16 Nov 2026: every page, the Option chain included, uses this grid; the only full-width items are the Option chain's table section (outside the grid, its own code) and its charts. Owner 16 Nov 2026 (morning): fullRow = the card ids drawn outside the grid, after every grid card, each the full width, always shown, no fold and no popup: the Option chain's two charts (Positions over time, Option chart; next to its Option tables section) and the Home heatmap. Rule: components/ui/CardGrid isFullRow / FullRowCard (lib/ui-core/ui.css .ui-full-rows).",
     "fullRow": [
       "positions-chart",
@@ -80,8 +81,8 @@ export const LAYOUT = deepFreeze({
       "phase": 28,
       "kite": 22,
       "status": 9,
-      "phaseShort": 13,
-      "kiteShort": 10
+      "phaseShort": 15,
+      "kiteShort": 12
     },
     "_fold": "T-3185 (owner 7 Nov: at 1366 the chips dropped to a second header row and the page started low); T-3410 (owner 12 Nov 2026: every page link and the page's tabs in ONE header row, the name gone): from oneRowFrom the header is one row and never wraps (the pages and tabs swipe sideways where they still do not fit); below it the pages and tabs share the first row with the alerts and help buttons, the status chips and the clock are the second. Each number is the window width BELOW which that step applies, so words give way in a fixed order: shortMost = the Session chip uses its short words; shortAll = the Kite chip too; navWords = the page links lose their icons; navIcons = the page links are icons, the open page keeps its word. Measured on the live header 12 Nov 2026 (nine pages: 640 px with icons and words, 490 words only, 270 icons; System's folded tabs 441 px; the chips and clock 600 px full, 430 short). few = a page with few tabs, tight = a page with many (Strip.jsx data-fit). A chip's full words stay its title and a page's name stays its link's accessible name. Applied by the @media rules of components/shell/Shell.module.css (a media query cannot read a token; tests/t3185-header-one-row.test.jsx holds them equal). A row with more than the usual words still wraps rather than cuts.",
     "fold": {
@@ -176,7 +177,8 @@ export const LAYOUT = deepFreeze({
       "kpiWidth": 150,
       "cols": 1,
       "gap": 6,
-      "pad": 6
+      "pad": 6,
+      "kpiTiles": 4
     }
   },
   "viewports": {
@@ -195,7 +197,8 @@ export const LAYOUT = deepFreeze({
   },
   "text": {
     "kpiValueMax": 10,
-    "kpiChangeMax": 12
+    "kpiChangeMax": 12,
+    "kpiLabelMax": 24
   },
   "chartFill": {
     "_about": "T-2205 (owner 29 Oct 09:50: 'on charts page when opening two charts it gets squeezed and doesn't use the full height available in the viewport'): outside the phone window size class (bp.phone) the Charts page's chart area fills the height the page has under the KPI row and the chart toolbar (CSS: the chart grid is a size container, the frame is 100cqh minus belowH); a pair splits that height underlying / contract by split (percent, from the top); a pane never gets shorter than paneMinH and one chart never shorter than singleMinH, so a short window scrolls the page in the shell's one main scroller, never an inner scroll. belowH = px kept under the chart for the readout row and the chart column's padding and border, so the readout stays on the first screen.",

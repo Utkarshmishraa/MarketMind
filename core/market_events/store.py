@@ -16,16 +16,15 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Iterable
-from zoneinfo import ZoneInfo
 
 import yaml
 
 from shared.data_dirs import IDEAS_DATA_DIR   # T-2519: the one list of the data folders
 
-IST = ZoneInfo("Asia/Kolkata")
+from shared.session import IST   # T-2838: the one IST constant
 MIA_ROOT = Path(__file__).resolve().parents[1]
 CONFIG_PATH = MIA_ROOT / "config" / "market_events.yaml"
 REQUIRED_FIELDS = ("event_type", "symbol", "date", "title", "source_url", "known_at", "fetched_at")

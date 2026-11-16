@@ -55,12 +55,13 @@ function Below({d, p, view, why, notes}) {
   return (
     <div className={styles.below} data-testid="live-chart-below">
       <div className={styles.readoutRow}>
-        <p className={styles.readout} aria-live="polite" data-testid="live-chart-readout" title={KEYS_HINT}>{p.readout || 'Click the chart, then ← → steps one candle.'}</p>
+        <p className={styles.readout} aria-live="polite" data-testid="live-chart-readout" title={KEYS_HINT}>{p.readout || '\u00a0'}</p>{/* UI WP-2 (spec CH9): the keys hint lives in Help, not on the face */}
         <p className={styles.legend} data-testid="live-chart-legend"><span className={styles.num}>{view.chartSymbol} · {timeframeLabel(p.timeframe)} · {d.legend}</span>
           {' '}<Help label="forming candle" text={why.forming} />{d.weekly ? <> <Help label="week candles" text={why.weekly} /></> : null}</p>
         <button type="button" className={`${styles.btn} ${styles.inlineBtn}`} aria-expanded={p.showTable} onClick={p.onToggleTable}>Last 20 candles</button>
         <details className={styles.about} data-testid="live-chart-about">
           <summary>Help</summary>
+          <p className={styles.learn} data-testid="live-chart-keys">Click the chart, then ← → steps one candle. {KEYS_HINT}.</p>
           {notes.length ? <div data-testid="live-chart-learn">{notes.map(n => <p key={n.key} className={styles.learn} role="note" data-learn={n.key}><b>{n.label}</b> {n.text}</p>)}</div> : null}
           <p className={styles.disclaimer} data-testid="live-chart-disclaimer">Research only; not a buy or sell signal. Kite candles; lines use closed candles.</p>
         </details>
@@ -78,6 +79,9 @@ function Below({d, p, view, why, notes}) {
   );
 }
 
+/** UI WP-2 (spec CH2): the side cards are loading only while the candle read itself is pending (never the paint). */
+export const contextWaits = d => d?.empty?.kind === 'loading';
+
 /** Props: d (deriveChart + chartNow), view, sections, selectedKey, range, timeframe, pair, peerLevels, underlyingHistory,
  *  indOn, groupsOn, show, oiOn, oi, loading, painted, note, readout, showTable, symbolIdeas, ideasProblem, journalProblem,
  *  fills, chartSlot and the handlers. */
@@ -88,7 +92,11 @@ export function ChartsView(p) {
   const show = p.show || SHOW_DEFAULT;
   const shownLines = p.shownLines || d.lines;
   const firstLoad = d.empty?.kind === 'loading' || (d.closed.length > 0 && p.painted === false);
-  const kpis = chartKpis({d, view, staleSeconds: p.staleSeconds, loading: p.loading || d.empty?.kind === 'loading'});
+  // UI WP-2 (spec CH2, owner review 16 Nov: "Loading levels / high-low / ideas" stood all evening): the side cards wait
+  // only for the read, never for the canvas paint (a page in a background tab is never painted); with candles in hand
+  // they show the last good values, labelled closed off-market
+  const contextLoading = contextWaits(d);
+  const kpis = chartKpis({d, view, staleSeconds: p.staleSeconds, loading: p.loading || d.empty?.kind === 'loading', lines: p.shownLines || d.lines});
   const buttons = toolbarButtons({indOn: p.indOn, groupsOn: p.groupsOn, show, oiOn: p.oiOn || {}}, {rules: d.rules, indexSeries: d.indexSeries, oiSymbol: p.oiSymbol ?? null,
     trendReason: trendReasonFor(view, p.pair)});
   const session = candleSession(d.closed, {indexSeries: d.indexSeries});
@@ -111,12 +119,12 @@ export function ChartsView(p) {
             </section>
             <aside className={`${styles.context} ${styles.side}`} aria-label="Context" data-side="context" data-folded={sideOpen ? undefined : 'true'}>
               <button type="button" className={styles.sideFold} aria-expanded={sideOpen} onClick={() => setSideOpen(v => !v)}>Levels, high-low and ideas</button>
-              {firstLoad ? <div className={styles.contextLoading} data-testid="live-chart-context-loading" role="status" aria-busy="true">
+              {contextLoading ? <div className={styles.contextLoading} data-testid="live-chart-context-loading" role="status" aria-busy="true">
                 {[['Levels', 2], ['High-low', 2], ['Ideas on this chart', 1]].map(([title, lines]) => (
                   <section key={title} className={styles.card} data-loading-card={title}><h2 className={styles.cardHead}>{title}</h2><Loading label={`Loading ${title.toLowerCase()}`} lines={lines} /></section>))}
               </div> : null}
-              <LevelsCard show={show} onFocusLevel={p.onFocusLevel} lines={shownLines} mineNotes={d.mineNotes} hasTrade={Boolean(view.trade)} why={why} loading={firstLoad} />
-              <HighLowCard facts={session} timeframe={p.timeframe} loading={firstLoad} />
+              <LevelsCard show={show} onFocusLevel={p.onFocusLevel} lines={shownLines} mineNotes={d.mineNotes} hasTrade={Boolean(view.trade)} why={why} loading={contextLoading} />
+              <HighLowCard facts={session} timeframe={p.timeframe} loading={contextLoading} closed={d.age?.tone === 'CLOSED'} />
               <IdeasCard ideas={p.symbolIdeas || []} loading={Boolean(p.symbolIdeasLoading)} problem={p.ideasProblem || ''} />
               {/* last: your leg joins when the positions answer, so its arrival moves no card above it */}
               <TradeCard trade={view.trade} nowMs={p.nowMs} fills={p.fills || []} journalProblem={p.journalProblem || ''}

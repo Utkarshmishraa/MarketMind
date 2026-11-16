@@ -16,6 +16,7 @@ import {railSelection} from '../components/chart/rail-model.js';
 import {PROVISIONAL_ID, RESEARCH_FIRED_ID, SHORTLIST_ID, TONIGHT_ID, listLevelLines, listSection, nextUpSection, researchFiredSection, withEveningLists} from '../components/chart/evening-lists.js';
 import {CHART_INDICATORS_DEFAULT} from '../components/chart/catalogue.js';
 import {LEVEL_GROUPS_DEFAULT} from '../lib/chart-history.js';
+const FIXED_NOW = Date.parse('2026-11-16T19:00:00+05:30');   // a fixed clock, never the wall clock
 import {configContext} from './support/config-context.js';
 
 const PLAN = {tomorrow_watchlist: {state: 'UPCOMING', label: 'RESEARCH', title: 'Tomorrow\'s watchlist', target_session: '2026-11-09',
@@ -130,7 +131,7 @@ describe('T-3235 Charts rail: the next session\'s lists and the research rules f
     const html = renderToStaticMarkup(<QueryClientProvider client={client}><ChartsView d={d} view={view} sections={sections} selectedKey="tonight:INFY"
       range="1D" timeframe="5minute" indOn={CHART_INDICATORS_DEFAULT} groupsOn={{...LEVEL_GROUPS_DEFAULT}} loading={false} note="" readout="" showTable={false}
       symbolIdeas={[]} stockValue="" onSelect={noop} onStockChange={noop} onStockSubmit={noop} onRange={noop} onTimeframe={noop} onRefresh={noop}
-      onFocusLevel={noop} onToggleTable={noop} onToggle={noop} chartSlot={<div />} nowMs={Date.now()} staleSeconds={60} /></QueryClientProvider>);
+      onFocusLevel={noop} onToggleTable={noop} onToggle={noop} chartSlot={<div />} nowMs={FIXED_NOW} staleSeconds={60} /></QueryClientProvider>);
     const order = [...html.matchAll(/<section[^>]*data-rail="([\w-]+)"/g)].map(m => m[1]);
     expect(order.indexOf(PROVISIONAL_ID)).toBe(order.indexOf('manual-watch') + 1);
     expect(order.indexOf(TONIGHT_ID)).toBe(order.indexOf(PROVISIONAL_ID) + 1);
@@ -138,7 +139,8 @@ describe('T-3235 Charts rail: the next session\'s lists and the research rules f
     expect(order.indexOf(RESEARCH_FIRED_ID)).toBe(order.indexOf(SHORTLIST_ID) + 1);
     const part = id => html.split(`data-rail="${id}"`)[1].split('</section>')[0];
     expect(part(TONIGHT_ID)).toContain('data-open="true"');
-    expect(part(TONIGHT_ID)).toContain('INFY · PE');
+    // UI WP-2 (spec CH5): a list row is the name and one side chip; its facts are the row's tooltip
+    expect(part(TONIGHT_ID)).toMatch(/INFY <span class="ui-chip" data-testid="rail-chip">Down<\/span>/);
     expect(part(TONIGHT_ID)).toContain('Sector not known · level 1,450.55 · against the market');
     expect(part(TONIGHT_ID)).toMatch(/data-rail-note="">RESEARCH · For Mon 9 Nov/);
     expect(part(RESEARCH_FIRED_ID)).toContain('No rule fired today');

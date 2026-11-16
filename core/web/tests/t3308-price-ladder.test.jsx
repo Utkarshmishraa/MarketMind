@@ -114,7 +114,7 @@ describe('the open file as figures (owner 12 Nov 2026)', () => {
     const bare = {...ROW, file: {...ROW.file, time: {...ROW.file.time, mis_square_off_at: '15:20'}}};
     expect(planChips(bare).find(c => c.key === 'mis').text).toBe('MIS 15:20');
     expect(planChips({...ROW, file: {gtt: {status: 'ACTIVE', triggers: [92, 135]}}}).map(c => [c.text, c.help]))
-      .toEqual([['GTT active', 'Broker GTT: ACTIVE · triggers 92.00, 135.00']]);
+      .toEqual([['Kite GTT set', 'GTT exit set on Kite · triggers 92.00, 135.00']]);   // UI spec TO1: words, never the served code
     expect(planChips({...ROW, file: {time: {minutes_to_plan_exit: 9}}})[0]).toMatchObject({text: 'Plan exit in 9 min', tone: 'act'});
     const html = renderWithQuery(<OpenFile row={ROW} now={NOW} />);
     expect(html).toContain('title="settles at the close"');

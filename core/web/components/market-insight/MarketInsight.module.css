@@ -17,12 +17,6 @@
 .btn:disabled { opacity: 0.5; cursor: default; }
 .select { background: var(--chip-bg); color: var(--text); border: 1px solid var(--chip-border); border-radius: 6px; padding: 4px 8px; font-size: 13px; }
 
-.pill { display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; padding: 2px 8px; font-size: 12px;
-  font-weight: 700; border: 1px solid var(--chip-border); background: var(--pill-bg); color: var(--pill-text); white-space: nowrap; }
-.pill[data-tone='live'], .pill[data-tone='bull'] { background: var(--buy-bg); color: var(--buy-text); border-color: transparent; }
-.pill[data-tone='bear'], .pill[data-tone='danger'] { background: var(--sell-bg); color: var(--sell-text); border-color: transparent; }
-.pill[data-tone='watch'], .pill[data-tone='unwind'] { background: var(--watch-bg); color: var(--watch-text); border-color: transparent; }
-.pill[data-tone='cover'], .pill[data-tone='remote'] { background: var(--hold-bg); color: var(--hold-text); border-color: transparent; }
 
 .state { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; padding: 6px 10px;
   border-radius: 8px; border: 1px solid var(--border); background: var(--surface-soft); }
@@ -32,7 +26,7 @@
 .panel { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 10px; min-width: 0;
   display: flex; flex-direction: column; gap: 8px; }
 .panelHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-.panelTitle { font-size: 14px; font-weight: 800; letter-spacing: 0.02em; text-transform: uppercase; margin: 0; }
+.panelTitle { font-size: 14px; font-weight: 800; margin: 0; }
 .dual { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 10px; }
 .column { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .colHead { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -40,21 +34,36 @@
 
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
 .stat { border: 1px solid var(--border); border-radius: 8px; padding: 8px; background: var(--surface-soft); display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.statLabel { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
+.statLabel { font-size: 12px; color: var(--muted); }
 .statValue { font-size: 15px; font-weight: 800; font-family: var(--font-mono); overflow-wrap: break-word; }
 .statSub { font-size: 12px; color: var(--muted); overflow-wrap: break-word; }
 
 .tableWrap { overflow: auto; max-width: 100%; border: 1px solid var(--border); border-radius: 8px; }
 .table { border-collapse: collapse; width: 100%; font-size: 13px; font-family: var(--font-mono); }
 .table th, .table td { padding: 5px 7px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; vertical-align: top; }
-.table th { position: sticky; top: 0; background: var(--surface-soft); color: var(--muted); font-size: 12px; text-transform: uppercase; z-index: 1; }
+.table th { position: sticky; top: 0; background: var(--surface-soft); color: var(--muted); font-size: 12px; z-index: 1; }
 .table td:global(.left), .table th:global(.left) { text-align: left; }
 .table td:global(.center), .table th:global(.center) { text-align: center; }
 .table td:global(.wrap) { white-space: normal; min-width: 180px; text-align: left; }
 .compactTable { table-layout: fixed; }
 .compactTable th, .compactTable td { white-space: normal; overflow-wrap: break-word; padding: 4px 5px; text-align: left; min-width: 0; }
 .compactTable th:first-child, .compactTable td:first-child { width: 104px; }
+/* UI WP-2 (spec OC11, review 16 Nov: at 375 px the chain, matrix and agreement tables scrolled sideways, 550 / 408 / 394 px
+   in 329): on a phone the chain shows each side's main figure only, and the compact tables take the screen's width.
+   The chain is the Option chain's own full-width table (one-design.json allow); the compact tables follow it here. */
+@media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
+  .groupedTable [data-col-rank]:not([data-col-rank='0']) { display: none; }
+  .table th, .table td { padding-inline: var(--space); }
+  .compactTable th:first-child, .compactTable td:first-child { width: auto; }
+  .compactTable :global(.ui-chip) { white-space: normal; }
+}
 .compactConfluence { min-width: 0; }
+/* T-3681: the compact tables were drawn with an undefined compactWrap class; their box scrolls inside itself */
+.compactWrap { max-width: 100%; }
+.table td { font-variant-numeric: tabular-nums; }
+/* T-3681: the grouped chain's two header rows stay in view together (the whole thead is sticky, not each th) */
+.groupedTable thead { position: sticky; top: 0; z-index: 2; }
+.groupedTable thead th { position: static; }
 .atmRow td { background: var(--watch-bg); }
 .itmCall { background: var(--buy-bg); }
 .itmPut { background: var(--sell-bg); }

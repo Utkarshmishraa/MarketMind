@@ -63,6 +63,8 @@ def to_legacy_item(story: dict) -> dict:
         "confidence": None,
         "indiaImpact": [dict(c) for c in story.get("india_impact") or []],
         "tickers": list(story.get("symbols") or []),
+        # owner 16 Nov 2026: the other stocks a list or roundup article names ("also mentioned in"), never its tickers
+        "mentions": list(story.get("mentions") or []),
         "region": story.get("region") or "GLOBAL",
         "marketCapBucket": story.get("market_cap_bucket") or "LARGE",
         "sectors": ["Macro"],
@@ -364,8 +366,3 @@ def get_news_item(item_id: str, force: bool) -> dict | None:
             pass
     return market_feed.get_news_item(item_id=item_id, force=False)
 
-
-def recent_items(limit: int = 200) -> list[dict]:
-    """The current stories (legacy shape) for consolidation and deep dives: AIAD's, else the stored ones."""
-    return list_news(region="ALL", large_only=False, include_us_macro=True, min_sources=1, offset=0,
-                     limit=limit, force=False).get("items", [])

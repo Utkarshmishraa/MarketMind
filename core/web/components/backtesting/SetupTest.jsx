@@ -7,6 +7,7 @@
 // T-3125: ?card=<id> opens with a named setup's settings (Research > My strategies); T-3129: an idea of a run opens its saved chart.
 // T-3404 (owner 12 Nov 2026: "consolidate similar details into one"): these cards are part of Research › Test (./TestTab),
 // beside Test a day; the named setups are one card (./NamedSetups).
+import Loading from '@/components/ui/Loading';
 import {useEffect, useRef, useState} from 'react';
 import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {Chip} from '@/components/ui';
@@ -18,6 +19,7 @@ import {STATE_WORDS, clone, compareChoices, countText, figureText, getAt, heldWo
 import {useNamedSetupCard} from './NamedSetups';
 import IdeaChart from './IdeaChart';
 import own from './SetupTest.module.css';
+import DayInput from '@/components/ui/DayInput';
 
 const LONG_READ = 20000;
 const post = (path, body) => fetch(`${deskApi()}${path}`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
@@ -66,6 +68,12 @@ const extraOn = (group, config) => group.fields.some(f => f.kind === 'switch' &&
 /** T-3636 (owner 15 Nov 2026: a ~40-field form squeezed into one column): every section is a collapsible group (the
  *  first open, any with a problem open); the extras are one chip list (on / off), and an extra opens only when it is on
  *  or has a problem. */
+// UI spec RT3 (16 Nov: "Starting values: the owner's sentence and house values, not tuned or validated." from
+// core/backtest/setup_runs.py): the line in plain words; any other served line is shown as sent.
+// WP-1: use lib/plain-words.js once the display-name map carries served sentences.
+const STARTING_WORDS = {"Starting values: the owner's sentence and house values, not tuned or validated.": 'Starting values: your defaults, not tested.'};
+export const startingWords = text => STARTING_WORDS[String(text || '').trim()] || text || '';
+
 export function Groups({groups, config, problems, onChange}) {
   const fields = group => <div className={own.fields}>{group.fields.map(field => <Field key={field.path} field={field} config={config} problem={problemFor(problems, field.path)} onChange={onChange} />)}</div>;
   const bad = group => group.fields.some(f => problemFor(problems, f.path));
@@ -76,8 +84,8 @@ export function Groups({groups, config, problems, onChange}) {
       <summary>{group.title}</summary>{fields(group)}</details>)}
     {extras.length ? <details className={own.group} data-testid="setup-extras" open={extras.some(g => bad(g)) || undefined}>
       <summary>{`Extras · ${extras.filter(g => extraOn(g, config)).length} on`}</summary>
-      <p className={own.chips} data-testid="setup-extra-chips">{extras.map(g => <span key={g.title} className="ui-chip" data-tone={extraOn(g, config) ? 'ok' : 'mute'}
-        data-on={extraOn(g, config) ? 'yes' : 'no'}>{g.title.replace(/^Extra:\s*/, '')}</span>)}</p>
+      <p className={own.chips} data-testid="setup-extra-chips">{extras.map(g => <Chip key={g.title} tone={extraOn(g, config) ? 'ok' : 'mute'}
+        data-on={extraOn(g, config) ? 'yes' : 'no'}>{g.title.replace(/^Extra:\s*/, '')}</Chip>)}</p>
       {extras.map(group => <details className={own.group} key={group.title} open={extraOn(group, config) || bad(group) || undefined}>
         <summary>{group.title.replace(/^Extra:\s*/, '')}</summary>{fields(group)}</details>)}
     </details> : null}
@@ -232,9 +240,10 @@ export function useSetupTestCards(card = null) {
   const loose = loosePlaces(problems, body?.groups);
 
   const cards = [
-    {id: 'setup', title: 'Your setup', w: 2, urgency: 'info', help: SETUP_HELP, chip: <Chip tone="dec">Research</Chip>, body: !config ? <p className={own.say} role="status">Loading…</p> : <section aria-label="Your setup" data-testid="setup-form">
+    {id: 'setup', title: 'Your setup', urgency: 'info',   // UI spec RT2: one column (the form used a third of two)
+      help: SETUP_HELP, chip: <Chip tone="dec">Research</Chip>, body: !config ? <Loading label="Loading…" lines={1} /> : <section aria-label="Your setup" data-testid="setup-form">
       <p className={own.strong} data-testid="setup-no-change">{body.does_not_change_alerts}</p>
-      <p className={own.say}>{body.starting_values}</p>
+      <p className={own.say} title={body.starting_values || undefined}>{startingWords(body.starting_values)}</p>
       <div className={own.row}>
         <label>Name <input aria-label="Setup name" value={name} maxLength={60} onChange={e => setName(e.target.value)} /></label>
         <button type="button" className="ui-btn" data-testid="setup-save" disabled={busy || !name.trim()} onClick={save}>Save as named setup</button>
@@ -247,8 +256,8 @@ export function useSetupTestCards(card = null) {
     </section>},
     {id: 'setup-run', title: 'Run it', urgency: 'info', body: !config ? null : <section aria-label="Run this setup">
       <div className={own.row}>
-        <label>From <input type="date" aria-label="From date" min={body.earliest} value={dateFrom} onChange={e => setDates({...dates, from: e.target.value})} /></label>
-        <label>To <input type="date" aria-label="To date" min={body.earliest} value={dateTo} onChange={e => setDates({...dates, to: e.target.value})} /></label>
+        <DayInput label="From" ariaLabel="From date" min={body.earliest} value={dateFrom} onChange={v => setDates({...dates, from: v})} />
+        <DayInput label="To" ariaLabel="To date" min={body.earliest} value={dateTo} onChange={v => setDates({...dates, to: v})} />
       </div>
       {['date_from', 'date_to', 'name'].map(path => problemFor(problems, path)).filter(Boolean).map(p => <p className={own.bad} key={p.path}>{p.label}: {p.text}</p>)}
       <label className={own.check} title="Also tries the settings around yours. It takes several times longer, and every one counts as a try."><input type="checkbox" data-testid="setup-nearby-switch" checked={nearby} onChange={e => setNearby(e.target.checked)} />Add nearby settings</label>

@@ -6,7 +6,7 @@ import type {OpsBoardAi} from '@/hooks/useOpsBoard';
 import {AI_OFF_TEXT, aiStatus, fmtBytes, fmtCount, type AiStatusView} from './model';
 import {fixed, percentOf} from '@/lib/ui-core/money.js';
 import {istDate, istDateTime} from '@/lib/ist-format';
-import {plainCode} from '@/lib/plain-words';
+import {modelName, plainCode, taskName} from '@/lib/plain-words';
 
 const when = (v: unknown) => (istDateTime(v) ? `${istDateTime(v)} IST` : '');
 
@@ -148,15 +148,8 @@ export function systemAiKpis(ai: OpsBoardAi | undefined | null, model: ModelChec
 const byTaskRows = (rows: unknown[], value: (r: Rec) => string, tone?: (r: Rec) => Row['tone']): Row[] =>
   rows.map((r) => rec(r)).map((r) => ({label: plainTask(String(r.task ?? '')), value: value(r), ...(tone ? {tone: tone(r)} : {})}));
 
-// task ids from AIAD's task registry and its request capabilities, in plain words (an unknown id is shown as it is)
-const TASK_WORDS: Record<string, string> = {
-  'market-explain-decision': 'Explaining an idea', 'knowledge-publish': 'Publishing knowledge', 'text-generation': 'Writing text',
-  'news-summary': 'News summaries', 'market-debrief': 'Day debrief',
-  'market/answer_question': 'Idea answers and explanations', 'market/explain_decision': 'Explaining a decision',
-  'text/generate': 'Writing text', 'knowledge/intake': 'Reading ideas evidence into the library',
-  'knowledge/publish': 'Publishing knowledge', 'knowledge/search': 'Library searches', 'knowledge/purge': 'Library clean-up',
-};
-export const plainTask = (task: string) => TASK_WORDS[task] || task.replace(/[-_/]/g, ' ');
+// task ids in plain words: the one display-name map (lib/plain-words.js taskName; UI refinement A5 / X10)
+export const plainTask = (task: string): string => taskName(task);
 
 /** T-2142: "What it does" from AIAD's own 7-day request record (ai.requests.by_task: {task, count, by_status}). It read
  * the server's in-memory usage, empty after every server restart (live 29 Oct: no row while AIAD had 1,929 requests). */
@@ -205,11 +198,9 @@ export function pastCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
   const rate = num(errors.error_rate), pass = num(rec(rec(ai?.usefulness).validation).pass_rate);
   const p50 = secs(latency.p50_seconds), p95 = secs(latency.p95_seconds);
   const rows: Row[] = [
-    {label: 'Calls, 24 h', value: fmtCount(errors.requests) ?? '—'},
-    {label: 'Errors, 24 h', value: num(errors.errors) === null ? '—' : `${fmtCount(errors.errors)}${rate === null ? '' : ` · ${(rate * 100).toFixed(1)} %`}`,
-      sentence: 'Errors in the last 24 h. Answers withheld for their wording are counted in it: the AI service does not split the 24 h figure.'},
-    {label: 'Answer time, 24 h', value: (num(latency.p50_seconds) ?? 0) < 0.05 ? 'No answers' : `${p50} s · slowest ${p95 ?? '—'} s`,
-      sentence: `Typical answer ${p50 ?? '—'} s, the slowest 1 in 20 ${p95 ?? '—'} s, over the last 24 h.`},
+    // UI refinement A4: errors and answer time, 24 h, are the KPI strip's tiles; this card keeps what the strip does not say
+    {label: 'Calls, 24 h', value: fmtCount(errors.requests) ?? '—',
+      sentence: `Errors in the last 24 h: ${fmtCount(errors.errors) ?? '—'}${rate === null ? '' : ` (${(rate * 100).toFixed(1)} %)`}; typical answer ${p50 ?? '—'} s, the slowest 1 in 20 ${p95 ?? '—'} s.`},
     {label: `Calls, ${days} days`, value: fmtCount(calls) ?? '0'},
     ...(withheld === null
       ? [{label: `No answer, ${days} days`, value: fmtCount(failed) ?? '0',
@@ -232,8 +223,15 @@ export function pullbackCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
     fails: t.fails + (num(r.fails_right) ?? 0)}), {n: 0, right: 0, fails: 0});
   const rate = num(g.rate);
   const rows: Row[] = [
-    {label: 'AI right', value: totals.n ? `${totals.right} of ${totals.n} · "fails" every time ${totals.fails} of ${totals.n}` : 'No record yet',
-      tone: totals.n && totals.right < totals.fails ? 'act' : undefined, sentence: str(p.record_line) || undefined},
+    // UI refinement A1 (review of 16 Nov 2026: "AI right 39 of 144 · "fails" every time 116 of 144", ranked watch): the
+    // AI's hit rate beside the simple guess in words; below that guess the row is critical, so the card is act now
+    ...(totals.n ? [
+      {label: 'AI right', value: `${Math.round((100 * totals.right) / totals.n)} % (${totals.right} of ${totals.n})`,
+        tone: totals.right < totals.fails ? 'crit' as const : undefined,
+        sentence: `${totals.right < totals.fails ? 'Worse than a simple guess: always saying "fails" would be right more often. ' : ''}${str(p.record_line) || ''}`.trim() || undefined},
+      {label: 'Always saying "fails"', value: `${Math.round((100 * totals.fails) / totals.n)} % (${totals.fails} of ${totals.n})`,
+        sentence: 'The simple guess the AI must beat: answer "fails" on every read.'},
+    ] : [{label: 'AI right', value: 'No record yet'}]),
     {label: 'Verdict', value: str(p.verdict_record_line) || 'No record yet'},
     {label: 'Hallucinations', value: num(g.answers) ? `${fmtCount(g.hallucinations) ?? 0} of ${fmtCount(g.answers)}${rate === null ? '' : ` · ${(rate * 100).toFixed(1)} %`}` : 'No AI answer yet',
       tone: rate !== null && rate > 0 ? 'act' : undefined, sentence: str(p.hallucination_line) || undefined},
@@ -251,15 +249,24 @@ export function pullbackCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
   return {id: 'pullback', title: 'Pullback read record', rows, footer: 'Verdict by numbers; AI explains'};
 }
 
+/** UI refinement A3: the model's one status in words. */
+export function modelStatus(state: string | null, loaded: string[]): string {
+  const s = String(state || '').toUpperCase();
+  if (loaded.length) return `Loaded · ${modelName(loaded[0], '')}`;
+  if (s === 'READY' || s === 'IDLE') return 'Ready · loads on first question';
+  return (state && RUNTIME_WORD[state]) || state || 'Not reported';
+}
+
 /** T-3578: what is true now: the runtime on or off, the model loaded, each GPU, and when this was last checked. */
 function nowCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
   const runtime = rec(ai?.runtime), state = str(runtime.state);
   const gpus = list(runtime.gpus).map(rec);
   return {id: 'model', title: 'Now: model and GPU', rows: [
-    {label: 'Runtime', value: (state && RUNTIME_WORD[state]) || state || 'Unknown'},
-    {label: 'Loaded', value: list(runtime.loaded).map(String).join(', ') || 'none'},
-    ...gpus.flatMap((g, i) => [{label: `${gpuName(g.name) || `GPU ${i}`} free`, value: `${fmtBytes(g.vram_free) ?? '—'}${fmtBytes(g.vram_total) ? ` of ${fmtBytes(g.vram_total)}` : ''}`},
-      {label: `${gpuName(g.name) || `GPU ${i}`} busy`, value: num(g.utilization_percent) === null ? '—' : `${g.utilization_percent} %`}]),
+    // UI refinement A3: ONE status for the model ("Ready · loads on the first question"), not Ready / no model / idle
+    {label: 'Model', value: modelStatus(state, list(runtime.loaded).map(String)),
+      sentence: `Runtime ${(state && RUNTIME_WORD[state]) || state || 'not reported'}; loaded: ${list(runtime.loaded).map(String).map((m) => modelName(m, '')).join(', ') || 'none'}.`},
+    ...gpus.map((g, i) => ({label: `${gpuName(g.name) || `GPU ${i}`} busy`, value: num(g.utilization_percent) === null ? '—' : `${g.utilization_percent} %`,
+      sentence: `Free memory ${fmtBytes(g.vram_free) ?? '—'}${fmtBytes(g.vram_total) ? ` of ${fmtBytes(g.vram_total)}` : ''}.`})),
     {label: 'Last check', value: when(ai?.fetched_at) || '—'},
   ]};
 }
@@ -290,12 +297,12 @@ export function sourcesCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
   const latest = list(r.latest).map(rec);
   const rows: Row[] = [{label: `Idea answers, ${num(r.window_days) ?? 7} days`, value: `${fmtCount(r.answers) ?? 0} · ${fmtCount(r.with_sources) ?? 0} with sources`,
     sentence: `Idea answers in ${num(r.window_days) ?? 7} days: ${fmtCount(r.answers) ?? 0}, of which ${fmtCount(r.with_sources) ?? 0} used the library.`}];
+  // UI refinement A8: one row per answer (its question, when it answered, how many sources); its sources in its sentence
   for (const a of latest) {
-    for (const s of list(a.sources).map(rec)) {
-      const title = str(s.title) || 'Untitled document';
-      rows.push({label: title, value: istDate(s.published_at) || 'No date',
-        sentence: `${title}: ${istDate(s.published_at) || 'date not recorded'} · ${sourceTypeLabel(s.source_type)} · answer ${when(a.at) || '—'}`});
-    }
+    const sources = list(a.sources).map(rec);
+    const question = str(a.question) || str(a.title) || `Answer ${when(a.at) || ''}`.trim();
+    rows.push({label: question, value: `${sources.length} source${sources.length === 1 ? '' : 's'}`,
+      sentence: `${question} (${when(a.at) || 'time not recorded'}): ${sources.map((s) => `${str(s.title) || 'Untitled document'}, ${istDate(s.published_at) || 'no date'} (${sourceTypeLabel(s.source_type)})`).join('; ') || 'no source'}.`});
   }
   return {id: 'sources', title: 'Answers and their sources', rows,
     footer: latest.length ? 'Newest answers and what they read' : 'No answer used the library yet'};
@@ -341,7 +348,9 @@ export function systemAiCards(ai: OpsBoardAi | undefined | null, model: ModelChe
       return {label: `${name} · ${cadence}`, value, sentence: `${name}: ${value}; ${cadence === 'on demand' ? 'no fixed interval: it runs when it is started' : `runs ${cadence}`}.`};
     })},   // T-2142: with the date: a run days ago never reads as today
     {id: 'admission', title: 'Where each task runs', rows: Object.entries(rec(runtime.admission)).map(([task, d]) => ({label: plainTask(task),
-      value: [str(rec(d).action), str(rec(d).model_id)].filter(Boolean).join(' · ') || '—'}))},
+      // UI refinement A7: the model in words ("Qwen 2.5 (7B)") on the face, where it runs in the row's sentence
+      value: str(rec(d).model_id) ? modelName(str(rec(d).model_id) as string, '') : str(rec(d).action) || '—',
+      sentence: [str(rec(d).action), str(rec(d).model_id) ? modelName(str(rec(d).model_id) as string, '') : null].filter(Boolean).join(' · ') || undefined}))},
   ];
 }
 

@@ -86,11 +86,27 @@ $v = Invoke-MmVolumeVerify -RunArgs @('run', '--rm', 'img', 'python', '-m', 'dat
 """
 
 
+def _start_folder(exe: str) -> str | None:
+    """T-3712 (nightly suite 16 Nov 2026: 7 tests here failed with "powershell.exe: Invalid argument"). A Windows program
+    started through WSL interop gets the caller's folder as its own; a Linux folder (the gate's copy in /var/tmp) reaches
+    it as \\\\wsl.localhost\\<distro>\\..., and when that share does not answer (since the WSL crash of that day, COMMANDS
+    known problems 28 and 29) no Windows program starts from any Linux folder. The block under test reads no folder, so
+    the child starts from the program's own Windows folder; a native shell (pwsh, Windows) keeps the caller's."""
+    if os.name != "nt" and exe.lower().endswith(".exe") and Path(exe).is_absolute():
+        return str(Path(exe).parent)
+    return None
+
+
+def test_t3712_the_windows_shell_never_starts_from_a_linux_folder():
+    assert _start_folder(str(WIN_PS)) == (None if os.name == "nt" else str(WIN_PS.parent))
+    assert _start_folder("/usr/bin/pwsh") is None and _start_folder("powershell.exe") is None
+
+
 def _run(mode: str) -> dict:
     exe = _shell()
     script = f"$env:STUB_MODE = '{mode}'\n{STUB}\n{_block()}\n{CALL}"
     r = subprocess.run([exe, "-NoProfile", "-NonInteractive", "-Command", "-"], input=script, capture_output=True,
-                       text=True, timeout=120)
+                       text=True, timeout=120, cwd=_start_folder(exe))
     line = [ln for ln in r.stdout.splitlines() if ln.startswith("{")]
     assert line, (r.stdout, r.stderr)
     return json.loads(line[-1])

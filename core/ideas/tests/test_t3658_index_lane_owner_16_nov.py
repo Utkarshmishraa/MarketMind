@@ -5,8 +5,9 @@ code before the change:
 * a NIFTY put in a downtrend fires through the router's downtrend rule D (was: downtrend off, refused ``regime``);
 * an index alert is never refused by the open cap while three stock alerts are open, and takes no slot of it (was: the
   stock alerts counted against it, refused ``open_cap``);
-* an index level refused for a selection check (regime) is tried again on a later close beyond it; one refused by a
-  data-quality check (price) is not (was: never tried again that day);
+* an index level refused for a selection check (regime), decided late (MISSED) or whose price could not be read
+  (T-3692) is tried again on a later close beyond it; one refused by a quality check (spread, OI, quality) is not (was:
+  never tried again that day);
 * a FINNIFTY level with no stored day candle is decided from the previous session's complete 1-minute bars (was: no
   index row, the trigger never decided).
 """
@@ -217,10 +218,39 @@ def test_a_refused_index_level_is_tried_again_on_a_later_close_unless_a_data_che
     again = fire.row_trigger(row, _bars(20), later + timedelta(minutes=5), win, 5, DAY,
                              {first.trigger_id: "regime", retry.trigger_id: "open_cap"})
     assert again is not None and again.trigger_id not in (first.trigger_id, retry.trigger_id)
-    for ended in ("price", "quality", record.ALERTED, record.MISSED):
+    for ended in ("quality", "spread", "oi", record.ALERTED, record.NO_CONTRACT, record.NO_LEVELS):
         assert fire.row_trigger(row, _bars(15), later, win, 5, DAY, {first.trigger_id: ended}) is None
-    # a watch-list row keeps the old rule: decided once
-    listed = watch.Row("RELIANCE", 7, "PE", "STAGED_BREAKDOWN", LOW, "Not graded", watch.WATCHLIST)
-    first_listed = fire.row_trigger(listed, _bars(5), OPENED + timedelta(minutes=5, seconds=2), win, 5, DAY)
-    assert fire.row_trigger(listed, _bars(15), later, win, 5, DAY, {first_listed.trigger_id: "regime"}) \
-        .trigger_id == first_listed.trigger_id
+    # T-3692 (16 Nov SENSEX / BANKEX CE 09:25 MISSED, NIFTYNXT50 PE 09:30 price): a trigger the system failed (decided
+    # late, or its price / quote could not be read) is tried again on the next close beyond the level; old code: None
+    for failed in (record.MISSED, "price"):
+        again = fire.row_trigger(row, _bars(15), later, win, 5, DAY, {first.trigger_id: failed})
+        assert again is not None and again.bar_close_at == OPENED + timedelta(minutes=15), failed
+        # ... while the level still holds: the newest closed candle back over a put's level gives nothing
+        back = _bars(10) + [Bar(OPENED + timedelta(minutes=i), 24150.0, 24151.0, 24149.0, 24150.0, 0)
+                            for i in range(10, 15)]
+        assert fire.row_trigger(row, back, later, win, 5, DAY, {first.trigger_id: failed}) is None
+        # and a retry that then hits a quality gate ends the chain
+        assert fire.row_trigger(row, _bars(20), later + timedelta(minutes=5), win, 5, DAY,
+                                {first.trigger_id: failed, again.trigger_id: "spread"}) is None
+    # a scanner row keeps the old rule: decided once
+    scanned = watch.Row("RELIANCE", 7, "PE", "STAGED_BREAKDOWN", LOW, "Not graded", watch.SCANNER)
+    first_scanned = fire.row_trigger(scanned, _bars(5), OPENED + timedelta(minutes=5, seconds=2), win, 5, DAY)
+    assert fire.row_trigger(scanned, _bars(15), later, win, 5, DAY, {first_scanned.trigger_id: "regime"}) \
+        .trigger_id == first_scanned.trigger_id
+
+
+def test_a_refused_evening_list_level_is_tried_again_like_an_index_level():
+    """T-3703 (13 Nov PAGEIND put triggered 10:20, refused for regime, never tried again that day): an evening-list row
+    retries on the same reasons and the same way as an index row; old code returned the first (decided) trigger."""
+    win, later = _win(), OPENED + timedelta(minutes=15, seconds=2)
+    listed = watch.Row("PAGEIND", 7, "PE", "STAGED_BREAKDOWN", LOW, "Not graded", watch.WATCHLIST)
+    first = fire.row_trigger(listed, _bars(5), OPENED + timedelta(minutes=5, seconds=2), win, 5, DAY)
+    for reason in ("regime", "open_cap", record.MISSED, "price"):
+        retry = fire.row_trigger(listed, _bars(15), later, win, 5, DAY, {first.trigger_id: reason})
+        assert retry is not None and retry.trigger_id != first.trigger_id, reason
+        assert retry.bar_close_at == OPENED + timedelta(minutes=15) and retry.source == watch.WATCHLIST
+        # a quality refusal of the retry ends the chain
+        assert fire.row_trigger(listed, _bars(20), later + timedelta(minutes=5), win, 5, DAY,
+                                {first.trigger_id: reason, retry.trigger_id: "spread"}) is None
+    for ended in ("quality", "spread", "oi", record.ALERTED, record.NO_CONTRACT):
+        assert fire.row_trigger(listed, _bars(15), later, win, 5, DAY, {first.trigger_id: ended}) is None

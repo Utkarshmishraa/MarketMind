@@ -24,7 +24,8 @@ from market_data.domain.chain_view import (ATM_BAND_STEPS, ENGINE_TICK_MAX_AGE, 
                                             active_strikes_from_chain, build_is_final, completed_days, equity_quote,
                                             kite_time, last_session_boundary, last_session_move,
                                             oi_analytics_from_chain, quiet_rows, serve_window, tick_quote)
-from shared.contracts.kite_names import INDEX_EXCHANGE, INDEX_SPOT_NAMES, chain_exchange, chain_root, is_index
+from shared.contracts.kite_names import (BSE_INDEX_ROOTS, INDEX_EXCHANGE, INDEX_SPOT_NAMES, chain_exchange, chain_root,
+                                         is_index)
 from shared.contracts.strikes import atm_strike
 from shared.observability.service_token import service_headers   # T-2528
 from quote_tape import QuoteTape
@@ -35,6 +36,13 @@ CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
 STRIKES_EACH_SIDE = 20
 VIX = "NSE:INDIA VIX"
 MAX_OPTION_QUOTES = 100   # T-526: contracts per option-quotes call (one Kite /quote call)
+
+
+def _quote_exchange(inst: dict) -> str:
+    """T-3685: the Kite exchange of an option instrument row: BFO for a BFO-OPT row (BSE index options), else NFO."""
+    return "BFO" if str(inst.get("segment") or "").startswith("BFO") else "NFO"
+
+
 # T-1289 (live 22 Oct: WIPRO26NOV192.5CE, a listed half-rupee strike, was refused as "not an option contract in the
 # Kite NFO instrument list"): a Kite tradingsymbol carries the strike as written, so a fractional strike has a '.'.
 _TRADINGSYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_.-]{1,39}$")
@@ -65,6 +73,10 @@ ENGINE_URL_ENV, ENGINE_URL_DEFAULT = "SIGNAL_ENGINE_URL", "http://127.0.0.1:8005
 ENGINE_HOSTS = {"127.0.0.1", "localhost", "::1", "collector"}   # loopback, or the compose service (T-1201 names)
 ENGINE_TICK_TIMEOUT = 0.3
 ENGINE_RETRY = 30.0
+# T-3067 (live 16 Nov 09:15-09:31: the index list's 60 names went to one Kite REST quote in three ~30 s bursts while
+# every other read was answered by the stream): one /ticks/latest slower than ENGINE_TICK_TIMEOUT at a busy moment
+# skipped the engine for ENGINE_RETRY. A slow answer says nothing about the next seconds: it is skipped this long only.
+ENGINE_SLOW_RETRY = 5.0
 ENGINE_TICKS_MAX = 200   # the engine's /ticks/latest limit per request (collector/service.py _tokens)
 RECORD_EVERY = 60.0   # T-1954: the minute Recorder's cadence (snapshots.Recorder.run): one chain build a minute
 CHAIN_SERVE_STALE = RECORD_EVERY / 2   # T-951 (30 s): an expired chain build is served this long while it is rebuilt
@@ -162,6 +174,21 @@ def engine_base() -> str | None:
 def _age(stamp, now: datetime) -> float | None:
     ts = kite_time(stamp)
     return round((now - ts).total_seconds(), 1) if ts else None
+
+
+def option_candle_window(stamp: str | None, now: datetime) -> tuple[datetime, datetime]:
+    """The (start, end) Kite historical bounds (naive IST) of an option contract's candles: the chain's session.
+    16 Nov 2026 (06:44 and 07:15 IST, /option-candles 500 ``fromisoformat: argument must be str``): a chain built
+    before the pre-open carries ``timestamp`` None (no quote had a Kite stamp), so the window comes from the clock and
+    the one session owner instead: before the day's open, or on a day with no session, the previous session."""
+    as_of = datetime.fromisoformat(stamp) if stamp else now
+    day = shared.session.previous_session(as_of.date(), inclusive=True)
+    start = shared.session.fetch_start(day)   # T-492: open from the schedule
+    if day == as_of.date() and as_of < start:
+        day = shared.session.previous_session(day)
+        start = shared.session.fetch_start(day)
+    end = as_of if day == as_of.date() else shared.session.fetch_end(day)
+    return start.replace(tzinfo=None), end.replace(tzinfo=None)
 
 
 def label_chain(chain: dict, now: datetime, refresh_error: str | None = None) -> dict:
@@ -281,7 +308,8 @@ class InsightData:
         self._rest_loaded = self._rest_file is None
         self._nse_index_src: object = None
         self._nse_index: dict[str, int] = {}
-        self.quote_counts = {"stream_live": 0, "stream_quiet": 0, "rest": 0, "pending": 0}   # /health: who answered
+        self.quote_counts = {"stream_live": 0, "stream_quiet": 0, "rest": 0, "pending": 0,   # /health: who answered
+                             "engine_slow": 0, "engine_failed": 0}   # T-3067: engine reads that skipped the stream
         self._last_session_day: str | None = None            # T-1086: IST day the cache below belongs to
         self._last_session_rows: dict[str, dict] = {}        # symbol -> last completed session's move (that day)
         self._last_session_failed: dict[str, tuple[float, str]] = {}   # symbol -> (monotonic, reason)
@@ -919,6 +947,19 @@ class InsightData:
         await self._nfo_options()
         return self._opt_index
 
+    async def _bse_option_index(self) -> dict[str, dict]:
+        """T-3685 (live 16 Nov: SENSEX/BANKEX lane RETRYs "not an option contract in the Kite NFO instrument list"):
+        tradingsymbol -> BFO-OPT CE/PE row of every BSE index root (kite_names.BSE_INDEX_ROOTS), from the Kite BFO list
+        (_exchange_roots), rebuilt only when that list changes."""
+        roots = await self._exchange_roots("BFO")
+        held = getattr(self, "_bse_index", None)
+        if held is not None and held[0] is roots:
+            return held[1]
+        index = {r["tradingsymbol"]: r for root in BSE_INDEX_ROOTS for r in roots.get(root, ([], []))[1]
+                 if r.get("tradingsymbol")}
+        self._bse_index = (roots, index)
+        return index
+
     async def option_quotes(self, tradingsymbols: list[str], wait: float | None = None) -> dict:
         """Up to MAX_OPTION_QUOTES NFO option contracts with ONE Kite /quote call for every symbol not already cached
         (T-526 batching: the shared quote budget is 1/s). Each symbol is validated against the Kite NFO instrument
@@ -939,12 +980,16 @@ class InsightData:
             raise KiteError(f"At most {MAX_OPTION_QUOTES} contracts per option-quotes call", "INVALID")
         invalid, valid = [], {}
         index = await self._option_index()
+        # T-3685: a BSE index contract (SENSEX/BANKEX/SENSEX50) is looked up in the Kite BFO list; the BFO list is read
+        # only when such a symbol is asked and not in the NFO list
+        bse = (await self._bse_option_index()
+               if any(s not in index and s.startswith(BSE_INDEX_ROOTS) for s in wanted) else {})
         today = datetime.now(IST).date()
         for symbol in wanted:
-            inst = index.get(symbol) if _TRADINGSYMBOL.match(symbol) else None
+            inst = (index.get(symbol) or bse.get(symbol)) if _TRADINGSYMBOL.match(symbol) else None
             if inst is None:
-                invalid.append({"tradingsymbol": symbol,
-                                "reason": f"{symbol or '(empty)'} is not an option contract in the Kite NFO instrument list"})
+                invalid.append({"tradingsymbol": symbol, "reason": f"{symbol or '(empty)'} is not an option contract "
+                                                                   "in the Kite NFO or BFO instrument list"})
             elif date.fromisoformat(inst["expiry"]) < today:
                 invalid.append({"tradingsymbol": symbol, "reason": f"{symbol} expired on {inst['expiry']}"})
             else:
@@ -1046,8 +1091,12 @@ class InsightData:
             asked = sorted(set(tokens))[:ENGINE_TICKS_MAX]
             body = await asyncio.wait_for(self.engine_ticks(asked) if tier == "C" else self.engine_ticks(asked, tier),
                                           ENGINE_TICK_TIMEOUT)
-        except Exception:   # noqa: BLE001 - the engine is optional: REST answers, and the engine is skipped a while
-            self._engine_down_until = time.monotonic() + ENGINE_RETRY
+        except Exception as exc:   # noqa: BLE001 - the engine is optional: REST answers, and the engine is skipped a while
+            slow = isinstance(exc, (asyncio.TimeoutError, httpx.TimeoutException))
+            self.quote_counts["engine_slow" if slow else "engine_failed"] += 1
+            self._engine_down_until = time.monotonic() + (ENGINE_SLOW_RETRY if slow else ENGINE_RETRY)
+            log.info("engine ticks read skipped: %s (stream skipped %.0f s)", type(exc).__name__,
+                     ENGINE_SLOW_RETRY if slow else ENGINE_RETRY)
             return None
         body = body if isinstance(body, dict) else {}
         if not isinstance(body.get("ticks"), dict):   # a bare {token: tick} map (older engine): fresh ticks only
@@ -1279,7 +1328,7 @@ class InsightData:
         if not symbols:
             return
         try:
-            raw = await self.kite.quote([f"NFO:{s}" for s in symbols])
+            raw = await self.kite.quote([f"{_quote_exchange(insts[s])}:{s}" for s in symbols])
         except KiteError as exc:
             self._optquote_failed = (time.monotonic(), exc)
             raise
@@ -1298,7 +1347,7 @@ class InsightData:
         quote for as {} (missing). Returns {symbol: body}."""
         now, wall, held = time.monotonic(), datetime.now(IST), {}
         for s, inst in insts.items():
-            q = dict(raw.get(f"NFO:{s}") or {})
+            q = dict(raw.get(f"{_quote_exchange(inst)}:{s}") or {})
             body = {**self._option_quote_body(s, inst, q, depth=True), "feed": FEED_REST} if q else {}
             self._cache[f"optquote:{s}"] = (now, body)
             self._optquote_wall[s] = wall
@@ -1371,6 +1420,7 @@ class InsightData:
         return active_strikes_from_chain(await self.option_chain(symbol))
 
     async def option_candles(self, symbol: str, strike: float | None, option_type: str, interval: str = "5minute") -> dict:
+        """The contract's candles of the chain's session (window: ``option_candle_window``)."""
         chain = await self.option_chain(symbol)
         strike = float(strike) if strike else chain["atm_strike"]
         side = option_type.upper()
@@ -1379,9 +1429,8 @@ class InsightData:
                      and r["instrument_type"] == side), None)
         if not inst:
             raise KiteError(f"No {symbol} {strike:g} {side} contract for {chain['expiry']}", "MISSING")
-        as_of = datetime.fromisoformat(chain["timestamp"])
-        start = shared.session.fetch_start(as_of.date()).replace(tzinfo=None)   # T-492: open from the schedule
-        candles = await self.kite.historical(inst["instrument_token"], interval, start, as_of.replace(tzinfo=None), oi=True)
+        start, end = option_candle_window(chain.get("timestamp"), datetime.now(IST))
+        candles = await self.kite.historical(inst["instrument_token"], interval, start, end, oi=True)
         out = []
         for c in candles:
             stamp = kite_time(c[0])
