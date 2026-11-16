@@ -53,8 +53,8 @@ END = time(14, 30)
 CARRY_AT = time(15, 0)
 RISK_CAP = 40.0                # premium-risk cap (% below the entry)
 IV_RATIO_MAX = 1.25
-GRID_INDEX = {"k": (1.0, 1.5), "start": ("0945", "1015"), "target": ("em", "close"), "iv": ("any", "iv<=1.25")}
-GRID_STOCK = {"k": (1.0, 1.5), "start": ("1015",), "target": ("em", "close"), "iv": ("any", "iv<=1.25")}
+GRID_INDEX = {"k": (1.0, 2.0), "start": ("0945", "1015"), "target": ("em", "close"), "iv": ("any", "iv<=1.25")}
+GRID_STOCK = {"k": (1.0, 2.0), "start": ("1015",), "target": ("em", "close"), "iv": ("any", "iv<=1.25")}
 STOCK_PER_SIDE = 3             # stocks kept per session and side (largest relative move first)
 TRAIN_MIN_TRADES = 30
 
@@ -279,11 +279,13 @@ def stock_rule(k: float, target: str) -> str:
     return f"CUSTOM_STK|k={k}|t={target}"
 
 
-def stock_triggers(sym: str, days: list, nifty: dict, k: float, start: str = "1015") -> list[dict]:
+def stock_triggers(sym: str, days: list, nifty: dict, k: float, start: str = "1015", norms: SlotNorm | None = None,
+                   rvf: dict | None = None) -> list[dict]:
     """CUSTOM-STOCK trigger on one stock's 5-minute bars: the trend-day test on its own norm, the stock ahead of
     NIFTY since the open on that side (relative strength) and NIFTY's own day on that side. Score = the relative move
     in units of the stock's own norm (for the per-session ranking)."""
-    norms, rvf = SlotNorm(days), rv_forecast(days)
+    norms = norms or SlotNorm(days)
+    rvf = rv_forecast(days) if rvf is None else rvf
     out = []
     for d in days:
         nd = nifty.get(d.day)
@@ -382,8 +384,9 @@ def run_stocks(out: Path, limit: int | None = None, span: tuple[str, str] | None
                  for d in days if d.day.year in (2018, 2019) and d.m1 and d.m1[0].open]
         if len(early) >= 200:
             ranges[sym] = statistics.median(early)
+        norms, rvf = SlotNorm(days), rv_forecast(days)
         for k in GRID_STOCK["k"]:
-            cands += stock_triggers(sym, days, nifty, k)
+            cands += stock_triggers(sym, days, nifty, k, norms=norms, rvf=rvf)
         if i % 25 == 0:
             print("custom stocks", i, sym, len(cands), flush=True)
     groups = stock_groups(ranges)
@@ -561,20 +564,32 @@ def bonferroni_t(cells: int, alpha: float = 0.05) -> float:
     return round(statistics.NormalDist().inv_cdf(1 - alpha / max(cells, 1)), 2)
 
 
-def read_rows(path: Path) -> dict[str, list[dict]]:
+def read_rows(path: Path, only: set[str] | None = None) -> dict[str, list[dict]]:
     by: dict = defaultdict(list)
     if path.exists():
         with path.open(encoding="utf-8") as f:
             for line in f:
+                if only is not None and not any(f'"rule": "{x}"' in line for x in only):
+                    continue
                 r = json.loads(line)
-                by[r["rule"]].append(r)
+                if only is None or r["rule"] in only:
+                    r.pop("exits", None)
+                    r.pop("limit_retrace", None)
+                    by[r["rule"]].append(r)
     return by
 
 
-def analyse(index_dir: Path | None, stocks_dir: Path | None) -> dict:
+def analyse(index_dir: Path | None, stocks_dir: Path | None, extra_dir: Path | None = None) -> dict:
+    """``extra_dir``: a rules test program run of the same sessions whose lane / candidate rules (EXPANSION_EMTARGET,
+    N3, N5, N6) are reported beside the literature rules (read only; no mirror there)."""
     out: dict = {"label": LABEL, "cells": {}, "literature": {}, "carry": {}}
     if index_dir:
         by = read_rows(index_dir / "signals_priced.jsonl")
+        if extra_dir:
+            lane = ("EXPANSION_EMTARGET", "N3_SHOCK_PULLBACK", "N5_EXPIRY_MOMENTUM", "N6_GAP_FADE")
+            more = read_rows(extra_dir / "signals_priced.jsonl", set(lane))
+            for rule in lane:
+                by[rule] = more.get(rule, [])
         sessions = sorted({r["session"] for rr in by.values() for r in rr})
         roots = sorted({r["root"] for rr in by.values() for r in rr})
         vs = variants(GRID_INDEX, lambda k, start, target: index_rule(k, start, target))
@@ -656,12 +671,14 @@ def main(argv=None) -> int:
     a = sub.add_parser("analyse")
     a.add_argument("--index", default=None)
     a.add_argument("--stocks", default=None)
+    a.add_argument("--extra", default=None, help="a rules test program run dir (EXPANSION_EMTARGET, N3, N5, N6)")
     a.add_argument("--out", required=True)
     ns = ap.parse_args(argv)
     if ns.cmd == "stocks":
         print(json.dumps(run_stocks(Path(ns.out), ns.limit, tuple(ns.span.split(",")) if ns.span else None)))
     else:
-        res = analyse(Path(ns.index) if ns.index else None, Path(ns.stocks) if ns.stocks else None)
+        res = analyse(Path(ns.index) if ns.index else None, Path(ns.stocks) if ns.stocks else None,
+                      Path(ns.extra) if ns.extra else None)
         Path(ns.out).write_text(json.dumps(res, indent=1, default=str), encoding="utf-8")
         print(json.dumps(res["multiple_testing"]))
     return 0
