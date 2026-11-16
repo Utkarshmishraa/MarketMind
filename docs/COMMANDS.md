@@ -276,6 +276,13 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && nice -n 10 python -m back
 python -m backtest.quant risk --file <outcomes.jsonl> --capital <rupees> --seed 7 [--daily-loss-limit R] [--capital-limit R] [--ruin-threshold 0.5] [--extra-cost R]
 python -m backtest.quant jump --file <day_bars.json> [--bootstrap 30]   # also: first-passage, profile (see backtest/quant/entry.py)
 # Tests (WSL, from core): pytest backtest/tests/test_quant_resample.py backtest/tests/test_quant_risk.py backtest/tests/test_quant_jump.py backtest/tests/test_quant_alert_models.py
+# Pricing model (owner 16 Nov 2026; backtest/quant pricing / surface / pricing_check; MODEL, never a gate; report
+# local-data/reviews/2026-11-17-pricing-model-report.md). <day folder> = one day of market-data's chain archive
+# (insight-data-state/archive/<YYYY-MM-DD>: chain_snapshots + chain_rows .jsonl.gz; from a backup, restored to E: only):
+python -m backtest.quant price --forward 25000 --strike 25200 --days 7 --iv 0.14 --side CE [--jump-rate 3 --jump-mean -0.03 --jump-sd 0.04]
+python -m backtest.quant surface --archive <day folder> --symbol NIFTY --at 10:00 [--min-oi 500] [--max-spread 0.10] [--save <data root>]   # cache: <data root>/backtest/quant_surface/<day>/<ROOT>.json.gz
+python -m backtest.quant calibrate --archive <day folder> --symbol NIFTY --at 10:00 [--weight spread|vega]   # Merton-Q per expiry, about 1-5 s an expiry
+# Tests (WSL, from core): pytest backtest/tests/test_quant_pricing.py
 # T-3366: ANY analysis that reads a holdout records it first (append-only core/backtest/holdout_spent.jsonl; commit the new row), from a checkout
 # where the ledger is writable (Windows, from core):
 python -m backtest.core.holdout_once read --window BACKTEST_HOLDOUT --holdout-from <first holdout session> --reader "<ticket> (<analysis>)" --read-on <YYYY-MM-DD> --what "<file and rows read>" --approval-ref "<owner approval or omit>"
