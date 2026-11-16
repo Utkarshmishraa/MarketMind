@@ -58,6 +58,12 @@ BY_MAX = 64
 CACHE_TTL_S = 60
 SETTLED_BASIS = ("a settled session (after the next session's pre-open): kept until anything stored about its ideas "
                  "or its paper ledger run changes")
+# DB audit 17 Nov 2026 (GET /api/ideas/day-review p50 1.5 s, p95 6.5 s live 16 Nov): in session the carried-over ideas
+# of the last completed session still get events, so its data stamp moves and every first read after a restart (or
+# after the 60 s window) rebuilt the body while the owner waited. The router now serves the session's LAST KEPT body at
+# once, labelled stale with when it was built, and builds the fresh one behind it (``stale_ok``).
+STALE_BASIS = ("the last kept build of this session, made before the newest changes to its ideas or paper ledger; a "
+               "fresh build is under way and replaces it on a later read")
 CACHE_MAX_SESSIONS = 4   # kept bodies (each ~0.3-1 MB of rows): the sessions a review looks back over (technical)
 DISK_MAX_SESSIONS = 20   # T-2891: bodies kept on disk, newest sessions (about a month of sessions; technical, no trading value)
 LOOKBACK_DAYS = 15          # how far back the default looks for the last completed session (long holiday weeks)
@@ -652,8 +658,10 @@ def _rank(card: dict) -> tuple:
 
 
 def view(store, ledger, feedback: FeedbackStore, session: date | None = None, *, costs_cfg=None, positions=None,
-         positions_reason: str | None = None, now: datetime | None = None, sched=None) -> dict:
-    """GET body: the session's cards (unreviewed first, then by outcome group and time) with the owner's marks."""
+         positions_reason: str | None = None, now: datetime | None = None, sched=None, stale_ok: bool = False) -> dict:
+    """GET body: the session's cards (unreviewed first, then by outcome group and time) with the owner's marks.
+    ``stale_ok`` (DB audit 17 Nov 2026): when the session's kept body on disk is out of date, answer with it at once,
+    labelled (``kept.stale`` with its ``built_at``), instead of building; the caller builds the fresh one behind it."""
     sched = sched or _schedule()
     now = (now or clk.now(IST)).astimezone(IST)
     chosen = session or last_completed(now, sched)
@@ -680,6 +688,7 @@ def view(store, ledger, feedback: FeedbackStore, session: date | None = None, *,
     version = ledger_version(ledger, iso)
     data_stamp = (version, store.session_version(iso)) if settled or on_disk else None
     built_key = data_stamp if settled else version
+    stale = False
     with _lock:
         hit = _cache.get(iso)
     kept = hit is not None and hit[1] == built_key and (settled or hit[0] > clk.monotonic())
@@ -689,8 +698,13 @@ def view(store, ledger, feedback: FeedbackStore, session: date | None = None, *,
         data_key = json.dumps(data_stamp)
         body = _body_from_disk(feedback, iso, chosen, data_key) if on_disk else None
         kept = body is not None
+        if body is None and stale_ok and on_disk:
+            row = feedback.kept_body(iso)
+            if row is not None and isinstance(row[2], dict) and {"cards", "bar_sources"} <= set(row[2]):
+                body, kept, stale = row[2], True, True
         if body is None:
             body = _cards(store, ledger, chosen, costs_cfg, positions, positions_reason)
+            body["built_at"] = now.isoformat()
             # T-1800: where each underlying's bars come from that session (Kite, Kite-filled or our own recording, P6(a)).
             # Imported here: the replay data layer imports the market-data gateway client, which alert_review (a user of
             # this module's feedback store) must not load (test_t1343 test_no_market_data_or_broker_client).
@@ -700,11 +714,12 @@ def view(store, ledger, feedback: FeedbackStore, session: date | None = None, *,
             body = {**body, "bar_sources": sources if sources is not None else bar_sources(symbols, chosen)}
             if on_disk:
                 feedback.keep_body(iso, data_key, stamp, body)
-        with _lock:
-            _cache.pop(iso, None)
-            _cache[iso] = (clk.monotonic() + CACHE_TTL_S, built_key, body)
-            while len(_cache) > CACHE_MAX_SESSIONS:   # owner 5 Nov: one body per session ever read was kept
-                _cache.pop(next(iter(_cache)))
+        if not stale:   # a stale body is never kept in memory as the session's current answer
+            with _lock:
+                _cache.pop(iso, None)
+                _cache[iso] = (clk.monotonic() + CACHE_TTL_S, built_key, body)
+                while len(_cache) > CACHE_MAX_SESSIONS:   # owner 5 Nov: one body per session ever read was kept
+                    _cache.pop(next(iter(_cache)))
     marks = feedback.for_session(iso)
     sources = body["bar_sources"]["symbols"]
     cards = [{**c, "feedback": marks.get(c["idea_id"]), "bar_source": (sources.get(c.get("symbol")) or {}).get("source")}
@@ -722,7 +737,8 @@ def view(store, ledger, feedback: FeedbackStore, session: date | None = None, *,
     after = period.get("next_session")
     latest = last_completed(now, sched)
     return {**base, "status": "OK", "session": iso, "period": period, "period_state": state,
-            "kept": {"kept": kept, "basis": SETTLED_BASIS if settled else f"rebuilt at most every {CACHE_TTL_S} s"},
+            "kept": ({"kept": True, "stale": True, "built_at": body.get("built_at"), "basis": STALE_BASIS} if stale else
+                     {"kept": kept, "basis": SETTLED_BASIS if settled else f"rebuilt at most every {CACHE_TTL_S} s"}),
             "previous_session": before.isoformat() if before else None,
             "later_session": after if after and latest and after <= latest.isoformat() else None,
             "counts": counts, "cards": cards,

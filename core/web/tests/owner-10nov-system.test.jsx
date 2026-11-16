@@ -14,8 +14,10 @@ const RESTS = {services: [{name: 'collector', available: true}], results: []};
 const part = body => ({body, failed: false, reason: ''});
 const chipOf = board => {
   const cards = serviceSectionCards({board: part(board), restarts: part(RESTS), collection: part(null), reliability: part(null), now: NOW});
-  const c = cards.find(x => x.id === 'svc-collector');
-  return {card: c, html: render(<>{c.chip}</>)};
+  // spec row S4: one Services table card; the collector is a row, its restart offer in the row's drawer
+  const c = cards.find(x => x.id === 'services');
+  const row = c.rows.find(r => r.name === 'collector');
+  return {card: row, html: `${row.state} ${row.panel ? 'Restart' : ''}`};
 };
 
 describe('the collector card while it rests', () => {
@@ -25,7 +27,7 @@ describe('the collector card while it rests', () => {
     const {card, html} = chipOf(board);
     expect(html).toContain('Resting');
     expect(html).not.toMatch(/Restart/);
-    expect(card.urgency).toBe('info');
+    expect(card.tone).toBe('ok');
   });
   it('a collector that should run and does not answer keeps its fault and its restart', () => {
     const {html} = chipOf(withCollector({health: 'FAULT', resting: false}));

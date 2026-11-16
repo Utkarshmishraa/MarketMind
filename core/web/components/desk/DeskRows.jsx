@@ -6,13 +6,14 @@
 import {SideNav, sideActive} from '@/components/ui/SideNav';
 import SideSection from '@/components/ui/SideSection';
 import {useFold} from '@/components/ui/use-viewer-prefs';
-import {groupByReason, newSince, numbersLine, rowChips, rowLines, toneOf} from './desk-view-model';
+import {groupByReason, isMeasuredOnly, newSince, numbersLine, rowChips, rowLines, toneOf} from './desk-view-model';
 import styles from './DeskView.module.css';
 import {RowMood} from '@/components/mood/MoodLine';
 
 export function DeskRow({row, now, selected, onSelect}) {
   const tone = toneOf(row.status);
-  return <li className={styles.item} data-testid="desk-row" data-key={row.key} data-band={row.band} data-group={row.group}>
+  return <li className={styles.item} data-testid="desk-row" data-key={row.key} data-band={row.band} data-group={row.group}
+    data-measured={isMeasuredOnly(row) ? 'true' : undefined}>
     <div className={styles.line} data-row-card="">
       {/* owner 10 Nov 2026 (restore the old list look): the old Desk row card, a tier dot, the name, its numbers, then its chip */}
       <button type="button" className={`ui-side-item ${styles.row}`} {...sideActive(selected)} onClick={() => onSelect(row.key)}>

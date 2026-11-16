@@ -23,7 +23,7 @@ export function SmartMoneyBlock({ symbol, sm, oiData, error, loading, session, n
   return (
     <div className={s.column}>
       <div className={s.colHead}>
-        <span className={s.colTitle}>🌊 {symbol} OI-change premium flow</span>
+        <span className={s.colTitle}>{symbol} OI-change premium flow</span>
         <span className={`${s.mono} ${s.small}`}>SPOT: {price(oiData?.spot_price, 1)}</span>
       </div>
       <DataStateBar data={sm} error={error} loading={loading} session={session} now={now} />

@@ -31,6 +31,7 @@ _WORD_DATE = re.compile(
 _NUMERIC_DATE = re.compile(r"\b(?:0?[1-9]|[12]\d|3[01])([./-])(?:0?[1-9]|1[0-2])\1(?:20[23]\d)\b")
 _CURRENCY = re.compile(r"(?i)\b(?:Rs\.?|INR)(?=\s*\d)|₹(?=\s*\d)")
 _PRICE_CONTEXT = re.compile(r"(?i)(?:\b(?:stop|target|entry|premium|at|level)\b|\b(?:Rs\.?|INR)\s*$|₹)")
+_PERCENT_AFTER = re.compile("[   ]?%")
 _NUMBER = re.compile(r"(?<![\w.])[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?")
 
 
@@ -62,7 +63,8 @@ def _scan(text: str) -> tuple[str, list[Figure]]:
         raw = m.group(0)
         plain = raw.replace(",", "")
         decimals = len(plain.split(".")[1]) if "." in plain else 0
-        percent = cleaned[m.end(): m.end() + 1] == "%"
+        # "36.0%" and the house style "36.0 %" (one space, also a no-break or narrow no-break space) are both a percent
+        percent = _PERCENT_AFTER.match(cleaned, m.end()) is not None
         try:
             prefix = cleaned[max(0, m.start() - 24):m.start()]
             attached_unit = m.end() < len(cleaned) and cleaned[m.end()].isalpha()

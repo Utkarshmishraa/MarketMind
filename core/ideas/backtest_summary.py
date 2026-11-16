@@ -719,7 +719,7 @@ def _families_kept():
 FAMILIES_KEPT = _families_kept()   # the ONE kept page answer of the process (the Backtest page and the stages read)
 
 
-async def kept_page_summary() -> dict:
+async def kept_page_summary(disk=None) -> dict:
     """page_summary through FAMILIES_KEPT (see build_router): a read after a store write is answered at once from the
     kept answer (``rebuilding: true``) while one background build replaces it. Owner 5 Nov 2026 (slow list: Stages
     1.6 s, p50 40 ms): GET /idea-types/stages read page_summary directly, so every read after a gate-store / WAL /
@@ -733,8 +733,17 @@ async def kept_page_summary() -> dict:
     if key is None:
         return await asyncio.to_thread(_page_build)
     path, version, inputs = key
+    # DB audit 17 Nov 2026 (``disk``: ideas.kept_on_disk): a new process takes the answer the same code build kept for
+    # these exact inputs (the same files at the same size and mtime), so its first read is not the 3-5 s build
+    disk_key = [str(path), version, repr(stamp)]
+    if disk is not None and FAMILIES_KEPT.peek((str(path), version), None, stamp) is None:
+        got = await asyncio.to_thread(disk.load, "page-summary", disk_key)
+        if got is not None:
+            FAMILIES_KEPT.seed((str(path), version), None, stamp, got[0])
     how, answer = await FAMILIES_KEPT.read((str(path), version), None, stamp,
                                            lambda: asyncio.to_thread(_kept_page, path, version, inputs))
+    if how == "built" and disk is not None and _keepable(answer):
+        await asyncio.to_thread(disk.save, "page-summary", answer, disk_key)
     if not _keepable(answer):
         return answer
     body = await asyncio.to_thread(_with_freshness, answer)

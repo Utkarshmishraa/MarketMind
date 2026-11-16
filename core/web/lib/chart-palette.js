@@ -34,7 +34,8 @@ export function chartPalette(doc = typeof document === 'undefined' ? null : docu
   const t = themeTokens(themeOf(doc));
   const light = themeOf(doc) === 'light';
   // T-2517: `font` is the one monospace stack (tokens.json font.mono): a canvas cannot read var(--font-mono)
-  return {plot: t.plot, text: t.muted, grid: t.line, up: t.up, down: t.down, font: tokens.font.mono,
+  // owner 16 Nov 2026 (one type scale): the axis text is the scale's smallest step (tokens.json type.f12)
+  return {plot: t.plot, text: t.muted, grid: t.line, up: t.up, down: t.down, font: tokens.font.mono, fontPx: tokens.type.f12,
     upSoft: withAlpha(t.up, light ? 0.30 : 0.35), downSoft: withAlpha(t.down, light ? 0.28 : 0.30),
     cross: withAlpha(t.dec, light ? 0.50 : 0.55), neutral: withAlpha(t.muted, light ? 0.35 : 0.40)};
 }

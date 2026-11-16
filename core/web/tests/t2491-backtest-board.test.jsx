@@ -10,7 +10,8 @@ import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 
 const used = {paper: 0};
-vi.mock('@/components/backtesting/ResearchLoop', () => ({useResearchLoopCard: () => null}));   // T-2733 (own test)
+vi.mock('@/components/backtesting/ResearchLoop', () => ({useResearchLoopCard: () => null}));
+vi.mock('@/components/paper-ledger/PaperIdeas', () => ({usePaperIdeaCards: () => []}));   // owner 16 Nov 2026 (own test)   // T-2733 (own test)
 vi.mock('@/hooks/usePaperLedger', () => ({usePaperLedger: kind => { used.paper += 1; return globalThis.__paper?.[kind] || {data: undefined, isError: false, isPending: true}; },
   usePaperToday: () => ({data: undefined, isError: false, isPending: true}),   // T-3068 (own test)
   usePaperScorecard: () => ({data: undefined, isError: false, isPending: true})}));   // owner 12 Nov 2026 (own test)

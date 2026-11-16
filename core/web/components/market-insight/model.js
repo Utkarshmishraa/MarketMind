@@ -187,13 +187,14 @@ export function freshChip(st, data, { staleAfter = null } = {}) {
     }
     return { ...chip('LIVE', '●', 'LIVE', age), ageing: isNum(staleAfter) && st.age > staleAfter / 2 };
   }
-  if (st.kind === 'STALE') return chip('STALE', '⏸', st.label === 'Not live' ? 'NOT LIVE' : 'STALE', age);
+  // owner 16 Nov 2026 (one icon set): the freshness glyphs are one geometric set (● live, ◐ stale, ◷ closed, ○ unavailable)
+  if (st.kind === 'STALE') return chip('STALE', '◐', st.label === 'Not live' ? 'NOT LIVE' : 'STALE', age);
   if (st.kind === 'CLOSED') {
     const clock = istClock(data?.snapshot_last || data?.timestamp);
     return chip('CLOSED', '◷', 'CLOSED', clock ? `· as of ${clock}` : '· time n/a');
   }
   if (st.kind === 'UNCHECKED') return chip('UNCHECKED', '?', 'UNCHECKED', age);
-  if (st.kind === 'UNAVAILABLE') return chip('UNAVAILABLE', '✕', 'UNAVAILABLE');
+  if (st.kind === 'UNAVAILABLE') return chip('UNAVAILABLE', '○', 'UNAVAILABLE');
   return chip('NA', '◌', 'N/A');
 }
 

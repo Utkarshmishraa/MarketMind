@@ -17,6 +17,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {describe, expect, it} from 'vitest';
 import {rankCards, frameState} from '../lib/ui-core/page-frame.js';
+import {innerScrollCount} from '../lib/ui-core/inner-scroll.js';
 
 const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CONFIG = path.resolve(WEB, '../config/ui/one-design.json');
@@ -31,7 +32,32 @@ export const KINDS = Object.freeze({
   inlineStyle: {ext: /\.(jsx|tsx)$/, rx: /style=\{\{/g},
   table: {ext: /\.(jsx|tsx)$/, rx: /<table\b/g},
   ownPiece: {ext: /\.(jsx|tsx)$/, rx: /^(?:export )?(?:function|const) (?:Chip|Tag|Badge|Pill|\w*Tiles?|\w*Dialog|\w*Modal)\b/gm},
+  // owner 16 Nov 2026 (Option chain item 9: "has a scroll bar too"): a box with a fixed height that scrolls inside itself.
+  // Counted in every stylesheet, the allowlisted ones too; the Option chain's chain matrix ([data-chain-scroll]) is the
+  // one allowed inner scroll (its mirrored layout).
+  innerScroll: {ext: /\.css$/, count: innerScrollCount, evenAllowed: true},
+  // owner 16 Nov 2026 (item 10: "the CSS, font family and icons on all screens are different"): one font stack for text and
+  // one for numbers, read from the tokens (--font-sans / --font-mono; the page's --sans / --mono aliases); a raw px size in
+  // a font shorthand or an inline fontSize is off the type scale; an emoji or symbol used as an icon in code outside
+  // components/ui (the shared Icon is the one icon set)
+  fontFamily: {ext: /\.(css|jsx|tsx|js|ts)$/, count: fontFamilyCount},
+  offScaleFont: {ext: /\.(css|jsx|tsx)$/, rx: /\bfont:\s*(?:\d{3}\s+)?[\d.]+px|fontSize:\s*['"]?\d/g},
+  nonSharedIcon: {ext: /\.(jsx|tsx|js|ts)$/, count: iconCharCount},
 });
+
+/** font-family declarations that do not read the tokens (CSS) and fontFamily in code (JSX / JS). */
+export function fontFamilyCount(src) {
+  const css = (String(src).match(/font-family\s*:[^;}]*/g) || []).filter((d) => !/var\(--(?:font-sans|font-mono|sans|mono)\)|inherit/.test(d));
+  const js = (String(src).match(/fontFamily\s*:\s*['"`][^'"`]+['"`]/g) || []).filter((d) => !/var\(--font-(?:sans|mono)\)/.test(d));
+  return css.length + js.length;
+}
+
+const ICON_CHARS = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B50}\u{23F0}-\u{23FA}\u{231A}\u{231B}]/gu;
+/** Emoji and pictographic symbols in code (comments left out). */
+export function iconCharCount(src) {
+  const code = String(src).replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+  return (code.match(ICON_CHARS) || []).length;
+}
 
 function files(dir) {
   return fs.readdirSync(dir, {withFileTypes: true}).flatMap((e) => {
@@ -45,11 +71,11 @@ export function measure() {
   const out = {};
   for (const abs of files(path.join(WEB, 'components'))) {
     const rel = path.relative(WEB, abs).split(path.sep).join('/');
-    if (rel.startsWith('components/ui/') || RULES.allow[rel]) continue;
+    if (rel.startsWith('components/ui/')) continue;
     const src = fs.readFileSync(abs, 'utf8');
-    for (const [kind, {ext, rx}] of Object.entries(KINDS)) {
-      if (!ext.test(rel)) continue;
-      const n = (src.match(rx) || []).length;
+    for (const [kind, {ext, rx, count, evenAllowed}] of Object.entries(KINDS)) {
+      if (!ext.test(rel) || (RULES.allow[rel] && !evenAllowed)) continue;
+      const n = count ? count(src) : (src.match(rx) || []).length;
       if (n) (out[rel] ||= {})[kind] = n;
     }
   }

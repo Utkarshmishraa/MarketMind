@@ -29,9 +29,12 @@ vi.mock('@/components/ui', async (orig) => ({...(await orig()),
 
 const FIXING = {kite: {level: 'act', words: 'Kite login needed: the token has expired', glance: 'Log in'},
   ban: {level: 'act', words: 'Ban list missing: stock-option ideas are held', glance: 'Missing'}};
+// spec row S5: the Ready to trade tile shows the staged readiness's one verdict
+const STAGES = {overall: {ready: false, blocked_by: 'AUTH_READY', level: 'act'},
+  stages: [{id: 'AUTH_READY', title: 'Kite login verified', ok: false, level: 'act', glance: 'Log in', words: 'Kite login needed'}]};
 const board = readiness => ({...BOARD_LIVE, header: {...BOARD_LIVE.header, readiness}});
 const parts = (over = {}) => ({board: board(servedReadiness(FIXING)), jobs: {chain: null}, storage: STORAGE, restarts: null,
-  collection: null, reliability: null, ...over});
+  collection: null, reliability: null, readiness: STAGES, ...over});
 
 const render = async (p = parts(), opts) => {
   F.view = viewOf(p, opts);
@@ -47,10 +50,10 @@ describe('T-3274 System › Health', () => {
     expect(ids[0]).toBe('health-fix');
     // T-3409: the Jobs tab's cards joined Health; the AI is its own page (no AI card here)
     expect(ids).toEqual(expect.arrayContaining(['health-trading', 'health-automation', 'health-safety', 'data', 'reliability',
-      'svc-ideas', 'svc-market-data', 'chrome-notify', 'jobs-chain', 'jobs-other', 'ban']));
+      'services', 'chrome-notify', 'jobs-chain', 'jobs-other', 'ban']));
     expect(ids).not.toContain('health-ai');
-    expect(ids.indexOf('health-fix')).toBeLessThan(ids.indexOf('svc-ideas'));
-    expect(html).toMatch(/data-kpis="ready=2 to fix kite=Act now services=\d+ of \d+ jobs=Not run backups=\d of \d OK overall=\w+"/);
+    expect(ids.indexOf('health-fix')).toBeLessThan(ids.indexOf('services'));
+    expect(html).toMatch(/data-kpis="ready=Not ready kite=Act now services=\d+ of \d+ jobs=Not run backups=\d of \d OK overall=\w+"/);
   });
 
   it('every blocking item is in Needs fixing with its Fix; the Kite row is #kite; fine items carry no fix', async () => {

@@ -10,6 +10,7 @@ import { fixed } from '@/lib/ui-core/money.js';
 import { buildupLabel, chipTone, modelIvNote, SCORE_NOTE, SYMBOLS } from './lib/labels';
 import { plainCode } from '@/lib/plain-words';
 import { expiryDay } from './model';
+import { DataTable } from '@/components/ui';
 
 // Original option_confluence.js (OPTION CONFLUENCE ANALYSIS ATM ± 2): index, corridor (± 2 / 3 / 5), signal filter
 // (all / bullish / bearish / high score), the summary panel and the 23-column table (sticky strike; CE 6 columns;
@@ -94,27 +95,20 @@ function CompactConfluenceTable({ rows, data, onOpenChart }) {
     <div className={`${s.column} ${s.compactConfluence}`}>
       <BtnGroup label="Confluence columns" value={columns} onChange={setColumns}
         options={[['KEY', 'Key'], ['CALLS', 'Calls'], ['PUTS', 'Puts']]} />
-      <div className={`${s.tableWrap} ${s.compactWrap}`}>
-        <table className={`${s.table} ${s.compactTable}`}>
-          <thead><tr><th className={s.sticky}>Strike</th>
-            {side !== 'PUTS' && <th>Call · OI / Δ / LTP</th>}
-            {side === 'KEY' && <th title="Corridor: OI difference and PCR">Puts vs calls</th>}
-            {side !== 'CALLS' && <th>Put · OI / Δ / LTP</th>}
-            {side !== 'CALLS' && <th>Score / bias</th>}
-            {side === 'CALLS' && <th>Flow / score</th>}
-          </tr></thead>
-          <tbody>{rows.length ? rows.map(r => (
-            <tr key={r.strike} className={r.step_tag === 'ATM' ? s.atmRow : undefined}>
-              <td className={s.sticky}><strong>{fmtStrike(r.strike)}</strong> <span className="ui-chip">{r.step_tag}</span>
-                <div className={s.tiny}>{isNum(r.distance_pts) ? `${r.distance_pts > 0 ? '+' : ''}${r.distance_pts}` : DASH} pts</div></td>
-              {side !== 'PUTS' && <td><strong>{r.ce?.oi_formatted || DASH}</strong> · {r.ce?.oi_chg_formatted || DASH}<br />₹{fixed(r.ce?.ltp, 1)} <span className={s.tiny}>{r.ce?.volume_formatted || DASH} vol</span></td>}
-              {side === 'KEY' && <td>{r.oi_diff_formatted || DASH}<br /><span className={s.tiny}>PCR {fixed(r.pcr, 2)}</span></td>}
-              {side !== 'CALLS' && <td><strong>{r.pe?.oi_formatted || DASH}</strong> · {r.pe?.oi_chg_formatted || DASH}<br />₹{fixed(r.pe?.ltp, 1)} <span className={s.tiny}>{r.pe?.volume_formatted || DASH} vol</span></td>}
-              {side !== 'CALLS' && <td><strong>{fixed(r.confluence?.score, 1)}</strong><br /><span className="ui-chip" data-tone={chipTone(biasTone(r.confluence?.final_bias))}>{enumLabel(r.confluence?.final_bias)}</span></td>}
-              {side === 'CALLS' && <td>{r.ce?.buildup || DASH}<br />Score {fixed(r.confluence?.score, 1)} · {enumLabel(r.confluence?.final_bias)}</td>}
-            </tr>
-          )) : <tr><td colSpan={5} className="center">No strikes matched the active filter.</td></tr>}</tbody>
-        </table>
+      {/* owner 16 Nov 2026 (Option chain item 9): the shared DataTable, no box of its own; the ATM row's tag chip is marked,
+          figures in tabular digits, the unit once in the header */}
+      <div className={s.compactWrap}>
+        <DataTable label="Where readings agree, near the price" rows={rows} rowKey={r => String(r.strike)}
+          empty={<p className="ui-state">No strikes matched the active filter.</p>}
+          columns={[
+            { key: 'strike', header: 'Strike', sortValue: r => r.strike, render: r => <><strong className={s.num}>{fmtStrike(r.strike)}</strong> <span className="ui-chip" data-tone={r.step_tag === 'ATM' ? 'act' : undefined} data-atm={r.step_tag === 'ATM' ? 'true' : undefined}>{r.step_tag}</span>
+              <div className={`${s.tiny} ${s.num}`}>{isNum(r.distance_pts) ? `${r.distance_pts > 0 ? '+' : ''}${r.distance_pts}` : DASH} pts</div></> },
+            ...(side !== 'PUTS' ? [{ key: 'ce', header: 'Calls: OI, change, last price (₹)', label: 'Calls', align: 'end', render: r => <span className={s.num}><strong>{r.ce?.oi_formatted || DASH}</strong> · {r.ce?.oi_chg_formatted || DASH}<br />{fixed(r.ce?.ltp, 1)} <span className={s.tiny}>{r.ce?.volume_formatted || DASH} vol</span></span> }] : []),
+            ...(side === 'KEY' ? [{ key: 'diff', header: 'Puts vs calls (OI difference, PCR)', label: 'Puts vs calls', align: 'end', render: r => <span className={s.num}>{r.oi_diff_formatted || DASH}<br /><span className={s.tiny}>PCR {fixed(r.pcr, 2)}</span></span> }] : []),
+            ...(side !== 'CALLS' ? [{ key: 'pe', header: 'Puts: OI, change, last price (₹)', label: 'Puts', align: 'end', render: r => <span className={s.num}><strong>{r.pe?.oi_formatted || DASH}</strong> · {r.pe?.oi_chg_formatted || DASH}<br />{fixed(r.pe?.ltp, 1)} <span className={s.tiny}>{r.pe?.volume_formatted || DASH} vol</span></span> },
+              { key: 'score', header: 'Score and bias', label: 'Score', align: 'end', sortValue: r => r.confluence?.score ?? null, render: r => <><strong className={s.num}>{fixed(r.confluence?.score, 1)}</strong><br /><span className="ui-chip" data-tone={chipTone(biasTone(r.confluence?.final_bias))}>{enumLabel(r.confluence?.final_bias)}</span></> }] : []),
+            ...(side === 'CALLS' ? [{ key: 'flow', header: 'Flow and score', render: r => <>{r.ce?.buildup || DASH}<br />Score <span className={s.num}>{fixed(r.confluence?.score, 1)}</span> · {enumLabel(r.confluence?.final_bias)}</> }] : []),
+          ]} />
       </div>
       <p className={s.caveat}>Pick Calls or Puts for contract detail; the full table is on the analysis page.</p>
     </div>

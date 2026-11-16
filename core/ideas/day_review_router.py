@@ -42,6 +42,13 @@ def build_router(store, trading_db: "str | Path", tracker_url: str | None = None
             except Exception as exc:
                 _log.warning("day_review_fill_failed error=%s", type(exc).__name__)
 
+    async def refresh(chosen: Date, fresh) -> None:
+        """The fresh body of a session whose kept body was just served stale (one build per session at a time)."""
+        try:
+            await flights.run(("fresh", chosen), fresh)
+        except Exception as exc:
+            _log.warning("day_review_refresh_failed error=%s", type(exc).__name__)
+
     @router.get("/api/ideas/day-review")
     async def day_review_view(session: Date | None = Query(default=None)):
         from ideas.session_outcomes_inputs import outcome_costs as _costs, outcome_positions as _positions
@@ -50,11 +57,19 @@ def build_router(store, trading_db: "str | Path", tracker_url: str | None = None
         if chosen is not None and chosen == clk.now(IST).date():   # the Tracker lists today's positions only
             positions, reason = await _positions(tracker_url)
 
+        def body(stale_ok: bool):
+            built = day_review.view(store, paper, marks, chosen, costs_cfg=_costs(), positions=positions,
+                                    positions_reason=reason, stale_ok=stale_ok)
+            return bool((built.get("kept") or {}).get("stale")), json_body(built)
+
         async def build():
-            return await asyncio.to_thread(lambda: json_body(day_review.view(
-                store, paper, marks, chosen, costs_cfg=_costs(), positions=positions, positions_reason=reason)))
+            return await asyncio.to_thread(body, True)
         try:
-            answer = await (build() if positions is not None or reason is not None else flights.run(chosen, build))
+            stale, answer = await (build() if positions is not None or reason is not None else flights.run(chosen, build))
+            if stale:   # DB audit 17 Nov 2026: the kept body was served, labelled; the fresh one is built behind it
+                task = asyncio.create_task(refresh(chosen, lambda: asyncio.to_thread(body, False)))
+                tasks.add(task)
+                task.add_done_callback(tasks.discard)
             if session is None and chosen is not None:
                 task = asyncio.create_task(fill_earlier(chosen, _costs()))
                 tasks.add(task)

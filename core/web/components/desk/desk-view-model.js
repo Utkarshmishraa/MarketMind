@@ -5,7 +5,7 @@
 import {coarseDuration} from '@/lib/ui-core/age.js';
 import {alertChartHref} from '@/lib/alert-chart-link';
 import {settingLine} from './take-summary';
-import {istDateWeekday} from '@/lib/ist-format';
+import {istClock, istDateWeekday} from '@/lib/ist-format';
 import {kindStrings} from './kinds';
 
 export const DESK_VIEW_PATH = '/api/ideas/desk/view';
@@ -32,13 +32,65 @@ export function kpiLine(body) {
 // the tone of a status word (presentation only; the word itself comes from the server)
 const TONES = Object.freeze({'Ready': 'act', 'New': 'act', 'Stale': 'warn', 'Thin': 'warn', 'Blocked': 'warn'});
 
-export const toneOf = status => TONES[status] || 'info';
+export const toneOf = status => (MUTED_STATUS.has(status) ? 'mute' : TONES[status] || 'info');
+const MUTED_STATUS = new Set(['Paper', 'Experimental']);
+
+/** Owner 16 Nov 2026: a paper or experimental row is measured, not takeable: visibly different (its label and the muted
+ *  chip tone) and never in Act now. */
+export const isMeasuredOnly = row => Boolean(row && (row.experimental === true || row.status === 'Paper' || row.paper === true));
 
 /** The served rows in their three bands (server order kept). A body without rows gives three empty bands. Owner 10 and
- *  12 Nov 2026: the Desk shows ideas still to take; a position you hold lives on Trades (the server sends none). */
+ *  12 Nov 2026: the Desk shows ideas still to take; a position you hold lives on Trades (the server sends none). A paper
+ *  or experimental row the server ever placed in Act now waits in Watch (owner 16 Nov 2026). */
 export function deskSections(body) {
-  const rows = (Array.isArray(body?.rows) ? body.rows : []).filter(Boolean);
+  const rows = (Array.isArray(body?.rows) ? body.rows : []).filter(Boolean)
+    .map(r => (r.band === 'act' && isMeasuredOnly(r) ? {...r, band: 'watch'} : r));
   return BANDS.map(b => ({...b, rows: rows.filter(r => r.band === b.id)}));
+}
+
+const numOf = (row, name) => (Array.isArray(row?.numbers) ? row.numbers.find(n => n && n.name === name)?.value ?? null : null);
+const factOf = (row, name) => (Array.isArray(row?.facts) ? row.facts.find(f => f && f.name === name)?.value ?? null : null);
+
+/** "until 11:30 · 42 min left" from the served `decision.until`; '' when not served; "entry window closed" once past. */
+export function timeLeft(until, now) {
+  const at = Date.parse(until || '');
+  if (!Number.isFinite(at) || !Number.isFinite(now)) return '';
+  const min = Math.floor((at - now) / 60_000);
+  if (min < 0) return 'entry window closed';
+  const clock = istClock(at);
+  return `until ${clock} · ${min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`} left`;
+}
+
+/**
+ * Owner 16 Nov 2026 ("make the UI more meaningful"): the decision facts an act-now card (and every Strategy idea) leads
+ * with, in one glance, from the served row only: what to do, entry, stop, target, the risk for one lot, the time left and
+ * why now; a Strategy idea: its legs, max profit, max loss, margin and certification. [] for any other row. The case's
+ * details below never repeat a fact shown here (`keys`).
+ */
+export function decisionFacts(row, now) {
+  if (!row) return [];
+  if (row.kind === 'strategy') {
+    const legs = Array.isArray(row.legs) ? row.legs.filter(Boolean) : [];
+    return [
+      {key: 'do', label: 'What to do', value: row.label},
+      {key: 'legs', label: 'Legs', value: legs.length ? `${legs.length}: ${legs.join(' · ')}` : null},
+      {key: 'Max profit', label: 'Max profit', value: factOf(row, 'Max profit')},
+      {key: 'Max loss', label: 'Max loss', value: factOf(row, 'Max loss') || numOf(row, 'Max loss'), tone: 'act'},
+      {key: 'Margin', label: 'Margin', value: factOf(row, 'Margin')},
+      {key: 'Certification', label: 'Certification', value: row.certification || factOf(row, 'Certification')},
+    ].filter(f => f.value);
+  }
+  if (row.band !== 'act' || row.kind !== 'idea') return [];
+  const risk = String(row.decision?.risk || '').replace(/^Risk 1 lot:\s*/, '');
+  return [
+    {key: 'do', label: 'What to do', value: row.label},
+    {key: 'Entry', label: 'Entry', value: numOf(row, 'Entry')},
+    {key: 'Stop', label: 'Stop', value: numOf(row, 'Stop'), tone: 'act'},
+    {key: 'T1', label: 'Target', value: numOf(row, 'T1')},
+    {key: 'risk', label: 'Risk for 1 lot', value: risk || null},
+    {key: 'time', label: 'Time left', value: timeLeft(row.decision?.until, now) || null},
+    {key: 'why', label: 'Why now', value: row.why || null},
+  ].filter(f => f.value);
 }
 
 /** T-3637 (owner 15 Nov 2026: off-market Ideas was one small card and an empty page): with the market closed and nothing

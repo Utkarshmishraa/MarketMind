@@ -611,7 +611,12 @@ def key_names(conn: sqlite3.Connection, keys: Iterable[str]) -> dict[str, set[st
     """key -> every ack key that means the same alert (the key, the alert id, its ``id#n`` keys and producer refs)."""
     keys = [str(k) for k in keys]
     mapping = resolve_keys(conn, keys) if has_tables(conn) else {}
-    rows, refs = _rows_and_refs(conn, set(mapping.values()))
+    return _names_of(keys, mapping, *_rows_and_refs(conn, set(mapping.values())))
+
+
+def _names_of(keys: list[str], mapping: dict[str, str], rows: dict[str, dict],
+              refs: dict[str, set[str]]) -> dict[str, set[str]]:
+    """key_names over keys already resolved (``mapping``) and their alert rows and refs already read."""
     out: dict[str, set[str]] = {}
     for key in keys:
         aid = mapping.get(key)
@@ -643,9 +648,11 @@ def ack_state(conn: sqlite3.Connection, keys: list[str], ack_rows: list[dict]) -
     re-fire does not count) from every ack row of the alert (its id, its keys and its old event-id keys)."""
     if not has_tables(conn):
         return {}
+    # DB audit 17 Nov 2026: the keys are resolved and their alert rows read ONCE (was: resolve_keys three times and
+    # the rows twice, through key_names)
     mapping = resolve_keys(conn, keys)
-    all_names = key_names(conn, list(mapping))
-    alert_rows, _ = _rows_and_refs(conn, set(mapping.values()))
+    alert_rows, refs = _rows_and_refs(conn, set(mapping.values()))
+    all_names = _names_of(list(mapping), mapping, alert_rows, refs)
     out = {}
     for key, aid in mapping.items():
         row = alert_rows.get(aid)
