@@ -10,7 +10,8 @@ import { act, createElement } from 'react';
 import { installMiniDom } from './support/mini-dom.js';
 
 const lib = vi.hoisted(() => ({ charts: [] }));
-vi.mock('@/lib/chart-interaction', () => ({
+vi.mock('@/lib/chart-interaction', async (importOriginal) => ({
+  ...(await importOriginal()),   // T-3570: the never-throwing range helpers stay real
   chartInteractionOptions: o => o, defaultWindow: () => null, stepCrosshairIndex: () => null, zoomChart() {},
   wireChartInteraction: () => () => {}, wireTouchPan: () => () => {},
 }));
