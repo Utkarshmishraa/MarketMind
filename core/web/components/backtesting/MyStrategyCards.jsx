@@ -16,6 +16,7 @@ import {SwitchButton} from './StrategySwitches';
 import {daySummary, moneyOrWait, myStrategyOrder, strategyFace} from './my-strategy-model';
 import styles from './MyStrategies.module.css';
 import own from './BacktestScreens.module.css';
+import {Chip} from '@/components/ui';
 
 const signedR = v => (typeof v === 'number' ? `${v >= 0 ? '+' : ''}${v.toFixed(3)} R` : 'not yet');
 const WHO = {all: 'stocks and indexes', stock: 'stocks', index: 'indexes', other_index: 'other indexes', NIFTY: 'NIFTY', BANKNIFTY: 'BANKNIFTY'};
@@ -54,9 +55,9 @@ export function StrategyDetail({s, line}) {
   const face = strategyFace(s);
   return <div data-testid="my-strategy-details">
     <p className={styles.faceBadges} data-testid="my-strategy-badges">
-      <span className="ui-chip" data-tone={s.enabled ? 'ok' : undefined}>{s.enabled ? 'Live alerts on' : 'Alerts off'}</span>
-      {face.grade ? <span className="ui-chip" data-tone={face.grade.tone} data-grade="">{face.grade.word}</span> : null}
-      {face.warnings.map(w => <span key={w} className="ui-chip" data-tone="act" data-warning="">{w}</span>)}
+      <Chip tone={s.enabled ? 'ok' : undefined}>{s.enabled ? 'Live alerts on' : 'Alerts off'}</Chip>
+      {face.grade ? <Chip tone={face.grade.tone} data-grade="">{face.grade.word}</Chip> : null}
+      {face.warnings.map(w => <Chip key={w} tone="act" data-warning="">{w}</Chip>)}
     </p>
     <FaceFacts facts={face.facts} label={`${face.headline}: key numbers`} />
     {line ? <p className="ui-small" data-testid="my-strategy-line"><strong>{plainText(line)}</strong></p> : null}
@@ -73,27 +74,27 @@ export const MY_COLUMNS = Object.freeze(['Setup', 'Grade', 'Backtest trades', 'A
 // rows (layout.json lists.groupRows), the rest open with the card's "more".
 // WP-1: replace the mark with the shared StatusChip icon variant once it lands.
 export const CAVEAT_KEY = '⚠ n = n caveats on that setup (hold or hover the mark to read them)';
-const caveatCell = warnings => (warnings.length ? <span className="ui-chip" data-tone="act" data-warning="" title={warnings.join(' · ')}
-  aria-label={`${warnings.length} caveat${warnings.length === 1 ? '' : 's'}: ${warnings.join(', ')}`}>⚠ {warnings.length}</span> : '—');
+const caveatCell = warnings => (warnings.length ? <Chip tone="act" data-warning="" title={warnings.join(' · ')}
+  aria-label={`${warnings.length} caveat${warnings.length === 1 ? '' : 's'}: ${warnings.join(', ')}`}>⚠ {warnings.length}</Chip> : '—');
 
 /** One row per setup (myStrategyOrder: live alerts on first, then the grade); the name opens its record in the drawer; the
  *  Monitoring cell is the setup's switch from `switches` (switch_list by family), or its on / off word when it has none. */
 export function MyStrategiesTable({list, line, switches = {}, onSaved, withKey = true}) {
   const drawer = useDrawer();
   const open = (s, face) => drawer.open({id: `my-strategy:${s.id}`, title: face.headline, size: 'wide',
-    state: face.grade ? <span className="ui-chip" data-tone={face.grade.tone}>{face.grade.word}</span> : null, body: <StrategyDetail s={s} line={line} />});
+    state: face.grade ? <Chip tone={face.grade.tone}>{face.grade.word}</Chip> : null, body: <StrategyDetail s={s} line={line} />});
   return <div className={own.tableWrap}><table className={`${own.table} ${own.wide} ${own.stackTable}`} data-testid="my-strategies-table">
     <thead><tr>{MY_COLUMNS.map(c => <th key={c} scope="col">{c}</th>)}</tr></thead>
     <tbody>{list.map(s => {
       const face = strategyFace(s);
       const sw = switches[s.family];
-      const cells = [face.grade ? <span className="ui-chip" data-tone={face.grade.tone}>{face.grade.word}</span> : 'Not graded',
+      const cells = [face.grade ? <Chip tone={face.grade.tone}>{face.grade.word}</Chip> : 'Not graded',
         factOf(face, 'n'), factOf(face, 'r'), factOf(face, 'live'),
         sw?.switch ? <SwitchButton row={sw} onSaved={onSaved} /> : (s.enabled ? 'On' : 'Off'), caveatCell(face.warnings)];
       return <tr key={s.id} data-testid="my-strategy-row" data-family={s.family} data-on={s.enabled ? 'yes' : 'no'}>
         <th scope="row" data-label={MY_COLUMNS[0]}>
           <button type="button" className={own.open} data-testid="my-strategy-open" aria-haspopup="dialog" onClick={() => open(s, face)}>{face.headline}</button>
-          {sw?.priority ? <> <span className="ui-chip" data-tone="ok" title={sw.priority.evidence} data-testid="switch-priority">{sw.priority.label}</span></> : null}
+          {sw?.priority ? <> <Chip tone="ok" title={sw.priority.evidence} data-testid="switch-priority">{sw.priority.label}</Chip></> : null}
         </th>
         {cells.map((c, i) => <td key={MY_COLUMNS[i + 1]} data-label={MY_COLUMNS[i + 1]}>{c}</td>)}
       </tr>;
@@ -119,7 +120,7 @@ export function myStrategiesCard(q, onSaved) {
   const edges = list.filter(s => s.enabled && (s.grade === 'PROVEN' || s.grade === 'SMALL EDGE')).length;
   const today = list.reduce((n, s) => n + (typeof s.today === 'number' ? s.today : 0), 0);
   return {...base, urgency: today ? 'watch' : 'info', count: list.length,
-    chip: <span className="ui-chip" data-tone={edges ? 'ok' : 'info'} data-testid="my-strategies-chip">{`${on} live · ${edges} with an edge`}</span>,
+    chip: <Chip tone={edges ? 'ok' : 'info'} data-testid="my-strategies-chip">{`${on} live · ${edges} with an edge`}</Chip>,
     body: list.length ? <MyStrategiesTable list={list.slice(0, FACE_ROWS)} line={data.line} switches={switches} onSaved={onSaved} />
       : <p className="ui-state" data-testid="my-strategies-none">No setup yet: a setup you approve for live alerts appears here with its backtest and live record.</p>,
     full: list.length > FACE_ROWS ? <MyStrategiesTable list={list.slice(FACE_ROWS)} line={data.line} switches={switches} onSaved={onSaved} withKey={false} /> : undefined,

@@ -14,6 +14,7 @@ import {sentenceMoney, signedNumber} from '@/lib/ui-core/money.js';
 import {priceLadder, rGauge} from './price-ladder';
 import {DASH, price, whenText} from './trades-words';
 import styles from './Trades.module.css';
+import {Chip} from '@/components/ui';
 
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
 // the time facts send the MIS square-off as "HH:MM" (shared/contracts/option_facts.py) and the plan exit as an IST ISO time
@@ -128,7 +129,7 @@ export function planChips(row) {
 export function PlanChips({row}) {
   const chips = planChips(row);
   return <ul className={styles.chips} aria-label="Plan and GTT" data-testid="file-plan">{chips.map(c => <li key={c.key} data-chip={c.key}>
-    <span className="ui-chip" data-tone={c.tone} title={c.help || undefined}>{c.text}</span></li>)}</ul>;
+    <Chip tone={c.tone} title={c.help || undefined}>{c.text}</Chip></li>)}</ul>;
 }
 
 /** Events and how the money is counted, folded at the bottom of the file. */

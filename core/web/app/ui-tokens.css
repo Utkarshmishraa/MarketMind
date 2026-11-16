@@ -33,6 +33,12 @@
   --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --font-mono: ui-monospace, 'Cascadia Mono', 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace;
   --space: 4px;
+  --sp1: 2px;
+  --sp2: 4px;
+  --sp3: 6px;
+  --sp4: 8px;
+  --sp5: 12px;
+  --sp6: 16px;
   --r-control: 6px;
   --r-label: 4px;
   --r-pill: 999px;

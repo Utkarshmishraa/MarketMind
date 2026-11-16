@@ -108,7 +108,16 @@ function SymbolDetail({row}: {row: SymbolRow}) {
     {row.note ? <p className={own.note} data-testid="news-no-story-detail">{row.note}</p> : null}
     {/* T-3109: the newest story's briefing at once; the others when they are opened (30 stories never ask for 30 briefings) */}
     {row.stories.map((s, i) => <StoryFull key={s.key} story={s} briefing={i === 0 ? 'open' : 'on-demand'} />)}
+    <AlsoMentioned row={row} />
   </div>;
+}
+
+/** Owner 16 Nov 2026: the list articles that only mention this stock, apart from its stories. */
+export function AlsoMentioned({row}: {row: SymbolRow}) {
+  const list = row.alsoIn || [];
+  if (!list.length) return null;
+  return <p className="ui-small" data-testid="news-also-mentioned">Also mentioned in: {list.map((s, i) => <span key={s.key}>{i ? '; ' : ''}
+    {safeHttpUrl(s.url) ? <a href={safeHttpUrl(s.url) as string} target="_blank" rel="noopener noreferrer">{s.title}</a> : s.title}</span>)}</p>;
 }
 
 /** UI WP-2 (spec N4, until the story-to-stock matcher is fixed on the server): a story naming several stocks whose
@@ -130,7 +139,7 @@ export function symbolChips(row: SymbolRow): RowChip[] {
 /** UI WP-2 (spec N3: seven rows each saying "No story in the last 3 days"): the stocks with no story are one muted
  *  line, "No news: A, B, C"; the rows are the stocks with stories. */
 export function NoNewsLine({rows}: {rows: SymbolRow[]}) {
-  const quiet = rows.filter((r) => !r.stories.length);
+  const quiet = rows.filter((r) => !r.stories.length && !(r.alsoIn || []).length);
   return quiet.length ? <p className="ui-small" data-testid="news-no-news" title={quiet[0].note || undefined}>No news: {quiet.map((r) => r.symbol).join(', ')}</p> : null;
 }
 
@@ -151,7 +160,8 @@ export function SymbolRows({rows, now}: {rows: SymbolRow[]; now: number}) {
             <span className={own.count}>{row.stories.length > 1 ? `${row.stories.length} stories` : ''}</span>
             {top ? <time className={own.time} dateTime={row.newestAt || undefined} title={top.publishedTitle}>{rowTime(row.newestAt, now)}</time> : null}
           </span>
-          <span className={own.line2} data-testid={top ? undefined : 'news-no-story'}>{top ? top.title : row.note}</span>
+          <span className={own.line2} data-testid={top ? undefined : row.alsoIn?.length ? 'news-also-mentioned-line' : 'news-no-story'}>{top ? top.title
+            : row.alsoIn?.length ? `Also mentioned in: ${row.alsoIn[0].title}${row.alsoIn.length > 1 ? ` (+${row.alsoIn.length - 1})` : ''}` : row.note}</span>
         </button>
       </li>;
     })}

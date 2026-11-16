@@ -1,5 +1,5 @@
 // T-2446: the cards of the long-term Holdings view (act now, watch, news, concentration), drawn from buildHoldingsView.
-import {DataTable} from '@/components/ui';
+import {DataTable, Chip} from '@/components/ui';
 import {exactMoney, fixed, signedNumber} from '@/lib/ui-core/money.js';
 import {NEEDS_A_LOOK_RULE} from './holdings-view';
 import {holdingsAge} from './holdings-template';
@@ -30,7 +30,7 @@ export function HoldingsAtOpen({block, showRupees}) {
   const line = holdingsAtOpenLine(block, {showRupees});
   if (!line) return null;
   return <p className="ui-state" data-testid="holdings-at-open" data-tone={line.tone} title={line.title}>
-    {line.text} <span className="ui-chip" data-tone="info">RESEARCH</span></p>;
+    {line.text} <Chip tone="info">RESEARCH</Chip></p>;
 }
 
 /** Facts beside Needs a look, never advice: the largest share of the account's holdings value and the largest loss
@@ -85,7 +85,7 @@ export function holdingsViewCards(view, {showRupees, kiteAt, closed = false, new
   const cards = [];
   const base = holdingsAge(kiteAt, closed);   // T-1811: the same age as the KPI tiles (closed off-market, never STALE)
   if (view.actNow.length) cards.push({id: 'act-now', title: 'Needs a look', ...base,
-    chip: <span className="ui-chip" data-tone="act">{view.actNow.length}</span>,
+    chip: <Chip tone="act">{view.actNow.length}</Chip>,
     body: <><p className="ui-state" data-testid="holdings-rule">{NEEDS_A_LOOK_RULE}</p>
       <HoldingsTable rows={view.actNow} showRupees={showRupees} testid="holdings-act-now" /></>});
   // UI spec HO5 (16 Nov: "Largest holding and loss" repeated the Concentration card): its lines lead Concentration

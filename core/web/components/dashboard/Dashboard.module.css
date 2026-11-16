@@ -68,7 +68,7 @@ span.sparkSvg { display: block; height: 100%; }
 .from { font-size: var(--f12); color: var(--dim); margin: 0; }
 .from[data-stale] { color: var(--act); }
 p.from { margin: 0 0 4px; flex-shrink: 0; }
-.h3 { display: flex; align-items: center; gap: 6px; font-size: var(--f12); color: var(--dim); font-weight: 600; margin: 8px 0 4px; }
+.h3 { display: flex; align-items: center; gap: var(--sp3); font-size: var(--f12); color: var(--dim); font-weight: 600; margin: var(--sp4) 0 var(--sp2); }
 .h3:first-child { margin-top: 0; }
 .notice { font-size: var(--f14); color: var(--act); margin: 0 0 6px; flex-shrink: 0; }
 .unavailable { color: var(--crit); border: 1px solid var(--critL); border-radius: 6px; padding: 6px 10px; font-size: 13.5px; margin: 0; }

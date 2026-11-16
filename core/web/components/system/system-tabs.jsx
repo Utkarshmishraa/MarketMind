@@ -8,14 +8,14 @@
 export const SYSTEM_VIEWS = Object.freeze([
   ['health', 'Health', 'Can you trade, every service, data age, slow pages and tonight’s jobs'],
   ['kite', 'Kite and accounts', 'Kite login for each account, the key and secret, API use, broker accounts'],
-  ['setup', 'Settings', 'The options lane’s strategies, every setting and switch, what each store holds and the backups'],
+  ['setup', 'Settings', 'The options lane’s strategies and scenarios, every setting and switch'],
 ]);
 
 /** Old view ids: their new page (null = Health) and the card they land on. */
 export const OLD_VIEWS = Object.freeze({
   overview: {view: null}, services: {view: null}, checks: {view: null}, accounts: {view: 'kite'},
   jobs: {view: null, at: 'jobs-chain'},
-  storage: {view: 'setup', at: 'storage-act'},
+  storage: {view: null, at: 'storage-act'},   // UI refinement ST5: the stores are Health's
   settings: {view: 'setup', at: 'settings'},
   strategies: {view: 'setup', at: 'strategy-now'},
 });

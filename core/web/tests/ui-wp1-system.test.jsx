@@ -96,6 +96,68 @@ describe('OC2: an untracked read in words', () => {
   });
 });
 
+describe('S3 / S8 / S9 / ST5 / K4 / A3 / A8: the remaining System and AI rows', () => {
+  it('S3: a slow read is named "Service · part"; off-market it is watch, no incident chip', async () => {
+    const {readName, slowCard} = await import('../components/system/SlowPages');
+    expect(readName({id: 'read:/api/trades/view/mine', label: 'Mine'})).toBe('Trades · mine');
+    const board = {slow: {enabled: true, incidents: 1, items: [{kind: 'read', id: 'read:/api/trades/view/history', label: 'History', incident: true, ms: 900, text: 'x'}]}};
+    expect(slowCard(board).urgent).toBe(true);
+    const off = slowCard(board, {offMarket: true});
+    expect([off.urgent, off.watch]).toEqual([false, true]);
+    expect(renderToStaticMarkup(off.chip)).toContain('over budget');
+  });
+
+  it('S8: backups as "1 of 4 OK"; S9: no "+0 B" memory growth', async () => {
+    const {backupsItem} = await import('../components/system/health-summary');
+    const it8 = backupsItem({storage: {backups: [{level: 'ok', name: 'a'}, {level: 'act', name: 'b', why: 'old'}, {level: 'watch', name: 'c'}, {level: 'watch', name: 'd'}]}});
+    expect(it8.figure).toMatchObject({value: '1 of 4 OK', change: ''});
+    const {memoryLines} = await import('../components/system/reliability-model');
+    const m = memoryLines({day: '2026-11-16', measures: [{id: 'memory', status: 'measured', limits: {warn_pct: 80}, services: [
+      {service: 'web', now_mb: 788, limit_mb: 12288, since_start_mb: 0, since_at: '2026-11-16T03:00:00Z', level: 'ok', why: []}]}]});
+    expect(m.web.value).not.toMatch(/\+0/);
+  });
+
+  it('ST5: storage lives on Health; Settings is the lane and every setting', async () => {
+    const {redirectFor} = await import('../components/system/system-tabs.jsx');
+    expect(redirectFor({view: 'storage'})).toBe('/system#storage-act');
+    const {setupKpis, SETUP_KPIS} = await import('../components/system/setup-model');
+    expect(SETUP_KPIS).not.toContain('backups');
+    expect(setupKpis([{id: 'verdict'}, {id: 'regime'}]).map(k => k.id)).toEqual(['verdict', 'regime']);
+  });
+
+  it('K4: the Kite strip has no broker accounts tile (the card holds them) and the help words are plain', async () => {
+    const {kiteAccountsKpis} = await import('../components/system/kite-accounts-model');
+    expect(kiteAccountsKpis({state: null, usage: undefined}).map(k => k.id)).toEqual(['login', 'use']);
+    const {ACCOUNT_HELP} = await import('../components/system/accounts/broker-meta');
+    expect(ACCOUNT_HELP.map(r => r.value)).toEqual(['Read-only link', 'Counted in holdings']);
+  });
+
+  it('A3: one model status; A8: sources grouped under each answer', async () => {
+    const {modelStatus, sourcesCard} = await import('../components/ai/ai-screens');
+    expect(modelStatus('READY', [])).toBe('Ready · loads on first question');
+    expect(modelStatus('READY', ['qwen3:8b'])).toBe('Loaded · Qwen 3 (8B)');
+    const card = sourcesCard({retrieval: {window_days: 7, answers: 2, with_sources: 1, latest: [{at: '2026-11-16T05:00:00Z', question: 'Why NIFTY fell?',
+      sources: [{title: 'A', published_at: '2026-11-15'}, {title: 'B', published_at: '2026-11-16'}]}]}});
+    expect(card.rows[1]).toMatchObject({label: 'Why NIFTY fell?', value: '2 sources'});
+  });
+});
+
+describe('S7: data collection off-market', () => {
+  it('folds the live capture rows and drops the news line when the market is closed', async () => {
+    const {default: DataCollectionBody} = await import('../components/system/DataCollection.jsx');
+    const card = {state: 'ok', word: 'Healthy', lines: [], rows: [{id: 'bars', name: 'Minute bars', word: 'Healthy', level: 'info', sentence: 's'}],
+      ticks: null, capture: null, backfill: null, coverage: [{key: 'nfo', label: 'NFO near the money', value: '0 of 120', level: 'watch', text: 't'}],
+      indices: [{key: 'NIFTY', label: 'NIFTY', value: 'Not recorded', level: 'watch', text: 'n'}]};
+    const off = renderToStaticMarkup(<DrawerProvider><DataCollectionBody card={card} offMarket /></DrawerProvider>);
+    expect(off.slice(0, off.indexOf('data-testid="data-collection-live"'))).not.toContain('0 of 120');
+    expect(off).toContain('Live capture details');
+    expect(off).not.toContain('system-news-sources-link');
+    const on = renderToStaticMarkup(<DrawerProvider><DataCollectionBody card={card} offMarket={false} /></DrawerProvider>);
+    expect(on).toContain('0 of 120');
+    expect(on).toContain('system-news-sources-link');
+  });
+});
+
 describe('S2: Needs a look lists only what needs action', () => {
   it('a succeeded job is never a look, whatever an earlier alert said', () => {
     const rows = jobRows({health: {}, overview: {jobs: [job('backtest_run', 'SUCCESS'), job('bar_parity', 'FAILED')]}, next: null});

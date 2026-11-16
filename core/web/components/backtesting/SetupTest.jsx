@@ -19,6 +19,7 @@ import {STATE_WORDS, clone, compareChoices, countText, figureText, getAt, heldWo
 import {useNamedSetupCard} from './NamedSetups';
 import IdeaChart from './IdeaChart';
 import own from './SetupTest.module.css';
+import DayInput from '@/components/ui/DayInput';
 
 const LONG_READ = 20000;
 const post = (path, body) => fetch(`${deskApi()}${path}`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
@@ -83,8 +84,8 @@ export function Groups({groups, config, problems, onChange}) {
       <summary>{group.title}</summary>{fields(group)}</details>)}
     {extras.length ? <details className={own.group} data-testid="setup-extras" open={extras.some(g => bad(g)) || undefined}>
       <summary>{`Extras · ${extras.filter(g => extraOn(g, config)).length} on`}</summary>
-      <p className={own.chips} data-testid="setup-extra-chips">{extras.map(g => <span key={g.title} className="ui-chip" data-tone={extraOn(g, config) ? 'ok' : 'mute'}
-        data-on={extraOn(g, config) ? 'yes' : 'no'}>{g.title.replace(/^Extra:\s*/, '')}</span>)}</p>
+      <p className={own.chips} data-testid="setup-extra-chips">{extras.map(g => <Chip key={g.title} tone={extraOn(g, config) ? 'ok' : 'mute'}
+        data-on={extraOn(g, config) ? 'yes' : 'no'}>{g.title.replace(/^Extra:\s*/, '')}</Chip>)}</p>
       {extras.map(group => <details className={own.group} key={group.title} open={extraOn(group, config) || bad(group) || undefined}>
         <summary>{group.title.replace(/^Extra:\s*/, '')}</summary>{fields(group)}</details>)}
     </details> : null}
@@ -255,8 +256,8 @@ export function useSetupTestCards(card = null) {
     </section>},
     {id: 'setup-run', title: 'Run it', urgency: 'info', body: !config ? null : <section aria-label="Run this setup">
       <div className={own.row}>
-        <label>From <input type="date" aria-label="From date" min={body.earliest} value={dateFrom} onChange={e => setDates({...dates, from: e.target.value})} /></label>
-        <label>To <input type="date" aria-label="To date" min={body.earliest} value={dateTo} onChange={e => setDates({...dates, to: e.target.value})} /></label>
+        <DayInput label="From" ariaLabel="From date" min={body.earliest} value={dateFrom} onChange={v => setDates({...dates, from: v})} />
+        <DayInput label="To" ariaLabel="To date" min={body.earliest} value={dateTo} onChange={v => setDates({...dates, to: v})} />
       </div>
       {['date_from', 'date_to', 'name'].map(path => problemFor(problems, path)).filter(Boolean).map(p => <p className={own.bad} key={p.path}>{p.label}: {p.text}</p>)}
       <label className={own.check} title="Also tries the settings around yours. It takes several times longer, and every one counts as a try."><input type="checkbox" data-testid="setup-nearby-switch" checked={nearby} onChange={e => setNearby(e.target.checked)} />Add nearby settings</label>

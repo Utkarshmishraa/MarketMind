@@ -64,8 +64,13 @@ export function provenanceTable() {
 export const PROVENANCE_CHIP = Object.freeze({
   REAL_LIVE: 'Live', REAL_HISTORICAL: 'Past prices', MODELLED: 'Modelled', REPLAY: 'Replay', TEST: 'Demo', PAPER_OUTCOME: 'Paper',
 });
+// A research pick (Home's watchlist, a research rule's line: the server labels it RESEARCH) is research, not a modelled
+// result: its chip says so. Chip words only; the six stored labels (PROVENANCE) are unchanged.
+const RESEARCH_CHIP = Object.freeze({key: 'RESEARCH', word: 'Research', title: 'Research: not tested yet'});
+
 /** {word, title, key} for a stored label or a PROVENANCE label in a context; an unknown one is "Modelled". */
 export function provenanceChip(raw, context) {
+  if (String(raw ?? '').trim().toUpperCase() === 'RESEARCH') return RESEARCH_CHIP;
   const key = provenanceKey(raw, context) || 'MODELLED';
   return {key, word: PROVENANCE_CHIP[key], title: PROVENANCE[key]};
 }

@@ -79,8 +79,9 @@
     "1366": {"box": 280, "side": 320, "cols": {"full": 3, "list": 2}, "kpis": 5},
     "1600": {"box": 320, "side": 360, "cols": {"full": 4, "list": 3}, "kpis": 6},
     "1920": {"box": 320, "side": 400, "cols": {"full": 4, "list": 3}, "kpis": 6},
-    "phone": {"maxWidth": 599, "landscapeMaxHeight": 500, "landscapeMaxWidth": 1023, "kpiWidth": 150, "cols": 1, "gap": 6, "pad": 6}
+    "phone": {"maxWidth": 599, "landscapeMaxHeight": 500, "landscapeMaxWidth": 1023, "kpiWidth": 150, "cols": 1, "gap": 6, "pad": 6, "kpiTiles": 4}
   },
+  "_phoneKpis": "UI refinement TO13 / H12 (review of 16 Nov 2026: 6 KPI tiles in 3 rows pushed the page below the first phone screen): on a phone a page shows bp.phone.kpiTiles tiles; the rest are in the last tile's drawer, which says +N (components/ui/KpiStrip kpisShown).",
   "viewports": {
     "laptop": {"w": 1366, "h": 768},
     "desktop": {"w": 1920, "h": 1080},

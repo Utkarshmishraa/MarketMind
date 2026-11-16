@@ -10,6 +10,16 @@ import {PAGE_NAMES} from '@/lib/page-names';
 import styles from './SystemScreens.module.css';
 
 const LIMIT = 8;
+const SERVICE = {ideas: 'Ideas', trades: 'Trades', market: 'Market data', 'market-data': 'Market data', broker: 'Kite', ai: 'AI', system: 'System', zerodha: 'Kite'};
+/** UI refinement S3 (review of 16 Nov 2026: "Mine", "View", "History" with no context): a read as "Service · part". */
+export function readName(i) {
+  const raw = String(i.label || i.name || i.id || 'Read');
+  const path = /\/api\/([a-z-]+)\/([^\s?]+)/.exec(String(i.id || i.path || ''));
+  if (!path) return raw;
+  const part = path[2].split('/').filter(Boolean).filter(w => !/^(view|v\d)$/.test(w)).map(w => w.replace(/[-_]+/g, ' ')).join(' ');
+  const svc = SERVICE[path[1]] || path[1].charAt(0).toUpperCase() + path[1].slice(1);
+  return part ? `${svc} · ${part}` : svc;
+}
 
 /** The card's facts from board.slow: null when there is no card to draw. */
 export function slowView(slow) {
@@ -18,7 +28,7 @@ export function slowView(slow) {
   const rows = items.slice(0, LIMIT).map(i => ({
     id: `${i.kind}:${i.id}`, kind: i.kind, incident: Boolean(i.incident),
     // the glance row's name and its slow-reply time; the server's sentence opens in the drawer
-    name: i.kind === 'page' && PAGE_NAMES[i.id] ? PAGE_NAMES[i.id] : String(i.label || i.name || i.id || 'Read'),
+    name: i.kind === 'page' && PAGE_NAMES[i.id] ? PAGE_NAMES[i.id] : readName(i),
     time: fmtMs(i.p95_ms ?? i.ms) || '—',
     // the page's own name from the web app's one page list; the server text keeps everything after it
     text: i.kind === 'page' && PAGE_NAMES[i.id] ? String(i.text || '').replace(String(i.label || ''), PAGE_NAMES[i.id]) : String(i.text || ''),
@@ -46,10 +56,12 @@ export function SlowPagesBody({view}) {
   </div>;
 }
 
-/** The PageLayout card, or null; `urgent` = something is over budget (System places it with the act-now cards). */
-export function slowCard(board) {
+/** The PageLayout card, or null; `urgent` = something is over budget (System places it with the act-now cards).
+ *  UI refinement S3 / X17: `offMarket` (the shell's session) makes it watch, never act now, and no incident chip. */
+export function slowCard(board, {offMarket = false} = {}) {
   const view = slowView(board?.slow);
   if (!view) return null;
-  return {id: 'slow', title: 'Slow pages and APIs', urgent: view.rows.length > 0, chip: <Chip tone={view.chip[1]}>{view.chip[0]}</Chip>,
+  const chip = offMarket && view.chip[0] === 'incident' ? ['over budget', 'act'] : view.chip;
+  return {id: 'slow', title: 'Slow pages and APIs', urgent: view.rows.length > 0 && !offMarket, watch: view.rows.length > 0, chip: <Chip tone={chip[1]}>{chip[0]}</Chip>,
     asOf: board?.slow?.computed_at || null, staleAfterS: 120, body: <SlowPagesBody view={view} />};
 }

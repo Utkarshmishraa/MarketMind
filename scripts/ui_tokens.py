@@ -62,6 +62,7 @@ def render_css(tokens: dict, layout: dict) -> str:
     base += [("body-fs", _fluid(tokens["body"]["phone"], tokens["body"]["desktop"], fluid))]
     base += [(f"font-{k}", v) for k, v in tokens["font"].items()]
     base += [("space", _px(tokens["space"]["step"]))]
+    base += [(k, _px(v)) for k, v in tokens["space"].get("scale", {}).items()]   # the one spacing scale (--s1 .. --s6)
     base += [(f"r-{k}", _px(v)) for k, v in tokens["radius"].items()]
     base += [("top-h", _px(layout["topH"])), ("header-gap", _px(layout["header"]["gap"])),("strip-h", _px(layout["stripH"])), ("ticker-index-gap", _px(layout["ticker"]["indexGap"])),
              ("ticker-phone-min-w", _px(layout["ticker"]["phoneMinW"])),

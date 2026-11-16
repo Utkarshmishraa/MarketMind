@@ -29,7 +29,7 @@
 /* owner 10 Nov 2026: one left-menu section (components/ui/SideSection) and its rows, the old Desk lane spacing */
 .ui-side-section, .ui-side-rows { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .ui-side-controls { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--space); margin: 0; font-size: var(--f12); }
-.ui-side-head { display: flex; align-items: baseline; gap: var(--space); justify-content: flex-start; padding: 4px 2px 2px; font-size: var(--f12); letter-spacing: .06em; color: var(--muted); font-weight: 600; text-transform: uppercase; flex: none; }
+.ui-side-head { display: flex; align-items: baseline; gap: var(--space); justify-content: flex-start; padding: 4px 2px 2px; font-size: var(--f12); color: var(--muted); font-weight: 600; flex: none; }
 .ui-side-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ui-side-count { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 400; }
 .ui-side-item[data-active] { background: var(--panel2); box-shadow: inset 0 0 0 2px var(--lineStrong); }
@@ -313,6 +313,8 @@
   /* Page modules can set their own rows; the shared rule wins so every KPI has room for wrapped copy. */
   .ui-page .ui-kpis .ui-kpi { height: auto; min-height: calc(var(--kpi-h) + 48px); grid-template-rows: auto auto; }
   .ui-page .ui-kpis .ui-kpi-l2 { height: auto; overflow: visible; }
+  /* UI refinement TO13 / H12: tiles past bp.phone.kpis are folded into the last tile's drawer ("+N"), not drawn */
+  .ui-kpis > .ui-kpi[data-kpi-hidden] { display: none; }
   /* UI refinement L6: an odd last tile takes the whole row, never a lone half-width tile */
   .ui-kpis > .ui-kpi:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
@@ -342,3 +344,10 @@
 .ui-fact dd { margin: 0; font-size: var(--f14); line-height: 18px; color: var(--text); font-variant-numeric: tabular-nums; overflow-wrap: break-word; min-width: 0; }
 .ui-fact dd[data-tone="calm"] { color: var(--text); }
 .ui-factlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: var(--f14); line-height: 18px; font-variant-numeric: tabular-nums; }
+/* Owner 16 Nov 2026 (one look): the ONE row of choice chips (components/ui/ChoiceChips): pressed buttons that wrap */
+.ui-choices { display: flex; flex-wrap: wrap; gap: var(--gap); min-width: 0; }
+.ui-choices > button { max-width: 100%; overflow-wrap: break-word; }
+.ui-choice-note { color: var(--muted); font-size: var(--f12); }
+/* UI refinement RT8: the one day picker (components/ui/DayInput): the field and the day in the app's words beside it */
+.ui-day-input { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp2); }
+.ui-day-words { color: var(--muted); font-size: var(--f12); }

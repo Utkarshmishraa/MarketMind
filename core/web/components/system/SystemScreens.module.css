@@ -71,3 +71,9 @@
 .pairs > div { display: grid; grid-template-columns: 9em minmax(0, 1fr); gap: 8px; }
 .pairs dt { color: var(--muted); }
 .pairs dd { margin: 0; overflow-wrap: break-word; }
+/* UI refinement K6 (review of 16 Nov 2026: 62 small tap targets, a body scrolling sideways on a phone): every button is a
+   touch target and a row's value wraps under its label */
+@media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
+  .btn { min-height: var(--touch-target); }
+  .row dd { white-space: normal; text-align: left; }
+}

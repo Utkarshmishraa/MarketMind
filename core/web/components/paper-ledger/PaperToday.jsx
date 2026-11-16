@@ -46,7 +46,7 @@ function TradeRow({row}) {
     <td>{row.exitPrice}</td>
     <td data-tone={row.tone}>{row.r}</td>
     <td data-tone={row.tone}>{row.rupees}</td>
-    <td><span className="ui-chip" data-tone={REASON_TONE[reason] || 'info'} data-testid="paper-today-reason">{reason}</span></td>
+    <td><Chip tone={REASON_TONE[reason] || 'info'} data-testid="paper-today-reason">{reason}</Chip></td>
   </tr>;
 }
 
@@ -93,7 +93,7 @@ export function usePaperTodayCards() {
   if (!view.open) return [closedCard];
   const openCard = {id: 'paper-open', title: 'Open now, not booked', w: 1, provenance: label, urgency: 'watch', help: HELP,
     count: view.open.count, asOf: view.asOf, staleAfterS: view.live ? 120 : undefined, closed: !view.live,
-    chip: <span className="ui-chip" data-tone={view.open.tone === 'loss' ? 'act' : 'info'} data-testid="paper-open-net">{view.open.text}</span>,
+    chip: <Chip tone={view.open.tone === 'loss' ? 'act' : 'info'} data-testid="paper-open-net">{view.open.text}</Chip>,
     body: <div data-testid="paper-open-card">{view.openGroups.map(g => <Group key={g.key} group={g} />)}</div>,
     footer: 'Not booked until it exits'};
   return [openCard, closedCard];

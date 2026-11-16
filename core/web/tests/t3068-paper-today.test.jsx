@@ -9,7 +9,7 @@ vi.mock('@/hooks/usePaperLedger', () => ({
   usePaperToday: () => globalThis.__today,
 }));
 vi.mock('@/components/ui', () => ({
-  Chip: ({children, tone}) => <b data-chip={tone}>{children}</b>,
+  Chip: ({children, tone, ...rest}) => <b data-chip={tone} {...rest}>{children}</b>,
   useDrawer: () => ({open: vi.fn(), close: vi.fn(), openId: null}),
   FactTiles: ({tiles, testId}) => <div data-testid={testId}>{tiles.map(t => <i key={t.key} data-tile={t.key}>{`${t.label}: ${t.value}`}</i>)}</div>,
   DetailPanel: ({tiles = [], why, rows = [], testId}) => <div data-testid={testId || 'detail'}>{tiles.map(t => <i key={t.key} data-tile={t.key}>{`${t.label}: ${t.value}`}</i>)}

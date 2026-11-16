@@ -35,7 +35,7 @@ export const DETAIL_LINKS = Object.freeze({
   cal: ['/home', 'Home events'],
   cash: ['/system?view=kite', 'Kite and accounts'],
   jobs: ['/system#jobs-chain', 'Jobs'],
-  backups: ['/system?view=setup#storage-act', 'Storage'],
+  backups: ['/system#storage-act', 'Storage'],
 });
 /**
  * The readiness areas of the Health page, in reading order (watch: Trading readiness, Automation; info: Safety). An
@@ -47,7 +47,7 @@ export const HEALTH_AREAS = Object.freeze([
   {id: 'automation', title: 'Automation', items: ['jobs', 'services', 'rec', 'machine'], kpi: 'Running',
     links: [['/system#jobs-chain', 'Jobs']]},
   {id: 'safety', title: 'Safety', items: ['backups', 'incidents'], kpi: 'Safe',
-    links: [['/system?view=setup#storage-act', 'Storage']]},
+    links: [['/system#storage-act', 'Storage']]},
 ]);
 /** The short name of each item (the KPI's change line names the item that is not fine; <= 12 characters). */
 export const SHORT = Object.freeze({readiness: 'Readiness', kite: 'Kite login', ban: 'Ban list', cal: 'Calendar', data: 'Data',
@@ -81,7 +81,7 @@ const FIXES = Object.freeze({
   rec: {todo: 'Start the session recorder by hand (the operations guide says how).', action: null},
 });
 const TAB_NAMES = Object.freeze({'/system?view=kite': 'Kite and accounts', '/system#jobs-chain': 'Jobs', '/system#ban': 'F&O ban list',
-  '/system?view=setup': 'Settings', '/system?view=setup#storage-act': 'Storage', '/system': 'Health'});
+  '/system?view=setup': 'Settings', '/system#storage-act': 'Storage', '/system': 'Health'});
 
 /** One served readiness item (lib/readiness.js readinessItems) as a Health item: its level, glance (the row's short
  *  state) and words (the drawer's sentence) as served; a server without a glance gives the level word, never the
@@ -193,7 +193,8 @@ export function backupsItem({storage, storageFailed = false}) {
   if (!backups.length) return item('backups', title, 'watch', 'None recorded', 'No backup result was recorded.', {todo: 'Open Storage to see which copy has never run.', action: go('backups')});
   const bad = backups.filter(b => b.level !== 'ok');
   const meta = `${backups.length - bad.length} of ${backups.length} current`;
-  const figure = {value: `${backups.length - bad.length} of ${backups.length}`, change: bad.length ? `${bad.length} to check` : 'all current'};
+  // UI refinement S8: one plain figure, "1 of 4 OK"; what to check is the tile's tooltip and the Backups card
+  const figure = {value: `${backups.length - bad.length} of ${backups.length} OK`, change: '', help: bad.length ? `${bad.length} to check.` : 'All current.'};
   const line = b => `${b.name}${b.word ? ` ${String(b.word).toLowerCase()}` : ''}${b.why ? ` (${plainText(b.why)})` : ''}`;
   const short = b => `${b.name}${b.word ? ` ${String(b.word).toLowerCase()}` : ''}`;
   const acts = bad.filter(b => b.level === 'act');

@@ -4,6 +4,7 @@ import {loadFnoBanList} from '@/lib/api-client';
 import {buildBanPayload,defaultBanDate,loadedMessage,parseBanListText} from '@/lib/ban-list';
 import {useServedSchedule} from '@/hooks/query-core';
 import styles from './BanListPanel.module.css';
+import DayInput from '@/components/ui/DayInput';
 
 // T-216: manual F&O ban-list load. Shown open while batch health says the list is missing, collapsed otherwise.
 // Nothing is stored in the browser; the Orchestrator route keeps its own cross-site guard and validation.
@@ -29,7 +30,7 @@ export default function BanListPanel({missing=false,onLoaded=()=>{},load=loadFno
       <p className={styles.empty}>Paste NSE's list ("Securities in Ban For Trade Date 06-OCT-2026:" then "1,SYMBOL" rows), one symbol per line, or comma-separated symbols. Replaces the list for the chosen date.</p>
       <label>Ban list<textarea aria-label="Ban list text" rows={5} value={text} onChange={e=>setText(e.target.value)} disabled={noBans} placeholder={'Securities in Ban For Trade Date 06-OCT-2026:\n1,SAIL'}/></label>
       <div className={styles.toolbar}>
-        <label>Trade date<input type="date" aria-label="Trade date" value={date} onChange={e=>setDateEdit(e.target.value)}/></label>
+        <DayInput label="Trade date" value={date} onChange={setDateEdit} />
         <label><input type="checkbox" checked={noBans} onChange={e=>setNoBans(e.target.checked)}/> No stocks in ban</label>
         <button type="submit" className="ui-btn" disabled={busy}>{busy?'Loading…':'Load'}</button>
       </div>

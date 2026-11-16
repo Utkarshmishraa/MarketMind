@@ -14,9 +14,13 @@
   "/kite-callback": "the Kite login callback hands the request token on and leaves at once; it draws no page"
  },
  "debt": {
+  "components/BanListPanel.module.css": {
+   "spacePx": 6
+  },
   "components/DevelopmentBoard.module.css": {
    "fontPx": 26,
-   "gridRule": 2
+   "gridRule": 2,
+   "spacePx": 41
   },
   "components/PageCrash.jsx": {
    "inlineStyle": 4
@@ -24,18 +28,33 @@
   "components/RouteBoundaryState.tsx": {
    "inlineStyle": 4
   },
+  "components/ai/AiBoard.module.css": {
+   "spacePx": 3
+  },
+  "components/ai/AiPage.module.css": {
+   "spacePx": 1
+  },
   "components/ai/AiRoundCards.tsx": {
    "inlineStyle": 3
   },
   "components/ai/AiRounds.module.css": {
-   "gridRule": 1
+   "gridRule": 1,
+   "spacePx": 7
+  },
+  "components/ai/news/News.module.css": {
+   "spacePx": 19
+  },
+  "components/alerts-global/AlertBox.module.css": {
+   "spacePx": 19
   },
   "components/ask/AskMarketMind.module.css": {
    "colour": 2,
-   "gridRule": 3
+   "gridRule": 3,
+   "spacePx": 22
   },
   "components/backtesting/BacktestScreens.module.css": {
-   "gridRule": 9
+   "gridRule": 9,
+   "spacePx": 39
   },
   "components/backtesting/BacktestTestDayRuns.jsx": {
    "table": 1
@@ -45,13 +64,15 @@
    "table": 1
   },
   "components/backtesting/DayReview.module.css": {
-   "gridRule": 1
+   "gridRule": 1,
+   "spacePx": 18
   },
   "components/backtesting/FamilyDetail.jsx": {
    "table": 2
   },
   "components/backtesting/MyStrategies.module.css": {
-   "gridRule": 3
+   "gridRule": 3,
+   "spacePx": 29
   },
   "components/backtesting/MyStrategyCards.jsx": {
    "table": 1
@@ -62,14 +83,19 @@
   "components/backtesting/ResearchFamilies.jsx": {
    "table": 1
   },
+  "components/backtesting/Review.module.css": {
+   "spacePx": 14
+  },
   "components/backtesting/SetupTest.jsx": {
    "inlineStyle": 2
   },
   "components/backtesting/SetupTest.module.css": {
-   "gridRule": 3
+   "gridRule": 3,
+   "spacePx": 29
   },
   "components/backtesting/StrategyRegister.module.css": {
-   "fontPx": 1
+   "fontPx": 1,
+   "spacePx": 6
   },
   "components/chart/ChartCards.jsx": {
    "inlineStyle": 1
@@ -84,40 +110,48 @@
    "inlineStyle": 1
   },
   "components/chart/ContractQuickView.module.css": {
-   "gridRule": 2
+   "gridRule": 2,
+   "spacePx": 7
   },
   "components/chart/PairedChart.jsx": {
    "inlineStyle": 1
   },
   "components/chart/PairedChart.module.css": {
-   "fontPx": 4
+   "fontPx": 4,
+   "spacePx": 7
   },
   "components/dashboard/Dashboard.module.css": {
    "fontPx": 3,
-   "gridRule": 5
+   "gridRule": 5,
+   "spacePx": 45
   },
   "components/dashboard/IndexSpark.jsx": {
    "inlineStyle": 2
   },
   "components/dashboard/TomorrowWatchlist.module.css": {
-   "gridRule": 1
+   "gridRule": 1,
+   "spacePx": 10
   },
   "components/dashboard/parts.jsx": {
    "inlineStyle": 8
   },
   "components/desk/DeskView.module.css": {
-   "gridRule": 3
+   "gridRule": 2,
+   "spacePx": 21
   },
   "components/desk/case/Case.module.css": {
    "colour": 1,
-   "gridRule": 3
+   "gridRule": 3,
+   "spacePx": 22
   },
   "components/development/architecture/ArchitectureView.module.css": {
    "fontPx": 14,
-   "gridRule": 2
+   "gridRule": 2,
+   "spacePx": 15
   },
   "components/logs/Logs.module.css": {
-   "gridRule": 1
+   "gridRule": 1,
+   "spacePx": 14
   },
   "components/logs/LogsPage.jsx": {
    "table": 1
@@ -134,7 +168,8 @@
   },
   "components/market-insight/MarketInsight.module.css": {
    "fontPx": 17,
-   "gridRule": 5
+   "gridRule": 5,
+   "spacePx": 28
   },
   "components/market-insight/OiAnalyticsTab.jsx": {
    "inlineStyle": 11
@@ -151,6 +186,9 @@
   "components/market-insight/Questions.jsx": {
    "inlineStyle": 16,
    "table": 3
+  },
+  "components/market-insight/ResearchPage.module.css": {
+   "spacePx": 6
   },
   "components/market-insight/SignalRadarTab.jsx": {
    "inlineStyle": 2
@@ -171,7 +209,11 @@
    "table": 1
   },
   "components/paper-ledger/PaperToday.module.css": {
-   "gridRule": 1
+   "gridRule": 1,
+   "spacePx": 7
+  },
+  "components/personal/CopyKiteSymbol.module.css": {
+   "spacePx": 1
   },
   "components/portfolio/QuoteAge.tsx": {
    "inlineStyle": 2
@@ -182,12 +224,15 @@
   "components/portfolio/mutual-funds.jsx": {
    "table": 1
   },
+  "components/portfolio/portfolio.module.css": {
+   "spacePx": 1
+  },
   "components/settings/KiteSection.jsx": {
    "table": 1
   },
   "components/settings/Settings.module.css": {
-   "fontPx": 7,
-   "gridRule": 2
+   "gridRule": 2,
+   "spacePx": 17
   },
   "components/settings/parts.jsx": {
    "ownPiece": 2
@@ -197,7 +242,11 @@
   },
   "components/shell/Shell.module.css": {
    "colour": 4,
-   "gridRule": 3
+   "gridRule": 3,
+   "spacePx": 51
+  },
+  "components/system/ResearchOperations.module.css": {
+   "spacePx": 14
   },
   "components/system/ServiceCards.jsx": {
    "ownPiece": 1
@@ -206,14 +255,16 @@
    "ownPiece": 1
   },
   "components/system/StorageCards.module.css": {
-   "gridRule": 1
+   "gridRule": 1,
+   "spacePx": 7
   },
   "components/system/SystemScreens.module.css": {
-   "gridRule": 3
+   "gridRule": 3,
+   "spacePx": 38
   },
   "components/system/accounts/Accounts.module.css": {
-   "fontPx": 12,
-   "gridRule": 2
+   "gridRule": 2,
+   "spacePx": 15
   },
   "components/trades/ExecutionBlock.jsx": {
    "table": 1
@@ -233,17 +284,20 @@
   },
   "components/trades/Trades.module.css": {
    "fontPx": 2,
-   "gridRule": 9
+   "gridRule": 9,
+   "spacePx": 57
   },
   "components/trades/history/History.module.css": {
    "fontPx": 1,
-   "gridRule": 2
+   "gridRule": 2,
+   "spacePx": 17
   },
   "components/trades/history/HistoryCards.jsx": {
    "table": 3
   },
   "components/trades/history/Journal.module.css": {
-   "gridRule": 2
+   "gridRule": 2,
+   "spacePx": 10
   },
   "components/trades/history/ManualTable.jsx": {
    "table": 1
@@ -252,7 +306,8 @@
    "table": 1
   },
   "components/trades/strategies/Strategies.module.css": {
-   "gridRule": 1
+   "gridRule": 1,
+   "spacePx": 10
   },
   "components/trades/strategies/StrategyCard.jsx": {
    "table": 1

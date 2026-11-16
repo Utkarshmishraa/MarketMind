@@ -32,7 +32,7 @@ async function landing(params) {
 describe('T-3409 every old System address lands on its new home', () => {
   it.each([
     [{view: 'jobs'}, '/system#jobs-chain'],
-    [{view: 'storage'}, '/system?view=setup#storage-act'],
+    [{view: 'storage'}, '/system#storage-act'],   // UI refinement ST5: the stores are Health's
     [{view: 'settings'}, '/system?view=setup#settings'],
     [{view: 'strategies'}, '/system?view=setup#strategy-now'],
     [{tab: 'ai'}, '/ai'],
@@ -54,15 +54,16 @@ describe('T-3409 every old System address lands on its new home', () => {
 });
 
 describe('T-3409 the card an old address names is on its new page; merged cards keep their facts', () => {
-  it('Setup draws the strategies, settings and storage cards an old Strategies, Settings or Storage address lands on', async () => {
+  it('Setup draws the strategies and settings cards an old Strategies or Settings address lands on', async () => {
     F.view = viewOf({strategies: STRATEGIES, storage: STORAGE, settings: {settings: [{id: 'alerts.budget', label: 'Alerts budget', group: 'Alerts',
       value: 1, enforcement: 'ADVISORY'}]}});
     const {default: SetupView} = await import('../components/system/SetupView.jsx');
     const html = renderWithQuery(<SetupView />);
-    for (const id of ['strategy-now', 'settings', 'storage-act', 'stores-copies', 'strategy-scenarios']) expect(html, id).toContain(`data-card="${id}"`);
+    for (const id of ['strategy-now', 'settings', 'strategy-scenarios']) expect(html, id).toContain(`data-card="${id}"`);
+    for (const id of ['storage-act', 'stores-copies']) expect(html, id).not.toContain(`data-card="${id}"`);   // UI refinement ST5: on Health
     expect(html).toContain('Alerts budget');
     expect(html).toContain('lane-regime-router');   // the strategies' research results stay
-    for (const s of STORAGE.stores) expect(html, s.id).toContain(`data-store-row="${s.id}"`);   // every store stays
+    for (const s of STORAGE.stores) expect(html, s.id).not.toContain(`data-store-row="${s.id}"`);   // UI refinement ST5: on Health
   });
 });
 

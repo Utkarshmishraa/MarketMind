@@ -57,13 +57,12 @@ describe('System › Services and jobs (T-2507: Jobs joined it; Kite API use is 
     expect(fig).toMatchObject({value: '0.9 of 1/s', family: 'Quotes', percent: 90});
     expect(kiteUseFigure(BOARD_AI_ON.header.kite_usage).value).toBe('0 of ?/s');   // no last-minute counts: never a made-up limit
     expect(kiteUseFigure(null)).toBeNull();
-    const k = byId(kiteAccountsKpis({state: {code: 'CONNECTED', tone: 'ok', validUntil: '06:00 tomorrow', line: 'x'}, usage, accounts: [{id: 1, nickname: 'Main', active: true}]}));
-    expect(Object.keys(k)).toEqual(['login', 'use', 'accounts']);
+    const k = byId(kiteAccountsKpis({state: {code: 'CONNECTED', tone: 'ok', validUntil: '06:00 tomorrow', line: 'x'}, usage}));
+    expect(Object.keys(k)).toEqual(['login', 'use']);   // UI refinement K4: the broker accounts are their card's
     expect(k.login).toMatchObject({value: 'Logged in', change: 'until 06:00 tomorrow'});
     expect(k.use).toMatchObject({value: fig.value, state: 'act'});
-    expect(k.accounts).toMatchObject({value: '1', change: 'Main'});
     expect(kiteUsageRows(usage).map(r => r.id)).toEqual(['quote', 'historical', 'other']);
-    expect(byId(kiteAccountsKpis({state: null, usage: null, boardFailed: true, accounts: null, accountsFailed: true})).use.reason).toBe('the operations board did not answer');
+    expect(byId(kiteAccountsKpis({state: null, usage: null, boardFailed: true})).use.reason).toBe('the operations board did not answer');
   });
 });
 

@@ -4,20 +4,33 @@
 //           strike band with the F&O contracts captured now and not captured (never 'complete')
 //   drawer  the card's title: the market phase, the headline, the gap window and every row's sentence
 // Plain words from the service (core/orchestrator/data_collection.py) through ./data-collection; read-only.
+import {useContext} from 'react';
 import GlanceRows from '@/components/ui/GlanceRows';
+import {EmptySessionContext} from '@/components/ui/EmptyState';
+import {offMarketMode} from '@/lib/ui-core/session-mode.js';
 import styles from './SystemScreens.module.css';
 
-export default function DataCollectionBody({card}) {
+/** UI refinement S7 (review of 16 Nov 2026, off-market: 8 rows "0 of N captured", 6 indices "Not recorded" and an empty
+ *  news line on the face): off-market (the shell's session) the face is the datasets, the ticks and the backfill; the
+ *  live capture rows (strike bands, indices) fold into "Live capture details", and the news link is left out. */
+export default function DataCollectionBody({card, offMarket: forced}) {
+  const session = useContext(EmptySessionContext);
+  const offMarket = forced ?? offMarketMode(session);
+  const live = [...(card.coverage || []).map(c => ({key: `coverage-${c.key}`, label: c.label, value: c.value, level: c.level, sentence: c.text, testId: `data-coverage-${c.key}`})),
+    // T-3660: every recorded index, its ticks held or "Not recorded"
+    ...(card.indices || []).map(c => ({key: `index-${c.key}`, label: c.label, value: c.value, level: c.level, sentence: c.text, testId: `data-index-${c.key}`}))];
   const rows = [...card.rows.map(r => ({key: r.id, label: r.name, value: r.word, level: r.level, sentence: r.sentence, testId: `data-row-${r.id}`})),
     ...(card.ticks ? [{key: 'ticks', label: card.ticks.label, value: card.ticks.value, level: card.ticks.level, sentence: card.ticks.text, testId: 'data-collection-ticks'}] : []),
     ...(card.capture ? [{key: 'capture', label: card.capture.label, value: card.capture.value, level: card.capture.level, sentence: card.capture.text, testId: 'data-collection-capture'}] : []),
-    ...(card.coverage || []).map(c => ({key: `coverage-${c.key}`, label: c.label, value: c.value, level: c.level, sentence: c.text, testId: `data-coverage-${c.key}`})),
-    // T-3660: every recorded index, its ticks held or "Not recorded"
-    ...(card.indices || []).map(c => ({key: `index-${c.key}`, label: c.label, value: c.value, level: c.level, sentence: c.text, testId: `data-index-${c.key}`})),
+    ...(offMarket ? [] : live),
     ...(card.backfill ? [{key: 'backfill', label: card.backfill.label, value: card.backfill.value, level: card.backfill.level, sentence: card.backfill.text, testId: 'data-collection-backfill'}] : [])];
-  return <div data-testid="system-data-collection" data-state={card.state}>
+  return <div data-testid="system-data-collection" data-state={card.state} data-off-market={offMarket ? 'true' : undefined}>
     {rows.length ? <GlanceRows scope="data" label="Datasets" rows={rows} /> : <p className="ui-state" title={card.lines.join(' ')}>{card.word || 'Reading'}</p>}
-    <NewsSourcesLink />
+    {offMarket && live.length ? <details className={styles.group} data-testid="data-collection-live">
+      <summary>Live capture details <span>{live.length}</span></summary>
+      <GlanceRows scope="data-live" label="Live capture details" rows={live} />
+    </details> : null}
+    {offMarket ? null : <NewsSourcesLink />}
   </div>;
 }
 

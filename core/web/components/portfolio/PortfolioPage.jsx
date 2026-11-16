@@ -3,7 +3,7 @@
 // Trades › Holdings: the Kite holdings, read-only (T-2590, owner 1 Nov 2026: the manual-holdings import, its imported list,
 // the Insights and Portfolio summary cards that read only that list, and the per-holding analysis opened from it are
 // deleted; Kite holdings show by themselves and nothing is held outside Kite).
-import {DataTable} from '@/components/ui';
+import {DataTable, Chip} from '@/components/ui';
 import { useMemo } from 'react';
 import styles from './portfolio.module.css';
 import {exactMoney, fixed} from '@/lib/ui-core/money.js';
@@ -105,7 +105,7 @@ export default function PortfolioPage() {
   const closed = !marketOpen;   // T-1811: the one session answer for the tiles, the cards and the rows
   const kiteCard = {id: 'kite', title: 'Kite holdings', ...holdingsAge(kite ? kiteAt : null, closed), w: 2,   // wide (spec 3.3 R3: a table): its 6 columns never fit one column (t1095)
     ...(kite || readFailed ? {} : {state: kiteReason ? 'na' : undefined, reason: kiteReason || undefined}),
-    chip: <span className="ui-chip" data-tone={broker.tone === 'good' ? 'ok' : broker.tone === 'warn' ? 'act' : 'info'}>{kite ? 'read-only' : 'not read'}</span>,
+    chip: <Chip tone={broker.tone === 'good' ? 'ok' : broker.tone === 'warn' ? 'act' : 'info'}>{kite ? 'read-only' : 'not read'}</Chip>,
     body: readFailed ? <ErrorState what="your Kite holdings" lastGood={null} onRetry={() => portfolio.kiteHoldings.refetch()}
       detail={portfolio.kiteHoldings.error?.message || 'no answer'} />
       : <KiteHoldingsBody rows={kiteRows} broker={broker} showRupees={showRupees} checkedAt={held?.syncedAt} closed={closed}
@@ -167,7 +167,7 @@ export function accountHoldingsCards(groups, {showRupees = false, closed = false
     const reason = g.ok ? undefined : notLoggedIn ? `${name}: not logged in to Kite` : broker.detail || broker.title;
     return {id: i === 0 ? 'kite' : `kite-${g.account}`, title: groups.length > 1 ? `Kite holdings · ${name}` : 'Kite holdings', ...holdingsAge(kite ? g.syncedAt || null : null, closed), w: 2,
       ...(kite ? {} : {state: 'na', reason}),
-      chip: <span className="ui-chip" data-tone={broker.tone === 'good' ? 'ok' : broker.tone === 'warn' ? 'act' : 'info'}>{notLoggedIn ? 'not logged in' : kite ? 'read-only' : 'not read'}</span>,
+      chip: <Chip tone={broker.tone === 'good' ? 'ok' : broker.tone === 'warn' ? 'act' : 'info'}>{notLoggedIn ? 'not logged in' : kite ? 'read-only' : 'not read'}</Chip>,
       body: <div data-testid="kite-account-group" data-account={g.account} data-role={g.role}>
         {notLoggedIn ? <p className="ui-state" role="status" data-state="not-logged-in">{broker.title}. {broker.detail}</p>
           : <KiteHoldingsBody rows={g.rows || []} broker={broker} showRupees={showRupees} checkedAt={g.syncedAt} closed={closed}

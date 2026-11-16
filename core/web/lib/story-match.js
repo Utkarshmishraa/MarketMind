@@ -15,6 +15,27 @@ export function storySymbols(story) {
 }
 
 /** Symbol -> the stories naming it, in the stories' order (each story once per symbol). With `symbols`, only those. */
+/** The stocks a story only mentions (the news service's `mentions`: named in a list article, not its subject), upper
+ *  case, never one of its own symbols. Owner 16 Nov 2026: such a story is "also mentioned in" for that stock, never
+ *  its main story, and never counted as news about it. */
+export function storyMentions(story) {
+  const own = new Set(storySymbols(story));
+  return [...new Set((Array.isArray(story?.mentions) ? story.mentions : []).map(m => String(m).toUpperCase()).filter(m => m && !own.has(m)))];
+}
+
+/** symbol -> the stories that only mention it (storyMentions), for `symbols` (all when null). */
+export function storiesMentioning(stories, symbols = null) {
+  const want = symbols ? new Set([...symbols].map(s => String(s).toUpperCase())) : null;
+  const out = new Map();
+  for (const story of stories || []) {
+    for (const sym of storyMentions(story)) {
+      if (want && !want.has(sym)) continue;
+      out.set(sym, [...(out.get(sym) || []), story]);
+    }
+  }
+  return out;
+}
+
 export function storiesAbout(stories, symbols = null) {
   const want = symbols ? new Set([...symbols].map(s => String(s).toUpperCase())) : null;
   const out = new Map();

@@ -61,7 +61,7 @@ describe('T-2445 health summary', () => {
     }
     const all = byId(s.items);
     expect(all.kite).toMatchObject({word: 'Act now', text: 'Kite login needed: the token has expired', action: {kind: 'login', label: 'Log in on Kite'}});
-    expect(all.backups.action).toMatchObject({kind: 'link', href: '/system?view=setup#storage-act'});   // T-3409: Storage joined Setup
+    expect(all.backups.action).toMatchObject({kind: 'link', href: '/system#storage-act'});   // UI refinement ST5: the stores are Health's
   });
 
   it('says a read that did not answer plainly (could not check), never as fine', () => {
@@ -137,7 +137,7 @@ describe('T-2445 System tabs', () => {
     for (const old of ['jobs', 'storage', 'settings', 'strategies', 'nope']) expect(viewOf(old), old).toBe('health');
     expect(SYSTEM_VIEWS.map(([id]) => id)).toEqual(['health', 'kite', 'setup']);
     expect(redirectFor({view: 'jobs'})).toBe('/system#jobs-chain');
-    expect(redirectFor({view: 'storage'})).toBe('/system?view=setup#storage-act');
+    expect(redirectFor({view: 'storage'})).toBe('/system#storage-act');   // UI refinement ST5
     expect(redirectFor({view: 'settings'})).toBe('/system?view=setup#settings');
     expect(redirectFor({view: 'strategies'})).toBe('/system?view=setup#strategy-now');
     expect(redirectFor({tab: 'ai'})).toBe('/ai');
