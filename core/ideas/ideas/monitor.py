@@ -1614,11 +1614,13 @@ def _stamp_desk(store, lanes: dict[str, list[dict]], now: datetime, writes: bool
         try:
             with store.connect() as conn:
                 moved = alert_service.lifecycle_in(conn, seen, now, getattr(store, "change_bus", None))
+            _send_streak(store, bool(moved.get("SEND_FAILED")))
             if moved.get("READY"):
                 seen.clear()
                 desk_action.stamp(lanes, ready(), seen=seen)
         except Exception:  # noqa: BLE001 - retried on the next pass (one alert per idea and session)
             _log.warning("alert_lifecycle_pass_failed", exc_info=True)
+            _send_streak(store, True)
         # T-3611 step 5: the sent alerts' news context in the background (never waits for the AI service)
         from ideas.alerts import news_context
         news_context.kick(store, now)
@@ -1633,6 +1635,21 @@ def _stamp_desk(store, lanes: dict[str, list[dict]], now: datetime, writes: bool
         session = now.astimezone(IST).date()
         quiet_log.record_verdicts(store, [(i, g) for i, g in seen if desk_action._row_day(i) == session], why, now)
     return why
+
+
+# review A F-19: a confirmed "ready" alert that could not be sent (lifecycle_in SEND_FAILED), or a lifecycle pass that
+# failed, on this many worker passes in a row is a monitoring alert (READY_SEND_CAUSE), not only a log line. An
+# engineering count (one pass may be a passing store lock), not a market value
+SEND_FAILED_PASSES = 2
+READY_SEND_CAUSE = "READY_ALERT_NOT_SENT"
+
+
+def _send_streak(store, failed: bool) -> None:
+    """Worker passes in a row whose confirmed alert was not sent (store.ready_send_failures; 0 after a clean pass)."""
+    streak = int(getattr(store, "ready_send_failures", 0) or 0) + 1 if failed else 0
+    store.ready_send_failures = streak
+    if failed:
+        _log.warning("ready_alert_not_sent passes_in_a_row=%d", streak)
 
 
 def _stamp_lifecycle(store, lanes: dict[str, list[dict]], session: str) -> list[dict]:
@@ -1830,7 +1847,8 @@ def _report_desk_checks(store, active: list[dict] | None, now: datetime) -> None
 def monitoring_causes(store, state: dict, tracker_reason: str | None) -> list[str]:
     """T-1187: why this pass could not watch approved trades (or, T-3111, could not read its rules). POSITIONS_UNREADABLE: the Tracker read failed while an
     approved idea is waiting or bought; APPROVED_DATA_STALE: every bought approved idea's price is stale (a single stale
-    position is QUOTE_STALE, its own Desk check)."""
+    position is QUOTE_STALE, its own Desk check); READY_ALERT_NOT_SENT (review A F-19): a confirmed alert was not sent
+    on SEND_FAILED_PASSES worker passes in a row."""
     causes = []
     # T-3111: rules that could not be read inside the last save (IdeaStore.last_save.rules_unreadable): it saved with those
     # rules off. Named here, so it is an alert until a save reads them again, never only a line nobody reads.
@@ -1840,6 +1858,8 @@ def monitoring_causes(store, state: dict, tracker_reason: str | None) -> list[st
     approved = [r for r in state.get("active") or [] if r.get("link") and not r.get("closing")]
     if approved and all(r.get("quote_stale") for r in approved):
         causes.append("APPROVED_DATA_STALE")
+    if int(getattr(store, "ready_send_failures", 0) or 0) >= SEND_FAILED_PASSES:   # review A F-19
+        causes.append(READY_SEND_CAUSE)
     return causes
 
 
