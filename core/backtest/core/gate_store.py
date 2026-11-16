@@ -85,6 +85,8 @@ IMPLEMENTATION_FILES = (
     "backtest/baseline.py",
     "backtest/outcomes.py", "backtest/selection/__init__.py", "backtest/selection/regime.py",
     "backtest/splits.py", "strategy_lab/stats.py",
+    # audit 16 Nov 2026 (F4): the one bootstrap the certification interval, the baseline and the replay interval call
+    "backtest/quant/__init__.py", "backtest/quant/resample.py", "backtest/quant/rng.py",
     "config/session_schedule.yaml", "config/session_days.json", "config/market_calendar.json", "config/instruments.yaml",
     "config/selection.yaml", "config/market_rates.yaml", "config/broker_rules.yaml",   # T-1358: regime labels, rates, MIS
     "config/early_exit.yaml",   # T-2348: the one plan exit time (time_stop.last_exit_ist) the idea lifecycle exits at

@@ -433,8 +433,10 @@ function DeployWithSmoke([string]$sha, [string]$service, [switch]$Reuse, [string
             Say 'post-deploy cleanup (images, build cache, old build contexts)'
             # owner 6 Nov 2026: after a good deploy keep only the last good commit's images (the running ones): at the next
             # deploy they are what a rollback reuses; a rollback further back rebuilds from its commit;
-            # builds of commits that never passed a smoke (e.g. a rolled-back deploy) go at once, whatever their age
-            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'deploy\docker\Daily-Cleanup.ps1') -KeepRollbackShas 1 -KeepImageHours 0 | Out-Host
+            # builds of commits that never passed a smoke (e.g. a rolled-back deploy) go at once, whatever their age.
+            # Owner 16 Nov 2026: also every other unused image built before this deploy (-OlderThanLastGood), and the
+            # build cache is trimmed to deploy\ops.conf BUILD_CACHE_KEEP_GB (4 GB, was 10; the script's own default)
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'deploy\docker\Daily-Cleanup.ps1') -KeepRollbackShas 1 -KeepImageHours 0 -OlderThanLastGood | Out-Host
             return 0
         }
         if ($code -ne -1) { Record $sha $service "SMOKE FAILED (smoke exit $code, Run-Docker exit $deployExit)" (LatestSmoke) }

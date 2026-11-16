@@ -2,7 +2,7 @@
 
     python -m data_backup.snapshot snapshot --source /data --dest /backup/<stamp>
     python -m data_backup.snapshot verify   --backup /backup/<stamp>
-    python -m data_backup.snapshot drill    --backup /backup/<stamp> --scratch /scratch
+    python -m data_backup.snapshot drill    --backup /backup/<stamp> [--scratch /scratch]
     python -m data_backup.snapshot external-drill --target E:/MarketMind-Backups [--every-days 7] [--force]
 
 Run it INSIDE the Docker VM (Run-Docker.ps1 -Action snapshot does), next to the containers that write: the databases
@@ -61,6 +61,8 @@ import sys
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+from shared.disk_room import external_restore_root, restore_room
 
 # The same names as deploy/docker/volume_copy.py (which runs stand-alone; tests/ops/test_t1449_backup_wiring.py
 # keeps the two equal). Before, this copy lacked service-token and the Kite env names, so the nightly snapshot of the
@@ -350,14 +352,20 @@ def verify(backup: Path, root: Path | None = None) -> dict:
             "rows": sum(sum(e.get("rows", {}).values()) for e in manifest["files"])}
 
 
-def drill(backup: Path, scratch: Path, clock=time.monotonic) -> dict:
-    """Restore the snapshot into ``scratch`` (a NEW folder, never the live data root) and verify the restored copy."""
+def drill(backup: Path, scratch: Path, clock=time.monotonic, floor_gb: float | None = None) -> dict:
+    """Restore the snapshot into ``scratch`` (a NEW folder, never the live data root) and verify the restored copy.
+    Refused before anything is written (``refused`` in the result) when it would leave a drive under the free-space
+    floor (``restore_room``)."""
     if scratch.exists() and any(scratch.iterdir()):
         raise FileExistsError(f"{scratch} is not empty: the drill restores only into a new, empty folder")
     started = clock()
     if not (backup / "COMPLETE").exists():
         return {"ok": False, "problems": ["no COMPLETE marker: the snapshot did not finish"]}
     manifest = json.loads((backup / "manifest.json").read_text(encoding="utf-8"))
+    need = sum(e.get("raw_bytes", e.get("bytes", 0)) for e in manifest["files"])
+    refusal = restore_room(scratch, need, floor_gb, external=external_restore_root())
+    if refusal:
+        return {"ok": False, "refused": True, "problems": [refusal]}
     import gzip
     for e in manifest["files"]:   # T-3028: every file back under its original name, decompressed
         target = scratch / e["path"]
@@ -508,7 +516,9 @@ def external_drill(target: Path, now: datetime, *, scratch_root: Path | None = N
         if why:
             problems.append(f"stopped before {rel or copy.name}: {why}")
             break
-        result = drill(folder, scratch / "restored" / rel if rel else scratch / "restored", clock=clock)
+        # its scratch is on the external drive (no live data there; the room check above): the floor is for D:
+        result = drill(folder, scratch / "restored" / rel if rel else scratch / "restored", clock=clock,
+                       floor_gb=0.0 if scratch_root is None else None)
         receipt["files"] += result.get("files", 0)
         receipt["databases"] += result.get("databases", 0)
         receipt["rows"] += result.get("rows", 0)
@@ -538,7 +548,8 @@ def main(argv: list[str] | None = None) -> int:
     v.add_argument("--backup", required=True)
     d = sub.add_parser("drill")
     d.add_argument("--backup", required=True)
-    d.add_argument("--scratch", required=True)
+    d.add_argument("--scratch", default="", help="a new, empty folder; default: MarketMind-restore/<backup name> on "
+                                                 "the external backup drive when it is attached (owner 16 Nov 2026)")
     x = sub.add_parser("external-drill", help="T-3541: restore drill of the newest copy on the external drive")
     x.add_argument("--target", required=True)
     x.add_argument("--scratch-root", default="", help="where the scratch folder is made (default: the target drive)")
@@ -563,7 +574,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "verify":
         result = verify(Path(args.backup))
     else:
-        result = drill(Path(args.backup), Path(args.scratch))
+        scratch = Path(args.scratch) if args.scratch else None
+        if scratch is None:
+            root = external_restore_root()
+            if root is None:
+                ap.error("the external backup drive is not attached: say where to restore with --scratch <new folder>")
+            scratch = root / Path(args.backup).name
+        result = drill(Path(args.backup), scratch)
     print(json.dumps(result))
     return 0 if result["ok"] else 1
 

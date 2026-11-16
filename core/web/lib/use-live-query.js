@@ -52,7 +52,7 @@ export function liveResult(query) {
 
 /** @param {LiveQueryOptions} options */
 export function useLiveQuery(options) {
-  // T-3383: an owner-only url (a trade idea, AI note or sizing) is asked only on the owner's screen
+  // T-3383: a private url (a trade idea, AI note, sizing, the owner's trades) is asked only on the owner's or a tester's screen
   const open = useOwnerReadOpen(options.url);
   return liveResult(useQuery(liveQueryOptions({...options, enabled: (options.enabled ?? true) && open})));
 }

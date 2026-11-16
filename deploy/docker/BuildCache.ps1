@@ -11,7 +11,8 @@
   Docker Desktop daemon (driver "docker"), so they share one cache.
   Fix: measure with `docker system df`; prune with --max-used-space first (keeps the hottest cache); while still above
   the cap, prune unused cache older than 72 h, 24 h, then 6 h; measure again and report it. T-2315: never 'all unused'
-  (the pip/npm download layers stay), and a cap always applies (Daily-Cleanup.ps1 -KeepCacheGB, default 10).
+  (the pip/npm download layers stay), and a cap always applies (Daily-Cleanup.ps1 -KeepCacheGB: deploy\ops.conf
+  BUILD_CACHE_KEEP_GB, 4 GB since the owner's 16 Nov 2026; 10 GB from 29 Oct).
 #>
 
 function ConvertFrom-MmDockerSize([string]$text) {
@@ -55,7 +56,7 @@ function Get-MmBuildCacheOwnBytes {
 function Format-MmGB($bytes) { if ($null -eq $bytes) { return 'unknown' }; return ('{0:0.0} GB' -f ($bytes / 1e9)) }
 
 function Invoke-MmBuildCacheTrim {
-    param([int]$KeepGB = 10, [switch]$DryRun)
+    param([int]$KeepGB = 4, [switch]$DryRun)
     $cap = [double]$KeepGB * 1e9
     $before = Get-MmBuildCacheBytes
     if ($DryRun) {

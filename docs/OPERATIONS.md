@@ -158,7 +158,7 @@ describe the retired WSL layout and are kept as history until each section is re
 | AI answers are slow or failing | Ignore during the session (advisory only, on demand: `scripts/mm.ps1 ai status`) |
 | Backtest stale / version mismatch on System > Health, cards say "Backtest not available" | A deploy changed an input of the backtest fingerprint (`gate_config_version`, `core/backtest/core/gate_store.py`; the status names the input). Advisory only since D-011: cards still reach Ready to take. `backtest_stale_rebuild` runs after each close; off-market run `backtest_run` now with the `jobs.cli run --job ... --force-session` pattern of section 7 (about 20 minutes, never in market hours) |
 | The stack is still up late (`rest_held` / `collector_rest_held` in `rest-log.jsonl`) | Read the chain summary (System > Jobs): usually a `critical: true` job failed or waits for a retry. Re-run it off-market with `--force-session`, or rest anyway with `mm rest <session>`; the next morning start catches the session up |
-| Disk or memory high | Disk: the watchdog warns at 20 GB free and fails at 10 GB (System > Storage); free space with `mm cleanup [-DryRun]` and the gate's `--cleanup`, never by deleting a volume. Memory: `docker stats --no-stream`; free the AI's memory with `ollama stop <model>`, not `mm ai off` (COMMANDS known problem 15); leftover test processes: `scripts/agent-scratch-cleanup.sh --processes`. Never `wsl --shutdown` inside the freeze |
+| Disk or memory high | Disk: the watchdog warns at 60 GB free and fails at 10 GB; System > Storage reads Watch under 150 GB and Act now under 60 GB (`deploy/ops.conf` DISK_WATCH_GB, DISK_WARN_GB; owner 16 Nov 2026); free space with `mm cleanup [-DryRun]` and the gate's `--cleanup`, never by deleting a volume. Memory: `docker stats --no-stream`; free the AI's memory with `ollama stop <model>`, not `mm ai off` (COMMANDS known problem 15); leftover test processes: `scripts/agent-scratch-cleanup.sh --processes`. Never `wsl --shutdown` inside the freeze |
 | Collector (live-signals) stream down in session | An alert, not an automatic restart: ticks lost in the gap are lost for good; its card says what a restart costs. T-3484: Docker never restarts the collector either (restart "no"): a crash in session stays an incident until the owner acts (`scripts\mm.ps1 start` starts it from its image); after a PC or Docker restart the watchdog's start step starts it by itself. Never deploy it in session. One dated exception (owner, 7 Nov 2026: "exception this sunday"): on Muhurat Sun 8 Nov 2026 only, `deploy/ops.conf` `COLLECTOR_SESSION_DEPLOY_ON` lets `scripts\mm.ps1 deploy collector <sha>` run inside the freeze (13:20-15:50) so a stream problem can be fixed that day. It costs the ticks until the collector is back and a back-fill, and the command prints and logs that. The gate is refused inside the freeze, so have the fix gated before 13:20 or pass `-NoGate '<reason>'`. Owner restart, rest and every other date stay refused. Emptied 12 Nov 2026 (T-3159): no collector change in the freeze on any date now |
 | Git says `Unable to create '...\.git\index.lock': File exists` | Another Git is running or one crashed. `Get-Process git -ErrorAction SilentlyContinue` must print nothing (wait, or restart the PC); then `Remove-Item .git\index.lock` in the MarketMind folder and repeat the command |
 
@@ -809,7 +809,7 @@ copy (`collector.outcomes`, table `signal_outcomes`, after-close job `signal_out
 ## Disk space and AIAD restarts (T-285, T-291)
 
 - Free disk space is the "Disk space" line of the morning go/no-go (`scripts/go_no_go.py`: WARN under `DISK_WARN_GB`
-  (20), NO-GO under `DISK_FAIL_GB` (10), both in `deploy/ops.conf`) and a check of the Docker watchdog
+  (60), NO-GO under `DISK_FAIL_GB` (10), both in `deploy/ops.conf`) and a check of the Docker watchdog
   (`deploy/docker/watchdog.py`). The WSL-era `scripts/disk_guard.py` was imported by nothing and is deleted (T-1526).
 - AIAD stays ADVISORY: the go/no-go "Local AI model (advisory)" line reports it without failing; in Docker it is on
   demand (`scripts/mm.ps1 ai on|off|status`) and trading never waits on it.
@@ -1113,9 +1113,10 @@ logins. It is machine-only (never commit the value): set it once as a Windows us
 terminal and redeploy the web container; `deploy/docker/compose.yaml` passes it from the deploying shell to the web
 container. Check: `docker inspect marketmind-prod-web --format '{{range .Config.Env}}{{println .}}{{end}}' | Select-String MIA_OWNER`. Roles (`core/web/lib/host-guard.mjs` `accessRole`, from the request headers):
 - **owner**: this PC (loopback, not through Serve) or a Tailscale login in the list: every page, writes allowed.
-- **tester**: any other signed-in Tailscale login: Home, Ideas, Trades, Options, Charts, Backtest and AI (the /ai page)
-  only (`components/shell/nav.js` `testerPageAllowed`); every other page answers "Not available on this screen", the
-  Development board and Kite login APIs are refused, and every write is refused (view only).
+- **tester**: any other signed-in Tailscale login (owner 16 Nov 2026): every page and tab but System
+  (`components/shell/nav.js` `testerPageAllowed`; System answers "Not available on this screen"), the owner's trades and
+  ideas included; every write and every read that starts work (AI explanation or ask, knowledge search, a forced
+  re-fetch) is refused, as are System's logs and Kite API list and the Development board and Kite login APIs (view only).
 - Unset or empty: fails closed (committee review 13 Nov 2026): no Tailscale login is the owner (testers only; the owner only on this PC), and a production up or build of `web` on the live machine is refused until the list exists (`deploy/docker/OwnerList.ps1`, test `deploy/docker/tests/Test-OwnerList.ps1`). Simplest: put the list in the machine-only file `local-data/docker/owner-tailscale-logins` (git-ignored); every deploy reads it when the variable is not set.
 
 ## Targets: the shadow study vs the paper ideas (T-448)

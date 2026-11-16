@@ -17,13 +17,15 @@ if ($Remove) { Unregister-ScheduledTask -TaskName $name -Confirm:$false; Write-H
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $script = Join-Path $PSScriptRoot 'Compact-Disks.ps1'
 $log = Join-Path $repo 'local-data\compact-disks.log'
-$arg = "-NoProfile -ExecutionPolicy Bypass -Command `"& '$script' -IfDue *>> '$log'`""
-$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $arg
+# owner 16 Nov 2026 ("a powershell terminal keeps popping up"): this task tries again every hour, so it runs with no window
+# (conhost --headless, as every other MarketMind task: tests/ops/test_t1031_hidden_tasks.py)
+$arg = "--headless powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -Command `"& '$script' -IfDue *>> '$log'`""
+$action = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument $arg
 # owner 6 Nov 2026: missed or refused (PC off, stack up, tests running) means tried again when the PC is back: at start, at
 # logon and every retry_minutes, and -IfDue makes each of those do nothing once a compact has succeeded within every_days
 $repeat = New-ScheduledTaskTrigger -Once -At $At -RepetitionInterval (New-TimeSpan -Minutes ([int]$spec.retry_minutes))
 $trigger = @((New-ScheduledTaskTrigger -Weekly -DaysOfWeek $Day -At $At), (New-ScheduledTaskTrigger -AtStartup), (New-ScheduledTaskTrigger -AtLogOn), $repeat)
-$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 3)
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -Hidden -ExecutionTimeLimit (New-TimeSpan -Hours 3)
 $principal = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Highest
 Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force | Out-Null
 Write-Host "Installed: $name, $Day at $At. Log: $log"

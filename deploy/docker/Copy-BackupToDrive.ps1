@@ -138,6 +138,12 @@ $mine = @(Get-ChildItem -LiteralPath $Target -Directory | Where-Object {
 } | Sort-Object { (Get-Item -LiteralPath (Join-Path $_.FullName 'COPIED_FROM')).LastWriteTimeUtc })
 $removed = @()
 if ($mine.Count -gt $Keep) { foreach ($d in $mine[0..($mine.Count - $Keep - 1)]) { Remove-Item -LiteralPath $d.FullName -Recurse -Force; $removed += $d.Name } }
+# owner 16 Nov 2026: this PC's unfinished copies of that kind from failed runs (<name>.partial; one copy runs at a time,
+# so none is in progress) go once their day is BACKUP_PARTIAL_MAX_DAYS old (deploy\ops.conf); they were never cleaned
+. (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')   # Get-MmOpsNumber
+. (Join-Path $PSScriptRoot 'DataVolumes.ps1')       # Remove-MmStalePartials
+$removed += @(Remove-MmStalePartials -Root $Target -Today (Get-Date).ToString('yyyy-MM-dd') -Prefix "$env:COMPUTERNAME-$($pick.Kind)-" `
+    -MaxDays ([int](Get-MmOpsNumber -Key 'BACKUP_PARTIAL_MAX_DAYS' -Default 1)))
 Write-Status 'OK' ("copied and verified; removed: " + ($(if ($removed.Count) { $removed -join ', ' } else { 'none' })))
 Write-Host "Copied and verified $source -> $dest (keeping the newest $Keep copies; removed $($removed.Count))." -ForegroundColor Green
 exit 0

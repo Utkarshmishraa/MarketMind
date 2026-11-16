@@ -107,7 +107,7 @@ def test_disk_levels_follow_ops_conf_thresholds():
     assert wd.disk_state(15 * wd.GIB, warn_gb=20, fail_gb=10)["level"] == "warn"
     assert wd.disk_state(5 * wd.GIB, warn_gb=20, fail_gb=10) == {"level": "fail", "free_gb": 5.0, "warn_gb": 20, "fail_gb": 10}
     conf = wd.POLICY.load_conf()
-    assert conf["DISK_WARN_GB"] == "20" and conf["READY_FAIL_LIMIT"] == "3" and conf["RESTART_BUDGET"] == "3"
+    assert conf["DISK_WARN_GB"] == "60" and conf["READY_FAIL_LIMIT"] == "3" and conf["RESTART_BUDGET"] == "3"
 
 
 def test_maintenance_pauses_healing_for_two_hours_only(tmp_path):

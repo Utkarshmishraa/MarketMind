@@ -167,6 +167,7 @@ def run_task(
     sampler: Callable[[], GpuPeakSampler] | None = None,
     transport: httpx.BaseTransport | None = None,
     snap: HardwareSnapshot | None = None,
+    json_schema: Mapping[str, Any] | None = None,
 ) -> RunReport:
     gate = _gate(endpoint, model, category, think, transport, snap)
     if isinstance(gate, RunReport):
@@ -179,6 +180,7 @@ def run_task(
                 chosen.id, [{"role": "user", "content": prompt}], endpoint=endpoint,
                 num_ctx=rplan.num_ctx, max_tokens=max_tokens, json_mode=json_mode,
                 timeout=timeout, runtime_options=runtime_options, think=think, transport=transport,
+                **({"json_schema": json_schema} if json_schema is not None else {}),
             )
         if samp is not None:
             peak = samp.result()

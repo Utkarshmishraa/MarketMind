@@ -304,7 +304,7 @@ function DashboardLive({config}) {
   const universe = useIndexUniverse(selected, intervals.companies);
   const [lastCloseCache, setLastCloseCache] = useState(readLastCloseCache);
   const access = useOwnerTradesAccess();
-  const ideasPrivate = access === 'private';   // T-3383: ideas are the owner's alone
+  const ideasPrivate = access === 'private';   // T-3383: ideas are for the owner and (16 Nov 2026) a tester, never a viewer
   const monitor = useMonitor();
   const plan = usePremarketPlan(true);
   const watchlistLive = useWatchlistLive(plan.data?.tomorrow_watchlist, intervals.companies);

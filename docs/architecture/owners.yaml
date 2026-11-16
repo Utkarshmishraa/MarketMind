@@ -40,8 +40,8 @@ services:   # role name (docs/ARCHITECTURE.md section 1) -> code paths, top-leve
              /api/buildup-lab, /api/price-vs-oi, /api/confluence, /api/fyers/, /api/provider/]
   collector: {paths: [core/collector/], packages: [collector], routes: [/ticks/, /bars/]}
   jobs:
-    paths: [core/jobs/, core/backtest/, core/strategy_lab/, core/market_events/, core/data_quality/]
-    packages: [jobs, backtest, strategy_lab, market_events, data_quality]
+    paths: [core/jobs/, core/backtest/, core/strategy_lab/, core/market_events/, core/data_quality/, core/fundamentals/]
+    packages: [jobs, backtest, strategy_lab, market_events, data_quality, fundamentals]
     routes: []
   ai: {paths: [ai/src/], packages: [aiad], routes: [/v1/]}
   ops: {paths: [scripts/, core/data_backup/, core/scripts/], packages: [data_backup], routes: []}
@@ -265,6 +265,17 @@ domains:
     writers: [core/backtest/, core/strategy_lab/]
     readers: "ideas (backtest gate)"
     gap: "no single registry; CERTIFIED cell needs owner approval: T-1152"
+    checks:
+      - {fact: sqlite_store}
+
+  - id: company_fundamentals
+    domain: "Company research: identity, versioned statements, order books, metric and valuation calculators, filing intake"
+    owner: {service: jobs, label: "jobs (`core/fundamentals`, after-close job `fundamentals_refresh`)", modules: [core/fundamentals/]}
+    store: "`fundamentals.sqlite3` in the jobs-state volume (facts and short quotes only, no document bodies)"
+    db_files: [fundamentals.sqlite3]
+    writers: [core/fundamentals/]
+    readers: "none yet (no screen in this phase); the extraction it stores comes from ai (POST /v1/news/extract)"
+    gap: "audit 2026-11-16 Phase 0, owner 16 Nov 'work on missing': replaces the broker research_* store later (retire = delete)"
     checks:
       - {fact: sqlite_store}
 

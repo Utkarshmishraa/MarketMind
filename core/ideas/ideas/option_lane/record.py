@@ -39,6 +39,7 @@ NO_CONTRACT, NO_LEVELS = "NO_CONTRACT", "NO_LEVELS"
 SAME_SIDE, SAME_SIDE_CHECK = "SAME_SIDE", "same_side"
 FINAL_STATES = (ALERTED, REFUSED, MISSED, NO_CONTRACT, NO_LEVELS)
 LOG_ONLY_CHECKS = ("qualification", "daily_list_full", "regime",   # = qualify.QUALIFICATION, LIST_FULL, REGIME (T-3291)
+                   "data",      # = check.DATA (review A F-2: our own bars read failed; tried again on a later close)
                    "quality",   # = check.QUALITY (owner 12 Nov 2026: the optional quality filters, never a Desk row)
                    "open_cap",  # = check.OPEN_CAP (owner 12 Nov 2026: max_open_alerts lane alerts still open)
                    # MM-MVP-015: a scenario not qualified, its runtime data unusable, its budget or close taken by a
@@ -106,6 +107,24 @@ def label(decision: Decision) -> str:
     return " · ".join(parts)
 
 
+# Review A F-1 (P0, 17 Nov 2026; live 16 Nov: all 13 lane alerts of the session were held, never sent, and still ended
+# their level for the day): an ALERTED decision on the live store is HELD for the confirmation step (alerts/service.
+# _hold_for_confirmation: a CONFIRMING track). It counts against the once-a-day rules, the budgets and the caps while it
+# is sent or still confirming; once its track ends NOT_CONFIRMED with nothing sent (sent_at empty) it never counted:
+# its level, its same-side slot, its scenario budget and its cap slot are free again. decided_ids names it NOT_SENT
+# (fire.RETRIED_AFTER: tried again on a later close, as a price-read failure). The lifecycle is the one record of
+# "sent"; the lane log keeps the decision as it was taken.
+NOT_SENT = "NOT_SENT"
+_NOT_SENT_SQL = ("SELECT COUNT(*) > 0 FROM alert_lifecycle a WHERE a.session=l.session AND a.idea_id=l.idea_id AND"
+                 " a.state='NOT_CONFIRMED' AND a.sent_at IS NULL")
+
+
+def _unsent(conn) -> str:
+    """The SQL test of a lane log row ``l`` whose held alert ended never sent ('0' on a store with no lifecycle)."""
+    has = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='alert_lifecycle'").fetchone()
+    return f"({_NOT_SENT_SQL})" if has is not None else "0"
+
+
 def decided(conn, mode: str, session: str, trigger_id: str) -> bool:
     """The trigger already has a final decision (alerted or refused) in this store."""
     marks = ",".join("?" * len(FINAL_STATES))
@@ -114,21 +133,24 @@ def decided(conn, mode: str, session: str, trigger_id: str) -> bool:
 
 
 def alerted_side(conn, mode: str, session: str, root: str, side: str) -> str | None:
-    """The idea id of the session's first My strategy alert on this stock and side, or None."""
-    row = conn.execute("SELECT idea_id FROM option_lane_log WHERE mode=? AND session=? AND source=? AND symbol=?"
-                       " AND side=? AND state=? ORDER BY fired_at LIMIT 1",
+    """The idea id of the session's first My strategy alert on this stock and side that was sent or is still
+    confirming, or None (one held and never sent is no alert to join: review A F-1)."""
+    row = conn.execute(f"SELECT idea_id FROM option_lane_log l WHERE mode=? AND session=? AND source=? AND symbol=?"
+                       f" AND side=? AND state=? AND NOT {_unsent(conn)} ORDER BY fired_at LIMIT 1",
                        (mode, session, MY_STRATEGY, root, side, ALERTED)).fetchone()
     return None if row is None else row[0]
 
 
 def decided_ids(store, session: str) -> dict[str, str]:
-    """{trigger id: its failed check when REFUSED, else its state} of every trigger of ``session`` with a final decision
-    (one read per close; owner 16 Nov 2026: the check says whether a refused index level is tried again, fire.py)."""
+    """{trigger id: its failed check when REFUSED, NOT_SENT when ALERTED but its held alert ended never sent, else its
+    state} of every trigger of ``session`` with a final decision (one read per close; owner 16 Nov 2026: the check says
+    whether a refused index level is tried again, fire.py)."""
     marks = ",".join("?" * len(FINAL_STATES))
     with store.connect() as conn:
-        return {r[0]: (r[2] if r[1] == REFUSED and r[2] else r[1]) for r in conn.execute(
-            f"SELECT trigger_id, state, failed_check FROM option_lane_log WHERE mode=? AND session=? AND"
-            f" state IN ({marks}) ORDER BY id", (store.mode, session, *FINAL_STATES))}
+        rows = conn.execute(f"SELECT trigger_id, state, failed_check, {_unsent(conn)} FROM option_lane_log l WHERE"
+                            f" mode=? AND session=? AND state IN ({marks}) ORDER BY id",
+                            (store.mode, session, *FINAL_STATES)).fetchall()
+    return {r[0]: (r[2] if r[1] == REFUSED and r[2] else NOT_SENT if r[1] == ALERTED and r[3] else r[1]) for r in rows}
 
 
 def retrying(store, session: str) -> dict[str, datetime]:
@@ -257,20 +279,21 @@ def record(store, d: Decision) -> dict:
 
 
 def alerted_count(store, session: str) -> int:
-    """The session's lane alerts (ALERTED rows of option_lane_log): the short list's count (T-3291)."""
+    """The session's lane alerts (ALERTED rows of option_lane_log, sent or still confirming): the short list's count
+    (T-3291)."""
     with store.connect() as conn:
-        return int(conn.execute("SELECT COUNT(DISTINCT trigger_id) FROM option_lane_log WHERE mode=? AND session=? AND"
-                                " state=?", (store.mode, session, ALERTED)).fetchone()[0])
+        return int(conn.execute(f"SELECT COUNT(DISTINCT trigger_id) FROM option_lane_log l WHERE mode=? AND session=?"
+                                f" AND state=? AND NOT {_unsent(conn)}", (store.mode, session, ALERTED)).fetchone()[0])
 
 
 def alerts_of(store, session: str) -> list[dict]:
     """Owner 12 Nov 2026 (option_lane.max_open_alerts): the session's lane alerts from the lane's own log, oldest first:
     {trigger_id, symbol (the option root), side, tradingsymbol, fired_at, entry, stop, t1}. Alerts on the owner's own
-    positions never pass through the lane, so they are never here."""
+    positions never pass through the lane, so they are never here; nor is one held and never sent (review A F-1)."""
     with store.connect() as conn:
-        rows = conn.execute("SELECT trigger_id, symbol, side, tradingsymbol, MIN(fired_at) AS fired_at, levels_json FROM"
-                            " option_lane_log WHERE mode=? AND session=? AND state=? GROUP BY trigger_id"
-                            " ORDER BY fired_at, trigger_id", (store.mode, session, ALERTED)).fetchall()
+        rows = conn.execute(f"SELECT trigger_id, symbol, side, tradingsymbol, MIN(fired_at) AS fired_at, levels_json FROM"
+                            f" option_lane_log l WHERE mode=? AND session=? AND state=? AND NOT {_unsent(conn)}"
+                            f" GROUP BY trigger_id ORDER BY fired_at, trigger_id", (store.mode, session, ALERTED)).fetchall()
     out = []
     for r in rows:
         levels = json.loads(r["levels_json"] or "{}")
@@ -286,25 +309,50 @@ def session_setups(store, session: str) -> list[dict]:
     """T-3405: the session's lane triggers the Desk counts as setups, one per trigger (its final decision):
     {trigger_id, state, failed_check, symbol, event_id, bar_close_at, words, family, side, tradingsymbol, fired_at, idea_id}. An
     alert, or one not alerted for a trading check; a trigger that did not qualify (LOG_ONLY_CHECKS) or joined a same-side
-    alert is the lane log's alone."""
+    alert is the lane log's alone. Review A F-1: an alert also carries ``sent`` (its alert went out, or no confirmation
+    step held it), ``held`` (its track's state: CONFIRMING / NOT_CONFIRMED / ..., None when it has none) and
+    ``held_reason`` (the last failing re-check), so the Desk never says "Alert sent" for one that was not."""
     marks = ",".join("?" * len(FINAL_STATES))
     with store.connect() as conn:
-        rows = conn.execute(f"SELECT trigger_id, state, failed_check, symbol, event_id, bar_close_at, words, family, side,"
-                            f" tradingsymbol, fired_at, idea_id FROM option_lane_log"
-                            f" WHERE mode=? AND session=? AND state IN ({marks}) ORDER BY id",
+        has = _unsent(conn) != "0"
+        track = ("a.state AS held, a.sent_at AS held_sent_at, a.reason AS held_reason" if has
+                 else "NULL AS held, NULL AS held_sent_at, NULL AS held_reason")
+        join = " LEFT JOIN alert_lifecycle a ON a.session=l.session AND a.idea_id=l.idea_id" if has else ""
+        rows = conn.execute(f"SELECT l.trigger_id, l.state, l.failed_check, l.symbol, l.event_id, l.bar_close_at, l.words,"
+                            f" l.family, l.side, l.tradingsymbol, l.fired_at, l.idea_id, {track} FROM option_lane_log l"
+                            f"{join} WHERE l.mode=? AND l.session=? AND l.state IN ({marks}) ORDER BY l.id",
                             (store.mode, session, *FINAL_STATES)).fetchall()
-    last = {r["trigger_id"]: dict(r) for r in rows}
+    last = {}
+    for r in rows:
+        row = dict(r)
+        sent_at = row.pop("held_sent_at")
+        row["sent"] = row["state"] == ALERTED and (row["held"] is None or bool(sent_at))
+        last[row["trigger_id"]] = row
     skip = (*LOG_ONLY_CHECKS, SAME_SIDE_CHECK)
     return [r for r in last.values() if r["state"] == ALERTED or r["failed_check"] not in skip]
 
 
 def alerted_family_count(store, session: str, family: str, root: str, side: str) -> int:
     """The session's lane alerts of one family on one underlying and side (a scenario's risk budget, MM-MVP-014;
-    T-3693: per underlying and side, was the family's across every root)."""
+    T-3693: per underlying and side, was the family's across every root). One held and never sent frees its budget."""
     with store.connect() as conn:
-        return int(conn.execute("SELECT COUNT(DISTINCT trigger_id) FROM option_lane_log WHERE mode=? AND session=? AND"
-                                " state=? AND family=? AND symbol=? AND side=?",
+        return int(conn.execute(f"SELECT COUNT(DISTINCT trigger_id) FROM option_lane_log l WHERE mode=? AND session=?"
+                                f" AND state=? AND family=? AND symbol=? AND side=? AND NOT {_unsent(conn)}",
                                 (store.mode, session, ALERTED, family, root, side)).fetchone()[0])
+
+
+def alert_counts(store, session: str) -> dict:
+    """Review A F-1: the session's lane alerts decided vs sent (for the System page): {decided, sent, confirming,
+    not_sent}. ``decided``: ALERTED decisions; ``sent``: their alert went out (or no confirmation step held it);
+    ``confirming``: held, still on the confirmation step; ``not_sent``: held and ended never sent."""
+    out = {"decided": 0, "sent": 0, "confirming": 0, "not_sent": 0}
+    for r in session_setups(store, session):
+        if r["state"] != ALERTED:
+            continue
+        out["decided"] += 1
+        key = "sent" if r["sent"] else "not_sent" if r["held"] == "NOT_CONFIRMED" else "confirming"
+        out[key] += 1
+    return out
 
 
 class StoreRecorder:
@@ -330,3 +378,6 @@ class StoreRecorder:
 
     def alerts(self, session) -> list[dict]:
         return alerts_of(self.store, session.isoformat())
+
+    def counts(self, session) -> dict:
+        return alert_counts(self.store, session.isoformat())

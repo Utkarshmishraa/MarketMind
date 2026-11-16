@@ -31,7 +31,10 @@ def test_retention_deletes_only_after_a_verified_newest_snapshot():
     main = code[code.index("if ($MyInvocation.InvocationName -eq '.')"):]
     assert main.index("Enter-RunDockerLock") < main.index("GetDirectories()")       # listed under the lock
     assert main.index("-not (Test-VerifiedSnapshot $snaps[0])") < main.index("Remove-Item")
-    assert "Select-Object -First $Keep" in main and "$_.Name -lt $cutoff" in main  # only older than the kept copies
+    # owner 16 Nov 2026: the keep plan (newest -Keep with a verified external copy, else BACKUP_KEEP_NO_EXTERNAL) decides,
+    # and only folders older than the kept ones go, each behind a verified external copy of it or of a newer one
+    assert "Select-Object -First $plan.Keep" in main and "$_.Name -lt $cutoff" in main
+    assert "-KeepCopied $Keep -KeepNotCopied $KeepNoExternal" in main and "Test-MmCoveredByExternal" in main
     assert re.search(r"\$StampPattern = '\^\\d\{8\}-\\d\{6\}\$'", code)            # never restore-drill-* or files
 
 

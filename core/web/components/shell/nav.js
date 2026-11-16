@@ -60,28 +60,18 @@ export const PAGE_TABS = Object.freeze({
 const routeOf = (href) => String(href || '').split(/[?#]/)[0];
 const queryOf = (href) => { const i = String(href || '').indexOf('?'); return i < 0 ? '' : String(href).slice(i + 1); };
 
-// T-1917 (owner 25 Oct): a tester (a Tailscale login that is not the owner's; lib/host-guard.mjs accessRole) sees Home,
-// Trades, Option chain, Charts, Research and AI (T-3409: its own page, /ai). Holdings and every other page are refused by
-// middleware.js; the header shows only these. T-3383 (owner 14 Nov 2026: "Remove Desk for testers"): Ideas is trade
-// ideas as a whole, so a tester has six pages and /ideas is refused like any other page.
-const TESTER_PAGE_IDS = ['home', 'trades', 'option-chain', 'charts', 'research', 'ai'];
-const TESTER_ROUTES = PAGES.filter((p) => TESTER_PAGE_IDS.includes(p.id)).flatMap((p) => p.match);
-// T-3527: Trades > Strategies reads the owner's own legs; Trades > Holdings the owner's Kite holdings: never a tester's tab
-const TESTER_REFUSED_TABS = Object.freeze({'/trades': ['strategies', 'holdings']});
+// owner 16 Nov 2026 ("remove tailscale restriction of any sort from all pages except System"; Trades opened the same
+// evening): a tester (a Tailscale login that is not the owner's; lib/host-guard.mjs accessRole) sees every page and tab
+// except System (its Logs, Development board, Kite login and settings addresses too). middleware.js refuses it and every
+// tester write; the header shows the rest.
+const TESTER_HIDDEN_PAGE_IDS = Object.freeze(['system']);
 
-/** True when a tester may open this page (`search` = the query string, else the href's own). System only as its old AI
- *  address (/system?tab=ai), which the System page redirects to /ai. */
-export function testerPageAllowed(pathname, search = '') {
-  const route = routeOf(pathname) || '/';
-  if (route === '/system') return new URLSearchParams(String(search || queryOf(pathname)).replace(/^\?/, '')).get('tab') === 'ai';
-  const tab = new URLSearchParams(String(search || queryOf(pathname)).replace(/^\?/, '')).get('tab');
-  if ((TESTER_REFUSED_TABS[route] || []).includes(tab)) return false;
-  return TESTER_ROUTES.some((r) => route === r || (r !== '/' && route.startsWith(`${r}/`)));
-}
+/** True when a tester may open this page: any route outside System (a route outside the nine too). */
+export const testerPageAllowed = (pathname) => !TESTER_HIDDEN_PAGE_IDS.includes(pageFor(pathname)?.id);
 
-/** The header pages for a role: everything for the owner, the six for a tester; the AI page is left out while the
- *  owner's T-1082 demo switch hides AI (lib/ai-visibility.js). */
-export const pagesFor = (role, aiHidden = false) => (role === 'tester' ? PAGES.filter((p) => TESTER_PAGE_IDS.includes(p.id)) : PAGES)
+/** The header pages for a role: everything for the owner, all but System for a tester; the AI page is left
+ *  out while the owner's T-1082 demo switch hides AI (lib/ai-visibility.js). */
+export const pagesFor = (role, aiHidden = false) => (role === 'tester' ? PAGES.filter((p) => !TESTER_HIDDEN_PAGE_IDS.includes(p.id)) : PAGES)
   .filter((p) => !(aiHidden && p.id === 'ai'));
 
 /** The page a route belongs to (null for a route outside the nine, e.g. /ui-fixture). */

@@ -122,7 +122,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   const local = localProp ?? trusted;
   const [density, setDensity] = useState('comfort');
   const status = useShellStatus();
-  const screenAccess = useScreenAccess();   // T-3383: the alert rail reads ideas: the owner's screen only
+  const screenAccess = useScreenAccess();   // T-3383: the alert rail reads ideas: the owner's or (16 Nov 2026) a tester's screen
   // open risk for the Market panel: the risk-day dataset (one key and one read for the browser, shared with Trades)
   const riskQuery = useDataset('riskDay');
   const aiHidden = useAiHidden();   // T-1082: the owner's demo switch (no AI links in the menu)
@@ -159,7 +159,8 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   };
   const page = pageFor(pathname);
   const documentName = documentTitleFor(pathname, search);
-  // T-1917: a tester (the server's answer from the request headers, /api/shell/machine access) sees only seven pages.
+  // T-1917, owner 16 Nov 2026: a tester (the server's answer from the request headers, /api/shell/machine access) sees
+  // every page but System.
   // T-1953: until that answer arrives no owner-only link is shown. gate 26 Oct: nor does the header move when it arrives: the
   // owner's list is drawn with its owner-only pages and tabs held (their space kept, invisible, not links), so the owner
   // sees them appear in place and nothing shifts; a tester's answer drops them (routes stay guarded by middleware).
