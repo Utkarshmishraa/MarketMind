@@ -37,7 +37,7 @@ def store(tmp_path):
 
 
 def _log(store, trigger, state, check=None, *, source="watchlist", family="WATCH", scenario=None, regime=None,
-         current=None, minute=0, words="", idea_id=None, session=TODAY, scenario_hash=None):
+         current=None, minute=0, words="", idea_id=None, session=TODAY, scenario_hash=None, symbol="NIFTY", side="CE"):
     at = (NOW.replace(hour=9, minute=30) + timedelta(minutes=minute)).isoformat()
     audit = {"scenario": {"id": scenario, "config_hash": scenario_hash} if scenario else None,
              "regime": {"state": regime, "current": current, "previous": None, "change_reason": "fixture"}}
@@ -45,7 +45,7 @@ def _log(store, trigger, state, check=None, *, source="watchlist", family="WATCH
         conn.execute("INSERT INTO option_lane_log (mode, session, trigger_id, state, failed_check, words, source, family,"
                      " symbol, side, level, bar_close_at, fired_at, delay_s, work_s, tradingsymbol, quote_json,"
                      " levels_json, idea_id, event_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                     ("LIVE", session, trigger, state, check, words, source, family, "NIFTY", "CE", None, at, at, 1.0,
+                     ("LIVE", session, trigger, state, check, words, source, family, symbol, side, None, at, at, 1.0,
                       0.1, None, json.dumps({"audit": audit}), "{}", idea_id, None))
 
 
@@ -144,7 +144,22 @@ def test_alerts_and_refusals_by_scenario_one_decision_a_trigger(store):
     assert next(r for r in body["scenarios"]["rows"] if r["id"] == "R2")["retrying"] == 1
     assert body["verdict"]["word"] == "Alerting"
     budgets = {b["id"]: b for b in body["capacity"]["budgets"]}
-    assert budgets["B2"] == {"id": "B2", "used": 1, "limit": 2, "full": False}
+    assert budgets["B2"]["limit"] == 2 and not budgets["B2"]["full"]
+    assert budgets["B2"]["most"] == {"root": "NIFTY", "side": "CE", "words": "NIFTY calls", "used": 1, "full": False}
+
+
+def test_t3699_capacity_counts_each_index_and_side_with_the_scenario_name_never_a_sum(store):
+    """T-3699: after T-3693 a scenario's budget is per underlying and side. Old behaviour: the card summed every root
+    ("S3 today 2 of 2" read full while other indices had room) and showed the code, not the scenario's name."""
+    for i, (root, side) in enumerate((("MIDCPNIFTY", "PE"), ("MIDCPNIFTY", "PE"), ("NIFTY", "PE"))):
+        _log(store, f"s3-{i}", "ALERTED", None, source="scenario", family="SCENARIO_S3", minute=i, symbol=root, side=side)
+    s3 = next(b for b in _build(store)["capacity"]["budgets"] if b["id"] == "S3")
+    assert s3["name"] == "Bearish breakdown after consolidation"            # config/ideas.yaml option_lane entry name
+    assert [(r["words"], r["used"], r["full"]) for r in s3["by"]] == [("MIDCPNIFTY puts", 2, True), ("NIFTY puts", 1, False)]
+    assert s3["most"]["words"] == "MIDCPNIFTY puts" and s3["limit"] == 2 and s3["full"]
+    assert "used" not in s3                                                  # no sum across indices
+    s1 = next(b for b in _build(store)["capacity"]["budgets"] if b["id"] == "S1")
+    assert s1["by"] == [] and s1["most"] is None and not s1["full"]
 
 
 def test_t3710_a_coverage_gap_names_its_contract_group_in_plain_words(store):

@@ -134,4 +134,18 @@ describe('MVP 028 System › Strategies', () => {
     const live = strategyCards(BODY).find(c => c.id === 'collector');
     expect(live.rows.find(r => r.key === 'gap-0').level).toBe('watch');   // in session a gap still watches
   });
+
+  it('T-3699: capacity names each scenario and its most used index and side, never a code or a sum', () => {
+    const budgets = [
+      {id: 'S3', name: 'Bearish breakdown after consolidation', limit: 2, full: true,
+        most: {root: 'MIDCPNIFTY', side: 'PE', words: 'MIDCPNIFTY puts', used: 2, full: true},
+        by: [{root: 'MIDCPNIFTY', side: 'PE', words: 'MIDCPNIFTY puts', used: 2, full: true}, {root: 'NIFTY', side: 'PE', words: 'NIFTY puts', used: 1, full: false}]},
+      {id: 'S1', name: 'Bearish trend day', limit: 2, full: false, most: null, by: []}];
+    const card = strategyCards({...BODY, capacity: {...BODY.capacity, budgets}}).find(c => c.id === 'capacity');
+    const [s3, s1] = card.rows.filter(r => r.key.startsWith('budget-'));
+    expect([s3.label, s3.value, s3.level]).toEqual(['Bearish breakdown after consolidation', 'MIDCPNIFTY puts 2 of 2', 'watch']);
+    expect(s3.sentence).toContain('MIDCPNIFTY puts 2, NIFTY puts 1');
+    expect([s1.label, s1.value, s1.level]).toEqual(['Bearish trend day', '0 of 2 each', 'info']);
+    expect(card.rows.map(r => `${r.label} ${r.value}`).join(' ')).not.toMatch(/\bS[0-9]\w*\b|3 of 2/);
+  });
 });

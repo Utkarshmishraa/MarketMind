@@ -104,6 +104,7 @@ def late_ticks(block: Any) -> dict | None:
 
 
 KIND_WORDS = {"OPT": "options", "FUT": "futures"}
+SIDE_WORDS = {"CE": "calls", "PE": "puts"}
 
 
 def _expiry_words(expiry: Any) -> str:
@@ -190,14 +191,15 @@ def lane_rows(store, session: str) -> list[dict]:
     """The session's lane log, one dict a row, with the audit's scenario and regime (json_extract: no row parsed)."""
     with store.connect() as conn:
         cur = conn.execute(
-            "SELECT trigger_id, state, failed_check, source, family, words, bar_close_at, fired_at,"
+            "SELECT trigger_id, state, failed_check, source, family, words, bar_close_at, fired_at, symbol, side,"
             " json_extract(quote_json, '$.audit.scenario.id'), json_extract(quote_json, '$.audit.regime.state'),"
             " json_extract(quote_json, '$.audit.regime.current'), json_extract(quote_json, '$.audit.regime.previous'),"
             " json_extract(quote_json, '$.audit.regime.change_reason'), json_extract(quote_json,"
             " '$.audit.scenario.config_hash') FROM option_lane_log WHERE mode=? AND session=? ORDER BY fired_at, rowid",
             (store.mode, session))
         keys = ("trigger_id", "state", "failed_check", "source", "family", "words", "bar_close_at", "fired_at",
-                "scenario", "regime_state", "regime_current", "regime_previous", "regime_reason", "scenario_hash")
+                "symbol", "side", "scenario", "regime_state", "regime_current", "regime_previous", "regime_reason",
+                "scenario_hash")
         return [dict(zip(keys, row)) for row in cur.fetchall()]
 
 
@@ -247,13 +249,15 @@ def decisions(rows: list[dict]) -> list[dict]:
 
 
 def tally(rows: list[dict]) -> dict[str, dict]:
-    """{scenario: {alerts, refusals, data_refusals, retrying, reasons Counter}} of the session's decisions."""
+    """{scenario: {alerts, refusals, data_refusals, retrying, reasons Counter, alerted_by Counter}} of the session's
+    decisions; ``alerted_by`` counts the alerts per (underlying, side), the scenario budget's unit (T-3693)."""
     out: dict[str, dict] = defaultdict(lambda: {"alerts": 0, "refusals": 0, "data_refusals": 0, "retrying": 0,
-                                                "reasons": Counter()})
+                                                "reasons": Counter(), "alerted_by": Counter()})
     for row in decisions(rows):
         t = out[scenario_of(row)]
         if row["state"] == "ALERTED":
             t["alerts"] += 1
+            t["alerted_by"][(str(row.get("symbol") or ""), str(row.get("side") or ""))] += 1
         elif row["state"] not in FINAL:
             t["retrying"] += 1
         else:
@@ -363,8 +367,12 @@ def capacity_block(open_rows: list[dict] | Failed, book: Any, counts: dict | Fai
     if book is not None and not isinstance(book, Failed) and not isinstance(counts, Failed):
         for s in book.rules():
             limit = s.settings["risk"]["max_alerts_per_session"]
-            used = (counts.get(s.scenario_id) or {}).get("alerts", 0)
-            budgets.append({"id": s.scenario_id, "used": used, "limit": limit, "full": used >= limit})
+            by = (counts.get(s.scenario_id) or {}).get("alerted_by") or Counter()
+            # T-3699: the budget is per underlying and side (T-3693), never a sum across them
+            rows = [{"root": root, "side": side, "words": f"{root} {SIDE_WORDS.get(side, side)}".strip(), "used": n,
+                     "full": n >= limit} for (root, side), n in sorted(by.items(), key=lambda kv: (-kv[1], kv[0]))]
+            budgets.append({"id": s.scenario_id, "name": s.name, "limit": limit, "by": rows,
+                            "most": rows[0] if rows else None, "full": any(r["full"] for r in rows)})
     return {"status": "ok", "open": len(open_rows), "cap": None,
             "open_rows": [{"text": f"{r['symbol']} · {str(r['family'] or '').replace('_', ' ').lower()}",
                            "session": r["session"]} for r in open_rows[:10]],
