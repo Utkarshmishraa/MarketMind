@@ -218,7 +218,10 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, pagePhase 
   // UI WP-2 (spec H14): off-market the evening recap leads the watch cards (then the watchlist, how it did, events, the
   // indices: core/config/ui/order.json dashboard.closed)
   if (view.phaseCard) cards.push({id: 'phase', title: view.phaseCard.title, urgency: pagePhase === 'closed' ? 'watch' : 'info',
-    ...(view.phaseCard.asOf ? {asOf: view.phaseCard.asOf, staleAfterS: 24 * 3600} : {}), body: <PhaseCard view={view.phaseCard} />});
+    ...(view.phaseCard.asOf ? {asOf: view.phaseCard.asOf, staleAfterS: 24 * 3600} : {}), body: <PhaseCard view={view.phaseCard} />,
+    // owner 16 Nov 2026 (one index choice): the market plan's recap is NIFTY 50 and the market as a whole, so it says so
+    // instead of following the page's index
+    footer: <span data-testid="phase-scope">{phaseScope(ui.index)}</span>});
   // T-2771 / T-3098: Tomorrow's watchlist (RESEARCH) and how the last list did
   if (!view.ideasPrivate) cards.push(...watchlistCards(view, set.focus));
   // T-3397 (owner 12 Nov 2026): the owner's own Kite alerts, a compact list (read only; the trades service's read)
@@ -240,6 +243,10 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, pagePhase 
   return orderedSections('dashboard', pagePhase, shown, card => card.urgency, pageOrder('dashboard', pagePhase));
   }
 }
+
+/** The recap card's scope line: the plan covers NIFTY 50 and all indices together, never one chosen index alone. */
+export const phaseScope = index => (index === 'NIFTY' ? 'NIFTY 50 and the market as a whole'
+  : 'All indices: the market plan has no recap of this index alone (NIFTY 50 and the market as a whole)');
 
 /** Owner 16 Nov 2026: the page's one index switcher (home-index.js), in the page's top band; it scrolls sideways in its
  *  own row on a phone. The links open Charts and Option chain on the same index. */

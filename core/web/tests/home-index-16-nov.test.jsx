@@ -10,7 +10,7 @@ import {ALL, ALL_HEAT, HOME_INDEX_DEFAULT, HOME_INDEX_KEY, heatProvider, homeInd
   resolveHomeIndex, searchWithIndex, writeHomeIndex} from '../components/dashboard/home-index.js';
 import {againstYesterday, everyIndexRows, laneStates, laneWords, todaysRange} from '../components/dashboard/model.js';
 import {HeatControls} from '../components/dashboard/parts.jsx';
-import {EveryIndexBody, HomeIndexBar} from '../components/dashboard/Dashboard.jsx';
+import {EveryIndexBody, HomeIndexBar, phaseScope} from '../components/dashboard/Dashboard.jsx';
 import {INDEX_ROOTS} from '../lib/indices.js';
 
 const ROW = (symbol, over = {}) => ({symbol, last: 24100, change: 120, percent_change: 0.5, high: 24150, low: 23950, previous_close: 23980,
@@ -81,5 +81,12 @@ describe('Every index earns its place (spec row H9)', () => {
     const b = everyIndexRows([ROW('NIFTY'), ROW('SENSEX')], {chosen: 'SENSEX'});
     expect(a[0].symbol).toBe('NIFTY');
     expect(b[0].symbol).toBe('SENSEX');
+  });
+});
+
+describe('a card without per-index data says so', () => {
+  it('the recap names what it covers when another index is chosen', () => {
+    expect(phaseScope('NIFTY')).toBe('NIFTY 50 and the market as a whole');
+    expect(phaseScope('SENSEX')).toMatch(/^All indices: /);
   });
 });

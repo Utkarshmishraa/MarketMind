@@ -32,7 +32,7 @@
 .ladderCols span:first-child { text-align: right; } .ladderCols span:nth-child(2) { text-align: center; }
 .ladderBody { position: relative; display: grid; min-height: 0; }
 .ladderRow { min-height: 16px; cursor: help; }
-.ladderRow > b { text-align: center; font: 600 var(--f12)/16px var(--mono); color: var(--mu); border-radius: 3px; }
+.ladderRow > b { text-align: center; font: 600 var(--f12)/16px var(--mono); color: var(--mu); border-radius: var(--r-label); }
 .ladderRow[data-atm] > b { color: var(--focus); outline: 1px solid var(--line2); background: var(--s2); }
 .ladderRow[data-maxpain] > b { color: var(--dec); }
 .ladderRow:hover > b, .ladderRow:focus-within > b { color: var(--tx); }
@@ -40,7 +40,7 @@
 .ladderTrack[data-side='CE'] { grid-template-columns: 4.5ch minmax(0, 1fr); }
 .ladderTrack > span { display: flex; height: 100%; min-width: 0; }
 .ladderTrack[data-side='CE'] > span { justify-content: flex-end; order: 2; }
-.ladderTrack > span > i { display: block; height: 100%; border-radius: 2px; opacity: 0.6; }
+.ladderTrack > span > i { display: block; height: 100%; border-radius: var(--r-label); opacity: 0.6; }
 .ladderTrack[data-side='CE'] > span > i { background: var(--ce); }
 .ladderTrack[data-side='PE'] > span > i { background: var(--pe); }
 .ladderTrack > span > i[data-largest] { opacity: 1; box-shadow: 0 0 0 1px var(--tx); }
@@ -58,10 +58,10 @@
 .spotLine { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed var(--tx); pointer-events: none; }
 /* T-1609: the label sits in the CE bar area beside the strike column (64 px wide, centred, 4 px gaps), never over the CE
    value column at the left edge (1366: 'spot' covered '79.0') nor over a strike */
-.spotLine > span { position: absolute; right: calc(50% + 36px); top: -8px; font: 600 var(--f12)/16px var(--mono); color: var(--tx); background: var(--s1); padding: 0 4px; border-radius: 3px; }
+.spotLine > span { position: absolute; right: calc(50% + 36px); top: -8px; font: 600 var(--f12)/16px var(--mono); color: var(--tx); background: var(--s1); padding: 0 4px; border-radius: var(--r-label); }
 /* T-1534: the legend wraps rather than cutting its last key (1673 px: "┄ spo"); each key stays whole */
 .ladderLegend { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 8px; font: 400 var(--f12)/16px var(--sans); color: var(--dim); }
-.ladderKey { display: inline-block; width: 12px; height: 8px; margin-right: 3px; border-radius: 2px; vertical-align: middle; background: var(--line2); }
+.ladderKey { display: inline-block; width: 12px; height: 8px; margin-right: 3px; border-radius: var(--r-label); vertical-align: middle; background: var(--line2); }
 .ladderKey[data-largest] { box-shadow: 0 0 0 1px var(--tx); }
 .ladderKey[data-runner] { background-image: repeating-linear-gradient(135deg, transparent 0 3px, color-mix(in srgb, var(--s1) 60%, transparent) 3px 5px); }
 .ladderGone { margin: 0; font: 600 var(--f12)/16px var(--sans); color: var(--crit); }
@@ -106,10 +106,10 @@
 
 /* T-895 info: the shared popover (components/ui/Popover); the text floats above the cards, Esc or a click outside closes it */
 .info { position: relative; display: inline-flex; flex: 0 0 auto; text-transform: none; letter-spacing: 0; font-weight: 400; }
-.info > .infoBtn { border: 0; padding: 0; background: none; font: inherit; text-align: start; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; min-width: var(--ctl-h); min-height: var(--ctl-h); border-radius: 999px; color: var(--dim); font-size: var(--f12); }
+.info > .infoBtn { border: 0; padding: 0; background: none; font: inherit; text-align: start; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; min-width: var(--ctl-h); min-height: var(--ctl-h); border-radius: var(--r-pill); color: var(--dim); font-size: var(--f12); }
 .info > .infoBtn:hover, .info > .infoBtn[aria-expanded='true'] { color: var(--learn); background: var(--learnBg); }
 .infoPop { position: absolute; top: 100%; left: 0; z-index: var(--z-popover); background: var(--s2); border: 1px solid var(--learnL); border-radius: var(--r-lg);
-  padding: 8px 12px; box-shadow: var(--shadow2); font: 400 var(--f12)/16px var(--sans); color: var(--tx); white-space: normal; text-align: left; }
+  padding: 8px 12px; box-shadow: var(--shadow-pop); font: 400 var(--f12)/16px var(--sans); color: var(--tx); white-space: normal; text-align: left; }
 
 /* main grid */
 /* T-895 question view: columns of self-contained cards (owner, 17 Oct): the answer card | the detail card(s) stacked */
@@ -153,7 +153,7 @@
 .doiPlot::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px solid var(--line2); }
 .doiCol { position: relative; flex: 1 1 0; cursor: help; }
 .doiCol[data-atm] { background: var(--s2); }
-.doiCol > i { position: absolute; width: 40%; border-radius: 1px; }
+.doiCol > i { position: absolute; width: 40%; border-radius: var(--r-label); }
 .doiCol > i[data-side='CE'] { left: 8%; background: var(--ce); }
 .doiCol > i[data-side='PE'] { left: 52%; background: var(--pe); }
 .doiAxis { grid-column: 2; display: flex; gap: 2px; font: 400 var(--f12)/16px var(--mono); color: var(--dim); }
@@ -165,11 +165,11 @@
 .gaugeRow { display: grid; grid-template-columns: 32px minmax(0, 1fr) 40px; align-items: center; gap: 8px; }
 .gaugeLabel { font: 600 var(--f12)/16px var(--mono); color: var(--dim); }
 .gaugeValue { font: 600 var(--f14)/20px var(--mono); text-align: right; }
-.gaugeTrack { position: relative; display: block; height: 10px; border-radius: 5px; background: var(--s3); }
+.gaugeTrack { position: relative; display: block; height: 10px; border-radius: var(--r-label); background: var(--s3); }
 .gaugeBand { position: absolute; top: 0; bottom: 0; background: var(--s2); border-left: 1px dashed var(--act); border-right: 1px dashed var(--act); }
 .gaugeParity { position: absolute; top: -2px; bottom: -2px; width: 1px; background: var(--line2); }
 .gaugeTick { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--act); transform: translateX(-50%); }
-.gaugeTrack > i { position: absolute; top: -3px; width: 4px; height: 16px; border-radius: 2px; background: var(--tx); transform: translateX(-50%); }
+.gaugeTrack > i { position: absolute; top: -3px; width: 4px; height: 16px; border-radius: var(--r-label); background: var(--tx); transform: translateX(-50%); }
 .gaugeAxis { display: flex; justify-content: space-between; margin: 0 48px 0 40px; font: 400 var(--f12)/16px var(--mono); color: var(--dim); }
 .gauge > p { margin: 0; font-size: var(--f12); }
 .oiTable { display: flex; flex-direction: column; gap: 8px; }
@@ -184,9 +184,9 @@
 .mirrorRow[data-atm] > b { color: var(--focus); }
 .mirrorRow > .num { font-size: var(--f12); color: var(--dim); }
 .mirrorRow > .num:first-child { text-align: right; }
-.mirrorTrack { position: relative; height: 60%; min-height: 12px; max-height: 28px; background: var(--s2); border-radius: 2px; }
+.mirrorTrack { position: relative; height: 60%; min-height: 12px; max-height: 28px; background: var(--s2); border-radius: var(--r-label); }
 .mirrorTrack::after { content: ''; position: absolute; top: -2px; bottom: -2px; left: 50%; border-left: 1px solid var(--line2); }
-.mirrorTrack > i { position: absolute; top: 0; bottom: 0; border-radius: 2px; }
+.mirrorTrack > i { position: absolute; top: 0; bottom: 0; border-radius: var(--r-label); }
 .mirrorTrack[data-side='CE'] > i { background: var(--ce); }
 .mirrorTrack[data-side='PE'] > i { background: var(--pe); }
 .mirrorTrack > i[data-dir='cut'] { opacity: 0.55; background-image: repeating-linear-gradient(135deg, transparent 0 3px, color-mix(in srgb, var(--s1) 65%, transparent) 3px 5px); }
@@ -195,7 +195,7 @@
 .bgrid .tbl th, .bgrid .tbl td { padding: 4px 4px; }
 .bgrid .tbl th { white-space: normal; }
 .share { display: flex; align-items: center; gap: 8px; }
-.shareBar { display: flex; flex: 1 1 auto; height: 12px; border-radius: 3px; overflow: hidden; background: var(--s3); }
+.shareBar { display: flex; flex: 1 1 auto; height: 12px; border-radius: var(--r-label); overflow: hidden; background: var(--s3); }
 .shareBar > i[data-side='CE'] { background: var(--ce); }
 .shareBar > i[data-side='PE'] { background: var(--pe); }
 .share > .num { font-size: var(--f12); }
@@ -241,7 +241,7 @@
 .shadeCe { background: linear-gradient(to left, color-mix(in srgb, var(--ce) 22%, transparent) var(--w, 0%), transparent var(--w, 0%)); }
 .shadePe { background: linear-gradient(to right, color-mix(in srgb, var(--pe) 22%, transparent) var(--w, 0%), transparent var(--w, 0%)); }
 
-.glossCard { position: fixed; right: 16px; bottom: 16px; z-index: var(--z-popover); width: min(380px, calc(100vw - 32px)); background: var(--s2); border: 1px solid var(--learnL); border-radius: var(--r-lg); padding: 12px 14px; box-shadow: var(--shadow2); display: flex; flex-direction: column; gap: 6px; font-size: var(--f14); }
+.glossCard { position: fixed; right: 16px; bottom: 16px; z-index: var(--z-popover); width: min(380px, calc(100vw - 32px)); background: var(--s2); border: 1px solid var(--learnL); border-radius: var(--r-lg); padding: 12px 14px; box-shadow: var(--shadow-pop); display: flex; flex-direction: column; gap: 6px; font-size: var(--f14); }
 .glossCard h3 { margin: 0; font-size: var(--f14); }
 
 .details { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--s2); padding: 4px 12px; }
@@ -328,9 +328,9 @@
 .meterWord { font-size: var(--f12); text-align: right; }
 .meterWord[data-tone='bull'] { color: var(--buy-text); }
 .meterWord[data-tone='bear'] { color: var(--sell-text); }
-.meterScale { grid-column: 1 / -1; position: relative; height: 6px; border-radius: 3px;
+.meterScale { grid-column: 1 / -1; position: relative; height: 6px; border-radius: var(--r-label);
   background: linear-gradient(90deg, var(--sell-bg), var(--panel) 50%, var(--buy-bg)); }
-.meterMark { position: absolute; top: -3px; width: 4px; height: 12px; margin-left: -2px; border-radius: 2px; background: var(--text); }
+.meterMark { position: absolute; top: -3px; width: 4px; height: 12px; margin-left: -2px; border-radius: var(--r-label); background: var(--text); }
 .meterMark[data-tone='bull'] { background: var(--buy-text); }
 .meterMark[data-tone='bear'] { background: var(--sell-text); }
 .meterAgree { grid-column: 1 / -1; font-size: var(--f12); color: var(--mu); overflow-wrap: break-word; }

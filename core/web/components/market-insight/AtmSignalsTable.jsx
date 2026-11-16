@@ -6,6 +6,7 @@ import EmptyState from '@/components/ui/EmptyState';
 import { DASH, enumLabel, isNum, price, strike as fmtStrike } from './lib/format';
 import { exactMoney, fixed } from '@/lib/ui-core/money.js';
 import { changeWindowText, chipTone, MODEL_IV_LABEL, modelIvNote, patternName, patternText, pcrBand, pcrWindowLabel, RULE_MATCH, SCORE_NOTE, SYMBOLS, UNCALIBRATED } from './lib/labels';
+import { DataTable } from '@/components/ui';
 
 // Original atm_signals_table.js (LIVE ATM ± 2 SIGNALS & STRIKE MATRIX): index pills, filter modes (strike matrix,
 // buy signals only, sell signals only, top picks across the four indices), corridor summary banner, the 7-column
@@ -83,37 +84,47 @@ export function CorridorSummary({ entry }) {
   );
 }
 
+// owner 16 Nov 2026 (Option chain item 9): the matrix and the top matches are the shared DataTable (stacked on a phone,
+// no box of its own: the rows grow the card), the ATM row marked by its tag chip, numbers right-aligned in tabular figures.
+const matrixColumns = (entry, onOpenChart) => [
+  { key: 'strike', header: 'Strike', render: r => <><strong className={s.num}>{fmtStrike(r.strike)}</strong> <span className="ui-chip" data-tone={r.step_tag === 'ATM' ? 'act' : undefined} data-atm={r.step_tag === 'ATM' ? 'true' : undefined}>{r.step_tag}</span>
+    <div className={s.tiny}>{isNum(r.dist_from_spot) ? `${r.dist_from_spot > 0 ? '+' : ''}${r.dist_from_spot}` : DASH} pts from spot</div></>, sortValue: r => r.strike },
+  { key: 'call', header: 'Calls (CE): contract and OI', render: r => <Leg side={r.call} leg="CE" align="left" /> },
+  { key: 'diff', header: 'OI difference and PCR', align: 'end', render: r => <span className={s.num}><div>{r.oi_diff_formatted || DASH}</div><div>OI change <strong>{r.oi_chg_diff_formatted || DASH}</strong></div>
+    <div>Strike PCR <strong>{fixed(r.strike_pcr, 2)}</strong></div></span> },
+  { key: 'put', header: 'Puts (PE): contract and OI', render: r => <Leg side={r.put} leg="PE" align="left" /> },
+  { key: 'pattern', header: 'Pattern (rule match)', render: r => <SignalCell sig={r.signal} strike={fmtStrike(r.strike)} /> },
+  { key: 'score', header: `Score of 100 (${UNCALIBRATED})`, label: 'Score', align: 'end', sortValue: r => r.signal?.tqs_score ?? null,
+    render: r => <span className={s.num} title={r.signal?.score_note || SCORE_NOTE}>{fixed(r.signal?.tqs_score, 0)}<div className={s.tiny}>band {r.signal?.score_band || r.signal?.conviction || DASH}</div></span> },
+  { key: 'chart', header: '5 min chart', render: r => <><button type="button" className={s.btn} aria-label={`Open ${entry.symbol} ${fmtStrike(r.strike)} call chart`} onClick={() => onOpenChart && onOpenChart(entry.symbol, r.strike, 'CE')}>CE 5m</button>{' '}
+    <button type="button" className={s.btn} aria-label={`Open ${entry.symbol} ${fmtStrike(r.strike)} put chart`} onClick={() => onOpenChart && onOpenChart(entry.symbol, r.strike, 'PE')}>PE 5m</button></> },
+];
+
 export function MatrixTable({ entry, mode, onOpenChart, compact = false }) {
   const rows = filterMatrix(entry?.strikes_matrix, mode);
   return (
-    <div data-table-scroll="" className={`${s.tableWrap} ${compact ? s.compactWrap : ''}`}>
-      <table className={`${s.table} ${compact ? s.compactTable : ''}`}>
-        <thead><tr>
-          <th className="left">Strike / tag</th><th className="left">Call (CE) contract &amp; OI</th><th className="center">OI difference &amp; PCR</th>
-          <th className="left">Put (PE) contract &amp; OI</th><th className="left">Pattern (rule match)</th><th title={SCORE_NOTE}>Score ({UNCALIBRATED})</th><th>5m chart</th>
-        </tr></thead>
-        <tbody>
-          {rows.length ? rows.map(r => (
-            <tr key={r.strike} className={r.step_tag === 'ATM' ? s.atmRow : undefined}>
-              <td className="left"><strong>{fmtStrike(r.strike)}</strong> <span className="ui-chip">{r.step_tag}</span>
-                <div className={s.tiny}>{isNum(r.dist_from_spot) ? `${r.dist_from_spot > 0 ? '+' : ''}${r.dist_from_spot}` : DASH} pts from spot</div></td>
-              <td className="left"><Leg side={r.call} leg="CE" align="left" /></td>
-              <td className="center"><div>{r.oi_diff_formatted || DASH}</div><div>ΔOI: <strong>{r.oi_chg_diff_formatted || DASH}</strong></div>
-                <div>Strike PCR: <strong>{fixed(r.strike_pcr, 2)}</strong></div></td>
-              <td className="left"><Leg side={r.put} leg="PE" align="left" /></td>
-              <td className="wrap"><SignalCell sig={r.signal} strike={fmtStrike(r.strike)} /></td>
-              <td title={r.signal?.score_note || SCORE_NOTE}><div>{fixed(r.signal?.tqs_score, 0)} <span className={s.muted}>/100</span></div>
-                <div className={s.tiny}>band {r.signal?.score_band || r.signal?.conviction || DASH} ({UNCALIBRATED})</div></td>
-              <td><button type="button" className={s.btn} aria-label={`Open ${entry.symbol} ${fmtStrike(r.strike)} call chart`} onClick={() => onOpenChart && onOpenChart(entry.symbol, r.strike, 'CE')}>CE 5m</button>{' '}
-                <button type="button" className={s.btn} aria-label={`Open ${entry.symbol} ${fmtStrike(r.strike)} put chart`} onClick={() => onOpenChart && onOpenChart(entry.symbol, r.strike, 'PE')}>PE 5m</button></td>
-            </tr>
-          )) : <tr><td colSpan={7} className="center">No strikes matched filter mode &quot;{mode}&quot; for {entry?.symbol || 'this index'}.</td></tr>}
-        </tbody>
-      </table>
+    <div data-table-scroll="" className={compact ? s.compactWrap : undefined}>
+      <DataTable label={`${entry?.symbol || 'Index'} strike matrix`} columns={matrixColumns(entry || {}, onOpenChart)} rows={rows} rowKey={r => String(r.strike)}
+        face={compact ? ['strike', 'call', 'diff', 'put', 'score'] : undefined}
+        empty={<p className="ui-state">No strikes matched filter mode &quot;{mode}&quot; for {entry?.symbol || 'this index'}.</p>} />
       {entry?.excluded_strikes?.length ? <p className={s.caveat}>Left out: {entry.excluded_strikes.map(x => `${fmtStrike(x.strike)} (${x.reason})`).join('; ')}</p> : null}
     </div>
   );
 }
+
+const topColumns = onOpenChart => [
+  { key: 'index', header: 'Index and spot', render: ({ e, isTop }) => <><strong>{e.symbol}</strong> {isTop ? <span className="ui-chip" data-tone="act" title={e.top_recommendation?.label}>Highest-scoring rule match</span> : null}
+    <div className={`${s.tiny} ${s.num}`}>Spot {price(e.spot_price, 1)} · ATM {fmtStrike(e.atm_strike)}</div></> },
+  { key: 'trend', header: 'OTT trend', render: ({ e }) => <>OTT {enumLabel(e.technical_indicators?.ott_state)}<div className={s.tiny}>ADX {fixed(e.technical_indicators?.adx, 1)}</div></> },
+  { key: 'pattern', header: 'Pattern', render: ({ role }) => (role === 'BUYER' ? 'Long build-up pattern' : 'Short build-up pattern') },
+  { key: 'strike', header: 'Top strike (ATM ± 2)', render: ({ t }) => <><strong className={s.num}>{t.strike_label || fmtStrike(t.strike)}</strong>
+    <div className={`${s.tiny} ${s.num}`}>OI {t.oi_formatted || DASH} ({t.oi_chg_formatted || DASH})</div>
+    <div className={s.tiny}>{t.option_ott_confirmed ? 'Option above its OTT' : 'Option not above its OTT'} · {t.rule_match || RULE_MATCH}</div></> },
+  { key: 'ltp', header: 'Last price (₹)', label: 'Last price', align: 'end', render: ({ t }) => <span className={s.num}>{exactMoney(t.ltp)}</span>, sortValue: ({ t }) => t.ltp },
+  { key: 'score', header: `Score of 100 (${UNCALIBRATED})`, label: 'Score', align: 'end', render: ({ t }) => <span className={s.num}>{fixed(t.tqs_score, 0)}</span>, sortValue: ({ t }) => t.tqs_score },
+  { key: 'bot', header: 'Status and chart', render: ({ e, t, role }) => <><div className={s.tiny}>{e.bot_status || DASH}</div>
+    <button type="button" className={s.btn} aria-label={`Open ${e.symbol} ${fmtStrike(t.strike)} ${(t.option_type || (role === 'BUYER' ? 'CE' : 'PE')) === 'CE' ? 'call' : 'put'} chart`} onClick={() => onOpenChart && onOpenChart(e.symbol, t.strike, t.option_type || (role === 'BUYER' ? 'CE' : 'PE'))}>View 5m chart</button></> },
+];
 
 export function TopPicksTable({ entries, onOpenChart }) {
   const rows = [];
@@ -122,31 +133,8 @@ export function TopPicksTable({ entries, onOpenChart }) {
     if (e.best_buyer_trade) rows.push({ e, t: e.best_buyer_trade, role: 'BUYER', isTop: top.role === 'BUYER' });
     if (e.best_seller_trade) rows.push({ e, t: e.best_seller_trade, role: 'SELLER', isTop: top.role === 'SELLER' });
   });
-  return (
-    <div className={s.tableWrap}>
-      <table className={s.table}>
-        <thead><tr><th className="left">Index / spot</th><th className="left">OTT trend</th><th className="left">Pattern</th><th className="left">Top strike (ATM ± 2)</th>
-          <th>LTP</th><th title={SCORE_NOTE}>Score ({UNCALIBRATED})</th><th className="left">Bot status · chart</th></tr></thead>
-        <tbody>
-          {rows.length ? rows.map(({ e, t, role, isTop }) => (
-            <tr key={`${e.symbol}-${role}`}>
-              <td className="left"><strong>{e.symbol}</strong> {isTop ? <span className="ui-chip" data-tone="act" title={e.top_recommendation?.label}>Highest-scoring rule match</span> : null}
-                <div className={s.tiny}>Spot {price(e.spot_price, 1)} | ATM {fmtStrike(e.atm_strike)}</div></td>
-              <td className="left">OTT {enumLabel(e.technical_indicators?.ott_state)}<div className={s.tiny}>ADX {fixed(e.technical_indicators?.adx, 1)}</div></td>
-              <td className="left">{role === 'BUYER' ? 'Long build-up pattern' : 'Short build-up pattern'}</td>
-              <td className="left"><strong>{t.strike_label || fmtStrike(t.strike)}</strong>
-                <div className={s.tiny}>OI {t.oi_formatted || DASH} ({t.oi_chg_formatted || DASH})</div>
-                <div className={s.tiny}>{t.option_ott_confirmed ? '▲ Option above its OTT' : '▼ Option not above its OTT'} · {t.rule_match || RULE_MATCH}</div></td>
-              <td>{exactMoney(t.ltp)}</td>
-              <td>{fixed(t.tqs_score, 0)} <span className={s.muted}>/100</span></td>
-              <td className="left"><div className={s.tiny}>{e.bot_status || DASH}</div>
-                <button type="button" className={s.btn} aria-label={`Open ${e.symbol} ${fmtStrike(t.strike)} ${(t.option_type || (role === 'BUYER' ? 'CE' : 'PE')) === 'CE' ? 'call' : 'put'} chart`} onClick={() => onOpenChart && onOpenChart(e.symbol, t.strike, t.option_type || (role === 'BUYER' ? 'CE' : 'PE'))}>View 5m chart</button></td>
-            </tr>
-          )) : <tr><td colSpan={7} className="center">No index has a long or short build-up pattern right now.</td></tr>}
-        </tbody>
-      </table>
-    </div>
-  );
+  return <DataTable label="Top rule matches" columns={topColumns(onOpenChart)} rows={rows} rowKey={r => `${r.e.symbol}-${r.role}`}
+    empty={<p className="ui-state">No index has a long or short build-up pattern right now.</p>} />;
 }
 
 export default function AtmSignalsTable({ data, error, loading, session, now, onOpenChart, initialSymbol = 'NIFTY', compact = false }) {

@@ -18,7 +18,7 @@
 .links { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0 0; font-size: var(--f12); }
 .links a { color: var(--up); }
 .btn { padding: 1px 8px; border: 1px solid var(--line, var(--border)); border-radius: var(--r-control); background: var(--panel2); color: var(--text); font: inherit; font-size: var(--f12); line-height: 18px; cursor: pointer; }   /* T-2492: the .ui-btn size */
-.search { box-sizing: border-box; width: 100%; min-height: var(--ctl-h); padding: 1px 8px; border: 1px solid var(--line, var(--border)); border-radius: 6px;
+.search { box-sizing: border-box; width: 100%; min-height: var(--ctl-h); padding: 1px 8px; border: 1px solid var(--line, var(--border)); border-radius: var(--r-control);
   background: transparent; color: var(--text); font: inherit; }
 /* Every setting's groups flow in columns when its card is wide (one column on a narrow card or a phone) */
 .groups { column-width: 280px; column-gap: 16px; }
@@ -56,7 +56,7 @@
 .opener[data-tone='crit'] { color: var(--crit); border-color: var(--crit); }
 .opener[data-tone='act'] { color: var(--act); border-color: var(--act); }
 .opener[data-tone='ok'] { color: var(--ok); border-color: var(--ok); }
-.dialog { max-width: min(480px, calc(100vw - 32px)); border: 1px solid var(--line, var(--border)); border-radius: 8px; background: var(--panel);
+.dialog { max-width: min(480px, calc(100vw - 32px)); border: 1px solid var(--line, var(--border)); border-radius: var(--radius); background: var(--panel);
   color: var(--text); padding: 12px; }
 .dialog form { display: grid; gap: 6px; }
 .tick { display: flex; gap: 6px; align-items: flex-start; font-size: var(--f12); color: var(--act); }
@@ -64,7 +64,7 @@
 .todo { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: var(--f12); color: var(--text); }   /* the Retry NSE fetch line (Health ban fix) */
 .detail { display: grid; gap: 10px; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 6px; }
-.tile { min-width: 0; padding: 4px 6px; border: 1px solid var(--line, var(--border)); border-radius: 6px; }
+.tile { min-width: 0; padding: 4px 6px; border: 1px solid var(--line, var(--border)); border-radius: var(--r-control); }
 .tile[data-level='watch'] { border-color: var(--act); }
 /* System › Strategies: a scenario's facts in the drawer */
 .pairs { margin: 0; display: grid; gap: 4px; font-size: var(--f14); }

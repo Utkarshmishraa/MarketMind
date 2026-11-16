@@ -3,7 +3,7 @@
   max-width: 100%; overflow-wrap: break-word; text-decoration: underline dotted; text-underline-offset: 3px; }
 .cursor { cursor: pointer; }
 .link:hover { color: var(--text); text-decoration-style: solid; }
-.link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
+.link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--r-label); }
 
 .root { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
 .name { margin: 0; font-weight: 700; font-size: var(--f14); overflow-wrap: break-word; }

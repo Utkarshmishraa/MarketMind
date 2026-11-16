@@ -87,6 +87,8 @@ body {
 /* owner 16 Nov 2026 (one font stack each for text and numbers): code, keys and samples use the number stack, never the
    browser's own "monospace" */
 code, pre, kbd, samp { font-family: var(--font-mono); font-size: inherit; }
+/* owner 16 Nov 2026: every figure on every page uses tabular digits (numbers line up in every list and table) */
+body { font-variant-numeric: tabular-nums; }
 
 .app-shell {
   min-height: 100vh;

@@ -64,6 +64,7 @@ def render_css(tokens: dict, layout: dict) -> str:
     base += [("space", _px(tokens["space"]["step"]))]
     base += [(k, _px(v)) for k, v in tokens["space"].get("scale", {}).items()]   # the one spacing scale (--s1 .. --s6)
     base += [(f"r-{k}", _px(v)) for k, v in tokens["radius"].items()]
+    base += [(f"shadow-{k}", v) for k, v in tokens.get("shadow", {}).items()]   # owner 16 Nov 2026: the one shadow
     base += [("top-h", _px(layout["topH"])), ("header-gap", _px(layout["header"]["gap"])),("strip-h", _px(layout["stripH"])), ("ticker-index-gap", _px(layout["ticker"]["indexGap"])),
              ("ticker-phone-min-w", _px(layout["ticker"]["phoneMinW"])),
              *((f"ticker-{k}-w", f"{v}ch") for k, v in layout["ticker"]["cellCh"].items()),

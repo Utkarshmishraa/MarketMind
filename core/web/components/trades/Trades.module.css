@@ -2,7 +2,7 @@
 .scope { color: var(--text); font-family: var(--font-sans); font-size: var(--f14); line-height: 1.42; height: 100%; min-height: 0; }
 .scope *, .scope *::before, .scope *::after { box-sizing: border-box; }
 :where(.scope) button, :where(.scope) select, :where(.scope) input { font: inherit; color: inherit; }
-.scope input, .scope select { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; min-height: var(--ctl-h); }
+.scope input, .scope select { background: var(--panel2); border: 1px solid var(--line); border-radius: var(--r-control); padding: 1px 6px; min-height: var(--ctl-h); }
 .scope [data-tone='up'] { color: var(--up); }
 .scope [data-tone='down'] { color: var(--down); }
 .scope p[data-tone='act'] { color: var(--act); }
@@ -13,7 +13,7 @@
 .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .dim { color: var(--faint); font-size: var(--f14); margin: 0; }
 .grow { flex: 1 1 auto; }
-.pill { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px;
+.pill { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: var(--r-pill); padding: 2px 10px;
   font-size: var(--f14); color: var(--muted); background: var(--panel2); white-space: nowrap; min-height: var(--ctl-h); cursor: pointer; }
 .pill:hover { color: var(--text); }
 
@@ -21,10 +21,10 @@
 .syncLine { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: var(--f12); color: var(--muted); padding: 2px 0 6px; }
 /* owner 10 Nov 2026: the row is the card; its status word and ? sit inside it, top right (the old list) */
 .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 4px; align-items: start; margin-bottom: 4px;
-  background: var(--panel); border: 1px solid var(--line); border-radius: 6px; min-width: 0; }
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-control); min-width: 0; }
 .row:hover, .row:has([data-active]) { background: var(--panel2); }
 .row:has([data-active]) { box-shadow: inset 0 0 0 2px var(--lineStrong); }
-.pick { display: grid; gap: 2px; width: 100%; text-align: left; background: transparent; border: 0; border-radius: 6px;
+.pick { display: grid; gap: 2px; width: 100%; text-align: left; background: transparent; border: 0; border-radius: var(--r-control);
   padding: 4px 8px; cursor: pointer; min-height: var(--row-line); min-width: 0; color: inherit; font: inherit; }
 .pick[data-active] { box-shadow: none; background: transparent; }
 .line { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; min-width: 0; }
@@ -36,9 +36,9 @@
 
 /* the ? and its one line */
 .help { display: inline-flex; align-items: baseline; gap: 4px; flex-wrap: wrap; }
-.helpButton { min-width: var(--ctl-h); min-height: var(--ctl-h); border: 1px solid var(--line); border-radius: 999px; background: var(--panel2);
+.helpButton { min-width: var(--ctl-h); min-height: var(--ctl-h); border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--panel2);
   color: var(--muted); font-size: var(--f12); line-height: 1; cursor: pointer; padding: 0 6px; }
-.helpLine { font-size: var(--f12); line-height: 1.4; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+.helpLine { font-size: var(--f12); line-height: 1.4; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-control); padding: 6px 8px; }
 
 /* the cards */
 .fileHead { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 8px; }
@@ -99,7 +99,7 @@
 /* Owner 12 Nov 2026: the open file as figures. The Targets & stop card is the old price ladder (one grid, rows on a
    subgrid, the number columns as wide as their widest figure): stop a diamond, entry a square, now filled and
    highlighted, targets dashed, a reached target ticked. Tiles for the key numbers, chips for the plan and GTT. */
-.fileCard { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px 6px; margin: 6px 0; min-width: 0; }
+.fileCard { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-control); padding: 4px 8px 6px; margin: 6px 0; min-width: 0; }
 .fileCard > .subHead { margin-top: 2px; }
 .ladder { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; column-gap: 8px; min-width: 0; }
 .ladder[data-under='true'], .ladder[data-net='true'] { grid-template-columns: minmax(0, 1fr) auto auto auto auto; }
@@ -109,12 +109,12 @@
 .ladderHead span:first-child { padding-left: 16px; }
 .ladderHead span:not(:first-child), .ladderRow .num { text-align: right; white-space: nowrap; }
 .ladderRow { font-size: var(--f12); line-height: 18px; min-height: 22px; border-top: 1px dashed var(--line); }
-.ladderRow[data-kind='now'] { font-weight: 700; background: var(--panel2); border-radius: 4px; border-top-style: solid; }
+.ladderRow[data-kind='now'] { font-weight: 700; background: var(--panel2); border-radius: var(--r-label); border-top-style: solid; }
 .ladderRow[data-missing='true'] { color: var(--faint); }
 .rLabel { display: flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: break-word; }
 .rung { flex: none; width: 10px; height: 10px; border: 2px solid var(--lineStrong); border-radius: 50%; }
 .ladderRow[data-kind='now'] .rung { background: var(--accent); border-color: var(--accent); }
-.ladderRow[data-kind='entry'] .rung { border-radius: 2px; }
+.ladderRow[data-kind='entry'] .rung { border-radius: var(--r-label); }
 .ladderRow[data-kind='stop'] .rung { border-radius: 0; transform: rotate(45deg); border-color: var(--down); }
 .ladderRow[data-kind='target'] .rung { border-style: dashed; }
 .ladderRow[data-kind='step'] .rung { width: 6px; height: 6px; margin: 0 2px; }
@@ -124,7 +124,7 @@
 .moves { list-style: none; margin: 4px 0 0; padding: 0; font-size: var(--f12); color: var(--muted); display: flex; flex-wrap: wrap; gap: 2px 12px; }
 
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 6px; margin: 6px 0; }
-.tile { display: grid; align-content: start; gap: 2px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; min-width: 0; }
+.tile { display: grid; align-content: start; gap: 2px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-control); padding: 4px 8px; min-width: 0; }
 .tile[data-big='true'] .tileValue { font-size: var(--f20); line-height: 24px; }
 .tileLabel { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: var(--f12); font-weight: 600;
   letter-spacing: .05em; text-transform: uppercase; color: var(--faint); }
@@ -132,7 +132,7 @@
 .tileValue[data-tone='act'] { color: var(--act); }
 .tileSub { font-size: var(--f12); color: var(--muted); overflow-wrap: break-word; }
 .gauge { display: grid; gap: 2px; }
-.gaugeBar { position: relative; height: 6px; border-radius: 3px; background: var(--panel2); border: 1px solid var(--line); overflow: hidden; }
+.gaugeBar { position: relative; height: 6px; border-radius: var(--r-label); background: var(--panel2); border: 1px solid var(--line); overflow: hidden; }
 .gaugeFill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--muted); }
 .gaugeFill[data-tone='up'] { background: var(--up); }
 .gaugeFill[data-tone='down'] { background: var(--down); }
