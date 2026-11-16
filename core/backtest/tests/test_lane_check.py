@@ -236,3 +236,11 @@ def test_an_index_retry_or_a_scenario_alert_is_listed_never_a_fail():
     assert lc.verdict([], [retry, scenario], [], 0, False, 10, 20)["result"] == "PASS"
     assert lc.verdict([], [retry, scenario, stray], [], 0, False, 10, 20)["fail_reasons"] == [
         "1 alert(s) the tape does not show"]
+
+
+def test_a_shock_alert_on_any_fno_stock_is_listed_never_a_fail():
+    """T-3704 (owner 16 Nov 2026): a shock alert (option_lane.shock: a breakdown or breakout in any F&O stock, judged by
+    its own rule) has no row in the expected table: listed as unexpected, never a FAIL (was: FAIL '1 alert(s) the tape
+    does not show' on 12 Nov, PAGEIND PE 14:35)."""
+    shocked = {"source": "shock", "root": "PAGEIND", "side": "PE", "state": "ALERTED", "retry": False}
+    assert lc.verdict([], [shocked], [], 0, False, 10, 20)["result"] == "PASS"

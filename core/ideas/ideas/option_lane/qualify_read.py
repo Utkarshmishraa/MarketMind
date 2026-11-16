@@ -9,7 +9,8 @@ from datetime import date, datetime, timedelta
 
 import shared.session
 from ideas.ideas import my_strategies
-from ideas.ideas.option_lane import qualify
+from ideas.ideas.option_lane import qualify, shock
+from ideas.ideas.option_lane.watch import SHOCK
 from ideas.ideas.option_lane.types import LaneDeps
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
@@ -18,6 +19,23 @@ SCENARIO_OFF = "scenario_off"   # a baseline trigger whose scenario (B1 / R) the
 
 REGIME_MAX_SESSIONS = 30    # the walk-back bound of the regime's bars (a read bound, not a trading value)
 SESSION_FIVE_MINUTE_BARS = 75   # a full CM session's 5-minute bars: only the first guess of how far back to ask
+
+
+SHOCK_RULE = ("F&O breakout/breakdown: the shock rule (range and volume expansion through a level, close near the "
+              "extreme, weaker / stronger than NIFTY); NIFTY's regime a label only")
+
+
+def shock_qualified(t, regime: str | None, inputs: dict | None, qcfg: dict) -> qualify.Qualification:
+    """T-3704: a shock (option_lane/shock.py) is qualified by its own trigger rule, already met when it was found:
+    range and volume expansion, the close near the candle's extreme and the stock's move against NIFTY's. It is never
+    refused for NIFTY's regime (an unknown one too), for "NIFTY agrees" or for a lagging 15-minute ADX / average: a
+    stock breaking down while NIFTY is flat or rising is exactly the event. The regime is kept as a label (the alert's
+    "against the market" line, fire_context) and every number of the shock is in the facts."""
+    facts = dict((t.signal or {}).get("shock") or {})
+    return qualify.Qualification(
+        True, shock.QUALIFIED_SCORE, f"Qualified: {(t.signal or {}).get('words') or SHOCK_RULE}",
+        {"regime": regime, "classifier_inputs": inputs, "version": qcfg.get("version"), "rule": SHOCK_RULE,
+         "agree": None, "passed": True, "shock": facts})
 
 
 async def nifty_regime_bars(deps: LaneDeps, nifty: int, day: date, at: datetime, bars: int) -> list:
@@ -77,6 +95,9 @@ async def qualify_triggers(deps: LaneDeps, triggers: list, day: date, qcfg: dict
     out = {}
     for t in triggers:
         r, i = regimes.get(t.bar_close_at, (None, None))
+        if getattr(t, "source", None) == SHOCK:   # T-3704: its own rule, never NIFTY's regime (relative weakness is the point)
+            out[t.trigger_id] = shock_qualified(t, r, i, qcfg)
+            continue
         rule, routed = qualify.route(qcfg, r, i)
         if rule is None:
             out[t.trigger_id] = qualify.refused_by_regime(r, routed)

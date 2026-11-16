@@ -16,6 +16,9 @@ through the installed replay ports, with two replay parts in place of the live o
   it is NO_TAPE: the lane is told the price could not be read (its check retries on the next close, as live). Never
   a made-up price;
 * the clock: the simulated clock (the replay is deterministic); the lane's measured work seconds are kept per decision.
+* T-3704: with option_lane.shock on, the service's Next up scanner (ideas/ideas/next_up.py, which finds the shocks of
+  every F&O stock) scans each 5-minute close before the lane runs, reading the recorded 1-minute bars in place of the
+  collector's (live, it runs as its own task and wakes the lane when it finds a shock).
 
 The recorder is the live one (record.StoreRecorder) on the sandbox copy of the store, so an alert goes through the real
 inbox and the one alert service: "reached the Desk" is a row of the run's database. SIMULATED; no Kite, no order.
@@ -136,6 +139,7 @@ class LanePass:
         self.service = service
         self.warm_reads = warm_reads   # () -> None: reads the recorded files the lane reads (live holds them in memory)
         self.quotes = TapeQuotes(tape, bars)
+        self.bars = bars
         self.path = Path(out) / LANE_FILE
         self._file = self.path.open("w", encoding="utf-8")
         self._file.write(json.dumps({"label": "SIMULATED: the options alert lane of a replay",
@@ -159,12 +163,34 @@ class LanePass:
         if self.warm_reads is not None:
             self.warm_reads()
 
+    async def _minutes(self, token: int, since: datetime):
+        """The scanner's read (bar_source.EngineBars.minute_bars' shape) on the recorded 1-minute bars closed by now."""
+        name = self.bars.names.get(int(token)) if self.bars is not None else None
+        if name is None:
+            return None
+        now = clk.now()
+        return self.bars.minute_window(name, since, now), since, now
+
+    async def scan(self, at: datetime, params: dict) -> None:
+        """T-3704: the Next up scan of the 5-minute close before ``at`` when option_lane.shock is on (as live, before
+        the lane decides it)."""
+        from ideas.ideas.option_lane import shock
+        scanner = getattr(self.service, "next_up", None)
+        if scanner is None or self.bars is None or shock.settings(params) is None:
+            return
+        scanner._read = self._minutes
+        through = scanner.due(at)
+        if through is not None:
+            await scanner.scan(through)
+
     async def run(self, at: datetime) -> list:
         """The lane's run for the close before ``at``; a failure is recorded and the next close carries on (as live)."""
         from ideas.ideas.option_lane import runner
         self.closes += 1
         try:
-            results = await runner.run_bar_close(at, await self.deps())
+            deps = await self.deps()
+            await self.scan(at, deps.params)
+            results = await runner.run_bar_close(at, deps)
         except Exception as exc:  # noqa: BLE001 - recorded in the manifest and the lane block; the next close runs
             self.errors.append({"at": at.astimezone(IST).isoformat(), "error": f"{type(exc).__name__}: {exc}"[:300]})
             return []

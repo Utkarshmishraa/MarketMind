@@ -139,6 +139,20 @@ class LiveLane:
         self.task = asyncio.ensure_future(run())
         return self.task
 
+    def again_after_scan(self) -> asyncio.Future:
+        """T-3704: the Next up scan of a 5-minute close found a shock (option_lane.shock) after this close's lane run
+        may already have started: the lane runs once more for the same close as soon as that run is done, so the shock
+        is decided seconds after the scan, not at the next 1-minute close. The run is the same as any (decided triggers
+        are never decided again), so a second run changes nothing else."""
+        async def again() -> None:
+            if self.task is not None and not self.task.done():
+                await asyncio.wait([self.task])
+            self.start(self.service.clock())
+        task = asyncio.ensure_future(again())
+        self.confirms.add(task)   # held until done, as the confirm wakes
+        task.add_done_callback(self.confirms.discard)
+        return task
+
     def confirm_soon(self, results: list) -> asyncio.Future | None:
         """T-3701 (live 16 Nov 2026, PAGEIND NOV 31000 PE: decided ALERTED 14:10:07, sent 14:11:07): a lane alert held
         for the Desk's confirmation step (alerts/service._hold_for_confirmation, T-3549: two passing Desk passes at least
@@ -195,6 +209,7 @@ class LiveLane:
                         clock=svc.clock, monotonic=clk.monotonic, recorder=record.StoreRecorder(svc.store),
                         schedule=self._schedule(), pending=self.pending, follow=self.follow,
                         scanner=getattr(getattr(svc, "next_up", None), "lane_rows", None),
+                        shock=getattr(getattr(svc, "next_up", None), "shock_rows", None),
                         ban=lambda day: ban_gate.status(getattr(svc, "ban_list", None), day),
                         first_bar=lambda token, day: bar_source.first_bar(token=token, day=day), bar_levels=True,
                         sleep=clk.sleep)

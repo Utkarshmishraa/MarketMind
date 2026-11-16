@@ -8330,6 +8330,27 @@ settings:
     target_delay_s: 10
     hard_delay_s: 20
     scanner_feed: false
+    shock:
+      enabled: true
+      maturity: experimental
+      candle_minutes: 5
+      start_after_minutes: 15
+      opening_range_minutes: 15
+      levels: [previous_day, session, opening_range, n_day]
+      n_day: 20
+      min_range_x: 3
+      min_volume_x: 3
+      baseline_sessions: 5
+      min_baseline_candles: 12
+      max_close_pct_of_range: 30
+      min_rs_pct: 1.5
+      market_wide_names: 15
+      market_wide_keep: 3
+      max_per_close: 3
+      max_per_session: 8
+      retries: 1
+      band_flat_minutes: 2
+      contract: {expiry: nearest, strike: atm, steps: 0}
     qualification:
       enabled: true
       components: [adx, breakout, ema, market]
@@ -8434,6 +8455,23 @@ settings:
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change.'
   note: 'House values chosen by the owner on 8 Nov 2026; no primary source and no replay calibration yet. T-3514 (14 Nov 2026, UNCALIBRATED): max_half_spread_pct 1.5 -> 1.0 so the lane''s full spread (2 x half) equals the approval''s max_bid_ask_spread_percent 2.0: Ideas shows a lane row Ready to take only on the approval''s OK quote (desk_action._lane_live), so a lane alert between 2 % and 3 % full spread was sent but could never be taken; order_lots 1 = the size every lane alert is priced at (execution cost per lot, scenarios risk.lots 1), no measured fill sizes yet. T-3558 (14 Nov 2026, UNCALIBRATED): min_oi_lots 100 -> 250 and min_volume_lots 100 (new) = the approval''s risk.yaml option_quality min_option_oi 250 and min_option_volume 100 (both lots; a quote with no volume is never OK there), for the same reason: a lane alert the approval refuses could never be taken. Qualification: Tuned in-sample on two replayed sessions only (23 and 26 Oct 2026, backtest.sandbox.lane_check + lane_outcome, the same inputs before and after): a small sample, not a calibration; the values stay UNCALIBRATED until a wider replay proves them.'
+- id: rules.option_lane_shock
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/ideas.yaml
+    path: option_lane.shock
+  default: {enabled: true, maturity: experimental, candle_minutes: 5, start_after_minutes: 15, opening_range_minutes: 15, levels: [previous_day, session, opening_range, n_day], n_day: 20, min_range_x: 3, min_volume_x: 3, baseline_sessions: 5, min_baseline_candles: 12, max_close_pct_of_range: 30, min_rs_pct: 1.5, market_wide_names: 15, market_wide_keep: 3, max_per_close: 3, max_per_session: 8, retries: 1, band_flat_minutes: 2, contract: {expiry: nearest, strike: atm, steps: 0}}
+  label: Options alert lane F&O breakout/breakdown (any F&O stock)
+  meaning: 'T-3704 (owner 16 Nov 2026: "a breakdown or breakout in ANY F&O stock reaches the owner on time, not only stocks on the evening list"; 12 Nov PAGEIND fell 36,335 to 33,640 in the 14:30 candle with NIFTY up and nothing fired). EXPERIMENTAL, labelled on the alert. The Next up scan of every F&O stock (the collector''s 1-minute bars, no Kite call) judges each new 5-minute candle from start_after_minutes after the open. A put (a call is the mirror) when the close is under one of levels (the previous session''s low, the session low before the candle, the opening-range low of the first opening_range_minutes once complete, the n_day-session low from the stored day candles; the lowest one broken is the level and the invalidation), the candle''s range is at least min_range_x and its volume at least min_volume_x times the median 5-minute candle (the earlier sessions'' candles the service holds, at most baseline_sessions, plus today''s earlier ones; fewer than min_baseline_candles: no trigger), the close sits in the bottom max_close_pct_of_range % of the candle, and the stock moved at least min_rs_pct % less than NIFTY since the open (no NIFTY candle: no trigger). This rule is its qualification: it is never refused for NIFTY''s regime or for NIFTY not agreeing and has no 15-minute ADX or average check (a stock falling against a flat NIFTY is the event); the regime is shown as a label. When more than market_wide_names names trigger on one side in a close only the market_wide_keep with the largest relative move stay; then at most max_per_close a close (best range x volume x relative move) get an option quote, at most max_per_session shock alerts a session, one per stock and side plus retries (0 or 1) after a selection, missed, price or spread refusal. While the newest band_flat_minutes 1-minute bars are flat at the day''s extreme (the price band) it is held, then judged on the first traded minute. contract: its own strike rule (atm = the strike nearest the price). Then the same four checks, quality filters, open-alert cap (a stock alert) and Desk confirmation as an evening-list row. enabled false = the lane exactly as before.'
+  unit: block
+  range: 'enabled true/false; maturity experimental / shadow-validated / approved; candle_minutes 5; start_after_minutes 0-120; opening_range_minutes 1-60; levels some of previous_day session opening_range n_day; n_day 2-250; min_range_x and min_volume_x 1-50; baseline_sessions 1-20; min_baseline_candles 3-2000; max_close_pct_of_range 0-100; min_rs_pct 0-50; market_wide_names 1-1000; market_wide_keep 1-50; max_per_close 1-50; max_per_session 1-200; retries 0-1; band_flat_minutes 1-30; contract expiry nearest/next, strike atm/itm/first_otm/otm, steps 0-5'
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Ask your developer or assistant to make the change; the owner decides.'
+  note: 'First values from the 16 Nov 2026 independent review (local-data/reviews/2026-11-16-lane-coverage-review.md); no primary source and no calibration. Replay evidence (SIMULATED): local-data/live-checks/2026-11-16-fno-breakdown-replay.md. The price-band rules (F&O stocks: dynamic band) are not cited from NSE yet: the band hold reads flat 1-minute bars only, never a band value.'
 - id: rules.option_lane_regime
   group: rules
   source:
@@ -11159,6 +11197,10 @@ code_constants:
      reason: "T-3514: the allowed range of option_lane.order_lots (a config check that fails closed); the value itself is config/ideas.yaml, registry row rules.option_lane"}
   - {file: core/ideas/ideas/option_lane/check.py, class: PROTOCOL, names: ["_NUMBERS"],
      reason: "T-3266: the allowed range of each option_lane setting (a config check that fails closed); the values themselves are config/ideas.yaml option_lane, registry row rules.option_lane"}
+  - {file: core/ideas/ideas/option_lane/shock.py, class: PROTOCOL, names: ["_NUMBERS"],
+     reason: "T-3704: the allowed range of each option_lane.shock setting (a config check that fails closed); the values themselves are config/ideas.yaml option_lane.shock, registry row rules.option_lane_shock"}
+  - {file: core/ideas/ideas/option_lane/shock.py, class: MATH, names: ["SIGN", "QUALIFIED_SCORE"],
+     reason: "T-3704: the side's sign (CE +1, PE -1) and a shock's place in a close's ordering, equal to the baseline rule's 3 agreeing components so a qualified shock is ordered like a qualified list row: no tunable value"}
   - {file: core/ideas/ideas/option_lane/scenarios/registry.py, class: PROTOCOL, names: ["SPECS", "R2_WINDOWS"],
      reason: "MM-MVP-014: the allowed range of each scenario qualification setting and the owner's allowed consolidation windows (15/30/60 min): a config check that makes an invalid entry unavailable; the values themselves are config/ideas.yaml option_lane.scenarios, registry row rules.option_lane_scenarios"}
   - {file: core/ideas/ideas/option_lane/scenarios/regime_state.py, class: MATH, names: ["RANK"],
