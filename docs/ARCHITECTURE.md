@@ -756,7 +756,7 @@ inventory test):
 | Web Next.js API | 0 pages | 11 across 8 route modules | same-origin controllers |
 | Server FastAPI | — | 102 declarations | Server |
 | Orchestrator FastAPI | — | 177 declarations | Orchestrator |
-| Trade Tracker FastAPI | — | 40 declarations | Tracker |
+| Trade Tracker FastAPI | — | 41 declarations | Tracker |
 | Insight Data FastAPI | — | 50 declarations | Insight Data |
 
 Waves: 1, the Settings credential save: Complete as part of the broker feature extraction.
