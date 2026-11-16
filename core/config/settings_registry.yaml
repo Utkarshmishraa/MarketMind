@@ -6404,6 +6404,18 @@ settings:
     max_retries: 0
     kite_heavy: false
     require_output: false
+  - name: fundamentals_refresh
+    module: fundamentals.job
+    schedule:
+      after_close_minutes: 30
+      hold: night
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 1800
+    max_retries: 0
+    config_error_exit_codes:
+    - 2
+    require_output: false
   - name: research_loop
     module: ideas.research_loop
     args:
@@ -6424,18 +6436,6 @@ settings:
     timeout_seconds: 9900
     max_retries: 0
     kite_heavy: true
-    config_error_exit_codes:
-    - 2
-    require_output: false
-  - name: fundamentals_refresh
-    module: fundamentals.job
-    schedule:
-      after_close_minutes: 30
-      hold: night
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 1800
-    max_retries: 0
     config_error_exit_codes:
     - 2
     require_output: false
