@@ -110,7 +110,7 @@ function Get-MmWslDiskFootprint {
     $held = if ($null -ne $UsedBytes) { [math]::Round([double]$UsedBytes / 1e9, 2) } else { $null }
     $slack = if ($null -ne $vhdx -and $null -ne $held) { [math]::Round([math]::Max([double]0, $vhdx - $held), 2) } else { $null }
     $out = [ordered]@{ vhdx_gb = $vhdx; held_gb = $held; vhdx_slack_gb = $slack; sparse = $Sparse }
-    # a sparse disk is skipped by the compact (diskpart cannot attach it, T-3648): its freed blocks go back after fstrim
+    # a sparse disk is skipped by the compact (the disk tool cannot attach a sparse file, T-3648): its freed blocks go back after fstrim
     $gives = if ($Sparse) { 'a sparse disk gives back after fstrim' } else { 'the weekly compact gives back' }
     $out['line'] = if ($null -eq $vhdx) { "WSL: no $Distro disk file found" }
         elseif ($null -eq $held) { "WSL: disk file $vhdx GB on D:; data not measured (distro did not answer)" }
