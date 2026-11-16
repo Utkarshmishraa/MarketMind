@@ -250,7 +250,14 @@ export function segmentButtonCounts(sections, inst = 'all', side = 'all', idx = 
   const pick = inst === 'index' ? idx : 'all';
   return {inst: Object.fromEntries(INSTRUMENTS.map(([k]) => [k, rows.filter(r => keep(r, k, side)).length])),
     side: Object.fromEntries(SIDES.map(([k]) => [k, rows.filter(r => keep(r, inst, k, pick)).length])),
-    idx: Object.fromEntries(INDEX_CHOICES.map(([k]) => [k, rows.filter(r => keep(r, 'index', side, k)).length]))};
+    idx: Object.fromEntries(INDEX_CHOICES.map(([k]) => [k, rows.filter(r => keep(r, 'index', side, k)).length])),
+    noSide: rows.filter(r => keep(r, inst, 'all', pick) && rowSide(r) === null).length};
+}
+/** Owner 16 Nov 2026 (Ideas showed "Index options 21" but "Buy 0 / Sell 0": watch rows have no side yet): when a side
+ *  button counts 0 while the chosen instrument has rows with no side, the side row says so in plain words; else null. */
+export function noSideWords(counts) {
+  const n = counts?.noSide || 0;
+  return n > 0 && (!counts.side?.buy || !counts.side?.sell) ? `${n} watching, no side yet` : null;
 }
 
 /** What a segment count counts, in words: "7 index-option ideas watched" (a side chosen: "4 buy index-option ideas

@@ -32,7 +32,7 @@ import WaitingActions from './WaitingActions';
 import {isTrustedAppHostname} from '@/lib/backend-transport';
 import {ageText, caseView, newsView, dayBanner, defaultRow, deskMode, deskRead, deskSections, focusRow, kpiLine, myStrategyCount,
   needsYouCount, offMarketSections, onlyMine, partLines, replaySteps, rowsAt, scannerLine, toneOf, INDEX_CHOICES, INSTRUMENTS, SIDES, segmentSections,
-  segmentButtonCounts, segmentCountWords} from './desk-view-model';
+  segmentButtonCounts, segmentCountWords, noSideWords} from './desk-view-model';
 import {baseTitle, setPageTitle} from '@/components/alerts-global/tab-title';
 import styles from './DeskView.module.css';
 
@@ -223,6 +223,7 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
           {opts.map(([k, label]) => <button key={k} type="button" className="ui-btn" aria-pressed={cur === k} data-segment={`${id}:${k}`}
             title={id === 'inst' ? segmentCountWords(k, side, counts.inst[k]) : segmentCountWords(inst, k, counts.side[k])}
             onClick={() => choose({[id]: k})}>{label} {counts[id][k]}</button>)}
+          {id === 'side' && noSideWords(counts) ? <span className={styles.dim} data-testid="desk-no-side">{noSideWords(counts)}</span> : null}
         </div>)}
       {inst === 'index' ? <div role="group" aria-label="Index" className={styles.segRow} data-testid="desk-index-filter">
         {INDEX_CHOICES.map(([k, label]) => <button key={k} type="button" className="ui-btn" aria-pressed={idx === k} data-segment={`idx:${k}`}
