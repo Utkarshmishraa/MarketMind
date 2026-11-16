@@ -3,7 +3,8 @@
 // apart, the "After you exit" card, and the research label. Fails on the old code (no review cards existed).
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {afterExitCard, holdingReviewCards, reviewChartHref, REVIEW_LABEL} from '../components/portfolio/holding-review.jsx';
+import {afterExitCard, holdingReviewCards, reviewCard, reviewChartHref, REVIEW_LABEL} from '../components/portfolio/holding-review.jsx';
+import {DrawerProvider} from '../components/ui/Drawer.tsx';
 
 const holding = (symbol, action, word) => ({symbol, state: 'OK', action, action_text: word, avg_price: 1538.94, sector: 'Capital Goods',
   stop: {price: 1066.76, basis: 'under the support zone', status: 'UNCALIBRATED'},
@@ -22,24 +23,25 @@ const REVIEW = {state: 'OK', session: '2026-11-12', computed_at: '2026-11-12T16:
   after_exit: {ideas: [{symbol: 'TCS', setup: 'stock buy (trend breakout) above 3,100', entry_low: 3100, entry_high: 3125,
     stop: 3010, target: 3180, horizon_text: 'up to 10 sessions', grade: 'SMALL EDGE', record: ['Backtest: 400 modelled trades']}]}};
 
-const html = (card) => renderToStaticMarkup(<div>{card.chip}{card.body}</div>);
+const html = (card) => renderToStaticMarkup(<DrawerProvider><div>{card.chip}{card.body}</div></DrawerProvider>);
 
 describe('T-3427 holding review cards', () => {
-  it('draws one card per holding, exit first, with the served words and the research label', () => {
+  // UI spec HO1 (16 Nov): one table card, a row per holding (exit first); each holding's card opens in the drawer
+  it('draws one table card, a row per holding, exit first, with the served words and the research label', () => {
     const cards = holdingReviewCards(REVIEW);
-    expect(cards.map(c => c.id)).toEqual(['review-head', 'review-second-SHIPWAVES', 'review-second-COCHINSHIP',
-      'review-second-NEWCO', 'after-exit']);
+    expect(cards.map(c => c.id)).toEqual(['review-head', 'after-exit']);
     const head = html(cards[0]);
     expect(head).toContain(REVIEW_LABEL);
     expect(head).toContain('Account A: holdings not read (HTTP 503)');
-    const coch = html(cards[2]);
+    expect([...head.matchAll(/data-testid="review-row" data-symbol="(\w+)"/g)].map(m => m[1])).toEqual(['SHIPWAVES', 'COCHINSHIP', 'NEWCO']);
+    expect(head).toContain('no day bars stored for NEWCO');
+    expect(head).not.toContain('UNCALIBRATED');
+    const coch = html(reviewCard(holding('COCHINSHIP', 'HOLD', 'Hold to target'), {account: 'second', at: REVIEW.computed_at}));
     for (const text of ['Hold to target', '1,066.76 (10.8% under)', '1,538.94 (break-even, +28.7%)', '1,656.70',
       'median 162 sessions, 75% within 298', '69% within 252 sessions (321 of 466 past starts)', 'Capital Goods', 'RESEARCH']) {
       expect(coch).toContain(text);
     }
-    expect(cards[1].title).toBe('SHIPWAVES · review · Account B (main)');
-    expect(html(cards[1])).toContain('data-tone="act"');
-    expect(cards[3]).toMatchObject({state: 'na', reason: 'no day bars stored for NEWCO'});
+    expect(head).toMatch(/data-symbol="SHIPWAVES" data-action="EXIT">.*?data-tone="act"/);
   });
 
   it('links the chart on day bars with the average cost, stop and first two targets drawn', () => {

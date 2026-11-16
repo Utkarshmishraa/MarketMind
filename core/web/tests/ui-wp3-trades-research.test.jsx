@@ -21,8 +21,40 @@ import {paperKpi, splitWord} from '../components/paper-ledger/paper-board.js';
 import {LAYOUT} from '../lib/ui-layout.js';
 import {winningNow} from '../components/backtesting/winning-now.js';
 import {screenTokens} from '../lib/ui-core/plain-words.js';
+import {buildHoldingsView} from '../components/portfolio/holdings-view.js';
+import {HOLDING_COLUMNS, HoldingsTable} from '../components/portfolio/holdings-cards.jsx';
+import {reviewHeadLine} from '../components/portfolio/holding-review.jsx';
+import {KiteHoldingsTable} from '../components/portfolio/PortfolioPage.jsx';
 
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#x27;/g, "'").replace(/\s+/g, ' ').trim();
+
+describe('HO2 / HO3 / HO4 / HO7: Trades › Holdings', () => {
+  const ROWS = [{symbol: 'AAA', quantity: 10, avgPrice: 100, ltp: 80, pnl: -200, dayChangePct: -2, exchange: 'NSE'},
+    {symbol: 'BBB', quantity: 10, avgPrice: 100, ltp: 70, pnl: -300, dayChangePct: -1, exchange: 'NSE'},
+    {symbol: 'CCC', quantity: 10, avgPrice: 100, ltp: 120, pnl: 200, dayChangePct: 1, exchange: 'NSE'}];
+  it('off-market the Needs a look count still counts the rule\'s holdings (only the tier follows the session)', () => {
+    const v = buildHoldingsView({rows: ROWS, closed: true});
+    expect(v.actNow).toHaveLength(0);
+    expect(v.needsLook.map(h => h.symbol).sort()).toEqual(['AAA', 'BBB']);
+  });
+  it('the holdings to look at are a table, biggest loss first', () => {
+    const v = buildHoldingsView({rows: ROWS, closed: true});
+    const html = renderToStaticMarkup(<HoldingsTable rows={v.watch} showRupees testid="holdings-watch" />);
+    expect([...html.matchAll(/data-symbol="(\w+)"/g)].map(m => m[1])).toEqual(['BBB', 'AAA']);
+    for (const c of HOLDING_COLUMNS) expect(html).toContain(`>${c}</th>`);
+    expect(text(html)).toMatch(/BBB .*−30\.0%/);
+  });
+  it('the review head says when it was built and that its settings are not tested yet, in words', () => {
+    expect(reviewHeadLine({session: '2026-11-13', computed_at: '2026-11-13T16:40:00+05:30'})).toMatch(/settings not tested yet · built Fri 13 Nov close$/);
+  });
+  it('the Kite holdings face is Stock · Qty · Value · P&L; the full table keeps every column', () => {
+    const face = renderToStaticMarkup(<KiteHoldingsTable rows={ROWS} showRupees face />);
+    expect([...face.matchAll(/<th scope="col">([^<]+)<\/th>/g)].map(m => m[1])).toEqual(['INSTRUMENT', 'QTY', 'VALUE', 'P&amp;L']);
+    const full = renderToStaticMarkup(<KiteHoldingsTable rows={ROWS} showRupees />);
+    expect(full).toContain('data-label="AVG COST"');
+    expect(full).toContain('data-label="DAY CHG%"');
+  });
+});
 
 describe('TO1: the broker GTT state in words', () => {
   it('NO_MATCHING_ACTIVE_EXIT, UNAVAILABLE and a set GTT read as words; no served code on the chip', () => {

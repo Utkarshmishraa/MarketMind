@@ -5,7 +5,11 @@
 import Popover from '@/components/ui/Popover';
 import FactRows from '@/components/ui/FactRows';
 import EmptyState from '@/components/ui/EmptyState';
+import {useDrawer} from '@/components/ui';
 import {alertChartHref} from '@/lib/alert-chart-link.js';
+import {istDateWeekday} from '@/lib/ist-format';
+import styles from './portfolio.module.css';
+import {plainCode} from '@/lib/plain-words';
 
 export const REVIEW_LABEL = 'Research, not advice — you decide';
 const TONE = {EXIT: 'act', REDUCE: 'info', HOLD: 'ok'};
@@ -23,7 +27,7 @@ function Why({h}) {
   return <Popover label={`Why: ${h.symbol}`} trigger="Why" width={360} panelProps={{'data-testid': 'review-why'}}>
     <ul className="ui-state" data-testid="review-reasons">{(h.reasons || []).map((r, i) => <li key={i}>{r}</li>)}</ul>
     <p className="ui-state">Support zones: {zones(h.support)} · resistance zones: {zones(h.resistance)}</p>
-    <p className="ui-state">Stop rule: {h.stop?.basis} ({h.stop?.status})</p>
+    <p className="ui-state">Stop rule: {h.stop?.basis} ({plainCode(h.stop?.status) || 'status not given'})</p>
     {h.horizon?.basis ? <p className="ui-state">{h.horizon.basis}.</p> : null}
     <p className="ui-state" data-testid="review-fundamentals">{h.fundamentals?.text}</p>
     <p className="ui-state">Day bars: {h.history?.sessions} sessions ({h.history?.from} to {h.history?.to}), {h.history?.source}.</p>
@@ -70,8 +74,45 @@ export function afterExitCard(after) {
     </div>};
 }
 
-/** Every card of the review: per account (book first, as served), the holdings by action (exit, reduce, hold), then
- *  After you exit. A review not computed yet is one waiting card. */
+// UI spec HO1 (16 Nov: 14 "<stock> · review · Account B (main)" cards and two empty ones made a long wall): ONE "Holding
+// review" table card (Stock · Verdict · Stop · Target · Odds), riskiest first; a row opens the drawer with that holding's
+// full review card. HO4: the head line in plain words, "Settings not tested yet · built Fri 13 Nov close".
+// WP-1: use lib/data-freshness.js (X5) for a stale chip when the build is older than the last session.
+export const REVIEW_COLUMNS = Object.freeze(['Stock', 'Verdict', 'Stop', 'Target', 'Odds']);
+
+/** The head line: research label, when it was built, and that its settings are not tested yet. */
+export function reviewHeadLine(review) {
+  const day = istDateWeekday(review?.computed_at || (review?.session ? `${review.session}T12:00:00+05:30` : '')) || review?.session || 'an unknown day';
+  return `${REVIEW_LABEL} · settings not tested yet · built ${day} close`;
+}
+
+/** The table rows of one account's holdings, exit first (a holding not reviewed says why in its verdict). */
+export function reviewRows(holdings) {
+  return [...(holdings || [])].sort((x, y) => (ORDER[x.action] ?? 3) - (ORDER[y.action] ?? 3)).map(h => {
+    const s = h.short || {};
+    const ok = h.state === 'OK';
+    return {key: h.symbol, symbol: h.symbol, ok, action: h.action, tone: ok ? TONE[h.action] || 'info' : 'mute',
+      verdict: ok ? h.action_text : (h.reasons || [])[0] || 'not reviewed', stop: ok ? s.stop || '—' : '—',
+      target: ok ? s.target || '—' : '—', odds: ok ? s.odds || '—' : '—', h};
+  });
+}
+
+function ReviewTable({rows, account, at}) {
+  const drawer = useDrawer();
+  const open = r => { const card = reviewCard(r.h, {account, at}); drawer.open({id: card.id, title: card.title, state: card.chip,
+    body: card.body || <p className="ui-state">{card.reason}</p>}); };
+  return <div className={styles.tableWrap}><table className={styles.table} data-testid="review-table">
+    <thead><tr>{REVIEW_COLUMNS.map(c => <th key={c} scope="col">{c}</th>)}</tr></thead>
+    <tbody>{rows.map(r => <tr key={r.key} data-testid="review-row" data-symbol={r.symbol} data-action={r.action || 'NONE'}>
+      <th scope="row" data-label="Stock"><button type="button" className={styles.link} aria-haspopup="dialog" onClick={() => open(r)}>{r.symbol}</button></th>
+      <td data-label="Verdict"><span className="ui-chip" data-tone={r.tone}>{r.verdict}</span></td>
+      <td data-label="Stop">{r.stop}</td><td data-label="Target">{r.target}</td><td data-label="Odds">{r.odds}</td>
+    </tr>)}</tbody>
+  </table></div>;
+}
+
+/** Every card of the review: ONE table card (per account a section, book first, as served), then After you exit. A
+ *  review not computed yet is one waiting card. */
 export function holdingReviewCards(review) {
   if (!review) return [];
   if (review.state !== 'OK') {
@@ -79,18 +120,17 @@ export function holdingReviewCards(review) {
   }
   const at = review.computed_at;
   const accounts = [...(review.accounts || [])].sort((a, b) => (a.role === 'book' ? 0 : 1) - (b.role === 'book' ? 0 : 1));
-  const cards = [{id: 'review-head', title: 'Holding review',
-    body: <div data-testid="review-head"><p className="ui-state"><b>{REVIEW_LABEL}.</b> Computed after the close of {review.session} from each stock’s own day bars;
-      settings are UNCALIBRATED (chosen, not fitted).</p>
+  const shown = accounts.filter(a => a.state === 'OK');
+  const exits = shown.flatMap(a => a.holdings || []).filter(h => h.action === 'EXIT').length;
+  const table = {id: 'review-head', title: 'Holding review', w: 2, urgency: exits ? 'watch' : 'info',
+    chip: <span className="ui-chip" data-tone="info">Research</span>,
+    count: shown.reduce((n, a) => n + (a.holdings || []).length, 0) || null,
+    body: <div data-testid="review-head"><p className="ui-state">{reviewHeadLine(review)}</p>
       {accounts.filter(a => a.state !== 'OK').map(a => <p key={a.account} className="ui-state" data-tone="act">{a.label}: {a.reason}</p>)}
-    </div>}];
-  for (const a of accounts) {
-    const sorted = [...(a.holdings || [])].sort((x, y) => (ORDER[x.action] ?? 3) - (ORDER[y.action] ?? 3));
-    for (const h of sorted) {
-      const card = reviewCard(h, {account: a.account, at});
-      cards.push(accounts.length > 1 ? {...card, title: `${card.title} · ${a.label}`} : card);
-    }
-  }
-  cards.push(afterExitCard(review.after_exit));
-  return cards;
+      {shown.map(a => <section key={a.account} data-account={a.account}>
+        {shown.length > 1 ? <h4 className="ui-state">{a.label}</h4> : null}
+        <ReviewTable rows={reviewRows(a.holdings)} account={a.account} at={at} />
+      </section>)}
+    </div>};
+  return [table, afterExitCard(review.after_exit)];
 }

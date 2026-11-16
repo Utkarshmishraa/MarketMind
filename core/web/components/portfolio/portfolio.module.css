@@ -23,6 +23,25 @@
   .kiteCards td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: var(--f12); }
 }
 
+/* UI spec HO1 / HO2: the Holding review and Keep an eye on tables. In a narrow card (the card's own width, never the
+   screen's) each row stacks label and value, so no table scrolls sideways.
+   WP-1: use the shared DataTable phone mode (X4) once it lands, and delete this rule. */
+.tableWrap { container-type: inline-size; min-width: 0; }
+.table { width: 100%; border-collapse: collapse; font-size: var(--f12); }
+.table :is(th, td) { padding: 4px 6px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+.table thead th { color: var(--muted); font-weight: 600; white-space: nowrap; }
+.table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.link { all: unset; cursor: pointer; font-weight: 600; color: var(--text); }
+.link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@container (max-width: 420px) {
+  .table thead { display: none; }
+  .table, .table tbody, .table tr { display: block; width: 100%; }
+  .table tr { padding: 4px 0; border-bottom: 1px solid var(--border); }
+  .table :is(th, td), .table .num { display: inline-flex; gap: 4px; border: 0; padding: 1px 10px 1px 0; text-align: left; }
+  .table th[scope='row'] { display: block; }
+  .table td::before { content: attr(data-label); color: var(--muted); }
+}
+
 /* T-1402 (T-1394 spec 6.3): Trades › Holdings on the one-layout template; the zones size from the layout tokens. */
 .holdingsPage { height: 100%; min-height: 0; }
 .kiteBody { display: flex; flex-direction: column; gap: 6px; min-width: 0; }

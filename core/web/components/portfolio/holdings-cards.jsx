@@ -8,6 +8,7 @@ import ErrorState from '@/components/ui/ErrorState';
 import AskAbout from '@/components/ask/AskAbout';
 import {atOpenBookTitle, atOpenText} from '@/lib/at-open-words';
 import {openWords} from '@/components/shell/market-panel.js';   // the one few-words reader of the implied open
+import styles from './portfolio.module.css';
 
 const share = (v) => (typeof v === 'number' ? `${fixed(v, 1)}%` : '—');
 
@@ -50,13 +51,27 @@ export function sectorCoverageText(view) {
   return c && c.total ? `Sector known for ${c.known} of ${c.total} ${c.total === 1 ? 'holding' : 'holdings'}` : '';
 }
 
-function HoldingLine({h, showRupees}) {
-  return <li data-testid="holding-line" data-symbol={h.symbol}>
-    <b>{h.symbol}</b> · {h.dayChangeText} today
-    {showRupees && h.pnl != null ? ` · total ${exactMoney(h.pnl, {sign: true})}` : ''}{h.why ? ` · ${h.why}` : ''}
-    {' '}<AskAbout symbol={h.symbol} className="ui-chip" />{/* T-2458 */}
-  </li>;
+// UI spec HO2 (16 Nov: one sentence per stock, "· total −₹13,017.15 · down 20.3% from cost, down 4.1% today, 3rd largest
+// holding Ask about …"): the holdings to look at are one table (Stock · Today · Total · From cost · Size), biggest loss first.
+export const HOLDING_COLUMNS = Object.freeze(['Stock', 'Today', 'Total', 'From cost', 'Size']);
+const signedPct = v => (typeof v === 'number' && Number.isFinite(v) ? `${v > 0 ? '+' : v < 0 ? '−' : ''}${fixed(Math.abs(v), 1)}%` : '—');
+const ordinalOf = n => (n ? `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({1: 'st', 2: 'nd', 3: 'rd'})[n % 10] || 'th'}` : '—');
+/** The rows biggest loss first (a holding with no P&L last). */
+export const byLoss = rows => [...rows].sort((a, b) => (typeof a.pnl === 'number' ? a.pnl : Infinity) - (typeof b.pnl === 'number' ? b.pnl : Infinity));
+
+export function HoldingsTable({rows, showRupees, testid}) {
+  return <div className={styles.tableWrap}><table className={styles.table} data-testid={testid}>
+    <thead><tr>{HOLDING_COLUMNS.map(c => <th key={c} scope="col" className={c === 'Stock' ? undefined : styles.num}>{c}</th>)}</tr></thead>
+    <tbody>{byLoss(rows).map(h => <tr key={h.symbol} data-testid="holding-line" data-symbol={h.symbol}>
+      <th scope="row" data-label="Stock"><b>{h.symbol}</b> <AskAbout symbol={h.symbol} className="ui-chip" />{/* T-2458 */}</th>
+      <td data-label="Today" className={styles.num}>{h.dayChangeText || '—'}</td>
+      <td data-label="Total" className={styles.num}>{showRupees && h.pnl != null ? exactMoney(h.pnl, {sign: true}) : '—'}</td>
+      <td data-label="From cost" className={styles.num}>{signedPct(h.pnlPct)}</td>
+      <td data-label="Size" className={styles.num} title={h.sizeRank ? `${ordinalOf(h.sizeRank)} largest holding` : undefined}>{ordinalOf(h.sizeRank)}</td>
+    </tr>)}</tbody>
+  </table></div>;
 }
+
 
 export function holdingsViewCards(view, {showRupees, kiteAt, closed = false, news = null}) {
   if (!view.holdings.length) return [];
@@ -65,12 +80,12 @@ export function holdingsViewCards(view, {showRupees, kiteAt, closed = false, new
   if (view.actNow.length) cards.push({id: 'act-now', title: 'Needs a look', ...base,
     chip: <span className="ui-chip" data-tone="act">{view.actNow.length}</span>,
     body: <><p className="ui-state" data-testid="holdings-rule">{NEEDS_A_LOOK_RULE}</p>
-      <ul className="ui-state" data-testid="holdings-act-now">{view.actNow.map((h) => <HoldingLine key={h.symbol} h={h} showRupees={showRupees} />)}</ul></>});
+      <HoldingsTable rows={view.actNow} showRupees={showRupees} testid="holdings-act-now" /></>});
   const facts = holdingsFactsLines(view, {showRupees});
   if (facts.length) cards.push({id: 'hold-facts', title: 'Largest holding and loss', ...base,
     body: <ul className="ui-state" data-testid="holdings-facts">{facts.map((f) => <li key={f.id} data-fact={f.id}>{f.text}</li>)}</ul>});
   if (view.watch.length) cards.push({id: 'watch', title: 'Keep an eye on', ...base,
-    body: <ul className="ui-state" data-testid="holdings-watch">{view.watch.map((h) => <HoldingLine key={h.symbol} h={h} showRupees={showRupees} />)}</ul>});
+    body: <HoldingsTable rows={view.watch} showRupees={showRupees} testid="holdings-watch" />});
   // T-2560: the news read failed with nothing to show: say so with a Retry of the news read only (never "no news")
   const newsFailed = Boolean(news?.error) && !view.withNews.length;
   cards.push({id: 'hold-news', title: 'News on what you hold',

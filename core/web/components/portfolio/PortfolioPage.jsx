@@ -36,8 +36,10 @@ export function isIndiaMarketOpen(config, now = Date.now()) {
 const holdingNumber = value => holdingValue(value) == null ? '—' : fixed(holdingValue(value), 0);
 const holdingRupees = value => holdingValue(value) == null ? '—' : exactMoney(value);
 
-/** Kite's read-only holding snapshot. */
-export function KiteHoldingsTable({rows = [], showRupees = false, checkedAt = null, closed = false}) {
+/** Kite's read-only holding snapshot. UI spec HO7 (16 Nov: the table scrolled both ways inside its card, 887 / 538 px and
+ *  sideways): `face` = the card's face, Stock · Qty · Value · P&L; the full table (avg cost, LTP, day change) is the
+ *  card's drawer. */
+export function KiteHoldingsTable({rows = [], showRupees = false, checkedAt = null, closed = false, face = false}) {
   if (!Array.isArray(rows) || rows.length === 0) return null;
   const mappedRows = mapKiteHoldings(rows).valued;
   const quoteTime = row => row.priceAt || row.price_at || row.priceAsOf || row.price_as_of;
@@ -50,15 +52,16 @@ export function KiteHoldingsTable({rows = [], showRupees = false, checkedAt = nu
           <thead><tr>
             <th scope="col">INSTRUMENT</th>
             <th scope="col">QTY</th>
-            {showRupees && <th scope="col">AVG COST</th>}
-            {showRupees && <th scope="col">LTP</th>}
-            <th scope="col">DAY CHG%</th>
+            {showRupees && face && <th scope="col">VALUE</th>}
+            {showRupees && !face && <th scope="col">AVG COST</th>}
+            {showRupees && !face && <th scope="col">LTP</th>}
+            {!face && <th scope="col">DAY CHG%</th>}
             {showRupees && <th scope="col">P&amp;L</th>}
           </tr></thead>
           <tbody>{mappedRows.map((row, i) => <tr data-testid="kite-holding-tile" key={`${row.symbol || row.tradingsymbol || 'holding'}-${i}`}>
             <td>
               <ContractLink contract={{symbol: row.symbol || row.tradingsymbol, exchange: row.exchange || 'NSE', kind: 'EQUITY'}} data-testid="holding-quick-view">{row.symbol || row.tradingsymbol || 'Symbol not known'}</ContractLink>
-              {showRupees && <small data-testid="kite-market-value" style={{ display: 'block', color: 'var(--muted)' }}>
+              {showRupees && !face && <small data-testid="kite-market-value" style={{ display: 'block', color: 'var(--muted)' }}>
                 Market value {holdingRupees(row.marketValue)}
               </small>}
             </td>
@@ -68,16 +71,17 @@ export function KiteHoldingsTable({rows = [], showRupees = false, checkedAt = nu
               {row.t1Visible && <small style={{ display: 'block', color: 'var(--muted)' }}>T1 {holdingNumber(row.t1Quantity)}</small>}
               {row.pledgedVisible && <small style={{ display: 'block', color: 'var(--muted)' }}>pledged {holdingNumber(row.pledgedQuantity)}</small>}
             </td>
-            {showRupees && <td data-label="AVG COST">{holdingRupees(row.avgPrice)}</td>}
-            {showRupees && <td data-label="LTP">{holdingRupees(row.ltp)}{noQuoteTime ? null : <QuoteAge
+            {showRupees && face && <td data-label="VALUE">{holdingRupees(row.marketValue)}</td>}
+            {showRupees && !face && <td data-label="AVG COST">{holdingRupees(row.avgPrice)}</td>}
+            {showRupees && !face && <td data-label="LTP">{holdingRupees(row.ltp)}{noQuoteTime ? null : <QuoteAge
               at={quoteTime(row)} checkedAt={checkedAt}
               basis={row.priceBasis || row.price_basis} asOf={row.priceAsOf || row.price_as_of} closed={closed} />}</td>}
-            <td data-label="DAY CHG%" data-dir={row.dayDirection}>
+            {!face && <td data-label="DAY CHG%" data-dir={row.dayDirection}>
               {row.dayChangeText}
               {row.dayChange !== null && <span className={styles.pnlTrack} role="img" aria-label={row.dayChangeAccessible}>
                 <i data-dir={row.dayDirection} style={{width: `${row.dayChangeBar}%`}} />
               </span>}
-            </td>
+            </td>}
             {showRupees && <td data-label="P&L" data-dir={row.pnlDirection}>
               {row.pnl == null ? '—' : exactMoney(row.pnl, {sign: true})}
             </td>}
@@ -131,7 +135,7 @@ export default function PortfolioPage() {
   const viewCards = kite ? holdingsViewCards(holdingsView, {showRupees, kiteAt, closed, news: newsState}) : [];
   // T-2507 C (design 8.2): Holdings value, Today, Total P&L, Needs a look; cash is the Desk's Size card
   const shellSession = useShellSession();   // T-2856: the shell's one session answer (before-the-open words)
-  const kpis = holdingsKpis({kite, kiteAt, kiteReason, broker, needsLook: kite ? holdingsView.actNow.length : null, showRupees, closed, session: shellSession,
+  const kpis = holdingsKpis({kite, kiteAt, kiteReason, broker, needsLook: kite ? holdingsView.needsLook.length : null, showRupees, closed, session: shellSession,
     scope: headline ? accountTitle(headline) : null, lastSession});
   // T-3427: the holding review cards (owner only: shown where rupee values are shown), after the act-now / watch cards
   const reviewCards = showRupees ? holdingReviewCards(portfolio.review?.data) : [];
@@ -180,8 +184,10 @@ export function accountHoldingsCards(groups, {showRupees = false, closed = false
       body: <div data-testid="kite-account-group" data-account={g.account} data-role={g.role}>
         {notLoggedIn ? <p className="ui-state" role="status" data-state="not-logged-in">{broker.title}. {broker.detail}</p>
           : <KiteHoldingsBody rows={g.rows || []} broker={broker} showRupees={showRupees} checkedAt={g.syncedAt} closed={closed}
-            atOpen={headline && g.account === headline.account ? atOpen : null} />}
-      </div>};
+            atOpen={headline && g.account === headline.account ? atOpen : null} face />}
+      </div>,
+      // UI spec HO7: every column (avg cost, LTP, day change) in the card's drawer
+      ...(kite && kite.valued.length ? {detail: <KiteHoldingsTable rows={kite.valued} showRupees={showRupees} checkedAt={g.syncedAt} closed={closed} />} : {})};
   });
 }
 
@@ -198,7 +204,7 @@ export function AuctionWarning({rows = []}) {
 }
 
 /** The Kite holdings card: the broker state in words, the allocation and the holdings table (read-only, from Kite). */
-export function KiteHoldingsBody({rows = [], broker = null, showRupees = false, checkedAt = null, closed = false, atOpen = null}) {
+export function KiteHoldingsBody({rows = [], broker = null, showRupees = false, checkedAt = null, closed = false, atOpen = null, face = false}) {
   const kite = kiteFigures(rows);
   // tall (the card spans the grid's height, T-1576: 'full'; three rows under the holding cards, T-1604: 'short'): the
   // allocation chart is larger and the parts share the height
@@ -208,7 +214,7 @@ export function KiteHoldingsBody({rows = [], broker = null, showRupees = false, 
     {kite.valued.length ? <>
       {/* T-2959: the holdings' expected change at the GIFT NIFTY implied open (the Tracker's at_open; RESEARCH, advisory) */}
       <HoldingsAtOpen block={atOpen} showRupees={showRupees} />
-      <KiteHoldingsTable rows={kite.valued} showRupees={showRupees} checkedAt={checkedAt} closed={closed} />
+      <KiteHoldingsTable rows={kite.valued} showRupees={showRupees} checkedAt={checkedAt} closed={closed} face={face} />
     </> : rows.length ? <EmptyState state="unavailable" title="Kite sent holdings without values"
         reason="No substitute values are shown. The table fills with Kite's next holdings read." />
       : <EmptyState title="No holdings in Kite" reason="Kite lists no shares in your demat account" />}

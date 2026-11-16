@@ -41,7 +41,7 @@ export function buildHoldingsView({rows = [], stories = [], closed = false} = {}
     const fellToday = isNum(r.dayChange) && r.dayChange < 0;
     const underwater = isNum(r.pnl) && r.pnl < 0;
     const tier = fellToday && underwater ? (closed ? 'watch' : 'act') : fellToday || items.length ? 'watch' : 'info';   // act = NEEDS_A_LOOK_RULE
-    return {symbol, sharesText: r.sharesText, soldText: r.soldText, marketValue: r.marketValue, dayChange: r.dayChange, dayChangeText: r.dayChangeText,
+    return {symbol, fellToday, underwater, sharesText: r.sharesText, soldText: r.soldText, marketValue: r.marketValue, dayChange: r.dayChange, dayChangeText: r.dayChangeText,
       pnl: r.pnl, pnlPct: cost > 0 ? (100 * r.pnl) / cost : null, pnlDirection: r.pnlDirection,
       weightPct: base > 0 && r.marketValue !== null ? (100 * r.marketValue) / base : null,
       sector, sectorText: sector || SECTOR_UNAVAILABLE, sectorSource: sector ? (r.sectorSource || null) : null, news: items, tier, why: ''};
@@ -54,6 +54,7 @@ export function buildHoldingsView({rows = [], stories = [], closed = false} = {}
   // facts only, never advice: "down 12.0% from cost, down 2.5% today, 3rd largest holding" (T-2446, owner 30 Oct)
   for (const h of holdings) {
     const rank = byValue.indexOf(h) + 1;
+    h.sizeRank = rank || null;
     const parts = [];
     if (isNum(h.pnlPct) && h.pnlPct < 0) parts.push(`down ${Math.abs(h.pnlPct).toFixed(1)}% from cost`);
     if (isNum(h.dayChange) && h.dayChange < 0) parts.push(`down ${Math.abs(h.dayChange).toFixed(1)}% today`);
@@ -78,6 +79,9 @@ export function buildHoldingsView({rows = [], stories = [], closed = false} = {}
   return {
     holdings, excluded: valued.length - held.filter((h) => h.marketValue !== null).length,
     actNow: holdings.filter((h) => h.tier === 'act'),
+    // UI spec HO3 (16 Nov, off-market: KPI "Needs a look 0 stocks" while 12 holdings were down today and below cost): the
+    // KPI counts the rule's holdings in and out of session; only their tier (act now / watch) follows the session
+    needsLook: holdings.filter((h) => h.fellToday && h.underwater),
     watch: holdings.filter((h) => h.tier === 'watch'),
     info: holdings.filter((h) => h.tier === 'info'),
     withNews: holdings.filter((h) => h.news.length),
