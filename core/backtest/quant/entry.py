@@ -8,6 +8,11 @@ and never gates, sizes or approves an alert.
     python -m backtest.quant jump --file day_bars.json [--bootstrap 30] [--seed 7]
     python -m backtest.quant first-passage --file option_bars.json --entry 100 --stop 80 --target 130 --hold 12 --seed 7
     python -m backtest.quant profile --file bars.json --minutes 5 [--min-obs 30]
+    python -m backtest.quant price --forward 25000 --strike 25200 --days 7 --iv 0.14 --side CE [--rate 0.055]
+        [--jump-rate 5 --jump-mean -0.02 --jump-sd 0.03]
+    python -m backtest.quant surface --archive <market-data archive day folder> --symbol NIFTY --at 10:00
+        [--min-oi 500] [--max-spread 0.10] [--save <data root>]
+    python -m backtest.quant calibrate --archive <day folder> --symbol NIFTY --at 10:00 [--weight spread|vega]
 Input files: a JSON list of objects, JSON lines or CSV with a header.
 """
 from __future__ import annotations
@@ -139,6 +144,88 @@ def _num_rows(rows: list[dict]) -> list[dict]:
     return out
 
 
+def _snapshot_at(archive: str, symbol: str, at: str):
+    """(captured instant, {expiry: chain}) of the first snapshot at or after HH:MM; (None, None) when there is none."""
+    from datetime import datetime
+    from backtest.quant.surface import load_archive
+    day = load_archive(archive, symbol)
+    for stamp in sorted(day):
+        when = datetime.fromisoformat(stamp)
+        if when.strftime("%H:%M") >= at:
+            return when, day[stamp]
+    return None, None
+
+
+def _vp(v) -> str:
+    return "n/a" if v is None else f"{100 * v:.2f}"
+
+
+def _pricing_cli(a) -> int:
+    import market_rates
+    from shared.contracts import option_facts as of
+    rate = a.rate if a.rate is not None else market_rates.risk_free_rate()
+    if a.cmd == "price":
+        from backtest.quant.pricing import MertonQ, price
+        t = a.days / 365.0
+        b76 = of.black76_price(a.forward, a.strike, t, a.iv, rate, a.side)
+        disc = math.exp(-rate * t)
+        print(f"MODEL - Black-76 on the forward {a.forward:g}, strike {a.strike:g} {a.side}, {a.days:g} days, IV "
+              f"{100 * a.iv:.2f}%, rate {100 * rate:.2f}%: price {b76:.2f}; delta "
+              f"{disc * of.bs_delta(a.forward, a.strike, t, a.iv, 0.0, a.side):.4f}, gamma "
+              f"{disc * of.bs_gamma(a.forward, a.strike, t, a.iv, 0.0):.6f}, vega per vol point "
+              f"{disc * of.bs_vega(a.forward, a.strike, t, a.iv, 0.0) / 100:.2f}, theta per day "
+              f"{disc * of.bs_theta_per_day(a.forward, a.strike, t, a.iv, 0.0, a.side):.2f}. Never a gate.")
+        if a.jump_rate > 0:
+            law = MertonQ(a.iv, a.jump_rate, a.jump_mean, a.jump_sd)
+            print(f"MODEL - Merton (implied-by-prices law: {a.jump_rate:g} jumps a year of mean {a.jump_mean:+.2%}, "
+                  f"sd {a.jump_sd:.2%}, diffusion {a.iv:.2%}): price {price(law, a.forward, a.strike, t, rate, a.side):.2f}")
+        return 0
+    when, chain = _snapshot_at(a.archive, a.symbol, a.at)
+    if chain is None:
+        print(f"no {a.symbol} snapshot at or after {a.at} in {a.archive}")
+        return 1
+    from backtest.quant.surface import snapshot_surface, write_cache
+    surf = snapshot_surface(chain, when, rate=rate, min_oi=a.min_oi, max_rel_spread=a.max_spread)
+    if a.cmd == "surface":
+        print(f"MODEL - {a.symbol} implied-volatility surface at {when.isoformat()} (Black-76 on the parity forward, "
+              f"vol points). Never a gate.")
+        for expiry, e in sorted(surf["expiries"].items()):
+            if e.get("state") != "OK":
+                print(f"{expiry}: NOT ENOUGH DATA ({e.get('reason') or str(e.get('fit', {}).get('points', 0)) + ' points'})")
+                continue
+            print(f"{expiry}: forward {e['forward']['forward']:.2f} ({e['years'] * 365:.2f} days), ATM {_vp(e['atm_iv'])}, "
+                  f"RR25 {_vp(e['rr25'])}, BF25 {_vp(e['bf25'])}, {e['fit']['points']} points, fit error "
+                  f"{e['fit']['rmse_vol_points']:.2f}")
+        slope = surf["term"]["slope_per_30d"]
+        print(f"term slope per 30 days: {'n/a' if slope is None else f'{slope:+.2f}'} vol points; 30-day ATM "
+              f"{_vp(surf['term']['cm30_atm_iv'])}")
+        if a.save:
+            print(f"saved {write_cache(a.save, when.date().isoformat(), a.symbol, {'snapshots': {when.isoformat(): surf}})}")
+        return 0
+    from backtest.quant.pricing import calibrate_q
+    from backtest.quant.surface import clean_quotes
+    print(f"MODEL - Merton jump-diffusion implied by {a.symbol} option prices at {when.isoformat()} (Q, risk-neutral; "
+          f"not odds of the real world). Never a gate.")
+    for expiry, e in sorted(surf["expiries"].items()):
+        if e.get("state") != "OK":
+            print(f"{expiry}: NOT ENOUGH DATA")
+            continue
+        good, _ = clean_quotes(chain[expiry]["quotes"], max_rel_spread=a.max_spread, min_oi=a.min_oi)
+        f = e["forward"]["forward"]
+        otm = [q for q in good if (q["side"] == "CE") == (q["strike"] >= f)]
+        res = calibrate_q(otm, forward=f, years=e["years"], rate=rate, atm_iv=e["atm_iv"], weight=a.weight)
+        if res["state"] != "OK":
+            print(f"{expiry}: NOT ENOUGH DATA ({res['quotes']} clean quotes)")
+            continue
+        p = res["law"]
+        print(f"{expiry}: diffusion {p['sigma']:.2%}, {p['lam']:.2f} jumps a year of mean {p['m']:+.2%} (sd {p['s']:.2%}); "
+              f"{res['quotes']} quotes, error Rs {res['rmse_rupees']:.2f} RMS ({res['rmse_half_spreads']:.2f} "
+              f"half-spreads), {res['inside_spread']:.0%} inside the spread"
+              f"{'; on a bound: ' + ', '.join(res['bounds_hit']) if res['bounds_hit'] else ''}"
+              f"{'' if res['identified'] else '; jump part not identified'}")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m backtest.quant", description="SIMULATED research figures, never a gate")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -172,7 +259,31 @@ def main(argv: Sequence[str] | None = None) -> int:
     pr.add_argument("--file", required=True)
     pr.add_argument("--minutes", type=int, required=True)
     pr.add_argument("--min-obs", type=int, default=30)
+    px = sub.add_parser("price")
+    px.add_argument("--forward", type=float, required=True)
+    px.add_argument("--strike", type=float, required=True)
+    px.add_argument("--days", type=float, required=True)
+    px.add_argument("--iv", type=float, required=True)
+    px.add_argument("--side", choices=("CE", "PE"), required=True)
+    px.add_argument("--rate", type=float)
+    px.add_argument("--jump-rate", type=float, default=0.0)
+    px.add_argument("--jump-mean", type=float, default=0.0)
+    px.add_argument("--jump-sd", type=float, default=0.0)
+    for name in ("surface", "calibrate"):
+        s = sub.add_parser(name)
+        s.add_argument("--archive", required=True)
+        s.add_argument("--symbol", required=True)
+        s.add_argument("--at", required=True, help="HH:MM, the first snapshot at or after it")
+        s.add_argument("--min-oi", type=float, default=500)
+        s.add_argument("--max-spread", type=float, default=0.10)
+        s.add_argument("--rate", type=float)
+        if name == "surface":
+            s.add_argument("--save")
+        else:
+            s.add_argument("--weight", choices=("spread", "vega"), default="spread")
     a = ap.parse_args(argv)
+    if a.cmd in ("price", "surface", "calibrate"):
+        return _pricing_cli(a)
     rows = read_rows(a.file)
     if a.cmd == "risk":
         res = analyse_outcomes(rows, capital=a.capital, seed=a.seed, n_paths=a.paths, horizon=a.horizon,
