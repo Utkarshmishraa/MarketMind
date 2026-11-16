@@ -79,12 +79,14 @@ if (Get-Command docker -ErrorAction SilentlyContinue) {
     . (Join-Path $PSScriptRoot 'DeployImages.ps1')
     if (-not $SmokeDir) { $SmokeDir = Join-Path $repo 'local-data\deploy-smoke' }
     $keepTags = @(Get-MmKeepShas -SmokeDir $SmokeDir -Count $KeepRollbackShas)
+    $pinnedBases = @(Get-MmPinnedBaseIds)   # Pipeline 17 Nov 2026: the digest-pinned bases of the recipes always stay
     foreach ($line in @(& docker images --format '{{.Repository}}|{{.Tag}}|{{.ID}}|{{.CreatedAt}}' 2>$null)) {
         $imgRepo, $tag, $id, $created = $line -split '\|', 4
         $ref = "${imgRepo}:${tag}"   # never $repo: that is the checkout folder (20 Oct bug)
         if ($inUse -contains $ref -or $inUse -contains $id -or ($inUse | Where-Object { $_ -like "sha256:$id*" })) { continue }
         if ($imgRepo -like 'marketmind/*' -and $keepTags -contains $tag) { continue }   # T-1416: a rollback target
         if ($tag -eq 'prod') { continue }   # the tag the stack starts from (compose image: marketmind/<svc>:prod), never removed
+        if ($pinnedBases -contains "$id".Replace('sha256:', '').Substring(0, [Math]::Min(12, "$id".Replace('sha256:', '').Length))) { continue }
         $old = $false; $builtAt = $null
         try { $builtAt = [DateTime]::Parse(($created -replace ' [A-Z]{3,4}$', '' -replace ' \+\d{4}', '')); $old = $builtAt -lt $cut } catch { $old = $false }
         # owner 16 Nov 2026: after a good deploy also an unused image of any other name built before that deploy

@@ -18,6 +18,11 @@ x-archive-dir: &archive-dir /var/lib/mia/jobs/archive
 # owner 12 Nov 2026: the options lane's session scorecards (backtest.research.scorecard writes, Backtest > Paper reads)
 x-scorecard-dir: &scorecard-dir /var/lib/mia/jobs/scorecards
 
+# Pipeline 17 Nov 2026 (16 Nov deploy fc2185c7 installed every package again in two images): every base image is pinned
+# by digest (python:3.11-slim, node:20-bookworm-slim, the same digest in every recipe here and in compose.feed.yaml;
+# tests/ops/test_pipeline_build_cache.py). A floating tag re-pulled after the post-deploy cleanup removed the unused base
+# had moved upstream, so the cache key of every dependency layer changed; with a digest the layers stay keyed by the lock
+# files alone, and Daily-Cleanup.ps1 keeps the pinned bases. Moving a base = one deliberate commit changing the digest.
 # T-1201 (owner 21 Oct: names say the work): every service and its image carry the role name (marketmind/<role>:<tag>);
 # the four API services share this build, so their images are the same layers under four names.
 x-python-defaults: &python-defaults
@@ -30,10 +35,10 @@ x-python-defaults: &python-defaults
     # tests folder, the board). The image is then byte-identical for a commit that changed only those, so the deploy
     # keeps the running container; BOARD.md goes only into the broker (`broker`, its one reader).
     dockerfile_inline: |
-      FROM python:3.11-slim AS source
+      FROM python:3.11-slim@sha256:07d4824036af339fa1b6ef769cc99d9c10a141769538b52b3b597c84f7a7b535 AS source
       COPY . /src
       RUN rm -rf /src/web /src/docs/BOARD.md && find /src -depth -type d \( -name tests -o -name __pycache__ \) -exec rm -rf {} +
-      FROM python:3.11-slim AS api
+      FROM python:3.11-slim@sha256:07d4824036af339fa1b6ef769cc99d9c10a141769538b52b3b597c84f7a7b535 AS api
       ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
       WORKDIR /opt/mia
       COPY requirements/runtime.lock.txt /tmp/runtime.lock.txt
@@ -82,11 +87,11 @@ x-python-defaults: &python-defaults
 x-signal-stack-build: &signal-stack-build
     context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/core
     dockerfile_inline: |
-      FROM python:3.11-slim AS source
+      FROM python:3.11-slim@sha256:07d4824036af339fa1b6ef769cc99d9c10a141769538b52b3b597c84f7a7b535 AS source
       COPY . /src
       # T-1749: the same source stage as x-python-defaults (no web app, tests folders or board)
       RUN rm -rf /src/web /src/docs/BOARD.md && find /src -depth -type d \( -name tests -o -name __pycache__ \) -exec rm -rf {} +
-      FROM python:3.11-slim
+      FROM python:3.11-slim@sha256:07d4824036af339fa1b6ef769cc99d9c10a141769538b52b3b597c84f7a7b535
       ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
       WORKDIR /opt/mia
       COPY requirements/runtime.lock.txt /tmp/runtime.lock.txt
@@ -114,7 +119,7 @@ services:
     build:
       context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/core
       dockerfile_inline: |
-        FROM node:20-bookworm-slim AS build
+        FROM node:20-bookworm-slim@sha256:2cf067cfed83d5ea958367df9f966191a942351a2df77d6f0193e162b5febfc0 AS build
         WORKDIR /opt/mia/web
         COPY web/package.json web/package-lock.json ./
         # T-1418: npm's download cache in a BuildKit cache mount; npm ci still installs exactly package-lock.json
@@ -131,11 +136,13 @@ services:
         ARG TRACKER_INTERNAL_URL=http://trades:8002
         ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 SERVER_INTERNAL_URL=$${SERVER_INTERNAL_URL} \
             ORCHESTRATOR_INTERNAL_URL=$${ORCHESTRATOR_INTERNAL_URL} TRACKER_INTERNAL_URL=$${TRACKER_INTERNAL_URL}
-        RUN npm run build
+        # Pipeline 17 Nov 2026: next build's own cache (.next/cache: the compiled webpack modules) in a BuildKit cache mount,
+        # never in the image, so a code-only change recompiles only what changed (the CI cache Next.js documents)
+        RUN --mount=type=cache,target=/opt/mia/web/.next/cache npm run build
         # T-1421: the running app needs only the production packages (vitest, vite + its Go esbuild binary, playwright and
         # typescript were shipped and scanned: most of the web image's critical findings)
         RUN npm prune --omit=dev
-        FROM node:20-bookworm-slim AS runtime
+        FROM node:20-bookworm-slim@sha256:2cf067cfed83d5ea958367df9f966191a942351a2df77d6f0193e162b5febfc0 AS runtime
         WORKDIR /opt/mia/web
         ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
         # T-1421: Debian security fixes on top of the base image, and no npm / corepack at run time (their bundled tar,
@@ -143,9 +150,13 @@ services:
         RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/* \
             && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
                       /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
-        COPY --from=build --chown=node:node /opt/mia/web /opt/mia/web
+        # Pipeline 17 Nov 2026 (web export 23 s on a code-only deploy): the production packages are their own layer, the
+        # same bytes while package-lock.json is the same (BuildKit reuses it, nothing to export); the build output and
+        # source are the second. COPY --chown already gives node the files, so only the empty cache folder is made.
+        COPY --from=build --chown=node:node /opt/mia/web/node_modules /opt/mia/web/node_modules
+        COPY --from=build --chown=node:node --exclude=node_modules /opt/mia/web /opt/mia/web
         COPY --from=build --chown=node:node /opt/mia/config /opt/mia/config
-        RUN mkdir -p /opt/mia/web/.next/cache && chown -R node:node /opt/mia/web/.next
+        RUN mkdir -p /opt/mia/web/.next/cache && chown node:node /opt/mia/web/.next/cache
         USER node
         # T-3512: server.mjs serves the build like `next start` and stamps who is the owner from the connection
         # (lib/peer-trust.mjs), never from the Host header alone
@@ -887,7 +898,7 @@ services:
       additional_contexts:
         core: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/core
       dockerfile_inline: |
-        FROM python:3.11-slim
+        FROM python:3.11-slim@sha256:07d4824036af339fa1b6ef769cc99d9c10a141769538b52b3b597c84f7a7b535
         ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
         WORKDIR /opt/aiad
         # T-1418 / T-1772: the locked, hash-checked dependencies first (a cached layer; pip downloads in a BuildKit cache

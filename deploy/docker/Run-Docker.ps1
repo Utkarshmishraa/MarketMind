@@ -628,10 +628,13 @@ try {
                     # Owner, 12 Nov 2026 (release speed): web (its own recipe, the longest build: next build ~75 s) builds
                     # in that first pass beside them instead of after it, and the second pass builds only what is left
                     $firstOfRecipe = @(@('ideas', 'jobs') | Where-Object { $_ -in $buildServices })
+                    # Pipeline 17 Nov 2026: ai (its own recipe as well: no shared layer to wait for) builds in that first
+                    # pass too, so the second pass is only the three images that reuse the first pass's Python layers
                     $firstPass = @()
                     if ($Service.Count -eq 0 -and $firstOfRecipe.Count -gt 0) {
-                        $firstPass = @($firstOfRecipe + @(@('web') | Where-Object { $_ -in $buildServices }))
-                        & docker @dockerArgs build @firstPass
+                        $firstPass = @($firstOfRecipe + @(@('web') | Where-Object { $_ -in $buildServices }) +
+                            @(@($AiServices) | Where-Object { $_ -in $buildServices -and $buildProfile.Count -gt 0 }))
+                        & docker @dockerArgs @buildProfile build @firstPass
                         if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
                     }
                     $rest = @($buildServices | Where-Object { $_ -notin $firstPass })

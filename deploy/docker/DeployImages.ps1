@@ -455,6 +455,20 @@ function Get-MmKeepShas {
     return @($keep | Select-Object -Unique)
 }
 
+function Get-MmPinnedBaseIds {
+    # Pipeline 17 Nov 2026: the base images the recipes pin by digest (compose.yaml, compose.feed.yaml: FROM name@sha256:..),
+    # as the 12-character image IDs `docker images` shows (with the containerd image store the ID is that digest). The
+    # cleanup keeps them: removing an unused base made the next build pull it again, and every dependency layer above a
+    # base re-runs when its cache record went with it (16 Nov, fc2185c7: every package installed again in two images).
+    param([string[]]$ComposeFiles = @((Join-Path $PSScriptRoot 'compose.yaml'), (Join-Path $PSScriptRoot 'compose.feed.yaml')))
+    $ids = @()
+    foreach ($f in $ComposeFiles) {
+        if (-not (Test-Path -LiteralPath $f)) { continue }
+        foreach ($m in [regex]::Matches((Get-Content -LiteralPath $f -Raw), 'FROM\s+\S+@sha256:([0-9a-f]{64})')) { $ids += $m.Groups[1].Value.Substring(0, 12) }
+    }
+    return @($ids | Select-Object -Unique)
+}
+
 function Test-MmImageOlderThanLastGood {
     # Owner 16 Nov 2026 (5.5 GB of unused images were pruned by hand: the cleanup's image loop only named marketmind/*
     # and gate-* images, so an unused image of any other name stayed for good): was this image built before the last

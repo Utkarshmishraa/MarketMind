@@ -71,9 +71,11 @@ def test_a_deploy_builds_the_ai_images_and_redeploys_ai_only_when_it_is_running(
     text = RUNNER.read_text(encoding="utf-8")
     up = text.split("        'up' {", 1)[1].split("        'down'", 1)[0]
     assert "$buildProfile = if ($Stack -eq 'prod' -and ($Service.Count -eq 0 -or $aiNamed)) { $aiProfile } else { @() }" in up
-    # owner 12 Nov 2026 (release speed): the first pass builds ideas, jobs and web only; the AI images build in the
-    # second pass, which carries the AI profile
-    assert "$firstPass = @($firstOfRecipe + @(@('web') | Where-Object { $_ -in $buildServices }))" in up
+    # owner 12 Nov 2026 (release speed): the first pass builds ideas, jobs and web; Pipeline 17 Nov 2026: and ai (its own
+    # recipe) with the AI profile, only when the deploy's build carries that profile; the second pass the rest
+    assert "$firstPass = @($firstOfRecipe + @(@('web') | Where-Object { $_ -in $buildServices }) +" in up
+    assert "@(@($AiServices) | Where-Object { $_ -in $buildServices -and $buildProfile.Count -gt 0 }))" in up
+    assert "& docker @dockerArgs @buildProfile build @firstPass" in up
     assert "& docker @dockerArgs @buildProfile build @rest" in up
     # T-1550: the one coverage rule (DeployImages.ps1 Get-MmDeployServices) decides the ai profile; mm.ps1 checks the same list
     assert "Get-MmDeployServices -AllServices $AllServices -Service $Service -AiAlways $aiAlways -AiRunning $aiRunning" in up

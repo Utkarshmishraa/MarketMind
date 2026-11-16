@@ -31,7 +31,7 @@ def test_a_reused_rollback_skips_every_build_and_a_build_tags_the_commit():
     assert "& docker @dockerArgs @buildProfile build @rest" in build
     assert "Save-MmShaTags -Services $buildServices -Sha8 $sha8" in build             # and then tags :<sha8>
     # T-2633: production builds only the images whose inputs changed since the commit each service runs
-    assert build.index("Restore-MmUnchangedImages") < build.index("& docker @dockerArgs build @firstPass")
+    assert build.index("Restore-MmUnchangedImages") < build.index("& docker @dockerArgs @buildProfile build @firstPass")
     assert "$buildServices = @($imageServices | Where-Object { $_ -notin $same.Reused })" in build
     assert "Get-MmUpArgs" in up and "@('up', '--detach', '--no-build')" in HELPER       # start never builds (T-2508)
 
