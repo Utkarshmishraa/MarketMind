@@ -41,7 +41,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import csv
-import json
 import sys
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -197,13 +196,17 @@ def expiries(root: str, chain: list[Listed], session: date, params: dict, why: s
 
 def plan(sessions: list[date], db: Path, out: Path, today: date, *, state: Path = INSIGHT_STATE,
          data_root: Path = DATA_ROOT, width: int = WIDTH, my_strategies: bool = True, params: dict | None = None,
-         scope: str = "lane", n_expiries: int = FNO_EXPIRIES, max_requests: int | None = None) -> dict:
+         scope: str = "lane", n_expiries: int = FNO_EXPIRIES, max_requests: int | None = None,
+         now: datetime | None = None) -> dict:
     """{"todo": {name: {"contract": ..., "sessions": [..]}}, "counts": ..., "notes": [..]}: what to fetch, nothing asked.
     ``scope`` "lane": the roots and expiries the lane watched; "fno" (T-3303): every F&O root, nearest ``n_expiries``,
-    in priority order, at most ``max_requests`` contracts (the rest counted ``over_cap``)."""
+    in priority order, at most ``max_requests`` contracts (the rest counted ``over_cap``). Owner 16 Nov 2026: a
+    contract-session Kite answered with nothing once it was final is counted ``known_empty`` and never asked again
+    (fetch_session_options.answered, shared.contracts.history_gaps; 56 % of the 13-16 Nov band reads were such repeats)."""
     params = params or ({} if scope == "fno" else _params())
     todo: dict[str, dict] = {}
-    counts = {"sessions": len(sessions), "roots": 0, "contracts": 0, "already": 0, "expired": 0, "over_cap": 0}
+    counts = {"sessions": len(sessions), "roots": 0, "contracts": 0, "already": 0, "known_empty": 0, "expired": 0,
+              "over_cap": 0}
     notes: list[str] = []
     over: list[str] = []
     for session in sessions:
@@ -232,8 +235,9 @@ def plan(sessions: list[date], db: Path, out: Path, today: date, *, state: Path 
                     if c.expiry < today:
                         counts["expired"] += 1
                         continue
-                    if fetch_session_options.covers(Path(out) / f"{c.tradingsymbol}.json", session):
-                        counts["already"] += 1
+                    answer = fetch_session_options.answered(Path(out) / f"{c.tradingsymbol}.json", session, now)
+                    if answer is not None:
+                        counts["already" if answer == "held" else "known_empty"] += 1
                         continue
                     if max_requests is not None and c.tradingsymbol not in todo and len(todo) >= max_requests:
                         counts["over_cap"] += 1
@@ -256,14 +260,15 @@ def _params() -> dict:
 
 
 async def fetch_all(todo: dict[str, dict], out: Path, *, settings=None, client_factory=None, limiter=None,
-                    workers: int = 1, served: list | None = None, label: str = "watch band") -> dict:
+                    workers: int = 1, served: list | None = None, label: str = "watch band",
+                    now: datetime | None = None) -> dict:
     """One read-only history request span per contract (first to last of its sessions), merged into ``<out>/<name>.json``.
     Owner decision D2 (14 Nov 2026): ``workers`` contracts are asked at once, so market-data can spread the bulk history
     reads across every logged-in Kite key (each key paced by its own budget there; this job spends no budget of its own);
     ``served`` gets the account ids of the keys that served. A rate-limited ``label: contract n of N`` line goes to the
-    jobs log (``shared.observability.progress``)."""
-    from backtest.tools.fetch_minute_history import fetch, merge_candles
-    from shared.session import IST
+    jobs log (``shared.observability.progress``). Each answer is stored with fetch_session_options.store_answer (bars
+    merged; each final session the window covered is recorded, an empty one too: settled, never asked again)."""
+    from backtest.tools.fetch_minute_history import fetch
     from shared.observability.progress import Progress
     tally = {"written": 0, "empty": 0, "failed": 0}
     progress, done = Progress(label, len(todo), unit="contract"), [0]
@@ -280,8 +285,7 @@ async def fetch_all(todo: dict[str, dict], out: Path, *, settings=None, client_f
         async def one(name: str) -> None:
             item, path = todo[name], Path(out) / f"{name}.json"
             days = sorted(date.fromisoformat(d) for d in item["sessions"])
-            start = datetime.combine(days[0], datetime.min.time(), IST)
-            end = datetime.combine(days[-1], datetime.min.time(), IST) + timedelta(hours=16)
+            start, end = fetch_session_options.request_window(days)
             try:
                 rows = await fetch(client, settings, None, limiter, int(item["contract"]["instrument_token"]), "minute",
                                    start, end, **({} if served is None else {"served": served}))
@@ -291,24 +295,8 @@ async def fetch_all(todo: dict[str, dict], out: Path, *, settings=None, client_f
                 tally["failed"] += 1
                 print(f"{name}: {type(exc).__name__}", flush=True)
                 return
-            if not rows:
-                tally["empty"] += 1
-                return
-            old = {}
-            if path.exists():
-                try:
-                    old = json.loads(path.read_text(encoding="utf-8"))
-                except (OSError, ValueError):
-                    old = {}
-            path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_suffix(".json.tmp")
-            tmp.write_text(json.dumps({"symbol": name, "kind": "OPTION", "instrument_token": item["contract"]["instrument_token"],
-                                       "interval": "minute", "source": "KITE_HISTORICAL", "capture": CAPTURE,
-                                       "from": min(old.get("from") or days[0].isoformat(), days[0].isoformat()),
-                                       "to": max(old.get("to") or days[-1].isoformat(), days[-1].isoformat()),
-                                       "candles": merge_candles(old.get("candles") or [], rows)}), encoding="utf-8")
-            tmp.replace(path)
-            tally["written"] += 1
+            tally[fetch_session_options.store_answer(path, name, item["contract"], "OPTION", CAPTURE, days, rows,
+                                                     now, (start, end))] += 1
 
         tasks = [asyncio.ensure_future(worker()) for _ in range(max(1, workers))]
         try:
@@ -330,10 +318,11 @@ def keys_served(served: list[str]) -> str:
             + ", ".join(f"{a} {n}" for a, n in counts.items()) + ")")
 
 
-def still_missing(todo: dict[str, dict], out: Path) -> list[str]:
-    """The planned contracts with a session whose bars are still not stored (the coverage check)."""
+def still_missing(todo: dict[str, dict], out: Path, now: datetime | None = None) -> list[str]:
+    """The planned contracts with a session still not answered: no bars stored and no settled empty answer recorded
+    (the coverage check; a session Kite has nothing for is not missing)."""
     return sorted(name for name, item in todo.items()
-                  if not all(fetch_session_options.covers(Path(out) / f"{name}.json", date.fromisoformat(d))
+                  if not all(fetch_session_options.covers(Path(out) / f"{name}.json", date.fromisoformat(d), now)
                              for d in item["sessions"]))
 
 
@@ -376,7 +365,8 @@ def run(argv: list[str] | None = None) -> int:
     what = "near_atm_band" if args.scope == "fno" else "watch_band"
     counts = planned["counts"]
     line = (f"{counts['sessions']} session(s), {counts['roots']} watched symbol rows, {counts['contracts']} band contracts: "
-            f"{counts['already']} already stored, {counts['expired']} expired (Kite has no history), "
+            f"{counts['already']} already stored, {counts['known_empty']} known empty (Kite had none), "
+            f"{counts['expired']} expired (Kite has no history), "
             f"{counts['to_fetch']} contract-sessions to fetch in {counts['requests']} request spans, "
             f"{counts['over_cap']} over the request cap "
             f"(about {counts['minutes_at_3_per_s']} min at {REQUESTS_PER_SECOND:g} requests/s)")

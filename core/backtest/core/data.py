@@ -23,7 +23,7 @@ import math
 import sqlite3
 import time as clock
 from bisect import bisect_left
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from statistics import median
 from typing import Any, Callable
@@ -851,16 +851,18 @@ def coverage_end(now: datetime, kind: str, provisional: date | None = None) -> d
 
 async def _historical(client, base: str, headers: dict, pacer: Pacer, token: int, interval: str,
                       start: datetime, end: datetime, chunk_days: int, config: dict,
-                      continuous: bool = False, oi: bool = False) -> list[list]:
-    """Kite candles of one token through market-data, in ``chunk_days`` requests. T-3393 ``continuous``: Kite's
+                      continuous: bool = False, oi: bool = False, recheck: bool = False) -> list[list]:
+    """Kite candles of one token through market-data, in ``chunk_days`` requests (``request_spans``). ``recheck``
+    (owner 16 Nov 2026): the read is market-data's corporate-action re-read (T-2636: fresh from Kite once per token,
+    interval and session for every caller; ideas reads the same names), so the backtest's overlap check no longer costs
+    a Kite call of its own when the session's re-read was already made. T-3393 ``continuous``: Kite's
     continuous futures day series (market-data answers it labelled KITE_CONTINUOUS; anything else is refused).
     T-3250 ``oi``: Kite's ``oi=1`` (https://kite.trade/docs/connect/v3/historical/, retrieved 2026-11-14: "Pass 1 to get
     OI data"; each record then carries a 7th value, the open interest), asked for F&O contracts only; the store keeps
     the 7th column per bar as Kite sent it (rows are Kite lists; readers take the first six)."""
     fetch = config.get("fetch") or {}
-    rows, cursor = [], start
-    while cursor < end:
-        chunk_end = min(cursor + timedelta(days=chunk_days), end)
+    rows = []
+    for cursor, chunk_end in request_spans(interval, start, end, chunk_days):
         response = None
         for attempt in range(int(fetch.get("retries", 3)) + 1):
             await pacer.wait()
@@ -868,6 +870,7 @@ async def _historical(client, base: str, headers: dict, pacer: Pacer, token: int
                                   params={"from": cursor.astimezone(IST).strftime("%Y-%m-%d %H:%M:%S"),
                                           "to": chunk_end.astimezone(IST).strftime("%Y-%m-%d %H:%M:%S"),
                                           **({"continuous": "true"} if continuous else {}),
+                                          **({"recheck": "true"} if recheck else {}),
                                           **({"oi": "true"} if oi else {})},
                                   headers={"X-MarketMind-Caller": "backtest"})   # T-1313 caller tag
             if response.status_code != 200:
@@ -885,8 +888,24 @@ async def _historical(client, base: str, headers: dict, pacer: Pacer, token: int
         if continuous and payload.get("series") != CONTINUOUS_SOURCE:
             raise ValueError("market-data did not label the continuous futures series")
         rows.extend(payload["candles"])
-        cursor = chunk_end + timedelta(seconds=1)
     return merge_candles(rows)
+
+
+def request_spans(interval: str, start: datetime, end: datetime, chunk_days: int) -> list[tuple[datetime, datetime]]:
+    """The (from, to) of each history request for [start, end], ``chunk_days`` apart. Day candles (owner 16 Nov
+    2026) are asked in WHOLE days, midnight to 23:59:59 IST: a day candle opens at midnight, so the request selects the
+    same candles, and market-data serves days it already holds (read by ideas or the replay tools) without a Kite call;
+    a window ending at "now" or at a session's open is an exact window there, asked of Kite every time (audit 17 Nov:
+    ~750 backtest day calls every evening for days already read). Intraday windows are unchanged."""
+    if interval == "day":
+        first, last = start.astimezone(IST).date(), end.astimezone(IST).date()
+        out = []
+        while first <= last:
+            upto = min(first + timedelta(days=max(1, chunk_days)), last)   # as many days per window as before
+            out.append((datetime.combine(first, time.min, IST), datetime.combine(upto, time(23, 59, 59), IST)))
+            first = upto + timedelta(days=1)
+        return out
+    return chunks(start, end, chunk_days, backwards=False)
 
 
 def _status_word(response) -> str:
@@ -1214,7 +1233,7 @@ def kind_symbols(root: Path, config: dict, kind: str, underlyings: list[str],
 
 
 def chunks(start: datetime, end: datetime, chunk_days: int, backwards: bool) -> list[tuple[datetime, datetime]]:
-    """Request windows covering [start, end] exactly as ``_historical`` walks them (``chunk_days`` each, the next
+    """Request windows covering [start, end] as ``_historical`` walks intraday ones (``chunk_days`` each, the next
     window starting one second after the previous one). ``backwards`` lists them newest first, so coverage
     recorded after each chunk stays contiguous with the data already cached."""
     out, cursor = [], start
@@ -1422,13 +1441,13 @@ def _record(base: dict, state: dict, extra: dict | None = None) -> dict:
 
 async def _ask(client, base: str, headers: dict, pacer: Pacer, token: int, kind: str, directory: Path,
                record_base: dict, state: dict, days: list[date], end: datetime, cap: datetime, chunk: int,
-               config: dict, extra: dict | None = None) -> list[list]:
+               config: dict, extra: dict | None = None, recheck: bool = False) -> list[list]:
     """Ask Kite for ``days`` window by window, merging each answer into ``directory`` and recording the window's final
     sessions as asked right after it (a stop mid-way resumes at the next window). Returns every row received."""
     received: list[list] = []
     for a, b in request_windows(days, chunk):
         lo, hi = _window_bounds(a, b, end)
-        rows = await _historical(client, base, headers, pacer, token, kind, lo, hi, chunk, config)
+        rows = await _historical(client, base, headers, pacer, token, kind, lo, hi, chunk, config, recheck=recheck)
         received += rows
         state["asked"].update(d for d in state["sessions"] if a <= d <= min(b, state["through"]))
         newest = max((str(r[0])[:10] for r in rows), default=None)
@@ -1549,7 +1568,7 @@ async def _fetch_partitioned(client, base: str, headers: dict, pacer: Pacer, cac
         if probe:                                # if Kite confirms the own store, that store is stale up to here
             checked[probe[1]] = probe[0]
         fresh = await _ask(client, base, headers, pacer, token, kind, directory, record_base, state, wanted, end, cap,
-                           chunk, config, {"store_checked": checked} if checked else None)
+                           chunk, config, {"store_checked": checked} if checked else None, recheck=bool(check))
         moved = moved_closes(check, fresh) if check else []
         if moved:
             log.warning("backtest_history_readjusted", extra={"log_event": "backtest_history_readjusted",

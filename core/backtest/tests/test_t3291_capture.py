@@ -179,12 +179,15 @@ def test_the_watch_band_asks_once_per_contract_for_all_its_sessions_labelled_aft
     some = dict(list(sorted(planned["todo"].items()))[:2])
     assert all(item["sessions"] == ["2026-11-06", "2026-11-09"] for item in some.values())
     client = Client()
-    tally = asyncio.run(band_tool.fetch_all(some, out, client_factory=lambda: client))
+    asked_at = datetime(2026, 11, 10, 20, 0, tzinfo=IST)               # a fixed clock: 9 Nov has settled
+    tally = asyncio.run(band_tool.fetch_all(some, out, client_factory=lambda: client, now=asked_at))
     assert tally == {"written": 2, "empty": 0, "failed": 0} and len(client.asked) == 2
     stored = json.loads((out / f"{sorted(some)[0]}.json").read_text(encoding="utf-8"))
     assert stored["capture"] == "FETCHED_AFTER_SESSION" and stored["from"] == "2026-11-06" and stored["to"] == "2026-11-09"
-    # the fake candles cover 6 Nov only: 9 Nov is still missing, and the coverage check says so
-    assert band_tool.still_missing(some, out) == sorted(some)
+    # the fake candles cover 6 Nov only: asked before 9 Nov was final, 9 Nov is still missing and the coverage check
+    # says so; once final, Kite's empty answer for it is recorded (history_gaps) and it is never asked again
+    assert band_tool.still_missing(some, out, datetime(2026, 11, 9, 11, 0, tzinfo=IST)) == sorted(some)
+    assert band_tool.still_missing(some, out, asked_at) == []
 
 
 def test_watch_band_runs_in_the_after_close_chain_after_signal_contracts_before_the_archive():

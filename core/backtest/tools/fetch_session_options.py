@@ -87,14 +87,86 @@ def session_contracts(db: Path, session: date) -> dict[str, dict]:
     return found
 
 
-def covers(path: Path, session: date) -> bool:
-    """The archive file already holds this session's bars."""
+ASKED_DIR = "_asked"   # owner 16 Nov 2026: what Kite answered per contract and session (history_gaps records)
+
+
+def _now(now: datetime | None) -> datetime:
+    from ideas import clock as clk
+    return now or clk.now(IST)
+
+
+def asked_path(path: Path) -> Path:
+    """Where the answers asked for the archive file ``path`` are recorded: ``<folder>/_asked/<name>.json``, apart from
+    the bars, so a contract Kite had nothing for leaves no bar file that readers would take for captured bars."""
+    return path.parent / ASKED_DIR / path.name
+
+
+def _read_json(path: Path) -> dict:
     try:
-        meta = json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return False
+        return {}
+
+
+def answered(path: Path, session: date, now: datetime | None = None) -> str | None:
+    """"held" when the archive file holds this session's bars, "empty" when Kite answered nothing for it after the
+    session was final (shared.contracts.history_gaps: never asked again), else None (still to ask)."""
+    from shared.contracts import history_gaps
     prefix = session.isoformat()
-    return any(str(row[0]).startswith(prefix) for row in meta.get("candles") or [])
+    held = {session} if any(str(row[0]).startswith(prefix) for row in _read_json(path).get("candles") or []) else set()
+    asked = _read_json(asked_path(path)).get("asked") or {}
+    if history_gaps.still_missing("minute", [session], held, asked, _now(now)):
+        return None
+    return "held" if held else "empty"
+
+
+def covers(path: Path, session: date, now: datetime | None = None) -> bool:
+    """The session is answered for this contract: its bars are stored, or Kite had none once it was final."""
+    return answered(path, session, now) is not None
+
+
+def request_window(sessions: list[date]) -> tuple[datetime, datetime]:
+    """The one request window of these jobs for ``sessions``: from the first session's midnight to 16:00 of the last,
+    or the last session's own trading end (shared.session.fetch_end) when that is later (review 17 Nov: a special
+    session trading in the evening, Muhurat Sun 8 Nov, lay outside a fixed 00:00-16:00 window)."""
+    import shared.session
+    start = datetime.combine(min(sessions), datetime.min.time(), IST)
+    last = max(sessions)
+    end = max(datetime.combine(last, datetime.min.time(), IST) + timedelta(hours=16), shared.session.fetch_end(last))
+    return start, end
+
+
+def store_answer(path: Path, name: str, contract: dict, kind: str, capture: str, sessions: list[date], rows: list,
+                 now: datetime | None = None, window: tuple[datetime, datetime] | None = None) -> str:
+    """One Kite answer for ``sessions`` of a contract, asked over ``window`` (default ``request_window``): the bars
+    merged into ``path`` and, per final session the window wholly covered (history_gaps.covered_sessions), the answer
+    recorded (history_gaps.note_answers: bars or KITE_EMPTY with the instant asked) in ``asked_path(path)``. An empty
+    record counts only when asked after the session settled (history_gaps.settled_empty: from the next morning on); one
+    asked the same evening or night is asked again on a later run. Returns "written" (bars stored) or "empty" (none)."""
+    from shared.contracts import history_gaps
+    got = {date.fromisoformat(str(row[0])[:10]) for row in rows}
+    covered = history_gaps.covered_sessions(sessions, *(window or request_window(sessions)))
+    records = history_gaps.note_answers("minute", covered, got, _now(now))
+    if records:
+        ledger = asked_path(path)
+        asked = {**(_read_json(ledger).get("asked") or {}), **records}
+        ledger.parent.mkdir(parents=True, exist_ok=True)
+        tmp = ledger.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps({"symbol": name, "instrument_token": contract["instrument_token"], "asked": asked}),
+                       encoding="utf-8")
+        tmp.replace(ledger)
+    if not rows:
+        return "empty"
+    old = _read_json(path) if path.exists() else {}
+    first, last = min(sessions).isoformat(), max(sessions).isoformat()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps({"symbol": name, "kind": kind, "instrument_token": contract["instrument_token"],
+                               "interval": "minute", "source": "KITE_HISTORICAL", "capture": capture,
+                               "from": min(old.get("from") or first, first), "to": max(old.get("to") or last, last),
+                               "candles": merge_candles(old.get("candles") or [], rows)}), encoding="utf-8")
+    tmp.replace(path)
+    return "written"
 
 
 async def main(session: date, db: Path = LIVE_DB, *, settings=None, client_factory=None, out: Path | None = None,
@@ -123,21 +195,24 @@ async def main(session: date, db: Path = LIVE_DB, *, settings=None, client_facto
 
 async def archive_contracts(client, jobs: list[tuple[str, dict, Path, str]], session: date, summary: dict, *,
                             settings=None, limiter=None, capture: str = AFTER_SESSION,
-                            label: str = "session options") -> None:
+                            label: str = "session options", now: datetime | None = None) -> None:
     """Fetch and merge one session's 1-minute bars per (name, contract, folder, kind) into ``<folder>/<name>.json``;
-    counts written / already / empty / failed in ``summary``. Shared with the traded-contracts job (T-1454).
+    counts written / already / empty / known_empty / failed in ``summary`` (owner 16 Nov 2026: a session Kite answered
+    with nothing once it was final is ``known_empty`` and never asked again, shared.contracts.history_gaps).
+    Shared with the traded-contracts job (T-1454).
     Raises KiteSessionInvalid on the first 401/403. A rate-limited ``label: contract n of N`` line goes to the jobs log
     (``shared.observability.progress``)."""
     from shared.observability.progress import Progress
     progress = Progress(label, len(jobs), unit="contract")
     progress.start(f"session {session.isoformat()}")
-    start = datetime.combine(session, datetime.min.time(), IST)
-    end = start + timedelta(hours=16)
+    start, end = request_window([session])
     for n, (name, contract, folder, kind) in enumerate(jobs, 1):
         try:
             path = folder / f"{name}.json"
-            if covers(path, session):
-                summary["already"] += 1
+            state = answered(path, session, now)
+            if state is not None:
+                key = "already" if state == "held" else "known_empty"
+                summary[key] = summary.get(key, 0) + 1
                 continue
             try:
                 rows = await fetch(client, settings, None, limiter, int(contract["instrument_token"]), "minute",
@@ -148,25 +223,7 @@ async def archive_contracts(client, jobs: list[tuple[str, dict, Path, str]], ses
                 summary["failed"] += 1
                 print(f"{name}: {type(exc).__name__}", flush=True)
                 continue
-            if not rows:
-                summary["empty"] += 1
-                continue
-            old = {}
-            if path.exists():
-                try:
-                    old = json.loads(path.read_text(encoding="utf-8"))
-                except (OSError, ValueError):
-                    old = {}
-            merged = merge_candles(old.get("candles") or [], rows)
-            folder.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_suffix(".json.tmp")
-            tmp.write_text(json.dumps({"symbol": name, "kind": kind, "instrument_token": contract["instrument_token"],
-                                       "interval": "minute", "source": "KITE_HISTORICAL", "capture": capture,
-                                       "from": min(old.get("from") or session.isoformat(), session.isoformat()),
-                                       "to": max(old.get("to") or session.isoformat(), session.isoformat()),
-                                       "candles": merged}), encoding="utf-8")
-            tmp.replace(path)
-            summary["written"] += 1
+            summary[store_answer(path, name, contract, kind, capture, [session], rows, now, (start, end))] += 1
         finally:
             progress.step(n, name, [f"{summary['written']} written, {summary['already']} already there, "
                                     f"{summary['failed']} failed"])
