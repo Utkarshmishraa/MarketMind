@@ -11,6 +11,7 @@ import {familyName} from '@/components/backtesting/model.js';
 import {amount} from '@/components/trades/trades-words';
 
 export const NO_RECORD = 'No trades of yours on this type yet';
+const LED = new Set(['entry', 'stop', 't1']);
 
 const daysOf = part => {
   const from = Date.parse(part?.row?.from), to = Date.parse(part?.row?.to);
@@ -71,6 +72,9 @@ export function traceLine(row) {
  */
 export function takeSummary({row, idea = null, size = null, results = null}) {
   const decision = card(idea, 'decision');
+  // owner 16 Nov 2026: an act-now idea's card leads with its decision facts (desk-view-model decisionFacts): entry, stop,
+  // target and why now are said there once, not again here
+  const led = row?.band === 'act' && row?.kind === 'idea';
   const entry = num(row, 'Entry'), now = num(row, 'Now');
   const stop = levelRow(idea, 'stop'), t1 = levelRow(idea, 't1');
   const facts = [
@@ -81,10 +85,10 @@ export function takeSummary({row, idea = null, size = null, results = null}) {
     {key: 'room', label: 'Lots your room allows', value: sizeRow(size, 'room')?.value || null, tone: sizeRow(size, 'room')?.tone || ''},
     {key: 'risk', label: 'Risk to stop', value: sizeRow(size, 'risk')?.value || null},
     {key: 'cost', label: 'Charges', value: sizeRow(size, 'charges')?.value || null},
-  ].filter(f => f.value);
+  ].filter(f => f.value && !(led && LED.has(f.key)));
   const chase = (decision?.notes || []).find(n => n && n.tone === 'act')?.text || '';
   const setting = settingLine(row);
-  return {answer: takeAnswer(row), facts, why: decision?.verdict?.text || row?.why || '', warn: chase, setting,
+  return {answer: takeAnswer(row), facts, why: led ? '' : decision?.verdict?.text || row?.why || '', warn: chase, setting,
     trace: traceLine(row), experimental: Boolean(row?.setting?.maturity), record: recordLines(row?.family || null, results)};
 }
 

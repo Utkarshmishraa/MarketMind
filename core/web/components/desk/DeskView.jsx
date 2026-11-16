@@ -36,8 +36,8 @@ import {isTrustedAppHostname} from '@/lib/backend-transport';
 import CardGrid from '@/components/ui/CardGrid';
 import FactRows from '@/components/ui/FactRows';
 import KindSwitcher from './KindSwitcher';
-import {KIND_IDS, kindCatalogue, kindSections, rowFacts, rowKind, rowLegs, tradeTitle} from './kinds';
-import {ageText, caseView, newsView, dayBanner, defaultRow, deskMode, deskRead, deskSections, focusRow, kpiLine, myStrategyCount,
+import {KIND_IDS, experimentalCard, kindCatalogue, kindSections, rowFacts, rowKind, rowLegs, tradeTitle} from './kinds';
+import {ageText, caseView, decisionFacts, isMeasuredOnly, newsView, dayBanner, defaultRow, deskMode, deskRead, deskSections, focusRow, kpiLine, myStrategyCount,
   needsYouCount, offMarketSections, onlyMine, partLines, replaySteps, rowsAt, scannerLine, toneOf} from './desk-view-model';
 import {baseTitle, setPageTitle} from '@/components/alerts-global/tab-title';
 import styles from './DeskView.module.css';
@@ -127,6 +127,19 @@ export function NewsBox({news}) {
   </div>;
 }
 
+/** Owner 16 Nov 2026: an experimental kind's lead (./kinds.js experimentalCard): its figures, then the risk line with the
+ *  defined-risk alternative beside it (an option sell) or the over-hedge line (a hedge), then its own lines. */
+export function ExperimentalLead({card}) {
+  return <div data-testid="desk-exp" data-exp-kind={card.kind}>
+    <FactRows rows={card.lead.map(f => ({key: f.name, label: f.name, value: f.value, tone: f.tone}))} label={card.title} testId="desk-exp-lead" />
+    {card.warn ? <div className={styles.riskPair} data-testid="desk-exp-risk">
+      <p className={styles.warn} role="note" data-tone={card.kind === 'sell' ? 'crit' : 'act'}>{card.warn}</p>
+      {card.beside ? <p className={styles.why} data-testid="desk-exp-defined">Defined risk instead: {card.beside}</p> : null}
+    </div> : null}
+    {card.lines.length ? <ul className={styles.whyList} data-testid="desk-exp-lines">{card.lines.map(l => <li key={l}>{l}</li>)}</ul> : null}
+  </div>;
+}
+
 // the "Take this?" summary already draws these facts (./take-summary.js)
 const TAKE_FACTS = new Set(['Entry', 'Stop', 'R:R']);
 const URGENCY = Object.freeze({act: 'act', watch: 'watch', info: 'info'});
@@ -135,17 +148,25 @@ const URGENCY = Object.freeze({act: 'act', watch: 'watch', info: 'info'});
  *  the main column's grid, open by default: its kind's trade facts first (`take`: a live idea's "Take this?" summary
  *  above them; the facts it shows are not repeated), why it fired (or what fires it, or what could go wrong), the levels
  *  to watch, a Strategy idea's legs, the news at the alert and, for an approved idea, its bookkeeping buttons. */
-export function caseCards(row, {take = null, actions = null} = {}) {
+export function caseCards(row, {take = null, actions = null, now = null} = {}) {
   const view = caseView(row, {take: Boolean(take)});
   const urgency = URGENCY[row.band] || 'info';
-  const facts = rowFacts(row).filter(f => !(take && TAKE_FACTS.has(f.name)));
-  const legs = rowLegs(row);
+  // owner 16 Nov 2026: an act-now card (and every Strategy idea) leads with the decision facts; details never repeat them
+  const glance = decisionFacts(row, now);
+  const shown = new Set(glance.map(f => f.key));
+  // owner 16 Nov 2026: a hedge, an option sell and a holding review have their own card (kinds.js experimentalCard)
+  const exp = experimentalCard(row);
+  const facts = (exp ? exp.rest : rowFacts(row)).filter(f => !(take && TAKE_FACTS.has(f.name)) && !shown.has(f.name));
+  const legs = shown.has('legs') ? [] : rowLegs(row);
   const news = newsView(row);
   const cards = [{id: 'row-trade', title: tradeTitle(row), urgency, body: <div className={styles.rowCase} data-testid="desk-trade" data-idea-kind={rowKind(row) || undefined}>
+    {glance.length ? <FactRows rows={glance.map(f => ({key: f.key, label: f.label, value: f.value, tone: f.tone}))} label="The decision" testId="desk-decision" /> : null}
+    {exp ? <ExperimentalLead card={exp} /> : null}
+    {isMeasuredOnly(row) ? <p className={styles.dim} data-testid="desk-measured">{row.experimental ? 'Experimental: measured on paper, not takeable.' : 'Paper: this rule is being measured before it alerts.'}</p> : null}
     {take}
     {/* the one key-value row of the app (components/ui/FactRows) */}
     <FactRows rows={facts.map(f => ({key: f.name, label: f.name, value: f.value}))} label="Trade facts" testId="desk-facts" />
-    {!take && row.why && !view?.why.length ? <p className={styles.why} data-testid="desk-case-why">{row.why}</p> : null}
+    {!take && row.why && !view?.why.length && !shown.has('why') ? <p className={styles.why} data-testid="desk-case-why">{row.why}</p> : null}
     {row.href ? <a className="ui-btn" href={row.href}>Open on Trades ›</a> : null}
   </div>}];
   if (view?.why.length) cards.push({id: 'row-why', title: view.whyTitle, urgency, body: <WhyBody view={view} />});
@@ -162,7 +183,7 @@ export function caseCards(row, {take = null, actions = null} = {}) {
 export function DeskCase({row, now, actions = null, take = null, grid = null}) {
   if (!row) return <p className={styles.dim} data-testid="desk-case-empty">Select a row</p>;
   const age = ageText(row.at, now);
-  const cards = caseCards(row, {take, actions: row.kind === 'waiting' ? actions : null});
+  const cards = caseCards(row, {take, actions: row.kind === 'waiting' ? actions : null, now});
   return <section className={styles.case} data-testid="desk-case" data-key={row.key} aria-label={row.label}>
     <h2 className={styles.caseHead}>{row.label} <span className="ui-chip" data-tone={toneOf(row.status) === 'warn' ? 'act' : toneOf(row.status)}>{row.status}</span>
       {age ? <span className={styles.dim}>{`${age} ago`}</span> : null}</h2>

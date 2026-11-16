@@ -55,3 +55,10 @@
 
 /* owner 16 Nov 2026: the kind switcher above the list; every row of buttons wraps (a phone included: nothing cut off) */
 .kinds { display: grid; gap: var(--space); margin: var(--space) 0; min-width: 0; }
+
+/* owner 16 Nov 2026: a paper or experimental row is measured, not takeable: muted, never in Act now */
+.item[data-measured='true'] .label { color: var(--muted); font-weight: 400; }
+/* owner 16 Nov 2026: an option sell's risk line with its defined-risk alternative beside it (a hedge's over-hedge line) */
+.riskPair { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.riskPair > * { flex: 1 1 200px; min-width: 0; }
+.warn[data-tone='act'] { color: var(--act); }
