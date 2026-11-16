@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `c9892f2b` | 16 Nov 07:47 IST | deploy/gate of c9892f2b, check passed |
-| broker | `c9892f2b` | 16 Nov 07:47 IST | deploy/gate of c9892f2b, check passed |
+| ai | `52301ece` | 16 Nov 16:05 IST | deploy/gate of 52301ece, check passed |
+| broker | `52301ece` | 16 Nov 16:05 IST | deploy/gate of 52301ece, check passed |
 | collector | `2dd41245` | 16 Nov 04:04 IST | deploy collector 2dd41245, check passed |
-| ideas | `fd507e97` | 16 Nov 13:52 IST | hotfix of fd507e97, check passed |
-| jobs | `c9892f2b` | 16 Nov 07:47 IST | deploy/gate of c9892f2b, check passed |
-| market-data | `0cf10b2a` | 16 Nov 11:51 IST | emergency of 0cf10b2a, check passed |
-| trades | `c9892f2b` | 16 Nov 07:47 IST | deploy/gate of c9892f2b, check passed |
-| web | `cbc65889` | 16 Nov 14:48 IST | hotfix of cbc65889, check passed |
+| ideas | `52301ece` | 16 Nov 16:05 IST | deploy/gate of 52301ece, check passed |
+| jobs | `52301ece` | 16 Nov 16:05 IST | deploy/gate of 52301ece, check passed |
+| market-data | `52301ece` | 16 Nov 16:05 IST | deploy/gate of 52301ece, check passed |
+| trades | `52301ece` | 16 Nov 16:05 IST | deploy/gate of 52301ece, check passed |
+| web | `52301ece` | 16 Nov 16:05 IST | deploy/gate of 52301ece, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 16 Nov 16:05 IST · `52301ece` · deployed, check passed · T-2892, T-2969, T-3067, T-3600, T-3676, T-3677, T-3678, T-3679, T-3687, T-3692, T-3693, T-3701, T-3702, T-3703
 - 16 Nov 14:48 IST · `cbc65889` · hotfix: web, check passed · T-3570
 - 16 Nov 13:52 IST · `fd507e97` · hotfix: ideas, check passed · ideas at fd507e97; no ticket names this commit
 - 16 Nov 12:05 IST · `7effe080` · hotfix: ideas, check passed · ideas at 7effe080; no ticket names this commit
 - 16 Nov 11:51 IST · `0cf10b2a` · emergency fix: market-data, check passed · T-3685
-- 16 Nov 11:49 IST · `38366d5f` · hotfix: web, check passed · web at 38366d5f; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (111):
