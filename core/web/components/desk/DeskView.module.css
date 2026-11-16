@@ -59,4 +59,4 @@
 /* owner 16 Nov 2026: the kind switcher above the list; every row of buttons wraps (a phone included: nothing cut off) */
 .kinds { display: grid; gap: var(--space); margin: var(--space) 0; min-width: 0; }
 .segRow { display: flex; flex-wrap: wrap; gap: var(--space); min-width: 0; }
-.segRow > button { max-width: 100%; overflow-wrap: anywhere; }
+.segRow > button { max-width: 100%; overflow-wrap: break-word; }
