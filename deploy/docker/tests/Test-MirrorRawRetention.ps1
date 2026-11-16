@@ -47,10 +47,32 @@ try {
     Check (& $raw '2026-11-13') 'the newest days inside the kept sessions keep them'
     $status = Get-Content -LiteralPath (Join-Path $outbox 'mirror_status.json') -Raw | ConvertFrom-Json
     Check ($status.state -eq 'OK' -and $status.note -match '2026-11-10') "the status names the pruned day ($($status.note))"
+    # review 17 Nov 2026 (A1): after the D: copy retired (raw only in external_only, the old receipt gone with the old
+    # manifest), a new receipt, which the live delete waits for, is written only when the drive's raw copy verifies
+    $o2 = Join-Path $work 'outbox2'; $t2 = Join-Path $work 'target2'
+    New-RawDay $o2 $t2 '2026-11-14' $true $true
+    $rawE = Join-Path $t2 'date=2026-11-14\raw_ticks\raw-0001.parquet'
+    Set-Content -LiteralPath $rawE -Value 'raw 2026-11-1' -Encoding ascii -NoNewline     # truncated on the drive
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $script -Outbox $o2 -Target $t2 -RawKeepSessions 0 | Out-Null
+    Check (-not (Test-Path -LiteralPath (Join-Path $o2 'date=2026-11-14\mirrored.json'))) 'a truncated raw copy on the drive gets no receipt, so the live originals stay (old code: receipt)'
+    Set-Content -LiteralPath $rawE -Value 'raw 2026-11-14' -Encoding ascii -NoNewline
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $script -Outbox $o2 -Target 'Q:\MarketMind-archive' -RawKeepSessions 0 | Out-Null
+    Check (-not (Test-Path -LiteralPath (Join-Path $o2 'date=2026-11-14\mirrored.json'))) 'a disconnected drive writes no receipt'
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $script -Outbox $o2 -Target $t2 -RawKeepSessions 0 | Out-Null
+    Check (Test-Path -LiteralPath (Join-Path $o2 'date=2026-11-14\mirrored.json')) 'an intact raw copy on the drive gets its receipt'
+    # A3: the copy back from the drive never brings the raw originals back to D:
+    $o3 = Join-Path $work 'outbox3'; New-Item -ItemType Directory -Force -Path $o3 | Out-Null
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $script -Outbox $o3 -Target $t2 -RawKeepSessions 0 | Out-Null
+    Check ((Test-Path -LiteralPath (Join-Path $o3 'date=2026-11-14\manifest.json')) -and -not (Test-Path -LiteralPath (Join-Path $o3 'date=2026-11-14\raw_ticks'))) 'a day copied back from the drive comes without its raw originals'
+
     # 0 keeps every day
     New-RawDay $outbox $target '2026-11-09' $true $true
     & powershell -NoProfile -ExecutionPolicy Bypass -File $script -Outbox $outbox -Target $target -RawKeepSessions 0 | Out-Null
     Check (& $raw '2026-11-09') 'a keep of 0 removes nothing'
+    # review 17 Nov 2026 (A2): the committed deploy\ops.conf value is 0 (owner to decide): a run with no override prunes nothing
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $script -Outbox $outbox -Target $target | Out-Null
+    Check ((& $raw '2026-11-09') -and (& $raw '2026-11-11')) 'the committed setting keeps every raw day on the drive'
+    Check ((Select-String -LiteralPath (Join-Path $root 'deploy\ops.conf') -Pattern '^ARCHIVE_RAW_KEEP_EXTERNAL_SESSIONS=0$').Count -eq 1) 'ops.conf keeps all raw days until the owner decides'
 } finally {
     if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
 }

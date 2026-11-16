@@ -85,6 +85,9 @@ def mirrored_blocker(folder: Path, manifest: dict | None = None) -> str | None:
         return f"no verified external-drive copy of {folder.name} yet (no {RECEIPT}: Mirror-Archive.ps1 has not copied it)"
     if receipt.get("schema") != RECEIPT_SCHEMA or receipt.get("verified") is not True:
         return f"the external-drive copy of {folder.name} is not recorded as verified"
+    # review 17 Nov 2026 (A1): the receipt is for THIS folder (its day) and names the external copy it checked
+    if receipt.get("day") not in (None, folder.name) or ("target" in receipt and not receipt.get("target")):
+        return f"the receipt in {folder.name} is for another folder or names no external copy"
     if receipt.get("manifest_sha256") != sha256_file(manifest_path):
         return f"the archive of {folder.name} changed after its external-drive copy (a new copy is needed)"
     for entry in manifest.get("files") or []:

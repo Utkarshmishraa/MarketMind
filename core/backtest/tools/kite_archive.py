@@ -470,12 +470,15 @@ def retire_raw(day: str, outbox: Path = OUTBOX, market_minds: Path | None = None
     """T-3302: the D: copy of a day's ORIGINAL raw files goes once its external-drive receipt verifies the manifest that
     lists them, so the external drive holds the originals checked against their SHA-256. Their entries move to
     ``external_only`` (kept with rows and SHA-256, read by the live retention check); the files stay on the external
-    drive. Returns the files removed. Storage audit 16 Nov 2026 (P4, lead): the receipt alone decides; until then it
-    also waited for the live originals to go and the reduced copy (about 10 sessions), keeping a second and third D: copy
-    of 3.3 GB a session. The live originals still go only behind their own checks (collector.raw_retention), which accept
-    originals listed in ``external_only``; ``market_minds`` is kept for the callers' signature."""
+    drive. Returns the files removed. Storage audit 16 Nov 2026 (P4, lead): it no longer waits for the reduced copy, but
+    (review 17 Nov, A1) still waits until the day's live originals are gone (keep_raw_sessions, 3 sessions)."""
     from shared.contracts.archive_copy import RECEIPT, mirrored_blocker
+    market_minds = market_minds or DATA / "market_minds"
     folder = outbox / f"date={day}"
+    # review 17 Nov 2026 (A1): never while the live originals of that day exist: retiring rewrites the manifest and the
+    # next receipt is then the only proof the external copy holds them, so D: keeps one copy until the live ones go
+    if list((market_minds / "raw" / f"date={day}").glob("raw-*.parquet")):
+        return 0
     try:
         manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):

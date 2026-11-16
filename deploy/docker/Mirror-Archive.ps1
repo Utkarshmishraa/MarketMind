@@ -44,11 +44,21 @@ function Get-ArchiveDays([string]$Root) {
         Where-Object { ($_.Name -like 'date=*' -or $_.Name -eq 'base' -or $_.Name -like 'test-day=*' -or $_.Name -like 'setup-run=*' -or $_.Name -like 'gate-versions=*' -or $_.Name -like 'migration-backup=*') -and (Test-Path -LiteralPath (Join-Path $_.FullName 'manifest.json')) } |
         Sort-Object Name)
 }
-function Test-ArchiveFolder([string]$Dir) {
-    # every file the manifest lists with a checksum is there and matches it (an unreadable manifest: not verified)
+function Test-ArchiveFolder([string]$Dir, [switch]$WithExternalOnly) {
+    # every file the manifest lists with a checksum is there and matches it (an unreadable manifest: not verified).
+    # Review 17 Nov 2026 (A1): on the external drive also every external_only entry (the raw originals retired on D:,
+    # whose only copy is here), except the files raw-pruned.json records as removed by the raw retention below; a new
+    # receipt is then proof the drive still holds them, so the live store may delete its originals behind it
     try { $manifest = Get-Content -LiteralPath (Join-Path $Dir 'manifest.json') -Raw | ConvertFrom-Json } catch { return $false }
     if (-not $manifest -or -not @($manifest.files).Count) { return $false }
-    foreach ($f in @($manifest.files)) {
+    $entries = @($manifest.files)
+    if ($WithExternalOnly) {
+        $pruned = @()
+        $pr = Join-Path $Dir 'raw-pruned.json'
+        if (Test-Path -LiteralPath $pr) { try { $pruned = @((Get-Content -LiteralPath $pr -Raw | ConvertFrom-Json).files | ForEach-Object { $_.file }) } catch { return $false } }
+        $entries += @($manifest.external_only | Where-Object { $_ -and $pruned -notcontains $_.file })
+    }
+    foreach ($f in $entries) {
         if (-not $f.sha256) { continue }
         $path = Join-Path $Dir $f.file
         if (-not (Test-Path -LiteralPath $path) -or (Get-Hash $path) -ne $f.sha256) { return $false }
@@ -121,7 +131,7 @@ foreach ($day in $days) {
         & robocopy $day.FullName $dest /E /XF $Receipt "$Receipt.tmp" /R:2 /W:5 /NFL /NDL /NJH /NJS /NP | Out-Null
         if ($LASTEXITCODE -ge 8) { $failed += "$($day.Name) (copy)"; continue }
         $same = (Test-Path -LiteralPath (Join-Path $dest 'manifest.json')) -and ((Get-Hash (Join-Path $dest 'manifest.json')) -eq (Get-Hash (Join-Path $day.FullName 'manifest.json')))
-        if ($same -and (Test-ArchiveFolder $dest)) { Write-Receipt $day.FullName $dest $false; $copied += $day.Name }
+        if ($same -and (Test-ArchiveFolder $dest -WithExternalOnly)) { Write-Receipt $day.FullName $dest $false; $copied += $day.Name }
         else { $failed += "$($day.Name) (external copy does not match)" }
     } catch { $failed += "$($day.Name) ($($_.Exception.Message))" }
 }
@@ -134,7 +144,7 @@ foreach ($ext in @(Get-ArchiveDays $Target | Where-Object { $_.Name -like 'date=
         if (Test-Path -LiteralPath $back) { $failed += "$($ext.Name) (a folder of that name is already in the outbox; not copied back)"; continue }
         $tmp = Join-Path $Outbox ".seed-$($ext.Name)"
         if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }   # this script's own unfinished copy
-        & robocopy $ext.FullName $tmp /E /R:2 /W:5 /NFL /NDL /NJH /NJS /NP | Out-Null
+        & robocopy $ext.FullName $tmp /E /XD raw_ticks /R:2 /W:5 /NFL /NDL /NJH /NJS /NP | Out-Null
         if ($LASTEXITCODE -ge 8 -or -not (Test-ArchiveFolder $tmp)) { $failed += "$($ext.Name) (copy back to D:)"; continue }
         Rename-Item -LiteralPath $tmp -NewName $ext.Name
         Write-Receipt $back $ext.FullName $true
