@@ -32,7 +32,6 @@ def test_a_stopped_ai_says_off_in_every_text_panel(monkeypatch):
     items = [{"signal": "BULLISH", "title": "SIMULATED headline"}]
     assert ai_gateway.summarise_news(items, ticker="SIMCO") == ai_state.AI_OFF_TEXT
     assert ai_gateway.analyse_holding("SIMCO", {"trend": "UP"}) == ai_state.AI_OFF_TEXT
-    assert ai_gateway.explain_forecast({"balance": 1}) == ai_state.AI_OFF_TEXT
     assert ai_gateway.last_telemetry()["error"] == ai_state.AI_OFF_TEXT
 
 

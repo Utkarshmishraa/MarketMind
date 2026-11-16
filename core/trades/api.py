@@ -391,11 +391,4 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     ) -> dict[str, Any]:
         return _repo.daily_performance(date)
 
-    @app.get("/api/trades/performance/history")
-    async def performance_history(
-        limit: int = Query(default=30, ge=1, le=90),
-    ) -> dict[str, Any]:
-        summaries = _repo.list_summaries(limit)
-        return {"items": summaries, "count": len(summaries)}
-
     return app

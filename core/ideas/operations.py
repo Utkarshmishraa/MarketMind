@@ -694,9 +694,6 @@ class Operations:
         async def slow():
             """T-1661: pages and data reads over budget, worst first (contract: docs/ARCHITECTURE.md section 11). Read-only."""
             return await asyncio.to_thread(self.slow)
-        @router.post('/batch')
-        async def batch():
-            return await self.probe()
         # T-491: the cached platform-health read model lives beside the collector it reads; it is mounted here because
         # this router is already included by the Orchestrator app (no new include point in api.py).
         outer = APIRouter()

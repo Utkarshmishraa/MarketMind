@@ -74,26 +74,6 @@ def trade_journal_capture(session_date: date | None = None):
     return result
 
 
-from pydantic import BaseModel, Field
-
-class TradeReview(BaseModel):
-    session_date: date | None = None
-    system_decision_id: str = Field(default='', max_length=120)
-    liquid_observation: str = Field(default='', max_length=1000)
-    lesson: str = Field(default='', max_length=1000)
-
-
-@router.post('/kite/trade-journal/{trade_id}/review')
-def trade_review(trade_id: str, body: TradeReview):
-    from src.services.trade_journal import save_note
-    try:
-        note=body.model_dump(exclude={'session_date'})
-        save_note(trade_id, note, body.session_date.isoformat() if body.session_date else None)
-    except ValueError as error:
-        raise HTTPException(409, str(error)) from error
-    return {'status':'SAVED'}
-
-
 def _facade():
     from src.controllers import news_controller
 

@@ -8,7 +8,6 @@ from src.controllers.holdings_controller import router as holdings_router
 from src.controllers.knowledge_controller import router as knowledge_router
 from src.controllers.news_controller import router as news_router
 from src.controllers.prices_controller import router as prices_router
-from src.controllers.research_controller import router as research_router
 from src.controllers.system_controller import router as system_router
 
 router = APIRouter()
@@ -18,5 +17,4 @@ router.include_router(finance_router)
 router.include_router(holdings_router)
 router.include_router(broker_router)
 router.include_router(prices_router)
-router.include_router(research_router)
 router.include_router(news_router)

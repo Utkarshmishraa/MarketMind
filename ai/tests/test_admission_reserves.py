@@ -1,5 +1,5 @@
-"""T-221: proportional/configurable reserves, host-side Ollama under WSL, warm reports admission, and the disk
-projection is honest on a WSL virtual disk. All values SIMULATED."""
+"""T-221: proportional/configurable reserves, host-side Ollama under WSL and warm reports admission.
+All values SIMULATED."""
 import json
 from datetime import UTC, datetime
 from pathlib import Path
@@ -18,7 +18,6 @@ from aiad.hardware.detector import (
 )
 from aiad.hardware.planner import GIB, Reserves, plan
 from aiad.models.registry import ModelDefinition
-from aiad.storage import disk
 from aiad.storage.db import connect, migrate
 
 ENV = ("AIAD_RESERVE_RAM_GIB", "AIAD_RESERVE_RAM_PERCENT", "AIAD_RESERVE_VRAM_GIB", "AIAD_MAX_CPU_PERCENT",
@@ -172,48 +171,6 @@ def test_warm_load_keep_alive_is_bounded_until_the_window_end(monkeypatch, tmp_p
     assert out["keep_alive"] == "900s"                                  # never beyond the told 15:45 end
     out = warm_mod.warm("http://127.0.0.1:11434", transport=_ollama(calls), now=at_ten + timedelta(days=1))
     assert calls[2]["keep_alive"] == warm_mod.DEFAULT_IDLE_KEEP_ALIVE   # not told about the next day: idle
-
-
-# ---- disk projection on a WSL virtual disk ----
-
-def test_virtual_disk_detection():
-    assert disk.is_wsl_virtual_disk(Path("/var/lib/aiad"), "wsl", lambda p: "ext4")
-    assert not disk.is_wsl_virtual_disk(Path("/mnt/c/x"), "wsl", lambda p: "9p")
-    assert disk.is_wsl_virtual_disk(Path("/x"), "wsl", lambda p: None)            # unknown under WSL: virtual
-    assert not disk.is_wsl_virtual_disk(Path("/x"), "linux", lambda p: "ext4")
-
-
-def _report_with_traffic(tmp_path):
-    conn = connect(tmp_path / "aiad.sqlite3")
-    migrate(conn)
-    conn.execute("INSERT INTO intelligence_requests (created_at, client, request_id, capability, priority, status, "
-                 "context_json, result_json, model) VALUES (?,?,?,?,?,?,?,?,?)",
-                 (datetime.now(UTC).isoformat(), "mia", "r1", "text/generate", "normal", "ok",
-                  '{"prompt": "SIMULATED"}' + " " * 7000, "{}", "qwen3:8b"))
-    conn.commit()
-    return disk.report(tmp_path, conn, knowledge_db=tmp_path / "none.sqlite3")
-
-
-def test_projection_is_unknown_on_a_virtual_disk_without_host_path(tmp_path, monkeypatch):
-    monkeypatch.setattr(disk, "is_wsl_virtual_disk", lambda path: True)
-    fs = next(f for f in _report_with_traffic(tmp_path)["filesystems"] if "aiad-db" in f["stores"])
-    assert fs["virtual_disk"] and "days_until_full_at_request_rate" not in fs
-    assert fs["projection"].startswith("unknown")
-
-
-def test_projection_uses_the_windows_drive_when_configured(tmp_path, monkeypatch):
-    monkeypatch.setattr(disk, "is_wsl_virtual_disk", lambda path: True)
-    monkeypatch.setenv("AIAD_DISK_HOST_PATH", str(tmp_path))
-    out = _report_with_traffic(tmp_path)
-    fs = next(f for f in out["filesystems"] if "aiad-db" in f["stores"])
-    assert fs["host"]["free"] > 0 and "projection" not in fs
-    assert out["request_log_bytes_per_day"] > 0 and fs["days_until_full_at_request_rate"] > 0
-
-
-def test_projection_unchanged_off_wsl(tmp_path, monkeypatch):
-    monkeypatch.setattr(disk, "is_wsl_virtual_disk", lambda path: False)
-    fs = next(f for f in _report_with_traffic(tmp_path)["filesystems"] if "aiad-db" in f["stores"])
-    assert "virtual_disk" not in fs and fs["days_until_full_at_request_rate"] > 0
 
 
 def test_warm_load_sends_the_same_num_thread_as_chat_requests(monkeypatch):

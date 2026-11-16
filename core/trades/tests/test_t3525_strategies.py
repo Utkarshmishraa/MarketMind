@@ -114,8 +114,6 @@ def test_the_routes_read_and_the_owner_confirms(book):
     assert len(body["suggestions"]) == 1 and body["strategies"] == []
     made = client.post("/api/trades/personal/strategies", json={"legs": [{"position_id": "lc"}, {"position_id": "sc"}]})
     assert made.status_code == 200 and made.json()["pnl"]["total"] == 900.0
-    assert client.get(f"/api/trades/personal/strategies/{made.json()['strategy_id']}").json()["legs_state"] == "OPEN"
-    assert client.get("/api/trades/personal/strategies/strat:none").status_code == 404
     assert client.post("/api/trades/personal/strategies", json={"legs": [{"position_id": "sc"}]}).status_code == 409
     assert client.post("/api/trades/personal/strategies", json={"legs": [{"position_id": "nope"}]}).status_code == 404
     assert client.post("/api/trades/personal/strategies", json={"legs": []}).status_code == 422

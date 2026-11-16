@@ -1,20 +1,9 @@
-"""The configuration version (hash of the config files behind a decision) and the removed UI sample-data status."""
-from datetime import datetime, timezone
+"""The configuration version (hash of the config files behind a decision)."""
 from hashlib import sha256
-import json
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
-from ideas.session import MarketSessionEngine, MarketSession
 
 ROOT = Path(__file__).resolve().parents[1]
-
-
-def sample_availability(now=None, session_engine=None):
-    now = now or datetime.now(timezone.utc)
-    session = (session_engine or MarketSessionEngine()).current_session(now)
-    return {'enabled': False, 'market_session': session.value, 'as_of': now.isoformat(),
-        'reason': 'UI_SAMPLE_DATA_REMOVED', 'mode': 'DISABLED', 'writes_live_history': False, 'sends_telegram': False}
 
 
 def configuration_version(config_dir=None):

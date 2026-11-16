@@ -578,13 +578,6 @@ def strategies_router(book: StrategyBook) -> APIRouter:
     async def personal_strategies() -> dict[str, Any]:
         return await asyncio.to_thread(book.view)
 
-    @router.get("/api/trades/personal/strategies/{strategy_id}")
-    async def personal_strategy(strategy_id: str) -> dict[str, Any]:
-        out = await asyncio.to_thread(book.one, strategy_id)
-        if out is None:
-            raise HTTPException(404, "strategy not found")
-        return out
-
     @router.post("/api/trades/personal/strategies")
     async def confirm_strategy(body: dict = Body(...)) -> dict[str, Any]:
         """The owner confirms a grouping (a suggestion or legs picked by hand), or an idea / paper strategy is stored

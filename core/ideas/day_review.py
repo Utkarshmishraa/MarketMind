@@ -33,7 +33,7 @@ import threading
 from collections import Counter
 from concurrent.futures import BrokenExecutor, ProcessPoolExecutor
 from contextlib import contextmanager
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -470,16 +470,6 @@ def family_counts(rows: list[dict]) -> dict[str, dict]:
         block[r["verdict"]] = block.get(r["verdict"], 0) + 1
         block["tags"].update(r.get("tags") or [])
     return {fam: {**b, "tags": {t: b["tags"][t] for t in TAGS if b["tags"][t]}} for fam, b in sorted(out.items())}
-
-
-def families_view(feedback: FeedbackStore, weeks: int = 4, now: datetime | None = None) -> dict:
-    last = (now or clk.now(IST)).astimezone(IST).date()
-    first = last - timedelta(days=7 * max(1, int(weeks)) - 1)
-    rows = feedback.between(first.isoformat(), last.isoformat())
-    return {"schema": SCHEMA, "label": "Your review marks (counts only)", "from": first.isoformat(),
-            "to": last.isoformat(), "weeks": int(weeks), "reviewed": len(rows), "families": family_counts(rows),
-            "verdicts": VERDICTS, "tags": TAGS,
-            "note": "Counts of your own marks per idea family. Data for the learning loop: no rule changes by itself."}
 
 
 # -- the read --------------------------------------------------------------------------------------------------------

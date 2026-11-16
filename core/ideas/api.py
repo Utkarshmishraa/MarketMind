@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 import os
 import re
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -11,18 +12,14 @@ import httpx
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from ideas import bar_source
 from ideas.candles import CandleManager
 from ideas.instruments import contract_facts_worker, get_contract_facts, get_registry, insight_contract_fetch
 from ideas.config import Settings, load_settings
 from ideas.kite_messages import KITE_LOGIN_MESSAGE
 from ideas.market_client import AUTH_FAILED, MarketClient, ProviderError, kite_token_state
-from ideas.ideas.barcache import read_closed
-from ideas.watch_market import OPTION_EXCHANGES
 from ideas.ideas.risk_gate import DayRiskMeter
 from ideas.storage import Repository, utc_iso
 from ideas.clock import IST
-from ideas.option_charts import TIMEFRAMES, chart_projection, sample_option_chart
 from shared.contracts import trades_client   # T-2838: the one trades URL rule
 
 
@@ -47,7 +44,6 @@ _INSTRUMENT_PATTERN = re.compile(
 import logging as _logging
 
 _log = _logging.getLogger(__name__)
-WATCH_CHART_CALLER = "desk-watch-chart"   # T-3051: not a bulk caller, so the normal Kite lane (kite_limits.yaml lanes)
 
 
 def _build_daily_summary(decisions: list[dict[str, Any]], iso_date: str) -> dict[str, Any]:
@@ -287,7 +283,7 @@ def create_app(
 
     # T-250 V5: gzip JSON/JS/CSS/HTML (history 530 KB -> ~15 KB). Added last = outermost. The SSE stream and PNG
     # evidence images bypass it: compression would buffer the event stream.
-    from ideas.http_perf import ChartCache, SelectiveGZip, sqlite_version
+    from ideas.http_perf import SelectiveGZip, sqlite_version
     app.add_middleware(SelectiveGZip, minimum_size=1024)
     # T-1564: the live store's write version for the list reads' 304 (every announced change + any commit to the file)
     app.state.read_version = lambda: (decision_events.seq, sqlite_version(config.database_path))
@@ -331,47 +327,7 @@ def create_app(
         return StreamingResponse(decision_events.stream(resume), media_type='text/event-stream',
             headers={'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no'})
 
-    @app.get('/api/ideas/events/stats')
-    async def decision_stream_stats():
-        """T-586: subscriber, drop and resync counters of the event stream (in memory; no SQLite)."""
-        return decision_events.stats()
-
-    # Small ephemeral candle cache; never a historical warehouse.
-    import asyncio
-    chart_cache = ChartCache(max_entries=50)    # T-250 V6: lifetime follows the bar interval; stale-on-error
-    chart_locks: dict = {}
-    app.state.chart_cache = chart_cache
-    chart_semaphore = asyncio.Semaphore(2)
-
-    async def serve_chart(key, timeframe, build):
-        """Fresh cache hit first (never queued behind Kite fetches); one fetch per key; on any failure serve the last
-        good candles marked `stale` (with reason and age), never fabricated data. No earlier result: the error stands."""
-        hit = chart_cache.fresh(key)
-        if hit is not None:
-            return hit
-        if len(chart_locks) > 200:
-            for stale_key in [k for k, v in chart_locks.items() if not v.locked()]:
-                del chart_locks[stale_key]
-        async with chart_locks.setdefault(key, asyncio.Lock()):
-            hit = chart_cache.fresh(key)
-            if hit is not None:
-                return hit
-            try:
-                async with chart_semaphore:
-                    result = await build()
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:  # noqa: BLE001 - Kite/HTTP/provider failures all degrade to stale candles
-                detail = exc.detail if isinstance(exc, HTTPException) else f"{type(exc).__name__}: {exc}"
-                stale = chart_cache.stale(key, str(detail))
-                if stale is None:
-                    raise
-                _log.warning("chart_served_stale key=%s reason=%s", key[0] if isinstance(key, tuple) else key,
-                             type(exc).__name__)
-                return stale
-            chart_cache.put(key, result, timeframe)
-            return result
-    from ideas.watch_market import WatchMarket, UnknownInstrument
+    from ideas.watch_market import WatchMarket
     watch_market = WatchMarket(market)
     from ideas.tracker_quotes import router as tracker_quote_router
     app.include_router(tracker_quote_router(market, watch_market))
@@ -526,15 +482,6 @@ def create_app(
             'stock_scope': 'OFFICIAL_NIFTY50', 'membership': membership,
             'mode': 'WATCH_ONLY', 'cache_ttl_seconds': 3600}
 
-    @app.get('/api/ideas/watch/contracts')
-    async def watch_contracts(underlying: str = Query(min_length=1, max_length=80)):
-        try:
-            rows = await watch_market.catalogue()
-        except ValueError as exc:
-            raise HTTPException(503, str(exc)) from exc
-        return {'items': [r for r in rows if r['exchange'] == 'NFO' and r['underlying'] == underlying],
-            'mode': 'WATCH_ONLY'}
-
     @app.get('/api/ideas/watch/search')
     async def watch_search(q: str = Query('', max_length=80)):
         """The Research page's option contract search over the catalogue in memory (no Kite call per search)."""
@@ -546,76 +493,6 @@ def create_app(
             raise HTTPException(503, 'the Kite instrument list is not loaded yet; try again shortly') from exc
         return {'items': search(rows, q, clk.today()), 'query': q, 'mode': 'WATCH_ONLY',
             'source': 'Kite instrument list (in memory; no Kite call per search)'}
-
-    @app.get('/api/ideas/watch/related')
-    async def related_market(instrument_token: int = Query(gt=0)):
-        try:
-            selected = await watch_market.resolve(instrument_token)
-            rows = await watch_market.catalogue()
-        except UnknownInstrument as exc:
-            raise HTTPException(404, str(exc)) from exc
-        except ValueError as exc:
-            raise HTTPException(503, str(exc)) from exc
-        from ideas.watch_market import related_instruments
-        return {'items': related_instruments(selected, rows), 'mode': 'WATCH_ONLY',
-                'quote_poll_seconds': 5, 'candle_poll_seconds': 60}
-
-    @app.get('/api/ideas/watch/chart')
-    async def watch_chart(instrument_token: int = Query(gt=0), timeframe: str = '5m'):
-        from datetime import timedelta
-        if timeframe not in TIMEFRAMES:
-            raise HTTPException(422, 'Unsupported timeframe')
-        try:
-            instrument = await watch_market.resolve(instrument_token)
-        except UnknownInstrument as exc:
-            raise HTTPException(404, str(exc)) from exc
-        except ValueError as exc:
-            raise HTTPException(503, str(exc)) from exc
-        cache_key = ('watch', instrument_token, timeframe)
-
-        async def build():
-            now = datetime.now(timezone.utc)
-            days = {'1m':7, '3m':14, '5m':14, '15m':30, '60m':60, 'day':365}[timeframe]
-            try:
-                # T-1976: on the bar grid, closed bars only (barcache.read_closed): market-data serves held bars.
-                # T-3051: the one bar path (today from the stream when it holds the contract) and the owner's chart in
-                # the normal Kite lane (its tag), no longer behind the bulk candle refresh.
-                history = bar_source.insight_history(market.client, strict=False, caller=WATCH_CHART_CALLER)
-                option = ({"option_contract": True, "option_source": bar_source.option_bars_source(ideas_service.params()),
-                           "lease": getattr(ideas_service, "_lease_read", None)}   # T-2892: on the stream, not history
-                          if instrument['exchange'] in OPTION_EXCHANGES else {})
-
-                async def read(token, interval, start, end):
-                    return await bar_source.read_candles(token, interval, start, end, history=history,
-                                                         engine=ideas_service.engine_bars, client=market.client,
-                                                         caller=WATCH_CHART_CALLER, **option)
-                candles = await read_closed(read, instrument_token, timeframe, now-timedelta(days=days), now)
-            except PermissionError as exc:
-                raise HTTPException(503, str(exc)) from exc
-            candles = [c for c in candles if c.is_closed and c.close_time <= now][-500:]
-            if not candles:
-                raise HTTPException(503, 'No closed candles returned — check Kite token and market hours')
-            result = await asyncio.to_thread(chart_projection, candles, instrument, timeframe)
-            result['mode'] = 'WATCH_ONLY'
-            result['price_axis'] = 'OPTION_PREMIUM' if instrument['exchange'] == 'NFO' else 'UNDERLYING_PRICE'
-            return result
-
-        return await serve_chart(cache_key, timeframe, build)
-
-    def require_sample_session():
-        from ideas.release import sample_availability
-        availability = sample_availability()
-        if not availability['enabled']:
-            raise HTTPException(403, availability['reason'])
-        return availability
-
-    @app.get("/api/ideas/demo/option-chart")
-    async def demo_option_chart(option_type: str = "PE", timeframe: str = "5m"):
-        require_sample_session()
-        try:
-            return sample_option_chart(option_type,timeframe)
-        except ValueError as exc:
-            raise HTTPException(422,str(exc)) from exc
 
     @app.get("/", include_in_schema=False)
     async def root_page(request: Request):
@@ -932,105 +809,6 @@ def create_app(
             "status": result_status,
             "as_of": utc_iso(datetime.now(timezone.utc)),
             "quotes": quotes,
-        }
-
-    @app.get("/api/ideas/demo")
-    async def demo_snapshot() -> dict[str, Any]:
-        """Deterministic SIMULATED snapshot for dashboard evaluation when markets
-        are closed or credentials are not configured. Never treat as live data."""
-        require_sample_session()
-        import random
-        r = random.Random(42)  # deterministic seed so repeated calls produce same shape
-        _t = datetime.now(timezone.utc).isoformat()
-        close = 24_513.50
-        vwap  = 24_488.20
-        ema20 = 24_450.10
-        ema50 = 24_390.80
-        ema200= 23_820.00
-        atr   = 82.40
-        rsi   = 62.5
-        return {
-            "mode": "SIMULATED",
-            "warning": "This is DEMO data. Do NOT act on it.",
-            "as_of": _t,
-            "nifty": {
-                "price": close,
-                "change": +148.30,
-                "change_pct": +0.61,
-                "high": 24_568.90,
-                "low": 24_410.00,
-                "previous_close": 24_365.20,
-                "mode": "SIMULATED",
-            },
-            "regime": {
-                "regime": "TRENDING_BULLISH",
-                "confidence": "STRONG",
-                "trend_score": 4,
-                "ema_alignment": "BULLISH",
-                "supertrend_signal": "BULLISH",
-                "price_vs_vwap": "ABOVE",
-                "rsi_zone": "BULLISH",
-                "breadth_signal": "NEUTRAL",
-                "reasons": ["EMA 20 > EMA 50 > EMA 200 — full bullish stack",
-                            "Price above VWAP — intraday bias bullish",
-                            "Supertrend bullish"],
-                "conflicts": [],
-                "mode": "SIMULATED",
-            },
-            "direction": {
-                "bias": "CE_BIAS",
-                "strength": "STRONG",
-                "data_confidence": "HIGH",
-                "contributing_factors": ["Price above VWAP", "EMA alignment bullish",
-                                          "Supertrend bullish", "RSI in bullish zone"],
-                "opposing_factors": [],
-                "block_reasons": [],
-                "mode": "SIMULATED",
-            },
-            "technical": {
-                "close": close,
-                "vwap": vwap,
-                "ema_20": ema20,
-                "ema_50": ema50,
-                "ema_200": ema200,
-                "atr": atr,
-                "atr_pct": round(atr / close * 100, 3),
-                "rsi": rsi,
-                "supertrend_direction": 1,
-                "supertrend_value": 24_320.00,
-                "bollinger_middle": 24_450.00,
-                "bollinger_upper": 24_632.00,
-                "bollinger_lower": 24_268.00,
-                "bollinger_percent_b": 0.74,
-                "candle_count": 78,
-                "sufficient_data": True,
-                "mode": "SIMULATED",
-            },
-            "breadth": {
-                "advance": 32,
-                "decline": 18,
-                "adr": 1.78,
-                "pct_above_vwap": 68.0,
-                "signal": "NEUTRAL",
-                "data_coverage": 1.0,
-                "mode": "SIMULATED",
-            },
-            "setup": {
-                "state": "WATCH_CE",
-                "direction": "CE",
-                "watch_level": 24_570.00,
-                "entry_trigger": 24_619.14,
-                "invalidation": vwap,
-                "quality": "GOOD",
-                "warnings": [],
-                "mode": "SIMULATED",
-            },
-            "risk": {
-                "decision": "ALLOWED",
-                "blocks": [],
-                "warnings": ["Breadth OI data unavailable — weight redistributed"],
-                "mode": "SIMULATED",
-            },
         }
 
     @app.get("/api/ideas/market/regime")

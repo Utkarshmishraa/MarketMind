@@ -172,13 +172,3 @@ def analyse_holding(symbol: str, summary: dict, *, task: str | None = "holding_a
               f"52W range: {num('low52w'):.2f} - {num('high52w'):.2f}\nCurrent price: {num('lastClose'):.2f}")
     return generate(prompt, task=task, max_tokens=200)
 
-
-def explain_allocation(allocation: dict, *, task: str | None = "finance_allocation_explain", **_ignored) -> str:
-    return generate("Explain this salary allocation in 3 friendly sentences for a non-finance person. Focus on "
-                    "why each bucket matters:\n\n" + json.dumps(allocation, indent=2, default=str),
-                    task=task, max_tokens=300)
-
-
-def explain_forecast(forecast: dict, *, task: str | None = "finance_forecast_explain", **_ignored) -> str:
-    return generate("Explain this balance forecast in 2-3 sentences. Say whether savings are on track and any "
-                    "concerns:\n\n" + json.dumps(forecast, indent=2, default=str), task=task, max_tokens=250)

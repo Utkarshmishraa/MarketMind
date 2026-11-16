@@ -4,8 +4,6 @@ DTOs for wealth-enhancement endpoints (Phases 1–7).
 
 from __future__ import annotations
 
-from typing import Any
-
 from pydantic import BaseModel
 
 
@@ -34,53 +32,7 @@ class RecommendationDTO(BaseModel):
 
 # ─── Phase 3 – Portfolio Optimisation ────────────────────────────────────────
 
-class OptimiseRequest(BaseModel):
-    holdings:     dict[str, float]   # {symbol: current_weight_or_value}
-    account_value: float = 100_000.0
-    period:       str = "60d"
-    max_weight:   float = 0.25
-
-
-class OptimiseSuggestionDTO(BaseModel):
-    symbol:        str
-    action:        str
-    currentWeight: float
-    optimalWeight: float
-    weightChange:  float
-    tradeValue:    float
-
-
-class OptimiseResponse(BaseModel):
-    runId:          int | None = None
-    symbols:        list[str]
-    currentWeights: dict[str, float]
-    optimalWeights: dict[str, float]
-    sharpeBefore:   float
-    sharpeAfter:    float
-    suggestions:    list[OptimiseSuggestionDTO]
-    generatedAt:    str
-
-
 # ─── Phase 4 – Macro & Sentiment ─────────────────────────────────────────────
-
-class MacroEventDTO(BaseModel):
-    subtype:    str
-    value:      float | None = None
-    label:      str
-    changePct:  float | None = None
-    note:       str
-    capturedAt: str
-
-
-class SentimentSummaryDTO(BaseModel):
-    count:         int
-    positiveCount: int
-    negativeCount: int
-    neutralCount:  int
-    avgCompound:   float
-    overallLabel:  str
-    analysedAt:    str
-
 
 # ─── Phase 5 – Market Regime ─────────────────────────────────────────────────
 
@@ -103,16 +55,3 @@ class RegimeDTO(BaseModel):
 
 
 # ─── Phase 6 – Fact-Check ────────────────────────────────────────────────────
-
-class FactCheckRequest(BaseModel):
-    symbol:  str
-    ai_text: str
-
-
-class FactCheckDTO(BaseModel):
-    symbol:   str
-    verified: bool
-    issues:   list[str]
-    checks:   list[dict[str, Any]]
-
-

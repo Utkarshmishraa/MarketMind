@@ -384,11 +384,3 @@ class TradeRepository:
                     _json(summary),
                 ),
             )
-
-    def list_summaries(self, limit: int = 30) -> list[dict[str, Any]]:
-        with self.connect() as conn:
-            rows = conn.execute(
-                "SELECT payload_json FROM daily_summaries ORDER BY trade_date DESC LIMIT ?",
-                (limit,),
-            ).fetchall()
-        return [json.loads(r["payload_json"]) for r in rows]
