@@ -69,7 +69,7 @@ describe('T-3185 the one config holds the widths', () => {
   });
   it('the short room covers the usual short words, so an answer arriving moves nothing in the row', () => {
     const usual = {phaseShort: '3 h 19 min left', kiteShort: 'Kite A✓ B✓'};
-    for (const [key, words] of Object.entries(usual)) expect(LAYOUT.header.chipCh[key], key).toBeGreaterThanOrEqual(Math.ceil(words.length * 0.8));
+    for (const [key, words] of Object.entries(usual)) expect(LAYOUT.header.chipCh[key], key).toBeGreaterThanOrEqual(Math.ceil(words.length * 0.8) + 2);   // T-3208: + the chip's 14 px side padding (about 2 ch)
   });
   it('the short chips reserve their own room in the generated tokens', () => {
     const tokens = read('../app/ui-tokens.css');

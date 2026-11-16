@@ -80,8 +80,8 @@ export const LAYOUT = deepFreeze({
       "phase": 28,
       "kite": 22,
       "status": 9,
-      "phaseShort": 13,
-      "kiteShort": 10
+      "phaseShort": 15,
+      "kiteShort": 12
     },
     "_fold": "T-3185 (owner 7 Nov: at 1366 the chips dropped to a second header row and the page started low); T-3410 (owner 12 Nov 2026: every page link and the page's tabs in ONE header row, the name gone): from oneRowFrom the header is one row and never wraps (the pages and tabs swipe sideways where they still do not fit); below it the pages and tabs share the first row with the alerts and help buttons, the status chips and the clock are the second. Each number is the window width BELOW which that step applies, so words give way in a fixed order: shortMost = the Session chip uses its short words; shortAll = the Kite chip too; navWords = the page links lose their icons; navIcons = the page links are icons, the open page keeps its word. Measured on the live header 12 Nov 2026 (nine pages: 640 px with icons and words, 490 words only, 270 icons; System's folded tabs 441 px; the chips and clock 600 px full, 430 short). few = a page with few tabs, tight = a page with many (Strip.jsx data-fit). A chip's full words stay its title and a page's name stays its link's accessible name. Applied by the @media rules of components/shell/Shell.module.css (a media query cannot read a token; tests/t3185-header-one-row.test.jsx holds them equal). A row with more than the usual words still wraps rather than cuts.",
     "fold": {
