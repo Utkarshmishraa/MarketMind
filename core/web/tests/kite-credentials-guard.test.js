@@ -205,7 +205,7 @@ describe('owner-only writes on every /api route', () => {
     }
   });
 
-  it('middleware refuses a viewer write to any /api route handler, any spelling; asking the AI passes the view-only rule (T-3383: owner-only)', async () => {
+  it('middleware refuses a viewer write to any /api route handler, any spelling; the idea asks are the owner only (owner 16 Nov 2026)', async () => {
     process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
     for (const path of ['/api/shell/machine', '/api/kite/login', '/api/development/board', '/api/market-data/x',
       '/api/new-handler', '/api//kite/credentials', '/%61pi/kite/credentials', '/api/kite/%63redentials']) {
@@ -213,9 +213,9 @@ describe('owner-only writes on every /api route', () => {
     }
     for (const path of ['/api/broker/kite/complete'])
       expect((await middleware(post(path))).status, path).not.toBe(403);
-    // T-3383 (compliance): the AI trade-note asks pass the view-only rule but are owner-only
-    for (const path of ['/api/ideas/ask', '/api/ideas/desk/ai/ask']) {
-      expect(viewOnlyRefused('POST', path), path).toBe(false);
+    // owner 16 Nov 2026: the idea asks start work on the local AI: the owner only (the view-only rule itself refuses them)
+    for (const path of ['/api/ideas/ask', '/api/ideas/ask/stream', '/api/ideas/desk/ai/ask', '/api/service-write/ideas/ask']) {
+      expect(viewOnlyRefused('POST', path), path).toBe(true);
       expect((await middleware(post(path))).status, path).toBe(403);
     }
     expect(viewOnlyRefused('POST', '/api/kite/credentials')).toBe(true);

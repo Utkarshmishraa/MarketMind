@@ -79,7 +79,7 @@ describe('middleware for a tester', () => {
       '/api/shell/machine', '/api/ideas/operations/board']) expect((await middleware(request(path, tester))).status, path).toBe(200);
   });
 
-  it('reads ideas, AI notes, sizing and the owner's trades with the owner-read mark (old code: 403)', async () => {
+  it('reads ideas, AI notes, sizing and the trades of the owner with the owner-read mark (old code: 403)', async () => {
     process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
     for (const path of ['/api/ideas/inbox', '/api/ideas/list?mode=live', '/api/ideas/desk/view', '/api/ideas/option-guide',
       '/api/ideas/ai-validations', '/api/trades/personal/view', '/api/trades/active', '/api/broker/zerodha/holdings']) {
@@ -91,7 +91,7 @@ describe('middleware for a tester', () => {
     expect((await middleware(request('/api/trades/personal/view'))).status).toBe(403);
   });
 
-  it('refuses every write (asking the AI too), every read that starts work, System's reads and the Development board / Kite login APIs', async () => {
+  it('refuses every write (asking the AI too), every read that starts work, the reads of System and the Development board / Kite login APIs', async () => {
     process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
     for (const path of ['/api/ideas/inbox/1/approve', '/api/ideas/desk/ai/ask', '/api/ideas/ask', '/api/ideas/test-day/runs',
       '/api/ideas/setup-test/runs', '/api/ideas/backtest/variants', '/api/ideas/ui-prefs/switches/x', '/api/broker/kite/complete']) {

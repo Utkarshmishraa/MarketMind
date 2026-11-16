@@ -10,10 +10,10 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 // T-1768: asking the AI is not a trading write, so a viewer (the phone over Tailscale) may still ask a question.
 // T-1768 fix 25 Oct: the Kite login completion is allowed too - Kite returns to the registered (Tailscale) address and the step
 // only works with Kite's one-time request token, so it cannot change a trade or a decision.
-// T-2450: Ask MarketMind (POST /api/ideas/ask) is asking the AI too: facts and a checked explanation, no write.
-// T-2458: and its streamed form (POST /api/ideas/ask/stream), the same answer sentence by sentence.
-// T-2681: the browser address (/api/ideas/ask) or its write-proxy form (/api/service-write/ideas/ask), the same endpoints.
-const VIEW_ONLY_ALLOWED = /\/(?:(?:api|service-write)\/ideas\/(?:desk\/ai\/ask|ask(?:\/stream)?)|knowledge\/ask|broker\/kite\/complete)$/;
+// Owner 16 Nov 2026: the idea asks (POST /api/ideas/ask, /ask/stream, /desk/ai/ask) are not in the list: T-3383 refused
+// them to everyone but the owner, and they stay the owner's now that its rule is deleted (an ask starts work on the
+// local AI; a tester or viewer is view only).
+const VIEW_ONLY_ALLOWED = /\/(?:knowledge\/ask|broker\/kite\/complete)$/;
 const SERVICE_WRITE_ROUTE = /^\/api\/service-write(?:\/|$)/;
 const API_ROUTE = /^\/api(?:\/|$)/i;
 

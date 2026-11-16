@@ -164,7 +164,8 @@ describe('the front door keeps the owner trades private', () => {
       expect(privateReadRefused(new URL(path, 'https://x').pathname), path).toBe(false);
       const response = await middleware(request(path, TESTER));
       expect(response.status, path).toBe(200);
-      expect(response.headers.get('x-middleware-request-x-marketmind-owner-read'), path).toBe('1');
+      // the mark goes only on a proxied service read (market-data's relay is a web handler)
+      expect(response.headers.get('x-middleware-request-x-marketmind-owner-read'), path).toBe(path.startsWith('/api/market-data/') ? null : '1');
       const viewer = await middleware(request(path, VIEWER));
       expect(viewer.status, path).toBe(200);
       expect(viewer.headers.get('x-middleware-request-x-marketmind-owner-read'), path).toBe(null);   // no owner mark

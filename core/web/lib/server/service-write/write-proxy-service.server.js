@@ -28,7 +28,7 @@ export function createWriteProxyService({
       for (const [key, value] of Object.entries(tokenHeaders())) headers.set(key, value);
       // T-1768: decisions' approve/reject act only on a write from this PC; only this server sets the marker
       if (trustedWriter(incomingHeaders)) headers.set(LOOPBACK_WRITE_HEADER, '1');
-      // T-3045: Ask's facts carry the owner's position only for the owner; only this server sets the mark (a viewer may ask)
+      // T-3045: Ask's facts carry the owner's position only for the owner; only this server sets the mark
       if (seesOwnerTrades(accessRole(incomingHeaders))) headers.set(OWNER_READ_HEADER, '1');
       // T-2681: the service's own path (ideas and trades keep their /api/<service> prefix, the broker's is dropped)
       const upstream = await request(`${backendUrl(name)}${servicePath(name, path)}${search || ''}`, {
