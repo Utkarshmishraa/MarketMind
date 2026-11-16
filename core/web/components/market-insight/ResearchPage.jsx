@@ -26,6 +26,7 @@ import {chartHref, stockQuoteUrl, contractChartHref, contractSearchUrl, looksLik
 import s from './ResearchPage.module.css';
 import {useIndexList} from '@/hooks/useMarketInsight';
 import {NOT_RECORDED, coverageLine, notRecordedLine} from './lib/index-list';
+import MoodLine from '@/components/mood/MoodLine';   // T-3747: the chosen underlying's market mood (information only)
 
 // owner 30 Oct 23:40: "i want the old tool as before ... why we need charts on this page again": the Options tool is
 // the page's main screen for an index (always shown, first); no chart here, a button opens Charts.
@@ -188,12 +189,13 @@ export default function ResearchPage({initialParams = {}}) {
         // one-drawer rule, T-1666); T-2507 L: the research cards are the tool's own grid's cards (one grid per page)
         <DrawerProvider>
           <IndexRow subject={subject} indices={indices} />
+          <MoodLine symbol={subject.symbol} />
           <section aria-label={`Option chain · ${subject.label}`} data-testid="research-options-detail">
             <InsightScreen key={subject.symbol} find={<ContractSearch />} extraCards={cards} indices={indices} initial={{...parseDeepLink(urlParams || initialParams), index: subject.symbol}} />
           </section>
         </DrawerProvider>
       ) : (
-        <PageLayout label={`Option chain · ${subject.label}`} top={<><IndexRow subject={subject} indices={indices} />{isIndex ? null : <StockDay subject={subject} />}</>}
+        <PageLayout label={`Option chain · ${subject.label}`} top={<><IndexRow subject={subject} indices={indices} /><MoodLine symbol={subject.symbol} />{isIndex ? null : <StockDay subject={subject} />}</>}
           cards={isIndex ? [notRecordedCard, findCard, ...cards] : [findCard, ...cards]} />
       )}
     </div>
