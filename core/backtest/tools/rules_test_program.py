@@ -670,40 +670,41 @@ class OptionModel:
         costs, _ = option_charges.schedule_for(self.ctx.costs, sig.day)
         if h is None or not bars:
             return {**base, "state": "UNPRICED", "why": "no measured spread or no bars"}
-        entry = p0 * (1 + h) + TICK
         first_next = next(i for i, b in enumerate(bars) if b.open_time.date() == nxt.day)
         today = bars[:first_next]
 
-        def sold_at(i, why):
-            return [(1, max(bars[i].close * (1 - h) - TICK, 0.0), why)]
-
-        def stop_today():                     # the stop on today's bars applies to every overnight exit
-            f = walk_legs(today, entry, p0, stop, h, [(1, None)], "none")
-            return f if f and f[0][2] == "STOP" else None
-
-        exits = {}
-        st = stop_today()
-        for name, minutes in (("next_open", 0), ("next_open_plus_60m", 60), ("next_1200", 165), ("next_close", None)):
-            if st:
-                f = st
-            else:
-                gap = [(1, max(bars[first_next].open * (1 - h) - TICK, 0.0), "OPEN")] if minutes == 0 else None
-                if gap is None:
-                    upto = len(bars) - 1 if minutes is None else min(first_next + max(minutes // nxt.bar_minutes, 1) - 1, len(bars) - 1)
-                    g = walk_legs(bars[first_next:upto + 1], entry, p0, stop, h, [(1, None)], "none")
-                    f = g
+        def exits_at(hh: float, entry_ticks: int) -> dict:
+            """Every overnight exit with half-spread ``hh`` (base: the cell's mean, 1 tick; stress: its p90, 2 ticks on
+            entry; exits keep 1 tick, so stress is mildly understated on the exit side)."""
+            entry = p0 * (1 + hh) + entry_ticks * TICK
+            out = {}
+            st = walk_legs(today, entry, p0, stop, hh, [(1, None)], "none")   # the stop on the entry day applies to all
+            st = st if st and st[0][2] == "STOP" else None
+            for name, minutes in (("next_open", 0), ("next_open_plus_60m", 60), ("next_1200", 165), ("next_close", None)):
+                if st:
+                    f = st
+                elif minutes == 0:
+                    f = [(1, max(bars[first_next].open * (1 - hh) - TICK, 0.0), "OPEN")]
                 else:
-                    f = gap
-            exits[name] = {"net_per_lot": _net(f, entry, c.lot_size, costs, self.root), "first": f[0][2]}
-        f = walk_legs(bars, entry, p0, stop, h, [(1, 1.0)], "none")
-        exits["T1_or_stop_to_next_close"] = {"net_per_lot": _net(f, entry, c.lot_size, costs, self.root), "first": f[0][2]}
-        f = walk_legs(bars, entry, p0, stop, h, [(1, 1.0), (1, 1.5), (1, 2.33)], "ladder")
-        n = _net(f, entry, c.lot_size, costs, self.root)
-        exits["thirds_ladder_to_next_close"] = {"net_per_lot": None if n is None else round(n / 3, 2), "first": f[0][2]}
+                    upto = len(bars) - 1 if minutes is None else min(first_next + max(minutes // nxt.bar_minutes, 1) - 1, len(bars) - 1)
+                    f = walk_legs(bars[first_next:upto + 1], entry, p0, stop, hh, [(1, None)], "none")
+                out[name] = {"net_per_lot": _net(f, entry, c.lot_size, costs, self.root), "first": f[0][2]}
+            f = walk_legs(bars, entry, p0, stop, hh, [(1, 1.0)], "none")
+            out["T1_or_stop_to_next_close"] = {"net_per_lot": _net(f, entry, c.lot_size, costs, self.root), "first": f[0][2]}
+            f = walk_legs(bars, entry, p0, stop, hh, [(1, 1.0), (1, 1.5), (1, 2.33)], "ladder")
+            n = _net(f, entry, c.lot_size, costs, self.root)
+            out["thirds_ladder_to_next_close"] = {"net_per_lot": None if n is None else round(n / 3, 2), "first": f[0][2]}
+            return out
+
+        exits = exits_at(h, 1)
+        hs = ex.half_spread(cell, ex.MODELS["stress"])
+        stress = exits_at(hs, 2) if hs is not None else {}
+        for name in exits:
+            exits[name]["stress_net_per_lot"] = (stress.get(name) or {}).get("net_per_lot")
         main = exits["next_open"]
         return {**base, "state": "PRICED", "half_spread_pct": cell.get("pct"),
                 "base": {"result": main["first"], "net": main["net_per_lot"], "exit_at": None},
-                "stress": {"net": None}, "overnight_exits": exits}
+                "stress": {"net": main.get("stress_net_per_lot")}, "overnight_exits": exits}
 
     def price(self, sig: Signal, d: Day, models=("base", "stress")) -> dict:
         from backtest.core import engine as e
