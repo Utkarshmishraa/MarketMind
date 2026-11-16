@@ -419,13 +419,37 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
             raise KiteError("Recorded range start must not follow end", "INVALID")
         root = index_root(symbol)
         name, exchange = (index_spot_name(root), INDEX_EXCHANGE.get(root, "NSE")) if root else (symbol.strip().upper(), "NSE")
-        master, cache = getattr(data.kite, "_master", None), getattr(data.kite, "candle_cache", None)
+        master, cache = await asyncio.to_thread(_stored_master), getattr(data.kite, "candle_cache", None)
         rows = await asyncio.to_thread(master.as_of, exchange, end.date(), name) if master is not None else []
         rows = rows or (await asyncio.to_thread(master.as_of, exchange, start.date(), name) if master is not None else [])
+        if not rows and master is not None:   # T-3792: the list stored before today
+            rows = await asyncio.to_thread(master.latest, exchange, name, end.date())
         token = rows[0]["instrument_token"] if rows else None
         bars = {interval: (await cache.held(token, interval, start, end, False) if token and cache is not None else [])
                 for interval in ("minute", "5minute", "day")}
-        return {"symbol": name, "token": token, "bars": bars, "provider": "RECORDED", "kite_calls": 0}
+        # T-3792: the reader tells "the instrument list is not loaded yet" (a fresh service with no stored list: retry
+        # later) apart from "nothing is recorded" and from a failed read
+        state = "NOT_LOADED" if master is None else "NOT_LISTED" if token is None else "RECORDED"
+        return {"symbol": name, "token": token, "bars": bars, "provider": "RECORDED", "kite_calls": 0, "state": state,
+                "reason": {"NOT_LOADED": "market-data has no instrument list stored yet (it keeps one from its first "
+                                         "list read of a session)",
+                           "NOT_LISTED": f"{name} is not in market-data's stored {exchange} instrument list"}.get(state)}
+
+    def _stored_master():
+        """T-3792: the instrument master, opened from its stored file when this process has not folded a list yet. After
+        every restart ``data.kite._master`` stays None until the first instruments(exchange) call, so the recorded read
+        found no token and answered empty lists. The stored file is a disk read (NO Kite call); no file: None."""
+        master = getattr(data.kite, "_master", None)
+        if master is not None:
+            return master
+        from market_data.instrument_master import MASTER_FILE, InstrumentMaster
+        cache_dir = getattr(data.kite, "cache_dir", None)
+        path = Path(cache_dir) / MASTER_FILE if cache_dir is not None else None
+        if path is None or not path.is_file():
+            return None
+        if getattr(data.kite, "_master", None) is None:   # the list's own fold may have set it meanwhile
+            data.kite._master = InstrumentMaster(path)
+        return data.kite._master
 
     @app.get("/api/market/option-chain-symbols")
     async def option_chain_symbols():

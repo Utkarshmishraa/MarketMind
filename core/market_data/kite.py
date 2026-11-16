@@ -773,9 +773,9 @@ class KiteClient:
     async def _fold_into_master(self, exchange: str, day: date, now: datetime, rows: list[dict]) -> None:
         """DF-1: fold a session day's complete list into the versioned master; a failure is recorded, never raised."""
         try:
-            from market_data.instrument_master import InstrumentMaster
+            from market_data.instrument_master import MASTER_FILE, InstrumentMaster
             if self._master is None:
-                self._master = InstrumentMaster(self.cache_dir / "instrument_master.sqlite3")
+                self._master = InstrumentMaster(self.cache_dir / MASTER_FILE)
             await asyncio.to_thread(self._master.ingest, exchange, day, rows, now.isoformat())
             self.master_error = None
         except Exception as exc:
