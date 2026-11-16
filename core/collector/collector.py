@@ -60,6 +60,12 @@ _SECRET = re.compile(r"(?i)((?:access_token|api_key|enctoken|token)=)[^&\s'\"]+"
 BAR_LEASE_MAX_DEFAULT = 400
 BAR_LEASE_TTL_S = 300.0                   # design: a lease expires 5 minutes after its last renewal
 BAR_LEASE_MAX_TTL_S = 900.0
+# T-2892 (live 16 Nov 2026, 10:00-11:20 IST): a reader that renews once per 5-minute pass with ttl_s 300 lost its lease at
+# the very moment it came back (94 of 117 leases EXPIRED, each re-leased within 0.1-3 s at :00/:05). Every re-lease
+# started a new series with no bars, so that read fell to Kite history and the lease cost one more back-fill call. A
+# lease is therefore held this long past its ttl, as the watch lease is (WATCH_LEASE_S): a renewal arriving on its
+# cadence finds the series it built. A load control inside leases.max_contracts, no trading value; UNCALIBRATED.
+BAR_LEASE_RENEW_MARGIN_S = 60.0
 # a Kite tradingsymbol (no spaces, no path characters). T-2892: a dot only before a digit: half-rupee strikes such as
 # WIPRO26NOV202.5CE were refused their lease, so their bars came from Kite history every minute (451 reads on 6 Nov)
 _CONTRACT_SYMBOL = re.compile(r"^[A-Z0-9](?:[A-Z0-9&_-]|\.(?=[0-9])){0,39}$")
@@ -1364,6 +1370,7 @@ class Collector:
         a new lease evicts the lowest-tier, oldest bar lease of a strictly lower tier (ended EVICTED_BY_TIER) and is
         refused CAP only when none is held, so a D lease is never refused while a C or P lease holds the room."""
         ttl = min(max(1.0, float(ttl_s if ttl_s is not None else self.bar_lease_ttl)), self.bar_lease_max_ttl)
+        ttl += BAR_LEASE_RENEW_MARGIN_S          # T-2892: a renewal on its own cadence keeps the series
         tier = normalise(tier, default="C")
         now = self._clock()
         out: dict = {"started": [], "renewed": [], "refused": {}}

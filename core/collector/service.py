@@ -1282,7 +1282,9 @@ class Engine:
 
     async def backfill_contracts(self) -> int:
         """Once per lease: the closed minutes before its stream started, from market-data (its day cache). Paced by
-        the engine's own spacing; a failure keeps the hole (fail closed). Returns how many back-fills ran."""
+        the engine's own spacing; a failure keeps the hole (fail closed) and is retried later (T-2892: leases.BACKFILL_RETRY_S,
+        at most BACKFILL_ATTEMPTS calls per lease). Runs on the lease loop's own task, never on the tick path. Returns how
+        many back-fills ran."""
         now = self.now()
         grace = self.cfg.sessions.close_grace_seconds
         due = [c for c in self._bars_only() if c.backfill_due(now, grace)]
@@ -1302,14 +1304,17 @@ class Engine:
             try:
                 bars = await self._fetch_contract(c.token, c.symbol, start, end, c.segment)
             except Exception as exc:
-                c.backfill = "failed"
                 failed += 1
                 self.lease_counts["backfill_failed"] += 1
                 emit("contract_backfill_failed", symbol=c.symbol, error=type(exc).__name__)
                 if getattr(exc, "session_invalid", False):
                     emit("kite_session_invalid", where="contract_backfill")
+                    c.backfill_failed(now)            # not this contract's fault: tried again later, no attempt used
                     break
+                c.backfill_attempts += 1
+                c.backfill_failed(now)                # T-2892: the hole stays (fail closed) and is retried later
                 continue
+            c.backfill_attempts += 1
             if self.contracts.get(c.token) is c or self.stream_stocks.get(c.token) is c:      # still leased / same day
                 self.lease_counts["backfill_bars"] += c.merge_backfill(bars, start)
         for c in due:                                 # a round cut short by an invalid session: try again later

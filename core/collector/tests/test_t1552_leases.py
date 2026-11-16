@@ -34,20 +34,20 @@ def test_lease_added_subscribes_the_contract_and_renewal_keeps_it(tmp_path):
     c, _, _ = make(tmp_path, port=port, cfg=leases_cfg(), clock=lambda: clock[0])
     out = c.lease_bars({CE: "NIFTY26OCT24500CE"}, tier="C")
     assert out == {"started": [CE], "renewed": [], "refused": {}}
-    assert c.bar_leased(CE) and c._watch_lease[CE] == 1300.0           # a bar lease is also a watch lease
+    assert c.bar_leased(CE) and c._watch_lease[CE] == 1360.0           # a bar lease is also a watch lease (ttl + renew margin)
     c._apply_watch()
     assert port.subs == [[CE]]                                          # on the same connection
     clock[0] = 1100.0
     assert c.lease_bars({CE: "NIFTY26OCT24500CE"}, tier="D")["renewed"] == [CE]
-    assert c._bar_lease[CE]["tier"] == "D" and c._bar_lease[CE]["end"] == 1400.0
+    assert c._bar_lease[CE]["tier"] == "D" and c._bar_lease[CE]["end"] == 1460.0
     c.want([CE], 30, "C")                                               # a 30 s price read never shortens it
-    assert c._watch_lease[CE] == 1400.0
+    assert c._watch_lease[CE] == 1460.0
     view = c.bar_lease_view()
     assert view["count"] == 1 and view["leases"][0]["symbol"] == "NIFTY26OCT24500CE"
     assert "3000 instruments" in view["cap_source"] and c.stats()["bar_leases"]["leased"] == 1
 
 
-def test_lease_expires_after_its_ttl_and_ends_the_series(tmp_path):
+def test_lease_expires_after_its_ttl_and_renew_margin_and_ends_the_series(tmp_path):
     clock = [1000.0]
     port = WatchTicker()
     c, _, _ = make(tmp_path, port=port, cfg=leases_cfg(), clock=lambda: clock[0])
@@ -55,10 +55,10 @@ def test_lease_expires_after_its_ttl_and_ends_the_series(tmp_path):
     c.on_bar_lease_end = lambda token, symbol, reason: ended.append((token, symbol, reason))
     c.lease_bars({CE: "NIFTY26OCT24500CE"}, ttl_s=60)
     c._apply_watch()
-    clock[0] = 1059.0
+    clock[0] = 1119.0
     c._apply_watch()
     assert c.bar_leased(CE) and ended == []
-    clock[0] = 1061.0
+    clock[0] = 1121.0
     c._apply_watch()
     assert not c.bar_leased(CE) and ended == [(CE, "NIFTY26OCT24500CE", "EXPIRED")]
     assert port.unsubs == [[CE]] and c.bar_lease_expired == 1
