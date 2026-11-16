@@ -24,7 +24,7 @@ from aiad.core.doctor import run_doctor
 from aiad.hardware.detector import snapshot
 from aiad.hardware.planner import max_model_weight_for_gguf_probe, should_probe_gguf
 from aiad.intelligence import request_log
-from aiad.intelligence.connectors.mia import ConnectorError, MiaConnector
+from aiad.intelligence.connectors.core import ConnectorError, CoreConnector
 from aiad.intelligence.contracts import IntelligenceRequest
 from aiad.intelligence.runner import run_intelligence
 from aiad.knowledge import store as knowledge
@@ -102,8 +102,8 @@ def create_app(
     token: str,
     allowed_origins: frozenset[str] = frozenset(),
     db_path: Path | None = None,
-    mia_url: str | None = None,
-    mia_transport=None,
+    core_url: str | None = None,
+    core_transport=None,
     model_warmer=None,
 ) -> FastAPI:
     database = db_path or default_data_dir() / "aiad.sqlite3"
@@ -828,9 +828,9 @@ def create_app(
 
     # ---- market (core) features: ai pulls, validates and analyzes; core is read-only input ----
 
-    def mia() -> MiaConnector:
+    def mia() -> CoreConnector:
         try:
-            return MiaConnector(mia_url, transport=mia_transport)
+            return CoreConnector(core_url, transport=core_transport)
         except ConnectorError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
 

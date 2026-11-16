@@ -251,8 +251,8 @@ def create_app(
             restore_signals()
             sentinel.stop()
             decision_events.close()
-            from ideas import aiad_validation
-            aiad_validation.shutdown()
+            from ideas import ai_validation
+            ai_validation.shutdown()
             await supervisor.stop(timeout=2.0)
             try:
                 await asyncio.wait_for(market.close(), timeout=1.0)
@@ -391,7 +391,7 @@ def create_app(
     from ideas.alerts.router import build_router as build_alerts_router; app.include_router(build_alerts_router(idea_store, alert_acks))   # T-911 the one alert read API (Desk, app shell, ai) + ack by alert id
     from ideas.alert_history import AlertHistory, default_source, default_states, idea_contracts; from ideas.alert_history_router import build_router as build_alert_history_router; app.include_router(build_alert_history_router(alert_history := AlertHistory(repo, default_source(idea_store), states=default_states(idea_store), contracts=idea_contracts(idea_store)))); alert_history.change_bus = decision_events   # R-101 alert history + daily alert cap
     # T-948: the tables these routes keep are created once at startup (lifespan), so a first GET never writes.
-    from ideas import aiad_validation as _aiad_validation, capital_snapshot as _capital_snapshot, observed_signals as _observed
+    from ideas import ai_validation as _aiad_validation, capital_snapshot as _capital_snapshot, observed_signals as _observed
     app.state.startup_schema = (lambda: _aiad_validation.ensure_schema(repo), alert_acks.ensure, alert_history.ensure,
                                 signal_gateway.ensure_schema, lambda: _observed.initialize(idea_store),
                                 app.state.picks_service.initialize, lambda: _capital_snapshot.initialize(repo))
@@ -832,10 +832,10 @@ def create_app(
     @app.get("/api/ideas/ai-validations")
     async def ai_validations(limit: int = 50, decision_id: str | None = None) -> dict[str, Any]:
         """ai's advisory analysis of signals (read-only; never affects decisions)."""
-        from ideas import aiad_validation
+        from ideas import ai_validation
         limit = max(1, min(limit, 500))
-        return {**aiad_validation.summary(repo),
-                "validations": aiad_validation.list_validations(repo, limit, decision_id)}
+        return {**ai_validation.summary(repo),
+                "validations": ai_validation.list_validations(repo, limit, decision_id)}
 
     @app.get("/api/ideas/options")
     async def options(

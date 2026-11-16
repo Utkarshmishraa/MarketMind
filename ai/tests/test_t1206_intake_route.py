@@ -32,8 +32,8 @@ def api(tmp_path, monkeypatch):
     migrate(conn)
     token = create_client(conn, "mia")
     conn.close()
-    app = create_app("ui-session-token", db_path=db, mia_url="http://127.0.0.1:8001",
-                     mia_transport=httpx.MockTransport(_mia))
+    app = create_app("ui-session-token", db_path=db, core_url="http://127.0.0.1:8001",
+                     core_transport=httpx.MockTransport(_mia))
     return TestClient(app, base_url="http://127.0.0.1:8766"), {"Authorization": f"Bearer {token}"}
 
 

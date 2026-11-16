@@ -58,7 +58,7 @@ def validate_base_url(url: str) -> str:
     return f"{parts.scheme}://{parts.netloc}"
 
 
-class MiaConnector:
+class CoreConnector:
     def __init__(
         self,
         base_url: str | None = None,

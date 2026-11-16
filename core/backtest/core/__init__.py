@@ -13,8 +13,8 @@ from pathlib import Path
 from typing import Any
 
 
-MIA_ROOT = Path(__file__).resolve().parents[2]
-CONFIG_PATH = MIA_ROOT / "config" / "backtest.yaml"
+CORE_ROOT = Path(__file__).resolve().parents[2]
+CONFIG_PATH = CORE_ROOT / "config" / "backtest.yaml"
 REAL_OPTION, MODELLED, UNAVAILABLE = "REAL_OPTION", "MODELLED", "UNAVAILABLE"
 # T-3449: the PRICE basis of an option result, on every option trade row and stats layer: REAL_PRICES (recorded exchange
 # prices: Kite option candles, NSE F&O bhavcopy closes) or MODELLED (Black-Scholes premiums). Never ranked together.
@@ -61,7 +61,7 @@ def history_from(config: dict[str, Any] | None = None) -> date:
     return date.fromisoformat(str(value))
 
 
-def resolve(path: str | Path, base: Path = MIA_ROOT) -> Path:
+def resolve(path: str | Path, base: Path = CORE_ROOT) -> Path:
     candidate = Path(path)
     return candidate if candidate.is_absolute() else base / candidate
 

@@ -142,7 +142,7 @@ def _now() -> str:
 
 
 def settings() -> dict[str, Any]:
-    from ideas.aiad_text import _token
+    from ideas.ai_text import _token
     token = _token()   # T-795: env or the mounted machine-only token file
     return {
         "enabled": bool(token),   # T-2122: the token is the one switch (AIAD_VALIDATION is deleted)
@@ -284,12 +284,12 @@ def _run(repository, decision: dict[str, Any], payload: dict[str, Any], cfg: dic
     queue_wait_ms = int((started - queued_at) * 1000) if queued_at is not None else None
     row: dict[str, Any] = {"decision_id": decision["decision_id"]}
     try:
-        from ideas import aiad_text
-        if aiad_text.runtime_off():   # T-3040: recorded like an unreachable AI; no request while the model is off
+        from ideas import ai_text
+        if ai_text.runtime_off():   # T-3040: recorded like an unreachable AI; no request while the model is off
             row.update(status="UNAVAILABLE", error_code="AIAD_UNAVAILABLE")
         else:
             result = _call(cfg, payload, client)
-            aiad_text.note_runtime(result)
+            ai_text.note_runtime(result)
             status, code, rule = assess_with_rule(result, idea=idea)
             models = [p.get("model_id") for p in result.get("model_path") or [] if p.get("model_id")]
             row.update(status=status, error_code=code, model_used=models[-1] if models else None,

@@ -56,9 +56,9 @@ ROUTES = {
 # every intelligence request core sends: (file, the request text that names it, capability)
 INTELLIGENCE = [
     ("core/broker/src/services/ai_gateway.py", '"domain": "text", "task": "generate"', "text/generate"),
-    ("core/ideas/aiad_text.py", '"domain": "text", "task": "generate"', "text/generate"),
-    ("core/ideas/aiad_text.py", '"task": "answer_question"', "market/answer_question"),
-    ("core/ideas/aiad_validation.py", '"domain": "market", "task": "explain_decision"', "market/explain_decision"),
+    ("core/ideas/ai_text.py", '"domain": "text", "task": "generate"', "text/generate"),
+    ("core/ideas/ai_text.py", '"task": "answer_question"', "market/answer_question"),
+    ("core/ideas/ai_validation.py", '"domain": "market", "task": "explain_decision"', "market/explain_decision"),
 ]
 
 

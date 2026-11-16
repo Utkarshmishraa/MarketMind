@@ -9,7 +9,7 @@ from datetime import datetime, time, timedelta
 import httpx
 import pytest
 
-from jobs import aiad_intake, loop
+from jobs import ai_intake, loop
 from jobs.loop import IST, LoopState, aiad_intake_event, due_actions
 
 THU = datetime(2026, 10, 15, tzinfo=IST)       # a trading day
@@ -40,11 +40,11 @@ def test_every_two_minutes_in_session_and_every_thirty_outside_or_on_a_weekend()
 
 def test_ai_off_is_logged_once_until_ai_answers_again():
     state = LoopState()
-    assert aiad_intake_event(state, aiad_intake.AI_OFF) == ("scheduler_action_skipped",
+    assert aiad_intake_event(state, ai_intake.AI_OFF) == ("scheduler_action_skipped",
                                                             {"action": "aiad_intake", "reason": "ai_off"})
-    assert aiad_intake_event(state, aiad_intake.AI_OFF) is None
+    assert aiad_intake_event(state, ai_intake.AI_OFF) is None
     assert aiad_intake_event(state, 0) == ("scheduler_action_finished", {"action": "aiad_intake", "exit": 0})
-    assert aiad_intake_event(state, aiad_intake.AI_OFF)[0] == "scheduler_action_skipped"
+    assert aiad_intake_event(state, ai_intake.AI_OFF)[0] == "scheduler_action_skipped"
 
 
 @pytest.fixture
@@ -63,7 +63,7 @@ def test_the_request_posts_with_the_token_and_reports_the_run(token):
     def handler(request):
         seen.append((request.method, str(request.url), request.headers.get("authorization")))
         return httpx.Response(200, json={"status": "OK", "observed": 4, "indexed": 2})
-    assert aiad_intake.run(httpx.MockTransport(handler)) == (0, {"status": "OK", "observed": 4, "indexed": 2})
+    assert ai_intake.run(httpx.MockTransport(handler)) == (0, {"status": "OK", "observed": 4, "indexed": 2})
     assert seen == [("POST", "http://ai:8766/v1/knowledge/intake", "Bearer SIMULATED-token")]
 
 
@@ -71,16 +71,16 @@ def test_the_request_posts_with_the_token_and_reports_the_run(token):
 def test_ai_off_is_its_own_exit_code(token, error):
     def handler(request):
         raise error
-    assert aiad_intake.run(httpx.MockTransport(handler))[0] == aiad_intake.AI_OFF
+    assert ai_intake.run(httpx.MockTransport(handler))[0] == ai_intake.AI_OFF
 
 
 def test_a_run_already_going_is_not_a_failure_and_other_errors_are(token):
-    assert aiad_intake.run(httpx.MockTransport(lambda r: httpx.Response(409, json={})))[0] == 0
-    assert aiad_intake.run(httpx.MockTransport(lambda r: httpx.Response(401, json={})))[0] == 1
+    assert ai_intake.run(httpx.MockTransport(lambda r: httpx.Response(409, json={})))[0] == 0
+    assert ai_intake.run(httpx.MockTransport(lambda r: httpx.Response(401, json={})))[0] == 1
 
 
 def test_no_token_never_calls_aiad(monkeypatch):
     monkeypatch.delenv("AIAD_CLIENT_TOKEN", raising=False)
     monkeypatch.delenv(aiad_intake.TOKEN_FILE_ENV, raising=False)
-    code, out = aiad_intake.run(httpx.MockTransport(lambda r: (_ for _ in ()).throw(AssertionError("called"))))
+    code, out = ai_intake.run(httpx.MockTransport(lambda r: (_ for _ in ()).throw(AssertionError("called"))))
     assert code == 1 and out["status"] == "UNCONFIGURED"

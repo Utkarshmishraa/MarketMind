@@ -233,7 +233,7 @@ def test_reads_and_lazy_imports_are_seen(tmp_path):
     probe = tmp_path / "probe.py"
     probe.write_text(source, encoding="utf-8")
     assert python_reads(probe) == {"CONST_URL", "DIRECT_URL"}
-    # the ideas store imports aiad_validation only inside a method: it still belongs to every service using the store
-    assert CORE / "ideas" / "aiad_validation.py" in reachable_files(["ideas.ideas.store"])
+    # the ideas store imports ai_validation only inside a method: it still belongs to every service using the store
+    assert CORE / "ideas" / "ai_validation.py" in reachable_files(["ideas.ideas.store"])
     # `python -m collector` reaches the engine through __main__.py's relative import
     assert CORE / "collector" / "service.py" in reachable_files(["collector"])

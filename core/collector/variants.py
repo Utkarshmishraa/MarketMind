@@ -44,7 +44,7 @@ from shared.contracts.money import rupees   # T-2979: the one server money forma
 from . import bars as bars_mod
 from . import scanner as scanner_mod
 from .bars import to_ist
-from .config import MIA_ROOT, load_config
+from .config import CORE_ROOT, load_config
 from .replay_report import fingerprint, find_data_dir, run_symbol_variants, variant_configs, wilson
 from .types import Bar
 from .validation import (CONFIG_DIR, INDEX_NAMES, OptionModel, bootstrap_mean, bonferroni, chronological_split, calibration_sessions,
@@ -572,7 +572,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         args_line="cd /mnt/d/Projects/MarketMind/core && /opt/marketmind/mia/.venv/bin/" + cmd, elapsed_s=_time.monotonic() - t0, samples=S, m=m)
     out = Path(args.out)
     if not out.is_absolute():
-        out = MIA_ROOT.parent / out
+        out = CORE_ROOT.parent / out
     out.parent.mkdir(parents=True, exist_ok=True)
     with open(out, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(text)

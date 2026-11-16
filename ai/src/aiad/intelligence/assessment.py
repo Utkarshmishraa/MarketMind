@@ -1,7 +1,7 @@
 """Explicit assessment of a `market/explain_decision` result (board T-128).
 
 Until now core derived SUPPORTED / CONTRADICTED / INCONCLUSIVE itself from ai's fields (core rules
-`mia-aiad-v1` and `mia-aiad-idea-v1` in core/ideas/aiad_validation.py). ai now states the label it
+`mia-aiad-v1` and `mia-aiad-idea-v1` in core/ideas/ai_validation.py). ai now states the label it
 means, with the rule and the reasons, so the meaning lives next to the analysis. The rule below is the same
 as core's, so a host that switches to this field sees identical labels. All earlier fields are unchanged.
 

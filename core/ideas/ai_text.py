@@ -23,8 +23,8 @@ class AiadUnavailable(RuntimeError):
 
 
 def _token() -> str:
-    """The ai client token (shared.contracts.aiad_client: the one reader)."""
-    from shared.contracts.aiad_client import client_token
+    """The ai client token (shared.contracts.ai_client: the one reader)."""
+    from shared.contracts.ai_client import client_token
     return client_token()
 
 
@@ -157,7 +157,7 @@ async def generate(prompt: str, purpose: str, max_tokens: int = 600) -> tuple[st
 
 
 async def explain_decision(decision: dict[str, Any]) -> dict[str, Any]:
-    from ideas.aiad_validation import build_request
+    from ideas.ai_validation import build_request
 
     result = await _analyze(build_request(decision), budget=EXPLAIN_BUDGET_S)
     return {"analysis": result.get("result"), "model": _model(result), "provider": provider(result),

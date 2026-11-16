@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from ideas.aiad_text import provider
+from ideas.ai_text import provider
 from ideas.explain import idea_evidence
 
 IDEA = {"idea_id": "opt-1", "symbol": "SIMULATED", "kind": "OPTION", "side": "BUY", "status": "CLOSED",

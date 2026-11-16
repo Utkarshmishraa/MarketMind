@@ -93,7 +93,7 @@ LOGIN_WAKE_MINUTES = 15
 BATCH = ("batch", [sys.executable, "-m", "jobs.cli", "run"])
 BAN = ("ban_list", [sys.executable, "-m", "market_events.cli", "download", "--source", "nse_fo_ban",
                     "--scheduled-retry"])
-AIAD_INTAKE = ("aiad_intake", [sys.executable, "-m", "jobs.aiad_intake"])
+AIAD_INTAKE = ("aiad_intake", [sys.executable, "-m", "jobs.ai_intake"])
 # T-2284: NSE Clearing's combined OI (MWPL) file of the previous session, at the morning slots (skips once stored)
 COMBINED_OI = ("combined_oi", [sys.executable, "-m", "market_events.combined_oi", "--previous-session"])
 TEST_DAY = ("test_day", [sys.executable, "-m", "backtest.sandbox.day_runs", "work"])
@@ -587,7 +587,7 @@ def setup_test_waiting() -> bool:
 def aiad_intake_event(state: LoopState, code: int) -> tuple | None:
     """T-1206: what the loop logs for a finished intake run: AI off (exit AI_OFF) once until AI answers again, never an
     incident; any other finish as a normal action finish."""
-    from jobs.aiad_intake import AI_OFF
+    from jobs.ai_intake import AI_OFF
     if code == AI_OFF:
         if state.aiad_off:
             return None

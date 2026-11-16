@@ -35,8 +35,8 @@ _last: dict[str, Any] = {}
 
 
 def _token() -> str:
-    """The ai client token (shared.contracts.aiad_client: the one reader, T-795 read-only file)."""
-    from shared.contracts.aiad_client import client_token
+    """The ai client token (shared.contracts.ai_client: the one reader, T-795 read-only file)."""
+    from shared.contracts.ai_client import client_token
     return client_token()
 
 

@@ -2,6 +2,6 @@
 # without an isolated download (compose.yaml ai build). 30 Oct 2026: pip's isolated build fetched the newest setuptools
 # from PyPI on every image build (unpinned, unhashed); a read timeout refused the release of 1b0a1e16. Same version as
 # every other image (T-1421). Change deliberately with `pip download setuptools==<v> --no-deps --only-binary=:all:` and
-# `pip hash` (tests/ops/test_t1772_aiad_lock.py checks the image uses this file).
+# `pip hash` (tests/ops/test_t1772_ai_lock.py checks the image uses this file).
 setuptools==84.2.1 \
     --hash=sha256:ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2

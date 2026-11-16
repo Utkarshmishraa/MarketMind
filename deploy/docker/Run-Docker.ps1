@@ -546,7 +546,7 @@ try {
         # T-795: create core's ai client once. The token is captured in memory and written only to the machine-local
         # file that Compose mounts read-only into the ideas and broker services; it is never displayed or logged.
         # T-367: core's client may use only the capabilities core calls (no list = every capability, also future ones).
-        # tests/ops/test_t367_aiad_mia_capabilities.py maps every core -> ai call to one of these.
+        # tests/ops/test_t367_ai_core_capabilities.py maps every core -> ai call to one of these.
         $aiadMiaCapabilities = @('market/explain_decision', 'market/answer_question', 'market/pullback_read', 'market/second_opinion', 'text/generate', 'knowledge/publish',
             'knowledge/search', 'knowledge/purge', 'knowledge/intake', 'news/read', 'model/warm')
         $capabilityArgs = @($aiadMiaCapabilities | ForEach-Object { '--capability'; $_ })

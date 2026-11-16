@@ -6,7 +6,7 @@ from __future__ import annotations
 import copy
 from datetime import datetime, timezone
 
-from ideas import aiad_validation
+from ideas import ai_validation
 from ideas.ideas import monitor
 from shared.contracts.ideas_params import load_params
 from ideas.ideas.policy import apply_notification_budget
@@ -46,7 +46,7 @@ def test_options_per_session_budget_is_named_too():
 
 def test_monitor_carries_todays_silenced_counts_by_reason_and_segment(env, monkeypatch):  # noqa: F811
     store, _ = env
-    monkeypatch.setattr(aiad_validation, "submit_idea", lambda *a, **k: None)
+    monkeypatch.setattr(ai_validation, "submit_idea", lambda *a, **k: None)
     ideas = four_ideas()
     apply_notification_budget(ideas, capped(2))
     store.save_ideas(ideas)
@@ -69,7 +69,7 @@ def test_silenced_is_none_when_the_store_cannot_say(tmp_path):
 
 
 def test_withdrawal_is_stamped_in_ist_not_utc(tmp_path, monkeypatch):
-    monkeypatch.setattr(aiad_validation, "submit_idea", lambda *a, **k: None)
+    monkeypatch.setattr(ai_validation, "submit_idea", lambda *a, **k: None)
     store = IdeaStore(tmp_path / "w.sqlite3", "LIVE")
     store.initialize()
     idea = make_idea("i-w", "X26OCT100CE", 9100, "10:00")

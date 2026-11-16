@@ -14,7 +14,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import ai_state
-from ideas import aiad_text, aiad_validation, loopback_url
+from ideas import ai_text, ai_validation, loopback_url
 
 REQ = httpx.Request("POST", "http://ai:8766/v1/intelligence/analyze")
 DOWN = {"purpose": "desk_explain", "runtime": ai_state.RUNTIME_DOWN}
@@ -37,12 +37,12 @@ def posts(monkeypatch):
 
 
 def _ask() -> None:
-    with pytest.raises(aiad_text.AiadUnavailable, match=f"^{ai_state.AI_OFF_TEXT}$"):
-        asyncio.run(aiad_text.answer("why?", {"idea": {}}, "desk_explain"))
+    with pytest.raises(ai_text.AiadUnavailable, match=f"^{ai_state.AI_OFF_TEXT}$"):
+        asyncio.run(ai_text.answer("why?", {"idea": {}}, "desk_explain"))
 
 
 def _recheck_due() -> None:
-    aiad_text._off_checked_at = time.monotonic() - aiad_text.OFF_RECHECK_S - 1
+    ai_text._off_checked_at = time.monotonic() - ai_text.OFF_RECHECK_S - 1
 
 
 def _model_read(monkeypatch, *, state=None, status=200, error=None) -> list:
@@ -54,7 +54,7 @@ def _model_read(monkeypatch, *, state=None, status=200, error=None) -> list:
             raise error
         return httpx.Response(status, json={"state": state}, request=httpx.Request("GET", url))
 
-    monkeypatch.setattr(aiad_text.httpx, "get", get)
+    monkeypatch.setattr(ai_text.httpx, "get", get)
     return reads
 
 
@@ -75,7 +75,7 @@ def test_the_model_read_keeps_it_off_then_ends_the_off_state(posts, monkeypatch)
     assert len(posts) == 1 and len(reads) == 1 and reads[0].endswith("/v1/model")
     _model_read(monkeypatch, state="loaded")
     _recheck_due()
-    assert aiad_text.runtime_off() is False
+    assert ai_text.runtime_off() is False
     _ask()   # the runtime answered, so a real request goes out again
     assert len(posts) == 2
 
@@ -90,19 +90,19 @@ def test_what_the_model_read_means(posts, monkeypatch, read, off):
     _ask()
     _model_read(monkeypatch, **read)
     _recheck_due()
-    assert aiad_text.runtime_off() is off
+    assert ai_text.runtime_off() is off
 
 
 def test_a_good_answer_ends_the_off_state():
-    aiad_text.note_runtime({"data_quality": DOWN})
-    assert aiad_text.runtime_off() is True
-    aiad_text.note_runtime({"status": "ok", "data_quality": {"level": "LIVE_FRESH"}})
-    assert aiad_text.runtime_off() is False
+    ai_text.note_runtime({"data_quality": DOWN})
+    assert ai_text.runtime_off() is True
+    ai_text.note_runtime({"status": "ok", "data_quality": {"level": "LIVE_FRESH"}})
+    assert ai_text.runtime_off() is False
 
 
 def test_no_mark_means_no_read_and_no_wait(monkeypatch):
     reads = _model_read(monkeypatch, state="unavailable")
-    assert aiad_text.runtime_off() is False and reads == []
+    assert ai_text.runtime_off() is False and reads == []
 
 
 class _Repo:
@@ -111,22 +111,22 @@ class _Repo:
 
 
 def test_a_decision_review_while_off_sends_nothing_and_is_recorded(monkeypatch):
-    aiad_text.note_runtime({"data_quality": DOWN})
+    ai_text.note_runtime({"data_quality": DOWN})
     rows, calls = [], []
-    monkeypatch.setattr(aiad_validation, "_write", lambda _repo, row: rows.append(row))
-    monkeypatch.setattr(aiad_validation, "_call", lambda *a, **k: calls.append(1) or {})
-    with aiad_validation._lock:
-        aiad_validation._pending += 1
-    aiad_validation._run(_Repo(), {"decision_id": "d-1", "decision": "IDEA_X"}, {}, {"url": "u", "token": "t"})
+    monkeypatch.setattr(ai_validation, "_write", lambda _repo, row: rows.append(row))
+    monkeypatch.setattr(ai_validation, "_call", lambda *a, **k: calls.append(1) or {})
+    with ai_validation._lock:
+        ai_validation._pending += 1
+    ai_validation._run(_Repo(), {"decision_id": "d-1", "decision": "IDEA_X"}, {}, {"url": "u", "token": "t"})
     assert calls == []
     assert rows[0]["status"] == "UNAVAILABLE" and rows[0]["error_code"] == "AIAD_UNAVAILABLE"
 
 
 def test_a_decision_review_answer_marks_the_runtime(monkeypatch):
     rows = []
-    monkeypatch.setattr(aiad_validation, "_write", lambda _repo, row: rows.append(row))
-    monkeypatch.setattr(aiad_validation, "_call", lambda *a, **k: {"status": "unavailable", "data_quality": DOWN})
-    with aiad_validation._lock:
-        aiad_validation._pending += 1
-    aiad_validation._run(_Repo(), {"decision_id": "d-2", "decision": "IDEA_X"}, {}, {"url": "u", "token": "t"})
-    assert aiad_text.runtime_off() is True
+    monkeypatch.setattr(ai_validation, "_write", lambda _repo, row: rows.append(row))
+    monkeypatch.setattr(ai_validation, "_call", lambda *a, **k: {"status": "unavailable", "data_quality": DOWN})
+    with ai_validation._lock:
+        ai_validation._pending += 1
+    ai_validation._run(_Repo(), {"decision_id": "d-2", "decision": "IDEA_X"}, {}, {"url": "u", "token": "t"})
+    assert ai_text.runtime_off() is True

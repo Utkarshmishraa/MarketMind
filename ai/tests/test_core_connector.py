@@ -3,10 +3,10 @@ import json
 import httpx
 import pytest
 
-from aiad.intelligence.connectors.mia import (
+from aiad.intelligence.connectors.core import (
     MAX_RESPONSE_BYTES,
     ConnectorError,
-    MiaConnector,
+    CoreConnector,
     validate_base_url,
 )
 
@@ -14,7 +14,7 @@ IDEA = {"idea_id": "i-1", "symbol": "NIFTY", "status": "OPEN", "events": []}
 
 
 def connector(handler):
-    return MiaConnector("http://127.0.0.1:8001", transport=httpx.MockTransport(handler))
+    return CoreConnector("http://127.0.0.1:8001", transport=httpx.MockTransport(handler))
 
 
 def ok(body, status=200):
@@ -41,10 +41,10 @@ def test_public_hosts_dns_names_credentials_paths_and_other_schemes_are_refused(
 
 def test_the_url_can_come_from_the_environment(monkeypatch):
     monkeypatch.setenv("AIAD_MIA_URL", "http://10.1.2.3:9000")
-    assert MiaConnector().base_url == "http://10.1.2.3:9000"
+    assert CoreConnector().base_url == "http://10.1.2.3:9000"
     monkeypatch.setenv("AIAD_MIA_URL", "http://evil.example")
     with pytest.raises(ConnectorError):
-        MiaConnector()
+        CoreConnector()
 
 
 # ---- it can only GET a fixed allowlist ----
@@ -74,7 +74,7 @@ def test_the_reads_of_the_deleted_market_routes_are_no_longer_allowed():
             c._get(path)
     for gone in ("latest_nifty_context", "decision_history", "session_decisions", "session_ideas", "personal_summary",
                  "paper_trades", "latest_decision"):
-        assert not hasattr(MiaConnector, gone), gone
+        assert not hasattr(CoreConnector, gone), gone
 
 
 def test_no_credentials_or_cookies_are_sent():

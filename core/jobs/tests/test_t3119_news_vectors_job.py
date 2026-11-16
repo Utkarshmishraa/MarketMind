@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import httpx
 
-from jobs import aiad_intake
+from jobs import ai_intake
 from jobs.jobs import load_settings
-from jobs.tests.test_t1206_aiad_intake_loop import token  # noqa: F401 - the shared token fixture
+from jobs.tests.test_t1206_ai_intake_loop import token  # noqa: F401 - the shared token fixture
 
 
 def test_the_chain_asks_for_vectors_before_the_summary_and_the_rest():
@@ -14,7 +14,7 @@ def test_the_chain_asks_for_vectors_before_the_summary_and_the_rest():
     names = [j.name for j in jobs]
     assert "news_summaries" not in names
     job = next(j for j in jobs if j.name == "news_vectors")
-    assert job.module == "jobs.aiad_intake" and job.args == ("--news-vectors",)
+    assert job.module == "jobs.ai_intake" and job.args == ("--news-vectors",)
     assert job.after_close_minutes == 30 and job.require_output is True and job.kite_heavy is False
     assert names.index("news_vectors") < names.index("chain_summary")
 

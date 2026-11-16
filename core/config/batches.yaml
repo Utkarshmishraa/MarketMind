@@ -586,7 +586,7 @@ jobs:
     # embedding model, no GPU), seconds on the live store; after the close only (the chain), never in the session.
     # AI off (exit 3) or an intake holding the store (409) fails this run; the chain's back-off tries again. No Kite
     # call, never an order.
-    module: jobs.aiad_intake
+    module: jobs.ai_intake
     args: ["--refresh"]
     schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order
     trading_days_only: true
@@ -601,7 +601,7 @@ jobs:
     # the ai client token): one queued task on ai's own briefing worker, in the chain because Qwen's day is done here and
     # well before chain_summary, because the night rest stops Ollama after the chain. AI off (exit 3) fails this run; the
     # chain goes on. Reads stored news only, no Kite call, never an order.
-    module: jobs.aiad_intake
+    module: jobs.ai_intake
     args: ["--news-vectors"]
     schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order
     trading_days_only: true

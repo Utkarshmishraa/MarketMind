@@ -142,7 +142,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
         response.headers[SERVER_TIMING] = steps.header()
         if narrative:
             # T-178: ai's grounded Q&A over this idea and its computed review (every figure checked).
-            from ideas.aiad_text import AiadUnavailable, answer
+            from ideas.ai_text import AiadUnavailable, answer
             from ideas.explain import idea_evidence
             try:
                 out = await answer("Explain this idea: why it was opened, what happened to it since, and what the "

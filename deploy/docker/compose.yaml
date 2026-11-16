@@ -754,7 +754,7 @@ services:
       # T-1540: the batches import the ideas store, which hands idea events to ai validation. AIAD_CLIENT_TOKEN_FILE is
       # not set here, so validation stays off in jobs; the address is still the real one, not 127.0.0.1:8766 in this container.
       AIAD_URL: http://ai:8766
-      # T-1206: the loop's knowledge-intake request (jobs.aiad_intake) alone reads the client token, by its own
+      # T-1206: the loop's knowledge-intake request (jobs.ai_intake) alone reads the client token, by its own
       # variable (so the validation above stays off)
       SCHEDULER_AIAD_TOKEN_FILE: /run/aiad/client-token
       # T-1392 Test a day: the requests (ideas' volume, read-only here) and the run folders this service writes

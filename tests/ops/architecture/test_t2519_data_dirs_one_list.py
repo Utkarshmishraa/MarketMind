@@ -83,7 +83,7 @@ URL = "/api/ideas/alerts"
 def test_each_accessor_is_the_old_literal_path_in_a_checkout():
     dd = _data_dirs()
     mia = ROOT / "core"
-    assert dd.MIA_ROOT == mia
+    assert dd.CORE_ROOT == mia
     for name, rel in OLD_LITERALS.items():
         assert getattr(dd, name) == mia / rel, name
 

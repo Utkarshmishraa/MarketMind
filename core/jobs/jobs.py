@@ -14,8 +14,8 @@ from jobs import blackout
 from config_cache import load_yaml
 
 from shared.session import IST   # T-2838: the one IST constant
-MIA_ROOT = Path(__file__).resolve().parents[1]
-CONFIG_PATH = MIA_ROOT / "config" / "batches.yaml"
+CORE_ROOT = Path(__file__).resolve().parents[1]
+CONFIG_PATH = CORE_ROOT / "config" / "batches.yaml"
 
 
 class ConfigError(ValueError):
@@ -24,7 +24,7 @@ class ConfigError(ValueError):
 
 def resolve(path: str | Path) -> Path:
     path = Path(path)
-    return path if path.is_absolute() else MIA_ROOT / path
+    return path if path.is_absolute() else CORE_ROOT / path
 
 
 def _hhmm(value: str, what: str) -> time:

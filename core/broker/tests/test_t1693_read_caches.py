@@ -15,7 +15,7 @@ import pytest
 
 from src.core.swr import SWRCache
 from src.services import ai_gateway, news_reader
-from tests.test_t1159_news_aiad_adapter import FIXTURE, FakeResponse, _aiad_not_marked_down, stored  # noqa: F401
+from tests.test_t1159_news_ai_adapter import FIXTURE, FakeResponse, _aiad_not_marked_down, stored  # noqa: F401
 
 pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase
 

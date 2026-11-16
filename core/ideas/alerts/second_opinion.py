@@ -163,7 +163,7 @@ def fetch_chain(symbol: str, at: str) -> dict | None:
 
 async def _ai_post(path: str, body: dict, timeout: float) -> dict | None:
     from ideas.loopback_url import service_client
-    from shared.contracts.aiad_client import client_token
+    from shared.contracts.ai_client import client_token
     token = client_token()
     if not token:
         return None

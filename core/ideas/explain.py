@@ -1,7 +1,7 @@
 """Evidence for ai's grounded explanation of a trade idea on the Orchestrator dashboard (T-178).
 
 The Orchestrator gathers what the dashboard shows, compacts it and sends it to ai's `market/answer_question`
-(aiad_text.answer). ai answers only from this evidence and checks every figure against it. Advisory only:
+(ai_text.answer). ai answers only from this evidence and checks every figure against it. Advisory only:
 nothing here changes a decision, the mode or the release gate.
 """
 from __future__ import annotations

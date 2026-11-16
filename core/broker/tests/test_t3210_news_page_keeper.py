@@ -14,7 +14,7 @@ import json
 from datetime import datetime, timedelta, timezone
 
 from src.services import ai_gateway, market_state_service as ms, news_reader
-from tests.test_t1159_news_aiad_adapter import FIXTURE, FakeResponse, _aiad_not_marked_down, stored  # noqa: F401
+from tests.test_t1159_news_ai_adapter import FIXTURE, FakeResponse, _aiad_not_marked_down, stored  # noqa: F401
 
 IST = timezone(timedelta(hours=5, minutes=30))
 FRI_SESSION = datetime(2026, 10, 30, 11, 0, tzinfo=IST)   # inside the watched hours of a trading day

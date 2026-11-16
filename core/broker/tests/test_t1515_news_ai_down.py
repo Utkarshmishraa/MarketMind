@@ -9,7 +9,7 @@ import time
 import httpx
 
 from src.services import ai_gateway, news_reader
-from tests.test_t1159_news_aiad_adapter import _aiad_not_marked_down, aiad_answers, stored  # noqa: F401 (fixtures)
+from tests.test_t1159_news_ai_adapter import _aiad_not_marked_down, aiad_answers, stored  # noqa: F401 (fixtures)
 import pytest
 
 pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release gate runs it in the serial phase

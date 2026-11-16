@@ -165,7 +165,7 @@ def build_router(live_store, *, answer_fn: Callable[..., Awaitable[dict]] | None
     async def _answer(question: str, evidence: dict, purpose: str) -> dict:
         if answer_fn is not None:
             return await answer_fn(question, evidence, purpose)
-        from ideas.aiad_text import answer
+        from ideas.ai_text import answer
         return await answer(question, evidence, purpose)
 
     def cached(key: tuple) -> dict | None:
@@ -264,7 +264,7 @@ def build_router(live_store, *, answer_fn: Callable[..., Awaitable[dict]] | None
 
     async def generate(make: Callable[[], Awaitable[dict | None]]) -> dict | None:
         """One explanation (None: a pre-generation found nothing to do). ai unavailable is an answer, not an error."""
-        from ideas.aiad_text import AiadUnavailable
+        from ideas.ai_text import AiadUnavailable
         try:
             async with lock:
                 body = await make()
@@ -405,7 +405,7 @@ def build_router(live_store, *, answer_fn: Callable[..., Awaitable[dict]] | None
         failed = failures.pop(key, None)
         if failed and clock() - failed[0] < FAILED_HOLD_S:
             return failed[1]
-        from ideas.aiad_text import runtime_off
+        from ideas.ai_text import runtime_off
         if await asyncio.to_thread(runtime_off):   # T-3040: known off: said at once, no generation job for this card
             return unavailable(ai_state.AI_OFF_TEXT)
         fut = submit(key, make, asked=True)

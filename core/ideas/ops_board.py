@@ -983,9 +983,9 @@ def _config_facts() -> dict:
 
 def wire(*, status_model: Any, operations: Any, collection: Callable[[], Awaitable[dict]] | None = None,
          ban: Callable[[], dict] | None = None) -> OpsBoard:
-    from ideas import aiad_text, capital_snapshot
+    from ideas import ai_text, capital_snapshot
     return OpsBoard(status_get=status_model.get, summary=operations.summary, store=operations.store,
-                    aiad_cfg=aiad_text._cfg, slow=getattr(operations, "slow", None), collection=collection, ban=ban,
+                    aiad_cfg=ai_text._cfg, slow=getattr(operations, "slow", None), collection=collection, ban=ban,
                     machine=_machine, cash=capital_snapshot.first_read, recorder=session_checks_reader(),
                     contracts=_contract_facts, facts=_config_facts)
 

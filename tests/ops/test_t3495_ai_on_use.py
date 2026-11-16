@@ -161,5 +161,5 @@ def test_the_watchdog_and_run_docker_carry_it():
     for line in ("\nAI_ON_USE=1\n", "\nAI_IDLE_STOP_MINUTES=20\n", "\nAI_NEWS_EVERY_MINUTES=180\n",
                  "\nREST_KEEP_AI_OFF_DAYS=0\n"):
         assert line in conf
-    aiad = (ROOT / "core" / "ideas" / "aiad_text.py").read_text(encoding="utf-8")
+    aiad = (ROOT / "core" / "ideas" / "ai_text.py").read_text(encoding="utf-8")
     assert "ai_demand.note" in aiad

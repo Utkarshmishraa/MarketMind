@@ -133,7 +133,7 @@ def test_tracker_preserves_notes_scope_and_unknown_status():
 
 
 def test_batch_page_lists_aiad_jobs_and_survives_aiad_outage(monkeypatch):
-    from fake_aiad import install
+    from fake_ai import install
     from src.services import development_workspace
 
     install(monkeypatch)

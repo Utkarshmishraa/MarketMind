@@ -7,16 +7,16 @@ import json
 
 import httpx
 
-from jobs import aiad_intake
+from jobs import ai_intake
 from jobs.jobs import load_settings
-from jobs.tests.test_t1206_aiad_intake_loop import token  # noqa: F401 - the shared token fixture
+from jobs.tests.test_t1206_ai_intake_loop import token  # noqa: F401 - the shared token fixture
 
 
 def test_the_chain_refreshes_the_index_after_the_close_and_not_kite_heavy():
     jobs = load_settings().jobs
     names = [j.name for j in jobs]
     job = next(j for j in jobs if j.name == "knowledge_refresh")
-    assert job.module == "jobs.aiad_intake" and job.args == ("--refresh",)
+    assert job.module == "jobs.ai_intake" and job.args == ("--refresh",)
     assert job.after_close_minutes == 30 and job.require_output is True
     assert names.index("knowledge_refresh") < names.index("chain_summary")
 
@@ -28,7 +28,7 @@ def test_the_refresh_posts_to_the_refresh_route_and_reports_the_index(token, tmp
         seen.append(str(request.url))
         return httpx.Response(200, json={"status": "OK", "documents": 25816, "chunks": 31008, "fts_added": 0,
                                          "fts_removed": 0, "seconds": 1.4})
-    code, out = aiad_intake.run(httpx.MockTransport(handler), path=aiad_intake.REFRESH)
+    code, out = ai_intake.run(httpx.MockTransport(handler), path=ai_intake.REFRESH)
     assert code == 0 and seen == ["http://ai:8766/v1/knowledge/refresh"]
     assert out == {"status": "OK", "documents": 25816, "chunks": 31008, "fts_added": 0, "fts_removed": 0, "seconds": 1.4}
 
@@ -37,7 +37,7 @@ def test_main_reports_output_and_a_busy_store_is_retried_not_done(token, tmp_pat
     result = tmp_path / "result.json"
     monkeypatch.setenv("BATCH_RESULT_FILE", str(result))
     monkeypatch.setattr(aiad_intake, "run", lambda **kw: (0, {"status": "OK", "documents": 3}))
-    assert aiad_intake.main(["--refresh"]) == 0
+    assert ai_intake.main(["--refresh"]) == 0
     assert json.loads(result.read_text(encoding="utf-8"))["produced"] == 1
     monkeypatch.setattr(aiad_intake, "run", lambda **kw: (0, {"status": "ALREADY_RUNNING"}))
-    assert aiad_intake.main(["--refresh"]) == 1
+    assert ai_intake.main(["--refresh"]) == 1

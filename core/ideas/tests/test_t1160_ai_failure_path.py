@@ -12,7 +12,7 @@ import time
 import httpx
 import pytest
 
-from ideas import aiad_validation as av
+from ideas import ai_validation as av
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_monitor_links import at, make_idea
 from ideas.tests.test_t1315_contract_owner import _pass

@@ -96,7 +96,7 @@ def test_request_logging_returns_503_for_cancelled_requests():
 def test_knowledge_search_endpoint_returns_citations(monkeypatch, tmp_path):
     from src.services.knowledge_repository import project_market_knowledge_from_snapshot
 
-    from fake_aiad import install
+    from fake_ai import install
 
     install(monkeypatch)
     monkeypatch.setenv("DB_PATH", str(tmp_path / "news.db"))

@@ -669,15 +669,15 @@ def knowledge_evaluate(
 
 
 @knowledge_app.command("intake")
-def knowledge_intake(mia_url: str = typer.Option("", help="ideas service (default: AIAD_MIA_URL)")) -> None:
+def knowledge_intake(core_url: str = typer.Option("", help="ideas service (default: AIAD_MIA_URL)")) -> None:
     """Pull recent Orchestrator evidence from core into the knowledge store (run by a timer)."""
     import json
 
-    from aiad.intelligence.connectors.mia import ConnectorError, MiaConnector
+    from aiad.intelligence.connectors.core import ConnectorError, CoreConnector
     from aiad.knowledge.intake import run_once
 
     try:
-        connector = MiaConnector(mia_url or None)
+        connector = CoreConnector(core_url or None)
     except ConnectorError as exc:
         raise typer.BadParameter(str(exc)) from exc
     out = run_once(connector)

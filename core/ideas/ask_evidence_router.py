@@ -182,7 +182,7 @@ async def _part(make: Callable[[], Awaitable[Any]], timeout: float, label: str) 
 
 
 def _aiad() -> tuple[str, str]:
-    from shared.contracts.aiad_client import client_token
+    from shared.contracts.ai_client import client_token
     return os.getenv("AIAD_URL", "http://127.0.0.1:8766").strip().rstrip("/"), client_token()
 
 

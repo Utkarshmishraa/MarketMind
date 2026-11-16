@@ -13,7 +13,7 @@ import json
 import httpx
 import pytest
 
-from ideas import aiad_text, loopback_url
+from ideas import ai_text, loopback_url
 
 OK = {"job_id": "j1", "status": "done", "result": {"status": "ok", "result": {"text": "SIMULATED"},
                                                      "model_path": [{"model_id": "qwen3:8b", "location": "local"}]}}
@@ -42,19 +42,19 @@ def _wire(monkeypatch, respond):
 
 def test_the_answer_sends_its_budget_and_waits_only_a_network_margin_longer(monkeypatch):
     seen = _wire(monkeypatch, lambda r: httpx.Response(200, json=OK))
-    out = asyncio.run(aiad_text.answer("why?", {"idea": {}}, "desk_explain"))
+    out = asyncio.run(ai_text.answer("why?", {"idea": {}}, "desk_explain"))
     assert out["answer"] == "SIMULATED"
     post = seen["requests"][0]
-    assert post.url.params["wait"] == str(aiad_text.ANSWER_BUDGET_S)
-    assert json.loads(post.content)["constraints"] == {"priority": "normal", "budget_seconds": aiad_text.ANSWER_BUDGET_S}
-    assert seen["deadlines"] == [aiad_text.ANSWER_BUDGET_S + aiad_text.NETWORK_MARGIN_S]
+    assert post.url.params["wait"] == str(ai_text.ANSWER_BUDGET_S)
+    assert json.loads(post.content)["constraints"] == {"priority": "normal", "budget_seconds": ai_text.ANSWER_BUDGET_S}
+    assert seen["deadlines"] == [ai_text.ANSWER_BUDGET_S + ai_text.NETWORK_MARGIN_S]
 
 
 def test_an_aiad_timed_out_answer_is_a_plain_unavailable(monkeypatch):
     _wire(monkeypatch, lambda r: httpx.Response(200, json={"job_id": "j1", "status": "timed_out",
                                                             "error": "no answer within the caller's time budget"}))
-    with pytest.raises(aiad_text.AiadUnavailable, match=f"^AI service timed out: no answer within {aiad_text.ANSWER_BUDGET_S} s"):
-        asyncio.run(aiad_text.answer("why?", {"idea": {}}, "desk_explain"))
+    with pytest.raises(ai_text.AiadUnavailable, match=f"^AI service timed out: no answer within {ai_text.ANSWER_BUDGET_S} s"):
+        asyncio.run(ai_text.answer("why?", {"idea": {}}, "desk_explain"))
 
 
 def test_a_202_stops_the_job_nobody_will_collect(monkeypatch):
@@ -64,8 +64,8 @@ def test_a_202_stops_the_job_nobody_will_collect(monkeypatch):
         return httpx.Response(200, json={"cancelled": True})
 
     seen = _wire(monkeypatch, respond)
-    with pytest.raises(aiad_text.AiadUnavailable, match="timed out"):
-        asyncio.run(aiad_text.generate("p", "review"))
+    with pytest.raises(ai_text.AiadUnavailable, match="timed out"):
+        asyncio.run(ai_text.generate("p", "review"))
     assert [(r.method, r.url.path) for r in seen["requests"]] == [
         ("POST", "/v1/intelligence/analyze"), ("DELETE", "/v1/intelligence/jobs/j9")]
-    assert json.loads(seen["requests"][0].content)["constraints"]["budget_seconds"] == aiad_text.GENERATE_BUDGET_S
+    assert json.loads(seen["requests"][0].content)["constraints"]["budget_seconds"] == ai_text.GENERATE_BUDGET_S

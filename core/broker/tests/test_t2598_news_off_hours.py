@@ -17,7 +17,7 @@ import threading
 from datetime import datetime, timedelta, timezone
 
 from src.services import ai_gateway, market_state_service as ms, news_reader
-from tests.test_t1159_news_aiad_adapter import FIXTURE, FakeResponse, _aiad_not_marked_down, stored  # noqa: F401
+from tests.test_t1159_news_ai_adapter import FIXTURE, FakeResponse, _aiad_not_marked_down, stored  # noqa: F401
 
 IST = timezone(timedelta(hours=5, minutes=30))
 SUN = datetime(2026, 11, 1, 11, 0, tzinfo=IST)           # weekend (the live measurement)

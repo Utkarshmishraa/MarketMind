@@ -7,9 +7,9 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-MIA_ROOT = Path(__file__).resolve().parents[2]  # shared.observability lives at the core root
-if str(MIA_ROOT) not in sys.path:
-    sys.path.append(str(MIA_ROOT))
+CORE_ROOT = Path(__file__).resolve().parents[2]  # shared.observability lives at the core root
+if str(CORE_ROOT) not in sys.path:
+    sys.path.append(str(CORE_ROOT))
 
 from src.controllers import broker_controller  # noqa: E402
 from src.services import broker_positions as bp  # noqa: E402

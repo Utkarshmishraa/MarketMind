@@ -6002,7 +6002,7 @@ settings:
     - 2
     require_output: false
   - name: knowledge_refresh
-    module: jobs.aiad_intake
+    module: jobs.ai_intake
     args:
     - --refresh
     schedule:
@@ -6014,7 +6014,7 @@ settings:
     kite_heavy: false
     require_output: true
   - name: news_vectors
-    module: jobs.aiad_intake
+    module: jobs.ai_intake
     args:
     - --news-vectors
     schedule:
@@ -11448,9 +11448,9 @@ code_constants:
      meaning: "below this a held-out cell supports no verdict beyond 'no edge'"}
   - {file: core/strategy_lab/user_replay.py, name: ATR_LEN, class: TRADING_VALUE, value: 14, status: UNVALIDATED,
      meaning: "ATR length (Wilder's 14, a convention)"}
-  - {file: core/ideas/aiad_validation.py, class: OPERATIONS, names: ["COOLDOWN_SECONDS", "DEADLINE_SECONDS", "IDEA_FRESHNESS_SLACK_SECONDS", "MAX_PENDING"],
+  - {file: core/ideas/ai_validation.py, class: OPERATIONS, names: ["COOLDOWN_SECONDS", "DEADLINE_SECONDS", "IDEA_FRESHNESS_SLACK_SECONDS", "MAX_PENDING"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/aiad_text.py, class: OPERATIONS, names: ["ANSWER_BUDGET_S", "EXPLAIN_BUDGET_S", "GENERATE_BUDGET_S", "NETWORK_MARGIN_S", "OFF_PROBE_TIMEOUT_S", "OFF_RECHECK_S"],
+  - {file: core/ideas/ai_text.py, class: OPERATIONS, names: ["ANSWER_BUDGET_S", "EXPLAIN_BUDGET_S", "GENERATE_BUDGET_S", "NETWORK_MARGIN_S", "OFF_PROBE_TIMEOUT_S", "OFF_RECHECK_S"],
      reason: "T-2451: the time budget sent to ai with each AI text request and the network margin on top; T-3040: how often and how long the model read is tried while the AI is off: plumbing with no trading value"}
   - {file: core/ideas/alert_acks.py, class: OPERATIONS, names: ["ACK_WINDOW_MAX_DAYS", "ACK_WINDOW_SESSIONS", "DEFAULT_LOOKBACK_HOURS", "DEFAULT_SNOOZE_MINUTES", "MAX_DISMISS", "MAX_FIELD"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}

@@ -130,7 +130,7 @@ def test_the_note_carries_the_explainer_only_for_the_owner(store, owner, monkeyp
                                                                                              "words": "explanation unavailable: TimeoutError"}))
     monkeypatch.setattr("ideas.explain.idea_evidence", lambda idea, review, quote: {"idea": {"direction": "bullish", "card_state": {}}})
     monkeypatch.setattr("ideas.explain.quote_basis", lambda cs: {})
-    monkeypatch.setattr("ideas.aiad_text.runtime_off", lambda: False)
+    monkeypatch.setattr("ideas.ai_text.runtime_off", lambda: False)
     headers = {"x-marketmind-owner-read": "1"} if owner else {}
     body = TestClient(app).get("/api/ideas/desk/ai/explain", params={"idea_id": "IDEA-1"}, headers=headers).json()
     assert body["available"] is True

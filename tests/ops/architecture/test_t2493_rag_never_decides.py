@@ -6,7 +6,7 @@ research) through its imports inside core and fails when one of them reaches the
 - by text: the knowledge routes (``/v1/knowledge``), Ask (``/v1/ask``), the library-reading desk task
   (``"answer_question"``), core's knowledge client, or the ai library functions;
 - by import: an ai knowledge / library / Ask module, core's knowledge client, or an Orchestrator module that calls ai
-  for text (``aiad_text``, ``desk_ai_router``, ``ask_evidence_router``).
+  for text (``ai_text``, ``desk_ai_router``, ``ask_evidence_router``).
 
 EXPLANATION lists the few decision-area files allowed to reach it, each because it only EXPLAINS a result to the
 trader and its answer goes back to the screen, never into a decision; NOT_REACHING lists modules on the import path that
@@ -28,7 +28,7 @@ DECISION_SCOPE = ("core/ideas/ideas/*", "core/ideas/alerts/*", "core/ideas/alert
 LIBRARY_TEXT = re.compile(r"/v1/knowledge|/v1/ask\b|[\"']answer_question[\"']|\bknowledge_client\b|"
                           r"\bsearch_knowledge\s*\(|\bfind_documents\s*\(")
 LIBRARY_MODULES = ("aiad.knowledge", "aiad.intelligence.library", "aiad.intelligence.ask", "aiad.intelligence.runner",
-                   "src.services.knowledge_client", "ideas.aiad_text",
+                   "src.services.knowledge_client", "ideas.ai_text",
                    "ideas.ask_evidence_router")
 
 EXPLANATION = {
@@ -37,9 +37,9 @@ EXPLANATION = {
         "trader (answer_question); the text is returned on the review screen and stored nowhere the engine reads",
 }
 NOT_REACHING = {
-    "core/ideas/aiad_validation.py":
+    "core/ideas/ai_validation.py":
         "the advisory idea check calls market/explain_decision (AI service runner._run_text; only answer_question reads the "
-        "library) and imports aiad_text only for the client token; its verdict never changes the idea or its alert "
+        "library) and imports ai_text only for the client token; its verdict never changes the idea or its alert "
         "(ideas/store.py)",
 }
 # the explanation routes outside the decision scope that DO call the library (named so a rename is noticed)

@@ -31,8 +31,8 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "timing: asserts wall-clock time; the release gate runs the file in its serial phase")
 
 AI_APP_ROOT = Path(__file__).resolve().parents[1]
-MIA_ROOT = Path(__file__).resolve().parents[2]
-for candidate in (MIA_ROOT, AI_APP_ROOT):
+CORE_ROOT = Path(__file__).resolve().parents[2]
+for candidate in (CORE_ROOT, AI_APP_ROOT):
     if str(candidate) not in sys.path:
         sys.path.insert(0, str(candidate))
 

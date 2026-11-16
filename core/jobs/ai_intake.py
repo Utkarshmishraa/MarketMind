@@ -3,7 +3,7 @@ T-2143: with --refresh, the knowledge index refresh instead (the after-close cha
 T-3119: with --news-vectors, ai's meaning vectors of the day's news reports (the after-close chain job news_vectors,
 before chain_summary so the local model is still up): one task queued on ai's briefing worker.
 
-    python -m jobs.aiad_intake [--refresh | --news-vectors]
+    python -m jobs.ai_intake [--refresh | --news-vectors]
 
 POST {AIAD_URL}/v1/knowledge/intake (or /v1/knowledge/refresh, /v1/news/embed) with the ai client token (the file
 named by SCHEDULER_AIAD_TOKEN_FILE). ai runs it in its own container and store (the jobs image has no ai package and
@@ -27,7 +27,7 @@ FIELDS = {INTAKE: ("observed", "indexed"), REFRESH: ("documents", "chunks", "fts
 
 
 def run(transport: httpx.BaseTransport | None = None, timeout: float = 120.0, path: str = INTAKE) -> tuple[int, dict]:
-    from shared.contracts.aiad_client import client_token
+    from shared.contracts.ai_client import client_token
     base = os.getenv("AIAD_URL", "http://127.0.0.1:8766").strip().rstrip("/")
     token = client_token(TOKEN_FILE_ENV)
     if not token:

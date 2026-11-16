@@ -14,7 +14,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import ai_state
-from ideas import aiad_text, loopback_url
+from ideas import ai_text, loopback_url
 
 REQ = httpx.Request("POST", "http://ai:8766/v1/intelligence/analyze")
 RAW = ("generation unavailable: no installed local model with the required capabilities (text); "
@@ -35,13 +35,13 @@ def _aiad_answers(monkeypatch, data_quality: dict) -> None:
 
 def test_a_down_model_runtime_is_the_ai_off_text(monkeypatch):
     _aiad_answers(monkeypatch, {"purpose": "desk_explain", "runtime": ai_state.RUNTIME_DOWN})
-    with pytest.raises(aiad_text.AiadUnavailable, match="^AI is off: start it on System$"):
-        asyncio.run(aiad_text.answer("why?", {"idea": {}}, "desk_explain"))
+    with pytest.raises(ai_text.AiadUnavailable, match="^AI is off: start it on System$"):
+        asyncio.run(ai_text.answer("why?", {"idea": {}}, "desk_explain"))
 
 
 def test_no_model_fitting_with_the_runtime_up_is_still_a_failure(monkeypatch):
     _aiad_answers(monkeypatch, {"purpose": "desk_explain"})
-    with pytest.raises(aiad_text.AiadUnavailable) as err:
-        asyncio.run(aiad_text.answer("why?", {"idea": {}}, "desk_explain"))
+    with pytest.raises(ai_text.AiadUnavailable) as err:
+        asyncio.run(ai_text.answer("why?", {"idea": {}}, "desk_explain"))
     assert str(err.value).startswith("generation unavailable: no installed local model")
 

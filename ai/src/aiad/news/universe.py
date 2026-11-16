@@ -117,7 +117,7 @@ def path() -> Path:
 
 
 def _http_fetch(base_url: str) -> Fetch:
-    from aiad.intelligence.connectors.mia import validate_base_url   # private-network service names only
+    from aiad.intelligence.connectors.core import validate_base_url   # private-network service names only
     base = validate_base_url(base_url)
 
     def fetch(exchange: str) -> list[dict]:

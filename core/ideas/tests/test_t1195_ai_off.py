@@ -13,7 +13,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import ai_state
-from ideas import aiad_text, loopback_url
+from ideas import ai_text, loopback_url
 
 REQ = httpx.Request("POST", "http://ai:8766/v1/intelligence/analyze")
 
@@ -39,6 +39,6 @@ def test_orchestrator_ai_calls_raise_the_off_text(monkeypatch):
         raise httpx.ConnectError("[Errno -2] Name or service not known", request=REQ)
 
     monkeypatch.setattr(loopback_url, "within", refused)
-    with pytest.raises(aiad_text.AiadUnavailable, match="^AI is off: start it on System$"):
-        asyncio.run(aiad_text.answer("why?", {"idea": {}}, "desk_explain"))
+    with pytest.raises(ai_text.AiadUnavailable, match="^AI is off: start it on System$"):
+        asyncio.run(ai_text.answer("why?", {"idea": {}}, "desk_explain"))
 

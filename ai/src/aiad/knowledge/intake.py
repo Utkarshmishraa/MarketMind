@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from typing import Any
 
-from aiad.intelligence.connectors.mia import ConnectorError, MiaConnector
+from aiad.intelligence.connectors.core import ConnectorError, CoreConnector
 from aiad.knowledge import store
 
 REVIEW_FIELDS = ("idea_id", "instrument", "outcome", "result_pct", "entry", "initial_stop", "targets",
@@ -51,7 +51,7 @@ def _index(kind: str, key: str, evidence: dict[str, Any], received: str) -> bool
     return bool(result.get("updated")) and not result.get("locked")
 
 
-def run_once(connector: MiaConnector) -> dict[str, Any]:
+def run_once(connector: CoreConnector) -> dict[str, Any]:
     _schema()
     received = datetime.now(UTC).isoformat()
     observed = indexed = 0
