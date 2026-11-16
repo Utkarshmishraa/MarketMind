@@ -460,16 +460,11 @@ describe('T-2507 Dashboard cards in urgency order (act now, watch, info)', () =>
     expect(cards.find(c => c.id === 'bank').title).toBe('Bank NIFTY today');
     expect(cards.find(c => c.id === 'n50').title).toBe('NIFTY 50 today');
   });
-  it('keeps the heatmap wide beside one-column cards on three and four columns (T-1765)', () => {
-    const view = buildView(inputs(ist(D, '11:00:00')));
-    for (const cols of [3, 4]) {
-      const cards = dashboardCards({view, ui, set, universe, cols});
-      expect(cards.find(c => c.id === 'heat').w, `cols ${cols}`).toBeGreaterThanOrEqual(2);
-      // owner 12 Nov 2026: the pick lists keep two columns so their tiles sit side by side; every other card is one column
-      const lists = new Set(['desk', 'watchlist', 'provisional', 'watchlist-results']);
-      expect(cards.filter(c => c.id !== 'heat' && !lists.has(c.id)).every(c => (c.w || 1) === 1), 'other cards are one column').toBe(true);
-    }
-    expect(LAYOUT.dashboardHeat.byCols['2']).toBeUndefined();
+  it('T-3663: the heatmap is a full-width row (layout.json grid.fullRow), never a sized grid card', () => {
+    const cards = dashboardCards({view: buildView(inputs(ist(D, '11:00:00'))), ui, set, universe});
+    expect(LAYOUT.grid.fullRow).toContain('heat');
+    expect(cards.find(c => c.id === 'heat').w).toBeUndefined();
+    expect(LAYOUT.dashboardHeat.byCols).toBeUndefined();
   });
 });
 

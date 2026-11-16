@@ -7,8 +7,7 @@
 // and Trades show them once; option positions are the Options page's and the stories the News page's.
 // The index answer is the shell's one /api/market/indices read (hooks/useMarketIndices, no timer of this page).
 // Decides nothing: no Approve/Reject, no buy/sell words; the research drawer opens on demand only.
-import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
-import {LAYOUT} from '@/lib/ui-layout.js';
+import {useEffect, useMemo, useState} from 'react';
 import {PageLayout, useDrawer, AgeChip, useAgeNow, useNow, DetailPanel, ReadError, Loading} from '@/components/ui';
 import {lastGoodText} from '@/lib/read-failure';
 import {ageOf} from '@/components/ui/KpiStrip';
@@ -22,7 +21,6 @@ import {
 } from './model';
 import {breadthView, closedUntil, gapFor} from '@/lib/market-day';
 
-const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 import {dayLabel, istNow, nearestSession} from '@/lib/market-calendar';
 import {isAfterClose, phaseAt, phaseAuctionNote} from '@/lib/session-phase';
 import {orderedSections, pageOrder} from '@/lib/urgency';
@@ -44,7 +42,6 @@ const FAVOURITES = ['NIFTY 50', 'NIFTY BANK', 'NIFTY NEXT 50', 'NIFTY 100'];
 const INDEX_KEY = 'mia.dash.index';
 const LAST_CLOSE_KEY = 'mia.dash.last-close.v1';
 const FOCUS_INDEX = 'NSE:NIFTY 500';   // the sector map of every pick (the heatmap's own member list)
-const LIST_CARDS = new Set(['watchlist', 'provisional', 'watchlist-results']);   // pickCards.jsx (owner 12 Nov 23:55: the desk card is one line, not a list)
 const PRE_PHASES = new Set(['EARLY', 'PREOPEN']);
 const CLOSE_CACHE_PHASES = new Set(['POSTAUCTION', 'CLOSED']);
 const CLOSED_PHASES = new Set(['EARLY', 'CLOSED', 'POSTAUCTION', 'HOLIDAY', 'WEEKEND']);
@@ -168,37 +165,11 @@ function GlossaryLink() {
 }
 
 /**
- * T-1765: the heatmap's size for a grid of `cols` drawn columns (layout.json dashboardHeat). On a listed column count it
- * is wide and every other card one column wide (`narrowSides`). T-2507 (design 8.2): its place is its urgency's, an Info
- * card after the Watch cards (order.json), no longer the second card.
- */
-export function heatPlacement(cols) {
-  const conf = LAYOUT.dashboardHeat;
-  const at = cols ? conf.byCols[String(cols)] : null;
-  return at ? {w: at.w, narrowSides: true} : {w: conf.default.w, narrowSides: false};
-}
-
-/** The grid's drawn column count (CardGrid publishes it as data-grid-cols once it has fitted its width); null before. */
-function useDrawnGridCols(ref) {
-  const [cols, setCols] = useState(null);
-  useIsoLayoutEffect(() => {
-    const root = ref.current;
-    if (!root) return undefined;
-    const read = () => { const n = Number(root.querySelector('.ui-grid')?.dataset.gridCols) || null; setCols(prev => (prev === n ? prev : n)); };
-    read();
-    const mo = new MutationObserver(read);
-    mo.observe(root, {subtree: true, attributes: true, attributeFilter: ['data-grid-cols']});
-    return () => mo.disconnect();
-  }, [ref]);
-  return cols;
-}
-
-/**
  * The cards of this page in reading order (the template places them, each as tall as its content): design 8.2 urgency,
  * act now (Trade ideas), then watch (NIFTY plan, NIFTY 50 today, Bank NIFTY today, Events), then info (Sectors,
  * Biggest moves, the heatmap, the phase card), each level in order.json's phase order.
  */
-export function dashboardCards({view, ui, set, universe, sparks = {}, cols = null, pagePhase = 'session', now = Date.now(), pending = false}) {
+export function dashboardCards({view, ui, set, universe, sparks = {}, pagePhase = 'session', now = Date.now(), pending = false}) {
   const {phase} = view;
   const stale = view.staleSeconds ?? undefined;
   const closed = view.closed;
@@ -255,9 +226,9 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
   return finish(cards, true);
 
   function finish(list, withHeat = false) {
-  const where = heatPlacement(cols);
   // the heatmap's age sits in its footer: its head holds the index chooser and order, which must not move when an age arrives
-  const heat = {id: 'heat', title: `${picked} heatmap`, urgency: 'info', w: where.w,
+  // T-3663 (owner 16 Nov 2026): the heatmap is a full-width row under every card (layout.json grid.fullRow), not a grid card
+  const heat = {id: 'heat', title: `${picked} heatmap`, urgency: 'info',
       chip: <HeatControls mode={ui.heatMode} onMode={set.heatMode} choices={view.choices} more={view.more} selected={ui.selected} onSelect={set.selected} />,
       body: <HeatBody universe={universe} groups={view.groups} mode={ui.heatMode} onOpen={set.research} frozen={view.frozen} fresh={view.heatFresh} focus={heatFocus(view.groups, ui.focus)} />,
       // T-1076: last-close values carry their session date ("last close · Fri 16 Oct"), not just "close"
@@ -265,10 +236,7 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
         ? view.heatFresh.text : heatAge.asOf ? <CardAge {...heatAge} /> : null}</span>{view.heatFresh?.closed || heatAge.asOf ? ' · ' : null}Price moves only, not a recommendation · never an order</span><GlossaryLink /></>};
   const reads = {n50: 'indices', bank: 'indices', 'every-index': 'indices', events: 'plan', phase: 'plan', watchlist: 'plan', provisional: 'plan', 'watchlist-results': 'plan', sectors: 'companies', moves: 'companies', heat: universe.error ? 'companies' : 'catalogue', desk: 'monitor'};
   const shown = (withHeat ? [...list, heat] : list).map(card => withReadFailure(card, view.readFailures?.[reads[card.id]]));
-  const ordered = orderedSections('dashboard', pagePhase, shown, card => card.urgency, pageOrder('dashboard', pagePhase));
-  // T-1765: beside the wide heatmap every other card is one column wide (each as tall as its content, T-2115), except
-  // the pick lists (owner 12 Nov 2026: their tiles sit side by side, not in one long column; pickCards LIST_W)
-  return where.narrowSides ? ordered.map(c => (c.id === 'heat' || LIST_CARDS.has(c.id) ? c : {...c, w: 1})) : ordered;
+  return orderedSections('dashboard', pagePhase, shown, card => card.urgency, pageOrder('dashboard', pagePhase));
   }
 }
 
@@ -278,13 +246,11 @@ export function DashboardView({view, ui, set, universe, now, sparks = {}, aiHidd
   const phaseId = view.phase?.id;
   const pagePhase = phaseId === 'PREOPEN' || phaseId === 'EARLY' ? 'preopen' : ['CLOSED', 'HOLIDAY', 'WEEKEND'].includes(phaseId) ? 'closed' : 'session';
   // CLS 0: the grid area is reserved and filled once, when the reads that decide which cards exist have answered
-  const mainRef = useRef(null);
-  const cols = useDrawnGridCols(mainRef);
   // T-2555: the cards that always exist show from the start (titles, loading boxes of their final size); the live page
   // inserts them one frame after it mounts, never in the frame that replaces the placeholder
-  const cards = view.cardsPending && !drawPending ? [] : dashboardCards({view, ui, set, universe, sparks, cols, pagePhase, now: now ?? Date.now(), pending: Boolean(view.cardsPending)});
+  const cards = view.cardsPending && !drawPending ? [] : dashboardCards({view, ui, set, universe, sparks, pagePhase, now: now ?? Date.now(), pending: Boolean(view.cardsPending)});
   return (
-    <main ref={mainRef} className={`${styles.scope} ${styles.screen}`} data-page="dashboard" data-phase={view.phase.id}>
+    <main className={`${styles.scope} ${styles.screen}`} data-page="dashboard" data-phase={view.phase.id}>
       <h1 className="ui-sr">Home</h1>
       {/* phone only (inventory DASH-30): jump to a section of the stacked cards */}
       <nav className={styles.phoneTabs} aria-label="Home sections">

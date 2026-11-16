@@ -160,11 +160,17 @@ export default function KpiStrip({kpis, label = 'Key figures'}: {kpis: Kpi[]; la
   const last = Math.min(visible, list.length) - 1;
   return (
     <div ref={ref} className="ui-kpis" role="group" aria-label={label} data-kpi-count={list.length} data-kpi-visible={visible}
-      data-kpi-ready={ready ? 'true' : undefined}>
+      data-kpi-ready={ready ? 'true' : undefined} style={kpiFillStyle(list.length)}>
       {list.map((kpi, i) => <KpiCard key={kpi.id} kpi={kpi} now={now} hidden={i >= visible} extra={i === last ? list.slice(visible) : NO_EXTRA} latest={latest} />)}
     </div>
   );
 }
+
+/** T-3663 (owner 16 Nov 2026: the KPI row never leaves an empty slot): a page with fewer KPIs than the fewest columns any
+ *  breakpoint gives (layout.json bp.*.kpis) draws exactly that many columns, so its tiles fill the row on every width;
+ *  with more, the breakpoint's --kpis columns and the rest folded behind the last tile, as before. */
+const FEWEST_KPI_COLS = Math.min(...Object.values(LAYOUT.bp as Record<string, {kpis?: number}>).map((b) => b.kpis ?? Infinity));
+export const kpiFillStyle = (n: number) => (n > 0 && n <= FEWEST_KPI_COLS ? {'--kpi-cols': String(n)} as React.CSSProperties : undefined);
 
 /** How many KPI tiles are shown: on the phone (portrait or held sideways: the one phone query) every tile, wrapped;
  *  otherwise the strip's grid columns at this width, the rest folded behind the last tile. */

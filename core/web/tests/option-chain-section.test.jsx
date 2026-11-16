@@ -97,6 +97,8 @@ describe('Option chain big tables: picking another expiry', () => {
     }
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     globalThis.self ??= globalThis;   // a table's chart library reads `self` while it mounts
+    // T-3663: the Option chart is always shown (a full-width row), so the mounted page opens its live price stream
+    globalThis.EventSource ??= class { close() {} addEventListener() {} removeEventListener() {} };
     globalThis.fetch = async url => { asked.push(String(url)); return {ok: true, status: 200, json: async () => ({...F.CHAIN, expiry: '2026-10-20'})}; };
     ({createRoot} = await import('react-dom/client'));
   });
