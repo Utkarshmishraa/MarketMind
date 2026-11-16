@@ -1642,6 +1642,10 @@ def _stamp_desk(store, lanes: dict[str, list[dict]], now: datetime, writes: bool
 # engineering count (one pass may be a passing store lock), not a market value
 SEND_FAILED_PASSES = 2
 READY_SEND_CAUSE = "READY_ALERT_NOT_SENT"
+# review A F-12: the options alert lane failed on this many one-minute closes in a row (option_lane.live.LiveLane sets
+# store.option_lane_failed_closes; 0 after a close that finished): the monitoring alert, cleared by a finished close
+LANE_FAILED_CLOSES = 2
+LANE_FAILED_CAUSE = "OPTION_LANE_FAILED"
 
 
 def _send_streak(store, failed: bool) -> None:
@@ -1848,7 +1852,8 @@ def monitoring_causes(store, state: dict, tracker_reason: str | None) -> list[st
     """T-1187: why this pass could not watch approved trades (or, T-3111, could not read its rules). POSITIONS_UNREADABLE: the Tracker read failed while an
     approved idea is waiting or bought; APPROVED_DATA_STALE: every bought approved idea's price is stale (a single stale
     position is QUOTE_STALE, its own Desk check); READY_ALERT_NOT_SENT (review A F-19): a confirmed alert was not sent
-    on SEND_FAILED_PASSES worker passes in a row."""
+    on SEND_FAILED_PASSES worker passes in a row; OPTION_LANE_FAILED (review A F-12): the options alert lane failed on
+    LANE_FAILED_CLOSES closes in a row."""
     causes = []
     # T-3111: rules that could not be read inside the last save (IdeaStore.last_save.rules_unreadable): it saved with those
     # rules off. Named here, so it is an alert until a save reads them again, never only a line nobody reads.
@@ -1860,6 +1865,8 @@ def monitoring_causes(store, state: dict, tracker_reason: str | None) -> list[st
         causes.append("APPROVED_DATA_STALE")
     if int(getattr(store, "ready_send_failures", 0) or 0) >= SEND_FAILED_PASSES:   # review A F-19
         causes.append(READY_SEND_CAUSE)
+    if int(getattr(store, "option_lane_failed_closes", 0) or 0) >= LANE_FAILED_CLOSES:   # review A F-12
+        causes.append(LANE_FAILED_CAUSE)
     return causes
 
 

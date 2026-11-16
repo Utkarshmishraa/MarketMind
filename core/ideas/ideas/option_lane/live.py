@@ -132,11 +132,16 @@ class LiveLane:
                 results = await runner.run_bar_close(at, deps)
                 self.service.state["option_lane"] = {**runner.summary(at, results),
                                                      **await self._alert_counts(deps, at)}
+                self.service.store.option_lane_failed_closes = 0
                 self.confirm_soon(results)
             except Exception as exc:   # noqa: BLE001 - this close does nothing, the next close carries on
                 self.service.state["option_lane"] = {"at": at.isoformat(),
                                                      "state": f"failed: {type(exc).__name__}: {exc}"[:300]}
-                _log.warning("option_lane_close_failed error=%s", type(exc).__name__, exc_info=True)
+                # review A F-12: closes failed in a row; monitor.monitoring_causes turns it into the monitoring alert
+                store = self.service.store
+                store.option_lane_failed_closes = int(getattr(store, "option_lane_failed_closes", 0) or 0) + 1
+                _log.warning("option_lane_close_failed error=%s closes_in_a_row=%d", type(exc).__name__,
+                             store.option_lane_failed_closes, exc_info=True)
         self.task = asyncio.ensure_future(run())
         return self.task
 
