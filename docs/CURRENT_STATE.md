@@ -26,7 +26,7 @@
 - 16 Nov 04:28 IST · `b8a991ed` · deployed, check passed · every service at b8a991ed; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (121):
+**Open P0/P1 tickets** (122):
 
 - T-3094 P0 (in progress): Deep review of the idea-to-notification system: every limit with source and evidence, past patches, root caus…
 - T-3188 P0 (in review): Data lost in session is always backfilled: from Kite history, or the whole day refetched once connected
@@ -53,7 +53,7 @@
 - T-3249 P1 (in review): Oscillators and crossovers backtested per market type (bull, sideways, bear) on the same timeframes
 - T-3259 P1 (in review): Special sessions: the Desk says 'no setups today yet' for index options when the staged lane deliberately doe…
 - T-3289 P1 (todo): System 10 Nov owner marks: collector shown Unavailable/Restart while resting; old tick gaps (19 Oct-2 Nov) as…
-- … and 96 more (Development page)
+- … and 97 more (Development page)
 
 **Waits on the owner** (5; the Development page's Needs you rule):
 
@@ -63,7 +63,7 @@
 - T-3524 (in review): deeper F&O membership history so research grades can use the dated list (follow-up T-3500)
 - T-3658 (in review): OWNER DECISION: index puts in a downtrend and the 3-open cap
 
-**In-session checks pending** (22; open tickets whose notes say Monday or in session):
+**In-session checks pending** (21; open tickets whose notes say Monday or in session):
 
 - T-2273 (in review): [perf] api market-data /api/market/historical/{instrument_token}/{interval} over budget
 - T-2891 (in review): Past-session Day Review read takes 4.9 s in session (GET /api/ideas/day-review?session=2026-11-04, budget 500…
@@ -80,7 +80,6 @@
 - T-3623 (in progress): Local AI reads: numeric model predicts, Qwen explains; base rate in prompt; every read scored; structured out…
 - T-3641 (in review): S3 Broker polls Kite margins every ~30 s off-market while the session is invalid (503 errors + warnings in th…
 - T-3653 (in review): Trades: Chance to recover by expiry card (owner 15 Nov, Tue 17 Nov expiry)
-- T-3658 (in review): OWNER DECISION: index puts in a downtrend and the 3-open cap
 - T-3659 (in review): Every recorded index shown wherever NIFTY/BANKNIFTY are (owner 16 Nov)
 - T-3676 (in review): S2 market-data option_candles answers 500: chain.py fromisoformat TypeError (16 Nov 06:44, 07:15)
 - T-3677 (in review): S2 Broker writes 0 rows to the central log store
