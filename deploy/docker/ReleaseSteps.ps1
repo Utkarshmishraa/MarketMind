@@ -32,19 +32,49 @@ function Invoke-MmReleaseSteps {
     # Runs the steps in order (each @{ Name; Run = { ... exit code } }), times each, and stops at the first one that does
     # not return 0: the rest are 'not run'. Returns @{ Rows = @(@{ Name; Seconds; Exit; Status }); Exit = the first
     # failure's exit code or 0 }. A step that throws counts as exit 1.
-    param([Parameter(Mandatory)] [object[]]$Steps, [scriptblock]$Clock = { [DateTime]::UtcNow })
-    $rows = @(); $exit = 0
+    # Pipeline 17 Nov 2026: a step may carry When = { '' to run it, or the reason it is not needed }: that step is
+    # 'skipped' (exit 0, the release goes on, the reason in the row's Note). -Progress prints one plain line per step
+    # (step i/n, then its result and seconds), so a long release shows where it is.
+    param([Parameter(Mandatory)] [object[]]$Steps, [scriptblock]$Clock = { [DateTime]::UtcNow }, [switch]$Progress)
+    $rows = @(); $exit = 0; $i = 0
     foreach ($s in $Steps) {
-        if ($exit -ne 0) { $rows += @{ Name = $s.Name; Seconds = $null; Exit = $null; Status = 'not run' }; continue }
+        $i++
+        if ($exit -ne 0) { $rows += @{ Name = $s.Name; Seconds = $null; Exit = $null; Status = 'not run'; Note = '' }; continue }
+        $why = ''
+        if ($s.When) { try { $why = "$(& $s.When)".Trim() } catch { $why = '' } }   # cannot tell = run it
+        if ($why) {
+            $rows += @{ Name = $s.Name; Seconds = 0; Exit = 0; Status = 'skipped'; Note = $why }
+            if ($Progress) { Write-Host "[mm] release step $i/$($Steps.Count) $($s.Name): skipped, $why" }
+            continue
+        }
+        if ($Progress) { Write-Host "[mm] release step $i/$($Steps.Count) $($s.Name): running" }
         $t0 = & $Clock
         try { $code = & $s.Run; $code = @($code)[-1] } catch { Write-Host "[mm] $($s.Name): $($_.Exception.Message)"; $code = 1 }
         if ($null -eq $code -or "$code" -notmatch '^-?\d+$') { $code = 1 }
         $code = [int]$code
         $secs = [int][Math]::Round(((& $Clock) - $t0).TotalSeconds)
-        $rows += @{ Name = $s.Name; Seconds = $secs; Exit = $code; Status = $(if ($code -eq 0) { 'passed' } else { 'FAILED' }) }
+        $rows += @{ Name = $s.Name; Seconds = $secs; Exit = $code; Status = $(if ($code -eq 0) { 'passed' } else { 'FAILED' }); Note = '' }
+        if ($Progress) { Write-Host "[mm] release step $i/$($Steps.Count) $($s.Name): $($rows[-1].Status) in $secs s" }
         if ($code -ne 0) { $exit = $code }
     }
     return @{ Rows = $rows; Exit = $exit }
+}
+
+function Get-MmCollectorReleaseSkip {
+    # Pipeline 17 Nov 2026: the release deploys the collector only when something its image or project is made from
+    # changed since the commit it runs (last-good-collector.txt): any core/ file outside the web app, the docs and the
+    # tests (its import closure is a part of core/, so this can only deploy more, never less), compose.feed.yaml,
+    # Run-Docker.ps1 and scripts/feed_context.py. Returns the reason it is not needed, or '' (deploy it), also when it
+    # cannot tell (no running commit recorded, git failed).
+    param([Parameter(Mandatory)] [string]$Repo, [Parameter(Mandatory)] [string]$FullSha, [string]$Running = '')
+    if (-not "$Running".Trim()) { return '' }
+    $names = @(& git -C $Repo diff --name-only "$Running".Trim() $FullSha 2>$null)
+    if ($LASTEXITCODE -ne 0) { return '' }
+    $hit = @($names | Where-Object {
+            ($_ -like 'core/*' -and $_ -notlike 'core/web/*' -and $_ -notlike 'core/docs/*' -and $_ -notmatch '/tests/') -or
+            $_ -in @('deploy/docker/compose.feed.yaml', 'deploy/docker/Run-Docker.ps1', 'scripts/feed_context.py') })
+    if ($hit.Count) { return '' }
+    return "nothing the collector is built from changed since $("$Running".Trim().Substring(0, [Math]::Min(8, "$Running".Trim().Length))); it keeps running"
 }
 
 function Format-MmReleaseTable {
@@ -56,7 +86,8 @@ function Format-MmReleaseTable {
     $total = 0
     foreach ($r in $Rows) {
         if ($null -ne $r.Seconds) { $total += $r.Seconds }
-        $lines += ('{0,-18} {1,-8} {2,9}   {3}' -f $r.Name, $r.Status, (& $fmt $r.Seconds), $(if ($Before.ContainsKey($r.Name)) { $Before[$r.Name] } else { '' }))
+        $note = if ($r.Note) { $r.Note } elseif ($Before.ContainsKey($r.Name)) { $Before[$r.Name] } else { '' }
+        $lines += ('{0,-18} {1,-8} {2,9}   {3}' -f $r.Name, $r.Status, (& $fmt $r.Seconds), $note)
     }
     $lines += ('{0,-18} {1,-8} {2,9}' -f 'total', '', (& $fmt $total))
     return $lines

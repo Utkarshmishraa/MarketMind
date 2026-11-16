@@ -99,7 +99,9 @@ try {
     Check 'Run-Docker feed-up asks the switch, reuses before it builds, and saves the fingerprint' (
         $feedUp.IndexOf('Test-MmReleaseFast') -gt 0 -and $feedUp.IndexOf('Restore-MmUnchangedFeedImage') -lt $feedUp.IndexOf('build @FeedServices') -and
         $feedUp.IndexOf('Save-MmFeedInputs') -gt $feedUp.IndexOf('build @FeedServices'))
-    Check 'Run-Docker builds web in the first pass beside ideas and jobs' ($rd -match [regex]::Escape("`$firstPass = @(`$firstOfRecipe + @(@('web') | Where-Object { `$_ -in `$buildServices }))"))
+    Check 'Run-Docker builds web (and ai, Pipeline 17 Nov 2026) in the first pass beside ideas and jobs' (
+        $rd -match [regex]::Escape("`$firstPass = @(`$firstOfRecipe + @(@('web') | Where-Object { `$_ -in `$buildServices }) +") -and
+        $rd -match [regex]::Escape("@(@(`$AiServices) | Where-Object { `$_ -in `$buildServices -and `$buildProfile.Count -gt 0 }))"))
 
     # 5. kept running = started before the deploy began; any doubt = not kept (watched as before)
     $since = [datetime]::Parse('2026-11-12T00:00:30Z', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AdjustToUniversal)
@@ -126,20 +128,34 @@ try {
         'if ($env:MM_STUB_FAIL -and ($args -join " ") -like "$($env:MM_STUB_FAIL)*") { exit 1 }',
         'exit 0')
     $mm = Join-Path $repoRoot 'scripts\mm.ps1'
-    function Release([string]$now, [string]$fail = '') {
+    function Release([string]$now, [string]$fail = '', [string[]]$more = @()) {
         Remove-Item -LiteralPath $calls -ErrorAction SilentlyContinue
         $env:MM_EVIDENCE_ONLY_ROOT = $mmLd; $env:MM_RELEASE_CHILD = $stub; $env:MM_STUB_CALLS = $calls; $env:MM_STUB_FAIL = $fail
         $env:MM_TEST_CLOCK = '1'; $env:MM_NOW = $now
         try {
-            $out = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $mm release $head 2>&1 | Out-String)
+            $out = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $mm release $head @more 2>&1 | Out-String)
             return @{ Code = $LASTEXITCODE; Out = $out; Calls = @(if (Test-Path -LiteralPath $calls) { Get-Content -LiteralPath $calls }) }
         } finally { Remove-Item Env:\MM_EVIDENCE_ONLY_ROOT, Env:\MM_RELEASE_CHILD, Env:\MM_STUB_CALLS, Env:\MM_STUB_FAIL, Env:\MM_TEST_CLOCK, Env:\MM_NOW -ErrorAction SilentlyContinue }
     }
     $off = '2026-10-24T10:00:00+05:30'   # a Saturday: off-market
     $r = Release $off
-    Check "release: gate, deploy, deploy collector in order, exit 0 ($($r.Calls -join ' | '))" (
-        $r.Code -eq 0 -and ($r.Calls -join '|') -eq "gate $head|deploy $head|deploy collector $head")
+    Check "release: gate, deploy, deploy collector, push, pull request in order, exit 0 ($($r.Calls -join ' | '))" (
+        $r.Code -eq 0 -and ($r.Calls -join '|') -eq "gate $head|deploy $head|deploy collector $head|push-develop $head|pr-develop $head")
     Check 'release: one timing table with a total' ($r.Out -match 'step\s+result\s+took' -and $r.Out -match 'total')
+    # Pipeline 17 Nov 2026: one plain progress line per step with its seconds
+    Check 'release: a progress line per step (i/n, result, seconds)' (
+        $r.Out -match 'release step 1/5 gate: passed in \d+ s' -and $r.Out -match 'release step 5/5 pull request: passed in \d+ s')
+    $r = Release $off '' @('-NoPush')
+    Check "release -NoPush: no push, no pull request, said ($($r.Calls -join ' | '))" (
+        $r.Code -eq 0 -and ($r.Calls -join '|') -eq "gate $head|deploy $head|deploy collector $head" -and $r.Out -match 'push develop: skipped, -NoPush')
+    # the collector runs the commit being released already (nothing it is built from changed): its deploy is skipped
+    Set-Content -LiteralPath (Join-Path $mmLd 'deploy-smoke\last-good-collector.txt') -Value $head -Encoding ascii
+    $r = Release $off
+    Check "release: the collector is not deployed when nothing it is built from changed ($($r.Calls -join ' | '))" (
+        $r.Code -eq 0 -and ($r.Calls -join '|') -eq "gate $head|deploy $head|push-develop $head|pr-develop $head" -and $r.Out -match 'deploy collector: skipped, nothing the collector is built from changed')
+    Remove-Item -LiteralPath (Join-Path $mmLd 'deploy-smoke\last-good-collector.txt')
+    Check 'collector skip: no running commit recorded = deploy' ((Get-MmCollectorReleaseSkip -Repo $repoRoot -FullSha $head -Running '') -eq '')
+    Check 'collector skip: git cannot tell = deploy' ((Get-MmCollectorReleaseSkip -Repo $repoRoot -FullSha $head -Running 'feedfacefeedface') -eq '')
     $r = Release $off 'deploy'
     Check "release: the first failure stops it (no collector deploy) and says so ($($r.Calls -join ' | '))" (
         $r.Code -eq 1 -and ($r.Calls -join '|') -eq "gate $head|deploy $head" -and $r.Out -match 'not run' -and $r.Out -match 'STOPPED')
@@ -151,9 +167,9 @@ try {
     Set-Content -LiteralPath (Join-Path $mmLd "gate-logs\$h8\gate-$h8.log") -Value @("RELEASE GATE PASSED for $h8 (change-impact)", 'EXIT=0') -Encoding ascii
     $r = Release $off
     Check "release with a passed gate of this commit: the gate is not run again ($($r.Calls -join ' | '))" (
-        $r.Code -eq 0 -and ($r.Calls -join '|') -eq "deploy $head|deploy collector $head" -and $r.Out -match 'already passed')
+        $r.Code -eq 0 -and ($r.Calls -join '|') -eq "deploy $head|deploy collector $head|push-develop $head|pr-develop $head" -and $r.Out -match 'already passed')
     $rows = @(Get-Content -LiteralPath (Join-Path $mmLd 'deploy-smoke\release-timings.tsv'))
-    Check 'release: every run adds its step rows to release-timings.tsv' ($rows.Count -gt 3 -and $rows[-1] -match "`t$h8`tdeploy collector`t")
+    Check 'release: every run adds its step rows to release-timings.tsv' ($rows.Count -gt 5 -and $rows[-1] -match "`t$h8`tpull request`t" -and $rows[-3] -match "`t$h8`tdeploy collector`t")
 } catch { $bad++; Write-Output "FAIL the test stopped: $($_.Exception.Message)" } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 
 if ($bad) { Write-Output "FAILED: $bad check(s)"; exit 1 }

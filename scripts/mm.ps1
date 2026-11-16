@@ -41,6 +41,11 @@
                               and prints one timing table (also local-data\deploy-smoke\release-timings.tsv). Refused up
                               front in the change freeze (both deploys would be). A passed gate of the same tree is not run
                               again (the deploy accepts it, T-1707). Off-market only.
+    release <sha> [-NoPush]   Pipeline 17 Nov 2026: THE normal release, one plain progress line per step with seconds:
+                              gate, deploy app, deploy collector (skipped when nothing it is built from changed since the
+                              commit it runs, or outside its window), push-develop, pr-develop (-NoPush: not those two).
+    push-develop <sha>        develop to GitHub when <sha> is on it (the pre-push hook's dev gate as always)
+    pr-develop <sha>          the develop -> main pull request: says the open one, or raises it (the owner merges)
     deploy collector <sha>    T-2123: THE only way to change the collector (its own compose project <prod>-feed and
                               image): refused 08:15-15:45 IST on trading days (shared.session), no override; a gated SHA;
                               then its post-deploy check, a failure puts last-good-collector.txt back. No other deploy,
@@ -580,17 +585,22 @@ switch ($Command) {
         # Owner, 12 Nov 2026: "one gate (about 5 min), deploy the app (about 10 min), then deploy the collector (about 5
         # min). Can these times also be optimised until 2 Dec?" The three steps run as the very commands above (each takes
         # the deploy lock, checks its evidence and rolls back on its own), in order; the first failure stops the release
-        # and the table says which step failed and what was not run. Nothing is skipped: a gate log that already passed
-        # for this tree is the evidence the deploy itself accepts (T-1707), so that gate is not run twice.
-        $pos = @($Rest | Where-Object { $_ })
-        if ($pos.Count -ne 1) { Say 'usage: release <sha>   (gate, deploy, deploy collector; off-market)'; exit 2 }
+        # and the table says which step failed and what was not run. A gate log that already passed for this tree is the
+        # evidence the deploy itself accepts (T-1707), so that gate is not run twice.
+        # Pipeline 17 Nov 2026 (owner 16 Nov: "make the process super quick"): the whole normal release in one command,
+        # one plain progress line per step with its seconds: gate, deploy app, deploy collector (only when something it
+        # is built from changed since the commit it runs and its window allows; skipped otherwise, never refused), then
+        # develop to GitHub and the develop -> main pull request (push-develop / pr-develop below). -NoPush stops after
+        # the deploys.
+        $noPush = $Rest -contains '-NoPush'
+        $pos = @($Rest | Where-Object { $_ -and $_ -ne '-NoPush' })
+        if ($pos.Count -ne 1) { Say 'usage: release <sha> [-NoPush]   (gate, deploy, deploy collector, push develop, PR; off-market)'; exit 2 }
         $full = Resolve-MmFullSha -Repo $repo -Ref $pos[0]
         if (-not $full) { Say "release: unknown commit '$($pos[0])'"; exit 2 }
         $sha8 = $full.Substring(0, 8)
         if (MarketHours) { Say "refused: a release waits until $($Freeze.End) IST on trading days (both deploys are refused in the change freeze)"; exit 2 }
         . (Join-Path $repo 'deploy\docker\MarketHoursHold.ps1')
         $collectorHold = Get-CollectorDeployHold
-        if ($collectorHold.Held) { Say "refused: the collector is changed only off-market; the release waits until $($collectorHold.End) IST"; exit 2 }
         # the steps run this script (tests: MM_RELEASE_CHILD, a stub that records the calls and answers an exit code)
         $child = if ($env:MM_RELEASE_CHILD) { $env:MM_RELEASE_CHILD } else { $PSCommandPath }
         $run = { param([string[]]$a) & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $child @a | Out-Host; return $LASTEXITCODE }
@@ -600,17 +610,46 @@ switch ($Command) {
                 if ($ev.Allowed -and $ev.Lane -eq 'gate') { Say "gate: already passed for this tree ($($ev.Evidence)); not run again"; return 0 }
                 return (& $run @('gate', $full)) } },
             @{ Name = 'deploy app'; Run = { return (& $run @('deploy', $full)) } },
-            @{ Name = 'deploy collector'; Run = { return (& $run @('deploy', 'collector', $full)) } }
+            @{ Name = 'deploy collector'; Run = { return (& $run @('deploy', 'collector', $full)) }; When = {
+                if ($collectorHold.Held) { return "the collector is changed only off-market (until $($collectorHold.End) IST)" }
+                $running = if (Test-Path -LiteralPath $lastGoodCollector) { (Get-Content -LiteralPath $lastGoodCollector -TotalCount 1) } else { '' }
+                return (Get-MmCollectorReleaseSkip -Repo $repo -FullSha $full -Running $running) } },
+            @{ Name = 'push develop'; Run = { return (& $run @('push-develop', $full)) }; When = { if ($noPush) { '-NoPush' } else { '' } } },
+            @{ Name = 'pull request'; Run = { return (& $run @('pr-develop', $full)) }; When = { if ($noPush) { '-NoPush' } else { '' } } }
         )
-        Say "release ${sha8}: gate, deploy app, deploy collector (stops at the first failure)"
-        $res = Invoke-MmReleaseSteps -Steps $steps
-        $before = @{ 'gate' = '3m 25s - 5m 14s (gates of 10 Nov)'; 'deploy app' = '3m 13s - 3m 58s to the deploy record, then the cleanup (10 Nov)'
-            'deploy collector' = 'not logged before 12 Nov (its log is run-docker-collector-*.log now)' }
+        Say "release ${sha8}: gate, deploy app, deploy collector, push develop, pull request (stops at the first failure)"
+        $res = Invoke-MmReleaseSteps -Steps $steps -Progress
+        $before = @{ 'gate' = '3m 44s - 4m 08s wall (gates of 16 Nov)'; 'deploy app' = '4m 03s (52301ece) - 5m 33s (fc2185c7, packages reinstalled) to the deploy record (16 Nov)'
+            'deploy collector' = '1m 05s - 2m 36s (16 Nov)' }
         Format-MmReleaseTable -Rows $res.Rows -Before $before | ForEach-Object { Say $_ }
         Add-MmReleaseTimings -LocalData $localData -Sha $sha8 -Rows $res.Rows
         if ($res.Exit -ne 0) { Say "release of $sha8 STOPPED: $(@($res.Rows | Where-Object { $_.Status -eq 'FAILED' } | ForEach-Object { $_.Name }) -join ', ') failed; nothing after it ran" }
-        else { Say "RELEASED $sha8 (app and collector); next: the live check, then develop to GitHub and the develop -> main pull request" }
+        else { Say "RELEASED $sha8; next: the live check of what changed (skill mm-live-check)" }
         exit $res.Exit
+    }
+    'push-develop' {
+        # Pipeline 17 Nov 2026 (a step of `release`): develop to GitHub when <sha> is on it; the pre-push hook runs the dev
+        # gate as for every push. A commit that is not on develop pushes nothing (said, exit 0).
+        $full = Resolve-MmFullSha -Repo $repo -Ref "$($Rest | Select-Object -First 1)"
+        if (-not $full) { Say 'usage: push-develop <sha>'; exit 2 }
+        & git -C $repo merge-base --is-ancestor $full develop
+        if ($LASTEXITCODE -ne 0) { Say "push: $($full.Substring(0, 8)) is not on develop; nothing pushed"; exit 0 }
+        & git -C $repo push origin develop 2>&1 | ForEach-Object { Write-Host "  $_" }
+        exit $LASTEXITCODE
+    }
+    'pr-develop' {
+        # Pipeline 17 Nov 2026 (a step of `release`): the one develop -> main pull request (CLAUDE.md: the owner merges it):
+        # an open one already carries the push; none open = one is raised.
+        $full = Resolve-MmFullSha -Repo $repo -Ref "$($Rest | Select-Object -First 1)"
+        if (-not $full) { Say 'usage: pr-develop <sha>'; exit 2 }
+        $url = "$(& gh pr list --base main --head develop --state open --json url --jq '.[0].url' 2>$null)".Trim()
+        if ($LASTEXITCODE -ne 0) { Say 'pull request: gh could not list the open pull requests (gh auth status)'; exit 1 }
+        if ($url) { Say "develop -> main pull request open, updated by the push: $url"; exit 0 }
+        $s8 = $full.Substring(0, 8)
+        $body = "Release ${s8}: change-impact gate passed, deployed and checked live (local-data\deploy-smoke\deploy-log.tsv). The owner merges.`n`n" +
+            "$([char]::ConvertFromUtf32(0x1F916)) Generated with [Claude Code](https://claude.com/claude-code)"
+        & gh pr create --base main --head develop --title "Release $s8 (develop -> main)" --body $body 2>&1 | ForEach-Object { Write-Host "  $_" }
+        exit $LASTEXITCODE
     }
     'rollback' {
         # T-1416 (owner 22 Oct: instant rollback): the last good SHA (or the one given), from its commit-tagged images
