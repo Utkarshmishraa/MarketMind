@@ -43,7 +43,8 @@ describe('T-3611 marks on every story', () => {
 
   it('a row carries its chips and the drawer its marks, times and event', () => {
     const row = wrap(<StoryRows stories={[story(OFFICIAL)]} now={NOW} />);
-    expect(row).toContain('data-testid="news-mark-official"');
+    // UI WP-2 (spec N7): two chips on a row (high impact, corrected); Official is named in the "+1" tooltip
+    expect(row).toMatch(/data-testid="news-more-chips" title="Official">\+1</);
     expect(row).toContain('data-testid="news-mark-high"');
     expect(row).toContain('Corrected');
     const full = wrap(<StoryFull story={story(OFFICIAL)} />);

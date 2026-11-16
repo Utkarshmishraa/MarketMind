@@ -105,7 +105,7 @@ describe('T-3099 more stories', () => {
     expect([pageLimit(0), pageLimit(FIRST_PAGE_SIZE)]).toEqual([2 * NEWS_PAGE_SIZE, NEWS_PAGE_SIZE]);
     expect(ROWS_IN_CARD).toBeGreaterThan(6);
   });
-  it('the page opens on every story on both tabs: the linked-only box starts clear and the first read asks for all', async () => {
+  it('the page opens on every story on both tabs: the linked-only box (India only) starts clear and the first read asks for all', async () => {
     // T-3380: on the drawn board and its first read (it was a text match over NewsBoard's useState line)
     const {default: NewsBoard} = await import('../components/ai/news/NewsBoard');
     const {QueryClient, QueryClientProvider} = await import('@tanstack/react-query');
@@ -113,8 +113,9 @@ describe('T-3099 more stories', () => {
       const client = new QueryClient({defaultOptions: {queries: {retry: false, enabled: false}}});
       const html = renderToStaticMarkup(<QueryClientProvider client={client}><DrawerProvider><NewsBoard tab={tab} /></DrawerProvider></QueryClientProvider>);
       const box = html.match(/<input type="checkbox" aria-label="Only stories linked to Indian stocks"[^>]*>/)?.[0];
-      expect(box, tab).toBeTruthy();
-      expect(box, tab).not.toContain('checked');
+      // UI WP-2 (spec N2): News › World has no NSE-linked box (it is India's); its read still asks for every story
+      if (tab === 'world') expect(box, tab).toBeUndefined(); else expect(box, tab).toBeTruthy();
+      if (box) expect(box, tab).not.toContain('checked');
       const keys = client.getQueryCache().getAll().map(q => q.queryKey).filter(k => k[0] === 'news');
       expect(keys.length, tab).toBeGreaterThan(0);
       for (const k of keys) expect(JSON.stringify(k), tab).not.toContain('"linkedOnly":true');

@@ -108,7 +108,8 @@ export function newsKpis(pages: ReadonlyArray<NewsPageBody | undefined>, {storie
 export const ROWS_IN_CARD = 14;
 
 export interface CardPlan {
-  id: 'mine' | 'watch' | 'yours' | 'other' | 'market' | 'none' | 'loading';
+  /** 'market' and 'market-<group>' (UI WP-2 N1: the market-wide stories by kind); 'world-<group>' on News › World */
+  id: 'mine' | 'watch' | 'yours' | 'other' | 'market' | 'none' | 'loading' | `market-${string}` | `world-${string}`;
   title: string;
   urgency: 'act' | 'watch' | 'info';
   count?: number;
@@ -134,10 +135,9 @@ export interface CardPlanInput {
 
 const titled = (t: string, n: number) => `${t} · ${n}`;
 
-/** The cards in reading order (design 8.2): your trades and holdings (act), today's ideas (watch), market-wide
- *  stories (no stock named), then other stocks. Empty sections are left out; a feed that failed, is empty or matches
- *  nothing is ONE line. */
-export function newsCardPlan(view: NewsView, {status, error = '', loaded, matching, refreshing = false, noSources = '', mineState = 'ok', unread = []}: CardPlanInput): CardPlan[] {
+/** The one line the page shows instead of section cards while the feed is read, failed, is empty or matches nothing;
+ *  null when there are stories to show (India and World share it). */
+function feedStateCard({status, error = '', loaded, matching, refreshing = false, noSources = ''}: CardPlanInput): CardPlan[] | null {
   // T-2565 (owner 31 Oct): the feed's first read pending is one titled loading card, never a blank grid. The section
   // cards are the answer's own (a section with no story is left out, Your trades and holdings changes form, the rows fill
   // the width), so a fixed set of section cards would move when the feed lands; this one card is removed, not moved, and
@@ -149,6 +149,16 @@ export function newsCardPlan(view: NewsView, {status, error = '', loaded, matchi
       line: refreshing ? 'News sources are being refreshed; this page updates when the read completes.' : noSources}];
   }
   if (!matching) return [{id: 'none', title: 'No stories match', urgency: 'info', line: 'No stories match these filters. Widen the window or clear the search.'}];
+  return null;
+}
+
+/** The cards in reading order (design 8.2): your trades and holdings (act), today's ideas (watch), market-wide
+ *  stories (no stock named) by kind, then other stocks. Empty sections are left out; a feed that failed, is empty or
+ *  matches nothing is ONE line. */
+export function newsCardPlan(view: NewsView, input: CardPlanInput): CardPlan[] {
+  const {mineState = 'ok', unread = []} = input;
+  const state = feedStateCard(input);
+  if (state) return state;
   const footer = unread.length && mineState !== 'none' ? `Not read: ${unread.join(', ')}` : undefined;
   const out: CardPlan[] = [];
   if (view.mine.length) out.push({id: 'mine', title: titled('Your trades and holdings', view.mine.length), urgency: 'act', count: view.mine.length, rows: view.mine, footer});
@@ -162,7 +172,70 @@ export function newsCardPlan(view: NewsView, {status, error = '', loaded, matchi
         : mineState === 'none' ? 'Your positions, holdings and ideas could not be read, so no story is matched to them.'
           : 'No story shown names a stock you hold, trade, watch or have an idea on.'});
   }
-  if (view.market.length) out.push({id: 'market', title: titled('Market-wide', view.market.length), urgency: 'info', count: view.market.length, stories: view.market});
+  out.push(...marketCards(view.market));
   if (view.other.length) out.push({id: 'other', title: titled('Other stocks', view.other.length), urgency: 'info', count: view.other.length, rows: view.other});
   return out;
 }
+
+/** UI WP-2 (spec N1, owner review 16 Nov: one Market-wide card of 115 stories scrolled inside while the other columns
+ *  stood empty): the stories that name no stock, one card per kind, in this order. The kind is the news store's own
+ *  category mark (./intel CATEGORY_WORD); a story from outside India is Global whatever its category. A story with no
+ *  mark (an old stored headline) stays under "Market-wide" ("Other market news" beside the kind cards). */
+export const MARKET_GROUPS = Object.freeze([
+  ['economy', 'Economy'], ['regulator', 'Regulator'], ['global', 'Global'], ['companies', 'Companies'], ['filings', 'Filings'],
+] as const);
+const KIND_OF_CATEGORY: Record<string, string> = {Economy: 'economy', Regulator: 'regulator', Company: 'companies', 'Routine filing': 'filings'};
+
+export function marketGroup(story: StoryView): string {
+  if (story.region !== 'IN') return 'global';
+  return KIND_OF_CATEGORY[story.marks?.category || ''] || 'market';
+}
+
+export function marketCards(stories: ReadonlyArray<StoryView>): CardPlan[] {
+  if (!stories.length) return [];
+  const by = new Map<string, StoryView[]>();
+  for (const s of stories) { const g = marketGroup(s); by.set(g, [...(by.get(g) || []), s]); }
+  const out: CardPlan[] = MARKET_GROUPS.filter(([g]) => by.get(g)?.length).map(([g, title]) => {
+    const list = by.get(g) as StoryView[];
+    return {id: `market-${g}` as const, title: titled(title, list.length), urgency: 'info' as const, count: list.length, stories: list};
+  });
+  const rest = by.get('market') || [];
+  if (rest.length) out.push({id: 'market', title: titled(out.length ? 'Other market news' : 'Market-wide', rest.length), urgency: 'info', count: rest.length, stories: rest});
+  return out;
+}
+
+/** UI WP-2 (spec N2: News › World repeated the India page): the world feed by where it matters, never your trades or
+ *  today's ideas (India's cards): the stories with an India effect first (watch), then the United States, then the rest
+ *  of the world. The region is the news service's own (aiad/news/collector.py: IN, US, GLOBAL or a country). */
+export const WORLD_GROUPS = Object.freeze([
+  ['india', 'India effect', 'watch'], ['us', 'United States', 'info'], ['rest', 'Rest of the world', 'info'], ['in', 'India', 'info'],
+] as const);
+export const worldGroup = (s: StoryView) => (s.india ? 'india' : s.region === 'US' ? 'us' : s.region === 'IN' ? 'in' : 'rest');
+
+export function worldCardPlan(stories: ReadonlyArray<StoryView>, input: CardPlanInput): CardPlan[] {
+  const state = feedStateCard(input);
+  if (state) return state;   // loading, failed, empty or nothing matching: one line
+  return WORLD_GROUPS.flatMap(([g, title, urgency]) => {
+    const list = stories.filter((s) => worldGroup(s) === g);
+    return list.length ? [{id: `world-${g}` as const, title: titled(title, list.length), urgency, count: list.length, stories: list}] : [];
+  });
+}
+
+/** The World tab's KPI strip: stories in the world feed, how many carry an India effect, then India's own Newest and Feed
+ *  tiles (`india`: newsKpis of the same read, so the Feed tile keeps its drawer). */
+export function worldKpis(india: ReadonlyArray<NewsKpi>, pages: ReadonlyArray<NewsPageBody | undefined>, input: NewsKpiInput): NewsKpi[] {
+  const keep = india.filter((k) => k.id === 'newest' || k.id === 'feed');
+  if (!pages.some(Boolean)) {
+    return [{id: 'world', label: 'World stories', value: null, loading: !input.failed, reason: input.failed ? 'the news feed did not answer' : undefined, help: WORLD_HELP.world, source: WORLD_HELP.world},
+      {id: 'effect', label: 'India effect', value: null, loading: !input.failed, reason: input.failed ? 'the news feed did not answer' : undefined, help: WORLD_HELP.effect, source: WORLD_HELP.effect}, ...keep];
+  }
+  const n = input.stories.length, effect = input.stories.filter((s) => s.india).length;
+  const base = {asOf: keep[0]?.asOf ?? null, staleAfterS: NEWS_STALE_AFTER_S, closed: input.closed};
+  return [{id: 'world', label: 'World stories', value: String(n), unit: n === 1 ? 'story' : 'stories', state: 'info', help: WORLD_HELP.world, source: WORLD_HELP.world, ...base},
+    {id: 'effect', label: 'India effect', value: String(effect), unit: effect === 1 ? 'story' : 'stories', state: effect ? 'dec' : 'info', help: WORLD_HELP.effect, source: WORLD_HELP.effect, ...base},
+    ...keep];
+}
+const WORLD_HELP = Object.freeze({
+  world: 'Stories from outside India shown on this tab, from the news feed. Never red.',
+  effect: 'World stories with a stated channel into Indian markets (rates, currency, flows, sectors), from the news feed. Never red.',
+});
