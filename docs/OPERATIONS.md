@@ -853,10 +853,16 @@ the settings registry):
 - **Orphan reaper** (`scripts/agent-scratch-cleanup.sh --processes`, every `REAPER_EVERY_MINUTES` = 15 by the host
   watchdog when the Ubuntu distro is running, and in the daily cleanup): stops next-server, Playwright, headless Chromium
   and node test runners whose folder was deleted or that are older than `ORPHAN_MAX_AGE_MIN` (90), never one below a
-  running gate or a held slot, never one in `/opt`. On the Windows side (owner 16 Nov 2026: orphaned Git Bash
-  `tail.exe -f` a day old) it also ends Git Bash `tail.exe` / `sleep.exe` and `wsl.exe` wrappers running tail or sleep
-  whose parent process is gone and that are older than `WIN_ORPHAN_MAX_AGE_MIN` (30), nothing else (the list comes from
-  powershell.exe through WSL interop). Log: `/var/log/marketmind-reaper.log` (last 500 lines).
+  running gate or a held slot, never one in `/opt`. Every other idle leftover it ends is one list, `REAPER_RULES` in
+  `deploy/ops.conf` (owner 16 Nov 2026: orphaned Git Bash `tail.exe -f` a day old, a 17-hour wait loop on a finished
+  task): orphaned Git Bash tail / sleep and `wsl.exe` tail / sleep wrappers (30 min); Git Bash wait loops on a Claude
+  task file (6 h, or at once when the task already ended); orphaned `wslhost.exe` / `conhost.exe` (30 min, never Docker
+  Desktop's, never a console another process still uses); orphaned `robocopy.exe` (6 h); WSL test runners, sleep and
+  tail whose wrapper is gone (the wsl-run limit); one-off Docker containers not named `marketmind-*` (3 h) and the
+  throwaway replay volumes no container uses. Never a `marketmind-prod` container or volume or the safety volume; the
+  WSL and Docker parts pause while a release gate runs. The Windows list comes from powershell.exe through WSL interop.
+  Stale test copies in `/var/tmp` / `/dev/shm` are removed only when no live process works in them. `--dry-run` prints
+  what would be ended. Log: `/var/log/marketmind-reaper.log` (last 500 lines, one plain line per end: what, how old, why).
 - **Memory guard** (`deploy/docker/watchdog.py`): below `MEMORY_GUARD_FREE_PCT` (20 %, owner 24 Oct "make it 20%")
   Windows free memory it sets the hold in WSL through `scripts/wsl-run.sh` (which drops the WSL page cache), again every
   5 minutes while low; new heavy runs wait until free memory is above `MEMORY_GUARD_RESUME_PCT` (30 %). A hold the
