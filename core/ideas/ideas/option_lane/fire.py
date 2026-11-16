@@ -122,6 +122,12 @@ RETRIED_AFTER = frozenset({"regime", "qualification", "open_cap", "scenario_off"
 # Review A F-2 (live 16 Nov: BANKEX CE 09:45, NIFTYNXT50 PE 10:30 and 14:15 ended "price", no alert all day): a My strategy
 # signal that OUR side failed (a quote or bars read, seen late) or whose held alert was never sent is tried again on a
 # later candle that still gives the signal; its own rule's refusals (qualification, regime) stay final, as before
+# 17 Nov 2026 (watch.PAPER_MODE): a paper decision of a source in paper mode, stored in the lane log as REFUSED with this
+# check (record.PAPER_CHECK, the log's state list unchanged). It ends its leg as an alert would, and a source's OWN
+# per-session rule counts it as one (TAKEN: the paper record measures what the rule would alert); the lane's budgets
+# and caps count ALERTED only, so a paper decision never takes an alerting source's room
+PAPER = "paper"
+TAKEN = frozenset({"ALERTED", PAPER})
 MINE_RETRIED_AFTER = frozenset({MISSED, PRICE, NOT_SENT, DATA})
 RETRIED_SOURCES = frozenset({WATCHLIST, INDEX, SHOCK, INDEX_EXPANSION})   # T-3703: the evening list retries like an
 # index level; T-3704: a shock (option_lane/shock.py) and an index expansion (option_lane/expansion.py) retry by their

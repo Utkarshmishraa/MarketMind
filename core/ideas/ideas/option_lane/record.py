@@ -27,12 +27,14 @@ from ideas.clock import IST
 from ideas.inbox import ALERT_ONLY
 from ideas.ideas.lifecycle import HOLD_TO_CLOSE, HOLD_TO_NEXT_OPEN, HOLD_UNTIL, holds_overnight, open_idea, stable_id
 from ideas.ideas.messages import IDEA_LINES_KEY, NOT_OFFERED_EVENT, exit_plan_line
+from ideas.ideas.option_lane import paper as lane_paper
 from ideas.ideas.option_lane.check import Verdict, lots
 from ideas.ideas.option_lane.fire import MY_STRATEGY, Trigger
 from ideas.ideas.simulate import contract_payload
 
 ALERTED, REFUSED, RETRY, MISSED = "ALERTED", "REFUSED", "RETRY", "MISSED"
 NO_CONTRACT, NO_LEVELS = "NO_CONTRACT", "NO_LEVELS"
+PAPER = lane_paper.PAPER   # 17 Nov 2026: a source in paper mode, written as an alert but silent (option_lane/paper.py)
 # T-3286 (owner 9 Nov 2026: My strategies fired on 150 stocks, up to 6 times a stock): a My strategy signal on a stock and
 # side that already has its My strategy alert this session joins it: one lane log row naming that idea (stored REFUSED with
 # failed_check same_side, so the log's state list is unchanged), no new idea or alert; the runner reports it as SAME_SIDE
@@ -190,7 +192,7 @@ def _lane_facts(d: Decision, row_label: str) -> dict:
     t = d.trigger
     return {"source": t.source, "source_words": SOURCE_WORDS.get(t.source, t.source), "grade": t.grade,
             "level": t.level, "bar_close_at": t.bar_close_at.isoformat(), "fired_at": d.fired_at.isoformat(),
-            "delay_s": d.delay_s, "check": "passed" if d.state == ALERTED else "failed", "state": d.state,
+            "delay_s": d.delay_s, "check": "passed" if d.state in (ALERTED, PAPER) else "failed", "state": d.state,
             "failed_check": d.verdict.failed if d.verdict else None, "words": d.words, "label": row_label,
             "quote": dict(d.verdict.facts) if d.verdict else {},
             "window_end": d.window_end.isoformat() if d.window_end else None,
@@ -224,7 +226,8 @@ def record(store, d: Decision) -> dict:
             return {"state": d.state, "idea_id": None, "event_id": None, "inbox": None}
         contract = contract_payload(d.contract) if d.contract is not None else None
         facts = _lane_facts(d, row_label)
-        if d.state != ALERTED:
+        paper = d.state == PAPER
+        if d.state not in (ALERTED, PAPER):
             event_id = stable_id("option_lane", t.trigger_id, "not_alerted")
             item = store.inbox.accept_in(
                 conn, event_id=event_id, source="IDEAS", category="OPTION_IDEA", title=f"{row_label} · {d.words}",
@@ -243,6 +246,7 @@ def record(store, d: Decision) -> dict:
         first = idea.events[0]
         first.detail.update({PAYLOAD_KEY: facts, "words": row_label})
         lines = [f"{SOURCE_WORDS.get(t.source, t.source)} · {t.grade}"]
+        words = lane_paper.silence(idea, facts, lines) if paper else d.words   # no alert fact, no later inbox event
         if d.strategy is not None:
             if d.strategy.holds_to_next_open:
                 idea.exit_state[HOLD_TO_NEXT_OPEN] = True
@@ -262,7 +266,7 @@ def record(store, d: Decision) -> dict:
             from ideas.ideas.option_lane.fire_context import lines as context_lines
             lines += context_lines(d.context)
         store.record_lane_idea(conn, idea, d.fired_at)
-        if getattr(store, "mode", "LIVE") == "LIVE" and getattr(store, "desk_confirms", True):
+        if not paper and getattr(store, "mode", "LIVE") == "LIVE" and getattr(store, "desk_confirms", True):
             # T-3549 (owner 14 Nov 2026): on the live store the alert waits for the Desk's confirmation step (two passing
             # re-checks on a fresh quote, alerts.yaml lifecycle) before it sounds; the replay sandbox has no Desk pass,
             # so its alert is decided here as before (backtest/sandbox/lifecycle_replay.py replays the step itself).
@@ -276,11 +280,11 @@ def record(store, d: Decision) -> dict:
         # T-3358: a My strategy alert names its evidence grade in its title (the alert box and the browser notification)
         graded = f"{SOURCE_WORDS[MY_STRATEGY]} · {t.grade} · " if t.source == MY_STRATEGY else ""
         item = store.inbox.accept_in(conn, event_id=first.event_id, source="IDEAS", category="OPTION_IDEA",
-                                     title=f"{graded}{row_label} · {d.words}",
-                                     message="\n".join([row_label, *lines, d.words, DECISION_SUPPORT]),
+                                     title=f"{graded}{row_label} · {words}",
+                                     message="\n".join([row_label, *lines, words, DECISION_SUPPORT]),
                                      payload=payload, symbol=t.root, event_at=t.bar_close_at.isoformat())
-        _log(conn, store.mode, d, idea_id=idea.idea_id, event_id=first.event_id)
-        return {"state": ALERTED, "idea_id": idea.idea_id, "event_id": first.event_id, "inbox": item}
+        _log(conn, store.mode, lane_paper.logged(d, REFUSED) if paper else d, idea_id=idea.idea_id, event_id=first.event_id)
+        return {"state": d.state, "idea_id": idea.idea_id, "event_id": first.event_id, "inbox": item}
 
 
 def alerted_count(store, session: str) -> int:

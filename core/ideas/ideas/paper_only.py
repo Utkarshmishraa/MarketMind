@@ -5,7 +5,13 @@ PULLBACK, ...) are still generated, stored and tracked as paper outcomes, but th
 are never in Ready to take (T-2111: they are Watch only) and cannot be approved. Stock ideas and the user's own position alerts
 (stop / target / trail / exit of a taken trade) are unchanged.
 
-The switch is ``OPTION_PAPER_ONLY`` (environment of the decisions service), OFF unless set to a true word (owner 27 Oct). It lives in
+17 Nov 2026: one options lane source can be in paper mode alone (``mode: paper`` in its config block, option_lane/watch.py
+PAPER_MODE: the index breakout / breakdown watch starts there). Its decisions that pass every check are recorded as the
+lane's ideas (paper ledger, lane log) with ``mode: paper`` in their lane facts and the idea silent (notify false, reason
+LANE_SILENT), so its later events never reach the inbox either; this module labels them too (LANE_LABEL, LANE_REASON):
+the same row label, no alert fact (alerts/facts.from_inbox), never Ready, never approvable.
+
+The global switch is ``OPTION_PAPER_ONLY`` (environment of the decisions service), OFF unless set to a true word (owner 27 Oct). It lives in
 code, not shared config, so it can change in a one-service hotfix. docs/OPERATIONS.md says how to turn it off.
 """
 from __future__ import annotations
@@ -16,6 +22,11 @@ ENV = "OPTION_PAPER_ONLY"
 LABEL = "PAPER ONLY"
 REASON = "Paper only: option ideas are being rebuilt; no option idea can be approved until a family proves itself"
 _OFF = {"0", "false", "no", "off"}
+LANE_LABEL = "Paper"
+LANE_REASON = "Paper: this rule is being measured before it alerts"
+LANE_SILENT = "lane_paper"   # the idea's silent reason (Idea.silent_reasons["*"]) of a lane source in paper mode
+LANE_MODE = "paper"          # = option_lane.watch.PAPER_MODE: the lane facts' ``mode`` of such a row
+GROUP, LANE_GROUP = "paper_only", "paper"   # the Desk's why-none groups (desk_action.NOT_READY_WORDS)
 
 
 def enabled() -> bool:
@@ -35,15 +46,42 @@ def is_option_idea(item: dict) -> bool:
     return any(str(row.get("kind") or "").upper() == "OPTION" and bool(row.get("idea_id")) for row in (pay, item))
 
 
-def applies(item: dict) -> bool:
-    """True when this row is held to paper only now."""
+def lane_paper(item: dict) -> bool:
+    """A row of an options lane source in paper mode: an inbox row whose lane facts say ``mode: paper``, or the idea
+    itself (silent with LANE_SILENT)."""
+    if not isinstance(item, dict) or item.get("category") in ("TRADE", "PERSONAL_TRADE"):
+        return False
+    pay = item.get("payload") if isinstance(item.get("payload"), dict) else {}
+    lane = pay.get("option_lane")
+    if isinstance(lane, dict) and lane.get("mode") == LANE_MODE:
+        return True
+    silent = item.get("silent_reasons") if isinstance(item.get("silent_reasons"), dict) else {}
+    return isinstance(silent.get("*"), dict) and silent["*"].get("reason") == LANE_SILENT
+
+
+def _global(item: dict) -> bool:
     return enabled() and is_option_idea(item)
+
+
+def applies(item: dict) -> bool:
+    """True when this row is held to paper only now (the global switch, or its lane source in paper mode)."""
+    return _global(item) or lane_paper(item)
+
+
+def reason(item: dict) -> str:
+    """The row's paper reason: the global switch's while it is on, else its lane source's."""
+    return REASON if _global(item) else LANE_REASON
+
+
+def group(item: dict) -> str:
+    """The row's why-none group: GROUP (the global switch) or LANE_GROUP (a lane source in paper mode)."""
+    return GROUP if _global(item) else LANE_GROUP
 
 
 def stamp(item: dict) -> dict:
     """Label a paper-only row in place (every list and detail read carries it); a no-op for other rows."""
     if applies(item):
-        item["paper_only"] = {"label": LABEL, "reason": REASON}
+        item["paper_only"] = {"label": LABEL if _global(item) else LANE_LABEL, "reason": reason(item)}
     return item
 
 

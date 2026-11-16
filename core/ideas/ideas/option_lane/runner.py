@@ -44,13 +44,13 @@ import shared.session
 from ideas.clock import IST
 from ideas.ideas import my_strategies
 from ideas.ideas.option_lane import audit, check, contract as pick_contract, execution, fire, fire_context, open_cap, \
-    expansion_read, qualify, qualify_read, record, shock_read, watch
+    expansion_read, paper as lane_paper, qualify, qualify_read, record, shock_read, watch
 from ideas.ideas.option_lane.scenarios import lane as scenario_lane, registry
 from ideas.ideas.option_lane.types import LaneDeps, LaneResult
 from ideas.ideas.simulate import contract_payload
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
-FINAL = (record.ALERTED, record.REFUSED)   # decisions whose delay is the lane's (a missed trigger was seen late)
+FINAL = (record.ALERTED, record.REFUSED, record.PAPER)   # decisions whose delay is the lane's (a missed trigger was seen late)
 # T-3658 (live 16 Nov 2026: 23 of 33 decisions written 60-190 s after their candle were price reads retried on the next
 # one-minute close: "no quote came back" for a contract picked this close, a quote 15-43 s old): a contract whose price
 # could not be read is read once more this many seconds later, inside the same close. An engineering margin (a new
@@ -212,6 +212,7 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
         decisions.append((decision, q.score if q is not None else 0.0))
     regimes = {tid: (q.facts or {}).get("regime") for tid, q in graded.items()}   # T-3362: the fire-time checks
     decisions = await fire_context.check_scored(decisions, deps, day, at, regimes)
+    decisions = lane_paper.mark(decisions, scfg, ecfg)   # 17 Nov 2026: paper mode, no list room, cap or budget below
     # the short list: this close's alerts best score first, none past the session's limit
     decisions.sort(key=lambda pair: (pair[0].state != record.ALERTED, -pair[1]))
     per_day = (qcfg or {}).get("max_alerts_per_session")
@@ -374,7 +375,7 @@ def _result(d: record.Decision, written: dict) -> LaneResult:
     return LaneResult(symbol=t.root, side=t.side, family=t.family, source=t.source, level=t.level,
                       bar_close_at=t.bar_close_at, contract=getattr(d.contract, "tradingsymbol", None),
                       quote=dict(v.facts) if v else {},
-                      check={"passed": d.state == record.ALERTED, "failed_check": v.failed if v else None,
+                      check={"passed": d.state in (record.ALERTED, record.PAPER), "failed_check": v.failed if v else None,
                              "words": d.words},
                       state=written.get("state") or d.state, fired_at=d.fired_at, delay_s=d.delay_s,
                       work_s=round(d.work_s, 3), entry=d.entry, stop=d.stop, targets=tuple(d.targets),

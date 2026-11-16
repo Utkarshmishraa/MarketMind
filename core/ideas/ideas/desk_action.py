@@ -613,7 +613,7 @@ def _verdict(item: dict, lane: str) -> tuple[dict, str | None]:
     if item.get("test"):
         return watch("Test data: never a trade", None)
     if paper_only.applies(item):
-        return watch(paper_only.REASON, "paper_only")
+        return watch(paper_only.reason(item), paper_only.group(item))
     if isinstance(pay.get(LANE_KEY), dict):   # T-3266: the options alert lane decides its own rows (four checks)
         return lane_verdict(item, pay[LANE_KEY], status)
     if lane == "watch":   # an index plan / watchlist row: information, no setup (never counted by why_none)
@@ -666,7 +666,8 @@ def _verdict(item: dict, lane: str) -> tuple[dict, str | None]:
 
 
 LANE_KEY = "option_lane"   # = ideas.ideas.option_lane.record.PAYLOAD_KEY (the lane's facts on its inbox rows)
-LANE_GROUP = {"price": "no_price", "spread": "liquidity", "oi": "liquidity", "time": "too_late"}
+LANE_GROUP = {"price": "no_price", "spread": "liquidity", "oi": "liquidity", "time": "too_late",
+              "paper": "paper"}   # 17 Nov 2026: a lane source in paper mode (option_lane fire.PAPER, paper_only.LANE_GROUP)
 
 
 def lane_verdict(item: dict, facts: dict, status: str, now: datetime | None = None) -> tuple[dict, str | None]:
@@ -1042,6 +1043,7 @@ def _event_window(item: dict) -> dict | None:
 # listed in this order.
 NOT_READY_WORDS = {
     "backtest": "held by the backtest", "paper_only": "paper only (options are being rebuilt)",
+    "paper": "on paper (the rule is measured before it alerts)",
     "near_exit": "too close to the plan exit", "approved": "already approved", "not_open": "no longer open",
     "too_late": "too late to enter", "market_closed": "market closed", "expiry": "contract expiring",
     "liquidity": "failed liquidity", "risk": "failed a risk check", "no_price": "no live price",
@@ -1101,6 +1103,8 @@ def _lane_row(t: dict) -> dict:
             status, words = "Confirming", f"Decided at {decided_at}, not sent yet: confirming on a fresh quote"
     elif state == "ALERTED":
         words = f"Alerted; the idea has ended. {words}".strip()
+    elif t.get("failed_check") == "paper":   # 17 Nov 2026: a lane source in paper mode: recorded, never alerted
+        status = "Paper"
     return {"trigger_id": t.get("trigger_id"), "symbol": t.get("symbol"), "tradingsymbol": t.get("tradingsymbol"),
             "side": t.get("side"), "status": status, "words": words,
             "at": t.get("bar_close_at"), "idea_id": t.get("idea_id")}

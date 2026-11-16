@@ -232,7 +232,7 @@ def build(ctx: SimpleNamespace) -> None:
             event_type = pay.get("event_type")
             from ideas.ideas import paper_only
             if paper_only.stamp(item).get("paper_only"):   # owner 26 Oct 2026: no option idea is approvable
-                never.append(paper_only.REASON)
+                never.append(paper_only.reason(item))
             if not config_ok:
                 never.append("risk.yaml is unreadable, so no gate can run: approvals are refused until it is fixed")
             if event_type in set(gate.get("not_approvable_events") or []):
