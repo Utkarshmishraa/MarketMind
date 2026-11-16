@@ -238,8 +238,10 @@ def refresh(cfg: dict, store: Store, *, now: datetime | None = None, transport: 
                                  store.find_document(url=item.url), got.text, now)
             # documents whose extraction waited for the AI (it was off): read again politely, within the same budget
             if extract is not None:
+                # a stored-news document (fundamentals.news_stream, T-3747) is retried by that job from the news store,
+                # never fetched from its publisher here
                 for doc in [d for d in store.documents("PENDING") if d["company_id"] == company_id
-                            and d["extraction_note"] and d["doc_id"] not in this_run]:
+                            and d["extraction_note"] and d["doc_id"] not in this_run and d.get("source_id") != "news_stream"]:
                     if fetched >= per_company:
                         break
                     fetched += 1

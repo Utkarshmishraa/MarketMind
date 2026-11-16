@@ -27,16 +27,17 @@ ROWS = [{"instrument_token": "256265", "tradingsymbol": "NIFTY 50", "name": "", 
 @pytest.fixture()
 def slow_list(monkeypatch):
     """The instrument list read blocks until ``release`` is set (a slow rebuild); every read is counted."""
-    release, calls = threading.Event(), []
+    release, calls, started = threading.Event(), [], threading.Event()
 
     def fetch(exchange, client=None):
         calls.append(exchange)
+        started.set()
         release.wait(10)
         return list(ROWS)
 
     monkeypatch.setattr(bp, "_fetch_catalogue", fetch)
     monkeypatch.setattr(bp, "_ist_day", lambda: TODAY)
-    yield release, calls
+    yield release, calls, started
     release.set()
 
 
@@ -59,13 +60,16 @@ def _read_within(seconds: float) -> dict:
 
 def test_a_slow_rebuild_does_not_delay_a_concurrent_read(slow_list):
     """Fails on the old code: catalogue() read the list inline, so the read blocked until the slow fetch ended."""
-    release, calls = slow_list
+    release, calls, started = slow_list
     _store_earlier()                                   # the last good catalogue from before the restart
     first = _read_within(1.0)
     assert [r["symbol"] for r in first["indices"]] == ["NIFTY 50"]
     assert first["ist_day"] == EARLIER and first["quality"] == "STALE" and EARLIER in first["stale_reason"]
     again = _read_within(1.0)                          # a second read while the rebuild still runs
     assert again["ist_day"] == EARLIER
+    # the rebuild thread runs on its own schedule: under a loaded gate it may not have reached the list read when the
+    # second answer is already back (17 Nov gate: calls == []), so wait (bounded) for it to be IN the read
+    assert started.wait(5), "the background rebuild never read the list"
     assert calls == ["NSE"]                            # one rebuild, not one per read
     release.set()
     market._catalogue_state["worker"].join(5)
@@ -78,7 +82,7 @@ def test_a_slow_rebuild_does_not_delay_a_concurrent_read(slow_list):
 
 
 def test_built_once_per_list_version(slow_list):
-    release, calls = slow_list
+    release, calls, _started = slow_list
     release.set()
     first = market.catalogue()                         # nothing stored anywhere: the first ever read waits once
     assert first is market.catalogue() and calls == ["NSE"]

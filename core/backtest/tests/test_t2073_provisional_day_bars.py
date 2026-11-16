@@ -42,7 +42,7 @@ def test_the_next_nights_chain_re_reads_the_evening_day_bar(tmp_path):
     aaa = [(a, b) for t, a, b in night.windows if t == "10"]
     # Fri read again; T-2798: the same request re-reads READJUST_OVERLAP_DAYS of stored sessions before it (a stock)
     overlap_from = FRI - timedelta(days=READJUST_OVERLAP_DAYS)
-    assert aaa == [(ist(overlap_from, 9, 15), ist(MON, 16, 30))]
+    assert aaa == [(ist(overlap_from, 0, 0), ist(MON, 23, 59) + timedelta(seconds=59))]   # whole days (16 Nov 2026)
     assert datetime.fromisoformat(cache.own_meta("day", "AAA")["to"]) == ist(MON, 9, 15)
 
 

@@ -142,24 +142,36 @@ async def read_stock_minutes(client, settings, symbol: str, token: int, kind: st
                     "basis": "Kite re-adjusts past candles on a corporate-action ex-date; span refetched"}
 
 
-def covers(meta: dict, first: date, last: date, kind: str) -> bool:
+def covers(meta: dict, first: date, last: date, kind: str, now: datetime | None = None) -> bool:
     """A stored file covers [first, last] when its span does, every stored session in it is complete (DF-3) and, owner
     10 Nov 2026 (a stock absent on Mon 9 Nov stayed "not recovered yet": a session with NO stored minute is not in the
-    series report, so the file passed as complete and was skipped every pass), every trading session of the span holds
-    minutes. Pure apart from the session calendar."""
+    series report, so the file passed as complete and was skipped every pass), every trading session of the span is
+    answered (shared.contracts.history_gaps): it holds minutes, or Kite answered nothing for it once it was final
+    (recorded in the file's ``asked``, owner 16 Nov 2026: before, a suspended stock was asked again on every pass).
+    Pure apart from the session calendar and the clock."""
     if not (str(meta.get("from") or "9") <= first.isoformat() and str(meta.get("to") or "") >= last.isoformat()):
         return False
     if incomplete_sessions(meta, first, last, kind):
         return False
     import shared.session
+    from shared.contracts import history_gaps
     sched = shared.session.load()
-    held = {str(row[0])[:10] for row in meta.get("candles") or [] if isinstance(row, (list, tuple)) and row}
-    day = first
-    while day <= last:
-        if shared.session.may_be_session(day, schedule=sched) and day.isoformat() not in held:
-            return False
-        day += timedelta(days=1)
-    return True
+    held = {date.fromisoformat(str(row[0])[:10]) for row in meta.get("candles") or []
+            if isinstance(row, (list, tuple)) and row}
+    days = [first + timedelta(days=k) for k in range((last - first).days + 1)]
+    days = [d for d in days if shared.session.may_be_session(d, schedule=sched)]
+    return not history_gaps.still_missing("minute", days, held, meta.get("asked") or {}, now or datetime.now(IST))
+
+
+def empty_answers(first: date, last: date, minute: list, now: datetime) -> dict[str, dict]:
+    """The sessions of [first, last] a read answered with no minute, final at ``now`` (history_gaps.note_answers): the
+    file's ``asked`` record, so ``covers`` never asks them again. Sessions with minutes need no record (they are held)."""
+    import shared.session
+    from shared.contracts import history_gaps
+    got = {date.fromisoformat(str(row[0])[:10]) for row in minute}
+    days = [first + timedelta(days=k) for k in range((last - first).days + 1)]
+    days = [d for d in days if shared.session.may_be_session(d) and d not in got]
+    return history_gaps.note_answers("minute", days, got, now)
 
 
 async def main(first: date, last: date, daily_days: int, *, settings=None, client_factory=None,
@@ -229,9 +241,11 @@ async def main(first: date, last: date, daily_days: int, *, settings=None, clien
                     minute = merge_candles(old_candles, minute)
                 span_from = min(span_from, old.get("from") or span_from)
                 span_to = max(span_to, old.get("to") or span_to)
+            asked = {**((old or {}).get("asked") or {}), **empty_answers(first, last, minute, datetime.now(IST))}
             tmp = path.with_suffix(".json.tmp")
             tmp.write_text(json.dumps({"symbol": symbol, "kind": kind, "instrument_token": token, "interval": "minute",
                                        "from": span_from, "to": span_to, "source": "KITE_HISTORICAL",
+                                       **({"asked": asked} if asked else {}),
                                        "quality": {"refused": len(refused), "refused_sample": refused[:5],
                                                    "validated_at": datetime.now(IST).isoformat(timespec="seconds")},
                                        **({"readjusted": readjusted} if readjusted else {}),

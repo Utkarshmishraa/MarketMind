@@ -397,6 +397,7 @@ services:
       BATCH_SCHEDULER_STATE: *batch-state-file
       MARKET_EVENTS_DIR: *market-events-dir
       MIA_SCORECARD_DIR: *scorecard-dir   # owner 12 Nov 2026: GET /api/ideas/paper-scorecard reads the nightly files
+      MOOD_HISTORY_DB: /var/lib/mia/jobs/mood/mood_history.sqlite3   # T-3747: the mood's rebuilt record (jobs-state, written by the after-close job mood_history), read-only
       MIA_ARCHIVE_OUTBOX: /var/lib/mia/archive-outbox   # T-3374: Data collection counts archived days as stored, read-only
       SIGNAL_ENGINE_URL: http://collector:8005
       SERVER_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env

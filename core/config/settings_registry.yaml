@@ -6432,6 +6432,33 @@ settings:
     config_error_exit_codes:
     - 2
     require_output: false
+  - name: fundamentals_news
+    module: fundamentals.news_stream
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 1800
+    max_retries: 0
+    config_error_exit_codes:
+    - 2
+    require_output: false
+  - name: mood_history
+    module: ideas.mood.history_job
+    args:
+    - --max-days
+    - '20'
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 1800
+    max_retries: 0
+    kite_heavy: false
+    memory_heavy: true
+    config_error_exit_codes:
+    - 2
+    require_output: false
   - name: research_loop
     module: ideas.research_loop
     args:
@@ -10893,7 +10920,7 @@ settings:
     file: core/config/fundamentals.yaml
     path: fundamentals
   label: Company research refresh
-  meaning: 'Owner 16 Nov 2026 ("work on missing", "scraping allowed" politely). The after-close job fundamentals_refresh reads the watchlist in companies (NSE symbol, BSE code, ISIN, the company IR page once the owner names it): ai''s stored exchange filings, BSE announcements and the IR page, each source with its own switch (enabled), hard daily request cap (daily_request_cap; robots.txt reads count) and pause between requests to one host. A source that answers 401 / 403 / 429 / 451 or a login or captcha page is disabled until the owner re-enables it (python -m fundamentals.job --enable-source <id>). At most max_companies companies and max_documents_per_company new documents each per run, filings of the last listing_days days; ai_extract sends each new text to ai for extraction (ai_timeout_seconds); hold_ist is the window (schedule anchors) inside which the job never runs on a day that is or may be a session. Rs 0: no paid or metered service and no paid fallback. Decision support only.'
+  meaning: 'Owner 16 Nov 2026 ("work on missing", "scraping allowed" politely). The after-close job fundamentals_refresh reads the watchlist in companies (NSE symbol, BSE code, ISIN, the company IR page once the owner names it): ai''s stored exchange filings, BSE announcements and the IR page, each source with its own switch (enabled), hard daily request cap (daily_request_cap; robots.txt reads count) and pause between requests to one host. A source that answers 401 / 403 / 429 / 451 or a login or captcha page is disabled until the owner re-enables it (python -m fundamentals.job --enable-source <id>). At most max_companies companies and max_documents_per_company new documents each per run, filings of the last listing_days days; ai_extract sends each new text to ai for extraction (ai_timeout_seconds); hold_ist is the window (schedule anchors) inside which the job never runs on a day that is or may be a session. Rs 0: no paid or metered service and no paid fallback. news_stream (T-3747): the after-close job fundamentals_news extracts facts from the stored news of the watch names (ai''s watch list plus companies), days back, max_names, max_stories_per_name per run; no publisher is fetched. Decision support only.'
   unit: block
   range: see keys
   risk_class: OPERATIONS
@@ -10957,6 +10984,246 @@ settings:
   enforcement_evidence: ai/src/aiad/news/extract.py daily_cap, _take_call; ai/tests/test_news_extract.py
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.mood_weights
+  group: data
+  source:
+    kind: yaml
+    file: core/config/mood.yaml
+    path: weights
+  default:
+    positioning: 1.0
+    breadth: 1.0
+    volatility: 0.5
+    cues: 0.5
+    news: 0.5
+    price: 1.0
+  label: 'Market mood: part weights'
+  meaning: 'How much each part counts in the mood label (weighted mean of the parts'' readings, -2 to +2). Information only: the mood never gates, sizes or silences an idea.'
+  unit: weight
+  range: 0-2
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: ideas/mood/ (labels and display only; no alert, gate or size reads it)
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-3747 (16 Nov 2026): first pre-registered values; no primary source publishes mood cut-offs and none is replayed yet. The mood''s measured record (shown with n) is read before any change.'
+- id: data.mood_label
+  group: data
+  source:
+    kind: yaml
+    file: core/config/mood.yaml
+    path: label
+  default:
+    strong_at: 1.0
+    lean_at: 0.35
+    min_parts: 2
+  label: 'Market mood: label cut-offs'
+  meaning: Weighted reading at or above strong_at reads Strongly bullish / bearish, at or above lean_at Bullish / Bearish, else Mixed or Quiet; fewer than min_parts parts with data reads Not enough data.
+  unit: block
+  range: see keys
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: ideas/mood/ (labels and display only; no alert, gate or size reads it)
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-3747 (16 Nov 2026): first pre-registered values; no primary source publishes mood cut-offs and none is replayed yet. The mood''s measured record (shown with n) is read before any change.'
+- id: data.mood_positioning
+  group: data
+  source:
+    kind: yaml
+    file: core/config/mood.yaml
+    path: positioning
+  default:
+    buildup_strikes_each_side: 2
+    oi_change_strikes_each_side: 5
+    oi_tilt_lean_pct: 10
+    votes_strong: 3
+    votes_lean: 1
+    skew_strikes_from_atm: 2
+    iv_rank_min_sessions: 20
+    iv_rank_lookback_sessions: 252
+  label: 'Market mood: option positioning'
+  meaning: Strike windows and vote cut-offs of the option positioning part (PCR band, build-up per side, OI tilt near the money), the skew distance and the IV rank floor.
+  unit: block
+  range: see keys
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: ideas/mood/ (labels and display only; no alert, gate or size reads it)
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-3747 (16 Nov 2026): first pre-registered values; no primary source publishes mood cut-offs and none is replayed yet. The mood''s measured record (shown with n) is read before any change.'
+- id: data.mood_breadth
+  group: data
+  source:
+    kind: yaml
+    file: core/config/mood.yaml
+    path: breadth
+  default:
+    lean_share: 0.6
+    strong_share: 0.75
+    near_extreme_pct: 0.25
+    thrust_share: 0.8
+    divergence_index_pct: 0.2
+    min_names: 10
+  label: 'Market mood: breadth'
+  meaning: Share of names up and above the day's average price for a +/-1 or +/-2 reading, the day high / low nearness, thrust and divergence flags.
+  unit: block
+  range: see keys
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: ideas/mood/ (labels and display only; no alert, gate or size reads it)
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-3747 (16 Nov 2026): first pre-registered values; no primary source publishes mood cut-offs and none is replayed yet. The mood''s measured record (shown with n) is read before any change.'
+- id: data.mood_volatility
+  group: data
+  source:
+    kind: yaml
+    file: core/config/mood.yaml
+    path: volatility
+  default:
+    vix_lean_pct: 3.0
+    vix_strong_pct: 8.0
+    realised_lambda: 0.94
+    realised_seed_days: 20
+    history_days: 120
+    annualisation_days: 252
+  label: 'Market mood: volatility'
+  meaning: India VIX change cut-offs (rising VIX leans bearish) and the realised volatility model settings (EWMA, annualised).
+  unit: block
+  range: see keys
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: ideas/mood/ (labels and display only; no alert, gate or size reads it)
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-3747 (16 Nov 2026): first pre-registered values; no primary source publishes mood cut-offs and none is replayed yet. The mood''s measured record (shown with n) is read before any change.'
+- id: data.mood_cues
+  group: data
+  source:
+    kind: yaml
+    file: core/config/mood.yaml
+    path: cues
+  default:
+    gap_lean_pct: 0.3
+    gap_strong_pct: 0.8
+    valid_until: CM_CAS.open+60m
+  label: 'Market mood: overnight cue'
+  meaning: GIFT NIFTY implied gap cut-offs and the session anchor until which the overnight cue counts.
+  unit: block
+  range: see keys
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: ideas/mood/ (labels and display only; no alert, gate or size reads it)
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-3747 (16 Nov 2026): first pre-registered values; no primary source publishes mood cut-offs and none is replayed yet. The mood''s measured record (shown with n) is read before any change.'
+- id: data.mood_news
+  group: data
+  source:
+    kind: yaml
+    file: core/config/mood.yaml
+    path: news
+  default:
+    window_hours: 24
+    lean_net: 2
+    strong_net: 4
+    index_categories:
+    - MACRO
+    - REGULATORY
+    effect_min_events: 20
+    page_limit: 60
+    pages: 3
+    extract_days: 7
+    extract_names: 10
+  label: 'Market mood: news flow'
+  meaning: News window, tone cut-offs (positive minus negative main-subject stories), the market-wide classes for an index and the floor for an event class's measured past move.
+  unit: block
+  range: see keys
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: ideas/mood/ (labels and display only; no alert, gate or size reads it)
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-3747 (16 Nov 2026): first pre-registered values; no primary source publishes mood cut-offs and none is replayed yet. The mood''s measured record (shown with n) is read before any change.'
+- id: data.mood_price
+  group: data
+  source:
+    kind: yaml
+    file: core/config/mood.yaml
+    path: price
+  default:
+    lean_pct: 0.5
+    strong_pct: 1.5
+  label: 'Market mood: stock price today'
+  meaning: A stock's move from its open for a +/-1 or +/-2 reading (on the same side of the day's average price).
+  unit: block
+  range: see keys
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: ideas/mood/ (labels and display only; no alert, gate or size reads it)
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-3747 (16 Nov 2026): first pre-registered values; no primary source publishes mood cut-offs and none is replayed yet. The mood''s measured record (shown with n) is read before any change.'
+- id: data.mood_record
+  group: data
+  source:
+    kind: yaml
+    file: core/config/mood.yaml
+    path: record
+  default:
+    read_points:
+    - CM_CAS.open+15m
+    - CM_CAS.open+60m
+    - CM_CAS.open+165m
+    - CM_CAS.close-75m
+    - CM_CAS.close-15m
+    grace_minutes: 20
+    min_sessions: 40
+    next_hour_minutes: 60
+    give_up_sessions: 5
+    max_snapshot_age_minutes: 5
+  label: 'Market mood: measured record'
+  meaning: Fixed read times (session anchors), their grace, the sessions needed before a base rate counts as measured, and the next-hour window.
+  unit: block
+  range: see keys
+  risk_class: DISPLAY
+  status: OWNER_CHOICE
+  enforcement: ADVISORY
+  enforcement_evidence: ideas/mood/ (labels and display only; no alert, gate or size reads it)
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  choice: 'Roadmap Phase 3 (local-data/reviews/2026-11-17-roadmap.md): read times and the 40-session floor of the record.'
+- id: data.mood_serve
+  group: data
+  source:
+    kind: yaml
+    file: core/config/mood.yaml
+    path: serve
+  default:
+    cache_seconds: 60
+    closed_cache_seconds: 900
+    max_stocks: 40
+    check_seconds: 60
+  label: 'Market mood: serving'
+  meaning: Cache times in and out of session, stocks per request and the recorder's look interval.
+  unit: block
+  range: see keys
+  risk_class: DISPLAY
+  status: NOT_APPLICABLE
+  enforcement: ADVISORY
+  enforcement_evidence: ideas/mood/ (labels and display only; no alert, gate or size reads it)
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: Operations values (cache and look intervals); no market claim.
 - id: storage.gate_versions
   group: data
   source:
@@ -11019,6 +11286,9 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Ask your developer or assistant to make the change.'
 ignored:
+- file: core/config/mood.yaml
+  pattern: schema_version
+  reason: The file's format number; not a setting.
 - file: core/config/strategy_ideas.yaml
   pattern: schema_version
   reason: The file's format number; not a setting.
@@ -11327,6 +11597,10 @@ code_constants:
   # GUARD: ideas/tests/test_settings_registry.py (settings_overview.code_constant_problems).
   scope: ["core/ideas", "core/trades", "core/market_data", "core/collector", "core/strategy_lab", "core/backtest/core", "core/backtest/sandbox", "core/backtest/kite_session.py", "core/shared/contracts/option_facts.py", "core/shared/contracts/strategy_math.py", "core/shared/contracts/kite_api_catalogue.py", "core/shared/contracts/nifty_day.py", "core/shared/contracts/slot_volume.py", "core/shared/contracts/forward_events.py", "core/shared/contracts/daily_context.py", "core/broker/src/services/signal_params.py", "core/broker/src/services/news_reader.py"]   # T-3023: DailyContext moved here from core/ideas; T-3552: the forward event calendar; T-3503: slot_volume moved here from core/ideas; T-3210: the news page keeper; T-2145: option facts moved here; T-2455: the server scan parameters; T-2594: the trades and market-data services
   constants:
+  - {file: core/ideas/mood/service.py, class: OPERATIONS, names: ["UPSTREAM_S", "STOCK_CACHE_MAX"],
+     reason: "T-3747 (review 17 Nov): the market mood's upstream read deadline (a slow source is a missing part, never a slow page) and how many stock moods it keeps in memory; plumbing of an information-only read, no trading value"}
+  - {file: core/ideas/mood/recorder.py, class: OPERATIONS, names: ["CONFIG_RETRY_SECONDS"],
+     reason: "T-3747 (review 17 Nov): how long the mood recorder waits before reading an unreadable mood.yaml again (it cannot come from that file); plumbing, no trading value"}
   - {file: core/backtest/sandbox/replay_vs_live.py, class: PROTOCOL, names: ["CLOSE_S"],
      reason: "Review C workstream A8 (17 Nov 2026): a replay alert matches a live one when it fires within one 1-minute close (60 s) of it; a report's matching tolerance, never a gate or a trading value"}
   - {file: core/ideas/alerts/second_opinion.py, class: OPERATIONS, names: ["FETCH_TIMEOUT_S", "MAX_READS_PER_RUN", "NEWS_WAIT_SECONDS", "RETRY_SECONDS", "EXPLAIN_TIMEOUT_S", "DEDUP_MINUTES"],
@@ -11952,7 +12226,7 @@ code_constants:
      reason: "T-3662: the minute recorder's Kite budget plan: expiries recorded (T-599), indices kept every minute in a rotation, and the share of the quote target the recorder may take (ARCHITECT load control, UNCALIBRATED): request pacing with no trading value"}
   - {file: core/market_data/history_days.py, class: MATH, names: ["BAR_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
-  - {file: core/market_data/history_days.py, class: OPERATIONS, names: ["DEFAULT_MAX_DISK_MB", "MAX_BATCH_MEMORY_CANDLES", "MAX_CALLERS", "MAX_EXACT_CANDLES", "MAX_EXACT_ENTRIES", "MAX_MEMORY_CANDLES", "ROW_OVERHEAD_BYTES"],
+  - {file: core/market_data/history_days.py, class: OPERATIONS, names: ["DEFAULT_MAX_DISK_MB", "MAX_BATCH_EXACT_CANDLES", "MAX_BATCH_EXACT_ENTRIES", "MAX_BATCH_MEMORY_CANDLES", "MAX_CALLERS", "MAX_EXACT_CANDLES", "MAX_EXACT_ENTRIES", "MAX_EMPTY_PIECES", "MAX_MEMORY_CANDLES", "ROW_OVERHEAD_BYTES"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/market_data/kite.py, class: OPERATIONS, names: ["INSTRUMENTS_RETRY_S", "MAX_WAIT_CALLERS", "QUOTE_CACHE_TTL"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}

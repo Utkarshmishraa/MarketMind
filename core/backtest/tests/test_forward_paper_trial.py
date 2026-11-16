@@ -64,13 +64,49 @@ def test_nightly_records_once_and_skips_before_start(tmp_path):
     def matrix(root, session, spec):
         seen.append(session)
         return {spec["variants"][0]: [5.0]}
-    assert fpt.nightly("2026-11-04", tmp_path, matrix) == {"T-2770": "not started"}
+    later = {"CUSTOM-V1": "not started"}                                      # CUSTOM v1 starts 17 Nov 2026
+    assert fpt.nightly("2026-11-04", tmp_path, matrix) == {"T-2770": "not started", **later}
     assert not seen
-    assert fpt.nightly("2026-11-05", tmp_path, matrix) == {"T-2770": 1}
-    assert fpt.nightly("2026-11-05", tmp_path, matrix) == {"T-2770": 0}          # recorded once
+    assert fpt.nightly("2026-11-05", tmp_path, matrix) == {"T-2770": 1, **later}
+    assert fpt.nightly("2026-11-05", tmp_path, matrix) == {"T-2770": 0, **later}  # recorded once
     rows = [json.loads(x) for x in (tmp_path / "forward_trials" / "ledger.jsonl").read_text().splitlines()]
     assert len(rows) == 1 and "PAPER TRIAL" in rows[0]["label"]
 
 
 def test_t1922_nightly_without_a_data_root_is_a_config_error(tmp_path, capsys):
     assert fpt.main(["nightly", "--session", "2026-10-26", "--data-dir", str(tmp_path / "missing")]) == 2
+
+
+def test_custom_trial_records_each_frozen_cell_forward_only(tmp_path, monkeypatch):
+    """CUSTOM v1 (owner 16 Nov 2026 night): a "custom" trial dispatches to the CUSTOM recorder, one ledger row per frozen
+    cell (an empty cell still counts its session), forward sessions only. Old behaviour: every trial went to the matrix
+    recorder, so a CUSTOM cell could never be recorded."""
+    spec = {"start": "2026-11-17", "kind": "custom", "cells": {"NIFTY|CE": {}, "BANKNIFTY|PE": {}},
+            "variants": ["NIFTY|CE", "BANKNIFTY|PE"]}
+    monkeypatch.setattr(fpt, "TRIALS", {"CUSTOM-V1": spec})
+
+    def matrix(*_a):
+        raise AssertionError("a custom trial never goes to the matrix recorder")
+
+    def custom(root, session, sp):
+        return {"NIFTY|CE": [120.0], "BANKNIFTY|PE": []}
+    assert fpt.nightly("2026-11-16", tmp_path, matrix, custom) == {"CUSTOM-V1": "not started"}
+    assert fpt.nightly("2026-11-17", tmp_path, matrix, custom) == {"CUSTOM-V1": 2}
+    rep = fpt.report(tmp_path / "forward_trials" / "ledger.jsonl")["trials"]["CUSTOM-V1"]["layers"]["MODELLED"]
+    assert rep["NIFTY|CE"]["trades"] == 1 and rep["NIFTY|CE"]["net_per_trade"] == 120.0
+    assert rep["BANKNIFTY|PE"]["sessions"] == 1 and rep["BANKNIFTY|PE"]["trades"] == 0
+
+
+def test_custom_v1_is_registered_paper_only_with_its_frozen_rule_and_preregistration():
+    """CUSTOM v1's registered cells name a rule the CUSTOM family can rebuild, start on the first session after the
+    pre-registration, and the pre-registration file freezes the same cells (a change is a new pre-registration)."""
+    from pathlib import Path
+
+    from backtest.tools import custom_family as cf
+    spec = fpt.TRIALS["CUSTOM-V1"]
+    assert spec["kind"] == "custom" and spec["start"] == "2026-11-17" and set(spec["variants"]) == set(spec["cells"])
+    pre = json.loads((Path(fpt.__file__).resolve().parents[1] / "studies" / "custom_v1_forward_trial_preregistration.json")
+                     .read_text(encoding="utf-8"))
+    assert pre["mode"] == "PAPER" and pre["maturity"] == "EXPERIMENTAL" and pre["alerts"] is False
+    assert {c: {"rule": v["rule"], "iv": v["iv"]} for c, v in pre["cells"].items()} == spec["cells"]
+    assert all(c["rule"] in cf.TREND_DAY_RULES or c["rule"].startswith("CUSTOM_IDX|") for c in spec["cells"].values())

@@ -229,6 +229,10 @@ def create_app(
         if _mctx.warm_enabled():
             sv.spawn("market_context_warm", lambda: _mctx.warm_worker(sleep=lambda s: sv.nap("market_context_warm", s)),
                      required=False, max_silence=300)
+        from ideas.mood import recorder as _mood_rec   # T-3747: the mood's fixed-time reads and their outcomes
+        if _mood_rec.enabled() and getattr(app.state, "mood_service", None):
+            sv.spawn("mood_recorder", lambda: _mood_rec.worker(app.state.mood_service, sleep=lambda s: sv.nap("mood_recorder", s)),
+                     required=False, max_silence=600)
         # T-189: Kite contract facts (lot, strike step, expiries) load now and refresh daily / after 08:35 IST.
         if os.getenv("CONTRACT_FACTS_WORKER_ENABLED", "true").lower() in {"1", "true", "yes"}:
             sv.spawn("contract_facts", lambda: contract_facts_worker(insight_contract_fetch(market)), required=False)
@@ -376,6 +380,7 @@ def create_app(
     from ideas.observed_signals_source import build_service as build_observed, kite_bars_fetch; app.state.observed_signals, app.state.observed_bars = build_observed(idea_store), kite_bars_fetch   # T-953: observed signals' outcomes, stored by a worker for the strategy register (T-3266: the board read went with the old Desk)
     from ideas.ideas.picks import PicksService; app.state.picks_service = PicksService(idea_store, ideas_service)   # R-093 picks: the game plan reads them (T-3266: GET /picks went with the old Desk)
     from ideas.premarket_plan_router import build_router as build_premarket_plan_router; app.include_router(premarket_router := build_premarket_plan_router(repo, idea_store, app.state.picks_service, ban_list_store, market, config))   # T-337 game plan, read-only
+    from ideas.mood.service import build_router as build_mood_router, shared_service as mood_service; app.include_router(build_mood_router(idea_store, market)); app.state.mood_service = lambda: mood_service(market, idea_store)   # T-3747 market mood per index and stock, information only (never a gate)
     watch_live["read"] = premarket_router.watchlist_live   # T-3287: the Desk's Watch band
     from ideas.quote_tape_router import build_router as build_quote_tape_router; app.include_router(build_quote_tape_router())   # T-977 recorded book at a moment (Tracker execution facts), read-only
     from ideas.paper_ledger_router import build_router as build_paper_ledger_router; app.include_router(build_paper_ledger_router(config.database_path))   # T-829/T-830 paper ledger (PAPER / SIMULATED), read-only

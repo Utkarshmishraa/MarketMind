@@ -507,6 +507,8 @@ class MarketContext:
                 async with self._client(engine_wait) as client:
                     ind = await self._get(client, f"{engine}/indicators/{symbol}", None, engine_wait)
             value = (((ind or {}).get("tf") or {}).get(tf) or {}).get("atr14") if isinstance(ind, dict) else None
+            if isinstance(chain, dict):
+                _CHAINS[symbol] = chain   # T-3747: the market mood reads this served chain (no second read)
             return build_context(symbol, analytics, chain, row, conf, value, self.cfg)
         except Exception:   # noqa: BLE001
             return {"symbol": symbol, "available": False, "reason": "INSIGHT_UNREACHABLE"}
@@ -615,6 +617,13 @@ class MarketContext:
 
 
 _SHARED: MarketContext | None = None
+_CHAINS: dict[str, dict] = {}   # T-3747: the last served chain per symbol (one per index root, replaced on each read)
+
+
+def kept_chain(symbol: str) -> dict | None:
+    """The chain of this process's last good context read of ``symbol`` (the market mood's positioning part reads it
+    instead of asking market-data a second time)."""
+    return _CHAINS.get(symbol)
 
 
 def shared_context() -> MarketContext:

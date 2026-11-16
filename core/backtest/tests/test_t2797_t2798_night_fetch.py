@@ -17,7 +17,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 import shared.session
 from shared.contracts import kite_history
@@ -124,7 +124,9 @@ def test_a_hole_the_old_record_claimed_is_fetched_and_recorded(tmp_path):
     # one request: from the hole to the re-adjust overlap before the newest stored session, never the whole window
     held_to = WINDOW[-1]
     overlap = [d for d in WINDOW if held_to - timedelta(days=kite_history.READJUST_OVERLAP_DAYS) <= d < held_to]
-    assert market.windows == [(shared.session.fetch_start(HOLE), shared.session.fetch_end(overlap[-1]))]
+    # in whole days (16 Nov 2026: market-data serves held days without a Kite call)
+    assert market.windows == [(datetime.combine(HOLE, time.min, IST),
+                               datetime.combine(overlap[-1], time(23, 59, 59), IST))]
     meta = cache.own_meta("day", "AAA")
     assert meta["asked"] == [[WINDOW[0].isoformat(), WINDOW[-1].isoformat()]] and meta["held_to"] == "2026-10-26"
     again = Market()
@@ -218,7 +220,7 @@ def test_a_stale_evening_cache_is_asked_about_once_and_the_own_store_kept(tmp_pa
     run(tmp_path, market)
     meta = cache.own_meta("day", "AAA")
     assert "readjusted" not in meta and meta["store_checked"] == {"universe/day/AAA.json": day_row(WINDOW[4], 0)[0]}
-    probe = shared.session.fetch_start(WINDOW[4])
+    probe = datetime.combine(WINDOW[4], time.min, IST)                                # whole days (16 Nov 2026)
     assert market.windows[0][0] == probe                                             # the probe joined the request
     tonight = Market()
     run(tmp_path, tonight, now=NOW + timedelta(days=1))

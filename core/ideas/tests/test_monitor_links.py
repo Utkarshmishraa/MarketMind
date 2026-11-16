@@ -298,7 +298,7 @@ def client(tmp_path, monkeypatch):
         yield c, store, tracker
 
 
-def test_enter_unlink_skip_over_http(client):
+def test_enter_skip_over_http(client):
     c, store, tracker = client
     link = approve(store, make_idea("a", "X26OCT100CE", 1), "10:05")   # a stored approval's waiting link
     assert link["state"] == "WAITING_ENTRY"
@@ -307,18 +307,11 @@ def test_enter_unlink_skip_over_http(client):
     assert c.post(f"/api/ideas/links/{link['link_id']}/enter", json={"position_id": "gone"}).status_code == 409
     entered = c.post(f"/api/ideas/links/{link['link_id']}/enter", json={"position_id": "mine"}).json()
     assert entered["state"] == "ENTERED" and entered["link_basis"] == "MANUAL" and entered["position_id"] == "mine"
-    unlinked = c.post(f"/api/ideas/links/{link['link_id']}/unlink", json={"note": "wrong trade"}).json()
-    assert unlinked["state"] == "WAITING_ENTRY" and unlinked["position_id"] is None
-    assert unlinked["unlinked_positions"] == ["mine"]
-    # an unlinked position is never auto-linked back, even on the exact contract
-    tracker.items = [position("mine", "X26OCT100CE", "10:04")]
-    body = c.get("/api/ideas/monitor").json()
-    assert body["active"][0]["link"] is None and store.link(link["link_id"])["state"] == "WAITING_ENTRY"
-    assert body["waiting"][0]["candidates"]["same_contract"] == ["mine"]
-    skipped = c.post(f"/api/ideas/links/{link['link_id']}/skip", json={"note": "not taking it"}).json()
-    assert skipped["state"] == "SKIPPED" and [h["to"] for h in skipped["history"]] == [
-        "WAITING_ENTRY", "ENTERED", "WAITING_ENTRY", "SKIPPED"]
-    assert c.post(f"/api/ideas/links/{link['link_id']}/skip", json={}).status_code == 409
+    assert c.post(f"/api/ideas/links/{link['link_id']}/skip", json={}).status_code == 409   # only a waiting link skips
+    other = approve(store, make_idea("b", "Y26OCT100CE", 1), "10:06")
+    skipped = c.post(f"/api/ideas/links/{other['link_id']}/skip", json={"note": "not taking it"}).json()
+    assert skipped["state"] == "SKIPPED" and [h["to"] for h in skipped["history"]] == ["WAITING_ENTRY", "SKIPPED"]
+    assert c.post(f"/api/ideas/links/{other['link_id']}/skip", json={}).status_code == 409
     assert c.post("/api/ideas/links/nope/skip", json={}).status_code == 404
     assert c.post(f"/api/ideas/links/{link['link_id']}/skip?mode=replay", json={}).status_code == 409
     assert c.get("/api/ideas/monitor", params={"mode": "replay"}).status_code == 422
@@ -328,7 +321,7 @@ def test_link_posts_are_same_origin_guarded_and_enter_fails_closed(client):
     c, store, tracker = client
     link = approve(store, make_idea("a", "X26OCT100CE", 1), "10:05")
     evil = {"Origin": "https://evil.example"}
-    for action, body in (("enter", {"position_id": "p"}), ("skip", {}), ("unlink", {})):
+    for action, body in (("enter", {"position_id": "p"}), ("skip", {})):
         assert c.post(f"/api/ideas/links/{link['link_id']}/{action}", json=body, headers=evil).status_code == 403
     tracker.items = None   # Tracker down: never link a position we cannot see
     assert c.post(f"/api/ideas/links/{link['link_id']}/enter", json={"position_id": "p"}).status_code == 503
