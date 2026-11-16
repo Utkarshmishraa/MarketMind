@@ -29,7 +29,9 @@ try {
     Check (Test-ExternalCopy -External $ext -Day '20261106-043003' -Computer 'PC1' -Kind snapshot) 'a verified external snapshot copy allows the delete'
     Check (-not (Test-ExternalCopy -External $ext -Day '20261105-043003' -Computer 'PC1' -Kind snapshot)) 'no external snapshot copy keeps it'
     $sr = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\Snapshot-Retention.ps1') -Raw
-    Check ($sr -match 'Test-ExternalCopy -External \$External -Day \$snaps\[0\]\.Name -Kind snapshot') 'snapshot retention removes an older snapshot only behind Test-ExternalCopy'
+    # owner 16 Nov 2026: the keep plan (Get-MmBackupKeepPlan, tested below) decides; an older snapshot goes only behind a verified copy
+    Check ($sr -match 'Get-MmBackupKeepPlan [^
+]*-Kind snapshot' -and $sr -match 'Test-MmCoveredByExternal') 'snapshot retention removes an older snapshot only behind a verified external copy'
     # T-3028: the base of the next incremental nightly snapshot is the newest one whose restore drill passed
     $snaps = Join-Path $work 'snapshots'
     foreach ($s in @(@('20261104-043000', 2), @('20261105-043000', 2), @('20261106-043000', 1))) {
@@ -42,7 +44,8 @@ try {
     $rd = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\Run-Docker.ps1') -Raw
     Check ($rd -match "Get-MmNewestVerifiedSnapshot -Root \`$snapRoot" -and $rd -match "'--base', `"/snapshots/\`$baseSnap`"") 'the nightly snapshot passes that base'
     $vc = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\Volume-Copy.ps1') -Raw
-    Check ($vc -match 'if \(Test-ExternalCopy -External \$external -Day \$d\.Name\) \{ Remove-Item') 'the retention removes a day only behind Test-ExternalCopy'
+    Check ($vc -match "Get-MmBackupKeepPlan [^
+]*-Kind 'volume-backup'" -and $vc -match '\$plan\.Remove -contains \$_\.Name') 'the retention removes a day only behind the keep plan (a verified external copy)'
     $spec = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\data-volumes.json') -Raw | ConvertFrom-Json
     Check ([string]$spec.after_close.external_copy -ne '') 'data-volumes.json names the external copy folder'
 
@@ -100,7 +103,20 @@ foreach ($d in ($env:STUB_COPY_DAYS -split ',' | Where-Object { $_ })) {
     $logged = @(Get-Content -LiteralPath (Join-Path $root1 'copies.jsonl') | ForEach-Object { $_ | ConvertFrom-Json })[-1]
     Check ($logged.kept_no_external_copy -contains '2026-11-06') 'the log names the day kept for want of an external copy'
     $root2 = Join-Path $work 'data2\volume-backup'; $old2 = New-OldDay $root2; $ext2 = Join-Path $work 'ext2'
-    Check ((Run-VolumeCopy $root2 $ext2 '2026-11-06') -eq 0 -and -not (Test-Path -LiteralPath $old2)) 'a verified copy of the older day allows its removal, after the copy ran'
+    # owner 16 Nov 2026: once the NEWEST day has its verified copy only it stays; the older day goes (a newer copy holds all of it)
+    Check ((Run-VolumeCopy $root2 $ext2 '2026-11-07') -eq 0 -and -not (Test-Path -LiteralPath $old2)) 'a verified copy of the newest day allows the older day''s removal, after the copy ran'
+    # the newest day not copied: the newest 2 stay (BACKUP_KEEP_NO_EXTERNAL), an older day goes behind a copy of a newer one,
+    # and an earlier failed run's .partial older than BACKUP_PARTIAL_MAX_DAYS goes too
+    $root4 = Join-Path $work 'data4\volume-backup'; $old4 = New-OldDay $root4; $ext4 = Join-Path $work 'ext4'
+    $older4 = Join-Path $root4 '2026-11-05'; New-Item -ItemType Directory -Force -Path $older4 | Out-Null; Set-Content -LiteralPath (Join-Path $older4 'COMPLETE') -Value 'x'
+    $stale4 = Join-Path $root4 '2026-11-04.partial'; New-Item -ItemType Directory -Force -Path $stale4 | Out-Null
+    Check ((Run-VolumeCopy $root4 $ext4 '2026-11-06') -eq 0) 'the after-close copy runs with only an older day copied'
+    Check ((Test-Path -LiteralPath $old4) -and (Test-Path -LiteralPath (Join-Path $root4 '2026-11-07\COMPLETE'))) 'the newest day has no copy: the newest 2 days stay on D:'
+    Check (-not (Test-Path -LiteralPath $older4)) 'a day older than the kept 2 goes behind the verified copy of a newer day'
+    Check (-not (Test-Path -LiteralPath $stale4)) 'an earlier failed run''s .partial folder is removed'
+    $root5 = Join-Path $work 'data5\volume-backup'; $old5 = New-OldDay $root5
+    $older5 = Join-Path $root5 '2026-11-05'; New-Item -ItemType Directory -Force -Path $older5 | Out-Null; Set-Content -LiteralPath (Join-Path $older5 'COMPLETE') -Value 'x'
+    Check ((Run-VolumeCopy $root5 (Join-Path $work 'ext5') '') -eq 0 -and (Test-Path -LiteralPath $older5) -and (Test-Path -LiteralPath $old5)) 'no copy on the external drive: nothing is deleted'
 
     # the external-copy lock keeps a second copy, a direct copy and Compact-Disks out; a held lock is a test holder process
     $lockFile = (Resolve-Path (Join-Path $PSScriptRoot '..\RunDockerLock.ps1')).Path

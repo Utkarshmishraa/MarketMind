@@ -46,6 +46,76 @@ function Test-ExternalCopy {
     return [bool](Test-Path -LiteralPath (Join-Path (Join-Path $External "$Computer-$Kind-$Day") 'COPIED_FROM'))
 }
 
+function Get-MmNewestExternalCopy {
+    # The newest day (or snapshot stamp) of this PC's VERIFIED copies of one kind on the external drive (COPIED_FROM,
+    # never a .partial); '' when there is none, the drive is not attached or no folder is set.
+    param([string]$External, [ValidateSet('volume-backup', 'snapshot')][string]$Kind = 'volume-backup', [string]$Computer = $env:COMPUTERNAME)
+    if (-not $External) { return '' }
+    $drive = Split-Path -Qualifier $External
+    if (-not (Test-Path -LiteralPath "$drive\") -or -not (Test-Path -LiteralPath $External)) { return '' }
+    $prefix = "$Computer-$Kind-"
+    $shape = if ($Kind -eq 'snapshot') { '^\d{8}-\d{6}$' } else { '^\d{4}-\d{2}-\d{2}$' }
+    $names = @(Get-ChildItem -LiteralPath $External -Directory |
+        Where-Object { $_.Name.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) -and (Test-Path -LiteralPath (Join-Path $_.FullName 'COPIED_FROM')) } |
+        ForEach-Object { $_.Name.Substring($prefix.Length) } | Where-Object { $_ -match $shape } | Sort-Object)
+    if ($names.Count) { return [string]$names[-1] }
+    return ''
+}
+
+function Get-MmBackupKeepPlan {
+    # Owner 16 Nov 2026 (D: must keep 150 GB free), over the owner's rule of 6 Nov ("data on D drive only to be deleted
+    # once a copy is done on external drive"): which of the VERIFIED backups on D: (-Names: day folders or snapshot
+    # stamps, any order) stay. The newest -KeepCopied stay once the newest one has its verified external copy; while it
+    # has none, the newest -KeepNotCopied (deploy\ops.conf BACKUP_KEEP_NO_EXTERNAL). An older one goes (Remove) only when
+    # a verified external copy of it or of a NEWER one exists (CoveredThrough): every backup is a full tree, so a newer
+    # verified copy holds everything the older one held. No drive, no folder or no copy = nothing goes (KeptNoCopy:
+    # every one beyond -KeepCopied that stays). Until 16 Nov a day was removed only behind its OWN copy, so a day made
+    # while the drive was away stayed on D: for good, and a snapshot only when the newest one was copied.
+    param([string[]]$Names = @(), [string]$External, [ValidateSet('volume-backup', 'snapshot')][string]$Kind = 'volume-backup',
+          [int]$KeepCopied = 1, [int]$KeepNotCopied = 2, [string]$Computer = $env:COMPUTERNAME)
+    $sorted = @($Names | Where-Object { $_ } | Sort-Object)
+    $covered = Get-MmNewestExternalCopy -External $External -Kind $Kind -Computer $Computer
+    $plan = [pscustomobject]@{ Keep = 0; NewestCopied = $false; CoveredThrough = $covered; Remove = @(); KeptNoCopy = @() }
+    if (-not $sorted.Count) { return $plan }
+    $plan.NewestCopied = [bool](Test-ExternalCopy -External $External -Day $sorted[-1] -Computer $Computer -Kind $Kind)
+    $KeepCopied = [math]::Max(1, $KeepCopied)
+    $plan.Keep = if ($plan.NewestCopied) { $KeepCopied } else { [math]::Max($KeepCopied, $KeepNotCopied) }
+    $older = if ($sorted.Count -gt $plan.Keep) { @($sorted[0..($sorted.Count - $plan.Keep - 1)]) } else { @() }
+    $plan.Remove = @($older | Where-Object { Test-MmCoveredByExternal -Name $_ -CoveredThrough $covered })
+    $beyond = if ($sorted.Count -gt $KeepCopied) { @($sorted[0..($sorted.Count - $KeepCopied - 1)]) } else { @() }
+    $plan.KeptNoCopy = @($beyond | Where-Object { $plan.Remove -notcontains $_ })
+    return $plan
+}
+
+function Test-MmCoveredByExternal {
+    # true when the external drive holds a verified copy of this backup or of a newer one (names sort by time)
+    param([Parameter(Mandatory)][string]$Name, [string]$CoveredThrough)
+    return [bool]($CoveredThrough -and [string]::CompareOrdinal($Name, $CoveredThrough) -le 0)
+}
+
+function Remove-MmStalePartials {
+    # Unfinished copies of failed runs (<prefix><name>.partial, the name starting with its day as yyyy-MM-dd or
+    # yyyyMMdd): removed once that day is -MaxDays or more before -Today (yyyy-MM-dd). They were never cleaned (16 Nov
+    # 2026: 2026-11-11.partial still on D:; the same day's next run only removes its own). A finished folder, a
+    # .replaced one, a link and anything not named like this are never touched. Returns the removed names.
+    param([Parameter(Mandatory)][string]$Root, [Parameter(Mandatory)][string]$Today, [int]$MaxDays = 1, [string]$Prefix = '')
+    $removed = @()
+    if (-not (Test-Path -LiteralPath $Root)) { return $removed }
+    $culture = [Globalization.CultureInfo]::InvariantCulture
+    $now = [DateTime]::ParseExact($Today, 'yyyy-MM-dd', $culture)
+    $shape = '^' + [regex]::Escape($Prefix) + '(\d{4})-?(\d{2})-?(\d{2})(-\d{6})?\.partial$'
+    foreach ($dir in @(Get-ChildItem -LiteralPath $Root -Directory | Where-Object { $_.Name -match $shape })) {
+        if ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+        $null = $dir.Name -match $shape
+        $at = [DateTime]::MinValue
+        if (-not [DateTime]::TryParseExact("$($Matches[1])-$($Matches[2])-$($Matches[3])", 'yyyy-MM-dd', $culture, [Globalization.DateTimeStyles]::None, [ref]$at)) { continue }
+        if (($now - $at).TotalDays -lt $MaxDays) { continue }
+        Remove-Item -LiteralPath $dir.FullName -Recurse -Force
+        $removed += $dir.Name
+    }
+    return $removed
+}
+
 function Get-MmNewestVerifiedSnapshot {
     # T-3028: the name of the newest nightly snapshot folder (yyyyMMdd-HHmmss) with COMPLETE and DRILL_OK (its restore
     # drill passed), the base of the next incremental snapshot; '' when there is none (the next one is a full copy).
