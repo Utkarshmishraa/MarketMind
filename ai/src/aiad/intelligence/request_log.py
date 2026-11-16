@@ -3,7 +3,7 @@ timing and the answer, so a person can see exactly what the AI was given and wha
 
 Kinds logged (T-117): intelligence capabilities (market/*), text generation (text/generate), knowledge
 calls from host applications (knowledge/publish, knowledge/search, knowledge/purge), and analyses started
-from AIAD's own UI (client "aiad-ui").
+from ai's own UI (client "aiad-ui").
 
 Retention (user decision 4 Oct, R-070): full detail (evidence sent and answer) for the request detail window,
 then a row is compacted, not deleted: the evidence and answer text are dropped and a small summary (time,

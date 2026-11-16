@@ -1,4 +1,4 @@
-"""The AIAD client token, read the one way every MIA caller of AIAD reads it (Server, Orchestrator, the jobs loop).
+"""The ai client token, read the one way every core caller of ai reads it (Server, Orchestrator, the jobs loop).
 
 AIAD_CLIENT_TOKEN, else the file named by ``file_env`` (T-795: Docker mounts a machine-only file read-only, so the token
 is never in the image, the compose file or `docker inspect`). T-1206: the jobs loop names its file

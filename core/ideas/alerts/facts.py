@@ -131,7 +131,7 @@ def from_inbox(item: dict, acfg: dict | None, at: datetime | None = None) -> Fac
 
 def row_stop(row: dict) -> float | None:
     """T-2050: the stop a Desk check measures is the stop IN FORCE the Tracker sends (level_sources.in_force, T-2003: your
-    plan > your GTT > MIA rule with its trail), the one every view shows; never a tighter MIA trail (26 Oct NIFTY 22600 CE:
+    plan > your GTT > core rule with its trail), the one every view shows; never a tighter core trail (26 Oct NIFTY 22600 CE:
     trail 150.60 vs your GTT 120). A row without an in-force answer keeps its own stop (alerts-fx.js rowStop, same rule)."""
     force = (row.get("level_sources") or {}).get("in_force") if isinstance(row.get("level_sources"), dict) else None
     if isinstance(force, dict):

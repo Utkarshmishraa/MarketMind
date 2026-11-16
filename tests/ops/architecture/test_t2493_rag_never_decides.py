@@ -1,11 +1,11 @@
-"""T-2493 (docs/reviews/2026-10-31-rag-research.md F, J-9): the AI library (AIAD's knowledge search, RAG) never decides.
+"""T-2493 (docs/reviews/2026-10-31-rag-research.md F, J-9): the AI library (ai's knowledge search, RAG) never decides.
 
-"Nothing in the decision path reads the library" was true in code but not enforced. This guard follows every MIA
+"Nothing in the decision path reads the library" was true in code but not enforced. This guard follows every core
 decision module (idea scanning, gates, risk and sizing, alerts, the tracker, the signal engine, replay and strategy
-research) through its imports inside MIA and fails when one of them reaches the library:
+research) through its imports inside core and fails when one of them reaches the library:
 - by text: the knowledge routes (``/v1/knowledge``), Ask (``/v1/ask``), the library-reading desk task
-  (``"answer_question"``), MIA's knowledge client, or the AIAD library functions;
-- by import: an AIAD knowledge / library / Ask module, MIA's knowledge client, or an Orchestrator module that calls AIAD
+  (``"answer_question"``), core's knowledge client, or the ai library functions;
+- by import: an ai knowledge / library / Ask module, core's knowledge client, or an Orchestrator module that calls ai
   for text (``aiad_text``, ``desk_ai_router``, ``ask_evidence_router``).
 
 EXPLANATION lists the few decision-area files allowed to reach it, each because it only EXPLAINS a result to the
@@ -62,7 +62,7 @@ def _library_loads(rel: str, f) -> list[str]:
 
 
 def reaching() -> dict[str, list[str]]:
-    """Decision-scope files (and the MIA modules they load) that reach the library, with the evidence."""
+    """Decision-scope files (and the core modules they load) that reach the library, with the evidence."""
     idx = index()
     by_module = {module_name(rel): rel for rel in idx.py if rel.startswith("core/")}
     stack = [rel for rel in idx.py if _in(rel, DECISION_SCOPE)]

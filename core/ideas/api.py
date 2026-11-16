@@ -411,12 +411,12 @@ def create_app(
     from ideas.desk_day import build_router as build_desk_day_router; app.include_router(build_desk_day_router(idea_store))   # 8 Oct user decisions: new-idea sound policy, ranked shortlist, NSE calendar
     from ideas.desk_ai_explain import build_router as build_desk_ai_router; desk_ai = build_desk_ai_router(idea_store); app.state.desk_ai_bind_loop = desk_ai.bind_loop; app.include_router(desk_ai)   # owner 9 Nov (restored): the Desk's AI note on the selected idea, labelled AI, advisory, read-only
     from ideas.personal_closed_router import build_router as build_personal_closed_router; app.include_router(build_personal_closed_router(getattr(config, "trade_tracker_url", None)))   # 8 Oct: full closed-leg records for the desk Review card, read-only
-    from ideas.personal_summary_router import build_router as build_personal_summary_router; app.include_router(build_personal_summary_router(getattr(config, "trade_tracker_url", None)))   # review S6 (8 Oct): compact read-only personal-trades summary for AIAD's trade desk
+    from ideas.personal_summary_router import build_router as build_personal_summary_router; app.include_router(build_personal_summary_router(getattr(config, "trade_tracker_url", None)))   # review S6 (8 Oct): compact read-only personal-trades summary for ai's trade desk
     from ideas.service_restart import build_router as build_service_restart_router; app.include_router(build_service_restart_router())   # T-1519: System › Health Restart button: records ONE request for the host watchdog (no Docker here)
-    from ideas.personal_day_review import build_router as build_day_review_router; app.include_router(build_day_review_router(getattr(config, "trade_tracker_url", None), idea_store, config.database_path))   # T-1323 evening review: your trades vs MIA's paper ideas, facts only, read-only
+    from ideas.personal_day_review import build_router as build_day_review_router; app.include_router(build_day_review_router(getattr(config, "trade_tracker_url", None), idea_store, config.database_path))   # T-1323 evening review: your trades vs core's paper ideas, facts only, read-only
     from ideas.holding_review import build_router as build_holding_review_router; app.include_router(build_holding_review_router(config.database_path))   # T-3427 holding review per account (RESEARCH, not advice), the after-close job's kept answer, read-only
     from ideas.personal_prices_router import build_router as build_personal_prices_router; app.include_router(build_personal_prices_router(getattr(config, "trade_tracker_url", None)))   # 8 Oct: live position prices (Kite stream) for the desk, read-only
-    from ideas.ask_evidence_router import build_router as build_ask_router; app.include_router(build_ask_router(idea_store, ban_list_store, repo=repo, tracker_url=getattr(config, "trade_tracker_url", None)))   # T-2450 Ask MarketMind: the facts card (no AI, read-only) + the checked AIAD answer
+    from ideas.ask_evidence_router import build_router as build_ask_router; app.include_router(build_ask_router(idea_store, ban_list_store, repo=repo, tracker_url=getattr(config, "trade_tracker_url", None)))   # T-2450 Ask MarketMind: the facts card (no AI, read-only) + the checked ai answer
     from ideas.observed_signals_source import build_service as build_observed, kite_bars_fetch; app.state.observed_signals, app.state.observed_bars = build_observed(idea_store), kite_bars_fetch   # T-953: observed signals' outcomes, stored by a worker for the strategy register (T-3266: the board read went with the old Desk)
     from ideas.ideas.picks import PicksService; app.state.picks_service = PicksService(idea_store, ideas_service)   # R-093 picks: the game plan reads them (T-3266: GET /picks went with the old Desk)
     from ideas.premarket_plan_router import build_router as build_premarket_plan_router; app.include_router(premarket_router := build_premarket_plan_router(repo, idea_store, app.state.picks_service, ban_list_store, market, config))   # T-337 game plan, read-only
@@ -432,7 +432,7 @@ def create_app(
     from ideas.user_strategies_router import build_router as build_user_strategies_router; app.include_router(build_user_strategies_router())   # T-1242/T-1245 the user's own strategies: RESEARCH / USER, strategy_lab store only
     from ideas.why_quiet import build_router as build_why_quiet_router; app.include_router(build_why_quiet_router(idea_store))   # T-1060 why no alert: per family, ideas vs alerts vs held back, read-only
     from ideas.alert_acks import AlertAcks; from ideas.alert_acks_router import build_router as build_alert_acks_router; app.include_router(build_alert_acks_router(alert_acks := AlertAcks(repo))); alert_acks.change_bus = decision_events   # T-283 ack/snooze + session mode
-    from ideas.alerts.router import build_router as build_alerts_router; app.include_router(build_alerts_router(idea_store, alert_acks))   # T-911 the one alert read API (Desk, app shell, AIAD) + ack by alert id
+    from ideas.alerts.router import build_router as build_alerts_router; app.include_router(build_alerts_router(idea_store, alert_acks))   # T-911 the one alert read API (Desk, app shell, ai) + ack by alert id
     from ideas.alert_history import AlertHistory, default_source, default_states, idea_contracts; from ideas.alert_history_router import build_router as build_alert_history_router; app.include_router(build_alert_history_router(alert_history := AlertHistory(repo, default_source(idea_store), states=default_states(idea_store), contracts=idea_contracts(idea_store)))); alert_history.change_bus = decision_events   # R-101 alert history + daily alert cap
     # T-948: the tables these routes keep are created once at startup (lifespan), so a first GET never writes.
     from ideas import aiad_validation as _aiad_validation, capital_snapshot as _capital_snapshot, observed_signals as _observed
@@ -681,7 +681,7 @@ def create_app(
         T-212: `zerodha` is the Kite session state (connected / expired / unverified / unconfigured), not merely "a
         token is stored"; T-2144: the market-data service (the only Kite market-data client) judges the token, this
         service makes no Kite call of its own. An expired session makes the platform degraded, before the open too.
-        `insight` is MIA's Kite-built Insight data service (INSIGHT_DATA_BASE_URL, :8004) and is healthy
+        `insight` is core's Kite-built Insight data service (INSIGHT_DATA_BASE_URL, :8004) and is healthy
         only while its Kite token is valid (owner 20 Oct: the remote reference feed and its probe are retired)."""
         import asyncio as _asyncio
         import time as _time
@@ -863,7 +863,7 @@ def create_app(
 
     @app.get("/api/ideas/market/indices")
     async def market_indices() -> dict[str, Any]:
-        """T-213: index levels, India VIX and breadth from MIA's Kite-built Insight data service (:8004), with the
+        """T-213: index levels, India VIX and breadth from core's Kite-built Insight data service (:8004), with the
         Orchestrator's verdict (status, source timestamp, age). The dashboard index strip reads this.
         An unavailable provider is a state, not a failed request: HTTP 200 with status UNAVAILABLE, no index rows
         and the reason (e.g. "Kite session expired"); dashboards show '--' (same pattern as the scanner proxy's
@@ -1053,7 +1053,7 @@ def create_app(
 
     @app.get("/api/ideas/ai-validations")
     async def ai_validations(limit: int = 50, decision_id: str | None = None) -> dict[str, Any]:
-        """AIAD's advisory analysis of signals (read-only; never affects decisions)."""
+        """ai's advisory analysis of signals (read-only; never affects decisions)."""
         from ideas import aiad_validation
         limit = max(1, min(limit, 500))
         return {**aiad_validation.summary(repo),
@@ -1104,7 +1104,7 @@ def create_app(
 
     def _list_decision(decision: Any) -> Any:
         """T-566: a decision row for a list read. Its nifty_context keeps the card's summary, levels, notes, time and
-        kind, the integrity status and the source state (every field a list reader uses: AIAD trade desk
+        kind, the integrity status and the source state (every field a list reader uses: ai trade desk
         compact_nifty_context, option alerts, dashboard audit); the per-check integrity detail is left out."""
         ctx = decision.get("nifty_context") if isinstance(decision, dict) else None
         if not isinstance(ctx, dict):

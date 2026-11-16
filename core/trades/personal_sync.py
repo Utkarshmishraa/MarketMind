@@ -35,7 +35,7 @@ from urllib.parse import quote
 
 
 class SyncMixin:
-    # ── upstream HTTP (local MIA services only) ──
+    # ── upstream HTTP (local core services only) ──
     def _client(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(timeout=self.cfg.http_timeout, transport=self.transport)
 

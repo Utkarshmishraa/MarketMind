@@ -45,7 +45,7 @@ equity:
                               # 2026): SEBI circular SEBI/HO/MRD/MRD-PoD-3/P/CIR/2024/1, 5 Jan 2024, "Framework for Short
                               # Selling", Annexure cl. 3 (https://www.sebi.gov.in/sebi_data/commondocs/ssframe_p.pdf): no
                               # naked short selling, delivery due at settlement, so a positional cash short cannot be
-                              # carried (the only exception is a borrow via SLB, which MIA does not model). A bearish view
+                              # carried (the only exception is a borrow via SLB, which core does not model). A bearish view
                               # is a bought PE (option ideas). Bearish setups stay measured by the backtest as RESEARCH.
   breakout:
     lookback_sessions: 20

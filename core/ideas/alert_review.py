@@ -1,6 +1,6 @@
 """T-1343 phase 1: the nightly alert review. Deterministic flaw tags per LIVE entered idea, from stored evidence only.
 
-What a tag says: "this alert had this flaw", measured after the session from what MIA recorded (idea events, the
+What a tag says: "this alert had this flaw", measured after the session from what core recorded (idea events, the
 notification log, the paper ledger, the archived 1-minute bars of the underlying, the recorded quote tape and the
 owner's closed trades). It is a REVIEW LABEL: nothing here gates, sizes, routes, silences or approves anything, no
 gate / policy / risk module imports it (guard test), and no code path writes a live rule from it. The owner approves

@@ -437,7 +437,7 @@ def due_actions(now: datetime, state: LoopState, retry=None,
     in_session = open_day and window is not None and window[0] <= clock < window[1]
     every = SCHEDULE.aiad_session_minutes if in_session else SCHEDULE.aiad_other_minutes
     if state.aiad_intake_at is None or (now - state.aiad_intake_at).total_seconds() >= every * 60:
-        actions.append("aiad_intake")            # T-1206: AIAD's knowledge intake at its cadence
+        actions.append("aiad_intake")            # T-1206: ai's knowledge intake at its cadence
         state.aiad_intake_at = now
     if gift_due(now, state) is not None:
         actions.append("gift_nifty")             # T-2764: a fixed GIFT NIFTY read (state.gift_running names it)

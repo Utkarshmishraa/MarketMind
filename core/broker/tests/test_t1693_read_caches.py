@@ -1,10 +1,10 @@
 """T-1693 / T-1689 / T-1674 (24 Oct 2026, dev perf capture): /session/today 0.46-0.55 s and /news 0.13-0.55 s per read.
 
-Root cause (measured live 24 Oct, Saturday, read-only): AIAD's status answer takes ~0.41 s and was cached 20 s, the Session
-checks 15 s, so most Dashboard views waited for AIAD again; /news asked AIAD for the same page on every read. Now the
+Root cause (measured live 24 Oct, Saturday, read-only): ai's status answer takes ~0.41 s and was cached 20 s, the Session
+checks 15 s, so most Dashboard views waited for ai again; /news asked ai for the same page on every read. Now the
 one stale-while-revalidate cache (src/core/swr.py) serves a recent answer at once while ONE background read replaces it,
-labelled with when it was measured. These tests fail on the old code (the stale reads waited / AIAD was asked per read).
-No network: every AIAD answer is SIMULATED."""
+labelled with when it was measured. These tests fail on the old code (the stale reads waited / ai was asked per read).
+No network: every ai answer is SIMULATED."""
 from __future__ import annotations
 
 import json
@@ -93,7 +93,7 @@ def test_a_failed_load_is_not_cached_and_a_failed_refresh_keeps_the_served_value
     assert cache.get().value == "ok"
 
 
-# ---- AIAD status (the Session checks and /ai/status read it) ----
+# ---- ai status (the Session checks and /ai/status read it) ----
 
 def test_aiad_status_after_its_ttl_is_served_without_waiting_for_aiad(monkeypatch):
     calls, clock = [], Clock()

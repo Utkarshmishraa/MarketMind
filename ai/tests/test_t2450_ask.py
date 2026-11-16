@@ -1,5 +1,5 @@
 """T-2450 Ask MarketMind: POST /v1/ask takes MarketMind's facts and returns only sentences that passed the wording guard
-and the figure check, with library sources, the provider label and the conversation kept in AIAD's database."""
+and the figure check, with library sources, the provider label and the conversation kept in ai's database."""
 from __future__ import annotations
 
 import pytest
@@ -71,7 +71,7 @@ def test_facts_in_checked_sentences_out_with_sources_provider_and_history(svc, m
     assert [s["title"] for s in body["sources"]] == [DOC["title"]]
     sent = seen[0]["evidence"]
     assert sent["facts"]["price"]["last"] == 812.5 and sent["library"][0]["source"] == "Economic Times"
-    # a follow-up in the same conversation: the subject and the earlier turn come from AIAD's database
+    # a follow-up in the same conversation: the subject and the earlier turn come from ai's database
     r2 = client.post("/v1/ask", json={"question": "And what is the news?", "facts": {},
                                       "conversation_id": body["conversation_id"]}, headers=auth(token))
     assert r2.json()["subject"] == "TATASTEEL"

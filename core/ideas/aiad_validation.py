@@ -1,8 +1,8 @@
-"""Independent AI validation of Orchestrator signals by AIAD (MarketMind AI platform).
+"""Independent AI validation of Orchestrator signals by ai (MarketMind AI platform).
 
-MIA's deterministic pipeline stays authoritative. For meaningful signals (WATCH/ARMED/ALERT, never every
-tick) this module asks AIAD's capability API (`market/explain_decision`) to analyse the decision's own
-evidence. It runs on one background worker with a small bounded queue, so AIAD being down, slow, or
+core's deterministic pipeline stays authoritative. For meaningful signals (WATCH/ARMED/ALERT, never every
+tick) this module asks ai's capability API (`market/explain_decision`) to analyse the decision's own
+evidence. It runs on one background worker with a small bounded queue, so ai being down, slow, or
 returning garbage can never block, delay or change a decision. Every attempt — including failures —
 is stored in `ai_validations`, keyed by decision_id, for post-market review.
 
@@ -28,19 +28,19 @@ from ideas import memory_policy
 
 log = logging.getLogger(__name__)
 
-# Saved-decision labels eligible for AIAD validation; live ideas use the separate ACTIVATED path.
+# Saved-decision labels eligible for ai validation; live ideas use the separate ACTIVATED path.
 ACTIONABLE = frozenset({"WATCH_CE", "WATCH_PE", "ARMED_CE", "ARMED_PE", "ALERT_CE", "ALERT_PE"})
 COOLDOWN_SECONDS = 900          # same instrument+decision+forecast is validated once per 15 minutes
 MAX_PENDING = 8                 # queued (not started) validations; T-1160: a newer one drops the OLDEST, recorded RESOURCE_EXHAUSTED
-DEADLINE_SECONDS = 600          # give up waiting for AIAD after 10 minutes
+DEADLINE_SECONDS = 600          # give up waiting for ai after 10 minutes
 ASSESSMENT_RULE = "mia-aiad-v1: contradictions>0 -> CONTRADICTED; data not LIVE_FRESH or missing info -> INCONCLUSIVE; else SUPPORTED"
-# Ideas come from one source by design (Kite candles), which AIAD honestly rates DEGRADED; that alone must not
+# Ideas come from one source by design (Kite candles), which ai honestly rates DEGRADED; that alone must not
 # make every idea INCONCLUSIVE, while stale data or missing information still does.
 IDEA_ASSESSMENT_RULE = ("mia-aiad-idea-v1: contradictions>0 -> CONTRADICTED; data LIVE_FRESH or single-source DEGRADED "
                         "with no missing info -> SUPPORTED; else INCONCLUSIVE")
 IDEA_EVENTS = frozenset({"ACTIVATED"})
-# T-193: AIAD states its own label (T-128, `result["assessment"]`); MIA uses it when it is well-formed and keeps
-# the rules above as the fallback for older AIAD versions or a malformed field.
+# T-193: ai states its own label (T-128, `result["assessment"]`); core uses it when it is well-formed and keeps
+# the rules above as the fallback for older ai versions or a malformed field.
 AIAD_LABELS = frozenset({"SUPPORTED", "CONTRADICTED", "INCONCLUSIVE", "UNAVAILABLE", "ERROR"})
 CONTEXT_FIELDS = ("decision_id", "instrument", "decision", "mode", "data_confidence", "data_conflict", "conflicts",
                   "independent_live_sources", "created_at", "provider_results", "observations", "reasons",
@@ -66,7 +66,7 @@ CREATE INDEX IF NOT EXISTS idx_ai_validations_requested ON ai_validations(reques
 
 class _DaemonWorker:
     """One daemon worker thread (T-223). A ThreadPoolExecutor thread is joined at interpreter exit, so an
-    in-flight AIAD call (up to the 10 min deadline) held every Orchestrator stop until systemd's SIGKILL.
+    in-flight ai call (up to the 10 min deadline) held every Orchestrator stop until systemd's SIGKILL.
     Validation is advisory: on shutdown queued work is dropped and an in-flight call stops polling (or is
     abandoned with the process); those `ai_validations` rows stay PENDING."""
 
@@ -185,7 +185,7 @@ IDEA_FRESHNESS_SLACK_SECONDS = 120   # review 8 Oct S7: bar length + 120 s for a
 def build_request(decision: dict[str, Any]) -> dict[str, Any]:
     """Small, relevant evidence only: the decision's own fields, never raw market history.
 
-    T-500 (review 8 Oct S7): an idea event's observation time is its BAR time, so AIAD's default 120 s freshness made
+    T-500 (review 8 Oct S7): an idea event's observation time is its BAR time, so ai's default 120 s freshness made
     every idea validation STALE by construction ("decision is 145 seconds old"). A live idea carries its bar length and
     the request allows bar length + IDEA_FRESHNESS_SLACK_SECONDS; a judgement made later than that is still STALE."""
     context = {k: decision[k] for k in CONTEXT_FIELDS if decision.get(k) is not None}
@@ -198,7 +198,7 @@ def build_request(decision: dict[str, Any]) -> dict[str, Any]:
 
 
 def _explicit_assessment(result: dict[str, Any]) -> tuple[str, str | None, str] | None:
-    """AIAD's explicit (label, code, rule) when present and well-formed; otherwise None."""
+    """ai's explicit (label, code, rule) when present and well-formed; otherwise None."""
     explicit = result.get("assessment")
     if not isinstance(explicit, dict):
         return None
@@ -211,7 +211,7 @@ def _explicit_assessment(result: dict[str, Any]) -> tuple[str, str | None, str] 
 
 
 def assess_with_rule(result: dict[str, Any], idea: bool = False) -> tuple[str, str | None, str]:
-    """(status, error_code, assessment_rule): AIAD's explicit assessment first (T-193), MIA's rule as fallback."""
+    """(status, error_code, assessment_rule): ai's explicit assessment first (T-193), core's rule as fallback."""
     explicit = _explicit_assessment(result)
     if explicit is not None:
         return explicit
@@ -220,13 +220,13 @@ def assess_with_rule(result: dict[str, Any], idea: bool = False) -> tuple[str, s
 
 
 def assess(result: dict[str, Any], idea: bool = False) -> tuple[str, str | None]:
-    """Map AIAD's advisory result to (status, error_code). Deterministic and recorded; no invented confidence."""
+    """Map ai's advisory result to (status, error_code). Deterministic and recorded; no invented confidence."""
     status, code, _rule = assess_with_rule(result, idea)
     return status, code
 
 
 def _fallback_assess(result: dict[str, Any], idea: bool = False) -> tuple[str, str | None]:
-    """MIA's own rule (mia-aiad-v1 / mia-aiad-idea-v1), used when AIAD sends no explicit assessment."""
+    """core's own rule (mia-aiad-v1 / mia-aiad-idea-v1), used when ai sends no explicit assessment."""
     status = result.get("status")
     if status == "rejected":
         return "ERROR", "CONTEXT_ERROR"
@@ -364,7 +364,7 @@ def submit(repository, decision: dict[str, Any], *, idea: bool = False) -> str |
 
 
 def idea_context(idea: dict[str, Any], event: Any) -> dict[str, Any]:
-    """A live idea event as decision-shaped evidence for AIAD (same capability, no new contract)."""
+    """A live idea event as decision-shaped evidence for ai (same capability, no new contract)."""
     contract = idea.get("contract") or {}
     option_type = str(contract.get("option_type") or "").upper()
     at = event.at.isoformat() if hasattr(event.at, "isoformat") else str(event.at)
@@ -386,7 +386,7 @@ def idea_context(idea: dict[str, Any], event: Any) -> dict[str, Any]:
 
 
 def submit_idea(store, idea: dict[str, Any], event: Any) -> str | None:
-    """Advisory AIAD analysis of a live idea when its entry triggers (ACTIVATED). Never raises."""
+    """Advisory ai analysis of a live idea when its entry triggers (ACTIVATED). Never raises."""
     try:
         if getattr(event, "type", None) not in IDEA_EVENTS:
             return None
@@ -424,7 +424,7 @@ def summary(repository) -> dict[str, Any]:
 
 
 def shutdown() -> None:
-    """Stop polling AIAD and drop queued validations so the Orchestrator can exit promptly (T-223)."""
+    """Stop polling ai and drop queued validations so the Orchestrator can exit promptly (T-223)."""
     global _pending
     _stop.set()
     dropped = _executor.drain()

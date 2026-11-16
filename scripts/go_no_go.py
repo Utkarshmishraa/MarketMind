@@ -213,7 +213,7 @@ def backtest_data_item(bt) -> tuple[str, str, str, str]:
     backtest_results (ideas/backtest_freshness.py). Never a NO-GO: the shadow gate blocks nothing, the owner
     decides. PASS only when the results are current."""
     if not isinstance(bt, dict):
-        return BACKTEST_ITEM, WARN, "freshness not reported by batch-health", "see MIA -> System -> Batch jobs"
+        return BACKTEST_ITEM, WARN, "freshness not reported by batch-health", "see core -> System -> Batch jobs"
     coverage = bt.get("data_coverage") or {}
     newest = coverage.get("newest_session")
     stores = sorted({name for layer in (coverage.get("layers") or {}).values()
@@ -224,16 +224,16 @@ def backtest_data_item(bt) -> tuple[str, str, str, str]:
     if bt.get("state") == "CURRENT" and not bt.get("stale"):
         return BACKTEST_ITEM, PASS, through, ""
     return (BACKTEST_ITEM, WARN, f"{through} - {bt.get('message') or bt.get('state') or 'state unknown'}",
-            "advisory only (nothing is blocked); the night backtest run catches up, see MIA -> System -> Batch jobs")
+            "advisory only (nothing is blocked); the night backtest run catches up, see core -> System -> Batch jobs")
 
 
 READINESS_VIEW = "/api/ideas/view/system/readiness"
 STAGE_ACTIONS = {"PROCESS_STARTED": "scripts\\mm.ps1 status; do not deploy, roll back if a release caused it",
                  "DEPENDENCIES_READY": "scripts\\mm.ps1 status; roll back if a release caused it",
-                 "AUTH_READY": "MIA -> System -> Kite and accounts: log in (the user logs in; this tool never does)",
-                 "DATA_READY": "MIA -> System -> Health, Market data stream (the collector is never restarted for it)",
-                 "WARM_COMPLETE": "MIA -> System -> Health, Start-up reads: a failed read is asked again on its own",
-                 "MARKET_READY": "MIA -> System -> Health: fix the stages above first"}
+                 "AUTH_READY": "core -> System -> Kite and accounts: log in (the user logs in; this tool never does)",
+                 "DATA_READY": "core -> System -> Health, Market data stream (the collector is never restarted for it)",
+                 "WARM_COMPLETE": "core -> System -> Health, Start-up reads: a failed read is asked again on its own",
+                 "MARKET_READY": "core -> System -> Health: fix the stages above first"}
 
 
 def readiness_results(env: Env, add) -> None:
@@ -256,7 +256,7 @@ def readiness_results(env: Env, add) -> None:
         if stage.get("lines") and status != PASS:
             detail += " (" + "; ".join(str(x) for x in stage["lines"][:4]) + ")"
         add(stage.get("title") or str(stage.get("id")), status, detail,
-            STAGE_ACTIONS.get(stage.get("id"), "MIA -> System -> Health") if status != PASS else "")
+            STAGE_ACTIONS.get(stage.get("id"), "core -> System -> Health") if status != PASS else "")
     for source in body.get("optional") or []:
         if source.get("id") == "ai":
             continue
@@ -336,7 +336,7 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
     code, bh = env.http(f"{WEB}/api/ideas/batch-health", 15)
     if code != 200 or not isinstance(bh, dict):
         for n in ("Today's F&O ban list", "Last night's batch chain"):
-            add(n, FAIL, f"batch-health HTTP {code or 'no answer'}", "open MIA -> System -> Batch jobs")
+            add(n, FAIL, f"batch-health HTTP {code or 'no answer'}", "open core -> System -> Batch jobs")
     else:
         ban = bh.get("ban_list") or {}
         if ban.get("trading_day") is False:
@@ -348,14 +348,14 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
             # are blocked until today's list loads (index ideas unaffected) -> WARN, not NO-GO
             label = ban["fallback"].get("label") or "previous day's ban list"
             add("Today's F&O ban list", WARN, f"{label} - shown for information; stock F&O ideas blocked until "
-                "today's list loads (index ideas unaffected)", "the retry timer keeps trying; or load it on MIA -> System")
+                "today's list loads (index ideas unaffected)", "the retry timer keeps trying; or load it on core -> System")
         elif "fallback" in ban:
             # user 9 Oct 2026: no list from the last 3 trading days -> NO-GO (the gates fail closed for stock F&O)
             add("Today's F&O ban list", FAIL, "NOT LOADED and no list from the last 3 trading days - stock F&O ideas blocked",
-                "LOAD IT on MIA -> System (it tries NSE, otherwise you paste the list)")
+                "LOAD IT on core -> System (it tries NSE, otherwise you paste the list)")
         else:
             add("Today's F&O ban list", WARN, "NOT LOADED - stock F&O ideas stay blocked (index ideas unaffected)",
-                "LOAD IT on MIA -> System (it tries NSE, otherwise you paste the list)")
+                "LOAD IT on core -> System (it tries NSE, otherwise you paste the list)")
         # G9: the day and today's freeze end from the one hold rule (a special session's end included), the previous
         # session from the one walk (core/shared/session.py previous_session)
         freeze = mm_policy.freeze_at(now, conf, root)
@@ -375,11 +375,11 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
                 (bad if job.get("status") in ("FAILED", "TIMEOUT") else missing).append(label)
         if advisory and not bad:
             add("NSE-dependent batch job (advisory)", WARN, f"for {prev}: " + ", ".join(advisory),
-                "stock F&O ideas stay blocked until the ban list is loaded; see MIA -> System -> Batch jobs")
+                "stock F&O ideas stay blocked until the ban list is loaded; see core -> System -> Batch jobs")
         if bad:
-            add("Last night's batch chain", FAIL, f"for {prev}: " + ", ".join(bad), "evidence for the last session is incomplete; see MIA -> System -> Batch jobs")
+            add("Last night's batch chain", FAIL, f"for {prev}: " + ", ".join(bad), "evidence for the last session is incomplete; see core -> System -> Batch jobs")
         elif missing:
-            add("Last night's batch chain", WARN, f"not yet done for {prev}: " + ", ".join(missing), "check MIA -> System -> Batch jobs")
+            add("Last night's batch chain", WARN, f"not yet done for {prev}: " + ", ".join(missing), "check core -> System -> Batch jobs")
         else:
             add("Last night's batch chain", PASS, f"all {len(bh.get('jobs') or [])} jobs succeeded for {prev}")
         add(*backtest_data_item(bh.get("backtest_results")))

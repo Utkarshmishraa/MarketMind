@@ -311,7 +311,7 @@ def market_explain(
     freshness: float = typer.Option(120.0, help="Seconds before an observation counts as stale"),
     as_json: bool = typer.Option(False, "--json", help="Print the full result as JSON"),
 ) -> None:
-    """Explain a MIA decision with a local model. Advisory only; validated before it is shown."""
+    """Explain a core decision with a local model. Advisory only; validated before it is shown."""
     import json
     from datetime import UTC, datetime
 
@@ -560,7 +560,7 @@ def warm(unload: bool = typer.Option(False, "--unload", help="free the GPU (afte
 
 def serve_bind_host() -> str:
     """T-795: 0.0.0.0 only inside a container on a private network, and only together with AIAD_SERVICE_HOST (the one
-    name MIA may use). Anything else, or 0.0.0.0 without that name, binds loopback as before."""
+    name core may use). Anything else, or 0.0.0.0 without that name, binds loopback as before."""
     from aiad.api.app import service_hosts
 
     host = os.environ.get("AIAD_BIND_HOST", "127.0.0.1").strip()
@@ -632,7 +632,7 @@ app.add_typer(knowledge_app, name="knowledge")
 
 @knowledge_app.command("import-sqlite")
 def knowledge_import(path: str, merge: bool = typer.Option(False, "--merge", help="Add only documents the AI service does not have yet")) -> None:
-    """Copy an existing host knowledge database (same schema, read-only) into AIAD (empty store, or --merge)."""
+    """Copy an existing host knowledge database (same schema, read-only) into ai (empty store, or --merge)."""
     from aiad.knowledge.store import import_from_sqlite
 
     try:
@@ -670,7 +670,7 @@ def knowledge_evaluate(
 
 @knowledge_app.command("intake")
 def knowledge_intake(mia_url: str = typer.Option("", help="ideas service (default: AIAD_MIA_URL)")) -> None:
-    """Pull recent Orchestrator evidence from MIA into the knowledge store (run by a timer)."""
+    """Pull recent Orchestrator evidence from core into the knowledge store (run by a timer)."""
     import json
 
     from aiad.intelligence.connectors.mia import ConnectorError, MiaConnector
@@ -705,7 +705,7 @@ def news_archive_import(
     source: str = typer.Argument("-", help="The server's news_history export (- = stdin)"),
     verify_only: bool = typer.Option(False, "--verify-only", help="Write nothing; check the copy against the stream"),
 ) -> None:
-    """T-1257: copy MIA's stored headlines (server export stream) into this news store, then verify the copy.
+    """T-1257: copy core's stored headlines (server export stream) into this news store, then verify the copy.
     Idempotent; exit 0 = PASSED, 2 = FAILED, 3 = BUSY (the news writer lease is held; run again)."""
     import json
     import socket

@@ -1,9 +1,9 @@
-"""AIAD's news store (T-1158/T-1159): one row per story under its dedup key, aliases, run history and a writer lease.
+"""ai's news store (T-1158/T-1159): one row per story under its dedup key, aliases, run history and a writer lease.
 
-File: AIAD_NEWS_DB, else <AIAD data dir>/news.sqlite3 (WAL + busy_timeout through the knowledge store's connect_db).
+File: AIAD_NEWS_DB, else <ai data dir>/news.sqlite3 (WAL + busy_timeout through the knowledge store's connect_db).
 Retention: stories not seen for AIAD_NEWS_RETENTION_DAYS (default 90, T-1067) are pruned after each run, except a
 company's results and corporate actions (aiad.news.retention), and every prune is counted in news_retention_runs.
-MIA's server keeps
+core's server keeps
 its own old store (news.db) untouched as evidence until the owner verifies the move; its copy (T-1257,
 `aiad.news.archive`) lives in news_archive / news_archive_captures, which the prune never touches.
 """
@@ -102,7 +102,7 @@ def _iso(moment: datetime) -> str:
 
 
 def acquire_lease(conn: sqlite3.Connection, holder: str, now: datetime) -> bool:
-    """One writer at a time across AIAD processes (serve's scheduler and a manual `ai-router news ingest`). A lease
+    """One writer at a time across ai processes (serve's scheduler and a manual `ai-router news ingest`). A lease
     left by a crashed run expires after LEASE_SECONDS and is taken over (restart recovery)."""
     with conn:
         conn.execute("INSERT OR IGNORE INTO news_writer_lease VALUES (1, '', ?)", (_iso(now - timedelta(seconds=1)),))
@@ -125,7 +125,7 @@ ORIGINAL_FIELDS = ("source_id", "url", "title", "publisher", "published_at", "su
 def merge_stories(old: dict, new: dict, *, keep_first: bool = True) -> dict:
     """The same story seen again: its first text, publish time and link kept (T-3609), the newest tags, the union of its
     sources, its first ingestion time kept. T-1882: the tags are not unioned run after run (one wrong cluster stuck).
-    keep_first=False: `new` is the representative (the T-1257 copy of MIA's captures orders them itself)."""
+    keep_first=False: `new` is the representative (the T-1257 copy of core's captures orders them itself)."""
     po, pn = old.get("provenance") or {}, new.get("provenance") or {}
     union = {f: list(dict.fromkeys((po.get(f) or []) + (pn.get(f) or []))) for f in ("feed_ids", "sources", "display_sources")}
     kept = {f: old[f] for f in ORIGINAL_FIELDS if old.get(f)} if keep_first else {}
@@ -246,7 +246,7 @@ def mark_indexed(conn: sqlite3.Connection, keys: list[str]) -> None:
         conn.executemany("UPDATE news_items SET rag_indexed = 1 WHERE dedup_key = ?", [(k,) for k in keys])
 
 
-# T-3210 / T-3224 (perf probe 11 Nov: the News page's "about" read, four AIAD pages, took 0.9-1.3 s in session): the tag
+# T-3210 / T-3224 (perf probe 11 Nov: the News page's "about" read, four ai pages, took 0.9-1.3 s in session): the tag
 # check runs every name of the keyword map (hundreds) as its own regex over each report's headline and lede, for every
 # report of every story on the page, on every read. Its answer depends only on that text and the map, so it is kept per
 # (map, google, headline, lede) and a read re-checks only text it has not seen. Bounded: cleared past _TAGS_MAX entries.
@@ -292,7 +292,7 @@ def verified_tags(stories: list[dict]) -> list[dict]:
 
 
 def get(conn: sqlite3.Connection, key: str) -> dict | None:
-    """A story by dedup key: a current one, else one copied from MIA's old store (T-1257)."""
+    """A story by dedup key: a current one, else one copied from core's old store (T-1257)."""
     row = (conn.execute("SELECT payload_json FROM news_items WHERE dedup_key = ?", (key,)).fetchone()
            or conn.execute("SELECT payload_json FROM news_archive WHERE dedup_key = ?", (key,)).fetchone())
     if not row:

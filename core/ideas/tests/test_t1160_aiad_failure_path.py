@@ -1,8 +1,8 @@
-"""T-1160: the deterministic idea path gives the same result whether AIAD is healthy, down, slow or answers garbage.
+"""T-1160: the deterministic idea path gives the same result whether ai is healthy, down, slow or answers garbage.
 
 One live pass (SIMULATED idea, fixed clock) runs through the real IdeaStore: screen verdicts, the inbox rows the owner
-sees and the stored idea are compared across the AIAD modes; only the advisory ai_validations row differs. AIAD is
-called only after the inbox row exists (no inference before the gate), a slow AIAD never delays the pass, and a later
+sees and the stored idea are compared across the ai modes; only the advisory ai_validations row differs. ai is
+called only after the inbox row exists (no inference before the gate), a slow ai never delays the pass, and a later
 answer after an outage is recorded on its own row (the outage row stays UNAVAILABLE). No network, no Kite, no orders."""
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from ideas.ideas.store import IdeaStore
 from ideas.tests.test_monitor_links import at, make_idea
 from ideas.tests.test_t1315_contract_owner import _pass
 
-pytestmark = pytest.mark.timing   # a hung AIAD must not delay the pass: asserted as a wall-clock bound
+pytestmark = pytest.mark.timing   # a hung ai must not delay the pass: asserted as a wall-clock bound
 
 HEALTHY = {"status": "ok", "data_quality": {"level": "LIVE_FRESH"}, "model_path": [{"model_id": "qwen3:8b"}],
            "result": {"summary": "SIMULATED", "drivers": [], "contradictions": [], "missing_information": []}}
@@ -76,7 +76,7 @@ def _timeout(*_a, **_k):
 def test_same_inputs_same_deterministic_result_only_the_advisory_row_differs(tmp_path, monkeypatch, mode, call, expected):
     baseline_store = IdeaStore(tmp_path / "baseline.sqlite3", "LIVE")
     baseline_store.initialize()
-    monkeypatch.delenv("AIAD_CLIENT_TOKEN")                  # AIAD not used at all (no token): the reference result
+    monkeypatch.delenv("AIAD_CLIENT_TOKEN")                  # ai not used at all (no token): the reference result
     _pass(baseline_store, _idea(1))
     baseline = _deterministic(baseline_store, "sim-1")
     assert baseline["inbox"], "the pass must create an inbox row for the comparison to mean anything"
@@ -86,7 +86,7 @@ def test_same_inputs_same_deterministic_result_only_the_advisory_row_differs(tmp
     store.initialize()
     seen_inbox_rows: list[int] = []
 
-    def recording(*args, **kwargs):                          # count what the owner already sees when AIAD is asked
+    def recording(*args, **kwargs):                          # count what the owner already sees when ai is asked
         seen_inbox_rows.append(len(store.inbox.select(statuses=["PENDING_APPROVAL", "ALERT_ONLY"], limit=50)))
         return call(*args, **kwargs)
     monkeypatch.setattr(av, "_call", recording)
@@ -110,13 +110,13 @@ def test_a_hung_aiad_never_delays_the_pass_and_recovery_is_its_own_labelled_row(
     monkeypatch.setattr(av, "_call", hung)
     started = time.monotonic()
     _pass(store, _idea(2))
-    assert time.monotonic() - started < 5 and busy.wait(10)  # the pass finished while AIAD hangs
+    assert time.monotonic() - started < 5 and busy.wait(10)  # the pass finished while ai hangs
     assert _deterministic(store, "sim-2")["inbox"]
     release.set()
     _wait_worker()
     assert [r["status"] for r in _validation_rows(store, "sim-2")] == ["UNAVAILABLE"]
 
-    monkeypatch.setattr(av, "_call", lambda *a, **k: HEALTHY)  # AIAD is back
+    monkeypatch.setattr(av, "_call", lambda *a, **k: HEALTHY)  # ai is back
     _pass(store, _idea(3))
     _wait_worker()
     assert [r["status"] for r in _validation_rows(store, "sim-3")] == ["SUPPORTED"]

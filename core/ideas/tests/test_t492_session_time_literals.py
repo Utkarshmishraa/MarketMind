@@ -19,7 +19,7 @@ What counts (F6: the old scan saw only quoted 09:00/08/15/30 and 15:15-15:40 and
 
 Owner groups (docs/designs/time-awareness-audit.md, batch 3, in parallel): G0 shared.session / session.py, G1 server Kite account loops, G2 server market
 data, G3 market_data, G4 collector, G5 trades, G6 orchestrator outbound workers, G7 orchestrator ideas /
-context / plan / labels, G8 batch scheduler and night jobs, G9 deploy / freeze / AIAD, G10 web. KEEP = a reasoned
+context / plan / labels, G8 batch scheduler and night jobs, G9 deploy / freeze / ai, G10 web. KEEP = a reasoned
 exception that stays (a policy literal, a Kite fact or a formatter), reviewed by the lead.
 """
 from __future__ import annotations

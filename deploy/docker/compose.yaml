@@ -277,7 +277,7 @@ services:
         read_only: true
         bind:
           create_host_path: true
-      # T-795: the AIAD client token (read-only), for the server's AI features.
+      # T-795: the ai client token (read-only), for the server's AI features.
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/aiad-client
         target: /run/aiad
@@ -488,7 +488,7 @@ services:
         read_only: true
         bind:
           create_host_path: true
-      # T-795: the AIAD client token, written once by Run-Docker.ps1 -Action aiad-token, mounted read-only.
+      # T-795: the ai client token, written once by Run-Docker.ps1 -Action aiad-token, mounted read-only.
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/aiad-client
         target: /run/aiad
@@ -586,7 +586,7 @@ services:
         read_only: true
         bind:
           create_host_path: true
-      # owner 7 Nov: the AIAD client token (read-only), for the pullback read only
+      # owner 7 Nov: the ai client token (read-only), for the pullback read only
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/aiad-client
         target: /run/aiad
@@ -751,7 +751,7 @@ services:
       # T-1470 / T-1454: alert_review and traded_contracts read the owner's trades from the Tracker's read API over the
       # backend network (without it the jobs fell back to 127.0.0.1:8002 inside their own container and read no trades)
       TRADE_TRACKER_URL: http://trades:8002
-      # T-1540: the batches import the ideas store, which hands idea events to AIAD validation. AIAD_CLIENT_TOKEN_FILE is
+      # T-1540: the batches import the ideas store, which hands idea events to ai validation. AIAD_CLIENT_TOKEN_FILE is
       # not set here, so validation stays off in jobs; the address is still the real one, not 127.0.0.1:8766 in this container.
       AIAD_URL: http://ai:8766
       # T-1206: the loop's knowledge-intake request (jobs.aiad_intake) alone reads the client token, by its own
@@ -773,7 +773,7 @@ services:
         read_only: true
         bind:
           create_host_path: true
-      # T-1206: the AIAD client token (read-only), for the knowledge-intake request only
+      # T-1206: the ai client token (read-only), for the knowledge-intake request only
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/aiad-client
         target: /run/aiad
@@ -882,8 +882,8 @@ services:
       start_interval: 3s   # owner 12 Nov 2026 (release speed): probe every 3 s while starting, so a dependant starts as soon as this one is healthy (was the 15-30 s interval); the steady interval is unchanged
     logging: *bounded-logging
 
-  # T-795 (owner 15 Oct): AIAD, the local AI service, for the Desk assistant and decision explanations. Private: no
-  # published port; MIA reaches it as http://ai:8766 with a client token, and only its bearer-token service routes
+  # T-795 (owner 15 Oct): ai, the local AI service, for the Desk assistant and decision explanations. Private: no
+  # published port; core reaches it as http://ai:8766 with a client token, and only its bearer-token service routes
   # accept the Host name 'ai' (AIAD_SERVICE_HOST; browser routes stay loopback). The model runs in Ollama on the Windows host GPU.
   ai:
     container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-ai   # T-972: says what it does
@@ -933,12 +933,12 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     restart: unless-stopped
-    # backend: MIA's private network; ollama-egress: only to reach Ollama on the host (host.docker.internal).
+    # backend: core's private network; ollama-egress: only to reach Ollama on the host (host.docker.internal).
     networks: [backend, ollama-egress]
     extra_hosts:
       - host.docker.internal:host-gateway
-    # AIAD only READS the GPU (nvidia-smi) to admit a model that fits fully in VRAM (owner: GPU only, no CPU/RAM
-    # offload); the model itself runs in Ollama on the host. Without it AIAD sees 0 GB VRAM and refuses every request.
+    # ai only READS the GPU (nvidia-smi) to admit a model that fits fully in VRAM (owner: GPU only, no CPU/RAM
+    # offload); the model itself runs in Ollama on the host. Without it ai sees 0 GB VRAM and refuses every request.
     deploy:
       resources:
         reservations:

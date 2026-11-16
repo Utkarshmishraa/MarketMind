@@ -1,4 +1,4 @@
-"""Evidence intake (moved from MIA's knowledge_bridge): projection, idempotency, reviews, failures."""
+"""Evidence intake (moved from core's knowledge_bridge): projection, idempotency, reviews, failures."""
 import json
 
 import httpx

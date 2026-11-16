@@ -1,4 +1,4 @@
-"""T-3119: the after-close chain no longer writes uncited news summaries; its job asks AIAD for the day's meaning vectors
+"""T-3119: the after-close chain no longer writes uncited news summaries; its job asks ai for the day's meaning vectors
 (T-3109), still before chain_summary, because the night rest stops the local model after the chain."""
 from __future__ import annotations
 

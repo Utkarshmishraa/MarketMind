@@ -25,7 +25,7 @@ flowchart LR
   jobs (tier 1) and ai (tier 3; on this PC `ai-mode always`, it is the news writer). `capture: true` = collector and
   jobs (never rebuilt or restarted in session). One name per service: compose service, image `marketmind/<role>:<tag>`,
   container `marketmind-prod-<role>` and in-stack address (`http://ideas:8001`, ...) are the same role name.
-- **Roles:** AIAD (`ai`) is backend only; every screen is in MIA (`core/web`). Two environments only
+- **Roles:** ai (`ai`) is backend only; every screen is in core (`core/web`). Two environments only
   (`deploy/docker/environments.json`): production `marketmind-prod` (127.0.0.1:4000) and the local copy
   `marketmind-dev` (localhost:3000, replay or mirrored data, Kite login refused). Every browser route is in
   `core/web/lib/front-door-routes.json` ([routes and environments](architecture/routes-and-environments.md)).
@@ -140,11 +140,11 @@ The table is generated from `docs/architecture/owners.yaml` (the one ownership f
 | Company research: identity, versioned statements, order books, metric and valuation calculators, filing intake | jobs (`core/fundamentals`, after-close job `fundamentals_refresh`) | `fundamentals.sqlite3` in the jobs-state volume (facts and short quotes only, no document bodies) | none yet (no screen in this phase); the extraction it stores comes from ai (POST /v1/news/extract) | audit 2026-11-16 Phase 0, owner 16 Nov 'work on missing': replaces the broker research_* store later (retire = delete) |
 | Settings and risk policy | `core/config/*.yaml` + `settings_registry.yaml` | git | all | client parses YAML itself (T-1161); code constants outside the registry: T-1192 |
 | Market calendar and session schedule | `core/shared/session.py` + `config/session_schedule.yaml` | git | all | read in 15+ client files (T-904) |
-| Schedules (batch jobs) | jobs (`batches.yaml`, its `loop:` section is the only schedule, T-1162) | - | - | AIAD news clock runs in ai outside batches.yaml (listed exception; T-1178 superseded) |
+| Schedules (batch jobs) | jobs (`batches.yaml`, its `loop:` section is the only schedule, T-1162) | - | - | ai news clock runs in ai outside batches.yaml (listed exception; T-1178 superseded) |
 | Logs | `shared.observability` (one plain-text format) | central collector | System | - |
-| News ingestion, dedup and news store (T-1158/T-1159) | ai (AIAD `aiad.news`), the one writer (T-1257: no switch, no server collector) | AIAD `news.sqlite3` (aiad.news.v1, one dedup key) + RAG | server /news read adapter (`news_reader.py`); AIAD off = last stored server headlines (news.db, `market_feed.py` read-only), labelled STALE; the local copy runs no writer and says so | market_events from AIAD news T-1259 |
-| AI analysis | ai (AIAD), optional | AIAD stores | server and ideas adapters (degrade when off) | AI-off wording: T-1195 |
-| Screens (every page a person opens; owner 22 Oct: one role per component, no page in two places) | web (core/web) only; AIAD is backend only (models, news ingestion, knowledge/RAG, AI APIs) | - | the owner (browser, phone over Tailscale) | - |
+| News ingestion, dedup and news store (T-1158/T-1159) | ai (`aiad.news`), the one writer (T-1257: no switch, no server collector) | ai `news.sqlite3` (aiad.news.v1, one dedup key) + RAG | server /news read adapter (`news_reader.py`); ai off = last stored server headlines (news.db, `market_feed.py` read-only), labelled STALE; the local copy runs no writer and says so | market_events from ai news T-1259 |
+| AI analysis | ai, optional | ai stores | server and ideas adapters (degrade when off) | AI-off wording: T-1195 |
+| Screens (every page a person opens; owner 22 Oct: one role per component, no page in two places) | web (core/web) only; ai is backend only (models, news ingestion, knowledge/RAG, AI APIs) | - | the owner (browser, phone over Tailscale) | - |
 | Service token on every write route (ideas, trades, server) | shared (`shared/observability/service_token.py`); web server side `lib/server/service-token.server.js` | token file (`MARKETMIND_SERVICE_TOKEN_FILE`, data root `secrets/`); T-3415: the telemetry token (`MARKETMIND_TELEMETRY_TOKEN_FILE`, data root `telemetry/`) opens only the events intake, for AI rows | web, server, ideas, trades, market-data, collector, jobs (not ai); the telemetry token: ai and ideas | - |
 <!-- /owners-table -->
 
@@ -199,7 +199,7 @@ flowchart LR
   store are quarantined as `REPLAYED_INTO_LIVE` and never deleted.
 - **Index option expiry** settles at 15:30. The cash-market closing auction for F&O stocks runs 15:15-15:35, and
   derivatives trade to 15:40, from 3 Aug 2026 per NSE CMTR/74466 and FAOP/74467 (`543472879:docs/designs/T-360-session-schedule.md`).
-- **AIAD** reads MIA's public HTTP API (evidence only, after decisions are final) and never writes trading state.
+- **ai** reads core's public HTTP API (evidence only, after decisions are final) and never writes trading state.
 
 ## 4. Stores and writers
 One writer per store; only the owner mounts its volume read-write (`tests/ops/architecture/test_store_mounts.py`).
@@ -230,9 +230,9 @@ Volumes are listed in `deploy/docker/data-volumes.json`, stores in `core/config/
   morning-check, watchdog and archive outbox stay bind mounts. Migration and rollback: `docs/COMMANDS.md` "Data volumes".
 
 ## 5. AI routing
-- **MIA:** no direct LLM calls in Orchestrator decision paths. Older server AI services are scheduled to move to AIAD
+- **core:** no direct LLM calls in Orchestrator decision paths. Older server AI services are scheduled to move to ai
   (`AI_MIGRATION_PLAN.md`).
-- **AIAD:** local Qwen through Ollama. Cloud CLIs run only where `AIAD_ANALYSIS_PROVIDERS` opts in, with evidence only
+- **ai:** local Qwen through Ollama. Cloud CLIs run only where `AIAD_ANALYSIS_PROVIDERS` opts in, with evidence only
   and each answer labelled with its provider.
 - **Kite MCP:** the server's client is limited to a read-only tool allowlist; order tools are permanently excluded.
 
@@ -501,7 +501,7 @@ Structure moves of 29 Oct, half B (no behaviour change, `543472879:docs/reviews/
   stop in force and its sources, closed-trade R and rule review, give-back, re-entry, entries history, own plan) are
   `trades/personal_rules.py`; `personal_trades.py` keeps `PersonalTracker`, its routes, the session calendar
   functions (T-904) and the patched `market_open` / `quiet_since`.
-- AIAD's knowledge routes are `ai/src/aiad/api/knowledge_routes.py`, registered by `create_app` at their old places (route
+- ai's knowledge routes are `ai/src/aiad/api/knowledge_routes.py`, registered by `create_app` at their old places (route
   table and order unchanged): the service-client set `/v1/knowledge/*` and the UI set `/v1/data/knowledge/*`. The two
   sets differ in guard and default limits, so both stay until a client-contract change merges them (review A4).
 
@@ -567,7 +567,7 @@ Folded from the retired contract docs (T-2529, 31 Oct 2026; old text in git hist
   capture** by deleting, in one commit, the beacon and its Shell loader, `SlowPages.jsx`, `page_timing.py`, the `/slow`
   route and its ops-board cause, the `capture` section of perf-budget.json and their tests; keep `nearest_rank`, the
   request telemetry's `route` / `caller` fields and the budget defaults (the smoke and the probe read them).
-- **Personal trades** (`core/trades`): your own Kite positions, tracked read-only as evidence beside MIA's rule
+- **Personal trades** (`core/trades`): your own Kite positions, tracked read-only as evidence beside core's rule
   levels ("decision support, not advice"). Every per-leg figure comes from the day's fills, computed once in
   `trades/fills_basis.py` (`FILLS_FIFO_V1`, T-253; Kite's day average is never used). A leg is one flat-to-flat run in
   one contract; a trade is a completed leg. Realised is FIFO; `anchor_entry` (first fill) anchors the rule levels.
@@ -589,7 +589,7 @@ Folded from the retired contract docs (T-2529, 31 Oct 2026; old text in git hist
   FIFO from the legs' own fills, minus that day's orders' charges); today's open legs are a separate figure, and the
   equity curve, overview and "Daily figures" stay per closed trade. The
   open risk at the stops (day block, `/risk-day`) sums each open leg's `risk_now` inputs (since entry, `since_entry` in
-  `risk_inputs`), a locked-profit leg counting 0. Personal trades never count in MIA's risk-day state. Kite
+  `risk_inputs`), a locked-profit leg counting 0. Personal trades never count in core's risk-day state. Kite
   returns only today's orders; older history comes from the daily `trade_journal` capture and a Console tradebook CSV
   import. Costs (`config/costs.yaml`) cover bought options only; other kinds report gross. Tracker settings are
   environment variables read in `trades/personal_trades.py` (defaults there).

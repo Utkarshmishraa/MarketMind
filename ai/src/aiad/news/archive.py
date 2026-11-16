@@ -1,8 +1,8 @@
-"""The one-time copy of MIA's stored headlines into AIAD's news store, and its verification (T-1257).
+"""The one-time copy of core's stored headlines into ai's news store, and its verification (T-1257).
 
 Input: the server's export stream (`python -m src.services.news_history_export` in the server container: one JSON
 row per news_history row, then a manifest with the row count, rows per capture_date and the stream's SHA-256). The
-server reads its own store; AIAD only writes its own (`news.sqlite3`).
+server reads its own store; ai only writes its own (`news.sqlite3`).
 
 Each source row is one capture of a story on one day (UNIQUE item_id, capture_date). The copy keeps:
   news_archive           one story per aiad.news.v1 dedup key (NewsEvidence), the newest capture's text, the union
@@ -55,7 +55,7 @@ def _sampled(sha: str) -> bool:
 
 
 def _publisher(payload: dict) -> str:
-    """The representative report's publisher, as the AIAD collector keys a story without a link: the cluster's first
+    """The representative report's publisher, as the ai collector keys a story without a link: the cluster's first
     counted source is the representative's own publisher (or its feed's name)."""
     counted = (payload.get("verification") or {}).get("sources") or []
     return _clean(counted[0]) if counted else _clean(str(payload.get("source") or "").split(" | ")[0])

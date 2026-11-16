@@ -73,7 +73,7 @@ after a restart, a Windows / WSL / Docker update or a move; no secrets):
 ## 4. Credentials and secrets: never commit, never copy through the repo
 - **Kite API key and secret, access tokens:** `/opt/mia/server/.env.local`, `/etc/mia/broker.env`,
   `/etc/mia/ideas.env`.
-- **AIAD service-client token, cloud CLI logins:** `AIAD_ANALYSIS_PROVIDERS` machines only.
+- **ai service-client token, cloud CLI logins:** `AIAD_ANALYSIS_PROVIDERS` machines only.
 - **Remote access:** Tailscale account/device authorization. The retired Wi-Fi gateway and passcode files are not used.
 - **Personal data:** `auth.json` files, Tailscale login, GitHub credentials, and any broker statements or
   screenshots with account data.
@@ -100,6 +100,6 @@ Leave the dev machine's Kite unconfigured, or with an expired token.
 
 ## Release-gate prerequisites in WSL (found on the reformatted PC, 15 Oct 2026)
 `core/scripts/bootstrap-wsl.sh` installs them (T-2440): `jq` (without it the watchdog helpers count every holiday as a
-trading day), the AIAD test venv at `/opt/marketmind/aiad/.venv` (the gate's `AIAD_PY` default) on a released Python
+trading day), the ai test venv at `/opt/marketmind/aiad/.venv` (the gate's `AIAD_PY` default) on a released Python
 3.11 (Ubuntu 22.04's own `python3.11` is 3.11.0rc1, T-2297; the script takes the deadsnakes PPA's), and the core venv.
 Run the gate with a full PATH that includes `/usr/sbin` (`scripts/run-gate.sh` sets it).

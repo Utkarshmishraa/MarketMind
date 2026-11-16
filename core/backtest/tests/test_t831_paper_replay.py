@@ -20,7 +20,7 @@ from ideas.tests.test_t236_session_outcomes import DAY
 from backtest.baseline import expectancy_p_value, holm
 from option_charges import load_costs
 
-MIA = Path(__file__).resolve().parents[2]
+CORE = Path(__file__).resolve().parents[2]
 CFG = {"min_n": 30, "ci_level": 0.95, "bootstrap_samples": 500, "bootstrap_seed": 293}
 
 
@@ -174,7 +174,7 @@ def test_t831_cli_refuses_a_missing_database(tmp_path, capsys):
 
 
 def test_t831_no_order_call_in_the_replay_code():
-    text = (MIA / "ideas" / "paper_replay.py").read_text(encoding="utf-8")
+    text = (CORE / "ideas" / "paper_replay.py").read_text(encoding="utf-8")
     assert not any(word in text for word in ("place_order", "modify_order", "cancel_order"))
 
 
@@ -192,7 +192,7 @@ def test_t831_the_nightly_replay_is_scheduled_for_every_candidate():
     import yaml
     # the jobs container's tape variable and volume: tests/ops/test_docker_compose_contract.py (T-1602, one contract)
     for name in ("batches.yaml", "settings_registry.yaml"):
-        data = yaml.safe_load((MIA / "config" / name).read_text(encoding="utf-8"))
+        data = yaml.safe_load((CORE / "config" / name).read_text(encoding="utf-8"))
         job = next(j for j in dicts_in(data) if j.get("name") == "paper_replay")
         assert job["module"] == "ideas.paper_replay" and "{session}" in job["args"]
         ids = [job["args"][i + 1] for i, a in enumerate(job["args"]) if a == "--rule-version"]

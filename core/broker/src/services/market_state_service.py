@@ -54,7 +54,7 @@ def fo_close_minutes(day: date) -> int | None:
 
 
 def is_trading_day(day: date) -> bool | None:
-    """shared.session's one trading-day answer (T-956, the same function every MIA service uses): True on an open
+    """shared.session's one trading-day answer (T-956, the same function every core service uses): True on an open
     day, False on a weekend / holiday / pending special session, None when UNKNOWN (no verified calendar year)."""
     return _schedule().is_trading_day(day)
 

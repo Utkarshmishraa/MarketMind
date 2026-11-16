@@ -1,6 +1,6 @@
 """Archive the 1-minute bars of every contract the owner traded in a session (T-1454).
 
-``minute_history`` archives the F&O underlyings and sector indices and ``session_options`` the contracts of MIA's
+``minute_history`` archives the F&O underlyings and sector indices and ``session_options`` the contracts of core's
 ideas plus the index option chains, so a contract the owner traded outside those (a stock option off the chain window,
 a future, a cash stock) was never archived, and expired option bars cannot be fetched again later. This job asks the
 Trade Tracker's read API (never its database file) which contracts were traded that session: the closed legs of the

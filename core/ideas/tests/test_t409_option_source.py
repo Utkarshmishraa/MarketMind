@@ -1,4 +1,4 @@
-"""T-409: NIFTY option evidence (premium, bid/ask spread, OI, volume) is read only from MIA's Kite-built Insight data
+"""T-409: NIFTY option evidence (premium, bid/ask spread, OI, volume) is read only from core's Kite-built Insight data
 service on loopback (:8004). Owner 20 Oct: INSIGHT_DATA_BASE_URL (Settings.insight_data_url) is the one Insight setting;
 the remote reference feed and its INSIGHT_API_BASE_URL are retired, and a non-local address is refused.
 

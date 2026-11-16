@@ -1,7 +1,7 @@
-"""Orchestrator's on-demand AI text (idea-review narratives, decision explanations) via AIAD.
+"""Orchestrator's on-demand AI text (idea-review narratives, decision explanations) via ai.
 
-The Orchestrator never talks to a model runtime: it asks AIAD for a capability and gets validated,
-advisory text back (AIAD refuses trade instructions). Unavailable AIAD raises AiadUnavailable with a
+The Orchestrator never talks to a model runtime: it asks ai for a capability and gets validated,
+advisory text back (ai refuses trade instructions). Unavailable ai raises AiadUnavailable with a
 short reason; deterministic Orchestrator output never depends on it.
 """
 from __future__ import annotations
@@ -23,7 +23,7 @@ class AiadUnavailable(RuntimeError):
 
 
 def _token() -> str:
-    """The AIAD client token (shared.contracts.aiad_client: the one reader)."""
+    """The ai client token (shared.contracts.aiad_client: the one reader)."""
     from shared.contracts.aiad_client import client_token
     return client_token()
 
@@ -32,9 +32,9 @@ def _cfg() -> tuple[str, str]:
     return (os.getenv("AIAD_URL", "http://127.0.0.1:8766").strip().rstrip("/"), _token())
 
 
-# T-2451, one timeout chain: the time budget of each kind of answer, in this one place. AIAD receives it
+# T-2451, one timeout chain: the time budget of each kind of answer, in this one place. ai receives it
 # (`constraints.budget_seconds`) and fits its whole run (queue wait and every attempt) inside it, answering "timed out"
-# at worst; the HTTP deadline here adds only NETWORK_MARGIN_S, so an answer AIAD finishes is never thrown away.
+# at worst; the HTTP deadline here adds only NETWORK_MARGIN_S, so an answer ai finishes is never thrown away.
 GENERATE_BUDGET_S = 90
 EXPLAIN_BUDGET_S = 110
 ANSWER_BUDGET_S = 150
@@ -53,7 +53,7 @@ _off_checked_at: float | None = None   # when the runtime was last found down (m
 
 
 def note_runtime(result: dict[str, Any]) -> None:
-    """Every AIAD answer says whether its model runtime answered (T-2883 data_quality.runtime)."""
+    """Every ai answer says whether its model runtime answered (T-2883 data_quality.runtime)."""
     global _off_checked_at
     with _off_lock:
         _off_checked_at = time.monotonic() if ai_state.runtime_down(result) else None
@@ -106,7 +106,7 @@ async def _analyze(body: dict[str, Any], budget: int = GENERATE_BUDGET_S) -> dic
         async with service_client(budget + NETWORK_MARGIN_S) as client:
             r = await client.post(f"{base}/v1/intelligence/analyze", params={"wait": budget}, json=body,
                                   headers=headers)
-            if r.status_code == 202:   # an AIAD without the budget rule: stop the job nobody will collect
+            if r.status_code == 202:   # an ai without the budget rule: stop the job nobody will collect
                 job_id = (r.json() or {}).get("job_id")
                 if job_id:
                     await client.delete(f"{base}/v1/intelligence/jobs/{job_id}", headers=headers)
@@ -138,7 +138,7 @@ def _model(result: dict[str, Any]) -> str | None:
 
 
 def provider(result: dict[str, Any]) -> dict[str, Any]:
-    """Who actually answered (review S8): the last model AIAD ran and where it ran (`local` = this machine's model,
+    """Who actually answered (review S8): the last model ai ran and where it ran (`local` = this machine's model,
     `cloud` = a Claude/Codex CLI on a machine that opted in via AIAD_ANALYSIS_PROVIDERS). Never hard-coded."""
     path = [p for p in result.get("model_path") or [] if isinstance(p, dict) and p.get("model_id")]
     last = path[-1] if path else {}
@@ -166,7 +166,7 @@ async def explain_decision(decision: dict[str, Any]) -> dict[str, Any]:
 
 
 async def answer(question: str, evidence: dict[str, Any], purpose: str = "dashboard") -> dict[str, Any]:
-    """T-178: AIAD's grounded Q&A (`market/answer_question`): the answer may use only the evidence sent, every
+    """T-178: ai's grounded Q&A (`market/answer_question`): the answer may use only the evidence sent, every
     figure is checked against it and trade instructions are refused. Advisory; Orchestrator output never depends on it."""
     result = await _analyze({"request_id": f"orch-ask-{purpose}-{uuid4().hex[:12]}", "domain": "market",
                              "task": "answer_question", "context": {"question": question[:500], "evidence": evidence},
@@ -175,6 +175,6 @@ async def answer(question: str, evidence: dict[str, Any], purpose: str = "dashbo
             "provider": provider(result),
             "checks": (result.get("validation") or {}).get("checks") or [], "warnings": result.get("warnings") or [],
             "seconds": (result.get("usage") or {}).get("seconds"), "disclaimer": result.get("disclaimer"),
-            # T-2143: the knowledge-library documents AIAD sent with the question (title, date, source) and why not
+            # T-2143: the knowledge-library documents ai sent with the question (title, date, source) and why not
             "sources": [s for s in result.get("sources") or [] if isinstance(s, dict)][:5],
             "retrieval": result.get("retrieval") if isinstance(result.get("retrieval"), dict) else None}

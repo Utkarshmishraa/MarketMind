@@ -31,7 +31,7 @@ def client(tmp_path, monkeypatch):
 
 
 def test_the_old_browser_chat_is_deleted(client):
-    """T-2458: POST /v1/chat (the retired AIAD web app's chat) is gone; Ask MarketMind (POST /v1/ask) answers."""
+    """T-2458: POST /v1/chat (the retired ai web app's chat) is gone; Ask MarketMind (POST /v1/ask) answers."""
     c, _ = client
     assert c.post("/v1/chat", json={"messages": [{"role": "user", "content": "hi"}]}, headers=H).status_code == 404
 

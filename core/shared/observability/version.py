@@ -1,4 +1,4 @@
-"""Build/version information for MIA services (T-088): which code a running process actually loaded.
+"""Build/version information for core services (T-088): which code a running process actually loaded.
 
 In the MarketMind layout every service runs from one repository commit; a process that reports an older
 commit than `git describe` of /opt/marketmind was not restarted after an update.

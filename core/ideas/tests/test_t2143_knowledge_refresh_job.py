@@ -1,6 +1,6 @@
-"""T-2143 (owner 29 Oct: "RAG is not visible and not used"): AIAD's knowledge index is refreshed once per session in
-the after-close chain (never in the session), through the same AIAD client as the intake. Old code: no refresh route
-was called and no chain job existed. SIMULATED AIAD answers."""
+"""T-2143 (owner 29 Oct: "RAG is not visible and not used"): ai's knowledge index is refreshed once per session in
+the after-close chain (never in the session), through the same ai client as the intake. Old code: no refresh route
+was called and no chain job existed. SIMULATED ai answers."""
 from __future__ import annotations
 
 import json

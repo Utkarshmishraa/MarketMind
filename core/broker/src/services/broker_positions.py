@@ -545,7 +545,7 @@ def derive(row: dict, instrument: dict | None) -> dict:
 
 
 def normalise_position(row: dict, instrument: dict | None) -> dict:
-    """Only the fields MIA needs. Missing numbers stay None."""
+    """Only the fields core needs. Missing numbers stay None."""
     quantity = _int_or_none(row.get("quantity"))
     out = {"tradingsymbol": row.get("tradingsymbol"), "exchange": row.get("exchange"),
            "instrument_token": _int_or_none(row.get("instrument_token")), "product": row.get("product"),

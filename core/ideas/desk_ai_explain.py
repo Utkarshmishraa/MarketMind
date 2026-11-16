@@ -1,6 +1,6 @@
 """The Desk's AI note (restored 9 Nov 2026, owner: "refactor, not change"): GET /api/ideas/desk/ai/explain?idea_id=..
 
-The selected idea's short AI-written note - why it fired, what to check, data quality - from AIAD's grounded Q&A
+The selected idea's short AI-written note - why it fired, what to check, data quality - from ai's grounded Q&A
 (``market/answer_question``, every figure checked against the evidence). The old Desk's explain route, moved back from
 git (desk_ai_router.py before the 8 Nov rebuild) without its ask and debrief routes (no page asks them now).
 
@@ -9,10 +9,10 @@ again and an event that changes nothing on the card does not. T-1790: answered a
 while one background generation per key runs; the Desk asks again for that one card. The evidence is the idea alone,
 never the owner's trades (T-2502), so one cached answer is safe for any viewer.
 
-Rules (CLAUDE.md, D-006): AI never approves, sizes or executes a trade. AIAD's own output guard refuses trade
+Rules (CLAUDE.md, D-006): AI never approves, sizes or executes a trade. ai's own output guard refuses trade
 instructions, advice and predictions; this module adds a second guard for approve / sizing wording and withholds such
 text. Every answer is labelled AI with its provider. Nothing here writes a decision or places, changes or cancels an
-order. When AIAD is unavailable the route answers ``available: false`` with the reason (never a blank).
+order. When ai is unavailable the route answers ``available: false`` with the reason (never a blank).
 """
 from __future__ import annotations
 
@@ -69,7 +69,7 @@ EXPLAIN_IDEA_Q = (
     "Name the option's price only as card_state.quote_prices gives it, with its time card_state.quote_as_of. "
     "Describe; no instructions. Under 120 words.")
 
-# Second guard (MIA side). AIAD already refuses buy/sell/advice/predictions; the desk additionally never shows AI text
+# Second guard (core side). ai already refuses buy/sell/advice/predictions; the desk additionally never shows AI text
 # that talks about approving or sizing a trade (the user decides; sizing is computed in code, never by AI).
 _GUARD = [
     ("approve wording", re.compile(r"\b(approv(e|es|ing)|reject (it|this|the idea))\b", re.IGNORECASE)),
@@ -80,9 +80,9 @@ _GUARD = [
 ]
 
 
-# Rehearsal 9 Oct 2026: the answer echoed evidence keys ("no user trades in personal_trades", "`focus`"). AIAD's desk
+# Rehearsal 9 Oct 2026: the answer echoed evidence keys ("no user trades in personal_trades", "`focus`"). ai's desk
 # task is told not to and post-filters its answer (aiad trade_desk.plain_field_names); this is the same safety net on
-# the MIA side for every desk AI text (the decision explanation does not pass through AIAD's desk task). Snake_case
+# the core side for every desk AI text (the decision explanation does not pass through ai's desk task). Snake_case
 # keys anywhere; a single-word key only when written as a key (backticks or quotes).
 PLAIN_KEYS = {"personal_trades": "your own trades",
               "your_trades": "your own trades", "open_legs": "open trades", "day_totals": "today's totals",
@@ -230,7 +230,7 @@ def build_router(live_store, *, answer_fn: Callable[..., Awaitable[dict]] | None
     async def explain_idea(idea: dict, mode: str) -> dict:
         from ideas.explain import idea_evidence, quote_basis
         # T-1292: the option's price state now, which goes into the idea's card_state (29 Oct: plain quote state + age,
-        # checked by AIAD against the answer). T-2502: never the owner's trades - an explanation is about the idea, and
+        # checked by ai against the answer). T-2502: never the owner's trades - an explanation is about the idea, and
         # it is cached per idea and shown to every viewer (the owner's trades are private, T-1981).
         quote = await quote_now(idea)
         ev = idea_evidence(idea, {"mode": mode.upper(), "note": "no computed review requested for this short explanation"},
@@ -263,7 +263,7 @@ def build_router(live_store, *, answer_fn: Callable[..., Awaitable[dict]] | None
         return {"explainer": so.explainer_block(snap, card)}
 
     async def generate(make: Callable[[], Awaitable[dict | None]]) -> dict | None:
-        """One explanation (None: a pre-generation found nothing to do). AIAD unavailable is an answer, not an error."""
+        """One explanation (None: a pre-generation found nothing to do). ai unavailable is an answer, not an error."""
         from ideas.aiad_text import AiadUnavailable
         try:
             async with lock:

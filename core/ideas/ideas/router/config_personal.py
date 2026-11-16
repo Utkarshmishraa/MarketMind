@@ -18,7 +18,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
 
     @router.post("/api/ideas/levels")
     async def personal_levels(body: dict = Body(...)):
-        """MIA rule levels (stop, targets, trailing, risk) for a position the user holds; UNAVAILABLE with
+        """core rule levels (stop, targets, trailing, risk) for a position the user holds; UNAVAILABLE with
         reasons when an input is missing. Never sizes, approves or places anything."""
         from ideas.ideas.levels import levels_for
         return await levels_for(service, body)
@@ -49,7 +49,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
             raise HTTPException(503, f"Trade Tracker unreachable: {type(exc).__name__}") from exc
         keep = ("id", "tradingsymbol", "display_name", "exchange", "instrument_token", "underlying", "kind", "option_type",
                 "strike", "expiry", "side", "quantity", "avg_price", "status", "levels",
-                "level_sources", "price")   # T-1311 / T-1327: the one level block (MIA vs yours) and the one price
+                "level_sources", "price")   # T-1311 / T-1327: the one level block (core vs yours) and the one price
         items = [{k: p.get(k) for k in keep} for p in body.get("items") or []
                  if str(p.get("status") or "").upper() != "CLOSED" and p.get("quantity")]
         return {"as_of": body.get("as_of"), "items": items, "mode": "WATCH_ONLY"}

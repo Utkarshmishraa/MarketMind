@@ -1,10 +1,10 @@
-"""Read-only connector that pulls market evidence from MIA's existing HTTP API.
+"""Read-only connector that pulls market evidence from core's existing HTTP API.
 
-AIAD owns all AI logic and all validation, so it fetches and checks the data itself; MIA needs no
+ai owns all AI logic and all validation, so it fetches and checks the data itself; core needs no
 changes until its own AI call sites are cleaned up later. The connector can only GET a fixed
-allowlist of MIA endpoints, only talks to loopback or private addresses, caps response size, never
+allowlist of core endpoints, only talks to loopback or private addresses, caps response size, never
 follows redirects, never sends credentials, and turns every failure into a short safe message.
-Everything returned is validated before AIAD uses it.
+Everything returned is validated before ai uses it.
 """
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ def validate_base_url(url: str) -> str:
     if parts.username or parts.password or parts.query or parts.fragment or parts.path.strip("/"):
         raise ConnectorError("ideas service URL must be just scheme://host:port, with no credentials or path")
     host = parts.hostname
-    # T-1881: in the Docker stack MIA is the `decisions` service on the private backend network (compose sets
+    # T-1881: in the Docker stack core is the `decisions` service on the private backend network (compose sets
     # AIAD_MIA_URL=http://ideas:8001). A single-label name is a service on that network, never an internet host;
     # dotted names stay refused. Before this, 127.0.0.1 (the default) pointed at the ai container itself.
     if host != "localhost" and not _SERVICE_NAME.fullmatch(host):
@@ -104,14 +104,14 @@ class MiaConnector:
         except ConnectorError as exc:
             return {"reachable": False, "detail": str(exc)}
         report = data if isinstance(data, dict) else {}
-        # MIA's health reports per-service states under "platform"; older shapes use "status".
+        # core's health reports per-service states under "platform"; older shapes use "status".
         return {"reachable": True, "status": report.get("status") or report.get("platform")}
 
     def ideas(self, mode: str = "live", limit: int = 200, session: str | None = None,
               offset: int = 0) -> list[dict[str, Any]]:
-        """MIA's alert ideas with their events (evidence intake, session reads). Read-only.
-        `session` (YYYY-MM-DD, IST) asks for the ideas opened on that trading day. `mode="test"` reads MIA's replay
-        store (MIA calls it `mode=replay`; `test` was sent before and MIA answered HTTP 422)."""
+        """core's alert ideas with their events (evidence intake, session reads). Read-only.
+        `session` (YYYY-MM-DD, IST) asks for the ideas opened on that trading day. `mode="test"` reads core's replay
+        store (core calls it `mode=replay`; `test` was sent before and core answered HTTP 422)."""
         if mode not in {"live", "test"}:
             raise ConnectorError("unsupported ideas mode")
         params: dict[str, Any] = {"mode": "replay" if mode == "test" else "live", "limit": max(1, min(limit, PAGE))}

@@ -72,7 +72,7 @@ tests/ops/test_t2498_no_order_path.py   # no source in core/ or ai/ names an ord
 tests/ops/test_t2590_no_manual_holdings_path.py   # T-2590: no code reaches the deleted manual-holdings import paths
 
 # listed by hand (they scan a folder of every agent's files; the walk detector counts only recursive / computed walks)
-tests/ops/test_t367_aiad_mia_capabilities.py   # every MIA -> AIAD call (walks core/)
+tests/ops/test_t367_aiad_mia_capabilities.py   # every core -> ai call (walks core/)
 tests/ops/test_t1628_git_env_isolation.py   # every tests/ops git writer uses the git_sandbox fixture
 tests/ops/test_t2529_md_homes.py   # md files only in their homes, links between them resolve (walks the tree)
 tests/ops/test_t2588_no_control_chars.py   # no control character (a lost backslash escape) in tracked source

@@ -9,13 +9,13 @@ import pytest
 
 from collector import capabilities, config as C, guard
 
-MIA = Path(__file__).resolve().parents[2]
+CORE = Path(__file__).resolve().parents[2]
 
 
 def _subprocess_env():
     env = os.environ.copy()
     existing = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = str(MIA) + (os.pathsep + existing if existing else "")
+    env["PYTHONPATH"] = str(CORE) + (os.pathsep + existing if existing else "")
     return env
 
 

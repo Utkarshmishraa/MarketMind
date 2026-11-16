@@ -26,7 +26,7 @@ host does it:
   the morning start brings both projects up again;
 * ``rest`` writes the resting marker (the watchdog then stays quiet instead of reporting a stack it knows is down),
   stops the production stack (Run-Docker.ps1 -Action down: containers stop, volumes and images stay) and the local AI
-  (Ollama on Windows; the AIAD container goes with the stack). T-3220 (owner 7 Nov 2026: "keep AI up for news"): when
+  (Ollama on Windows; the ai container goes with the stack). T-3220 (owner 7 Nov 2026: "keep AI up for news"): when
   the rested session is followed by a day without a session (a weekend, a holiday; ``keep_ai_tonight``), the ai
   container (news collection and cleaning) and Ollama (its embeddings) keep running: the down names every other app
   service (Run-Docker.ps1 -Action down -Service ...) and the resting marker lists them as ``kept``; ops.conf
@@ -1573,7 +1573,7 @@ def _rest(host, session: str, *, state_dir: Path, conf: dict | None, schedule, a
         return 1
     # T-3220: kept for the news job's embeddings (nomic-embed-text); an idle chat model unloads on its own keep-alive
     stopped = ["Ollama kept running (news embeddings)"] if kept else []
-    for name in () if kept else OLLAMA_PROCESSES:   # the local AI: Ollama on Windows (the AIAD container stopped with the stack)
+    for name in () if kept else OLLAMA_PROCESSES:   # the local AI: Ollama on Windows (the ai container stopped with the stack)
         c, _ = host.run(["taskkill", "/IM", name, "/F"], timeout=60)
         stopped.append(f"{name}: {'stopped' if c == 0 else 'not running'}")
     row["ollama"] = stopped

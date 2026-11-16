@@ -1,6 +1,6 @@
 """The router's model choice with an optional explicit model (used by the analysis runner and the agent).
 
-T-2458 (lead decision 1 Nov 2026): the old browser chat (POST /v1/chat, the retired AIAD web app's MVP) is deleted with
+T-2458 (lead decision 1 Nov 2026): the old browser chat (POST /v1/chat, the retired ai web app's MVP) is deleted with
 its streaming helper and history trimming; questions go through Ask MarketMind (POST /v1/ask). Local only.
 """
 from __future__ import annotations

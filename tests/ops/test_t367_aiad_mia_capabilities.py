@@ -1,8 +1,8 @@
-"""T-367 (security scope docs/reviews/2026-10/t490-t367-security-scope.md, "AIAD least privilege"): MIA's AIAD client was
-created with no capability list, which AIAD reads as EVERY capability (aiad.security.clients.capability_allowed), future
-ones included. `Run-Docker.ps1 aiad-token` now gives it an explicit list. This test lists every MIA -> AIAD call
+"""T-367 (security scope docs/reviews/2026-10/t490-t367-security-scope.md, "ai least privilege"): core's ai client was
+created with no capability list, which ai reads as EVERY capability (aiad.security.clients.capability_allowed), future
+ones included. `Run-Docker.ps1 aiad-token` now gives it an explicit list. This test lists every core -> ai call
 (server, ideas, the web's knowledge/ask and Start AI relays through the server, the jobs intake) and proves each
-capability it needs is in that list, and that the list holds nothing MIA does not call."""
+capability it needs is in that list, and that the list holds nothing core does not call."""
 from __future__ import annotations
 
 import re
@@ -18,9 +18,9 @@ SOURCES = ("*.py", "*.ts", "*.tsx", "*.js", "*.mjs")
 SKIP = re.compile(r"(^|/)(tests?|__tests__|node_modules|\.next)(/|$)")
 PATH_RE = re.compile(r"/v1/[a-z][a-z_/{}]*")
 
-# AIAD path -> the capability its route checks (None: client token only, no capability check)
+# ai path -> the capability its route checks (None: client token only, no capability check)
 ROUTES = {
-    "/v1/knowledge/documents": "knowledge/publish",    # MIA POSTs documents; the GET listing has no capability check
+    "/v1/knowledge/documents": "knowledge/publish",    # core POSTs documents; the GET listing has no capability check
     "/v1/knowledge/search": "knowledge/search",
     "/v1/knowledge/purge": "knowledge/purge",
     "/v1/knowledge/intake": "knowledge/intake",
@@ -53,7 +53,7 @@ ROUTES = {
     "/v1/health": None, "/v1/intelligence/status": None, "/v1/intelligence/jobs/{job_id}": None,
     "/v1/intelligence/analyze": "BODY",   # the capability is the body's domain/task (INTELLIGENCE below)
 }
-# every intelligence request MIA sends: (file, the request text that names it, capability)
+# every intelligence request core sends: (file, the request text that names it, capability)
 INTELLIGENCE = [
     ("core/broker/src/services/ai_gateway.py", '"domain": "text", "task": "generate"', "text/generate"),
     ("core/ideas/aiad_text.py", '"domain": "text", "task": "generate"', "text/generate"),
@@ -80,7 +80,7 @@ def mia_calls() -> set[str]:
 
 def test_every_mia_call_to_aiad_is_listed():
     unknown = mia_calls() - set(ROUTES)
-    assert not unknown, f"a new MIA -> AI service call: map it to its capability in ROUTES (and the grant list): {unknown}"
+    assert not unknown, f"a new core -> AI service call: map it to its capability in ROUTES (and the grant list): {unknown}"
 
 
 def test_the_route_table_matches_aiad():
@@ -102,5 +102,5 @@ def test_every_needed_capability_is_granted_and_nothing_more():
 
 
 def test_the_client_is_created_and_kept_with_the_list():
-    assert "client add mia --description 'MIA in Docker (T-795)' @capabilityArgs" in RUN_DOCKER
+    assert "client add mia --description 'core in Docker (T-795)' @capabilityArgs" in RUN_DOCKER
     assert "ai-router client set mia @capabilityArgs" in RUN_DOCKER   # an existing token keeps working, list applied

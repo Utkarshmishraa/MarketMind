@@ -1,6 +1,6 @@
-"""T-1271: the server's Start AI relay sends MIA's market-calendar answer for today to AIAD (session_day +
-trading_day), so AIAD does not keep the model to 15:45 on an NSE holiday that falls on a weekday. Fails on the old
-relay: POST /v1/model/warm went with no body, and AIAD fell back to its own weekday rule."""
+"""T-1271: the server's Start AI relay sends core's market-calendar answer for today to ai (session_day +
+trading_day), so ai does not keep the model to 15:45 on an NSE holiday that falls on a weekday. Fails on the old
+relay: POST /v1/model/warm went with no body, and ai fell back to its own weekday rule."""
 import sys
 from datetime import datetime, timezone
 from pathlib import Path

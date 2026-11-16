@@ -1,7 +1,7 @@
-"""T-1206: the jobs loop asks AIAD for its knowledge intake at the batches.yaml cadence (every 2 min 08:45-15:45 on a
+"""T-1206: the jobs loop asks ai for its knowledge intake at the batches.yaml cadence (every 2 min 08:45-15:45 on a
 session day, every 30 min otherwise, schedule anchors); AI off (the ai service not running) is skipped and logged once,
-never an incident. Old code: no loop action and no AIAD route, so nothing ran the intake under Docker (the WSL timers
-were deleted). Fixed clocks; SIMULATED AIAD answers."""
+never an incident. Old code: no loop action and no ai route, so nothing ran the intake under Docker (the WSL timers
+were deleted). Fixed clocks; SIMULATED ai answers."""
 from __future__ import annotations
 
 from datetime import datetime, time, timedelta

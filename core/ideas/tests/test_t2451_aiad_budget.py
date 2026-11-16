@@ -1,9 +1,9 @@
-"""T-2451: one timeout chain between the Orchestrator and AIAD. The Orchestrator sends its time budget with the request
+"""T-2451: one timeout chain between the Orchestrator and ai. The Orchestrator sends its time budget with the request
 (`constraints.budget_seconds`, the same value as the wait), its own HTTP deadline is that budget plus a network margin,
-and an AIAD "timed out" answer becomes a plain AiadUnavailable. A 202 (an AIAD without the budget rule) stops the job
+and an ai "timed out" answer becomes a plain AiadUnavailable. A 202 (an ai without the budget rule) stops the job
 it will not collect instead of leaving the GPU working.
 
-Old code: wait=150 with no budget, AIAD stopped waiting at 120 s and the 202 was dropped with the job still running.
+Old code: wait=150 with no budget, ai stopped waiting at 120 s and the 202 was dropped with the job still running.
 SIMULATED transport; no AI, no Kite, no orders."""
 from __future__ import annotations
 

@@ -45,7 +45,7 @@ param(
     # T-1137 (owner 20 Oct: "localhost for you and production docker build for me to debug"): 'dev' is a second, separate
     # stack (T-1575: its project, port, data folder and image tag come from deploy/docker/environments.json; never
     # production's images), MARKETMIND_ROLE=dev so the server refuses Kite login/keys/token exchange (T-490), no jobs service
-    # and no AIAD. Its market data is REPLAY by default (owner decision 20 Oct; no second Kite key).
+    # and no ai. Its market data is REPLAY by default (owner decision 20 Oct; no second Kite key).
     [ValidateSet('prod', 'dev')]
     [string]$Stack = 'prod',
     # T-1137: with -Stack dev, read production's live market data read-only (compose.dev-mirror.yaml); default replay
@@ -203,7 +203,7 @@ $unsafePath = $trackedPaths | Where-Object {
     (($_ -match '(^|/)\.env($|\.)') -and ($_ -notmatch '(^|/)\.env\.example$')) -or
     ($_ -match '\.(sqlite|sqlite3|db|pem|key)$')
 } | Select-Object -First 1
-if ($unsafePath) { throw 'Refusing to build: committed MIA source contains a credential or runtime-state file path.' }
+if ($unsafePath) { throw 'Refusing to build: committed core source contains a credential or runtime-state file path.' }
 
 $contextBase = Join-Path $PSScriptRoot '.docker-context'
 $contextRoot = Join-Path $contextBase $sha
@@ -242,7 +242,7 @@ if (-not (Test-Path -LiteralPath $miaContext)) {
             if ((Test-Path -LiteralPath $old) -and -not (Test-Path -LiteralPath $new)) { Rename-Item -LiteralPath $old -NewName $pair[1] }
         }
         if ($tarExit -ne 0 -or -not (Test-Path -LiteralPath $miaContext)) {
-            throw 'Could not unpack the committed MIA build context'
+            throw 'Could not unpack the committed core build context'
         }
         $miaDocs = Join-Path $miaContext 'docs'
         New-Item -ItemType Directory -Path $miaDocs -Force | Out-Null
@@ -366,7 +366,7 @@ foreach ($name in $requiredDataDirs) {
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
 }
 # T-1190: the machine's service token (every write route of ideas, trades and broker needs it; compose mounts the
-# secrets folder read-only into web and the MIA services, not into ai). T-3415: the telemetry token (its own folder,
+# secrets folder read-only into web and the core services, not into ai). T-3415: the telemetry token (its own folder,
 # mounted into ai and ideas only) opens ideas' events intake for the AI service's own log rows and nothing else.
 # Each is created once, only when absent: 32 random bytes as hex, no BOM, never displayed. An existing token file is
 # never read or replaced (delete it to rotate, then restart).
@@ -445,7 +445,7 @@ try {
     # T-1172 (owner 21 Oct, tier 3 on demand): ai sits behind the compose profile 'ai', so a plain 'up' does not start
     # it. Every full build still makes its image from the same gated commit as the rest (ai-on then starts that image,
     # never a build of its own); a deploy or rollback recreates it only when AI is running now. T-1225: the ai-web page
-    # container is retired (the AI screens are MIA pages under /ai); a full deploy's --remove-orphans removes an old one.
+    # container is retired (the AI screens are core pages under /ai); a full deploy's --remove-orphans removes an old one.
     $AiServices = @('ai')
     $aiProfile = @('--profile', 'ai')
     $aiRunning = $Stack -eq 'prod' -and (Test-MmAiRunning -Project $Project -AiServices $AiServices)
@@ -543,10 +543,10 @@ try {
         return
     }
     if ($Action -eq 'aiad-token') {
-        # T-795: create MIA's AIAD client once. The token is captured in memory and written only to the machine-local
+        # T-795: create core's ai client once. The token is captured in memory and written only to the machine-local
         # file that Compose mounts read-only into the ideas and broker services; it is never displayed or logged.
-        # T-367: MIA's client may use only the capabilities MIA calls (no list = every capability, also future ones).
-        # tests/ops/test_t367_aiad_mia_capabilities.py maps every MIA -> AIAD call to one of these.
+        # T-367: core's client may use only the capabilities core calls (no list = every capability, also future ones).
+        # tests/ops/test_t367_aiad_mia_capabilities.py maps every core -> ai call to one of these.
         $aiadMiaCapabilities = @('market/explain_decision', 'market/answer_question', 'market/pullback_read', 'market/second_opinion', 'text/generate', 'knowledge/publish',
             'knowledge/search', 'knowledge/purge', 'knowledge/intake', 'news/read', 'model/warm')
         $capabilityArgs = @($aiadMiaCapabilities | ForEach-Object { '--capability'; $_ })
@@ -554,20 +554,20 @@ try {
         if (Test-Path -LiteralPath $tokenFile) {
             # the token stays; only the client's allow-list is set (idempotent)
             $null = & docker @dockerArgs @aiProfile run --rm --no-deps ai ai-router client set mia @capabilityArgs
-            if ($LASTEXITCODE -ne 0) { throw 'AIAD client set (capabilities) failed' }
-            Write-Host 'AIAD client token already present (not shown); its capabilities were set. Delete the file to replace it.'
+            if ($LASTEXITCODE -ne 0) { throw 'ai client set (capabilities) failed' }
+            Write-Host 'ai client token already present (not shown); its capabilities were set. Delete the file to replace it.'
             return
         }
         & docker @dockerArgs @aiProfile build ai
         if ($LASTEXITCODE -ne 0) { throw 'docker compose build ai failed' }
         $null = & docker @dockerArgs @aiProfile run --rm --no-deps ai ai-router client revoke mia
-        $created = & docker @dockerArgs @aiProfile run --rm --no-deps ai ai-router client add mia --description 'MIA in Docker (T-795)' @capabilityArgs
+        $created = & docker @dockerArgs @aiProfile run --rm --no-deps ai ai-router client add mia --description 'core in Docker (T-795)' @capabilityArgs
         $token = @($created | Where-Object { $_ -match '^aiad_[A-Za-z0-9_-]{20,}$' }) | Select-Object -First 1
         $created = $null
-        if (-not $token) { throw 'AIAD returned no client token; nothing was written.' }
+        if (-not $token) { throw 'ai returned no client token; nothing was written.' }
         [System.IO.File]::WriteAllText($tokenFile, $token)
         $token = $null
-        Write-Host "AIAD client token written to $tokenFile (not shown). Restart ideas and broker to use it." -ForegroundColor Green
+        Write-Host "ai client token written to $tokenFile (not shown). Restart ideas and broker to use it." -ForegroundColor Green
         return
     }
     # T-2123 / T-2344: the one stop of the collector's project, run by 'down' (first) and by 'feed-down' (alone)

@@ -19,11 +19,11 @@ import shared.session as ms
 from ideas.session import MarketSession, MarketSessionEngine
 
 IST = ZoneInfo("Asia/Kolkata")
-MIA = Path(__file__).resolve().parents[2]
-REAL = MIA / "config" / "session_schedule.yaml"
-CALENDAR = MIA / "config" / "market_calendar.json"
+CORE = Path(__file__).resolve().parents[2]
+REAL = CORE / "config" / "session_schedule.yaml"
+CALENDAR = CORE / "config" / "market_calendar.json"
 # T-1706: the one source-scanning helper of the text guards (comments dropped, ticket ids blanked)
-_SCAN_SPEC = importlib.util.spec_from_file_location("source_scan_t360", MIA.parent / "tests/ops/architecture/source_scan.py")
+_SCAN_SPEC = importlib.util.spec_from_file_location("source_scan_t360", CORE.parent / "tests/ops/architecture/source_scan.py")
 source_scan = importlib.util.module_from_spec(_SCAN_SPEC)
 _SCAN_SPEC.loader.exec_module(source_scan)
 PRE, CAS = date(2026, 7, 30), date(2026, 10, 6)          # Thu before 3 Aug 2026 / Tue in the closing-auction era
@@ -225,8 +225,8 @@ _ALLOWED = {
 
 def test_no_new_hard_coded_session_close_in_python():
     offenders = []
-    for path in MIA.rglob("*.py"):
-        rel = path.relative_to(MIA).as_posix()
+    for path in CORE.rglob("*.py"):
+        rel = path.relative_to(CORE).as_posix()
         if "/tests/" in f"/{rel}" or rel.startswith(("web",)) \
                 or ".venv" in rel or rel in _ALLOWED or rel == "shared/session.py":
             continue
@@ -249,7 +249,7 @@ _OPS_LITERAL = re.compile(r"[\"']15:30[\"']|15:30:00|\b1530\b|\(15, ?30\)|SESSIO
 
 
 def test_no_hard_coded_session_close_in_ops_scripts():
-    root = MIA.parent
+    root = CORE.parent
     offenders = []
     for pattern in ("scripts/*.py", "scripts/*.sh", "scripts/*.ps1", "deploy/docker/*.py", "deploy/docker/*.sh",
                     "deploy/docker/*.ps1"):
@@ -265,12 +265,12 @@ def test_no_hard_coded_session_close_in_ops_scripts():
 def test_server_and_scripts_load_the_same_reader_file():
     import importlib.util
     import sys
-    spec = importlib.util.spec_from_file_location("mm_policy_t360", MIA.parent / "scripts" / "mm_policy.py")
+    spec = importlib.util.spec_from_file_location("mm_policy_t360", CORE.parent / "scripts" / "mm_policy.py")
     policy = importlib.util.module_from_spec(spec)
     sys.modules["mm_policy_t360"] = policy
     spec.loader.exec_module(policy)
     assert Path(policy.session_module().__file__).resolve() == Path(ms.__file__).resolve()
     assert policy.fo_close(CAS) == time(15, 40) and policy.fo_close(PRE) == time(15, 30)
     assert policy.fo_window(CAS) == (time(9, 15), time(15, 40)) and policy.fo_window(PRE) == (time(9, 15), time(15, 30))
-    server = (MIA / "broker/src/services/market_state_service.py").read_text(encoding="utf-8")
+    server = (CORE / "broker/src/services/market_state_service.py").read_text(encoding="utf-8")
     assert '"shared/session.py"' in server and "spec_from_file_location" in server

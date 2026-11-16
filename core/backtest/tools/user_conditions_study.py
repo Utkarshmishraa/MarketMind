@@ -70,7 +70,7 @@ from shared.contracts import indicators as mi
 from shared.contracts.indicators import ema
 from shared.contracts.engine_bars import resample
 
-MIA = Path(__file__).resolve().parents[2]
+CORE = Path(__file__).resolve().parents[2]
 SYMBOL, UNDERLYING = "NIFTY 50", "NIFTY"
 UP, DOWN = 1, -1
 FIVE, FIFTEEN = timedelta(minutes=5), timedelta(minutes=15)
@@ -209,7 +209,7 @@ def index_window(day: date) -> tuple[datetime, datetime] | None:
 
 
 def _yaml(name: str) -> dict:
-    return yaml.safe_load((MIA / "config" / name).read_text(encoding="utf-8")) or {}
+    return yaml.safe_load((CORE / "config" / name).read_text(encoding="utf-8")) or {}
 
 
 def _find(d, key):

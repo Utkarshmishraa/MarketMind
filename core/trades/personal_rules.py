@@ -16,7 +16,7 @@ from shared.contracts.event_kinds import STOP_HIT_KINDS
 from shared.contracts.session_date import IST   # the one IST (was a second copy here)
 from trades.delivery import SOLD_FROM_HOLDINGS   # T-2389
 
-# T-1115: a stop exit of a leg. TRAILING_STOP_HIT = the stop that was hit had been moved by the MIA trailing rule
+# T-1115: a stop exit of a leg. TRAILING_STOP_HIT = the stop that was hit had been moved by the core trailing rule
 # (TRAIL_MOVED), the same kind the idea engine raises for a trailed idea stop (ideas/lifecycle.py), so the alert is
 # labelled "Trailing stop reached" and carries the trail history; STOP_HIT = the rule stop as first set. The one set of
 # both kinds is shared.contracts.event_kinds.STOP_HIT_KINDS (T-1530).
@@ -203,8 +203,8 @@ def _verdict(p: dict) -> dict | None:
 
     T-2225 (live 29 Oct, NIFTY NOV 22500 CE: stop in force 529.80 on Trades and the Desk, the verdict "keep the rest
     with stop 548.90"): the verdict measures and names THE stop in force (``level_sources.in_force``, T-2003: your plan
-    > your GTT > MIA's rule stop with its trail); without that block, MIA's rule stop with its trail. A level the rules
-    would move the stop to (after T1 the lifecycle rule moves it to cost, the first entry; or a tighter MIA trail) is
+    > your GTT > core's rule stop with its trail); without that block, core's rule stop with its trail. A level the rules
+    would move the stop to (after T1 the lifecycle rule moves it to cost, the first entry; or a tighter core trail) is
     ``advised_stop``, said as advice in the headline, never as the stop.
 
     Adding size changes the average and the quantity but never moves the stop or the targets. The levels follow the
@@ -390,7 +390,7 @@ REVIEW_BASIS = ("your fills, the stop recorded at entry and the risk / exit-time
                 "advisory, never a gate (D-006)")
 
 
-# ── T-2031: THE anchor entry of a leg (the price its MIA rule levels are computed from), set in this one place ──
+# ── T-2031: THE anchor entry of a leg (the price its core rule levels are computed from), set in this one place ──
 ANCHOR_FILLS = "LEG_FIRST_FILL"                  # the first fill of THIS leg (fills_basis first_entry_price)
 ANCHOR_KITE = "KITE_AVERAGE_NO_EXIT_TODAY"       # Kite's net average, only while the contract had no exit today
 ANCHOR_WAIT_REASON = ("waiting for this leg's own fills: Kite's average price of this contract includes legs already "
@@ -463,7 +463,7 @@ def stop_side_problem(side: str | None, entry, stop) -> str | None:
 
 
 def entry_stop_problem(pos: dict) -> str | None:
-    """Why the MIA rule stop recorded at entry is not this leg's own stop (anchor corrected from another leg's price,
+    """Why the core rule stop recorded at entry is not this leg's own stop (anchor corrected from another leg's price,
     or a stop on the wrong side of the leg's own entry); None when it is valid or there is none."""
     at_entry = pos.get("levels_at_entry") or {}
     if _num(at_entry.get("stop")) is None:
@@ -473,8 +473,8 @@ def entry_stop_problem(pos: dict) -> str | None:
 
 
 def entry_stop_of(pos: dict) -> tuple[float | None, str | None, str | None]:
-    """The stop trade R is measured from: the MIA rule stop recorded at entry, else the user's own stop as FIRST
-    recorded (trader review, T-400). Returns (stop, source MIA_RULE | USER_AT_ENTRY, recorded at). T-2031: a MIA rule
+    """The stop trade R is measured from: the core rule stop recorded at entry, else the user's own stop as FIRST
+    recorded (trader review, T-400). Returns (stop, source MIA_RULE | USER_AT_ENTRY, recorded at). T-2031: a core rule
     stop that is not this leg's own (``entry_stop_problem``) is never used."""
     at_entry = pos.get("levels_at_entry") or {}
     if _num(at_entry.get("stop")) is not None and entry_stop_problem(pos) is None:
@@ -488,7 +488,7 @@ def entry_stop_of(pos: dict) -> tuple[float | None, str | None, str | None]:
 
 
 def no_stop_reason_of(pos: dict) -> str:
-    """Why a leg has no stop (6 Oct: the old NO_LEVELS hid WHY): it opened and closed between two reads, or its MIA rule
+    """Why a leg has no stop (6 Oct: the old NO_LEVELS hid WHY): it opened and closed between two reads, or its core rule
     levels request failed. Nothing is invented after the fact. T-2031: a stop that was not this leg's own says why."""
     problem = entry_stop_problem(pos)
     if problem:
@@ -535,7 +535,7 @@ def exit_slip(pos: dict, event_types, quantity, trade_risk) -> dict | None:
     sign = 1 if pos.get("side") == "BUY" else -1
     exit_ = _num(pos.get("exit_price"))
     plan = pos.get("user_plan") or {}
-    # T-2031: the MIA stop in force derives from the stop recorded at entry; when that was not this leg's own, only the
+    # T-2031: the core stop in force derives from the stop recorded at entry; when that was not this leg's own, only the
     # user's own stop can be judged
     mia_stop = None if entry_stop_problem(pos) else pos.get("current_stop")
     last_stop = _num(mia_stop) if mia_stop is not None else _num(plan.get("stop"))
@@ -767,7 +767,7 @@ def stop_in_force(pos: dict) -> dict:
     """T-2003 (26 Oct: the open NIFTY 22700PE showed 133.4 on the Tracker, 89.6 as the GTT risk stop and "no plan" on
     the monitor): THE stop of an open leg, read by the Tracker (risk, day facts), the monitor and the Desk through
     ``level_sources.in_force`` / ``risk_now``. Precedence (owner): the owner's own plan stop > the broker GTT stop
-    (covering the whole quantity) > MIA's rule stop with its trail. {stop, source, label}; all None when none exists."""
+    (covering the whole quantity) > core's rule stop with its trail. {stop, source, label}; all None when none exists."""
     levels = pos.get("levels") or {}
     rule = _num(pos.get("current_stop")) if levels.get("status") == "AVAILABLE" or levels.get("status") is None else None
     found = {"USER_PLAN": _num((pos.get("user_plan") or {}).get("stop")), "BROKER_GTT": _gtt_level(pos, "STOP_TRIGGER"),
@@ -781,9 +781,9 @@ def level_sources(pos: dict) -> dict:
     """T-1311 (owner 22 Oct: "system should keep its own sl and mine for reference"; "sl should stay unified across"):
     the ONE level block of an open leg, read by every view (Desk row, Trades, /charts, alerts). ``mia`` is the SL and
     targets (MIA_RULE: the rule or adopted-plan levels, the trailed stop as current_stop); ``yours`` is the owner's own
-    broker GTT triggers and own stop with their source and time. Before, the Desk row mixed them (SL = MIA 4.05, T1 =
-    GTT 11.00) and the Orchestrator monitor's current_stop was the risk stop (the farther of MIA / own / GTT stop).
-    T-1529: every leg carries it, a closed one too (its MIA rule stop at entry and targets for the chart lines, which
+    broker GTT triggers and own stop with their source and time. Before, the Desk row mixed them (SL = core 4.05, T1 =
+    GTT 11.00) and the Orchestrator monitor's current_stop was the risk stop (the farther of core / own / GTT stop).
+    T-1529: every leg carries it, a closed one too (its core rule stop at entry and targets for the chart lines, which
     had no other source but a fallback to the raw ``levels``); a closed leg has no stop IN FORCE, so ``in_force`` is None."""
     levels = pos.get("levels") or {}
     available = levels.get("status") == "AVAILABLE"

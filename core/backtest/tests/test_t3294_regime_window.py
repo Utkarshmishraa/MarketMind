@@ -31,7 +31,7 @@ from shared.session import IST
 from shared.contracts.bar import Bar
 from ideas.ideas.store import IdeaStore
 
-MIA = Path(__file__).resolve().parents[2]
+CORE = Path(__file__).resolve().parents[2]
 T0 = datetime(2026, 11, 2, 9, 15, tzinfo=IST)
 
 
@@ -199,7 +199,7 @@ def test_agreeing_triggers_pass_and_a_session_without_stored_bars_is_not_called_
 
 def test_the_check_runs_in_the_after_close_chain_after_the_bars_are_stored():
     from jobs.jobs import load_settings
-    jobs = {j.name: j for j in load_settings(MIA / "config" / "batches.yaml").jobs}
+    jobs = {j.name: j for j in load_settings(CORE / "config" / "batches.yaml").jobs}
     names = list(jobs)
     assert names.index("backtest_fetch") < names.index("regime_live_check") < names.index("chain_summary")
     assert jobs["regime_live_check"].module == "backtest.sandbox.regime_live_check"

@@ -15,7 +15,7 @@ DOCKER_HOST_GATEWAY = "host.docker.internal"
 
 
 def docker_host_is_this_machine() -> bool:
-    """T-795: AIAD in a Docker container reaches the host's Ollama at host.docker.internal, the same physical machine
+    """T-795: ai in a Docker container reaches the host's Ollama at host.docker.internal, the same physical machine
     (its GPU). Only with AIAD_OLLAMA_DOCKER_HOST=1 does that ONE name count as local; any other host never does."""
     return os.environ.get("AIAD_OLLAMA_DOCKER_HOST", "").strip().lower() in {"1", "true", "yes"}
 

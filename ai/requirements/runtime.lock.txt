@@ -1,4 +1,4 @@
-# T-1772: the AIAD image installs exactly these packages (pip --require-hashes --only-binary=:all:; compose.yaml ai build).
+# T-1772: the ai image installs exactly these packages (pip --require-hashes --only-binary=:all:; compose.yaml ai build).
 # Built from ai/pyproject.toml on python:3.11-slim (every package has a cp311 / py3 manylinux wheel). Regenerate deliberately
 # after changing the dependencies in pyproject.toml, inside python:3.11-slim with pip-tools:
 #    pip-compile --generate-hashes --strip-extras --no-emit-index-url --output-file=requirements/runtime.lock.txt pyproject.toml

@@ -111,7 +111,7 @@ class LoopSchedule:
     recorder_start: str                    # trading days: the live-session recorder runs from here ...
     recorder_stop: str                     # ... until here (also its --stop)
     recorder_max_starts: int               # a crashing recorder is not restarted all day
-    # T-1206: AIAD's knowledge intake (POST /v1/knowledge/intake): every aiad_session_minutes inside the session window
+    # T-1206: ai's knowledge intake (POST /v1/knowledge/intake): every aiad_session_minutes inside the session window
     # on a session day, every aiad_other_minutes otherwise
     aiad_session_from: str = "CM_CAS.open-30m"
     aiad_session_to: str = "FO.close+5m"

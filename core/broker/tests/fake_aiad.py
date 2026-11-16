@@ -1,4 +1,4 @@
-"""In-memory stand-in for AIAD's knowledge API, for MIA tests (SIMULATED; real AIAD is tested in ai/)."""
+"""In-memory stand-in for ai's knowledge API, for core tests (SIMULATED; real ai is tested in ai/)."""
 from __future__ import annotations
 
 import re

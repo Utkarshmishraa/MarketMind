@@ -1,8 +1,8 @@
-"""T-3040 (live 5-6 Nov 2026): with Ollama stopped all session AIAD logged 2,157 requests in a day (about 500 on other
+"""T-3040 (live 5-6 Nov 2026): with Ollama stopped all session ai logged 2,157 requests in a day (about 500 on other
 days), nearly all failing at once: each open Desk re-asked its six queued cards every two minutes, because a failed
 answer takes no time and nothing remembered that the model was off. Now one "runtime down" answer stops the requests;
-AIAD's read-only GET /v1/model is looked at every OFF_RECHECK_S and ends the off state. Old code: every ask was a request.
-SIMULATED AIAD responses; no AI, no Kite, no orders."""
+ai's read-only GET /v1/model is looked at every OFF_RECHECK_S and ends the off state. Old code: every ask was a request.
+SIMULATED ai responses; no AI, no Kite, no orders."""
 from __future__ import annotations
 
 import asyncio
@@ -22,7 +22,7 @@ DOWN = {"purpose": "desk_explain", "runtime": ai_state.RUNTIME_DOWN}
 
 @pytest.fixture
 def posts(monkeypatch):
-    """Every AI request the code sends; AIAD answers "runtime down"."""
+    """Every AI request the code sends; ai answers "runtime down"."""
     monkeypatch.setenv("AIAD_CLIENT_TOKEN", "SIMULATED-token")
     sent = []
     body = {"status": "done", "result": {"status": "unavailable", "warnings": ["no model"], "data_quality": DOWN}}

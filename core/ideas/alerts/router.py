@@ -1,4 +1,4 @@
-"""T-911: GET /api/ideas/alerts (the one alert read API: Desk, the web app's global alerts and AIAD) and
+"""T-911: GET /api/ideas/alerts (the one alert read API: Desk, the web app's global alerts and ai) and
 POST /api/ideas/alerts/{alert_id}/ack. Read and bookkeeping only; nothing here approves, sends or orders."""
 from __future__ import annotations
 

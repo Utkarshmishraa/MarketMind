@@ -50,7 +50,7 @@ _SERVICE_HOST = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
 
 
 def service_hosts() -> frozenset[str]:
-    """T-795 (owner 15 Oct): in Docker, MIA reaches AIAD on the private compose network by its service name. Only the
+    """T-795 (owner 15 Oct): in Docker, core reaches ai on the private compose network by its service name. Only the
     bearer-token SERVICE routes accept that one name (AIAD_SERVICE_HOST, a single DNS label such as 'aiad'); the
     browser-session routes stay loopback-only. Unset or malformed = loopback only (the default)."""
     name = os.environ.get("AIAD_SERVICE_HOST", "").strip().lower()
@@ -81,8 +81,8 @@ class NewsExtractRequest(BaseModel):
 
 
 class AskMarketMindRequest(BaseModel):
-    """T-2450 Ask MarketMind: the question, MarketMind's facts (computed by MIA with no AI), an optional subject and the
-    conversation to continue (kept in AIAD's database, never in the browser)."""
+    """T-2450 Ask MarketMind: the question, MarketMind's facts (computed by core with no AI), an optional subject and the
+    conversation to continue (kept in ai's database, never in the browser)."""
     question: str = Field(min_length=3, max_length=500)
     facts: dict = Field(default_factory=dict)
     symbol: str | None = Field(default=None, max_length=30, pattern=r"^[A-Za-z0-9&_.-]+$")
@@ -105,8 +105,8 @@ class RetentionRequest(BaseModel):
 
 
 class ModelWarmRequest(BaseModel):
-    """T-1271: MIA's market-calendar answer for today (core/shared/session.py), sent by the server's Start AI relay.
-    trading_day None = MIA's calendar does not cover the day (fail closed: not a session). G9: session_until = the end
+    """T-1271: core's market-calendar answer for today (core/shared/session.py), sent by the server's Start AI relay.
+    trading_day None = core's calendar does not cover the day (fail closed: not a session). G9: session_until = the end
     'HH:MM' IST of today's session window (kept as the keep-alive end); a trading day without it keeps the end the
     host watchdog already told today (aiad.core.warm.set_session_until)."""
     session_day: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
@@ -325,7 +325,7 @@ def create_app(
         finally:
             conn.close()
 
-    # ---- service clients (for example MIA): bearer tokens, separate from the browser session ----
+    # ---- service clients (for example core): bearer tokens, separate from the browser session ----
 
     service_names = service_hosts()
 
@@ -436,7 +436,7 @@ def create_app(
 
     @app.post("/v1/ask")
     def ask_marketmind(body: AskMarketMindRequest, request: Request, client: str = Depends(client_guard)) -> dict:
-        """T-2450 Ask MarketMind: MIA's facts in, the answer's checked sentences out (each passed the wording guard and
+        """T-2450 Ask MarketMind: core's facts in, the answer's checked sentences out (each passed the wording guard and
         the figure check), with library sources and the provider label. Runs as one high-priority job behind the
         single-inference lock (the same queue and request log as every analysis). Never an order, never advice."""
         from aiad.intelligence import ask
@@ -533,12 +533,12 @@ def create_app(
         return StreamingResponse(stream_sync_events(request, inference, make_events),
                                  media_type="text/event-stream", headers=STREAM_HEADERS)
 
-    # ---- knowledge (moved from MIA, T-104): hosts publish documents and search; AIAD owns the store ----
+    # ---- knowledge (moved from core, T-104): hosts publish documents and search; ai owns the store ----
 
     knowledge_routes.register_service_routes(app, client_guard=client_guard, require_capability=require_capability,
                                              check_size=check_size, open_db=open_db, mia=lambda: mia())
 
-    # ---- news (T-1158/T-1159): AIAD owns ingestion, dedup and the news store; hosts read with capability news/read ----
+    # ---- news (T-1158/T-1159): ai owns ingestion, dedup and the news store; hosts read with capability news/read ----
 
     @app.get("/v1/news")
     def news_page(region: str = "IN", large_only: bool = False, include_us_macro: bool = True, min_sources: int = 1,
@@ -878,10 +878,10 @@ def create_app(
 
     @app.get("/v1/operations/jobs")
     def operations_jobs(client: str = Depends(client_guard)) -> dict:
-        """AIAD's scheduled jobs for a host's batch page (T-2142: the news job too)."""
+        """ai's scheduled jobs for a host's batch page (T-2142: the news job too)."""
         return {"jobs": _aiad_jobs()}
 
-    # T-1221: the board's Start AI button (through MIA's server). Loads the local model in Ollama; never a container.
+    # T-1221: the board's Start AI button (through core's server). Loads the local model in Ollama; never a container.
     if model_warmer is None:
         from aiad.api.model_warm import ModelWarmer, loaded_models
         from aiad.core.warm import warm as warm_model
@@ -896,7 +896,7 @@ def create_app(
     @app.post("/v1/model/warm", status_code=202)
     def model_warm(body: ModelWarmRequest | None = None, client: str = Depends(client_guard)) -> dict:
         """Start loading the session model (bounded keep-alive, aiad.core.warm). 429 while one runs or within a minute.
-        T-1271 / G9: ``session_day`` + ``trading_day`` (+ ``session_until``) are MIA's calendar answer: not a trading
+        T-1271 / G9: ``session_day`` + ``trading_day`` (+ ``session_until``) are core's calendar answer: not a trading
         day (or unknown) clears today's keep-alive end, so the model is kept only for the idle keep-alive; a start also
         clears the host's `mm ai off` marker in the data dir."""
         from aiad.api.model_warm import clear_manual_off
@@ -942,7 +942,7 @@ def create_app(
     @app.get("/v1/operations/summary")
     def operations_summary_client(client: str = Depends(client_guard)) -> dict:
         """T-1215: one read-only summary for a host's AI admin board (runtime, queue, requests, latency, errors,
-        validation, knowledge, jobs). Built only from AIAD's existing stores; no path, prompt, answer or token.
+        validation, knowledge, jobs). Built only from ai's existing stores; no path, prompt, answer or token.
         T-1296: runtime and knowledge come from the last background read (`checked_at`, `age_seconds`), so a busy
         model never makes this read slow."""
         now = datetime.now(UTC)
@@ -958,7 +958,7 @@ def create_app(
     @app.get("/v1/data/requests", dependencies=[Depends(guard)])
     def requests_ui(limit: int = 50, kind: str | None = None, status: str | None = None,
                     client: str | None = None) -> dict:
-        """Service-client requests for AIAD's Requests tab: capability, model, location, timing, status.
+        """Service-client requests for ai's Requests tab: capability, model, location, timing, status.
         Filters (T-117): kind = intelligence | text | knowledge, status, client."""
         if kind is not None and kind not in request_log.KINDS:
             raise HTTPException(status_code=422, detail="kind must be intelligence, text or knowledge")
@@ -1073,7 +1073,7 @@ def create_app(
             raise HTTPException(status_code=404, detail="request not found")
         return found[0]
 
-    # Read-only views of the same store for AIAD's own UI (browser session token).
+    # Read-only views of the same store for ai's own UI (browser session token).
     knowledge_routes.register_ui_routes(app, guard=guard)
 
     @app.get("/v1/intelligence/status")
@@ -1128,7 +1128,7 @@ def create_app(
         response.status_code = 202
         return {"job_id": job_id, "status": "queued_or_running"}
 
-    # ---- market (MIA) features: AIAD pulls, validates and analyzes; MIA is read-only input ----
+    # ---- market (core) features: ai pulls, validates and analyzes; core is read-only input ----
 
     def mia() -> MiaConnector:
         try:

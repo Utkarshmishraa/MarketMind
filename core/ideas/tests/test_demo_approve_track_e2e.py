@@ -217,7 +217,7 @@ def test_concurrent_approvals_leave_exactly_one_terminal_state(demo):
 def test_idea_closing_before_the_monitor_read_still_links_the_users_earlier_buy(demo, monkeypatch):
     """The user buys the approved contract; the idea stops out before the next /monitor read (3 s Tracker poll + 15 s
     desk poll, and the 60 s background sweep never sees positions). The buy happened while the link was waiting, so it
-    is the approved trade: it must link, not show as a personal leg 'matches MIA idea (not approved)'."""
+    is the approved trade: it must link, not show as a personal leg 'matches core idea (not approved)'."""
     take_ready(monkeypatch)   # T-2127: approval mechanics; the take-or-watch rule is tested on its own
     c, store, tracker, clock, _ = demo
     idea = make_idea("fast", SYMBOL, 1)

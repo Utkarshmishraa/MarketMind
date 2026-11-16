@@ -157,7 +157,7 @@ def test_warm_unload_does_not_plan(monkeypatch):
 
 def test_warm_load_keep_alive_is_bounded_until_the_window_end(monkeypatch, tmp_path):
     """The warm load used AIAD_SESSION_KEEP_ALIVE (-1) and kept ~10 GB loaded after the close (owner, 21 Oct). G9: the
-    end comes from the caller (`ai-router warm --until`), not from an AIAD clock rule. T-2459: the load keeps the
+    end comes from the caller (`ai-router warm --until`), not from an ai clock rule. T-2459: the load keeps the
     model to the told end ("20700s" at 10:00), not the 30m idle value (T-2206)."""
     from datetime import datetime, timedelta, timezone
     monkeypatch.setattr(warm_mod, "snapshot", lambda: wsl_snap())

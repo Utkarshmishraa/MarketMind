@@ -54,7 +54,7 @@ def retired_event_types() -> frozenset[str]:
         log.warning("retired alert types unavailable (events shown without the retired label): %s", exc)
         return frozenset()
 # T-400 alert classes (design 7): only STOP_HIT and PLAN_EXIT_REACHED interrupt (CRITICAL).
-# T-2139: MIA's (trailed) stop crossed while YOUR stop (plan / GTT) is the one in force: a labelled notice, never critical
+# T-2139: core's (trailed) stop crossed while YOUR stop (plan / GTT) is the one in force: a labelled notice, never critical
 # (no alerts.yaml tier: the alert service files it as INFO, no sound)
 MIA_STOP_REACHED = "MIA_STOP_REACHED"
 ALERT_CLASS = {"STOP_HIT": "CRITICAL", "TRAILING_STOP_HIT": "CRITICAL", "PLAN_EXIT_REACHED": "CRITICAL",
@@ -127,14 +127,14 @@ class PersonalConfig:
     # PERSONAL_DAILY_LIMIT_ALERT are removed with the personal daily budget (T-882).
     levels_retry_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_LEVELS_RETRY_SECONDS", 300))
     # T-1338: a new leg tracked on rule levels asks again this often, for plan_link_window_seconds after it was first
-    # seen, whether MIA linked it to an idea (the Orchestrator worker links within ~30 s of the fill); a linked leg then
+    # seen, whether core linked it to an idea (the Orchestrator worker links within ~30 s of the fill); a linked leg then
     # switches to that idea's plan before any alert fired on the rule levels
     plan_recheck_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_PLAN_RECHECK_SECONDS", 30))
     plan_link_window_seconds: float = field(
         default_factory=lambda: _float_env("PERSONAL_PLAN_LINK_WINDOW_SECONDS", 300))
     sync_min_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_SYNC_MIN_SECONDS", 10))
     # T-2258 (live 29 Oct: /personal/positions p95 401 ms, 172 of 188 reads in 15 min from other services): the
-    # positions answer other MIA services read is built at most once per this many seconds per filter and shared by
+    # positions answer other core services read is built at most once per this many seconds per filter and shared by
     # every service reader of that window (its as_of says when it was built); browser reads are built per request.
     # Default = one Tracker poll (poll_seconds); 0 = off.
     positions_shared_seconds: float = field(
@@ -381,7 +381,7 @@ def _local(base: str) -> None:
     if parsed.hostname in LOCAL_HOSTS and parsed.scheme in {"http", "https"}:
         return
     # In Docker, service DNS is private to the un-published backend network.
-    # Permit only the exact internal MIA service origins used by Tracker.
+    # Permit only the exact internal core service origins used by Tracker.
     docker_service = (
         os.getenv("MARKETMIND_DOCKER_NETWORK", "").strip() == "1"
         and parsed.scheme == "http"
@@ -474,7 +474,7 @@ def stable_id(key: str, opened_day: str) -> str:
 
 
 def broker_gtt_for(position: dict, snapshot: dict) -> dict:
-    """Broker triggers are display evidence, never MIA risk levels or fills."""
+    """Broker triggers are display evidence, never core risk levels or fills."""
     result = {"status": snapshot.get("status", "UNAVAILABLE"), "as_of": snapshot.get("as_of"), "triggers": []}
     quantity = _num(position.get("quantity"))
     if result["status"] != "AVAILABLE" or not quantity:

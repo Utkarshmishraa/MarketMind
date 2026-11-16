@@ -143,7 +143,7 @@ def test_scoreboard_aggregates_accuracy_net_worst_noise_coverage_and_timing():
     assert allm["worst_day"]["session"] == "2026-10-05"
     assert report["overall"]["mia_notified"]["entered"] == 1
     cov = report["overall"]["coverage"]
-    assert cov["covered_notified"] == 1 and cov["rows"][0]["timing_delta_minutes"] == -3   # MIA 10:00 vs 10:03
+    assert cov["covered_notified"] == 1 and cov["rows"][0]["timing_delta_minutes"] == -3   # core 10:00 vs 10:03
     assert "Scoreboard" in sb.render(report)
 
 
