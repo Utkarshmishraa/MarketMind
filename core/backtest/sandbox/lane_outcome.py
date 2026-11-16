@@ -232,7 +232,8 @@ def run_outcomes(run_dir: Path, write: bool = False, models: tuple = ("base", "s
                                           target=float(target) if target is not None else None, bars=minute,
                                           start=start, exit_at=execution.exit_time(variant, start, plan_at, close_at),
                                           lot=float(lot) if lot else None, model=execution.MODELS[m], cell=cell,
-                                          tick=tick, costs=costs, symbol=row["contract"])
+                                          tick=tick, costs=costs, symbol=row["contract"],
+                                          bar_close=execution.bar_close(row.get("quote")))
                     for m in models}
         out.append({"trigger_id": row.get("trigger_id"), "idea_id": row.get("idea_id"), "event_id": row.get("event_id"),
                     "symbol": row["symbol"], "side": row["side"], "family": row["family"], "source": row["source"],

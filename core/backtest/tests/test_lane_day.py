@@ -158,6 +158,16 @@ def test_a_contract_off_the_tape_is_priced_from_its_closed_bar_and_reaches_the_d
     assert on_bars["manifest"]["option_bars"]["fetched_after_session"] == ["NIFTY26OCT22600CE"]
 
 
+def test_the_bar_priced_alerts_outcome_enters_at_the_bar_close_plus_the_half_spread(on_bars):
+    """Review C F-2: the run's outcome pass reads the bar close from the alert's quote facts (every model)."""
+    from backtest.sandbox import lane_outcome
+    alert = next(a for a in lane_outcome.run_outcomes(on_bars["out"]) if a["family"] == FAMILY)
+    for model in ("base", "stress"):
+        assert alert["execution"][model]["entry_basis"] == "bar close + half-spread"
+    base = alert["execution"]["base"]
+    assert base["entry_fill"] >= 149.0 * (1 + base["half_spread"]) - 1e-6
+
+
 def test_report_has_the_my_strategies_table_from_the_lane(on_bars):
     my = on_bars["report"]["sim"]["my_strategies"]
     row = my["by_strategy"][FAMILY]
