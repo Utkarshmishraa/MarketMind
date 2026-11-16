@@ -63,6 +63,18 @@ def premium() -> list[list]:
     return rows
 
 
+def write_previous_oi(data: Path) -> None:
+    """Review C F-1: the previous session's NSE open interest of the fixture contract (fo_eod store), the bar-priced
+    quote's OI estimate (2,000 lots of 65)."""
+    from backtest.tools.fo_bhavcopy import COLUMNS, Store
+    with Store(data / "fo_eod" / "fo_eod.sqlite3").connect() as conn:
+        row = dict.fromkeys(COLUMNS) | {"trade_date": "2026-10-21", "symbol": "NIFTY", "instrument": "OPTIDX",
+                                        "expiry": "2026-10-27", "strike": 22600.0, "option_type": "CE", "close": 118.0,
+                                        "open_interest": 65 * 2000, "source_format": "UDIFF"}
+        conn.execute(f"INSERT INTO fo_eod ({', '.join(COLUMNS)}) VALUES ({', '.join('?' for _ in COLUMNS)})",
+                     tuple(row[c] for c in COLUMNS))
+
+
 def replay(root: Path, *, with_premium: bool = True, after_close: bool = False) -> dict:
     """One fixture-day run with the judgement pinned; ``with_premium`` False: the chosen contract has no recorded bars;
     ``after_close``: its bars exist only in the after-close store (universe/options_minute, T-3252)."""
@@ -75,14 +87,7 @@ def replay(root: Path, *, with_premium: bool = True, after_close: bool = False) 
                    if after_close else
                    {"symbol": "NIFTY26OCT22600CE", "kind": "OPTION", "instrument_token": 9000, "interval": "minute",
                     "candles": premium()})
-    # review C F-1: the previous session's NSE open interest of the contract (fo_eod), the bar-priced quote's OI estimate
-    from backtest.tools.fo_bhavcopy import COLUMNS, Store
-    with Store(day.data / "fo_eod" / "fo_eod.sqlite3").connect() as conn:
-        row = dict.fromkeys(COLUMNS) | {"trade_date": "2026-10-21", "symbol": "NIFTY", "instrument": "OPTIDX",
-                                        "expiry": "2026-10-27", "strike": 22600.0, "option_type": "CE", "close": 118.0,
-                                        "open_interest": 65 * 2000, "source_format": "UDIFF"}
-        conn.execute(f"INSERT INTO fo_eod ({', '.join(COLUMNS)}) VALUES ({', '.join('?' for _ in COLUMNS)})",
-                     tuple(row[c] for c in COLUMNS))
+    write_previous_oi(day.data)
     out = root / "run"
     env = {**os.environ, "PYTHONPATH": str(MIA), "PYTHONDONTWRITEBYTECODE": "1", "OPTION_PAPER_ONLY": "false"}
     done = subprocess.run([sys.executable, __file__, "--date", SESSION.isoformat(), "--out", str(out),
