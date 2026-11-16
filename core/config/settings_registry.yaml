@@ -11293,7 +11293,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/collector/first_bar.py, class: OPERATIONS, names: ["ATTEMPTS", "RETRY_S"],
      reason: "T-3593: how often and how far apart a stock's settled first candle is asked of Kite before it stays labelled provisional for the day (5 reads, 60 s apart; UNCALIBRATED read pacing). When the first bar is final is shared.session.first_bar_final_at (BAR_SETTLE_SECONDS); no trading value"}
-  - {file: core/collector/collector.py, class: OPERATIONS, names: ["BACKOFF_FACTOR", "BAR_LEASE_MAX_DEFAULT", "BAR_LEASE_MAX_TTL_S", "BAR_LEASE_TTL_S", "BROKER_TEXT_PER_MINUTE", "CONNECT_TIMEOUT_S", "GAP_SAMPLE", "ORDER_UPDATES_KEPT", "RECOVER_BATCH", "STREAM_LEAD_S", "STREAM_REJECT_RECHECK_S", "WATCH_LEASE_S"],
+  - {file: core/collector/collector.py, class: OPERATIONS, names: ["BACKOFF_FACTOR", "BAR_LEASE_MAX_DEFAULT", "BAR_LEASE_MAX_TTL_S", "BAR_LEASE_RENEW_MARGIN_S", "BAR_LEASE_TTL_S", "BROKER_TEXT_PER_MINUTE", "CONNECT_TIMEOUT_S", "GAP_SAMPLE", "ORDER_UPDATES_KEPT", "RECOVER_BATCH", "STREAM_LEAD_S", "STREAM_REJECT_RECHECK_S", "WATCH_LEASE_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/collector/gateway.py, class: OPERATIONS, names: ["RETRY_BACKOFF_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
@@ -11322,7 +11322,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/collector/raw_candles.py, class: OPERATIONS, names: ["CLOCK_AHEAD_S"],
      reason: "a clock-skew tolerance of the recorded-quote check (plumbing); the live age limit is stream_quote.LIVE_MAX_AGE_S"}
-  - {file: core/collector/leases.py, class: OPERATIONS, names: ["BACKFILL_SETTLE_S"],
+  - {file: core/collector/leases.py, class: OPERATIONS, names: ["BACKFILL_ATTEMPTS", "BACKFILL_RETRY_S", "BACKFILL_SETTLE_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/collector/universe_rank.py, class: OPERATIONS, names: ["STREAM_DAY_FILE_MAX_AGE_DAYS"],
      reason: "T-3050: a daily-bar file this old is a delisted or renamed stock, so it is not subscribed; housekeeping, no trading value"}
