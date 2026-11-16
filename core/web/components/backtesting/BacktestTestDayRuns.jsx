@@ -105,7 +105,9 @@ export function optionLaneCard(q, run, provenance) {
   </section>};
 }
 
-/** T-3553: the multi-leg package block of the newest finished run's report (the same report read as the options lane). */
+/** T-3553: the multi-leg package block of the newest finished run's report (the same report read as the options lane).
+ *  UI spec RT1 (16 Nov: "Not available: Could not be read: this run has no package block"): a run whose report has no
+ *  package block (one from before packages were replayed) draws no card at all (null). */
 export function packagesCard(q, run, provenance) {
   const base = {id: 'test-day-packages', title: 'Multi-leg packages', urgency: 'info', provenance, chip: <Chip tone="dec">{PACKAGE_LABEL}</Chip>,
     help: "The newest finished replay: that day's Strategy ideas and held strategies entered and exited on the recorded order books, net after costs. Simulated, never an order."};
@@ -113,7 +115,7 @@ export function packagesCard(q, run, provenance) {
   if (q.error) return {...base, state: 'na', reason: `Could not be read: ${q.error.message || 'network'}`};
   if (!q.data) return {...base, body: <p className="ui-state" role="status">Loading…</p>};
   const v = packageModel(q.data.packages);
-  if (v.state === 'none') return {...base, state: 'na', reason: 'Could not be read: this run has no package block'};
+  if (v.state === 'none') return null;
   if (v.state === 'na') return {...base, state: 'na', reason: `Could not be read: ${plainText(v.reason)}`};
   if (v.state === 'empty') return {...base, body: <p className={own.line}>No Strategy idea or held strategy that day.</p>};
   return {...base, body: <section data-testid="test-day-packages"><GlanceRows scope="test-day-packages" label="Multi-leg packages" rows={v.rows} /></section>};
@@ -173,5 +175,5 @@ export function useTestDayCards() {
     recordedDaysCard(shown, replayLabel, summariesOf(runs.data)),
     optionLaneCard(lane, done ? {id: done.id, label: done.session} : null, replayLabel),
     packagesCard(lane, done ? {id: done.id, label: done.session} : null, replayLabel),
-  ];
+  ].filter(Boolean);
 }

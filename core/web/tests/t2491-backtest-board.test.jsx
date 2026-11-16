@@ -85,7 +85,7 @@ describe('Paper: one row per family, numbers first', () => {
   it('groups the scored cells by family: trades scored, how many judgeable, the judged R; judged families first', () => {
     const rows = familyScoreRows(LIVE);
     expect(rows.map(r => [r.title, r.n, r.judgedText])).toEqual([['Intraday breakdown', 59, '1 of 2 judgeable'], ['Breakout', 19, '0 of 2 judgeable']]);
-    expect(rows[0].judged[0]).toMatchObject({split: 'Development', hit: '57%', breakEven: '54%', tone: 'gain'});
+    expect(rows[0].judged[0]).toMatchObject({split: 'Tuning period', hit: '57%', breakEven: '54%', tone: 'gain'});   // UI spec RP5
     expect(rows[0].judged[0].r).toMatch(/^\+?0\.23 R$/);
     expect(rows[0].cells[0].testId).toBe('ledger-cell-intraday-breakdown-r1');
   });

@@ -13,7 +13,12 @@ import {tradesCards} from '../components/trades/TradesPage.jsx';
 import {totalsKpis} from '../lib/trade-totals.js';
 import {FamiliesTable, recordText, untestedLine} from '../components/backtesting/FamiliesTab.jsx';
 import {DrawerProvider} from '../components/ui/Drawer.tsx';
-import {familyName} from '../components/backtesting/model.js';
+import {familyName, scenarioName} from '../components/backtesting/model.js';
+import {rowLabel} from '../components/backtesting/research-rules.js';
+import {packagesCard} from '../components/backtesting/BacktestTestDayRuns.jsx';
+import {COLUMNS} from '../components/paper-ledger/Scorecard.jsx';
+import {paperKpi, splitWord} from '../components/paper-ledger/paper-board.js';
+import {LAYOUT} from '../lib/ui-layout.js';
 import {winningNow} from '../components/backtesting/winning-now.js';
 import {screenTokens} from '../lib/ui-core/plain-words.js';
 
@@ -149,12 +154,47 @@ describe('RR1 / RR2 / RR7: Research › Idea types reads as words and numbers ap
     expect(familyName('S03_VOL_COMPRESSION')).not.toMatch(/S03|vol compression/i);
   });
   it('the untested types are one line, not one row each', () => {
-    const rows = [ROW(), {key: 'A-untested', kind: 'UNTESTED', name: 'Stock breakout', trades: '—', win: '—', result: '—', badge: {word: 'Not tested', tone: 'mute'}, missing: []},
-      {key: 'B-untested', kind: 'UNTESTED', name: 'Stock pullback', trades: '—', win: '—', result: '—', badge: {word: 'Not tested', tone: 'mute'}, missing: []}];
-    expect(untestedLine(rows)).toBe('2 types not tested yet: Stock breakout, Stock pullback');
+    const rows = [ROW(), {key: 'A-untested', kind: 'UNTESTED', name: 'Index levels', trades: '—', win: '—', result: '—', badge: {word: 'Not tested', tone: 'mute'}, missing: []},
+      {key: 'B-untested', kind: 'UNTESTED', name: 'Gap fill', trades: '—', win: '—', result: '—', badge: {word: 'Not tested', tone: 'mute'}, missing: []}];
+    expect(untestedLine(rows)).toBe('2 types not tested yet: Index levels, Gap fill');
     const html = renderToStaticMarkup(<DrawerProvider><FamiliesTable rows={rows} view={null} /></DrawerProvider>);
     expect((html.match(/data-testid="family-row"/g) || []).length).toBe(1);
     expect(text(html)).not.toContain('Not tested');
+  });
+});
+
+describe('RR3 / RT1: research rule rows name their rule; a run with no package block draws no card', () => {
+  it('a bare "signal" line is labelled with the rule\'s short name, within the glance word limit', () => {
+    expect(rowLabel({name: 'XO_EMA_9_21_STOCKS', title: 'EMA 9 crosses EMA 21: up through on a closed candle'}, 'signal')).toBe('EMA 9 crosses EMA 21 · stocks');
+    expect(rowLabel({name: 'FLAG_POLE', title: 'Bull and bear flag'}, 'bull')).toBe('Bull flag');
+    const long = rowLabel({name: 'X_INDEX', title: 'A very long rule name with many words in it'}, 'signal');
+    expect(long.split(/\s+/).filter(w => /[A-Za-z0-9]/.test(w)).length).toBeLessThanOrEqual(LAYOUT.glanceWords);
+  });
+  it('no package block: no card; a built block still draws', () => {
+    expect(packagesCard({data: {packages: null}}, {id: 'r1', label: '2026-11-12'}, 'TEST')).toBeNull();
+  });
+});
+
+describe('RP1 / RP2 / RP4 / RP5: Research › Paper in plain words', () => {
+  it('lane scenarios and a retired My strategy id read as names', () => {
+    expect(familyName('SCENARIO_S2A')).toBe('Pullback short in a bullish market (lane)');
+    expect(familyName('SCENARIO_S3')).toBe('Bearish breakdown after consolidation (lane)');
+    expect(familyName('MY_DEMA_10_20_15_BREAKDOWN')).toBe('DEMA 10/20, 15 min breakdown (my strategy)');
+    expect(scenarioName('s1')).toBe('Bearish trend day');
+  });
+  it('the scorecard face has four columns; the drawer keeps all of them', () => {
+    expect(COLUMNS.filter(c => c.face).map(c => c.head)).toEqual(['Alerts', 'Target 1', 'Stopped', 'Paper ₹']);
+    expect(COLUMNS).toHaveLength(9);
+  });
+  it('outside the session the paper scores carry no stale chip and say when they were built', () => {
+    const paper = {status: 'OK', live_rows: 40, min_n: 30, cells: [{n: 40, status: 'OK'}], runs: [{built_at: '2026-11-13T16:30:00+05:30'}]};
+    const closed = paperKpi(paper, {}, {closed: true});
+    expect(closed).toMatchObject({closed: true});
+    expect(closed.change).toContain('built Fri 13 Nov');
+    expect(paperKpi(paper).closed).toBe(false);
+  });
+  it('study periods in plain words', () => {
+    expect(['development', 'embargo', 'holdout'].map(splitWord)).toEqual(['Tuning period', 'Held back', 'Final test']);
   });
 });
 

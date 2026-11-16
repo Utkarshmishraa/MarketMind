@@ -60,7 +60,8 @@ function ScoreRows({rows, kind}) {
         <span className={own.name}>{r.title}</span>
         <span className={own.num}>{r.n}<span className={own.sr}> trades</span></span>
         <span className={own.num}>{r.judgedText}</span>
-        <span className={own.chips}>{r.judged.length ? r.judged.slice(0, 3).map(c => <span key={c.key} className={own.dim}>{c.split} <span className={own.fig} data-tone={c.tone}>{c.r || c.hit || '—'}</span></span>)
+        <span className={own.chips}>{/* UI spec RP5: one unit in this column (R after costs); the hit rate, when shown, carries its own word */}
+          {r.judged.length ? r.judged.slice(0, 3).map(c => <span key={c.key} className={own.dim} data-testid="paper-family-judged">{c.split} <span className={own.fig} data-tone={c.tone}>{c.r || 'R not known'}</span>{c.hit ? ` · ${c.hit} hit target 1` : ''}</span>)
           : <span className={own.dim}>too few to judge</span>}</span>
       </button>
     </li>)}

@@ -5,7 +5,7 @@
 // execution-aware replay (ask in, bid out, measured spread, slippage), shown side by side, never blended.
 import {sentenceMoney} from '../../lib/ui-core/money.js';
 import {istDate} from '../../lib/ist-format.js';
-import {familyName} from '../backtesting/model.js';
+import {familyName, scenarioName} from '../backtesting/model.js';
 
 export const SCORECARD_TITLE = 'Lane alerts: session scorecard';
 export const SCORECARD_NOTE = 'Simulated and paper: no order placed';
@@ -25,6 +25,7 @@ export function scoreRow(name, b = {}) {
 function groupName(key, g) {
   if (key === 'regime') return REGIME_WORDS[g] || g;
   if (key === 'family') return familyName(g);
+  if (key === 'scenario') return scenarioName(g) || g;   // UI spec RP1: a scenario by its name, never its id
   return g;
 }
 
@@ -36,7 +37,7 @@ export function scorecardView(body) {
   const splits = Object.entries(body.splits || {}).filter(([k]) => SPLIT_WORDS[k]).map(([k, groups]) => ({
     key: k, label: SPLIT_WORDS[k], rows: Object.entries(groups || {}).map(([g, b]) => scoreRow(groupName(k, g), b))}));
   return {state: 'rows', title: `${SCORECARD_TITLE}, ${istDate(body.session) || body.session}`, note: SCORECARD_NOTE,
-    total, splits, headline: `${total.alerts} alerts · ${total.t1} reached T1 · ${total.stopped} stopped · ` +
+    total, splits, headline: `${total.alerts} alerts · ${total.t1} reached target 1 · ${total.stopped} stopped · ` +
       `${total.timeUp + total.timeDown} time exit · ${total.open} still open`,
     basis: 'One lot each, after costs, to the plan exit. Paper: the paper ledger. ' +
       'Base and stress: bought at the ask, sold at the bid with the measured spread and slippage. ' +
