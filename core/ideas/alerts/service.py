@@ -1421,7 +1421,8 @@ def _write_update(conn: sqlite3.Connection, track: dict, move: dict, producer: s
 def _hold_for_confirmation(conn: sqlite3.Connection, item: dict, fact: Fact, now: datetime) -> dict | None:
     """An options lane entry row written with ``confirm_first`` (option_lane/record.py, live store, lifecycle
     confirm_lane) is not sent at intake: its NEW_IDEA waits as a CONFIRMING track until the Desk pass confirms it
-    (lifecycle_in). Nothing is written to the alerts: no sound, nothing to take back. None = report it now."""
+    (lifecycle_in). Nothing is written to the alerts: no sound, nothing to take back. None = report it now.
+    T-3701: the lane wakes its two confirming Desk passes itself (option_lane/live.LiveLane.confirm_soon)."""
     lane = (item.get("payload") or {}).get(LANE_KEY)
     if not (isinstance(lane, dict) and lane.get("confirm_first") and fact.entry and fact.idea_id and not fact.test
             and has_lifecycle(conn)):

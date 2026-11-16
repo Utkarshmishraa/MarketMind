@@ -11163,8 +11163,8 @@ code_constants:
      reason: "MM-MVP-016: how many rejected strikes on each side of the chosen contract the audit records; a record size, nothing decides on it"}
   - {file: core/ideas/ideas/option_lane/fire.py, class: MATH, names: ["SIGN"],
      reason: "T-3266: CE = +1 (above the level), PE = -1 (below it): the direction of a comparison"}
-  - {file: core/ideas/ideas/option_lane/live.py, class: OPERATIONS, names: ["BARS_S", "LIST_TTL_S"],
-     reason: "T-3266: how long the options alert lane reuses its evening-list read and how long one close's bar reads may take; plumbing with no trading value"}
+  - {file: core/ideas/ideas/option_lane/live.py, class: OPERATIONS, names: ["BARS_S", "LIST_TTL_S", "CONFIRM_MARGIN_S", "CONFIRM_BUSY_S", "CONFIRM_TRIES"],
+     reason: "T-3266: how long the options alert lane reuses its evening-list read and how long one close's bar reads may take; T-3701: the margin between the two confirming Desk passes a lane alert wakes (confirm_seconds itself is alerts.yaml lifecycle) and how long and how often a running worker pass is waited out; plumbing with no trading value"}
   - {file: core/ideas/ideas/option_lane/runner.py, class: OPERATIONS, names: ["QUOTE_REREAD_S"],
      reason: "T-3658: seconds before the lane reads a failed contract quote once more inside the same close; the four checks judge it unchanged; plumbing with no trading value"}
   - {file: core/ideas/ideas/service.py, class: OPERATIONS, names: ["EQUITY_COMMIT_CHUNK"],
