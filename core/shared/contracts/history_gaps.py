@@ -10,13 +10,22 @@ were asked of Kite again on every later run. This module is the one rule every f
   (``shared.session.settled_since``); a day candle once it is no longer provisional (``shared.session
   .day_close_provisional``: Kite's same-evening day candle may still hold the pre-auction close, T-3186). An unverified
   day (the calendar cannot say) is never final: it is asked again (fail closed).
-- A final day that is held, or that Kite answered with NOTHING when it was asked after the day was final, is never
-  planned again (``still_missing``). An empty answer asked BEFORE the day was final (in session, or the same evening
-  for a day candle) proves nothing and is asked once more after it is.
+- A final day that is held, or that Kite answered with NOTHING when asked after the day SETTLED, is never planned again
+  (``still_missing``). An empty answer counts only from ``shared.session.day_close_settled_at(day)`` on (the next
+  morning, T-3186): Kite answered the 4 Nov day candle with nothing at 01:37 on 5 Nov (a transient), and the evening
+  jobs run right after the close. So an empty answer from the same evening or the night is asked once more on a later
+  run, then final: at most two asks of a closed day that has no bars.
+- ``covered_sessions``: an answer says something only about the sessions its request window wholly covered (from the
+  session's ``fetch_start`` to its ``fetch_end``, shared.session): a 00:00-16:00 window says nothing about a special
+  session that trades in the evening (Muhurat).
 - ``note_answers`` makes the durable record of one answer: per final day ``{"state": BARS | KITE_EMPTY, "asked_at"}``
-  (the instant asked, ISO, IST). Each store keeps these records next to its bars (market-data: the ``history_asked``
-  table of history_days.sqlite3; the option archive: the contract file's ``asked`` map), so a restart or a later run
-  reads them back.
+  (the instant asked, ISO, IST). Each store keeps these records next to its bars and reads them back after a restart:
+  market-data, the ``history_asked`` table of history_days.sqlite3; the option archive, ``options_minute/_asked/
+  <contract>.json``; the replay universe and the minute archive, the ``asked`` map in each file.
+- RESET (an empty record found wrong): delete the record and the next run asks again. market-data: ``DELETE FROM
+  history_asked WHERE token = ?`` on history_days.sqlite3 with the service stopped, or the token's re-adjust drop
+  (``HistoryDays.drop_token``); the option archive: delete ``options_minute/_asked/<contract>.json``; a universe or
+  minute archive file: remove its ``asked`` key.
 - A day that is not final (today, still forming) is always returned as missing: the caller's freshness rule decides
   how often it is read.
 
@@ -52,14 +61,15 @@ def day_final(interval: str, day: date, now: datetime) -> bool:
 
 
 def settled_empty(interval: str, day: date, record: dict | None) -> bool:
-    """True when ``record`` says Kite answered nothing for ``day`` when asked after the day was final."""
+    """True when ``record`` says Kite answered nothing for ``day`` when asked after the day was final AND settled
+    (``shared.session.day_close_settled_at``: from the next morning on)."""
     if not record or record.get("state") != KITE_EMPTY or not record.get("asked_at"):
         return False
     try:
-        asked = datetime.fromisoformat(str(record["asked_at"]))
+        asked = _ist(datetime.fromisoformat(str(record["asked_at"])))
     except ValueError:
         return False
-    return day_final(interval, day, asked)
+    return day_final(interval, day, asked) and asked >= shared.session.day_close_settled_at(day)
 
 
 def still_missing(interval: str, days, held, asked: dict, now: datetime) -> list[date]:
@@ -72,6 +82,13 @@ def still_missing(interval: str, days, held, asked: dict, now: datetime) -> list
             continue
         out.append(d)
     return out
+
+
+def covered_sessions(days, start: datetime, end: datetime) -> list[date]:
+    """The days of ``days`` whose whole trading window (``shared.session.fetch_start`` to ``fetch_end``) lies inside
+    the request window [start, end]: only for those does the answer say anything."""
+    start, end = _ist(start), _ist(end)
+    return [d for d in days if start <= shared.session.fetch_start(d) and shared.session.fetch_end(d) <= end]
 
 
 def note_answers(interval: str, days, got, now: datetime) -> dict[str, dict]:
