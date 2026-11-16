@@ -183,6 +183,10 @@ def idea_row(item: dict, lane: str, as_of: Any = None, priority: dict | None = N
         # T-3554: takeable again on this pass, but its new (or data-back) alert waits for the confirmation step
         status, band, why = "Confirming", WATCH, plain(f"Confirming again. {life.get('words') or ''}", WHY_MAX) or why
         ready = False
+        if state in lifecycle.SENT and life.get("sent_at"):
+            # T-3687 (owner 16 Nov 2026; live 16 Nov PAGEIND 31000 PE flipped Act <-> Watch five times): a SENT alert
+            # stays in Act until its own exit (CLOSED / EXPIRED); only a never-sent card waits in Watch
+            status, band = "Confirming again", ACT
     elif lane != "held" and not ready and state in ("NO_LONGER_TAKEABLE", "NOT_CONFIRMED", "DATA_UNAVAILABLE"):
         status, why = lifecycle.STATUS_WORD[state], plain(life.get("words"), WHY_MAX) or why
         if state in lifecycle.SENT and life.get("sent_at"):

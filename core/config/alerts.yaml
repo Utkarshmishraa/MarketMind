@@ -284,8 +284,16 @@ alert_clear:
 # block uses these committed values (fails closed, never a weaker rule). UNCALIBRATED first guesses (about two Desk passes
 # and a 10 s hold against the 13 Nov flips, T-3489); the evening Alert load report and the replay (lifecycle_replay) are
 # the evidence to tune them.
+# T-3702 (live 16 Nov 2026: PAGEIND 31000 PE flapped at the 2 % spread limit, five "Ready again" sounds): hysteresis on
+# the spread of a SENT alert. It turns No longer takeable for the spread alone only after spread_exit_passes Desk passes
+# in a row over the limit, and is ready again only once the spread is spread_ready_margin of the limit under it
+# (0.1: 2 % -> 1.8 %). Every other failing check still turns it at once. UNCALIBRATED first guesses.
+# T-3701: an options lane alert runs its two confirming Desk passes itself, at its decision and confirm_seconds later
+# (ideas/ideas/option_lane/live.py), so it sounds about 10-15 s after its decision instead of on the 30 s worker passes.
 lifecycle:
   confirm_passes: 2
   confirm_seconds: 10
   confirm_lane: true
+  spread_exit_passes: 2
+  spread_ready_margin: 0.1
 

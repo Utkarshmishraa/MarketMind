@@ -9655,13 +9655,17 @@ settings:
     confirm_passes: 2
     confirm_seconds: 10
     confirm_lane: true
+    spread_exit_passes: 2
+    spread_ready_margin: 0.1
   label: 'Ready alerts: confirmation before the sound'
   meaning: 'An idea that passes every Desk check sounds its "ready to take" alert only after it passed again on this
     many Desk checks in a row, over at least this many seconds, each on a fresh price. A failing check restarts the count
     and nothing is sent. Options lane alerts wait for the same confirmation (confirm_lane). Once sent, an alert is never
-    taken back: a later change is shown as an update on it ("Was ready at 10:02. No longer takeable since 10:08: ...").'
-  unit: passes / seconds / true-false
-  range: 'confirm_passes 1-10, confirm_seconds 0-300 (invalid or missing = these committed values: the step fails closed)'
+    taken back: a later change is shown as an update on it ("Was ready at 10:02. No longer takeable since 10:08: ...").
+    An options lane alert runs its two checks itself, at its decision and confirm_seconds later. A sent alert whose spread alone goes over the limit says No longer takeable only after spread_exit_passes checks
+    in a row, and Ready again only once the spread is spread_ready_margin of the limit under it (0.1: 2 % -> 1.8 %).'
+  unit: passes / seconds / true-false / passes / fraction of the spread limit
+  range: 'confirm_passes 1-10, confirm_seconds 0-300, spread_exit_passes 1-10, spread_ready_margin 0-0.5 (invalid or missing = these committed values: the step fails closed)'
   risk_class: DISPLAY
   status: UNCALIBRATED
   enforcement: ADVISORY
@@ -10772,7 +10776,7 @@ code_constants:
   - {file: core/market_data/chain_facts.py, class: OPERATIONS, names: ["LOOKBACK_MINUTES", "MAX_AGE_MINUTES"],
      reason: "T-3651: the window the second opinion's chain changes are measured over and the oldest snapshot still read as the chain at T; information beside an alert (UNCALIBRATED), never a gate"}
   - {file: core/ideas/alerts/lifecycle.py, class: OPERATIONS, names: ["_RANGES"],
-     reason: "T-3549: the validation bounds of the alerts.yaml lifecycle block (row alerts.lifecycle: confirm_passes 1-10, confirm_seconds 0-300); a value outside them uses the committed values. Alert bookkeeping, no trading value"}
+     reason: "T-3549: the validation bounds of the alerts.yaml lifecycle block (row alerts.lifecycle: confirm_passes 1-10, confirm_seconds 0-300, T-3702 spread_exit_passes 1-10, spread_ready_margin 0-0.5); a value outside them uses the committed values. Alert bookkeeping, no trading value"}
   - {file: core/shared/contracts/strategy_math.py, class: MATH, names: ["SIDES"],
      reason: "T-3527: the sign of a leg's quantity (BUY +1, SELL -1); arithmetic, no trading value"}
   - {file: core/shared/contracts/kite_api_catalogue.py, class: PROTOCOL, names: ["CALCULATION_LEGS"],
