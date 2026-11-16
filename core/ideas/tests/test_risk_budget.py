@@ -172,26 +172,6 @@ def test_risk_day_uses_tracker_previous_close_reason_instead_of_no_fills():
     assert "(no fills)" not in used
 
 
-def test_closed_trade_net_proxy_returns_only_tracker_net_fields(monkeypatch):
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-    from ideas import risk_budget_router as rbr
-
-    monkeypatch.setitem(rbr._state, "tracker_url", rbr._state.get("tracker_url"))
-
-    async def fake(url, day):
-        assert url == "http://127.0.0.1:8002" and day == "2026-10-09"
-        return [{"id": "carried-closed", "net_pnl": 170.0, "net_pnl_reason": None,
-                 "account": "must not be returned"}], None
-
-    monkeypatch.setattr(rbr, "fetch_closed_trade_nets", fake)
-    app = FastAPI()
-    app.include_router(rbr.build_router(tracker_url="http://127.0.0.1:8002"))
-    body = TestClient(app).get("/api/ideas/personal/closed-trades?date=2026-10-09").json()
-    assert body["available"] is True and body["date"] == "2026-10-09"
-    assert body["items"] == [{"id": "carried-closed", "net_pnl": 170.0, "net_pnl_reason": None}]
-
-
 def test_router_kite_unavailable_gives_unavailable_never_a_typed_number(monkeypatch):
     c = _router_client(monkeypatch, None)
     body = c.get("/api/ideas/risk-budget").json()

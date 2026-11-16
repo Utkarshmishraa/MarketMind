@@ -1,10 +1,10 @@
-"""Evidence intake (moved from MIA's knowledge_bridge): projection, idempotency, reviews, failures."""
+"""Evidence intake (moved from core's knowledge_bridge): projection, idempotency, reviews, failures."""
 import json
 
 import httpx
 import pytest
 
-from aiad.intelligence.connectors.mia import MiaConnector
+from aiad.intelligence.connectors.core import CoreConnector
 from aiad.knowledge import intake, store
 
 DECISION = {"decision_id": "d1", "created_at": "2026-10-05T04:00:00+00:00", "instrument": "NIFTY", "mode": "SHADOW",
@@ -33,7 +33,7 @@ def mia(monkeypatch, tmp_path):
         if path == "/api/ideas/list/i1/review":
             return httpx.Response(200, json={"idea_id": "i1", "instrument": "NIFTY", "outcome": "TARGET", "result_pct": 1.2})
         return httpx.Response(404)
-    return MiaConnector("http://127.0.0.1:8001", transport=httpx.MockTransport(handler)), calls
+    return CoreConnector("http://127.0.0.1:8001", transport=httpx.MockTransport(handler)), calls
 
 
 def test_intake_indexes_closed_idea_reviews_once_and_never_the_retired_engines_records(mia):
@@ -60,7 +60,7 @@ def test_a_replay_or_test_review_is_not_indexed(mia, monkeypatch):
 
 def test_mia_down_is_recorded_as_degraded_not_a_crash(monkeypatch, tmp_path):
     monkeypatch.setenv("AIAD_KNOWLEDGE_DB", str(tmp_path / "k.sqlite3"))
-    down = MiaConnector("http://127.0.0.1:8001", transport=httpx.MockTransport(
+    down = CoreConnector("http://127.0.0.1:8001", transport=httpx.MockTransport(
         lambda r: (_ for _ in ()).throw(httpx.ConnectError("refused"))))
     out = intake.run_once(down)
     assert out["status"] == "DEGRADED" and len(out["errors"]) == 1 and out["indexed"] == 0
@@ -72,9 +72,9 @@ def test_connector_passes_a_validated_session_filter():
     def handler(request):
         seen.append(dict(request.url.params))
         return httpx.Response(200, json={"items": []})
-    connector = MiaConnector("http://127.0.0.1:8001", transport=httpx.MockTransport(handler))
+    connector = CoreConnector("http://127.0.0.1:8001", transport=httpx.MockTransport(handler))
     connector.ideas("live", 50, session="2026-10-05")
     assert seen[-1]["session"] == "2026-10-05"
-    from aiad.intelligence.connectors.mia import ConnectorError
+    from aiad.intelligence.connectors.core import ConnectorError
     with pytest.raises(ConnectorError):
         connector.ideas("live", session="5 Oct")

@@ -86,7 +86,7 @@ through the write proxy (service token attached).
 | `next dev` on :3000 (`npm run dev`, its single-server guard, Playwright's fallback web server) | - | - | - | - | LEGACY, **removed** |
 | VS Code task "Preview UI changes" on :3017 (live data through unpublished ports: never worked on Docker) | - | - | - | - | LEGACY, **removed** |
 | Old project `marketmind-local` (20 Oct switchover code in Run-Docker, its image cleanup) | - | - | - | - | LEGACY, **removed** |
-| Retired earlier: AIAD web :3100 (T-1225), Insight UI :4173 (T-1144), direct Ideas :8001 (T-771), WSL/systemd stack (T-1204) | - | - | - | - | gone; live-doc mentions removed |
+| Retired earlier: ai web :3100 (T-1225), Insight UI :4173 (T-1144), direct Ideas :8001 (T-771), WSL/systemd stack (T-1204) | - | - | - | - | gone; live-doc mentions removed |
 
 ## Ports
 
@@ -151,11 +151,8 @@ renamed private read can never become public) and `tests/ops/test_t2681_one_serv
 
 | Old address (browser) | New address |
 |---|---|
-| `/mia-backend/server/<path>` | `/api/broker/<path>` |
-| `/mia-backend/orchestrator/<path>` | `/api/ideas/<path>` |
-| `/mia-backend/tracker/<path>` | `/api/trades/<path>` |
-| `/mia-backend/orchestrator/api/orchestrator/<path>`, then `/api/ideas/api/ideas/<path>` | `/api/ideas/<path>` (T-2681) |
-| `/mia-backend/tracker/api/{tracker,trades}/<path>`, then `/api/trades/api/trades/<path>` | `/api/trades/<path>` (T-2681) |
+| `/api/ideas/api/ideas/<path>` | `/api/ideas/<path>` (T-2681) |
+| `/api/trades/api/trades/<path>` | `/api/trades/<path>` (T-2681) |
 | `/api/ideas/api/{operations,system,market,providers}/<path>` | `/api/ideas/{operations,system,market,providers}/<path>` (T-2681) |
 | `/api/trades/api/equity-ideas/<path>`, then `/api/trades/equity-ideas/<path>` | deleted (T-1044: approve-to-track AT-3 retired; with ideas' `/api/ideas/equity-quote`) |
 | `/api/broker/broker/{kite,accounts,active}/<path>` | `/api/broker/{kite,accounts,active}/<path>` (T-2681) |

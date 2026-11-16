@@ -9,7 +9,7 @@ from pathlib import Path
 from ideas import paper_replay as pr
 from shared.session import IST
 
-MIA = Path(__file__).resolve().parents[2]
+CORE = Path(__file__).resolve().parents[2]
 T0 = datetime(2026, 10, 16, 9, 44, tzinfo=IST)
 
 
@@ -65,9 +65,9 @@ def test_t857_nifty_context_must_agree_point_in_time_and_fresh():
 def test_t857_variants_are_preregistered_and_no_live_key_exists():
     for cid in ("t857-cap2-15m", "t857-cap4-15m", "t857-nifty-agrees"):
         pr.check_preregistration(pr.CANDIDATES[cid])
-    text = (MIA.parent / pr.T857_PREREG).read_text(encoding="utf-8")
+    text = (CORE.parent / pr.T857_PREREG).read_text(encoding="utf-8")
     assert "BEFORE any REPLAY run" in text and "Holm" in text
-    ideas_yaml = (MIA / "config" / "ideas.yaml").read_text(encoding="utf-8")
+    ideas_yaml = (CORE / "config" / "ideas.yaml").read_text(encoding="utf-8")
     assert "t857" not in ideas_yaml.lower() and "same_direction" not in ideas_yaml   # default behaviour unchanged
 
 

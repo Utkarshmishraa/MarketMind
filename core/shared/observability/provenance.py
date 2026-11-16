@@ -26,8 +26,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Mapping
 
-MIA_ROOT = Path(__file__).resolve().parents[2]
-CONFIG_DIR = MIA_ROOT / "config"
+CORE_ROOT = Path(__file__).resolve().parents[2]
+CONFIG_DIR = CORE_ROOT / "config"
 JSON_FILES = ("market_calendar.json",)
 ENV_PREFIXES = ("ORCHESTRATOR_", "NOTIFICATION_FORWARD", "IDEAS_", "NIFTY_CONTEXT_", "AIAD_", "MIA_",
                 "SIGNAL_ENGINE_", "CANDLE_", "CONTRACT_FACTS_", "ALERT_", "ALARM_", "SESSION_", "TRACKER_")
@@ -105,7 +105,7 @@ def effective_config(config_dir: Path | None = None, environ: Mapping[str, str] 
 
 
 def _version_file() -> str | None:
-    for path in (MIA_ROOT / "VERSION", MIA_ROOT.parent / "VERSION"):
+    for path in (CORE_ROOT / "VERSION", CORE_ROOT.parent / "VERSION"):
         try:
             text = path.read_text(encoding="utf-8").strip().split()
         except OSError:

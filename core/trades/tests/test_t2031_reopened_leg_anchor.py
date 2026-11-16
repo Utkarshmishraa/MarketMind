@@ -1,4 +1,4 @@
-"""T-2031 (P0, live 26 Oct 2026): a NEW leg of a contract that already had closed legs today got its MIA rule levels
+"""T-2031 (P0, live 26 Oct 2026): a NEW leg of a contract that already had closed legs today got its core rule levels
 from Kite's blended average of the whole contract, not from its own fills.
 
 NIFTY26OCT22700PE: legs bought at 286.00 (closed 09:42), 146.75 (closed 11:15), 169.32 avg (closed 12:24); leg 4 bought

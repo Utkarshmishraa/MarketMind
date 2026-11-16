@@ -30,7 +30,7 @@ import httpx
 from shared.contracts.session_date import IST
 from shared.observability.service_token import service_headers   # T-2528: the tick stream leases tokens
 from trades import account_reads
-from trades.personal_rules import _num
+from shared.contracts.numeric import parse_number
 from trades.price_freshness import tick_is_live
 
 log = logging.getLogger(__name__)
@@ -142,8 +142,8 @@ def parse_ticks(payload: dict) -> dict[int, LiveTick]:
         if recv is None or ltp <= 0:
             continue
         out[token] = LiveTick(token, ltp, exch or recv, recv, "KITE_EXCHANGE_TIME" if exch else "ENGINE_RECEIVE_TIME",
-                              _parse(row.get("last_trade_ts")), _num(row.get("bid")), _num(row.get("ask")),
-                              _num(row.get("volume")))
+                              _parse(row.get("last_trade_ts")), parse_number(row.get("bid")), parse_number(row.get("ask")),
+                              parse_number(row.get("volume")))
     return out
 
 
@@ -388,7 +388,7 @@ class LivePriceMixin:
         traded = _parse(pos.get("price_traded_at"))
         if traded is not None and traded < opened:
             return False
-        close, ltp = _num(pos.get("close_price")), _num(pos.get("ltp"))
+        close, ltp = parse_number(pos.get("close_price")), parse_number(pos.get("ltp"))
         return not (pos.get("price_source") == REST_SOURCE and close is not None and ltp is not None
                     and abs(ltp - close) < 1e-9)
 

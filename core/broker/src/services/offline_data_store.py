@@ -219,7 +219,6 @@ def resolve_symbol_by_name(company_name: str) -> tuple[str, str] | None:
     return None
 
 
-
 # ---------------------------------------------------------------------------
 # Instrument list cache (NSE / BSE EQ instruments from Kite)
 # ---------------------------------------------------------------------------
@@ -463,62 +462,6 @@ def load_candles(symbol: str, interval: str = "day") -> list[dict]:
 # ---------------------------------------------------------------------------
 # Offline store status
 # ---------------------------------------------------------------------------
-
-def offline_status() -> dict:
-    """Return summary of what's cached locally."""
-    _dir()
-    symbols: list[dict] = []
-    for f in sorted(_DATA_DIR.glob("*_day.json")):
-        name = f.stem.replace("_day", "")
-        if name in ("instruments_nse", "instruments_bse", "isin_to_symbol"):
-            continue
-        try:
-            d = json.loads(f.read_text(encoding="utf-8"))
-            cl = d.get("candles", [])
-            symbols.append({
-                "symbol":    name,
-                "bars":      len(cl),
-                "firstDate": cl[0]["date"] if cl else None,
-                "lastDate":  cl[-1]["date"] if cl else None,
-                "updatedAt": d.get("updatedAt"),
-            })
-        except Exception:
-            continue
-
-    isin_count = len(_load_isin_map())
-    nse_count = 0
-    bse_count = 0
-    if _INST_NSE.exists():
-        try:
-            nse_count = json.loads(_INST_NSE.read_text(encoding="utf-8")).get("count", 0)
-        except Exception:
-            pass
-    if _INST_BSE.exists():
-        try:
-            bse_count = json.loads(_INST_BSE.read_text(encoding="utf-8")).get("count", 0)
-        except Exception:
-            pass
-
-    nse_fresh = _inst_fresh("NSE")
-    bse_fresh = _inst_fresh("BSE")
-
-    return {
-        "generatedAt":   datetime.now(timezone.utc).isoformat(),
-        "totalSymbols":  len(symbols),
-        "isins":         isin_count,
-        "instruments":   {
-            "NSE": nse_count,
-            "BSE": bse_count,
-            "NSEfresh": nse_fresh,
-            "BSEfresh": bse_fresh,
-            # T-963: each copy's date; a copy that is not today's says so.
-            "NSElabel": instrument_cache_label("NSE"),
-            "BSElabel": instrument_cache_label("BSE"),
-        },
-        "offline": False,
-        "symbols":       symbols,
-    }
-
 
 # ---------------------------------------------------------------------------
 # Bulk sync

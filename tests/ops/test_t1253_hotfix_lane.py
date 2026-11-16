@@ -56,8 +56,8 @@ def test_schema_migrations_are_refused_by_file_and_by_diff():
 
 def test_risk_and_shared_config_and_shared_code_are_refused():
     assert any("risk limits" in x for x in hp.refusals("ideas", ["core/config/risk.yaml"]))
-    assert any("shared MIA code" in x for x in hp.refusals("ideas", ["core/kite_limiter.py"]))
-    assert any("shared MIA code" in x for x in hp.refusals("ideas", ["core/shared/observability/log.py"]))
+    assert any("shared core code" in x for x in hp.refusals("ideas", ["core/kite_limiter.py"]))
+    assert any("shared core code" in x for x in hp.refusals("ideas", ["core/shared/observability/log.py"]))
 
 
 def test_capture_and_unknown_services_are_refused():
@@ -304,7 +304,7 @@ def test_ops_guards_are_picked_by_what_they_test_not_by_their_name():
            "tests/ops/test_t929_gate_selection_guard.py": "",
            "tests/ops/test_t1665_memory_guard.py": 'HEAVY = ROOT / "scripts" / "heavy-run.sh"\n',
            "tests/ops/test_ai_resource_guard.py": "import go_no_go\n",
-           "tests/ops/test_t867_signal_engine_stack_guard.py": 'CONFTEST = MIA / "collector/tests/conftest.py"\n'
+           "tests/ops/test_t867_signal_engine_stack_guard.py": 'CONFTEST = core / "collector/tests/conftest.py"\n'
                                                                "from collector import capabilities\n",
            "tests/ops/test_unrelated.py": "scripts/heavy-run.sh\n"}
     files = sorted(ops)

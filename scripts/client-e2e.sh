@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# T-618: client end-to-end tests (Playwright, every backend mocked, fixed clock) on a production build of the MIA client
+# T-618: client end-to-end tests (Playwright, every backend mocked, fixed clock) on a production build of the core client
 # (core/web). Owner 24 Oct 2026: no pixel baselines or screenshots; the look of a page is checked live in Chrome.
 #
 #   bash scripts/client-e2e.sh <client-dir> [extra playwright args, e.g. --grep "T-1515"]
@@ -9,7 +9,7 @@
 # backend ports (AI_PORT/ORCHESTRATOR_PORT/TRACKER_PORT=9), PLAYWRIGHT_BASE_URL points every spec at it, and the server
 # is stopped on exit. Every spec mocks its backends; tests/e2e/support/test.ts answers anything unmocked with a 503.
 # Prints the gate's line:  [PASS|FAIL|SKIP] client e2e — ...
-# T-1225: the separate AIAD web app is retired, so only the MIA build is served.
+# T-1225: the separate ai web app is retired, so only the core build is served.
 # Exit 0 = passed, 1 = a FAIL, 3 = SKIP (missing tooling or build; never reported as a PASS).
 set -uo pipefail
 
@@ -42,7 +42,7 @@ export PW_WORKERS="$(heavy_pw_workers "${PW_WORKERS:-4}")"
 PORT="$(node -e "const s=require('net').createServer();s.listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})")" || skip "no free port"
 export PLAYWRIGHT_BASE_URL="http://127.0.0.1:$PORT"
 SERVER_LOG="$LOGDIR/next-start.log"
-# T-1208: server-rendered pages read MIA's config from the ideas service; the stub answers that one read with the fixture
+# T-1208: server-rendered pages read core's config from the ideas service; the stub answers that one read with the fixture
 source "$(dirname "$0")/e2e-ideas-stub.sh"
 start_ideas_stub "$C" "$LOGDIR" || { echo "[FAIL] client e2e — no ideas stub"; exit 1; }
 # T-788: the machine role is a fixture ("Live machine"); without it the server read the host's /etc/mia/mia.conf, and

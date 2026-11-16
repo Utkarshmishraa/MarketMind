@@ -61,7 +61,7 @@ def test_levels_stay_anchored_to_the_first_entry_when_size_is_added():
 
 
 def test_t2225_the_verdict_names_the_stop_in_force_and_the_move_to_cost_as_advice():
-    """Live 29 Oct, NIFTY NOV 22500 CE (2 lots, first entry 548.90, MIA trail 529.80 in force, T1 601.30 reached at
+    """Live 29 Oct, NIFTY NOV 22500 CE (2 lots, first entry 548.90, core trail 529.80 in force, T1 601.30 reached at
     644.55): the verdict said "keep the rest with stop 548.90" while Trades and the Desk showed 529.80. SIMULATED."""
     p = {"avg_price": 504.95, "anchor_entry": 548.9, "quantity": 130, "lots": 2, "lot_size": 65, "ltp": 644.55,
          "levels": {"stop": 471.9, "trailing_stop": 529.8, "targets": [601.3, 648.25, 697.0]},

@@ -17,7 +17,7 @@ import pytest
 import shared.session as ms
 
 IST = ZoneInfo("Asia/Kolkata")
-MIA = Path(__file__).resolve().parents[2]
+CORE = Path(__file__).resolve().parents[2]
 PRE, CAS = date(2026, 7, 30), date(2026, 10, 6)      # Thu before 3 Aug 2026 / Tue in the closing-auction era
 HOLIDAY, UNVERIFIED_DAY = date(2026, 10, 20), date(2027, 1, 4)
 
@@ -74,7 +74,7 @@ def test_insight_chain_session_cas_era_and_unverified():
 
 # --- the server market state (loads the same reader file by path, no package import) -----------------------------------
 def _server_market_state():
-    path = MIA / "broker" / "src" / "services" / "market_state_service.py"
+    path = CORE / "broker" / "src" / "services" / "market_state_service.py"
     spec = importlib.util.spec_from_file_location("server_market_state_t360", path)
     mod = importlib.util.module_from_spec(spec)
     sys.modules["server_market_state_t360"] = mod

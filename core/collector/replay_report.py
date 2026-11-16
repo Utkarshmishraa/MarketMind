@@ -39,7 +39,7 @@ import shared.data_dirs   # T-2519: the one list of the data folders
 from . import bars as bars_mod
 from . import scanner as scanner_mod
 from .bars import IST
-from .config import DEFAULT_CONFIG, MIA_ROOT, load_config
+from .config import DEFAULT_CONFIG, CORE_ROOT, load_config
 from .replay_walk import BAR_MINUTES, walk_contexts
 from .rules import CONDITION_ORDER, evaluate, to_ist, window_open
 from .state import step
@@ -892,7 +892,7 @@ def compare_main(args) -> int:
         eval_sessions=[d for d in ev_list if d in warm_any], symbols_note=note, elapsed_s=_time.monotonic() - t0, scan_sessions=ev_list)
     out = Path(out_arg)
     if not out.is_absolute():
-        out = MIA_ROOT.parent / out
+        out = CORE_ROOT.parent / out
     out.parent.mkdir(parents=True, exist_ok=True)
     with open(out, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(text)
@@ -963,7 +963,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         elapsed_s=_time.monotonic() - t0)
     out = Path(args.out)
     if not out.is_absolute():                          # relative paths are repository-root relative (docs/reviews/...)
-        out = MIA_ROOT.parent / out
+        out = CORE_ROOT.parent / out
     out.parent.mkdir(parents=True, exist_ok=True)
     with open(out, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(text)

@@ -1,12 +1,12 @@
-"""T-2493 (docs/reviews/2026-10-31-rag-research.md F, J-9): the AI library (AIAD's knowledge search, RAG) never decides.
+"""T-2493 (docs/reviews/2026-10-31-rag-research.md F, J-9): the AI library (ai's knowledge search, RAG) never decides.
 
-"Nothing in the decision path reads the library" was true in code but not enforced. This guard follows every MIA
+"Nothing in the decision path reads the library" was true in code but not enforced. This guard follows every core
 decision module (idea scanning, gates, risk and sizing, alerts, the tracker, the signal engine, replay and strategy
-research) through its imports inside MIA and fails when one of them reaches the library:
+research) through its imports inside core and fails when one of them reaches the library:
 - by text: the knowledge routes (``/v1/knowledge``), Ask (``/v1/ask``), the library-reading desk task
-  (``"answer_question"``), MIA's knowledge client, or the AIAD library functions;
-- by import: an AIAD knowledge / library / Ask module, MIA's knowledge client, or an Orchestrator module that calls AIAD
-  for text (``aiad_text``, ``desk_ai_router``, ``ask_evidence_router``).
+  (``"answer_question"``), core's knowledge client, or the ai library functions;
+- by import: an ai knowledge / library / Ask module, core's knowledge client, or an Orchestrator module that calls ai
+  for text (``ai_text``, ``desk_ai_router``, ``ask_evidence_router``).
 
 EXPLANATION lists the few decision-area files allowed to reach it, each because it only EXPLAINS a result to the
 trader and its answer goes back to the screen, never into a decision; NOT_REACHING lists modules on the import path that
@@ -28,7 +28,7 @@ DECISION_SCOPE = ("core/ideas/ideas/*", "core/ideas/alerts/*", "core/ideas/alert
 LIBRARY_TEXT = re.compile(r"/v1/knowledge|/v1/ask\b|[\"']answer_question[\"']|\bknowledge_client\b|"
                           r"\bsearch_knowledge\s*\(|\bfind_documents\s*\(")
 LIBRARY_MODULES = ("aiad.knowledge", "aiad.intelligence.library", "aiad.intelligence.ask", "aiad.intelligence.runner",
-                   "src.services.knowledge_client", "ideas.aiad_text",
+                   "src.services.knowledge_client", "ideas.ai_text",
                    "ideas.ask_evidence_router")
 
 EXPLANATION = {
@@ -37,9 +37,9 @@ EXPLANATION = {
         "trader (answer_question); the text is returned on the review screen and stored nowhere the engine reads",
 }
 NOT_REACHING = {
-    "core/ideas/aiad_validation.py":
+    "core/ideas/ai_validation.py":
         "the advisory idea check calls market/explain_decision (AI service runner._run_text; only answer_question reads the "
-        "library) and imports aiad_text only for the client token; its verdict never changes the idea or its alert "
+        "library) and imports ai_text only for the client token; its verdict never changes the idea or its alert "
         "(ideas/store.py)",
 }
 # the explanation routes outside the decision scope that DO call the library (named so a rename is noticed)
@@ -62,7 +62,7 @@ def _library_loads(rel: str, f) -> list[str]:
 
 
 def reaching() -> dict[str, list[str]]:
-    """Decision-scope files (and the MIA modules they load) that reach the library, with the evidence."""
+    """Decision-scope files (and the core modules they load) that reach the library, with the evidence."""
     idx = index()
     by_module = {module_name(rel): rel for rel in idx.py if rel.startswith("core/")}
     stack = [rel for rel in idx.py if _in(rel, DECISION_SCOPE)]

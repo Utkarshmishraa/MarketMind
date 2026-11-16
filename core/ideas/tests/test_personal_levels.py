@@ -1,4 +1,4 @@
-"""Personal trades: MIA rule levels for the user's own positions (decision support only, fail closed)."""
+"""Personal trades: core rule levels for the user's own positions (decision support only, fail closed)."""
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone

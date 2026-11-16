@@ -1,5 +1,5 @@
-"""8 Oct 2026: MIA's `mia` client was revoked and `client add mia` refused ("revoke it first to replace it") because the
-revoked row kept the name, so MIA got HTTP 401 all day. A revoked client is now replaced; an active one still refuses."""
+"""8 Oct 2026: core's `mia` client was revoked and `client add mia` refused ("revoke it first to replace it") because the
+revoked row kept the name, so core got HTTP 401 all day. A revoked client is now replaced; an active one still refuses."""
 import pytest
 
 from aiad.security.clients import create_client, revoke, verify

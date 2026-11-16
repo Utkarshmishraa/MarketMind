@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # T-1208: sourced by the client e2e runners (scripts/client-e2e.sh, scripts/collaboration-targeted-playwright.sh).
-# Server-rendered pages read MIA's config from the ideas service (GET /api/ideas/config-context), where
+# Server-rendered pages read core's config from the ideas service (GET /api/ideas/config-context), where
 # Playwright's routes cannot reach; this starts the stub that answers that one read with the generated fixture
 # (core/web/tests/e2e/support/ideas-stub.cjs) and drops everything else, like the dead backend port.
 #   start_ideas_stub <client-dir> <log-dir>   sets ORCH_STUB_PID and ORCHESTRATOR_INTERNAL_URL (exported)

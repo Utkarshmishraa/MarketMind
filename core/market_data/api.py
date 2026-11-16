@@ -18,7 +18,7 @@ from pathlib import Path
 from shared import memory_trim
 from shared.data_dirs import MARKET_DATA_CACHE_DIR   # T-2508: the cache keeps its folder (core/insight_data/.cache)
 
-from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse, Response
 
 from market_data.chain import SOURCE_LAST_SESSION, VIX, InsightData, market_session
@@ -300,13 +300,6 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
                                                 _date.fromisoformat(session), datetime.now(IST),
                                                 logged_in=kite_logged_in_today())
         return result
-
-    @app.get("/api/market/instrument-master")
-    async def instrument_master_status():
-        """DF-1: versions held and days loaded per exchange (point-in-time contract identity)."""
-        master = getattr(data.kite, "_master", None)
-        return {"enabled": master is not None, "error": getattr(data.kite, "master_error", None),
-                **(await asyncio.to_thread(master.status) if master is not None else {})}
 
     @app.get("/api/market/instruments/{exchange}/as-of/{day}")
     async def instruments_as_of(exchange: str, day: str, symbol: str | None = None):
@@ -625,22 +618,6 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         return {"symbol": symbol.strip().upper(), "provider": KITE,
                 "chain": {k: v for k, v in chain.items() if not k.startswith("_")}, "analytics": analytics,
                 "confluence": conf, "confluence_error": conf_error, "index": index, "index_error": index_error}
-
-    @app.websocket("/ws/live")
-    async def live(ws: WebSocket):
-        # T-214: a foreign Origin -> 1008. T-1144: the retired :4173 Insight UI is no longer an extra allowed origin.
-        from shared.observability.web_guard import refuse_cross_site_websocket
-        if await refuse_cross_site_websocket(ws, ()):
-            return
-        await ws.accept()
-        try:
-            while True:
-                api_key, token = _session()
-                await ws.send_json({"type": "heartbeat", "session": market_session(), "provider": "KITE",
-                                    "kite_active": bool(api_key and token and not data.kite.last_error)})
-                await asyncio.sleep(5)
-        except (WebSocketDisconnect, RuntimeError):
-            return
 
     return app
 

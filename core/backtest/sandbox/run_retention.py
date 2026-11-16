@@ -31,6 +31,9 @@ What stays (the page's lists, core/backtest/sandbox/day_runs.py days_view and co
 * every other finished run keeps only status.json / request.json / archived.json, so the run stays listed with its
   state and a request is never taken as waiting again.
 
+DB audit 17 Nov 2026: the same night also runs the store rules of backtest.sandbox.store_retention (old gate-store
+config versions, migration backups), behind the same kind of verified copy.
+
 Recorded days that cannot be read = no Test a day run is touched (the listed runs are unknown). SIMULATED / TEST data
 only; no Kite, no live store, never an order.
 """
@@ -207,6 +210,9 @@ def night(now: datetime | None = None, *, runs: Path | None = None, requests: Pa
         for run in folders[setup_runs.RUNS_SHOWN:]:
             if _final(run):
                 one(run, SETUP_RUN, STUB_KEEP, "setup_runs")
+    # DB audit 17 Nov 2026: the old gate-store versions and the migration backups, behind the same verified copy
+    from backtest.sandbox import store_retention
+    result["stores"] = store_retention.night(now, outbox=outbox)
     return result
 
 

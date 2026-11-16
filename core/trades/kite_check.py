@@ -16,7 +16,8 @@ from __future__ import annotations
 from typing import Any
 
 from shared.contracts.session_date import IST
-from trades.personal_rules import _num, _parse
+from trades.personal_rules import _parse
+from shared.contracts.numeric import parse_number
 
 
 def _sign(side: Any) -> int:
@@ -29,7 +30,7 @@ def _ist_day(value: Any) -> str | None:
 
 
 def _open_pnl(item: dict) -> float | None:
-    ltp, avg, qty = _num(item.get("ltp")), _num(item.get("avg_price")), _num(item.get("quantity"))
+    ltp, avg, qty = parse_number(item.get("ltp")), parse_number(item.get("avg_price")), parse_number(item.get("quantity"))
     if ltp is None or avg is None or qty is None:
         return None
     return (ltp - avg) * abs(qty) * _sign(item.get("side"))
@@ -49,13 +50,13 @@ def _kite_rows(net: list, live: dict[str, float]) -> tuple[dict[str, dict], floa
     out, total = {}, 0.0
     for r in net:
         sym = str(r["tradingsymbol"]).upper()
-        qty, pnl, kpx = _num(r.get("quantity")), _num(r.get("pnl")), _num(r.get("last_price"))
+        qty, pnl, kpx = parse_number(r.get("quantity")), parse_number(r.get("pnl")), parse_number(r.get("last_price"))
         px = live.get(sym)
         at_live = pnl + qty * (px - kpx) if pnl is not None and qty and px is not None and kpx is not None else pnl
         total += at_live or 0.0
-        avg = _num(r.get("average_price"))
+        avg = parse_number(r.get("average_price"))
         out[sym] = {"pnl": at_live, "qty": qty, "avg": avg if avg and avg > 0 else None,
-                    "repriced": at_live != pnl, "sold": _num(r.get("sell_quantity"))}
+                    "repriced": at_live != pnl, "sold": parse_number(r.get("sell_quantity"))}
     return out, total
 
 
@@ -67,15 +68,15 @@ def _record_legs(items: list, day: str | None) -> dict[str, list[dict]]:
         is_open = str(p.get("status")).upper() == "OPEN"
         if not is_open and day and p.get("closed_at") and _ist_day(p["closed_at"]) != day:
             continue
-        realised = _num(p.get("booked_today")) if is_open else _num(p.get("realised"))
+        realised = parse_number(p.get("booked_today")) if is_open else parse_number(p.get("realised"))
         if realised is None:
-            realised = 0.0 if is_open else _num(p.get("gross_pnl"))
+            realised = 0.0 if is_open else parse_number(p.get("gross_pnl"))
         unrealised = _open_pnl(p) if is_open else 0.0
         pnl = None if realised is None or unrealised is None else realised + unrealised
         legs.setdefault(str(p["tradingsymbol"]).upper(), []).append({
             "name": p.get("name") or p.get("display_name") or p["tradingsymbol"], "state": "open" if is_open else "closed",
-            "qty": _num(p.get("quantity")) or _num(p.get("max_quantity")),
-            "avg": _num(p.get("avg_price")) if _num(p.get("avg_price")) is not None else _num(p.get("entry_price")),
+            "qty": parse_number(p.get("quantity")) or parse_number(p.get("max_quantity")),
+            "avg": parse_number(p.get("avg_price")) if parse_number(p.get("avg_price")) is not None else parse_number(p.get("entry_price")),
             "pnl": None if pnl is None else round(pnl, 2)})
     return legs
 
@@ -101,18 +102,18 @@ def check(kite_read: dict | None, positions: dict | None) -> dict:
     view = day.get("view") or {}
     book = day.get("kite_book") or {}
     before_open = view.get("is_today") is False and book.get("session") != view.get("session")
-    if before_open and net and all(not _num(r.get("quantity")) for r in net) \
-            and not _num(day.get("trades")) and not _num(day.get("open_legs")):
+    if before_open and net and all(not parse_number(r.get("quantity")) for r in net) \
+            and not parse_number(day.get("trades")) and not parse_number(day.get("open_legs")):
         return _not_compared("Before the open Kite still lists the last session's closed positions; "
                              "the check starts with today's first trade.")
     items = [i for i in positions.get("items") or [] if isinstance(i, dict)]
     open_items = [i for i in items if str(i.get("status")).upper() == "OPEN" and i.get("tradingsymbol")]
-    live = {str(i["tradingsymbol"]).upper(): _num(i["ltp"]) for i in open_items if _num(i.get("ltp")) is not None}
+    live = {str(i["tradingsymbol"]).upper(): parse_number(i["ltp"]) for i in open_items if parse_number(i.get("ltp")) is not None}
     opens = [_open_pnl(i) for i in open_items]
     kite, kite_total = _kite_rows(net, live)
-    booked = _num(book.get("booked"))
+    booked = parse_number(book.get("booked"))
     mm_total = (booked + sum(opens) if booked is not None and None not in opens
-                else _num(book.get("gross")))
+                else parse_number(book.get("gross")))
     if mm_total is None:
         return _unreadable("Your record's day total is not worked out yet.")
     diff = mm_total - kite_total

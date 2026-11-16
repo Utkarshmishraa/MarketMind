@@ -1,5 +1,5 @@
 """T-1337: the chase warning on the entry card and on your own trade (live 22 Oct 2026: RADICO NOV 4200 PE bought at
-134.00, 10.6% above MIA's 121.15 entry; MIA's stop 99.90 and T1 142.40 left a reward:risk of about 0.25 from 134).
+134.00, 10.6% above core's 121.15 entry; core's stop 99.90 and T1 142.40 left a reward:risk of about 0.25 from 134).
 A label only (D-006): nothing is blocked. Every price, contract and position here is SIMULATED. Fails on the old code
 (no ``chase`` on the plain block, the compact list form or the /monitor active rows)."""
 from __future__ import annotations

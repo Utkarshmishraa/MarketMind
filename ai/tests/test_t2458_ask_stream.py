@@ -165,7 +165,7 @@ def test_no_local_stream_uses_the_job_function(conn, monkeypatch):
     assert events[-1]["provider"]["name"] == "local"
 
 
-# ---- the AIAD route ------------------------------------------------------------------------------------------------
+# ---- the ai route ------------------------------------------------------------------------------------------------
 
 def sse_events(resp) -> list[dict]:
     return [json.loads(line[6:]) for line in resp.iter_lines() if line.startswith("data: ")]

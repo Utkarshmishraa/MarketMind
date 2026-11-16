@@ -19,8 +19,8 @@ from ideas.alert_acks import AlertAcks, CriticalSnoozeRefused
 from ideas.alert_budget import load_config
 from ideas.storage import Repository
 
-MIA = Path(__file__).resolve().parents[2]
-YAML = yaml.safe_load((MIA / "config" / "alerts.yaml").read_text(encoding="utf-8"))
+CORE = Path(__file__).resolve().parents[2]
+YAML = yaml.safe_load((CORE / "config" / "alerts.yaml").read_text(encoding="utf-8"))
 
 
 def _acks(tmp_path):
@@ -54,7 +54,7 @@ def test_unreadable_tier_config_fails_closed_every_type_is_critical(tmp_path, mo
 
 
 def test_the_fallback_is_never_a_retired_literal():
-    src = (MIA / "ideas" / "alert_acks.py").read_text(encoding="utf-8")
+    src = (CORE / "ideas" / "alert_acks.py").read_text(encoding="utf-8")
     assert '"LIMIT_LOSS_EXIT", "EXIT", "DAILY_LIMIT_HIT"' not in src
 
 

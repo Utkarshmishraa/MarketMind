@@ -187,7 +187,7 @@ def _orchestrator_quote(instruments: list[str], session_end: datetime | None = N
             errors.append("orchestrator_quote_timeout")
             continue
         except httpx.RequestError as exc:
-            _log.debug("Orchestrator quote request failed: %s", exc)
+            _log.debug("ideas quote request failed: %s", exc)
             errors.append("orchestrator_quote_unavailable")
             continue
 

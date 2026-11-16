@@ -1,4 +1,4 @@
-"""T-2144: the decisions service's ONE client of the market-data service (MIA's Kite-built Insight data service on
+"""T-2144: the decisions service's ONE client of the market-data service (core's Kite-built Insight data service on
 loopback, :8004). Index levels (/api/market/indices), quotes (/api/market/quotes), the option chain, the provider
 status, contract facts, charts and the NIFTY context all read through it; it never calls Kite itself. Also the Kite
 session state (kite_token_state: market-data judges the token) and the market-data base URL (insight_data_base /
@@ -23,12 +23,12 @@ from ideas.contracts import DataStatus, Source
 from ideas.kite_messages import KITE_LOGIN_MESSAGE
 from ideas.storage import utc_iso
 
-# T-409: the option chain and Kite contract facts come only from MIA's Kite-built Insight data service on loopback.
+# T-409: the option chain and Kite contract facts come only from core's Kite-built Insight data service on loopback.
 INSIGHT_DATA_DEFAULT = "http://127.0.0.1:8004"
 
 
 def insight_data_base(settings: Settings) -> str:
-    """Base URL of MIA's Kite-built Insight data service (INSIGHT_DATA_BASE_URL, a local service; else :8004): option
+    """Base URL of core's Kite-built Insight data service (INSIGHT_DATA_BASE_URL, a local service; else :8004): option
     evidence, contract facts and index levels. Owner 20 Oct: the one Insight setting (the remote reference feed and
     its INSIGHT_API_BASE_URL are retired)."""
     from ideas.loopback_url import market_data_url
@@ -206,7 +206,7 @@ class MarketClient:
         return f"{insight_data_base(self.settings)}{path}"
 
     async def fetch_kite_indices(self) -> dict[str, Any]:
-        """T-213: index levels, India VIX and breadth from MIA's Kite-built Insight data service
+        """T-213: index levels, India VIX and breadth from core's Kite-built Insight data service
         (INSIGHT_DATA_BASE_URL, :8004) for the dashboard strip.
 
         A closed-market payload is returned, but labelled:

@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from trades.personal_rules import _num
+from shared.contracts.numeric import parse_number
 
 NEAR_EXPIRY_SESSIONS = 3   # an expiry within this many sessions is a chip on the card (the old card's rule)
 EVENTS_KEPT = 20           # the newest events in the file (the rest stay in the trade's record)
@@ -30,11 +30,11 @@ def risk(item: dict) -> dict:
     """{state: at_risk | keeps | unknown | no_stop, value, text, r_now}: the money at the stop in force (tracker risk_now,
     from the average entry, charges and slippage in)."""
     r = item.get("risk_now") if isinstance(item.get("risk_now"), dict) else {}
-    r_now = _num(r.get("r_multiple_now"))
-    if _num(r.get("stop")) is None:
+    r_now = parse_number(r.get("r_multiple_now"))
+    if parse_number(r.get("stop")) is None:
         return {"state": "no_stop", "value": None, "text": "No stop", "r_now": r_now}
-    value = _num(r.get("risk_at_stop"))
-    gross = _num(r.get("gross_at_stop"))
+    value = parse_number(r.get("risk_at_stop"))
+    gross = parse_number(r.get("gross_at_stop"))
     if value is None and gross is not None:
         # owner 12 Nov 2026 (NIFTY JAN FUT "Risk not known ... modelled for options only"): the charges are not modelled
         # for this leg, but side x (stop - average entry) x quantity is known: shown, named before charges (value stays
@@ -57,7 +57,7 @@ def chips(item: dict) -> list[dict]:
     """The card's chips that matter now: expiry near, the MIS square-off, carried from an earlier session."""
     tf = item.get("time_facts") if isinstance(item.get("time_facts"), dict) else {}
     out = []
-    left = _num(tf.get("dte_trading"))
+    left = parse_number(tf.get("dte_trading"))
     if tf.get("expires_today"):
         out.append({"key": "expiry", "text": "Expires today", "tone": "act"})
     elif left is not None and left <= NEAR_EXPIRY_SESSIONS:
@@ -71,7 +71,7 @@ def chips(item: dict) -> list[dict]:
 
 def booked(item: dict) -> str | None:
     """'booked ₹1,200 today, ₹300 earlier': money from lots already sold (not in the open figure, never lost)."""
-    today, earlier = _num(item.get("booked_today")) or 0.0, _num(item.get("booked_earlier")) or 0.0
+    today, earlier = parse_number(item.get("booked_today")) or 0.0, parse_number(item.get("booked_earlier")) or 0.0
     parts = [f"{'+' if v > 0 else '-'}{_money(v)} {w}" for v, w in ((today, "today"), (earlier, "earlier")) if v]
     return f"booked {', '.join(parts)}" if parts else None
 
@@ -80,7 +80,7 @@ def estimate(item: dict) -> str | None:
     """The P&L is estimated from the average entry (fills not stored): say so, with the net if closed now."""
     if not str(item.get("gross_since_entry_basis") or "").startswith("ESTIMATE"):
         return None
-    net = _num(item.get("net_since_entry_estimate"))
+    net = parse_number(item.get("net_since_entry_estimate"))
     tail = f"; if closed now about {'+' if net >= 0 else '-'}{_money(net)} after estimated charges" if net is not None else ""
     return f"Estimate from your average entry (fills not stored for this trade), before charges{tail}"
 
@@ -88,18 +88,18 @@ def estimate(item: dict) -> str | None:
 def partial_exit(item: dict) -> str | None:
     """'held 1 of 3 lots · realised +₹2,140 net · open +₹600 gross' for a position partly sold (the old file's line):
     the lots still held against the most held, what the sold lots made after their exit charges, and the open part."""
-    qty, most, lot = _num(item.get("quantity")), _num(item.get("max_quantity")), _num(item.get("lot_size"))
-    realised = _num(item.get("realised"))
+    qty, most, lot = parse_number(item.get("quantity")), parse_number(item.get("max_quantity")), parse_number(item.get("lot_size"))
+    realised = parse_number(item.get("realised"))
     if str(item.get("status") or "OPEN").upper() != "OPEN" or ((most is None or qty is None or most <= abs(qty)) and not realised):
         return None
     qty = abs(qty) if qty is not None else None
-    charges = _num((item.get("risk_inputs") or {}).get("partial_exit_charges")) if isinstance(item.get("risk_inputs"), dict) else None
+    charges = parse_number((item.get("risk_inputs") or {}).get("partial_exit_charges")) if isinstance(item.get("risk_inputs"), dict) else None
     held = (f"held {qty / lot:,.0f} of {most / lot:,.0f} lots" if lot and qty is not None and most is not None
             else f"held qty {qty:,.0f} of {most:,.0f}" if qty is not None and most is not None else "held not known")
     sign = lambda v: f"{'+' if v >= 0 else '-'}{_money(v)}"   # noqa: E731
     sold = (f"realised {sign(realised - charges)} net" if realised is not None and charges is not None
             else f"realised {sign(realised)} gross (exit charges not known)" if realised is not None else "realised not known")
-    open_ = _num(item.get("unrealised")) if _num(item.get("unrealised")) is not None else _num(item.get("pnl"))
+    open_ = parse_number(item.get("unrealised")) if parse_number(item.get("unrealised")) is not None else parse_number(item.get("pnl"))
     return " · ".join([held, sold, f"open {sign(open_)} gross" if open_ is not None else "open not known"])
 
 
@@ -110,7 +110,7 @@ def targets(item: dict) -> list[dict]:
     hits = ((item.get("level_hits") or {}).get("targets") or {}) if isinstance(item.get("level_hits"), dict) else {}
     out = []
     for n, value in enumerate(levels.get("targets") or [], start=1):
-        price = _num(value)
+        price = parse_number(value)
         if price is None:
             continue
         hit = hits.get(n) or hits.get(str(n)) if isinstance(hits, dict) else None
@@ -120,7 +120,7 @@ def targets(item: dict) -> list[dict]:
     plan = levels.get("planned") if isinstance(levels.get("planned"), dict) else {}
     start = plan.get("from_n") if isinstance(plan.get("from_n"), int) else len(out) + 1
     for n, value in enumerate(plan.get("targets") or [], start=start):
-        price = _num(value)
+        price = parse_number(value)
         if price is not None and not any(t["n"] == n for t in out):
             out.append({"n": n, "price": price, "hit_at": None, "planned": True, "label": plan.get("label")})
     return out
@@ -148,7 +148,7 @@ def file_facts(item: dict) -> dict:
         "gtt": _pick(item.get("broker_gtt"), ("status", "triggers", "stop", "target", "label")),
         "state_line": item.get("state_line"), "partial": partial_exit(item),
         "reconciliation": _pick(item.get("product_reconciliation"), ("from_product", "to_product")),
-        "events": [{"type": e.get("type"), "at": e.get("at"), "price": _num(e.get("price")),
+        "events": [{"type": e.get("type"), "at": e.get("at"), "price": parse_number(e.get("price")),
                     "summary": e.get("summary") or None} for e in events[-EVENTS_KEPT:]],
-        "lot_size": _num(item.get("lot_size")), "expiry": item.get("expiry"),
+        "lot_size": parse_number(item.get("lot_size")), "expiry": item.get("expiry"),
     }

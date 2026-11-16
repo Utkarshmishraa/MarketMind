@@ -193,5 +193,3 @@ def test_filings_for_a_symbol_and_the_routes(api, conn):  # noqa: F811
     monkey_runner = client.post("/v1/news/extract", json={"text": ORDER, "title": TITLE, "symbol": "BEL", "kind": "BUY"},
                                 headers=auth(tokens["all"]))
     assert monkey_runner.status_code == 422                     # an unknown kind is refused by the request schema
-    listed = client.get("/v1/news/extractions", params={"symbol": "BEL"}, headers=auth(tokens["news_only"])).json()
-    assert listed["status"] == "OK" and listed["items"] == []

@@ -54,7 +54,7 @@ SHARED_CALLERS_EXCLUDED = frozenset({"browser", "web-server", "other"})
 
 
 def service_reader(request: Request) -> bool:
-    """T-2258: another MIA service's read (a Python HTTP client or an explicit X-MarketMind-Caller tag), by the one
+    """T-2258: another core service's read (a Python HTTP client or an explicit X-MarketMind-Caller tag), by the one
     caller rule of the request log (shared.observability.client.caller_class)."""
     from shared.observability.client import caller_class
     return caller_class(request.headers.get("x-marketmind-caller"),

@@ -1,4 +1,4 @@
-"""T-178: evidence for AIAD's grounded dashboard/idea explanations (SIMULATED data)."""
+"""T-178: evidence for ai's grounded dashboard/idea explanations (SIMULATED data)."""
 import json
 
 from ideas import explain

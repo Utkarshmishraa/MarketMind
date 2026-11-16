@@ -21,7 +21,7 @@ from ideas.alerts.model import Fact, alert_id, alert_key
 from ideas.ideas.store import IdeaStore
 from ideas.storage import Repository
 
-MIA = Path(__file__).resolve().parents[2]
+CORE = Path(__file__).resolve().parents[2]
 UTC = timezone.utc
 T0 = datetime(2026, 10, 19, 4, 0, tzinfo=UTC)   # 09:30 IST, Monday 19 Oct 2026
 CFG = service_config.parse({"service": {
@@ -319,7 +319,7 @@ def test_the_desk_and_the_app_shell_key_on_the_same_alert_ids():
     shell's global alerts) give the same id for every server alert and every server-side Desk check."""
     node = shutil.which("node")
     assert node, "node is needed (fails closed)"
-    out = subprocess.run([node, str(MIA / "tests" / "test_t911_alert_ids.js")], cwd=MIA, capture_output=True, text=True,
+    out = subprocess.run([node, str(CORE / "tests" / "test_t911_alert_ids.js")], cwd=CORE, capture_output=True, text=True,
                          timeout=60)
     assert out.returncode == 0, out.stdout + out.stderr
 
@@ -471,8 +471,8 @@ def test_t1248_clear_margin_is_read_from_alerts_yaml_and_an_invalid_one_is_zero(
 
 
 def test_the_approach_fractions_are_one_value_in_yaml_and_the_desk_copy():
-    yaml_values = yaml.safe_load((MIA / "config" / "alerts.yaml").read_text(encoding="utf-8"))["service"]["derived"]["approach"]
-    js = (MIA / "web" / "lib" / "desk-logic" / "alerts-fx.js").read_text(encoding="utf-8")
+    yaml_values = yaml.safe_load((CORE / "config" / "alerts.yaml").read_text(encoding="utf-8"))["service"]["derived"]["approach"]
+    js = (CORE / "web" / "lib" / "desk-logic" / "alerts-fx.js").read_text(encoding="utf-8")
     m = re.search(r"approach: \{stop_fraction: ([\d.]+), target_fraction: ([\d.]+), min_denominator_pct: ([\d.]+)\}", js)
     assert m and [float(x) for x in m.groups()] == [yaml_values[k] for k in ("stop_fraction", "target_fraction",
                                                                                 "min_denominator_pct")]
@@ -488,8 +488,8 @@ ALLOWED = {"ideas/alerts/service.py"}
 
 
 def _sources():
-    for path in MIA.rglob("*"):
-        rel = path.relative_to(MIA).as_posix()
+    for path in CORE.rglob("*"):
+        rel = path.relative_to(CORE).as_posix()
         if path.suffix not in (".py", ".js", ".jsx", ".mjs", ".cjs") or not path.is_file():
             continue
         if any(part in rel.split("/") for part in ("node_modules", ".next", "tests", "__pycache__", ".venv")):

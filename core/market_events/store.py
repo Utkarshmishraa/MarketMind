@@ -25,8 +25,8 @@ import yaml
 from shared.data_dirs import IDEAS_DATA_DIR   # T-2519: the one list of the data folders
 
 from shared.session import IST   # T-2838: the one IST constant
-MIA_ROOT = Path(__file__).resolve().parents[1]
-CONFIG_PATH = MIA_ROOT / "config" / "market_events.yaml"
+CORE_ROOT = Path(__file__).resolve().parents[1]
+CONFIG_PATH = CORE_ROOT / "config" / "market_events.yaml"
 REQUIRED_FIELDS = ("event_type", "symbol", "date", "title", "source_url", "known_at", "fetched_at")
 
 
@@ -37,7 +37,7 @@ def load_config(path: Path | str | None = None) -> dict:
 
 def resolve(path: str | Path) -> Path:
     path = Path(path)
-    return path if path.is_absolute() else MIA_ROOT / path
+    return path if path.is_absolute() else CORE_ROOT / path
 
 
 def data_dir(config: dict | None = None) -> Path:

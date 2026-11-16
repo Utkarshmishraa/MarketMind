@@ -19,7 +19,7 @@ retention_days: 400
 http:
   # Used for non-NSE hosts only. NSE drops requests whose User-Agent names this tool (measured 8 Oct 2026), so
   # market_events/sources.py sends a plain browser UA to NSE hosts (T-411).
-  user_agent: "Mozilla/5.0 (X11; Linux x86_64) MarketMind-MIA/1.0 (personal research tool; low-volume scheduled fetch)"
+  user_agent: "Mozilla/5.0 (X11; Linux x86_64) MarketMind/1.0 (personal research tool; low-volume scheduled fetch)"
   timeout_seconds: 20
   # Minimum gap between two requests to the same host (seconds).
   min_interval_seconds: 3

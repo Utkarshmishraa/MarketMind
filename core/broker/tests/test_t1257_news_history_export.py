@@ -1,4 +1,4 @@
-"""T-1257: the server's read-only export of its stored headlines (news_history) for AIAD's one-time copy."""
+"""T-1257: the server's read-only export of its stored headlines (news_history) for ai's one-time copy."""
 import hashlib
 import io
 import json

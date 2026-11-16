@@ -83,7 +83,7 @@ def _resolve_fills(store, session: str, ids: frozenset, costs_cfg: dict | None, 
             if row.get("idea_id") in ids and (row.get("exit_fill") or {}).get("price") is not None:
                 fills = {"entry_fill": row.get("entry_fill"), "exit_fill": row.get("exit_fill")}
                 # the first quote after a just-closed exit may not be on the tape yet: asked again on a later read
-                closed_at = session_outcomes._at(row.get("exit_at"))
+                closed_at = session_outcomes.parse_aware(row.get("exit_at"))
                 (held if closed_at is not None and closed_at < settled_before else young)[row["idea_id"]] = fills
         _FILLS_HELD["tried"] = ids
 

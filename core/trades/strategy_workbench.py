@@ -22,6 +22,7 @@ import asyncio
 import logging
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
 from typing import Any, Callable
 
@@ -32,9 +33,10 @@ import shared.session
 from shared.contracts import event_risk as er
 from shared.contracts import strategy_legs as sl
 from shared.contracts import strategy_math as sm
+from shared.contracts.kite_history import family_reads_per_second
 from shared.contracts.kite_names import option_is_index
 from trades.kite_calcs import MARGIN_SECONDS
-from trades.personal_rules import _num
+from shared.contracts.numeric import parse_number
 from trades.strategies import FEED_REUSE_S, FEED_TIMEOUT_S, PERSONAL, StrategyBook, _iso, _when, leg_of
 
 log = logging.getLogger(__name__)
@@ -45,6 +47,13 @@ LABEL = ("Your strategies with their payoff at expiry, Greeks, stress and Kite's
          "Information only: "
          "nothing here is an instruction, no orders are placed")
 SUGGESTION_MARGIN = "read once you confirm the grouping"
+# DB audit 17 Nov 2026 (read took 1.7-2.5 s, every upstream read one after another): the workbench's market-data
+# calculations (basket margin, charges: Kite's "other" endpoint family) run concurrently, at most this many in flight at
+# once across EVERY workbench read of this process (one shared slot limiter). Sized from kite_limits.yaml's "other"
+# target per second (the one place the Kite limits live); the per-second spacing itself stays in market-data's
+# kite_limiter, so no Kite limit is changed or added here.
+KITE_CALC_SLOTS = max(1, int(family_reads_per_second("other")))
+_KITE_CALC_SLOTS = threading.BoundedSemaphore(KITE_CALC_SLOTS)
 
 
 def math_leg(leg: dict, pos: dict | None) -> tuple[sm.Leg | None, str | None]:
@@ -57,12 +66,12 @@ def math_leg(leg: dict, pos: dict | None) -> tuple[sm.Leg | None, str | None]:
         if str(pos.get("status")).upper() != "OPEN":
             return None, (f"{name} is closed: the payoff covers open legs only (its booked P&L is in the combined "
                           "P&L)")
-        qty, price, lot = abs(_num(pos.get("quantity")) or 0.0), _num(pos.get("avg_price")), _num(pos.get("lot_size"))
-        ltp = _num(pos.get("ltp"))
+        qty, price, lot = abs(parse_number(pos.get("quantity")) or 0.0), parse_number(pos.get("avg_price")), parse_number(pos.get("lot_size"))
+        ltp = parse_number(pos.get("ltp"))
         quote = sm.Quote(ltp, _when(pos.get("price_at"))) if ltp is not None else None
         product = pos.get("product") or None
     else:
-        qty, price, lot = _num(leg.get("quantity")) or 0.0, _num(leg.get("entry_price")), _num(leg.get("lot_size"))
+        qty, price, lot = parse_number(leg.get("quantity")) or 0.0, parse_number(leg.get("entry_price")), parse_number(leg.get("lot_size"))
         quote, product = None, None
     if not qty:
         return None, f"{name}: no open quantity"
@@ -83,7 +92,7 @@ def math_leg(leg: dict, pos: dict | None) -> tuple[sm.Leg | None, str | None]:
 def underlying_quote(payloads: list[dict | None], legs: list[sm.Leg]) -> sm.Quote | None:
     """The underlying's price: the newest underlying quote a personal leg holds, else a share leg's own quote (the
     share IS the underlying), else None (unknown)."""
-    seen = [(_when(p["underlying_quote"].get("price_at")), _num(p["underlying_quote"].get("ltp")))
+    seen = [(_when(p["underlying_quote"].get("price_at")), parse_number(p["underlying_quote"].get("ltp")))
             for p in payloads if p and isinstance(p.get("underlying_quote"), dict)]
     seen = [(at, px) for at, px in seen if px is not None]
     if seen:
@@ -136,7 +145,8 @@ class KiteReads:
             kept = self._kept.get(key)
             if kept is not None and self.clock() - kept[0] < MARGIN_SECONDS:
                 return kept[1]
-        with httpx.Client(transport=self.transport, timeout=httpx.Timeout(8.0, connect=1.0)) as client:
+        with _KITE_CALC_SLOTS, httpx.Client(transport=self.transport,
+                                            timeout=httpx.Timeout(8.0, connect=1.0)) as client:
             value = fn(client, legs)
         with self._lock:
             self._kept[key] = (self.clock(), value)
@@ -295,6 +305,13 @@ def strategy_math(legs: list[dict], payloads: dict[str, dict], now: datetime, *,
     return out
 
 
+def _built(legs: list[dict], payloads: dict[str, dict]) -> list[sm.Leg] | None:
+    """The strategy_math legs of one strategy, or None when any leg cannot be taken (strategy_math then reads
+    nothing upstream for it)."""
+    built = [math_leg(leg, payloads.get(leg["leg_ref"]) if leg["ref_kind"] == PERSONAL else None) for leg in legs]
+    return [leg for leg, _ in built] if legs and all(reason is None for _, reason in built) else None
+
+
 class Workbench:
     """The strategies read joined with the strategy math, over the strategy book (trades.strategies)."""
 
@@ -306,8 +323,50 @@ class Workbench:
         self.cfg_loader, self.schedule_loader = cfg_loader, schedule_loader
         self.events = events   # T-3611 step 6: ``ideas_event_risk`` in the service (None: no event context)
 
-    def _events(self, strategies: list[dict], payloads: dict[str, dict], now: datetime) -> dict | None:
-        """One event read for the stored strategies: their underlyings, the last leg expiry, the earliest entry."""
+    def _warm(self, now: datetime, schedule, view: dict, payloads: dict[str, dict], events_job) -> dict | None:
+        """DB audit 17 Nov 2026: every upstream read the joins below will make, run concurrently BEFORE them: the one
+        event read, Kite's margin and charges per distinct leg set (KiteReads keeps each answer, a failure included,
+        so the joins reuse it and say the same failure labels), and the day range / last close per underlying (kept
+        per day by trades.day_range). A read that raises here is not swallowed for good: the join makes it again and
+        raises as it always did. Returns the event read's answer."""
+        jobs: dict[tuple, Callable[[], Any]] = {}
+        in_session = True
+        try:
+            in_session = schedule.in_continuous(now, "FO")
+        except ValueError:
+            pass
+        today = now.astimezone(shared.session.IST).date()
+        for group in ("strategies", "single_legs"):
+            for s in view[group]:
+                underlying = s.get("underlying")
+                mlegs = _built(s["legs"], payloads)
+                if mlegs is None:
+                    continue
+                if not in_session and self.last_close is not None:
+                    jobs.setdefault(("close", str(underlying or "").upper()),
+                                    lambda u=underlying: self.last_close(u, now, schedule))
+                if self.day_range is not None:
+                    jobs.setdefault(("range", str(underlying or "").upper()),
+                                    lambda u=underlying: self.day_range(u, today))
+                specs = sm.margin_legs(mlegs)[0]
+                if specs is not None:
+                    jobs.setdefault(("margin", *specs), lambda m=mlegs: self.kite.margin(m))
+                    jobs.setdefault(("charges", *specs), lambda m=mlegs: self.kite.charges(m))
+        if not jobs and events_job is None:
+            return None
+        with ThreadPoolExecutor(max_workers=max(1, min(len(jobs) + 1, 2 * KITE_CALC_SLOTS)),
+                                thread_name_prefix="workbench") as pool:
+            events = pool.submit(events_job) if events_job is not None else None
+            for future in [pool.submit(job) for job in jobs.values()]:
+                try:
+                    future.result()
+                except Exception:   # noqa: BLE001 - the join below makes the read again and raises as before
+                    pass
+            return events.result() if events is not None else None
+
+    def _events(self, strategies: list[dict], payloads: dict[str, dict], now: datetime) -> Callable[[], dict] | None:
+        """The one event read for the stored strategies (their underlyings, the last leg expiry, the earliest entry),
+        as a job run beside the other upstream reads; None when there is no event read."""
         if self.events is None or not strategies:
             return None
         symbols = sorted({str(s.get("underlying") or "").upper() for s in strategies if s.get("underlying")})
@@ -315,8 +374,8 @@ class Workbench:
                     if leg.get("expiry")]
         entries = [e for e in (entry_of(s, payloads) for s in strategies) if e is not None]
         if not symbols or not expiries:
-            return {"contract": er.CONTRACT, "symbols": {}, "reason": "no underlying or expiry on these legs"}
-        return self.events(symbols, max(expiries), min(entries) if entries else now, now)
+            return lambda: {"contract": er.CONTRACT, "symbols": {}, "reason": "no underlying or expiry on these legs"}
+        return lambda: self.events(symbols, max(expiries), min(entries) if entries else now, now)
 
     def read(self, now: datetime | None = None) -> dict:
         now = now or self.book.clock.now()
@@ -328,7 +387,7 @@ class Workbench:
         with self.book.repo.connect() as conn:
             payloads = self.book.payloads(conn, ids)
 
-        events = self._events(view["strategies"], payloads, now)
+        events = self._warm(now, schedule, view, payloads, self._events(view["strategies"], payloads, now))
 
         def joined(s: dict, risk: dict | None = None) -> dict:
             return {**s, "math": strategy_math(s["legs"], payloads, now, cfg=cfg, schedule=schedule,

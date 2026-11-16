@@ -16,6 +16,7 @@ from typing import Any, Iterable
 
 from ideas.clock import IST
 from shared.contracts.event_kinds import tier_kind
+from ideas.clock import parse_time
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
 ALERTS_CONFIG = CONFIG_DIR / "alerts.yaml"
@@ -53,7 +54,6 @@ def _positive(value: Any, name: str, *, integer: bool = False, allow_zero: bool 
     if value < 0 or (value == 0 and not allow_zero) or (integer and int(value) != value):
         raise AlertConfigError(f"{name} out of range: {value!r}")
     return float(value)
-
 
 
 def _market_open(value):
@@ -223,18 +223,6 @@ def load_config(alerts_path: Path | None = None, risk: dict | None = None) -> di
 
 # ── time ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-def parse_time(value: Any) -> datetime | None:
-    if isinstance(value, datetime):
-        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
-    if not value:
-        return None
-    try:
-        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
-
-
 def ist_day(value: Any) -> date | None:
     at = parse_time(value)
     return at.astimezone(IST).date() if at else None
@@ -319,7 +307,7 @@ TRACKED_LINK_STATES = frozenset({"WAITING_ENTRY", "ENTERED"})
 
 
 def is_activated_idea_alert(alert: dict, cfg: dict) -> bool:
-    """T-502 (desk 7 Oct #5): a lifecycle row of an MIA idea that the user does not hold, of a type that only an
+    """T-502 (desk 7 Oct #5): a lifecycle row of a core idea that the user does not hold, of a type that only an
     ACTIVATED idea can emit (STOP_HIT: the premium stop or the underlying invalidation, reason UNDERLYING_INVALIDATION;
     ideas/lifecycle.py emits it only while the idea is ACTIVE)."""
     return (alert.get("category") in cfg["idea_categories"] and bool(alert.get("idea_id"))

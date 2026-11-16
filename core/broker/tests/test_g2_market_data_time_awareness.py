@@ -96,24 +96,6 @@ def test_market_day_is_the_ist_day_not_the_container_utc_day(clock):
     assert data_fetcher._today() == date(2026, 10, 24)
 
 
-def test_integrity_counts_sessions_from_the_schedule(clock):
-    """Old: weekdays minus an estimate of 15 holidays a year, and 'stale' by calendar days (a Friday file read on a
-    Monday morning was 3 days stale)."""
-    assert data_fetcher._count_expected_bars(date(2026, 10, 19), date(2026, 10, 23)) == 4   # 20 Oct holiday
-    clock["now"] = ist(2026, 10, 26, 9, 30)
-    week = [bar(d) for d in ("2026-10-12", "2026-10-13", "2026-10-14", "2026-10-15", "2026-10-16",
-                             "2026-10-19", "2026-10-21", "2026-10-22", "2026-10-23")]
-    report = data_fetcher.check_candle_integrity(week)
-    assert report["sessionsBehind"] == 0 and report["gapDays"] == 0 and report["findings"] == ["OK"]
-    clock["now"] = ist(2026, 10, 27, 17)
-    assert data_fetcher.check_candle_integrity(week)["sessionsBehind"] == 2
-    # T-2496 verified NSE holiday lists for 2017-2025: a 2025 gap is counted in sessions (3-19 Jun 2025, no holiday)
-    gappy = [bar("2025-06-02"), bar("2025-06-20")]
-    assert data_fetcher.check_candle_integrity(gappy)["findings"][0] == "~13 trading day(s) missing within the series"
-    unverified = [bar("2016-06-01"), bar("2016-06-20")]       # no verified list before 2017: said, never guessed
-    assert "no verified NSE holiday list for 2016" in data_fetcher.check_candle_integrity(unverified)["findings"][0]
-
-
 def test_candle_sync_skips_while_up_to_date_and_never_writes_todays_forming_bar(clock, monkeypatch, tmp_path):
     """Old: 'up to date' only when the last bar was today, so every sync in session asked Kite and wrote the forming
     bar of today (to_date = today)."""

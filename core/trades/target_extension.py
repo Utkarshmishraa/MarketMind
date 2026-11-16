@@ -21,7 +21,8 @@ from datetime import datetime
 from pathlib import Path
 
 from shared.contracts.session_date import IST
-from trades.personal_rules import _iso, _num
+from trades.personal_rules import _iso
+from shared.contracts.numeric import parse_number
 
 TARGETS_EXTENDED = "TARGETS_EXTENDED"
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "ideas.yaml"
@@ -40,21 +41,21 @@ def load_config(path: Path | str | None = None) -> dict | None:
         log.warning("extend_targets config unreadable (no target extension): %s", exc)
         return None
     raw = exits.get("extend_targets") or {}
-    step, count = _num(raw.get("step_r")), raw.get("count")
+    step, count = parse_number(raw.get("step_r")), raw.get("count")
     if step is None or step <= 0 or not isinstance(count, int) or isinstance(count, bool) or not 1 <= count <= 10:
         log.warning("extend_targets config invalid (no target extension): step_r=%r count=%r", raw.get("step_r"), count)
         return None
-    tick = _num((exits.get("trailing") or {}).get("tick"))
+    tick = parse_number((exits.get("trailing") or {}).get("tick"))
     return {"step_r": float(step), "count": count, "tick": tick if tick and tick > 0 else TICK}
 
 
 def entry_r(pos: dict) -> float | None:
     """R of the extension: |first entry - stop recorded at entry| (levels_at_entry, else the levels' own stop, which is
     never rewritten). None when either is unknown or they are equal."""
-    entry = _num(pos.get("anchor_entry"))
-    stop = _num((pos.get("levels_at_entry") or {}).get("stop"))
+    entry = parse_number(pos.get("anchor_entry"))
+    stop = parse_number((pos.get("levels_at_entry") or {}).get("stop"))
     if stop is None:
-        stop = _num((pos.get("levels") or {}).get("stop"))
+        stop = parse_number((pos.get("levels") or {}).get("stop"))
     if entry is None or stop is None or entry == stop:
         return None
     return abs(entry - stop)
@@ -77,14 +78,14 @@ def extend(pos: dict, ltp: float | None, now: datetime, cfg: dict | None) -> dic
     """The extension due now, or None. {"targets": the full new target list, "extended": the levels' extension block,
     "key": the event discriminator, "text": the event message, "extra": the event payload keys}. Pure."""
     levels = pos.get("levels") or {}
-    targets = [t for t in (_num(v) for v in levels.get("targets") or []) if t is not None]
-    ltp = _num(ltp)
+    targets = [t for t in (parse_number(v) for v in levels.get("targets") or []) if t is not None]
+    ltp = parse_number(ltp)
     if cfg is None or ltp is None or levels.get("status") != "AVAILABLE" or not targets or _following_signal(pos):
         return None
     if int(pos.get("targets_hit") or 0) < len(targets):
         return None
     block = levels.get("extended") or {}
-    r = _num(block.get("r")) or entry_r(pos)
+    r = parse_number(block.get("r")) or entry_r(pos)
     if r is None:
         return None
     sign = 1 if pos.get("side") == "BUY" else -1
@@ -116,7 +117,7 @@ def extend(pos: dict, ltp: float | None, now: datetime, cfg: dict | None) -> dic
     words += [f"T{n} {_fmt(t)}" for n, t in live]
     summary = f"Targets extended {hm} · {' · '.join(words)}"
     step_words = f"+{cfg['step_r']:g} R steps"
-    anchor = _num(block.get("anchor_target"))
+    anchor = parse_number(block.get("anchor_target"))
     out_block = {"from_n": int(block.get("from_n") or first_n), "anchor_target": anchor if anchor is not None else last,
                  "step_r": cfg["step_r"], "r": round(r, 2),
                  "r_basis": "the trade's risk at its first entry: first entry - stop at entry (an add never changes it)",
@@ -139,7 +140,7 @@ def planned(pos: dict, cfg: dict | None) -> dict | None:
     planned. None once the plan has extended (the real targets then), while a signal is followed (nothing extends), or
     when the rule, the levels or R are not known. Pure."""
     levels = pos.get("levels") or {}
-    targets = [t for t in (_num(v) for v in levels.get("targets") or []) if t is not None]
+    targets = [t for t in (parse_number(v) for v in levels.get("targets") or []) if t is not None]
     if (cfg is None or levels.get("status") != "AVAILABLE" or not targets or levels.get("extended")
             or _following_signal(pos)):
         return None

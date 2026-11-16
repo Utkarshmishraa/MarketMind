@@ -85,7 +85,7 @@ def test_browser_telemetry_batch_is_accepted_and_bad_rows_are_counted(tmp_path):
 
 
 def test_insight_probe_targets_the_local_kite_built_service(monkeypatch):
-    """F7-05: the Operations INSIGHT probe is MIA's local Kite-built service (owner 20 Oct: INSIGHT_DATA_BASE_URL is the
+    """F7-05: the Operations INSIGHT probe is core's local Kite-built service (owner 20 Oct: INSIGHT_DATA_BASE_URL is the
     one Insight setting; the remote INSIGHT_API_BASE_URL is retired)."""
     import inspect, ideas.api as api
     from ideas.operations import probe_targets

@@ -24,15 +24,15 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-MIA = ROOT / "core"
+CORE = ROOT / "core"
 COMPOSE = ROOT / "deploy" / "docker" / "compose.yaml"
-BATCHES = MIA / "config" / "batches.yaml"
-PY_ROOTS = (MIA, MIA / "broker")                 # PYTHONPATH=/opt/mia:/opt/mia/broker in every Python image
+BATCHES = CORE / "config" / "batches.yaml"
+PY_ROOTS = (CORE, CORE / "broker")                 # PYTHONPATH=/opt/mia:/opt/mia/broker in every Python image
 URL_NAME = re.compile(r"[A-Z][A-Z0-9_]*_URL")
 # Variables whose built-in default is the right address in every container: the public Kite API host (not a service).
 PUBLIC_DEFAULTS = {"ZERODHA_API_BASE_URL": "public Kite Connect API host; the same in every container",
                    "KITE_API_BASE_URL": "public Kite Connect API host; the same in every container"}
-NOT_SCANNED = {"ai": "AIAD is a separate application with its own env contract (ai/)"}
+NOT_SCANNED = {"ai": "ai is a separate application with its own env contract (ai/)"}
 
 
 def load_compose() -> dict:
@@ -233,7 +233,7 @@ def test_reads_and_lazy_imports_are_seen(tmp_path):
     probe = tmp_path / "probe.py"
     probe.write_text(source, encoding="utf-8")
     assert python_reads(probe) == {"CONST_URL", "DIRECT_URL"}
-    # the ideas store imports aiad_validation only inside a method: it still belongs to every service using the store
-    assert MIA / "ideas" / "aiad_validation.py" in reachable_files(["ideas.ideas.store"])
+    # the ideas store imports ai_validation only inside a method: it still belongs to every service using the store
+    assert CORE / "ideas" / "ai_validation.py" in reachable_files(["ideas.ideas.store"])
     # `python -m collector` reaches the engine through __main__.py's relative import
-    assert MIA / "collector" / "service.py" in reachable_files(["collector"])
+    assert CORE / "collector" / "service.py" in reachable_files(["collector"])

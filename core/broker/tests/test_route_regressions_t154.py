@@ -30,8 +30,7 @@ def client(tmp_path, monkeypatch):
     return TestClient(create_app())
 
 
-@pytest.mark.parametrize("path", ["/portfolio", "/ledger-maintenance", "/wealth/macro/latest",
-                                  "/wealth/portfolio/optimise/latest"])
+@pytest.mark.parametrize("path", ["/portfolio", "/ledger-maintenance"])
 def test_routes_survive_null_numbers_and_empty_wealth_tables(client, path):
     response = client.get(path)
     assert response.status_code != 500, response.text[:300]

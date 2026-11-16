@@ -20,8 +20,8 @@ from data_quality import validate
 from ideas import capital_snapshot, risk_budget as rb
 from shared.contracts import daily_budget
 
-MIA = Path(__file__).resolve().parents[2]
-CONFIG = MIA / "config"
+CORE = Path(__file__).resolve().parents[2]
+CONFIG = CORE / "config"
 REGISTRY = yaml.safe_load((CONFIG / "settings_registry.yaml").read_text(encoding="utf-8"))
 ROWS = {r["id"]: r for r in REGISTRY["settings"]}
 OLD_DAY, NEW_DAY, TODAY = date(2026, 9, 4), date(2026, 9, 7), date(2026, 10, 6)

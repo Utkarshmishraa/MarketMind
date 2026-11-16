@@ -1,8 +1,8 @@
-"""Evidence intake from MIA's Orchestrator into the knowledge store (moved from MIA's knowledge_bridge, T-104).
+"""Evidence intake from core's Orchestrator into the knowledge store (moved from core's knowledge_bridge, T-104).
 
-AIAD pulls MIA's public, read-only Orchestrator reviews of closed live ideas, keeps an explicit field projection
+ai pulls core's public, read-only Orchestrator reviews of closed live ideas, keeps an explicit field projection
 (credentials and account bodies never enter the store), skips SIMULATED/DEMO/MOCK/REPLAY/TEST records, and indexes each
-record once under an immutable identity. Run by MIA's jobs loop through POST /v1/knowledge/intake.
+record once under an immutable identity. Run by core's jobs loop through POST /v1/knowledge/intake.
 
 T-2493 (T-2144): the intake no longer pulls /api/ideas/history and /batch/daily. Those were the retired NIFTY
 decision engine's "CONTEXT" cycles (3,145 of 27,779 library documents on 30 Oct, every one NIFTY) and the daily reports
@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from typing import Any
 
-from aiad.intelligence.connectors.mia import ConnectorError, MiaConnector
+from aiad.intelligence.connectors.core import ConnectorError, CoreConnector
 from aiad.knowledge import store
 
 REVIEW_FIELDS = ("idea_id", "instrument", "outcome", "result_pct", "entry", "initial_stop", "targets",
@@ -51,7 +51,7 @@ def _index(kind: str, key: str, evidence: dict[str, Any], received: str) -> bool
     return bool(result.get("updated")) and not result.get("locked")
 
 
-def run_once(connector: MiaConnector) -> dict[str, Any]:
+def run_once(connector: CoreConnector) -> dict[str, Any]:
     _schema()
     received = datetime.now(UTC).isoformat()
     observed = indexed = 0

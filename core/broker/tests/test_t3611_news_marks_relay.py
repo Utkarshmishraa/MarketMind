@@ -1,6 +1,6 @@
 """T-3611 step 8: /news carries each story's marks from the AI app and passes the mark filters to it (only when set, so the
 default page keeps its cache key); the old store, which has no marks, shows nothing as matching a filter it cannot apply;
-GET /news/events/{event_id} and /news/exposure/{symbol} relay AIAD's views, labelled when AIAD is off. Each case failed
+GET /news/events/{event_id} and /news/exposure/{symbol} relay ai's views, labelled when ai is off. Each case failed
 before step 8 (the marks were dropped, the filters and both routes did not exist)."""
 import httpx
 import pytest

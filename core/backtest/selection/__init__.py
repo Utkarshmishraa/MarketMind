@@ -13,8 +13,8 @@ from typing import Any
 
 import yaml
 
-MIA_ROOT = Path(__file__).resolve().parents[2]
-CONFIG_PATH = MIA_ROOT / "config" / "selection.yaml"
+CORE_ROOT = Path(__file__).resolve().parents[2]
+CONFIG_PATH = CORE_ROOT / "config" / "selection.yaml"
 
 
 def load_config(path: Path | None = None) -> dict[str, Any]:
@@ -24,7 +24,7 @@ def load_config(path: Path | None = None) -> dict[str, Any]:
     return config
 
 
-def resolve(path: str | Path, base: Path = MIA_ROOT) -> Path:
+def resolve(path: str | Path, base: Path = CORE_ROOT) -> Path:
     candidate = Path(path)
     return candidate if candidate.is_absolute() else base / candidate
 

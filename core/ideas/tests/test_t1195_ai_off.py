@@ -1,8 +1,8 @@
 """T-1195: with the AI service stopped (on-demand host) the Desk's AI panels say "AI is off: start it on System".
 
-Old code: every AIAD call that could not connect raised "AIAD unreachable: ConnectError", shown as an error banner.
+Old code: every ai call that could not connect raised "ai unreachable: ConnectError", shown as an error banner.
 Now core/ai_state.py is the one rule (server and Orchestrator): no connection on an on-demand host = off; a host that
-runs the AI always, or a connected but slow AIAD, stays a failure. SIMULATED transport; no AI, no Kite, no orders."""
+runs the AI always, or a connected but slow ai, stays a failure. SIMULATED transport; no AI, no Kite, no orders."""
 from __future__ import annotations
 
 import asyncio
@@ -13,7 +13,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import ai_state
-from ideas import aiad_text, loopback_url
+from ideas import ai_text, loopback_url
 
 REQ = httpx.Request("POST", "http://ai:8766/v1/intelligence/analyze")
 
@@ -39,6 +39,6 @@ def test_orchestrator_ai_calls_raise_the_off_text(monkeypatch):
         raise httpx.ConnectError("[Errno -2] Name or service not known", request=REQ)
 
     monkeypatch.setattr(loopback_url, "within", refused)
-    with pytest.raises(aiad_text.AiadUnavailable, match="^AI is off: start it on System$"):
-        asyncio.run(aiad_text.answer("why?", {"idea": {}}, "desk_explain"))
+    with pytest.raises(ai_text.AiadUnavailable, match="^AI is off: start it on System$"):
+        asyncio.run(ai_text.answer("why?", {"idea": {}}, "desk_explain"))
 

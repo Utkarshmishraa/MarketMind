@@ -27,7 +27,8 @@ from __future__ import annotations
 import json
 from datetime import date, datetime, timedelta
 
-from trades.personal_rules import _iso, _num, _parse
+from trades.personal_rules import _iso, _parse
+from shared.contracts.numeric import parse_number
 from shared.contracts.kite_session import PRIMARY_ACCOUNT
 from shared.contracts.money import rupees
 from shared.contracts.session_date import IST
@@ -55,7 +56,7 @@ def _opened(rec: dict) -> datetime | None:
 
 
 def _net(rec: dict) -> float | None:
-    realised, costs = _num(rec.get("realised")), _num(rec.get("costs"))
+    realised, costs = parse_number(rec.get("realised")), parse_number(rec.get("costs"))
     return None if realised is None or costs is None else realised - costs
 
 
@@ -94,7 +95,7 @@ def kept_today(row: dict | None, day_net: dict, legs: list[dict] | None) -> dict
     ``legs`` None = the stored legs are not readable, so that count is unknown).
     state OK | NO_GAIN (the day never went above zero) | NOT_RECORDED | UNKNOWN (no day net now)."""
     session = day_net.get("date")
-    out = {"session": session, "state": "NOT_RECORDED", "best": None, "best_at": None, "now": _num(day_net.get("value")),
+    out = {"session": session, "state": "NOT_RECORDED", "best": None, "best_at": None, "now": parse_number(day_net.get("value")),
            "kept_pct": None, "given_back": None, "trades_since": None, "basis": KEEP_BASIS, "reason": None}
     if row is None:
         out["reason"] = (f"no best point recorded for the {session} session yet: recording starts at the first "
@@ -198,7 +199,7 @@ def reentry_after_loss(today_legs: list[dict] | None, minutes: float | None) -> 
     for r in today_legs:
         at = _parse(r.get("closed_at")) if r.get("status") == "CLOSED" else None
         net = _net(r)
-        net = _num(r.get("realised")) if net is None else net
+        net = parse_number(r.get("realised")) if net is None else net
         if at and net is not None and net < 0:
             losses.setdefault(underlying_of(r), []).append(at)
     window, hit = timedelta(minutes=minutes), None
@@ -239,18 +240,18 @@ def gave_back_sessions(conn, current_session: str | None, account: str,
     kept = {}
     for r in conn.execute("SELECT session, payload FROM personal_day_net WHERE account=?", (account,)).fetchall():
         try:
-            kept[r["session"]] = _num(json.loads(r["payload"]).get("value"))
+            kept[r["session"]] = parse_number(json.loads(r["payload"]).get("value"))
         except ValueError:
             kept[r["session"]] = None
     rows = []
     for session in sorted(set(best) | set(kept), reverse=True):
         b = best.get(session)
-        close = _num(b.get("close")) if b else None
+        close = parse_number(b.get("close")) if b else None
         if close is None:
             close = kept.get(session)
         if session == current_session and (b is None or b.get("close") is None):
             continue
-        peak = _num(b.get("best")) if b else None
+        peak = parse_number(b.get("best")) if b else None
         if peak is not None and close is not None:
             peak = max(peak, close)
         rows.append({"session": session, "best": peak, "best_at": b.get("best_at") if b else None, "close": close,
@@ -267,7 +268,7 @@ MIXED_SCOPES = ("ALL_ACCOUNTS", "BOOK")   # kept day-net shapes of a two-account
 
 def account_payload(book: dict, row: dict, session: str) -> dict:
     """One account's kept day net from its row beside a two-account headline (value, state, words), dated."""
-    return {"date": session, "session": session, "account": row.get("account"), "value": _num(row.get("value")),
+    return {"date": session, "session": session, "account": row.get("account"), "value": parse_number(row.get("value")),
             "state": row.get("state"), "stale": row.get("stale"), "label": row.get("words"),
             "version": book.get("version"), "as_of": book.get("as_of")}
 

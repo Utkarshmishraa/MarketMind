@@ -1,4 +1,4 @@
-"""Shared test isolation for AIAD.
+"""Shared test isolation for ai.
 
 `ai-router serve` starts the news clock (T-1159), a daemon thread that fetches live feeds and writes stories into the
 knowledge store named by AIAD_KNOWLEDGE_DB at that moment. A test that calls `cli.serve` (test_service_restart) would

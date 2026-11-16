@@ -10,7 +10,6 @@ No broker credentials are stored here.
 from __future__ import annotations
 
 import logging
-import math
 import json
 import time
 from datetime import datetime, timezone
@@ -23,6 +22,7 @@ from src.services import broker_config_service
 from src.services import kite_auth_service
 from src.services import market_state_service
 from src.services import mcp_sse_client
+from shared.contracts.numeric import parse_number
 
 _log = logging.getLogger(__name__)
 
@@ -160,17 +160,6 @@ def _call_mcp(mcp_server: str, tool: str, args: dict, timeout: int = 30) -> list
     return None
 
 
-def _known(value) -> float | None:
-    """A finite number, or None when missing/invalid (never a silent 0)."""
-    if value is None or isinstance(value, bool) or value == "":
-        return None
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return number if math.isfinite(number) else None
-
-
 def _first(item: dict, *keys):
     for key in keys:
         if item.get(key) is not None:
@@ -237,30 +226,30 @@ def _normalize_holdings(raw: list, broker: str) -> list[dict]:
         # T-463 (T-401 MF1, Kite Connect v3 portfolio docs, read 9 Oct 2026, https://kite.trade/docs/connect/v3/portfolio/):
         # `quantity` is "Realised Quantity(T+2)" and `t1_quantity` the shares bought but not yet delivered, so the
         # holding is quantity + t1_quantity; `collateral_quantity` (pledged) is reported, never subtracted.
-        settled = _known(item.get("quantity"))
-        t1 = _known(item.get("t1_quantity"))
-        pledged = _known(_first(item, "collateral_quantity", "pledged_quantity"))
+        settled = parse_number(item.get("quantity"))
+        t1 = parse_number(item.get("t1_quantity"))
+        pledged = parse_number(_first(item, "collateral_quantity", "pledged_quantity"))
         # T-2389 (live 30 Oct: JPL sold on 29 Oct still listed as 6 shares held): `used_quantity` is "Quantity sold from
         # the net holding quantity" (same docs, retrieved 2026-10-30). Sold shares stay in Kite's holding quantity
         # until settlement, so the shares still held are quantity + t1_quantity - used_quantity; the sold part is
         # reported apart (soldQuantity: "sold, settles <date>"), never as held.
-        sold = _known(_first(item, "used_quantity", "soldQuantity"))
+        sold = parse_number(_first(item, "used_quantity", "soldQuantity"))
         quantity = max(0.0, settled + (t1 or 0) - (sold or 0)) if settled is not None else None
-        avg_price = _known(_first(item, "average_price", "avgPrice"))
-        ltp = _known(_first(item, "last_price", "ltp"))
-        pnl = _known(item.get("pnl"))
+        avg_price = parse_number(_first(item, "average_price", "avgPrice"))
+        ltp = parse_number(_first(item, "last_price", "ltp"))
+        pnl = parse_number(item.get("pnl"))
         if (pnl is None or sold) and None not in (ltp, avg_price, quantity):
             pnl = (ltp - avg_price) * quantity   # a sold part's result is the sale's (the Trade Tracker), not open
         missing = [name for name, value in (("quantity", quantity), ("avgPrice", avg_price), ("ltp", ltp),
                                             ("pnl", pnl)) if value is None]
         # T-463 (T-401 MF2): a day change Kite did not send is unknown (None), never 0 %.
-        day_change_pct = _known(_first(item, "day_change_percentage", "dayChangePct"))
+        day_change_pct = parse_number(_first(item, "day_change_percentage", "dayChangePct"))
         basis = "BROKER_PERCENTAGE" if day_change_pct is not None else None
         # Kite Connect v3 portfolio docs (https://kite.trade/docs/connect/v3/portfolio/, read 23 Oct 2026): close_price
         # is "Closing price of the instrument from the last trading day" and the day change is measured from it. A row
         # whose close_price is 0 has no previous close, so its day_change_percentage (sent as 0) is not a measurement:
         # live 23 Oct, SHIPWAVES (BSE) read "+0.00 %" and Today "Rs 0 . 0.00 %" after T-1438. Unknown, never 0 %.
-        close = _known(item.get("close_price"))
+        close = parse_number(item.get("close_price"))
         if "close_price" in item and (close is None or close <= 0):
             day_change_pct, basis = None, None
         # T-1438: some Kite reads carry no day_change_percentage but do carry close_price (the previous close; 0 = unknown):

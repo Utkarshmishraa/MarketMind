@@ -10,7 +10,7 @@ tags:
   levels_scale_ratio_max: 3.0      # stop distance (underlying points) / 5m ATR above this = LEVELS_OUT_OF_SCALE
   very_old_entry_minutes: 15       # entry seen this long after its bar = VERY_OLD_ENTRY
   stale_input_seconds: 300         # regime snapshot / first-shown quote older than this at the alert = STALE_INPUT
-  chase_pct: 5.0                   # owner's fill this far (% of MIA's entry) past the entry = CHASED_FILL
+  chase_pct: 5.0                   # owner's fill this far (% of core's entry) past the entry = CHASED_FILL
   exit_late_minutes: 10            # exit seen this long after its bar = EXIT_DETECTED_LATE
   exit_spread_pct_max: 5.0         # recorded bid/ask spread (% of mid) at the exit above this = EXIT_ILLIQUID
 
