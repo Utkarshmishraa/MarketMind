@@ -8,25 +8,25 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `b8a991ed` | 16 Nov 04:28 IST | deploy/gate of b8a991ed, check passed |
-| broker | `b8a991ed` | 16 Nov 04:28 IST | deploy/gate of b8a991ed, check passed |
+| ai | `6c0d78b1` | 16 Nov 06:36 IST | deploy/gate of 6c0d78b1, check passed |
+| broker | `6c0d78b1` | 16 Nov 06:36 IST | deploy/gate of 6c0d78b1, check passed |
 | collector | `2dd41245` | 16 Nov 04:04 IST | deploy collector 2dd41245, check passed |
-| ideas | `b8a991ed` | 16 Nov 04:28 IST | deploy/gate of b8a991ed, check passed |
-| jobs | `b8a991ed` | 16 Nov 04:28 IST | deploy/gate of b8a991ed, check passed |
-| market-data | `b8a991ed` | 16 Nov 04:28 IST | deploy/gate of b8a991ed, check passed |
-| trades | `b8a991ed` | 16 Nov 04:28 IST | deploy/gate of b8a991ed, check passed |
-| web | `b8a991ed` | 16 Nov 04:28 IST | deploy/gate of b8a991ed, check passed |
+| ideas | `6c0d78b1` | 16 Nov 06:36 IST | deploy/gate of 6c0d78b1, check passed |
+| jobs | `6c0d78b1` | 16 Nov 06:36 IST | deploy/gate of 6c0d78b1, check passed |
+| market-data | `6c0d78b1` | 16 Nov 06:36 IST | deploy/gate of 6c0d78b1, check passed |
+| trades | `6c0d78b1` | 16 Nov 06:36 IST | deploy/gate of 6c0d78b1, check passed |
+| web | `6c0d78b1` | 16 Nov 06:36 IST | deploy/gate of 6c0d78b1, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 16 Nov 06:36 IST · `6c0d78b1` · deployed, check passed · every service at 6c0d78b1; no ticket names this commit
 - 16 Nov 04:28 IST · `b8a991ed` · deployed, check passed · every service at b8a991ed; no ticket names this commit
 - 16 Nov 04:04 IST · `2dd41245` · collector deployed, check passed · collector at 2dd41245; no ticket names this commit
 - 16 Nov 04:03 IST · `2dd41245` · deployed, check passed · T-3655, T-3659, T-3661, T-3662
 - 16 Nov 02:31 IST · `80e24683` · deployed, check passed · T-3656
-- 16 Nov 01:13 IST · `c5e60016` · collector deployed, check passed · collector at c5e60016; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (139):
+**Open P0/P1 tickets** (138):
 
 - T-3094 P0 (in progress): Deep review of the idea-to-notification system: every limit with source and evidence, past patches, root caus…
 - T-3114 P0 (in review): Notification review fixes before a session: a late idea silent after its window's notice, 'Ready' shown on an…
@@ -47,13 +47,13 @@
 - T-3560 P0 (in review): Release gate fd98dd2e: five stale tests after tonight's merges (lane OI/volume fixtures, config-context fixtu…
 - T-3561 P0 (in review): a failed Kite holdings read with an MCP fallback can overwrite holdings_snapshot.json with an empty list
 - T-3653 P0 (in review): Trades: Chance to recover by expiry card (owner 15 Nov, Tue 17 Nov expiry)
-- T-2642 P1 (todo): Wed 4 Nov night: MarketMind complete system refinement mandate (owner 1 Nov) - findings to work
 - T-2646 P1 (in review): Mandate W4: two-layer backtest - Layer A underlying edge (direction, MAE/MFE, hit by horizon, target-before-s…
 - T-2755 P1 (todo): Wire approved research-loop candidates into live cards (effective_config in the card builder), owner go-ahead…
 - T-2892 P1 (todo): Option bars still fall back to Kite history in session (~520 option history reads 09:30-10:30, historical bus…
 - T-3026 P1 (todo): Disk build-up slows the PC (owner 6 Nov: D: 62 GB free): web package cache 53 GB (keyed by work-copy name, ne…
 - T-3028 P1 (todo): Data diet (owner 6 Nov): raw ticks / quote tapes / chain snapshots stay 5 trading days in the live stores, ol…
-- … and 114 more (Development page)
+- T-3103 P1 (in review): Alert filter lab: test any setup against recorded alerts; first 9/20 EMA cross on 15 min, large volume, price…
+- … and 113 more (Development page)
 
 **Waits on the owner** (6; the Development page's Needs you rule):
 
@@ -64,16 +64,14 @@
 - T-3524 (in review): deeper F&O membership history so research grades can use the dated list (follow-up T-3500)
 - T-3658 (in review): OWNER DECISION: index puts in a downtrend and the 3-open cap
 
-**In-session checks pending** (30; open tickets whose notes say Monday or in session):
+**In-session checks pending** (28; open tickets whose notes say Monday or in session):
 
 - T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
 - T-1830 (todo): Switch on MIA_KITE_GATEWAY_READS after a full-session shadow comparison; delete the direct reads and kite_gat…
 - T-2155 (in review): R values use 2 decimals everywhere: Evening recap 'Biggest mover KPITTECH · 2.328 R' (one R formatter)
 - T-2273 (in review): [perf] api market-data /api/market/historical/{instrument_token}/{interval} over budget
 - T-2347 (in review): Strategy research 30 Oct (P2): 40-session paper trial of STAGED_BREAKDOWN PE with the managed exit + a 10% co…
-- T-2642 (todo): Wed 4 Nov night: MarketMind complete system refinement mandate (owner 1 Nov) - findings to work
 - T-2891 (todo): Past-session Day Review read takes 4.9 s in session (GET /api/ideas/day-review?session=2026-11-04, budget 500…
-- T-2930 (todo): Desk (/orchestrator) page settles 4.0 s p95 on 5 Nov (38 views; desk/watch read 1.4-2.2 s) - acceptance: 15:3…
 - T-3103 (in review): Alert filter lab: test any setup against recorded alerts; first 9/20 EMA cross on 15 min, large volume, price…
 - T-3132 (in review): Independent audit: are cost and spread values and code correct, per primary sources, and has any code softene…
 - T-3188 (in review): Data lost in session is always backfilled: from Kite history, or the whole day refetched once connected
@@ -91,7 +89,9 @@
 - T-3616 (in review): test_t2901_intraday_backtest_rows::test_a_recent_only fails on develop; ideas test_backtest pacer test flaky…
 - T-3623 (in progress): Local AI reads: numeric model predicts, Qwen explains; base rate in prompt; every read scored; structured out…
 - T-3641 (in review): S3 Broker polls Kite margins every ~30 s off-market while the session is invalid (503 errors + warnings in th…
-- … and 5 more (Development page)
+- T-3653 (in review): Trades: Chance to recover by expiry card (owner 15 Nov, Tue 17 Nov expiry)
+- T-3654 (todo): S3 Research: use the laptop NPU for small always-on models (news labels, library search embeddings) - Wed 18…
+- … and 3 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
