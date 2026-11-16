@@ -244,3 +244,10 @@ def test_a_shock_alert_on_any_fno_stock_is_listed_never_a_fail():
     does not show' on 12 Nov, PAGEIND PE 14:35)."""
     shocked = {"source": "shock", "root": "PAGEIND", "side": "PE", "state": "ALERTED", "retry": False}
     assert lc.verdict([], [shocked], [], 0, False, 10, 20)["result"] == "PASS"
+
+
+def test_an_index_expansion_alert_is_listed_never_a_fail():
+    """Owner 16 Nov 2026: an index expansion alert (option_lane.index_expansion: an intraday breakout or breakdown on
+    an index's own rule) has no row in the expected table: listed as unexpected, never a FAIL."""
+    expanded = {"source": "index_expansion", "root": "NIFTY", "side": "PE", "state": "ALERTED", "retry": False}
+    assert lc.verdict([], [expanded], [], 0, False, 10, 20)["result"] == "PASS"

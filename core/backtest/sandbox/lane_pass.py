@@ -19,6 +19,9 @@ through the installed replay ports, with two replay parts in place of the live o
 * T-3704: with option_lane.shock on, the service's Next up scanner (ideas/ideas/next_up.py, which finds the shocks of
   every F&O stock) scans each 5-minute close before the lane runs, reading the recorded 1-minute bars in place of the
   collector's (live, it runs as its own task and wakes the lane when it finds a shock).
+* Owner 16 Nov 2026: with option_lane.index_expansion on, the lane itself reads each index's 1-minute, 5-minute and
+  15-minute bars through ``deps.bars`` (the replay ports resample the recorded 1-minute bars, no look-ahead), so an
+  index breakout/breakdown replays with no step here; lane_check lists its alerts as unexpected, never a FAIL.
 
 The recorder is the live one (record.StoreRecorder) on the sandbox copy of the store, so an alert goes through the real
 inbox and the one alert service: "reached the Desk" is a row of the run's database. SIMULATED; no Kite, no order.

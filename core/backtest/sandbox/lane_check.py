@@ -227,9 +227,10 @@ def verdict(table: list[dict], unexpected: list[dict], outside: list, lane_error
         reasons.append(f"{len(outside)} alert(s) outside the session window")
     # a scenario alert (option_lane.scenarios, owner 16 Nov 2026: S1 / S2A / S3 on) has no row in the expected table,
     # which models the list, index and My strategy rows only: it stays listed as unexpected, never a FAIL; so does a
-    # T-3704 shock alert (option_lane.shock: any F&O stock, judged by its own rule the table does not model)
+    # T-3704 shock alert (option_lane.shock: any F&O stock, judged by its own rule the table does not model) and an
+    # index expansion alert (owner 16 Nov 2026, option_lane.index_expansion: its own intraday rule on each index)
     sent_unexpected = [u for u in unexpected if u["state"] == "ALERTED" and not u.get("retry")
-                       and u.get("source") not in ("scenario", "shock")]
+                       and u.get("source") not in ("scenario", "shock", "index_expansion")]
     if sent_unexpected:
         reasons.append(f"{len(sent_unexpected)} alert(s) the tape does not show")
     if lane_errors:
