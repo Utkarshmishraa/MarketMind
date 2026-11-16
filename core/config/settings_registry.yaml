@@ -11709,6 +11709,8 @@ code_constants:
      reason: "T-3552: the most underlyings and contracts one forward-events request may name (a request bound, no trading value); T-3611 step 6: how long one ATM IV history read of the event risk waits (plumbing)"}
   - {file: core/trades/strategies.py, name: SUGGEST_WINDOW_MINUTES, class: TRADING_VALUE, value: 15, status: UNCALIBRATED,
      meaning: "T-3525: open legs of one account and underlying opened within this many minutes of the group's first leg are SUGGESTED as one strategy (the owner confirms; never a gate, never stored without the owner); the lead's starting value, no exchange source or measured leg timing behind it"}
+  - {file: core/trades/day_range.py, class: OPERATIONS, names: ["LOOKBACK_DAYS"],
+     reason: "owner 16 Nov 2026: how many calendar days back the strategy workbench looks for the last closed session (the session calendar decides which day that is; a long holiday run included); a search window for the off-market last close, no trading value"}
   - {file: core/trades/portfolio_risk.py, class: OPERATIONS, names: ["CLOSES_CALENDAR_DAYS"],
      reason: "T-3528: how many calendar days of market-data's recorded daily bars the portfolio risk read asks for, enough to hold the 60-session correlation window (risk_budget.yaml exposure.correlation_sessions) and its holidays; a read window, no trading value"}
   - {file: core/trades/pullback_replay.py, class: OPERATIONS, names: ["HISTORY_CANDLES"],
