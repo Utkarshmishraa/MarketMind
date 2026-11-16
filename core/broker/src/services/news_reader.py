@@ -63,6 +63,8 @@ def to_legacy_item(story: dict) -> dict:
         "confidence": None,
         "indiaImpact": [dict(c) for c in story.get("india_impact") or []],
         "tickers": list(story.get("symbols") or []),
+        # owner 16 Nov 2026: the other stocks a list or roundup article names ("also mentioned in"), never its tickers
+        "mentions": list(story.get("mentions") or []),
         "region": story.get("region") or "GLOBAL",
         "marketCapBucket": story.get("market_cap_bucket") or "LARGE",
         "sectors": ["Macro"],

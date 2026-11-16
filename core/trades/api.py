@@ -257,8 +257,9 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     app.include_router(strategies_router(_strategies))  # T-3525: strategies (parent + legs); the owner confirms groupings
     from trades.strategy_workbench import Workbench, workbench_router
     from trades.strategy_workbench import ideas_event_risk   # T-3611 step 6: each held strategy's event risk
-    from trades.day_range import DayRanges   # owner 15 Nov 2026: the average day range of the recovery card
-    app.include_router(workbench_router(Workbench(_strategies, events=ideas_event_risk, day_range=DayRanges())))  # T-3527: payoff, Greeks, stress, margin (read only)
+    from trades.day_range import DayRanges, LastCloses   # owner 15/16 Nov 2026: day range; off-market last close
+    app.include_router(workbench_router(Workbench(_strategies, events=ideas_event_risk, day_range=DayRanges(),
+                                                  last_close=LastCloses())))  # T-3527: payoff, Greeks, stress, margin (read only)
     from trades.portfolio_risk import PortfolioRisk, portfolio_risk_router
     app.include_router(portfolio_risk_router(PortfolioRisk(_personal, _strategies, events=ideas_event_risk)))  # T-3528: portfolio risk, information only
     from trades.kite_calcs import kite_calcs_router

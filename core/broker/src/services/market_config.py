@@ -162,6 +162,8 @@ class _Config(NamedTuple):
     india_feed_queries: list[str]
     sector_benchmarks:  dict[str, list[dict]]
     built_at: float
+    # owner 16 Nov 2026: every NIFTY 500 stock's NSE 'Industry' (the column as published), for the holdings' sector
+    industries: dict[str, str] = {}
 
 
 _lock   = threading.Lock()
@@ -186,9 +188,9 @@ def _fetch_nifty500() -> list[dict]:
     for row in reader:
         symbol = (row.get("Symbol") or row.get("SYMBOL") or "").strip().upper()
         name   = (row.get("Company Name") or row.get("NAME OF COMPANY") or "").strip()
-        industry = (row.get("Industry") or row.get("INDUSTRY") or "").strip().upper()
+        published = (row.get("Industry") or row.get("INDUSTRY") or "").strip()
         if symbol and name:
-            rows.append({"symbol": symbol, "name": name, "industry": industry})
+            rows.append({"symbol": symbol, "name": name, "industry": published.upper(), "industry_name": published})
     return rows
 
 
@@ -285,6 +287,7 @@ def _build_from_nifty500(rows: list[dict]) -> _Config:
         india_feed_queries=india_queries,
         sector_benchmarks=sector_map,
         built_at=time.time(),
+        industries={r["symbol"]: r.get("industry_name") or r["industry"] for r in rows if r.get("industry")},
     )
 
 
@@ -300,6 +303,7 @@ def _save_cache(cfg: _Config) -> None:
             "india_feed_queries": cfg.india_feed_queries,
             "sector_benchmarks":  cfg.sector_benchmarks,
             "built_at":           cfg.built_at,
+            "industries":         cfg.industries,
         }
         _CACHE_FILE.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
         log.info("market_config: saved cache (%d keywords, %d queries, %d sectors)",
@@ -317,7 +321,9 @@ def _load_cache() -> _Config | None:
             keyword_ticker_map=[tuple(p) for p in data["keyword_ticker_map"]],
             india_feed_queries=data["india_feed_queries"],
             sector_benchmarks=data["sector_benchmarks"],
-            built_at=finite_or(data.get("built_at"), 0),
+            # a cache written before the industry map is stale at once, so the next read refetches it
+            built_at=finite_or(data.get("built_at"), 0) if isinstance(data.get("industries"), dict) else 0.0,
+            industries=data.get("industries") if isinstance(data.get("industries"), dict) else {},
         )
     except Exception as exc:
         log.warning("market_config: failed to load cache: %s", exc)
@@ -389,6 +395,16 @@ def _get_config() -> _Config:
 def get_sector_benchmarks() -> dict[str, list[dict]]:
     """Return sector → benchmark stock list, keyed by NSE industry name."""
     return _get_config().sector_benchmarks
+
+
+def get_industries() -> tuple[dict[str, str], str | None]:
+    """Owner 16 Nov 2026: symbol -> NSE 'Industry' of every NIFTY 500 stock (NSE's ind_nifty500list.csv, the list this
+    module already reads for the news keywords) and the label of that source; ({}, None) before a list was read."""
+    cfg = _get_config()
+    if not cfg.industries:
+        return {}, None
+    when = time.strftime("%Y-%m-%d", time.localtime(cfg.built_at)) if cfg.built_at else "date unknown"
+    return dict(cfg.industries), f"NSE NIFTY 500 constituent list, Industry ({_NIFTY500_URL}, {when})"
 
 
 def force_refresh() -> None:

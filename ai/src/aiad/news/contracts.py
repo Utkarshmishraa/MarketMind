@@ -115,6 +115,13 @@ class NewsEvidence(BaseModel):
     region: str = "GLOBAL"
     symbols: list[str] = Field(default_factory=list)
     symbol_evidence: list[SymbolEvidence] = Field(default_factory=list)   # T-1882: one row per tag in `symbols`
+    # Owner 16 Nov 2026 (aiad.news.collector.story_tags): `symbols` is the story's main stock only; every other company
+    # it names is a mention ("also mentioned in"), never shown as that stock's story. `tag_version`: the tagger version
+    # the stored row was tagged with (None: before versions); a read re-tags it and sets `tags_corrected` when the
+    # served tags differ from the stored ones (the stored row itself is never rewritten).
+    mentions: list[str] = Field(default_factory=list)
+    tag_version: int | None = None
+    tags_corrected: bool | None = None
     summary: str = ""
     provenance: Provenance = Field(default_factory=Provenance)
     macro_factors: list[str] = Field(default_factory=list)
