@@ -263,7 +263,7 @@ class RawSpool:
         self.min_free_mb = float(min_free_mb)
         self.fsync_every_s = float(fsync_every_s)
         self._clock = clock
-        self._free_mb = free_mb or _disk_free_mb
+        self._free_mb = free_mb or raw_disk_free_mb   # 16 Nov 2026: the host drive counts too (raw_disk_free_mb)
         self._lock = threading.Lock()
         self._fh = None
         self._gz = None
@@ -393,6 +393,36 @@ def _disk_free_mb(path: Path) -> Optional[float]:
         return round(shutil.disk_usage(probe).free / 1_048_576, 1)
     except OSError:
         return None
+
+
+# 16 Nov 2026 (storage audit): the raw capture's floor (capture.min_free_mb) could never fire: inside the container
+# the data volume is the Docker disk (891 GB free as the VM sees it) while the drive that really fills is the Windows
+# drive that holds that disk file (D:). The host watchdog writes that drive's free space every run into the archive
+# outbox (deploy/docker/watchdog.py host_disk_facts), the one host folder the collector already binds read-only; the
+# raw spool takes the SMALLER of the two. A missing, unreadable or stale file (older than HOST_DISK_MAX_AGE_S) is
+# ignored: the container's own view decides, as before. Only the raw capture uses this, never the tick spool or bars.
+HOST_DISK_FILE_ENV = "MARKETMIND_HOST_DISK_FILE"
+HOST_DISK_FILE = Path("/var/lib/mia/archive-outbox/host-disk.json")
+HOST_DISK_MAX_AGE_S = 1800.0
+
+
+def host_drive_free_mb(facts_file: Optional[Path] = None, now: Callable[[], float] = time.time) -> Optional[float]:
+    """The host data drive's free MB from the watchdog's facts file, or None (no file, unreadable, stale)."""
+    path = Path(facts_file or os.environ.get(HOST_DISK_FILE_ENV) or HOST_DISK_FILE)
+    try:
+        body = json.loads(path.read_text(encoding="utf-8"))
+        at, free_gb = float(body["at_epoch"]), float(body["free_gb"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if not 0 <= now() - at <= HOST_DISK_MAX_AGE_S:
+        return None
+    return round(free_gb * 1024, 1)
+
+
+def raw_disk_free_mb(path: Path, facts_file: Optional[Path] = None, now: Callable[[], float] = time.time) -> Optional[float]:
+    """The free MB the raw capture's floor is judged on: the smaller of the container's own disk and the host drive."""
+    seen = [v for v in (_disk_free_mb(path), host_drive_free_mb(facts_file, now)) if v is not None]
+    return min(seen) if seen else None
 
 
 def spool_lines(path: Path):
@@ -637,7 +667,10 @@ class CaptureHealth:
         if spool.get("write_failures"):
             lost.append(f"{spool['write_failures']:,} updates could not be written to disk")
         if spool.get("refused_disk"):
-            lost.append(f"{spool['refused_disk']:,} updates not stored: the disk is below its free-space floor")
+            free = spool.get("free_mb")
+            left = f" ({free / 1024:.1f} GB free, floor {float(spool.get('min_free_mb') or 0) / 1024:g} GB)" if isinstance(free, (int, float)) else ""
+            lost.append(f"{spool['refused_disk']:,} raw updates not stored: the data drive (D: or the Docker disk) is "
+                        f"below the raw capture's free-space floor{left}; bars and alerts go on")
         if spool.get("dropped"):
             lost.append(f"{spool['dropped']:,} updates dropped: the capture queue was full")
         failed_at = spool.get("last_failure_epoch")

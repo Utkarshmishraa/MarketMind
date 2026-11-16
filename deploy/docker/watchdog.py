@@ -652,6 +652,24 @@ def ollama_models(url: str = "http://127.0.0.1:11434", timeout: float = 3.0) -> 
         return None
 
 
+HOST_DISK_FILE = "host-disk.json"   # collector.raw_capture.HOST_DISK_FILE reads it through its archive-outbox bind
+
+
+def write_host_disk_facts(folder: Path, usage, now: float, conf: dict) -> dict:
+    """16 Nov 2026 (storage audit): the raw capture's floor could not fire because the container sees the Docker disk
+    (hundreds of GB free) while D:, which holds that disk file, fills. Each run writes the data drive's free space
+    into the archive outbox, which the collector already binds read-only, so its raw spool stops under the floor
+    (signal_engine.yaml capture.min_free_mb) and never the bars or the alert path. warn_gb = deploy/ops.conf
+    DISK_FREE_FLOOR_GB (the watchdog's disk line warns there too)."""
+    body = {"schema": "mm.host_disk.v1", "at": datetime.fromtimestamp(now, timezone.utc).isoformat(), "at_epoch": int(now),
+            "drive": str(DATA_ROOT.anchor or ""), "free_gb": round(usage.free / 1024**3, 2),
+            "total_gb": round(getattr(usage, "total", 0) / 1024**3, 2) or None, "warn_gb": float(conf.get("DISK_FREE_FLOOR_GB", 60))}
+    if not Path(folder).is_dir():
+        raise FileNotFoundError(str(folder))
+    _write_atomic(Path(folder) / HOST_DISK_FILE, body)
+    return body
+
+
 def disk_state(free_bytes: int, *, warn_gb: float, fail_gb: float) -> dict:
     free_gb = free_bytes / GIB
     level = "fail" if free_gb < fail_gb else "warn" if free_gb < warn_gb else "ok"
@@ -2507,6 +2525,11 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
         kernel = kernel_state(paged, handles, windows_kernel(find_top=True)[2])
     usage = shutil.disk_usage(data_root if data_root.exists() else ROOT)
     disk = disk_state(usage.free, warn_gb=float(conf.get("DISK_WARN_GB", 20)), fail_gb=float(conf.get("DISK_FAIL_GB", 10)))
+    if not dry_run:
+        try:   # 16 Nov 2026: the host drive's free space for the raw capture's floor (collector.raw_capture)
+            write_host_disk_facts(data_root / "archive-outbox", usage, now, conf)
+        except Exception:   # noqa: BLE001 - never breaks a watchdog run
+            pass   # a missing outbox folder: the collector then judges on its own disk view, as before
     done = []
     for a in actions:
         if a["action"] != "restart":
