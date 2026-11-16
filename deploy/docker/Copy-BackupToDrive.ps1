@@ -58,6 +58,47 @@ function Test-Copy([string]$dir) {
     return $problems
 }
 
+function Get-ManifestPrints([string]$dir) {
+    # relative path of each finished manifest.json -> its SHA-256: two copies of one backup have the same set
+    $prints = @{}
+    foreach ($m in @(@(Get-Item -LiteralPath (Join-Path $dir 'manifest.json') -ErrorAction SilentlyContinue) +
+                     @(Get-ChildItem -LiteralPath $dir -Directory -ErrorAction SilentlyContinue | ForEach-Object { Get-Item -LiteralPath (Join-Path $_.FullName 'manifest.json') -ErrorAction SilentlyContinue }) | Where-Object { $_ })) {
+        $prints[$m.FullName.Substring($dir.TrimEnd('\').Length)] = (Get-FileHash -LiteralPath $m.FullName -Algorithm SHA256).Hash
+    }
+    return $prints
+}
+
+function Test-SameVerifiedCopy([string]$Existing, [string]$Reference) {
+    # 16 Nov 2026 (the after-close copy failed on "Rename-Item : Cannot create a file when that file already exists": a
+    # hand copy of the day already had the final name): an existing folder is the same backup when it holds the same
+    # manifests as the reference and every file of it matches them (Test-Copy). Returns '' when it is, else why not.
+    $mine = Get-ManifestPrints $Existing; $want = Get-ManifestPrints $Reference
+    if (-not $want.Count) { return "no manifest in $Reference" }
+    if ($mine.Count -ne $want.Count -or @($want.Keys | Where-Object { $mine[$_] -ne $want[$_] }).Count) { return 'its manifests differ from the backup' }
+    $problems = @(Test-Copy $Existing)
+    if ($problems.Count) { return "$($problems.Count) file problem(s), first: $($problems[0])" }
+    return ''
+}
+
+function Complete-CopyName([string]$Partial, [string]$Final, [string]$Source) {
+    # The final step of a copy: <name>.partial (verified) becomes <name>. A folder of that name already there (a hand
+    # copy) is accepted when it is the same verified backup: the duplicate .partial goes and COPIED_FROM is written; a
+    # different or damaged one is moved aside as <name>.replaced-<time> (never deleted) and the new copy takes the name.
+    # A finished, verified copy never fails on a name clash. Returns what happened, in words.
+    $name = Split-Path -Leaf $Final
+    if (-not (Test-Path -LiteralPath $Final)) { Rename-Item -LiteralPath $Partial -NewName $name; return 'copied and verified' }
+    $why = Test-SameVerifiedCopy -Existing $Final -Reference $Partial
+    if (-not $why) {
+        if (-not (Test-Path -LiteralPath (Join-Path $Final 'COPIED_FROM'))) { Set-Content -LiteralPath (Join-Path $Final 'COPIED_FROM') -Value $Source -Encoding utf8 }
+        Remove-Item -LiteralPath $Partial -Recurse -Force   # the duplicate of a verified copy, on the external drive only
+        return "the folder of that name already held this backup, verified file by file: kept it"
+    }
+    $aside = "$name.replaced-$((Get-Date).ToString('yyyyMMdd-HHmmss'))"
+    Rename-Item -LiteralPath $Final -NewName $aside
+    Rename-Item -LiteralPath $Partial -NewName $name
+    return "copied and verified; the earlier folder of that name ($why) was moved aside as $aside"
+}
+
 if ($PSCmdlet.ParameterSetName -eq 'Verify') {
     $problems = @(Test-Copy $Verify)
     if ($problems.Count) { $problems | Select-Object -First 20 | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }; Write-Host "$($problems.Count) problem(s): this copy is not intact."; exit 1 }
@@ -111,6 +152,14 @@ if (Test-Path -LiteralPath (Join-Path $dest 'COPIED_FROM')) {
     Write-Host "Already on the drive: $dest" -ForegroundColor Green
     exit 0
 }
+# 16 Nov 2026: a folder of the final name without COPIED_FROM (a copy made by hand) that holds this very backup, verified
+# file by file, is accepted as it is: no second copy of hours to the drive
+if ((Test-Path -LiteralPath $dest) -and -not (Test-SameVerifiedCopy -Existing $dest -Reference $source)) {
+    Set-Content -LiteralPath (Join-Path $dest 'COPIED_FROM') -Value $source -Encoding utf8
+    Write-Status 'OK' 'the folder was already on the drive (copied by hand); every file verified against the backup'
+    Write-Host "Already on the drive and verified: $dest" -ForegroundColor Green
+    exit 0
+}
 $partial = "$dest.partial"
 if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial -Recurse -Force }   # an earlier failed run's own copy
 $sourceBytes = (Get-ChildItem -LiteralPath $source -Recurse -File | Measure-Object Length -Sum).Sum
@@ -129,7 +178,7 @@ if ($problems.Count) {
     exit 1
 }
 Set-Content -LiteralPath (Join-Path $partial 'COPIED_FROM') -Value $source -Encoding utf8
-Rename-Item -LiteralPath $partial -NewName $name
+$named = Complete-CopyName -Partial $partial -Final $dest -Source $source
 # retention: only this script's verified copies (COPIED_FROM) of this PC; anything else on the drive is never touched.
 # T-3028: -Keep counts per kind (the nightly snapshot is now copied every night too): the D: retentions delete a day or a
 # snapshot only behind its own external copy (Test-ExternalCopy), so one kind's copies never push out the other's.
@@ -144,6 +193,6 @@ if ($mine.Count -gt $Keep) { foreach ($d in $mine[0..($mine.Count - $Keep - 1)])
 . (Join-Path $PSScriptRoot 'DataVolumes.ps1')       # Remove-MmStalePartials
 $removed += @(Remove-MmStalePartials -Root $Target -Today (Get-Date).ToString('yyyy-MM-dd') -Prefix "$env:COMPUTERNAME-$($pick.Kind)-" `
     -MaxDays ([int](Get-MmOpsNumber -Key 'BACKUP_PARTIAL_MAX_DAYS' -Default 1)))
-Write-Status 'OK' ("copied and verified; removed: " + ($(if ($removed.Count) { $removed -join ', ' } else { 'none' })))
+Write-Status 'OK' ("$named; removed: " +($(if ($removed.Count) { $removed -join ', ' } else { 'none' })))
 Write-Host "Copied and verified $source -> $dest (keeping the newest $Keep copies; removed $($removed.Count))." -ForegroundColor Green
 exit 0

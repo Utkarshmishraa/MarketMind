@@ -38,7 +38,12 @@ param(
     # tests only (deploy\docker\tests\Test-ExternalCopyGuard.ps1): their own locks, external folder and a stub copy script
     [string]$ExternalLockName = 'Global\MarketMind-ExternalCopy',
     [string]$External = '',
-    [string]$CopyScript = ''
+    [string]$CopyScript = '',
+    # 16 Nov 2026: after a repair by hand, write the day's state again from what is on D: and on the external drive (new
+    # rows appended, history never edited). -Day yyyy-MM-dd, default today (IST).
+    [switch]$Recheck,
+    [string]$IncidentFile = '',   # tests: their own incident file
+    [string]$Day = ''
 )
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -50,8 +55,12 @@ if (-not $Prefix) { $Prefix = (Get-MmEnvironment prod).name }
 $settings = Get-MmVolumeSettings
 if (-not $BackupRoot) { $BackupRoot = Join-Path $repoRoot $settings.AfterClose.folder }
 
-# ── the windows (the one hold rule, with this job's window) ──
-if ($Mode -eq 'safety') {
+# â”€â”€ the windows (the one hold rule, with this job's window) â”€â”€
+if ($Recheck) {
+    # reads only (markers on D: and on the external drive): any time of day
+    if ($Mode -ne 'after-close') { Write-Host '-Recheck is for -Mode after-close only.' -ForegroundColor Red; exit 2 }
+    $window = Get-ChangeFreezeHold -Now $Now -CalendarFile $CalendarFile
+} elseif ($Mode -eq 'safety') {
     $window = Get-MarketHoursHold -Now $Now -CalendarFile $CalendarFile -Start $settings.Safety.window_ist[0] -End $settings.Safety.window_ist[1]
     if (-not $window.Held -and -not $Force) { exit 0 }   # outside the session: nothing to do (not an error)
 } else {
@@ -75,7 +84,7 @@ $started = Get-Date
 $entry = [ordered]@{ at = $started.ToUniversalTime().ToString('o'); at_ist = $window.ClockIst; mode = $Mode; ok = $false; seconds = $null; detail = '' }
 
 function Write-Incident([string]$Detail) {
-    $incidents = Join-Path $repoRoot 'local-data\docker\watchdog\incidents.jsonl'
+    $incidents = if ($IncidentFile) { $IncidentFile } else { Join-Path $repoRoot 'local-data\docker\watchdog\incidents.jsonl' }
     try {
         New-Item -ItemType Directory -Path (Split-Path $incidents) -Force | Out-Null
         $row = [ordered]@{ at = (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ'); source = 'volume-copy'; mode = $Mode; level = 'warn'; detail = $Detail }
@@ -90,6 +99,37 @@ function Finish([bool]$Ok, [string]$Detail, $Extra = $null) {
     if (-not $Ok) { Write-Incident $Detail; Write-Host "T-946 $Mode copy FAILED: $Detail" -ForegroundColor Red; exit 1 }
     Write-Host "T-946 $Mode copy ok: $Detail" -ForegroundColor Green
     exit 0
+}
+
+$RerunExternal = 'powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Copy-BackupToDrive.ps1 -Kind volume-backup, then deploy\docker\Volume-Copy.ps1 -Mode after-close -Recheck'
+
+function Write-ExternalRow([string]$Day, [string]$State, [string]$Detail, $Exit, [int]$Seconds, [bool]$Recheck = $false) {
+    # 16 Nov 2026: the copy to the external drive has its own row (mode external-copy), apart from the D: backup's row
+    $row = [ordered]@{ at = (Get-Date).ToUniversalTime().ToString('o'); mode = 'external-copy'; kind = 'volume-backup'; day = $Day
+                       ok = $(if ($State -eq 'ok') { $true } elseif ($State -eq 'waiting') { $null } else { $false })
+                       state = $State; exit = $Exit; seconds = $Seconds; detail = $Detail; recheck = $Recheck }
+    if ($State -eq 'failed') { $row.rerun = $RerunExternal }
+    Add-Content -LiteralPath $log -Value ($row | ConvertTo-Json -Compress) -Encoding utf8
+    if ($State -eq 'failed') { Write-Incident "External drive copy of $Day failed: $Detail. Run it again: $RerunExternal" }
+    return $row
+}
+
+function Invoke-MmExternalCopyStep([string]$CopyScript, [string]$External, [string]$Day, [string]$LocalData) {
+    # the child's output is shown and kept; its EXIT CODE judges it (0 copied, 2 drive not attached, else failed)
+    $t0 = Get-Date
+    $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    $lines = @(); $code = $null
+    try {
+        $lines = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $CopyScript -Target $External -Kind volume-backup -LocalData $LocalData -LockHeldByCaller 2>&1 | ForEach-Object { "$_" })
+        $code = $LASTEXITCODE
+    } catch { $lines += $_.Exception.Message } finally { $ErrorActionPreference = $eap }
+    $lines | Out-Host
+    $last = (@($lines | Where-Object { "$_".Trim() -and "$_" -notmatch '^\s*(At line|\+|CategoryInfo|FullyQualifiedErrorId)' }) | Select-Object -Last 1) -join ''
+    $secs = [int]((Get-Date) - $t0).TotalSeconds
+    if ($code -eq 0) { return Write-ExternalRow $Day 'ok' "copied and verified on the external drive ($last)" $code $secs }
+    if ($code -eq 2) { return Write-ExternalRow $Day 'waiting' "the external drive is not attached: the day stays on D: until a copy is made" $code $secs }
+    $why = if ($last) { $last.Trim() } else { "the copy program ended with exit code $code and said nothing" }
+    return Write-ExternalRow $Day 'failed' $why $code $secs
 }
 
 # BEGIN Invoke-MmVolumeSnapshot (tests/ops/test_volume_copy_rollback_fallback.py runs this block with a stub docker)
@@ -135,8 +175,37 @@ function Invoke-MmVolumeVerify([string[]]$RunArgs, [string]$Backup) {
 }
 # END Invoke-MmVolumeSnapshot
 
+if ($Recheck) {
+    # 16 Nov 2026 (the after-close row said Failed after the day was repaired by hand): the day's state from the markers
+    # the copies write only after their verify: COMPLETE in the D: day folder (every volume verified by the snapshot tool)
+    # and COPIED_FROM in its external copy (every file's SHA-256 matched). Two new rows; earlier rows stay as they were.
+    $checkDay = if ($Day) { $Day } else { $window.ClockIst.Substring(0, 10) }
+    $entry.recheck = $true; $entry.day = $checkDay
+    $folder = Join-Path $BackupRoot $checkDay
+    $external = if ($External) { $External } else { [string]$settings.AfterClose.external_copy }
+    $extName = "$env:COMPUTERNAME-volume-backup-$checkDay"
+    if ($external -and (Test-ExternalCopy -External $external -Day $checkDay -Kind 'volume-backup')) {
+        Write-ExternalRow $checkDay 'ok' "recheck: a verified copy of $checkDay is on the external drive ($extName, COPIED_FROM)" 0 0 $true | Out-Null
+    } elseif ($external -and -not (Test-Path -LiteralPath "$(Split-Path -Qualifier $external)\")) {
+        Write-ExternalRow $checkDay 'waiting' 'recheck: the external drive is not attached' $null 0 $true | Out-Null
+    } elseif ($external) {
+        Write-ExternalRow $checkDay 'failed' "recheck: no verified copy of $checkDay on the external drive ($extName has no COPIED_FROM)" $null 0 $true | Out-Null
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $folder 'COMPLETE'))) {
+        $onlyExternal = $external -and (Test-ExternalCopy -External $external -Day $checkDay -Kind 'volume-backup')
+        if ($onlyExternal) { Finish $true "recheck: $checkDay is kept on the external drive only ($extName, verified); not on D:" @{ kept_external = $true } }
+        Finish $false "recheck: no finished copy of $checkDay on D: ($folder has no COMPLETE)"
+    }
+    $files = 0; $vols = 0
+    try {
+        $report = Get-Content -LiteralPath (Join-Path $folder 'report.json') -Raw | ConvertFrom-Json
+        foreach ($p in $report.volumes.PSObject.Properties) { $files += [int]$p.Value.files; $vols++ }
+    } catch { }
+    Finish $true "$folder : recheck: $vols volumes, $files files verified when it was made (COMPLETE)" @{ files = $files }
+}
+
 try {
-    # ── the running image and its commit ──
+    # â”€â”€ the running image and its commit â”€â”€
     $ideas = "$Prefix-ideas"
     $image = (& docker inspect --format '{{.Config.Image}}' $ideas 2>$null)
     # T-1468: filter the finished output; "| Select-Object -First 1" on a native command leaves $LASTEXITCODE = -1
@@ -170,7 +239,7 @@ try {
         Finish $true "$safety/$($result.stamp): $dbs databases + live files in $($result.seconds) s (commit $buildSha)" @{ stamp = $result.stamp; databases = $dbs; removed = @($result.removed) }
     }
 
-    # ── after-close: one verified snapshot per volume into <date>.partial, then swap ──
+    # â”€â”€ after-close: one verified snapshot per volume into <date>.partial, then swap â”€â”€
     . (Join-Path $PSScriptRoot 'RunDockerLock.ps1')
     # T-3084: the external-copy lock first (Enter-MmExternalCopyLock): a second copy never rebuilds the folders this one
     # is still copying to the external drive; held until the prune below has run, released when this process exits
@@ -240,16 +309,21 @@ try {
     $keepNoCopy = [int](Get-MmOpsNumber -Key 'BACKUP_KEEP_NO_EXTERNAL' -Default 2)
     $external = if ($External) { $External } else { [string]$settings.AfterClose.external_copy }
     if (-not $CopyScript) { $CopyScript = Join-Path $PSScriptRoot 'Copy-BackupToDrive.ps1' }
-    # copy today's verified day to the external drive first (exit 2 = drive not attached: nothing is removed below)
-    if ($external) {
-        & powershell -NoProfile -ExecutionPolicy Bypass -File $CopyScript -Target $external -Kind volume-backup -LocalData (Split-Path -Parent $BackupRoot) -LockHeldByCaller *>&1 | Out-Host
-    }
-    $days = @(Get-ChildItem -LiteralPath $BackupRoot -Directory | Where-Object { $_.Name -match '^\d{4}-\d{2}-\d{2}$' -and (Test-Path -LiteralPath (Join-Path $_.FullName 'COMPLETE')) } | Sort-Object Name)
-    $plan = Get-MmBackupKeepPlan -Names @($days | ForEach-Object Name) -External $external -Kind 'volume-backup' -KeepCopied $keep -KeepNotCopied $keepNoCopy
-    $removed = @(); $keptNoCopy = @($plan.KeptNoCopy)
-    foreach ($d in @($days | Where-Object { $plan.Remove -contains $_.Name })) { Remove-Item -LiteralPath $d.FullName -Recurse -Force; $removed += $d.Name }
+    # copy today's verified day to the external drive first (exit 2 = drive not attached: nothing is removed below).
+    # 16 Nov 2026 root cause ("After-close copy: Failed" although the day was complete on D: and later on E:): the copy's
+    # rename failed on a name clash, its error line came back through `*>&1` under 'Stop', became a terminating error
+    # here and failed the whole after-close row (and skipped the prune). The external step now runs under 'Continue',
+    # is judged by its exit code and gets its OWN row (mode external-copy): the D: backup's row says what the D: backup did.
+    if ($external) { Invoke-MmExternalCopyStep -CopyScript $CopyScript -External $external -Day $day -LocalData (Split-Path -Parent $BackupRoot) | Out-Null }
+    $removed = @(); $keptNoCopy = @(); $pruneError = $null
+    try {
+        $days = @(Get-ChildItem -LiteralPath $BackupRoot -Directory | Where-Object { $_.Name -match '^\d{4}-\d{2}-\d{2}$' -and (Test-Path -LiteralPath (Join-Path $_.FullName 'COMPLETE')) } | Sort-Object Name)
+        $plan = Get-MmBackupKeepPlan -Names @($days | ForEach-Object Name) -External $external -Kind 'volume-backup' -KeepCopied $keep -KeepNotCopied $keepNoCopy
+        $keptNoCopy = @($plan.KeptNoCopy)
+        foreach ($d in @($days | Where-Object { $plan.Remove -contains $_.Name })) { Remove-Item -LiteralPath $d.FullName -Recurse -Force; $removed += $d.Name }
+    } catch { $pruneError = "the clean-up of older days stopped: $($_.Exception.Message)"; Write-Incident $pruneError }
     $files = 0; foreach ($p in $summary.Keys) { $files += [int]$summary[$p].files }
-    Finish $true "$final : $($volumes.Count) volumes, $files files verified (commit $buildSha)" @{ day = $day; files = $files; removed = $removed; kept_no_external_copy = $keptNoCopy }
+    Finish $true "$final : $($volumes.Count) volumes, $files files verified (commit $buildSha)" @{ day = $day; files = $files; removed = $removed; kept_no_external_copy = $keptNoCopy; prune_error = $pruneError }
 } catch {
     Finish $false "$($_.Exception.Message)"
 }
