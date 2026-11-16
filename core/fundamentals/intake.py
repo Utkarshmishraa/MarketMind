@@ -353,7 +353,7 @@ class Intaken:
     doc_id: int | None
     created: bool
     text: str | None          # in memory only; None when nothing new was read
-    status: str               # NEW | KNOWN_URL | DUPLICATE_CONTENT | NOT_MODIFIED | HTTP_<n> | REFUSED_<reason>
+    status: str               # NEW | ALREADY_STORED | DUPLICATE_CONTENT | NOT_MODIFIED | HTTP_<n> | REFUSED_<reason>
 
 
 def intake(fetcher: PoliteFetcher, store: Store, company_id: int | None, item: ListedFiling,
@@ -361,7 +361,7 @@ def intake(fetcher: PoliteFetcher, store: Store, company_id: int | None, item: L
     """Fetch one listed filing unless its URL is known; dedupe by content hash; record provenance; return its text."""
     known = store.find_document(url=item.url)
     if known is not None:
-        return Intaken(int(known["doc_id"]), False, None, "KNOWN_URL")
+        return Intaken(int(known["doc_id"]), False, None, "ALREADY_STORED")
     try:
         got = fetcher.get(source_id or item.source_id, item.url)
     except FetchRefused as exc:

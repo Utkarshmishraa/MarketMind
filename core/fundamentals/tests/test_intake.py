@@ -78,7 +78,7 @@ def test_duplicates_are_not_fetched_or_stored_twice(store):
     fetcher, _ = _fetcher(store, site)
     assert ik.intake(fetcher, store, None, _item(a)).status == "NEW"
     calls = len(site.calls)
-    assert ik.intake(fetcher, store, None, _item(a)).status == "KNOWN_URL" and len(site.calls) == calls
+    assert ik.intake(fetcher, store, None, _item(a)).status == "ALREADY_STORED" and len(site.calls) == calls
     assert ik.intake(fetcher, store, None, _item(b)).status == "DUPLICATE_CONTENT"
     assert len(store.documents()) == 1
 

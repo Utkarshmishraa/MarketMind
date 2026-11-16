@@ -407,7 +407,7 @@ pysuite server "server" "$WORK/core/broker" tests 1 "$MIA_PY" -q -p no:cacheprov
 i=0
 # core/tests contains JavaScript; its node/browser jobs below own that coverage.
 # Registering it with pytest produced exit 5 (no tests), never Python coverage.
-for d in trades/tests shared/observability/tests collector/tests strategy_lab/tests data_quality/tests data_backup/tests jobs/tests; do
+for d in trades/tests shared/observability/tests collector/tests strategy_lab/tests data_quality/tests data_backup/tests jobs/tests fundamentals/tests; do
   i=$((i+1)); [ -d "$WORK/core/$d" ] && pysuite "mia$i" "mia-$d" "$WORK/core" "$d" 1 "$MIA_PY" -q -p no:cacheprovider
 done
 [ -d "$WORK/core/market_data/tests" ] && pysuite insight "insight_data" "$WORK/core" market_data/tests 1 "$MIA_PY" -q -p no:cacheprovider
