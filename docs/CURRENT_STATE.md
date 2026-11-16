@@ -64,7 +64,7 @@
 - T-3524 (in review): deeper F&O membership history so research grades can use the dated list (follow-up T-3500)
 - T-3658 (in review): OWNER DECISION: index puts in a downtrend and the 3-open cap
 
-**In-session checks pending** (18; open tickets whose notes say Monday or in session):
+**In-session checks pending** (22; open tickets whose notes say Monday or in session):
 
 - T-2273 (in review): [perf] api market-data /api/market/historical/{instrument_token}/{interval} over budget
 - T-2891 (todo): Past-session Day Review read takes 4.9 s in session (GET /api/ideas/day-review?session=2026-11-04, budget 500…
@@ -83,6 +83,10 @@
 - T-3653 (in review): Trades: Chance to recover by expiry card (owner 15 Nov, Tue 17 Nov expiry)
 - T-3658 (in review): OWNER DECISION: index puts in a downtrend and the 3-open cap
 - T-3659 (in review): Every recorded index shown wherever NIFTY/BANKNIFTY are (owner 16 Nov)
+- T-3676 (in review): S2 market-data option_candles answers 500: chain.py fromisoformat TypeError (16 Nov 06:44, 07:15)
+- T-3677 (in review): S2 Broker writes 0 rows to the central log store
+- T-3678 (in review): S3 Manual job run prints every jobs log line twice
+- T-3679 (in review): S2 Readiness: BSE contracts are not judged
 - T-568 (in review): Reduce equity-scan latency with a measured fast lane
 <!-- status:end -->
 
