@@ -124,6 +124,22 @@ runner that has it (WSL pytest for core, ai and tests/ops; the Windows script la
 PowerShell; Vitest; Playwright), unconditionally; a parametrized case that does not apply is not generated; a test no
 runner can run is deleted with the code it covered.
 
+Writing tests (owner, 16 Nov 2026: "we keep writing test cases for old and new ... cleanup is required now"):
+1. **One behaviour, one test, named by the behaviour** (`core/broker/tests/test_retired_reads_and_tables.py`),
+   never by the ticket. The ticket goes in the docstring or a comment.
+2. **Behaviour changed: change its existing test.** Find it first (`rg` the function, route or words), update or
+   replace its assertions in place; never add a `test_t<new>_...` beside the old one. A deleted feature deletes its
+   tests; a "stays gone" check only for a safety path or a store migration, and then in that behaviour's one file.
+3. **Fixed clock always.** Pin `ideas.clock.now` / `MM_NOW` under `MM_TEST_CLOCK=1` in pytest, `vi.setSystemTime` or a
+   fixed `now` prop in Vitest; no `datetime.now()`, `date.today()`, `time.time()` or `Date.now()` decides a result.
+4. **No test of literals.** Do not re-assert a config value, a copy string the next ticket changes, a CSS size or a
+   file's text; test what the code does with the value. Layout values live in one config (`core/config/ui`).
+5. **Where each check lives:** pytest for service logic, routes, stores and the safety / integrity / collector guards;
+   Vitest for components and view models on mocked data (words, order, states, clicks); the HTTP post-deploy check for
+   "the live container answers"; Playwright only for what needs a real browser (real routing and hydration, scroll,
+   focus and keys, touch and pointer, canvas gestures, layout shift and overflow measured on rendered boxes), one
+   reason each in `BROWSER_SET`. A text or number check never goes in Playwright; a page-wide sweep beats one spec per card.
+
 No gate takes screenshots or has visual baselines (the owner checks the UI live in Chrome with the `mm-live-check`
 skill), and none builds the Docker images (the deploy builds them; the full suite checks every Dockerfile COPY source
 against the deploy context). After a deploy the post-deploy check (T-2123, `scripts/post_deploy_check.py`) needs every

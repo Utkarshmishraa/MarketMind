@@ -1,8 +1,10 @@
-"""T-1044 (retire, delete): approve-to-track AT-3 is retired. The Desk approve route is gone (15f643705) and T-2784
-deleted the ideas' equity hand-off writer, so nothing posts an equity idea to the Tracker any more. The Tracker's
-/api/trades/equity-ideas routes, its equity quote monitor (poll_equity_once, every 2 s in session), the equity store
-methods, the equity_setups table definition and the EquityIdea contract are deleted, not aliased; the F&O monitor
-(poll_once) stays. Fails on the old code: both routes answered and the monitor, store and contract still had them."""
+"""The trades service's retired equity tracking stays gone (behaviour file; from the T-1044 ticket file, 17 Nov 2026).
+
+T-1044 (retire, delete): approve-to-track AT-3 is retired. The Desk approve route is gone and T-2784 deleted the ideas'
+equity hand-off writer, so nothing posts an equity idea to the Tracker. Its /api/trades/equity-ideas routes (a write
+route among them), the equity quote monitor, the equity store methods, the equity_setups table and the EquityIdea
+contract are deleted, not aliased; the F&O monitor (poll_once) and its read stay.
+"""
 from __future__ import annotations
 
 import shared.contracts.trades as contracts
