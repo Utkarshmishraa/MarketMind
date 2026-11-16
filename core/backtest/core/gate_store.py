@@ -68,6 +68,7 @@ IMPLEMENTATION_FILES = (
     "ideas/ideas/options.py", "shared/contracts/ideas_params.py",
     "ideas/ideas/series.py", "ideas/ideas/simulate.py",
     "shared/contracts/bar.py", "shared/contracts/option_contract.py",   # T-3022: the Bar and Contract types (moved from ideas)
+    "shared/contracts/ambiguous_bar.py",   # review C A6: the one ambiguous_bar_rule reader (lifecycle, outcomes)
     "shared/contracts/daily_context.py",   # T-3023: the DailyContext type (moved from ideas/ideas/equity.py)
     "shared/contracts/numeric.py", "ideas/reward_risk.py",   # T-1522: the backtest now calls the one parser / R:R helper
     "shared/contracts/money.py",   # T-2823: the one money formatter the loss filters / messages text through
