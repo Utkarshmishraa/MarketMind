@@ -41,7 +41,7 @@ $drive = Split-Path -Qualifier $Target
 function Get-Hash([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLower() }
 function Get-ArchiveDays([string]$Root) {
     @(Get-ChildItem -LiteralPath $Root -Directory -ErrorAction SilentlyContinue |
-        Where-Object { ($_.Name -like 'date=*' -or $_.Name -eq 'base' -or $_.Name -like 'test-day=*' -or $_.Name -like 'setup-run=*') -and (Test-Path -LiteralPath (Join-Path $_.FullName 'manifest.json')) } |
+        Where-Object { ($_.Name -like 'date=*' -or $_.Name -eq 'base' -or $_.Name -like 'test-day=*' -or $_.Name -like 'setup-run=*' -or $_.Name -like 'gate-versions=*' -or $_.Name -like 'migration-backup=*') -and (Test-Path -LiteralPath (Join-Path $_.FullName 'manifest.json')) } |
         Sort-Object Name)
 }
 function Test-ArchiveFolder([string]$Dir) {
@@ -104,6 +104,8 @@ base\              the history held before the archive started (5-minute bars by
                    flagged 'suspect'; prices never changed.
 test-day=<run>\    one SIMULATED Test a day run: files\<path>.gz (report, events, its sandbox copy of the decisions store)
 setup-run=<run>\   one Test a setup run (RESEARCH): files\<path>.gz (its result and charts)
+gate-versions=<v>\ / migration-backup=<id>\   old backtest gate versions and pre-upgrade database copies packed by
+                   core/backtest/sandbox/store_retention.py (gzip files + manifest.json), removed on D: only behind the receipt
 
 Open with Python (pandas.read_parquet / duckdb), DuckDB, Polars, or Excel through Power Query (Parquet connector).
 "@ | Set-Content -LiteralPath $readme -Encoding utf8
