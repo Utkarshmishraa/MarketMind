@@ -204,3 +204,35 @@ def test_the_fill_rebuilds_a_stale_body_behind_a_fresh_one(tmp_path, monkeypatch
         assert dr.fill_kept(s, ledger, marks, NEXT_0915.date()) == 1
         assert calls == [older]
     dr.invalidate()
+
+
+def test_a_rebuild_in_session_reuses_the_kept_bar_sources_when_their_files_are_unchanged(tmp_path, monkeypatch):
+    """Live 13 Nov in session: first reads of 12 Nov 1.06 s, 11 Nov 2.22 s. A carried-over idea's new event moves the
+    past session's data stamp, so the body is rebuilt; old code: the rebuild re-read every underlying's bar sources (a
+    new process each time) although their files had not changed (2 reads below)."""
+    s = session(tmp_path)
+    ledger, marks = stores(tmp_path)
+    calls = counting_build(monkeypatch)
+    files = {"v": "a"}
+    _stamps(monkeypatch, files)
+    reads = []
+
+    def sources(symbols, day):
+        reads.append(day)
+        return {"status": "OK", "symbols": {x: {"source": recorded.RECORDED_LIVE, "words": "x"} for x in symbols if x}}
+    monkeypatch.setattr(dr, "bar_sources", sources)
+    version = {"n": 0}
+    real = s.session_version
+    monkeypatch.setattr(s, "session_version", lambda iso: (*real(iso), version["n"]))
+    dr.invalidate()
+    with clk.use(clk.ManualClock(NEXT_0915)):
+        first = dr.view(s, ledger, marks, DAY, costs_cfg=None)
+        version["n"] = 1                                                    # a carried idea got an event today
+        again = dr.view(s, ledger, marks, DAY, costs_cfg=None)
+        assert len(calls) == 2 and len(reads) == 1                          # cards rebuilt, bar sources kept
+        assert again["bar_sources"] == first["bar_sources"]
+        version["n"] = 2
+        files["v"] = "b"                                                    # the files moved: read them again
+        dr.view(s, ledger, marks, DAY, costs_cfg=None)
+        assert len(reads) == 2
+    dr.invalidate()
