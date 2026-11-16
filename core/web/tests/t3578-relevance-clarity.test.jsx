@@ -11,7 +11,7 @@ import {breadthRestWords, dashboardKpis, newsView} from '../components/dashboard
 import {breadthView} from '../lib/market-day.js';
 import {chartUnderlying, positionsOnUnderlying} from '../components/chart/rail-model.js';
 import {TradeCard} from '../components/chart/ChartCards.jsx';
-import {groupByReason, segmentCountWords, waitReason} from '../components/desk/desk-view-model.js';
+import {groupByReason, waitReason} from '../components/desk/desk-view-model.js';
 import DeskRows from '../components/desk/DeskRows.jsx';
 
 vi.useFakeTimers();
@@ -117,13 +117,7 @@ function findButton(node) {
   return null;
 }
 
-describe('Desk: segment counts say what they count; waiting rows grouped by reason', () => {
-  it('"7 index-option ideas watched"', () => {
-    expect(segmentCountWords('index', 'all', 7)).toBe('7 index-option ideas watched');
-    expect(segmentCountWords('stock', 'buy', 1)).toBe('1 buy stock idea watched');
-    expect(segmentCountWords('all', 'all', 12)).toBe('12 rows in Ideas');
-  });
-
+describe('Desk: waiting rows grouped by reason', () => {
   it('rows sharing a reason group under it (two or more); each row stays whole; Act now never groups', () => {
     const WAIT = 'Waits for Mon 16 Nov open';
     const rows = [

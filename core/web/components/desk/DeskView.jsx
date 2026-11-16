@@ -8,6 +8,9 @@
 // Owner 12 Nov 2026 (T-3402): nothing above the list's Act now band but the read's own state (no day lines, alert load,
 // My strategy counts, links or open-trade line: the Desk shows ideas, not open trades), and every row's case says why it
 // fired, the levels to watch and its chart (the row's served `case`, desk-view-model caseView).
+// Owner 16 Nov 2026 (Ideas redesign by alert kind): a kind switcher above the list (Index options · Stock options · Stocks
+// · Strategies and hedges · All, ./KindSwitcher.jsx) with side chips and the indices or stocks each kind covers; the
+// selected row draws as cards in the main column's one grid (caseCards: the kind's trade facts first).
 // Decision support only: nothing here orders, approves or records anything.
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {safeHttpUrl} from '@/lib/safe-url';
@@ -30,9 +33,12 @@ import ReplaySlider from './ReplaySlider';
 import TakeThis from './TakeThis';
 import WaitingActions from './WaitingActions';
 import {isTrustedAppHostname} from '@/lib/backend-transport';
+import CardGrid from '@/components/ui/CardGrid';
+import FactRows from '@/components/ui/FactRows';
+import KindSwitcher from './KindSwitcher';
+import {KIND_IDS, kindCatalogue, kindSections, rowFacts, rowKind, rowLegs, tradeTitle} from './kinds';
 import {ageText, caseView, newsView, dayBanner, defaultRow, deskMode, deskRead, deskSections, focusRow, kpiLine, myStrategyCount,
-  needsYouCount, offMarketSections, onlyMine, partLines, replaySteps, rowsAt, scannerLine, toneOf, INDEX_CHOICES, INSTRUMENTS, SIDES, segmentSections,
-  segmentButtonCounts, segmentCountWords, noSideWords} from './desk-view-model';
+  needsYouCount, offMarketSections, onlyMine, partLines, replaySteps, rowsAt, scannerLine, toneOf} from './desk-view-model';
 import {baseTitle, setPageTitle} from '@/components/alerts-global/tab-title';
 import styles from './DeskView.module.css';
 
@@ -92,16 +98,19 @@ function useFocus(body, onSelect, live = true) {
   }, [focus, body, onSelect]);
 }
 
-/** Owner 12 Nov 2026 (T-3402): why the row fired (or what fires it), the levels to watch and its chart, as served. */
-export function RowCase({view}) {
-  if (!view || (!view.why.length && !view.levels.length && !view.chartHref)) return null;
+/** Owner 12 Nov 2026 (T-3402): why the row fired (or what fires it) and its chart, as served. */
+export function WhyBody({view}) {
   return <div className={styles.rowCase} data-testid="desk-row-case">
-    {view.why.length ? <><h3 className={styles.caseSub}>{view.whyTitle}</h3>
-      <ul className={styles.whyList} data-testid="desk-case-fired">{view.why.map(w => <li key={w}>{w}</li>)}</ul></> : null}
-    {view.levels.length ? <><h3 className={styles.caseSub}>Levels to watch</h3>
-      <dl className={styles.facts} data-testid="desk-case-levels">{view.levels.map(l => <div key={l.key || l.name} data-level={l.key}>
-        <dt>{l.name}</dt><dd><span className="num">{l.value}</span>{l.sub ? <span className={styles.dim}> {l.sub}</span> : null}</dd></div>)}
-      </dl></> : null}
+    <ul className={styles.whyList} data-testid="desk-case-fired">{view.why.map(w => <li key={w}>{w}</li>)}</ul>
+    {view.chartHref && !view.levels.length ? <a className="ui-btn" href={view.chartHref} data-testid="desk-case-chart">Chart ›</a> : null}
+  </div>;
+}
+
+/** The levels to watch, as served, with the chart link. */
+export function LevelsBody({view}) {
+  return <div className={styles.rowCase}>
+    <FactRows rows={view.levels.map(l => ({key: l.key, label: l.name, value: l.sub ? `${l.value} · ${l.sub}` : l.value}))}
+      label="Levels to watch" testId="desk-case-levels" />
     {view.chartHref ? <a className="ui-btn" href={view.chartHref} data-testid="desk-case-chart">Chart ›</a> : null}
   </div>;
 }
@@ -110,7 +119,6 @@ export function RowCase({view}) {
 export function NewsBox({news}) {
   if (!news) return null;
   return <div className={styles.rowCase} data-testid="desk-case-news" data-kind="news-warning" data-tone={news.tone}>
-    <h3 className={styles.caseSub}>News at the alert</h3>
     <p className={styles.why} data-testid="desk-news-text">{news.text}</p>
     {news.links.length ? <ul className={styles.whyList} data-testid="desk-news-links">{news.links.map(l =>
       <li key={l.url}>{safeHttpUrl(l.url) ? <a href={safeHttpUrl(l.url)} target="_blank" rel="noopener noreferrer">{l.title}</a> : l.title}{l.official ? ' (official)' : ''}</li>)}</ul> : null}
@@ -119,25 +127,46 @@ export function NewsBox({news}) {
   </div>;
 }
 
-/** `take`: owner 12 Nov 2026, a live idea's "Take this?" summary (./TakeThis.jsx); it carries the row's entry, stop,
- *  T1 and verdict, so the plain numbers and why line are drawn only for any other row, and the served case (RowCase)
- *  adds why it fired and the further levels. A row with a case shows it in place of its numbers (the list has them). */
-export function DeskCase({row, now, actions = null, take = null}) {
+// the "Take this?" summary already draws these facts (./take-summary.js)
+const TAKE_FACTS = new Set(['Entry', 'Stop', 'R:R']);
+const URGENCY = Object.freeze({act: 'act', watch: 'watch', info: 'info'});
+
+/** Owner 16 Nov 2026 (the UI review: ~80% of the main column was empty beside the list): the selected row as cards in
+ *  the main column's grid, open by default: its kind's trade facts first (`take`: a live idea's "Take this?" summary
+ *  above them; the facts it shows are not repeated), why it fired (or what fires it, or what could go wrong), the levels
+ *  to watch, a Strategy idea's legs, the news at the alert and, for an approved idea, its bookkeeping buttons. */
+export function caseCards(row, {take = null, actions = null} = {}) {
+  const view = caseView(row, {take: Boolean(take)});
+  const urgency = URGENCY[row.band] || 'info';
+  const facts = rowFacts(row).filter(f => !(take && TAKE_FACTS.has(f.name)));
+  const legs = rowLegs(row);
+  const news = newsView(row);
+  const cards = [{id: 'row-trade', title: tradeTitle(row), urgency, body: <div className={styles.rowCase} data-testid="desk-trade" data-idea-kind={rowKind(row) || undefined}>
+    {take}
+    {/* the one key-value row of the app (WP-1: replace with its shared key-value row once it lands) */}
+    <FactRows rows={facts.map(f => ({key: f.name, label: f.name, value: f.value}))} label="Trade facts" testId="desk-facts" />
+    {!take && row.why && !view?.why.length ? <p className={styles.why} data-testid="desk-case-why">{row.why}</p> : null}
+    {row.href ? <a className="ui-btn" href={row.href}>Open on Trades ›</a> : null}
+  </div>}];
+  if (view?.why.length) cards.push({id: 'row-why', title: view.whyTitle, urgency, body: <WhyBody view={view} />});
+  if (view?.levels.length) cards.push({id: 'row-levels', title: 'Levels to watch', urgency: 'watch', body: <LevelsBody view={view} />});
+  if (legs.length) cards.push({id: 'row-legs', title: 'Legs', urgency: 'info', count: legs.length,
+    body: <ul className={styles.whyList} data-testid="desk-legs">{legs.map(l => <li key={l}>{l}</li>)}</ul>});
+  if (news) cards.push({id: 'row-news', title: 'News at the alert', urgency: 'watch', body: <NewsBox news={news} />});
+  if (actions) cards.push({id: 'row-actions', title: 'Did you take it?', urgency: 'act', body: actions});
+  return cards;
+}
+
+/** `take`: owner 12 Nov 2026, a live idea's "Take this?" summary (./TakeThis.jsx). `grid`: (cards) => the grid that
+ *  draws them (a live idea's case grid adds its own cards, ./case/IdeaCase.jsx); else the row's cards alone. */
+export function DeskCase({row, now, actions = null, take = null, grid = null}) {
   if (!row) return <p className={styles.dim} data-testid="desk-case-empty">Select a row</p>;
   const age = ageText(row.at, now);
-  const view = caseView(row, {take: Boolean(take)});
+  const cards = caseCards(row, {take, actions: row.kind === 'waiting' ? actions : null});
   return <section className={styles.case} data-testid="desk-case" data-key={row.key} aria-label={row.label}>
-    <h2 className={styles.caseHead}>{row.label} <span className="ui-chip" data-tone={toneOf(row.status) === 'warn' ? 'act' : toneOf(row.status)}>{row.status}</span></h2>
-    {take}
-    {!take && !view && row.numbers?.length ? <dl className={styles.facts}>
-      {row.numbers.map(n => <div key={n.name}><dt>{n.name}</dt><dd className="num">{n.value}</dd></div>)}
-    </dl> : null}
-    {age ? <p className={styles.dim}>{`${age} ago`}</p> : null}
-    {!take && row.why && !view?.why.length ? <p className={styles.why} data-testid="desk-case-why">{row.why}</p> : null}
-    <RowCase view={view} />
-    <NewsBox news={newsView(row)} />
-    {row.href ? <a className="ui-btn" href={row.href}>Open on Trades ›</a> : null}
-    {actions}
+    <h2 className={styles.caseHead}>{row.label} <span className="ui-chip" data-tone={toneOf(row.status) === 'warn' ? 'act' : toneOf(row.status)}>{row.status}</span>
+      {age ? <span className={styles.dim}>{`${age} ago`}</span> : null}</h2>
+    {grid ? grid(cards) : <CardGrid cards={cards} hasList label="Ideas: selected idea" />}
   </section>;
 }
 
@@ -174,7 +203,7 @@ export function DayBanner({banner}) {
     <span>{banner.text}</span><a className="ui-btn" href={banner.href} data-testid="desk-live-link">{banner.link} ›</a></p>;
 }
 
-const SEGMENT_KEY = 'mm.desk.segment';   // owner 13 Nov 2026: this browser's instrument / side choice
+const KIND_KEY = 'mm.desk.kind';   // owner 16 Nov 2026: this browser's kind / side / underlying choice
 
 export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, now = null, mode = {kind: 'live'}, closed = false, lastSession = null}) {
   const live = !mode || mode.kind === 'live';
@@ -186,15 +215,15 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
   const steps = useMemo(() => (mode?.kind === 'replay' ? replaySteps(body) : []), [body, mode?.kind]);
   const all = useMemo(() => deskSections(rowsAt(body, replayAt)), [body, replayAt]);
   const mineCount = myStrategyCount(all);
-  const [inst, setInst] = useState('all'), [side, setSide] = useState('all');   // owner 13 Nov 2026: segment buttons
-  const [idx, setIdx] = useState('all');   // T-3660: the index filter under Index options
-  useEffect(() => { try { const v = JSON.parse(window.localStorage.getItem(SEGMENT_KEY) || '{}');
-    if (INSTRUMENTS.some(([k]) => k === v.inst)) setInst(v.inst); if (SIDES.some(([k]) => k === v.side)) setSide(v.side);
-    if (INDEX_CHOICES.some(([k]) => k === v.idx)) setIdx(v.idx); } catch { /* defaults */ } }, []);
-  const choose = (next) => { const v = {inst, side, idx, ...next}; setInst(v.inst); setSide(v.side); setIdx(v.idx);
-    try { window.localStorage.setItem(SEGMENT_KEY, JSON.stringify(v)); } catch { /* the choice lasts this visit */ } };
-  const counts = segmentButtonCounts(mine && mineCount ? onlyMine(all) : all, inst, side, idx);
-  const sections = offMarketSections(segmentSections(mine && mineCount ? onlyMine(all) : all, inst, side, idx), lastSession, live && closed);
+  // owner 16 Nov 2026: the kind switcher (kind, then side and underlying inside it); this browser remembers the choice
+  const [pick, setPick] = useState({kind: 'all', side: 'all', under: 'all'});
+  useEffect(() => { try { const v = JSON.parse(window.localStorage.getItem(KIND_KEY) || '{}');
+    if (KIND_IDS.includes(v.kind)) setPick({kind: v.kind, side: String(v.side || 'all'), under: String(v.under || 'all')}); } catch { /* defaults */ } }, []);
+  const choose = (next) => { const v = {...pick, ...next}; setPick(v);
+    try { window.localStorage.setItem(KIND_KEY, JSON.stringify(v)); } catch { /* the choice lasts this visit */ } };
+  const catalogue = useMemo(() => kindCatalogue(body), [body]);
+  const base = mine && mineCount ? onlyMine(all) : all;
+  const sections = offMarketSections(kindSections(base, pick.kind, pick.side, pick.under), lastSession, live && closed);
   const since = useLastLook(live);
   useTabCount(body, live);
   useFocus(body, setSelected, live);
@@ -217,20 +246,7 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
     {lines.map(l => <p key={l.key} className={styles.warn} role="alert" data-testid="desk-part-error">{l.text}</p>)}
     {!live && body?.day?.text ? <p className={styles.dim} data-testid="desk-day">{body.day.text}</p> : null}
     {next ? <p className={styles.dim} data-testid="desk-scanner">{next}</p> : null}
-    <div className={styles.segments} data-testid="desk-segments">
-      {[['inst', INSTRUMENTS, inst, 'Instrument'], ['side', SIDES, side, 'Side']].map(([id, opts, cur, name]) =>
-        <div key={id} role="group" aria-label={name} className={styles.segRow}>
-          {opts.map(([k, label]) => <button key={k} type="button" className="ui-btn" aria-pressed={cur === k} data-segment={`${id}:${k}`}
-            title={id === 'inst' ? segmentCountWords(k, side, counts.inst[k]) : segmentCountWords(inst, k, counts.side[k])}
-            onClick={() => choose({[id]: k})}>{label} {counts[id][k]}</button>)}
-          {id === 'side' && noSideWords(counts) ? <span className={styles.dim} data-testid="desk-no-side">{noSideWords(counts)}</span> : null}
-        </div>)}
-      {inst === 'index' ? <div role="group" aria-label="Index" className={styles.segRow} data-testid="desk-index-filter">
-        {INDEX_CHOICES.map(([k, label]) => <button key={k} type="button" className="ui-btn" aria-pressed={idx === k} data-segment={`idx:${k}`}
-          onClick={() => choose({idx: k})}>{label} {counts.idx[k]}</button>)}
-      </div> : null}
-      <p className={styles.dim} data-testid="desk-segment-count">{segmentCountWords(inst, side, counts.inst[inst])}</p>
-    </div>
+    <KindSwitcher sections={base} catalogue={catalogue} kind={pick.kind} side={pick.side} under={pick.under} onChoose={choose} />
     {mineCount || mine ? <button type="button" className="ui-btn" aria-pressed={mine} data-testid="my-strategy-filter" onClick={() => setMine(on => !on)}>
       {mine ? 'Show all ideas' : `My strategy only (${mineCount})`}</button> : null}
     {mode?.kind === 'replay' ? <ReplaySlider steps={steps} at={replayAt} onAt={setReplayAt} /> : null}
@@ -249,8 +265,8 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
     </div> : null}
     <PageLayout label="Ideas" list={list}>
       <DeskCase row={row} now={now} actions={live && !String(row?.key || '').startsWith('last:') ? <WaitingActions row={row} readOnly={readOnly} onDone={onRetry} /> : null}
-        take={eventId && live ? <TakeThis key={eventId} row={row} eventId={eventId} viewVersion={body?.version || ''} /> : null} />
-      {eventId && live ? <IdeaCase key={eventId} eventId={eventId} viewVersion={body?.version || ''} now={now} /> : null}
+        take={eventId && live ? <TakeThis key={eventId} row={row} eventId={eventId} viewVersion={body?.version || ''} /> : null}
+        grid={eventId && live ? cards => <IdeaCase key={eventId} eventId={eventId} viewVersion={body?.version || ''} now={now} lead={cards} /> : null} />
     </PageLayout>
   </div>;
 }

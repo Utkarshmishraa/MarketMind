@@ -1,0 +1,140 @@
+// Owner 16 Nov 2026 (Ideas redesign by alert kind): the page's kind switcher over the ONE prepared read. The server
+// (core/ideas/desk_view_kinds.py) gives every row its kind, side, underlying and the kind's fact row, and the view its
+// switcher (`kinds`: what each kind watches, its side chips, a side MarketMind does not produce with its plain line).
+// This file only counts and filters the served rows by kind, side and underlying, and says why a kind is empty.
+// Pure: no DOM, fetch, storage or clock. Retires the 13 Nov instrument / side / index buttons (T-3462, T-3660).
+import {INDEX_LIST, indexRoot} from '@/lib/indices';
+
+/** The switcher, in the owner's order. */
+export const KINDS = Object.freeze([['index_options', 'Index options'], ['stock_options', 'Stock options'],
+  ['stocks', 'Stocks'], ['strategies', 'Strategies and hedges'], ['all', 'All']]);
+export const KIND_IDS = Object.freeze(KINDS.map(([k]) => k));
+export const NOT_YET = 'MarketMind does not produce these yet.';
+
+// A body served before the kinds existed (a replay or review day read from an older build): the rows' group says the
+// kind, the label the side, and the switcher falls back to these sides (the words the server serves today).
+const GROUP_KIND = Object.freeze({index_option: 'index_options', index_level: 'index_options', stock_option: 'stock_options',
+  stock: 'stocks', strategy: 'strategies', pick: 'stock_options'});
+const OPTION_SIDES = [{id: 'call', label: 'Buy calls', produced: true}, {id: 'put', label: 'Buy puts', produced: true},
+  {id: 'sell', label: 'Sell options', produced: false, line: NOT_YET}];
+const FALLBACK = Object.freeze({
+  index_options: {title: 'Index options', watches: '', covers: [], sides: OPTION_SIDES},
+  stock_options: {title: 'Stock options', watches: '', covers: [], sides: OPTION_SIDES},
+  stocks: {title: 'Stocks', watches: '', covers: [], sides: [{id: 'buy', label: 'Buy', produced: true}]},
+  strategies: {title: 'Strategies and hedges', watches: '', covers: [], sides: [
+    {id: 'debit', label: 'Debit spreads and straddles', produced: true}, {id: 'credit', label: 'Credit spreads and condors', produced: true},
+    {id: 'hedge', label: 'Hedges for your holdings', produced: false, line: NOT_YET}]},
+});
+
+/** {kindId: {id, title, watches, covers, sides}} from the served `kinds` (each kind the server did not send falls back). */
+export function kindCatalogue(body) {
+  const served = Object.fromEntries((Array.isArray(body?.kinds) ? body.kinds : []).filter(k => k && FALLBACK[k.id]).map(k => [k.id, k]));
+  return Object.fromEntries(Object.entries(FALLBACK).map(([id, f]) => {
+    const s = served[id] || {};
+    const sides = (Array.isArray(s.sides) && s.sides.length ? s.sides : f.sides).filter(x => x && x.id && x.label)
+      .map(x => ({id: String(x.id), label: String(x.label), produced: x.produced !== false, line: x.line || (x.produced === false ? NOT_YET : null)}));
+    return [id, {id, title: s.title || f.title, watches: typeof s.watches === 'string' ? s.watches : f.watches,
+      covers: Array.isArray(s.covers) ? s.covers.map(String) : f.covers, sides}];
+  }));
+}
+
+/** The row's kind: served, else its group (an older body); null = a row with no instrument of its own (All only). */
+export const rowKind = row => (row && 'idea_kind' in row ? row.idea_kind || null : GROUP_KIND[row?.group] || null);
+
+/** The row's side: served, else its label ("Buy NIFTY NOV 25300 CE" = call; "Buy PNB" = buy; "Sell X" = sell). */
+export function rowSide(row) {
+  if (row && 'side' in row) return row.side || null;
+  const label = String(row?.label || '').toUpperCase();
+  if (label.startsWith('SELL ')) return 'sell';
+  const m = label.match(/(?:\d|\b)(CE|PE)\b/);
+  if (m) return m[1] === 'CE' ? 'call' : 'put';
+  return label.startsWith('BUY ') && rowKind(row) === 'stocks' ? 'buy' : null;
+}
+
+/** The row's underlying: served, else (an older body) an index root of its label. */
+export function rowUnder(row) {
+  if (row && row.underlying) return String(row.underlying);
+  const words = String(row?.label || '').trim().split(/\s+/);
+  return indexRoot(/^(buy|sell)$/i.test(words[0] || '') ? words[1] : words[0]) || null;
+}
+
+const keep = (row, kind, side, under) => (kind === 'all' || rowKind(row) === kind) && (side === 'all' || rowSide(row) === side)
+  && (under === 'all' || rowUnder(row) === under);
+
+/** The sections with only the chosen kind, side and underlying; the bands stay (act now / watch / info), each with its rows. */
+export const kindSections = (sections, kind = 'all', side = 'all', under = 'all') => (sections || [])
+  .map(s => ({...s, rows: s.rows.filter(r => keep(r, kind, kind === 'all' ? 'all' : side, kind === 'all' ? 'all' : under))}));
+
+const allRows = sections => (sections || []).flatMap(s => s.rows);
+
+/** Row counts of every kind button (All counts every row). */
+export function kindCounts(sections) {
+  const rows = allRows(sections);
+  return Object.fromEntries(KIND_IDS.map(k => [k, rows.filter(r => keep(r, k, 'all', 'all')).length]));
+}
+
+/** The side chips of a kind with their counts under the chosen underlying; `waiting`: rows of the kind with no side yet
+ *  (an index level watches both sides). */
+export function sideChips(sections, catalogue, kind, under = 'all') {
+  const k = catalogue?.[kind];
+  if (!k) return {chips: [], waiting: 0};
+  const rows = allRows(sections).filter(r => keep(r, kind, 'all', under));
+  return {chips: k.sides.map(s => ({...s, n: rows.filter(r => rowSide(r) === s.id).length})),
+    waiting: rows.filter(r => rowSide(r) === null).length};
+}
+
+const indexLabel = sym => INDEX_LIST.find(i => i.symbol === sym)?.label || sym;
+
+/** The underlyings a kind covers, with their row counts under the chosen side: what the kind watches (served covers:
+ *  the indices) first, then any other underlying a row is about. A kind with no covers lists only its rows' underlyings. */
+export function underChips(sections, catalogue, kind, side = 'all') {
+  const k = catalogue?.[kind];
+  if (!k) return [];
+  const rows = allRows(sections).filter(r => keep(r, kind, side, 'all'));
+  const names = [...k.covers];
+  for (const r of rows) { const u = rowUnder(r); if (u && !names.includes(u)) names.push(u); }
+  return names.map(id => ({id, label: indexRoot(id) ? indexLabel(indexRoot(id)) : id, n: rows.filter(r => rowUnder(r) === id).length}));
+}
+
+/** The plain line of an empty choice: a side MarketMind does not produce says so; an empty kind says what it watches.
+ *  Null when the choice has rows. */
+export function emptyLine(catalogue, kind, side, n) {
+  if (n > 0 || kind === 'all') return null;
+  const k = catalogue?.[kind];
+  if (!k) return null;
+  const s = k.sides.find(x => x.id === side);
+  if (s && !s.produced) return s.line || NOT_YET;
+  return [`Nothing in ${k.title} right now.`, k.watches].filter(Boolean).join(' ');
+}
+
+/** The lines of every side MarketMind does not produce for a kind ("Sell options: MarketMind does not produce these yet."). */
+export const notProduced = (catalogue, kind) => (catalogue?.[kind]?.sides || []).filter(s => !s.produced)
+  .map(s => `${s.label}: ${s.line || NOT_YET}`);
+
+/** The row's kind fact row as served ([{name, value}]); the row's numbers for a row with none. */
+export function rowFacts(row) {
+  const facts = (Array.isArray(row?.facts) ? row.facts : []).filter(f => f && f.name && f.value);
+  return facts.length ? facts : (Array.isArray(row?.numbers) ? row.numbers : []).filter(n => n && n.name && n.value);
+}
+
+/** A Strategy idea's legs as served. */
+export const rowLegs = row => (Array.isArray(row?.legs) ? row.legs.filter(l => typeof l === 'string' && l) : []);
+
+/** The title of the selected row's first card, by what the row is. */
+export function tradeTitle(row) {
+  if (row?.kind === 'level' || row?.kind === 'pick') return 'What it watches';
+  const kind = rowKind(row);
+  if (kind === 'strategies') return 'The setup';
+  if (kind === 'stocks') return 'The stock trade';
+  if (kind === 'index_options' || kind === 'stock_options') return 'The option trade';
+  return 'Details';
+}
+
+/** Every string the switcher draws from one body (the screen-words test: no internal codes). */
+export function kindStrings(body) {
+  const cat = kindCatalogue(body);
+  const out = [...KINDS.map(([, t]) => t)];
+  for (const k of Object.values(cat)) out.push(k.title, k.watches, ...k.sides.flatMap(s => [s.label, s.line || '']), ...notProduced(cat, k.id));
+  for (const r of Array.isArray(body?.rows) ? body.rows : []) out.push(...rowFacts(r).map(f => `${f.name} ${f.value}`), ...rowLegs(r), tradeTitle(r));
+  return out.filter(Boolean);
+}
