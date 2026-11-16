@@ -125,7 +125,7 @@ def block(data_dir: Path | None, packages: list[dict] | None, cfg: dict | None =
 
 def _raw_day_note(root: Path, at: datetime) -> str | None:
     from backtest.tools.raw_ticks import day_note
-    from collector.bars import IST
+    from shared.session import IST
     return day_note(root, at.astimezone(IST).date())
 
 
