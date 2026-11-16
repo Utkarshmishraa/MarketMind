@@ -317,9 +317,10 @@ option_lane:
       downtrend: {components: [adx, breakout, ema, market], min_agree: 3, adx_min: 20, min_di_gap: 10}
   # MM-MVP-018 (owner 11 Nov 2026): an alert is priced as it could be executed: entry at the live ask plus slippage,
   # an exit at the bid minus slippage; the round trip's estimated cost per lot is shown (ideas/ideas/option_lane/
-  # execution.py). UNCALIBRATED: no slippage has been measured yet, so 0 ticks (the cost shown is the spread alone).
+  # execution.py). UNCALIBRATED: no slippage has been measured yet; committee review 17 Nov 2026 (L27): unmeasured is not
+  # zero, so 1 tick each way until measured fills set it.
   execution:
-    slippage_ticks: 0
+    slippage_ticks: 1
   # Owner 12 Nov 2026 ("keep tuning and fixing the alert lane so the user is not overwhelmed"): optional quality filters
   # judged after the four checks (ideas/ideas/option_lane/check.py quality): a minimum premium, one tick as at most this
   # % of the premium (the contract's own tick), a tighter half-spread and more open interest than the four checks; null =

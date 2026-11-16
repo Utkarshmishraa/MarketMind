@@ -119,7 +119,8 @@ def test_a_trigger_becomes_one_alert_through_the_alert_service_with_its_delay(st
     assert result.contract == "RELIANCE26NOV1520CE" and result.quote["oi_lots"] == 300.0 and result.idea_id
     inbox = _rows(store, "SELECT * FROM notification_inbox WHERE category='OPTION_IDEA'")
     assert len(inbox) == 1 and inbox[0]["status"] == "PENDING_APPROVAL"
-    assert inbox[0]["title"].startswith("RELIANCE 1520 CE · entry 25.2 · stop ") and inbox[0]["title"].endswith("· Alert sent")
+    assert inbox[0]["title"].startswith("RELIANCE 1520 CE · entry 25.25 · stop ")
+    assert inbox[0]["title"].endswith("· Alert sent")
     assert "OI 300 lots" in inbox[0]["title"] and "spread 0.6%" in inbox[0]["title"] and "· 5 s" in inbox[0]["title"]
     # T-3549: on the live store the alert waits for the Desk's confirmation step (no sound yet, nothing to take back);
     # its NEW_IDEA is held as one CONFIRMING track naming the Desk row (test_t3549_alert_lifecycle drives the send)

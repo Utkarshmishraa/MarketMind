@@ -8578,7 +8578,7 @@ settings:
         uptrend: {components: [adx, breakout, ema, market], min_agree: 3, adx_min: 20, min_di_gap: 10}
         sideways: {components: [adx, breakout, ema, market], min_agree: 3, adx_min: 20, min_di_gap: 0}
         downtrend: {components: [adx, breakout, ema, market], min_agree: 3, adx_min: 20, min_di_gap: 10}
-    execution: {slippage_ticks: 0}
+    execution: {slippage_ticks: 1}
     quality: {enabled: true, min_premium: 20, max_tick_pct: 0.25, max_half_spread_pct: null, min_oi_lots: null}
     max_open_alerts: 3
     exit_plan: close
@@ -8704,9 +8704,9 @@ settings:
     kind: yaml
     file: core/config/ideas.yaml
     path: option_lane.execution
-  default: {slippage_ticks: 0}
+  default: {slippage_ticks: 1}
   label: Options alert lane execution pricing
-  meaning: 'MM-MVP-018 (owner 11 Nov 2026). Every lane alert is priced as it could be executed, never at the last traded price or the middle of the spread: the entry is the live ask plus slippage_ticks of the contract''s tick, an exit the live bid minus the same slippage, and the estimated round-trip cost per lot ((ask - bid + 2 x slippage) x lot size: the spread crossed twice plus slippage, before charges) is shown on the alert and stored with the quote time in its audit. At 0 the entry is the ask, exactly as before.'
+  meaning: 'MM-MVP-018 (owner 11 Nov 2026). Every lane alert is priced as it could be executed, never at the last traded price or the middle of the spread: the entry is the live ask plus slippage_ticks of the contract''s tick, an exit the live bid minus the same slippage, and the estimated round-trip cost per lot ((ask - bid + 2 x slippage) x lot size: the spread crossed twice plus slippage, before charges) is shown on the alert and stored with the quote time in its audit. Default 1 tick (committee review 17 Nov 2026, L27): every entry is the ask plus one tick, every exit the bid minus one tick, so every cost line and paper result includes one tick each way; at 0 the entry is the ask.'
   unit: ticks
   range: 'a whole number 0-20'
   risk_class: TRADING_RULE
@@ -8714,7 +8714,7 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Ask your developer or assistant to make the change.'
-  note: 'No slippage has been measured on lane alerts yet, so 0 ticks: the cost shown is the spread alone. Set it from measured fills (the trade journal''s fill vs the alert''s ask) before relying on the cost line.'
+  note: 'No slippage has been measured on lane alerts yet. Was 0 ticks (the spread alone); 1 tick from 17 Nov 2026 because unmeasured is not zero (committee review L27). Set it from measured fills (the trade journal''s fill vs the alert''s ask) before relying on the cost line.'
 - id: rules.option_lane_quality
   group: rules
   source:
