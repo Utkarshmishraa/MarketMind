@@ -7,7 +7,7 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {fixed} from '@/lib/ui-core/money.js';
 import {istDateTimeLong, istTickFormatter} from '@/lib/ist-format';
-import {chartInteractionOptions, defaultWindow, stepCrosshairIndex, wireChartInteraction, wireTouchPan, zoomChart} from '@/lib/chart-interaction';
+import {chartInteractionOptions, defaultWindow, setLogicalRange, stepCrosshairIndex, visibleTimeRange, wireChartInteraction, wireTouchPan, zoomChart} from '@/lib/chart-interaction';
 import {createLineSeriesAdder} from '@/lib/chart-line-series';
 import {loadChartLibrary} from '@/lib/chart-library';
 import {TREND_LINE_STYLE, indicatorColor, needsOlder, seriesPoints, trendBreakMarkers} from '@/lib/chart-history';
@@ -120,7 +120,7 @@ export function useChartCanvas({decided, timeSync, d, drawnLive, pairAlign, alig
       markersRef.current = createSeriesMarkers ? createSeriesMarkers(s.candle, []) : null;
       chart.timeScale().subscribeVisibleLogicalRangeChange(logical => {
         // panning re-derives the levels of the range in view (a quarter second after it stops)
-        const r = chart.timeScale().getVisibleRange();
+        const r = visibleTimeRange(chart);   // T-3570: null (never a throw) while the time scale has no bar yet
         clearTimeout(visibleTimer.current);
         visibleTimer.current = setTimeout(() => visibleRef.current?.(r ? {from: Number(r.from), to: Number(r.to)} : null), 250);
         if (armedRef.current && needsOlder(logical, {})) olderRef.current?.();
@@ -224,7 +224,7 @@ export function useChartCanvas({decided, timeSync, d, drawnLive, pairAlign, alig
     setFocusedLevel(null);
     try { chart.priceScale('right').setAutoScale(true); } catch { /* not laid out yet */ }
     const win = defaultWindow((seriesRef.current.candle?.data() || []).map(b => b.time), rangeStart, RIGHT_OFFSET);
-    if (win) chart.timeScale().setVisibleLogicalRange(win); else chart.timeScale().fitContent();
+    if (!setLogicalRange(chart, win)) chart.timeScale().fitContent();
   };
   const onZoom = useCallback(direction => {
     if (direction === 'fit') { resetRef.current(); return; }
