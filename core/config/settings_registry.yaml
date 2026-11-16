@@ -10687,6 +10687,25 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'House conventions; no exchange source sets them and no recorded multi-leg fills exist to measure them.'
+- id: rules.multileg_paper_exits
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/multileg_certification.yaml
+    path: exits
+  default:
+    credit_stop_multiple: 2.0
+  label: Multi-leg stop of a credit structure
+  meaning: 'Owner 16 Nov 2026 night. The stop of a CREDIT multi-leg structure (a credit spread, the iron condor) in the paper record and on its Strategy idea card: exit when buying the structure back costs credit_stop_multiple times the credit received (a loss of multiple - 1 credits), never more than the structure''s max loss. The card says it in those words ("received Rs X, exit if it costs Rs 2X to close"). A debit structure keeps the template''s stop as a share of the debit paid. The research templates are unchanged.'
+  unit: times the credit received
+  range: above 1
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Read by core/shared/contracts/multileg_exits.py for the paper record exits (backtest.research.package_exit through backtest.multileg_quotes) and the Strategy idea card line; SIMULATED / PAPER rows only, nothing is gated or alerted.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'House start value 2 (the lead''s choice, a loss of one credit); no recorded multi-leg fills exist to calibrate it. A change is a new certification version.'
 - id: rules.multileg_certification
   group: rules
   source:
@@ -10701,11 +10720,12 @@ settings:
     small_edge_t: 1.0
     max_drawdown_share_of_margin: 1.5
     worst_loss_share_of_margin: 1.0
-    holdout_from: '2027-01-04'
-    holdout_to: '2027-01-29'
+    replayed_share_max: 0.5
+    holdout_from: '2026-12-15'
+    holdout_to: '2026-12-31'
     holdout_min_trades: 10
   label: Multi-leg certification rule
-  meaning: 'Owner 16 Nov 2026. When a multi-leg Strategy idea family (a template on one index) is certifiable on its LIVE paper record (stress-cost net): enough development sessions and trades, mean net above 0 with a session-clustered t at the Bonferroni bound of alpha over the variants tried, drawdown and worst loss within their shares of the margin, then a frozen out-of-sample window read once after its last day. Certifiable only; takeable needs the owner''s approval in the gate store.'
+  meaning: 'Owner 16 Nov 2026. When a multi-leg Strategy idea family (a template on one index) is certifiable on its paper record (stress-cost net): enough development sessions and trades, mean net above 0 with a session-clustered t at the Bonferroni bound of alpha over the variants tried, drawdown and worst loss within their shares of the margin, then a frozen out-of-sample window read once after its last day and once its trades have closed. Owner 16 Nov 2026 night ("see if you can expedite it"): the development record may count ideas the live proposer forms on RECORDED quote tapes of past sessions (the set replayed from recorded quotes, its own table) for at most replayed_share_max of the required sessions and of the required trades, newest sessions first; the forward paper record supplies the rest and the window is read on forward rows only. Why at most half: a replayed idea uses the same proposer, quotes and engine but was never shown live and the tapes hold only contracts the app happened to read, so the forward record stays the larger part of the evidence. The window 15 - 31 Dec 2026 is the first forward window after the rule and the templates were frozen (17 Nov 2026): one idea per family per session means 30 trades need 30 sessions, 10 may be replayed, so the forward record runs 16 Nov - 14 Dec and the window holds 12 sessions (25 Dec is a holiday); before it was 4 - 29 Jan 2027. Every other test is unchanged. Certifiable only; takeable needs the owner''s approval in the gate store.'
   unit: block
   range: see keys
   risk_class: TRADING_RULE
@@ -10921,6 +10941,67 @@ settings:
   enforcement_evidence: ai/src/aiad/news/extract.py daily_cap, _take_call; ai/tests/test_news_extract.py
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: storage.gate_versions
+  group: data
+  source:
+    kind: yaml
+    file: core/config/storage_retention.yaml
+    path: gate_versions
+  default:
+    enabled: false
+    keep_newest: 5
+  label: Old backtest gate versions (retention)
+  meaning: 'DB audit 17 Nov 2026: the backtest gate store keeps every config version''s results (50 versions, ~350 MB on 16 Nov, ~10 MB per new version). With enabled, the after-close job run_retention keeps the newest keep_newest versions, the current one, a running one and every version a certification, approval or go-live press names; the cells and example trades of the others are packed for the external drive and removed only behind its verified copy, then the file is compacted.'
+  unit: block (switch, versions)
+  range: 'keep_newest >= 1'
+  risk_class: OPERATIONS
+  status: DECISION_PENDING
+  enforcement: ENFORCED
+  enforcement_evidence: core/backtest/sandbox/store_retention.py gate_plan, gate_night; core/backtest/tests/test_db_audit_store_retention.py
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'Owner review: is 5 the right number, and may it be switched on? Also needs Mirror-Archive.ps1 to copy gate-versions=* packages (lead).'
+- id: storage.migration_backups
+  group: data
+  source:
+    kind: yaml
+    file: core/config/storage_retention.yaml
+    path: migration_backups
+  default:
+    enabled: false
+    keep_newest: 2
+    keep_days: 14
+  label: Copies made before database upgrades (retention)
+  meaning: 'DB audit 17 Nov 2026: each database upgrade keeps a full copy (backups/*.bak, 2.3 GB on 16 Nov, no rule). With enabled, run_retention keeps the newest keep_newest copies of each database and every copy younger than keep_days; older ones are packed for the external drive and removed only behind its verified copy. Only folders the jobs container may write are reached.'
+  unit: block (switch, copies, days)
+  range: 'keep_newest >= 1, keep_days >= 1'
+  risk_class: OPERATIONS
+  status: DECISION_PENDING
+  enforcement: ENFORCED
+  enforcement_evidence: core/backtest/sandbox/store_retention.py backup_candidates, backups_night; core/backtest/tests/test_db_audit_store_retention.py
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'Owner review: 2 copies and 14 days, and switching it on. Also needs Mirror-Archive.ps1 to copy migration-backup=* packages (lead).'
+- id: storage.compaction
+  group: data
+  source:
+    kind: yaml
+    file: core/config/storage_retention.yaml
+    path: compaction
+  default:
+    min_free_mb: 200
+    min_free_ratio: 0.2
+  label: Gate store compaction after the old versions leave
+  meaning: 'After storage.gate_versions removed rows, shared.observability.compaction gives the space back: one full VACUUM when at least min_free_mb and min_free_ratio of the file are free, afterwards PRAGMA incremental_vacuum. The same values as the operations database''s compaction.'
+  unit: block (MB, ratio)
+  range: 'min_free_mb > 0, 0 < min_free_ratio <= 1'
+  risk_class: OPERATIONS
+  status: OWNER_CHOICE
+  choice: 'T-1023: an operations bound of the app itself (disk housekeeping); no market behaviour is measured by it.'
+  enforcement: ENFORCED
+  enforcement_evidence: core/backtest/sandbox/store_retention.py night -> shared.observability.compaction.compact
+  decided_by: ARCHITECT
+  how_to_change: 'Ask your developer or assistant to make the change.'
 ignored:
 - file: core/config/strategy_ideas.yaml
   pattern: schema_version
@@ -11462,7 +11543,7 @@ code_constants:
      reason: "T-3495: how often the AI use mark for the host watchdog is rewritten at most: plumbing with no trading value"}
   - {file: core/ideas/operations_logs.py, class: OPERATIONS, names: ["DAY_SCAN_MAX_BYTES", "PINNED_MAX", "SCAN_MAX"],
      reason: "T-3414: how many log rows the Logs read scans, returns and pins; T-3477: the bytes one Whole day answer reads: plumbing with no trading value"}
-  - {file: core/ideas/operations.py, class: OPERATIONS, names: ["SLOW_CACHE_SECONDS"],
+  - {file: core/ideas/operations.py, class: OPERATIONS, names: ["SLOW_CACHE_SECONDS", "SLOW_SETTLED_SAVE_SECONDS", "SLOW_SETTLED_VERSION"],
      reason: "T-1661 dev tooling: how often the slow pages/APIs list and the 24 h request rows are recomputed (cache ages): plumbing with no trading value"}
   - {file: core/ideas/alert_history.py, class: OPERATIONS, names: ["MAX_TEXT", "SCAN_LIMIT", "SYNC_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
@@ -11486,6 +11567,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/backtest_freshness.py, class: OPERATIONS, names: ["_CACHE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/kept_on_disk.py, class: OPERATIONS, names: ["SCHEMA"],
+     reason: "DB audit 17 Nov 2026: the format number of a kept read answer on disk; plumbing with no trading value"}
   - {file: core/ideas/backtest_view.py, class: OPERATIONS, names: ["REGISTER_MAX_AGE_S", "DEFAULT_RETRY"],
      reason: "T-3273: how often the Backtest page's kept register part is rebuilt behind the read (a cache age); T-3545: the fallback copy of config/ideas.yaml backtest_view_retry (row ops.backtest_view_retry), used only when the file is unreadable: plumbing with no trading value"}
   - {file: core/ideas/alerts/news_context.py, class: OPERATIONS, names: ["FETCH_TIMEOUT_S", "RETRY_SECONDS", "LATER_SECONDS", "MAX_READS_PER_RUN", "MAX_LINKS"],
@@ -11768,6 +11851,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/backtest/sandbox/run_retention.py, class: OPERATIONS, names: ["GZIP_LEVEL", "KEEP_DESK_STORES", "MAX_WAITING_PACKAGES"],
      reason: "T-3112 file retention: how many test runs stay whole on disk, how many packages may wait for the external drive, the gzip level; no trading value"}
+  - {file: core/backtest/sandbox/store_retention.py, class: OPERATIONS, names: ["GZIP_LEVEL", "MAX_WAITING_PACKAGES"],
+     reason: "DB audit 17 Nov 2026 store retention: how many packages may wait for the external drive, the gzip level; no trading value"}
   - {file: core/collector/bars.py, class: MATH, names: ["TF_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
   - {file: core/collector/bars_read.py, class: OPERATIONS, names: ["BARS_READ_MAX", "HOLES_KEPT", "IDLE_FINAL_MARGIN_S", "IDLE_MAX_TICK_AGE_S"],

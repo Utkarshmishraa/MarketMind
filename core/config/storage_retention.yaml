@@ -1,0 +1,28 @@
+# Storage retention rules of the after-close run_retention job (DB audit 17 Nov 2026; core/backtest/sandbox/store_retention.py).
+# Owner rule (6 Nov 2026): data on D: is deleted only once a verified copy is on the external drive E:. Both rules below
+# therefore pack what they would remove into the archive outbox first (shared.contracts.archive_copy) and remove it only
+# behind Mirror-Archive.ps1's verified receipt for exactly that package. Every value is an ARCHITECT proposal for the
+# owner's review (settings registry storage.*: DECISION_PENDING); both rules stay off until the owner says yes AND
+# Mirror-Archive.ps1 copies the two new package kinds (gate-versions=*, migration-backup=*).
+gate_versions:
+  # The backtest gate store (replay-data backtest/gate.sqlite3) keeps every config version's cells for good: 50 versions,
+  # ~29.5k cells each, ~350 MB of the 380 MB file on the 16 Nov copy, ~10 MB more per new version. Kept always: the
+  # newest keep_newest versions (by their newest run), the version the code computes now, a version with a run still
+  # RUNNING, and every version a certification, an approval action or a go-live press names. Only the cells and the
+  # example trades of the other versions go (the runs table keeps every run's row).
+  enabled: false
+  keep_newest: 5
+migration_backups:
+  # The VACUUM INTO copy each database upgrade takes (shared.observability.sqlite_migrations, <db folder>/backups/*.bak),
+  # kept for good today (2.3 GB across volumes on 16 Nov). Kept always: the newest keep_newest copies of each database
+  # and every copy younger than keep_days. Only the folders the jobs container may write are reached (jobs-state,
+  # replay-data, insight-data-state); the decisions, trades and broker volumes are mounted read-only or not at all.
+  enabled: false
+  keep_newest: 2
+  keep_days: 14
+compaction:
+  # After the gate rule removed rows: shared.observability.compaction on gate.sqlite3 with these thresholds (the same
+  # values as deploy/docker/data-volumes.json "compaction"): one full VACUUM only when at least min_free_mb AND
+  # min_free_ratio of the file are free, afterwards PRAGMA incremental_vacuum.
+  min_free_mb: 200
+  min_free_ratio: 0.2

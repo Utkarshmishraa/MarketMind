@@ -223,23 +223,17 @@ def _accuracy(ps: list[float], ys: list[int]) -> float | None:
     return round(sum(int((p >= 0.5) == bool(y)) for p, y in zip(ps, ys)) / len(ys), 4) if ys else None
 
 
-def skill_of(p_model: list[float], p_base: list[float], ys: list[int], sessions: list[str],
-             min_sessions: int = MIN_SKILL_SESSIONS) -> dict:
-    """Review C F-4: does the model's walk-forward Brier beat the base rate's on the same rows? {state, sessions,
-    gain, lower, words}: NOT_ENOUGH_DATA under ``min_sessions`` out-of-sample sessions; else a session-clustered
-    bootstrap (whole sessions resampled, seeded) of the Brier gain (base - model): BEATS_BASE_RATE only when its
-    ``SKILL_LOWER`` quantile is above zero."""
+def _gain_bound(p_model: list[float], p_ref: list[float], ys: list[int], sessions: list[str]) -> tuple[int, float, float]:
+    """(sessions, Brier gain of the model over the reference, its seeded session-clustered bootstrap lower bound)."""
     import random
     per: dict[str, list[float]] = {}
-    for pm, pb, y, s in zip(p_model, p_base, ys, sessions):
+    for pm, pr, y, s in zip(p_model, p_ref, ys, sessions):
         d = per.setdefault(s, [0.0, 0.0])
-        d[0] += (pb - y) ** 2 - (pm - y) ** 2
+        d[0] += (pr - y) ** 2 - (pm - y) ** 2
         d[1] += 1
-    k = len(per)
-    if k < min_sessions:
-        return {"state": NOT_ENOUGH, "sessions": k, "gain": None, "lower": None,
-                "words": f"not enough data: {k} sessions measured out of sample (at least {min_sessions} needed)"}
-    cells = list(per.values())
+    cells, k = list(per.values()), len(per)
+    if not k:
+        return 0, 0.0, 0.0
     gain = sum(c[0] for c in cells) / sum(c[1] for c in cells)
     rng = random.Random(SKILL_SEED)
     boot = []
@@ -247,11 +241,40 @@ def skill_of(p_model: list[float], p_base: list[float], ys: list[int], sessions:
         pick = [cells[rng.randrange(k)] for _ in range(k)]
         boot.append(sum(c[0] for c in pick) / sum(c[1] for c in pick))
     boot.sort()
-    lower = boot[int(SKILL_LOWER * len(boot))]
+    return k, gain, boot[int(SKILL_LOWER * len(boot))]
+
+
+def simple_reader(facts: Mapping, base: float) -> float:
+    """Workstream C (17 Nov 2026): the simple baseline the model must also beat: the similar-alert win share known before
+    the alert (the facts' ``similar`` block), else the base rate. On the 16 Nov walk-forward (12 sessions, 1,038 alerts)
+    it scored Brier 0.2140 against the model's 0.2213 and the base rate's 0.2334."""
+    win = features(facts).get("similar_win")
+    return base if win is None else min(0.99, max(0.01, float(win)))
+
+
+def skill_of(p_model: list[float], p_base: list[float], ys: list[int], sessions: list[str],
+             min_sessions: int = MIN_SKILL_SESSIONS, p_simple: list[float] | None = None) -> dict:
+    """Review C F-4: does the model's walk-forward Brier beat the base rate's on the same rows? {state, sessions,
+    gain, lower, words}: NOT_ENOUGH_DATA under ``min_sessions`` out-of-sample sessions; else a session-clustered
+    bootstrap (whole sessions resampled, seeded) of the Brier gain (base - model): BEATS_BASE_RATE only when its
+    ``SKILL_LOWER`` quantile is above zero. Workstream C (17 Nov 2026): with ``p_simple`` (``simple_reader`` on the same
+    rows) the model must ALSO beat that simple baseline the same way (``vs_simple``), or it is DOES_NOT_BEAT."""
+    k, gain, lower = _gain_bound(p_model, p_base, ys, sessions)
+    if k < min_sessions:
+        return {"state": NOT_ENOUGH, "sessions": k, "gain": None, "lower": None,
+                "words": f"not enough data: {k} sessions measured out of sample (at least {min_sessions} needed)"}
     state = BEATS if lower > 0 else NO_SKILL
     words = (f"beats the base rate: Brier gain {gain:.4f}, lower bound {lower:.4f} over {k} sessions" if state == BEATS
              else f"does not beat the base rate: Brier gain {gain:.4f}, lower bound {lower:.4f} over {k} sessions")
-    return {"state": state, "sessions": k, "gain": round(gain, 6), "lower": round(lower, 6), "words": words}
+    out: dict[str, Any] = {"state": state, "sessions": k, "gain": round(gain, 6), "lower": round(lower, 6), "words": words}
+    if p_simple is not None:
+        _, g2, l2 = _gain_bound(p_model, p_simple, ys, sessions)
+        out["vs_simple"] = {"gain": round(g2, 6), "lower": round(l2, 6), "reader": "similar-alert win share"}
+        if state == BEATS and l2 <= 0:
+            out["state"] = NO_SKILL
+            out["words"] = (f"does not beat the similar-alert win share: Brier gain {g2:.4f}, lower bound {l2:.4f} over "
+                            f"{k} sessions (it beats the base rate by {gain:.4f})")
+    return out
 
 
 def skilled(model: Mapping | None) -> bool:
@@ -324,15 +347,17 @@ def train(examples: list[Mapping], *, trained_at: datetime | None = None,
             continue
         core = fit_core([feats[k] for k in tr], [ys[k] for k in tr])
         base = sum(ys[k] for k in tr) / len(tr)
-        folds.append((now, [logit(core, feats[k]) for k in te], [ys[k] for k in te], base))
-    p_raw, p_cal, p_base, y_oos, s_oos = [], [], [], [], []
-    for j, (session, scores, labels, base) in enumerate(folds):
-        earlier_s = [s for f in folds[:j] for s in f[1]]    # never a later session (review C F-4)
+        folds.append((now, [logit(core, feats[k]) for k in te], [ys[k] for k in te], base,
+                      [simple_reader(dev_rows[k]["facts"], base) for k in te]))
+    p_raw, p_cal, p_base, y_oos, s_oos, p_simple = [], [], [], [], [], []
+    for j, (session, scores, labels, base, simple) in enumerate(folds):
+        earlier_s = [x for f in folds[:j] for x in f[1]]    # never a later session (review C F-4)
         earlier_y = [y for f in folds[:j] for y in f[2]]
         a, b = _platt(earlier_s, earlier_y)
         p_raw += [_sigmoid(s) for s in scores]
         p_cal += [_sigmoid(a + b * s) for s in scores]
         p_base += [base] * len(labels)
+        p_simple += simple
         y_oos += labels
         s_oos += [session] * len(labels)
     core = fit_core(feats, ys)
@@ -341,11 +366,12 @@ def train(examples: list[Mapping], *, trained_at: datetime | None = None,
     metrics = {"n_out_of_sample": len(y_oos), "folds": len(folds),
                "fold_sessions": [f[0] for f in folds], "base_rate_out_of_sample": round(sum(y_oos) / len(y_oos), 4) if y_oos else None,
                "brier_model": brier_model, "brier_model_uncalibrated": _brier(p_raw, y_oos), "brier_base_rate": brier_base,
+               "brier_simple_reader": _brier(p_simple, y_oos),
                "accuracy_model": _accuracy(p_cal, y_oos), "accuracy_base_rate": _accuracy(p_base, y_oos),
                "basis": "walk-forward over development sessions (expanding window, one session per fold); "
                         "calibration of each fold fitted on the earlier folds only; base rate = the fold's "
                         "training-window share; skill = session-clustered bootstrap of the Brier gain"}
-    skill = skill_of(p_cal, p_base, y_oos, s_oos)
+    skill = skill_of(p_cal, p_base, y_oos, s_oos, p_simple=p_simple)
     out.update(ready=True, beats_base=skill["state"] == BEATS, skill=skill, metrics=metrics,
                platt=[round(a, 6), round(b, 6)],
                features=core["features"], dropped=core["dropped"],

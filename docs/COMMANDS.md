@@ -247,11 +247,16 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && nice -n 10 python -m back
 # the after-close paper_ledger job (ideas/paper_multileg.py; table paper_multileg in the paper-ledger file; report backtest/multileg_quotes/certification.json).
 # Replay on recorded quotes (SIMULATED; the ideas JSON = Strategy idea alerts {alert_id, session, first_fired_at, detail}; run from a Linux copy, known problem 22):
 python -m backtest.multileg_quotes replay --tapes <live_sessions root> --ideas <ideas.json> --from 2026-11-12 --to 2026-11-16 --out <report.md> [--json <rows.json>]
-docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.multileg_certify show"   # every family's state in words
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.multileg_certify show"   # every family's state in words + its earliest date
+# Replayed from recorded quotes (owner 16 Nov 2026 night; SIMULATED, its own table paper_multileg_replayed, counts at most half of the sessions and trades):
+# the live proposer on past tapes, inputs cut at each decision. <root> = a restore ON E: of replay-data (live_sessions, catalogue/snapshots, minute_history/minute + day).
+# Heavy: off-market only, one replay at a time, nice 19, 2048 MB (the scratchpad wrapper waits for scripts/heavy-run.sh's lock); D: needs 60 GB free.
+python -m backtest.multileg_retro run --data <root> --from 2026-10-16 --to 2026-11-13 --exit-tapes <extra tape root> --ledger <paper ledger> --out <report.md> --json <rows.json>
+python -m backtest.multileg_certify register   # once per frozen rule version: the window as every family's CANDIDATE window in core/backtest/holdout_spent.jsonl (refused if read)
 # Owner only: approve a CERTIFIED family (takeable from then on) or withdraw it, through the existing go-live press (backtest.core.go_live):
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.multileg_certify approve IRON_CONDOR NIFTY --who owner"
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.multileg_certify withdraw IRON_CONDOR NIFTY --who owner"
-# Tests (WSL, from core): pytest backtest/tests/test_multileg_certification_path.py ideas/tests/test_multileg_paper_record.py backtest/tests/test_t3553_package_sources_exit.py
+# Tests (WSL, from core): pytest backtest/tests/test_multileg_certification_path.py backtest/tests/test_multileg_expedite.py ideas/tests/test_multileg_paper_record.py ideas/tests/test_multileg_expedite_card.py backtest/tests/test_t3553_package_sources_exit.py
 # T-3611 step 7 news and macro event studies (pre-registered in backtest/studies/t3611_event_studies_preregistration.json; availability-based:
 # visible at the news store's first sight, never published_at; forward sessions after 15 Nov only; thin tries INSUFFICIENT; output
 # backtest/event_studies/latest.json, known-before reads cached in snapshots.jsonl beside it). Off-market only:
