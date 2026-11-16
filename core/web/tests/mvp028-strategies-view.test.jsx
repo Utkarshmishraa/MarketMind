@@ -36,10 +36,10 @@ describe('MVP 028 System › Strategies', () => {
     expect(out).toContain('data-kpi="verdict">No opportunity|');
     // T-3409: on Setup the subscription share is the Collector card's row (its strip keeps six tiles)
     expect(out).not.toContain('data-kpi="coverage"');
-    expect(out).toMatch(/data-glance="subscribed"[\s\S]*?of/);
+    expect(out).toMatch(/data-glance="updated"[\s\S]*?4,300 of 5,000/);
     expect(out).toContain('data-kpi="regime">Uptrend|');
     expect(out).toContain('Collector and coverage');
-    expect(out).toMatch(/Gap[\s\S]*?300/);
+    expect(out).toMatch(/BANKNIFTY 26 Nov options[\s\S]*?300 not watched/);
     expect(out).toContain('Sideways → Uptrend');
     expect(out).toContain('post-initial-tuning comparison — not independent validation');
     expect(out).toContain('lane-regime-router');
@@ -120,5 +120,32 @@ describe('MVP 028 System › Strategies', () => {
     expect(r.sentence).toMatch(/\+\d more$/);
     const none = row({...BODY, collector: {...BODY.collector, late_ticks: {total: 0, top: []}}});
     expect([none.value, none.sentence]).toEqual(['0', 'No tick came after its bar closed']);
+  });
+
+  it('T-3710: after the close the collector card counts what was updated today and nothing watches; gaps name their group', () => {
+    const closed = {...BODY, phase: 'closed', collector: {...BODY.collector, ws: 'idle',
+      coverage: {...BODY.collector.coverage, subscribed: 0, not_subscribed: 5000, received: 4300, pct: 0}}};
+    const card = strategyCards(closed).find(c => c.id === 'collector');
+    const updated = card.rows.find(r => r.key === 'updated');
+    expect([updated.label, updated.value, updated.level]).toEqual(['Updated today', '4,300 of 5,000', 'info']);
+    expect(card.rows.some(r => r.label === 'Subscribed' || r.label === 'Gap')).toBe(false);
+    expect(card.rows.filter(r => r.level !== 'info')).toEqual([]);
+    expect(card.rows.find(r => r.key === 'gap-0')).toMatchObject({label: 'BANKNIFTY 26 Nov options', value: '300 not watched'});
+    const live = strategyCards(BODY).find(c => c.id === 'collector');
+    expect(live.rows.find(r => r.key === 'gap-0').level).toBe('watch');   // in session a gap still watches
+  });
+
+  it('T-3699: capacity names each scenario and its most used index and side, never a code or a sum', () => {
+    const budgets = [
+      {id: 'S3', name: 'Bearish breakdown after consolidation', limit: 2, full: true,
+        most: {root: 'MIDCPNIFTY', side: 'PE', words: 'MIDCPNIFTY puts', used: 2, full: true},
+        by: [{root: 'MIDCPNIFTY', side: 'PE', words: 'MIDCPNIFTY puts', used: 2, full: true}, {root: 'NIFTY', side: 'PE', words: 'NIFTY puts', used: 1, full: false}]},
+      {id: 'S1', name: 'Bearish trend day', limit: 2, full: false, most: null, by: []}];
+    const card = strategyCards({...BODY, capacity: {...BODY.capacity, budgets}}).find(c => c.id === 'capacity');
+    const [s3, s1] = card.rows.filter(r => r.key.startsWith('budget-'));
+    expect([s3.label, s3.value, s3.level]).toEqual(['Bearish breakdown after consolidation', 'MIDCPNIFTY puts 2 of 2', 'watch']);
+    expect(s3.sentence).toContain('MIDCPNIFTY puts 2, NIFTY puts 1');
+    expect([s1.label, s1.value, s1.level]).toEqual(['Bearish trend day', '0 of 2 each', 'info']);
+    expect(card.rows.map(r => `${r.label} ${r.value}`).join(' ')).not.toMatch(/\bS[0-9]\w*\b|3 of 2/);
   });
 });

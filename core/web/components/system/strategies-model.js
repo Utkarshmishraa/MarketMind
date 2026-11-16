@@ -54,17 +54,20 @@ export function strategyCards(body) {
   ], note: body.session_is_today === false && body.session ? `Last session with a decision: ${body.session}` : null};
   const cards = [head];
   const col = body.collector;
+  // T-3710: outside the session the sockets are idle by design; a row only watches in session
+  const inSession = body.phase === 'session';
   cards.push(ok(col) ? {id: 'collector', title: 'Collector and coverage', urgency: LEVEL[col.tone] || 'info', rows: [
     {key: 'capture', label: 'Capture', value: col.word, level: LEVEL[col.tone] || 'info', sentence: col.text},
-    ...(col.coverage ? [{key: 'subscribed', label: 'Subscribed', value: `${n(col.coverage.subscribed)} of ${n(col.coverage.intended)}`,
-      level: col.coverage.not_subscribed ? 'watch' : 'info', sentence: `${n(col.coverage.subscribed)} of ${n(col.coverage.intended)} intended F&O contracts subscribed (${col.coverage.pct ?? '—'}%)`},
-    {key: 'received', label: 'Updated today', value: n(col.coverage.received), level: 'info'}] : []),
+    ...(col.coverage ? [{key: 'updated', label: 'Updated today', value: `${n(col.coverage.received)} of ${n(col.coverage.intended)}`,
+      level: inSession && col.coverage.not_subscribed ? 'watch' : 'info',
+      sentence: `${n(col.coverage.received)} of ${n(col.coverage.intended)} intended F&O contracts updated today; ${n(col.coverage.subscribed)} subscribed now${inSession ? '' : ' (market closed)'}`}] : []),
     ...(col.coverage?.rotation ? [{key: 'rotation', label: 'Rotating today', value: `${n(col.coverage.rotation.today)} of ${n(col.coverage.rotation.pool)}`,
       level: 'info', sentence: `${n(col.coverage.rotation.today)} of the ${n(col.coverage.rotation.pool)} contracts the plan cannot hold are captured today (${n(col.coverage.rotation.subscribed)} subscribed, ${n(col.coverage.rotation.seen)} updated); all of them take about ${n(col.coverage.rotation.cycle_sessions)} sessions`}] : []),
-    ...(col.ws ? [{key: 'ws', label: 'Connection', value: col.ws, level: col.ws === 'connected' ? 'info' : 'watch',
+    ...(col.ws ? [{key: 'ws', label: 'Connection', value: col.ws, level: col.ws === 'connected' || !inSession ? 'info' : 'watch',
       sentence: `Kite connection ${col.ws}; ${n(col.reconnects_today ?? 0)} reconnects today`}] : []),
     ...(col.late_ticks ? [lateRow(col.late_ticks)] : []),
-    ...(col.gaps || []).map((g, i) => ({key: `gap-${i}`, label: 'Gap', value: n(g.count), level: 'watch', sentence: g.text})),
+    ...(col.gaps || []).map((g, i) => ({key: `gap-${i}`, label: g.label || 'Not watched', value: `${n(g.count)} not watched`,
+      level: inSession ? 'watch' : 'info', sentence: g.text})),
   ]} : failedCard('collector', 'Collector and coverage', col));
   const fr = body.freshness;
   cards.push(ok(fr) ? {id: 'freshness', title: 'Data freshness', urgency: LEVEL[fr.tone] || 'info', rows: [
@@ -98,8 +101,7 @@ export function strategyCards(body) {
   cards.push(ok(cp) ? {id: 'capacity', title: 'Capacity', urgency: cp.budgets.some(b => b.full) ? 'watch' : 'info', rows: [
     {key: 'open', label: 'Open lane alerts', value: `${n(cp.open)} · no cap`, level: 'info',
       sentence: `${n(cp.open)} open${cp.open_rows.length ? ` (${cp.open_rows.map(r => r.text).join(', ')})` : ''}; ${cp.cap_text}`},
-    ...cp.budgets.map(b => ({key: `budget-${b.id}`, label: `${b.id} today`, value: `${n(b.used)} of ${n(b.limit)}`, level: b.full ? 'watch' : 'info',
-      sentence: `${b.id}: ${n(b.used)} of its ${n(b.limit)} alerts for the session used`})),
+    ...cp.budgets.map(budgetRow),
   ]} : failedCard('capacity', 'Capacity', cp));
   const pf = body.performance;
   cards.push(ok(pf) ? {id: 'performance', title: 'Research results', urgency: 'info', note: pf.label, empty: pf.strategies.length || pf.experiments.length ? null : pf.text,
@@ -109,6 +111,15 @@ export function strategyCards(body) {
       level: 'info', sentence: `${e.name}: ${e.decision || ''} · ${e.validation || ''}`, results: e.results}))]}
     : {...failedCard('performance', 'Research results', pf), note: pf?.label});
   return cards;
+}
+
+/** T-3699: a scenario's alert budget counts per index and side (T-3693): its most used one, never a sum across them. */
+function budgetRow(b) {
+  const by = b.by || [];
+  const name = b.name || 'Scenario';
+  return {key: `budget-${b.id}`, label: name, value: b.most ? `${b.most.words} ${n(b.most.used)} of ${n(b.limit)}` : `0 of ${n(b.limit)} each`,
+    level: b.full ? 'watch' : 'info',
+    sentence: `${name}: up to ${n(b.limit)} alerts a session on each index and side; ${by.length ? `used: ${by.map(r => `${r.words} ${n(r.used)}`).join(', ')}` : 'none used yet'}`};
 }
 
 function failedCard(id, title, block) {
