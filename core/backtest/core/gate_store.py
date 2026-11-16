@@ -183,7 +183,6 @@ CREATE TABLE IF NOT EXISTS cells (
     sessions INTEGER, symbols INTEGER, peer_source TEXT, peer_n INTEGER, peer_expectancy REAL, peer_ci_low REAL,
     shrunk_expectancy REAL, as_of TEXT, run_id TEXT NOT NULL, generated_at TEXT NOT NULL,
     PRIMARY KEY (symbol, family, side, regime_key, layer, config_version));
-CREATE INDEX IF NOT EXISTS cells_family ON cells (family, side, regime_key, layer, config_version);
 CREATE INDEX IF NOT EXISTS cells_version_scope ON cells (config_version, scope);
 CREATE TABLE IF NOT EXISTS certifications (
     family TEXT NOT NULL, side TEXT NOT NULL, market_regime TEXT NOT NULL, layer TEXT NOT NULL,
@@ -632,6 +631,11 @@ class GateStore:
     def initialize(self) -> None:
         with self.connect() as conn:
             conn.executescript(SCHEMA)
+            # DB audit 17 Nov 2026: cells_family (family, side, regime_key, layer, config_version) served no query: cell()
+            # uses the primary key, cells(version[, scope]) and finish_run's DELETE use cells_version_scope (EXPLAIN on
+            # the 16 Nov copy). It held 63 MB of the 380 MB file and cost a third of finish_run's write (61 -> 40 ms per
+            # version in memory). Dropped once (753 ms on the 628k-row copy); its pages return at the next VACUUM.
+            conn.execute("DROP INDEX IF EXISTS cells_family")
             # Existing caches are user data. Add new statistics without deleting or recreating them;
             # an old cache still fails closed because its config version no longer matches.
             columns = {row[1] for row in conn.execute("PRAGMA table_info(cells)")}
