@@ -105,13 +105,16 @@ def _record_incomplete(row: Row, candle, minutes: int) -> None:
 
 
 # Owner 16 Nov 2026 ("No such restriction from now on for settings"): an index level refused for one of these checks is
-# tried again on a later 5-minute close beyond it (was: never that day). The lane's selection checks, and (T-3692) a
-# trigger the system itself failed: MISSED (decided too late, e.g. bars arrived late: 16 Nov SENSEX / BANKEX CE 09:25)
-# or a price / quote read that failed (check.PRICE: 16 Nov NIFTYNXT50 PE 09:30). The retry is a NEW candle beyond the
-# level, judged afresh by every gate, so a late or stale read never becomes a late alert. A quality refusal (spread, OI,
-# volume, depth, quality, time, contract, levels) or an alert still ends the level for the day: those gates stay closed.
+# tried again on a later 5-minute close beyond it (was: never that day); T-3703: an evening-list level the same way (13
+# Nov PAGEIND put refused 10:20 for regime, never tried again); a scanner row and a My strategy keep their own rule. The
+# lane's selection checks, and (T-3692) a trigger the system itself failed: MISSED (decided too late, e.g. bars arrived
+# late: 16 Nov SENSEX / BANKEX CE 09:25) or a price / quote read that failed (check.PRICE: 16 Nov NIFTYNXT50 PE 09:30).
+# The retry is a NEW candle beyond the level, judged afresh by every gate, so a late or stale read never becomes a late
+# alert. A quality refusal (spread, OI, volume, depth, quality, time, contract, levels) or an alert still ends the level
+# for the day: those gates stay closed.
 MISSED = "MISSED"   # = record.MISSED (record imports this module)
 RETRIED_AFTER = frozenset({"regime", "qualification", "open_cap", "scenario_off", "daily_list_full", MISSED, PRICE})
+RETRIED_SOURCES = frozenset({WATCHLIST, INDEX})   # T-3703: the evening list retries like an index level
 
 
 def _row_id(row: Row, session: date, retry_close: datetime | None) -> str:
@@ -124,9 +127,9 @@ def row_trigger(row: Row, bars: list, at: datetime, win: Window, minutes: int, s
                 decided: dict | None = None) -> Trigger | None:
     """The first closed candle of the session beyond ``row.level``, when it closed inside the window; else None.
     T-3491: for a list or index row a candle with a missing minute is never a trigger (candle incomplete, recorded).
-    ``decided`` ({trigger id: failed check, or the state when not refused}; record.decided_ids): an INDEX row whose
+    ``decided`` ({trigger id: failed check, or the state when not refused}; record.decided_ids): an INDEX or WATCHLIST row (RETRIED_SOURCES) whose
     first trigger and every retry since were refused for a RETRIED_AFTER check gives the newest closed candle beyond
-    the level as a new trigger (owner 16 Nov 2026)."""
+    the level as a new trigger (owner 16 Nov 2026; the list since T-3703)."""
     sign = SIGN[row.side]
     incomplete: list | None = [] if row.source in WHOLE_CANDLE_SOURCES else None
     candles = closed_candles(bars, minutes, win.opened, at, incomplete)
@@ -138,7 +141,7 @@ def row_trigger(row: Row, bars: list, at: datetime, win: Window, minutes: int, s
         return None
     first = beyond[0]
     trigger = _candle_trigger(row, first, minutes, session, win, None)
-    if trigger is None or row.source != INDEX or decided is None or trigger.trigger_id not in decided:
+    if trigger is None or row.source not in RETRIED_SOURCES or decided is None or trigger.trigger_id not in decided:
         return trigger
     retries = [_row_id(row, session, c.at + timedelta(minutes=minutes)) for c in beyond[1:]]
     if any(decided[tid] not in RETRIED_AFTER for tid in [trigger.trigger_id, *retries] if tid in decided):
