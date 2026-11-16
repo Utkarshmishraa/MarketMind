@@ -78,8 +78,7 @@
    "fontPx": 1
   },
   "components/chart/ChartCards.jsx": {
-   "inlineStyle": 1,
-   "table": 1
+   "inlineStyle": 1
   },
   "components/chart/ChartToolbar.jsx": {
    "inlineStyle": 1
@@ -105,9 +104,6 @@
   },
   "components/dashboard/IndexSpark.jsx": {
    "inlineStyle": 2
-  },
-  "components/dashboard/PickRow.jsx": {
-   "ownPiece": 1
   },
   "components/dashboard/TomorrowWatchlist.module.css": {
    "gridRule": 1
@@ -143,11 +139,11 @@
    "inlineStyle": 1
   },
   "components/market-insight/MarketInsight.module.css": {
-   "fontPx": 18,
+   "fontPx": 17,
    "gridRule": 5
   },
   "components/market-insight/OiAnalyticsTab.jsx": {
-   "inlineStyle": 12
+   "inlineStyle": 11
   },
   "components/market-insight/OiLadder.jsx": {
    "inlineStyle": 6
@@ -172,11 +168,7 @@
    "inlineStyle": 2
   },
   "components/market-insight/parts.jsx": {
-   "inlineStyle": 1,
-   "ownPiece": 2
-  },
-  "components/market-insight/ui.jsx": {
-   "ownPiece": 1
+   "inlineStyle": 1
   },
   "components/paper-ledger/PaperLedger.jsx": {
    "inlineStyle": 2

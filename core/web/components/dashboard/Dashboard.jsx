@@ -217,7 +217,9 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, pagePhase 
     {id: 'moves', title: `Biggest moves · ${dataIndex}`, urgency: 'info', ...heatAge,
       body: <MoversBody lists={view.moverLists} basis={ui.moversBasis} onBasis={set.moversBasis} onOpen={set.research} frozen={view.frozen} />},
   );
-  if (view.phaseCard) cards.push({id: 'phase', title: view.phaseCard.title, urgency: 'info',
+  // UI WP-2 (spec H14): off-market the evening recap leads the watch cards (then the watchlist, how it did, events, the
+  // indices: core/config/ui/order.json dashboard.closed)
+  if (view.phaseCard) cards.push({id: 'phase', title: view.phaseCard.title, urgency: pagePhase === 'closed' ? 'watch' : 'info',
     ...(view.phaseCard.asOf ? {asOf: view.phaseCard.asOf, staleAfterS: 24 * 3600} : {}), body: <PhaseCard view={view.phaseCard} />});
   // T-2771 / T-3098: Tomorrow's watchlist (RESEARCH) and how the last list did
   if (!view.ideasPrivate) cards.push(...watchlistCards(view, set.focus));

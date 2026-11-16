@@ -73,11 +73,12 @@ describe('option labels say what the number is', () => {
   });
 });
 
-describe('the 0-100 direction score is marked untested beside it', () => {
+describe('the 0-100 direction score is marked untested (UI WP-2 OC9: one footnote, the row tooltip)', () => {
   const meter = directionMeter('NIFTY', {data: {...F.DECISION, direction: 'BULLISH', confluence_score: 66}, error: '', loading: false});
   it('on the meter row and in its drawer', () => {
     const row = renderToStaticMarkup(<DirectionMeters meters={[meter]} />);
-    expect(row).toMatch(/<span data-untested="true">Untested<\/span>/);
+    expect(row.match(/data-untested/g)).toHaveLength(1);   // once, in the footnote, not on every row
+    expect(row).toMatch(/data-testid="direction-note"><span data-untested="true">Untested<\/span>: every score here\./);
     expect(row).toMatch(/title="Score 66 of 100 \(50 = neutral\)[^"]*, untested\./);
     expect(text(renderToStaticMarkup(<DirectionDetail meters={[meter]} />))).toMatch(/score 66 of 100 \(50 = neutral\)[^·]*, untested/);
   });

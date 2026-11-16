@@ -138,7 +138,8 @@ describe('T-3235 Charts rail: the next session\'s lists and the research rules f
     expect(order.indexOf(RESEARCH_FIRED_ID)).toBe(order.indexOf(SHORTLIST_ID) + 1);
     const part = id => html.split(`data-rail="${id}"`)[1].split('</section>')[0];
     expect(part(TONIGHT_ID)).toContain('data-open="true"');
-    expect(part(TONIGHT_ID)).toContain('INFY · PE');
+    // UI WP-2 (spec CH5): a list row is the name and one side chip; its facts are the row's tooltip
+    expect(part(TONIGHT_ID)).toMatch(/INFY <span class="ui-chip" data-testid="rail-chip">Down<\/span>/);
     expect(part(TONIGHT_ID)).toContain('Sector not known · level 1,450.55 · against the market');
     expect(part(TONIGHT_ID)).toMatch(/data-rail-note="">RESEARCH · For Mon 9 Nov/);
     expect(part(RESEARCH_FIRED_ID)).toContain('No rule fired today');

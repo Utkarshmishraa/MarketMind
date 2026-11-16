@@ -3,11 +3,11 @@ import { useEffect, useState } from 'react';
 import s from './MarketInsight.module.css';
 import MultiLine from './MultiLine';
 import { INSIGHT_QUERIES, useInsight } from '@/hooks/useMarketInsight';
-import { BtnGroup, DataStateBar, Panel, Pill } from './ui';
+import { BtnGroup, DataStateBar, Panel } from './ui';
 import EmptyState from '@/components/ui/EmptyState';
 import { DASH, isNum, lakhs, price, strike as fmtStrike } from './lib/format';
 import { exactMoney, fixed } from '@/lib/ui-core/money.js';
-import { SYMBOLS } from './lib/labels';
+import { chipTone, SYMBOLS } from './lib/labels';
 
 // Original price_vs_oi.js (PRICE vs OI MATRIX): settings rail (index with ‹ ›, Live / Historical, date with ‹ ›,
 // expiry, timeframe 1/3/5/15 m, strike list with ATM tag), a top bar (strike, spot, straddle, PCR, live / closed) and
@@ -71,15 +71,15 @@ export function PriceVsOiView(p) {
         <div className={s.strikeList}>
           {(d.available_strikes || []).length ? d.available_strikes.map(x => (
             <button key={x.strike} type="button" className={s.btn} aria-pressed={x.strike === k} onClick={() => setStrike(x.strike)}>
-              {fmtStrike(x.strike)} {x.is_atm ? <Pill tone="watch">ATM</Pill> : null}{x.strike === k ? ' ✓' : ''}
+              {fmtStrike(x.strike)} {x.is_atm ? <span className="ui-chip" data-tone="act">ATM</span> : null}{x.strike === k ? ' ✓' : ''}
             </button>)) : <span className={s.muted}>No strikes available</span>}
         </div>
       </Panel>
       <div className={s.column}>
         <Panel title={`${fmtStrike(k)} strike matrix`} actions={<span className={s.headerGroup}>
-          {pin ? <span data-testid="pvo-pinned"><Pill title="Opened from an alert: the cursor sits on the alert minute until you move the pointer">HISTORICAL · alert at {pin}</Pill></span> : null}
-          <Pill>Straddle: {exactMoney(d.latest?.straddle_price)}</Pill><Pill title="PE OI / CE OI of this strike">Strike PCR: {fixed(d.latest?.pcr, 3)}</Pill>
-          <Pill tone={open ? 'live' : 'neutral'}>{open ? '● LIVE' : 'MARKET CLOSED'}</Pill></span>}>
+          {pin ? <span data-testid="pvo-pinned"><span className="ui-chip" title="Opened from an alert: the cursor sits on the alert minute until you move the pointer">HISTORICAL · alert at {pin}</span></span> : null}
+          <span className="ui-chip">Straddle: {exactMoney(d.latest?.straddle_price)}</span><span className="ui-chip" title="PE OI / CE OI of this strike">Strike PCR: {fixed(d.latest?.pcr, 3)}</span>
+          <span className="ui-chip" data-tone={chipTone(open ? 'live' : 'neutral')}>{open ? '● LIVE' : 'MARKET CLOSED'}</span></span>}>
           <span className={s.small}>Spot: ≈ ₹{price(d.spot_price, 1)} · day {d.trade_date || DASH} · {d.change_basis || ''}</span>
           <DataStateBar data={data} error={error} loading={loading} session={session} now={now} />
           {pt ? <div className={s.hud}>

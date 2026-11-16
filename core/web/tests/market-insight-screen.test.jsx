@@ -373,7 +373,7 @@ describe('context band and questions', () => {
 
   it('Part 9: Q3 keeps the premium and the model IV by strike; the separate liquidity comparison is gone', () => {
     const t = T({ q: 'q3' });
-    for (const part of ['What does it cost, and how volatile is it?', 'model IV (spot, no dividend) ⓘ', '◆ MODEL', 'Contract 25000 CE', 'Premium 120.5',
+    for (const part of ['What does it cost, and how volatile is it?', 'model IV (spot, no dividend) ⓘ', 'Modelled', 'Contract 25000 CE', 'Premium 120.5',
       '11.8% at ATM 25000', 'Price vs positions', 'Option chart']) expect(t).toContain(part);
     // old code: the "Easy to trade?" card's picker, spread / volume / OI meters against the limits and the ATM ±2 quotes table
     for (const gone of ['Liquidity and cost', 'Quotes · ATM ±2', 'bid 120.4', 'limit ≤ 2%', 'Cost of 1 lot', 'Spread 0.17%', 'On this snapshot']) expect(t).not.toContain(gone);

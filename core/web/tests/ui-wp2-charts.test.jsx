@@ -10,6 +10,7 @@ import {LevelsCard, HighLowCard} from '../components/chart/ChartCards';
 import {levelName} from '../components/chart/display';
 import {PickBar} from '../components/chart/ChartToolbar';
 import {nearestLevel} from '../components/chart/chart-kpis';
+import {railGroups, railRowFace} from '../components/chart/ChartRail';
 
 const why = {levels: 'x', average: 'y'};
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
@@ -48,5 +49,14 @@ describe('Phone (CH8)', () => {
     const html = renderToStaticMarkup(<PickBar indices={[{key: 'NIFTY', label: 'Nifty'}, {key: 'BANKNIFTY', label: 'Bank Nifty'}]} selectedKey="NIFTY" onSelect={() => {}} />);
     expect(html).toContain('data-testid="chart-index-select"');
     expect(html).toMatch(/<option value="NIFTY" selected="">Nifty<\/option>/);
+  });
+});
+
+describe('Charts rail rows (CH5)', () => {
+  it('a list row is its name and one side chip; a rule title heads its rows once', () => {
+    expect(railRowFace({kind: 'list', label: 'INFY · PE', sub: 'Information Technology · level 1,450.55'})).toEqual({name: 'INFY', chip: 'Down', line: ''});
+    expect(railRowFace({kind: 'trade', label: 'NIFTY 25000 CE', sub: 'open'})).toEqual({name: 'NIFTY 25000 CE', chip: '', line: 'open'});
+    const g = railGroups([{key: 'a', group: 'Flags'}, {key: 'b', group: 'Flags'}, {key: 'c', group: 'Opening range'}]);
+    expect(g.map(x => [x.group, x.items.length])).toEqual([['Flags', 2], ['Opening range', 1]]);
   });
 });

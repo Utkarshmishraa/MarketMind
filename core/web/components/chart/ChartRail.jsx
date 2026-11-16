@@ -14,6 +14,26 @@ import styles from './LiveChart.module.css';
 export const MANUAL_WATCH_HELP = {title: 'Manual watch', help: 'Saved on this browser only; watching is never approval.'};
 const RAIL_HELP = [MANUAL_WATCH_HELP];
 
+/** UI WP-2 (spec CH5, review 16 Nov: the list rows were 25-word lines and a 20-word rule name repeated on 10 rows): a
+ *  list row is its name and ONE chip (its side in plain words); every other fact is the row's tooltip. Other rows (your
+ *  trades, manual watch) keep their short line. */
+const SIDE_WORDS = {CE: 'Up', PE: 'Down', long: 'Up', short: 'Down', 'both ways': 'Both ways'};
+export function railRowFace(it) {
+  if (it.kind !== 'list') return {name: it.label, chip: '', line: it.sub || ''};
+  const [name, side = ''] = String(it.label || '').split(' · ');
+  return {name, chip: SIDE_WORDS[side] || side, line: ''};
+}
+
+/** The rows in order with a heading before each run of rows of one group (a rule's title); rows without a group as they are. */
+export function railGroups(items) {
+  const out = [];
+  for (const it of items) {
+    const last = out[out.length - 1];
+    if (last && last.group === (it.group || '')) last.items.push(it); else out.push({group: it.group || '', items: [it]});
+  }
+  return out;
+}
+
 export function ChartRail({sections, selectedKey, onSelect, currentWatchItem, manualWatchMessage, onAddCurrentToWatch, onRemoveFromWatch}) {
   const [held, setHeld] = useState(null);
   usePageHelpLines('chart:rail', RAIL_HELP);
@@ -26,17 +46,18 @@ export function ChartRail({sections, selectedKey, onSelect, currentWatchItem, ma
   }); }, [sections]);
   const [opened, setOpened] = useState({});
   const isOpen = sec => (opened[sec.id] ?? Boolean(sec.open));
-  const rows = list => <ul className={styles.railList}>
-    {list.map(it => (
+  const rows = items => railGroups(items).map(g => <ul key={g.group || g.items[0].key} className={styles.railList} aria-label={g.group || undefined}>
+    {g.group ? <li className={styles.dim} data-rail-group="">{g.group}</li> : null}
+    {g.items.map(it => { const face = railRowFace(it); return (
       <li key={it.key}>
-        <button type="button" className={`ui-side-item ${styles.railItem}`} {...sideActive(selectedKey === it.key)} onClick={() => onSelect(it)}>
-          <span className={styles.railLabel}>{it.label}</span>
-          {it.sub ? <small className={styles.dim} title={plain(it.sub).title}>{plain(it.sub).text}</small> : null}
+        <button type="button" className={`ui-side-item ${styles.railItem}`} {...sideActive(selectedKey === it.key)} onClick={() => onSelect(it)}
+          title={it.kind === 'list' && it.sub ? plain(it.sub).text : undefined}>
+          <span className={styles.railLabel}>{face.name}{face.chip ? <> <span className="ui-chip" data-testid="rail-chip">{face.chip}</span></> : null}</span>
+          {face.line ? <small className={styles.dim} title={plain(face.line).title}>{plain(face.line).text}</small> : null}
         </button>
         {it.kind === 'watch' ? <button type="button" className={styles.watchRemove} aria-label={`Remove ${it.label} from manual watch`} onClick={() => onRemoveFromWatch(it.key)}>Remove</button> : null}
-      </li>
-    ))}
-  </ul>;
+      </li>); })}
+  </ul>);
   const section = sec => (
     <SideSection key={sec.id} as="section" className={styles.railSection} data-rail={sec.id} data-open={isOpen(sec) ? 'true' : undefined}
       data-state={sec.error ? 'unreadable' : sec.loading ? 'loading' : undefined}

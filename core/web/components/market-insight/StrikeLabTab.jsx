@@ -2,11 +2,11 @@
 import { useEffect, useState } from 'react';
 import s from './MarketInsight.module.css';
 import { INSIGHT_QUERIES, useInsight } from '@/hooks/useMarketInsight';
-import { BtnGroup, BuildupPill, DataStateBar, Panel, Pill } from './ui';
+import { BtnGroup, BuildupPill, DataStateBar, Panel } from './ui';
 import EmptyState from '@/components/ui/EmptyState';
 import { DASH, isNum, lakhs, price, strike as fmtStrike } from './lib/format';
 import { exactMoney, fixed } from '@/lib/ui-core/money.js';
-import { BUILDUP_KEYS, buildupLabel } from './lib/labels';
+import { BUILDUP_KEYS, buildupLabel, chipTone } from './lib/labels';
 
 // Original strike_lab.js (STRIKE BUILDUP LAB): pair badge with market-closed tag, Live / Historical, date picker,
 // ±5 / ±7 / ±10 strikes, All / CE / PE filter, quadrant legend with counts, one OI-change % vs price-change % bubble
@@ -66,7 +66,7 @@ export function StrikeCard({ x }) {
   if (!x) return <p className={`${s.tiny} ${s.muted}`}>Hover or tap a bubble for its numbers.</p>;
   return (
     <div className={s.hud}>
-      <Pill>{x.option_type}</Pill><strong>{fmtStrike(x.strike)}</strong>{x.is_atm ? <Pill tone="watch">ATM strike</Pill> : null}<BuildupPill value={x.buildup_type} side={x.option_type} />
+      <span className="ui-chip">{x.option_type}</span><strong>{fmtStrike(x.strike)}</strong>{x.is_atm ? <span className="ui-chip" data-tone="act">ATM strike</span> : null}<BuildupPill value={x.buildup_type} side={x.option_type} />
       <span>LTP (price): <b>{exactMoney(x.ltp)} ({x.price_pchange >= 0 ? '+' : ''}{x.price_pchange}%)</b></span>
       <span>Open interest: <b>{lakhs(x.oi)} ({x.oi_pchange >= 0 ? '+' : ''}{x.oi_pchange}%)</b></span>
       <span>OI change: <b>{lakhs(x.oi_chg, { sign: true })}</b></span>
@@ -88,7 +88,7 @@ export function StrikeLabView(p) {
   return (
     <div className={s.column}>
       <Panel title="Strike buildup lab" actions={<span className={s.headerGroup}>
-        <Pill tone={isOpen ? 'live' : 'neutral'}>{symbols.join(' & ')}</Pill>{!isOpen && <Pill>MARKET CLOSED</Pill>}</span>}>
+        <span className="ui-chip" data-tone={chipTone(isOpen ? 'live' : 'neutral')}>{symbols.join(' & ')}</span>{!isOpen && <span className="ui-chip">MARKET CLOSED</span>}</span>}>
         <div className={s.headerGroup}>
           <BtnGroup label="Lab mode" value={mode} onChange={setMode} options={[['LIVE', isOpen ? 'Live' : 'Live (closed)'], ['HISTORICAL', 'Historical']]} />
           {mode === 'HISTORICAL' && <select className={s.select} aria-label="Historical date" value={date || ''} onChange={e => setDate(e.target.value)}>
@@ -97,8 +97,8 @@ export function StrikeLabView(p) {
           <BtnGroup label="Lab contract filter" value={filter} onChange={setFilter} options={[['ALL', 'All (CE + PE)'], ['CE', 'Calls (CE)'], ['PE', 'Puts (PE)']]} />
         </div>
         <div className={s.headerGroup}>
-          {BUILDUP_KEYS.map(k => <Pill key={k} tone={buildupLabel(k).tone}>{buildupLabel(k).name}: {counts[k]}</Pill>)}
-          <Pill title="Zero change or below the materiality threshold">Unclassified: {counts.UNCLASSIFIED}</Pill>
+          {BUILDUP_KEYS.map(k => <span className="ui-chip" key={k} data-tone={chipTone(buildupLabel(k).tone)}>{buildupLabel(k).name}: {counts[k]}</span>)}
+          <span className="ui-chip" title="Zero change or below the materiality threshold">Unclassified: {counts.UNCLASSIFIED}</span>
         </div>
         {cols[0]?.live?.data?.buildup_materiality || cols[0]?.timeline?.data?.buildup_materiality ? (() => {
           const mt = cols[0].live?.data?.buildup_materiality || cols[0].timeline?.data?.buildup_materiality;
@@ -130,7 +130,7 @@ export function StrikeLabView(p) {
           <input type="range" className={s.slider} style={{ maxWidth: 420 }} min={0} max={Math.max(0, tl.length - 1)} value={Math.min(idx, Math.max(0, tl.length - 1))}
             aria-label="Snapshot time" onChange={e => { setPlaying(false); if (mode === 'LIVE') setMode('HISTORICAL'); setIdx(Number(e.target.value)); }} disabled={!tl.length} />
           <span className={s.tiny}>{tl[tl.length - 1]?.time || DASH}</span>
-          <Pill>🕒 {scrubText}</Pill>
+          <span className="ui-chip">🕒 {scrubText}</span>
         </div>
       </Panel>
     </div>

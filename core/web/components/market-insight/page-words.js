@@ -8,6 +8,7 @@
 //   glossary's `short` line (lib/glossary.js), so a term is worded in one place.
 // Pure: no fetch, no React. Words only: nothing here is counted by a gate, an approval or a size.
 import { glossaryEntry } from '@/lib/glossary';
+import { CLOSED_CHIP } from '@/lib/data-freshness.js';
 
 export const CARD_MEANINGS = Object.freeze({
   check: {
@@ -100,10 +101,9 @@ export function firstUses(cards = []) {
  * evening): the OI change state in plain words, from the served `oi_change_status` (core/market_data/chain.py) and the
  * page's session answer. Off-market the change is measured only in session, so it is "not recorded" with the close's
  * OI shown, never a loading word; in session it waits for the last session's OI. Null when the change is ready.
- * WP-1: the off-market wording should come from lib/data-freshness.js once its closed-state helper lands.
  */
 export function oiChangeWords(status, session) {
   if (!status || status === 'READY') return null;
-  if (!session?.is_market_open) return { text: 'OI change: not recorded off-market · open interest as of the close', tone: 'info' };
+  if (!session?.is_market_open) return { text: `OI change: not recorded off-market · open interest ${CLOSED_CHIP.toLowerCase()}`, tone: 'info' };
   return { text: 'OI change: waiting for the last session’s open interest', tone: 'watch' };
 }

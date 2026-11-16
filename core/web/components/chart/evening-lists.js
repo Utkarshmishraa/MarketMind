@@ -125,8 +125,9 @@ export function firedRow(x) {
   const symbol = str(x && x.symbol);
   if (!symbol) return null;
   const level = isNum(x.level) ? `level ${fixed(x.level)}` : '';
-  return row(`fired:${str(x.rule)}:${symbol}:${str(x.line)}:${str(x.side)}`, symbol, [symbol, str(x.side)].filter(Boolean).join(' · '),
-    [level, str(x.title), tierWords(x.tier)[0]].filter(Boolean).join(' · '));
+  // UI WP-2 (spec CH5): the rule's title is the rows' group heading (drawn once by the rail), never repeated per row
+  return {...row(`fired:${str(x.rule)}:${symbol}:${str(x.line)}:${str(x.side)}`, symbol, [symbol, str(x.side)].filter(Boolean).join(' · '),
+    [level, str(x.title), tierWords(x.tier)[0]].filter(Boolean).join(' · ')), group: str(x.title)};
 }
 
 /** The "Research rules fired today" section from the research-loop answer (its `research_rules` block). The note names

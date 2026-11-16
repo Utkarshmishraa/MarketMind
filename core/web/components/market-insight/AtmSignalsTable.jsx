@@ -1,11 +1,11 @@
 'use client';
 import { useState } from 'react';
 import s from './MarketInsight.module.css';
-import { BtnGroup, BuildupPill, DataStateBar, Panel, Pill } from './ui';
+import { BtnGroup, BuildupPill, DataStateBar, Panel } from './ui';
 import EmptyState from '@/components/ui/EmptyState';
 import { DASH, enumLabel, isNum, price, strike as fmtStrike } from './lib/format';
 import { exactMoney, fixed } from '@/lib/ui-core/money.js';
-import { MODEL_IV_LABEL, RULE_MATCH, SCORE_NOTE, SYMBOLS, UNCALIBRATED, changeWindowText, modelIvNote, patternName, patternText, pcrBand, pcrWindowLabel } from './lib/labels';
+import { changeWindowText, chipTone, MODEL_IV_LABEL, modelIvNote, patternName, patternText, pcrBand, pcrWindowLabel, RULE_MATCH, SCORE_NOTE, SYMBOLS, UNCALIBRATED } from './lib/labels';
 
 // Original atm_signals_table.js (LIVE ATM ± 2 SIGNALS & STRIKE MATRIX): index pills, filter modes (strike matrix,
 // buy signals only, sell signals only, top picks across the four indices), corridor summary banner, the 7-column
@@ -50,7 +50,7 @@ function SignalCell({ sig, strike }) {
   const matched = sig?.action && sig.action !== 'NEUTRAL';
   return (
     <div className="wrap">
-      <Pill tone={a.tone}>{a.text}</Pill> <span className={s.tiny}>{sig?.label || (matched ? RULE_MATCH : 'No rule match')}</span>
+      <span className="ui-chip" data-tone={chipTone(a.tone)}>{a.text}</span> <span className={s.tiny}>{sig?.label || (matched ? RULE_MATCH : 'No rule match')}</span>
       {matched ? <div className={s.tiny}>{patternText(sig, strike)}</div> : null}
       <div className={`${s.tiny} ${s.muted}`}>{sig?.reason || DASH}</div>
     </div>
@@ -95,7 +95,7 @@ export function MatrixTable({ entry, mode, onOpenChart, compact = false }) {
         <tbody>
           {rows.length ? rows.map(r => (
             <tr key={r.strike} className={r.step_tag === 'ATM' ? s.atmRow : undefined}>
-              <td className="left"><strong>{fmtStrike(r.strike)}</strong> <Pill>{r.step_tag}</Pill>
+              <td className="left"><strong>{fmtStrike(r.strike)}</strong> <span className="ui-chip">{r.step_tag}</span>
                 <div className={s.tiny}>{isNum(r.dist_from_spot) ? `${r.dist_from_spot > 0 ? '+' : ''}${r.dist_from_spot}` : DASH} pts from spot</div></td>
               <td className="left"><Leg side={r.call} leg="CE" align="left" /></td>
               <td className="center"><div>{r.oi_diff_formatted || DASH}</div><div>ΔOI: <strong>{r.oi_chg_diff_formatted || DASH}</strong></div>
@@ -130,7 +130,7 @@ export function TopPicksTable({ entries, onOpenChart }) {
         <tbody>
           {rows.length ? rows.map(({ e, t, role, isTop }) => (
             <tr key={`${e.symbol}-${role}`}>
-              <td className="left"><strong>{e.symbol}</strong> {isTop ? <Pill tone="watch" title={e.top_recommendation?.label}>★ Highest-scoring rule match</Pill> : null}
+              <td className="left"><strong>{e.symbol}</strong> {isTop ? <span className="ui-chip" data-tone="act" title={e.top_recommendation?.label}>★ Highest-scoring rule match</span> : null}
                 <div className={s.tiny}>Spot {price(e.spot_price, 1)} | ATM {fmtStrike(e.atm_strike)}</div></td>
               <td className="left">OTT {enumLabel(e.technical_indicators?.ott_state)}<div className={s.tiny}>ADX {fixed(e.technical_indicators?.adx, 1)}</div></td>
               <td className="left">{role === 'BUYER' ? 'Long build-up pattern' : 'Short build-up pattern'}</td>
@@ -156,7 +156,7 @@ export default function AtmSignalsTable({ data, error, loading, session, now, on
   const entry = entries.find(e => e.symbol === symbol) || entries[0];
   return (
     <Panel title="Live ATM ± 2 signals & strike matrix"
-      actions={<Pill tone={data?.status === 'OK' ? 'live' : 'watch'}>{entries.length ? `${entries.length} indices · ${data?.status || 'status n/a'}` : 'no data'}</Pill>}>
+      actions={<span className="ui-chip" data-tone={chipTone(data?.status === 'OK' ? 'live' : 'watch')}>{entries.length ? `${entries.length} indices · ${data?.status || 'status n/a'}` : 'no data'}</span>}>
       <p className={`${s.small} ${s.muted}`}>ATM ± 2 strikes (ATM-2 … ATM+2) | total OI, ΔOI {entry ? changeWindowText(entry) : 'since the first snapshot of the session'}, strike PCR, net OI difference and the OTT rule engine. {RULE_MATCH}; scores and cut-offs ({entry?.cutoffs ? `score ${entry.cutoffs.rule_score_min} / ${entry.cutoffs.short_buildup_score_min}, band ${entry.cutoffs.band_high_at_least} / ${entry.cutoffs.band_medium_at_least}` : 'score 65 / 55, band 85 / 70'}) are {UNCALIBRATED}. Patterns are readings, never orders.</p>
       <div className={s.headerGroup}>
         <span className={s.tiny}>INDEX:</span>
