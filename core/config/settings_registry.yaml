@@ -1623,6 +1623,7 @@ settings:
   default:
     min_sessions_to_expiry: 3
     min_risk_pct: 17.5
+    max_risk_pct: 35.0
     targets_r:
     - 1.0
     - 1.5
@@ -1638,6 +1639,23 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'T-1610 (24 Oct 2026): min_days_to_expiry (7 calendar days, a house CONVENTION, T-878) and exit_days_before_expiry (7) are retired; see rules.intraday_option_min_sessions_to_expiry. The intraday signal keys (opening range, last signal time, bar volume ratio) are retired with the old option lane (owner 8 Nov 2026).'
+- id: rules.option_max_risk_pct
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/ideas.yaml
+    path: options.max_risk_pct
+  default: 35.0
+  label: Most of the premium one option alert may risk
+  meaning: 'The plan stop of an option alert never risks more than this share of the premium (options.premium_levels). When the underlying invalidation maps to a stop further below entry, the alert is still made: the card names the chart stop and the share of the premium it would risk, and shows the capped stop as the plan stop; risk per lot, reward:risk and the targets use the plan stop, and the existing minimum reward:risk check decides as before (no second gate).'
+  unit: percent of the entry premium
+  range: 'above options.min_risk_pct (17.5), at most 100'
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask your developer or assistant to make the change.'
+  note: 'Committee review 17 Nov 2026 P0: the stop had a floor but no ceiling (12 Nov replay: PAGEIND NOV PE entry 999.85, stop 280.05, 72 % of the premium at risk). 35 is twice the 17.5 % floor and above every live option alert of 16 Nov 2026 read from /api/ideas/paper-today (28 rows: 26 at 17.5-18.1 %, then 21.1 % and 23.5 %), so it binds only on outliers. Not calibrated: no replay of outcomes with and without the cap yet.'
 - id: rules.intraday_option_min_sessions_to_expiry
   group: rules
   source:
