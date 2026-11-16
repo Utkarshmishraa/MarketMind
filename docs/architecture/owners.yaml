@@ -29,7 +29,9 @@
 schema_version: 1
 
 services:   # role name (docs/ARCHITECTURE.md section 1) -> code paths, top-level import packages, owned route prefixes
-  web: {paths: [core/web/], packages: [], routes: []}
+  # cleanup 17 Nov 2026 (file inventory: 986 files matched no owner): every folder has one owner. core/tests/ holds the
+  # Desk's JS tests and docs/designs/ the UI design record, so both are the web's.
+  web: {paths: [core/web/, core/tests/, docs/designs/], packages: [], routes: []}
   broker: {paths: [core/broker/], packages: [src], routes: [/broker/, /zerodha/]}
   ideas: {paths: [core/ideas/], packages: [ideas], routes: [/api/ideas/]}
   trades: {paths: [core/trades/], packages: [trades], routes: [/api/trades/, /api/trades]}
@@ -43,8 +45,13 @@ services:   # role name (docs/ARCHITECTURE.md section 1) -> code paths, top-leve
     paths: [core/jobs/, core/backtest/, core/strategy_lab/, core/market_events/, core/data_quality/, core/fundamentals/]
     packages: [jobs, backtest, strategy_lab, market_events, data_quality, fundamentals]
     routes: []
-  ai: {paths: [ai/src/], packages: [aiad], routes: [/v1/]}
-  ops: {paths: [scripts/, core/data_backup/, core/scripts/], packages: [data_backup], routes: []}
+  # ai/ whole: its tests, docs and pinned requirements belong to the service they test and build (cleanup 17 Nov)
+  ai: {paths: [ai/], packages: [aiad], routes: [/v1/]}
+  # ops also owns the repo-wide guards and release checks (tests/ops/, run by scripts/guards.sh and the gate), the
+  # Docker stack and host scripts (deploy/), the docs (docs/: the generated tables, rules sources, reviews), the
+  # evidence records (evidence/, core/evidence/) and the agent skills (.claude/skills/) (cleanup 17 Nov 2026)
+  ops: {paths: [scripts/, core/data_backup/, core/scripts/, tests/ops/, deploy/, docs/, evidence/, core/evidence/,
+                .claude/skills/], packages: [data_backup], routes: []}
 
 shared:   # importable by every service; a shared module imports no service package. Verified from each docstring.
   # T-2508 R1: one top-level package `shared` (was market_contracts, market_observability, market_schedule.py):
@@ -279,7 +286,7 @@ domains:
 
   - id: settings
     domain: "Settings and risk policy"
-    owner: {service: shared, label: "`core/config/*.yaml` + `settings_registry.yaml`", modules: [core/config/settings_registry.yaml]}
+    owner: {service: shared, label: "`core/config/*.yaml` + `settings_registry.yaml`", modules: [core/config/]}   # cleanup 17 Nov 2026: the whole config folder (60 files matched no owner)
     store: "git"
     writers: [core/config/]
     readers: "all"
