@@ -38,7 +38,7 @@
 .statValue { font-size: 15px; font-weight: 800; font-family: var(--font-mono); overflow-wrap: break-word; }
 .statSub { font-size: 12px; color: var(--muted); overflow-wrap: break-word; }
 
-.tableWrap { overflow: auto; max-width: 100%; border: 1px solid var(--border); border-radius: 8px; }
+.tableWrap { overflow-x: auto; max-width: 100%; border: 1px solid var(--border); border-radius: 8px; }
 .table { border-collapse: collapse; width: 100%; font-size: 13px; font-family: var(--font-mono); }
 .table th, .table td { padding: 5px 7px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; vertical-align: top; }
 .table th { position: sticky; top: 0; background: var(--surface-soft); color: var(--muted); font-size: 12px; z-index: 1; }
@@ -59,7 +59,8 @@
 }
 .compactConfluence { min-width: 0; }
 /* T-3681: the compact tables were drawn with an undefined compactWrap class; their box scrolls inside itself */
-.compactWrap { max-width: 100%; }
+.compactWrap { max-width: 100%; overflow: visible; }   /* no box of its own: the header sticks at page scroll */
+.compactTable td, .table td { font-variant-numeric: tabular-nums; }
 .table td { font-variant-numeric: tabular-nums; }
 /* T-3681: the grouped chain's two header rows stay in view together (the whole thead is sticky, not each th) */
 .groupedTable thead { position: sticky; top: 0; z-index: 2; }
@@ -73,7 +74,14 @@
 .oiBarCe { background: var(--sell-text); }
 .oiBarPe { background: var(--buy-text); left: 0; right: auto; }
 
-.chart { width: 100%; height: auto; display: block; }
+/* owner 16 Nov 2026: a chart is capped at layout.json optionCharts.chartMaxH (--oi-chart-h), so a chart with its heading and
+   key numbers fits in about half a 1366 x 768 screen */
+.chart { width: 100%; height: auto; max-height: var(--oi-chart-h); display: block; }
+/* two charts side by side where the room allows (one each below about 560 px); Expand gives one the full width */
+.chartPair { display: flex; flex-wrap: wrap; gap: var(--gap); min-width: 0; }
+.chartCell { flex: 1 1 560px; min-width: 0; }
+.chartCell[data-wide='true'] { flex-basis: 100%; }
+.chartCell > :global(.ui-btn) { float: right; }
 .chartBox { position: relative; border: 1px solid var(--border); border-radius: 8px; background: var(--page-bg); min-height: 120px; }
 .legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--muted); }
 .legendSwatch { display: inline-block; width: 12px; height: 3px; margin-right: 4px; vertical-align: middle; }
@@ -90,6 +98,6 @@
 
 .split { display: grid; grid-template-columns: minmax(180px, 220px) minmax(0, 1fr); gap: 10px; }
 @media (max-width: 760px) { .split { grid-template-columns: 1fr; } }
-.strikeList { display: flex; flex-direction: column; gap: 2px; max-height: 420px; overflow: auto; }
+.strikeList { display: flex; flex-direction: column; gap: var(--sp1); }   /* the strikes near ATM, the rest behind Show all */
 .grid6 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 10px; }
 .slider { width: 100%; }

@@ -17,6 +17,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {describe, expect, it} from 'vitest';
 import {rankCards, frameState} from '../lib/ui-core/page-frame.js';
+import {innerScrollCount} from '../lib/ui-core/inner-scroll.js';
 
 const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CONFIG = path.resolve(WEB, '../config/ui/one-design.json');
@@ -31,6 +32,10 @@ export const KINDS = Object.freeze({
   inlineStyle: {ext: /\.(jsx|tsx)$/, rx: /style=\{\{/g},
   table: {ext: /\.(jsx|tsx)$/, rx: /<table\b/g},
   ownPiece: {ext: /\.(jsx|tsx)$/, rx: /^(?:export )?(?:function|const) (?:Chip|Tag|Badge|Pill|\w*Tiles?|\w*Dialog|\w*Modal)\b/gm},
+  // owner 16 Nov 2026 (Option chain item 9: "has a scroll bar too"): a box with a fixed height that scrolls inside itself.
+  // Counted in every stylesheet, the allowlisted ones too; the Option chain's chain matrix ([data-chain-scroll]) is the
+  // one allowed inner scroll (its mirrored layout).
+  innerScroll: {ext: /\.css$/, count: innerScrollCount, evenAllowed: true},
 });
 
 function files(dir) {
@@ -45,11 +50,11 @@ export function measure() {
   const out = {};
   for (const abs of files(path.join(WEB, 'components'))) {
     const rel = path.relative(WEB, abs).split(path.sep).join('/');
-    if (rel.startsWith('components/ui/') || RULES.allow[rel]) continue;
+    if (rel.startsWith('components/ui/')) continue;
     const src = fs.readFileSync(abs, 'utf8');
-    for (const [kind, {ext, rx}] of Object.entries(KINDS)) {
-      if (!ext.test(rel)) continue;
-      const n = (src.match(rx) || []).length;
+    for (const [kind, {ext, rx, count, evenAllowed}] of Object.entries(KINDS)) {
+      if (!ext.test(rel) || (RULES.allow[rel] && !evenAllowed)) continue;
+      const n = count ? count(src) : (src.match(rx) || []).length;
       if (n) (out[rel] ||= {})[kind] = n;
     }
   }

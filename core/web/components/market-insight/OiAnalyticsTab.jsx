@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { Children, useEffect, useState } from 'react';
 import s from './MarketInsight.module.css';
 import { BtnGroup, DataStateBar, OiChangeState, Panel, Stat } from './ui';
 import EmptyState from '@/components/ui/EmptyState';
@@ -269,6 +269,20 @@ function wallSub(wall) {
   return `OI ${lakhs(wall.oi)} units · ${enumLabel(wall.strength)}${isNum(wall.margin) ? ` (margin ${wall.margin}% to runner-up ${fmtStrike(wall.runnerUp)})` : ''}`;
 }
 
+/** Owner 16 Nov 2026 (Option chain item 9): the OI charts side by side where the room allows (each capped at
+ *  layout.json optionCharts.chartMaxH by the stylesheet); Expand gives one chart the full width, Half width returns it. */
+export function ChartPair({ children }) {
+  const [wide, setWide] = useState(null);
+  return <div className={s.chartPair} data-testid="oi-chart-pair">
+    {Children.toArray(children).filter(Boolean).map((child, i) => (
+      <div key={i} className={s.chartCell} data-wide={wide === i ? 'true' : undefined}>
+        <button type="button" className="ui-btn" aria-pressed={wide === i} data-testid="oi-chart-expand"
+          onClick={() => setWide(w => (w === i ? null : i))}>{wide === i ? 'Half width' : 'Expand'}</button>
+        {child}
+      </div>))}
+  </div>;
+}
+
 export function OiSymbolBlock({ symbol, data, error, loading, session, now }) {
   const [mode, setMode] = useState('total');
   const [smode, setSmode] = useState('composite');
@@ -294,6 +308,7 @@ export function OiSymbolBlock({ symbol, data, error, loading, session, now }) {
         <Stat label="Largest call OI" value={walls.call ? `${fmtStrike(walls.call.strike)} CE` : DASH} sub={wallSub(walls.call)} />
       </div>
       {walls.caveat ? <p className={s.caveat}>{walls.caveat}</p> : null}
+      <ChartPair>
       <Panel title={`${symbol} intraday OI timeline (ATM ±20 strikes)`}
         actions={<BtnGroup label="Timeline mode" value={mode} onChange={setMode} options={[['total', 'Total'], ['change', 'Change'], ['diff', 'Net diff']]} />}>
         {d.timeline_status ? <p className={s.watch}>{d.timeline_status}</p> : null}
@@ -308,6 +323,7 @@ export function OiSymbolBlock({ symbol, data, error, loading, session, now }) {
         <StrikeOiBars rows={d.strike_comparison} atm={d.atm_strike} spot={d.spot_price} maxPain={d.max_pain} mode={smode} range={range} symbol={symbol} />
         <p className={s.caveat}>OI in units (contracts × lot size), as Kite reports it. Max pain: no evidence it pulls price.</p>
       </Panel>
+      </ChartPair>
     </div>
   );
 }

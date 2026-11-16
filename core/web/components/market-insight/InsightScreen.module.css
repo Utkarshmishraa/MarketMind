@@ -346,7 +346,9 @@
 .tablesPicks { display: flex; gap: var(--space); min-width: 0; max-width: 100%; overflow-x: auto; }
 .tablesPart { min-width: 0; }
 .tablesBody { min-width: 0; max-width: 100%; overflow-x: auto; }
-.tablesBody [data-chain-scroll], .tablesBody [data-table-scroll] { max-height: 70vh; overflow: auto; }
+/* owner 16 Nov 2026 (item 9: "has a scroll bar too"): only the chain matrix keeps its bounded box (its mirrored layout);
+   every other table grows with its rows and shows the rows that matter first, the rest behind Show all */
+.tablesBody [data-chain-scroll] { max-height: 70vh; overflow: auto; }
 /* T-3681: a table or chart takes half the area when its content fits (model.js packSpans sets data-span), the full
    width when it needs the room; halves fill in beside each other (dense); one column on a phone. */
 .spanGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: row dense; gap: var(--gap); min-width: 0; }

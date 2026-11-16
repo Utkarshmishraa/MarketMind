@@ -113,6 +113,9 @@
    "gridRule": 2,
    "spacePx": 7
   },
+  "components/chart/LiveChart.module.css": {
+   "innerScroll": 1
+  },
   "components/chart/PairedChart.jsx": {
    "inlineStyle": 1
   },
@@ -151,7 +154,8 @@
   },
   "components/logs/Logs.module.css": {
    "gridRule": 1,
-   "spacePx": 14
+   "spacePx": 14,
+   "innerScroll": 2
   },
   "components/logs/LogsPage.jsx": {
    "table": 1
@@ -243,7 +247,8 @@
   "components/shell/Shell.module.css": {
    "colour": 4,
    "gridRule": 3,
-   "spacePx": 51
+   "spacePx": 51,
+   "innerScroll": 1
   },
   "components/system/ResearchOperations.module.css": {
    "spacePx": 14
@@ -297,7 +302,8 @@
   },
   "components/trades/history/Journal.module.css": {
    "gridRule": 2,
-   "spacePx": 10
+   "spacePx": 10,
+   "innerScroll": 1
   },
   "components/trades/history/ManualTable.jsx": {
    "table": 1

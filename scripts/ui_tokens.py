@@ -69,6 +69,7 @@ def render_css(tokens: dict, layout: dict) -> str:
              *((f"ticker-{k}-w", f"{v}ch") for k, v in layout["ticker"]["cellCh"].items()),
              *((f"chip-{k}-w", f"{v}ch") for k, v in layout["header"]["chipCh"].items()),   # T-2866: the header's status chips
              ("kpi-h", _px(layout["kpiH"])),
+             ("oi-chart-h", _px(layout["optionCharts"]["chartMaxH"])),   # owner 16 Nov 2026: the Option chain's chart cap
              ("kpi-age-w", f"min({layout['kpiAgeCh']}ch, {layout['kpiAgeMaxPct']}%)"),   # T-3306: the KPI age chip keeps its room   # T-2970: this entry was inside the comment above, so --kpi-h was missing
              ("gap", _fluid(layout["bp"]["phone"]["gap"], layout["gap"], fluid)), ("pad", _fluid(layout["bp"]["phone"]["pad"], layout["pad"], fluid)), ("radius", _px(layout["radius"])),
              ("row-card", _px(layout["rowCard"])), ("row-line", _px(layout["rowLine"])),

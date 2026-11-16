@@ -8,6 +8,7 @@ import EmptyState from '@/components/ui/EmptyState';
 import { DASH, isNum, lakhs, price, strike as fmtStrike } from './lib/format';
 import { exactMoney, fixed } from '@/lib/ui-core/money.js';
 import { chipTone, SYMBOLS } from './lib/labels';
+import { LAYOUT } from '@/lib/ui-layout.js';
 
 // Original price_vs_oi.js (PRICE vs OI MATRIX): settings rail (index with ‹ ›, Live / Historical, date with ‹ ›,
 // expiry, timeframe 1/3/5/15 m, strike list with ATM tag), a top bar (strike, spot, straddle, PCR, live / closed) and
@@ -32,9 +33,21 @@ export function pointReading(p) {
   return `Since the session's first snapshot: ${oi}. Fits, not proof: OI change does not show who traded.`;
 }
 
+/** Owner 16 Nov 2026 (Option chain item 9, no inner scroll): the strikes a picker shows by default: the ones within
+ *  layout.json optionCharts.strikeNear steps of ATM, and the chosen one; every strike with `all`. Order kept. Pure. */
+export function nearStrikes(strikes, atm, chosen, all = false) {
+  const list = Array.isArray(strikes) ? strikes : [];
+  if (all) return list;
+  const at = list.findIndex(x => x.strike === atm || x.is_atm);
+  if (at < 0) return list.slice(0, 2 * LAYOUT.optionCharts.strikeNear + 1);
+  const n = LAYOUT.optionCharts.strikeNear;
+  return list.filter((x, i) => Math.abs(i - at) <= n || x.strike === chosen);
+}
+
 export function PriceVsOiView(p) {
   const { symbol, setSymbol, mode, setMode, dates, date, setDate, interval, setInterval, strike, setStrike, data, error, loading, session, now, pin = null } = p;
   const [hover, setHover] = useState(null);
+  const [allStrikes, setAllStrikes] = useState(false);
   const d = data || {};
   const series = d.series || [];
   const times = series.map(x => x.time);
@@ -68,11 +81,14 @@ export function PriceVsOiView(p) {
         <span className={s.tiny}>Timeframe</span>
         <BtnGroup label="Price vs OI timeframe" value={interval} onChange={setInterval} options={[1, 3, 5, 15].map(m => [m, `${m}m`])} />
         <span className={s.tiny}>Select strike · ATM: {fmtStrike(d.atm_strike)}</span>
-        <div className={s.strikeList}>
-          {(d.available_strikes || []).length ? d.available_strikes.map(x => (
+        <div className={s.strikeList} data-testid="pvo-strikes">
+          {(d.available_strikes || []).length ? nearStrikes(d.available_strikes, d.atm_strike, k, allStrikes).map(x => (
             <button key={x.strike} type="button" className={s.btn} aria-pressed={x.strike === k} onClick={() => setStrike(x.strike)}>
               {fmtStrike(x.strike)} {x.is_atm ? <span className="ui-chip" data-tone="act">ATM</span> : null}{x.strike === k ? ' ✓' : ''}
             </button>)) : <span className={s.muted}>No strikes available</span>}
+          {(d.available_strikes || []).length > nearStrikes(d.available_strikes, d.atm_strike, k, false).length
+            ? <button type="button" className="ui-btn" aria-expanded={allStrikes} data-testid="pvo-strikes-all" onClick={() => setAllStrikes(x => !x)}>
+              {allStrikes ? 'Show the strikes near ATM' : `Show all ${d.available_strikes.length}`}</button> : null}
         </div>
       </Panel>
       <div className={s.column}>
