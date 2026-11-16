@@ -11,10 +11,11 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {
-  ASK_SLOT_TEXT, OPTIONS_INDICES_ONLY, ideaResult, researchFromParams, researchHref, researchPageModel, researchSymbol, symbolPicks,
+  ASK_SLOT_TEXT, ideaResult, researchFromParams, researchHref, researchPageModel, researchSymbol, symbolPicks,
   chartHref, contractChartHref, looksLikeContract, newsHref,
 } from '../components/market-insight/research-model.js';
 import {pageOrder} from '../lib/urgency.js';
+import {coverageLine} from '../components/market-insight/lib/index-list.js';
 
 vi.mock('next/navigation', () => ({useSearchParams: () => new URLSearchParams('')}));
 vi.mock('next/link', async () => {
@@ -82,7 +83,7 @@ describe('T-2507 Options research cards: one home per fact', () => {
     expect(ideas.rows[0].result.text).toBe('Expired · no exit recorded');
     expect(ideas.rows[1].result).toMatchObject({text: 'Open', open: true});
     expect(ideas.urgency).toBe('watch');
-    expect(OPTIONS_INDICES_ONLY).toMatch(/indices only/);
+    expect(coverageLine(null)).toMatch(/indices only/);
   });
 
   it('ideas loading or failing say why', () => {
@@ -103,9 +104,11 @@ describe('T-2449 symbol, URL and picker', () => {
     expect(researchSymbol('nse:tcs')).toMatchObject({symbol: 'TCS', kind: 'stock'});
   });
 
-  it('lists the four option indices and stocks of the loaded list that match the typed text', () => {
+  it('lists every option index and stocks of the loaded list that match the typed text', () => {
     const universe = {items: [{symbol: 'RELIANCE', companyName: 'Reliance Industries'}, {symbol: 'TCS', companyName: 'Tata Consultancy'}]};
-    expect(symbolPicks({universe}).indices.map(i => i.symbol)).toEqual(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY']);
+    // T-3662: every index with a recorded chain, NSE and BSE, in the one index-list order
+    expect(symbolPicks({universe}).indices.map(i => i.symbol)).toEqual(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY',
+      'NIFTYNXT50', 'SENSEX', 'BANKEX', 'NIFTYFPI', 'SENSEX50']);
     expect(symbolPicks({universe}).stocks).toEqual([]);
     expect(symbolPicks({universe, query: 'reli'}).stocks).toEqual([{symbol: 'RELIANCE', companyName: 'Reliance Industries'}]);
     expect(symbolPicks({universe, query: 'tata'}).stocks.map(s => s.symbol)).toEqual(['TCS']);

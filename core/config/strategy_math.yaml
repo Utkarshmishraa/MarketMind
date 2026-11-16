@@ -18,6 +18,10 @@ event_risk:
   min_sample: 4                # past same-type events measured before their median gap replaces the house size; UNCALIBRATED
   history_days: 730            # calendar days of past events read for the measured moves (the stored day bars bound it too)
   max_lines: 4                 # lines shown per kind of event context; DISPLAY
+# Owner 15 Nov 2026: the "Chance to recover by expiry" card (shared.contracts.strategy_math.recovery). Information only.
+recovery:
+  range_sessions: 14           # completed sessions whose day range (high - low) is averaged for the move lines; UNCALIBRATED house window
+  range_calendar_days: 40      # calendar days of recorded day bars asked for (enough to hold range_sessions over holidays)
 # Dated market facts for later phases (Phase 1 / 4), verified from primary sources (D-004). Reference data only: no code
 # reads them yet. Re-read the sources before any code uses them.
 market_facts:

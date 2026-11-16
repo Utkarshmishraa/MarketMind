@@ -14,6 +14,9 @@ import type {OpsBoard} from '@/hooks/useOpsBoard';
 import {useAiModel, useStartAi} from '@/hooks/useAiModel';
 import {AiModelBody} from './AiModelCard';
 import {aiReadiness} from './ai-readiness';
+import {aiRoundCards} from './AiRoundCards';
+import {roundsView} from './ai-rounds';
+import {useAiRounds} from '@/hooks/useAiRounds';
 import {aiIsOn, loadedModel, modelKnown, systemAiCards, systemAiKpis, type AiCardSpec, type AiKpi, type ModelCheck} from './ai-screens';
 import GlanceRows from '@/components/ui/GlanceRows';
 import styles from './AiPage.module.css';
@@ -83,10 +86,14 @@ export function AiPage() {
   // the cards never grow (and push the ones below) when their rows land after the first paint (CLS 0)
   const placed = Boolean(ai) || query.isError;
   const settings = useSettingsCard('ai') as GridCard;
+  const rounds = useAiRounds();   // T-3650: the training rounds (the server relays AIAD's results)
+  const roundCards = rounds.data !== undefined || rounds.isError
+    ? aiRoundCards(roundsView(rounds.isError ? {detail: rounds.error instanceof Error ? rounds.error.message : null} : rounds.data)) : [];
   const cards: GridCard[] = placed ? byUrgency([
     localModelCard({ready, chip: label(ai, model), settings}),
     ...systemAiCards(ai, model).map((c) => toCard(c, at)),
-  ], (c: GridCard) => c.urgency || 'info') : [];
+    ...roundCards,
+  ],(c: GridCard) => c.urgency || 'info') : [];
   const kpis = systemAiKpis(ai, model).map(toKpi);
   if (query.isError && !ai) kpis.forEach((k) => { k.value = null; k.reason = 'the operations board did not answer'; });
   return (

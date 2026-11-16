@@ -36,7 +36,9 @@ def test_the_watch_band_has_the_index_levels_then_todays_picks_before_they_fire(
 def test_a_list_for_another_session_shows_only_the_levels_and_an_unread_list_says_why():
     other = desk_view.build(monitor_result(), None, None, {**WATCH, "live": {**LIVE, "session_today": False}})
     assert not [r for r in other["rows"] if r["key"].startswith("pick:")]
-    assert [r["key"] for r in other["rows"] if r["key"].startswith("level:")] == ["level:NIFTY", "level:BANKNIFTY"]
+    levels = [r["key"] for r in other["rows"] if r["key"].startswith("level:")]
+    assert levels[:2] == ["level:NIFTY", "level:BANKNIFTY"]   # T-3660: then every other recorded index, "Not recorded"
+    assert all(r["status"] == "Not recorded" for r in other["rows"] if r["key"] in levels[2:])
     failed = desk_view.build(monitor_result(), None, None, {"error": "the watch list could not be read (OSError)"})
     assert failed["parts"]["watch"] == {"state": "error", "reason": "the watch list could not be read (OSError)"}
 
@@ -90,7 +92,7 @@ def test_the_desk_is_still_one_read_and_its_watch_inputs_change_the_view():
         return first, again
     first, again = asyncio.run(run())
     assert any(r["key"] == "pick:TATAPOWER" for r in first["rows"])
-    levels = {r["key"]: r["numbers"][0]["value"] for r in again["rows"] if r["key"].startswith("level:")}
+    levels = {r["key"]: r["numbers"][0]["value"] for r in again["rows"] if r["key"].startswith("level:") and r["numbers"]}
     assert levels == {"level:NIFTY": "25,200.00"}, "new watch inputs make a new view"
     assert first["version"] != again["version"]
 

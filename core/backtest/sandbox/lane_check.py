@@ -195,9 +195,13 @@ def compare(expected: list[dict], lane: list[dict], inbox: dict, fired: set, win
                 datetime.fromisoformat(judged["bar_close_at"]) < run_start:
             judged["status"] = "SEEN_LATE_RUN_START"   # the replay itself started after the candle: not the lane's
         table.append(judged)
+    # owner 16 Nov 2026: a refused index level is tried again on a later candle beyond it (fire.RETRIED_AFTER): a
+    # decision on a later candle of an expected index level is that level's retry, not a trigger the tape does not show
+    levels = {k[:4] for k in matched if k[0] == "index"}
     extra = [{"source": rows[-1]["source"], "root": rows[-1]["symbol"], "side": rows[-1]["side"],
               "family": rows[-1]["family"], "bar_close_at": rows[-1]["bar_close_at"], "state": rows[-1]["state"],
-              "words": (rows[-1].get("check") or {}).get("words")} for key, rows in by_key.items() if key not in matched]
+              "words": (rows[-1].get("check") or {}).get("words"), "retry": key[:4] in levels}
+             for key, rows in by_key.items() if key not in matched]
     alerted = [r for r in lane if r["state"] == "ALERTED"]
     outside = [r for r in alerted if not (win.first_close <= datetime.fromisoformat(r["bar_close_at"]) <= win.last_close)
                or datetime.fromisoformat(r["fired_at"]) >= win.fo_close]
@@ -221,7 +225,10 @@ def verdict(table: list[dict], unexpected: list[dict], outside: list, lane_error
         reasons.append(f"delay max {worst} s over {hard_s:g} s")
     if outside:
         reasons.append(f"{len(outside)} alert(s) outside the session window")
-    sent_unexpected = [u for u in unexpected if u["state"] == "ALERTED"]
+    # a scenario alert (option_lane.scenarios, owner 16 Nov 2026: S1 / S2A / S3 on) has no row in the expected table,
+    # which models the list, index and My strategy rows only: it stays listed as unexpected, never a FAIL
+    sent_unexpected = [u for u in unexpected if u["state"] == "ALERTED" and not u.get("retry")
+                       and u.get("source") != "scenario"]
     if sent_unexpected:
         reasons.append(f"{len(sent_unexpected)} alert(s) the tape does not show")
     if lane_errors:

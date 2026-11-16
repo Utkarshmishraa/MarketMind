@@ -7,7 +7,7 @@
 import {CONTEXT_NOTE, OI_LEARN, OI_NO_CHAIN, chainContext} from '@/lib/option-context';
 import {signedNumber} from '@/lib/ui-core/money.js';
 import {chartColor} from '@/lib/chart-palette';
-import {INDEX_SYMBOLS, fmtQty} from './model';
+import {CHAIN_INDEX_SYMBOLS, fmtQty} from './model';
 
 /** The switches of the toolbar's "Option chain" group (kind 'oi'; all off until the viewer turns one on). T-2507 L: plain
  *  labels (the terms OI wall, max pain and PCR are in each switch's tooltip and Help). */
@@ -26,7 +26,7 @@ export const oiAsked = (sym, on) => (sym && Object.values(on || {}).some(Boolean
 
 export function oiSymbol(view, pair) {
   const s = String(pair ? pair.underlying?.symbol || '' : view?.indexSeries ? view.chartSymbol || '' : '').toUpperCase();
-  return INDEX_SYMBOLS.includes(s) ? s : null;
+  return CHAIN_INDEX_SYMBOLS.includes(s) ? s : null;   // T-3660: OI exists only where market-data serves the chain
 }
 
 

@@ -1,0 +1,53 @@
+{
+  "id": "T-3662-every-index",
+  "ticket": "T-3662",
+  "written": "2026-11-16",
+  "written_before_results": true,
+  "owner": "owner 16 Nov 2026 03:00: all index option details stored; check all indices, no restriction on any index; calibrate and backtest them",
+  "status": "NOT CERTIFIED",
+  "rules": {
+    "IV_PCTL_OPTION_BUY": {
+      "copied_from": "ECON_IV_PCTL_OPTION_BUY",
+      "detector": "backtest.tools.economic_hypotheses:rule_iv_percentile",
+      "unchanged": true
+    },
+    "RSI_30_70": {
+      "copied_from": "OSC_RSI_30_70_INDEX",
+      "detector": "backtest.tools.oscillator_rules:research_rule",
+      "unchanged": true
+    },
+    "EMA_9_21": {
+      "copied_from": "XO_EMA_9_21_INDEX",
+      "detector": "backtest.tools.oscillator_rules:research_rule",
+      "unchanged": true
+    }
+  },
+  "universe": {
+    "NSE": [
+      "FINNIFTY",
+      "MIDCPNIFTY",
+      "NIFTYNXT50",
+      "NIFTYFPI"
+    ],
+    "BSE": [
+      "SENSEX",
+      "BANKEX",
+      "SENSEX50"
+    ]
+  },
+  "bse": "no BSE index history in the backtest store yet: the history fetch resolves tokens from the NSE instrument list only (backtest.core.data._catalogue) and the F&O end-of-day store holds NSE bhavcopy only; the chain recorder and the collector record it live from 16 Nov 2026 (T-3662), so the row runs once a BSE history source is added",
+  "data": [
+    "NSE F&O bhavcopy end-of-day store (backtest.tools.fo_bhavcopy, T-3449): the IV-percentile rule's real premiums",
+    "the backtest 5-minute and day index bars (backtest fetch, index_symbols; NIFTYFPI added by T-3662)",
+    "from 16 Nov 2026 the minute chain snapshots of every index (market_data.snapshots) and the collector's raw capture"
+  ],
+  "splits": "development span and forward sessions only (backtest.splits, research_rules); the holdout is never read",
+  "calibration": "every figure UNCALIBRATED until measured on development data; no setting changes from these rows without the owner",
+  "success_bar": "the research_rules verdict rules of each copied row, unchanged (both halves, day-clustered t, after costs)",
+  "tries": "each row counts its own tries under its own name in the trial ledger",
+  "never": [
+    "read the holdout",
+    "change a live setting",
+    "make an idea, an alert or an order"
+  ]
+}

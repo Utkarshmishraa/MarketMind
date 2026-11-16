@@ -1,5 +1,5 @@
 'use client';
-import { DrawerEntry } from '@/components/ui/Drawer';
+import { DrawerEntry, useDrawer } from '@/components/ui/Drawer';
 import s from './InsightScreen.module.css';
 import { glossaryEntry } from '@/lib/glossary';
 import { DRAWERS, freshChip } from './model';

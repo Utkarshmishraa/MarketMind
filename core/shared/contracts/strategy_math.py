@@ -67,6 +67,7 @@ DEFAULTS: dict[str, Any] = {
     "stress": {"underlying_moves_pct": [-3.0, -2.0, -1.0, 1.0, 2.0, 3.0], "iv_shift_points": [-5.0, 5.0],
                "gap_pct": [-5.0, 5.0]},
     "event_risk": {"scenario_gap_pct": 1.5, "min_sample": 4, "history_days": 730, "max_lines": 4},
+    "recovery": {"range_sessions": 14, "range_calendar_days": 40},
 }
 
 
@@ -531,6 +532,185 @@ def stress(legs, underlying: Quote, now: datetime, *, index: bool | None, underl
     out["decay"] = {"sessions": 1, "change": _clean(value(0.0, 0.0, True) - base)}
     out["gaps"] = [{"gap_pct": g, "change": _clean(value(g, 0.0, True) - base)} for g in gaps]
     return out
+
+
+# ── chance to recover by expiry (owner 15 Nov 2026) ──────────────────────────────────────────────────────────────
+ODDS_LABEL = "market-implied odds, not a forecast"
+TOUCH_LABEL = ("barrier approximation (reflection principle, no drift): market-implied odds of touching the breakeven "
+               "before expiry, not a forecast")
+DECAY_LABEL = "MODELLED: Black-Scholes at today's implied volatility, the underlying unchanged"
+
+
+def _unknown(reason: str) -> dict:
+    return {"value": None, "state": "UNKNOWN", "reason": reason}
+
+
+def _profit_odds(legs: list[Leg], breakevens: list[float], spot: float, years: float, vol: float, rate: float,
+                 div_yield: float) -> float:
+    """Risk-neutral odds that the payoff at expiry is above 0: the lognormal mass (option_facts.prob_finish_above) of
+    every interval between breakevens where the exact payoff is positive (its sign is constant between roots)."""
+    edges = [0.0] + [b for b in breakevens if b > 0] + [math.inf]
+
+    def above(level: float) -> float:
+        if level <= 0:
+            return 1.0
+        return 0.0 if math.isinf(level) else of.prob_finish_above(spot, level, years, vol, rate, div_yield)
+
+    total = 0.0
+    for a, b in zip(edges, edges[1:]):
+        probe = (a + b) / 2 if not math.isinf(b) else a * 1.01 + 1.0
+        if value_at_expiry(legs, probe) > 0:
+            total += above(a) - above(b)
+    return min(1.0, max(0.0, total))
+
+
+def recovery(legs, marked: dict, summary: dict, now: datetime, *, index: bool | None, day_range: dict | None = None,
+             schedule=None) -> dict:
+    """The chance-to-recover read of one position or strategy before its expiry. INFORMATION ONLY: odds the market
+    prices in, never advice and never an order. Built from the engine's own parts: ``summary`` (payoff: the exact
+    breakevens), ``marked`` (mark: the underlying, each leg's IV and time left on the session clock) and ``day_range``
+    (the underlying's average day range in points: {points, sessions, reason, basis}).
+
+    * ``breakeven``: the breakeven at expiry nearest the price now, the distance in points and %;
+    * ``finish_odds``: the risk-neutral lognormal odds that the payoff at expiry is above 0 (N(d2) over each profit
+      interval) at the IV of the option leg nearest that breakeven and its time left (shared.session expiry instant);
+    * ``touch_odds``: the barrier approximation of touching that breakeven before expiry;
+    * ``decay``: the model value change, price and IV unchanged, over the session time to the same clock time next
+      session (or to the expiry instant, whichever is first), per hour of that session time;
+    * ``lines``: P&L at expiry if the underlying stays here, moves one average day's range the position's way, and the
+      same against it.
+    A figure that cannot be stated is None with its reason ("unknown"), never 0."""
+    legs = _check(legs)
+    sched = schedule or shared.session.load()
+    under = marked.get("underlying") or {}
+    quality = marked.get("quality") or "MISSING"
+    out: dict[str, Any] = {"information_only": True, "state": "ok", "reason": None, "odds_label": ODDS_LABEL,
+                           "touch_label": TOUCH_LABEL, "quality": quality, "market_open": quality != "OFF_MARKET",
+                           "at": marked.get("at"), "underlying": {"price": under.get("price"), "at": under.get("at")}}
+
+    def off(reason: str) -> dict:
+        return {**out, "state": "unavailable", "reason": reason}
+
+    if summary.get("unavailable") or "breakevens" not in summary:
+        return off("; ".join((summary.get("unavailable") or {}).values()) or "no payoff at expiry")
+    if under.get("quality") == "MISSING" or not _real(under.get("price")):
+        return off("no underlying price: nothing can be valued")
+    options = [(leg, row) for leg, row in zip(legs, marked.get("legs") or []) if leg.kind in OPTION_KINDS]
+    if not options:
+        return off("no option leg: there is no expiry to recover by")
+    spot, expiry = float(under["price"]), options[0][0].expiry
+    try:
+        expiry_at = shared.session.option_expiry_at(expiry, sched, index=index)
+    except ValueError as exc:   # ScheduleError: the expiry instant is unknown, never guessed
+        return off(str(exc))
+    closed = sched.closed_days()
+    minutes_left = of.trading_minutes(now, expiry_at, closed, sched, index=index)
+    out["expiry"] = {"date": expiry.isoformat(), "at": expiry_at.isoformat(),
+                     "session_hours_left": None if minutes_left is None else round(minutes_left / 60.0, 2),
+                     "sessions_after_today": shared.session.trading_sessions_to_expiry(
+                         now.astimezone(IST).date(), expiry, sched)}
+    pnl_now = (marked.get("totals") or {}).get("pnl")
+    here = value_at_expiry(legs, spot)
+    out["pnl_now"] = pnl_now
+    breakevens = list(summary.get("breakevens") or [])
+    past = here > 0
+    if breakevens:
+        near = min(breakevens, key=lambda b: (abs(b - spot), b))
+        out["breakeven"] = {"price": near, "points": _clean(near - spot), "pct": round((near - spot) / spot * 100, 2),
+                            "direction": "UP" if near > spot else ("DOWN" if near < spot else "AT"),
+                            "past_now": past, "all": breakevens}
+    else:
+        near = None
+        out["breakeven"] = {"price": None, "reason": ("the payoff at expiry is above 0 at every price" if past else
+                                                      "the payoff at expiry never crosses 0")}
+    # the IV and time of the option leg whose strike is nearest the breakeven (else the price now)
+    target = near if near is not None else spot
+    leg, row = min(options, key=lambda lr: (abs(lr[0].strike - target), lr[0].strike))
+    vol, years = row.get("iv"), row.get("years")
+    inputs = marked.get("inputs") or {}
+    rate, q = inputs.get("rate"), inputs.get("dividend_yield")
+    out["iv"] = {"value": vol, "leg": f"{leg.strike:g} {leg.kind}", "state": row.get("iv_state"), "years_left": years}
+    if years is not None and years <= 0:
+        out["finish_odds"] = out["touch_odds"] = _unknown("the contract is past its expiry instant")
+    elif vol is None:
+        why = f"no implied volatility for the {leg.strike:g} {leg.kind} ({row.get('iv_reason') or 'not solved'})"
+        out["finish_odds"] = out["touch_odds"] = _unknown(why)
+    else:
+        out["finish_odds"] = {"value": round(_profit_odds(legs, breakevens, spot, years, vol, rate, q), 4),
+                              "state": "MODELLED", "reason": None}
+        if near is None:
+            out["touch_odds"] = _unknown(out["breakeven"]["reason"])
+        elif past:
+            out["touch_odds"] = {"value": 1.0, "state": "PAST", "reason": "already past the breakeven at today's price"}
+        else:
+            out["touch_odds"] = {"value": round(of.prob_touch(spot, near, years, vol), 4), "state": "APPROXIMATE",
+                                 "reason": None}
+    out["decay"] = _decay(options, spot, now, expiry, expiry_at, closed, sched, index=index, rate=rate, q=q)
+    out["lines"] = _lines(legs, spot, near, here, day_range)
+    out["decay_to_expiry"] = None if pnl_now is None else _clean(here - pnl_now)
+    return out
+
+
+def _session_end(now: datetime, sched, *, index) -> datetime:
+    """The end of the session left: today's option close (the schedule's option expiry instant of the day) while it is
+    ahead, else the next session's (off-market: the next whole session)."""
+    local = now.astimezone(IST)
+    day = local.date()
+    close = sched.option_expiry_instant(day, index=bool(index)) if sched.may_be_session(day) else None
+    if close is None or local >= datetime.combine(day, close, IST):
+        day = shared.session.next_session(day, schedule=sched)
+        close = sched.option_expiry_instant(day, index=bool(index))
+    if close is None:
+        raise shared.session.ScheduleError(f"no session schedule row states the close of {day.isoformat()}")
+    return datetime.combine(day, close, IST)
+
+
+def _decay(options, spot: float, now: datetime, expiry: date, expiry_at: datetime, closed, sched, *, index,
+           rate, q) -> dict:
+    """The model value change, price and IV unchanged, over the session left (to today's close, off-market the next
+    session's, at most the expiry instant), and per hour of that session time (``value``; negative = lost)."""
+    missing = [f"{leg.strike:g} {leg.kind}" for leg, row in options
+               if row.get("iv") is None and (row.get("years") or 0) > 0]
+    if missing:
+        return {**_unknown("no implied volatility for the " + ", ".join(missing)), "label": DECAY_LABEL}
+    end = min(_session_end(now, sched, index=index), expiry_at)
+    minutes = of.trading_minutes(now, end, closed, sched, index=index)
+    if not minutes:
+        return {**_unknown("no session time is left before the expiry instant" if minutes == 0 else
+                           "the session clock cannot measure the time left"), "label": DECAY_LABEL}
+    if end >= expiry_at:
+        later = 0.0
+    else:
+        later = of.trading_clock_years_at(now, end, expiry, closed, sched, index=index)
+        later = of.years_between(end, expiry, sched, index=index) if later is None else max(0.0, later)
+    change = 0.0
+    for leg, row in options:
+        vol = row.get("iv") or 0.0
+        change += leg.signed_quantity * (bsm_price(spot, leg.strike, later, vol, rate, q, leg.kind)
+                                         - bsm_price(spot, leg.strike, row["years"] or 0.0, vol, rate, q, leg.kind))
+    hours = minutes / 60.0
+    return {"value": round(change / hours, 2), "state": "MODELLED", "reason": None, "change": round(change, 2),
+            "hours": round(hours, 2), "until": end.astimezone(IST).isoformat(), "label": DECAY_LABEL}
+
+
+def _lines(legs: list[Leg], spot: float, near: float | None, here: float, day_range: dict | None) -> list[dict]:
+    """P&L at expiry: the underlying stays here, moves one average day's range the position's way (the side that
+    pays more at expiry) and the same against it."""
+    stay = {"key": "stay", "spot": spot, "move_points": 0.0, "pnl": here}
+    points = (day_range or {}).get("points")
+    if not _real(points) or points <= 0:
+        why = (day_range or {}).get("reason") or "the average day range is not read"
+        return [stay, {"key": "your_way", "spot": None, "move_points": None, "pnl": None, "reason": why},
+                {"key": "against", "spot": None, "move_points": None, "pnl": None, "reason": why}]
+    up, down = spot + points, max(0.0, spot - points)
+    at_up, at_down = value_at_expiry(legs, up), value_at_expiry(legs, down)
+    up_is_yours = at_up > at_down or (at_up == at_down and (near is None or near >= spot))
+    mine, theirs = ((up, at_up), (down, at_down)) if up_is_yours else ((down, at_down), (up, at_up))
+    basis = (day_range or {}).get("basis")
+    return [stay, {"key": "your_way", "spot": _clean(mine[0]), "move_points": _clean(mine[0] - spot), "pnl": mine[1],
+                   "basis": basis},
+            {"key": "against", "spot": _clean(theirs[0]), "move_points": _clean(theirs[0] - spot), "pnl": theirs[1],
+             "basis": basis}]
 
 
 # ── margin: Kite's basket calculation through market-data (never max loss) ───────────────────────────────────────

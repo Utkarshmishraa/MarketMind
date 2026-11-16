@@ -8,25 +8,25 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `4ee1ea16` | 15 Nov 13:06 IST | deploy/gate of 4ee1ea16, check passed |
-| broker | `4ee1ea16` | 15 Nov 13:06 IST | deploy/gate of 4ee1ea16, check passed |
-| collector | `4ee1ea16` | 15 Nov 13:08 IST | deploy collector 4ee1ea16, check passed |
-| ideas | `4ee1ea16` | 15 Nov 13:06 IST | deploy/gate of 4ee1ea16, check passed |
-| jobs | `4ee1ea16` | 15 Nov 13:06 IST | deploy/gate of 4ee1ea16, check passed |
-| market-data | `4ee1ea16` | 15 Nov 13:06 IST | deploy/gate of 4ee1ea16, check passed |
-| trades | `4ee1ea16` | 15 Nov 13:06 IST | deploy/gate of 4ee1ea16, check passed |
-| web | `4ee1ea16` | 15 Nov 13:06 IST | deploy/gate of 4ee1ea16, check passed |
+| ai | `b8a991ed` | 16 Nov 04:28 IST | deploy/gate of b8a991ed, check passed |
+| broker | `b8a991ed` | 16 Nov 04:28 IST | deploy/gate of b8a991ed, check passed |
+| collector | `2dd41245` | 16 Nov 04:04 IST | deploy collector 2dd41245, check passed |
+| ideas | `b8a991ed` | 16 Nov 04:28 IST | deploy/gate of b8a991ed, check passed |
+| jobs | `b8a991ed` | 16 Nov 04:28 IST | deploy/gate of b8a991ed, check passed |
+| market-data | `b8a991ed` | 16 Nov 04:28 IST | deploy/gate of b8a991ed, check passed |
+| trades | `b8a991ed` | 16 Nov 04:28 IST | deploy/gate of b8a991ed, check passed |
+| web | `b8a991ed` | 16 Nov 04:28 IST | deploy/gate of b8a991ed, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
-- 15 Nov 13:08 IST · `4ee1ea16` · collector deployed, check passed · collector at 4ee1ea16; no ticket names this commit
-- 15 Nov 13:06 IST · `4ee1ea16` · deployed, check passed · T-3004, T-3023, T-3190, T-3202, T-3205, T-3238, T-3340, T-3344, T-3351, T-3353, T-3365, T-3376, T-3377, T-3411, T-3429, T-3451, T-3454, T-3458, T-3459, T-3460, T-3465, T-3466, T-3467, T-3468, T-3478, T-3479, T-3516, T-3517, T-3533, T-3553, T-3563, T-3564, T-3590, T-3591, T-3607, T-3608, T-3609, T-3610, T-3611, T-3612, T-3613, T-3616, T-3617, T-3618, T-3619, T-3620, T-3621, T-3627, T-3628, T-3633, T-3635, T-3640, T-3641
-- 15 Nov 12:56 IST · `499daa87` · rolled back to 499daa87 after 82cf46f3 · every service at 499daa87; no ticket names this commit
-- 15 Nov 12:56 IST · `82cf46f3` · not deployed: the deploy stopped · every service at 82cf46f3; no ticket names this commit
-- 14 Nov 18:01 IST · `499daa87` · collector deployed, check passed · collector at 499daa87; no ticket names this commit
+- 16 Nov 04:28 IST · `b8a991ed` · deployed, check passed · every service at b8a991ed; no ticket names this commit
+- 16 Nov 04:04 IST · `2dd41245` · collector deployed, check passed · collector at 2dd41245; no ticket names this commit
+- 16 Nov 04:03 IST · `2dd41245` · deployed, check passed · T-3655, T-3659, T-3661, T-3662
+- 16 Nov 02:31 IST · `80e24683` · deployed, check passed · T-3656
+- 16 Nov 01:13 IST · `c5e60016` · collector deployed, check passed · collector at c5e60016; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (131):
+**Open P0/P1 tickets** (139):
 
 - T-3094 P0 (in progress): Deep review of the idea-to-notification system: every limit with source and evidence, past patches, root caus…
 - T-3114 P0 (in review): Notification review fixes before a session: a late idea silent after its window's notice, 'Ready' shown on an…
@@ -34,7 +34,7 @@
 - T-3188 P0 (in review): Data lost in session is always backfilled: from Kite history, or the whole day refetched once connected
 - T-3193 P0 (in review): Review: 20 EMA pullback on stop alerts, every recent run and edge, how to improve prediction and alerts
 - T-3299 P0 (in progress): MVP program (owner 11 Nov): incident fixes + lost Desk/Trades info + MVP backlog MM-MVP-001..031 (scenario fr…
-- T-3357 P0 (todo): Room today worst case / open risk / day net go unknown when a futures or equity leg is open (daily_budget.leg…
+- T-3357 P0 (in review): Room today worst case / open risk / day net go unknown when a futures or equity leg is open (daily_budget.leg…
 - T-3372 P0 (in review): 7 Dec 2026 session rules: 4 UNVALIDATED rows (close time, F&O close method, two windows); read the NSE implem…
 - T-3373 P0 (todo): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
 - T-3414 P0 (in review): One place for every service's logs: a central log store and a Logs page (all services, level, time, search, e…
@@ -46,23 +46,25 @@
 - T-3489 P0 (in review): an options-lane row stays Ready to take on its firing-time facts for up to 30 min; re-check the live price ea…
 - T-3560 P0 (in review): Release gate fd98dd2e: five stale tests after tonight's merges (lane OI/volume fixtures, config-context fixtu…
 - T-3561 P0 (in review): a failed Kite holdings read with an MCP fallback can overwrite holdings_snapshot.json with an empty list
+- T-3653 P0 (in review): Trades: Chance to recover by expiry card (owner 15 Nov, Tue 17 Nov expiry)
 - T-2642 P1 (todo): Wed 4 Nov night: MarketMind complete system refinement mandate (owner 1 Nov) - findings to work
 - T-2646 P1 (in review): Mandate W4: two-layer backtest - Layer A underlying edge (direction, MAE/MFE, hit by horizon, target-before-s…
 - T-2755 P1 (todo): Wire approved research-loop candidates into live cards (effective_config in the card builder), owner go-ahead…
 - T-2892 P1 (todo): Option bars still fall back to Kite history in session (~520 option history reads 09:30-10:30, historical bus…
 - T-3026 P1 (todo): Disk build-up slows the PC (owner 6 Nov: D: 62 GB free): web package cache 53 GB (keyed by work-copy name, ne…
 - T-3028 P1 (todo): Data diet (owner 6 Nov): raw ticks / quote tapes / chain snapshots stay 5 trading days in the live stores, ol…
-- T-3103 P1 (in review): Alert filter lab: test any setup against recorded alerts; first 9/20 EMA cross on 15 min, large volume, price…
-- … and 106 more (Development page)
+- … and 114 more (Development page)
 
-**Waits on the owner** (4; the Development page's Needs you rule):
+**Waits on the owner** (6; the Development page's Needs you rule):
 
 - D-38 (todo): Owner: GitHub branch rules for main and develop (PR required, no force push or delete)
+- T-3259 (in review): Special sessions: the Desk says 'no setups today yet' for index options when the staged lane deliberately doe…
 - T-3299 (in progress): MVP program (owner 11 Nov): incident fixes + lost Desk/Trades info + MVP backlog MM-MVP-001..031 (scenario fr…
 - T-3457 (todo): 13 Nov open: Market data Historical p95 2.9 s (server-chart 29 reads p95 3.4 s, signal-engine p95 1.0 s) afte…
 - T-3524 (in review): deeper F&O membership history so research grades can use the dated list (follow-up T-3500)
+- T-3658 (in review): OWNER DECISION: index puts in a downtrend and the 3-open cap
 
-**In-session checks pending** (25; open tickets whose notes say Monday or in session):
+**In-session checks pending** (30; open tickets whose notes say Monday or in session):
 
 - T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
 - T-1830 (todo): Switch on MIA_KITE_GATEWAY_READS after a full-session shadow comparison; delete the direct reads and kite_gat…
@@ -76,6 +78,7 @@
 - T-3132 (in review): Independent audit: are cost and spread values and code correct, per primary sources, and has any code softene…
 - T-3188 (in review): Data lost in session is always backfilled: from Kite history, or the whole day refetched once connected
 - T-3204 (in review): Hold sector membership and per-stock futures OI, for the pullback read and alerts
+- T-3357 (in review): Room today worst case / open risk / day net go unknown when a futures or equity leg is open (daily_budget.leg…
 - T-3386 (in review): [perf] api broker /zerodha/candles/history over budget
 - T-3399 (in review): [perf] api broker /zerodha/holdings over budget
 - T-3420 (in review): Shadow GTT plan for Account A: after each entry the system computes the GTTs it would place (stop and target…
@@ -88,7 +91,7 @@
 - T-3616 (in review): test_t2901_intraday_backtest_rows::test_a_recent_only fails on develop; ideas test_backtest pacer test flaky…
 - T-3623 (in progress): Local AI reads: numeric model predicts, Qwen explains; base rate in prompt; every read scored; structured out…
 - T-3641 (in review): S3 Broker polls Kite margins every ~30 s off-market while the session is invalid (503 errors + warnings in th…
-- T-568 (in review): Reduce equity-scan latency with a measured fast lane
+- … and 5 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in

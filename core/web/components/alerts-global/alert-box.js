@@ -14,6 +14,7 @@ import {tradeLinkOf} from './alert-count';
 import tradeFocus from '../../lib/trade-focus.js';
 import {istClock, istDateKey} from '../../lib/ist-format.js';   // R11-26: the one IST clock
 import {railCounts} from '../../lib/alert-view.js';   // T-2592: the one alert view-model
+import {INDEX_ROOTS} from '../../lib/indices.js';
 
 const WORD = {
   STOP_HIT: 'YOUR STOP', PLAN_EXIT_REACHED: 'EXIT TIME', TIME_EXIT: 'EXIT TIME', EXPIRY_EXIT: 'EXIT TIME',
@@ -60,7 +61,7 @@ export const membersOf = (rows) => (rows || []).flatMap((r) => (Array.isArray(r.
  *  belongs to. 'options': an F&O contract (an option ending CE / PE, a future ending FUT) or an index underlying;
  *  'stocks': a stock idea or trade without a derivative contract; 'other': data, service and group rows (shown under
  *  every choice). Pure. */
-const INDEX_UNDERLYINGS = new Set(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'NIFTYNXT50', 'SENSEX', 'BANKEX']);
+const INDEX_UNDERLYINGS = new Set(INDEX_ROOTS);   // T-3660: every recorded index (lib/indices.js)
 export function alertSegment({tradingsymbol = '', symbol = '', category = ''} = {}) {
   const ts = str(tradingsymbol).trim().toUpperCase(), sym = str(symbol).trim().toUpperCase();
   if (!ts && !sym) return 'other';

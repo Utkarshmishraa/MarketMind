@@ -26,6 +26,7 @@ from typing import Any, Callable
 from . import ENGINE_VERSION, capabilities, scanner as scanner_mod
 from shared.contracts.archive_copy import outbox as archive_outbox
 from shared.contracts.kite_history import HISTORY_COMPLETE_GRACE_SECONDS
+from shared.contracts.kite_names import BSE_INDEX_ROOTS
 import shared.data_dirs   # T-2519: the one list of the data folders
 
 from .config import MIA_ROOT, Config, ConfigError, load_config
@@ -370,7 +371,7 @@ class Engine:
         list of the day and the previous session's close (no Kite call). Planned once per day (start / start_session),
         so the set never moves in the session. No list: nothing extra is subscribed and the coverage record says so.
         T-3531: the order starts with every leg of every open position (``_position_tokens``) and the contracts the
-        strategy engine published as under evaluation (``read_evaluating``); T-3515: BFO (SENSEX, BANKEX) is intended
+        strategy engine published as under evaluation (``read_evaluating``); T-3515: BFO (every BSE index) is intended
         when ``capture.bfo`` is on, from the day's BFO list."""
         from .capture_pool import read_evaluating, read_rotation, write_rotation
         from .instruments import (KITE_INSTRUMENTS_PER_CONNECTION, IdentityBook, PlanRules, bands, intended_universe,
@@ -378,7 +379,9 @@ class Engine:
         c = self.cfg.capture
         exchanges = ("NFO", "BFO") if c.bfo else ("NFO",)
         book = IdentityBook.for_day(self.insight_cache, day, exchanges)
-        universe = intended_universe(book.by_token.values(), day, c.bfo_underlyings if c.bfo else ())
+        # T-3662 (owner 16 Nov 2026: no index restricted): every BSE index of the one index list (kite_names:
+        # SENSEX, BANKEX, SENSEX50), never a second list in the config
+        universe = intended_universe(book.by_token.values(), day, BSE_INDEX_ROOTS if c.bfo else ())
         held = set(self.universe.subscribe_tokens()) if getattr(self, "universe", None) is not None else set()
         rules = PlanRules(index_expiries=c.index_expiries, index_strikes=c.index_strikes,
                           stock_underlyings=c.stock_underlyings, stock_expiries=c.stock_expiries,

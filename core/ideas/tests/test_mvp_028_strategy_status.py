@@ -150,8 +150,8 @@ def test_alerts_and_refusals_by_scenario_one_decision_a_trigger(store):
 def test_every_scenario_shows_its_switch_maturity_version_and_config_hash(store):
     body = _build(store, book=_book(on=("R1",)))
     rows = {r["id"]: r for r in body["scenarios"]["rows"]}
-    assert set(rows) == {"B1", "R", "B2", "B3", "S1", "S2A", "S2B", "S3", "R1", "R2", "R3", "T1"}
-    assert [r["id"] for r in body["scenarios"]["rows"]][:2] == ["B1", "R"]       # the live rules first
+    assert set(rows) == {"B1", "R", "D", "B2", "B3", "S1", "S2A", "S2B", "S3", "R1", "R2", "R3", "T1"}
+    assert set([r["id"] for r in body["scenarios"]["rows"]][:3]) == {"B1", "R", "D"}   # the live rules first
     for r in rows.values():
         assert r["version"] >= 1 and len(r["config_hash"]) == 12 and r["problem"] is None
     assert rows["B1"]["enabled"] and rows["B1"]["maturity"] == "Approved" and rows["B1"]["engine"] == "Live rule"
@@ -160,7 +160,8 @@ def test_every_scenario_shows_its_switch_maturity_version_and_config_hash(store)
     assert body["scenarios"]["baseline"]["matches"]
     groups = {g["maturity"]: g for g in body["maturity"]["groups"]}
     assert {x["id"] for x in groups["Approved"]["scenarios"]} == {"B1", "R"} and groups["Approved"]["on"] == 2
-    assert groups["Experimental"]["on"] == 1 and groups["Shadow-validated"]["scenarios"] == []
+    # owner 16 Nov 2026: D, S1, S2A and S3 are on as well as the test's R1
+    assert groups["Experimental"]["on"] == 5 and groups["Shadow-validated"]["scenarios"] == []
 
 
 def test_the_regime_and_its_last_change_come_from_the_lanes_own_reads(store):

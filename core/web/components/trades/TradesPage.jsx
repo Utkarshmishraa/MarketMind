@@ -35,6 +35,7 @@ import {TradeAlerts} from './history/DayAndAlerts';
 import {EVENING_NOTES_ANCHOR, atEveningNotes} from './evening-notes';
 import styles from './Trades.module.css';
 import StrategiesView from './strategies/StrategiesView';   // T-3527: Trades > Strategies
+import PositionRecovery from './strategies/RecoveryCard';   // owner 15 Nov 2026: chance to recover by expiry
 
 /** The rows the page can select, open first (the first open row is selected until you pick one). */
 export function selectable(view) {
@@ -70,7 +71,10 @@ export function tradesCards({view, selected, now, canTrack = false, history = nu
   const alerts = {id: 'alerts', title: 'Alerts on your trades', body: <div data-testid="list-alerts"><TradeAlerts now={now} /></div>};
   // T-3528: the whole book's risk (net Greeks, stress, margin, hedge effect), information only, under the alerts
   const risk = {id: 'portfolio-risk', title: 'Portfolio risk', body: <PortfolioRisk />};
-  return [file, ...pullback, alerts, risk];
+  // owner 15 Nov 2026: the chance to recover by expiry of the selected open position (owner's own read: the workbench)
+  const recover = selected?.kind === 'open' && canTrack ? [{id: 'recovery', title: 'Chance to recover by expiry',
+    body: <PositionRecovery positionId={selected.row.id} />}] : [];
+  return [file, ...recover, ...pullback, alerts, risk];
 }
 
 export const HISTORY_VIEWS = Object.freeze([['performance', 'Performance'], ['journal', 'Journal and evening notes']]);

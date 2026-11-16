@@ -21,7 +21,7 @@ export function StrategiesBoard({data, loading = false, error = '', onConfirm = 
   else if (data && !cards.length) body = <p className={styles.dim} data-testid="strategies-empty">No open legs and no strategies yet.</p>;
   return <main className={styles.scope} data-testid="strategies-page">
     <h1 className="ui-sr">{label}</h1>
-    <PageLayout label={label} top={head} cards={cards.length ? cards : undefined} fill>{body}</PageLayout>
+    <PageLayout label={label} top={head} cards={cards.length ? cards : undefined}>{body}</PageLayout>
   </main>;
 }
 

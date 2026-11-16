@@ -2,18 +2,19 @@
 // (quickContract) and the small value readers it shares with ./quick-view-model.js. The app shell imports it on every page
 // (./quick-view-context.jsx: the provider and <ContractLink>), so it imports nothing; the full view model (with the
 // Charts model and the candle-history rules, ~14 KB gzip) loads only with the quick view's drawer or the Charts page.
-// Pure, no DOM, no network.
-export const INDEX_SYMBOLS = ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY'];
-// The indices with their names (the Charts rail, the Options index row, the News page's index filter; Fin NIFTY kept from
-// the old page, review should-fix).
-export const INDICES = [
-  {symbol: 'NIFTY', label: 'NIFTY 50'},
-  {symbol: 'BANKNIFTY', label: 'Bank NIFTY'},
-  {symbol: 'FINNIFTY', label: 'Fin NIFTY'},
-  {symbol: 'MIDCPNIFTY', label: 'Midcap NIFTY'},
-];
-/** NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY (an NSE: prefix and case ignored). */
-export const isIndexSymbol = s => INDEX_SYMBOLS.includes(String(s || '').trim().toUpperCase().replace(/^NSE:/, ''));
+// Pure, no DOM, no network. T-3660: the index lists are lib/indices.js (the one list, from kite_names.py), never a copy.
+import {CHAIN_INDEX_LIST, INDEX_LIST, INDEX_ROOTS} from '../../lib/indices.js';
+/** Every recorded index's F&O root (NIFTY ... SENSEX50). */
+const INDEX_SYMBOLS = INDEX_ROOTS;
+/** Every recorded index with its plain name (the Charts rail, the News page's index filter). */
+export const ALL_INDICES = INDEX_LIST;
+/** The indices whose option chain market-data serves (the Option chain's index row and its OI reads). */
+export const INDICES = CHAIN_INDEX_LIST;
+export const CHAIN_INDEX_SYMBOLS = Object.freeze(CHAIN_INDEX_LIST.map(i => i.symbol));
+/** An index whose option chain (and its OI) market-data serves. */
+export const isChainIndex = s => CHAIN_INDEX_SYMBOLS.includes(String(s || '').trim().toUpperCase().replace(/^(NSE|BSE):/, ''));
+/** Any recorded index's F&O root (an NSE: / BSE: prefix and case ignored). */
+export const isIndexSymbol = s => INDEX_SYMBOLS.includes(String(s || '').trim().toUpperCase().replace(/^(NSE|BSE):/, ''));
 const SYMBOL = /^[A-Z0-9&_.-]{1,40}$/;
 const EXCHANGES = new Set(['NSE', 'BSE', 'NFO', 'BFO', 'MCX', 'CDS']);
 export const num = v => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));

@@ -29,6 +29,7 @@ from shared.contracts.ideas_params import load_params
 from shared.contracts.bar import Bar
 from ideas.ideas.store import IdeaStore
 from shared.contracts import indicators as ind
+from ideas.tests.lane_baseline import baseline_only
 
 DAY = date(2026, 11, 6)
 OPENED = shared.session.session_open_at(DAY)
@@ -45,7 +46,7 @@ def _cfg(**over) -> dict:
 
 
 def _params(**over) -> dict:
-    p = load_params()
+    p = baseline_only(load_params())
     return {**p, "option_lane": {**p["option_lane"],
                                  "qualification": {**p["option_lane"]["qualification"], "by_regime": None, **over}}}
 

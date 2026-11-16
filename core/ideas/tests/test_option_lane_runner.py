@@ -22,6 +22,7 @@ from shared.contracts.option_contract import Contract
 from shared.contracts.ideas_params import load_params
 from shared.contracts.bar import Bar
 from ideas.ideas.store import IdeaStore
+from ideas.tests.lane_baseline import baseline_only
 
 
 def _four_checks(params: dict) -> dict:
@@ -75,7 +76,7 @@ class Lane:
 
         async def signals(_at):
             return []
-        return LaneDeps(params=_four_checks(load_params()), tokens={"RELIANCE": 7}, contracts={"RELIANCE": CHAIN}, index_tokens={},
+        return LaneDeps(params=baseline_only(_four_checks(load_params())), tokens={"RELIANCE": 7}, contracts={"RELIANCE": CHAIN}, index_tokens={},
                         bars=bars, quote_reader=quotes, watchlist=lambda day: BODY, prev_levels=lambda day, roots: {},
                         signals=signals, clock=lambda: at + timedelta(seconds=lag_s),
                         monotonic=lambda: next(self.ticks) * 0.01, recorder=record.StoreRecorder(self.store),

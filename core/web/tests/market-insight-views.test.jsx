@@ -98,6 +98,22 @@ describe('option confluence', () => {
     expect(filterConfluence(F.CONFLUENCE.strikes, 'BEARISH')).toHaveLength(0);
     expect(filterConfluence(F.CONFLUENCE.strikes, 'HIGH_SCORE')).toHaveLength(1);
   });
+
+  // T-3669: the Flow / view cell wrapped 4-5 lines ("Consistent with call writing (...) Option AlphaTrend Bullish ABOVE"),
+  // making each strike row ~90 px tall. Now a short chip + view word; the full sentence lives in the titles only.
+  it('shows flow / view as a short chip and view word, the full sentence only in the tooltip and row detail, never AlphaTrend', () => {
+    const sentence = 'Consistent with call writing (OI +2.66L, price -27.6%)';
+    const row = { ...F.CONFLUENCE.strikes[0], ce: { ...F.CONFLUENCE.strikes[0].ce, buildup: 'SHORT_BUILDUP', interpretation: sentence, trend: { alphatrend: 'BULLISH', position: 'ABOVE' } } };
+    const t = renderToStaticMarkup(<ConfluenceView symbol="NIFTY" range={2} filter="ALL" data={{ ...F.CONFLUENCE, strikes: [row] }} loading={false} setSymbol={noop} setRange={noop} setFilter={noop} {...base} />);
+    const cell = t.match(/<td[^>]*data-flow-view="CE"[^>]*>([\s\S]*?)<\/td>/);
+    expect(cell).not.toBeNull();
+    const text = cell[1].replace(/<[^>]+>/g, '').trim();
+    expect(text).toBe('Short buildup Bullish above');
+    const full = `${sentence}. Option trend Bullish, price above its trend line`;
+    expect(cell[1]).toContain(`title="${full}"`);
+    expect(t).toMatch(new RegExp(`<tr[^>]*title="25000 · CE: ${full.replace(/[()+.]/g, '\\$&')} · PE: `));
+    expect(t).not.toMatch(/alpha\s*trend/i);
+  });
 });
 
 describe('option chain', () => {

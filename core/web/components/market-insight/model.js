@@ -25,25 +25,39 @@ export const DRAWERS = {
   // title and description (the drawer) may use the terms. TOOLS below says which three are buttons and which sit in
   // "More tools". Retired: "OI table" (the Positions by strike drawer holds that table) and "Index chart" (Charts owns it).
   oi: { q: 'q1', short: 'Positions over time', icon: '▤', title: 'Intraday OI timeline and strike OI chart', from: 'Call vs put OI analytics',
-    desc: 'Put OI, call OI and spot through the day, and OI by strike. Drawn when opened.' },
+    desc: 'Put OI, call OI and spot through the day, and OI by strike. Always shown, the full width.' },
   lab: { q: 'q2', short: 'Build-up by strike', icon: '◎', title: 'Strike build-up lab', from: 'Strike buildup lab', desc: 'OI change % vs price change % per strike, with play. Loaded only when opened.' },
   smartOi: { q: 'q2', short: 'Position flow through the day', icon: '▤', title: 'Smart OI trends', from: 'Smart OI trends', desc: 'OHLC with the Smart OI flow, OI change and PCR through the day. Loaded only when opened.' },
   pvo: { q: 'q3', short: 'Price vs positions', icon: '▤', title: 'Price vs OI for a strike', from: 'Price vs OI matrix', desc: 'CE and PE price vs OI, straddle and strike PCR through the day. Loaded only when opened.' },
-  optionChart: { q: 'q3', short: 'Option chart', icon: '▤', title: '5-minute option chart', from: 'Option chart', desc: 'Option candles with OTT and ADX/DMI. Loaded only when opened.' },
-  matrix: { q: 'ref', short: 'Every strike near the price', icon: '▦', title: 'Full ATM ±2 signals matrix', from: 'Live ATM ± 2 signals & matrix', desc: 'Every strike, filters and the 5-minute chart buttons. Opened on request.' },
-  // T-608: the two wide reference tables open as drawers, so the question panel never scrolls sideways
-  chain: { q: 'q3', short: 'Full option chain', icon: '▦', title: 'Full option chain', from: 'Option chain matrix', label: 'Open table',
-    desc: 'Every strike of the loaded chain, calls and puts. Drawn when opened.' },
+  optionChart: { q: 'q3', short: 'Option chart', icon: '▤', title: '5-minute option chart', from: 'Option chart', desc: 'Option candles with OTT and ADX/DMI. Always shown, the full width.' },
   // T-2507 (design 8.2: Rules / reference leave the card grid): the rule readings, cut-offs and flow folds, on request
   rules: { q: 'ref', short: 'Rules and reference', icon: '?', title: 'Rules and reference', from: 'Rules · Reference',
     desc: 'Rule readings near the price, their untested cut-offs and the reference. Drawn when opened.' },
-  confluence: { q: 'ref', short: 'Where readings agree', icon: '▦', title: 'Option confluence (ATM ±2)', from: 'Option confluence (ATM ± 2)', label: 'Open table',
-    desc: 'Per-strike confluence matrix and the corridor summary (uncalibrated). Loaded only when opened.' },
 };
 
-/** T-2507 L: the Find a contract card's tools: three buttons in plain words, the rest behind one "More tools" menu. */
-export const TOOLS = Object.freeze({ main: Object.freeze(['chain', 'oi', 'optionChart']),
-  more: Object.freeze(['lab', 'smartOi', 'pvo', 'matrix', 'confluence', 'rules']) });
+/** Owner 16 Nov 2026: the big tables are too much data for a popup and are never opened from a card: they sit in ONE
+ *  fixed full-width section after every card of the page, always shown (InsightScreen TablesSection), in this order. */
+export const BIG_TABLES = Object.freeze([
+  Object.freeze({ id: 'chain', title: 'Full option chain', from: 'Option chain matrix', desc: 'Every strike: calls left, strike in the middle, puts right.' }),
+  Object.freeze({ id: 'matrix', title: 'Every strike near the price', from: 'Live ATM ± 2 signals & matrix', desc: 'Every strike near the price, filters and the 5-minute chart buttons.' }),
+  Object.freeze({ id: 'confluence', title: 'Where readings agree', from: 'Option confluence (ATM ± 2)', desc: 'Per strike, where the readings agree, and the corridor summary (not yet tested on past data).' }),
+]);
+
+/** The expiries the contract catalogue lists for a symbol (nearest first), or [] while it is unread. */
+export function expiriesOf(catalogue, symbol) {
+  const e = catalogue?.symbols?.[String(symbol || '').toUpperCase()]?.expiries;
+  return Array.isArray(e) ? e.filter(x => typeof x === 'string' && isIsoDay(x)) : [];
+}
+
+/** T-2507 L: the Find a contract card's tools: two buttons in plain words (these drawers), the rest
+ *  behind one "More tools" menu (T-3663: the two charts left the tools for their own full-width rows, CHART_ROWS). The big tables are not tools: they are the page's own section (BIG_TABLES). */
+export const TOOLS = Object.freeze({ main: Object.freeze(['lab', 'pvo']),
+  more: Object.freeze(['smartOi', 'rules']) });
+
+/** T-3663 (owner 16 Nov 2026): the two charts are never in a card or a popup: each is a full-width row after every card,
+ *  next to the Option tables section, always shown (layout.json grid.fullRow; components/ui/CardGrid FullRowCard).
+ *  Drawer id -> the row's card id. */
+export const CHART_ROWS = Object.freeze({ oi: 'positions-chart', optionChart: 'option-chart' });
 
 // T-1394 (spec 6.4): every question is a card on the one screen (Liquidity and cost, Rules · Reference included), so the
 // data those cards draw is read with the band; before, it was read only while its question tab was open and the cards
@@ -51,13 +65,11 @@ export const TOOLS = Object.freeze({ main: Object.freeze(['chain', 'oi', 'option
 const BAND = ['market/session', 'oi/analytics', 'signals/atm-signals', 'signals/smart-money', 'context-config', 'market/option-chain', 'signals/decision'];
 const BY_QUESTION = { q1: [], q2: [], q3: [], ref: [] };
 const BY_DRAWER = {
-  oi: [], matrix: [], rules: [],
+  oi: [], rules: [],
   lab: ['buildup-lab/dates', 'buildup-lab/strikes', 'buildup-lab/timeline'],
   smartOi: ['smart-oi/dates', 'smart-oi/trend'],
   pvo: ['price-vs-oi/dates', 'price-vs-oi/data'],
   optionChart: ['option-chart/active-strikes', 'option-chart/candles'],
-  chain: ['market/option-chain'],
-  confluence: ['confluence'],
 };
 
 /** What the page polls for this question and drawer (the band always; question data only for the open question). */

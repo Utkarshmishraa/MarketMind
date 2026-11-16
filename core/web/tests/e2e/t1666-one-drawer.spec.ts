@@ -134,7 +134,7 @@ for (const v of [...PAGES.filter(p => p.path !== '/ideas'), ...MORE_VIEWS]) {
   });
 }
 
-test('T-1666 Options, the screenshot: 5-minute option chart and Volatility by strike (Part 9: was Easy to trade?) are never two drawers; Back keeps the scroll', async ({page}) => {
+test('T-1666 Options (T-3663: the option chart is a full-width row now, so Price vs positions stands in): a chart drawer and Volatility by strike (Part 9: was Easy to trade?) are never two drawers; Back keeps the scroll', async ({page}) => {
   test.setTimeout(120_000);
   await watchDrawers(page);
   await page.clock.setFixedTime(new Date(F.NOW));
@@ -143,9 +143,9 @@ test('T-1666 Options, the screenshot: 5-minute option chart and Volatility by st
   await settle(page);
   const card = page.locator('article.ui-card[data-card="iv"]');
   // the order of the screenshot: the 5-minute option chart is open, then the volatility card is opened
-  await page.getByTestId('mi-tools').locator('[data-drawer-launcher="optionChart"] button').click();
-  await expect(page.locator(`${OPEN}[data-drawer="optionChart"]`)).toBeVisible();
-  await expect(page.locator(`${OPEN} .ui-drawer-title`)).toHaveText('5-minute option chart');
+  await page.getByTestId('mi-tools').locator('[data-drawer-launcher="pvo"] button').click();
+  await expect(page.locator(`${OPEN}[data-drawer="pvo"]`)).toBeVisible();
+  await expect(page.locator(`${OPEN} .ui-drawer-title`)).toHaveText('Price vs OI for a strike');
   await pageStaysReadable(page);
   // from the page (the card sits beside / under the wide chart drawer; the keyboard reaches it): it replaces the chart,
   // never stacks over it
@@ -159,8 +159,8 @@ test('T-1666 Options, the screenshot: 5-minute option chart and Volatility by st
   const liq = page.locator(OPEN);
   const body = liq.locator('.ui-drawer-body');
   const scrolled = await body.evaluate(el => { el.scrollTop = 120; return el.scrollTop; });
-  await liq.locator('[data-drawer-launcher="optionChart"] button').click();
-  await expect(page.locator(`${OPEN}[data-drawer="optionChart"][data-depth="2"]`)).toBeVisible();
+  await liq.locator('[data-drawer-launcher="pvo"] button').click();
+  await expect(page.locator(`${OPEN}[data-drawer="pvo"][data-depth="2"]`)).toBeVisible();
   await expect(page.locator(DRAWER)).toHaveCount(1);
   await expect(page.locator(`${OPEN} [data-drawer-back]`)).toBeFocused();
 
@@ -170,7 +170,7 @@ test('T-1666 Options, the screenshot: 5-minute option chart and Volatility by st
   await expect.poll(() => page.locator(`${OPEN} .ui-drawer-body`).evaluate(el => el.scrollTop)).toBe(scrolled);
 
   // Esc from the chart steps back; Esc on the first drawer closes it and focus returns to the card title
-  await page.locator(OPEN).locator('[data-drawer-launcher="optionChart"] button').click();
+  await page.locator(OPEN).locator('[data-drawer-launcher="pvo"] button').click();
   await expect(page.locator(`${OPEN}[data-depth="2"]`)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.locator(`${OPEN}[data-drawer="card:iv"]`)).toBeVisible();

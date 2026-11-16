@@ -18,6 +18,11 @@ ai-router = "aiad.cli.main:app"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+# 16 Nov 2026: the installed package (the ai image pip-installs it) must carry its data files: without this
+# exposure_relations.json, label_rules.json and the model json files were missing in site-packages and the news run failed
+[tool.setuptools.package-data]
+aiad = ["**/*.json", "**/*.jsonl"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # Fixture repos contain deliberately failing tests; they are run only by the bug-fix trial.

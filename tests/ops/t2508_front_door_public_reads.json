@@ -4,6 +4,7 @@
   "/api/broker/accounts",
   "/api/broker/active",
   "/api/broker/ai/model",
+  "/api/broker/ai/model/rounds",
   "/api/broker/ai/status",
   "/api/broker/audit",
   "/api/broker/development/board",

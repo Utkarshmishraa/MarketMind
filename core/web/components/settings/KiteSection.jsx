@@ -1,5 +1,6 @@
 'use client';
-// Connection → Zerodha Kite, in three steps (trader review must-fixes 2, 3 and 4; should-fixes on the key hint,
+// Owner 16 Nov 2026: every Kite account (A, B, any further one) is one card body, KiteConnection, with the same layout,
+// fields, buttons and states. Connection → Zerodha Kite, in three steps (trader review must-fixes 2, 3 and 4; should-fixes on the key hint,
 // probe causes, disconnect wording and the new-key warning).
 //   1 Save the API key and secret: the secret is a password field, cleared after saving and never echoed.
 //   2 Open Kite login: Kite returns to the callback, which completes the connection. The request token is never shown,
@@ -11,7 +12,7 @@ import {copyPlainText} from '@/lib/clipboard';
 import {accountTitle} from '@/lib/account-choice';
 import {PROBE_LABEL, keyHintText, probeCause} from './model';
 import {KITE_TOKEN} from '@/lib/kite-state';
-import {Banner, Tag, Why} from './parts';
+import {Banner, Tag} from './parts';
 import GlanceRows from '@/components/ui/GlanceRows';
 import styles from './Settings.module.css';
 
@@ -74,14 +75,45 @@ export function DiagnosticsTable({result, status}) {
   );
 }
 
-/** The PC's Kite section (System › Kite and accounts). `state` = kiteTabView(...); `status` = the server's status body
- * (or null). no cash line here (cash and the money needed per lot are the Ideas Size card's, design 8.1). */
-export function KiteConnection({state, status, redirect, onChanged, initialDiag = null}) {
+/** The account line under the card title: whose key it is, logged in or not, and what its trades are used for. */
+export function accountLine(row, connected) {
+  const name = row ? accountTitle(row) : 'Main Kite account';
+  const login = connected ? 'logged in' : row?.setUp === false ? 'not set up on this machine yet (deploy with it registered)' : 'not logged in';
+  const role = !row ? '' : row.role === 'book' ? ' · its trades are the main book; market data can run on its key' : ' · its trades and positions are tracked';
+  return `${name}: ${login}${role}`;
+}
+
+/** Owner 16 Nov 2026: a further account's row (GET /api/broker/kite/accounts) as the item the Kite tab view reads, so
+ *  every account card says its state in the same words (connected, no key, not verified, expired; never on a dev PC). */
+export function accountItem(row, dev = false) {
+  if (dev) return {state: 'dev'};
+  if (row?.connected) return {state: 'connected'};
+  if (row?.hasApiKey === false) return {state: 'unconfigured'};
+  return {state: row?.tokenUnverified ? 'unverified' : 'expired'};
+}
+
+/** A further account's row as the status the card reads (the same fields as the broker's Kite status). */
+export const accountStatus = row => ({connected: Boolean(row?.connected), hasApiKey: Boolean(row?.hasApiKey), hasAccessToken: Boolean(row?.connected),
+  tokenExpired: Boolean(row?.tokenExpired), connectedSince: row?.connectedSince || null, apiKeyHint: row?.apiKeyHint || null});
+
+/**
+ * Owner 16 Nov 2026: the ONE Kite account card body (System › Kite and accounts): every account (A, B, any further one)
+ * has the same layout, fields, buttons and states: its account line, the session rows, the three steps (key and
+ * secret, log in on Kite, permission checks), Disconnect and its message. `account` is the account's row (null: the
+ * main key before the accounts list is read); `state` = kiteTabView(...); `status` = the account's Kite status. A further
+ * account's save, login and disconnect name it (its own key and session); nothing here touches another account.
+ * The permission checks read the main key only (the broker's diagnostics route), so a further account's button says so.
+ */
+export function KiteConnection({state, status, redirect, onChanged, account = null, initialDiag = null}) {
   const [form, setForm] = useState({apiKey: '', apiSecret: ''});
   const [busy, setBusy] = useState('');
   const [msg, setMsg] = useState('');
   const [diag, setDiag] = useState(initialDiag);
   const connected = Boolean(status?.connected);
+  const id = account && !account.primary ? String(account.account || '') : '';
+  const label = account?.label || 'Kite';
+  const scope = id || 'primary';
+  const setUp = account?.setUp !== false;
 
   const save = async (event) => {
     event.preventDefault();
@@ -89,8 +121,8 @@ export function KiteConnection({state, status, redirect, onChanged, initialDiag 
     if (connected && !window.confirm(`${KITE_TEXT.newKeyWarning} Continue?`)) return;
     setBusy('save');
     try {
-      const out = await saveKiteAppCredentials({api_key: form.apiKey.trim(), api_secret: form.apiSecret.trim()});
-      setMsg(`Saved on this machine. Key ${keyHintText(out?.apiKeyHint)}; the secret is not shown again. Next: step 2.`);
+      const out = await saveKiteAppCredentials({api_key: form.apiKey.trim(), api_secret: form.apiSecret.trim(), ...(id ? {account: id} : {})});
+      setMsg(`Saved on this machine for ${label}. Key ${keyHintText(out?.apiKeyHint)}; the secret is not shown again. Next: step 2.`);
       onChanged?.();
     } catch (e) {
       setMsg(e?.message || 'Saving failed.');
@@ -105,37 +137,34 @@ export function KiteConnection({state, status, redirect, onChanged, initialDiag 
     finally { setBusy(''); }
   };
   const disconnect = async () => {
-    if (!window.confirm(KITE_TEXT.disconnectConfirm)) return;
+    if (!window.confirm(`Disconnect ${label}? ${KITE_TEXT.disconnectConfirm.replace(/^Disconnect Kite\? /, '')}`)) return;
     setBusy('disc');
-    try { await disconnectKite(); setMsg('Disconnected after your confirmation: key and secret kept; prices and fills stop until step 2.'); onChanged?.(); }
+    try { await disconnectKite(id); setMsg(`${label} disconnected after your confirmation: key and secret kept; prices and fills stop until step 2.`); onChanged?.(); }
     catch (e) { setMsg(e?.message || 'Disconnect failed.'); }
     finally { setBusy(''); }
   };
+  const loginHref = id ? `${KITE_LOGIN_PATH}?${new URLSearchParams({account: id})}` : KITE_LOGIN_PATH;
 
   return (
-    <section className={`${styles.root} ${styles.card}`} aria-labelledby="kite-h">
-      <h2 id="kite-h" className={styles.h2}>
-        Zerodha Kite connection <Tag tone={state.tone}>{state.tag}</Tag>
-        <Why>One session per API key: the live PC owns it · read-only, no order tools · static IP: order APIs only (not checked)</Why>
-      </h2>
-      <GlanceRows scope="kite" label="Kite session" rows={kiteRows(state, status)} />
-
+    <section className={styles.root} data-testid="kite-account" data-account={scope} aria-label={`Kite login: ${label}`}>
+      <p className={styles.mu} data-account-line="">{accountLine(account, connected)}</p>
+      <GlanceRows scope={`kite-${scope}`} label={`Kite session: ${label}`} rows={kiteRows(state, status)} />
       <ol className={styles.steps}>
-        <li className={`${styles.stp} ${status?.hasApiKey ? styles.done : ''}`}>
+        <li className={`${styles.stp} ${status?.hasApiKey ? styles.done : ''}`} data-step="key">
           <span className={styles.n}>1</span>
           <form onSubmit={save} className={styles.stack} autoComplete="off">
             <h3 className={styles.h3t}>API key and secret {status?.hasApiKey ? <Tag tone="ok">SAVED</Tag> : null}</h3>
             <div className={styles.fields}>
               <label className={styles.field}><span>API key</span>
-                <input name="kite-api-key" value={form.apiKey} onChange={e => setForm(f => ({...f, apiKey: e.target.value}))} autoComplete="off" spellCheck={false} /></label>
+                <input name={`kite-api-key-${scope}`} value={form.apiKey} onChange={e => setForm(f => ({...f, apiKey: e.target.value}))} autoComplete="off" spellCheck={false} /></label>
               <label className={styles.field}><span>API secret</span>
-                <input name="kite-api-secret" type="password" value={form.apiSecret} onChange={e => setForm(f => ({...f, apiSecret: e.target.value}))} autoComplete="new-password" /></label>
+                <input name={`kite-api-secret-${scope}`} type="password" value={form.apiSecret} onChange={e => setForm(f => ({...f, apiSecret: e.target.value}))} autoComplete="new-password" /></label>
             </div>
             <RedirectUrl redirect={redirect} onCopied={setMsg} />
-            <div><button type="submit" className={`${styles.btn} ${styles.pri}`} disabled={busy === 'save'}>{busy === 'save' ? 'Saving…' : 'Save key and secret'}</button></div>
+            <div><button type="submit" className={`${styles.btn} ${styles.pri}`} disabled={busy === 'save' || !setUp}>{busy === 'save' ? 'Saving…' : 'Save key and secret'}</button></div>
           </form>
         </li>
-        <li className={`${styles.stp} ${connected ? styles.done : ''}`}>
+        <li className={`${styles.stp} ${connected ? styles.done : ''}`} data-step="login">
           <span className={styles.n}>2</span>
           <div className={styles.stack}>
             <h3 className={styles.h3t}>Log in on Kite</h3>
@@ -144,19 +173,20 @@ export function KiteConnection({state, status, redirect, onChanged, initialDiag 
                 {/* Owner 6 Nov 2026 ("after login it ask me to login again"): when connected, step 2 says it is done;
                     the re-login link stays, quiet, for a Kite logout before the 06:00 expiry */}
                 {connected ? <p className={styles.mu} data-testid="kite-step2-done">Done · valid until {state.validUntil}</p> : null}
-                <div><a className={state.primary ? `${styles.btn} ${styles.pri}` : styles.btn} data-emphasis={state.primary ? 'primary' : 'secondary'} href={KITE_LOGIN_PATH} aria-disabled={!status?.hasApiKey}>{state.login}</a></div>
+                <div><a className={state.primary ? `${styles.btn} ${styles.pri}` : styles.btn} data-emphasis={state.primary ? 'primary' : 'secondary'}
+                  href={loginHref} data-testid="kite-login" aria-disabled={!status?.hasApiKey}>{state.login}</a></div>
               </>
             ) : (
               <Banner tone="warn" word="DEVELOPMENT PC">Never log in here</Banner>
             )}
           </div>
         </li>
-        <li className={styles.stp}>
+        <li className={styles.stp} data-step="checks">
           <span className={styles.n}>3</span>
           <div className={styles.stack}>
             <h3 className={styles.h3t}>Check the permissions</h3>
-            <div><button type="button" className={styles.btn} onClick={runChecks} disabled={busy === 'diag'}>{busy === 'diag' ? 'Checking…' : 'Run checks'}</button></div>
-            <DiagnosticsTable result={diag} status={status} />
+            <div><button type="button" className={styles.btn} onClick={runChecks} disabled={busy === 'diag' || Boolean(id)}>{busy === 'diag' ? 'Checking…' : 'Run checks'}</button></div>
+            {id ? <p className={styles.note}>The read-only checks run on the main account’s key only for now.</p> : <DiagnosticsTable result={diag} status={status} />}
           </div>
         </li>
       </ol>
@@ -166,63 +196,6 @@ export function KiteConnection({state, status, redirect, onChanged, initialDiag 
       </div>
       {msg ? <p className={styles.msg} role="status">{msg}</p> : null}
     </section>
-  );
-}
-
-/** T-3313 (owner 12 Nov 2026): a further Kite account: its own app's key and secret, its own login (the id rides back
- *  to the callback) and its own disconnect; nothing here touches the first account's session. Shown only when it is
- *  registered. T-3391: its role (row.role) says whether it is the main book or tracked; market data and the stream run
- *  on whichever key is logged in, so its login also adds its own Kite request budget. */
-export function FurtherKiteAccount({row, onChanged, dev = false}) {
-  const [form, setForm] = useState({apiKey: '', apiSecret: ''});
-  const [busy, setBusy] = useState('');
-  const [msg, setMsg] = useState('');
-  const id = row?.account || '';
-  const save = async (event) => {
-    event.preventDefault();
-    if (!form.apiKey.trim() || !form.apiSecret.trim()) { setMsg('Enter both the API key and the API secret.'); return; }
-    setBusy('save');
-    try {
-      const out = await saveKiteAppCredentials({api_key: form.apiKey.trim(), api_secret: form.apiSecret.trim(), account: id});
-      setMsg(`Saved on this machine for ${row.label}. Key ${keyHintText(out?.apiKeyHint)}; the secret is not shown again.`);
-      onChanged?.();
-    } catch (e) {
-      setMsg(e?.message || 'Saving failed.');
-    } finally {
-      setForm({apiKey: '', apiSecret: ''});   // never kept in the page, success or not
-      setBusy('');
-    }
-  };
-  const disconnect = async () => {
-    if (!window.confirm(`Disconnect ${row.label}? Its trades stop being read until it logs in again.`)) return;
-    setBusy('disc');
-    try { await disconnectKite(id); setMsg(`${row.label} disconnected.`); onChanged?.(); }
-    catch (e) { setMsg(e?.message || 'Disconnect failed.'); }
-    finally { setBusy(''); }
-  };
-  return (
-    <div className={styles.stack} data-testid="kite-further-account" data-account={id}>
-      <p className={styles.mu}>{accountTitle(row)}: {row.connected
-        ? (row.role === 'book' ? 'logged in · its trades are the main book; market data can run on its key'
-          : 'logged in · its trades and positions are tracked')
-        : row.setUp === false ? 'not set up on this machine yet (deploy with it registered)' : 'not logged in today'}</p>
-      <form onSubmit={save} className={styles.stack} autoComplete="off">
-        <div className={styles.fields}>
-          <label className={styles.field}><span>API key ({row.label})</span>
-            <input name={`kite-api-key-${id}`} value={form.apiKey} onChange={e => setForm(f => ({...f, apiKey: e.target.value}))} autoComplete="off" spellCheck={false} /></label>
-          <label className={styles.field}><span>API secret ({row.label})</span>
-            <input name={`kite-api-secret-${id}`} type="password" value={form.apiSecret} onChange={e => setForm(f => ({...f, apiSecret: e.target.value}))} autoComplete="new-password" /></label>
-        </div>
-        <div><button type="submit" className={styles.btn} disabled={busy === 'save' || row.setUp === false}>{busy === 'save' ? 'Saving…' : 'Save key and secret'}</button></div>
-      </form>
-      {dev ? <Banner tone="warn" word="DEVELOPMENT PC">Never log in here</Banner>
-        : <div><a className={row.connected ? styles.btn : `${styles.btn} ${styles.pri}`} data-testid="kite-further-login"
-          href={`${KITE_LOGIN_PATH}?${new URLSearchParams({account: id})}`} aria-disabled={!row.hasApiKey}>Log in {row.label} on Kite</a></div>}
-      <div className={styles.row}>
-        <button type="button" className={`${styles.btn} ${styles.neg}`} onClick={disconnect} disabled={busy === 'disc' || !row.connected}>Disconnect {row.label}</button>
-      </div>
-      {msg ? <p className={styles.msg} role="status">{msg}</p> : null}
-    </div>
   );
 }
 
@@ -250,5 +223,8 @@ export function KiteHelp({redirect}) {
     <p className={styles.note}>On a development PC never log in: step 2 is hidden there. A login there logs the live machine out.</p>
     <p className={styles.note}>Step 3, read-only checks: profile, margins, quote, LTP, historical candles.</p>
     <p className={styles.note}>Disconnect: {KITE_TEXT.disconnect} Asks to confirm.</p>
+    <p className={styles.note}>One session per API key: the live PC owns it · read-only, no order tools.</p>
+    <p className={styles.note}>Each account has its own key, secret, login and disconnect.</p>
+    <p className={styles.note}>The read-only checks run on the main account’s key only.</p>
   </div>;
 }

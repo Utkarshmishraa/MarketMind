@@ -454,8 +454,6 @@ def route(
     typer.echo(f"Review  : {'required' if d.review_required else 'not required'}"
                + ("; cloud approval required" if d.requires_approval else ""))
     typer.echo(f"Reason  : {redact(d.reason)}")
-    if d.fallbacks:
-        typer.echo(f"Fallback: {', '.join(d.fallbacks)}")
     if d.escalation_provider:
         typer.echo(f"If escalated: {d.escalation_provider}")
 

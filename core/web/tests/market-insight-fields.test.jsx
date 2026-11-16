@@ -77,12 +77,12 @@ export const CHECKLIST = {
     ['HIGH CONVICTION filter', 'High score (≥65 or ≤35, not yet tested on past data)'], ['UNDERLYING SPOT', 'underlying spot'], ['(ATM: x)', '(ATM: 25000)'], ['Step / Scope', 'Step: 50 pts | Scope: ATM ± 2'],
     ['OVERALL CORRIDOR CONFLUENCE', 'Overall corridor confluence'], ['score /100', '62.5'], ['PCR | Net ΔOI', 'Net ΔOI: +5.00 L'], ['KEY ANCHORS Strong Support', 'Largest put OI: 24900'],
     ['Strong Resistance', 'Largest call OI: 25200'], ['CE & PE POSITIONING FLOW', 'CE & PE positioning flow'], ['PRICE BEHAVIOUR INDICATORS', 'Price behaviour indicators'],
-    ['AlphaTrend state', 'AlphaTrend: Bullish'], ['TrendDir strength', 'TrendDir: +0.31'], ['Shonya', 'Shonya / MaxPainGravity: Above'], ['Proximity', 'Proximity / CorridorPosition: 37%'],
+    ['Trend line state', 'Trend line: Bullish'], ['TrendDir strength', 'TrendDir: +0.31'], ['Shonya', 'Shonya / MaxPainGravity: Above'], ['Proximity', 'Proximity / CorridorPosition: 37%'],
     ['STRIKE (ANCHOR) / PRICE / TAG', 'Strike (anchor)'], ['CALL (CE) CONTRACT & POSITIONING', 'Call (CE) contract & positioning'], ['CORRIDOR FLOW', 'Corridor flow'],
     ['PUT (PE) CONTRACT & POSITIONING', 'Put (PE) contract & positioning'], ['PRICE CONFIRMATION (PINESCRIPT)', 'Price confirmation'], ['FINAL CONFLUENCE & VERDICT', 'Final confluence & verdict'],
-    ['OI', 'OI'], ['ΔOI', 'ΔOI'], ['LTP', 'LTP'], ['VOL', 'Vol'], ['IV', 'Model IV'], ['FLOW / VIEW', 'Flow / view'], ['ΔDIFF', 'ΔDiff'], ['PCR', 'PCR'], ['ALPHATREND', 'AlphaTrend'],
+    ['OI', 'OI'], ['ΔOI', 'ΔOI'], ['LTP', 'LTP'], ['VOL', 'Vol'], ['IV', 'Model IV'], ['FLOW / VIEW', 'Flow / view'], ['ΔDIFF', 'ΔDiff'], ['PCR', 'PCR'], ['TREND LINE', 'Trend line'],
     ['TRENDDIR', 'TrendDir'], ['SHONYA', 'Shonya'], ['PROXIMITY', 'Proximity'], ['SCORE', 'Score'], ['BIAS', 'Bias'], ['ACTIONABLE SIGNAL & INTERPRETATION', 'Signal & interpretation'],
-    ['5M CHART', '5m chart'], ['distance | moneyness', '-10.5 pts | CE:ITM PE:OTM'], ['Interpretation text', 'Consistent with call buying (OI +1.50 L, price +4.2%)'],
+    ['5M CHART', '5m chart'], ['distance | moneyness', '-10.5 pts | CE:ITM PE:OTM'], ['Interpretation text (T-3669: chip + view word; the sentence is its tooltip)', 'Long buildup Bullish above'],
   ],
   optionChart: [['Index:', 'Index:'], ['CALLS (CE) / PUTS (PE)', 'Puts (PE)'], ['5-MIN CANDLES', '5-MIN CANDLES'], ['ATM ± 2 Strikes: pills', 'ATM ± 2 strikes:'],
     ['pill LTP', '₹120.5'], ['pill OTT state', '▲ OTT'], ['Title SYM STRIKE TYPE (5-Min Option Chart)', 'NIFTY 25000 CE (5-min option chart)'],
@@ -162,15 +162,15 @@ describe('field checklist: every field of the original Insight UI has a place on
 export const LOCATIONS = {
   shell: { q: 'all', where: 'every question: panels and drawers labelled "from <old tab>"' },
   header: { q: 'q1', where: 'strip (on every question)' },
-  atm: { q: 'ref', drawer: 'matrix', where: 'Rules · Reference (T-895, was Q4) · Full ATM ±2 signals matrix drawer' },
-  confluence: { q: 'ref', drawer: 'confluence', where: 'Rules · Reference (T-895, was Q4) · Option confluence drawer (T-608)' },
+  atm: { q: 'q1', where: 'Option tables section after the cards · Every strike near the price (owner 16 Nov 2026; was a drawer)' },
+  confluence: { q: 'q1', where: 'Option tables section after the cards · Where readings agree (owner 16 Nov 2026; was a drawer, T-608)' },
   optionChart: { q: 'q3', drawer: 'optionChart', where: 'Q3 What does it cost, and how volatile is it? · 5-minute option chart drawer' },
   radar: { q: 'ref', drawer: 'rules', where: 'Rules and reference drawer · Radar score breakdown (collapsed)' },
   oi: { q: 'q1', drawer: 'oi', where: 'Q1 Where is open interest concentrated? · OI timeline and strike OI drawer' },
   lab: { q: 'q2', drawer: 'lab', where: 'Q2 Who is building positions? · Strike build-up lab drawer' },
   pvo: { q: 'q3', drawer: 'pvo', where: 'Q3 What does it cost, and how volatile is it? · Price vs OI drawer' },
   smartOi: { q: 'q2', drawer: 'smartOi', where: 'Q2 Who is building positions? · Smart OI trends drawer' },
-  chain: { q: 'q3', drawer: 'chain', where: 'Q3 What does it cost, and how volatile is it? · Full option chain drawer (T-608)' },
+  chain: { q: 'q3', where: 'Option tables section after the cards · Full option chain (owner 16 Nov 2026; was a drawer, T-608)' },
   smartMoney: { q: 'ref', drawer: 'rules', where: 'Rules and reference drawer · OI-change premium flow fold (T-895: UNSOURCED flow index, out of the main tabs)' },
 };
 
@@ -198,7 +198,7 @@ describe('field checklist, v2 layout: every field is reachable at its new locati
   for (const [screen, rows] of Object.entries(CHECKLIST)) {
     const loc = LOCATIONS[screen];
     it(`${screen} -> ${loc.where}: ${rows.length} fields`, () => {
-    // T-640 keeps the complete matrix on the standalone chain screen; its v2 drawer uses the selectable compact view.
+    // T-640 keeps the complete matrix on the standalone chain screen; its section below the cards uses the selectable compact view.
     const t = screen === 'chain' || screen === 'header' ? SCREENS[screen]() : loc.q === 'all' ? ALL_Q.map(renderQuestion).join(' ') : renderScreen(loc);
       const native = screen === 'shell' ? rows.map(([orig, label]) => [orig, `from ${label}`]) : rows;
       const missing = native.filter(([, label]) => !t.includes(label)).map(([orig, label]) => `${orig} -> "${label}"`);

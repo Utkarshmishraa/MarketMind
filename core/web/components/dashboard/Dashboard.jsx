@@ -7,8 +7,7 @@
 // and Trades show them once; option positions are the Options page's and the stories the News page's.
 // The index answer is the shell's one /api/market/indices read (hooks/useMarketIndices, no timer of this page).
 // Decides nothing: no Approve/Reject, no buy/sell words; the research drawer opens on demand only.
-import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
-import {LAYOUT} from '@/lib/ui-layout.js';
+import {useEffect, useMemo, useState} from 'react';
 import {PageLayout, useDrawer, AgeChip, useAgeNow, useNow, DetailPanel, ReadError, Loading} from '@/components/ui';
 import {lastGoodText} from '@/lib/read-failure';
 import {ageOf} from '@/components/ui/KpiStrip';
@@ -17,12 +16,11 @@ import {dashboardPollIntervals, useIndexCatalogue, useIndexUniverse, useInsightI
 import {LIVE_PHASES, useIndexSparks} from './IndexSpark';
 import styles from './Dashboard.module.css';
 import {
-  deskWaiting, eventsView, freshness, marketTrend, movers, newestStamp, prevDayRange, PROVIDER,
+  deskWaiting, eventsView, everyIndexRows, freshness, marketTrend, movers, newestStamp, prevDayRange, providerOf,
   sectorStats, isLoading,
 } from './model';
 import {breadthView, closedUntil, gapFor} from '@/lib/market-day';
 
-const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 import {dayLabel, istNow, nearestSession} from '@/lib/market-calendar';
 import {isAfterClose, phaseAt, phaseAuctionNote} from '@/lib/session-phase';
 import {orderedSections, pageOrder} from '@/lib/urgency';
@@ -37,13 +35,13 @@ import {heatFocus, useHeatFocus} from './heatFocus';
 import {indexTiles} from './drawerTiles';
 import {useAiHidden} from '@/lib/ai-visibility';
 import KiteAlerts from './KiteAlerts';
+import GlanceRows from '@/components/ui/GlanceRows';
 import {useOwnerTradesAccess} from '@/lib/use-shell-status';
 
 const FAVOURITES = ['NIFTY 50', 'NIFTY BANK', 'NIFTY NEXT 50', 'NIFTY 100'];
 const INDEX_KEY = 'mia.dash.index';
 const LAST_CLOSE_KEY = 'mia.dash.last-close.v1';
 const FOCUS_INDEX = 'NSE:NIFTY 500';   // the sector map of every pick (the heatmap's own member list)
-const LIST_CARDS = new Set(['watchlist', 'provisional', 'watchlist-results']);   // pickCards.jsx (owner 12 Nov 23:55: the desk card is one line, not a list)
 const PRE_PHASES = new Set(['EARLY', 'PREOPEN']);
 const CLOSE_CACHE_PHASES = new Set(['POSTAUCTION', 'CLOSED']);
 const CLOSED_PHASES = new Set(['EARLY', 'CLOSED', 'POSTAUCTION', 'HOLIDAY', 'WEEKEND']);
@@ -74,7 +72,8 @@ const writePref = (key, value) => { try { window.localStorage.setItem(key, value
 export function buildView({config, now, insight, universe, catalogue, monitor, plan, news, ui, ideasPrivate = false}) {
   const phase = phaseAt(config, now);
   const staleSeconds = config?.staleSeconds ?? null;
-  const indexRows = (insight?.data?.indices || []).map(r => {
+  // T-3660: the option indices (indices) and every other recorded index (other_indices, market-data)
+  const indexRows = [...(insight?.data?.indices || []), ...(insight?.data?.other_indices || [])].map(r => {
     const previous = r.last_session;
     // T-1086: pre-open, and off-market rows the market-data service built from the last session (KITE_LAST_SESSION,
     // no live Kite read), show that session's close and move, labelled with its day; never as live
@@ -84,7 +83,7 @@ export function buildView({config, now, insight, universe, catalogue, monitor, p
     return {...r, ...(usePrevious ? {last: previous.close, change: previous.change,
       percent_change: previous.change_pct, previous_close: previous.previous_close,
       move_label: lastSessionLabel(previous.date)} : {}),
-    provider: PROVIDER[r.symbol] || null};
+    provider: providerOf(r.symbol)};
   });
   const indexStamp = newestStamp(indexRows.map(r => r.timestamp)) || insight?.data?.orchestrator?.observed_at || null;
   const indexFresh = {...freshness(indexStamp, now, staleSeconds, phase), error: insight?.error || ''};
@@ -121,7 +120,7 @@ export function buildView({config, now, insight, universe, catalogue, monitor, p
   const planLoading = !ideasPrivate && !plan?.data && !plan?.error;
 
   return {
-    phase, indexRows, indexFresh, nifty, bank, frozen, closed: CLOSED_PHASES.has(phase.id) || isAfterClose(phase.id),
+    phase, indexRows, everyIndex: everyIndexRows(indexRows), indexFresh, nifty, bank, frozen, closed: CLOSED_PHASES.has(phase.id) || isAfterClose(phase.id),
     indexAsOf: indexStamp, indexError: insight?.error || '', indexLoading: !insight?.data && !insight?.error,
     staleSeconds, groups, choices, more, selectable, heatFresh, heatAsOf: heatStamp, heatError: universe?.error || '',
     sectors, breadth, desk: deskWaiting(monitor?.data),
@@ -166,37 +165,11 @@ function GlossaryLink() {
 }
 
 /**
- * T-1765: the heatmap's size for a grid of `cols` drawn columns (layout.json dashboardHeat). On a listed column count it
- * is wide and every other card one column wide (`narrowSides`). T-2507 (design 8.2): its place is its urgency's, an Info
- * card after the Watch cards (order.json), no longer the second card.
- */
-export function heatPlacement(cols) {
-  const conf = LAYOUT.dashboardHeat;
-  const at = cols ? conf.byCols[String(cols)] : null;
-  return at ? {w: at.w, narrowSides: true} : {w: conf.default.w, narrowSides: false};
-}
-
-/** The grid's drawn column count (CardGrid publishes it as data-grid-cols once it has fitted its width); null before. */
-function useDrawnGridCols(ref) {
-  const [cols, setCols] = useState(null);
-  useIsoLayoutEffect(() => {
-    const root = ref.current;
-    if (!root) return undefined;
-    const read = () => { const n = Number(root.querySelector('.ui-grid')?.dataset.gridCols) || null; setCols(prev => (prev === n ? prev : n)); };
-    read();
-    const mo = new MutationObserver(read);
-    mo.observe(root, {subtree: true, attributes: true, attributeFilter: ['data-grid-cols']});
-    return () => mo.disconnect();
-  }, [ref]);
-  return cols;
-}
-
-/**
  * The cards of this page in reading order (the template places them, each as tall as its content): design 8.2 urgency,
  * act now (Trade ideas), then watch (NIFTY plan, NIFTY 50 today, Bank NIFTY today, Events), then info (Sectors,
  * Biggest moves, the heatmap, the phase card), each level in order.json's phase order.
  */
-export function dashboardCards({view, ui, set, universe, sparks = {}, cols = null, pagePhase = 'session', now = Date.now(), pending = false}) {
+export function dashboardCards({view, ui, set, universe, sparks = {}, pagePhase = 'session', now = Date.now(), pending = false}) {
   const {phase} = view;
   const stale = view.staleSeconds ?? undefined;
   const closed = view.closed;
@@ -224,6 +197,11 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
   cards.push(
     indexCard('n50', view.nifty, 'NIFTY 50 today', 'NIFTY'),
     indexCard('bank', view.bank, 'Bank NIFTY today', 'BANKNIFTY'),
+    // T-3660 (owner 16 Nov 2026): every recorded index, one glance row each; no price yet = "not recorded"
+    {id: 'every-index', title: 'Every index', urgency: 'watch', ...(view.indexAsOf ? indexAge({timestamp: view.indexAsOf}) : {}),
+      body: view.indexLoading ? <Loading label="Reading the index prices" lines={3} />
+        : <div data-testid="home-every-index"><GlanceRows scope="every-index" label="Every index" rows={view.everyIndex.map(r => ({key: r.symbol,
+          label: r.label, value: r.value, tone: r.tone, sentence: r.sentence, testId: `home-index-${r.symbol}`}))} /></div>},
   );
   if (!view.ideasPrivate) cards.push(
     {id: 'events', title: 'Events', urgency: 'watch', ...(view.planAsOf ? {asOf: view.planAsOf, staleAfterS: 24 * 3600} : {}),
@@ -248,20 +226,17 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
   return finish(cards, true);
 
   function finish(list, withHeat = false) {
-  const where = heatPlacement(cols);
   // the heatmap's age sits in its footer: its head holds the index chooser and order, which must not move when an age arrives
-  const heat = {id: 'heat', title: `${picked} heatmap`, urgency: 'info', w: where.w,
+  // T-3663 (owner 16 Nov 2026): the heatmap is a full-width row under every card (layout.json grid.fullRow), not a grid card
+  const heat = {id: 'heat', title: `${picked} heatmap`, urgency: 'info',
       chip: <HeatControls mode={ui.heatMode} onMode={set.heatMode} choices={view.choices} more={view.more} selected={ui.selected} onSelect={set.selected} />,
       body: <HeatBody universe={universe} groups={view.groups} mode={ui.heatMode} onOpen={set.research} frozen={view.frozen} fresh={view.heatFresh} focus={heatFocus(view.groups, ui.focus)} />,
       // T-1076: last-close values carry their session date ("last close · Fri 16 Oct"), not just "close"
       footer: <><span className={styles.footText} title="Price moves only, not a recommendation · never an order"><span data-testid="heat-age" title={view.heatFresh?.title || undefined}>{view.heatFresh?.closed && /^last close/.test(view.heatFresh.text || '')
         ? view.heatFresh.text : heatAge.asOf ? <CardAge {...heatAge} /> : null}</span>{view.heatFresh?.closed || heatAge.asOf ? ' · ' : null}Price moves only, not a recommendation · never an order</span><GlossaryLink /></>};
-  const reads = {n50: 'indices', bank: 'indices', events: 'plan', phase: 'plan', watchlist: 'plan', provisional: 'plan', 'watchlist-results': 'plan', sectors: 'companies', moves: 'companies', heat: universe.error ? 'companies' : 'catalogue', desk: 'monitor'};
+  const reads = {n50: 'indices', bank: 'indices', 'every-index': 'indices', events: 'plan', phase: 'plan', watchlist: 'plan', provisional: 'plan', 'watchlist-results': 'plan', sectors: 'companies', moves: 'companies', heat: universe.error ? 'companies' : 'catalogue', desk: 'monitor'};
   const shown = (withHeat ? [...list, heat] : list).map(card => withReadFailure(card, view.readFailures?.[reads[card.id]]));
-  const ordered = orderedSections('dashboard', pagePhase, shown, card => card.urgency, pageOrder('dashboard', pagePhase));
-  // T-1765: beside the wide heatmap every other card is one column wide (each as tall as its content, T-2115), except
-  // the pick lists (owner 12 Nov 2026: their tiles sit side by side, not in one long column; pickCards LIST_W)
-  return where.narrowSides ? ordered.map(c => (c.id === 'heat' || LIST_CARDS.has(c.id) ? c : {...c, w: 1})) : ordered;
+  return orderedSections('dashboard', pagePhase, shown, card => card.urgency, pageOrder('dashboard', pagePhase));
   }
 }
 
@@ -271,13 +246,11 @@ export function DashboardView({view, ui, set, universe, now, sparks = {}, aiHidd
   const phaseId = view.phase?.id;
   const pagePhase = phaseId === 'PREOPEN' || phaseId === 'EARLY' ? 'preopen' : ['CLOSED', 'HOLIDAY', 'WEEKEND'].includes(phaseId) ? 'closed' : 'session';
   // CLS 0: the grid area is reserved and filled once, when the reads that decide which cards exist have answered
-  const mainRef = useRef(null);
-  const cols = useDrawnGridCols(mainRef);
   // T-2555: the cards that always exist show from the start (titles, loading boxes of their final size); the live page
   // inserts them one frame after it mounts, never in the frame that replaces the placeholder
-  const cards = view.cardsPending && !drawPending ? [] : dashboardCards({view, ui, set, universe, sparks, cols, pagePhase, now: now ?? Date.now(), pending: Boolean(view.cardsPending)});
+  const cards = view.cardsPending && !drawPending ? [] : dashboardCards({view, ui, set, universe, sparks, pagePhase, now: now ?? Date.now(), pending: Boolean(view.cardsPending)});
   return (
-    <main ref={mainRef} className={`${styles.scope} ${styles.screen}`} data-page="dashboard" data-phase={view.phase.id}>
+    <main className={`${styles.scope} ${styles.screen}`} data-page="dashboard" data-phase={view.phase.id}>
       <h1 className="ui-sr">Home</h1>
       {/* phone only (inventory DASH-30): jump to a section of the stacked cards */}
       <nav className={styles.phoneTabs} aria-label="Home sections">

@@ -5,6 +5,7 @@ import { chartColor } from '@/lib/chart-palette';
 import { alertBarTime, linkTimeframe } from '@/lib/alert-chart-link';
 import { istClock, istDateWeekday } from '@/lib/ist-format';
 import { provenanceLabel } from '@/lib/ui-core/provenance.js';   // T-2642 Part 8: the one vocabulary
+import { INDEX_ROOTS } from '@/lib/indices';
 
 // T-1510 (owner 23 Oct 22:30: "simplify the selectors and other indicators on chart", no duplicate controls): the old
 // master switches "Levels" and "Indicators" duplicated the per-group and per-indicator switches and are gone. MIA levels
@@ -118,7 +119,7 @@ export function parseChartLink(search) {
   const symbol = String(q.get('symbol') || '').toUpperCase();
   if (!SYMBOL.test(symbol)) return null;
   const exchange = String(q.get('exchange') || '').toUpperCase();
-  if (['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY'].includes(symbol)) return { kind: 'index', symbol };
+  if (INDEX_ROOTS.includes(symbol)) return { kind: 'index', symbol };   // T-3660: every recorded index
   return { kind: 'stock', symbol, ...(['NFO', 'BFO', 'BSE'].includes(exchange) ? { exchange } : {}) };
 }
 /**

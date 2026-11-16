@@ -28,6 +28,28 @@ export function noteState(body) {
   return body.ai_off ? 'off' : 'unavailable';
 }
 
+const WITHHELD_WHAT = {'a trade instruction': 'a trade instruction', 'personal advice': 'personal advice',
+  'a price prediction': 'a price prediction'};
+
+/**
+ * T-3327 (owner 12 Nov 2026: 'Answer withheld: the model's answer contained a trade instruction ("buy")' on a Buy CE
+ * idea, with a chat hint "Try asking ..." that has no place on an idea): the withheld note in plain words. The served
+ * reason (ai safety.withheld_reason) names what the output rules stopped; this says it as a fact about the note, says
+ * the idea itself is unchanged, and drops the chat hint. An unrecognised reason is kept as served after the plain line.
+ */
+export function withheldText(reason) {
+  const served = String(reason || '').trim();
+  const m = /contained (a trade instruction|personal advice|a price prediction)(?: \("([^"]+)"\))?/.exec(served);
+  const what = m ? WITHHELD_WHAT[m[1]] : null;
+  const word = m && m[2] ? ` (the word "${m[2]}")` : '';
+  const head = 'The AI note for this idea is not shown';
+  if (what) {
+    return `${head}: its wording read like ${what}${word}, and the AI may only describe what the data shows, never tell `
+      + 'you to trade. The idea itself is unchanged; this is about the note’s wording only.';
+  }
+  return served ? `${head}: ${served.replace(/^Answer withheld:\s*/i, '')}` : `${head}: the AI’s wording did not pass its rules.`;
+}
+
 function AiText({text}) {
   return markdownBlocks(text).map((b, i) => {
     const parts = ps => ps.map((x, j) => (x.bold ? <strong key={j}>{x.text}</strong> : <span key={j}>{x.text}</span>));
@@ -36,13 +58,54 @@ function AiText({text}) {
   });
 }
 
+const VERDICT_WORDS = {WORKS: 'more likely than not to reach the first target before the stop',
+  FAILS: 'less likely than not to reach the first target before the stop'};
+
+/**
+ * T-3656 (owner 16 Nov 2026): the Round 3 explainer block (core ideas/alerts/second_opinion.explainer_block). The verdict
+ * is drawn from the numeric score only (`block.verdict`, built by the server from the second-opinion model's number); the
+ * AI part adds cited reasons, the unknown facts, its model, prompt version, time, latency and validation status, or
+ * "explanation unavailable". Nothing from the AI's own answer can change the verdict shown. null when there is no block.
+ */
+export function explainerView(block) {
+  if (!block || typeof block !== 'object') return null;
+  const v = block.verdict && typeof block.verdict === 'object' ? block.verdict : null;
+  const ai = block.ai && typeof block.ai === 'object' ? block.ai : {};
+  const ok = ai.status === 'ok' && Array.isArray(ai.why);
+  const p = v && Number.isFinite(Number(v.probability)) ? Math.round(Number(v.probability) * 100) : null;
+  const verdict = v && VERDICT_WORDS[v.read]
+    ? `Numbers: ${VERDICT_WORDS[v.read]}${p === null ? '' : ` (${p} % chance)`}` : 'Numbers: no verdict yet';
+  const meta = [ai.model, ai.prompt_version ? `prompt ${ai.prompt_version}` : null, ai.at,
+    Number.isFinite(Number(ai.latency_ms)) && ai.latency_ms !== null ? `${Math.round(Number(ai.latency_ms))} ms` : null,
+    `check ${ai.validation || 'not checked'}`].filter(Boolean).join(' · ');
+  return {verdict, ok,
+    lines: ok ? ai.why.map((w) => ({text: String(w?.text || ''), cites: Array.isArray(w?.cites) ? w.cites.map(String) : []})) : [],
+    unknown: ok && Array.isArray(ai.unknown) ? ai.unknown.map(String) : [],
+    words: ok ? null : String(ai.words || 'explanation unavailable'), meta,
+    label: 'AI explainer, EXPERIMENTAL (owner only until its 50-case review)'};
+}
+
+function ExplainerBlock({block}) {
+  const x = explainerView(block);
+  if (!x) return null;
+  return <div data-testid="ai-explainer" data-ok={x.ok ? '1' : '0'}>
+    <p className={styles.notice} data-testid="explainer-verdict"><strong>{x.verdict}</strong></p>
+    <p className={styles.state}>{x.label}</p>
+    {x.ok ? <ul>{x.lines.map((l, i) => <li key={i}>{l.text} <span className={styles.state}>({l.cites.join(', ')})</span></li>)}</ul>
+      : <p className={styles.note} data-testid="explainer-unavailable">{x.words}</p>}
+    {x.unknown.length ? <p className={styles.state}>Not known at the alert: {x.unknown.join(', ')}</p> : null}
+    <p className={styles.state} data-testid="explainer-meta">{x.meta}</p>
+  </div>;
+}
+
 export function AiNoteView({body, error = '', brief = false}) {
   const state = error ? 'unavailable' : noteState(body);
   return <div data-testid="ai-note" data-state={state}>
+    {!brief && body?.explainer ? <ExplainerBlock block={body.explainer} /> : null}
     {state === 'pending' ? <p className={styles.state}>The AI is writing this explanation; it appears here when ready.</p>
       : state === 'off' ? <p className={styles.note} data-testid="ai-off">{body.reason}</p>
         : state === 'unavailable' ? <p className={styles.note}>AI assistant unavailable: {error || body?.reason || 'no answer'}</p>
-          : state === 'withheld' ? <p className={styles.note}>{body.reason}</p>
+          : state === 'withheld' ? <p className={styles.note} data-testid="ai-withheld">{withheldText(body.reason)}</p>
             : <div className={styles.ai}><AiLabel provider={String(body.provider || 'local AI')} /> {brief
               ? <p className={styles.notice} data-testid="ai-brief">{briefText(body.text)}</p> : <AiText text={body.text} />}
               {!brief && body.data_quality ? <p className={styles.state}>data quality (computed): {body.data_quality}</p> : null}</div>}

@@ -73,6 +73,11 @@ flowchart LR
   `/opt/mia/research-registry` (`MARKETMIND_RESEARCH_REGISTRY_DIR`, set and created by Run-Docker; store
   `research-registry`, owner jobs) and reads it through `MM_RESEARCH_REGISTRY`: System › Settings shows its strategies
   and experiments, labelled post-initial-tuning. Write-once JSON entries the research tools write; no secret.
+- **Model round results** (T-3650, 15 Nov): ai mounts the host's `local-data/models/eval` read-only at
+  `/var/lib/aiad-eval` (`MARKETMIND_MODEL_EVAL_DIR`, set and created by Run-Docker; store `model-eval`, owner ops) and
+  reads it through `AIAD_MODEL_EVAL_DIR`: GET /v1/model/rounds (`aiad.intelligence.model_rounds`, relayed by the server
+  at /ai/model/rounds) feeds the AI page's training-round cards. One `mm.ai_round.v1` file per fine-tune round (scores
+  and settings, no weights, no secret), written by the training runs on the host.
 - **One single-flight rule** (T-1967 / T-2396, 30 Oct): `core/single_flight.py` (shared, owners.yaml) is the one helper for
   "join a fetch already in flight that covers my misses, else start exactly one": market-data's contract-quote fetches
   (`market_data/chain.py`) and the ideas liquidity prefetch (`ideas/ideas/liquidity.py`) both use it; the
@@ -748,10 +753,10 @@ inventory test):
 | --- | ---: | ---: | --- |
 | Web Next.js pages | 14 | — | web client views |
 | Web Next.js API | 0 pages | 11 across 8 route modules | same-origin controllers |
-| Server FastAPI | — | 101 declarations | Server |
+| Server FastAPI | — | 102 declarations | Server |
 | Orchestrator FastAPI | — | 178 declarations | Orchestrator |
 | Trade Tracker FastAPI | — | 40 declarations | Tracker |
-| Insight Data FastAPI | — | 49 declarations | Insight Data |
+| Insight Data FastAPI | — | 50 declarations | Insight Data |
 
 Waves: 1, the Settings credential save: Complete as part of the broker feature extraction.
 2, broker and account routes: All 10 route modules delegate to a shared controller and server service with response

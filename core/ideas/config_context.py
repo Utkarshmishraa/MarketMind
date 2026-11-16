@@ -15,6 +15,10 @@ parses nothing:
                 session only from its own cited row, T-2180), ban-exempt indices, min days to expiry, market open, last entry, chase limit
                 (risk.yaml), ban-list slots (batches.yaml loop) and the NSE ban list's evening cutoff
                 (market_events.yaml). Schedule anchors ('INDEX.close') are resolved for today's era here.
+  indices       owner 16 Nov 2026: every index the app follows, in instruments.yaml order (segment INDEX rows: symbol,
+                display name, exchange; ``recorded``: an option chain is built and recorded for it, i.e. the row names an
+                F&O root, kite_names.chain_root: market-data chain.py's rule, T-3662). The Option chain page offers each one and says "not
+                recorded" for the others; it names no index of its own.
   insight       the Market insight page's context (market_context.yaml through the Orchestrator card's own reader,
                 risk.yaml option floors, the schedule reader's day answers (T-1652: a served special session such as
                 Muhurat is OPEN, a holiday HOLIDAY; never the raw holiday list) and today's era times)
@@ -37,6 +41,7 @@ from fastapi.responses import JSONResponse
 
 import shared.session
 from config_cache import load_yaml, memo_by_stat
+from shared.contracts.kite_names import chain_root
 from shared.contracts import broker_mis
 from ideas import market_context
 from ideas.clock import IST
@@ -46,7 +51,7 @@ CONFIG_DIR = Path(__file__).resolve().parents[1] / "config"
 PATH = "/api/ideas/config-context"
 SCHEMA = "mm.config_context.v1"
 FILES = {"risk": "risk.yaml", "ideas": "ideas.yaml", "earlyExit": "early_exit.yaml", "broker": "broker_rules.yaml",
-         "batches": "batches.yaml", "marketEvents": "market_events.yaml"}
+         "batches": "batches.yaml", "marketEvents": "market_events.yaml", "instruments": "instruments.yaml"}
 # The client test fixture: this payload for one fixed day (the e2e shell clock's day), generated, never edited by hand.
 FIXTURE = Path(__file__).resolve().parents[1] / "web" / "tests" / "fixtures" / "config-context.json"
 FIXTURE_DAY = date(2026, 10, 23)
@@ -190,6 +195,21 @@ def _insight(market: dict, risk: dict | None, session_days: dict | None, era: di
     return body
 
 
+def _indices(instruments: dict | None) -> list[dict] | None:
+    """Owner 16 Nov 2026: the shared index list (instruments.yaml segment INDEX rows, in file order); null when unread."""
+    rows = _get(instruments, "instruments")
+    if not isinstance(rows, list):
+        return None
+    out = []
+    for row in rows:
+        if not isinstance(row, dict) or str(row.get("segment") or "").upper() != "INDEX" or not _text(row.get("instrument_id")):
+            continue
+        symbol = row["instrument_id"].strip().upper()
+        out.append({"symbol": symbol, "label": _text(row.get("display_name")) or symbol,
+                    "exchange": _text(row.get("exchange")), "recorded": chain_root(row) is not None})
+    return out
+
+
 def build_context(config_dir: Path | None = None, today: date | None = None, loaded_at: str | None = None) -> dict:
     """The payload (see the module doc). ``config_dir`` None = the services' own files (the schedule honours
     MIA_SESSION_SCHEDULE_FILE and market_context.yaml MARKET_CONTEXT_CONFIG, as everywhere else)."""
@@ -233,6 +253,7 @@ def build_context(config_dir: Path | None = None, today: date | None = None, loa
         "rules": {"lastEntry": last_entry},
         "staleSeconds": _stale_seconds(ideas, problems),
         "facts": facts,
+        "indices": _indices(docs["instruments"]),
         "insight": _insight(market, risk, sched.session_days()["days"] or None, _era_times(sched, day), problems),
         "problems": problems,
         "loadedAt": loaded_at or datetime.now(timezone.utc).isoformat(timespec="seconds"),

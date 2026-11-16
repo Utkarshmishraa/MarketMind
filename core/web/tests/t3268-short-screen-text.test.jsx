@@ -8,7 +8,7 @@
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {describe, expect, it} from 'vitest';
-import {renderToStaticMarkup as render} from 'react-dom/server';
+import {renderWithQuery as render} from './support/render-query';
 import {longSentences, readSource, sourceFiles, ticketNumbers} from './support/screen-text';
 import {codesOnScreen} from './support/system-view';
 import {EmptySessionContext} from '../components/ui/EmptyState';

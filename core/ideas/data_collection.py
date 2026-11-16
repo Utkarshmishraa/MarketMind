@@ -421,9 +421,52 @@ def coverage_rows(cov: dict) -> list[dict]:
     return rows
 
 
+def index_sessions(root: Path | None) -> dict[str, dict[str, int]] | None:
+    """T-3660: {F&O root: {session: 1}} of the engine's tick store per recorded index (shared.contracts.kite_names):
+    the folder ``market_minds/ticks/symbol=<spot name>`` (collector/store.py names it by the spot tradingsymbol, spaces
+    as '_'); None when this machine has no data folder. Directory names only (exact, cheap)."""
+    from shared.contracts.kite_names import INDEX_SPOT_NAMES
+    if root is None:
+        return None
+    base = root / "market_minds" / "ticks"
+    out: dict[str, dict[str, int]] = {}
+    for idx, spot in INDEX_SPOT_NAMES.items():
+        folder = base / f"symbol={spot.replace(' ', '_')}"
+        days: dict[str, int] = {}
+        if folder.is_dir():
+            with os.scandir(folder) as entries:
+                for entry in entries:
+                    day = entry.name.removeprefix("date=")
+                    if entry.is_dir() and entry.name.startswith("date=") and _is_day(day):
+                        days[day] = 1
+        out[idx] = days
+    return out
+
+
+def index_rows(held: dict[str, dict[str, int]] | None) -> list[dict]:
+    """T-3660 (owner 16 Nov 2026: "new indices nowhere visible"): one row per recorded index, in kite_names order: the
+    sessions of its ticks held and the newest, or "Not recorded" in plain words (never a 0). Information rows: they never
+    change the card's level (an index the collector does not stream yet is a fact, not a fault)."""
+    from shared.contracts.kite_names import INDEX_LABELS, INDEX_SPOT_NAMES
+    rows = []
+    for idx in INDEX_SPOT_NAMES:
+        days = sorted((held or {}).get(idx) or {})
+        label = INDEX_LABELS[idx]
+        if not days:
+            why = "no data folder on this machine" if held is None else "no ticks of it are stored yet"
+            rows.append({"key": idx, "label": label, "value": "Not recorded", "level": "watch",
+                         "text": f"{label}: not recorded ({why})."})
+            continue
+        newest = _day_text(days[-1]) or days[-1]
+        rows.append({"key": idx, "label": label, "value": f"to {newest}", "level": "info",
+                     "text": f"{label}: ticks recorded for {_plural(len(days), 'session')}, newest {newest}."})
+    return rows
+
+
 def build_view(now: datetime, *, schedule, live: dict[str, dict], record: dict | None, record_error: str | None,
                engine: dict | None, engine_error: str | None, night: date | None,
-               collector_rest: str | None = None, capture: dict | None = None, backfill: dict | None = None) -> dict:
+               collector_rest: str | None = None, capture: dict | None = None, backfill: dict | None = None,
+               indices: dict[str, dict[str, int]] | None = None) -> dict:
     """The page body (pure: every fact is passed in; ``collector_rest``: ops_board.collector_resting at ``now``)."""
     import shared.session
     phase, newest_closed = phase_of(now, schedule)
@@ -457,6 +500,7 @@ def build_view(now: datetime, *, schedule, live: dict[str, dict], record: dict |
                        "to": live_window[-1] if live_window else None,
                        "history_to": history_window[-1] if history_window else None},
             "datasets": datasets, "ticks": ticks, "backfill": backfill, "raw_capture": raw,
+            "index_rows": index_rows(indices),
             "stream": stream_facts(engine, engine_error, today),
             "record": {"written_at": (record or {}).get("written_at"), "error": record_error},
             "read_only": True}
@@ -496,7 +540,8 @@ def collect(now: datetime) -> dict:
     archive = outbox() if os.getenv(OUTBOX_ENV) else None   # T-3374: the Kite archive days, mounted read-only
     return build_view(now, schedule=schedule, live=read_live(root, quote_tape.tape_dir(), archive),
                       record=record, record_error=record_error, engine=engine, engine_error=engine_error,
-                      night=backtest_freshness.night_session(now), collector_rest=rest, capture=read_capture(root), backfill=read_backfill(root))
+                      night=backtest_freshness.night_session(now), collector_rest=rest, capture=read_capture(root), backfill=read_backfill(root),
+                      indices=index_sessions(root))
 
 
 class DataCollectionView:

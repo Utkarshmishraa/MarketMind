@@ -46,7 +46,7 @@ LABEL = ("A list per NSE F&O bhavcopy file day whose stocks changed (daily files
          "UNKNOWN in history.months. Every F&O stock is replayed on the lot NSE printed for each contract on or before "
          "the session (fo_lots.json, from 8 Jul 2024); before that a current member uses today's lot (labelled "
          "CURRENT_CATALOGUE) and a stock no longer in today's NFO catalogue is NOT_EVALUATED (LOT_NOT_KNOWN).")
-# T-3524: the month table starts at the research development start (study_windows' first NIFTY 5-minute session, June
+# T-3524: the month table starts at the research development start (the first NIFTY 5-minute session, June
 # 2016), so the months the files do not reach show as UNKNOWN instead of being left out
 MONTHS_FROM = "2016-06"
 RULE_SOURCES = [

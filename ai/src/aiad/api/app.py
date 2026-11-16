@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 from aiad.api.jobs import DEFAULT_DEADLINE_SECONDS, MAX_ANSWER_WAIT_SECONDS, JobManager, answer_budget
 from aiad.api.proposals import ProposalStore
 from aiad.api.propose_stream import propose_events
-from aiad.api import knowledge_routes, pullback_routes
+from aiad.api import knowledge_routes, model_rounds_routes, pullback_routes, second_opinion_routes
 from aiad.api.sse import stream_sync_events
 from aiad.context.repository import RepositoryIndex
 from aiad.core.apply import apply_proposal
@@ -386,6 +386,9 @@ def create_app(
 
     pullback_routes.register(app, client_guard=client_guard, require_capability=require_capability, open_db=open_db,
                              submit_job=submit_job)
+    second_opinion_routes.register(app, client_guard=client_guard, require_capability=require_capability,
+                                   state_dir=lambda: database.parent / "second_opinion")
+    model_rounds_routes.register(app, client_guard=client_guard)   # T-3650: the AI page's training rounds (read-only)
 
     def job_view(job) -> dict:
         view: dict = {"job_id": job.job_id, "status": job.status}

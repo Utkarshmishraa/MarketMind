@@ -1010,6 +1010,20 @@ jobs:
     max_retries: 0
     kite_heavy: false
 
+  - name: second_opinion_retrain
+    # T-3651 (owner 15 Nov 2026): the weekly retrain of the market-data second opinion (ideas/second_opinion_job.py): the
+    # labelled fact log to ai/'s small model. In the chain every session day; it trains only off-market and only after the
+    # week's last session (shared.session), else exits 0 NOT_DUE. AI off exits 0. Seconds; no Kite, never a gate or an order.
+    module: ideas.second_opinion_job
+    args: []
+    schedule: {after_close_minutes: 30}      # in the after-close chain
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 300
+    max_retries: 0
+    kite_heavy: false
+    require_output: false
+
   - name: pullback_outcomes
     # Owner 7 Nov 2026: what happened after each pullback read: did the line hold through the day and the next two
     # sessions, and the leg's price at those closes (ai/ builds the record from it). One 5-minute read per instrument

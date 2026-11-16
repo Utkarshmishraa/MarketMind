@@ -9,6 +9,9 @@ its stop or its first target (stop first on a bar touching both, as the replay j
 walks it). Bars that could not be read, or an alert without its levels, count it OPEN: the cap fails closed (fewer
 alerts, never more). ``open_alerts`` reads the log on a worker thread (never on the event loop) and the bars through
 the lane's own reader (LaneDeps.bars), so live and replay count alike; ``still_open`` is pure.
+
+Owner 16 Nov 2026 ("index alerts no longer counted in the 3-open cap with stock alerts"): the cap is the stock alerts'
+alone. An alert on an index root (``option_lane.index_roots``) never takes a slot and is never refused by the cap.
 """
 from __future__ import annotations
 
@@ -33,9 +36,10 @@ def lane_exit_at(day: date, win, params: dict, hold_to_close: bool) -> datetime:
     return datetime.combine(day, cut, IST) if cut is not None else win.close
 
 
-async def open_alerts(deps, day: date, at: datetime, exit_at: datetime) -> int:
-    """How many slots of the cap ``day``'s lane alerts still open at ``at`` take (``still_open``; ``slot_of``)."""
-    alerts = await asyncio.to_thread(deps.recorder.alerts, day)
+async def open_alerts(deps, day: date, at: datetime, exit_at: datetime, exempt: frozenset = frozenset()) -> int:
+    """How many slots of the cap ``day``'s lane alerts still open at ``at`` take (``still_open``; ``slot_of``); an
+    alert on an ``exempt`` root (the index roots) takes none."""
+    alerts = [a for a in await asyncio.to_thread(deps.recorder.alerts, day) if a["symbol"] not in exempt]
     if not alerts or at >= exit_at:
         return 0
     since = shared.session.fetch_start(day, schedule=deps.schedule)
@@ -83,10 +87,10 @@ def still_open(alert: dict, bars: list | None, at: datetime, exit_at: datetime |
     return True
 
 
-def full(open_now: int | None, cap: int | None, slots_now: set, side: str) -> bool:
+def full(open_now: int | None, cap: int | None, slots_now: set, side: str, exempt: bool = False) -> bool:
     """A new alert on ``side`` is refused: ``cap`` slots are taken and no alert of this close on that side holds one
-    (T-3362: same-minute, same-side alerts share one slot)."""
-    return open_now is not None and cap is not None and open_now >= cap and side not in slots_now
+    (T-3362: same-minute, same-side alerts share one slot). ``exempt`` (an index alert): never refused."""
+    return not exempt and open_now is not None and cap is not None and open_now >= cap and side not in slots_now
 
 
 def taken(open_now: int | None, slots_now: set, side: str) -> int | None:

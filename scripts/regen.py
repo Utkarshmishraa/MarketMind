@@ -69,8 +69,9 @@ def generators(root: Path = ROOT) -> list[Generator]:
     if (root / "scripts/ui_tokens.py").is_file():
         m = _module(root, "scripts/ui_tokens.py")
         out.append(Generator("ui_tokens", "scripts/ui_tokens.py", [], ["--check"],
-                             ["scripts/ui_tokens.py", _rel(root, m.CONFIG, folder=True)],
-                             [m.WEB_CSS, m.LAYOUT_JS]))
+                             ["scripts/ui_tokens.py", _rel(root, m.CONFIG, folder=True),
+                              _rel(root, m.KITE_NAMES), _rel(root, m.INSTRUMENTS)],   # T-3660: the index list
+                             [m.WEB_CSS, m.LAYOUT_JS, m.INDEX_JSON]))
     if (root / "scripts/owners_table.py").is_file():
         m = _module(root, "scripts/owners_table.py")
         out.append(Generator("owners_table", "scripts/owners_table.py", ["--write"], ["--check"],

@@ -1,8 +1,8 @@
 /* The copy-the-Kite-symbol control (Trades and the Desk). Moved out of the retired Trades parts stylesheet (owner 8 Nov
    2026, Trades rebuild): only the two classes this control uses. */
-.source { font-size: 12px; color: var(--muted); }
+.source { font-size: var(--f12); color: var(--muted); }
 .button { display: inline-flex; align-items: center; justify-content: center; height: 26px; padding: 0 10px; border-radius: 7px; font: inherit;
-  font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; background: var(--surface-soft); color: var(--text);
+  font-size: var(--f14); font-weight: 600; cursor: pointer; white-space: nowrap; background: var(--surface-soft); color: var(--text);
   border: 1px solid var(--border-strong); text-decoration: none; }
 .button:hover:not(:disabled) { border-color: var(--accent); }
 .button:disabled { opacity: .55; cursor: progress; }

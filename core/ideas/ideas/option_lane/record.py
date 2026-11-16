@@ -121,12 +121,14 @@ def alerted_side(conn, mode: str, session: str, root: str, side: str) -> str | N
     return None if row is None else row[0]
 
 
-def decided_ids(store, session: str) -> set[str]:
-    """Every trigger id of ``session`` with a final decision (one read per close)."""
+def decided_ids(store, session: str) -> dict[str, str]:
+    """{trigger id: its failed check when REFUSED, else its state} of every trigger of ``session`` with a final decision
+    (one read per close; owner 16 Nov 2026: the check says whether a refused index level is tried again, fire.py)."""
     marks = ",".join("?" * len(FINAL_STATES))
     with store.connect() as conn:
-        return {r[0] for r in conn.execute(f"SELECT trigger_id FROM option_lane_log WHERE mode=? AND session=? AND"
-                                           f" state IN ({marks})", (store.mode, session, *FINAL_STATES))}
+        return {r[0]: (r[2] if r[1] == REFUSED and r[2] else r[1]) for r in conn.execute(
+            f"SELECT trigger_id, state, failed_check FROM option_lane_log WHERE mode=? AND session=? AND"
+            f" state IN ({marks}) ORDER BY id", (store.mode, session, *FINAL_STATES))}
 
 
 def retrying(store, session: str) -> dict[str, datetime]:
@@ -309,7 +311,7 @@ class StoreRecorder:
     def __init__(self, store) -> None:
         self.store = store
 
-    def decided(self, session) -> set[str]:
+    def decided(self, session) -> dict[str, str]:
         return decided_ids(self.store, session.isoformat())
 
     def retrying(self, session) -> dict[str, datetime]:

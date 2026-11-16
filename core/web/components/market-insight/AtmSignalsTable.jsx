@@ -86,7 +86,7 @@ export function CorridorSummary({ entry }) {
 export function MatrixTable({ entry, mode, onOpenChart, compact = false }) {
   const rows = filterMatrix(entry?.strikes_matrix, mode);
   return (
-    <div className={`${s.tableWrap} ${compact ? s.compactWrap : ''}`}>
+    <div data-table-scroll="" className={`${s.tableWrap} ${compact ? s.compactWrap : ''}`}>
       <table className={`${s.table} ${compact ? s.compactTable : ''}`}>
         <thead><tr>
           <th className="left">Strike / tag</th><th className="left">Call (CE) contract &amp; OI</th><th className="center">OI difference &amp; PCR</th>

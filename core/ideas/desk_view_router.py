@@ -238,9 +238,36 @@ async def watch_inputs(live_read, store, now: datetime, scanner=None) -> dict:
     roots = watch_roots()
     levels = await asyncio.to_thread(lambda: previous_levels(store, day, roots))
     return {"levels": levels, "levels_missing": missing_levels(levels, roots),   # T-3494: said, never silently dropped
-            "session": day.isoformat(), "off_session": off,
+            "session": day.isoformat(), "off_session": off, "special": special_note(now, day),
             "live": await live_read() if live_read is not None else None,
             "scanner": scanner() if scanner is not None else None}
+
+
+SPECIAL_PENDING_NOTE = ("Today's special session has no times confirmed from the exchange circular yet, so the options "
+                        "lane does not run today and no index option alert can fire.")
+
+
+def special_note(now: datetime, day, schedule=None, params: dict | None = None) -> str | None:
+    """T-3259 (Muhurat 8 Nov 2026: the Desk read like a quiet day for index options): one plain line for the index rows
+    on a special session, from the session owner (shared.session) and the lane's own window (option_lane.fire.window):
+    the session's name and the candle closes the lane alerts on (a Muhurat 14:20 open: 14:25 to 15:25), or why it does
+    not run (today's special session times not confirmed; a session too short for the window). None on a regular day."""
+    import shared.session
+    from ideas.ideas.option_lane import check, fire
+    from shared.contracts.ideas_params import load_params
+    sched = schedule or shared.session.load()
+    if sched.day_state(now.astimezone(shared.session.IST).date()) == shared.session.SPECIAL_PENDING:
+        return SPECIAL_PENDING_NOTE
+    special = sched.special_session(day) if day is not None else None
+    if special is None:
+        return None
+    name = str(getattr(special, "name", "") or "Special session")
+    win = fire.window(day, check.settings(params if params is not None else load_params()), sched)
+    if win is None:
+        return (f"{name} (a special session): too short for the options lane's entry window, so no index option "
+                f"alert can fire in it.")
+    return (f"{name} (a special session): the options lane runs, and an index option alert can fire on a candle "
+            f"closing from {win.start:%H:%M} to {win.end:%H:%M}.")
 
 
 def watch_day(now: datetime):

@@ -23,7 +23,7 @@
 .stores > li { padding: 4px 0; border-top: 1px solid var(--border); min-width: 0; }
 .stores > li:first-child { border-top: 0; }
 .storeHead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; min-width: 0; }
-.storeHead > .name, .storeHead > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.storeHead > .name, .storeHead > b { overflow-wrap: break-word; min-width: 0; }
 .size { font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text); font-size: var(--f14); }
 .facts { margin: 0; display: flex; flex-wrap: wrap; gap: 0 10px; color: var(--muted); font-size: var(--f12); }
 .facts > span[data-tone='act'] { color: var(--act); }

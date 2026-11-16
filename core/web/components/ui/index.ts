@@ -11,12 +11,10 @@
 // 4. Styling only from ui.module.css, which uses only app/globals.css tokens (docs/designs/design-system/tokens.json).
 //    No inline colours, no page-level copies of a card, chip or table.
 // 5. Meaning never by colour alone: every state has a word and a shape; up/down has an arrow or sign.
-// 6. Layout (R-108): PageGrid stacks Cards in vertical columns; only a thin `strip` spans the width.
+// 6. Layout (R-108, T-3663): every page's cards go in the one CardGrid (via PageLayout), packed by layout.json grid.
 // 7. Every read shows one of loading (Loading), failed (ErrorState), nothing yet (EmptyState) or the data.
 // 8. Every primitive has a vitest covering each state (tests/ui-primitives.test.tsx).
 
-export {default as PageGrid} from './PageGrid';
-export type {PageGridProps} from './PageGrid';
 export {default as Section} from './Section';
 export type {SectionProps} from './Section';
 export {default as Card} from './Card';

@@ -24,6 +24,7 @@ from shared.contracts.option_contract import Contract
 from shared.contracts.ideas_params import load_params
 from shared.contracts.bar import Bar
 from ideas.ideas.store import IdeaStore
+from ideas.tests.lane_baseline import baseline_only
 
 DAY = date(2026, 11, 6)
 OPENED = shared.session.session_open_at(DAY)
@@ -38,7 +39,7 @@ EARLIER = ("RELIANCE26NOV1400CE", "RELIANCE26NOV1420CE", "RELIANCE26NOV1440CE") 
 
 
 def _params() -> dict:
-    p = load_params()   # the shipped config: max_open_alerts 3, exit_plan close, quality filters on
+    p = baseline_only(load_params())   # the shipped config: max_open_alerts 3, exit_plan close, quality filters on
     return {**p, "option_lane": {**p["option_lane"], "qualification": {"enabled": False}}}
 
 

@@ -224,3 +224,15 @@ def test_the_expected_side_reads_the_day_candles_the_store_held_at_the_open(tmp_
     assert lx.previous_high_low(NoRecord(), "NIFTY BANK", date(2026, 11, 4),
                                 stored.of("BANKNIFTY", date(2026, 11, 4))) == (55600.0, 55100.0)
     assert lx.previous_high_low(NoRecord(), "NIFTY BANK", date(2026, 11, 4)) is None
+
+
+def test_an_index_retry_or_a_scenario_alert_is_listed_never_a_fail():
+    """T-3658 (owner 16 Nov 2026): a refused index level is tried again on a later candle, and the put scenarios are on;
+    neither has a row in the expected table, so each is listed as unexpected but never fails the day (was: FAIL '2
+    alert(s) the tape does not show'). An unexpected baseline alert still fails it."""
+    retry = {"source": "index", "root": "FINNIFTY", "side": "CE", "state": "ALERTED", "retry": True}
+    scenario = {"source": "scenario", "root": "NIFTY", "side": "PE", "state": "ALERTED", "retry": False}
+    stray = {"source": "watchlist", "root": "RELIANCE", "side": "CE", "state": "ALERTED", "retry": False}
+    assert lc.verdict([], [retry, scenario], [], 0, False, 10, 20)["result"] == "PASS"
+    assert lc.verdict([], [retry, scenario, stray], [], 0, False, 10, 20)["fail_reasons"] == [
+        "1 alert(s) the tape does not show"]

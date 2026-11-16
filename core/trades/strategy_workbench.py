@@ -189,14 +189,35 @@ def _event_context(mlegs: list[sm.Leg], under, now: datetime, *, index, marked: 
                       schedule=schedule, iv_now=er.near_atm_iv(marked))
 
 
+def _recovery(mlegs: list[sm.Leg], parts: dict, now: datetime, *, index, underlying: str | None, day_range,
+              schedule) -> dict:
+    """The chance-to-recover read from the strategy's own payoff and mark (owner 15 Nov 2026); unavailable with the
+    reason when either is."""
+    payoff, marked = parts.get("payoff") or {}, parts.get("mark") or {}
+    for name, part in (("payoff", payoff), ("mark", marked)):
+        if part.get("state") != "ok":
+            return unavailable(part.get("reason") or f"no {name}")
+    if marked.get("quality") == "MISSING" and (marked.get("underlying") or {}).get("quality") == "MISSING":
+        return unavailable("no underlying price: nothing can be valued")
+    rng = (day_range(underlying, now.astimezone(shared.session.IST).date()) if day_range is not None else
+           {"points": None, "reason": "the average day range is not read here"})
+    try:
+        return sm.recovery(mlegs, marked, payoff, now, index=index, day_range=rng, schedule=schedule)
+    except ValueError as exc:   # a day the session calendar cannot state
+        return unavailable(str(exc))
+
+
 def strategy_math(legs: list[dict], payloads: dict[str, dict], now: datetime, *, cfg: dict, schedule,
                   margin: Callable[[list[sm.Leg]], dict] | None, margin_reason: str | None = None,
                   charges: Callable[[list[sm.Leg]], dict] | None = None, underlying: str | None = None,
-                  events: dict | None = None, entry_at: datetime | None = None) -> dict:
+                  events: dict | None = None, entry_at: datetime | None = None,
+                  day_range: Callable[[str | None, date], dict] | None = None) -> dict:
     """The payoff, mark, stress, margin and charges of one strategy's legs. Each part is its engine's answer or
     {state: unavailable, reason}; a leg the engine cannot take makes every part unavailable with that leg named.
     ``underlying``: the strategy's own (its legs' expiry instant, index or stock option: ``index_of``).
-    ``events`` (T-3611 step 6): the event risk read (``ideas_event_risk``); with it the answer has ``event_risk``."""
+    ``events`` (T-3611 step 6): the event risk read (``ideas_event_risk``); with it the answer has ``event_risk``.
+    ``recovery`` (owner 15 Nov 2026): the chance to recover by expiry (sm.recovery over the payoff and mark), with the
+    underlying's average day range from ``day_range`` (trades.day_range.DayRanges; None: the move lines say not read)."""
     built = [math_leg(leg, payloads.get(leg["leg_ref"]) if leg["ref_kind"] == PERSONAL else None) for leg in legs]
     problems = [reason for _, reason in built if reason]
     if not legs or problems:
@@ -204,7 +225,7 @@ def strategy_math(legs: list[dict], payloads: dict[str, dict], now: datetime, *,
         return {"information_only": True, "state": "unavailable", "reason": why, "payoff": unavailable(why),
                 "curve": [], "mark": unavailable(why), "stress": unavailable(why),
                 "margin": {"state": "not_read", "reason": why, "note": sm.MARGIN_NOTE},
-                "charges": {"state": "not_read", "reason": why},
+                "charges": {"state": "not_read", "reason": why}, "recovery": unavailable(why),
                 **({"event_risk": er.context(what="strategy", underlying="", legs=[], quote=None, now=now, index=None,
                                              entry_at=None, expiry=None, inputs={"reason": why}, cfg=cfg)}
                    if events is not None else {})}
@@ -227,6 +248,8 @@ def strategy_math(legs: list[dict], payloads: dict[str, dict], now: datetime, *,
                                              schedule=schedule, cfg=cfg)}
         except ValueError as exc:   # a day the session calendar cannot state, an input the model refuses
             out[name] = unavailable(str(exc))
+    out["recovery"] = _recovery(mlegs, out, now, index=index_of(legs, payloads, underlying), underlying=underlying,
+                                day_range=day_range, schedule=schedule)
     if out["stress"].get("unavailable"):
         out["stress"] = {**out["stress"], "state": "unavailable",
                          "reason": "; ".join(out["stress"]["unavailable"].values())}
@@ -248,8 +271,9 @@ class Workbench:
     """The strategies read joined with the strategy math, over the strategy book (trades.strategies)."""
 
     def __init__(self, book: StrategyBook, kite: KiteReads | None = None, cfg_loader=sm.load_config,
-                 schedule_loader=shared.session.load, events=None):
+                 schedule_loader=shared.session.load, events=None, day_range=None):
         self.book, self.kite = book, kite or KiteReads()
+        self.day_range = day_range   # owner 15 Nov 2026: trades.day_range.DayRanges in the service (None: not read)
         self.cfg_loader, self.schedule_loader = cfg_loader, schedule_loader
         self.events = events   # T-3611 step 6: ``ideas_event_risk`` in the service (None: no event context)
 
@@ -281,7 +305,8 @@ class Workbench:
             return {**s, "math": strategy_math(s["legs"], payloads, now, cfg=cfg, schedule=schedule,
                                                margin=self.kite.margin, charges=self.kite.charges,
                                                underlying=s.get("underlying"), events=risk,
-                                               entry_at=entry_of(s, payloads) if risk is not None else None)}
+                                               entry_at=entry_of(s, payloads) if risk is not None else None,
+                                               day_range=self.day_range)}
 
         strategies = [joined(s, events) for s in view["strategies"]]
         single_legs = [joined(s) for s in view["single_legs"]]

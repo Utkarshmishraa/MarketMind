@@ -13,6 +13,7 @@ import {
 } from '../components/market-insight/lib/labels.js';
 import { FIXTURE_RENDERERS, OptionsPrint, SCREEN_DATA } from './market-insight-screen-fixtures.jsx';
 import * as F from './market-insight-fixtures.js';
+import { CHART_ROWS } from '../components/market-insight/model.js';
 
 // T-898 (Market Insight correctness; audit docs/reviews/2026-10/insight-audit-and-redesign-2026-10-17.md Part A). SIMULATED
 // fixtures only. Each case fails on the code before T-898. T-2507: Rules and reference (q4 / ref) open as the 'rules' drawer.
@@ -77,7 +78,9 @@ describe('T-898 M20: one meaning per build-up colour', () => {
     const atm = { ...F.ATM, data: [{ ...F.ATM.data[0], strikes_matrix: [{ ...F.ATM.data[0].strikes_matrix[1], put: { ...F.ATM.data[0].strikes_matrix[1].put, buildup: 'SHORT_BUILDUP' } }] }] };
     const html = renderToStaticMarkup(<OptionsPrint symbol="NIFTY" symbols={['NIFTY']} pair="NIFTY_BANKNIFTY" q="q2" strike={null} drawer={null} now={F.NOW}
       actions={actions} renderers={FIXTURE_RENDERERS} staleAfter={180} ui={UI} data={{ ...SCREEN_DATA, atm: F.q(atm) }} />);
-    const pills = [...html.matchAll(/data-tone="(\w+)"[^>]*title="Short buildup \(backend class\)"/g)].map(m => m[1]);
+    // the Q2 card only: since T-3663 (owner 16 Nov) the chart rows (the option chart's own build-up pills) and then the big tables follow the cards
+    const cards = html.slice(0, html.indexOf(`data-card="${CHART_ROWS.oi}"`));
+    const pills = [...cards.matchAll(/data-tone="(\w+)"[^>]*title="Short buildup \(backend class\)"/g)].map(m => m[1]);
     expect(pills.sort()).toEqual(['bear', 'bull']);                       // CE short build-up bearish, PE short build-up bullish
   });
 });

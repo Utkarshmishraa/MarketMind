@@ -30,6 +30,7 @@ from pathlib import Path
 import httpx
 
 from aiad.core.local_run import pick_model
+from aiad.core.preferred import configured_model_id, not_available_reason
 from aiad.hardware.detector import snapshot
 from aiad.hardware.planner import SESSION_CTX, max_model_weight_for_gguf_probe, plan, should_probe_gguf
 from aiad.models.registry import build_registry
@@ -122,12 +123,13 @@ def warm(endpoint: str = DEFAULT_ENDPOINT, unload: bool = False, model: str | No
     snap = snapshot()
     disc = discover(endpoint, transport=transport,
                     include_gguf=not unload and should_probe_gguf(snap),
-                    max_model_weight_bytes=max_model_weight_for_gguf_probe(snap))
+                    max_model_weight_bytes=max_model_weight_for_gguf_probe(snap),
+                    preferred_tags=(model or configured_model_id(),))
     if disc.status != "ok":
         return {"status": "error", "detail": disc.error or f"Ollama {disc.status}"}
     chosen = pick_model(build_registry(disc), model, snap)
     if chosen is None:
-        return {"status": "error", "detail": "no local instruct model installed (pull qwen3.5:9b or qwen3.5:9b-q8_0)"}
+        return {"status": "error", "detail": not_available_reason(model or configured_model_id())}
     admission: dict | None = None
     if not unload:
         rp = plan(snap, chosen, num_ctx=SESSION_CTX)

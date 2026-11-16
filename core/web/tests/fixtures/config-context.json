@@ -3379,6 +3379,62 @@
   ],
   "banEveningCutoff": "16:00"
  },
+ "indices": [
+  {
+   "symbol": "NIFTY",
+   "label": "NIFTY 50",
+   "exchange": "NSE",
+   "recorded": true
+  },
+  {
+   "symbol": "BANKNIFTY",
+   "label": "BANK NIFTY",
+   "exchange": "NSE",
+   "recorded": true
+  },
+  {
+   "symbol": "FINNIFTY",
+   "label": "NIFTY FIN SERVICE",
+   "exchange": "NSE",
+   "recorded": true
+  },
+  {
+   "symbol": "MIDCPNIFTY",
+   "label": "NIFTY MIDCAP SELECT",
+   "exchange": "NSE",
+   "recorded": true
+  },
+  {
+   "symbol": "SENSEX",
+   "label": "BSE SENSEX",
+   "exchange": "BSE",
+   "recorded": true
+  },
+  {
+   "symbol": "BANKEX",
+   "label": "BSE BANKEX",
+   "exchange": "BSE",
+   "recorded": true
+  },
+  {
+   "symbol": "NIFTYNXT50",
+   "label": "NIFTY NEXT 50",
+   "exchange": "NSE",
+   "recorded": true
+  },
+  {
+   "symbol": "NIFTYFPI",
+   "label": "NIFTY FPI 150",
+   "exchange": "NSE",
+   "recorded": true
+  },
+  {
+   "symbol": "SENSEX50",
+   "label": "BSE SENSEX 50",
+   "exchange": "BSE",
+   "recorded": true
+  }
+ ],
  "insight": {
   "stale_after_seconds": 180,
   "stale_source": "core/config/market_context.yaml stale_after_seconds (shared with the ideas service market-context card)",

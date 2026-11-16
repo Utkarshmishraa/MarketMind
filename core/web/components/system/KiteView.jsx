@@ -7,7 +7,7 @@
 // The Kite reading and the API use are the prepared view (GET /api/ideas/view/system/kite: the operations board's
 // readiness Kite item and its limiter counts); the login card's key status is the shell's Kite status read (never read
 // on a development PC), the broker accounts are their own read (the account forms write to it) and the further Kite
-// accounts share the header's read (T-3546: loading / available / unavailable with a retry / none, once a minute).
+// accounts share the header's read; owner 16 Nov 2026: every account is the same card, kiteAccountCard (T-3546: loading / available / unavailable with a retry / none, once a minute).
 // Writes only what the owner presses (save the key, log in, disconnect, the account forms); places no order. The API key
 // is shown masked; the secret is never shown.
 import {useEffect, useState} from 'react';
@@ -22,7 +22,7 @@ import {kiteItem} from '@/lib/readiness';
 import {useSystemView} from '@/hooks/useSystemView';
 import {useBrokerAccounts, useKiteStatus} from '@/hooks/useSystem';
 import {consumeRequestToken} from '../../app/kite-callback/consume';
-import {FurtherKiteAccount, KiteConnection, KiteHelp} from '@/components/settings/KiteSection';
+import {KiteConnection, KiteHelp, accountItem, accountStatus} from '@/components/settings/KiteSection';
 import GlanceRows from '@/components/ui/GlanceRows';
 import {kiteTabView} from '@/components/settings/model';
 import AccountsCard from './accounts/AccountsCard';
@@ -62,14 +62,22 @@ function useKiteAccounts(enabled) {
     staleTime: KITE_ACCOUNTS_MS / 2, refetchInterval: enabled ? KITE_ACCOUNTS_MS : false});
 }
 
+/** Owner 16 Nov 2026: the ONE Kite account card (every account: the same title form, state chip, body and drawer).
+ *  `row` is the account's row of the accounts read (null: the main key before that read answers). */
+export function kiteAccountCard({id, row, state, status, redirect, onChanged}) {
+  return {id, title: row ? `Kite ${accountTitle(row)}` : 'Kite connection', urgency: state?.attention ? 'act' : 'info',
+    chip: state ? <Chip tone={TONE[state.tone] || 'info'}>{state.tag}</Chip> : null, detail: <KiteHelp redirect={redirect} />,
+    body: state ? <KiteConnection state={state} status={status} redirect={redirect} onChanged={onChanged} account={row} />
+      : <p className="ui-state" role="status">Reading the Kite status…</p>};
+}
+
 /** T-3546: one card per further Kite account, or one card that says the accounts are loading, unavailable (with a retry)
- *  or that there is none; nothing on a development PC. */
-export function furtherAccountCards({dev, query, onChanged}) {
+ *  or that there is none; nothing on a development PC. Owner 16 Nov 2026: each is the same card as the main account's,
+ *  its state in the same words (kiteTabView of its row). */
+export function furtherAccountCards({dev, query, onChanged, redirect = null, phase = null, now = Date.now()}) {
   const got = furtherKiteAccounts({dev, query});
-  const cards = got.rows.map(r => ({
-    id: `kite-account-${r.account}`, title: `Kite ${accountTitle(r)}`, urgency: r.connected ? 'info' : 'watch',
-    chip: <Chip tone={r.connected ? 'ok' : 'act'}>{r.connected ? 'LOGGED IN' : 'NOT LOGGED IN'}</Chip>,
-    body: <FurtherKiteAccount row={r} onChanged={onChanged} dev={dev} />}));
+  const cards = got.rows.map(r => kiteAccountCard({id: `kite-account-${r.account}`, row: r, redirect, onChanged, status: accountStatus(r),
+    state: kiteTabView({item: accountItem(r, dev), status: accountStatus(r), phase, now})}));
   if (got.state === 'off' || got.state === 'available') return cards;
   return [...cards, {id: 'kite-accounts-state', title: 'Further Kite accounts', urgency: got.state === 'unavailable' ? 'watch' : 'info',
     body: <div data-testid="kite-accounts-state" data-state={got.state}><p className="ui-state" role="status">{got.text}</p>
@@ -87,6 +95,7 @@ export default function KiteView({config}) {
   const refetch = () => { kite.refetch(); if (!dev) kiteAccounts.refetch(); view.rebuild(['board']).catch(() => view.refetch()); };
   const notice = useTokenNotice(refetch);
   const now = Date.now();
+  const primaryRow = (Array.isArray(kiteAccounts.data?.accounts) ? kiteAccounts.data.accounts : []).find(r => r.primary) || null;
   const header = board.body?.header;
   const item = header ? kiteItem(header) : null;
   const reason = board.failed && !board.body ? `the Kite reading could not be read: ${board.reason}` : item ? '' : 'the readiness answer did not arrive';
@@ -97,12 +106,10 @@ export default function KiteView({config}) {
   const kpis = kiteAccountsKpis({state, usage, boardFailed, accounts: accounts.isError ? null : accounts.data, accountsFailed: accounts.isError});
   const summary = kiteUsageSummary(usage || null, boardFailed ? `the Kite use could not be read: ${board.reason}` : '');
   const cards = [
-    {id: 'kite-connection', title: 'Kite connection', urgency: state?.attention ? 'act' : 'info',
-      chip: state ? <Chip tone={TONE[state.tone] || 'info'}>{state.tag}</Chip> : null, detail: <KiteHelp redirect={config?.kiteRedirect} />,
-      body: state ? <KiteConnection state={state} status={kite.isError ? null : kite.data} redirect={config?.kiteRedirect} onChanged={refetch} />
-        : <p className="ui-state" role="status">Reading the Kite status…</p>},
-    // T-3313: each further registered Kite account (tracking only) has its own login card; T-3546: else its read's state
-    ...furtherAccountCards({dev, query: kiteAccounts, onChanged: refetch}),
+    // owner 16 Nov 2026: the main account and each further one are the same card (kiteAccountCard)
+    kiteAccountCard({id: 'kite-connection', row: primaryRow, state, status: kite.isError ? null : kite.data, redirect: config?.kiteRedirect, onChanged: refetch}),
+    // T-3313: each further registered Kite account has its own login card; T-3546: else its read's state
+    ...furtherAccountCards({dev, query: kiteAccounts, onChanged: refetch, redirect: config?.kiteRedirect, phase: phaseOf(config, now), now}),
     {id: 'kite-use', title: 'Kite API use', urgency: summary.tone === 'critical' ? 'act' : summary.tone === 'action' && usage ? 'watch' : 'info',
       ...(board.body?.computed_at ? {asOf: board.body.computed_at, staleAfterS: 120} : {}),
       body: <div data-testid="kite-usage" data-status={usage?.status || (boardFailed ? 'UNAVAILABLE' : 'LOADING')}>

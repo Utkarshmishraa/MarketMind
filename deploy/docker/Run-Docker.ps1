@@ -401,6 +401,11 @@ $researchRegistryDir = Join-Path $LocalData 'research\registry'
 New-Item -ItemType Directory -Force -Path $researchRegistryDir | Out-Null
 $researchRegistryDir = (Resolve-Path -LiteralPath $researchRegistryDir).Path
 $env:MARKETMIND_RESEARCH_REGISTRY_DIR = $researchRegistryDir.Replace('\', '/')
+# T-3650: the fine-tune round results (the training runs write them), read-only in ai for the AI page's round cards
+$modelEvalDir = Join-Path $LocalData 'models\eval'
+New-Item -ItemType Directory -Force -Path $modelEvalDir | Out-Null
+$modelEvalDir = (Resolve-Path -LiteralPath $modelEvalDir).Path
+$env:MARKETMIND_MODEL_EVAL_DIR = $modelEvalDir.Replace('\', '/')
 $redirectFile = Join-Path $dataRoot 'kite-redirect-url'
 if ($KiteRedirectUrl) {
     # Same rule as run-docker.sh: https://<host>/kite-callback, or http only on this machine.
@@ -531,7 +536,7 @@ try {
         # file that Compose mounts read-only into the ideas and broker services; it is never displayed or logged.
         # T-367: MIA's client may use only the capabilities MIA calls (no list = every capability, also future ones).
         # tests/ops/test_t367_aiad_mia_capabilities.py maps every MIA -> AIAD call to one of these.
-        $aiadMiaCapabilities = @('market/explain_decision', 'market/answer_question', 'market/pullback_read', 'text/generate', 'knowledge/publish',
+        $aiadMiaCapabilities = @('market/explain_decision', 'market/answer_question', 'market/pullback_read', 'market/second_opinion', 'text/generate', 'knowledge/publish',
             'knowledge/search', 'knowledge/purge', 'knowledge/intake', 'news/read', 'model/warm')
         $capabilityArgs = @($aiadMiaCapabilities | ForEach-Object { '--capability'; $_ })
         $tokenFile = Join-Path $dataRoot 'aiad-client\client-token'

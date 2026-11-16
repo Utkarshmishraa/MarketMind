@@ -5,7 +5,7 @@
 // is the News page's: here they are links ("Open in Charts ›", "News on <symbol> ›"), never a second copy.
 // Pure: no fetch, no React. Every figure comes from a read the app already makes:
 // - the symbol list: Charts' stock list (DATASETS.stockList, the instrument list already loaded; no Kite call
-//   per keystroke) and the four NSE option indices (components/chart/model INDICES);
+//   per keystroke) and the option indices (components/chart/model INDICES);
 // - past ideas: the Orchestrator's ideas list (newest first), with each idea's own status and realised legs.
 // Decision support only: nothing here approves, sizes or orders anything.
 import {INDICES, isIndexSymbol} from '@/components/chart/quick-contract';
@@ -17,11 +17,12 @@ import {plainLabel} from '@/lib/ui-core/plain-words.js';
 import {orderedSections} from '@/lib/urgency';
 import {RELAY} from './lib/api';
 import {ideasBaseUrl} from '@/lib/backend-transport';
+import {indexEntry} from './lib/index-list';
+import {indexEntry as oneIndex, optionExchange} from '@/lib/indices.js';
 
 export const RESEARCH_PAGE = 'research';
 export const DEFAULT_SYMBOL = 'NIFTY';
 export const SECTION_TITLES = Object.freeze({ideas: label => `Past ideas on ${label}`, ask: 'Ask about this'});
-export const OPTIONS_INDICES_ONLY = 'Option positions: indices only (NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY), no stocks.';
 export const ASK_SLOT_TEXT = 'Ask about this symbol: answers use only the facts shown, with their source.';
 const IDEAS_SHOWN = 8;
 const SYMBOL = /^[A-Z0-9&._-]{1,30}$/;
@@ -31,17 +32,26 @@ const up = v => String(v ?? '').trim().toUpperCase().replace(/^(NSE|BSE):/, '');
 const unavailable = (reason) => ({state: 'unavailable', reason});
 const loading = (what) => ({state: 'loading', reason: `Loading ${what}…`});
 
-/** The chosen symbol in one shape; null for an unreadable value. */
-export function researchSymbol(raw) {
+/** The chosen symbol in one shape; null for an unreadable value. `indices`: the shared index list (lib/index-list.js,
+ *  owner 16 Nov 2026); while it is unread the Charts index names stand in. `recorded`: an index with a recorded chain. */
+export function researchSymbol(raw, indices = null) {
   const symbol = up(raw);
   if (!SYMBOL.test(symbol)) return null;
+  const listed = indexEntry(indices, symbol);
   const index = INDICES.find(i => i.symbol === symbol);
-  return {symbol, kind: isIndexSymbol(symbol) ? 'index' : 'stock', label: index?.label || symbol, exchange: 'NSE'};
+  const kind = listed || isIndexSymbol(symbol) ? 'index' : 'stock';
+  // T-3661: an index's exchange comes from the one index list (lib/indices.js): SENSEX / BANKEX are BSE with options on
+  // BFO, never the NSE default a stock gets
+  const known = kind === 'index' ? oneIndex(symbol) : null;
+  const exchange = listed?.exchange || known?.exchange || 'NSE';
+  return {symbol, kind, label: index?.label || listed?.label || symbol, exchange,
+    optionExchange: kind === 'index' ? optionExchange({exchange}) : null,
+    recorded: kind === 'index' ? (listed ? listed.recorded : true) : false};
 }
 
 /** The page URL of a symbol. An index also carries ?index= (the Options tool and old links follow it). */
-export function researchHref(symbol) {
-  const subject = researchSymbol(symbol) || researchSymbol(DEFAULT_SYMBOL);
+export function researchHref(symbol, indices = null) {
+  const subject = researchSymbol(symbol, indices) || researchSymbol(DEFAULT_SYMBOL);
   const q = new URLSearchParams({symbol: subject.symbol});
   if (subject.kind === 'index') q.set('index', subject.symbol);
   return `/option-chain?${q.toString()}`;
@@ -59,11 +69,13 @@ export function researchFromParams(params = {}) {
 // context switch); a symbol not named here keeps its Charts label
 export const PICKER_LABELS = Object.freeze({NIFTY: 'NIFTY', BANKNIFTY: 'BANK NIFTY', FINNIFTY: 'FIN NIFTY', MIDCPNIFTY: 'MIDCAP'});
 
-/** The picker: the option indices as buttons, and stocks of the loaded ticker universe matching the typed text. */
-export function symbolPicks({universe = null, query = '', limit = 12} = {}) {
+/** The picker: every index of the shared list as a button (owner 16 Nov 2026: each one, recorded or not; while the list is
+ *  unread the Charts index names), and stocks of the loaded ticker universe matching the typed text. */
+export function symbolPicks({universe = null, query = '', limit = 12, indices = null} = {}) {
   const typed = String(query || '').trim();
   return {
-    indices: INDICES.map(i => ({symbol: i.symbol, label: PICKER_LABELS[i.symbol] || i.label})),
+    indices: (indices || INDICES.map(i => ({...i, recorded: true})))
+      .map(i => ({symbol: i.symbol, label: PICKER_LABELS[i.symbol] || i.label, recorded: i.recorded !== false})),
     stocks: typed ? stockChoices(universe || {}, typed, limit) : [],
   };
 }

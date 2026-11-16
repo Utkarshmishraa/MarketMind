@@ -271,8 +271,11 @@ option_lane:
     # local-data/reviews/2026-11-10-qualification-matrix-BASELINE.md (13 recorded days, 11 out-of-sample, SIMULATED)
     by_regime:
       uptrend: {components: [adx, breakout, ema, market], min_agree: 3, adx_min: 20, min_di_gap: 10}
-      sideways: {components: [adx, breakout, ema, market, fisher], min_agree: 4, adx_min: 20, min_di_gap: 0}
-      downtrend: off
+      # owner 16 Nov 2026 ("No such restriction from now on for settings"): sideways uses the rule the other regimes use
+      # (3 of the same 4, ADX 20; was 4 of 5 with Fisher) and a downtrend has its rule (was off: every put refused);
+      # the mirror of the uptrend rule, judged on the trigger's own side (PE: -DI over +DI). UNCALIBRATED.
+      sideways: {components: [adx, breakout, ema, market], min_agree: 3, adx_min: 20, min_di_gap: 0}
+      downtrend: {components: [adx, breakout, ema, market], min_agree: 3, adx_min: 20, min_di_gap: 10}
   # MM-MVP-018 (owner 11 Nov 2026): an alert is priced as it could be executed: entry at the live ask plus slippage,
   # an exit at the bid minus slippage; the round trip's estimated cost per lot is shown (ideas/ideas/option_lane/
   # execution.py). UNCALIBRATED: no slippage has been measured yet, so 0 ticks (the cost shown is the spread alone).
@@ -297,12 +300,16 @@ option_lane:
   # close = a lane alert is held to the session's F&O close (shared.session) instead of the plan exit; stop and targets
   # still apply; plan = the default plan exit. UNCALIBRATED: local-data/reviews/2026-11-12-tuning.md (14 recorded days,
   # SIMULATED: dev base +Rs 31,524 / stress +Rs 11,127; holdout +Rs 32,462 / +Rs 15,495; about 5.7 alerts a day).
+  # owner 16 Nov 2026 ("index alerts no longer counted in the 3-open cap with stock alerts"): the cap counts and refuses
+  # stock alerts only; an index alert (index_roots) never takes a slot and is never refused by it.
   max_open_alerts: 3
   exit_plan: close
   # MM-MVP-001/003/012-019 (owner 11 Nov 2026): the scenario registry, the ONE source of every scenario's settings
   # (ideas/ideas/option_lane/scenarios/). Regime = the environment (NIFTY's state), scenario = the opportunity.
   # baseline: the live regime router above is the frozen BASELINE (qualification hash 225165d800cb): B1 is its uptrend
   # rule, R its sideways rule, a downtrend stays vetoed; switching B1 or R off refuses that regime's lane alerts.
+  # Owner 16 Nov 2026 ("No such restriction from now on for settings"): the put scenarios S1, S2A and S3 are ON, on
+  # every index root; B1 / R / D are the router's uptrend / sideways / downtrend rules.
   # Every new scenario starts experimental and switched OFF: the owner switches each on; an enabled experimental one
   # alerts titled EXPERIMENTAL. A rule scenario = common + its entry; the four checks' limits, the expiry floor and the
   # targets come from option_lane and options unless the entry sets its own. UNCALIBRATED: every threshold below is a
@@ -311,11 +318,12 @@ option_lane:
     strategy_id: OPTION_LANE
     baseline:
       strategy_id: OL-BASELINE-REGIME-ROUTER
-      config_hash: 225165d800cb
-      mapping: {uptrend: B1, sideways: R, downtrend: veto}
+      config_hash: a68c44b8b1f9       # owner 16 Nov 2026: the router with the downtrend rule (was 225165d800cb)
+      mapping: {uptrend: B1, sideways: R, downtrend: D}   # owner 16 Nov 2026: D, the downtrend rule (was veto)
     regime_states: {lookback_bars: 6, max_changes: 2}   # 5-minute closes looked back for a regime change
     common:
-      instruments: [NIFTY, BANKNIFTY]
+      # owner 16 Nov 2026: every recorded index with an option chain, as option_lane.index_roots (was NIFTY, BANKNIFTY)
+      instruments: [NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, NIFTYNXT50, SENSEX, BANKEX]
       timeframe_minutes: 5          # the scenario's candles (today's, on the session's real open)
       trend_minutes: 15             # ADX / DI / EMA gap on the closed history (the qualification's evaluator)
       adx_period: 14
@@ -337,6 +345,9 @@ option_lane:
            maturity: approved, version: 1}
       R: {name: Range (the live sideways rule), engine: baseline, regime: sideways, enabled: true, maturity: approved,
           version: 1}
+      # owner 16 Nov 2026: the live downtrend rule (puts in a falling market); new and untested: alerts EXPERIMENTAL
+      D: {name: Bearish trend continuation (the live downtrend rule), engine: baseline, regime: downtrend, enabled: true,
+          maturity: experimental, version: 1}
       B2: {name: Bullish pullback completion, enabled: false, maturity: experimental, version: 1, regimes: [uptrend],
            sides: [CE], priority: 20, trigger: "a green candle closing above the previous high after a pullback",
            qualification: {adx_min: 20, di_gap: 5, swing_candles: 12, min_pullback_pct: 0.3, max_pullback_pct: 1.5}}
@@ -345,10 +356,10 @@ option_lane:
            trigger: "a close above a tight base, or a reversal off the session low",
            qualification: {base_candles: 6, max_base_range_pct: 0.4, min_break_pct: 0.05, reversal_window: 6,
                            min_drop_pct: 0.5}}
-      S1: {name: Bearish trend day, enabled: false, maturity: experimental, version: 1, regimes: [downtrend],
+      S1: {name: Bearish trend day, enabled: true, maturity: experimental, version: 1, regimes: [downtrend],
            sides: [PE], priority: 10, trigger: "a close under the last lows on a day that opened near its high",
            qualification: {adx_min: 25, di_gap: 10, lookback: 6, open_near_high_pct: 0.2, lower_high_candles: 3}}
-      S2A: {name: Pullback short inside a bullish market, enabled: false, maturity: experimental, version: 1,
+      S2A: {name: Pullback short inside a bullish market, enabled: true, maturity: experimental, version: 1,
             regimes: [uptrend], sides: [PE], priority: 60,
             trigger: "a red candle under the previous low after falling closes",
             exits: {targets_r: [1.0], time_exit_minutes: 30},
@@ -356,7 +367,7 @@ option_lane:
       S2B: {name: Pullback completion, enabled: false, maturity: experimental, version: 1, regimes: [uptrend],
             sides: [CE], priority: 25, trigger: "the first close back above VWAP after a pullback under it",
             qualification: {swing_candles: 12, min_drop_pct: 0.3, max_drop_pct: 1.5}}
-      S3: {name: Bearish breakdown after consolidation, enabled: false, maturity: experimental, version: 1,
+      S3: {name: Bearish breakdown after consolidation, enabled: true, maturity: experimental, version: 1,
            regimes: [downtrend, sideways], sides: [PE], priority: 15, variants: [direct, retest, failed_upside],
            trigger: "a close under a tight base (direct, after a retest, or after a failed upside break)",
            qualification: {base_candles: 6, max_base_range_pct: 0.4, min_break_pct: 0.05, retest_window: 4,

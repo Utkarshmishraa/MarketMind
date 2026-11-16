@@ -90,8 +90,10 @@ fetch:
   # bulk lane (tracked key first, shared limiter). chunk_days stays at or below history_max_days.day (kite_limits.yaml).
   futures_continuous: {enabled: true, days: 3800, chunk_days: 1900}
   # NFO underlying name -> NSE index tradingsymbol (indices have no NSE equity row).
+  # T-3662: NIFTYFPI (an NFO root since 12 Aug 2026, NSE/FAOP/75239) -> its spot "NIFTY FPI 150" (kite_names, T-3348); without
+  # it the fetch asked Kite for an NSE equity "NIFTYFPI" that does not exist. BSE indices are not NFO roots, so not here.
   index_symbols: {NIFTY: "NIFTY 50", BANKNIFTY: "NIFTY BANK", FINNIFTY: "NIFTY FIN SERVICE",
-                  MIDCPNIFTY: "NIFTY MID SELECT", NIFTYNXT50: "NIFTY NEXT 50"}
+                  MIDCPNIFTY: "NIFTY MID SELECT", NIFTYNXT50: "NIFTY NEXT 50", NIFTYFPI: "NIFTY FPI 150"}
   # Recent ideas first: symbols that appeared in ideas over the last N sessions of the idea databases.
   priority_sessions: 10
   options:

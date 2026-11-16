@@ -9,10 +9,10 @@ import { TIMEFRAMES, aggregateWeeks, serverInterval } from '@/lib/chart-history'
 import { eraFor, hmText, dayLabel } from '@/lib/market-calendar';
 import { sessionTimes } from '@/lib/session-phase';
 import { chartColor } from '@/lib/chart-palette';
-import { INDEX_SYMBOLS, INDICES, isIndexSymbol } from './quick-contract';
+import { ALL_INDICES, CHAIN_INDEX_SYMBOLS, isIndexSymbol } from './quick-contract';
 
 // T-1697: the index list lives in the light ./quick-contract.js (Trades reads it without this model)
-export {INDEX_SYMBOLS, isIndexSymbol};
+export {CHAIN_INDEX_SYMBOLS, isIndexSymbol};
 export const INTERVAL_SECONDS = { minute: 60, '5minute': 300, '15minute': 900, '60minute': 3600 };
 export const isIntraday = tf => tf in INTERVAL_SECONDS;
 
@@ -56,7 +56,7 @@ export function resolveView(selection, positions) {
   }
   const symbol = String(sel.symbol || 'NIFTY').toUpperCase();
   const idx = isIndexSymbol(symbol);
-  const label = INDICES.find(i => i.symbol === symbol)?.label || (typeof sel.label === 'string' && sel.label.trim() ? sel.label.trim().slice(0, 120) : symbol);   // T-1510: a Desk row keeps its name
+  const label = ALL_INDICES.find(i => i.symbol === symbol)?.label || (typeof sel.label === 'string' && sel.label.trim() ? sel.label.trim().slice(0, 120) : symbol);   // T-1510: a Desk row keeps its name
   // T-1475: a contract opened from the quick view keeps its exchange (an NFO / BFO option's candles need it); no CAS freeze
   const exchange = !idx && HISTORY_EXCHANGES.includes(String(sel.exchange || '').toUpperCase()) ? String(sel.exchange).toUpperCase() : null;
   if (exchange && exchange !== 'NSE') return { chartSymbol: symbol, title: label, trade: null, option: false, basis: 'contract', indexSeries: false, freezeKind: null, ideasSymbol: symbol, exchange };

@@ -6,7 +6,7 @@ import { ConfluenceView } from '../components/market-insight/OptionConfluenceTab
 import AtmSignalsTable from '../components/market-insight/AtmSignalsTable.jsx';
 import { ChainView } from '../components/market-insight/OptionChainTab.jsx';
 import * as F from './market-insight-fixtures.js';
-import { drawerBody, optionsScreen } from '../components/market-insight/InsightScreen.jsx';
+import { TablesSection, chartRows, drawerBody, optionsScreen } from '../components/market-insight/InsightScreen.jsx';
 import { ChartDrawer, GlossaryCard } from '../components/market-insight/parts.jsx';
 
 // T-392: SIMULATED data and fixture-bound renderers for the Market insight page (shared by the field checklist and
@@ -44,7 +44,10 @@ export function OptionsPrint(props) {
   return <main data-testid="market-insight-screen">
     {kpis.map(k => <section key={k.id} data-kpi={k.id} title={[k.help, k.source].filter(Boolean).join(' · ')}>{k.label} {k.value ?? k.reason} {k.unit || ''} {k.change || ''}{k.detail || null}</section>)}
     {cards.map(c => <article key={c.id} data-card={c.id}><h3>{c.title}</h3>{c.chip || null}{c.body}{c.full || null}{c.detail || null}{c.footer || null}</article>)}
+    {/* T-3663: the two chart rows (full width, always shown) after the cards, as the page draws them */}
+    {cards.length ? chartRows(ctx, props.chartRequest || null).map(c => <article key={c.id} data-card={c.id}><h3>{c.title}</h3>{c.chip}{c.body}</article>) : null}
     {props.ui?.term ? <GlossaryCard id={props.ui.term} onClose={() => {}} /> : null}
+    {cards.length ? <TablesSection ctx={ctx} /> : null}   {/* owner 16 Nov 2026: the big tables' fixed section after the cards */}
     {props.drawer ? <ChartDrawer id={props.drawer} open onClose={() => {}}>{() => drawerBody(props.drawer, ctx, props.chartRequest || null)}</ChartDrawer> : null}
   </main>;
 }

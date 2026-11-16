@@ -24,7 +24,7 @@ from market_data.domain.chain_view import (ATM_BAND_STEPS, ENGINE_TICK_MAX_AGE, 
                                             active_strikes_from_chain, build_is_final, completed_days, equity_quote,
                                             kite_time, last_session_boundary, last_session_move,
                                             oi_analytics_from_chain, quiet_rows, serve_window, tick_quote)
-from shared.contracts.kite_names import is_index
+from shared.contracts.kite_names import INDEX_EXCHANGE, INDEX_SPOT_NAMES, chain_exchange, chain_root, is_index
 from shared.contracts.strikes import atm_strike
 from shared.observability.service_token import service_headers   # T-2528
 from quote_tape import QuoteTape
@@ -92,9 +92,20 @@ LAST_SESSION_RETRY = 300.0   # a failed symbol is retried after this many second
 
 def _instrument_config() -> tuple[dict[str, dict], list[str]]:
     data = yaml.safe_load((CONFIG_DIR / "instruments.yaml").read_text(encoding="utf-8")) or {}
-    symbols = {i["instrument_id"]: i for i in data.get("instruments", []) if i.get("option_root")}
+    # T-3662 (owner 16 Nov 2026: every index's option data, no index restricted): a chain for EVERY index row naming its
+    # F&O root (kite_names.chain_root: option_root or kite_option_name), on its own exchange (NFO, or BFO for BSE). In
+    # this module ``option_root`` is the chain's root and ``option_exchange`` its Kite F&O exchange.
+    symbols = {i["instrument_id"]: {**i, "option_root": chain_root(i), "option_exchange": chain_exchange(i)}
+               for i in data.get("instruments", []) if chain_root(i)}
     official = index_constituents.load_nifty50()      # T-377: dated official list wins over the legacy yaml key
     return symbols, (official.quoted_symbols if official.rows else list(data.get("nifty50_constituents") or []))
+
+
+def chain_symbols() -> tuple[str, ...]:
+    """T-3662: every index whose chain this service builds (the _instrument_config rule), in instruments.yaml order: the
+    minute recorder's default list (snapshots.SYMBOLS)."""
+    data = yaml.safe_load((CONFIG_DIR / "instruments.yaml").read_text(encoding="utf-8")) or {}
+    return tuple(str(i["instrument_id"]).upper() for i in data.get("instruments", []) if chain_root(i))
 
 
 def market_session(now: datetime | None = None) -> dict:
@@ -185,17 +196,41 @@ def label_chain(chain: dict, now: datetime, refresh_error: str | None = None) ->
                           "max_age_seconds": LIVE_MAX_AGE_SECONDS, "judged_at": now.isoformat(), "reason": reason}}
 
 
+def index_row(sym: str, display: str, q: dict) -> dict:
+    """One index row of the index list from its Kite quote (``q`` empty: no price, every figure None)."""
+    last, prev = q.get("last_price"), (q.get("ohlc") or {}).get("close")
+    ts = kite_time(q.get("timestamp") or q.get("last_trade_time"))
+    change = round(last - prev, 2) if last is not None and prev else None
+    return {"symbol": sym, "name": display, "last": last, "change": change,
+            "percent_change": round(change / prev * 100, 2) if change is not None else None,
+            "open": (q.get("ohlc") or {}).get("open"), "high": (q.get("ohlc") or {}).get("high"),
+            "low": (q.get("ohlc") or {}).get("low"), "previous_close": prev, "timestamp": ts.isoformat() if ts else ""}
+
+
+def other_index_names(symbols: dict, names: dict) -> dict[str, tuple[str, str]]:
+    """T-3660 (owner 16 Nov 2026: "FINNIFTY, MIDCPNIFTY, SENSEX and the other recorded indices are nowhere visible"):
+    {Kite quote name: (F&O root, spot name)} of every recorded index (shared.contracts.kite_names, the one home) that
+    is not one of the option indices this service serves a chain for (``symbols``), in kite_names order."""
+    return {f"{INDEX_EXCHANGE.get(root, 'NSE')}:{spot}": (root, spot) for root, spot in INDEX_SPOT_NAMES.items()
+            if root not in symbols and f"{INDEX_EXCHANGE.get(root, 'NSE')}:{spot}" not in names}
+
+
 def label_indices(payload: dict, now: datetime, refresh_error: str | None = None) -> dict:
     """T-1175 / T-1267: each index row's age and label judged NOW from its own Kite timestamp (a row served from the
     cache ages honestly), the payload KITE_LIVE only when every row is live and no rebuild has failed, and ``as_of`` =
     the newest row's Kite timestamp. Out of session every label is KITE_CLOSED."""
     live = market_session(now)["is_market_open"]
-    rows = []
-    for row in payload.get("indices") or []:
+
+    def judged(row: dict) -> dict:
         age = _age(row.get("timestamp"), now)
         source = (SOURCE_CLOSED if not live else
                   SOURCE_LIVE if age is not None and age <= LIVE_MAX_AGE_SECONDS else SOURCE_STALE)
-        rows.append({**row, "age_seconds": age, "source": source})
+        return {**row, "age_seconds": age, "source": source}
+
+    rows = [judged(row) for row in payload.get("indices") or []]
+    # T-3660: the other recorded indices (no option chain served) are labelled row by row the same way, but never decide
+    # the payload's label: the engines and gates read only the option indices (``indices``)
+    others = [judged(row) for row in payload.get("other_indices") or []]
     stamps = [s for s in (kite_time(r.get("timestamp")) for r in rows) if s]
     if not live:
         source = SOURCE_CLOSED
@@ -203,8 +238,8 @@ def label_indices(payload: dict, now: datetime, refresh_error: str | None = None
         source = SOURCE_STALE
     else:
         source = SOURCE_LIVE
-    return {**payload, "source": source, "indices": rows, "as_of": max(stamps).isoformat() if stamps else None,
-            "judged_at": now.isoformat()}
+    return {**payload, "source": source, "indices": rows, "other_indices": others,
+            "as_of": max(stamps).isoformat() if stamps else None, "judged_at": now.isoformat()}
 
 
 class InsightData:
@@ -349,29 +384,23 @@ class InsightData:
 
     async def _build_indices(self) -> dict:
         names = {cfg["zerodha_symbol"]: (sym, cfg.get("display_name", sym)) for sym, cfg in self.symbols.items()}
+        other = other_index_names(self.symbols, names)
         # T-3067 (6 Nov: NSE:NIFTY 50 + 54 names went through a Kite REST quote every 11-15 s): stream first, the /quotes
         # way (T-1148); only the names the stream does not answer go to the one Kite REST read, fresh as before
-        wanted = list(names) + [VIX] + self.constituents
+        # T-3660: the other recorded indices ride on the same one read (no extra Kite call); a name Kite does not answer
+        # leaves its row without a price (the screen says "not recorded") and never decides the payload's label
+        wanted = list(names) + [VIX] + self.constituents + list(other)
         streaming = self.engine_ticks is not None and time.monotonic() >= self._engine_down_until
         quotes = await self._stream_quotes(wanted) if streaming else {}   # no engine: not even the NSE dump is read
         rest = [n for n in wanted if n not in quotes]
         if rest:
             quotes.update(await self.kite.quote(rest))
-        rows = []
         now = datetime.now(IST)
-        for inst, (sym, display) in names.items():
-            q = quotes.get(inst) or {}
-            last, prev = q.get("last_price"), (q.get("ohlc") or {}).get("close")
-            ts = kite_time(q.get("timestamp") or q.get("last_trade_time"))
-            change = round(last - prev, 2) if last is not None and prev else None
-            # T-1175: each index row carries its own age and label (the Orchestrator's Insight adapter reads the
-            # NIFTY row's own `source` first); before, every row took the label of the freshest one. label_indices
-            # sets age_seconds and source (also again on every served read, T-1267).
-            rows.append({"symbol": sym, "name": display, "last": last, "change": change,
-                         "percent_change": round(change / prev * 100, 2) if change is not None else None,
-                         "open": (q.get("ohlc") or {}).get("open"), "high": (q.get("ohlc") or {}).get("high"),
-                         "low": (q.get("ohlc") or {}).get("low"), "previous_close": prev,
-                         "timestamp": ts.isoformat() if ts else ""})
+        # T-1175: each index row carries its own age and label (the Orchestrator's Insight adapter reads the NIFTY row's
+        # own `source` first); before, every row took the label of the freshest one. label_indices sets age_seconds and
+        # source (also again on every served read, T-1267).
+        rows = [index_row(sym, display, quotes.get(inst) or {}) for inst, (sym, display) in names.items()]
+        other_rows = [index_row(sym, display, quotes.get(inst) or {}) for inst, (sym, display) in other.items()]
         v = quotes.get(VIX) or {}
         v_last, v_prev = v.get("last_price"), (v.get("ohlc") or {}).get("close")
         v_chg = round(v_last - v_prev, 2) if v_last is not None and v_prev else None
@@ -383,7 +412,7 @@ class InsightData:
                 adv += last > prev
                 dec += last < prev
         # T-1175: the payload is KITE_LIVE only when EVERY index row is live (before: when any one was): label_indices.
-        return label_indices({"source": None, "provider": "KITE", "indices": rows,
+        return label_indices({"source": None, "provider": "KITE", "indices": rows, "other_indices": other_rows,
                               "vix": {"current": v_last, "change": v_chg,
                                       "percent_change": round(v_chg / v_prev * 100, 2) if v_chg is not None else None},
                               "breadth": {"advances": adv, "declines": dec, "ratio": round(adv / dec, 2) if dec else None,
@@ -526,15 +555,21 @@ class InsightData:
 
     # ── option chain ───────────────────────────────────────────────────────
     async def contracts(self, symbol: str) -> tuple[list[date], list[dict]]:
-        return await self._root_contracts(self.config(symbol)["option_root"])
+        cfg = self.config(symbol)
+        return await self._root_contracts(cfg["option_root"], cfg.get("option_exchange") or "NFO")
 
-    async def _root_contracts(self, root: str) -> tuple[list[date], list[dict]]:
+    async def _root_contracts(self, root: str, exchange: str = "NFO") -> tuple[list[date], list[dict]]:
         """(unexpired expiries, every NFO-OPT CE/PE row) of one option root. 5 Nov (live): every chain build, and from
         now every chain read (chain_key), scanned the whole ~90 000-row NFO list on the event loop for one root; the list
         is now grouped by root once per loaded list (the _option_index rule: rebuilt only when the cached list
-        changes). Same rows, same order, same expiries."""
-        await self._nfo_options()
-        expiries, group = self._roots.get(root, ([], []))
+        changes). Same rows, same order, same expiries. T-3662: a BSE root's rows come from the Kite BFO list
+        (segment BFO-OPT, _exchange_roots), grouped the same way."""
+        if exchange == "NFO":
+            await self._nfo_options()
+            roots = self._roots
+        else:
+            roots = await self._exchange_roots(exchange)
+        expiries, group = roots.get(root, ([], []))
         today = datetime.now(IST).date()
         return [e for e in expiries if e >= today], group
 
@@ -555,6 +590,23 @@ class InsightData:
         self._roots = {name: (sorted({date.fromisoformat(r["expiry"]) for r in group if r.get("expiry")}), group)
                        for name, group in grouped.items()}
         self._opt_index, self._roots_src = by_symbol, rows
+
+    async def _exchange_roots(self, exchange: str) -> dict[str, tuple[list[date], list[dict]]]:
+        """T-3662: the option rows of another F&O exchange's list (BFO: SENSEX, BANKEX, SENSEX50) grouped by root, rebuilt
+        only when the cached list changes (the _nfo_options rule). Kite list https://api.kite.trade/instruments/BFO
+        (read 22 Oct 2026, kite_names.option_exchange): BSE index options are exchange BFO, segment BFO-OPT."""
+        rows = await self.kite.instruments(exchange)
+        held = getattr(self, "_xroots", {}).get(exchange)
+        if held is not None and held[0] is rows:
+            return held[1]
+        grouped: dict[str, list[dict]] = {}
+        for r in rows:
+            if r.get("instrument_type") in ("CE", "PE") and r.get("segment") == f"{exchange}-OPT":
+                grouped.setdefault(r.get("name"), []).append(r)
+        roots = {name: (sorted({date.fromisoformat(r["expiry"]) for r in group if r.get("expiry")}), group)
+                 for name, group in grouped.items()}
+        self._xroots = {**getattr(self, "_xroots", {}), exchange: (rows, roots)}
+        return roots
 
     async def chain_key(self, symbol: str, expiry: str | None) -> tuple[str, str | None]:
         """(cache key, expiry to build with) of one chain read. 5 Nov 2026 12:30 (live, incident "Market data: Option
@@ -586,7 +638,8 @@ class InsightData:
         cfg = self.symbols.get(symbol)
         # Indices map to their configured option root; any other name (F&O stocks, T-191) is looked up as an
         # option root in the cached Kite NFO dump itself. Nothing is invented for names Kite does not list.
-        expiries, rows = await self._root_contracts(cfg["option_root"] if cfg else symbol)
+        exchange = (cfg or {}).get("option_exchange") or "NFO"
+        expiries, rows = await self._root_contracts(cfg["option_root"] if cfg else symbol, exchange)
         if not rows and not cfg:
             raise KiteError(f"{symbol} has no option contracts in the Kite NFO instrument list "
                             "(not an F&O underlying, or misspelt)", "MISSING")
@@ -603,8 +656,8 @@ class InsightData:
         mismatch = {k: {"kite": v, "config": cfg.get(k)} for k, v in (("lot_size", min(lots) if lots else None),
                                                                         ("strike_step", step))
                     if v is not None and cfg.get(k) is not None and float(cfg.get(k)) != float(v)}
-        listed = (getattr(self.kite, "instruments_list", None) or {}).get("NFO") or {}
-        return {"symbol": symbol.upper(), "source": "KITE", "fetched_at": (getattr(self.kite, "instruments_fetched_at", None) or {}).get("NFO"),
+        listed = (getattr(self.kite, "instruments_list", None) or {}).get(exchange) or {}
+        return {"symbol": symbol.upper(), "source": "KITE", "fetched_at": (getattr(self.kite, "instruments_fetched_at", None) or {}).get(exchange),
                 # G3 #6: the session day of the Kite list these facts come from, and why an older day's list is served
                 "list_day": listed.get("day"), "list_fallback_reason": listed.get("fallback_reason"),
                 "lot_size": min(lots) if len(lots) == 1 else (sorted(lots) if lots else None),
@@ -733,13 +786,16 @@ class InsightData:
         idx = strikes.index(nearest)
         window = strikes[max(0, idx - STRIKES_EACH_SIDE): idx + STRIKES_EACH_SIDE + 1]
         by_key = {(float(r["strike"]), r["instrument_type"]): r for r in contracts if float(r["strike"]) in window}
-        names = [f"NFO:{r['tradingsymbol']}" for r in by_key.values()]
+        exchange = cfg.get("option_exchange") or "NFO"     # T-3662: BFO for a BSE index's chain
+        names = [f"{exchange}:{r['tradingsymbol']}" for r in by_key.values()]
         quotes = await self.kite.quote(names)
         # T-2995 (first hour 6 Nov: option-quotes 1,657 ms): the strikes this build just quoted are held as option-quote
         # bodies too, so a liquidity read of one of them is answered from this Kite call instead of waiting on a /quote
         # call of its own on the 1/s budget. Same Kite answer, same freshness rules (_held_quote), no extra Kite call.
-        self._hold_option_bodies(quotes, {r["tradingsymbol"]: r for r in by_key.values()
-                                          if quotes.get(f"NFO:{r['tradingsymbol']}")})
+        # T-3662: the option-quote store serves NFO contracts only (_option_index), so a BFO chain's bodies are not held
+        if exchange == "NFO":
+            self._hold_option_bodies(quotes, {r["tradingsymbol"]: r for r in by_key.values()
+                                              if quotes.get(f"NFO:{r['tradingsymbol']}")})
         stamps = [kite_time(q.get("timestamp") or q.get("last_trade_time")) for q in quotes.values()]
         stamps = [s for s in stamps if s]
         as_of = max(stamps) if stamps else None
@@ -750,7 +806,7 @@ class InsightData:
 
         def _ltp(strike, side):
             inst = by_key.get((strike, side))
-            return _num((quotes.get(f"NFO:{inst['tradingsymbol']}") or {}).get("last_price")) if inst else None
+            return _num((quotes.get(f"{exchange}:{inst['tradingsymbol']}") or {}).get("last_price")) if inst else None
         # T-2956: one parity-implied spot for this expiry (the ATM call/put pairs), the IV basis of every strike
         iv_spot = parity_spot(((k, _ltp(k, "CE"), _ltp(k, "PE")) for k in window), years, spot) if years else None
         chain_rows = []
@@ -758,7 +814,7 @@ class InsightData:
             row = {"strikePrice": strike, "expiryDate": chosen.isoformat()}
             for side in ("CE", "PE"):
                 inst = by_key.get((strike, side))
-                q = dict(quotes.get(f"NFO:{inst['tradingsymbol']}") or {}) if inst else {}
+                q = dict(quotes.get(f"{exchange}:{inst['tradingsymbol']}") or {}) if inst else {}
                 if inst:
                     q["_tradingsymbol"] = inst["tradingsymbol"]
                     q["_instrument_token"] = inst["instrument_token"]

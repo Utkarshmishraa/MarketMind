@@ -4,7 +4,7 @@
 import {contractLabel, isOptionTrade} from './model';
 import {manualWatchKey} from './manual-watch';
 import {withEveningLists} from './evening-lists';
-import {INDICES} from './quick-contract';
+import {ALL_INDICES} from './quick-contract';
 import {istDateKey} from '@/lib/ist-format';
 import {ownTradesFirst} from '@/lib/urgency';   // T-2196: My trades first, the one rule
 
@@ -82,7 +82,7 @@ export function railSelection(it) {
 
 /** The index buttons above the chart (same keys as a menu row, so the chosen one is marked). */
 export function indexPicks() {
-  return INDICES.map(i => ({key: `index:${i.symbol}`, kind: 'index', symbol: i.symbol, label: i.label}));
+  return ALL_INDICES.map(i => ({key: `index:${i.symbol}`, kind: 'index', symbol: i.symbol, label: i.label}));
 }
 
 /** The key of the chosen chart (a menu row's key, a trade's, else its index). */

@@ -25,8 +25,8 @@ SignalsReader = Callable[[datetime], Awaitable[list]]
 class Recorder(Protocol):
     """The lane's one writer (record.StoreRecorder on the ideas store): the alert service, the idea row, the lane log."""
 
-    def decided(self, session: date) -> set[str]:
-        """The trigger ids of ``session`` that already have a final decision (alerted or refused)."""
+    def decided(self, session: date) -> dict[str, str]:
+        """{trigger id: failed check when refused, else the state} of ``session``'s final decisions (record.decided_ids)."""
 
     def retrying(self, session: date) -> dict[str, datetime]:
         """The trigger ids of ``session`` still being retried, each with its FIRST candle close (survives a restart)."""
@@ -76,6 +76,9 @@ class LaneDeps:
     # T-3594: (instrument token, session) -> the underlying's GET /bars first_bar block (ideas.bar_source.first_bar). None:
     # not known (a replay, a test): no opening range is labelled provisional
     first_bar: Callable[[int, date], dict | None] | None = None
+    # T-3658: an index root with no stored day candle takes the previous session's high and low from its complete
+    # 1-minute bars (runner._bar_levels). The live lane (live and replay) sets it; False: stored day candles only (a test)
+    bar_levels: bool = False
 
 
 @dataclass(frozen=True)

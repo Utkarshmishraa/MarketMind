@@ -1170,7 +1170,6 @@ settings:
     evaluating_max: 1000
     rotation_share: 0.05
     bfo: true
-    bfo_underlyings: [SENSEX, BANKEX]
     coverage_every_s: 300
     min_free_mb: 20000
     max_pending: 50000
@@ -1188,7 +1187,7 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'T-3408 (owner 12 Nov 2026 21:00, two Kite keys): other_key_connections run on the logged-in key the engine''s connection is NOT on, with the next contracts of the same order (collector.instruments.split: no contract on two keys); idle and shown as not captured while that key is not logged in; staged at 1 for 13 Nov; owner 14 Nov 2026: medium capture, 1 extra connection on the engine key + 2 on the second key, 2900 each (~8,700 contracts). Staged for the first session (12 Nov 2026): one extra connection of 1000 contracts; the full universe is extra_connections 2 and per_connection 2900 (the 9 Nov NFO list holds 41 220 contracts, so even 3 x 3000 cannot hold it all and the coverage record names the rest). Load controls, UNCALIBRATED, not market values. T-3302 (owner 12 Nov 2026: "keep only what is required, or discard after, the data that is not needed"): keep_raw_sessions trading sessions of whole raw days (owner example 10; 0 = keep all), then the raw ticks outside the keep-forever set (picked / watched / alerted contracts, positions, indices, index futures, index options within near_money_pct of the day''s range) are reduced to 1-minute bars and a per-minute bid/ask/OI summary; an original is deleted only after the reduced copy verified and the archive holds both on D: and on the external drive (collector/raw_retention.py, job raw_retention). budget_warn_days / budget_act_days: the System disk-budget lines. Retention and disk plumbing, UNCALIBRATED. T-3531 / T-3515 (owner 14 Nov 2026): the capture classes in priority order (collector.instruments.TIERS): 1 every leg of every open personal position (the trades service''s tier-D position leases and the keep ledger), 2 the contracts the strategy engine publishes as under evaluation (POST /capture/evaluating, at most evaluating_max, taken at the next morning plan), 3 near the money (the order above), 4 spread wings and hedges out to index_wing_strikes / stock_wing_strikes listed strikes each side, 5 the rest by capacity; T-3586: future_months (0-3) of each underlying''s nearest futures expiries (current and next month) are pinned in class 3 ahead of the wings, because at 8,700 slots near the money and the wings left no slot for any future; bfo + bfo_underlyings add BSE F&O (instrument list exchange BFO; expiries, strikes and lots from that list) ranked as index underlyings, captured but never judged quiet because shared.session has no BSE session (fail closed); coverage_every_s rewrites the stored coverage record (capture/coverage-<day>.json: intended, planned, subscribed, seen and last seen per exchange / underlying / expiry / strike band). Load controls, UNCALIBRATED, not market values. T-3579: rotation_share of all capture slots (both keys; 0-0.5) rotates once per session day through the contracts the plan cannot hold, least recently rotated first (ledger capture/rotation.json, canonical id -> last day); classes 1-3 are pinned and never give up a slot, so the rotating slots come off the end of the plan (wings, futures, the rest); the coverage record''s rotation block counts the window, the remainder, its subscribed and seen contracts and the sessions one full cycle takes. Load control, UNCALIBRATED.'
+  note: 'T-3408 (owner 12 Nov 2026 21:00, two Kite keys): other_key_connections run on the logged-in key the engine''s connection is NOT on, with the next contracts of the same order (collector.instruments.split: no contract on two keys); idle and shown as not captured while that key is not logged in; staged at 1 for 13 Nov; owner 14 Nov 2026: medium capture, 1 extra connection on the engine key + 2 on the second key, 2900 each (~8,700 contracts). Staged for the first session (12 Nov 2026): one extra connection of 1000 contracts; the full universe is extra_connections 2 and per_connection 2900 (the 9 Nov NFO list holds 41 220 contracts, so even 3 x 3000 cannot hold it all and the coverage record names the rest). Load controls, UNCALIBRATED, not market values. T-3302 (owner 12 Nov 2026: "keep only what is required, or discard after, the data that is not needed"): keep_raw_sessions trading sessions of whole raw days (owner example 10; 0 = keep all), then the raw ticks outside the keep-forever set (picked / watched / alerted contracts, positions, indices, index futures, index options within near_money_pct of the day''s range) are reduced to 1-minute bars and a per-minute bid/ask/OI summary; an original is deleted only after the reduced copy verified and the archive holds both on D: and on the external drive (collector/raw_retention.py, job raw_retention). budget_warn_days / budget_act_days: the System disk-budget lines. Retention and disk plumbing, UNCALIBRATED. T-3531 / T-3515 (owner 14 Nov 2026): the capture classes in priority order (collector.instruments.TIERS): 1 every leg of every open personal position (the trades service''s tier-D position leases and the keep ledger), 2 the contracts the strategy engine publishes as under evaluation (POST /capture/evaluating, at most evaluating_max, taken at the next morning plan), 3 near the money (the order above), 4 spread wings and hedges out to index_wing_strikes / stock_wing_strikes listed strikes each side, 5 the rest by capacity; T-3586: future_months (0-3) of each underlying''s nearest futures expiries (current and next month) are pinned in class 3 ahead of the wings, because at 8,700 slots near the money and the wings left no slot for any future; bfo adds BSE F&O of every BSE index (T-3662: the kite_names list, SENSEX, BANKEX, SENSEX50) (instrument list exchange BFO; expiries, strikes and lots from that list) ranked as index underlyings, captured but never judged quiet because shared.session has no BSE session (fail closed); coverage_every_s rewrites the stored coverage record (capture/coverage-<day>.json: intended, planned, subscribed, seen and last seen per exchange / underlying / expiry / strike band). Load controls, UNCALIBRATED, not market values. T-3579: rotation_share of all capture slots (both keys; 0-0.5) rotates once per session day through the contracts the plan cannot hold, least recently rotated first (ledger capture/rotation.json, canonical id -> last day); classes 1-3 are pinned and never give up a slot, so the rotating slots come off the end of the plan (wings, futures, the rest); the coverage record''s rotation block counts the window, the remainder, its subscribed and seen contracts and the sessions one full cycle takes. Load control, UNCALIBRATED.'
   evidence:
   - url: https://kite.trade/docs/connect/v3/websocket/
     title: 'Kite Connect v3 WebSocket streaming, re-read for T-3531: "You can subscribe for up to 3000 instruments on a single WebSocket connection and receive live quotes for them"; "Single API key can have upto 3 websocket connections"'
@@ -2571,6 +2570,31 @@ settings:
     lot_size: 25
     market_session: NSE_EQUITY
     enabled: false
+  - instrument_id: NIFTYFPI
+    underlying: NIFTYFPI
+    display_name: NIFTY FPI 150
+    exchange: NSE
+    segment: INDEX
+    zerodha_symbol: NSE:NIFTY FPI 150
+    zerodha_token: 418825
+    insight_symbol: NIFTY FPI 150
+    kite_option_exchange: NFO
+    kite_option_name: NIFTYFPI
+    lot_size: 1100
+    market_session: NSE_EQUITY
+    enabled: false
+  - instrument_id: SENSEX50
+    underlying: SENSEX50
+    display_name: BSE SENSEX 50
+    exchange: BSE
+    segment: INDEX
+    zerodha_symbol: BSE:SNSX50
+    zerodha_token: 286729
+    kite_option_exchange: BFO
+    kite_option_name: SENSEX50
+    lot_size: 75
+    market_session: BSE_EQUITY_DERIVATIVES
+    enabled: false
   label: Instrument list
   meaning: Underlyings, lot sizes and strike steps (fallback values; live contracts carry their own lot size).
   unit: list
@@ -3310,9 +3334,9 @@ settings:
     kind: env
     name: INSIGHT_SNAPSHOT_SYMBOLS
     service: insight
-  default: NIFTY,BANKNIFTY
+  default: ''
   label: Snapshot symbols
-  meaning: Underlyings whose option chains are snapshotted.
+  meaning: Underlyings whose option chains are snapshotted. Unset (the default) = every index whose chain market-data builds (instruments.yaml rows naming an F&O root, NSE and BSE; T-3662, owner 16 Nov 2026); a list narrows it on one machine.
   unit: list
   range: symbols
   risk_class: OPERATIONS
@@ -6113,6 +6137,17 @@ settings:
     timeout_seconds: 300
     max_retries: 0
     kite_heavy: false
+  - name: second_opinion_retrain
+    module: ideas.second_opinion_job
+    args: []
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 300
+    max_retries: 0
+    kite_heavy: false
+    require_output: false
   - name: pullback_outcomes
     module: jobs.pullback_outcomes
     depends_on:
@@ -7823,6 +7858,27 @@ settings:
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'Calibration on later sessions: local-data/reviews/2026-11-07-system-review/alert-noise-search.txt. Figures: config/alert_confidence_seed.json, then the nightly job alert_confidence.'
+- id: alerts.second_opinion
+  group: alerts
+  source:
+    kind: yaml
+    file: core/config/alerts.yaml
+    path: second_opinion
+  default:
+    enabled: true
+    agree_margin_pct: 5
+    explainer: "off"
+  label: 'Second opinion on alerts: numbers + market data'
+  meaning: 'Owner 15 Nov 2026. A badge on each sent idea alert on Ideas: "Numbers + market data agree", "disagree" or "measuring", from a small model over the option chain, news and past alerts known before the alert, and a small Act now sort tilt by it (agree first, disagree last among otherwise equal rows). agree_margin_pct: how far the model''s chance must sit from the base rate to say agree or disagree. Never blocks, delays or silences an alert. explainer (T-3656, owner 16 Nov 2026): who sees the Round 3 explainer''s words on the numeric verdict in the Ideas AI note: owner (the default until the 50-case human review passes), off or all.'
+  unit: block
+  range: 'enabled true or false; agree_margin_pct between 0 and 50 (percentage points); explainer owner, off or all'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'ideas/alerts/second_opinion.py views (the badge) and ideas/desk_view.py rank (the tie-break); no gate, alert, sound or approval reads it.'
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-3651. UNCALIBRATED: small data, measuring (backfill 15 Oct - 13 Nov 2026, development span 15 Oct - 5 Nov; the 5 points are a starting value, not fitted). The weekly retrain (batches.yaml second_opinion_retrain) grows the sample; promotion to a stronger signal is an owner decision after 40-60 sessions.'
 - id: alerts.idea_flow
   group: alerts
   source:
@@ -8255,19 +8311,19 @@ settings:
       regime_bars: 260
       by_regime:
         uptrend: {components: [adx, breakout, ema, market], min_agree: 3, adx_min: 20, min_di_gap: 10}
-        sideways: {components: [adx, breakout, ema, market, fisher], min_agree: 4, adx_min: 20, min_di_gap: 0}
-        downtrend: false
+        sideways: {components: [adx, breakout, ema, market], min_agree: 3, adx_min: 20, min_di_gap: 0}
+        downtrend: {components: [adx, breakout, ema, market], min_agree: 3, adx_min: 20, min_di_gap: 10}
     execution: {slippage_ticks: 0}
     quality: {enabled: true, min_premium: 20, max_tick_pct: 0.25, max_half_spread_pct: null, min_oi_lots: null}
     max_open_alerts: 3
     exit_plan: close
     scenarios:
       strategy_id: OPTION_LANE
-      baseline: {strategy_id: OL-BASELINE-REGIME-ROUTER, config_hash: 225165d800cb,
-                 mapping: {uptrend: B1, sideways: R, downtrend: veto}}
+      baseline: {strategy_id: OL-BASELINE-REGIME-ROUTER, config_hash: a68c44b8b1f9,
+                 mapping: {uptrend: B1, sideways: R, downtrend: D}}
       regime_states: {lookback_bars: 6, max_changes: 2}
       common:
-        instruments: [NIFTY, BANKNIFTY]
+        instruments: [NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, NIFTYNXT50, SENSEX, BANKEX]
         timeframe_minutes: 5
         trend_minutes: 15
         adx_period: 14
@@ -8289,6 +8345,8 @@ settings:
              maturity: approved, version: 1}
         R: {name: Range (the live sideways rule), engine: baseline, regime: sideways, enabled: true, maturity: approved,
             version: 1}
+        D: {name: Bearish trend continuation (the live downtrend rule), engine: baseline, regime: downtrend, enabled: true,
+            maturity: experimental, version: 1}
         B2: {name: Bullish pullback completion, enabled: false, maturity: experimental, version: 1, regimes: [uptrend],
              sides: [CE], priority: 20, trigger: "a green candle closing above the previous high after a pullback",
              qualification: {adx_min: 20, di_gap: 5, swing_candles: 12, min_pullback_pct: 0.3, max_pullback_pct: 1.5}}
@@ -8297,10 +8355,10 @@ settings:
              trigger: "a close above a tight base, or a reversal off the session low",
              qualification: {base_candles: 6, max_base_range_pct: 0.4, min_break_pct: 0.05, reversal_window: 6,
                              min_drop_pct: 0.5}}
-        S1: {name: Bearish trend day, enabled: false, maturity: experimental, version: 1, regimes: [downtrend],
+        S1: {name: Bearish trend day, enabled: true, maturity: experimental, version: 1, regimes: [downtrend],
              sides: [PE], priority: 10, trigger: "a close under the last lows on a day that opened near its high",
              qualification: {adx_min: 25, di_gap: 10, lookback: 6, open_near_high_pct: 0.2, lower_high_candles: 3}}
-        S2A: {name: Pullback short inside a bullish market, enabled: false, maturity: experimental, version: 1,
+        S2A: {name: Pullback short inside a bullish market, enabled: true, maturity: experimental, version: 1,
               regimes: [uptrend], sides: [PE], priority: 60,
               trigger: "a red candle under the previous low after falling closes",
               exits: {targets_r: [1.0], time_exit_minutes: 30},
@@ -8308,7 +8366,7 @@ settings:
         S2B: {name: Pullback completion, enabled: false, maturity: experimental, version: 1, regimes: [uptrend],
               sides: [CE], priority: 25, trigger: "the first close back above VWAP after a pullback under it",
               qualification: {swing_candles: 12, min_drop_pct: 0.3, max_drop_pct: 1.5}}
-        S3: {name: Bearish breakdown after consolidation, enabled: false, maturity: experimental, version: 1,
+        S3: {name: Bearish breakdown after consolidation, enabled: true, maturity: experimental, version: 1,
              regimes: [downtrend, sideways], sides: [PE], priority: 15, variants: [direct, retest, failed_upside],
              trigger: "a close under a tight base (direct, after a retest, or after a failed upside break)",
              qualification: {base_candles: 6, max_base_range_pct: 0.4, min_break_pct: 0.05, retest_window: 4,
@@ -8329,7 +8387,7 @@ settings:
         T1: {name: Transition policy, engine: policy, enabled: false, maturity: experimental, version: 1,
              allow: {bullish_transition: [B3, R3], bearish_transition: [S3, R3]}, uncertain: block}
   label: Options alert lane checks and qualification
-  meaning: 'The options alert lane (owner 8 Nov 2026). It watches the evening list''s picks, NIFTY and BANKNIFTY (both sides at the previous session''s high and low) and the live My strategies. A list or index row fires on its first pick_candle_minutes close beyond its level, anchored on the session''s real open. Four checks and nothing else before an alert: (a) a live bid and ask at most quote_max_age_s old (a failed read is tried again on the next close while the candle is at most max_retry_closes 1-minute closes old, then it ends Not alerted), (b) half the bid-ask spread at most max_half_spread_pct % of the middle, (c) open interest at least min_oi_lots lots and (T-3558) the day''s traded volume at least min_volume_lots lots (a quote without volume is final), then (T-3514) the best bid and the best ask quantity each at least order_lots x the contract''s lot size (no best-level quantity in the quote is a failed read, tried again; too little is final), (d) at least min_minutes_left minutes to the F&O close. A failed check is shown in Ideas as Not alerted, with the quote. The alert is due target_delay_s after the candle close; above hard_delay_s a warning is logged. Qualification (T-3291, owner 10 Nov 2026: Before its quote is read, each options-lane trigger is scored on its underlying''s closed 15-minute candles at the trigger close (no look-ahead): ADX at least adx_min with the DI on its side, a breakout beyond the previous day''s high or low or the opening range, the fast average over the slow on its side, NIFTY moving its way since the open (and, when listed, Supertrend, Fisher, a Proven or Small edge grade). It alerts only when at least min_agree of the listed components agree and every required one does; otherwise it is logged Not alerted with each reason (no Desk row). A close records its best score first. Optional count limits max_alerts_per_close and max_alerts_per_session are absent (owner 10 Nov 2026: the list is short because only the strongest pass, not by a count); min_di_gap (optional) asks the DI lead to exceed it. Alerts on the owner''s own positions are not part of this lane and never limited.) scanner_feed (owner 12 Nov 2026, experimental, false by default): true lets a stock on the scanner''s Next up shortlist reach the lane as a watch-list row when its candle closes beyond its level; false keeps the baseline exactly as before.'
+  meaning: 'The options alert lane (owner 8 Nov 2026). It watches the evening list''s picks, every index root of index_roots (both sides at the previous session''s high and low: the stored day candle, else, T-3658, the previous session''s complete 1-minute bars; a gap gives no level) and the live My strategies. A list or index row fires on its first pick_candle_minutes close beyond its level, anchored on the session''s real open. Owner 16 Nov 2026 ("No such restriction from now on for settings"): an index level refused for a selection check (regime, qualification, open_cap, scenario_off, daily_list_full) is tried again on the newest later close beyond it; one refused by a data-quality or trading check (price, quote, spread, contract, levels, quality), missed or alerted is not. Four checks and nothing else before an alert: (a) a live bid and ask at most quote_max_age_s old (a failed read is tried again on the next close while the candle is at most max_retry_closes 1-minute closes old, then it ends Not alerted), (b) half the bid-ask spread at most max_half_spread_pct % of the middle, (c) open interest at least min_oi_lots lots and (T-3558) the day''s traded volume at least min_volume_lots lots (a quote without volume is final), then (T-3514) the best bid and the best ask quantity each at least order_lots x the contract''s lot size (no best-level quantity in the quote is a failed read, tried again; too little is final), (d) at least min_minutes_left minutes to the F&O close. A failed check is shown in Ideas as Not alerted, with the quote. The alert is due target_delay_s after the candle close; above hard_delay_s a warning is logged. Qualification (T-3291, owner 10 Nov 2026: Before its quote is read, each options-lane trigger is scored on its underlying''s closed 15-minute candles at the trigger close (no look-ahead): ADX at least adx_min with the DI on its side, a breakout beyond the previous day''s high or low or the opening range, the fast average over the slow on its side, NIFTY moving its way since the open (and, when listed, Supertrend, Fisher, a Proven or Small edge grade). It alerts only when at least min_agree of the listed components agree and every required one does; otherwise it is logged Not alerted with each reason (no Desk row). A close records its best score first. Optional count limits max_alerts_per_close and max_alerts_per_session are absent (owner 10 Nov 2026: the list is short because only the strongest pass, not by a count); min_di_gap (optional) asks the DI lead to exceed it. Alerts on the owner''s own positions are not part of this lane and never limited.) scanner_feed (owner 12 Nov 2026, experimental, false by default): true lets a stock on the scanner''s Next up shortlist reach the lane as a watch-list row when its candle closes beyond its level; false keeps the baseline exactly as before.'
   unit: block
   range: 'pick_candle_minutes 1-60; max_retry_closes 1-10; quote_max_age_s 1-120; max_half_spread_pct 0.05-10 and 2 x it at most risk.yaml option_quality.max_bid_ask_spread_percent; min_oi_lots 0-100000 and at least risk.yaml option_quality.min_option_oi; min_volume_lots 0-100000 and at least risk.yaml option_quality.min_option_volume; order_lots a whole number 1-100; min_minutes_left 0-120; delays 1-120 s; qualification: components and required from adx supertrend breakout ema fisher edge market; min_agree 0 to the number listed; adx_min 0-100; periods 2-50; max_alerts_per_session 1-1000; max_alerts_per_close 1-1000; regime_bars 50-2000 closed 5-minute bars; scanner_feed true or false'
   risk_class: TRADING_RULE
@@ -8346,10 +8404,10 @@ settings:
     path: option_lane.qualification.by_regime
   default:
     uptrend: {components: [adx, breakout, ema, market], min_agree: 3, adx_min: 20, min_di_gap: 10}
-    sideways: {components: [adx, breakout, ema, market, fisher], min_agree: 4, adx_min: 20, min_di_gap: 0}
-    downtrend: false
+    sideways: {components: [adx, breakout, ema, market], min_agree: 3, adx_min: 20, min_di_gap: 0}
+    downtrend: {components: [adx, breakout, ema, market], min_agree: 3, adx_min: 20, min_di_gap: 10}
   label: Options alert lane rule by NIFTY regime
-  meaning: 'T-3291 regime router (owner 10 Nov 2026: the system knows when to trade, which rule to use, and when to stay out). At each trigger close NIFTY''s regime is classified by the backtest''s live classifier (classify_regime on exactly the last qualification.regime_bars, 260, CLOSED NIFTY 5-minute bars, asked for by count over up to 30 sessions; the replay reads the same bars through the same preparation, backtest.core.regime_report.prepare and classifier_window; fewer bars = unknown, logged Not alerted: fewer than 260 closed NIFTY 5-minute bars). Uptrend: 3 of ADX, breakout, average, NIFTY agree, ADX at least 20 with the DI lead above 10. Sideways: 4 of those plus Fisher, ADX at least 20. Downtrend (off): no lane alert, logged Not alerted with check regime. An unknown regime (no closed bars) fails closed the same way. Each regime block changes only components, required, min_agree, adx_min and min_di_gap of the qualification block. Removing by_regime runs the single rule above. Alerts on the owner''s own positions are not part of this lane.'
+  meaning: 'T-3291 regime router (owner 10 Nov 2026: the system knows when to trade, which rule to use, and when to stay out). At each trigger close NIFTY''s regime is classified by the backtest''s live classifier (classify_regime on exactly the last qualification.regime_bars, 260, CLOSED NIFTY 5-minute bars, asked for by count over up to 30 sessions; the replay reads the same bars through the same preparation, backtest.core.regime_report.prepare and classifier_window; fewer bars = unknown, logged Not alerted: fewer than 260 closed NIFTY 5-minute bars). Uptrend: 3 of ADX, breakout, average, NIFTY agree, ADX at least 20 with the DI lead above 10. Owner 16 Nov 2026 ("No such restriction from now on for settings"): sideways uses the same 3 of those 4, ADX at least 20 (was 4 of 5 with Fisher); downtrend has its rule, the uptrend rule judged on the trigger''s own side (PE: -DI leads +DI by more than 10; was off, every put refused). An unknown regime (no closed bars) fails closed the same way. Each regime block changes only components, required, min_agree, adx_min and min_di_gap of the qualification block. Removing by_regime runs the single rule above. Alerts on the owner''s own positions are not part of this lane.'
   unit: block
   range: 'uptrend, sideways and downtrend each: off, or components / required (from adx supertrend breakout ema fisher edge market), min_agree, adx_min 0-100, min_di_gap 0-100'
   risk_class: TRADING_RULE
@@ -8400,7 +8458,7 @@ settings:
     path: option_lane.max_open_alerts
   default: 3
   label: Options alert lane open alerts at most
-  meaning: 'Owner 12 Nov 2026 ("router + premium >= Rs 20, tick <= 0.25 % of premium, hold to close, at most 3 open"). A qualified lane alert is refused (check open_cap, written to the lane log only, never a Desk row) while this many of today''s lane alerts are still open. An alert counts as open from its alert until its exit plan''s time (option_lane.exit_plan; the F&O close from shared.session when held to the close), its stop or its first target, walked on the contract''s closed 1-minute bars (stop first on a bar touching both); bars that cannot be read count it open (fails closed). Counted from the lane''s own log (option_lane_log), read off the event loop: alerts on the owner''s own positions never count and are never refused. Absent = no cap.'
+  meaning: 'Owner 12 Nov 2026 ("router + premium >= Rs 20, tick <= 0.25 % of premium, hold to close, at most 3 open"). A qualified lane alert is refused (check open_cap, written to the lane log only, never a Desk row) while this many of today''s lane alerts are still open. An alert counts as open from its alert until its exit plan''s time (option_lane.exit_plan; the F&O close from shared.session when held to the close), its stop or its first target, walked on the contract''s closed 1-minute bars (stop first on a bar touching both); bars that cannot be read count it open (fails closed). Counted from the lane''s own log (option_lane_log), read off the event loop: alerts on the owner''s own positions never count and are never refused. Owner 16 Nov 2026 ("index alerts no longer counted in the 3-open cap with stock alerts"): the cap is the stock alerts'' alone; an alert on an index root (option_lane.index_roots) never takes a slot and is never refused by it. Absent = no cap.'
   unit: alerts
   range: 'a whole number 1-50, or absent (no cap)'
   risk_class: TRADING_RULE
@@ -8433,7 +8491,7 @@ settings:
     file: core/config/ideas.yaml
     path: option_lane.scenarios
   label: Options alert lane scenario registry
-  meaning: 'MM-MVP-001/003/012-019 (owner 11 Nov 2026). The one source of every options-lane scenario: each entry has its id, name, version, enabled flag and maturity (experimental, shadow-validated, approved) and gets a config hash of its effective settings (common merged with the entry, plus the lane''s four-check limits, the expiry floor and the targets unless the entry sets its own). Regime (NIFTY''s environment: uptrend, downtrend, sideways, bullish or bearish transition, uncertain; regime_states looks back lookback_bars 5-minute closes, more than max_changes changes = uncertain) is kept apart from the scenario (the opportunity). baseline: the live regime router is frozen (strategy_id, the qualification hash 225165d800cb): B1 = its uptrend rule, R = its sideways rule, a downtrend vetoed; switching B1 or R off refuses that regime''s lane alerts. New scenarios B2, B3, S1, S2A, S2B, S3 (direct, retest, failed upside), R1, R2 (15/30/60-minute windows), R3 are judged on closed candles only (session VWAP, EMA, ADX/DI, breakout and range logic, each condition recorded) on their instruments, regimes and sides, with their own trigger, qualification thresholds, confirmations, contract rule (expiry nearest/next, strike first_otm/atm/otm/itm, delta as a research option), liquidity limits beyond the four checks (spread in rupees, volume, depth), exits (targets in R, trail plan, time exit), risk budget (alerts a session) and priority (one alert per underlying and side a close). T1 is the transition policy: in a transition only the scenarios it allows run; uncertain runs nothing. Every new scenario starts experimental and switched off; an enabled experimental one alerts titled EXPERIMENTAL. Every alert and refusal stores its audit (regime, scenario, strategy id, config hash, inputs, contract, quote, liquidity, levels, time exit, maturity, warnings, reason, decision support only).'
+  meaning: 'MM-MVP-001/003/012-019 (owner 11 Nov 2026). The one source of every options-lane scenario: each entry has its id, name, version, enabled flag and maturity (experimental, shadow-validated, approved) and gets a config hash of its effective settings (common merged with the entry, plus the lane''s four-check limits, the expiry floor and the targets unless the entry sets its own). Regime (NIFTY''s environment: uptrend, downtrend, sideways, bullish or bearish transition, uncertain; regime_states looks back lookback_bars 5-minute closes, more than max_changes changes = uncertain) is kept apart from the scenario (the opportunity). baseline: the live regime router is frozen (strategy_id, the qualification hash a68c44b8b1f9 since owner 16 Nov 2026; was 225165d800cb): B1 = its uptrend rule, R = its sideways rule, D = its downtrend rule (owner 16 Nov 2026, experimental; was vetoed); switching B1, R or D off refuses that regime''s lane alerts. Owner 16 Nov 2026: the put scenarios S1, S2A and S3 are on (EXPERIMENTAL) and every scenario''s instruments are every index root of option_lane.index_roots. New scenarios B2, B3, S1, S2A, S2B, S3 (direct, retest, failed upside), R1, R2 (15/30/60-minute windows), R3 are judged on closed candles only (session VWAP, EMA, ADX/DI, breakout and range logic, each condition recorded) on their instruments, regimes and sides, with their own trigger, qualification thresholds, confirmations, contract rule (expiry nearest/next, strike first_otm/atm/otm/itm, delta as a research option), liquidity limits beyond the four checks (spread in rupees, volume, depth), exits (targets in R, trail plan, time exit), risk budget (alerts a session) and priority (one alert per underlying and side a close). T1 is the transition policy: in a transition only the scenarios it allows run; uncertain runs nothing. Every new scenario starts experimental and switched off; an enabled experimental one alerts titled EXPERIMENTAL. Every alert and refusal stores its audit (regime, scenario, strategy id, config hash, inputs, contract, quote, liquidity, levels, time exit, maturity, warnings, reason, decision support only).'
   unit: block
   range: 'per entry: enabled true/false; maturity experimental / shadow-validated / approved; version 1+; timeframe 1-60 min; thresholds as checked in ideas/ideas/option_lane/scenarios/registry.py (an invalid entry makes only that scenario unavailable, refused with the reason)'
   risk_class: TRADING_RULE
@@ -10155,6 +10213,26 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'A house gap size; no exchange source sets a scenario size. Replaced by the measured median once enough past events are measured.'
+- id: rules.strategy_recovery_range
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/strategy_math.yaml
+    path: recovery
+  default:
+    range_sessions: 14
+    range_calendar_days: 40
+  label: Recovery card day range window
+  meaning: 'Owner 15 Nov 2026. The "Chance to recover by expiry" card (shared.contracts.strategy_math.recovery) shows the P&L at expiry if the underlying moves one average day range (high - low of the last range_sessions completed sessions of market-data recorded day bars, read over range_calendar_days) the position''s way and against it. Information only: never a gate.'
+  unit: block
+  range: see keys
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Read by core/trades/day_range.py through strategy_math.load_config; lines shown on the Trades cards, nothing is gated.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'A house window; no exchange source sets it.'
 - id: rules.multileg_research_unit
   group: rules
   source:
@@ -10645,6 +10723,14 @@ code_constants:
   # GUARD: ideas/tests/test_settings_registry.py (settings_overview.code_constant_problems).
   scope: ["core/ideas", "core/trades", "core/market_data", "core/collector", "core/strategy_lab", "core/backtest/core", "core/backtest/sandbox", "core/backtest/kite_session.py", "core/shared/contracts/option_facts.py", "core/shared/contracts/strategy_math.py", "core/shared/contracts/kite_api_catalogue.py", "core/shared/contracts/nifty_day.py", "core/shared/contracts/slot_volume.py", "core/shared/contracts/forward_events.py", "core/shared/contracts/daily_context.py", "core/broker/src/services/signal_params.py", "core/broker/src/services/news_reader.py"]   # T-3023: DailyContext moved here from core/ideas; T-3552: the forward event calendar; T-3503: slot_volume moved here from core/ideas; T-3210: the news page keeper; T-2145: option facts moved here; T-2455: the server scan parameters; T-2594: the trades and market-data services
   constants:
+  - {file: core/ideas/alerts/second_opinion.py, class: OPERATIONS, names: ["FETCH_TIMEOUT_S", "MAX_READS_PER_RUN", "NEWS_WAIT_SECONDS", "RETRY_SECONDS", "EXPLAIN_TIMEOUT_S", "DEDUP_MINUTES"],
+     reason: "T-3651: the second opinion's background reads (timeout, reads per run, how long the facts wait for the at-send news read, score retry pacing): plumbing after the alert is out, no trading value. T-3656: the explainer read's timeout and the window that folds alerts of one symbol, side and family into one opportunity for the research figures (counting only, never a gate)"}
+  - {file: core/ideas/desk_view.py, class: DISPLAY, names: ["AGREEMENT_NONE"],
+     reason: "T-3651: the Act now sort place of a row without a second opinion (with measuring); ordering only, every row stays"}
+  - {file: core/ideas/second_opinion_job.py, class: OPERATIONS, names: ["CATCH_UP_DAYS", "EXIT_CONFIG_ERROR"],
+     reason: "T-3651: the weekly retrain's catch-up after a missed week and its config exit code; no trading value"}
+  - {file: core/market_data/chain_facts.py, class: OPERATIONS, names: ["LOOKBACK_MINUTES", "MAX_AGE_MINUTES"],
+     reason: "T-3651: the window the second opinion's chain changes are measured over and the oldest snapshot still read as the chain at T; information beside an alert (UNCALIBRATED), never a gate"}
   - {file: core/ideas/alerts/lifecycle.py, class: OPERATIONS, names: ["_RANGES"],
      reason: "T-3549: the validation bounds of the alerts.yaml lifecycle block (row alerts.lifecycle: confirm_passes 1-10, confirm_seconds 0-300); a value outside them uses the committed values. Alert bookkeeping, no trading value"}
   - {file: core/shared/contracts/strategy_math.py, class: MATH, names: ["SIDES"],
@@ -11240,6 +11326,8 @@ code_constants:
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: core/market_data/chain.py, class: OPERATIONS, names: ["ENGINE_RETRY", "ENGINE_TICKS_MAX", "ENGINE_TICK_TIMEOUT", "LAST_SESSION_LOOKBACK_DAYS", "LAST_SESSION_RETRY", "LAST_SESSION_WAIT", "MAX_OPTION_QUOTES", "OPTION_QUOTE_FETCH_MAX", "OPTION_QUOTE_HELD_MAX", "OPTION_QUOTE_SERVE_STALE", "OPTION_QUOTE_TTL", "OPTION_QUOTE_WAIT", "PREV_OI_DAYS_HELD", "RECORD_EVERY", "REST_SERVE_STALE_MAX"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/market_data/record_budget.py, class: OPERATIONS, names: ["CHAIN_EXPIRIES", "PINNED", "RECORDER_QUOTE_SHARE"],
+     reason: "T-3662: the minute recorder's Kite budget plan: expiries recorded (T-599), indices kept every minute in a rotation, and the share of the quote target the recorder may take (ARCHITECT load control, UNCALIBRATED): request pacing with no trading value"}
   - {file: core/market_data/history_days.py, class: MATH, names: ["BAR_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
   - {file: core/market_data/history_days.py, class: OPERATIONS, names: ["DEFAULT_MAX_DISK_MB", "MAX_BATCH_MEMORY_CANDLES", "MAX_CALLERS", "MAX_EXACT_CANDLES", "MAX_EXACT_ENTRIES", "MAX_MEMORY_CANDLES", "ROW_OVERHEAD_BYTES"],

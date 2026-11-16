@@ -11,8 +11,9 @@ from __future__ import annotations
 import re
 
 from backtest.research import execution, metrics
+from shared.contracts.kite_names import INDEX_SPOT_NAMES
 
-INDEX_ROOTS = ("NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX", "BANKEX", "NIFTYNXT50")
+INDEX_ROOTS = tuple(INDEX_SPOT_NAMES)   # T-3662: the one index list (NIFTYFPI and SENSEX50 were missing from a copy here)
 _MONTHS = "JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split()
 _WEEK_MONTH = {**{str(i): i for i in range(1, 10)}, "O": 10, "N": 11, "D": 12}
 

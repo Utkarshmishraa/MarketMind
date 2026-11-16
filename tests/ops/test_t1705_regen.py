@@ -73,7 +73,9 @@ def test_check_passes_on_the_committed_tree():
 # --- the pre-commit hook in a throwaway repository ------------------------------------------------------------------
 FILES = ["scripts/regen.py", "scripts/git_env.py", "scripts/ui_tokens.py", ".githooks/pre-commit",
          "core/config/ui/tokens.json", "core/config/ui/layout.json", "core/config/ui/perf-budget.json",
-         WEB_CSS, "core/web/lib/ui-layout.js"]
+         WEB_CSS, "core/web/lib/ui-layout.js",
+         # T-3660: the index list (ui_tokens reads kite_names.py and instruments.yaml, writes core/web/lib/index-list.js)
+         "core/shared/contracts/kite_names.py", "core/config/instruments.yaml", "core/web/lib/index-list.js"]
 
 
 def _repo(tmp_path):

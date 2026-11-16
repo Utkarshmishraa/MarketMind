@@ -28,7 +28,8 @@ DATA_ROOT = "${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/"
 BOARD_BIND = "${MARKETMIND_BOARD_DIR:?Run Run-Docker.ps1 first}"
 DEPLOY_LOG_BIND = "${MARKETMIND_DEPLOY_LOG_DIR:?Run Run-Docker.ps1 first}"   # T-2589: the host deploy evidence folder, read-only
 RESEARCH_REGISTRY_BIND = "${MARKETMIND_RESEARCH_REGISTRY_DIR:?Run Run-Docker.ps1 first}"   # MVP 028: the host research registry, read-only
-CHECKOUT_BINDS = {BOARD_BIND, DEPLOY_LOG_BIND, RESEARCH_REGISTRY_BIND}
+MODEL_EVAL_BIND = "${MARKETMIND_MODEL_EVAL_DIR:?Run Run-Docker.ps1 first}"   # T-3650: the host fine-tune round results, read-only
+CHECKOUT_BINDS = {BOARD_BIND, DEPLOY_LOG_BIND, RESEARCH_REGISTRY_BIND, MODEL_EVAL_BIND}
 PS_RUNNER = (DOCKER / "Run-Docker.ps1").read_text(encoding="utf-8-sig")
 
 
