@@ -19,14 +19,14 @@
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
-- 16 Nov 13:52 IST · `fd507e97` · hotfix: ideas, check passed · T-3687
+- 16 Nov 13:52 IST · `fd507e97` · hotfix: ideas, check passed · ideas at fd507e97; no ticket names this commit
 - 16 Nov 12:05 IST · `7effe080` · hotfix: ideas, check passed · ideas at 7effe080; no ticket names this commit
 - 16 Nov 11:51 IST · `0cf10b2a` · emergency fix: market-data, check passed · T-3685
 - 16 Nov 11:49 IST · `38366d5f` · hotfix: web, check passed · web at 38366d5f; no ticket names this commit
 - 16 Nov 09:16 IST · `cd89f067` · hotfix: web, check passed · web at cd89f067; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (128):
+**Open P0/P1 tickets** (123):
 
 - T-3094 P0 (in progress): Deep review of the idea-to-notification system: every limit with source and evidence, past patches, root caus…
 - T-3188 P0 (in review): Data lost in session is always backfilled: from Kite history, or the whole day refetched once connected
@@ -40,7 +40,6 @@
 - T-3421 P0 (in progress): OWNER DECISION record + design: live GTT placement on Account A only (automatic within hard size/loss limits,…
 - T-3443 P0 (in review): Night rest stopped the whole stack at 07:59 IST on a trading day (13 Nov): rest for session 12 Nov ran when t…
 - T-3474 P0 (in review): certify crashed on 60 T-3229 study rows that stored a date span as development
-- T-3489 P0 (in review): an options-lane row stays Ready to take on its firing-time facts for up to 30 min; re-check the live price ea…
 - T-3560 P0 (in review): Release gate fd98dd2e: five stale tests after tonight's merges (lane OI/volume fixtures, config-context fixtu…
 - T-3561 P0 (in review): a failed Kite holdings read with an MCP fallback can overwrite holdings_snapshot.json with an empty list
 - T-3653 P0 (in review): Trades: Chance to recover by expiry card (owner 15 Nov, Tue 17 Nov expiry)
@@ -53,17 +52,17 @@
 - T-3249 P1 (in review): Oscillators and crossovers backtested per market type (bull, sideways, bear) on the same timeframes
 - T-3259 P1 (in review): Special sessions: the Desk says 'no setups today yet' for index options when the staged lane deliberately doe…
 - T-3289 P1 (todo): System 10 Nov owner marks: collector shown Unavailable/Restart while resting; old tick gaps (19 Oct-2 Nov) as…
-- … and 103 more (Development page)
+- T-3294 P1 (in review): Regime router hardening (10 Nov review): one source for the 260-bar window (report consumes option_lane.quali…
+- … and 98 more (Development page)
 
-**Waits on the owner** (5; the Development page's Needs you rule):
+**Waits on the owner** (4; the Development page's Needs you rule):
 
 - D-38 (todo): Owner: GitHub branch rules for main and develop (PR required, no force push or delete)
 - T-3259 (in review): Special sessions: the Desk says 'no setups today yet' for index options when the staged lane deliberately doe…
 - T-3299 (in progress): MVP program (owner 11 Nov): incident fixes + lost Desk/Trades info + MVP backlog MM-MVP-001..031 (scenario fr…
 - T-3524 (in review): deeper F&O membership history so research grades can use the dated list (follow-up T-3500)
-- T-3658 (in review): OWNER DECISION: index puts in a downtrend and the 3-open cap
 
-**In-session checks pending** (22; open tickets whose notes say Monday or in session):
+**In-session checks pending** (21; open tickets whose notes say Monday or in session):
 
 - T-2273 (in review): [perf] api market-data /api/market/historical/{instrument_token}/{interval} over budget
 - T-2891 (in review): Past-session Day Review read takes 4.9 s in session (GET /api/ideas/day-review?session=2026-11-04, budget 500…
@@ -80,7 +79,6 @@
 - T-3623 (in progress): Local AI reads: numeric model predicts, Qwen explains; base rate in prompt; every read scored; structured out…
 - T-3641 (in review): S3 Broker polls Kite margins every ~30 s off-market while the session is invalid (503 errors + warnings in th…
 - T-3653 (in review): Trades: Chance to recover by expiry card (owner 15 Nov, Tue 17 Nov expiry)
-- T-3659 (in review): Every recorded index shown wherever NIFTY/BANKNIFTY are (owner 16 Nov)
 - T-3676 (in review): S2 market-data option_candles answers 500: chain.py fromisoformat TypeError (16 Nov 06:44, 07:15)
 - T-3677 (in review): S2 Broker writes 0 rows to the central log store
 - T-3678 (in review): S3 Manual job run prints every jobs log line twice
