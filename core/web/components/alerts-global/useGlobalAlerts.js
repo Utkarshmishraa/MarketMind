@@ -25,7 +25,7 @@ import {createShellSound} from './coordinator';
 import {offerToChrome} from './chrome-notify';   // T-3102
 import {ACK_PATH, ACKED_KEY, ACKS_PATH, ALERTS_POLL_MS, alertsPollMs, DISMISS_PATH, drainSounds, handledIds, isAlertRaised, pruneSoundQueue, rollSoundQueues, shellPollMs, FIRED_KEY, PREFS_KEY,
   SNOOZE_PATH, ackBody, activeSnoozes, bannerItems, bannerLine, clearAllPlan, criticalAlertKeys, dismissBody, evaluate,
-  isServerAlert, newClientRef, postClick, readDaySet, readPrefs, readReceipts, snoozeBody, soundsToPlay, stampReceipts, writeDaySet, writePrefs} from './model';
+  isServerAlert, newClientRef, postClick, readDaySet, readPrefs, readReceipts, shellSounds, snoozeBody, stampReceipts, writeDaySet, writePrefs} from './model';
 import {isSoundToggleEvent, soundToggle} from './sound-toggle';
 import {LAYOUT} from '@/lib/ui-layout';
 import {phoneMediaQuery} from '@/lib/ui-core/breakpoint';
@@ -139,7 +139,7 @@ export function useGlobalAlerts(pathname, readOnly) {
     // background tab nobody clicked has no audio, and sound off only silences the sound
     offerToChrome(prefs.muted ? evaluate({monitor, now, fired, acked, prefs: {muted: false}, soundReady: soundReady(), received}).effects : effects, {plays, readOnly: s.readOnly, monitor, now});
     if (plays) {
-      for (const e of soundsToPlay(effects)) {   // every sound waits its turn (drainRings)
+      for (const e of shellSounds(effects)) {   // every sound waits its turn (drainRings); owner 16 Nov: act now only
         if (e.everyEvent) s.rings.set(e.id, e);
         else if (!s.pending.has(e.id)) s.pending.set(e.id, {eff: e, at: now});
       }

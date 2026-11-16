@@ -35,7 +35,7 @@ export function actNowEffect(e) {
   return e.severity === 'critical' || ACT_NOW_EVENTS.has(e.event);
 }
 // a target reached, or your open positions not being watched at all
-const ACT_NOW_EVENTS = new Set(['TARGET_HIT', 'WATCH_LOST', 'MONITORING_FAILED']);
+const ACT_NOW_EVENTS = new Set(['TARGET_HIT', 'WATCH_LOST', 'MONITORING_FAILED', 'QUOTE_STALE']);
 
 /** The rail's counts: every item of its open list (unacknowledged, not snoozed, not information) needs you; the
  *  critical ones are counted apart (the header chip turns red). `items` = the rail's open list ({tier: crit|act|...}). */

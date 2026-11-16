@@ -9,7 +9,7 @@ import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {alertBox} from '../components/alerts-global/alert-box.js';
 import {BANNER_MS, BANNER_NEW_MS, bannerLine, bannerView, bellView, changedNumber, railRows, stateNow} from '../components/alerts-global/surfaces.js';
-import {soundsToPlay} from '../components/alerts-global/model.js';
+import {shellSounds} from '../components/alerts-global/model.js';
 import {actNowEffect} from '../lib/alert-view.js';
 import AlertHistory from '../components/alerts-global/AlertHistory.jsx';
 import {AlertRow} from '../components/alerts-global/AlertBox.jsx';
@@ -116,7 +116,7 @@ describe('sounds follow the banner rule only', () => {
       {...base, id: 'c', event: 'STOP_APPROACHING', severity: 'warn', sound: 'siren'},
       {...base, id: 'd', event: 'STOP_HIT', severity: 'critical', sound: 'siren'},
       {...base, id: 'e', event: 'SERVICE_DOWN', severity: 'critical', sound: 'siren', service: {service: 'ideas'}}];
-    expect(soundsToPlay(effects).map(e => e.id)).toEqual(['b', 'd']);
+    expect(shellSounds(effects).map(e => e.id)).toEqual(['b', 'd']);
     expect(effects.filter(actNowEffect).map(e => e.id)).toEqual(['b', 'd']);
   });
 });

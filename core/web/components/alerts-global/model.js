@@ -238,9 +238,13 @@ export function activeSnoozes(acks, now) {
   return out;
 }
 
-/** The sounds the owner tab plays for this evaluation: new effects with a sound (alerts-fx decided mute etc.). Owner 16 Nov
- *  2026: sounds follow the banner rule only (lib/alert-view.js actNowEffect): a watch or information alert is silent. */
-export const soundsToPlay = (effects) => (effects || []).filter((e) => e.isNew && e.sound && (e.everyEvent || e.flow === 'group' || SHELL_SOUNDS.includes(e.sound)) && actNowEffect(e));
+/** What rings for this evaluation: new effects with a siren / coins sound (alerts-fx decided mute etc.); Chrome's
+ *  notices follow it (chrome-notify.js). */
+export const soundsToPlay = (effects) => (effects || []).filter((e) => e.isNew && e.sound && (e.everyEvent || SHELL_SOUNDS.includes(e.sound)));
+
+/** Owner 16 Nov 2026: what the shell's speaker plays: sounds follow the banner rule only (lib/alert-view.js
+ *  actNowEffect), so a new or watch idea, a near level or a service alert is silent (still listed and notified). */
+export const shellSounds = (effects) => soundsToPlay(effects).filter(actNowEffect);
 
 export const handledIds = fx.handledIds;
 

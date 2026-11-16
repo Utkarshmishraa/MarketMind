@@ -66,7 +66,7 @@ describe('T-2116 / T-2117 the shell markup', () => {
     expect(html.indexOf('data-testid="market-panel"')).toBeLessThan(html.indexOf('id="shell-content"'));
     // the critical announcement lives outside the rail, so a closed rail never mutes it
     expect(html.indexOf('data-testid="global-alert-announcer"')).toBeLessThan(html.indexOf('data-testid="shell-rail"'));
-    expect(LAYOUT.header.end).toEqual(['clock', 'refresh', 'alerts', 'help']);
+    expect(LAYOUT.header.end).toEqual(['clock', 'refresh', 'live', 'alerts', 'help']);   // owner 16 Nov 2026: the live list and the bell
   });
   it('the alert icon renders the count and the critical count', () => {
     const html = renderToStaticMarkup(<AlertsButton alerts={{open: 4, critical: 2, state: 'ok'}} open={false} onClick={() => {}} />);

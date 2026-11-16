@@ -4,7 +4,8 @@
 // marks it seen (the one acknowledgement the rail and the banner read too). It is the place to look back: no levels and
 // no sentence (those are the banner's and the card's). The full record stays on Ideas › Review › Alert history.
 import {useState} from 'react';
-import {Chip, ChoiceChips} from '@/components/ui';
+import {Chip} from '@/components/ui/StateLine';
+import ChoiceChips from '@/components/ui/ChoiceChips';
 import {BELL_KINDS} from './surfaces';
 import {ALERT_HISTORY_HREF} from './alert-count';
 import styles from './AlertBox.module.css';

@@ -97,7 +97,8 @@ export function changedNumber(item) {
   }
   const from = now ?? entry;
   if (from !== null && stop !== null && from) parts.push(`${(Math.abs(from - stop) / from * 100).toFixed(1)}% to stop`);
-  if (!parts.length && item.kind === 'system') return item.what || '';
+  // a system alert has no card: its own line and what failed are the live row
+  if (!parts.length && item.kind === 'system') return [item.line, item.what].filter(Boolean).join(' · ');
   return parts.join(' · ');
 }
 
