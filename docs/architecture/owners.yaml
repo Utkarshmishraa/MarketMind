@@ -211,7 +211,6 @@ domains:
           - {path: core/backtest/sandbox/run_day.py, store: orchestrator.sqlite3, reason: "Test a day: copies an after-close backup of the ideas store into the run folder (read-only source) and runs the live store on that copy", ticket: T-1390}
           - {path: core/backtest/sandbox/day_runs.py, store: orchestrator.sqlite3, reason: "Test a day: reads a finished run's sandbox copy of the ideas store (read-only, in the run folder) for Ideas TEST time slider; never the live store", ticket: T-1392}
           - {path: core/backtest/sandbox/sample_run.py, store: orchestrator.sqlite3, reason: "local copy only: writes the SIMULATED sample run's sandbox inbox in its run folder of the dev stack (never the live store)", ticket: T-2585}
-          - {path: scripts/runtime_state.py, store: orchestrator.sqlite3, reason: *OPS_READER, ticket: T-2994}
 
   - id: alerts
     domain: "Alerts, acks, in-app notifications"
@@ -236,7 +235,6 @@ domains:
       - fact: sqlite_store
         exceptions:
           - {path: core/backtest/tools/friction_table.py, store: tracker.sqlite3, reason: "research tool measures real order cost against quotes on a read-only after-close copy (mode=ro); only aggregates leave it, never an order, price or quantity", ticket: T-3132}
-          - {path: scripts/runtime_state.py, store: tracker.sqlite3, reason: *OPS_READER, ticket: T-2994}
 
   - id: desk_trade_link
     domain: "Desk-to-trade association"
@@ -269,7 +267,7 @@ domains:
       - {fact: sqlite_store}
 
   - id: company_fundamentals
-    domain: "Company research: identity, versioned statements, order books, metric and valuation calculators, filing intake"
+    domain: "Company research: identity, versioned statements, order books, metric calculators, filing intake"
     owner: {service: jobs, label: "jobs (`core/fundamentals`, after-close job `fundamentals_refresh`)", modules: [core/fundamentals/]}
     store: "`fundamentals.sqlite3` in the jobs-state volume (facts and short quotes only, no document bodies)"
     db_files: [fundamentals.sqlite3]
@@ -336,7 +334,6 @@ domains:
           - {path: ai/src/aiad/api/jobs.py, reason: *WAIT, ticket: T-1162}
           - {path: ai/src/aiad/cli/main.py, reason: "local server accept loop (serve)", ticket: T-1162}
           - {path: ai/src/aiad/news/job.py, reason: "ai news clock, the one news writer (moved from the server's market_feed clock; under Docker ai runs no batches.yaml loop: T-1178)", ticket: T-1159}
-          - {path: core/market_data/api.py, reason: *WORKER, ticket: T-1162}
           - {path: core/market_data/chain.py, reason: *WAIT, ticket: T-1162}
           - {path: core/market_data/snapshots.py, reason: *WORKER, ticket: T-1162}
           - {path: core/kite_limiter.py, reason: *WAIT, ticket: T-1162}
@@ -415,7 +412,6 @@ domains:
     checks:
       - fact: sqlite_store
         exceptions:
-          - {path: scripts/runtime_state.py, store: news.db, reason: *OPS_READER, ticket: T-2994}
 
   - id: task_board
     table: false
