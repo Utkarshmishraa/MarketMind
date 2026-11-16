@@ -33,17 +33,19 @@ class LiveReads:
     async def holdings(self) -> dict:
         """The trades service's holdings with their hedged flag, or {state: NOT_READ, reason}."""
         import httpx
+        from ideas.loopback_url import service_client, within
         from shared.contracts import trades_client
         from shared.observability.service_token import service_headers
         base = self.trades_url() if self.trades_url else trades_client.base_url()
         if not base:
             return {"state": "NOT_READ", "holdings": [], "reason": "the trades service is not configured"}
         try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(8.0, connect=1.0)) as client:
-                response = await client.get(f"{base}/api/trades/personal/holdings/hedge-read",
-                                            headers={**service_headers(), "X-MarketMind-Caller": "ideas-hedges"})
+            async with service_client(8.0) as client:
+                response = await within(client.get(f"{base}/api/trades/personal/holdings/hedge-read",
+                                                   headers={**service_headers(), "X-MarketMind-Caller": "ideas-hedges"}),
+                                        8.0)
             body = response.json() if response.status_code == 200 else None
-        except (httpx.HTTPError, ValueError) as exc:
+        except (httpx.HTTPError, ValueError, asyncio.TimeoutError) as exc:
             return {"state": "NOT_READ", "holdings": [], "reason": f"trades did not answer ({type(exc).__name__})"}
         if not isinstance(body, dict):
             return {"state": "NOT_READ", "holdings": [], "reason": f"trades answered HTTP {response.status_code}"}
