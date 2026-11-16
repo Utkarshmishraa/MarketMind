@@ -313,6 +313,8 @@
   /* Page modules can set their own rows; the shared rule wins so every KPI has room for wrapped copy. */
   .ui-page .ui-kpis .ui-kpi { height: auto; min-height: calc(var(--kpi-h) + 48px); grid-template-rows: auto auto; }
   .ui-page .ui-kpis .ui-kpi-l2 { height: auto; overflow: visible; }
+  /* UI refinement L6: an odd last tile takes the whole row, never a lone half-width tile */
+  .ui-kpis > .ui-kpi:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 
 /* ---- phone (layout.json bp.phone.maxWidth = 599): KPIs wrap into rows, cards stack at their natural height ---- */
