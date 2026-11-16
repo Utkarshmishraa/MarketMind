@@ -108,8 +108,8 @@ export function newsKpis(pages: ReadonlyArray<NewsPageBody | undefined>, {storie
 export const ROWS_IN_CARD = 14;
 
 export interface CardPlan {
-  /** 'market' and 'market-<group>' (UI WP-2 N1: the market-wide stories by kind); 'world-<group>' on News › World */
-  id: 'mine' | 'watch' | 'yours' | 'other' | 'market' | 'none' | 'loading' | `market-${string}` | `world-${string}`;
+  /** mine, watch, yours, other, market, none, loading; market-<group> (UI WP-2 N1: market-wide stories by kind); world-<group> */
+  id: string;
   title: string;
   urgency: 'act' | 'watch' | 'info';
   count?: number;
@@ -210,7 +210,10 @@ export function marketCards(stories: ReadonlyArray<StoryView>): CardPlan[] {
 export const WORLD_GROUPS = Object.freeze([
   ['india', 'India effect', 'watch'], ['us', 'United States', 'info'], ['rest', 'Rest of the world', 'info'], ['in', 'India', 'info'],
 ] as const);
-export const worldGroup = (s: StoryView) => (s.india ? 'india' : s.region === 'US' ? 'us' : s.region === 'IN' ? 'in' : 'rest');
+const REGION_GROUP: Record<string, string> = {US: 'us', IN: 'in'};
+export function worldGroup(s: StoryView): string {
+  return s.india ? 'india' : REGION_GROUP[s.region] || 'rest';
+}
 
 export function worldCardPlan(stories: ReadonlyArray<StoryView>, input: CardPlanInput): CardPlan[] {
   const state = feedStateCard(input);
@@ -237,5 +240,5 @@ export function worldKpis(india: ReadonlyArray<NewsKpi>, pages: ReadonlyArray<Ne
 }
 const WORLD_HELP = Object.freeze({
   world: 'Stories from outside India shown on this tab, from the news feed. Never red.',
-  effect: 'World stories with a stated channel into Indian markets (rates, currency, flows, sectors), from the news feed. Never red.',
+  effect: 'World stories with a stated channel into Indian markets, from the news feed. Never red.',
 });
