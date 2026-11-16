@@ -131,7 +131,8 @@ def test_the_core_suites_seconds_are_recorded_under_a_root_pytest_ini(tmp_path):
 
 
 def test_every_impact_suite_runs_with_its_own_folder_as_rootdir():
-    pycmd = IMPACT[IMPACT.index("pycmd() {"):IMPACT.index("GATE_CACHE=")]
+    start = IMPACT.index("pycmd() {")
+    pycmd = IMPACT[start:IMPACT.index("\n}\n", start)]   # the function body (Pipeline 17 Nov 2026: GATE_CACHE moved up)
     assert 'CMD+=(--rootdir "$S/$1")' in pycmd
 
 
