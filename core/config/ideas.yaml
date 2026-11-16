@@ -337,7 +337,7 @@ option_lane:
       contract: {expiry: nearest, strike: first_otm, steps: 1}
       liquidity: {max_spread_rs: 2, min_volume: 1000, min_depth_qty: 0}   # beyond the four checks (0 = not judged)
       exits: {trail_after_r: 1, trail_lock_r: 0.5, time_exit_minutes: 60}
-      risk: {max_alerts_per_session: 2, lots: 1}
+      risk: {max_alerts_per_session: 2, lots: 1}   # T-3693: per underlying and side (was all roots together)
       priority: 50                  # lower first: one alert per underlying and side a close
       research_sample: null
     entries:

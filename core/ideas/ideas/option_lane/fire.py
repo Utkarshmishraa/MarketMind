@@ -20,6 +20,7 @@ from datetime import date, datetime, timedelta
 import shared.session
 from shared.contracts import engine_bars
 from ideas.ideas.lifecycle import stable_id
+from ideas.ideas.option_lane.check import PRICE
 from ideas.ideas.option_lane.watch import INDEX, WATCHLIST, Row
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
@@ -104,10 +105,13 @@ def _record_incomplete(row: Row, candle, minutes: int) -> None:
 
 
 # Owner 16 Nov 2026 ("No such restriction from now on for settings"): an index level refused for one of these checks is
-# tried again on a later 5-minute close beyond it (was: never that day). These are the lane's selection checks, never a
-# data-quality gate: a level refused for a price, quote, spread, contract, levels or quality reason, missed, or alerted,
-# is not tried again (those gates stay closed).
-RETRIED_AFTER = frozenset({"regime", "qualification", "open_cap", "scenario_off", "daily_list_full"})
+# tried again on a later 5-minute close beyond it (was: never that day). The lane's selection checks, and (T-3692) a
+# trigger the system itself failed: MISSED (decided too late, e.g. bars arrived late: 16 Nov SENSEX / BANKEX CE 09:25)
+# or a price / quote read that failed (check.PRICE: 16 Nov NIFTYNXT50 PE 09:30). The retry is a NEW candle beyond the
+# level, judged afresh by every gate, so a late or stale read never becomes a late alert. A quality refusal (spread, OI,
+# volume, depth, quality, time, contract, levels) or an alert still ends the level for the day: those gates stay closed.
+MISSED = "MISSED"   # = record.MISSED (record imports this module)
+RETRIED_AFTER = frozenset({"regime", "qualification", "open_cap", "scenario_off", "daily_list_full", MISSED, PRICE})
 
 
 def _row_id(row: Row, session: date, retry_close: datetime | None) -> str:

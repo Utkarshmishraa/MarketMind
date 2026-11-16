@@ -298,11 +298,13 @@ def session_setups(store, session: str) -> list[dict]:
     return [r for r in last.values() if r["state"] == ALERTED or r["failed_check"] not in skip]
 
 
-def alerted_family_count(store, session: str, family: str) -> int:
-    """The session's lane alerts of one family (a scenario's risk budget, MM-MVP-014)."""
+def alerted_family_count(store, session: str, family: str, root: str, side: str) -> int:
+    """The session's lane alerts of one family on one underlying and side (a scenario's risk budget, MM-MVP-014;
+    T-3693: per underlying and side, was the family's across every root)."""
     with store.connect() as conn:
         return int(conn.execute("SELECT COUNT(DISTINCT trigger_id) FROM option_lane_log WHERE mode=? AND session=? AND"
-                                " state=? AND family=?", (store.mode, session, ALERTED, family)).fetchone()[0])
+                                " state=? AND family=? AND symbol=? AND side=?",
+                                (store.mode, session, ALERTED, family, root, side)).fetchone()[0])
 
 
 class StoreRecorder:
@@ -323,8 +325,8 @@ class StoreRecorder:
     def alerted(self, session) -> int:
         return alerted_count(self.store, session.isoformat())
 
-    def alerted_family(self, session, family: str) -> int:
-        return alerted_family_count(self.store, session.isoformat(), family)
+    def alerted_family(self, session, family: str, root: str, side: str) -> int:
+        return alerted_family_count(self.store, session.isoformat(), family, root, side)
 
     def alerts(self, session) -> list[dict]:
         return alerts_of(self.store, session.isoformat())
