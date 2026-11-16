@@ -1,10 +1,10 @@
 """T-2183: the Tracker's STOP_NEAR is about the stop IN FORCE (level_sources.in_force, T-2050) and names its source.
 
-Before: T-2139 moved the critical STOP_HIT onto the stop in force, but the STOP_NEAR branches (MIA's underlying
+Before: T-2139 moved the critical STOP_HIT onto the stop in force, but the STOP_NEAR branches (core's underlying
 invalidation touched / one ATR away) were unchanged: with your broker GTT stop in force the ACTION alert (siren on the
-web) still called MIA's invalidation "your stop" and quoted the loss at MIA's stop. Lead decision 29 Oct (same rule as
-T-2139, industry practice: the warning is about the stop the trader runs): while MIA's rule stop is in force STOP_NEAR
-names it ("the stop in force, the MIA rule stop 96.0"); with your plan / GTT stop in force a touch of MIA's invalidation
+web) still called core's invalidation "your stop" and quoted the loss at core's stop. Lead decision 29 Oct (same rule as
+T-2139, industry practice: the warning is about the stop the trader runs): while core's rule stop is in force STOP_NEAR
+names it ("the stop in force, the core rule stop 96.0"); with your plan / GTT stop in force a touch of core's invalidation
 is the informational MIA_STOP_REACHED notice, and nearing it raises nothing. Long CE (invalidation below the spot) and
 long PE (above). Fixed clock, mocked server, SIMULATED positions."""
 from __future__ import annotations
@@ -46,8 +46,8 @@ def test_with_mias_stop_in_force_one_atr_away_names_the_mia_rule_stop(env):
 
 
 def test_with_your_gtt_stop_in_force_nearing_mias_invalidation_is_no_stop_near(env):
-    """T-2004's case (GTT 80 farther than MIA 96): old code raised STOP_NEAR (ACTION, siren) on MIA's invalidation and
-    quoted the loss at MIA's 96 while the GTT 80 is the stop in force."""
+    """T-2004's case (GTT 80 farther than core 96): old code raised STOP_NEAR (ACTION, siren) on core's invalidation and
+    quoted the loss at core's 96 while the GTT 80 is the stop in force."""
     tracker, up = env
     up.gtts = [gtt_stop(80.0, 80.0)]
     open_b(up)
@@ -78,13 +78,13 @@ def test_with_your_gtt_stop_in_force_a_touch_of_mias_invalidation_is_an_info_not
                        "source": "TRACKER", "payload": notes[0], "event_at": notes[0]["event_timestamp"]},
                       alert_budget.load_config())
     assert fact.severity == alert_budget.INFO                 # no tier, no sound
-    up.bar_close = {"15m": 24938.0}                           # the closed bar through: still MIA's level, a notice
+    up.bar_close = {"15m": 24938.0}                           # the closed bar through: still core's level, a notice
     poll(tracker, up, NOW + timedelta(minutes=15))
     assert "STOP_HIT" not in up.types() and up.types().count(MIA_STOP_REACHED) == 2
 
 
 class PutUp(Up):
-    """A long PE: MIA's underlying invalidation 25,060 sits ABOVE the spot 25,000."""
+    """A long PE: core's underlying invalidation 25,060 sits ABOVE the spot 25,000."""
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         if request.url.path == "/api/ideas/levels":

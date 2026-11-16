@@ -169,9 +169,9 @@ def list_news(region: str, large_only: bool, include_us_macro: bool, min_sources
         candidates = [item for item in state["items"]
                       if item.get("verification", {}).get("sourceCount", 0) >= 1 and _in_window(item)]
 
-    from src.services.news_context import india_channels
+    # the India transmission channels are ai's (aiad.news.sources.india_channels, written with each stored story)
     candidates = [{**item, 'signal': 'INFORMATION', 'confidence': None,
-                   'indiaImpact': india_channels(item.get('title', ''), item.get('description', '')),
+                   'indiaImpact': list(item.get('indiaImpact') or []),
                    'verification': {**item.get('verification', {}), 'verified': False},
                    'whyThisCall': 'Reported information; no trade recommendation.'} for item in candidates]
     paged = candidates[offset: offset + limit]

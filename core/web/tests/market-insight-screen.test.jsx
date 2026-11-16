@@ -210,7 +210,7 @@ describe('one shared stale limit, read from config (never hard-coded)', () => {
     // T-895: each card's freshness chip is a glyph + word + age; the state's own wording stays in the chip's title
     // T-1524: 90 s is "1 min" (whole minutes floored, the one age rule); it was rounded up to 2 min
     expect(band({ staleAfter: 180 })).toMatch(/● LIVE 1 min/);
-    expect(band({ staleAfter: 60 })).toMatch(/⏸ STALE 1 min/);
+    expect(band({ staleAfter: 60 })).toMatch(/◐ STALE 1 min/);
     expect(view({ now: at + 90000, staleAfter: 60 })).toContain('title="Stale (2 min old)');   // labels.js still rounds (T-1524 follow-up, Insight)
     const unknown = band({ staleAfter: null });
     expect(unknown).toMatch(/\? UNCHECKED 1 min/);

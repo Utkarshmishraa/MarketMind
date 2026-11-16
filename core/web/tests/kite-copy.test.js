@@ -106,7 +106,7 @@ describe('CopyKiteSymbol', () => {
   it('shows and labels the exact symbol, never the exchange-qualified or padded value', () => {
     const out = html({ symbol: ' NFO:NIFTY26O1322550CE\u200b', exchange: 'NFO' });
     expect(out).toContain('>NIFTY26O1322550CE</code>');
-    expect(out).toContain('font-size:13px');
+    expect(out).toContain('font-size:var(--f14)');   // owner 16 Nov 2026: the one type scale
     expect(out).toContain('aria-label="Copy Kite symbol NIFTY26O1322550CE"');
     expect(out).not.toContain('NFO:NIFTY');
     expect(out).not.toContain('\u200b');

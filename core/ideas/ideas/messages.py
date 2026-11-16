@@ -35,7 +35,7 @@ STAGED_EVENTS = {"APPROACHING", "WATCHLIST", "IDEA", "ACTIVATED", "IDEA_EXPIRED"
 NO_TRADE_YET = "⏸ No trade yet: the engine is waiting for its entry level; there is nothing to act on until an entry alert."
 EXIT_PLAN_PREFIX = "Plan: "
 WHOLE_PLAN = "The plan tracks the whole position to the next target or the stop; exit or hold is your decision."
-FOOTER = ("Market Inteli Assist · UNPROVEN rules: no validated edge; the card shows the backtest n and its sign after costs "
+FOOTER = ("MarketMind · UNPROVEN rules: no validated edge; the card shows the backtest n and its sign after costs "
           "(do not trade on this message alone) · most retail F&O traders lose money (SEBI FY25: 91%) · "
           "Education, not advice · no orders placed")
 
@@ -183,7 +183,7 @@ def _new_idea(idea: Idea, event: IdeaEvent) -> list[str]:
     stop, targets, horizon = d["stop"], d["targets"], d["horizon"]
     if idea.kind == "OPTION":
         c = idea.contract
-        lines = ["RULE-MATCH (unproven): options setup — Market Inteli Assist",
+        lines = ["RULE-MATCH (unproven): options setup — MarketMind",
                  f"If you buy: {c['label']} at {rupee_price(event.price)} (limit)",
                  _if_reached(event.price, targets, stop), INTRADAY_EXIT_LINE]
         lines += [f"🎯 Target {i}: {rupee_price(t)}" for i, t in enumerate(targets, 1)]
@@ -201,7 +201,7 @@ def _new_idea(idea: Idea, event: IdeaEvent) -> list[str]:
         moved = d.get("moved_since_trigger") or 0.0
         where = (f"If you {verb.lower()}: {idea.symbol} near {rupee_price(event.price)} (close of the trigger bar; trigger "
                  f"level {rupee_price(d['trigger_level'])}, moved {moved:+,.2f} since the trigger; check the live price first)")
-    head = [f"RULE-MATCH (unproven): {HORIZONS[horizon].split(' (')[0]} setup — Market Inteli Assist"]
+    head = [f"RULE-MATCH (unproven): {HORIZONS[horizon].split(' (')[0]} setup — MarketMind"]
     if d.get("follows_idea_id"):   # user 8 Oct 2026 (panel Q3): a separate new decision, never an update of the Flash idea
         head = _followup_head(idea, event)
     horizon_line = [f"⏱ Horizon: {HORIZONS[horizon]}"]
@@ -238,7 +238,7 @@ def _followup_head(idea: Idea, event: IdeaEvent) -> list[str]:
         closed = (f"The Flash idea is closed at its stop {rupee_price(flash_stop)}; this is a new trade decision with its own "
                   "entry, stop and target, its own checks and your approval. If you still hold the Flash position, its "
                   "plan stop has already been hit.")
-    return [f"{title} — Market Inteli Assist",
+    return [f"{title} — MarketMind",
             f"RULE-MATCH (unproven): new, separate {HORIZONS['SHORT_TERM']} idea. {closed}",
             f"Reward:risk from this entry {rupee_price(event.price)}: {'unknown' if rr is None else f'{rr:.2f}'} (risk "
             f"{risk / event.price * 100:.2f}%). From the Flash entry {rupee_price(flash_entry)} this stop is "
@@ -272,7 +272,7 @@ def _staged(idea: Idea, event: IdeaEvent) -> list[str] | None:
     if event.type == "IDEA":
         targets = d["targets"]
         verb = "at" if d.get("condition") == "at" else "above"
-        lines = ["RULE-MATCH (unproven): staged options setup — Market Inteli Assist",
+        lines = ["RULE-MATCH (unproven): staged options setup — MarketMind",
                  (f"If you buy: {c['label']} at {rupee_price(event.price)} (limit)" if verb == "at" else
                   f"If you buy: {c['label']} only if the premium trades above {rupee_price(event.price)} (stop-limit: trigger"
                   f" {rupee_price(event.price)}, limit slightly above the trigger)"),

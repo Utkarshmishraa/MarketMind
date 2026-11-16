@@ -8,7 +8,7 @@ from pathlib import Path
 from ideas import settings_overview as so
 
 IST = timezone(timedelta(hours=5, minutes=30))
-MIA = Path(__file__).resolve().parents[2]
+CORE = Path(__file__).resolve().parents[2]
 
 
 def _entry(key: str) -> dict:
@@ -20,7 +20,7 @@ def _entry(key: str) -> dict:
 def _rows(tmp_path: Path, environ: dict) -> dict:
     root = tmp_path / "container"          # a container checkout: core/config, no deploy/ops.conf
     (root / "core").mkdir(parents=True)
-    files = so.Files(root, MIA / "config")
+    files = so.Files(root, CORE / "config")
     registry = {"settings": [_entry("FREEZE_START"), _entry("FREEZE_END"), _entry("OTHER_KEY")]}
     rows = so.build_rows(registry, files, environ)
     so.resolve_anchors(rows, files, datetime(2026, 10, 29, 10, 0, tzinfo=IST))

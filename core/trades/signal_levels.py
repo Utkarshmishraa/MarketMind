@@ -20,7 +20,8 @@ from datetime import datetime
 
 from shared.contracts.event_kinds import STOP_HIT_KINDS
 from shared.contracts.session_date import IST
-from trades.personal_rules import _iso, _num, _parse, own_plan, stop_in_force
+from trades.personal_rules import _iso, _parse, own_plan, stop_in_force
+from shared.contracts.numeric import parse_number
 
 LEVELS_UPDATED = "LEVELS_UPDATED"                    # signal levels applied (targets and / or a tighter stop)
 SIGNAL_STOP_NOT_APPLIED = "SIGNAL_STOP_NOT_APPLIED"  # only a signal stop that was refused (looser, or yours in force)
@@ -77,7 +78,7 @@ def follow(pos: dict, plan: dict, now: datetime) -> dict:
               "levels_at": plan.get("levels_at"), "key": plan_key(plan), "text": f"from {words}"}
     changes: dict = {}
     parts: list[str] = []
-    old_targets = [t for t in (_num(v) for v in levels.get("targets") or []) if t is not None]
+    old_targets = [t for t in (parse_number(v) for v in levels.get("targets") or []) if t is not None]
     new_targets = [float(t) for t in plan["targets"]]
     if len(old_targets) != len(new_targets) or any(abs(a - b) > 1e-6 for a, b in zip(old_targets, new_targets)):
         changes["targets"] = new_targets
@@ -93,8 +94,8 @@ def follow(pos: dict, plan: dict, now: datetime) -> dict:
                 moved.append(f"T{n + 1} {_fmt(old)} → {_fmt(new)}")
         parts.append(" · ".join(moved))
     force = stop_in_force(pos)
-    mia_stop, signal_stop = _num(pos.get("current_stop")), float(plan["stop"])
-    ltp = _num(pos.get("ltp"))
+    mia_stop, signal_stop = parse_number(pos.get("current_stop")), float(plan["stop"])
+    ltp = parse_number(pos.get("ltp"))
     refused = None
     stop_changed = False
     if force["source"] in ("USER_PLAN", "BROKER_GTT") and force["stop"] is not None:

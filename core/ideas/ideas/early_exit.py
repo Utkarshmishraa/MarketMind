@@ -22,15 +22,16 @@ import asyncio
 import json
 import logging
 import sqlite3
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
-from typing import Any, Callable
-
+from typing import Callable
 from shared.contracts.indicators import ema
 from ideas.ideas.series import session_vwap
 from shared.session import IST
 from shared.contracts.bar import Bar
 from ideas import clock as clk
+from shared.contracts.numeric import parse_number
+from ideas.clock import parse_time
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 CONFIG_PATH = Path(__file__).resolve().parents[2] / "config" / "early_exit.yaml"
@@ -123,28 +124,6 @@ def load_config(path: Path | None = None) -> dict:
 
 # ── small helpers ───────────────────────────────────────────────────────────────────────────────────────────────────
 
-def _num(value: Any) -> float | None:
-    if isinstance(value, bool) or value is None:
-        return None
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return number if number == number and abs(number) != float("inf") else None
-
-
-def _time(value: Any) -> datetime | None:
-    if isinstance(value, datetime):
-        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
-    if not value:
-        return None
-    try:
-        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
-
-
 def _fmt(value: float | None) -> str:
     return "n/a" if value is None else f"{value:,.2f}"
 
@@ -167,22 +146,22 @@ def trade_from(subject: dict, raw: dict | None = None) -> dict | None:
     idea = subject.get("idea") if isinstance(subject.get("idea"), dict) else {}
     is_position = "position_id" in subject or "avg_price" in subject
     if is_position:
-        entry = _num(subject.get("anchor_entry")) or _num(subject.get("avg_price"))
-        initial = _num(subject.get("stop"))
-        stop = _num(subject.get("current_stop")) or initial
-        trail = _num(subject.get("trailing_stop"))
-        quantity = _num(subject.get("quantity"))
+        entry = parse_number(subject.get("anchor_entry")) or parse_number(subject.get("avg_price"))
+        initial = parse_number(subject.get("stop"))
+        stop = parse_number(subject.get("current_stop")) or initial
+        trail = parse_number(subject.get("trailing_stop"))
+        quantity = parse_number(subject.get("quantity"))
         short = (quantity is not None and quantity < 0) or (initial is not None and entry is not None and initial > entry)
         sign = -1 if short else 1
         if stop is not None and trail is not None and sign * (trail - stop) > 0:
             stop = trail
-        entry_at = _time(subject.get("opened_at"))
+        entry_at = parse_time(subject.get("opened_at"))
         key = str(subject.get("position_id") or subject.get("key") or "")
         kind, name = "position", subject.get("name") or subject.get("tradingsymbol")
         option_type = raw.get("option_type") or (idea.get("contract") or {}).get("option_type")
-        invalidation = _num(idea.get("underlying_invalidation"))
+        invalidation = parse_number(idea.get("underlying_invalidation"))
         underlying = subject.get("underlying")
-        token, ltp = subject.get("instrument_token"), _num(subject.get("ltp"))
+        token, ltp = subject.get("instrument_token"), parse_number(subject.get("ltp"))
         is_option = subject.get("kind") == "OPTION"
         # T-2100: the Tracker's answer of the one plan-exit rule (time_facts.plan_exit_applies); the inputs as fallback
         applies = (subject.get("time_facts") or {}).get("plan_exit_applies")
@@ -191,13 +170,13 @@ def trade_from(subject: dict, raw: dict | None = None) -> dict | None:
                 "horizon": (raw.get("levels") or {}).get("horizon") or idea.get("horizon")}
     else:
         contract = subject.get("contract") or {}
-        entry, initial = _num(subject.get("entry")), _num(subject.get("stop"))
+        entry, initial = parse_number(subject.get("entry")), parse_number(subject.get("stop"))
         stop, sign = initial, (-1 if str(subject.get("side") or "BUY").upper() == "SELL" else 1)
-        entry_at = _time(subject.get("entry_at"))
+        entry_at = parse_time(subject.get("entry_at"))
         key = str(subject.get("idea_id") or "")
         kind, name = "idea", contract.get("display_name") or subject.get("symbol")
-        option_type, invalidation = contract.get("option_type"), _num(subject.get("underlying_invalidation"))
-        underlying, token, ltp = subject.get("symbol"), contract.get("instrument_token"), _num(subject.get("ltp"))
+        option_type, invalidation = contract.get("option_type"), parse_number(subject.get("underlying_invalidation"))
+        underlying, token, ltp = subject.get("symbol"), contract.get("instrument_token"), parse_number(subject.get("ltp"))
         is_option = bool(contract)
         plan = {"applies": None, "product": None, "expiry": contract.get("expiry"), "horizon": subject.get("horizon")}
     if not key or entry is None or initial is None or stop is None or entry_at is None or entry == initial:
@@ -402,7 +381,7 @@ def evaluate_detailed(trade_or_subject: dict, bars: list[Bar] | None, context: d
     ``not_evaluated`` maps a cause id to why it could not be judged (no bars, no level): never silently "no warning"."""
     context = context or {}
     cfg = context.get("cfg") or load_config()
-    now = _time(context.get("now")) or clk.now()
+    now = parse_time(context.get("now")) or clk.now()
     trade = trade_or_subject if "sign" in trade_or_subject and "risk" in trade_or_subject \
         else trade_from(trade_or_subject, context.get("raw"))
     if not cfg["enabled"] or trade is None:

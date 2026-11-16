@@ -1,4 +1,4 @@
-"""Suite-wide test setup for every MIA package: the test-process service token (T-1190, see the module) and the
+"""Suite-wide test setup for every core package: the test-process service token (T-1190, see the module) and the
 one-account Kite registry (T-3391, see the module)."""
 import shared.observability.tests.service_token_setup  # noqa: F401  (sets the token file and TestClient's header)
 from shared.observability.tests.kite_accounts_setup import one_kite_account  # noqa: F401  (autouse fixture)

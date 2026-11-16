@@ -139,7 +139,7 @@ def actual_events(payload: dict, *, fetched_at: datetime, source_url: str) -> li
 
 def fetch_actuals(cfg: dict, *, now: datetime, transport: httpx.BaseTransport | None = None) -> tuple[dict, str]:
     """One read of the AI service's release sightings since cfg.lookback_days. (payload, url)."""
-    from shared.contracts.aiad_client import client_token
+    from shared.contracts.ai_client import client_token
 
     url = str(cfg.get("source_url") or "http://127.0.0.1:8766/v1/news/releases")
     base = os.getenv("AIAD_URL", "").strip().rstrip("/")

@@ -1,6 +1,6 @@
 """T-178 Trade desk answer checks: an answer about MarketMind's ideas is checked against the evidence it was sent
 (figures, stops, the wording guard, no field names). T-2618: the evidence is built the way Ask builds it
-(ask.evidence_for over MarketMind's facts) or as the ideas service's Desk sends it; AIAD no longer gathers its own.
+(ask.evidence_for over MarketMind's facts) or as the ideas service's Desk sends it; ai no longer gathers its own.
 SIMULATED data only."""
 import json
 

@@ -19,16 +19,6 @@ def client(tmp_path: Path, monkeypatch):
         yield test_client
 
 
-def test_unknown_watch_instrument_is_404_not_503(client, monkeypatch):
-    from ideas.watch_market import WatchMarket
-
-    async def empty_catalogue(self):
-        return [{"instrument_token": 5, "exchange": "NSE", "symbol": "X"}]
-    monkeypatch.setattr(WatchMarket, "catalogue", empty_catalogue)
-    assert client.get("/api/ideas/watch/chart?instrument_token=1&timeframe=5m").status_code == 404
-    assert client.get("/api/ideas/watch/related?instrument_token=1").status_code == 404
-
-
 def test_daily_batch_rejects_a_malformed_date(client):
     assert client.post("/api/ideas/batch/daily?date=2026-13-45").status_code == 422
 

@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import math
 import logging
 
 from shared.contracts.money import rupees
@@ -31,6 +30,7 @@ from ideas.ideas import ban_gate
 from shared.session import IST
 from ideas import clock as clk
 from ideas import reward_risk
+from shared.contracts.numeric import finite_number
 
 _log = logging.getLogger(__name__)
 
@@ -108,13 +108,6 @@ def session_open_on(day) -> dtime | None:
         return None
 
 
-def _num(value: Any) -> float | None:
-    """A finite number or None (T375-F3: NaN and +-inf are not levels; bool and str are not numbers)."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-        return None
-    return float(value)
-
-
 def load_config(picks_path: Path | None = None, risk_path: Path | None = None,
                 ideas_path: Path | None = None) -> dict:
     """picks.yaml resolved against risk.yaml (min R:R, last entry) and ideas.yaml (entry buffer, max gap, flash stop ATR).
@@ -140,7 +133,7 @@ def load_config(picks_path: Path | None = None, risk_path: Path | None = None,
             "max_tick_age": float(tracking["max_tick_age_seconds"]),
             "engine_timeout": float(tracking["engine_timeout_seconds"]),
             "lookups_max": int(tracking["indicator_lookups_max"]),
-            "min_rr": _num(selection.get("min_rr")) if selection.get("min_rr") is not None else _num(entry.get("min_risk_reward")),
+            "min_rr": finite_number(selection.get("min_rr")) if selection.get("min_rr") is not None else finite_number(entry.get("min_risk_reward")),
             "enforce_min_rr": bool(selection["enforce_min_rr"]),
             "weights": {k: float(selection["weights"][k]) for k in COMPONENTS},
             "comp": dict(selection["components"]), "index_symbols": list(selection["index_symbols"]),
@@ -260,7 +253,7 @@ def score_row(values: dict, cfg: dict) -> tuple[float, dict]:
 def build_source(scan_row: dict, side: str, member_name: str | None, bars: list, cfg: dict) -> dict | None:
     """Static facts of one candidate from the daily scan row (levels reused as scanned) and stored daily bars."""
     lv = scan_row.get("levels_if_triggered") or {}
-    entry, stop, target = _num(lv.get("entry")), _num(lv.get("stop")), _num(lv.get("target"))
+    entry, stop, target = finite_number(lv.get("entry")), finite_number(lv.get("stop")), finite_number(lv.get("target"))
     # T375-F3: a share price (and so a stop level) of 0 or below is impossible: no source on it
     if entry is None or stop is None or entry <= 0 or stop <= 0 or side_sign(side) * (entry - stop) <= 0:
         return None
@@ -280,8 +273,8 @@ def build_source(scan_row: dict, side: str, member_name: str | None, bars: list,
         "trigger": {"kind": trigger_kind(side, scan_row.get("family") or "", cfg["lookback"]), "level": entry},
         "levels": {"entry": entry, "stop": stop, "targets": [target, None, None]},
         "atr": None if atr is None else round(atr, 4),
-        "scan_score": _num(scan_row.get("score")), "scan_distance_atr": _num(scan_row.get("distance_atr")),
-        "scan_distance_pct": _num(scan_row.get("distance_pct")), "scan_rank": scan_row.get("rank"),
+        "scan_score": finite_number(scan_row.get("score")), "scan_distance_atr": finite_number(scan_row.get("distance_atr")),
+        "scan_distance_pct": finite_number(scan_row.get("distance_pct")), "scan_rank": scan_row.get("rank"),
         "scan_reasons": list(scan_row.get("reasons") or [])[:3],
         "turnover_cr": turnover, "compression": compression,
         "contract_to_watch": scan_row.get("contract_to_watch"),
@@ -293,8 +286,6 @@ def index_context(scanner: dict | None, cfg: dict) -> dict | None:
         if row.get("symbol") in cfg["index_symbols"]:
             return row
     return None
-
-
 
 
 # --------------------------------------------------------------------------------------------- R-094 evidence

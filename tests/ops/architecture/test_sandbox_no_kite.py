@@ -2,7 +2,7 @@
 
 A Kite client module is any module the architecture index records a Kite fact for (kiteconnect import, KiteConnect /
 KiteTicker construction, an api.kite.trade URL), the ``kiteconnect`` package itself, the Insight gateway client, and
-every MIA module whose name says kite (market_data.kite, kite_limiter, shared.contracts.kite_*, backtest.kite_session).
+every core module whose name says kite (market_data.kite, kite_limiter, shared.contracts.kite_*, backtest.kite_session).
 Checked on the sandbox's own source: ``import x``, ``from x import y`` (x.y counts), and string arguments of
 ``importlib.import_module`` / ``__import__``. The runtime guard (backtest.sandbox.guard) also refuses ``kiteconnect``."""
 from __future__ import annotations

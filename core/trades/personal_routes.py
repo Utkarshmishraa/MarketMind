@@ -12,7 +12,7 @@ from fastapi import APIRouter, Body, HTTPException, Query, Request, Response
 from shared.contracts.kite_session import ACCOUNT_CHOICE_PATTERN, account_meta, account_scope, item_account
 from trades.personal_trades import PersonalTracker
 from trades.personal_config import SOURCE
-from trades.personal_rules import _num
+from shared.contracts.numeric import parse_number
 from trades.view_parts import tally
 from trades.wire import conditional_json, conditional_wire, json_bytes, service_reader
 
@@ -25,8 +25,8 @@ def range_by_account(body: dict, ids: tuple[str, ...]) -> dict:
              for i in body.get("items") or [] if item_account(i) in ids]
 
     def net(i: dict) -> float | None:
-        value = _num(i.get("net_since_entry"))
-        return value if value is not None else _num(i.get("net_pnl"))
+        value = parse_number(i.get("net_since_entry"))
+        return value if value is not None else parse_number(i.get("net_pnl"))
     summaries = [{"account": account_meta(a),
                   **tally([{"net": net(i)} for i in items if i["account"]["id"] == a])} for a in ids]
     return {**body, "items": items, "accounts": summaries}

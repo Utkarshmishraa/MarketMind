@@ -10,9 +10,9 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-MIA_ROOT = Path(__file__).resolve().parents[2]
-if str(MIA_ROOT) not in sys.path:
-    sys.path.append(str(MIA_ROOT))
+CORE_ROOT = Path(__file__).resolve().parents[2]
+if str(CORE_ROOT) not in sys.path:
+    sys.path.append(str(CORE_ROOT))
 
 from shared.observability.client import unavailable_tag  # noqa: E402
 from shared.observability.ops_minutes import counts_as_server_error  # noqa: E402

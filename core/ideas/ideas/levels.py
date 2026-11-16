@@ -1,4 +1,4 @@
-"""MIA rule levels for a position the user already holds (personal trades). Decision support only.
+"""core rule levels for a position the user already holds (personal trades). Decision support only.
 
 No new numbers: options reuse the ATR-to-premium levels (``option_levels.atr_levels`` with
 ``config/ideas.yaml`` ``option_levels``) and the option exit rules (``lifecycle.manage_exits`` with ``exits``);
@@ -11,8 +11,6 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import date, datetime, timedelta
-from typing import Any
-
 import shared.session
 from ideas import clock as clk
 from ideas import reward_risk
@@ -28,20 +26,11 @@ from shared.session import IST
 from shared.contracts.bar import Bar
 from ideas.ideas.simulate import session_close_at
 from ideas.ideas.option_levels import atr_levels, expiry_floor
+from shared.contracts.numeric import parse_number
 
 LABEL = "Rule levels — decision support, not advice"
 KINDS = {"OPTION", "FUTURE", "EQUITY"}
 log = logging.getLogger(__name__)
-
-
-def _num(value) -> float | None:
-    if isinstance(value, bool) or value is None:
-        return None
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return number if number == number and abs(number) != float("inf") else None
 
 
 def _when(value) -> datetime | None:
@@ -65,13 +54,13 @@ def validate(req: dict) -> tuple[dict, list[str]]:
         reasons.append("side must be BUY or SELL")
     if kind == "OPTION" and side == "SELL":
         reasons.append("The option rules cover bought options only (side BUY); short options have no rule levels")
-    entry = _num(req.get("entry_price"))
+    entry = parse_number(req.get("entry_price"))
     if entry is None or entry <= 0:
         reasons.append("entry_price missing or not positive")
-    quantity = _num(req.get("quantity"))
+    quantity = parse_number(req.get("quantity"))
     if quantity is None or quantity == 0 or quantity != int(quantity):
         reasons.append("quantity missing or not a whole number")
-    lot_size = _num(req.get("lot_size"))
+    lot_size = parse_number(req.get("lot_size"))
     if kind == "EQUITY":
         lot_size = lot_size or 1.0
     if lot_size is None or lot_size <= 0 or lot_size != int(lot_size):
@@ -84,7 +73,7 @@ def validate(req: dict) -> tuple[dict, list[str]]:
         reasons.append("opened_at must be an ISO timestamp with a timezone")
     contract = None
     if kind == "OPTION":
-        expiry, strike = req.get("expiry"), _num(req.get("strike"))
+        expiry, strike = req.get("expiry"), parse_number(req.get("strike"))
         option_type = str(req.get("option_type") or "").upper()
         try:
             expiry_day = date.fromisoformat(str(expiry)[:10]) if expiry else None
@@ -118,14 +107,14 @@ def trailing_step(entry: float, initial_stop: float, targets: list[float], param
     # owner 5 Nov 2026 (NIFTY NOV 23450 CE: the table's stop at entry 436.10 but the trail was measured from 437.35, a
     # stop recomputed at each trail call from that moment's inputs): R is entry - the stop the trade is TRACKED on.
     # The caller sends the levels it tracks (``initial_stop`` / ``targets``) and those win over a fresh recompute.
-    tracked_stop = _num(state.get("initial_stop"))
-    tracked_targets = [t for t in (_num(v) for v in state.get("targets") or []) if t is not None]
+    tracked_stop = parse_number(state.get("initial_stop"))
+    tracked_targets = [t for t in (parse_number(v) for v in state.get("targets") or []) if t is not None]
     if tracked_stop is not None and tracked_stop > 0:
         initial_stop = tracked_stop
     if tracked_targets:
         targets = tracked_targets
-    peak = _num(state.get("peak"))
-    current = _num(state.get("stop")) or initial_stop
+    peak = parse_number(state.get("peak"))
+    current = parse_number(state.get("stop")) or initial_stop
     out = {"mode": trail.get("mode", "off"), "step_r": trail.get("step_r"), "lock_r": trail.get("lock_r"),
            "max_notices": trail.get("max_notices"), "tick": trail.get("tick"), "initial_stop": initial_stop,
            "trailing_stop": current, "moved": False,
@@ -137,12 +126,12 @@ def trailing_step(entry: float, initial_stop: float, targets: list[float], param
                 entry=entry, entry_at=at, stop=current, targets=list(targets), reasons=[], opened_session=at.date(),
                 targets_hit=min(out["state"]["targets_hit"], len(targets)))
     idea.exit_state = {"initial_stop": initial_stop, "peak": peak, "notices": out["state"]["notices"],
-                       **({"trail_level": float(state["trail_level"])} if _num(state.get("trail_level")) else {})}
+                       **({"trail_level": float(state["trail_level"])} if parse_number(state.get("trail_level")) else {})}
     # T-2793: lifecycle.step_option on a target hit moves the stop to the ladder rung AND restarts the trail from that
     # target (trail_level = the target; no trail in the bar that hit it). The caller says which targets it already
     # had answered (``targets_answered``); a target reached since then restarts the trail here the same way. Without
     # that key (an older caller) nothing restarts, as before.
-    answered = _num(state.get("targets_answered"))
+    answered = parse_number(state.get("targets_answered"))
     restart = answered is not None and idea.targets_hit > int(answered) and idea.targets_hit >= 1
     if restart:
         idea.exit_state["trail_level"] = float(targets[idea.targets_hit - 1])
@@ -188,11 +177,11 @@ def risk_block(entry: float, stop: float, targets: list[float], quantity: int, l
     # or an exit (docs/reviews/2026-10/05-trading-domain.md decision 3). T-887: facts only, no 1R to measure against.
     one_lot = abs(entry - stop) * lot_size
     return {"risk_at_stop": rupees, "one_lot_risk": round(one_lot, 2),
-            "max_trades_per_day": _num(trading.get("max_trades_per_day")),
+            "max_trades_per_day": parse_number(trading.get("max_trades_per_day")),
             "rupees_to_stop": rupees, "rupees_to_stop_per_lot": round(abs(entry - stop) * lot_size, 2),
             "lots": round(lots, 4),
             "reward_risk": rr["reward_risk"], "rr_used": rr["rr_used"], "rr_basis": rr["rr_basis"],
-            "min_reward_risk": _num((risk.get("entry") or {}).get("min_risk_reward")),
+            "min_reward_risk": parse_number((risk.get("entry") or {}).get("min_risk_reward")),
             "checks": checks, "config": {"file": "config/risk.yaml", "version": version},
             "note": "Whole-position rupees (quantity x points) to the rule stop, gross; the day facts (realised "
                     "net + open risk from your tracked trades) are computed by the Tracker and the ideas service."}
@@ -434,12 +423,12 @@ def approved_plan(store, position_id) -> dict | None:
         if str(link.get("position_id") or "") != str(position_id):
             continue
         idea = store.idea(link["idea_id"], events="none") or {}
-        stop = _num(idea.get("stop"))
-        targets = [t for t in (_num(x) for x in (idea.get("targets") or [])) if t is not None]
+        stop = parse_number(idea.get("stop"))
+        targets = [t for t in (parse_number(x) for x in (idea.get("targets") or [])) if t is not None]
         if stop is None or stop <= 0 or not targets:
             return None
         plan = {"stop": stop, "targets": targets, "idea_id": link["idea_id"], "link_id": link["link_id"],
-                "underlying_invalidation": _num(idea.get("underlying_invalidation"))}
+                "underlying_invalidation": parse_number(idea.get("underlying_invalidation"))}
         if link.get("link_basis") == "AUTO_ALERT":   # T-1338: linked automatically, never approved: said so
             plan["link_basis"] = "AUTO_ALERT"
         return plan

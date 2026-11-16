@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from config_cache import load_yaml, memo_by_stat
-from shared.data_dirs import MIA_ROOT
+from shared.data_dirs import CORE_ROOT
 from shared.session import IST
 
 SCHEMA = 1
@@ -43,12 +43,12 @@ class SchedulerViewError(Exception):
 
 def config_path() -> Path:
     """config/batches.yaml (env BATCH_SCHEDULER_CONFIG overrides), the file jobs.jobs.load_settings reads."""
-    return Path(os.getenv("BATCH_SCHEDULER_CONFIG") or MIA_ROOT / "config" / "batches.yaml")
+    return Path(os.getenv("BATCH_SCHEDULER_CONFIG") or CORE_ROOT / "config" / "batches.yaml")
 
 
 def _resolve(path: str | Path) -> Path:
     path = Path(path)
-    return path if path.is_absolute() else MIA_ROOT / path
+    return path if path.is_absolute() else CORE_ROOT / path
 
 
 def state_path(config: Path | None = None) -> Path:

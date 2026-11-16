@@ -44,7 +44,7 @@ def snapshot_times(bars: list, registered: str) -> list[datetime]:
 
 def _reader():
     import httpx
-    from shared.contracts.aiad_client import client_token
+    from shared.contracts.ai_client import client_token
     token = client_token()
     if not token:
         raise RuntimeError("no AI client token: the news store cannot be read")

@@ -73,7 +73,7 @@ def test_code_commit_falls_back_to_an_installer_version_file(tmp_path, monkeypat
     monkeypatch.undo()   # the real function, not the fixed stamp
     import shared.observability.version as version
     monkeypatch.setattr(version, "build_info", lambda service: {"commit": "unknown"})
-    monkeypatch.setattr(provenance, "MIA_ROOT", tmp_path / "core")
+    monkeypatch.setattr(provenance, "CORE_ROOT", tmp_path / "core")
     (tmp_path / "VERSION").write_text("deadbee\n", encoding="utf-8")
     assert provenance.code_commit() == "deadbee"
     (tmp_path / "VERSION").unlink()

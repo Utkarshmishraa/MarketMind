@@ -15,20 +15,13 @@ from datetime import date, datetime
 
 import shared.session
 from shared.contracts.session_date import IST
+from shared.contracts.numeric import to_float
 
 LABEL = "PLANNING READ"
 NOTE = "A planning read from GIFT NIFTY, not advice: by the pre-open, option prices already carry the expected gap."
 READ, NOT_AVAILABLE = "READ", "NOT_AVAILABLE"
 SLOT_WORDS = {"night": "night read (21:30)", "morning": "morning read", "preopen": "pre-open read"}
 SIDE_WORDS = {"UP": "higher", "DOWN": "lower"}
-
-
-def _num(value) -> float | None:
-    try:
-        out = float(value)
-    except (TypeError, ValueError):
-        return None
-    return out if out == out and abs(out) != float("inf") else None
 
 
 def _day(value) -> date | None:
@@ -71,7 +64,7 @@ def book_read(estimate: dict | None, now: datetime, schedule=None) -> dict:
 
     if est.get("status") != "OK":
         return missing(str(est.get("reason") or f"market-data has no GIFT NIFTY read ({est.get('status') or 'no answer'})"))
-    gap, side = _num(est.get("implied_gap_pct")), est.get("gap_side")
+    gap, side = to_float(est.get("implied_gap_pct")), est.get("gap_side")
     if gap is None or side not in ("UP", "DOWN", "FLAT") or target is None or not est.get("gift_at"):
         return missing("market-data's GIFT NIFTY read is incomplete (no gap, side, open or time)")
     opens = shared.session.session_open_at(target, "CM_CAS", schedule)
@@ -87,7 +80,7 @@ def book_read(estimate: dict | None, now: datetime, schedule=None) -> dict:
 
 def exposure(item: dict) -> tuple[int, str] | None:
     """(+1 gains when the underlying rises / -1 gains when it falls, what the leg is in words), or None (not known)."""
-    qty = _num(item.get("quantity"))
+    qty = to_float(item.get("quantity"))
     if not qty:
         return None
     sold = str(item.get("side") or "").upper() == "SELL" or qty < 0

@@ -123,16 +123,6 @@ def test_recent_trading_days_skip_unknown_days(tmp_path):
     assert days[-1] == date(2026, 12, 31)
 
 
-def test_chart_ttl_on_a_weekend_waits_for_the_next_session():
-    """F1 caller: a Saturday daily chart kept 60 s (refetched all weekend) once Saturday had no session times."""
-    from ideas.http_perf import chart_ttl_seconds
-    sat = datetime.combine(SAT, time(11, 0), IST)
-    assert chart_ttl_seconds("day", sat) == 86400.0
-    assert chart_ttl_seconds("5m", sat) == 86400.0
-    fri = datetime.combine(OPEN_DAY, time(11, 2), IST)
-    assert chart_ttl_seconds("5m", fri) == pytest.approx(3 * 60 + 3.0)
-
-
 def test_settled_since_is_set_only_once_the_bars_are_final(sched):
     """bars_final_at right after the F&O close (15:41) is already the FUTURE instant 15:45; settled_since says None
     until it has passed (G1: "bars final" means set AND <= now)."""

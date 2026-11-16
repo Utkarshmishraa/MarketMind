@@ -14,6 +14,10 @@ import FamilyDetail from './FamilyDetail';
 import GlanceRows from '@/components/ui/GlanceRows';
 import {winningNow} from './winning-now';
 import own from './BacktestScreens.module.css';
+import {LAYOUT} from '@/lib/ui-layout.js';
+
+/** The Idea types rows on the card face (a wide card: twice layout.json lists.groupRows); the rest under "more". */
+export const FAMILIES_FACE = 2 * LAYOUT.lists.groupRows;
 
 export const FAMILIES_HELP = 'Every idea type replayed on past data each night, graded on its result after costs; a row opens its rules, equity curve and live record.';
 const MODELLED = provenanceLabel('MODELLED_BACKTEST', 'backtest');
@@ -83,8 +87,10 @@ export function familiesCard(q, rows) {
   const edges = rows.filter(r => r.grade === 'PROVEN' || r.grade === 'SMALL EDGE').length;
   return {...base, urgency: 'info', count: rows.length, provenance: MODELLED,
     chip: <Chip tone={edges ? 'ok' : 'info'} title={gradeCounts(rows).map(c => `${c.label} ${c.value}`).join(' · ')}>{edges ? `${edges} with an edge` : 'No edge yet'}</Chip>,
-    body: rows.length ? <FamiliesTable rows={rows} view={q.data} />
+    // owner 16 Nov 2026 (cards grew long): the first rows on the face, the rest under the card's "more"
+    body: rows.length ? <FamiliesTable rows={rows.slice(0, FAMILIES_FACE)} view={q.data} />
       : <p className="ui-state" data-testid="families-none">No idea type in the latest run: the nightly backtest after the close fills this table.</p>,
+    full: rows.length > FAMILIES_FACE ? <FamiliesTable rows={rows.slice(FAMILIES_FACE)} view={q.data} /> : undefined,
     footer: 'After costs · advisory'};
 }
 

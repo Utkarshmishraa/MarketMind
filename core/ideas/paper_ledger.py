@@ -65,6 +65,8 @@ from quote_tape import first_side_quote
 from shared.contracts.event_kinds import STOP_HIT_KINDS
 from shared.observability.sqlite_pool import pooled_connection
 from ideas import clock as clk
+from shared.contracts.numeric import to_float
+from ideas.clock import parse_aware
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 
@@ -170,22 +172,6 @@ class PaperLedger:
                 conn.execute("PRAGMA query_only = OFF")   # the pooled connection is reused by this thread
 
 
-def _num(value) -> float | None:
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return number if number == number and abs(number) != float("inf") else None
-
-
-def _at(value) -> datetime | None:
-    try:
-        moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except (TypeError, ValueError):
-        return None
-    return moment if moment.tzinfo is not None else None
-
-
 def _entry_card(row: dict) -> dict | None:
     """The journal's entry card (session_outcomes._record keeps the entry card's fields at the top level)."""
     jr = row.get("journal") or {}
@@ -205,21 +191,21 @@ def entry_fill(row: dict, tape, alert_quote: bool = True) -> tuple[float | None,
     T-831 REPLAY (``alert_quote=False``): the recorded tape alone, else CANDLE (the card's entry, the candle trigger); a
     replayed rule version is filled from the recorded market, not from a card it did not show."""
     side = row.get("side") or "BUY"
-    at, entry = _at(row.get("entry_at")), _num(row.get("entry"))
+    at, entry = parse_aware(row.get("entry_at")), to_float(row.get("entry"))
     from ideas.ideas.lifecycle import OVERNIGHT_GAP_BASIS, OVERNIGHT_GAP_ENTRY, fills_next_open, on_last_bar
     if at is not None and fills_next_open(row.get("kind"), row.get("horizon")) and on_last_bar(at):
         gap = row.get(OVERNIGHT_GAP_ENTRY) if isinstance(row.get(OVERNIGHT_GAP_ENTRY), dict) else {}
-        price = _num(gap.get("price"))
+        price = to_float(gap.get("price"))
         return (price, OVERNIGHT_GAP_BASIS, gap.get("at")) if price is not None else (None, "OVERNIGHT_GAP_PENDING", None)
     found = []
     if alert_quote:
         card = _entry_card(row) or {}
-        price, quoted = _num(card.get("ask") if side == "BUY" else card.get("bid")), _at(card.get("quote_as_of"))
+        price, quoted = to_float(card.get("ask") if side == "BUY" else card.get("bid")), parse_aware(card.get("quote_as_of"))
         if price is not None and price > 0 and quoted is not None and at is not None and quoted >= at:
             found.append((quoted, price, "ALERT_QUOTE", card.get("quote_as_of")))
     quote = first_side_quote(tape, row.get("tradingsymbol"), at, side, TAPE_WINDOW_S)
     if quote is not None:
-        found.append((_at(quote["at"]), quote["price"], "TAPE", quote["at"]))
+        found.append((parse_aware(quote["at"]), quote["price"], "TAPE", quote["at"]))
     if found:
         _, price, basis, when = min(found, key=lambda f: f[0])
         return floored_at_trigger(price, entry, side), basis, when
@@ -241,7 +227,7 @@ def lane_ask_entry(idea: dict) -> bool:
         lane = (event.get("detail") or {}).get("option_lane")
         if isinstance(lane, dict):
             ex = (lane.get("audit") or {}).get("execution") or {}
-            return ex.get("entry_basis") == "ask" and _num(ex.get("entry_fill_estimate")) is not None
+            return ex.get("entry_basis") == "ask" and to_float(ex.get("entry_fill_estimate")) is not None
     return False
 QUOTED_EXIT = ("TAPE", "TAPE_BID_TOUCH", "TAPE_BID_AFTER")
 
@@ -327,7 +313,7 @@ EQUITY_SIZE_BASIS = "UNCALIBRATED: floor(backtest.yaml equity.notional_rupees / 
 def equity_notional(path: Path = BACKTEST_FILE) -> float | None:
     """The rupees one paper stock trade buys (backtest.yaml engine.equity.notional_rupees); None when not configured."""
     raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    value = _num((((raw.get("engine") or {}).get("equity")) or {}).get("notional_rupees"))
+    value = to_float((((raw.get("engine") or {}).get("equity")) or {}).get("notional_rupees"))
     return value if value is not None and value > 0 else None
 
 
@@ -343,7 +329,7 @@ def equity_product(horizon: str | None, entry_at, exit_at) -> str:
     backtest's holding-period rule. An INTRADAY cash short is always MIS."""
     if str(horizon or "").upper() == "INTRADAY":
         return "MIS"
-    start, end = _at(entry_at), _at(exit_at)
+    start, end = parse_aware(entry_at), parse_aware(exit_at)
     if start is None or end is None:
         return "CNC"     # unknown dates: the dearer delivery tariff, never the cheaper guess
     return "MIS" if end.astimezone(clk.IST).date() <= start.astimezone(clk.IST).date() else "CNC"
@@ -420,13 +406,13 @@ def expiry_settlement(row: dict, run_day: date, day_close, costs_cfg: dict | Non
     symbol = str(row.get("tradingsymbol") or "")
     parsed = parse_tradingsymbol(symbol) or {}
     option_type = str(row.get("option_type") or parsed.get("option_type") or "").upper()
-    strike = _num(row.get("strike")) if _num(row.get("strike")) is not None else _num(parsed.get("strike"))
+    strike = to_float(row.get("strike")) if to_float(row.get("strike")) is not None else to_float(parsed.get("strike"))
     from option_charges import venue
     if fo_settlement.index_final_settlement(expiry, venue(None, symbol) or "NSE") != fo_settlement.INDEX_CLOSE:
         return None
-    close = _num(day_close(underlying, expiry)) if day_close is not None else None
+    close = to_float(day_close(underlying, expiry)) if day_close is not None else None
     money = fo_settlement.moneyness(option_type, strike, close)
-    lot = _num(row.get("lot_size"))
+    lot = to_float(row.get("lot_size"))
     if money is None or not lot or lot <= 0:
         return None
     intrinsic = float(money["intrinsic"])
@@ -477,8 +463,8 @@ def paper_row(row: dict, session: str, costs_cfg: dict | None, tape, alert_quote
     ``equity`` written options and cash stocks are priced after costs too."""
     side = str(row.get("side") or "BUY").upper()
     sign = 1 if side == "BUY" else -1
-    card_entry, stop = _num(row.get("entry")), _num(row.get("stop"))
-    targets = [t for t in (row.get("targets") or []) if _num(t) is not None]
+    card_entry, stop = to_float(row.get("entry")), to_float(row.get("stop"))
+    targets = [t for t in (row.get("targets") or []) if to_float(t) is not None]
     valid = bool(row.get("levels_valid")) and card_entry is not None and stop is not None
     risk = abs(card_entry - stop) if valid and card_entry != stop else None
     fill, fill_basis, quote_at = entry_fill(row, tape, alert_quote)
@@ -498,10 +484,10 @@ def paper_row(row: dict, session: str, costs_cfg: dict | None, tape, alert_quote
             exit_fill, exit_basis = settled["price"], SETTLED_BASIS
     if status == "CLOSED" and settled is None:
         resolved = row.get("exit_fill") or {}
-        exit_fill, exit_basis = _num(resolved.get("price")), resolved.get("basis")
+        exit_fill, exit_basis = to_float(resolved.get("price")), resolved.get("basis")
     gross_r = gross = costs = net = net_r = None
     cost_basis = "NOT_MODELLED"
-    lot = _num(row.get("lot_size"))
+    lot = to_float(row.get("lot_size"))
     if status == "CLOSED" and risk and fill is not None and exit_fill is not None:
         gross_r = round(sign * (exit_fill - fill) / risk, 4)
         kind = row.get("kind")
@@ -523,14 +509,14 @@ def paper_row(row: dict, session: str, costs_cfg: dict | None, tape, alert_quote
                 cost_basis = "COSTS_UNAVAILABLE"
     backtest = (row.get("gates") or {}).get("backtest") or {}
     take = take_of(row)
-    return {**take, "exit_level": _num((row.get("stop_slippage") or {}).get("stop")), "idea_id": row["idea_id"], "session": session, "provenance": row.get("provenance") or "UNKNOWN",
+    return {**take, "exit_level": to_float((row.get("stop_slippage") or {}).get("stop")), "idea_id": row["idea_id"], "session": session, "provenance": row.get("provenance") or "UNKNOWN",
             "basis": "PAPER", "family": row.get("family") or "UNKNOWN",
             "rule_version": row.get("rule_version") or "pre-T-828",
             "gate_verdict": backtest.get("verdict") or "NONE", "gate_code": backtest.get("code"),
             "kind": row.get("kind"), "side": side, "symbol": row.get("symbol"), "tradingsymbol": row.get("tradingsymbol"),
             "horizon": row.get("horizon"), "lot_size": lot, "regime_label": row.get("regime_label"),
             "entry_at": row.get("entry_at"), "card_entry": card_entry, "stop": stop,
-            "target_1": _num(targets[0]) if targets else None, "targets_json": json.dumps(targets),
+            "target_1": to_float(targets[0]) if targets else None, "targets_json": json.dumps(targets),
             "risk_points": round(risk, 4) if risk else None, "levels_valid": 1 if valid else 0,
             "entry_fill": fill, "entry_fill_basis": fill_basis, "entry_quote_at": quote_at,
             "outcome": row.get("outcome"), "status": status, "exit_type": row.get("exit_type"),

@@ -128,7 +128,7 @@ class MarketSessionEngine:
         return result
 
     def is_trading_active(self, now: datetime | None = None) -> bool:
-        """Some instrument MIA follows is trading (derivatives trade through the closing auction). New decisions
+        """Some instrument core follows is trading (derivatives trade through the closing auction). New decisions
         use their own LIVE sets, which exclude CLOSING_AUCTION."""
         return self.current_session(now) in (
             MarketSession.ACTIVE,

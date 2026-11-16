@@ -14,8 +14,7 @@ import os
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, Body, HTTPException, Query
-
+from fastapi import APIRouter, Body, HTTPException
 from ideas import capital_snapshot, clock as clk, risk_budget as rb, room_today
 from shared.contracts import risk_config
 from shared.contracts import daily_budget, kite_session
@@ -278,28 +277,6 @@ async def fetch_legs(tracker_url: str | None) -> tuple[list[dict] | None, str | 
     return (None, reason) if reason else legs_from_tracker(body)
 
 
-async def fetch_closed_trade_nets(tracker_url: str | None, day: str) -> tuple[list[dict] | None, str | None]:
-    """Read the Tracker's exact closed-trade net for one session; never estimate a carried leg's old charges."""
-    if not tracker_url:
-        return None, "Trade Tracker not configured"
-    if not _loopback(tracker_url):
-        return None, "Trade Tracker URL is not a loopback address"
-    async def call():   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline
-        async with service_client(5) as client:
-            return await client.get(f"{tracker_url.rstrip('/')}/api/trades/personal/closed",
-                                    params={"from": day, "to": day})
-    try:
-        response = await within(call(), 5)
-        response.raise_for_status()
-        body = response.json()
-        if not isinstance(body, dict) or not isinstance(body.get("items"), list):
-            return None, "unexpected Trade Tracker closed-trades response"
-        return [{key: item.get(key) for key in ("id", "net_pnl", "net_pnl_reason")}
-                for item in body["items"] if isinstance(item, dict)], None
-    except Exception as exc:  # noqa: BLE001 - unknown net is never replaced with today's charges
-        return None, f"Trade Tracker closed-trades read failed ({type(exc).__name__})"
-
-
 def account_view(budget: dict) -> dict:
     """T-837 (owner 16 Oct: no balance on Trades): the Kite cash already read for the risk budget (read-only
     GET /user/margins/equity via the server), with its read time; UNAVAILABLE with the reason, never a guess."""
@@ -402,16 +379,6 @@ def build_router(repository=None, tracker_url: str | None = None, market_data_ur
                                            str(body.get("source") or "System"))
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
-
-    @router.get("/api/ideas/personal/closed-trades")
-    async def closed_trade_nets(date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$")):
-        items, reason = await fetch_closed_trade_nets(_state["tracker_url"], date)
-        if items is None:
-            log.warning("risk_day_closed_trades_unavailable reason=%s", reason)
-        safe_items = [{key: item.get(key) for key in ("id", "net_pnl", "net_pnl_reason")}
-                      for item in (items or []) if isinstance(item, dict)]
-        return {"available": items is not None, "date": date, "items": safe_items, "reason": reason,
-                "source": "Trade Tracker date-filtered closed trades (fills basis); read-only"}
 
     @router.post("/api/ideas/risk-budget/size")
     async def size(body: dict = Body(...)):

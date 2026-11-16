@@ -5,7 +5,7 @@ on nothing. Snapshots, ideas and times here are SIMULATED (fixed clock); no Kite
 fails on the code before the change."""
 from __future__ import annotations
 
-from ideas import aiad_validation, regime_vocab
+from ideas import ai_validation, regime_vocab
 from ideas.ideas import intraday_regime
 from ideas.tests.test_monitor_links import at
 from ideas.tests.test_t2014_side_cap_and_direction import _config, _inbox, _option, _save, store  # noqa: F401

@@ -89,17 +89,75 @@ export const providerOf = symbol => { const i = indexEntry(symbol); return i ? k
  * (the price itself is the header strip's, one home), or NOT_RECORDED in plain words when the feed has no price for it
  * (never a 0). Pure.
  */
-export function everyIndexRows(rows) {
-  return everyIndex(rows || []).map(({index, row}) => {
+export function everyIndexRows(rows, {plan = null, lanes = {}, chosen = null} = {}) {
+  // spec row H9 (owner 16 Nov 2026: "make it earn its place"): per index the day's change, where it is against the
+  // previous day's high and low and inside today's range, and the options lane's state for it; nothing else the strip
+  // shows beyond the name and the last price. The page's chosen index comes first (the card draws it expanded).
+  const out = everyIndex(rows || []).map(({index, row}) => {
+    const lane = laneWords(lanes[index.symbol]);
     if (!hasPrice(row)) {
-      return {symbol: index.symbol, label: index.label, recorded: false, value: NOT_RECORDED, tone: 'info',
-        sentence: `${index.label}: ${NOT_RECORDED} yet. The index feed has no price for it.`};
+      return {symbol: index.symbol, label: index.label, recorded: false, value: NOT_RECORDED, tone: 'info', lane,
+        against: '', range: '', sentence: `${index.label}: ${NOT_RECORDED} yet. The index feed has no price for it.`};
     }
     const pct = isNum(row.percent_change) ? n(row.percent_change) : null;
     const value = pct === null ? 'move not known' : moveText(pct);
+    const against = againstYesterday(row, plan, index.symbol);
+    const range = todaysRange(row);
     return {symbol: index.symbol, label: index.label, recorded: true, value, tone: pct === null ? 'info' : pct > 0 ? 'ok' : pct < 0 ? 'crit' : 'info',
-      sentence: `${index.label}: ${value}${row.move_label ? ` (${row.move_label})` : ' today'}; its price is in the header strip.`};
+      lane, against, range,
+      sentence: `${index.label}: ${value}${row.move_label ? ` (${row.move_label})` : ' today'}. ${against}. ${range}. ${lane}.`};
   });
+  const at = out.findIndex(r => r.symbol === chosen);
+  return at > 0 ? [out[at], ...out.slice(0, at), ...out.slice(at + 1)] : out;
+}
+
+/** Where the last price is against the previous session's high and low (the plan's, else the row's last session). */
+export function againstYesterday(row, plan, symbol) {
+  const b = plan?.backdrop?.indices?.[symbol];
+  const ls = row?.last_session || {};
+  const high = isNum(b?.pdh) ? n(b.pdh) : isNum(ls.high) ? n(ls.high) : null;
+  const low = isNum(b?.pdl) ? n(b.pdl) : isNum(ls.low) ? n(ls.low) : null;
+  const last = isNum(row?.last) ? n(row.last) : null;
+  if (high === null || low === null || last === null) return "Yesterday's high and low not known";
+  if (last > high) return `Above yesterday's high by ${fixed(last - high)}`;
+  if (last < low) return `Below yesterday's low by ${fixed(low - last)}`;
+  return `Inside yesterday's range (${fixed(low)} to ${fixed(high)})`;
+}
+
+/** Today's range and where the last price sits in it, in words. */
+export function todaysRange(row) {
+  const high = isNum(row?.high) ? n(row.high) : null, low = isNum(row?.low) ? n(row.low) : null, last = isNum(row?.last) ? n(row.last) : null;
+  if (high === null || low === null || high < low) return "Today's range not known";
+  const width = high - low;
+  if (last === null || !width) return `Today's range ${fixed(width)} points`;
+  const at = Math.round(((last - low) / width) * 100);
+  return `Today's range ${fixed(width)} points, now ${at >= 80 ? 'near the high' : at <= 20 ? 'near the low' : 'mid-range'} (${at}%)`;
+}
+
+/** The options lane's state for one index (laneStates below): watching, alerted or paper, in words. */
+export function laneWords(state) {
+  if (!state) return 'Options lane: no row today';
+  if (state.alerted) return `Options lane: alerted ${state.alerted} today`;
+  if (state.paper) return `Options lane: on paper (${state.paper} today), measured before it alerts`;
+  return 'Options lane: watching';
+}
+
+/** Per index symbol {watching, alerted, paper} from the monitor's queue and alerts (the lane's rows carry
+ *  payload.option_lane; a paper-mode source is stamped paper_only by the ideas service). Pure. */
+export function laneStates(monitor) {
+  const out = {};
+  const alerted = new Set((monitor?.alerts || []).filter(a => a?.idea_id).map(a => String(a.idea_id)));
+  for (const item of monitor?.queue?.items || []) {
+    const pay = item?.payload || {};
+    if (!pay.option_lane || typeof pay.option_lane !== 'object') continue;
+    const sym = String(pay.option_lane.symbol || pay.symbol || item.symbol || '').toUpperCase();
+    if (!sym) continue;
+    const s = out[sym] || (out[sym] = {watching: 0, alerted: 0, paper: 0});
+    if (item.paper_only || pay.option_lane.mode === 'paper') s.paper += 1;
+    else if (alerted.has(String(pay.idea_id || ''))) s.alerted += 1;
+    else s.watching += 1;
+  }
+  return out;
 }
 
 // ── companies: breadth, sectors, movers ─────────────────────────────────────────────────────────────────────────

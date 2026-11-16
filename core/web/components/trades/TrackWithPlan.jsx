@@ -35,7 +35,7 @@ export function adoptNeed(message) {
 export async function runAdopt(offer, reason, adopt) {
   try {
     await adopt({...offer, ...(reason ? {reason} : {})});
-    return {need: null, msg: reason ? '✓ Adopted after entry · your reason is recorded · nothing ordered' : '✓ Adopted after entry · bookkeeping only, nothing ordered'};
+    return {need: null, msg: reason ? 'Adopted after entry · your reason is recorded · nothing ordered' : 'Adopted after entry · bookkeeping only, nothing ordered'};
   } catch (e) {
     const need = adoptNeed(e?.message);
     return need ? {need, msg: `The risk checks ask why: write at least ${need} characters (recorded with the link).`}

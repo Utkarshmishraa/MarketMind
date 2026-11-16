@@ -20,8 +20,8 @@ _SECRET_KEY = re.compile(
     r"token|secret|passw|api[_-]?key|authorization|cookie|credential|private[_-]?key|session|bearer",
     re.IGNORECASE,
 )
-# Known non-secret keys that the broad rule above would match: MIA's session dates and Kite's public instrument
-# ids. Matching them dropped every live MIA idea (`opened_session`) before it reached AIAD (T-178).
+# Known non-secret keys that the broad rule above would match: core's session dates and Kite's public instrument
+# ids. Matching them dropped every live core idea (`opened_session`) before it reached ai (T-178).
 _NOT_SECRET = frozenset({"opened_session", "session", "session_date", "market_session", "trade_session",
                          "sessions_held", "warmup_sessions", "sessions", "instrument_token", "exchange_token"})
 # ...but only with values that look like what they are (a date/time/id or a plain state word). An opaque string
@@ -323,7 +323,7 @@ def head_hits(text: str) -> list[str]:
 
 # T-2227 (live 29 Oct, a News summary: "Traders might buy if the stock stays above Rs 2,020"): a text with no trade
 # evidence behind it (a news summary) never names a price level to act on. These rules are added only for such text
-# (`levels=True`); an explanation of MIA's own idea may still describe that idea's entry, stop and target.
+# (`levels=True`); an explanation of core's own idea may still describe that idea's entry, stop and target.
 _LEVEL_RULES: list[tuple[str, re.Pattern[str]]] = [
     ("trade_instruction", re.compile(
         r"\b(?:entry|entries|enter|stop[\s-]?loss(?:es)?|stops?|targets?|sl)\s*(?:levels?\s*)?"

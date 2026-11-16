@@ -34,6 +34,7 @@ from statistics import median
 from ideas import clock as clk, reward_risk
 from ideas.outcome_records import (FAILURES, STATES, UNTRIGGERED_STATES, ensure_schema, read_records)
 from ideas.paper_ledger import LIVE, PaperLedger
+from shared.contracts.numeric import to_float
 
 SCHEMA = "performance/1"
 _log = logging.getLogger(__name__)
@@ -49,14 +50,6 @@ def _settings() -> dict:
     return settings()
 
 
-def _num(value) -> float | None:
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return number if number == number and abs(number) != float("inf") else None
-
-
 def _round(value, digits=4):
     return None if value is None else round(value, digits)
 
@@ -66,22 +59,22 @@ def unit_from_record(rec: dict) -> dict:
     return {"idea_id": rec["idea_id"], "session": rec["session"], "at": rec.get("exit_at") or rec.get("triggered_at")
             or rec.get("signal_at"), "family": rec.get("family") or "UNKNOWN", "side": rec.get("side") or "BUY",
             "kind": rec.get("kind") or "", "provenance": rec.get("provenance"), "state": rec.get("state"),
-            "triggered": rec.get("state") not in UNTRIGGERED_STATES, "net_r": _num(rec.get("net_r")),
-            "gross_r": _num(rec.get("gross_r")), "net_rupees": _num(rec.get("net_rupees_1_lot")),
-            "costs_rupees": _num(rec.get("costs_rupees_1_lot")), "rr": _num(rec.get("reward_risk_t1")),
+            "triggered": rec.get("state") not in UNTRIGGERED_STATES, "net_r": to_float(rec.get("net_r")),
+            "gross_r": to_float(rec.get("gross_r")), "net_rupees": to_float(rec.get("net_rupees_1_lot")),
+            "costs_rupees": to_float(rec.get("costs_rupees_1_lot")), "rr": to_float(rec.get("reward_risk_t1")),
             "regime": rec.get("regime_label") or "UNAVAILABLE", "confirmations": rec.get("confirmations") or {},
             "failures": rec.get("failures") or []}
 
 
 def unit_from_replay(row: dict) -> dict:
-    priced = row.get("status") == "CLOSED" and _num(row.get("net_r")) is not None
+    priced = row.get("status") == "CLOSED" and to_float(row.get("net_r")) is not None
     return {"idea_id": row.get("idea_id"), "session": row.get("session"), "at": row.get("exit_at") or row.get("entry_at"),
             "family": row.get("family") or "UNKNOWN", "side": str(row.get("side") or "BUY").upper(),
             "kind": str(row.get("kind") or "").upper(), "provenance": "REPLAY", "state": row.get("outcome"),
-            "triggered": bool(row.get("admitted")), "net_r": _num(row.get("net_r")) if priced else None,
-            "gross_r": _num(row.get("gross_r")) if priced else None,
-            "net_rupees": _num(row.get("net_rupees_1_lot")) if priced else None,
-            "costs_rupees": _num(row.get("costs_rupees_1_lot")) if priced else None,
+            "triggered": bool(row.get("admitted")), "net_r": to_float(row.get("net_r")) if priced else None,
+            "gross_r": to_float(row.get("gross_r")) if priced else None,
+            "net_rupees": to_float(row.get("net_rupees_1_lot")) if priced else None,
+            "costs_rupees": to_float(row.get("costs_rupees_1_lot")) if priced else None,
             "rr": reward_risk.value(row.get("card_entry"), row.get("stop"), [row.get("target_1")], "t1",
                                     side=row.get("side")),
             "regime": row.get("regime_label") or "UNAVAILABLE", "confirmations": {}, "failures": []}

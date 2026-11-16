@@ -29,6 +29,9 @@ testpaths = ["tests"]
 norecursedirs = ["tests/fixtures", ".venv", "node_modules"]
 # T-1733: the T-1709 marker (tests/ops/test_t1709_timing_marker.py); unregistered it warned 'unknown mark'
 markers = ["timing: asserts wall-clock time; the release gate runs the file in its serial phase"]
+# Owner 16 Nov 2026: no temp tree of a finished run stays in /dev/shm (memory); see the root pytest.ini
+tmp_path_retention_policy = "none"
+tmp_path_retention_count = 1
 
 [tool.ruff]
 # Fixture repos are deliberately buggy or minimal; linters must not rewrite them.

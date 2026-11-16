@@ -576,10 +576,10 @@ def ai_state(rows: list[dict]) -> str:
 # warm window, the ai container running, Ollama answering on this host, and no successful load yet this IST day ->
 # `ai-router warm --until <end>` in the container (the same load as `mm ai on`). G9 (24 Oct 2026): the window is the one
 # hold rule (scripts/mm_policy.py day_window) over schedule anchors, so it is 08:55-15:45 on a regular day and
-# 14:00-15:50 on Muhurat Sun 8 Nov 2026 (widened to the special session's span); --until tells AIAD that end, so no
+# 14:00-15:50 on Muhurat Sun 8 Nov 2026 (widened to the special session's span); --until tells ai that end, so no
 # keep-alive lasts beyond it (ai/core/warm.py has no clock rule of its own).
 # Owner decision 30 Oct 2026 (T-2459, replacing T-2206's 30-minute idle unload): the model is loaded ONCE per
-# verified session day, so the first answer at the open is fast, and AIAD keeps it until the session end told here;
+# verified session day, so the first answer at the open is fast, and ai keeps it until the session end told here;
 # the watchdog never loads it again that day (state `ai_warm_day`). The next
 # question, or the board's Start AI, loads it when needed. A failed load is retried after AI_WARM_RETRY_S until one
 # succeeds. An unknown or pending day is never warmed (fails closed).
@@ -589,7 +589,7 @@ AI_WARM_RETRY_S = 600          # a failed load is retried after 10 minutes, not 
 IST = POLICY.session_module().IST   # the reader's zone (no second IST constant)
 # T-1271: `mm ai off` (scripts/mm.ps1 -> deploy/docker/AiMode.ps1 Set-AiManualOff) writes this marker with the IST day;
 # while it names today the market-hours load leaves the model unloaded for the rest of the window. `mm ai on` and the board's
-# Start AI (AIAD POST /v1/model/warm; AIAD clears it in its data dir, the same folder) undo it. A marker for another day is
+# Start AI (ai POST /v1/model/warm; ai clears it in its data dir, the same folder) undo it. A marker for another day is
 # ignored, so it lapses at the window end by itself.
 MANUAL_OFF_FILE = Path("aiad-state") / "ai-manual-off"
 

@@ -3133,7 +3133,7 @@ settings:
     service: tracker
   default: '3'
   label: Positions answer shared by other services
-  meaning: 'T-2258 (live 29 Oct: /api/trades/personal/positions p95 401 ms, 172 of 188 reads in 15 min from other services): the positions answer that other MIA services read (decisions monitor, risk-day, closed-trade and summary reads) is built at most once per this many seconds per filter and shared by all of them; its as_of says when it was built. Browser reads are built per request. 0 = every read builds its own.'
+  meaning: 'T-2258 (live 29 Oct: /api/trades/personal/positions p95 401 ms, 172 of 188 reads in 15 min from other services): the positions answer that other core services read (decisions monitor, risk-day, closed-trade and summary reads) is built at most once per this many seconds per filter and shared by all of them; its as_of says when it was built. Browser reads are built per request. 0 = every read builds its own.'
   unit: seconds
   range: 0-15
   risk_class: OPERATIONS
@@ -4495,7 +4495,7 @@ settings:
       ready_by_ist: CM_CAS.close
       retry_minutes: 1
   label: Jobs container schedule
-  meaning: When the jobs container starts each action on session days (IST; a trading day, a special session such as Muhurat, or a weekday the calendar cannot verify yet). Times tied to the market are schedule anchors worked out for each day (regular days, the after-close chain at 16:00 (T-2063, one pass, no night passes); hold from 08:45; retry hold from 08:15; recorder 08:50-15:40). Batch passes run at the batch slots (the runner decides what is due) and once a few minutes after the container starts, but not from the day-hold start until the first slot; no back-off retry pass from the retry-hold start until the first slot. A job waiting for a Kite login runs again as soon as the login changes. The F&O ban list is downloaded at its slots. (T-2284) NSE Clearing's combined OI (MWPL) file of the previous session is fetched at the morning combined-OI slots (schedule anchors before the day hold, 08:10 and 08:35 on a regular day), skipped once stored. The live-session recorder runs only on verified trading days, inside its window up to the F&O close, and is restarted after a crash at most max_starts times a day. (T-1206) AIAD's knowledge intake is asked every session_every_minutes inside its session window on a session day and every other_every_minutes otherwise; with AI off it is skipped. (T-2764, owner 5 Nov 2026) GIFT NIFTY is read a few times on verified trading days only, at basis_read_ist (about 15:25, the basis just before the close), night_read_ist (21:30), morning_read_ist (about 08:30; if Kite is not logged in it is skipped and tried again at morning_retry_ist, about 08:45 and 09:00) and preopen_read_ist (about 09:05), each within grace_minutes of its time; when the stack starts on a trading day before the open and no read exists for the coming open, one read is taken at once (after the Kite login, tried every startup_retry_minutes); market-data makes one read-only Kite quote call each time. (Owner 11 Nov 2026) The provisional next-session watchlist is built at build_ist (15:10 on a regular day, 5 minutes before the F&O stocks' continuous close CM_CAS 15:15; options trade to 15:40) on verified trading days, tried again every retry_minutes until ready_by_ist (15:15) if it failed; no Kite call (the collector's stored 1-minute bars).
+  meaning: When the jobs container starts each action on session days (IST; a trading day, a special session such as Muhurat, or a weekday the calendar cannot verify yet). Times tied to the market are schedule anchors worked out for each day (regular days, the after-close chain at 16:00 (T-2063, one pass, no night passes); hold from 08:45; retry hold from 08:15; recorder 08:50-15:40). Batch passes run at the batch slots (the runner decides what is due) and once a few minutes after the container starts, but not from the day-hold start until the first slot; no back-off retry pass from the retry-hold start until the first slot. A job waiting for a Kite login runs again as soon as the login changes. The F&O ban list is downloaded at its slots. (T-2284) NSE Clearing's combined OI (MWPL) file of the previous session is fetched at the morning combined-OI slots (schedule anchors before the day hold, 08:10 and 08:35 on a regular day), skipped once stored. The live-session recorder runs only on verified trading days, inside its window up to the F&O close, and is restarted after a crash at most max_starts times a day. (T-1206) ai's knowledge intake is asked every session_every_minutes inside its session window on a session day and every other_every_minutes otherwise; with AI off it is skipped. (T-2764, owner 5 Nov 2026) GIFT NIFTY is read a few times on verified trading days only, at basis_read_ist (about 15:25, the basis just before the close), night_read_ist (21:30), morning_read_ist (about 08:30; if Kite is not logged in it is skipped and tried again at morning_retry_ist, about 08:45 and 09:00) and preopen_read_ist (about 09:05), each within grace_minutes of its time; when the stack starts on a trading day before the open and no read exists for the coming open, one read is taken at once (after the Kite login, tried every startup_retry_minutes); market-data makes one read-only Kite quote call each time. (Owner 11 Nov 2026) The provisional next-session watchlist is built at build_ist (15:10 on a regular day, 5 minutes before the F&O stocks' continuous close CM_CAS 15:15; options trade to 15:40) on verified trading days, tried again every retry_minutes until ready_by_ist (15:15) if it failed; no Kite call (the collector's stored 1-minute bars).
   unit: IST times
   range: HH:MM or a schedule anchor such as CM_CAS.open-30m (invalid values stop the container from starting)
   risk_class: OPERATIONS
@@ -6002,7 +6002,7 @@ settings:
     - 2
     require_output: false
   - name: knowledge_refresh
-    module: jobs.aiad_intake
+    module: jobs.ai_intake
     args:
     - --refresh
     schedule:
@@ -6014,7 +6014,7 @@ settings:
     kite_heavy: false
     require_output: true
   - name: news_vectors
-    module: jobs.aiad_intake
+    module: jobs.ai_intake
     args:
     - --news-vectors
     schedule:
@@ -7768,7 +7768,7 @@ settings:
       - PERSONAL_TRADE
       - TRADE
   label: Alert tiers
-  meaning: Which events are CRITICAL (always shown, sound allowed) and which are ACTION (visible, quiet); the rest are INFO and collapsed. CRITICAL / ACTION apply to positions you hold (an MIA idea you entered counts); idea_action makes an activated idea's stop / invalidation visible (ACTION) even when you do not hold it (T-502); system events (a service down, T-2132) are CRITICAL whatever you hold; data events (live data lost, T-3190) are ACTION whatever you hold.
+  meaning: Which events are CRITICAL (always shown, sound allowed) and which are ACTION (visible, quiet); the rest are INFO and collapsed. CRITICAL / ACTION apply to positions you hold (a core idea you entered counts); idea_action makes an activated idea's stop / invalidation visible (ACTION) even when you do not hold it (T-502); system events (a service down, T-2132) are CRITICAL whatever you hold; data events (live data lost, T-3190) are ACTION whatever you hold.
   unit: block
   range: event names
   risk_class: DISPLAY
@@ -10291,7 +10291,7 @@ settings:
     historical: {limit_per_second: 3.0, target_per_second: 2.0}
     other: {limit_per_second: 10.0, target_per_second: 7.0}
   label: Kite request limits per endpoint class
-  meaning: 'The documented Kite Connect request limits per API key (quote 1/s, historical candles 3/s, every other read 10/s) and the target every MIA process spaces its Kite REST calls to (core/kite_limiter.py, one shared budget per endpoint class; a caller waits for its slot, within the bounds of data.kite_limiter_queue). The limits are Kite facts; the targets (at most 70 % of each limit, T-3440) are an architect choice.'
+  meaning: 'The documented Kite Connect request limits per API key (quote 1/s, historical candles 3/s, every other read 10/s) and the target every core process spaces its Kite REST calls to (core/kite_limiter.py, one shared budget per endpoint class; a caller waits for its slot, within the bounds of data.kite_limiter_queue). The limits are Kite facts; the targets (at most 70 % of each limit, T-3440) are an architect choice.'
   unit: requests per second
   range: 0 < target <= limit
   risk_class: OPERATIONS
@@ -10687,6 +10687,25 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'House conventions; no exchange source sets them and no recorded multi-leg fills exist to measure them.'
+- id: rules.multileg_paper_exits
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/multileg_certification.yaml
+    path: exits
+  default:
+    credit_stop_multiple: 2.0
+  label: Multi-leg stop of a credit structure
+  meaning: 'Owner 16 Nov 2026 night. The stop of a CREDIT multi-leg structure (a credit spread, the iron condor) in the paper record and on its Strategy idea card: exit when buying the structure back costs credit_stop_multiple times the credit received (a loss of multiple - 1 credits), never more than the structure''s max loss. The card says it in those words ("received Rs X, exit if it costs Rs 2X to close"). A debit structure keeps the template''s stop as a share of the debit paid. The research templates are unchanged.'
+  unit: times the credit received
+  range: above 1
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Read by core/shared/contracts/multileg_exits.py for the paper record exits (backtest.research.package_exit through backtest.multileg_quotes) and the Strategy idea card line; SIMULATED / PAPER rows only, nothing is gated or alerted.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'House start value 2 (the lead''s choice, a loss of one credit); no recorded multi-leg fills exist to calibrate it. A change is a new certification version.'
 - id: rules.multileg_certification
   group: rules
   source:
@@ -10701,11 +10720,12 @@ settings:
     small_edge_t: 1.0
     max_drawdown_share_of_margin: 1.5
     worst_loss_share_of_margin: 1.0
-    holdout_from: '2027-01-04'
-    holdout_to: '2027-01-29'
+    replayed_share_max: 0.5
+    holdout_from: '2026-12-15'
+    holdout_to: '2026-12-31'
     holdout_min_trades: 10
   label: Multi-leg certification rule
-  meaning: 'Owner 16 Nov 2026. When a multi-leg Strategy idea family (a template on one index) is certifiable on its LIVE paper record (stress-cost net): enough development sessions and trades, mean net above 0 with a session-clustered t at the Bonferroni bound of alpha over the variants tried, drawdown and worst loss within their shares of the margin, then a frozen out-of-sample window read once after its last day. Certifiable only; takeable needs the owner''s approval in the gate store.'
+  meaning: 'Owner 16 Nov 2026. When a multi-leg Strategy idea family (a template on one index) is certifiable on its paper record (stress-cost net): enough development sessions and trades, mean net above 0 with a session-clustered t at the Bonferroni bound of alpha over the variants tried, drawdown and worst loss within their shares of the margin, then a frozen out-of-sample window read once after its last day and once its trades have closed. Owner 16 Nov 2026 night ("see if you can expedite it"): the development record may count ideas the live proposer forms on RECORDED quote tapes of past sessions (the set replayed from recorded quotes, its own table) for at most replayed_share_max of the required sessions and of the required trades, newest sessions first; the forward paper record supplies the rest and the window is read on forward rows only. Why at most half: a replayed idea uses the same proposer, quotes and engine but was never shown live and the tapes hold only contracts the app happened to read, so the forward record stays the larger part of the evidence. The window 15 - 31 Dec 2026 is the first forward window after the rule and the templates were frozen (17 Nov 2026): one idea per family per session means 30 trades need 30 sessions, 10 may be replayed, so the forward record runs 16 Nov - 14 Dec and the window holds 12 sessions (25 Dec is a holiday); before it was 4 - 29 Jan 2027. Every other test is unchanged. Certifiable only; takeable needs the owner''s approval in the gate store.'
   unit: block
   range: see keys
   risk_class: TRADING_RULE
@@ -10921,6 +10941,67 @@ settings:
   enforcement_evidence: ai/src/aiad/news/extract.py daily_cap, _take_call; ai/tests/test_news_extract.py
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: storage.gate_versions
+  group: data
+  source:
+    kind: yaml
+    file: core/config/storage_retention.yaml
+    path: gate_versions
+  default:
+    enabled: false
+    keep_newest: 5
+  label: Old backtest gate versions (retention)
+  meaning: 'DB audit 17 Nov 2026: the backtest gate store keeps every config version''s results (50 versions, ~350 MB on 16 Nov, ~10 MB per new version). With enabled, the after-close job run_retention keeps the newest keep_newest versions, the current one, a running one and every version a certification, approval or go-live press names; the cells and example trades of the others are packed for the external drive and removed only behind its verified copy, then the file is compacted.'
+  unit: block (switch, versions)
+  range: 'keep_newest >= 1'
+  risk_class: OPERATIONS
+  status: DECISION_PENDING
+  enforcement: ENFORCED
+  enforcement_evidence: core/backtest/sandbox/store_retention.py gate_plan, gate_night; core/backtest/tests/test_db_audit_store_retention.py
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'Owner review: is 5 the right number, and may it be switched on? Also needs Mirror-Archive.ps1 to copy gate-versions=* packages (lead).'
+- id: storage.migration_backups
+  group: data
+  source:
+    kind: yaml
+    file: core/config/storage_retention.yaml
+    path: migration_backups
+  default:
+    enabled: false
+    keep_newest: 2
+    keep_days: 14
+  label: Copies made before database upgrades (retention)
+  meaning: 'DB audit 17 Nov 2026: each database upgrade keeps a full copy (backups/*.bak, 2.3 GB on 16 Nov, no rule). With enabled, run_retention keeps the newest keep_newest copies of each database and every copy younger than keep_days; older ones are packed for the external drive and removed only behind its verified copy. Only folders the jobs container may write are reached.'
+  unit: block (switch, copies, days)
+  range: 'keep_newest >= 1, keep_days >= 1'
+  risk_class: OPERATIONS
+  status: DECISION_PENDING
+  enforcement: ENFORCED
+  enforcement_evidence: core/backtest/sandbox/store_retention.py backup_candidates, backups_night; core/backtest/tests/test_db_audit_store_retention.py
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'Owner review: 2 copies and 14 days, and switching it on. Also needs Mirror-Archive.ps1 to copy migration-backup=* packages (lead).'
+- id: storage.compaction
+  group: data
+  source:
+    kind: yaml
+    file: core/config/storage_retention.yaml
+    path: compaction
+  default:
+    min_free_mb: 200
+    min_free_ratio: 0.2
+  label: Gate store compaction after the old versions leave
+  meaning: 'After storage.gate_versions removed rows, shared.observability.compaction gives the space back: one full VACUUM when at least min_free_mb and min_free_ratio of the file are free, afterwards PRAGMA incremental_vacuum. The same values as the operations database''s compaction.'
+  unit: block (MB, ratio)
+  range: 'min_free_mb > 0, 0 < min_free_ratio <= 1'
+  risk_class: OPERATIONS
+  status: OWNER_CHOICE
+  choice: 'T-1023: an operations bound of the app itself (disk housekeeping); no market behaviour is measured by it.'
+  enforcement: ENFORCED
+  enforcement_evidence: core/backtest/sandbox/store_retention.py night -> shared.observability.compaction.compact
+  decided_by: ARCHITECT
+  how_to_change: 'Ask your developer or assistant to make the change.'
 ignored:
 - file: core/config/strategy_ideas.yaml
   pattern: schema_version
@@ -11450,10 +11531,10 @@ code_constants:
      meaning: "below this a held-out cell supports no verdict beyond 'no edge'"}
   - {file: core/strategy_lab/user_replay.py, name: ATR_LEN, class: TRADING_VALUE, value: 14, status: UNVALIDATED,
      meaning: "ATR length (Wilder's 14, a convention)"}
-  - {file: core/ideas/aiad_validation.py, class: OPERATIONS, names: ["COOLDOWN_SECONDS", "DEADLINE_SECONDS", "IDEA_FRESHNESS_SLACK_SECONDS", "MAX_PENDING"],
+  - {file: core/ideas/ai_validation.py, class: OPERATIONS, names: ["COOLDOWN_SECONDS", "DEADLINE_SECONDS", "IDEA_FRESHNESS_SLACK_SECONDS", "MAX_PENDING"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/aiad_text.py, class: OPERATIONS, names: ["ANSWER_BUDGET_S", "EXPLAIN_BUDGET_S", "GENERATE_BUDGET_S", "NETWORK_MARGIN_S", "OFF_PROBE_TIMEOUT_S", "OFF_RECHECK_S"],
-     reason: "T-2451: the time budget sent to AIAD with each AI text request and the network margin on top; T-3040: how often and how long the model read is tried while the AI is off: plumbing with no trading value"}
+  - {file: core/ideas/ai_text.py, class: OPERATIONS, names: ["ANSWER_BUDGET_S", "EXPLAIN_BUDGET_S", "GENERATE_BUDGET_S", "NETWORK_MARGIN_S", "OFF_PROBE_TIMEOUT_S", "OFF_RECHECK_S"],
+     reason: "T-2451: the time budget sent to ai with each AI text request and the network margin on top; T-3040: how often and how long the model read is tried while the AI is off: plumbing with no trading value"}
   - {file: core/ideas/alert_acks.py, class: OPERATIONS, names: ["ACK_WINDOW_MAX_DAYS", "ACK_WINDOW_SESSIONS", "DEFAULT_LOOKBACK_HOURS", "DEFAULT_SNOOZE_MINUTES", "MAX_DISMISS", "MAX_FIELD"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/budget_report.py, class: OPERATIONS, names: ["EXIT_CONFIG_ERROR", "MIN_PATH_READS", "TOP_PATHS"],
@@ -11462,7 +11543,7 @@ code_constants:
      reason: "T-3495: how often the AI use mark for the host watchdog is rewritten at most: plumbing with no trading value"}
   - {file: core/ideas/operations_logs.py, class: OPERATIONS, names: ["DAY_SCAN_MAX_BYTES", "PINNED_MAX", "SCAN_MAX"],
      reason: "T-3414: how many log rows the Logs read scans, returns and pins; T-3477: the bytes one Whole day answer reads: plumbing with no trading value"}
-  - {file: core/ideas/operations.py, class: OPERATIONS, names: ["SLOW_CACHE_SECONDS"],
+  - {file: core/ideas/operations.py, class: OPERATIONS, names: ["SLOW_CACHE_SECONDS", "SLOW_SETTLED_SAVE_SECONDS", "SLOW_SETTLED_VERSION"],
      reason: "T-1661 dev tooling: how often the slow pages/APIs list and the 24 h request rows are recomputed (cache ages): plumbing with no trading value"}
   - {file: core/ideas/alert_history.py, class: OPERATIONS, names: ["MAX_TEXT", "SCAN_LIMIT", "SYNC_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
@@ -11486,6 +11567,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/backtest_freshness.py, class: OPERATIONS, names: ["_CACHE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/kept_on_disk.py, class: OPERATIONS, names: ["SCHEMA"],
+     reason: "DB audit 17 Nov 2026: the format number of a kept read answer on disk; plumbing with no trading value"}
   - {file: core/ideas/backtest_view.py, class: OPERATIONS, names: ["REGISTER_MAX_AGE_S", "DEFAULT_RETRY"],
      reason: "T-3273: how often the Backtest page's kept register part is rebuilt behind the read (a cache age); T-3545: the fallback copy of config/ideas.yaml backtest_view_retry (row ops.backtest_view_retry), used only when the file is unreadable: plumbing with no trading value"}
   - {file: core/ideas/alerts/news_context.py, class: OPERATIONS, names: ["FETCH_TIMEOUT_S", "RETRY_SECONDS", "LATER_SECONDS", "MAX_READS_PER_RUN", "MAX_LINKS"],
@@ -11768,6 +11851,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/backtest/sandbox/run_retention.py, class: OPERATIONS, names: ["GZIP_LEVEL", "KEEP_DESK_STORES", "MAX_WAITING_PACKAGES"],
      reason: "T-3112 file retention: how many test runs stay whole on disk, how many packages may wait for the external drive, the gzip level; no trading value"}
+  - {file: core/backtest/sandbox/store_retention.py, class: OPERATIONS, names: ["GZIP_LEVEL", "MAX_WAITING_PACKAGES"],
+     reason: "DB audit 17 Nov 2026 store retention: how many packages may wait for the external drive, the gzip level; no trading value"}
   - {file: core/collector/bars.py, class: MATH, names: ["TF_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
   - {file: core/collector/bars_read.py, class: OPERATIONS, names: ["BARS_READ_MAX", "HOLES_KEPT", "IDLE_FINAL_MARGIN_S", "IDLE_MAX_TICK_AGE_S"],

@@ -1,13 +1,4 @@
-from src.services.news_context import india_channels
-
-def test_oil_transmission_is_conditional_and_informational():
-    result = india_channels('Brent oil rises on shipping disruption')
-    assert result and result[0]['evidence_type'] == 'POSSIBLE_TRANSMISSION_NOT_PROVEN_CAUSATION'
-    assert 'may affect' in result[0]['interpretation']
-    assert all('signal' not in row for row in result)
-
-def test_no_effect_is_invented_for_unrelated_story():
-    assert india_channels('A new museum opens') == []
+"""The stored news page: an explicit publication window, the publication time kept, ai's India channels passed through."""
 
 
 def test_news_publication_window_is_explicit_and_does_not_retimestamp(monkeypatch):
@@ -22,3 +13,4 @@ def test_news_publication_window_is_explicit_and_does_not_retimestamp(monkeypatc
     assert [row['id'] for row in recent['items']]==['1']
     assert [row['id'] for row in older['items']]==['1','5']
     assert older['items'][1]['publishedAt']==items[1]['publishedAt']
+    assert recent['items'][0]['indiaImpact'] == []   # the channels are ai's, stored with the story; none here

@@ -1,15 +1,15 @@
 # Strategy-class library (T-225 / R-071, docs/designs/T-225-backtest-gate.md section 2). Read by
 # backtest/core/gate_store.py (load_strategies) and, from Batch 2, by the pre-inbox backtest gate.
 #
-# Nothing here generates, sizes, approves or routes a trade, and nothing here was fitted to MIA data: the rules
+# Nothing here generates, sizes, approves or routes a trade, and nothing here was fitted to core data: the rules
 # and parameters are the published ones. Changes go through T-187 (candidate config -> development/walk-forward
 # -> one-time holdout -> user approval), and every change bumps the gate config_version.
 #
 # status (per strategy class):
-#   PUBLISHED_PRIOR - published, reputable evidence exists. This is only a literature prior, never MIA's proof;
+#   PUBLISHED_PRIOR - published, reputable evidence exists. This is only a literature prior, never core's proof;
 #               the family x regime cell still needs a passing Indian-data certification.
 #   UNPROVEN  - no published rule set; such a family can never reach approval while the gate enforces (D2).
-#   DISABLED  - listed for completeness, never evaluated (e.g. conflicts with MIA's entry-time rules, D5).
+#   DISABLED  - listed for completeness, never evaluated (e.g. conflicts with core's entry-time rules, D5).
 #   VALIDATED - (none today) needs citation_verified: true and evidence entries {url, title, retrieved: YYYY-MM-DD}
 #               from a DOI / journal or exchange host (T-1239, tests/ops/architecture/test_rule_citations.py).
 # Every eligibility list below is an UNCALIBRATED hypothesis taken from the cited literature; the 10-year
@@ -119,7 +119,7 @@ classes:
 # (Carr & Wu 2009, Variance Risk Premiums, Review of Financial Studies 22(3)). Option buying is only a VEHICLE for
 # an underlying strategy that is proven on its own; it is never a strategy in itself.
 
-# MIA idea family -> strategy class. mapping: exact | variant | approximate | none.
+# core idea family -> strategy class. mapping: exact | variant | approximate | none.
 # status is the family's own status: the class status when mapped, UNPROVEN when not or when the mapping is not shown
 # to hold (T-943: an UNPROVEN family is never certified and its verdict is HOLD UNPROVEN_FAMILY; a label only,
 # never a hold, D-013). class / mapping stay as they are: rule_version.py hashes every key but status, so

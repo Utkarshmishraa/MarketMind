@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from ideas import security_guards as sg
 from ideas.config_snapshot import ConfigSnapshot, EVENT
 
-MIA = Path(__file__).resolve().parents[2]
+CORE = Path(__file__).resolve().parents[2]
 
 
 def test_framing_headers_set_and_not_overridden():
@@ -117,13 +117,13 @@ def _imports(root: Path):
 
 def test_orchestrator_never_imports_server_or_aiad():
     server_top = {"src", "server", "aiad", "routers", "strategies"}
-    bad = sorted({f"{p.relative_to(MIA)}: {m}" for p, m in _imports(MIA / "ideas") if m in server_top})
+    bad = sorted({f"{p.relative_to(core)}: {m}" for p, m in _imports(CORE / "ideas") if m in server_top})
     assert not bad, bad
 
 
 def test_server_never_imports_orchestrator():
     # The one exception (server/tools/verify_equity_references.py, an offline script) was deleted in the 22 Oct sweep.
-    bad = sorted({f"{p.relative_to(MIA)}: {m}" for p, m in _imports(MIA / "broker")
+    bad = sorted({f"{p.relative_to(core)}: {m}" for p, m in _imports(CORE / "broker")
                   if m in {"ideas", "trades", "aiad"}})
     assert not bad, bad
 
@@ -136,13 +136,13 @@ def test_t457_ctx_uses_wal_and_busy_timeout(tmp_path):
 
 # ---- T-453 (01 §4.7, P2-8): the Telegram formatter lives in shared.contracts, not in the notifier ----
 def test_t453_orchestrator_never_imports_telegram_bot():
-    bad = sorted({f"{p.relative_to(MIA)}: {m}" for p, m in _imports(MIA / "ideas") if m == "telegram_bot"})
+    bad = sorted({f"{p.relative_to(core)}: {m}" for p, m in _imports(CORE / "ideas") if m == "telegram_bot"})
     assert not bad, bad
 
 
 def test_t453_notify_format_is_pure():
     # T-1183: the Telegram notifier is gone; the formatter is used by the approval inbox only
-    mods = {m for _, m in _imports(MIA / "shared" / "contracts")}
+    mods = {m for _, m in _imports(CORE / "shared" / "contracts")}
     assert not mods & {"ideas", "telegram_bot", "httpx", "src", "trades"}, mods
 
 
@@ -152,17 +152,17 @@ T453_GOLDEN = [   # captured from the former notifier's _format_message before t
       "setup": {"watch_level": 22400, "entry_trigger": 22450, "invalidation": 22350, "entry": 100.5, "stop": 80,
                 "target_1": 130, "target_2": 160, "underlying_invalidation": 22300},
       "trade_id": "T1", "premium": 101.2, "provider_symbol": "NIFTY26O0622450CE", "event_timestamp": "2026-10-05T05:30:00Z"},
-     "Market Inteli Assist — [ALERT CE]\nInstrument: NIFTY\nWatch level: 22400\nEntry trigger: 22450\n"
+     "MarketMind — [ALERT CE]\nInstrument: NIFTY\nWatch level: 22400\nEntry trigger: 22450\n"
      "Rule stop: 22350\nTrade ID: T1\nOption premium: 101.2\nContract: NIFTY26O0622450CE\nPremium entry: 100.5\n"
      "Premium stop: 80\nTarget 1: 130\nTarget 2: 160\nRule stop on the underlying: 22300\nTime: 2026-10-05 11:00:00 IST\n"
      "Decision support only: MarketMind never places orders."),
     ({"event_type": "TRADE_CLOSED", "instrument": "BANKNIFTY", "mode": "PAPER", "created_at": "2026-10-05T10:00:00+05:30"},
-     "Market Inteli Assist — [TRADE_CLOSED]\nInstrument: BANKNIFTY\nMode: PAPER\nTime: 2026-10-05 10:00:00 IST\n"
+     "MarketMind — [TRADE_CLOSED]\nInstrument: BANKNIFTY\nMode: PAPER\nTime: 2026-10-05 10:00:00 IST\n"
      "(PAPER trade — simulated, not real capital)"),
     ({"decision": "NO_TRADE", "mode": "LIVE", "event_timestamp": "not a time"},
-     "Market Inteli Assist — [NO TRADE]\nInstrument: UNKNOWN\nMode: LIVE\nTime: Unavailable\n"
+     "MarketMind — [NO TRADE]\nInstrument: UNKNOWN\nMode: LIVE\nTime: Unavailable\n"
      "Decision support only: MarketMind never places orders."),
-    ({}, "Market Inteli Assist — [UNKNOWN]\nInstrument: UNKNOWN\nTime: Unavailable\n"
+    ({}, "MarketMind — [UNKNOWN]\nInstrument: UNKNOWN\nTime: Unavailable\n"
          "Decision support only: MarketMind never places orders."),
 ]
 

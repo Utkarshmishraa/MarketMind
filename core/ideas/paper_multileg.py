@@ -8,8 +8,12 @@ charges once per leg, the stress cost model), so a live out-of-sample record acc
 
 One owner, no second ledger: the rows live in the paper ledger's file (ideas/paper_ledger.py), table ``paper_multileg``
 (+ ``paper_multileg_runs``), written by the same after-close batch job (``paper_ledger``, jobs container, off-market)
-right after the single-leg rows. A row is CLOSED or NOT_FORMED once and never rewritten; an OPEN row is walked again on
-every run until its exit. The run then evaluates the certification rule of every family (backtest.multileg_certify) and
+right after the single-leg rows. A row is CLOSED or NOT_FORMED once and never rewritten (a NOT_FORMED row of an older
+outcome engine, multileg_quotes.ENGINE, is walked again once); an OPEN row is walked again on every run until its exit.
+
+Owner 16 Nov 2026 night: the set "replayed from recorded quotes" (backtest.multileg_retro: the live proposer code on past
+sessions' quote tapes) lives in its own table ``paper_multileg_replayed`` (same columns, provenance REPLAYED), never in
+``paper_multileg``; the certification rule counts it only up to its cap (multileg_certify.counted_replayed). The run then evaluates the certification rule of every family (backtest.multileg_certify) and
 writes its report under the backtest data root, which the Desk's Strategy ideas read.
 """
 from __future__ import annotations
@@ -31,6 +35,12 @@ CREATE TABLE IF NOT EXISTS paper_multileg (
   stress_cost REAL, net_stress REAL, margin REAL, margin_basis TEXT, return_on_margin REAL, max_loss REAL,
   max_profit REAL, expiry TEXT, row_json TEXT NOT NULL, built_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS paper_multileg_cell ON paper_multileg(template, underlying, session);
+CREATE TABLE IF NOT EXISTS paper_multileg_replayed (
+  alert_id TEXT PRIMARY KEY, session TEXT NOT NULL, provenance TEXT NOT NULL, template TEXT, underlying TEXT,
+  decided_at TEXT, state TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('OPEN','CLOSED','NOT_FORMED')),
+  outcome TEXT, reason TEXT, entered_at TEXT, exit_day TEXT, sessions_held INTEGER, gross REAL, charges REAL, net REAL,
+  stress_cost REAL, net_stress REAL, margin REAL, margin_basis TEXT, return_on_margin REAL, max_loss REAL,
+  max_profit REAL, expiry TEXT, row_json TEXT NOT NULL, built_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS paper_multileg_runs (
   session TEXT PRIMARY KEY, built_at TEXT NOT NULL, rows INTEGER NOT NULL, closed INTEGER NOT NULL,
   open INTEGER NOT NULL, not_formed INTEGER NOT NULL, report TEXT);
@@ -38,6 +48,8 @@ CREATE TABLE IF NOT EXISTS paper_multileg_runs (
 COLUMNS = ("alert_id", "session", "provenance", "template", "underlying", "decided_at", "state", "status", "outcome",
            "reason", "entered_at", "exit_day", "sessions_held", "gross", "charges", "net", "stress_cost", "net_stress",
            "margin", "margin_basis", "return_on_margin", "max_loss", "max_profit", "expiry", "row_json", "built_at")
+REPLAYED_TABLE = "paper_multileg_replayed"
+LIVE, REPLAYED = "LIVE", "REPLAYED"
 REFRESH_SESSIONS = 40   # how far back OPEN rows are walked again (a 5-session time stop, a monthly expiry at most)
 
 
@@ -65,10 +77,10 @@ def status_of(row: dict) -> str:
     return "CLOSED" if row.get("outcome") in mq.CLOSED else "OPEN"
 
 
-def record(row: dict, session: str, built_at: str) -> dict:
+def record(row: dict, session: str, built_at: str, provenance: str = LIVE) -> dict:
     """One engine row as a table row (the whole engine row kept in row_json)."""
     out = {k: row.get(k) for k in COLUMNS}
-    out.update({"alert_id": row["id"], "session": session, "provenance": "LIVE", "status": status_of(row),
+    out.update({"alert_id": row["id"], "session": session, "provenance": provenance, "status": status_of(row),
                 "max_loss": row.get("max_loss") if isinstance(row.get("max_loss"), (int, float)) else None,
                 "max_profit": row.get("max_profit") if isinstance(row.get("max_profit"), (int, float)) else None,
                 "row_json": json.dumps(row, sort_keys=True, default=str), "built_at": built_at})
@@ -76,15 +88,31 @@ def record(row: dict, session: str, built_at: str) -> dict:
 
 
 def stored(conn) -> list[dict]:
-    """Every stored engine row (row_json), oldest decision first."""
-    return [json.loads(r[0]) for r in conn.execute("SELECT row_json FROM paper_multileg ORDER BY decided_at, alert_id")]
+    """Every stored engine row (row_json) with its ``provenance`` (LIVE: the forward paper record; REPLAYED: the set
+    replayed from recorded quotes, its own table), oldest decision first."""
+    out = []
+    for table in ("paper_multileg", REPLAYED_TABLE):
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone() is None:
+            continue
+        out += [{**json.loads(raw), "provenance": prov}
+                for raw, prov in conn.execute(f"SELECT row_json, provenance FROM {table}")]
+    return sorted(out, key=lambda r: (str(r.get("decided_at") or ""), str(r.get("id") or "")))
+
+
+def store_replayed(ledger, rows: list[dict], session_of: dict, built_at: str) -> int:
+    """Write the replayed-from-recorded-quotes rows into their own table (never ``paper_multileg``); returns how many."""
+    table = [record(r, session_of[r["id"]], built_at, REPLAYED) for r in rows]
+    with ledger.connect() as conn:
+        conn.executescript(TABLE)
+        conn.executemany(f"INSERT OR REPLACE INTO {REPLAYED_TABLE} ({', '.join(COLUMNS)}) VALUES "
+                         f"({', '.join('?' * len(COLUMNS))})", [tuple(t[k] for k in COLUMNS) for t in table])
+    return len(table)
 
 
 def cells() -> list[tuple[str, str]]:
-    """Every family the Desk proposes: (template, index) of config/strategy_ideas.yaml ``proposer``."""
-    from ideas.ideas.strategy_ideas.live import load_config
-    cfg = load_config()
-    return [(t, u) for t in cfg.get("templates") or [] for u in cfg.get("underlyings") or []]
+    """Every family the Desk proposes (backtest.multileg_certify.proposer_cells: config/strategy_ideas.yaml)."""
+    from backtest.multileg_certify import proposer_cells
+    return proposer_cells()
 
 
 def run(store, ledger, run_day: date, tape_roots=None, costs_cfg: dict | None = None, now: datetime | None = None,
@@ -103,9 +131,12 @@ def run(store, ledger, run_day: date, tape_roots=None, costs_cfg: dict | None = 
     with ledger.connect() as conn:
         conn.executescript(TABLE)
         open_sessions = [r[0] for r in conn.execute(
-            "SELECT DISTINCT session FROM paper_multileg WHERE status='OPEN' AND session<? ORDER BY session DESC LIMIT ?",
-            (run_day.isoformat(), REFRESH_SESSIONS))]
-        done = {r[0] for r in conn.execute("SELECT alert_id FROM paper_multileg WHERE status!='OPEN'")}
+            "SELECT DISTINCT session FROM paper_multileg WHERE (status='OPEN' OR (status='NOT_FORMED' AND "
+            "COALESCE(json_extract(row_json, '$.engine'), '') != ?)) AND session<? ORDER BY session DESC LIMIT ?",
+            (mq.ENGINE, run_day.isoformat(), REFRESH_SESSIONS))]
+        done = {r[0] for r in conn.execute(
+            "SELECT alert_id FROM paper_multileg WHERE status='CLOSED' OR (status='NOT_FORMED' AND "
+            "json_extract(row_json, '$.engine') = ?)", (mq.ENGINE,))}
     sessions = sorted({*open_sessions, run_day.isoformat()})
     with store.connect() as conn:
         alerts = [a for a in strategy_alerts(conn, sessions) if a["alert_id"] not in done]

@@ -1,4 +1,4 @@
-# NSE session schedule: the ONE source of exchange session timings for every MIA service (T-360, decision D-003).
+# NSE session schedule: the ONE source of exchange session timings for every core service (T-360, decision D-003).
 #
 # Read ONLY through core/shared/session.py (standard library, no package imports between services). Every service
 # (Orchestrator, signal engine, Insight data, Server, Trade Tracker, batch scheduler) parses this same file.
@@ -13,7 +13,7 @@
 #     a sexagesimal integer in YAML 1.1). Times are IST, "HH:MM", windows are [start, end) end-exclusive.
 #
 # Segments:
-#   CM_CAS     equity cash, stocks with derivatives on any exchange (closing auction stocks; all MIA F&O stocks)
+#   CM_CAS     equity cash, stocks with derivatives on any exchange (closing auction stocks; all core F&O stocks)
 #   CM_NONCAS  equity cash, stocks without derivatives
 #   FO         equity derivatives (index and stock futures/options)
 #   INDEX      published index values (an index has no trades; its value is computed from constituent LTPs)

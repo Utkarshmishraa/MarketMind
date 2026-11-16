@@ -2,7 +2,7 @@
 "AI is off: start it on System" when the AI service is stopped, like the status line (T-1195).
 
 Root cause: ai_gateway._generate swallowed the refused connection and returned "", so the panels showed an empty
-summary; the news read said "AIAD did not answer (ConnectError)" and the System model call "AI service unreachable
+summary; the news read said "ai did not answer (ConnectError)" and the System model call "AI service unreachable
 (ConnectError): it may be off". All three now read core/ai_state. A host that runs the AI always keeps the failure
 wording. SIMULATED transport; no AI, no Kite, no orders."""
 from __future__ import annotations
@@ -32,7 +32,6 @@ def test_a_stopped_ai_says_off_in_every_text_panel(monkeypatch):
     items = [{"signal": "BULLISH", "title": "SIMULATED headline"}]
     assert ai_gateway.summarise_news(items, ticker="SIMCO") == ai_state.AI_OFF_TEXT
     assert ai_gateway.analyse_holding("SIMCO", {"trend": "UP"}) == ai_state.AI_OFF_TEXT
-    assert ai_gateway.explain_forecast({"balance": 1}) == ai_state.AI_OFF_TEXT
     assert ai_gateway.last_telemetry()["error"] == ai_state.AI_OFF_TEXT
 
 

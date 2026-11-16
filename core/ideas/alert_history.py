@@ -23,8 +23,6 @@ All SQLite access goes through ``Repository.connect()`` (WAL + busy_timeout). Mi
 """
 from __future__ import annotations
 
-import csv
-import io
 import json
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -40,8 +38,6 @@ MARK_STATES = ("COLLAPSED", "CAPPED", "ACKED", "SNOOZED")
 TIERS = ("critical", "action", "info")
 SCAN_LIMIT = 20000
 MAX_TEXT = 200
-CSV_FIELDS = ("event_id", "session", "event_at", "tier", "event_type", "category", "status", "symbol", "tradingsymbol",
-              "name", "position_id", "idea_id", "summary", "collapsed", "capped", "acked", "snoozed")
 DEFAULT_CAP = {"default": None, "min": 1, "max": 200, "choices": [5, 10, 20, 30, 50]}
 
 
@@ -335,23 +331,6 @@ class AlertHistory:
                 self._synced.pop(min(self._synced))
         return new
 
-    def mark(self, items: list[dict], source: str = "dashboard") -> int:
-        """Append display facts; the first (event_id, state) is kept. Unknown states are refused."""
-        self.ensure()
-        clean = []
-        for item in items[:2000]:
-            state, event_id = _text(item.get("state")).upper(), _text(item.get("event_id"))
-            if state not in MARK_STATES:
-                raise HistoryError(f"state must be one of {list(MARK_STATES)}")
-            if event_id:
-                clean.append((event_id, state))
-        now, src, new = self._now().isoformat(), _text(source) or "dashboard", 0
-        with self.repo.connect() as c:
-            for event_id, state in clean:
-                new += c.execute("INSERT OR IGNORE INTO alert_history_marks (event_id, state, marked_at, source) "
-                                 "VALUES (?,?,?,?)", (event_id, state, now, src)).rowcount or 0
-        return new
-
     # ── reading ───────────────────────────────────────────────────────────────────────────────────────────────────
     def day(self, day: str, sync: bool = True, steps=None) -> dict:
         """``steps`` (a StepTimer, T-3065): the sync, the stored rows, the states now, the contracts, the shaping."""
@@ -420,15 +399,6 @@ class AlertHistory:
                         "event_at is when it fired; recorded_at is when this list copied it, not when anyone received it. "
                         "acked is the only sign that a person saw it. "
                         "Study data only: nothing here approves or places an order."}
-
-    def csv(self, day: str) -> str:
-        body = self.day(day)
-        buf = io.StringIO()
-        writer = csv.DictWriter(buf, fieldnames=CSV_FIELDS, extrasaction="ignore", lineterminator="\n")
-        writer.writeheader()
-        for r in reversed(body["items"]):   # oldest first for study
-            writer.writerow({k: ("1" if r[k] is True else "0" if r[k] is False else r[k]) for k in CSV_FIELDS})
-        return buf.getvalue()
 
     # ── the per-user daily cap (UI preference shared by every device) ─────────────────────────────────────────────
     def cap(self) -> dict:

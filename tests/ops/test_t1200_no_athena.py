@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 WORD = re.compile(r"athena", re.IGNORECASE)
 
 # Historical records: what was said or measured at the time; rewriting them would falsify the record.
-# T-2529 (31 Oct 2026): the handovers, handoffs, release notes, transformation ledger and the founding AIAD docs were
+# T-2529 (31 Oct 2026): the handovers, handoffs, release notes, transformation ledger and the founding ai docs were
 # deleted in the docs consolidation (git history keeps them), so their entries are gone.
 HISTORY = (
     "docs/board.json",                      # the task database dump (ticket text written at the time)
@@ -21,7 +21,7 @@ HISTORY = (
     "docs/designs/",                        # design records of shipped tickets
     "docs/architecture/target-2026-10/MASTER-SPEC.md",   # the frozen target specification
     "evidence/",                            # captured evidence
-    "core/evidence/",                        # captured evidence (MIA)
+    "core/evidence/",                        # captured evidence (core)
     "ai/docs/evaluation/knowledge_heldout_v1.json",   # frozen evaluation corpus (T-118 scores depend on its text)
 )
 SELF = "tests/ops/test_t1200_no_athena.py"

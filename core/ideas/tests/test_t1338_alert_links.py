@@ -1,13 +1,13 @@
 """T-1338 (live 22 Oct 13:35-13:43): HDFCBANK26NOV690PE, TMPV26NOV270PE and RADICO26NOV4200PE were bought on the exact
 contracts of alerted LIVE ideas (750ba83d, 098a1bf6, 81141d5b) minutes after the alerts; no link was recorded, so the
-Desk and the review could not compare the fill with MIA's plan and the Tracker planned each fill again.
+Desk and the review could not compare the fill with core's plan and the Tracker planned each fill again.
 
 Root cause: the only automatic link (monitor.auto_link, AUTO_SYMBOL) matches a position to a WAITING_ENTRY link, and a
 WAITING_ENTRY link exists only after the card is approved in Ideas (create_link_on_approval). None of the three
 cards was approved, so there was nothing to match; the exact-contract match existed only as a read-only hint
-("matches MIA idea (not approved)") and as personal_match's derived SESSION_MATCH, never as a link.
+("matches core idea (not approved)") and as personal_match's derived SESSION_MATCH, never as a link.
 
-Fix: the worker pass links an OPEN BUY on the exact tradingsymbol (and exchange) of an idea whose entry card MIA put up
+Fix: the worker pass links an OPEN BUY on the exact tradingsymbol (and exchange) of an idea whose entry card core put up
 today, bought at or after that card, as an ENTERED link with basis AUTO_ALERT (no approval time, labelled "linked
 automatically (alerted, not approved)"); the Tracker's levels then are that idea's plan, labelled as such. Never a
 different strike or expiry; two alerted ideas on one contract stay unlinked with the reason. Every idea and position
@@ -43,7 +43,7 @@ def env(tmp_path, monkeypatch):
 
 
 def alert(store, idea_id: str, symbol: str, token: int, hm: str) -> dict:
-    """Save an idea and put its entry card up at ``hm`` IST (received_at: when MIA put the card up)."""
+    """Save an idea and put its entry card up at ``hm`` IST (received_at: when core put the card up)."""
     created = store.save_ideas([make_idea(idea_id, symbol, token, hm)])
     card = next(c for c in created if c["payload"]["event_type"] == "IDEA")
     with store.inbox.connect() as conn:

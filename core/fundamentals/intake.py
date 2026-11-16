@@ -257,7 +257,7 @@ def list_ai_filings(symbol: str, *, days: int, transport: httpx.BaseTransport | 
     Raises httpx errors to the caller, which isolates them (AI off = this source gives nothing tonight)."""
     import os
 
-    from shared.contracts.aiad_client import client_token
+    from shared.contracts.ai_client import client_token
     base = os.getenv("AIAD_URL", "http://127.0.0.1:8766").strip().rstrip("/")
     token = client_token("SCHEDULER_AIAD_TOKEN_FILE")
     if not token:

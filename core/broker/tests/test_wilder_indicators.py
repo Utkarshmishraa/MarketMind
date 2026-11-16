@@ -74,7 +74,7 @@ def test_rsi_is_not_the_simple_rolling_variant():
 
 def test_flat_series_rsi_follows_the_one_rule_100_not_50_not_undefined():
     """T-958: the audited rule (Wilder / Pine ta.rsi / oracle rsi_wilder): average loss 0 -> 100, flat window included.
-    Before T-958 this adapter returned NaN for a flat window while the MIA engines returned 100."""
+    Before T-958 this adapter returned NaN for a flat window while the core engines returned 100."""
     out = list(wi.rsi([100.0] * 40, 14))
     assert all(math.isnan(v) for v in out[:14]) and all(v == 100.0 for v in out[14:])
     assert out[14:] == _oracle().rsi_wilder([100.0] * 40, 14)[14:]

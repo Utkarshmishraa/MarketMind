@@ -271,15 +271,15 @@ def _post(client, path, json=None):
 
 
 def test_link_routes_never_freeze_the_loop(tmp_path, monkeypatch):
-    """link enter / unlink / skip: link_or_404 (read) and link_transition (write) were sync helpers in async defs."""
+    """link enter / skip: link_or_404 (read) and link_transition (write) were sync helpers in async defs."""
     from ideas.tests.test_monitor_links import approve, make_idea, position
     client, store, tracker = _router_app(tmp_path, monkeypatch)
     link = approve(store, make_idea("a", "X26OCT100CE", 1), "10:05")
+    other = approve(store, make_idea("b", "Y26OCT100CE", 1), "10:06")
     tracker.items = [position("p1", "X26OCT100CE", "10:02")]
-    lid = link["link_id"]
+    lid, oid = link["link_id"], other["link_id"]
     steps = [(f"/api/ideas/links/{lid}/enter", {"position_id": "p1", "note": "SIMULATED"}, "ENTERED"),
-             (f"/api/ideas/links/{lid}/unlink", {"note": "SIMULATED wrong link"}, "WAITING_ENTRY"),
-             (f"/api/ideas/links/{lid}/skip", {"note": "SIMULATED not taking it"}, "SKIPPED")]
+             (f"/api/ideas/links/{oid}/skip", {"note": "SIMULATED not taking it"}, "SKIPPED")]
     for path, body, state in steps:
         response = no_sqlite_on_the_loop(_post(client, path, body), path)
         assert response.status_code == 200, response.text

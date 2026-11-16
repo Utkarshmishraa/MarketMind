@@ -1,7 +1,7 @@
 """GET /api/ideas/personal/closed: the user's closed legs for the desk v2 Review card (8 Oct 2026).
 
 Read-only pass-through of the Trade Tracker's own closed-leg records (`/api/trades/personal/positions?status=all`),
-limited to the fields the "what happened, what to learn" card needs: the MIA rule stop recorded at entry, the trail,
+limited to the fields the "what happened, what to learn" card needs: the core rule stop recorded at entry, the trail,
 targets, the first entry the levels are anchored to, the user's own plan, charges and their basis, events and fills.
 Nothing is recomputed here, nothing is written, and no account body or credential is passed on. Every unknown is null
 with a reason.

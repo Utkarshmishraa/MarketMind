@@ -15,7 +15,7 @@ import yaml
 from jobs.jobs import load_settings
 from backtest.tools import fetch_traded_contracts as tool
 
-MIA = Path(__file__).resolve().parents[2]
+CORE = Path(__file__).resolve().parents[2]
 SESSION = date(2026, 10, 23)
 CANDLES = [[f"2026-10-23T09:{15 + i}:00+0530", 5, 5.2, 4.9, 5.1, 100] for i in range(3)]
 
@@ -104,14 +104,14 @@ def test_no_trade_is_a_success_and_an_unreadable_tracker_fails(tmp_path, monkeyp
 
 
 def test_the_job_is_declared_after_the_minute_archives_and_before_the_kite_archive():
-    jobs = {j.name: j for j in load_settings(MIA / "config" / "batches.yaml").jobs}
+    jobs = {j.name: j for j in load_settings(CORE / "config" / "batches.yaml").jobs}
     names = list(jobs)
     assert names.index("minute_history") < names.index("session_options") < names.index("traded_contracts") \
         < names.index("kite_archive")
     job = jobs["traded_contracts"]
     assert job.module == "backtest.tools.fetch_traded_contracts" and job.require_output and job.kite_heavy
     assert jobs["kite_archive"].require_output and jobs["session_options"].require_output
-    registry = yaml.safe_load((MIA / "config" / "settings_registry.yaml").read_text(encoding="utf-8"))
+    registry = yaml.safe_load((CORE / "config" / "settings_registry.yaml").read_text(encoding="utf-8"))
     declared = next(e for e in registry["settings"] if e.get("id") == "ops.batch_jobs")["default"]
     assert "traded_contracts" in [j["name"] for j in declared]
 

@@ -32,7 +32,8 @@ from shared.contracts.kite_api_catalogue import CALCULATION_LEGS
 from shared.contracts.strategy_math import MARGIN_NOTE
 from shared.observability.service_token import service_headers
 from trades import kite_charges_log
-from trades.personal_rules import _fmt_price, _fmt_rupees, _num
+from trades.personal_rules import _fmt_price, _fmt_rupees
+from shared.contracts.numeric import parse_number
 
 log = logging.getLogger(__name__)
 
@@ -87,13 +88,13 @@ def charges_check(body: dict) -> dict:
         row = {"name": _name(r), "status": status}
         if status == "OK":
             kite, ours, diff = (r.get(k) or {} for k in ("kite", "model", "diff"))
-            row.update(kite=_num(kite.get("total")), ours=_num(ours.get("total")), diff=_num(diff.get("total")))
-            parts = [(k, _num(diff.get(k))) for k in PART_WORDS if _num(diff.get(k)) is not None]
+            row.update(kite=parse_number(kite.get("total")), ours=parse_number(ours.get("total")), diff=parse_number(diff.get("total")))
+            parts = [(k, parse_number(diff.get(k))) for k in PART_WORDS if parse_number(diff.get(k)) is not None]
             top = max(parts, key=lambda p: abs(p[1]), default=None)
             row["most_in"] = PART_WORDS[top[0]] if top and top[1] else None
             row["word"] = "matches" if not row["diff"] else "differs"
         elif status == "UNMODELLED":
-            row.update(kite=_num((r.get("kite") or {}).get("total")), ours=None, diff=None,
+            row.update(kite=parse_number((r.get("kite") or {}).get("total")), ours=None, diff=None,
                        word="our model cannot price it")
         else:
             row.update(kite=None, ours=None, diff=None, word="Kite's answer did not match this order")
@@ -107,7 +108,7 @@ def charges_check(body: dict) -> dict:
     if unmatched:
         notes.append(f"{unmatched} order{'s' if unmatched != 1 else ''} Kite's answer did not match; left out of the "
                      "totals")
-    kite_total, ours_total, gap = (_num(summary.get(k)) for k in ("kite_total", "model_total", "diff"))
+    kite_total, ours_total, gap = (parse_number(summary.get(k)) for k in ("kite_total", "model_total", "diff"))
     if not orders:
         headline = "No fills today: nothing to check"
     elif not priced:
@@ -118,7 +119,7 @@ def charges_check(body: dict) -> dict:
                     f"{'s' if len(priced) != 1 else ''}; our model said {_fmt_rupees(ours_total, signed=False)}"
                     + (f", {_fmt_rupees(abs(gap), signed=False)} {side} Kite" if gap else ", the same"))
     return {"state": "ok", "day": day, "headline": headline, "kite_total": kite_total, "ours_total": ours_total,
-            "diff": gap, "diff_pct": _num(summary.get("diff_pct")), "priced": len(priced), "unmodelled": unmodelled,
+            "diff": gap, "diff_pct": parse_number(summary.get("diff_pct")), "priced": len(priced), "unmodelled": unmodelled,
             "unmatched": unmatched, "notes": notes, "rows": rows,
             "biggest": None if biggest is None else {**biggest, "line": (
                 f"Biggest difference: {biggest['name']}: Kite {_fmt_rupees(biggest['kite'], signed=False)}, ours "
@@ -143,7 +144,7 @@ def condition(a: dict) -> str:
         rhs_attr = ATTRIBUTE_WORDS.get(str(a.get("rhs_attribute") or ""), str(a.get("rhs_attribute") or "").lower())
         rhs = f"{_side_of('rhs', a)} {rhs_attr}".strip()
     else:
-        value = _num(a.get("rhs_constant"))
+        value = parse_number(a.get("rhs_constant"))
         rhs = _fmt_price(value) if value is not None else str(a.get("rhs_constant") or "")
     return " ".join(p for p in (lhs, attr, op, rhs) if p)
 
@@ -162,7 +163,7 @@ def alerts_list(alerts, histories: dict | None = None) -> dict:
         if not isinstance(a, dict) or str(a.get("status") or "").lower() == "deleted":
             continue
         status = str(a.get("status") or "").lower()
-        count = int(_num(a.get("alert_count")) or 0)
+        count = int(parse_number(a.get("alert_count")) or 0)
         rows.append({"id": str(a.get("uuid") or ""), "name": str(a.get("name") or "unnamed alert"),
                      "condition": condition(a), "status": STATUS_WORDS.get(status, status or "not known"),
                      "why_off": str(a.get("disabled_reason") or "") or None, "times": count,
@@ -228,12 +229,12 @@ async def read_alerts(client: httpx.AsyncClient, known: dict | None = None) -> d
     if status != 200 or not isinstance(body, dict) or not isinstance(body.get("data"), list):
         return not_read(why_not(status, body))
     alerts = [a for a in body["data"] if isinstance(a, dict)]
-    triggered = sorted((a for a in alerts if (_num(a.get("alert_count")) or 0) > 0 and a.get("uuid")
+    triggered = sorted((a for a in alerts if (parse_number(a.get("alert_count")) or 0) > 0 and a.get("uuid")
                         and str(a.get("status") or "").lower() != "deleted"),
                        key=lambda a: str(a.get("updated_at") or ""), reverse=True)[:HISTORY_READS]
     histories = {}
     for a in triggered:
-        key = (str(a["uuid"]), int(_num(a.get("alert_count")) or 0))
+        key = (str(a["uuid"]), int(parse_number(a.get("alert_count")) or 0))
         if key not in known:
             h_status, h_body = await _get(client, f"{ALERTS_PATH}/{a['uuid']}/history")
             if h_status != 200 or not isinstance(h_body, dict):
@@ -278,8 +279,8 @@ def basket_legs(group: dict, items_by_id: dict) -> tuple[list[str] | None, str |
         item = items_by_id.get(str(leg_id)) or {}
         if item.get("account"):
             return None, "a tracked account's pair: Kite's margin is read for your own account only"
-        qty = abs(int(_num(item.get("quantity")) or 0))
-        side = "SELL" if str(item.get("side") or "").upper() == "SELL" or (_num(item.get("quantity")) or 0) < 0 else "BUY"
+        qty = abs(int(parse_number(item.get("quantity")) or 0))
+        side = "SELL" if str(item.get("side") or "").upper() == "SELL" or (parse_number(item.get("quantity")) or 0) < 0 else "BUY"
         product = str(item.get("product") or "").upper()
         if product not in PRODUCTS:
             return None, "a leg has no exchange, symbol, quantity or product to ask Kite with"
@@ -296,7 +297,7 @@ def basket_legs(group: dict, items_by_id: dict) -> tuple[list[str] | None, str |
 
 def margin_block(body: dict) -> dict:
     """market-data's basket margin -> the pair card's lines. Pure."""
-    initial, final, benefit = (_num(body.get(k)) for k in ("initial", "final", "benefit"))
+    initial, final, benefit = (parse_number(body.get(k)) for k in ("initial", "final", "benefit"))
     return {"state": "ok", "margin": final, "without_hedge": initial, "benefit": benefit,
             "line": (f"Margin for the pair {_fmt_rupees(final, signed=False)}; the legs alone "
                      f"{_fmt_rupees(initial, signed=False)}, so the hedge saves {_fmt_rupees(benefit, signed=False)}"),
@@ -327,7 +328,7 @@ class BasketMargins:
                 body = response.json()
             except ValueError:
                 body = None
-            if response.status_code == 200 and isinstance(body, dict) and _num(body.get("final")) is not None:
+            if response.status_code == 200 and isinstance(body, dict) and parse_number(body.get("final")) is not None:
                 return margin_block(body)
             return not_read(why_not(response.status_code, body))
         except httpx.HTTPError as exc:

@@ -74,11 +74,14 @@ describe('Option chain big tables: one fixed section after every card, nothing t
     expect(rows.find(r => /\bATM\b/.test(r))).toContain(String(atm));
   });
 
-  it('the other two tables scroll inside their own box (their header row stays in view)', () => {
+  // owner 16 Nov 2026 (Option chain item 9: "has a scroll bar too"): the other two tables grow with their rows (no box of
+  // their own; only the chain matrix keeps one)
+  it('the other two tables are drawn, never in a bounded box of their own', () => {
     const sec = section(html({}));
     for (const id of ['matrix', 'confluence']) {
       const part = sec.slice(sec.indexOf(`data-big-table="${id}"`));
-      expect(part.slice(0, part.indexOf('</table>'))).toContain('data-table-scroll=""');
+      expect(part.slice(0, part.indexOf('</table>'))).toContain('<table');
+      expect(part.slice(0, part.indexOf('</table>'))).not.toContain('data-chain-scroll');
     }
   });
 });

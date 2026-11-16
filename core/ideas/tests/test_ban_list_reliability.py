@@ -62,7 +62,7 @@ def test_timeout_leads_to_next_spaced_attempt_without_handshake():
 
 
 def test_static_fetch_sends_a_browser_user_agent_not_the_marketmind_tokens():
-    """8 Oct 2026, live machine WSL: NSE's archive host never answers a User-Agent carrying "MarketMind-MIA/1.0
+    """8 Oct 2026, live machine WSL: NSE's archive host never answers a User-Agent carrying "MarketMind/1.0
     (personal research tool ...)" (HTTP/1.1 ReadTimeout, HTTP/2 stream reset) and answers a browser UA in ~0.1 s.
     The handler mimics that host; the configured identifying UA must not reach the static file."""
     configured = "Mozilla/5.0 (X11; Linux x86_64) MarketMind/1.0 (personal research tool; low-volume scheduled fetch)"

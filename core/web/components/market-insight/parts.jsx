@@ -7,7 +7,7 @@ import { plainNode } from '@/components/ui/plain-node';
 import Popover from '@/components/ui/Popover';
 import { CARD_MEANINGS, termLine } from './page-words';
 
-/** T-895: data age and state as a glyph + word + age ("● LIVE 30 s", "⏸ STALE 4 min", "◷ CLOSED · as of 10:04"). */
+/** T-895: data age and state as a glyph + word + age ("● LIVE 30 s", "◐ STALE 4 min", "◷ CLOSED · as of 10:04"). */
 export function Fresh({ st, data, staleAfter = null }) {
   const c = freshChip(st, data, { staleAfter });
   return <span className={s.fresh} data-fresh data-state={c.state} data-ageing={c.ageing || undefined} title={c.title || undefined}>{c.text}</span>;

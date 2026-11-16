@@ -120,6 +120,17 @@ def test_no_future_data_enters_either_request():
     assert '"verdict"' not in prompt and "outcome" not in prompt     # the predictor never sees the numeric verdict
 
 
+def test_a_chain_expiry_is_a_contract_term_not_future_data():
+    """Workstream C (17 Nov 2026): every logged chain carries its expiry (a later date known in advance). The check refused
+    1,159 of 1,592 real facts bodies on it, so the explainer, the research predictor and the retrain dropped every alert
+    with a chain. A later as_of in the same block is still refused."""
+    chain = {"status": "OK", "symbol": "NIFTY", "as_of": "2026-11-16T09:58:00+05:30", "expiry": "2026-11-17", "pcr": 1.12}
+    ev = ax.request_of(facts(market_chain=chain), SCORE)["evidence"]
+    assert ev["market_chain"]["expiry"] == "2026-11-17"
+    with pytest.raises(ax.FutureData):
+        ax.request_of(facts(market_chain={**chain, "as_of": "2026-11-16T10:05:00+05:30"}), SCORE)
+
+
 def test_every_snapshot_is_scored_agree_or_not_and_a_changed_one_is_refused():
     a, b = facts(), facts(symbol="TCS")
     snaps = [{"alert_id": "a", "facts": a, "snapshot_sha": ar.snapshot_sha(a), "numeric": SCORE},

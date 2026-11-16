@@ -209,12 +209,12 @@ def test_trade_r_now_is_the_trackers_risk_now_passed_through(env):
 
 
 def test_t1311_sl_is_mias_stop_and_your_gtt_stop_is_only_reference(env):
-    """T-1311 (live 22 Oct KALYANKJIL26OCT530PE: MIA stop 4.05 / T1 8.70, owner's GTT stop 5.00 / target 11.00). The
-    monitor's current_stop was the Tracker's risk stop (the farther of MIA / own / GTT stop), so a GTT stop farther
-    from price became the Desk's SL and the stop-approaching check. SL is MIA's; the GTT stays in level_sources."""
+    """T-1311 (live 22 Oct KALYANKJIL26OCT530PE: core stop 4.05 / T1 8.70, owner's GTT stop 5.00 / target 11.00). The
+    monitor's current_stop was the Tracker's risk stop (the farther of core / own / GTT stop), so a GTT stop farther
+    from price became the Desk's SL and the stop-approaching check. SL is core's; the GTT stays in level_sources."""
     store, tracker = env
     leg = position("p1", "X26OCT100CE", "10:20", ltp=9.0)
-    leg["risk_now"] = {"stop": 7.5, "stop_source": "BROKER_GTT"}          # your GTT stop is farther than MIA's 8.0
+    leg["risk_now"] = {"stop": 7.5, "stop_source": "BROKER_GTT"}          # your GTT stop is farther than core's 8.0
     leg["level_sources"] = {"mia": {"source": "MIA_RULE", "stop": 8.0, "targets": [11.5, 12.5]},
                             "yours": {"source": "BROKER_GTT", "gtt_stop": 7.6, "gtt_target": 14.0}}
     tracker.items = [leg]

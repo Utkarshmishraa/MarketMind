@@ -3,11 +3,12 @@
 // Overall drawer (the parts that are not fine, the watchdog), data collection and the daily reliability numbers.
 // Every state comes from the server (the operations board, data collection, reliability); system-screens.js words them.
 // Writes nothing itself: Restart… opens the owner-only restart drawer (ServiceRestart.jsx).
-import {Chip, Sparkline, StatTile} from '@/components/ui';
+import {Chip, DataTable, Sparkline, StatTile, useDrawer} from '@/components/ui';
+import {istClock} from '@/lib/ist-format';
 import {mapBoard} from '@/components/ai/model';
 import {plainCode} from '@/lib/plain-words';
 import {urgencyOf} from '@/lib/urgency';
-import GlanceRows, {GlanceDot} from '@/components/ui/GlanceRows';
+import {GlanceDot} from '@/components/ui/GlanceRows';
 import {RestartOpener} from './ServiceRestart';
 import {restartPanel} from './restart-model';
 import {healthTone, healthWord, overallParts, serviceCards} from './system-screens';
@@ -36,25 +37,59 @@ function ServiceDetail({svc}) {
   </div>;
 }
 
-/** A service card's face: state, slow replies, memory and data age as glance rows. */
-function ServiceBody({svc, memory}) {
-  const level = {ok: 'info', act: 'watch', crit: 'act'}[healthTone(svc.health)];
-  const rows = [
-    {key: 'state', label: 'State', value: `${svc.word}${svc.degrading ? ' · slowing' : ''}`, level, title: svc.title,
-      sentence: [svc.line, ...svc.reasons, svc.message].filter(Boolean).join('. ') || undefined, detail: <ServiceDetail svc={svc} />},
-    ...(svc.p95 ? [{key: 'p95', label: 'Slow replies', value: svc.p95}] : []),
-    memory ? {key: 'memory', label: 'Memory', value: memory.value, ...(memory.level === 'watch' ? {level: 'watch'} : {}), sentence: memory.sentence}
-      : {key: 'memory', label: 'Memory', value: '—', sentence: 'No memory sample of this service today yet (the watchdog samples every hour).'},
-    ...(svc.freshness?.closed ? [{key: 'age', label: 'Last market update', value: svc.freshness.glance, sentence: svc.freshness.detail}]
-      : svc.age ? [{key: 'age', label: 'Data age', value: `${svc.age}${svc.late ? ' · late' : ''}`, tone: svc.late ? 'act' : undefined,
-      sentence: svc.freshness?.detail}] : []),
-    ...(svc.reasons.length ? [{key: 'why', label: 'Why it slows', value: String(svc.reasons.length), level: 'watch', title: `${svc.title}: why it slows`,
-      detail: <ul className={styles.causes} aria-label="Why it is degrading">{svc.reasons.map(r => <li key={r}>{r}</li>)}</ul>}] : []),
-    ...(svc.message ? [{key: 'note', label: 'Service note', sentence: svc.message, title: `${svc.title}: note`}] : []),
-  ];
-  return <div data-testid={`system-card-${svc.id.replace(/^svc-/, '')}`} data-health={svc.health} data-degrading={svc.degrading ? 'true' : 'false'}>
-    <GlanceRows scope={svc.id} label={svc.title} rows={rows} />
+/**
+ * Spec row S4 (owner 16 Nov 2026): one row of the Services table, pure. svc = system-screens serviceCards row; memory =
+ * reliability-model memoryLines entry; panel = restart-model restartPanel (null when no restart is offered).
+ * -> {id, name, title, health, tone, state, since, memory, error, panel}
+ */
+export function serviceRow(svc, {memory = null, panel = null, restarts = null} = {}) {
+  const name = svc.id.replace(/^svc-/, '');
+  const last = [...(Array.isArray(restarts?.results) ? restarts.results : [])].reverse().find(r => r?.service === name) || null;
+  const restartsToday = svc.stats.find(s => s.key === 'restarts')?.value;
+  const since = svc.startingSince ? `Starting since ${istClock(svc.startingSince)}`
+    : last?.decided_at && last.outcome === 'done' ? `Restarted ${istClock(last.decided_at)}`
+      : restartsToday && restartsToday !== '0' ? `${restartsToday} restart${restartsToday === '1' ? '' : 's'} in 24 h`
+        : restartsToday === '0' ? 'No restart in 24 h' : 'Not known';
+  const error = svc.health === 'OK' || svc.health === 'RESTING' ? (svc.reasons[0] || 'None')
+    : svc.message || svc.reasons[0] || 'No health answer';
+  return {id: svc.id, name, title: svc.title, health: svc.health, tone: healthTone(svc.health),
+    state: `${healthWord(svc.health)}${svc.degrading ? ' · slowing' : ''}`, since, memory: memory ? memory.value : 'Not sampled yet',
+    memoryWatch: memory?.level === 'watch', error: plainCode(error), panel};
+}
+
+const GLANCE_WORDS = 6;
+export const glanceWords = text => {
+  const w = String(text || '').split(/\s+/).filter(Boolean);
+  return w.length > GLANCE_WORDS ? `${w.slice(0, GLANCE_WORDS).join(' ')}…` : w.join(' ');
+};
+
+/** The row's drawer: the service's full detail and, when one is offered, its Restart… (the existing confirmed flow). */
+function ServiceRowDrawer({row, svc}) {
+  return <div data-testid={`system-card-${row.name}`} data-health={svc.health} data-degrading={svc.degrading ? 'true' : 'false'}>
+    {row.panel ? <RestartOpener title={svc.title} panel={row.panel} /> : null}
+    <ServiceDetail svc={svc} />
   </div>;
+}
+
+function ServiceName({row, svc}) {
+  const drawer = useDrawer();
+  return <button type="button" className="ui-plain" data-testid={`service-row-${row.name}`} data-health={row.health}
+    title={`${row.title}: state, figures${row.panel ? ' and Restart' : ''}`}
+    onClick={() => drawer.open({id: `service:${row.name}`, title: row.title, body: <ServiceRowDrawer row={row} svc={svc} />})}>
+    {row.title}</button>;
+}
+
+/** Spec row S4: every service in ONE table: state, since when, memory, last error in plain words; Restart in the drawer. */
+function ServicesTable({rows, byId}) {
+  const columns = [
+    {key: 'name', header: 'Service', render: r => <ServiceName row={r} svc={byId[r.id]} />, sortValue: r => r.title},
+    {key: 'state', header: 'State', render: r => <Chip tone={r.tone}>{r.state}</Chip>, sortValue: r => r.tone},
+    {key: 'since', header: 'Since', render: r => r.since},
+    {key: 'memory', header: 'Memory', render: r => (r.memoryWatch ? <Chip tone="act">{r.memory}</Chip> : r.memory)},
+    // a glance on the face (at most six words); the whole sentence is the cell's tooltip and the row's drawer
+    {key: 'error', header: 'Last error', render: r => <span title={r.error}>{glanceWords(r.error)}</span>},
+  ];
+  return <div data-testid="services-table"><DataTable label="Services" columns={columns} rows={rows} rowKey={r => r.id} /></div>;
 }
 
 /** The Overall tile's drawer: the parts that are not fine and the watchdog. */
@@ -98,14 +133,21 @@ const couldNot = (what, reason) => `${what} could not be read${reason ? `: ${rea
  */
 export function serviceSectionCards({board, restarts, collection, reliability, now = Date.now()}) {
   const memory = memoryLines(reliability.body);
-  const services = board.body ? serviceCards(board.body).map(svc => ({
-    id: svc.id, title: svc.title, urgency: urgencyOf(healthTone(svc.health)),
-    chip: <>{(() => { const panel = svc.health === 'RESTING' ? null : restartPanel(svc, restarts.body, {now, stateError: restarts.failed && !restarts.body});
-      return panel ? <RestartOpener title={svc.title} panel={panel} /> : null; })()}<Chip tone={healthTone(svc.health)}>{healthWord(svc.health)}</Chip></>,
-    ...(String(svc.freshness?.state || '').toUpperCase() === 'STALE' ? {state: 'stale'} : {}),
-    asOf: board.body.computed_at || null, staleAfterS: 120, body: <ServiceBody svc={svc} memory={memory[svc.id.replace(/^svc-/, '')]} />,
-    full: serviceFull(svc), footer: svc.footer,
-  })) : [{id: 'services', title: 'Services', urgency: 'act', state: 'na', reason: couldNot('The operations board', board.reason),
+  // Spec row S4: one table card for every service (was one card each); the restart offer lives in each row's drawer
+  const list = board.body ? serviceCards(board.body) : [];
+  const rows = list.map(svc => serviceRow(svc, {memory: memory[svc.id.replace(/^svc-/, '')] || null, restarts: restarts.body,
+    panel: svc.health === 'RESTING' ? null : restartPanel(svc, restarts.body, {now, stateError: restarts.failed && !restarts.body})}));
+  const byId = Object.fromEntries(list.map(svc => [svc.id, svc]));
+  const rank = {crit: 0, act: 1, ok: 2};
+  const worst = rows.reduce((w, r) => (rank[r.tone] ?? 2) < (rank[w] ?? 2) ? r.tone : w, 'ok');
+  const up = rows.filter(r => r.health === 'OK' || r.health === 'RESTING').length;
+  const services = board.body ? [{id: 'services', title: 'Services', urgency: urgencyOf(worst), count: rows.length,
+    chip: <Chip tone={worst}>{`${up} of ${rows.length} fine`}</Chip>,
+    ...(list.some(svc => String(svc.freshness?.state || '').toUpperCase() === 'STALE') ? {state: 'stale'} : {}),
+    asOf: board.body.computed_at || null, staleAfterS: 120,
+    body: <ServicesTable rows={[...rows].sort((a, b) => (rank[a.tone] ?? 2) - (rank[b.tone] ?? 2))} byId={byId} />,
+    rows, services: list,
+  }] : [{id: 'services', title: 'Services', urgency: 'act', state: 'na', reason: couldNot('The operations board', board.reason),
     body: <p className="ui-state" role="alert">{couldNot('The operations board', board.reason)}</p>}];
   const data = dataCollectionCard(collection.body, {failed: collection.failed && !collection.body});
   const daily = reliabilityCard(reliability.body, {failed: reliability.failed && !reliability.body});

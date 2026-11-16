@@ -17,7 +17,7 @@ import pytest
 
 from backtest.sandbox import day_snapshot
 
-MIA = Path(__file__).resolve().parents[2]
+CORE = Path(__file__).resolve().parents[2]
 D = "2026-10-22"
 CE = "NIFTY26OCT22700CE"
 
@@ -239,7 +239,7 @@ def test_day_snapshot_runs_inside_the_sandbox_guard(fixture_day):
         print(json.dumps({"ideas": m["tables"]["ideas"], "violations": guard.violations()}))
     """)
     proc = subprocess.run([sys.executable, "-c", child, str(out), *map(str, sources), str(fixture_day["data"])],
-                          cwd=MIA, env={**os.environ, "PYTHONPATH": str(MIA)}, capture_output=True, text=True,
+                          cwd=CORE, env={**os.environ, "PYTHONPATH": str(CORE)}, capture_output=True, text=True,
                           timeout=120)
     assert proc.returncode == 0, proc.stderr
     result = json.loads(proc.stdout.strip().splitlines()[-1])

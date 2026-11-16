@@ -125,6 +125,6 @@ def test_the_route_returns_the_verdict_at_once_and_stores_it_with_the_read(api):
         time.sleep(0.05)
     assert rows[0]["verdict"] == first["verdict"] and rows[0]["facts"]["verdict"] == first["verdict"]
     client.post("/v1/pullback/outcomes", json={"outcomes": [{"read_id": "read-v-0001", "outcome": {"held_day": False}}]}, headers=auth)
-    record = client.get("/v1/pullback/record", headers=auth).json()
+    record = client.get("/v1/pullback/reads", params={"position_id": "p1"}, headers=auth).json()
     assert record["verdict_record_line"].startswith("Verdict record: Numeric model right ")
     assert record["record_line"] == "AI right 0 of 1; saying 'fails' every time: 1 of 1, same day"   # the mocked AI said HOLDING
