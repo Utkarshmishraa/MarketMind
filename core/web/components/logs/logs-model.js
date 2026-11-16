@@ -1,15 +1,19 @@
 // T-3414 (owner 12 Nov 2026): the Logs page's words and figures from GET /api/ideas/operations/logs. Pure: no fetch,
 // no DOM. The server decides levels, services and windows; this only names them in plain words.
 import {plainCode, plainLabel} from '@/lib/ui-core/plain-words.js';
+import {withoutCodes} from '@/lib/plain-words.js';
 import {istClock, istDate} from '@/lib/ist-format.js';
 import {LAYOUT} from '@/lib/ui-layout.js';
 
 export const WINDOWS = Object.freeze([
   {id: '15m', label: 'Last 15 min'}, {id: '1h', label: 'Last hour'}, {id: 'today', label: 'Today'}, {id: 'custom', label: 'Custom'},
 ]);
+// UI refinement L3 (review of 16 Nov 2026: the list was mostly 7,305 market-data info lines): the page opens on warnings
+// and errors; Everything is one choice away
 export const LEVEL_CHOICES = Object.freeze([
-  {id: '', label: 'Everything'}, {id: 'WARNING', label: 'Warnings and errors'}, {id: 'ERROR', label: 'Errors only'},
+  {id: 'WARNING', label: 'Warnings and errors'}, {id: 'ERROR', label: 'Errors only'}, {id: '', label: 'Everything'},
 ]);
+export const DEFAULT_LEVEL = 'WARNING';
 const LEVEL_WORDS = {CRITICAL: 'Critical', ERROR: 'Error', WARNING: 'Warning', INFO: 'Info', DEBUG: 'Debug'};
 const LEVEL_TONE = {CRITICAL: 'crit', ERROR: 'crit', WARNING: 'act', INFO: 'info', DEBUG: 'info'};
 const SERVICE_WORDS = {web: 'Web app', broker: 'Broker', ideas: 'Ideas', trades: 'Trades', 'market-data': 'Market data',
@@ -38,17 +42,94 @@ export const KNOWN_CODES = Object.freeze([
 /** The row's text with the known codes in plain words. */
 export const plainMessage = (text) => KNOWN_CODES.reduce((s, [rx, words]) => s.replace(rx, words), String(text || ''));
 
+// UI refinement L1 / L2 / L4 (review of 16 Nov 2026: "Slow page or read symbol=read:/api/ideas/config-context error=Config
+// context read takes 805 ms (budget 500 ms) ... repeats=counted_until_recovered"; "Http request: GET /health/live answered
+// 503"; the whole-day log in raw monospace): ONE formatter turns a logged line into one plain sentence ("Ideas: settings
+// read slow, 805 ms against 500 ms, 14 times in 15 min"); the raw text stays in the row's details ("As logged") and
+// behind the whole-day log's "Raw lines" switch.
+const PATH_WORDS = {'config-context': 'settings', 'operations/board': 'status board', 'operations/logs': 'logs', 'session/mode': 'session',
+  'premarket-plan': 'pre-market plan', 'view/system': 'System page', health: 'health check'};
+const STATE_WORDS = {DEGRADED: 'partly working', OK: 'OK', FAILED: 'failed', FAILING: 'failing', DOWN: 'down', UP: 'up', STALE: 'old',
+  RECOVERED: 'recovered', TIMEOUT: 'timed out', SUCCESS: 'succeeded', SKIPPED: 'skipped', RUNNING: 'running'};
+const FIELD_RX = /\s([a-z_][a-z0-9_]*)=/g;
+
+/** {head, fields}: the words before the first `key=` and every `key=value` (a value runs to the next key). */
+export function splitFields(text) {
+  const s = String(text || '');
+  const marks = [...s.matchAll(FIELD_RX)];
+  if (!marks.length) return {head: s.trim(), fields: {}};
+  const fields = {};
+  marks.forEach((m, i) => {
+    const start = m.index + m[0].length;
+    const end = i + 1 < marks.length ? marks[i + 1].index : s.length;
+    fields[m[1]] = s.slice(start, end).trim();
+  });
+  return {head: s.slice(0, marks[0].index).trim(), fields};
+}
+
+const pathWords = (path) => {
+  const p = String(path || '').replace(/^\/+|\/+$/g, '');
+  const hit = Object.keys(PATH_WORDS).find((k) => p === k || p.startsWith(`${k}/`) || p.endsWith(`/${k}`));
+  return hit ? PATH_WORDS[hit] : p.split(/[/_-]+/).filter(Boolean).join(' ');
+};
+const secondsWords = (n) => (n >= 120 ? `${Math.round(n / 60)} min` : `${n} s`);
+const stateWords = (s) => s.replace(/\b[A-Z]{2,}\b/g, (w) => STATE_WORDS[w] ?? w);
+
+/** One logged line as one plain sentence. `service` = the service that logged it (names a health check). */
+export function plainLogText(text, service = '') {
+  let s = plainMessage(String(text || '').trim());
+  s = s.replace(/\bHttp request: (?:GET|HEAD) \/health\/[\w/-]* answered (\d{3})\b/i,
+    (_m, code) => `${service ? `${serviceWord(service)} service` : 'A service'} did not answer its health check (${code})`);
+  s = s.replace(/\bHttp request: (GET|POST|PUT|DELETE) (\/\S*) answered (\d{3})\b/i, (_m, _v, path, code) => `A ${pathWords(path.replace(/^\/api\/[a-z-]+\//, ''))} request was answered ${code}`);
+  const {head, fields} = splitFields(s);
+  let sentence = head;
+  if (Object.keys(fields).length) {
+    const read = /^read:\/api\/([a-z-]+)\/(.+)$/.exec(fields.symbol || '');
+    const subject = read ? `${serviceWord(read[1])}: ${pathWords(read[2])} read` : [head, fields.symbol].filter(Boolean).join(' · ');
+    let what = fields.error || fields.reason || fields.detail || '';
+    const slow = /takes (\d[\d,.]*) ?ms \(budget (\d[\d,.]*) ?ms\)/i.exec(what);
+    if (slow) what = `slow, ${slow[1]} ms against ${slow[2]} ms`;
+    const count = Number(fields.count ?? fields.times ?? fields.occurrences);
+    const windowS = Number(fields.window_s ?? fields.window_seconds);
+    const times = Number.isFinite(count) && count > 1 ? `${count} times${Number.isFinite(windowS) && windowS > 0 ? ` in ${secondsWords(windowS)}` : ''}` : '';
+    sentence = slow ? `${subject} ${what}` : [subject, what].filter(Boolean).join(': ');
+    if (times) sentence += `, ${times}`;
+  }
+  sentence = stateWords(sentence)
+    .replace(/\b(\d+)\/(\d+) (\w+)/g, '$1 of $2 $3')
+    .replace(/\bnext run in (\d+) s\b/g, (_m, n) => `next run in ${secondsWords(Number(n))}`)
+    .replace(/\brun (partly working|failed|OK)\b/, 'run $1');
+  return withoutCodes(sentence);
+}
+
 /** T-3640: identical consecutive lines (same service, level and words) as ONE row with a count and its time span; the
- *  newest line of a run stands for it (the list is newest first). Lines further apart stay apart. */
+ *  newest line of a run stands for it (the list is newest first). Lines further apart stay apart.
+ *  UI refinement L3 (review of 16 Nov 2026: "Market data upstream" / "Kite market request" info lines alternating by the
+ *  thousand): an info line also joins the same service's same words earlier in the same minute, so a heartbeat is one
+ *  counted row per minute however its lines interleave. */
+const minuteOf = (at) => String(at || '').slice(0, 16);
 export function foldRepeats(rows) {
   const out = [];
+  const beat = new Map();
   for (const row of Array.isArray(rows) ? rows : []) {
     const text = rowText(row);
     const last = out[out.length - 1];
+    const info = row.level === 'INFO' || row.level === 'DEBUG' || !row.level;
+    const key = info ? `${row.service}|${row.level}|${text}|${minuteOf(row.at)}` : null;
+    const same = key && beat.get(key);
+    if (same && same !== last) {
+      same.count += 1;
+      same.firstAt = row.at;
+      same.rows.push(row);
+      continue;
+    }
     if (last && last.row.service === row.service && last.row.level === row.level && last.text === text) {
       last.count += 1;
       last.firstAt = row.at;   // older (the list is newest first)
-    } else out.push({row, text, count: 1, firstAt: row.at, lastAt: row.at, rows: []});
+    } else {
+      out.push({row, text, count: 1, firstAt: row.at, lastAt: row.at, rows: []});
+      if (key) beat.set(key, out[out.length - 1]);
+    }
     out[out.length - 1].rows.push(row);
   }
   // a run shorter than the layout config's fold (lists.logFold) stays as its single lines
@@ -77,7 +158,7 @@ export function rowText(row) {
   const job = fields.job || row?.data?.job;
   const head = !message || message.toLowerCase() === named.toLowerCase() ? (named || 'Log line')
     : named && !message.toLowerCase().startsWith(named.toLowerCase()) ? `${named}: ${message}` : message;
-  return plainMessage(job && !head.includes(String(job)) ? `${head} · ${job}` : head);
+  return plainLogText(job && !head.includes(String(job)) ? `${head} · ${job}` : head, row?.service);   // UI refinement L1 / L2
 }
 const CODE_HEAD = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/;
 

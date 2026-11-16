@@ -6,7 +6,7 @@ import type {OpsBoardAi} from '@/hooks/useOpsBoard';
 import {AI_OFF_TEXT, aiStatus, fmtBytes, fmtCount, type AiStatusView} from './model';
 import {fixed, percentOf} from '@/lib/ui-core/money.js';
 import {istDate, istDateTime} from '@/lib/ist-format';
-import {plainCode} from '@/lib/plain-words';
+import {modelName, plainCode, taskName} from '@/lib/plain-words';
 
 const when = (v: unknown) => (istDateTime(v) ? `${istDateTime(v)} IST` : '');
 
@@ -148,15 +148,8 @@ export function systemAiKpis(ai: OpsBoardAi | undefined | null, model: ModelChec
 const byTaskRows = (rows: unknown[], value: (r: Rec) => string, tone?: (r: Rec) => Row['tone']): Row[] =>
   rows.map((r) => rec(r)).map((r) => ({label: plainTask(String(r.task ?? '')), value: value(r), ...(tone ? {tone: tone(r)} : {})}));
 
-// task ids from AIAD's task registry and its request capabilities, in plain words (an unknown id is shown as it is)
-const TASK_WORDS: Record<string, string> = {
-  'market-explain-decision': 'Explaining an idea', 'knowledge-publish': 'Publishing knowledge', 'text-generation': 'Writing text',
-  'news-summary': 'News summaries', 'market-debrief': 'Day debrief',
-  'market/answer_question': 'Idea answers and explanations', 'market/explain_decision': 'Explaining a decision',
-  'text/generate': 'Writing text', 'knowledge/intake': 'Reading ideas evidence into the library',
-  'knowledge/publish': 'Publishing knowledge', 'knowledge/search': 'Library searches', 'knowledge/purge': 'Library clean-up',
-};
-export const plainTask = (task: string) => TASK_WORDS[task] || task.replace(/[-_/]/g, ' ');
+// task ids in plain words: the one display-name map (lib/plain-words.js taskName; UI refinement A5 / X10)
+export const plainTask = (task: string): string => taskName(task);
 
 /** T-2142: "What it does" from AIAD's own 7-day request record (ai.requests.by_task: {task, count, by_status}). It read
  * the server's in-memory usage, empty after every server restart (live 29 Oct: no row while AIAD had 1,929 requests). */
@@ -232,8 +225,15 @@ export function pullbackCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
     fails: t.fails + (num(r.fails_right) ?? 0)}), {n: 0, right: 0, fails: 0});
   const rate = num(g.rate);
   const rows: Row[] = [
-    {label: 'AI right', value: totals.n ? `${totals.right} of ${totals.n} · "fails" every time ${totals.fails} of ${totals.n}` : 'No record yet',
-      tone: totals.n && totals.right < totals.fails ? 'act' : undefined, sentence: str(p.record_line) || undefined},
+    // UI refinement A1 (review of 16 Nov 2026: "AI right 39 of 144 · "fails" every time 116 of 144", ranked watch): the
+    // AI's hit rate beside the simple guess in words; below that guess the row is critical, so the card is act now
+    ...(totals.n ? [
+      {label: 'AI right', value: `${Math.round((100 * totals.right) / totals.n)} % (${totals.right} of ${totals.n})`,
+        tone: totals.right < totals.fails ? 'crit' as const : undefined,
+        sentence: `${totals.right < totals.fails ? 'Worse than a simple guess: always saying "fails" would be right more often. ' : ''}${str(p.record_line) || ''}`.trim() || undefined},
+      {label: 'Always saying "fails"', value: `${Math.round((100 * totals.fails) / totals.n)} % (${totals.fails} of ${totals.n})`,
+        sentence: 'The simple guess the AI must beat: answer "fails" on every read.'},
+    ] : [{label: 'AI right', value: 'No record yet'}]),
     {label: 'Verdict', value: str(p.verdict_record_line) || 'No record yet'},
     {label: 'Hallucinations', value: num(g.answers) ? `${fmtCount(g.hallucinations) ?? 0} of ${fmtCount(g.answers)}${rate === null ? '' : ` · ${(rate * 100).toFixed(1)} %`}` : 'No AI answer yet',
       tone: rate !== null && rate > 0 ? 'act' : undefined, sentence: str(p.hallucination_line) || undefined},
@@ -341,7 +341,9 @@ export function systemAiCards(ai: OpsBoardAi | undefined | null, model: ModelChe
       return {label: `${name} · ${cadence}`, value, sentence: `${name}: ${value}; ${cadence === 'on demand' ? 'no fixed interval: it runs when it is started' : `runs ${cadence}`}.`};
     })},   // T-2142: with the date: a run days ago never reads as today
     {id: 'admission', title: 'Where each task runs', rows: Object.entries(rec(runtime.admission)).map(([task, d]) => ({label: plainTask(task),
-      value: [str(rec(d).action), str(rec(d).model_id)].filter(Boolean).join(' · ') || '—'}))},
+      // UI refinement A7: the model in words ("Qwen 2.5 (7B)") on the face, where it runs in the row's sentence
+      value: str(rec(d).model_id) ? modelName(str(rec(d).model_id) as string, '') : str(rec(d).action) || '—',
+      sentence: [str(rec(d).action), str(rec(d).model_id) ? modelName(str(rec(d).model_id) as string, '') : null].filter(Boolean).join(' · ') || undefined}))},
   ];
 }
 

@@ -44,8 +44,14 @@ export const PAGE_TABS = Object.freeze({
   // tab addresses redirect to their new home (app/research/page.jsx).
   research: [{href: '/research', label: 'Results', title: 'What wins now, your setups, every idea type and the research rules, graded after costs'},
     {href: '/research?tab=test', label: 'Test', title: 'Run a recorded day, or change a setup and rerun it on recorded ideas · your alerts stay as they are'},
-    {href: '/research?tab=paper', label: 'Paper'}],
-  news: [{href: '/news', label: 'India', title: 'Stories about Indian markets'}, {href: '/news?tab=world', label: 'World', title: 'Global stories'}],
+    {href: '/research?tab=paper', label: 'Paper'},
+    // UI refinement section 19 (review of 16 Nov 2026): the new research pages are tabs (45 characters with these,
+    // within header.tabChars); each says "Being built" until its page lands (components/ui/BeingBuilt)
+    {href: '/research?tab=simulations', label: 'Simulations', title: 'Simulation results: modelled outcomes (being built)'},
+    {href: '/research?tab=jump-risk', label: 'Jump risk', title: 'Gap and event risk across indices and stocks (being built)'},
+    {href: '/research?tab=companies', label: 'Companies', title: 'One place per company: results, filings, holdings, news, levels (being built)'}],
+  news: [{href: '/news', label: 'India', title: 'Stories about Indian markets'}, {href: '/news?tab=world', label: 'World', title: 'Global stories'},
+    {href: '/news?tab=insights', label: 'Insights', title: 'Themes, sector tone and story clusters, written by the local AI (being built)'}],
   // T-3409 (owner 12 Nov 2026: "consolidate the System pages"): three System pages, not seven tabs
   // (components/system/system-tabs.jsx); the old tab addresses land on their new page and card, AI is its own page
   system: [

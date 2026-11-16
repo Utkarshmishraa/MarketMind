@@ -99,7 +99,7 @@ function liveCards(view: RoundsView): GridCard[] {
 export function aiRoundCards(view: RoundsView): GridCard[] {
   if (view.state !== 'ok') {
     return [{id: 'rounds', title: 'Training rounds', urgency: 'info', state: view.state === 'na' ? 'na' : undefined,
-      reason: view.state === 'na' ? view.reason || undefined : undefined,
+      reason: view.state === 'na' ? view.reason || undefined : undefined, empty: view.state === 'empty',   // UI refinement A6 / X20
       body: view.state === 'empty' ? <p className="ui-state" data-testid="ai-rounds-empty">{`No rounds yet: ${view.reason}.`}</p> : null},
     ...liveCards(view)];
   }

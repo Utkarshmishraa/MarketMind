@@ -11,7 +11,7 @@
 import {batchAlertLines, schedulerJobCards} from '@/lib/batch-health';
 import {banListState} from '@/lib/ban-list';
 import {istDateTime, istClock, istStamp} from '@/lib/ist-format';
-import {plainText} from '@/lib/plain-words';
+import {jobName, plainText} from '@/lib/plain-words';
 import {dayLabel, istNow, nearestSession} from '@/lib/market-calendar';
 import {phaseAt} from '@/lib/session-phase';
 
@@ -63,9 +63,12 @@ function stateWord(job, alert, stopped) {
   return plainText(String(job.status || 'Not reported'));
 }
 
+const DONE = /^(SUCCESS|OK)$/i;
 function levelOf(job, alert, stopped) {
   if (stopped) return 'info';
-  if (alert) return alert.severity === 'INCIDENT' ? 'act' : 'watch';
+  // UI refinement S2 (review of 16 Nov 2026: Needs a look listed "After-close: backtest run Succeeded"): a job whose last
+  // run succeeded needs nothing, whatever alert an earlier run left
+  if (alert && !DONE.test(String(job.status || ''))) return alert.severity === 'INCIDENT' ? 'act' : 'watch';
   const s = String(job.status || '');
   return BAD.test(s) ? 'act' : WARN.test(s) ? 'watch' : 'info';
 }
@@ -106,7 +109,8 @@ export function jobRows({health, overview, next}) {
     const nextRun = isChain(job)
       ? (level === 'act' && job.next_attempt_at && !job.retry_stopped ? `${istClock(job.next_attempt_at)} (retry)` : next?.word || '—')
       : last !== null && job.interval_seconds > 0 ? short(last + job.interval_seconds * 1000) : '—';
-    return {key: String(job.id ?? i), kind: isChain(job) ? 'chain' : 'other', job, alert, level, name: plainText(String(job.name || job.id || 'Job')),
+    // UI refinement S1: the job's plain name from the one display-name map (lib/plain-words.js jobName)
+    return {key: String(job.id ?? i), kind: isChain(job) ? 'chain' : 'other', job, alert, level, name: jobName(String(job.name || job.id || 'Job')),
       state: stateWord(job, alert, stopped), lastRun: short(job.last_run_at), duration: durationOf(job), nextRun,
       sub: alert ? alert.summary : level !== 'info' && job.error ? plainText(String(job.error)) : null, ...todoOf(job, level, nextRun), order: i};
   });
@@ -134,8 +138,18 @@ export function jobsCardPlan(rows, {health, overviewFailed = false, healthFailed
   const other = rows.filter(r => r.level === 'info' && r.kind === 'other');
   const c = health?.chain && typeof health.chain === 'object' ? health.chain : {};
   const out = [];
+  // UI refinement S1 (review of 16 Nov 2026: 58 rows "After-close: <job> Succeeded" on the face): the after-close card's
+  // face is one count line ("57 of 58 done · 1 timed out") and its failures; every job is in its fold-out
+  const allChain = rows.filter(r => r.kind === 'chain');
+  const doneCount = allChain.filter(r => r.state === 'Succeeded').length;
+  const byState = {};
+  allChain.filter(r => r.state !== 'Succeeded').forEach((r) => { byState[r.state] = (byState[r.state] || 0) + 1; });
+  const summary = allChain.length ? {done: doneCount, total: allChain.length,
+    text: [`${doneCount} of ${allChain.length} done`, ...Object.entries(byState).map(([state, n]) => `${n} ${state.toLowerCase()}`)].join(' · '),
+    level: allChain.some(r => r.level === 'act') ? 'act' : allChain.some(r => r.level === 'watch') ? 'watch' : 'info'} : null;
   if (needs.length) out.push({id: 'needs', title: 'Needs a look', urgency: needs.some(r => r.level === 'act') ? 'act' : 'watch', rows: needs});
-  out.push({id: 'chain', title: 'After-close jobs', urgency: 'info', rows: chain, state: healthFailed ? 'na' : undefined,
+  out.push({id: 'chain', title: 'After-close jobs', urgency: 'info', rows: chain, summary, failures: allChain.filter(r => r.level !== 'info'),
+    state: healthFailed ? 'na' : undefined,
     reason: healthFailed ? 'the ideas service’s nightly job status did not answer' : undefined,
     empty: rows.some(r => r.kind === 'chain') ? 'All in Needs a look' : 'No recorded run yet',
     // when the chain ended is a glance row (its time); the full line (and when the machine can close) is its sentence

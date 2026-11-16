@@ -5,7 +5,9 @@
 // capture verdict (the server folds a tick older than its limit in session into GAP). A board without header.data (an
 // older decisions service during a rolling deploy) is "Data: not checked" with that reason, never an answer of our own.
 // The status read age is the tooltip, never the chip. Details: System › Health (Data collection). Pure.
-import {durationText} from './ui-core/age.js';
+import {ageOf, coarseDuration, durationText} from './ui-core/age.js';
+import {offMarketMode} from './ui-core/session-mode.js';
+import {dayWords, istDateKey} from './ist-format.js';
 
 const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
 const NOT_SERVED = 'the decisions service did not send its data answer (an older version may be answering during a deploy)';
@@ -36,4 +38,41 @@ export function dataFreshness({lean, pending = false, failed = false, at = null,
   const tone = failed ? (capture[open ? 1 : 2] === 'ok' ? 'act' : capture[open ? 1 : 2]) : capture[open ? 1 : 2];
   return {text: `${prices} · ${capture[0]}`, tone,
     title: [failed ? 'Last known status (the latest check failed)' : '', priceLine, d.capture_reason || '', readLine].filter(Boolean).join(' · ')};
+}
+
+// UI refinement X5 (review of 16 Nov 2026, market closed: Home "STALE · 1 min", Paper "STALE · 3 d", Charts "Loading
+// levels", Option chain "OI change: LOADING", Strategies "No price"): the ONE off-market rule for a value on any page.
+// When the market is closed (the shell's one session answer, lib/ui-core/session-mode.js; never a clock of its own)
+// a value shows the last good value with "Closed · as of close", never STALE and never an endless loader. A value older
+// than the last session is measured against that session ("From Fri 13 Nov"), never against the clock. In session (or
+// while the session is not known) the usual age rule applies (lib/ui-core/age.js).
+export const CLOSED_CHIP = 'Closed · as of close';
+export const NOT_RECORDED = 'Not recorded';
+
+/** true when the shell's session answer says the market is closed (CLOSED / HOLIDAY). `session` = useShellSession(). */
+export const marketClosed = session => offMarketMode(session);
+
+/**
+ * One value's freshness: {state, chip, tone, value, closed}.
+ *   state 'closed'  market closed, a value (or lastGood) known: chip CLOSED_CHIP, the value shown
+ *   state 'old'     market closed and the value is from before the last session (lastSession 'YYYY-MM-DD'): "From Fri 13 Nov"
+ *   state 'none'    nothing known (off-market: never "Loading", never STALE): value NOT_RECORDED
+ *   state 'loading' in session, the first read is still out
+ *   state 'stale'   in session, older than staleAfterS: "STALE · 3 min"
+ *   state 'live'    in session and fresh: no chip
+ * `value` = the current value (null when not known), `lastGood` = the last good one, `asOf` = when it was true.
+ */
+export function valueFreshness({session, value = null, lastGood = null, loading = false, asOf = null, now = null, staleAfterS, lastSession = null} = {}) {
+  const has = v => v !== null && v !== undefined && v !== '';
+  const shown = has(value) ? value : has(lastGood) ? lastGood : null;
+  if (marketClosed(session)) {
+    if (!has(shown)) return {state: 'none', chip: '', tone: 'info', value: NOT_RECORDED, closed: true};
+    const day = asOf !== null && asOf !== undefined ? istDateKey(asOf) : null;
+    if (day && lastSession && day < lastSession) return {state: 'old', chip: `From ${dayWords(day)}`, tone: 'act', value: shown, closed: true};
+    return {state: 'closed', chip: CLOSED_CHIP, tone: 'info', value: shown, closed: true};
+  }
+  if (loading && !has(shown)) return {state: 'loading', chip: '', tone: 'info', value: null, closed: false};
+  const age = ageOf({asOf, now, staleAfterS});
+  if (has(shown) && age.state === 'stale') return {state: 'stale', chip: `STALE · ${coarseDuration(age.seconds)}`, tone: age.tone, value: shown, closed: false};
+  return {state: has(shown) ? 'live' : 'none', chip: '', tone: 'info', value: has(shown) ? shown : NOT_RECORDED, closed: false};
 }

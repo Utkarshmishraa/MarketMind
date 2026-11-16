@@ -58,7 +58,7 @@ describe('row words', () => {
   it('a headline in plain words with the job, a code word turned into words', () => {
     expect(rowText(FAILED)).toBe('Batch job failed · bhavcopy');
     expect(rowText(START)).toBe('Batch job start · bhavcopy');
-    expect(rowText(ERROR)).toBe('Desk build failed reason=timeout');
+    expect(rowText(ERROR)).toBe('Desk build failed: timeout');   // UI refinement L1: key=value read as words
     expect(rowText(INCIDENT)).toBe('Watchdog incident: collector: handover (stream down)');
   });
   it('time in IST, with the date only for another day', () => {
@@ -85,7 +85,8 @@ describe('the page', () => {
     globalThis.__logs = {data: BODY, isLoading: false, isError: false, dataUpdatedAt: NOW};
     const html = render(<LogsPage />);
     const words = text(html);
-    const order = ['logs-incidents', 'logs-errors', 'logs-counts', 'logs-lines', 'logs-not-collected'].map((t) => html.indexOf(`data-testid="${t}"`));
+    // UI refinement L5: what is not collected is the line list's page help, not a card
+    const order = ['logs-incidents', 'logs-errors', 'logs-counts', 'logs-lines'].map((t) => html.indexOf(`data-testid="${t}"`));
     expect(order.every((i) => i >= 0)).toBe(true);
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(html).toMatch(/data-testid="logs-incidents"[\s\S]*Collector: handover|data-testid="logs-incidents"[\s\S]*collector: handover/);
@@ -96,7 +97,8 @@ describe('the page', () => {
     expect(words).toContain('Last 15 min');
     expect(words).toContain('Today');
     expect(words).toContain('Custom');
-    expect(words).toContain('docker logs ai');
+    // UI refinement L5: what is not collected is the page help line (notCollectedHelp), not a card on the face
+    expect(words).not.toContain('docker logs ai');
     // headlines and service names in words: no ALL_CAPS service ids or snake_case events in a row's summary
     const summaries = (html.match(/<summary[\s\S]*?<\/summary>/g) || []).map(text).join(' ');
     expect(summaries).not.toMatch(/\b[A-Z]+_[A-Z_]+\b|\bbatch_job|\bapplication_log\b/);

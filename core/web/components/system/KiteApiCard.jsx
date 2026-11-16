@@ -13,6 +13,7 @@ import {Chip} from '@/components/ui';
 import {safeHttpUrl} from '@/lib/safe-url';
 import {setKiteSwitch, testKiteApi} from '@/hooks/useKiteApi';
 import {KITE_API_PATH, filterButtons, filteredGroups, testLine} from './kite-api-model';
+import {isoDaysInWords} from '@/lib/ist-format';
 import styles from './SystemScreens.module.css';
 
 function RowControls({row, onChanged}) {
@@ -45,7 +46,7 @@ export default function KiteApiCard({body}) {
         data-testid={`kite-api-filter-${b.id}`} onClick={() => setStatus(b.id)}>{b.label} {b.count}</button>)}
     </p>
     <div className={styles.groups}>
-      {groups.map(g => <details key={g.id} className={styles.group} open data-testid={`kite-api-group-${g.id}`}>
+      {groups.map(g => <details key={g.id} className={styles.group} data-testid={`kite-api-group-${g.id}`}>
         <summary>{g.name} <span>{g.rows.length}</span></summary>
         <dl>{g.rows.map(r => <div key={r.id} data-testid={`kite-api-row-${r.id}`} data-status={r.status}>
           <dt>
@@ -64,7 +65,7 @@ export default function KiteApiCard({body}) {
           <dd><Chip tone={r.tone}>{r.statusWord}</Chip>{r.alwaysOn
             ? <> <Chip tone="ok">{r.alwaysOnLine}</Chip></> : null} <RowControls row={r} onChanged={refresh} /></dd>
         </div>)}</dl>
-        <p className={styles.muted}><a href={g.source} target="_blank" rel="noreferrer">Kite docs</a> (read {body?.retrieved})</p>
+        <p className={styles.muted}><a href={g.source} target="_blank" rel="noreferrer">Kite docs</a> (read {isoDaysInWords(String(body?.retrieved || ''))})</p>
       </details>)}
     </div>
   </div>;

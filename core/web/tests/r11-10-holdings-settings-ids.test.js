@@ -14,6 +14,6 @@ describe('R11-10 Holdings and Settings help without ids', () => {
   });
   it('every chip glossary row (its source column included) has no decision id', () => {
     for (const row of CHIP_GLOSSARY) for (const cell of row) expect(cell).not.toMatch(ID);
-    expect(CHIP_GLOSSARY.find(r => r[0] === 'Advisory')[3]).toBe('owner decision: personal limits are advisory');
+    expect(CHIP_GLOSSARY.find(r => r[0] === 'Warns only')[3]).toBe('owner decision: personal limits are advisory');
   });
 });

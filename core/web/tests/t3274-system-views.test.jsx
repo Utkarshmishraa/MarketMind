@@ -56,9 +56,9 @@ describe('T-3274 System › Health: the jobs’ cards (the Jobs tab joined Healt
     const out = await jobsHtml();
     const ids = [...out.matchAll(/data-card="([^"]+)" data-urgency="([^"]+)"/g)].map(m => `${m[1]}:${m[2]}`);
     expect(ids[0]).toBe('jobs-needs:act');
-    expect(out).toContain('After-close: research rules');
+    expect(out).toContain('After-close: Research rules run');   // UI refinement S1: the one display-name map
     expect(out).toContain('exit code 2');
-    expect(out).toContain('After-close: backtest run');
+    expect(out).toContain('After-close: Backtest run');
     expect(out).toMatch(/Backtest results[\s\S]*?Old/);
     expect(out).toContain('Market news collection');
     // the Jobs tab's Next run tile is the After-close card's row now (Health's strip keeps its six tiles)

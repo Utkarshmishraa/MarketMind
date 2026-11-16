@@ -14,7 +14,7 @@ import {istClock, istDateWeekday, refreshedAgo, timestampAge} from '@/lib/ist-fo
 import {LAYOUT} from '@/lib/ui-layout.js';
 import PageBar from '../ui/PageBar';
 import Icon from '../ui/Icon';
-import {useDismiss} from '../ui/Popover';
+import Popover, {useDismiss} from '../ui/Popover';
 import {alertButtonView} from '@/lib/ui-core/rail.js';
 import {alertsChipView, alertsHref} from '../alerts-global/alert-count';
 import {useSoundToggle} from '../alerts-global/sound-toggle';
@@ -91,6 +91,36 @@ export function AlertsButton({alerts, open, onClick, seenAt = null}) {
 }
 
 /**
+ * UI refinement X14 (review of 16 Nov 2026, 375 px: the page links ran to 486 px so News, Research, AI and System were
+ * off screen, the tabs to 617 px and the open tab scrolled out of view): on a phone (the one phone query; Shell.module.css)
+ * the header row is two menus instead of the swiping links: "Pages" names the open page and lists all of them, and the
+ * page's tabs are one menu that names the open tab and lists every tab (folded ones too). Every page and tab is one tap
+ * away and always in view. Outside the phone these are hidden and the one row of links stays.
+ */
+export function PhoneNav({pages = [], tabs = []}) {
+  const page = pages.find((p) => p.active) || null;
+  const tab = tabs.find((t) => t.active) || tabs[0] || null;
+  const links = (list, close) => list.filter((x) => !x.held).map((x) => (
+    <Link key={x.href} href={x.href} prefetch={false} role="menuitem" aria-current={x.active ? 'page' : undefined} title={x.desc || x.title || undefined} onClick={close}>{x.label}</Link>));
+  return (
+    <div className={styles.phoneNav} data-testid="phone-nav">
+      <Popover label={`Pages: ${pages.filter((p) => !p.held).map((p) => p.label).join(', ')}`} title="Every page" id="phone-pages"
+        trigger={<>{page ? page.label : 'Pages'} ▾</>} triggerClassName={`${styles.phoneBtn} ui-plain`} panelClassName="ui-tab-menu" role="menu" align="start" width={220}
+        triggerProps={{'data-testid': 'phone-pages', 'aria-haspopup': 'menu'}}>
+        {(close) => links(pages, close)}
+      </Popover>
+      {tabs.length > 1 ? (
+        <Popover label={`This page's tabs: ${tabs.filter((t) => !t.held).map((t) => t.label).join(', ')}`} title="This page's tabs" id="phone-tabs"
+          trigger={<>{tab ? tab.label : 'Tabs'} ▾</>} triggerClassName={`${styles.phoneBtn} ui-plain`} panelClassName="ui-tab-menu" role="menu" align="start" width={220}
+          triggerProps={{'data-testid': 'phone-tabs', 'aria-haspopup': 'menu'}}>
+          {(close) => links(tabs, close)}
+        </Popover>
+      ) : null}
+    </div>
+  );
+}
+
+/**
  * pages: [{href, label, active, icon, desc}], tabs: page tabs ({href, label, active}), control: one page control or null.
  * alerts: the Alert box's summary ({open, critical, state, times}); seenAt: when this viewer last opened the rail;
  * railOpen / onAlerts: the alerts rail. chips: the status chips (StatusChips), drawn once just before the clock.
@@ -135,6 +165,7 @@ export default function Strip({pages, tabs, control = null, now, refreshedAt, st
         </nav>
         <PageBar tabs={shown} more={more} control={control} label="This page's tabs" />
       </div>
+      <PhoneNav pages={pages} tabs={tabs || []} />
       {/* the chips and the clock group stay together at the row's end */}
       <div className={styles.tail}>
         {chips}

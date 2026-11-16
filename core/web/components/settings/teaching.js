@@ -3,10 +3,10 @@
 
 /** What each enforcement chip on Every setting means (owner no ticket ids on screen). */
 export const CHIP_GLOSSARY = [
-  ['Enforced · never overridable', 'A gate that blocks with no override.', 'The F&O ban, the quote against the levels, the expiry and the market session.', 'the risk settings'],
-  ['Enforced · override with written reason', 'A gate that blocks unless you write a reason.', 'The reason has a minimum length and is logged and reviewed; e.g. the chase limit or the spread.', 'the risk settings'],
-  ['Advisory', 'Shown, never blocks.', 'Information only: it gates nothing.', 'owner decision: personal limits are advisory'],
-  ['Not enforced', 'Shown, and not a protection.', 'No code reads it, or no blocking path does; changing it changes nothing.', 'the settings registry'],
+  ['Blocks · no override', 'A gate that blocks with no override.', 'The F&O ban, the quote against the levels, the expiry and the market session.', 'the risk settings'],
+  ['Blocks · unless you write a reason', 'A gate that blocks unless you write a reason.', 'The reason has a minimum length and is logged and reviewed; e.g. the chase limit or the spread.', 'the risk settings'],
+  ['Warns only', 'Shown, never blocks.', 'Information only: it gates nothing.', 'owner decision: personal limits are advisory'],
+  ['No effect', 'Shown, and not a protection.', 'No code reads it, or no blocking path does; changing it changes nothing.', 'the settings registry'],
 ];
 
 /**

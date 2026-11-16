@@ -56,8 +56,10 @@ describe('the Whole day card', () => {
     expect(words).toContain('Jobs');
     expect(words).toContain('Market data');
     expect(words).toContain('22:00-23:00 · 3.0 MB');
-    const shown = html.slice(html.indexOf('data-testid="day-log-lines"'));
-    expect(shown.indexOf('192/224 RELIANCE')).toBeLessThan(shown.indexOf('193/224 SRF'));
+    // UI refinement L4: plain sentences first (the raw lines behind "Raw lines"), newest last
+    const shown = html.slice(html.indexOf('data-testid="day-log-plain"'));
+    expect(shown.indexOf('192 of 224 RELIANCE')).toBeLessThan(shown.indexOf('193 of 224 SRF'));
+    expect(html).toContain('data-testid="day-log-raw"');
     expect(html).toContain('data-testid="day-log-older"');
     globalThis.__day = {data: {...DAY, before: null}, isLoading: false, isError: false};
     expect(text(render(<DayLog />))).toContain('The start of this hour.');
@@ -78,7 +80,7 @@ describe('the Whole day card', () => {
     globalThis.__day = {data: DAY, isLoading: false, isError: false};
     const html = render(<LogsPage />);
     expect(text(html)).toContain('Whole day');
-    expect(html).toContain('data-testid="day-log-lines"');
+    expect(html).toContain('data-testid="day-log-plain"');
     globalThis.__logs = undefined;
     globalThis.__day = undefined;
   });
