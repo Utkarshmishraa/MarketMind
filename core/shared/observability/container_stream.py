@@ -4,7 +4,8 @@ writes to the caller's terminal only; ``docker logs`` shows the container's PID 
 
 ``mirror_to_container()`` copies this process's stdout / stderr ALSO to PID 1's (``/proc/1/fd/1`` and ``/proc/1/fd/2``),
 once, byte for byte (the log lines keep the format the console handler gives them). It does nothing when:
-- this process is PID 1, or its stream already is PID 1's stream (a child of the jobs loop inherits it): no duplicates;
+- this process is PID 1, or its stream already is one of PID 1's streams (a child of the jobs loop inherits it; a run
+  started with ``> /proc/1/fd/1 2>&1`` has both on PID 1's stdout): no duplicates;
 - this process already mirrors that stream, even when another wrapper now sits on top of the mirror (T-3483: the
   stale-cache rebuild wraps stdout in its ProgressWriter, then backtest.core.cli asked again; the second mirror wrote
   every progress line twice to PID 1: '193/224 SRF: 51 trades193/224 SRF: 51 trades' and a blank line). Once per
@@ -98,7 +99,10 @@ def mirror_to_container(proc_fd: str = PROC_FD, *, pid: int | None = None, envir
         if name == "stderr" and environ.get(RELAYED_ENV) == "1":
             continue
         target = Path(proc_fd) / fd
-        if not os.access(target, os.W_OK) or _same_file(stream, target):
+        # 16 Nov 2026 (06:47 IST, every jobs line twice in docker logs): a run started as `... > /proc/1/fd/1 2>&1` has
+        # its stderr on PID 1's STDOUT; only the matching stream was compared, so stderr was mirrored to PID 1's stderr
+        # as well. A stream that already is either of PID 1's streams is never mirrored.
+        if not os.access(target, os.W_OK) or any(_same_file(stream, Path(proc_fd) / each) for each in _FD.values()):
             continue
         try:
             mirror = open(target, "ab", buffering=0)
