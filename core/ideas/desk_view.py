@@ -349,7 +349,8 @@ def alert_row(alert: dict, as_of: Any = None) -> dict:
 
 
 def strategy_row(alert: dict, card: dict, seen: bool) -> dict:
-    """T-3612: a Strategy idea (a ready multi-leg setup, ideas/ideas/strategy_ideas): Watch while unseen, never Act now;
+    """T-3612: a Strategy idea (a ready multi-leg setup, ideas/ideas/strategy_ideas): Watch while unseen; owner 16 Nov
+    2026 night: a TAKEABLE one (posted with the owner's approval of a certified family) is Act now while unseen;
     its lines say the legs, cost, max loss and profit, breakevens, margin, budget fit, evidence and its family's
     certification (owner 16 Nov 2026: the paper record in words, ``certification``); its chip says Takeable only when
     the idea was posted with the owner's approval of a certified family, else Not takeable. Its case says what could
@@ -363,8 +364,8 @@ def strategy_row(alert: dict, card: dict, seen: bool) -> dict:
     detail = alert.get("alert_detail") if isinstance(alert.get("alert_detail"), dict) else {}
     idea = detail.get("idea") if isinstance(detail.get("idea"), dict) else {}
     takeable = idea.get("takeable") is True
-    row = {"key": f"alert:{alert.get('alert_id') or alert.get('event_id')}", "band": INFO if seen else WATCH,
-            "group": "strategy", "label": plain(card.get("label")) or "Strategy idea",
+    row = {"key": f"alert:{alert.get('alert_id') or alert.get('event_id')}",
+           "band": INFO if seen else ACT if takeable else WATCH, "group": "strategy", "label": plain(card.get("label")) or "Strategy idea",
             "status": plain(card.get("status")) or "Not certified",
             "numbers": [{"name": plain(n.get("name")), "value": plain(n.get("value"))} for n in card.get("numbers") or []
                         if isinstance(n, dict) and n.get("value")],

@@ -17,6 +17,9 @@ session (my_strategies.latest_close: the one candle grid) while the F&O market t
 
 Owner 16 Nov 2026 (the paper record): every due close also hands the legs of the earlier Strategy ideas not yet expired
 to the lane's followed contracts (``deps.follow``), so the quote tape records them at every close until their exit.
+Owner 16 Nov 2026 night (4 NIFTY ideas did not form on the record): every leg a template EVALUATES at a close (and the
+at-the-money call its IV reads) is handed to the followed contracts at once (``follow``), so the tape holds its quotes
+from the decision on, not only from the next grid close after the idea was posted.
 
 A failure is logged and kept in the service state; it never stops the lane. Decision support only: never an order.
 """
@@ -128,11 +131,15 @@ async def run_close(at: datetime, *, contracts: dict, spots: Callable[[str], Awa
                     direction: int | None, research: dict | None, connect: Callable, cfg: dict, templates: dict,
                     rate: float, stale_after: float | None, schedule=None, bus=None,
                     event_inputs: Callable[[str, date], Awaitable[dict | None]] | None = None,
-                    model: dict | None = None, certification: Callable[[str, str], dict] | None = None) -> dict:
+                    model: dict | None = None, certification: Callable[[str, str], dict] | None = None,
+                    follow: Callable[[list[dict]], Any] | None = None, exit_cfg: dict | None = None) -> dict:
     """Propose, attach and post every due Strategy idea of this close; returns {posted, skipped, state}.
     ``event_inputs`` (T-3611 step 6): (underlying, expiry) -> that underlying's event_risk_inputs entry; ``model``: the
     strategy math config (strategy_math.load_config); ``certification``: (template, underlying) -> the family's state
-    (``certification_reader``; None: Not certified, never takeable)."""
+    (``certification_reader``; None: Not certified, never takeable); ``follow``: the lane's followed contracts (every
+    evaluated leg is taped from this close on); ``exit_cfg``: the paper exits (multileg_exits.load; None: read once)."""
+    from shared.contracts import multileg_exits as mx
+    exit_cfg = mx.load() if exit_cfg is None else exit_cfg
     lots, min_days = int(cfg.get("lots", 1)), int(cfg.get("min_days_to_expiry", 4))
     share = float(cfg.get("max_loss_share_of_room", 1.0))
     names = [n for n in cfg.get("templates") or [] if n in templates and pp.wanted(templates[n], direction)]
@@ -159,11 +166,13 @@ async def run_close(at: datetime, *, contracts: dict, spots: Callable[[str], Awa
         for name in todo:
             picked, _ = choose_legs(templates[name], chain, underlying, day, at, spot, iv, rate, min_days)
             legs.update({c.tradingsymbol: c for c in picked or []})
+        if follow is not None:
+            follow([_payload(c) for c in [*(atm or []), *legs.values()]])
         books = {**first, **books_of(await quote_reader([_payload(c) for c in legs.values()]))} if legs else first
         for name in todo:
             idea = pp.propose(name, templates[name], underlying=underlying, spot=spot, contracts=chain, books=books,
                               now=at, rate=rate, min_days=min_days, lots=lots, stale_after=stale_after, iv=iv,
-                              schedule=schedule)
+                              schedule=schedule, exit_cfg=exit_cfg)
             if idea["state"] != "PROPOSED":
                 reason = idea["reason"] if idea["reason"] != "NO_MODELLED_IV" else f"no implied volatility ({iv_why})"
                 skipped.append({"underlying": underlying, "template": name, "reason": reason})
@@ -282,7 +291,8 @@ class LiveStrategyIdeas:
                                events=events, room=budget_fit_inputs, direction=self._direction(at), research=research,
                                connect=svc.store.connect, cfg=cfg, templates=templates, rate=model["risk_free_rate"],
                                stale_after=model["quote_stale_seconds"], schedule=deps.schedule,
-                               event_inputs=event_inputs, model=model, certification=certification)
+                               event_inputs=event_inputs, model=model, certification=certification,
+                               follow=getattr(deps, "follow", None))
 
     def _follow_open(self, at: datetime, deps) -> int:
         """Hand the open Strategy ideas' legs to the lane's followed contracts (taped at every close); returns how many
