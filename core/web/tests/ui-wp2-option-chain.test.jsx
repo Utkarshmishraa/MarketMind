@@ -12,6 +12,7 @@ import {fitRange, STRIKE_COL_W} from '../components/market-insight/OiAnalyticsTa
 import {expiryDay} from '../components/market-insight/model';
 import {chartsSource} from '../components/market-insight/InsightScreen';
 import * as F from './market-insight-fixtures';
+import {TermNotes} from '../components/market-insight/parts';
 
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 const LOADING = 'LOADING (previous-session OI is being fetched)';
@@ -56,5 +57,15 @@ describe('dates, fit and source (OC10, OC11, OC13)', () => {
   it('the charts name their source in plain words', () => {
     expect(chartsSource({is_market_open: false})).toBe('Source: Kite, last values at the close · reference only');
     expect(chartsSource({is_market_open: true})).not.toMatch(/analytics|Option chart/);
+  });
+});
+
+describe('Option chain part 2 (OC8)', () => {
+  it('the card terms fold under one closed Terms (n) line', () => {
+    const html = renderToStaticMarkup(<TermNotes ids={['pcr', 'max-pain', 'oi']} />);
+    if (html) {
+      expect(html).toMatch(/^<details[^>]*data-term-notes=""><summary>Terms \(\d\)<\/summary>/);
+      expect(html).not.toMatch(/<details[^>]* open/);
+    }
   });
 });

@@ -104,14 +104,17 @@ export function GroupedChainTable({ c, rows, group, sigs, inCorr }) {
   const callCols = [...g.cols].reverse();
   const spot = c.spot_price, step = c.strike_step, atmStrike = c.atm_strike, mp = c.max_pain;
   const cellClass = key => (key === 'buildup' ? 'center' : undefined);
+  // UI WP-2 (spec OC11): each column's place in its group (0 = the group's main figure); on a phone only rank 0 shows
+  // a side (MarketInsight.module.css), so the chain fits the screen. WP-1: replace with DataTable's phone mode (X4)
+  const rank = key => g.cols.findIndex(([k]) => k === key);
   return (
     <div className={s.tableWrap} data-chain-scroll="" data-column-group={g.id}>
       <table className={`${s.table} ${s.groupedTable}`}>
         <thead>
           <tr><th colSpan={g.cols.length} className="center">Calls (CE)</th><th className="center">Strike</th><th colSpan={g.cols.length} className="center">Puts (PE)</th></tr>
-          <tr>{callCols.map(([key, label]) => <th key={`ce-${key}`} className={cellClass(key)} data-col={`ce-${key}`}>{label}</th>)}
+          <tr>{callCols.map(([key, label]) => <th key={`ce-${key}`} className={cellClass(key)} data-col={`ce-${key}`} data-col-rank={rank(key)}>{label}</th>)}
             <th className="center">{g.id === 'flow' ? 'Strike · pattern' : 'Strike'}</th>
-            {g.cols.map(([key, label]) => <th key={`pe-${key}`} className={cellClass(key)} data-col={`pe-${key}`}>{label}</th>)}</tr>
+            {g.cols.map(([key, label]) => <th key={`pe-${key}`} className={cellClass(key)} data-col={`pe-${key}`} data-col-rank={rank(key)}>{label}</th>)}</tr>
         </thead>
         <tbody>
           {rows.map(r => {
@@ -121,10 +124,10 @@ export function GroupedChainTable({ c, rows, group, sigs, inCorr }) {
             const peCtx = { c, k, side: 'PE', deep: putItm && isNum(step) && k - spot >= 3 * step };
             return (
               <tr key={k} className={k === atmStrike ? s.atmRow : undefined} data-strike={k}>
-                {callCols.map(([key]) => <td key={`ce-${key}`} className={[callItm ? s.itmCall : '', cellClass(key) || ''].join(' ').trim() || undefined}>{groupCell(key, ce, ceCtx)}</td>)}
+                {callCols.map(([key]) => <td key={`ce-${key}`} data-col-rank={rank(key)} className={[callItm ? s.itmCall : '', cellClass(key) || ''].join(' ').trim() || undefined}>{groupCell(key, ce, ceCtx)}</td>)}
                 <td className="center"><strong>{fmtStrike(k)}</strong>{k === atmStrike ? <> <Pill tone="watch">ATM</Pill></> : null}{k === mp ? <> <Pill tone="cover">Max pain</Pill></> : null}
                   {g.id === 'flow' ? <div><SignalTag sig={sigs.byStrike.get(k)} inCorridor={inCorr(k)} /></div> : null}</td>
-                {g.cols.map(([key]) => <td key={`pe-${key}`} className={[putItm ? s.itmPut : '', cellClass(key) || ''].join(' ').trim() || undefined}>{groupCell(key, pe, peCtx)}</td>)}
+                {g.cols.map(([key]) => <td key={`pe-${key}`} data-col-rank={rank(key)} className={[putItm ? s.itmPut : '', cellClass(key) || ''].join(' ').trim() || undefined}>{groupCell(key, pe, peCtx)}</td>)}
               </tr>
             );
           })}

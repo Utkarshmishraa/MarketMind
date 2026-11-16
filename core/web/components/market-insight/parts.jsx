@@ -103,9 +103,12 @@ export function MeaningLine({ id }) {
 /** T-3403: the plain line of each option term this card is the first to say (page-words.js firstUses). */
 export function TermNotes({ ids }) {
   const lines = (ids || []).map(id => [id, termLine(id)]).filter(([, t]) => t);
-  return lines.length ? <ul className={s.termNotes} data-term-notes="">
-    {lines.map(([id, t]) => <li key={id} data-term-note={id}>{t}</li>)}
-  </ul> : null;
+  // UI WP-2 (spec OC8, review 16 Nov: an 8-term glossary inside the act-now card): the terms fold under one closed
+  // "Terms (n)" line, so the card's face keeps its lead lines (an inner dropdown may stay closed)
+  return lines.length ? <details className={s.termNotes} data-term-notes="">
+    <summary>Terms ({lines.length})</summary>
+    <ul>{lines.map(([id, t]) => <li key={id} data-term-note={id}>{t}</li>)}</ul>
+  </details> : null;
 }
 
 export function GlossaryCard({ id, onClose }) {

@@ -7,6 +7,10 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {deskCard} from '../components/dashboard/pickCards';
 import PickRow, {pickLevelWords, pickSideWord} from '../components/dashboard/PickRow';
 import {alertsHeadline, alertStatusWord, KiteAlertsBody} from '../components/dashboard/KiteAlerts';
+import {RESEARCH_CHIP, splitPicks, watchlistCards} from '../components/dashboard/pickCards';
+import {eventWords} from '../components/dashboard/model';
+import {pageOrder} from '../lib/urgency';
+import {LAYOUT} from '../lib/ui-layout.js';
 
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 
@@ -42,5 +46,38 @@ describe('Kite alerts words (H8)', () => {
     expect(text(html)).toContain('1 alert on Kite · 1 active');
     expect(text(html)).toContain('COCHINSHIP Active');
     expect(text(html)).not.toMatch(/\bon Kite, 1 on\b/);
+  });
+});
+
+// UI WP-2 part 2 (spec H5 H6 H7 H11 H14)
+describe('Home part 2', () => {
+  it('events put the IST time first and drop the issuer\'s ISO day and zone (H11)', () => {
+    expect(eventWords('US oil stocks report: scheduled 21:00 IST, 2026-11-18 10:30 EST')).toBe('21:00 · US oil stocks report');
+    expect(eventWords('RBI MPC policy decision')).toBe('RBI MPC policy decision');
+  });
+  it('a long list shows its first picks and the rest under Show all (H6)', () => {
+    const items = Array.from({length: 12}, (_, i) => ({symbol: `S${i}`}));
+    const [first, rest] = splitPicks(items);
+    expect(first).toHaveLength(LAYOUT.lists.groupRows);
+    expect(rest).toHaveLength(12 - LAYOUT.lists.groupRows);
+    expect(splitPicks(items.slice(0, 3))[1]).toEqual([]);
+  });
+  it('the research tag is plain words with a tooltip (H5)', () => {
+    expect(RESEARCH_CHIP.text).toBe('Research · not tested');
+  });
+  it('off-market the recap, the watchlist and how it did come before the events and the indices (H14)', () => {
+    const order = pageOrder('dashboard', 'closed');
+    expect(order.indexOf('phase')).toBeLessThan(order.indexOf('watchlist'));
+    expect(order.indexOf('watchlist-results')).toBeLessThan(order.indexOf('events'));
+    expect(order.indexOf('events')).toBeLessThan(order.indexOf('n50'));
+  });
+  it('once the evening list replaced the provisional one, its change line heads the watchlist and no provisional card is drawn (H7)', () => {
+    const block = {state: 'UPCOMING', label: 'RESEARCH', title: "Tomorrow's watchlist", heading: 'For Tue 17 Nov: 1 pick', target_session: '2026-11-17',
+      provisional: false, changes: {text: 'Since 15:10: added TMPV, dropped NMDC'}, picks: [{symbol: 'SBIN', plain: {direction: 'CE'}}]};
+    const cards = watchlistCards({plan: {tomorrow_watchlist: block}});
+    expect(cards.map(c => c.id)).not.toContain('provisional');
+    const html = renderToStaticMarkup(cards.find(c => c.id === 'watchlist').body);
+    expect(html).toContain('data-testid="watchlist-changes"');
+    expect(html).toContain('Research · not tested');
   });
 });

@@ -25,7 +25,7 @@ export function PickGrid({children, testId = 'pick-grid'}) {
 export default function PickRow({row, extra = '', testId = 'pick-row', onOpen = null}) {
   return <li className={styles.pick} data-testid={testId}>
     <div className={styles.pickHead}>
-      <a href={row.href} data-testid="pick-name" title={`Open ${row.symbol} on the heatmap`}
+      <a href={row.href} data-testid="pick-name" title={`Open ${row.symbol} on the heatmap${row.sector ? ` · ${row.sector}` : ''}`}
         onClick={onOpen ? event => { event.preventDefault(); onOpen(row.symbol); } : undefined}><b>{row.symbol}</b></a>
       {row.side ? <span className="ui-chip" data-testid="pick-levels" title={[row.side, row.levels].filter(Boolean).join(' · ')}>{pickSideWord(row.side)}</span> : null}
     </div>
@@ -34,7 +34,8 @@ export default function PickRow({row, extra = '', testId = 'pick-row', onOpen = 
       {row.changePct ? <span className="ui-chip" data-testid="pick-change" data-move={row.tone} title={row.change}>{row.changePct}</span> : null}
       {row.near ? <span className="ui-chip" data-testid="pick-distance" title={row.distance}>{pickLevelWords(row.near)}</span> : null}
     </div>
-    <div className={styles.pickLine} data-testid={extra ? 'pick-extra' : 'pick-sector'} title={extra ? row.sector : undefined}>{extra || row.sector}</div>
+    {/* UI WP-2 (spec H6): one short tile; the sector is the name's tooltip, only the provisional list's line stays */}
+    {extra ? <div className={styles.pickLine} data-testid="pick-extra" title={row.sector || undefined}>{extra}</div> : null}
   </li>;
 }
 

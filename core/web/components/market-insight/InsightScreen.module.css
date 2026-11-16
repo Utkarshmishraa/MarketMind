@@ -318,7 +318,9 @@
 .optionsPage :global(.ui-card-body) > .ladder { min-height: 100%; padding: 0; gap: 3px; }
 /* T-3403: every card's "what this means for you" line under its title, the jargon notes, and the What to check now lines */
 .cardMeaning { margin: 0 0 6px; font-size: var(--f12); line-height: 16px; color: var(--mu); overflow-wrap: break-word; }
-.termNotes { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 2px; font-size: var(--f12); line-height: 16px; color: var(--mu); }
+.termNotes { margin: 6px 0 0; font-size: var(--f12); line-height: 16px; color: var(--mu); }
+.termNotes > summary { cursor: pointer; }
+.termNotes ul { margin: 2px 0 0; padding: 0; list-style: none; display: grid; gap: 2px; }
 .termNotes li { overflow-wrap: break-word; }
 /* T-3637: a lead line, a few short bullets, the full sentences behind 'more' */
 .checkLead { margin: 0 0 4px; line-height: 20px; font-weight: 600; overflow-wrap: break-word; }
@@ -342,7 +344,9 @@
    themself: it spans the full page width, an explicit exception to the vertical-card rule. Its header (title, index and
    expiry pickers) stays in view while the tables scroll by; each table scrolls inside a bounded box so its header row
    (MarketInsight.module.css .table th, sticky) stays in view; on a phone each box scrolls sideways, never the page. */
-.tablesSection { width: 100%; min-width: 0; margin-top: var(--gap); }
+/* UI WP-2 (spec OC7, review 16 Nov: the section sat at x 0, 1356 px wide, the grid at x 8, 1340 px): the page gutter
+   (--pad) on both sides, as the grid and the full rows */
+.tablesSection { width: auto; min-width: 0; margin: var(--gap) var(--pad) 0; }
 .tablesHead { position: sticky; top: 0; z-index: 3; flex-wrap: wrap; white-space: normal; background: inherit; }
 .tablesPicks { display: flex; gap: var(--space); min-width: 0; max-width: 100%; overflow-x: auto; }
 .tablesPart { min-width: 0; }

@@ -45,7 +45,9 @@ describe('T-1474 one urgency scale', () => {
     const expected = ['desk', 'phase', 'n50', 'bank', 'every-index', 'events', 'sectors', 'moves', 'heat'];
     for (const phase of ['preopen', 'session', 'closed']) {
       const order = pageOrder('dashboard', phase);
-      expect([...order].sort()).toEqual([...expected].sort());
+      // UI WP-2 (spec H14): off-market the watchlist and how it did are placed too, after the evening recap
+      const extra = phase === 'closed' ? ['watchlist', 'watchlist-results'] : [];
+      expect([...order].sort()).toEqual([...expected, ...extra].sort());
       expect(new Set(order).size).toBe(order.length);
     }
   });

@@ -58,6 +58,15 @@
 .compactTable { table-layout: fixed; }
 .compactTable th, .compactTable td { white-space: normal; overflow-wrap: break-word; padding: 4px 5px; text-align: left; min-width: 0; }
 .compactTable th:first-child, .compactTable td:first-child { width: 104px; }
+/* UI WP-2 (spec OC11, review 16 Nov: at 375 px the chain, matrix and agreement tables scrolled sideways, 550 / 408 / 394 px
+   in 329): on a phone the chain shows each side's main figure only, and the compact tables take the screen's width.
+   WP-1: replace with the shared DataTable phone mode (X4) when it lands */
+@media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
+  .groupedTable [data-col-rank]:not([data-col-rank='0']) { display: none; }
+  .table th, .table td { padding-inline: var(--space); }
+  .compactTable th:first-child, .compactTable td:first-child { width: auto; }
+  .compactTable :global(.ui-chip) { white-space: normal; }
+}
 .compactConfluence { min-width: 0; }
 /* T-3681: the compact tables were drawn with an undefined compactWrap class; their box scrolls inside itself */
 .compactWrap { max-width: 100%; }

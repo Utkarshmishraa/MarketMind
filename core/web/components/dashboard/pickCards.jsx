@@ -6,7 +6,22 @@ import {DetailPanel, Loading} from '@/components/ui';
 import PickRow, {PickGrid, ResultTile} from './PickRow';
 import {WatchlistItems, WatchlistResults} from './TomorrowWatchlist';
 import {watchlistView} from '@/lib/tomorrow-watchlist.js';
+import {LAYOUT} from '@/lib/ui-layout.js';
 import styles from './Dashboard.module.css';
+
+/** UI WP-2 (spec H5, review 16 Nov: an unexplained all-caps "RESEARCH" tag): the list's provenance in plain words, with
+ *  what it means in the tooltip. WP-1: replace with the one ProvenanceChip (X16) when it lands. */
+export const RESEARCH_CHIP = Object.freeze({text: 'Research · not tested',
+  title: 'Picked by the research rules after the close. Not tested on paper or live; never an alert or advice.'});
+const ResearchChip = ({label}) => <span className="ui-chip" data-testid="research-chip" title={RESEARCH_CHIP.title}>
+  {String(label || '').toUpperCase() === 'RESEARCH' ? RESEARCH_CHIP.text : label}</span>;
+
+/** UI WP-2 (spec H6, review 16 Nov: the watchlist bodies scrolled inside their cards, two scrollbars side by side): a
+ *  list shows its first layout.json lists.groupRows picks and the rest under one "Show all N" in place. */
+export function splitPicks(items) {
+  const n = LAYOUT.lists.groupRows;
+  return items.length > n + 1 ? [items.slice(0, n), items.slice(n)] : [items, []];
+}
 
 // owner 12 Nov 2026: a list card takes two grid columns where the grid has them (one on a phone), so its tiles sit side by side
 const LIST_W = 2;
@@ -29,11 +44,16 @@ export function deskCard(view) {
     body: <p className={styles.line} data-testid="desk-waiting">{deskLine}</p>};
 }
 
-const listBody = (wl, onPick, testId) => <div data-testid={testId}>
-  <p className={styles.line}><span className="ui-chip">{wl.label}</span>{wl.gap ? <> {wl.gap}</> : null}</p>
-  {wl.items.length ? <PickGrid>{wl.items.map(i => <PickRow key={i.symbol} row={i.row} onOpen={onPick}
-    extra={wl.provisional ? [i.dayMove, i.hold].filter(Boolean).join(' · ') : ''} />)}</PickGrid> : null}
-</div>;
+const listBody = (wl, onPick, testId, head = null) => {
+  const [first, rest] = splitPicks(wl.items);
+  const tile = i => <PickRow key={i.symbol} row={i.row} onOpen={onPick} extra={wl.provisional ? [i.dayMove, i.hold].filter(Boolean).join(' · ') : ''} />;
+  return <div data-testid={testId}>
+    <p className={styles.line}><ResearchChip label={wl.label} />{wl.gap ? <> {wl.gap}</> : null}</p>
+    {head}
+    {first.length ? <PickGrid>{first.map(tile)}</PickGrid> : null}
+    {rest.length ? <details data-testid="picks-show-all"><summary>Show all {wl.items.length}</summary><PickGrid testId="pick-grid-rest">{rest.map(tile)}</PickGrid></details> : null}
+  </div>;
+};
 
 // the long form of a list (why each was picked, what could trigger, its record) behind the card's detail popup
 const listDetail = (wl, label) => <DetailPanel label={label} testId="watchlist-detail"
@@ -59,9 +79,14 @@ export function watchlistCards(view, onPick = null) {
   const cards = [];
   // Owner, 7 Nov 2026: the title names the session it is for and the close it comes from; the picks come first.
   // The provisional list has its own card (below), never twice.
+  // UI WP-2 (spec H7, review 16 Nov: off-market the provisional card said only "The evening list has replaced it.
+  // Since 15:10: ..."): once the evening list has replaced it, that change line heads the watchlist card and the
+  // provisional card is not drawn
+  const replaced = Boolean(wl && !wl.provisional && wl.changes);
   if (wl && !wl.provisional) cards.push({id: 'watchlist', title: wl.heading, urgency: 'watch', w: LIST_W,
-    body: listBody(wl, onPick, 'dashboard-watchlist'), detail: listDetail(wl, wl.heading)});
-  cards.push(provisionalCard(view, wl, onPick));
+    body: listBody(wl, onPick, 'dashboard-watchlist', replaced ? <p className={styles.line} data-testid="watchlist-changes">{wl.changes}</p> : null),
+    detail: listDetail(wl, wl.heading)});
+  if (!replaced) cards.push(provisionalCard(view, wl, onPick));
   if (!wl) return cards;
   // owner 12 Nov 2026: what worked and what did not on the last list, back on Home as tiles with a verdict chip
   const r = wl.results;
@@ -69,7 +94,10 @@ export function watchlistCards(view, onPick = null) {
     body: <div data-testid="watchlist-results-card">
       {wl.resultNote ? <p className={styles.line} data-testid="watchlist-result-note">{wl.resultNote}</p> : null}
       <p className={styles.line} data-testid="watchlist-results-summary"><b>{r.summary}</b></p>
-      <PickGrid testId="results-grid">{r.picks.map(p => <ResultTile key={p.symbol} r={p} onOpen={onPick} />)}</PickGrid>
+      {/* UI WP-2 (spec H6): the first picks, the rest under Show all N (no scroll inside the card) */}
+      <PickGrid testId="results-grid">{splitPicks(r.picks)[0].map(p => <ResultTile key={p.symbol} r={p} onOpen={onPick} />)}</PickGrid>
+      {splitPicks(r.picks)[1].length ? <details data-testid="results-show-all"><summary>Show all {r.picks.length}</summary>
+        <PickGrid testId="results-grid-rest">{splitPicks(r.picks)[1].map(p => <ResultTile key={p.symbol} r={p} onOpen={onPick} />)}</PickGrid></details> : null}
     </div>,
     detail: <DetailPanel label={r.title} testId="watchlist-results-detail"><WatchlistResults results={r} previous={wl.previous} note={wl.resultNote} /></DetailPanel>}
     : {id: 'watchlist-results', title: 'How the last list did', urgency: 'watch', calm: true,

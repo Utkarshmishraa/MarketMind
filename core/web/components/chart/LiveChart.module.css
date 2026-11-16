@@ -289,7 +289,10 @@
 /* Owner 6 Nov: the zoom buttons sit on the chart's top left, one set per chart; sizes are the shared control tokens */
 .zoomBar { position: absolute; top: 4px; left: 4px; z-index: 3; display: inline-flex; gap: 2px; }
 .zoomBtn { min-height: var(--ctl-h); min-width: var(--ctl-h); padding: 0 6px; border: 1px solid var(--line); border-radius: 5px; background: var(--s2); color: var(--tx); font-size: 12px; cursor: pointer; }
-.toggle { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; min-height: var(--ctl-h); background: var(--s2); color: var(--mu); font-size: 12px; cursor: pointer; white-space: nowrap; }
+.toggle { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; min-height: var(--ctl-h); background: var(--s2); color: var(--mu); font-size: 12px; cursor: pointer; white-space: nowrap; max-width: 100%; }
+/* UI WP-2 (spec CH7, review 16 Nov: a My trades chip ran 8 px past the window at 1366): chips in the menu, the toggles and
+   the trade card wrap inside their column instead of running past it */
+.toggle, .railItem :global(.ui-chip), .fillList :global(.ui-chip) { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
 .toggle::before { content: ''; width: 7px; height: 7px; border-radius: 50%; border: 1px solid currentColor; flex: none; }
 .toggle[aria-pressed='true'] { color: var(--tx); background: var(--s3); border-color: var(--decL); }   /* no bold: a switch never changes width (CLS) */
 .toggle[aria-pressed='true']::before { background: currentColor; }
