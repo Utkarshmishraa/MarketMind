@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `8e77c521` | 16 Nov 21:32 IST | deploy/gate of 8e77c521, check passed |
-| broker | `8e77c521` | 16 Nov 21:32 IST | deploy/gate of 8e77c521, check passed |
-| collector | `fc2185c7` | 16 Nov 19:21 IST | deploy collector fc2185c7, check passed |
-| ideas | `8e77c521` | 16 Nov 21:32 IST | deploy/gate of 8e77c521, check passed |
-| jobs | `8e77c521` | 16 Nov 21:32 IST | deploy/gate of 8e77c521, check passed |
-| market-data | `8e77c521` | 16 Nov 21:32 IST | deploy/gate of 8e77c521, check passed |
-| trades | `8e77c521` | 16 Nov 21:32 IST | deploy/gate of 8e77c521, check passed |
-| web | `8e77c521` | 16 Nov 21:32 IST | deploy/gate of 8e77c521, check passed |
+| ai | `d1f2acbf` | 17 Nov 03:39 IST | deploy/gate of d1f2acbf, check passed |
+| broker | `d1f2acbf` | 17 Nov 03:39 IST | deploy/gate of d1f2acbf, check passed |
+| collector | `d1f2acbf` | 17 Nov 03:41 IST | deploy collector d1f2acbf, check passed |
+| ideas | `d1f2acbf` | 17 Nov 03:39 IST | deploy/gate of d1f2acbf, check passed |
+| jobs | `d1f2acbf` | 17 Nov 03:39 IST | deploy/gate of d1f2acbf, check passed |
+| market-data | `d1f2acbf` | 17 Nov 03:39 IST | deploy/gate of d1f2acbf, check passed |
+| trades | `d1f2acbf` | 17 Nov 03:39 IST | deploy/gate of d1f2acbf, check passed |
+| web | `d1f2acbf` | 17 Nov 03:39 IST | deploy/gate of d1f2acbf, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 17 Nov 03:41 IST · `d1f2acbf` · collector deployed, check passed · collector at d1f2acbf; no ticket names this commit
+- 17 Nov 03:39 IST · `d1f2acbf` · deployed, check passed · T-3728, T-3730, T-3735, T-3747, T-3748, T-3781, T-3785, T-3789
 - 16 Nov 21:32 IST · `8e77c521` · deployed, check passed · T-3714, T-3726, T-3727, T-3729
 - 16 Nov 19:21 IST · `fc2185c7` · collector deployed, check passed · collector at fc2185c7; no ticket names this commit
 - 16 Nov 19:19 IST · `fc2185c7` · deployed, check passed · T-3084, T-3088, T-3259, T-3385, T-3416, T-3473, T-3474, T-3486, T-3488, T-3491, T-3492, T-3493, T-3494, T-3498, T-3499, T-3506, T-3510, T-3523, T-3542, T-3558, T-3561, T-3566, T-3577, T-3585, T-3601, T-3616, T-3618, T-3619, T-3638, T-3652, T-3732
-- 16 Nov 16:05 IST · `52301ece` · deployed, check passed · every service at 52301ece; no ticket names this commit
-- 16 Nov 14:48 IST · `cbc65889` · hotfix: web, check passed · web at cbc65889; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (47):
