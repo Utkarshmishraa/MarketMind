@@ -1178,16 +1178,19 @@ class Engine:
     def _new_stream_stocks(self) -> None:
         """A fresh bars-only series per session day (today's bars are all they hold). Ticks reach them like a leased
         contract's: from the first one, also while warm-up holds the bar path; a replay never feeds them."""
-        from .leases import StreamStockRuntime
+        from .leases import StreamIndexRuntime, StreamStockRuntime
         for rt in self.stream_stocks.values():
             self.contract_symbols.pop(rt.symbol, None)
         self.stream_stocks = {}
         grace, backfill = self.cfg.sessions.close_grace_seconds, bool(self.auto_backfill)
         epoch = self.now().timestamp()
-        for symbol, token in self.universe.stream_stocks.items():
-            rt = StreamStockRuntime(token, symbol, grace, epoch, backfill)
-            self.stream_stocks[int(token)] = rt
-            self.contract_symbols[symbol] = rt
+        # T-3709: the index spots outside the engine universe follow the same bars-only path (their own INDEX session)
+        for kind, members in ((StreamIndexRuntime, getattr(self.universe, "stream_indices", None) or {}),
+                              (StreamStockRuntime, self.universe.stream_stocks)):
+            for symbol, token in members.items():
+                rt = kind(token, symbol, grace, epoch, backfill)
+                self.stream_stocks[int(token)] = rt
+                self.contract_symbols[symbol] = rt
 
     def _write_stream_stock_bars(self, day: date) -> None:
         """At the close only: some 490 more files every ``bars_flush_minutes`` would add disk work to a live session
@@ -1244,7 +1247,11 @@ class Engine:
         if not bars or self.parquet is None:
             return
         try:
-            self.parquet.write_bars(rt.symbol, day, bars)
+            label = getattr(rt, "volume_source", None)   # T-3709: a stream-only index's own (zero) volume
+            if label:
+                self.parquet.write_bars(rt.symbol, day, bars, volume_source=label)
+            else:
+                self.parquet.write_bars(rt.symbol, day, bars)
         except Exception as exc:
             emit("contract_bars_flush_failed", symbol=rt.symbol, error=type(exc).__name__)
 

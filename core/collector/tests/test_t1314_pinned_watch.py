@@ -196,13 +196,15 @@ def test_committed_core_set_names_the_indices_and_the_fno_underlyings():
 def test_core_set_comes_from_the_cached_master_and_is_subscribed_quote_only(tmp_path):
     hist, cache = _master(tmp_path)
     u = col.load_universe(_ucfg(), tmp_path, cache, history_dir=hist, today=date(2026, 10, 29))
-    # NIFTY / BANKNIFTY / AARTI are universe symbols (pinned with it); the rest are quote-only core instruments
-    assert u.core == {"NIFTY FIN SERVICE": FINSERV, "NIFTY MID SELECT": MIDSEL, "INDIA VIX": VIX, "RELIANCE": RELIANCE}
+    # NIFTY / BANKNIFTY / AARTI are universe symbols (pinned with it); the rest are quote-only core instruments, except
+    # the index spots of kite_names, whose ticks are stored and bars built since T-3709 (stream indices)
+    assert u.core == {"INDIA VIX": VIX, "RELIANCE": RELIANCE}
+    assert u.stream_indices == {"NIFTY FIN SERVICE": FINSERV, "NIFTY MID SELECT": MIDSEL}
     assert {FINSERV, MIDSEL, VIX, RELIANCE} <= set(u.subscribe_tokens())          # old code: not subscribed at all
-    assert not {FINSERV, MIDSEL, VIX, RELIANCE} & set(u.token_symbols())           # no bars / scanner for them
+    assert not {VIX, RELIANCE} & set(u.token_symbols())                            # no bars / scanner for them
     off = col.load_universe(_ucfg(core_indices=None, core_fno_underlyings=False), tmp_path, cache, history_dir=hist,
                             today=date(2026, 10, 29))
-    assert off.core == {}
+    assert off.core == {} and set(off.stream_indices) == {"NIFTY FIN SERVICE", "NIFTY MID SELECT"}
 
 
 def test_core_name_missing_from_the_master_is_a_warning(tmp_path, caplog):
