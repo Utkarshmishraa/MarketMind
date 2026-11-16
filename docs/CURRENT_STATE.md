@@ -26,7 +26,7 @@
 - 16 Nov 04:28 IST · `b8a991ed` · deployed, check passed · every service at b8a991ed; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (120):
+**Open P0/P1 tickets** (121):
 
 - T-3094 P0 (in progress): Deep review of the idea-to-notification system: every limit with source and evidence, past patches, root caus…
 - T-3188 P0 (in review): Data lost in session is always backfilled: from Kite history, or the whole day refetched once connected
@@ -53,15 +53,14 @@
 - T-3249 P1 (in review): Oscillators and crossovers backtested per market type (bull, sideways, bear) on the same timeframes
 - T-3259 P1 (in review): Special sessions: the Desk says 'no setups today yet' for index options when the staged lane deliberately doe…
 - T-3289 P1 (todo): System 10 Nov owner marks: collector shown Unavailable/Restart while resting; old tick gaps (19 Oct-2 Nov) as…
-- … and 95 more (Development page)
+- … and 96 more (Development page)
 
-**Waits on the owner** (7; the Development page's Needs you rule):
+**Waits on the owner** (6; the Development page's Needs you rule):
 
 - D-38 (todo): Owner: GitHub branch rules for main and develop (PR required, no force push or delete)
 - T-2892 (todo): Option bars still fall back to Kite history in session (~520 option history reads 09:30-10:30, historical bus…
 - T-3259 (in review): Special sessions: the Desk says 'no setups today yet' for index options when the staged lane deliberately doe…
 - T-3299 (in progress): MVP program (owner 11 Nov): incident fixes + lost Desk/Trades info + MVP backlog MM-MVP-001..031 (scenario fr…
-- T-3457 (todo): 13 Nov open: Market data Historical p95 2.9 s (server-chart 29 reads p95 3.4 s, signal-engine p95 1.0 s) afte…
 - T-3524 (in review): deeper F&O membership history so research grades can use the dated list (follow-up T-3500)
 - T-3658 (in review): OWNER DECISION: index puts in a downtrend and the 3-open cap
 
