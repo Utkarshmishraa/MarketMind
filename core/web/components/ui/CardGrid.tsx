@@ -65,6 +65,8 @@ export interface GridCard {
   /** UI refinement X20: the card has nothing to show yet; the grid gathers it into one "Nothing yet" line after the
    *  cards (its title names it) instead of a grid slot */
   empty?: boolean;
+  /** the page frame's order (lib/ui-core/page-frame.js rankCards): a lead card (the trader's own open trades) stays first */
+  lead?: boolean;
 }
 
 /** T-2642 Part 8: the card's one plain provenance line, in its drawer; the card face shows the short chip in its head
