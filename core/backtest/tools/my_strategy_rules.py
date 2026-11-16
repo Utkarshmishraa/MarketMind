@@ -19,8 +19,9 @@ What differs from live, said once here and on every row's title in the registry:
   is not applied: it guards a live feed, it is not part of the rule;
 * the option is not priced: the route's premium stop and targets, the contract choice (monthly, days to expiry) and its last day are not
   modelled; the monthly contract a row names expires after its exit session by construction, so it never cuts the plan on the underlying;
-* the registry's universes are F&O stocks (today's list: survivorship), NIFTY and BANKNIFTY, so an "index" or "all" row is read on NIFTY and
-  BANKNIFTY only (FINNIFTY and MIDCPNIFTY are not in the library's data);
+* the registry's universes are F&O stocks (today's list: survivorship) and the NSE indexes the backtest stores bars for; an index row reads
+  every index of its live watchlist held there, a row with no watchlist NIFTY and BANKNIFTY; SENSEX and BANKEX have no stored history yet
+  (T-3662), so their live alerts are not in the figure;
 * a row has one reading (no neighbours registered), so by the library's tier rule it cannot rise above NO EDGE; its n, after-cost mean and t
   are the nightly figure.
 """

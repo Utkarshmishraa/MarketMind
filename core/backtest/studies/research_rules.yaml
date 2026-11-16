@@ -130,8 +130,10 @@ rules:
     status: NOT CERTIFIED
   # ---- T-3244 (owner 8 Nov 2026: "the backtest must cover every live-alert strategy"): one row per live My strategy of config/my_strategies.yaml
   # (name: its family MY_<ID>; test_t3244_my_strategy_rules keeps the two lists one). The entry is the live pass itself and the plan its own
-  # (backtest/tools/my_strategy_rules.py says what differs from live: 5-minute bars, no option pricing, NIFTY and BANKNIFTY for an index
-  # group, one reading). unavailable: the plain reason a row cannot be evaluated on stored bars; it is listed, never run ----
+  # (backtest/tools/my_strategy_rules.py says what differs from live: 5-minute bars, no option pricing, one reading). An index row's universe
+  # is every index of its live watchlist the backtest stores bars for (backtest.yaml fetch.index_symbols: the NSE indexes; BSE's SENSEX
+  # and BANKEX have no stored history yet, T-3662), so every index that alerts live is scored nightly. unavailable: the plain reason a row
+  # cannot be evaluated on stored bars; it is listed, never run ----
   - name: MY_STOCK_BREAKOUT_EMA_45
     title: "My strategy (live): Stock breakout, DEMA 9/20, 45 min"
     ticket: T-3244
@@ -166,7 +168,7 @@ rules:
     source: "core/config/my_strategies.yaml id other-index-breakdown-dema-45 (the owner live My strategy, T-3144); entry: the live pass ideas.ideas.my_strategies.scan"
     preregistration: null
     detector: backtest.tools.my_strategy_rules:research_rule
-    universe: []
+    universe: [FINNIFTY, MIDCPNIFTY, NIFTYNXT50]
     timeframe: 5minute
     sides: short
     costs: futures
@@ -174,7 +176,6 @@ rules:
     warmup_sessions: 150
     params: {my_strategy: other-index-breakdown-dema-45, nifty_bars: true}
     status: NOT CERTIFIED
-    unavailable: "its group is the other indexes (FINNIFTY, MIDCPNIFTY), which the library holds no bars for, and its watchlist is empty, so it fires nothing live either"
   - name: MY_BANKNIFTY_BREAKDOWN_DEMA_15
     title: "My strategy (live): BANKNIFTY breakdown, DEMA 10/21, 15 min"
     ticket: T-3244
@@ -209,7 +210,7 @@ rules:
     source: "core/config/my_strategies.yaml id late-day-index-calls (the owner live My strategy, T-3144); entry: the live pass ideas.ideas.my_strategies.scan"
     preregistration: null
     detector: backtest.tools.my_strategy_rules:research_rule
-    universe: [NIFTY, BANKNIFTY]
+    universe: [NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, NIFTYNXT50]
     timeframe: 5minute
     sides: long
     costs: futures
@@ -223,7 +224,7 @@ rules:
     source: "core/config/my_strategies.yaml id strong-running-trend (the owner live My strategy, T-3144); entry: the live pass ideas.ideas.my_strategies.scan"
     preregistration: null
     detector: backtest.tools.my_strategy_rules:research_rule
-    universe: [NIFTY, BANKNIFTY]
+    universe: [NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, NIFTYNXT50]
     timeframe: 5minute
     sides: long
     costs: futures
