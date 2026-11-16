@@ -55,6 +55,12 @@
 .compactTable th, .compactTable td { white-space: normal; overflow-wrap: break-word; padding: 4px 5px; text-align: left; min-width: 0; }
 .compactTable th:first-child, .compactTable td:first-child { width: 104px; }
 .compactConfluence { min-width: 0; }
+/* T-3681: the compact tables were drawn with an undefined compactWrap class; their box scrolls inside itself */
+.compactWrap { max-width: 100%; }
+.table td { font-variant-numeric: tabular-nums; }
+/* T-3681: the grouped chain's two header rows stay in view together (the whole thead is sticky, not each th) */
+.groupedTable thead { position: sticky; top: 0; z-index: 2; }
+.groupedTable thead th { position: static; }
 .atmRow td { background: var(--watch-bg); }
 .itmCall { background: var(--buy-bg); }
 .itmPut { background: var(--sell-bg); }

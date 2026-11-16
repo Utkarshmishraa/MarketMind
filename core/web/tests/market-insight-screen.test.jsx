@@ -134,7 +134,7 @@ describe('charts only on demand: no chart instance or chart request until a draw
     const spies = Object.fromEntries(Object.keys(FIXTURE_RENDERERS).map(k => [k, vi.fn(FIXTURE_RENDERERS[k])]));
     for (const q of QUESTION_IDS) view({ q, renderers: spies });
     for (const k of ['lab', 'smartOi', 'pvo']) expect(spies[k]).not.toHaveBeenCalled();
-    expect(spies.optionChart).toHaveBeenCalled();   // T-3663: the option chart is a full-width row, always shown
+    expect(spies.optionChart).not.toHaveBeenCalled();   // T-3681: the option chart is drawn only once picked in the chart area (Positions over time is the default)
     const html = view({ q: 'q2', renderers: spies });
     expect(html).not.toContain('role="dialog"');
     expect(html).not.toMatch(/strike quadrant|Candles, Smart OI flow/);

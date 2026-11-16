@@ -5,9 +5,10 @@ import { actionLabel } from './AtmSignalsTable';
 import { BtnGroup, BuildupPill, DataStateBar, Panel, Pill } from './ui';
 import EmptyState from '@/components/ui/EmptyState';
 import { DASH, isNum, lakhs, oiChangePct, price, strike as fmtStrike } from './lib/format';
-import { fixed } from '@/lib/ui-core/money.js';
+import { fixed, signedNumber } from '@/lib/ui-core/money.js';
 import { MODEL_IV_LABEL, OI_ANALYTICS_PCR5_WINDOW, OI_ANALYTICS_PCR_WINDOW, modelIvNote } from './lib/labels';
 import { ContractLink } from '@/components/chart/quick-view-context';
+import { COLUMN_GROUPS, DEFAULT_STRIKE_WINDOW, STRIKE_WINDOWS, columnGroup } from './model';
 
 /** T-1475: one chain leg as the Contract quick view's contract (the chain's own snapshot facts: price, OI, IV, bid / ask).
  *  The price's time is the leg's own quote time (options.py: timestamp, else lastTradeTime), never the chain's snapshot
@@ -78,8 +79,65 @@ function metricCell(metric, leg, sig, inCorridor, deep, side) {
   return <><SignalTag sig={sig} inCorridor={inCorridor} /> <BuildupPill value={leg?.buildup} side={side} full={false} /></>;
 }
 
+
+/** T-3681: one leg's cell of a column group (numbers right-aligned and tabular; build-up a short chip). */
+function groupCell(key, leg, ctx) {
+  const { c, k, side, deep } = ctx;
+  if (key === 'ltp') return <LegLink c={c} k={k} leg={leg} side={side}>{deep ? <span title="Deep in-the-money: lower liquidity, wide spread, exercise risk">⚠️ </span> : null}{fixed(leg.lastPrice, 2)}</LegLink>;
+  if (key === 'chg') return <span className={isNum(leg.pChange) && leg.pChange < 0 ? s.bear : s.bull}>{signedNumber(leg.pChange, 1, '%')}</span>;
+  if (key === 'iv') return fixed(leg.impliedVolatility, 1);
+  if (key === 'oi') return lakhs(leg.openInterest);
+  if (key === 'oiChg') return lakhs(leg.changeinOpenInterest, { sign: true });
+  if (key === 'oiChgPct') return signedNumber(oiChangePct(leg.openInterest, leg.changeinOpenInterest), 0, '%');
+  if (key === 'vol') return lakhs(leg.totalTradedVolume);
+  if (key === 'buildup') return <BuildupPill value={leg.buildup} side={side} full={false} />;
+  return DASH;
+}
+
+/**
+ * T-3681 (owner 16 Nov 2026: "impossible to read at once"): the chain as calls | strike | puts with ONE column group at a
+ * time (Prices, Positions (OI) or Flow). The calls' columns mirror the puts' so each side reads outwards from the strike;
+ * the two header rows stay in view while the rows scroll (the sticky thead).
+ */
+export function GroupedChainTable({ c, rows, group, sigs, inCorr }) {
+  const g = columnGroup(group);
+  const callCols = [...g.cols].reverse();
+  const spot = c.spot_price, step = c.strike_step, atmStrike = c.atm_strike, mp = c.max_pain;
+  const cellClass = key => (key === 'buildup' ? 'center' : undefined);
+  return (
+    <div className={s.tableWrap} data-chain-scroll="" data-column-group={g.id}>
+      <table className={`${s.table} ${s.groupedTable}`}>
+        <thead>
+          <tr><th colSpan={g.cols.length} className="center">Calls (CE)</th><th className="center">Strike</th><th colSpan={g.cols.length} className="center">Puts (PE)</th></tr>
+          <tr>{callCols.map(([key, label]) => <th key={`ce-${key}`} className={cellClass(key)} data-col={`ce-${key}`}>{label}</th>)}
+            <th className="center">{g.id === 'flow' ? 'Strike · pattern' : 'Strike'}</th>
+            {g.cols.map(([key, label]) => <th key={`pe-${key}`} className={cellClass(key)} data-col={`pe-${key}`}>{label}</th>)}</tr>
+        </thead>
+        <tbody>
+          {rows.map(r => {
+            const k = r.strikePrice, ce = r.CE || {}, pe = r.PE || {};
+            const callItm = isNum(spot) && k < spot, putItm = isNum(spot) && k > spot;
+            const ceCtx = { c, k, side: 'CE', deep: callItm && isNum(step) && spot - k >= 3 * step };
+            const peCtx = { c, k, side: 'PE', deep: putItm && isNum(step) && k - spot >= 3 * step };
+            return (
+              <tr key={k} className={k === atmStrike ? s.atmRow : undefined} data-strike={k}>
+                {callCols.map(([key]) => <td key={`ce-${key}`} className={[callItm ? s.itmCall : '', cellClass(key) || ''].join(' ').trim() || undefined}>{groupCell(key, ce, ceCtx)}</td>)}
+                <td className="center"><strong>{fmtStrike(k)}</strong>{k === atmStrike ? <> <Pill tone="watch">ATM</Pill></> : null}{k === mp ? <> <Pill tone="cover">Max pain</Pill></> : null}
+                  {g.id === 'flow' ? <div><SignalTag sig={sigs.byStrike.get(k)} inCorridor={inCorr(k)} /></div> : null}</td>
+                {g.cols.map(([key]) => <td key={`pe-${key}`} className={[putItm ? s.itmPut : '', cellClass(key) || ''].join(' ').trim() || undefined}>{groupCell(key, pe, peCtx)}</td>)}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export function ChainView({ symbols, active, setActive, chain, atm, session, now, compact = false }) {
-  const [range, setRange] = useState(10);
+  // T-3681: in the Option tables section (compact) the chain opens on ATM ± 2 strikes and one column group
+  const [range, setRange] = useState(compact ? DEFAULT_STRIKE_WINDOW : 10);
+  const [group, setGroup] = useState(COLUMN_GROUPS[0].id);
   const [view, setView] = useState(compact ? 'COMPACT' : 'TABLE');
   const [side, setSide] = useState('BOTH');
   const [metric, setMetric] = useState('SIGNALS');
@@ -95,10 +153,13 @@ export function ChainView({ symbols, active, setActive, chain, atm, session, now
   const heat = (v, max) => (!max || !isNum(v) ? undefined : v >= max * 0.75 ? 0.22 : v >= max * 0.45 ? 0.14 : v >= max * 0.25 ? 0.07 : undefined);
   const inCorr = k => isNum(step) && isNum(atmStrike) && Math.abs(k - atmStrike) <= 2 * step + 0.1;
   return (
-    <Panel title="Option chain matrix" actions={<span className={s.headerGroup}>
+    <Panel title={compact ? null : 'Option chain matrix'} actions={compact ? <span className={s.headerGroup}>
+      <BtnGroup label="Strikes" value={range} onChange={setRange} options={STRIKE_WINDOWS.map(([v, t]) => [v, t])} />
+      <BtnGroup label="Columns" value={group} onChange={setGroup} options={COLUMN_GROUPS.map(x => [x.id, x.label])} />
+    </span> : <span className={s.headerGroup}>
       <BtnGroup label="Chain symbol" value={active} onChange={setActive} options={symbols.map(x => [x, x])} />
       <BtnGroup label="Chain range" value={range} onChange={setRange} options={[[2, 'ATM ± 2', 'Focus on the ATM ± 2 signals'], [10, '±10'], [15, '±15'], ['ALL', 'All']]} />
-      {!compact && <BtnGroup label="Chain view" value={view} onChange={setView} options={[['TABLE', 'Table'], ['COMPACT', 'Centred (compact)']]} />}
+      <BtnGroup label="Chain view" value={view} onChange={setView} options={[['TABLE', 'Table'], ['COMPACT', 'Centred (compact)']]} />
     </span>}>
       <div className={s.headerGroup}>
         <span>SPOT: <strong>{price(spot, 1)}</strong></span>
@@ -111,7 +172,8 @@ export function ChainView({ symbols, active, setActive, chain, atm, session, now
       </div>
       <DataStateBar data={chain.data} error={chain.error} loading={chain.loading} session={session} now={now}
         extra={c.oi_change_status && c.oi_change_status !== 'READY' ? <span className={s.watch}>OI change: {c.oi_change_status}</span> : null} />
-      {!rows.length ? <EmptyState state="waiting" what={`the option chain for ${active}`} /> : view === 'TABLE' ? (
+      {!rows.length ? <EmptyState state="waiting" what={`the option chain for ${active}`} />
+        : compact ? <GroupedChainTable c={c} rows={rows} group={group} sigs={sigs} inCorr={inCorr} /> : view === 'TABLE' ? (
         <div className={s.tableWrap} data-chain-scroll="">
           <table className={s.table}>
             <thead>
