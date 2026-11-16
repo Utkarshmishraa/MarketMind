@@ -8,11 +8,11 @@
 .root[data-compact='true'] { height: auto; }
 .root[data-compact='true'] > .pane { flex: none; padding: 6px; }
 /* T-2340: the title takes its own height first (flex: none) and wraps; nothing may cut it (no nowrap, ellipsis or clip) */
-.head { flex: none; margin: 0; color: var(--tx, var(--text)); font-size: 13px; line-height: 1.35; white-space: normal; overflow-wrap: break-word; font-weight: 600; }
+.head { flex: none; margin: 0; color: var(--tx, var(--text)); font-size: var(--f14); line-height: 1.35; white-space: normal; overflow-wrap: break-word; font-weight: 600; }
 .word { font-weight: 400; color: var(--dim, var(--muted)); }
-.meta { margin: 0; color: var(--dim, var(--muted)); font-size: 12px; overflow-wrap: break-word; display: flex; flex-wrap: wrap; gap: 4px; align-items: baseline; }
+.meta { margin: 0; color: var(--dim, var(--muted)); font-size: var(--f12); overflow-wrap: break-word; display: flex; flex-wrap: wrap; gap: 4px; align-items: baseline; }
 .ltp { color: var(--tx, var(--text)); font-variant-numeric: tabular-nums; }
-.state { margin: 0; color: var(--dim, var(--muted)); font-size: 12px; }
+.state { margin: 0; color: var(--dim, var(--muted)); font-size: var(--f12); }
 .pane :global(.liveChartCanvas) { flex: 1 1 auto; min-height: 0; height: auto !important; }
 @media (max-width: 900px) {
   .root:not([data-compact='true']) { height: auto; }
@@ -20,6 +20,6 @@
   .pane :global(.liveChartCanvas) { min-height: 390px; }
   .root[data-mode='single'] > .pane { height: 100%; }
 }
-.retry { margin-left: 6px; padding: 1px 8px; font-size: 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--s2, var(--panel2)); color: var(--tx, var(--text)); cursor: pointer; }
+.retry { margin-left: 6px; padding: 1px 8px; font-size: var(--f12); border: 1px solid var(--line); border-radius: 4px; background: var(--s2, var(--panel2)); color: var(--tx, var(--text)); cursor: pointer; }
 /* the Charts page's own chart gets the same 1 px frame as a CandlesChart box, so both plots have the same width */
 .root[data-mode='pair'] .pane :global(.liveChartCanvas) { border: 1px solid var(--line); border-radius: 8px; }

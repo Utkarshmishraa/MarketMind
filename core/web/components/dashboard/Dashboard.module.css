@@ -71,7 +71,7 @@ p.from { margin: 0 0 4px; flex-shrink: 0; }
 .h3 { display: flex; align-items: center; gap: var(--sp3); font-size: var(--f12); color: var(--dim); font-weight: 600; margin: var(--sp4) 0 var(--sp2); }
 .h3:first-child { margin-top: 0; }
 .notice { font-size: var(--f14); color: var(--act); margin: 0 0 6px; flex-shrink: 0; }
-.unavailable { color: var(--crit); border: 1px solid var(--critL); border-radius: 6px; padding: 6px 10px; font-size: 13.5px; margin: 0; }
+.unavailable { color: var(--crit); border: 1px solid var(--critL); border-radius: 6px; padding: 6px 10px; font-size: var(--f14); margin: 0; }
 .scope [data-loading] { color: var(--dim); font-style: italic; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; flex-wrap: wrap; }
 .seg button { background: var(--s2); color: var(--mu); border: 0; padding: 2px 9px; cursor: pointer; font-size: var(--f14); min-height: var(--ctl-h); }
@@ -119,14 +119,14 @@ p.from { margin: 0 0 4px; flex-shrink: 0; }
 .movers > div { display: flex; flex-direction: column; flex: 1 1 auto; }
 .movers[data-stale] { opacity: .7; }
 .barList { flex: 1; }
-.barList li { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; align-items: center; gap: 6px; font-size: 13.5px; border-top: 1px solid var(--line); min-width: 0; }
+.barList li { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; align-items: center; gap: 6px; font-size: var(--f14); border-top: 1px solid var(--line); min-width: 0; }
 .barList li:first-child { border-top: 0; }
 .barList li > button { overflow-wrap: break-word; font-weight: 600; }
 .barList li > .num { text-align: right; white-space: nowrap; }
 .barTrack { position: relative; height: 10px; background: var(--s2); border-radius: 3px; }
 .barTrack i { left: 0; }
 
-.sources { padding-left: 18px; font-size: 13.5px; }
+.sources { padding-left: 18px; font-size: var(--f14); }
 .sources a { color: var(--dec); }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .phoneTabs { display: none; }

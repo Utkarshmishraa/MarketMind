@@ -11,6 +11,7 @@ import { hmText } from '@/lib/market-calendar';
 import { chainWalls } from '@/lib/option-context';
 import { tradingWindow } from '@/lib/trading-window';
 import { useServedSchedule } from '@/hooks/query-core';
+import Icon from '@/components/ui/Icon';
 
 // Original oi_charts.js (CALL vs PUT OI ANALYTICS), per symbol of the pair: KPI strip (PCR, share of open OI, largest put /
 // call OI; T-898: OI shows neither writers nor barriers, so no "writer" / "support" / "resistance" words), the intraday OI timeline over the day's trading window (TOTAL / CHANGE / NET DIFF, spot on a second axis, hover HUD) and the
@@ -106,7 +107,7 @@ export function OiTimeline({ points, mode, symbol, expiry = null }) {
   return (
     <div>
       <div className={s.hud} aria-live="polite">
-        <span>🕒 {shown.time}</span>
+        <span><Icon name="clock" size={13} /> {shown.time}</span>
         <span>SPOT: <b>{fixed(shown.spot, 1)}</b></span>
         <span>PE OI: <b>{lakhs(shown.pe_oi)}</b></span>
         <span>CE OI: <b>{lakhs(shown.ce_oi)}</b></span>
@@ -294,7 +295,7 @@ export function OiSymbolBlock({ symbol, data, error, loading, session, now }) {
   return (
     <div className={s.column}>
       <div className={s.colHead}>
-        <span className={s.colTitle}>⚡ {symbol}</span>
+        <span className={s.colTitle}><Icon name="bolt" size={13} /> {symbol}</span>
         <span className={`${s.mono} ${s.small}`}>Price {price(d.spot_price, 1)}{d.expiry ? ` · expiry ${expiryDay(d.expiry)}` : ''}</span>
       </div>
       <DataStateBar data={data} error={error} loading={loading} session={session} now={now}

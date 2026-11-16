@@ -36,7 +36,28 @@ export const KINDS = Object.freeze({
   // Counted in every stylesheet, the allowlisted ones too; the Option chain's chain matrix ([data-chain-scroll]) is the
   // one allowed inner scroll (its mirrored layout).
   innerScroll: {ext: /\.css$/, count: innerScrollCount, evenAllowed: true},
+  // owner 16 Nov 2026 (item 10: "the CSS, font family and icons on all screens are different"): one font stack for text and
+  // one for numbers, read from the tokens (--font-sans / --font-mono; the page's --sans / --mono aliases); a raw px size in
+  // a font shorthand or an inline fontSize is off the type scale; an emoji or symbol used as an icon in code outside
+  // components/ui (the shared Icon is the one icon set)
+  fontFamily: {ext: /\.(css|jsx|tsx|js|ts)$/, count: fontFamilyCount},
+  offScaleFont: {ext: /\.(css|jsx|tsx)$/, rx: /\bfont:\s*(?:\d{3}\s+)?[\d.]+px|fontSize:\s*['"]?\d/g},
+  nonSharedIcon: {ext: /\.(jsx|tsx|js|ts)$/, count: iconCharCount},
 });
+
+/** font-family declarations that do not read the tokens (CSS) and fontFamily in code (JSX / JS). */
+export function fontFamilyCount(src) {
+  const css = (String(src).match(/font-family\s*:[^;}]*/g) || []).filter((d) => !/var\(--(?:font-sans|font-mono|sans|mono)\)|inherit/.test(d));
+  const js = (String(src).match(/fontFamily\s*:\s*['"`][^'"`]+['"`]/g) || []).filter((d) => !/var\(--font-(?:sans|mono)\)/.test(d));
+  return css.length + js.length;
+}
+
+const ICON_CHARS = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B50}\u{23F0}-\u{23FA}\u{231A}\u{231B}]/gu;
+/** Emoji and pictographic symbols in code (comments left out). */
+export function iconCharCount(src) {
+  const code = String(src).replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+  return (code.match(ICON_CHARS) || []).length;
+}
 
 function files(dir) {
   return fs.readdirSync(dir, {withFileTypes: true}).flatMap((e) => {

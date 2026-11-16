@@ -130,7 +130,7 @@ export function TopPicksTable({ entries, onOpenChart }) {
         <tbody>
           {rows.length ? rows.map(({ e, t, role, isTop }) => (
             <tr key={`${e.symbol}-${role}`}>
-              <td className="left"><strong>{e.symbol}</strong> {isTop ? <span className="ui-chip" data-tone="act" title={e.top_recommendation?.label}>★ Highest-scoring rule match</span> : null}
+              <td className="left"><strong>{e.symbol}</strong> {isTop ? <span className="ui-chip" data-tone="act" title={e.top_recommendation?.label}>Highest-scoring rule match</span> : null}
                 <div className={s.tiny}>Spot {price(e.spot_price, 1)} | ATM {fmtStrike(e.atm_strike)}</div></td>
               <td className="left">OTT {enumLabel(e.technical_indicators?.ott_state)}<div className={s.tiny}>ADX {fixed(e.technical_indicators?.adx, 1)}</div></td>
               <td className="left">{role === 'BUYER' ? 'Long build-up pattern' : 'Short build-up pattern'}</td>

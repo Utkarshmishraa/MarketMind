@@ -18,7 +18,6 @@
    "spacePx": 6
   },
   "components/DevelopmentBoard.module.css": {
-   "fontPx": 26,
    "gridRule": 2,
    "spacePx": 41
   },
@@ -94,17 +93,16 @@
    "spacePx": 29
   },
   "components/backtesting/StrategyRegister.module.css": {
-   "fontPx": 1,
    "spacePx": 6
   },
   "components/chart/ChartCards.jsx": {
    "inlineStyle": 1
   },
-  "components/chart/ChartToolbar.jsx": {
-   "inlineStyle": 1
-  },
   "components/chart/ChartsPage.jsx": {
    "inlineStyle": 2
+  },
+  "components/chart/ChartToolbar.jsx": {
+   "inlineStyle": 1
   },
   "components/chart/ContractQuickView.jsx": {
    "inlineStyle": 1
@@ -120,23 +118,21 @@
    "inlineStyle": 1
   },
   "components/chart/PairedChart.module.css": {
-   "fontPx": 4,
    "spacePx": 7
   },
   "components/dashboard/Dashboard.module.css": {
-   "fontPx": 3,
    "gridRule": 5,
    "spacePx": 44
   },
   "components/dashboard/IndexSpark.jsx": {
    "inlineStyle": 2
   },
+  "components/dashboard/parts.jsx": {
+   "inlineStyle": 8
+  },
   "components/dashboard/TomorrowWatchlist.module.css": {
    "gridRule": 1,
    "spacePx": 10
-  },
-  "components/dashboard/parts.jsx": {
-   "inlineStyle": 8
   },
   "components/desk/DeskView.module.css": {
    "gridRule": 2,
@@ -148,7 +144,6 @@
    "spacePx": 22
   },
   "components/development/architecture/ArchitectureView.module.css": {
-   "fontPx": 14,
    "gridRule": 2,
    "spacePx": 15
   },
@@ -165,15 +160,19 @@
    "table": 2
   },
   "components/market-insight/CandlesChart.jsx": {
-   "inlineStyle": 1
+   "inlineStyle": 1,
+   "offScaleFont": 1
   },
   "components/market-insight/DirectionMeters.jsx": {
    "inlineStyle": 1
   },
   "components/market-insight/MarketInsight.module.css": {
-   "fontPx": 17,
+   "fontPx": 1,
    "gridRule": 5,
-   "spacePx": 28
+   "spacePx": 27
+  },
+  "components/market-insight/model.js": {
+   "nonSharedIcon": 2
   },
   "components/market-insight/OiAnalyticsTab.jsx": {
    "inlineStyle": 11
@@ -183,6 +182,9 @@
   },
   "components/market-insight/OptionConfluenceTab.jsx": {
    "table": 2
+  },
+  "components/market-insight/parts.jsx": {
+   "inlineStyle": 1
   },
   "components/market-insight/PriceVsOiTab.jsx": {
    "inlineStyle": 14
@@ -203,9 +205,6 @@
   "components/market-insight/StrikeLabTab.jsx": {
    "inlineStyle": 2
   },
-  "components/market-insight/parts.jsx": {
-   "inlineStyle": 1
-  },
   "components/paper-ledger/PaperLedger.jsx": {
    "inlineStyle": 2
   },
@@ -219,9 +218,6 @@
   "components/personal/CopyKiteSymbol.module.css": {
    "spacePx": 1
   },
-  "components/portfolio/QuoteAge.tsx": {
-   "inlineStyle": 2
-  },
   "components/portfolio/holding-review.jsx": {
    "inlineStyle": 1
   },
@@ -231,15 +227,21 @@
   "components/portfolio/portfolio.module.css": {
    "spacePx": 1
   },
+  "components/portfolio/QuoteAge.tsx": {
+   "inlineStyle": 2
+  },
   "components/settings/KiteSection.jsx": {
    "table": 1
+  },
+  "components/settings/parts.jsx": {
+   "ownPiece": 2
   },
   "components/settings/Settings.module.css": {
    "gridRule": 2,
    "spacePx": 17
   },
-  "components/settings/parts.jsx": {
-   "ownPiece": 2
+  "components/shell/market-panel.js": {
+   "nonSharedIcon": 2
   },
   "components/shell/MarketPanel.jsx": {
    "table": 1
@@ -288,12 +290,10 @@
    "table": 1
   },
   "components/trades/Trades.module.css": {
-   "fontPx": 2,
    "gridRule": 9,
    "spacePx": 57
   },
   "components/trades/history/History.module.css": {
-   "fontPx": 1,
    "gridRule": 2,
    "spacePx": 17
   },

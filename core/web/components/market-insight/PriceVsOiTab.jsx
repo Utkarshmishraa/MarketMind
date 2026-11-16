@@ -9,6 +9,7 @@ import { DASH, isNum, lakhs, price, strike as fmtStrike } from './lib/format';
 import { exactMoney, fixed } from '@/lib/ui-core/money.js';
 import { chipTone, SYMBOLS } from './lib/labels';
 import { LAYOUT } from '@/lib/ui-layout.js';
+import Icon from '@/components/ui/Icon';
 
 // Original price_vs_oi.js (PRICE vs OI MATRIX): settings rail (index with ‹ ›, Live / Historical, date with ‹ ›,
 // expiry, timeframe 1/3/5/15 m, strike list with ATM tag), a top bar (strike, spot, straddle, PCR, live / closed) and
@@ -84,7 +85,7 @@ export function PriceVsOiView(p) {
         <div className={s.strikeList} data-testid="pvo-strikes">
           {(d.available_strikes || []).length ? nearStrikes(d.available_strikes, d.atm_strike, k, allStrikes).map(x => (
             <button key={x.strike} type="button" className={s.btn} aria-pressed={x.strike === k} onClick={() => setStrike(x.strike)}>
-              {fmtStrike(x.strike)} {x.is_atm ? <span className="ui-chip" data-tone="act">ATM</span> : null}{x.strike === k ? ' ✓' : ''}
+              {fmtStrike(x.strike)} {x.is_atm ? <span className="ui-chip" data-tone="act">ATM</span> : null}{x.strike === k ? <Icon name="check" size={12} /> : null}
             </button>)) : <span className={s.muted}>No strikes available</span>}
           {(d.available_strikes || []).length > nearStrikes(d.available_strikes, d.atm_strike, k, false).length
             ? <button type="button" className="ui-btn" aria-expanded={allStrikes} data-testid="pvo-strikes-all" onClick={() => setAllStrikes(x => !x)}>
@@ -99,17 +100,17 @@ export function PriceVsOiView(p) {
           <span className={s.small}>Spot: ≈ ₹{price(d.spot_price, 1)} · day {d.trade_date || DASH} · {d.change_basis || ''}</span>
           <DataStateBar data={data} error={error} loading={loading} session={session} now={now} />
           {pt ? <div className={s.hud}>
-            <span>🕒 {pt.time}</span><span>{fmtStrike(k)} matrix</span>
+            <span><Icon name="clock" size={13} /> {pt.time}</span><span>{fmtStrike(k)} matrix</span>
             <span>CE price <b>{exactMoney(pt.ce_price)}</b></span><span>PE price <b>{exactMoney(pt.pe_price)}</b></span>
             <span>Straddle premium <b>{exactMoney(pt.straddle_price)}</b></span><span>Strike PCR <b>{fixed(pt.pcr, 3)}</b></span>
             <span>CE open interest <b>{lakhs(pt.ce_oi)} ({lakhs(pt.ce_oi_chg, { sign: true })})</b></span>
             <span>PE open interest <b>{lakhs(pt.pe_oi)} ({lakhs(pt.pe_oi_chg, { sign: true })})</b></span>
-            <span className={s.muted}>💡 {pointReading(pt)}</span>
+            <span className={s.muted}>{pointReading(pt)}</span>
           </div> : null}
         </Panel>
         {!series.length ? <EmptyState state="waiting" what={`recorded points for ${symbol} ${fmtStrike(k)}`} reason={d.reason} /> : (
           <div className={s.grid6}>
-            <Panel title="📈 Price (call vs put)">
+            <Panel title="Price (call vs put)">
               <MultiLine times={times} hover={shown} onHover={setHover} label="Price call vs put" series={[{ name: 'ce', values: col('ce_price'), colour: C.ce }, { name: 'pe', values: col('pe_price'), colour: C.pe }, { name: 'pcr', values: col('pcr'), colour: C.pcr, axis: 'right', dashed: true }]} />
               <div className={s.legend}><span style={{ color: C.ce }}>{fmtStrike(k)} CE price</span><span style={{ color: C.pe }}>{fmtStrike(k)} PE price</span><span style={{ color: C.pcr }}>Strike PCR</span></div>
             </Panel>
@@ -117,11 +118,11 @@ export function PriceVsOiView(p) {
               <MultiLine times={times} hover={shown} onHover={setHover} label="Straddle and PCR" series={[{ name: 'st', values: col('straddle_price'), colour: C.other }, { name: 'pcr', values: col('pcr'), colour: C.pcr, axis: 'right', dashed: true }]} />
               <div className={s.legend}><span style={{ color: C.other }}>Straddle price</span><span style={{ color: C.pcr }}>Strike PCR</span></div>
             </Panel>
-            <Panel title="📊 OI (call vs put)">
+            <Panel title="OI (call vs put)">
               <MultiLine times={times} hover={shown} onHover={setHover} label="OI call vs put" fmtLeft={v => lakhs(v)} series={[{ name: 'ce', values: col('ce_oi'), colour: C.ce }, { name: 'pe', values: col('pe_oi'), colour: C.pe }, { name: 'pcr', values: col('pcr'), colour: C.pcr, axis: 'right', dashed: true }]} />
               <div className={s.legend}><span style={{ color: C.ce }}>{fmtStrike(k)} CE OI</span><span style={{ color: C.pe }}>{fmtStrike(k)} PE OI</span><span style={{ color: C.pcr }}>Strike PCR</span></div>
             </Panel>
-            <Panel title="📊 OI change (call vs put)">
+            <Panel title="OI change (call vs put)">
               <MultiLine times={times} hover={shown} onHover={setHover} label="OI change call vs put" fmtLeft={v => lakhs(v, { sign: true })} series={[{ name: 'ce', values: col('ce_oi_chg'), colour: C.ce }, { name: 'pe', values: col('pe_oi_chg'), colour: C.pe }]} />
               <div className={s.legend}><span style={{ color: C.ce }}>{fmtStrike(k)} CE OI change</span><span style={{ color: C.pe }}>{fmtStrike(k)} PE OI change</span><span>since the first snapshot</span></div>
             </Panel>

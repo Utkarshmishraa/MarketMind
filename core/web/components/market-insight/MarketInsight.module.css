@@ -4,21 +4,21 @@
 .bull { color: var(--buy-text); }
 .bear { color: var(--sell-text); }
 .watch { color: var(--watch-text); }
-.small { font-size: 13px; }
-.tiny { font-size: 12px; }
+.small { font-size: var(--f14); }
+.tiny { font-size: var(--f12); }
 
 .headerGroup { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.notice { font-size: 13px; color: var(--muted); padding: 6px 10px; border: 1px dashed var(--border-strong); border-radius: 8px; }
+.notice { font-size: var(--f14); color: var(--muted); padding: 6px 10px; border: 1px dashed var(--border-strong); border-radius: 8px; }
 
 .btnGroup { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 2px; border-radius: 8px; background: var(--surface-soft); }
 .btn { border: 1px solid var(--chip-border); background: var(--chip-bg); color: var(--text); border-radius: 6px;
-  padding: 4px 10px; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  padding: 4px 10px; font-size: var(--f14); font-weight: 600; cursor: pointer; white-space: nowrap; }
 .btn[aria-pressed='true'] { border-color: var(--accent); background: var(--buy-bg); color: var(--accent); }
 .btn:disabled { opacity: 0.5; cursor: default; }
-.select { background: var(--chip-bg); color: var(--text); border: 1px solid var(--chip-border); border-radius: 6px; padding: 4px 8px; font-size: 13px; }
+.select { background: var(--chip-bg); color: var(--text); border: 1px solid var(--chip-border); border-radius: 6px; padding: 4px 8px; font-size: var(--f14); }
 
 
-.state { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; padding: 6px 10px;
+.state { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--f14); padding: 6px 10px;
   border-radius: 8px; border: 1px solid var(--border); background: var(--surface-soft); }
 .state[data-kind='UNAVAILABLE'] { border-color: var(--danger); }
 .state[data-kind='STALE'], .state[data-kind='INSUFFICIENT'] { border-color: var(--watch-text); }
@@ -26,22 +26,22 @@
 .panel { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 10px; min-width: 0;
   display: flex; flex-direction: column; gap: 8px; }
 .panelHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-.panelTitle { font-size: 14px; font-weight: 800; margin: 0; }
+.panelTitle { font-size: var(--f14); font-weight: 800; margin: 0; }
 .dual { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 10px; }
 .column { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .colHead { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
-.colTitle { font-weight: 800; font-size: 14px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.colTitle { font-weight: 800; font-size: var(--f14); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
 .stat { border: 1px solid var(--border); border-radius: 8px; padding: 8px; background: var(--surface-soft); display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.statLabel { font-size: 12px; color: var(--muted); }
-.statValue { font-size: 15px; font-weight: 800; font-family: var(--font-mono); overflow-wrap: break-word; }
-.statSub { font-size: 12px; color: var(--muted); overflow-wrap: break-word; }
+.statLabel { font-size: var(--f12); color: var(--muted); }
+.statValue { font-size: var(--f16); font-weight: 800; font-family: var(--font-mono); overflow-wrap: break-word; }
+.statSub { font-size: var(--f12); color: var(--muted); overflow-wrap: break-word; }
 
 .tableWrap { overflow-x: auto; max-width: 100%; border: 1px solid var(--border); border-radius: 8px; }
-.table { border-collapse: collapse; width: 100%; font-size: 13px; font-family: var(--font-mono); }
+.table { border-collapse: collapse; width: 100%; font-size: var(--f14); font-family: var(--font-mono); }
 .table th, .table td { padding: 5px 7px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; vertical-align: top; }
-.table th { position: sticky; top: 0; background: var(--surface-soft); color: var(--muted); font-size: 12px; z-index: 1; }
+.table th { position: sticky; top: 0; background: var(--surface-soft); color: var(--muted); font-size: var(--f12); z-index: 1; }
 .table td:global(.left), .table th:global(.left) { text-align: left; }
 .table td:global(.center), .table th:global(.center) { text-align: center; }
 .table td:global(.wrap) { white-space: normal; min-width: 180px; text-align: left; }
@@ -83,9 +83,9 @@
 .chartCell[data-wide='true'] { flex-basis: 100%; }
 .chartCell > :global(.ui-btn) { float: right; }
 .chartBox { position: relative; border: 1px solid var(--border); border-radius: 8px; background: var(--page-bg); min-height: 120px; }
-.legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--muted); }
+.legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: var(--f12); color: var(--muted); }
 .legendSwatch { display: inline-block; width: 12px; height: 3px; margin-right: 4px; vertical-align: middle; }
-.hud { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; font-family: var(--font-mono);
+.hud { display: flex; flex-wrap: wrap; gap: 10px; font-size: var(--f12); font-family: var(--font-mono);
   padding: 4px 8px; border-radius: 6px; background: var(--surface-soft); min-height: 24px; }
 
 .dial { position: relative; width: 120px; height: 120px; margin: 0 auto; }
@@ -94,7 +94,7 @@
 .factor { display: flex; flex-direction: column; gap: 3px; }
 .factorBar { height: 5px; background: var(--border); border-radius: 3px; overflow: hidden; }
 .factorFill { height: 100%; background: var(--accent); }
-.caveat { font-size: 12px; color: var(--muted); font-style: italic; overflow-wrap: break-word; }
+.caveat { font-size: var(--f12); color: var(--muted); font-style: italic; overflow-wrap: break-word; }
 
 .split { display: grid; grid-template-columns: minmax(180px, 220px) minmax(0, 1fr); gap: 10px; }
 @media (max-width: 760px) { .split { grid-template-columns: 1fr; } }

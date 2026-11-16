@@ -84,6 +84,9 @@ body {
   color: var(--text);
   background: var(--page-bg);
 }
+/* owner 16 Nov 2026 (one font stack each for text and numbers): code, keys and samples use the number stack, never the
+   browser's own "monospace" */
+code, pre, kbd, samp { font-family: var(--font-mono); font-size: inherit; }
 
 .app-shell {
   min-height: 100vh;

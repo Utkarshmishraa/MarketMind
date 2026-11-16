@@ -10,7 +10,7 @@
 .bar { fill: var(--up); }
 .barWarn { fill: var(--down); }
 .svgText { fill: var(--muted); font-size: var(--f12); font-family: var(--font-mono); }
-.fixList { margin: 0; padding-left: 18px; display: grid; gap: 8px; font-size: 13.5px; }
+.fixList { margin: 0; padding-left: 18px; display: grid; gap: 8px; font-size: var(--f14); }
 .calendars { display: flex; flex-wrap: wrap; gap: 12px; }
 .cal { border-collapse: separate; border-spacing: 3px; font-size: var(--f12); width: 100%; table-layout: fixed; }
 .cal caption { text-align: left; font-weight: 600; color: var(--muted); padding-bottom: 2px; }

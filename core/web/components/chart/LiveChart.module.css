@@ -8,7 +8,7 @@
   --s1: var(--panel); --s2: var(--panel2); --s3: color-mix(in srgb, var(--panel2), var(--lineStrong) 12%);
   --plot: color-mix(in srgb, var(--bg), var(--panel)); --line2: var(--lineStrong);
   --tx: var(--text); --mu: var(--muted); --dim: var(--faint);
-  background: var(--bg); color: var(--tx); font-family: var(--font-sans); font-size: 14px; line-height: 1.42;
+  background: var(--bg); color: var(--tx); font-family: var(--font-sans); font-size: var(--f14); line-height: 1.42;
   max-width: 1880px; margin: 0 auto; padding: 8px 16px 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0;
 }
 .root *, .root *::before, .root *::after { box-sizing: border-box; }
@@ -16,11 +16,11 @@
 .root a { color: var(--dec); }
 .root input { background: var(--s2); border: 1px solid var(--line2); border-radius: 6px; padding: 1px 8px; min-height: var(--ctl-h); color: var(--tx); min-width: 0; flex: 1 1 auto; }
 .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
-.dim { color: var(--dim); font-size: 13px; }
+.dim { color: var(--dim); font-size: var(--f14); }
 .strong { font-weight: 600; margin: 0 0 6px; }
 .row { display: flex; gap: 6px; align-items: center; }
 
-.pill { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; font-size: 13px; color: var(--mu); background: var(--s2); }
+.pill { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; font-size: var(--f14); color: var(--mu); background: var(--s2); }
 /* 22 Oct night: room for the loaded price from the first paint, so the toolbar never shifts when data arrives */
 .pill[data-testid='live-chart-last-price'] { flex: none; min-width: 30ch; max-width: 100%; display: inline-block; overflow-wrap: break-word; font-variant-numeric: tabular-nums; }   /* T-1510: a reserved width, so the price arriving never moves the toolbar (CLS); owner 16 Nov 2026: longer words wrap, never cut */
 /* one width for 'Loading…' and 'Refresh', so the label change never re-wraps the toolbar (phone CLS 0.46) */
@@ -32,86 +32,86 @@
 .pill[data-tone='decide'] { color: var(--dec); border-color: var(--decL); background: var(--decBg); }
 .pill[data-tone='critical'] { color: var(--crit); border-color: var(--critL); background: var(--critBg); }
 .pill[data-tone='info'] { color: var(--info); background: var(--infoBg); }
-.btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--s2); color: var(--tx); border-radius: 6px; padding: 2px 10px; cursor: pointer; font-size: 14px; min-height: var(--ctl-h); }
+.btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--s2); color: var(--tx); border-radius: 6px; padding: 2px 10px; cursor: pointer; font-size: var(--f14); min-height: var(--ctl-h); }
 .btn:hover { background: var(--s3); }
 
 .grid { display: grid; grid-template-columns: var(--side-col) minmax(0, 1fr) minmax(280px, 23%); gap: 10px; align-items: start; }   /* Part 9: the symbol rail is the one left-menu width (layout.json bp.*.side, the Desk's too); T-610: the context panel 23% */
 .rail, .context { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .rail { background: var(--s1); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
-.railHead { margin: 0 0 var(--sp2); font-size: 12px; color: var(--dim); font-weight: 600; display: flex; gap: var(--sp3); align-items: center; }
+.railHead { margin: 0 0 var(--sp2); font-size: var(--f12); color: var(--dim); font-weight: 600; display: flex; gap: var(--sp3); align-items: center; }
 .railSection { display: flex; flex-direction: column; gap: 2px; min-width: 0; }   /* Part 9: a section of the one left menu (SideHead) */
-.railHead kbd { font-size: 12px; border: 1px solid var(--line2); border-radius: 3px; padding: 0 4px; letter-spacing: 0; }
+.railHead kbd { font-size: var(--f12); border: 1px solid var(--line2); border-radius: 3px; padding: 0 4px; letter-spacing: 0; }
 .railList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .railItem { width: 100%; text-align: left; background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 5px 8px; cursor: pointer; display: flex; flex-direction: column; min-height: 32px; }
 .railItem:hover { background: var(--s2); }
-.railLabel { font-weight: 600; font-size: 14px; overflow-wrap: break-word; }
+.railLabel { font-weight: 600; font-size: var(--f14); overflow-wrap: break-word; }
 /* T-1510: a Desk row's long price / phase line wraps inside the rail (the rail never scrolls sideways) */
 .railItem { min-width: 0; max-width: 100%; }
 .railItem > small { min-width: 0; max-width: 100%; overflow-wrap: break-word; }
 .railList li:has(.watchRemove) { display: flex; align-items: center; min-width: 0; gap: 2px; }
 .railList li:has(.watchRemove) .railItem { flex: 1; }
-.watchRemove { flex: none; min-height: var(--ctl-h); padding: 1px 6px; border: 1px solid var(--line); border-radius: 5px; background: transparent; color: var(--dim); cursor: pointer; font-size: 12px; }
+.watchRemove { flex: none; min-height: var(--ctl-h); padding: 1px 6px; border: 1px solid var(--line); border-radius: 5px; background: transparent; color: var(--dim); cursor: pointer; font-size: var(--f12); }
 .watchRemove:hover { color: var(--tx); background: var(--s2); }
 /* T-2170 (owner 29 Oct: one scroll area per page): as tall as its rows, layout.json chartSearch.shown matches, then "Show more" */
 .stockResults { min-width: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--s1); }
-.stockMore { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 0; padding: 4px 8px 6px; font-size: 12px; }
-.stockMoreBtn { min-height: var(--ctl-h); padding: 1px 8px; border: 1px solid var(--line); border-radius: 5px; background: transparent; color: var(--tx); cursor: pointer; font-size: 12px; }
+.stockMore { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 0; padding: 4px 8px 6px; font-size: var(--f12); }
+.stockMoreBtn { min-height: var(--ctl-h); padding: 1px 8px; border: 1px solid var(--line); border-radius: 5px; background: transparent; color: var(--tx); cursor: pointer; font-size: var(--f12); }
 .stockMoreBtn:hover, .stockMoreBtn:focus-visible { background: var(--s2); }
 .stockResults > .dim { margin: 0; padding: 6px 8px; }
 .stockList { list-style: none; margin: 0; padding: 2px; display: flex; flex-direction: column; gap: 2px; }
 .stockChoice { display: flex; flex-direction: column; width: 100%; min-width: 0; text-align: left; border: 1px solid transparent; border-radius: 4px; padding: 4px 6px; background: transparent; cursor: pointer; }
 .stockChoice:hover, .stockChoice:focus-visible { background: var(--s2); border-color: var(--line2); }
-.stockChoice small { color: var(--dim); font-size: 12px; overflow-wrap: break-word; }
+.stockChoice small { color: var(--dim); font-size: var(--f12); overflow-wrap: break-word; }
 .watchTools { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; }
-.watchTools > span { font-size: 12px; overflow-wrap: break-word; }
+.watchTools > span { font-size: var(--f12); overflow-wrap: break-word; }
 
 .main { min-width: 0; display: flex; flex-direction: column; gap: 8px; background: var(--s1); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; position: relative; z-index: 20; }   /* T-1142: its menus open over the chart, never under it */
 /* T-1142 root cause (menu clicks fell through to the chart): lightweight-charts' pane separators are absolute divs with
    z-index 50; isolating the frame keeps every chart layer inside it, under the toolbar menus. */
 .segWrap { display: flex; align-items: center; gap: 6px; }   /* T-610: label beside the group, one row tall */
-.segLabel { font-size: 12px; color: var(--dim); letter-spacing: .04em; }
-.select { min-height: var(--ctl-h); padding: 1px 6px; border: 1px solid var(--line2); border-radius: 6px; background: var(--s2); color: var(--tx); font-size: 12.5px; }
+.segLabel { font-size: var(--f12); color: var(--dim); letter-spacing: .04em; }
+.select { min-height: var(--ctl-h); padding: 1px 6px; border: 1px solid var(--line2); border-radius: 6px; background: var(--s2); color: var(--tx); font-size: var(--f12); }
 .select option:disabled { color: var(--dim); }
 /* UI WP-2 (spec CH6): the two selects that both read "1D" are named on their face, Candle and Range, at every width */
 .kv dd[data-dir='up'] { color: var(--up); }
 .kv dd[data-dir='down'] { color: var(--down); }
-.tfWhy { display: flex; flex-direction: column; gap: 1px; font-size: 12px; color: var(--dim); }
+.tfWhy { display: flex; flex-direction: column; gap: 1px; font-size: var(--f12); color: var(--dim); }
 
-.banner { border-radius: 6px; padding: 7px 10px; font-size: 14px; border: 1px solid var(--line2); background: var(--s2); color: var(--mu); }
+.banner { border-radius: 6px; padding: 7px 10px; font-size: var(--f14); border: 1px solid var(--line2); background: var(--s2); color: var(--mu); }
 .banner[data-kind='kite'], .banner[data-kind='error'] { background: var(--critBg); border-color: var(--critL); color: var(--crit); }
 .banner[data-kind='holiday'], .banner[data-kind='weekend'], .banner[data-kind='early'], .banner[data-kind='info'] { background: var(--infoBg); color: var(--info); border-style: dashed; }
 .banner[data-kind='frozen'] { background: var(--actBg); border-color: var(--actL); color: var(--act); }
 .slim { padding: 3px 10px; }
 .stage { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .below { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.legend { margin: 0; font-size: 13px; color: var(--mu); overflow-wrap: break-word; }
-.freeze { margin: 0; font-size: 13px; color: var(--info); display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.legend { margin: 0; font-size: var(--f14); color: var(--mu); overflow-wrap: break-word; }
+.freeze { margin: 0; font-size: var(--f14); color: var(--info); display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .hatch { display: inline-block; width: 22px; height: 12px; border: 1px solid var(--info); background: repeating-linear-gradient(135deg, var(--infoBg) 0 4px, transparent 4px 8px); }
 .frame { isolation: isolate; position: relative; height: var(--chartH); background: var(--plot); border: 1px solid var(--line); border-radius: 6px; overflow: hidden;
   touch-action: pan-y; overscroll-behavior: contain; }   /* T-2118: the chart owns its touch area (a sideways drag pans it, lib/chart-interaction CHART_SCROLL); a vertical swipe scrolls the page */
 .frame :global(.chart-focused) { outline: 2px solid var(--focus); outline-offset: -2px; }
-.frame :global(.mia-chart-chip) { position: absolute; right: 8px; top: 8px; z-index: 5; background: var(--s3); border: 1px solid var(--line2); border-radius: 999px; padding: 2px 10px; font-size: 13px; }
-.readout { margin: 0; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 13.5px; color: var(--tx); min-height: 18px; }
+.frame :global(.mia-chart-chip) { position: absolute; right: 8px; top: 8px; z-index: 5; background: var(--s3); border: 1px solid var(--line2); border-radius: 999px; padding: 2px 10px; font-size: var(--f14); }
+.readout { margin: 0; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--f14); color: var(--tx); min-height: 18px; }
 .card { background: var(--s1); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; min-width: 0; }
-.cardHead { margin: 0 0 var(--sp4); font-size: 12px; color: var(--dim); font-weight: 600; display: flex; flex-wrap: wrap; gap: var(--sp3); align-items: center; }
+.cardHead { margin: 0 0 var(--sp4); font-size: var(--f12); color: var(--dim); font-weight: 600; display: flex; flex-wrap: wrap; gap: var(--sp3); align-items: center; }
 .cardHead .dim { text-transform: none; letter-spacing: 0; font-weight: 400; }
 .swatch { display: inline-block; width: 16px; height: 0; border-top: 2px solid; flex: none; }
-.reason { margin: 6px 0 0; font-size: 13px; color: var(--mu); }
-.levelList, .fillList { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+.reason { margin: 6px 0 0; font-size: var(--f14); color: var(--mu); }
+.levelList, .fillList { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: var(--f14); }
 .levelList li { display: flex; align-items: center; gap: 6px; }
 .levelButton { width: 100%; min-height: 30px; display: flex; align-items: center; gap: 7px; padding: 2px 5px; text-align: left; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--tx); cursor: pointer; }
 .levelButton:hover, .levelButton:focus-visible { background: var(--s2); border-color: var(--line2); }
 .levelPrice { margin-left: auto; color: var(--mu); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .kv { --card-min: 110px; margin: 0; gap: 6px 10px; }   /* T-2357: a fit-grid (globals.css) */
 .kv > div { display: flex; flex-direction: column; min-width: 0; }
-.kv dt { font-size: 12px; color: var(--dim); }
-.kv dd { margin: 0; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 14px; overflow-wrap: break-word; }
-.kv dd small { color: var(--mu); font-size: 12px; font-family: var(--font-sans); }
+.kv dt { font-size: var(--f12); color: var(--dim); }
+.kv dd { margin: 0; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--f14); overflow-wrap: break-word; }
+.kv dd small { color: var(--mu); font-size: var(--f12); font-family: var(--font-sans); }
 
 .whyWrap { position: relative; display: inline-flex; }
-.why { background: none; border: 1px dotted var(--line2); border-radius: 4px; color: var(--dim); font-size: 12px; padding: 0 4px; cursor: pointer; text-transform: none; letter-spacing: 0; min-height: var(--ctl-h); }
-.whyText { position: absolute; z-index: 30; top: 120%; left: 0; width: min(320px, 80vw); background: var(--s3); border: 1px solid var(--line2); border-radius: 6px; padding: 8px 10px; font-size: 13px; color: var(--tx); box-shadow: 0 6px 18px rgba(0,0,0,.35); text-transform: none; letter-spacing: 0; font-weight: 400; }
+.why { background: none; border: 1px dotted var(--line2); border-radius: 4px; color: var(--dim); font-size: var(--f12); padding: 0 4px; cursor: pointer; text-transform: none; letter-spacing: 0; min-height: var(--ctl-h); }
+.whyText { position: absolute; z-index: 30; top: 120%; left: 0; width: min(320px, 80vw); background: var(--s3); border: 1px solid var(--line2); border-radius: 6px; padding: 8px 10px; font-size: var(--f14); color: var(--tx); box-shadow: 0 6px 18px rgba(0,0,0,.35); text-transform: none; letter-spacing: 0; font-weight: 400; }
 /* T-800 (owner 15 Oct 14:25): in the narrow side panels a why? note is anchored to its CARD and fills the card's width.
    Anchored to its button at a fixed 320 px, a note under a right-hand button (VWAP) overflowed the context panel, which
    then scrolled sideways and hid the left part of every card. */
@@ -120,7 +120,7 @@
 .side .whyText { left: 8px; right: 8px; width: auto; top: auto; margin-top: 30px; }
 
 .tables { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 10px; }
-.disclaimer { margin: 0; font-size: 13px; color: var(--dim); }
+.disclaimer { margin: 0; font-size: var(--f14); color: var(--dim); }
 
 .pairedFrame { overflow: visible; }
 /* the phone window size class (layout.json bp.phone, as in app/ui-tokens.css): each pane of a pair is as tall as
@@ -213,9 +213,9 @@
   .below > * { margin-top: 2px; margin-bottom: 2px; }
   .card { padding: 8px 10px; }
 }
-.why { min-width: 22px; padding: 0 3px; font-size: 13px; line-height: 1; border-style: solid; border-color: transparent; }
+.why { min-width: 22px; padding: 0 3px; font-size: var(--f14); line-height: 1; border-style: solid; border-color: transparent; }
 .why:hover, .why:focus-visible, .why[aria-expanded='true'] { border-color: var(--line2); color: var(--tx); }
-.inlineBtn { margin-left: 8px; min-height: 22px; padding: 1px 8px; font-size: 12px; }
+.inlineBtn { margin-left: 8px; min-height: 22px; padding: 1px 8px; font-size: var(--f12); }
 .readoutRow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; }   /* T-1051: readout, legend, table and About share ONE row */
 .readoutRow > p { flex: 0 1 auto; min-width: 0; margin: 0; overflow-wrap: break-word; }
 .readoutRow > .legend { flex: 1 1 0; }   /* owner 16 Nov 2026: wraps, never cut */
@@ -230,7 +230,7 @@
   .toolbar { gap: 4px; }
 }
 /* T-1051: the reference text under the chart folds into one line */
-.about { font-size: 12px; color: var(--mu); }
+.about { font-size: var(--f12); color: var(--mu); }
 .about > summary { cursor: pointer; }
 .about[open] { max-height: 40vh; overflow: auto; }
 
@@ -255,12 +255,12 @@
 :global(.viewport-layout .content-wrap) > .page { overflow: clip; }
 /* T-2118: the phone's fold button for the context cards (hidden on wider screens, where the cards stand beside the chart) */
 .sideFold { display: none; align-items: center; justify-content: flex-start; gap: 8px; width: auto; justify-self: start; align-self: start; min-height: var(--ctl-h); padding: 0 10px;   /* T-2971: as wide as its words (was the full phone width, 44 px at any pointer) */
-  border: 1px solid var(--line); border-radius: 8px; background: var(--s1); color: var(--tx); font-size: 14px; font-weight: 600; cursor: pointer; }
+  border: 1px solid var(--line); border-radius: 8px; background: var(--s1); color: var(--tx); font-size: var(--f14); font-weight: 600; cursor: pointer; }
 .sideFold::after { content: '▸'; color: var(--dim); }
 .sideFold[aria-expanded='true']::after { content: '▾'; }
 /* T-1947: a level's source and session under its name (the line on the chart carries the short name) */
 .levelName { display: flex; flex-direction: column; min-width: 0; }
-.levelSource { font-size: 12px; color: var(--dim); overflow-wrap: break-word; }
+.levelSource { font-size: var(--f12); color: var(--dim); overflow-wrap: break-word; }
 /* T-2340 (owner 29 Oct): ONE toolbar above the charts. Row 1: the pick bar (index buttons + the stock / option search,
    out of the left menu) with timeframe, range, refresh and the last price; row 2: every line, pane and level as its own
    on / off switch, in labelled groups. Both rows wrap inside the page, never sideways. A switch shows its state twice:
@@ -270,7 +270,7 @@
 .pickBar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; flex: 1 1 auto; }
 .indexPick { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
 .indexSelect { display: none; }
-.pickBtn { border: 1px solid var(--line); border-radius: 6px; padding: 1px 10px; min-height: var(--ctl-h); background: var(--s2); color: var(--mu); font-size: 13px; cursor: pointer; white-space: nowrap; }
+.pickBtn { border: 1px solid var(--line); border-radius: 6px; padding: 1px 10px; min-height: var(--ctl-h); background: var(--s2); color: var(--mu); font-size: var(--f14); cursor: pointer; white-space: nowrap; }
 .pickBtn[aria-pressed='true'] { color: var(--tx); background: var(--s3); border-color: var(--decL); }
 .stockForm { position: relative; display: flex; flex-direction: column; gap: 4px; flex: 1 1 220px; min-width: 0; max-width: 360px; }
 .stockForm .stockResults { position: absolute; top: 100%; left: 0; right: 0; margin-top: 4px; z-index: 40; box-shadow: 0 6px 18px rgba(0,0,0,.35); }
@@ -278,14 +278,14 @@
 .toggleGroup { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
 /* T-2507: the three switch menus (Lines, Indicators, Options lines); the open menu floats over the chart, never pushes it */
 .toggleMenu { position: relative; }
-.toggleMenuHead { cursor: pointer; font-size: 12px; color: var(--mu); padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; min-height: var(--ctl-h); display: inline-flex; align-items: center; }
+.toggleMenuHead { cursor: pointer; font-size: var(--f12); color: var(--mu); padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; min-height: var(--ctl-h); display: inline-flex; align-items: center; }
 .toggleMenu[open] > .toggleGroup { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; width: max-content; max-width: min(520px, 90vw); padding: 8px; background: var(--s1); border: 1px solid var(--line); border-radius: 8px; }
 /* T-2507: the newest closed candle's time and age in the chart corner (was the "Last candle" KPI) */
-.candleAge { position: absolute; top: 4px; right: 8px; z-index: 2; font-size: 12px; color: var(--mu); background: var(--s1); padding: 0 4px; border-radius: 4px; pointer-events: none; font-variant-numeric: tabular-nums; }
+.candleAge { position: absolute; top: 4px; right: 8px; z-index: 2; font-size: var(--f12); color: var(--mu); background: var(--s1); padding: 0 4px; border-radius: 4px; pointer-events: none; font-variant-numeric: tabular-nums; }
 /* Owner 6 Nov: the zoom buttons sit on the chart's top left, one set per chart; sizes are the shared control tokens */
 .zoomBar { position: absolute; top: 4px; left: 4px; z-index: 3; display: inline-flex; gap: 2px; }
-.zoomBtn { min-height: var(--ctl-h); min-width: var(--ctl-h); padding: 0 6px; border: 1px solid var(--line); border-radius: 5px; background: var(--s2); color: var(--tx); font-size: 12px; cursor: pointer; }
-.toggle { display: inline-flex; align-items: center; gap: var(--sp2); border: 1px solid var(--line); border-radius: 999px; padding: var(--sp1) var(--sp4); min-height: var(--ctl-h); background: var(--s2); color: var(--mu); font-size: 12px; cursor: pointer; white-space: nowrap; max-width: 100%; }
+.zoomBtn { min-height: var(--ctl-h); min-width: var(--ctl-h); padding: 0 6px; border: 1px solid var(--line); border-radius: 5px; background: var(--s2); color: var(--tx); font-size: var(--f12); cursor: pointer; }
+.toggle { display: inline-flex; align-items: center; gap: var(--sp2); border: 1px solid var(--line); border-radius: 999px; padding: var(--sp1) var(--sp4); min-height: var(--ctl-h); background: var(--s2); color: var(--mu); font-size: var(--f12); cursor: pointer; white-space: nowrap; max-width: 100%; }
 /* UI WP-2 (spec CH7, review 16 Nov: a My trades chip ran 8 px past the window at 1366): chips in the menu, the toggles and
    the trade card wrap inside their column instead of running past it */
 .toggle, .railItem :global(.ui-chip), .fillList :global(.ui-chip) { white-space: normal; overflow-wrap: break-word; max-width: 100%; }
@@ -293,7 +293,7 @@
 .toggle[aria-pressed='true'] { color: var(--tx); background: var(--s3); border-color: var(--decL); }   /* no bold: a switch never changes width (CLS) */
 .toggle[aria-pressed='true']::before { background: currentColor; }
 .toggle[aria-disabled='true'] { border-style: dashed; color: var(--dim); cursor: not-allowed; }
-.learn { margin: 6px 0 0; font-size: 13px; color: var(--learn, var(--tx)); background: var(--learnBg, var(--s2)); border: 1px solid var(--learnL, var(--line)); border-radius: 6px; padding: 6px 10px; }
+.learn { margin: 6px 0 0; font-size: var(--f14); color: var(--learn, var(--tx)); background: var(--learnBg, var(--s2)); border: 1px solid var(--learnL, var(--line)); border-radius: 6px; padding: 6px 10px; }
 .learn b { margin-right: 6px; }
 @media (max-width: 760px) {
   .stockForm { max-width: none; flex-basis: 100%; }
