@@ -53,7 +53,7 @@ def token(monkeypatch, tmp_path):
     path.write_text("SIMULATED-token\n", encoding="utf-8")
     monkeypatch.delenv("AIAD_CLIENT_TOKEN", raising=False)
     monkeypatch.delenv("AIAD_CLIENT_TOKEN_FILE", raising=False)    # the validation's variable stays unset (T-1540)
-    monkeypatch.setenv(aiad_intake.TOKEN_FILE_ENV, str(path))
+    monkeypatch.setenv(ai_intake.TOKEN_FILE_ENV, str(path))
     monkeypatch.setenv("AIAD_URL", "http://ai:8766")
 
 
@@ -81,6 +81,6 @@ def test_a_run_already_going_is_not_a_failure_and_other_errors_are(token):
 
 def test_no_token_never_calls_aiad(monkeypatch):
     monkeypatch.delenv("AIAD_CLIENT_TOKEN", raising=False)
-    monkeypatch.delenv(aiad_intake.TOKEN_FILE_ENV, raising=False)
+    monkeypatch.delenv(ai_intake.TOKEN_FILE_ENV, raising=False)
     code, out = ai_intake.run(httpx.MockTransport(lambda r: (_ for _ in ()).throw(AssertionError("called"))))
     assert code == 1 and out["status"] == "UNCONFIGURED"

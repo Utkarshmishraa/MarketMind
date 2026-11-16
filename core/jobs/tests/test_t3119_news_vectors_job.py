@@ -25,11 +25,11 @@ def test_the_job_posts_to_the_embed_route(token):  # noqa: F811
     def handler(request):
         seen.append(str(request.url))
         return httpx.Response(200, json={"status": "OK", "queued": True})
-    code, out = aiad_intake.run(httpx.MockTransport(handler), path=aiad_intake.NEWS)
+    code, out = ai_intake.run(httpx.MockTransport(handler), path=ai_intake.NEWS)
     assert code == 0 and seen == ["http://ai:8766/v1/news/embed"]
     assert out == {"status": "OK", "queued": True}
 
 
 def test_a_refused_run_fails_so_the_chain_can_try_again(token):  # noqa: F811
-    code, out = aiad_intake.run(httpx.MockTransport(lambda _r: httpx.Response(500)), path=aiad_intake.NEWS)
+    code, out = ai_intake.run(httpx.MockTransport(lambda _r: httpx.Response(500)), path=ai_intake.NEWS)
     assert code == 1 and out["status"] == "FAILED"

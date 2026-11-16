@@ -125,8 +125,8 @@ def markdown(session: str, result: dict) -> str:
 
 
 def default_out() -> Path:
-    from backtest.core import CORE_ROOT
-    return CORE_ROOT.parent / "local-data" / "live-checks"
+    from backtest.core import MIA_ROOT
+    return MIA_ROOT.parent / "local-data" / "live-checks"
 
 
 def main(argv: list[str] | None = None) -> int:

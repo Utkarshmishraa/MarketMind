@@ -36,8 +36,8 @@ def test_the_refresh_posts_to_the_refresh_route_and_reports_the_index(token, tmp
 def test_main_reports_output_and_a_busy_store_is_retried_not_done(token, tmp_path, monkeypatch, capsys):  # noqa: F811
     result = tmp_path / "result.json"
     monkeypatch.setenv("BATCH_RESULT_FILE", str(result))
-    monkeypatch.setattr(aiad_intake, "run", lambda **kw: (0, {"status": "OK", "documents": 3}))
+    monkeypatch.setattr(ai_intake, "run", lambda **kw: (0, {"status": "OK", "documents": 3}))
     assert ai_intake.main(["--refresh"]) == 0
     assert json.loads(result.read_text(encoding="utf-8"))["produced"] == 1
-    monkeypatch.setattr(aiad_intake, "run", lambda **kw: (0, {"status": "ALREADY_RUNNING"}))
+    monkeypatch.setattr(ai_intake, "run", lambda **kw: (0, {"status": "ALREADY_RUNNING"}))
     assert ai_intake.main(["--refresh"]) == 1
