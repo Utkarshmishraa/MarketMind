@@ -24,7 +24,8 @@ from market_data.domain.chain_view import (ATM_BAND_STEPS, ENGINE_TICK_MAX_AGE, 
                                             active_strikes_from_chain, build_is_final, completed_days, equity_quote,
                                             kite_time, last_session_boundary, last_session_move,
                                             oi_analytics_from_chain, quiet_rows, serve_window, tick_quote)
-from shared.contracts.kite_names import INDEX_EXCHANGE, INDEX_SPOT_NAMES, chain_exchange, chain_root, is_index
+from shared.contracts.kite_names import (BSE_INDEX_ROOTS, INDEX_EXCHANGE, INDEX_SPOT_NAMES, chain_exchange, chain_root,
+                                         is_index)
 from shared.contracts.strikes import atm_strike
 from shared.observability.service_token import service_headers   # T-2528
 from quote_tape import QuoteTape
@@ -35,6 +36,13 @@ CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
 STRIKES_EACH_SIDE = 20
 VIX = "NSE:INDIA VIX"
 MAX_OPTION_QUOTES = 100   # T-526: contracts per option-quotes call (one Kite /quote call)
+
+
+def _quote_exchange(inst: dict) -> str:
+    """T-3685: the Kite exchange of an option instrument row: BFO for a BFO-OPT row (BSE index options), else NFO."""
+    return "BFO" if str(inst.get("segment") or "").startswith("BFO") else "NFO"
+
+
 # T-1289 (live 22 Oct: WIPRO26NOV192.5CE, a listed half-rupee strike, was refused as "not an option contract in the
 # Kite NFO instrument list"): a Kite tradingsymbol carries the strike as written, so a fractional strike has a '.'.
 _TRADINGSYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_.-]{1,39}$")
@@ -939,6 +947,19 @@ class InsightData:
         await self._nfo_options()
         return self._opt_index
 
+    async def _bse_option_index(self) -> dict[str, dict]:
+        """T-3685 (live 16 Nov: SENSEX/BANKEX lane RETRYs "not an option contract in the Kite NFO instrument list"):
+        tradingsymbol -> BFO-OPT CE/PE row of every BSE index root (kite_names.BSE_INDEX_ROOTS), from the Kite BFO list
+        (_exchange_roots), rebuilt only when that list changes."""
+        roots = await self._exchange_roots("BFO")
+        held = getattr(self, "_bse_index", None)
+        if held is not None and held[0] is roots:
+            return held[1]
+        index = {r["tradingsymbol"]: r for root in BSE_INDEX_ROOTS for r in roots.get(root, ([], []))[1]
+                 if r.get("tradingsymbol")}
+        self._bse_index = (roots, index)
+        return index
+
     async def option_quotes(self, tradingsymbols: list[str], wait: float | None = None) -> dict:
         """Up to MAX_OPTION_QUOTES NFO option contracts with ONE Kite /quote call for every symbol not already cached
         (T-526 batching: the shared quote budget is 1/s). Each symbol is validated against the Kite NFO instrument
@@ -959,12 +980,16 @@ class InsightData:
             raise KiteError(f"At most {MAX_OPTION_QUOTES} contracts per option-quotes call", "INVALID")
         invalid, valid = [], {}
         index = await self._option_index()
+        # T-3685: a BSE index contract (SENSEX/BANKEX/SENSEX50) is looked up in the Kite BFO list; the BFO list is read
+        # only when such a symbol is asked and not in the NFO list
+        bse = (await self._bse_option_index()
+               if any(s not in index and s.startswith(BSE_INDEX_ROOTS) for s in wanted) else {})
         today = datetime.now(IST).date()
         for symbol in wanted:
-            inst = index.get(symbol) if _TRADINGSYMBOL.match(symbol) else None
+            inst = (index.get(symbol) or bse.get(symbol)) if _TRADINGSYMBOL.match(symbol) else None
             if inst is None:
-                invalid.append({"tradingsymbol": symbol,
-                                "reason": f"{symbol or '(empty)'} is not an option contract in the Kite NFO instrument list"})
+                invalid.append({"tradingsymbol": symbol, "reason": f"{symbol or '(empty)'} is not an option contract "
+                                                                   "in the Kite NFO or BFO instrument list"})
             elif date.fromisoformat(inst["expiry"]) < today:
                 invalid.append({"tradingsymbol": symbol, "reason": f"{symbol} expired on {inst['expiry']}"})
             else:
@@ -1303,7 +1328,7 @@ class InsightData:
         if not symbols:
             return
         try:
-            raw = await self.kite.quote([f"NFO:{s}" for s in symbols])
+            raw = await self.kite.quote([f"{_quote_exchange(insts[s])}:{s}" for s in symbols])
         except KiteError as exc:
             self._optquote_failed = (time.monotonic(), exc)
             raise
@@ -1322,7 +1347,7 @@ class InsightData:
         quote for as {} (missing). Returns {symbol: body}."""
         now, wall, held = time.monotonic(), datetime.now(IST), {}
         for s, inst in insts.items():
-            q = dict(raw.get(f"NFO:{s}") or {})
+            q = dict(raw.get(f"{_quote_exchange(inst)}:{s}") or {})
             body = {**self._option_quote_body(s, inst, q, depth=True), "feed": FEED_REST} if q else {}
             self._cache[f"optquote:{s}"] = (now, body)
             self._optquote_wall[s] = wall
