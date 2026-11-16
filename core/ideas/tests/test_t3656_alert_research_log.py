@@ -27,7 +27,8 @@ def facts(symbol="SBIN", side="CE", family="BREAKOUT", at="2026-11-16T10:00:00+0
 
 
 def score(p, base=0.4):
-    return {"probability": p, "base_rate": base, "beats_base": True, "version": "so-test", "n": 1118}
+    return {"probability": p, "base_rate": base, "beats_base": True, "skill_state": "BEATS_BASE_RATE", "version": "so-test",
+            "n": 1118}
 
 
 def put_facts(conn, aid, idea, at, sc=None, **kw):

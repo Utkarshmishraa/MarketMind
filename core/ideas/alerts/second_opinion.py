@@ -335,10 +335,19 @@ def latest_score(rows: list[dict] | None) -> dict | None:
     return None
 
 
+MEASURED_SKILL = "BEATS_BASE_RATE"   # ai second_opinion.BEATS: the score's skill_state when its model has measured skill
+
+
+def measured(got: dict | None) -> bool:
+    """Review C F-4 / F-6 (17 Nov 2026): the one 'this score's model has measured skill' reading: ``beats_base`` AND the
+    walk-forward skill state ai now sends. A score logged before that rule (no ``skill_state``) never counts."""
+    return bool(got) and bool(got.get("beats_base")) and got.get("skill_state") == MEASURED_SKILL
+
+
 def state_of(got: dict | None, margin: float) -> str:
     """agree / disagree / measuring: the model's chance against its base rate. No score, a model not ready or one whose
     measured record does not beat the base rate: measuring."""
-    if not got or got.get("probability") is None or got.get("base_rate") is None or not got.get("beats_base"):
+    if not got or got.get("probability") is None or got.get("base_rate") is None or not measured(got):
         return MEASURING
     gap = float(got["probability"]) - float(got["base_rate"])
     return AGREE if gap >= margin else DISAGREE if gap <= -margin else MEASURING
@@ -352,7 +361,7 @@ def _basis(got: dict | None) -> str:
     p, base = got.get("probability"), got.get("base_rate")
     chance = (f" Chance of the first target before the stop {float(p) * 100:.0f} % against {float(base) * 100:.0f} % for "
               "all alerts." if p is not None and base is not None else "")
-    record = "" if got.get("beats_base") else " Its measured record does not beat the base rate yet, so it says measuring."
+    record = "" if measured(got) else " Its measured record does not beat the base rate yet, so it says measuring."
     return f"Small data, measuring: {got.get('n') or 0} past alerts{dates}.{chance}{record}"
 
 
@@ -513,8 +522,9 @@ def fetch_explanation(facts: dict, score: dict | None) -> dict | None:
 
 def numeric_verdict(score: dict | None) -> dict | None:
     """The verdict the note shows: from the numeric score alone (WORKS at a chance of at least one half, else FAILS), the
-    same rule as ai alert_explainer.verdict_of. Never read from an AI answer."""
-    if not score or score.get("probability") is None:
+    same rule as ai alert_explainer.verdict_of. Never read from an AI answer. Review C F-6 (17 Nov 2026): None while the
+    model has no measured skill (``beats_base`` False: the badge says measuring), so no WORKS / FAILS word is shown."""
+    if not score or score.get("probability") is None or not measured(score):
         return None
     p = float(score["probability"])
     return {"read": "WORKS" if p >= 0.5 else "FAILS", "probability": round(p, 4), "base_rate": score.get("base_rate"),
@@ -533,7 +543,13 @@ def explainer_block(snapshot: dict | None, card: dict | None) -> dict:
         ai.update(why=None, unknown=None,
                   words=str(ai.get("words") or "explanation unavailable") if str(ai.get("words") or "").startswith(
                       "explanation unavailable") else "explanation unavailable")
-    if verdict is None and ai.get("status") == "ok":
+    score = (snapshot or {}).get("score") or {}
+    if verdict is None and score.get("probability") is not None:   # review C F-6: a score without measured skill
+        base = score.get("base_rate")
+        ai.update(status="unavailable", why=None, unknown=None,
+                  words=f"Not measured yet: {score.get('n') or 0} past alerts"
+                  + (f", base rate {float(base) * 100:.0f} %" if base is not None else ""))
+    elif verdict is None and ai.get("status") == "ok":
         ai.update(status="unavailable", why=None, unknown=None, words="explanation unavailable: no numeric verdict")
     return {"kind": "explainer", "label": "AI", "verdict": verdict, "ai": ai, "alert_id": (snapshot or {}).get("alert_id")}
 
