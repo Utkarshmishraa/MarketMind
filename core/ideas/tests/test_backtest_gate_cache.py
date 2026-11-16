@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+import shared.session
 from shared.session import IST
 from shared.contracts.bar import Bar
 from backtest.core import load_config
@@ -186,14 +187,18 @@ def test_gzip_fetch_resumes_mid_symbol_with_contiguous_coverage(tmp_path, monkey
     window = sessions.between(date(2025, 9, 1), date(2026, 10, 5))
     assert len(first.windows) == 2 and first.windows[0][1] < first.windows[1][0]
     assert bt_data._in_ranges(meta["asked"], window) == days_of(first.windows)
-    assert datetime.fromisoformat(meta["from"]) == first.windows[0][0]
+    # meta "from" is the first asked SESSION's open (bt_data._record); since 16 Nov 2026 day requests run in whole days
+    # (midnight to 23:59:59, bt_data.request_spans), so it is the open of the first request's day, not its edge
+    first_open = shared.session.fetch_start(first.windows[0][0].date())
+    assert first.windows[0][0] == datetime.combine(first_open.date(), datetime.min.time(), IST)
+    assert datetime.fromisoformat(meta["from"]) == first_open
     assert len(cache.candles("day", "AAA")) == 2
     clock[0] = ist(2026, 10, 5, 16, 0).timestamp()
     second = ChunkClient(clock)
     result = asyncio.run(bt_data.fetch(config, tmp_path, now=now, client_factory=lambda: second, settings=Settings()))
     assert result["status"] == "COMPLETE" and result["written"]["day"] == 1
     meta = cache.own_meta("day", "AAA")
-    assert datetime.fromisoformat(meta["from"]) == first.windows[0][0]
+    assert datetime.fromisoformat(meta["from"]) == first_open                    # the resume keeps the same start
     # T-1740: at 16:00 the day bar of 5 Oct is not final yet (CM post-close to 16:00 + 300 s settle): coverage stops
     # at that session's open, so the next run re-reads the day (it used to be sealed at 16:00)
     assert datetime.fromisoformat(meta["to"]) == ist(2026, 10, 5, 9, 15)
