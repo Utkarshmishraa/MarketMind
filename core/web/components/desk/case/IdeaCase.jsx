@@ -90,18 +90,21 @@ export function ideaCards(idea, {now = null, readOnly = true} = {}) {
   });
 }
 
-export default function IdeaCase({eventId, viewVersion = '', now = null}) {
+/** `lead`: owner 16 Nov 2026, the selected row's own cards (components/desk/DeskView caseCards), drawn first in the ONE
+ *  grid of the main column, so the case is one card grid and not a column of boxes; while the case reads they stand alone. */
+export default function IdeaCase({eventId, viewVersion = '', now = null, lead = []}) {
   const read = useIdeaCase(eventId, viewVersion);
   const [readOnly, setReadOnly] = useState(true);
   useEffect(() => { setReadOnly(!isTrustedAppHostname(window.location.hostname)); }, []);
   if (!eventId) return null;
+  const alone = lead.length ? <CardGrid cards={lead} hasList label="Case cards" /> : null;
   if (read.error && !read.data) {
-    return <div data-testid="idea-case-error"><ReadError what="this idea's case" lastGood={lastGoodText(read.dataUpdatedAt)} onRetry={() => read.refetch()} /></div>;
+    return <>{alone}<div data-testid="idea-case-error"><ReadError what="this idea's case" lastGood={lastGoodText(read.dataUpdatedAt)} onRetry={() => read.refetch()} /></div></>;
   }
   const idea = read.data?.idea;
-  if (!idea) return <p className={styles.state} role="status" data-testid="idea-case-loading">{read.data ? 'This idea is the owner’s own setup.' : 'Reading this idea’s case…'}</p>;
+  if (!idea) return <>{alone}<p className={styles.state} role="status" data-testid="idea-case-loading">{read.data ? 'This idea is the owner’s own setup.' : 'Reading this idea’s case…'}</p></>;
   return <section data-testid="idea-case" data-event={eventId} aria-label={`Case: ${idea.head?.label || 'idea'}`}>
     <CaseHead idea={idea} />
-    <CardGrid cards={ideaCards(idea, {now, readOnly})} hasList label="Case cards" />
+    <CardGrid cards={[...lead, ...ideaCards(idea, {now, readOnly})]} hasList label="Case cards" />
   </section>;
 }

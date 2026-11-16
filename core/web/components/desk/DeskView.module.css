@@ -35,8 +35,8 @@
 .why { margin: 0; padding: 4px 8px; font-size: var(--f12); color: var(--text); background: var(--panel); border-radius: var(--radius); }
 .dim { margin: 0; font-size: var(--f12); color: var(--muted); }
 .warn { margin: 0; font-size: var(--f12); color: var(--crit); }
-.case { display: flex; flex-direction: column; gap: var(--gap); padding: var(--gap); background: var(--panel);
-  border: 1px solid var(--line); border-radius: var(--radius); }
+/* owner 16 Nov 2026: the selected row is a head line over the main column's card grid (the cards carry the panels) */
+.case { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
 .caseHead { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space); margin: 0; font-size: var(--f16, 16px); }
 .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: var(--gap); margin: 0; }
 .facts dt { font-size: var(--f12); color: var(--muted); }
@@ -50,13 +50,13 @@
 .rowCase { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .rowCase > * { align-self: stretch; }
 .rowCase > a { align-self: flex-start; }
-.caseSub { margin: 0; font-size: var(--f12); font-weight: 600; color: var(--muted); }
 .whyList { margin: 0; padding-left: 18px; font-size: var(--f12); color: var(--text); display: flex; flex-direction: column; gap: 2px; }
 .tools { display: flex; gap: 6px; justify-content: flex-end; }
 /* owner 9 Nov 2026 (restored keys and tour): the card a key brings into view, and the part the tour explains */
 .root [data-flash="true"] { outline: 2px solid var(--focus); outline-offset: 2px; }
 .root [data-tour-target="true"] { outline: 2px dashed var(--focus); outline-offset: 2px; }
 
-/* owner 13 Nov 2026: the Desk's two rows of segment buttons (instrument, side) above the list */
-.segments { display: grid; gap: 4px; margin: 4px 0; }
-.segRow { display: flex; flex-wrap: wrap; gap: 4px; }
+/* owner 16 Nov 2026: the kind switcher above the list; every row of buttons wraps (a phone included: nothing cut off) */
+.kinds { display: grid; gap: var(--space); margin: var(--space) 0; min-width: 0; }
+.segRow { display: flex; flex-wrap: wrap; gap: var(--space); min-width: 0; }
+.segRow > button { max-width: 100%; overflow-wrap: anywhere; }
