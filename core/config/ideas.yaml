@@ -271,6 +271,46 @@ option_lane:
     retries: 1
     band_flat_minutes: 2
     contract: {expiry: nearest, strike: atm, steps: 0}
+  # Owner 16 Nov 2026 ("the breakout/breakdown watch does not cover INDICES, we must fix this"; 26 index moves >= 0.4 %,
+  # 6 caught: local-data/live-checks/2026-11-16-index-signal-timing.md). EXPERIMENTAL, labelled on the card. Every index
+  # root of index_roots with listed contracts (an index without one is skipped and logged), both sides
+  # (ideas/ideas/option_lane/expansion.py): CE (PE the mirror) on a closed 5-minute candle from start_after_minutes after
+  # the open whose close is above one of `levels` (the session high before it, the opening-range high once complete, the
+  # highest of the last swing_closes closes), whose range is >= min_range_x x the index's own median 5-minute range for
+  # that time of day (bucket_minutes slots of the last baseline_sessions sessions, at least min_baseline_candles of them)
+  # and whose close is in the top max_close_pct_of_range % of the candle. Judged on the index's OWN trend, never NIFTY's
+  # regime: against its own strong opposite trend (trend_minutes candles: ADX >= trend_adx_min, DI gap >= trend_di_gap,
+  # EMA trend_ema_fast vs trend_ema_slow) only a candle of `reversal_classes`. One alert per leg; a new leg after the
+  # price closed back inside the leg's level and rearm_minutes passed; `retries` more after our own failure or a
+  # selection refusal; at most max_per_side_session alerts per index and side. Its own rule is its qualification; then
+  # the same contract expiry rule (`contract`: nearest eligible expiry, atm or one strike itm), four checks, quality
+  # filters and Desk confirmation as an index row. UNCALIBRATED: local-data/live-checks/2026-11-17-index-expansion-replay.md.
+  index_expansion:
+    enabled: true
+    maturity: experimental
+    candle_minutes: 5
+    start_after_minutes: 10
+    opening_range_minutes: 15
+    levels: [session, opening_range, swing]
+    swing_closes: 6
+    min_range_x: 1.5
+    bucket_minutes: 15
+    baseline_sessions: 5
+    min_baseline_candles: 6
+    max_close_pct_of_range: 40
+    trend_minutes: 15
+    trend_warm_days: 10
+    trend_adx_period: 14
+    trend_adx_min: 25
+    trend_di_gap: 10
+    trend_needs_rising_adx: true    # a strong trend also needs ADX not falling on the last candle (a fading one is not)
+    trend_ema_fast: 9
+    trend_ema_slow: 20
+    reversal_classes: [engulfing, outside]
+    rearm_minutes: 20
+    max_per_side_session: 3
+    retries: 1
+    contract: {expiry: nearest, strike: atm, steps: 0}
   # T-3291 (owner 10 Nov 2026: "too many alerts reaching the desk ... only qualified alerts"): before its quote is read a
   # trigger is scored on its underlying's closed candles (ideas/ideas/option_lane/qualify.py); it alerts only when at
   # least min_agree of `components` agree with its side and every `required` one does. The list is short because only
