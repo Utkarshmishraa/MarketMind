@@ -39,6 +39,12 @@ TRIALS = {
     "T-2770": {"start": "2026-11-05", "kind": "matrix", "study": "backtest.tools.strategy_matrix_study",
                "root": "BANKNIFTY", "variant": ("ST", "30m", (7, 4)),
                "variants": ["NIFTY BANK|ST(7,4)|30m"]},
+    # CUSTOM v1 (owner 16 Nov 2026 night; core/backtest/studies/custom_v1_forward_trial_preregistration.json): only the
+    # cells that graded SMALL EDGE or better out of sample in the purged walk-forward on development sessions, frozen;
+    # PAPER ONLY, never an alert, a card's Ready state, an approval, a size or an order.
+    "CUSTOM-V1": {"start": "2026-11-17", "kind": "custom",
+                  "cells": {"NIFTY|PE": {"rule": "CUSTOM_IDX|k=1.0|s=FO.open+60m|t=em", "iv": "any"}},
+                  "variants": ["NIFTY|PE"]},
 }
 def check_forward(trial: str, session: str) -> None:
     if trial not in TRIALS:
@@ -88,6 +94,43 @@ def from_matrix(root: Path, session: str, spec: dict) -> dict[str, list[float]] 
              "cut": sm.hm(p["owner"]["last_entry"])}
     rows = matrix_session(d, spec, session, sm.Pricer(ctx, underlying, symbol), times, p)
     return None if rows is None else {spec["variants"][0]: [float(r["net_rupees"]) for r in rows]}
+
+
+def from_custom(root: Path, session: str, spec: dict) -> dict[str, list[float]] | None:
+    """CUSTOM v1 (custom_v1_forward_trial_preregistration.json): each frozen cell's trade of ``session`` on the
+    index's 1-minute bars (the norms and the volatility forecast warm up on the 40 sessions before it: inputs, never
+    results), priced as the MODELLED ATM option through the rules test program's corrected cost model. Net rupees per
+    lot per cell; a cell without a trigger records an empty list (the session still counts); None = no bars yet."""
+    from backtest.core import engine, load_config
+    from backtest.core.data import Cache
+    from backtest.tools import custom_family as cf
+    from backtest.tools import rules_test_program as rtp
+    from shared.contracts.kite_names import INDEX_SPOT_NAMES
+    config = load_config()
+    cache = Cache(Path(root), config)
+    ctx = engine.Context(config, cache)
+    out: dict[str, list[float]] = {}
+    for cell, p in spec["cells"].items():
+        index, side = cell.split("|")
+        m1 = cache.bars("minute", INDEX_SPOT_NAMES[index])
+        keep = sorted({b.ts.date().isoformat() for b in m1 if b.ts.date().isoformat() <= session})[-41:]
+        if not keep or keep[-1] != session:
+            return None
+        days = rtp.build_days([b for b in m1 if b.ts.date().isoformat() in set(keep)], set(keep))
+        if not days or days[-1].day.isoformat() != session:
+            return None
+        trend = rtp.Trend15(days)
+        sigs = [s for s in cf.signals_for_rule(p["rule"], days, index, trend)
+                if s.day.isoformat() == session and s.side == side]
+        calendar = sorted({b.ts.date() for b in m1})
+        model = rtp.OptionModel(ctx, index, INDEX_SPOT_NAMES[index], calendar)
+        nets = []
+        for s in sigs:
+            row = model.price(s, days[-1], models=("base",))
+            if row.get("state") == "PRICED" and cf.iv_ok(row, p["iv"]) and row["base"].get("net") is not None:
+                nets.append(float(row["base"]["net"]))
+        out[cell] = nets
+    return out
 
 
 def record(ledger: Path, trial: str, session: str, layer: str, nets: dict[str, list[float]],
@@ -154,7 +197,7 @@ def complete(ledger: Path, trial: str, session: str) -> bool:
     return session not in done and len(done) >= int(limit)
 
 
-def nightly(session: str, root: Path, matrix: Callable = from_matrix) -> dict:
+def nightly(session: str, root: Path, matrix: Callable = from_matrix, custom: Callable = from_custom) -> dict:
     """Record the pre-registered trials for one finished session (idempotent). Returns rows added per trial."""
     root = Path(root)
     ledger = root / "forward_trials" / "ledger.jsonl"
@@ -166,7 +209,7 @@ def nightly(session: str, root: Path, matrix: Callable = from_matrix) -> dict:
         if complete(ledger, trial, session):
             added[trial] = f"complete ({spec['sessions']} sessions)"
             continue
-        nets = matrix(root, session, spec)
+        nets = (custom if spec.get("kind") == "custom" else matrix)(root, session, spec)
         added[trial] = "waiting for the session's bars" if nets is None else record(
             ledger, trial, session, "MODELLED", nets)
     return added
@@ -199,7 +242,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("record needs --trial and --session")
     check_forward(args.trial, args.session)
     spec = TRIALS[args.trial]
-    nets = from_matrix(args.data_dir or default_root(), args.session, spec)
+    nets = (from_custom if spec.get("kind") == "custom" else from_matrix)(args.data_dir or default_root(), args.session, spec)
     added = 0 if nets is None else record(args.ledger, args.trial, args.session, "MODELLED", nets)
     print(f"recorded {added} rows ({LABEL})")
     return 0

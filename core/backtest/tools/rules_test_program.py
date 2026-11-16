@@ -765,8 +765,8 @@ class OptionModel:
         und = [b for b in d.m1 if sig.close_at <= b.ts < exit_at]
         prem = e.premium_bars(und, c, vol, rate, d.bar_minutes)
         bars = [PBar(b.ts, b.open, b.high, b.low, b.close) for b in prem]
+        sigma = vol(sig.spot) if callable(vol) else vol
         if sig.target == "em":
-            sigma = vol(sig.spot) if callable(vol) else vol
             hold_y = max((exit_at - sig.close_at).total_seconds(), 60) / (252 * 6.25 * 3600)
             move = sig.spot * sigma * math.sqrt(hold_y)
             lvl = sig.spot + (move if sig.side == "CE" else -move)
@@ -781,7 +781,7 @@ class OptionModel:
         costs, info = option_charges.schedule_for(self.ctx.costs, sig.day)
         cell = option_charges.friction_for(self.root, p0, sig.close_at)
         out = {**base, "state": "PRICED", "t1": None if target is None else round(target, 2), "fee_basis": info.get("basis"),
-               "half_spread_pct": None if not cell else cell.get("pct")}
+               "half_spread_pct": None if not cell else cell.get("pct"), "iv": round(float(sigma), 4)}
         for name in models:
             r = ex.simulate(ask=p0, stop=stop, target=target, bars=bars, start=sig.close_at, exit_at=exit_at,
                             lot=c.lot_size, model=ex.MODELS[name], cell=cell, tick=TICK, costs=costs, symbol=self.root,
@@ -982,7 +982,7 @@ RULES = ("L1_ALONE", "L1_ROUTER", "L1_ROUTER_NORETRY", "L1_ROUTER_OWNREGIME", "L
          "EXPANSION", "EXPANSION_WHOLEDAY", "EXPANSION_RISKCAP40", "EXPANSION_EMTARGET",
          "SCEN", "SCEN_T1POLICY", "SCEN_OWNREGIME", "S2A_V", "N1_ORB_RETEST", "N2_TWAP_RECLAIM", "N3_SHOCK_PULLBACK",
          "N4_FAILED_BREAK", "N5_EXPIRY_MOMENTUM", "N6_GAP_GO", "N6_GAP_FADE", "N8_DAYHL_SUSTAIN",
-         "H1_LATE_DAY_CALLS_OVERNIGHT")
+         "H1_LATE_DAY_CALLS_OVERNIGHT", "CUSTOM", "CUSTOM_CARRY", "LIT")
 SCENARIOS = ("S1", "S2A", "S3", "B2", "B3", "S2B", "R1", "R2", "R3")
 HOLD_BASE = ("L1_ROUTER", "L1_ROUTER_ALL3", "EXPANSION", "N1_ORB_RETEST", "N3_SHOCK_PULLBACK", "N4_FAILED_BREAK",
              "N5_EXPIRY_MOMENTUM", "N6_GAP_GO", "N6_GAP_FADE", "N8_DAYHL_SUSTAIN", "SCEN")
@@ -1052,6 +1052,8 @@ def signals_for(root: str, days: list[Day], trend: Trend15, nifty_regime: Regime
         for name, items in base.items():
             if name in HOLD_BASE or name in ("S1", "S3"):
                 out[name + "_HOLD"] = [replace(x, rule=name + "_HOLD", target="none") for x in items]
+    from backtest.tools import custom_family     # CUSTOM v1 grid, CUSTOM_CARRY, LIT (literature rules), each + mirror
+    out.update(custom_family.index_signals(root, days, trend, wanted))
     return out
 
 
