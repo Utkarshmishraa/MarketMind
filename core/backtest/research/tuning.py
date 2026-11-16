@@ -293,7 +293,8 @@ def run(args) -> tuple[str, dict]:
     prepared = prepare(rows, Path(args.data_dir))
     rules = [lane_matrix.router()] + [r for r in lane_matrix.grid() if r.adx_min <= MAX_ADX]
     window = tuple(getattr(args, "window", None) or lane_holdout_window())
-    out = tune(prepared, days, rules, window, ledger_path(Path(args.data_dir)), getattr(args, "session", None))
+    out = tune(prepared, days, rules, window, ledger_path(Path(args.data_dir)), getattr(args, "session", None),
+               live_config=lane_config_hash())
     md = report(days, prepared, out)
     return md, {"results": out["results"], "scored": out["scored"]}
 
@@ -335,6 +336,39 @@ def period_reads(window: tuple[str, str], ledger: Path) -> list[dict]:
     return sorted(out, key=lambda r: str(r.get("read_on") or ""))
 
 
+def lane_config_hash(params: dict | None = None) -> str:
+    """The live lane's settings as one 16-hex hash: config/ideas.yaml ``option_lane`` (canonical JSON)."""
+    if params is None:
+        from shared.contracts.ideas_params import load_params
+        params = load_params()
+    body = json.dumps((params or {}).get("option_lane"), sort_keys=True, default=str)
+    return hashlib.sha256(body.encode()).hexdigest()[:16]
+
+
+def window_candidates(window: tuple[str, str], ledger: Path) -> list[dict]:
+    """The live settings frozen for ``window`` (holdout_once CANDIDATE events, committed and runtime ledgers)."""
+    from backtest.core import holdout_once
+    return holdout_once.window_candidates(period_name(window), [holdout_once.LEDGER, holdout_ledger(ledger)])
+
+
+def register_live(window: tuple[str, str], config: str, session: str | None, ledger: Path) -> dict:
+    """Trading committee (17 Nov 2026): the live lane settings ``config`` as a CANDIDATE of ``window``. Settings already
+    recorded keep their first session; new ones (a change inside the window) start at the session AFTER ``session``
+    (a nightly run sees settings changed after that session's close), never before the window opens, so the window's
+    earlier sessions never count as out-of-sample for settings that did not exist yet."""
+    from datetime import date
+    import shared.session
+    from backtest.core import holdout_once
+    known = next((r for r in window_candidates(window, ledger) if r.get("config") == config), None)
+    if known is not None:
+        return known
+    after = shared.session.next_session(date.fromisoformat(session)).isoformat() if session else window[0]
+    start = max(window[0], after)
+    return holdout_once.record_candidate(period_name(window), config, start,
+                                         f"live option_lane settings first seen by the lane tuning run of {session}",
+                                         ledger=holdout_ledger(ledger))
+
+
 def _first_read_row(ledger: Path, window: tuple[str, str]) -> dict | None:
     """The trial-ledger row of the run that read ``window`` (its stored figures); None when not on this machine."""
     from backtest.trial_ledger import lane_rows, read_rows
@@ -346,7 +380,7 @@ def _first_read_row(ledger: Path, window: tuple[str, str]) -> dict | None:
 
 
 def tune(prepared: list[dict], days: list[str], rules: list, window: tuple[str, str], ledger: Path,
-         session: str | None = None, extras: bool = True) -> dict:
+         session: str | None = None, extras: bool = True, live_config: str | None = None) -> dict:
     """T-3496: choose on development days, judge on the FIXED holdout window ONCE, record the run.
 
     * the split is backtest.splits.fixed_window_split: a window session is never development on any night;
@@ -357,7 +391,10 @@ def tune(prepared: list[dict], days: list[str], rules: list, window: tuple[str, 
     * a pass needs the size bar (``passes``) AND the multiple-testing correction (``corrected``: Benjamini-Yekutieli over
       every lane tuning try so far), never only a positive sum;
     * every run is one backtest.trial_ledger row (candidates, the running total, the holdout state and figures): the
-      try count stated next to the UNCALIBRATED lane settings."""
+      try count stated next to the UNCALIBRATED lane settings;
+    * trading committee (17 Nov 2026): ``live_config`` (lane_config_hash of the settings in force) is a CANDIDATE of the
+      window from its first session (``register_live``); the live rule is judged only on the window's sessions from
+      that day on (``live_from``), so a change inside the window is never out-of-sample on days before it existed."""
     from backtest.core import holdout_once
     from backtest.splits import fixed_window_split
     from backtest.trial_ledger import TRY_UNIT, lane_tries, read_rows, record_lane_run
@@ -386,6 +423,9 @@ def tune(prepared: list[dict], days: list[str], rules: list, window: tuple[str, 
     live = next(s for s in scored if s["candidate"].rule is rules[0] and s["candidate"].quality == Quality()
                 and s["candidate"].exit == "plan" and s["candidate"].day_cap is None)
     judged = [live] + [s for s in leaders if s is not live]
+    frozen = register_live(window, live_config, session or (days[-1] if days else None), ledger) if live_config else None
+    live_from = (frozen or {}).get("from") or window[0]
+    live_hi = [at[d] for d in hold if d >= live_from]   # the window's sessions these settings were live for
     set_key = holdout_set(window, [s["key"] for s in judged])
     reads = period_reads(window, ledger)
     spent = _first_read_row(ledger, window) if reads else None
@@ -398,12 +438,13 @@ def tune(prepared: list[dict], days: list[str], rules: list, window: tuple[str, 
     stored = ((spent or {}).get("holdout") or {}).get("figures") or {}
     verdicts = ((spent or {}).get("holdout") or {}).get("verdicts") or {}
     if state == HOLDOUT_READ:
+        days_of = {s["key"]: (live_hi if s is live else hi) for s in judged}
         for s in judged:
-            s["holdout"] = figures(cache[s["key"]], hi)
-        q, need = corrected({s["key"]: day_p(cache[s["key"]]["stress"][hi]) for s in judged}, tries)
+            s["holdout"] = figures(cache[s["key"]], days_of[s["key"]]) if days_of[s["key"]] else None
+        q, need = corrected({s["key"]: day_p(cache[s["key"]]["stress"][days_of[s["key"]]]) for s in judged}, tries)
         for s in judged:
             s["holdout_q"] = q.get(s["key"])
-            s["passes"] = bool(s["eligible"] and passes(s["holdout"]) and s["holdout_q"] is not None
+            s["passes"] = bool(s["eligible"] and s["holdout"] and passes(s["holdout"]) and s["holdout_q"] is not None
                                and s["holdout_q"] <= need)
     else:   # SPENT: the first read's figures and verdicts only; OPEN / EMPTY: nothing judged
         for s in judged:
@@ -441,7 +482,9 @@ def tune(prepared: list[dict], days: list[str], rules: list, window: tuple[str, 
                "holdout_read_at": row["holdout"]["read_at"] if state in (HOLDOUT_READ, HOLDOUT_SPENT) else None,
                "walk_forward": wf, "folds": folds, "live": _plain(live), "leaders": [_plain(s) for s in leaders],
                "proposals": [_plain(s) for s in proposals], "extra": extra, "candidates": len(cands),
-               "alerts": len(prepared), "daily": daily, "trials": trials}
+               "alerts": len(prepared), "daily": daily, "trials": trials,
+               "live_settings": {"config": live_config, "from": live_from, "holdout_days": [days[i] for i in live_hi]}
+               if live_config else None, "window_candidates": window_candidates(window, ledger)}
     return {"results": results, "scored": scored, "ranked": ranked, "live": live, "proposals": proposals,
             "extra": extra, "folds": folds, "wf": wf, "daily": daily}
 
