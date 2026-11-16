@@ -52,7 +52,8 @@ CHECK_WORDS = {
     "daily_list_full": "today's short list was full", "scenario": "scenario conditions not met",
     "scenario_data": "data could not be used", "scenario_budget": "the scenario's alerts for today were used",
     "scenario_priority": "a higher-priority scenario took it", "scenario_off": "scenario switched off",
-    "same_side": "joined an earlier alert", "price": "price could not be read", "spread": "spread too wide",
+    "same_side": "joined an earlier alert", "price": "could not read the quote", "spread": "spread too wide",
+    "data": "could not read the bars",
     "oi": "open interest too low", "time": "too close to the close", "volume": "volume too low",
     "depth": "too little depth at the best price",
 }

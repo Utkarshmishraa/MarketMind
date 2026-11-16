@@ -39,6 +39,7 @@ NO_CONTRACT, NO_LEVELS = "NO_CONTRACT", "NO_LEVELS"
 SAME_SIDE, SAME_SIDE_CHECK = "SAME_SIDE", "same_side"
 FINAL_STATES = (ALERTED, REFUSED, MISSED, NO_CONTRACT, NO_LEVELS)
 LOG_ONLY_CHECKS = ("qualification", "daily_list_full", "regime",   # = qualify.QUALIFICATION, LIST_FULL, REGIME (T-3291)
+                   "data",      # = check.DATA (review A F-2: our own bars read failed; tried again on a later close)
                    "quality",   # = check.QUALITY (owner 12 Nov 2026: the optional quality filters, never a Desk row)
                    "open_cap",  # = check.OPEN_CAP (owner 12 Nov 2026: max_open_alerts lane alerts still open)
                    # MM-MVP-015: a scenario not qualified, its runtime data unusable, its budget or close taken by a

@@ -3,7 +3,7 @@
 
 (a) price: a readable live price: a live feed, bid and ask both there (ask >= bid > 0), quote age <= quote_max_age_s;
 (b) spread: half the bid-ask spread, as % of the middle, <= max_half_spread_pct;
-(c) open interest in lots >= min_oi_lots, then (T-3558) the day's traded volume in lots >= min_volume_lots (none: final);
+(c) open interest in lots >= min_oi_lots, then (T-3558) the day's traded volume in lots >= min_volume_lots;
 (d) time: minutes left in the session (the F&O close) >= min_minutes_left.
 
 T-3514 (review 13 Nov 2026): after (c), depth: the best bid AND best ask quantity each hold the order size
@@ -13,12 +13,10 @@ little is final (DEPTH). (b) and (c) are never looser than the approval's risk.y
 max_bid_ask_spread_percent >= 2 x max_half_spread_pct; T-3558: min_option_oi, min_option_volume, lots), because the Desk
 shows a lane row Ready to take only on the approval's OK quote (desk_action._lane_live): a looser limit sent alerts that
 could never be taken.
-
-A failed (d) is final. A failed (a) is retried on the next close, never sticky, while the trigger candle is at most
-``max_retry_closes`` one-minute closes old (``retry_over``). (b) and (c) are final for that trigger. Pure: no I/O, no
-clock of its own. Every word the trader sees is a label and its numbers (no codes).
-MM-MVP-017 (owner 11 Nov 2026): every evaluated contract stores its liquidity facts: quote age, bid and ask, the spread
-in rupees and %, open interest, volume and the best-level depth where the quote supplies them. The spread formulas:
+A failed (d) is final. A failed (a) (review A F-2: also a quote with no OI or volume) is retried on the next close
+while the candle is at most ``max_retry_closes`` closes old (``retry_over``), then a later candle tries again
+(fire.RETRIED_AFTER); (b) and (c) are final. Pure: no I/O, no clock; plain words. MM-MVP-017 (owner 11 Nov 2026): every
+evaluated contract stores its quote age, bid, ask, spread in rupees and %, OI, volume and depth. The spread formulas:
 
     mid = (ask + bid) / 2
     spread_rs = ask - bid                 spread_pct = spread_rs / mid x 100
@@ -55,6 +53,8 @@ PRICE, SPREAD, OI, TIME = "price", "spread", "oi", "time"
 TESTS = (PRICE, SPREAD, OI, TIME)
 VOLUME, DEPTH = "volume", "depth"     # MM-MVP-017: a scenario's extra liquidity tests (failed_check)
 QUALITY = "quality"                   # owner 12 Nov 2026: the optional quality filters (option_lane.quality)
+DATA = "data"   # review A F-2 (P0): OUR OWN bars read failed: its own reason, retried later (fire.RETRIED_AFTER)
+READ_ENDED = "Not alerted yet: could not read the quote for {} min; tried again on a later close"   # review A F-2
 OPEN_CAP = "open_cap"                 # owner 12 Nov 2026: a qualified alert refused while max_open_alerts are open
 OPEN_CAP_RANGE = (1, 50)              # the allowed range of option_lane.max_open_alerts (a config check)
 EXIT_PLAN, EXIT_CLOSE = "plan", "close"   # option_lane.exit_plan: the default plan exit, or hold to the F&O close
@@ -233,16 +233,16 @@ def judge(answer, contract: dict, now: datetime, close_at: datetime | None, cfg:
     facts["oi_lots"] = None if oi is None else round(oi, 1)
     if half > cfg["max_half_spread_pct"]:
         return Verdict(False, SPREAD, True, f"Not alerted: spread {half:g}% (max {cfg['max_half_spread_pct']:g}%)", facts)
-    if oi is None:
-        return Verdict(False, OI, True, "Not alerted: open interest could not be read", facts)
+    if oi is None:   # review A F-2: a quote with no open interest is a read that failed, retried, never a refusal
+        return Verdict(False, PRICE, False, "Could not read the quote: it had no open interest", facts)
     if oi < cfg["min_oi_lots"]:
         return Verdict(False, OI, True, f"Not alerted: OI {lots(facts['oi_lots'])} lots (min {lots(cfg['min_oi_lots'])})",
                        facts)
     volume = facts["volume"] / lot if facts["volume"] is not None else None   # T-3558: in lots, as the approval
     facts["volume_lots"] = None if volume is None else round(volume, 1)
-    if volume is None or volume < cfg["min_volume_lots"]:
-        return Verdict(False, VOLUME, True, "Not alerted: traded volume could not be read" if volume is None else
-                       f"Not alerted: volume {lots(facts['volume_lots'])} lots (min {lots(cfg['min_volume_lots'])})", facts)
+    if volume is None or volume < cfg["min_volume_lots"]:   # review A F-2: no volume = a read that failed, retried
+        return Verdict(False, PRICE, False, "Could not read the quote: it had no traded volume", facts) if volume is None \
+            else Verdict(False, VOLUME, True, f"Not alerted: volume {lots(facts['volume_lots'])} lots (min {lots(cfg['min_volume_lots'])})", facts)
     thin = _depth(facts, lot, cfg["order_lots"])
     if thin is not None:
         return thin
@@ -397,4 +397,4 @@ def retry_over(verdict: Verdict, bar_close_at: datetime, now: datetime, cfg: dic
     limit = int(cfg["max_retry_closes"])
     if closes_old < limit:
         return verdict
-    return Verdict(False, PRICE, True, f"Not alerted: price could not be read for {limit} min", verdict.facts)
+    return Verdict(False, PRICE, True, READ_ENDED.format(limit), verdict.facts)
