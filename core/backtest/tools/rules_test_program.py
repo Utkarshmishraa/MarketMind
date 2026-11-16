@@ -94,16 +94,8 @@ def fo_close(day: date) -> datetime | None:
     return sched.at(day, sched.close_time(day, "FO"))
 
 
-def five_minute(m1: list, opened: datetime) -> list[Candle]:
-    """Whole 5-minute candles on the session grid from its open (THE resampler, shared.contracts.engine_bars.resample,
-    anchored at the open); a bucket missing a minute is not a candle (as live); bars before the open are in none."""
-    from shared.contracts.engine_bars import resample
-    rows = sorted(m1, key=lambda b: b.ts)
-    return [Candle(k.at, k.open, k.high, k.low, k.close, float(k.volume)) for k in
-            resample(rows, 5, opened, open_of=lambda b: b.ts, row_step=timedelta(minutes=1)) if k.at >= opened]
-
-
 def build_days(m1: list, keep: set[str]) -> list[Day]:
+    from shared.contracts.engine_bars import resample
     by: dict[str, list] = defaultdict(list)
     for b in m1:
         s = b.ts.date().isoformat()
@@ -121,7 +113,10 @@ def build_days(m1: list, keep: set[str]) -> list[Day]:
             prev = (max(b.high for b in rows), min(b.low for b in rows), rows[-1].close)
             continue
         opened = opened.astimezone(rows[0].ts.tzinfo)
-        c5 = five_minute(rows, opened)
+        # whole 5-minute candles on the session grid from the open: THE resampler (engine_bars.resample) anchored at the
+        # open, every minute of a bucket required (a bucket missing a minute is no candle, as live), pre-open bars in none
+        c5 = [Candle(k.at, k.open, k.high, k.low, k.close, float(k.volume)) for k in
+              resample(rows, 5, opened, open_of=lambda b: b.ts, row_step=timedelta(minutes=1)) if k.at >= opened]
         out.append(Day(date.fromisoformat(s), opened, rows, c5, prev, 1, close))
         prev = (max(b.high for b in rows), min(b.low for b in rows), rows[-1].close)
     return out
