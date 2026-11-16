@@ -15,7 +15,7 @@ from ideas.ideas import liquidity
 from ideas.ideas.router import inbox_decisions, links
 from ideas.inbox import Inbox
 
-MIA = Path(__file__).resolve().parents[2]
+CORE = Path(__file__).resolve().parents[2]
 
 
 def test_inbox_decide_admits_no_second_source_status():
@@ -38,7 +38,7 @@ def test_thin_only_never_reads_the_approval_state():
 
 
 def test_desk_has_no_written_reason_approve_action():
-    web = MIA / "web"
+    web = CORE / "web"
     assert not (web / "lib/desk-logic/desk-model.js").exists()   # T-3266: the old Desk's row model is deleted
     # T-3266: the Desk's step buttons and action hook are deleted with the old Desk; the new Desk records nothing
     assert not (web / "components/desk/StepActions.jsx").exists() and not (web / "components/desk/useDeskActions.js").exists()

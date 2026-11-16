@@ -12,7 +12,7 @@ const percentOrNull = (rate: unknown, digits: number): string | null => (num(rat
 import type {BoardHealth, OpsBoard, OpsBoardHeader, OpsSystemCard} from '@/hooks/useOpsBoard';
 
 export const AI_OFF_TEXT = 'AI is off (on demand; trading never waits on it)';
-/** T-1296: the server's words when AIAD is running but its status read took too long (ops_board AI_SLOW_MESSAGE). */
+/** T-1296: the server's words when ai is running but its status read took too long (ops_board AI_SLOW_MESSAGE). */
 export const AI_SLOW_PREFIX = 'AI is running but its status read was too slow';
 
 type Rec = Record<string, unknown>;

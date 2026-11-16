@@ -1,7 +1,7 @@
 // T-2492 follow-up (live check 30 Oct night: System › Jobs still had the old table, T-2492 left it): Jobs on the
 // one-layout template. Fails on the old code: components/system/jobs-model.js and JobsView did not exist (the old
 // BatchWorkspace drew a five-column table with no KPI strip, no order, no what-to-do and its own "next session" word).
-// Behaviour on mocked reads with fixed clocks; the calendar is the Orchestrator's config/context answer over MIA's real
+// Behaviour on mocked reads with fixed clocks; the calendar is the Orchestrator's config/context answer over core's real
 // files (tests/support/config-context.js). No pixels.
 import {renderToStaticMarkup} from 'react-dom/server';
 import {describe, expect, it, vi} from 'vitest';
@@ -34,9 +34,9 @@ const HEALTH = {
     failed: ['market_events', 'paper_replay'], close_line: 'The machine can close at about 16:20.'},
 };
 const OVERVIEW = {jobs: [
-  {id: 'aiad-news', name: 'Market news collection', owner: 'AIAD / News', status: 'SUCCESS', interval_seconds: 900, last_run_at: '2026-10-30T12:15:00+00:00',
+  {id: 'aiad-news', name: 'Market news collection', owner: 'ai / News', status: 'SUCCESS', interval_seconds: 900, last_run_at: '2026-10-30T12:15:00+00:00',
     duration_ms: 4200, result: {stored: 12}, history: [{at: '2026-10-30T12:15:00+00:00', status: 'SUCCESS'}], coverage: 'Every 15 min.'},
-  {id: 'aiad-knowledge-refresh', name: 'Knowledge index refresh', owner: 'AIAD / Knowledge', status: 'NO_RUNS', interval_seconds: null, last_run_at: null},
+  {id: 'aiad-knowledge-refresh', name: 'Knowledge index refresh', owner: 'ai / Knowledge', status: 'NO_RUNS', interval_seconds: null, last_run_at: null},
 ]};
 
 describe('T-2492 Jobs: when the after-close chain runs next (served calendar, no clock rule of its own)', () => {

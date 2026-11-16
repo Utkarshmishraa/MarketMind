@@ -90,7 +90,7 @@ A hotfix (T-1253, rules in `scripts/hotfix_plan.py`, tests in `tests/ops/test_t1
 1. fixes a defect seen live (wrong data, a broken page, a failed service), nothing else, and ships the test that reaches it;
 2. touches ONE hotfixable service (`web`, `server`, `decisions`, `trades`); docs, board and repo tooling
    may ride along. Refused, so it waits for 15:45 and the full gate: two services, compose / Docker / deploy files,
-   dependency manifests or locks, schema migrations, `core/config/` (risk limits, calendars, settings), shared MIA code
+   dependency manifests or locks, schema migrations, `core/config/` (risk limits, calendars, settings), shared core code
    (it is in every Python image), the capture services `live-signals` / `jobs` / `market-data` (T-2105: it runs the
    minute Recorder), a changed source file no test reaches;
 3. passes the reduced gate on a git archive of the exact commit, at nice 15 / ionice idle (HOTFIX_JOBS Python parts: 4
@@ -137,7 +137,7 @@ it); it drops the WSL page cache when it ends. `mm deploy` refuses a SHA without
 A required service down and not self-healed in 5 minutes, wrong or stale data shown as live, or a safety rule at risk.
 The **user declares it**; the first action is rollback or stop; the fix is built after 15:45 and released in the
 normal window. Self-healing (watchdog restart on failed readiness with back-off, then hand-over to a human) is not an
-incident by itself; AIAD is advisory and never makes the platform "degraded"; the signal collector is a capture service (its own project, `mm deploy collector` off-market only) and a capture problem is an alert.
+incident by itself; ai is advisory and never makes the platform "degraded"; the signal collector is a capture service (its own project, `mm deploy collector` off-market only) and a capture problem is an alert.
 
 ## 7. WIP limits
 

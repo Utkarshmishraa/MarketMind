@@ -1,4 +1,4 @@
-"""Session outcomes read model (T-236, R-082): every idea MIA triggered on one IST session, with how it ended.
+"""Session outcomes read model (T-236, R-082): every idea core triggered on one IST session, with how it ended.
 
 Read only. Built from the stored idea events and the WS-C ``idea_outcomes`` rows (T-252); it never re-simulates an idea,
 never approves, alerts or orders anything, and never invents a number: anything that cannot be computed from the stored

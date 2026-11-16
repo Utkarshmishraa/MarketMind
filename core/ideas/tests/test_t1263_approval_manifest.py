@@ -12,7 +12,7 @@ import pytest
 from ideas.tests.test_backtest_gate import bundle, codes, verdict
 from backtest.core import gate_store, manifest
 
-MIA = Path(__file__).resolve().parents[2]
+CORE = Path(__file__).resolve().parents[2]
 KEY = ("INTRADAY_BREAKDOWN", "PE", "ALL", "REAL_OPTION")
 PARTS = {"code": "c1", "settings": "s1", "cost_model": "k1"}
 T0 = datetime(2026, 10, 1, 10, 0, tzinfo=timezone.utc)
@@ -106,7 +106,7 @@ def test_rollback_needs_an_earlier_approval_and_only_that_one_is_eligible(tmp_pa
 
 def test_actions_are_manual_only():
     """record_approval_action is called only by the owner CLI backtest/core/approvals.py (and tests)."""
-    callers = sorted(p.relative_to(MIA).as_posix() for p in MIA.rglob("*.py")
+    callers = sorted(p.relative_to(CORE).as_posix() for p in CORE.rglob("*.py")
                      if "tests" not in p.parts and "node_modules" not in p.parts
                      and re.search(r"\.record_approval_action\(", p.read_text(encoding="utf-8", errors="ignore")))
     assert callers == ["backtest/core/approvals.py"]

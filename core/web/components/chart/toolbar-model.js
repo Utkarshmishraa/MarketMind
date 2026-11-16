@@ -25,7 +25,7 @@ const showGroup = id => {
 };
 
 /** The toolbar: three menus in reading order (T-2507, design 8.2: Lines, Indicators, Options lines), each a set of
- *  independent switches: Lines = your and MIA's trade levels, the market level groups and the display choices;
+ *  independent switches: Lines = your and core's trade levels, the market level groups and the display choices;
  *  Indicators = the lines and panes computed from the candles; Options lines = the option chain's levels (T-2320). */
 export const TOOLBAR_GROUPS = Object.freeze([
   {id: 'lines', label: 'Lines', items: [

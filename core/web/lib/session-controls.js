@@ -256,7 +256,7 @@ export function buildControls({overview = null, today = null, testMode = null, e
     change: 'The Learn ON/OFF switch on the ideas service dashboard (remembered in that browser).',
   });
 
-  // AI explanation service (AIAD).
+  // AI explanation service (ai).
   const ai = c['AI analysis (local)'];
   add({
     id: 'ai', name: 'AI analysis (local)', state: ai?.status === 'PASS' ? 'on' : ai?.status === 'FAIL' ? 'off' : 'unknown',

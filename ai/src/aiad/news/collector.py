@@ -1,4 +1,4 @@
-"""The news collector (T-1159): moved from MIA's server `market_feed.py`, the same fetch, cluster and tag rules.
+"""The news collector (T-1159): moved from core's server `market_feed.py`, the same fetch, cluster and tag rules.
 
 Fetches publisher RSS/Atom feeds in bounded rotating batches, clusters reports of the same story by title, counts
 independent publishers and tags symbols, topics and India transmission channels. It writes nothing itself: the job

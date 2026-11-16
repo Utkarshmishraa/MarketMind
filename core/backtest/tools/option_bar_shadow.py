@@ -50,8 +50,8 @@ from shared.data_dirs import BACKTEST_DATA_DIR, MARKET_DATA_CACHE_DIR   # T-2519
 
 SCHEMA = "option_bar_shadow/1"
 LABEL = "REPORT ONLY: recorded stream candles vs Kite history held by market-data (no Kite call, nothing changed)"
-MIA = Path(backtest.__file__).resolve().parents[1]   # also when the module is piped in (python - ...)
-SETTINGS = MIA / "config" / "ideas.yaml"   # T-2527: the one threshold block (ideas status too)
+CORE = Path(backtest.__file__).resolve().parents[1]   # also when the module is piped in (python - ...)
+SETTINGS = CORE / "config" / "ideas.yaml"   # T-2527: the one threshold block (ideas status too)
 KITE_INTERVAL = {"1m": "minute", "5m": "5minute"}
 STEP = {"1m": timedelta(minutes=1), "5m": timedelta(minutes=5)}
 EXAMPLES = 3

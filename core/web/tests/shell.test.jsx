@@ -26,7 +26,7 @@ function renderShell(props = {}, children = 'content') {
   return renderToStaticMarkup(<QueryClientProvider client={client}><Shell {...props}>{children}</Shell></QueryClientProvider>);
 }
 
-const REAL = configContext();   // the Orchestrator's config/context answer over MIA's real files (T-1208)
+const REAL = configContext();   // the Orchestrator's config/context answer over core's real files (T-1208)
 const config = {
   schedule: REAL.schedule,
   calendar: REAL.calendar,

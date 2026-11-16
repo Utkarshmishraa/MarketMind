@@ -1,7 +1,7 @@
-"""Evidence for AIAD's grounded explanation of a trade idea on the Orchestrator dashboard (T-178).
+"""Evidence for ai's grounded explanation of a trade idea on the Orchestrator dashboard (T-178).
 
-The Orchestrator gathers what the dashboard shows, compacts it and sends it to AIAD's `market/answer_question`
-(aiad_text.answer). AIAD answers only from this evidence and checks every figure against it. Advisory only:
+The Orchestrator gathers what the dashboard shows, compacts it and sends it to ai's `market/answer_question`
+(aiad_text.answer). ai answers only from this evidence and checks every figure against it. Advisory only:
 nothing here changes a decision, the mode or the release gate.
 """
 from __future__ import annotations
@@ -11,7 +11,7 @@ import re
 from typing import Any
 
 MAX_CHARS = 9000
-# Credential-looking keys are never sent; harmless keys that merely contain "session" are renamed so AIAD's
+# Credential-looking keys are never sent; harmless keys that merely contain "session" are renamed so ai's
 # credential filter (which must stay strict) does not reject the whole question.
 _SECRET = re.compile(r"secret|passw|api[_-]?key|authorization|cookie|credential|private[_-]?key|bearer|access[_-]?token", re.I)
 _KEEP = {"instrument_token", "exchange_token", "opened_session", "market_session"}
@@ -38,7 +38,7 @@ def clean(value: Any, depth: int = 0) -> Any:
 
 
 def fit(evidence: dict[str, Any]) -> dict[str, Any]:
-    """Drop the least important sections until the evidence fits AIAD's prompt budget."""
+    """Drop the least important sections until the evidence fits ai's prompt budget."""
     evidence = clean(evidence)
     least_first = ["operations", "signals", "market", "inbox", "status", "risk_day", "review", "release",
                    "latest_decision", "idea"]
@@ -137,7 +137,7 @@ def idea_entered(idea: dict[str, Any]) -> bool:
 
 
 # T-1292 / T-1355 (live 29 Oct 10:37: "The data is live" on a card with no live quote; "The idea has entered" on a card
-# the Desk shows as "no entry yet"): the card's real state in plain fields the answer is checked against (AIAD
+# the Desk shows as "no entry yet"): the card's real state in plain fields the answer is checked against (ai
 # trade_desk.card_state_check). quote: the option price state of liquidity.display_quote in words.
 QUOTE_STATES = {"LIVE": "live", "LAST_TRADE": "last trade", "STALE": "stale", "UNAVAILABLE": "missing",
                 "MARKET_CLOSED": "market closed", "NOT_AN_OPTION": "not an option"}

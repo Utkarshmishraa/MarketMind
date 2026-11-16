@@ -1,4 +1,4 @@
-// T-284 / A-13 / FT-16: one wheel and keyboard policy for every chart in the MIA client, matching the
+// T-284 / A-13 / FT-16: one wheel and keyboard policy for every chart in the core client, matching the
 // Orchestrator dashboard's MIA_CHART (docs/reviews/2026-10/04-ui-ux.md section 5).
 //   - plain wheel is never consumed: the page scrolls;
 //   - Ctrl / Cmd + wheel zooms time around the pointer, Shift + wheel pans time;

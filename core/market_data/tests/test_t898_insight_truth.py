@@ -22,8 +22,8 @@ from market_data import signals_api as api
 from market_data.options import IST
 from market_data.tests.test_signals import CFG, build_store, model
 
-MIA = Path(__file__).resolve().parents[2]
-CLIENT_LABELS = MIA / "web" / "components" / "market-insight" / "lib" / "labels.js"
+CORE = Path(__file__).resolve().parents[2]
+CLIENT_LABELS = CORE / "web" / "components" / "market-insight" / "lib" / "labels.js"
 ADVICE = re.compile(r"\b(BUY|SELL)\b (CE|PE)|\b(Buy|Sell) \d", re.I)
 
 
@@ -85,7 +85,7 @@ def test_t898_iv_is_labelled_a_model_value_with_its_rate():
 def test_t898_one_pcr_band_in_service_config_and_page():
     band = sg.PCR_BAND
     assert band["calibrated"] is False and (band["bullish_above"], band["bearish_below"]) == (1.2, 0.8)
-    votes = yaml.safe_load((MIA / "config" / "insight_signals.yaml").read_text(encoding="utf-8"))["votes"]
+    votes = yaml.safe_load((CORE / "config" / "insight_signals.yaml").read_text(encoding="utf-8"))["votes"]
     assert (votes["pcr_bullish_above"], votes["pcr_bearish_below"]) == (band["bullish_above"], band["bearish_below"])
     assert (sg.DEFAULTS["votes"]["pcr_bullish_above"], sg.DEFAULTS["votes"]["pcr_bearish_below"]) == (1.2, 0.8)
     js = CLIENT_LABELS.read_text(encoding="utf-8")

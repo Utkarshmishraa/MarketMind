@@ -75,8 +75,8 @@ export function tradeLines(trade, fills, { basis = 'premium', journalOk = true }
   const lines = [], notes = [];
   if (!trade) return { lines, notes };
   const lv = trade.levels || {};
-  // T-1510 (live f314c097: "MY T1 229.25 / MY STOP AT ENTRY 145.85" where Trades says "MIA's rule stop"): the Tracker's
-  // rule levels (stop, targets, underlying invalidation) are MIA's in every payload; only your fills, your own stop and
+  // T-1510 (live f314c097: "MY T1 229.25 / MY STOP AT ENTRY 145.85" where Trades says "core's rule stop"): the Tracker's
+  // rule levels (stop, targets, underlying invalidation) are core's in every payload; only your fills, your own stop and
   // your broker GTT are YOUR. Each line says whose it is (owner 'mia' | 'yours'), so the Show menu can switch them apart.
   const add = (key, title, price, { tone, ...style }) => { const p = num(price); if (p !== null) lines.push({ id: `mine:${key}:${p}`, group: 'mine', owner: /^YOUR\b/.test(title) ? 'yours' : 'mia', title, price: p, color: chartColor(tone), ...style }); };
   if (basis === 'underlying') {
@@ -102,7 +102,7 @@ export function tradeLines(trade, fills, { basis = 'premium', journalOk = true }
   }
   if (first !== null && first !== avg) add('first', `YOUR FIRST ENTRY ${fixed(first)}${carriedTag}`, first, MINE.first);
   else if (first === null) notes.push('First entry price not in your trade record: anchor not drawn.');
-  // T-1311 (owner 22 Oct: "system should keep its own sl and mine for reference"): the rule's stop and targets are MIA's;
+  // T-1311 (owner 22 Oct: "system should keep its own sl and mine for reference"): the rule's stop and targets are core's;
   // the broker GTT triggers and your own stop are YOUR. T-1529: ONE source, the Tracker's level_sources (every leg, open
   // or closed, carries it); without it the levels are UNAVAILABLE and nothing is drawn, never a guess from other fields.
   const src = trade.level_sources && typeof trade.level_sources === 'object' ? trade.level_sources : null;
@@ -112,7 +112,7 @@ export function tradeLines(trade, fills, { basis = 'premium', journalOk = true }
   }
   const mia = src.mia || {}, yours = src.yours || {};
   const owner = 'RULE';
-  // T-2050: the line of the stop IN FORCE (level_sources.in_force: your plan > your GTT > MIA rule) says so; a MIA trail
+  // T-2050: the line of the stop IN FORCE (level_sources.in_force: your plan > your GTT > core rule) says so; a core trail
   // that is not in force says that too, so no line reads as "the stop" by mistake.
   const force = src.in_force ? stopForce.stopInForce(trade) : null;
   const tag = (source, v) => (force && force.stop !== null && force.source === source && force.stop === v ? ' · IN FORCE' : '');

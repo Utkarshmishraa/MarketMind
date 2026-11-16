@@ -1,4 +1,4 @@
-"""T-2502 (from the T-2498 audit), AIAD side. Fails on the old code:
+"""T-2502 (from the T-2498 audit), ai side. Fails on the old code:
 - a knowledge call whose request log could not be written was silently swallowed (``except Exception: pass``): now it
   is logged as a warning and the answer says the call was not recorded; the call itself still succeeds;
 - Ask MarketMind's history (``ask_messages``) was kept forever: now turns older than AIAD_ASK_MESSAGES_DAYS (30 by

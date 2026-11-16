@@ -1,6 +1,6 @@
 """Exchange session schedule: the single reader of core/config/session_schedule.yaml (T-360, decision D-003).
 
-Every MIA service asks THIS module when the market opens, when continuous trading ends for a segment, when the
+Every core service asks THIS module when the market opens, when continuous trading ends for a segment, when the
 official close is known and whether a day is verified. Nothing else may hard-code 15:30 / 375 minutes.
 
 Standalone on purpose (like signal_mode.py): standard library only, no imports from orchestrator, collector,
@@ -14,7 +14,7 @@ Behaviour:
   * Fail closed: a missing/unparsable file, a date with no era, a year with no verified holiday list or a pending
     special session gives state UNVERIFIED (callers stop NEW alerts and show it in health/status).
   * One trading-day answer (T-956): ``Schedule.day_state`` / ``is_trading_day`` is the only weekday / holiday rule
-    in MIA and the server. A year the calendar does not cover is UNKNOWN (None: never open, shown as unknown); a special
+    in core and the server. A year the calendar does not cover is UNKNOWN (None: never open, shown as unknown); a special
     session with pending timings is SPECIAL_PENDING, NOT a trading day (False) until its times are verified. Session
     COUNTS over a span use ``may_be_session`` (an UNKNOWN weekday counts, so staleness / DTE are never under-stated).
   * Special sessions (T-1613): a ``special_sessions`` row of the schedule (a session on an otherwise closed day, e.g.
@@ -772,7 +772,7 @@ class Schedule:
         return DayStatus(day, OPEN, (), era_id, sources)
 
     def day_state(self, day: date) -> str:
-        """T-956: THE trading-day answer every MIA service and the server use (no other module decides weekday/holiday).
+        """T-956: THE trading-day answer every core service and the server use (no other module decides weekday/holiday).
 
         OPEN, WEEKEND, HOLIDAY on a verified day; SPECIAL_PENDING when the only gap is a special session whose timings
         are pending (decision: NOT a trading day until the times are verified from the exchange circular, D-004);

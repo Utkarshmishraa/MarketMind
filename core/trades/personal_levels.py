@@ -262,7 +262,7 @@ class LevelsMixin:
     async def _check_levels(self, client, pos: dict, now: datetime) -> None:
         """STOP_HIT / STOP_NEAR / TARGET_n_HIT / TRAIL_MOVED against the leg's own anchor entry and current stop.
         Each at most once per leg per level (event_id = leg id + type + level). The stop alerted is the stop in force
-        (T-2139: your plan / GTT when in force, else MIA's rule stop and its trail; never a rupee budget, R-083).
+        (T-2139: your plan / GTT when in force, else core's rule stop and its trail; never a rupee budget, R-083).
         T-400: STOP_HIT also fires when the underlying invalidation breaks first (should-fix 4; the premium check keeps working after 15:15 when spot-based checks are UNAVAILABLE); STOP_NEAR
         is one ATR of the setup timeframe from the stop in the same units (review M2), never a percent of the risk.
         T-1906: an own trade with the owner's plan is checked against that plan instead (``_check_own_plan``).
@@ -278,8 +278,8 @@ class LevelsMixin:
         entry, initial = pos.get("anchor_entry"), levels.get("stop")
         mia_ok = levels.get("status") == "AVAILABLE" and None not in (mia_stop, entry, initial)
         # T-2139 (lead 29 Oct, industry practice: the stop that fires is the one the trader runs): the critical stop
-        # alert is on the stop IN FORCE (level_sources.in_force, T-2050: your plan > your broker GTT > MIA's rule
-        # stop with its trail). When yours is in force, MIA's (trailed) stop is reference only: crossing it while yours
+        # alert is on the stop IN FORCE (level_sources.in_force, T-2050: your plan > your broker GTT > core's rule
+        # stop with its trail). When yours is in force, core's (trailed) stop is reference only: crossing it while yours
         # holds is one informational MIA_STOP_REACHED notice, never a critical STOP_HIT.
         force = stop_in_force(pos)
         yours = force["source"] in ("USER_PLAN", "BROKER_GTT") and force["stop"] is not None
@@ -373,9 +373,9 @@ class LevelsMixin:
                         pos["events_seen"].append("STOP_HIT")
                     stop_hit = True
                 # T-2183 (lead 29 Oct, same rule as T-2139: the warning is about the stop the trader runs): STOP_NEAR
-                # (ACTION) is about the stop IN FORCE and names its source. The underlying invalidation is MIA's level,
-                # so it warns only while MIA's rule stop is the stop in force. With your plan / GTT stop in force, a
-                # touch of MIA's invalidation is the informational MIA_STOP_REACHED notice (no tier, no sound), and
+                # (ACTION) is about the stop IN FORCE and names its source. The underlying invalidation is core's level,
+                # so it warns only while core's rule stop is the stop in force. With your plan / GTT stop in force, a
+                # touch of core's invalidation is the informational MIA_STOP_REACHED notice (no tier, no sound), and
                 # nearing it is no alert at all (nearing your own stop is the alert service's STOP_APPROACHING on the
                 # stop in force, T-2050).
                 elif not stop_hit and yours and near and near.get("touched"):
@@ -407,7 +407,7 @@ class LevelsMixin:
         if stop_hit or not mia_ok or pos.get("kind") != "OPTION" or pos["side"] != "BUY" \
                 or trailing.get("mode") != "apply":
             return
-        stop, risk = mia_stop, abs(entry - initial)   # MIA's own trail moves MIA's stop only
+        stop, risk = mia_stop, abs(entry - initial)   # core's own trail moves core's stop only
         state = dict(pos.get("trail_state") or {})
         peak = max(_num(state.get("peak")) or entry, ltp)
         step = _num(trailing.get("step_r"))
@@ -789,7 +789,7 @@ class LevelsMixin:
                     "charges_basis": c["charges_since_entry_basis"], "charges_reason": charges_reason,
                     "charges_source": "Estimate: config/costs.yaml rates (zerodha.com/charges) on the leg's "
                                       "order values; not the broker contract note", **extra}
-        force = stop_in_force(pos)   # T-2003: the one stop (owner plan > broker GTT > MIA rule)
+        force = stop_in_force(pos)   # T-2003: the one stop (owner plan > broker GTT > core rule)
         stop, source = force["stop"], force["source"]
         open_qty = abs(pos.get("quantity") or 0) or None
         avg = _num(pos.get("avg_price"))
@@ -879,7 +879,7 @@ class LevelsMixin:
     def _check_own_plan(self, pos: dict, now: datetime) -> None:
         """T-1906 (T-1035 slice 2): the owner's own trade with his plan gets the lifecycle alerts of a MarketMind
         trade on HIS levels: TARGET_n_HIT for each of his targets, then STOP_HIT at or through his stop, each once per
-        plan (state in ``user_plan.alerts``; the event discriminator names the plan level). The MIA rule levels stay
+        plan (state in ``user_plan.alerts``; the event discriminator names the plan level). The core rule levels stay
         reference only. No STOP_NEAR: the near check is one ATR of the rule's underlying invalidation, which an own
         stop does not have (UNAVAILABLE, as for a user stop before)."""
         plan, ltp = pos["user_plan"], _num(pos.get("ltp"))

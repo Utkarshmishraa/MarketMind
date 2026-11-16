@@ -21,15 +21,15 @@ import pytest
 
 import test_lane_day
 from test_lane_day import FAMILY, premium
-from test_run_day import MIA, SESSION, make_day, write_json
+from test_run_day import CORE, SESSION, make_day, write_json
 
 
 def start(day, out: Path, begin: str, end: str, *extra) -> subprocess.CompletedProcess:
-    env = {**os.environ, "PYTHONPATH": str(MIA), "PYTHONDONTWRITEBYTECODE": "1", "OPTION_PAPER_ONLY": "false"}
+    env = {**os.environ, "PYTHONPATH": str(CORE), "PYTHONDONTWRITEBYTECODE": "1", "OPTION_PAPER_ONLY": "false"}
     return subprocess.run([sys.executable, test_lane_day.__file__, "--date", SESSION.isoformat(), "--out", str(out),
                            "--orchestrator-db", str(day.db), "--data-dir", str(day.data), "--start", begin, "--end", end,
                            "--allow-during-freeze", *extra],
-                          cwd=MIA, env=env, capture_output=True, text=True, timeout=600)
+                          cwd=CORE, env=env, capture_output=True, text=True, timeout=600)
 
 
 def finish(done: subprocess.CompletedProcess, out: Path) -> tuple[dict, list[dict], list[dict]]:

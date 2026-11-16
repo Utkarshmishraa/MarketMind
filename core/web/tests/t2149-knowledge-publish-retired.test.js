@@ -1,4 +1,4 @@
-// T-2149: the server's 'Publish MIA data to AIAD knowledge' job republished the read-only server news.db; AIAD owns
+// T-2149: the server's 'Publish core data to ai knowledge' job republished the read-only server news.db; ai owns
 // knowledge (its news job, intake and the nightly knowledge refresh). The web keeps no publish call, status poll or key.
 import { describe, expect, it } from 'vitest';
 import * as apiClient from '../lib/api-client';

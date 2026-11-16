@@ -46,8 +46,8 @@ from shared.data_dirs import BACKTEST_DATA_DIR   # T-2519: the one list of the d
 from ideas.backtest_summary import certification_of
 
 _log = logging.getLogger(__name__)
-MIA = Path(__file__).resolve().parents[1]
-CONFIG_DIR = MIA / "config"
+CORE = Path(__file__).resolve().parents[1]
+CONFIG_DIR = CORE / "config"
 CHANGELOG = "rule_changelog.yaml"
 SCHEMA = 1
 LIVE, UNCALIBRATED, SHADOW, RESEARCH, OFF = "LIVE", "UNCALIBRATED", "SHADOW", "RESEARCH", "OFF"

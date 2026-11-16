@@ -21,7 +21,7 @@ function calmBoard() {
   b.header.incidents_today = {status: 'OK', count: 0, needs_human: 0, latest: []};
   b.header.readiness = servedReadiness();
   b.cards = b.cards.map(c => ({...c, health: 'OK', message: undefined, restarts_24h: 0}));
-  b.ai.runtime = {...b.ai.runtime, runtime_reachable: true, text_ready: true};   // T-2474: AIAD names its model runtime
+  b.ai.runtime = {...b.ai.runtime, runtime_reachable: true, text_ready: true};   // T-2474: ai names its model runtime
   return b;
 }
 const chainOk = {session: '2026-10-30', done: true, verdict: 'OK', finished_at: '2026-10-30T13:40:00Z', counts: {ok: 12, failed: 0, waiting: 0, not_run: 0},

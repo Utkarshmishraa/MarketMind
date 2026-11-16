@@ -1,9 +1,9 @@
-"""T-2883 (live Thu 5 Nov 2026): Ollama was not running all session on a host whose AI runs always; AIAD answered every
+"""T-2883 (live Thu 5 Nov 2026): Ollama was not running all session on a host whose AI runs always; ai answered every
 Desk AI note with "generation unavailable: no installed local model with the required capabilities (text);
-LOCAL_ONLY forbids cloud escalation", and the card showed that raw text. AIAD now marks such an answer
+LOCAL_ONLY forbids cloud escalation", and the card showed that raw text. ai now marks such an answer
 (data_quality.runtime = NO_RUNTIME) and the Orchestrator turns it into the plain off state, so the Desk says
 "AI is off: start it on System" with ai_off true (T-1195). Old code: the raw warning text, no ai_off.
-SIMULATED AIAD responses; no AI, no Kite, no orders."""
+SIMULATED ai responses; no AI, no Kite, no orders."""
 from __future__ import annotations
 
 import asyncio

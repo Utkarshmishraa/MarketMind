@@ -1,4 +1,4 @@
-"""Data size and free disk space per AIAD store, with an early warning before a disk fills (board T-159).
+"""Data size and free disk space per ai store, with an early warning before a disk fills (board T-159).
 
 Read-only: sizes come from file sizes and simple SQL counts; nothing is deleted or vacuumed here.
 Thresholds (environment of aiad-api):
@@ -168,7 +168,7 @@ def knowledge_stats(path: Path) -> dict[str, Any]:
 
 def report(data_dir: Path, conn: sqlite3.Connection, *, knowledge_db: Path,
            models_bytes: int | None = None, now: datetime | None = None) -> dict[str, Any]:
-    """Every store AIAD writes, its size, and the free space of the filesystem it lives on."""
+    """Every store ai writes, its size, and the free space of the filesystem it lives on."""
     limits = thresholds()
     aiad_db = data_dir / "aiad.sqlite3"
     log = request_log_stats(conn, now)

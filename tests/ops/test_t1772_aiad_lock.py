@@ -1,4 +1,4 @@
-"""T-1772: the AIAD image installs a hash-pinned lock built from ai/pyproject.toml, so one commit always builds the
+"""T-1772: the ai image installs a hash-pinned lock built from ai/pyproject.toml, so one commit always builds the
 same packages (before: pip resolved pyproject's open ranges at build time). No Docker is called."""
 import re
 import tomllib

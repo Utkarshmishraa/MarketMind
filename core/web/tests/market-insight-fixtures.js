@@ -1,9 +1,9 @@
-// T-387 SIMULATED fixtures in the shapes MIA's Insight data service (:8004) returns (insight_data/api.py, signals_api.py,
+// T-387 SIMULATED fixtures in the shapes core's Insight data service (:8004) returns (insight_data/api.py, signals_api.py,
 // atm_api.py, history_api.py, chain.py). Test data only: not market data, not a recommendation.
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
 
-// T-1652 / T-1208: the server schedule reader's day answers (core/market_schedule.py over MIA's real config; exchange
+// T-1652 / T-1208: the server schedule reader's day answers (core/market_schedule.py over core's real config; exchange
 // calendar config, not market data), as the Orchestrator's config/context answer serves them (the generated fixture).
 const SESSION_DAYS = JSON.parse(readFileSync(path.resolve(__dirname, 'fixtures/config-context.json'), 'utf8')).insight.session_days;
 export const NOW = Date.parse('2026-10-07T10:05:00+05:30');

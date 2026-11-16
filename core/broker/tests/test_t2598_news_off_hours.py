@@ -1,15 +1,15 @@
 """T-2598 (live 1 Nov 2026, Sunday): broker /news p95 962 ms, p50 145 ms over 40 reads in 24 h; timed live, the first
 read after a 17-minute quiet spell took 1075 ms and the next nine 8-12 ms.
 
-Root cause: the AIAD news page was served from the stale-while-revalidate cache only up to PAGE_STALE_SECONDS (900 s)
+Root cause: the ai news page was served from the stale-while-revalidate cache only up to PAGE_STALE_SECONDS (900 s)
 old. Off-market nobody reads that often (the half-hourly perf probe, an occasional News view), so nearly every read
-waited for AIAD's answer. Now the one time-aware rule (market_state_service.stale_limit, as /session/today T-2298)
-decides: outside the watched hours the last page is served at once with AIAD's own freshness label while one
+waited for ai's answer. Now the one time-aware rule (market_state_service.stale_limit, as /session/today T-2298)
+decides: outside the watched hours the last page is served at once with ai's own freshness label while one
 background read replaces it; inside them (and on an unverified day) the 900 s rule stays.
 
-Fixed IST clock, SIMULATED AIAD page, no network, no timing assertion: while ``gate`` is cleared an AIAD read waits for
-it (up to GATE_WAIT) before it counts, so a read that asked AIAD itself shows up as a counted read the moment it
-returns. Old code: the off-hours read asked AIAD while it waited (2 reads at its return)."""
+Fixed IST clock, SIMULATED ai page, no network, no timing assertion: while ``gate`` is cleared an ai read waits for
+it (up to GATE_WAIT) before it counts, so a read that asked ai itself shows up as a counted read the moment it
+returns. Old code: the off-hours read asked ai while it waited (2 reads at its return)."""
 from __future__ import annotations
 
 import json
@@ -75,7 +75,7 @@ def test_off_hours_a_news_read_after_a_quiet_spell_serves_the_last_page_at_once(
         second = _read()
         assert len(calls) == asked, f"{now_ist:%a %H:%M}: the read asked the AI service again while it waited"
         assert second["items"] == first["items"]
-        assert second["freshness"]["asOf"] == page["fetched_at"]   # labelled with AIAD's own fetch time
+        assert second["freshness"]["asOf"] == page["fetched_at"]   # labelled with ai's own fetch time
         gate.set()
         _join_refresh()
         assert len(calls) == 2 * asked                              # one background read per page replaced it
@@ -87,7 +87,7 @@ def test_in_session_a_page_older_than_the_stale_window_still_waits_for_aiad(monk
     asked = len(calls)
     clock.t += news_reader.PAGE_STALE_SECONDS + 1
     _read()
-    assert len(calls) == 2 * asked   # read while the caller waited: in session no page older than one AIAD run is served
+    assert len(calls) == 2 * asked   # read while the caller waited: in session no page older than one ai run is served
 
 
 def test_an_unverified_day_keeps_the_stale_window(monkeypatch, stored):  # noqa: F811

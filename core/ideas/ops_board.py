@@ -5,7 +5,7 @@ it, T-1678), single-flight aggregation of what the Orchestrator already
 holds: the platform-health model (``/api/ideas/system/status``), the Operations collector's last-hour summary
 (``/api/ideas/operations/summary``), the 60 s probe reports and the raw ``operational_events`` (7-day same-hour baseline,
 24 h sparkline through ``shared.observability.ops_minutes.minute_stats``). Functions are called directly, never over
-HTTP; the only network reads are AIAD's ``/v1/operations/summary`` (decisions' existing AIAD client token) and the
+HTTP; the only network reads are ai's ``/v1/operations/summary`` (decisions' existing ai client token) and the
 server's ``/ai/status`` usage counts, each with a bounded timeout and its own cache refreshed in the background, so
 AI being off or slow never slows or fails the board: that section is ``UNAVAILABLE`` with a message that says which
 (off, slow, not configured, error; T-1276).
@@ -68,9 +68,9 @@ MIN_SAMPLES = int(_env_float("OPS_BOARD_MIN_SAMPLES", 30))
 ERROR_RATE_FLOOR = _env_float("OPS_BOARD_ERROR_RATE_FLOOR", 0.01)   # a zero-error baseline compares against 1 %
 BASELINE_ROWS_PER_WINDOW = int(_env_float("OPS_BOARD_BASELINE_ROWS_PER_WINDOW", 10000))
 DECISION_FRESHNESS_BUDGET_SECONDS = _env_float("OPS_BOARD_DECISION_FRESHNESS_SECONDS", 300.0)
-# T-1276: AIAD's /v1/operations/summary is not a cheap ping: it samples CPU (0.2 s), runs nvidia-smi, asks Ollama for
+# T-1276: ai's /v1/operations/summary is not a cheap ping: it samples CPU (0.2 s), runs nvidia-smi, asks Ollama for
 # its inventory (3 calls to the Windows host) and reads the request and knowledge stores. 1.5 s cut that off on a
-# healthy AI (live 22 Oct: "AIAD unreachable: ReadTimeout" while the ai container was healthy). The read is cached
+# healthy AI (live 22 Oct: "ai unreachable: ReadTimeout" while the ai container was healthy). The read is cached
 # and refreshed in the background (_Timed), so a longer limit never slows the board after its first read.
 AI_TIMEOUT_SECONDS = _env_float("OPS_BOARD_AI_TIMEOUT_SECONDS", 8.0)
 AI_CACHE_SECONDS = _env_float("OPS_BOARD_AI_CACHE_SECONDS", 30.0)
@@ -634,7 +634,7 @@ def ai_card(ai: dict[str, Any]) -> dict[str, Any]:
     latency, errors = body.get("latency") or {}, body.get("errors") or {}
     runtime = body.get("runtime") or {}
     seconds = lambda v: round(v * 1000, 1) if isinstance(v, (int, float)) else None   # noqa: E731
-    # T-2474: an AIAD that answers while its model runtime (Ollama) does not is not ready (NO_RUNTIME)
+    # T-2474: an ai that answers while its model runtime (Ollama) does not is not ready (NO_RUNTIME)
     health = {"READY": OK, "BLOCKED": WARN, "NO_MODEL": WARN, "NO_RUNTIME": WARN}.get(runtime.get("state"), UNAVAILABLE)
     return {"id": "ai", "label": "AI", "service": "AI service", "health": health, "degrading": False,
             "degrading_reasons": [], "baseline_comparable": False,
@@ -660,7 +660,7 @@ async def _http_get(url: str, headers: dict[str, str], timeout: float) -> tuple[
 
 class _Timed:
     """A cached async read with its own TTL and single flight; a failure is cached too (AI off stays cheap).
-    T-1276: once a value is held, an expired one is served while ONE background read refreshes it, so a slow AIAD
+    T-1276: once a value is held, an expired one is served while ONE background read refreshes it, so a slow ai
     summary delays only the very first board, never a later one."""
 
     def __init__(self, fn: Callable[[], Awaitable[dict]], ttl: float, monotonic: Callable[[], float]):
@@ -889,7 +889,7 @@ class OpsBoard:
         self.computations += 1
         now = self._now()
         # T-2142: the "where AI helped" read of the server's in-memory usage (empty after every server restart) is gone;
-        # the AI page reads AIAD's own 7-day request record (ai.requests.by_task) instead.
+        # the AI page reads ai's own 7-day request record (ai.requests.by_task) instead.
         status, summary, probe, hist, ai, jobs = await asyncio.gather(
             self.status_get(), asyncio.to_thread(self.summary), asyncio.to_thread(latest_probe, self.store, now),
             asyncio.to_thread(self._read_history, now), self.ai.get(), asyncio.to_thread(self.jobs, now))

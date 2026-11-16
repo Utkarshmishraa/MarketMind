@@ -1,4 +1,4 @@
-# The AIAD package's build backend, installed with --require-hashes --only-binary=:all: before the package is built
+# The ai package's build backend, installed with --require-hashes --only-binary=:all: before the package is built
 # without an isolated download (compose.yaml ai build). 30 Oct 2026: pip's isolated build fetched the newest setuptools
 # from PyPI on every image build (unpinned, unhashed); a read timeout refused the release of 1b0a1e16. Same version as
 # every other image (T-1421). Change deliberately with `pip download setuptools==<v> --no-deps --only-binary=:all:` and

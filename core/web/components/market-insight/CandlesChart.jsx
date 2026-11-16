@@ -4,7 +4,7 @@ import s from './MarketInsight.module.css';
 import { istTickFormatter } from '@/lib/ist-format';
 import { candleColors, chartPalette } from '@/lib/chart-palette';
 import { PRICE_AXIS_PX, RIGHT_OFFSET } from '@/components/chart/time-sync';
-import { loadChartLibrary } from '@/lib/chart-library';   // T-2103: the one loader (only the parts MIA draws with)
+import { loadChartLibrary } from '@/lib/chart-library';   // T-2103: the one loader (only the parts core draws with)
 import { setLogicalRange, wireChartInteraction } from '@/lib/chart-interaction';   // T-3265: click / Ctrl + wheel zoom, as the main chart
 
 // Candlestick chart for the index and option chart tabs (the original used TradingView Lightweight Charts too). The

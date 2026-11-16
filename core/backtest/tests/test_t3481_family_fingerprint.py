@@ -17,7 +17,7 @@ import yaml
 
 from backtest.core import gate_store
 from backtest.core import incremental as inc
-from backtest.tests.test_t1358_fingerprint import MIA, import_closure
+from backtest.tests.test_t1358_fingerprint import CORE, import_closure
 
 PARTS = gate_store.FAMILY_PARTS
 ROOTS = tuple(r for spec in PARTS.values() for r in spec["roots"])
@@ -42,7 +42,7 @@ def test_every_backtest_file_is_in_exactly_one_part():
 
 def _named_in_strings(rel: str) -> set[str]:
     """Config file names the code of ``rel`` names in a string (comments do not read a file)."""
-    text = (MIA / rel).read_text(encoding="utf-8")
+    text = (CORE / rel).read_text(encoding="utf-8")
     out = set()
     for tok in tokenize.generate_tokens(io.StringIO(text).readline):
         if tok.type == tokenize.STRING:
@@ -67,7 +67,7 @@ def test_the_parts_name_the_families_the_replay_runs():
     assert set(PARTS["44 EMA pullback"]["families"]) == {ema44.FAMILY}
     assert set(PARTS["paper trials"]["families"]) == set(paper_trials.FAMILIES)
     assert set(PARTS["stock families"]["families"]) == set(engine.EQUITY_FAMILIES)
-    config = yaml.safe_load((MIA / "config" / "backtest.yaml").read_text(encoding="utf-8"))
+    config = yaml.safe_load((CORE / "config" / "backtest.yaml").read_text(encoding="utf-8"))
     owned = {f for spec in PARTS.values() for f in spec["families"]}
     assert set(config["engine"]["families"]) <= owned   # every replayed family has its part
 
@@ -80,7 +80,7 @@ def source(tmp_path):
     for name in gate_store.IMPLEMENTATION_FILES + tuple(f"config/{n}" for n in gate_store.VERSIONED_CONFIG):
         target = root / name
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes((MIA / name).read_bytes())
+        target.write_bytes((CORE / name).read_bytes())
     return root
 
 
@@ -155,7 +155,7 @@ def test_a_comment_keeps_every_stored_replay(source):
 
 
 def test_the_store_key_takes_the_run_selection_per_part():
-    config = yaml.safe_load((MIA / "config" / "backtest.yaml").read_text(encoding="utf-8"))
+    config = yaml.safe_load((CORE / "config" / "backtest.yaml").read_text(encoding="utf-8"))
     before = inc.store_key(config)
     config["engine"]["families"] = [f for f in config["engine"]["families"] if f != "PULLBACK"]
     after = inc.store_key(config)

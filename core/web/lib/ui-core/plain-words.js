@@ -80,7 +80,7 @@ export const CODES = {
   market_event: 'market events',
   orchestrator_evidence: 'Idea evidence',
   fetch_timeout_cancelled: 'timed out',
-  // T-2177: why an AI request ended without an answer (AIAD operations summary, requests.by_task[].by_reason)
+  // T-2177: why an AI request ended without an answer (ai operations summary, requests.by_task[].by_reason)
   answer_withheld: 'answer withheld (it used trade words)',
   answer_failed_checks: 'answer failed checks',
   answer_too_long: 'answer cut off (too long)',

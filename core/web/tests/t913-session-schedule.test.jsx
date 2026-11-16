@@ -1,6 +1,6 @@
 // T-913: the client reads the session close from the session schedule (config/session_schedule.yaml, era NSE-CAS-2026-08:
 // cash continuous to 15:15, closing auction to 15:35, F&O to 15:40), through the ONE client session check
-// (lib/trading-window marketSession), and never prints a constant 15:30. Config is MIA's REAL schedule and calendar.
+// (lib/trading-window marketSession), and never prints a constant 15:30. Config is core's REAL schedule and calendar.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

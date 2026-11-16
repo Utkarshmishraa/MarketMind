@@ -26,7 +26,7 @@ from backtest.sandbox.ports import ReplayCatalogue
 
 IST = timezone(timedelta(hours=5, minutes=30))
 SESSION = date(2026, 10, 22)
-MIA = Path(__file__).resolve().parents[2]
+CORE = Path(__file__).resolve().parents[2]
 NIFTY_TOKEN = 256265
 
 
@@ -134,11 +134,11 @@ def make_day(tmp_path: Path, minutes: list[tuple[float, float, float, float, int
 
 
 def launch(day, out: Path, *extra) -> subprocess.CompletedProcess:
-    env = {**os.environ, "PYTHONPATH": str(MIA), "PYTHONDONTWRITEBYTECODE": "1"}
+    env = {**os.environ, "PYTHONPATH": str(CORE), "PYTHONDONTWRITEBYTECODE": "1"}
     return subprocess.run([sys.executable, "-m", "backtest.sandbox.run_day", "--date", SESSION.isoformat(),
                            "--out", str(out), "--orchestrator-db", str(day.db), "--data-dir", str(day.data),
                            "--start", "09:15", "--end", "09:40", "--allow-during-freeze", *extra],
-                          cwd=MIA, env=env, capture_output=True, text=True, timeout=600)
+                          cwd=CORE, env=env, capture_output=True, text=True, timeout=600)
 
 
 def lane_decisions(out: Path) -> list[dict]:
@@ -157,14 +157,14 @@ def test_run_day_two_runs_give_the_same_lane_decisions_and_touch_no_source(tmp_p
                {"symbol": "NIFTY26OCT22600CE", "kind": "OPTION", "instrument_token": 9000, "interval": "minute",
                 "source": "KITE_HISTORICAL", "capture": "FETCHED_AFTER_SESSION", "candles": test_lane_day.premium()})
     before = (day.db.read_bytes(), day.db.stat().st_mtime_ns)
-    env = {**os.environ, "PYTHONPATH": str(MIA), "PYTHONDONTWRITEBYTECODE": "1", "OPTION_PAPER_ONLY": "false"}
+    env = {**os.environ, "PYTHONPATH": str(CORE), "PYTHONDONTWRITEBYTECODE": "1", "OPTION_PAPER_ONLY": "false"}
     runs = []
     for name in ("one", "two"):
         out = day.root / name
         done = subprocess.run([sys.executable, test_lane_day.__file__, "--date", SESSION.isoformat(), "--out", str(out),
                                "--orchestrator-db", str(day.db), "--data-dir", str(day.data), "--start", "09:15",
                                "--end", "09:55", "--allow-during-freeze"],
-                              cwd=MIA, env=env, capture_output=True, text=True, timeout=600)
+                              cwd=CORE, env=env, capture_output=True, text=True, timeout=600)
         assert done.returncode == 0, done.stderr[-3000:]
         manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
         events = (out / "events.jsonl").read_text(encoding="utf-8").splitlines()

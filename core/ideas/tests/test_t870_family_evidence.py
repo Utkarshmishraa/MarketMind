@@ -10,7 +10,7 @@ import yaml
 
 from ideas import family_evidence as fe
 
-MIA = Path(__file__).resolve().parents[2]
+CORE = Path(__file__).resolve().parents[2]
 
 BASIS = {
     "schema_version": 1,
@@ -125,8 +125,8 @@ def test_repo_staged_ce_shows_no_edge_on_the_t869_held_out_numbers():
 
 def test_repo_every_emitted_family_has_a_short_factual_basis_and_an_honest_status():
     basis = fe.load_basis()
-    emitted = set(yaml.safe_load((MIA / "config" / "rule_sets.yaml").read_text(encoding="utf-8"))["families"])
-    emitted |= set(yaml.safe_load((MIA / "config" / "strategies.yaml").read_text(encoding="utf-8"))["families"])
+    emitted = set(yaml.safe_load((CORE / "config" / "rule_sets.yaml").read_text(encoding="utf-8"))["families"])
+    emitted |= set(yaml.safe_load((CORE / "config" / "strategies.yaml").read_text(encoding="utf-8"))["families"])
     assert emitted <= set(basis["families"]), emitted - set(basis["families"])
     out = fe.build()
     for name, fam in basis["families"].items():

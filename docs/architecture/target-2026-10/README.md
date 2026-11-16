@@ -19,7 +19,7 @@ match the target yet, there is a ticket (table at the end).
    Facts and advice stay apart.
 5. **The cache is optional.** Removing duplicate fetching and computation is mandatory. A cache outage is not data
    loss, and stale inputs fail closed.
-6. **AIAD is optional.** MIA trades without AIAD, Ollama or the GPU. AI never approves, sizes or executes.
+6. **ai is optional.** core trades without ai, Ollama or the GPU. AI never approves, sizes or executes.
 7. **Research runs automatically; promotion does not.** Only owner-approved, versioned configurations reach production.
 8. **Cloud and laptop are never competing canonical Kite writers.**
 9. **No autonomous order execution.** Keep the current risk policy and the current Docker log format. No unjustified

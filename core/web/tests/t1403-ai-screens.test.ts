@@ -96,7 +96,7 @@ describe('System › AI', () => {
     const c = byId(systemAiCards(on));
     expect(Object.keys(c)).toEqual(['model', 'queue', 'past', 'tasks', 'library', 'read', 'sources', 'pullback', 'checked', 'jobs', 'admission']);
     expect(c.model.rows[1]).toEqual({label: 'Loaded', value: 'qwen2.5:7b-instruct'});
-    // T-2142: from AIAD's own 7-day request record, never the server's in-memory usage (empty after a restart)
+    // T-2142: from ai's own 7-day request record, never the server's in-memory usage (empty after a restart)
     expect(c.tasks.rows).toEqual([{label: 'Idea answers and explanations', value: '41 calls · 2 failed'},
       {label: 'Reading ideas evidence into the library', value: '12 calls · 0 failed'}]);
     expect(c.tasks.footer).toBe("Last 7 days · AI's own record");
@@ -112,7 +112,7 @@ describe('System › AI', () => {
         by_reason: {answer_failed_checks: 8, answer_withheld: 17, model_busy: 1, answer_too_long: 1, model_timeout: 1}},
       {task: 'market/answer_question', count: 1111, by_status: {ok: 1097, unavailable: 14}, by_reason: {model_busy: 14}},
       {task: 'knowledge/intake', count: 690, by_status: {ok: 690}, by_reason: {}},
-      {task: 'text/generate', count: 5, by_status: {ok: 4, error: 1}}]};     // an older AIAD without by_reason
+      {task: 'text/generate', count: 5, by_status: {ok: 4, error: 1}}]};     // an older ai without by_reason
     const rows = byId(systemAiCards({...on, requests})).tasks.rows;
     // T-2532: the row's value is the short count; the reasons are its sentence (tooltip and drawer)
     // T-3578: withheld (the output rules stopped the wording) is counted apart from errors where the record gives reasons

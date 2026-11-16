@@ -114,7 +114,7 @@ describe('levels: one rule for every pane and timeframe', () => {
     level_sources: {mia: {initial_stop: 108, stop: 112, targets: [131.6]}, yours: {gtt_stop: 105, gtt_target: 140, own_stop: null}}};
   const idea = {id: 'I2', status: 'ACTIVE', kind: 'OPTION', symbol: 'NIFTY', underlying: 'NIFTY', entry: 117, stop: 104, targets: [130],
     contract: {tradingsymbol: 'NIFTY26O1325200CE'}, underlying_invalidation: 25110, evidence: {underlying_price: 25150}};
-  it('the contract pane: the idea premium levels, MIA levels and YOUR GTT; the underlying pane: invalidation and trigger', () => {
+  it('the contract pane: the idea premium levels, core levels and YOUR GTT; the underlying pane: invalidation and trigger', () => {
     const contract = paneLevels({role: 'contract', symbol: 'NIFTY26O1325200CE', trade: leg, ideas: [idea]}).lines.map(l => l.title);
     expect(contract).toEqual(expect.arrayContaining(['ENTRY 117', 'STOP 104', 'T1 130', 'RULE STOP AT ENTRY 108.00', 'RULE STOP NOW 112.00',
       'RULE T1 131.60', 'YOUR GTT STOP 105.00', 'YOUR GTT TARGET 140.00']));
@@ -122,7 +122,7 @@ describe('levels: one rule for every pane and timeframe', () => {
     const under = paneLevels({role: 'underlying', symbol: 'NIFTY', trade: leg, ideas: [idea]}).lines.map(l => l.title);
     expect(under).toEqual(['Idea stop 25,110 · NIFTY26O1325200CE', 'Idea trigger 25,150 · NIFTY26O1325200CE', 'Rule stop on NIFTY 25,110.00']);
   });
-  it('a pane draws the same keys whatever its candles, once each; the Show menu filters MIA and your lines', () => {
+  it('a pane draws the same keys whatever its candles, once each; the Show menu filters core and your lines', () => {
     const own = paneLevels({role: 'contract', symbol: 'NIFTY26O1325200CE', trade: leg, ideas: [idea]}).lines;
     const bars = n => Array.from({length: n}, (_, i) => ({time: 1000 + i * 300, open: 110, high: 120, low: 100, close: 115, volume: 1}));
     const five = paneDrawing(bars(30), {pdh: 130}, {groupsOn: {prev: true}, own});

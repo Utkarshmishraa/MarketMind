@@ -1,5 +1,5 @@
 """T-2450 Ask MarketMind: the facts card (GET /api/ideas/ask/evidence, no AI, read-only) and the ask relay
-(POST /api/ideas/ask: the facts first, then AIAD's checked answer). Old code: both routes were 404.
+(POST /api/ideas/ask: the facts first, then ai's checked answer). Old code: both routes were 404.
 SIMULATED data only; no model, no Kite, no orders."""
 from __future__ import annotations
 
@@ -167,8 +167,8 @@ def test_a_cold_news_library_finishes_behind_the_deadline_and_the_next_card_is_s
 
 
 def test_t2478_the_news_read_asks_the_library_for_news_only_and_shows_newest_first(monkeypatch):
-    """Live 30 Oct: 'orchestrator decision' records showed as stories. The AIAD call now carries news_only (the
-    library's one rule, applied in AIAD); the answer is shown newest first."""
+    """Live 30 Oct: 'orchestrator decision' records showed as stories. The ai call now carries news_only (the
+    library's one rule, applied in ai); the answer is shown newest first."""
     seen = {}
 
     class Resp:

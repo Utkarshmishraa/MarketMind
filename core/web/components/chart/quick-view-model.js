@@ -46,7 +46,7 @@ export function findMonitor(feed, c, position) {
   return {row, queue};
 }
 
-/** The MIA idea behind this contract: the linked one (Tracker idea_link, the monitor's link, the opener's id), else a live idea on it. */
+/** The core idea behind this contract: the linked one (Tracker idea_link, the monitor's link, the opener's id), else a live idea on it. */
 export function findIdea(ideas, c, position, monitorRow) {
   const list = Array.isArray(ideas) ? ideas : [];
   if (!c) return null;
@@ -100,8 +100,8 @@ export function candlesSessionWords(candles, nowMs) {
 const OWNER = title => (/^(YOUR|MY)\b/.test(String(title || '')) ? 'yours' : 'mia');
 
 /**
- * The level lines, labelled exactly as on the Charts page: a Tracker leg's MIA rule stop / targets vs YOUR GTT and own
- * stop (model.tradeLines, T-1311); without a leg, the MIA idea's entry / stop / targets (chart-history.ideaLevelsFor).
+ * The level lines, labelled exactly as on the Charts page: a Tracker leg's core rule stop / targets vs YOUR GTT and own
+ * stop (model.tradeLines, T-1311); without a leg, the core idea's entry / stop / targets (chart-history.ideaLevelsFor).
  * Each line also says whose it is ('mia' | 'yours') for the legend. T-3080: an ended idea draws nothing, unless this view
  * was opened on that idea (`recordId`), where its lines say it has ended.
  */

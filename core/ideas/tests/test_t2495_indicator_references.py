@@ -31,14 +31,14 @@ from pathlib import Path
 
 import pytest
 
-MIA = Path(__file__).resolve().parents[2]
-if str(MIA) not in sys.path:  # direct run (--write)
-    sys.path.insert(0, str(MIA))
+CORE = Path(__file__).resolve().parents[2]
+if str(CORE) not in sys.path:  # direct run (--write)
+    sys.path.insert(0, str(CORE))
 
 import shared.session  # noqa: E402
 from shared.contracts import indicators as MI  # noqa: E402
 
-FIXTURE = MIA / "tests" / "fixtures" / "indicator_parity.json"
+FIXTURE = CORE / "tests" / "fixtures" / "indicator_parity.json"
 IST = timezone(timedelta(hours=5, minutes=30))
 TOL = 1e-9
 

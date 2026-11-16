@@ -1,5 +1,5 @@
 """R11-38 (T-2732): the docs name files that exist: the Desk-review spec that was deleted is no longer named, the order
-margin calculation lives in core/market_data/order_margin.py, and AIAD's knowledge routes in ai/src/aiad/api/."""
+margin calculation lives in core/market_data/order_margin.py, and ai's knowledge routes in ai/src/aiad/api/."""
 
 from __future__ import annotations
 

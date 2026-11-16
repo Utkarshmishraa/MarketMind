@@ -107,6 +107,6 @@ class SettingsSummary(BaseModel):
 
 class SettingsResponse(BaseModel):
     summary: SettingsSummary
-    supportedModels: List[str] = []  # AI models moved to AIAD (T-104); kept optional for old clients
+    supportedModels: List[str] = []  # AI models moved to ai (T-104); kept optional for old clients
     settings: List[SettingItem]
     fetchedAt: str | None

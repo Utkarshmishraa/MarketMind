@@ -1,5 +1,5 @@
 """T-1292 / T-1355 (reopened live 29 Oct 10:37): Desk explanations said "The data is live" for SWIGGY NOV 185 PE with no
-live quote, and "The idea has entered" for TATAELXSI NOV 3850 CE which the Desk shows as "no entry yet". MIA's evidence
+live quote, and "The idea has entered" for TATAELXSI NOV 3850 CE which the Desk shows as "no entry yet". core's evidence
 carries the explained idea's card_state; an answer that contradicts it fails validation, the model is asked again with
 the reason, and a contradicting answer is never returned. SIMULATED evidence, a fake local model (no real LLM)."""
 from __future__ import annotations
@@ -16,7 +16,7 @@ QUESTION = ("In three short parts with these exact headings - 'Why it fired:', '
 
 
 def evidence(entered: bool, quote: str, quote_words: str) -> dict:
-    """Shaped like MIA's ideas.explain.idea_evidence + card_state (SIMULATED values)."""
+    """Shaped like core's ideas.explain.idea_evidence + card_state (SIMULATED values)."""
     return {"note": "One trade idea. MarketMind never places orders.",
             "idea": {"idea_id": "sim-1", "symbol": "SIMTATA", "kind": "OPTION", "status": "WATCHLIST",
                      "direction": "bullish view (a call option)", "data_mode": "LIVE session", "entered": entered,

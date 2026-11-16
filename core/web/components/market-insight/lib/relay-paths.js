@@ -1,4 +1,4 @@
-// T-387: the read paths of MIA's Insight data service (:8004) that the native Market Insight page may use, i.e. the
+// T-387: the read paths of core's Insight data service (:8004) that the native Market Insight page may use, i.e. the
 // GETs the original Insight UI made (the original Insight UI, removed 17 Oct 2026 by T-901; see git history) plus nothing else. Write paths
 // (/api/trades/toggle, /api/trades/squareoff) are deliberately absent.
 

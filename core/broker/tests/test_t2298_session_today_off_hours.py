@@ -1,7 +1,7 @@
 """T-2298 / T-2420 (perf probe 29-30 Oct 2026): /session/today 0.45-1.19 s on the first read of every half-hourly probe
 (06:44, 16:08, 18:09 IST; every later read 20-120 ms), in-app 0.62 s at 17:20 IST.
 
-Root cause: the Session checks' inputs (Kite profile check, Orchestrator health, AIAD status) were served from the
+Root cause: the Session checks' inputs (Kite profile check, Orchestrator health, ai status) were served from the
 stale-while-revalidate cache only up to STALE_SECONDS (120 s) old. Outside the session nobody reads that often, so
 every read after a quiet spell measured all three again while the reader waited. Now shared.session decides: outside
 the watched hours (market_state_service WATCHED_START..WATCHED_STOP of a trading day) the last measured answer is

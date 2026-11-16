@@ -20,7 +20,7 @@ FIXTURE = Path(__file__).resolve().parents[3] / "ai" / "tests" / "fixtures" / "n
 
 @pytest.fixture(autouse=True)
 def _aiad_not_marked_down():
-    """T-1515: each case starts with AIAD not remembered as down (news_reader skips it for a minute after a miss)."""
+    """T-1515: each case starts with ai not remembered as down (news_reader skips it for a minute after a miss)."""
     news_reader._DOWN.clear()
     news_reader._PAGES.clear()   # T-1689: nor with a page of an earlier case reused
     yield
@@ -161,7 +161,7 @@ def test_detail_route_reads_the_aiad_story(monkeypatch, stored):
     assert response.json()["dedupKey"] == story["dedup_key"]
 
 
-# ---- AIAD off -> STALE stored headlines ----
+# ---- ai off -> STALE stored headlines ----
 
 @pytest.mark.parametrize("answer, reason", [
     (httpx.ConnectError("connection refused"), "AI is off: start it on System"),   # T-1812

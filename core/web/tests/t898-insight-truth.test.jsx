@@ -18,7 +18,7 @@ import { CHART_ROWS } from '../components/market-insight/model.js';
 // T-898 (Market Insight correctness; audit docs/reviews/2026-10/insight-audit-and-redesign-2026-10-17.md Part A). SIMULATED
 // fixtures only. Each case fails on the code before T-898. T-2507: Rules and reference (q4 / ref) open as the 'rules' drawer.
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const MIA = path.resolve(HERE, '../..');
+const CORE = path.resolve(HERE, '../..');
 const COMPONENTS = path.resolve(HERE, '../components/market-insight');
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;/g, "'")
   .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ');
@@ -48,7 +48,7 @@ describe('T-1086 Insight last-session index move', () => {
 
 describe('T-898 M20: one meaning per build-up colour', () => {
   // The service's reading per leg: market_data/signals.py READING (1 bullish, -1 bearish, 0 closing / non-directional).
-  const src = readFileSync(path.join(MIA, 'market_data', 'signals.py'), 'utf8');
+  const src = readFileSync(path.join(CORE, 'market_data', 'signals.py'), 'utf8');
   const reading = {};
   for (const m of src.matchAll(/\("(CE|PE)", "([A-Z_]+)"\): \((-?\d), "/g)) reading[`${m[1]}_${m[2]}`] = Number(m[3]);
   const TONE = { 1: 'bull', '-1': 'bear' };
@@ -87,7 +87,7 @@ describe('T-898 M20: one meaning per build-up colour', () => {
 
 describe('T-898 M4: one PCR band, UNCALIBRATED', () => {
   it('equals the service votes in config/insight_signals.yaml', () => {
-    const yaml = readFileSync(path.join(MIA, 'config', 'insight_signals.yaml'), 'utf8');
+    const yaml = readFileSync(path.join(CORE, 'config', 'insight_signals.yaml'), 'utf8');
     const num = key => Number(new RegExp(`^\\s+${key}:\\s*([\\d.]+)`, 'm').exec(yaml)[1]);
     expect([PCR_BAND.bullishAbove, PCR_BAND.bearishBelow]).toEqual([num('pcr_bullish_above'), num('pcr_bearish_below')]);
     expect(PCR_BAND.status).toBe('UNCALIBRATED');

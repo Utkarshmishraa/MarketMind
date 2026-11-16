@@ -1,16 +1,16 @@
-"""T-1206: one AIAD knowledge intake request, started by the jobs loop at its batches.yaml cadence (loop.aiad_intake).
+"""T-1206: one ai knowledge intake request, started by the jobs loop at its batches.yaml cadence (loop.aiad_intake).
 T-2143: with --refresh, the knowledge index refresh instead (the after-close chain job knowledge_refresh).
-T-3119: with --news-vectors, AIAD's meaning vectors of the day's news reports (the after-close chain job news_vectors,
-before chain_summary so the local model is still up): one task queued on AIAD's briefing worker.
+T-3119: with --news-vectors, ai's meaning vectors of the day's news reports (the after-close chain job news_vectors,
+before chain_summary so the local model is still up): one task queued on ai's briefing worker.
 
     python -m jobs.aiad_intake [--refresh | --news-vectors]
 
-POST {AIAD_URL}/v1/knowledge/intake (or /v1/knowledge/refresh, /v1/news/embed) with the AIAD client token (the file
-named by SCHEDULER_AIAD_TOKEN_FILE). AIAD runs it in its own container and store (the jobs image has no AIAD package and
-never writes AIAD's store). Exit: 0 = done (or one already running: 409), AI_OFF = the ai service is not running
+POST {AIAD_URL}/v1/knowledge/intake (or /v1/knowledge/refresh, /v1/news/embed) with the ai client token (the file
+named by SCHEDULER_AIAD_TOKEN_FILE). ai runs it in its own container and store (the jobs image has no ai package and
+never writes ai's store). Exit: 0 = done (or one already running: 409), AI_OFF = the ai service is not running
 (connection refused, name not found, timeout before connecting: AI is off, skipped, never an incident), 1 = any other
 failure.
-Reads MIA evidence only; nothing here places, sizes or approves anything."""
+Reads core evidence only; nothing here places, sizes or approves anything."""
 from __future__ import annotations
 
 import json

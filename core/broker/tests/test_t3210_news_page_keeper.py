@@ -1,12 +1,12 @@
 """T-3210 / T-3292 (perf probe 7-11 Nov 2026: the News read 0.5-1.1 s in session, 21-70 ms off-market).
 
-Root cause: inside the watched hours an AIAD news page older than PAGE_STALE_SECONDS (900 s) made its reader wait for
-AIAD, and the News page's first read is two AIAD pages one after the other. Its readers come back after longer than that
+Root cause: inside the watched hours an ai news page older than PAGE_STALE_SECONDS (900 s) made its reader wait for
+ai, and the News page's first read is two ai pages one after the other. Its readers come back after longer than that
 (the two-hourly probe, the owner's News view now and then), so nearly every in-session read waited.
 
 Now a keeper re-reads, inside the watched hours only, each page read in the last PAGE_KEEP_READ_WITHIN_SECONDS once it is
 PAGE_KEEP_SECONDS old, ahead of the reads; a reader two hours later is served at once. Off the watched hours, a page not
-read for hours and a long window are left alone. Fixed IST clock, SIMULATED AIAD page, no network; counted AIAD reads,
+read for hours and a long window are left alone. Fixed IST clock, SIMULATED ai page, no network; counted ai reads,
 no timing assertion."""
 from __future__ import annotations
 
@@ -52,7 +52,7 @@ def _read(window_hours: int = 72):
 
 
 def _keeper_for(clock: Clock, seconds: float) -> int:
-    """The keeper's passes over ``seconds`` (one per KEEPER_TICK_SECONDS); the AIAD reads they made."""
+    """The keeper's passes over ``seconds`` (one per KEEPER_TICK_SECONDS); the ai reads they made."""
     made = 0
     for _ in range(int(seconds // news_reader.KEEPER_TICK_SECONDS)):
         clock.t += news_reader.KEEPER_TICK_SECONDS
@@ -79,7 +79,7 @@ def test_the_keeper_leaves_off_hours_unread_and_long_window_pages_alone(monkeypa
     assert _keeper_for(clock, 3600) == 0 and len(calls) == 1          # off the watched hours: nothing re-read
 
     calls, clock = _patch(monkeypatch, FRI_SESSION)
-    _read(window_hours=720)                                            # a 30-day group: costs AIAD seconds
+    _read(window_hours=720)                                            # a 30-day group: costs ai seconds
     assert _keeper_for(clock, 3600) == 0 and len(calls) == 1
 
     calls, clock = _patch(monkeypatch, FRI_SESSION)

@@ -1,4 +1,4 @@
-"""AIAD advisory validation: bounded, non-blocking, every outcome recorded (SIMULATED decisions only)."""
+"""ai advisory validation: bounded, non-blocking, every outcome recorded (SIMULATED decisions only)."""
 from __future__ import annotations
 
 import httpx
@@ -113,7 +113,7 @@ def test_submit_is_off_without_token_and_skips_no_trade(repo, monkeypatch):
 
 def test_submit_never_raises_and_rate_limits(repo, monkeypatch):
     monkeypatch.setenv("AIAD_CLIENT_TOKEN", "t")
-    def down(*_a, **_k):  # AIAD down
+    def down(*_a, **_k):  # ai down
         raise httpx.ConnectError("connection refused")
     monkeypatch.setattr(av, "_call", down)
     assert av.submit(repo, _decision("SIMULATED-a")) == "PENDING"
@@ -133,7 +133,7 @@ def test_t1160_full_queue_drops_the_oldest_records_it_and_never_blocks(repo, mon
     monkeypatch.setenv("AIAD_CLIENT_TOKEN", "t")
     release, busy = threading.Event(), threading.Event()
 
-    def slow(*_a, **_k):                 # AIAD hangs on the first call
+    def slow(*_a, **_k):                 # ai hangs on the first call
         busy.set()
         release.wait(30)
         raise httpx.ConnectError("down")
@@ -141,7 +141,7 @@ def test_t1160_full_queue_drops_the_oldest_records_it_and_never_blocks(repo, mon
     dropped_before = av._executor.dropped
     try:
         assert av.submit(repo, _decision("SIMULATED-run", "ALERT_CE")) == "PENDING"
-        assert busy.wait(10)             # the worker is now stuck inside AIAD
+        assert busy.wait(10)             # the worker is now stuck inside ai
         ids = [f"SIMULATED-q{i}" for i in range(av.MAX_PENDING + 2)]
         started = time.monotonic()
         for i, decision_id in enumerate(ids):
@@ -191,7 +191,7 @@ def test_t500_an_idea_request_allows_its_bar_length_plus_slack_decisions_keep_th
     staged = av.build_request(av.idea_context({**IDEA, "family": sorted(STAGED_FAMILIES)[0]}, _Event("ACTIVATED")))
     assert staged["constraints"]["freshness_seconds"] == 180 > 145
     decision = av.build_request({"decision_id": "d1", "mode": "LIVE", "decision": "ALERT_CE", "bar_seconds": 60})
-    assert "freshness_seconds" not in decision["constraints"]          # decisions keep AIAD's strict default
+    assert "freshness_seconds" not in decision["constraints"]          # decisions keep ai's strict default
 
 
 def test_single_source_ideas_can_be_supported_but_stale_ones_cannot():
@@ -215,7 +215,7 @@ def test_only_triggered_live_ideas_are_sent(repo, monkeypatch):
     assert row["status"] == "SUPPORTED" and "idea-v1" in row["result"]["assessment_rule"]
 
 
-# ---- T-193: AIAD's explicit assessment (T-128) first, MIA's rule as fallback ----
+# ---- T-193: ai's explicit assessment (T-128) first, core's rule as fallback ----
 
 AIAD_RULE = "aiad-market-v1: SIMULATED test rule"
 
@@ -225,7 +225,7 @@ def _explicit(label, code=None, rule=AIAD_RULE) -> dict:
 
 
 def test_explicit_assessment_is_used_and_its_rule_stored(repo):
-    # MIA's own rule would say SUPPORTED; AIAD's explicit label wins and its rule is recorded.
+    # core's own rule would say SUPPORTED; ai's explicit label wins and its rule is recorded.
     result = {**_ok(), "assessment": _explicit("INCONCLUSIVE")}
     assert av.assess_with_rule(result) == ("INCONCLUSIVE", None, AIAD_RULE)
     assert av.assess(result) == ("INCONCLUSIVE", None)

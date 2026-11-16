@@ -1,6 +1,6 @@
 // follow-up (live check 30 Oct night: System › Jobs kept the old table): the jobs' cards (System › Health since T-3409)
 // on the one-layout template. Pure (unit-tested in tests/t2492-jobs-view.test.js): the reads the old page made
-// (Orchestrator batch-health, AIAD /operations/batches) -> one row per job in plain words, the next run and the card
+// (Orchestrator batch-health, ai /operations/batches) -> one row per job in plain words, the next run and the card
 // plan. Every word and level is decided here; JobsCards.jsx only lays it out. (Tonight's jobs is Health's KPI; failed
 // and warning jobs are the Needs a look rows; the chain's end and the next run are After-close rows.)
 //   next run    from the served session calendar: today after the close, or the next session

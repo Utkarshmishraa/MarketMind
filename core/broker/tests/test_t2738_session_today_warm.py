@@ -1,6 +1,6 @@
 """T-2738 (live 2 Nov 21:33 IST: /session/today 684 ms against its 500 ms budget, recovered later): off-market the
 Session checks' inputs are served whatever their age (T-2298), so the only read that still waited was the first one
-after a start: nothing was held, and it measured the Kite profile check, the ideas health and the AIAD status while the
+after a start: nothing was held, and it measured the Kite profile check, the ideas health and the ai status while the
 caller waited. Now the service start measures them once in the background (``warm_inputs`` in the app's lifespan),
 and that first read is served from it. SIMULATED inputs, counted loads, no network, no wall clock.
 

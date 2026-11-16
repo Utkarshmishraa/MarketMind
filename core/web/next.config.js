@@ -26,7 +26,7 @@ const nextConfig = {
     // Next 15 has this switch (Next 14 had none, so the webpack hook removed the plugin by its class name).
     cssChunking: false,
   },
-  // T-290 / FT-36: no other site may frame MIA (the MIA embed of the dashboard is same-origin).
+  // T-290 / FT-36: no other site may frame core (the core embed of the dashboard is same-origin).
   // T-2498: no plugins, no <base> or form posts to another origin, no MIME sniffing, the tailnet address never leaves in
   // a Referer to a news site, and no camera / microphone / location (nothing uses them; the clipboard stays allowed).
   async headers() {

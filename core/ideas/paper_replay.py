@@ -53,7 +53,7 @@ NOTE = ("REPLAY / SIMULATED: a candidate rule version replayed over recorded ses
 REPO = Path(__file__).resolve().parents[2]
 # In the Docker image the code lives at /opt/mia and the build context ships the pre-registrations under core/docs/reviews
 # (deploy/docker/context-paths.txt); in a checkout they are at the repository's docs/reviews.
-MIA = Path(__file__).resolve().parents[1]
+CORE = Path(__file__).resolve().parents[1]
 EXIT_CONFIG_ERROR = 2
 CONTEXT_STALE_S = 60.0      # ideas/config.py freshness_seconds default: the live NIFTY context card's stale rule
 EXTRA = ("rule_version_id", "source_rule_version", "source_provenance", "admitted", "replay_reason")
@@ -164,7 +164,7 @@ def candidate_of(cid: str) -> Candidate:
     return CANDIDATES[cid]
 
 
-def check_preregistration(candidate: Candidate, repo: Path = REPO, mia: Path = MIA) -> None:
+def check_preregistration(candidate: Candidate, repo: Path = REPO, mia: Path = CORE) -> None:
     """Refuse a candidate whose pre-registration file is missing or does not state its id and parameters."""
     if candidate.preregistration is None:
         if candidate.id != CURRENT:

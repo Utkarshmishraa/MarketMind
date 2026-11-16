@@ -1,12 +1,12 @@
-"""MIA's only door to AI: AIAD's capability API (MarketMind AI platform).
+"""core's only door to AI: ai's capability API (MarketMind AI platform).
 
-MIA owns no models, GPU management, prompts-to-runtime plumbing or knowledge store. It asks AIAD for a
-capability (`text/generate`, `knowledge/*`) and AIAD chooses and runs a local model, validates the answer
-and refuses trade instructions. Every function degrades to an empty result when AIAD is unavailable, so
-deterministic MIA features never depend on AI.
+core owns no models, GPU management, prompts-to-runtime plumbing or knowledge store. It asks ai for a
+capability (`text/generate`, `knowledge/*`) and ai chooses and runs a local model, validates the answer
+and refuses trade instructions. Every function degrades to an empty result when ai is unavailable, so
+deterministic core features never depend on AI.
 
 Configuration (environment):
-  AIAD_CLIENT_TOKEN  bearer token of the AIAD service client `mia` (absent = AI features off)
+  AIAD_CLIENT_TOKEN  bearer token of the ai service client `mia` (absent = AI features off)
   AIAD_URL           default http://127.0.0.1:8766
 """
 from __future__ import annotations
@@ -28,14 +28,14 @@ log = logging.getLogger(__name__)
 
 _STATUS_TTL = 20.0
 STATUS_STALE_SECONDS = 300.0
-_WAIT_SECONDS = 90   # T-2451: also sent as the request's time budget, so AIAD answers (or says "timed out") inside it
+_WAIT_SECONDS = 90   # T-2451: also sent as the request's time budget, so ai answers (or says "timed out") inside it
 _lock = threading.Lock()
 _usage: dict[str, dict[str, Any]] = {}
 _last: dict[str, Any] = {}
 
 
 def _token() -> str:
-    """The AIAD client token (shared.contracts.aiad_client: the one reader, T-795 read-only file)."""
+    """The ai client token (shared.contracts.aiad_client: the one reader, T-795 read-only file)."""
     from shared.contracts.aiad_client import client_token
     return client_token()
 
@@ -53,7 +53,7 @@ def _headers() -> dict[str, str]:
 
 
 def request(method: str, path: str, *, timeout: float = 10.0, **kw) -> httpx.Response:
-    """Authenticated call to AIAD's service-client API (raises on transport errors)."""
+    """Authenticated call to ai's service-client API (raises on transport errors)."""
     base, _ = _cfg()
     return httpx.request(method, f"{base}{path}", headers=_headers(), timeout=timeout, **kw)
 
@@ -73,14 +73,14 @@ def _read_status(_key=None) -> dict:
     return data
 
 
-# T-1693 (24 Oct: /session/today 0.46-0.55 s): AIAD's status answer takes ~0.4 s and expired every 20 s, so the Session
+# T-1693 (24 Oct: /session/today 0.46-0.55 s): ai's status answer takes ~0.4 s and expired every 20 s, so the Session
 # checks and /ai/status waited for it on most page views. Within STATUS_STALE_SECONDS the last answer is served at once
 # while one background read replaces it (src/core/swr.py).
 _status = SWRCache("aiad-status", _read_status, fresh_seconds=_STATUS_TTL, stale_seconds=STATUS_STALE_SECONDS)
 
 
 def status() -> dict:
-    """AIAD capabilities, local models and GPU as AIAD reports them (cached), or {available: False}."""
+    """ai capabilities, local models and GPU as ai reports them (cached), or {available: False}."""
     return _status.get().value
 
 
@@ -135,7 +135,7 @@ def _generate(prompt: str, *, system: str, task: str | None, fmt: str, max_token
     except (httpx.HTTPError, ValueError) as exc:
         off = isinstance(exc, httpx.HTTPError) and ai_state.is_off(exc)
         _record(purpose, False, time.monotonic() - started, None, ai_state.AI_OFF_TEXT if off else type(exc).__name__)
-        log.info("AIAD %s unavailable: %s", purpose, type(exc).__name__)
+        log.info("ai %s unavailable: %s", purpose, type(exc).__name__)
         return _OFF if off else None
 
 
@@ -143,8 +143,8 @@ _OFF = object()   # T-1812: the call never connected on an on-demand host - the 
 
 
 def generate(prompt: str, *, system: str = "", task: str | None = None, max_tokens: int = 512, **_ignored) -> str:
-    """Text from AIAD; ai_state.AI_OFF_TEXT when the AI is off (T-1812: every AI panel says so in the same words
-    instead of showing nothing); "" when it failed. Model/profile arguments are ignored: AIAD chooses."""
+    """Text from ai; ai_state.AI_OFF_TEXT when the AI is off (T-1812: every AI panel says so in the same words
+    instead of showing nothing); "" when it failed. Model/profile arguments are ignored: ai chooses."""
     out = _generate(prompt, system=system, task=task, fmt="text", max_tokens=max_tokens)
     return ai_state.AI_OFF_TEXT if out is _OFF else out or ""
 

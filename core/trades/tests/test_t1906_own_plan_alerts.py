@@ -70,13 +70,13 @@ def test_own_plan_targets_then_stop_alert_once_each_on_his_levels(tracker):
     assert check(tracker, 111.0, "10:20") == ["TARGET_1_HIT"]
     assert check(tracker, 112.0, "10:21") == ["TARGET_1_HIT"]          # once
     assert check(tracker, 89.5, "10:40") == ["TARGET_1_HIT", "STOP_HIT"]
-    assert check(tracker, 85.0, "10:41") == ["TARGET_1_HIT", "STOP_HIT"]   # once; the MIA rule stop 80 is not alerted
+    assert check(tracker, 85.0, "10:41") == ["TARGET_1_HIT", "STOP_HIT"]   # once; the core rule stop 80 is not alerted
     hit = tracker.events_for("liq")[-1]
     assert "your stop 90.0 (your plan, from Liquide)" in hit["message"]
 
 
 def test_no_plan_or_an_idea_plan_keeps_the_mia_levels(tracker):
-    """Unchanged: an own trade with no plan of his, or a leg tracked on an approved idea plan, keeps its MIA levels."""
+    """Unchanged: an own trade with no plan of his, or a leg tracked on an approved idea plan, keeps its core levels."""
     assert own_plan(_row(tracker)) is None
     tracker.set_plan("liq", 90.0, None, at("10:05"))
     assert own_plan({**_row(tracker), "levels": {"status": "AVAILABLE", "basis": "APPROVED_PLAN"}}) is None

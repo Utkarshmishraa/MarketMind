@@ -1,6 +1,6 @@
 """T-1323 (advisory loss warnings 4/4): GET /api/ideas/personal/day-review?date=YYYY-MM-DD, the evening review.
 
-Owner, 22 Oct 2026 (14 of 15 trades lost): show your own trades of a session next to what MIA's own ideas did the same
+Owner, 22 Oct 2026 (14 of 15 trades lost): show your own trades of a session next to what core's own ideas did the same
 day, so you can see the facts side by side. FACTS, NOT ADVICE: nothing here approves, sizes, places, changes or cancels
 anything, no AI reads or writes it, and no figure is recomputed where an owner already computes it.
 
@@ -11,7 +11,7 @@ Readers reused (no second engine):
   net since entry after charges, T-620); the reward:risk FAIL is the levels' own `risk_reward` check when the Tracker
   sends it (levels.risk.checks); the linked idea is the Tracker's own idea link (T-1044: linking is not working, so
   most legs say "not linked").
-* MIA's ideas: the paper ledger (ideas/paper_ledger.py, PAPER / SIMULATED, built nightly 16:45 IST). Before the
+* core's ideas: the paper ledger (ideas/paper_ledger.py, PAPER / SIMULATED, built nightly 16:45 IST). Before the
   night's ledger run, the same session outcomes read model the ledger is built from (ideas/session_outcomes.py),
   labelled as such. LIVE provenance only; REPLAY / SIMULATED / DEMO rows are never counted.
 
@@ -86,7 +86,7 @@ def direction(kind: Any, side: Any, option_type: str | None) -> str | None:
 
 
 def _rr_check(item: dict) -> dict | None:
-    """MIA's own reward:risk check of the entry levels, wherever the Tracker carries it; None when it sends none."""
+    """core's own reward:risk check of the entry levels, wherever the Tracker carries it; None when it sends none."""
     levels = item.get("levels") if isinstance(item.get("levels"), dict) else {}
     at_entry = item.get("levels_at_entry") if isinstance(item.get("levels_at_entry"), dict) else {}
     for holder in (levels.get("risk"), item.get("risk"), at_entry.get("risk")):
@@ -259,7 +259,7 @@ def mia_ideas(rows: list[dict] | None, source: str | None, reason: str | None) -
 
 
 def overlaps(trades: list[dict], ideas: list[dict]) -> list[dict]:
-    """Your trades on the same underlying and direction as an alerted MIA idea of the day (marks each trade too)."""
+    """Your trades on the same underlying and direction as an alerted core idea of the day (marks each trade too)."""
     out = []
     for trade in trades:
         if not trade["underlying"] or trade["direction"] is None:

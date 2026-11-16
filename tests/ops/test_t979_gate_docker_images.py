@@ -165,7 +165,7 @@ def test_runner_context_action_takes_a_ref_and_every_other_command_is_gone(fixtu
 
 
 def test_the_retired_ai_web_page_is_gone_from_the_stack_and_the_ai_session_routes_stay_loopback():
-    # T-1225 (owner 22 Oct): the AI screens are MIA pages under /ai; the ai-web container (:3100) and its source are
+    # T-1225 (owner 22 Oct): the AI screens are core pages under /ai; the ai-web container (:3100) and its source are
     # retired, and the ai service no longer opens its browser-session routes to a compose service name.
     compose = (ROOT / "deploy" / "docker" / "compose.yaml").read_text(encoding="utf-8")
     assert "\n  ai-web:\n" not in compose and "3100" not in compose

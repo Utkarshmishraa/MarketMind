@@ -16,8 +16,8 @@ from ideas.operations import Operations
 from ideas.side_stores import observability_store
 from ideas.storage import Repository
 
-MIA = Path(__file__).resolve().parents[2]
-BUDGETS = json.loads((MIA / "config" / "ui" / "perf-budget.json").read_text(encoding="utf-8"))["apiP95Ms"]
+CORE = Path(__file__).resolve().parents[2]
+BUDGETS = json.loads((CORE / "config" / "ui" / "perf-budget.json").read_text(encoding="utf-8"))["apiP95Ms"]
 SESSION = "2026-10-22"
 WINDOW = br.day_window(date(2026, 10, 22), datetime(2026, 10, 23, 12, 0, tzinfo=timezone.utc))
 
@@ -86,7 +86,7 @@ def test_a_missing_observability_file_is_a_configuration_error(tmp_path):
 
 
 def test_the_report_runs_as_an_evening_jobs_batch_with_its_config_error_code():
-    jobs = yaml.safe_load((MIA / "config" / "batches.yaml").read_text(encoding="utf-8"))["jobs"]
+    jobs = yaml.safe_load((CORE / "config" / "batches.yaml").read_text(encoding="utf-8"))["jobs"]
     job = next((j for j in jobs if j["name"] == "budget_report"), None)
     assert job is not None, "the budget report is not scheduled"
     assert job["module"] == "ideas.budget_report" and job["args"] == ["--session", "{session}"]

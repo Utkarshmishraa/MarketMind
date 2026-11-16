@@ -1,4 +1,4 @@
-"""Outcome labeller for long-premium option trades (T-182, T-053). One labeller for MIA ideas and references.
+"""Outcome labeller for long-premium option trades (T-182, T-053). One labeller for core ideas and references.
 
 Accuracy (user decision 5 Oct 2026): T1 traded before the stop, always reported with net rupees after costs.
 Ambiguous bars (user decision T-053): a bar touching both the stop and T1 is resolved with finer bars when they

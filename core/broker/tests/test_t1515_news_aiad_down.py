@@ -1,8 +1,8 @@
 """T-1515 (owner 23 Oct 2026 22:45: "response time of each page is too slow"): /news took 3.9-4.0 s on every read.
 
-Root cause (live, 23 Oct 22:45): the AIAD container was stopped, so its compose name no longer resolved, and the name
-lookup inside the server container took ~4 s on every call (httpx's timeout does not bound DNS). Now the AIAD call
-waits at most its deadline, and after a miss AIAD is not asked again for AIAD_RETRY_SECONDS: the stored headlines are
+Root cause (live, 23 Oct 22:45): the ai container was stopped, so its compose name no longer resolved, and the name
+lookup inside the server container took ~4 s on every call (httpx's timeout does not bound DNS). Now the ai call
+waits at most its deadline, and after a miss ai is not asked again for AIAD_RETRY_SECONDS: the stored headlines are
 served at once, labelled STALE with the same reason. Every headline here is SIMULATED; no network."""
 import time
 

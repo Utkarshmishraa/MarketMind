@@ -141,7 +141,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
         steps.lap("review")
         response.headers[SERVER_TIMING] = steps.header()
         if narrative:
-            # T-178: AIAD's grounded Q&A over this idea and its computed review (every figure checked).
+            # T-178: ai's grounded Q&A over this idea and its computed review (every figure checked).
             from ideas.aiad_text import AiadUnavailable, answer
             from ideas.explain import idea_evidence
             try:

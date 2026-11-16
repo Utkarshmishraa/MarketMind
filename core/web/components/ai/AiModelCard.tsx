@@ -2,7 +2,7 @@
 // T-1221 (owner 22 Oct): "a Start AI button. default should be on in market hours and need basis when required".
 // The watchdog loads the model on trading days 08:55-15:45 IST; outside that window (or after an unload) this button
 // loads it on need, and it unloads by itself later (bounded keep-alive). The state word and the check time come from
-// AIAD (hooks/useAiModel.ts); this card only shows them. Loading a model never approves, sizes or places a trade.
+// ai (hooks/useAiModel.ts); this card only shows them. Loading a model never approves, sizes or places a trade.
 import {StatusChip} from '@/components/ui';
 import type {ChipState} from '@/components/ui';
 import type {AiModelState} from '@/hooks/useAiModel';

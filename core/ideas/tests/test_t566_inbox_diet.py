@@ -283,7 +283,7 @@ def test_backtest_summary_keeps_what_the_desk_reads():
 
 def test_history_list_compacts_the_nifty_context_and_full_view_keeps_it(tmp_path, monkeypatch):
     """GET /history?limit=200 carried a 2.6 KB NIFTY context per decision (523 KB of 1.1 MB on 9 Oct). The list keeps
-    every field a list reader uses (AIAD trade desk compact_nifty_context: summary, levels, integrity status, source
+    every field a list reader uses (ai trade desk compact_nifty_context: summary, levels, integrity status, source
     state, as_of); view=full returns the stored decision unchanged."""
     from datetime import datetime, timedelta, timezone
 

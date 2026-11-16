@@ -183,7 +183,7 @@ class ClosedMixin:
         slip = exit_slip(pos, types, quantity, trade_risk)
         opened, closed = _parse(pos.get("opened_at")), _parse(pos.get("closed_at"))
         first = next((t for t in types if t in {"TARGET_1_HIT", *STOP_HIT_KINDS}), None)
-        # 6 Oct ("outcome is coming as no levels"): the old NO_LEVELS hid WHY. A leg has a stop only when the MIA rule
+        # 6 Oct ("outcome is coming as no levels"): the old NO_LEVELS hid WHY. A leg has a stop only when the core rule
         # levels were AVAILABLE while it was open; a leg that opened and closed between two reads (backfilled from
         # fills) or whose levels request failed has none. Nothing is invented after the fact.
         has_stop = _num(stop) is not None

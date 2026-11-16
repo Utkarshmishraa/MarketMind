@@ -44,7 +44,7 @@ const toCard = (c: AiCardSpec, asOf: string | null): GridCard => ({
 
 type Readiness = {urgency: 'watch' | 'info'; state: string; text: string; todo: string | null};
 
-/** Start AI: can the AI answer now (./ai-readiness.js, it was System › Health's AI item), the model state (from AIAD,
+/** Start AI: can the AI answer now (./ai-readiness.js, it was System › Health's AI item), the model state (from ai,
  *  its own check) and the one action of this page. */
 function StartAi({ready}: {ready: Readiness}) {
   const query = useAiModel();
@@ -86,7 +86,7 @@ export function AiPage() {
   // the cards never grow (and push the ones below) when their rows land after the first paint (CLS 0)
   const placed = Boolean(ai) || query.isError;
   const settings = useSettingsCard('ai') as GridCard;
-  const rounds = useAiRounds();   // T-3650: the training rounds (the server relays AIAD's results)
+  const rounds = useAiRounds();   // T-3650: the training rounds (the server relays ai's results)
   const roundCards = rounds.data !== undefined || rounds.isError
     ? aiRoundCards(roundsView(rounds.isError ? {detail: rounds.error instanceof Error ? rounds.error.message : null} : rounds.data)) : [];
   const cards: GridCard[] = placed ? byUrgency([

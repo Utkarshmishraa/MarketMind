@@ -1,4 +1,4 @@
-"""T-795 (owner 15 Oct): AIAD in a Docker container on the private compose network. Every switch is opt-in and the
+"""T-795 (owner 15 Oct): ai in a Docker container on the private compose network. Every switch is opt-in and the
 defaults stay loopback-only; the browser-session routes never accept the service name."""
 import pytest
 from fastapi.testclient import TestClient
@@ -58,7 +58,7 @@ def test_session_routes_stay_loopback_only(db, monkeypatch, value):
     # T-1225 (owner 22 Oct): the ai-web page container that reached the session routes by service name is retired,
     # and so is its switch (AIAD_SESSION_SERVICE_HOST): setting it no longer opens anything
     path, _ = db
-    monkeypatch.setenv("AIAD_SERVICE_HOST", "aiad")                # the MIA service switch alone never opens them
+    monkeypatch.setenv("AIAD_SERVICE_HOST", "aiad")                # the core service switch alone never opens them
     monkeypatch.setenv("AIAD_SESSION_SERVICE_HOST", value)
     app = create_app("ui-session-token", db_path=path)
     assert _health(app, "aiad") == 403 and _health(app, "evil.example") == 403

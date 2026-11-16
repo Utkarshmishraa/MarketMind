@@ -1,4 +1,4 @@
-// 8 Oct 2026 (live-demo rule, user + board): no dummy / demo / sample / replay data on any MIA screen while the market
+// 8 Oct 2026 (live-demo rule, user + board): no dummy / demo / sample / replay data on any core screen while the market
 // is live. ONE shared answer for the whole client, from the Orchestrator's GET /api/ideas/test-mode (its session
 // engine + the NSE holiday calendar + session_schedule.yaml, so no clock literals here), through desk-format.js testGate:
 //   available: TEST / demo data may be shown (outside market hours only), always labelled TEST / DEMO DATA;

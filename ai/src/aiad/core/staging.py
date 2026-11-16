@@ -14,13 +14,13 @@ from aiad.hardware.planner import SESSION_CTX, plan
 from aiad.models.registry import ModelDefinition
 
 THINK_CTX = SESSION_CTX  # same as every request (user, 8 Oct): no reload for a thinking retry
-# T-2179 (live 22-28 Oct, MIA's ai_validations, qwen3:8b): explanations' deeper-reasoning attempts that passed used
+# T-2179 (live 22-28 Oct, core's ai_validations, qwen3:8b): explanations' deeper-reasoning attempts that passed used
 # about 500-2,000 output tokens, and 8 ended "Output was truncated at 2500 tokens": the thinking text used up the old
 # 2,500 budget before the JSON. What the model allows is the one session context (SESSION_CTX, 8,192 tokens, prompt
 # and output together; Ollama's num_ctx); those prompts were about 700-800 tokens each. The ceiling leaves 2,048
 # tokens of the context for the prompt, and think_budget lowers it for a longer prompt so prompt + output always fit.
 # Time: the live think attempts ran at about 70 tokens/s (3,127 tokens in 44 s), so 6,144 tokens take about 90 s,
-# inside THINK_TIMEOUT and MIA's 600 s wait for an explanation.
+# inside THINK_TIMEOUT and core's 600 s wait for an explanation.
 THINK_MAX_TOKENS = 6144
 CHARS_PER_TOKEN = 3.0      # conservative: the live explain prompts read as about 4 characters per token
 THINK_REPAIR_TOKENS = 512  # room for the repair notes a retry adds to the prompt

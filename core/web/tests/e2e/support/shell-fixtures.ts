@@ -80,7 +80,7 @@ export async function mockShell(page: Page, o: ShellMockOptions = {}) {
     if (request.method() === 'POST' && url.pathname.endsWith('/api/ideas/alerts/ack')) return route.fulfill(json({ok: true}));
     if (request.method() !== 'GET') return route.abort();
     const p = url.pathname;
-    // T-1208: MIA's config is the Orchestrator's config/context read (here only the stale limit); the machine role is this
+    // T-1208: core's config is the Orchestrator's config/context read (here only the stale limit); the machine role is this
     // web server's own route
     if (p.endsWith(CONFIG_CONTEXT_PATH)) return route.fulfill(json(config));
     if (p === SHELL_MACHINE_PATH) return route.fulfill(json({role: 'live', source: 'e2e fixture', access: 'owner', readOnly: false, ...(o.machine || {})}));

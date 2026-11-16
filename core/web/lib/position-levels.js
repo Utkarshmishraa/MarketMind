@@ -4,7 +4,7 @@
 //                  30 Oct 07:08: "phone: glance AND decide"): moved out of desk-rows.js so the shell's Alert box shows a new
 //                  idea's levels without the whole Desk row model.
 //   positionLevels an open position's levels from the Tracker's one level block (level_sources, T-1311 / T-1529), built on
-//                  the stop in force (lib/stop-in-force.js, T-2050: your plan > your GTT > MIA's rule stop); a tighter MIA
+//                  the stop in force (lib/stop-in-force.js, T-2050: your plan > your GTT > core's rule stop); a tighter core
 //                  trail rides along as its own labelled fact, never as the stop. Was desk-rows.js positionLevels.
 //                  T-2507 B2: no Desk reader any more (the trades lane moved to Trades).
 (function () {
@@ -38,14 +38,14 @@
     return `Round trip ${sentenceMoney(rupees)} for 1 lot, ${share}% of the gain to target 1 (measured, from Kite quotes, ${sessions} sessions; charges in)`;
   };
 
-  // T-1311 rule (owner 22 Oct ~14:50: "system should keep its own sl and mine for reference"): SL and targets are MIA's
+  // T-1311 rule (owner 22 Oct ~14:50: "system should keep its own sl and mine for reference"): SL and targets are core's
   // own levels and the stop in force; the owner's GTT triggers and own stop ride along as "your GTT", for reference only.
-  // T-1529: the Tracker always sends level_sources; a row without it has NO known MIA levels (`unavailable`: no targets),
-  // shown as "levels UNAVAILABLE", never "NO STOP" and never the broker GTT triggers read as MIA's levels. T-2507 B2: the
+  // T-1529: the Tracker always sends level_sources; a row without it has NO known core levels (`unavailable`: no targets),
+  // shown as "levels UNAVAILABLE", never "NO STOP" and never the broker GTT triggers read as core's levels. T-2507 B2: the
   // Desk's trades lane is gone; this is the registry's reader of an owned trade's levels (lib/fact-homes.json
   // trade-levels): Trades reads every open leg's stop, trail and targets here (T-2513).
   // The stop is the Tracker's ONE answer (lib/stop-in-force.js: level_sources.in_force, else risk_now / risk_stop, the
-  // same answer); a row with none of them keeps MIA's stop. `word` names its source; `status` is MIA's level status.
+  // same answer); a row with none of them keeps core's stop. `word` names its source; `status` is core's level status.
   function positionLevels(r) {
     const ls = r && r.level_sources && typeof r.level_sources === 'object' ? r.level_sources : null;
     const mia = ls && ls.mia && typeof ls.mia === 'object' ? ls.mia : null;

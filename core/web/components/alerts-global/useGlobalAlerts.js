@@ -1,5 +1,5 @@
 'use client';
-// T-394.3 global critical alerts (a safety feature). One hook per MIA tab:
+// T-394.3 global critical alerts (a safety feature). One hook per core tab:
 //   - reads the tab's ONE /monitor answer (T-2592, hooks/query-core readMonitor: the compact view=alerts; the same
 //     request the page's own poll makes: one leader tab of
 //     the browser fetches it, ETag 304s; every 15 s, at the safety interval while the event stream is open). A hidden tab never polls

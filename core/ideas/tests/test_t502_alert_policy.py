@@ -2,7 +2,7 @@
 
 * An ACTIVATED idea's STOP_HIT (premium stop or underlying invalidation) is a visible ACTION alert even when the user
   does not hold the idea (it used to be INFO: collapsed, no badge).
-* TIME_EXIT / EXPIRY_EXIT on a held position are CRITICAL (they used to be INFO); an MIA idea the user entered (an
+* TIME_EXIT / EXPIRY_EXIT on a held position are CRITICAL (they used to be INFO); a core idea the user entered (an
   ENTERED idea <-> position link at the event time) is a held position, so the idea's own exits tier CRITICAL.
 
 Severity / visibility only: nothing is sent anywhere. Every row is SIMULATED; no Kite, no orders."""

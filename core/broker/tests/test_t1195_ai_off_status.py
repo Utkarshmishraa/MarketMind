@@ -1,6 +1,6 @@
 """T-1195: the server's AI status says "AI is off: start it on System" (and off: true) when the AI service is stopped.
 
-Old code: error "AIAD unreachable: ConnectError" for a stopped on-demand AI. A host that runs the AI always keeps the
+Old code: error "ai unreachable: ConnectError" for a stopped on-demand AI. A host that runs the AI always keeps the
 failure wording. SIMULATED transport; no AI, no Kite, no orders."""
 from __future__ import annotations
 

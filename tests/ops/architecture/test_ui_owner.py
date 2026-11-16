@@ -1,8 +1,8 @@
 """T-1225 (owner 22 Oct 2026: "no same pages should stay at both places mia and aiad... one role and responsibilities").
 
-Domain `ui` of docs/architecture/owners.yaml: every screen is a page of the web app (core/web). AIAD is backend only
+Domain `ui` of docs/architecture/owners.yaml: every screen is a page of the web app (core/web). ai is backend only
 (models, news ingestion, knowledge/RAG, the AI JSON APIs): it holds no web app, no page and no HTML-serving route. The
-separate AIAD web app (ai/apps/web, port 3100) and the older ai/apps/workspace preview were retired; these checks
+separate ai web app (ai/apps/web, port 3100) and the older ai/apps/workspace preview were retired; these checks
 fail if either comes back, or if a second browser app appears anywhere in the repository."""
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ def test_owners_yaml_gives_screens_to_the_web_app_only():
     domains = {d["id"]: d for d in yaml.safe_load(OWNERS.read_text(encoding="utf-8"))["domains"]}
     ui = domains["ui"]
     assert ui["owner"]["service"] == "web" and ui["owner"]["modules"] == ["core/web/"]
-    assert "AIAD is backend only" in ui["owner"]["label"]
+    assert "ai is backend only" in ui["owner"]["label"]
 
 
 def test_aiad_holds_no_web_app_and_no_page():
@@ -44,13 +44,13 @@ def test_aiad_holds_no_web_app_and_no_page():
         elif PAGE_FILE.search(path.name) or {"app", "pages", "public", "static", "templates"} & set(path.parent.relative_to(aiad).parts):
             if not rel.startswith("ai/docs/") and not rel.startswith("ai/tests/"):
                 bad.append(f"{rel}: a page or UI asset")
-    assert bad == [], "AIAD is backend only; put the screen in core/web:\n" + "\n".join(bad)
+    assert bad == [], "ai is backend only; put the screen in core/web:\n" + "\n".join(bad)
 
 
 def test_aiad_serves_no_html_routes():
     bad = [f"{p.relative_to(ROOT).as_posix()}:{n}" for p in _files(ROOT / "ai" / "src") if p.suffix == ".py"
            for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1) if HTML_SERVING.search(line)]
-    assert bad == [], "AIAD serves JSON only (T-1225); an HTML page belongs in core/web:\n" + "\n".join(bad)
+    assert bad == [], "ai serves JSON only (T-1225); an HTML page belongs in core/web:\n" + "\n".join(bad)
 
 
 def test_the_web_app_is_the_only_browser_app_in_the_repository():

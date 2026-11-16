@@ -34,7 +34,7 @@ def grounded_question(question: ResearchQuestion):
 def knowledge_metrics() -> dict:
     from src.services.knowledge_client import get_metrics
 
-    return get_metrics()  # intake status: AIAD /v1/operations/jobs (shown on the Batch jobs page)
+    return get_metrics()  # intake status: ai /v1/operations/jobs (shown on the Batch jobs page)
 
 
 @router.get("/knowledge/search")
@@ -75,7 +75,7 @@ def news(
     window_hours: int = Query(default=72, ge=24, le=720),
     linked_only: bool = Query(default=False),
     about: str = Query(default="", max_length=2000),   # the News card asks once for every symbol you hold or trade
-    category: str = Query(default="", max_length=40),   # T-3611 step 8: AIAD's marks filter the page before it is cut
+    category: str = Query(default="", max_length=40),   # T-3611 step 8: ai's marks filter the page before it is cut
     severity: str = Query(default="", max_length=10),
     official_only: bool = Query(default=False),
     source: str = Query(default="", max_length=80),
@@ -142,7 +142,7 @@ def _valid_news_payload(payload: dict) -> dict:
 
 @router.get("/news/events/{event_id}")
 def news_event(event_id: str) -> dict:
-    """T-3611 step 8: one news event (AIAD's view): its articles with their roles, corrections apart, published vs
+    """T-3611 step 8: one news event (ai's view): its articles with their roles, corrections apart, published vs
     first-seen, the entities it reaches. Reported information; no personal data; never calls Kite."""
     from src.services import news_reader
 
@@ -154,7 +154,7 @@ def news_event(event_id: str) -> dict:
 
 @router.get("/news/exposure/{symbol}")
 def news_exposure(symbol: str) -> dict:
-    """T-3611 step 8: one instrument's modelled exposure links (AIAD's view, UNCALIBRATED). No personal data."""
+    """T-3611 step 8: one instrument's modelled exposure links (ai's view, UNCALIBRATED). No personal data."""
     from src.services import news_reader
 
     status, body = news_reader.get_exposure(symbol.strip().upper())

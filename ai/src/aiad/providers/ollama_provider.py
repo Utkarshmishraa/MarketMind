@@ -60,8 +60,8 @@ def _seconds(value: Any) -> float | None:
 
 def env_num_thread() -> int | None:
     """AIAD_NUM_THREAD: CPU threads Ollama may use for the layers that do not fit on the GPU (user, 8 Oct: up to
-    half the CPU, so MIA keeps headroom). Unset, invalid or < 1 -> None (Ollama's default: every physical core).
-    It is a load option, so every AIAD request and the warm load send the same value (no reload between them)."""
+    half the CPU, so core keeps headroom). Unset, invalid or < 1 -> None (Ollama's default: every physical core).
+    It is a load option, so every ai request and the warm load send the same value (no reload between them)."""
     raw = os.environ.get("AIAD_NUM_THREAD", "").strip()
     try:
         value = int(raw)
@@ -90,7 +90,7 @@ def env_num_gpu() -> int | None:
 
 
 def load_options(num_ctx: int | None) -> dict[str, Any]:
-    """The Ollama load options of every AIAD request and of the warm load (context, GPU layers, CPU threads). They
+    """The Ollama load options of every ai request and of the warm load (context, GPU layers, CPU threads). They
     must be identical between the warm load and a chat, or Ollama reloads the model on the first chat."""
     options: dict[str, Any] = {}
     if num_ctx is not None:

@@ -66,7 +66,6 @@
     {"path": "http://localhost:3000 (next dev), :3017 (VS Code preview)", "why": "T-1575: one local copy, the dev stack"},
     {"path": "/orchestrator-ui/*, the framed Desk's root files, /ui-core/:file", "why": "T-1645 (owner 24 Oct 2026): the old framed Desk is deleted; /orchestrator is the React Desk"},
     {"path": "/api/operations/*, /api/market/*, /api/providers/* (bare, without a service prefix)", "why": "T-1757: the old same_origin_api rewrites; every browser read and write to ideas goes through its service prefix"},
-    {"path": "/mia-backend/server/*, /mia-backend/orchestrator/*, /mia-backend/tracker/*", "why": "T-2508 R2 (owner 31 Oct 2026): the proxy prefixes are /api/broker, /api/ideas and /api/trades; the old prefixes are removed, not aliased"},
     {"path": "/api/news/*, /api/sources/*, /api/knowledge/*, /api/finance/*, /api/zerodha/*, /api/research/*, /api/tickers/*, /api/stocks/*, /api/portfolio/*, /api/orders/*, /api/audit/*, /api/settings/*, /api/ledger-maintenance/*", "why": "T-2508 R2: the broker's /api/<domain> shortcut (T-1598 server_api) is removed; the browser calls /api/broker/<domain>/*"},
     {"path": "/api/broker/kite/credentials, /api/broker/kite/login (web handlers)", "why": "T-2508 R2: /api/broker/* is the broker's proxy, so the web's own Kite handlers are /api/kite/credentials and /api/kite/login"},
     {"path": "/api/market-insight/*", "why": "T-2508 R2: market-data's allow-list relay is /api/market-data/*"},

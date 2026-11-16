@@ -1,4 +1,4 @@
-"""MIA rule levels for a position the user already holds (personal trades). Decision support only.
+"""core rule levels for a position the user already holds (personal trades). Decision support only.
 
 No new numbers: options reuse the ATR-to-premium levels (``option_levels.atr_levels`` with
 ``config/ideas.yaml`` ``option_levels``) and the option exit rules (``lifecycle.manage_exits`` with ``exits``);

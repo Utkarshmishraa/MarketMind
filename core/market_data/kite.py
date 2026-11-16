@@ -84,7 +84,7 @@ RATE_LIMITED = "RATE_LIMITED"
 # queue): the read is answered at once with this status (HTTP 503) and no slot was spent.
 BUSY = "BUSY"
 
-# T-1313: which MIA service asked. Each service's market-data client sends CALLER_HEADER; the app's middleware sets
+# T-1313: which core service asked. Each service's market-data client sends CALLER_HEADER; the app's middleware sets
 # CALLER for the request, and every kite_market_request event and the candle cache counters carry it. A shared
 # (coalesced) Kite call runs in the context of the request that started it.
 CALLER_HEADER = "X-MarketMind-Caller"

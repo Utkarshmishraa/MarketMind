@@ -21,7 +21,7 @@ Tables (in the idea database, created on first use, additive, nothing is rewritt
   which rule was broken, failure reason from the FIXED vocabulary of 05 §11.4, free-text note, optional mood tag.
 
 Read side (``session_journal``) joins these with what the inbox and the idea-position links already store: inbox
-``received_at`` (MIA put the card up), ``decided_at`` / status (approve / reject = ``acted_at``), an approval whose note
+``received_at`` (core put the card up), ``decided_at`` / status (approve / reject = ``acted_at``), an approval whose note
 starts with ``OVERRIDE`` (the written override reason, risk.yaml idea_gate.min_override_chars) and the link state
 (ENTERED / SKIPPED / LAPSED, the user's own take).
 """

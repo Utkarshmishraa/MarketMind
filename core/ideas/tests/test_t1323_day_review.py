@@ -1,4 +1,4 @@
-"""T-1323 evening review: your trades vs MIA's paper ideas, facts only. SIMULATED rows only, fixed clock, no network.
+"""T-1323 evening review: your trades vs core's paper ideas, facts only. SIMULATED rows only, fixed clock, no network.
 Before T-1323 neither the module nor GET /api/ideas/personal/day-review existed."""
 from __future__ import annotations
 

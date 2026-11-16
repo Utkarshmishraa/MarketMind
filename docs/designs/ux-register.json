@@ -160,7 +160,7 @@
     {
       "id": "aiad",
       "page": "AIAD",
-      "title": "AIAD: provider label and attempt path on every answer, honest badges, grouped navigation, design-system tokens",
+      "title": "ai: provider label and attempt path on every answer, honest badges, grouped navigation, design-system tokens",
       "ticket": "T-404",
       "canvas_url": "https://claude.ai/artifact/JyTugov7MvSs8o1CYKy43y",
       "spec_path": "docs/designs/T-404-aiad-redesign.md",

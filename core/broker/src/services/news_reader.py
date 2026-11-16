@@ -25,7 +25,7 @@ from src.core.swr import Keeper, SWRCache, SafeReason
 from src.services import ai_gateway, market_feed, market_state_service
 
 SCHEMA = "aiad.news.v1"
-MAX_PAGE = 60   # AIAD's largest page (aiad.news.contracts.MAX_PAGE)
+MAX_PAGE = 60   # ai's largest page (aiad.news.contracts.MAX_PAGE)
 _WHY = "Reported information; no trade recommendation."
 
 
@@ -85,7 +85,7 @@ def source_preview(counted: list[str]) -> dict:
 
 
 def source_health(row: dict) -> dict:
-    """T-3609: one feed's health from AIAD (aiad.news.health.view) in the page's camelCase shape."""
+    """T-3609: one feed's health from ai (aiad.news.health.view) in the page's camelCase shape."""
     return {"sourceId": str(row.get("source_id") or ""), "name": str(row.get("name") or row.get("source_id") or ""),
             "tier": row.get("tier") or "PUBLISHER", "kind": row.get("kind") or "", "state": row.get("state") or "",
             "health": row.get("health") or "NEVER_READ", "licence": row.get("licence") or "", "content": row.get("content") or "",
@@ -101,7 +101,7 @@ def source_health(row: dict) -> dict:
 
 
 def to_legacy_page(body: dict) -> dict:
-    """An AIAD page as the legacy /news payload (NewsListResponse) plus `freshness`."""
+    """An ai page as the legacy /news payload (NewsListResponse) plus `freshness`."""
     ingestion = body.get("ingestion") or {}
     mood = body.get("market_mood") or {}
     return {
@@ -124,11 +124,11 @@ def to_legacy_page(body: dict) -> dict:
     }
 
 
-# T-1515 (owner 23 Oct 2026: every page too slow; /news took 3.9-4.0 s on every read): with the AIAD container
+# T-1515 (owner 23 Oct 2026: every page too slow; /news took 3.9-4.0 s on every read): with the ai container
 # stopped, its compose name ("ai") no longer resolves, and that DNS lookup takes ~4 s inside the server container on
 # every call. httpx's timeout does not bound name resolution, so (1) the call runs in a worker and the caller waits at
-# most _timeout(); (2) after a call that did not answer, AIAD is not asked again for AIAD_RETRY_SECONDS: the stored
-# headlines are served at once, labelled STALE with the same reason. One retry per window finds AIAD back.
+# most _timeout(); (2) after a call that did not answer, ai is not asked again for AIAD_RETRY_SECONDS: the stored
+# headlines are served at once, labelled STALE with the same reason. One retry per window finds ai back.
 AIAD_RETRY_SECONDS = 60.0
 _DOWN: dict[str, Any] = {}          # {"until": monotonic deadline, "why": reason}
 _POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="aiad-news")
@@ -149,14 +149,14 @@ def _aiad_get(params: dict):
 
 
 def _from_aiad(params: dict) -> tuple[dict | None, str]:
-    """AIAD's page in the legacy shape, or (None, why it could not be used)."""
+    """ai's page in the legacy shape, or (None, why it could not be used)."""
     if not ai_gateway.configured():
         return None, "The AI service is not configured on this machine (no client token)"
     if _DOWN and time.monotonic() < _DOWN["until"]:
         return None, _DOWN["why"]
     try:
         response = _aiad_get(params)
-    except Exception as exc:  # noqa: BLE001 - AIAD off / unreachable / timed out: fall back, never fail the page
+    except Exception as exc:  # noqa: BLE001 - ai off / unreachable / timed out: fall back, never fail the page
         why = ai_state.unreachable_reason(exc) if ai_state.is_off(exc) else f"AI service did not answer ({type(exc).__name__})"
         _DOWN.update(until=time.monotonic() + AIAD_RETRY_SECONDS, why=why)
         return None, why
@@ -175,7 +175,7 @@ def _from_aiad(params: dict) -> tuple[dict | None, str]:
 
 
 class _NoPage(SafeReason):
-    """AIAD gave no usable page; the reason is the message (never cached)."""
+    """ai gave no usable page; the reason is the message (never cached)."""
 
     safe_reason = "AI news page unavailable"
 
@@ -187,33 +187,33 @@ def _load_page(key: tuple) -> dict:
     return page
 
 
-# T-1689 (24 Oct: /news 0.13-0.55 s per read): every read asked AIAD for the same page again. A page is reused for
+# T-1689 (24 Oct: /news 0.13-0.55 s per read): every read asked ai for the same page again. A page is reused for
 # PAGE_FRESH_SECONDS and, up to PAGE_STALE_SECONDS old, served at once while one background read replaces it. The page
-# keeps AIAD's own ``freshness`` (status, asOf = when AIAD fetched the news), so a reused page is labelled as it was.
+# keeps ai's own ``freshness`` (status, asOf = when ai fetched the news), so a reused page is labelled as it was.
 PAGE_FRESH_SECONDS = 30.0
 # T-2388 / T-2299 (live 29-30 Oct: /news p95 0.8-0.9 s, web-server 0.9 s): the News page and the Desk open a page
-# minutes apart, so most reads came after the 120 s window and waited for AIAD's answer. AIAD ingests news once per run
+# minutes apart, so most reads came after the 120 s window and waited for ai's answer. ai ingests news once per run
 # (AIAD_NEWS_INTERVAL_SECONDS, default 900 s: ai/src/aiad/news/job.py), so a page up to one run old is served at once
-# while one background read replaces it; it keeps AIAD's own freshness label (asOf = AIAD's fetch time).
+# while one background read replaces it; it keeps ai's own freshness label (asOf = ai's fetch time).
 PAGE_STALE_SECONDS = 900.0
 # T-2598 (live 1 Nov, Sunday: broker /news p95 962 ms, p50 145 ms; timed live, the first read after a 17-minute quiet
 # spell took 1075 ms, the next nine 8-12 ms): off-market a reader comes back after more than PAGE_STALE_SECONDS (the
-# half-hourly perf probe, an owner's occasional News view), so nearly every read waited for AIAD's answer. The one
+# half-hourly perf probe, an owner's occasional News view), so nearly every read waited for ai's answer. The one
 # time-aware rule (market_state_service.stale_limit, as /session/today, T-2298): inside the watched hours of a trading
-# day PAGE_STALE_SECONDS still applies; outside them the last page is served at once, keeping AIAD's own freshness label
-# (asOf = AIAD's fetch time), while one background read replaces it.
+# day PAGE_STALE_SECONDS still applies; outside them the last page is served at once, keeping ai's own freshness label
+# (asOf = ai's fetch time), while one background read replaces it.
 _PAGES = SWRCache("aiad-news", _load_page, fresh_seconds=PAGE_FRESH_SECONDS,
                   stale_seconds=market_state_service.stale_limit(PAGE_STALE_SECONDS))
 
 
 # T-3210 / T-3292 (perf probe 7-11 Nov: the News page read 0.5-1.1 s in session, 21-70 ms off-market): inside the watched
-# hours a page older than PAGE_STALE_SECONDS made its reader wait for AIAD, and the News page's first read is two AIAD
+# hours a page older than PAGE_STALE_SECONDS made its reader wait for ai, and the News page's first read is two ai
 # pages one after the other (T-3268: limit 120 = 2 x MAX_PAGE). Readers come back after longer than that in session (the
 # two-hourly probe, the owner's News view now and then), so nearly every such read waited. Now a keeper re-reads, inside
 # the watched hours only, every page read in the last PAGE_KEEP_READ_WITHIN_SECONDS once it is PAGE_KEEP_SECONDS old,
-# ahead of the reads: what AIAD's news run changed (a run every 900 s, ai/src/aiad/news/job.py) reaches the kept page
-# within PAGE_KEEP_SECONDS and no reader waits for it. A long window (over DEFAULT_WINDOW_HOURS: a 30-day group costs AIAD
-# about 3 s) is not kept warm. Each page keeps AIAD's own freshness label (asOf = AIAD's fetch time).
+# ahead of the reads: what ai's news run changed (a run every 900 s, ai/src/aiad/news/job.py) reaches the kept page
+# within PAGE_KEEP_SECONDS and no reader waits for it. A long window (over DEFAULT_WINDOW_HOURS: a 30-day group costs ai
+# about 3 s) is not kept warm. Each page keeps ai's own freshness label (asOf = ai's fetch time).
 PAGE_KEEP_SECONDS = 300.0
 PAGE_KEEP_READ_WITHIN_SECONDS = 14400.0   # four hours: covers the two-hourly probe and an owner's occasional News view
 KEEPER_TICK_SECONDS = 60.0
@@ -226,7 +226,7 @@ KEEPER = Keeper("news-pages", _PAGES, PAGE_KEEP_SECONDS, PAGE_KEEP_READ_WITHIN_S
 
 
 def _page(params: dict) -> tuple[dict | None, str]:
-    """AIAD's page for ``params`` (a copy the caller may extend), or (None, why it could not be used)."""
+    """ai's page for ``params`` (a copy the caller may extend), or (None, why it could not be used)."""
     key = tuple(sorted(params.items()))
     KEEPER.note(key)
     try:
@@ -248,7 +248,7 @@ def _tags(item: dict) -> set[str]:
 
 
 def _stored_page(region: str, linked_only: bool, about: str, offset: int, limit: int, **kw: Any) -> dict:
-    """A page of the old store with T-3099's filters, which it does not know: filtered first, then cut, as AIAD does."""
+    """A page of the old store with T-3099's filters, which it does not know: filtered first, then cut, as ai does."""
     if not linked_only and not about and (region or "").upper() != "WORLD":
         return market_feed.list_news(region=region, offset=offset, limit=limit, **kw)
     region = (region or "").upper()
@@ -285,7 +285,7 @@ def list_news(region: str, large_only: bool, include_us_macro: bool, min_sources
               severity: str = "", official_only: bool = False, source: str = "", sector: str = "") -> dict:
     """market_feed.list_news's signature and payload (the /news route and consolidation call it), plus T-3099's filters:
     region WORLD, linked_only (names a stock), about (comma-separated symbols or names); T-3611 step 8: category, severity,
-    official_only, source, sector (AIAD's marks; a set one is sent, so the default page keeps its cache key)."""
+    official_only, source, sector (ai's marks; a set one is sent, so the default page keeps its cache key)."""
     kw = dict(region=region, large_only=large_only, include_us_macro=include_us_macro, min_sources=min_sources,
               offset=offset, limit=limit, force=False, window_hours=window_hours, linked_only=linked_only, about=about)
     marked = {k: v for k, v in (("category", category), ("severity", severity), ("source", source), ("sector", sector))
@@ -311,13 +311,13 @@ def list_news(region: str, large_only: bool, include_us_macro: bool, min_sources
 
 
 def _relay(path: str, params: dict | None = None) -> tuple[int, dict]:
-    """T-3611 step 8: one bounded read of AIAD's event / exposure views; (status, body). AIAD off is a labelled body."""
+    """T-3611 step 8: one bounded read of ai's event / exposure views; (status, body). ai off is a labelled body."""
     if not ai_gateway.configured():
         return 200, {"store_status": "UNAVAILABLE", "reason": "The AI service is not configured on this machine (no client token)"}
     future = _POOL.submit(ai_gateway.request, "GET", path, params=params or {}, timeout=_timeout())
     try:
         response = future.result(timeout=_timeout() + 0.5)
-    except Exception as exc:  # noqa: BLE001 - AIAD off / unreachable / timed out: said, never an error page
+    except Exception as exc:  # noqa: BLE001 - ai off / unreachable / timed out: said, never an error page
         why = ai_state.unreachable_reason(exc) if ai_state.is_off(exc) else f"AI service did not answer ({type(exc).__name__})"
         return 200, {"store_status": "UNAVAILABLE", "reason": why}
     if response.status_code in (404, 422):
@@ -341,7 +341,7 @@ def get_exposure(symbol: str) -> tuple[int, dict]:
 
 
 def get_news_item(item_id: str, force: bool) -> dict | None:
-    """One story's detail: AIAD's story by dedup key, else the stored legacy item (old ids are kept as evidence)."""
+    """One story's detail: ai's story by dedup key, else the stored legacy item (old ids are kept as evidence)."""
     if ai_gateway.configured() and len(item_id) == 32:
         try:
             response = ai_gateway.request("GET", f"/v1/news/items/{item_id}", timeout=_timeout())
@@ -360,7 +360,7 @@ def get_news_item(item_id: str, force: bool) -> dict | None:
                                        "confidence": 0, "risk": "Effects require confirmation", "financial_impact": "Not quantified",
                                        "suggested_action": "Read original sources and verify market context",
                                        "deadline": "Not applicable"}}
-        except Exception:  # noqa: BLE001 - AIAD off: fall through to the stored item
+        except Exception:  # noqa: BLE001 - ai off: fall through to the stored item
             pass
     return market_feed.get_news_item(item_id=item_id, force=False)
 

@@ -227,7 +227,7 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     app = FastAPI(
         title="Trade Tracker",
         version="0.1.0",
-        description="Paper trade log and P&L for Market Inteli Assist.",
+        description="Paper trade log and P&L for MarketMind.",
         lifespan=lifespan,
     )
     from shared.observability.client import RequestTelemetry

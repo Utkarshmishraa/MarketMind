@@ -1,4 +1,4 @@
-"""T-1158 / T-1159: AIAD owns news. Contract, capability auth, stale / duplicate / unavailable, the one writer."""
+"""T-1158 / T-1159: ai owns news. Contract, capability auth, stale / duplicate / unavailable, the one writer."""
 import json
 import sqlite3
 from datetime import UTC, datetime, timedelta
@@ -72,7 +72,7 @@ def rows(table="news_items"):
 
 def test_fixture_page_is_the_v1_contract_and_the_endpoint_answers_the_same_shape(api, news_env):
     fixture = json.loads(FIXTURE.read_text(encoding="utf-8"))
-    NewsPage.model_validate(fixture)                       # the shared fixture MIA's adapter test also reads
+    NewsPage.model_validate(fixture)                       # the shared fixture core's adapter test also reads
     assert job.run_once(fetch=news_env["fetch"])["status"] == "OK"
     client, tokens = api
     body = client.get("/v1/news", params={"region": "IN", "limit": 5}, headers=auth(tokens["all"])).json()

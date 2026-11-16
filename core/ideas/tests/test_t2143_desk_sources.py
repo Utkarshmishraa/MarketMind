@@ -1,6 +1,6 @@
-"""T-2143 (owner 29 Oct: "RAG is not visible"): a Desk explanation carries the knowledge-library documents AIAD sent
+"""T-2143 (owner 29 Oct: "RAG is not visible"): a Desk explanation carries the knowledge-library documents ai sent
 with the question (title, date, source), so the Desk shows them under the answer. Old code: the answer body had no
-sources and aiad_text.answer dropped AIAD's `sources`. SIMULATED answers; no model, no Kite, no orders."""
+sources and aiad_text.answer dropped ai's `sources`. SIMULATED answers; no model, no Kite, no orders."""
 from __future__ import annotations
 
 import asyncio

@@ -1,7 +1,7 @@
 'use client';
 // T-1221 (owner 22 Oct: "a Start AI button. default should be on in market hours and need basis when required"): the
 // local model's state and the Start AI action. GET /ai/model and POST /ai/model/warm on the server, which relays them to
-// AIAD with its own client token (the browser never holds it). AIAD decides the state word (loaded | idle | loading |
+// ai with its own client token (the browser never holds it). ai decides the state word (loaded | idle | loading |
 // unavailable) and the time of the check; this hook only reads and asks. Loading the model never touches a trade.
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
 import {backendFetch} from '@/lib/api-client';

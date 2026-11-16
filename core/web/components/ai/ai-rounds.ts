@@ -1,4 +1,4 @@
-// T-3650 (owner 15 Nov 2026): the AI page's training rounds. GET /ai/model/rounds on the server relays AIAD's
+// T-3650 (owner 15 Nov 2026): the AI page's training rounds. GET /ai/model/rounds on the server relays ai's
 // mm.ai_rounds.v1 (ai/src/aiad/intelligence/model_rounds.py), which reads each round's results file. This maps it to the
 // words and bar widths the cards draw: formatting only. Every number (accuracy, interval, Brier, hallucinations, whether a
 // round beats the numeric reader and FAILS every time) is the server's; nothing here compares or computes a score.

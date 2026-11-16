@@ -319,7 +319,7 @@ TRACKED_LINK_STATES = frozenset({"WAITING_ENTRY", "ENTERED"})
 
 
 def is_activated_idea_alert(alert: dict, cfg: dict) -> bool:
-    """T-502 (desk 7 Oct #5): a lifecycle row of an MIA idea that the user does not hold, of a type that only an
+    """T-502 (desk 7 Oct #5): a lifecycle row of a core idea that the user does not hold, of a type that only an
     ACTIVATED idea can emit (STOP_HIT: the premium stop or the underlying invalidation, reason UNDERLYING_INVALIDATION;
     ideas/lifecycle.py emits it only while the idea is ACTIVE)."""
     return (alert.get("category") in cfg["idea_categories"] and bool(alert.get("idea_id"))

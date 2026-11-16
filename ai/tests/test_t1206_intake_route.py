@@ -1,6 +1,6 @@
-"""T-1206: POST /v1/knowledge/intake runs one knowledge intake for a bearer-token client (MIA's jobs loop), one at a
+"""T-1206: POST /v1/knowledge/intake runs one knowledge intake for a bearer-token client (core's jobs loop), one at a
 time (409 while one runs), and refuses requests without a valid token or from a browser. Old code: no such route, so
-under Docker nothing ran the intake (the WSL timers were deleted). SIMULATED MIA answers."""
+under Docker nothing ran the intake (the WSL timers were deleted). SIMULATED core answers."""
 import threading
 
 import httpx

@@ -7,7 +7,7 @@ from src.services.development_workspace import parse_tracker
 def test_development_page_reads_the_single_marketmind_board():
     from src.services.development_workspace import TRACKER
     rows = {row['id']: row for row in parse_tracker(TRACKER.read_text(encoding='utf-8'))}
-    if TRACKER.name == 'BOARD.md':  # MarketMind layout: one board for MIA + AIAD
+    if TRACKER.name == 'BOARD.md':  # MarketMind layout: one board for core + ai
         # the board holds live work only (done rows are archived, 9 Oct cleanup): it parses, every row has a scope, and
         # owners are a known set, not free text
         assert rows and all(r['scope'] for r in rows.values() if r['category'] == 'TASK')
@@ -148,7 +148,7 @@ def test_batch_page_lists_aiad_jobs_and_survives_aiad_outage(monkeypatch):
 
 def test_t2142_the_servers_idle_news_scheduler_is_not_listed_when_aiad_writes_the_news(monkeypatch):
     """Owner 29 Oct: Jobs showed 'Market news collection · IDLE · never run' from the server's scheduler, which never
-    starts since AIAD writes the news (T-1159). The news job is listed by its writer (AIAD's aiad-news row)."""
+    starts since ai writes the news (T-1159). The news job is listed by its writer (ai's aiad-news row)."""
     from src.services import development_workspace, knowledge_client
 
     monkeypatch.setattr(knowledge_client, 'aiad_jobs', lambda: [
@@ -159,7 +159,7 @@ def test_t2142_the_servers_idle_news_scheduler_is_not_listed_when_aiad_writes_th
 
 
 def test_t2149_the_servers_knowledge_publish_job_and_routes_are_retired(monkeypatch):
-    """T-2149: 'Publish MIA data to AIAD knowledge' republished the read-only server news.db (AIAD writes the news and
+    """T-2149: 'Publish core data to ai knowledge' republished the read-only server news.db (ai writes the news and
     owns knowledge: its news job, intake and the T-2143 knowledge_refresh). Jobs no longer lists it and the server has
     no /knowledge/sync route."""
     from src.controllers import knowledge_controller

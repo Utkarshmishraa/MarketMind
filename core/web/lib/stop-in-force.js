@@ -2,9 +2,9 @@
 
 // T-2050 (live 26 Oct, NIFTY 22600 CE: the Desk said 150.60, Trades 120 and the Chart "to your stop" ~107.3 for ONE
 // position): the ONE stop of an open leg every web reader shows. The Tracker decides it (trade_tracker/personal_trades.py
-// stop_in_force, T-2003: your own plan stop > your broker GTT stop > MIA's rule stop with its trail) and sends it as
+// stop_in_force, T-2003: your own plan stop > your broker GTT stop > core's rule stop with its trail) and sends it as
 // level_sources.in_force; risk_now.stop (Tracker view) and risk_stop (the /monitor row) are the same answer. A trailed
-// MIA stop that is TIGHTER than the stop in force is a second, labelled fact ("MIA trail 150.60"), never "the stop".
+// core stop that is TIGHTER than the stop in force is a second, labelled fact ("core trail 150.60"), never "the stop".
 // Side-generic: a long's stop is below the price (tighter = higher), a short's above (tighter = lower). Pure.
 const num = v => typeof v === 'number' && Number.isFinite(v);
 const obj = v => (v && typeof v === 'object' ? v : null);
@@ -16,7 +16,7 @@ const isShort = row => String(row?.side || '').toUpperCase() === 'SELL';
 const {fixed} = require('./ui-core/money.js');   // T-2507 audit M5: the one price format
 
 /** {stop, source, word, known, trail, text}. `known` = the row carries an in-force answer at all (level_sources.in_force,
- *  risk_now or risk_stop); without one `stop` is null. `trail` = {stop, word} of MIA's stop when it is not the stop in
+ *  risk_now or risk_stop); without one `stop` is null. `trail` = {stop, word} of core's stop when it is not the stop in
  *  force and lies tighter than it (or the only stop when none is in force is never a trail). */
 function stopInForce(row) {
   const r = obj(row) || {};

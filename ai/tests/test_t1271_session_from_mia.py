@@ -1,7 +1,7 @@
-"""T-1271 / G9: MIA owns the market calendar. The server's Start AI relay sends today's answer with POST /v1/model/warm:
+"""T-1271 / G9: core owns the market calendar. The server's Start AI relay sends today's answer with POST /v1/model/warm:
 not a trading day (or unknown) clears today's keep-alive end, session_until sets it, a trading day without it keeps the
 end the host watchdog told (`ai-router warm --until`); a start also clears the host's `mm ai off` marker. Fails on the
-old AIAD: a Start AI on an NSE holiday (a weekday) without MIA's answer kept the model to 15:45 by AIAD's weekday rule,
+old ai: a Start AI on an NSE holiday (a weekday) without core's answer kept the model to 15:45 by ai's weekday rule,
 and the marker stayed, so the watchdog kept the model off for the day although the owner had started it."""
 import threading
 from datetime import UTC, datetime, timedelta, timezone
@@ -44,7 +44,7 @@ def svc(tmp_path, monkeypatch):
 
 def test_start_ai_on_a_holiday_is_idle_even_after_a_stale_end(svc):
     client, auth, warmer, seen, _, _ = svc
-    set_session_until("2026-11-10", "15:45")             # whatever was stored, MIA's holiday answer wins
+    set_session_until("2026-11-10", "15:45")             # whatever was stored, core's holiday answer wins
     r = client.post("/v1/model/warm", headers=auth, json={"session_day": "2026-11-10", "trading_day": False})
     assert r.status_code == 202
     warmer.join(5)
@@ -82,7 +82,7 @@ def test_start_ai_without_a_body_still_works_and_bad_values_are_refused(svc):
                        json={"session_day": "2026-11-10", "trading_day": True, "session_until": "3pm"}).status_code == 422
     assert client.post("/v1/model/warm", headers=auth).status_code == 202
     warmer.join(5)
-    assert seen == [DEFAULT_IDLE_KEEP_ALIVE]             # nobody told AIAD about today: idle, no weekday rule
+    assert seen == [DEFAULT_IDLE_KEEP_ALIVE]             # nobody told ai about today: idle, no weekday rule
 
 
 def test_start_ai_clears_the_manual_off_marker(svc):

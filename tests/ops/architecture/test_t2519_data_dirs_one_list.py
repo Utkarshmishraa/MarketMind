@@ -3,7 +3,7 @@
 The 31 Oct service rename (T-2508) kept every data folder and volume under its old name on purpose (no historical data
 moves): core/server/data, core/orchestrator/data, core/trade_tracker/data, core/replay_lab/data, core/insight_data/.cache, in
 Docker /opt/mia/<old>/data. Only data_dirs.py names them. Any other module of core/ that joins an old service folder
-name with a data folder, a database file or the Kite env file (``MIA / "replay_lab" / "data"``,
+name with a data folder, a database file or the Kite env file (``core / "replay_lab" / "data"``,
 ``os.path.join(root, "orchestrator", "data")``, a default such as ``"orchestrator/data/market_events"``) fails this
 guard: build the path from a data_dirs name (``under(root, ...)`` for another root). Comments, docstrings and help
 prose are not paths. Never weaken this guard to pass.
@@ -24,7 +24,7 @@ from .index import ROOT, index, scan_python
 DATA_DIRS = "core/shared/data_dirs.py"
 COMPOSE = ("deploy/docker/compose.yaml", "deploy/docker/compose.feed.yaml")
 
-# accessor -> the literal path it replaced, relative to the MIA root (core/ in a checkout, /opt/mia in Docker)
+# accessor -> the literal path it replaced, relative to the core root (core/ in a checkout, /opt/mia in Docker)
 OLD_LITERALS = {
     "BROKER_DATA_DIR": "server/data",
     "IDEAS_DATA_DIR": "orchestrator/data",
@@ -62,18 +62,18 @@ def test_the_scan_finds_each_way_of_building_a_data_path_and_skips_prose():
     source = '''"""Docstring: replay_lab/data and orchestrator/data/orchestrator.sqlite3 are prose."""
 import os
 from pathlib import Path
-MIA = Path(__file__).parent
-A = MIA / "replay_lab" / "data" / "minute_history"
-B = os.path.join(str(MIA), "orchestrator", "data")
+CORE = Path(__file__).parent
+A = CORE / "replay_lab" / "data" / "minute_history"
+B = os.path.join(str(CORE), "orchestrator", "data")
 C = Path(os.getenv("X") or "/opt/mia/replay_lab/data")
 D = "orchestrator/data/market_events"
-E = MIA / "orchestrator" / "data" / "orchestrator.sqlite3"
-F = MIA / "server" / ".env.local"
+E = CORE / "orchestrator" / "data" / "orchestrator.sqlite3"
+F = CORE / "server" / ".env.local"
 G = Path("insight_data", ".cache")
-H = f"{MIA}/trade_tracker/data"
-# a comment: MIA / "replay_lab" / "data"
+H = f"{CORE}/trade_tracker/data"
+# a comment: CORE / "replay_lab" / "data"
 HELP = "default: orchestrator/data/orchestrator.sqlite3 (the live database)"
-OK = MIA / "replay_lab" / "notes" / "data"
+OK = CORE / "replay_lab" / "notes" / "data"
 URL = "/api/ideas/alerts"
 '''
     found = sorted(line for line, _ in scan_python("core/x.py", source, None).data_paths)

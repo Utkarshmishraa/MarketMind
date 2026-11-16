@@ -1,5 +1,5 @@
 {
-  "note": "SIMULATED headlines. One text -> tags rule for both news writers (AIAD collector._infer_tickers and the server's market_feed._infer_tickers, T-1889), each run against its own static keyword map.",
+  "note": "SIMULATED headlines. One text -> tags rule for both news writers (ai collector._infer_tickers and the server's market_feed._infer_tickers, T-1889), each run against its own static keyword map.",
   "cases": [
     {"text": "Tech Mahindra wins a large deal", "tags": ["TECHM"]},
     {"text": "Bank Nifty slips as lenders fall", "tags": ["NIFTYBANK"]},

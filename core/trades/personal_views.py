@@ -186,7 +186,7 @@ class ViewsMixin:
             return None
 
     async def shared_positions(self, status: str = "open") -> bytes:
-        """T-2258: ``positions(status)`` as JSON bytes for the other MIA services' reads: built at most once per
+        """T-2258: ``positions(status)`` as JSON bytes for the other core services' reads: built at most once per
         ``positions_shared_seconds`` per filter, and readers arriving while it is built wait for that one build. The
         body is exactly the per-request one of its build time (its as_of says when); browser reads never come here."""
         window = self.cfg.positions_shared_seconds
@@ -663,7 +663,7 @@ class ViewsMixin:
                            "extended": levels.get("extended"),
                            # owner 12 Nov 2026: the targets that extension will add, known from the start (planned)
                            "planned": target_extension.planned(pos, self._extend_cfg()) if is_open else None},
-                # T-1322: MIA's entry checks (e.g. risk_reward FAIL) for the weak-entry chip and the evening review
+                # T-1322: core's entry checks (e.g. risk_reward FAIL) for the weak-entry chip and the evening review
                 # T-1522: reward_risk on the gate's basis (rr_used names the target), from the one helper
                 "risk": {"rupees_to_stop": risk.get("rupees_to_stop"), "reward_risk": risk.get("reward_risk"),
                          "rr_used": risk.get("rr_used"),
@@ -686,7 +686,7 @@ class ViewsMixin:
         view["user_plan"] = pos.get("user_plan")
         # owner 5 Nov 2026: the levels reached so far (with time and traded price) for the Targets & stop table
         view["level_hits"] = recorded_hits(view["events"])
-        view["level_sources"] = level_sources(pos)   # T-1311: one level source, MIA vs yours (T-1529: closed legs too)
+        view["level_sources"] = level_sources(pos)   # T-1311: one level source, core vs yours (T-1529: closed legs too)
         view["price_source"], view["price_at"] = pos.get("price_source"), pos.get("price_at")   # live tick vs REST
         if price is not None:   # T-1327: the price block every reader shows: source, its own time, age, label
             view["price"] = price
@@ -764,7 +764,7 @@ class ViewsMixin:
             view["review"] = self.rule_review(pos, types, exit_slip(
                 pos, types, abs(pos.get("closed_quantity") or pos.get("quantity") or 0) or None, r["trade_risk"]),
                 self.trade_idea(pos["id"]))   # T-2929: the owner's link, else the recorded idea match
-        # T-1185: the same answer split in two: what was filled and what the leg made (never from a level), and MIA's
+        # T-1185: the same answer split in two: what was filled and what the leg made (never from a level), and core's
         # advice (levels, trailed stop, your plan). The flat fields above stay for every existing reader.
         view["facts"] = {k: view.get(k) for k in FACT_KEYS if k in view}
         view["advice"] = trade_advice.advice_of(pos)

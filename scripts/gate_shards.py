@@ -19,7 +19,7 @@ that ran do not add up to the number the collection selected, so speed can never
   gate_shards.py durations --cache FILE --files-prefix P --shards N XML ...               -> merges per-file seconds
   gate_shards.py failure-detail LOG    T-2579: a failed job's FAILED / ERROR and assertion (E) lines, then its tail
 
-Standard library only (runs on the gate's MIA python).
+Standard library only (runs on the gate's core python).
 """
 from __future__ import annotations
 

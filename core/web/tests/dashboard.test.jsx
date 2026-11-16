@@ -28,7 +28,7 @@ import { configContext } from './support/config-context.js';
 import CardGrid from '../components/ui/CardGrid';
 import { DrawerProvider } from '../components/ui/Drawer';
 
-// T-395 Dashboard. Config is the Orchestrator's config/context answer over MIA's REAL config files (schedule, calendar,
+// T-395 Dashboard. Config is the Orchestrator's config/context answer over core's REAL config files (schedule, calendar,
 // risk.yaml, ideas.yaml; tests/support/config-context.js, T-1208), so a schedule change moves these phases with it. Market payloads below are SIMULATED.
 const here = path.dirname(fileURLToPath(import.meta.url));
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');

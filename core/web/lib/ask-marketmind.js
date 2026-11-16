@@ -1,12 +1,12 @@
 // T-2450 Ask MarketMind (owner decisions 30 Oct D1-D5): the panel model behind the floating Ask button on every page.
 // Pure (no DOM, no fetch): the panel shows, for each question, the FACTS CARD first (MarketMind's own facts, no AI:
-// GET /api/ideas/ask/evidence), then the AI answer's sentences appended one by one, each already checked by AIAD
+// GET /api/ideas/ask/evidence), then the AI answer's sentences appended one by one, each already checked by ai
 // (wording guard + figure check) before it reached the browser, with the sources and the provider label. A missing fact
 // reads "not available" with its reason; nothing is invented. The conversation id is kept in memory only (the history
-// itself is in AIAD's database on the PC, never in browser storage). The AI never approves, sizes or places a trade.
+// itself is in ai's database on the PC, never in browser storage). The AI never approves, sizes or places a trade.
 // T-2524: the event, the page subject and openAsk are in lib/ask-open.js (the shell's launcher reads only that file).
 // T-2458: the answer is STREAMED (POST /api/ideas/ask/stream, server-sent events): each sentence is shown as soon as
-// AIAD has checked it, with what it rests on; readAskStream turns the stream into the panel's actions.
+// ai has checked it, with what it rests on; readAskStream turns the stream into the panel's actions.
 import {numberText} from './ui-core/fact-format.js';   // T-2507: the one number format (was a local fmt)
 import {sentenceMoney} from './ui-core/money.js';   // the one money format (fact-homes rule 4)
 import {SYMBOL} from './ask-open.js';
@@ -32,8 +32,8 @@ export const AI_OFF_PLAIN = 'The AI model is off right now (it rests overnight a
 export const AI_FAILED_PLAIN = 'The AI could not answer right now. The facts above are complete.';
 export const STREAM_CUT_PLAIN = 'The AI stopped answering part way. The sentences above passed their checks.';
 const AI_OFF_REASONS = /no installed local model|local_only|ai is off|not set up on this machine|client token|unreachable|connect/i;
-/** The ONE place that turns an AI failure reason (AIAD's or MIA's, technical) into plain words for the screen. The
- *  technical reason stays in the AIAD log. Unknown reasons read the generic line. */
+/** The ONE place that turns an AI failure reason (ai's or core's, technical) into plain words for the screen. The
+ *  technical reason stays in the ai log. Unknown reasons read the generic line. */
 export function plainReason(reason) {
   return AI_OFF_REASONS.test(String(reason || '')) ? AI_OFF_PLAIN : AI_FAILED_PLAIN;
 }
@@ -179,13 +179,13 @@ export function factRows(facts) {
   ];
 }
 
-// T-2458: the fact names AIAD cites per sentence, in the facts card's own words
+// T-2458: the fact names ai cites per sentence, in the facts card's own words
 const FACT_LABEL = Object.freeze({price: 'Price', levels: 'Levels', trend: 'Market trend', idea: 'Live idea',
   backtest: 'Backtest', ban_list: 'Ban list', news: 'Newest stories', position: 'Your position', contract: 'Contract',
   events: 'Events before expiry', arithmetic: 'What must happen', paths: 'Costs of each path', market_trend: 'Whole market'});
 
 /** What one sentence rests on, for its trailing mark: "[1] [2] · Price, Levels", or '' when it cites nothing. The
- *  numbers are the Library sources list's numbers (AIAD numbers them in the same order). */
+ *  numbers are the Library sources list's numbers (ai numbers them in the same order). */
 export function citeMark(cite) {
   const nums = (Array.isArray(cite?.sources) ? cite.sources : []).filter((n) => Number.isInteger(n) && n > 0).map((n) => `[${n}]`);
   const facts = (Array.isArray(cite?.facts) ? cite.facts : []).map((f) => FACT_LABEL[f] || String(f).replace(/_/g, ' '));

@@ -14,7 +14,7 @@ import pytest
 from ideas import room_today as rt
 from ideas.storage import Repository
 
-MIA = Path(__file__).resolve().parents[2]
+CORE = Path(__file__).resolve().parents[2]
 PATTERN = {"facts": {"losses_in_a_row": 2}}
 
 
@@ -107,8 +107,8 @@ def test_the_limit_only_warns_no_gate_alert_approval_or_size_reads_it():
     """D-006: the only readers of room_today / the limit are the risk-day route (display), this module and (T-3274) the
     System Settings view, which reads the limit's own GET route back for display beside its input (as the page did)."""
     readers = []
-    for path in sorted((MIA).rglob("*.py")):
-        rel = path.relative_to(MIA).as_posix()
+    for path in sorted((CORE).rglob("*.py")):
+        rel = path.relative_to(CORE).as_posix()
         if "/tests/" in f"/{rel}" or rel.startswith(("web/", "tests/")):
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
@@ -116,7 +116,7 @@ def test_the_limit_only_warns_no_gate_alert_approval_or_size_reads_it():
                      r"[\"']day_loss_rupees[\"']", text):
             readers.append(rel)
     assert sorted(readers) == ["ideas/risk_budget_router.py", "ideas/room_today.py", "ideas/system_view/parts.py"], readers
-    parts = (MIA / "ideas/system_view/parts.py").read_text(encoding="utf-8")
+    parts = (CORE / "ideas/system_view/parts.py").read_text(encoding="utf-8")
     assert not re.search(r"\b(?:gate|approve|suppress|block)\w*\(", parts)   # a display read: nothing decides on it
-    source = (MIA / "ideas/room_today.py").read_text(encoding="utf-8")
+    source = (CORE / "ideas/room_today.py").read_text(encoding="utf-8")
     assert not re.search(r"\b(?:gate|approve|suppress|block)\w*\(", source)

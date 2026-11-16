@@ -5,7 +5,7 @@
 (function () {
   const {num} = require('./fmt-core.js');
   const {sentenceMoney} = require('../ui-core/money.js');   // T-2507: the shared money formats
-  // T-1323: the evening review (GET /personal/day-review): your trades | MIA's paper ideas, the facts, the unavailable parts
+  // T-1323: the evening review (GET /personal/day-review): your trades | core's paper ideas, the facts, the unavailable parts
   function dayReviewView(body) {
     if (!body || typeof body !== 'object') return {available: false, text: 'The day review could not be read.'};
     const unavailable = (Array.isArray(body.unavailable) ? body.unavailable : []).filter(u => u && typeof u === 'object')

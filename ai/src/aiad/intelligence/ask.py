@@ -1,6 +1,6 @@
 """Ask MarketMind (T-2450, owner decisions 30 Oct D1-D5; design docs/reviews/2026-10-30-app-and-ai-review.md section 3).
 
-A question about a share, an index or the market is answered from MarketMind's own facts (sent by MIA, computed with no
+A question about a share, an index or the market is answered from MarketMind's own facts (sent by core, computed with no
 AI: price with time and source, levels, trend, the live idea and its checks, the family backtest line, the ban list,
 newest stories) and from the knowledge library (``library.retrieve``: news and notes). The answer reuses the Desk's
 ``market/answer_question`` capability (same prompt budget, the one output guard, the figure check, the card-state
@@ -14,7 +14,7 @@ rows; they are named in ``facts_not_available``, sentences that only restate a g
 one code-written line naming them. A question about a contract gets the contract's facts and is told to lay out both
 paths the owner weighs as known facts and risks, choosing neither (trade_desk.ASK_CONTRACT_RULES).
 
-The conversation is kept in AIAD's own database (``ask_messages``, append-only, deleted after the retention window,
+The conversation is kept in ai's own database (``ask_messages``, append-only, deleted after the retention window,
 T-2502: AIAD_ASK_MESSAGES_DAYS, 30 by default), never in the browser: a few earlier
 turns are sent with a follow-up so "and its news?" knows the subject.
 """

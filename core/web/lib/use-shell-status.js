@@ -7,7 +7,7 @@
 //     T-1928: read on every page load it held each page 3 s whenever the collector rests (its /health did not answer)
 //   - today's readiness checks, once a minute                  dataset sessionToday GET /session/today (server)
 //   - the index prices for the Market panel, the ONE poll of the app GET /api/market/indices (Orchestrator relay)
-//   - MIA's config (schedule, calendar, rules, stale limit)     GET /api/ideas/config-context (T-1208; on start and on visibility)
+//   - core's config (schedule, calendar, rules, stale limit)     GET /api/ideas/config-context (T-1208; on start and on visibility)
 //   - this web server's machine role and read-only flag        GET /api/shell/machine (on start and on visibility)
 //   - the Ready, Kite and Data chips: the board's header facts   dataset shellHealth  GET /api/shell/health (T-1697, T-2509;
 //     T-2514: the Kite chip reads the server's kite item there, no Kite status read of its own)

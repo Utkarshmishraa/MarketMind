@@ -22,7 +22,7 @@ export function useIdeaList() {
   return {...read, error: read.error ? 'Research service unavailable — retained results may be old.' : '', reload: read.refetch};
 }
 
-// T-213: index levels, India VIX and breadth from MIA's Kite-built Insight data service (:8004), relayed by the
+// T-213: index levels, India VIX and breadth from core's Kite-built Insight data service (:8004), relayed by the
 // Orchestrator with its verdict (status, source timestamp). Not the remote reference feed. A failed refresh keeps
 // the last values and its reason (e.g. "Kite session expired"); the strip then marks every tile stale.
 export function useInsightIndices(ms = 60_000) {
