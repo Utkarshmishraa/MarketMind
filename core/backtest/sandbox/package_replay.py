@@ -94,7 +94,12 @@ def block(data_dir: Path | None, packages: list[dict] | None, cfg: dict | None =
                 books[leg.key] = quotes_from_packets(packets)
                 kind = NOT_CAPTURED if not packets else NO_DEPTH if not books[leg.key] else None
                 if kind:
-                    leg_gaps.append({"key": leg.key, "kind": kind})
+                    gap = {"key": leg.key, "kind": kind}
+                    # 16 Nov 2026 (P3): a day past the raw keep window says where its ticks went, not "not captured"
+                    note = _raw_day_note(root, p["at"]) if kind == NOT_CAPTURED and root else None
+                    if note:
+                        gap["why"] = note
+                    leg_gaps.append(gap)
         if leg_gaps:
             for g in leg_gaps:
                 gaps.setdefault(g["key"], {"key": g["key"], "kind": g["kind"], "packages": []})["packages"].append(p["id"])
@@ -118,7 +123,15 @@ def block(data_dir: Path | None, packages: list[dict] | None, cfg: dict | None =
             "data_gaps": sorted(gaps.values(), key=lambda g: g["key"]), "packages": rows}
 
 
+def _raw_day_note(root: Path, at: datetime) -> str | None:
+    from backtest.tools.raw_ticks import day_note
+    from shared.session import IST
+    return day_note(root, at.astimezone(IST).date())
+
+
 def _gap_words(g: dict) -> str:
+    if g["kind"] == NOT_CAPTURED and g.get("why"):
+        return f"{g['key']}: {g['why']}"
     if g["kind"] == NOT_CAPTURED:
         return f"{g['key']} not captured"
     if g["kind"] == NO_DEPTH:

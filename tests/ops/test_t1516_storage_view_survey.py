@@ -171,6 +171,31 @@ def test_storage_view_backups_last_result_failed_copy_and_paths_hidden(tmp_path)
     assert ss.backups(tmp_path / "none.jsonl", tmp_path / "none2.jsonl")["after_close"]["state"] == "none"
 
 
+def test_a_failed_external_step_is_its_own_row_and_never_fails_the_backup(tmp_path):
+    # 16 Nov 2026: the after-close copy was complete on D: but its external copy's rename failed; the page said
+    # "After-close copy: Failed". Now the D: backup and the external step are separate rows with separate states.
+    copies, nightly = tmp_path / "copies.jsonl", tmp_path / "nightly.jsonl"
+    _jsonl(copies, [
+        {"at": "2026-11-16T13:40:02Z", "mode": "after-close", "ok": True, "detail": "D:\\x\\2026-11-16 : 9 volumes", "day": "2026-11-16"},
+        {"at": "2026-11-16T13:41:00Z", "mode": "external-copy", "ok": False, "state": "failed", "exit": 1, "day": "2026-11-16",
+         "detail": "Rename-Item : Cannot create a file when that file already exists.",
+         "rerun": "powershell -NoProfile -ExecutionPolicy Bypass -File deploy\\docker\\Copy-BackupToDrive.ps1 -Kind volume-backup"},
+    ])
+    _jsonl(nightly, [{"at": "2026-11-15T23:00:02Z", "ok": True, "snapshot": "20261116-043003", "exit": 0},
+                     {"at": "2026-11-15T23:26:20Z", "event": "mirror", "exit": 0, "detail": "2 day(s) copied and verified"}])
+    rows = ss.backups(copies, nightly)
+    assert rows["after_close"]["state"] == "ok" and rows["after_close"]["day"] == "2026-11-16"
+    ext = rows["external"]
+    assert ext["state"] == "failed" and "copy of the after-close backup failed" in ext["detail"]
+    assert "Cannot create a file" in ext["detail"] and "Copy-BackupToDrive.ps1" in ext["detail"]
+    assert {s["name"]: s["state"] for s in ext["steps"]} == {"copy of the after-close backup": "failed", "market-data archive copy": "ok"}
+    # the recheck after the repair appends a true row: the newest row of that step decides
+    _jsonl(copies, [json.loads(line) for line in copies.read_text(encoding="utf-8").splitlines()] + [
+        {"at": "2026-11-16T17:00:00Z", "mode": "external-copy", "ok": True, "state": "ok", "day": "2026-11-16", "recheck": True,
+         "detail": "recheck: a verified copy of 2026-11-16 is on the external drive"}])
+    assert ss.backups(copies, nightly)["external"]["state"] == "ok"
+
+
 def test_storage_view_history_one_sample_per_day():
     s1 = {"day": "2026-10-22", "measured_at": "x", "stores": [{"id": "a", "state": "ok", "bytes": 100}]}
     s2 = {"day": "2026-10-23", "measured_at": "y", "stores": [{"id": "a", "state": "ok", "bytes": 160},

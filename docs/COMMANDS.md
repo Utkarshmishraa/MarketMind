@@ -699,11 +699,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Install-Volume
 # drive, SHA-256 checked there, newest 2 kept (-Keep). Stops nothing. Exit 2 = drive not attached. Double-click
 # Backup-MarketMind-Data.cmd does the same. -Verify <folder> re-checks a copy
 powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Copy-BackupToDrive.ps1 -Target E:\MarketMind-Backups
-# T-3026: give freed space in the Docker and WSL disk files back to D: (nothing inside them is deleted). PowerShell as administrator, stack at rest; refuses otherwise. -DryRun prints sizes. Start again: scripts\mm.ps1 start
+# T-3026: give freed space in the Docker and WSL disk files back to D: (nothing inside them is deleted). PowerShell as administrator, stack at rest; refuses otherwise (also under a deploy or the snapshot, near the snapshot or the trading morning). -DryRun runs every check and names the disk plan. Start again: scripts\mm.ps1 start
 powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Compact-Disks.ps1
 # Run one by hand (-Force: outside its window). Results: local-data\volume-backup\copies.jsonl (+ watchdog incidents on failure)
 powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Volume-Copy.ps1 -Mode safety -Force
 powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Volume-Copy.ps1 -Mode after-close
+# 16 Nov 2026: after a copy was repaired by hand, write the day's state again from the markers on D: and E: (new rows only)
+powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Volume-Copy.ps1 -Mode after-close -Recheck -Day 2026-11-16
+# The restore drill of the newest copy of each kind on the external drive, by hand (off-market; receipt E:\MarketMind-Backups\restore-drill.json)
+$env:PYTHONPATH = 'core'; .\.venv-win\Scripts\python.exe -m data_backup.snapshot external-drill --target E:\MarketMind-Backups --scratch-root E:\MarketMind-restore --force
 # What is in the volumes / the safety copies
 docker volume ls --filter name=marketmind-prod-
 docker run --rm -v marketmind-prod-safety:/s:ro marketmind/ideas:prod ls -la /s

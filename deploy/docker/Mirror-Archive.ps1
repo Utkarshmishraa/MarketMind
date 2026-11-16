@@ -24,7 +24,8 @@ jobs side removes the run's files, and then the package, only behind that receip
 param(
     [string]$Outbox = '',
     [string]$Target = 'E:\MarketMind-archive',
-    [string]$Now = ''        # tests: the receipt time
+    [string]$Now = '',       # tests: the receipt time
+    [int]$RawKeepSessions = -1   # tests; -1 = deploy\ops.conf ARCHIVE_RAW_KEEP_EXTERNAL_SESSIONS
 )
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -40,14 +41,24 @@ $drive = Split-Path -Qualifier $Target
 function Get-Hash([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLower() }
 function Get-ArchiveDays([string]$Root) {
     @(Get-ChildItem -LiteralPath $Root -Directory -ErrorAction SilentlyContinue |
-        Where-Object { ($_.Name -like 'date=*' -or $_.Name -eq 'base' -or $_.Name -like 'test-day=*' -or $_.Name -like 'setup-run=*') -and (Test-Path -LiteralPath (Join-Path $_.FullName 'manifest.json')) } |
+        Where-Object { ($_.Name -like 'date=*' -or $_.Name -eq 'base' -or $_.Name -like 'test-day=*' -or $_.Name -like 'setup-run=*' -or $_.Name -like 'gate-versions=*' -or $_.Name -like 'migration-backup=*') -and (Test-Path -LiteralPath (Join-Path $_.FullName 'manifest.json')) } |
         Sort-Object Name)
 }
-function Test-ArchiveFolder([string]$Dir) {
-    # every file the manifest lists with a checksum is there and matches it (an unreadable manifest: not verified)
+function Test-ArchiveFolder([string]$Dir, [switch]$WithExternalOnly) {
+    # every file the manifest lists with a checksum is there and matches it (an unreadable manifest: not verified).
+    # Review 17 Nov 2026 (A1): on the external drive also every external_only entry (the raw originals retired on D:,
+    # whose only copy is here), except the files raw-pruned.json records as removed by the raw retention below; a new
+    # receipt is then proof the drive still holds them, so the live store may delete its originals behind it
     try { $manifest = Get-Content -LiteralPath (Join-Path $Dir 'manifest.json') -Raw | ConvertFrom-Json } catch { return $false }
     if (-not $manifest -or -not @($manifest.files).Count) { return $false }
-    foreach ($f in @($manifest.files)) {
+    $entries = @($manifest.files)
+    if ($WithExternalOnly) {
+        $pruned = @()
+        $pr = Join-Path $Dir 'raw-pruned.json'
+        if (Test-Path -LiteralPath $pr) { try { $pruned = @((Get-Content -LiteralPath $pr -Raw | ConvertFrom-Json).files | ForEach-Object { $_.file }) } catch { return $false } }
+        $entries += @($manifest.external_only | Where-Object { $_ -and $pruned -notcontains $_.file })
+    }
+    foreach ($f in $entries) {
         if (-not $f.sha256) { continue }
         $path = Join-Path $Dir $f.file
         if (-not (Test-Path -LiteralPath $path) -or (Get-Hash $path) -ne $f.sha256) { return $false }
@@ -103,6 +114,8 @@ base\              the history held before the archive started (5-minute bars by
                    flagged 'suspect'; prices never changed.
 test-day=<run>\    one SIMULATED Test a day run: files\<path>.gz (report, events, its sandbox copy of the decisions store)
 setup-run=<run>\   one Test a setup run (RESEARCH): files\<path>.gz (its result and charts)
+gate-versions=<v>\ / migration-backup=<id>\   old backtest gate versions and pre-upgrade database copies packed by
+                   core/backtest/sandbox/store_retention.py (gzip files + manifest.json), removed on D: only behind the receipt
 
 Open with Python (pandas.read_parquet / duckdb), DuckDB, Polars, or Excel through Power Query (Parquet connector).
 "@ | Set-Content -LiteralPath $readme -Encoding utf8
@@ -118,7 +131,7 @@ foreach ($day in $days) {
         & robocopy $day.FullName $dest /E /XF $Receipt "$Receipt.tmp" /R:2 /W:5 /NFL /NDL /NJH /NJS /NP | Out-Null
         if ($LASTEXITCODE -ge 8) { $failed += "$($day.Name) (copy)"; continue }
         $same = (Test-Path -LiteralPath (Join-Path $dest 'manifest.json')) -and ((Get-Hash (Join-Path $dest 'manifest.json')) -eq (Get-Hash (Join-Path $day.FullName 'manifest.json')))
-        if ($same -and (Test-ArchiveFolder $dest)) { Write-Receipt $day.FullName $dest $false; $copied += $day.Name }
+        if ($same -and (Test-ArchiveFolder $dest -WithExternalOnly)) { Write-Receipt $day.FullName $dest $false; $copied += $day.Name }
         else { $failed += "$($day.Name) (external copy does not match)" }
     } catch { $failed += "$($day.Name) ($($_.Exception.Message))" }
 }
@@ -131,14 +144,53 @@ foreach ($ext in @(Get-ArchiveDays $Target | Where-Object { $_.Name -like 'date=
         if (Test-Path -LiteralPath $back) { $failed += "$($ext.Name) (a folder of that name is already in the outbox; not copied back)"; continue }
         $tmp = Join-Path $Outbox ".seed-$($ext.Name)"
         if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }   # this script's own unfinished copy
-        & robocopy $ext.FullName $tmp /E /R:2 /W:5 /NFL /NDL /NJH /NJS /NP | Out-Null
+        & robocopy $ext.FullName $tmp /E /XD raw_ticks /R:2 /W:5 /NFL /NDL /NJH /NJS /NP | Out-Null
         if ($LASTEXITCODE -ge 8 -or -not (Test-ArchiveFolder $tmp)) { $failed += "$($ext.Name) (copy back to D:)"; continue }
         Rename-Item -LiteralPath $tmp -NewName $ext.Name
         Write-Receipt $back $ext.FullName $true
         $seeded += $ext.Name
     } catch { $failed += "$($ext.Name) ($($_.Exception.Message))" }
 }
+# Storage audit 16 Nov 2026 (P14, lead): the whole raw originals (3.3 GB a session) are kept on the external drive for
+# deploy\ops.conf ARCHIVE_RAW_KEEP_EXTERNAL_SESSIONS sessions (archive days that still hold raw originals there), not
+# forever. An older day's raw_ticks\ files go, oldest first, only when ALL of these hold: its D: manifest no longer lists
+# them (retired on D:, kept as external_only), its manifest lists the reduced kept set, bars and summary (kept forever)
+# and those files verify on the drive, and a NEWER raw day has a verified copy (its receipt). One record per day:
+# raw-pruned.json in that drive folder (file, SHA-256, when, why). Nothing else in the day is touched.
+$prunedRaw = @()
+try {
+    . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')   # Get-MmOpsNumber
+    $keepExt = if ($RawKeepSessions -ge 0) { $RawKeepSessions } else { [int](Get-MmOpsNumber -Key 'ARCHIVE_RAW_KEEP_EXTERNAL_SESSIONS' -Default 20) }
+    $rawOnE = @(Get-ChildItem -LiteralPath $Target -Directory -Filter 'date=*' -ErrorAction SilentlyContinue |
+        Where-Object { @(Get-ChildItem -LiteralPath (Join-Path $_.FullName 'raw_ticks') -Filter '*.parquet' -File -ErrorAction SilentlyContinue).Count } |
+        Sort-Object Name)
+    if ($keepExt -gt 0 -and $rawOnE.Count -gt $keepExt) {
+        $newerVerified = @($rawOnE | Where-Object { Test-Mirrored (Join-Path $Outbox $_.Name) } | ForEach-Object Name)
+        foreach ($old in @($rawOnE[0..($rawOnE.Count - $keepExt - 1)])) {
+            if (-not @($newerVerified | Where-Object { $_ -gt $old.Name }).Count) { continue }
+            $dManifest = Join-Path (Join-Path $Outbox $old.Name) 'manifest.json'
+            if (-not (Test-Path -LiteralPath $dManifest)) { continue }
+            $dm = Get-Content -LiteralPath $dManifest -Raw | ConvertFrom-Json
+            if (@($dm.files | Where-Object { $_.dataset -eq 'raw_ticks' }).Count) { continue }   # not retired on D: yet
+            $reduced = @($dm.files | Where-Object { $_.dataset -in @('raw_kept', 'raw_bars_1m', 'raw_minute_summary') })
+            if ($reduced.Count -lt 3) { continue }                                                 # no reduced copy: keep
+            $ok = $true
+            foreach ($f in $reduced) { $p = Join-Path $old.FullName $f.file; if (-not (Test-Path -LiteralPath $p) -or (Get-Hash $p) -ne $f.sha256) { $ok = $false } }
+            if (-not $ok) { continue }
+            $gone = @()
+            foreach ($file in @(Get-ChildItem -LiteralPath (Join-Path $old.FullName 'raw_ticks') -Filter '*.parquet' -File)) {
+                $gone += [ordered]@{ file = "raw_ticks/$($file.Name)"; sha256 = (Get-Hash $file.FullName); bytes = $file.Length }
+                Remove-Item -LiteralPath $file.FullName -Force
+            }
+            [ordered]@{ schema = 'mm.archive_raw_pruned.v1'; day = $old.Name; at = $(if ($Now) { $Now } else { (Get-Date).ToString('o') })
+                        kept_sessions = $keepExt; files = $gone
+                        why = "older than the newest $keepExt raw days on this drive; the reduced kept set, bars and summary stay (verified)" } |
+                ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $old.FullName 'raw-pruned.json') -Encoding utf8
+            $prunedRaw += $old.Name
+        }
+    }
+} catch { $failed += "raw retention on the drive ($($_.Exception.Message))" }
 $left = Get-Waiting
-Write-Status ($(if ($failed.Count) { 'VERIFY_FAILED' } else { 'OK' })) $copied $left ($(if ($failed.Count) { "checksum or copy failed for: $($failed -join ', ') (kept in the outbox, no receipt)" } else { '' })) $seeded
+Write-Status ($(if ($failed.Count) { 'VERIFY_FAILED' } else { 'OK' })) $copied $left ($(if ($failed.Count) { "checksum or copy failed for: $($failed -join ', ') (kept in the outbox, no receipt)" } elseif ($prunedRaw.Count) { "raw originals older than the kept sessions removed from the drive: $($prunedRaw -join ', ')" } else { '' })) $seeded
 Write-Host "Archive mirror: copied and verified $($copied.Count) day(s) to $Target; copied back $($seeded.Count); failed $($failed.Count); waiting $(@($left).Count)."
 if ($failed.Count) { exit 1 }

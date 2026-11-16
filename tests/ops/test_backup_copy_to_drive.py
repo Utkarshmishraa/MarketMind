@@ -22,7 +22,8 @@ def test_only_verified_sources_and_never_the_live_stack():
     for forbidden in ("& docker", "docker stop", "/MIR", "/PURGE", "Get-ChangeFreezeHold"):
         assert forbidden not in text, forbidden                      # reads finished copies only: nothing stopped
     # the copy is finished (renamed from .partial) only after every file matched its manifest
-    assert text.index("Test-Copy $partial") < text.index("Rename-Item -LiteralPath $partial")
+    # (16 Nov 2026: the rename is Complete-CopyName, which also settles a name clash; tested in Test-CopyBackupToDrive.ps1)
+    assert text.index("Test-Copy $partial") < text.index("Complete-CopyName -Partial $partial")
     # retention touches only this script's own verified copies
     assert "COPIED_FROM" in text.split("# retention:", 1)[1]
 

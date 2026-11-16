@@ -388,15 +388,61 @@ def backups(copies: Path, nightly: Path) -> dict:
     safety, safety_ok = _last(rows, lambda r: r.get("mode") == "safety")
     snaps = _jsonl(nightly)
     snap, snap_ok = _last(snaps, lambda r: "ok" in r and r.get("event") is None)
-    mirror = next((r for r in reversed(snaps) if r.get("event") == "mirror"), None)
     return {
         "after_close": _kind_row(after, after_ok, day=(after or {}).get("day"), files=(after or {}).get("files")),
         "safety": _kind_row(safety, safety_ok, databases=(safety or {}).get("databases")),
         "nightly": _kind_row(snap, snap_ok, snapshot=(snap or {}).get("snapshot")),
-        "external": ({"state": "none", "at": None, "detail": "no external-drive copy recorded"} if not mirror else
-                     {"state": "waiting" if "not connected" in str(mirror.get("detail", "")) or mirror.get("exit") not in (0, None)
-                      else "ok", "at": mirror.get("at"), "detail": _words(mirror.get("detail"))}),
+        "external": external_row(rows, snaps),
     }
+
+
+# the steps that write to the external drive, each with its own row (16 Nov 2026: a failed external step used to fail
+# the backup it copies, or was not shown at all): (where, how to pick its newest row, plain name)
+EXTERNAL_STEPS = (
+    ("copies", lambda r: r.get("mode") == "external-copy", "copy of the after-close backup"),
+    ("nightly", lambda r: r.get("event") == "external_copy", "copy of the nightly snapshot"),
+    ("nightly", lambda r: r.get("event") == "external_drill", "restore check of the copies on the drive"),
+    ("nightly", lambda r: r.get("event") == "mirror", "market-data archive copy"),
+)
+
+
+def _step_state(row: dict) -> str:
+    if row.get("state") in ("ok", "waiting", "failed"):
+        return row["state"]
+    text = str(row.get("detail", ""))
+    if "not connected" in text or "not attached" in text or row.get("exit") == 2:
+        return "waiting"
+    return "ok" if row.get("exit") == 0 or row.get("ok") is True else "failed"
+
+
+def external_row(copies_rows: list[dict], nightly_rows: list[dict]) -> dict:
+    """The external drive's state from the newest row of each step that writes to it: failed when any step's newest row
+    failed (named in plain words with the command to run it again), waiting when the drive was not attached, else ok."""
+    steps = []
+    for where, pick, name in EXTERNAL_STEPS:
+        row = next((r for r in reversed(copies_rows if where == "copies" else nightly_rows) if pick(r)), None)
+        if row:
+            steps.append((name, _step_state(row), row))
+    if not steps:
+        return {"state": "none", "at": None, "detail": "no external-drive copy recorded"}
+    failed = [s for s in steps if s[1] == "failed"]
+    waiting = [s for s in steps if s[1] == "waiting"]
+    at = max(str(r.get("at") or "") for _n, _s, r in steps) or None
+    if failed:
+        parts = []
+        for name, _state, row in failed:
+            why = _words(row.get("detail"), 160) or f"exit code {row.get('exit')}"
+            rerun = f"; run it again: {row['rerun']}" if row.get("rerun") else ""
+            parts.append(f"{name} failed: {why}{rerun}")
+        return {"state": "failed", "at": at, "detail": _words("; ".join(parts), 480), "steps": _steps(steps)}
+    if waiting:
+        return {"state": "waiting", "at": at, "detail": _words(waiting[-1][2].get("detail")), "steps": _steps(steps)}
+    newest = max(steps, key=lambda s: str(s[2].get("at") or ""))
+    return {"state": "ok", "at": at, "detail": _words(newest[2].get("detail")), "steps": _steps(steps)}
+
+
+def _steps(steps) -> list[dict]:
+    return [{"name": n, "state": s, "at": r.get("at")} for n, s, r in steps]
 
 
 def _tail_text(path: Path, limit: int = 4096) -> str | None:

@@ -232,13 +232,58 @@ tree that verifies and restores file by file (the restore drill decompresses and
 the 5 Nov copy: the full tree 12.8 GB is 5.4 GB compressed, and a day changes about 5.4 GB raw = about 1.3 GB written.
 The nightly snapshot is copied to the external drive right after it verified, and older snapshots on D: are deleted
 only once that copy exists (`Snapshot-Retention.ps1`).
-T-3541: the nightly snapshot then runs the restore drill of the newest copy ON the external drive itself
-(`python -m data_backup.snapshot external-drill --target E:\MarketMind-Backups`, from `core`): it restores that copy into
-a new `restore-drill-<time>` folder on the drive, re-checks every file, database integrity and row counts and that every
-manifest is finished, and writes its own receipt `restore-drill.json` (history `restore-drill.jsonl`) next to the copies;
-the copy and the live data are never changed. Off-market only (shared.session), at most every
-`deploy/ops.conf` `EXTERNAL_DRILL_EVERY_DAYS` (7) days after a passed drill; a failed one is tried again the next night and
-its scratch folder is kept for inspection (one `external_drill` line in `local-data/snapshots/nightly.jsonl`).
+T-3541: the nightly snapshot then runs the restore drill of the copies ON the external drive itself
+(`python -m data_backup.snapshot external-drill --target E:\MarketMind-Backups --scratch-root E:\MarketMind-restore`, from
+`core`): since 16 Nov 2026 it takes the newest finished copy (COPIED_FROM) of EACH kind, the nightly snapshot and the
+after-close volume backup, restores each into a new `restore-drill-<time>` folder under `E:\MarketMind-restore`, re-checks
+every file's bytes, every database's integrity and row counts and that every manifest is finished, deletes each restored
+tree once it passed (room for the largest one only) and writes its receipt `restore-drill.json` (history
+`restore-drill.jsonl`, one entry per kind under `copies`) next to the copies; the copies and the live data are never
+changed. Off-market only (shared.session), at most every `deploy/ops.conf` `EXTERNAL_DRILL_EVERY_DAYS` (7) days after a
+passed drill; a failed one is tried again the next night, keeps its scratch folder for inspection and raises a plain
+incident (one `external_drill` line in `local-data/snapshots/nightly.jsonl`). Run it by hand off-market with `--force`.
+
+What each backup holds, and which one a recovery needs (16 Nov 2026):
+
+| Backup | Where | Holds | Leaves out |
+|---|---|---|---|
+| Hourly safety copy | volume `marketmind-prod-safety` (newest 1) | every SQLite database (online backup) and today's live tape/bar files, in session only | everything else; not a full tree, never copied off the PC |
+| After-close volume backup (16:10) | `local-data/volume-backup/<date>/<volume>/`, then `E:\MarketMind-Backups\<PC>-volume-backup-<date>` | every data volume of `data-volumes.json` with `copy` (all but the web cache), one verified snapshot per volume, laid out by volume key | secrets, each volume's refetchable caches (T-1558), the raw capture originals and replay-check (P2), the host bind folders |
+| Nightly snapshot (04:30) | `local-data/snapshots/<stamp>/`, then `E:\MarketMind-Backups\<PC>-snapshot-<stamp>` | the data root with every volume laid over its old folder name, so the night's job results too, plus the host bind folders under the data root (morning check and the others above; secret files left out) | secrets (Kite env file, service and client tokens), refetchable caches, the raw capture originals and replay-check (P2), the web cache |
+
+Since 16 Nov 2026 (storage audit P2) both the after-close backup and the nightly snapshot also leave out the whole raw
+capture originals (`replay-data/market_minds/raw/date=*/raw-*.parquet`, about 3.3 GB a session; their reduced copy
+`raw/date=*/reduced/` stays in) and the 8 Nov replay investigation (`jobs-state/replay-check`, read by nothing). The one
+list is the storage registry `core/config/storage_stores.json` (`snapshot.excluded` with `paths`); each manifest names
+it (`excluded_patterns`). The raw originals reach the external drive by their own path: the Kite archive
+(`E:\MarketMind-archive\date=<day>\raw_ticks`, Mirror-Archive.ps1, verified file by file), kept there with
+`deploy/ops.conf` ARCHIVE_RAW_KEEP_EXTERNAL_SESSIONS = 0 (every day kept whole; a number N keeps N sessions, then only
+the reduced kept set, bars and summary, `raw-pruned.json` saying what went: the owner decides). On the live volume the whole raw day stays
+`signal_engine.yaml` `capture.keep_raw_sessions` (3) sessions; the D: outbox copy goes as soon as its external receipt
+verifies and the live originals are gone. A reader of an older day (the Test-a-day package block) says "raw ticks for <day> are archived on the
+external drive" instead of failing.
+
+A full recovery of the live databases uses the newest verified **after-close volume backup**, plus two things it no
+longer carries: the raw capture days from the Kite archive on the external drive (copy `date=<day>\raw_ticks\*.parquet`
+back to `market_minds/raw/date=<day>/` for the days a replay needs). The F&O end-of-day store stays in every backup
+(its source, the bhavcopy zips in `local-data/bhavcopy-inbox/fo`, is on D: only and in no backup or mirror). The weekly external restore drill proves both backup kinds (the newest
+snapshot copy and the newest volume-backup copy); the Kite archive days are verified by Mirror-Archive.ps1 each night.
+The volume backup itself: it is per volume, so each
+`<date>\<volume>` folder restores one-to-one into its named volume (`data_backup.snapshot drill --backup <folder>\<volume>
+--scratch <new folder>` restores and verifies it; then copy the restored tree into the empty volume with the stack
+stopped, as `docs/COMMANDS.md` Data volumes shows), and it is the copy replays read. The nightly snapshot is the newer
+point in time (it adds the night's job results and the host folders); use it when the volume backup is older or damaged,
+mapping each folder back by `data-volumes.json` `host_dir`. Neither holds a secret: after a restore enter the Kite key and
+log in again in Settings and run `-Action aiad-token`. A day or snapshot that is only on the external drive (moved there
+by hand, finished with its receipt) counts as kept there (`Snapshot-Retention.ps1` names them, `kept_external`).
+
+Results are recorded per part (16 Nov 2026): the D: backup's row says what the D: backup did, and every step that writes
+to the external drive has its own row (`copies.jsonl` mode `external-copy`; `nightly.jsonl` events `external_copy`,
+`external_drill`, `mirror`), so a failed external step never marks a finished backup failed; the page's External drive
+row names the failed step, its reason and the command to run it again. After repairing a copy by hand, write the day's
+state again from the markers: `powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Volume-Copy.ps1 -Mode
+after-close -Recheck [-Day yyyy-MM-dd]` (appends new rows, never edits old ones). A folder of the final name already on
+the drive is accepted when it is the same backup verified file by file, else moved aside as `<name>.replaced-<time>`.
 The live checkout is `D:\MarketMind`, so the host data root is `D:\MarketMind\local-data` (git-ignored). Disk: the volumes grow inside the Docker Desktop disk (C: unless
 its data root was moved): check with `docker system df -v`. Commands, rollback and restore: `docs/COMMANDS.md`, Data volumes.
 The WSL paths (`/opt/mia/...`, `/var/lib/mia/...`) and the WSL permission tooling (`marketmind perms`, runtime-perms and

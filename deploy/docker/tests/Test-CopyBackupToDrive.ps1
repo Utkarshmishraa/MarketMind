@@ -87,6 +87,40 @@ try {
     Set-Content -LiteralPath (Join-Path $gzDay 'COMPLETE') -Value 'done' -Encoding ascii
     Check ((Copy-Run @('-Target', (Join-Path $work 'gz-target'), '-LocalData', (Join-Path $work 'gz-data'), '-AllowSameDrive')) -eq 0) 'a compressed entry verifies under its stored name'
 
+    # 16 Nov 2026 (the after-close copy failed on "Rename-Item : Cannot create a file when that file already exists"): a
+    # folder of the final name made by hand. Old code copied for hours and then failed the rename.
+    $clashData = Join-Path $work 'clash-data'; $clashDay = Join-Path $clashData 'volume-backup\2026-11-16'
+    New-Snap (Join-Path $clashDay 'tracker-state') 'tracker.sqlite3' 'clash db' $t0
+    Set-Content -LiteralPath (Join-Path $clashDay 'COMPLETE') -Value 'done' -Encoding ascii
+    $clashTarget = Join-Path $work 'clash-target'; $clashFinal = Join-Path $clashTarget "$env:COMPUTERNAME-volume-backup-2026-11-16"
+    New-Item -ItemType Directory -Force -Path $clashTarget | Out-Null
+    Copy-Item -LiteralPath $clashDay -Destination $clashFinal -Recurse   # the same backup, copied by hand (no COPIED_FROM)
+    Check ((Copy-Run @('-Target', $clashTarget, '-LocalData', $clashData, '-AllowSameDrive')) -eq 0) 'a hand copy of the same backup under the final name is a success'
+    Check (Test-Path -LiteralPath (Join-Path $clashFinal 'COPIED_FROM')) 'the verified hand copy is marked COPIED_FROM'
+    Check (-not (Test-Path -LiteralPath "$clashFinal.partial")) 'no duplicate .partial is left'
+    $cs = Get-Content -LiteralPath (Join-Path $clashTarget 'copy_status.json') -Raw | ConvertFrom-Json
+    Check ($cs.state -eq 'OK' -and $cs.note -match 'by hand') "status names the hand copy (got $($cs.note))"
+    # review 17 Nov 2026 (D2): a hand copy with one volume lacking its COMPLETE is not accepted as verified
+    $twoData = Join-Path $work 'two-data'; $twoDay = Join-Path $twoData 'volume-backup\2026-11-15'
+    New-Snap (Join-Path $twoDay 'tracker-state') 'tracker.sqlite3' 'a db' $t0
+    New-Snap (Join-Path $twoDay 'orchestrator-state') 'orch.sqlite3' 'b db' $t0
+    Set-Content -LiteralPath (Join-Path $twoDay 'COMPLETE') -Value 'done' -Encoding ascii
+    $twoTarget = Join-Path $work 'two-target'; $twoFinal = Join-Path $twoTarget "$env:COMPUTERNAME-volume-backup-2026-11-15"
+    New-Item -ItemType Directory -Force -Path $twoTarget | Out-Null
+    Copy-Item -LiteralPath $twoDay -Destination $twoFinal -Recurse
+    Remove-Item -LiteralPath (Join-Path $twoFinal 'orchestrator-state\COMPLETE')
+    Check ((Copy-Run @('-Target', $twoTarget, '-LocalData', $twoData, '-AllowSameDrive')) -eq 0) 'a hand copy with an unfinished volume is copied again'
+    Check (@(Get-ChildItem -LiteralPath $twoTarget -Directory -Filter "$env:COMPUTERNAME-volume-backup-2026-11-15.replaced-*").Count -eq 1 -and (Test-Path -LiteralPath (Join-Path $twoFinal 'orchestrator-state\COMPLETE'))) 'the unfinished hand copy is moved aside (old code: given COPIED_FROM)'
+
+    # a different (damaged) folder under the final name: moved aside, never deleted, and the new copy takes the name
+    Remove-Item -LiteralPath $clashFinal -Recurse -Force
+    Copy-Item -LiteralPath $clashDay -Destination $clashFinal -Recurse
+    Set-Content -LiteralPath (Join-Path $clashFinal 'tracker-state\data\tracker.sqlite3') -Value 'rotten' -Encoding ascii
+    Check ((Copy-Run @('-Target', $clashTarget, '-LocalData', $clashData, '-AllowSameDrive')) -eq 0) 'a damaged folder under the final name does not fail the copy'
+    $aside = @(Get-ChildItem -LiteralPath $clashTarget -Directory -Filter "$env:COMPUTERNAME-volume-backup-2026-11-16.replaced-*")
+    Check ($aside.Count -eq 1 -and (Get-Content -LiteralPath (Join-Path $aside[0].FullName 'tracker-state\data\tracker.sqlite3') -Raw) -match 'rotten') 'the damaged folder is kept aside as .replaced-<time>'
+    Check ((Get-Content -LiteralPath (Join-Path $clashFinal 'tracker-state\data\tracker.sqlite3') -Raw) -eq 'clash db' -and (Test-Path -LiteralPath (Join-Path $clashFinal 'COPIED_FROM'))) 'the final name holds the new verified copy'
+
     # a source whose file does not match its manifest: no finished copy, exit 1
     $bad = Join-Path $work 'bad-data'
     $badDay = Join-Path $bad 'volume-backup\2026-10-25'

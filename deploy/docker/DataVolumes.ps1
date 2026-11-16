@@ -62,6 +62,23 @@ function Get-MmNewestExternalCopy {
     return ''
 }
 
+function Get-MmExternalKeptSnapshots {
+    # 16 Nov 2026 (the snapshots of 11-16 Nov were moved from D: to the external drive by hand, robocopy /MOVE): the
+    # nightly snapshots of this PC that are KEPT on the external drive: <External>\<PC>-snapshot-<stamp>, finished
+    # (COMPLETE) with a receipt (COPIED_FROM: Copy-BackupToDrive verified every file; or DRILL_OK: its restore drill
+    # passed). Stamps, oldest first; none when the drive is not attached. A status answer only: retention on D: still
+    # deletes only behind COPIED_FROM (Get-MmBackupKeepPlan).
+    param([string]$External, [string]$Computer = $env:COMPUTERNAME)
+    if ($External -notmatch '^[A-Za-z]:') { return @() }
+    if (-not (Test-Path -LiteralPath "$($External.Substring(0, 2))\") -or -not (Test-Path -LiteralPath $External)) { return @() }
+    $prefix = "$Computer-snapshot-"
+    return @(Get-ChildItem -LiteralPath $External -Directory | Where-Object {
+        $_.Name.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) -and $_.Name.Substring($prefix.Length) -match '^\d{8}-\d{6}$' -and
+        (Test-Path -LiteralPath (Join-Path $_.FullName 'COMPLETE')) -and
+        ((Test-Path -LiteralPath (Join-Path $_.FullName 'COPIED_FROM')) -or (Test-Path -LiteralPath (Join-Path $_.FullName 'DRILL_OK')))
+    } | ForEach-Object { $_.Name.Substring($prefix.Length) } | Sort-Object)
+}
+
 function Get-MmBackupKeepPlan {
     # Owner 16 Nov 2026 (D: must keep 150 GB free), over the owner's rule of 6 Nov ("data on D drive only to be deleted
     # once a copy is done on external drive"): which of the VERIFIED backups on D: (-Names: day folders or snapshot

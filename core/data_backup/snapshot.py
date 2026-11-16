@@ -44,6 +44,10 @@ its own receipt next to the copies (``restore-drill.json``, history in ``restore
 It runs off-market only (shared.session ``quiet_since``, between manifests too), at most every ``--every-days`` days
 after a passed drill (a failed one is tried again the next night); a passed drill's scratch folder is deleted, a failed
 one is kept for inspection (only the newest; an older one this tool made is deleted first).
+16 Nov 2026 (committee review: a restore from the drive was never proven): it drills the newest completed copy of EACH
+kind on the drive (``<PC>-snapshot-<stamp>`` and ``<PC>-volume-backup-<day>``), one after the other, each restored tree
+deleted once it passed (so the scratch disk needs room for the largest one only); the receipt lists every kind in
+``copies`` and passes only when every kind passed. The volume backup is the one a recovery of the live databases uses.
 
 SQLite note (CLAUDE.md shared-plumbing rule): connect_db() sets WAL on the database it opens, which is a write; this
 tool must not write to a live source database, so it opens sources read-only (mode=ro) with a busy timeout instead.
@@ -55,6 +59,7 @@ import fnmatch
 import hashlib
 import json
 import os
+import re
 import shutil
 import sqlite3
 import sys
@@ -99,7 +104,29 @@ def cache_exclusions(catalogue: Path = CATALOGUE) -> dict[str, str]:
     return out
 
 
+def backup_exclusions(catalogue: Path = CATALOGUE) -> dict[str, str]:
+    """Storage audit 16 Nov 2026 (P2): {<volume>/<glob>: why} of the stores whose ``snapshot`` entry names ``paths``:
+    files the after-close backup and the nightly snapshot leave out because they reach the external drive by another
+    path (the raw capture originals, through the Kite archive), are rebuilt from a source kept on D: (fo_eod from the
+    bhavcopy zips) or are read by nothing. ``**`` matches any depth. Same reading rule as ``cache_exclusions``."""
+    try:
+        stores = json.loads(catalogue.read_text(encoding="utf-8"))["stores"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+    out = {}
+    for store in stores:
+        snap = store.get("snapshot") or {}
+        if snap.get("excluded") is not True or not snap.get("paths"):
+            continue
+        vols = store["volume"] if isinstance(store["volume"], list) else [store["volume"]]
+        for vol in vols:
+            for path in snap["paths"]:
+                out[f"{vol}/{path}".replace("**", "*")] = str(snap.get("why", ""))
+    return out
+
+
 SKIPPED_FILES = cache_exclusions()
+SKIPPED_PATTERNS = backup_exclusions()
 SQLITE_HEADER = b"SQLite format 3\x00"
 BUSY_MS = 30_000
 # T-3028: stored gzip-compressed, level 1. Measured 6 Nov 2026 on the 5 Nov after-close copy (12.76 GB, sampled per
@@ -143,7 +170,8 @@ def source_files(source: Path, include_secrets: bool = False, volume: str = "") 
                 continue
             if not include_secrets and is_secret(name):
                 continue
-            if (prefix / rel_root / name).as_posix() in SKIPPED_FILES:
+            rel = (prefix / rel_root / name).as_posix()
+            if rel in SKIPPED_FILES or any(fnmatch.fnmatchcase(rel, p) for p in SKIPPED_PATTERNS):
                 continue
             out.append(Path(root) / name)
     return out
@@ -305,7 +333,7 @@ def snapshot(source: Path, dest: Path, include_secrets: bool = False, clock=time
             vanished.append(rel.as_posix())
     manifest = {"schema": 1, "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "source": str(source),
                 "includes_secrets": include_secrets, "excluded_dirs": sorted(SKIPPED_DIRS),
-                "excluded_files": sorted(SKIPPED_FILES), "files": entries, "vanished": vanished,
+                "excluded_files": sorted(SKIPPED_FILES), "excluded_patterns": sorted(SKIPPED_PATTERNS), "files": entries, "vanished": vanished,
                 "databases": sum(1 for e in entries if e["kind"] == "sqlite"), "bytes": sum(e["bytes"] for e in entries),
                 "seconds": round(clock() - started, 1),
                 # T-3028: what this copy wrote itself (the rest are hard links to the base's verified files)
@@ -367,6 +395,8 @@ def drill(backup: Path, scratch: Path, clock=time.monotonic, floor_gb: float | N
     if refusal:
         return {"ok": False, "refused": True, "problems": [refusal]}
     import gzip
+    import zlib
+    unreadable = []
     for e in manifest["files"]:   # T-3028: every file back under its original name, decompressed
         target = scratch / e["path"]
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -374,11 +404,19 @@ def drill(backup: Path, scratch: Path, clock=time.monotonic, floor_gb: float | N
         if not stored.exists():
             continue   # verify reports it missing
         if e.get("stored"):
-            with gzip.open(stored, "rb") as fh, target.open("wb") as out:
-                shutil.copyfileobj(fh, out, 1 << 20)
+            # 16 Nov 2026: a damaged compressed copy (bit rot on the drive) raised here and the drill ended with no
+            # receipt; it is a finding of the drill, named, and the restore goes on with the next file
+            try:
+                with gzip.open(stored, "rb") as fh, target.open("wb") as out:
+                    shutil.copyfileobj(fh, out, 1 << 20)
+            except (OSError, EOFError, zlib.error) as exc:
+                unreadable.append(f"{e['path']}: the stored copy does not decompress ({type(exc).__name__})")
         else:
             shutil.copy2(stored, target)
     result = verify(backup, root=scratch)
+    if unreadable:
+        result["problems"] = unreadable + result["problems"]
+        result["ok"] = False
     result["restore_seconds"] = round(clock() - started, 1)
     return result
 
@@ -459,18 +497,103 @@ def external_drill(target: Path, now: datetime, *, scratch_root: Path | None = N
     started = clock()
     receipt: dict = {"schema": DRILL_SCHEMA, "at": now.astimezone(timezone.utc).isoformat(timespec="seconds"),
                      "copy": None, "ok": False, "problems": [], "manifests": 0, "files": 0, "databases": 0, "rows": 0,
-                     "scratch": None, "scratch_kept": False}
+                     "scratch": None, "scratch_kept": False, "copies": []}
     problems: list[str] = receipt["problems"]
-    copies = external_copies(target)
-    if not copies:
+    newest = newest_copy_per_kind(external_copies(target))
+    if not newest:
         problems.append(f"no completed copy (COPIED_FROM) under {target}")
         _write_receipt(target, receipt)
         return receipt
-    copy = copies[-1]
-    receipt["copy"] = copy.name
+    receipt["copy"] = ", ".join(c.name for c in newest)
+    root = Path(scratch_root) if scratch_root is not None else target
+    # its scratch is on the external drive (no live data there; the room check below): the D: floor does not apply
+    floor = 0.0 if scratch_root is None or Path(root).anchor.lower() == Path(target).anchor.lower() else None
+    plans = []
+    for copy in newest:   # the expected files of each kind: every manifest finished and listing files
+        found, label_problems = _copy_manifests(copy)
+        problems.extend(label_problems)
+        plans.append((copy, found))
+        receipt["manifests"] += len(found)
+    scratch = root / f"restore-drill-{now.astimezone(timezone.utc):%Y%m%d-%H%M%S}"
+    resolved = scratch.resolve()
+    if any(resolved == c.resolve() or c.resolve() in resolved.parents for c in newest):
+        problems.append("the scratch folder would be inside the copy: refused")
+    largest = max((_restored_bytes(found) for _c, found in plans), default=0)
+    try:
+        free = shutil.disk_usage(root if root.exists() else _first_existing(root)).free
+    except OSError:
+        free = None
+    if free is not None and free < largest * DRILL_SPACE_FACTOR:
+        problems.append(f"not enough space on the scratch disk: {free / 2**30:.1f} GB free, "
+                        f"{largest * DRILL_SPACE_FACTOR / 2**30:.1f} GB needed")
+    if problems:
+        receipt["restore_seconds"] = round(clock() - started, 1)
+        _write_receipt(target, receipt)
+        return receipt
+    if root.is_dir():
+        for old in root.glob("restore-drill-*"):   # an earlier failed drill's kept scratch (made by this tool only)
+            if old.is_dir() and (old / DRILL_SCRATCH_MARK).exists():
+                shutil.rmtree(old, ignore_errors=True)
+    scratch.mkdir(parents=True)
+    (scratch / DRILL_SCRATCH_MARK).write_text(receipt["copy"], encoding="utf-8")
+    receipt["scratch"] = str(scratch)
+    stopped = False
+    for copy, found in plans:
+        part = {"kind": copy_kind(copy.name), "copy": copy.name, "ok": False, "files": 0, "databases": 0, "rows": 0,
+                "problems": []}
+        receipt["copies"].append(part)
+        kind_started = clock()
+        restored = scratch / "restored" / copy.name if len(plans) > 1 else scratch / "restored"
+        for folder, rel, _body in found:
+            why = held(now + timedelta(seconds=clock() - started))   # the market may open while it runs
+            if why:
+                part["problems"].append(f"stopped before {rel or copy.name}: {why}")
+                stopped = True
+                break
+            result = drill(folder, restored / rel if rel else restored, clock=clock, floor_gb=floor)
+            for key in ("files", "databases", "rows"):
+                part[key] += result.get(key, 0)
+            part["problems"].extend(f"{rel + ': ' if rel else ''}{p}" for p in result.get("problems", []))
+        part["ok"] = not part["problems"]
+        part["restore_seconds"] = round(clock() - kind_started, 1)
+        for key in ("files", "databases", "rows"):
+            receipt[key] += part[key]
+        prefix = f"{copy.name}: " if len(plans) > 1 else ""
+        problems.extend(prefix + p for p in part["problems"])
+        del part["problems"][20:]
+        if part["ok"] and len(plans) > 1:
+            shutil.rmtree(restored, ignore_errors=True)   # room for the next kind: only the largest needs to fit
+        if stopped:
+            break
+    receipt["ok"] = not problems and len(receipt["copies"]) == len(plans)
+    del problems[20:]
+    if receipt["ok"]:
+        shutil.rmtree(scratch, ignore_errors=True)
+    else:
+        receipt["scratch_kept"] = True
+    receipt["restore_seconds"] = round(clock() - started, 1)
+    _write_receipt(target, receipt)
+    return receipt
+
+
+def copy_kind(name: str) -> str:
+    """The backup kind of a copy on the drive from its name (<PC>-<kind>-<name>, Copy-BackupToDrive.ps1)."""
+    match = re.search(r"-(snapshot|volume-backup)-", name)
+    return match.group(1) if match else "other"
+
+
+def newest_copy_per_kind(copies: list[Path]) -> list[Path]:
+    """The newest completed copy of each kind (``copies`` oldest first), in kind order: snapshot, volume-backup, other."""
+    newest: dict[str, Path] = {}
+    for copy in copies:
+        newest[copy_kind(copy.name)] = copy
+    return [newest[k] for k in ("snapshot", "volume-backup", "other") if k in newest]
+
+
+def _copy_manifests(copy: Path) -> tuple[list[tuple[Path, str, dict]], list[str]]:
     folders = manifest_folders(copy)
-    manifests = []
-    for folder in folders:   # the expected files: every manifest finished and listing files
+    found, problems = [], []
+    for folder in folders:
         rel = "" if folder == copy else folder.relative_to(copy).as_posix()
         label = rel or copy.name
         if not (folder / "COMPLETE").exists():
@@ -484,54 +607,20 @@ def external_drill(target: Path, now: datetime, *, scratch_root: Path | None = N
         if not body.get("files"):
             problems.append(f"{label}: the manifest lists no files")
             continue
-        manifests.append((folder, rel, body))
+        found.append((folder, rel, body))
     if not folders:
         problems.append(f"{copy.name}: no manifest.json")
-    receipt["manifests"] = len(manifests)
-    root = Path(scratch_root) if scratch_root is not None else target
-    need = sum(e.get("raw_bytes", e.get("bytes", 0)) for _f, _r, m in manifests for e in m["files"])
-    try:
-        free = shutil.disk_usage(root).free
-    except OSError:
-        free = None
-    if free is not None and free < need * DRILL_SPACE_FACTOR:
-        problems.append(f"not enough space on the scratch disk: {free / 2**30:.1f} GB free, "
-                        f"{need * DRILL_SPACE_FACTOR / 2**30:.1f} GB needed")
-    scratch = root / f"restore-drill-{now.astimezone(timezone.utc):%Y%m%d-%H%M%S}"
-    resolved = scratch.resolve()
-    if resolved == copy.resolve() or copy.resolve() in resolved.parents:
-        problems.append("the scratch folder would be inside the copy: refused")
-    if problems:
-        receipt["restore_seconds"] = round(clock() - started, 1)
-        _write_receipt(target, receipt)
-        return receipt
-    for old in root.glob("restore-drill-*"):   # an earlier failed drill's kept scratch (made by this tool only)
-        if old.is_dir() and (old / DRILL_SCRATCH_MARK).exists():
-            shutil.rmtree(old, ignore_errors=True)
-    scratch.mkdir(parents=True)
-    (scratch / DRILL_SCRATCH_MARK).write_text(copy.name, encoding="utf-8")
-    receipt["scratch"] = str(scratch)
-    for folder, rel, _body in manifests:
-        why = held(now + timedelta(seconds=clock() - started))   # the market may open while it runs
-        if why:
-            problems.append(f"stopped before {rel or copy.name}: {why}")
-            break
-        # its scratch is on the external drive (no live data there; the room check above): the floor is for D:
-        result = drill(folder, scratch / "restored" / rel if rel else scratch / "restored", clock=clock,
-                       floor_gb=0.0 if scratch_root is None else None)
-        receipt["files"] += result.get("files", 0)
-        receipt["databases"] += result.get("databases", 0)
-        receipt["rows"] += result.get("rows", 0)
-        problems.extend(f"{rel + ': ' if rel else ''}{p}" for p in result.get("problems", []))
-    receipt["ok"] = not problems
-    del problems[20:]
-    if receipt["ok"]:
-        shutil.rmtree(scratch, ignore_errors=True)
-    else:
-        receipt["scratch_kept"] = True
-    receipt["restore_seconds"] = round(clock() - started, 1)
-    _write_receipt(target, receipt)
-    return receipt
+    return found, problems
+
+
+def _restored_bytes(found: list[tuple[Path, str, dict]]) -> int:
+    return sum(e.get("raw_bytes", e.get("bytes", 0)) for _f, _r, m in found for e in m["files"])
+
+
+def _first_existing(path: Path) -> Path:
+    while not path.exists() and path.parent != path:
+        path = path.parent
+    return path
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -550,6 +639,9 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument("--backup", required=True)
     d.add_argument("--scratch", default="", help="a new, empty folder; default: MarketMind-restore/<backup name> on "
                                                  "the external backup drive when it is attached (owner 16 Nov 2026)")
+    d.add_argument("--mark-ok", action="store_true",
+                   help="16 Nov 2026: after a PASSED drill write DRILL_OK (the result) into the backup and delete the "
+                        "restored copy, as Run-Docker.ps1 does after the nightly snapshot; a failed one keeps it")
     x = sub.add_parser("external-drill", help="T-3541: restore drill of the newest copy on the external drive")
     x.add_argument("--target", required=True)
     x.add_argument("--scratch-root", default="", help="where the scratch folder is made (default: the target drive)")
@@ -581,6 +673,9 @@ def main(argv: list[str] | None = None) -> int:
                 ap.error("the external backup drive is not attached: say where to restore with --scratch <new folder>")
             scratch = root / Path(args.backup).name
         result = drill(Path(args.backup), scratch)
+        if args.mark_ok and result.get("ok"):
+            (Path(args.backup) / "DRILL_OK").write_text(json.dumps(result), encoding="utf-8")
+            shutil.rmtree(scratch, ignore_errors=True)   # the drill's own restored copy (it only restores into a new folder)
     print(json.dumps(result))
     return 0 if result["ok"] else 1
 

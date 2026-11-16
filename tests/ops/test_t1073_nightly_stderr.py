@@ -8,9 +8,13 @@ ROOT = Path(__file__).resolve().parents[2]
 NIGHTLY = ROOT / "deploy" / "docker" / "Nightly-Snapshot.ps1"
 
 
-def test_the_child_capture_runs_under_continue_and_restores_the_preference():
+def test_the_child_output_never_becomes_an_error_of_the_task():
+    # 16 Nov 2026: the child is started by Invoke-MmHiddenChild (its own hidden console, stdout and stderr read from
+    # pipes): no 2>&1 capture is left, so no stderr line can become a terminating error under 'Stop'
     code = NIGHTLY.read_text(encoding="utf-8-sig").split("#>", 1)[1]
     call = code.index("-Action snapshot -NoBuild")
-    assert code.rindex("$ErrorActionPreference = 'Continue'", 0, call) < call
-    assert "$ErrorActionPreference = $eap" in code[call:code.index("$new = @(Get-ChildItem")]
+    attempt = code[code.index("function Invoke-SnapshotAttempt"):call]
+    assert "Invoke-MmHiddenChild -Exe 'powershell'" in attempt and "2>&1" not in code
+    helper = code[code.index("function Invoke-MmHiddenChild"):code.index("function Get-MmExitWords")]
+    assert "RedirectStandardError = $true" in helper and "CreateNoWindow = $true" in helper and "UseShellExecute = $false" in helper
     assert (ROOT / "deploy" / "docker" / "tests" / "Test-NightlySnapshotStderr.ps1").is_file()
