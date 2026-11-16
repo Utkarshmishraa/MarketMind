@@ -77,3 +77,36 @@ def test_same_requirement_files_and_pins():
     jobs = recipes()["jobs"].replace(" --root-user-action=ignore", "")   # T-2123: the same pins as the collector
     assert "-c /tmp/runtime.lock.txt -r /tmp/signal-engine.optional.txt" in jobs
     assert COMPOSE["services"]["jobs"]["build"] == COMPOSE["x-signal-stack-build"]
+
+
+def test_every_base_image_is_pinned_by_one_digest_per_base():
+    """Pipeline 17 Nov 2026 (deploy fc2185c7 installed every package again in two images): the post-deploy cleanup removed
+    the unused python:3.11-slim, the next build pulled the floating tag, which had moved upstream (e88e9763 -> 07d48240),
+    and every dependency layer above it ran again. A digest keeps each layer keyed by the lock files alone; one digest
+    per base across every recipe, so the Python images share their layers."""
+    digests: dict[str, set[str]] = {}
+    for name, df in recipes().items():
+        for line in lines(df):
+            if not line.startswith("FROM "):
+                continue
+            ref = line.split()[1]
+            if "/" not in ref and ":" not in ref and "@" not in ref:
+                continue   # a stage of the same recipe
+            m = re.fullmatch(r"([a-z0-9._/-]+):[\w.-]+@sha256:([0-9a-f]{64})", ref)
+            assert m, (name, line)
+            digests.setdefault(m.group(1), set()).add(m.group(2))
+    assert set(digests) == {"python", "node"}, digests
+    assert all(len(d) == 1 for d in digests.values()), digests
+
+
+def test_cleanup_keeps_the_pinned_bases():
+    images = (ROOT / "deploy" / "docker" / "DeployImages.ps1").read_text(encoding="utf-8")
+    cleanup = (ROOT / "deploy" / "docker" / "Daily-Cleanup.ps1").read_text(encoding="utf-8")
+    assert "function Get-MmPinnedBaseIds" in images and r"FROM\s+\S+@sha256:([0-9a-f]{64})" in images
+    loop = cleanup[cleanup.index("$pinnedBases = @(Get-MmPinnedBaseIds)"):cleanup.index("docker rmi $ref")]
+    assert "if ($pinnedBases -contains" in loop and "continue" in loop
+
+
+def test_next_build_keeps_its_compile_cache_in_a_cache_mount():
+    build = [l for l in lines(recipes()["web"]) if l.endswith("npm run build")]
+    assert build == ["RUN --mount=type=cache,target=/opt/mia/web/.next/cache npm run build"], build
