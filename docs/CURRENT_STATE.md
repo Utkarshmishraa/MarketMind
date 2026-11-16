@@ -15,15 +15,15 @@
 | jobs | `c9892f2b` | 16 Nov 07:47 IST | deploy/gate of c9892f2b, check passed |
 | market-data | `4be433d1` | 16 Nov 08:38 IST | emergency of 4be433d1, check passed |
 | trades | `c9892f2b` | 16 Nov 07:47 IST | deploy/gate of c9892f2b, check passed |
-| web | `c9892f2b` | 16 Nov 07:47 IST | deploy/gate of c9892f2b, check passed |
+| web | `cd89f067` | 16 Nov 09:16 IST | hotfix of cd89f067, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 16 Nov 09:16 IST · `cd89f067` · hotfix: web, check passed · web at cd89f067; no ticket names this commit
 - 16 Nov 08:38 IST · `4be433d1` · emergency fix: market-data, check passed · market-data at 4be433d1; no ticket names this commit
 - 16 Nov 07:47 IST · `c9892f2b` · deployed, check passed · T-2972, T-2980, T-2987, T-3001, T-3086, T-3208, T-3244
 - 16 Nov 06:36 IST · `6c0d78b1` · deployed, check passed · T-3364, T-3463
 - 16 Nov 04:28 IST · `b8a991ed` · deployed, check passed · every service at b8a991ed; no ticket names this commit
-- 16 Nov 04:04 IST · `2dd41245` · collector deployed, check passed · collector at 2dd41245; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (120):
@@ -55,9 +55,10 @@
 - T-3289 P1 (todo): System 10 Nov owner marks: collector shown Unavailable/Restart while resting; old tick gaps (19 Oct-2 Nov) as…
 - … and 95 more (Development page)
 
-**Waits on the owner** (6; the Development page's Needs you rule):
+**Waits on the owner** (7; the Development page's Needs you rule):
 
 - D-38 (todo): Owner: GitHub branch rules for main and develop (PR required, no force push or delete)
+- T-2892 (todo): Option bars still fall back to Kite history in session (~520 option history reads 09:30-10:30, historical bus…
 - T-3259 (in review): Special sessions: the Desk says 'no setups today yet' for index options when the staged lane deliberately doe…
 - T-3299 (in progress): MVP program (owner 11 Nov): incident fixes + lost Desk/Trades info + MVP backlog MM-MVP-001..031 (scenario fr…
 - T-3457 (todo): 13 Nov open: Market data Historical p95 2.9 s (server-chart 29 reads p95 3.4 s, signal-engine p95 1.0 s) afte…
@@ -67,7 +68,7 @@
 **In-session checks pending** (22; open tickets whose notes say Monday or in session):
 
 - T-2273 (in review): [perf] api market-data /api/market/historical/{instrument_token}/{interval} over budget
-- T-2891 (todo): Past-session Day Review read takes 4.9 s in session (GET /api/ideas/day-review?session=2026-11-04, budget 500…
+- T-2891 (in review): Past-session Day Review read takes 4.9 s in session (GET /api/ideas/day-review?session=2026-11-04, budget 500…
 - T-3188 (in review): Data lost in session is always backfilled: from Kite history, or the whole day refetched once connected
 - T-3204 (in review): Hold sector membership and per-stock futures OI, for the pullback read and alerts
 - T-3357 (in review): Room today worst case / open risk / day net go unknown when a futures or equity leg is open (daily_budget.leg…
