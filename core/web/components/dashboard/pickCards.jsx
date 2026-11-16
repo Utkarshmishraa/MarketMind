@@ -14,7 +14,7 @@ import styles from './Dashboard.module.css';
  *  what it means in the tooltip. The one ProvenanceChip has no research value (RESEARCH reads Modelled there, which these
  *  picks are not: real closes, untested rules), so the list keeps this chip on the shared ui-chip class. */
 export const RESEARCH_CHIP = Object.freeze({text: 'Research · not tested',
-  title: 'Picked by the research rules after the close. Not tested on paper or live; never an alert or advice.'});
+  title: 'Picked by research rules after the close. Untested on paper or live; never an alert or advice.'});
 const ResearchChip = ({label}) => <span className="ui-chip" data-testid="research-chip" title={RESEARCH_CHIP.title}>
   {String(label || '').toUpperCase() === 'RESEARCH' ? RESEARCH_CHIP.text : label}</span>;
 
