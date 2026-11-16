@@ -65,6 +65,22 @@ export function oneCountTotals(part) {
   return Array.isArray(part.accounts) ? {...part, accounts: part.accounts.map(dropDayCounts)} : dropDayCounts(part);
 }
 
+// UI spec TO3 (16 Nov: "Positions P&L from entry, less today's c…", "Today's M2M (before charges" cut at 1366): short
+// tile labels; the full wording of lib/trade-totals stays in front of the tile's (?) text.
+// WP-1: use the KpiStrip label limit (layout.json text.kpiLabelMax, X13) once it lands.
+const SHORT_LABELS = [[/^Positions P&L from entry, less today's charges/, 'P&L after charges'],
+  [/^Positions P&L from entry, less charges/, 'P&L after charges'], [/^Today's M2M \(before charges\)/, 'Today (Kite M2M)'],
+  [/^M2M before charges/, 'Kite M2M']];
+/** The strip's tiles with short labels; a shortened label's full words lead its help text. */
+export function shortKpiLabels(kpis) {
+  return (kpis || []).map(k => {
+    const hit = SHORT_LABELS.find(([rx]) => rx.test(k.label || ''));
+    if (!hit) return k;
+    const long = String(k.label).split(' · ')[0];
+    return {...k, label: k.label.replace(hit[0], hit[1]), help: k.help ? `${long}. ${k.help}` : long};
+  });
+}
+
 /** The KPI tiles the old Today strip had beside the totals: Won / lost, Given back, Rules broken, Room today. The four
  *  tiles are always drawn (loading until the view lands), so the strip never grows under the page as reads land (T-2604). */
 export function extraKpis({totals = null, notes = null, open = [], closed = [], riskDay = null, loading = false, sessionMode = null,

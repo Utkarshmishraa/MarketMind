@@ -5,7 +5,9 @@
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {gttChip, planChips} from '../components/trades/OpenFacts.jsx';
-import {WONLOST_LABEL, extraKpis, oneCountTotals} from '../components/trades/trades-extras.js';
+import {WONLOST_LABEL, extraKpis, oneCountTotals, shortKpiLabels} from '../components/trades/trades-extras.js';
+import {shortContract} from '../components/trades/trades-words.js';
+import {LEG_COLUMNS, StrategyBody, aheadLines, strategyCards} from '../components/trades/strategies/StrategyCard.jsx';
 import {totalsKpis} from '../lib/trade-totals.js';
 import {FamiliesTable, recordText, untestedLine} from '../components/backtesting/FamiliesTab.jsx';
 import {DrawerProvider} from '../components/ui/Drawer.tsx';
@@ -45,6 +47,55 @@ describe('TO2 / TH1: one won / lost count on the page, its window in the label',
     const both = oneCountTotals({state: 'ok', accounts: [{account: {letter: 'A', label: 'A'}, ...TOTALS}, {account: {letter: 'B', label: 'B'}, ...TOTALS}]});
     expect(both.accounts.map(a => [a.today.won, a.today.lost, a.week.won])).toEqual([[undefined, undefined, 6], [undefined, undefined, 6]]);
     expect(oneCountTotals(null)).toBeNull();
+  });
+});
+
+describe('TO3 / TO5: short tile labels and short contract names on Trades', () => {
+  it('the long day and M2M labels become short ones, the full words lead the help', () => {
+    const tiles = shortKpiLabels(totalsKpis({state: 'ok', today: {label: 'Mon 16 Nov', is_today: false, net: 10, trades: 1, m2m: 5, m2m_source: 'kite'},
+      week: {from: '2026-11-16', to: '2026-11-16', net: 10, trades: 1, won: 1, lost: 0}}));
+    expect(tiles.map(t => t.label)).toEqual(['P&L after charges · Mon 16 Nov', 'Kite M2M · Mon 16 Nov', 'Open P&L', 'Net this week']);
+    expect(tiles[0].help).toMatch(/^Positions P&L from entry, less charges\. /);
+    const live = shortKpiLabels(totalsKpis({state: 'ok', today: {is_today: true, net: 1, m2m: 1}, week: {from: '2026-11-16', to: '2026-11-16', net: 1, trades: 0}}));
+    expect(live.slice(0, 2).map(t => t.label)).toEqual(['P&L after charges', 'Today (Kite M2M)']);
+  });
+  it('a Kite option name reads short; anything else is unchanged', () => {
+    expect(shortContract('NIFTY 17th w NOV 25200 CE')).toBe('NIFTY 17 Nov 25200 Call');
+    expect(shortContract('BANKNIFTY NOV 52000 PE')).toBe('BANKNIFTY Nov 52000 Put');
+    expect(shortContract('NIFTY 1st w DEC 24000.5 CE (SIMULATED)')).toBe('NIFTY 1 Dec 24000.5 Call (SIMULATED)');
+    expect(shortContract('NIFTY NOV FUT')).toBe('NIFTY NOV FUT');
+    expect(shortContract('INFY')).toBe('INFY');
+  });
+});
+
+const LEGS = [{leg_key: 'a', ref_kind: 'PERSONAL_LEG', leg_ref: 'p1', side: 'BUY', instrument: 'FUT', tradingsymbol: 'BANKNIFTY26NOVFUT', quantity: 30},
+  {leg_key: 'b', ref_kind: 'PERSONAL_LEG', leg_ref: 'p2', side: 'BUY', instrument: 'PE', strike: 52000, expiry: '2026-11-25', tradingsymbol: 'BANKNIFTY26NOV52000PE', quantity: 30}];
+const AHEAD = {lines: ['NIFTY weekly expiry Tue 17 Nov', 'US oil stocks report Wed 18 Nov'], not_covered: 'Company results are not checked'};
+const STRAT = (id, over = {}) => ({strategy_id: id, source: 'PERSONAL', underlying: 'BANKNIFTY', structure: 'LONG_FUTURE + LONG_PUT', legs: LEGS,
+  forward: AHEAD, math: {state: 'ok', payoff: {state: 'ok', net: -5000, max_profit: 'UNLIMITED', max_loss: 4000, breakevens: [52100]}, mark: {state: 'ok', quality: 'OK', greeks: {}}}, ...over});
+
+describe('TS2 / TS3 / TS4 / TS6 / TS7: Trades › Strategies cards', () => {
+  it('the title is "BANKNIFTY · long future + long put" with a Suggested chip; the body does not repeat it', () => {
+    const cards = strategyCards({suggestions: [{...STRAT(undefined), suggestion_id: 's1'}], strategies: [STRAT('x')], single_legs: []});
+    expect(cards.map(c => c.title)).toEqual(['BANKNIFTY · long future + long put', 'BANKNIFTY · long future + long put', 'Coming up']);
+    expect(text(renderToStaticMarkup(cards[0].chip))).toBe('Suggested');
+    expect(cards[1].chip).toBeNull();
+    expect(cards.every(c => c.footer === 'Information only · no orders')).toBe(true);
+    expect(text(renderToStaticMarkup(cards[1].body))).not.toContain('long future + long put');
+  });
+  it('the face is the legs and four numbers; the rest is folded; the legs are labelled for the phone stack', () => {
+    const html = renderToStaticMarkup(<StrategyBody strategy={STRAT('x')} />);
+    const face = html.split('data-testid="strategy-more"')[0];
+    for (const id of ['strategy-legs', 'strategy-net', 'strategy-max-loss', 'strategy-breakevens', 'strategy-margin']) expect(face).toContain(`data-testid="${id}"`);
+    for (const id of ['strategy-max-profit', 'strategy-pnl', 'strategy-greeks']) expect(face).not.toContain(`data-testid="${id}"`);
+    expect(html).toMatch(/<details[^>]*data-testid="strategy-more"/);
+    expect((html.match(/<td data-label="/g) || []).length).toBe(LEGS.length * LEG_COLUMNS.length);
+    expect(html).not.toContain('data-testid="strategy-ahead"');
+  });
+  it('the forward view is one page card, each line once', () => {
+    const lines = aheadLines({strategies: [STRAT('x'), STRAT('y')], single_legs: [STRAT('z', {forward: {lines: [AHEAD.lines[1], 'RBI policy Fri 4 Dec']}})]});
+    expect(lines.lines).toEqual([...AHEAD.lines, 'RBI policy Fri 4 Dec']);
+    expect(aheadLines({strategies: [STRAT('x', {forward: null})]})).toBeNull();
   });
 });
 

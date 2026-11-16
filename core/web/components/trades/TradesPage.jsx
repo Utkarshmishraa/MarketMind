@@ -26,7 +26,7 @@ import {GttDays} from './GttPlan';
 import Performance from './Performance';
 import {historyCards, journalCards, useTradesHistory} from './history/history-cards';
 import {useDataset, useServedSchedule} from '@/hooks/query-core';
-import {extraKpis, oneCountTotals} from './trades-extras';
+import {extraKpis, oneCountTotals, shortKpiLabels} from './trades-extras';
 import TradebookImport from './TradebookImport';
 import PullbackRead from './PullbackRead';
 import PortfolioRisk from './PortfolioRisk';
@@ -94,7 +94,7 @@ export function TradesView({view, loading, error, now, selectedId, onSelect, onS
   const selected = all.find(s => s.row.id === selectedId) || all[0] || null;
   const parts = view?.parts || {};
   // owner 11 Nov 2026: the old Today strip's Won / lost, Given back, Rules broken and Room today beside the totals
-  const kpis = [...totalsKpis(oneCountTotals(parts.totals || null), {loading, builtAt: view?.builtAt || null}),
+  const kpis = [...shortKpiLabels(totalsKpis(oneCountTotals(parts.totals || null), {loading, builtAt: view?.builtAt || null})),
     ...(tab === 'today' ? extraKpis({totals: parts.totals?.state === 'ok' ? parts.totals : null, notes: parts.notes,
       open: rowsOf(parts.open), closed: rowsOf(parts.closed), riskDay, loading: !view && !error, sessionMode: session, scope: viewScope(view)}) : [])];
   // T-3419: the one Kite account selector (A, B, Both) heads Today and History alike; drawn with two accounts only
