@@ -113,6 +113,7 @@ def _build_body(
     stream: bool,
     temperature: float = 0,
     think: bool = False,
+    json_schema: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     # The load options first (context, all layers on the GPU, threads); explicit runtime_options win below.
     options: dict[str, Any] = {"temperature": temperature, "num_predict": max_tokens, **load_options(num_ctx)}
@@ -129,7 +130,10 @@ def _build_body(
     body: dict[str, Any] = {
         "model": model, "messages": messages, "stream": stream, "think": think, "options": options,
     }
-    if json_mode:
+    if json_schema is not None:
+        # schema-locked output (Ollama structured outputs: `format` takes a JSON schema); the caller still validates
+        body["format"] = dict(json_schema)
+    elif json_mode:
         body["format"] = "json"
     if keep_alive is None:
         # Bounded, never -1 (owner, 21 Oct): the idle value, never beyond the told session end (aiad.core.warm, T-2206).
@@ -151,10 +155,11 @@ def chat(
     runtime_options: Mapping[str, Any] | None = None,
     think: bool = False,
     transport: httpx.BaseTransport | None = None,
+    json_schema: Mapping[str, Any] | None = None,
 ) -> ChatResult:
     body = _build_body(
         model, messages, max_tokens=max_tokens, num_ctx=num_ctx, json_mode=json_mode,
-        runtime_options=runtime_options, stream=False, think=think,
+        runtime_options=runtime_options, stream=False, think=think, json_schema=json_schema,
     )
     try:
         with httpx.Client(base_url=endpoint, timeout=timeout, transport=transport) as client:
