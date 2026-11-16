@@ -11,14 +11,14 @@ side, or a stock group x side) inside each walk-forward training fold only:
   so far (close location), and the instrument's own 15-minute EMA 9 / 20 on the same side (indices) or, for a stock,
   the stock ahead of NIFTY since the open on that side with NIFTY's own day on that side (relative strength, the market
   with it);
-* window: from ``start`` to 14:30, the first trigger of the session only;
+* window: from ``start`` to an hour before the F&O close, the first trigger of the session only;
 * contract: ATM, the lane's >= 3 sessions expiry floor; premium stop = the band level (open +- k x norm) mapped to the
   premium, at least 17.5 % (the lane floor) and at most 40 % below the entry (the premium-risk cap);
 * exit: ``em`` = the expected move over the hold (the IV-implied move to the close) as the target, else the close;
   ``close`` = held to the close;
 * volatility filter (post-hoc, the same alert skipped): ``iv<=1.25`` = no trade when the modelled IV is more than 1.25 x
   the EWMA (0.94) forecast of realised volatility (do not buy rich premium on a quiet day); ``any`` = no filter;
-* CUSTOM_CARRY (the owner's own best pattern, research cell): an index call at the 15:00 close when the up trend-day
+* CUSTOM_CARRY (the owner's own best pattern, research cell): an index call at the close 30 minutes before the F&O close when the up trend-day
   test still holds, a contract with > 10 sessions left, held overnight (priced on the next session).
 
 Every signal also gets a MIRROR (the opposite side at the same instant): the naive random-direction baseline for the
@@ -38,6 +38,7 @@ import math
 import statistics
 from collections import defaultdict, deque
 from dataclasses import replace
+from functools import lru_cache
 from datetime import date, time, timedelta
 from pathlib import Path
 
@@ -49,18 +50,27 @@ MIRROR = "~MIRROR"
 NORM_SESSIONS = 14             # the noise area's look-back (Barbon, Aziz & Zarattini 2024)
 NORM_MIN = 10                  # a slot needs this many earlier sessions before it has a norm
 CL_MIN = 0.7                   # close location in the session range so far (outer 30 %)
-END = time(14, 30)
-CARRY_AT = time(15, 0)
+END = "FO.close - 60m"         # session anchors (shared.session, config/session_schedule.yaml): era-aware
+CARRY_AT = "FO.close - 30m"
+LAST30_AT = "FO.close - 30m"
+LAST30_EXIT = "FO.close - 5m"
+NOISE_FIRST = "FO.open + 60m"
 RISK_CAP = 40.0                # premium-risk cap (% below the entry)
 IV_RATIO_MAX = 1.25
-GRID_INDEX = {"k": (1.0, 2.0), "start": ("0945", "1015"), "target": ("em", "close"), "iv": ("any", "iv<=1.25")}
-GRID_STOCK = {"k": (1.0, 2.0), "start": ("1015",), "target": ("em", "close"), "iv": ("any", "iv<=1.25")}
+GRID_INDEX = {"k": (1.0, 2.0), "start": ("FO.open + 30m", "FO.open + 60m"), "target": ("em", "close"), "iv": ("any", "iv<=1.25")}
+GRID_STOCK = {"k": (1.0, 2.0), "start": ("FO.open + 60m",), "target": ("em", "close"), "iv": ("any", "iv<=1.25")}
 STOCK_PER_SIDE = 3             # stocks kept per session and side (largest relative move first)
 TRAIN_MIN_TRADES = 30
 
 
-def hm(s: str) -> time:
-    return time(int(s[:2]), int(s[2:]))
+@lru_cache(maxsize=None)
+def at(anchor: str, day: date) -> time:
+    """A session time of ``day`` from the one session owner (shared.session.resolve_time)."""
+    from shared.session import resolve_time
+    t = resolve_time(anchor, day)
+    if t is None:
+        raise ValueError(f"no session time {anchor!r} on {day}")
+    return t
 
 
 def slot(d: rtp.Day, c: rtp.Candle) -> int:
@@ -107,10 +117,10 @@ def mirror(s: rtp.Signal) -> rtp.Signal:
 
 
 def index_rule(k: float, start: str, target: str) -> str:
-    return f"CUSTOM_IDX|k={k}|s={start}|t={target}"
+    return f"CUSTOM_IDX|k={k}|s={start.replace(' ', '')}|t={target}"
 
 
-def trend_day_trigger(d: rtp.Day, norm: dict, k: float, start: time, agree, end: time = END):
+def trend_day_trigger(d: rtp.Day, norm: dict, k: float, start: str, agree, end: str = END):
     """The first close in [start, end] where |z| >= k on this and the previous close, the close location is in the
     outer 30 % of the range so far and ``agree(sign, close_at, z)`` holds. -> (candle, sign, z, cl, n) or None."""
     if not d.c5 or not norm:
@@ -118,13 +128,14 @@ def trend_day_trigger(d: rtp.Day, norm: dict, k: float, start: time, agree, end:
     o = d.c5[0].open
     hi = lo = None
     prev_z = None
+    t0, t1 = at(start, d.day), at(end, d.day)
     for c in d.c5:
         hi = c.high if hi is None else max(hi, c.high)
         lo = c.low if lo is None else min(lo, c.low)
         n = norm.get(slot(d, c))
         ca = c.at + rtp.STEP
         z = (c.close - o) / n if n else None
-        if z is not None and prev_z is not None and start <= ca.time() <= end and rtp.in_window(d, ca):
+        if z is not None and prev_z is not None and t0 <= ca.time() <= t1 and rtp.in_window(d, ca):
             sg = 1 if (z >= k and prev_z >= k) else -1 if (z <= -k and prev_z <= -k) else 0
             if sg:
                 cl = (c.close - lo) / (hi - lo) if hi > lo else 0.5
@@ -142,7 +153,7 @@ def custom_index(days, root, trend: rtp.Trend15, norms: SlotNorm, rvf: dict, k: 
         return g is not None and sg * g > 0
     out = []
     for d in days:
-        got = trend_day_trigger(d, norms.by_day.get(d.day), k, hm(start), agree)
+        got = trend_day_trigger(d, norms.by_day.get(d.day), k, start, agree)
         if got is None:
             continue
         c, sg, z, cl, n = got
@@ -154,8 +165,8 @@ def custom_index(days, root, trend: rtp.Trend15, norms: SlotNorm, rvf: dict, k: 
 
 
 def custom_carry(days, root, trend: rtp.Trend15, norms: SlotNorm, rvf: dict, k: float = 1.0) -> list:
-    """CUSTOM_CARRY: an index call at the 15:00 close when the up trend-day test holds there (z >= k on the 14:55 and
-    15:00 closes, close location >= 0.7, EMA 9 over 20); > 10 sessions left; held overnight."""
+    """CUSTOM_CARRY: an index call at the close 30 minutes before the F&O close when the up trend-day test holds there (z >= k on that close and
+    the one before, close location >= 0.7, EMA 9 over 20); > 10 sessions left; held overnight."""
     def agree(sg, ca, _z):
         g = trend.at(ca).get("ema_gap")
         return sg > 0 and g is not None and g > 0
@@ -171,15 +182,16 @@ def custom_carry(days, root, trend: rtp.Trend15, norms: SlotNorm, rvf: dict, k: 
 
 
 # -- literature rules (Part 2), stated before any run --
-def lit_last30(days, root, prev_norms: SlotNorm, rvf: dict, at: time = time(15, 0), x: float = 0.7) -> list:
-    """Gao et al. 2018 / Baltussen et al. 2021 conditioned: at the 15:00 close, the move since the previous close is
-    >= ``x`` of its own 14-session norm at that slot: ATM in its direction, exit 15:25; invalidation 0.25 norm back."""
+def lit_last30(days, root, prev_norms: SlotNorm, rvf: dict, x: float = 0.7) -> list:
+    """Gao et al. 2018 / Baltussen et al. 2021 conditioned: at the close 30 minutes before the F&O close, the move since the previous close is
+    >= ``x`` of its own 14-session norm at that slot: ATM in its direction, exit 5 minutes before the F&O close; invalidation 0.25 norm back."""
     out = []
     for d in days:
         nm = prev_norms.by_day.get(d.day) or {}
         if d.prev is None:
             continue
-        c = next((c for c in d.c5 if (c.at + rtp.STEP).time() == at), None)
+        when = at(LAST30_AT, d.day)
+        c = next((c for c in d.c5 if (c.at + rtp.STEP).time() == when), None)
         n = nm.get(slot(d, c)) if c else None
         if not n:
             continue
@@ -187,13 +199,13 @@ def lit_last30(days, root, prev_norms: SlotNorm, rvf: dict, at: time = time(15, 
         if abs(r) >= x * n:
             sg = 1 if r > 0 else -1
             out.append(rtp.Signal("LIT_LAST30", root, d.day, c.at + rtp.STEP, "CE" if sg > 0 else "PE", c.close,
-                                  c.close - sg * 0.25 * n, exit="t1525", strike="atm", target="close",
+                                  c.close - sg * 0.25 * n, exit=f"t{at(LAST30_EXIT, d.day):%H%M}", strike="atm", target="close",
                                   tags=(f"rv_fc={rvf.get(d.day)}",)))
     return out
 
 
 def lit_noise_area(days, root, norms: SlotNorm, rvf: dict, k: float = 1.0) -> list:
-    """Barbon, Aziz & Zarattini 2024: checked on the half-hour closes from 10:15, the first close outside open +- k x
+    """Barbon, Aziz & Zarattini 2024: checked on the half-hour closes from an hour after the open, the first close outside open +- k x
     the slot norm: ATM in its direction, held to the close; invalidation = the band edge."""
     out = []
     for d in days:
@@ -201,9 +213,11 @@ def lit_noise_area(days, root, norms: SlotNorm, rvf: dict, k: float = 1.0) -> li
         if not d.c5:
             continue
         o = d.c5[0].open
+        f = at(NOISE_FIRST, d.day)
+        first = d.opened.replace(hour=f.hour, minute=f.minute)
         for c in d.c5:
             ca = c.at + rtp.STEP
-            if ca.time() < time(10, 15) or ca.minute % 30 != 15 or not rtp.in_window(d, ca):
+            if ca < first or (ca - first) % timedelta(minutes=30) or not rtp.in_window(d, ca):
                 continue
             n = nm.get(slot(d, c))
             if n and abs(c.close - o) >= k * n:
@@ -279,7 +293,7 @@ def stock_rule(k: float, target: str) -> str:
     return f"CUSTOM_STK|k={k}|t={target}"
 
 
-def stock_triggers(sym: str, days: list, nifty: dict, k: float, start: str = "1015", norms: SlotNorm | None = None,
+def stock_triggers(sym: str, days: list, nifty: dict, k: float, start: str = NOISE_FIRST, norms: SlotNorm | None = None,
                    rvf: dict | None = None) -> list[dict]:
     """CUSTOM-STOCK trigger on one stock's 5-minute bars: the trend-day test on its own norm, the stock ahead of
     NIFTY since the open on that side (relative strength) and NIFTY's own day on that side. Score = the relative move
@@ -302,7 +316,7 @@ def stock_triggers(sym: str, days: list, nifty: dict, k: float, start: str = "10
             rel = (c.close - _o) / _o * 100 - mm
             _box["rel"] = rel
             return sg * rel > 0
-        got = trend_day_trigger(d, norms.by_day.get(d.day), k, hm(start), agree)
+        got = trend_day_trigger(d, norms.by_day.get(d.day), k, start, agree)
         if got is None:
             continue
         c, sg, z, cl, n = got

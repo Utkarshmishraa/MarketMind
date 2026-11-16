@@ -49,14 +49,14 @@ def test_norm_uses_earlier_sessions_only():
 def test_trend_day_needs_two_closes_beyond_k_and_waits_for_the_window():
     days = days_with_trend_day()
     norms = cf.SlotNorm(days)
-    sigs = cf.custom_index(days, "NIFTY", UpTrend(), norms, {}, 1.0, "0945", "em")
+    sigs = cf.custom_index(days, "NIFTY", UpTrend(), norms, {}, 1.0, "FO.open + 30m", "em")
     assert [(s.side, s.close_at.strftime("%H:%M")) for s in sigs] == [("CE", "09:45")]   # z >= 1 from slot 3, held at 4
     s = sigs[0]
     assert s.strike == "atm" and s.target == "em" and s.risk_cap == cf.RISK_CAP and s.exit == "close"
     assert s.invalidation == pytest.approx(100.0 + 1.0 * 0.5)                           # the band level open + k x norm
-    later = cf.custom_index(days, "NIFTY", UpTrend(), norms, {}, 1.0, "1015", "close")
+    later = cf.custom_index(days, "NIFTY", UpTrend(), norms, {}, 1.0, "FO.open + 60m", "close")
     assert [x.close_at.strftime("%H:%M") for x in later] == ["10:15"]
-    assert cf.custom_index(days, "NIFTY", UpTrend(), norms, {}, 30.0, "0945", "em") == []  # z <= 24.8 by 14:30
+    assert cf.custom_index(days, "NIFTY", UpTrend(), norms, {}, 30.0, "FO.open + 30m", "em") == []  # z <= 24.8 by 14:30
 
 
 def test_trend_against_the_own_15_minute_trend_does_not_fire():
@@ -64,12 +64,12 @@ def test_trend_against_the_own_15_minute_trend_does_not_fire():
         def at(self, _t):
             return {"ema_gap": -1.0}
     days = days_with_trend_day()
-    assert cf.custom_index(days, "NIFTY", Down(), cf.SlotNorm(days), {}, 1.0, "0945", "em") == []
+    assert cf.custom_index(days, "NIFTY", Down(), cf.SlotNorm(days), {}, 1.0, "FO.open + 30m", "em") == []
 
 
 def test_mirror_is_the_opposite_side_at_the_same_instant():
     days = days_with_trend_day()
-    s = cf.custom_index(days, "NIFTY", UpTrend(), cf.SlotNorm(days), {}, 1.0, "0945", "em")[0]
+    s = cf.custom_index(days, "NIFTY", UpTrend(), cf.SlotNorm(days), {}, 1.0, "FO.open + 30m", "em")[0]
     m = cf.mirror(s)
     assert m.side == "PE" and m.close_at == s.close_at and m.rule == s.rule + cf.MIRROR
     assert m.invalidation == pytest.approx(2 * s.spot - s.invalidation)
@@ -130,3 +130,11 @@ def test_tuning_log_keeps_the_cumulative_count_and_refuses_the_holdout(tmp_path)
 def test_bonferroni_bar_rises_with_the_number_of_cells():
     assert cf.bonferroni_t(1) == pytest.approx(1.64, abs=0.01)
     assert cf.bonferroni_t(60) > cf.bonferroni_t(10) > 2.0
+
+
+def test_session_times_come_from_the_session_owner_and_follow_the_era():
+    """Every CUSTOM clock time is a shared.session anchor: the last entry is an hour before the F&O close of that day's
+    era (15:30 in 2019, 15:40 from the 2026 era), never a hard-coded time."""
+    from datetime import time
+    assert cf.at(cf.END, date(2019, 1, 2)) == time(14, 30)
+    assert cf.at(cf.END, date(2026, 11, 17)) == time(14, 40)
