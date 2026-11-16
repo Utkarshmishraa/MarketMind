@@ -164,6 +164,21 @@ def _age(stamp, now: datetime) -> float | None:
     return round((now - ts).total_seconds(), 1) if ts else None
 
 
+def option_candle_window(stamp: str | None, now: datetime) -> tuple[datetime, datetime]:
+    """The (start, end) Kite historical bounds (naive IST) of an option contract's candles: the chain's session.
+    16 Nov 2026 (06:44 and 07:15 IST, /option-candles 500 ``fromisoformat: argument must be str``): a chain built
+    before the pre-open carries ``timestamp`` None (no quote had a Kite stamp), so the window comes from the clock and
+    the one session owner instead: before the day's open, or on a day with no session, the previous session."""
+    as_of = datetime.fromisoformat(stamp) if stamp else now
+    day = shared.session.previous_session(as_of.date(), inclusive=True)
+    start = shared.session.fetch_start(day)   # T-492: open from the schedule
+    if day == as_of.date() and as_of < start:
+        day = shared.session.previous_session(day)
+        start = shared.session.fetch_start(day)
+    end = as_of if day == as_of.date() else shared.session.fetch_end(day)
+    return start.replace(tzinfo=None), end.replace(tzinfo=None)
+
+
 def label_chain(chain: dict, now: datetime, refresh_error: str | None = None) -> dict:
     """T-1175: the chain with each leg's and row's own quote age and a source judged from the ATM band only.
     Before: KITE_LIVE when ANY one quote in the 41-strike window was <= 120 s old, so one fresh far-OTM quote made a
@@ -1371,6 +1386,7 @@ class InsightData:
         return active_strikes_from_chain(await self.option_chain(symbol))
 
     async def option_candles(self, symbol: str, strike: float | None, option_type: str, interval: str = "5minute") -> dict:
+        """The contract's candles of the chain's session (window: ``option_candle_window``)."""
         chain = await self.option_chain(symbol)
         strike = float(strike) if strike else chain["atm_strike"]
         side = option_type.upper()
@@ -1379,9 +1395,8 @@ class InsightData:
                      and r["instrument_type"] == side), None)
         if not inst:
             raise KiteError(f"No {symbol} {strike:g} {side} contract for {chain['expiry']}", "MISSING")
-        as_of = datetime.fromisoformat(chain["timestamp"])
-        start = shared.session.fetch_start(as_of.date()).replace(tzinfo=None)   # T-492: open from the schedule
-        candles = await self.kite.historical(inst["instrument_token"], interval, start, as_of.replace(tzinfo=None), oi=True)
+        start, end = option_candle_window(chain.get("timestamp"), datetime.now(IST))
+        candles = await self.kite.historical(inst["instrument_token"], interval, start, end, oi=True)
         out = []
         for c in candles:
             stamp = kite_time(c[0])
