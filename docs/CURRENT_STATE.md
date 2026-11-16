@@ -26,7 +26,7 @@
 - 16 Nov 08:38 IST · `4be433d1` · emergency fix: market-data, check passed · market-data at 4be433d1; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (122):
+**Open P0/P1 tickets** (123):
 
 - T-3094 P0 (in progress): Deep review of the idea-to-notification system: every limit with source and evidence, past patches, root caus…
 - T-3188 P0 (in review): Data lost in session is always backfilled: from Kite history, or the whole day refetched once connected
@@ -53,7 +53,7 @@
 - T-3249 P1 (in review): Oscillators and crossovers backtested per market type (bull, sideways, bear) on the same timeframes
 - T-3259 P1 (in review): Special sessions: the Desk says 'no setups today yet' for index options when the staged lane deliberately doe…
 - T-3289 P1 (todo): System 10 Nov owner marks: collector shown Unavailable/Restart while resting; old tick gaps (19 Oct-2 Nov) as…
-- … and 97 more (Development page)
+- … and 98 more (Development page)
 
 **Waits on the owner** (5; the Development page's Needs you rule):
 
