@@ -1056,6 +1056,23 @@ jobs:
     kite_heavy: false
     require_output: false
 
+  - name: fundamentals_refresh
+    # Company research (audit 2026-11-16 Phase 0, owner 16 Nov "work on missing", "scraping allowed" politely): the small
+    # watchlist of config/fundamentals.yaml. Per company: ai's stored exchange filings, BSE announcements and the company's IR
+    # page, each new document fetched politely (honest User-Agent, robots.txt, per-source daily cap, a refusal disables the
+    # source), its text sent to ai for extraction (ai is up until the night rest ends the chain), facts and short quotes into
+    # fundamentals.sqlite3 (jobs-state), the order book reconciled. Off-market only (fundamentals.yaml hold_ist, jobs.blackout).
+    # Every source and the AI fail on their own; a failed run never blocks alerts, the collector or the chain. No Kite call,
+    # never an order.
+    module: fundamentals.job
+    schedule: {after_close_minutes: 30, hold: night}   # in the chain, before the NSE archive fetch; never in the day hold
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 1800     # at most 10 companies x 5 documents, 5 s apart, plus the AI's extraction of each
+    max_retries: 0            # the next night tries again (a waiting extraction is read again then)
+    config_error_exit_codes: [2]
+    require_output: false     # a night with no new filing is a normal result
+
   - name: research_loop
     # T-2733 (owner 2 Nov: the system backtests, tunes and reports by itself; the owner only approves): ideas/research_loop.py
     # in three steps, in order: (1) the T-1154 bounded search (backtest.tools.param_search) on DEVELOPMENT folds of each
@@ -1079,23 +1096,6 @@ jobs:
     kite_heavy: true        # CPU beside the live stack: under the live-window guard
     config_error_exit_codes: [2]   # idea database not found
     require_output: false          # a night with nothing new to search is a normal result
-
-  - name: fundamentals_refresh
-    # Company research (audit 2026-11-16 Phase 0, owner 16 Nov "work on missing", "scraping allowed" politely): the small
-    # watchlist of config/fundamentals.yaml. Per company: ai's stored exchange filings, BSE announcements and the company's IR
-    # page, each new document fetched politely (honest User-Agent, robots.txt, per-source daily cap, a refusal disables the
-    # source), its text sent to ai for extraction (ai is up until the night rest ends the chain), facts and short quotes into
-    # fundamentals.sqlite3 (jobs-state), the order book reconciled. Off-market only (fundamentals.yaml hold_ist, jobs.blackout).
-    # Every source and the AI fail on their own; a failed run never blocks alerts, the collector or the chain. No Kite call,
-    # never an order.
-    module: fundamentals.job
-    schedule: {after_close_minutes: 30, hold: night}   # in the chain, before the NSE archive fetch; never in the day hold
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 1800     # at most 10 companies x 5 documents, 5 s apart, plus the AI's extraction of each
-    max_retries: 0            # the next night tries again (a waiting extraction is read again then)
-    config_error_exit_codes: [2]
-    require_output: false     # a night with no new filing is a normal result
 
   - name: fo_bhavcopy_fetch
     # T-3606: the session's NSE UDiFF F&O bhavcopy (public archive, no Kite) into the inbox (local-data/bhavcopy-inbox/fo at

@@ -293,15 +293,15 @@
 <text class="mm-t mm-small mm-muted" x="252" y="1192" text-anchor="start" font-size="12" fill="currentColor">score the AI pullback read&#x27;s prompt versions on the fixed test set</text>
 <text class="mm-t mm-small mm-muted" x="14" y="1210" text-anchor="start" font-size="12" fill="currentColor">56</text>
 <text class="mm-t mm-small" x="34" y="1210" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="1210" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">research_loop</text>
-<text class="mm-t mm-small mm-muted" x="252" y="1210" text-anchor="start" font-size="12" fill="currentColor">bounded search, live-vs-backtest drift, morning research report, candidates for approval</text>
+<text class="mm-t mm-small mm-strong" x="76" y="1210" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">fundamentals_refresh</text>
+<text class="mm-t mm-small mm-muted" x="252" y="1210" text-anchor="start" font-size="12" fill="currentColor">reads a small watchlist&#x27;s new company filings politely, has the AI pull out order and results facts, and checks each order book adds up</text>
 <text class="mm-t mm-small mm-muted" x="548" y="1210" text-anchor="end" font-size="12" fill="currentColor">heavy</text>
-<text class="mm-t mm-small mm-crit-text" x="588" y="1210" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
 <text class="mm-t mm-small mm-muted" x="14" y="1228" text-anchor="start" font-size="12" fill="currentColor">57</text>
 <text class="mm-t mm-small" x="34" y="1228" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="1228" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">fundamentals_refresh</text>
-<text class="mm-t mm-small mm-muted" x="252" y="1228" text-anchor="start" font-size="12" fill="currentColor">reads a small watchlist&#x27;s new company filings politely, has the AI pull out order and results facts, and checks each order book adds up</text>
+<text class="mm-t mm-small mm-strong" x="76" y="1228" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">research_loop</text>
+<text class="mm-t mm-small mm-muted" x="252" y="1228" text-anchor="start" font-size="12" fill="currentColor">bounded search, live-vs-backtest drift, morning research report, candidates for approval</text>
 <text class="mm-t mm-small mm-muted" x="548" y="1228" text-anchor="end" font-size="12" fill="currentColor">heavy</text>
+<text class="mm-t mm-small mm-crit-text" x="588" y="1228" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
 <text class="mm-t mm-small mm-muted" x="14" y="1246" text-anchor="start" font-size="12" fill="currentColor">58</text>
 <text class="mm-t mm-small" x="34" y="1246" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
 <text class="mm-t mm-small mm-strong" x="76" y="1246" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">fo_bhavcopy_fetch</text>
