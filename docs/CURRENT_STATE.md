@@ -8,25 +8,25 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `fc2185c7` | 16 Nov 19:19 IST | deploy/gate of fc2185c7, check passed |
-| broker | `fc2185c7` | 16 Nov 19:19 IST | deploy/gate of fc2185c7, check passed |
+| ai | `8e77c521` | 16 Nov 21:32 IST | deploy/gate of 8e77c521, check passed |
+| broker | `8e77c521` | 16 Nov 21:32 IST | deploy/gate of 8e77c521, check passed |
 | collector | `fc2185c7` | 16 Nov 19:21 IST | deploy collector fc2185c7, check passed |
-| ideas | `fc2185c7` | 16 Nov 19:19 IST | deploy/gate of fc2185c7, check passed |
-| jobs | `fc2185c7` | 16 Nov 19:19 IST | deploy/gate of fc2185c7, check passed |
-| market-data | `fc2185c7` | 16 Nov 19:19 IST | deploy/gate of fc2185c7, check passed |
-| trades | `fc2185c7` | 16 Nov 19:19 IST | deploy/gate of fc2185c7, check passed |
-| web | `fc2185c7` | 16 Nov 19:19 IST | deploy/gate of fc2185c7, check passed |
+| ideas | `8e77c521` | 16 Nov 21:32 IST | deploy/gate of 8e77c521, check passed |
+| jobs | `8e77c521` | 16 Nov 21:32 IST | deploy/gate of 8e77c521, check passed |
+| market-data | `8e77c521` | 16 Nov 21:32 IST | deploy/gate of 8e77c521, check passed |
+| trades | `8e77c521` | 16 Nov 21:32 IST | deploy/gate of 8e77c521, check passed |
+| web | `8e77c521` | 16 Nov 21:32 IST | deploy/gate of 8e77c521, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 16 Nov 21:32 IST · `8e77c521` · deployed, check passed · T-3714, T-3726, T-3727, T-3729
 - 16 Nov 19:21 IST · `fc2185c7` · collector deployed, check passed · collector at fc2185c7; no ticket names this commit
 - 16 Nov 19:19 IST · `fc2185c7` · deployed, check passed · T-3084, T-3088, T-3259, T-3385, T-3416, T-3473, T-3474, T-3486, T-3488, T-3491, T-3492, T-3493, T-3494, T-3498, T-3499, T-3506, T-3510, T-3523, T-3542, T-3558, T-3561, T-3566, T-3577, T-3585, T-3601, T-3616, T-3618, T-3619, T-3638, T-3652, T-3732
 - 16 Nov 16:05 IST · `52301ece` · deployed, check passed · every service at 52301ece; no ticket names this commit
 - 16 Nov 14:48 IST · `cbc65889` · hotfix: web, check passed · web at cbc65889; no ticket names this commit
-- 16 Nov 13:52 IST · `fd507e97` · hotfix: ideas, check passed · ideas at fd507e97; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (31):
+**Open P0/P1 tickets** (42):
 
 - T-3372 P0 (in review): 7 Dec 2026 session rules: 4 UNVALIDATED rows (close time, F&O close method, two windows); read the NSE implem…
 - T-3373 P0 (in progress): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
@@ -53,7 +53,7 @@
 - T-3741 P1 (todo): Execution cost measured per alert: bid, ask and depth at fire and +10/+30/+60 s, the owner's real fill, and a…
 - T-3743 P1 (todo): Automate the lead's manual steps: in-session live checks, DONE proposals, perf auto-close, night cleanup, bac…
 - T-3745 P1 (todo): Retire the NSE and BSE website API calls and yfinance in broker; candles from Kite only
-- … and 6 more (Development page)
+- … and 17 more (Development page)
 
 **Waits on the owner** (1; the Development page's Needs you rule):
 
