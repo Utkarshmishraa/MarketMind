@@ -11,6 +11,11 @@ import {Chip, useDrawer} from '@/components/ui';
 import {getJson} from '@/lib/get-json';
 import {deskApi} from '@/lib/desk-shared';
 import {plainText} from '@/lib/plain-words';
+import {istDateWeekday} from '@/lib/ist-format';
+
+// UI spec RT6 (16 Nov: "Saved reports · refreshed 2026-11-07"): the day in words ("Sat 7 Nov")
+// WP-1: add the stale chip from lib/data-freshness.js (X5) when the saved reports are older than the last session
+const dayWords = d => (/^\d{4}-\d{2}-\d{2}/.test(String(d || '')) ? istDateWeekday(/T/.test(d) ? d : `${d}T12:00:00+05:30`) : '') || d;
 import {countText, figureText, rText, rangeText, toneOf} from './setup-test';
 import {tuneHref} from './backtest-routes';
 import own from './SetupTest.module.css';
@@ -84,8 +89,8 @@ export function namedCard({data, error}) {
     body: cards.length ? <NamedTable cards={cards} /> : <p className={own.say} data-testid="named-none">No named setup yet: a setup added to your list shows here with its saved report.</p>,
     detail: <section data-testid="named-summary">
       <p className={own.say} data-testid="named-live-line">{plainText(data.line)}</p>
-      <p className={own.say}>{plainText(data.source)}. Refreshed {data.refreshed}. A figure here is the saved report's, never worked out again when you open this page.</p></section>,
-    footer: `Saved reports · refreshed ${data.refreshed || 'not known'}`};
+      <p className={own.say}>{plainText(data.source)}. Refreshed {dayWords(data.refreshed)}. A figure here is the saved report's, never worked out again when you open this page.</p></section>,
+    footer: `Saved reports · ${data.refreshed ? dayWords(data.refreshed) : 'refresh day not known'}`};
 }
 
 export function useNamedSetupCard() {

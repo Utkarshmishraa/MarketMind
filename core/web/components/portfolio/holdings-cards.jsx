@@ -59,6 +59,7 @@ const ordinalOf = n => (n ? `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({1: 
 /** The rows biggest loss first (a holding with no P&L last). */
 export const byLoss = rows => [...rows].sort((a, b) => (typeof a.pnl === 'number' ? a.pnl : Infinity) - (typeof b.pnl === 'number' ? b.pnl : Infinity));
 
+// WP-1: replace with the shared table component (DataTable, phone mode)
 export function HoldingsTable({rows, showRupees, testid}) {
   return <div className={styles.tableWrap}><table className={styles.table} data-testid={testid}>
     <thead><tr>{HOLDING_COLUMNS.map(c => <th key={c} scope="col" className={c === 'Stock' ? undefined : styles.num}>{c}</th>)}</tr></thead>

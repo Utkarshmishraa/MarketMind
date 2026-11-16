@@ -9,6 +9,7 @@ import deskReview from '../../lib/desk-logic/desk-review.js';
 import {percentOf, sentenceMoney} from '../../lib/ui-core/money.js';
 import {provenanceLabel} from '../../lib/ui-core/provenance.js';   // T-2642 Part 8: the one vocabulary
 import {plainLabel} from '../../lib/ui-core/plain-words.js';
+import {istDateWeekday} from '../../lib/ist-format.js';
 
 async function readJson(fetcher, path) {
   const response = await fetcher(`${ideasBaseUrl()}${path}`, {method: 'GET', cache: 'no-store'});
@@ -126,8 +127,10 @@ export function summaryLines(s) {
   ];
   const top = (s.top_failures || [])[0];
   const face = [{key: 'ideas', text: `${s.ideas ?? 0} ideas · ${s.overall?.closed ?? 0} closed`},
-    {key: 'reason', text: top ? `top reason: ${words(top.code)}` : 'no failure reason'}];
-  return {title: s.kind === 'weekly' ? `Week ${s.period}` : `Session ${s.period}`, lines, face, empty: null, why: null};
+    {key: 'reason', text: top ? `top reason: ${top.plain || words(top.code)}` : 'no failure reason'}];
+  // UI spec RP7 (16 Nov: "Session 2026-11-13"): the session as a day ("Fri 13 Nov"); a week keeps its own label
+  const day = s.kind === 'weekly' ? '' : istDateWeekday(/^\d{4}-\d{2}-\d{2}$/.test(String(s.period || '')) ? `${s.period}T12:00:00+05:30` : '');
+  return {title: s.kind === 'weekly' ? `Week ${s.period}` : `Session ${day || s.period}`, lines, face, empty: null, why: null};
 }
 
 /** The outcome records of one row, each with its chart link (the existing alert -> chart route). */

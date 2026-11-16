@@ -103,7 +103,7 @@ describe('the day card', () => {
   it('shows the sides as short numbers and folds the contracts', () => {
     const card = dayCard(day);
     expect(card.title).toBe('The day against your trades, Fri 6 Nov');
-    expect(text(card.chip)).toContain('Owner only');
+    expect(card.chip).toBeUndefined();   // UI spec RR11: no "Owner only" chip
     const html = text(card.body);
     expect(face(html)).toContain('50 trades, +₹18,251');
     expect(face(html)).toContain('10 trades, +₹24,328');

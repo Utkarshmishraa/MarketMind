@@ -23,12 +23,21 @@ import {winningNow} from '../components/backtesting/winning-now.js';
 import {screenTokens} from '../lib/ui-core/plain-words.js';
 import {buildHoldingsView} from '../components/portfolio/holdings-view.js';
 import {checkRows} from '../components/trades/history/history-cards.jsx';
+import {summaryLines} from '../components/paper-ledger/performance-model.js';
 import {spanWords} from '../components/trades/history/history-model.js';
 import {HOLDING_COLUMNS, HoldingsTable} from '../components/portfolio/holdings-cards.jsx';
 import {reviewHeadLine} from '../components/portfolio/holding-review.jsx';
 import {KiteHoldingsTable} from '../components/portfolio/PortfolioPage.jsx';
 
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#x27;/g, "'").replace(/\s+/g, ' ').trim();
+
+describe('RP7: the research summary in words', () => {
+  it('the session is a day and the top reason the server\'s plain words', () => {
+    const v = summaryLines({status: 'OK', kind: 'daily', period: '2026-11-13', top_failures: [{code: 'WRONG_REGIME', plain: 'the market type did not fit', count: 3}]});
+    expect(v.title).toBe('Session Fri 13 Nov');
+    expect(v.face.map(l => l.text)).toContain('top reason: the market type did not fit');
+  });
+});
 
 describe('TH2 / TH4: Trades › History', () => {
   it('the three near-empty check cards are one Checks card, a row per check with its count', () => {

@@ -97,6 +97,7 @@ export function reviewRows(holdings) {
   });
 }
 
+// WP-1: replace with the shared table component (DataTable, phone mode) and the shared drawer row
 function ReviewTable({rows, account, at}) {
   const drawer = useDrawer();
   const open = r => { const card = reviewCard(r.h, {account, at}); drawer.open({id: card.id, title: card.title, state: card.chip,

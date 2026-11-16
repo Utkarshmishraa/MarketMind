@@ -52,6 +52,7 @@ export function faceLines(lines, replaced = new Set()) {
   return {face, reasons};
 }
 
+// WP-1: replace with the shared table component (DataTable)
 function EventTable({rows}) {
   if (!rows.length) return null;
   const gaps = [...new Set(rows.map(r => r.gap).filter(g => g !== null))];
