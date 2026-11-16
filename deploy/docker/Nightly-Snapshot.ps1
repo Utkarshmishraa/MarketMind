@@ -95,7 +95,9 @@ function Invoke-MmHiddenChild {
     $psi.Arguments = (@($Arguments) | ForEach-Object { ConvertTo-MmArgument "$_" }) -join ' '
     $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
     $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
-    $psi.WorkingDirectory = (Get-Location).ProviderPath
+    # 17 Nov 2026 (release gate): never the caller's folder: run from \\wsl.localhost\... (the gate) cmd.exe printed "UNC
+    # paths are not supported" as the child's only line. A local folder: this script's own when it is on a drive, else Windows
+    $psi.WorkingDirectory = if ($PSScriptRoot -match '^[A-Za-z]:\\') { $PSScriptRoot } else { $env:SystemRoot }
     try { $p = [System.Diagnostics.Process]::Start($psi) }
     catch { return @{ exit = $null; out = @(); error = "could not start $Exe ($($_.Exception.InnerException.Message))" } }
     $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
