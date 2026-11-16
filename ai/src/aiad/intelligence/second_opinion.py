@@ -260,6 +260,25 @@ def skilled(model: Mapping | None) -> bool:
     return bool(model) and bool(model.get("beats_base")) and (model.get("skill") or {}).get("state") == BEATS
 
 
+def known_before(rows: list[Mapping]) -> tuple[list[Mapping], int]:
+    """Workstream A7 (17 Nov 2026): (the examples whose facts were all known at their alert's time, how many were
+    refused). An example with no alert time, an outcome field or any value dated after its alert is never trained on
+    (alert_explainer.check_known_before, the one look-ahead check of ai)."""
+    from aiad.intelligence.alert_explainer import FutureData, check_known_before
+    kept, late = [], 0
+    for e in rows:
+        try:
+            at = datetime.fromisoformat(str(e.get("at") or e["facts"].get("at")))
+            if at.tzinfo is None:
+                raise FutureData("the alert time has no time zone")
+            check_known_before({k: v for k, v in e["facts"].items() if k not in ("at", "session")}, at)
+        except (FutureData, ValueError, TypeError):
+            late += 1
+            continue
+        kept.append(e)
+    return kept, late
+
+
 def split_sessions(sessions: Iterable[str], holdout_fraction: float = HOLDOUT_FRACTION) -> tuple[list[str], list[str]]:
     """(development, holdout): the newest ``holdout_fraction`` of sessions is the holdout (at least one when any)."""
     ordered = sorted(set(sessions))
@@ -275,6 +294,7 @@ def train(examples: list[Mapping], *, trained_at: datetime | None = None,
     window; ``beats_base`` from ``skill_of``."""
     trained_at = trained_at or datetime.now(UTC)
     rows = [e for e in examples if e.get("label") in (0, 1) and e.get("session") and isinstance(e.get("facts"), Mapping)]
+    rows, late = known_before(rows)
     dev, hold = split_sessions((e["session"] for e in rows), holdout_fraction)
     dev_set = set(dev)
     dev_rows = sorted((e for e in rows if e["session"] in dev_set), key=lambda e: (e["session"], str(e.get("at") or "")))
@@ -288,6 +308,7 @@ def train(examples: list[Mapping], *, trained_at: datetime | None = None,
         "holdout": {"n": len(held), "first": hold[0] if hold else None, "last": hold[-1] if hold else None,
                     "sessions": len(hold), "note": "never fitted, calibrated or measured"},
         "base_rate": round(sum(ys) / len(ys), 4) if ys else None, "l2": L2,
+        "refused_future_facts": late,
     }
     if len(dev_rows) < MIN_ROWS or len(set(ys)) < 2:
         out.update(ready=False, reason=f"too few labelled development alerts ({len(dev_rows)}; at least {MIN_ROWS})")

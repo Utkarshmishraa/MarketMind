@@ -286,8 +286,26 @@ class LanePass:
 
     def close(self) -> dict:
         self._file.close()
+        late = lookahead([r for r in read_lane(self.path.parent) if r.get("fired_at")])
         return {"file": LANE_FILE, "closes": self.closes, "decisions": self.decisions, "quote_reads": self.quotes.reads,
+                "lookahead": len(late), "lookahead_examples": late[:20],
                 "tape_contracts": len(self.quotes.known), "failed_closes": len(self.errors), "errors": self.errors[:50]}
+
+
+PLAN_KEYS = ("time_exit", "expiry", "expiry_display", "exit_at", "valid_until", "until")   # plans and terms, not features
+
+
+def lookahead(rows: list[dict]) -> list[str]:
+    """Workstream A7: every value of a lane decision dated after that decision (its ``fired_at``): the quote, the check's
+    facts, the candle; [] when the replay used only what was known then (shared.contracts.known_before)."""
+    from shared.contracts.known_before import leaks
+    out = []
+    for row in rows:
+        at = datetime.fromisoformat(row["fired_at"])
+        features = {k: row.get(k) for k in ("quote", "check", "bar_close_at", "level", "tape")}
+        out += [f"{row.get('symbol')} {row.get('family')} at {row['fired_at']}: {x}"
+                for x in leaks(features, at, PLAN_KEYS)]
+    return out
 
 
 def read_lane(run_dir: Path) -> list[dict]:

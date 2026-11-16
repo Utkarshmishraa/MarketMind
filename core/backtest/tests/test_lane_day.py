@@ -158,6 +158,7 @@ def test_a_contract_off_the_tape_is_priced_from_its_closed_bar_and_reaches_the_d
     assert abs(quote["ask"] - 149.0 * (1 + h / 100)) < 1e-3   # the entry pays the measured half-spread
     row = judged(on_bars)
     assert row["status"] == "JUDGED_ON_BARS" and row["outcome"] == "reached"   # its Desk row and fired alert exist
+    assert on_bars["manifest"]["option_lane"]["lookahead"] == 0                # workstream A7: nothing dated later
     assert lane_check._quote_words(row["quote"]).endswith(f"5 s old ({BARS_ESTIMATED})")
     # the bars were fetched after the session, and the manifest says so
     assert on_bars["manifest"]["option_bars"]["fetched_after_session"] == ["NIFTY26OCT22600CE"]

@@ -103,6 +103,17 @@ def test_no_signal_and_a_falling_hit_rate_never_beats_the_base_rate():
     assert model["ready"] and model["beats_base"] is False and model["skill"]["state"] == so.NO_SKILL
 
 
+def test_an_example_with_a_fact_dated_after_its_alert_is_never_trained_on():
+    """Workstream A7 (review C, 17 Nov 2026): fails on the old code, which trained on every example given."""
+    rows = examples()
+    late = {**rows[0], "facts": {**rows[0]["facts"], "news": {"status": "OK", "labels": [], "as_of": "2026-12-01"}}}
+    no_time = {**rows[1], "at": "2026-10-01T10:00:00"}
+    kept, refused = so.known_before([late, no_time, rows[2]])
+    assert kept == [rows[2]] and refused == 2
+    model = so.train([late, no_time, *rows[2:]], trained_at=TRAINED)
+    assert model["refused_future_facts"] == 2 and model["n"] + model["holdout"]["n"] == len(rows) - 2
+
+
 def test_a_model_without_the_skill_block_never_counts_as_skilled():
     old = {"ready": True, "beats_base": True, "metrics": {"folds": 5}}
     assert so.skilled(old) is False and so.skilled(None) is False

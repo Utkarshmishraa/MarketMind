@@ -603,6 +603,17 @@ def similar_before(seed: dict, session: str) -> dict | None:
     return ac.build(cells, session, bool(seed.get("modelled")), float(seed.get("widen") or 1.0)) if cells else None
 
 
+def known(block: dict | None, at: datetime) -> dict | None:
+    """Workstream A7 (17 Nov 2026): a backfilled fact block dated after its alert (an owner's backfill read a later
+    chain or news row) is not a feature: UNKNOWN with the reason, never the later value."""
+    from shared.contracts.known_before import leaks
+    if not isinstance(block, dict):
+        return block
+    late = leaks(block, at)
+    return unknown(f"dated after the alert ({late[0]})"[:200], **({"symbol": block["symbol"]} if block.get("symbol") else {})) \
+        if late else block
+
+
 def backfill_join(alerts: list[dict], chain_rows: list[dict], news_rows: list[dict], seed: dict) -> list[dict]:
     """Examples {key, idea_id, session, at, facts, label, outcome} from the three owners' backfill outputs."""
     chains_by = {r["key"]: r for r in chain_rows}
@@ -614,10 +625,11 @@ def backfill_join(alerts: list[dict], chain_rows: list[dict], news_rows: list[di
         if a["session"] not in tables:
             tables[a["session"]] = similar_before(seed, a["session"])
         base = {k: a[k] for k in ("symbol", "side", "direction", "family", "is_index")}
+        at = datetime.fromisoformat(_ist_iso(a["at"]))   # aware, for the look-ahead check
         facts = assemble(base, a["at"], a["session"],
-                         c.get("market_chain") or _unknown_chain("no chain facts", MARKET_SYMBOL),
-                         c.get("own_chain") or _unknown_chain("no chain facts", a["symbol"]),
-                         news_by.get(a["key"]) or unknown("news not read"),
+                         known(c.get("market_chain"), at) or _unknown_chain("no chain facts", MARKET_SYMBOL),
+                         known(c.get("own_chain"), at) or _unknown_chain("no chain facts", a["symbol"]),
+                         known(news_by.get(a["key"]), at) or unknown("news not read"),
                          similar_fact(tables[a["session"]], a["family"], a["is_index"], a["side"]))
         out.append({"key": a["key"], "idea_id": a["idea_id"], "session": a["session"], "at": a["at"], "facts": facts,
                     "label": a["outcome"]["label"], "outcome": a["outcome"]})
