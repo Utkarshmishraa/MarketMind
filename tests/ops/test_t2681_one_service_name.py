@@ -36,6 +36,7 @@ OLD_REFUSED = [re.compile(p) for p in (
     r"^/api/ideas/api/ideas/backtest/view/my-strategies(?:/|$)",   # 7 Nov: new, owner-only from the start (T-3144 names the owner's strategies; T-3273: its prepared tab)
     r"^/api/ideas/api/ideas/setup-test(?:/|$)",   # 6 Nov: new, owner-only from the start (T-3103 Test a setup)
     r"^/api/ideas/api/ideas/alerts/delivery(?:/|$)",   # 6 Nov: new, owner-only from the start (T-3102 Chrome notification record)
+    r"^/api/ideas/api/ideas/mood(?:/|$)",   # 17 Nov: new, owner-only from the start (T-3747 the market mood, its four reads)
     r"^/api/ideas/api/operations/logs(?:/|$)",   # 12 Nov: new, owner-only from the start (T-3414 every service's log lines)
     r"^/api/ideas/api/system/kite-api(?:/|$)",   # 12 Nov: new, owner-only from the start (T-3418 the Kite API list and its switches)
     r"^/api/broker/zerodha/chart/view/mine(?:/|$)",   # 8 Nov: new, owner-only from the start (T-3272: the chart view with the owner's fills)

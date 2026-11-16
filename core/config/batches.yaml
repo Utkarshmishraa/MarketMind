@@ -1080,7 +1080,7 @@ jobs:
     # fundamentals.sqlite3 by the filing refresh's own rule (unknown stays unknown). Off-market only (the same hold).
     # Shown in News > Insights as extracted facts with their links. AI off: documents wait (PENDING). Never an order.
     module: fundamentals.news_stream
-    schedule: {after_close_minutes: 30, hold: night}
+    schedule: {after_close_minutes: 30}      # the chain start, in chain order (no web fetch: only the local AI's extraction)
     trading_days_only: true
     catch_up: latest
     timeout_seconds: 1800     # at most 25 names x 5 stories, each one AI extraction
