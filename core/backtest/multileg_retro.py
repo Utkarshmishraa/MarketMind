@@ -45,7 +45,15 @@ from backtest import multileg_quotes as mq
 
 LABEL = ("REPLAYED FROM RECORDED QUOTES (SIMULATED): the live Strategy idea proposer on past sessions' quote tapes, "
          "every input cut at the decision instant; paper, no order; never mixed into the forward paper record")
-SPOT_FILES = {"NIFTY": "NIFTY_50", "BANKNIFTY": "NIFTY_BANK"}
+INDICES = ("NIFTY", "BANKNIFTY")   # the NFO index chains the record holds bars for (SENSEX: no BFO master recorded)
+
+
+def spot_file(underlying: str) -> str | None:
+    """The recorded bar file name of an index (kite_names.index_spot_name, as the recorder names it: spaces -> _)."""
+    from shared.contracts.kite_names import index_spot_name
+    return index_spot_name(underlying).replace(" ", "_") if underlying in INDICES else None
+
+
 QUOTE_SKIP = ("expiry", "expiryDate")   # contract terms, not observations (known_before skip)
 
 
@@ -91,7 +99,7 @@ class Bars:
     def minute(self, underlying: str) -> list:
         if underlying not in self._held:
             from ideas.candles import parse_zerodha_candles
-            name = SPOT_FILES.get(underlying)
+            name = spot_file(underlying)
             path = self.root / "minute_history" / "minute" / f"{name}.json" if name else None
             rows = json.loads(path.read_text(encoding="utf-8")).get("candles") or [] if path and path.is_file() else []
             far = datetime.max.replace(tzinfo=timezone.utc)
@@ -253,7 +261,8 @@ def day_closes(root: Path) -> dict:
     package_exit settles an index option at; a day with no stored candle settles nothing (the structure stays open)."""
     from shared.contracts.kite_names import index_spot_name
     out = {}
-    for u, name in SPOT_FILES.items():
+    for u in INDICES:
+        name = spot_file(u)
         path = root / "minute_history" / "day" / f"{name}.json"
         rows = json.loads(path.read_text(encoding="utf-8")).get("candles") or [] if path.is_file() else []
         for row in rows:
