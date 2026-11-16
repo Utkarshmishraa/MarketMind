@@ -11,8 +11,9 @@ levels, the My strategies signals, the recorder on the sandbox store), which in 
 through the installed replay ports, with two replay parts in place of the live ones:
 
 * the quote read: the day's recorded quote tape at the replay instant (``TapeQuotes``). When the tape has no quote of the
-  contract at that instant, a 1-minute bar of it closed by then (the bars fetched after the session) prices it, flagged
-  so the check judges price and time and leaves spread and open interest not judged (BARS in lane.jsonl); with neither
+  contract at that instant, a 1-minute bar of it closed by then (the bars fetched after the session) prices it with its
+  spread, open interest, volume and depth estimated from measured sources (``BarEstimates``), so the live check runs
+  all its tests on it, labelled "bar-priced, checks estimated" (BARS in lane.jsonl, counted apart); with neither
   it is NO_TAPE: the lane is told the price could not be read (its check retries on the next close, as live). Never
   a made-up price;
 * the clock: the simulated clock (the replay is deterministic); the lane's measured work seconds are kept per decision.
@@ -41,15 +42,97 @@ BARS = "BARS"   # priced from a closed 1-minute bar (the tape had no quote at th
 NO_TAPE_WORDS = "no recorded quote on the day's tape"
 
 
+class BarEstimates:
+    """Review C F-1 (17 Nov 2026): what a 1-minute bar does not hold, estimated so the live lane's own check
+    (ideas.ideas.option_lane.check.judge, called as is) runs every test on a contract the day's tape did not quote.
+    Each figure names its source in the quote's ``REPLAY_BARS`` dict; one with no source stays None and the check fails
+    closed on it (never a made-up number):
+
+    * bid / ask: the bar close -/+ the MEASURED mean half-spread of the contract's class, time of day and premium band
+      (option_charges.friction_for on config/friction_table.json: the one measured table);
+    * open interest: the contract's NSE F&O bhavcopy open interest of the latest session BEFORE the replayed one (the
+      fo_eod store, ``<data dir>/fo_eod/fo_eod.sqlite3``: known before the open, no look-ahead);
+    * traded volume: the session's 1-minute bars closed by then, summed;
+    * best-level depth: no record holds it; the last closed minute's traded quantity stands in (an ESTIMATE that
+      refuses a contract trading less than the order size in that minute).
+    SIMULATED; read-only."""
+
+    SPREAD = "measured mean half-spread of the class, time and premium band (friction table)"
+    OI = "NSE bhavcopy open interest of the previous session"
+    VOLUME = "sum of the session's closed 1-minute bars"
+    DEPTH = "last closed minute's traded quantity (no order book in a bar)"
+
+    def __init__(self, data_dir: Path | None = None, friction=None, open_interest=None) -> None:
+        self.data_dir = Path(data_dir) if data_dir is not None else None
+        self._friction = friction            # (name, price, at) -> friction cell | None; None: option_charges.friction_for
+        self._open_interest = open_interest  # (payload, session) -> units | None; None: the fo_eod store
+        self._oi_cache: dict = {}
+
+    def half_spread_pct(self, name: str, price: float, at: datetime) -> float | None:
+        if self._friction is None:
+            from option_charges import friction_for
+            cell = friction_for(name, price, at)
+        else:
+            cell = self._friction(name, price, at)
+        value = (cell or {}).get("pct")
+        return float(value) if isinstance(value, (int, float)) and value >= 0 else None
+
+    def open_interest(self, payload: dict, session) -> float | None:
+        if self._open_interest is not None:
+            return self._open_interest(payload, session)
+        key = (payload.get("underlying"), payload.get("expiry"), payload.get("strike"), payload.get("option_type"), session)
+        if key not in self._oi_cache:
+            self._oi_cache[key] = self._store_oi(*key)
+        return self._oi_cache[key]
+
+    @property
+    def store_path(self) -> Path | None:
+        """The fo_eod store the replay may read (read-only: run_day allows it in the sandbox guard)."""
+        return self.data_dir / "fo_eod" / "fo_eod.sqlite3" if self.data_dir is not None else None
+
+    def _store_oi(self, underlying, expiry, strike, option_type, session) -> float | None:
+        path = self.store_path
+        if path is None or not path.is_file() or not underlying or not expiry or strike is None or not option_type:
+            return None
+        import sqlite3
+        from contextlib import closing
+        with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as conn:   # read-only, never a write
+            row = conn.execute("SELECT open_interest FROM fo_eod WHERE symbol = ? AND expiry = ? AND option_type = ? "
+                               "AND abs(strike - ?) < 0.001 AND trade_date < ? ORDER BY trade_date DESC LIMIT 1",
+                               (str(underlying).upper(), str(expiry)[:10], str(option_type).upper(), float(strike),
+                                str(session))).fetchone()
+        return float(row[0]) if row and row[0] is not None else None
+
+    def quote(self, payload: dict, closed: list, session, now: datetime) -> tuple[dict, dict]:
+        """(the leg and depth fields of an estimated quote from the closed bars, the sources) for ``check.judge``."""
+        bar = closed[-1]
+        price = float(bar.close)
+        name = str(payload.get("tradingsymbol") or "").upper()
+        h = self.half_spread_pct(name, price, now)
+        oi = self.open_interest(payload, session)
+        leg = {"lastPrice": price, "totalTradedVolume": float(sum(int(c.volume or 0) for c in closed)),
+               "bidQty": float(bar.volume or 0), "askQty": float(bar.volume or 0)}
+        if h is not None:
+            leg.update(bidprice=round(price * (1 - h / 100.0), 4), askPrice=round(price * (1 + h / 100.0), 4))
+        if oi is not None:
+            leg["openInterest"] = oi
+        sources = {"bar_close": price, "half_spread_pct": h, "spread": self.SPREAD if h is not None else "no measured spread",
+                   "open_interest": self.OI if oi is not None else "no previous-session open interest",
+                   "volume": self.VOLUME, "depth": self.DEPTH}
+        return leg, sources
+
+
 class TapeQuotes:
     """The lane's quote read on the recorded tape (quote_tape.TapeReplay), at the replay clock. Keeps the recorded source
     (so the price test judges the feed live had). When the tape has no quote of a contract at that instant (none, or
     none newer than ``max_age_s``) and ``bars`` (ports.ReplayBars) hold a 1-minute bar of it CLOSED by then (no
-    look-ahead), the answer is priced from that bar's close and flagged for the check (check.REPLAY_BARS): no bid, ask
-    or open interest. It remembers which contract of which instant was priced how (``missing`` / ``on_bars``)."""
+    look-ahead), the answer is priced from that bar's close with its bid, ask, open interest, volume and depth
+    estimated (``BarEstimates``) and flagged for the check (check.REPLAY_BARS = the estimates' sources), which runs every
+    test on it. It remembers which contract of which instant was priced how (``missing`` / ``on_bars``)."""
 
-    def __init__(self, tape, bars=None) -> None:
+    def __init__(self, tape, bars=None, estimates: BarEstimates | None = None) -> None:
         self.tape, self.bars = tape, bars
+        self.estimates = estimates or BarEstimates()
         self.known = set(tape.symbols) if tape is not None else set()
         self.max_age_s: float | None = None             # option_lane.quote_max_age_s, set by LanePass per close
         self.missing: set[tuple[str, float]] = set()   # (TRADINGSYMBOL, epoch s) the tape could not answer
@@ -65,7 +148,7 @@ class TapeQuotes:
         fresh = self.max_age_s is None or stamp is None or (now - stamp).total_seconds() <= self.max_age_s
         return quote, fresh
 
-    def _bar(self, name: str, now: datetime) -> dict | None:
+    def _bar(self, payload: dict, name: str, now: datetime) -> dict | None:
         if self.bars is None:
             return None
         session = self.bars.recorded.session
@@ -74,11 +157,12 @@ class TapeQuotes:
             return None
         bar = closed[-1]
         after = name in self.bars.recorded.after_session
-        from ideas.ideas.option_lane.check import REPLAY_BARS
+        from ideas.ideas.option_lane.check import BARS_ESTIMATED, REPLAY_BARS
+        leg, sources = self.estimates.quote(payload, closed, session, now)
         return {"tradingsymbol": name, "source": "BARS_FETCHED_AFTER_SESSION" if after else "RECORDED_BARS",
-                "timestamp": bar.close_time.isoformat(), "leg": {"lastPrice": float(bar.close)}, REPLAY_BARS: True,
+                "timestamp": bar.close_time.isoformat(), "leg": leg, REPLAY_BARS: sources,
                 "bars_label": ("1-minute bar fetched after the session" if after else "recorded 1-minute bar")
-                + "; no recorded bid, ask or open interest"}
+                + f"; {BARS_ESTIMATED}"}
 
     async def __call__(self, contracts: list[dict]) -> dict:
         now = clk.now()
@@ -93,7 +177,7 @@ class TapeQuotes:
                 out[name] = (quote, None)
                 continue
             key = (name, now.timestamp())
-            priced = self._bar(name, now)
+            priced = self._bar(payload, name, now)
             if priced is not None:
                 self.on_bars.add(key)
                 out[name] = (priced, None)
@@ -135,10 +219,10 @@ def result_row(result, at: datetime, quotes: TapeQuotes) -> dict:
 class LanePass:
     """Runs the lane once per 1-minute close of the replay and writes every decision to ``out/lane.jsonl``."""
 
-    def __init__(self, service, tape, out: Path, warm_reads=None, bars=None) -> None:
+    def __init__(self, service, tape, out: Path, warm_reads=None, bars=None, data_dir: Path | None = None) -> None:
         self.service = service
         self.warm_reads = warm_reads   # () -> None: reads the recorded files the lane reads (live holds them in memory)
-        self.quotes = TapeQuotes(tape, bars)
+        self.quotes = TapeQuotes(tape, bars, BarEstimates(data_dir))
         self.bars = bars
         self.path = Path(out) / LANE_FILE
         self._file = self.path.open("w", encoding="utf-8")

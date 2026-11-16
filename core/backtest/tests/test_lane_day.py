@@ -5,8 +5,8 @@ The fixture day (test_run_day.make_day) is far too short for a real setup to qua
 so the setup's judgement (``my_strategies.scan``) is pinned to one signal of MY_NIFTY_TREND_CALLS_SAME_DAY on the
 09:30 candle; everything after it (the lane's trigger, contract, quote read, check, levels, record, inbox, alert
 service, report) is the real code. The day has no quote tape, so the replay prices the contract from its 1-minute bar
-closed by the decision, when it has one (fetched after the session): JUDGED_ON_BARS, with spread and open interest not
-judged; without one the trigger is NO_TAPE. Before this change the replay never ran the lane, a contract with no tape
+closed by the decision, when it has one (fetched after the session): JUDGED_ON_BARS, every check run on the measured
+spread estimate and the previous session's open interest (review C F-1); without one the trigger is NO_TAPE. Before this change the replay never ran the lane, a contract with no tape
 quote was never priced, and the lane's check failed a bar-priced quote on its missing bid and ask. A run is its own
 process (the guard's audit hook cannot be removed), so the pins are applied by running this file as a script. Fixture
 data only; no Kite, no network, no orders."""
@@ -75,6 +75,14 @@ def replay(root: Path, *, with_premium: bool = True, after_close: bool = False) 
                    if after_close else
                    {"symbol": "NIFTY26OCT22600CE", "kind": "OPTION", "instrument_token": 9000, "interval": "minute",
                     "candles": premium()})
+    # review C F-1: the previous session's NSE open interest of the contract (fo_eod), the bar-priced quote's OI estimate
+    from backtest.tools.fo_bhavcopy import COLUMNS, Store
+    with Store(day.data / "fo_eod" / "fo_eod.sqlite3").connect() as conn:
+        row = dict.fromkeys(COLUMNS) | {"trade_date": "2026-10-21", "symbol": "NIFTY", "instrument": "OPTIDX",
+                                        "expiry": "2026-10-27", "strike": 22600.0, "option_type": "CE", "close": 118.0,
+                                        "open_interest": 65 * 2000, "source_format": "UDIFF"}
+        conn.execute(f"INSERT INTO fo_eod ({', '.join(COLUMNS)}) VALUES ({', '.join('?' for _ in COLUMNS)})",
+                     tuple(row[c] for c in COLUMNS))
     out = root / "run"
     env = {**os.environ, "PYTHONPATH": str(MIA), "PYTHONDONTWRITEBYTECODE": "1", "OPTION_PAPER_ONLY": "false"}
     done = subprocess.run([sys.executable, __file__, "--date", SESSION.isoformat(), "--out", str(out),
@@ -135,13 +143,17 @@ def test_a_contract_off_the_tape_is_priced_from_its_closed_bar_and_reaches_the_d
     first = mine(on_bars)[0]
     assert first["tape"] == "BARS" and first["state"] == "ALERTED", first
     quote = first["quote"]
-    assert quote["judged_on"] == "bars" and quote["bid"] is None and quote["half_spread_pct"] is None
-    assert quote["spread"] == "not recorded" and quote["open_interest"] == "not recorded"
+    # review C F-1: every check ran on the estimates (measured spread, the previous session's OI), labelled so
+    from ideas.ideas.option_lane.check import BARS_ESTIMATED
+    from option_charges import friction_for
+    h = friction_for("NIFTY26OCT22600CE", 149.0, ist("09:45"))["pct"]
+    assert quote["judged_on"] == BARS_ESTIMATED and quote["half_spread_pct"] == round(h, 2) and quote["oi_lots"] == 2000
     # no look-ahead: the 09:44 bar (closed 09:45:00) prices the 09:45:05 decision, never a later minute
-    assert quote["ask"] == 120.0 + 29 and datetime.fromisoformat(quote["quote_at"]) == ist("09:45")
+    assert quote["estimated"]["bar_close"] == 120.0 + 29 and datetime.fromisoformat(quote["quote_at"]) == ist("09:45")
+    assert abs(quote["ask"] - 149.0 * (1 + h / 100)) < 1e-3   # the entry pays the measured half-spread
     row = judged(on_bars)
     assert row["status"] == "JUDGED_ON_BARS" and row["outcome"] == "reached"   # its Desk row and fired alert exist
-    assert lane_check._quote_words(row["quote"]) == "bar close 149, 5 s old; spread and open interest not recorded"
+    assert lane_check._quote_words(row["quote"]).endswith(f"5 s old ({BARS_ESTIMATED})")
     # the bars were fetched after the session, and the manifest says so
     assert on_bars["manifest"]["option_bars"]["fetched_after_session"] == ["NIFTY26OCT22600CE"]
 
