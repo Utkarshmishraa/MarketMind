@@ -75,6 +75,15 @@ _SCHEDULE: dict = {}
 UNKNOWN_DAYS: list = []      # sessions skipped because the session owner does not know their F&O close (fail closed)
 
 
+def fo_open(day: date) -> datetime | None:
+    """The F&O open of ``day`` from the one session owner (None: no known session)."""
+    import shared.session
+    if "s" not in _SCHEDULE:
+        _SCHEDULE["s"] = shared.session.load()
+    sched = _SCHEDULE["s"]
+    return sched.at(day, sched.open_time(day, "FO"))
+
+
 def fo_close(day: date) -> datetime | None:
     """The F&O close of ``day`` from the one session owner (shared.session: era, special sessions, holidays); None when
     the day has no known session."""
@@ -106,12 +115,12 @@ def build_days(m1: list, keep: set[str]) -> list[Day]:
         if len(rows) < 300:
             prev = None if len(rows) < 60 else (max(b.high for b in rows), min(b.low for b in rows), rows[-1].close)
             continue
-        opened = rows[0].ts.replace(hour=9, minute=15, second=0, microsecond=0)
-        close = fo_close(date.fromisoformat(s))
-        if close is None:
+        opened, close = fo_open(date.fromisoformat(s)), fo_close(date.fromisoformat(s))
+        if opened is None or close is None:
             UNKNOWN_DAYS.append(s)
             prev = (max(b.high for b in rows), min(b.low for b in rows), rows[-1].close)
             continue
+        opened = opened.astimezone(rows[0].ts.tzinfo)
         c5 = five_minute(rows, opened)
         out.append(Day(date.fromisoformat(s), opened, rows, c5, prev, 1, close))
         prev = (max(b.high for b in rows), min(b.low for b in rows), rows[-1].close)
@@ -526,7 +535,7 @@ def failed_break(days, root, rule, window=3):
     return out
 
 
-def expiry_momentum(days, root, rule, expiry_days: set, at=time(13, 30), min_move=0.3):
+def expiry_momentum(days, root, rule, expiry_days: set, after_open_min: int = 255, min_move=0.3):
     """N5: on the root's own expiry day, at the 13:30 close, a move since the open of >= ``min_move`` % with the close
     beyond the session TWAP: CE (PE the mirror), held to the close; invalidation = the session TWAP. The contract obeys
     the live >= 3 sessions floor (the next weekly), so this tests what the lane could alert."""
@@ -534,8 +543,9 @@ def expiry_momentum(days, root, rule, expiry_days: set, at=time(13, 30), min_mov
     for d in days:
         if d.day not in expiry_days:
             continue
-        rows = [c for c in d.c5 if (c.at + STEP).time() <= at]
-        if not rows or (rows[-1].at + STEP).time() != at:
+        at = d.opened + timedelta(minutes=after_open_min)       # 13:30 on a 09:15 open
+        rows = [c for c in d.c5 if c.at + STEP <= at]
+        if not rows or rows[-1].at + STEP != at:
             continue
         move = (rows[-1].close - rows[0].open) / rows[0].open * 100
         tw = sum(c.close for c in rows) / len(rows)
@@ -545,7 +555,7 @@ def expiry_momentum(days, root, rule, expiry_days: set, at=time(13, 30), min_mov
     return out
 
 
-def day_hl_sustain(days, root, rule, after=time(9, 30)):
+def day_hl_sustain(days, root, rule, after_open_min: int = 15):
     """N8 (evidence images, tips channel: a hypothesis): a 5-minute close after ``after`` beyond the session's running
     high (low) of the earlier candles, and the NEXT close also beyond that level: CE (PE) on the second close;
     invalidation = the broken level; one per side a session; first OTM, held to the close."""
@@ -554,7 +564,7 @@ def day_hl_sustain(days, root, rule, after=time(9, 30)):
         done = set()
         for i in range(1, len(d.c5) - 1):
             c, nxt = d.c5[i], d.c5[i + 1]
-            if (c.at + STEP).time() <= after:
+            if c.at + STEP <= d.opened + timedelta(minutes=after_open_min):     # 09:30 on a 09:15 open
                 continue
             hi, lo = max(x.high for x in d.c5[:i]), min(x.low for x in d.c5[:i])
             for side, lvl, sg in (("CE", hi, 1), ("PE", lo, -1)):
@@ -566,7 +576,7 @@ def day_hl_sustain(days, root, rule, after=time(9, 30)):
     return out
 
 
-def late_day_calls(days, root, rule, start=time(13, 0)):
+def late_day_calls(days, root, rule, after_open_min: int = 225):
     """H1 (owner's own trades): an index call from the first 5-minute close at or after 13:00 with the price above the
     previous day's high and up since the open; a contract with more than 10 sessions left, held overnight (exits priced
     by ``OptionModel.price_overnight``); invalidation = the previous day's high."""
@@ -576,7 +586,7 @@ def late_day_calls(days, root, rule, start=time(13, 0)):
             continue
         for c in d.c5:
             ca = c.at + STEP
-            if ca.time() < start or not in_window(d, ca):
+            if ca < d.opened + timedelta(minutes=after_open_min) or not in_window(d, ca):   # 13:00 on a 09:15 open
                 continue
             if c.close > d.prev[0] and c.close > d.c5[0].open:
                 out.append(Signal(rule, root, d.day, ca, "CE", c.close, d.prev[0], exit="overnight", min_sessions=11))
@@ -958,13 +968,15 @@ def day_conditions(days: list[Day], expiry_days: set) -> dict[date, dict]:
     return out
 
 
-def hour_bucket(at: datetime) -> str:
-    t = at.time()
-    if t <= time(10, 15):
+def hour_bucket(at: datetime, d: Day) -> str:
+    """The time-of-day cell of a trigger close, from the day's own session anchors (a 09:15-15:30 day: opening hour to
+    10:15, midday 11:30-13:30, last hour from 14:30)."""
+    after = (at - d.opened).total_seconds() / 60
+    if after <= 60:
         return "opening_hour"
-    if time(11, 30) <= t <= time(13, 30):
+    if 135 <= after <= 255:
         return "midday"
-    if t >= time(14, 30):
+    if d.close is not None and (d.close - at).total_seconds() / 60 <= 60:
         return "last_hour"
     return "other_hours"
 
@@ -1102,7 +1114,7 @@ def run(out: Path, roots: list[str], wanted: set[str], span: tuple[str, str] | N
                         row = model.price_overnight(s, by_day[s.day], next_of[s.day])
                     else:
                         row = model.price(s, by_day[s.day])
-                    row.update({"rule": rule, "conditions": conds.get(s.day), "hour": hour_bucket(s.close_at),
+                    row.update({"rule": rule, "conditions": conds.get(s.day), "hour": hour_bucket(s.close_at, by_day[s.day]),
                                 "regime_at": nifty_regime.word(s.close_at), "own_regime_at": own.word(s.close_at),
                                 "root": root, "session": s.day.isoformat(), "side": s.side})
                     sink.write(json.dumps(row, default=str) + "\n")
@@ -1130,12 +1142,12 @@ def stock_days(bars5: list, keep: set[str]) -> list[Day]:
         if len(rows) < 60:
             prev = None
             continue
-        opened = rows[0].ts.replace(hour=9, minute=15, second=0, microsecond=0)
-        close = fo_close(date.fromisoformat(s))
-        if close is None:
+        opened, close = fo_open(date.fromisoformat(s)), fo_close(date.fromisoformat(s))
+        if opened is None or close is None:
             UNKNOWN_DAYS.append(s)
             prev = None
             continue
+        opened = opened.astimezone(rows[0].ts.tzinfo)
         c5 = [Candle(b.ts, b.open, b.high, b.low, b.close, float(b.volume or 0)) for b in rows if b.ts >= opened]
         out.append(Day(date.fromisoformat(s), opened, rows, c5, prev, 5, close))
         prev = (max(b.high for b in rows), min(b.low for b in rows), rows[-1].close)
@@ -1446,7 +1458,7 @@ def run_stocks(out: Path, limit: int | None = None, span: tuple[str, str] | None
                 sig = Signal(c["rule"], sym, c["day"], c["close_at"], c["side"], c["spot"], c["inv"], strike="atm")
                 row = model.price(sig, days[c["day"]])
                 row.update({"rule": c["rule"], "root": "STOCK", "symbol": sym, "session": c["day"].isoformat(),
-                            "side": c["side"], "hour": hour_bucket(c["close_at"]), "rel_pct": round(c["rel"], 2)})
+                            "side": c["side"], "hour": hour_bucket(c["close_at"], days[c["day"]]), "rel_pct": round(c["rel"], 2)})
                 sink.write(json.dumps(row, default=str) + "\n")
         sink.flush()
     if "reclaim" in parts:
