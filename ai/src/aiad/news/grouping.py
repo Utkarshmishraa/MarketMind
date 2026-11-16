@@ -173,6 +173,9 @@ def merged_story(group: list[dict]) -> dict:
             "ingested_at": min(s["ingested_at"] for s in group),
             "region": "IN" if any(s.get("region") == "IN" for s in group) else rep.get("region", "GLOBAL"),
             "symbols": symbols[:8], "symbol_evidence": evidence[:8],
+            "mentions": list(dict.fromkeys(m for s in group for m in s.get("mentions") or [] if m not in symbols))[:8],
+            "tags_corrected": any(s.get("tags_corrected") for s in group) if any("tags_corrected" in s for s in group)
+            else None,
             "macro_factors": list(dict.fromkeys(f for s in group for f in s.get("macro_factors") or [])),
             "india_impact": list({c.get("channel"): c for s in group for c in s.get("india_impact") or []}.values()),
             "provenance": {**prov, **union, "source_count": len(union["sources"]),

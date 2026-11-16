@@ -131,6 +131,7 @@ def merge_stories(old: dict, new: dict, *, keep_first: bool = True) -> dict:
     kept = {f: old[f] for f in ORIGINAL_FIELDS if old.get(f)} if keep_first else {}
     merged = {**old, **new, **kept, "ingested_at": old["ingested_at"], "dedup_key": old["dedup_key"],
               "symbols": list(new.get("symbols") or []), "symbol_evidence": list(new.get("symbol_evidence") or []),
+              "mentions": list(new.get("mentions") or []),
               "provenance": {**po, **pn, **union, "source_count": len(union["sources"]),
                              "cluster_size": max(int(po.get("cluster_size") or 1), int(pn.get("cluster_size") or 1))}}
     return NewsEvidence.model_validate(merged).model_dump(mode="json")
@@ -249,11 +250,11 @@ def mark_indexed(conn: sqlite3.Connection, keys: list[str]) -> None:
 # check runs every name of the keyword map (hundreds) as its own regex over each report's headline and lede, for every
 # report of every story on the page, on every read. Its answer depends only on that text and the map, so it is kept per
 # (map, google, headline, lede) and a read re-checks only text it has not seen. Bounded: cleared past _TAGS_MAX entries.
-_TAGS: dict[tuple, list[dict]] = {}
+_TAGS: dict[tuple, dict] = {}
 _TAGS_MAX = 50000
 
 
-def _tag_evidence(map_key: int, keyword_map: list[tuple[str, str]], google: bool, title: str, summary: str) -> list[dict]:
+def _tag_evidence(map_key: int, keyword_map: list[tuple[str, str]], google: bool, title: str, summary: str) -> dict:
     from aiad.news import collector
 
     key = (map_key, google, title, summary)
@@ -261,26 +262,32 @@ def _tag_evidence(map_key: int, keyword_map: list[tuple[str, str]], google: bool
     if held is None:
         if len(_TAGS) >= _TAGS_MAX:
             _TAGS.clear()
-        held = _TAGS[key] = collector.tag_story(google, title, summary, keyword_map)[1]
+        held = _TAGS[key] = collector.story_tags(google, title, summary, keyword_map)
     return held
 
 
 def verified_tags(stories: list[dict]) -> list[dict]:
     """T-1882: each story's stock tags re-checked against its own headline and lede on every read, so a tag stored by an
     older collector (Google's related-coverage list, a joined report's stocks, "SBI Securities" as SBIN) is dropped
-    without waiting for the story to be seen again. A read only removes tags, never adds one."""
+    without waiting for the story to be seen again. A read only removes tags, never adds one.
+    Owner 16 Nov 2026 (collector.TAG_VERSION 2): a stored tag that is not the story's main stock now (a list article's
+    other stocks) is served as a mention, and the served copy says ``tags_corrected`` when its tags differ from the
+    stored row's; the stored row keeps its own tags and ``tag_version`` (history is never re-labelled in place)."""
     from aiad.news import collector, sources
 
     keyword_map = sources.keyword_ticker_map()
     map_key = hash(tuple(keyword_map))
     out = []
     for story in stories:
-        evidence = _tag_evidence(map_key, keyword_map,
-                                 collector.is_google_item(story.get("source_id", ""), story.get("url") or ""),
-                                 story.get("title", ""), story.get("summary", ""))
-        found = {e["symbol"]: dict(e) for e in evidence}
-        kept = [s for s in story.get("symbols") or [] if s in found]
-        out.append({**story, "symbols": kept, "symbol_evidence": [found[s] for s in kept]})
+        tags = _tag_evidence(map_key, keyword_map,
+                             collector.is_google_item(story.get("source_id", ""), story.get("url") or ""),
+                             story.get("title", ""), story.get("summary", ""))
+        found = {e["symbol"]: dict(e) for e in tags["symbol_evidence"]}
+        stored = list(story.get("symbols") or [])
+        kept = [s for s in stored if s in found]
+        mentions = [m for m in tags["mentions"] if m not in kept][:8]
+        out.append({**story, "symbols": kept, "symbol_evidence": [found[s] for s in kept], "mentions": mentions,
+                    "tags_corrected": kept != stored})
     return out
 
 

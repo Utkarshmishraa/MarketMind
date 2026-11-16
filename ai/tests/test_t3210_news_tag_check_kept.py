@@ -50,12 +50,12 @@ def conn(tmp_path, monkeypatch):
 @pytest.fixture
 def tag_calls(monkeypatch):
     calls = []
-    real = collector.tag_story
+    real = collector.story_tags   # owner 16 Nov 2026: the read's one tag check (main stock and mentions)
 
     def counted(*args, **kwargs):
         calls.append(args[1])
         return real(*args, **kwargs)
-    monkeypatch.setattr(collector, "tag_story", counted)
+    monkeypatch.setattr(collector, "story_tags", counted)
     return calls
 
 
