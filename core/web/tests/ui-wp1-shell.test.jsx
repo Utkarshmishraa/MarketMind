@@ -24,7 +24,8 @@ describe('section 19: the new research and news tabs', () => {
   });
 
   it('each new tab says plainly that it is being built, with no figures', () => {
-    for (const tab of ['simulations', 'jump-risk', 'companies', 'insights']) {
+    expect(BEING_BUILT.insights).toBeUndefined();   // T-3747: News › Insights is the market mood page now
+    for (const tab of ['simulations', 'jump-risk', 'companies']) {
       const html = renderToStaticMarkup(<BeingBuilt tab={tab} />);
       expect(html).toContain('Being built');
       expect(html).toContain('Nothing here is a result');

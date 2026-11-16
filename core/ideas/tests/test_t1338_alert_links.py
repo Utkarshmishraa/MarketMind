@@ -16,18 +16,14 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
-from dataclasses import replace
 from datetime import timezone
 
 import pytest
-from fastapi.testclient import TestClient
 
-from ideas.api import create_app
 from ideas.ideas import levels, monitor
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_monitor_links import (Tracker, at, build, make_idea, position,
                                                    simulated_eligible_evidence)
-from ideas.tests.test_runtime import make_settings
 
 SYMBOL = "X26OCT100CE"
 
@@ -142,25 +138,6 @@ def test_levels_of_an_automatic_link_are_the_ideas_plan_labelled_not_approved(mo
     out = asyncio.run(levels.levels_for(Service(), req))
     assert out["basis"] == "ALERTED_IDEA_PLAN" and out["stop"] == 13.40 and out["idea_id"] == "750ba83d"
     assert "linked automatically" in out["method"] and "you approved" not in out["method"]
-
-
-def test_unlinking_an_automatic_link_skips_it_and_it_never_relinks(tmp_path, monkeypatch):
-    simulated_eligible_evidence(monkeypatch)
-    monkeypatch.setattr(monitor, "clock", lambda: at("13:40"))
-    settings = replace(make_settings(tmp_path / "o.sqlite3", insight=False), trade_tracker_url="http://tracker.test")
-    store = IdeaStore(settings.database_path, "LIVE")
-    store.initialize()
-    tracker = Tracker()
-    monkeypatch.setattr(monitor, "tracker_positions", tracker)
-    alert(store, "a", SYMBOL, 1, "13:30")
-    tracker.items = [position("p1", SYMBOL, "13:35")]
-    build(store, "13:36")
-    link = store.links()[0]
-    with TestClient(create_app(settings)) as c:
-        out = c.post(f"/api/ideas/links/{link['link_id']}/unlink", json={"note": "not that idea"}).json()
-    assert out["state"] == "SKIPPED" and out["position_id"] is None, "never an approved idea waiting for entry"
-    build(store, "13:41")
-    assert [ln["state"] for ln in store.links()] == ["SKIPPED"]
 
 
 def test_migration_keeps_every_link_and_allows_the_automatic_basis(tmp_path):

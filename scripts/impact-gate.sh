@@ -102,7 +102,11 @@ queue() {   # id label dir command...
   local id="$1" label="$2" dir="$3"; shift 3
   LABEL[$id]="$label"; n_jobs=$((n_jobs + 1))
   while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do wait -n 2>/dev/null || true; done
-  ( t0=$(date +%s); cd "$dir" && TMPDIR="$WT" PYTHONDONTWRITEBYTECODE=1 "${LOW[@]}" "$@"; rc=$?
+  # 17 Nov 2026: each job has its OWN temp root (pytest-of-<user>/pytest-N lives in it). With one shared root, a
+  # shard's end-of-session temp clean-up (pytest.ini tmp_path_retention_*) could remove a folder another shard's test
+  # was still using (gate 43d8c27b: a backtest test's MIA_BACKTEST_DATA_DIR=tmp_path was gone -> SystemExit 2).
+  mkdir -p "$WT/$id"
+  ( t0=$(date +%s); cd "$dir" && TMPDIR="$WT/$id" PYTHONDONTWRITEBYTECODE=1 "${LOW[@]}" "$@"; rc=$?
     echo $(( $(date +%s) - t0 )) >"$W/res/$id.secs"; exit "$rc" ) >"$W/res/$id.log" 2>&1 </dev/null \
     && echo 0 >"$W/res/$id.rc" || echo $? >"$W/res/$id.rc" &
 }

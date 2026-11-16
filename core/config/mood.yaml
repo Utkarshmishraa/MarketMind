@@ -1,0 +1,83 @@
+# Market mood (T-3747 / T-3748, owner 16 Nov 2026 "build sentiment tonight too"): one labelled read per index and per F&O
+# stock, composed in the open from measurable parts (core/ideas/mood/). INFORMATION ONLY: the mood never gates, sizes,
+# approves or silences an idea, and nothing here is read by an alert path.
+#
+# status: UNCALIBRATED. Every threshold and weight below is a first, pre-registered guess: no primary source publishes
+# mood cut-offs, and none has been replayed yet. The after-close history job (ideas.mood.history_job) and the live
+# fixed-time reads build each label's measured record; a value changes only after that record is read (n shown on screen).
+schema_version: 1
+
+# Each part gives a reading on the ordered scale -2 (strongly bearish) .. +2 (strongly bullish), or no reading when its
+# data is missing. The label is the weighted mean of the readings of the parts that had data.
+weights:
+  positioning: 1.0     # option positioning of the index's own chain (indices only: the recorder keeps index chains)
+  breadth: 1.0         # constituents (NIFTY 50 list) or all F&O stocks, labelled which
+  volatility: 0.5      # India VIX change today (rising fear leans bearish); IV vs realised is shown, not voted
+  cues: 0.5            # GIFT NIFTY basis-adjusted gap, only in the session's first hour
+  news: 0.5            # main-subject stories' tone over the news window
+  price: 1.0           # stocks only: the stock's own move from its open and its place against the day's VWAP
+
+label:
+  strong_at: 1.0       # |weighted mean| at or above: Strongly bullish / Strongly bearish
+  lean_at: 0.35        # |weighted mean| at or above: Bullish / Bearish; below: Mixed (parts disagree) or Quiet
+  min_parts: 2         # fewer parts with data: Not enough data
+
+positioning:
+  buildup_strikes_each_side: 2     # ATM +/- N strikes summed for the call and put build-up classes
+  oi_change_strikes_each_side: 5   # ATM +/- N strikes for the change in open interest around the money
+  oi_tilt_lean_pct: 10             # (put OI added - call OI added) / (|put| + |call|), percent: one vote either way
+  votes_strong: 3                  # summed votes (PCR band, call build-up, put build-up, OI tilt) for a +/-2 reading
+  votes_lean: 1                    # summed votes for a +/-1 reading
+  skew_strikes_from_atm: 2         # put IV N strikes below ATM minus call IV N strikes above ATM
+  iv_rank_min_sessions: 20         # IV rank / percentile says NOT ENOUGH DATA below this many stored sessions
+  iv_rank_lookback_sessions: 252   # at most this many stored sessions back
+
+breadth:
+  lean_share: 0.60          # share of names up (and above VWAP) at or above: +1; at or below 1 - this: -1
+  strong_share: 0.75        # ... +2 / -2
+  near_extreme_pct: 0.25    # within this percent of the day high (low) counts as at the day's high (low)
+  thrust_share: 0.80        # breadth thrust flag: this share of names up (or down)
+  divergence_index_pct: 0.20  # divergence flag: the index moved at least this percent against the breadth majority
+  min_names: 10             # fewer quoted names: no reading
+
+volatility:
+  vix_lean_pct: 3.0         # India VIX change today at or above +3 %: -1 (bearish lean); at or below -3 %: +1
+  vix_strong_pct: 8.0       # ... -2 / +2
+  realised_lambda: 0.94     # EWMA decay of the realised volatility (backtest.quant.volatility.ewma_variance)
+  realised_seed_days: 20    # EWMA seed (sessions)
+  history_days: 120         # daily closes read for the realised volatility
+  annualisation_days: 252   # convention: trading sessions in a year, to annualise daily variance like implied volatility
+
+cues:
+  gap_lean_pct: 0.30        # GIFT NIFTY implied gap at or beyond +/-0.3 %: +/-1
+  gap_strong_pct: 0.80      # ... +/-2
+  valid_until: "CM_CAS.open+60m"   # the overnight cue counts only until this session anchor (shared.session)
+
+news:
+  window_hours: 24          # main-subject stories of the last N hours (the AI news store; 72 h at most)
+  lean_net: 2               # positive minus negative stories at or beyond: +/-1
+  strong_net: 4             # ... +/-2
+  index_categories: [MACRO, REGULATORY]   # market-wide classes counted for an index
+  effect_min_events: 20     # an event class's past move is NOT ENOUGH DATA below this many recorded events
+  page_limit: 60            # stories per read (the AI news route's page limit)
+  pages: 3                  # pages read per minute at most (the newest stories first)
+  extract_days: 7           # Insights: extracted facts of the last N days per watch name
+  extract_names: 10         # Insights: names whose extracted facts are read
+
+price:
+  lean_pct: 0.5             # stock move from its open at or beyond +/-0.5 % (and on the same side of VWAP): +/-1
+  strong_pct: 1.5           # ... +/-2
+
+record:
+  read_points: ["CM_CAS.open+15m", "CM_CAS.open+60m", "CM_CAS.open+165m", "CM_CAS.close-75m", "CM_CAS.close-15m"]   # shared.session anchors: the session's first quarter hour and first hour, midday, and 75 and 15 minutes before the cash close (they follow the era)
+  grace_minutes: 20         # a read point missed by more than this (service down) is left empty, never back-dated
+  min_sessions: 40          # the base rate says "not measured yet" below this many sessions (roadmap Phase 3)
+  next_hour_minutes: 60     # "the next session's first hour": the move from the previous close to open + this
+  give_up_sessions: 5       # an outcome still missing after this many sessions is no longer looked for
+  max_snapshot_age_minutes: 5   # a rebuilt read takes a recorded chain at most this old (a recorder gap leaves the point empty)
+
+serve:
+  cache_seconds: 60         # one mood per underlying per minute in session
+  closed_cache_seconds: 900 # off-market: the last read is kept this long (it cannot change before the next pre-open)
+  max_stocks: 40            # stock moods per request
+  check_seconds: 60         # the recorder's look interval

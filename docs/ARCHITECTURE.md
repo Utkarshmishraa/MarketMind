@@ -138,6 +138,7 @@ The table is generated from `docs/architecture/owners.yaml` (the one ownership f
 | Strategies (one parent, its legs, its events; the owner confirms groupings) | trades (`trades/strategies.py`) | tracker SQLite (strategy_instances, strategy_legs, strategy_events) | web (owner-only), ideas (later phases) | - |
 | Strategy configs, research, certification | jobs (`backtest`, `strategy_lab`) + `core/config` | trial and certification ledgers | ideas (backtest gate) | no single registry; CERTIFIED cell needs owner approval: T-1152 |
 | Company research: identity, versioned statements, order books, metric calculators, filing intake | jobs (`core/fundamentals`, after-close job `fundamentals_refresh`) | `fundamentals.sqlite3` in the jobs-state volume (facts and short quotes only, no document bodies) | none yet (no screen in this phase); the extraction it stores comes from ai (POST /v1/news/extract) | audit 2026-11-16 Phase 0, owner 16 Nov 'work on missing': replaces the broker research_* store later (retire = delete) |
+| Market mood per index and per F&O stock: its measurable parts, the label and its measured record (information only, never a gate) | ideas (`ideas/mood/`) | `mood.sqlite3` in the ideas data folder (live fixed-time reads, wall and IV marks, news events per class); `mood_history.sqlite3` in jobs-state (reads rebuilt from the chain archive by the after-close job mood_history, run by jobs, read-only in ideas) | ideas (GET /api/ideas/mood*); web (News Insights, Home, Option chain, Charts, the Ideas chip) | home (T-3747/T-3748): ideas owns what is shown with ideas; market-data owns the data. The mood reads market-data, ai and the stored day bars over their routes and owns only the composition and its record |
 | Settings and risk policy | `core/config/*.yaml` + `settings_registry.yaml` | git | all | client parses YAML itself (T-1161); code constants outside the registry: T-1192 |
 | Market calendar and session schedule | `core/shared/session.py` + `config/session_schedule.yaml` | git | all | read in 15+ client files (T-904) |
 | Schedules (batch jobs) | jobs (`batches.yaml`, its `loop:` section is the only schedule, T-1162) | - | - | ai news clock runs in ai outside batches.yaml (listed exception; T-1178 superseded) |
@@ -321,6 +322,15 @@ Budgets in `core/config/ui/perf-budget.json` are enforced by the gate. Tests che
   `universe/evening_stream_list.json` on the shared data volume (`shared/contracts/evening_stream_list.py`). The
   collector reads it at start for its stream-only stocks; a missing or stale file falls back to the turnover ranking, and
   health `capacity.stream_list` says which is in use. Tomorrow's watchlist shows the list.
+- **Market mood** (T-3747 / T-3748, INFORMATION ONLY, UNCALIBRATED): `core/ideas/mood/` composes one labelled read per
+  index (every `kite_names` root) and per F&O stock from measurable parts (option positioning of the recorded index chain,
+  breadth of the NIFTY 50 list or of all F&O stocks, India VIX, the GIFT NIFTY gap in the first hour, main-subject news
+  tone, a stock's move against its VWAP), each with its reason and record; weights and cut-offs in `core/config/mood.yaml`.
+  `GET /api/ideas/mood[?symbol=|/indices|/stocks|/insights]`; the recorder stores the indices' reads at the fixed read
+  points with what followed (`mood.sqlite3`), the after-close job `mood_history` rebuilds the positioning part from the
+  chain archive (jobs-state `mood/mood_history.sqlite3`). Shown on News › Insights, Home's index cards, the Option chain
+  header, the Charts side card and as a chip on Ideas rows; it never gates, sizes, approves or silences an idea. The
+  after-close job `fundamentals_news` extracts facts from the stored news of the watch names (shown in Insights).
 - **Test a setup** (T-3103): Research > Test a setup edits every parameter of the alert filter (`shared/contracts/setup_evaluator.py`, moved from backtest/alert_filter.py by T-3503) and
   reruns it over the recorded ideas as a job: ideas writes one request (`setup_test_router`, owner only), the jobs loop runs
   `backtest.setup_runs` outside the change freeze, one heavy run at a time, read-only over the stores (`alert_filter_lab`, no Kite).
