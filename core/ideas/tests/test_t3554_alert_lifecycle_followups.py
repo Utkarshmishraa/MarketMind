@@ -182,7 +182,8 @@ def test_ready_again_after_no_longer_takeable_is_a_new_linked_alert_that_sounds(
     item = _row(store, ev, 10.4, at("10:30:05"))      # TAKE again, not yet confirmed: never shown Ready
     desk_action.stamp({"items": [item]}, {})
     monitor._stamp_lifecycle(store, {"items": [item]}, SESSION)
-    assert desk_view.idea_row(item, "items")["status"] == "Confirming"
+    row = desk_view.idea_row(item, "items")   # T-3687: a sent alert stays in Act while it confirms again
+    assert (row["status"], row["band"]) == ("Confirming again", desk_view.ACT)
     assert _pass(store, ev, 10.5, at("10:30:12")) == {"READY": 1}, "old code: a silent STILL_VALID"
     alerts = _alerts(store)
     assert len(alerts) == 2 and alerts[0] == first, "the first alert is untouched"
