@@ -114,7 +114,25 @@ def test_the_change_impact_gate_drops_the_browser_set_and_its_build_and_says_so(
     assert any(ln.startswith("FIRST=the Playwright browser set and its next build (off until") for ln in lines)
 
 
+# The browser set kept by the 17 Nov 2026 duplicate cleanup (9 specs that a Vitest file or a page-wide sweep already
+# covers were deleted). A spec leaves this list only with an owner-reviewed reason; the pause never removes one.
+KEPT_SPECS = {
+    "home-hydration.spec.ts", "live-23oct-clipped-text.spec.ts", "live-23oct-page-shift.spec.ts",
+    "live-23oct-popovers.spec.ts", "t1105-chart-older-candles.spec.ts", "t1170-shell-fit.spec.ts",
+    "t1171-phone-scroll.spec.ts", "t1309-sparse-pair-sync.spec.ts", "t1334-hard-to-exit-sound.spec.ts",
+    "t1376-themed-scrollbars.spec.ts", "t1384-system-scroll.spec.ts", "t1394-charts.spec.ts",
+    "t1394-feature-inventory.spec.ts", "t1394-shell.spec.ts", "t1481-phone-no-sideways.spec.ts",
+    "t1484-keyboard-focus.spec.ts", "t1576-page-help-rail.spec.ts", "t1594-day-review.spec.ts",
+    "t1666-one-drawer.spec.ts", "t1942-outside-close.spec.ts", "t2074-chart-phone-scroll.spec.ts",
+    "t2086-page-scroll.spec.ts", "t2116-alerts-rail-strip.spec.ts", "t2118-chart-space-and-scroll.spec.ts",
+    "t2555-loading-no-shift.spec.ts", "t2604-trades-phone-cls.spec.ts", "t2971-control-size.spec.ts",
+    "t3133-page-crash.spec.ts", "t895-insight-redesign.spec.ts",
+}
+
+
 def test_the_specs_stay():
-    specs = list((ROOT / "core" / "web" / "tests" / "e2e").glob("*.spec.ts"))
-    assert len(specs) >= 29, "the switch pauses runs; it never deletes a spec (29 since the 17 Nov duplicate cleanup)"
-    assert "BROWSER_SET" in (ROOT / "core" / "web" / "playwright.config.ts").read_text(encoding="utf-8")
+    specs = {p.name for p in (ROOT / "core" / "web" / "tests" / "e2e").glob("*.spec.ts")}
+    assert sorted(KEPT_SPECS - specs) == [], "the switch pauses runs; it never deletes a spec"
+    config = (ROOT / "core" / "web" / "playwright.config.ts").read_text(encoding="utf-8")
+    block = config[config.index("export const BROWSER_SET"):config.index("};", config.index("export const BROWSER_SET"))]
+    assert sorted(name for name in KEPT_SPECS if f"'{name}':" not in block) == [], "every kept spec stays in BROWSER_SET"

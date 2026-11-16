@@ -61,7 +61,8 @@ def test_the_retired_routes_are_gone_and_the_kept_reads_stay(routes):
     assert ("POST", "/wealth/recommendations/single") in routes
     from src.app_factory import create_app
     paths = {route.path for route in iter_route_contexts(create_app().routes)}
-    assert not any("holdings/manual" in path for path in paths) and "/zerodha/holdings/import" not in paths
+    assert "/zerodha/holdings/manual" not in paths and "/zerodha/holdings/import" not in paths   # T-2590 write routes
+    assert not any("holdings/manual" in path for path in paths)
     assert "/zerodha/holdings" in paths   # the Kite holdings read stays
 
 
