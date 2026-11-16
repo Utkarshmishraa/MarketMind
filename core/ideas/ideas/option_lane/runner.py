@@ -129,11 +129,12 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
     settings = _strategies(deps)
     windows, grades = await asyncio.to_thread(_mine_windows, settings, deps.params, day, deps.grades)   # schedule reads
     done = await asyncio.to_thread(deps.recorder.decided, day)
-    # owner 16 Nov 2026: a refused index level is tried again on a later close (fire.RETRIED_AFTER); never while a
-    # trigger of that level still waits on its price read
-    waiting = {(t.root, t.side) for t in deps.pending.values() if t.source == watch.INDEX}
+    # owner 16 Nov 2026: a refused index (T-3703: or evening-list) level is tried again on a later close
+    # (fire.RETRIED_AFTER); never while a trigger of that level still waits on its price read
+    waiting = {(t.root, t.side, t.source) for t in deps.pending.values() if t.source in fire.RETRIED_SOURCES}
     triggers = [t for t in fire.row_triggers(rows, bars_of, at, win, int(cfg["pick_candle_minutes"]), day, done)
-                if t.source != watch.INDEX or t.trigger_id in deps.pending or (t.root, t.side) not in waiting]
+                if t.source not in fire.RETRIED_SOURCES or t.trigger_id in deps.pending
+                or (t.root, t.side, t.source) not in waiting]
     listed = fire.listed_roots(deps.contracts, day)   # a My strategy signal on an underlying with no contract: nothing
     signals = [s for s in (await deps.signals(at) if settings.live() else []) if str(s.get("symbol")) in listed]
     triggers += fire.strategy_triggers(signals, grades, windows)
