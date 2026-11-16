@@ -225,8 +225,15 @@ export function pullbackCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
     fails: t.fails + (num(r.fails_right) ?? 0)}), {n: 0, right: 0, fails: 0});
   const rate = num(g.rate);
   const rows: Row[] = [
-    {label: 'AI right', value: totals.n ? `${totals.right} of ${totals.n} · "fails" every time ${totals.fails} of ${totals.n}` : 'No record yet',
-      tone: totals.n && totals.right < totals.fails ? 'act' : undefined, sentence: str(p.record_line) || undefined},
+    // UI refinement A1 (review of 16 Nov 2026: "AI right 39 of 144 · "fails" every time 116 of 144", ranked watch): the
+    // AI's hit rate beside the simple guess in words; below that guess the row is critical, so the card is act now
+    ...(totals.n ? [
+      {label: 'AI right', value: `${Math.round((100 * totals.right) / totals.n)} % (${totals.right} of ${totals.n})`,
+        tone: totals.right < totals.fails ? 'crit' as const : undefined,
+        sentence: `${totals.right < totals.fails ? 'Worse than a simple guess: always saying "fails" would be right more often. ' : ''}${str(p.record_line) || ''}`.trim() || undefined},
+      {label: 'Always saying "fails"', value: `${Math.round((100 * totals.fails) / totals.n)} % (${totals.fails} of ${totals.n})`,
+        sentence: 'The simple guess the AI must beat: answer "fails" on every read.'},
+    ] : [{label: 'AI right', value: 'No record yet'}]),
     {label: 'Verdict', value: str(p.verdict_record_line) || 'No record yet'},
     {label: 'Hallucinations', value: num(g.answers) ? `${fmtCount(g.hallucinations) ?? 0} of ${fmtCount(g.answers)}${rate === null ? '' : ` · ${(rate * 100).toFixed(1)} %`}` : 'No AI answer yet',
       tone: rate !== null && rate > 0 ? 'act' : undefined, sentence: str(p.hallucination_line) || undefined},

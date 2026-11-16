@@ -61,6 +61,41 @@ describe('K2 / K3 / K5: one source for the saved key; setup folds once logged in
   });
 });
 
+describe('A1 / A2 / ST6: AI record and settings in words', () => {
+  it('the pullback record says the AI rate beside the simple guess, and is act now while below it', async () => {
+    const {pullbackCard} = await import('../components/ai/ai-screens');
+    const {aiCardUrgency} = await import('../components/ai/AiPage');
+    const card = pullbackCard({pullback: {versus_fails: {local: {n: 144, right: 39, fails_right: 116}}, grounding: {}}});
+    expect(card.rows.slice(0, 2).map(r => [r.label, r.value])).toEqual([['AI right', '27 % (39 of 144)'], ['Always saying "fails"', '81 % (116 of 144)']]);
+    expect(aiCardUrgency(card)).toBe('act');
+  });
+
+  it('settings groups and enforcement chips in plain words', async () => {
+    const {groupWords} = await import('../components/system/model');
+    const {enforcementChip} = await import('../components/settings/model');
+    expect(['limits', 'ops', 'rules', 'data', 'engine'].map(groupWords)).toEqual(['Risk limits', 'Jobs and machine', 'Alert rules', 'Data', 'Idea engine']);
+    expect(enforcementChip({id: 'x', enforcement: 'ADVISORY'}).label).toBe('Warns only');
+    expect(enforcementChip({id: 'x', enforcement: 'ENFORCED'}).label).toBe('Blocks');
+  });
+});
+
+describe('ST4: each storage problem is listed once', () => {
+  it('without copies the backups stay in Stores to check; with the Backups and disks card they leave it', async () => {
+    const {actNowItems} = await import('../components/system/storage-model');
+    const view = {backups: [{id: 'nightly', name: 'Nightly snapshot', level: 'act', why: 'old'}], disks: [], stores: [
+      {id: 's1', name: 'Ideas store', kind: 'operational', level: 'act', why: 'too big', bytes: 10}]};
+    expect(actNowItems(view).map(i => i.kind)).toContain('backup');
+    expect(actNowItems(view, Date.now(), {withCopies: false}).map(i => i.kind)).not.toContain('backup');
+  });
+});
+
+describe('OC2: an untracked read in words', () => {
+  it('says "Not tracked for this index", no internal phrase', async () => {
+    const {insightRelayInvalidDto} = await import('../lib/server/market-insight/relay-dto.js');
+    expect(insightRelayInvalidDto().detail).toBe('Not tracked for this index');
+  });
+});
+
 describe('S2: Needs a look lists only what needs action', () => {
   it('a succeeded job is never a look, whatever an earlier alert said', () => {
     const rows = jobRows({health: {}, overview: {jobs: [job('backtest_run', 'SUCCESS'), job('bar_parity', 'FAILED')]}, next: null});

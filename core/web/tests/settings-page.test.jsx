@@ -124,22 +124,22 @@ describe('T-397 must-fix 6: chips say whether an override is possible', () => {
   const gate = gateBlock(SETTINGS);
   const chip = (id) => enforcementChip(SETTINGS.find(r => r.id === id), gate);
   it('never overridable vs override with a written reason, read from risk.yaml idea_gate', () => {
-    expect(chip('rules.min_days_to_expiry_option')).toMatchObject({ code: 'NEVER', label: 'Enforced · never overridable' });
+    expect(chip('rules.min_days_to_expiry_option')).toMatchObject({ code: 'NEVER', label: 'Blocks · no override' });
     expect(chip('rules.approval_quote').code).toBe('NEVER');
-    expect(chip('rules.max_premium_chase_pct')).toMatchObject({ code: 'OVERRIDE', label: 'Enforced · override with written reason (10+ characters)' });
+    expect(chip('rules.max_premium_chase_pct')).toMatchObject({ code: 'OVERRIDE', label: 'Blocks · unless you write a reason (10+ characters)' });
     expect(chip('rules.max_spread_pct').code).toBe('OVERRIDE');
   });
   it('advisory, advisory off, not blocking, not enforced, broker fact, environment only, fail closed', () => {
-    expect(chip('limits.capital_base')).toMatchObject({ code: 'ADVISORY', label: 'Advisory' });
-    expect(chip('limits.guardrails_enabled')).toMatchObject({ code: 'ADVISORY_OFF', label: 'Advisory · off' });
+    expect(chip('limits.capital_base')).toMatchObject({ code: 'ADVISORY', label: 'Warns only' });
+    expect(chip('limits.guardrails_enabled')).toMatchObject({ code: 'ADVISORY_OFF', label: 'Warns only · off' });
     expect(chip('rules.min_risk_reward').code).toBe('NOT_BLOCKING');
-    expect(chip('rules.stock_options')).toMatchObject({ code: 'NOT_ENFORCED', label: 'Not enforced' });
+    expect(chip('rules.stock_options')).toMatchObject({ code: 'NOT_ENFORCED', label: 'No effect' });
     expect(chip('limits.broker_rules').label).toBe('Broker fact');
-    expect(chip('rules.risk_gate_mode').label).toBe('Enforced · fail closed');
+    expect(chip('rules.risk_gate_mode').label).toBe('Blocks when unsure');
     expect(enforcementChip({ id: 'x.y' }, gate).code).toBe('UNKNOWN');
   });
   it('the override rule is never assumed when risk.yaml idea_gate is unreadable', () => {
-    expect(enforcementChip(SETTINGS.find(r => r.id === 'rules.max_spread_pct'), null).label).toMatch(/override rule not available/);
+    expect(enforcementChip(SETTINGS.find(r => r.id === 'rules.max_spread_pct'), null).label).toMatch(/override rule not known/);
   });
   it('Every setting shows each row with its chip (one list; T-2507 the Kite tab table is gone)', () => {
     const html = listOf(SETTINGS);

@@ -37,11 +37,11 @@ describe('System overview mapper', () => {
     const all = settingsGroups(rows, '', controls);
     expect(all[0].group).toBe('Controls');
     const spread = all.find(g => g.group === 'Rules').rows.find(r => r.key === 'rules.max_spread_pct');
-    expect(spread.chip).toMatchObject({code: 'OVERRIDE', label: 'Enforced · override with written reason (20+ characters)'});
+    expect(spread.chip).toMatchObject({code: 'OVERRIDE', label: 'Blocks · unless you write a reason (20+ characters)'});
     const found = settingsGroups(rows, 'alerts shown per day', controls);
     expect(found.map(g => g.group)).toEqual(['Controls']);
     expect(found[0].rows[0]).toMatchObject({key: 'control-alert-cap', control: {id: 'alert-cap', selected: '10', choices: ['', '5', '10', '20']}});
-    expect(settingsGroups(rows, 'ENFORCED · override').flatMap(g => g.rows.map(r => r.key))).toContain('rules.max_spread_pct');   // search by chip
+    expect(settingsGroups(rows, 'blocks · unless').flatMap(g => g.rows.map(r => r.key))).toContain('rules.max_spread_pct');   // search by chip
   });
 
   it('accounts group by broker; an unreadable body is an empty list, not a crash (the Accounts status table is gone)', () => {

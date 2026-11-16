@@ -212,23 +212,23 @@ export function enforcementChip(row, gate, check = CHECK_FOR[row?.id]) {
   const make = (code, label, tone) => ({code, label, tone, help: CHIP_HELP[code]});
   if (row?.id === 'limits.broker_rules') return make('BROKER', 'Broker fact', 'mute');
   if (row?.source_kind === 'schedule') return make('SCHEDULE', 'Exchange schedule', 'info');
-  if (check && nonBlocking?.includes(check)) return make('NOT_BLOCKING', 'Advisory · not blocking', 'dec');
+  if (check && nonBlocking?.includes(check)) return make('NOT_BLOCKING', 'Warns only · never blocks', 'dec');
   const enf = row?.enforcement;
   if (enf === 'ENFORCED') {
-    if (check && never?.includes(check)) return make('NEVER', 'Enforced · never overridable', 'crit');
+    if (check && never?.includes(check)) return make('NEVER', 'Blocks · no override', 'crit');
     if (check) {
-      if (!never) return make('ENFORCED', 'Enforced · override rule not available (the risk settings could not be read)', 'act');
-      return make('OVERRIDE', `Enforced · override with written reason${minChars ? ` (${minChars}+ characters)` : ''}`, 'ok');
+      if (!never) return make('ENFORCED', 'Blocks · override rule not known (the risk settings could not be read)', 'act');
+      return make('OVERRIDE', `Blocks · unless you write a reason${minChars ? ` (${minChars}+ characters)` : ''}`, 'ok');
     }
     if (row?.id === 'rules.risk_gate_mode') {
-      return row.value === 'enforce' ? make('ENFORCED', 'Enforced · fail closed', 'ok') : make('ADVISORY', `Advisory (${row.value ?? 'mode unknown'})`, 'act');
+      return row.value === 'enforce' ? make('ENFORCED', 'Blocks when unsure', 'ok') : make('ADVISORY', `Warns only (${row.value ?? 'mode unknown'})`, 'act');
     }
-    return make('ENFORCED', 'Enforced', 'ok');
+    return make('ENFORCED', 'Blocks', 'ok');
   }
   if (enf === 'ADVISORY') {
-    if (row?.id === 'limits.guardrails_enabled' && row.value === false) return make('ADVISORY_OFF', 'Advisory · off', 'mute');
-    return make('ADVISORY', 'Advisory', 'dec');
+    if (row?.id === 'limits.guardrails_enabled' && row.value === false) return make('ADVISORY_OFF', 'Warns only · off', 'mute');
+    return make('ADVISORY', 'Warns only', 'dec');
   }
-  if (enf === 'NOT_ENFORCED') return make('NOT_ENFORCED', 'Not enforced', 'act');
-  return make('UNKNOWN', 'enforcement unknown', 'act');
+  if (enf === 'NOT_ENFORCED') return make('NOT_ENFORCED', 'No effect', 'act');
+  return make('UNKNOWN', 'Effect not known', 'act');
 }
