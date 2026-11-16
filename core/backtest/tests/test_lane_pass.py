@@ -219,7 +219,9 @@ def test_a_bar_priced_contract_whose_class_spread_is_over_the_live_limit_is_refu
 def test_a_bar_priced_contract_is_refused_on_open_interest_and_fails_closed_without_estimates():
     from ideas.ideas.option_lane import check
     assert judge_bar(0.5, 50 * 100)[2].failed == check.OI                  # 100 lots under the 250 minimum
-    assert judge_bar(0.5, None)[2].failed == check.OI                      # no previous-session OI: not a pass
+    # no previous-session OI: not a pass. Since review A P0-2 a quote without open interest is a failed read (price), never an OI verdict
+    no_oi = judge_bar(0.5, None)[2]
+    assert not no_oi.passed and no_oi.failed == check.PRICE
     assert judge_bar(None, 50 * 300)[2].failed == check.PRICE              # no measured spread: no bid and ask
     assert judge_bar(0.5, 50 * 300, volume=20)[2].failed == check.VOLUME   # the day's bars traded under 100 lots
 

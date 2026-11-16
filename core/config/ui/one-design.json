@@ -52,8 +52,8 @@
    "spacePx": 22
   },
   "components/backtesting/BacktestScreens.module.css": {
-   "gridRule": 9,
-   "spacePx": 39
+   "gridRule": 8,
+   "spacePx": 38
   },
   "components/backtesting/BacktestTestDayRuns.jsx": {
    "table": 1
