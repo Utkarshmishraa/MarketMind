@@ -171,7 +171,9 @@ def test_desk_row_says_data_unavailable_in_plain_words(store):
 
 # ── (3) a later qualifying setup: a NEW, linked READY episode that sounds ────────────────────────────────────────────
 
-def test_ready_again_after_no_longer_takeable_is_a_new_linked_alert_that_sounds(store):
+def test_ready_again_after_no_longer_takeable_is_a_new_linked_alert_that_sounds(store, monkeypatch):
+    # T-3687: desk_action.stamp judges the entry window on ideas.clock; pin it to the pass time, never the wall clock
+    monkeypatch.setattr(desk_action.clk, "now", lambda tz=None: at("10:30:05"))
     ev = _lane_alert(store)
     _ready(store, ev)
     [first] = _alerts(store)
