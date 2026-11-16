@@ -86,7 +86,8 @@
     "desktop": {"w": 1920, "h": 1080},
     "phone": {"w": 390, "h": 844}
   },
-  "text": {"kpiValueMax": 10, "kpiChangeMax": 12},
+  "_text": "kpiLabelMax (UI refinement X13, review of 16 Nov 2026: KPI labels cut at 1366): the most characters of a KPI tile label; a longer label shows its head on the tile and the whole label in the tooltip (components/ui/KpiStrip kpiLabel).",
+  "text": {"kpiValueMax": 10, "kpiChangeMax": 12, "kpiLabelMax": 24},
   "chartFill": {
     "_about": "T-2205 (owner 29 Oct 09:50: 'on charts page when opening two charts it gets squeezed and doesn't use the full height available in the viewport'): outside the phone window size class (bp.phone) the Charts page's chart area fills the height the page has under the KPI row and the chart toolbar (CSS: the chart grid is a size container, the frame is 100cqh minus belowH); a pair splits that height underlying / contract by split (percent, from the top); a pane never gets shorter than paneMinH and one chart never shorter than singleMinH, so a short window scrolls the page in the shell's one main scroller, never an inner scroll. belowH = px kept under the chart for the readout row and the chart column's padding and border, so the readout stays on the first screen.",
     "split": {"underlying": 55, "contract": 45},

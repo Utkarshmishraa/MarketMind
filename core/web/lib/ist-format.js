@@ -126,3 +126,27 @@ export function timestampAge(stamp, now = Date.now()) {
   const at = stamp === null || stamp === undefined || stamp === '' ? NaN : new Date(stamp).getTime();
   return ageReading(Number.isFinite(at) && Number.isFinite(now) ? (now - at) / 1000 : NaN);
 }
+
+// UI refinement X9 (review of 16 Nov 2026: ISO dates on 10+ screens: "2026-11-13", "expiry 2026-11-17", "SESSION
+// 2026-11-11", "refreshed 2026-11-07"): the ONE day format of every screen, "Fri 13 Nov". A bare 'YYYY-MM-DD' (a
+// session day) is read as that IST calendar day, never shifted by the browser's zone. The guard SCREEN_GUARD
+// (lib/plain-words.js) fails a page model whose text still carries an ISO date.
+const DAY_KEY = /^(\d{4})-(\d{2})-(\d{2})$/;
+const asDay = value => (typeof value === 'string' && DAY_KEY.test(value.trim()) ? `${value.trim()}T12:00:00+05:30` : value);
+/** "Fri 13 Nov" for a session day ('2026-11-13'), a stamp or epoch ms; '' when unreadable. */
+export function dayWords(value) {
+  return istDateWeekday(asDay(value));
+}
+/** "1–16 Nov" (one month), "28 Oct – 3 Nov" (two), "13 Nov" (one day); '' when either end is unreadable. */
+export function dayRange(from, to) {
+  const a = istDate(asDay(from)), b = istDate(asDay(to));
+  if (!a || !b) return '';
+  if (a === b) return a;
+  const [da, ma] = a.split(' '), [db, mb] = b.split(' ');
+  return ma === mb ? `${da}–${db} ${mb}` : `${a} – ${b}`;
+}
+/** A served sentence with every ISO day ('2026-11-13'; a stamp '2026-11-13T15:30:00Z' keeps only its day) as "Fri 13 Nov". */
+export function isoDaysInWords(text) {
+  if (typeof text !== 'string') return text;
+  return text.replace(/\b(\d{4}-\d{2}-\d{2})(?:T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?/g, (m, day) => dayWords(day) || m);
+}

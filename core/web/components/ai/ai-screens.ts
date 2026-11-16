@@ -6,7 +6,7 @@ import type {OpsBoardAi} from '@/hooks/useOpsBoard';
 import {AI_OFF_TEXT, aiStatus, fmtBytes, fmtCount, type AiStatusView} from './model';
 import {fixed, percentOf} from '@/lib/ui-core/money.js';
 import {istDate, istDateTime} from '@/lib/ist-format';
-import {plainCode} from '@/lib/plain-words';
+import {plainCode, taskName} from '@/lib/plain-words';
 
 const when = (v: unknown) => (istDateTime(v) ? `${istDateTime(v)} IST` : '');
 
@@ -148,15 +148,8 @@ export function systemAiKpis(ai: OpsBoardAi | undefined | null, model: ModelChec
 const byTaskRows = (rows: unknown[], value: (r: Rec) => string, tone?: (r: Rec) => Row['tone']): Row[] =>
   rows.map((r) => rec(r)).map((r) => ({label: plainTask(String(r.task ?? '')), value: value(r), ...(tone ? {tone: tone(r)} : {})}));
 
-// task ids from AIAD's task registry and its request capabilities, in plain words (an unknown id is shown as it is)
-const TASK_WORDS: Record<string, string> = {
-  'market-explain-decision': 'Explaining an idea', 'knowledge-publish': 'Publishing knowledge', 'text-generation': 'Writing text',
-  'news-summary': 'News summaries', 'market-debrief': 'Day debrief',
-  'market/answer_question': 'Idea answers and explanations', 'market/explain_decision': 'Explaining a decision',
-  'text/generate': 'Writing text', 'knowledge/intake': 'Reading ideas evidence into the library',
-  'knowledge/publish': 'Publishing knowledge', 'knowledge/search': 'Library searches', 'knowledge/purge': 'Library clean-up',
-};
-export const plainTask = (task: string) => TASK_WORDS[task] || task.replace(/[-_/]/g, ' ');
+// task ids in plain words: the one display-name map (lib/plain-words.js taskName; UI refinement A5 / X10)
+export const plainTask = (task: string): string => taskName(task);
 
 /** T-2142: "What it does" from AIAD's own 7-day request record (ai.requests.by_task: {task, count, by_status}). It read
  * the server's in-memory usage, empty after every server restart (live 29 Oct: no row while AIAD had 1,929 requests). */
