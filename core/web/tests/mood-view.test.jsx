@@ -8,7 +8,9 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {classWords, extractedRows, moodLine, moodSymbol, newsFlowRows, partRows, positioningRows} from '../components/mood/mood-model';
 import {insightsCards} from '../components/mood/insights-model';
-import {DeskRow} from '../components/desk/DeskRows';
+import DeskRows, {DeskRow, rowUnderlying} from '../components/desk/DeskRows';
+import MoodLine, {MOOD_NOT_AVAILABLE, MoodBadge} from '../components/mood/MoodLine';
+import {MOOD_INDICES_KEY, moodStocksKey} from '../hooks/useMood';
 import {screenGuardHits} from '../lib/plain-words.js';
 import {INSIGHTS, NIFTY_MOOD, STOCK_MOOD} from './fixtures/mood-insights.js';
 
@@ -65,25 +67,42 @@ describe('mood model', () => {
   });
 });
 
-describe('the idea row chip', () => {
+describe('the idea row chip and the batched reads', () => {
   const row = {key: 'idea:1', band: 'act', group: 'stock_option', label: 'TCS 4200 CE', status: 'Ready', numbers: [],
     underlying: 'TCS', chips: [{text: 'Stock option', tone: 'info'}]};
-
-  function html(withMood) {
-    const client = new QueryClient();
-    if (withMood) client.setQueryData(['orchestrator', '/api/ideas/mood', 'TCS'], STOCK_MOOD);
-    return renderToStaticMarkup(<QueryClientProvider client={client}><ul>
-      <DeskRow row={row} now={Date.parse('2026-11-16T10:20:00+05:30')} selected={false} onSelect={() => {}} /></ul></QueryClientProvider>);
-  }
+  const html = mood => renderToStaticMarkup(<ul>
+    <DeskRow row={row} now={Date.parse('2026-11-16T10:20:00+05:30')} selected={false} onSelect={() => {}} mood={mood} /></ul>);
 
   it('shows the underlying mood beside the row and never changes its band, status or chips', () => {
-    const plain = html(false);
-    const withChip = html(true);
+    const plain = html(null);
+    const withChip = html(STOCK_MOOD);
     expect(plain).not.toContain('Market mood');
     expect(withChip).toContain('Market mood: Not enough data · 1 of 6 parts');
     const strip = s => s.replace(/<span data-testid="desk-row-mood">.*?<\/span><\/span>/, '');
     expect(strip(withChip)).toBe(plain);
     expect(withChip).toContain('data-band="act"');
     expect(withChip).toMatch(/data-testid="desk-row-status"[^>]*>Ready</);
+    expect(rowUnderlying({case: {chart: {symbol: 'NIFTY26N1725200CE'}}})).toBe('NIFTY');
+  });
+
+  it('every row of the list reads its mood from ONE batched read (no read per row)', () => {
+    const client = new QueryClient();
+    client.setQueryData(moodStocksKey(['TCS']), {items: [STOCK_MOOD]});
+    const sections = [{id: 'act', title: 'Act now', open: true, rows: [row, {...row, key: 'idea:2'}]}];
+    const out = renderToStaticMarkup(<QueryClientProvider client={client}>
+      <DeskRows sections={sections} now={Date.parse('2026-11-16T10:20:00+05:30')} selected={null} onSelect={() => {}} /></QueryClientProvider>);
+    expect(out.match(/Market mood: Not enough data/g)).toHaveLength(2);
+    const reads = client.getQueryCache().getAll().filter(q => String(q.queryKey[1]).startsWith('/api/ideas/mood/stocks'));
+    expect(reads.map(q => q.queryKey[2])).toEqual(['TCS']);   // one stocks read for both rows
+  });
+
+  it('Home and the Option chain read an index mood from the one indices read; a failed read says not available', () => {
+    const client = new QueryClient();
+    client.setQueryData(MOOD_INDICES_KEY, {items: [NIFTY_MOOD]});
+    const out = renderToStaticMarkup(<QueryClientProvider client={client}><MoodLine symbol="NIFTY 50" /></QueryClientProvider>);
+    expect(out).toContain('Market mood: Bearish · 4 of 5 parts');
+    expect(out).toContain('As of the close, Fri 13 Nov');
+    expect(renderToStaticMarkup(<MoodBadge unavailable />)).toContain(MOOD_NOT_AVAILABLE);
+    expect(renderToStaticMarkup(<MoodLine symbol="NIFTY" />)).toBe('');   // a static render without a client draws nothing
   });
 });

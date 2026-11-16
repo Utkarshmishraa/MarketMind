@@ -90,12 +90,14 @@ class MoodStore:
                          (day, point, symbol, basis, read_at, mood["label"], mood.get("score"), mood.get("confidence"),
                           json.dumps(parts, sort_keys=True), spot))
 
-    def open_outcomes(self, kind: str) -> list[dict]:
-        """Reads still waiting for their close (kind 'close') or next-hour (kind 'next') outcome."""
+    def open_outcomes(self, kind: str, since_day: str = "") -> list[dict]:
+        """Reads still waiting for their close (kind 'close') or next-hour (kind 'next') outcome, from ``since_day`` on
+        (older open rows are given up: never read again)."""
         col = "close_spot" if kind == "close" else "next_hour_spot"
         extra = "" if kind == "close" else " AND close_spot IS NOT NULL"
         with self.connect() as conn:
-            cur = conn.execute(f"SELECT day, point, symbol, basis, spot, close_spot FROM mood_reads WHERE {col} IS NULL{extra}")
+            cur = conn.execute(f"SELECT day, point, symbol, basis, spot, close_spot FROM mood_reads WHERE {col} IS NULL{extra}"
+                               " AND day >= ?", (since_day,))
             return [dict(zip(("day", "point", "symbol", "basis", "spot", "close_spot"), r)) for r in cur.fetchall()]
 
     def set_close(self, day: str, symbol: str, close: float) -> int:
@@ -151,9 +153,10 @@ class MoodStore:
                              "ON CONFLICT(day, symbol, event_class) DO UPDATE SET stories=MAX(stories, excluded.stories)",
                              (day, symbol, kind, int(n)))
 
-    def news_open(self) -> list[dict]:
+    def news_open(self, since_day: str = "") -> list[dict]:
         with self.connect() as conn:
-            cur = conn.execute("SELECT day, symbol, event_class FROM mood_news_events WHERE next_day_move_pct IS NULL")
+            cur = conn.execute("SELECT day, symbol, event_class FROM mood_news_events WHERE next_day_move_pct IS NULL"
+                               " AND day >= ?", (since_day,))
             return [dict(zip(("day", "symbol", "event_class"), r)) for r in cur.fetchall()]
 
     def set_news_moves(self, day: str, symbol: str, same_day, next_day) -> None:

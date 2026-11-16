@@ -8,9 +8,13 @@ import SideSection from '@/components/ui/SideSection';
 import {useFold} from '@/components/ui/use-viewer-prefs';
 import {groupByReason, isMeasuredOnly, newSince, numbersLine, rowChips, rowLines, toneOf} from './desk-view-model';
 import styles from './DeskView.module.css';
-import {RowMood} from '@/components/mood/MoodLine';
+import {MoodBadge, WithMoods} from '@/components/mood/MoodLine';
+import {moodSymbol} from '@/components/mood/mood-model';
 
-export function DeskRow({row, now, selected, onSelect}) {
+/** The underlying a row's market mood is read for (T-3747). */
+export const rowUnderlying = row => moodSymbol(row.underlying || row.case?.chart?.symbol);
+
+export function DeskRow({row, now, selected, onSelect, mood = null}) {
   const tone = toneOf(row.status);
   return <li className={styles.item} data-testid="desk-row" data-key={row.key} data-band={row.band} data-group={row.group}
     data-measured={isMeasuredOnly(row) ? 'true' : undefined}>
@@ -27,13 +31,13 @@ export function DeskRow({row, now, selected, onSelect}) {
         {rowLines(row).length ? <span className={styles.lines} data-testid="desk-row-lines">{rowLines(row).map(l =>
           <span key={l} className={styles.lineText}>{l}</span>)}</span> : null}
         {/* T-3747: the underlying's market mood, a labelled chip beside the row (information only, never its band or status) */}
-        <RowMood symbol={row.underlying || row.case?.chart?.symbol} />
+        {mood ? <span data-testid="desk-row-mood"><MoodBadge mood={mood} /></span> : null}
       </button>
     </div>
   </li>;
 }
 
-function Band({band, now, selected, onSelect, since}) {
+function Band({band, now, selected, onSelect, since, moods = {}}) {
   const [open, toggle] = useFold('desk-view', band.id, band.open);
   const fresh = newSince(band.rows, since);   // the old Desk's "new since your last look" per section
   return <SideSection title={band.title} open={open} onToggle={toggle} count={band.rows.length}
@@ -44,18 +48,20 @@ function Band({band, now, selected, onSelect, since}) {
         // T-3381: the unproven-type rows under one closed line; each is still alerted, counted and one tap away
         ? <li key={`fold:${g.reason}`} data-testid="desk-fold-group"><details open={g.rows.some(r => r.key === selected) || undefined}>
           <summary className={styles.dim} data-testid="desk-fold-summary">{g.rows.length} · {g.reason}</summary>
-          <ul className={styles.rows}>{g.rows.map(r => <DeskRow key={r.key} row={r} now={now} selected={selected === r.key} onSelect={onSelect} />)}</ul></details></li>
+          <ul className={styles.rows}>{g.rows.map(r => <DeskRow key={r.key} row={r} now={now} selected={selected === r.key} onSelect={onSelect} mood={moods[rowUnderlying(r)]} />)}</ul></details></li>
         : g.reason
         ? <li key={`why:${g.reason}`} data-testid="desk-reason-group"><p className={styles.dim}>{g.rows.length} waiting · {g.reason}</p>
-          <ul className={styles.rows}>{g.rows.map(r => <DeskRow key={r.key} row={r} now={now} selected={selected === r.key} onSelect={onSelect} />)}</ul></li>
-        : <DeskRow key={g.rows[0].key} row={g.rows[0]} now={now} selected={selected === g.rows[0].key} onSelect={onSelect} />))}
+          <ul className={styles.rows}>{g.rows.map(r => <DeskRow key={r.key} row={r} now={now} selected={selected === r.key} onSelect={onSelect} mood={moods[rowUnderlying(r)]} />)}</ul></li>
+        : <DeskRow key={g.rows[0].key} row={g.rows[0]} now={now} selected={selected === g.rows[0].key} onSelect={onSelect} mood={moods[rowUnderlying(g.rows[0])]} />))}
     </ul> : <p className={styles.dim}>{band.id === 'act' ? 'Nothing to act on now.' : 'None.'}</p>}
   </SideSection>;
 }
 
 export default function DeskRows({sections, now, selected, onSelect, head = null, since = null}) {
-  return <SideNav label="Ideas list" testid="desk-list">
+  // T-3747: one batched mood read for every row's underlying (never a read per row)
+  const symbols = sections.flatMap(b => b.rows.map(rowUnderlying)).filter(Boolean);
+  return <WithMoods symbols={symbols}>{({map}) => <SideNav label="Ideas list" testid="desk-list">
     {head}
-    {sections.map(b => <Band key={b.id} band={b} now={now} selected={selected} onSelect={onSelect} since={since} />)}
-  </SideNav>;
+    {sections.map(b => <Band key={b.id} band={b} now={now} selected={selected} onSelect={onSelect} since={since} moods={map} />)}
+  </SideNav>}</WithMoods>;
 }

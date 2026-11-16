@@ -6,7 +6,6 @@
 import {DetailPanel, KeyValueRows, PageLayout} from '@/components/ui';
 import GlanceRows from '@/components/ui/GlanceRows';
 import {useMoodInsights} from '@/hooks/useMood';
-import {useNewsMine} from '@/components/ai/news/useNewsMine';
 import {MoodBadge} from './MoodLine';
 import {insightsCards} from './insights-model';
 import {safeHttpUrl} from '@/lib/safe-url';
@@ -32,9 +31,7 @@ export function insightCardNodes(model) {
 }
 
 export default function InsightsView() {
-  const {mine} = useNewsMine();
-  const names = [...(mine.positions || []), ...(mine.ideas || []), ...(mine.holdings || [])];
-  const read = useMoodInsights(names);
+  const read = useMoodInsights();   // the watch and position names are read on the server (never in this page's address)
   const state = read.isLoading ? 'loading' : read.error && !read.data ? 'error' : null;
   return (
     <PageLayout label="News · Insights" state={state} stateReason={state === 'error' ? 'The mood could not be read now.' : ''}

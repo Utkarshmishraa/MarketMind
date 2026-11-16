@@ -27,7 +27,7 @@ export function insightsCards(model) {
     glance: stocks.map(m => ({key: m.symbol, label: m.symbol, value: m.label,
       tone: m.tone === 'dec' ? 'dec' : m.tone === 'ok' ? 'ok' : 'info',
       sentence: [moodLine(m)?.title, ...(m.parts || []).filter(p => p.reading != null).map(p => `${p.name}: ${p.reason}`)].join('. ')})),
-    na: stocks.length ? '' : 'No open position, holding or idea today.'});
+    na: stocks.length ? '' : model.watch_names === 'UNAVAILABLE' ? 'The watch list could not be read now.' : 'No open position, holding or idea today.'});
   for (const entry of model.extracted || []) {
     const rows = extractedRows(entry);
     cards.push({id: `facts-${entry.symbol}`, title: `${entry.symbol}: extracted facts`, rows, links: true,

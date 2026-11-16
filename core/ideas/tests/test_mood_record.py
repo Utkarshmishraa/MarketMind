@@ -150,3 +150,41 @@ def test_archived_days_lists_dated_folders_only(tmp_path):
         (tmp_path / name).mkdir()
     assert hj.archived_days(tmp_path) == ["2026-11-13", "2026-11-16"]
     assert hj.archived_days(tmp_path / "missing") == []
+
+
+# ── review 17 Nov, group A ──────────────────────────────────────────────────────────────────────────────────────────
+
+def test_a1_outcomes_are_filled_off_market_only_and_rows_are_given_up(tmp_path):
+    svc = FakeService(rec.MoodStore(tmp_path / "m.sqlite3"))
+    asked = []
+    svc.inputs = SimpleNamespace(daily_closes=lambda key: asked.append(key) or [(DAY, 101.0)])
+    svc.store.put_read(day=DAY, point="10:15", symbol="NIFTY", basis=rec.LIVE, read_at="t", mood=mood(), spot=100.0)
+    svc.store.put_read(day="2026-10-01", point="10:15", symbol="NIFTY", basis=rec.LIVE, read_at="t", mood=mood(), spot=100.0)
+    in_session = datetime(2026, 11, 17, 11, 0, tzinfo=IST)
+    out = run(recorder.record_once(svc, in_session, shared.session.load()))
+    assert out["closes"] == 0 and asked == []          # no day-bar read in session
+    night = datetime(2026, 11, 17, 20, 0, tzinfo=IST)
+    run(recorder.record_once(svc, night, shared.session.load()))
+    assert svc.store.reads("NIFTY")[0]["close_move_pct"] == 1.0 or any(r["close_move_pct"] == 1.0 for r in svc.store.reads("NIFTY"))
+    old = [r for r in svc.store.reads("NIFTY") if r["day"] == "2026-10-01"][0]
+    assert old["close_move_pct"] is None               # older than give_up_sessions: never read again
+    assert all(r["day"] != "2026-10-01" for r in svc.store.open_outcomes("close", recorder.give_up_day(svc, night)))
+
+
+def test_a4_an_unreadable_config_is_one_line_and_no_restart_loop(caplog):
+    from ideas.mood import config as mood_config
+    waits = []
+
+    async def sleep(s):
+        waits.append(s)
+        if len(waits) == 3:
+            raise asyncio.CancelledError
+
+    def factory():
+        raise mood_config.MoodConfigError("mood config lacks weights")
+    try:
+        run(recorder.worker(factory, sleep=sleep))
+    except asyncio.CancelledError:
+        pass
+    assert waits == [recorder.CONFIG_RETRY_SECONDS] * 3
+    assert sum("Market mood is off" in r.getMessage() for r in caplog.records) == 1
