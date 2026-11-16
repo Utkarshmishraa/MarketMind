@@ -11,7 +11,7 @@ import {rowsOf} from '@/lib/trades-view';
 import {Word} from './Help';
 import KiteCheck from './KiteCheck';
 import {eventName} from '@/lib/personal-trades';
-import {DASH, amount, changePct, heldText, keepText, price, qtyText, tone, whenText, wordTone} from './trades-words';
+import {DASH, amount, changePct, heldText, keepText, price, qtyText, shortContract, tone, whenText, wordTone} from './trades-words';
 import {DayNotes, RedChips} from './ListExtras';
 import {byRisk, chipCounts, filterRows, nextAction, planLine, riskLine} from './trades-extras';
 import styles from './Trades.module.css';
@@ -28,7 +28,7 @@ export function OpenRow({row, now, selected, onSelect}) {
   return <div className={styles.row} data-row-card="" data-testid="open-row" data-word={row.word}>
     <button type="button" className={`ui-side-item ${styles.pick}`} {...sideActive(selected)} onClick={() => onSelect(row.id)}>
       <span className={styles.line}>
-        <b className={styles.name}>{row.name}{row.account?.label
+        <b className={styles.name} title={row.name} data-testid="open-name">{shortContract(row.name)}{row.account?.label
           ? <small className="ui-chip" data-testid="open-account" data-account={row.account.letter}> {row.account.label}</small> : null}</b>
         <b className={styles.num} data-tone={tone(row.pnl)} data-testid="open-pnl">{amount(row.pnl)} <small>{changePct(row.pnl_pct)}</small></b>
       </span>
@@ -119,7 +119,7 @@ export function ClosedRow({row, now, selected, onSelect, ready = false}) {
   return <div className={styles.row} data-row-card="" data-testid="closed-row" data-word={row.word}>
     <button type="button" className={`ui-side-item ${styles.pick}`} {...sideActive(selected)} onClick={() => onSelect(row.id)}>
       <span className={styles.line}>
-        <b className={styles.name}>{row.name}{row.account?.label  /* T-3419: under Both every card names its account */
+        <b className={styles.name} title={row.name}>{shortContract(row.name)}{row.account?.label  /* T-3419: under Both every card names its account */
           ? <small className="ui-chip" data-testid="closed-account" data-account={row.account.letter}> {row.account.label}</small> : null}</b>
         <b className={styles.num} data-tone={tone(row.net)}>{amount(row.net)} <small>{changePct(row.pct)}</small></b>
       </span>

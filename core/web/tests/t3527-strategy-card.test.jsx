@@ -50,7 +50,7 @@ describe('T-3527 a strategy card', () => {
   it('shows a debit spread: its legs, net debit, max profit, max loss, breakeven, P&L, Greeks, margin, chart and stress', () => {
     const html = renderToStaticMarkup(<StrategyBody strategy={SPREAD} kind="confirmed" />);
     const t = text(html);
-    expect(t).toContain('long call + short call on NIFTY');
+    expect(t).not.toContain('long call + short call');   // UI spec TS3: the structure is the card's title, never repeated in the body
     expect(t).toMatch(/BUY CE 25,000 24 Nov 2026 75/);
     expect(t).toMatch(/SELL CE 25,200 24 Nov 2026 75/);
     expect(between(html, 'strategy-net')).toBe('Net debit ₹4,500.00 paid at entry');
@@ -88,7 +88,7 @@ describe('T-3527 a strategy card', () => {
     expect(t).toMatch(/Delta Unknown Gamma Unknown Vega Unknown Theta \/ session Unknown/);
     expect(t).toContain('Stress: unknown (no underlying price)');
     expect(html).toContain('data-testid="payoff-none"');
-    expect(t).toContain("an idea, not your trade");
+    expect(t).toContain("An idea, not your trade");
   });
 
   it('labels stale and market-closed inputs', () => {

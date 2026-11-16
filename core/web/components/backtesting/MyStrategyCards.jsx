@@ -156,7 +156,6 @@ export function dayCard(day) {
   const lines = dayLines(day);
   return {id: 'my-strategies-day', title: day?.session ? `The day against your trades, ${istDateWeekday(day.session)}` : 'The day against your trades',
     urgency: 'info', help: 'The last closed session: My strategies and the system on paper against your own trades. Only the owner can read it.',
-    chip: <span className="ui-chip" data-tone="mute">Owner only</span>,
     body: <div data-testid="my-strategies-day">
       {summary.length ? <>
         <FaceFacts facts={summary} label="The day: key numbers" />

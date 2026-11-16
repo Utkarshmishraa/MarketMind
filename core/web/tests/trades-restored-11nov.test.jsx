@@ -36,7 +36,7 @@ const NOTES = {state: 'ok', advisories: ['Advisory: today\'s P&L has given back 
     window_minutes: 15, lookback_days: 30}};
 const VIEW = {rev: 'e1-3', builtAt: '2026-11-06T11:00:00+05:30', parts: {open: {state: 'ok', rows: [OPEN, NOSTOP]}, closed: {state: 'ok', rows: CLOSED},
   totals: {state: 'ok', today: {label: 'Fri 6 Nov', is_today: true, net: 3400, trades: 2, won: 1, lost: 1, open: 1500},
-    week: {from: '2026-11-02', to: '2026-11-06', net: 1750, trades: 4}}, notes: NOTES, sync: {word: 'ok'}, kite: {state: 'match', word: 'match', rows: []}}};
+    week: {from: '2026-11-02', to: '2026-11-06', net: 1750, trades: 4, won: 2, lost: 2}}, notes: NOTES, sync: {word: 'ok'}, kite: {state: 'match', word: 'match', rows: []}}};
 const page = (extra = {}) => renderWithQuery(<TradesView view={VIEW} loading={false} error="" now={NOW} selectedId="o1"
   onSelect={() => {}} onSync={() => {}} syncing={false} syncMsg="" canTrack {...extra} />);
 
@@ -51,9 +51,9 @@ describe('Trades: the old page\'s information is back (owner 11 Nov 2026)', () =
     for (const id of ['file-targets', 'price-ladder', 'file-risk', 'file-plan', 'file-events', 'file-basis']) expect(html).toContain(`data-testid="${id}"`);
     const t = text(html);
     for (const part of ['Target 1 ✓ 10:05 105.00', 'Target 2 120.00', 'Stop 90.00 → 92.00 · 10:10 · you',
-      '+0.80 R now', '+₹310', 'MIS 15:20', 'GTT active', 'Holding above the stop; T1 reached',
+      '+0.80 R now', '+₹310', 'MIS 15:20', 'Kite GTT set', 'Holding above the stop; T1 reached',
       'P&L: your own Kite fills']) expect(t).toContain(part);
-    expect(html).toContain('title="Broker GTT: ACTIVE · triggers 92.00, 135.00"');
+    expect(html).toContain('title="Kite GTT exit set · triggers 92.00, 135.00"');
   });
   it('the red chips count and filter: Rule broken and No stop; ?sort=risk puts no stop first, then the most at risk', () => {
     const counts = chipCounts([OPEN, NOSTOP], CLOSED);
@@ -71,8 +71,8 @@ describe('Trades: the old page\'s information is back (owner 11 Nov 2026)', () =
   it('the strip adds Won / lost, Given back, Rules broken and Room today', () => {
     const k = extraKpis({totals: VIEW.parts.totals, notes: NOTES, open: [OPEN, NOSTOP], closed: CLOSED,
       riskDay: {room_today: {state: 'OK', limit: 10000, used: 2500, left: 7500, losses_in_a_row: 1}}});
-    expect(k.map(x => [x.id, x.label])).toEqual([['wonlost', 'Won / lost'], ['givenback', 'Given back'], ['broken', 'Rules broken'], ['room', 'Room today']]);
-    expect(k[0].value).toBe('1 / 1');
+    expect(k.map(x => [x.id, x.label])).toEqual([['wonlost', 'Won / lost · this week'], ['givenback', 'Given back'], ['broken', 'Rules broken'], ['room', 'Room today']]);
+    expect(k[0].value).toBe('2 / 2');   // UI spec TO2: the week's count (net after charges), the window in the label
     expect(k[1].value).toBe('₹2,200');
     expect(k[2].value).toBe('2');   // the open position with a broken rule and the trade closed today with one
     expect(k[3].value).toMatch(/left$/);

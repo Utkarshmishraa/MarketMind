@@ -28,6 +28,23 @@ export function whenText(iso, now) {
   return day && day !== today ? `${day} ${istClock(iso)}` : istClock(iso) || DASH;
 }
 
+// UI spec TO5 (16 Nov: "NIFTY 17th w NOV 25200 CE" wrapped over 4 lines in the 320 px list): the list row says the
+// contract short ("NIFTY 17 Nov 25200 Call"); Kite's own display name (core/shared/contracts/kite_names.py) stays in the
+// row's tooltip. Anything that is not a Kite option name (a stock, a future) is unchanged.
+const MONTH_WORDS = {JAN: 'Jan', FEB: 'Feb', MAR: 'Mar', APR: 'Apr', MAY: 'May', JUN: 'Jun', JUL: 'Jul', AUG: 'Aug', SEP: 'Sep', OCT: 'Oct', NOV: 'Nov', DEC: 'Dec'};
+const SIDE_WORDS = {CE: 'Call', PE: 'Put'};
+const WEEKLY_NAME = /^(\S+) (\d{1,2})(?:st|nd|rd|th) w ([A-Z]{3}) (\d+(?:\.\d+)?) (CE|PE)\b(.*)$/;
+const MONTHLY_NAME = /^(\S+) ([A-Z]{3}) (\d+(?:\.\d+)?) (CE|PE)\b(.*)$/;
+/** "NIFTY 17th w NOV 25200 CE" -> "NIFTY 17 Nov 25200 Call"; "NIFTY NOV 25200 PE" -> "NIFTY Nov 25200 Put". */
+export function shortContract(name) {
+  const s = String(name || '');
+  const w = WEEKLY_NAME.exec(s);
+  if (w && MONTH_WORDS[w[3]]) return `${w[1]} ${Number(w[2])} ${MONTH_WORDS[w[3]]} ${w[4]} ${SIDE_WORDS[w[5]]}${w[6]}`;
+  const m = MONTHLY_NAME.exec(s);
+  if (m && MONTH_WORDS[m[2]]) return `${m[1]} ${MONTH_WORDS[m[2]]} ${m[3]} ${SIDE_WORDS[m[4]]}${m[5]}`;
+  return s;
+}
+
 /** Keep the gains, in a few words: "trail stop to 182.00 (locks +₹4,300.00)" (the service's stop and figure). */
 export function keepText(k) {
   if (!k) return '';

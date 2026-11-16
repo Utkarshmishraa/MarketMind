@@ -86,10 +86,25 @@ function periodCards(history, fallback, schedule) {
     {id: 'fix', title: `What to fix · ${label}`, body: needs(history, d => <>
       <p className={styles.dim}>{(d.fixes || []).length ? `${d.fixes.length} priorities from your closed trades` : 'No behaviour findings yet.'}</p>
       {folded('Review checks and evidence', 'fix', <FixList fixes={d.fixes} findings={d.behaviour} />)}</>)},
-    {id: 'adherence', title: `Rule adherence · ${label}`, body: needs(history, d => folded('Review all checks', 'adherence', <Adherence rows={d.adherence} />))},
-    {id: 'r-buckets', title: `Trade R buckets · ${label}`, body: needs(history, d => folded('Review bucket counts', 'r-buckets', <RBuckets buckets={d.r_buckets} />))},
-    {id: 'calendar', title: `Calendar · ${label}`, w: 2, body: needs(history, d => folded('Review trading calendar', 'calendar',
-      <TradingCalendar period={d.period} schedule={schedule} calendar={d.booked_calendar} />))},
+    // UI spec TH2 (16 Nov: Rule adherence, Trade R buckets and Calendar were near-empty cards of one folded link each):
+    // ONE "Checks" card, a row per check with its count, each table folded under its row as before
+    {id: 'checks', title: `Checks · ${label}`, w: 2, body: needs(history, d => <div data-testid="history-checks">{checkRows(d).map(r =>
+      <div key={r.id} data-check={r.id}>{folded(`${r.label} · ${r.count}`, r.id, r.id === 'adherence' ? <Adherence rows={d.adherence} />
+        : r.id === 'r-buckets' ? <RBuckets buckets={d.r_buckets} />
+          : <TradingCalendar period={d.period} schedule={schedule} calendar={d.booked_calendar} />)}</div>)}</div>)},
+  ];
+}
+
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** The Checks card's rows: each check with the count it holds (the analytics read's own rows; nothing is computed). */
+export function checkRows(d = {}) {
+  const adherence = Array.isArray(d.adherence) ? d.adherence.length : 0;
+  const bucketed = typeof d.r_buckets?.n === 'number' ? d.r_buckets.n : 0;
+  const days = Array.isArray(d.booked_calendar?.days) ? d.booked_calendar.days.length : 0;
+  return [
+    {id: 'adherence', label: 'Rule adherence', count: adherence ? plural(adherence, 'rule') : 'no rule checked yet'},
+    {id: 'r-buckets', label: 'Trade R buckets', count: bucketed ? plural(bucketed, 'trade') : 'no trade with a stop yet'},
+    {id: 'calendar', label: 'Trading calendar', count: days ? plural(days, 'booked day') : 'no booked day yet'},
   ];
 }
 

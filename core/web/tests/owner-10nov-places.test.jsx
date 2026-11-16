@@ -54,12 +54,12 @@ describe('Trades: each thing at its old place', () => {
   const history = {period: 'month', setPeriod() {}, data: null, error: '', at: null, retry() {}};
   it('Today: the selected trade only with its own facts (the check against Kite is the list\'s folded footer)', () => {
     const ids = tradesCards({view, selected: open, now: NOW, history, tab: 'today'}).map(c => c.id);
-    expect(ids).toEqual(['trade', 'pullback', 'alerts', 'portfolio-risk']);   // owner 13 Nov 2026: Alerts on your trades right below the Pullback read; T-3528: Portfolio risk under them
+    expect(ids).toEqual(['trade', 'targets', 'pullback', 'alerts', 'portfolio-risk']);   // UI spec TO6: the ladder is its own card   // owner 13 Nov 2026: Alerts on your trades right below the Pullback read; T-3528: Portfolio risk under them
   });
   it('History: one view at a time, Performance (the default) or the journal, as the old page', () => {
     const perf = tradesCards({view, selected: open, now: NOW, history, tab: 'history'}).map(c => c.id);
     // T-3420 (13 Nov): the system's shadow GTT plan vs your own exits, beside the last 30 days
-    expect(perf).toEqual(['results', 'gtt-vs', 'performance','gave-back', 'fix', 'adherence', 'r-buckets', 'calendar', 'day-review', 'charges', 'range']);   // owner 11 Nov: Trades in a range (the old From / To); T-3397 (owner 12 Nov): Kite's charges check on History
+    expect(perf).toEqual(['results', 'gtt-vs', 'performance','gave-back', 'fix', 'checks', 'day-review', 'charges', 'range']);   // owner 11 Nov: Trades in a range (the old From / To); T-3397 (owner 12 Nov): Kite's charges check on History
     const journal = tradesCards({view, selected: open, now: NOW, history, tab: 'history', historyView: 'journal'}).map(c => c.id);
     expect(journal).toEqual(['notes', 'journal', 'import']);
   });

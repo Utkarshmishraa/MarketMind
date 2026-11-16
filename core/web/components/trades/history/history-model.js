@@ -41,10 +41,20 @@ export function periodPerf(data) {
   r_unknown: num(data.coverage?.r_unknown) || 0};
 }
 
-/** "12 closed · 5 sessions · 2026-11-01 to 2026-11-09 · 1 without net" (old Performance coverage line). */
+// UI spec TH4 (16 Nov: "2026-11-01 to 2026-11-16"): a span of IST days in words, "1–16 Nov" (one month) or "28 Oct – 3 Nov".
+const isoDay = d => (/^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) ? `${d}T12:00:00+05:30` : d);
+export function spanWords(from, to) {
+  const a = from ? istDate(isoDay(from)) : '', b = to ? istDate(isoDay(to)) : '';
+  if (!a || !b) return a || b || '—';
+  if (a === b) return a;
+  const [da, ma] = a.split(' '), [db, mb] = b.split(' ');
+  return ma === mb && String(from).slice(0, 4) === String(to).slice(0, 4) ? `${da}–${db} ${mb}` : `${a} – ${b}`;
+}
+
+/** "12 closed · 5 sessions · 1–9 Nov · 1 without net" (old Performance coverage line). */
 export function coverageLine(data) {
   const c = obj(data?.coverage) || {};
-  return [`${num(c.trades) ?? 0} closed`, `${num(c.sessions) ?? 0} sessions`, `${data?.period?.from || '—'} to ${data?.period?.to || '—'}`,
+  return [`${num(c.trades) ?? 0} closed`, `${num(c.sessions) ?? 0} sessions`, spanWords(data?.period?.from, data?.period?.to),
     num(c.pnl_unknown) ? `${c.pnl_unknown} without net` : null, num(c.r_unknown) ? `${c.r_unknown} without a stop (trade R unknown)` : null]
     .filter(Boolean).join(' · ');
 }

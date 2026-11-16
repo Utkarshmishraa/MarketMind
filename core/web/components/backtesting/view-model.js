@@ -5,7 +5,7 @@
 import {backtestStatus} from '@/lib/ui-core/backtest-status.js';
 import {fixed, percentOf, sentenceMoney} from '@/lib/ui-core/money.js';
 import {durationText} from '@/lib/ui-core/age.js';
-import {istClock, istDate} from '@/lib/ist-format';
+import {istClock, istDate, istDateWeekday} from '@/lib/ist-format';
 import {registerView} from '@/lib/strategy-register';
 import {familyName} from './model';
 import {GRADE_BADGE} from './my-strategy-model';
@@ -61,7 +61,7 @@ export function familyRows(families, runFinished = null) {
       estimate: (num(r.modelled_trades) ?? 0) > 0 || r.upper_bound?.state === 'UPPER_BOUND',
       trades: count(r.trades), win: num(r.t1_rate) === null ? '—' : percentOf(r.t1_rate), net,
       result: net === null ? '—' : sentenceMoney(net, {sign: true}), tone: net === null ? 'none' : net > 0 ? 'gain' : net < 0 ? 'loss' : 'none',
-      lastRun: (runFinished && istDate(runFinished)) || '—', raw: r};
+      lastRun: (runFinished && istDateWeekday(runFinished)) || '—', raw: r};
   }).sort((a, b) => (GRADE_RANK[a.grade] ?? 3) - (GRADE_RANK[b.grade] ?? 3) || (b.net ?? -Infinity) - (a.net ?? -Infinity) || a.name.localeCompare(b.name));
   const untested = (families.untested || []).map(f => ({key: `${f.family}-untested`, family: f.family, side: null, name: familyName(f.family),
     kind: 'UNTESTED', grade: null, badge: gradeBadge(null), why: f.test_status?.why || '', missing: [], earned: null, estimate: false, trades: '—', win: '—', net: null,

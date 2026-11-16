@@ -13,15 +13,14 @@ import styles from './Strategies.module.css';
 export function StrategiesBoard({data, loading = false, error = '', onConfirm = null, onDissolve = null, busyId = null, errors = {}}) {
   const label = 'Trades · Strategies';
   const cards = data ? strategyCards(data, {onConfirm, onDissolve, busyId, errors}) : [];
-  const head = <p className={styles.dim} data-testid="strategies-label">{data?.label ||
-    'Your strategies with their payoff at expiry, Greeks, stress and margin. Information only: no orders are placed.'}</p>;
+  // UI spec TS7: no intro sentence above the grid; every card's footer says "Information only · no orders"
   let body = null;
   if (!data && loading) body = <p className={styles.dim} data-testid="strategies-loading">Reading your strategies…</p>;
   else if (!data && error) body = <p className={styles.dim} role="alert" data-testid="strategies-unreadable">Your strategies could not be read: {error}</p>;
   else if (data && !cards.length) body = <p className={styles.dim} data-testid="strategies-empty">No open legs and no strategies yet.</p>;
   return <main className={styles.scope} data-testid="strategies-page">
     <h1 className="ui-sr">{label}</h1>
-    <PageLayout label={label} top={head} cards={cards.length ? cards : undefined}>{body}</PageLayout>
+    <PageLayout label={label} cards={cards.length ? cards : undefined}>{body}</PageLayout>
   </main>;
 }
 

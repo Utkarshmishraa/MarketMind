@@ -62,7 +62,8 @@ function Tiles({tiles, children}) {
   </div>;
 }
 
-export function OpenFile({row, now, canTrack = false}) {
+/** `ladder` false: the Targets & stop ladder is its own card on the page (UI spec TO6), not inside this one. */
+export function OpenFile({row, now, canTrack = false, ladder = true}) {
   const n = row.now || {};
   const sideWord = String(row.side || '').toUpperCase() === 'SELL' ? 'sell' : 'buy';
   return <div data-testid="open-file">
@@ -70,7 +71,7 @@ export function OpenFile({row, now, canTrack = false}) {
       {row.symbol ? <CopyKiteSymbol symbol={row.symbol} /> : null}<ChartLink row={row} /></p>
     {row.help ? <p className="ui-state" data-testid="file-note">{row.help}</p> : null}
     <PlanChips row={row} />
-    <TargetsCard row={row} now={now} />
+    {ladder ? <TargetsCard row={row} now={now} /> : null}
     <Tiles tiles={[
       {label: 'P&L', value: amount(row.pnl), sub: changePct(row.pnl_pct), tone: tone(row.pnl), big: true, help: row.pnl_help},
       {label: 'Now', value: price(n.price), sub: `${n.word || DASH}${n.at ? ` ${whenText(n.at, now)}` : ''}`, help: n.help},

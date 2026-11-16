@@ -21,12 +21,13 @@ import AccountSelector from '@/components/ui/AccountSelector';
 import {useTradesView} from '@/hooks/useTradesView';
 import TradesList from './TradesList';
 import {ClosedFile, OpenFile} from './TradeFile';
+import {TargetsCard} from './OpenFacts';
 import Results from './Results';
 import {GttDays} from './GttPlan';
 import Performance from './Performance';
 import {historyCards, journalCards, useTradesHistory} from './history/history-cards';
 import {useDataset, useServedSchedule} from '@/hooks/query-core';
-import {extraKpis} from './trades-extras';
+import {extraKpis, oneCountTotals, shortKpiLabels} from './trades-extras';
 import TradebookImport from './TradebookImport';
 import PullbackRead from './PullbackRead';
 import PortfolioRisk from './PortfolioRisk';
@@ -60,10 +61,14 @@ export function tradesCards({view, selected, now, canTrack = false, history = nu
     const gtt = {id: 'gtt-vs', title: 'System GTT plan vs you', body: <GttDays part={parts.gtt} />};
     return [{id: 'results', title: 'Last 30 days', body: <Results part={parts.results} />}, gtt, ...perf];
   }
+  // UI spec TO6 (16 Nov: one card held the position, the ladder, the tiles and the events, 795 px in 538): an open
+  // position is two cards, "Position now" and "Targets and stop" (the ladder)
+  const open = selected?.kind === 'open';
   const file = selected
-    ? {id: 'trade', title: selected.kind === 'open' ? 'Open position' : 'Trade file', w: 2,
-      body: selected.kind === 'open' ? <OpenFile row={selected.row} now={now} canTrack={canTrack} /> : <ClosedFile row={selected.row} now={now} />}
+    ? {id: 'trade', title: open ? 'Position now' : 'Trade file', w: 2,
+      body: open ? <OpenFile row={selected.row} now={now} canTrack={canTrack} ladder={false} /> : <ClosedFile row={selected.row} now={now} />}
     : {id: 'trade', title: 'Trade file', w: 2, body: <p className="ui-state" data-testid="no-trade">No trade yet: pick one in the list when there is.</p>};
+  const ladder = open ? [{id: 'targets', title: 'Targets and stop', body: <TargetsCard row={selected.row} now={now} />}] : [];
   // owner 7 Nov 2026: the Pullback read of the selected open position, labelled AI (the service's stored read only)
   const pullback = selected?.kind === 'open' ? [{id: 'pullback', title: 'Pullback read', chip: <span className="ui-chip" data-tone="info">AI</span>,
     body: <PullbackRead positionId={selected.row.id} />}] : [];
@@ -74,7 +79,7 @@ export function tradesCards({view, selected, now, canTrack = false, history = nu
   // owner 15 Nov 2026: the chance to recover by expiry of the selected open position (owner's own read: the workbench)
   const recover = selected?.kind === 'open' && canTrack ? [{id: 'recovery', title: 'Chance to recover by expiry',
     body: <PositionRecovery positionId={selected.row.id} />}] : [];
-  return [file, ...recover, ...pullback, alerts, risk];
+  return [file, ...ladder, ...recover, ...pullback, alerts, risk];
 }
 
 export const HISTORY_VIEWS = Object.freeze([['performance', 'Performance'], ['journal', 'Journal and evening notes']]);
@@ -94,7 +99,7 @@ export function TradesView({view, loading, error, now, selectedId, onSelect, onS
   const selected = all.find(s => s.row.id === selectedId) || all[0] || null;
   const parts = view?.parts || {};
   // owner 11 Nov 2026: the old Today strip's Won / lost, Given back, Rules broken and Room today beside the totals
-  const kpis = [...totalsKpis(parts.totals || null, {loading, builtAt: view?.builtAt || null}),
+  const kpis = [...shortKpiLabels(totalsKpis(oneCountTotals(parts.totals || null), {loading, builtAt: view?.builtAt || null})),
     ...(tab === 'today' ? extraKpis({totals: parts.totals?.state === 'ok' ? parts.totals : null, notes: parts.notes,
       open: rowsOf(parts.open), closed: rowsOf(parts.closed), riskDay, loading: !view && !error, sessionMode: session, scope: viewScope(view)}) : [])];
   // T-3419: the one Kite account selector (A, B, Both) heads Today and History alike; drawn with two accounts only

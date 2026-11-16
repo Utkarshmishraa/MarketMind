@@ -17,7 +17,23 @@ import own from './BacktestScreens.module.css';
 export const FAMILIES_HELP = 'Every idea type replayed on past data each night, graded on its result after costs; a row opens its rules, equity curve and live record.';
 const MODELLED = provenanceLabel('MODELLED_BACKTEST', 'backtest');
 // T-3404: the served t1_rate is the first-target hit rate, not a win rate (core/ideas/certification_distance.py)
-export const FAMILY_COLUMNS = Object.freeze(['Idea type', 'Grade', 'Trades', 'Hit target 1', 'A trade after costs', 'Label', 'Last run']);
+// UI spec RR1 (16 Nov: "3540%", "21214%", "—16 Nov": the trades, the hit rate and the date ran together): the trades and
+// the hit rate are ONE labelled cell ("35 trades · 40% hit target 1"); an empty label cell is empty (no dash before the date)
+export const FAMILY_COLUMNS = Object.freeze(['Idea type', 'Grade', 'Record', 'A trade after costs', 'Label', 'Last run']);
+
+/** "35 trades · 40% hit target 1" (each figure with its own word; a missing one is left out, none at all is a dash). */
+export function recordText(row) {
+  const parts = [row.trades && row.trades !== '—' ? `${row.trades} ${row.trades === '1' ? 'trade' : 'trades'}` : '',
+    row.win && row.win !== '—' ? `${row.win} hit target 1` : ''].filter(Boolean);
+  return parts.length ? parts.join(' · ') : '—';
+}
+
+/** UI spec RR7: the idea types with no backtest in one short line (a glance row: their names in its tooltip), not one
+ *  "Not tested — —" row each. {text, names} or null. */
+export function untestedLine(rows) {
+  const names = (rows || []).filter(r => r.kind === 'UNTESTED').map(r => r.name);
+  return names.length ? {text: `${names.length} ${names.length === 1 ? 'type' : 'types'} not tested yet`, names: names.join(', ')} : null;
+}
 
 const openFamily = (drawer, row, view) => drawer.open({id: `family:${row.key}`, title: row.name, size: 'wide',
   state: <Chip tone={row.badge.tone}>{row.badge.word}</Chip>, body: <FamilyDetail row={row} view={view} />});
@@ -25,20 +41,23 @@ const openFamily = (drawer, row, view) => drawer.open({id: `family:${row.key}`, 
 /** The table; a family's name opens its detail. In a narrow card each row stacks as label and value. */
 export function FamiliesTable({rows, view}) {
   const drawer = useDrawer();
-  return <div className={own.tableWrap}><table className={`${own.table} ${own.wide} ${own.stackTable}`} data-testid="families-table">
+  const tested = rows.filter(r => r.kind !== 'UNTESTED');
+  const untested = untestedLine(rows);
+  return <div className={own.tableWrap}>{tested.length ? <table className={`${own.table} ${own.wide} ${own.stackTable}`} data-testid="families-table">
     <thead><tr>{FAMILY_COLUMNS.map(c => <th key={c} scope="col">{c}</th>)}</tr></thead>
-    <tbody>{rows.map(r => <tr key={r.key} data-testid="family-row" data-family-key={r.key} data-grade={r.grade || 'NONE'}>
+    <tbody>{tested.map(r => <tr key={r.key} data-testid="family-row" data-family-key={r.key} data-grade={r.grade || 'NONE'}>
       <th scope="row" data-label={FAMILY_COLUMNS[0]}><button type="button" className={own.open} data-testid="backtest-family-row" aria-haspopup="dialog" onClick={() => openFamily(drawer, r, view)}>{r.name}</button></th>
       <td data-label={FAMILY_COLUMNS[1]}><span className="ui-chip" data-tone={r.badge.tone} title={[r.why, ...r.missing.map(m => `missing: ${m}`)].filter(Boolean).join('; ') || undefined}>{r.badge.word}</span>
         {r.earned ? <> <small data-testid="family-grade-layer" data-layer={r.earned.layer}>{r.earned.text}</small></> : null}</td>
-      <td data-label={FAMILY_COLUMNS[2]}>{r.trades}</td><td data-label={FAMILY_COLUMNS[3]}>{r.win}</td>
+      <td data-label={FAMILY_COLUMNS[2]} data-testid="family-record">{recordText(r)}</td>
       {/* T-3547: a result that counts modelled trades is an estimate, its upper-bound warning beside it */}
-      <td data-label={FAMILY_COLUMNS[4]}><span className={own.fig} data-tone={r.tone}>{r.result}</span></td>
+      <td data-label={FAMILY_COLUMNS[3]}><span className={own.fig} data-tone={r.tone}>{r.result}</span></td>
       {/* T-3635: the label is its own column, so every row says it in the same place */}
-      <td data-label={FAMILY_COLUMNS[5]}>{r.estimate && r.result !== '—' ? <span className="ui-chip" data-tone="mute" data-testid="family-estimate" title={r.raw?.upper_bound?.text || undefined}>estimate, an upper bound</span> : '—'}</td>
-      <td data-label={FAMILY_COLUMNS[6]}>{r.lastRun}</td>
+      <td data-label={FAMILY_COLUMNS[4]}>{r.estimate && r.result !== '—' ? <span className="ui-chip" data-tone="mute" data-testid="family-estimate" title={r.raw?.upper_bound?.text || undefined}>estimate, an upper bound</span> : null}</td>
+      <td data-label={FAMILY_COLUMNS[5]}>{r.lastRun}</td>
     </tr>)}</tbody>
-  </table></div>;
+  </table> : null}
+    {untested ? <p className="ui-state" data-testid="families-untested" title={untested.names}>{untested.text}</p> : null}</div>;
 }
 
 /** ?family=<FAMILY-SIDE>: that idea type's detail opens once its row has arrived. */
@@ -75,7 +94,7 @@ export function winningCard({rows, strategies, strategiesFailed = '', loading = 
   if (loading) return null;
   const w = winningNow({rows, strategies, strategiesFailed});
   return {id: 'winning-now', title: 'Winning now', w: 3, urgency: w.urgency, count: w.lines.length, provenance: MODELLED, help: WINNING_HELP,
-    chip: <span className="ui-chip" data-tone={w.winning ? 'ok' : 'act'} data-testid="winning-chip">{w.chip}</span>,
+    chip: <span className="ui-chip" data-tone={w.winning ? 'ok' : 'info'} data-testid="winning-chip">{w.chip}</span>,
     body: w.lines.length ? <GlanceRows scope="winning-now" label="Winning now" testId="winning-now" rows={w.lines} />
       : <p className="ui-state" data-testid="winning-none">No idea type with an edge yet, and no options lane result recorded: an idea type that earns an edge in the nightly backtest shows here first.</p>,
     footer: 'After costs · stress model · advisory'};
