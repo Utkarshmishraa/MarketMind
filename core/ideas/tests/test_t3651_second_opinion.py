@@ -32,7 +32,7 @@ CHAIN_OK = {"status": "OK", "symbol": "NIFTY", "as_of": "2026-11-16T10:01:00+05:
 
 def score(p, base_rate=0.4, beats=True):
     return {"label": "MODEL", "words": "small data, measuring", "probability": p, "base_rate": base_rate,
-            "beats_base": beats, "version": "so-test", "n": 1118, "span": {"first": "2026-10-15", "last": "2026-11-05"}}
+            "beats_base": beats, "skill_state": "BEATS_BASE_RATE" if beats else "DOES_NOT_BEAT_BASE_RATE", "version": "so-test", "n": 1118, "span": {"first": "2026-10-15", "last": "2026-11-05"}}
 
 
 @pytest.fixture(autouse=True)
@@ -254,3 +254,15 @@ def test_the_retrain_job_posts_the_labelled_log_off_market_only(store, monkeypat
     assert body["off_market"] is True and body["examples"][0]["alert_id"] == aid and body["examples"][0]["label"] == 0
     monkeypatch.setenv("AIAD_CLIENT_TOKEN", "")
     assert run(ist(2026, 11, 20, 16, 30))["status"] == "AI_OFF"
+
+
+def test_review_c_f6_a_score_without_measured_skill_shows_no_verdict_and_no_chip():
+    """Review C F-4 / F-6 (17 Nov 2026): a score logged by a model with no walk-forward skill (no skill_state, as every
+    score before the rule) keeps the badge measuring and the note says Not measured yet, never WORKS / FAILS."""
+    old = {k: v for k, v in score(0.2).items() if k != "skill_state"}       # beats_base True, the old in-sample flag
+    assert so.state_of(old, 0.05) == so.MEASURING and so.numeric_verdict(old) is None
+    snap = {"alert_id": "a1", "facts": {}, "score": old}
+    block = so.explainer_block(snap, {"status": "ok", "why": [{"text": "x"}], "validation": {"passed": True}})
+    assert block["verdict"] is None and block["ai"]["status"] == "unavailable"
+    assert block["ai"]["words"] == "Not measured yet: 1118 past alerts, base rate 40 %"
+    assert so.numeric_verdict(score(0.2))["read"] == "FAILS"               # with measured skill the word is shown

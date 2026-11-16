@@ -156,6 +156,7 @@ def test_run_day_two_runs_give_the_same_lane_decisions_and_touch_no_source(tmp_p
     write_json(day.data / "universe" / "options_minute" / "NIFTY26OCT22600CE.json",
                {"symbol": "NIFTY26OCT22600CE", "kind": "OPTION", "instrument_token": 9000, "interval": "minute",
                 "source": "KITE_HISTORICAL", "capture": "FETCHED_AFTER_SESSION", "candles": test_lane_day.premium()})
+    test_lane_day.write_previous_oi(day.data)   # review C F-1: the bar-priced quote's open interest estimate
     before = (day.db.read_bytes(), day.db.stat().st_mtime_ns)
     env = {**os.environ, "PYTHONPATH": str(MIA), "PYTHONDONTWRITEBYTECODE": "1", "OPTION_PAPER_ONLY": "false"}
     runs = []

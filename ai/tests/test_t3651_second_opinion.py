@@ -68,16 +68,63 @@ def test_development_span_only_and_measured_against_the_base_rate():
     m = model["metrics"]
     assert m["folds"] == 5 and m["n_out_of_sample"] == 150 and m["brier_model"] < m["brier_base_rate"]
     assert m["accuracy_model"] is not None and m["accuracy_base_rate"] is not None
-    assert model["beats_base"] is True and model["version"].startswith("so-20261115-")
+    # review C F-4: 5 out-of-sample sessions are too few to claim skill, whatever the Brier says
+    assert model["beats_base"] is False and model["skill"]["state"] == so.NOT_ENOUGH and model["skill"]["sessions"] == 5
+    assert model["version"].startswith("so-20261115-")
     flipped = so.train(examples(flip_from="2026-10-16"), trained_at=TRAINED)   # change only the holdout's labels
     assert flipped["coef"] == model["coef"] and flipped["metrics"] == model["metrics"]   # never read
+
+
+def test_a_real_signal_over_enough_sessions_beats_the_base_rate():
+    model = so.train(examples(sessions=60, per=30), trained_at=TRAINED)
+    assert model["metrics"]["folds"] >= so.MIN_SKILL_SESSIONS
+    assert model["skill"]["state"] == so.BEATS and model["skill"]["lower"] > 0 and model["beats_base"] is True
+    assert so.score(facts(1.3), model)["beats_base"] is True
+
+
+def no_signal_falling(sessions=60, per=30, seed=3):
+    """No feature carries information; the hit rate falls from 0.55 to 0.25 across the sessions (review C F-4)."""
+    rng = random.Random(seed)
+    out, day = [], date(2026, 8, 1)
+    for i in range(sessions):
+        s = (day + timedelta(days=i)).isoformat()
+        rate = 0.55 - 0.30 * i / (sessions - 1)
+        for _ in range(per):
+            side = rng.choice(["CE", "PE"])
+            out.append({"session": s, "at": f"{s}T10:00:00+05:30", "facts": facts(rng.uniform(0.6, 1.4), side),
+                        "label": int(rng.random() < rate)})
+    return out
+
+
+def test_no_signal_and_a_falling_hit_rate_never_beats_the_base_rate():
+    """Fails on the old code: each fold's calibration learnt the falling rate from LATER folds, which the base rate was
+    not allowed, so a model with no signal 'beat' it."""
+    model = so.train(no_signal_falling(), trained_at=TRAINED)
+    assert model["ready"] and model["beats_base"] is False and model["skill"]["state"] == so.NO_SKILL
+
+
+def test_an_example_with_a_fact_dated_after_its_alert_is_never_trained_on():
+    """Workstream A7 (review C, 17 Nov 2026): fails on the old code, which trained on every example given."""
+    rows = examples()
+    late = {**rows[0], "facts": {**rows[0]["facts"], "news": {"status": "OK", "labels": [], "as_of": "2026-12-01"}}}
+    no_time = {**rows[1], "at": "2026-10-01T10:00:00"}
+    kept, refused = so.known_before([late, no_time, rows[2]])
+    assert kept == [rows[2]] and refused == 2
+    model = so.train([late, no_time, *rows[2:]], trained_at=TRAINED)
+    assert model["refused_future_facts"] == 2 and model["n"] + model["holdout"]["n"] == len(rows) - 2
+
+
+def test_a_model_without_the_skill_block_never_counts_as_skilled():
+    old = {"ready": True, "beats_base": True, "metrics": {"folds": 5}}
+    assert so.skilled(old) is False and so.skilled(None) is False
+    assert so.skilled({"beats_base": True, "skill": {"state": so.BEATS}}) is True
 
 
 def test_score_reads_and_a_model_not_ready_gives_no_probability():
     model = so.train(examples(), trained_at=TRAINED)
     up, down = so.score(facts(1.35), model), so.score(facts(0.65), model)
     assert up["probability"] > model["base_rate"] > down["probability"]
-    assert up["n"] == model["n"] and up["span"] == model["span"] and up["beats_base"] is True
+    assert up["n"] == model["n"] and up["span"] == model["span"] and up["beats_base"] is False   # not enough sessions
     small = so.train(examples(sessions=2, per=5), trained_at=TRAINED)
     assert small["ready"] is False and "too few" in small["reason"]
     assert so.score(facts(), small)["probability"] is None

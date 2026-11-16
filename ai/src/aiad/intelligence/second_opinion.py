@@ -4,13 +4,20 @@ before its stop, beside the base rate. Labelled MODEL, never AI; "small data, me
 
 Plain Python (no model library: sklearn is not a dependency of either side, numpy is not in ai/'s runtime): an L2 logistic
 regression fitted by Newton steps on standardised features, a missing value is the training mean plus a per-source UNKNOWN
-flag (never 0), Platt calibration on walk-forward out-of-sample scores. Development span only: the newest
+flag (never 0), Platt calibration on walk-forward out-of-sample scores (each fold calibrated on EARLIER folds only:
+review C F-4, 17 Nov 2026). Development span only: the newest
 ``HOLDOUT_FRACTION`` of sessions (core config/validation.yaml split.holdout_fraction, T-052) is never fitted, calibrated or
 measured; its n and dates are reported so the later check can use it once.
 
 The host (core ideas, ideas/alerts/second_opinion.py) sends the facts and keeps the fact log; this module owns the model,
 its versioned artifact and its scores. Nothing here reaches a gate, an approval, a size or an order: the badge it feeds
 never blocks, delays or silences an alert.
+
+Measured skill (review C F-4 / F-6, 17 Nov 2026): ``beats_base`` is True only when the walk-forward scores (calibrated on
+earlier sessions only) were measured over at least ``MIN_SKILL_SESSIONS`` sessions AND the session-clustered bootstrap
+lower bound of (base-rate Brier - model Brier) is above zero (``skill_of``). Fewer sessions: NOT_ENOUGH_DATA, and the
+host keeps the agree / disagree chip, its sort tilt and any WORKS / FAILS word off. A model written before this rule (no
+``skill`` block) never counts as skilled (``skilled``).
 """
 from __future__ import annotations
 
@@ -37,6 +44,13 @@ NEWTON_STEPS = 25
 MIN_ROWS = 40               # fewer labelled development rows: no model (the badge says measuring)
 MIN_CALIBRATION_ROWS = 30   # fewer out-of-sample rows: no Platt step (identity)
 MAX_FEATURE_MISSING = 0.95  # a feature missing in more of the training rows is dropped (its UNKNOWN flag stays)
+# review C F-4: the fewest out-of-sample sessions a "beats the base rate" claim needs (the reviewer's suggestion), the
+# bootstrap's replicates, lower quantile and seed. UNCALIBRATED conventions.
+MIN_SKILL_SESSIONS = 30
+SKILL_REPS = 1000
+SKILL_LOWER = 0.05
+SKILL_SEED = 20261117
+NOT_ENOUGH, BEATS, NO_SKILL = "NOT_ENOUGH_DATA", "BEATS_BASE_RATE", "DOES_NOT_BEAT_BASE_RATE"
 
 CHAIN_FIELDS = ("pcr_tilt", "pcr_change_tilt", "oi_tilt", "atm_iv", "atm_iv_change", "max_pain_tilt")
 FEATURES = (*(f"market_{f}" for f in CHAIN_FIELDS), *(f"own_{f}" for f in CHAIN_FIELDS),
@@ -209,6 +223,62 @@ def _accuracy(ps: list[float], ys: list[int]) -> float | None:
     return round(sum(int((p >= 0.5) == bool(y)) for p, y in zip(ps, ys)) / len(ys), 4) if ys else None
 
 
+def skill_of(p_model: list[float], p_base: list[float], ys: list[int], sessions: list[str],
+             min_sessions: int = MIN_SKILL_SESSIONS) -> dict:
+    """Review C F-4: does the model's walk-forward Brier beat the base rate's on the same rows? {state, sessions,
+    gain, lower, words}: NOT_ENOUGH_DATA under ``min_sessions`` out-of-sample sessions; else a session-clustered
+    bootstrap (whole sessions resampled, seeded) of the Brier gain (base - model): BEATS_BASE_RATE only when its
+    ``SKILL_LOWER`` quantile is above zero."""
+    import random
+    per: dict[str, list[float]] = {}
+    for pm, pb, y, s in zip(p_model, p_base, ys, sessions):
+        d = per.setdefault(s, [0.0, 0.0])
+        d[0] += (pb - y) ** 2 - (pm - y) ** 2
+        d[1] += 1
+    k = len(per)
+    if k < min_sessions:
+        return {"state": NOT_ENOUGH, "sessions": k, "gain": None, "lower": None,
+                "words": f"not enough data: {k} sessions measured out of sample (at least {min_sessions} needed)"}
+    cells = list(per.values())
+    gain = sum(c[0] for c in cells) / sum(c[1] for c in cells)
+    rng = random.Random(SKILL_SEED)
+    boot = []
+    for _ in range(SKILL_REPS):
+        pick = [cells[rng.randrange(k)] for _ in range(k)]
+        boot.append(sum(c[0] for c in pick) / sum(c[1] for c in pick))
+    boot.sort()
+    lower = boot[int(SKILL_LOWER * len(boot))]
+    state = BEATS if lower > 0 else NO_SKILL
+    words = (f"beats the base rate: Brier gain {gain:.4f}, lower bound {lower:.4f} over {k} sessions" if state == BEATS
+             else f"does not beat the base rate: Brier gain {gain:.4f}, lower bound {lower:.4f} over {k} sessions")
+    return {"state": state, "sessions": k, "gain": round(gain, 6), "lower": round(lower, 6), "words": words}
+
+
+def skilled(model: Mapping | None) -> bool:
+    """The one 'has measured skill' reading of a model artifact: a ``skill`` block that says BEATS_BASE_RATE (a model
+    written before review C F-4 has none and never counts)."""
+    return bool(model) and bool(model.get("beats_base")) and (model.get("skill") or {}).get("state") == BEATS
+
+
+def known_before(rows: list[Mapping]) -> tuple[list[Mapping], int]:
+    """Workstream A7 (17 Nov 2026): (the examples whose facts were all known at their alert's time, how many were
+    refused). An example with no alert time, an outcome field or any value dated after its alert is never trained on
+    (alert_explainer.check_known_before, the one look-ahead check of ai)."""
+    from aiad.intelligence.alert_explainer import FutureData, check_known_before
+    kept, late = [], 0
+    for e in rows:
+        try:
+            at = datetime.fromisoformat(str(e.get("at") or e["facts"].get("at")))
+            if at.tzinfo is None:
+                raise FutureData("the alert time has no time zone")
+            check_known_before({k: v for k, v in e["facts"].items() if k not in ("at", "session")}, at)
+        except (FutureData, ValueError, TypeError):
+            late += 1
+            continue
+        kept.append(e)
+    return kept, late
+
+
 def split_sessions(sessions: Iterable[str], holdout_fraction: float = HOLDOUT_FRACTION) -> tuple[list[str], list[str]]:
     """(development, holdout): the newest ``holdout_fraction`` of sessions is the holdout (at least one when any)."""
     ordered = sorted(set(sessions))
@@ -220,9 +290,11 @@ def train(examples: list[Mapping], *, trained_at: datetime | None = None,
           holdout_fraction: float = HOLDOUT_FRACTION, min_train_sessions: int = MIN_TRAIN_SESSIONS) -> dict:
     """The model artifact from labelled examples [{session, facts, label (0/1)}]. Development span only; measured
     walk-forward (expanding window, one session per fold), Platt-calibrated on those out-of-sample scores (each fold's
-    calibration fitted on the other folds), compared with the base rate of each fold's training window."""
+    calibration fitted on the EARLIER folds only: review C F-4), compared with the base rate of each fold's training
+    window; ``beats_base`` from ``skill_of``."""
     trained_at = trained_at or datetime.now(UTC)
     rows = [e for e in examples if e.get("label") in (0, 1) and e.get("session") and isinstance(e.get("facts"), Mapping)]
+    rows, late = known_before(rows)
     dev, hold = split_sessions((e["session"] for e in rows), holdout_fraction)
     dev_set = set(dev)
     dev_rows = sorted((e for e in rows if e["session"] in dev_set), key=lambda e: (e["session"], str(e.get("at") or "")))
@@ -236,6 +308,7 @@ def train(examples: list[Mapping], *, trained_at: datetime | None = None,
         "holdout": {"n": len(held), "first": hold[0] if hold else None, "last": hold[-1] if hold else None,
                     "sessions": len(hold), "note": "never fitted, calibrated or measured"},
         "base_rate": round(sum(ys) / len(ys), 4) if ys else None, "l2": L2,
+        "refused_future_facts": late,
     }
     if len(dev_rows) < MIN_ROWS or len(set(ys)) < 2:
         out.update(ready=False, reason=f"too few labelled development alerts ({len(dev_rows)}; at least {MIN_ROWS})")
@@ -252,15 +325,16 @@ def train(examples: list[Mapping], *, trained_at: datetime | None = None,
         core = fit_core([feats[k] for k in tr], [ys[k] for k in tr])
         base = sum(ys[k] for k in tr) / len(tr)
         folds.append((now, [logit(core, feats[k]) for k in te], [ys[k] for k in te], base))
-    p_raw, p_cal, p_base, y_oos = [], [], [], []
-    for j, (_, scores, labels, base) in enumerate(folds):
-        others_s = [s for k, f in enumerate(folds) if k != j for s in f[1]]
-        others_y = [y for k, f in enumerate(folds) if k != j for y in f[2]]
-        a, b = _platt(others_s, others_y)
+    p_raw, p_cal, p_base, y_oos, s_oos = [], [], [], [], []
+    for j, (session, scores, labels, base) in enumerate(folds):
+        earlier_s = [s for f in folds[:j] for s in f[1]]    # never a later session (review C F-4)
+        earlier_y = [y for f in folds[:j] for y in f[2]]
+        a, b = _platt(earlier_s, earlier_y)
         p_raw += [_sigmoid(s) for s in scores]
         p_cal += [_sigmoid(a + b * s) for s in scores]
         p_base += [base] * len(labels)
         y_oos += labels
+        s_oos += [session] * len(labels)
     core = fit_core(feats, ys)
     a, b = _platt([s for f in folds for s in f[1]], y_oos)
     brier_model, brier_base = _brier(p_cal, y_oos), _brier(p_base, y_oos)
@@ -269,9 +343,11 @@ def train(examples: list[Mapping], *, trained_at: datetime | None = None,
                "brier_model": brier_model, "brier_model_uncalibrated": _brier(p_raw, y_oos), "brier_base_rate": brier_base,
                "accuracy_model": _accuracy(p_cal, y_oos), "accuracy_base_rate": _accuracy(p_base, y_oos),
                "basis": "walk-forward over development sessions (expanding window, one session per fold); "
-                        "calibration of each fold fitted on the other folds; base rate = the fold's training-window share"}
-    beats = brier_model is not None and brier_base is not None and brier_model < brier_base
-    out.update(ready=True, beats_base=beats, metrics=metrics, platt=[round(a, 6), round(b, 6)],
+                        "calibration of each fold fitted on the earlier folds only; base rate = the fold's "
+                        "training-window share; skill = session-clustered bootstrap of the Brier gain"}
+    skill = skill_of(p_cal, p_base, y_oos, s_oos)
+    out.update(ready=True, beats_base=skill["state"] == BEATS, skill=skill, metrics=metrics,
+               platt=[round(a, 6), round(b, 6)],
                features=core["features"], dropped=core["dropped"],
                mean={k: round(v, 8) for k, v in core["mean"].items()},
                scale={k: round(v, 8) for k, v in core["scale"].items()},
@@ -293,7 +369,8 @@ def score(facts: Mapping, model: Mapping | None) -> dict:
     if not model:
         return {**head, "probability": None, "reason": "no model yet"}
     head.update(version=model.get("version"), n=model.get("n"), span=model.get("span"), base_rate=model.get("base_rate"),
-                beats_base=bool(model.get("beats_base")))
+                beats_base=skilled(model), skill_state=(model.get("skill") or {}).get("state") or NOT_ENOUGH,
+                skill=(model.get("skill") or {}).get("words") or "not measured under the walk-forward skill rule")
     if not model.get("ready"):
         return {**head, "probability": None, "reason": str(model.get("reason") or "model not ready")}
     if facts.get("schema") != FACTS_SCHEMA:
