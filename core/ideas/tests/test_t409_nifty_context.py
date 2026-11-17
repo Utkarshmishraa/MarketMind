@@ -90,7 +90,8 @@ def test_t1116_after_the_close_the_reason_names_todays_hours_in_plain_words():
 
 def test_parity_forward_matches_a_hand_worked_example():
     # K 25000, C 150, P 100, r 5.2 %, T 7/365: F = 25000 + 50 * e^(0.052*7/365) = 25000 + 50 * 1.000997757 = 25050.0499
-    assert di.parity_forward(25000.0, 150.0, 100.0, 0.052, 7 / 365) == pytest.approx(25050.0499, abs=1e-4)
+    from shared.contracts.option_facts import parity_forward
+    assert parity_forward([(25000.0, 150.0, 100.0)], 7 / 365, 0.052)["forward"] == pytest.approx(25050.0499, abs=1e-4)
 
 
 # ── B3: ATR-level pricing defect ────────────────────────────────────────────────────────────────────────────────────

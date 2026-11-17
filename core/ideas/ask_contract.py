@@ -210,21 +210,30 @@ def quote_fields(quote: dict | None) -> dict[str, Any]:
 
 
 def greeks(*, spot: Any, strike: Any, side: Any, last: Any, expiry: date | None, now: datetime, cfg: dict,
-           underlying: str | None) -> dict[str, Any]:
-    """IV, delta and theta from the one Black-Scholes; {} when any input is missing or the price has no solution.
-    ``underlying`` (T-3597): the contract's underlying, for the index or the stock option expiry instant."""
+           underlying: str | None, parity_spot: Any = None, future: Any = None) -> dict[str, Any]:
+    """IV, delta and theta from the one Black-Scholes on the expiry's forward (T-3785: option_facts.option_forward:
+    the parity value of a chain of this expiry, else its future, else the spot at the rate, labelled approximate);
+    {} when any input is missing or the price has no solution. ``underlying`` (T-3597): the contract's underlying,
+    for the index or the stock option expiry instant."""
     index = kite_names.option_is_index(underlying)
     if not (_real(spot) and spot > 0 and _real(strike) and _real(last) and last > 0 and side in ("CE", "PE") and expiry
             and index is not None):
         return {}
     years = option_facts.years_between(now, expiry, index=index)
     rate = cfg["model"]["risk_free_rate"]
-    vol = option_facts.implied_vol(float(last), float(spot), float(strike), years, rate, side) if years > 0 else None
+    fwd = option_facts.option_forward(spot=float(spot), years=years, rate=rate, parity_spot=_num_or_none(parity_spot),
+                                      future=_num_or_none(future)) if years > 0 else None
+    vol = option_facts.implied_vol(float(last), fwd.underlying(float(spot)), float(strike), years, rate, side) if fwd else None
     if vol is None or not cfg["model"]["iv_min_pct"] <= vol * 100 <= cfg["model"]["iv_max_pct"]:
         return {}
-    return {"iv_pct": round(vol * 100, 1), "vol": vol, "years": years, "rate": rate,
-            "delta": round(option_facts.bs_delta(spot, strike, years, vol, rate, side), 3),
-            "theta": round(option_facts.bs_theta_per_day(spot, strike, years, vol, rate, side), 3)}
+    return {"iv_pct": round(vol * 100, 1), "vol": vol, "years": years, "rate": rate, "forward": fwd,
+            "price_basis": fwd.label,
+            "delta": round(fwd.delta(float(spot), float(strike), years, vol, side), 3),
+            "theta": round(fwd.theta_per_day(float(spot), float(strike), years, vol, side), 3)}
+
+
+def _num_or_none(value: Any) -> float | None:
+    return float(value) if _real(value) and float(value) > 0 else None
 
 
 def contract_part(contract: dict, quote: dict | None, quote_reason: str | None, row: dict | None, model: dict,
@@ -253,7 +262,7 @@ def contract_part(contract: dict, quote: dict | None, quote_reason: str | None, 
         "spread_pct": round(spread / mid * 100, 2) if spread is not None and mid else None,
         "volume": q["volume"], "open_interest": q["oi"], "open_interest_change": q["oi_change"],
         "iv_pct": model.get("iv_pct"), "delta": model.get("delta"), "decay_points_per_day": model.get("theta"),
-        "model_label": MODEL_LABEL if model else None,
+        "model_label": MODEL_LABEL if model else None, "price_basis": model.get("price_basis"),
         "iv_percentile": (iv_history or {}).get("percentile"), "iv_history_sessions": (iv_history or {}).get("sessions"),
         "iv_history_basis": (iv_history or {}).get("basis"),
         "month_note": f"no month named: read as {contract.get('name')}" if contract.get("month_assumed") else None,
@@ -290,7 +299,9 @@ def _level_for(price: Any, spot: Any, strike: Any, side: Any, model: dict) -> fl
     exact level has no solution."""
     if not _real(price) or not model:
         return None
+    fwd = model.get("forward")
     level = option_facts.spot_for_price(float(price), float(strike), model["years"], model["vol"], model["rate"], side)
+    level = fwd.level_of(level) if fwd is not None else level   # T-3785: back from the forward basis to the index
     if level is None and model.get("delta"):
         level = float(spot) + (float(price) - float(model["last"])) / model["delta"]
     return round(level, 2) if level is not None else None
@@ -324,7 +335,7 @@ def arithmetic_part(contract: dict, card: dict, position: dict, model: dict, spo
             out[f"{name}_underlying_level"] = level
             out[f"{name}_underlying_move"] = round(level - spot, 2)
             out[f"{name}_underlying_move_pct"] = round((level - spot) / spot * 100, 2)
-        out["today_basis"] = "levels today at the current implied volatility (MODELLED)"
+        out["today_basis"] = "levels today at the current implied volatility (MODELLED); " + str(model.get("price_basis"))
     return out
 
 
