@@ -79,6 +79,52 @@ export function useDismiss(open, onClose, inside, returnTo) {
   }, [open]);   // eslint-disable-line react-hooks/exhaustive-deps
 }
 
+/** A drawer, dialog or open popover: a layer that handles its own Esc when the focus is inside it. */
+export const OWN_ESC_LAYERS = '.ui-drawer[data-open="true"], [role="dialog"], [data-popover-panel]:not([hidden])';
+const isElement = (node) => Boolean(node && typeof node.closest === 'function');
+
+/** T-3907 follow-up (live 17 Nov 12:38: Esc left the alert panel open): does this key close the open non-modal panel?
+ *  Esc does, wherever the focus is (the page, the panel, the header), whatever a page's own key handler did with it
+ *  (the Ideas keys mark an Esc as handled); only a drawer, dialog or popover that holds the focus keeps its own Esc. Pure. */
+export function panelEscape(event, panel) {
+  if (!event || event.key !== 'Escape') return false;
+  const target = event.target;
+  if (panel && isElement(target) && panel.contains(target)) return true;
+  return !(isElement(target) && target.closest(OWN_ESC_LAYERS));
+}
+
+/**
+ * The shell's non-modal panel (the alert panel): Esc closes it wherever the focus is and puts the focus back on its
+ * control; a press outside the panel, its control and any drawer, dialog or popover closes it (the focus stays where
+ * the press went); opening it moves the focus into it. Listens on the window in the capture phase, before any page's
+ * own keys, and an Esc it uses goes no further (one Esc closes one layer). `panel` = ref of the panel; `control` = a CSS
+ * selector of its opener; `focusTarget` = a CSS selector inside the panel that takes the focus when it opens.
+ */
+export function useNonModalPanel(open, {panel, control, focusTarget, onClose}) {
+  const latest = useRef(onClose);
+  latest.current = onClose;
+  useEffect(() => {
+    if (!open || typeof window === 'undefined') return undefined;
+    const home = typeof document === 'undefined' ? null : document;
+    const into = focusTarget && home ? home.querySelector(focusTarget) : null;
+    if (into && !(panel.current && home.activeElement && panel.current.contains(home.activeElement))) into.focus?.({preventScroll: true});
+    const keep = (target) => isElement(target) && (Boolean(panel.current?.contains(target))
+      || Boolean(target.closest(`${control}, .ui-drawer, [role="dialog"], [data-popover]`)));
+    const onDown = (event) => { if (!keep(event.target)) latest.current('outside'); };
+    const onKey = (event) => {
+      if (!panelEscape(event, panel.current)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();   // no other window listener, and nothing further down, acts on this Esc
+      latest.current('escape');
+      if (home && control) home.querySelector(control)?.focus?.({preventScroll: true});
+    };
+    const capture = {capture: true};   // an options object: Node's EventTarget (the tests) ignores a bare `true` on removal
+    window.addEventListener('pointerdown', onDown, capture);
+    window.addEventListener('keydown', onKey, capture);
+    return () => { window.removeEventListener('pointerdown', onDown, capture); window.removeEventListener('keydown', onKey, capture); };
+  }, [open]);   // eslint-disable-line react-hooks/exhaustive-deps
+}
+
 /** Where the panel goes: under its button (above when there is no room below), kept inside the viewport. */
 export function placePanel(anchor, panel, view, align = 'start') {
   const width = Math.min(panel.width, view.width - 2 * EDGE);

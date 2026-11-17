@@ -32,7 +32,6 @@ import {useSoundToggle} from './sound-toggle';
 import fx from './fx';
 import Icon from '../ui/Icon';
 import {useNow} from '../ui/use-now';
-import {ContractLink} from '../chart/quick-view-context';
 import styles from './AlertBox.module.css';
 
 const storage = () => { try { return window.localStorage; } catch { return null; } };
@@ -74,43 +73,67 @@ export function ServiceRestartControl({service, readOnly}) {
   );
 }
 
-function ItemView({item, now, readOnly, onSeen, onSnooze, onDismiss, choices = []}) {
-  const focus = () => { try { window.dispatchEvent(new CustomEvent(ALERT_FOCUS_EVENT, {detail: {id: item.focus || item.id}})); } catch { /* the link still opens the Desk */ } };
+/** T-3907 follow-up (live 17 Nov 12:38: each row carried six buttons): where a row opens (your trade on Trades, any
+ *  other alert on its Ideas card; null = nothing to open) and its one line's words. */
+export function rowView(item, now) {
+  const name = displayContract(item.contract);
+  const time = item.at ? hm(item.at) : '';
+  const href = item.trade || (item.desk ? alertsHref(item.focus || item.id) : null);
+  const where = item.trade ? 'Trades' : href ? 'Ideas' : '';
+  const said = [name, item.word, time].filter(Boolean).join(' · ');
+  return {name, time, ago: item.at ? ago(item.at, now) : '', href, where,
+    title: [where ? `Open in ${where}: ${said}` : said, item.number].filter(Boolean).join('. ')};
+}
+
+function ItemView({item, now, readOnly, onSeen, onSnooze, onDismiss, onOpen = null, choices = []}) {
+  const view = rowView(item, now);
+  const go = () => {
+    if (!item.trade) { try { window.dispatchEvent(new CustomEvent(ALERT_FOCUS_EVENT, {detail: {id: item.focus || item.id}})); } catch { /* the link still opens Ideas */ } }
+    onOpen?.();
+  };
   // T-2037: Snooze (never on a CRITICAL alert) and Dismiss (never on a CRITICAL alert of a position: Seen only)
   const snoozable = onSnooze && !item.snoozedUntil && canSnooze(item, readOnly) ? choices : [];
   const dismissable = onDismiss && canDismiss(item, readOnly);
+  const seeable = onSeen && canAcknowledge(readOnly) && item.source !== 'data';
+  const line = <>
+    <span className={styles.contract}>{view.name}</span>
+    <b>{item.word}{item.count > 1 ? <small data-testid="alert-repeat-count">{` ×${item.count}`}</small> : null}</b>
+    <span className={styles.when} title={item.at ? timestampAge(item.at, now).title || undefined : undefined}>{view.time}</span>
+  </>;
+  const extra = item.number || item.service || item.snoozedUntil;
   return (
     <li className={styles.item} data-tier={item.tier} data-alert={item.id} data-event={item.event}>
-      {/* owner 17 Nov 2026: one line per alert: the contract's name, its state word and the time; the detail is on its card */}
+      {/* owner 17 Nov 2026: one line per alert: the contract's name, its state word and the time; the line itself opens
+          the alert (Ideas or Trades); Seen, Snooze and Dismiss wait behind the one "more" control */}
       <div className={styles.itemHead}>
-        {item.contract ? <span className={styles.contract}>{item.quick ? <ContractLink contract={item.quick} data-testid="alert-quick-view">{displayContract(item.contract)}</ContractLink> : displayContract(item.contract)}</span> : null}
-        <b>{item.word}{item.count > 1 ? <small data-testid="alert-repeat-count">{` ×${item.count}`}</small> : null}</b>
-        <span title={item.at ? timestampAge(item.at, now).title || undefined : undefined}>{item.at ? `${hm(item.at)} · ${ago(item.at, now)}` : ''}</span></div>
-      {/* owner 16 Nov 2026: the one number that changed; the sentence, levels and news stay on the idea's card */}
-      {item.number ? <div className={styles.line} data-testid="alert-number">{item.number}</div> : null}
-      {item.service ? <ServiceRestartControl service={item.service} readOnly={readOnly} /> : null}
-      {item.snoozedUntil ? <div className={styles.line} data-testid="alert-snoozed-until">Snoozed until {hm(item.snoozedUntil)} IST</div> : null}
-      <div className={styles.actions}>
-        {item.trade ? <Link href={item.trade} prefetch={false} className={styles.btn} data-testid="alert-open-trade">Open in Trades</Link>
-          : item.desk ? <Link href={alertsHref(item.focus || item.id)} prefetch={false} onClick={focus} className={styles.btn}>Open in Ideas</Link> : <span />}
-        {onSeen && canAcknowledge(readOnly) && item.source !== 'data' ? (
-          <button type="button" className={`${styles.btn} ui-plain`} data-control="seen" onClick={() => onSeen(item)}
-            title="Seen: stops this alert's flash and sound (it stays in Seen today)">Seen</button>
+        {view.href ? <Link href={view.href} prefetch={false} onClick={go} className={styles.open} data-testid={item.trade ? 'alert-open-trade' : 'alert-open-idea'}
+          title={view.title} aria-label={view.title}>{line}</Link>
+          : <span className={styles.open} title={view.title}>{line}</span>}
+        {seeable || snoozable.length || dismissable || extra ? (
+          <details className={styles.more} data-testid="alert-more">
+            <summary className={`${styles.moreBtn} ui-plain`} aria-label={`More for ${view.name || item.word}: Seen, Snooze, Dismiss`} title="Seen, Snooze, Dismiss">⋯</summary>
+            <div className={styles.moreBody} data-testid="alert-more-actions">
+              {/* owner 16 Nov 2026: the one number that changed; the sentence, levels and news stay on the idea's card */}
+              {item.number ? <div className={styles.line} data-testid="alert-number">{item.number}</div> : null}
+              {item.service ? <ServiceRestartControl service={item.service} readOnly={readOnly} /> : null}
+              {item.snoozedUntil ? <div className={styles.line} data-testid="alert-snoozed-until">Snoozed until {hm(item.snoozedUntil)} IST</div> : null}
+              {seeable || snoozable.length || dismissable ? <div className={styles.actions}>
+                {seeable ? <button type="button" className={`${styles.btn} ui-plain`} data-control="seen" onClick={() => onSeen(item)}
+                  title="Seen: stops this alert's flash and sound (it stays in Seen today)">Seen</button> : null}
+                {snoozable.map((c) => (
+                  <button key={String(c.minutes)} type="button" className={`${styles.btn} ui-plain`} data-control="snooze" data-minutes={String(c.minutes)}
+                    onClick={() => onSnooze(item, c.minutes)} title={`Snooze: hide this alert for ${c.label === 'Until close' ? 'the rest of the session' : c.label}`}>
+                    {c.label === 'Until close' ? 'Snooze to close' : `Snooze ${c.label}`}</button>
+                ))}
+                {dismissable ? (
+                  <button type="button" className={`${styles.btn} ui-plain`} data-control="dismiss" onClick={() => onDismiss([item])}
+                    title="Dismiss: clears this alert (kept in the alert history); it does not come back unless something new happens">Dismiss</button>
+                ) : null}
+              </div> : null}
+            </div>
+          </details>
         ) : null}
       </div>
-      {snoozable.length || dismissable ? (
-        <div className={styles.actions} data-testid="alert-more-actions">
-          {snoozable.map((c) => (
-            <button key={String(c.minutes)} type="button" className={`${styles.btn} ui-plain`} data-control="snooze" data-minutes={String(c.minutes)}
-              onClick={() => onSnooze(item, c.minutes)} title={`Snooze: hide this alert for ${c.label === 'Until close' ? 'the rest of the session' : c.label}`}>
-              {c.label === 'Until close' ? 'Snooze to close' : `Snooze ${c.label}`}</button>
-          ))}
-          {dismissable ? (
-            <button type="button" className={`${styles.btn} ui-plain`} data-control="dismiss" onClick={() => onDismiss([item])}
-              title="Dismiss: clears this alert (kept in the alert history); it does not come back unless something new happens">Dismiss</button>
-          ) : null}
-        </div>
-      ) : null}
     </li>
   );
 }
@@ -130,7 +153,7 @@ export function ClearAll({items, readOnly, onDismiss, section}) {
 const ageText = (item, now) => (item.at ? `${ago(item.at, now)} ${timestampAge(item.at, now).title || ''}` : '');
 const choiceText = (c) => (c || []).map((x) => x.label).join('|');
 export const AlertRow = memo(ItemView, (a, b) => a.readOnly === b.readOnly && a.onSeen === b.onSeen && a.onSnooze === b.onSnooze
-  && a.onDismiss === b.onDismiss && choiceText(a.choices) === choiceText(b.choices) && sameData(a.item, b.item)
+  && a.onDismiss === b.onDismiss && a.onOpen === b.onOpen && choiceText(a.choices) === choiceText(b.choices) && sameData(a.item, b.item)
   && (a.now === b.now || ageText(a.item, a.now) === ageText(b.item, b.now)));
 
 /** T-3825 part 5 (owner 17 Nov 2026: "there are two button in header for alerts both display 10"): the one alert panel
@@ -238,7 +261,7 @@ export default function AlertBox({readOnly, onAck, onSnooze = null, onDismiss = 
         {live.shown.map((item, i) => <Fragment key={item.id}>
           {item.actNow !== true && (i === 0 || live.shown[i - 1].actNow === true)
             ? <li className={styles.empty} data-testid="alert-also-open">Also open, not needing you now</li> : null}
-          <AlertRow item={item} now={now} readOnly={readOnly} onSeen={seen} onSnooze={snoozeAll} onDismiss={dismissAll} choices={choices} />
+          <AlertRow item={item} now={now} readOnly={readOnly} onSeen={seen} onSnooze={snoozeAll} onDismiss={dismissAll} onOpen={onClose} choices={choices} />
         </Fragment>)}
         {box && !rail.length ? <li className={styles.empty}>{box.state === 'unreadable' ? 'Alerts not readable yet.' : `${NO_ACTIVE_ALERTS}.`}</li> : null}
       </ol>
