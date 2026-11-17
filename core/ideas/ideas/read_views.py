@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 import time
 from typing import Any
@@ -19,6 +20,8 @@ from fastapi.responses import JSONResponse
 from ideas.ideas import idea_status as idea_status_mod
 from ideas.ideas import monitor_shared
 from ideas.inbox import HELD_BACKTEST
+
+_log = logging.getLogger(__name__)   # routed through shared.observability by the service setup
 
 # T-602: GET /monitor?view=desk leaves each entry card's evidence out of the queue rows (0.63 -> ~0.23 MB on the
 # 9 Oct-sized fixture); GET /api/ideas/inbox/{event_id} returns it when the case file opens. Row-level fields
@@ -585,7 +588,19 @@ def alerts_view(result: dict) -> dict:
             "queue": {"items": [_alerts_queue_row(i) for i in queue.get("items") or [] if isinstance(i, dict)]},
             "alerts_policy": result.get("alerts_policy") or {},
             "alert_stats": {"flood": bool(stats.get("flood")) if isinstance(stats, dict) else False},
+            "needs_you": _needs_you(result),   # T-3825: the Ideas page's Act now list, for the shell's banner and counts
             **({"counts": counts} if counts else {})}
+
+
+def _needs_you(result: dict) -> dict | None:
+    """T-3825: what needs the owner now (ideas/alerts/needs_you.py), the same list as the Desk view's Act now group;
+    None (unknown, never an empty list) when it cannot be built."""
+    from ideas.alerts import needs_you
+    try:
+        return needs_you.needs_you(result)
+    except Exception as exc:  # noqa: BLE001 - the shell then says the list could not be read; the alerts still show
+        _log.warning("The list of what needs you now could not be built: %s", exc)
+        return None
 
 
 def shape_monitor(result: dict, view: str | None) -> dict:

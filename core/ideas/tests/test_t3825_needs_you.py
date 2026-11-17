@@ -1,0 +1,136 @@
+"""T-3825 / T-3828 (owner 17 Nov 2026, in session): "alert banner and act now are not matching ?" and the owner's
+MIDCPNIFTY NOV 14375 CE, bought at 143.28 when its alert price was 134.80, whose card still said Ready again / Act now.
+
+One rule for what needs the owner now (ideas/alerts/needs_you.py), read by the Desk view's Act now group and by the
+compact /monitor view=alerts answer the shell's banner and counts read. Fixed rows, no clock, no store. Each test fails
+on the code before T-3825:
+
+1. a sent idea past the chase limit stayed in Act now ("No longer takeable");
+2. an idea whose contract the owner already holds stayed in Act now as "Ready again";
+3. the compact alerts answer carried no Act now list (the shell guessed its own from alert events);
+4. the KPI line said "Ready" (a status) beside an "Act now" group that counted more rows.
+"""
+from __future__ import annotations
+
+from ideas import desk_view, desk_view_kpis
+from ideas.alerts import needs_you
+from ideas.ideas import read_views
+
+CHASE = {"name": "premium_chase", "status": "FAIL", "value": 7.1, "limit": 5}
+
+
+def _item(ev: str, idea: str, ts: str, *, action: str = "TAKE", life: dict | None = None, checks=None) -> dict:
+    return {"event_id": ev, "category": "OPTION_IDEA", "desk_action": action, "symbol": ts[:10],
+            "risk_gate": {"verdict": "PASS", "checks": checks or []},
+            "payload": {"idea_id": idea, "event_type": "NEW_IDEA", "side": "BUY", "price": 134.8,
+                        "detail": {"stop": 111.2, "targets": [158.4]},
+                        "contract": {"tradingsymbol": ts, "display_name": "MIDCPNIFTY NOV 14375 CE"}},
+            **({"lifecycle": life} if life else {})}
+
+
+MISSED = _item("e-missed", "I-1", "MIDCPNIFTY26NOV14375CE", action="WATCH", checks=[CHASE],
+               life={"state": "NO_LONGER_TAKEABLE", "sent_at": "2026-11-17T10:15:30+05:30",
+                     "words": "Was ready at 10:15. No longer takeable since 10:18: Premium already ran: alert price "
+                              "134.80, now 144.35 (+7.1%); chase limit 5%"})
+READY = _item("e-ready", "I-2", "BSE26NOV4000CE", life={"state": "READY", "episode": 1, "words": "Ready, verified"})
+HELD = _item("e-held", "I-3", "MIDCPNIFTY26NOV14375CE", checks=[CHASE],
+             life={"state": "READY", "episode": 2, "words": "Ready again, verified at 10:21"})
+OWN = {"position_id": "p1", "tradingsymbol": "MIDCPNIFTY26NOV14375CE", "avg_price": 143.28,
+       "link": {"idea_id": "I-0"}}   # live 17 Nov: linked to the first episode's idea, not this card's
+
+
+def _result(*items, active=None) -> dict:
+    return {"as_of": "2026-11-17T10:26:00+05:30", "queue": {"items": list(items)}, "alerts": [],
+            "active": active or [], "alert_stats": {"total": 137}}
+
+
+def test_a_sent_idea_past_the_chase_limit_leaves_act_now_as_missed_with_why():
+    status, band, why, ready = desk_view.idea_state(MISSED, "items")
+    assert band == desk_view.WATCH, "old code: a card that could not be taken stayed in Act now"
+    assert status == "Missed" and not ready
+    assert why == "Missed: price ran 7.1% past the alert price 134.80 (chase limit 5%)"
+
+
+def test_an_idea_you_already_hold_says_so_as_a_fact_and_is_not_act_now():
+    held = needs_you.held_positions([OWN])
+    status, band, why, _ = desk_view.idea_state(HELD, "items", held)
+    assert (status, band) == ("You hold this", desk_view.WATCH), "old code: 'Ready again' in Act now after the fill"
+    assert why == "You hold this: bought at 143.28, 6.3% above the alert price (chase limit 5%)"
+
+
+def test_held_words_below_or_without_prices():
+    assert needs_you.held_words(100, 98, 5) == "You hold this: bought at 98.00, 2.0% below the alert price"
+    assert needs_you.held_words(None, 98) == "You hold this: bought at 98.00"
+
+
+def test_the_act_now_list_is_the_desk_act_now_group_item_for_item():
+    result = _result(MISSED, READY, HELD, active=[OWN])
+    body = desk_view.build(result)
+    act = [r["key"] for r in body["rows"] if r["band"] == desk_view.ACT]
+    listed = needs_you.needs_you(result)
+    assert act == ["idea:e-ready"]
+    assert [i["key"] for i in listed["items"]] == act and listed["count"] == 1
+    shaped = read_views.alerts_view(result)
+    assert shaped["needs_you"]["count"] == 1, "old code: the compact alerts answer had no Act now list"
+    assert shaped["needs_you"]["items"][0]["idea_id"] == "I-2"
+
+
+def _live(ev: str, ts: str, name: str, candle: str, state: str, since: str, *, take: bool = True, chase: bool = False,
+          index: bool = False) -> dict:
+    """One of the eight Act now rows read live at 10:34 on 17 Nov (lead), with its candle time and its last state change."""
+    item = _item(ev, f"I-{ev}", ts, action="TAKE" if take else "WATCH", checks=[CHASE] if chase else [],
+                 life={"state": state, "since": f"2026-11-17T{since}:00+05:30", "sent_at": "2026-11-17T09:21:00+05:30",
+                       "episode": 2 if state == "READY" and ev == "midcp" else 1,
+                       "words": f"Was ready at 09:21. No longer takeable since {since}: Premium already ran" if not take
+                       else "Ready, verified"})
+    item["event_at"] = f"2026-11-17T{candle}:00+05:30"
+    item["category"] = "OPTION_IDEA"
+    item["payload"]["contract"]["display_name"] = name
+    item["payload"]["symbol"] = name.split()[0]
+    return item
+
+
+EIGHT = [   # the served order at 10:34 (old code): candle time first, a 09:20 card that can no longer be taken second
+    _live("midcp", "MIDCPNIFTY26NOV14375CE", "MIDCPNIFTY NOV 14375 CE", "10:15", "READY", "10:21", index=True),
+    _live("sensex", "SENSEX26NOV82400CE", "SENSEX NOV 82400 CE", "09:20", "NO_LONGER_TAKEABLE", "10:17", take=False, chase=True),
+    _live("niftydec", "NIFTY26D0825400CE", "NIFTY 8th w DEC 25400 CE", "10:00", "READY", "10:32"),
+    _live("bse", "BSE26NOV4000CE", "BSE NOV 4000 CE", "10:15", "READY", "10:17"),
+    _live("prestige", "PRESTIGE26NOV1700CE", "PRESTIGE NOV 1700 CE", "10:15", "NO_LONGER_TAKEABLE", "10:30"),
+    _live("mm", "M&M26NOV3400CE", "M&M NOV 3400 CE", "10:15", "NO_LONGER_TAKEABLE", "10:19", take=False, chase=True),
+    _live("indigo", "INDIGO26NOV5650CE", "INDIGO NOV 5650 CE", "10:15", "NO_LONGER_TAKEABLE", "10:25", take=False, chase=True),
+    _live("cdsl", "CDSL26NOV1460CE", "CDSL NOV 1460 CE", "10:15", "NO_LONGER_TAKEABLE", "10:28", take=False, chase=True),
+]
+
+
+def test_owner_17nov_the_card_that_changed_last_is_on_top_in_every_group():
+    body = desk_view.build(_result(*EIGHT))
+    by_band = {b: [r for r in body["rows"] if r["band"] == b and r["key"].startswith("idea:")] for b in ("act", "watch")}
+    act = [(r["key"][5:], r["status"], r.get("changed")) for r in by_band["act"]]
+    assert act == [("niftydec", "Ready", "since 10:32"), ("prestige", "Confirming again", "since 10:30"),
+                   ("midcp", "Ready again", "since 10:21"), ("bse", "Ready", "since 10:17")], \
+        "old code: MIDCPNIFTY (10:15 candle) first and the 09:20 SENSEX card that could no longer be taken second"
+    watch = [(r["key"][5:], r["status"], r.get("changed")) for r in by_band["watch"]]
+    assert watch == [("cdsl", "Missed", "at 10:28"), ("indigo", "Missed", "at 10:25"), ("mm", "Missed", "at 10:19"),
+                     ("sensex", "Missed", "at 10:17")]
+
+
+def test_under_every_filter_the_newest_card_is_first():
+    """The page filters the served rows and keeps their order (web components/desk/kinds.js kindSections, onlyMine): so
+    under every kind, side and underlying the newest change of each group is first."""
+    rows = desk_view.build(_result(*EIGHT))["rows"]
+    keys = {("kind", r.get("idea_kind")) for r in rows} | {("side", r.get("side")) for r in rows} \
+        | {("under", r.get("underlying")) for r in rows} | {("all", None)}
+    for field, value in keys:
+        for band in ("act", "watch"):
+            shown = [r for r in rows if r["band"] == band and r["key"].startswith("idea:")
+                     and (field == "all" or r.get({"kind": "idea_kind", "side": "side", "under": "underlying"}[field]) == value)]
+            times = [desk_view._parse(r["changed_at"]) for r in shown]
+            assert times == sorted(times, reverse=True), (field, value, band, [r["key"] for r in shown])
+
+
+def test_kpis_say_what_they_count_and_add_up_with_the_groups():
+    result = _result(MISSED, READY, HELD, active=[OWN])
+    rows = desk_view.build(result)["rows"]
+    kpis = {k["key"]: (k["label"], k["value"]) for k in desk_view_kpis.kpis(result, rows)}
+    assert kpis == {"act": ("Act now", "1"), "not_ready": ("Not ready", "2"), "alerts": ("Alerts sent today", "137")}
+    assert all(k["title"] for k in desk_view_kpis.kpis(result, rows))
