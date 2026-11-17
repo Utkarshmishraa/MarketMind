@@ -156,6 +156,7 @@
    "kept_days": 3,
    "kept_forever": false,
    "kept_limit": null,
+   "kept_text": "3 days + today",
    "last_cleanup": {
     "at": "2026-10-16T10:30:00+00:00",
     "by": "the live-signals engine, once a day after the close (every day, weekends too)",

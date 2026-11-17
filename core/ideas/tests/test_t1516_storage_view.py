@@ -196,6 +196,68 @@ def test_t2972_utc_day_store_spans_one_ist_date_more_without_a_false_check():
     assert "holds 9 days but its rule keeps 7" in rows["istday"]["why"]
 
 
+def _nov17_body(*stores: dict) -> dict:
+    raw = body()
+    raw["survey"] = {**raw["survey"], "measured_at": "2026-11-16T22:16:45+00:00", "day": "2026-11-17", "stores": list(stores)}
+    return raw
+
+
+NOV17 = datetime(2026, 11, 17, 3, 15, tzinfo=timezone.utc)   # 08:45 IST, five hours after the survey
+SESSIONS_5 = {"text": "the last 5 trading days stay here", "setting": "INSIGHT_SNAPSHOT_DAYS", "value": 5,
+              "forever": False, "unit": "trading days"}
+
+
+def test_t3809_trading_day_stores_are_counted_in_sessions_not_calendar_days():
+    """System page 17 Nov 2026: "Option chain snapshots 9 days held, kept 5" and "Raw market capture 5 days, kept 3"
+    read as stores past their limit; they held exactly their sessions before today (8 Nov was the Muhurat session)
+    plus today. Old code: no session count, the calendar span on the card. One session more is a check."""
+    rows = {s["id"]: s for s in sv.build_view(_nov17_body(
+        store("option-chain", first_day="2026-11-08", last_day="2026-11-16", span_days=9, retention=SESSIONS_5),
+        store("raw", first_day="2026-11-12", last_day="2026-11-16", span_days=5, days_with_data=3,
+              dated_days=["2026-11-12", "2026-11-13", "2026-11-16"], retention={**SESSIONS_5, "value": 3}),
+        store("over", first_day="2026-11-06", last_day="2026-11-16", span_days=11, retention=SESSIONS_5),
+    ), NOV17)["stores"]}
+    assert (rows["option-chain"]["held_text"], rows["option-chain"]["kept_text"]) == ("6 sessions", "5 sessions + today")
+    assert rows["option-chain"]["level"] == "ok" and rows["raw"]["level"] == "ok"
+    assert (rows["raw"]["held_text"], rows["raw"]["kept_text"]) == ("3 sessions", "3 sessions + today")
+    assert rows["over"]["level"] == "check" and "holds 7 sessions; its rule keeps 5 before today plus today" in rows["over"]["why"]
+
+
+def test_t3809_a_kept_day_says_why_it_waits_and_a_clean_up_is_aged_at_the_survey():
+    """Live ticks 17 Nov: "failed for 2026-10-17, 2026-10-18, 2026-10-20" while the clean-up kept three off-session
+    days until their archive reaches the external drive; Operations log "the last clean-up was 5 h ago" for an hourly
+    clean-up read 9 min before the survey. Old code: "failed", and the age at serve time."""
+    kept = [{"day": d, "error": f"kept: not a session ({w} {d}): ticks recorded off-session, kept until the nightly archive copies the day to E:"}
+            for d, w in (("2026-10-17", "Sat"), ("2026-10-18", "Sun"))]
+    ticks = store("live-ticks", first_day="2026-10-17", last_day="2026-11-16", span_days=31, days_with_data=8,
+                  dated_days=["2026-10-17", "2026-10-18", "2026-11-09", "2026-11-11", "2026-11-12", "2026-11-13", "2026-11-16", "2026-11-08"],
+                  retention=SESSIONS_5,
+                  cleanup={"state": "failed", "at": "2026-11-16T13:51:31+00:00", "expected_hours": 36, "removed": 0, "failed": kept})
+    ops = store("ops", first_day="2026-11-09", last_day="2026-11-17", span_days=9,
+                retention={"text": "7 days", "setting": "logging.yaml", "value": 7, "forever": False, "unit": "days", "day_basis": "utc"},
+                cleanup={"state": "ok", "at": "2026-11-16T22:07:45+00:00", "expected_hours": 3, "removed": 0, "failed": []})
+    rows = {s["id"]: s for s in sv.build_view(_nov17_body(ticks, ops), NOV17)["stores"]}
+    t = rows["live-ticks"]
+    assert t["held_text"] == "6 sessions + 2 other days" and t["level"] == "check"
+    assert "failed" not in t["why"] and "kept 2026-10-17: not a session (Sat 2026-10-17)" in t["why"]
+    assert "until the nightly archive copies the day to E:" in t["why"]
+    assert rows["ops"]["level"] == "ok", rows["ops"]["why"]
+    assert rows["ops"]["kept_text"] == "7 days + today (UTC days)"
+
+
+def test_t3809_an_empty_by_design_store_and_a_file_over_its_cap_say_so():
+    """"Raw capture spool: days unknown" (a missing check) for a spool that is empty between sessions; "history cache
+    288 MB, kept up to 256 MB" without a word on why. Old code: check "not found", and no reason."""
+    spool = store("raw-spool", bytes=0, files=0, first_day=None, last_day=None, span_days=None, days_with_data=0,
+                  reason="empty between sessions: after the close each day's packets become the raw Parquet day")
+    cache = store("history-days-cache", **{**HISTORY_CACHE, "bytes": 288 * 2 ** 20})
+    rows = {s["id"]: s for s in sv.build_view(_nov17_body(spool, cache), NOV17)["stores"]}
+    assert (rows["raw-spool"]["level"], rows["raw-spool"]["held_text"]) == ("ok", "empty")
+    assert "empty between sessions" in rows["raw-spool"]["why"]
+    assert rows["history-days-cache"]["level"] == "ok"
+    assert "the 256 MB cap counts the cached candles inside it" in rows["history-days-cache"]["why"]
+
+
 def test_storage_view_growth_falls_back_to_dated_files_then_unknown():
     growth, basis = sv.store_growth("x", [], {"2026-10-17": 700, "2026-10-22": 700, "2026-10-23": 999}, "2026-10-23")
     assert growth == 200 and basis == "estimated from the dated files of the last 7 days"   # today is incomplete: left out

@@ -119,6 +119,11 @@ def _cleanup(raw: dict | None, now: datetime) -> tuple[dict | None, str | None]:
     text = f"{when}: {raw.get('removed') or 0} day(s) {verb}"
     if raw.get("compacted_late"):
         text += f", {raw['compacted_late']} late day(s) turned into bars first"
+    if state == "failed" and out["failed"] and all(str(f.get("error") or "").startswith("kept: ") for f in out["failed"]):
+        # T-3809: the clean-up did not fail: it kept old days on purpose until their copies exist (T-3028); the reason
+        # of the first is added by the row
+        days = ", ".join(f.get("day", "?") for f in out["failed"])
+        return {**out, "text": f"{text}; kept {days} until their copies exist"}, f"the clean-up ({when}) kept old days"
     if state == "failed":
         days = ", ".join(f.get("day", "?") for f in out["failed"]) or "some days"
         return {**out, "text": f"{text}; failed for {days}"}, f"the last clean-up ({when}) failed for {days}"
@@ -148,9 +153,47 @@ def _kept(ret: dict) -> int | None:
     return value if ok else None
 
 
-def _store_row(raw: dict, history: list[dict], today: str, now: datetime) -> dict:
+def sessions_held(raw: dict, schedule: shared.session.Schedule) -> int | None:
+    """T-3809 (System page 17 Nov: "Option chain snapshots 9 days held, kept 5" while it held exactly its 5 sessions plus
+    the Muhurat session): the sessions a trading-day store holds: its dated days that were sessions when the survey
+    names them (``days_with_data`` counts only days with files), else the sessions from its first to its last day."""
+    dated = raw.get("dated_days")
+    if isinstance(dated, list) and dated:
+        try:
+            return sum(1 for d in dated if schedule.is_trading_day(date.fromisoformat(str(d))))
+        except ValueError:
+            return None
+    first, last = raw.get("first_day"), raw.get("last_day")
+    if not first or not last:
+        return None
+    try:
+        day, end = date.fromisoformat(first), date.fromisoformat(last)
+    except ValueError:
+        return None
+    count = 0
+    while day <= end:
+        if schedule.is_trading_day(day):
+            count += 1
+        day += timedelta(days=1)
+    return count
+
+
+def _kept_reason(cleanup: dict | None) -> str | None:
+    """T-3809: the first reason a clean-up kept an old day (the owner's own words: "kept: ..."), for the row's why."""
+    for f in (cleanup or {}).get("failed") or []:
+        error = str(f.get("error") or "")
+        if error.startswith("kept: "):
+            return f"{f.get('day')}: {error[len('kept: '):]}"
+    return None
+
+
+def _store_row(raw: dict, history: list[dict], today: str, now: datetime,
+               schedule: shared.session.Schedule | None = None, measured: datetime | None = None) -> dict:
     ret = raw.get("retention") or {}
-    cleanup, cleanup_why = _cleanup(raw.get("cleanup"), now)
+    # T-3809 (17 Nov: "Operations log: the last clean-up was 5 h ago" for an hourly clean-up that ran 9 min before the
+    # 6-hourly survey): a clean-up's age is judged at the time the survey read its record, not at serve time (an old
+    # survey is its own problem line)
+    cleanup, cleanup_why = _cleanup(raw.get("cleanup"), measured or now)
     row = {"id": raw.get("id"), "name": raw.get("name") or raw.get("id"), "holds": raw.get("holds", ""),
            "where": raw.get("volumes") or [], "paths": raw.get("paths") or [], "state": raw.get("state"),
            "bytes": raw.get("bytes"), "files": raw.get("files"), "first_day": raw.get("first_day"),
@@ -169,16 +212,43 @@ def _store_row(raw: dict, history: list[dict], today: str, now: datetime) -> dic
     if raw.get("state") != "ok":
         return {**row, "level": "check", "why": f"could not be read: {raw.get('reason') or 'no reason given'}"}
     keep = row["kept_days"]
+    kept = _kept_reason(raw.get("cleanup"))
+    if kept and cleanup_why:
+        cleanup_why = f"{cleanup_why}; kept {kept}"
+    if raw.get("files") == 0 and raw.get("reason"):   # empty by design (the survey's empty_ok)
+        return {**row, "held_text": "empty", "level": "ok", "why": raw.get("reason")}
+    # T-3809: a trading-day rule keeps N sessions before today plus today: held and kept are both said in sessions
+    session_keep = _kept(ret) if ret.get("unit") == "trading days" else None
+    if session_keep and schedule is not None:
+        held = sessions_held(raw, schedule)
+        dated = raw.get("dated_days") if isinstance(raw.get("dated_days"), list) else []
+        off = len(dated) - held if held is not None and dated else 0
+        row = {**row, "sessions_held": held, "kept_text": f"{session_keep} sessions + today",
+               "held_text": None if held is None else f"{held} session{'s' if held != 1 else ''}"
+               + (f" + {off} other day{'s' if off != 1 else ''}" if off > 0 else "")}
+        if held is not None and held > session_keep + 1:
+            return {**row, "level": "check",
+                    "why": f"holds {held} sessions; its rule keeps {session_keep} before today plus today"
+                    + (f"; {cleanup_why}" if cleanup_why else ": the clean-up may not be running")}
     # a rule of N whole days keeps N days plus today (N + 1 dates). T-2972 root cause (16 Nov 01:11 survey: "holds 9
     # days but its rule keeps 7" on a correct prune): a store cleaned by whole UTC days, read as IST dates, spans one
     # date more (its newest rows after 18:30 UTC are already tomorrow in IST; the nightly survey runs then).
     allowed = (keep + 2 if ret.get("day_basis") == "utc" else keep + 1) if keep else None
+    if keep:
+        row = {**row, "kept_text": f"{keep} days + today" + (" (UTC days)" if ret.get("day_basis") == "utc" else "")}
     if keep and isinstance(row["span_days"], int) and row["span_days"] > allowed:
         return {**row, "level": "check",
                 "why": f"holds {row['span_days']} days but its rule keeps {keep}: the clean-up may not be running"
                 + (f"; {cleanup_why}" if cleanup_why else "")}
     if cleanup_why:
         return {**row, "level": "check", "why": cleanup_why}
+    limit_mb = _kept(ret) if ret.get("unit") == "MB" else None
+    if limit_mb and isinstance(row["bytes"], int) and row["bytes"] > limit_mb * 2 ** 20:
+        # T-3809 (17 Nov: "history cache 288 MB, kept up to 256 MB"): the cap counts the cached pieces (decimal MB),
+        # the survey measures the database file, which also holds its index and free pages
+        return {**row, "level": "ok",
+                "why": f"the file is {_size(row['bytes'])}: the {limit_mb} MB cap counts the cached candles inside it "
+                       "(the file also holds the database's index and freed pages, which it reuses before it grows)"}
     return {**row, "level": "ok", "why": raw.get("reason")}
 
 
@@ -379,7 +449,7 @@ def build_view(body: dict | None, now: datetime, *, th: dict | None = None,
     measured = parse_iso_utc(survey.get("measured_at"))
     today = now.astimezone(IST).date().isoformat()
     history = [h for h in body.get("history") or [] if isinstance(h, dict)]
-    stores = [_store_row(s, history, today, now) for s in survey.get("stores") or [] if isinstance(s, dict)]
+    stores = [_store_row(s, history, today, now, schedule, measured) for s in survey.get("stores") or [] if isinstance(s, dict)]
     problems = []
     if not body:
         problems.append({"level": "check", "text": f"the storage survey file is not there: {body_error or 'not written yet'}"})

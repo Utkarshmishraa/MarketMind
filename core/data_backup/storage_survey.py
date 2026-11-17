@@ -266,6 +266,11 @@ def measure_store(store: dict, root: Path, listing: dict[str, list], config_dir:
             for rel, size, mtime in listing.get(v) or []:
                 if matches(rel, store.get("paths")) and not matches(rel, store.get("exclude")):
                     files.append((v, rel, size, mtime))
+        if not files and store.get("empty_ok"):
+            # T-3809 (System page 17 Nov: "Raw capture spool: days unknown"): a store that is empty by design between
+            # sessions is an empty store with its reason, not a missing one
+            return {**out, "state": "ok", "bytes": 0, "files": 0, "first_day": None, "last_day": None, "span_days": None,
+                    "days_with_data": 0, "recent_bytes_by_day": {}, "reason": str(store["empty_ok"])}
         if not files:
             return {**out, "state": "missing", "bytes": 0, "files": 0,
                     "reason": f"nothing found at {', '.join(store.get('paths', []))} in {', '.join(vols)}"}
@@ -306,8 +311,11 @@ def measure_store(store: dict, root: Path, listing: dict[str, list], config_dir:
         recent_from = (date.fromisoformat(today) - timedelta(days=RECENT_DAYS - 1)).isoformat()
         return {**out, "state": "ok", "bytes": sum(f[2] for f in files), "files": len(files),
                 "first_day": first, "last_day": last, "span_days": span, "days_with_data": days_with_data,
+                # T-3809: the dated days themselves (newest 60), so the view counts the sessions a store holds
+                "dated_days": sorted(d for d in dated if d <= today)[-60:],
                 "recent_bytes_by_day": {d: b for d, b in sorted(dated.items()) if d >= recent_from},
-                "reason": None if first else "no date could be read from this store"}
+                "reason": None if first else ("not dated: its files carry no day, so only its size is measured"
+                                              if kind == "none" else "no date could be read from this store")}
     except Exception as exc:  # noqa: BLE001 - one store's failure is that store's row, never the whole survey
         return {**out, "state": "failed", "reason": f"{type(exc).__name__}: {str(exc)[:200]}"}
 

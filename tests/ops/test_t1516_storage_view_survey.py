@@ -112,6 +112,23 @@ def test_storage_view_survey_store_with_nothing_on_disk_is_missing(tmp_path):
                              "dates": {"kind": "names"}, "retention": {"kept": "forever", "why": "-"}}]}
     row = ss.survey(root, catalogue, config, now=NOW)["stores"][0]
     assert row["state"] == "missing" and "nothing/**" in row["reason"]
+    # T-3809 (17 Nov: "Raw capture spool: days unknown"): a store empty by design between sessions is empty, not missing
+    catalogue["stores"][0]["empty_ok"] = "empty between sessions"
+    row = ss.survey(root, catalogue, config, now=NOW)["stores"][0]
+    assert (row["state"], row["bytes"], row["files"], row["reason"]) == ("ok", 0, 0, "empty between sessions")
+    # the real registry says so for the raw capture spool
+    real = json.loads((ROOT / "core" / "config" / "storage_stores.json").read_text(encoding="utf-8"))
+    assert next(s for s in real["stores"] if s["id"] == "raw-spool")["empty_ok"].startswith("empty between sessions")
+
+
+def test_t3809_dated_days_listed_and_an_undated_store_says_why(tmp_path):
+    root, config = _fixture(tmp_path)
+    stores = _by_id(ss.survey(root, CATALOGUE, config, now=NOW))
+    assert stores["tapes"]["dated_days"] == ["2026-10-19", "2026-10-21", "2026-10-23"]
+    catalogue = {"stores": [{"id": "u", "name": "U", "volume": "replay-data", "paths": ["live_sessions/**"],
+                             "dates": {"kind": "none"}, "retention": {"kept": "forever", "why": "-"}}]}
+    row = ss.survey(root, catalogue, config, now=NOW)["stores"][0]
+    assert row["reason"].startswith("not dated: its files carry no day")
 
 
 def test_storage_view_survey_opens_databases_read_only(tmp_path):
