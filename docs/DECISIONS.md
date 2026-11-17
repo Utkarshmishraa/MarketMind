@@ -383,3 +383,28 @@ another key after a 429 (it fails labelled RATE_LIMITED, and that key leaves the
 `bulk_spread.bench_seconds_after_429`, UNCALIBRATED, logged once); a key whose session ended hands its reads on as before;
 account reads never move; one key logged in = exactly as before. `bulk_spread.enabled` (default on, the owner's) turns it
 off.
+
+## Deploys in market hours: only the collector is held (owner, 17 Nov 2026, T-3802)
+Owner, 17 Nov 2026 07:40-07:45 IST: "Only collector deployment should be blocked in market hours" ... "Fix and optimize
+it." This replaces the change freeze for the app stack (the 8 Oct row above and T-1130 / T-1487 / T-1253).
+- **Allowed any time:** a gated `scripts/mm.ps1 deploy <sha> [service ...]`, `release` and `rollback`. Inside the session
+  hold (deploy/ops.conf FREEZE_START/END, the one hold rule) they restart only the app services the change reaches (web,
+  broker, trades, ideas, jobs, ai), each against the commit it runs, and say which restart and which keep running. Why:
+  each Python image holds all of core/, so restarting by image would restart the market-data capture for any change;
+  the import graph restarts only what the change can affect.
+- **Market-data:** only with the owner's written reason (`-OwnerReason`, recorded with the Windows user): a restart drops
+  the live quote stream and the minute snapshots of the restart. Without it a change that reaches market-data deploys
+  the other services and its part waits.
+- **Jobs:** allowed. Its session recorder re-reads the ideas inbox from its own log after a restart (the inbox keeps the
+  last 100 events), so nothing is lost; only the lag of the gap's events reads late. A running batch job runs again at
+  its next slot.
+- **Backtest fingerprint changes:** allowed in session (T-2269's refusal goes): a deploy only queues the rebuild, which a
+  request after the morning cut-off runs in the after-close chain; the Ideas cards label the previous build's figures.
+- **Kept on every deploy:** the change-impact gate of the exact tree (low priority in session; never the full suite), one
+  deploy at a time (the deploy lock), the post-deploy check with automatic rollback of the services it restarted, the
+  deploy-log row.
+- **Still held in the session window:** the collector (`mm deploy collector` only, no override, T-2123), heavy jobs and
+  rebuilds in the jobs container, the full suite / nightly, the compaction, any WSL shutdown, `mm rest`.
+- **Retired:** the hotfix lane (its reduced check `hotfix-check.sh`, its evidence folder, its one-service / one-commit
+  P0-P1 / shared-config rules); `mm hotfix <sha> <service>` is the same deploy of that service while the commands in use
+  move over.

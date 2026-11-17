@@ -147,8 +147,8 @@ Section 3 is **live** since the 29-30 Oct releases (PRs #105-#108).
   login); the after-close chain from 16:00; `scripts/mm.ps1 rest` stops the stack and local AI for the night (the
   watchdog runs it once the chain is done).
 - **Release:** full gate on the exact commit (`scripts/mm.ps1 gate`), deploy with `scripts/mm.ps1 deploy <sha>` (smoke,
-  automatic rollback), live check, push develop, develop -> main PR that the owner merges. Market hours: only
-  `scripts/mm.ps1 hotfix <sha> <service>`. Every command is in `docs/COMMANDS.md`.
+  automatic rollback), live check, push develop, develop -> main PR that the owner merges. Market hours (T-3802,
+  owner 17 Nov 2026): the same deploy restarts only the app services a change reaches; never the collector. Every command is in `docs/COMMANDS.md`.
 
 ---
 

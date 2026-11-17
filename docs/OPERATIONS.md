@@ -15,7 +15,7 @@ describe the retired WSL layout and are kept as history until each section is re
 
 | Need | Where |
 |---|---|
-| Deploy, smoke, hotfix, gate, dev stack, on-demand AI | `scripts/mm.ps1` ([docs/COMMANDS.md](COMMANDS.md)) |
+| Deploy, smoke, gate, dev stack, on-demand AI | `scripts/mm.ps1` ([docs/COMMANDS.md](COMMANDS.md)) |
 | Morning start / night rest (T-2063) | `scripts/mm.ps1 start` (the one morning command), `scripts/mm.ps1 rest` (the watchdog runs it after the after-close chain) |
 | Start/stop/rebuild the Docker app | `deploy/docker/Run-Docker.ps1` (through `scripts/mm.ps1`) |
 | Self-healing | `deploy/docker/watchdog.py` (scheduled task `deploy/docker/Install-DockerWatchdog.ps1`; thresholds in `deploy/ops.conf`) |
@@ -112,16 +112,16 @@ describe the retired WSL layout and are kept as history until each section is re
   `personal_tick_stream_resting` line each, with the error message); in session it retries every 2 s and logs
   `personal_tick_stream_down` as before.
 - **Which version starts in the morning (T-2442).** One file says what should run:
-  `local-data\deploy-smoke\desired.json`, per service the commit, who set it, when and why. Only `mm deploy`,
-  `mm rollback` and `mm hotfix` write it (the collector has its own, `desired-collector.json`, written by
+  `local-data\deploy-smoke\desired.json`, per service the commit, who set it, when and why. Only `mm deploy` and
+  `mm rollback` write it (the collector has its own, `desired-collector.json`, written by
   `mm deploy collector`). `mm start` and the watchdog's morning start start exactly that, from the images already on the
   machine; they never build. If an image is missing they stop before starting anything and name it
-  (`refused (T-2442 image pre-flight): missing marketmind/<service>:<sha8>`): deploy a gated commit. After a web
-  hotfix the file names two commits (web and the rest) and the morning start keeps both, so a hotfix is never undone by
-  the next start. `last-good.txt` is still the record of the last deploy that passed its check. A deploy that is cut
+  (`refused (T-2442 image pre-flight): missing marketmind/<service>:<sha8>`): deploy a gated commit. After a deploy
+  of some services (an in-session deploy restarts only what the change reaches) the file names two commits and the
+  morning start keeps both, so such a deploy is never undone by the next start. `last-good.txt` is still the record of the last deploy that passed its check. A deploy that is cut
   off (Ctrl+C, a closed window, a reboot) leaves the file saying `deploying`; the morning start then starts what ran
   before it, never the unchecked version.
-- **One deploy at a time (T-2442).** A deploy, rollback, hotfix, collector deploy or start holds
+- **One deploy at a time (T-2442).** A deploy, rollback, collector deploy or start holds
   `local-data\deploy-smoke\deploy.lock` while it runs. A second one stops at once and names the first
   (`T-2442: another deploy is running ...`); run it again when the first has finished. The watchdog neither starts nor
   rests the stack while the lock is held; the night rest takes the same lock. If a deploy crashes, its lock goes with
@@ -165,10 +165,10 @@ describe the retired WSL layout and are kept as history until each section is re
 ## 4. A deploy broke something — roll back
 
 A deploy through `scripts/mm.ps1` runs the post-deploy smoke and, when it fails, puts back by itself what
-`local-data/deploy-smoke/desired.json` wanted before it (T-2442: per service; after a web hotfix that is two commits;
+`local-data/deploy-smoke/desired.json` wanted before it (T-2442: per service; after a deploy of some services that is two commits;
 before the first deploy with the record, `last-good.txt`), from the images already on the machine, and the record then
-names what runs again. If the new version deploys but behaves badly, redeploy the last good SHA
-after 15:45 (inside the freeze: the hotfix lane). Do not deploy during market hours unless something is already broken.
+names what runs again. If the new version deploys but behaves badly, redeploy the last good SHA or `mm rollback`
+(T-3802: any time; in session only the services whose code differs restart, market-data only with the owner's reason).
 
 After a rollback the scheduled data copies run with the rolled-back image's own tools. The host script
 `deploy/docker/Volume-Copy.ps1` asks that image's snapshot tool to copy one volume (`--volume`). An image built before
@@ -571,16 +571,19 @@ watchdog, Daily-Cleanup.ps1) deletes the spool. T-3028: right after it the same 
 day holds as many ticks, verifies on D: and has the external-drive receipt; a kept day and why are in
 `ticks/cleanup.json`. Older tick tapes are read from the archive's `ticks.parquet` (backtest.sandbox.ports).
 
-## Change freeze, morning check, self-healing and drills (T-255, R-078)
+## Session hold, morning check, self-healing and drills (T-255, R-078)
 
 The rules are in `docs/PROCESS.md`; the numbers are in **one file**, `deploy/ops.conf` (freeze window, disk and clock
 limits, watchdog thresholds and back-off, drill budgets). The holiday calendar is `core/config/market_calendar.json`.
 
-**Change freeze.** On an NSE trading day, 08:15-15:45 IST, `scripts/mm.ps1 gate` and `deploy` refuse
-(`deploy/docker/MarketHoursHold.ps1`, holiday-aware); the hotfix lane (`scripts/mm.ps1 hotfix <service> <sha>`) is the
-only change allowed inside it, never for the capture services.
+**Session hold (T-3802, owner 17 Nov 2026: only the collector deploy is blocked in market hours).** On an NSE trading
+day, 08:15-15:45 IST (`deploy/docker/MarketHoursHold.ps1`, holiday-aware): a gated `scripts/mm.ps1 deploy <sha>` restarts
+only the app services the change reaches and says which restart and which keep running; market-data only with the
+owner's written reason (`-OwnerReason`); the collector never (`mm deploy collector` after the session, no override). Held
+in the window: the collector, heavy jobs and rebuilds in the jobs container, the full suite / nightly, the compaction,
+any WSL shutdown, `mm rest`. `mm gate` (change-impact) runs at low priority.
 
-**The local copy in the change freeze (T-2440, checked 31 Oct 2026 in `scripts/mm.ps1` and `Run-Docker.ps1`).**
+**The local copy in the session hold (T-2440, checked 31 Oct 2026 in `scripts/mm.ps1` and `Run-Docker.ps1`).**
 `mm dev up` / `mm dev down` are not refused 08:15-15:45 IST: the freeze hold is computed only for the production stack
 (`$Stack -eq 'prod'`). They never change the live stack: their own compose projects (`marketmind-dev`,
 `marketmind-dev-feed`), containers, volumes, images (`marketmind/<service>:dev`), port 3000 and data folder
@@ -588,7 +591,7 @@ only change allowed inside it, never for the capture services.
 refused (`MARKETMIND_ROLE=dev`); `down` removes only the `:dev` images and the `-Debug` volume. What they share with the
 live stack, and why a dev **build** waits for 15:45 on a trading day all the same:
 - the machine-wide Run-Docker lock (`Global\MarketMind-RunDocker`): a dev up holds it while it builds, so an in-session
-  `mm hotfix` waits up to 30 min behind it (the T-2442 deploy lock `deploy.lock` is not taken by `dev`);
+  `mm deploy` waits up to 30 min behind it (T-3796: then it says it never started; `-WaitMinutes` waits longer) (the T-2442 deploy lock `deploy.lock` is not taken by `dev`);
 - the CPU, memory and BuildKit cache of the one WSL VM (the "nothing heavy in session" rule: a first build or one after
   a code change is heavy; a `dev up` of unchanged images is not);
 - reads only: the first start (or `-ReseedReplay`) copies production's replay volume mounted read-only; `-Mirror` reads

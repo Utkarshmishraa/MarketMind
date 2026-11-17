@@ -29,7 +29,7 @@ def test_services_list_rows_are_well_formed():
         # T-1532: the per-service facts and the probe port live in the row, nothing else; T-3802: session = what a deploy
         # may do to the service inside the session hold
         # T-2123: health_reads = the post-deploy check's key GET reads (the browser smoke's pages are gone)
-        assert set(s) <= {"name", "tier", "capture", "dev", "restart", "owns", "py_suite", "health_reads",
+        assert set(s) <= {"name", "tier", "capture", "dev", "restart", "owns", "health_reads",
                           "port", "project", "session"}, s
         assert s["session"] in ("restart", "owner_reason", "never"), s["name"]
         assert all(r.startswith("/") for r in s.get("health_reads", [])), s["name"]
