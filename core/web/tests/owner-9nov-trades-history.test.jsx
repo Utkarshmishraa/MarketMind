@@ -48,7 +48,7 @@ describe('Trades history (owner 9 Nov: restored)', () => {
       onSync={() => {}} syncing={false} syncMsg="" canTrack history={history()} schedule={SCHEDULE} />);
     for (const id of ['period-buttons', 'performance', 'calendar', 'bucket-table', 'adherence', 'what-to-fix', 'gave-back-record',
       ]) expect(html).toContain(`data-testid="${id}"`);
-    expect(text(html)).toContain('3 closed · 2 sessions · 1–6 Nov');   // UI spec TH4: the span in words, never ISO
+    expect(text(html)).toContain('3 trades closed on 2 trading days, 1–6 Nov');   // UI spec TH4: the span in words, never ISO
   });
 
   it('the period buttons are today / week / month / all and ask the analytics read for that period', () => {
@@ -57,7 +57,7 @@ describe('Trades history (owner 9 Nov: restored)', () => {
     expect(renderWithQuery(<PeriodButtons period="week" onPeriod={() => {}} />)).toMatch(/aria-pressed="true"[^>]*>Week/);
     expect(ANALYTICS_PATH('all')).toBe('/api/trades/analytics?period=all&account=b');   // T-3419: the viewer's account (default B)
     expect(periodPerf(DATA).days.map(d => [d.date, d.net])).toEqual([['2026-11-03', -300], ['2026-11-05', 500]]);
-    expect(coverageLine(DATA)).toContain('1 without a stop (trade R unknown)');
+    expect(coverageLine(DATA)).toContain('1 had no stop, so its result in R is not known');   // T-3811: plain words
   });
 
   it('a day with a trade without a net says so in the daily figures, never a bare dash (review 14 Nov)', () => {

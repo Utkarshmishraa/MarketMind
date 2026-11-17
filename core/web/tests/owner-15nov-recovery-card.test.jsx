@@ -26,15 +26,16 @@ const LIVE = {state: 'ok', information_only: true, quality: 'LIVE', market_open:
 describe('chance to recover by expiry', () => {
   it('words every server figure in plain lines, with the odds labelled market-implied', () => {
     const html = text(renderToStaticMarkup(<RecoveryBody recovery={LIVE} name="NIFTY" />));
-    expect(html).toContain('Chance to recover by expiry');
+    expect(html).toContain('Breakeven and odds by expiry');   // T-3811: a neutral title
     expect(html).toContain('Live · 11:00 IST');
     expect(html).toContain('Breakeven at expiry 25,150: 250 points (1%) above NIFTY now (24,900)');
     expect(html).toContain('Odds NIFTY finishes past breakeven at expiry: 18% · market-implied odds, not a forecast');
-    expect(html).toContain('Odds NIFTY touches breakeven before expiry: 36% · barrier approximation');
+    expect(html).toContain('Odds NIFTY touches breakeven before expiry: 36% · ');
+    expect(html).not.toContain('barrier approximation');   // T-3811: the model's name stays out of the card
     expect(html).toContain('Time decay: about ₹412.50 lost per session hour if NIFTY stays here, at today\'s IV (4.5 session hours to 15:30)');
-    expect(html).toContain('If NIFTY stays here (24,900): −₹11,250.00 at expiry');
-    expect(html).toContain('If it moves 1 average day\'s range your way (+250 points to 25,150): ₹0.00 at expiry');
-    expect(html).toContain('If it moves 1 average day\'s range against you (−250 points to 24,650): −₹11,250.00 at expiry');
+    expect(html).toContain('If NIFTY stays here (24,900): −₹11,250.00 from your entry at expiry, against −₹6,750.00 now');   // T-3811
+    expect(html).toContain('If it moves 1 average day\'s range your way (+250 points to 25,150): ₹0.00 from your entry at expiry');
+    expect(html).toContain('If it moves 1 average day\'s range against you (−250 points to 24,650): −₹11,250.00 from your entry at expiry');
     expect(html).toContain('not advice. Nothing here places an order');
     expect(html).not.toMatch(/\b(buy|sell|exit now|hold on|you should)\b/i);
   });

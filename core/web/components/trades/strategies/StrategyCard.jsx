@@ -21,8 +21,18 @@ export function structureWords(structure) {
   return String(structure || '').split(' + ').filter(Boolean).map(s => STRUCTURE[s] || s.toLowerCase().replace(/_/g, ' ')).join(' + ');
 }
 
-function Fact({label, value, note, testid}) {
-  return <><dt>{label}</dt><dd data-testid={testid}><span className={styles.num}>{value}</span>{note ? <small>{note}</small> : null}</dd></>;
+function Fact({label, value, note, testid, title}) {
+  return <><dt>{label}</dt><dd data-testid={testid} title={title}><span className={styles.num}>{value}</span>{note ? <small>{note}</small> : null}</dd></>;
+}
+
+const UNPROTECTED_LONG = /\bLONG_(FUTURE|EQUITY)\b/;
+/** The max loss's note. T-3811 (live 17 Nov: "Max loss ₹16,46,060.00 at expiry" on a long future): a long future or
+ *  shares with no put under them lose that only if the price went to zero, said so; the stress is the realistic read. */
+export function maxLossNote(strategy, payoff, exact, math) {
+  if (payoff.max_loss === 'UNLIMITED') return 'the loss keeps growing as the price rises';
+  if (!exact) return whyUnknown(payoff, math);
+  const s = String(strategy?.structure || '');
+  return UNPROTECTED_LONG.test(s) && !/\bLONG_PUT\b/.test(s) ? 'only if the price fell to zero; see the stress for real moves' : 'at expiry';
 }
 
 // UI spec TS6 (16 Nov: every legs table scrolled sideways on a phone): the one table (components/ui DataTable), whose
@@ -106,12 +116,11 @@ export function StrategyBody({strategy, kind = 'confirmed', onConfirm = null, on
         P&L, Greeks, payoff, stress, recovery and events sit in one fold-out (allowed closed) */}
     <dl className={styles.facts} data-testid="strategy-face">
       <Fact label="Net premium" value={netWords(payoff)} testid="strategy-net" />
-      <Fact label="Max loss" value={moneyOrWord(payoff.max_loss)} testid="strategy-max-loss"
-        note={payoff.max_loss === 'UNLIMITED' ? 'the loss keeps growing as the price rises' : exact ? 'at expiry' : whyUnknown(payoff, math)} />
+      <Fact label="Max loss" value={moneyOrWord(payoff.max_loss)} testid="strategy-max-loss" note={maxLossNote(strategy, payoff, exact, math)} />
       <Fact label="Breakeven" value={breakevenWords(payoff)} testid="strategy-breakevens" note={exact ? 'at expiry' : null} />
-      <Fact label="Margin" value={margin.value} note={margin.note} testid="strategy-margin" />
+      {/* T-3811: the same note on every card ("Margin is the capital the broker blocks...") is the figure's tooltip */}
+      <Fact label="Margin" value={margin.value} note={margin.note} testid="strategy-margin" title={math.margin?.note || undefined} />
     </dl>
-    {math.margin?.note ? <p className={styles.dim} data-testid="margin-note">{math.margin.note}.</p> : null}
     <details className={styles.more} data-testid="strategy-more"><summary className={styles.dim}>P&amp;L, Greeks, payoff, stress and events</summary>
     <dl className={styles.facts}>
       <Fact label="Max profit" value={moneyOrWord(payoff.max_profit)} testid="strategy-max-profit" note={exact ? 'at expiry' : whyUnknown(payoff, math)} />
@@ -176,10 +185,15 @@ export function strategyCards(workbench, {onConfirm = null, onDissolve = null, b
       onConfirm={kind === 'suggestion' && onConfirm ? () => onConfirm(s, id) : null}
       onDissolve={kind === 'confirmed' && onDissolve ? () => onDissolve(s, id) : null} />});
   const ahead = aheadLines(workbench);
+  // T-3811 (live 17 Nov: every leg repeated as its own card after the suggested groupings): a leg already on a suggested
+  // or confirmed card is not drawn again on its own
+  const grouped = new Set([...(workbench?.suggestions || []), ...(workbench?.strategies || [])]
+    .flatMap(s => (s?.legs || []).map(l => l?.leg_key)).filter(Boolean));
+  const alone = (workbench?.single_legs || []).filter(s => !(s?.legs || []).length || !(s.legs || []).every(l => grouped.has(l?.leg_key)));
   return [
     ...(workbench?.suggestions || []).map(s => card(s, 'suggestion', s.suggestion_id)),
     ...(workbench?.strategies || []).map(s => card(s, 'confirmed', s.strategy_id)),
-    ...(workbench?.single_legs || []).map(s => card(s, 'single', s.strategy_id)),
+    ...alone.map(s => card(s, 'single', s.strategy_id)),
     ...(ahead ? [{id: 'coming-up', title: 'Coming up', urgency: 'info', asOf: workbench?.as_of || null, footer: INFO_FOOTER,
       body: <Ahead forward={ahead} />}] : []),
   ];

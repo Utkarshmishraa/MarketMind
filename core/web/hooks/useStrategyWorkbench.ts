@@ -11,6 +11,7 @@ import {getJson} from '@/lib/get-json';
 import {sessionPeriod} from '@/lib/poll-cadence';
 import {POLL_DEFAULTS} from './query-core';
 import {QUIET_PERIOD_MS} from './useTradesView';
+import {useAccountChoice, withAccount} from '@/lib/account-choice';
 
 export const STRATEGY_WORKBENCH_PATH = '/api/trades/personal/strategy-workbench';
 export const STRATEGIES_PATH = '/api/trades/personal/strategies';
@@ -33,11 +34,14 @@ export function confirmBody(suggestion: {leg_keys?: string[]; roles?: Record<str
   return {legs, suggestion_id: suggestion.suggestion_id ?? null, ...(suggestion.family ? {family: suggestion.family} : {})};
 }
 
+/** T-3811 (live 17 Nov: Strategies listed 6 legs while Open of account B listed 2): the read follows the viewer's
+ *  A / B / Both choice (?account=), the same as the Open list and Portfolio risk. */
 export function useStrategyWorkbench(enabled = true) {
   const client = useQueryClient();
+  const [account] = useAccountChoice();
   const query = useQuery({
-    queryKey: STRATEGY_WORKBENCH_KEY, enabled,
-    queryFn: () => getJson<any>(`${trackerBaseUrl()}${STRATEGY_WORKBENCH_PATH}`, {timeoutMs: 15_000}),
+    queryKey: [...STRATEGY_WORKBENCH_KEY, account], enabled,
+    queryFn: () => getJson<any>(`${trackerBaseUrl()}${withAccount(STRATEGY_WORKBENCH_PATH, account)}`, {timeoutMs: 15_000}),
     refetchInterval: () => sessionPeriod(QUIET_PERIOD_MS), staleTime: 5_000, retry: false, ...POLL_DEFAULTS,
   });
   const done = () => client.invalidateQueries({queryKey: STRATEGY_WORKBENCH_KEY});

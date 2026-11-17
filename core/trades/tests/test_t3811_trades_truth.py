@@ -104,3 +104,26 @@ def test_portfolio_risk_reads_only_the_chosen_account(monkeypatch):
     both = client.get(pr.ROUTE, params={"account": "both"}).json()
     assert len(legs(both)) == 3 and [a["letter"] for a in both["accounts"]] == ["a", "b"]
     assert client.get(pr.ROUTE, params={"account": "zz!"}).status_code == 422
+
+
+def test_the_workbench_keeps_only_the_chosen_accounts(monkeypatch):
+    """T-3811 (live 17 Nov: Strategies showed 6 legs while Open of account B showed 2): ?account= scopes the workbench."""
+    from trades import strategy_workbench as wb
+    monkeypatch.setattr(kite_session, "ACCOUNTS", ROLES)
+
+    class _Bench:
+        def read(self):
+            return {"as_of": "x", "strategies": [], "suggestions": [{"suggestion_id": "s", "account_id": None}],
+                    "single_legs": [{"strategy_id": "a1", "account_id": None}, {"strategy_id": "b1", "account_id": "second"}]}
+
+    app = FastAPI()
+    app.include_router(wb.workbench_router(_Bench()))
+    client = TestClient(app)
+    every = client.get(wb.ROUTE).json()
+    assert [s["strategy_id"] for s in every["single_legs"]] == ["a1", "b1"] and "accounts" not in every
+    b = client.get(wb.ROUTE, params={"account": "b"}).json()
+    assert [s["strategy_id"] for s in b["single_legs"]] == ["b1"] and b["suggestions"] == []
+    assert [a["label"] for a in b["accounts"]] == ["Account B (main)"]
+    assert [c["letter"] for c in b["account_choices"]] == ["a", "b"]           # the page draws its selector from these
+    a = client.get(wb.ROUTE, params={"account": "a"}).json()
+    assert [s["strategy_id"] for s in a["single_legs"]] == ["a1"] and len(a["suggestions"]) == 1
