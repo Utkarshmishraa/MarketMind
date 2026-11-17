@@ -111,13 +111,13 @@ def default_source(store) -> Callable[[str], list[dict]]:
         # shared rule (alert_budget.mark_held_ideas + tier_of) at read time, so history applies that rule too. It never
         # lowers the tier the service stored.
         from ideas import alert_budget
-        from ideas.ideas import monitor
+        from ideas.ideas import monitor, monitor_cards
         try:
             acfg = alert_budget.load_config()
         except alert_budget.AlertConfigError:
             acfg = None
         if acfg and out:
-            alert_budget.mark_held_ideas(out, monitor._idea_links(store, (a["idea_id"] for a in out if a["idea_id"])))
+            alert_budget.mark_held_ideas(out, monitor_cards._idea_links(store, (a["idea_id"] for a in out if a["idea_id"])))
             rank = {"info": 0, "action": 1, "critical": 2}
             for a in out:
                 policy = str(alert_budget.tier_of(a, acfg) or "info").lower()

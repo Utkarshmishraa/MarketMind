@@ -20,7 +20,7 @@ from datetime import datetime, timedelta
 
 import ideas.loopback_url as loopback
 from ideas import clock as clk
-from ideas.ideas import liquidity, monitor, ws_quotes
+from ideas.ideas import liquidity, monitor, monitor_build, ws_quotes
 from shared.session import IST
 from ideas.tests.test_backtest_gate import gate_root, live_store  # noqa: F401
 from ideas.tests.gate_scenarios import cells  # noqa: F401
@@ -116,7 +116,7 @@ def test_the_partial_book_quote_never_changes_a_lane_row(tmp_path, cells, monkey
     async def no_quotes(store, cfg, now):
         return {}
     with monkeypatch.context() as m:
-        m.setattr(monitor, "held_display_quotes", no_quotes)
+        m.setattr(monitor_build, "held_display_quotes", no_quotes)
         before = [_lanes(b) for b in _bodies(tmp_path)]
     assert before[0]["held"] and any(before[0][k] for k in LANES if k != "held")   # more than one lane fills
     monkeypatch.setattr(clk, "now", lambda *a, **k: ROUTE_NOW)

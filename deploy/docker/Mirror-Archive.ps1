@@ -20,9 +20,18 @@ T-3112 / T-3124 (owner rule 6 Nov 2026, as above): the finished Test a day and T
 are packed into the outbox as test-day=<run id>\ / setup-run=<run id>\ (core/backtest/sandbox/run_retention.py: every
 file gzip-compressed, manifest.json with each file's SHA-256). They are copied, verified and given the same receipt; the
 jobs side removes the run's files, and then the package, only behind that receipt. Never copied back from the drive.
+
+Review 17 Nov 2026: the NSE bhavcopy inbox (local-data\bhavcopy-inbox: fo\ the only source of the F&O end-of-day
+store, cm\, the fetch log; ~2,600 zips, ~1.7 GB) was copied by no backup. It is mirrored to <Target>\bhavcopy-inbox\ the
+same way: a manifest.json in the inbox (each file's size, write time and SHA-256; a file whose size and write time did
+not change keeps its hash, so D: is not re-read every night), each file copied only when the drive's copy is missing or
+does not match its hash, every file's hash checked on the drive, then the same receipt mirrored.json in the inbox. Nothing
+on D: is ever deleted or changed apart from those two files at the inbox root (fo\ and cm\ are untouched). A test run
+that names -Outbox mirrors no inbox unless it names -Inbox too (never the machine's real inbox).
 #>
 param(
     [string]$Outbox = '',
+    [string]$Inbox = '',     # default (no -Outbox given): <data root>\..\bhavcopy-inbox, the folder compose binds
     [string]$Target = 'E:\MarketMind-archive',
     [string]$Now = '',       # tests: the receipt time
     [int]$RawKeepSessions = -1   # tests; -1 = deploy\ops.conf ARCHIVE_RAW_KEEP_EXTERNAL_SESSIONS
@@ -32,7 +41,9 @@ $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 if (-not $Outbox) {
     $dataRoot = if ($env:MARKETMIND_DATA_ROOT) { $env:MARKETMIND_DATA_ROOT } else { Join-Path $repoRoot 'local-data\docker' }
     $Outbox = Join-Path $dataRoot 'archive-outbox'
+    if (-not $Inbox) { $Inbox = Join-Path (Split-Path -Parent $dataRoot) 'bhavcopy-inbox' }
 }
+$InboxName = 'bhavcopy-inbox'
 $Receipt = 'mirrored.json'
 if (-not (Test-Path -LiteralPath $Outbox)) { Write-Host "No archive outbox at $Outbox yet."; exit 0 }
 $statusPath = Join-Path $Outbox 'mirror_status.json'
@@ -82,19 +93,75 @@ function Write-Receipt([string]$Dir, [string]$Dest, [bool]$Seeded) {
     $body | ConvertTo-Json | Set-Content -LiteralPath $tmp -Encoding utf8
     Move-Item -LiteralPath $tmp -Destination (Join-Path $Dir $Receipt) -Force
 }
+function Update-InboxManifest([string]$Dir) {
+    # the inbox's manifest.json: every file below it (the manifest, the receipt and their temp names at its root
+    # excluded), sorted, with size, write time (UTC ticks) and SHA-256; a file whose size and write time are as the last
+    # manifest says keeps that hash (not re-read). Rewritten only when its list changed, so an unchanged inbox keeps the
+    # manifest its receipt names. Returns the entries.
+    $path = Join-Path $Dir 'manifest.json'
+    $old = @{}
+    if (Test-Path -LiteralPath $path) {
+        try { foreach ($e in @((Get-Content -LiteralPath $path -Raw | ConvertFrom-Json).files)) { $old[[string]$e.file] = $e } } catch { $old = @{} }
+    }
+    $skip = @('manifest.json', 'manifest.json.tmp', $Receipt, "$Receipt.tmp")
+    $base = (Get-Item -LiteralPath $Dir).FullName.TrimEnd('\')
+    $entries = @(foreach ($f in @(Get-ChildItem -LiteralPath $Dir -File -Recurse | Sort-Object FullName)) {
+        $rel = $f.FullName.Substring($base.Length + 1) -replace '\\', '/'
+        if ($skip -contains $rel) { continue }
+        $ticks = $f.LastWriteTimeUtc.Ticks
+        $was = $old[$rel]
+        $sha = if ($was -and [int64]$was.bytes -eq $f.Length -and [int64]$was.write_ticks -eq $ticks -and $was.sha256) { [string]$was.sha256 } else { Get-Hash $f.FullName }
+        [ordered]@{ file = $rel; bytes = $f.Length; write_ticks = $ticks; sha256 = $sha }
+    })
+    $same = $old.Count -eq $entries.Count -and -not @($entries | Where-Object {
+        $o = $old[$_.file]; -not $o -or $o.sha256 -ne $_.sha256 -or [int64]$o.bytes -ne $_.bytes -or [int64]$o.write_ticks -ne $_.write_ticks }).Count
+    if (-not $same) {
+        $tmp = "$path.tmp"
+        [ordered]@{ schema = 'mm.folder_manifest.v1'; folder = (Split-Path -Leaf $Dir); files = $entries } |
+            ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $tmp -Encoding utf8
+        Move-Item -LiteralPath $tmp -Destination $path -Force
+    }
+    return $entries
+}
+function Sync-Inbox([string]$Dir, [string]$Dest, [bool]$DriveThere) {
+    # Review 17 Nov 2026: the bhavcopy inbox to <Target>\bhavcopy-inbox. {state, copied, files, note}; never deletes.
+    if (-not $Dir -or -not (Test-Path -LiteralPath $Dir)) { return [ordered]@{ state = 'NO_INBOX'; copied = 0; files = 0; note = "no inbox at $Dir" } }
+    $entries = @(Update-InboxManifest $Dir)
+    if (Test-Mirrored $Dir) { return [ordered]@{ state = 'MIRRORED'; copied = 0; files = $entries.Count; note = 'unchanged since its verified copy' } }
+    if (-not $DriveThere) { return [ordered]@{ state = 'TARGET_MISSING'; copied = 0; files = $entries.Count; note = 'waiting for the drive' } }
+    New-Item -ItemType Directory -Force -Path $Dest | Out-Null
+    $copied = 0; $bad = @()
+    foreach ($e in $entries) {
+        $src = Join-Path $Dir ($e.file -replace '/', '\')
+        $to = Join-Path $Dest ($e.file -replace '/', '\')
+        if ((Test-Path -LiteralPath $to) -and (Get-Item -LiteralPath $to).Length -eq $e.bytes -and (Get-Hash $to) -eq $e.sha256) { continue }
+        if ((Get-Hash $src) -ne $e.sha256) { $bad += "$($e.file) (changed on D: while mirroring)"; continue }
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $to) | Out-Null
+        Copy-Item -LiteralPath $src -Destination "$to.tmp" -Force
+        Move-Item -LiteralPath "$to.tmp" -Destination $to -Force
+        if ((Get-Hash $to) -ne $e.sha256) { $bad += "$($e.file) (the drive's copy does not match)"; continue }
+        $copied++
+    }
+    Copy-Item -LiteralPath (Join-Path $Dir 'manifest.json') -Destination (Join-Path $Dest 'manifest.json') -Force
+    if ($bad.Count) { return [ordered]@{ state = 'VERIFY_FAILED'; copied = $copied; files = $entries.Count; note = ($bad[0..([math]::Min(4, $bad.Count - 1))] -join ', ') } }
+    Write-Receipt $Dir $Dest $false
+    return [ordered]@{ state = 'OK'; copied = $copied; files = $entries.Count; note = "every file's SHA-256 matched on the drive" }
+}
 
 $days = Get-ArchiveDays $Outbox
 function Get-Waiting { @(Get-ArchiveDays $Outbox | Where-Object { -not (Test-Mirrored $_.FullName) } | ForEach-Object Name) }
-function Write-Status($state, $copied, $waiting, $note, $seeded = @()) {
+function Write-Status($state, $copied, $waiting, $note, $seeded = @(), $inbox = $null) {
     $free = $null
     try { $free = [math]::Round((Get-PSDrive ($drive.TrimEnd(':'))).Free / 1GB, 1) } catch { }
     @{ state = $state; at = (Get-Date).ToString('o'); target = $Target; copied = $copied; seeded = $seeded; waiting = $waiting
-       target_free_gb = $free; note = $note } |
-        ConvertTo-Json | Set-Content -LiteralPath $statusPath -Encoding utf8
+       target_free_gb = $free; note = $note; inbox = $inbox } |
+        ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $statusPath -Encoding utf8
 }
+$inboxResult = $null
 if (-not (Test-Path -LiteralPath "$drive\")) {
     $waiting = Get-Waiting
-    Write-Status 'TARGET_MISSING' @() $waiting "$drive is not connected; $($waiting.Count) day(s) wait in the outbox"
+    try { $inboxResult = Sync-Inbox $Inbox ([IO.Path]::Combine($Target, $InboxName)) $false } catch { $inboxResult = [ordered]@{ state = 'VERIFY_FAILED'; note = $_.Exception.Message } }
+    Write-Status 'TARGET_MISSING' @() $waiting "$drive is not connected; $($waiting.Count) day(s) wait in the outbox" @() $inboxResult
     Write-Host "External drive $drive not connected: $($waiting.Count) day(s) waiting."
     exit 0
 }
@@ -116,6 +183,8 @@ test-day=<run>\    one SIMULATED Test a day run: files\<path>.gz (report, events
 setup-run=<run>\   one Test a setup run (RESEARCH): files\<path>.gz (its result and charts)
 gate-versions=<v>\ / migration-backup=<id>\   old backtest gate versions and pre-upgrade database copies packed by
                    core/backtest/sandbox/store_retention.py (gzip files + manifest.json), removed on D: only behind the receipt
+bhavcopy-inbox\    the NSE bhavcopy zips as fetched (fo\ F&O, cm\ cash) with manifest.json (size, write time, SHA-256 of
+                   each file); the source of the F&O end-of-day store. Files are added, never removed here
 
 Open with Python (pandas.read_parquet / duckdb), DuckDB, Polars, or Excel through Power Query (Parquet connector).
 "@ | Set-Content -LiteralPath $readme -Encoding utf8
@@ -194,7 +263,10 @@ try {
         }
     }
 } catch { $failed += "raw retention on the drive ($($_.Exception.Message))" }
+# review 17 Nov 2026: the bhavcopy inbox (its own failure fails the run like a day's, with its reason)
+try { $inboxResult = Sync-Inbox $Inbox ([IO.Path]::Combine($Target, $InboxName)) $true } catch { $inboxResult = [ordered]@{ state = 'VERIFY_FAILED'; note = $_.Exception.Message } }
+if ($inboxResult.state -eq 'VERIFY_FAILED') { $failed += "$InboxName ($($inboxResult.note))" }
 $left = Get-Waiting
-Write-Status ($(if ($failed.Count) { 'VERIFY_FAILED' } else { 'OK' })) $copied $left ($(if ($failed.Count) { "checksum or copy failed for: $($failed -join ', ') (kept in the outbox, no receipt)" } elseif ($prunedRaw.Count) { "raw originals older than the kept sessions removed from the drive: $($prunedRaw -join ', ')" } else { '' })) $seeded
-Write-Host "Archive mirror: copied and verified $($copied.Count) day(s) to $Target; copied back $($seeded.Count); failed $($failed.Count); waiting $(@($left).Count)."
+Write-Status ($(if ($failed.Count) { 'VERIFY_FAILED' } else { 'OK' })) $copied $left ($(if ($failed.Count) { "checksum or copy failed for: $($failed -join ', ') (kept in the outbox, no receipt)" } elseif ($prunedRaw.Count) { "raw originals older than the kept sessions removed from the drive: $($prunedRaw -join ', ')" } else { '' })) $seeded $inboxResult
+Write-Host "Archive mirror: copied and verified $($copied.Count) day(s) to $Target; copied back $($seeded.Count); failed $($failed.Count); waiting $(@($left).Count); bhavcopy inbox $($inboxResult.state) ($($inboxResult.copied) file(s) copied)."
 if ($failed.Count) { exit 1 }

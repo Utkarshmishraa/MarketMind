@@ -52,15 +52,44 @@ export const filterCount = (f: FilterValues) => [f.category, f.severity, f.offic
 
 export interface RowChip {key: string; text: string; tone: string; testid?: string; title?: string}
 
+/** T-3814 (owner 17 Nov 2026: chips nobody explains): what each chip on a News row means, in plain words: the chip's
+ *  hover and the one legend (MarkLegend). */
+export const CHIP_MEANING = Object.freeze({
+  position: ['Position', 'You have an open position in this stock (Kite).'],
+  holding: ['Holding', 'You hold this stock (Kite holdings).'],
+  idea: ['Idea', 'This stock is in a live MarketMind idea today.'],
+  list: ['In a list', 'The story names several stocks, not this one in its headline. Not about it.'],
+  high: ['High impact', 'This kind of event often moves prices. A fixed rule on the event type, not AI.'],
+  corrected: ['Corrected', 'A later report or filing corrected the story. Not a fix of our reading.'],
+  official: ['Official', 'From an exchange, regulator or government source, not a media report.'],
+  pending: ['Labels pending', 'Impact and category are not rated yet.'],
+  india: ['India effect', 'The story names a way it can reach Indian markets: oil, rates and the rupee, flows or metals.'],
+  outlets: ['Outlets', 'How many outlets carried the story; three or more is what the market is talking about.'],
+  more: ['+n more', 'More marks on this row: hover it to read them.'],
+} as const);
+export type ChipKey = keyof typeof CHIP_MEANING;
+/** "Holding: You hold this stock (Kite holdings)." */
+export const chipTitle = (key: ChipKey) => `${CHIP_MEANING[key][0]}: ${CHIP_MEANING[key][1]}`;
+
+/** The one legend of the row chips, folded on the toolbar row. */
+export function MarkLegend() {
+  return <details className={own.filters} data-testid="news-mark-legend">
+    <summary className="ui-chip">What the marks mean</summary>
+    <dl className={own.filterBody}>
+      {Object.entries(CHIP_MEANING).map(([key, [word, text]]) => <div key={key} className={own.text}><dt className={own.label}>{word}</dt><dd>{text}</dd></div>)}
+    </dl>
+  </details>;
+}
+
 /** A story's mark chips in the order they matter on a row: high impact, corrected / denied, official, labels pending.
- *  Nothing for an old stored headline. */
+ *  Nothing for an old stored headline. Each says what it means on hover (T-3814). */
 export function markChips(marks: MarkView | null): RowChip[] {
   if (!marks) return [];
   return [
-    marks.high ? {key: 'high', text: 'High impact', tone: 'act', testid: 'news-mark-high'} : null,
-    marks.corrections ? {key: 'corrected', text: marks.eventStatus || 'Corrected', tone: 'dec', testid: 'news-mark-corrected'} : null,
-    marks.official ? {key: 'official', text: 'Official', tone: 'info', testid: 'news-mark-official'} : null,
-    marks.pending ? {key: 'pending', text: 'Labels pending', tone: 'info', testid: 'news-mark-pending'} : null,
+    marks.high ? {key: 'high', text: 'High impact', tone: 'act', testid: 'news-mark-high', title: chipTitle('high')} : null,
+    marks.corrections ? {key: 'corrected', text: marks.eventStatus || 'Corrected', tone: 'dec', testid: 'news-mark-corrected', title: chipTitle('corrected')} : null,
+    marks.official ? {key: 'official', text: 'Official', tone: 'info', testid: 'news-mark-official', title: chipTitle('official')} : null,
+    marks.pending ? {key: 'pending', text: 'Labels pending', tone: 'info', testid: 'news-mark-pending', title: chipTitle('pending')} : null,
   ].filter(Boolean) as RowChip[];
 }
 
@@ -71,7 +100,7 @@ export function RowChips({chips, max = ROW_CHIPS_MAX}: {chips: RowChip[]; max?: 
   const shown = chips.slice(0, max), rest = chips.slice(max);
   return <>
     {shown.map((c) => <span key={c.key} className="ui-chip" data-tone={c.tone} data-testid={c.testid} title={c.title}>{c.text}</span>)}
-    {rest.length ? <span className="ui-small" data-testid="news-more-chips" title={rest.map((c) => c.title || c.text).join(' · ')}>+{rest.length}</span> : null}
+    {rest.length ? <span className="ui-small" data-testid="news-more-chips" title={rest.map((c) => c.title || c.text).join(' · ')}>+{rest.length} more</span> : null}
   </>;
 }
 

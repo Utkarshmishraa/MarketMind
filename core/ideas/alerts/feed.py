@@ -137,7 +137,7 @@ def trim_idea_rows(alerts: list[dict]) -> list[dict]:
 def derived(conn, active: list[dict] | None, now: datetime) -> list[dict]:
     """The Desk checks that hold now (QUOTE_STALE / STOP_APPROACHING / TARGET_APPROACHING), as the service shows them."""
     # compact and clock-free (the monitor's version hash must not change on every poll; detail.quote_age_seconds is a
-    # volatile key of monitor.version_of)
+    # volatile key of monitor_cards.version_of)
     return [{k: item.get(k) for k in DERIVED_FIELDS} for item in service.derived_view(conn, active, now)]
 
 

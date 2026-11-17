@@ -10,7 +10,7 @@ from datetime import date
 from ideas import bar_source
 from ideas.ideas import ports
 from ideas.ideas.idea_rows import ENTRY_PENDING_STATUSES
-from ideas.ideas.picks import OPEN_STATUSES
+from ideas.ideas.picks_rows import OPEN_STATUSES
 from ideas.ideas.stream_leases import enabled as stream_leases_enabled
 from ideas.ideas.stream_leases import lease_targets, pick_lease_max, scan_stock_targets
 
@@ -28,7 +28,7 @@ class LeasePass:
                 or self.manager.client is None):
             return
         try:
-            # T-1148: every open status (picks.OPEN_STATUSES), so a carried idea past its first target stays leased
+            # T-1148: every open status (picks_rows.OPEN_STATUSES), so a carried idea past its first target stays leased
             active = [row for status in OPEN_STATUSES
                       for row in await asyncio.to_thread(self.store.ideas, status, 5000, None, False, 0, "none")]
             waiting = await asyncio.to_thread(self.store.ideas, None, 5000, today.isoformat(), False, 0, "none")
@@ -37,7 +37,7 @@ class LeasePass:
             _log.warning("stream_lease_targets_failed error=%s", type(exc).__name__)
             return
         try:   # T-1314 / T-2112: the option cards the Desk shows today (pending and held queue rows), newest first
-            from ideas.ideas.monitor import held_floor
+            from ideas.ideas.monitor_cards import held_floor
             from ideas.inbox import HELD_BACKTEST
             cards = await asyncio.to_thread(self.store.inbox.select, statuses=["PENDING_APPROVAL", HELD_BACKTEST],
                                             categories=["OPTION_IDEA"], oldest_first=False, limit=5000,

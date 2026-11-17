@@ -4,7 +4,7 @@ docs/architecture/market-data-owner.md section 2. Every fast pass renews ``POST 
 the contracts it will read next (the engine's lease lasts ``leases.ttl_s``, 5 minutes, after the last renewal):
 
 * tier D (never evicted by C): contracts of open positions (idea position links ENTERED) and of option ideas whose
-  position is open (picks.OPEN_STATUSES: TRIGGERED / ACTIVE / T1 / T2 / T3; T-1148: T1..T3 and TRIGGERED were missing,
+  position is open (picks_rows.OPEN_STATUSES: TRIGGERED / ACTIVE / T1 / T2 / T3; T-1148: T1..T3 and TRIGGERED were missing,
   so a card past its first target lost its stream quote);
 * tier C: today's option ideas still waiting for their entry (the service's ENTRY_PENDING_STATUSES; T-1148: WATCH_ONLY
   was missing). These are the Desk's cards and what its quick view opens, so every contract a reader quotes is held.
@@ -38,7 +38,7 @@ import re
 from ideas import clock as clk
 from shared import collector_state
 from ideas.ideas import paper_trials
-from ideas.ideas.picks import OPEN_STATUSES
+from ideas.ideas.picks_rows import OPEN_STATUSES
 from shared.observability.service_token import service_headers   # T-2502: the engine's POST /leases needs the token
 
 _log = logging.getLogger(__name__)

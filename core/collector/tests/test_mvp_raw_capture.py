@@ -362,7 +362,10 @@ def test_extra_connection_packets_reach_only_the_raw_spool_and_an_overflow_is_a_
 
 
 # --- MVP-008: health tells a data failure from a quiet market ----------------------------------------------------------
-def test_health_quiet_contracts_are_information_but_no_connection_or_disk_floor_is_a_data_failure(tmp_path):
+def test_health_quiet_contracts_are_information_but_no_connection_or_disk_floor_is_a_data_failure(tmp_path, monkeypatch):
+    facts = tmp_path / "host-disk.json"   # the watchdog's fresh D: reading (without it the block says "check")
+    facts.write_text(json.dumps({"at_epoch": ist(2026, 11, 10, 18, 0).timestamp(), "free_gb": 500.0}), encoding="utf-8")
+    monkeypatch.setenv("MARKETMIND_HOST_DISK_FILE", str(facts))
     t0 = ist(2026, 11, 10, 9, 15).timestamp()
     clock = Clock(t0)
     in_session = lambda e: ist(2026, 11, 10, 9, 15).timestamp() <= e < ist(2026, 11, 10, 15, 30).timestamp()  # noqa

@@ -13,7 +13,7 @@ from __future__ import annotations
 import asyncio
 import json
 
-from ideas.ideas import desk_snapshot, monitor
+from ideas.ideas import desk_snapshot, monitor, monitor_build
 from ideas.ideas.router import monitor_view
 from ideas.ideas.router import shared as router_shared
 from ideas.tests.test_monitor_links import Tracker, position
@@ -45,12 +45,12 @@ class FakeClock:
 
 def _count_builds(monkeypatch) -> list[int]:
     calls: list[int] = []
-    real = monitor.build_monitor
+    real = monitor_build.build_monitor
 
     async def counted(*args, **kwargs):
         calls.append(1)
         return await real(*args, **kwargs)
-    monkeypatch.setattr(monitor, "build_monitor", counted)
+    monkeypatch.setattr(monitor_build, "build_monitor", counted)
     return calls
 
 

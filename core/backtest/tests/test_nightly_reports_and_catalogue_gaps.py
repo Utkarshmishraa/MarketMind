@@ -198,7 +198,7 @@ def test_equity_replay_records_sessions_without_a_point_in_time_universe(monkeyp
         [("EQUITY", "NO_POINT_IN_TIME_UNIVERSE", 1)]
 
 
-def test_backtest_run_reports_not_evaluated_in_the_summary_and_the_job_result(tmp_path, monkeypatch):
+def test_backtest_run_reports_not_evaluated_in_the_summary_and_the_job_result(tmp_path, monkeypatch, capsys):
     from backtest.core import cli, stats
     gap = {"layer": "REAL_OPTION", "symbol": "360ONE", "status": "NOT_EVALUATED",
            "reason_code": "NO_POINT_IN_TIME_CATALOGUE",
@@ -225,8 +225,13 @@ def test_backtest_run_reports_not_evaluated_in_the_summary_and_the_job_result(tm
     block = written["not_evaluated"]
     assert block["symbol_sessions"] == 31 and block["by_reason"] == {"NO_POINT_IN_TIME_CATALOGUE": 31}
     assert block["rows"][0]["symbol"] == "360ONE" and block["rows"][0]["status"] == "NOT_EVALUATED"
+    # T-3805: the job result says it in words; the raw codes are in the run's detail file
     detail = json.loads(result_file.read_text(encoding="utf-8"))["detail"]
-    assert "not evaluated" in detail and "31 symbol-sessions" in detail
+    assert "31 stock-days could not be tested" in detail and "NO_POINT_IN_TIME_CATALOGUE" not in detail
+    out = capsys.readouterr().out
+    assert "  no list of option contracts was saved for that day: 31" in out and "NO_POINT_IN_TIME_CATALOGUE" not in out
+    raw = (tmp_path / "backtest" / "run-detail.txt").read_text(encoding="utf-8")
+    assert "31 symbol-sessions across 1 symbols (NO_POINT_IN_TIME_CATALOGUE 31)" in raw
 
 
 def test_lookup_shows_the_symbol_not_evaluated_rows(tmp_path):

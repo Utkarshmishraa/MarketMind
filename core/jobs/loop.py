@@ -694,7 +694,7 @@ def main() -> int:  # pragma: no cover - process supervision; due_actions carrie
             _emit("scheduler_memory_ignored", level="WARNING", path=str(memory_path(state_file)), reason=problem)
     # T-1640: before any batch, the one-time copy of the files the batches used to write into other services' volumes
     # (never deletes a source, never overwrites a target). A failed copy refuses the start: an empty batch state would
-    # re-run every missed session. The keeper holds the paper ledger's WAL files for its read-only readers.
+    # re-run every missed session. The keeper holds the WAL files of the stores read from read-only mounts.
     from jobs import store_move
     moved = store_move.run()
     _emit("jobs_store_move", state=moved["state"], level="ERROR" if moved["state"] == "failed" else "INFO",
@@ -702,7 +702,7 @@ def main() -> int:  # pragma: no cover - process supervision; due_actions carrie
     if moved["state"] == "failed":
         print(json.dumps(moved, indent=1), file=sys.stderr, flush=True)
         return 1
-    keeper = store_move.WalKeeper([os.getenv("MIA_PAPER_LEDGER_DB", "").strip()])
+    keeper = store_move.WalKeeper(store_move.read_only_wal_paths())   # T-3801: + jump risk, company research
     _emit("scheduler_started", start_delay_minutes=BATCH_START_DELAY_MINUTES, orchestrator=ORCHESTRATOR_URL)
     # T-1002: the shared supervisor's failure streak (shared/observability/supervisor.py) turns ticks that fail again and again
     # (for example a Popen that cannot start, an unwritable heartbeat) into ONE Operations incident, cleared by the

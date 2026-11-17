@@ -182,7 +182,7 @@ def test_the_desk_watch_band_lists_the_provisional_picks_and_then_the_changes(tm
     from shared.contracts.kite_names import INDEX_SPOT_NAMES
     levels = [r for r in rows if r.get("kind") == "level"]
     assert [r["key"] for r in levels] == [f"level:{root}" for root in INDEX_SPOT_NAMES] == [r["key"] for r in rows[:len(levels)]]
-    assert all(r["status"] == desk_view.NOT_RECORDED and r["numbers"] == [] for r in levels)
+    assert all(r["status"] == desk_view.NOT_WATCHED and r["numbers"] == [] for r in levels)
     rows = rows[len(levels):]
     assert [r["key"] for r in rows] == ["pick:OLD", "next:MOVER", "next:SQUEEZE"], "today's pick keeps its row"
     mover = rows[1]

@@ -72,13 +72,13 @@ def test_crossing_into_hard_to_exit_is_one_alert_and_it_clears_in_silence(store)
 
 def test_a_row_of_the_position_carries_its_exit_read():
     import asyncio
-    from ideas.ideas import monitor
+    from ideas.ideas import monitor_build
 
     async def quotes(_contracts):
         return {"X26NOV100CE": ({"tradingsymbol": "X26NOV100CE", "source": "KITE_WS_LIVE", "timestamp": (T0 - timedelta(seconds=5)).isoformat(), "lot_size": 1000, "strike": 100.0, "option_type": "CE",
                                  "leg": {"tradingsymbol": "X26NOV100CE", "bidprice": 9.0, "askPrice": 10.0, "lastPrice": 10.0, "totalTradedVolume": 200000, "openInterest": 900000}}, None)}
     state = {"active": [{"position_id": "P1", "key": "P1", "tradingsymbol": "X26NOV100CE", "lot_size": 1000, "quantity": 1000, "side": "BUY", "ltp": 10.0, "underlying": "X"}], "pending": []}
-    asyncio.run(monitor._exit_values(state, quotes, T0))
+    asyncio.run(monitor_build._exit_values(state, quotes, T0))
     assert state["active"][0]["exit_read"] == "hard to exit"    # a 10.5 % spread
     from ideas.ideas.read_views import _alerts_active_row
     assert _alerts_active_row(state["active"][0])["exit_read"] == "hard to exit"   # it reaches the Trades page's feed

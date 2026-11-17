@@ -13,7 +13,7 @@ import threading
 
 import pytest
 
-from src.services import broker_positions as bp
+from src.services import instrument_catalogue as ic
 from src.services.market_data import dashboard_market as market
 
 TODAY = "2026-10-19"      # a Monday session
@@ -35,8 +35,8 @@ def slow_list(monkeypatch):
         release.wait(10)
         return list(ROWS)
 
-    monkeypatch.setattr(bp, "_fetch_catalogue", fetch)
-    monkeypatch.setattr(bp, "_ist_day", lambda: TODAY)
+    monkeypatch.setattr(ic, "_fetch_catalogue", fetch)
+    monkeypatch.setattr(ic, "_ist_day", lambda: TODAY)
     yield release, calls, started
     release.set()
 
@@ -86,17 +86,17 @@ def test_built_once_per_list_version(slow_list):
     release.set()
     first = market.catalogue()                         # nothing stored anywhere: the first ever read waits once
     assert first is market.catalogue() and calls == ["NSE"]
-    bp.refresh_instruments("NSE")                      # a new list version (new as_of)
+    ic.refresh_instruments("NSE")                      # a new list version (new as_of)
     rebuilt = market.catalogue()
-    assert rebuilt is not first and rebuilt["as_of"] == bp.cached_instrument_catalogue("NSE")["as_of"]
+    assert rebuilt is not first and rebuilt["as_of"] == ic.cached_instrument_catalogue("NSE")["as_of"]
 
 
 def test_a_failed_rebuild_keeps_serving_the_last_good_catalogue(monkeypatch):
     def down(exchange, client=None):
-        raise bp.InstrumentsUnavailable("Insight data instrument list unreadable (ConnectError)")
+        raise ic.InstrumentsUnavailable("Insight data instrument list unreadable (ConnectError)")
 
-    monkeypatch.setattr(bp, "_fetch_catalogue", down)
-    monkeypatch.setattr(bp, "_ist_day", lambda: TODAY)
+    monkeypatch.setattr(ic, "_fetch_catalogue", down)
+    monkeypatch.setattr(ic, "_ist_day", lambda: TODAY)
     _store_earlier()
     assert market.catalogue()["quality"] == "STALE"
     market._catalogue_state["worker"].join(5)
