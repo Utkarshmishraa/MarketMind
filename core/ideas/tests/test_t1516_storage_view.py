@@ -72,6 +72,11 @@ def test_a_failed_external_copy_says_failed_not_never():
     raw["backups"]["external"] = {"state": "none"}
     never = next(r for r in sv.build_view(raw, NOW)["backups"] if r["id"] == "external")
     assert (never["level"], never["word"]) == ("check", "Never")
+    # T-3809: the newest nightly run still on its way to a step reads Running (old code: "Never", a check)
+    raw["backups"]["external"] = {"state": "running", "at": "2026-10-22T23:00:00Z",
+                                  "detail": "restore check: the nightly run that started 23 Oct 04:30 IST has not reached it yet"}
+    running = next(r for r in sv.build_view(raw, NOW)["backups"] if r["id"] == "external")
+    assert (running["level"], running["word"]) == ("ok", "Running") and "has not reached it yet" in running["why"]
 
 
 def test_storage_view_old_copy_is_act_now_safety_quiet_outside_session():

@@ -249,6 +249,8 @@ def _backup_row(kind: str, name: str, limit_key: str | None, what: str, raw: dic
             good = f"; last good {_ist_text(ok_at)}" if ok_at else "; no good copy recorded"
             return {**row, "level": "act", "word": "Failed",
                     "why": row["detail"] or f"the last copy at {when} failed{good}"}
+        if row["state"] == "running":   # T-3809: the newest nightly run has not reached a step yet (not a fault)
+            return {**row, "level": "ok", "word": "Running", "why": row["detail"] or "the nightly run is still on its way"}
         return {**row, "level": "check", "word": "Waiting" if row["state"] == "waiting" else "Never",
                 "why": row["detail"] or "no external-drive copy recorded"}
     if row["state"] == "failed":

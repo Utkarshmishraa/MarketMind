@@ -50,11 +50,12 @@ exit 0
     Set-Content -LiteralPath (Join-Path $Dir 'drill.cmd') -Encoding ascii -Value "@echo off`r`necho a warning on stderr 1>&2`r`necho %* > `"$drillMarker`"`r`nif `"%3`"==`"drill`" if not defined STUB_DRILL_PASS ( echo {`"ok`": false, `"problems`": [`"stub: not restored`"]} & exit /b 1 )`r`nif `"%3`"==`"drill`" ( echo {} > `"%~5\DRILL_OK`" & echo {`"ok`": true, `"files`": 2, `"databases`": 1} & exit /b 0 )`r`necho {`"ok`": true, `"copy`": `"stub`"}`r`nexit /b 0"
     return $snap
 }
-function Invoke-Nightly([string]$Dir, [string]$Snap, [string]$Drill = '') {
+function Invoke-Nightly([string]$Dir, [string]$Snap, [string]$Drill = '', [string]$When = $weekend, [string]$Mirror = '') {
     if (-not $Drill) { $Drill = Join-Path $Dir 'drill.cmd' }
-    $null = & powershell -NoProfile -ExecutionPolicy Bypass -File $nightly -Now $weekend -SnapshotRoot $Snap -CalendarFile $calendar `
+    $more = @(); if ($Mirror) { $more = @('-MirrorScript', $Mirror) }
+    $null = & powershell -NoProfile -ExecutionPolicy Bypass -File $nightly -Now $When -SnapshotRoot $Snap -CalendarFile $calendar `
         -RunDockerScript (Join-Path $Dir 'rd.ps1') -CompactScript (Join-Path $Dir 'compact.ps1') -CopyScript (Join-Path $Dir 'copy.ps1') `
-        -DrillCommand $Drill -RestoreRoot (Join-Path $Dir 'restore') 2>&1
+        -DrillCommand $Drill -RestoreRoot (Join-Path $Dir 'restore') @more 2>&1
     @(Get-Content -LiteralPath (Join-Path $Snap 'nightly.jsonl') | ForEach-Object { $_ | ConvertFrom-Json })
 }
 
@@ -112,6 +113,49 @@ try {
     $inc = @(Get-Content -LiteralPath (Join-Path $s 'incidents.jsonl') -ErrorAction SilentlyContinue | ForEach-Object { $_ | ConvertFrom-Json })
     Check (@($inc | Where-Object { $_.step -eq 'external_drill' -and $_.detail -match 'could not start' }).Count -eq 1) 'a failed external drill raises a plain incident'
     Check (@($lines | Where-Object { $null -eq $_.event })[-1].ok -eq $true) 'a failed drill of the external copy never fails the snapshot'
+    # 2d. T-3809 (17 Nov 2026: the snapshot ended 06:44 IST, the external restore drill started 07:17 and ran on into the
+    # session): every after-snapshot step is stopped when the market-hours hold begins (08:45 IST on a trading day) and
+    # is recorded as waiting for the next night, not failed; the archive copy runs BEFORE the long drill.
+    # Friday 23 Oct 2026 08:44:52 IST: 8 s before the hold; the drill stub takes about 30 s (old code: 240 min limit)
+    $d = Join-Path $base 'hold'; $s = New-Stubs $d $true
+    $slow = Join-Path $d 'slow.cmd'; Set-Content -LiteralPath $slow -Encoding ascii -Value "@echo off`r`nping -n 31 127.0.0.1 >nul`r`necho {`"ok`": true, `"copy`": `"late`"}`r`nexit /b 0"
+    $mirrorStub = Join-Path $d 'mirror.ps1'; Set-Content -LiteralPath $mirrorStub -Encoding utf8 -Value "Write-Output 'mirrored (stub)'; exit 0"
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $lines = Invoke-Nightly $d $s $slow '2026-10-23T03:14:52Z' $mirrorStub
+    $clock.Stop()
+    $events = @($lines | Where-Object { $_.event } | ForEach-Object { $_.event })
+    Check (($events -join ',') -eq 'compact,external_copy,mirror,external_drill') "the archive copy runs before the restore drill ($($events -join ','))"
+    $held = @($lines | Where-Object { $_.event -eq 'external_drill' })[-1]
+    Check ($held.state -eq 'waiting' -and $held.detail -match 'market-hours hold began \(08:45 IST\)') "a drill reaching the hold is stopped and waits for the next night ($($held | ConvertTo-Json -Compress))"
+    Check ($clock.Elapsed.TotalSeconds -lt 28) "the drill was not stopped at the hold (the run took $([int]$clock.Elapsed.TotalSeconds) s)"
+    $inc = @(Get-Content -LiteralPath (Join-Path $s 'incidents.jsonl') -ErrorAction SilentlyContinue | ForEach-Object { $_ | ConvertFrom-Json })
+    Check (@($inc | Where-Object { $_.step -eq 'external_drill' }).Count -eq 0) 'a drill stopped at the hold raised a failure incident'
+    # 2e. T-3809: the task's time limit ends only the console host (the script's parent; 0x41306 on 17 Nov); once it is
+    # gone no further step starts (old code: every step ran on). Here the parent is a PowerShell that ends while the
+    # snapshot step runs: the snapshot stub signals an event, the parent exits on it, the stub waits for that exit.
+    $d = Join-Path $base 'ended'; $s = New-Stubs $d $true
+    $mirrorStub = Join-Path $d 'mirror.ps1'; Set-Content -LiteralPath $mirrorStub -Encoding utf8 -Value "Write-Output 'mirrored (stub)'; exit 0"
+    $evName = 'mm-t3809-' + [guid]::NewGuid().ToString('N')
+    $rd = Get-Content -LiteralPath (Join-Path $d 'rd.ps1') -Raw
+    $rd = $rd.Replace('exit 0', "[Threading.EventWaitHandle]::OpenExisting('$evName').Set() | Out-Null`r`nWait-Process -Id ([int]`$env:MM_T3809_PARENT) -ErrorAction SilentlyContinue`r`nexit 0")
+    Set-Content -LiteralPath (Join-Path $d 'rd-ended.ps1') -Encoding utf8 -Value $rd
+    $parentScript = Join-Path $d 'parent.ps1'
+    Set-Content -LiteralPath $parentScript -Encoding utf8 -Value @"
+`$ev = New-Object Threading.EventWaitHandle(`$false, 'ManualReset', '$evName')
+`$env:MM_T3809_PARENT = "`$PID"
+`$a = '-NoProfile -ExecutionPolicy Bypass -File "$nightly" -Now $weekend -SnapshotRoot "$s" -CalendarFile "$calendar" -RunDockerScript "$(Join-Path $d 'rd-ended.ps1')" -CompactScript "$(Join-Path $d 'compact.ps1')" -CopyScript "$(Join-Path $d 'copy.ps1')" -DrillCommand "$(Join-Path $d 'drill.cmd')" -RestoreRoot "$(Join-Path $d 'restore')" -MirrorScript "$mirrorStub"'
+`$child = Start-Process -FilePath powershell -ArgumentList `$a -WindowStyle Hidden -PassThru
+Set-Content -LiteralPath '$(Join-Path $d 'child-pid')' -Value `$child.Id
+[void]`$ev.WaitOne(120000)
+exit 0
+"@
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $parentScript
+    $childId = [int](Get-Content -LiteralPath (Join-Path $d 'child-pid') -Raw)
+    try { [void](Get-Process -Id $childId -ErrorAction Stop).WaitForExit(120000) } catch { }   # already ended: nothing to wait for
+    $lines = @(Get-Content -LiteralPath (Join-Path $s 'nightly.jsonl') | ForEach-Object { $_ | ConvertFrom-Json })
+    $after = @($lines | Where-Object { $_.event })
+    Check ($after.Count -ge 3 -and @($after | Where-Object { $_.state -ne 'waiting' -or $_.detail -notmatch 'scheduled task was ended' }).Count -eq 0) "steps ran after the task's console host was gone ($($after | ConvertTo-Json -Compress))"
+    Check (-not (Test-Path -LiteralPath (Join-Path $d 'copy-args'))) 'the external copy started after the task was ended'
     # 3. Nightly-Compact refuses inside market hours and runs no docker
     $out = & powershell -NoProfile -ExecutionPolicy Bypass -File $compact -Now $session -CalendarFile $calendar -Image 'stub:never' 2>&1 | ForEach-Object { "$_" }
     Check ($LASTEXITCODE -eq 0 -and (($out -join ' ') -match 'market hours')) "in session: $($out -join ' ')"

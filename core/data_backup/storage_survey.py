@@ -381,7 +381,7 @@ def _kind_row(last: dict | None, last_ok: dict | None, **extra) -> dict:
             "detail": _words(last.get("detail")), **extra}
 
 
-def backups(copies: Path, nightly: Path) -> dict:
+def backups(copies: Path, nightly: Path, now: datetime | None = None) -> dict:
     """The newest result of each copy kind (and the newest good one), from the two result files."""
     rows = _jsonl(copies)
     after, after_ok = _last(rows, lambda r: r.get("mode") == "after-close")
@@ -392,7 +392,7 @@ def backups(copies: Path, nightly: Path) -> dict:
         "after_close": _kind_row(after, after_ok, day=(after or {}).get("day"), files=(after or {}).get("files")),
         "safety": _kind_row(safety, safety_ok, databases=(safety or {}).get("databases")),
         "nightly": _kind_row(snap, snap_ok, snapshot=(snap or {}).get("snapshot")),
-        "external": external_row(rows, snaps),
+        "external": external_row(rows, snaps, now),
     }
 
 
@@ -415,14 +415,44 @@ def _step_state(row: dict) -> str:
     return "ok" if row.get("exit") == 0 or row.get("ok") is True else "failed"
 
 
-def external_row(copies_rows: list[dict], nightly_rows: list[dict]) -> dict:
+def _ist_clock(at) -> str:
+    parsed = _parse_time(str(at or ""))
+    return parsed.astimezone(IST).strftime("%d %b %H:%M") if parsed else "an unknown time"
+
+
+# T-3809: the nightly task may run this long after its start (deploy/docker/Install-NightlySnapshot.ps1 limit 4 h 30 min)
+NIGHTLY_RUN_HOURS = 4.5
+
+
+def _newest_run_row(name: str, row: dict, run: dict | None, now: datetime) -> tuple[str, dict]:
+    """T-3809 (System page 17 Nov 2026: the restore check and the archive copy read "failed" from 16 Nov while that
+    night's run was still on its way to them): a nightly step's newest row older than the newest nightly run did not
+    happen in that run, so the step is shown for the NEWEST run: still running (inside the task's time) or not reached
+    (the run ended before it), with its earlier result named, never the old result as today's."""
+    run_at = _parse_time(str((run or {}).get("at") or ""))
+    row_at = _parse_time(str(row.get("at") or ""))
+    if run_at is None or row_at is None or row_at >= run_at:
+        return _step_state(row), row
+    before = f"its previous result ({_ist_clock(row.get('at'))}) was {_step_state(row)}"
+    if (now - run_at).total_seconds() < NIGHTLY_RUN_HOURS * 3600:
+        return "running", {"at": run.get("at"), "detail": f"{name}: the nightly run that started "
+                           f"{_ist_clock(run.get('at'))} IST has not reached it yet; {before}"}
+    return "failed", {"at": run.get("at"), "detail": f"{name} did not run in the nightly run that started "
+                      f"{_ist_clock(run.get('at'))} IST (the run ended before it); {before}"}
+
+
+def external_row(copies_rows: list[dict], nightly_rows: list[dict], now: datetime | None = None) -> dict:
     """The external drive's state from the newest row of each step that writes to it: failed when any step's newest row
-    failed (named in plain words with the command to run it again), waiting when the drive was not attached, else ok."""
+    failed (named in plain words with the command to run it again), running while the newest nightly run has not
+    reached a step, waiting when the drive was not attached, else ok."""
+    now = now or datetime.now(timezone.utc)
+    run = next((r for r in reversed(nightly_rows) if "ok" in r and r.get("event") is None), None)
     steps = []
     for where, pick, name in EXTERNAL_STEPS:
         row = next((r for r in reversed(copies_rows if where == "copies" else nightly_rows) if pick(r)), None)
         if row:
-            steps.append((name, _step_state(row), row))
+            state, row = (_newest_run_row(name, row, run, now) if where == "nightly" else (_step_state(row), row))
+            steps.append((name, state, row))
     if not steps:
         return {"state": "none", "at": None, "detail": "no external-drive copy recorded"}
     failed = [s for s in steps if s[1] == "failed"]
@@ -435,6 +465,9 @@ def external_row(copies_rows: list[dict], nightly_rows: list[dict]) -> dict:
             rerun = f"; run it again: {row['rerun']}" if row.get("rerun") else ""
             parts.append(f"{name} failed: {why}{rerun}")
         return {"state": "failed", "at": at, "detail": _words("; ".join(parts), 480), "steps": _steps(steps)}
+    running = [s for s in steps if s[1] == "running"]
+    if running:
+        return {"state": "running", "at": at, "detail": _words(running[0][2].get("detail"), 480), "steps": _steps(steps)}
     if waiting:
         return {"state": "waiting", "at": at, "detail": _words(waiting[-1][2].get("detail")), "steps": _steps(steps)}
     newest = max(steps, key=lambda s: str(s[2].get("at") or ""))

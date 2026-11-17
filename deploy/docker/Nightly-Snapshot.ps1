@@ -93,7 +93,8 @@ function Invoke-MmHiddenChild {
     # could not start at all (0xC0000142: a process whose initialisation failed). Every child now gets its OWN hidden
     # console (CreateNoWindow), never the task's; stdout and stderr are kept apart from the console (never a terminating
     # error: T-1073, T-3556) and the EXIT CODE judges it. Returns @{ exit; out (lines); error (could not start) }.
-    param([Parameter(Mandatory)] [string]$Exe, [string[]]$Arguments = @())
+    # T-3809: -CapMs / -LimitWhy: a shorter limit than the step's own (the time left before the market-hours hold)
+    param([Parameter(Mandatory)] [string]$Exe, [string[]]$Arguments = @(), [double]$CapMs = 0, [string]$LimitWhy = '')
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = $Exe
     $psi.Arguments = (@($Arguments) | ForEach-Object { ConvertTo-MmArgument "$_" }) -join ' '
@@ -109,6 +110,7 @@ function Invoke-MmHiddenChild {
     # and every process it started are ended (taskkill /T, hidden) and the step reports it plainly
     $limitMs = if ($StepMaxSeconds -gt 0) { $StepMaxSeconds * 1000 } else { $StepMaxMinutes * 60000 }
     $limitText = if ($StepMaxSeconds -gt 0) { "$StepMaxSeconds s" } else { "$StepMaxMinutes min" }
+    if ($CapMs -gt 0 -and $CapMs -lt $limitMs) { $limitMs = [int][Math]::Ceiling($CapMs); $limitText = $LimitWhy }
     if (-not $p.WaitForExit($limitMs)) {
         $kill = New-Object System.Diagnostics.ProcessStartInfo
         $kill.FileName = Join-Path $env:SystemRoot 'System32\taskkill.exe'
@@ -122,8 +124,9 @@ function Invoke-MmHiddenChild {
         $outLines = @(if ($o.Wait(5000)) { "$($o.Result)" -split "`r?`n" | Where-Object { $_.Trim() } })
         $errLines = @(if ($e.Wait(5000)) { "$($e.Result)" -split "`r?`n" | Where-Object { $_.Trim() } })
         $leaf = Split-Path -Leaf (@(@($Arguments) | Where-Object { "$_" -match '\.(ps1|py)$' }) + @($Exe) | Select-Object -First 1)
+        $words = if ($LimitWhy -and $limitText -eq $LimitWhy) { "$leaf was stopped $LimitWhy" } else { "the step hung: $leaf had not finished after $limitText, so it was stopped" }
         return @{ exit = $null; out = @($outLines + $errLines); stdout = $outLines; stderr = $errLines; timed_out = $true
-                  error = "the step hung: $leaf had not finished after $limitText, so it was stopped (its last line: $(@($outLines + $errLines | Select-Object -Last 1) -join ''))" }
+                  error = "$words (its last line: $(@($outLines + $errLines | Select-Object -Last 1) -join ''))" }
     }
     $p.WaitForExit()   # the parameterless wait also lets the redirected output finish
     $outLines = @("$($o.Result)" -split "`r?`n" | Where-Object { $_.Trim() })
@@ -152,17 +155,57 @@ function Invoke-SnapshotAttempt {
     $r.detail = (@(@($c.error) + @($r.out) | Where-Object { $_ -match 'error|fail|throw|Exception|could not start|the step hung' } | Select-Object -First 3) -join ' | ')
     return $r
 }
+# T-3809 (17 Nov 2026): the scheduled task's time limit ended only its console host (conhost --headless, this
+# script's parent; task result 0x41306) and the script ran on. The parent is noted here; once it is gone, no further
+# step starts.
+$taskHost = $null
+try {
+    $ppid = (Get-CimInstance Win32_Process -Filter "ProcessId=$PID" -ErrorAction Stop).ParentProcessId
+    $taskHost = Get-Process -Id $ppid -ErrorAction Stop
+} catch { Write-Host "the task's console host could not be noted ($($_.Exception.Message)): steps run without that check" }
+function Test-TaskHostGone {
+    if ($null -eq $taskHost) { return $false }
+    try { $taskHost.Refresh(); return $taskHost.HasExited } catch { return $true }
+}
+function Get-StepWindow {
+    # T-3809: the time a step may still run before the market-hours hold (the one hold rule; IST from its answer).
+    # held: inside the hold now, or the scheduled task was ended; limitMs: milliseconds left until the hold begins on
+    # a trading day (0 = no hold ahead today).
+    if (Test-TaskHostGone) { return @{ held = $true; why = 'the scheduled task was ended by its time limit'; limitMs = 0; limitWhy = '' } }
+    $h = Get-MarketHoursHold -Now $Now -CalendarFile $CalendarFile
+    if ($h.Held) { return @{ held = $true; why = "the market-hours hold had begun ($($h.Clock) IST, hold $($h.Start)-$($h.End))"; limitMs = 0; limitWhy = '' } }
+    $left = 0
+    if ($h.TradingDay -and $h.Start -match '^\d\d:\d\d$') {
+        try {
+            $clock = [DateTimeOffset]::Parse($h.ClockIst, [Globalization.CultureInfo]::InvariantCulture)
+            $startAt = New-Object DateTimeOffset ($clock.Date.Add([TimeSpan]::Parse($h.Start)), $clock.Offset)
+            $ms = ($startAt - $clock).TotalMilliseconds
+            if ($ms -gt 0) { $left = $ms }
+        } catch { $left = 0 }   # an unreadable answer: the step's own limit applies
+    }
+    return @{ held = $false; why = ''; limitMs = $left; limitWhy = "when the market-hours hold began ($($h.Start) IST); it runs again the next night" }
+}
 function Invoke-NightlyChild {
     # T-3556: every after-snapshot step runs here (Invoke-MmHiddenChild: its own hidden console, output recorded, the
     # EXIT CODE judges it). Fills $Row.exit and $Row.detail (the last line, or the exit code in plain words).
+    # T-3809 (17 Nov 2026: the snapshot ended 06:44, the copy 07:17, and the external restore drill then ran on into the
+    # session): a step never starts inside the market-hours hold (state 'waiting', it runs the next night) and is stopped
+    # when the hold begins (the time left is its limit).
     param([Parameter(Mandatory)] $Row, [Parameter(Mandatory)] [string]$Exe, [string[]]$Arguments = @())
-    try { $c = Invoke-MmHiddenChild -Exe $Exe -Arguments $Arguments }
+    $window = Get-StepWindow
+    if ($window.held) {
+        $Row.state = 'waiting'
+        $Row.detail = "not run: $($window.why); it runs the next night"
+        return
+    }
+    try { $c = Invoke-MmHiddenChild -Exe $Exe -Arguments $Arguments -CapMs $window.limitMs -LimitWhy $window.limitWhy }
     catch { $c = @{ exit = $null; stdout = @(); stderr = @(); error = "could not run $Exe ($($_.Exception.Message))" } }
     $Row.exit = $c.exit
     $last = @($c.stdout) | Select-Object -Last 1
     if (-not $last) { $last = @($c.stderr) | Select-Object -Last 1 }
     $Row.detail = if ($c.error) { $c.error } else { "$last" }
     if (-not "$($Row.detail)".Trim()) { $Row.detail = Get-MmExitWords $c.exit }
+    if ($c.timed_out -and $window.limitWhy -and "$($c.error)".Contains($window.limitWhy)) { $Row.state = 'waiting' }
 }
 function Write-NightlyIncident([string]$Step, [string]$Detail) {
     # 16 Nov 2026: a failed step after the snapshot (external copy, external restore drill, archive mirror) raises one
@@ -287,7 +330,17 @@ if ($CopyScript -and $entry.ok) {
     Invoke-NightlyChild -Row $copy -Exe 'powershell' -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $CopyScript,
         '-Target', $external, '-Kind', 'snapshot', '-LocalData', $localData)
     Add-Content -LiteralPath $log -Value ($copy | ConvertTo-Json -Compress) -Encoding utf8
-    if ($copy.exit -ne 0 -and $copy.exit -ne 2) { Write-NightlyIncident 'external_copy' "External copy of snapshot $newest failed: $($copy.detail). Run it again: powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Copy-BackupToDrive.ps1 -Kind snapshot" }
+    if ($copy.state -ne 'waiting' -and $copy.exit -ne 0 -and $copy.exit -ne 2) { Write-NightlyIncident 'external_copy' "External copy of snapshot $newest failed: $($copy.detail). Run it again: powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Copy-BackupToDrive.ps1 -Kind snapshot" }
+}
+
+# ── T-1066: copy the market-data archive to the external drive (never fails the snapshot). T-3809: before the long
+# restore drill, so a drill stopped at the market-hours hold never leaves the archive days uncopied ──
+if (-not $MirrorScript -and -not $SnapshotRoot) { $MirrorScript = Join-Path $PSScriptRoot 'Mirror-Archive.ps1' }
+if ($MirrorScript) {
+    $mirror = [ordered]@{ at = (Get-Date).ToUniversalTime().ToString('o'); event = 'mirror'; exit = $null; detail = '' }
+    Invoke-NightlyChild -Row $mirror -Exe 'powershell' -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $MirrorScript)
+    Add-Content -LiteralPath $log -Value ($mirror | ConvertTo-Json -Compress) -Encoding utf8
+    if ($mirror.state -ne 'waiting' -and $mirror.exit -ne 0) { Write-NightlyIncident 'mirror' "The market-data archive copy to the external drive failed: $($mirror.detail). Run it again: powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Mirror-Archive.ps1" }
 }
 
 # ── T-3541: the restore drill of the newest copy ON the external drive (data_backup.snapshot external-drill: off-market
@@ -324,15 +377,6 @@ if ($DrillCommand -and $CopyScript) {
                            else { "restore drill FAILED on $($receipt.copy): $((@($receipt.problems) | Select-Object -First 2) -join '; ') (receipt $external\restore-drill.json)" }
     }
     Add-Content -LiteralPath $log -Value ($drillRow | ConvertTo-Json -Compress) -Encoding utf8
-    if ($drillRow.exit -ne 0) { Write-NightlyIncident 'external_drill' "The restore check of the backups on the external drive failed: $($drillRow.detail). Run it again (off-market): python -m data_backup.snapshot external-drill --target $external --scratch-root E:\MarketMind-restore --force" }
-}
-
-# ── T-1066: copy the market-data archive to the external drive (never fails the snapshot) ──
-if (-not $MirrorScript -and -not $SnapshotRoot) { $MirrorScript = Join-Path $PSScriptRoot 'Mirror-Archive.ps1' }
-if ($MirrorScript) {
-    $mirror = [ordered]@{ at = (Get-Date).ToUniversalTime().ToString('o'); event = 'mirror'; exit = $null; detail = '' }
-    Invoke-NightlyChild -Row $mirror -Exe 'powershell' -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $MirrorScript)
-    Add-Content -LiteralPath $log -Value ($mirror | ConvertTo-Json -Compress) -Encoding utf8
-    if ($mirror.exit -ne 0) { Write-NightlyIncident 'mirror' "The market-data archive copy to the external drive failed: $($mirror.detail). Run it again: powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Mirror-Archive.ps1" }
+    if ($drillRow.state -ne 'waiting' -and $drillRow.exit -ne 0) { Write-NightlyIncident 'external_drill' "The restore check of the backups on the external drive failed: $($drillRow.detail). Run it again (off-market): python -m data_backup.snapshot external-drill --target $external --scratch-root E:\MarketMind-restore --force" }
 }
 if (-not $entry.ok) { exit 1 }
