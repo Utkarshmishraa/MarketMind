@@ -1,0 +1,106 @@
+"""T-3811 (owner live pass 17 Nov 2026: "verify content on ui ... data seems incorrect"): three served figures of the Trades
+page that were wrong. Fails on the old code:
+
+* the open row's Target was the trailing stop when the stop had moved up to a target's price ("Stop 125.25 Target
+  125.25"): the next target is beyond the price now AND beyond the stop;
+* "Kite M2M · Mon 16 Nov ₹0 from Kite" at 08:25 the next morning: Kite's day figures restart each morning, so a read
+  made on a later calendar day than the session is not that session's move (unknown from Kite; ours the labelled
+  fallback);
+* the portfolio risk read covered every account's legs whatever account the page showed: ``?account=`` now scopes it
+  and the answer names the accounts; each margin block names its account.
+
+Fixed rows shaped like the tracker's; a fixed clock; no Kite, no network, no orders."""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+import httpx
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from shared.contracts import kite_session
+from trades import portfolio_risk as pr
+from trades import view_parts
+from trades.kite_calcs import BasketMargins
+
+NOW = datetime(2026, 11, 14, 5, 0, tzinfo=timezone.utc)
+ROLES = (kite_session.KiteAccount("primary", "Account A", "tracked"),
+         kite_session.KiteAccount("second", "Account B (main)", "book"))
+
+
+def test_the_next_target_is_beyond_the_stop_in_force():
+    item = {"side": "BUY", "levels": {"targets": [116.55, 125.25, 139.7, 157.1]}}
+    assert view_parts._next_target(item, 122.45) == 125.25                  # the old answer: the stop's price
+    assert view_parts._next_target(item, 122.45, 125.25) == 139.7            # T-3811: beyond the stop too
+    assert view_parts._next_target(item, 110.0, 99.15) == 116.55             # an ordinary stop: unchanged
+    short = {"side": "SELL", "levels": {"targets": [90.0, 80.0, 70.0]}}
+    assert view_parts._next_target(short, 95.0, 90.0) == 80.0               # a short: below the price and the stop
+
+
+def _body() -> dict:
+    return {"day": {"date": "2026-11-16", "view": {"session": "2026-11-16", "words": "Mon 16 Nov", "is_today": False},
+                    "day_net": {"value": -149279.61, "charges": 3929.35, "m2m": {"gross": -73395.25}}},
+            "items": []}
+
+
+def _read(as_of: str) -> dict:
+    return {"body": {"net": [{"tradingsymbol": "SIMA", "m2m": 0.0, "account_id": "second"}], "as_of": as_of,
+                     "book_current": True, "book_session": "2026-11-16", "accounts_read": ["primary", "second"]},
+            "at": as_of, "error": None}
+
+
+def test_a_kite_read_of_the_next_morning_is_not_the_sessions_m2m(monkeypatch):
+    monkeypatch.setattr(kite_session, "ACCOUNTS", ROLES)
+    morning = view_parts.totals(_body(), [], "second", _read("2026-11-17T02:33:00+00:00"))["today"]   # Tue 08:03 IST
+    assert morning["m2m"] == -73395.25 and morning["m2m_source"] == "fills"   # was 0.0 "from Kite"
+    assert "restart each morning" in morning["m2m_kite_reason"]
+    evening = view_parts.totals(_body(), [], "second", _read("2026-11-16T14:00:00+00:00"))["today"]   # Mon 19:30 IST
+    assert evening["m2m"] == 0.0 and evening["m2m_source"] == "kite"          # the same day's read still counts
+
+
+def _leg(pid: str, account: str) -> dict:
+    return {"id": pid, "position_key": f"NFO|{pid}|NRML", "status": "OPEN", "kind": "OPTION", "underlying": "NIFTY",
+            "tradingsymbol": f"NIFTY{pid}", "exchange": "NFO", "side": "BUY", "quantity": 75, "lot_size": 75,
+            "expiry": "2026-11-24", "strike": 25000.0, "option_type": "CE", "avg_price": 100.0, "ltp": 100.0,
+            "price_at": NOW.isoformat(), "product": "NRML", "account_id": account, "opened_at": NOW.isoformat(),
+            "underlying_quote": {"ltp": 25000.0, "as_of": NOW.isoformat()}}
+
+
+class _Tracker:
+    cfg = None
+
+    def __init__(self, positions):
+        self.positions = positions
+
+    def _stored_open(self):
+        return {p["position_key"]: p for p in self.positions}
+
+
+class _Book:
+    def view(self, now=None):
+        return {"strategies": []}
+
+
+class _Clock:
+    def now(self):
+        return NOW
+
+
+def test_portfolio_risk_reads_only_the_chosen_account(monkeypatch):
+    monkeypatch.setattr(kite_session, "ACCOUNTS", ROLES)
+    transport = httpx.MockTransport(lambda request: httpx.Response(503, json={"detail": "SESSION_INVALID"}))
+    engine = pr.PortfolioRisk(_Tracker([_leg("A1", "primary"), _leg("B1", "second"), _leg("B2", "second")]), _Book(),
+                              clock=_Clock(), transport=transport,
+                              margins=BasketMargins(transport=transport, spawn=lambda fn: fn()))
+    app = FastAPI()
+    app.include_router(pr.portfolio_risk_router(engine))
+    client = TestClient(app)
+    legs = lambda body: sorted(n for u in body["greeks"]["by_underlying"] for n in u["legs"])   # noqa: E731
+    every = client.get(pr.ROUTE).json()
+    assert len(legs(every)) == 3 and "accounts" not in every                 # no choice: the old answer
+    b = client.get(pr.ROUTE, params={"account": "b"}).json()
+    assert len(legs(b)) == 2 and [a["label"] for a in b["accounts"]] == ["Account B (main)"]
+    assert list(b["margin"]) == ["second"] and b["margin"]["second"]["account"]["label"] == "Account B (main)"
+    both = client.get(pr.ROUTE, params={"account": "both"}).json()
+    assert len(legs(both)) == 3 and [a["letter"] for a in both["accounts"]] == ["a", "b"]
+    assert client.get(pr.ROUTE, params={"account": "zz!"}).status_code == 422
