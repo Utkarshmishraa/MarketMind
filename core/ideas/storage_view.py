@@ -245,6 +245,10 @@ def _backup_row(kind: str, name: str, limit_key: str | None, what: str, raw: dic
     if kind == "external":
         if row["state"] == "ok":
             return {**row, "level": "ok", "word": "Copied", "why": f"last copy {when}"}
+        if row["state"] == "failed":   # review 17 Nov: a failed copy step said "Never", as if it had never been tried
+            good = f"; last good {_ist_text(ok_at)}" if ok_at else "; no good copy recorded"
+            return {**row, "level": "act", "word": "Failed",
+                    "why": row["detail"] or f"the last copy at {when} failed{good}"}
         return {**row, "level": "check", "word": "Waiting" if row["state"] == "waiting" else "Never",
                 "why": row["detail"] or "no external-drive copy recorded"}
     if row["state"] == "failed":

@@ -19,11 +19,11 @@
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 17 Nov 06:13 IST · `68dcc00c` · not deployed: the deploy stopped · every service at 68dcc00c; no ticket names this commit
 - 17 Nov 05:25 IST · `7687faaf` · not deployed: the deploy stopped · jobs at 7687faaf; no ticket names this commit
 - 17 Nov 03:41 IST · `d1f2acbf` · collector deployed, check passed · collector at d1f2acbf; no ticket names this commit
 - 17 Nov 03:39 IST · `d1f2acbf` · deployed, check passed · T-3716, T-3728, T-3730, T-3735, T-3747, T-3748, T-3781, T-3787, T-3789, T-3793
 - 16 Nov 21:32 IST · `8e77c521` · deployed, check passed · T-3714, T-3726, T-3727, T-3729
-- 16 Nov 19:21 IST · `fc2185c7` · collector deployed, check passed · collector at fc2185c7; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (49):
