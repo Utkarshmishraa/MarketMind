@@ -12285,7 +12285,7 @@ code_constants:
      reason: "T-3662: the minute recorder's Kite budget plan: expiries recorded (T-599), indices kept every minute in a rotation, and the share of the quote target the recorder may take (ARCHITECT load control, UNCALIBRATED): request pacing with no trading value"}
   - {file: core/market_data/history_days.py, class: MATH, names: ["BAR_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
-  - {file: core/market_data/history_days.py, class: OPERATIONS, names: ["DEFAULT_MAX_DISK_MB", "MAX_BATCH_EXACT_CANDLES", "MAX_BATCH_EXACT_ENTRIES", "MAX_BATCH_MEMORY_CANDLES", "MAX_CALLERS", "MAX_EXACT_CANDLES", "MAX_EXACT_ENTRIES", "MAX_EMPTY_PIECES", "MAX_MEMORY_CANDLES", "ROW_OVERHEAD_BYTES"],
+  - {file: core/market_data/history_days.py, class: OPERATIONS, names: ["BATCH_DISK_SHARE", "DEFAULT_MAX_DISK_MB", "MAX_BATCH_EXACT_CANDLES", "MAX_BATCH_EXACT_ENTRIES", "MAX_BATCH_MEMORY_CANDLES", "MAX_CALLERS", "MAX_EXACT_CANDLES", "MAX_EXACT_ENTRIES", "MAX_EMPTY_PIECES", "MAX_MEMORY_CANDLES", "ROW_OVERHEAD_BYTES", "TOUCH_BATCH"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/market_data/kite.py, class: OPERATIONS, names: ["INSTRUMENTS_RETRY_S", "MAX_WAIT_CALLERS", "QUOTE_CACHE_TTL"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
