@@ -15,6 +15,9 @@ class Master:
         self.asked.append((exchange, day.isoformat(), symbol))
         return [{"instrument_token": {"SBIN": 779521, "NIFTY 50": 256265}[symbol]}] if symbol in ("SBIN", "NIFTY 50") else []
 
+    def latest(self, exchange, symbol, day):
+        return []
+
 
 class Cache:
     def __init__(self):

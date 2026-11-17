@@ -123,6 +123,12 @@ class ClosedMixin:
                 "limitations": ["Per-leg entry, exit and P&L come from the day's fills (FIFO, "
                                 f"{fills_basis.BASIS}); Kite's day-average price is never used.",
                                 "A closed leg without fills has an unknown P&L (null), never 0.",
+                                "What each net counts: one leg of one account (position_key), listed on the IST day "
+                                "of its last exit, from its first buy to its last sale. A leg carried over a night "
+                                "includes the lots it sold in earlier sessions (booked_earlier; their fills are in "
+                                "those sessions' records, not this record's fill list) and those sales' charges "
+                                "(charges_before); charges_since_entry_scope WITHOUT_EARLIER_SESSION_SALES marks a "
+                                "leg recorded before 17 Nov 2026 whose earlier charges were not kept.",
                                 "Net = gross - charges from config/costs.yaml (brokerage per executed order, STT, "
                                 "exchange, SEBI, stamp, GST); no slippage is added to real fills.",
                                 "A leg held into expiry carries its own settlement record (expiry_settlement), apart "
