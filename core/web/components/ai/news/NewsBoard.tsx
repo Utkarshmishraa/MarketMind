@@ -134,7 +134,7 @@ export function symbolChips(row: SymbolRow): RowChip[] {
   const top = row.stories[0];
   return [
     row.tie !== 'other' ? {key: 'tie', text: TIE_WORD[row.tie], tone: row.tie === 'position' || row.tie === 'holding' ? 'act' : 'dec', title: chipTitle(row.tie)} : null,
-    inAList(row.symbol, top) ? {key: 'list', text: 'In a list', tone: 'info', testid: 'news-in-list', title: `In a list: this story names ${top?.symbols.length} stocks and its headline does not name ${row.symbol}; it is mentioned, not about it.`} : null,
+    inAList(row.symbol, top) ? {key: 'list', text: 'In a list', tone: 'info', testid: 'news-in-list', title: `In a list: ${top?.symbols.length} stocks named, not ${row.symbol} in the headline. Not about it.`} : null,
     ...markChips(top?.marks ?? null),
     row.india ? {key: 'india', text: 'India effect', tone: 'info', title: chipTitle('india')} : null,
   ].filter(Boolean) as RowChip[];
