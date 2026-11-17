@@ -134,10 +134,6 @@ def keep_days() -> int:
 # transaction as the rows), so an unchanged day is never read twice; a changed day is read again. Technical bound, no
 # trading value: at most this many held option-leg rows (least recently used day reads leave first).
 DAY_READ_MAX_ROWS = 200_000
-# T-3982: the OI timeline sums this many strikes each side of the day's first nearest strike, a fixed set inside the
-# recorded ATM +-20 window, so the price can move this many strikes before a strike of the set leaves the window.
-# A display choice (half the recorded window), no trading value.
-TIMELINE_FIXED_STEPS = 10
 
 
 def _file_ident(path: Path) -> tuple[int, int] | None:
@@ -438,8 +434,8 @@ class SnapshotStore:
         T-3982 (live 17 Nov 2026: the line jumped 15-150 % whenever the nearest strike moved): each point summed the
         snapshot's header totals, i.e. the recorded window of ATM +-20 strikes, which moves with the price, so a strike
         entering or leaving the window looked like positions opening or closing. Now every point sums ONE fixed strike
-        set for the day (TIMELINE_FIXED_STEPS strikes each side of the day's first snapshot's nearest strike, inside the
-        recorded window), and puts vs calls is that set's ratio; a minute whose snapshot lacks any strike of the set has
+        set for the day (the inner half of the day's first snapshot's recorded window around its nearest strike), and
+        puts vs calls is that set's ratio; a minute whose snapshot lacks any strike of the set has
         no totals (not drawn). Each point names the set (sum_low / sum_high / sum_strikes)."""
         symbol = symbol.upper()
 
@@ -462,8 +458,13 @@ class SnapshotStore:
             ks = sorted(k for (k,) in conn.execute("SELECT DISTINCT strike FROM chain_rows WHERE snapshot_id = ?", (first[0],)))
             if len(ks) < 2 or first[1] is None:
                 return tuple(ks)
+            # the inner half of the first snapshot's own recorded window (ATM +-20 recorded -> +-10 summed), so the price can
+            # move half a window before a strike of the set leaves the recording; derived from the data, no tuning value
             step = min(b - a for a, b in zip(ks, ks[1:]))
-            return tuple(k for k in ks if abs(k - first[1]) <= TIMELINE_FIXED_STEPS * step + 1e-9)
+            each_side = min(sum(1 for k in ks if k < first[1]), sum(1 for k in ks if k > first[1])) // 2
+            if each_side == 0:                              # a window too small to halve: its own strikes, all of them
+                return tuple(ks)
+            return tuple(k for k in ks if abs(k - first[1]) <= each_side * step + 1e-9)
 
         def run(conn, strikes, chosen, args, newer=""):
             if not strikes:

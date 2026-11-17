@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-from market_data import snapshots
 from market_data.snapshots import SnapshotStore
 
 DAY = "2026-11-17"
@@ -40,7 +39,7 @@ def test_a_moving_nearest_strike_does_not_move_the_total(tmp_path):
     line = store.timeline("FINNIFTY", DAY, EXPIRY)
     assert len(line) == 5
     assert len({p["pe_oi"] for p in line}) == 1 and len({p["ce_oi"] for p in line}) == 1
-    fixed = [28200.0 + STEP * i for i in range(-snapshots.TIMELINE_FIXED_STEPS, snapshots.TIMELINE_FIXED_STEPS + 1)]
+    fixed = [28200.0 + STEP * i for i in range(-10, 11)]          # the inner half of the recorded ATM +-20 window
     assert line[0]["pe_oi"] == sum(oi_at(k) for k in fixed)
     assert (line[0]["sum_low"], line[0]["sum_high"], line[0]["sum_strikes"]) == (fixed[0], fixed[-1], len(fixed))
     assert line[0]["pcr"] == 1.0
