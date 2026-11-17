@@ -99,11 +99,18 @@ export function useGridCols(): number | null {
  * T-4030: the columns this grid draws, from its OWN width (fluidCols: one per layout.json grid.colMinW px), capped by
  * the page (gridColsFor). Read before the first paint and on every resize of the grid; null until the width is known.
  */
+/** T-4030 follow-up (gate 17 Nov 2026: a test renderer's grid node has no getBoundingClientRect and the measuring threw
+ *  from a mount effect): a node the grid can measure (a laid-out element in a browser). One that cannot be measured
+ *  keeps the CSS flow (ui.css .ui-grid[data-grid-flow]): no column count, no placement, never an error. */
+export const canMeasure = (el: unknown): el is HTMLElement => Boolean(el) && typeof getComputedStyle === 'function'
+  && typeof (el as HTMLElement).getBoundingClientRect === 'function' && typeof (el as HTMLElement).querySelectorAll === 'function';
+const rectOf = (el: Element) => (typeof el.getBoundingClientRect === 'function' ? el.getBoundingClientRect() : {left: 0, top: 0, height: 0});
+
 function useFluidCols(gridRef: React.RefObject<HTMLDivElement | null>, label: string): number | null {
   const [fit, setFit] = useState<{w: number; gap: number} | null>(null);
   useIsoLayoutEffect(() => {
     const grid = gridRef.current;
-    if (!grid) return undefined;
+    if (!canMeasure(grid)) return undefined;
     const read = () => {
       const next = {w: grid.clientWidth, gap: parseFloat(getComputedStyle(grid).columnGap) || LAYOUT.gap};
       setFit((prev) => (prev && prev.w === next.w && prev.gap === next.gap ? prev : next));
@@ -136,17 +143,17 @@ function useMasonry(gridRef: React.RefObject<HTMLDivElement | null>, cols: numbe
   const flow = useRef<Flow | null>(null);
   useIsoLayoutEffect(() => {
     const grid = gridRef.current;
-    if (!grid) return undefined;
+    if (!canMeasure(grid)) return undefined;   // the CSS flow draws the cards
     const cards = () => Array.from(grid.querySelectorAll<HTMLElement>(':scope > [data-card]'));
     // UI refinement X1: a card's own height (its head, body and foot), never the stretch levelColumns gave it
     const heightsOf = (els: HTMLElement[]) => els.map((el) => (el.style.minHeight
-      ? Math.ceil(Array.from(el.children).reduce((s, k) => s + k.getBoundingClientRect().height, 0) + (el.offsetHeight - el.clientHeight))
-      : Math.ceil(el.getBoundingClientRect().height)));
+      ? Math.ceil(Array.from(el.children).reduce((s, k) => s + rectOf(k).height, 0) + (el.offsetHeight - el.clientHeight))
+      : Math.ceil(rectOf(el).height)));
     if (!cols) {
       const cs = getComputedStyle(grid);
       const els = cards();
       const box = grid.getBoundingClientRect();
-      const read = flowPlaces(els.map((el) => { const r = el.getBoundingClientRect(); return {left: r.left - box.left - grid.clientLeft, top: r.top - box.top - grid.clientTop}; }),
+      const read = flowPlaces(els.map((el) => { const r = rectOf(el); return {left: r.left - box.left - grid.clientLeft, top: r.top - box.top - grid.clientTop}; }),
         els.map((el) => Number(el.dataset.cols) || 1), String(cs.gridTemplateColumns || '').trim().split(/\s+/).filter(Boolean).map(parseFloat),
         parseFloat(cs.columnGap) || LAYOUT.gap);
       flow.current = read ? {cols: read.cols, ids: els.map((el) => el.dataset.card || ''), heights: heightsOf(els), places: read.places} : null;
