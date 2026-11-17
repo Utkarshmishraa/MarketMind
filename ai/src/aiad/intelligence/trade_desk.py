@@ -91,6 +91,18 @@ ASK_CONTRACT_RULES = (
     "For this question the limit is 200 words."
 )
 
+# T-3808 (owner 17 Nov: "tell me about target and sl" got an SBIN card): a question about the user's own open
+# positions and live ideas. The figures are the Trades page's; the model only explains them, briefly and cleanly.
+ASK_OWN_RULES = (
+    " This question is about the user's own open positions and live ideas. 'positions' holds each open position as the "
+    "Trades page shows it: entry, now (price, its word and time), stop (the stop in force), target (the next target), "
+    "targets (the target ladder; hit_at is when one was reached), risk (the money at the stop, its text says what the "
+    "stop keeps or risks), keep (what keeping the gains would move) and word (its state, e.g. hold or stop hit). "
+    "'live_ideas' holds each open idea's entry, stop and targets. In two to four plain sentences say, for each one, "
+    "the entry, the stop and the next target, what the stop keeps or risks, and its state, with figures exactly as "
+    "given and times as given. No headings, no labels, no list markers, no numbers in brackets. Never say what to do."
+)
+
 # Rehearsal 9 Oct 2026: the desk answer echoed raw evidence keys ("decisions_today", "focus"). The prompt says not to;
 # this post-filter replaces any that slip through with plain words. Snake_case keys are replaced anywhere; the
 # single-word keys (focus, session, ...) only when written as a key (in backticks or quotes), never in prose.
@@ -177,6 +189,8 @@ def build_prompt(ctx: DeskContext, limit: int = PROMPT_CHARS) -> str:
     system = ASK_SYSTEM if ctx.evidence.get("purpose") == ASK_PURPOSE else SYSTEM   # T-2458: Ask's own prompt
     if system is ASK_SYSTEM and ctx.evidence.get("contract_question"):
         system = ASK_SYSTEM + ASK_CONTRACT_RULES
+    elif system is ASK_SYSTEM and ctx.evidence.get("own_question"):
+        system = ASK_SYSTEM + ASK_OWN_RULES
     base = f"{system}\n\nQUESTION: {ctx.question.strip()}\n\n"
     reserve = 0
     while True:

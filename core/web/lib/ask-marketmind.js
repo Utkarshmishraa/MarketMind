@@ -17,7 +17,8 @@ export const ASK_PATH = '/api/ideas/ask';
 export const ASK_STREAM_PATH = '/api/ideas/ask/stream';
 export const NOT_AVAILABLE = 'not available';
 const NOT_A_SYMBOL = new Set(['I', 'A', 'AI', 'IS', 'IT', 'OI', 'PCR', 'NSE', 'BSE', 'F&O', 'FNO', 'ATM', 'CE', 'PE',
-  'IST', 'TODAY', 'WHAT', 'WHY', 'HOW', 'THE', 'AND', 'NEWS', 'MY', 'SEBI', 'RBI', 'US', 'GDP', 'P&L', 'LTP', 'VIX']);
+  'IST', 'TODAY', 'WHAT', 'WHY', 'HOW', 'THE', 'AND', 'NEWS', 'MY', 'SEBI', 'RBI', 'US', 'GDP', 'P&L', 'LTP', 'VIX',
+  'SL', 'SLS', 'TGT', 'PNL']);   // T-3808: 'SL' is stop-loss, never a symbol
 
 /** An all-capitals word in the question that looks like a share or index name ("How is TATAMOTORS?"), else null. */
 export function symbolFromQuestion(question) {
@@ -85,7 +86,7 @@ export function askReducer(state, action) {
       ...(action.citation !== undefined ? {citations: [...t.citations, action.citation || {sources: [], facts: []}]} : {})}));
     case 'streamDone': return updateLast(state, (t) => ({provider: action.provider || null, withheld: action.withheld || null,
       reason: action.available === false && !t.sentences.length ? plainReason(action.reason) : null,
-      answerState: t.sentences.length ? 'ready' : 'unavailable'}));
+      answerState: t.sentences.length || action.clarify ? 'ready' : 'unavailable'}));   // T-3808: a clarifying question has no AI turn
     case 'streamCut': return updateLast(state, (t) => (t.sentences.length
       ? {answerState: 'ready', cut: STREAM_CUT_PLAIN} : {answerState: 'unavailable', reason: plainReason(action.reason)}));
     case 'done': return updateLast(state, (t) => ({answerState: t.reason && !t.sentences.length ? 'unavailable' : 'ready'}));
@@ -245,7 +246,7 @@ export function streamAction(event) {
     case 'facts': return {type: 'streamFacts', facts: event.facts};
     case 'start': return {type: 'streamStart', sources: event.sources, conversationId: event.conversation_id};
     case 'sentence': return typeof event.text === 'string' ? {type: 'sentence', sentence: event.text, citation: event.citation} : null;
-    case 'done': return {type: 'streamDone', provider: event.provider, withheld: event.withheld, available: event.available, reason: event.reason};
+    case 'done': return {type: 'streamDone', provider: event.provider, withheld: event.withheld, available: event.available, reason: event.reason, clarify: event.clarify === true};
     case 'error': return {type: 'streamCut', reason: event.message || event.code};
     default: return null;
   }
