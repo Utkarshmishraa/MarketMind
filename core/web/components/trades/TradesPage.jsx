@@ -22,6 +22,7 @@ import {useTradesView} from '@/hooks/useTradesView';
 import TradesList from './TradesList';
 import {ClosedFile, OpenFile} from './TradeFile';
 import {TargetsCard} from './OpenFacts';
+import CarryCheck from './CarryCheck';   // T-3772: the carry check of the selected open position
 import Results from './Results';
 import {GttDays} from './GttPlan';
 import Performance from './Performance';
@@ -87,6 +88,9 @@ export function tradesCards({view, selected, now, canTrack = false, history = nu
       body: open ? <OpenFile row={selected.row} now={now} canTrack={canTrack} ladder={false} /> : <ClosedFile row={selected.row} now={now} />}
     : {id: 'trade', title: 'Trade file', w: 2, body: <p className="ui-state" data-testid="no-trade">No trade yet: pick one in the list when there is.</p>};
   const ladder = open ? [{id: 'targets', title: 'Targets and stop', body: <TargetsCard row={selected.row} now={now} />}] : [];
+  // T-3772: the carry check (gap tonight, events before the next open, decay to the open, your hold rule), once built
+  const carry = open && selected.row.file?.carry_check ? [{id: 'carry', title: 'Carry check',
+    body: <CarryCheck read={selected.row.file.carry_check} />}] : [];
   // owner 7 Nov 2026: the Pullback read of the selected open position, labelled AI (the service's stored read only)
   const pullback = selected?.kind === 'open' ? [{id: 'pullback', title: 'Pullback read', chip: <Chip tone="info">AI</Chip>,
     body: <PullbackRead positionId={selected.row.id} />}] : [];
@@ -100,7 +104,7 @@ export function tradesCards({view, selected, now, canTrack = false, history = nu
   // UI spec TO12 (16 Nov: the re-entry fact was loose amber text above the list): the day's advisory lines, act now, first
   const advisories = hasDayNotes(parts.notes, now) ? [{id: 'advisories', title: 'Today’s advisories', urgency: 'act',
     body: <DayNotes notes={parts.notes} now={now} />, footer: 'Advisory only: nothing is blocked'}] : [];
-  return [...advisories, file, ...ladder, ...recover, ...pullback, alerts, risk];
+  return [...advisories, file, ...ladder, ...carry, ...recover, ...pullback, alerts, risk];
 }
 
 export function TradesView({view, loading, error, now, updating = false, selectedId, onSelect, onSync, syncing, syncMsg, canTrack = false, history = null, schedule = null,

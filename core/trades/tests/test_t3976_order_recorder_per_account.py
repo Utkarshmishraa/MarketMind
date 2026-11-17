@@ -128,7 +128,7 @@ def test_order_history_account_migration_on_an_old_shaped_database_keeps_rows_as
         conn.execute("PRAGMA user_version = 16")
     TradeRepository(path).initialize()
     with sqlite3.connect(path) as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 17 == MIGRATIONS[-1].version
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == MIGRATIONS[-1].version >= 17   # T-3772: + 18
         assert conn.execute("SELECT order_id, account_id FROM broker_orders").fetchall() == [("1001", "primary")]
         indexes = {r[1] for r in conn.execute("PRAGMA index_list(broker_orders)")}
     assert "idx_broker_orders_account" in indexes

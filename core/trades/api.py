@@ -137,7 +137,11 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     from trades.pullback_read import pullback_router
     _personal = PersonalTracker(_repo)  # personal trades: the user's own positions, evidence only (PERSONAL)
     from trades.trades_view import TradesView, trades_view_router
-    _view = TradesView(_personal)   # owner 8 Nov 2026: the Trades page's one prepared read, rebuilt on change
+    from trades.carry_check import CarryCheck
+    from trades.strategy_workbench import ideas_event_risk as _event_read
+    _carry = CarryCheck(_personal, events=_event_read)   # T-3772: the carry check, once a session at the carry time
+    _view = TradesView(_personal, carry=_carry)   # owner 8 Nov 2026: the Trades page's one prepared read, rebuilt on change
+    _carry.on_built = lambda: _view.on_change("carry_check")
     from trades.analytics_router import PreparedAnalytics, analytics_router
     _analytics = PreparedAnalytics(_personal)   # owner 10 Nov 2026: Performance by period, prepared when trades change
     # T-261 (ADR-2): the Tracker's loops run under the same supervisor as the Orchestrator's: a crash is logged with its
