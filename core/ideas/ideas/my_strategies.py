@@ -307,6 +307,16 @@ def due(settings: Settings, at: datetime, schedule=None) -> bool:
     return False
 
 
+def stock_close(day: date, schedule=None) -> datetime | None:
+    """T-4042 (live 17 Nov 2026: the lane read 124 stocks' "late" minute bars after 15:15): the continuous close of an F&O
+    stock's own segment (CM_CAS: 15:15 in the CAS era, then the closing auction) on ``day``. No stock candle after it is
+    judged or waited for. The era's time of the date (``any_day``: a replay of recorded bars proves its session); None
+    when no era covers the day (no cap)."""
+    sched = schedule or shared.session.load()
+    close = sched.close_time(day, "CM_CAS", any_day=True)
+    return sched.at(day, close) if close is not None else None
+
+
 def entry_window(settings: Settings, params: dict, day: date, strategy: Strategy | None = None) -> tuple[datetime, datetime] | None:
     """(the session's open, the last moment a candle's close may make an idea); None when the day cannot say (fails closed).
     T-3164, T-3165: a plan held overnight has no exit today, so it counts back from the F&O close instead of the plan exit."""
@@ -387,20 +397,25 @@ def _signal(strategy: Strategy, row: Row, at_close: datetime, verdict: dict, mem
 
 
 def scan(settings: Settings, rows: Iterable[Row], nifty: Sequence[Bar] | None, at: datetime,
-         seen: dict[tuple[str, str], datetime]) -> tuple[list[dict], dict]:
+         seen: dict[tuple[str, str], datetime], schedule=None) -> tuple[list[dict], dict]:
     """The signals of the candles that closed since this symbol and setup were last judged, and the pass's counts. ``seen``: the
-    caller's (family, symbol) -> last candle close judged (a restart judges one candle again; the route's signal id repeats it)."""
+    caller's (family, symbol) -> last candle close judged (a restart judges one candle again; the route's signal id repeats it).
+    T-4042: a stock is judged only up to its own segment's continuous close (``stock_close``), never on a candle of the
+    closing auction."""
     af = _af()
     live = settings.live()
     stats = {"symbols": 0, "judged": 0, "signals": 0, "no_data": 0, "failed": 0, "no_bars_today": 0, "by_family": {}}
     out: list[dict] = []
     day = at.astimezone(IST).date()
+    stocks_end = stock_close(day, schedule)
     for row in rows:
         stats["symbols"] += 1
         if not row.bars or row.bars[-1].session != day:
             stats["no_bars_today"] += 1
             continue
         known_to = min(at, row.bars[-1].ts + ONE_MINUTE)   # a series that lags judges only what it has closed
+        if not row.is_index and stocks_end is not None:
+            known_to = min(known_to, stocks_end)
         memo: dict = {}
         for strategy in live:
             if strategy.universe != "all" and not af.who_matches(strategy.universe, _facts(row, strategy, known_to)):

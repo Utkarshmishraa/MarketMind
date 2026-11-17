@@ -324,7 +324,9 @@ def data_item(data: dict) -> dict[str, Any]:
 def market_item(card: dict | None, source: dict | None, collection: dict | None, market_open: bool) -> dict[str, Any]:
     """Market data: the market-data service card (not answering = act now) and the data age it serves (system status
     ``data``: the newest NIFTY context, from Kite bars through market-data). While the market trades, older than its
-    limit or not reported = late (act now); a data-collection gap (the view's level ``act``) makes it watch."""
+    limit or not reported = late (act now); a data-collection gap (the view's level ``act``) makes it watch.
+    T-4042: ``market_trading`` is the index's own segment; while only F&O trades (``fo_trading``: the stocks' closing
+    auction) the F&O stream's newest update is judged by the same limit and the words name each segment's state."""
     if not card:
         return _item("market", WATCH, "Not on the board: the market data service is not on the operations board",
                      glance="Not on board")
@@ -343,6 +345,19 @@ def market_item(card: dict | None, source: dict | None, collection: dict | None,
         return _item("market", ACT, f"Not answering ({age_text}){gap}", glance="Not answering")
     trading = src.get("market_trading") if isinstance(src.get("market_trading"), bool) else market_open
     level = WATCH if view.get("level") == "act" else INFO
+    if not trading and src.get("fo_trading") is True:
+        # T-4042: the index (and the stocks it is made of) stopped at its own close, F&O trades on: the index feed is
+        # not late; the F&O feed is judged by the same limit, on the collector stream's newest update
+        segs = f" · {src['segments']}" if src.get("segments") else ""
+        fo = _num((view.get("stream") or {}).get("last_update_age_s"))
+        fo_text = "F&O stream: the last update time is not reported" if fo is None \
+            else f"F&O stream: last update {_duration(fo)} ago"
+        if fo is None or (budget is not None and fo > budget):
+            within = f", it should be within {_duration(budget)}" if budget is not None else ""
+            return _item("market", ACT, f"Late: {fo_text}{within}{segs}{gap}",
+                         glance=f"F&O late · {'age unknown' if fo is None else _short_age(fo)}")
+        return _item("market", level, f"{fo_text}; the index stopped at its close{segs}{gap}",
+                     glance="Collection gap" if gap else f"F&O live · {_short_age(fo)}")
     if trading:
         if age is None or (budget is not None and age > budget):
             within = f", it should be within {_duration(budget)}" if budget is not None else ""
