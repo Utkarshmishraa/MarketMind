@@ -111,5 +111,5 @@ export function registerRowOf(row) {
 export function gradeCounts(rows) {
   const by = g => rows.filter(r => r.grade === g).length;
   return [{key: 'proven', label: 'Proven', value: String(by('PROVEN'))}, {key: 'edge', label: 'Small edge', value: String(by('SMALL EDGE'))},
-    {key: 'none', label: 'No edge yet', value: String(by('NO EDGE'))}, {key: 'untested', label: 'Not tested', value: String(rows.filter(r => !r.grade).length)}];
+    {key: 'none', label: 'No edge', value: String(by('NO EDGE'))}, {key: 'untested', label: 'Not tested', value: String(rows.filter(r => !r.grade).length)}];
 }
