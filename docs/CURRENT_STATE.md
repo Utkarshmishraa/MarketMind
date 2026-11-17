@@ -26,7 +26,7 @@
 - 17 Nov 06:44 IST · `2bb37494` · not deployed: the deploy stopped · every service at 2bb37494; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (50):
+**Open P0/P1 tickets** (51):
 
 - T-3372 P0 (in review): 7 Dec 2026 session rules: 4 UNVALIDATED rows (close time, F&O close method, two windows); read the NSE implem…
 - T-3373 P0 (in progress): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
@@ -34,6 +34,7 @@
 - T-3726 P0 (in review): an option alert's plan stop never risks more than 35% of its premium; 1 tick slippage by default
 - T-3736 P0 (todo): Phase 0 live-check sweep 17-20 Nov: every fixed and deployed ticket checked live once, evidence recorded
 - T-3739 P0 (in review): Trades: account A closed total matches its fills (shows +4.23 lakh, the fills support +3.35 lakh)
+- T-3797 P0 (in progress): a deploy no longer starts the backtest rebuild at once: one rebuild a night, after deploys go quiet, with a s…
 - T-3394 P1 (todo): OWNER DECISION next week: separate, switched-off order service for live tests (per-trade owner approval, hard…
 - T-3647 P1 (todo): Training and job logs in plain words (owner 15 Nov: logs must always be user-understandable)
 - T-3673 P1 (in progress): FABLE FULL REVIEW + FUTURE ROADMAP: one ticket holding every future requirement (owner 16 Nov)
@@ -52,8 +53,7 @@
 - T-3740 P1 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
 - T-3741 P1 (todo): Execution cost measured per alert: bid, ask and depth at fire and +10/+30/+60 s, the owner's real fill, and a…
 - T-3743 P1 (todo): Automate the lead's manual steps: in-session live checks, DONE proposals, perf auto-close, night cleanup, bac…
-- T-3745 P1 (todo): Retire the NSE and BSE website API calls and yfinance in broker; candles from Kite only
-- … and 25 more (Development page)
+- … and 26 more (Development page)
 
 **Waits on the owner** (3; the Development page's Needs you rule):
 
