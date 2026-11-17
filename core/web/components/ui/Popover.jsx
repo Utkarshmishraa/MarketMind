@@ -27,12 +27,34 @@ export function holdsTypedText(box) {
 
 const elementOf = (item) => (typeof item === 'string' ? (typeof document === 'undefined' ? null : document.querySelector(item)) : item?.current || null);
 
+/** T-3938 (click audit 17 Nov 2026: the Status popover and the alerts panel stayed open on top of each other): the one
+ *  window event an opening popover, menu or panel sends; every other open one closes on it. */
+export const ONE_OPEN_EVENT = 'mm-popover-open';
+
+/** One popover open at a time, however it was opened (a press, a key, a script): when `open` turns true this one says so
+ *  and every other open one closes; while open it closes when another opens. */
+export function useOneOpen(open, onClose) {
+  const me = useRef(null);
+  if (me.current === null) me.current = {};
+  const latest = useRef(onClose);
+  latest.current = onClose;
+  useEffect(() => {
+    if (!open || typeof window === 'undefined') return undefined;
+    const onOther = (event) => { if (event.detail !== me.current) latest.current(); };
+    try { window.dispatchEvent(new CustomEvent(ONE_OPEN_EVENT, {detail: me.current})); } catch { /* no event: Esc and outside still close */ }
+    window.addEventListener(ONE_OPEN_EVENT, onOther);
+    return () => window.removeEventListener(ONE_OPEN_EVENT, onOther);
+  }, [open]);
+}
+
 /**
- * Esc (focus back to `returnTo`) and a press outside every element of `inside` close an open popover, menu or panel.
+ * Esc (focus back to `returnTo`) and a press outside every element of `inside` close an open popover, menu or panel;
+ * T-3938: so does another one opening (useOneOpen).
  * `inside` / `returnTo`: refs, or CSS selectors of elements another component draws (a trigger in the Strip).
  * A press outside does not close a panel that holds typed text (holdsTypedText); Esc does.
  */
 export function useDismiss(open, onClose, inside, returnTo) {
+  useOneOpen(open, onClose);
   const latest = useRef(onClose);
   latest.current = onClose;
   useEffect(() => {

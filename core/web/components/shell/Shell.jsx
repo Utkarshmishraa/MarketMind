@@ -37,7 +37,7 @@ import {ContractQuickViewDrawer, ContractQuickViewProvider} from '../chart/quick
 import AskLauncher from '../ask/AskLauncher';   // T-2524: the Ask panel and its model load on first use
 import {DrawerProvider} from '../ui/Drawer';
 import {EmptySessionContext} from '../ui/EmptyState';
-import {useDismiss} from '../ui/Popover';
+import {useDismiss, useOneOpen} from '../ui/Popover';
 import {tabTitle} from './model';
 import {setBaseTitle} from '@/components/alerts-global/tab-title';
 import {PAGES, SHORTCUTS, documentTitleFor, isTypingTarget, pageFor, pageTabs, pagesFor, testerPageAllowed} from './nav';
@@ -258,6 +258,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   }, [router]);
 
   const closeRail = useCallback(() => railDo('close'), []);
+  useOneOpen(rail.open, closeRail);   // T-3938: the alert panel is one of the header's popovers: one open at a time
   const toggleLearn = useCallback(() => setLearn((on) => { writeLearn(!on); return !on; }), []);
   const hideTitle = !KEEP_TITLE.has(pathname);
   // T-1475: the one Contract quick view of the app (opened from any page, the Alert box and the framed Desk)
