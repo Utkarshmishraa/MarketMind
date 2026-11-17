@@ -281,3 +281,37 @@ describe('the blocked state and the settings store', () => {
     expect(loadVoicePrefs({getItem: () => { throw new Error('blocked'); }})).toEqual(readVoicePrefs(null));
   });
 });
+
+describe('settings rows on System > Chrome notifications', () => {
+  it('one row per family; watch says it is silent today and stays off; samples are the real lines', async () => {
+    const {familyRows, SILENT_TODAY, DESKTOP_ONLY} = await import('../components/alerts-global/SoundSettings.jsx');
+    const rows = familyRows(null);
+    expect(rows.map((r) => [r.family, r.sounds, r.tone, r.voice, r.value])).toEqual([
+      ['trade', true, true, true, 'Tone and voice'], ['system', true, true, true, 'Tone and voice'], ['idea', true, true, true, 'Tone and voice'],
+      ['watch', false, false, false, 'Silent today']]);
+    expect(rows.find((r) => r.family === 'watch').sentence).toBe(SILENT_TODAY);
+    expect(familyRows({families: {trade: {voice: false}}})[0]).toMatchObject({tone: true, voice: false, value: 'Tone only'});
+    for (const s of [SILENT_TODAY, DESKTOP_ONLY, ...rows.map((r) => r.sentence)]) expect(s.length).toBeLessThan(100);
+  });
+  it('renders the blocked state with its one click, and a sample button per family', async () => {
+    const {renderToStaticMarkup} = await import('react-dom/server');
+    const {createElement} = await import('react');
+    const {SoundSettings} = await import('../components/alerts-global/SoundSettings.jsx');
+    const html = renderToStaticMarkup(createElement(SoundSettings));
+    expect(html).toContain('data-state="blocked"');
+    expect(html).toMatch(/The browser blocks alert sound and voice until one click on the page\.[\s\S]*Blocked[\s\S]*data-action="sound-allow"[^>]*>Allow sound</);
+    expect(html.match(/>Play a sample</g)).toHaveLength(4);
+    expect(html).toMatch(/Silent today[\s\S]*data-family="watch" data-sounds="false"/);
+    expect(html.match(/type="checkbox"/g)).toHaveLength(2 * 3 + 2);   // tone + voice for the three families that sound, voice + tones
+  });
+  it('a sample goes through the app\'s one audio (the hook\'s handler); none attached: not played', async () => {
+    const {createSoundToggle} = await import('../components/alerts-global/sound-toggle.js');
+    const t = createSoundToggle(), asked = [];
+    expect(await t.sample('idea')).toBe(false);
+    const detach = t.attach(() => {}, async (f) => { asked.push(f); return true; });
+    expect(await t.sample('idea')).toBe(true);
+    detach();
+    expect(await t.sample('trade')).toBe(false);
+    expect(asked).toEqual(['idea']);
+  });
+});

@@ -25,6 +25,10 @@ export const FAMILY_NAMES = Object.freeze({trade: 'Your trades', idea: 'New idea
  *  here ALSO sounds for its alerts that are not act now. Owner 17 Nov 2026: "service down and capture loss should also
  *  sound" -> 'system'. THE one line to change when the owner turns another family (watch) on. */
 export const SPEAKER_FAMILIES_BEYOND_ACT_NOW = Object.freeze(['system']);
+// the families whose alerts are act now (lib/alert-view.js actNowEffect: a verified idea, your money): they always reach the speaker
+const ACT_NOW_FAMILIES = Object.freeze(['trade', 'idea']);
+/** Whether a family's alerts reach the speaker at all today (the settings card says so for the others). Pure. */
+export const familySounds = (family, beyond = SPEAKER_FAMILIES_BEYOND_ACT_NOW) => ACT_NOW_FAMILIES.includes(family) || beyond.includes(family);
 
 // ── family of an alert effect (alerts-fx plan output) ───────────────────────────────────────────────────────────────
 const TRADE_EVENTS = new Set(['STOP_HIT', 'TARGET_HIT', 'PLAN_EXIT_REACHED', 'PLAN_EXIT_NEAR', 'PLAN_EXIT_OVERDUE', 'TIME_EXIT', 'EXPIRY_EXIT',
@@ -194,7 +198,7 @@ export function pickVoice(voices, name = '') {
 
 // ── the queue (pure) ────────────────────────────────────────────────────────────────────────────────────────────────
 export const IDEA_QUEUE_MAX = 30;   // ideas waiting to be said (they are said as one line anyway); your trades are never capped
-export const REPEAT_MS = 60_000;    // a trade alert left unacknowledged is said again after this
+export const REPEAT_MS = 60_000;    // a trade or system alert left unacknowledged is said again after this
 export const REPEAT_MAX = 5;        // ... at most this many times
 /** Bound the idea queue (id -> effect): the oldest beyond `max` are handled without sound (they stay listed). Returns
  *  the dropped ids. Never touches the trade queue. Pure on its input. */
@@ -311,7 +315,8 @@ export function createAlertVoice(env) {
       if (interrupt && env.speech?.cancel) env.speech.cancel();
       const out = familyOutput(prefs, utt.family);
       const secs = out.tone ? tone(utt.family, prefs.volume) : 0;
-      onAir = utt.family; until = now() + secs * 1000;
+      // on air until the tone ends and, with words to follow, until the speech engine has them (then speaking says so)
+      onAir = utt.family; until = now() + secs * 1000 + (out.voice ? 250 : 0);
       if (out.voice) {
         if (secs) later(() => words(utt.text, prefs), Math.round(secs * 1000) + 60);
         else words(utt.text, prefs);

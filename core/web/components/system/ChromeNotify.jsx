@@ -9,6 +9,7 @@ import {istClock} from '@/lib/ist-format';
 import {QUERY_KEYS, POLL_DEFAULTS} from '@/hooks/query-core';
 import GlanceRows from '@/components/ui/GlanceRows';
 import {DELIVERY_PATH, NEEDS_TAB, chromeState, disableChrome, enableChrome, onChromeState, sendChromeTest} from '@/components/alerts-global/chrome-notify';
+import {SoundSettings} from '@/components/alerts-global/SoundSettings';   // T-3832: the alert sound rows of this card
 import styles from './SystemScreens.module.css';
 
 export const useChromeState = () => useSyncExternalStore(onChromeState, chromeState, () => 'unsupported');
@@ -64,6 +65,7 @@ export function ChromeNotifyBody() {
         : state === 'off' ? <button type="button" className="ui-btn" data-action="chrome-on" onClick={() => { enableChrome(); }}>Enable Chrome notifications</button> : null}
     </p>
     {note ? <p role="status" className="ui-state">{note}</p> : null}
+    <SoundSettings />
   </div>;
 }
 
