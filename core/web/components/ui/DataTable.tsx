@@ -1,6 +1,6 @@
 'use client';
 import type {ReactNode, UIEvent} from 'react';
-import {useMemo, useState} from 'react';
+import {useEffect, useMemo, useState} from 'react';
 import styles from './ui.module.css';
 
 // T-1212: the one table. Columns say how to show a cell (`render`) and what to sort by (`sortValue`, a field read,
@@ -55,6 +55,14 @@ export interface DataTableProps<Row> {
   rowAttrs?: (row: Row) => Record<string, string | undefined>;
   /** data attributes of the wrap (data-chain-scroll, data-column-group). */
   wrapAttrs?: Record<string, string | undefined>;
+  /** T-3800 (owner 17 Nov 2026: "long infinite list of scroll"): show this many rows, then "Show N more" in steps of it
+   *  (never an inner scroll bar; virtualisation is off). The count resets when the number of rows changes (a filter). */
+  pageSize?: number;
+}
+
+/** T-3800: the rows a paged table shows after `pages` steps of `pageSize` (all of them without a page size). */
+export function pagedCount(total: number, pageSize: number | undefined, pages: number) {
+  return pageSize && pageSize > 0 ? Math.min(total, pageSize * Math.max(1, pages)) : total;
 }
 
 /** The group header cells over the shown columns: {label, span} runs (a column in no group gets an empty cell). */
@@ -110,7 +118,9 @@ export function visibleWindow(total: number, scrollTop: number, height: number, 
   return {start, end};
 }
 
-export default function DataTable<Row>({columns: all, rows, rowKey, label, initialSort, empty, onSortChange, virtualizeAbove = 200, height = 480, face, groups, rowAttrs, wrapAttrs}: DataTableProps<Row>) {
+export default function DataTable<Row>({columns: all, rows, rowKey, label, initialSort, empty, onSortChange, virtualizeAbove = 200, height = 480, face, groups, rowAttrs, wrapAttrs, pageSize}: DataTableProps<Row>) {
+  const [pages, setPages] = useState(1);
+  useEffect(() => { setPages(1); }, [rows?.length, pageSize]);
   const [sort, setSort] = useState<SortState | undefined>(initialSort);
   const [opened, setOpened] = useState<Record<string, boolean>>({});
   const {shown: columns, more} = useMemo(() => splitColumns(all, face), [all, face]);
@@ -125,8 +135,10 @@ export default function DataTable<Row>({columns: all, rows, rowKey, label, initi
   );
   if (!sorted.length) return <>{empty ?? null}</>;
 
-  const virtual = sorted.length > virtualizeAbove;
-  const {start, end} = virtual ? visibleWindow(sorted.length, scrollTop, height) : {start: 0, end: sorted.length};
+  const paged = Boolean(pageSize && pageSize > 0);
+  const shownCount = pagedCount(sorted.length, pageSize, pages);
+  const virtual = !paged && sorted.length > virtualizeAbove;
+  const {start, end} = virtual ? visibleWindow(sorted.length, scrollTop, height) : {start: 0, end: shownCount};
   const toggle = (key: string) => {
     const next = sort?.key === key ? {key, dir: sort.dir === 'asc' ? 'desc' as const : 'asc' as const} : {key, dir: 'asc' as const};
     setSort(next);
@@ -134,7 +146,15 @@ export default function DataTable<Row>({columns: all, rows, rowKey, label, initi
   };
   const onScroll = virtual ? (event: UIEvent<HTMLDivElement>) => setScrollTop(event.currentTarget.scrollTop) : undefined;
 
-  return (
+  const step = Math.min(pageSize || 0, sorted.length - shownCount);
+  const pager = paged && sorted.length > (pageSize || 0) ? (
+    <p className="ui-state" data-table-pager="" data-shown={shownCount} data-total={sorted.length}>
+      <span>Showing {shownCount} of {sorted.length}</span>
+      {step > 0 ? <> <button type="button" className="ui-btn" data-table-more="" onClick={() => setPages((n) => n + 1)}>Show {step} more</button></> : null}
+      {shownCount > (pageSize || 0) ? <> <button type="button" className="ui-btn" data-table-less="" onClick={() => setPages(1)}>Show fewer</button></> : null}
+    </p>
+  ) : null;
+  const table = (
     <div {...wrapAttrs} className={styles.tableWrap} data-ui="data-table" data-stack="phone" data-virtual={virtual ? 'true' : undefined}
       style={virtual ? {maxHeight: height, overflowY: 'auto'} : undefined} onScroll={onScroll}>
       <table className={styles.table} aria-label={label} aria-rowcount={sorted.length + 1} data-grouped={groups?.length ? 'true' : undefined}>
@@ -184,4 +204,5 @@ export default function DataTable<Row>({columns: all, rows, rowKey, label, initi
       </table>
     </div>
   );
+  return pager ? <>{table}{pager}</> : table;
 }
