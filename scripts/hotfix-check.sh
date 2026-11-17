@@ -121,6 +121,8 @@ fi
 # T-3652 (follow-up of T-3643): a web hotfix also runs the web type check, TypeScript only (the deploy's image build
 # fails on a TypeScript error the Vitest files never see), whatever deploy/ops.conf PLAYWRIGHT_OFF_UNTIL says
 [ -z "$TC" ] || check "web type check ($TC)" "$S/core/web" timeout 300 node "$S/scripts/web-typecheck.cjs" . &
+# T-3796: and the stylesheets through next build's own CSS pipeline (a CSS module selector with no local class)
+[ -z "$TC" ] || check "web CSS check" "$S/core/web" timeout 120 node "$S/scripts/web-csscheck.cjs" . &
 # T-2123: no Playwright and no next build in the release path (the deploy builds the image before it replaces anything;
 # the nightly full suite runs the specs); VITEST ALL = no unit test reaches a changed file, so every vitest file runs
 if [ "${VIT[*]:-}" = ALL ]; then check "mia-client vitest (all files)" "$S/core/web" timeout 600 ./node_modules/.bin/vitest run &
