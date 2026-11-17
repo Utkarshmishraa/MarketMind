@@ -20,6 +20,7 @@ from shared.contracts.numeric import parse_number
 VERDICT_WORDS = {"STOP": "stop hit", "STOP_HIT_RECORDED": "stop hit", "ALL_TARGETS": "targets hit",
                  "STOP_DOUBT": "price doubted",   # T-3910: a price through the stop the stop read does not believe
                  "TARGET_REACHED": "target hit", "WITHIN_RULES": "hold", "RULES_BROKEN_ADVISORY": "hold",
+                 "TARGETS_UNDER_AVERAGE": "hold",   # T-4031: targets at or past the average after adds: no hit
                  "HEDGE_LEG": "protection"}   # T-3356: a protective hedge leg (trades.hedges), judged by the pair
 CLOSED_DAYS = 30   # the closed trades listed: the last 30 calendar days (the list facts of each leg)
 
@@ -86,7 +87,10 @@ def open_row(item: dict) -> dict:
             "entry": parse_number(item.get("avg_price")), "now": now, "pnl": parse_number(item.get("pnl")),
             "pnl_pct": parse_number(item.get("pnl_pct")),
             "pnl_help": None if parse_number(item.get("pnl")) is not None else "No price read yet, so no P&L.",
-            "stop": stop, "target": None if expired else _next_target(item, now["price"], stop),
+            # T-4031: targets under the average after adds: the next target is the first one past the average
+            "stop": stop, "target": None if expired else (
+                parse_number(verdict.get("next_target")) if verdict.get("reason") == "TARGETS_UNDER_AVERAGE"
+                else _next_target(item, now["price"], stop)),
             "plan_exit": None if expired else plan, "expired": expired,
             "plan": {k: user.get(k) for k in ("stop", "targets", "exit_at", "source")},   # your own plan (the form)
             "opened_at": item.get("opened_at"), "carried": bool(item.get("carried")), "word": word,
