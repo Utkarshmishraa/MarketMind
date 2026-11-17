@@ -151,6 +151,12 @@ export function openPositions(groups, rows) {
   return {pairs, alone: (rows || []).filter(r => !inPair.has(String(r.id)))};
 }
 
+/** Owner 17 Nov 2026 ("hedged pair must be kept at bottom its blocking my trades"): the positions on their own come first,
+ * in the order the list gave them, and the hedged pairs last. */
+export function openOrder(positions) {
+  return [...(positions?.alone || []).map(row => ({kind: 'row', row})), ...(positions?.pairs || []).map(pair => ({kind: 'pair', pair}))];
+}
+
 export function ClosedRow({row, now, selected, onSelect, ready = false}) {
   // T-3811 (live 17 Nov: REVIEW READY on all 21 rows of one day): a trade not opened yet is marked on its row only by
   // its review state (data-review); the fold says the count once
@@ -216,8 +222,9 @@ export default function TradesList({view, error = '', now, selectedId, onSelect,
     {/* UI spec TO12: the day's advisory lines are the act-now card at the top of the grid (TradesPage tradesCards) */}
     {today ? <Fold id="trades-open" title={sortByRisk ? 'Open · most at risk first' : 'Open'} count={positions.pairs.length + positions.alone.length} newest={newestTime(open.map(r => r.opened_at))}>
       <PartState part={parts.open} what="your open positions" />
-      {positions.pairs.map(p => <HedgeGroup key={p.group.id} group={p.group} legs={p.legs} selectedId={selectedId} onSelect={onSelect} />)}
-      {positions.alone.map(r => <OpenRow key={r.id} row={r} now={now} selected={selectedId === r.id} onSelect={onSelect} />)}
+      {openOrder(positions).map(x => x.kind === 'pair'
+        ? <HedgeGroup key={x.pair.group.id} group={x.pair.group} legs={x.pair.legs} selectedId={selectedId} onSelect={onSelect} />
+        : <OpenRow key={x.row.id} row={x.row} now={now} selected={selectedId === x.row.id} onSelect={onSelect} />)}
       {parts.open?.state === 'ok' && !open.length ? <p className="ui-state" data-testid="no-open">No open position</p> : null}
     </Fold> : null}
     <Fold id="trades-closed" title={today ? `Closed · ${dayLabel}` : 'Closed · last 30 days'} count={closed.length} newest={newestTime(closed.map(r => r.exit_at))}>

@@ -7,7 +7,7 @@ import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup as render} from 'react-dom/server';
 import {nextAction, planLine} from '../components/trades/trades-extras';
 import {priceLadder} from '../components/trades/price-ladder';
-import {HedgeGroup, OpenRow, openPositions} from '../components/trades/TradesList';
+import {HedgeGroup, OpenRow, openOrder, openPositions} from '../components/trades/TradesList';
 
 const CODE = /\bT-\d|\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b/;
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
@@ -43,6 +43,8 @@ describe('Trades: a hedged pair is one position', () => {
     const {pairs, alone} = openPositions([GROUP], [FUT, PUT, solo]);
     expect(pairs).toHaveLength(1);
     expect(pairs[0].legs.map(r => r.id)).toEqual(['bf', 'bpe']);
+    // owner 17 Nov 2026: "hedged pair must be kept at bottom its blocking my trades": single positions first, pairs last
+    expect(openOrder({pairs, alone}).map(x => x.kind === 'pair' ? x.pair.group.id : x.row.id)).toEqual(['x', 'hedge:BANKNIFTY:LONG']);
     expect(alone.map(r => r.id)).toEqual(['x']);
     expect(openPositions([GROUP], [solo]).pairs).toEqual([]);   // every leg filtered out: no empty pair
     const picked = [];
