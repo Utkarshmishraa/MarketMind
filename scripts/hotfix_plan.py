@@ -116,15 +116,38 @@ def _reach(start: str, rev: dict[str, set[str]]) -> set[str]:
     return seen
 
 
+# T-4049 (17 Nov 2026: t2357-card-grid and t3663-page-packing read every stylesheet by path, so a CSS change did not
+# select them in the authors' runs and failed the gate): a unit test that lists folders is a "walker"; it runs when a
+# file of a kind it filters on (".css", "jsx?", ...) changes. Found by its text, so a new walker needs no list (the
+# Python walkers are guards: tests/ops/test_t1704_guard_manifest.py keeps them in tests/guards.txt).
+_WALK_RE = re.compile(r"\b(readdirSync|readdir|opendirSync|opendir|globSync|glob)\s*\(")
+
+
+def walks_kind(text: str, path: str) -> bool:
+    """A unit test (text) lists folders and filters on the kind of ``path`` (its extension; js/ts also as jsx?/tsx?)."""
+    ext = PurePosixPath(path).suffix.lstrip(".")
+    if not ext or not _WALK_RE.search(text):
+        return False
+    kinds = [re.escape(ext)] + ([re.escape(ext) + r"x\?"] if ext in ("js", "ts") else [])
+    return any(re.search(rf"(?<![\w-]){k}(?![\w-])", text) for k in kinds)
+
+
 def select_web(changed: list[str], sources: dict[str, str]) -> tuple[list[str], list[str]]:
     """(vitest files, uncovered changed files), relative to core/web / repo-relative. ``sources`` = every non-e2e file of
-    core/web (unit tests included). T-2123: Playwright specs are not selected (the nightly full suite runs them)."""
+    core/web (unit tests included). T-2123: Playwright specs are not selected (the nightly full suite runs them).
+    T-4049: also the unit tests that read a changed file by path (name it) or list its folder by kind (walks_kind), and
+    for a data file outside core/web (core/config/ui/layout.json) the unit tests naming it; neither changes which files
+    count as uncovered (the fail-safe "every vitest file" stays as it was)."""
     rev = importers(sources)
     unit = {f for f in sources if f.startswith("tests/") and ".test." in f}
     vitest: set[str] = set()
     uncovered: list[str] = []
     for full in changed:
-        if not full.startswith("core/web/") or full.startswith("core/web/tests/e2e/"):
+        if full.startswith("core/web/tests/e2e/"):
+            continue
+        if not full.startswith("core/web/"):
+            if not full.endswith(".py") and full.endswith(SRC_EXT):
+                vitest |= {t for t in unit if _mentions(sources[t], full)}
             continue
         f = full[len("core/web/"):]
         if f in unit:
@@ -137,9 +160,10 @@ def select_web(changed: list[str], sources: dict[str, str]) -> tuple[list[str], 
             # 17 Nov gate (7c2883c2): a file no module imports (server.mjs, the generated architecture.json) is tested by
             # the unit tests that name it; only a file nothing reaches or names runs every vitest file
             v = {t for t in unit if _mentions(sources[t], full) or _mentions(sources[t], f)}
-        vitest |= v
         if not v:
             uncovered.append(full)
+        vitest |= v
+        vitest |= {t for t in unit if _mentions(sources[t], full) or _mentions(sources[t], f) or walks_kind(sources[t], f)}
     return sorted(vitest), uncovered
 
 
@@ -424,6 +448,7 @@ def impact(changed: list[str], read, listdir, diff: str = "", guards: tuple[str,
     ps_tests = [f for f in listdir(PS_TESTS, (".ps1",)) if PurePosixPath(f).name.startswith("Test-")]
     node_tests = {f: read(f) for f in listdir("core/tests/", (".js",))}
     web_changed: list[str] = []
+    web_named: list[str] = []
 
     def whole(dir_prefix: str, why: str) -> None:
         hits = {t for t in tests if t.startswith(dir_prefix)}
@@ -458,6 +483,8 @@ def impact(changed: list[str], read, listdir, diff: str = "", guards: tuple[str,
             # import or path) is what can break: those tests, and the tests that reach a source still naming it, run
             chosen |= _naming_deleted(f, texts, tests, rev)
             continue
+        if not f.endswith(".py") and f.endswith(SRC_EXT):
+            web_named.append(f)   # T-4049: a client unit test may read it by path (select_web)
         hits: set[str] = set()
         if f.endswith(".py") and f.startswith(("core/", "ai/")):
             reached = _reach(f, rev)
@@ -493,11 +520,11 @@ def impact(changed: list[str], read, listdir, diff: str = "", guards: tuple[str,
                     ps |= set(ps_tests)
             else:
                 full.append(f"{f}: no test reaches it and it has no area suite (covered by the guard manifest only)")
-    if web_changed:
+    if web_changed or web_named:
         files = listdir("core/web/", SRC_EXT)
         sources = {x[len("core/web/"):]: read(x) for x in files
                    if not x.startswith(("core/web/tests/e2e/", "core/web/node_modules/", "core/web/.next/"))}
-        v, unc = select_web(web_changed, sources)
+        v, unc = select_web(web_changed + web_named, sources)
         vitest |= set(v)
         unc_src = unc
         if unc_src:

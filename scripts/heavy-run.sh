@@ -93,6 +93,13 @@ heavy_release_fast() {   # -> 0 + the one line while RELEASE_FAST_UNTIL (an IST 
   return 0
 }
 
+heavy_test_timeout() {   # -> seconds one pytest test may run in the gate and the precheck (T-4049; 0 = no limit)
+  # deploy/ops.conf GATE_TEST_TIMEOUT_S once its settings-registry row exists; 300 s = 5x the slowest test the gate has
+  # recorded (ai test_t3099_news_grouping, 58.5 s; ~/.cache/marketmind-gate/durations-impact-*.json, 17 Nov 2026)
+  local v; v="$(heavy__conf GATE_TEST_TIMEOUT_S 300)"
+  [[ "$v" =~ ^[0-9]+$ ]] && echo "$v" || echo 300
+}
+
 heavy_guards_key() {   # <tree id> <branch record file> -> the guard stamp key (scripts/guards.sh GUARDS_TREE_KEY)
   # T-2312: the tree and a digest of the branch record. The record names the commit, so a merge commit or the main merge
   # of a gated tree never matched. While RELEASE_FAST_UNTIL holds (owner, 12 Nov 2026) the key is the tree alone:

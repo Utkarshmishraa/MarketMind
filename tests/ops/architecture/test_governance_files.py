@@ -6,6 +6,8 @@ Branch protection (the owner as sole required reviewer, no auto-merge) is a GitH
 switches on; CODEOWNERS only takes effect once main requires code-owner review."""
 from __future__ import annotations
 
+import importlib.util
+import os
 import re
 import time
 
@@ -63,9 +65,24 @@ def test_dev_gate_runs_the_architecture_lane_on_every_push_within_budget():
     assert '-gt "$ARCH_LANE_BUDGET_S"' in DEV_GATE and 'failed+=("architecture lane budget")' in DEV_GATE
 
 
+def _lane_budget():
+    spec = importlib.util.spec_from_file_location("mm_lane_budget", ROOT / "scripts" / "lane_budget.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def test_one_index_build_fits_well_inside_the_lane_budget():
+    # T-4049 (17 Nov 2026: failed under a backtest rebuild's load, passed alone): judged at rest, the one rule of
+    # scripts/lane_budget.py; a fixed calibration beside the build says how much slower the machine is now
+    lb = _lane_budget()
+    procs = min(8, os.cpu_count() or 1)   # the build's own pool size (index.build)
+    before = lb.calibrate(procs)
     started = time.monotonic()
     idx = build(ROOT)
     seconds = time.monotonic() - started
+    after = lb.calibrate(procs)
     assert len(idx.py) > 400 and len(idx.js) > 100
-    assert seconds < INDEX_BUDGET_S, f"the code index took {seconds:.1f} s (budget {INDEX_BUDGET_S} s)"
+    factor, _ = lb.slowdown((before + after) / 2, f"index-{procs}")
+    ok, line = lb.judge("one code-index build", seconds, INDEX_BUDGET_S, factor)
+    assert ok, line
