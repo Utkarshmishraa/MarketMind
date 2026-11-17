@@ -60,6 +60,6 @@ def test_t1467_snapshot_outage_is_one_warning_per_symbol_and_a_recovery(caplog, 
     nifty = next(r for r in warnings if "symbol=NIFTY" in r.getMessage())
     line = text_line({"level": "WARNING", "message": nifty.getMessage(), "fields": {}})
     assert line.startswith("WARN  Option chain snapshot of NIFTY failed: KiteError")   # T-3807: no nested brackets
-    assert "Kite request failed: ReadTimeout" in line and "next try s 60" in line
+    assert "Kite request failed: ReadTimeout" in line and "trying again in 60 s" in line
     recovered = [r.getMessage() for r in caplog.records if r.getMessage().startswith("snapshot_failed_recovered")]
     assert len(recovered) == 2 and all("failures=4" in m for m in recovered)

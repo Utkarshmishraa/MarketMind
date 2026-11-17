@@ -275,15 +275,42 @@ def _render(message: str, event: str | None, fields: dict | None) -> tuple[str, 
         except (KeyError, IndexError, ValueError):   # a value is missing: the phrase up to its first placeholder
             text = re.split(r'[:(]?\s*\{', PHRASES[name])[0].rstrip(' :(')
             used = set()
+        nxt = next_steps(pairs, skip=used)
         extra = _tail((k, v) for k, v in pairs.items() if k not in used)
-        return text + said + (f' ({extra})' if extra else ''), used & set(fields)
+        return text + said + nxt + (f' ({extra})' if extra else ''), used & set(fields)
     if name and (m or event):
+        nxt = next_steps(pairs)
         extra = _tail(pairs.items())
-        tail = rest if not pairs else ''
-        if said:
-            return _words(name) + said + (f' ({extra})' if extra else ''), set()
-        return _words(name) + (f': {extra}' if extra else '') + (f' {tail}' if tail and not extra else ''), set()
+        tail = rest if not pairs and not nxt else ''
+        if said or (nxt and not extra):
+            return _words(name) + said + nxt + (f' ({extra})' if extra else ''), set()
+        return (_words(name) + (f': {extra}' if extra else '') + nxt
+                + (f' {tail}' if tail and not extra else '')), set()
     return message, set()
+
+
+# Gate 17 Nov ("(next try s 3, kept last good positions, repeats counted until recovered)" is not a sentence): the
+# retry state a line carries (shared.observability.incidents IncidentLog and its callers) as plain clauses after it
+KEPT_WORDS = {'last_good_positions': 'the last good positions stay on screen'}
+REPEAT_WORDS = {'counted_until_recovered': 'said once until it works again'}
+
+
+def next_steps(values: dict, skip=()) -> str:
+    """'; trying again in 3 s; the last good positions stay on screen; said once until it works again' from the
+    retry keys of ``values`` (next_try_s, retry_s, kept, repeats), which are removed from it; '' when there are none."""
+    out = []
+    for key in ('next_try_s', 'retry_s', 'retry_in_s'):
+        if key in values and key not in skip:
+            value = plain_value(key, values.pop(key))
+            if value:
+                out.append(f'trying again in {value} s')
+    if 'kept' in values and 'kept' not in skip:
+        kept = str(values.pop('kept'))
+        out.append(KEPT_WORDS.get(kept, f"kept: {kept.replace('_', ' ')}"))
+    if 'repeats' in values and 'repeats' not in skip:
+        repeats = str(values.pop('repeats'))
+        out.append(REPEAT_WORDS.get(repeats, f"repeats {repeats.replace('_', ' ')}"))
+    return ''.join(f'; {clause}' for clause in out)
 
 
 def _text(key: str, value) -> str:
@@ -318,7 +345,9 @@ def owner_line(rec: dict) -> tuple[str, str] | None:
             if hit:
                 return (level, words.format(*hit.groups())) if words else None
     words, used = _render(message, rec.get('event'), fields)
-    extra = _tail((k, v) for k, v in fields.items() if k not in used)
+    rest = {k: v for k, v in fields.items() if k not in used}
+    words += next_steps(rest)
+    extra = _tail(rest.items())
     if extra:
         words += f' ({extra})'
     # review 17 Nov (B1): an exception's last line (type and redacted message) stays on the owner line; its stack is the
