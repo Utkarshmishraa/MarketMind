@@ -121,9 +121,10 @@ def now_text(ltp: Any, *, closed: bool, at: Any = None, reason: Any = None) -> s
 
 
 def idea_now(item: dict) -> str:
-    """An idea's Now from its own quote (the gate's quote, else the display quote; a stock its equity quote)."""
-    entry_side, exit_side = desk_action.live_prices(item, display=True)
-    ltp = exit_side if exit_side is not None else entry_side
+    """An idea's Now from its own quote (the gate's quote, else the display quote; a stock its equity quote): the one
+    price the card calls now (desk_view_facts.now_price, T-3918), the same as its alert line's."""
+    from ideas import desk_view_facts
+    ltp = desk_view_facts.now_price(item)
     q = next((x for x in (item.get("liquidity"), item.get("quote_display"), item.get("equity_quote")) if isinstance(x, dict)), {})
     state = str(q.get("state") or "").upper()
     return now_text(ltp, closed=state in ("MARKET_CLOSED", "LAST_TRADE"), at=q.get("as_of"),

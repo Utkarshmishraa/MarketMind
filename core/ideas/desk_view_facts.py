@@ -82,14 +82,22 @@ def rr(lv: dict, item: dict | None = None) -> str | None:
     return " · ".join(shown) or None
 
 
+def now_price(item: dict) -> float | None:
+    """T-3918 (live 17 Nov 2026: every option card read 'Now 124.00' in its numbers and 'Alert ..., now 124.60' in its
+    lines, the bid against the ask): the ONE price an idea card calls now, what a new entry would pay at this quote
+    (the ask for a buy, the bid for a sell; a stock its last price; desk_action.live_prices), the other side when that
+    side is missing. The numbers' Now and the alert line both read it."""
+    entry_side, exit_side = desk_action.live_prices(item, display=True)
+    return _num(entry_side) if _num(entry_side) is not None else _num(exit_side)
+
+
 def alert_vs_now(item: dict, lv: dict, ready: bool = False) -> str | None:
     """'alert 110.55, now 116.33 (+5.2%)': the alert price against the price now (an entry card with both). T-3842 (owner
     17 Nov 2026: a Midcap call read Ready while its premium sat 6 % under the alert price): a Ready card whose price
     moved against its side says so first, side-signed ('Ready · 6.1 % under the alert price: ...' for a buy, 'over'
     for a sell)."""
     entry = _num(lv.get("entry"))
-    now_in, _ = desk_action.live_prices(item, display=True)
-    now_in = _num(now_in)
+    now_in = now_price(item)
     if entry is None or now_in is None or entry <= 0:
         return None
     pct = (now_in - entry) / entry * 100
