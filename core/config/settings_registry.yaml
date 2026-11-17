@@ -12053,6 +12053,12 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/reliability_day.py, class: OPERATIONS, names: ["TTL_SECONDS", "SNAPSHOT_TIMEOUT_S", "MAX_HTTP_ROWS", "MAX_CACHED_DAYS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/reliability_day.py, class: DISPLAY, names: ["DEPLOY_MATCH_BEFORE", "DEPLOY_MATCH_AFTER"],
+     reason: "T-3809 (review 17 Nov): how close a deploy must finish to a service restart for the System page to count that restart as the deploy's (the probe interval before it, the deploy's smoke and checks after it); information only, no trading value, no gate reads them"}
+  - {file: core/ideas/batch_health.py, class: OPERATIONS, names: ["REDEPLOY_WAIT_HOURS", "NIGHT_AFTER_SLOT_HOURS"],
+     reason: "T-3809 (review 17 Nov): how long a job failure fixed by a jobs deploy is a warning before it is an incident again (24 h, or the night after its next after-close slot); operations wording of the System page, no trading value"}
+  - {file: core/ideas/storage_view.py, class: DISPLAY, names: ["CAP_CEILING"],
+     reason: "T-3809 (review 17 Nov, UNCALIBRATED): a size-capped store's file may exceed its cap by index and free pages up to this multiple before System > Storage says check; information only, no trading value"}
   - {file: core/ideas/reliability_day.py, class: DISPLAY, names: ["WITHDRAWN_WITHIN_S", "AFTER_RESTART_S", "MIN_READS", "MEMORY_WARM_UP_S"],
      reason: "T-2443: the windows the System > Health daily reliability numbers count in (reliability review 30 Oct: alerts withdrawn within 60 s, first reads in the 5 minutes after a restart, at least 5 reads before a restart is judged); information only, no trading value, no gate reads them"}
   - {file: core/ideas/room_today.py, class: DISPLAY, names: ["NEAR_SHARE", "MAX_RUPEES"],

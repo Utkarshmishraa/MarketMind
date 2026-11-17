@@ -47,11 +47,13 @@ export function storeRows(view, now = Date.now()) {
   return list(view?.stores).map(s => {
     const level = s.level in TONE ? s.level : 'check';
     const dated = s.state === 'ok' && s.first_day && s.last_day;   // a store that was not read holds no known days
-    const held = dated ? spanText(s.span_days) : null;
+    // T-3809: the service's own words when it counts sessions ("6 sessions + 3 other days") or finds the store empty by
+    // design; else the calendar span
+    const held = s.held_text ? String(s.held_text) : dated ? spanText(s.span_days) : null;
     const range = dated
       ? (s.first_day === s.last_day ? dayText(s.last_day, year) : `${dayText(s.first_day, year)} – ${dayText(s.last_day, year)}`) : '';
     const growth = num(s.growth_bytes_per_day);
-    const kept = s.kept_forever ? 'Forever' : num(s.kept_days) ? `${s.kept_days} days` : s.kept_limit ? `Up to ${s.kept_limit}` : 'See rule';
+    const kept = s.kept_forever ? 'Forever' : s.kept_text ? String(s.kept_text) : num(s.kept_days) ? `${s.kept_days} days` : s.kept_limit ? `Up to ${s.kept_limit}` : 'See rule';
     return {
       id: s.id, name: s.name || s.id, level, tone: TONE[level], word: LEVEL_WORD[level],
       held: held || (s.state === 'ok' ? 'Not dated' : '—'), range, size: sizeText(s.bytes),
@@ -218,7 +220,7 @@ export function storeKind(store) {
 
 /** A store row's short facts for its card face: days held, how long it is kept, growth a day (a few words each). */
 export function storeFacts(row) {
-  const held = row.held === '—' ? 'days unknown' : row.held === 'Not dated' ? 'not dated' : `${row.held} held`;
+  const held = row.held === '—' ? 'days unknown' : row.held === 'Not dated' ? 'not dated' : row.held === 'empty' ? 'empty now' : `${row.held} held`;
   const kept = row.kept === 'Forever' ? 'kept forever' : row.kept === 'See rule' ? 'kept by its rule' : `kept ${row.kept.replace(/^Up to/, 'up to')}`;
   return [
     {key: 'held', text: held, title: row.range || undefined},

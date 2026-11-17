@@ -266,6 +266,12 @@ def measure_store(store: dict, root: Path, listing: dict[str, list], config_dir:
             for rel, size, mtime in listing.get(v) or []:
                 if matches(rel, store.get("paths")) and not matches(rel, store.get("exclude")):
                     files.append((v, rel, size, mtime))
+        if not files and store.get("empty_ok"):
+            # T-3809 (System page 17 Nov: "Raw capture spool: days unknown"): a store that is empty by design between
+            # sessions is an empty store with its reason, not a missing one
+            return {**out, "state": "ok", "bytes": 0, "files": 0, "first_day": None, "last_day": None, "span_days": None,
+                    "days_with_data": 0, "recent_bytes_by_day": {}, "reason": str(store["empty_ok"]),
+                    "empty_by_design": True}
         if not files:
             return {**out, "state": "missing", "bytes": 0, "files": 0,
                     "reason": f"nothing found at {', '.join(store.get('paths', []))} in {', '.join(vols)}"}
@@ -306,8 +312,11 @@ def measure_store(store: dict, root: Path, listing: dict[str, list], config_dir:
         recent_from = (date.fromisoformat(today) - timedelta(days=RECENT_DAYS - 1)).isoformat()
         return {**out, "state": "ok", "bytes": sum(f[2] for f in files), "files": len(files),
                 "first_day": first, "last_day": last, "span_days": span, "days_with_data": days_with_data,
+                # T-3809: the dated days themselves (newest 60), so the view counts the sessions a store holds
+                "dated_days": sorted(d for d in dated if d <= today)[-60:],
                 "recent_bytes_by_day": {d: b for d, b in sorted(dated.items()) if d >= recent_from},
-                "reason": None if first else "no date could be read from this store"}
+                "reason": None if first else ("not dated: its files carry no day, so only its size is measured"
+                                              if kind == "none" else "no date could be read from this store")}
     except Exception as exc:  # noqa: BLE001 - one store's failure is that store's row, never the whole survey
         return {**out, "state": "failed", "reason": f"{type(exc).__name__}: {str(exc)[:200]}"}
 
@@ -381,7 +390,7 @@ def _kind_row(last: dict | None, last_ok: dict | None, **extra) -> dict:
             "detail": _words(last.get("detail")), **extra}
 
 
-def backups(copies: Path, nightly: Path) -> dict:
+def backups(copies: Path, nightly: Path, now: datetime | None = None) -> dict:
     """The newest result of each copy kind (and the newest good one), from the two result files."""
     rows = _jsonl(copies)
     after, after_ok = _last(rows, lambda r: r.get("mode") == "after-close")
@@ -392,7 +401,7 @@ def backups(copies: Path, nightly: Path) -> dict:
         "after_close": _kind_row(after, after_ok, day=(after or {}).get("day"), files=(after or {}).get("files")),
         "safety": _kind_row(safety, safety_ok, databases=(safety or {}).get("databases")),
         "nightly": _kind_row(snap, snap_ok, snapshot=(snap or {}).get("snapshot")),
-        "external": external_row(rows, snaps),
+        "external": external_row(rows, snaps, now),
     }
 
 
@@ -415,14 +424,73 @@ def _step_state(row: dict) -> str:
     return "ok" if row.get("exit") == 0 or row.get("ok") is True else "failed"
 
 
-def external_row(copies_rows: list[dict], nightly_rows: list[dict]) -> dict:
+def _ist_clock(at) -> str:
+    parsed = _parse_time(str(at or ""))
+    return parsed.astimezone(IST).strftime("%d %b %H:%M") if parsed else "an unknown time"
+
+
+# T-3809: the nightly task may run this long after its start (deploy/docker/Install-NightlySnapshot.ps1 limit 4 h 30 min)
+NIGHTLY_RUN_HOURS = 4.5
+
+
+def _newest_run_row(name: str, row: dict, run: dict | None, now: datetime) -> tuple[str, dict]:
+    """T-3809 (System page 17 Nov 2026: the restore check and the archive copy read "failed" from 16 Nov while that
+    night's run was still on its way to them): a nightly step's newest row older than the newest nightly run did not
+    happen in that run, so the step is shown for the NEWEST run: still running (inside the task's time) or not reached
+    (the run ended before it), with its earlier result named, never the old result as today's."""
+    run_at = _parse_time(str((run or {}).get("at") or ""))
+    row_at = _parse_time(str(row.get("at") or ""))
+    if run_at is None or row_at is None or row_at >= run_at:
+        return _step_state(row), row
+    before = f"its previous result ({_ist_clock(row.get('at'))}) was {_step_state(row)}"
+    if (now - run_at).total_seconds() < NIGHTLY_RUN_HOURS * 3600:
+        return "running", {"at": run.get("at"), "detail": f"{name}: the nightly run that started "
+                           f"{_ist_clock(run.get('at'))} IST has not reached it yet; {before}"}
+    return "failed", {"at": run.get("at"), "detail": f"{name} did not run in the nightly run that started "
+                      f"{_ist_clock(run.get('at'))} IST (the run ended before it); {before}"}
+
+
+# Review 17 Nov (S2): how long a nightly step may go without a good result before its waiting is act now: the copies
+# 48 h (owner: E: holds a backup at all times); the restore drill runs every EXTERNAL_DRILL_EVERY_DAYS (7) in a night
+# with time, so 10 days
+WAIT_LIMIT_HOURS = {"restore check of the copies on the drive": 240.0}
+WAIT_LIMIT_DEFAULT_HOURS = 48.0
+
+
+def _escalated(name: str, state: str, row: dict, history: list[dict], now: datetime) -> tuple[str, dict]:
+    """A step that waited (the hold, the task's end, no time to finish) is failed once it waited two nights in a row or
+    its last good result is older than its limit; else unchanged."""
+    # an explicit wait (the hold, the task's end, no time) of any step; a drive not connected only for the drill (the
+    # copies have their own act-now row when the watchdog finds the drive missing)
+    if state != "waiting" or (row.get("state") != "waiting" and name not in WAIT_LIMIT_HOURS):
+        return state, row
+    limit = WAIT_LIMIT_HOURS.get(name, WAIT_LIMIT_DEFAULT_HOURS)
+    # review 17 Nov (2nd): the drill waits by design on most weekday nights: only its age counts (as in the script)
+    twice = name not in WAIT_LIMIT_HOURS and len(history) >= 2 and history[-2].get("state") == "waiting"
+    good = next((r for r in reversed(history) if _step_state(r) == "ok"), None)
+    good_at = _parse_time(str((good or {}).get("at") or ""))
+    old = good_at is None or (now - good_at).total_seconds() > limit * 3600
+    if not (twice or old):
+        return state, row
+    since = f"its last good result is from {_ist_clock(good.get('at'))} IST" if good else "it has no good result recorded"
+    why = "waited two nights in a row" if twice else "has not succeeded"
+    return "failed", {**row, "detail": f"{name} {why}; {since} (limit {limit:g} h). Last: {row.get('detail') or ''}"}
+
+
+def external_row(copies_rows: list[dict], nightly_rows: list[dict], now: datetime | None = None) -> dict:
     """The external drive's state from the newest row of each step that writes to it: failed when any step's newest row
-    failed (named in plain words with the command to run it again), waiting when the drive was not attached, else ok."""
+    failed (named in plain words with the command to run it again), running while the newest nightly run has not
+    reached a step, waiting when the drive was not attached, else ok."""
+    now = now or datetime.now(timezone.utc)
+    run = next((r for r in reversed(nightly_rows) if "ok" in r and r.get("event") is None), None)
     steps = []
     for where, pick, name in EXTERNAL_STEPS:
-        row = next((r for r in reversed(copies_rows if where == "copies" else nightly_rows) if pick(r)), None)
+        history = [r for r in (copies_rows if where == "copies" else nightly_rows) if pick(r)]
+        row = history[-1] if history else None
         if row:
-            steps.append((name, _step_state(row), row))
+            state, row = (_newest_run_row(name, row, run, now) if where == "nightly" else (_step_state(row), row))
+            state, row = _escalated(name, state, row, history, now)
+            steps.append((name, state, row))
     if not steps:
         return {"state": "none", "at": None, "detail": "no external-drive copy recorded"}
     failed = [s for s in steps if s[1] == "failed"]
@@ -435,6 +503,9 @@ def external_row(copies_rows: list[dict], nightly_rows: list[dict]) -> dict:
             rerun = f"; run it again: {row['rerun']}" if row.get("rerun") else ""
             parts.append(f"{name} failed: {why}{rerun}")
         return {"state": "failed", "at": at, "detail": _words("; ".join(parts), 480), "steps": _steps(steps)}
+    running = [s for s in steps if s[1] == "running"]
+    if running:
+        return {"state": "running", "at": at, "detail": _words(running[0][2].get("detail"), 480), "steps": _steps(steps)}
     if waiting:
         return {"state": "waiting", "at": at, "detail": _words(waiting[-1][2].get("detail")), "steps": _steps(steps)}
     newest = max(steps, key=lambda s: str(s[2].get("at") or ""))

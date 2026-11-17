@@ -1700,6 +1700,46 @@ def log_copy_step(inspect: list[dict] | None, data_root: Path, conf: dict, now: 
                              budget=LOGCOPY.max_bytes(conf))
 
 
+DEPLOY_LOG = ROOT / "local-data" / "deploy-smoke" / "deploy-log.tsv"
+DEPLOYS_FILE = "deploys.json"     # read by core/ideas/reliability_day.py deploys (the watchdog folder is mounted read-only)
+DEPLOYS_KEEP_LINES = 400
+
+
+def deploys_step(state_dir: Path, *, log: Path = DEPLOY_LOG, dry_run: bool = False) -> dict:
+    """T-3809 (System page 17 Nov: "app restarts 9, service restarts 25" with no way to tell a deploy from a crash; the
+    deploy record is written on the host where no service can read it): the deploy record's newest rows as JSON in the
+    watchdog folder, rewritten only when the record changed. Each row: when (ISO), sha, what was deployed (all, one
+    service, collector), the lane (deploy/gate, hotfix, emergency, auto-rollback) and whether it reached the stack
+    (DEPLOYED / ROLLBACK). No paths, no evidence folders."""
+    import re
+    try:
+        info = log.stat()
+    except OSError:
+        return {"written": False, "why": "no deploy record on this machine"}
+    target = state_dir / DEPLOYS_FILE
+    try:
+        if json.loads(target.read_text(encoding="utf-8")).get("source_mtime") == info.st_mtime:
+            return {"written": False, "why": "unchanged"}
+    except (OSError, ValueError):
+        pass
+    rows = []
+    for line in log.read_text(encoding="utf-8-sig", errors="replace").splitlines()[-DEPLOYS_KEEP_LINES:]:
+        part = line.split("\t")
+        if len(part) < 4 or not re.match(r"^\d{4}-\d{2}-\d{2}T", part[0]):
+            continue
+        status = part[3]
+        rows.append({"at": part[0], "sha": part[1][:9], "target": part[2], "lane": part[5] if len(part) > 5 else "",
+                     "reached": status.startswith("DEPLOYED") or status.startswith("ROLLBACK"),
+                     "rollback": status.startswith("ROLLBACK")})
+    if dry_run:
+        return {"written": False, "rows": len(rows)}
+    state_dir.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(target.name + ".tmp")
+    tmp.write_text(json.dumps({"schema": "mm.deploys.v1", "source_mtime": info.st_mtime, "rows": rows}), encoding="utf-8")
+    os.replace(tmp, target)
+    return {"written": True, "rows": len(rows)}
+
+
 def storage_step(data_root: Path, conf: dict, now: datetime, *, dry_run: bool, allow_survey: bool = True, docker=None,
                  survey_mod=None, schedule_fn=_load_schedule, volumes_file: Path = VOLUMES_FILE,
                  day_logs: dict | None = None, drive_exists=None) -> dict:
@@ -2721,6 +2761,10 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
                                     else LOGCOPY.storage_body(day_logs))
     except Exception as exc:   # noqa: BLE001
         storage_note = {"surveyed": False, "error": f"{type(exc).__name__}: {exc}"[:200]}
+    try:   # T-3809: the deploy record for System > Daily reliability; never breaks a watchdog run
+        deploys_note = deploys_step(state_dir, dry_run=dry_run or data_root != DATA_ROOT)
+    except Exception as exc:   # noqa: BLE001
+        deploys_note = {"written": False, "error": f"{type(exc).__name__}: {exc}"[:200]}
     try:   # T-1661: never breaks a watchdog run; tests (another data_root) only decide, nothing starts or is written
         perf_note = _perf().perf_step(conf, state_dir, data_root.parent / "perf-probe", ROOT, now,
                                       dry_run=dry_run or data_root != DATA_ROOT,
@@ -2820,7 +2864,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
               "deploying": deploying,
               "ai_mode": ai_host["mode"], "ai_mode_error": ai_host["error"],
               "ai_warm": model_load, "actions": actions,
-              "disk": disk, "storage": storage, "kernel": kernel, "storage_survey": storage_note,
+              "disk": disk, "storage": storage, "kernel": kernel, "storage_survey": storage_note, "deploy_record": deploys_note,
               "memory": memory, "memory_series": memory_series, "heavy_work": heavy_work,
               "day_logs": {k: v for k, v in day_logs.items() if k != "services"}, "ai_demand": ai_demand,
               "memory_series_limits": {k: v for k, v in memory_series_conf(conf).items() if k != "keep_days"}}

@@ -106,6 +106,7 @@
     {"id": "raw-spool", "name": "Raw capture spool", "volume": "replay-data", "paths": ["market_minds/raw_spool/**"],
      "holds": "today's raw packets as received, waiting to become the raw Parquet day",
      "dates": {"kind": "names"},
+     "empty_ok": "empty between sessions: after the close each day's packets become the raw Parquet day (Raw market capture) and leave the spool",
      "retention": {"kept": "forever", "why": "a spool file is removed only after its raw Parquet file re-reads with exactly as many rows (a format move, not a deletion of data)"}},
     {"id": "capture-coverage", "name": "Capture coverage", "volume": "replay-data", "paths": ["market_minds/capture/**"],
      "holds": "each day's subscribed-vs-intended F&O coverage record and keep ledger (the contracts held for positions, ideas, idea cards and lane picks: their raw ticks are kept forever, T-3302)",

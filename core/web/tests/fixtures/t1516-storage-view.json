@@ -78,7 +78,7 @@
    "level": "check",
    "name": "Disk file compact",
    "schedule": "every 7 days from Saturday 10:00 IST",
-   "why": "no compact has succeeded yet (every 7 days from Saturday 10:00 IST); last try 23 Oct 11:00: Refused: 8 container(s) still run."
+   "why": "no compact has succeeded yet (every 7 days from Saturday 10:00 IST); last try 23 Oct 11:00: Refused: 8 container(s) still run.. It tries every hour and runs only with every container stopped and no tests in WSL, which on a trading day leaves almost no time; it runs by itself when the stack rests on a day off. To run it once: scripts\\mm.ps1 rest, then in a PowerShell opened as administrator: powershell -NoProfile -ExecutionPolicy Bypass -File D:\\MarketMind\\deploy\\docker\\Compact-Disks.ps1, then scripts\\mm.ps1 start"
   }
  ],
  "disks": [
@@ -156,6 +156,7 @@
    "kept_days": 3,
    "kept_forever": false,
    "kept_limit": null,
+   "kept_text": "3 days + today",
    "last_cleanup": {
     "at": "2026-10-16T10:30:00+00:00",
     "by": "the live-signals engine, once a day after the close (every day, weekends too)",

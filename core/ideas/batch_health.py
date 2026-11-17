@@ -13,9 +13,10 @@ Opening this view never runs a job, downloads anything or calls a broker.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import re
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 from urllib.parse import urlparse
@@ -209,6 +210,48 @@ def _ban_route(events_config: dict) -> str | None:
 WORKER_INCIDENT_EVENTS = ("worker_failing", "worker_recovered", "supervisor_started")
 
 
+def _when(value) -> datetime | None:
+    try:
+        moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+
+
+REDEPLOY_WAIT_HOURS = 24.0     # review S3: a fixed-and-waiting failure turns back into an incident after this
+NIGHT_AFTER_SLOT_HOURS = 15.0  # the after-close chain runs from its first slot through the night (05:58 on 17 Nov)
+
+
+def waiting_until(deployed: datetime, settings) -> datetime:
+    """Review S3: until when a failure fixed by a deploy may wait: 24 h after the deploy, or the night after its next
+    after-close slot (the first batch slot after the deploy, from the scheduler view), whichever comes first."""
+    until = deployed + timedelta(hours=REDEPLOY_WAIT_HOURS)
+    day = deployed.astimezone(IST).date()
+    for i in range(4):
+        hold = settings.hold(day + timedelta(days=i)) if hasattr(settings, "hold") else None
+        if hold:
+            slot = datetime.combine(day + timedelta(days=i), hold[1], IST)
+            if slot > deployed:
+                return min(until, slot + timedelta(hours=NIGHT_AFTER_SLOT_HOURS))
+    return until
+
+
+def jobs_deployed_at(state_dir: Path | None) -> datetime | None:
+    """T-3809: when the jobs service was last deployed (a whole-app deploy, a rollback or its own), from the host
+    watchdog's copy of the deploy record (deploys.json in the read-only watchdog folder); None when it is not there."""
+    if state_dir is None:
+        return None
+    try:
+        rows = json.loads((state_dir / "deploys.json").read_text(encoding="utf-8")).get("rows") or []
+    except (OSError, ValueError, AttributeError):
+        return None
+    # review S3: a rollback (an older build) is never a fix, and only a deploy that rebuilt the jobs service counts
+    times = [_when(r.get("at")) for r in rows if isinstance(r, dict) and r.get("reached") and not r.get("rollback")
+             and r.get("target") in ("all", "jobs")]
+    times = [t for t in times if t is not None]
+    return max(times) if times else None
+
+
 def worker_alerts(events: list[dict] | None) -> list[dict]:
     """One INCIDENT per supervised loop whose newest streak event is `worker_failing`. A later `worker_recovered`
     clears it; so does a later `supervisor_started` of the same service (that process restarted, so its streak
@@ -245,7 +288,7 @@ def build_snapshot(*, settings, state: dict, events_config: dict, source_status:
                    today: date, observed_at: datetime, incidents: list[dict] | None = None,
                    ban_fallback: Callable[[date], dict | None] | None = None,
                    backtest_results: dict | None = None, worker_events: list[dict] | None = None,
-                   backtest_version: dict | None = None) -> dict:
+                   backtest_version: dict | None = None, jobs_deployed_at: datetime | None = None) -> dict:
     """``settings``: anything with ``jobs`` (name, module, max_retries, timeout_seconds) and ``advisory`` (the
     scheduler view, shared.contracts.scheduler_view.View)."""
     jobs = _jobs(settings, state)
@@ -263,11 +306,22 @@ def build_snapshot(*, settings, state: dict, events_config: dict, source_status:
         # session"; a record from before T-930 keeps the old wording.
         capped = row["retry_status"] is not None
         retry = "" if capped else " It is retried on the next run."
-        alert = {"severity": WARNING if advisory or waiting else INCIDENT, "kind": "BATCH_JOB_FAILED", "advisory": advisory,
+        # T-3809 (17 Nov: mood_history failed at 05:58, its fix deployed with the jobs service at 06:52, yet it stayed in
+        # "Needs fixing" all day): a stopped round whose jobs service was deployed again AFTER the failure waits for its
+        # next run with the new build: a warning that says so, not an incident that needs you
+        finished = _when(row["finished_at"])
+        redeployed = jobs_deployed_at is not None and finished is not None and jobs_deployed_at > finished \
+            and observed_at < waiting_until(jobs_deployed_at, settings)
+        if redeployed:
+            retry += (f" A new build of the jobs service was deployed at "
+                      f"{jobs_deployed_at.astimezone(IST):%d %b %H:%M} IST, after this failure: it runs again with it in "
+                      f"the next after-close run; if it fails again, it needs you.")
+        alert = {"severity": WARNING if advisory or waiting or redeployed else INCIDENT, "kind": "BATCH_JOB_FAILED", "advisory": advisory,
                  "job": row["job"], "session": row["session"], "plain_reason": plain_failure(row, observed_at),
                  "at": row["finished_at"], "attempts": row["attempts"], "reason": row["reason"],
                  "failure_class": row["failure_class"], "next_attempt_at": row["next_attempt_at"],
                  "retry_stopped": row["retry_stopped"],
+                 "redeployed_at": jobs_deployed_at.isoformat() if redeployed else None,
                  "message": f"{row['job']} for {row['session']} ended {row['status']} after {row['attempts']} "
                             f"attempt(s): {row['reason'] or 'no reason recorded'}.{retry}"}
         if row["module"] == EVENTS_JOB and unavailable:
@@ -413,7 +467,9 @@ def snapshot(ban_store, operations=None, *, now: datetime | None = None, idea_co
                           ban_loaded=lambda d: ban_list_loaded(ban_store, d), is_trading_day=view.day_state,
                           today=session_today, observed_at=now, incidents=incidents,
                           ban_fallback=lambda d: ban_fallback(ban_store, d), backtest_results=backtest_results,
-                          worker_events=worker_events, backtest_version=backtest_version)
+                          worker_events=worker_events, backtest_version=backtest_version,
+                          jobs_deployed_at=jobs_deployed_at(Path(os.environ["MARKETMIND_STATE_DIR"])
+                                                            if os.environ.get("MARKETMIND_STATE_DIR") else None))
     lap("build")
     result["minute_history_data"] = history
     # T-2063: the after-close chain's own summary (its last job writes it next to the scheduler state, read-only here):
@@ -447,8 +503,9 @@ def state_fingerprint(operations=None, ban_store=None, *, now: datetime | None =
         rows = operations.events((*BATCH_ALERT_EVENTS, *WORKER_INCIDENT_EVENTS), limit=1, flush=False)
         newest = rows[0].get("timestamp") if rows else None
     ban = bool(ban_store.loaded(day)) if ban_store is not None else None
+    state_dir = os.environ.get("MARKETMIND_STATE_DIR")   # T-3809: a deploy of the jobs service changes the alerts
     return (day.isoformat(), _mtime(view.state_file), _mtime(view.chain_file), _mtime(scheduler_view.view_path(view.state_file)),
-            newest, ban)
+            newest, ban, _mtime(Path(state_dir) / "deploys.json") if state_dir else None)
 
 
 def build_router(ban_store, operations=None, idea_store=None) -> APIRouter:

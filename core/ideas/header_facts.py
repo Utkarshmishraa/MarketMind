@@ -423,6 +423,7 @@ def jobs_item(cards: list[dict]) -> dict[str, Any]:
 
 
 _LAST_WRITE = re.compile(r"Last write (\d+) s ago")
+_REC_STARTS = re.compile(r"\(starts (\d{1,2}:\d{2}) IST\)")
 # the short state of each broker recorder answer (broker session_controller._recorder_check), by its opening words
 _REC_GLANCE = (("No session today", "Not expected"), ("Trading day not verified", "Not judged"),
                ("No session schedule", "Not judged"), ("No recording for today", "Not started"),
@@ -448,6 +449,11 @@ def recorder_item(today: dict | None, now: datetime, error: str | None = None) -
         return _item("rec", ACT, f"Stopped: {detail} · no timing evidence for the evening review; nothing else is "
                                  "affected", glance="Stopped")
     glance = next((short for head, short in _REC_GLANCE if detail.startswith(head)), "Reported")
+    # T-3809 (System page 17 Nov before the open: "Session recorder: Not started", read as a fault): before its start
+    # the glance says when it starts (the broker's own words carry the time)
+    starts = _REC_STARTS.search(detail) if detail.startswith("No recording for today") else None
+    if starts:
+        glance = f"Starts {starts.group(1)}"
     return _item("rec", INFO, detail, glance=glance)
 
 
