@@ -16,7 +16,7 @@ import random
 from datetime import date, datetime, timedelta
 
 
-from ideas.ideas import picks
+from ideas.ideas import picks_config, picks_rows, picks_scoring
 from shared.contracts.daily_context import DailyContext
 from shared.contracts.ideas_params import load_params
 from shared.session import IST
@@ -125,7 +125,7 @@ def picks_source(cfg: dict) -> dict:
     row = {"symbol": "AAA", "company": "AAA Ltd.", "side": "BUY", "family": "BREAKOUT", "score": 80.0, "distance_atr": 0.3,
            "distance_pct": 0.5, "fno": False, "reasons": ["r1"],
            "levels_if_triggered": {"entry": 100.0, "target": 108.0, "stop": 96.0}, "contract_to_watch": None}
-    src = picks.build_source(row, "BUY", None, [], cfg)
+    src = picks_scoring.build_source(row, "BUY", None, [], cfg)
     assert src is not None
     return src
 
@@ -141,7 +141,7 @@ def closed5(bars: list[Bar], now: datetime) -> float | None:
 
 
 def run_picks(bars: list[Bar], until: datetime, cfg: dict) -> list[dict]:
-    state = picks.new_state(DAY.isoformat())
+    state = picks_rows.new_state(DAY.isoformat())
     src = picks_source(cfg)
     for b in bars:
         now = b.ts + timedelta(minutes=1)
@@ -149,12 +149,12 @@ def run_picks(bars: list[Bar], until: datetime, cfg: dict) -> list[dict]:
             break
         live = {"ltp": b.close, "change_pct": 1.0, "rel_volume": 2.0, "tags": [], "tick_age_s": 1.0,
                 "instrument_token": 7, "closed5": closed5(bars, now)}
-        picks.step(state, {("AAA", "BUY"): src}, {}, {"AAA": live}, None, now, cfg)
+        picks_rows.step(state, {("AAA", "BUY"): src}, {}, {"AAA": live}, None, now, cfg)
     return state["events"]
 
 
 def test_picks_board_is_prefix_invariant_and_confirms_on_closed_bars_only():
-    cfg = picks.load_config()
+    cfg = picks_config.load_config()
     cfg["confirm_on_close"] = True
     triggered = 0
     for seed in SEEDS:

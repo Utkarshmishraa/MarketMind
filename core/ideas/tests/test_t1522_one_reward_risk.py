@@ -13,7 +13,7 @@ import re
 from pathlib import Path
 
 from ideas import reward_risk, risk_budget
-from ideas.ideas import levels, picks, plain_facts, risk_gate
+from ideas.ideas import levels, picks_scoring, plain_facts, risk_gate
 from shared.contracts import risk_rules
 from ideas.tests.test_t362_fail_closed import app, card, seed  # noqa: F401 - the real-app fixture
 
@@ -27,7 +27,7 @@ def test_one_blended_idea_shows_the_gates_figure_on_every_surface():
     gate = risk_gate._risk_reward(subject, {}, RISK, {})
     assert gate["status"] == "PASS" and gate["value"] == 3.0
     card_fields = reward_risk.card_fields(ENTRY, STOP, TARGETS, "blended")             # the router's card fields
-    pick = picks.with_rr({"entry": ENTRY, "stop": STOP, "targets": TARGETS}, "blended")
+    pick = picks_scoring.with_rr({"entry": ENTRY, "stop": STOP, "targets": TARGETS}, "blended")
     risk_card = levels.risk_block(ENTRY, STOP, TARGETS, 50, 50, RISK, "v-sim")          # the personal-trade risk card
     sizing = risk_budget.idea_sizing({"confirmed": True, "live_cash": 1_000_000.0}, {}, entry=ENTRY, stop=STOP,
                                      lot_size=50, targets=TARGETS, rr_basis="blended", costs={})

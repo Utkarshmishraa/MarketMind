@@ -3,7 +3,7 @@ an old database gains the columns without losing rows."""
 import sqlite3
 
 from shared.observability import provenance
-from ideas.ideas import picks
+from ideas.ideas import picks_rows, picks_store
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_picks import at, lv, make_cfg, source
 
@@ -13,15 +13,15 @@ def _store(tmp_path, monkeypatch):
                         {"code_commit": "abc1234", "config_id": "cfg-77", "data_source": data_source})
     live = IdeaStore(tmp_path / "o.sqlite3", "LIVE")
     live.initialize()
-    store = picks.PicksStore(live)
+    store = picks_store.PicksStore(live)
     store.initialize()
     return live, store
 
 
 def test_new_rows_and_events_carry_both_stamps(tmp_path, monkeypatch):
     live, store = _store(tmp_path, monkeypatch)
-    state = picks.new_state("2026-10-09")
-    picks.step(state, {("AAA", "BUY"): source("AAA")}, {}, {"AAA": lv(100.3)}, None, at(10, 0),
+    state = picks_rows.new_state("2026-10-09")
+    picks_rows.step(state, {("AAA", "BUY"): source("AAA")}, {}, {"AAA": lv(100.3)}, None, at(10, 0),
                make_cfg(confirm_on_close=False))
     store.save(state, at(10, 0))
     with live.connect() as conn:
@@ -34,7 +34,7 @@ def test_new_rows_and_events_carry_both_stamps(tmp_path, monkeypatch):
 def test_an_old_database_migrates_and_keeps_its_rows(tmp_path, monkeypatch):
     db = tmp_path / "o.sqlite3"
     conn = sqlite3.connect(db)
-    conn.executescript(picks._SCHEMA)
+    conn.executescript(picks_store._SCHEMA)
     conn.execute("INSERT INTO picks_rows(session, symbol, side, listed, status, row_json, updated_at) "
                  "VALUES ('2026-10-08','OLD','BUY','PICK','LISTED','{}','x')")
     conn.commit(); conn.close()

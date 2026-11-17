@@ -2339,7 +2339,7 @@ class IdeaStore:
 
     def latest_signal_plan(self, tradingsymbol: str, side: str, open_statuses) -> dict | None:
         """T-2792 (owner 5 Nov 2026): the newest idea of this store's mode whose position is open (``open_statuses``,
-        picks.OPEN_STATUSES) on this exact contract (the F&O ``contract.tradingsymbol``, else a stock idea's symbol)
+        picks_rows.OPEN_STATUSES) on this exact contract (the F&O ``contract.tradingsymbol``, else a stock idea's symbol)
         and side, quarantined replay rows left out. {idea_id, family, status, stop, targets, signal_at, levels_at};
         ``levels_at`` = its last stop move (STOP_TRAILED / STOP_TO_COST), else its entry. None when there is none or its
         levels are unusable (no positive stop, no target). Read-only."""
