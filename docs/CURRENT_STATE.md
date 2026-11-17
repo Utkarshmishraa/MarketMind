@@ -15,18 +15,18 @@
 | jobs | `0dcee878` | 17 Nov 11:05 IST | deploy-in-session/gate of 0dcee878, check passed |
 | market-data | `0dcee878` | 17 Nov 11:05 IST | deploy-in-session/gate of 0dcee878, check passed |
 | trades | `0dcee878` | 17 Nov 11:05 IST | deploy-in-session/gate of 0dcee878, check passed |
-| web | `0dcee878` | 17 Nov 11:05 IST | deploy-in-session/gate of 0dcee878, check passed |
+| web | `c51a6c5e` | 17 Nov 11:16 IST | deploy-in-session/gate of c51a6c5e, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 17 Nov 11:16 IST · `c51a6c5e` · deployed in session (web), check passed · web at c51a6c5e; no ticket names this commit
 - 17 Nov 11:05 IST · `0dcee878` · partial: deployed web, broker, ideas, trades, market-data, jobs, ai; waiting for after the session: collector · collector at 0dcee878; no ticket names this commit
 - 17 Nov 11:05 IST · `0dcee878` · deployed in session (web,broker,ideas,trades,market-data,jobs,ai), check passed · T-3781, T-3796, T-3797, T-3798, T-3801, T-3802, T-3804, T-3807, T-3808, T-3809, T-3811, T-3812, T-3814
 - 17 Nov 09:18 IST · `37ec9740` · hotfix: web, check passed · web at 37ec9740; no ticket names this commit
 - 17 Nov 09:12 IST · `3e7ee7fc` · hotfix: web, check passed · web at 3e7ee7fc; no ticket names this commit
-- 17 Nov 09:09 IST · `cf875b8e` · hotfix: trades, check passed · trades at cf875b8e; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (73):
+**Open P0/P1 tickets** (87):
 
 - T-3372 P0 (in review): 7 Dec 2026 session rules: 4 UNVALIDATED rows (close time, F&O close method, two windows); read the NSE implem…
 - T-3373 P0 (in progress): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
@@ -36,6 +36,7 @@
 - T-3739 P0 (in review): Trades: account A closed total matches its fills (shows +4.23 lakh, the fills support +3.35 lakh)
 - T-3797 P0 (in review): a deploy no longer starts the backtest rebuild at once: one rebuild a night, after deploys go quiet, with a s…
 - T-3802 P0 (in review): deploys are allowed in market hours for the app services; only the collector is blocked (market-data needs th…
+- T-3844 P0 (todo): Trades stops reading the main account (B) whenever Account A's Kite read fails
 - T-3394 P1 (todo): OWNER DECISION next week: separate, switched-off order service for live tests (per-trade owner approval, hard…
 - T-3647 P1 (todo): Training and job logs in plain words (owner 15 Nov: logs must always be user-understandable)
 - T-3673 P1 (in progress): FABLE FULL REVIEW + FUTURE ROADMAP: one ticket holding every future requirement (owner 16 Nov)
@@ -52,8 +53,7 @@
 - T-3737 P1 (todo): Data and capture correctness program: repairs, BSE as a first-class market, capture capacity on two keys, col…
 - T-3738 P1 (todo): News facts honest on screen: one symbol rule from the resolver, and an alert when an official source goes emp…
 - T-3740 P1 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
-- T-3741 P1 (todo): Execution cost measured per alert: bid, ask and depth at fire and +10/+30/+60 s, the owner's real fill, and a…
-- … and 48 more (Development page)
+- … and 62 more (Development page)
 
 **Waits on the owner** (3; the Development page's Needs you rule):
 
@@ -61,7 +61,7 @@
 - T-3740 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
 - T-3785 (in review): option pricing model: validated pricer, volatility surface per index, model-vs-market read
 
-**In-session checks pending** (38; open tickets whose notes say Monday or in session):
+**In-session checks pending** (67; open tickets whose notes say Monday or in session):
 
 - T-3716 (in review): WORKSTREAM C · AI and model tuning on evidence: numeric model report, 50-case review, error review, live-fact…
 - T-3728 (in review): UI refinement of every page: one design, Ideas by kind, one alert surface, Home index switcher
@@ -88,7 +88,7 @@
 - T-3798 (in review): follow-ups bundle: repair of carried trades booked before 17 Nov, Test a setup stale mark, disk facts on Syst…
 - T-3801 (in review): Research > Jump risk and Companies tabs show real content (today both are empty)
 - T-3802 (in review): deploys are allowed in market hours for the app services; only the collector is blocked (market-data needs th…
-- … and 13 more (Development page)
+- … and 42 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
