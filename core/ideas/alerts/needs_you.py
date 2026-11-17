@@ -124,11 +124,16 @@ def settle(item: dict, status: str, band: str, why: str | None, life: dict, held
     """The one placement of an idea card: (status, band, why, part) after the rule above. ``held`` = held_of(...).
     The band is the T-3687 placement unchanged (a sent alert stays in Act until its own exit); ``part`` splits Act now
     into TAKE (takeable now: needs you now) and RUNNING (sent earlier, no new entry now); None outside Act now."""
-    if held is not None:
+    if band != ACT:
+        # a watch, not-sent or paper row on a contract you hold keeps its band and status (owner 16 Nov: a paper row is
+        # never in Act now; owner 9 Nov: a held idea lives on Trades); the held fact is its line only
+        if held is not None:
+            _, limit = _chase(item)
+            why = held_words(alert_price, held.get("avg_price"), limit)
+        return status, band, why, None
+    if held is not None:   # a sent alert on a contract you hold: it runs, no new entry
         _, limit = _chase(item)
         return HELD, ACT, held_words(alert_price, held.get("avg_price"), limit), RUNNING
-    if band != ACT:
-        return status, band, why, None
     if status in TAKE_WORDS:
         return status, band, why, TAKE
     if life.get("state") == lifecycle.NO_LONGER_TAKEABLE and is_missed(item, life):

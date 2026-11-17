@@ -60,6 +60,19 @@ def test_an_idea_you_already_hold_says_so_as_a_fact_and_runs_without_a_new_entry
     assert why == "You hold this: bought at 143.28, 6.3% above the alert price (chase limit 5%)"
 
 
+def test_a_watch_or_paper_row_on_a_held_contract_stays_out_of_act_now_with_the_held_line():
+    """Owner 16 Nov: a paper row is never in Act now; owner 9 Nov: a held idea lives on Trades. Only a row already in
+    Act now (a sent alert) becomes 'You hold this'; any other keeps its band and status, the fact as its line."""
+    held = needs_you.held_positions([OWN])
+    watch = _item("e-watch", "I-4", "MIDCPNIFTY26NOV14375CE", action="WATCH")
+    paper = {**_item("e-paper", "I-5", "MIDCPNIFTY26NOV14375CE", life={"state": "READY", "episode": 1, "words": "x"}),
+             "paper_only": {"reason": "measured on paper"}}
+    for row, word in ((watch, "Watch"), (paper, "Paper")):
+        status, band, why, _, part = desk_view.idea_state(row, "items", held)
+        assert (status, band, part) == (word, desk_view.WATCH, None), row["event_id"]
+        assert why.startswith("You hold this: bought at 143.28")
+
+
 def test_held_words_below_or_without_prices():
     assert needs_you.held_words(100, 98, 5) == "You hold this: bought at 98.00, 2.0% below the alert price"
     assert needs_you.held_words(None, 98) == "You hold this: bought at 98.00"
