@@ -20,13 +20,13 @@
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
 - 17 Nov 11:45 IST · `4bb082c4` · partial: deployed ideas, jobs; waiting for after the session: collector · collector at 4bb082c4; no ticket names this commit
-- 17 Nov 11:45 IST · `4bb082c4` · deployed in session (ideas,jobs), check passed · ideas,jobs at 4bb082c4; no ticket names this commit
+- 17 Nov 11:45 IST · `4bb082c4` · deployed in session (ideas,jobs), check passed · T-3825
 - 17 Nov 11:35 IST · `4bb082c4` · never started: refused in session (jobs would keep running the old code of core/ideas/alerts/needs_you.py, core/ideas/desk_view.py, cor · every service at 4bb082c4; no ticket names this commit
 - 17 Nov 11:16 IST · `c51a6c5e` · deployed in session (web), check passed · web at c51a6c5e; no ticket names this commit
 - 17 Nov 11:05 IST · `0dcee878` · partial: deployed web, broker, ideas, trades, market-data, jobs, ai; waiting for after the session: collector · collector at 0dcee878; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (93):
+**Open P0/P1 tickets** (105):
 
 - T-3372 P0 (in review): 7 Dec 2026 session rules: 4 UNVALIDATED rows (close time, F&O close method, two windows); read the NSE implem…
 - T-3373 P0 (in progress): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
@@ -35,7 +35,7 @@
 - T-3739 P0 (in review): Trades: account A closed total matches its fills (shows +4.23 lakh, the fills support +3.35 lakh)
 - T-3797 P0 (in review): a deploy no longer starts the backtest rebuild at once: one rebuild a night, after deploys go quiet, with a s…
 - T-3802 P0 (in review): deploys are allowed in market hours for the app services; only the collector is blocked (market-data needs th…
-- T-3844 P0 (in progress): Trades stops reading the main account (B) whenever Account A's Kite read fails
+- T-3844 P0 (in review): Trades stops reading the main account (B) whenever Account A's Kite read fails
 - T-3394 P1 (todo): OWNER DECISION next week: separate, switched-off order service for live tests (per-trade owner approval, hard…
 - T-3647 P1 (todo): Training and job logs in plain words (owner 15 Nov: logs must always be user-understandable)
 - T-3673 P1 (in progress): FABLE FULL REVIEW + FUTURE ROADMAP: one ticket holding every future requirement (owner 16 Nov)
@@ -53,14 +53,16 @@
 - T-3738 P1 (todo): News facts honest on screen: one symbol rule from the resolver, and an alert when an official source goes emp…
 - T-3740 P1 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
 - T-3741 P1 (todo): Execution cost measured per alert: bid, ask and depth at fire and +10/+30/+60 s, the owner's real fill, and a…
-- … and 68 more (Development page)
+- … and 80 more (Development page)
 
-**Waits on the owner** (2; the Development page's Needs you rule):
+**Waits on the owner** (4; the Development page's Needs you rule):
 
 - D-38 (todo): Owner: GitHub branch rules for main and develop (PR required, no force push or delete)
+- D-39 (todo): D Owner decision: should a My-strategy alert end when the underlying closes back under its signal candle's cl…
 - T-3785 (in review): option pricing model: validated pricer, volatility surface per index, model-vs-market read
+- T-3842 (in review): A sent option alert stays 'Ready' while its own signal has failed: the re-check reads only the option's price
 
-**In-session checks pending** (77; open tickets whose notes say Monday or in session):
+**In-session checks pending** (140; open tickets whose notes say Monday or in session):
 
 - T-3716 (in review): WORKSTREAM C · AI and model tuning on evidence: numeric model report, 50-case review, error review, live-fact…
 - T-3734 (todo): P0S1 · /P1: production-readiness actions from the two committees (alerts reach the owner off-screen, restore…
@@ -75,19 +77,19 @@
 - T-3793 (in review): phone width: Option chain tables section and Home index switcher run past the right edge (cut off)
 - T-3802 (in review): deploys are allowed in market hours for the app services; only the collector is blocked (market-data needs th…
 - T-3804 (in review): WSL sized for the time of day: small in market hours, large for the night jobs, switched automatically
-- T-3806 (in progress): Backtest tests what it can: point-in-time F&O list, contract catalogue and lot sizes from stored exchange fil…
+- T-3806 (in review): Backtest tests what it can: point-in-time F&O list, contract catalogue and lot sizes from stored exchange fil…
 - T-3809 (in review): System page clean: every failed, late or over-limit item of 17 Nov fixed at its cause (external copy, stores…
 - T-3814 (in review): News and AI pages true and readable: stories matched to the right company, the right day change, figures that…
-- T-3825 (in progress): The alert banner and Act now show the same thing: one list, one count, no card in Act now that cannot be acte…
+- T-3825 (in review): The alert banner and Act now show the same thing: one list, one count, no card in Act now that cannot be acte…
 - T-3828 (in progress): An idea card tells one story at a time: one status, a late entry said as a fact, mood words that carry their…
 - T-3832 (in progress): Alerts you can tell apart by ear: a short spoken line and a distinct tone per kind of alert, grouped when sev…
 - T-3834 (in progress): Market mood says what it read, when, and about what: no 'Live' on an old read, no 'Strongly' on a middling sc…
 - T-3837 (todo): AI news: the name list for story matching could not be refreshed after the deploy (no route from the AI conta…
-- T-3844 (in progress): Trades stops reading the main account (B) whenever Account A's Kite read fails
+- T-3844 (in review): Trades stops reading the main account (B) whenever Account A's Kite read fails
 - T-3845 (in progress): Order book and order history read only Account A, so the main account's orders are never seen
-- T-3846 (in progress): Broker GTT triggers read only from Account A and matched to both accounts' legs by symbol
+- T-3846 (in review): Broker GTT triggers read only from Account A and matched to both accounts' legs by symbol
 - T-3847 (todo): Hedges for holdings and the holding carry use Account A's holdings, not the main account's
-- … and 52 more (Development page)
+- … and 115 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
