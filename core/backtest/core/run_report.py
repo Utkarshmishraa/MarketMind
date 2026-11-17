@@ -355,7 +355,10 @@ class RunOutput:
         self.path = Path(root) / stats_file.parent / DETAIL_FILE
         self.started, self.parts = started_monotonic, []
         self.clock = clock or time.monotonic
-        self.now = now or (lambda: datetime.now().astimezone())
+        if now is None:
+            from shared.session import IST
+            now = lambda: datetime.now(IST)   # noqa: E731 - the finish time, labelled in IST
+        self.now = now
 
     def detail(self, text: str) -> None:
         self.parts.append(str(text))
