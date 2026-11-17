@@ -161,4 +161,10 @@ def test_the_route_serves_the_record_and_refuses_an_unknown_kind(monkeypatch):
 def test_the_minimum_is_the_reporting_minimum_of_validation_yaml(tmp_path):
     assert rk.reporting()["min_n"] == 30
     (tmp_path / "validation.yaml").write_text("reporting:\n  min_n: 50\n", encoding="utf-8")
-    assert rk.reporting(tmp_path)["min_n"] == 50 and rk.reporting(tmp_path / "none")["min_n"] == 30
+    with pytest.raises(ValueError):                       # no guessed minimum: the read says it could not be built
+        rk.reporting(tmp_path)
+    (tmp_path / "validation.yaml").write_text("reporting:\n  min_n: 50\n  ci_level: 0.9\n  bootstrap_samples: 100\n"
+                                              "  bootstrap_seed: 1\n", encoding="utf-8")
+    assert rk.reporting(tmp_path)["min_n"] == 50
+    with pytest.raises(OSError):
+        rk.reporting(tmp_path / "none")

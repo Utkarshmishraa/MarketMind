@@ -62,8 +62,8 @@ HOLD_SHORT_MINUTES = 30       # hold band: under this many minutes is a short ho
 HOLD_LONG_MINUTES = 120       # ... from this many minutes the same day is a long hold
 
 _CONFIG_DIR = Path(__file__).resolve().parents[1] / "config"
-# validation.yaml reporting (T-293), the one reporting minimum; these are its documented defaults when it cannot be read
-REPORTING_DEFAULTS = {"min_n": 30, "ci_level": 0.95, "bootstrap_samples": 2000, "bootstrap_seed": 293}
+# validation.yaml reporting (T-293): the one reporting minimum and interval settings, read from the file only
+REPORTING_KEYS = ("min_n", "ci_level", "bootstrap_samples", "bootstrap_seed")
 
 LABEL = "Your own record: what your closed trades did, after charges. Not advice and not a prediction."
 NOT_ENOUGH = "Not enough trades yet to read a rate"
@@ -71,14 +71,16 @@ RECORD_PATH = "/api/trades/personal/record"
 
 
 def reporting(config_dir: Path | None = None) -> dict:
-    """``validation.yaml: reporting`` over its documented defaults (an unreadable file keeps the defaults)."""
+    """``validation.yaml: reporting`` (min_n, ci_level, bootstrap_samples, bootstrap_seed). No copy of its values here:
+    a file that cannot be read or lacks one of them raises, and the read says it could not be built (never a guessed
+    minimum)."""
     import yaml
-    try:
-        data = yaml.safe_load(((config_dir or _CONFIG_DIR) / "validation.yaml").read_text(encoding="utf-8")) or {}
-    except (OSError, ValueError, yaml.YAMLError):
-        data = {}
-    own = data.get("reporting") if isinstance(data, dict) else None
-    return {**REPORTING_DEFAULTS, **{k: v for k, v in (own or {}).items() if k in REPORTING_DEFAULTS}}
+    data = yaml.safe_load(((config_dir or _CONFIG_DIR) / "validation.yaml").read_text(encoding="utf-8")) or {}
+    own = (data.get("reporting") if isinstance(data, dict) else None) or {}
+    missing = [k for k in REPORTING_KEYS if k not in own]
+    if missing:
+        raise ValueError(f"validation.yaml reporting lacks {', '.join(missing)}")
+    return {k: own[k] for k in REPORTING_KEYS}
 
 
 # ── one leg's kind ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -279,7 +281,7 @@ def _shown(record: dict, group: dict, words: str) -> dict:
     """A kind as read: its figures, its words and, from the minimum on, the average's bootstrap interval."""
     out = {**group, "words": words}
     if group.get("enough"):
-        settings = record.get("settings") or REPORTING_DEFAULTS
+        settings = record["settings"]
         out["avg_net_interval"] = _bootstrap_mean((record.get("nets") or {}).get(group["kind"]) or [],
                                                   int(settings["bootstrap_samples"]), int(settings["bootstrap_seed"]),
                                                   float(settings["ci_level"]))
