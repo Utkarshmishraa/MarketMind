@@ -37,3 +37,5 @@ def _own_news_universe(monkeypatch, tmp_path):
     never asks market-data for one, unless it sets its own (a test's own setting runs after this one)."""
     monkeypatch.setenv("AIAD_NEWS_UNIVERSE_FILE", str(tmp_path / "news-universe-none.json"))
     monkeypatch.delenv("AIAD_MARKET_DATA_URL", raising=False)
+    from aiad.news import universe
+    monkeypatch.setattr(universe, "_last_failure", {})   # T-3837: a failed rebuild of one test never labels another's page

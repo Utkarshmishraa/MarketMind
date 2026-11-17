@@ -86,6 +86,8 @@ def connect(timeout: float = 3.0) -> sqlite3.Connection:
         -- T-3109: the symbols a story's briefing is written ahead for (the broker's holdings, today's ideas); symbols only
         CREATE TABLE IF NOT EXISTS news_watch (id INTEGER PRIMARY KEY CHECK (id = 1), symbols_json TEXT NOT NULL,
             updated_at TEXT NOT NULL);
+        -- T-4079: the parts of that list the broker could not read on its last push and kept from an earlier read
+        CREATE TABLE IF NOT EXISTS news_watch_kept (id INTEGER PRIMARY KEY CHECK (id = 1), kept_json TEXT NOT NULL);
         -- T-1067: every retention prune, counted (never a silent delete)
         CREATE TABLE IF NOT EXISTS news_retention_runs (run_at TEXT PRIMARY KEY, window_days INTEGER NOT NULL,
             rows_before INTEGER NOT NULL, rows_after INTEGER NOT NULL, pruned INTEGER NOT NULL,
@@ -493,6 +495,8 @@ def page(conn: sqlite3.Connection, *, region: str = "IN", large_only: bool = Fal
     has_more = offset + limit < len(candidates)
     merged = [g[0] for g in candidates]
     info = ingestion(conn)
+    from aiad.news import universe
+    info["names"] = universe.freshness(now)   # T-3837: the page says when the company names are not current
     last_ok = epoch_of(info.get("last_ok_at"))
     if last_ok is None and not window:
         status, reason = "UNAVAILABLE", "no news has been ingested by the AI service yet"

@@ -165,6 +165,7 @@ class Ingestion(BaseModel):
     errors: list[dict[str, str]] = Field(default_factory=list)
     dedupe_mode: str = "aiad-cluster+alias"
     sources: list[dict] = Field(default_factory=list)   # T-3609: per-source health (aiad.news.health.view)
+    names: dict = Field(default_factory=dict)   # T-3837: the company names' freshness (aiad.news.universe.freshness)
 
 
 class NewsPage(BaseModel):

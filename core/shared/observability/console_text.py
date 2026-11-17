@@ -39,6 +39,11 @@ PHRASES = {
     # T-4051: the feeds of that run that did not answer, each named with its reason (aiad.news.job.failed_feeds_words)
     'news_feeds_not_answering': 'News: {count} feeds did not answer: {feeds}',
     'news_scheduler_starting': 'News: starting', 'news_scheduler_started': 'News: running',
+    # T-3837: the company names stories are matched with, rebuilt from the instrument list (aiad.news.universe)
+    'news_names_rebuilt': 'News: company names for matching stories rebuilt from the instrument list: {stocks} traded'
+                          ' stocks, {names} names',
+    'news_names_not_rebuilt': 'News: company names for matching stories could not be rebuilt ({error}); {held} is'
+                              ' used and the next news run tries again',
     # T-1467: the error says which (a ConnectError / ReadTimeout is the network or the server, not the Kite login)
     'personal_positions_unavailable': 'Your Kite positions could not be read: {error}',
     'personal_positions_unavailable_recovered': 'Your Kite positions are read again ({failures} failed reads over {over_s} s)',

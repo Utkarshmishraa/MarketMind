@@ -119,7 +119,9 @@ def to_legacy_page(body: dict) -> dict:
                       "totalRawFetched": int(ingestion.get("total_raw_fetched") or 0),
                       "dedupeMode": ingestion.get("dedupe_mode") or "aiad-cluster+alias",
                       "errors": list(ingestion.get("errors") or []), "refreshing": False,
-                      "sources": [source_health(s) for s in ingestion.get("sources") or [] if isinstance(s, dict)]},
+                      "sources": [source_health(s) for s in ingestion.get("sources") or [] if isinstance(s, dict)],
+                      # T-3837: a plain sentence when the company names stories are matched with are not current
+                      "namesNote": (ingestion.get("names") or {}).get("note")},
         "fetchedAt": body.get("fetched_at"),
         "freshness": {"status": body.get("status"), "source": "aiad", "reason": body.get("reason"),
                       "asOf": body.get("fetched_at"), "contract": body.get("schema_version")},
