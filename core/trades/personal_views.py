@@ -218,7 +218,8 @@ class ViewsMixin:
             net = self._day_net([r for r in records if mine(r)], [(p, x) for p, x in priced if mine(p)], today, now)
             rows.append({"account": account.id, "label": account.label, "role": account.role, "value": net.get("value"),
                          "state": net.get("state"), "stale": net.get("stale"), "words": net.get("label"),
-                         "reason": net.get("reason"), "m2m": net.get("m2m")})
+                         "reason": net.get("reason"), "m2m": net.get("m2m"),
+                         "charges": net.get("charges")})   # T-4013: its own charges today (its after-charges figure)
         owner = book_account()
         return {**book, "tracked": rows, "scope": "BOOK", "scope_label": owner.label, "scope_account": owner.id}
 
@@ -674,7 +675,7 @@ class ViewsMixin:
         if pos.get("kind") == "OPTION":
             quote = pos.get("underlying_quote") or {}
             view.update(underlying_ltp=quote.get("ltp"), underlying_as_of=quote.get("as_of"),
-                        underlying_source=quote.get("source"),
+                        underlying_source=quote.get("source"), underlying_age_seconds=quote.get("age_seconds"),
                         underlying_reason=quote.get("reason") or
                         (None if quote.get("ltp") is not None else "data collector quote has not been captured"))
         # R-083: ONE verdict (HOLD / BOOK / EXIT) from the technical stop, trail and targets only; the clients

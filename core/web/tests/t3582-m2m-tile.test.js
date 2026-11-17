@@ -8,7 +8,8 @@ const WEEK = {net: 900, trades: 5};
 describe("Today's M2M tile", () => {
   it('shows the M2M as a labelled tile next to the P&L from entry, apart from it', () => {
     const k = totalsKpis({state: 'ok', today: {net: -1200, open: 300, m2m: 650.5, m2m_reason: null, is_today: true}, week: WEEK});
-    expect(k.map(t => t.label)).toEqual([TODAY_LABEL, M2M_LABEL, 'Open P&L', 'Net this week']);
+    // T-4013: the M2M less today's charges is its own tile right after the M2M
+    expect(k.map(t => t.label)).toEqual([TODAY_LABEL, M2M_LABEL, 'Today after charges', 'Open P&L', 'Net this week']);
     expect(M2M_LABEL).toBe("Today's M2M (before charges)");
     const m2m = k.find(t => t.id === 'm2m');
     expect(m2m).toMatchObject({numeric: 650.5, help: TRADES_KPI_HELP.m2m});

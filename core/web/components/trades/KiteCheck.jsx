@@ -5,11 +5,23 @@
 import Help, {Word} from './Help';
 import {DASH, amount, price, wordTone} from './trades-words';
 import styles from './Trades.module.css';
+import {accountTitle} from '@/lib/account-choice';
+
+/** T-3848 (live 17 Nov 2026: one combined "match" shown alike under A, B and Both, unlabelled): which accounts this one
+ *  check covers, as the service names them; two or more: said to be one check of them together, whatever the choice. */
+export function KiteCheckCovers({covers}) {
+  const list = Array.isArray(covers) ? covers.filter(Boolean) : [];
+  if (!list.length) return null;
+  const names = list.map(accountTitle);
+  return <p className="ui-state" data-testid="kite-check-covers" data-count={list.length}>
+    {list.length > 1 ? `One check of ${names.join(' and ')} together` : `${names[0]} only`}</p>;
+}
 
 export default function KiteCheck({part}) {
   if (!part) return <p className="ui-state" aria-busy="true">Reading the check against Kite…</p>;
   const rows = Array.isArray(part.rows) ? part.rows : [];
   return <div data-testid="kite-check" data-state={part.state}>
+    <KiteCheckCovers covers={part.covers} />
     <p className={styles.fileHead}><span>Kite</span> <b className={styles.num}>{amount(part.kite_total)}</b>
       <span>· Your record</span> <b className={styles.num}>{amount(part.mm_total)}</b>
       <Word word={part.word} tone={wordTone(part.word)} /><Help text={[part.reason, part.sources].filter(Boolean).join(' ')} /></p>

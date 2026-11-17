@@ -132,6 +132,18 @@ NO_SPOT = "no price of the underlying is held"
 OTHER_EXPIRY = "only a future of another expiry is held, and its price is not this option's underlying price"
 
 
+LIVE_FROM = {"MARKET_DATA": "market-data's index list", "SIGNAL_ENGINE": "the data collector"}
+
+
+def _live_words(quote: dict) -> str:
+    """T-4014: the live underlying price's source and age in words ("the underlying's live quote (market-data's index
+    list, 2 s old)"); a quote without either keeps the plain words."""
+    where = LIVE_FROM.get(str(quote.get("source") or ""))
+    age = parse_number(quote.get("age_seconds"))
+    said = ", ".join(p for p in (where, f"{age:.0f} s old" if age is not None else None) if p)
+    return f"the underlying's live quote ({said})" if said else "the underlying's live quote"
+
+
 def spot_of(positions: list[dict], fallback: tuple[sm.Quote, str] | None = None) -> tuple[sm.Quote | None, str, str]:
     """The underlying's price for one underlying's legs: an option leg's underlying quote (the data collector), else a
     share leg's own price (the stock IS the underlying), else a future's price (options valued off it: Black-76) ONLY
@@ -143,7 +155,7 @@ def spot_of(positions: list[dict], fallback: tuple[sm.Quote, str] | None = None)
     for pos in positions:
         quote = pos.get("underlying_quote") or {}
         if parse_number(quote.get("ltp")) is not None:
-            return sm.Quote(parse_number(quote["ltp"]), _at(quote.get("as_of"))), "SPOT", "the underlying's live quote"
+            return sm.Quote(parse_number(quote["ltp"]), _at(quote.get("as_of"))), "SPOT", _live_words(quote)
     for pos in positions:
         if str(pos.get("kind") or "").upper() == "EQUITY" and parse_number(pos.get("ltp")) is not None:
             return sm.Quote(parse_number(pos["ltp"]), _at(pos.get("price_at"))), "SPOT", "the share's own price"

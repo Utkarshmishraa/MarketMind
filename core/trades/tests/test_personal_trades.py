@@ -285,7 +285,9 @@ def test_index_leg_the_engine_does_not_track_stays_unavailable_with_the_reason(i
     tracker, upstream = index_setup
     leg = _legs_view(tracker, upstream, [index_leg("SENSEX", "SENSEX26O2081500CE", 81500.0, lot=20)])["SENSEX"]
     assert leg["underlying_ltp"] is None and leg["underlying_as_of"] is None and leg["underlying_source"] is None
-    assert leg["underlying_reason"] == "data collector returned HTTP 404: SENSEX is not in its universe"
+    # T-4014: an index the collector does not hold is asked of market-data's index list next; neither: both reasons
+    assert leg["underlying_reason"] == ("data collector returned HTTP 404: SENSEX is not in its universe; "
+                                        "market-data index list returned HTTP 404")
 
 
 def test_stop_near_then_stop_hit_once_each(setup):

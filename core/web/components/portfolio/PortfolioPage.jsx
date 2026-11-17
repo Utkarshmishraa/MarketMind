@@ -94,14 +94,18 @@ export default function PortfolioPage() {
   const [account] = useAccountChoice();
   const allGroups = Array.isArray(portfolio.kiteHoldings.data?.groups) ? portfolio.kiteHoldings.data.groups : [];
   const held = chosenHoldings(portfolio.kiteHoldings.data, account);
-  const broker = brokerHoldingsState(portfolio.kiteConnection.data, held);
-  const kiteRows = held?.ok && Array.isArray(held.rows)
-    ? held.rows : [];
+  // T-3911 (live 17 Nov: Both showed Account B's 5.98 L / 13 stocks under "Both"): Both adds every account's own rows,
+  // named; one account not read means no Both total at all (its card says why, the other account's card still shows)
+  const both = account === 'both' && Array.isArray(held?.groups) && held.groups.length > 1 ? bothAccountsHeadline(held.groups) : null;
+  const broker = brokerHoldingsState(portfolio.kiteConnection.data, both || held);
+  const shownRead = both || held;
+  const kiteRows = shownRead?.ok && Array.isArray(shownRead.rows)
+    ? shownRead.rows : [];
   const newsRead = useNews({windowHours: 72, offset: 0, limit: 60});   // T-2446: the News page's own cached read, filtered to what you hold
 
-  const kite = held?.ok ? kiteFigures(kiteRows) : null;
-  const kiteAt = held?.syncedAt || portfolio.kiteHoldings.dataUpdatedAt || null;
-  const kiteReason = held && !held.ok ? broker.detail || broker.title
+  const kite = shownRead?.ok ? kiteFigures(kiteRows) : null;
+  const kiteAt = shownRead?.syncedAt || portfolio.kiteHoldings.dataUpdatedAt || null;
+  const kiteReason = both && !both.ok ? both.detail : held && !held.ok ? broker.detail || broker.title
     : portfolio.kiteHoldings.isError ? 'Kite holdings could not be read' : null;
   // T-2560: a failed holdings read (no answer at all) is the shared error state with a Retry of this read only; Kite's own
   // "not connected" answer stays the card's plain unavailable state
@@ -128,9 +132,11 @@ export default function PortfolioPage() {
   usePageHelpLines('holdings-apart', HOLDINGS_PAGE_HELP);
   // T-2507 C (design 8.2): Holdings value, Today, Total P&L, Needs a look; cash is the Desk's Size card
   const kpis = holdingsKpis({kite, kiteAt, kiteReason, broker, needsLook: kite ? holdingsView.needsLook.length : null, showRupees, closed, session: shellSession,
-    scope: headline && groups.length > 1 ? accountTitle(headline) : null, lastSession});   // UI spec HO9: the account once
-  // T-3427: the holding review cards (owner only: shown where rupee values are shown), after the act-now / watch cards
-  const reviewCards = showRupees ? holdingReviewCards(portfolio.review?.data, {session: shellSession, lastSession}) : [];
+    scope: both ? BOTH_SCOPE : headline && groups.length > 1 ? accountTitle(headline) : null, parts: both?.parts || null, lastSession});   // UI spec HO9: the account once
+  // T-3427: the holding review cards (owner only: shown where rupee values are shown), after the act-now / watch cards;
+  // T-3911: A or B shows that account's review alone (B's choice drew an Account A section)
+  const reviewAccounts = account !== 'both' && Array.isArray(held?.groups) && held.groups.length === 1 ? held.groups.map(g => g.account) : null;
+  const reviewCards = showRupees ? holdingReviewCards(portfolio.review?.data, {session: shellSession, lastSession, only: reviewAccounts}) : [];
   // T-3584: Kite's mutual funds and SIPs, one card per account for the same account choice, after the stock holdings
   const fundCards = mutualFundsCards(portfolio.mutualFunds?.data, {showRupees, choice: account,
     pending: !portfolio.mutualFunds || portfolio.mutualFunds.isPending});
@@ -157,6 +163,24 @@ export function chosenHoldings(data, choice) {
   if (!groups || choice === 'both') return data;
   const one = groups.find(g => g.letter === choice);
   return one ? {...one, groups: [one]} : data;
+}
+
+export const BOTH_SCOPE = 'Both accounts';
+
+/** T-3911: the Both choice's headline read: every account's own rows added together, each row keeping its account, with
+ *  each account's own figures in `parts` (what the total adds up). One account not read: no total (ok false, `detail`
+ *  names it), never one account's figure under the Both label. The age is the oldest account's read. */
+export function bothAccountsHeadline(groups = []) {
+  const missing = groups.filter(g => !g?.ok);
+  if (missing.length) {
+    return {ok: false, rows: [], parts: null, syncedAt: '',
+      detail: `${missing.map(accountTitle).join(' and ')} not read: no total of both accounts`};
+  }
+  const rows = groups.flatMap(g => (g.rows || []).map(r => ({...r, accountId: r.accountId || g.account, accountLabel: r.accountLabel || g.label})));
+  const parts = groups.map(g => ({account: g.account, name: accountTitle(g), figures: kiteFigures(g.rows || [])}));
+  const times = groups.map(g => g.syncedAt || '');
+  const syncedAt = times.some(t => !t) ? '' : times.reduce((a, b) => (Date.parse(a) <= Date.parse(b) ? a : b));
+  return {ok: true, rows, parts, syncedAt, detail: ''};
 }
 
 /** T-3396: one Kite holdings card per account, in the order served (the book first). Each card draws only its own

@@ -45,10 +45,30 @@ export function holdingsAge(kiteAt, closed) {
   return {asOf: kiteAt || undefined, staleAfterS: 300, closed: closed === true};
 }
 
-export function holdingsKpis({kite, kiteAt, kiteReason, broker, needsLook = null, showRupees, closed, session = null, scope = null, lastSession = null}) {
+export function holdingsKpis({kite, kiteAt, kiteReason, broker, needsLook = null, showRupees, closed, session = null, scope = null, lastSession = null, parts = null}) {
   // T-3396: two Kite accounts: the tiles are ONE account's (the book's when read), named; one account: no name, as before
   const tiles = holdingsKpiList({kite, kiteAt, kiteReason, broker, needsLook, showRupees, closed, session, lastSession});
-  return scope ? tiles.map(t => ({...t, label: `${t.label} · ${scope}`})) : tiles;
+  const named = scope ? tiles.map(t => ({...t, label: `${t.label} · ${scope}`})) : tiles;
+  return Array.isArray(parts) && parts.length > 1 && kite ? named.map(t => addedUp(t, parts, showRupees)) : named;
+}
+
+const stockCount = n => `${n} ${n === 1 ? 'stock' : 'stocks'}`;
+const PART_FIGURE = {value: f => f.total, today: f => f.dayRs, pnl: f => f.pnl};
+
+/** T-3911: a Both tile says what it adds up: each account's own figure (and stock count) in its drawer and its source
+ *  line; the value tile's line counts the accounts. */
+function addedUp(tile, parts, showRupees) {
+  const pick = PART_FIGURE[tile.id];
+  if (!pick) return tile;
+  const each = parts.map(p => {
+    const v = pick(p.figures);
+    const money = showRupees === false ? 'hidden' : isNum(v) ? kpiMoney(v, tile.id === 'value' ? undefined : {sign: true}) : 'not known';
+    return {account: p.account, text: `${p.name}: ${money} · ${stockCount(p.figures.valued.length)}`};
+  });
+  return {...tile,
+    ...(tile.id === 'value' ? {change: `${tile.change} in ${parts.length} accounts`} : {}),
+    source: `${tile.source}; both accounts added`,
+    detail: <>{tile.detail}<ul data-testid="kpi-parts">{each.map(e => <li key={e.account} data-account={e.account}>{e.text}</li>)}</ul></>};
 }
 
 /** The day-change tile's name: 'Today' in session; off-market the move is the last session's, so it is named with its day

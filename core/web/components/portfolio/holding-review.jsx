@@ -137,13 +137,14 @@ function ReviewTable({rows, account, at}) {
 
 /** Every card of the review: ONE table card (per account a section, book first, as served), then After you exit. A
  *  review not computed yet is one waiting card. */
-export function holdingReviewCards(review, {session = null, lastSession = null} = {}) {
+export function holdingReviewCards(review, {session = null, lastSession = null, only = null} = {}) {
   if (!review) return [];
   if (review.state !== 'OK') {
     return [{id: 'review-waiting', title: 'Holding review', state: 'na', reason: review.reason || 'not available'}];
   }
   const at = review.computed_at;
-  const accounts = [...(review.accounts || [])].sort((a, b) => (a.role === 'book' ? 0 : 1) - (b.role === 'book' ? 0 : 1));
+  // T-3911: the viewer's A or B choice (`only`: that account's id) shows that account's review alone
+  const accounts = [...(review.accounts || [])].filter(a => !Array.isArray(only) || only.includes(a.account)).sort((a, b) => (a.role === 'book' ? 0 : 1) - (b.role === 'book' ? 0 : 1));
   const shown = accounts.filter(a => a.state === 'OK');
   const exits = shown.flatMap(a => a.holdings || []).filter(h => h.action === 'EXIT').length;
   const fresh = valueFreshness({session, value: review.computed_at || review.session, asOf: review.computed_at, lastSession});
