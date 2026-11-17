@@ -305,7 +305,8 @@ def materiality_for(store, symbol: str, cfg: dict, exclude_day: str | None = Non
     price_meds, oi_meds = [], []
     for day in [d for d in store.recorded_days(symbol, look + 2) if d != exclude_day][:look]:
         heads = [h for h in store.chain_headers(symbol, [day]) if h["spot"] and h["expiry"]]
-        heads = [h for h in heads if heads and h["expiry"] == heads[-1]["expiry"]]
+        front = front_expiry(heads)                     # T-3980: the front series, not the newest row's
+        heads = [h for h in heads if h["expiry"] == front]
         if len(heads) < 2:
             continue
         rows = store.chain_rows(symbol, ids=[heads[0]["id"], heads[-1]["id"]])
@@ -415,6 +416,29 @@ def combine(components: list[dict], cfg: dict) -> dict:
                     c["weight_pct"] = round(gw.get(g, 0) / total_w / len(srcs) * cw.get(c["id"], 1) / wsum * 100, 1)
                     c["contribution_pct"] = round(c["weight_pct"] * c["vote"], 1)
     return {"groups": groups, "score": score}
+
+
+def coverage(components: list[dict]) -> dict:
+    """T-3980 (live 17 Nov 2026: BANKEX 'STRONG BULLISH 100/100' from price trend alone, 5 of 9 parts unread): how much of
+    the read was there. `missing_groups`: directional groups with no vote at all, so the combined score is one group's
+    reading, not an agreement of several; `directional_missing`: directional components without a vote."""
+    directional = [c for c in components if c.get("directional", True)]
+    missing_groups = sorted({c["group"] for c in directional} - {c["group"] for c in directional if c["vote"] is not None})
+    return {"read": sum(1 for c in components if c["vote"] is not None), "total": len(components),
+            "directional_missing": sum(1 for c in directional if c["vote"] is None), "missing_groups": missing_groups}
+
+
+def front_expiry(heads: list[dict]) -> str | None:
+    """T-3980: the nearest unexpired expiry of the latest recorded day. The recorder stores the two nearest expiries every
+    minute (snapshots.record_once), the next one saved after the front one, so the newest header is the NEXT expiry's:
+    a read that took heads[-1] served BANKEX's 31 Dec series under 'nearest expiry' (26 Nov) whenever the live chain
+    was stale. Same rule as SnapshotStore.timeline's default (the day's earliest recorded expiry)."""
+    if not heads:
+        return None
+    day = heads[-1]["at"][:10]
+    todays = sorted({h["expiry"] for h in heads if h["at"][:10] == day and h["expiry"]})
+    live = [e for e in todays if str(e)[:10] >= day]
+    return (live or todays or [None])[0]
 
 
 def bias_label(score, bands: dict) -> tuple[str, str]:
@@ -537,7 +561,8 @@ def compute(store, symbol: str, cfg: dict, *, live: Snap | None = None, now: dat
                                      "INSIGHT_SNAPSHOT_SYMBOLS only) and Kite is not open for a live chain", step=fallback_step)
     heads = store.chain_headers(symbol, days)
     heads = [h for h in heads if h["spot"] and h["expiry"]]
-    last_head = heads[-1] if heads else None
+    front = front_expiry(heads)
+    last_head = next((h for h in reversed(heads) if h["expiry"] == front), None)
     last_at = datetime.fromisoformat(last_head["at"]) if last_head else None
     if live is not None and (last_at is None or live.at > last_at):
         last = live
