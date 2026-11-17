@@ -31,10 +31,13 @@ from trades.personal_config import (
 )
 from trades.fills_basis import tag_account
 from trades.personal_rules import _iso, _parse, stop_side_problem
+from shared.contracts import market_data_client
+from shared.contracts.kite_names import index_root
 from shared.contracts.numeric import parse_number
 from urllib.parse import quote
 
 
+MD_INDEX_KEEP_SECONDS = 2.0   # technical bound: one index-list read serves every leg of one positions pass
 NO_GTTS = {"status": "UNAVAILABLE", "items": [], "as_of": None}   # an account whose GTTs were not read
 
 
@@ -106,6 +109,69 @@ class SyncMixin:
         return body, None
 
     async def _underlying(self, client: httpx.AsyncClient, symbol: str | None, now: datetime) -> dict:
+        """The underlying's live price: the data collector first, where it answers; T-4014 (live 17 Nov 2026: MIDCPNIFTY
+        legs "no underlying price" while the index strip showed NIFTY MID SELECT live; the collector answered HTTP 404,
+        "not in its universe"): an index the collector cannot answer is read from market-data's own index list (the
+        read the index strip uses; no Kite call here), labelled MARKET_DATA with its own price time and age. A stock
+        keeps the collector's answer. Neither: one reason naming both."""
+        got = await self._collector_underlying(client, symbol, now)
+        if got.get("ltp") is not None or not symbol or got.get("reason") == "collector resting":
+            return got
+        root = index_root(symbol)
+        if root is None:
+            return got
+        spot = await self._market_data_index(client, root, now)
+        if spot.get("ltp") is not None:
+            return spot
+        return {**got, "reason": f"{got.get('reason')}; {spot.get('reason')}"}
+
+    async def _market_data_index(self, client: httpx.AsyncClient, root: str, now: datetime) -> dict:
+        """T-4014: one index's live value from market-data's index list (GET /api/market/indices: ``last`` and its own
+        ``timestamp``). The list is read at most once per MD_INDEX_KEEP_SECONDS for every leg of a pass; an old or
+        missing value is a reason, never a price."""
+        def unavailable(reason: str) -> dict:
+            return {"ltp": None, "as_of": None, "source": None, "reason": reason, "atr": {}}
+
+        base = market_data_client.base_url()
+        kept = getattr(self, "_md_indices", None)
+        if kept is not None and _monotonic() - kept[0] < MD_INDEX_KEEP_SECONDS:
+            body = kept[1]
+        else:
+            try:
+                _local(base)
+                response = await client.get(f"{base}/api/market/indices")
+            except (httpx.HTTPError, ValueError) as exc:
+                return unavailable(f"market-data index list request failed ({type(exc).__name__})")
+            if response.status_code != 200:
+                return unavailable(f"market-data index list returned HTTP {response.status_code}")
+            try:
+                body = response.json()
+            except ValueError:
+                return unavailable("market-data index list returned invalid JSON")
+            if not isinstance(body, dict):
+                return unavailable("market-data index list is not an object")
+            self._md_indices = (_monotonic(), body)
+        row = next((r for r in body.get("indices") or [] if isinstance(r, dict)
+                    and str(r.get("symbol") or "").upper() == root), None)
+        if row is None:
+            return unavailable(f"market-data index list has no {root}")
+        stamp = row.get("timestamp")
+        try:
+            as_of = _parse(stamp) if isinstance(stamp, str) else None
+        except ValueError:
+            as_of = None
+        if as_of is None:
+            return unavailable(f"market-data {root} value has no time")
+        age = abs((now - as_of).total_seconds())
+        if age > self.cfg.quote_max_age_seconds:
+            return unavailable(f"market-data {root} value is stale ({age:.1f}s old)")
+        ltp = parse_number(row.get("last"))
+        if ltp is None or ltp <= 0:
+            return unavailable(f"market-data {root} value is missing or not positive")
+        return {"ltp": ltp, "as_of": as_of.isoformat(), "source": "MARKET_DATA", "reason": None, "token": None,
+                "price_at": as_of.isoformat(), "age_seconds": round(age, 1), "atr": {}, "close": {}, "bar_at": {}}
+
+    async def _collector_underlying(self, client: httpx.AsyncClient, symbol: str | None, now: datetime) -> dict:
         """Underlying LTP and ATR(14) per timeframe from the signal engine (loopback).
 
         Unknown or stale quotes carry a reason and no price/as-of/source, so callers cannot mistake an old spot for
@@ -154,6 +220,7 @@ class SyncMixin:
             return unavailable("data collector underlying LTP is missing or not positive")
         tfs = body.get("tf") if isinstance(body.get("tf"), dict) else {}
         return {"ltp": ltp, "as_of": body.get("as_of"), "source": "SIGNAL_ENGINE", "reason": None,
+                "age_seconds": round(age, 1),
                 "token": body.get("instrument_token"),   # T-3194: the underlying's closed bars (the at-the-line fact)
                 "price_at": as_of.isoformat(),   # T-2844: the price's own time, re-checked whenever the quote is used
                 "atr": {tf: parse_number((v or {}).get("atr14")) for tf, v in tfs.items() if isinstance(v, dict)},

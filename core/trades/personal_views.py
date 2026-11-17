@@ -674,7 +674,7 @@ class ViewsMixin:
         if pos.get("kind") == "OPTION":
             quote = pos.get("underlying_quote") or {}
             view.update(underlying_ltp=quote.get("ltp"), underlying_as_of=quote.get("as_of"),
-                        underlying_source=quote.get("source"),
+                        underlying_source=quote.get("source"), underlying_age_seconds=quote.get("age_seconds"),
                         underlying_reason=quote.get("reason") or
                         (None if quote.get("ltp") is not None else "data collector quote has not been captured"))
         # R-083: ONE verdict (HOLD / BOOK / EXIT) from the technical stop, trail and targets only; the clients
