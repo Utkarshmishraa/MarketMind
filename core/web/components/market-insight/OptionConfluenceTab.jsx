@@ -33,18 +33,41 @@ const biasTone = b => (String(b || '').includes('BULLISH') ? 'bull' : String(b |
  * five tiles leaving a hole): the summary as six tiles of the one tile grid (components/ui FactTiles), in plain words.
  * The service's own indicator names (CorridorPosition, MaxPainGravity, the original's Shonya / Proximity) are tooltips.
  */
-export function ConfluenceSummary({ data }) {
+/**
+ * T-3980 (live 17 Nov 2026: BANKEX 'STRONG BULLISH 100/100' from a read with 5 of 9 parts unread, on the 31 Dec series
+ * under 'Nearest expiry'): the lean tile's word and score, honest about a partial read. The service withholds the score
+ * and says PARTIAL when a whole group is unread and never says STRONG for a partial read; an older answer (no
+ * `components_read`) that is PARTIAL loses the STRONG word here too. A read of another expiry than the page's nearest
+ * gives no word at all. Returns { word, score, tone, note } (note: one short line, or '').
+ */
+export function confluenceLean(data, nearest = null) {
+  const sm = data?.summary || {};
+  const comps = Array.isArray(sm.components) ? sm.components : [];
+  const total = sm.components_total ?? comps.length;
+  const read = sm.components_read ?? comps.filter(c => c.status === 'OK').length;
+  const parts = total ? `${read} of ${total} parts read` : 'some parts unread';
+  if (nearest && data?.expiry && data.expiry !== nearest) {
+    return { word: 'Not shown', score: null, tone: 'watch', note: `Read on the ${expiryDay(data.expiry)} expiry, not the nearest (${expiryDay(nearest)})` };
+  }
+  if (sm.overall_bias === 'PARTIAL') return { word: 'Partial read', score: null, tone: 'watch', note: `${parts}: no combined score` };
+  const partial = data?.status === 'PARTIAL';
+  const word = partial ? String(sm.overall_bias || '').replace(/^STRONG /, '') : sm.overall_bias;
+  return { word, score: sm.confluence_score ?? null, tone: biasTone(word), note: partial ? `Partial: ${parts}` : '' };
+}
+
+export function ConfluenceSummary({ data, nearest = null }) {
   const sm = data?.summary || {};
   const i1 = sm.indicator_1 || {}, i2 = sm.indicator_2 || {}, i3 = sm.indicator_3 || {}, i4 = sm.indicator_4 || {};
   const near = `${data?.range ?? DASH} strikes each side`;
   const expiry = data?.expiry ? expiryDay(data.expiry) : '';
+  const lean = confluenceLean(data, nearest);
   const lines = (...xs) => <>{xs.filter(Boolean).map(([key, title, body]) => <span key={key} className={s.statSub} title={title || undefined}>{body}</span>)}</>;
   const tiles = [
     { key: 'price', label: `${data?.symbol || ''} price`, value: `₹${price(data?.spot_price, 1)}`,
       foot: `Strike at the price ${fmtStrike(data?.atm_strike)} · step ${data?.strike_step ?? DASH} pts${expiry ? ` · expiry ${expiry}` : ''}` },
     { key: 'lean', label: 'Lean near the price',
-      value: <><span className="ui-chip" data-tone={chipTone(biasTone(sm.overall_bias))}>{enumLabel(sm.overall_bias)}</span> {fixed(sm.confluence_score, 1)}</>, unit: '/100',
-      foot: lines(['pcr', `Corridor PCR (ATM ± ${data?.range ?? DASH} strikes); confluence score of untested weights`, <>Puts vs calls, near the price ({near}): <strong>{fixed(sm.corridor_pcr, 2)}</strong></>],
+      value: <><span className="ui-chip" data-tone={chipTone(lean.tone)} data-lean-word="">{enumLabel(lean.word)}</span>{lean.score !== null ? ` ${fixed(lean.score, 1)}` : ''}</>, unit: lean.score !== null ? '/100' : undefined,
+      foot: lines(lean.note ? ['partial', '', <strong data-testid="confluence-partial">{lean.note}</strong>] : null, ['pcr', `Corridor PCR (ATM ± ${data?.range ?? DASH} strikes); confluence score of untested weights`, <>Puts vs calls, near the price ({near}): <strong>{fixed(sm.corridor_pcr, 2)}</strong></>],
         ['diff', '', <>Change in open puts minus calls: <strong>{sm.corridor_oi_chg_diff_formatted || DASH}</strong></>]) },
     { key: 'most', label: 'Most open positions', value: `${fmtStrike(sm.strong_support)} / ${fmtStrike(sm.strong_resistance)}`,
       foot: lines(['puts', '', <>Puts: <strong>{fmtStrike(sm.strong_support)}</strong></>], ['calls', '', <>Calls: <strong>{fmtStrike(sm.strong_resistance)}</strong></>]) },
@@ -152,10 +175,12 @@ export function ConfluenceTable({ data, filter, onOpenChart, compact = false }) 
   );
 }
 
-export function ConfluenceView({ symbol, setSymbol, range, setRange, filter, setFilter, data, error, loading, session, now, onOpenChart, compact = false }) {
+export function ConfluenceView({ symbol, setSymbol, range, setRange, filter, setFilter, data, error, loading, session, now, onOpenChart, compact = false, nearest = null }) {
+  // T-3980: a partial read is never chipped plain Live
+  const partial = data?.status === 'PARTIAL' || data?.summary?.overall_bias === 'PARTIAL';
   return (
     <div className={s.column}>
-      <Panel title="Option confluence analysis (ATM ± 2)" actions={<span className="ui-chip" data-tone={chipTone(data?.source === 'KITE_LIVE' ? 'live' : 'neutral')}>{data?.source ? plainCode(data.source) : 'no data'}</span>}>
+      <Panel title="Option confluence analysis (ATM ± 2)" actions={<span className="ui-chip" data-tone={chipTone(data?.source === 'KITE_LIVE' && !partial ? 'live' : 'neutral')}>{data?.source ? `${plainCode(data.source)}${partial ? ' · partial' : ''}` : 'no data'}</span>}>
         <p className={`${s.small} ${s.muted}`}>Chain + build-up + trend line &amp; trend direction + confluence score (untested weights).</p>
         <div className={s.headerGroup}>
           <span className={s.tiny}>Index</span>
@@ -168,17 +193,18 @@ export function ConfluenceView({ symbol, setSymbol, range, setRange, filter, set
         <DataStateBar data={data} error={error} loading={loading} session={session} now={now} />
       </Panel>
       {!data ? <EmptyState state="waiting" what={`confluence data for ${symbol}`} /> : <>
-        <Panel><ConfluenceSummary data={data} /></Panel>
+        <Panel><ConfluenceSummary data={data} nearest={nearest} /></Panel>
         <Panel><ConfluenceTable data={data} filter={filter} onOpenChart={onOpenChart} compact={compact} /></Panel>
       </>}
     </div>
   );
 }
 
-export default function OptionConfluenceTab({ session, now, onOpenChart, initialSymbol = 'NIFTY', compact = false }) {
+export default function OptionConfluenceTab({ session, now, onOpenChart, initialSymbol = 'NIFTY', compact = false, nearest = null }) {
   const [symbol, setSymbol] = useState(initialSymbol);
   const [range, setRange] = useState(2);
   const [filter, setFilter] = useState('ALL');
   const q = useInsight(INSIGHT_QUERIES.confluence(symbol, range));
-  return <ConfluenceView {...{ symbol, setSymbol, range, setRange, filter, setFilter, session, now, onOpenChart, compact }} {...q} />;
+  // T-3980: the page's nearest expiry belongs to the page's index only
+  return <ConfluenceView {...{ symbol, setSymbol, range, setRange, filter, setFilter, session, now, onOpenChart, compact }} nearest={symbol === initialSymbol ? nearest : null} {...q} />;
 }

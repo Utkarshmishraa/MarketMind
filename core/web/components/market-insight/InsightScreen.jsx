@@ -65,7 +65,7 @@ export const DEFAULT_RENDERERS = {
   smartOi: ({ symbol, session, now }) => <SmartOiTab initialSymbol={symbol} session={session} now={now} />,
   pvo: ({ symbol, session, now, pvo }) => <PriceVsOiTab key={symbol} initialSymbol={symbol} session={session} now={now} link={pvo && pvo.symbol === symbol ? pvo : null} />,
   optionChart: ({ request, atm, session, now, onOpenChart }) => <OptionChartTab request={request} atm={atm} session={session} now={now} onOpenChart={onOpenChart} />,
-  confluence: ({ symbol, session, now, onOpenChart, compact = true }) => <OptionConfluenceTab key={symbol} initialSymbol={symbol} session={session} now={now} onOpenChart={onOpenChart} compact={compact} />,
+  confluence: ({ symbol, session, now, onOpenChart, compact = true, nearest = null }) => <OptionConfluenceTab key={symbol} initialSymbol={symbol} session={session} now={now} onOpenChart={onOpenChart} compact={compact} nearest={nearest} />,
   // T-1655: the page's own reads, drawn by panels whose code comes when their drawer opens
   // T-3979: keyed on the page's index, so the card follows the page (its own index state starts at the page's index)
   matrix: ({ symbol, atm, session, now, onOpenChart }) => <AtmSignalsTable key={symbol} {...(atm || {})} session={session} now={now} onOpenChart={onOpenChart} initialSymbol={symbol} compact />,
@@ -458,7 +458,7 @@ export function bigTableBody(id, ctx) {
   const { symbol, symbols, session, now, data, renderers, actions } = ctx;
   if (id === 'chain') return renderers.chain({ symbol, symbols, setSymbol: actions.setSymbol, chain: data.chain, atm: data.atm, session, now });
   if (id === 'matrix') return renderers.matrix({ symbol, atm: data.atm, session, now, onOpenChart: actions.openChart });
-  if (id === 'confluence') return renderers.confluence({ symbol, session, now, onOpenChart: actions.openChart, compact: true });
+  if (id === 'confluence') return renderers.confluence({ symbol, session, now, onOpenChart: actions.openChart, compact: true, nearest: ctx.nearest || null });
   return null;
 }
 
@@ -511,7 +511,7 @@ export function TablesSection({ ctx, indices = null }) {
         <div key={tb.id} className={`ui-card-body ${s.tablesPart}`} data-big-table={tb.id} data-span={spans[i]}>
           <h3 className="ui-card-title">{tb.title}</h3>
           <p className="ui-state" title={`from ${tb.from}`}>{tb.desc}{tb.id !== 'chain' && expiry ? ' Nearest expiry.' : ''}</p>
-          <div className={s.tablesBody}>{tb.id === 'chain' && expiry ? <ExpiryChain ctx={ctx} expiry={expiry} /> : bigTableBody(tb.id, ctx)}</div>
+          <div className={s.tablesBody}>{tb.id === 'chain' && expiry ? <ExpiryChain ctx={ctx} expiry={expiry} /> : bigTableBody(tb.id, { ...ctx, nearest })}</div>
         </div>
       ))}
       </div>
