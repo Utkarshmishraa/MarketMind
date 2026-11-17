@@ -237,6 +237,12 @@ NO_KITE_HISTORY = ("ticks", "quote_tape")
 RECENT_GAP_SESSIONS = 2
 
 
+def _special_sessions() -> list[str]:
+    """T-3809: the calendar's special sessions (Muhurat and the like: short by design), from the one session owner."""
+    import shared.session
+    return sorted(getattr(shared.session.load(), "special", {}) or {})
+
+
 def partial_sessions(held: dict[str, int], window: list[str], skip=()) -> list[str]:
     """The window's sessions that hold far fewer symbols than the window's usual count (its median)."""
     counts = sorted(held[d] for d in window if d in held and d not in skip)
@@ -285,15 +291,31 @@ def live_row(key: str, entry: dict, window: list[str], phase: str, collecting: b
         word, tone, text = _plural(len(gaps), "old gap"), "ok", "older sessions; not recoverable"
     skip = set(entry.get("uncompacted") or ()) | set(archived)   # an archived day's symbol count is not on the volume
     partial = partial_sessions(held, window, skip) if key in PER_SYMBOL else []
+    # T-3809 (System page 17 Nov: "Ticks 1 partial session" = Sun 8 Nov, the one-hour Muhurat session; "1-minute bars
+    # 4 partial sessions" = 19-23 Oct, three weeks old): a special session is short by design, never partial; an older
+    # partial session (outside the newest RECENT_GAP_SESSIONS) is information with what can still be done, as old gaps
+    special = set(_special_sessions())
+    short = [d for d in partial if d in special]
+    partial = [d for d in partial if d not in special]
+    old_partial = [d for d in partial if d not in window[-RECENT_GAP_SESSIONS:]]
     in_window = [d for d in window if d in archived]
     if in_window and word == "Healthy":
         unmirrored = [d for d in in_window if not archived[d]]
         text += (f"; {_plural(len(in_window), 'older session')} kept in the archive on D:"
                  + (" and the external drive" if not unmirrored else
                     f" ({_plural(len(unmirrored), 'session')} not yet copied to the external drive)"))
-    if partial and tone == "ok":
+    if partial and tone == "ok" and len(old_partial) < len(partial):
         word, tone = f"{_plural(len(partial), 'partial session')}", "check"
         text = f"held, but far fewer symbols than usual on {', '.join(_day_text(d) for d in partial[-3:])}"
+    elif old_partial and tone == "ok":
+        days = ", ".join(_day_text(d) for d in old_partial[-3:])
+        word = _plural(len(old_partial), "old partial session")
+        text += (f"; fewer symbols than usual on {days} (older sessions; Kite keeps no tick history: not recoverable)"
+                 if key in NO_KITE_HISTORY else
+                 f"; fewer symbols than usual on {days} (older sessions: only Kite's 1-minute history can fill them, "
+                 "by the off-market bar repair; the minute history store holds Kite's candles)")
+    if short and tone == "ok":
+        text += f"; {', '.join(_day_text(d) for d in short)}: a short special session, fewer symbols by design"
     verdict = (capture or {}).get("verdict")
     if key == "bars_1m" and phase != "session" and (capture or {}).get("session") in window:
         if verdict == "LOSS" and (capture.get("recovery") or {}).get("state") == "RECOVERED":
