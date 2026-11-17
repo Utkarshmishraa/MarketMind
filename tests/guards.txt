@@ -85,3 +85,5 @@ core/backtest/tests/test_t1358_fingerprint.py
 core/backtest/tests/test_t3481_family_fingerprint.py
 # 16 Nov 2026: every ai data file is declared as package data (the installed image missed exposure_relations.json)
 tests/ops/test_ai_package_data_files.py
+# T-3890: the release's collector skip rule covers every file the collector is built from (walks core/)
+tests/ops/test_t3890_collector_drift.py

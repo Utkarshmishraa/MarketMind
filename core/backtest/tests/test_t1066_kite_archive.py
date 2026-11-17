@@ -120,6 +120,25 @@ def test_the_nightly_run_adds_the_off_session_tick_days_to_its_sessions(tmp_path
     monkeypatch.setattr(batch_result, "report", lambda *a, **kw: None)
     assert kite_archive.main(["--outbox", str(tmp_path / "outbox")]) == 0
     assert written == ["2026-10-17", "2026-11-13"]
+
+def test_t3824_the_batch_date_run_also_archives_the_off_session_tick_days_up_to_that_day(tmp_path, monkeypatch):
+    """T-3824: core/config/batches.yaml runs kite_archive with --date {session}; the old main() added the off-session
+    tick days only without --date, so Sat 17 Oct and the 20 Oct holiday were never archived in production."""
+    import shared.contracts.batch_result as batch_result
+    for iso in ("2026-10-17", "2026-10-20", "2026-11-14"):              # Sat, holiday, a Sat after the asked day
+        _tick_day(tmp_path / "market_minds", iso)
+    written = []
+    monkeypatch.setattr(kite_archive, "DATA", tmp_path)
+    monkeypatch.setattr(kite_archive, "expiring_for_day", lambda day: ({}, None))
+    monkeypatch.setattr(kite_archive, "write_day", lambda day, outbox, **kw: written.append(day) or {
+        "files": [{"dataset": "ticks", "rows": 1}], "core_ok": True, "expiring_contracts": {"missing": []}})
+    monkeypatch.setattr(kite_archive, "reduced_pass", lambda outbox: {"added": {}, "retired": {}, "errors": []})
+    monkeypatch.setattr(batch_result, "report", lambda *a, **kw: None)
+    assert kite_archive.main(["--date", "2026-11-13", "--outbox", str(tmp_path / "outbox")]) == 0
+    assert written == ["2026-10-17", "2026-10-20", "2026-11-13"]         # never 14 Nov: later than the asked day
+    for iso in ("2026-10-17", "2026-10-20"):                             # archived once: the next run skips them
+        (tmp_path / "outbox" / f"date={iso}").mkdir(parents=True)
+        (tmp_path / "outbox" / f"date={iso}" / "manifest.json").write_text("{}", encoding="utf-8")
     written.clear()
     assert kite_archive.main(["--date", "2026-11-13", "--outbox", str(tmp_path / "outbox")]) == 0
-    assert written == ["2026-11-13"]                                     # one asked day stays exactly that day
+    assert written == ["2026-11-13"]
