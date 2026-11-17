@@ -191,7 +191,7 @@ def test_live_idea_rows_carry_the_old_cards_facts():
     assert r["lines"][0] == "Risk 1 lot: Rs 1,200 (costs and slippage in) · Ready since 10:16"
     assert "Backtest: 212 past trades, T1 61%" in r["lines"] and "Levels are 142 min old" in r["lines"]
     assert "Stock score 78" in r["lines"] and "third line" not in r["lines"]
-    assert {"name": "R:R", "value": "1.01"} in r["numbers"]   # (140 - 120.50) / (120.50 - 101.25)
+    assert {"name": "R:R", "value": "T1 1.01 · T2 2.05"} in r["numbers"]   # T-3909: (140 - 120.50) / (120.50 - 101.25), T2 160
     assert "Alert 120.50, now 121.00 (+0.4%)" in r["lines"]   # the price you would pay now (the ask)
     assert "Paper: +0.4 R so far" in by["idea:W9"]["lines"]
     assert "day" not in body   # owner 12 Nov 2026: no day lines (alert load, setups today) above live Ideas
