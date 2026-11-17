@@ -71,7 +71,8 @@ function HelpMenu({learn, onLearn, density, onDensity, onAbout, onHelp, onTour, 
  *  alert control of the header (the Live button and the bell are one). Its number is what needs you now (the act-now
  *  list of lib/alert-view.js actNowCounts: Ideas › Act now plus your trades, each once); it opens and closes the alert
  *  panel (the rail: "Need you now" and "Today, by time"). The critical mark and, T-3092 / T-3410, a blocked sound stay
- *  on it in sight; "1 new since 10:42" rides on its label. T-1261: data-focus = the Ideas card its click opens. */
+ *  on it in sight; "1 new since 10:42" rides on its label. T-1261: data-focus = the Ideas card its click opens.
+ *  Owner 17 Nov 2026: a new act-now alert (the Alert box's `pulse`) lights it briefly; nothing is drawn over the strip. */
 export function AlertsButton({alerts, seenAt = null, open = false, onClick = () => {}}) {
   const act = alerts?.actNow || null;
   const b = alertButtonView(act ? {...alerts, open: act.count, critical: act.critical} : alerts, open);
@@ -89,6 +90,9 @@ export function AlertsButton({alerts, seenAt = null, open = false, onClick = () 
       <span className={styles.alertsCount} data-testid="alerts-button-count" data-zero={b.count ? undefined : 'true'}>{b.count || '0'}</span>
       <span className={styles.alertsCrit} data-testid="alerts-button-critical" data-zero={b.critText ? undefined : 'true'} aria-hidden="true">{b.critText || '0'}</span>
       {muted ? <span className={styles.soundMark} data-testid="alerts-sound-blocked" aria-hidden="true"><Icon name="sound" size={12} /></span> : null}
+      {/* owner 17 Nov 2026: a new alert that needs you lights this control briefly, inside the header (the banner over the
+          strip is retired); the key replays the animation once per new alert */}
+      {alerts?.pulse ? <span key={alerts.pulse} className={styles.alertsPulse} data-testid="alerts-pulse" data-pulse={alerts.pulse} aria-hidden="true" /> : null}
     </button>
   );
 }

@@ -147,6 +147,12 @@ export const LAYOUT = deepFreeze({
     "_about": "T-2116 (owner 29 Oct): the right alerts rail is CLOSED on every page and width when a page loads (nothing remembers it open). It opens only from the alert icon in the header (the count of open alerts, critical highlighted); the icon again, Esc, a click outside or a page change close it. Open, it lies over the page at the breakpoint's box width (bp.*.box; the full width on a phone). Rule: lib/ui-core/rail.js.",
     "openOnLoad": false
   },
+  "alertsPanel": {
+    "_about": "Owner 17 Nov 2026 ('better design for side menu of alerts its blocking entire view when opened'): the alert panel opens under the header's alert control and the Market strip, never over either, with no backdrop (the page stays usable). width = its width in px; maxHeightPct = the most of the window height it takes (as tall as its content up to that, then its own scroll); phoneMaxHeightPct = the bottom sheet's most on a phone. Drawn by components/shell/Shell.jsx PANEL_VARS and Shell.module.css .rail.",
+    "width": 360,
+    "maxHeightPct": 70,
+    "phoneMaxHeightPct": 50
+  },
   "sideMaxPct": 45,
   "bp": {
     "1366": {

@@ -78,6 +78,12 @@
     "_about": "T-2116 (owner 29 Oct): the right alerts rail is CLOSED on every page and width when a page loads (nothing remembers it open). It opens only from the alert icon in the header (the count of open alerts, critical highlighted); the icon again, Esc, a click outside or a page change close it. Open, it lies over the page at the breakpoint's box width (bp.*.box; the full width on a phone). Rule: lib/ui-core/rail.js.",
     "openOnLoad": false
   },
+  "alertsPanel": {
+    "_about": "Owner 17 Nov 2026 ('better design for side menu of alerts its blocking entire view when opened'): the alert panel opens under the header's alert control and the Market strip, never over either, with no backdrop (the page stays usable). width = its width in px; maxHeightPct = the most of the window height it takes (as tall as its content up to that, then its own scroll); phoneMaxHeightPct = the bottom sheet's most on a phone. Drawn by components/shell/Shell.jsx PANEL_VARS and Shell.module.css .rail.",
+    "width": 360,
+    "maxHeightPct": 70,
+    "phoneMaxHeightPct": 50
+  },
   "_side": "Part 9 (owner 4 Nov 2026: 'Desk left column width = Charts layout'; one generic left menu): bp.*.side = THE left column width in px of every page with a left menu (the Desk list, the Trades list, Backtest day review, the Charts symbol rail), the token --side-w; pages use --side-col = at most sideMaxPct percent of their grid, so a narrow window keeps the main column readable. Drawn by the page template (lib/ui-core/ui.css .ui-content[data-list]) and the Charts grid (LiveChart.module.css); the menu itself is components/ui/SideNav. Replaces the separate list (400-480) and picker widths and the Desk's drag-to-resize handle.",
   "sideMaxPct": 45,
   "bp": {

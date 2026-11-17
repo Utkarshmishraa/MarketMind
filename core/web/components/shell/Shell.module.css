@@ -3,7 +3,7 @@
    CRITICAL waits, then the page at the FULL width. The right alerts rail (rail-w: 280 at 1366, 320 from 1600; the full
    width on a phone) is closed on load and lies over the page when the header's alert icon opens it. No footer. */
 .root, .root:global(.viewport-layout) { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr);
-  height: 100dvh; min-height: 0; overflow: clip; background: var(--bg); color: var(--text); --rail-top: var(--top-h); }
+  height: 100dvh; min-height: 0; overflow: clip; background: var(--bg); color: var(--text); }
 
 /* T-1484: links and buttons take the one app-wide ring (app/globals.css; inside clipping boxes lib/ui-core/ui.css) */
 .content:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
@@ -46,7 +46,7 @@
 .iconBtn:hover { color: var(--text); background: var(--panel2); border-color: var(--line); }
 .iconBtn:disabled { opacity: .6; cursor: progress; }
 /* T-2116: the alert icon with the open count; a critical one is highlighted (and its own count shown) */
-.alertsBtn { display: inline-flex; gap: 3px; width: auto; min-width: 26px; padding: 0 5px; font-size: var(--f12); font-variant-numeric: tabular-nums; }
+.alertsBtn { position: relative; display: inline-flex; gap: 3px; width: auto; min-width: 26px; padding: 0 5px; font-size: var(--f12); font-variant-numeric: tabular-nums; }
 .alertsCount[data-zero='true'] { color: var(--faint); font-weight: 400; }
 .alertsBtn[data-tone='watch'] { color: var(--act); border-color: var(--actL); }
 .alertsBtn[data-tone='crit'] { color: var(--crit); background: var(--critBg); border-color: var(--critL); }
@@ -68,16 +68,16 @@
 .menuNote { padding: 6px 8px 2px; font-size: var(--f12); color: var(--muted); white-space: normal; max-width: 260px; border-top: 1px solid var(--line); }
 .menuVersion { padding: 6px 8px 2px; font-family: var(--font-mono); font-size: var(--f12); color: var(--faint); border-top: 1px solid var(--line); }
 
-/* ---- the critical notice: a waiting CRITICAL is never hidden by the closed rail (one line; it opens the rail). T-2160:
-   it lies over the Market & status strip (.mktSlot, the same height), so its arrival never moves the page and it never
-   covers the page: over the page top (z 50 over the drawer's z 30) it hid drawer heads (Back, Close) and card titles,
-   and t1666's clicks timed out on Holdings, News India and Backtest run ---- */
+/* ---- the shell's two notices (decisions down, a new build): one line UNDER the Market & status strip. Owner 17 Nov 2026
+   ("remove banner of alerts its also blocking the index banner"): nothing is drawn over the strip any more (the alert
+   banner is retired; these two lay over it since T-2160). In the flow, never over the page top: there (z 50 over the
+   drawer's z 30) a notice hid drawer heads and card titles (t1666). They are rare: their line moves the page once ---- */
 .mktSlot { position: relative; min-width: 0; }
-.critNotice { position: absolute; z-index: 60; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; min-height: max(var(--strip-h), var(--tap-min)); box-sizing: border-box;
+.critNotice { position: relative; display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; min-height: max(var(--strip-h), var(--tap-min)); box-sizing: border-box;
   padding: 0 12px; border: 0; border-bottom: 1px solid var(--critL); background: var(--critBg); color: var(--crit); font: inherit; font-size: var(--f12);
   text-align: left; white-space: nowrap; overflow: hidden; cursor: pointer; }
 .critNotice > span:not(.critOpen) { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
-.critNotice[data-tone='act'] { background: var(--actBg, var(--panel2)); border-color: var(--actL); }   /* T-3092: an idea's banner */
+.critNotice[data-tone='act'] { background: var(--actBg, var(--panel2)); border-color: var(--actL); }   /* the new-build notice */
 p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down line (a status, not a button) */
 .critNotice:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }   /* T-1484: full width at the strip's edge, the shell clips an outer ring */
 .critOpen { margin-left: auto; flex: none; text-decoration: underline; }
@@ -95,12 +95,20 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
 .hideTitle :global(main h1) { position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
   clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
-/* ---- T-2116: the alerts rail: closed on load (still mounted: alerts are read and sounded), over the page when open ---- */
-/* one place on every page: under the header's first row (the row with the alert icon), so Desk, Trades and Charts
-   (with or without a tab row) show the same box; it scrolls on its own */
-.rail { position: fixed; z-index: 85; top: var(--rail-top); right: 0; bottom: 0; width: var(--rail-w); display: flex; flex-direction: column;
-  min-height: 0; min-width: 0; border-left: 1px solid var(--lineStrong); background: var(--panel); box-shadow: var(--shadow-pop); }
+/* ---- the alert panel: closed on load (still mounted: alerts are read and sounded). Owner 17 Nov 2026 ("its blocking
+   entire view when opened"): a non-modal panel anchored under the header's alert control and the Market strip
+   (--shell-chrome-h, measured), never over either; its width and height from layout.json alertsPanel (PANEL_VARS in
+   Shell.jsx); as tall as its content up to that height, its own scroll; no backdrop: the page stays visible and usable */
+.rail { position: fixed; z-index: 85; top: calc(var(--shell-chrome-h, var(--top-h)) + 4px); right: 8px; bottom: auto;
+  width: min(var(--alerts-panel-w), calc(100vw - 16px)); max-height: var(--alerts-panel-max-h); overflow: auto; overscroll-behavior: contain;
+  display: flex; flex-direction: column; min-height: 0; min-width: 0; border: 1px solid var(--lineStrong); border-radius: var(--radius);
+  background: var(--panel); box-shadow: var(--shadow-pop); }
 .rail[data-open='false'] { display: none; }
+/* owner 17 Nov 2026: a new alert that needs you lights the header's alert control briefly (it replaces the banner over
+   the strip); the keyed span replays the animation once per new alert, inside the control only */
+.alertsPulse { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; animation: alertsPulse 1.2s ease-out 3; }
+@keyframes alertsPulse { 0% { box-shadow: 0 0 0 0 var(--act); } 70% { box-shadow: 0 0 0 6px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+@media (prefers-reduced-motion: reduce) { .alertsPulse { animation: none; outline: 2px solid var(--act); outline-offset: -2px; opacity: 0.8; } }
 
 /* ---- T-2116: the Market & status strip: one thin row under the header on every page and width ---- */
 /* T-2764 (owner 4 Nov): every price item keeps its full words: the row wraps to another line when they do not fit one
@@ -240,7 +248,6 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
    (the open tab brought into view), then the alerts bell and the ? menu; row 2: the status chips, then the clock and
    Refresh. Every link and tab is a full touch target with its own room, so two tabs never run together. ---- */
 @media (max-width: 1023px) {
-  .root, .root:global(.viewport-layout) { --rail-top: max(var(--top-h), var(--touch-target)); }
   .bar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-rows: max(var(--top-h), var(--touch-target)) auto; height: auto; gap: 0 4px; }
   .navs { grid-column: 1; grid-row: 1; align-self: stretch; }
   .nav { align-self: stretch; align-items: stretch; }
@@ -268,7 +275,9 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
   .bar [data-short] { font-size: 0; min-width: 0; }
   .bar [data-short]::before { content: attr(data-short); display: inline-block; vertical-align: top; font-size: var(--f12); }
   .alertsBtn { width: auto; padding: 0 8px; }
-  .rail { left: 0; width: auto; border-left: 0; }
+  /* owner 17 Nov 2026: a bottom sheet of at most half the screen on a phone; the header and the strip stay in view */
+  .rail { top: auto; bottom: 0; left: 0; right: 0; width: auto; max-height: var(--alerts-sheet-max-h); border-width: 1px 0 0;
+    border-radius: var(--radius) var(--radius) 0 0; }
   .mktWarn { display: none; }
   .ticker { flex: 1 0 var(--ticker-phone-min-w); }
   .help { right: 8px; }

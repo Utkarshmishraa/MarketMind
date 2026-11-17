@@ -19,13 +19,13 @@
 .item[data-tier='act'] { border-left-color: var(--act); }
 .item[data-tier='ok'] { border-left-color: var(--ok); }
 .item[data-tier='dec'] { border-left-color: var(--dec); }
-.itemHead { display: flex; gap: 6px; font-size: var(--f12); color: var(--muted); }
+.itemHead { display: flex; align-items: baseline; gap: 6px; min-width: 0; font-size: var(--f12); color: var(--muted); }   /* one line: name, word, time */
 .itemHead b { font-weight: 700; }
 .item[data-tier='crit'] .itemHead b { color: var(--crit); }
 .item[data-tier='act'] .itemHead b { color: var(--act); }
 .item[data-tier='ok'] .itemHead b { color: var(--ok); }
 .item[data-tier='dec'] .itemHead b { color: var(--dec); }
-.contract { font-weight: 600; font-size: var(--f14); overflow-wrap: break-word; }
+.contract { flex: 1 1 auto; min-width: 0; font-weight: 600; font-size: var(--f12); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .line { font-size: var(--f14); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: break-word; }
 /* money at risk is never cut: a stop's line (with its trail history) wraps in full */
 .item[data-tier='crit'] .line { display: block; -webkit-line-clamp: none; overflow: visible; }

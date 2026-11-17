@@ -74,6 +74,10 @@ export function pageViewportBounds(rect, viewport) {
   return {top, right: viewport.width - right, bottom: viewport.height - bottom, width: right - left};
 }
 
+/** Owner 17 Nov 2026: the alert panel's size from the one layout config (core/config/ui/layout.json alertsPanel). */
+export const PANEL_VARS = Object.freeze({'--alerts-panel-w': `${LAYOUT.alertsPanel.width}px`,
+  '--alerts-panel-max-h': `${LAYOUT.alertsPanel.maxHeightPct}vh`, '--alerts-sheet-max-h': `${LAYOUT.alertsPanel.phoneMaxHeightPct}vh`});
+
 export default function Shell({children, pathname: pathnameProp, local: localProp}) {
   const router = useRouter();
   const routePath = usePathname();
@@ -89,25 +93,17 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
       for (const [key, value] of Object.entries(box)) host.style.setProperty(`--shell-content-${key.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`)}`, `${value}px`);
       // owner 29 Oct: html/body never scroll; the header + Market strip are fixed above the ONE
       // page scroller (#shell-content). Their measured height, for the main container and anything sized under them.
+      // Owner 17 Nov 2026: the alert panel opens under this measured header + Market strip, so it never covers either
+      // (a wrapped header row included: T-2828's rail top over the alert icon is gone with it)
       host.style.setProperty('--shell-chrome-h', `${box.top}px`);
-      // T-2828 (nightly e2e 4 Nov: the open rail's head lay over the header's alert icon): owner 4 Nov the header wraps
-      // when the status chips do not fit, and the clock group (with the alert icon) then reaches below the stylesheet's
-      // rail top; the rail then starts at the header's measured bottom. Otherwise the stylesheet's --rail-top stands (on a
-      // phone the chips' own row stays under the full-width rail: the same box on every page).
-      const hdr = host.querySelector('[data-testid="shell-header"]'), end = host.querySelector('[data-testid="shell-header-end"]');
-      const railEl = host.querySelector('[data-testid="shell-rail"]');
-      host.style.removeProperty('--rail-top');
-      const hb = hdr && hdr.getBoundingClientRect(), eb = end && end.getBoundingClientRect();
-      const base = (railEl && parseFloat(getComputedStyle(railEl).top)) || LAYOUT.topH;
-      if (hb && eb && eb.bottom > base + 0.5) host.style.setProperty('--rail-top', `${Math.round(hb.bottom)}px`);
     };
     const observer = new ResizeObserver(measure);
     observer.observe(surface);
     const header = host.querySelector('[data-testid="shell-header"]');
     if (header) observer.observe(header);
-    // T-2975 (t1394-shell at 1920 on /system, 1 run in 12: the rail top stayed 53 px under a header back to one 36 px row):
+    // T-2975 (t1394-shell at 1920 on /system, 1 run in 12: the panel top stayed 53 px under a header back to one 36 px row):
     // a ResizeObserver answers only at the next rendering step, so for that frame after the header's words or tab fold
-    // changed (data landing, the tight fit) the rail top was the old header's. The header's own changes are measured in
+    // changed (data landing, the tight fit) the panel top was the old header's. The header's own changes are measured in
     // the same task as React's commit (a mutation observer runs before any later task); the resize observer still covers
     // the viewport and the content box. Only changes that can move the header's rows are watched (not titles).
     const mutations = header ? new MutationObserver(measure) : null;
@@ -135,8 +131,8 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   const [refreshedAt, setRefreshedAt] = useState(null);
   // T-2116: the alerts rail (closed on every load) and what the Alert box reports while it is closed
   const [rail, railDo] = useReducer(railReducer, LAYOUT.alertsRail.openOnLoad, railInitial);
-  const [alerts, setAlerts] = useState({open: 0, critical: 0, state: 'loading', announce: '', focus: null, top: null, times: [], banner: null, history: [], ack: null, key: ''});
-  // the Alert box's summary carries its own change key (counts, banner, history states)
+  const [alerts, setAlerts] = useState({open: 0, critical: 0, state: 'loading', announce: '', focus: null, top: null, times: [], pulse: null, history: [], ack: null, key: ''});
+  // the Alert box's summary carries its own change key (counts, pulse, history states)
   const onAlertSummary = useCallback((next) => setAlerts((old) => (old.key && old.key === next.key && old.ack === next.ack ? old : next)), []);
   // T-2507 (design 8.4.6): when this viewer last opened the rail, for the strip's "new since HH:MM" (this browser only)
   const [seenAt, setSeenAt] = useState(null);
@@ -156,12 +152,13 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
     if (click.event) { try { window.dispatchEvent(new CustomEvent(ALERT_FOCUS_EVENT, {detail: {id: click.event}})); } catch { /* the rail still opens */ } }
     else if (click.href) router.push(click.href);
   };
-  // owner 16 Nov 2026 (one job per alert surface): an opened banner or bell entry is seen (the rail clears it too) and
+  // owner 16 Nov 2026 (one job per alert surface): an opened entry of the panel is seen and
   // opens its idea (the Ideas focus when already there) or its trade
   const onOpenAlert = useCallback((row) => {
     if (row?.id) alerts.ack?.([row.id]);
     const href = row?.href;
     if (!href) return;
+    railDo('close');   // owner 17 Nov 2026: opening an alert from the panel goes there and closes the panel
     const focus = href.startsWith(`${DESK_PATH}?`) ? focusFromSearch(href.slice(DESK_PATH.length)) : null;
     if (focus && pathname === DESK_PATH) { try { window.dispatchEvent(new CustomEvent(ALERT_FOCUS_EVENT, {detail: {id: focus}})); } catch { /* the page stays */ } }
     else router.push(href);
@@ -260,12 +257,11 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
     return () => document.removeEventListener('keydown', onKey);
   }, [router]);
 
+  const closeRail = useCallback(() => railDo('close'), []);
   const toggleLearn = useCallback(() => setLearn((on) => { writeLearn(!on); return !on; }), []);
   const hideTitle = !KEEP_TITLE.has(pathname);
   // T-1475: the one Contract quick view of the app (opened from any page, the Alert box and the framed Desk)
   const quoteClosed = CLOSED_PHASES.has(sessionView(status, now).id);
-  // owner 16 Nov 2026: the banner is only a NEW act-now alert, once and for a short time (components/alerts-global/surfaces.js)
-  const banner = alerts.banner;
   const down = decisionsDownNotice(status);   // T-2132: the front door says decisions (the alert service) is not answering
   // T-3111: a new build went live while this tab stayed open: a hidden tab with no audio running reloads, any other says so
   const firstBuild = useRef('');
@@ -310,21 +306,12 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
           chips={<StatusChips status={status} now={now} risk={risk} learn={learn} />} />
         <div className={styles.mktSlot}>
           <MarketPanel status={status} now={now} risk={risk} />
-          {/* a waiting CRITICAL is never hidden by the closed rail (owner 29 Oct): one line, it opens the rail. T-2160: it
-              lies over the Market & status strip (same height), never over the page: over the page top it covered drawer
-              heads and card titles (t1666: Back and card clicks blocked). Its arrival still never moves the page. */}
-          {/* T-2132: decisions down outranks the critical notice: no alert can arrive while it does not answer */}
+          {/* T-2132: decisions down outranks the build notice: no alert can arrive while it does not answer. Owner 17 Nov
+              2026 ("remove banner of alerts its also blocking the index banner"): no alert is ever drawn over this strip;
+              a new alert that needs you lights the header's alert control instead (Strip.jsx AlertsButton) */}
           {down ? (
             <p className={styles.critNotice} role="status" data-testid="decisions-down" title={down.line}>
               <b>{down.text}</b><span>{down.line}</span>
-            </p>
-          ) : banner ? (
-            <p className={styles.critNotice} role="status" data-testid="alert-banner" data-tone={banner.tier === 'crit' ? 'crit' : 'act'} title={banner.line}>
-              <b>{banner.line}</b>
-              {banner.more ? <button type="button" className="ui-plain" data-control="alerts" data-testid="alert-banner-more" onClick={() => railDo('open')}
-                title="Open the alert panel: what needs you now">{`+${banner.more} more need you now`}</button> : null}
-              {banner.href ? <button type="button" className={`${styles.critOpen} ui-plain`} data-testid="alert-banner-open"
-                onClick={() => onOpenAlert(banner)}>{banner.action}</button> : null}
             </p>
           ) : staleBuild ? (
             <button type="button" className={`${styles.critNotice} ui-plain`} data-testid="build-notice" data-tone="act" onClick={() => window.location.reload()} title={BUILD_NOTICE.line}>
@@ -348,8 +335,13 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
       </div>
       {/* the one critical announcement for screen readers (a NEW critical only), outside the rail so a closed rail never mutes it */}
       <div className={styles.sr} data-testid="global-alert-announcer" role="alert" aria-live="assertive">{alerts.announce}</div>
-      <div id="shell-rail" ref={railBox} className={styles.rail} data-testid="shell-rail" data-open={rail.open ? 'true' : 'false'}>
-        {screenAccess === 'other' ? null : <GlobalAlerts pathname={pathname} readOnly={status.machine?.readOnly} onSummary={onAlertSummary} onOpenAlert={onOpenAlert} />}
+      {/* owner 17 Nov 2026 ("better design for side menu of alerts its blocking entire view when opened"): a non-modal panel
+          under the header's alert control (layout.json alertsPanel), no backdrop: the page behind stays visible, scrollable
+          and clickable; a phone gets a bottom sheet. It never covers the header or the Market strip. */}
+      <div id="shell-rail" ref={railBox} className={styles.rail} data-testid="shell-rail" data-open={rail.open ? 'true' : 'false'}
+        role="region" aria-label="Alerts panel" style={PANEL_VARS}>
+        {screenAccess === 'other' ? null : <GlobalAlerts pathname={pathname} readOnly={status.machine?.readOnly} onSummary={onAlertSummary}
+          onOpenAlert={onOpenAlert} onClose={closeRail} />}
       </div>
       {/* T-2450 (owner D1, 30 Oct): Ask MarketMind, one floating button at the bottom right of every page; it carries the
           page's subject (?symbol=) */}
