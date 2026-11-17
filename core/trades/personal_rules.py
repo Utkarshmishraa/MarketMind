@@ -258,6 +258,9 @@ def _verdict(p: dict) -> dict | None:
                             f"LTP now {_fmt_price(ltp)} is back {back} it"}
     # a target reached earlier stays reached when the price comes back below it (the recorded TARGET_n_HIT)
     reached = max(sum(1 for t in targets if s * (ltp - t) >= 0), min(hits["targets_hit"], len(targets)))
+    avg = parse_number(p.get("avg_price"))
+    if reached > 0 and avg is not None and s * (targets[reached - 1] - avg) <= 0:
+        return _under_average(p, targets, avg, s, active)
     if targets and reached == len(targets):
         return {"action": "EXIT", "tone": "good", "stop": active, "advised_stop": None, "reason": "ALL_TARGETS",
                 "headline": f"Exit — every target reached (T{len(targets)} {_fmt_price(targets[-1])})"}
@@ -279,6 +282,47 @@ def _verdict(p: dict) -> dict | None:
                 "headline": f"Book part at T{reached}; keep the rest with stop {_fmt_price(active)}{advice}{nxt}"}
     return {"action": "HOLD", "tone": None, "stop": active, "advised_stop": None, "reason": "WITHIN_RULES",
             "headline": f"Hold — stop {_fmt_price(active)}" + (f" · T1 {_fmt_price(targets[0])}" if targets else "")}
+
+
+def _under_average(p: dict, targets: list[float], avg: float, s: int, active: float) -> dict:
+    """T-4031 (live 17 Nov 2026, NIFTY 17th w NOV 25400 CE, Account B: opened at 49.50, added at 54.90 and 75.30,
+    average 72.42; T1-T3 54.50 / 58.60 / 65.35 read "target hit" and "Book part at T4" at P&L -393): the ladder stays
+    where it was set (adding size never moves the targets, T-2792), so after adds at worse prices every target reached
+    can sit at or past the average on the losing side. Such a target is no "target hit" and never "book part": the
+    verdict holds and says where the ladder was set, the next target past the average, and the break-even after
+    charges (``break_even``). Advisory only (D-006); side-signed for any segment."""
+    under = sum(1 for t in targets if s * (t - avg) <= 0)
+    span = "T1" if under == 1 else f"T1–T{under}"
+    first = parse_number(p.get("anchor_entry"))
+    side_word = "above" if s > 0 else "below"
+    if first is not None and abs(first - avg) > 1e-9:
+        lead = f"{span} set at first entry {_fmt_price(first)}; average {_fmt_price(avg)} after adds is {side_word} them"
+    else:
+        lead = f"{span} at or {'below' if s > 0 else 'above'} your average {_fmt_price(avg)}"
+    ahead = next(((n, t) for n, t in enumerate(targets, 1) if s * (t - avg) > 0), None)
+    nxt = f" · next T{ahead[0]} {_fmt_price(ahead[1])}" if ahead else " · no target past your average"
+    be = parse_number(p.get("break_even"))
+    even = f" · break-even {_fmt_price(be)} after charges" if be is not None else ""
+    return {"action": "HOLD", "tone": None, "stop": active, "advised_stop": None, "reason": "TARGETS_UNDER_AVERAGE",
+            "next_target": ahead[1] if ahead else None, "break_even": be,
+            "headline": f"No target hit — {lead}{nxt}{even}"}
+
+
+def break_even(avg: float | None, qty: float | None, side: str | None, charges) -> float | None:
+    """T-4031: the price at which the open quantity nets zero after its round-trip charges (``charges(entry, exit,
+    qty)``, gtt_plan.charges_for: the costs table already in the code), side-signed. The charges grow with the exit
+    price, so the figure is settled by re-reading them at the last estimate. None when an input or the rates are unknown."""
+    qty = abs(qty) if qty else None
+    if avg is None or not qty or charges is None:
+        return None
+    s = -1 if str(side or "").upper() == "SELL" else 1
+    price = avg
+    for _ in range(3):
+        cost = charges(avg, price, qty)
+        if cost is None:
+            return None
+        price = avg + s * cost / qty
+    return round(price, 2)
 
 
 def sizing_for(p: dict) -> dict:
