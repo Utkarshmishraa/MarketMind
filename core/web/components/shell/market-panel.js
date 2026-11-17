@@ -20,12 +20,14 @@ import {LAST_SESSION_SOURCE, lastSessionLabel} from '../../lib/last-session';
 import {LAYOUT} from '../../lib/ui-layout.js';
 import {signedNumber} from '../../lib/ui-core/money.js';
 
-import {NOT_RECORDED, everyIndex} from '../../lib/indices.js';
+import {NOT_RECORDED, everyIndex, indexEntry, indexShortName} from '../../lib/indices.js';
 
 const VIX = 'India VIX';
 const VIX_SYMBOL = 'INDIAVIX';
-/** T-2580: the strip's short plain name of an index (layout.json ticker.shortNames); a symbol not listed keeps its full name. */
+/** T-2580: the strip's short plain name of an index (layout.json ticker.shortNames); a symbol not listed keeps its full name.
+ *  T-3813: an index of the one list takes its one short name (lib/indices.js indexShortName: spelled as its display name). */
 export function shortIndexName(symbol, name) {
+  if (indexEntry(symbol)) return indexShortName(symbol, name);
   const short = LAYOUT.ticker?.shortNames?.[String(symbol || '').toUpperCase()];
   return typeof short === 'string' && short ? short : name;
 }

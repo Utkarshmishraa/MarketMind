@@ -57,13 +57,13 @@ describe('the shared index list', () => {
   });
 
   it('Find a contract names the recorded indices and the ones not recorded', () => {
-    expect(coverageLine(LIST)).toMatch(/Recorded: NIFTY 50, BANK NIFTY, NIFTY FIN SERVICE, NIFTY MIDCAP SELECT\. Not recorded: BSE SENSEX\./);
+    expect(coverageLine(LIST)).toMatch(/Recorded: NIFTY 50, Bank NIFTY, Fin NIFTY, Midcap NIFTY. Not recorded: SENSEX./);   // T-3813: the one display names
     const screen = optionsScreen({symbol: 'NIFTY', symbols: ['NIFTY', 'BANKNIFTY'], pair: 'NIFTY_BANKNIFTY', q: 'q1', strike: null,
       ui: {bandWhy: '', aWhy: false, term: '', learn: false}, now: F.NOW, actions: new Proxy({}, {get: () => () => {}}),
       renderers: FIXTURE_RENDERERS, data: {...SCREEN_DATA, direction: {}}, placed: true, indices: LIST});
     const find = renderToStaticMarkup(<>{screen.cards.find(c => c.id === 'find').body}</>);
-    expect(text(find)).toContain('Not recorded: BSE SENSEX');
-    expect(screen.cards.find(c => c.id === 'direction').face).toMatch(/BSE SENSEX Not recorded/);
+    expect(text(find)).toContain('Not recorded: SENSEX');
+    expect(screen.cards.find(c => c.id === 'direction').face).toMatch(/SENSEX Not recorded/);
   });
 
   it('the page for an index without a recorded chain: the picker marks it, a card says not recorded in plain words', async () => {
@@ -75,7 +75,7 @@ describe('the shared index list', () => {
     client.clear();
     expect(html).toMatch(/data-kind="index"/);
     for (const sym of ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX']) expect(html).toContain(`data-index="${sym}"`);
-    expect(html).toMatch(/data-index="SENSEX" data-recorded="no"[^>]*>BSE SENSEX<span[^>]*> · not recorded<\/span>/);
+    expect(html).toMatch(/data-index="SENSEX" data-recorded="no"[^>]*>SENSEX<span[^>]*> · not recorded<\/span>/);
     expect(html).toContain('data-testid="research-not-recorded"');
     expect(text(html)).toContain(notRecordedLine({label: 'SENSEX'}));
     expect(html).not.toContain('data-testid="research-options-detail"');   // no option reads for it

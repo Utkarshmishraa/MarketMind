@@ -191,7 +191,7 @@ export function freshChip(st, data, { staleAfter = null } = {}) {
   if (st.kind === 'STALE') return chip('STALE', '◐', st.label === 'Not live' ? 'NOT LIVE' : 'STALE', age);
   if (st.kind === 'CLOSED') {
     const clock = istClock(data?.snapshot_last || data?.timestamp);
-    return chip('CLOSED', '◷', 'CLOSED', clock ? `· as of ${clock}` : '· time n/a');
+    return chip('CLOSED', '◷', 'CLOSED', clock ? `· as of ${clock}` : '· last session’s values');
   }
   if (st.kind === 'UNCHECKED') return chip('UNCHECKED', '?', 'UNCHECKED', age);
   if (st.kind === 'UNAVAILABLE') return chip('UNAVAILABLE', '○', 'UNAVAILABLE');

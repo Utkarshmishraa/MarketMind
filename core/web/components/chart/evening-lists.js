@@ -17,6 +17,7 @@ import {istClock, istDateWeekday} from '@/lib/ist-format';
 import {tierWords} from '../backtesting/research-rules.js';
 import deskRows from '../../lib/desk-logic/desk-rows.js';
 import {isIndexSymbol} from './quick-contract';
+import {indexName} from '@/lib/indices';
 
 export const TONIGHT_ID = 'tonight-list';
 export const PROVISIONAL_ID = 'provisional-list';
@@ -32,7 +33,7 @@ const isNum = v => typeof v === 'number' && Number.isFinite(v);
 export function chartOf(symbol) {
   const s = symbol.toUpperCase();
   const root = deskRows.indexRoot(s);
-  return root && isIndexSymbol(root) ? {kind: 'index', symbol: root, label: root} : {kind: 'stock', symbol: s, label: s};
+  return root && isIndexSymbol(root) ? {kind: 'index', symbol: root, label: indexName(root)} : {kind: 'stock', symbol: s, label: s};
 }
 
 function row(key, symbol, label, sub, levels = []) {

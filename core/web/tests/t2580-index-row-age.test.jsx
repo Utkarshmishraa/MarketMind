@@ -12,7 +12,7 @@ vi.mock('next/navigation', () => ({usePathname: () => '/system', useRouter: () =
 import MarketPanel from '../components/shell/MarketPanel.jsx';
 import {indicesView, shortIndexName} from '../components/shell/market-panel.js';
 import {LAYOUT} from '../lib/ui-layout.js';
-import {INDEX_LIST} from '../lib/indices.js';
+import {INDEX_LIST, indexShortName} from '../lib/indices.js';
 
 const NOW = Date.parse('2026-10-29T11:00:00+05:30');
 const ago = (s) => new Date(NOW - s * 1000).toISOString();
@@ -76,11 +76,12 @@ describe('T-2580 the strip shows short plain index names; the full name is the t
   it('each index by its layout.json ticker.shortNames name; a symbol not listed keeps its full name', () => {
     const v = indicesView(status([3, 5, 7, 4, 2]), NOW, {id: 'SESSION'});
     expect(v.rows.map((r) => r.name)).toEqual([...INDEX_LIST.map((i) => i.label), 'India VIX']);
-    expect(v.rows.map((r) => r.short)).toEqual([...INDEX_LIST.map((i) => i.symbol), 'INDIAVIX'].map((s) => LAYOUT.ticker.shortNames[s]));
-    expect(v.rows.map((r) => r.short)).toEqual(['Nifty', 'Bank Nifty', 'Fin Nifty', 'Midcap', 'Next 50', 'Sensex', 'Bankex', 'FPI 150', 'Sensex 50', 'VIX']);
+    // T-3813: each index's one short name (lib/indices.js indexShortName: layout.json ticker.shortNames spelled as the display name)
+    expect(v.rows.slice(0, -1).map((r) => r.short)).toEqual(INDEX_LIST.map((i) => indexShortName(i.symbol)));
+    expect(v.rows.map((r) => r.short)).toEqual(['NIFTY', 'Bank NIFTY', 'Fin NIFTY', 'Midcap', 'Next 50', 'SENSEX', 'BANKEX', 'FPI 150', 'SENSEX 50', 'VIX']);
     expect(shortIndexName('NIFTYIT', 'NIFTY IT')).toBe('NIFTY IT');
     const rows = table(renderToStaticMarkup(<MarketPanel status={status([3, 5, 7, 4, 2])} now={NOW} risk={null} />));
-    expect(rows).toMatch(/<tr data-index="Bank NIFTY"[^>]*title="Bank NIFTY · [^"]*"><th scope="row" aria-label="Bank NIFTY">Bank Nifty<\/th>/);
+    expect(rows).toMatch(/<tr data-index="Bank NIFTY"[^>]*title="Bank NIFTY · [^"]*"><th scope="row" aria-label="Bank NIFTY">Bank NIFTY<\/th>/);
     expect(rows).toMatch(/<tr data-index="India VIX"[^>]*title="India VIX · [^"]*"><th scope="row" aria-label="India VIX">VIX<\/th>/);
   });
 });

@@ -131,7 +131,7 @@ describe('formatting and labels', () => {
     // T-913: the payload stamp, never the old constant "last 15:30" (F&O trades to 15:40 since 3 Aug 2026)
     expect(dataState({ data: OI, session: CLOSED, now: NOW })).toMatchObject({ kind: 'CLOSED', tone: 'neutral', label: 'closed · as of 10:04', detail: 'Last recorded 7 Oct 2026, 10:04 IST' });
     expect(dataState({ data: OI, error: 'refresh failed after close', session: CLOSED, now: NOW })).toMatchObject({ kind: 'CLOSED', tone: 'neutral', label: 'closed · as of 10:04' });
-    expect(dataState({ data: { ...OI, timestamp: null }, session: CLOSED, now: NOW }).label).toBe('closed · time n/a');
+    expect(dataState({ data: { ...OI, timestamp: null }, session: CLOSED, now: NOW }).label).toBe('closed · last session’s values');
     expect(dataState({ data: OI, error: 'HTTP 502', session: OPEN, now: NOW }).label).toMatch(/refresh failed/);
     expect(dataState({ data: { status: 'INSUFFICIENT_DATA', reason: 'needs >= 2 snapshots' } }).detail).toBe('needs >= 2 snapshots');
     expect(dataState({ data: { status: 'NOT_APPLICABLE', reason: 'no bot' } }).kind).toBe('NOT_APPLICABLE');

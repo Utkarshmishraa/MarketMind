@@ -20,7 +20,7 @@ const LOADING = 'LOADING (previous-session OI is being fetched)';
 describe('OI change state (OC1)', () => {
   it('off-market: not recorded, the close\'s open interest; never a loading word', () => {
     const w = oiChangeWords(LOADING, {is_market_open: false});
-    expect(w.text).toMatch(/not recorded off-market/);
+    expect(w.text).toBe('Change in open interest: shown from the open; these are the last session’s figures');
     expect(w.text).not.toMatch(/LOADING|being fetched/i);
     expect(text(renderToStaticMarkup(<OiChangeState status={LOADING} session={{is_market_open: false}} />))).not.toMatch(/LOADING/);
   });
