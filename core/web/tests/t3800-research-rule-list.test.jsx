@@ -6,7 +6,7 @@
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {firedGroups, libraryCounts, ruleLineRows, tradesOn} from '../components/backtesting/research-rules.js';
-import {countTiles, familyOf, researchCard} from '../components/backtesting/ResearchRulesCard.jsx';
+import {countFacts, familyOf, researchCard} from '../components/backtesting/ResearchRulesCard.jsx';
 import ResearchRuleBrowser, {PAGE_ROWS, filterLines, sectionsOf} from '../components/backtesting/ResearchRuleBrowser.jsx';
 import DataTable, {pagedCount} from '../components/ui/DataTable.tsx';
 import {DrawerProvider} from '../components/ui/Drawer.tsx';
@@ -71,7 +71,7 @@ describe('T-3800 Research rules: a list to read, never one endless page', () => 
     expect(firedGroups(BODY.fired)[0]).toMatchObject({signals: 60, word: 'No edge'});
     const c = libraryCounts(BODY);
     expect(c).toMatchObject({rules: 43, lines: 42, small: 1, none: 40, waiting: 1, failed: 1, fired: 60, session: '2026-11-16'});
-    expect(countTiles(c).map(t => [t.label, t.value])).toEqual([['Rules', '43'], ['Lines scored', '41 of 42'], ['With an edge', '1'], ['No edge', '40'],
+    expect(countFacts(c).map(t => [t.label, t.value])).toEqual([['Rules', '43'], ['Lines scored', '41 of 42'], ['With an edge', '1'], ['No edge', '40'],
       ['Not scored yet', '1'], ['Fired today', '60'], ['Last run', 'Mon 16 Nov']]);
   });
 

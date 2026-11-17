@@ -84,7 +84,7 @@ export function liveVsKiteRow(block) {
 
 const count = n => n.toLocaleString('en-IN');
 /** T-3800: the card's counts as tiles: rules, lines scored, an edge, no edge, not scored, fired today and the last run. */
-export function countTiles(c) {
+export function countFacts(c) {
   const edge = c.proven + c.small;
   return [
     {key: 'rules', label: 'Rules', value: count(c.rules), foot: c.failed ? `${c.failed} did not run` : undefined},
@@ -118,7 +118,7 @@ export function researchCard(q) {
   const lines = ruleLineRows(body, familyOf);
   return {...base, urgency: v.edge ? 'watch' : 'info', count: v.rows.length, provenance: label, chip: <Chip tone="info">Research</Chip>,
     body: <div data-testid="research-rules">
-      <FactTiles tiles={countTiles(libraryCounts(body))} label="Research rules in numbers" testId="research-rules-counts" />
+      <FactTiles tiles={countFacts(libraryCounts(body))} label="Research rules in numbers" testId="research-rules-counts" />
       <GlanceRows scope="research" label="Research rules" testId="research-rules-lines" rows={[...researchFaceRows(v, body), liveVsKiteRow(q.data?.live_vs_kite)]} />
       <ResearchRuleBrowser rows={lines} />
     </div>,
