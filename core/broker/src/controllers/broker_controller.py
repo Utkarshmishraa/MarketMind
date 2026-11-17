@@ -400,22 +400,28 @@ def personal_gtts():
 
 
 @router.get('/kite/orders')
-def personal_orders():
-    """T-977: the day's order book, normalised (GET /orders only). Read by the Trade Tracker, never placed/changed."""
+def personal_orders(account: str | None = Query(default=None, max_length=16)):
+    """T-977: the day's order book, normalised (GET /orders only). Read by the Trade Tracker, never placed/changed.
+    T-3845: ``?account=`` reads that registered account's own order book (rows carry its account_id)."""
     from src.services import broker_positions as bp
+    which = _kite_account(account)
     try:
-        return bp.orders()
+        return bp.orders() if which is None else {**bp.orders(account=which), "account": which}
     except (bp.KiteSessionInvalid, bp.KiteUnconfigured, bp.KiteUnavailable) as error:
         raise _personal_error(error) from error
 
 
 @router.get('/kite/orders/history')
-def personal_order_history(order_id: str = Query(min_length=1, max_length=32)):
+def personal_order_history(order_id: str = Query(min_length=1, max_length=32),
+                           account: str | None = Query(default=None, max_length=16)):
     """T-977: one order's state changes, normalised (GET /orders/:order_id only). The id is a query parameter, not a
-    path segment, so the request log (shared.observability RequestTelemetry records the path) never carries it."""
+    path segment, so the request log (shared.observability RequestTelemetry records the path) never carries it.
+    T-3845: ``?account=``: an order of that registered account, read on its own key."""
     from src.services import broker_positions as bp
+    which = _kite_account(account)
     try:
-        return bp.order_history(order_id)
+        return bp.order_history(order_id) if which is None \
+            else {**bp.order_history(order_id, account=which), "account": which}
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
     except (bp.KiteSessionInvalid, bp.KiteUnconfigured, bp.KiteUnavailable) as error:

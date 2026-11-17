@@ -93,6 +93,19 @@ def _headers(account: str | None = None) -> dict:
     return {"Authorization": f"token {key}:{token}", "X-Kite-Version": "3"}
 
 
+def _headers_of(account: str | None) -> dict:
+    """T-3845 / T-3846: a registered account's own headers; None or the primary: the primary's, exactly as before."""
+    return _headers(account) if account and account != kite_auth_service.PRIMARY_ACCOUNT else _headers()
+
+
+def _tag(rows: list[dict], account: str | None) -> list[dict]:
+    """T-3313 convention: a further account's rows carry its registry id (``account_id``); the primary's stay plain."""
+    if account and account != kite_auth_service.PRIMARY_ACCOUNT:
+        for row in rows:
+            row["account_id"] = account
+    return rows
+
+
 def _family(path: str) -> str:
     try:
         return _kite_limiter.family_for_path(path)          # T-1520: the one path -> endpoint-class mapping
@@ -482,30 +495,32 @@ def _order_rows(body) -> list[dict]:
     return [normalise_order(r) for r in body["data"]]
 
 
-def orders(client: httpx.Client | None = None) -> dict:
-    """Normalised order book of the day (GET /orders only)."""
-    headers = _headers()
+def orders(client: httpx.Client | None = None, account: str | None = None) -> dict:
+    """Normalised order book of the day (GET /orders only). T-3845: ``account`` reads that registered account's own
+    book on its own key and budget (rows carry its ``account_id``); None: the primary's, as before."""
+    headers = _headers_of(account)
     client = client or kite_client()   # T-2391: the one shared Kite client (no CA load / TLS per read)
     try:
-        body = _get(client, "/orders", headers).json()
+        body = _get(client, "/orders", headers, account).json()
     except ValueError as exc:
         raise KiteUnavailable("Kite returned a non-JSON body") from exc
     return {"status": "AVAILABLE", "source": "KITE_ORDERS", "personal": True,
-            "as_of": datetime.now(timezone.utc).isoformat(), "items": _order_rows(body)}
+            "as_of": datetime.now(timezone.utc).isoformat(), "items": _tag(_order_rows(body), account)}
 
 
-def order_history(order_id: str, client: httpx.Client | None = None) -> dict:
-    """Normalised history of one order (GET /orders/:order_id only). A malformed id is refused before any call."""
+def order_history(order_id: str, client: httpx.Client | None = None, account: str | None = None) -> dict:
+    """Normalised history of one order (GET /orders/:order_id only). A malformed id is refused before any call.
+    T-3845: an order of a further ``account`` is read on that account's own key (an order is its own account's)."""
     if not isinstance(order_id, str) or not _ORDER_ID.match(order_id):
         raise ValueError("invalid order id")
-    headers = _headers()
+    headers = _headers_of(account)
     client = client or kite_client()   # T-2391: the one shared Kite client (no CA load / TLS per read)
     try:
-        body = _get(client, f"/orders/{order_id}", headers).json()
+        body = _get(client, f"/orders/{order_id}", headers, account).json()
     except ValueError as exc:
         raise KiteUnavailable("Kite returned a non-JSON body") from exc
     return {"status": "AVAILABLE", "source": "KITE_ORDER_HISTORY", "personal": True,
-            "as_of": datetime.now(timezone.utc).isoformat(), "items": _order_rows(body)}
+            "as_of": datetime.now(timezone.utc).isoformat(), "items": _tag(_order_rows(body), account)}
 
 
 # T-2434 step 2: the last good positions answer and when it was read. While both markets are closed (shared.session's
