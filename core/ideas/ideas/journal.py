@@ -250,18 +250,18 @@ async def record_new_card_verdicts(store, now: datetime | None = None, limit: in
     annotate = _annotator["fn"]
     if annotate is None:
         return 0
-    from ideas.ideas import monitor
+    from ideas.ideas import monitor, monitor_cards
     at = now or clk.now()
     try:
         cfg = await asyncio.to_thread(monitor.load_monitoring)
-        notices = monitor._notice_events()
+        notices = monitor_cards._notice_events()
         today = at.astimezone(IST).date().isoformat()
 
         def candidates() -> list[dict]:
             ensure_schema(store)
             rows = store.inbox.select(statuses=list(VERDICT_STATUSES), categories=cfg["queue_categories"], limit=5000)
             rows = [r for r in rows if (r.get("payload") or {}).get("idea_id") and _ist_day(r.get("event_at")) == today
-                    and monitor.queue_kind(r, cfg) == "entry" and monitor._event_type(r) not in notices]
+                    and monitor.queue_kind(r, cfg) == "entry" and monitor_cards._event_type(r) not in notices]
             if not rows:
                 return []
             with store.connect() as conn:

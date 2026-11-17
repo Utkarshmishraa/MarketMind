@@ -13,6 +13,7 @@ if str(CORE_ROOT) not in sys.path:
 
 from src.controllers import broker_controller  # noqa: E402
 from src.services import broker_positions as bp  # noqa: E402
+from src.services import instrument_catalogue as ic, tradebook_import  # noqa: E402
 from src.services import trade_journal as journal  # noqa: E402
 
 INSTRUMENTS = ("instrument_token,exchange_token,tradingsymbol,name,last_price,expiry,strike,tick_size,lot_size,"
@@ -39,7 +40,7 @@ IN_SESSION = __import__("datetime").datetime.fromisoformat("2026-10-30T11:00:00+
 def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(journal, "db_path", lambda: str(tmp_path / "journal.db"))
     monkeypatch.setattr(bp.kite_auth_service, "_read_env", lambda key: "fake")
-    bp._instrument_cache.clear()
+    ic._instrument_cache.clear()
     bp._kept.clear()   # T-2434: no kept positions answer from another test
 
 
@@ -139,17 +140,17 @@ CSV = ("symbol,isin,trade_date,exchange,segment,series,trade_type,auction,quanti
 
 def test_tradebook_import_validates_dedupes_and_feeds_history():
     account = "acct"
-    first = bp.import_tradebook(CSV.encode(), account)
+    first = tradebook_import.import_tradebook(CSV.encode(), account)
     assert first["inserted"] == 2 and first["rejected"] == 1 and "quantity" in first["errors"][0]
-    again = bp.import_tradebook(CSV.encode(), account)
+    again = tradebook_import.import_tradebook(CSV.encode(), account)
     assert again["inserted"] == 0 and again["duplicates"] == 2
-    hist = bp.history(bp.date(2026, 10, 1), bp.date(2026, 10, 1), account)
+    hist = tradebook_import.history(bp.date(2026, 10, 1), bp.date(2026, 10, 1), account)
     assert len(hist["fills"]) == 2 and hist["pairs"][0]["gross_pnl"] == 3250.0
     assert hist["pairs"][0]["session_date"] == "2026-10-01" and hist["unmatched_quantity"] == 0
     with pytest.raises(ValueError):
-        bp.import_tradebook(b"a,b\n1,2\n", account)
+        tradebook_import.import_tradebook(b"a,b\n1,2\n", account)
     with pytest.raises(ValueError):
-        bp.history(bp.date(2026, 10, 2), bp.date(2026, 10, 1), account)
+        tradebook_import.history(bp.date(2026, 10, 2), bp.date(2026, 10, 1), account)
 
 
 def test_import_route_cross_site_guard_and_account_fallback(monkeypatch):
@@ -165,7 +166,7 @@ def test_import_route_cross_site_guard_and_account_fallback(monkeypatch):
     monkeypatch.setattr(bp, "_timeout", lambda: 1)
     monkeypatch.setattr(bp, "_account_from_profile", lambda c, h: (_ for _ in ()).throw(bp.KiteSessionInvalid("x")))
     assert client.post("/kite/tradebook/import", files=files).status_code == 503
-    bp.import_tradebook(CSV.encode(), "only-account")
+    tradebook_import.import_tradebook(CSV.encode(), "only-account")
     ok = client.post("/kite/tradebook/import", files=files)
     assert ok.status_code == 200 and ok.json()["duplicates"] == 2
     hist = client.get("/kite/trades/history", params={"from": "2026-10-01", "to": "2026-10-02"})

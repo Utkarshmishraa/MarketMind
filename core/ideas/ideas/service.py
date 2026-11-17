@@ -40,7 +40,7 @@ from ideas.ideas.option_lane.live import LiveLane
 from shared.contracts.option_contract import Contract
 from ideas.ideas.paper_trial_pass import PaperTrialPass
 from shared.contracts.ideas_params import load_params
-from ideas.ideas.picks import OPEN_STATUSES
+from ideas.ideas.picks_rows import OPEN_STATUSES
 from ideas.ideas.stream_leases import StreamLeases
 from ideas.ideas.scan import rank_universe
 from ideas.ideas.pacing import RateLimiter, next_bar_close, PassTuning

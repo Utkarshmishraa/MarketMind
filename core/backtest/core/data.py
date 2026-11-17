@@ -23,7 +23,7 @@ import math
 import sqlite3
 import time as clock
 from bisect import bisect_left
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from statistics import median
 from typing import Any, Callable
@@ -898,13 +898,9 @@ def request_spans(interval: str, start: datetime, end: datetime, chunk_days: int
     a window ending at "now" or at a session's open is an exact window there, asked of Kite every time (audit 17 Nov:
     ~750 backtest day calls every evening for days already read). Intraday windows are unchanged."""
     if interval == "day":
-        first, last = start.astimezone(IST).date(), end.astimezone(IST).date()
-        out = []
-        while first <= last:
-            upto = min(first + timedelta(days=max(1, chunk_days)), last)   # as many days per window as before
-            out.append((datetime.combine(first, time.min, IST), datetime.combine(upto, time(23, 59, 59), IST)))
-            first = upto + timedelta(days=1)
-        return out
+        from shared.contracts import history_gaps
+        # as many days per window as before (chunk_days + 1 calendar days)
+        return history_gaps.windows(start.astimezone(IST).date(), end.astimezone(IST).date(), max(1, chunk_days) + 1)
     return chunks(start, end, chunk_days, backwards=False)
 
 
@@ -1400,9 +1396,14 @@ def chunk_cap(kind: str, spec: dict) -> int:
 
 
 def _window_bounds(a: date, b: date, end: datetime) -> tuple[datetime, datetime]:
-    """A request window: the open of ``a`` to the close of ``b`` (shared.session), never past ``end``; the window
-    holding ``end``'s own day runs to ``end`` (a session not final yet is read, not recorded)."""
-    hi = end if b >= end.astimezone(IST).date() else min(shared.session.fetch_end(b), end)
+    """A request window: the open of ``a`` (shared.session) to the end of ``b``'s whole day (23:59:59 IST,
+    shared.contracts.history_gaps.window), never past ``end``; the window holding ``end``'s own day runs to ``end`` (a
+    session not final yet is read, not recorded). Owner 16 Nov 2026 (audit 17 Nov): an intraday window ended at
+    ``fetch_end`` (15:40), a bar open, so market-data took it as an exact window and asked Kite every time, also for
+    days it already held; a ``to`` strictly inside a bar is split into held days. Same bars: none opens after the
+    session's trading end."""
+    from shared.contracts import history_gaps
+    hi = end if b >= end.astimezone(IST).date() else min(history_gaps.window(a, b)[1], end)
     return shared.session.fetch_start(a), hi
 
 

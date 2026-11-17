@@ -64,7 +64,7 @@ _INCREMENTAL_REFRESH_DAYS: int = int(os.environ.get("CANDLE_INCREMENTAL_REFRESH_
 _BACKFILL_GAP_TOLERANCE_DAYS: int = 10
 # T-933: EQ tradingsymbol -> instrument_token per exchange, built from one instrument-dump download and reused for
 # this long (Kite publishes the dump once a day). A failed download is not cached.
-# T-963: equity tokens come from broker_positions.symbol_index (the one per-IST-day instrument list).
+# T-963: equity tokens come from instrument_catalogue.symbol_index (the one per-IST-day instrument list).
 
 
 # ---------------------------------------------------------------------------
@@ -543,7 +543,7 @@ def _fetch_nse(
 def _resolve_kite_instrument_token(symbol: str, api_key: str, access_token: str) -> int | None:
     """
     Resolve NSE/BSE instrument_token for *symbol*.
-    Priority: holdings snapshot → today's Kite NSE list → today's Kite BSE list (broker_positions, T-963).
+    Priority: holdings snapshot → today's Kite NSE list → today's Kite BSE list (instrument_catalogue, T-963).
     """
     # 1. Holdings snapshot (fastest — no network call)
     snapshot_path = _CANDLE_DIR / "holdings_snapshot.json"
@@ -573,9 +573,9 @@ def _resolve_kite_instrument_token(symbol: str, api_key: str, access_token: str)
 
 def _equity_tokens(exchange: str) -> dict[str, int]:
     """EQ tradingsymbol -> token from today's instrument list (one fetch per exchange and IST day, T-963)."""
-    from src.services import broker_positions
+    from src.services import instrument_catalogue
 
-    return broker_positions.symbol_index(exchange, "EQ")
+    return instrument_catalogue.symbol_index(exchange, "EQ")
 
 
 def is_known_missing(symbol: str) -> bool:

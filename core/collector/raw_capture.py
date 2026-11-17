@@ -691,15 +691,21 @@ class CaptureHealth:
             checks.append(f"{expected - len(subscribed):,} of {expected:,} intended contracts not subscribed "
                           "(Kite's limit)")
         checks.extend(history if not problems else [])
+        # review 17 Nov 2026: without the watchdog's fresh D: reading the raw capture's disk guard sees only the Docker
+        # disk (raw_disk_free_mb), so a filling D: would go unseen: say so, never silently
+        blind = host_drive_free_mb(now=lambda: now) is None
+        if blind:
+            checks.append("the host watchdog's D: free-space reading is missing, old or unreadable: the raw capture's "
+                          "disk guard sees only the Docker disk now, not D:")
         if problems:
             level, word = "act", "Data failure"
             text = "; ".join(problems)
         elif not session:
-            level, word = ("check" if history else "ok"), "Market closed"
+            level, word = ("check" if history or blind else "ok"), "Market closed"
             text = (f"{self.packets:,} updates stored on the last capture day" if self.packets
                     else "no updates since the market closed: nothing is expected")
         else:
-            level = "check" if missing or history else "ok"
+            level = "check" if missing or history or blind else "ok"
             word = "Capturing"
             text = (f"{self.packets:,} updates today from {len(received):,} of {len(subscribed):,} subscribed "
                     f"instruments, {self.rate(now):,} a second; {len(silent):,} instruments quiet for "

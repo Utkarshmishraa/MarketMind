@@ -125,7 +125,7 @@ export function kpiView(kpi: Kpi, now: number | null, offMarket = false) {
 function basis(kpi: Kpi, v: ReturnType<typeof kpiView>) {
   return (
     <div data-kpi-basis={kpi.id}>
-      <div className="ui-kpi-value">{v.value}{kpi.unit && kpi.value ? <span className="ui-kpi-unit">{kpi.unit}</span> : null}</div>
+      <div className="ui-kpi-value">{v.value}{kpi.unit && kpi.value ? <>{' '}<span className="ui-kpi-unit">{kpi.unit}</span></> : null}</div>
       {/* T-1512: change, why, what it is, source and time as fact rows (lib/ui-core/fact-format.js), not one '·' line */}
       <FactRows rows={(kpiBasisFacts as (k: Kpi, view: object) => FactRow[])(kpi, v)} label={`${kpi.label}: basis`} />
       {kpi.detail || null}
@@ -164,7 +164,7 @@ function KpiCardView({kpi, now, hidden = false, extra = NO_EXTRA, latest, offMar
         {extra.length ? <span className="ui-kpi-more" data-kpi-more={extra.length} title={`${extra.length} more in this drawer: ${extra.map((k) => k.label).join(', ')}`}>+{extra.length}</span> : null}
       </span>
       <span className="ui-kpi-l2">
-        <span className="ui-kpi-value">{v.value}{kpi.unit && kpi.value ? <span className="ui-kpi-unit">{kpi.unit}</span> : null}</span>
+        <span className="ui-kpi-value">{v.value}{kpi.unit && kpi.value ? <>{' '}<span className="ui-kpi-unit">{kpi.unit}</span></> : null}</span>
         <span className="ui-kpi-change ui-tone" data-tone={v.tone}>{showChange(kpi) ? kpi.change : ''}</span>
       </span>
     </button>

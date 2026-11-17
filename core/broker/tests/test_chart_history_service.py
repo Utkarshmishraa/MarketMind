@@ -79,7 +79,7 @@ def _deps(fake, tmp_path):
     return {"client_factory": lambda: fake, "cache_base": tmp_path}
 
 
-# SIMULATED index rows in the shape broker_positions.instruments_for returns, copied from the INDICES segment of Kite's
+# SIMULATED index rows in the shape instrument_catalogue.instruments_for returns, copied from the INDICES segment of Kite's
 # NSE / BSE instrument dumps (tokens and tradingsymbols as the 17 Oct 2026 dump lists them; segment INDICES).
 INDEX_DUMPS = {
     "NSE": {256265: {"tradingsymbol": "NIFTY 50", "name": "NIFTY 50", "segment": "INDICES", "instrument_type": "EQ"},
@@ -350,7 +350,7 @@ def test_http_endpoint_wires_the_service(monkeypatch, tmp_path):
 
 
 # ----------------------------------------------------------------------------- F&O contracts (Premium view, 8 Oct 2026)
-# SIMULATED instrument dump rows (Kite /instruments/{exchange} shape after broker_positions.parse_instruments).
+# SIMULATED instrument dump rows (Kite /instruments/{exchange} shape after instrument_catalogue.parse_instruments).
 
 NFO_DUMP = {
     9001: {"tradingsymbol": "NIFTY26O1325200CE", "name": "NIFTY", "expiry": "2026-10-13", "strike": 25200.0,
@@ -451,20 +451,20 @@ def test_equity_and_index_never_load_the_fo_dump(tmp_path, monkeypatch):
 
 def test_default_loader_reuses_the_per_day_instrument_cache(monkeypatch):
     """The shared instrument catalogue is fetched once per exchange and IST day."""
-    from src.services import broker_positions as bp
+    from src.services import instrument_catalogue as ic
     gets: list[str] = []
     def respond(request):
         gets.append(request.url.path)
         return httpx.Response(200, json={"provider": "KITE", "exchange": "NFO", "instruments": [
             {"instrument_token": "9001", "tradingsymbol": "NIFTY26O1325200CE", "segment": "NFO-OPT"}]})
-    bp._instrument_cache.clear()
+    ic._instrument_cache.clear()
     try:
         with httpx.Client(transport=httpx.MockTransport(respond)) as client:
             for _ in range(3):
-                assert bp.instruments_for(client, "NFO", {})[9001]["tradingsymbol"] == "NIFTY26O1325200CE"
+                assert ic.instruments_for(client, "NFO", {})[9001]["tradingsymbol"] == "NIFTY26O1325200CE"
         assert gets == ["/api/market/instruments/NFO"]
     finally:
-        bp._instrument_cache.clear()
+        ic._instrument_cache.clear()
 
 
 def test_http_endpoint_accepts_an_fo_exchange(monkeypatch, tmp_path):

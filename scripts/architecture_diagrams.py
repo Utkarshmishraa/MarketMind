@@ -121,6 +121,7 @@ JOB_WORDS = {
     "lab_strategies_replay": "the research strategies S01-S03 on development sessions, research only",
     "fundamentals_refresh": "reads a small watchlist's new company filings politely, has the AI pull out order and results facts, and checks each order book adds up",
     "fundamentals_news": "has the AI pull facts out of the stored news of your watch names (holdings and today's ideas), with their links, and unknown where not said",
+    "jump_risk": "measures each index's and F&O stock's jumps, overnight gaps and volatility from the stored day bars for Research > Jump risk (information only)",
     "mood_history":"rebuilds the market mood's option-positioning reads of past sessions from the stored option chains, with what followed, for the mood's measured record",
     "fo_bhavcopy_fetch": "fetches the session's NSE F&O end-of-day file into the inbox if NSE has published it, else the next night (never waits)",
     "fo_eod_load": "loads the NSE F&O end-of-day files from the inbox into the F&O store the option research rows read",

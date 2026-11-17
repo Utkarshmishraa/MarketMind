@@ -4,7 +4,7 @@ alert history, and the Desk still listed their WATCH ONLY cards after the close.
 Root cause: the lapse sweep (service.ended_untracked_ideas) and the staged pass DO emit IDEA_EXPIRED, and the inbox
 stores it with the 'Entry not triggered' text. But every later event of an idea the backtest gate held is stored
 HELD_BACKTEST (backtest_gate.holds_for), and alerts/facts.from_inbox never made a held row an alert, so nothing reached
-the alert service (history reads it). And queue.held (monitor.held_rows) listed every held entry card of the day
+the alert service (history reads it). And queue.held (monitor_cards.held_rows) listed every held entry card of the day
 whatever had happened to its idea (29 Oct 19:01: 112 held cards, 61 of their ideas ended, all 'WATCH').
 
 Fix: a held idea's IDEA_EXPIRED is an INFO alert (the row keeps HELD_BACKTEST; its entry / stop / target stay out of
@@ -16,7 +16,7 @@ from datetime import date, datetime, time, timedelta
 
 from ideas import alert_history
 from ideas.alerts import facts
-from ideas.ideas import monitor
+from ideas.ideas import monitor, monitor_cards
 from shared.session import IST
 from ideas.ideas.store import IdeaStore
 from ideas.inbox import HELD_BACKTEST
@@ -76,22 +76,22 @@ def test_the_held_lane_drops_ended_ideas_and_keeps_entered_paper_ideas_after_the
     held(store, "e-open", "i-open", "IDEA", "10:05")
     held(store, "e-gone", "i-gone", "IDEA", "10:06")
     held(store, "e-paper", "i-paper", "NEW_IDEA", "10:04")
-    lane = lambda now: {i["event_id"]: i.get("after_close") for i in monitor.held_rows(store, CFG, now)}  # noqa: E731
+    lane = lambda now: {i["event_id"]: i.get("after_close") for i in monitor_cards.held_rows(store, CFG, now)}  # noqa: E731
     assert lane(at("14:00")) == {"e-open": None, "e-paper": None}   # in session: the expired idea's card left
     close = datetime.combine(DAY, monitor.close_on(CFG, DAY), IST)  # the lapse rules' close for that day (shared.session)
     assert lane(close - timedelta(minutes=1)) == {"e-open": None, "e-paper": None}
     # after the close: the waiting card leaves; the entered idea tracked on paper stays, in plain words
     assert lane(close) == {"e-paper": {"state": "PAPER_RUNNING", "text": "Running on paper, tracked to the next session"}}
     item = {"event_at": at("10:05").isoformat()}
-    assert monitor.held_card_state(item, "CLOSED", at("11:00"), CFG) == monitor.HELD_ENDED
-    assert monitor.held_card_state(item, "ACTIVE", at("11:00"), CFG) is None
-    assert monitor.held_card_state(item, "PENDING", close, CFG) == monitor.HELD_SESSION_OVER
+    assert monitor_cards.held_card_state(item, "CLOSED", at("11:00"), CFG) == monitor_cards.HELD_ENDED
+    assert monitor_cards.held_card_state(item, "ACTIVE", at("11:00"), CFG) is None
+    assert monitor_cards.held_card_state(item, "PENDING", close, CFG) == monitor_cards.HELD_SESSION_OVER
 
 
 def test_desk_action_words_the_after_close_paper_card_and_stays_watch():
     from ideas.ideas import desk_action
-    text = monitor.HELD_PAPER_RUNNING_TEXT
+    text = monitor_cards.HELD_PAPER_RUNNING_TEXT
     item = {"event_id": "e", "status": HELD_BACKTEST, "category": "OPTION_IDEA",
             "payload": {"idea_id": "i", "event_type": "NEW_IDEA", "price": 10.0, "detail": {"stop": 8.0, "targets": [12.0]}},
-            "after_close": {"state": monitor.HELD_PAPER_RUNNING, "text": text}}
+            "after_close": {"state": monitor_cards.HELD_PAPER_RUNNING, "text": text}}
     assert desk_action.verdict(item, "held") == {"desk_action": desk_action.WATCH, "watch_reason": text}

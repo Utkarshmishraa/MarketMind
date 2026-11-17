@@ -12,7 +12,7 @@ import pytest
 
 import shared.session
 from datetime import date
-from ideas.ideas import monitor
+from ideas.ideas import monitor, monitor_build
 from ideas.ideas.option_lane import live, runner
 from ideas.ideas.store import IdeaStore
 
@@ -56,15 +56,15 @@ def _lane(store) -> live.LiveLane:
 def test_two_failed_lane_closes_in_a_row_raise_the_monitoring_alert_and_a_finished_close_clears_it(store, monkeypatch):
     lane = _lane(store)
     _close(lane, monkeypatch, 5, fails=True)
-    assert monitor.LANE_FAILED_CAUSE not in monitor.monitoring_causes(store, {}, None)   # one close: not yet
+    assert monitor.LANE_FAILED_CAUSE not in monitor_build.monitoring_causes(store, {}, None)   # one close: not yet
     _close(lane, monkeypatch, 6, fails=True)
-    assert monitor.monitoring_causes(store, {}, None) == [monitor.LANE_FAILED_CAUSE]
-    monitor.report_monitoring(store, {}, None, OPENED + timedelta(minutes=6, seconds=30))
+    assert monitor_build.monitoring_causes(store, {}, None) == [monitor.LANE_FAILED_CAUSE]
+    monitor_build.report_monitoring(store, {}, None, OPENED + timedelta(minutes=6, seconds=30))
     with store.connect() as conn:
         row = conn.execute("SELECT detail_json FROM alerts WHERE kind='MONITORING_FAILED'").fetchone()
     assert row is not None and json.loads(row[0])["causes"] == [monitor.LANE_FAILED_CAUSE]
     _close(lane, monkeypatch, 7, fails=False)
-    assert monitor.monitoring_causes(store, {}, None) == []
+    assert monitor_build.monitoring_causes(store, {}, None) == []
 
 
 def test_a_lane_run_hung_past_the_stall_limit_raises_the_monitoring_alert_and_clears_once_it_ends(store, monkeypatch):
@@ -83,13 +83,13 @@ def test_a_lane_run_hung_past_the_stall_limit_raises_the_monitoring_alert_and_cl
         first = lane.start(OPENED + timedelta(minutes=5))
         await asyncio.sleep(0)
         assert lane.start(OPENED + timedelta(minutes=6)) is None
-        assert monitor.LANE_STALLED_CAUSE not in monitor.monitoring_causes(store, {}, None)   # 1 min: not stalled
+        assert monitor.LANE_STALLED_CAUSE not in monitor_build.monitoring_causes(store, {}, None)   # 1 min: not stalled
         assert lane.start(OPENED + timedelta(minutes=5, seconds=live.STALL_S)) is None
-        assert monitor.monitoring_causes(store, {}, None) == [monitor.LANE_STALLED_CAUSE]
+        assert monitor_build.monitoring_causes(store, {}, None) == [monitor.LANE_STALLED_CAUSE]
         gate_box[0].set()
         await first
         await lane.start(OPENED + timedelta(minutes=9))
-        assert monitor.monitoring_causes(store, {}, None) == []
+        assert monitor_build.monitoring_causes(store, {}, None) == []
     asyncio.run(scenario())
 
 
@@ -97,4 +97,4 @@ def test_a_single_failed_close_between_good_ones_never_alerts(store, monkeypatch
     lane = _lane(store)
     for minute, fails in ((5, True), (6, False), (7, True)):
         _close(lane, monkeypatch, minute, fails)
-    assert monitor.monitoring_causes(store, {}, None) == []
+    assert monitor_build.monitoring_causes(store, {}, None) == []

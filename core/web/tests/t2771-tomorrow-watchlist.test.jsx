@@ -120,7 +120,9 @@ describe("Tomorrow's watchlist", () => {
   });
   it('puts the line in the Morning brief before the open only', () => {
     const plan = {morning_brief: {yesterday: {}, watchlist: {state: 'UPCOMING', text: "Tomorrow's watchlist: 12 picks for today"}}};
-    expect(briefLine(plan.morning_brief)).toBe("Tomorrow's watchlist: 12 picks for today");
+    expect(briefLine(plan.morning_brief)).toBe("Tomorrow's watchlist: 12 picks for today");   // no count: the served words
+    // T-3799 (owner 17 Nov 2026: "Tomorrow's watchlist: 12 picks for today" on the morning it is for): one sentence
+    expect(briefLine({watchlist: {state: 'UPCOMING', count: 12, text: "Tomorrow's watchlist: 12 picks for today"}})).toBe("Today's watchlist has 12 shares to watch (research, not ideas).");
     expect(briefLine({watchlist: {state: 'PAST', text: 'x'}})).toBe('');
     const card = phaseCardView({id: 'PREOPEN'}, plan);
     expect(card.title).toBe('Morning brief');
@@ -146,7 +148,8 @@ describe("Tomorrow's watchlist", () => {
     const done = cards.find(c => c.id === 'watchlist-results');
     expect(done.title).toBe("How Thu 5 Nov's list did");
     expect(render(done.body)).toContain('1 of 2 worked');
-    expect(render(done.body)).toContain('No result yet: this list is for Fri 6 Nov');
+    // T-3799 (owner 17 Nov 2026): the next list's "No result yet" note contradicted the last list's result: not drawn with it
+    expect(render(done.body)).not.toContain('No result yet');
     const none = cardsOf({...UPCOMING, results: {state: 'NONE', note: 'No result yet: nothing ran.'}});
     // owner 12 Nov 2026: the results card stays on the page and says why there is no result yet, with the last list's line
     const empty = render(none.find(c => c.id === 'watchlist-results').body);

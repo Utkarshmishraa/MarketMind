@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 
 from ideas import personal_closed_router, personal_summary_router, pnl_contract
 from shared.contracts import daily_budget
-from ideas.ideas import monitor
+from ideas.ideas import monitor, monitor_build
 from ideas.ideas.store import IdeaStore
 from trades.personal_routes import personal_router
 from trades.tests.test_personal_trades import NOW, fill, kite_row, run, scenario, setup, sync  # noqa: F401
@@ -77,7 +77,7 @@ def test_one_closed_leg_has_the_same_gross_charges_and_net_on_every_surface(setu
         return None
 
     monkeypatch.setattr(monitor, "tracker_positions", stub)
-    body = asyncio.run(monitor.build_monitor(store, "http://tracker.test", (None, None), no_gate,
+    body = asyncio.run(monitor_build.build_monitor(store, "http://tracker.test", (None, None), no_gate,
                                              now=at + timedelta(minutes=1)))
     [desk] = body["closed_today"]["items"]
     assert _figures(desk["pnl"], desk["charges"], desk["net_pnl"]) == truth

@@ -9,6 +9,11 @@
 // (index move x IV shift), the scheduled events per underlying with the modelled gap stated once and the events as a
 // dated list (next first, the rest folded), the margin as labelled figures; each block says once, beside it, why a
 // figure is unknown and which input is missing (plainWhy). Every figure is still the service's.
+// T-3811 (owner live pass 17 Nov 2026: 'unknown' 36 times, the card about BANKNIFTY legs the Open list of account B did
+// not show): the read is the selected account's (A / B / Both, ?account=) and says whose legs it covers; an underlying
+// with no figure is ONE line with its reason (never a row of 'unknown' cells), a scenario table with no figure is one
+// line; the two Watch lines about unmodelled legs are one; each protection says which leg protects which, in words;
+// the margin rows carry the account's name. A known figure is never hidden; an unknown is never shown as 0.
 import Loading from '@/components/ui/Loading';
 import {DataTable, Chip, FactRows} from '@/components/ui';
 import {useQuery} from '@tanstack/react-query';
@@ -18,6 +23,7 @@ import {sessionPeriod} from '@/lib/poll-cadence';
 import {exactMoney, fixed, kpiMoney, signedNumber} from '@/lib/ui-core/money.js';
 import {istDateWeekday} from '@/lib/ist-format';
 import {amount, shortContract} from './trades-words';
+import {useAccountChoice, withAccount} from '@/lib/account-choice';
 import styles from './Trades.module.css';
 import {LAYOUT} from '@/lib/ui-layout.js';
 
@@ -57,14 +63,34 @@ export function plainWhy(reason) {
 // ── the ranked lines ─────────────────────────────────────────────────────────────────────────────────────────────────
 const eventName = s => String(s?.label || s?.title || s?.kind || s?.line || 'event').split(' (')[0].split(':')[0].trim() || 'event';
 const REASON_LINE = /^(Greeks incomplete|Stress unknown): (.+)$/;
-/** The served lines with the scheduled events (shown per underlying below) left out and each long engineering reason
- *  shortened: its plain reason is beside the block it affects. */
-export function faceLines(lines, replaced = new Set()) {
+export const NOT_MODELLED_LINE = 'Some legs could not be modelled (why: beside the figures)';
+const PROTECTION_LINE = /^Protection on (\S+) saves /;
+/** "Your NIFTY Jan 25000 Put protects your NIFTY Jan future: in the worst modelled move the pair loses ₹42,570 instead
+ *  of ₹83,219 (₹40,649 less). It cost ₹31,434 and is worth ₹22,792 now." (the service's hedge figures, in words) */
+export function protectionWords(h) {
+  const m = /^(long|short) (.+?) protected by (.+)$/.exec(String(h?.what || ''));
+  const named = n => shortContract(n).replace(/^(\S+) ([A-Z]{3}) FUT$/, (_, u, mon) => `${u} ${mon[0]}${mon.slice(1).toLowerCase()} future`);
+  const [base, cover] = m ? [named(m[2]), named(m[3])] : ['position', 'protection'];
+  const worst = isNum(h?.worst_with) && isNum(h?.worst_without)
+    ? `in the worst modelled move the pair loses ${kpiMoney(Math.abs(h.worst_with))} instead of ${kpiMoney(Math.abs(h.worst_without))}${isNum(h.saves) ? ` (${kpiMoney(Math.abs(h.saves))} less)` : ''}`
+    : isNum(h?.saves) ? `it lowers the worst modelled loss by ${kpiMoney(Math.abs(h.saves))}` : 'its effect is not modelled';
+  const cost = isNum(h?.premium_paid) ? ` It cost ${kpiMoney(Math.abs(h.premium_paid))}${isNum(h.protection_now) ? ` and is worth ${kpiMoney(Math.abs(h.protection_now))} now` : ''}.` : '';
+  return `Your ${cover} protects your ${base}: ${worst}.${cost}`;
+}
+/** The served lines with the scheduled events (shown per underlying below) left out, the two lines about legs that
+ *  could not be modelled said once (their plain reasons sit beside the block they affect), and each protection in words. */
+export function faceLines(lines, replaced = new Set(), hedges = []) {
   const face = [], reasons = [];
   for (const l of Array.isArray(lines) ? lines : []) {
     if (replaced.has(l.text)) continue;
-    const m = REASON_LINE.exec(String(l.text || ''));
-    if (m) { reasons.push(l.text); face.push({...l, text: `${m[1]} for some legs (why: beside the figures)`}); } else face.push(l);
+    const text = String(l.text || '');
+    const m = REASON_LINE.exec(text);
+    const p = PROTECTION_LINE.exec(text);
+    const hedge = p ? (Array.isArray(hedges) ? hedges : []).find(h => h?.underlying === p[1] && isNum(h.saves) && h.saves > 0) : null;
+    if (m) {
+      reasons.push(text);
+      if (!face.some(f => f.text === NOT_MODELLED_LINE)) face.push({...l, text: NOT_MODELLED_LINE});
+    } else face.push(hedge ? {...l, text: protectionWords(hedge)} : l);
   }
   return {face, reasons};
 }
@@ -127,29 +153,32 @@ const SENSITIVITY = [
   {key: 'vega', header: 'IV +1 pt', align: 'end', render: u => <span className={styles.num}>{rounded(u.vega)}</span>},
 ];
 const unknownIn = u => [u.delta_rupees_1pct, u.theta_session, u.vega].some(v => !isNum(v));
+const noneKnown = u => [u.delta_rupees_1pct, u.theta_session, u.vega].every(v => !isNum(v));
 /** Why an underlying's figures are unknown: its incomplete legs in plain words, else its stress reason. */
 export function underlyingWhy(u) {
   const legs = (u.incomplete || []).map(plainWhy);
   return legs.length ? legs.join('; ') : plainWhy(u.stress_reason || u.spot_source || 'not computed by the service');
 }
-function WhyList({items, testId}) {
+function WhyList({items, testId, word = 'unknown'}) {
   if (!items.length) return null;
   return <ul className={styles.list} data-testid={testId} aria-label="Why unknown">{items.map(([who, why]) => (
-    <li key={who} className={styles.dim}><span><b>{who}</b> unknown: {why}</span></li>))}</ul>;
+    <li key={who} className={styles.dim}><span><b>{who}</b> {word}: {why}</span></li>))}</ul>;
 }
 function SensitivityTable({unders}) {
   return <DataTable columns={SENSITIVITY} rows={unders} rowKey={u => u.underlying} label="If a price, time or volatility changes, per underlying" />;
 }
 const FACE_ROWS = LAYOUT.lists.groupRows;
 function SensitivityBlock({unders}) {
+  // T-3811: an underlying with no figure at all is one line with its reason, not a row of three 'unknown' cells
+  const shown = unders.filter(u => !noneKnown(u));
   const why = unders.filter(unknownIn).map(u => [u.underlying, underlyingWhy(u)]);
   return <div data-testid="portfolio-risk-sensitivity">
     <p className={styles.dim}>Your open legs if the price moves 1 %, one session passes or the IV rises 1 point (modelled)</p>
-    <SensitivityTable unders={unders.slice(0, FACE_ROWS)} />
+    {shown.length ? <SensitivityTable unders={shown.slice(0, FACE_ROWS)} /> : null}
     {/* owner 16 Nov 2026 (cards grew long): the first underlyings on the face, the rest under Show all N */}
-    {unders.length > FACE_ROWS ? <details data-testid="portfolio-risk-show-all"><summary className={styles.dim}>Show all {unders.length} underlyings</summary>
-      <SensitivityTable unders={unders.slice(FACE_ROWS)} /></details> : null}
-    <WhyList items={why} testId="portfolio-risk-sensitivity-why" />
+    {shown.length > FACE_ROWS ? <details data-testid="portfolio-risk-show-all"><summary className={styles.dim}>Show all {shown.length} underlyings</summary>
+      <SensitivityTable unders={shown.slice(FACE_ROWS)} /></details> : null}
+    <WhyList items={why} testId="portfolio-risk-sensitivity-why" word="not modelled" />
   </div>;
 }
 
@@ -168,13 +197,18 @@ function ScenarioBlock({moves, stress, drivers}) {
   const columns = [{key: 'move', header: 'Index move', render: r => <b>Index {signedNumber(r.move, Number.isInteger(r.move) ? 0 : 1, ' %')}</b>},
     ...shifts.map(s => ({key: `iv${s}`, header: `IV ${pts(s)}`, align: 'end', render: r => <span className={styles.num}>{rounded(r.cells[s])}</span>}))];
   const anyUnknown = rows.some(r => shifts.some(s => !isNum(r.cells[s])));
+  // T-3811: a matrix with no figure is one line, never a grid of 'unknown'; a row with no figure folds into one line
+  const known = rows.filter(r => shifts.some(s => isNum(r.cells[s])));
+  const folded = rows.filter(r => !known.includes(r));
   const per = Array.isArray(stress?.per_underlying) ? stress.per_underlying : [];
   const why = anyUnknown ? per.filter(p => !isNum(p.change) && p.reason).map(p => [p.underlying, plainWhy(p.reason)]) : [];
   const alone = per.filter(p => isNum(p.change));
+  const moveWord = m => signedNumber(m, Number.isInteger(m) ? 0 : 1, ' %');
   return <div data-testid="portfolio-risk-moves">
     <p className={styles.dim}>All open positions together if the index moves{basis ? ` (${basis})` : ''} and the IV shifts (modelled)</p>
-    <DataTable columns={columns} rows={rows} rowKey={r => r.key} label="If the index moves, all open positions together" />
-    {anyUnknown && stress?.reason ? <p className={styles.dim} data-testid="portfolio-risk-moves-why">Together unknown: {plainWhy(stress.reason)}</p> : null}
+    {known.length ? <DataTable columns={columns} rows={known} rowKey={r => r.key} label="If the index moves, all open positions together" /> : null}
+    {known.length && folded.length ? <p className={styles.dim} data-testid="portfolio-risk-moves-folded">Index {folded.map(r => moveWord(r.move)).join(', ')}: not modelled</p> : null}
+    {anyUnknown && (stress?.reason || !known.length) ? <p className={styles.dim} data-testid="portfolio-risk-moves-why">{known.length ? 'Together unknown' : 'Together: not modelled'}: {plainWhy(stress?.reason || 'not every underlying could be modelled')}</p> : null}
     <WhyList items={why} testId="portfolio-risk-moves-why-list" />
     {alone.length ? <p className={styles.dim} data-testid="portfolio-risk-alone">Worst case of each underlying alone: {alone.map(p => `${p.underlying} ${rounded(p.change)}`
       + (isNum(p.move_pct) ? ` (index ${signedNumber(p.move_pct, Number.isInteger(p.move_pct) ? 0 : 1, ' %')}${isNum(p.iv_shift_points) ? `, IV ${pts(p.iv_shift_points)}` : ''})` : '')).join('; ')}</p> : null}
@@ -187,7 +221,7 @@ function MarginBlock({margins, after}) {
   if (!margins.length && !after) return null;
   const rows = [], why = [];
   for (const [acc, m] of margins) {
-    const label = `Margin now${margins.length > 1 ? ` (${acc})` : ''}`;
+    const label = `Margin now${margins.length > 1 ? ` · ${m.account?.label || acc}` : ''}`;   // T-3811: the account's name
     rows.push({key: `margin-${acc}`, label, value: m.state === 'ok' ? exactMoney(m.margin) : 'unknown', tone: m.state === 'ok' ? 'calm' : 'mute'});
     if (m.state !== 'ok') why.push([label, plainWhy(m.reason || m.word || 'not read')]);
   }
@@ -205,6 +239,14 @@ function MarginBlock({margins, after}) {
   </div>;
 }
 
+/** T-3811: whose open legs the read covers, said once at the top: "Account B (main) · 2 open legs" (the service's names). */
+export function scopeWords(accounts, unders = []) {
+  const legs = unders.reduce((n, u) => n + (Array.isArray(u.legs) ? u.legs.length : 0), 0);
+  const count = legs ? ` · ${legs} open leg${legs === 1 ? '' : 's'}` : '';
+  if (!Array.isArray(accounts) || !accounts.length) return legs ? `Every Kite account${count}` : '';
+  return `${accounts.map(a => a?.label || a?.id).join(' and ')}${count}`;
+}
+
 /** The card's body for one answer (pure: tests render it with a fixed answer). */
 export function PortfolioRiskBody({data, error = ''}) {
   if (error) return <p className="ui-state" data-tone="act" data-testid="portfolio-risk-unreadable">Portfolio risk not read: {error}</p>;
@@ -216,8 +258,10 @@ export function PortfolioRiskBody({data, error = ''}) {
   const losing = (data.drivers || []).filter(d => typeof d.change === 'number' && d.change < 0);
   if (!unders.length) return <p className="ui-state" data-testid="portfolio-risk-empty">No open position: no portfolio risk to show.</p>;
   const events = eventGroups(data.events);
-  const {face} = faceLines(lines, events.replaced);
+  const {face} = faceLines(lines, events.replaced, data.hedges);
+  const scope = scopeWords(data.accounts, unders);
   return <div data-testid="portfolio-risk">
+    {scope ? <p className={styles.dim} data-testid="portfolio-risk-scope">{scope}</p> : null}
     {face.length ? <ul className={styles.list} aria-label="Portfolio risk, most urgent first">{face.map((l, i) => (
       <li key={`${l.rank}-${i}`} data-rank={l.rank}><Chip tone={TONE[l.rank] || 'mute'}>{WORD[l.rank] || l.rank}</Chip>
         <span>{l.text}</span></li>))}</ul> : null}
@@ -229,10 +273,12 @@ export function PortfolioRiskBody({data, error = ''}) {
   </div>;
 }
 
-/** The one portfolio-risk read (every minute in session, rarely off-market); Trades › Strategies' strip shares it. */
+/** The one portfolio-risk read of the viewer's account choice (every minute in session, rarely off-market); Trades ›
+ *  Strategies' strip shares it. T-3811: ?account= (A, B or Both), the same choice as the Open list. */
 export function usePortfolioRisk() {
-  return useQuery({queryKey: ['trades', 'portfolio-risk'], retry: false, refetchOnWindowFocus: false,
-    refetchInterval: () => sessionPeriod(60_000), queryFn: () => getJson(`${trackerBaseUrl()}${PORTFOLIO_RISK_PATH}`)});
+  const [account] = useAccountChoice();
+  return useQuery({queryKey: ['trades', 'portfolio-risk', account], retry: false, refetchOnWindowFocus: false,
+    refetchInterval: () => sessionPeriod(60_000), queryFn: () => getJson(`${trackerBaseUrl()}${withAccount(PORTFOLIO_RISK_PATH, account)}`)});
 }
 
 /** The card. */

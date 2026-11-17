@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from ideas.ideas import plain_facts
 from ideas.ideas.chase import ADVISORY, NOT_PAST, PAST, STALE, chase_fact
-from ideas.ideas.monitor import position_chase
+from ideas.ideas.monitor_positions import position_chase
 from ideas.tests.test_monitor_links import build, env, make_idea, position  # noqa: F401 - env is a fixture
 
 LIM = {"min_rr": 1.5, "chase_pct": 10.0, "quote_age_s": 15.0, "min_bt_trades": None, "min_bt_exp": None}

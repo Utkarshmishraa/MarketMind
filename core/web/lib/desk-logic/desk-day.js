@@ -13,7 +13,8 @@
     const missing = re => unavailable.find(u => re.test(u.part)) || null;
     const n = v => (num(v) ? String(v) : '—');
     const y = body.yours && typeof body.yours === 'object' ? body.yours : null, m = body.mia && typeof body.mia === 'object' ? body.mia : null;
-    const yours = {title: 'Your trades', tag: 'YOUR FILLS', unavailable: y ? null : (missing(/your|trade/i)?.reason || 'not reported'),
+    const yours = {title: 'Your trades', tag: 'from your Kite fills',   // T-3811: words, not a caps tag
+      unavailable: y ? null : (missing(/your|trade/i)?.reason || 'not reported'),
       rows: y ? [{k: 'Trades', v: n(y.trades)}, {k: 'Wins / losses', v: `${n(y.wins)} / ${n(y.losses)}`},
         {k: 'Net after costs', v: sentenceMoney(y.net, {sign: true}), tone: num(y.net) ? (y.net < 0 ? 'crit' : 'up') : ''},
         {k: 'Weak entries (reward:risk under the minimum)', v: n(y.weak_entries), tone: num(y.weak_entries) && y.weak_entries > 0 ? 'act' : ''},

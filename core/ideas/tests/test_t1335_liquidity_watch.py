@@ -16,7 +16,7 @@ import pytest
 
 from ideas.alerts import service
 from ideas.alerts.facts import LIQUIDITY_WORSENED
-from ideas.ideas import liquidity, monitor
+from ideas.ideas import liquidity, monitor, monitor_build
 from ideas.ideas.store import IdeaStore
 
 UTC = timezone.utc
@@ -67,7 +67,7 @@ def test_liquidity_watch_legs_are_judged_with_the_real_limits_from_one_quote_rea
                          "quantity": 1000, "side": "BUY", "ltp": 10.0, "underlying": "X"}],
              "pending": [{"event_id": "e1", "title": "SIMULATED", "payload": {"idea_id": "I1", "symbol": "Y",
                           "contract": {"tradingsymbol": "Y26OCT200PE", "lot_size": 1000, "option_type": "PE", "strike": 200.0}}}]}
-    asyncio.run(monitor._exit_values(state, quotes, T0))
+    asyncio.run(monitor_build._exit_values(state, quotes, T0))
     leg = state["active"][0]["exit_liquidity"]
     assert leg["verdict"] == "THIN", "old code judged the open legs with limits={}: always NO_QUOTE (limit missing)"
     assert len(calls) == 1 and sorted(calls[0]) == ["X26OCT100CE", "Y26OCT200PE"], "one batched read, no extra request"
@@ -77,10 +77,10 @@ def test_liquidity_watch_legs_are_judged_with_the_real_limits_from_one_quote_rea
     # the worker pass reads the cards even with no open leg: still exactly one request
     calls.clear()
     cards_only = {"active": [], "pending": state["pending"]}
-    asyncio.run(monitor._exit_values(cards_only, quotes, T0, watch=True))
+    asyncio.run(monitor_build._exit_values(cards_only, quotes, T0, watch=True))
     assert len(calls) == 1 and [s["subject"] for s in cards_only["liquidity_watch"]] == ["idea:I1"]
     calls.clear()
-    asyncio.run(monitor._exit_values({"active": [], "pending": state["pending"]}, quotes, T0))   # a GET: no read
+    asyncio.run(monitor_build._exit_values({"active": [], "pending": state["pending"]}, quotes, T0))   # a GET: no read
     assert calls == []
 
 

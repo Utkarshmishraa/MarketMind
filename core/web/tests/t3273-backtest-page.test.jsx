@@ -91,9 +91,9 @@ describe('the families table: one row per family and side, graded, best grade fi
     const rows = familyRows(FAMILIES.families, RUN.backtest.finished_at);
     expect(rows.map(r => [r.name, r.badge.word, r.trades, r.win, r.result, r.lastRun])).toEqual([
       ['Staged breakout · CE', 'Small edge', '3,308', '41%', '+₹55', 'Sun 8 Nov'],
-      ['Staged breakdown · PE', 'No edge yet', '3,308', '41%', '−₹97', 'Sun 8 Nov'],
+      ['Staged breakdown · PE', 'No edge', '3,308', '41%', '−₹97', 'Sun 8 Nov'],
       ['Index levels', 'Not tested', '—', '—', '—', '—']]);
-    expect(gradeCounts(rows).map(c => `${c.label} ${c.value}`)).toEqual(['Proven 0', 'Small edge 1', 'No edge yet 1', 'Not tested 1']);
+    expect(gradeCounts(rows).map(c => `${c.label} ${c.value}`)).toEqual(['Proven 0', 'Small edge 1', 'No edge 1', 'Not tested 1']);
   });
 
   it('the page draws the table, the run line and the Details button; no code or ticket on screen', async () => {
@@ -175,7 +175,9 @@ describe('T-3547: the grade names the layer that earned it; modelled figures are
     const {DrawerProvider} = await import('../components/ui/Drawer.tsx');
     const html = renderToStaticMarkup(<DrawerProvider><FamiliesTable rows={familyRows(fams)} view={FAMILIES} /></DrawerProvider>);
     expect(html).toMatch(/data-testid="family-grade-layer" data-layer="REAL_OPTION">certified on the real option prices holdout/);
-    expect(text(html)).toContain('estimate, an upper bound');
+    // T-3800: the estimate is a mark beside the result with one key line; the label column folds under the row ("+")
+    expect(text(html)).toContain('* an estimate (counts modelled trades): an upper bound');
+    expect(text(html)).toMatch(/\+₹140\*/);
   });
 });
 
@@ -226,7 +228,7 @@ describe('research rules: by market type, graded over plain buying', () => {
     const rows = marketCellRows(RESEARCH.research_rules);
     expect(rows.map(r => [r.name, r.badge.word, r.timeframe, r.side, r.market, r.trades, r.win, r.mean, r.edge])).toEqual([
       ['CCI(20) · stocks', 'Proven', 'Day', 'Long', 'Trending up', '3,402', '54%', '+1.02%', '+0.31%'],
-      ['EMA 9 crosses EMA 21 · index', 'No edge yet', '15 min', 'Short', 'Range', '210', '47%', '−0.05%', 'No control']]);
+      ['EMA 9 crosses EMA 21 · index', 'No edge', '15 min', 'Short', 'Range', '210', '47%', '−0.05%', 'No control']]);
     expect(ruleName('X_STOCKS', 'Flag: x')).toBe('Flag · stocks');
     expect(waitingCount(RESEARCH.research_rules)).toBe(1);   // a no-signal control is no rule
   });

@@ -16,7 +16,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from ideas.ideas import liquidity, monitor, ws_quotes
+from ideas.ideas import liquidity, monitor, monitor_positions, ws_quotes
 from ideas.tests.test_monitor_links import at, position
 from ideas.tests.test_t566_monitor_desk_diet import seed_desk
 from ideas.tests.test_t602_monitor_diet import realistic  # noqa: F401  (pytest fixture)
@@ -92,7 +92,7 @@ def test_held_off_chain_contract_uses_cached_catalogue_token_for_websocket_quote
     held = {"tradingsymbol": "NIFTY26OCT23200PE", "kind": "OPTION"}
     catalogue = [{"tradingsymbol": held["tradingsymbol"], "instrument_token": 987654,
                   "lot_size": 75, "strike": 23200.0, "instrument_type": "PE"}]
-    contract = {"tradingsymbol": held["tradingsymbol"], **monitor._position_quote_contract(held, catalogue)}
+    contract = {"tradingsymbol": held["tradingsymbol"], **monitor_positions._position_quote_contract(held, catalogue)}
     captured = []
 
     async def fixture_fetch(contracts, client_factory=None, ws_factory=None, **_kw):   # T-1148: quiet=True on display

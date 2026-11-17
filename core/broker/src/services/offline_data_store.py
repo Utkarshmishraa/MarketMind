@@ -26,7 +26,7 @@ _DATA_DIR   = BROKER_DATA_DIR / "tickers"
 _ISIN_MAP   = _DATA_DIR / "isin_to_symbol.json"
 _INST_NSE   = _DATA_DIR / "instruments_nse.json"
 _INST_BSE   = _DATA_DIR / "instruments_bse.json"
-# T-963: the offline copy follows the one instrument-list policy (broker_positions.instrument_catalogue): it is
+# T-963: the offline copy follows the one instrument-list policy (instrument_catalogue.instrument_catalogue): it is
 # "fresh" only when saved on today's IST day, every file carries savedAt / asOf, and an older copy is labelled
 # with its date (instrument_cache_label) and never presented as today's list.
 # Bump this when the download_instruments schema changes so old cached files
@@ -228,7 +228,7 @@ def _inst_path(exchange: str) -> Path:
 
 
 def _ist_today() -> str:
-    from src.services.broker_positions import _ist_day
+    from src.services.instrument_catalogue import _ist_day
     return _ist_day()
 
 
@@ -262,8 +262,8 @@ def download_instruments(exchange: str = "NSE") -> bool:
     Returns True on success.
     """
     try:
-        from src.services import broker_positions
-        listing = broker_positions.instrument_catalogue(exchange)   # T-963: the one per-IST-day list
+        from src.services import instrument_catalogue
+        listing = instrument_catalogue.instrument_catalogue(exchange)   # T-963: the one per-IST-day list
         reader = listing["rows"]
         instruments: list[dict] = []
         for row in reader:
@@ -365,7 +365,7 @@ def download_instruments(exchange: str = "NSE") -> bool:
 
 def get_instrument_token(symbol: str, exchange: str = "NSE") -> int | None:
     """Look up instrument_token from the local (dated) instrument copy. Callers prefer today's list
-    (broker_positions.symbol_index) and use this only as a labelled fallback (T-963)."""
+    (instrument_catalogue.symbol_index) and use this only as a labelled fallback (T-963)."""
     p = _inst_path(exchange)
     if not p.exists():
         return None

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 
-from ideas.ideas import monitor
+from ideas.ideas import monitor, monitor_build, monitor_cards
 from ideas.tests.test_monitor_links import at, contract, env  # noqa: F401 - env is a fixture
 
 LANES = ("items", "blocked", "hard_to_exit", "held", "notices", "watch")
@@ -26,7 +26,7 @@ def _build(store, blocked: set[str]):
     async def gate(items):   # the risk gate's verdict on each entry card (BLOCK for the named events)
         for item in items:
             item["risk_gate"] = {"verdict": "BLOCK" if item["event_id"] in blocked else "PASS", "checks": []}
-    return asyncio.run(monitor.build_monitor(store, "http://tracker.test", (None, None), gate, now=at("10:05")))
+    return asyncio.run(monitor_build.build_monitor(store, "http://tracker.test", (None, None), gate, now=at("10:05")))
 
 
 def _cards(body) -> dict[str, list[tuple[str, dict]]]:
@@ -75,7 +75,7 @@ def test_one_card_per_idea_approaching_notice_waits_for_entry_not_to_decide(env)
 def test_one_card_per_idea_rows_without_an_idea_are_kept():
     plan = {"event_id": "plan", "category": "INDEX_PLAN", "payload": {}, "event_at": at("09:20").isoformat()}
     other = {"event_id": "plan2", "category": "INDEX_PLAN", "payload": {}, "event_at": at("09:21").isoformat()}
-    out = monitor.one_card_per_idea({"watch": [plan, other]})
+    out = monitor_cards.one_card_per_idea({"watch": [plan, other]})
     assert [i["event_id"] for i in out["watch"]] == ["plan", "plan2"] and "earlier_events" not in plan
 
 

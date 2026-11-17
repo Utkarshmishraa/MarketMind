@@ -142,8 +142,11 @@ export function pickRow(p, liveAnswer = null, sectorOf = null) {
     const gap = isNum(price) ? (up ? t.level - price : price - t.level) : null;
     return {side, text: `${side} ${up ? 'above' : 'below'} ${fixed(t.level)}`,
       distance: gap === null ? '' : gap <= 0 ? `${side} level passed` : `${exactMoney(gap)} (${fixed(gap / price * 100, 1)} %) to the ${side} level`,
-      // owner 12 Nov 2026 (compact pick tiles): the short form for a chip; the full sentence stays its title
-      near: gap === null ? '' : gap <= 0 ? `${side} passed` : `${fixed(gap / price * 100, 1)} % to ${side}`};
+      // owner 12 Nov 2026 (compact pick tiles): the short form for a chip; the full sentence stays its title.
+      // T-3799 (owner 17 Nov 2026: "0.5 % to the level" and "Level broken" on an up pick that rose 6.63% were unclear):
+      // where the price is against the trigger, with the trigger's price
+      near: gap === null ? '' : gap <= 0 ? `already ${up ? 'above' : 'below'} its trigger ${fixed(t.level)}`
+        : `${fixed(gap / price * 100, 1)}% ${up ? 'below' : 'above'} its trigger ${fixed(t.level)}`};
   });
   return {
     symbol,
@@ -165,5 +168,8 @@ export function pickRow(p, liveAnswer = null, sectorOf = null) {
 /** The Morning brief's one line (premarket plan `morning_brief.watchlist`), or '' when there is none. */
 export function briefLine(brief) {
   const w = brief && brief.watchlist;
-  return w && w.state === 'UPCOMING' ? str(w.text) : '';
+  if (!w || w.state !== 'UPCOMING') return '';
+  // T-3799 (owner 17 Nov 2026: "Tomorrow's watchlist: 12 picks for today" read wrong on the morning it is for): one
+  // complete sentence from the count; the served text only when it carries no count
+  return isNum(w.count) ? `Today's watchlist has ${w.count} ${Number(w.count) === 1 ? 'share' : 'shares'} to watch (research, not ideas).` : str(w.text);
 }

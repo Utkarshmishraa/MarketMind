@@ -37,7 +37,7 @@ CONFIRM_MARGIN_S = 1.0
 CONFIRM_BUSY_S = 2.0
 CONFIRM_TRIES = 3
 # review A F-12: a lane run still going this long after the close it started for is stalled (every later close is
-# skipped): store.option_lane_stalled, a monitoring alert (monitor.monitoring_causes). Plumbing, no trading value
+# skipped): store.option_lane_stalled, a monitoring alert (monitor_build.monitoring_causes). Plumbing, no trading value
 STALL_S = 180.0
 
 
@@ -144,7 +144,7 @@ class LiveLane:
             except Exception as exc:   # noqa: BLE001 - this close does nothing, the next close carries on
                 self.service.state["option_lane"] = {"at": at.isoformat(),
                                                      "state": f"failed: {type(exc).__name__}: {exc}"[:300]}
-                # review A F-12: closes failed in a row; monitor.monitoring_causes turns it into the monitoring alert
+                # review A F-12: closes failed in a row; monitor_build.monitoring_causes turns it into the monitoring alert
                 store.option_lane_failed_closes = int(getattr(store, "option_lane_failed_closes", 0) or 0) + 1
                 _log.warning("option_lane_close_failed error=%s closes_in_a_row=%d", type(exc).__name__,
                              store.option_lane_failed_closes, exc_info=True)

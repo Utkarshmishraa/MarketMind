@@ -7,7 +7,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 from ideas.alerts import facts
-from ideas.ideas import monitor
+from ideas.ideas import monitor, monitor_positions
 from shared.session import IST
 
 CFG = {"quote_stale_seconds": 60}
@@ -17,13 +17,13 @@ OPEN = datetime(2026, 11, 13, 9, 15, tzinfo=IST)
 
 
 def _state(at: datetime, age: float) -> dict:
-    return monitor._quote_state({"kind": "OPTION"}, age, CFG, at, {})
+    return monitor_positions._quote_state({"kind": "OPTION"}, age, CFG, at, {})
 
 
 def test_a_pre_open_quote_in_the_opens_first_minute_is_awaiting_the_open_not_stale(monkeypatch):
     monkeypatch.setattr(monitor, "_market_open", lambda n, k: True)
     first = _state(OPEN + timedelta(seconds=12), 543.1)       # old code: STALE -> QUOTE_STALE alert at 09:15:12
-    assert first == {"quote_stale": True, "quote_state": monitor.AWAITING_OPEN}   # never trusted, not alarmed
+    assert first == {"quote_stale": True, "quote_state": monitor_positions.AWAITING_OPEN}   # never trusted, not alarmed
     # still no newer quote once the session has been open past the limit: STALE as before
     assert _state(OPEN + timedelta(seconds=75), 606.0) == {"quote_stale": True, "quote_state": "STALE"}
     # a quote taken after the open that is already too old cannot happen inside the first minute; a fresh one is FRESH
@@ -34,5 +34,5 @@ def test_the_desk_check_raises_no_stale_alarm_while_awaiting_the_open():
     row = {"position_id": "p1", "tradingsymbol": "NIFTY26N1725300CE", "quote_stale": True, "quote_age_seconds": 543.1,
            "ltp": 80.0, "avg_price": 100.0, "side": "BUY", "kind": "OPTION"}
     at = OPEN + timedelta(seconds=12)
-    assert [f.kind for f in facts.derived([{**row, "quote_state": monitor.AWAITING_OPEN}], at, APPROACH)] == []
+    assert [f.kind for f in facts.derived([{**row, "quote_state": monitor_positions.AWAITING_OPEN}], at, APPROACH)] == []
     assert [f.kind for f in facts.derived([{**row, "quote_state": "STALE"}], at, APPROACH)] == ["QUOTE_STALE"]

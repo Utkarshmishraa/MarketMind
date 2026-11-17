@@ -216,7 +216,7 @@ def _instrument_token_for(symbol: str, exchange_hint: str = "") -> int | None:
     Tries (in order):
       1. Utkarsh's primary holdings snapshot (cheap, no disk scan) — only
          covers symbols in his live-synced Kite portfolio.
-      2. Today's Kite NSE/BSE list (broker_positions.symbol_index: one fetch per
+      2. Today's Kite NSE/BSE list (instrument_catalogue.symbol_index: one fetch per
          exchange and IST day, T-963) — covers every listed equity, regardless of
          which portfolio/account the symbol belongs to (CSV/XLSX imports too).
       3. Only when today's list cannot be read: the local offline copy, which is
@@ -234,15 +234,15 @@ def _instrument_token_for(symbol: str, exchange_hint: str = "") -> int | None:
         except Exception:
             pass
 
-    from src.services import broker_positions
+    from src.services import instrument_catalogue
     from src.services.offline_data_store import get_instrument_token, instrument_cache_label
     exchanges = [exchange_hint.upper()] if exchange_hint else []
     exchanges += [e for e in ("NSE", "BSE") if e not in exchanges]
     unreadable: list[str] = []
     for exch in exchanges:
         try:
-            token = broker_positions.symbol_index(exch, "EQ").get(symbol.upper())
-        except broker_positions.InstrumentsUnavailable:
+            token = instrument_catalogue.symbol_index(exch, "EQ").get(symbol.upper())
+        except instrument_catalogue.InstrumentsUnavailable:
             unreadable.append(exch)
             continue
         if token:

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 
-from ideas.ideas import monitor
+from ideas.ideas import monitor, monitor_cards
 from shared.session import IST
 from ideas.inbox import HELD_BACKTEST, Inbox
 from ideas.tests.test_monitor_links import DAY, at, contract
@@ -16,7 +16,7 @@ from ideas.tests.test_t566_inbox_diet import client  # noqa: F401 (fixture)
 
 
 def test_held_floor_is_todays_ist_midnight_in_both_stored_forms():
-    floor = monitor.held_floor(date(2026, 10, 24))
+    floor = monitor_cards.held_floor(date(2026, 10, 24))
     assert floor == "2026-10-23T18:30:00"
     today_ist = datetime(2026, 10, 24, 0, 5, tzinfo=IST)
     assert today_ist.isoformat() >= floor                                   # event_at, +05:30

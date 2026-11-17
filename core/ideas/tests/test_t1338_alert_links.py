@@ -20,7 +20,7 @@ from datetime import timezone
 
 import pytest
 
-from ideas.ideas import levels, monitor
+from ideas.ideas import levels, monitor, monitor_build
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_monitor_links import (Tracker, at, build, make_idea, position,
                                                    simulated_eligible_evidence)
@@ -97,7 +97,7 @@ def test_a_get_shows_the_match_and_writes_nothing(env):
     store, tracker = env
     alert(store, "a", SYMBOL, 1, "13:30")
     tracker.items = [position("p1", SYMBOL, "13:35")]
-    body = asyncio.run(monitor.build_monitor(store, "http://tracker.test", (None, None), _no_gate, now=at("13:36")))
+    body = asyncio.run(monitor_build.build_monitor(store, "http://tracker.test", (None, None), _no_gate, now=at("13:36")))
     assert store.links() == []   # T-442: a GET never writes
     assert body["active"][0]["hint"]["note"].startswith("matches the idea alerted on this exact contract")
 

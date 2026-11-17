@@ -11,7 +11,7 @@ import {eventName, getPersonalTrade} from '@/lib/personal-trades';
 import {plainLabel} from '@/lib/ui-core/plain-words.js';
 import CopyKiteSymbol from '@/components/personal/CopyKiteSymbol';
 import Help, {Word} from './Help';
-import {DASH, amount, changePct, heldText, keepText, price, qtyText, rMult, tone, whenText, wordTone} from './trades-words';
+import {DASH, amount, changePct, heldText, keepText, nowWords, price, qtyText, rMult, tone, whenText, wordTone} from './trades-words';
 import styles from './Trades.module.css';
 import TrackWithPlan from './TrackWithPlan';   // owner 9 Nov 2026: restored
 // owner 11-12 Nov 2026: the old file's Targets & stop ladder, the money at the stop, the plan chips, events and basis
@@ -65,14 +65,14 @@ export function OpenFile({row, now, canTrack = false, ladder = true}) {
     {/* the figures as the shared FactTiles (owner 12 Nov 2026: figures, not sentences); each note is its label's tooltip */}
     <FactTiles label="Position figures" testId="trade-facts" tiles={[
       {label: 'P&L', value: amount(row.pnl), sub: changePct(row.pnl_pct), tone: tone(row.pnl), big: true, help: row.pnl_help},
-      {label: 'Now', value: price(n.price), sub: `${n.word || DASH}${n.at ? ` ${whenText(n.at, now)}` : ''}`, help: n.help},
+      {label: 'Now', value: price(n.price), sub: nowWords(n, now), help: n.help},
       row.stop_of === 'pair'   // owner 12 Nov 2026: a protection leg's stop is the pair's, a price of the future
         ? {label: 'Pair stop', value: price(row.stop), sub: 'on the future', help: "This option protects the future; the pair exits on the future's stop, not on this option's price."}
         : row.word === 'expired'   // T-3398: settled at expiry: no stop applies
         ? {label: 'Expired', value: price(row.expired?.settle_price), sub: 'settled', help: row.help || 'The contract has expired: settled at its last price, P&L final.'}
         : {label: 'Stop', value: price(row.stop), tone: row.stop == null ? 'act' : undefined,
           help: row.stop == null ? 'No stop is set for this position.' : 'The stop in force: yours, your GTT, or the rule stop.'},
-      {label: 'Target', value: price(row.target), help: 'The next target this position has not reached.'},
+      {label: 'Target', value: price(row.target), help: 'The next target above the price now and the stop.'},
       {label: 'Entry', value: price(row.entry), help: `Your average ${sideWord} price of the quantity still open.`},
       {label: 'Held', value: heldText(row.opened_at, now), sub: [qtyText(row), row.plan_exit ? `exit ${row.plan_exit}` : ''].filter(Boolean).join(' · '),
         help: [row.carried ? 'Carried from an earlier session.' : '', row.plan_exit ? 'Exit: the time you set to exit.' : ''].filter(Boolean).join(' ') || null},

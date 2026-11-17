@@ -95,10 +95,12 @@ export default function Performance({perf, initialOpen}) {
     <div className={styles.kpis}>
       <NetKpi metric={f.net_pnl} />
       <WinRateKpi metric={f.win_rate} />
-      <Kpi label="Expectancy (₹, net)" metric={f.expectancy} fmt={v => exactMoney(v, {sign: true})} toneOf={signTone} />
-      <Kpi label="Expectancy (trade R, gross)" metric={f.expectancy_r} fmt={v => rMult(v)} toneOf={signTone}
-        line={perf.r_unknown ? `${perf.r_unknown} without a stop` : ''} />
-      <Kpi label="Profit factor" metric={f.profit_factor} fmt={v => Number(v).toFixed(2)} toneOf={v => (isNum(v) ? signTone(v - 1) : undefined)} />
+      {/* T-3811 (live 17 Nov: "Expectancy (trade R, gross)", "Profit factor 0.14"): what each average means, in words */}
+      <Kpi label="Average per trade, after charges" metric={f.expectancy} fmt={v => exactMoney(v, {sign: true})} toneOf={signTone} />
+      <Kpi label="Average per trade, in R" metric={f.expectancy_r} fmt={v => rMult(v)} toneOf={signTone}
+        line={['before charges; 1 R = the loss to the entry stop', perf.r_unknown ? `${perf.r_unknown} without a stop left out` : ''].filter(Boolean).join(' · ')} />
+      <Kpi label="Won for each ₹1 lost" metric={f.profit_factor} fmt={v => exactMoney(v)} toneOf={v => (isNum(v) ? signTone(v - 1) : undefined)}
+        line="profit factor: above ₹1 the wins outweigh the losses" />
       <Figure label="Max drawdown" value={isNum(mdd.value) ? exactMoney(mdd.value, {sign: true}) : DASH}
         valueTone={isNum(mdd.value) && mdd.value < 0 ? 'down' : undefined} tip={trades(mdd.n)} />
       <Figure label="Charges" value={isNum(f.charges?.value) ? exactMoney(f.charges.value) : DASH} tip={trades(f.charges?.n)}

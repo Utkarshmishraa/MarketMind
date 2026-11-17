@@ -102,7 +102,7 @@ _PROBED: dict[str, float] = {}    # tradingsymbol -> when the strike probe last 
 QUOTE_COMING = "the live quote is being fetched in the background (shown on the next refresh)"
 # T-526: the answers of THIS read's prefetch, so a card annotated after the TTL expired (a slow read) still sees them
 _READ: contextvars.ContextVar[dict | None] = contextvars.ContextVar("idea_quote_read", default=None)
-# T-1501 / T-1148: True inside a /monitor (Desk) build (monitor.build_monitor, never the worker pass or an approval):
+# T-1501 / T-1148: True inside a /monitor (Desk) build (monitor_build.build_monitor, never the worker pass or an approval):
 # its card quote read takes the engine stream and the cache only and never waits for Insight's REST batch
 _BUILD_READ: contextvars.ContextVar[bool] = contextvars.ContextVar("idea_quote_build_read", default=False)
 _LIVE = {"KITE_LIVE", "NSE_LIVE", "FYERS_LIVE", "KITE_WS_LIVE"}   # KITE_WS_LIVE: the engine's WebSocket (T-808)
@@ -600,7 +600,7 @@ def build_read():
     """T-1501 + T-1148 (23 Oct session: 755 slow Desk builds, median 1.46 s; in 522 of them the card quote stage sat
     at exactly the router's GET_QUOTE_WAIT_S cap of 0.8 s, waiting for Insight's REST batch while the quote class
     queued at 0.62/s and /option-quotes took 1.5 s on average). Inside this block (one /monitor build's card
-    annotation, monitor.build_monitor) the waiting read answers like read_without_waiting: the engine WebSocket's
+    annotation, monitor_build.build_monitor) the waiting read answers like read_without_waiting: the engine WebSocket's
     fresh complete books first, then this process's cache; only the contracts the stream did not answer go to Insight,
     as ONE background batch (the shared single flight, TTL and backoff) that fills the cache for the next build and is
     taped like the waiting read. The build never awaits it.
