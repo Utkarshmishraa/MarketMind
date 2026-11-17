@@ -11,7 +11,8 @@ import {ideasBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
 import {jobRows} from './job-words';
 import {MEASURED_WORD, MODELLED_WORD, NOT_ENOUGH, basisWords, emptyReason, measuredRows, modelBlock, nameOf,
-  noteWords, settingsWords, sharePct, signedPct, tableRows} from './jump-risk-model';
+  frac, noteWords, settingsWords, tableRows} from './jump-risk-model';
+import {percentOf, signedNumber} from '@/lib/ui-core/money.js';
 import s from './ResearchTabs.module.css';
 
 export const JUMP_RISK_KEY = ['orchestrator', '/api/ideas/jump-risk'];
@@ -30,15 +31,15 @@ function columns(onPick, picked) {
     {key: 'name', header: 'Name', label: 'Name', sortValue: r => r.name,
       render: r => <button type="button" className={`ui-btn ${s.pick}`} aria-pressed={r.symbol === picked} onClick={() => onPick(r.symbol)}>{r.name}</button>},
     {key: 'share', header: 'From jumps', label: 'Share of movement from jumps', align: 'end', sortValue: r => r.jumpShare ?? -1,
-      render: r => (r.enough ? sharePct(r.jumpShare) : NOT_ENOUGH)},
+      render: r => (r.enough ? percentOf(frac(r.jumpShare), 1) : NOT_ENOUGH)},
     {key: 'year', header: 'Jumps a year', label: 'Jumps a year', align: 'end', sortValue: r => r.perYear ?? -1,
       render: r => (r.enough ? r.perYear.toFixed(1) : '—')},
     {key: 'gap', header: 'Worst gap', label: 'Worst opening gap', align: 'end', sortValue: r => r.worstGap ?? 0,
-      render: r => signedPct(r.worstGap)},
+      render: r => signedNumber(r.worstGap, 2, '%')},
     {key: 'overnight', header: 'While shut', label: 'Movement while the market is shut', align: 'end', sortValue: r => r.overnight ?? -1,
-      render: r => sharePct(r.overnight)},
+      render: r => percentOf(frac(r.overnight), 1)},
     {key: 'vol', header: 'Volatility now', label: 'Volatility now (a year)', align: 'end', sortValue: r => r.volNow ?? -1,
-      render: r => (r.enough ? `${sharePct(r.volNow)} · ${sharePct(r.volRank, 0)} rank` : '—')},
+      render: r => (r.enough ? `${percentOf(frac(r.volNow), 1)} · ${percentOf(frac(r.volRank), 0)} rank` : '—')},
     {key: 'kind', header: 'Kind', label: 'Index or stock', sortValue: r => r.segment, render: r => r.segment},
     {key: 'sample', header: 'Data', label: 'Day returns measured', render: r => r.sample},
   ];
