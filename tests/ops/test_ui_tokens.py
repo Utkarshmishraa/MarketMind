@@ -86,9 +86,9 @@ def test_layout_values_the_spec_relies_on():
     # owner 22 Oct 19:05: the IST clock stays in the header (right end with Refresh and the ? menu holding Help, Learn,
     # Density and version from the old footer); the Market panel has no second clock
     header = layout["header"]
-    # T-2116: the alert icon opens the closed rail; 2fd82fb42 (16 Nov, alerts get one job per surface): the rail is the
-    # live list (its own "live" header item) and the bell ("alerts") is today's history
-    assert header["end"] == ["clock", "refresh", "live", "alerts", "help"]
+    # T-2116: the alert icon opens the alerts panel
+    # owner 17 Nov 2026: ONE alert control ("alerts"); the live-list button is gone (two buttons showed the same number)
+    assert header["end"] == ["clock", "refresh", "alerts", "help"]
     assert {"help", "learn", "density", "version"} <= set(header["helpMenu"])
     assert header["clock"]["timeZone"] == "Asia/Kolkata" and css["header-gap"] == f"{header['gap']}px"
     assert "clock" not in layout["marketPanel"]["slots"]
