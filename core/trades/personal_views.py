@@ -679,7 +679,8 @@ class ViewsMixin:
                         (None if quote.get("ltp") is not None else "data collector quote has not been captured"))
         # R-083: ONE verdict (HOLD / BOOK / EXIT) from the technical stop, trail and targets only; the clients
         # render it. Sizing (risk at the rule stop, facts only, T-887) is separate information, never a stop.
-        view["verdict"] = verdict_for({**view, "levels": view["levels"]}) if is_open else None
+        view["verdict"] = verdict_for({**view, "levels": view["levels"],   # T-3910: the stop read's open doubt
+                                        "stop_doubt": pos.get("stop_doubt")}) if is_open else None
         if view["verdict"] is not None and view["verdict"].get("reason") == "STOP":   # T-3382: escalates per session
             past = position_state.past_stop(view.get("ltp"), view["verdict"]["stop"], pos.get("side"),
                                             position_state.breach_since(view["events"]), now or datetime.now(timezone.utc))

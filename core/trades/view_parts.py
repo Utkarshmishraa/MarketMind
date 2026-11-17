@@ -18,6 +18,7 @@ from shared.contracts.numeric import parse_number
 
 # the verdict's reason -> the open row's one status word (personal_rules.verdict_for)
 VERDICT_WORDS = {"STOP": "stop hit", "STOP_HIT_RECORDED": "stop hit", "ALL_TARGETS": "targets hit",
+                 "STOP_DOUBT": "price doubted",   # T-3910: a price through the stop the stop read does not believe
                  "TARGET_REACHED": "target hit", "WITHIN_RULES": "hold", "RULES_BROKEN_ADVISORY": "hold",
                  "HEDGE_LEG": "protection"}   # T-3356: a protective hedge leg (trades.hedges), judged by the pair
 CLOSED_DAYS = 30   # the closed trades listed: the last 30 calendar days (the list facts of each leg)
@@ -67,6 +68,8 @@ def open_row(item: dict) -> dict:
     verdict = item.get("verdict") or {}
     word = ("no stop" if stop is None else "stale" if now["word"] == "stale"
             else VERDICT_WORDS.get(verdict.get("reason"), "hold"))
+    if word == "stop hit" and verdict.get("back"):
+        word = "stop touched"   # T-3910: the stop was hit earlier and the price is back on its good side now
     hedge = item.get("hedge") if isinstance(item.get("hedge"), dict) else None
     protection = bool(hedge) and hedge.get("role") == "PROTECTION"
     if protection:   # T-3356: the protection leg shows the pair's stop and no money-at-its-own-stop line

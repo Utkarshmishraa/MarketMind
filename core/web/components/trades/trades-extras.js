@@ -148,6 +148,9 @@ export function nextAction(row) {
   if (r.word === 'expired') return {key: 'expired', word: 'Expired', text: r.help || 'settled at its last price', tone: 'info', now: false};
   if (r.word === 'protection') return {key: 'hedge', word: 'Keep as protection', text: isNum(r.stop) ? `pair stop ${fmt(r.stop)}` : 'the protected leg has the stop', tone: 'info', now: false};
   if (r.word === 'stop hit') return {key: 'exit-stop', word: 'Exit now', text: 'the stop is hit', tone: 'crit', now: true};
+  // T-3910: the stop was touched and the price is back past it, or the price through it is doubted: never "Exit now"
+  if (r.word === 'stop touched') return {key: 'stop-touched', word: 'Stop touched', text: 'price back past it: your call', tone: 'act', now: true};
+  if (r.word === 'price doubted') return {key: 'price-doubt', word: 'Price doubted', text: 'check it on Kite', tone: 'act', now: true};
   if (r.word === 'no stop') return {key: 'set-stop', word: 'Set a stop', text: 'no stop in force', tone: 'crit', now: true};
   if (time.plan_exit_applies && isNum(time.minutes_to_plan_exit) && time.minutes_to_plan_exit <= 0) {
     return {key: 'time-exit', word: 'Time exit due', text: r.plan_exit ? `your plan exit ${r.plan_exit} has passed` : 'your plan exit time has passed', tone: 'act', now: true};

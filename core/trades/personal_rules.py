@@ -223,6 +223,17 @@ def _verdict(p: dict) -> dict | None:
     source = force.get("source") if force_stop is not None else "MIA_RULE"
     kind = (("the trailing stop" if trail is not None and active == trail else "the stop") if source == "MIA_RULE"
             else STOP_SOURCE_LABEL.get(source, "the stop"))
+    doubt = p.get("stop_doubt") if isinstance(p.get("stop_doubt"), dict) else None
+    if s * (ltp - active) <= 0 and doubt and parse_number(doubt.get("level")) == active:
+        # T-3910 (17 Nov 2026, NIFTY 17 Nov 25300 CE: "Exit now, the stop is hit" on the tick the system itself called
+        # "price not believable"): a price through the stop that the stop read does not believe (trades.stop_read) never
+        # reads as a stop hit; it says the price is doubted and what was last believed
+        believed = parse_number(doubt.get("believed"))
+        last = (f"; last believed {doubt.get('believed_basis') or 'price'} {_fmt_price(believed)}"
+                if believed is not None else "")
+        return {"action": "HOLD", "tone": "bad", "stop": active, "advised_stop": None, "reason": "STOP_DOUBT",
+                "headline": f"Price doubted — LTP {_fmt_price(ltp)} through {kind} {_fmt_price(active)} is not "
+                            f"believed yet{last}; still read"}
     if s * (ltp - active) <= 0:
         # T-3382: the live distance past the stop, never a static "at stop" (a put 41% under it read the same for days)
         points = round(s * (active - ltp), 2)
@@ -238,9 +249,13 @@ def _verdict(p: dict) -> dict | None:
         # trailing stop were both recorded): the stop in force WAS hit; the price coming back does not undo that
         when = _hit_time(hit.get("at"))
         traded = f" (traded {_fmt_price(parse_number(hit.get('traded')))})" if parse_number(hit.get("traded")) is not None else ""
+        # T-3910: the price is back on the good side of that stop (reaching here means it is): the stop was touched,
+        # said with its time and the price now, never "exit now" as if the price were still through it
+        back = "above" if s > 0 else "below"
         return {"action": "EXIT", "tone": "bad", "stop": active, "advised_stop": None, "reason": "STOP_HIT_RECORDED",
-                "hit_at": hit.get("at"),
-                "headline": f"Exit — {kind} {_fmt_price(active)} was hit {when}{traded}; LTP now {_fmt_price(ltp)}"}
+                "hit_at": hit.get("at"), "back": True,
+                "headline": f"{kind[0].upper()}{kind[1:]} {_fmt_price(active)} was touched {when}{traded}; "
+                            f"LTP now {_fmt_price(ltp)} is back {back} it"}
     # a target reached earlier stays reached when the price comes back below it (the recorded TARGET_n_HIT)
     reached = max(sum(1 for t in targets if s * (ltp - t) >= 0), min(hits["targets_hit"], len(targets)))
     if targets and reached == len(targets):
