@@ -132,6 +132,17 @@ class LoopSchedule:
     provisional_build: str | None = None
     provisional_ready_by: str | None = None
     provisional_retry_minutes: int = 1
+    # Owner 17 Nov 2026 ("every deploy triggers the backtest ... pausing every development work"): a deploy's queued
+    # rebuild waits for a quiet spell (no new deploy for rebuild_quiet_minutes) and then runs on rebuild_quiet_workers;
+    # on a session day the request still waiting at rebuild_not_after (a schedule anchor: the morning cut-off) starts
+    # with the normal pool. Set from loop.stale_rebuild (required).
+    rebuild_quiet_minutes: int = 0
+    rebuild_quiet_workers: int = 0
+    rebuild_not_after: str | None = None
+
+    def rebuild_cutoff_on(self, day: date) -> time | None:
+        """Owner 17 Nov 2026: ``day``'s morning cut-off for a waiting rebuild in its era; None when no era covers it."""
+        return shared.session.resolve_time(self.rebuild_not_after, day) if self.rebuild_not_after else None
 
     def provisional_on(self, day: date) -> tuple[time, time] | None:
         """Owner 11 Nov 2026: ``day``'s provisional-list window [build, ready_by) in its era; None when not configured or
@@ -199,7 +210,7 @@ def _loop_schedule(raw) -> LoopSchedule | None:
     if not isinstance(raw, dict):
         raise ConfigError("loop: a mapping")
     known = {"batch_slots_ist", "day_hold_start_ist", "retry_hold_start_ist", "start_delay_minutes",
-             "ban_list_slots_ist", "recorder", "aiad_intake", "combined_oi_slots_ist"}
+             "ban_list_slots_ist", "recorder", "aiad_intake", "combined_oi_slots_ist", "stale_rebuild"}
     # T-2764: gift_nifty is optional (none = no GIFT recording); owner 11 Nov 2026: provisional_watchlist too (none = no list)
     unknown = set(raw) - known - {"gift_nifty", "provisional_watchlist"}
     if unknown:
@@ -232,6 +243,7 @@ def _loop_schedule(raw) -> LoopSchedule | None:
                                                           "aiad_intake.session_every_minutes", 1, 60),
                             aiad_other_minutes=_bounded(aiad["other_every_minutes"],
                                                         "aiad_intake.other_every_minutes", 1, 240),
+                            **_rebuild_schedule(raw["stale_rebuild"]),
                             **_gift_schedule(raw.get("gift_nifty")),
                             **_provisional_schedule(raw.get("provisional_watchlist")))
     # The order rules hold on every day the schedule covers; checked on today's era (as the anchors resolve today).
@@ -247,7 +259,26 @@ def _loop_schedule(raw) -> LoopSchedule | None:
         raise ConfigError("loop.recorder: start_ist before stop_ist")
     if list(today.combined_oi_slots) != sorted(set(today.combined_oi_slots)) or             any(t >= today.day_hold_start for t in today.combined_oi_slots):
         raise ConfigError("loop.combined_oi_slots_ist: ascending, unique and before day_hold_start_ist")
+    cutoff = schedule.rebuild_cutoff_on(day)
+    if cutoff is None or not cutoff < today.day_hold_start:
+        raise ConfigError("loop.stale_rebuild.not_after_ist: resolves today, before day_hold_start_ist")
     return schedule
+
+
+_REBUILD_KEYS = ("quiet_minutes", "quiet_workers", "not_after_ist")
+
+
+def _rebuild_schedule(raw) -> dict:
+    """Owner 17 Nov 2026: loop.stale_rebuild {quiet_minutes, quiet_workers, not_after_ist}: the cut-off is a schedule
+    anchor (resolved per day through shared.session, never a clock time), before the day hold on today's era."""
+    if not isinstance(raw, dict) or set(raw) != set(_REBUILD_KEYS):
+        raise ConfigError(f"loop.stale_rebuild: {{{', '.join(_REBUILD_KEYS)}}}")
+    cutoff = _spec(raw["not_after_ist"], "loop.stale_rebuild.not_after_ist")
+    if not shared.session.is_anchor(cutoff):
+        raise ConfigError("loop.stale_rebuild.not_after_ist: a schedule anchor (e.g. CM_CAS.open-180m), never a clock time")
+    return {"rebuild_quiet_minutes": _bounded(raw["quiet_minutes"], "stale_rebuild.quiet_minutes", 0, 720),
+            "rebuild_quiet_workers": _bounded(raw["quiet_workers"], "stale_rebuild.quiet_workers", 1, 32),
+            "rebuild_not_after": cutoff}
 
 
 _PROVISIONAL_KEYS = ("build_ist", "ready_by_ist", "retry_minutes")
