@@ -72,6 +72,7 @@ IMPLEMENTATION_FILES = (
     "shared/contracts/daily_context.py",   # T-3023: the DailyContext type (moved from ideas/ideas/equity.py)
     "shared/contracts/numeric.py", "ideas/reward_risk.py",   # T-1522: the backtest now calls the one parser / R:R helper
     "shared/contracts/money.py",   # T-2823: the one money formatter the loss filters / messages text through
+    "shared/contracts/history_gaps.py",   # T-3806: data's night fetch asks a day series' holes by its one rule
     "backtest/core/__init__.py", "backtest/core/certify.py", "backtest/core/cli.py",
     "backtest/core/data.py", "backtest/core/engine.py", "backtest/core/fo_history.py",   # T-3448: data.py reads the F&O membership history
     "backtest/core/gate_rules.py",
