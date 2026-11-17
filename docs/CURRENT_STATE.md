@@ -26,7 +26,7 @@
 - 17 Nov 09:04 IST · `86a8849e` · hotfix: web, check passed · T-3814
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (69):
+**Open P0/P1 tickets** (70):
 
 - T-3372 P0 (in review): 7 Dec 2026 session rules: 4 UNVALIDATED rows (close time, F&O close method, two windows); read the NSE implem…
 - T-3373 P0 (in progress): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
@@ -53,7 +53,7 @@
 - T-3738 P1 (todo): News facts honest on screen: one symbol rule from the resolver, and an alert when an official source goes emp…
 - T-3740 P1 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
 - T-3741 P1 (todo): Execution cost measured per alert: bid, ask and depth at fire and +10/+30/+60 s, the owner's real fill, and a…
-- … and 44 more (Development page)
+- … and 45 more (Development page)
 
 **Waits on the owner** (4; the Development page's Needs you rule):
 
@@ -62,7 +62,7 @@
 - T-3785 (in review): option pricing model: validated pricer, volatility surface per index, model-vs-market read
 - T-3807 (in review): Logs the owner can read in every service: web shows its logs, each service says what it is doing in plain wor…
 
-**In-session checks pending** (28; open tickets whose notes say Monday or in session):
+**In-session checks pending** (29; open tickets whose notes say Monday or in session):
 
 - T-3716 (in review): WORKSTREAM C · AI and model tuning on evidence: numeric model report, 50-case review, error review, live-fact…
 - T-3728 (in review): UI refinement of every page: one design, Ideas by kind, one alert surface, Home index switcher
@@ -89,7 +89,7 @@
 - T-3804 (in review): WSL sized for the time of day: small in market hours, large for the night jobs, switched automatically
 - T-3806 (in progress): Backtest tests what it can: point-in-time F&O list, contract catalogue and lot sizes from stored exchange fil…
 - T-3807 (in review): Logs the owner can read in every service: web shows its logs, each service says what it is doing in plain wor…
-- … and 3 more (Development page)
+- … and 4 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
