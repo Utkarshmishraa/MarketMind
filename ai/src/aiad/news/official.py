@@ -115,6 +115,8 @@ def parse_feed(source: dict, content: bytes, keyword_map: list[tuple[str, str]],
         raise ValueError("Official source returned invalid RSS XML (possibly HTML)") from exc
     entries = root.findall(".//item")
     if not entries:
+        if collector.is_feed_root(root):   # T-4051: a well-formed feed listing nothing right now answered
+            raise collector.EmptyFeed("the feed answered with no items")
         raise ValueError("Official source returned XML with no RSS items")
     filing = source.get("kind") == "EXCHANGE_FILING"
     entries = entries[: int(source.get("max_items") or 60)]

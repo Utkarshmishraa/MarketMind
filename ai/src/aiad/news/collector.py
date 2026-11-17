@@ -7,13 +7,17 @@ independent publishers and tags symbols, topics and India transmission channels.
 from __future__ import annotations
 
 import re
+import socket
+import threading
 import time
+import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
+from urllib.parse import urlparse
 
 from aiad.knowledge import sanitize as clean
 from aiad.news import sources as cfg
@@ -21,12 +25,159 @@ from aiad.news.contracts import dedup_key
 
 Fetch = Callable[[dict, int], bytes]
 
+# T-4051 (owner 17 Nov 2026: "check all such scrapers and fix them so we can always have news flowing in without any
+# blocker"): a feed's failure is a FeedError in plain words. A passing failure (the site busy: HTTP 429 / 5xx, no answer
+# in time, the connection dropped) is asked ONCE more after a short pause, or after the site's own Retry-After when that
+# is short; a longer Retry-After (or a 429 without one) puts the whole host on hold until then, so later runs do not ask
+# it at all meanwhile. A refusal (401 / 403 / 451), a gone address (404 / 410) or a page that is not a feed is never
+# retried and never worked around (the same honest client name, no other user agent, no proxy).
+RETRY_ATTEMPTS = 2              # asks per feed per run: the first, and one more on a passing failure
+RETRY_PAUSE_SECONDS = 2.0       # the pause before the second ask when the site names no Retry-After
+RETRY_WAIT_MAX_SECONDS = 10.0   # a Retry-After longer than this is not waited out in the run: the host is held instead
+HOST_HOLD_SECONDS = 900         # a 429 without Retry-After holds its host for one news cadence (job.DEFAULT_INTERVAL)
+MAX_PER_HOST = 2                # feeds of one host read at the same time (Google News serves most of the queries)
+TRANSIENT_STATUSES = frozenset({429, 500, 502, 503, 504})
+_IST = timezone(timedelta(hours=5, minutes=30), "IST")   # how a hold time is shown; no session rule reads it
+
+
+class FeedError(Exception):
+    """One feed's failure: ``kind`` (BUSY, RATE_LIMITED, REFUSED, GONE, HTTP, TIMEOUT, CONNECTION, ON_HOLD), the HTTP
+    ``status`` when there was one, the site's ``retry_after`` seconds, and the owner's words as the message."""
+
+    def __init__(self, kind: str, words: str, *, status: int | None = None, retry_after: float | None = None) -> None:
+        super().__init__(words)
+        self.kind, self.status, self.retry_after = kind, status, retry_after
+
+    @property
+    def transient(self) -> bool:
+        return self.kind in ("BUSY", "RATE_LIMITED", "TIMEOUT", "CONNECTION")
+
+
+def retry_after_seconds(value: str | None, now: datetime) -> float | None:
+    """The Retry-After header as seconds from ``now`` (RFC 9110 section 10.2.3: delta-seconds or an HTTP date); None
+    when absent or unreadable."""
+    text = str(value or "").strip()
+    if not text:
+        return None
+    if text.isdigit():
+        return float(text)
+    try:
+        when = parsedate_to_datetime(text)
+    except (TypeError, ValueError, IndexError):
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=UTC)
+    return max(0.0, (when - now).total_seconds())
+
+
+def http_error(status: int, retry_after: float | None = None) -> FeedError:
+    """An HTTP answer that is not a feed, in plain words."""
+    if status == 429:
+        return FeedError("RATE_LIMITED", "the site asked us to slow down (HTTP 429)", status=status, retry_after=retry_after)
+    if status in TRANSIENT_STATUSES:
+        return FeedError("BUSY", f"the site was busy (HTTP {status})", status=status, retry_after=retry_after)
+    if status in (401, 403, 451):
+        return FeedError("REFUSED", f"the site refused the reader (HTTP {status})", status=status)
+    if status in (404, 410):
+        return FeedError("GONE", f"the feed address is gone (HTTP {status})", status=status)
+    return FeedError("HTTP", f"the site answered HTTP {status}", status=status)
+
 
 def _http_fetch(source: dict, timeout: int) -> bytes:
     request = urllib.request.Request(
         source["url"], headers={"User-Agent": "MarketMindFeed/1.0", "Accept": "application/rss+xml, application/xml, text/xml, */*"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - fixed https publisher feeds
-        return response.read()
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - fixed https publisher feeds
+            return response.read()
+    except urllib.error.HTTPError as exc:
+        raise http_error(exc.code, retry_after_seconds(exc.headers.get("Retry-After") if exc.headers else None,
+                                                       datetime.now(UTC))) from exc
+    except (TimeoutError, socket.timeout) as exc:
+        raise FeedError("TIMEOUT", f"no answer within {timeout} s") from exc
+    except urllib.error.URLError as exc:
+        if isinstance(exc.reason, (TimeoutError, socket.timeout)):
+            raise FeedError("TIMEOUT", f"no answer within {timeout} s") from exc
+        raise FeedError("CONNECTION", "could not connect to the site") from exc
+    except OSError as exc:   # reset or dropped mid-answer
+        raise FeedError("CONNECTION", "the connection dropped") from exc
+
+
+class Politeness:
+    """Per-host manners shared by every run of this process: at most MAX_PER_HOST reads of one host at a time, and the
+    hosts on hold (a long Retry-After or a 429) with the time they may be asked again. ``now`` / ``sleep`` are injected
+    so a test runs on a fixed clock with no real pause."""
+
+    def __init__(self, *, now: Callable[[], datetime] = lambda: datetime.now(UTC),
+                 sleep: Callable[[float], None] = time.sleep) -> None:
+        self.now, self.sleep = now, sleep
+        self._lock = threading.Lock()
+        self._gates: dict[str, threading.Semaphore] = {}
+        self.held: dict[str, datetime] = {}
+
+    def gate(self, host: str) -> threading.Semaphore:
+        with self._lock:
+            return self._gates.setdefault(host, threading.Semaphore(MAX_PER_HOST))
+
+    def held_until(self, host: str) -> datetime | None:
+        with self._lock:
+            until = self.held.get(host)
+            if until is not None and until <= self.now():
+                self.held.pop(host, None)
+                until = None
+            return until
+
+    def hold(self, host: str, seconds: float) -> datetime:
+        until = self.now() + timedelta(seconds=seconds)
+        with self._lock:
+            self.held[host] = max(until, self.held.get(host, until))
+            return self.held[host]
+
+
+POLITENESS = Politeness()   # the process's one set of manners (the news clock's runs share it)
+
+
+def _host(source: dict) -> str:
+    return urlparse(str(source.get("url") or "")).netloc.lower()
+
+
+def _held(exc: FeedError, until: datetime) -> FeedError:
+    return FeedError(exc.kind, f"{exc}; not asked again until {until.astimezone(_IST):%H:%M} IST", status=exc.status,
+                     retry_after=exc.retry_after)
+
+
+def fetch_politely(fetch: Fetch, source: dict, timeout: int, manners: Politeness) -> bytes:
+    """One feed's body: on a passing FeedError one more ask after RETRY_PAUSE_SECONDS or the site's short Retry-After;
+    a long Retry-After, or a 429 without a short one, holds the host (Politeness.hold) and fails now. A host on hold is
+    not asked. Anything that is not a FeedError (an injected fetch's own exception) is not retried."""
+    host = _host(source)
+    until = manners.held_until(host)
+    if until is not None:
+        raise FeedError("ON_HOLD", f"not asked: the site asked us to wait until {until.astimezone(_IST):%H:%M} IST")
+    with manners.gate(host):
+        for asks in range(1, RETRY_ATTEMPTS + 1):   # bounded asks inside one read, not a schedule
+            try:
+                return fetch(source, timeout)
+            except FeedError as exc:
+                wait = exc.retry_after
+                if wait is not None and wait > RETRY_WAIT_MAX_SECONDS:
+                    raise _held(exc, manners.hold(host, wait)) from exc
+                if exc.kind == "RATE_LIMITED" and wait is None:
+                    raise _held(exc, manners.hold(host, HOST_HOLD_SECONDS)) from exc
+                if not exc.transient or asks >= RETRY_ATTEMPTS:
+                    if asks > 1:
+                        raise FeedError(exc.kind, f"{exc}, also when asked again", status=exc.status,
+                                        retry_after=exc.retry_after) from exc
+                    raise
+                manners.sleep(RETRY_PAUSE_SECONDS if wait is None else wait)
+
+
+class EmptyFeed(ValueError):
+    """A well-formed RSS / Atom feed that lists no items right now (SEBI's feed all of 17 Nov 2026; NSE board meetings
+    before the day's first one): the site answered, so the feed is not failing; its health says EMPTY."""
+
+
+def is_feed_root(root: ET.Element) -> bool:
+    return root.tag.rsplit("}", 1)[-1].lower() in ("rss", "feed", "rdf")
 
 
 def _normalize(value: str) -> str:
@@ -272,6 +423,8 @@ def parse_feed(source: dict, content: bytes, keyword_map: list[tuple[str, str]],
         element.tag = element.tag.rsplit("}", 1)[-1]
     entries = root.findall(".//item") + root.findall(".//entry")
     if not entries:
+        if is_feed_root(root):
+            raise EmptyFeed("the feed answered with no articles")
         raise ValueError("Publisher returned XML with no RSS/Atom articles")
     raw = []
     for entry in entries[:40]:
@@ -410,42 +563,55 @@ class Rotation:
         return chosen
 
 
-def collect(active_sources: list[dict], *, fetch: Fetch = _http_fetch, workers: int = 6, timeout: int = 4) -> dict:
+def collect(active_sources: list[dict], *, fetch: Fetch = _http_fetch, workers: int = 6, timeout: int = 4,
+            manners: Politeness | None = None) -> dict:
     """Fetch the batch and return {clusters, reports, stats, errors, raw_count}. A failing feed is an error row (and its
     own health row, aiad.news.health), never a crash. T-3609: official feeds (tier OFFICIAL) are read by
-    aiad.news.official, and each of their items is a story of its own (a filing never joins another report)."""
+    aiad.news.official, and each of their items is a story of its own (a filing never joins another report).
+    T-4051: every read goes through fetch_politely (one more ask on a passing failure, a host on hold not asked, at most
+    MAX_PER_HOST reads of a host at once); a well-formed feed with no items answered (ok, ``empty``), it did not fail."""
     from aiad.news import official
 
+    manners = manners or POLITENESS
     keyword_map = cfg.keyword_ticker_map()
     raw: list[dict] = []
     dropped: dict[str, int] = {}
     stats: list[dict] = []
     errors: list[dict] = []
-    overall = timeout * max(2, (len(active_sources) // max(1, workers)) + 1) + 10
+    per_feed = timeout * RETRY_ATTEMPTS + RETRY_WAIT_MAX_SECONDS
+    busiest_host = max((sum(1 for s in active_sources if _host(s) == h) for h in {_host(s) for s in active_sources}),
+                       default=0)
+    rounds = max(2, len(active_sources) // max(1, workers) + 1, -(-busiest_host // MAX_PER_HOST) + 1)
+    overall = per_feed * rounds + 10
     executor = ThreadPoolExecutor(max_workers=max(2, min(32, workers)))
     try:
-        futures = {executor.submit(fetch, source, timeout): source for source in active_sources}
+        futures = {executor.submit(fetch_politely, fetch, source, timeout, manners): source for source in active_sources}
         try:
             for future in as_completed(futures, timeout=overall):
                 source = futures[future]
                 reader = official.reader_for(source) if source.get("tier") in ("OFFICIAL", "AGGREGATOR") else parse_feed
                 try:
-                    items = reader(source, future.result(timeout=timeout + 1), keyword_map, dropped)
+                    items = reader(source, future.result(), keyword_map, dropped)
                     raw.extend(items)
                     newest = max((i["publishedAt"] for i in items if i.get("publishedAt")), default=None)
                     stats.append({"source_id": source["id"], "name": source["name"], "ok": True, "fetched": len(items),
                                   "last_item_at": newest})
+                except EmptyFeed:
+                    stats.append({"source_id": source["id"], "name": source["name"], "ok": True, "fetched": 0,
+                                  "last_item_at": None, "empty": True})
                 except Exception as exc:  # noqa: BLE001 - one bad feed is recorded, the run continues
+                    kind = exc.kind if isinstance(exc, FeedError) else "BAD_FEED"
                     stats.append({"source_id": source["id"], "name": source["name"], "ok": False, "fetched": 0,
-                                  "error": str(exc)[:220]})
+                                  "error": str(exc)[:220], "kind": kind})
                     errors.append({"source": source["name"], "error": str(exc)[:220]})
         except TimeoutError:
             for future, source in futures.items():
                 if not future.done():
                     future.cancel()
+                    words = f"no answer before the run's limit of {round(overall)} s"
                     stats.append({"source_id": source["id"], "name": source["name"], "ok": False, "fetched": 0,
-                                  "error": "fetch_timeout_cancelled"})
-                    errors.append({"source": source["name"], "error": "fetch_timeout_cancelled"})
+                                  "error": words, "kind": "TIMEOUT"})
+                    errors.append({"source": source["name"], "error": words})
     finally:
         executor.shutdown(wait=False, cancel_futures=True)
     unique = _first_sight(raw)

@@ -93,7 +93,8 @@ def view(conn: sqlite3.Connection, now: datetime | None = None) -> list[dict]:
             health = "FAILING"
         else:
             age = _age(r[3], now)
-            health = "STALE" if age is None or age > stale_after else "OK"
+            # T-4051: answered with a well-formed feed that lists nothing (SEBI on 17 Nov 2026): not failing, not fresh
+            health = "STALE" if age is None or age > stale_after else "EMPTY" if not r[8] else "OK"
         licence = source.get("licence") or {}
         out.append({"source_id": source["id"], "name": source["name"], "tier": tier, "kind": source.get("kind", "PUBLISHER"),
                     "state": state, "health": health, "licence": licence.get("status", "PUBLISHER_FEED"),
@@ -109,4 +110,42 @@ def view(conn: sqlite3.Connection, now: datetime | None = None) -> list[dict]:
                     "redistribution": source.get("redistribution") or "NONE",
                     "polling_seconds": int(source["cadence_seconds"]) if source.get("cadence_seconds") else None,
                     "error_history": errors.get(source["id"], [])})
+    out.append(_google_row(rows, errors, now))
     return out
+
+
+GOOGLE_PREFIX = "google-"
+
+
+def _google_row(rows: dict, errors: dict[str, list[dict]], now: datetime) -> dict:
+    """T-4051: the Google News search feeds (aiad.news.sources.build_sources, one per query, read in rotation) as ONE
+    row: how many answer, how many fail now, the newest good answer and the newest errors. Before, they had health rows
+    but no place in the view, so most of a run's failures could not be seen on the News or System page."""
+    mine = [r for sid, r in rows.items() if sid.startswith(GOOGLE_PREFIX)]
+    read = [r for r in mine if r[2]]
+    failing = [r for r in read if r[7]]
+    last_ok = max((r[3] for r in read if r[3]), default=None)
+    age = _age(last_ok, now)
+    if not read:
+        health = "NEVER_READ"
+    elif len(failing) == len(read):
+        health = "FAILING"
+    elif age is None or age > PUBLISHER_STALE_SECONDS:
+        health = "STALE"
+    else:
+        health = "DEGRADED" if failing else "OK"
+    newest_error = max(failing, key=lambda r: r[6] or "", default=None)
+    history = sorted((e for sid, rows_ in errors.items() if sid.startswith(GOOGLE_PREFIX) for e in rows_),
+                     key=lambda e: e["at"], reverse=True)[:SHOWN_ERRORS]
+    return {"source_id": "google-news", "name": f"Google News searches ({len(read)} feeds read)", "tier": "AGGREGATOR",
+            "kind": "SEARCH_FEED", "state": "ENABLED", "health": health, "licence": "PERSONAL_FEED_READER",
+            "content": "FEED_TEXT", "feeds_read": len(read), "feeds_failing": len(failing),
+            "last_fetch_at": max((r[2] for r in read), default=None), "last_ok_at": last_ok,
+            "last_item_at": max((r[4] for r in read if r[4]), default=None),
+            "last_error": (f"{len(failing)} of {len(read)} searches failing; newest: {newest_error[5]}"
+                           if newest_error else None),
+            "last_error_at": newest_error[6] if newest_error else None,
+            "consecutive_errors": max((int(r[7]) for r in read), default=0),
+            "items_last": sum(int(r[8]) for r in read), "classification": "AGGREGATOR",
+            "attribution": "Index: Google News; each story belongs to its publisher",
+            "retention_days": None, "redistribution": "NONE", "polling_seconds": None, "error_history": history}

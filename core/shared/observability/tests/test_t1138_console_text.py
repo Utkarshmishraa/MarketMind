@@ -19,6 +19,12 @@ def test_known_events_read_as_sentences_and_unknown_ones_as_words():
     # T-3476: the ai service's state line per news turn
     assert sentence('news_state run=OK new=3 stored=40 sources=22/24 briefing=OK next_in_s=900') == (
         'News: run OK, 3 new of 40 stories, 22/24 feeds answered, briefing OK, next run in 900 s')
+    # T-4051: the feeds of that run that did not answer, named with their reasons (before: "News feeds not answering:
+    # count 2, feeds SEBI updates: the site was busy..." cut at 120 characters)
+    assert sentence('news_feeds_not_answering count=2 feeds=SEBI updates: the site was busy (HTTP 503), also when '
+                    'asked again; Google News searches (1): no answer within 4 s') == (
+        'News: 2 feeds did not answer: SEBI updates: the site was busy (HTTP 503), also when asked again; '
+        'Google News searches (1): no answer within 4 s')
 
 
 def test_text_line_is_the_level_and_one_sentence_docker_shows_time_and_container():

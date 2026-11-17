@@ -93,6 +93,7 @@ def run_once(*, fetch: collector.Fetch | None = None, now: datetime | None = Non
                 errors = got["errors"] + ([{"source": "knowledge", "error": index_error}] if index_error else [])
                 result = {"status": "OK" if ok and not got["errors"] else "DEGRADED" if ok else "ERROR",
                           "source_ok": ok, "source_total": len(got["stats"]), "raw": got["raw_count"],
+                          "failed": [s for s in got["stats"] if not s["ok"]],   # T-4051: named in the run's log line
                           "stored": len(stories), "new": len(new_keys), "indexed": indexed, "errors": errors,
                           "universe": names, "dropped": got.get("dropped", {}),   # T-3220: by the sanitiser, by reason
                           "history": kept}
@@ -141,7 +142,28 @@ def tick() -> int:
     log.info("news_state run=%s new=%s stored=%s sources=%s/%s briefing=%s next_in_s=%s", run.get("status"),
              run.get("new", 0), run.get("stored", 0), run.get("source_ok", 0), run.get("source_total", 0),
              rag.get("status"), wait)
+    failed = run.get("failed") or []
+    if failed:   # T-4051 / T-3869: which feeds did not answer and why, in plain words; the raw rows at debug
+        log.warning("news_feeds_not_answering count=%s feeds=%s", len(failed), failed_feeds_words(failed))
+        log.debug("news_feeds_not_answering_detail rows=%s",
+                  [{k: s.get(k) for k in ("source_id", "kind", "error")} for s in failed])
     return wait
+
+
+GOOGLE_NAME = "Google News searches"
+
+
+def failed_feeds_words(failed: list[dict]) -> str:
+    """'SEBI updates: the site was busy (HTTP 503), also when asked again; Google News searches (3): no answer within
+    4 s': each failing feed by name with its reason, the Google search feeds counted together per reason."""
+    groups: dict[tuple[str, str], int] = {}
+    for s in failed:
+        google = str(s.get("source_id") or "").startswith(health.GOOGLE_PREFIX)
+        name = GOOGLE_NAME if google else str(s.get("name") or s.get("source_id") or "a feed")
+        reason = str(s.get("error") or "no answer")
+        groups[(name, reason)] = groups.get((name, reason), 0) + 1
+    return "; ".join(f"{name}{f' ({n})' if name == GOOGLE_NAME else ''}: {reason}"
+                     for (name, reason), n in sorted(groups.items(), key=lambda g: (g[0][0] == GOOGLE_NAME, g[0])))
 
 
 def _loop() -> None:
