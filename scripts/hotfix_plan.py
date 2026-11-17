@@ -686,7 +686,7 @@ def main_session(a) -> int:
         print(f"KEEP\t{svc}\t{why}")
     every = sorted({f for files in changed_by_base.values() for f in files})
     for note in backtest_check(every, lambda rel: sources.get(rel, "")):
-        print(f"NOTE	{note}")
+        print(f"NOTE\t{note}")
     return 0
 
 

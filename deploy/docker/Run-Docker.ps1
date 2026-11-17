@@ -182,7 +182,7 @@ if ($Action -in @('up', 'build', 'down', 'snapshot', 'ai-on', 'ai-off', 'feed-up
     if ($LockWaitMinutes -gt 0) { $lockMinutes = $LockWaitMinutes }
     # T-3796: a timed-out wait changed nothing (no image, no container): one plain line and its own exit code, so
     # scripts\mm.ps1 says "never started" and does not roll back
-    $lockHolder = if ($Action -eq 'snapshot') { 'the nightly snapshot' } elseif ($Action -in @('feed-up', 'feed-down')) { "a collector deploy or the night rest (Run-Docker $Action)" } else { "a deploy or rollback (Run-Docker $Action$(if ($Ref) { " of $Ref" }))" }
+    $lockHolder = if ('snapshot' -eq $Action) { 'the nightly snapshot' } elseif ($Action -in @('feed-up', 'feed-down')) { "a collector deploy or the night rest (Run-Docker $Action)" } else { "a deploy or rollback (Run-Docker $Action$(if ($Ref) { " of $Ref" }))" }
     try { $runDockerLock = Enter-RunDockerLock -Action $Action -WaitMinutes $lockMinutes -Name $LockName -Holder $lockHolder }
     catch [System.TimeoutException] { Write-Host "LOCK WAIT TIMED OUT: $($_.Exception.Message)"; exit $RunDockerLockTimeoutExit }
 }
