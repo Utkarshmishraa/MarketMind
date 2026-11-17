@@ -151,6 +151,7 @@ export function MoodBody({mood, failed = false, symbol = ''}) {
   }
   return <div className={styles.rowCase} data-testid="desk-mood">
     <p className={styles.why} data-testid="desk-mood-head">{v.head}{v.when ? ` ${v.when}.` : ''}</p>
+    <p className={styles.dim} data-testid="desk-mood-not-this">{[v.notThis, v.against, v.scope].filter(Boolean).join(' ')}</p>
     <FactRows rows={v.parts.map(p => ({key: p.key, label: p.label, value: p.sentence ? `${p.value}. ${p.sentence}` : p.value}))}
       label="Market mood measures" testId="desk-mood-parts" />
     <p className={styles.dim}>{[v.note, v.info].filter(Boolean).join(' ')}</p>

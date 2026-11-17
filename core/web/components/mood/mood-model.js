@@ -3,7 +3,13 @@
 // and part names arrive as words or are turned into words here; no code reaches the screen.
 import {indexRoot} from '@/lib/indices.js';
 
-const TONE = {ok: 'ok', dec: 'dec', info: 'info'};
+// T-3834 (owner 17 Nov 2026, "still says bullish" on a falling call): the mood is never louder than an idea's own
+// evidence, so its chip is always the plain information tone, whatever its word; its time, staleness, dissent and scope
+// are said in words.
+export const MOOD_TONE = 'info';
+/** What the mood is not (served as ``not_this``; this is the words when an older answer lacks them). */
+export const MOOD_NOT_THIS = "The market's day so far, not this contract. Not measured against outcomes yet.";
+const cap = s => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
 /** Plain words of a stored class name ('ORDER_WIN' -> 'order win'). */
 export const classWords = name => String(name || 'unknown').toLowerCase().replace(/_/g, ' ');
@@ -19,15 +25,35 @@ export function moodSymbol(name) {
   return /^[A-Z][A-Z0-9&-]{0,29}$/.test(raw) ? raw : null;
 }
 
-/** The one-line read: 'Market mood: Bearish · 4 of 6 parts', its tone and its time words. */
+/** The time words: the served 'Read at 10:15' / 'As of the close, Fri 13 Nov', with ', stale' when a part is older
+ *  than its own refresh (never 'Live'). */
+export function moodWhen(mood) {
+  const when = String(mood?.as_of_label || '');
+  return mood?.stale && when && !/stale/i.test(when) ? `${when}, stale` : when;
+}
+
+/** What speaks against the label ('Against: put-call ratio (in option positioning).'), or ''. */
+export function moodAgainst(mood) {
+  const against = (mood?.against || []).filter(Boolean);
+  return against.length ? `Against: ${against.join(', ').toLowerCase()}.` : '';
+}
+
+/** Whose breadth the mood read: an index's own members, or the whole F&O market (said so). '' without one. */
+export function moodScope(mood) {
+  const scope = (mood?.parts || []).find(p => p.key === 'breadth')?.scope;
+  return scope ? `Breadth: ${scope}.` : '';
+}
+
+/** The one-line read: 'Market mood: Bearish · 4 of 6 parts', its (plain) tone and its time words. */
 export function moodLine(mood) {
   if (!mood || !mood.label) return null;
   const text = `Market mood: ${mood.label} · ${mood.confidence || '0 of 0 parts'}`;
   const drivers = (mood.drivers || []).join(', ');
-  const against = (mood.against || []).join(', ');
-  const title = [drivers && `Led by ${drivers.toLowerCase()}`, against && `against: ${against.toLowerCase()}`,
-    'Information only: it never changes an idea.'].filter(Boolean).join('. ');
-  return {text, tone: TONE[mood.tone] || 'info', when: mood.as_of_label || '', title};
+  const notThis = mood.not_this || MOOD_NOT_THIS;
+  const title = [drivers && `Led by ${drivers.toLowerCase()}.`, moodAgainst(mood), notThis,
+    'Information only: it never changes an idea.'].filter(Boolean).join(' ');
+  return {text, tone: MOOD_TONE, when: moodWhen(mood), stale: Boolean(mood.stale), against: moodAgainst(mood),
+    scope: moodScope(mood), notThis, title};
 }
 
 const SIGN = r => (r > 0 ? `+${r}` : String(r));
@@ -39,7 +65,8 @@ export function partRows(mood) {
     const lean = p.reading == null ? 'no reading' : p.reading > 0 ? 'bullish' : p.reading < 0 ? 'bearish' : 'neutral';
     return {key: p.key, label: p.name, value: p.reading == null ? 'No data' : `${SIGN(p.reading)} ${lean}`,
       tone: p.reading == null ? 'info' : p.reading > 0 ? 'ok' : p.reading < 0 ? 'dec' : 'info',
-      sentence: [p.reason, record[p.key]?.text].filter(Boolean).join(' ')};
+      sentence: [p.reason, p.read_label ? `${cap(p.read_label)}${p.stale ? ', stale' : ''}.` : '', record[p.key]?.text]
+        .filter(Boolean).join(' ')};
   });
 }
 
