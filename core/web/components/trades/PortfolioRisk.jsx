@@ -26,7 +26,6 @@ const TONE = {act: 'act', watch: 'watch', info: 'info'};
 const WORD = {act: 'Act now', watch: 'Watch', info: 'Info'};
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
 const rounded = v => (isNum(v) ? kpiMoney(v, {sign: true}) : 'unknown');
-const pct = v => signedNumber(v, Number.isInteger(v) ? 0 : 1, ' %');
 const pts = v => (v === 0 ? 'unchanged' : signedNumber(v, Number.isInteger(v) ? 0 : 1, ' pts'));
 
 // ── why a figure is unknown, in plain words, naming the missing input ─────────────────────────────────────────────────
@@ -166,7 +165,7 @@ export function scenarioMatrix(moves) {
 function ScenarioBlock({moves, stress, drivers}) {
   const {shifts, rows, basis} = scenarioMatrix(moves);
   if (!rows.length) return null;
-  const columns = [{key: 'move', header: 'Index move', render: r => <b>Index {pct(r.move)}</b>},
+  const columns = [{key: 'move', header: 'Index move', render: r => <b>Index {signedNumber(r.move, Number.isInteger(r.move) ? 0 : 1, ' %')}</b>},
     ...shifts.map(s => ({key: `iv${s}`, header: `IV ${pts(s)}`, align: 'end', render: r => <span className={styles.num}>{rounded(r.cells[s])}</span>}))];
   const anyUnknown = rows.some(r => shifts.some(s => !isNum(r.cells[s])));
   const per = Array.isArray(stress?.per_underlying) ? stress.per_underlying : [];
@@ -178,7 +177,7 @@ function ScenarioBlock({moves, stress, drivers}) {
     {anyUnknown && stress?.reason ? <p className={styles.dim} data-testid="portfolio-risk-moves-why">Together unknown: {plainWhy(stress.reason)}</p> : null}
     <WhyList items={why} testId="portfolio-risk-moves-why-list" />
     {alone.length ? <p className={styles.dim} data-testid="portfolio-risk-alone">Worst case of each underlying alone: {alone.map(p => `${p.underlying} ${rounded(p.change)}`
-      + (isNum(p.move_pct) ? ` (index ${pct(p.move_pct)}${isNum(p.iv_shift_points) ? `, IV ${pts(p.iv_shift_points)}` : ''})` : '')).join('; ')}</p> : null}
+      + (isNum(p.move_pct) ? ` (index ${signedNumber(p.move_pct, Number.isInteger(p.move_pct) ? 0 : 1, ' %')}${isNum(p.iv_shift_points) ? `, IV ${pts(p.iv_shift_points)}` : ''})` : '')).join('; ')}</p> : null}
     {drivers.length ? <p className={styles.dim} data-testid="portfolio-risk-drivers">Worst case comes from: {drivers.map(d => `${d.name} ${amount(d.change)}`).join('; ')}</p> : null}
   </div>;
 }

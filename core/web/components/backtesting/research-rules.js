@@ -189,7 +189,6 @@ export const GRADE_SECTIONS = Object.freeze([
   {id: 'waiting', title: 'Not scored yet', tiers: ['NOT SCORED YET']},
   {id: 'failed', title: 'Did not run', tiers: ['FAILED']},
 ]);
-const pctText = v => (typeof v === 'number' && Number.isFinite(v) ? signedNumber(v, 2, '%') : '—');
 const DAY = d => (/^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) ? d : null);
 const notControl = r => !String(r.name || '').startsWith('CONTROL_');
 
@@ -218,7 +217,7 @@ export function ruleLineRows(body, familyOf = () => 'Other rules') {
       const label = rowLabel(rule, line);
       const lineText = NAMED_LINE(line) || line === 'signal' ? '' : lineLabel(line);
       rows.push({...base, key: g.key, rule: label, line: lineText, tier: t.tier, section: sec.id, word: tierWords(t.tier)[0], level: g.level,
-        decay: g.decay || null, n: typeof p.n === 'number' ? p.n : null, net: typeof p.mean === 'number' ? p.mean : null, netText: pctText(p.mean),
+        decay: g.decay || null, n: typeof p.n === 'number' ? p.n : null, net: typeof p.mean === 'number' ? p.mean : null, netText: signedNumber(p.mean, 2, '%'),
         t: typeof p.t === 'number' ? p.t : null, tText: tText(p.t), scoredTo: t.tier === 'NOT SCORED YET' ? null : DAY(rule.forward?.to) || DAY(b?.session),
         sentence: g.sentence, search: `${label} ${lineText} ${rule.title} ${lineWords(line)}`.toLowerCase()});
     }

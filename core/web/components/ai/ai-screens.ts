@@ -4,7 +4,7 @@
 // every state (runtime ready, AI off, validation) comes from the server; nothing here approves, sizes or places a trade.
 import type {OpsBoardAi} from '@/hooks/useOpsBoard';
 import {AI_OFF_TEXT, aiStatus, fmtBytes, fmtCount, type AiStatusView} from './model';
-import {fixed, percentOf} from '@/lib/ui-core/money.js';
+import {fixed, percentOf, roundHalfUp} from '@/lib/ui-core/money.js';
 import {istDate, istDateTime} from '@/lib/ist-format';
 import {modelName, plainCode, taskName} from '@/lib/plain-words';
 
@@ -263,10 +263,9 @@ export function pullbackCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
   return {id: 'pullback', title: 'Pullback read record', rows, record: pullbackRecord(p, totals), footer: 'Verdict by numbers; AI explains'};
 }
 
-const pctOf = (k: number, n: number) => (n ? Math.round((100 * k) / n) : null);
 const versusOf = (right: number, fails: number, n: number): RecordFigure['versus'] => (!n ? null : right < fails ? 'worse' : right > fails ? 'better' : 'same');
-const figure = (label: string, n: number, right: number, fails: number): RecordFigure => ({label, n, right, fails, pct: pctOf(right, n), failsPct: pctOf(fails, n),
-  versus: versusOf(right, fails, n)});
+const figure = (label: string, n: number, right: number, fails: number): RecordFigure => ({label, n, right, fails,
+  pct: n ? roundHalfUp((100 * right) / n, 0) : null, failsPct: n ? roundHalfUp((100 * fails) / n, 0) : null, versus: versusOf(right, fails, n)});
 
 /** T-3800: the pullback record as labelled figures (the same served counts as the rows): the AI's read and each verdict
  * source against always saying 'fails', the hallucinations and the prompt versions, and the card's level in one line. */
