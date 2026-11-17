@@ -20,7 +20,8 @@ class MoodConfigError(ValueError):
     """mood.yaml is missing or lacks a block the mood needs (never a guessed default)."""
 
 
-REQUIRED = ("weights", "label", "positioning", "breadth", "volatility", "cues", "news", "price", "record", "serve")
+REQUIRED = ("weights", "label", "positioning", "breadth", "volatility", "cues", "news", "price", "record", "freshness",
+            "serve")
 
 
 def load(path: Path | str | None = None) -> dict:

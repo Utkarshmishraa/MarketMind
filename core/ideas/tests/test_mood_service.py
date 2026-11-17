@@ -42,12 +42,15 @@ class FakeInputs:
         self.quoted: list[list[str]] = []
         self.threads: list[bool] = []   # True = called on the main (event loop) thread
         self.chain_reads: list[str] = []
+        self.fresh: list[bool] = []
+        self.lists = {"NIFTY": [f"N{i}" for i in range(50)], "BANKNIFTY": [f"B{i}" for i in range(12)]}
 
     def _on_loop(self):
         self.threads.append(threading.current_thread() is threading.main_thread())
 
-    async def option_context(self, root):
+    async def option_context(self, root, fresh=False):
         self.chain_reads.append(root)
+        self.fresh.append(fresh)
         if root != "NIFTY":
             return {"symbol": root, "available": False, "reason": "CHAIN_NOT_SERVED"}, None
         analytics, chain = nifty_chain(self.stamp)
@@ -92,9 +95,12 @@ class FakeInputs:
         self._on_loop()
         return [f"S{i}" for i in range(20)] + ["TCS", "INFY"]
 
-    def nifty50(self):
-        self._on_loop()
-        return [f"N{i}" for i in range(50)], "FRESH"
+    async def index_members(self, root):
+        names = self.lists.get(root)
+        if names is None:
+            return {"members": [], "status": "UNSUPPORTED", "source": None}
+        return {"members": [{"symbol": n, "provider_symbol": f"NSE:{n}"} for n in names], "status": "AVAILABLE",
+                "quality": "FRESH"}
 
 
 def service(tmp_path, stamp):
@@ -117,17 +123,18 @@ def test_off_market_the_last_read_is_labelled_as_of_the_close(tmp_path):
     assert body["information_only"] is True and body["status"] == "UNCALIBRATED"
     cue = next(p for p in body["parts"] if p["key"] == "cues")
     assert cue["reading"] is None                     # the overnight cue never counts outside the first hour
-    assert "read at the last close" in body["parts"][1]["reason"]
+    assert body["parts"][1]["read_label"] == "as of the close" and body["stale"] is False
 
 
 def test_in_session_read_is_live_and_lists_its_parts(tmp_path):
     api, svc = client(tmp_path, MON_LIVE)
     with clk.use(clk.ManualClock(LIVE_AT)):
         body = api.get("/api/ideas/mood", params={"symbol": "NIFTY"}).json()
-    assert body["market_closed"] is False and body["as_of_label"] == "Live, 10:19"
+    assert body["market_closed"] is False and body["as_of_label"] == "Read at 10:19" and body["stale"] is False
     assert [p["key"] for p in body["parts"]] == ["positioning", "breadth", "volatility", "cues", "news"]
     breadth = body["parts"][1]
-    assert breadth["facts"]["basis"].startswith("NIFTY 50 constituents") and breadth["reason"].endswith("(read at 10:15)")
+    assert breadth["facts"]["basis"] == "NIFTY 50 members (NSE list)" and breadth["read_label"] == "read at 10:20"
+    assert "weight" not in breadth
     assert body["chip"].startswith("Market mood: ") and body["confidence"].endswith("parts")
     assert body["record"]["label"]["text"].startswith("Not measured yet")
     assert svc.store.mark("2026-11-16", "NIFTY", "open")["call_wall"] == 25100   # the day's first walls kept
@@ -139,7 +146,7 @@ def test_an_index_without_a_chain_and_breadth_across_fno_is_said_so(tmp_path):
         body = api.get("/api/ideas/mood", params={"symbol": "SENSEX50"}).json()
     pos = body["parts"][0]
     assert pos["status"] == "UNAVAILABLE" and pos["reason"] == "no option chain is served for this index"
-    assert "all F&O stocks" in body["parts"][1]["facts"]["basis"]
+    assert body["parts"][1]["facts"]["basis"] == "whole F&O market (no member list for this index)"
 
 
 def test_stock_mood_counts_only_parts_that_apply_and_main_subject_news(tmp_path):
@@ -271,8 +278,7 @@ def test_review2_non_warm_indices_read_their_chain_once_per_read_point(tmp_path,
         moods = build(10, minute)
     assert all(r in ("NIFTY", "BANKNIFTY") for r in svc.inputs.chain_reads)
     assert len(svc.inputs.chain_reads) == 6 * 2          # only the warmed two, through the shared context
-    assert "(read at 10:15)" in next(m for m in moods if m["symbol"] == "FINNIFTY")["parts"][0]["reason"] or \
-        next(m for m in moods if m["symbol"] == "FINNIFTY")["parts"][0]["status"] != "OK"
+    assert next(m for m in moods if m["symbol"] == "FINNIFTY")["parts"][0]["status"] != "OK"   # no chain served
     svc.inputs.chain_reads.clear()
     build(12, 1)                                         # the 12:00 point: each cold root once more
     assert sorted(r for r in svc.inputs.chain_reads if r in cold) == sorted(cold)
@@ -285,3 +291,92 @@ def test_review2_before_the_first_read_point_a_cold_index_says_so(tmp_path, monk
         mood = asyncio.run(svc.index_mood("FINNIFTY"))
     assert svc.inputs.chain_reads == []
     assert mood["parts"][0]["reason"] == "this index's option chain is read at the fixed read times, the first at 09:30"
+
+
+# ── T-3834 (owner 17 Nov 2026, MIDCPNIFTY 14375 CE: "still says bullish"; the card said "Live, 09:30") ────────────────
+
+TUE = (2026, 11, 17)
+
+
+class IncidentInputs(FakeInputs):
+    """MIDCPNIFTY at the 10:15 read point: the shared context first hands back its 09:30:04 answer (refreshing), then
+    the current one."""
+
+    def __init__(self, stamps):
+        super().__init__(MON_LIVE)
+        self.stamps = list(stamps)
+
+    async def option_context(self, root, fresh=False):
+        if root != "MIDCPNIFTY":
+            return await super().option_context(root, fresh)
+        self.chain_reads.append(root)
+        self.fresh.append(fresh)
+        stamp = self.stamps.pop(0) if len(self.stamps) > 1 else self.stamps[0]
+        analytics, chain = nifty_chain(stamp)
+        return mc.build_context(root, analytics, chain, {"previous_close": 25000.0}, None, None, mc.load_config(), clk.now()), chain
+
+
+def at(hh, mm):
+    return datetime(*TUE, hh, mm, tzinfo=IST)
+
+
+def test_t3834_a_part_carries_one_time_and_an_old_read_point_answer_is_stale_and_read_again(tmp_path, monkeypatch):
+    """Old: the reason said '(read at 10:15)' while as_of was 09:30:04, the 09:30 answer was kept until the next point,
+    and the card said 'Live, 09:30'."""
+    monkeypatch.setattr(mc, "warm_symbols", lambda: ("NIFTY", "BANKNIFTY"))
+    inputs = IncidentInputs(["2026-11-17T09:30:04+05:30", "2026-11-17T10:15:20+05:30"])
+    svc = ms.MoodService(inputs, store=rec.MoodStore(tmp_path / "mood.sqlite3"),
+                         history=rec.MoodStore(tmp_path / "none" / "h.sqlite3", read_only=True))
+    with clk.use(clk.ManualClock(at(10, 39))):
+        mood = asyncio.run(svc.index_mood("MIDCPNIFTY"))
+    pos = mood["parts"][0]
+    assert pos["as_of"] == pos["read_at"] == "2026-11-17T09:30:04+05:30" and pos["read_label"] == "read at 09:30"
+    assert "10:15" not in pos["reason"] and pos["refresh"] == "at the fixed read times" and pos["stale"] is True
+    assert mood["as_of_label"] == "Read at 09:30, stale" and "Live" not in mood["as_of_label"]
+    assert mood["stale"] is True and mood["stale_parts"] == ["Option positioning"] and inputs.fresh == [True]
+    svc._cache.clear()
+    with clk.use(clk.ManualClock(at(10, 40))):
+        again = asyncio.run(svc.index_mood("MIDCPNIFTY"))
+    assert again["parts"][0]["read_label"] == "read at 10:15" and again["parts"][0]["stale"] is False
+    svc._cache.clear()
+    with clk.use(clk.ManualClock(at(10, 41))):
+        asyncio.run(svc.index_mood("MIDCPNIFTY"))
+    assert inputs.chain_reads.count("MIDCPNIFTY") == 2       # the point's own read is kept until the next point
+    assert "Market mood:" in again["chip"] and again["not_this"].startswith("The market's day so far, not this contract.")
+
+
+def test_t3834_an_index_without_a_member_list_reads_the_whole_market_said_so_at_half_weight(tmp_path, monkeypatch):
+    monkeypatch.setattr(mc, "warm_symbols", lambda: ("NIFTY", "BANKNIFTY"))
+    svc = service(tmp_path, MON_LIVE)
+    with clk.use(clk.ManualClock(at(10, 39))):
+        mood = asyncio.run(svc.index_mood("MIDCPNIFTY"))
+    breadth = mood["parts"][1]
+    assert breadth["reason"].startswith("whole F&O market (no member list for this index): 22 up, 0 down of 22")
+    assert breadth["weight"] == svc.cfg["breadth"]["market_wide_weight"] == 0.5
+    assert svc.inputs.quoted[-1] == svc.inputs.fno_names()
+
+
+def test_t3834_an_index_with_a_member_list_reads_its_own_members(tmp_path):
+    svc = service(tmp_path, MON_LIVE)
+    with clk.use(clk.ManualClock(at(10, 39))):
+        mood = asyncio.run(svc.index_mood("BANKNIFTY"))
+    breadth = mood["parts"][1]
+    assert breadth["reason"].startswith("NIFTY BANK members (NSE list): 12 up, 0 down of 12") and "weight" not in breadth
+    assert [f"B{i}" for i in range(12)] in svc.inputs.quoted
+
+
+def test_t3834_a_minute_part_is_stale_after_its_interval(tmp_path):
+    svc = service(tmp_path, MON_LIVE)                            # NIFTY's chain stamped 10:19 Mon
+    with clk.use(clk.ManualClock(datetime(2026, 11, 16, 10, 21, tzinfo=IST))):
+        fresh = asyncio.run(svc.index_mood("NIFTY"))
+    svc._cache.clear()
+    with clk.use(clk.ManualClock(datetime(2026, 11, 16, 10, 23, tzinfo=IST))):
+        old = asyncio.run(svc.index_mood("NIFTY"))
+    assert fresh["parts"][0]["stale"] is False and fresh["as_of_label"] == "Read at 10:19"
+    assert old["parts"][0]["stale"] is True and old["as_of_label"] == "Read at 10:19, stale"   # 4 min > 180 s
+
+
+def test_t3834_before_the_open_the_close_is_named_by_its_session_not_the_read_date():
+    """Old: 'As of the close, Tue 17 Nov' at 08:40 Tue for Monday's close data read that morning."""
+    got = ms.as_of_label(datetime(*TUE, 8, 30, tzinfo=IST), datetime(*TUE, 8, 40, tzinfo=IST))
+    assert got == {"market_closed": True, "as_of_label": "As of the close, Mon 16 Nov"}

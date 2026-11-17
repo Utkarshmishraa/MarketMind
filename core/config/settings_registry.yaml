@@ -11188,11 +11188,11 @@ settings:
     file: core/config/mood.yaml
     path: label
   default:
-    strong_at: 1.0
+    strong_at: 1.5
     lean_at: 0.35
     min_parts: 2
   label: 'Market mood: label cut-offs'
-  meaning: Weighted reading at or above strong_at reads Strongly bullish / bearish, at or above lean_at Bullish / Bearish, else Mixed or Quiet; fewer than min_parts parts with data reads Not enough data.
+  meaning: Weighted reading at or above strong_at reads Strongly bullish / bearish, at or above lean_at Bullish / Bearish (", mixed" when a whole part reads the other way), else Mixed or Quiet; fewer than min_parts parts with data reads Not enough data. T-3834 (17 Nov 2026) moved strong_at from 1.0 to 1.5 so the strongest word is said only near the end of the -2 to +2 scale.
   unit: block
   range: see keys
   risk_class: DISPLAY
@@ -11241,8 +11241,9 @@ settings:
     thrust_share: 0.8
     divergence_index_pct: 0.2
     min_names: 10
+    market_wide_weight: 0.5
   label: 'Market mood: breadth'
-  meaning: Share of names up and above the day's average price for a +/-1 or +/-2 reading, the day high / low nearness, thrust and divergence flags.
+  meaning: Share of names up and above the day's average price for a +/-1 or +/-2 reading, the day high / low nearness, thrust and divergence flags. An index with no member list reads the whole F&O market and that breadth counts at market_wide_weight in its mood (T-3834).
   unit: block
   range: see keys
   risk_class: DISPLAY
@@ -11375,6 +11376,26 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   choice: 'Roadmap Phase 3 (local-data/reviews/2026-11-17-roadmap.md): read times and the 40-session floor of the record.'
+- id: data.mood_freshness
+  group: data
+  source:
+    kind: yaml
+    file: core/config/mood.yaml
+    path: freshness
+  default:
+    minute_part_stale_seconds: 180
+    read_point_grace_seconds: 120
+  label: 'Market mood: when a part is stale'
+  meaning: A part read each minute is stale past minute_part_stale_seconds; a part read at the fixed read times is stale once the newest passed read point is more than read_point_grace_seconds ahead of its read. The mood says stale, never Live, then.
+  unit: block
+  range: see keys
+  risk_class: DISPLAY
+  status: NOT_APPLICABLE
+  enforcement: ADVISORY
+  enforcement_evidence: ideas/mood/ (labels and display only; no alert, gate or size reads it)
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: Operations tolerances (T-3834, 17 Nov 2026); no market claim.
 - id: data.mood_serve
   group: data
   source:
