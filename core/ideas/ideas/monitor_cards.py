@@ -347,6 +347,17 @@ def _lane_setups(store, session: str) -> list[dict]:
         return []
 
 
+def _lane_agree(store, session: str) -> dict[str, list[str]]:
+    """T-4054: {idea id: the plain names of the lane rules that agree on its alert} (option_lane.agree.agreeing); empty
+    when the lane log cannot be read (the cards then name no agreeing rules, nothing else changes)."""
+    try:
+        from ideas.ideas.option_lane import agree
+        return agree.agreeing(store, session)
+    except Exception:  # noqa: BLE001 - names on a card only
+        _log.warning("lane_agree_unreadable", exc_info=True)
+        return {}
+
+
 def _stamp_desk(store, lanes: dict[str, list[dict]], now: datetime, writes: bool) -> dict:
     """T-2111: stamp every queue row with its desk_action (ideas/ideas/desk_action.py, the one rule). A TAKE row's
     ready_since is the first firing of its READY_TO_TAKE alert (read here on every build); the worker pass (``writes``,
@@ -389,6 +400,8 @@ def _stamp_desk(store, lanes: dict[str, list[dict]], now: datetime, writes: bool
     why = desk_action.why_none(seen, now, _lane_setups(store, session))
     if (ended := _stamp_lifecycle(store, lanes, session)):
         why["lifecycle_rows"] = ended
+    if (agree := _lane_agree(store, session)):   # T-4054: the rules that agree on each lane alert (the card names them)
+        why["agree"] = agree
     if live_pass:   # T-3111: why_none lived only in this read; the verdict and failing check are kept when they change
         from ideas.ideas import quiet_log
         session = now.astimezone(IST).date()

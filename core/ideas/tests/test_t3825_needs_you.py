@@ -82,8 +82,9 @@ def test_what_needs_you_now_is_the_take_now_part_item_for_item():
     result = _result(MISSED, READY, HELD, active=[OWN])
     body = desk_view.build(result)
     act = [(r["key"], r["part"]) for r in body["rows"] if r["band"] == desk_view.ACT]
-    assert act[0] == ("idea:e-ready", "take") and {k for k, p in act[1:]} == {"idea:e-missed", "idea:e-held"}
-    assert {p for _, p in act[1:]} == {"running"}
+    # T-4054 (owner 17 Nov 2026: one contract = one card): MISSED and HELD are two ideas on MIDCPNIFTY NOV 14375 CE: one
+    # running card speaks for the contract (the earlier sent one), never two
+    assert act == [("idea:e-ready", "take"), ("idea:e-missed", "running")]
     listed = needs_you.needs_you(result)
     assert [i["key"] for i in listed["items"]] == ["idea:e-ready"] and listed["count"] == 1
     shaped = read_views.alerts_view(result)
@@ -147,6 +148,6 @@ def test_kpis_say_what_they_count_and_add_up_with_the_groups():
     result = _result(MISSED, READY, HELD, active=[OWN])
     rows = desk_view.build(result)["rows"]
     kpis = {k["key"]: (k["label"], k["value"]) for k in desk_view_kpis.kpis(result, rows)}
-    assert kpis == {"take": ("Take now", "1"), "running": ("Running", "2"), "not_ready": ("Not ready", "0"),
+    assert kpis == {"take": ("Take now", "1"), "running": ("Running", "1"), "not_ready": ("Not ready", "0"),   # T-4054
                     "alerts": ("Alerts sent today", "137")}
     assert all(k["title"] for k in desk_view_kpis.kpis(result, rows))

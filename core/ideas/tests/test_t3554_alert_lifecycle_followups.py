@@ -169,9 +169,11 @@ def test_desk_row_says_data_unavailable_in_plain_words(store):
     assert row["status"] == "Data unavailable" and "Data unavailable since 10:05" in row["why"]
 
 
-# ── (3) a later qualifying setup: a NEW, linked READY episode that sounds ────────────────────────────────────────────
+# ── (3) a later qualifying setup: a linked READY episode (T-4054: an update on its alert, no new sound) ────────────────────────────────────────────
 
-def test_ready_again_after_no_longer_takeable_is_a_new_linked_alert_that_sounds(store, monkeypatch):
+def test_ready_again_after_no_longer_takeable_is_a_linked_update_on_its_alert(store, monkeypatch):
+    """T-4054 (owner 17 Nov 2026, "multiple such alerts"; live: ADANIGREEN NOV 1420 CE nine READY_TO_TAKE alerts): the
+    episode is still counted and linked, but it is an update on the contract's running alert, never a second alert."""
     # T-3687: desk_action.stamp judges the entry window on ideas.clock; pin it to the pass time, never the wall clock
     monkeypatch.setattr(desk_action.clk, "now", lambda tz=None: at("10:30:05"))
     ev = _lane_alert(store)
@@ -184,26 +186,16 @@ def test_ready_again_after_no_longer_takeable_is_a_new_linked_alert_that_sounds(
     monitor_cards._stamp_lifecycle(store, {"items": [item]}, SESSION)
     row = desk_view.idea_row(item, "items")   # T-3687: a sent alert stays in Act while it confirms again
     assert (row["status"], row["band"]) == ("Confirming again", desk_view.ACT)
-    assert _pass(store, ev, 10.5, at("10:30:12")) == {"READY": 1}, "old code: a silent STILL_VALID"
-    alerts = _alerts(store)
-    assert len(alerts) == 2 and alerts[0] == first, "the first alert is untouched"
-    second = alerts[1]
-    detail = json.loads(second["detail_json"])
-    assert second["kind"] == "READY_TO_TAKE" and second["title"].startswith("Ready again: ")
-    assert detail["episode"] == {"number": 2, "previous_alert_id": first["alert_id"],
-                                 "first_at": at("10:02:12").isoformat(),
-                                 "words": "Ready again: second time today, first at 10:02"}
+    assert _pass(store, ev, 10.5, at("10:30:12")) == {"READY": 1, "JOINED_CONTRACT": 1}, "old code: a silent STILL_VALID"
+    assert _alerts(store) == [first], "T-4054: one alert per contract, no second sound"
     with store.connect() as conn:
         said = service.updates(conn, SESSION, IDEA)
-        shown = {a["alert_id"]: a for a in service.read(conn, open_only=True, now=at("10:31:00"))}
         msgs = service.sent_messages(conn, session=SESSION, idea_id=IDEA)
     assert [(u["state"], u["episode"], u["alert_id"]) for u in said] == [
         ("READY", 1, first["alert_id"]), ("NO_LONGER_TAKEABLE", 1, first["alert_id"]),
-        ("READY", 2, second["alert_id"])]
+        ("READY", 2, first["alert_id"])]
     assert said[-1]["words"] == "Ready again, verified at 10:30: second time today, first at 10:02"
-    assert shown[first["alert_id"]]["lifecycle"]["state"] == "NO_LONGER_TAKEABLE", "the first keeps its own update"
-    assert shown[second["alert_id"]]["lifecycle"]["state"] == "READY"
-    assert [(m["episode"], m["prev_alert_id"]) for m in msgs] == [(1, None), (2, first["alert_id"])]
+    assert [(m["episode"], m["prev_alert_id"]) for m in msgs] == [(1, None)], "what was sent stays as sent"
     # the Desk shows the link
     item = _row(store, ev, 10.5, at("10:31:00"))
     desk_action.stamp({"items": [item]}, {})

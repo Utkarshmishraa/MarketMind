@@ -406,7 +406,15 @@ SETTING_UP = the intake NEW_IDEA of T-3092.
   later setup that holds through the confirmation opens a NEW episode: a new READY_TO_TAKE alert that sounds (its own
   subject `idea:<id>:episode:<n>` and ref), linked (`detail.episode`: previous alert, first time), "Ready again,
   verified at 10:30: second time today, first at 10:02"; Ideas says "Confirming" until it sounds, then "Ready again";
-  the earlier alert keeps its own last update; `alert_updates.episode` numbers them; (7) the paper-ledger rebuild
+  the earlier alert keeps its own last update; `alert_updates.episode` numbers them. T-4054 (owner 17 Nov 2026: one
+  contract = one card and one alert): a READY whose contract and side (`desk_action.contract_key`) already has a sent
+  alert that has not reached its own exit (its own earlier episode after NO_LONGER_TAKEABLE, or another idea's track
+  still sent) is an UPDATE on that alert (`service.contract_alert`; "Ready again, verified at ..." or "Another rule
+  agrees on this contract, ..."), no new alert and no sound; only after CLOSED / EXPIRED does a new episode get its own
+  alert. The options lane joins a second rule's signal on a contract with a running lane alert at record time
+  (`option_lane.agree.alerted_contract`, a SAME_SIDE log row), and Ideas folds every row of one contract into one card
+  (`desk_view.one_per_contract`: a "N rules agree" chip, the names under "Rules that agree" from
+  `agree.agreeing`, "Signals today"); (7) the paper-ledger rebuild
   writes `paper_ledger_revisions` (append-only, old and new value) for every stored figure it changes (a settling OPEN
   row is not a revision; a dropped row is) and the session read labels the row ("Revised 17 Nov: net R was +1.20 R,
   now +0.95 R").
