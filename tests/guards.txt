@@ -41,6 +41,7 @@ core/broker/tests/test_t957_regime_from_orchestrator.py
 core/broker/tests/test_t963_instrument_list_policy.py
 core/broker/tests/test_t965_index_data_owner.py
 core/broker/tests/test_t1811_one_settled_answer.py
+core/broker/tests/test_t3745_no_website_price_reads.py
 
 # repo-walking guards in tests/ops
 tests/ops/test_app_mvc_migration_inventory.py

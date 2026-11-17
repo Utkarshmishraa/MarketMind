@@ -9,11 +9,9 @@ read fails the test.
 
 from __future__ import annotations
 
-import ast
 import json
 import sys
 import urllib.request
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -21,8 +19,6 @@ import pytest
 from src.services import data_fetcher, insight_data_client, market_data_service, recommendation_service
 from src.services import instrument_catalogue as ic
 from src.services import offline_data_store
-
-SRC = Path(__file__).resolve().parents[1] / "src"
 
 
 def _rows(n: int = 30, start_day: int = 1) -> list[list]:
@@ -136,28 +132,3 @@ def test_recommendation_levels_use_kite_day_bars(fake_kite):
     data_fetcher._candle_path("TCS").unlink(missing_ok=True)
     sheet = recommendation_service.generate_recommendation("TCS", "BUY", 0.5)
     assert sheet["error"].startswith("No price: Kite's day bars could not be read")
-
-
-def _imports(path: Path) -> set[str]:
-    names: set[str] = set()
-    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-        if isinstance(node, ast.Import):
-            names.update(alias.name.split(".")[0] for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            names.add(node.module.split(".")[0])
-    return names
-
-
-def test_no_website_price_api_and_yfinance_only_for_fundamentals():
-    """The broker asks no NSE / BSE website API, Stooq or Yahoo for a price or a candle; yfinance is imported only by
-    the fundamentals read of the holding analysis (Kite serves no fundamentals: T-3745 hand-back)."""
-    retired = ("nseindia.com/api/", "nseindia.com/get-quotes", "api.bseindia.com", "stooq.com", "yf.Search",
-               "yfinance.Search")
-    offenders, yf_importers = [], []
-    for path in sorted(SRC.rglob("*.py")):
-        text = path.read_text(encoding="utf-8")
-        offenders += [f"{path.relative_to(SRC)}: {needle}" for needle in retired if needle in text]
-        if "yfinance" in _imports(path):
-            yf_importers.append(str(path.relative_to(SRC)).replace("\\", "/"))
-    assert offenders == []
-    assert yf_importers == ["services/holding_analysis_service.py"]
