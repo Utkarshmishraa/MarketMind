@@ -31,7 +31,7 @@ export const CHART_KPI_HELP = Object.freeze({
   stop: 'How far the price is from the stop in force on your trade, and the rupees you lose if it fills there, from the trades service. Red means the price is past your stop: look at the trade in Trades now.',
   t1: 'How far the price is from your trade’s first target, and the rupees there, from the trades service. It is never red; green means the target is reached.',
   range: 'The high and low of the candles this chart shows, from its closed candles; the index’s whole-day range is on Home. It is never red; it is a range, not a signal.',
-  volume: 'How many shares or contracts traded in the shown session, from the chart’s closed candles; an index has none. It is never red; a thin volume can mean wider spreads and harder exits.',
+  volume: 'How many shares, or option units (lots × lot size), traded in the shown session, from the chart’s closed candles; an index has none. It is never red; a thin volume can mean wider spreads and harder exits.',
   above: 'How far the price is below the nearest level drawn above it (yesterday, opening range, 20-day, 52-week, swing or idea levels), from the chart’s levels. Never red.',
   below: 'How far the price is above the nearest level drawn below it, from the chart’s levels. Never red.',
   change: 'The index’s change from the shown session’s first candle open, from its candles. Never red.',
@@ -46,6 +46,20 @@ export function nearestLevel(lines, last, dir) {
   const pick = (lines || []).filter(l => l && finite(l.price) !== null && l.group !== 'range' && (dir > 0 ? l.price > last : l.price < last))
     .sort((a, b) => Math.abs(a.price - last) - Math.abs(b.price - last))[0];
   return pick ? {price: pick.price, name: levelName(pick.title).name, distance: Math.abs(pick.price - last)} : null;
+}
+
+/**
+ * T-3989 (live 17 Nov 2026: TITAN NOV 4950 CE "3.75 L contracts" while the candles summed 4,00,750 = 2,290 lots of 175):
+ * an F&O candle's volume is a quantity in units (contracts × lot size). Kite Connect v3 "Market quotes and
+ * instruments" (https://kite.trade/docs/connect/v3/market-quotes/, retrieved 2026-11-17) defines `volume` as "Volume
+ * traded today" and the instrument list's `lot_size` as "Quantity of a single lot", i.e. lots are counted in units; the
+ * docs do not name the volume's unit, so it was checked on served data the same day (TITAN26NOV4950CE 15-minute
+ * candles summed 4,00,750 = 2,290 × lot 175). The tile says units; contracts only from the trade's own served lot size.
+ */
+export function volumeDetail(volume, option, trade = null) {
+  const lot = finite(Number(trade?.lot_size));
+  const base = `Traded volume of the shown session: ${fmtQty(volume)}${option ? ' units (contracts × lot size)' : ''}`;
+  return option && lot && lot > 0 ? `${base} · ${fmtQty(Math.round(volume / lot))} contracts of ${fmtQty(lot)}` : base;
 }
 
 /**
@@ -122,7 +136,7 @@ export function chartKpis({d, view, staleSeconds, loading = false, lines = null}
       : {id: 'range', label: 'Chart high-low', value: null, reason: 'no closed candle yet', help: CHART_KPI_HELP.range, source: 'candles high / low'},
     d?.indexSeries ? {id: 'change', label: closedPrice ? 'Last session, from the open' : 'From the open', value: fromOpen === null ? null : `${fromOpen > 0 ? '+' : ''}${fromOpen.toFixed(2)} %`, changeValue: fromOpen ?? undefined, changeKind: 'price',
       reason: fromOpen === null ? 'no closed candle yet' : undefined, state: 'info', help: CHART_KPI_HELP.change, detail: `Change: ${CHANGE_BASIS_HELP}`, source: 'candles open · price', ...base}
-      : s ? {id: 'volume', label: 'Volume today', value: kpiQty(s.volume), unit: option ? 'contracts' : 'shares', state: 'info', help: CHART_KPI_HELP.volume, detail: `Traded volume of the shown session: ${fmtQty(s.volume)}`, source: 'candles volume', ...base}
+      : s ? {id: 'volume', label: 'Volume today', value: kpiQty(s.volume), unit: option ? 'units' : 'shares', state: 'info', help: CHART_KPI_HELP.volume, detail: volumeDetail(s.volume, option, t), source: 'candles volume', ...base}
         : {id: 'volume', label: 'Volume today', value: null, reason: 'no closed candle yet', help: CHART_KPI_HELP.volume, source: 'candles volume'},
   ];
 }

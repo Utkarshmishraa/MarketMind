@@ -18,7 +18,7 @@ import { CARD_MEANINGS, firstUses } from './page-words';
 import { ivCardFact } from './lib/charts';
 import { researchHref, symbolPicks } from './research-model';
 import { indexName } from '@/lib/indices';
-import { BIG_TABLES, CHART_AREA, CHART_ROWS, CHARTS, DEFAULT_CHARTS, DRAWERS, TOOLS, expiriesOf, packSpans, toggleChart, countsWords, lotsText, pcrWindows, requestPlan, shortDate } from './model';
+import { BIG_TABLES, CHART_AREA, CHART_ROWS, CHARTS, DEFAULT_CHARTS, DRAWERS, TOOLS, expiriesOf, servedExpiries, packSpans, toggleChart, countsWords, lotsText, pcrWindows, requestPlan, shortDate } from './model';
 import { insightScreenModel } from './screen-model';
 import { OiSymbolBlock } from './OiAnalyticsTab';
 import { INSIGHT_QUERIES, useDirectionReads, useInsight, useMarketInsight } from '@/hooks/useMarketInsight';
@@ -36,7 +36,10 @@ import {istDateTimeLong} from '@/lib/ist-format';
 import {layoutPhase} from '@/lib/poll-cadence';
 import {byUrgency, orderedSections} from '@/lib/urgency';
 import {useShellSession} from '@/lib/shell-session';
-import { coverageLine, recordedSymbols, withServiceCoverage } from './lib/index-list';
+import { NOT_TRACKED, coverageLine, recordedSymbols, withServiceCoverage } from './lib/index-list';
+
+/** T-3984: the one quiet line for an index whose option positions market-data does not record. */
+export const notRecordedWords = symbol => `Option positions are not recorded for ${indexName(symbol)}.`;
 
 // T-1655: a drawer's own panel is downloaded when that drawer first opens, not with the page (the cards above need none).
 const panelLoading = () => <Loading label="Loading this view" />;
@@ -65,9 +68,10 @@ export const DEFAULT_RENDERERS = {
   smartOi: ({ symbol, session, now }) => <SmartOiTab initialSymbol={symbol} session={session} now={now} />,
   pvo: ({ symbol, session, now, pvo }) => <PriceVsOiTab key={symbol} initialSymbol={symbol} session={session} now={now} link={pvo && pvo.symbol === symbol ? pvo : null} />,
   optionChart: ({ request, atm, session, now, onOpenChart }) => <OptionChartTab request={request} atm={atm} session={session} now={now} onOpenChart={onOpenChart} />,
-  confluence: ({ symbol, session, now, onOpenChart, compact = true }) => <OptionConfluenceTab key={symbol} initialSymbol={symbol} session={session} now={now} onOpenChart={onOpenChart} compact={compact} />,
+  confluence: ({ symbol, session, now, onOpenChart, compact = true, nearest = null }) => <OptionConfluenceTab key={symbol} initialSymbol={symbol} session={session} now={now} onOpenChart={onOpenChart} compact={compact} nearest={nearest} />,
   // T-1655: the page's own reads, drawn by panels whose code comes when their drawer opens
-  matrix: ({ symbol, atm, session, now, onOpenChart }) => <AtmSignalsTable {...(atm || {})} session={session} now={now} onOpenChart={onOpenChart} initialSymbol={symbol} compact />,
+  // T-3979: keyed on the page's index, so the card follows the page (its own index state starts at the page's index)
+  matrix: ({ symbol, atm, session, now, onOpenChart }) => <AtmSignalsTable key={symbol} {...(atm || {})} session={session} now={now} onOpenChart={onOpenChart} initialSymbol={symbol} compact />,
   chain: ({ symbol, symbols, setSymbol, chain, atm, session, now }) => <ChainView symbols={symbols} active={symbol} setActive={setSymbol} chain={chain || {}} atm={atm} session={session} now={now} compact />,
 };
 
@@ -300,7 +304,14 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
   const answered = read => !read || Boolean(read.data || read.error || (read.loading === false && 'data' in read));
   const findAct = answered(data.config) && answered(data.catalogue)
     && Boolean(cfg?.problems?.length || (cfg === null && data.config && !data.config.loading));
-  const cards = pending && !drawPending ? [] : !demoView.show && !pending ? [
+  // T-3984 (live 17 Nov 2026: NIFTY Next 50 and SENSEX 50 showed four red "Could not read option positions · Retry"
+  // Act-now cards): market-data answers an index it does not record 404 "Not tracked for this index"; that is not a
+  // failed read but a fact, said once and quietly, with no Retry, no urgency and no tables of other reads
+  const untracked = NOT_TRACKED.test(String(data.oi?.error?.message || data.oi?.error || ''));
+  const cards = pending && !drawPending ? [] : untracked ? [
+    { id: 'notrecorded', title: 'Option positions', urgency: 'info', calm: true, w: 3,
+      body: <p className="ui-state" data-testid="not-recorded">{notRecordedWords(symbol)}</p> },
+  ] : !demoView.show && !pending ? [
     { id: 'nolive', title: 'No live data', w: 3, body: <div data-testid="no-live-data"><EmptyState state="unavailable" title="No live data" reason={String(demoView.empty || '').replace(/^No live data:\s*/i, '')} /></div> },
   ] : [
     // T-3403: What to check now leads the page (act, but calm: it ranks first and asks for no action of its own)
@@ -371,7 +382,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
 
   const cardReads = {check: ['oi'], ladder: ['oi'], change: ['atm'], signals: ['atm'], means: ['oi'], iv: ['chain'], find: ['config', 'catalogue'], nolive: ['oi']};
   const readNames = {oi: 'option positions', atm: 'near-price option rows', chain: 'option quotes', config: 'contract settings', catalogue: 'the contract catalogue'};
-  return { ctx, kpis, cards: cards.map(card => {
+  return { ctx, kpis, untracked, cards: cards.map(card => {
     const failures = (cardReads[card.id] || []).filter(key => data[key]?.error);
     if (!failures.length) return explained({urgency: 'info', ...card});
     const errors = failures.map(key => <OptionReadError key={key} read={data[key]} what={readNames[key]} />);
@@ -428,12 +439,13 @@ export function InsightScreenView(props) {
   const { symbol, drawer = null, drawers = null, chartRequest = null, ui, actions, layoutToggle = null, extraCards = null, indices = null } = props;
   const openDrawers = drawers || (drawer ? [drawer] : []);
   const shellSession = useShellSession();
-  const { ctx, kpis, cards, demoView } = optionsScreen({ ...props, shellSession });
+  const { ctx, kpis, cards, demoView, untracked } = optionsScreen({ ...props, shellSession });
   const drawnOrder = useRef(null);
   const kept = keepCardOrder(drawnOrder.current, gridCards(cards, extraCards, layoutPhase(shellSession)));
   if (kept.cards.length) drawnOrder.current = kept.ids;
   // T-3663 / T-3681: the chart area follows every card as a full-width row (layout.json grid.fullRow), once the grid is placed
-  const orderedCards = [...withTermNotes(kept.cards), ...(kept.cards.length ? chartRows(ctx, chartRequest, ui.charts, actions.toggleChart) : [])];
+  const tablesOn = kept.cards.length > 0 && !untracked;   // T-3984: an index market-data does not record has no tables or charts
+  const orderedCards = [...withTermNotes(kept.cards), ...(tablesOn ? chartRows(ctx, chartRequest, ui.charts, actions.toggleChart) : [])];
   return (
     <main className={`${s.scope} ${s.optionsPage}`} data-layout="market-insight" data-testid="market-insight-screen" data-symbol={symbol}>
       <h1 className="ui-sr">Option chain · {indexName(symbol)}</h1>
@@ -445,7 +457,7 @@ export function InsightScreenView(props) {
           {() => drawerBody(id, ctx, chartRequest)}
         </ChartDrawer>
       ))} />
-      {kept.cards.length ? <TablesSection ctx={ctx} indices={indices} /> : null}
+      {tablesOn ? <TablesSection ctx={ctx} indices={indices} /> : null}
       {ui.term ? <GlossaryCard id={ui.term} onClose={actions.closeTerm} /> : null}
     </main>
   );
@@ -457,7 +469,7 @@ export function bigTableBody(id, ctx) {
   const { symbol, symbols, session, now, data, renderers, actions } = ctx;
   if (id === 'chain') return renderers.chain({ symbol, symbols, setSymbol: actions.setSymbol, chain: data.chain, atm: data.atm, session, now });
   if (id === 'matrix') return renderers.matrix({ symbol, atm: data.atm, session, now, onOpenChart: actions.openChart });
-  if (id === 'confluence') return renderers.confluence({ symbol, session, now, onOpenChart: actions.openChart, compact: true });
+  if (id === 'confluence') return renderers.confluence({ symbol, session, now, onOpenChart: actions.openChart, compact: true, nearest: ctx.nearest || null });
   return null;
 }
 
@@ -479,7 +491,10 @@ function ExpiryChain({ ctx, expiry }) {
  */
 export function TablesSection({ ctx, indices = null }) {
   const { symbol, data } = ctx;
-  const expiries = expiriesOf(data.catalogue?.data, symbol);
+  // T-3983 (live 17 Nov 2026: SENSEX, BANKEX and NIFTY FPI 150 had no expiry choice): the catalogue's list, else the
+  // expiries the served chain names for this index
+  const fromCatalogue = expiriesOf(data.catalogue?.data, symbol);
+  const expiries = fromCatalogue.length ? fromCatalogue : servedExpiries(data.chain?.data, symbol);
   const nearest = expiries[0] || data.chain?.data?.expiry || null;
   const [picked, setPicked] = useState(null);
   const expiry = picked && picked !== nearest && expiries.includes(picked) ? picked : null;   // null: the nearest
@@ -510,7 +525,7 @@ export function TablesSection({ ctx, indices = null }) {
         <div key={tb.id} className={`ui-card-body ${s.tablesPart}`} data-big-table={tb.id} data-span={spans[i]}>
           <h3 className="ui-card-title">{tb.title}</h3>
           <p className="ui-state" title={`from ${tb.from}`}>{tb.desc}{tb.id !== 'chain' && expiry ? ' Nearest expiry.' : ''}</p>
-          <div className={s.tablesBody}>{tb.id === 'chain' && expiry ? <ExpiryChain ctx={ctx} expiry={expiry} /> : bigTableBody(tb.id, ctx)}</div>
+          <div className={s.tablesBody}>{tb.id === 'chain' && expiry ? <ExpiryChain ctx={ctx} expiry={expiry} /> : bigTableBody(tb.id, { ...ctx, nearest })}</div>
         </div>
       ))}
       </div>

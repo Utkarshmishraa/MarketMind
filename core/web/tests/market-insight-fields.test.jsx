@@ -103,7 +103,7 @@ export const CHECKLIST = {
   oi: [['Symbol + source badge', 'KITE · live Kite data'], ['SPOT', 'SPOT: 25,010.5'], ['PUT / CALL RATIO (PCR)', 'Puts vs calls · all recorded strikes'],
     ['PCR bias text', 'more puts'], ['WRITER PRESSURE', 'Share of open positions'], ['x% PE : y% CE', 'calls 47.2 % : puts 52.8 %'],
     ['PUT SUPPORT WALL', 'Most put positions at'], ['Strength: x Contracts', '95.00 L open'], ['CALL RESISTANCE WALL', 'Most call positions at'],
-    ['INTRADAY OI TIMELINE (ATM ± 20 STRIKES)', 'intraday OI timeline (ATM ±20 strikes)'], ['TOTAL / CHANGE / NET DIFF', 'Net diff'], ['HUD time (the clock is the shared Icon, owner 16 Nov 2026)', '10:04'],
+    ['INTRADAY OI TIMELINE (ATM ± 20 STRIKES)', 'intraday OI timeline (moving ATM ±20 window)'], ['TOTAL / CHANGE / NET DIFF', 'Net diff'], ['HUD time (the clock is the shared Icon, owner 16 Nov 2026)', '10:04'],
     ['HUD SPOT', 'SPOT: 25,010.5'], ['HUD PE OI', 'PE OI: 6.94 Cr'], ['HUD CE OI', 'CE OI: 6.20 Cr'], ['HUD DIFF', 'DIFF (CE - PE)'], ['HUD PCR', 'PCR (recorded ATM ±20 window, per snapshot'],
     ['Legend PUT OI / CALL OI / SPOT PRICE (Secondary Axis)', 'SPOT PRICE (secondary axis)'], ['STRIKE OI (ATM ± N STRIKES)', 'strike OI (ATM ±15 strikes)'],
     ['Change + Total / OI Change / Total OI', 'Change + Total'], ['±10 / ±15 / ±20', '±20'], ['Legend Call OI Increase / Decrease', 'Call OI decrease'],
