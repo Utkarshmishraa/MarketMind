@@ -72,14 +72,20 @@ def rr(lv: dict, item: dict | None = None) -> str | None:
     return f"{served:.2f}" if served is not None else None
 
 
-def alert_vs_now(item: dict, lv: dict) -> str | None:
-    """'alert 110.55, now 116.33 (+5.2%)': the alert price against the price now (an entry card with both)."""
+def alert_vs_now(item: dict, lv: dict, ready: bool = False) -> str | None:
+    """'alert 110.55, now 116.33 (+5.2%)': the alert price against the price now (an entry card with both). T-3842 (owner
+    17 Nov 2026: a Midcap call read Ready while its premium sat 6 % under the alert price): a Ready card whose price
+    moved against its side says so first, side-signed ('Ready · 6.1 % under the alert price: ...' for a buy, 'over'
+    for a sell)."""
     entry = _num(lv.get("entry"))
     now_in, _ = desk_action.live_prices(item, display=True)
     now_in = _num(now_in)
     if entry is None or now_in is None or entry <= 0:
         return None
     pct = (now_in - entry) / entry * 100
+    if ready and desk_action.sign_of(item) * pct < 0 and round(abs(pct), 1) > 0:
+        where = "under" if pct < 0 else "over"
+        return f"Ready · {abs(pct):.1f} % {where} the alert price: alert {entry:,.2f}, now {now_in:,.2f}"
     return f"Alert {entry:,.2f}, now {now_in:,.2f} ({pct:+.1f}%)"
 
 
@@ -183,14 +189,15 @@ def extras(item: dict, group: str, ready: bool, as_of: Any, plain) -> dict:
     lines: list[str] = []
     risk = item.get("risk_1_lot") if isinstance(item.get("risk_1_lot"), dict) else {}
     if ready:
-        since = hhmm_of(item.get("ready_since"))
-        lines.append(" · ".join(x for x in (plain(risk.get("text")), f"Ready since {since}" if since else "Ready now") if x))
+        since, checked = hhmm_of(item.get("ready_since")), hhmm_of(item.get("checked_at"))   # T-3842: last passing check
+        lines.append(" · ".join(x for x in (plain(risk.get("text")), f"Ready since {since}" if since else "Ready now",
+                                            f"checked {checked}" if checked else "") if x))
     advice = item.get("backtest_advisory") if isinstance(item.get("backtest_advisory"), dict) else {}
     if advice.get("text"):
         lines.append(plain(advice["text"], 120))
     if not ready and isinstance(item.get("paper"), str) and item["paper"]:
         lines.append(plain(item["paper"], 120))
-    if (moved := alert_vs_now(item, desk_action.levels_of(item))):
+    if (moved := alert_vs_now(item, desk_action.levels_of(item), ready)):
         lines.append(moved)
     if isinstance(item.get("levels_age"), str) and item["levels_age"]:
         lines.append(plain(item["levels_age"].split(" (")[0]))

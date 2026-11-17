@@ -8725,6 +8725,9 @@ settings:
     max_retry_closes: 2
     target_delay_s: 10
     hard_delay_s: 20
+    signal_recheck:
+      level_breakout: {exit_closes: 2, ready_margin_pct: 0.05}
+      ema_cross: {exit_closes: 1, ready_margin_pct: 0.02}
     scanner_feed: false
     shock:
       enabled: true
@@ -9001,6 +9004,25 @@ settings:
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change; the owner decides.'
   note: 'Evidence (SIMULATED, UNCALIBRATED): local-data/reviews/2026-11-12-tuning.md: with the quality filters, hold to the close beat the plan exit under both models (development stress +Rs 68,922 -> +Rs 1,04,997; holdout -Rs 71,498 -> -Rs 58,641); with at most 3 open it is part of the one rule positive under stress in both periods.'
+- id: rules.option_lane_signal_recheck
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/ideas.yaml
+    path: option_lane.signal_recheck
+  default:
+    level_breakout: {exit_closes: 2, ready_margin_pct: 0.05}
+    ema_cross: {exit_closes: 1, ready_margin_pct: 0.02}
+  label: Options alert lane signal re-check
+  meaning: 'T-3842 (owner 17 Nov 2026). A sent options-lane alert''s own signal is re-checked on closed candles of its underlying at every lane close. A level row (list, index, scanner, shock, index breakout) is no longer takeable after exit_closes closed candles in a row back through the level it broke (its own candle length); a My strategy after exit_closes closed candles of its own timeframe with the fast average back across the slow. It holds again (a new, linked Ready again alert after the confirmation step) only on a closed candle ready_margin_pct % of the level or slow average clear of it, so it never flaps at the line. A re-check that could not run or stopped shows Data unavailable, never Ready (fails closed). A My strategy with no intraday average is not re-checked this way.'
+  unit: closed candles / % of the level or slow average
+  range: 'exit_closes a whole number 1-10, ready_margin_pct 0-5 (invalid or missing: every sent lane alert shows its signal as not re-checked)'
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Ask your developer or assistant to make the change; the owner decides.'
+  note: 'A first guess, not measured: two 5-minute closes for a level (as the T-3702 spread rule needs two passes), one candle of the setup''s own 30-60 minute timeframe for a moving-average cross (already a smoothed reading). Not a market rule; no exchange, SEBI or broker source applies. Tune on replayed sessions of sent alerts.'
 - id: rules.option_lane_scenarios
   group: rules
   source:
@@ -11806,6 +11828,8 @@ code_constants:
      reason: "T-3651: the weekly retrain's catch-up after a missed week and its config exit code; no trading value"}
   - {file: core/market_data/chain_facts.py, class: OPERATIONS, names: ["LOOKBACK_MINUTES", "MAX_AGE_MINUTES"],
      reason: "T-3651: the window the second opinion's chain changes are measured over and the oldest snapshot still read as the chain at T; information beside an alert (UNCALIBRATED), never a gate"}
+  - {file: core/ideas/ideas/option_lane/signal_hold.py, class: OPERATIONS, names: ["STALE_AFTER_S", "_RANGES"],
+     reason: "T-3842: plumbing of the sent-alert signal re-check: the lane refreshes it every 1-minute close, so one older than 180 s (or a new alert with none after 180 s) shows Data unavailable, never Ready; and the validation bounds of ideas.yaml option_lane.signal_recheck (row rules.option_lane_signal_recheck). No trading value"}
   - {file: core/ideas/alerts/lifecycle.py, class: OPERATIONS, names: ["_RANGES"],
      reason: "T-3549: the validation bounds of the alerts.yaml lifecycle block (row alerts.lifecycle: confirm_passes 1-10, confirm_seconds 0-300, T-3702 spread_exit_passes 1-10, spread_ready_margin 0-0.5); a value outside them uses the committed values. Alert bookkeeping, no trading value"}
   - {file: core/shared/contracts/strategy_math.py, class: MATH, names: ["SIDES"],

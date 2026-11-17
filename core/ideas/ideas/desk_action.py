@@ -672,7 +672,9 @@ LANE_GROUP = {"price": "no_price", "spread": "liquidity", "oi": "liquidity", "ti
 
 def lane_verdict(item: dict, facts: dict, status: str, now: datetime | None = None) -> tuple[dict, str | None]:
     """T-3266 (owner 8 Nov 2026: four trading checks and nothing else): an options alert lane row is Ready to take while
-    its check passed and its entry window is open; a refused row stays Watch with the check's words and quote."""
+    its check passed and its entry window is open; a refused row stays Watch with the check's words and quote.
+    T-3842: and while its own signal still holds on closed candles (option_lane.signal_hold.desk_check: the level it
+    broke, or its moving averages; a re-check that stopped or could not run is a data row, fails closed)."""
     words = str(facts.get("words") or "")
     label = str(facts.get("label") or "")
     if facts.get("state") == "MISSED":   # first seen too long after its candle: shown, never a late alert
@@ -685,8 +687,12 @@ def lane_verdict(item: dict, facts: dict, status: str, now: datetime | None = No
         end = datetime.fromisoformat(str(facts.get("window_end")))
     except (TypeError, ValueError):
         return {"desk_action": WATCH, "watch_reason": "Entry window could not be read"}, "too_late"
-    if (now or clk.now()) >= end:
+    now = now or clk.now()
+    if now >= end:
         return {"desk_action": WATCH, "watch_reason": f"Entry window closed {_hhmm(end.isoformat())}"}, "too_late"
+    from ideas.ideas.option_lane import signal_hold
+    if (gone := signal_hold.desk_check(item, facts, now)) is not None:   # T-3842: the signal's own condition, again
+        return {"desk_action": WATCH, "watch_reason": gone[0]}, gone[1]
     if (live := _lane_live(item)) is not None:   # T-3489: the four checks judged again on this pass's live quote
         return {"desk_action": WATCH, "watch_reason": live[0]}, live[1]
     return {"desk_action": TAKE, "why_take": " · ".join(p for p in (words, label) if p)}, "take"
@@ -734,6 +740,7 @@ def stamp(lanes: dict[str, list[dict]], ready: dict[str, dict] | None = None,
     group) for every stamped row, for why_none."""
     from ideas.risk_budget import load_costs
     costs = load_costs()   # T-3153: once per build (a parse and a hash per card would add up)
+    checked = clk.now().isoformat()
     takes = []
     for lane in LANES:
         for item in lanes.get(lane) or []:
@@ -741,7 +748,7 @@ def stamp(lanes: dict[str, list[dict]], ready: dict[str, dict] | None = None,
                 continue
             for key in ("desk_action", "watch_reason", "why_take", "risk_1_lot", "ready_since", "ready_alert_key", "paper",
                         "backtest_advisory", "not_actionable", "levels_age", "nifty_day", "backtest_support",
-                        "asset_lane", "idea_lines", "idea_cost", "lifecycle"):
+                        "asset_lane", "idea_lines", "idea_cost", "lifecycle", "checked_at"):
                 item.pop(key, None)
             out, group = _judge(item, lane, costs)
             item.update(out)
@@ -753,6 +760,7 @@ def stamp(lanes: dict[str, list[dict]], ready: dict[str, dict] | None = None,
                 hit = (ready or {}).get(str(_pay(item).get("idea_id") or ""))
                 item["ready_since"] = hit["at"] if hit else None
                 item["ready_alert_key"] = hit["alert_key"] if hit else None
+                item["checked_at"] = checked   # T-3842: the time of this passing re-check ("checked 11:17")
                 takes.append(item)
             elif (paper := paper_block(item)) is not None:
                 item["paper"] = paper
@@ -956,7 +964,7 @@ def fact_of(item: dict, now: datetime, track: dict | None = None):
 
 # T-3554: a failing Desk pass whose check could not run on its data (no live quote, an unjudged or stale quote, the
 # readiness rules unreadable) is DATA_UNAVAILABLE in the alert lifecycle, never NO_LONGER_TAKEABLE
-DATA_GROUPS = ("no_price", "unreadable")
+DATA_GROUPS = ("no_price", "unreadable", "signal_unchecked")   # T-3842: = option_lane.signal_hold.UNCHECKED_GROUP
 
 
 def data_fault(item: dict, group: str | None) -> bool:
@@ -1054,6 +1062,7 @@ NOT_READY_WORDS = {
     "against_trend": "contradicted by direction now", "against_day": "not with the NIFTY day",
     "ended": "alerted and already ended", "no_contract": "no contract or levels",
     "not_sent": "decided but not sent (did not hold on the re-check)",
+    "signal_failed": "its own signal no longer holds", "signal_unchecked": "its own signal not re-checked",   # T-3842
 }
 # T-3405: a lane trigger with no row in the queue now, by its logged decision (an alert's row lapses when its idea ends)
 LANE_STATE_GROUP = {"ALERTED": "ended", "MISSED": "missed", "NO_CONTRACT": "no_contract", "NO_LEVELS": "no_contract"}
