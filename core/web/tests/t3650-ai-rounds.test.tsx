@@ -60,6 +60,8 @@ describe('T-3650 AI training rounds', () => {
   it('no rounds and AI off are said, never blank', () => {
     expect(html({...BODY, rounds: [], trend: []})).toContain('No rounds yet: no training round has written its results yet.');
     expect(html({...BODY, rounds: [], configured: false})).toContain('not connected to the AI service');
+    // T-3814: the grid gathers an empty card into "Nothing yet: <title>", so the title says why
+    expect(aiRoundCards(roundsView({...BODY, rounds: [], trend: []}))[0].title).toBe('Training rounds (none scored yet)');
     const off = aiRoundCards(roundsView({state: 'unavailable', detail: 'AI is off'}));
     expect(off[0]).toMatchObject({state: 'na', reason: 'AI is off'});
   });
