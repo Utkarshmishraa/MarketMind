@@ -12405,10 +12405,6 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/collector/loop_lag.py, class: OPERATIONS, names: ["LIMIT_MS", "SAMPLE_S", "WINDOW_S"],
      reason: "T-2992 event-loop lag gauge: probe interval, p95 window and an UNCALIBRATED report limit; observe-only, no trading value"}
-  - {file: core/jobs/runner.py, class: OPERATIONS, names: ["PROGRESS_EVERY_S"],
-     reason: "T-4071 (owner 17 Nov 2026: no job runs without logs): a running job prints a plain still-running line at least this often (300 s); display only, no trading value"}
-  - {file: core/backtest/research/night_work.py, class: DISPLAY, names: ["PROGRESS_EVERY_S"],
-     reason: "T-4071: the most seconds between two progress lines of the research night work while its units finish (30 s); display only"}
   - {file: core/collector/loop_slice.py, class: OPERATIONS, names: ["READ_WAIT_S", "SLICE_S"],
      reason: "T-3864: longest step of a tick drain / quiet flush before the loop answers waiting reads (5 ms), and how long a /bars or /indicators read waits for its stock's ticks a paused drain has spooled but not fed (0.15 s, inside broker's 0.25 s chart budget); UNCALIBRATED plumbing, no trading value"}
   - {file: core/collector/instruments.py, name: KITE_CONNECTIONS_PER_KEY, class: MARKET_FACT, value: 3, status: VALIDATED,

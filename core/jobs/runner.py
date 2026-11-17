@@ -175,7 +175,7 @@ def progress_fields(job: str, argv: list[str], ran_s: float, limit_s: float, see
             "limit_min": round(limit_s / 60), "last": last}
 
 
-def subprocess_executor(job: Job, argv: list[str], timeout: float, *, popen: Callable = subprocess.Popen,
+def subprocess_executor(job: Job, argv: list[str], timeout: float, *, popen: Callable | None = None,
                         clock: Callable[[], float] = _time.monotonic,
                         every_s: float = PROGRESS_EVERY_S) -> tuple[int | None, str | None, str | None]:
     """Run `python -m module argv` from the core/ folder; output goes to the journal as it arrives. Kills the whole
@@ -184,8 +184,8 @@ def subprocess_executor(job: Job, argv: list[str], timeout: float, *, popen: Cal
     env = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, [str(CORE_ROOT), os.getenv("PYTHONPATH")])),
            RELAYED_ENV: "1"}   # T-3417: its stderr reaches ours (below), so the job never mirrors it to PID 1 itself
     posix = os.name == "posix"
-    process = popen([sys.executable, "-m", job.module, *argv], cwd=CORE_ROOT, env=env,
-                    start_new_session=posix, stderr=subprocess.PIPE)
+    process = (popen or subprocess.Popen)([sys.executable, "-m", job.module, *argv], cwd=CORE_ROOT, env=env,
+                                          start_new_session=posix, stderr=subprocess.PIPE)
     tail: deque = deque(maxlen=STDERR_TAIL_LINES)
     seen: dict = {}
     sink = getattr(sys.stderr, "buffer", None) or open(os.devnull, "wb")
