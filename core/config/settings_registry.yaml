@@ -3031,6 +3031,23 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+- id: trades.carry_check_at
+  group: alerts
+  source:
+    kind: yaml
+    file: core/config/tracker.yaml
+    path: tracker.carry_check.at
+  default: CM_CAS.close-30m
+  label: When the carry check of open positions is built
+  meaning: 'T-3772: the trades service builds the carry check (gap risk tonight, events before the next open, decay to the next open, your own hold rule) once a session for every open position at this session anchor (14:45 on a normal day: the cash session ends 15:15), resolved per day by core/shared/session.py; before it, and outside the session, the last stored read is shown with its time. Facts only: no advice, no order.'
+  unit: session anchor
+  range: a shared.session anchor
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'core/trades/carry_check.py reads it through shared.session; core/trades/tests/test_t3772_carry_check.py (the time rule).'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant; needs a Tracker restart outside market hours.'
 - id: alerts.personal_account_reads
   group: alerts
   source:
