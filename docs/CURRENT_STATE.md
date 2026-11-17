@@ -20,9 +20,9 @@
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
 - 17 Nov 15:03 IST · `aaaedec2` · partial: deployed web, trades; waiting for after the session: broker, market-data · broker,market-data at aaaedec2; no ticket names this commit
-- 17 Nov 15:03 IST · `aaaedec2` · deployed in session (web,trades), check passed · T-3883, T-3885, T-3907
+- 17 Nov 15:03 IST · `aaaedec2` · deployed in session (web,trades), check passed · T-3883, T-3885, T-3907, T-3911, T-3943, T-4013, T-4014
 - 17 Nov 14:47 IST · `c29781a3` · partial: deployed web, ideas, jobs; waiting for after the session: broker, collector, market-data, trades · broker,collector,market-data,trades at c29781a3; no ticket names this commit
-- 17 Nov 14:47 IST · `c29781a3` · deployed in session (web,ideas,jobs), check passed · T-3921, T-3929, T-4020, T-4024, T-4026, T-4027, T-4028, T-4029
+- 17 Nov 14:47 IST · `c29781a3` · deployed in session (web,ideas,jobs), check passed · T-3921, T-3929, T-4020, T-4024, T-4026, T-4028, T-4029
 - 17 Nov 14:25 IST · `6f4493b4` · partial: deployed ideas, jobs; waiting for after the session: broker, collector, market-data, trades, web · broker,collector,market-data,trades,web at 6f4493b4; no ticket names this commit
 <!-- status:live:end -->
 
