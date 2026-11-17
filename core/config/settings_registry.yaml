@@ -12365,7 +12365,7 @@ code_constants:
      reason: "the lock-busy exit code (cli run's, TRANSIENT for the scheduler) and how often a waiting chain step checks the backtest run lock: plumbing with no trading value"}
   - {file: core/backtest/core/stale_check.py, class: OPERATIONS, names: ["PROGRESS_STALE_MINUTES"],
      reason: "a rebuild progress file not updated for this many minutes is considered stale (the rebuild was killed): plumbing with no trading value"}
-  - {file: core/backtest/core/incremental.py, class: OPERATIONS, names: ["MEMORY_HEADROOM_MB", "WORKER_MEMORY_MB"],
+  - {file: core/backtest/core/incremental.py, class: OPERATIONS, names: ["MAX_POOL_RESTARTS", "MEMORY_CHECK_SECONDS", "MEMORY_HEADROOM_MB", "POOL_POLL_SECONDS", "QUEUE_PER_WORKER", "STALL_MINUTES", "WORKER_MEMORY_MB"],
      reason: "T-3255: the backtest pool is sized from the container memory limit, (limit - headroom) / per-worker MB; these are the conservative fallbacks (the 8 Nov 2026 rebuild log: ~1.5 GB a worker on 10-year data) used only when backtest.yaml parallel.worker_memory_mb / memory_headroom_mb are missing; T-3480: the yaml value is measured by backtest.tools.worker_memory; how the backtest computes, never a trade or a statistic"}
   - {file: core/backtest/core/stats.py, class: PROTOCOL, names: ["SCHEMA"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
