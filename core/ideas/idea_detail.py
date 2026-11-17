@@ -33,6 +33,9 @@ from shared.contracts import kite_names, strategy_legs
 from shared.contracts.numeric import finite_number as _num
 
 EVENTS_MAX = 40
+# T-3921: an alert's state now (alerts.service states, as the alert history serves them) in one plain word
+ALERT_STATE_WORDS = {"FIRING": "open", "ACKED": "seen", "RESOLVED": "closed", "EXPIRED": "expired",
+                     "DISMISSED": "cleared"}
 PLAIN_QUESTIONS = {"made_money": "Has this kind of setup made money before?",
                    "gain_vs_loss": "Is the possible gain bigger than the possible loss?",
                    "exit_easily": "Can you get out easily?", "on_time": "Is it still on time?"}
@@ -187,14 +190,27 @@ def past_card(item: dict) -> dict:
             "text": plain(adv.get("text")), "rows": [_row("figure", "Verdict", words, None, "ok" if passes else "act")]}
 
 
+def session_alert_rows(item: dict, open_alerts: list[dict]) -> list[dict]:
+    """T-3921 (17 Nov: 'No alerts on this idea yet' on an idea that alerted at 10:21 and 10:23): the idea's alerts of
+    the session are the alert history's rows (ideas/alert_history.py, every firing in every state), attached to the
+    item as ``session_alerts`` by alert_history.with_idea_alerts. The monitor build's alerts are only the OPEN ones; they
+    are used only when the history could not be read (``session_alerts`` absent or None)."""
+    rows = item.get("session_alerts")
+    return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else list(open_alerts)
+
+
 def events_card(item: dict, alerts: list[dict]) -> dict:
-    """This idea's alerts (the one alert service) and its status changes, newest first."""
+    """This idea's alerts of the session (the alert history, else the open alerts) and its status changes, newest
+    first; each alert with its time and its state now in one word."""
     out = []
-    for a in alerts:
-        what = plain(a.get("message") or a.get("title") or a.get("kind") or a.get("event_type") or "alert")
+    for a in session_alert_rows(item, alerts):
+        what = plain(a.get("message") or a.get("summary") or a.get("title") or a.get("name") or a.get("kind")
+                     or a.get("event_type") or "alert")
         px = price(a.get("price"))
-        out.append({"at": a.get("fired_at") or a.get("event_at"), "tier": str(a.get("severity") or "info").lower(),
-                    "text": f"{what}{f' at {px}' if px else ''}"})
+        state = ALERT_STATE_WORDS.get(str(a.get("status") or a.get("state") or "").upper())
+        out.append({"at": a.get("fired_at") or a.get("event_at"),
+                    "tier": str(a.get("severity") or a.get("tier") or "info").lower(),
+                    "text": f"{what}{f' at {px}' if px else ''}{f' · {state}' if state else ''}"})
     for h in item.get("history") or []:
         if isinstance(h, dict) and h.get("to"):
             out.append({"at": h.get("at"), "tier": "info",

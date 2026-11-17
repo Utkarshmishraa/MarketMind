@@ -382,13 +382,17 @@ def create_app(
     app.state.nifty_context_source = nifty_source
     app.include_router(ideas_router := build_ideas_router(config, ideas_service, idea_store))
     from ideas.desk_view_router import build_router as build_desk_view_router, detail_reader as desk_detail_reader, watch_inputs   # T-3266: the Desk's one prepared read
+    from ideas.alert_history import with_idea_alerts
+    alert_history = None   # built with its router below; the idea case reads it at click time (T-3921)
     watch_live: dict = {}   # T-3287: the premarket router's watchlist-live read, set once that router is built below
     app.include_router(build_desk_view_router(ideas_router.monitor_snapshot, getattr(idea_store, "change_bus", None),
                                               indices=lambda: getattr(market, "last_indices", None),
                                               watch=lambda: watch_inputs(watch_live.get("read"), idea_store,
                                                                          datetime.now(timezone.utc),
                                                                          ideas_service.next_up.view),
-                                              detail=lambda event_id: desk_detail_reader(ideas_router, event_id)))
+                                              # T-3921: the case's "This idea's alerts" reads the session's alert history (alert_history is set below)
+                                              detail=with_idea_alerts(lambda event_id: desk_detail_reader(ideas_router, event_id),
+                                                                      lambda: alert_history)))
     from ideas.ideas.next_up import build_router as build_next_up_router; app.include_router(build_next_up_router(ideas_service.next_up.view))   # owner 12 Nov 2026: the Charts Next up rows
     from ideas.signal_router import build_router as build_signal_router  # R-084 signal engine gateway
     app.include_router(signal_gateway := build_signal_router(config, ideas_service, idea_store))
