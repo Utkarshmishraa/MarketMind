@@ -318,7 +318,7 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
   return <div ref={rootRef} className={styles.root} data-testid="desk-view" data-version={body?.version || ''} data-mode={mode?.kind || 'live'}>
     <DayBanner banner={dayBanner(body, mode)} />
     {kpis.length ? <div className={styles.top} data-testid="desk-top">
-      <p className={styles.kpis} data-testid="desk-kpis">{kpis.map((k, i) => <span key={k.key} data-kpi={k.key}>{i ? ' · ' : ''}{k.text}</span>)}</p>
+      <p className={styles.kpis} data-testid="desk-kpis">{kpis.map((k, i) => <span key={k.key} data-kpi={k.key} title={k.title || undefined}>{i ? ' · ' : ''}{k.text}</span>)}</p>
     </div> : null}
     <PageLayout label="Ideas" list={list}>
       <DeskCase row={row} now={now} moodSymbols={moodSymbols} actions={live && !String(row?.key || '').startsWith('last:') ? <WaitingActions row={row} readOnly={readOnly} onDone={onRetry} /> : null}

@@ -30,7 +30,7 @@ const box = (items, extra = {}) => ({items, seen: [], info: [], snoozed: [], nee
 describe('the banner: a NEW act-now alert only, once, one line and one action', () => {
   it('a verified idea banners with what, entry, stop and T1 and "Open idea"; a watch idea never does', () => {
     const b = bannerView([idea(), watch], NOW);
-    expect(b).toMatchObject({id: 'i1', line: 'READY, VERIFIED · DRREDDY 1370 PE: Entry 21.40 · Stop 18.20 · T1 26.50', action: 'Open idea', more: 0});
+    expect(b).toMatchObject({id: 'i1', line: 'DRREDDY 1370 PE is ready to take: Entry 21.40 · Stop 18.20 · T1 26.50', action: 'Open idea', more: 0});
     expect(b.href).toBe('/ideas?focus=ev1');
     expect(bannerView([watch], NOW)).toBeNull();
     expect(bannerView([{...idea(), kind: 'system'}], NOW)).toBeNull();

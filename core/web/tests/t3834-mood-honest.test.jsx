@@ -47,7 +47,7 @@ describe('T-3834: the market mood says when, about what, and what speaks against
     expect(v.scope).toBe('Breadth: whole F&O market (no member list for this index).');
     expect(v.notThis).toBe(MOOD_NOT_THIS);
     expect(v.stale).toBe(true);
-    expect(v.chip.tone).toBe('info');
+    expect(v.chip.tone).toBe('mute');   // T-3828: the card's chip is muted
     for (const sentence of MOOD_NOT_THIS.split('. ')) expect(sentence.length).toBeLessThan(100);
   });
 

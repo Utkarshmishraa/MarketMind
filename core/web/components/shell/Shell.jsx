@@ -306,7 +306,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
         <Strip pages={pages} tabs={tabs} now={now} refreshedAt={refreshedAt} statusAt={status.at} pollMs={status.pollMs} busy={status.busy}
           onRefresh={() => requestRefresh('shell')} learn={learn} onLearn={toggleLearn} density={density} onDensity={chooseDensity}
           onAbout={() => setAbout((open) => !open)} onHelp={() => setHelp((open) => !open)} onTour={() => setTour((open) => !open)} version={status?.machine?.build || 'not read yet'}
-          alerts={alerts} seenAt={seenAt} railOpen={rail.open} onAlerts={onAlerts} onOpenAlert={onOpenAlert}
+          alerts={alerts} seenAt={seenAt} railOpen={rail.open} onAlerts={onAlerts}
           chips={<StatusChips status={status} now={now} risk={risk} learn={learn} />} />
         <div className={styles.mktSlot}>
           <MarketPanel status={status} now={now} risk={risk} />
@@ -322,7 +322,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
             <p className={styles.critNotice} role="status" data-testid="alert-banner" data-tone={banner.tier === 'crit' ? 'crit' : 'act'} title={banner.line}>
               <b>{banner.line}</b>
               {banner.more ? <button type="button" className="ui-plain" data-control="alerts" data-testid="alert-banner-more" onClick={() => railDo('open')}
-                title="Open the live list">{`+${banner.more} more`}</button> : null}
+                title="Open the alert panel: what needs you now">{`+${banner.more} more need you now`}</button> : null}
               {banner.href ? <button type="button" className={`${styles.critOpen} ui-plain`} data-testid="alert-banner-open"
                 onClick={() => onOpenAlert(banner)}>{banner.action}</button> : null}
             </p>
@@ -349,7 +349,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
       {/* the one critical announcement for screen readers (a NEW critical only), outside the rail so a closed rail never mutes it */}
       <div className={styles.sr} data-testid="global-alert-announcer" role="alert" aria-live="assertive">{alerts.announce}</div>
       <div id="shell-rail" ref={railBox} className={styles.rail} data-testid="shell-rail" data-open={rail.open ? 'true' : 'false'}>
-        {screenAccess === 'other' ? null : <GlobalAlerts pathname={pathname} readOnly={status.machine?.readOnly} onSummary={onAlertSummary} />}
+        {screenAccess === 'other' ? null : <GlobalAlerts pathname={pathname} readOnly={status.machine?.readOnly} onSummary={onAlertSummary} onOpenAlert={onOpenAlert} />}
       </div>
       {/* T-2450 (owner D1, 30 Oct): Ask MarketMind, one floating button at the bottom right of every page; it carries the
           page's subject (?symbol=) */}

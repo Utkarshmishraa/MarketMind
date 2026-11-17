@@ -5,8 +5,8 @@
 import AlertBox from './AlertBox';
 import {useGlobalAlerts} from './useGlobalAlerts';
 
-export default function LiveAlerts({pathname, readOnly, onSummary = null}) {
+export default function LiveAlerts({pathname, readOnly, onSummary = null, onOpenAlert = null}) {
   const {readOnly: sessionReadOnly, soundBlocked, announce, ack, snooze = null, dismiss = null} = useGlobalAlerts(pathname, readOnly);
   return <AlertBox readOnly={sessionReadOnly} onAck={ack} onSnooze={snooze} onDismiss={dismiss} soundBlocked={soundBlocked}
-    announce={announce} onSummary={onSummary} />;
+    announce={announce} onSummary={onSummary} onOpenAlert={onOpenAlert} />;
 }

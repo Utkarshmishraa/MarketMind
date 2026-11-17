@@ -11,19 +11,19 @@
 | ai | `0dcee878` | 17 Nov 11:05 IST | deploy-in-session/gate of 0dcee878, check passed |
 | broker | `0dcee878` | 17 Nov 11:05 IST | deploy-in-session/gate of 0dcee878, check passed |
 | collector | `d1f2acbf` | 17 Nov 03:41 IST | deploy collector d1f2acbf, check passed |
-| ideas | `0dcee878` | 17 Nov 11:05 IST | deploy-in-session/gate of 0dcee878, check passed |
-| jobs | `0dcee878` | 17 Nov 11:05 IST | deploy-in-session/gate of 0dcee878, check passed |
+| ideas | `4bb082c4` | 17 Nov 11:45 IST | deploy-in-session/gate of 4bb082c4, check passed |
+| jobs | `4bb082c4` | 17 Nov 11:45 IST | deploy-in-session/gate of 4bb082c4, check passed |
 | market-data | `0dcee878` | 17 Nov 11:05 IST | deploy-in-session/gate of 0dcee878, check passed |
 | trades | `0dcee878` | 17 Nov 11:05 IST | deploy-in-session/gate of 0dcee878, check passed |
 | web | `c51a6c5e` | 17 Nov 11:16 IST | deploy-in-session/gate of c51a6c5e, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 17 Nov 11:45 IST · `4bb082c4` · partial: deployed ideas, jobs; waiting for after the session: collector · collector at 4bb082c4; no ticket names this commit
+- 17 Nov 11:45 IST · `4bb082c4` · deployed in session (ideas,jobs), check passed · ideas,jobs at 4bb082c4; no ticket names this commit
+- 17 Nov 11:35 IST · `4bb082c4` · never started: refused in session (jobs would keep running the old code of core/ideas/alerts/needs_you.py, core/ideas/desk_view.py, cor · every service at 4bb082c4; no ticket names this commit
 - 17 Nov 11:16 IST · `c51a6c5e` · deployed in session (web), check passed · web at c51a6c5e; no ticket names this commit
 - 17 Nov 11:05 IST · `0dcee878` · partial: deployed web, broker, ideas, trades, market-data, jobs, ai; waiting for after the session: collector · collector at 0dcee878; no ticket names this commit
-- 17 Nov 11:05 IST · `0dcee878` · deployed in session (web,broker,ideas,trades,market-data,jobs,ai), check passed · T-3796
-- 17 Nov 09:18 IST · `37ec9740` · hotfix: web, check passed · web at 37ec9740; no ticket names this commit
-- 17 Nov 09:12 IST · `3e7ee7fc` · hotfix: web, check passed · web at 3e7ee7fc; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (93):

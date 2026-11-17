@@ -21,8 +21,8 @@ def _desk(items: list[dict]) -> list[dict]:
 
 
 def test_unproven_rows_rank_below_proven_rows_of_their_band_and_keep_their_status():
-    rows = _desk([_unproven("U1", "SBIN", "10:50"), _unproven("U2", "ACUTAAS", "10:40"),
-                  idea("P1", "RELIANCE", "10:10", kind="EQUITY"), idea("O1", "TATAMOTORS", "10:05")])
+    rows = _desk([_unproven("U1", "SBIN", "10:10"), _unproven("U2", "ACUTAAS", "10:10"),
+                  idea("P1", "RELIANCE", "10:10", kind="EQUITY"), idea("O1", "TATAMOTORS", "10:10")])   # T-3825: same change time, so the rank below breaks the tie (newest change is first otherwise)
     ideas = [r for r in rows if r["kind"] == "idea"]
     assert [r["key"] for r in ideas] == ["idea:O1", "idea:P1", "idea:U1", "idea:U2"]   # old: U1 and U2 above P1
     by = {r["key"]: r for r in ideas}

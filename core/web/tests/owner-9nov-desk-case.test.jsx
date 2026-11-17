@@ -41,11 +41,12 @@ const IDEA = {event_id: 'O1', idea_id: 'I-O1', lane: 'items',
 
 describe('the selected idea case (owner 9 Nov: restored)', () => {
   it('lists every case card in the old Desk order, the page-read ones included', () => {
-    expect(caseCardIds(IDEA)).toEqual(['decision', 'size', 'levels', 'plan', 'past', 'strike', 'events', 'ai', 'process']);
+    // T-3828: what speaks against the idea (the plan check, the type's record) right after the decision
+    expect(caseCardIds(IDEA)).toEqual(['decision', 'plan', 'past', 'size', 'levels', 'strike', 'events', 'ai', 'process']);
     const cards = ideaCards(IDEA, {now: NOW});
-    expect(cards.map(c => c.title)).toEqual(['Decision', CARD_NAMES.size, 'Trade levels', 'Against the plan', 'Past results',
+    expect(cards.map(c => c.title)).toEqual(['Decision', 'Against the plan', 'Past results', CARD_NAMES.size, 'Trade levels',
       'Option strike context', "This idea's alerts", 'AI note', 'Your process note']);
-    expect(cards.map(c => c.urgency)).toEqual(['act', 'act', 'watch', 'watch', 'watch', 'info', 'info', 'info', 'info']);
+    expect(cards.map(c => c.urgency)).toEqual(['act', 'act', 'act', 'act', 'watch', 'info', 'info', 'info', 'info']);   // T-3828
     expect(cards.find(c => c.id === 'past').provenance).not.toBe(cards.find(c => c.id === 'levels').provenance);
   });
 
