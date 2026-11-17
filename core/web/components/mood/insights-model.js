@@ -14,7 +14,7 @@ export function insightsCards(model) {
     const line = moodLine(mood);
     cards.push({id: `mood-${mood.symbol}`, title: `${name} mood`, mood, closed: Boolean(mood.market_closed),
       provenance: 'Not yet tested on past data', glance: glance(partRows(mood)),
-      foot: [line?.when, mood.record?.label?.text].filter(Boolean).join(' · '),
+      foot: [line?.when, line?.notThis, line?.against, mood.record?.label?.text].filter(Boolean).join(' · '),
       detailRows: [...positioningRows(mood), ...classEffectRows(mood)],
       why: 'Each part reads its own data; the mood is their weighted vote. It never changes an idea.'});
   }

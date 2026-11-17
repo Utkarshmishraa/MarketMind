@@ -17,7 +17,7 @@ import json
 import os
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator
+from typing import Callable, Iterator
 
 LIVE, REBUILT = "live", "rebuilt"
 DB_ENV, HISTORY_ENV = "MOOD_DB", "MOOD_HISTORY_DB"
@@ -123,7 +123,7 @@ class MoodStore:
     def reads(self, symbol: str) -> list[dict]:
         if not self.usable():
             return []
-        cols = ("day", "point", "symbol", "basis", "label", "close_move_pct", "next_hour_move_pct", "parts_json")
+        cols = ("day", "point", "symbol", "basis", "label", "score", "close_move_pct", "next_hour_move_pct", "parts_json")
         with self.connect() as conn:
             try:
                 cur = conn.execute(f"SELECT {', '.join(cols)} FROM mood_reads WHERE symbol=?", (symbol,))
@@ -189,10 +189,15 @@ def merge_reads(live: list[dict], rebuilt: list[dict]) -> list[dict]:
     return list(seen.values())
 
 
-def base_rate(reads: list[dict], *, symbol: str, label: str, point: str, min_sessions: int) -> dict:
+def base_rate(reads: list[dict], *, symbol: str, label: str, point: str, min_sessions: int,
+              word_of: Callable[[dict], str] | None = None) -> dict:
     """'When the mood read X at this time of day, SYMBOL closed higher on a of b sessions' with counts; below
-    ``min_sessions`` the sentence says it is not measured yet (with how many sessions there are)."""
-    same = [r for r in reads if r.get("label") == label and r.get("point") == point and r.get("close_move_pct") is not None]
+    ``min_sessions`` the sentence says it is not measured yet (with how many sessions there are).
+
+    T-3834: ``word_of`` gives the word a stored row counts under now (ideas.mood.compose.word_for: its raw score placed by
+    today's cut-offs), so a label change never splits the record; without it the stored label text is compared."""
+    word = word_of or (lambda r: r.get("label"))
+    same = [r for r in reads if word(r) == label and r.get("point") == point and r.get("close_move_pct") is not None]
     n = len(same)
     up = sum(1 for r in same if r["close_move_pct"] > 0)
     nxt = [r for r in same if r.get("next_hour_move_pct") is not None]

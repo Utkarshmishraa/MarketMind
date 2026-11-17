@@ -308,8 +308,9 @@ export function moodView(mood) {
   const kind = mood.kind === 'index' ? 'an index' : 'a stock';
   const head = `${mood.label}, read from ${read.length} of the ${parts.length} measures used for ${kind}`
     + (missing.length ? ` (no data for ${missing.join(', ')}).` : '.');
+  // T-3834: the card also says what speaks against, whose breadth it read and what the mood is not
   return {chip: {text: `Market mood: ${mood.label}`, tone: line.tone, title: `${head} ${line.title}`}, head, parts,
-    when: line.when, note: mood.status === 'UNCALIBRATED' ? 'Its cut-offs are first estimates, not yet checked against past days.' : '',
+    when: line.when, stale: line.stale, against: line.against, scope: line.scope, notThis: line.notThis, note: mood.status === 'UNCALIBRATED' ? 'Its cut-offs are first estimates, not yet checked against past days.' : '',
     info: 'Information only: it never changes an idea.'};
 }
 

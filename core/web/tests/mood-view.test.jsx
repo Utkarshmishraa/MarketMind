@@ -26,7 +26,7 @@ describe('mood model', () => {
   it('says the mood in one line with its parts count and time words', () => {
     const line = moodLine(NIFTY_MOOD);
     expect(line.text).toBe('Market mood: Bearish · 4 of 5 parts');
-    expect(line.tone).toBe('dec');
+    expect(line.tone).toBe('info');   // T-3834: never louder than an idea's own evidence
     expect(line.when).toBe('As of the close, Fri 13 Nov');
     expect(line.title).toContain('Information only');
     expect(moodLine(null)).toBeNull();

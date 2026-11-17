@@ -23,7 +23,7 @@ export const STOCK_MOOD = {symbol: 'TCS', kind: 'stock', label: 'Not enough data
   drivers: [], against: [], parts: [{key: 'positioning', name: 'Option positioning', reading: null, status: 'UNAVAILABLE',
     reason: 'option chains are recorded for the indices only (no stock chain is stored)'},
   {key: 'news', name: 'News flow', reading: 1, status: 'OK', reason: '1 stories in 24 h: 1 positive, 0 negative'}],
-  market_closed: false, as_of_label: 'Live, 10:19'};
+  market_closed: false, as_of_label: 'Read at 10:19'};
 
 export const INSIGHTS = {indices: [NIFTY_MOOD], status: 'UNCALIBRATED', information_only: true,
   news_flow: {stories: 5, window_hours: 24, by_category: {COMPANY: 3, MACRO: 1, REGULATORY: 1}, by_class: {RESULTS: 2},
