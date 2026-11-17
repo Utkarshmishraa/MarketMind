@@ -335,11 +335,11 @@ class LevelsMixin:
                     if line:   # inside the line's band: this one alert carries the pullback read (one per dip)
                         read_words, read_extra = pullback_read.stop_read_words(conn, pos, now)
                         extra.update(read_extra)
+                    stop_read.clear(pos)   # T-3910: before the alert, so its state line never calls a believed hit doubted
                     if self._emit(conn, pos, kind, key, ltp, now,
                                   f"{name} traded {ltp} — at or through {what}, read on {read.basis}.{loss}{line_words}{read_words} "
                                   f"No SL-M on options: exit with a limit order.", extra):
                         pos["events_seen"].append(kind)
-                    stop_read.clear(pos)
                     stop_hit = True
                 elif not stop_hit and yours and mia_ok and sign * (ltp - mia_stop) <= 0:
                     trail = self._trail_detail(conn, pos, initial, mia_stop)
@@ -565,7 +565,12 @@ class LevelsMixin:
         name = pos.get("display_name") or pos["tradingsymbol"]
         word = "Read again" if read.quiet else "Price not believable"
         if not read.quiet:
-            pos["stop_doubt"] = {"at": _iso(now), "level": stop}
+            # T-3910: what was last believed (the exit side on the good side, or the stream's last trade) for the card
+            believed = [(read.facts.get(k), w) for k, w in (("exit_side", "best bid" if pos["side"] == "BUY" else "best ask"),
+                                                            ("last_trade", "stream trade"))
+                        if parse_number(read.facts.get(k)) is not None]
+            pos["stop_doubt"] = {"at": _iso(now), "level": stop,
+                                 **({"believed": believed[0][0], "believed_basis": believed[0][1]} if believed else {})}
         key = self._plan_key(pos, f"{'OPENING' if read.quiet else 'DOUBT'}|{stop}")
         self._emit(conn, pos, stop_read.STOP_PRICE_DOUBT, key, ltp, now,
                    f"{name}: {word}: {read.doubt} The stop is not reported and is still being read. Check it on Kite.",
@@ -897,12 +902,12 @@ class LevelsMixin:
             self._emit_doubt(conn, pos, read, stop, ltp, now)
             if not hits.get("stop_hit") and read.hit:
                 hits["stop_hit"] = True
+                stop_read.clear(pos)   # T-3910: before the alert (its state line)
                 if self._emit(conn, pos, "STOP_HIT", f"USER_PLAN|{stop}", ltp, now,
                               f"{name} traded {ltp} — at or through your stop {stop}{src}, read on {read.basis}."
                               f"{self._loss_text(pos, stop)} No SL-M on options: exit with a limit order.",
                               {"plan_basis": "USER_PLAN", "level": stop, "price_read": {"basis": read.basis, **read.facts}}):
                     seen.append("STOP_HIT")
-                stop_read.clear(pos)
             self._save(conn, pos, now)
 
     def _time_check(self, pos: dict, now: datetime) -> None:

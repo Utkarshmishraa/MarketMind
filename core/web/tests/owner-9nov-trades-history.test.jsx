@@ -86,6 +86,16 @@ describe('Trades history (owner 9 Nov: restored)', () => {
     expect(text(renderWithQuery(<GaveBack record={DATA.gave_back} />))).toContain('₹700');
   });
 
+  // T-3913: the close says what it adds (the service's split), so it can be checked against the day's closed trades
+  it('the gave-back close shows its closed trades and its open positions from entry', () => {
+    const record = {rows: [{session: '2026-11-13', best: -107001, close: -180584, given_back: 73583, recorded: true,
+      closed_net: 4779, open_from_entry: -185363}], basis: 'b'};
+    const t = text(renderWithQuery(<GaveBack record={record} />));
+    expect(t).toContain('closed +₹4,779 · open from entry −₹1,85,363');
+    const old = text(renderWithQuery(<GaveBack record={{rows: [{...record.rows[0], closed_net: null, open_from_entry: null}]}} />));
+    expect(old).not.toContain('open from entry');
+  });
+
   it('your day vs the ideas: yours and the paper ideas side by side', () => {
     const t = text(renderWithQuery(<DayVsIdeasView body={{yours: {trades: 2, wins: 1, losses: 1, net: -150},
       mia: {ideas_alerted: 4, t1_before_stop: 2, stopped: 1, open: 1, net_after_costs: 300}}} />));

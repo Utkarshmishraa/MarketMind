@@ -50,8 +50,10 @@ export function GttPlanBlock({plan, now}) {
   return <section className={styles.fileCard} data-testid="gtt-plan">
     <h4 className={styles.subHead}>System GTT plan <Chip tone="info">shadow</Chip><Help text={plan.label} /></h4>
     <dl className={styles.signals}>
-      <div><dt>Stop now</dt><dd className={styles.num} data-testid="gtt-trail-stop">{price(plan.trail_stop)}
+      {/* T-3876: the shadow plan's own trail is named as such; the stop in force (the card's) stands beside it */}
+      <div><dt>Shadow stop</dt><dd className={styles.num} data-testid="gtt-trail-stop">{price(plan.trail_stop)}
         {isNum(plan.initial_stop) && plan.initial_stop !== plan.trail_stop ? <small className={styles.dim}> from {price(plan.initial_stop)}</small> : null}</dd></div>
+      {isNum(plan.stop_in_force) ? <div><dt>Your stop in force</dt><dd className={styles.num} data-testid="gtt-stop-in-force">{price(plan.stop_in_force)}</dd></div> : null}
       <div><dt>Your GTT</dt><dd data-testid="gtt-yours">{yoursText(plan.yours)}</dd></div>
     </dl>
     <table className={styles.table} data-testid="gtt-lots">

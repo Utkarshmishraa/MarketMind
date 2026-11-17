@@ -161,10 +161,12 @@ def test_gave_back_record_newest_first_with_past_days_not_recorded(conn):
     out = keep_gains.gave_back_sessions(conn, "2026-10-06", A)
     assert [r["session"] for r in out["rows"]] == ["2026-10-05", "2026-10-01"]
     assert out["rows"][0] == {"session": "2026-10-05", "best": 8200.0, "best_at": iso("10:41"),
-                              "close": 3100.0, "given_back": 5100.0, "recorded": True}
+                              "close": 3100.0, "given_back": 5100.0, "recorded": True,
+                              "closed_net": None, "open_from_entry": None}   # T-3913: no kept split, none said
     assert out["account"] == A
     assert out["rows"][1] == {"session": "2026-10-01", "best": None, "best_at": None, "close": -450.5,
-                              "given_back": None, "recorded": False}
+                              "given_back": None, "recorded": False,
+                              "closed_net": None, "open_from_entry": None}
     for d in range(10, 25):
         keep_gains.record_best(conn, f"2026-09-{d}", 100.0, at("15:50", f"2026-09-{d}"), close=True, account=A)
     assert len(keep_gains.gave_back_sessions(conn, None, A)["rows"]) == keep_gains.GAVE_BACK_SESSIONS_SHOWN == 10

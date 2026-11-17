@@ -41,7 +41,8 @@ REENTRY_BASIS = ("your stored legs: a re-entry is a leg opened within the window
                  "a net above 0 after charges; open re-entries are not counted; legs with unknown P&L are left out and "
                  "counted")
 GAVE_BACK_BASIS = ("per session: the best point recorded by the trades service, the day net it closed with, and "
-                   "best minus close; sessions before recording began (31 Oct 2026) show their close only")
+                   "best minus close; the close is the trades closed that day plus the positions still open from their "
+                   "own entry, after charges; sessions before recording began (31 Oct 2026) show their close only")
 GAVE_BACK_SESSIONS_SHOWN = 10   # display: the Performance card's rows (owner brief, T-993 part 3)
 ADVISORY_TAIL = "A fact about your own trades, not advice; nothing is blocked."   # T-2691 (D-006)
 
@@ -237,12 +238,15 @@ def gave_back_sessions(conn, current_session: str | None, account: str,
     best = {r["session"]: dict(r) for r in conn.execute(
         "SELECT session, best, best_at, close, close_at, given_back FROM personal_day_best WHERE account=?",
         (account,)).fetchall()}
-    kept = {}
+    kept, parts = {}, {}
     for r in conn.execute("SELECT session, payload FROM personal_day_net WHERE account=?", (account,)).fetchall():
         try:
-            kept[r["session"]] = parse_number(json.loads(r["payload"]).get("value"))
+            payload = json.loads(r["payload"])
         except ValueError:
-            kept[r["session"]] = None
+            payload = {}
+        payload = payload if isinstance(payload, dict) else {}
+        kept[r["session"]] = parse_number(payload.get("value"))
+        parts[r["session"]] = close_parts(payload)
     rows = []
     for session in sorted(set(best) | set(kept), reverse=True):
         b = best.get(session)
@@ -254,12 +258,31 @@ def gave_back_sessions(conn, current_session: str | None, account: str,
         peak = parse_number(b.get("best")) if b else None
         if peak is not None and close is not None:
             peak = max(peak, close)
+        split = parts.get(session) or {}
+        if close is not None and kept.get(session) is not None and abs(close - kept[session]) > 0.01:
+            split = {}   # the kept split is of another figure than this close: not said
         rows.append({"session": session, "best": peak, "best_at": b.get("best_at") if b else None, "close": close,
                      "given_back": round(peak - close, 2) if peak is not None and close is not None else None,
-                     "recorded": peak is not None})
+                     "recorded": peak is not None,
+                     # T-3913: what the close adds: the trades closed that day, and the open positions from their entry
+                     "closed_net": split.get("closed_net"), "open_from_entry": split.get("open_from_entry")})
         if len(rows) >= limit:
             break
     return {"rows": rows, "account": account, "basis": GAVE_BACK_BASIS}
+
+
+def close_parts(payload: dict) -> dict:
+    """T-3913 (17 Nov 2026, Account B: close -1,80,584 on 13 Nov while that day's closed trades netted about +4,779): a
+    kept day net (fills_basis.day_net, DAY_NET_V2) = the legs closed that day, net of their charges, PLUS the legs still
+    open at its time, from their own entry, net of that day's charges on them. {closed_net, open_from_entry} from its own
+    ``closed_gross`` / ``charges_closed`` / ``value``; {} when the kept figure does not carry them (a tracked account's row,
+    an older payload): never guessed."""
+    value = parse_number(payload.get("value"))
+    gross, charges = parse_number(payload.get("closed_gross")), parse_number(payload.get("charges_closed"))
+    if value is None or gross is None or charges is None:
+        return {}
+    closed = round(gross - charges, 2)
+    return {"closed_net": closed, "open_from_entry": round(value - closed, 2)}
 
 
 # ── T-3432: migration 13, the day's best and kept day net per Kite account ───────────────────────────────────────────

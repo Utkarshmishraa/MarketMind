@@ -112,7 +112,10 @@ export function gaveBackRows(record) {
   const rows = (Array.isArray(g?.rows) ? g.rows : []).filter(obj).map(r => ({key: r.session, date: istDate(sessionNoon(r.session)),
     best: r.recorded ? sentenceMoney(num(r.best)) : 'not recorded',
     close: num(r.close) === null ? 'not kept' : sentenceMoney(num(r.close), {sign: true}),
-    gaveBack: r.recorded && num(r.given_back) !== null ? sentenceMoney(num(r.given_back)) : '—'}));
+    gaveBack: r.recorded && num(r.given_back) !== null ? sentenceMoney(num(r.given_back)) : '—',
+    // T-3913: what the close adds (the service's split): the trades closed that day and the positions open from entry
+    parts: num(r.closed_net) === null || num(r.open_from_entry) === null ? '' :
+      `closed ${sentenceMoney(num(r.closed_net), {sign: true})} · open from entry ${sentenceMoney(num(r.open_from_entry), {sign: true})}`}));
   return {rows, basis: g?.basis || '',
     empty: g ? 'No finished session recorded yet. The best point is recorded from the first live session after this change.'
       : 'The trades service did not send the per-session record.'};

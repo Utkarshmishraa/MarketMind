@@ -18,6 +18,7 @@ from shared.contracts.numeric import parse_number
 
 # the verdict's reason -> the open row's one status word (personal_rules.verdict_for)
 VERDICT_WORDS = {"STOP": "stop hit", "STOP_HIT_RECORDED": "stop hit", "ALL_TARGETS": "targets hit",
+                 "STOP_DOUBT": "price doubted",   # T-3910: a price through the stop the stop read does not believe
                  "TARGET_REACHED": "target hit", "WITHIN_RULES": "hold", "RULES_BROKEN_ADVISORY": "hold",
                  "HEDGE_LEG": "protection"}   # T-3356: a protective hedge leg (trades.hedges), judged by the pair
 CLOSED_DAYS = 30   # the closed trades listed: the last 30 calendar days (the list facts of each leg)
@@ -67,6 +68,8 @@ def open_row(item: dict) -> dict:
     verdict = item.get("verdict") or {}
     word = ("no stop" if stop is None else "stale" if now["word"] == "stale"
             else VERDICT_WORDS.get(verdict.get("reason"), "hold"))
+    if word == "stop hit" and verdict.get("back"):
+        word = "stop touched"   # T-3910: the stop was hit earlier and the price is back on its good side now
     hedge = item.get("hedge") if isinstance(item.get("hedge"), dict) else None
     protection = bool(hedge) and hedge.get("role") == "PROTECTION"
     if protection:   # T-3356: the protection leg shows the pair's stop and no money-at-its-own-stop line
@@ -88,7 +91,8 @@ def open_row(item: dict) -> dict:
             "plan": {k: user.get(k) for k in ("stop", "targets", "exit_at", "source")},   # your own plan (the form)
             "opened_at": item.get("opened_at"), "carried": bool(item.get("carried")), "word": word,
             # owner 9 Nov 2026: one line each, its sentence behind the ?
-            "keep": view_lines.keep(item), "alert": view_lines.latest_alert(item), "gift": view_lines.gift_leg(item),
+            # T-3874: a protection leg is judged by its pair's stop: no stop-keeps line of its own
+            "keep": None if protection or expired else view_lines.keep(item), "alert": view_lines.latest_alert(item), "gift": view_lines.gift_leg(item),
             "help": expired["text"] if expired else verdict.get("headline") or (risk.get("text") if stop is None else None),
             # T-3356: the protective hedge this leg belongs to (group id and role; the groups are the part's `groups`)
             "hedge": hedge, "stop_of": "pair" if protection else None,
@@ -99,7 +103,10 @@ def open_row(item: dict) -> dict:
             "estimate": view_file.estimate(item), "broken_count": len(verdict.get("rules_broken") or []),
             "file": view_file.file_facts(item),
             # T-3420: the system's shadow GTT plan (lots, trail stop, events) and You vs system; never an order
-            "gtt_plan": None if expired or protection else item.get("gtt_plan"),
+            # T-3876: the plan's trail is the shadow plan's own; the row's one stop in force rides with it, so the card
+            # never shows the shadow trail as a second "stop now"
+            "gtt_plan": None if expired or protection or not item.get("gtt_plan") else {
+                **item["gtt_plan"], "stop_in_force": stop},
             # T-3313: whose Kite account (only when more than one is registered: the tracker sets it then)
             **({"account": item["account"]} if item.get("account") else {})}
 
