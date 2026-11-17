@@ -70,10 +70,7 @@ class SourcesGate:
             return False
 
     async def _wait_one(self, name: str, url: str) -> None:
-        while True:
-            if await self._answers(url):
-                self.answered[name] = round(self.monotonic() - (self.started_at or 0.0), 1)
-                return
+        while not await self._answers(url):   # bounded: gives up once bound_s has passed
             if not self._said:   # the first source that did not answer: the one waiting line
                 self._said = True
                 _log.info("Waiting for %s to answer before the first passes (at most %g s)",
@@ -81,6 +78,7 @@ class SourcesGate:
             if self.monotonic() - (self.started_at or 0.0) >= self.bound_s:
                 return
             await self.sleep(EVERY_S)
+        self.answered[name] = round(self.monotonic() - (self.started_at or 0.0), 1)
 
     async def wait(self) -> None:
         """Wait until every source answered or ``bound_s`` passed; the lines are said once each."""
