@@ -55,10 +55,11 @@
 - T-3741 P1 (todo): Execution cost measured per alert: bid, ask and depth at fire and +10/+30/+60 s, the owner's real fill, and a…
 - … and 84 more (Development page)
 
-**Waits on the owner** (4; the Development page's Needs you rule):
+**Waits on the owner** (5; the Development page's Needs you rule):
 
 - D-38 (todo): Owner: GitHub branch rules for main and develop (PR required, no force push or delete)
 - D-39 (todo): D Owner decision: should a My-strategy alert end when the underlying closes back under its signal candle's cl…
+- D-40 (todo): D Owner decision: per-index liquidity floors for index option alerts, or one line 'this index's options are t…
 - T-3785 (in review): option pricing model: validated pricer, volatility surface per index, model-vs-market read
 - T-3842 (in review): A sent option alert stays 'Ready' while its own signal has failed: the re-check reads only the option's price
 
