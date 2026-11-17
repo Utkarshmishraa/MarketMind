@@ -130,9 +130,13 @@ def select_web(changed: list[str], sources: dict[str, str]) -> tuple[list[str], 
         if f in unit:
             vitest.add(f)
             continue
-        if not f.endswith(SRC_EXT):
+        if not f.endswith(SRC_EXT) or f not in sources:   # 17 Nov gate: a deleted file has nothing left to test
             continue
         v = _reach(f, rev) & unit
+        if not v:
+            # 17 Nov gate (7c2883c2): a file no module imports (server.mjs, the generated architecture.json) is tested by
+            # the unit tests that name it; only a file nothing reaches or names runs every vitest file
+            v = {t for t in unit if _mentions(sources[t], full) or _mentions(sources[t], f)}
         vitest |= v
         if not v:
             uncovered.append(full)
@@ -427,6 +431,9 @@ def impact(changed: list[str], read, listdir, diff: str = "", guards: tuple[str,
             continue
         if not area_of(f) or not f.endswith(SRC_EXT + (".ps1", ".sh", ".txt", ".toml", ".sql", ".ini", ".cfg")):
             continue
+        p = PurePosixPath(f)
+        if f not in listdir(f"{p.parent}/", (p.suffix,)):
+            continue   # 17 Nov gate (7c2883c2): a file the change deleted has no test to reach it (never a whole suite)
         hits: set[str] = set()
         if f.endswith(".py") and f.startswith(("core/", "ai/")):
             reached = _reach(f, rev)
@@ -577,6 +584,17 @@ def image_services(path: str, context: str = "") -> set[str]:
     if path.startswith("docs/") and any(re.search(r, path) for r in _doc_res(context)):
         out |= set(PY_SERVICES)
     return out
+
+
+IMAGE_RECIPE = ("deploy/docker/compose.yaml", "deploy/docker/context-paths.txt", "deploy/docker/Run-Docker.ps1")
+
+
+def enters_image(service: str, path: str, context: str = "") -> bool:
+    """Does ``path`` enter ``service``'s image (Get-MmImageInputs: its files, plus the build recipe every image shares)?
+    scripts/settings_overview.py asks it for ideas (T-2587: same code, earlier build); fails closed on the recipe."""
+    if path in IMAGE_RECIPE or path.startswith(EVERY_IMAGE_PREFIX):
+        return True
+    return service in image_services(path, context)
 
 
 def compose_readers(compose: str, needles: tuple[str, ...]) -> set[str]:

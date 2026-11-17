@@ -157,8 +157,10 @@ def fetch_live(base_url: str, timeout: float = 20.0) -> dict:
 
 def ideas_code_unchanged(built: str, expected: str, *, repo: Path = ROOT, run=subprocess.run) -> bool | None:
     """T-2587: True when no file that enters the ideas image changed between the commit ideas was built from and the
-    recorded commit (git diff, mapped by hotfix_plan.services_of: ideas' own paths, shared core code, or anything
-    unknown counts as changed); False when one did; None when git cannot tell (an unknown commit): never assumed."""
+    recorded commit (git diff, mapped by hotfix_plan.enters_image: what the ideas image is built from, the build recipe
+    included); False when one did; None when git cannot tell (an unknown commit): never assumed.
+    T-3802 (17 Nov): hotfix_plan.services_of went with the hotfix lane, so `mm start`'s readiness check raised
+    AttributeError here; it now asks the one image-inputs rule the in-session deploy reads."""
     sha = re.compile(r"[0-9a-f]{7,40}")
     if not (sha.fullmatch(built or "") and sha.fullmatch(expected or "")):
         return None
@@ -170,7 +172,11 @@ def ideas_code_unchanged(built: str, expected: str, *, repo: Path = ROOT, run=su
     if out.returncode != 0:
         return None
     plan = _hotfix_plan()
-    return not any(plan.services_of(p) & {"ideas", "*shared", "*unknown"} for p in out.stdout.splitlines() if p.strip())
+    try:
+        context = (repo / "deploy" / "docker" / "context-paths.txt").read_text(encoding="utf-8")
+    except OSError:
+        context = ""
+    return not any(plan.enters_image("ideas", p.strip(), context) for p in out.stdout.splitlines() if p.strip())
 
 
 def _hotfix_plan():

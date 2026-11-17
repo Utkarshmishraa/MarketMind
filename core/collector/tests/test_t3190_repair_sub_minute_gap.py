@@ -17,6 +17,20 @@ from collector.store import ParquetStore
 from collector.types import Bar
 
 DAY = date(2026, 11, 2)
+
+
+def fixed_clock(at: datetime):
+    """repair_bars reads datetime.now(IST); a subclass whose now() is ``at`` (17 Nov: the real clock made --apply fail
+    inside every session, where the change freeze refuses it)."""
+    class _Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return at.astimezone(tz) if tz else at
+    return _Clock
+
+
+OFF_MARKET = datetime(2026, 11, 3, 20, 0, tzinfo=IST)     # Tuesday evening, after the session
+IN_SESSION = datetime(2026, 11, 3, 11, 0, tzinfo=IST)     # Tuesday 11:00, inside the change freeze
 T0 = datetime(2026, 11, 2, 11, 0, tzinfo=IST)
 
 
@@ -80,6 +94,7 @@ def _setup(tmp_path, monkeypatch):
     monkeypatch.setattr(instruments.IdentityBook, "for_day",
                         classmethod(lambda cls, *a, **k: SimpleNamespace(by_token={}, source="none")))
     monkeypatch.setattr(shared.data_dirs, "BACKTEST_DATA_DIR", data)
+    monkeypatch.setattr(repair_bars, "datetime", fixed_clock(OFF_MARKET))
     return store
 
 

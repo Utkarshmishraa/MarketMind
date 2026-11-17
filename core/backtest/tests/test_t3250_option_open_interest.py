@@ -91,7 +91,21 @@ def test_option_minute_fetch_asks_open_interest_and_stores_it_per_bar(tmp_path, 
 
 
 def test_cash_and_index_kinds_still_ask_without_open_interest():
+    # the pacer reads the fixed off-market clock (17 Nov: on the real clock this failed inside every session)
     market = Market()
-    rows = asyncio.run(bt_data._historical(market, "", {}, bt_data.Pacer(config()), 256265, "day",
+    rows = asyncio.run(bt_data._historical(market, "", {}, bt_data.Pacer(config(), now=lambda: NOW), 256265, "day",
                                            datetime(2026, 11, 1, tzinfo=IST), NOW, 1900, config()))
     assert "oi" not in market.asked[0][1] and all(len(r) == 6 for r in rows)
+
+
+def test_inside_the_session_the_pacer_stops_the_fetch_before_any_request():
+    market = Market()
+    in_session = datetime(2026, 11, 13, 11, 0, tzinfo=IST)                   # Friday 13 Nov 2026, a trading day
+    try:
+        asyncio.run(bt_data._historical(market, "", {}, bt_data.Pacer(config(), now=lambda: in_session), 256265, "day",
+                                        datetime(2026, 11, 1, tzinfo=IST), NOW, 1900, config()))
+    except bt_data.BlackoutReached:
+        pass
+    else:
+        raise AssertionError("an in-session fetch was not stopped")
+    assert market.asked == []
