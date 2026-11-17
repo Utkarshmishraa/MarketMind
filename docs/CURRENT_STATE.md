@@ -14,16 +14,16 @@
 | ideas | `44b5c49f` | 17 Nov 08:50 IST | hotfix of 44b5c49f, check passed |
 | jobs | `fcd35c02` | 17 Nov 06:52 IST | deploy/gate of fcd35c02, check passed |
 | market-data | `fcd35c02` | 17 Nov 06:52 IST | deploy/gate of fcd35c02, check passed |
-| trades | `7f14c92f` | 17 Nov 08:51 IST | hotfix of 7f14c92f, check passed |
-| web | `4ab08bc6` | 17 Nov 08:40 IST | hotfix of 4ab08bc6, check passed |
+| trades | `cf875b8e` | 17 Nov 09:09 IST | hotfix of cf875b8e, check passed |
+| web | `3e7ee7fc` | 17 Nov 09:12 IST | hotfix of 3e7ee7fc, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
-- 17 Nov 08:51 IST · `7f14c92f` · hotfix: trades, check passed · trades at 7f14c92f; no ticket names this commit
-- 17 Nov 08:50 IST · `44b5c49f` · hotfix: ideas, check passed · ideas at 44b5c49f; no ticket names this commit
-- 17 Nov 08:40 IST · `4ab08bc6` · hotfix: web, check passed · web at 4ab08bc6; no ticket names this commit
-- 17 Nov 08:11 IST · `9767d263` · hotfix: web, check passed · T-3799, T-3800
-- 17 Nov 06:59 IST · `25013b04` · deployed (web), check passed · web at 25013b04; no ticket names this commit
+- 17 Nov 09:12 IST · `3e7ee7fc` · hotfix: web, check passed · web at 3e7ee7fc; no ticket names this commit
+- 17 Nov 09:09 IST · `cf875b8e` · hotfix: trades, check passed · trades at cf875b8e; no ticket names this commit
+- 17 Nov 09:06 IST · `0eda396e` · hotfix: web, check passed · web at 0eda396e; no ticket names this commit
+- 17 Nov 09:04 IST · `86a8849e` · hotfix: web, check passed · T-3814
+- 17 Nov 08:58 IST · `49e2c9df` · hotfix: web, check passed · web at 49e2c9df; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (66):
@@ -55,14 +55,13 @@
 - T-3741 P1 (todo): Execution cost measured per alert: bid, ask and depth at fire and +10/+30/+60 s, the owner's real fill, and a…
 - … and 41 more (Development page)
 
-**Waits on the owner** (4; the Development page's Needs you rule):
+**Waits on the owner** (3; the Development page's Needs you rule):
 
 - D-38 (todo): Owner: GitHub branch rules for main and develop (PR required, no force push or delete)
 - T-3740 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
 - T-3785 (in review): option pricing model: validated pricer, volatility surface per index, model-vs-market read
-- T-3806 (in progress): Backtest tests what it can: point-in-time F&O list, contract catalogue and lot sizes from stored exchange fil…
 
-**In-session checks pending** (25; open tickets whose notes say Monday or in session):
+**In-session checks pending** (26; open tickets whose notes say Monday or in session):
 
 - T-3716 (in review): WORKSTREAM C · AI and model tuning on evidence: numeric model report, 50-case review, error review, live-fact…
 - T-3728 (in review): UI refinement of every page: one design, Ideas by kind, one alert surface, Home index switcher
@@ -86,9 +85,10 @@
 - T-3793 (in review): phone width: Option chain tables section and Home index switcher run past the right edge (cut off)
 - T-3801 (in review): Research > Jump risk and Companies tabs show real content (today both are empty)
 - T-3802 (in progress): deploys are allowed in market hours for the app services; only the collector is blocked (market-data needs th…
-- T-3804 (in progress): WSL sized for the time of day: small in market hours, large for the night jobs, switched automatically
+- T-3804 (in review): WSL sized for the time of day: small in market hours, large for the night jobs, switched automatically
 - T-3806 (in progress): Backtest tests what it can: point-in-time F&O list, contract catalogue and lot sizes from stored exchange fil…
-- T-3809 (in progress): System page clean: every failed, late or over-limit item of 17 Nov fixed at its cause (external copy, stores…
+- T-3809 (in review): System page clean: every failed, late or over-limit item of 17 Nov fixed at its cause (external copy, stores…
+- … and 1 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
