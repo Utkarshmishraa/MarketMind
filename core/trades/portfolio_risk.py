@@ -41,12 +41,13 @@ from typing import Any, Callable
 
 import httpx
 import yaml
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, Query
 
 from config_cache import load_yaml
 from shared.contracts import correlation
 from shared.contracts import strategy_math as sm
 from shared.contracts.kite_names import is_index
+from shared.contracts.kite_session import ACCOUNT_CHOICE_PATTERN, account_meta, account_scope
 from shared.session import IST, SYSTEM_CLOCK
 from trades import hedges, portfolio_stress
 from trades.at_open import leg_beta, underlying_name
@@ -526,16 +527,20 @@ class PortfolioRisk:
             mine = [{**p, "account": tracked_tag(p.get("position_key"))} for p in positions
                     if (p.get("account_id") or "primary") == account]
             [block] = self.margins.annotate([{"legs": [str(p["id"]) for p in mine]}], mine)
-            out[account] = {**block["margin"], "legs": len(mine),
+            out[account] = {**block["margin"], "legs": len(mine), "account": account_meta(account),   # T-3811: its name
                             "basis": "Kite's basket margin calculation of this account's open legs now (a "
                                      "calculation; nothing is ordered)"}
         return out
 
-    def read(self, now: datetime | None = None) -> dict:
+    def read(self, now: datetime | None = None, accounts: tuple[str, ...] | None = None) -> dict:
+        """T-3811 (live 17 Nov: the card spoke of BANKNIFTY legs the Open list of account B did not show): with
+        ``accounts`` (kite_session.account_scope of the page's A / B / Both choice) only those accounts' open legs are
+        read, and the answer names them (``accounts``); None reads every account's (the old answer)."""
         now = now or self.clock.now()
         today = now.astimezone(IST).date()
         positions = [p for p in self.tracker._stored_open().values()
-                     if contract_expired(p, now, self.tracker.cfg) is None]
+                     if contract_expired(p, now, self.tracker.cfg) is None
+                     and (accounts is None or (p.get("account_id") or "primary") in accounts)]
         view = self.book.view(now)
         groups = [{"id": s["strategy_id"], "label": s.get("structure"), "origin": s.get("origin"),
                    "leg_ids": [leg["leg_ref"] for leg in s["legs"] if leg["ref_kind"] == "PERSONAL_LEG"]}
@@ -544,8 +549,13 @@ class PortfolioRisk:
         closes = self.closes_for(sorted(set(roots) | {REFERENCE}), today) if roots else {}
         sectors = self.sectors_for(roots, today) if roots else {}
         margins = self.margins_for(positions) if positions else {}
-        return assess(positions, groups, now, closes=closes, sectors=sectors, margins=margins,
-                      sessions=correlation_sessions(), event_inputs=self.event_inputs(positions, roots, now))
+        legs = {str(p.get("id")) for p in positions}
+        groups = [g for g in groups if accounts is None or any(str(i) in legs for i in g["leg_ids"])]
+        out = assess(positions, groups, now, closes=closes, sectors=sectors, margins=margins,
+                     sessions=correlation_sessions(), event_inputs=self.event_inputs(positions, roots, now))
+        if accounts is not None:
+            out["accounts"] = [account_meta(a) for a in accounts]
+        return out
 
     def event_inputs(self, positions: list[dict], roots: list[str], now: datetime) -> dict | None:
         """T-3517: one event read for the open legs: their underlyings, to the last expiry, since the first entry."""
@@ -563,9 +573,14 @@ def portfolio_risk_router(engine: PortfolioRisk) -> APIRouter:
     router = APIRouter()
 
     @router.get(ROUTE)
-    async def portfolio_risk() -> dict[str, Any]:
-        """Net Greeks, concentration, one combined stress, margin now and hedge effect. Information only."""
-        return await asyncio.to_thread(engine.read)
+    async def portfolio_risk(account: str | None = Query(default=None, pattern=ACCOUNT_CHOICE_PATTERN)) -> dict[str, Any]:
+        """Net Greeks, concentration, one combined stress, margin now and hedge effect. Information only. T-3811:
+        ``account`` (a | b | both, the page's selector) reads only the chosen accounts' open legs."""
+        try:
+            ids = account_scope(account) if account is not None else None
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return await asyncio.to_thread(engine.read, None, ids)
 
     return router
 
