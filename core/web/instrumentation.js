@@ -7,5 +7,7 @@ export async function onRequestError(error, request, context) {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
     const { reportServerError } = await import('./lib/server/server-errors.server.js');
     reportServerError(error, request, context);   // not awaited: the error answer never waits for the log row
+    // T-3807: one plain line in docker logs web too (server.mjs's lib/server-log.mjs instance); the stack stays central
+    globalThis[Symbol.for('marketmind.webLog')]?.serverError({ path: request?.path, kind: context?.routeType, name: error?.name });
   }
 }

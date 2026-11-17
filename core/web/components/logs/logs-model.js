@@ -10,12 +10,23 @@ export const WINDOWS = Object.freeze([
 ]);
 // UI refinement L3 (review of 16 Nov 2026: the list was mostly 7,305 market-data info lines): the page opens on warnings
 // and errors; Everything is one choice away
+// T-3807 (owner 17 Nov 2026: "(info, warn, alert) levels"): the three owner levels every service logs (the server maps each
+// row: shared/observability/levels.py, the row's owner_level): Alert = the owner must act, Warning = degraded and carrying
+// on, Info = normal work
 export const LEVEL_CHOICES = Object.freeze([
-  {id: 'WARNING', label: 'Warnings and errors'}, {id: 'ERROR', label: 'Errors only'}, {id: '', label: 'Everything'},
+  {id: 'WARN', label: 'Warnings and alerts'}, {id: 'ALERT', label: 'Needs you'}, {id: '', label: 'Everything'},
 ]);
-export const DEFAULT_LEVEL = 'WARNING';
-const LEVEL_WORDS = {CRITICAL: 'Critical', ERROR: 'Error', WARNING: 'Warning', INFO: 'Info', DEBUG: 'Debug'};
-const LEVEL_TONE = {CRITICAL: 'crit', ERROR: 'crit', WARNING: 'act', INFO: 'info', DEBUG: 'info'};
+export const DEFAULT_LEVEL = 'WARN';
+const LEVEL_WORDS = {ALERT: 'Alert', WARN: 'Warning', CRITICAL: 'Critical', ERROR: 'Error', WARNING: 'Warning', INFO: 'Info', DEBUG: 'Debug'};
+const LEVEL_TONE = {ALERT: 'crit', WARN: 'act', CRITICAL: 'crit', ERROR: 'crit', WARNING: 'act', INFO: 'info', DEBUG: 'info'};
+
+/** The level a row shows: its owner level (T-3807), else the logged level of an older answer. */
+export const rowLevel = (row) => row?.owner_level || row?.level;
+/** The line list's title for the chosen level. */
+export const levelTitle = (level) => {
+  const choice = LEVEL_CHOICES.find((c) => c.id === level && c.id);
+  return `${choice ? choice.label : 'All lines'}, newest first`;
+};
 const SERVICE_WORDS = {web: 'Web app', broker: 'Broker', ideas: 'Ideas', trades: 'Trades', 'market-data': 'Market data',
   jobs: 'Jobs', collector: 'Collector', watchdog: 'Watchdog', deploy: 'Deploys', ai: 'AI'};
 const PROGRAM_WORDS = {SERVER: 'broker service', ORCHESTRATOR: 'ideas service', TRACKER: 'trades service',
@@ -167,7 +178,7 @@ export function rowFacts(row) {
   const facts = [
     ['Service', serviceWord(row.service)],
     ['From', programWord(row.program)],
-    ['Level', levelWord(row.level)],
+    ['Level', levelWord(rowLevel(row))],
     ...(row.logger ? [['Code area', row.logger]] : []),
     ...(row.request_id ? [['Request', row.request_id]] : []),
     ...(row.message ? [['As logged', String(row.message)]] : []),   // T-3640: the raw text, as the service wrote it

@@ -31,9 +31,9 @@ describe('L1 / L2 / L4: one plain sentence per logged line', () => {
 });
 
 describe('L3: warnings and errors first; heartbeats folded per minute', () => {
-  it('the page opens on warnings and errors', () => {
-    expect(DEFAULT_LEVEL).toBe('WARNING');
-    expect(LEVEL_CHOICES[0].id).toBe('WARNING');
+  it('the page opens on warnings and alerts (T-3807: the three owner levels)', () => {
+    expect(DEFAULT_LEVEL).toBe('WARN');
+    expect(LEVEL_CHOICES[0].id).toBe('WARN');
   });
 
   it('two info lines alternating within a minute fold into one counted row each', () => {

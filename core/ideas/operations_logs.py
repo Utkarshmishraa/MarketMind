@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from shared.observability.client import sanitize
+from shared.observability.levels import OWNER_LEVELS, at_least, owner_level   # T-3807: the one INFO/WARN/ALERT map
 from shared.observability.redact import redact_text
 
 from ideas.clock import IST
@@ -212,6 +213,17 @@ def restart_rows(conn, start: datetime, end: datetime) -> list[dict]:
     return out
 
 
+def row_owner_level(row: dict) -> str:
+    """T-3807: the owner level of one row: the one its service stored (shared.observability CentralHandler), else
+    mapped from its Python level, event and fields (older rows, incidents, deploys, restarts)."""
+    data = row.get("data") if isinstance(row.get("data"), dict) else {}
+    stored = str(data.get("owner_level") or "").upper()
+    if stored in OWNER_LEVELS:
+        return stored
+    fields = {"severity": data.get("severity"), **(data.get("fields") if isinstance(data.get("fields"), dict) else {})}
+    return owner_level(row.get("level"), event=row.get("event"), fields=fields)
+
+
 def _matches(row: dict, services: set[str] | None, min_rank: int | None, query: str | None) -> bool:
     if services and row["service"] not in services:
         return False
@@ -323,11 +335,14 @@ def read(connect: Callable, state_dir: Path, *, service: str | None = None, leve
          since: str | None = None, until: str | None = None, q: str | None = None, limit: int = DEFAULT_LIMIT,
          now: datetime | None = None, scan: int = SCAN_MAX) -> dict[str, Any]:
     """The Logs page's one read (module doc). ``service``: comma-separated compose names; ``level``: the lowest level
-    shown (WARNING = warnings, errors and critical). ValueError on a bad window or level."""
+    shown: an owner level (T-3807: ALERT = needs you, WARN = warnings and alerts, INFO = everything) or a Python level
+    (WARNING = warnings, errors and critical). Every row carries its ``owner_level``. ValueError on a bad window or
+    level."""
     now = now or datetime.now(timezone.utc)
     start, end, label = window(since, until, now)
-    min_level = level_name(level) if level else None
-    if level and min_level is None:
+    owner_min = str(level).strip().upper() if level and str(level).strip().upper() in OWNER_LEVELS else None
+    min_level = level_name(level) if level and not owner_min else None
+    if level and not owner_min and min_level is None:
         raise ValueError(f"unknown level {level!r}")
     services = {s.strip().lower() for s in (service or "").split(",") if s.strip()} or None
     query = (q or "").strip().lower()[:200] or None
@@ -338,18 +353,20 @@ def read(connect: Callable, state_dir: Path, *, service: str | None = None, leve
     rows += incident_rows(state_dir, start, end) + deploy_rows(state_dir, start, end)
     rows.sort(key=lambda r: r["at"] or "", reverse=True)
     rows = [_redacted(r) for r in rows]
+    for row in rows:
+        row["owner_level"] = row_owner_level(row)
     counts: dict[str, dict[str, int]] = {name: {} for name in SERVICES}
     for row in rows:
         per = counts.setdefault(row["service"], {})
         per[row["level"]] = per.get(row["level"], 0) + 1
     min_rank = _RANK[min_level] if min_level else None
-    shown = [r for r in rows if _matches(r, services, min_rank, query)]
+    shown = [r for r in rows if _matches(r, services, min_rank, query) and at_least(r["owner_level"], owner_min)]
     errors = [r for r in rows if _RANK[r["level"]] >= _RANK["ERROR"] and r["kind"] != "incident"
               and _matches(r, services, None, query)]
     incidents = [r for r in rows if r["kind"] == "incident" and _matches(r, services, None, query)]
     return {"generated_at": now.isoformat(),
             "window": {"since": start.isoformat(), "until": end.isoformat(), "label": label},
-            "filters": {"service": sorted(services) if services else None, "level": min_level, "q": query,
+            "filters": {"service": sorted(services) if services else None, "level": owner_min or min_level, "q": query,
                         "limit": limit},
             "items": shown[:limit], "matched": len(shown),
             "pinned": {"errors": errors[:PINNED_MAX], "errors_total": len(errors),
