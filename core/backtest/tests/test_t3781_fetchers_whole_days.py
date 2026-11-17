@@ -174,6 +174,28 @@ def test_vix_replaces_the_provisional_evening_close_once_and_then_asks_nothing(t
     assert market.reads == []                                                # old code: two Kite reads
 
 
+def test_vix_first_run_with_a_stored_history_rewrites_no_final_session(tmp_path):
+    """Review S3. First fix: with no answer record yet every stored session was due, and the run rewrote every stored
+    bar. Now the record is seeded from the stored files: only the newest stored day candle (the one evening read that
+    may be provisional) and the sessions still missing are asked."""
+    from backtest.tools import vix_history as vh
+    stored = ["2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05"]
+    for interval in ("day", "5minute"):
+        stamp = "00:00" if interval == "day" else "09:15"
+        vh.append_bars(interval, [[f"{d}T{stamp}:00+0530", 15.0, 15.0, 15.0, 15.0, 0] for d in stored], tmp_path)
+    market = VixMarket()
+    for d in stored + ["2026-11-06"]:
+        market.set(d, 20.0)                                                  # Kite answers other values for all
+    asyncio.run(vh.main(SESSION, SESSION, client_factory=market.factory(), out=tmp_path, now=NEXT_WEEK))
+    assert sorted(market.reads) == [("5minute", "2026-11-06 00:00:00", "2026-11-06 23:59:59"),
+                                    ("day", "2026-11-05 00:00:00", "2026-11-06 23:59:59")]
+    day = {r["ts"].date().isoformat(): r["close"] for r in vh.load_vix("2026-11-02", "2026-11-06", out=tmp_path)}
+    assert day == {"2026-11-02": 15.0, "2026-11-03": 15.0, "2026-11-04": 15.0, "2026-11-05": 20.0, "2026-11-06": 20.0}
+    five = {r["ts"].date().isoformat(): r["close"]
+            for r in vh.load_vix("2026-11-02", "2026-11-06", interval="5minute", out=tmp_path)}
+    assert all(five[d] == 15.0 for d in stored) and five["2026-11-06"] == 20.0   # no final 5-minute bar rewritten
+
+
 # ------------------------------------------------------------------------------------------- the day close re-read
 def test_the_day_close_reread_asks_whole_days(tmp_path, monkeypatch):
     """Old code: 09:15 to 15:40 (a day window not at midnight / 23:59:59): an exact window at market-data, so once the

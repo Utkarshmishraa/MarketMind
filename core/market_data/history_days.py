@@ -318,6 +318,9 @@ def _writer(path: Path) -> ThreadPoolExecutor:
         return pool
 
 
+_PIECE = "token = ? AND interval = ? AND oi = ? AND day = ?"   # the WHERE of one piece (history_days, history_days_batch)
+
+
 class DiskStore:
     """Held pieces in SQLite (shared pool: WAL, synchronous=NORMAL, busy_timeout). One writer thread per file does every
     write, in order; loads run on a reader thread (T-3019) and never queue behind the writes of other instruments."""
@@ -326,13 +329,19 @@ class DiskStore:
         token TEXT NOT NULL, interval TEXT NOT NULL, oi INTEGER NOT NULL, day TEXT NOT NULL,
         lo TEXT NOT NULL, hi TEXT NOT NULL, settled TEXT NOT NULL, fetched_at REAL NOT NULL,
         candles BLOB NOT NULL, rows INTEGER NOT NULL, bytes INTEGER NOT NULL, used_at REAL NOT NULL,
-        batch INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY (token, interval, oi, day)) WITHOUT ROWID;
         CREATE INDEX IF NOT EXISTS history_days_used ON history_days (used_at);
         CREATE TABLE IF NOT EXISTS history_asked (
         token TEXT NOT NULL, interval TEXT NOT NULL, oi INTEGER NOT NULL, day TEXT NOT NULL,
         state TEXT NOT NULL, asked_at TEXT NOT NULL,
+        PRIMARY KEY (token, interval, oi, day)) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS history_days_batch (
+        token TEXT NOT NULL, interval TEXT NOT NULL, oi INTEGER NOT NULL, day TEXT NOT NULL,
         PRIMARY KEY (token, interval, oi, day)) WITHOUT ROWID;"""
+    # T-3781 review S1: the batch budget's flag lives in its own table (a row = a piece stored for batch callers only),
+    # so ``history_days`` keeps its shape: the image before it (positional 12-value insert) still writes after a
+    # rollback. That image never touches this table; rows whose piece is gone are cleared on the next start (_ready).
+    BATCH_JOIN = "history_days_batch b JOIN history_days d USING (token, interval, oi, day)"
 
     def __init__(self, path: Path, max_bytes: int, clock=time.time):
         self.path, self.max_bytes, self.clock = Path(path), max_bytes, clock
@@ -355,10 +364,11 @@ class DiskStore:
     def _ready(self, conn) -> None:
         if self.bytes is None:
             conn.executescript(self.SCHEMA)
-            if "batch" not in {row[1] for row in conn.execute("PRAGMA table_info(history_days)")}:
-                # a store written before the batch budget: every piece counts as the main set's (nothing evicted)
-                conn.execute("ALTER TABLE history_days ADD COLUMN batch INTEGER NOT NULL DEFAULT 0")
-            self.batch_bytes = int(conn.execute("SELECT COALESCE(SUM(bytes), 0) FROM history_days WHERE batch = 1")
+            # flags of pieces deleted meanwhile (by an older image after a rollback) are cleared
+            conn.execute("DELETE FROM history_days_batch WHERE NOT EXISTS (SELECT 1 FROM history_days d WHERE "
+                         "d.token = history_days_batch.token AND d.interval = history_days_batch.interval AND "
+                         "d.oi = history_days_batch.oi AND d.day = history_days_batch.day)")
+            self.batch_bytes = int(conn.execute(f"SELECT COALESCE(SUM(d.bytes), 0) FROM {self.BATCH_JOIN}")
                                    .fetchone()[0])
             self.bytes = int(conn.execute("SELECT COALESCE(SUM(bytes), 0) FROM history_days").fetchone()[0])
             self.asked_rows = int(conn.execute("SELECT COUNT(*) FROM history_asked").fetchone()[0])
@@ -428,11 +438,10 @@ class DiskStore:
             conn.executemany("UPDATE history_days SET used_at = ? WHERE token = ? AND interval = ? AND oi = ? AND "
                              "day = ?", rows)
             for key in promote:
-                hit = conn.execute("SELECT bytes FROM history_days WHERE token = ? AND interval = ? AND oi = ? AND "
-                                   "day = ? AND batch = 1", key).fetchone()
+                hit = conn.execute(f"SELECT d.bytes FROM {self.BATCH_JOIN} WHERE b.token = ? AND b.interval = ? AND "
+                                   "b.oi = ? AND b.day = ?", key).fetchone()
                 if hit is not None:
-                    conn.execute("UPDATE history_days SET batch = 0 WHERE token = ? AND interval = ? AND oi = ? AND "
-                                 "day = ?", key)
+                    conn.execute("DELETE FROM history_days_batch WHERE %s" % _PIECE, key)
                     self.batch_bytes -= int(hit[0])
 
     def load(self, base: tuple, first: date, last: date) -> dict[date, Piece]:
@@ -480,17 +489,22 @@ class DiskStore:
             self._ready(conn)
             for day, piece in pieces.items():
                 blob = zlib.compress(json.dumps(piece.candles, separators=(",", ":")).encode(), 6)
-                old = conn.execute("SELECT bytes, batch FROM history_days WHERE token = ? AND interval = ? AND oi = ? "
-                                   "AND day = ?", (token, interval, oi, day.isoformat())).fetchone()
+                key = (token, interval, oi, day.isoformat())
+                old = conn.execute("SELECT bytes FROM history_days WHERE %s" % _PIECE, key).fetchone()
+                was_batch = old is not None and conn.execute(
+                    "SELECT 1 FROM history_days_batch WHERE %s" % _PIECE, key).fetchone() is not None
                 size = len(blob) + ROW_OVERHEAD_BYTES
-                flag = int(batch and (old is None or bool(old[1])))
+                flag = batch and (old is None or was_batch)
                 conn.execute("INSERT OR REPLACE INTO history_days (token, interval, oi, day, lo, hi, settled, "
-                             "fetched_at, candles, rows, bytes, used_at, batch) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
-                             "?, ?, ?)",
-                             (token, interval, oi, day.isoformat(), piece.lo.isoformat(), piece.hi.isoformat(),
-                              piece.settled.isoformat(), piece.fetched_at, blob, len(piece.candles), size, now, flag))
+                             "fetched_at, candles, rows, bytes, used_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                             (*key, piece.lo.isoformat(), piece.hi.isoformat(), piece.settled.isoformat(),
+                              piece.fetched_at, blob, len(piece.candles), size, now))
+                if flag:
+                    conn.execute("INSERT OR IGNORE INTO history_days_batch VALUES (?, ?, ?, ?)", key)
+                elif was_batch:
+                    conn.execute("DELETE FROM history_days_batch WHERE %s" % _PIECE, key)
                 self.bytes += size - (int(old[0]) if old else 0)
-                self.batch_bytes += size * flag - (int(old[0]) if old and old[1] else 0)
+                self.batch_bytes += (size if flag else 0) - (int(old[0]) if was_batch else 0)
             self._trim(conn)
 
     def holds_token(self, token: str) -> bool:
@@ -504,13 +518,32 @@ class DiskStore:
         """T-2636: every held piece of ``token`` (all intervals, oi flags, days) deleted; returns the rows deleted."""
         with self._connect() as conn:
             self._ready(conn)
-            gone = conn.execute("SELECT COUNT(*), COALESCE(SUM(bytes), 0), COALESCE(SUM(bytes * batch), 0) FROM "
-                                "history_days WHERE token = ?", (token,)).fetchone()
+            gone = conn.execute("SELECT COUNT(*), COALESCE(SUM(bytes), 0) FROM history_days WHERE token = ?",
+                                (token,)).fetchone()
+            gone_batch = int(conn.execute(f"SELECT COALESCE(SUM(d.bytes), 0) FROM {self.BATCH_JOIN} WHERE b.token = ?",
+                                          (token,)).fetchone()[0])
+            conn.execute("DELETE FROM history_days_batch WHERE token = ?", (token,))
             conn.execute("DELETE FROM history_days WHERE token = ?", (token,))
             conn.execute("DELETE FROM history_asked WHERE token = ?", (token,))
             self.asked_rows = int(conn.execute("SELECT COUNT(*) FROM history_asked").fetchone()[0])
             self.bytes -= int(gone[1])
-            self.batch_bytes -= int(gone[2])
+            self.batch_bytes -= gone_batch
+            return int(gone[0])
+
+    def drop_base(self, base: tuple) -> int:
+        """T-3781 review S2: every held piece (and answer record) of one (token, interval, oi) deleted; returns the rows."""
+        where, args = "token = ? AND interval = ? AND oi = ?", tuple(base)
+        with self._connect() as conn:
+            self._ready(conn)
+            gone = conn.execute(f"SELECT COUNT(*), COALESCE(SUM(bytes), 0) FROM history_days WHERE {where}",
+                                args).fetchone()
+            gone_batch = int(conn.execute(f"SELECT COALESCE(SUM(d.bytes), 0) FROM {self.BATCH_JOIN} WHERE b.token = ? "
+                                          "AND b.interval = ? AND b.oi = ?", args).fetchone()[0])
+            for table in ("history_days", "history_days_batch", "history_asked"):
+                conn.execute(f"DELETE FROM {table} WHERE {where}", args)
+            self.asked_rows = int(conn.execute("SELECT COUNT(*) FROM history_asked").fetchone()[0])
+            self.bytes -= int(gone[1])
+            self.batch_bytes -= gone_batch
             return int(gone[0])
 
     def _trim(self, conn) -> None:
@@ -518,20 +551,22 @@ class DiskStore:
         of it; then, while the store is over its bound, least recently used pieces out (batch pieces first) until it is
         under 90 % of it."""
         if self.batch_bytes > self.batch_max:
-            self._evict(conn, "SELECT token, interval, oi, day, bytes, batch FROM history_days WHERE batch = 1 ORDER BY "
-                              "used_at", lambda: self.batch_bytes <= int(self.batch_max * 0.9))
+            self._evict(conn, f"SELECT d.token, d.interval, d.oi, d.day, d.bytes, 1 FROM {self.BATCH_JOIN} ORDER BY "
+                              "d.used_at", lambda: self.batch_bytes <= int(self.batch_max * 0.9))
         if self.bytes > self.max_bytes:
-            self._evict(conn, "SELECT token, interval, oi, day, bytes, batch FROM history_days ORDER BY batch DESC, "
-                              "used_at", lambda: self.bytes <= int(self.max_bytes * 0.9))
+            self._evict(conn, "SELECT d.token, d.interval, d.oi, d.day, d.bytes, b.token IS NOT NULL AS batch FROM "
+                              "history_days d LEFT JOIN history_days_batch b USING (token, interval, oi, day) ORDER BY "
+                              "batch DESC, d.used_at", lambda: self.bytes <= int(self.max_bytes * 0.9))
 
     def _evict(self, conn, query: str, done) -> None:
         for key in conn.execute(query).fetchall():
             if done():
                 break
-            conn.execute("DELETE FROM history_days WHERE token = ? AND interval = ? AND oi = ? AND day = ?",
-                         tuple(key[:4]))
+            conn.execute("DELETE FROM history_days WHERE %s" % _PIECE, tuple(key[:4]))
+            if key[5]:
+                conn.execute("DELETE FROM history_days_batch WHERE %s" % _PIECE, tuple(key[:4]))
+                self.batch_bytes -= int(key[4])
             self.bytes -= int(key[4])
-            self.batch_bytes -= int(key[4]) if key[5] else 0
             self.evicted += 1
 
 
@@ -913,22 +948,31 @@ class HistoryDays:
         compared = [(o, c) for o, c in zip(opens, fresh) if len(c) > 4 and o in held]
         moved = [c for o, c in compared if candle_readjusted(held[o], c)]
         # T-2639: no held completed bar fell in the re-read range, yet the token holds other pieces (older days, other
-        # intervals, exact windows): a move cannot be checked, so the token is treated as re-adjusted (dropped, the
-        # body says readjusted) rather than serving held days that may predate an adjustment next to fresh ones.
-        unverified = not compared and await self._holds_token(base[0])
-        if moved or unverified:
-            self.counters["readjusted" if moved else "readjust_unverified"] += 1
+        # intervals, exact windows): a move cannot be checked, so the re-read is treated as re-adjusted (the body says
+        # readjusted) rather than serving held days that may predate an adjustment next to fresh ones. T-3781 review
+        # S2: only the re-read (token, interval, oi) is dropped then, never the token's other intervals (the minute
+        # archive's first nightly re-read of ~225 names would have dropped their day and 5-minute pieces, re-asked by
+        # ideas' 09:15 scan on the alert path, the T-2053 pattern); a batch caller's unverifiable re-read drops nothing
+        # (its fresh answer is stored below and its tool compares it with its own files). A MOVED close still drops
+        # the whole token: every interval of it is re-adjusted.
+        batch = caller in BATCH_CALLERS
+        unverified = not compared and not batch and await self._holds_token(base[0])
+        if moved:
+            self.counters["readjusted"] += 1
             await self.drop_token(base[0])
+        elif unverified:
+            self.counters["readjust_unverified"] += 1
+            await self.drop_base(base)
         if interval == "day" and opens:   # whole days only, from the first bar Kite gave to the last: no empty day invented
             await self._store(base, interval, (_day_bounds(min(opens).date())[0], _day_bounds(max(opens).date())[1]),
-                              list(zip(opens, fresh)), caller in BATCH_CALLERS)
+                              list(zip(opens, fresh)), batch)
         elif interval != "day" and edges_are_clear(interval, start, end):
             # Owner 16 Nov 2026 (T-3781): the batch tools re-read their overlap through this read once per session (the
             # minute archive, the replay universe, the backtest night fetch: the same tokens and intervals); the fresh
             # intraday bars were never held, so each later reader of the same days asked Kite again. A window whose
             # edges are clear is stored like any read (completed bars only, never a forming one: _store), so the next
             # reader of those days is served from them.
-            await self._store(base, interval, (start, end), list(zip(opens, fresh)), caller in BATCH_CALLERS)
+            await self._store(base, interval, (start, end), list(zip(opens, fresh)), batch)
         return [c for o, c in zip(opens, fresh) if start <= o <= end], bool(moved or unverified)
 
     async def reread_close(self, token, interval: str, start: datetime, end: datetime, oi: bool, fetch,
@@ -1003,6 +1047,25 @@ class HistoryDays:
         if self.disk is not None:
             try:
                 await self.disk.run(self.disk.drop_token, token)
+            except Exception:
+                self.counters["disk_errors"] += 1
+
+    async def drop_base(self, base: tuple) -> None:
+        """Every held piece and exact window of one (token, interval, oi) out of memory and disk (T-3781 review S2: an
+        unverifiable re-read drops what it re-read, never the token's other intervals)."""
+        token, interval, oi = base
+        for key in [k for k in self._pieces if k[:3] == base]:
+            self._candles -= len(self._pieces.pop(key).candles)
+            self._empties.pop(key, None)
+            self._unbatch(key)
+        self._loaded = {k for k in self._loaded if k[:3] != base}
+        self._known.discard(base)
+        self._empty_at = {k: v for k, v in self._empty_at.items() if k[:3] != base}
+        for key in [k for k in self._exact if k[0] == token and k[1] == interval and k[4] == oi]:
+            self._exact_drop(key)
+        if self.disk is not None:
+            try:
+                await self.disk.run(self.disk.drop_base, base)
             except Exception:
                 self.counters["disk_errors"] += 1
 

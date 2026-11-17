@@ -15,7 +15,9 @@ a run with nothing missing makes no Kite call), in whole days (history_gaps.wind
 holds). A FINAL session's stored bars are never overwritten. The evening's day candle is PROVISIONAL (T-3186: VIX
 closed 22 Oct at 15.73 in the evening, 15.76 at 01:30): it is stored, not recorded, and the next run that finds it
 final (from the next morning, shared.session.day_close_settled_at) reads it again and replaces it once; the stored
-sessions of the READJUST_OVERLAP_DAYS before the first asked day without a final record are asked with it. Before,
+sessions of the READJUST_OVERLAP_DAYS before the first asked day without a final record are asked with it. The first
+run with this record seeds it from the stored files (``seed_record``): every stored final session counts as answered,
+except the newest stored day candle (the one evening read that may be provisional), asked once more. Before,
 the evening close was kept for good and both windows ended at 16:00 (a bar open: a Kite call on every run). Bars outside 5 < value < 100 are rejected (counted, never stored). Gaps (NSE sessions missing
 inside the stored daily range) are reported by ``find_gaps``; they are flagged, never filled with invented values.
 Gap detection only covers years with a verified holiday calendar (config/market_calendar.json); other years are
@@ -134,6 +136,18 @@ def _write_asked(out: Path | None, asked: dict) -> None:
     tmp.replace(path)
 
 
+def seed_record(interval: str, stored_days: set[date], now: datetime) -> dict:
+    """T-3781 review S3: the record a store kept before ``india_vix_asked.json`` starts with: every stored session final
+    at ``now`` counts as answered with bars (never asked again, never overwritten), except the NEWEST stored day
+    candle: the nightly job read it the evening it closed, so it is the one that may still hold the provisional close
+    (T-3186); it is asked once more and replaced when final."""
+    from shared.contracts import history_gaps
+    keep = set(stored_days)
+    if interval == "day" and keep:
+        keep.discard(max(keep))
+    return history_gaps.note_answers(interval, sorted(keep), keep, now)
+
+
 def due_sessions(interval: str, first: date, last: date, stored_days: set[date], asked: dict,
                  now: datetime) -> list[date]:
     """The sessions to ask Kite for at ``now`` (shared.contracts.history_gaps.still_missing; ``asked``: ISO day ->
@@ -219,8 +233,11 @@ async def main(first: date, last: date, *, settings=None, client_factory=None, o
     async with factory() as client:
         token = None
         for interval in ("day", "5minute"):
-            asked = dict(asked_all.get(interval) or {})
             stored_days = {date.fromisoformat(stamp[:10]) for stamp in _read(path_for(interval, out))}
+            if interval not in asked_all:      # T-3781 review S3: the first run after this record began
+                asked_all[interval] = seed_record(interval, stored_days, now)
+                _write_asked(out, asked_all)
+            asked = dict(asked_all[interval])
             due = due_sessions(interval, first, last, stored_days, asked, now)
             if not due:
                 result[interval] = {**append_bars(interval, [], out), "asked": 0}

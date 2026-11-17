@@ -137,3 +137,136 @@ def test_whole_day_windows_of_different_spans_share_held_days_while_16_00_window
     asyncio.run(run())
     assert len(whole) == 2 and whole[1][0] == datetime(2026, 11, 6)        # the second asks 6 Nov only
     assert len(exact) == 2 and exact[1][0] == datetime(2026, 10, 30)        # the old window: the whole span again
+
+
+# ------------------------------------------------------------------------------------------- review fixes (S1, S2)
+OLD_SCHEMA = """CREATE TABLE history_days (
+    token TEXT NOT NULL, interval TEXT NOT NULL, oi INTEGER NOT NULL, day TEXT NOT NULL,
+    lo TEXT NOT NULL, hi TEXT NOT NULL, settled TEXT NOT NULL, fetched_at REAL NOT NULL,
+    candles BLOB NOT NULL, rows INTEGER NOT NULL, bytes INTEGER NOT NULL, used_at REAL NOT NULL,
+    PRIMARY KEY (token, interval, oi, day)) WITHOUT ROWID;
+    CREATE INDEX history_days_used ON history_days (used_at);"""
+
+
+def _old_insert(path, token, day="2026-11-12"):
+    """The image before T-3781 writes a piece with a positional 12-value insert (no column list)."""
+    import json
+    import sqlite3
+    import zlib
+    blob = zlib.compress(json.dumps([[f"{day}T09:15:00+0530", 1, 1, 1, 1, 1]]).encode())
+    conn = sqlite3.connect(path)
+    conn.execute("INSERT OR REPLACE INTO history_days VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                 (str(token), "minute", 0, day, f"{day}T00:00:00", f"{day}T23:59:59", f"{day}T23:59:59", 1.0, blob, 1,
+                  len(blob) + 160, 1.0))
+    conn.commit()
+    conn.close()
+
+
+def test_a_rollback_image_still_writes_the_store_the_new_code_used(tmp_path):
+    """Review S1. First fix: an added ``batch`` column made the previous image's 12-value insert fail ("13 columns but
+    12 values"), so after a rollback the cache ran memory-only. Now the flag lives in a table of its own."""
+    import sqlite3
+    path = tmp_path / "history_days.sqlite3"
+    conn = sqlite3.connect(path)
+    conn.executescript(OLD_SCHEMA)
+    conn.close()
+    _old_insert(path, 1)                                       # a store the old image wrote
+    calls: list = []
+
+    async def run():
+        days = _days(tmp_path, max_disk_bytes=1_000_000)
+        await days.get(2, "minute", *FRI_WINDOW, False, _fetch(calls), caller="replay-lab")      # batch flag written
+        await _flush(days)
+        return days
+    days = asyncio.run(run())
+    assert days.disk.batch_bytes > 0 and _on_disk(days, 2)
+    assert days.disk.load(("1", "minute", 0), date(2026, 11, 12), date(2026, 11, 12))           # the old row is read
+    _old_insert(path, 3)                                       # the rolled-back image writes again: no error
+    _old_insert(path, 2, FRI.isoformat())                      # ... and replaces a flagged piece
+    restarted = _days(tmp_path, max_disk_bytes=1_000_000)
+    asyncio.run(restarted.disk.run(restarted.disk._prepare))
+    assert restarted.disk.load(("3", "minute", 0), date(2026, 11, 12), date(2026, 11, 12))
+
+
+def _two_intervals(tmp_path, calls):
+    """Token 7 holds day candles (ideas' read) and nothing of its minute bars."""
+    async def day_fetch(lo, hi):
+        calls.append(("day", lo, hi))
+        return [["2026-11-12T00:00:00+0530", 1, 2, 0.5, 1.5, 10], ["2026-11-13T00:00:00+0530", 1, 2, 0.5, 1.5, 10]]
+    days = _days(tmp_path, max_disk_bytes=1_000_000)
+    span = (datetime(2026, 11, 12), datetime(2026, 11, 13, 23, 59, 59))
+    return days, day_fetch, span
+
+
+def _kinds(calls) -> list:
+    return [c[0] for c in calls if isinstance(c[0], str)]
+
+
+def test_an_unverifiable_minute_reread_never_drops_the_tokens_day_candles(tmp_path):
+    """Review S2. First fix: a re-read whose days held no bar of its interval dropped the WHOLE token, so the minute
+    archive's first night dropped ~225 names' day and 5-minute pieces and ideas' 09:15 scan asked Kite again."""
+    for caller in ("replay-lab", "orchestrator-candles"):
+        calls: list = []
+        folder = tmp_path / caller
+        folder.mkdir()
+
+        async def run():
+            days, day_fetch, span = _two_intervals(folder, calls)
+            await days.get(7, "day", *span, False, day_fetch, caller="orchestrator-candles")
+            _rows, readjusted = await days.recheck(7, "minute", *FRI_WINDOW, False, _fetch(calls), caller=caller)
+            await days.get(7, "day", *span, False, day_fetch, caller="orchestrator-candles")
+            return readjusted
+        readjusted = asyncio.run(run())
+        assert _kinds(calls) == ["day"]                        # first fix: the day candles asked again
+        assert readjusted is (caller != "replay-lab")          # a batch re-read stores its answer and drops nothing
+
+
+def test_a_moved_close_still_drops_every_interval_of_the_token(tmp_path):
+    calls: list = []
+
+    async def run():
+        days, day_fetch, span = _two_intervals(tmp_path, calls)
+        await days.get(7, "day", *span, False, day_fetch, caller="orchestrator-candles")
+        await days.get(7, "minute", *FRI_WINDOW, False, _fetch(calls), caller="replay-lab")
+
+        async def split(lo, hi):                               # the held 09:15 bar's open and close halved
+            calls.append(("minute", lo, hi))
+            return [["2026-11-13T09:15:00+0530", 0.5, 1, 0.25, 0.75, 10]]
+        _rows, readjusted = await days.recheck(7, "minute", *FRI_WINDOW, False, split, caller="replay-lab")
+        await days.get(7, "day", *span, False, day_fetch, caller="orchestrator-candles")
+        return readjusted
+    assert asyncio.run(run()) is True
+    assert _kinds(calls) == ["day", "minute", "day"]           # the re-adjusted day candles are read again
+
+
+def test_a_second_reread_after_a_restart_mid_session_compares_and_keeps_everything(tmp_path):
+    """The once-per-session mark is memory: after a restart the re-read is fresh once more; it compares with the held
+    (stored) minute bars, so nothing is dropped."""
+    calls: list = []
+
+    async def run():
+        first = _days(tmp_path, max_disk_bytes=1_000_000)
+        await first.recheck(7, "minute", *FRI_WINDOW, False, _fetch(calls), caller="replay-lab")
+        await _flush(first)
+        restarted = _days(tmp_path, max_disk_bytes=1_000_000)
+        _rows, readjusted = await restarted.recheck(7, "minute", *FRI_WINDOW, False, _fetch(calls), caller="backtest")
+        held = await restarted.get(7, "minute", *FRI_WINDOW, False, _fetch(calls), caller="backtest")
+        return readjusted, held, restarted.counters
+    readjusted, held, counters = asyncio.run(run())
+    assert readjusted is False and len(calls) == 2 and len(held) == 1
+    assert counters["readjust_unverified"] == 0 and counters["readjusted"] == 0
+
+
+def test_the_batch_budget_is_read_back_after_a_restart(tmp_path):
+    calls: list = []
+
+    async def run():
+        days = _days(tmp_path, max_disk_bytes=1_000_000)
+        for token in range(20, 25):
+            await days.get(token, "minute", *FRI_WINDOW, False, _fetch(calls), caller="replay-lab")
+        await _flush(days)
+        restarted = _days(tmp_path, max_disk_bytes=1_000_000)
+        await restarted.disk.run(restarted.disk._prepare)
+        return days.disk.batch_bytes, restarted.disk.batch_bytes
+    before, after = asyncio.run(run())
+    assert before > 0 and after == before
