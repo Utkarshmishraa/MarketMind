@@ -60,8 +60,8 @@ export const CHECKLIST = {
     ['Data source', 'Live Kite data']],   // T-1402: "Manual refresh" is the app header's Refresh (one place; t1394-shell checks it)
   // T-1402 (T-1394 2.1): the index name, last price, change and % badge live once, in the Market & status panel (t1394-shell)
   // T-2507: the original ticker bar's one field (the index day range) is the Dashboard's (index-day in lib/fact-homes.json)
-  atm: [['Title CONTINUOUS LIVE ATM ± 2 SIGNALS & STRIKE MATRIX', 'Live ATM ± 2 signals & strike matrix'], ['LIVE UPDATING (N INDICES)', '2 indices'],
-    ['INDEX pills (T-3799: the indices the read serves)', 'Bank NIFTY'], ['STRIKE MATRIX (5)', 'Strike matrix (5)'], ['BUY SIGNALS ONLY', 'Long build-up patterns'], ['SELL SIGNALS ONLY', 'Short build-up patterns'],
+  atm: [['Title CONTINUOUS LIVE ATM ± 2 SIGNALS & STRIKE MATRIX', 'Live ATM ± 2 signals & strike matrix'], ['LIVE UPDATING (N INDICES)', 'Top rule matches (2 indices)'],
+    ['INDEX pills (T-4052: the page picks the index once; the card follows it)', 'NIFTY 50 spot & ATM'], ['STRIKE MATRIX (5)', 'Strike matrix (5)'], ['BUY SIGNALS ONLY', 'Long build-up patterns'], ['SELL SIGNALS ONLY', 'Short build-up patterns'],
     ['AI TOP PICKS (N INDICES)', 'Top rule matches (2 indices)'], ['SPOT & ATM', 'spot & ATM'], ['ATM ± 2 CORRIDOR TOTAL OI', 'ATM ± 2 corridor total OI'],
     ['corridor CE : PE OI change', '+4.00 L CE : +9.00 L PE change'], ['DIFFERENCE IN OI (NET BIAS)', 'Difference in OI (PE - CE)'], ['ΔOI Diff', 'ΔOI diff: +5.00 L'],
     ['CORRIDOR PCR', 'Corridor PCR · ATM ±2 strikes'], ['SPOT PINESCRIPT OTT & ADX', 'Spot OTT & ADX'], ['ADX value', 'ADX 23.4'],

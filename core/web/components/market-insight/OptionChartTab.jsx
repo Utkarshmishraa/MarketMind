@@ -98,7 +98,7 @@ export function OptionChartView({ symbol, setSymbol, optionType, setOptionType, 
       <Panel title="Option premium ADX & DMI momentum (5-min)">
         <EmptyState state="unavailable" title="ADX not available per option" reason="ADX is computed for the index only, not per option." />
       </Panel>
-      <AtmSignalsTable {...atm} session={session} now={now} onOpenChart={onOpenChart} initialSymbol={symbol} />
+      <AtmSignalsTable {...atm} session={session} now={now} onOpenChart={onOpenChart} symbol={symbol} />
     </div>
   );
 }

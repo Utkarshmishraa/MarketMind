@@ -6,7 +6,7 @@ import { BtnGroup, BuildupPill, DataStateBar, Panel } from './ui';
 import EmptyState from '@/components/ui/EmptyState';
 import { DASH, enumLabel, isNum, price, strike as fmtStrike } from './lib/format';
 import { exactMoney, fixed } from '@/lib/ui-core/money.js';
-import { changeWindowText, chipTone, MODEL_IV_LABEL, modelIvNote, patternName, patternText, pcrBand, pcrWindowLabel, RULE_MATCH, SCORE_NOTE, SYMBOLS, UNCALIBRATED } from './lib/labels';
+import { changeWindowText, chipTone, MODEL_IV_LABEL, modelIvNote, patternName, patternText, pcrBand, pcrWindowLabel, RULE_MATCH, SCORE_NOTE, UNCALIBRATED } from './lib/labels';
 import { DataTable } from '@/components/ui';
 
 // Original atm_signals_table.js (LIVE ATM ± 2 SIGNALS & STRIKE MATRIX): index pills, filter modes (strike matrix,
@@ -21,6 +21,11 @@ const ACTION = {
   SELL_CE: { text: patternName('SELL_CE'), tone: 'bear' }, SELL_PE: { text: patternName('SELL_PE'), tone: 'bull' }, NEUTRAL: { text: 'NO RULE MATCH', tone: 'neutral' },
 };
 export const actionLabel = a => ACTION[a] || ACTION.NEUTRAL;
+
+/** T-4052: the card's tabs. Each tab says in one line what it found for the index, never a filter code. */
+export const MODES = Object.freeze([['MATRIX', 'Strike matrix (5)'], ['BUYER', 'Long build-up patterns'], ['SELLER', 'Short build-up patterns'], ['TOP', 'Top rule matches']]);
+const NONE_WORDS = { MATRIX: 'no strike near the price could be read', BUYER: 'no long build-up pattern near the price right now', SELLER: 'no short build-up pattern near the price right now' };
+export const noneLine = (mode, symbol) => `${indexName(symbol)}: ${NONE_WORDS[mode] || NONE_WORDS.MATRIX}.`;
 
 export function filterMatrix(rows, mode) {
   const list = Array.isArray(rows) ? rows : [];
@@ -59,13 +64,20 @@ function SignalCell({ sig, strike }) {
   );
 }
 
+/** T-4052: a service status such as 'INSUFFICIENT_DATA: needs 28 bars, have 3' in plain words (no code on screen). */
+export function barsWords(status, what) {
+  if (!status || status === 'OK') return '';
+  const m = /needs (\d+) bars?, have (\d+)/.exec(String(status));
+  return m ? ` · ${what} not read yet: ${m[2]} of ${m[1]} bars` : ` · ${what} not read yet`;
+}
+
 export function CorridorSummary({ entry }) {
   const c = entry?.atm_corridor_summary || {};
   const t = entry?.technical_indicators || {};
   const windows = entry?.pcr_by_window || null;
   return (
     <div className={s.stats}>
-      <div className={s.stat}><span className={s.statLabel}>{entry?.symbol} spot &amp; ATM</span>
+      <div className={s.stat}><span className={s.statLabel}>{entry?.symbol ? indexName(entry.symbol) : 'Index'} spot &amp; ATM</span>
         <span className={s.statValue}>{price(entry?.spot_price, 1)}</span><span className={s.statSub}>(ATM: {fmtStrike(entry?.atm_strike)}) · lot {entry?.lot_size ?? DASH}</span></div>
       <div className={s.stat}><span className={s.statLabel}>ATM ± 2 corridor total OI</span>
         <span className={s.statValue}>{c.total_corridor_oi_formatted || DASH}</span>
@@ -78,7 +90,7 @@ export function CorridorSummary({ entry }) {
         <span className={s.statSub}>{isNum(c.corridor_pcr) ? pcrBand(c.corridor_pcr).text : DASH}</span></div>
       <div className={s.stat}><span className={s.statLabel}>Spot OTT &amp; ADX</span>
         <span className={s.statValue}>OTT {enumLabel(t.ott_state)}{isNum(t.ott_value) ? ` · ${fixed(t.ott_value, 2)}` : ''}</span>
-        <span className={s.statSub}>ADX {fixed(t.adx, 1)} {t.velocity ? `(${enumLabel(t.velocity)})` : ''}{t.adx_status && t.adx_status !== 'OK' ? ` · ${t.adx_status}` : ''}{t.ott_status && t.ott_status !== 'OK' ? ` · ${t.ott_status}` : ''}</span></div>
+        <span className={s.statSub}>ADX {fixed(t.adx, 1)} {t.velocity ? `(${enumLabel(t.velocity)})` : ''}{barsWords(t.adx_status, 'ADX')}{barsWords(t.ott_status, 'OTT')}</span></div>
       {windows ? <div className={s.stat}><span className={s.statLabel}>PCR by window (OI / volume)</span>
         <span className={s.statSub}>{Object.entries(windows).map(([k, w]) => `${pcrWindowLabel(k)}: ${fixed(w?.oi, 2)} / ${fixed(w?.volume, 2)}`).join(' · ')}</span></div> : null}
     </div>
@@ -107,25 +119,36 @@ export function MatrixTable({ entry, mode, onOpenChart, compact = false }) {
     <div data-table-scroll="" className={compact ? s.compactWrap : undefined}>
       <DataTable label={`${entry?.symbol || 'Index'} strike matrix`} columns={matrixColumns(entry || {}, onOpenChart)} rows={rows} rowKey={r => String(r.strike)}
         face={compact ? ['strike', 'call', 'diff', 'put', 'score'] : undefined}
-        empty={<p className="ui-state">No strikes matched filter mode &quot;{mode}&quot; for {entry?.symbol || 'this index'}.</p>} />
+        empty={<p className="ui-state" data-testid="atm-none">{noneLine(mode, entry?.symbol)}</p>} />
       {entry?.excluded_strikes?.length ? <p className={s.caveat}>Left out: {entry.excluded_strikes.map(x => `${fmtStrike(x.strike)} (${x.reason})`).join('; ')}</p> : null}
     </div>
   );
 }
 
 const topColumns = onOpenChart => [
-  { key: 'index', header: 'Index and spot', render: ({ e, isTop }) => <><strong>{e.symbol}</strong> {isTop ? <span className="ui-chip" data-tone="act" title={e.top_recommendation?.label}>Highest-scoring rule match</span> : null}
+  { key: 'index', header: 'Index and spot', render: ({ e, isTop }) => <><strong>{indexName(e.symbol)}</strong> {isTop ? <span className="ui-chip" data-tone="act" title={e.top_recommendation?.label}>Highest-scoring rule match</span> : null}
     <div className={`${s.tiny} ${s.num}`}>Spot {price(e.spot_price, 1)} · ATM {fmtStrike(e.atm_strike)}</div></> },
   { key: 'trend', header: 'OTT trend', render: ({ e }) => <>OTT {enumLabel(e.technical_indicators?.ott_state)}<div className={s.tiny}>ADX {fixed(e.technical_indicators?.adx, 1)}</div></> },
   { key: 'pattern', header: 'Pattern', render: ({ role }) => (role === 'BUYER' ? 'Long build-up pattern' : 'Short build-up pattern') },
-  { key: 'strike', header: 'Top strike (ATM ± 2)', render: ({ t }) => <><strong className={s.num}>{t.strike_label || fmtStrike(t.strike)}</strong>
+  { key: 'strike', header: 'Top strike (ATM ± 2)', render: ({ e, t }) => <><strong className={s.num}>{t.strike_label || fmtStrike(t.strike)}</strong>
     <div className={`${s.tiny} ${s.num}`}>OI {t.oi_formatted || DASH} ({t.oi_chg_formatted || DASH})</div>
-    <div className={s.tiny}>{t.option_ott_confirmed ? 'Option above its OTT' : 'Option not above its OTT'} · {t.rule_match || RULE_MATCH}</div></> },
+    <div className={s.tiny}>{topOttWords(e, t)} · {RULE_MATCH}</div></> },
   { key: 'ltp', header: 'Last price (₹)', label: 'Last price', align: 'end', render: ({ t }) => <span className={s.num}>{exactMoney(t.ltp)}</span>, sortValue: ({ t }) => t.ltp },
   { key: 'score', header: `Score of 100 (${UNCALIBRATED})`, label: 'Score', align: 'end', render: ({ t }) => <span className={s.num}>{fixed(t.tqs_score, 0)}</span>, sortValue: ({ t }) => t.tqs_score },
-  { key: 'bot', header: 'Status and chart', render: ({ e, t, role }) => <><div className={s.tiny}>{e.bot_status || DASH}</div>
-    <button type="button" className={s.btn} aria-label={`Open ${e.symbol} ${fmtStrike(t.strike)} ${(t.option_type || (role === 'BUYER' ? 'CE' : 'PE')) === 'CE' ? 'call' : 'put'} chart`} onClick={() => onOpenChart && onOpenChart(e.symbol, t.strike, t.option_type || (role === 'BUYER' ? 'CE' : 'PE'))}>View 5m chart</button></> },
+  { key: 'chart', header: '5 min chart', render: ({ e, t, role }) => <><button type="button" className={s.btn} aria-label={`Open ${e.symbol} ${fmtStrike(t.strike)} ${(t.option_type || (role === 'BUYER' ? 'CE' : 'PE')) === 'CE' ? 'call' : 'put'} chart`} onClick={() => onOpenChart && onOpenChart(e.symbol, t.strike, t.option_type || (role === 'BUYER' ? 'CE' : 'PE'))}>View 5m chart</button></> },
 ];
+
+/** T-4052 (owner 17 Nov 2026: 'Option not above its OTT · Option price above its OTT line' in one line): the top match's
+ *  OTT in ONE statement, from the option leg the matrix row carries (above, under, or not read for want of bars); the
+ *  served `rule_match` text was a fixed label that always said 'above', so it is not shown. */
+export function topOttWords(e, t) {
+  const row = (e?.strikes_matrix || []).find(r => r.strike === t?.strike);
+  const leg = row ? row[(t?.option_type || '') === 'PE' ? 'put' : 'call'] : null;
+  const above = leg ? leg.opt_above_ott : t && 'option_above_ott' in t ? t.option_above_ott : t?.option_ott_confirmed === true ? true : null;
+  if (above === true) return 'Option above its OTT';
+  if (above === false) return 'Option under its OTT';
+  return 'Option OTT not read (not enough option bars)';
+}
 
 export function TopPicksTable({ entries, onOpenChart }) {
   const rows = [];
@@ -135,38 +158,42 @@ export function TopPicksTable({ entries, onOpenChart }) {
     if (e.best_seller_trade) rows.push({ e, t: e.best_seller_trade, role: 'SELLER', isTop: top.role === 'SELLER' });
   });
   return <DataTable label="Top rule matches" columns={topColumns(onOpenChart)} rows={rows} rowKey={r => `${r.e.symbol}-${r.role}`}
-    empty={<p className="ui-state">No index has a long or short build-up pattern right now.</p>} />;
+    empty={<p className="ui-state" data-testid="atm-none">No index has a long or short build-up pattern right now.</p>} />;
 }
 
 /** T-3979: the one quiet line for an index this read does not cover (no other index's numbers in its place). */
 export const notRecordedLine = symbol => `ATM ± 2 signals are not recorded for ${indexName(symbol)}.`;
 
-export default function AtmSignalsTable({ data, error, loading, session, now, onOpenChart, initialSymbol = 'NIFTY', compact = false }) {
+/**
+ * T-4052 (owner 17 Nov 2026: of the tabs 'one ... click loads data and works, missing indices'): the card shows the
+ * PAGE's index (the page picks the index once; the card had a picker of its own offering the four indices this read
+ * covers), and every tab answers for it: its rows, or one line saying there are none (never a filter code), or, for an
+ * index this read does not cover, that it is not recorded. Top rule matches lists every covered index and names the
+ * page's recorded indices it does not cover. The tab choice stays when the index changes.
+ * `indices`: the page's index list (lib/index-list), null while unread.
+ */
+export default function AtmSignalsTable({ data, error, loading, session, now, onOpenChart, symbol = 'NIFTY', indices = null, compact = false }) {
   const [mode, setMode] = useState('MATRIX');
-  const [symbol, setSymbol] = useState(initialSymbol);
   const entries = Array.isArray(data?.data) ? data.data : [];
-  // T-3799: the picker offers the indices this read serves, in the one list's order (never an index whose button would
-  // silently show another index's matrix); before the answer, every index of the list
-  const served = entries.length ? SYMBOLS.filter(x => entries.some(e => e.symbol === x)) : SYMBOLS;
-  // T-3979 (live 17 Nov 2026: under BANKEX the card drew NIFTY's spot, lot 65 and strikes): the card shows the picked
-  // index's own read or says it is not recorded for it; never the first index of the read in its place
   const entry = entries.find(e => e.symbol === symbol) || null;
   const missing = entries.length && !entry ? notRecordedLine(symbol) : '';
+  const pageIndices = (indices || []).filter(i => i.recorded).map(i => i.symbol);
+  const uncovered = entries.length ? pageIndices.filter(x => !entries.some(e => e.symbol === x)) : [];
   return (
     <Panel title="Live ATM ± 2 signals & strike matrix"
-      actions={<span className="ui-chip" data-tone={chipTone(data?.status === 'OK' ? 'live' : 'watch')}>{entries.length ? `${entries.length} indices · ${data?.status || 'status n/a'}` : 'no data'}</span>}>
+      actions={<span className="ui-chip" data-tone={chipTone(data?.status === 'OK' ? 'live' : 'watch')}>{entries.length ? `${indexName(symbol)} · ${entry ? 'read' : 'not recorded'}` : 'no data'}</span>}>
       <p className={`${s.small} ${s.muted}`}>ATM ± 2 strikes (ATM-2 … ATM+2) | total OI, ΔOI {entry ? changeWindowText(entry) : 'since the first snapshot of the session'}, strike PCR, net OI difference and the OTT rule engine. {RULE_MATCH}; scores and cut-offs ({entry?.cutoffs ? `score ${entry.cutoffs.rule_score_min} / ${entry.cutoffs.short_buildup_score_min}, band ${entry.cutoffs.band_high_at_least} / ${entry.cutoffs.band_medium_at_least}` : 'score 65 / 55, band 85 / 70'}) are {UNCALIBRATED}. Patterns are readings, never orders.</p>
       <div className={s.headerGroup}>
-        <span className={s.tiny}>INDEX:</span>
-        <BtnGroup label="ATM signals index" value={symbol} onChange={setSymbol} options={served.map(x => [x, indexName(x)])} />
-        <BtnGroup label="ATM signals filter" value={mode} onChange={setMode}
-          options={[['MATRIX', 'Strike matrix (5)'], ['BUYER', 'Long build-up patterns'], ['SELLER', 'Short build-up patterns'], ['TOP', `Top rule matches (${served.length} indices)`]]} />
+        <BtnGroup label="ATM signals view" value={mode} onChange={setMode} options={MODES.map(([v, t]) => [v, v === 'TOP' && entries.length ? `${t} (${entries.length} indices)` : t])} />
       </div>
       <DataStateBar data={data} error={error} loading={loading} session={session} now={now} />
       {!entries.length ? <EmptyState state="waiting" what="the ATM ± 2 option chain and OTT indicators" />
-        : mode === 'TOP' ? <TopPicksTable entries={entries} onOpenChart={onOpenChart} />
+        : mode === 'TOP' ? <>
+          <TopPicksTable entries={entries} onOpenChart={onOpenChart} />
+          {uncovered.length ? <p className="ui-state" data-testid="atm-uncovered">Not recorded by this read: {uncovered.map(x => indexName(x)).join(', ')}.</p> : null}
+        </>
           : missing ? <p className="ui-state" data-testid="atm-not-recorded">{missing}</p> : <>
-            {entry?.status === 'INSUFFICIENT_DATA' ? <p className={s.watch}>{entry.symbol}: INSUFFICIENT DATA — {entry.reason}</p> : null}
+            {entry?.status === 'INSUFFICIENT_DATA' ? <p className={s.watch}>{indexName(entry.symbol)}: not enough data yet{entry.reason ? ` (${entry.reason})` : ''}.</p> : null}
             <CorridorSummary entry={entry} />
             <MatrixTable entry={entry} mode={mode} onOpenChart={onOpenChart} compact={compact} />
           </>}

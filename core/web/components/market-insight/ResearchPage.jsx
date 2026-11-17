@@ -191,7 +191,9 @@ export default function ResearchPage({initialParams = {}}) {
           <IndexRow subject={subject} indices={indices} />
           <MoodLine symbol={subject.symbol} />
           <section aria-label={`Option chain · ${subject.label}`} data-testid="research-options-detail">
-            <InsightScreen key={subject.symbol} find={<ContractSearch />} extraCards={cards} indices={indices} initial={{...parseDeepLink(urlParams || initialParams), index: subject.symbol}} />
+            {/* T-4052 (owner 17 Nov 2026: choosing an index made the cards show and hide): one options tool for every
+                index; it follows the URL's index and keeps the last index's cards, marked updating, until the new one answers */}
+            <InsightScreen index={subject.symbol} find={<ContractSearch />} extraCards={cards} indices={indices} initial={{...parseDeepLink(urlParams || initialParams), index: subject.symbol}} />
           </section>
         </DrawerProvider>
       ) : (

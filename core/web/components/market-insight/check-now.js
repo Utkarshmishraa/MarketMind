@@ -16,6 +16,7 @@ import { fixed } from '@/lib/ui-core/money.js';
 import { numberText } from '@/lib/ui-core/fact-format.js';
 import { PCR_ALL_WORDS, STRADDLE_DETAIL, pcrWords } from './options-model';
 import { scoreWords } from './direction-meter';
+import { istClock } from '@/lib/ist-format';
 
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
 const ptsAway = v => `${numberText(Math.abs(Math.round(v)))} pts`;
@@ -56,17 +57,24 @@ function strengthLine(lean, meter, near, pcr) {
   return `${text[0].toUpperCase()}${text.slice(1)}.`;
 }
 
-/** The levels sentence: the most crowded call and put strikes with their distance from the index, and max pain. */
+/**
+ * The levels sentence. T-4052 (owner 17 Nov 2026: 'Levels ? make no sense either make it more informative on what to do
+ * else remove it'): which two strikes to watch and how far each is, as of when, and what a close beyond each means for
+ * the options open there. The two strikes are the most crowded call and put strikes of the served option positions
+ * (oi/analytics walls); the payoff words are option arithmetic (a call is worth something at expiry only above its strike,
+ * a put only below), not a forecast. Crowded strikes are not tested as price barriers, and the line says so.
+ */
 function levelsLine(oi, spot) {
   const w = chainWalls(oi);
-  const away = k => (isNum(spot) ? ` (${ptsAway(k - spot)} ${k - spot >= 0 ? 'up' : 'down'})` : '');
-  const parts = [];
-  if (w.call) parts.push(`most calls open at ${numberText(w.call.strike)}${away(w.call.strike)}`);
-  if (w.put) parts.push(`most puts at ${numberText(w.put.strike)}${away(w.put.strike)}`);
-  if (isNum(oi?.max_pain)) parts.push(`max pain ${numberText(oi.max_pain)}`);
-  if (!parts.length) return 'The option positions are not read yet.';
-  const text = parts.join(', ');
-  return `${text[0].toUpperCase()}${text.slice(1)}. Crowded strikes, not proven price barriers.`;
+  if (!w.call && !w.put) return 'The option positions are not read yet.';
+  const at = istClock(oi?.timestamp);
+  const where = k => (isNum(spot) ? `, ${ptsAway(k - spot)} ${k >= spot ? 'above' : 'below'}` : '');
+  const watch = [w.call ? `${numberText(w.call.strike)} (most calls${where(w.call.strike)})` : '',
+    w.put ? `${numberText(w.put.strike)} (most puts${where(w.put.strike)})` : ''].filter(Boolean).join(' and ');
+  const pays = [w.call ? `a close above ${numberText(w.call.strike)} puts the calls open there in the money` : '',
+    w.put ? `a close below ${numberText(w.put.strike)} puts the puts open there in the money` : ''].filter(Boolean).join('; ');
+  const pain = isNum(oi?.max_pain) ? ` Max pain ${numberText(oi.max_pain)}.` : '';
+  return `Watch ${watch}${at ? `, as of ${at} IST` : ''}; at expiry ${pays}.${pain} Crowded strikes, not tested as price barriers.`;
 }
 
 /** The buying sentence: the expiry, the straddle premium at the nearest strike (call + put price at the nearest strike, so the approximate
