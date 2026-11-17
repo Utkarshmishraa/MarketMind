@@ -20,9 +20,10 @@ import json
 import logging
 import os
 import threading
-import time
 from pathlib import Path
 from typing import Any
+
+from ideas import clock as clk   # T-4064: on the engine path (the lane keeps its re-checks here): the one clock seam
 
 _log = logging.getLogger(__name__)
 SCHEMA = 1
@@ -67,7 +68,7 @@ class DiskKept:
             return False
         try:
             text = json.dumps({"schema": SCHEMA, "build": self.build, "key": key,
-                               "saved_at": time.time() if now is None else now, "value": value},
+                               "saved_at": clk.epoch() if now is None else now, "value": value},
                               ensure_ascii=False, allow_nan=False, separators=(",", ":"))
             back = json.loads(text)
             if back["value"] != value or back["key"] != key:
