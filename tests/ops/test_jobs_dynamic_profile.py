@@ -50,11 +50,14 @@ class FakeDocker:
         return subprocess.CompletedProcess(args, 0, "", "")
 
 
-def step(tmp_path, at, rows, *, heavy="", ram=50.0, used=1000.0, state=None):
+NIGHT_VM_MB = float(CONF["WSL_VM_NIGHT_MEMORY_MB"]) * 0.975   # T-3804: the kernel shows a little less than .wslconfig
+
+
+def step(tmp_path, at, rows, *, heavy="", ram=50.0, used=1000.0, state=None, vm=NIGHT_VM_MB):
     docker, new_state = FakeDocker(), {}
     note, actions = wd.jobs_cpu_step(rows, state or {}, new_state, CONF, at.timestamp(), blocked="", dry_run=False,
                                      state_dir=tmp_path, docker=docker, heavy_fn=lambda: heavy,
-                                     windows_used_fn=lambda: ram, memory_used_fn=lambda: used)
+                                     windows_used_fn=lambda: ram, memory_used_fn=lambda: used, vm_total_fn=lambda: vm)
     return note, docker.calls, new_state
 
 
@@ -86,6 +89,18 @@ def test_off_market_with_a_heavy_job_goes_heavy_cpus_and_memory_together(tmp_pat
     assert calls == update(N["JOBS_CPUS_HEAVY"], N["JOBS_MEMORY_HEAVY_MB"])   # memory and swap equal: no swap
     row = rows_of(tmp_path)[-1]
     assert row["profile"] == "OFF_HEAVY" and row["memory_to_mb"] == N["JOBS_MEMORY_HEAVY_MB"]
+
+
+def test_t3804_the_heavy_profile_needs_the_night_size_of_the_wsl_vm(tmp_path):
+    # owner 17 Nov 2026: the VM is 12 GB in market hours; 12 GB of jobs in it would starve the live services. Until the
+    # after-close switch reaches the night size (or when the size is unknown) a heavy job stays at OFF_IDLE, one line.
+    rows = container(N["JOBS_CPUS_OFF_MARKET"], N["JOBS_MEMORY_MB"])
+    session_vm = float(CONF["WSL_VM_SESSION_MEMORY_MB"]) * 0.975
+    for vm in (session_vm, None):
+        note, calls, _ = step(tmp_path, NIGHT, rows, heavy="due in the after-close chain: backtest_run", vm=vm)
+        assert note["profile"] == "OFF_IDLE" and "not the night size" in note["held"] and calls == []
+    note, calls, _ = step(tmp_path, NIGHT, rows, heavy="due in the after-close chain: backtest_run")
+    assert note["profile"] == "OFF_HEAVY" and calls == update(N["JOBS_CPUS_HEAVY"], N["JOBS_MEMORY_HEAVY_MB"])
 
 
 def test_off_market_without_a_heavy_job_stays_idle(tmp_path):
@@ -133,7 +148,8 @@ def test_the_deploy_step_gives_the_rebuild_the_heavy_profile_off_market_only(tmp
         docker = FakeDocker()
         code, line = wd.jobs_cpus_now(at.timestamp(), inspect_fn=lambda: rows, conf=CONF, state_dir=tmp_path,
                                       docker=docker, heavy_why="the deploy's backtest rebuild starts next",
-                                      windows_used_fn=lambda: 40.0, memory_used_fn=lambda: 300.0)
+                                      windows_used_fn=lambda: 40.0, memory_used_fn=lambda: 300.0,
+                                      vm_total_fn=lambda: NIGHT_VM_MB)
         return code, line, docker.calls
     small = container(N["JOBS_CPUS_SESSION"], N["JOBS_MEMORY_MB"])
     code, line, calls = now_at(NIGHT, small)

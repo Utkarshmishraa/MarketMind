@@ -71,7 +71,9 @@ def _conf(key: str) -> str:
 # ── 1. the budget ─────────────────────────────────────────────────────────────────────────────────────────────────
 # T-3379 (board review 12 Nov 2026: the limits summed ~13 GB in a 12 GB VM): the VM size and Docker's reserve live in
 # deploy/ops.conf only (one config); the limits live in compose.yaml only
-VM_MB = int(_conf("WSL_VM_MEMORY_MB"))
+# T-3804 (owner 17 Nov 2026): two sizes by the part of the day; the night size holds the heavy jobs profile
+VM_MB = int(_conf("WSL_VM_NIGHT_MEMORY_MB"))
+SESSION_VM_MB = int(_conf("WSL_VM_SESSION_MEMORY_MB"))
 # owner 14 Nov 2026 night ("make power dynamic instead of fixed"): compose.yaml holds the small start size and the
 # watchdog raises jobs to JOBS_MEMORY_HEAVY_MB for a heavy job; the budget is checked at that ceiling
 JOBS_HEAVY_MB = float(_conf("JOBS_MEMORY_HEAVY_MB"))
@@ -86,6 +88,18 @@ def test_the_live_peaks_jobs_docker_and_test_headroom_fit_the_vm():
     jobs = JOBS_HEAVY_MB
     assert set(LIVE_PEAKS_MB) == set(svc) - {"jobs"}, "a new service needs its measured peak in the budget"
     assert sum(LIVE_PEAKS_MB.values()) + jobs + DOCKER_RESERVE_MB + TEST_HEADROOM_MB <= VM_MB
+
+
+def test_t3804_in_session_the_live_peaks_the_session_jobs_limit_docker_and_tests_fit_the_session_size():
+    # in session the jobs container is at its SESSION profile (JOBS_MEMORY_MB, the compose start size; the heavy profile
+    # needs the night size) and every live service runs: their measured peaks fit the smaller session VM
+    svc = stack_services()
+    jobs = float(_conf("JOBS_MEMORY_MB"))
+    assert _mb(svc["jobs"]["mem_limit"]) == jobs < JOBS_HEAVY_MB
+    assert SESSION_VM_MB < VM_MB, "the session size is the smaller one (owner 17 Nov 2026)"
+    assert sum(LIVE_PEAKS_MB.values()) + jobs + DOCKER_RESERVE_MB + TEST_HEADROOM_MB <= SESSION_VM_MB
+    # the rule itself: the night jobs' heavy ceiling never fits the session size
+    assert sum(LIVE_PEAKS_MB.values()) + JOBS_HEAVY_MB + DOCKER_RESERVE_MB > SESSION_VM_MB
 
 
 def _limits_over_budget(limits_mb: dict, vm_mb: int, reserve_mb: int) -> int:
@@ -116,13 +130,27 @@ def test_t3379_the_jobs_limit_holds_the_rebuild_measured_peak_below_its_stop():
 
 
 def test_t3379_the_watchdog_warns_when_the_live_vm_is_smaller_than_the_budget():
-    conf = {"WSL_VM_MEMORY_MB": str(VM_MB), "VM_FREE_INCIDENT_MB": "1024"}
-    small = WD.vm_memory_state(8000.0, 20480 * 0.975, conf)   # .wslconfig still 20GB: the owner step was missed
-    assert small["level"] == "ok" and "WSL_VM_MEMORY_MB=22528" in small["size_warning"]
+    conf = {"WSL_VM_NIGHT_MEMORY_MB": str(VM_MB), "VM_FREE_INCIDENT_MB": "1024"}
+    small = WD.vm_memory_state(8000.0, 20480 * 0.975, conf)   # .wslconfig still 20GB: the switch was missed
+    assert small["level"] == "ok" and "WSL_VM_NIGHT_MEMORY_MB=22528" in small["size_warning"]
     assert not WD.vm_low({"heavy_work": {"vm": small}}), "a warning, never an incident"
     assert "size_warning" not in WD.vm_memory_state(8000.0, VM_MB * 0.975, conf)   # the kernel shows a little less
     assert "size_warning" not in WD.vm_memory_state(8000.0, None, conf)
     assert "size_warning" not in WD.vm_memory_state(8000.0, 1000.0, {})          # no budget set: nothing to say
+
+
+def test_t3804_the_size_warning_reads_the_size_of_the_part_of_the_day():
+    conf = {"WSL_VM_NIGHT_MEMORY_MB": str(VM_MB), "VM_FREE_INCIDENT_MB": "1024"}
+    session = {"part": "session", "memory_mb": SESSION_VM_MB}
+    night = {"part": "night", "memory_mb": VM_MB}
+    # in session the session size is right (the old check warned all session) ...
+    assert "size_warning" not in WD.vm_memory_state(8000.0, SESSION_VM_MB * 0.975, conf, session)
+    # ... and the night size in session means the morning switch did not happen (Windows lacks its room)
+    big = WD.vm_memory_state(8000.0, VM_MB * 0.975, conf, session)["size_warning"]
+    assert "WSL_VM_SESSION_MEMORY_MB=12288" in big and "vm-size" in big
+    # at night the session size is too small for the night jobs: a warning, never an incident
+    small = WD.vm_memory_state(8000.0, SESSION_VM_MB * 0.975, conf, night)
+    assert "WSL_VM_NIGHT_MEMORY_MB=22528" in small["size_warning"] and not WD.vm_low({"heavy_work": {"vm": small}})
 
 
 def test_no_live_service_limit_is_lowered():

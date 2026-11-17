@@ -808,6 +808,25 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/
 powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\tests\Test-DesiredStack.ps1
 ```
 
+### WSL VM size by the part of the day (T-3804)
+
+Automatic, no owner step: session size (`deploy/ops.conf` WSL_VM_SESSION_*, 12 GB / 12 CPUs) from the morning start to
+the end of the session window of a session day, night size (WSL_VM_NIGHT_*, 22 GB / 16 CPUs) otherwise. `mm start`
+switches before it starts the stack; the watchdog switches after the collector's after-close work (stack stopped as the
+night rest does, WSL + Docker Desktop restarted, app stack started again, collector stays at rest); `mm rest` switches
+before the nightly suite. Never inside the session window or within WSL_VM_SWITCH_MINUTES of it (refused, no override).
+A failed or refused switch: one `vm_size` row in `local-data\docker\watchdog\rest-log.jsonl`, one incident row, the
+stack keeps the size it has, the next allowed moment tries again. `WSL_VM_SWITCH_ENABLED=0` turns it off.
+
+```powershell
+# by hand, off-market only (the same function: stops the stack if it runs, restarts WSL + Docker, starts it again)
+scripts\mm.ps1 vm-size
+# what the VM has now (MemTotal bytes, CPUs) and what .wslconfig says
+docker info --format "{{.MemTotal}} {{.NCPU}}"; Get-Content $env:USERPROFILE\.wslconfig
+# targeted tests (fake host, temp .wslconfig, fixed clock), then the budget and the heavy profile
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/ops/test_t3804_wsl_vm_size.py tests/ops/test_memory_budget.py tests/ops/test_jobs_dynamic_profile.py'
+```
+
 ## Backtest (jobs container; never during market hours)
 
 ```powershell

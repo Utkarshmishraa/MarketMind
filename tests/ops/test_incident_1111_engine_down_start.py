@@ -103,7 +103,8 @@ def test_mm_start_starts_docker_desktop_first_when_the_engine_does_not_answer(ev
     assert rc.do_start(host, state_dir=evening, wait_login=False, desktop_app=lambda: DESKTOP) == 0
     assert host.started[0] == [str(DESKTOP)]                                   # old: never started
     first_up = host.commands.index(rc.START_DESIRED)
-    assert all(c[:2] == ["docker", "version"] for c in host.commands[:first_up])   # only engine checks before it
+    # only engine checks before it (and T-3804's read of the VM size, docker info, once the engine answers)
+    assert all(c[:2] in (["docker", "version"], ["docker", "info"]) for c in host.commands[:first_up])
     engine = [r for r in rows(evening) if r["event"] == "engine_start"]
     assert engine and engine[-1]["result"] == "answering" and engine[-1]["seconds"] >= 30
     log = (evening / rc.START_LOG).read_text(encoding="utf-8")
