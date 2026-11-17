@@ -22,7 +22,7 @@ def test_t1467_incident_log_one_warning_then_recovery_with_count_and_length(capl
     assert infos == ["x_failed_recovered failures=3 over_s=60"]
     # the console line keeps the error and the retry state (they are key=value pairs, not free text it drops)
     assert text_line({"level": "WARNING", "message": warnings[0], "fields": {}}) == \
-        "WARN  X failed: error ConnectError, next try s 3, repeats counted_until_recovered"
+        "WARN  X failed: error could not connect, next try s 3, repeats counted until recovered"
 
 
 def test_t1834_summary_every_s_logs_one_info_summary_per_period_while_open(caplog):

@@ -27,6 +27,7 @@ from market_data.domain.chain_view import (ATM_BAND_STEPS, ENGINE_TICK_MAX_AGE, 
 from shared.contracts.kite_names import (BSE_INDEX_ROOTS, INDEX_EXCHANGE, INDEX_SPOT_NAMES, chain_exchange, chain_root,
                                          is_index)
 from shared.contracts.strikes import atm_strike
+from shared.atomic_file import write_text_atomic   # T-3807: one writer-safe save
 from shared.observability.service_token import service_headers   # T-2528
 from quote_tape import QuoteTape
 
@@ -1272,13 +1273,12 @@ class InsightData:
         """T-1928: write the bodies of this quiet spell (atomic replace; at most the 2 000 held)."""
         rows = quiet_rows({n: {"wall": self._rest_wall[n].isoformat(), "body": hit[1]}
                            for n, hit in self._rest_bodies.items() if n in self._rest_wall}, since)
+        # T-3807 (live 17 Nov: "[Errno 2] ... rest_quotes_quiet.tmp -> rest_quotes_quiet.json" x15): two fetches saved at
+        # once through one fixed temporary name; the shared atomic save gives each writer its own
         try:
-            self._rest_file.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self._rest_file.with_suffix(".tmp")
-            tmp.write_text(json.dumps(rows, separators=(",", ":")), encoding="utf-8")
-            os.replace(tmp, self._rest_file)
+            write_text_atomic(self._rest_file, json.dumps(rows, separators=(",", ":")))
         except OSError as exc:
-            log.warning("quiet quote bodies not kept: %s", exc)
+            log.warning("quiet_quotes_not_saved error=%s", type(exc).__name__, exc_info=True)
 
     async def _fetch_rest(self, names: list[str]) -> None:
         raw = await self.kite.quote(names)
