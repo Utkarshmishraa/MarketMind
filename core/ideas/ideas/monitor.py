@@ -919,6 +919,21 @@ def queue_kind(item: dict, cfg: dict) -> str:
     return "entry"
 
 
+def _market_open(now: datetime, kind: str | None) -> bool | None:
+    """Whether the continuous session of this instrument's segment is open now (shared.session); None when unknown."""
+    try:
+        import shared.session
+        sched = shared.session.load()
+        state = sched.status(now.astimezone(IST).date()).state
+        if state in ("HOLIDAY", "WEEKEND"):
+            return False
+        if state != "OPEN":   # UNVERIFIED day: unknown, never read as closed
+            return None
+        return sched.in_continuous(now, "FO" if kind == "OPTION" else "CM_CAS")
+    except Exception:  # noqa: BLE001 - unknown stays unknown (stale logic unchanged)
+        return None
+
+
 # ── the /monitor read model's registered settings (core/config/settings_registry.yaml names them in this file; the
 # read model itself is monitor_positions, monitor_cards and monitor_build, which read them from here) ────────────────
 

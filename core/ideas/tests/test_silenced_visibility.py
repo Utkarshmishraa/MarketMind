@@ -106,12 +106,12 @@ def test_without_count_limits_every_fno_idea_notifies():
 def test_quote_state_market_closed_vs_stale(monkeypatch):
     cfg = {"quote_stale_seconds": 120}
     now = datetime(2026, 10, 5, 11, 14, tzinfo=timezone.utc)   # 16:44 IST
-    monkeypatch.setattr(monitor_positions, "_market_open", lambda n, k: False)
+    monkeypatch.setattr(monitor, "_market_open", lambda n, k: False)
     assert monitor_positions._quote_state({"kind": "OPTION"}, 5400, cfg, now, {}) == {"quote_stale": False, "quote_state": "MARKET_CLOSED"}
-    monkeypatch.setattr(monitor_positions, "_market_open", lambda n, k: True)
+    monkeypatch.setattr(monitor, "_market_open", lambda n, k: True)
     assert monitor_positions._quote_state({"kind": "OPTION"}, 5400, cfg, now, {}) == {"quote_stale": True, "quote_state": "STALE"}
     assert monitor_positions._quote_state({"kind": "OPTION"}, 3, cfg, now, {}) == {"quote_stale": False, "quote_state": "FRESH"}
-    monkeypatch.setattr(monitor_positions, "_market_open", lambda n, k: None)   # unknown session: unchanged (fail visible)
+    monkeypatch.setattr(monitor, "_market_open", lambda n, k: None)   # unknown session: unchanged (fail visible)
     assert monitor_positions._quote_state({"kind": "OPTION"}, 5400, cfg, now, {})["quote_stale"] is True
     # the Tracker's own quote.state for a personal leg wins
     assert monitor_positions._quote_state({"kind": "OPTION", "quote": {"state": "MARKET_CLOSED"}}, 5400, cfg, now, {})["quote_state"] == "MARKET_CLOSED"

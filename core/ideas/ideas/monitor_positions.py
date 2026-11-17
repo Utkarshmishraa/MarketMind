@@ -145,21 +145,6 @@ def _sort_key(position: dict) -> tuple:
     return (1 if carried else 0, -(entered.timestamp() if entered else 0.0), str(position.get("id")))
 
 
-def _market_open(now: datetime, kind: str | None) -> bool | None:
-    """Whether the continuous session of this instrument's segment is open now (shared.session); None when unknown."""
-    try:
-        import shared.session
-        sched = shared.session.load()
-        state = sched.status(now.astimezone(IST).date()).state
-        if state in ("HOLIDAY", "WEEKEND"):
-            return False
-        if state != "OPEN":   # UNVERIFIED day: unknown, never read as closed
-            return None
-        return sched.in_continuous(now, "FO" if kind == "OPTION" else "CM_CAS")
-    except Exception:  # noqa: BLE001 - unknown stays unknown (stale logic unchanged)
-        return None
-
-
 def _seconds_since_open(now: datetime, kind: str | None) -> float | None:
     """Seconds since this instrument segment's first continuous window of today opened (shared.session); None when
     unknown or before it."""
@@ -193,7 +178,7 @@ def _quote_state(position: dict, age, cfg: dict, now: datetime, cache: dict) -> 
     else:
         kind = position.get("kind")
         if kind not in cache:
-            cache[kind] = _market_open(now, kind)
+            cache[kind] = monitor._market_open(now, kind)
         closed = cache[kind] is False
     if old and closed:
         return {"quote_stale": False, "quote_state": "MARKET_CLOSED"}

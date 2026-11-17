@@ -7,7 +7,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 from ideas.alerts import facts
-from ideas.ideas import monitor_positions
+from ideas.ideas import monitor, monitor_positions
 from shared.session import IST
 
 CFG = {"quote_stale_seconds": 60}
@@ -21,7 +21,7 @@ def _state(at: datetime, age: float) -> dict:
 
 
 def test_a_pre_open_quote_in_the_opens_first_minute_is_awaiting_the_open_not_stale(monkeypatch):
-    monkeypatch.setattr(monitor_positions, "_market_open", lambda n, k: True)
+    monkeypatch.setattr(monitor, "_market_open", lambda n, k: True)
     first = _state(OPEN + timedelta(seconds=12), 543.1)       # old code: STALE -> QUOTE_STALE alert at 09:15:12
     assert first == {"quote_stale": True, "quote_state": monitor_positions.AWAITING_OPEN}   # never trusted, not alarmed
     # still no newer quote once the session has been open past the limit: STALE as before
