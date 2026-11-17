@@ -259,6 +259,12 @@ def sync_line(positions: dict, quote: dict | None = None) -> dict:
     ok_at = sync.get("last_ok_sync_at")
     status = sync.get("last_sync_status")
     word = "not read yet" if not ok_at else "ok" if status == "OK" else "failing"
+    # T-3844: an account whose positions were not read in the last good pass is said by name, never hidden behind "ok"
+    failed = ((sync.get("kite_accounts") or {}).get("failed") or {}) if status == "OK" else {}
+    if failed:
+        return {"at": ok_at, "word": "partly read", "market": sync.get("market"),
+                "accounts_not_read": sorted(failed),
+                "help": " ".join(f"{account_meta(a)['label']} not read: {why}." for a, why in sorted(failed.items()))}
     return {"at": ok_at, "word": word, "market": sync.get("market"),
             "help": (sync.get("last_error") or "The last Kite read failed.") if status not in (None, "OK") else
             "Your trades come from Kite automatically; Sync now reads them at once."}
