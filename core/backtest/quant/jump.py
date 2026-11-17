@@ -200,16 +200,22 @@ def confidence(n: int, expected_jumps: float) -> str:
     return "HIGH"
 
 
+def threshold_jumps(x: np.ndarray, k: float = 4.0) -> tuple[float, float, np.ndarray]:
+    """(robust sd per step from bipower variation, median, jump mask): a return beyond ``k`` robust sd from the median
+    is a jump (Barndorff-Nielsen and Shephard 2004; Mancini 2009). ``x`` is a clean 1-d array of at least 2 returns."""
+    bv = (math.pi / 2.0) * float(np.mean(np.abs(x[1:]) * np.abs(x[:-1])))
+    sd = math.sqrt(max(bv, 1e-18))
+    med = float(np.median(x))
+    return sd, med, np.abs(x - med) > k * sd
+
+
 def fit_threshold(returns: Sequence[float], dt: float, k: float = 4.0) -> dict:
     """Threshold estimator (bipower diffusion variance, |r - median| > k sd counted as a jump)."""
     x = _clean(returns)
     n = len(x)
     if n < 20:
         return {"method": "threshold", "state": "NOT ENOUGH DATA", "n": n}
-    bv = (math.pi / 2.0) * float(np.mean(np.abs(x[1:]) * np.abs(x[:-1])))
-    sd = math.sqrt(max(bv, 1e-18))
-    med = float(np.median(x))
-    jump = np.abs(x - med) > k * sd
+    sd, med, jump = threshold_jumps(x, k)
     cont = x[~jump]
     c = float(cont.mean()) if cont.size else med
     sigma = float(cont.std(ddof=1) / math.sqrt(dt)) if cont.size > 1 else sd / math.sqrt(dt)

@@ -74,6 +74,16 @@ def watch_names(cfg: dict, read: Reader) -> list[str]:
     return list(dict.fromkeys(n for n in names if n))[: int(stream.get("max_names", 25))]
 
 
+def company_of(cfg: dict, symbol: str) -> Company:
+    """The identity a watch name is stored under: a config company keeps its own name and exchange codes (T-3801: the
+    stored-news job renamed "Bharat Electronics Limited" to "BEL"); any other name is its symbol."""
+    entry = next((c for c in cfg.get("companies") or [] if str(c.get("nse_symbol") or "").upper() == symbol), None)
+    if entry is None:
+        return Company(nse_symbol=symbol, name=symbol)
+    return Company(nse_symbol=symbol, bse_code=entry.get("bse_code"), isin=entry.get("isin"),
+                   name=entry.get("name") or symbol)
+
+
 def main_subject_stories(body: dict, symbol: str) -> list[dict]:
     """Stories whose main subject is ``symbol`` (``symbols``), with a link; newest first. Mentions are left out."""
     items = [i for i in (body.get("items") or []) if isinstance(i, dict) and i.get("url")
@@ -127,7 +137,7 @@ def run(cfg: dict, store: Store, *, now: datetime | None = None, read: Reader | 
         out.stories += len(stories)
         if not stories:
             continue
-        company_id = store.upsert_company(Company(nse_symbol=symbol, name=symbol), now)
+        company_id = store.upsert_company(company_of(cfg, symbol), now)
         for item in stories:
             text = story_text(item)
             known = store.find_document(url=item["url"])
