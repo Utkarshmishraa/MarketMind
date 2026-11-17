@@ -102,6 +102,12 @@ def test_one_index_list_read_serves_every_leg_of_a_pass(tmp_path):
     read(t, "MIDCPNIFTY")
     assert services.calls.count("/api/market/indices") == 1
 
+    async def next_pass():
+        async with t._client() as client:
+            return await t._underlying(client, "MIDCPNIFTY", NOW + timedelta(seconds=1))
+    asyncio.run(next_pass())
+    assert services.calls.count("/api/market/indices") == 2   # the next pass reads it again
+
 
 def test_the_tracker_may_reach_market_data_inside_the_stack(monkeypatch):
     from trades.personal_config import _local

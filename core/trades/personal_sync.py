@@ -37,7 +37,6 @@ from shared.contracts.numeric import parse_number
 from urllib.parse import quote
 
 
-MD_INDEX_KEEP_SECONDS = 2.0   # technical bound: one index-list read serves every leg of one positions pass
 NO_GTTS = {"status": "UNAVAILABLE", "items": [], "as_of": None}   # an account whose GTTs were not read
 
 
@@ -127,14 +126,14 @@ class SyncMixin:
 
     async def _market_data_index(self, client: httpx.AsyncClient, root: str, now: datetime) -> dict:
         """T-4014: one index's live value from market-data's index list (GET /api/market/indices: ``last`` and its own
-        ``timestamp``). The list is read at most once per MD_INDEX_KEEP_SECONDS for every leg of a pass; an old or
+        ``timestamp``). The list is read once per pass (``now``) for every leg of that pass; an old or
         missing value is a reason, never a price."""
         def unavailable(reason: str) -> dict:
             return {"ltp": None, "as_of": None, "source": None, "reason": reason, "atr": {}}
 
         base = market_data_client.base_url()
         kept = getattr(self, "_md_indices", None)
-        if kept is not None and _monotonic() - kept[0] < MD_INDEX_KEEP_SECONDS:
+        if kept is not None and kept[0] == now:
             body = kept[1]
         else:
             try:
@@ -150,7 +149,7 @@ class SyncMixin:
                 return unavailable("market-data index list returned invalid JSON")
             if not isinstance(body, dict):
                 return unavailable("market-data index list is not an object")
-            self._md_indices = (_monotonic(), body)
+            self._md_indices = (now, body)
         row = next((r for r in body.get("indices") or [] if isinstance(r, dict)
                     and str(r.get("symbol") or "").upper() == root), None)
         if row is None:
