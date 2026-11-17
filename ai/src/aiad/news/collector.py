@@ -153,10 +153,8 @@ def fetch_politely(fetch: Fetch, source: dict, timeout: int, manners: Politeness
     until = manners.held_until(host)
     if until is not None:
         raise FeedError("ON_HOLD", f"not asked: the site asked us to wait until {until.astimezone(_IST):%H:%M} IST")
-    asks = 0
     with manners.gate(host):
-        while True:
-            asks += 1
+        for asks in range(1, RETRY_ATTEMPTS + 1):   # bounded asks inside one read, not a schedule
             try:
                 return fetch(source, timeout)
             except FeedError as exc:
