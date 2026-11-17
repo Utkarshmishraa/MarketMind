@@ -670,6 +670,22 @@ def write_host_disk_facts(folder: Path, usage, now: float, conf: dict) -> dict:
     return body
 
 
+def host_disk_facts_step(folder: Path, usage, now: float, conf: dict) -> dict:
+    """T-3788 (review 17 Nov 2026: the write error was swallowed, so the raw capture's D: guard could switch off unseen):
+    write the facts file and say what happened, never raising: {} when written, else {"host_facts_error": plain line}.
+    The line goes into status.json for System; a failed write into an existing outbox (permissions, a full drive) also
+    makes the run an incident row (a repeat raises its count). No outbox folder at all (a machine or test without the
+    collector's archive bind) is the line only."""
+    try:
+        write_host_disk_facts(folder, usage, now, conf)
+    except Exception as exc:   # noqa: BLE001 - never breaks a watchdog run; reported instead
+        return {"host_facts_error": (f"the host drive's free space for the raw capture's disk guard could not be written to "
+                                     f"{Path(folder) / HOST_DISK_FILE} ({type(exc).__name__}: {exc}"[:300]
+                                     + "): the collector judges raw capture on its own disk view, which does not see D: fill"),
+                "host_facts_incident": Path(folder).is_dir()}
+    return {}
+
+
 def disk_state(free_bytes: int, *, warn_gb: float, fail_gb: float) -> dict:
     free_gb = free_bytes / GIB
     level = "fail" if free_gb < fail_gb else "warn" if free_gb < warn_gb else "ok"
@@ -2525,11 +2541,8 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
         kernel = kernel_state(paged, handles, windows_kernel(find_top=True)[2])
     usage = shutil.disk_usage(data_root if data_root.exists() else ROOT)
     disk = disk_state(usage.free, warn_gb=float(conf.get("DISK_WARN_GB", 20)), fail_gb=float(conf.get("DISK_FAIL_GB", 10)))
-    if not dry_run:
-        try:   # 16 Nov 2026: the host drive's free space for the raw capture's floor (collector.raw_capture)
-            write_host_disk_facts(data_root / "archive-outbox", usage, now, conf)
-        except Exception:   # noqa: BLE001 - never breaks a watchdog run
-            pass   # a missing outbox folder: the collector then judges on its own disk view, as before
+    if not dry_run:   # 16 Nov 2026: the host drive's free space for the raw capture's floor (collector.raw_capture)
+        disk = {**disk, **host_disk_facts_step(data_root / "archive-outbox", usage, now, conf)}
     done = []
     for a in actions:
         if a["action"] != "restart":
@@ -2685,7 +2698,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
                       service_alerts_body(open_incidents, at_iso, in_session=freeze_held))
         if rest_incidents:   # T-3304: its own row (not one of the run's container actions, so System stays as it is)
             write_incident(state_dir / "incidents.jsonl", {"at": stamp, "actions": rest_incidents, "rest": rest_note})
-        if str(model_load.get("result", "")).startswith("load failed") or done or disk["level"] != "ok" or storage.get("state") == "warn" or kernel["level"] == "warn" or vm_low(report) or any(a["action"] in INCIDENT_ACTIONS + (OWNER_RESTART_ACTION,) for a in actions):
+        if str(model_load.get("result", "")).startswith("load failed") or done or disk["level"] != "ok" or disk.get("host_facts_incident") or storage.get("state") == "warn" or kernel["level"] == "warn" or vm_low(report) or any(a["action"] in INCIDENT_ACTIONS + (OWNER_RESTART_ACTION,) for a in actions):
             write_incident(state_dir / "incidents.jsonl", report)   # T-1497: a repeat raises the last row's count
     return report
 
@@ -2705,6 +2718,7 @@ def status_body(report: dict, *, interval_seconds: int) -> dict:
     return {"checked_at": at.isoformat(), "source": "docker", "interval_seconds": interval_seconds, "platform": level,
             "required_failing": " ".join(failing), "maintenance": bool(report.get("maintenance")),
             "disk": (report.get("disk") or {}).get("level"),
+            "host_disk_facts": (report.get("disk") or {}).get("host_facts_error"),   # T-3788: None = written
             "resting": bool(report.get("resting")),   # T-2063: the stack is down for the night on purpose
             "memory": (report.get("memory") or {}).get("line"),   # T-1665: one plain line for System > Health
             "machine_memory": (report.get("heavy_work") or {}).get("machine"),   # T-3202: the Health memory row
