@@ -390,11 +390,13 @@ def personal_positions(account: str | None = Query(default=None, max_length=16))
 
 
 @router.get('/kite/gtts')
-def personal_gtts():
-    """Read-only broker exit-trigger evidence; never create or change GTTs."""
+def personal_gtts(account: str | None = Query(default=None, max_length=16)):
+    """Read-only broker exit-trigger evidence; never create or change GTTs. T-3846: ``?account=`` reads that registered
+    account's own triggers (items carry its account_id)."""
     from src.services import broker_positions as bp
+    which = _kite_account(account)
     try:
-        return bp.gtts()
+        return bp.gtts() if which is None else {**bp.gtts(account=which), "account": which}
     except (bp.KiteSessionInvalid, bp.KiteUnconfigured, bp.KiteUnavailable) as error:
         raise _personal_error(error) from error
 

@@ -35,6 +35,9 @@ from shared.contracts.numeric import parse_number
 from urllib.parse import quote
 
 
+NO_GTTS = {"status": "UNAVAILABLE", "items": [], "as_of": None}   # an account whose GTTs were not read
+
+
 class SyncMixin:
     # ── upstream HTTP (local core services only) ──
     def _client(self) -> httpx.AsyncClient:
@@ -189,17 +192,19 @@ class SyncMixin:
         return body
 
     # ── one poll ──
-    async def _fetch_gtts(self, client) -> dict:
+    async def _fetch_gtts(self, client, account: str = PRIMARY_ACCOUNT) -> dict:
+        """One account's broker GTT snapshot (T-3846: ``?account=`` for a further account, read on its own key)."""
         _local(self.cfg.server_base)
+        params = {"account": account} if account != PRIMARY_ACCOUNT else None
         try:
-            response = await client.get(self.cfg.server_base + "/kite/gtts")
+            response = await client.get(self.cfg.server_base + "/kite/gtts", params=params)
             response.raise_for_status()
             body = response.json()
             if isinstance(body, dict) and body.get("status") == "AVAILABLE" and isinstance(body.get("items"), list):
                 return body
         except (httpx.HTTPError, ValueError):
             pass
-        return {"status": "UNAVAILABLE", "items": [], "as_of": None}
+        return dict(NO_GTTS)
 
     async def sync_once(self, now: datetime | None = None, price_alerts: bool | None = None,
                         reads: frozenset[str] | None = None) -> dict:
@@ -234,20 +239,23 @@ class SyncMixin:
                     reads = account_reads.ALL_READS
                     self.reads.note_event(True, "positions changed without an order update")
                 self._positions_sig = sig
-                if account_reads.GTTS in reads or self._last_gtts is None:
-                    snapshot = await self._fetch_gtts(client)
-                    ok = snapshot.get("status") == "AVAILABLE"
-                    self.reads.note_read(account_reads.GTTS, ok)
-                    if ok:
-                        self._last_gtts = snapshot
+                read_now = frozenset(body.get("accounts_read") or ())
+                # T-3846: each read account's own GTTs, matched to that account's legs only (an A trigger on a
+                # contract B also holds is never shown as B's broker stop); last good snapshots kept per account
+                kept = dict(self._last_gtts or {})
+                if account_reads.GTTS in reads or set(read_now) - set(kept):
+                    snapshots = {a: await self._fetch_gtts(client, a) for a in read_now}
+                    good = {a: s for a, s in snapshots.items() if s.get("status") == "AVAILABLE"}
+                    self.reads.note_read(account_reads.GTTS, len(good) == len(snapshots))
+                    self._last_gtts = {**kept, **good}
                 else:
-                    snapshot = self._last_gtts
+                    snapshots = kept
                 for row in body.get("open", []):
+                    snapshot = snapshots.get(row.get("account_id") or PRIMARY_ACCOUNT) or NO_GTTS
                     row["broker_gtt"] = broker_gtt_for(row, snapshot)
                 body["holding_carries"] = await self._holding_carries(client, body)   # T-2389
                 # T-2809: the broker session, not the calendar day (T-3485: read on a worker thread)
                 journal_day = await asyncio.to_thread(self._journal_day, body, now)
-                read_now = frozenset(body.get("accounts_read") or ())
                 if account_reads.FILLS in reads or self._last_fills is None or journal_day != self._last_fills_day \
                         or read_now != getattr(self, "_last_fills_read", read_now):   # T-3844: an account came back
                     fills, with_fills = await self._read_fills(client, body, journal_day, now)

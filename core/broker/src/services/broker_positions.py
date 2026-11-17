@@ -412,15 +412,17 @@ def _note_fills_change(net: list, account: str | None = None) -> None:
         _fills_signature = signature
 
 
-def gtts(client: httpx.Client | None = None) -> dict:
+def gtts(client: httpx.Client | None = None, account: str | None = None) -> dict:
     """Read-only GTT snapshot; omit account metadata and execution results.
 
     Contract: https://kite.trade/docs/connect/v3/gtt/ (verified 14 Oct 2026).
     Trigger values and limit order prices are different facts.
+    T-3846: ``account`` reads that registered account's own triggers on its own key (items carry its ``account_id``);
+    None: the primary's, as before.
     """
     client = client or kite_client()   # T-2391: the one shared Kite client (no CA load / TLS per read)
     try:
-        response = _get(client, "/gtt/triggers", _headers())
+        response = _get(client, "/gtt/triggers", _headers_of(account), account)
         body = response.json()
         if not isinstance(body, dict) or body.get("status") != "success" or not isinstance(body.get("data"), list):
             raise KiteUnavailable("Invalid GTT snapshot")
@@ -441,7 +443,7 @@ def gtts(client: httpx.Client | None = None) -> dict:
                           "legs": [{"trigger": parse_number(trigger), "price": parse_number(order.get("price")),
                                     **{k: order.get(k) for k in ("exchange", "tradingsymbol", "transaction_type", "product", "quantity")}}
                                    for trigger, order in zip(triggers, orders)]})
-        return {"status": "AVAILABLE", "as_of": datetime.now(timezone.utc).isoformat(), "items": items}
+        return {"status": "AVAILABLE", "as_of": datetime.now(timezone.utc).isoformat(), "items": _tag(items, account)}
     except ValueError as exc:
         raise KiteUnavailable("Invalid GTT JSON") from exc
 
