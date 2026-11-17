@@ -98,6 +98,10 @@ _TAIL_FETCHED: dict[tuple, tuple[float, datetime]] = {}
 # answers with the closed bars it holds; the top-up then finishes in the background for the next read. UNCALIBRATED
 # (a quarter of the server's 500 ms read budget, core/config/ui/perf-budget.json apiP95Ms.broker, for the rest of the read).
 TAIL_WAIT_SECONDS = 0.25
+# T-4025: inside an open session a read whose cache holds no bar of today waits this long for its top-up before it
+# answers the last session marked today_missing. UNCALIBRATED technical bound: one Kite history page took 3-5 s in
+# session (T-840, 16 Oct), well under the page's 25 s read timeout (web chart/model.js HISTORY_TIMEOUT_MS).
+TODAY_WAIT_SECONDS = 5.0
 _TAIL_TASKS: dict[tuple, asyncio.Future] = {}   # one top-up in flight per (cache dir, symbol, interval)
 # T-3051: per (cache dir, symbol, interval), the closed_end of the closed-sessions read this process made (one per session)
 _CLOSED_DAYS_READ: dict[tuple, datetime] = {}
@@ -803,15 +807,19 @@ def complete_days(rows: list[dict], fetched_at: datetime | None, now: datetime) 
     return rows[:0]
 
 
-def _lacks_current_session(cached: list[dict], interval: str, now: datetime | None) -> bool:
-    """T-4025: an intraday cache whose newest bar is from before the session ``now`` belongs to (shared.session's
-    session_of: a morning before the pre-open, a weekend or a holiday belongs to the last session). False for day
-    candles, without a clock, or when the calendar cannot say."""
-    if interval == "day" or now is None or not cached:
+def _open_session_missing(rows: list[dict], interval: str, now: datetime | None, *, waiting: bool = True) -> bool:
+    """T-4025: today is a verified trading day whose continuous open has passed (shared.session through
+    market_state_service) and the intraday ``rows`` hold no bar of today. ``waiting``: also prices can still move (not
+    after the close), the only time a read waits for today's bars. False for day candles, without a clock, before the
+    open, on a day without a session, or when the calendar cannot say."""
+    if interval == "day" or now is None or not rows:
         return False
     from src.services import market_state_service as ms
-    session = ms.session_of(now)
-    return session is not None and _ist(datetime.fromtimestamp(cached[-1]["time"], timezone.utc)).date() < session
+    today = ms.ist_today(now)
+    if _ist(datetime.fromtimestamp(rows[-1]["time"], timezone.utc)).date() >= today or ms.is_trading_day(today) is not True:
+        return False
+    opened = ms.session_open_at(today)
+    return opened is not None and now >= opened and (not waiting or ms.quiet_since(now) is None)
 
 
 async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: datetime, *, client_factory: Callable[[], Any] | None = None,
@@ -978,9 +986,11 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
         # T-4025 (owner 17 Nov 14:01, NIFTY 1m 1D in session: no candle of today, "last candle 15:29 · 22 h ago"): the
         # display cache never stores the stream's bars of today (T-3051), so when the stream could not answer for a
         # moment (its 0.25 s read timed out at 14:01:05) the cache held nothing of the session under way and the read
-        # answered with the previous session as if it were today's. A cache without a bar of the current session waits
-        # for its top-up like one older than the window (T-3264); the session is shared.session's, never a clock rule.
-        tail_only = tail_wait_seconds > 0 and bool(cached) and not (windows and _lacks_current_session(cached, interval, now)) and (
+        # answered with the previous session as if it were today's. Inside an open session such a read waits a little
+        # longer for its top-up (TODAY_WAIT_SECONDS, never unbounded); if that is not enough it answers what it has with
+        # tail_pending and today_missing, so the page says today's candles were not read.
+        need_today = bool(windows) and _open_session_missing(stream.over(cached) if stream is not None else cached, interval, now)
+        tail_only = tail_wait_seconds > 0 and bool(cached) and (
             interval == "day" or not windows
             or (len(windows) == 1 and windows[0][0] == last_open and last_open >= from_dt))
         if not tail_only:
@@ -998,7 +1008,8 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
                 _TAIL_TASKS[tail_key] = task
                 task.add_done_callback(_settle_tail_task)
             # T-3051: nothing is waited for when the answer is whole without it (only the re-adjust check runs)
-            done, _pending = await asyncio.wait({task}, timeout=tail_wait_seconds if windows else 0)
+            wait = max(tail_wait_seconds, TODAY_WAIT_SECONDS) if need_today else tail_wait_seconds
+            done, _pending = await asyncio.wait({task}, timeout=wait if windows else 0)
             if done:
                 task.result()                      # a failure that was raised before is raised now
                 if not mine:                       # another read's top-up: its rows are in the cache now
@@ -1027,6 +1038,7 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
     rows = shown[bisect.bisect_left(shown, lo, key=_time):bisect.bisect_right(shown, hi, key=_time)]
     return {"symbol": symbol, "interval": interval, "candles": rows, "source": source, "fetched": fetched,
             "partial": bool(error), "error": error, "tail_pending": tail_pending,
+            "today_missing": _open_session_missing(rows, interval, now, waiting=False),
             "earliest_cached": shown[0]["date"] if shown else None, "is_index": is_index(symbol)}
 
 
