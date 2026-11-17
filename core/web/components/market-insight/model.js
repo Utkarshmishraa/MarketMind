@@ -83,6 +83,13 @@ export function expiriesOf(catalogue, symbol) {
   return Array.isArray(e) ? e.filter(x => typeof x === 'string' && isIsoDay(x)) : [];
 }
 
+/** T-3983: the expiries the served option chain lists (its `expiry_list`, sorted), only when it is this index's chain. */
+export function servedExpiries(chain, symbol) {
+  if (!chain || String(chain.symbol || '').toUpperCase() !== String(symbol || '').toUpperCase()) return [];
+  const e = Array.isArray(chain.expiry_list) ? chain.expiry_list : [];
+  return [...new Set(e.filter(x => typeof x === 'string' && isIsoDay(x)))].sort();
+}
+
 /** T-2507 L: the Find a contract card's tools: two buttons in plain words (these drawers), the rest
  *  behind one "More tools" menu (T-3663: the two charts left the tools for the chart area, CHART_ROWS). The big tables are not tools: they are the page's own section (BIG_TABLES). */
 export const TOOLS = Object.freeze({ main: Object.freeze(['lab', 'pvo']),

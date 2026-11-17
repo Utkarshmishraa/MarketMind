@@ -18,7 +18,7 @@ import { CARD_MEANINGS, firstUses } from './page-words';
 import { ivCardFact } from './lib/charts';
 import { researchHref, symbolPicks } from './research-model';
 import { indexName } from '@/lib/indices';
-import { BIG_TABLES, CHART_AREA, CHART_ROWS, CHARTS, DEFAULT_CHARTS, DRAWERS, TOOLS, expiriesOf, packSpans, toggleChart, countsWords, lotsText, pcrWindows, requestPlan, shortDate } from './model';
+import { BIG_TABLES, CHART_AREA, CHART_ROWS, CHARTS, DEFAULT_CHARTS, DRAWERS, TOOLS, expiriesOf, servedExpiries, packSpans, toggleChart, countsWords, lotsText, pcrWindows, requestPlan, shortDate } from './model';
 import { insightScreenModel } from './screen-model';
 import { OiSymbolBlock } from './OiAnalyticsTab';
 import { INSIGHT_QUERIES, useDirectionReads, useInsight, useMarketInsight } from '@/hooks/useMarketInsight';
@@ -480,7 +480,10 @@ function ExpiryChain({ ctx, expiry }) {
  */
 export function TablesSection({ ctx, indices = null }) {
   const { symbol, data } = ctx;
-  const expiries = expiriesOf(data.catalogue?.data, symbol);
+  // T-3983 (live 17 Nov 2026: SENSEX, BANKEX and NIFTY FPI 150 had no expiry choice): the catalogue's list, else the
+  // expiries the served chain names for this index
+  const fromCatalogue = expiriesOf(data.catalogue?.data, symbol);
+  const expiries = fromCatalogue.length ? fromCatalogue : servedExpiries(data.chain?.data, symbol);
   const nearest = expiries[0] || data.chain?.data?.expiry || null;
   const [picked, setPicked] = useState(null);
   const expiry = picked && picked !== nearest && expiries.includes(picked) ? picked : null;   // null: the nearest
