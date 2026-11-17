@@ -87,5 +87,10 @@ describe('T-3800 Research rules: a list to read, never one endless page', () => 
     const paged = renderToStaticMarkup(<DataTable columns={cols} rows={rows} rowKey={r => r.id} label="t" pageSize={5} />);
     expect(paged).toContain('Showing 5 of 20');
     expect(paged).not.toContain('data-virtual');
+    // live 17 Nov 08:20: the hidden rows of a paged table left an 8,000 px blank spacer row (the virtual table's), so the
+    // Research rules card drew 9,137 px tall; a paged table has no spacer row
+    expect(paged).not.toContain('data-spacer');
+    const many = Array.from({length: 265}, (_, i) => ({id: `r${i}`}));
+    expect(renderToStaticMarkup(<DataTable columns={cols} rows={many} rowKey={r => r.id} label="t" pageSize={15} />)).not.toContain('data-spacer');
   });
 });

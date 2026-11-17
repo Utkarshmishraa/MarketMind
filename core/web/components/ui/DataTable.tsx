@@ -180,7 +180,7 @@ export default function DataTable<Row>({columns: all, rows, rowKey, label, initi
           </tr>
         </thead>
         <tbody>
-          {start > 0 ? <tr aria-hidden="true" data-spacer="top" style={{height: start * ROW_HEIGHT}} /> : null}
+          {virtual && start > 0 ? <tr aria-hidden="true" data-spacer="top" style={{height: start * ROW_HEIGHT}} /> : null}
           {sorted.slice(start, end).map((row, i) => {
             const key = rowKey(row);
             const open = Boolean(opened[key]);
@@ -199,7 +199,7 @@ export default function DataTable<Row>({columns: all, rows, rowKey, label, initi
               </tr> : null,
             ];
           })}
-          {end < sorted.length ? <tr aria-hidden="true" data-spacer="bottom" style={{height: (sorted.length - end) * ROW_HEIGHT}} /> : null}
+          {virtual && end < sorted.length ? <tr aria-hidden="true" data-spacer="bottom" style={{height: (sorted.length - end) * ROW_HEIGHT}} /> : null}
         </tbody>
       </table>
     </div>
