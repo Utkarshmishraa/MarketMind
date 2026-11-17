@@ -12,7 +12,8 @@ import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {installMiniDom} from './support/mini-dom.js';
 import {ChartRail, RAIL_PAGE} from '../components/chart/ChartRail.jsx';
 import {ChartsView} from '../components/chart/ChartsView.jsx';
-import {deriveChart} from '../components/chart/derive.js';
+import {chartNow, deriveChart} from '../components/chart/derive.js';
+import {chartKpis} from '../components/chart/chart-kpis.js';
 import {resolveView} from '../components/chart/model.js';
 import {firedRows, plainRuleName, researchFiredSection} from '../components/chart/evening-lists.js';
 import {CHART_INDICATORS_DEFAULT} from '../components/chart/catalogue.js';
@@ -98,6 +99,34 @@ describe('T-3813 Charts rail: Show more pages through a group', () => {
     expect(count()).toBe(2 * RAIL_PAGE);
     expect(box.textContent).toContain(`Show ${RAIL_PAGE} more of ${40 - 2 * RAIL_PAGE}`);
     act(() => root.unmount());
+  });
+});
+
+describe('T-3813 Charts prices say what they are with the market closed', () => {
+  // 16 Nov's last two 5-minute NIFTY candles as served: 15:20 flat at 25,220.05, 15:25 closing at the session close 25,291.10
+  const at = hm => Math.floor(Date.parse(`2026-11-16T${hm}:00+05:30`) / 1000);
+  const closedBars = [{time: at('09:15'), open: 25276, high: 25330, low: 25180, close: 25300},
+    {time: at('15:20'), open: 25220.05, high: 25220.05, low: 25220.05, close: 25220.05}, {time: at('15:25'), open: 25220.05, high: 25291.1, low: 25220.05, close: 25291.1}];
+  const tick = {symbol: 'NIFTY', exchange: 'NSE', ltp: 25220.05, received: at('15:20'), at: at('15:20'), connected: true};
+
+  it('the last candle\'s close wins over the stream\'s last tick when the market is closed', () => {
+    const base = {lastPrice: 25291.1, age: {tone: 'CLOSED', text: 'CLOSED'}};
+    expect(chartNow(base, {nowSec: Math.floor(Date.parse('2026-11-17T08:28:00+05:30') / 1000), liveTick: tick, symbol: 'NIFTY', exchange: ''}).lastPrice).toBe(25291.1);
+    // no candle yet: the tick is still used
+    expect(chartNow({...base, lastPrice: null}, {nowSec: at('15:40'), liveTick: tick, symbol: 'NIFTY', exchange: ''}).lastPrice).toBe(25220.05);
+  });
+
+  it('the price tile is the last price with its day; the move tile says it is the last session\'s; no "high − low" filler', () => {
+    const d = {lastPrice: 25291.1, age: {tone: 'CLOSED', text: 'CLOSED'}, closed: closedBars, indexSeries: true, lines: []};
+    const k = Object.fromEntries(chartKpis({d, view: {}, staleSeconds: 60}).map(x => [x.id, x]));
+    expect(k.price).toMatchObject({label: 'Last price', value: '25,291.10', change: 'close of Mon 16 Nov'});
+    expect(k.price.detail).toMatch(/^Market closed: the close of the last candle of Mon 16 Nov\. The header strip shows the exchange's official closing price/);
+    expect(k.change).toMatchObject({label: 'Last session, from the open', value: '+0.06 %'});
+    expect(k.range.change).toBeUndefined();
+    expect(JSON.stringify(k)).not.toMatch(/high − low/);
+    const live = Object.fromEntries(chartKpis({d: {...d, age: {tone: 'LIVE', text: 'LIVE'}}, view: {}, staleSeconds: 60}).map(x => [x.id, x]));
+    expect(live.price.label).toBe('Price now');
+    expect(live.change.label).toBe('From the open');
   });
 });
 
