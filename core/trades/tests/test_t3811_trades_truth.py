@@ -127,3 +127,46 @@ def test_the_workbench_keeps_only_the_chosen_accounts(monkeypatch):
     assert [c["letter"] for c in b["account_choices"]] == ["a", "b"]           # the page draws its selector from these
     a = client.get(wb.ROUTE, params={"account": "a"}).json()
     assert [s["strategy_id"] for s in a["single_legs"]] == ["a1"] and len(a["suggestions"]) == 1
+
+
+def _no_quote(pid: str, expiry: str, **over) -> dict:
+    leg = {**_leg(pid, "primary"), "expiry": expiry, **over}
+    leg.pop("underlying_quote", None)
+    return leg
+
+
+def _future(expiry: str, ltp: float) -> dict:
+    return {**_no_quote("FUT", expiry), "kind": "FUTURE", "strike": None, "option_type": None, "ltp": ltp}
+
+
+def test_a_future_prices_only_the_options_of_its_own_expiry():
+    """T-3811 (live 17 Nov, Both accounts: the Jan NIFTY future 25,605.70 priced the 17 Nov weekly call, which then read
+    'under the no-arbitrage floor 405.68'). Old code: any held future was the underlying price of every option."""
+    jan = _future("2027-01-25", 25605.7)
+    weekly = _no_quote("CE", "2026-11-17")
+    quote, kind, words = pr.spot_of([weekly, jan])
+    assert quote is None and kind == "SPOT" and "another expiry" in words      # was 25605.7, FUTURE
+    same = pr.spot_of([_no_quote("PE", "2027-01-25"), jan])
+    assert same[0].price == 25605.7 and same[1] == "FUTURE"                     # the Jan put: its own future
+    close = (pr.sm.Quote(25291.1, NOW), "its last close (as of close Mon 16 Nov 15:30)")
+    fell = pr.spot_of([weekly, jan], close)
+    assert fell[0].price == 25291.1 and fell[1] == "SPOT" and "last close" in fell[2]
+    assert pr.spot_of([_no_quote("CE", "2026-11-17")])[2] == pr.NO_SPOT
+
+
+def test_the_read_uses_the_last_close_when_no_leg_holds_a_usable_price(monkeypatch):
+    monkeypatch.setattr(kite_session, "ACCOUNTS", ROLES)
+    transport = httpx.MockTransport(lambda request: httpx.Response(503, json={"detail": "SESSION_INVALID"}))
+    asked = []
+
+    def last_close(root, now, schedule):
+        asked.append(root)
+        return {"price": 25000.0, "at": NOW, "label": "as of close Fri 13 Nov 15:30"}
+
+    engine = pr.PortfolioRisk(_Tracker([_no_quote("CE", "2026-11-24"), _future("2027-01-25", 25300.0)]), _Book(),
+                              clock=_Clock(), transport=transport, last_close=last_close,
+                              margins=BasketMargins(transport=transport, spawn=lambda fn: fn()))
+    monkeypatch.setattr(pr, "shared_session_load", lambda: None)
+    nifty = engine.read(NOW)["greeks"]["by_underlying"][0]
+    assert asked == ["NIFTY"]
+    assert nifty["spot"] == 25000.0 and nifty["spot_kind"] == "SPOT" and "last close" in nifty["spot_source"]
