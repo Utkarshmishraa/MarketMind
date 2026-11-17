@@ -51,14 +51,23 @@ def backfill_progress(plan_result: dict, budget_minutes: float) -> dict:
     rows = [r for r in plan_result["rows"] if r["kind"] != "options" and r.get("symbols")]
     total = sum(r["symbols"] for r in rows)
     complete = sum(r.get("already_complete") or 0 for r in rows)   # futures_continuous rows carry None
-    requests = sum(r["requests"] for r in rows)
-    per_night = max(1.0, budget_minutes * 60 * float(plan_result["rate_limit_per_second"]))
+    rate = float(plan_result["rate_limit_per_second"])
+    # T-3806 review: the backfill lane's series count in the total; its requests run on its own budget each night
+    lane_requests = sum(r["requests"] for r in rows if r.get("lane"))
+    requests = sum(r["requests"] for r in rows if not r.get("lane"))
+    per_night = max(1.0, budget_minutes * 60 * rate)
     nights = math.ceil(requests / per_night) if requests else 0
+    lane_budget = plan_result.get("backfill_budget_minutes")
+    lane_nights = math.ceil(lane_requests / max(1.0, lane_budget * 60 * rate)) if lane_requests and lane_budget else 0
     percent = round(100.0 * complete / total, 1) if total else 100.0
+    line = (f"backfill {percent:g}% of {total} series complete, {requests:,} requests left, "
+            f"{nights} night(s) remaining at {budget_minutes:g} min/night")
+    if lane_budget is not None:
+        line += (f"; backfill lane {lane_requests:,} requests left, {lane_nights} night(s) at its "
+                 f"{lane_budget:g} min/night")
     return {"series_total": total, "series_complete": complete, "percent_complete": percent,
             "requests_remaining": requests, "nights_remaining": nights, "budget_minutes": budget_minutes,
-            "line": f"backfill {percent:g}% of {total} series complete, {requests:,} requests left, "
-                    f"{nights} night(s) remaining at {budget_minutes:g} min/night"}
+            "lane_requests_remaining": lane_requests, "lane_nights_remaining": lane_nights, "line": line}
 
 
 def _root(config: dict) -> Path:
@@ -188,6 +197,7 @@ def _report_fetch(summary: dict, config: dict, args) -> int:
         summary["progress"] = progress
     except Exception as exc:  # noqa: BLE001
         line += f" (progress unavailable: {type(exc).__name__})"
+    line += f"; {run_report.backfill_line(summary.get('backfill'))}"   # T-3806 review: always said
     print(line, flush=True)
     report(requests, max(complete, requests), None, detail=line)
     return 0
@@ -245,7 +255,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     f = sub.add_parser("fetch", help="incremental Kite historical fetch (blackout + rate limit enforced)")
     f.add_argument("--symbols", nargs="*")
-    f.add_argument("--only", nargs="*", choices=["day", "5minute", "minute", "options", "futures_continuous"])
+    f.add_argument("--only", nargs="*", choices=["day", "5minute", "minute", "options", "futures_continuous", "backfill"])
     f.add_argument("--plan", action="store_true", help="print the fetch plan (requests, time, disk); no request")
     f.add_argument("--budget-minutes", type=float, default=None,
                    help="stop this run after this many minutes (resumable); default fetch.max_runtime_minutes")

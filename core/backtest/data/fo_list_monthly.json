@@ -9,7 +9,7 @@
  },
  "retrieved": "2026-11-06",
  "method": "Symbols with an STF or STO row on the file's trade date, as NSE printed them. The list of date D is in force from D's open, until the next list: NSE issues the contract file before trading (NSE/FAOP/76899), so that day's stocks were known at its open; no price or volume of the file is kept or read.",
- "label": "A list per NSE F&O bhavcopy file day whose stocks changed (daily files from 1 Jun 2016, T-3524 / T-3562), so a join or exit is dated to the file day; a day without a file uses the latest earlier list, and a month with no file is UNKNOWN in history.months. Every F&O stock is replayed on the lot NSE printed for each contract on or before the session (fo_lots.json, from 8 Jul 2024); before that a current member uses today's lot (labelled CURRENT_CATALOGUE) and a stock no longer in today's NFO catalogue is NOT_EVALUATED (LOT_NOT_KNOWN).",
+ "label": "A list per NSE F&O bhavcopy file day whose stocks changed (daily files from 1 Jun 2016, T-3524 / T-3562), so a join or exit is dated to the file day; a day without a file uses the latest earlier list, and a month with no file is UNKNOWN in history.months. Every F&O stock is replayed on the lot NSE printed for each contract on or before the session (fo_lots.json, from 8 Jul 2024); before that on the lot derived from the legacy file (labelled NSE_FO_BHAVCOPY_LOT_DERIVED, T-3806). Where no lot is known a current member uses today's lot (labelled CURRENT_CATALOGUE) and a stock no longer in today's NFO catalogue is NOT_EVALUATED (LOT_NOT_KNOWN).",
  "rule_sources": [
   {
    "url": "https://www.sebi.gov.in/legal/circulars/aug-2024/review-of-eligibility-criteria-for-entry-exit-of-stocks-in-derivatives-segment_86373.html",

@@ -233,12 +233,15 @@ def certifying_rows(trades: Iterable[dict]) -> list[dict]:
 
 
 def evidence_basis_counts(trades: Iterable[dict]) -> dict[str, int]:
-    """T-2756: trades per point-in-time basis (``universe_basis`` of a stock trade, else ``fo_membership_basis``)."""
+    """T-2756: trades per point-in-time basis (``universe_basis`` of a stock trade, else ``fo_membership_basis``).
+    T-3806 review S7: also per lot basis, keyed ``lot:<lot_size_basis>`` (today's lot vs a printed or derived NSE lot)."""
     out: dict[str, int] = defaultdict(int)
     for t in trades:
         basis = t.get("universe_basis") or t.get("fo_membership_basis")
         if basis:
             out[str(basis)] += 1
+        if t.get("lot_size_basis"):
+            out[f"lot:{t['lot_size_basis']}"] += 1
     return dict(sorted(out.items()))
 
 

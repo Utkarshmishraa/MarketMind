@@ -205,6 +205,18 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m fundamentals.jo
 #    then its report (stocks per year, months UNKNOWN / COMPLETE, names that left):
 python -m backtest.tools.fo_monthly_list --dir ../local-data/bhavcopy-inbox/fo; python -m backtest.tools.fo_monthly_list --report
 # Tests (WSL, from core): pytest backtest/tests/test_t3524_fo_history_months.py backtest/tests/test_t3448_fo_membership_history.py backtest/tests/test_t2756_monthly_list_and_stored_universe.py
+# 4b. T-3806: the dated contract lots core/backtest/data/fo_lots.json: printed (UDiFF) and DERIVED from the legacy files (~15 min,
+#     Windows `python`, from core); --check-derived first proves the method on the UDiFF files (--truncate: with their traded
+#     value cut the legacy way; exit 1 on any accepted lot that differs from the printed one, ~7 min each):
+python -m backtest.tools.fo_monthly_list --dir ../local-data/bhavcopy-inbox/fo --check-derived --truncate
+python -m backtest.tools.fo_monthly_list --dir ../local-data/bhavcopy-inbox/fo --lots
+# 4c. T-3806: NSE CM bhavcopy (ONLY with the owner's yes; the F&O fetch's pacing and stops; one verified session asked first,
+#     stops after 5 days in a row without a file; each answer in retrieved.jsonl). Fetch and build share ONE folder
+#     (cm_bhavcopy.cm_inbox: MM_CM_BHAVCOPY_INBOX, else <data root>/cm_bhavcopy, else local-data/bhavcopy-inbox/cm); the
+#     build refuses a session between the first and last file that has no file and no NO_FILE answer:
+python -m backtest.tools.cm_bhavcopy fetch --from 2017-11-01 --to 2025-09-30
+python -m backtest.tools.cm_bhavcopy --out <data root>/catalogue/cm_liquidity_universe.json.gz
+# Tests (WSL, from core): pytest backtest/tests/test_t3806_point_in_time_coverage.py
 # 5. T-3429: NSE's corporate-action adjustment days per stock (strike ladder replaced on the ex-date) into the committed record the
 #    continuous futures check their detected split / bonus days against (CONFIRMED / NOT_A_CORPORATE_ACTION / UNKNOWN); ~25 min:
 python -m backtest.tools.fo_adjustment_days --dir ../local-data/bhavcopy-inbox/fo --out config/fo_adjustment_days.json
