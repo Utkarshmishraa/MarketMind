@@ -85,7 +85,7 @@ export function directionMeter(symbol, read) {
 
 /** The meters in the picker's order (`reads`: the decision read per index). Owner 16 Nov 2026: `indices`, the shared
  *  index list (lib/index-list.js), gives every index a row; one without a recorded option chain says Not recorded (no
- *  read is made for it). While the list is unread the four METER_INDICES. */
+ *  read is made for it). While the list is unread every index of the one list (METER_INDICES). */
 export function directionMeters(reads = {}, indices = null) {
   if (!indices) return METER_INDICES.map(symbol => directionMeter(symbol, reads[symbol]));
   return indices.map(i => (i.recorded ? {...directionMeter(i.symbol, reads[i.symbol]), name: PICKER_LABELS[i.symbol] || i.label}

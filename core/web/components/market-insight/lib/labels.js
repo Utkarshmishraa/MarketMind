@@ -1,5 +1,6 @@
 import {clampAge, istClock, istStamp, timestampAge} from '@/lib/ist-format';
 import {CODES, plainText} from '@/lib/plain-words';
+import {CHAIN_INDEX_LIST} from '@/lib/indices';
 // T-387 / T-372: honest labels for the native Market Insight page.
 // - No certainty or conviction percentage: the service's `market_certainty_pct` / `conviction_score` are aliases of an
 //   uncalibrated AGREEMENT INDEX (signals_api.py) and are shown only under that name.
@@ -16,7 +17,10 @@ export const RULE_MATCH = 'Rule match (unvalidated)';
 export const DECISION_SUPPORT = 'Decision support only: MarketMind never places, modifies or cancels an order.';
 export const STALE_AFTER_SECONDS = 120;
 
-export const SYMBOLS = ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY'];
+// T-3799 (owner 17 Nov 2026: "many places new indices are still missing"): the index pickers of this page offer every
+// index with a recorded option chain from the one index list (lib/indices.js CHAIN_INDEX_LIST), never a second
+// hard-coded four. An index market-data does not track answers with its own reason, which the tab shows.
+export const SYMBOLS = Object.freeze(CHAIN_INDEX_LIST.map(i => i.symbol));
 export const PAIRS = {
   NIFTY_BANKNIFTY: { symbols: ['NIFTY', 'BANKNIFTY'] },   // T-2507 L: the pair only groups the two-index drawers (Build-up by strike, the chain)
   FINNIFTY_MIDCPNIFTY: { symbols: ['FINNIFTY', 'MIDCPNIFTY'] },
