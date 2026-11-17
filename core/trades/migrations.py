@@ -142,4 +142,11 @@ MIGRATIONS = (
         "ALTER TABLE broker_orders ADD COLUMN account_id TEXT NOT NULL DEFAULT 'primary'",
         "CREATE INDEX IF NOT EXISTS idx_broker_orders_account ON broker_orders(account_id, session, tradingsymbol)",
     )),
+    # T-3772 (Roadmap Phase 1, V-18): the carry check of each open position, built once a session at the carry time
+    # (trades.carry_check): one row per (session, position) with the read as shown. A new table, no data rewrite.
+    Migration(18, "the carry check of each open position (T-3772)", sql=(
+        "CREATE TABLE IF NOT EXISTS carry_reads (session TEXT NOT NULL, position_id TEXT NOT NULL, "
+        "account_id TEXT NOT NULL, built_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (session, position_id))",
+        "CREATE INDEX IF NOT EXISTS idx_carry_reads_position ON carry_reads(position_id, session)",
+    )),
 )

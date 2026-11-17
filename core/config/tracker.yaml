@@ -44,6 +44,12 @@
 #   limit_buffer_pct   the GTT's LIMIT price sits this far past its trigger, toward a fill (a sell exit below, a buy
 #                      exit above; Zerodha support, GTT FAQ: a sell GTT's limit sits below its trigger, a buy GTT's above).
 #   tick               the price step the plan's prices are rounded to when the leg has no tick size of its own.
+# carry_check (T-3772, Roadmap Phase 1; registry trades.carry_check_at): when the trades service builds the carry check
+#   of every open position (gap risk tonight, events before the next open, time decay to the next open, your own hold
+#   rule; trades/carry_check.py), once a session. at: a shared.session anchor, resolved per day by core/shared/session.py
+#   ('CM_CAS.close-30m' = 14:45 while the cash continuous session ends at 15:15). ARCHITECT choice, UNCALIBRATED (design
+#   V-18: the last hour, before the close auction, with time left to act). Information only: it never decides, blocks
+#   or orders.
 schema_version: 1
 tracker:
   personal_quote_max_age_seconds: 30
@@ -64,3 +70,5 @@ tracker:
     trail_step_r: 0.5
     limit_buffer_pct: 0.5
     tick: 0.05
+  carry_check:
+    at: "CM_CAS.close-30m"

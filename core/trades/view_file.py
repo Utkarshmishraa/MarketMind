@@ -8,7 +8,7 @@ file showed, served again with each open row of the Trades view (trades/view_par
   from the average entry because the fills were not stored;
 * ``file``: the trade file's cards: the targets with the ones reached, your stop moves, the profit steps per lot, the
   carry facts (expiry, holding cost, gap), the broker GTT, the time facts (plan exit, square-off, expires today), the
-  state line, the product reconciliation and the last events.
+  state line, the product reconciliation and the last events; T-3772: the carry check (trades/carry_check.py).
 
 Pure functions over one positions item: no I/O, no clock. Read-only and advisory: nothing here places, modifies or
 cancels an order, and nothing blocks (D-006)."""
@@ -164,4 +164,8 @@ def file_facts(item: dict) -> dict:
         "events": [{"type": e.get("type"), "at": e.get("at"), "price": parse_number(e.get("price")),
                     "summary": e.get("summary") or None} for e in events[-EVENTS_KEPT:]],
         "lot_size": parse_number(item.get("lot_size")), "expiry": item.get("expiry"),
+        # T-3772: the carry check (gap risk tonight, events before the next open, decay to the next open, your hold
+        # rule), the newest stored read with its time; none on an expired contract
+        "carry_check": None if isinstance(item.get("expired"), dict) or not isinstance(item.get("carry_check"), dict)
+        else item["carry_check"],
     }
