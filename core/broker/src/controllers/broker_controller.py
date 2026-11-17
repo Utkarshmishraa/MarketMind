@@ -390,32 +390,40 @@ def personal_positions(account: str | None = Query(default=None, max_length=16))
 
 
 @router.get('/kite/gtts')
-def personal_gtts():
-    """Read-only broker exit-trigger evidence; never create or change GTTs."""
+def personal_gtts(account: str | None = Query(default=None, max_length=16)):
+    """Read-only broker exit-trigger evidence; never create or change GTTs. T-3846: ``?account=`` reads that registered
+    account's own triggers (items carry its account_id)."""
     from src.services import broker_positions as bp
+    which = _kite_account(account)
     try:
-        return bp.gtts()
+        return bp.gtts() if which is None else {**bp.gtts(account=which), "account": which}
     except (bp.KiteSessionInvalid, bp.KiteUnconfigured, bp.KiteUnavailable) as error:
         raise _personal_error(error) from error
 
 
 @router.get('/kite/orders')
-def personal_orders():
-    """T-977: the day's order book, normalised (GET /orders only). Read by the Trade Tracker, never placed/changed."""
+def personal_orders(account: str | None = Query(default=None, max_length=16)):
+    """T-977: the day's order book, normalised (GET /orders only). Read by the Trade Tracker, never placed/changed.
+    T-3845: ``?account=`` reads that registered account's own order book (rows carry its account_id)."""
     from src.services import broker_positions as bp
+    which = _kite_account(account)
     try:
-        return bp.orders()
+        return bp.orders() if which is None else {**bp.orders(account=which), "account": which}
     except (bp.KiteSessionInvalid, bp.KiteUnconfigured, bp.KiteUnavailable) as error:
         raise _personal_error(error) from error
 
 
 @router.get('/kite/orders/history')
-def personal_order_history(order_id: str = Query(min_length=1, max_length=32)):
+def personal_order_history(order_id: str = Query(min_length=1, max_length=32),
+                           account: str | None = Query(default=None, max_length=16)):
     """T-977: one order's state changes, normalised (GET /orders/:order_id only). The id is a query parameter, not a
-    path segment, so the request log (shared.observability RequestTelemetry records the path) never carries it."""
+    path segment, so the request log (shared.observability RequestTelemetry records the path) never carries it.
+    T-3845: ``?account=``: an order of that registered account, read on its own key."""
     from src.services import broker_positions as bp
+    which = _kite_account(account)
     try:
-        return bp.order_history(order_id)
+        return bp.order_history(order_id) if which is None \
+            else {**bp.order_history(order_id, account=which), "account": which}
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
     except (bp.KiteSessionInvalid, bp.KiteUnconfigured, bp.KiteUnavailable) as error:
@@ -423,19 +431,29 @@ def personal_order_history(order_id: str = Query(min_length=1, max_length=32)):
 
 
 @router.get('/kite/margins')
-def kite_margins():
+def kite_margins(account: str | None = Query(default=None, max_length=16)):
     """T-400.1: opening_balance, live_balance, collateral from GET /user/margins/equity; nothing else (M6).
-    The application is reached through loopback or the authenticated private Tailscale Serve endpoint."""
+    The application is reached through loopback or the authenticated private Tailscale Serve endpoint.
+    T-3850: the main book's funds (none asked) or ``?account=``'s, on that account's own key; the answer names the
+    account, and a failure says in plain words which account was not read (never another account's money instead)."""
     from fastapi.responses import JSONResponse
     from shared.contracts.kite_session import kite_login_headers
+    from src.services import kite_auth_service
     from src.services import margins_service as ms
     no_store = {'Cache-Control': 'no-store'}
     try:
-        return JSONResponse(ms.margins(), headers=no_store)
+        which = kite_auth_service.known_account(account) if account else None
+    except kite_auth_service.UnknownAccount as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    try:
+        return JSONResponse(ms.margins(account=which), headers=no_store)
     except ms.MarginsError as error:
         # T-1883: a Kite-login answer is tagged unavailable (live 25 Oct: 63 of 485 server answers counted as 5xx)
         login = kite_login_headers() if error.code in (ms.SESSION_INVALID, ms.UNCONFIGURED) else {}
-        return JSONResponse({'detail': error.code}, status_code=503, headers={**no_store, **login})
+        asked = ms.funds_account(which)
+        return JSONResponse({'detail': error.code, 'account': ms.account_label(asked),
+                             'reason': ms.failure_words(error.code, asked)},
+                            status_code=503, headers={**no_store, **login})
 
 
 @router.get('/kite/trades/history')

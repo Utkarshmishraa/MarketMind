@@ -76,7 +76,8 @@ def test_full_body_gives_exactly_five_keys_and_get_only(monkeypatch):
     response = route(monkeypatch, kite(calls=calls))
     assert response.status_code == 200
     body = response.json()
-    assert set(body) == KEYS
+    assert set(body) == KEYS | {"account"}   # T-3850: + whose funds (id, letter, label, role; no key or token)
+    assert set(body["account"]) == {"id", "letter", "label", "role"}
     assert body["opening_balance"] == 245431.6 and body["live_balance"] == 234567.25 and body["collateral"] == 12000.0
     assert body["source"] == "KITE_MARGINS"
     fetched = datetime.fromisoformat(body["fetched_at"])
@@ -109,7 +110,8 @@ def test_nan_and_inf_in_the_json_body_become_null(monkeypatch):
 
 def test_kite_403_is_503_session_invalid(monkeypatch):
     response = route(monkeypatch, kite(status=403))
-    assert response.status_code == 503 and response.json() == {"detail": "SESSION_INVALID"}
+    assert response.status_code == 503 and response.json()["detail"] == "SESSION_INVALID"
+    assert response.json()["reason"] == "Account A not logged in: cash not read."   # T-3850: which account, in words
 
 
 @pytest.mark.parametrize("client_kwargs", [
@@ -125,14 +127,14 @@ def test_kite_403_is_503_session_invalid(monkeypatch):
 def test_failures_are_503_with_a_fixed_code_and_no_upstream_text(monkeypatch, client_kwargs):
     response = route(monkeypatch, kite(**client_kwargs))
     assert response.status_code == 503
-    assert response.json() == {"detail": "KITE_MARGINS_UNAVAILABLE"}
+    assert response.json()["detail"] == "KITE_MARGINS_UNAVAILABLE"
     assert "secret" not in response.text and "token" not in response.text.lower()
 
 
 def test_unconfigured_is_503_fixed_code(monkeypatch):
     monkeypatch.setattr(bp.kite_auth_service, "_read_env", lambda key: "")
     response = route(monkeypatch, kite())
-    assert response.status_code == 503 and response.json() == {"detail": "KITE_NOT_CONFIGURED"}
+    assert response.status_code == 503 and response.json()["detail"] == "KITE_NOT_CONFIGURED"
 
 
 def test_cache_one_upstream_call_per_ten_seconds(monkeypatch):
@@ -240,6 +242,8 @@ def test_grep_no_order_calls_and_no_body_logging():
         assert not order_calls.search(text)
     for line in service.splitlines():
         if re.search(r"\blog\.\w+\(", line):
-            assert re.fullmatch(r'\s*log\.\w+\("kite_margins_read status=%s", (error\.code|OK)\)', line), line
+            # T-3850: + the account id (primary / second: a registry id, never a key or token)
+            assert re.fullmatch(r'\s*log\.\w+\("kite_margins_read status=%s account=%s", (error\.code|OK), account\)',
+                                line), line
     assert "print(" not in service
     assert ".text" not in service and "response.json" not in service
