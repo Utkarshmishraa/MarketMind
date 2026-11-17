@@ -15,15 +15,15 @@
 | jobs | `fcd35c02` | 17 Nov 06:52 IST | deploy/gate of fcd35c02, check passed |
 | market-data | `fcd35c02` | 17 Nov 06:52 IST | deploy/gate of fcd35c02, check passed |
 | trades | `fcd35c02` | 17 Nov 06:52 IST | deploy/gate of fcd35c02, check passed |
-| web | `25013b04` | 17 Nov 06:59 IST | deploy/gate of 25013b04, check passed |
+| web | `9767d263` | 17 Nov 08:11 IST | hotfix of 9767d263, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 17 Nov 08:11 IST · `9767d263` · hotfix: web, check passed · T-3799, T-3800
 - 17 Nov 06:59 IST · `25013b04` · deployed (web), check passed · web at 25013b04; no ticket names this commit
 - 17 Nov 06:56 IST · `fcd35c02` · deployed (web), check passed · web at fcd35c02; no ticket names this commit
 - 17 Nov 06:52 IST · `fcd35c02` · deployed, check passed · T-3739, T-3784, T-3785, T-3786, T-3788, T-3790, T-3792
 - 17 Nov 06:45 IST · `d1f2acbf` · rolled back to d1f2acbf after 2bb37494 · every service at d1f2acbf; no ticket names this commit
-- 17 Nov 06:44 IST · `2bb37494` · not deployed: the deploy stopped · every service at 2bb37494; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (59):
@@ -85,8 +85,8 @@
 - T-3792 (in review): Trades recovery card and News price reaction read no recorded day bars after a market-data restart until an i…
 - T-3793 (in review): phone width: Option chain tables section and Home index switcher run past the right edge (cut off)
 - T-3802 (in progress): deploys are allowed in market hours for the app services; only the collector is blocked (market-data needs th…
-- T-3804 (todo): WSL sized for the time of day: small in market hours, large for the night jobs, switched automatically
-- T-3806 (todo): Backtest tests what it can: point-in-time F&O list, contract catalogue and lot sizes from stored exchange fil…
+- T-3804 (in progress): WSL sized for the time of day: small in market hours, large for the night jobs, switched automatically
+- T-3806 (in progress): Backtest tests what it can: point-in-time F&O list, contract catalogue and lot sizes from stored exchange fil…
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
