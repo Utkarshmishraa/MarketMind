@@ -390,7 +390,9 @@ export function EveryIndexBody({rows, chosen, sparks = {}}) {
 
 export function DashboardView({view, ui, set, universe, now, sparks = {}, aiHidden = false, drawPending = true}) {
   // the news KPI opens its stories on the News page (the stories' one home)
-  const kpis = dashboardKpis(view).map(k => (k.id === 'news' ? {...k, detail: <p><a href="/news">Stories on your trades and ideas ›</a></p>} : k));
+  // T-4020: the trend tile's drawer lists the reading's time, the facts it rests on and the pull-back line
+  const kpis = dashboardKpis(view).map(k => (k.id === 'news' ? {...k, detail: <p><a href="/news">Stories on your trades and ideas ›</a></p>}
+    : k.id === 'trend' && k.detailLines?.length ? {...k, detail: <ul data-trend-basis="">{k.detailLines.map(l => <li key={l}>{l}</li>)}</ul>} : k));
   const phaseId = view.phase?.id;
   const pagePhase = phaseId === 'PREOPEN' || phaseId === 'EARLY' ? 'preopen' : ['CLOSED', 'HOLIDAY', 'WEEKEND'].includes(phaseId) ? 'closed' : 'session';
   // CLS 0: the grid area is reserved and filled once, when the reads that decide which cards exist have answered

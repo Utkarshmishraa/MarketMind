@@ -174,7 +174,53 @@ def regime_block(snapshot: dict | None, captured_at: str | None, now: datetime) 
     return {"canonical": c["canonical"], "native": c["native"], "confidence": snapshot.get("confidence"), "as_of": captured_at,
             "source": "ideas service regime snapshot", "stale": stale, "stale_reason": stale_reason,
             "vocabulary": c["vocabulary"], "qualifier": c.get("qualifier"),
-            "reasons": {"canonical": reason} if reason else {}}
+            "reasons": {"canonical": reason} if reason else {},
+            "index": str(snapshot.get("instrument") or "NIFTY"), "live": regime_live(stale, now),
+            "facts": regime_facts(snapshot), "pullback": pullback_line(snapshot.get("day_range"))}
+
+
+# T-4020: the votes of the regime classifier (ideas/ideas/regime.py classify_regime: each field below is one input of its
+# trend score) in plain words, so the trend tile can say what its verdict rests on. Only a field that voted is said.
+_VOTE_WORDS = {
+    "ema_alignment": {"BULLISH": "Moving averages (20, 50, 200 five-minute bars) point up",
+                      "BEARISH": "Moving averages (20, 50, 200 five-minute bars) point down"},
+    "supertrend_signal": {"BULLISH": "Supertrend points up", "BEARISH": "Supertrend points down",
+                          "CROSSOVER": "Supertrend has just flipped: direction unsettled"},
+    "price_vs_vwap": {"ABOVE": "Price above the day's average traded price", "BELOW": "Price below the day's average traded price"},
+    "rsi_zone": {"BULLISH": "RSI in its rising zone", "BEARISH": "RSI in its falling zone"},
+    "breadth_signal": {"BULLISH": "More stocks rising than falling", "BEARISH": "More stocks falling than rising"},
+}
+
+
+def regime_facts(snapshot: dict) -> list[str]:
+    """Up to three plain facts the regime verdict rests on: the classifier's own votes stored in the snapshot
+    (ema_alignment, supertrend_signal, price_vs_vwap, rsi_zone, breadth_signal), in its own order; nothing invented."""
+    out = [_VOTE_WORDS[k][v] for k in _VOTE_WORDS if (v := str(snapshot.get(k) or "").upper()) in _VOTE_WORDS[k]]
+    return out[:3]
+
+
+def regime_live(stale: bool, now: datetime) -> bool:
+    """A reading is live while prices can move today (shared.session: an OPEN day, no bar-less quiet spell) and it is
+    not stale; an unverified day is never called live."""
+    sched = shared.session.load()
+    return (not stale and sched.day_state(now.astimezone(IST).date()) == shared.session.OPEN
+            and shared.session.no_bar_since(now, sched) is None)
+
+
+def pullback_line(day: Any) -> dict | None:
+    """T-4020: "Pulling back: 47 points under the day's high 25,501 (12:00)" when the last close is under the day's high
+    by more than the usual 15-minute range (nifty_context_source.day_high_facts). UNCALIBRATED words rule: it never
+    changes the verdict, a gate or an alert. None when not pulling back or the range is not known yet."""
+    if not isinstance(day, dict):
+        return None
+    off, usual, high = _num(day.get("off_high_pts")), _num(day.get("usual_15m_range")), _num(day.get("day_high"))
+    if off is None or usual is None or high is None or usual <= 0 or off <= usual:
+        return None
+    at = day.get("day_high_at")
+    when = f" ({clk.ist_hhmm(datetime.fromisoformat(at))})" if isinstance(at, str) and at else ""
+    return {"text": f"Pulling back: {off:,.0f} points under the day's high {high:,.0f}{when}",
+            "off_high_pts": off, "usual_15m_range": usual, "status": "UNCALIBRATED",
+            "basis": "the last close is under the day's high by more than the median range of today's 15-minute spans"}
 
 
 def vix_block(indices: Any) -> dict:
@@ -451,7 +497,10 @@ def morning_brief_block(backdrop: dict, calendar: dict, yesterday: dict, now: da
     bias = {"value": "UNAVAILABLE" if reason else regime.get("canonical"), "native": regime.get("native"),
             "source": regime.get("source") or "ideas service regime snapshot",
             "as_of": regime.get("as_of"), "stale": bool(regime.get("stale")), "stale_reason": regime.get("stale_reason"),
-            "reason": reason}
+            "reason": reason,
+            # T-4020: which index, whether the reading is live, the facts it rests on and the words-only pull-back line
+            "index": regime.get("index"), "live": bool(regime.get("live")), "facts": list(regime.get("facts") or []),
+            "pullback": regime.get("pullback")}
 
     idx = backdrop["indices"].get("NIFTY") or {}
     source, stamp = idx.get("source") or idx.get("levels_source"), idx.get("as_of") or idx.get("levels_session")

@@ -79,6 +79,35 @@ def regime_dict(tech: Any) -> dict[str, Any]:
             "source": "ideas.ideas.regime.classify_regime on Kite NIFTY 5-minute index bars"}
 
 
+def day_high_facts(session_candles: list) -> dict[str, Any] | None:
+    """T-4020 (owner 17 Nov 12:47: "is nifty market trend still up and valid?" while NIFTY sat 47 points under its
+    12:00 high): words-only facts stored beside the regime snapshot, from the same closed 5-minute bars of today's
+    session it is classified on: the day's high so far and when, the last close, how far the close is under the high,
+    and the usual 15-minute range = the median high-low span of today's finished 15-minute spans (three 5-minute bars
+    each, counted from the session's first bar). UNCALIBRATED: "off the high by more than the usual 15-minute range" is
+    a chosen words rule; it never changes the regime verdict, a gate or an alert. None without a bar."""
+    bars = sorted((c for c in session_candles or [] if c is not None), key=lambda c: c.open_time)
+    if not bars:
+        return None
+    top = max(bars, key=lambda c: (c.high, -c.open_time.timestamp()))   # the first bar that made the high
+    span, spans = timedelta(minutes=15), {}
+    for c in bars:
+        spans.setdefault((c.open_time - bars[0].open_time) // span, []).append(c)
+    ranges = sorted(max(c.high for c in group) - min(c.low for c in group)
+                    for group in spans.values() if len(group) * _STEP == span)
+    usual = None
+    if ranges:
+        mid = len(ranges) // 2
+        usual = ranges[mid] if len(ranges) % 2 else (ranges[mid - 1] + ranges[mid]) / 2
+    last = bars[-1].close
+    return {"day_high": round(top.high, 2), "day_high_at": top.open_time.isoformat(), "last_close": round(last, 2),
+            "last_close_at": bars[-1].open_time.isoformat(), "off_high_pts": round(top.high - last, 2),
+            "usual_15m_range": None if usual is None else round(usual, 2), "spans_15m": len(ranges),
+            "status": "UNCALIBRATED",
+            "basis": "today's closed 5-minute NIFTY bars: the day's high so far, the last close, and the median "
+                     "high-low range of today's finished 15-minute spans"}
+
+
 def nearest_levels(levels: dict, close: float) -> tuple[float | None, float | None]:
     """(nearest support below the close, nearest resistance above it) among the card's own key levels."""
     values: list[float] = []
@@ -282,6 +311,7 @@ class NiftyContextSource:
         if tech is None:
             return None
         regime = regime_dict(tech)
+        regime["day_range"] = day_high_facts(session_candles)   # T-4020: words-only, never part of the verdict
         await asyncio.to_thread(self.repo.save_regime_snapshot, regime)
         spot, spot_at, chain = None, None, None
         try:

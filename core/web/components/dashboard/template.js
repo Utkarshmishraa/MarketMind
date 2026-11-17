@@ -11,7 +11,7 @@ import {monitorSymbolSets, storiesAbout, storiesMentioning} from '../../lib/stor
  *  is amber or red. Plain words only (tests/t2567-kpi-help.test.js). */
 export const DASHBOARD_KPI_HELP = Object.freeze({
   gap: 'NIFTY 50 open vs yesterday’s close, in points, from the exchange. Amber: opened lower.',
-  trend: 'Up, down or sideways, from this morning’s NIFTY plan. Amber: the reading is old.',
+  trend: 'Up, down or sideways, from the live trend check on NIFTY. Amber: the reading is old.',
   stocks: 'Companies of the chosen index up and down, from the exchange. Amber: more falling than rising.',
   sectors: 'Sectors up on average and the leader, from company prices. Amber: fewer than half up.',
   event: 'Next results day, policy decision or expiry, from the exchange calendar. Never red or amber.',
@@ -93,8 +93,11 @@ export function dashboardKpis(view) {
   const {label: gapLabel, ...gap} = openingGap(view);
 
   const trend = view.trend || {};
+  // T-4020: the tile says whether the reading is live and when the index is pulling back; its drawer says what it rests on
+  const trendChange = trend.stale || (trend.pullback ? 'Pulling back' : trend.live ? `${trend.index} · live` : undefined);
   const trendKpi = view.planLoading ? {value: null, loading: true}
-    : trend.value ? {value: trend.value, state: trend.stale ? 'act' : 'info', change: trend.stale || undefined, reason: trend.reason}
+    : trend.value ? {value: trend.value, state: trend.stale ? 'act' : 'info', change: trendChange, reason: trend.reason,
+      detailLines: [trend.read, ...(trend.facts || []), trend.pullback].filter(Boolean)}
       : unavailable(withoutUnavailable(trend.reason || 'no market trend reading'));
 
   // T-3799 (owner 17 Nov 2026: "0 / 0 · 50 unchanged or unread" before the open read as a fact): before the open no
@@ -138,7 +141,7 @@ export function dashboardKpis(view) {
       help: DASHBOARD_KPI_HELP.gap,
       source: 'NIFTY 50 open (pre-open before 9:15) vs yesterday’s close, from the exchange'},
     {id: 'trend', label: 'Market trend', ...trendKpi, asOf: trend.asOf || view.planAsOf || null, staleAfterS: 24 * 3600, help: DASHBOARD_KPI_HELP.trend,
-      source: 'This morning’s plan from the ideas service: its trend check on NIFTY'},
+      source: `The ideas service’s trend check on ${trend.index || 'NIFTY'} 5-minute bars, re-read through the session`},
     {id: 'stocks', label: 'Stocks up / down', ...stocks, asOf: indexAsOf, staleAfterS: stale, closed, help: DASHBOARD_KPI_HELP.stocks,
       source: b?.who && b.who !== 'NIFTY 50' ? `${b.who} companies up and down, from their live quotes`
         : 'NIFTY 50 companies up and down, of those with a price, from the exchange’s index feed'},
