@@ -146,13 +146,42 @@ New-Item -ItemType Directory -Force -Path $Target | Out-Null
 $name = "$env:COMPUTERNAME-$($pick.Kind)-$($pick.Dir.Name)"
 $dest = Join-Path $Target $name
 $statusPath = Join-Path $Target 'copy_status.json'
+. (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')   # Get-MmOpsNumber
+# T-3788 (b) (review 17 Nov 2026: the <name>.replaced-<time> folders a name clash moves aside were never shown or
+# pruned): this PC's folders of this kind moved aside are removed once their stamp is BACKUP_REPLACED_MAX_DAYS old
+# (deploy\ops.conf; 0 = keep every one) and the rest are named in the status and in the result line (the System row).
+# Only this script's own .replaced-yyyyMMdd-HHmmss names; never a link, never anything else on the drive.
+function Update-MmReplacedCopies([string]$Root, [string]$Prefix, [int]$MaxDays, [datetime]$Today) {
+    $out = @{ removed = @(); kept = @() }
+    $shape = '^' + [regex]::Escape($Prefix) + '.+\.replaced-(\d{8})-\d{6}$'
+    foreach ($dir in @(Get-ChildItem -LiteralPath $Root -Directory | Where-Object { $_.Name -match $shape } | Sort-Object Name)) {
+        if ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+        $null = $dir.Name -match $shape
+        $at = [DateTime]::MinValue
+        $parsed = [DateTime]::TryParseExact($Matches[1], 'yyyyMMdd', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$at)
+        if ($MaxDays -gt 0 -and $parsed -and ($Today.Date - $at).TotalDays -ge $MaxDays) {
+            Remove-Item -LiteralPath $dir.FullName -Recurse -Force
+            $out.removed += $dir.Name
+        } else { $out.kept += $dir.Name }
+    }
+    return $out
+}
+$replacedMaxDays = [int](Get-MmOpsNumber -Key 'BACKUP_REPLACED_MAX_DAYS' -Default 0)
+$replaced = Update-MmReplacedCopies -Root $Target -Prefix "$env:COMPUTERNAME-$($pick.Kind)-" -MaxDays $replacedMaxDays -Today (Get-Date)
+$replacedNote = ''
+if ($replaced.kept.Count) {
+    $replacedNote = "; $($replaced.kept.Count) earlier folder(s) moved aside on the drive: $($replaced.kept -join ', ')" +
+        $(if ($replacedMaxDays -gt 0) { " (removed $replacedMaxDays days after)" } else { ' (kept until removed by hand: BACKUP_REPLACED_MAX_DAYS=0)' })
+}
+if ($replaced.removed.Count) { $replacedNote += "; removed moved-aside folder(s) older than $replacedMaxDays days: $($replaced.removed -join ', ')" }
 function Write-Status($state, $note) {
-    @{ state = $state; at = (Get-Date).ToString('o'); source = $source; copy = $dest; note = $note } | ConvertTo-Json |
+    @{ state = $state; at = (Get-Date).ToString('o'); source = $source; copy = $dest; note = "$note$replacedNote"
+       replaced = @($replaced.kept); replaced_removed = @($replaced.removed) } | ConvertTo-Json |
         Set-Content -LiteralPath $statusPath -Encoding utf8
 }
 if (Test-Path -LiteralPath (Join-Path $dest 'COPIED_FROM')) {
     Write-Status 'OK' 'already copied'
-    Write-Host "Already on the drive: $dest" -ForegroundColor Green
+    Write-Host "Already on the drive: $dest$replacedNote" -ForegroundColor Green
     exit 0
 }
 # 16 Nov 2026: a folder of the final name without COPIED_FROM (a copy made by hand) that holds this very backup, verified
@@ -160,7 +189,7 @@ if (Test-Path -LiteralPath (Join-Path $dest 'COPIED_FROM')) {
 if ((Test-Path -LiteralPath $dest) -and -not (Test-SameVerifiedCopy -Existing $dest -Reference $source)) {
     Set-Content -LiteralPath (Join-Path $dest 'COPIED_FROM') -Value $source -Encoding utf8
     Write-Status 'OK' 'the folder was already on the drive (copied by hand); every file verified against the backup'
-    Write-Host "Already on the drive and verified: $dest" -ForegroundColor Green
+    Write-Host "Already on the drive and verified: $dest$replacedNote" -ForegroundColor Green
     exit 0
 }
 $partial = "$dest.partial"
@@ -182,6 +211,12 @@ if ($problems.Count) {
 }
 Set-Content -LiteralPath (Join-Path $partial 'COPIED_FROM') -Value $source -Encoding utf8
 $named = Complete-CopyName -Partial $partial -Final $dest -Source $source
+if ($named -match 'moved aside as (\S+)$') {   # this run's own moved-aside folder is shown too (never removed the same day)
+    $replaced.kept += $Matches[1]
+    $replacedNote = "; $($replaced.kept.Count) earlier folder(s) moved aside on the drive: $($replaced.kept -join ', ')" +
+        $(if ($replacedMaxDays -gt 0) { " (removed $replacedMaxDays days after)" } else { ' (kept until removed by hand: BACKUP_REPLACED_MAX_DAYS=0)' }) +
+        $(if ($replaced.removed.Count) { "; removed moved-aside folder(s) older than $replacedMaxDays days: $($replaced.removed -join ', ')" } else { '' })
+}
 # retention: only this script's verified copies (COPIED_FROM) of this PC; anything else on the drive is never touched.
 # T-3028: -Keep counts per kind (the nightly snapshot is now copied every night too): the D: retentions delete a day or a
 # snapshot only behind its own external copy (Test-ExternalCopy), so one kind's copies never push out the other's.
@@ -192,10 +227,9 @@ $removed = @()
 if ($mine.Count -gt $Keep) { foreach ($d in $mine[0..($mine.Count - $Keep - 1)]) { Remove-Item -LiteralPath $d.FullName -Recurse -Force; $removed += $d.Name } }
 # owner 16 Nov 2026: this PC's unfinished copies of that kind from failed runs (<name>.partial; one copy runs at a time,
 # so none is in progress) go once their day is BACKUP_PARTIAL_MAX_DAYS old (deploy\ops.conf); they were never cleaned
-. (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')   # Get-MmOpsNumber
 . (Join-Path $PSScriptRoot 'DataVolumes.ps1')       # Remove-MmStalePartials
 $removed += @(Remove-MmStalePartials -Root $Target -Today (Get-Date).ToString('yyyy-MM-dd') -Prefix "$env:COMPUTERNAME-$($pick.Kind)-" `
     -MaxDays ([int](Get-MmOpsNumber -Key 'BACKUP_PARTIAL_MAX_DAYS' -Default 1)))
 Write-Status 'OK' ("$named; removed: " +($(if ($removed.Count) { $removed -join ', ' } else { 'none' })))
-Write-Host "Copied and verified $source -> $dest (keeping the newest $Keep copies; removed $($removed.Count))." -ForegroundColor Green
+Write-Host "Copied and verified $source -> $dest (keeping the newest $Keep copies; removed $($removed.Count))$replacedNote." -ForegroundColor Green
 exit 0
