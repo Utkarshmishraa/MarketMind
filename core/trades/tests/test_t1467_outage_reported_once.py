@@ -41,7 +41,10 @@ def test_t1467_positions_outage_warns_once_and_logs_recovery(tmp_path, caplog):
     warnings = [r for r in mine if r.levelno == logging.WARNING]
     assert len(warnings) == 1   # old code: 5
     line = _console(warnings[0])
-    assert "(ConnectError)" in line and "is Kite logged in" not in line and "next try s 3" in line
+    # T-3807: the class name in brackets, the retry state as plain clauses
+    assert line.startswith("WARN  Your Kite positions could not be read: could not connect [ConnectError]; trying again in 3 s; "
+                           "the last good positions stay on screen; said once until it works again")
+    assert "is Kite logged in" not in line
     [recovered] = [r for r in mine if r.levelno == logging.INFO]
     assert recovered.getMessage().startswith("personal_positions_unavailable_recovered failures=5 ")
     assert "Your Kite positions are read again (5 failed reads" in _console(recovered)
