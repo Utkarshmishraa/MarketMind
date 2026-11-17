@@ -11,19 +11,19 @@
 | ai | `0dcee878` | 17 Nov 11:05 IST | deploy-in-session/gate of 0dcee878, check passed |
 | broker | `66f89fb4` | 17 Nov 12:38 IST | deploy-in-session/gate of 66f89fb4, check passed |
 | collector | `d1f2acbf` | 17 Nov 03:41 IST | deploy collector d1f2acbf, check passed |
-| ideas | `66f89fb4` | 17 Nov 12:38 IST | deploy-in-session/gate of 66f89fb4, check passed |
-| jobs | `66f89fb4` | 17 Nov 12:38 IST | deploy-in-session/gate of 66f89fb4, check passed |
+| ideas | `f66a0794` | 17 Nov 13:14 IST | deploy-in-session/gate of f66a0794, check passed |
+| jobs | `f66a0794` | 17 Nov 13:14 IST | deploy-in-session/gate of f66a0794, check passed |
 | market-data | `0dcee878` | 17 Nov 11:05 IST | deploy-in-session/gate of 0dcee878, check passed |
-| trades | `66f89fb4` | 17 Nov 12:38 IST | deploy-in-session/gate of 66f89fb4, check passed |
-| web | `66f89fb4` | 17 Nov 12:38 IST | deploy-in-session/gate of 66f89fb4, check passed |
+| trades | `f66a0794` | 17 Nov 13:14 IST | deploy-in-session/gate of f66a0794, check passed |
+| web | `f66a0794` | 17 Nov 13:14 IST | deploy-in-session/gate of f66a0794, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 17 Nov 13:14 IST · `f66a0794` · partial: deployed web, ideas, trades, jobs; waiting for after the session: collector, market-data · collector,market-data at f66a0794; no ticket names this commit
+- 17 Nov 13:14 IST · `f66a0794` · deployed in session (web,ideas,trades,jobs), check passed · T-3861, T-3874, T-3876, T-3882, T-3901, T-3909, T-3910, T-3913, T-3914, T-3915, T-3917, T-3918, T-3927, T-3979, T-3980, T-3981, T-3983, T-3984, T-3985, T-3989, T-4006
 - 17 Nov 12:38 IST · `66f89fb4` · partial: deployed web, broker, ideas, trades, jobs; waiting for after the session: collector, market-data · collector,market-data at 66f89fb4; no ticket names this commit
 - 17 Nov 12:38 IST · `66f89fb4` · deployed in session (web,broker,ideas,trades,jobs), check passed · T-3825, T-3832, T-3834, T-3842, T-3844, T-3846, T-3850, T-3907, T-3938, T-3941, T-3977
 - 17 Nov 11:45 IST · `4bb082c4` · partial: deployed ideas, jobs; waiting for after the session: collector · collector at 4bb082c4; no ticket names this commit
-- 17 Nov 11:45 IST · `4bb082c4` · deployed in session (ideas,jobs), check passed · ideas,jobs at 4bb082c4; no ticket names this commit
-- 17 Nov 11:35 IST · `4bb082c4` · never started: refused in session (jobs would keep running the old code of core/ideas/alerts/needs_you.py, core/ideas/desk_view.py, cor · every service at 4bb082c4; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (111):
