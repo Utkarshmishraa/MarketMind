@@ -65,7 +65,7 @@ export function SignalBlock({ symbol, sig, spot, error, loading, session, now })
 export default function SignalRadarTab({ symbols, signals, oi, atm, session, now, onOpenChart }) {
   return (
     <div className={s.column}>
-      <AtmSignalsTable {...atm} session={session} now={now} onOpenChart={onOpenChart} initialSymbol={symbols[0]} />
+      <AtmSignalsTable {...atm} session={session} now={now} onOpenChart={onOpenChart} symbol={symbols[0]} />
       <div className={s.dual}>
         {symbols.map((sym, i) => (
           <SignalBlock key={sym} symbol={sym} sig={signals[i]?.data} error={signals[i]?.error} loading={signals[i]?.loading}

@@ -60,8 +60,8 @@ export const CHECKLIST = {
     ['Data source', 'Live Kite data']],   // T-1402: "Manual refresh" is the app header's Refresh (one place; t1394-shell checks it)
   // T-1402 (T-1394 2.1): the index name, last price, change and % badge live once, in the Market & status panel (t1394-shell)
   // T-2507: the original ticker bar's one field (the index day range) is the Dashboard's (index-day in lib/fact-homes.json)
-  atm: [['Title CONTINUOUS LIVE ATM ± 2 SIGNALS & STRIKE MATRIX', 'Live ATM ± 2 signals & strike matrix'], ['LIVE UPDATING (N INDICES)', '2 indices'],
-    ['INDEX pills (T-3799: the indices the read serves)', 'Bank NIFTY'], ['STRIKE MATRIX (5)', 'Strike matrix (5)'], ['BUY SIGNALS ONLY', 'Long build-up patterns'], ['SELL SIGNALS ONLY', 'Short build-up patterns'],
+  atm: [['Title CONTINUOUS LIVE ATM ± 2 SIGNALS & STRIKE MATRIX', 'Live ATM ± 2 signals & strike matrix'], ['LIVE UPDATING (N INDICES)', 'Top rule matches (2 indices)'],
+    ['INDEX pills (T-4052: the page picks the index once; the card follows it)', 'NIFTY 50 spot & ATM'], ['STRIKE MATRIX (5)', 'Strike matrix (5)'], ['BUY SIGNALS ONLY', 'Long build-up patterns'], ['SELL SIGNALS ONLY', 'Short build-up patterns'],
     ['AI TOP PICKS (N INDICES)', 'Top rule matches (2 indices)'], ['SPOT & ATM', 'spot & ATM'], ['ATM ± 2 CORRIDOR TOTAL OI', 'ATM ± 2 corridor total OI'],
     ['corridor CE : PE OI change', '+4.00 L CE : +9.00 L PE change'], ['DIFFERENCE IN OI (NET BIAS)', 'Difference in OI (PE - CE)'], ['ΔOI Diff', 'ΔOI diff: +5.00 L'],
     ['CORRIDOR PCR', 'Corridor PCR · ATM ±2 strikes'], ['SPOT PINESCRIPT OTT & ADX', 'Spot OTT & ADX'], ['ADX value', 'ADX 23.4'],
@@ -113,7 +113,7 @@ export const CHECKLIST = {
     ['SYMBOL STRIKE QUADRANT', 'NIFTY strike quadrant'], ['ATM badge', 'ATM: 25000'], ['Spot text', 'Spot: 25,010.5'], ['Axis OI Change %', 'OI change % →'],
     ['Axis Price Change %', 'Price change % →'], ['Quadrant watermarks', 'Short covering'], ['Bubble label', '25000 PE'], ['PLAY (the shared Icon)', 'Play'], ['LIVE', '● LIVE'],
     ['Scrubbed time (the clock is the shared Icon)', 'LIVE'], ['Hover card prompt', 'Hover or tap a bubble']],
-  pvo: [['IDX select ‹ ›', '‹'], ['Select Mode', 'Select mode'], ['Date ‹ ›', 'Date 2026-10-07 ‹ ›'], ['Expiry', 'Expiry: 2026-10-13'], ['Timeframe 1m/3m/5m/15m', '15m'],
+  pvo: [['IDX select ‹ ›', '‹'], ['Select Mode', 'Select mode'], ['Date ‹ ›', 'Date Wed 7 Oct ‹ ›'], ['Expiry', 'Expiry: Tue 13 Oct'], ['Timeframe 1m/3m/5m/15m', '15m'],
     ['Select Strike / ATM', 'Select strike · ATM: 25000'], ['Strike row ATM tag', 'ATM'], ['STRIKE MATRIX hero', '25000 strike matrix'], ['Spot ≈', 'Spot: ≈ ₹25,010.5'],
     ['Straddle pill', 'Straddle: ₹210'], ['PCR pill', 'Strike PCR: 1.092'], ['LIVE / MARKET CLOSED', '● LIVE'], ['HUD CE Price', 'CE price ₹112'], ['HUD PE Price', 'PE price ₹98'],
     ['HUD Straddle Premium', 'Straddle premium ₹210'], ['HUD Strike PCR', 'Strike PCR 1.092'], ['HUD CE Open Interest', 'CE open interest 76.00 L'], ['HUD PE Open Interest', 'PE open interest 83.00 L'],

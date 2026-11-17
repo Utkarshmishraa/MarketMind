@@ -6,6 +6,8 @@ import { INSIGHT_QUERIES, useInsight } from '@/hooks/useMarketInsight';
 import { BtnGroup, DataStateBar, Panel } from './ui';
 import EmptyState from '@/components/ui/EmptyState';
 import { DASH, isNum, lakhs, price, strike as fmtStrike } from './lib/format';
+import { dayWords } from '@/lib/ist-format';
+import { indexName } from '@/lib/indices';
 import { exactMoney, fixed } from '@/lib/ui-core/money.js';
 import { chipTone, SYMBOLS } from './lib/labels';
 import { LAYOUT } from '@/lib/ui-layout.js';
@@ -65,7 +67,7 @@ export function PriceVsOiView(p) {
       <Panel title="Settings">
         <label className={s.tiny}>Index
           <span className={s.headerGroup}>
-            <select className={s.select} value={symbol} onChange={e => setSymbol(e.target.value)} aria-label="Price vs OI index">{SYMBOLS.map(x => <option key={x}>{x}</option>)}</select>
+            <select className={s.select} value={symbol} onChange={e => setSymbol(e.target.value)} aria-label="Price vs OI index">{SYMBOLS.map(x => <option key={x} value={x}>{indexName(x)}</option>)}</select>
             <button type="button" className={s.btn} onClick={() => setSymbol(step(SYMBOLS, symbol, -1))} aria-label="Previous index">‹</button>
             <button type="button" className={s.btn} onClick={() => setSymbol(step(SYMBOLS, symbol, 1))} aria-label="Next index">›</button>
           </span></label>
@@ -74,11 +76,11 @@ export function PriceVsOiView(p) {
         {mode === 'HISTORICAL' && <label className={s.tiny}>Date
           <span className={s.headerGroup}>
             <select className={s.select} value={date || ''} onChange={e => setDate(e.target.value)} aria-label="Price vs OI date">
-              {(dates.length ? dates : ['']).map(x => <option key={x} value={x}>{x || 'No dates found'}</option>)}</select>
+              {(dates.length ? dates : ['']).map(x => <option key={x} value={x}>{x ? dayWords(x) || x : 'No dates found'}</option>)}</select>
             <button type="button" className={s.btn} onClick={() => setDate(step(dates, date, 1))} aria-label="Older date">‹</button>
             <button type="button" className={s.btn} onClick={() => setDate(step(dates, date, -1))} aria-label="Newer date">›</button>
           </span></label>}
-        <span className={s.tiny}>Expiry: <strong>{(d.expiry_dates || [])[0] || DASH}</strong> (the recorded expiry)</span>
+        <span className={s.tiny}>Expiry: <strong>{(d.expiry_dates || [])[0] ? dayWords(d.expiry_dates[0]) || d.expiry_dates[0] : DASH}</strong> (the recorded expiry)</span>
         <span className={s.tiny}>Timeframe</span>
         <BtnGroup label="Price vs OI timeframe" value={interval} onChange={setInterval} options={[1, 3, 5, 15].map(m => [m, `${m}m`])} />
         <span className={s.tiny}>Select strike · ATM: {fmtStrike(d.atm_strike)}</span>
@@ -97,7 +99,7 @@ export function PriceVsOiView(p) {
           {pin ? <span data-testid="pvo-pinned"><span className="ui-chip" title="Opened from an alert: the cursor sits on the alert minute until you move the pointer">HISTORICAL · alert at {pin}</span></span> : null}
           <span className="ui-chip">Straddle: {exactMoney(d.latest?.straddle_price)}</span><span className="ui-chip" title="PE OI / CE OI of this strike">Strike PCR: {fixed(d.latest?.pcr, 3)}</span>
           <span className="ui-chip" data-tone={chipTone(open ? 'live' : 'neutral')}>{open ? '● LIVE' : 'MARKET CLOSED'}</span></span>}>
-          <span className={s.small}>Spot: ≈ ₹{price(d.spot_price, 1)} · day {d.trade_date || DASH} · {d.change_basis || ''}</span>
+          <span className={s.small}>Spot: ≈ ₹{price(d.spot_price, 1)} · day {d.trade_date ? dayWords(d.trade_date) || d.trade_date : DASH} · {d.change_basis || ''}</span>
           <DataStateBar data={data} error={error} loading={loading} session={session} now={now} />
           {pt ? <div className={s.hud}>
             <span><Icon name="clock" size={13} /> {pt.time}</span><span>{fmtStrike(k)} matrix</span>

@@ -133,15 +133,16 @@ describe('charts only on demand: no chart instance or chart request until a draw
   it('self-fetching chart panels are never created while their drawer is closed', () => {
     const spies = Object.fromEntries(Object.keys(FIXTURE_RENDERERS).map(k => [k, vi.fn(FIXTURE_RENDERERS[k])]));
     for (const q of QUESTION_IDS) view({ q, renderers: spies });
-    for (const k of ['lab', 'smartOi', 'pvo']) expect(spies[k]).not.toHaveBeenCalled();
+    expect(spies.smartOi).not.toHaveBeenCalled();
+    // T-4052 (owner 17 Nov 2026): Price vs OI and the Strike build-up lab are always-open cards of the page, not drawers
+    for (const k of ['lab', 'pvo']) expect(spies[k]).toHaveBeenCalled();
     expect(spies.optionChart).not.toHaveBeenCalled();   // T-3681: the option chart is drawn only once picked in the chart area (Positions over time is the default)
     const html = view({ q: 'q2', renderers: spies });
     expect(html).not.toContain('role="dialog"');
-    expect(html).not.toMatch(/strike quadrant|Candles, Smart OI flow/);
+    expect(html).not.toMatch(/Candles, Smart OI flow/);
     expect(html).toContain('data-drawer-launcher="lab"');
-    view({ q: 'q2', drawer: 'lab', renderers: spies });
-    expect(spies.lab).toHaveBeenCalledTimes(1);
-    expect(spies.smartOi).not.toHaveBeenCalled();
+    view({ q: 'q2', drawer: 'smartOi', renderers: spies });
+    expect(spies.smartOi).toHaveBeenCalledTimes(1);
   });
 
   it('draws OI concentration and opens the full strike table by default', () => {
@@ -157,7 +158,7 @@ describe('charts only on demand: no chart instance or chart request until a draw
   it('T-1402: the one-layout template: KPI strip and card grid (the question tabs became cards)', () => {
     const page = renderToStaticMarkup(<InsightScreenView symbol="NIFTY" symbols={['NIFTY', 'BANKNIFTY']} pair="NIFTY_BANKNIFTY" q="q1" strike={null} drawer={null}
       now={F.NOW} actions={actions} renderers={FIXTURE_RENDERERS} staleAfter={180} ui={UI} data={SCREEN_DATA} />);
-    expect(page).toContain('data-ui-page="Option chain · NIFTY 50"');
+    expect(page).toContain('data-ui-page="Option chain"');   // T-4052: one grid label for every index
     expect(page).toMatch(/data-kpi="atm"[\s\S]*data-kpi="straddle"/);
     expect(page).not.toContain('data-kpi="share"');   // T-2507: "OI share" repeated puts vs calls
     const html = view();

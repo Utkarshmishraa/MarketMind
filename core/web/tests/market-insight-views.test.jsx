@@ -155,9 +155,9 @@ describe('strike buildup lab', () => {
   });
   it('historical mode shows the scrubbed time and a no-data message per symbol', () => {
     const t = R(<StrikeLabView {...props} mode="HISTORICAL" isOpen={false} />);
-    expect(t).toContain('2026-10-07 09:30');   // the clock glyph is the shared Icon (owner 16 Nov 2026)
+    expect(t).toContain('Wed 7 Oct 09:30');   // the clock glyph is the shared Icon (owner 16 Nov 2026)
     expect(t).toContain('MARKET CLOSED');
-    expect(t).toContain('No recorded strike snapshots for 2026-10-07');
+    expect(t).toContain('No recorded strike snapshots for Wed 7 Oct');
   });
 });
 
@@ -165,7 +165,7 @@ describe('price vs OI', () => {
   it('maps the settings rail, top bar, hover card and six panels; the reading makes no writer claim', () => {
     const t = R(<PriceVsOiView symbol="NIFTY" setSymbol={noop} mode="HISTORICAL" setMode={noop} dates={['2026-10-07']} date="2026-10-07" setDate={noop}
       interval={1} setInterval={noop} strike={null} setStrike={noop} data={F.PVO} loading={false} {...base} />);
-    for (const part of ['Expiry: 2026-10-13', 'ATM: 25000', 'Straddle: ₹210', 'Strike PCR: 1.092', '25000 strike matrix', 'Spot: ≈ ₹25,010.5',
+    for (const part of ['Expiry: Tue 13 Oct', 'ATM: 25000', 'Straddle: ₹210', 'Strike PCR: 1.092', '25000 strike matrix', 'Spot: ≈ ₹25,010.5',
       'CE price ₹112', 'PE price ₹98', 'Straddle premium ₹210', 'CE open interest 76.00 L (+1.00 L)', 'Price (call vs put)', '25000 - straddle price + PCR',
       'OI (call vs put)', 'OI change (call vs put)', '25000 CE - price vs OI', '25000 PE - price vs OI']) expect(t).toContain(part);
     expect(pointReading(F.PVO.series[1])).toMatch(/put OI rose more than call OI.*does not show who traded/);

@@ -38,11 +38,12 @@ describe('the Option chain index pickers follow the one index list', () => {
       active={F.q(F.ACTIVE)} candles={F.q(F.CANDLES)} atm={F.q(F.ATM)} {...base} />);
     expect(pills(html, 'Option chart index')).toEqual(SYMBOLS.map(x => indexName(x)));   // T-3813: display names
   });
-  it('the ATM ± 2 table offers only the indices its read serves, and counts them', () => {
-    const html = renderWithQuery(<AtmSignalsTable data={F.ATM} loading={false} {...base} />);
+  it('the ATM ± 2 table shows the page index (T-4052: no picker of its own) and counts the indices its read serves', () => {
+    const html = renderWithQuery(<AtmSignalsTable data={F.ATM} loading={false} symbol="BANKNIFTY" {...base} />);
     const served = F.ATM.data.map(e => e.symbol);
     expect(served).toEqual(['NIFTY', 'BANKNIFTY']);
-    expect(pills(html, 'ATM signals index')).toEqual(served.map(x => indexName(x)));
+    expect(html).not.toContain('aria-label="ATM signals index"');
+    expect(html).toContain(`${indexName('BANKNIFTY')} · read`);
     expect(html).toContain(`Top rule matches (${served.length} indices)`);
   });
 });

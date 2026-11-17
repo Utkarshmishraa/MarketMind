@@ -11,16 +11,16 @@ const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replac
 
 describe('T-3979: the ATM ± 2 card shows the page index or says it is not recorded', () => {
   it('under BANKEX (not in the read) it says so and draws no NIFTY number', () => {
-    const t = text(renderWithQuery(<AtmSignalsTable data={F.ATM} loading={false} initialSymbol="BANKEX" {...base} />));
+    const t = text(renderWithQuery(<AtmSignalsTable data={F.ATM} loading={false} symbol="BANKEX" {...base} />));
     expect(t).toContain('ATM ± 2 signals are not recorded for BANKEX');
     // old code: entries.find(...) || entries[0] drew NIFTY's spot, ATM and lot under BANKEX
     expect(t).not.toContain('25,010.5');
     expect(t).not.toContain('lot 75');
-    expect(t).not.toMatch(/NIFTY spot/);
+    expect(t).not.toMatch(/NIFTY( 50)? spot/);
   });
   it('under NIFTY it draws NIFTY own read', () => {
-    const t = text(renderWithQuery(<AtmSignalsTable data={F.ATM} loading={false} initialSymbol="NIFTY" {...base} />));
-    expect(t).toContain('NIFTY spot & ATM');
+    const t = text(renderWithQuery(<AtmSignalsTable data={F.ATM} loading={false} symbol="NIFTY" {...base} />));
+    expect(t).toContain('NIFTY 50 spot & ATM');
     expect(t).toContain('lot 75');
     expect(t).not.toContain('not recorded');
   });

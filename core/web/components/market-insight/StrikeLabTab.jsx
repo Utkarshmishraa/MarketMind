@@ -5,6 +5,7 @@ import { INSIGHT_QUERIES, useInsight } from '@/hooks/useMarketInsight';
 import { BtnGroup, BuildupPill, DataStateBar, Panel } from './ui';
 import EmptyState from '@/components/ui/EmptyState';
 import { DASH, isNum, lakhs, price, strike as fmtStrike } from './lib/format';
+import { dayWords } from '@/lib/ist-format';
 import { exactMoney, fixed } from '@/lib/ui-core/money.js';
 import { BUILDUP_KEYS, buildupLabel, chipTone } from './lib/labels';
 import Icon from '@/components/ui/Icon';
@@ -85,7 +86,7 @@ export function StrikeLabView(p) {
   const counts = countBuildups(all);
   const tl = cols[0]?.timeline?.data?.timeline || [];
   const slot = tl[Math.min(idx, tl.length - 1)];
-  const scrubText = mode === 'LIVE' ? (isOpen ? 'LIVE' : 'MARKET CLOSED') : slot ? `${date || ''} ${slot.time}` : `${date || ''} (no data)`;
+  const scrubText = mode === 'LIVE' ? (isOpen ? 'LIVE' : 'MARKET CLOSED') : slot ? `${dayWords(date) || ''} ${slot.time}` : `${dayWords(date) || ''} (no data)`;   // T-4052: a day in words, never an ISO date
   return (
     <div className={s.column}>
       <Panel title="Strike buildup lab" actions={<span className={s.headerGroup}>
@@ -93,7 +94,7 @@ export function StrikeLabView(p) {
         <div className={s.headerGroup}>
           <BtnGroup label="Lab mode" value={mode} onChange={setMode} options={[['LIVE', isOpen ? 'Live' : 'Live (closed)'], ['HISTORICAL', 'Historical']]} />
           {mode === 'HISTORICAL' && <select className={s.select} aria-label="Historical date" value={date || ''} onChange={e => setDate(e.target.value)}>
-            {(dates.length ? dates : ['']).map(d => <option key={d} value={d}>{d || 'No dates found'}</option>)}</select>}
+            {(dates.length ? dates : ['']).map(d => <option key={d} value={d}>{d ? dayWords(d) || d : 'No dates found'}</option>)}</select>}
           <BtnGroup label="Lab strike range" value={range} onChange={setRange} options={[[5, '±5 strikes'], [7, '±7 strikes'], [10, '±10 strikes']]} />
           <BtnGroup label="Lab contract filter" value={filter} onChange={setFilter} options={[['ALL', 'All (CE + PE)'], ['CE', 'Calls (CE)'], ['PE', 'Puts (PE)']]} />
         </div>
@@ -115,7 +116,7 @@ export function StrikeLabView(p) {
             <Panel key={symbols[i]} title={`${symbols[i]} strike quadrant`} actions={<span className={s.small}>ATM: {fmtStrike(head?.atm_strike)} · Spot: {price(head?.spot_price, 1)}{head?.time ? ` · ${head.time}` : ''}</span>}>
               <DataStateBar data={q?.data} error={q?.error} loading={q?.loading} session={session} now={now} />
               <QuadrantChart strikes={list} symbol={symbols[i]} onPick={setPicked}
-                emptyText={mode === 'HISTORICAL' ? `No recorded strike snapshots for ${date || 'this date'}` : (q?.data?.reason || 'Waiting for live strike data (updates while the NSE F&O session is open)')} />
+                emptyText={mode === 'HISTORICAL' ? `No recorded strike snapshots for ${dayWords(date) || 'this date'}` : (q?.data?.reason || 'Waiting for live strike data (updates while the NSE F&O session is open)')} />
               {head?.skipped_contracts ? <p className={s.caveat}>{head.skipped_contracts} contracts left out (missing price, OI or start OI).</p> : null}
             </Panel>
           );
