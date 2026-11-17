@@ -439,3 +439,76 @@ class RunOutput:
         for line in lines:
             say(line)
         return lines
+
+
+# ---- T-3647: the certification job's owner log (backtest.core.certify) ----
+# Before: one raw line per gate cell ("TRIAL_NIFTY_ORB60 PE TREND_UP|NORMAL_VOL|AGAINST n=85 HOLD cert -
+# INSUFFICIENT_TRADES,T_STAT_BELOW_MIN,..."), 111 of them a night. Now a few plain lines: how many setups pass, how many
+# are held and the top reasons in the verdict contract's words with their counts; the per-cell table goes to
+# CERTIFY_DETAIL_FILE beside gate_report.json.
+CERTIFY_DETAIL_FILE = "certify-detail.txt"
+CERTIFY_TOP_REASONS = 5
+# the gate's reason codes the verdict contract (shared.contracts.backtest_verdict.TEXT) has no words for
+GATE_REASON_WORDS = {"INSUFFICIENT_SESSIONS": "too few sessions with regime-matched trades",
+                     "T_STAT_BELOW_MIN": "day-to-day results too uneven to trust (t statistic below the minimum)"}
+
+
+def gate_reason_words(code: str) -> str:
+    from shared.contracts.backtest_verdict import TEXT
+    return TEXT.get(code) or GATE_REASON_WORDS.get(code) or code.replace("_", " ").lower()
+
+
+def certify_lines(report: dict, detail_path: Path | None) -> list[str]:
+    """The certification run in a few plain lines (report only: every figure is the report's own)."""
+    cells = report.get("cells") or []
+    passing = [c for c in cells if c.get("thresholds") == "PASS"]
+    usable = [c for c in passing if c.get("certification") == "CERTIFIED" and c.get("approval") == "APPROVED"
+              and c.get("family_status") == "PUBLISHED_PRIOR"]
+    held = len(cells) - len(passing)
+    lines = [f"Certification: {len(cells)} setups (strategy, side and market type) checked against the backtest gate:"
+             f" {len(passing)} pass every check, {held} held; {len(usable)} also certified and owner approved."]
+    counts: dict[str, int] = {}
+    for c in cells:
+        for code in dict.fromkeys(c.get("reasons") or []):   # a reason counted once per setup
+            counts[code] = counts.get(code, 0) + 1
+    if counts:
+        top = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:CERTIFY_TOP_REASONS]
+        more = len(counts) - len(top)
+        lines.append("Most common reasons a setup is held: " + "; ".join(
+            f"{gate_reason_words(code)} ({n} setup{'s' if n != 1 else ''})" for code, n in top)
+            + (f"; and {more} other reason{'s' if more != 1 else ''}" if more > 0 else "") + ".")
+    cert = report.get("certification") or {}
+    if cert.get("status") == "SKIPPED":
+        lines.append(f"Holdout certification skipped: {cert.get('reason')}.")
+    elif cert:
+        lines.append(f"Holdout certification: {cert.get('recorded', 0)} new result"
+                     f"{'s' if cert.get('recorded', 0) != 1 else ''} recorded; {cert.get('trials') or 0:,} trials so far.")
+        over = (cert.get("trial_budget") or {}).get("over_budget") or []
+        if over:
+            families = len({c.get("family") for c in over})
+            lines.append(f"Warning only: {families} strateg{'ies' if families != 1 else 'y'} tried more variants this year"
+                         " than the trial budget allows (names in the detail file).")
+    total = (report.get("track_record") or {}).get("total") or {}
+    if total:
+        months = len((report.get("track_record") or {}).get("months") or [])
+        parts = [f"{'passing' if k == 'ELIGIBLE' else 'held' if k == 'HOLD' else k.lower()} setups {int(v.get('n') or 0):,}"
+                 f" trades, net {rupees(v.get('net_rupees'))}" for k, v in sorted(total.items())]
+        lines.append(f"Track record of the last {months} months: " + "; ".join(parts) + ".")
+    lines.append(f"Full detail: {detail_path}" if detail_path else
+                 "Full detail: not written (the data folder could not be written).")
+    return lines
+
+
+def write_certify_detail(report: dict, text: str) -> Path | None:
+    """The per-cell table beside gate_report.json; None when it could not be written (the owner log says so)."""
+    report_file = report.get("report_file")
+    if not report_file:
+        return None
+    path = Path(report_file).with_name(CERTIFY_DETAIL_FILE)
+    try:
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(text + "\n", encoding="utf-8")
+        tmp.replace(path)
+    except OSError:
+        return None
+    return path

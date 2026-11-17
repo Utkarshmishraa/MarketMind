@@ -645,7 +645,10 @@ def main(argv: list[str] | None = None) -> int:
         return approve(root, bt, args.cell, args.ref, layers)
     repeat = {(f, s, ALL_MARKETS, lay) for f, s in (args.repeat or []) for lay in layers.values()}
     report = run(root, certify_cells=args.command == "certify", repeat=repeat)
-    print(format_report(report))
+    # T-3647: the owner's log is a short summary in words; the per-cell table goes to the detail file
+    from backtest.core import run_report
+    for line in run_report.certify_lines(report, run_report.write_certify_detail(report, format_report(report))):
+        print(line, flush=True)
     return 0
 
 
