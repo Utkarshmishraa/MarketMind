@@ -22,7 +22,7 @@
 - 17 Nov 22:32 IST · `5eea7cac` · deployed (jobs), check passed · jobs at 5eea7cac; no ticket names this commit
 - 17 Nov 22:03 IST · `400a7377` · deployed (jobs), check passed · T-4031, T-4049, T-4058, T-4063, T-4066, T-4071
 - 17 Nov 16:21 IST · `be5f25bf` · collector deployed, check passed · collector at be5f25bf; no ticket names this commit
-- 17 Nov 16:18 IST · `be5f25bf` · deployed, check passed · T-3806, T-3860, T-3862, T-3863, T-3864, T-3882, T-3916, T-3936, T-3948, T-3949, T-3951, T-3982, T-4025, T-4027, T-4030, T-4041, T-4042
+- 17 Nov 16:18 IST · `be5f25bf` · deployed, check passed · T-3806, T-3860, T-3862, T-3863, T-3864, T-3882, T-3916, T-3936, T-3948, T-3949, T-3951, T-3982, T-4025, T-4027, T-4030, T-4041, T-4042, T-4056
 - 17 Nov 15:03 IST · `aaaedec2` · partial: deployed web, trades; waiting for after the session: broker, market-data · broker,market-data at aaaedec2; no ticket names this commit
 <!-- status:live:end -->
 
@@ -65,7 +65,7 @@
 - T-3721 (in review): WORKSTREAM B · ideas in every market condition: coverage matrix, then calibrated rules (owner 16 Nov)
 - T-3785 (in review): option pricing model: validated pricer, volatility surface per index, model-vs-market read
 
-**In-session checks pending** (171; open tickets whose notes say Monday or in session):
+**In-session checks pending** (172; open tickets whose notes say Monday or in session):
 
 - T-3716 (in review): WORKSTREAM C · AI and model tuning on evidence: numeric model report, 50-case review, error review, live-fact…
 - T-3734 (todo): P0S1 · /P1: production-readiness actions from the two committees (alerts reach the owner off-screen, restore…
@@ -92,7 +92,7 @@
 - T-3846 (in review): Broker GTT triggers read only from Account A and matched to both accounts' legs by symbol
 - T-3847 (todo): Hedges for holdings and the holding carry use Account A's holdings, not the main account's
 - T-3848 (in progress): 'Check against Kite · match' is one combined check shown identically under A, B and Both
-- … and 146 more (Development page)
+- … and 147 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
