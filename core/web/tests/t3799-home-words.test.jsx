@@ -9,7 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {buildView, dashboardCards, IndexBlock, indexBlockCards, indexDisplayName} from '../components/dashboard/Dashboard.jsx';
-import {HEAT_MONO_EM, HEAT_SYMBOL_LETTERS, IndexToday, compactHeatSize, heatVars} from '../components/dashboard/parts.jsx';
+import {HEAT_MAX_PX, HEAT_MONO_EM, HEAT_SYMBOL_LETTERS, HeatBody, IndexToday, boundedGroups, compactHeatSize, heatVars} from '../components/dashboard/parts.jsx';
 import {LAYOUT} from '../lib/ui-layout.js';
 import {laneWords, todaysRange, yesterdayLine} from '../components/dashboard/model.js';
 import {dashboardKpis, newsCountWords} from '../components/dashboard/template.js';
@@ -119,6 +119,42 @@ describe('the cards below', () => {
     expect(c.symPx).toBeGreaterThanOrEqual(10);
     expect(heatVars(true)['--heat-tile']).toBe(`${c.size}px`);
     expect(html).toContain(`--heat-tile:${c.size}px`);
+  });
+  // live 17 Nov 2026 08:59 ("All" = NIFTY 500, 501 names: the map 623 x 9146 px): Home's map stays within HEAT_MAX_PX
+  it('501 names stay within the bound: the biggest moves per sector, the rest said and one click away', () => {
+    const SECTORS = Array.from({length: 20}, (_, i) => `Sector ${i}`);
+    const items = Array.from({length: 501}, (_, i) => ({symbol: `S${i}`, companyName: `S${i}`, sector: SECTORS[i % 20], currentPrice: 100,
+      dayChangePct: ((i * 37) % 200 - 100) / 40, quoteStatus: 'VALID', quoteTimestamp: `${D}T11:00:00+05:30`}));
+    const groups = SECTORS.map(name => ({name, items: items.filter(x => x.sector === name)}));
+    const c = compactHeatSize(), gap = LAYOUT.dashboardHeat.tile.gap;
+    for (const width of [0, 440, 623, 1000]) {
+      for (const g of [groups, [{name: '', items}]]) {
+        const fit = boundedGroups(g, {width, size: c.size, gap, colMin: c.colMin});
+        const w = width || 600;
+        const shown = fit.groups.reduce((n, x) => n + x.items.length, 0);
+        expect(shown + fit.hidden, `${width}`).toBe(501);
+        expect(fit.hidden, `${width}`).toBeGreaterThan(0);
+        // the rows the shown tiles need, laid out across the width, fit the bound
+        if (g.length === 1) {
+          const cols = Math.floor((w + gap) / (c.size + gap));
+          expect(Math.ceil(shown / cols) * (c.size + gap), `${width} one group`).toBeLessThanOrEqual(HEAT_MAX_PX + gap);
+        } else {
+          const perRow = Math.max(1, Math.floor((w + 2 * gap) / (c.colMin + 2 * gap)));
+          const perLine = Math.max(1, Math.floor((w / perRow - 2 * gap - 2 + gap) / (c.size + gap)));
+          const rows = Math.max(...fit.groups.map(x => Math.ceil(x.items.length / perLine)));
+          const height = Math.ceil(fit.groups.length / perRow) * (18 + rows * (c.size + gap) + 4 * gap + 2);
+          expect(height, `${width} sectors`).toBeLessThanOrEqual(HEAT_MAX_PX);
+        }
+      }
+    }
+    // NIFTY 50 by move in a 623 px column keeps every tile
+    const fifty = [{name: '', items: items.slice(0, 50)}];
+    expect(boundedGroups(fifty, {width: 623, size: c.size, gap, colMin: c.colMin}).hidden).toBe(0);
+    const big = {name: 'NIFTY 500', status: 'OK', error: '', items};
+    const html = renderToStaticMarkup(<HeatBody universe={big} groups={groups} mode="sector" onOpen={noop} fresh={{stale: false}} compact />);
+    expect(html).toContain('data-testid="heat-bounded"');
+    expect(html).toMatch(/Biggest moves shown, \d+ of 501/);
+    expect((html.match(/Open research\./g) || []).length).toBeLessThan(120);
   });
   it('a sector block\'s head row is as tall as its words; its tile rows share the rest (no blank band)', () => {
     const css = read('../components/dashboard/Dashboard.module.css').replace(/\/\*[\s\S]*?\*\//g, '');

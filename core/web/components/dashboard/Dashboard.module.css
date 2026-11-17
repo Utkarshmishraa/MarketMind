@@ -230,14 +230,14 @@ p.dim { line-height: 16px; }
 /* T-3799 (owner 17 Nov 2026: "select the index at top then scroll to the bottom to see the heatmap... total useless"): the
    index block, first on the page under the key figures: the one index switcher, then everything it drives side by side in
    three equal columns (owner 17 Nov 2026: "too much space to the heatmap, reduce it to half"): the day chart, the biggest
-   moves and (with more than one sector) the sectors, the heatmap with smaller tiles. Every column stretches to the tallest
-   (no hole) and the last card of a column takes the rest; they wrap when a column has no room; on a phone the chart comes
-   first, then the heatmap, then the moves and sectors. Cards are the one card face (ui.css). */
+   moves and (with more than one sector) the sectors, the heatmap with smaller tiles, bounded in height (HeatBody
+   boundedGroups, live 17 Nov 08:59: NIFTY 500 drew 9,146 px and every column stretched to it). A column is as tall as its
+   own cards, never stretched to another column; they wrap when a column has no room; on a phone the chart comes first,
+   then the heatmap, then the moves and sectors. Cards are the one card face (ui.css). */
 .focus { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; margin-bottom: var(--gap); }
-.focusRow { display: flex; flex-wrap: wrap; align-items: stretch; gap: var(--gap); min-width: 0; }
+.focusRow { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--gap); min-width: 0; }
 .focusCol { flex: 1 1 300px; min-width: 0; max-width: 100%; display: flex; flex-direction: column; gap: var(--gap); }
 .focusRow :global(.ui-card) { align-self: stretch; min-width: 0; }
-.focusCol > :global(.ui-card:last-child) { flex: 1 1 auto; }
 .focusRow :global(.ui-card-body) { flex: 1 1 auto; display: flex; flex-direction: column; }
 .focusRow .idx { flex: 1 1 auto; }
 .focusRow .spark { min-height: 72px; }
