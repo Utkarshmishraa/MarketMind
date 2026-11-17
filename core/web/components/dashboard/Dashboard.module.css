@@ -102,25 +102,30 @@ p.from { margin: 0 0 4px; flex-shrink: 0; }
 .tileSym { font-family: var(--font-mono); font-size: var(--heat-sym); line-height: 1.2; font-weight: 600; white-space: nowrap; }   /* monospace: at most 0.6 em a letter, so the longest symbol fits (layout.json dashboardHeat._tile) */
 .tilePct { font-family: var(--font-mono); font-size: var(--heat-text-min); line-height: 1.2; white-space: nowrap; }
 
-/* bars: sectors (diverging around 0) and movers (one scale for both sides) */
+/* bars: sectors and movers, each list with one scale for its two sides */
 .sectorBars, .barList { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-rows: minmax(24px, 1fr); align-content: stretch; }
-.sectorBars { grid-auto-rows: minmax(32px, auto); align-content: start; }
-.sectorBars li { display: grid; grid-template-columns: max-content minmax(0, 1fr) 60px 2ch; line-height: 1.15; align-items: center; gap: 6px; font-size: var(--f14); min-width: 0; border-top: 1px solid var(--line); }
+.sectorBars { grid-auto-rows: minmax(24px, auto); align-content: start; }
+/* T-3799 (owner 17 Nov 2026: "split this card and show it more efficiently"): name | move | count | a small bar; the bar
+   track is at most 30 % of the row, so the words keep the width; a row never wraps */
+.sectorBars li { display: grid; grid-template-columns: minmax(0, 1fr) max-content 2ch minmax(12px, 30%); line-height: 1.15; align-items: center; gap: 6px; font-size: var(--f14); min-width: 0; border-top: 1px solid var(--line); white-space: nowrap; }
+.sectorBars li:first-child .secName { font-weight: 700; }
 .sectorBars li:first-child { border-top: 0; }
 .sectorBars small { font-size: var(--f12); color: var(--dim); text-align: right; }
 .sectorBars li > .num { text-align: right; white-space: nowrap; }
 .sectorBars[data-stale] { opacity: .7; }
 .secName { white-space: nowrap; min-width: 0; font-size: var(--f14); }
-.divTrack { position: relative; height: 10px; background: var(--s2); border-radius: var(--r-label); }
-.divTrack::after { content: ''; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--line2); }
-.divTrack i, .barTrack i { position: absolute; top: 0; bottom: 0; border-radius: var(--r-label); }
-.divTrack i[data-dir='up'], .barTrack i[data-dir='up'] { background: var(--up); }
-.divTrack i[data-dir='down'], .barTrack i[data-dir='down'] { background: var(--down); }
-.movers { display: flex; flex-direction: column; gap: 6px; }
-.movers > div { display: flex; flex-direction: column; flex: 1 1 auto; }
-.movers[data-stale] { opacity: .7; }
+.barTrack i { position: absolute; top: 0; bottom: 0; border-radius: var(--r-label); }
+.barTrack i[data-dir='up'] { background: var(--up); }
+.barTrack i[data-dir='down'] { background: var(--down); }
+/* T-3799: Rising and Falling (movers, sectors) side by side, two short columns; they stack when a column would be under
+   its basis (a phone card holds two mover columns, the sector columns stack) */
+.sideCols { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px var(--sp5); min-width: 0; }
+.sideCols > div { display: flex; flex-direction: column; flex: 1 1 140px; min-width: 0; }
+.sideCols > div:has(.sectorBars) { flex-basis: 190px; }
+.sideCols[data-stale] { opacity: .7; }
 .barList { flex: 1; }
-.barList li { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; align-items: center; gap: 6px; font-size: var(--f14); border-top: 1px solid var(--line); min-width: 0; }
+.barList li { display: grid; grid-template-columns: minmax(0, 1fr) max-content minmax(12px, 30%); align-items: center; gap: 6px; font-size: var(--f14); border-top: 1px solid var(--line); min-width: 0; white-space: nowrap; }
+.barList li[data-pad] { border-top-color: transparent; }
 .barList li:first-child { border-top: 0; }
 .barList li > button { overflow-wrap: break-word; font-weight: 600; }
 .barList li > .num { text-align: right; white-space: nowrap; }
@@ -159,7 +164,6 @@ p.from { margin: 0 0 4px; flex-shrink: 0; }
   .phoneTabs button[aria-pressed='true'] { background: var(--s3); color: var(--tx); font-weight: 600; }
   .scope [data-region='sec'] { display: none; }
   .linkBtn { pointer-events: none; text-decoration: none; }   /* T-2120: a heatmap tile opens its details on tap */
-  .movers { grid-template-rows: auto auto; }
 }
 
 .sectorBars li, .barList li { column-gap: 4px; }
@@ -255,4 +259,5 @@ p.dim { line-height: 16px; }
   .focusRow :global(.ui-card[data-card='heat']) { order: 2; }
   .focusRow :global(.ui-card[data-card='moves']) { order: 3; }
   .focusRow :global(.ui-card[data-card='sectors']) { order: 4; }
+  .focusRow :global(.ui-card[data-card='events']) { order: 5; }
 }

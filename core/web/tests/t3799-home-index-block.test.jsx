@@ -48,7 +48,7 @@ describe('the index choice and what it drives sit together, before the market-wi
   it('the block holds the switcher, the chosen index\'s day, moves and heatmap; the grid holds none of them', () => {
     const {ui, view} = viewOf('FINNIFTY', finUniverse);
     const block = indexBlockCards({view, ui, set, universe: finUniverse, now: NOW});
-    expect(block.map(c => c.id)).toEqual(['index-today', 'moves', 'heat']);   // one sector: no Sectors card
+    expect(block.map(c => c.id)).toEqual(['index-today', 'moves', 'heat', 'events']);   // one sector: no Sectors card
     expect(block[0].title).toBe('Fin NIFTY today');
     const grid = dashboardCards({view, ui, set, universe: finUniverse, now: NOW}).map(c => c.id);
     for (const id of ['index-today', 'moves', 'sectors', 'heat', 'n50', 'bank']) expect(grid).not.toContain(id);
@@ -68,7 +68,7 @@ describe('the index choice and what it drives sit together, before the market-wi
   });
   it('several sectors keep the Sectors card in the block', () => {
     const {ui, view} = viewOf('NIFTY', manyUniverse);
-    expect(indexBlockCards({view, ui, set, universe: manyUniverse, now: NOW}).map(c => c.id)).toEqual(['index-today', 'moves', 'sectors', 'heat']);
+    expect(indexBlockCards({view, ui, set, universe: manyUniverse, now: NOW}).map(c => c.id)).toEqual(['index-today', 'moves', 'sectors', 'heat', 'events']);
   });
 });
 

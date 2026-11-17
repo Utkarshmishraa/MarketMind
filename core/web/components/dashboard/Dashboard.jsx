@@ -238,8 +238,19 @@ export function indexBlockCards({view, ui, set, universe, sparks = {}, now = Dat
     // T-1076: last-close values carry their session date ("last close · Fri 16 Oct"), not just "close"
     footer: <><span className={styles.footText} title="Price moves only, not a recommendation · never an order"><span data-testid="heat-age" title={view.heatFresh?.title || undefined}>{view.heatFresh?.closed && /^last close/.test(view.heatFresh.text || '')
       ? view.heatFresh.text : heatAge.asOf ? <CardAge {...heatAge} /> : null}</span>{view.heatFresh?.closed || heatAge.asOf ? ' · ' : null}Price moves only, not a recommendation · never an order</span><GlossaryLink /></>});
+  // T-3799 (owner 17 Nov 2026, "split these cards and use the space"): with the moves and sectors in two short columns
+  // the block's middle column has room, so Events (the next card to read: what is scheduled today) moves up beside the
+  // sectors, and the three columns end at about the same height; the grid below no longer draws it
+  if (!view.ideasPrivate) cards.push(eventsCard(view));
   const reads = {...READS, heat: universe.error ? 'companies' : 'catalogue'};
   return cards.map(card => withReadFailure(card, view.readFailures?.[reads[card.id]]));
+}
+
+/** The Events card (today's, and the next session's once the market has closed), wherever the page places it. */
+export function eventsCard(view) {
+  return {id: 'events', title: 'Events', urgency: 'watch', ...(view.planAsOf ? {asOf: view.planAsOf, staleAfterS: 24 * 3600} : {}),
+    ...(view.plan || !view.planError ? {} : {state: 'na', reason: `pre-market plan: ${view.planError}`}),
+    body: view.planLoading || !view.events ? <Loading label="Loading the events" lines={2} /> : <EventsBody events={view.events} />};
 }
 
 /**
@@ -260,11 +271,7 @@ export function dashboardCards({view, ui, set, sparks = {}, pagePhase = 'session
     {id: 'every-index', title: 'Every index', urgency: 'watch', ...(view.indexAsOf ? indexAge({timestamp: view.indexAsOf}) : {}),
       body: view.indexLoading ? <Loading label="Reading the index prices" lines={3} /> : <EveryIndexBody rows={view.everyIndex} chosen={ui.index} sparks={sparks} />},
   );
-  if (!view.ideasPrivate) cards.push(
-    {id: 'events', title: 'Events', urgency: 'watch', ...(view.planAsOf ? {asOf: view.planAsOf, staleAfterS: 24 * 3600} : {}),
-      ...(view.plan || !view.planError ? {} : {state: 'na', reason: `pre-market plan: ${view.planError}`}),
-      body: view.planLoading || !view.events ? <Loading label="Loading the events" lines={2} /> : <EventsBody events={view.events} />},
-  );
+  if (!view.ideasPrivate) cards.push(eventsCard(view));
   // T-2555: the info cards (the phase card, the watchlist) come after every card above in the page order and their sizes
   // follow the plan, so they join once those reads have answered (appended after the others, they move nothing drawn)
   if (pending) return finish(cards);
@@ -290,14 +297,17 @@ export function dashboardCards({view, ui, set, sparks = {}, pagePhase = 'session
 }
 
 /** T-3799: the index block: the one switcher and, under it, the chosen index's cards (indexBlockCards) in three equal
- *  columns (owner 17 Nov 2026: "too much space to the heatmap, reduce it to half"): the day chart, then the biggest moves
- *  and sectors, then the heatmap (no wider than the others); one column on a phone (chart, map, moves, sectors). An index
- *  with no company list has a short note instead of a map: it follows the day card in one full-width column. */
+ *  columns (owner 17 Nov 2026: "too much space to the heatmap, reduce it to half"): the day chart and the biggest moves,
+ *  then the sectors and the events, then the heatmap (no wider than the others); one column on a phone (chart, map,
+ *  moves, sectors, events). An index with no company list has a short note instead of a map: it follows the day card in
+ *  one full-width column. */
 export function IndexBlock({value, onChoose, cards}) {
   const heat = cards.find(c => c.id === 'heat');
   const map = heat && !heat.compact ? heat : null;
-  const day = cards.filter(c => c.id === 'index-today' || c === heat && !map);
-  const middle = cards.filter(c => c.id === 'moves' || c.id === 'sectors');
+  // T-3799 (owner 17 Nov 2026): the day chart with the biggest moves under it, then the sectors with the events, then
+  // the map: three columns of about the same height
+  const day = cards.filter(c => c.id === 'index-today' || c.id === 'moves' || c === heat && !map);
+  const middle = cards.filter(c => c.id === 'sectors' || c.id === 'events');
   return <section className={styles.focus} data-testid="home-index-block" aria-label="The chosen index">
     <HomeIndexBar value={value} onChoose={onChoose} />
     <div className={styles.focusRow}>
@@ -353,9 +363,12 @@ export function DashboardView({view, ui, set, universe, now, sparks = {}, aiHidd
   // CLS 0: the grid area is reserved and filled once, when the reads that decide which cards exist have answered
   // T-2555: the cards that always exist show from the start (titles, loading boxes of their final size); the live page
   // inserts them one frame after it mounts, never in the frame that replaces the placeholder
-  const cards = view.cardsPending && !drawPending ? [] : dashboardCards({view, ui, set, sparks, pagePhase, now: now ?? Date.now(), pending: Boolean(view.cardsPending)});
-  // T-3799: the chosen index's cards sit with the switcher, first on the page; the market-wide cards follow in the grid
+  // T-3799: the chosen index's cards sit with the switcher, first on the page; the market-wide cards follow in the grid,
+  // without a card the block already draws (Events moves up beside the sectors when the block has room)
   const block = view.cardsPending && !drawPending ? [] : indexBlockCards({view, ui, set, universe, sparks, now: now ?? Date.now()});
+  const inBlock = new Set(block.map(c => c.id));
+  const cards = view.cardsPending && !drawPending ? [] : dashboardCards({view, ui, set, sparks, pagePhase, now: now ?? Date.now(), pending: Boolean(view.cardsPending)})
+    .filter(c => !inBlock.has(c.id));
   return (
     <main className={`${styles.scope} ${styles.screen}`} data-page="dashboard" data-phase={view.phase.id}>
       <h1 className="ui-sr">Home</h1>
