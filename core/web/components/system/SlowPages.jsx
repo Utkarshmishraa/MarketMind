@@ -21,23 +21,57 @@ export function readName(i) {
   return part ? `${svc} · ${part}` : svc;
 }
 
+// T-3809 (System page 17 Nov 2026: 51 rows, "Trades · personal strategy workbench" twice, the worst ones single reads):
+// the nearest-rank p95 of fewer than this many reads is the slowest single read
+const FEW_READS = 20;
+const windowOf = i => (i.over_recent ? i.recent : i.day) || {};
+/** A row whose median is inside its budget and whose p95 is one read of a few: one slow read, not a slow read path. */
+export function isSingleSlowRead(i) {
+  if (i.incident) return false;
+  const w = windowOf(i);
+  const n = Number(w.n), p50 = Number(w.p50_ms), budget = Number(i.budget_ms);
+  return Number.isFinite(n) && n < FEW_READS && Number.isFinite(p50) && Number.isFinite(budget) && p50 <= budget;
+}
+/** The browser's read of a route and the service's own answer to it are ONE row (the read, with the service's time). */
+export function mergeRoutes(items) {
+  const reads = items.filter(i => i.kind === 'read');
+  const used = new Set();
+  const server = new Map();
+  for (const a of items.filter(i => i.kind === 'api' && i.route)) {
+    const read = reads.find(r => String(r.id) === String(a.route) || String(r.id).endsWith(String(a.route)));
+    if (read && !server.has(read)) { server.set(read, a); used.add(a); }
+  }
+  return items.filter(i => !used.has(i)).map(i => (server.has(i) ? {...i, server: server.get(i)} : i));
+}
+
 /** The card's facts from board.slow: null when there is no card to draw. */
 export function slowView(slow) {
   if (!slow || slow.enabled !== true) return null;
-  const items = Array.isArray(slow.items) ? slow.items : [];
-  const rows = items.slice(0, LIMIT).map(i => ({
-    id: `${i.kind}:${i.id}`, kind: i.kind, incident: Boolean(i.incident),
-    // the glance row's name and its slow-reply time; the server's sentence opens in the drawer
-    name: i.kind === 'page' && PAGE_NAMES[i.id] ? PAGE_NAMES[i.id] : readName(i),
-    time: fmtMs(i.p95_ms ?? i.ms) || '—',
-    // the page's own name from the web app's one page list; the server text keeps everything after it
-    text: i.kind === 'page' && PAGE_NAMES[i.id] ? String(i.text || '').replace(String(i.label || ''), PAGE_NAMES[i.id]) : String(i.text || ''),
-  }));
+  const merged = mergeRoutes(Array.isArray(slow.items) ? slow.items : []);
+  // steady slow reads first, then the single slow reads (listed, never hidden, never act now)
+  const items = [...merged.filter(i => !isSingleSlowRead(i)), ...merged.filter(isSingleSlowRead)];
+  const steady = items.filter(i => !isSingleSlowRead(i)).length;
+  const rows = items.slice(0, LIMIT).map(i => {
+    const single = isSingleSlowRead(i);
+    const w = windowOf(i);
+    const base = i.kind === 'page' && PAGE_NAMES[i.id] ? String(i.text || '').replace(String(i.label || ''), PAGE_NAMES[i.id]) : String(i.text || '');
+    const serverText = i.server ? `; the service itself answers in ${fmtMs(i.server.p95_ms ?? i.server.ms) || '—'} (p95)` : '';
+    return {
+      id: `${i.kind}:${i.id}`, kind: i.kind, incident: Boolean(i.incident), single,
+      // the glance row's name and its slow-reply time; the server's sentence opens in the drawer
+      name: i.kind === 'page' && PAGE_NAMES[i.id] ? PAGE_NAMES[i.id] : readName(i),
+      time: fmtMs(i.p95_ms ?? i.ms) || '—',
+      // the page's own name from the web app's one page list; the server text keeps everything after it
+      text: single
+        ? `One slow read: usually ${fmtMs(w.p50_ms) || '—'}; the slowest of ${w.n} took ${fmtMs(i.p95_ms ?? i.ms) || '—'}${serverText}. ${base}`
+        : `${base}${serverText}`,
+    };
+  });
   const incidents = Number(slow.incidents) || 0;
   const views = slow.samples?.page_views_day;
   return {
-    rows, more: Math.max(0, items.length - rows.length), incidents,
-    chip: incidents ? ['incident', 'crit'] : items.length ? ['over budget', 'act'] : ['within budget', 'ok'],
+    rows, more: Math.max(0, items.length - rows.length), incidents, steady, single: items.length - steady,
+    chip: incidents ? ['incident', 'crit'] : steady ? ['over budget', 'act'] : items.length ? ['single slow reads', 'ok'] : ['within budget', 'ok'],
     empty: items.length ? null : `Every page, data read and service API is within its budget${Number.isFinite(views) ? ` (${views} page views in the last ${slow.windows?.long_hours ?? 24} h)` : ''}.`,
     error: slow.error ? 'The page and API timings could not be read this time.' : null,
   };
@@ -48,11 +82,11 @@ export function SlowPagesBody({view}) {
   const rows = [
     ...(view.error ? [{key: 'error', label: 'Timings', value: 'Not read', level: 'watch', sentence: view.error}] : []),
     ...(view.empty ? [{key: 'none', label: 'Every page and read', value: 'Within budget', level: 'info', sentence: view.empty}]
-      : view.rows.map(r => ({key: r.id, testId: `slow-${r.id}`, label: r.name, value: r.time, level: r.incident ? 'act' : 'watch', sentence: r.text}))),
+      : view.rows.map(r => ({key: r.id, testId: `slow-${r.id}`, label: r.name, value: r.time, level: r.incident ? 'act' : r.single ? 'info' : 'watch', sentence: r.text}))),
   ];
   return <div data-testid="system-slow" data-incidents={view.incidents}>
     <GlanceRows scope="slow" label="Slow pages and APIs, worst first" rows={rows} />
-    {view.more ? <p className={styles.line}>{view.more} more over budget</p> : null}
+    {view.more ? <p className={styles.line}>{view.steady} slow, {view.single} single slow read{view.single === 1 ? '' : 's'}; {view.more} more not shown</p> : null}
   </div>;
 }
 
@@ -62,6 +96,6 @@ export function slowCard(board, {offMarket = false} = {}) {
   const view = slowView(board?.slow);
   if (!view) return null;
   const chip = offMarket && view.chip[0] === 'incident' ? ['over budget', 'act'] : view.chip;
-  return {id: 'slow', title: 'Slow pages and APIs', urgent: view.rows.length > 0 && !offMarket, watch: view.rows.length > 0, chip: <Chip tone={chip[1]}>{chip[0]}</Chip>,
+  return {id: 'slow', title: 'Slow pages and APIs', urgent: view.steady > 0 && !offMarket, watch: view.steady > 0, chip: <Chip tone={chip[1]}>{chip[0]}</Chip>,
     asOf: board?.slow?.computed_at || null, staleAfterS: 120, body: <SlowPagesBody view={view} />};
 }
