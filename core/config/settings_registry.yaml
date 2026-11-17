@@ -12436,7 +12436,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/collector/spool.py, class: OPERATIONS, names: ["MINUTES_WRITE_EVERY_S"],
      reason: "T-2457: how often the day spool's per-minute tick and bar counts (minutes.json) are written; bookkeeping only"}
-  - {file: core/collector/service.py, class: OPERATIONS, names: ["FIFTEEN_MIN_EMAS", "IDLE_RETRY_DEFAULT_S", "INDEX_JOIN_WAIT_S", "REFILL_RETRY_S", "RETRY_WINDOW", "SESSIONS_MARGIN", "SKEW_SAMPLES", "TICK_LOOP_S"],
+  - {file: core/collector/service.py, class: OPERATIONS, names: ["FIFTEEN_MIN_EMAS", "IDLE_RETRY_DEFAULT_S", "INDEX_JOIN_WAIT_S", "MINUTE_REFILL_DAY_CAP", "REFILL_RETRY_S", "RETRY_WINDOW", "SESSIONS_MARGIN", "SKEW_SAMPLES", "TICK_LOOP_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/collector/validation.py, class: MATH, names: ["_PER_UNIT_SCALE"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
