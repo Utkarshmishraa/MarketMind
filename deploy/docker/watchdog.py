@@ -734,6 +734,40 @@ def storage_budget(samples: list[dict], free_bytes: int, *, days: int = 7, safet
             "dropped_spikes": spikes}
 
 
+SIZE_TREND_DAYS = 7   # T-3889: the window of the local-data folders' growth trend (daily sizes.jsonl samples)
+
+
+def size_trend(samples: list[dict], *, days: int = SIZE_TREND_DAYS) -> dict:
+    """T-3889: the local-data folders' growth in bytes per day over the newest ``days`` days of the daily samples
+    (sizes.jsonl, {"day", "total"}): the newest total minus the oldest one inside the window, per elapsed day. It may
+    be negative (a clean-up). Fewer than two days inside the window: None (never a guess). Pure."""
+    from datetime import date as _d
+    pts = sorted((s["day"], s["total"]) for s in samples
+                 if isinstance(s, dict) and isinstance(s.get("total"), int) and isinstance(s.get("day"), str))
+    if not pts:
+        return {"bytes_per_day": None, "days": 0, "samples": 0}
+    newest = _d.fromisoformat(pts[-1][0])
+    inside = [p for p in pts if (newest - _d.fromisoformat(p[0])).days <= days]
+    span = (newest - _d.fromisoformat(inside[0][0])).days
+    if len(inside) < 2 or span <= 0:
+        return {"bytes_per_day": None, "days": span, "samples": len(inside)}
+    return {"bytes_per_day": round((inside[-1][1] - inside[0][1]) / span), "days": span, "samples": len(inside)}
+
+
+def host_drive_facts(usage, drive: str, samples: list[dict], now: datetime) -> dict:
+    """T-3889 (17 Nov 2026: System > Storage read "Docker data disk 951.7 GB free" while D: had 109 GB): the free
+    space of the host drive that holds local-data and the Docker and WSL disk files, measured on the host, with the
+    newest daily folder sizes (bytes per folder of local-data/docker, sizes.jsonl) and their trend. Pure."""
+    newest = max((s for s in samples if isinstance(s, dict) and isinstance(s.get("folders"), dict)),
+                 key=lambda s: str(s.get("day")), default=None)
+    trend = size_trend(samples)
+    return {"drive": str(drive or "").rstrip("\\/") or str(drive or ""), "free_bytes": int(usage.free),
+            "total_bytes": int(getattr(usage, "total", 0)) or None, "measured_at": now.astimezone(timezone.utc).isoformat(),
+            "folders": {k: v for k, v in (newest or {}).get("folders", {}).items() if isinstance(v, int)},
+            "folders_day": (newest or {}).get("day"), "folders_growth_bytes_per_day": trend["bytes_per_day"],
+            "folders_trend_days": trend["days"]}
+
+
 def kernel_state(paged_bytes: int | None, handles: int | None, top: dict | None = None, *,
                  paged_warn_gb: float = 3.0, handles_warn: int = 2_000_000) -> dict:
     """20 Oct 2026 (owner: RAM 82% off market): a runaway process (a background `find /`) held 8.88 M handles and
@@ -1774,10 +1808,12 @@ def deploys_step(state_dir: Path, *, log: Path = DEPLOY_LOG, dry_run: bool = Fal
 
 def storage_step(data_root: Path, conf: dict, now: datetime, *, dry_run: bool, allow_survey: bool = True, docker=None,
                  survey_mod=None, schedule_fn=_load_schedule, volumes_file: Path = VOLUMES_FILE,
-                 day_logs: dict | None = None, drive_exists=None) -> dict:
+                 day_logs: dict | None = None, drive_exists=None, sizes: list[dict] | None = None) -> dict:
     """Refresh <state>/storage.json: the backups and backup drive every run, the volume survey when due.
     T-3477: ``day_logs`` (log_copy.storage_body) is the whole-day log copy's time and size. T-3353: ``external_drive``
-    (external_drive_state; ``drive_exists`` replaces the drive check in tests)."""
+    (external_drive_state; ``drive_exists`` replaces the drive check in tests). T-3889: ``host_drive`` is the free
+    space of the host drive that holds local-data and both disk files (D:), never the VM's own view, with the
+    folders' newest daily sizes and their trend from ``sizes`` (the sizes.jsonl samples)."""
     docker = docker or _docker
     mod = survey_mod or _load_survey()
     path = data_root / "watchdog" / "storage.json"
@@ -1818,6 +1854,10 @@ def storage_step(data_root: Path, conf: dict, now: datetime, *, dry_run: bool, a
     disk_file_rows = mod.disk_files(local / "cleanup" / "cleanup.jsonl", local / "compact-disks-last.txt",
                                     local / "compact-disks.log", volumes.get("compact"))
     body = mod.host_body(previous, survey_body, error, rows, host_disk, policy, now, disk_file_rows)
+    try:   # T-3889: the data drive itself (the survey's own disk is the VM's virtual disk, hundreds of GB free)
+        body["host_drive"] = host_drive_facts(shutil.disk_usage(local), local.drive or local.anchor, sizes or [], now)
+    except OSError:
+        body["host_drive"] = None
     drive = external_drive_state((volumes.get("after_close") or {}).get("external_copy"), previous.get("external_drive"),
                                  now, exists=drive_exists or os.path.isdir)
     if drive is not None:
@@ -2852,7 +2892,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
         storage_note = storage_step(data_root, conf, datetime.now(timezone.utc), dry_run=dry_run,
                                     allow_survey=not (paused or stalled or resting) and data_root == DATA_ROOT,
                                     day_logs=None if day_logs.get("skipped") or day_logs.get("error")
-                                    else LOGCOPY.storage_body(day_logs))
+                                    else LOGCOPY.storage_body(day_logs), sizes=samples)
     except Exception as exc:   # noqa: BLE001
         storage_note = {"surveyed": False, "error": f"{type(exc).__name__}: {exc}"[:200]}
     try:   # T-3809: the deploy record for System > Daily reliability; never breaks a watchdog run

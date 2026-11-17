@@ -41,7 +41,7 @@ describe('T-3241 storage cards', () => {
       ['copies', 'act'], ['market', 'watch'], ['news', 'watch'], ['decisions', 'info']]);
     const copies = groups[0];
     expect(copies.backups.map(b => b.id)).toEqual(['nightly', 'external', 'after_close', 'safety']);
-    expect(copies.disks.map(d => d.id)).toEqual(['docker', 'backup']);
+    expect(copies.disks.map(d => d.id)).toEqual(['drive', 'backup']);
     expect(copies.rows).toEqual([]);
   });
 

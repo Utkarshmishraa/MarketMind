@@ -83,15 +83,26 @@
  ],
  "disks": [
   {
-   "basis": "the growth of the stores below (the data volumes live on this disk); 3 of 6 stores have a measured growth so far",
+   "basis": "local-data's folders: trend not measured yet (needs two daily sizes), plus the stores inside Docker's disk file (3 of 6 stores have a measured growth so far)",
+   "consumers": [
+    {
+     "gb": 74.2,
+     "kind": "disk_file",
+     "measured_at": "2026-10-23T07:51:36+05:30",
+     "name": "Docker disk file"
+    }
+   ],
+   "drive": "D:",
    "free_bytes": 214748364800,
    "growth_bytes_per_day": 52179139,
    "headroom_days": 4115.6,
-   "id": "docker",
+   "id": "drive",
    "level": "ok",
-   "name": "Docker data disk",
+   "measured_at": "2026-10-23T17:00:00+00:00",
+   "name": "Data drive D:",
+   "slack_gb": 17.2,
    "total_bytes": 1073741824000,
-   "why": "200.0 GB free, about 4116 days at the current growth"
+   "why": "200.0 GB free, about 4116 days at the current growth; 17 GB can be given back by the compaction: it needs the stack at rest"
   },
   {
    "basis": "6 copies on this drive (5 after-close days and 1 nightly snapshot) each grow with the data; 3 of 6 stores have a measured growth so far",

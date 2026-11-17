@@ -68,7 +68,11 @@ function BackupList({rows}) {
 function DiskList({rows}) {
   return <ul className={styles.list} data-testid="storage-disks">{rows.map(d => <li key={d.id} data-disk={d.id} data-tone={d.tone}>
     <div className={styles.storeHead}><b title={d.why}>{d.name}</b><span className={styles.size}>{d.free} free</span></div>
-    <p className={styles.facts}><span>of {d.total}</span><span title={d.basis}>grows {d.growth}</span></p>
+    <p className={styles.facts}><span>of {d.total}</span><span title={d.basis}>grows {d.growth}</span>
+      {d.left ? <span data-fact="left" title={d.basis}>{d.left}</span> : null}
+      {d.giveBack ? <span data-fact="give-back" data-tone="act" title={d.why}>{d.giveBack}</span> : null}</p>
+    {d.consumers.length ? <p className={styles.facts} data-testid="storage-drive-consumers">
+      {d.consumers.map(c => <span key={c.name} data-consumer="">{c.name} {c.size}</span>)}</p> : null}
   </li>)}</ul>;
 }
 
@@ -87,7 +91,8 @@ function CopiesDetail({backups, disks, diskFiles = []}) {
       {b.when ? <span className={styles.muted}> · {b.when}</span> : null}</p><p className={styles.muted}>{b.why}</p>
       {b.detail ? <p className={styles.muted}>{b.detail}</p> : null}<p className={styles.muted}>{b.what}</p></li>)}</ul>
     <ul className={styles.list}>{disks.map(d => <li key={d.id}><p><b>{d.name}</b> <span className={styles.muted}>{d.free} free of {d.total} · grows {d.growth}</span></p>
-      <p className={styles.muted}>{d.why}</p><p className={styles.muted}>{d.basis}</p></li>)}</ul>
+      <p className={styles.muted}>{d.why}</p><p className={styles.muted}>{d.basis}</p>
+      {d.consumers.length ? <p className={styles.muted}>Fills it: {d.consumers.map(c => `${c.name} ${c.size}`).join(', ')}</p> : null}</li>)}</ul>
     {diskFiles.length ? <ul className={styles.list}>{diskFiles.map(f => <li key={f.id}><p><b>{f.name}</b> <span className={styles.word} data-tone={f.tone}>{f.word}</span>
       <span className={styles.muted}> · {f.value}</span></p><p className={styles.muted}>{f.why}</p></li>)}</ul> : null}
   </div>;
@@ -116,8 +121,8 @@ export function useStorageCards() {
   const backups = view ? backupRows(view, now) : [], disks = view ? diskRows(view) : [], diskFiles = view ? diskFileRows(view) : [];
   if (view) {
     for (const k of kpis) {
-      if (k.id === 'backups' || k.id === 'docker' || k.id === 'backupdrive') k.detail = <CopiesDetail backups={k.id === 'backups' ? backups : []} disks={k.id === 'backups' ? [] : disks}
-        diskFiles={k.id === 'docker' ? diskFiles : []} />;
+      if (k.id === 'backups' || k.id === 'drive' || k.id === 'backupdrive') k.detail = <CopiesDetail backups={k.id === 'backups' ? backups : []} disks={k.id === 'backups' ? [] : disks}
+        diskFiles={k.id === 'drive' ? diskFiles : []} />;
     }
   }
   const head = headline(view);
