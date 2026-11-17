@@ -49,13 +49,13 @@ describe('T-1516 storage model', () => {
 
   it('puts the failed copy first in the KPIs and the line; disks with days left', () => {
     const k = byId(storageKpis(STORAGE, {now: NOW}));
-    expect(storageKpis(STORAGE, {now: NOW}).map(x => x.id)).toEqual(['backups', 'docker', 'backupdrive', 'stored']);
+    expect(storageKpis(STORAGE, {now: NOW}).map(x => x.id)).toEqual(['backups', 'drive', 'backupdrive', 'stored']);
     expect(k.backups).toMatchObject({value: 'Failed', change: 'Nightly snapshot', state: 'crit'});
-    expect(k.docker).toMatchObject({value: '200 GB', state: 'ok', change: 'over a year left'});
+    expect(k.drive).toMatchObject({value: '200 GB', state: 'ok', change: 'over a year left'});
     expect(k.stored).toMatchObject({value: sizeText(STORAGE.total_bytes), change: '6 stores', state: 'act', asOf: STORAGE.measured_at});
     expect(headline(STORAGE)).toMatchObject({tone: 'crit', word: 'Act now'});
     expect(backupRows(STORAGE, NOW)[0]).toMatchObject({id: 'nightly', word: 'Failed', tone: 'crit', when: 'last good 22 Oct 04:30'});
-    expect(diskRows(STORAGE).map(d => d.id)).toEqual(['docker', 'backup']);
+    expect(diskRows(STORAGE).map(d => d.id)).toEqual(['drive', 'backup']);
   });
 
   it('unknown stays unknown: loading, failed read, no survey', () => {

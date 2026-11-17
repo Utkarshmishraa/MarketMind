@@ -45,7 +45,11 @@ LEVELS = ("act", "check", "ok")
 GIB = 2 ** 30
 DEFAULT_THRESHOLDS = {"headroom_act_days": 14, "headroom_check_days": 60, "after_close_due": "FO.close+150m",
                       "nightly_old_hours": 30, "safety_old_hours": 2, "safety_window_ist": ["10:00", "16:00"],
-                      "survey_old_hours": 26, "disk_file_old_hours": 36}
+                      "survey_old_hours": 26, "disk_file_old_hours": 36,
+                      # T-3889: a disk file holding this many GB more than it uses is a check (the compaction gives it back)
+                      "disk_file_slack_check_gb": 20}
+DRIVE_CONSUMERS_SHOWN = 8   # T-3889: the biggest consumers named on the data drive's row; the rest are summed as one
+COMPACT_AT_REST = "can be given back by the compaction: it needs the stack at rest"
 BACKUP_KINDS = (
     ("after_close", "After-close copy", None,
      "every volume copied and verified to the backup drive after the close (16:10 IST)"),
@@ -433,10 +437,11 @@ COMPACT_ONCE = ("It tries every hour and runs only with every container stopped 
 
 def _disk_file_rows(raw: dict | None, now: datetime, th: dict) -> list[dict]:
     """T-3086: Docker's disk file on the drive (docker_data.vhdx) against the data it holds, and the weekly compact
-    that gives the gap back. The Docker data disk row above is the VM's view (~1 TB); this is the real file. Sizes in
-    GB as measured (decimal, DockerFootprint.ps1). No rows from a storage file written before T-3086 (no
-    ``disk_files``). ``check`` when it was never measured or the measurement is older than
-    ``disk_file_old_hours``, or when no compact succeeded within its weekly repeat plus a day; else ``ok``."""
+    that gives the gap back. Sizes in GB as measured (decimal, DockerFootprint.ps1). No rows from a storage file
+    written before T-3086 (no ``disk_files``). ``check`` when it was never measured or the measurement is older than
+    ``disk_file_old_hours``, when the file holds ``disk_file_slack_check_gb`` or more than it uses (T-3889: the
+    compaction gives it back with the stack at rest), or when no compact succeeded within its weekly repeat plus a
+    day; else ``ok``."""
     if not isinstance(raw, dict):   # a storage file from before T-3086: nothing to show, not a problem
         return []
     rows = []
@@ -458,6 +463,9 @@ def _disk_file_rows(raw: dict | None, now: datetime, th: dict) -> list[dict]:
         age = _hours(now, at)
         if age is not None and age > th["disk_file_old_hours"]:
             rows.append({**row, "level": "check", "why": f"{text} ({age:.0f} h old, {_ist_text(at)})"})
+            continue
+        if slack is not None and slack >= float(th["disk_file_slack_check_gb"]):   # T-3889: say the gap and its one step
+            rows.append({**row, "level": "check", "why": f"{slack:.0f} GB {COMPACT_AT_REST} ({_ist_text(at)})"})
             continue
         rows.append({**row, "level": "ok", "why": f"{text} ({_ist_text(at)})"})
     compact = raw.get("compact") if isinstance(raw.get("compact"), dict) else {}
@@ -482,6 +490,59 @@ def _disk_file_rows(raw: dict | None, now: datetime, th: dict) -> list[dict]:
     else:
         rows.append({**row, "level": "ok", "why": f"last compact {_ist_text(ok_at)}" + (f"; runs {when}" if when else "")})
     return rows
+
+
+def drive_consumers(facts: dict | None, disk_files: dict | None, *, shown: int = DRIVE_CONSUMERS_SHOWN) -> list[dict]:
+    """T-3889: the big consumers of the data drive, biggest first, in decimal GB like the disk file measurement
+    (DockerFootprint.ps1): the Docker and WSL disk files (the daily clean-up's record) and each local-data folder
+    (the watchdog's newest daily folder sizes, ``host_drive.folders``). Only measured sizes; past ``shown`` the rest
+    are one "other folders" line. Pure."""
+    out = []
+    for f in (disk_files or {}).get("files") or [] if isinstance(disk_files, dict) else []:
+        size = _gb(f.get("file_gb")) if isinstance(f, dict) else None
+        if size is not None:
+            out.append({"name": f.get("name") or "Disk file", "gb": round(size, 1), "kind": "disk_file",
+                        "measured_at": f.get("measured_at")})
+    day = (facts or {}).get("folders_day")
+    for name, size in ((facts or {}).get("folders") or {}).items():
+        if isinstance(size, int) and not isinstance(size, bool):
+            out.append({"name": f"{name} folder", "gb": round(size / 1e9, 1), "kind": "folder", "measured_on": day})
+    out.sort(key=lambda c: -c["gb"])
+    if len(out) > shown:
+        rest = out[shown - 1:]
+        out = out[:shown - 1] + [{"name": f"{len(rest)} other folders", "gb": round(sum(c["gb"] for c in rest), 1),
+                                  "kind": "folder", "measured_on": day}]
+    return out
+
+
+def _drive_row(body: dict, store_growth: float | None, grown: str, th: dict, warn_gb, watch_gb) -> dict:
+    """T-3889 (17 Nov 2026: "Docker data disk 951.7 GB free, about 568 days" while D: had 109 GB): the drive that holds
+    local-data and the Docker and WSL disk files, read on the host (storage.json ``host_drive``, the watchdog's
+    reading), never the survey's own disk (the VM's virtual disk). A storage file written before T-3889 falls back to
+    ``backup_disk``, which the watchdog measures on the same local-data folder. Growth a day = the local-data folders'
+    measured trend (clean-ups count, so never below 0 in sum) plus the stores' growth inside Docker's disk file. The
+    reason says what the compaction can give back when the disk files were measured."""
+    facts = body.get("host_drive") if isinstance(body.get("host_drive"), dict) else None
+    disk = facts or body.get("backup_disk")
+    letter = str((facts or {}).get("drive") or "").strip()
+    folders = _gb((facts or {}).get("folders_growth_bytes_per_day"))
+    parts = [g for g in (folders, store_growth) if g is not None]
+    growth = max(0.0, sum(parts)) if parts else None
+    folder_text = (f"local-data's folders over the last {facts.get('folders_trend_days')} days"
+                   if folders is not None else "local-data's folders: trend not measured yet (needs two daily sizes)")
+    basis = f"{folder_text}, plus the stores inside Docker's disk file ({grown})"
+    if not facts and disk:
+        basis += "; read with the backup copies' free space (the watchdog has not written the drive's own reading yet)"
+    th_row = _disk_row("drive", f"Data drive {letter}".strip(), disk, growth, basis, th, warn_gb, watch_gb)
+    files = [f for f in ((body.get("disk_files") or {}).get("files") or []) if isinstance(f, dict)] \
+        if isinstance(body.get("disk_files"), dict) else []
+    slacks = [s for s in (_gb(f.get("slack_gb")) for f in files) if s is not None]
+    slack = round(sum(slacks), 1) if slacks else None
+    row = {**th_row, "drive": letter or None, "measured_at": (facts or {}).get("measured_at"),
+           "consumers": drive_consumers(facts, body.get("disk_files")), "slack_gb": slack}
+    if slack and th_row.get("free_bytes") is not None:
+        row["why"] = f"{th_row['why']}; {slack:.0f} GB {COMPACT_AT_REST}"
+    return row
 
 
 def _by_level(rows: list[dict]) -> list[dict]:
@@ -526,16 +587,17 @@ def build_view(body: dict | None, now: datetime, *, th: dict | None = None,
     docker_growth = sum(max(0, g) for g in growths) if growths else None
     copies = int(policy.get("after_close_keep_days") or 0) + int(policy.get("snapshot_keep") or 0)
     warn_gb = policy.get("disk_warn_gb")
-    watch_gb = policy.get("disk_watch_gb")   # the drive that holds local-data only (the Docker row is the VM's own view)
+    watch_gb = policy.get("disk_watch_gb")   # owner 16 Nov 2026: the drive that holds local-data (D:) keeps this free
+    watch_gb = watch_gb if isinstance(watch_gb, (int, float)) and not isinstance(watch_gb, bool) else None
     grown = f"{len(growths)} of {len(stores)} stores have a measured growth so far" if stores else "no store measured"
     disks = [
-        _disk_row("docker", "Docker data disk", survey.get("disk"), docker_growth,
-                  f"the growth of the stores below (the data volumes live on this disk); {grown}", th, warn_gb),
+        # T-3889: the host drive, never survey["disk"] (statvfs inside the survey container = the VM's virtual disk)
+        _drive_row(body, docker_growth, grown, th, warn_gb, watch_gb),
         _disk_row("backup", "Backup drive", body.get("backup_disk"),
                   None if docker_growth is None or not copies else docker_growth * copies,
                   f"{copies} copies on this drive ({policy.get('after_close_keep_days', '?')} after-close days and "
                   f"{policy.get('snapshot_keep', '?')} nightly snapshot) each grow with the data; {grown}", th, warn_gb,
-                  watch_gb if isinstance(watch_gb, (int, float)) and not isinstance(watch_gb, bool) else None),
+                  watch_gb),
     ]
     disk_files = _disk_file_rows(body.get("disk_files"), now, th) if body else []
     all_rows = backup_rows + disks + disk_files + stores + problems

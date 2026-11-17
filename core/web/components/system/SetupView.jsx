@@ -1,7 +1,7 @@
 'use client';
 // System › Settings (T-3409, owner 12 Nov 2026: "consolidate the System pages"): what MarketMind is set to and what it
 // keeps, on one page instead of three tabs (Strategies, Settings, Storage). Three prepared reads, each its own part:
-//   KPI strip   Lane now · Alerts · Not alerted · NIFTY regime · Backups · Docker data disk (./setup-model.js)
+//   KPI strip   Lane now · Alerts · Not alerted · NIFTY regime · Backups · Data drive (./setup-model.js)
 //   cards       act now first: the options lane (Lane now, Collector and coverage, Data freshness, NIFTY regime,
 //               Scenarios, Experimental and approved, Capacity, Research results), Every setting (the AI's are on the
 //               AI page). UI refinement ST5 (review of 16 Nov 2026): the stores and backups are System › Health's.

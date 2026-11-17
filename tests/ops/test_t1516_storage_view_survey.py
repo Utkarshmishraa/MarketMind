@@ -448,3 +448,49 @@ def test_t2972_operations_log_retention_is_read_as_whole_utc_days():
     spec = next(s for s in stores if s["id"] == "operations-log")["retention"]
     assert ss.retention(spec, None)["day_basis"] == "utc"
     assert ss.retention({"kept": "forever"}, None)["day_basis"] == "ist"
+
+
+# ── T-3889: storage.json carries the host drive's own free space (D:), its folders and their trend ────────────────────
+GIB = 2 ** 30
+
+
+class _Usage:
+    def __init__(self, free, total):
+        self.free, self.total = free, total
+
+
+SIZES = [{"day": "2026-10-10", "total": 1 * GIB, "folders": {"old": 1}},          # outside the 7-day window
+         {"day": "2026-10-16", "total": 10 * GIB, "folders": {"a": 1}},
+         {"day": "2026-10-20", "total": 13 * GIB},
+         {"day": "2026-10-23", "total": 17 * GIB, "folders": {"server-state": 9 * 10**9, "ai": 3 * 10**9}}]
+
+
+def test_t3889_size_trend_is_bytes_per_day_inside_the_window_never_a_guess():
+    assert wd.size_trend(SIZES) == {"bytes_per_day": GIB, "days": 7, "samples": 3}   # (17 - 10) GB over 7 days
+    assert wd.size_trend(SIZES[-1:])["bytes_per_day"] is None
+    assert wd.size_trend([]) == {"bytes_per_day": None, "days": 0, "samples": 0}
+    shrink = [{"day": "2026-10-22", "total": 5 * GIB}, {"day": "2026-10-23", "total": 3 * GIB}]
+    assert wd.size_trend(shrink)["bytes_per_day"] == -2 * GIB                          # a clean-up is not hidden
+
+
+def test_t3889_host_drive_facts_are_the_drive_not_the_vm():
+    facts = wd.host_drive_facts(_Usage(109 * GIB, 476 * GIB), "D:\\", SIZES, NOW)
+    assert facts == {"drive": "D:", "free_bytes": 109 * GIB, "total_bytes": 476 * GIB, "measured_at": NOW.isoformat(),
+                     "folders": {"server-state": 9 * 10**9, "ai": 3 * 10**9}, "folders_day": "2026-10-23",
+                     "folders_growth_bytes_per_day": GIB, "folders_trend_days": 7}
+    assert wd.host_drive_facts(_Usage(1, 2), "", [], NOW)["folders"] == {}
+
+
+def test_t3889_storage_step_writes_host_drive_from_the_local_data_drive(tmp_path, monkeypatch):
+    data_root = tmp_path / "local-data" / "docker"
+    seen = []
+
+    def usage(path):
+        seen.append(Path(path))
+        return _Usage(109 * GIB, 476 * GIB)
+    monkeypatch.setattr(wd.shutil, "disk_usage", usage)
+    wd.storage_step(data_root, wd.POLICY.load_conf(), NOW, dry_run=False, allow_survey=False, survey_mod=ss,
+                    schedule_fn=wd._load_schedule, volumes_file=_volumes(tmp_path), sizes=SIZES)
+    body = json.loads((data_root / "watchdog" / "storage.json").read_text(encoding="utf-8"))
+    assert tmp_path / "local-data" in seen
+    assert body["host_drive"]["free_bytes"] == 109 * GIB and body["host_drive"]["folders_growth_bytes_per_day"] == GIB
