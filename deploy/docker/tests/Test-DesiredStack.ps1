@@ -33,7 +33,7 @@ function docker {
 $global:StackUp = $false
 $global:Interrupt = ''   # a commit whose Deploy is cut off (Ctrl+C, a closed window, a reboot)
 function powershell.exe { $global:PsCalls.Add(($args -join ' ')); $global:LASTEXITCODE = $global:PsExit }
-function Deploy([string]$sha, [string]$service, [switch]$Reuse, [string]$HotfixEvidence = '', [switch]$RestartAll) { $global:Deploys.Add("$sha|$service|reuse=$([bool]$Reuse)"); if ($global:Interrupt -and $sha -eq $global:Interrupt) { throw 'interrupted' }; $script:RunDockerExit = 0 }
+function Deploy([string]$sha, [string]$service, [switch]$Reuse, [switch]$RestartAll) { $global:Deploys.Add("$sha|$service|reuse=$([bool]$Reuse)"); if ($global:Interrupt -and $sha -eq $global:Interrupt) { throw 'interrupted' }; $script:RunDockerExit = 0 }
 function WebStamp([string]$sha, [string]$service) { return $sha }
 function RunningShaMismatch { return @() }
 function PostDeployCheck([string]$sha, [string]$service, [string]$stamp, [bool]$aiWasRunning, [string[]]$Services = @(), [string]$GoodFile = $lastGood) {
@@ -57,10 +57,10 @@ try {
     Set-Content -LiteralPath (Join-Path $ld 'deploy-smoke\last-good.txt') -Value 'aaaa1111' -Encoding ascii
     $m = Get-MmDesiredMap -LocalData $ld -Services $all
     Check 'no record yet: last-good.txt for every service (the first run after T-2442)' ($m.Count -eq $all.Count -and @($m.Values | Select-Object -Unique) -join '' -eq 'aaaa1111')
-    Set-MmDesiredStack -LocalData $ld -Services @('web') -Sha8 'bbbb2222cccc' -By 'hotfix' -Why "web fix`tone" -Base $m
+    Set-MmDesiredStack -LocalData $ld -Services @('web') -Sha8 'bbbb2222cccc' -By 'deploy-in-session' -Why "web fix`tone" -Base $m
     $d = Read-MmDesiredStack -LocalData $ld
     Check 'one service set: web bbbb2222, the others keep last-good aaaa1111' ($d.Services['web'].sha8 -eq 'bbbb2222' -and @($others | Where-Object { $d.Services[$_].sha8 -ne 'aaaa1111' }).Count -eq 0)
-    Check 'who, when and why are kept on one line' ($d.Services['web'].by -eq 'hotfix' -and $d.Services['web'].why -eq 'web fix one' -and $d.Services['web'].at)
+    Check 'who, when and why are kept on one line' ($d.Services['web'].by -eq 'deploy-in-session' -and $d.Services['web'].why -eq 'web fix one' -and $d.Services['web'].at)
     $raw = [IO.File]::ReadAllBytes((Get-MmDesiredFile -LocalData $ld))
     Check 'the record is UTF-8 JSON without a BOM (Python reads it)' ($raw[0] -eq [byte][char]'{')
     $g = @(Get-MmDesiredGroups -Map (Get-MmDesiredMap -LocalData $ld -Services $all) -Order $all)
@@ -79,7 +79,7 @@ try {
         ideas = @{ sha8 = 'aaaa1111'; prev = ''; by = 'deploy/gate'; at = ''; why = 'test' } } }
     [IO.File]::WriteAllText((Get-MmDesiredFile -LocalData $ld), ($old | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding($false)))
     $retired = Read-MmDesiredStack -LocalData $ld
-    Set-MmDesiredStack -LocalData $ld -Services @('web') -Sha8 'bbbb2222' -By 'hotfix'
+    Set-MmDesiredStack -LocalData $ld -Services @('web') -Sha8 'bbbb2222' -By 'deploy-in-session'
     $d = Read-MmDesiredStack -LocalData $ld
     Check 'T-2587: a write keeps only services.json names (decisions / server dropped)' (-not $d.Services.ContainsKey('decisions') -and -not $d.Services.ContainsKey('server') -and $d.Services['ideas'].sha8 -eq 'aaaa1111' -and $d.Services['web'].sha8 -eq 'bbbb2222')
     Set-MmDesiredStack -LocalData $ld -Restore -From $retired -Why 'test'
@@ -102,10 +102,10 @@ try {
     $rc = DeployWithSmoke 'bbbb2222' '' -Reuse
     $d = Read-MmDesiredStack -LocalData $ld
     Check "full deploy passed: every service bbbb2222, by deploy/gate, state running (rc $rc)" ($rc -eq 0 -and @($all | Where-Object { $d.Services[$_].sha8 -ne 'bbbb2222' }).Count -eq 0 -and $d.Services['web'].by -eq 'deploy/gate' -and $d.State -eq 'running')
-    $script:Lane = 'hotfix'
-    $rc = DeployWithSmoke 'cccc3333' 'web' -HotfixEvidence 'x'
+    $script:Lane = 'deploy-in-session/gate'
+    $rc = DeployWithSmoke 'cccc3333' 'web'
     $d = Desired
-    Check 'hotfix of web passed: web cccc3333, the rest stays bbbb2222 (the morning start keeps the hotfix)' ($rc -eq 0 -and $d['web'] -eq 'cccc3333' -and @($others | Where-Object { $d[$_] -ne 'bbbb2222' }).Count -eq 0)
+    Check 'a deploy of web passed: web cccc3333, the rest stays bbbb2222 (the morning start keeps it)' ($rc -eq 0 -and $d['web'] -eq 'cccc3333' -and @($others | Where-Object { $d[$_] -ne 'bbbb2222' }).Count -eq 0)
 
     # 3. a failed full deploy goes back to what was desired before, per commit (never last-good.txt for all)
     $global:Deploys.Clear(); $global:Checks = @{ 'dddd4444' = 1 }
@@ -138,7 +138,7 @@ try {
 
     # 3c. review LOW d: a service the record does not name comes from last-good.txt, never silently skipped
     Set-MmDesiredStack -LocalData $ld -Restore -From $null
-    Set-MmDesiredStack -LocalData $ld -Services @('web') -Sha8 'bbbb2222' -By 'hotfix'
+    Set-MmDesiredStack -LocalData $ld -Services @('web') -Sha8 'bbbb2222' -By 'deploy-in-session'
     Set-Content -LiteralPath $lastGood -Value 'aaaa1111' -Encoding ascii
     $m = Get-MmDesiredMap -LocalData $ld -Services $all
     Check 'a service missing from the record: last-good.txt for it' ($m['web'] -eq 'bbbb2222' -and $m.Count -eq $all.Count -and $m['ideas'] -eq 'aaaa1111')
@@ -155,13 +155,13 @@ try {
     # 4. the pre-flight of a start: every image exists, or refused with the list and nothing started
     Reset
     Set-MmDesiredStack -LocalData $ld -Services $all -Sha8 'aaaa1111' -By 'deploy/gate'
-    Set-MmDesiredStack -LocalData $ld -Services @('web') -Sha8 'bbbb2222' -By 'hotfix'
+    Set-MmDesiredStack -LocalData $ld -Services @('web') -Sha8 'bbbb2222' -By 'deploy-in-session'
     Images 'aaaa1111' $others; Images 'bbbb2222' @('web')
     $want = @($all | Where-Object { $_ -ne 'ai' })   # ai-mode on-demand, AI not running: ai is not started
     $rc = StartDesired
     $calls = @($global:PsCalls)
     Check "start-desired: one Run-Docker up per commit, -NoBuild, never a build ($($calls.Count) calls)" ($rc -eq 0 -and $calls.Count -eq 2 -and @($calls | Where-Object { $_ -match '-Action up' -and $_ -match '-ReuseImages -NoBuild' }).Count -eq 2)
-    Check 'start-desired: web from its hotfix commit, the rest from theirs' ($calls[0] -match '-Ref aaaa1111' -and $calls[0] -match "-Service $([regex]::Escape(($want | Where-Object { $_ -ne 'web' }) -join ','))" -and $calls[1] -match '-Ref bbbb2222 .*-Service web')
+    Check 'start-desired: web from its own commit, the rest from theirs' ($calls[0] -match '-Ref aaaa1111' -and $calls[0] -match "-Service $([regex]::Escape(($want | Where-Object { $_ -ne 'web' }) -join ','))" -and $calls[1] -match '-Ref bbbb2222 .*-Service web')
     $global:PsCalls.Clear(); $global:Images.Remove('marketmind/ideas:aaaa1111')
     $rc = StartDesired
     Check 'start-desired with an image missing: refused (3), nothing started' ($rc -eq 3 -and $global:PsCalls.Count -eq 0)
@@ -174,8 +174,8 @@ try {
     Set-MmDesiredStack -LocalData $ld -Services $all -Sha8 'aaaa1111' -By 'deploy/gate'
     Images 'aaaa1111' $all
     Set-Content -LiteralPath (Join-Path $stateDir 'resting') -Value '{"session": "2026-10-30", "since": "2026-10-30T12:40:00+00:00", "by": "mm rest"}' -Encoding ascii
-    $script:Lane = 'hotfix'
-    $out = (DeployWithSmoke 'bbbb2222' 'web' -HotfixEvidence 'x' 6>&1 | Out-String)
+    $script:Lane = 'deploy-in-session/gate'
+    $out = (DeployWithSmoke 'bbbb2222' 'web' 6>&1 | Out-String)
     Check 'deploy into a resting stack: says so' ($out -match 'RESTING for the night')
     Check "deploy into a resting stack: the rest of the stack started from the record first ($($global:PsCalls[0]))" ($global:PsCalls.Count -ge 1 -and $global:PsCalls[0] -match '-Ref aaaa1111' -and $global:PsCalls[0] -notmatch '(,|-Service )web(,| |$)' -and $global:Deploys[0] -eq 'bbbb2222|web|reuse=False')
     $awake = Get-Content -LiteralPath (Join-Path $stateDir 'awake') -Raw | ConvertFrom-Json
@@ -185,11 +185,11 @@ try {
     Set-MmDesiredStack -LocalData $ld -Services $all -Sha8 'aaaa1111' -By 'deploy/gate'
     Images 'aaaa1111' @('web')   # every other image of aaaa1111 is gone
     Set-Content -LiteralPath (Join-Path $stateDir 'resting') -Value '{"session": "2026-10-30"}' -Encoding ascii
-    $rc = DeployWithSmoke 'bbbb2222' 'web' -HotfixEvidence 'x' *> $null
+    $rc = DeployWithSmoke 'bbbb2222' 'web' *> $null
     $rc = $global:Deploys.Count
     Check 'resting stack, an image of the rest missing: the pre-flight refuses, nothing deployed or started, record unchanged' ($rc -eq 0 -and $global:PsCalls.Count -eq 0 -and (Desired)['web'] -eq 'aaaa1111' -and (Test-Path -LiteralPath (Join-Path $stateDir 'resting')))
 
-    # 5b. review LOW c: start-desired by hand in the change freeze while the app stack runs is refused; the morning start
+    # 5b. review LOW c: start-desired by hand in the session hold while the app stack runs is refused; the morning start
     # (-FromStart) and a stopped stack go on (here to the pre-flight: no image, exit 3). In-process, docker stubbed.
     Reset
     Set-MmDesiredStack -LocalData $ld -Services $all -Sha8 'aaaa1111' -By 'deploy/gate'
@@ -201,7 +201,7 @@ try {
         $global:StackUp = $false
         $o3 = (& $mm start-desired 6>&1 *>&1 | Out-String); $c3 = $LASTEXITCODE
     } finally { Remove-Item Env:\MM_EVIDENCE_ONLY_ROOT, Env:\MM_TEST_CLOCK, Env:\MM_NOW -ErrorAction SilentlyContinue; $global:StackUp = $false }
-    Check "start-desired by hand in session with the stack up: refused, exit 2 ($c1)" ($c1 -eq 2 -and $o -match 'refused: the app stack is running and the change freeze holds')
+    Check "start-desired by hand in session with the stack up: refused, exit 2 ($c1)" ($c1 -eq 2 -and $o -match 'refused: the app stack is running and the session hold lasts')
     Check "start-desired -FromStart (the morning start) in session: past the freeze rule ($c2)" ($c2 -eq 3 -and $o2 -match 'image pre-flight')
     Check "start-desired by hand in session with the stack down: past the freeze rule ($c3)" ($c3 -eq 3 -and $o3 -match 'image pre-flight')
     # review HIGH 1: mm.ps1 run inside an open console (the same process lives on) releases its lock when the verb ends
@@ -212,7 +212,7 @@ try {
     $free = $false; try { $p = [IO.File]::Open((Get-MmDeployLockFile -LocalData $ld), 'Open', 'ReadWrite', 'Read'); $p.Dispose(); $free = $true } catch { }
     Check "an in-process mm deploy (exit $c4) released the lock: this console can take it again" ($c4 -eq 0 -and $free)
 
-    # 6. the one deploy lock: a second deploy, rollback, hotfix or start is refused while one runs, naming it
+    # 6. the one deploy lock: a second deploy, rollback or start is refused while one runs, naming it
     Reset
     # T-3267: the watchdog's side of the same lock, on the host's Windows Python (rest_cycle.py: the rest takes it, the
     # watchdog reads it), the interpreter mm.ps1 and the watchdog task use (.venv-win, else python on PATH)

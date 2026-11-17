@@ -9,7 +9,7 @@ run). After the shards ran, `summarize` adds their pytest summaries into one lin
 that ran do not add up to the number the collection selected, so speed can never come from a dropped test.
 
   gate_shards.py plan --collect-log LOG --shards N --out-prefix P [--weights FILE ...]   -> P.1 .. P.N, P.expected
-  gate_shards.py plan --files LIST --shards N --out-prefix P [--weights FILE ...]        -> P.1 .. P.N (hotfix lane)
+  gate_shards.py plan --files LIST --shards N --out-prefix P [--weights FILE ...]        -> P.1 .. P.N (a given file list)
       [--max-shards M --target-seconds S]   T-2310: more shards (up to M) when the estimate needs them (S per shard)
       [--split-over S --collect-cwd D -- CMD...]   T-2310: a file estimated over S seconds (and over one shard's share)
           is split by test: CMD --collect-only -q <file> in D lists its node ids, which go to the shards in contiguous,
@@ -266,7 +266,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("plan")
     src = p.add_mutually_exclusive_group(required=True)
     src.add_argument("--collect-log")
-    src.add_argument("--files", help="a file list, one per line (T-1253 hotfix lane: no collection, no .expected)")
+    src.add_argument("--files", help="a file list, one per line (the change-impact gate's selection: no collection, no .expected)")
     p.add_argument("--shards", type=int, required=True)
     p.add_argument("--out-prefix", required=True)
     p.add_argument("--weights", action="append", default=[])

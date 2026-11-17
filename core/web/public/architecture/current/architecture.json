@@ -273,7 +273,7 @@
    "tier": 1,
    "capture": true,
    "on_demand": false,
-   "restart": "Capture service: the session recorder and any running batch job stop; what would have been recorded in those minutes is lost and a stopped job waits for its next slot.",
+   "restart": "Capture service: the session recorder and any running batch job stop for about a minute; nothing is lost: the recorder starts again and re-reads the ideas inbox from its log (those events' lag reads late), a stopped batch job runs at its next slot.",
    "networks": [
     "backend",
     "kite-egress"
@@ -1741,7 +1741,7 @@
    "does": "the one after-close chain of batches, the ban-list download, the session recorder",
    "on_demand": false,
    "capture": true,
-   "restart": "Capture service: the session recorder and any running batch job stop; what would have been recorded in those minutes is lost and a stopped job waits for its next slot."
+   "restart": "Capture service: the session recorder and any running batch job stop for about a minute; nothing is lost: the recorder starts again and re-reads the ideas inbox from its log (those events' lag reads late), a stopped batch job runs at its next slot."
   },
   {
    "name": "ai",

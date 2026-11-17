@@ -2,8 +2,8 @@
 'Selector "[data-atm='true'] > td" is not pure' in components/market-insight/InsightScreen.module.css and rolled back.
 The gate's only next build is the browser set's, off through deploy/ops.conf PLAYWRIGHT_OFF_UNTIL. Now every client
 change (plan line TYPECHECK) also runs the CSS check (gate job 'css', scripts/web-csscheck.cjs): every stylesheet
-through next build's own CSS pipeline, CSS modules in pure mode, ~1 s. The same in the hotfix lane. Each test fails on
-the old code: the gate and the hotfix check queued no CSS check, and nothing failed the 17 Nov stylesheet before the
+through next build's own CSS pipeline, CSS modules in pure mode, ~1 s. Each test fails on
+the old code: the gate queued no CSS check, and nothing failed the 17 Nov stylesheet before the
 deploy build."""
 from __future__ import annotations
 
@@ -15,7 +15,6 @@ from gate_harness import BASH
 
 ROOT = Path(__file__).resolve().parents[2]
 GATE = (ROOT / "scripts" / "impact-gate.sh").read_text(encoding="utf-8").replace("\r\n", "\n")
-HOTFIX = (ROOT / "scripts" / "hotfix-check.sh").read_text(encoding="utf-8").replace("\r\n", "\n")
 CHECK = ROOT / "scripts" / "web-csscheck.cjs"
 
 # the 17 Nov rule as it reached the deploy (fcd35c02a anchored it to the tables' own classes)
@@ -110,35 +109,3 @@ def test_the_css_check_rides_the_type_checks_line_and_only_it():
     css = [ln for ln in jobs.splitlines() if "web-csscheck.cjs" in ln]
     assert len(css) == 1 and css[0].startswith('[ -z "$tc" ] || spec ') and " css " in css[0], css
     assert "PLAYWRIGHT" not in css[0] and "timeout 120 node" in css[0]
-
-
-# ---- the hotfix lane (scripts/hotfix-check.sh) runs the same CSS check on a web hotfix ----
-
-def _hotfix_jobs(tmp_path: Path, s: Path, nm: Path, typecheck: str) -> subprocess.CompletedProcess:
-    phase = HOTFIX[HOTFIX.index("link_modules() {"):HOTFIX.index("wait\nT_TIM=")]
-    phase = "\n".join(ln for ln in phase.splitlines() if "web-typecheck.cjs" not in ln)   # the CSS job only
-    w = tmp_path / "w"
-    w.mkdir()
-    (w / "plan.txt").write_text(f"VITEST\t\nTYPECHECK\t{typecheck}\n", encoding="utf-8")
-    script = (f'S="{s}"; CLIENT_NM="{nm}"; export PATH="/opt/node/bin:$PATH"\n'
-              f"get() {{ awk -F'\\t' -v k=\"$1\" '$1 == k {{print $2}}' \"{w}/plan.txt\"; }}\n"
-              'check() { local name="$1" dir="$2"; shift 2; echo "JOB $name"; (cd "$dir" && "$@"); echo "RC $?"; }\n'
-              'VIT=(); TC="$(get TYPECHECK)"\n' + phase + "\nwait\n")
-    return subprocess.run([BASH, "-c", script], capture_output=True, text=True, timeout=300)
-
-
-def test_a_web_hotfix_with_the_17_nov_stylesheet_fails_the_hotfix_check(tmp_path):
-    nm = _next_install()
-    bad = _client(tmp_path / "bad", {"components/InsightScreen.module.css": IMPURE})
-    out = _hotfix_jobs(tmp_path / "bad", bad, nm, "core/web/tsconfig.json")
-    assert out.returncode == 0, out.stderr
-    assert "JOB web CSS check" in out.stdout and "RC 1" in out.stdout, out.stdout
-    assert "is not pure" in out.stdout
-
-
-def test_a_hotfix_without_a_client_change_runs_no_css_check(tmp_path):
-    nm = _next_install()
-    clean = _client(tmp_path / "none", {"components/InsightScreen.module.css": IMPURE})
-    out = _hotfix_jobs(tmp_path / "none", clean, nm, "")
-    assert out.returncode == 0, out.stderr
-    assert "JOB" not in out.stdout, out.stdout

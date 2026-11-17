@@ -6,20 +6,19 @@
 
   Evidence a deploy can carry (all under local-data, outside Git):
     gate     local-data\gate-logs\<sha8>\gate-<sha8>.log (scripts/run-gate.sh) with "RELEASE GATE PASSED for <sha>" and EXIT=0
-    hotfix   a local-data\deploy-smoke\hotfix\<stamp>-<sha8>-<service>\gate.log with "HOTFIX CHECK PASSED for <sha8> (<service>)"
-             (scripts/hotfix-check.sh); log.tsv lists every check, one row each
     good     a commit whose live smoke passed: local-data\deploy-smoke\last-good.txt or good-history.txt (a rollback target)
 
-  In the change freeze (08:15-15:45 IST on a regular trading day; MarketHoursHold.ps1) one service may be restarted only with hotfix evidence for that
-  SHA and service (scripts/mm.ps1 hotfix) or as a rollback to a good commit; -AllowInSession needs a reason, which the
-  deploy record keeps. Root cause (23 Oct, engineering review): fee655e6 was REFUSED by the hotfix lane at 10:56 and went
-  live at 11:06 through Run-Docker.ps1 -Service, which in session only printed a yellow notice, with no gate log.
+  T-3802 (owner 17 Nov 2026: only the collector deploy is blocked in market hours): inside the session hold (the one hold
+  rule, MarketHoursHold.ps1) named app services are restarted with the same evidence as any deploy: a passed gate of this
+  commit's tree, or a rollback to a good commit; market-data (services.json session owner_reason) also needs the owner's
+  written reason; -AllowInSession needs a reason. The deploy record keeps the lane and the evidence. Root cause kept
+  (23 Oct, engineering review): fee655e6 went live in session through Run-Docker.ps1 -Service with no gate log.
 
   The record: local-data\deploy-smoke\deploy-log.tsv, one row per deploy attempt, from every deploy path (mm deploy,
-  rollback, hotfix, and Run-Docker.ps1 run directly): time, sha, services, outcome, smoke folder, lane, evidence.
+  rollback, and Run-Docker.ps1 run directly): time, sha, services, outcome, smoke folder, lane, evidence.
 #>
 . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')   # G9: Get-ChangeFreezeHold, today's freeze end in a refusal
-. (Join-Path $PSScriptRoot 'Services.ps1')          # T-2208: Get-MmServices -Kind emergency (services.json)
+. (Join-Path $PSScriptRoot 'Services.ps1')          # T-3802: Get-MmServices -Kind session-reason (services.json)
 
 function Resolve-MmFullSha {
     # the full commit id of a ref, or '' when it is not a commit of this repository
@@ -105,30 +104,6 @@ function Get-MmGateEvidence {
 }
 
 function ConvertTo-MmWindowsPath([string]$Path) { return ("$Path".Trim() -replace '^/mnt/([a-z])/', '$1:/') }
-
-function Test-MmHotfixFolder {
-    # T-1487: a hotfix-check.sh evidence folder that PASSED for exactly this SHA and service
-    param([string]$Folder, [Parameter(Mandatory)] [string]$FullSha, [Parameter(Mandatory)] [string]$Service)
-    if (-not "$Folder".Trim()) { return $false }
-    $log = Join-Path (ConvertTo-MmWindowsPath $Folder) 'gate.log'
-    if (-not (Test-Path -LiteralPath $log)) { return $false }
-    $want = "HOTFIX CHECK PASSED for $($FullSha.Substring(0, 8)) ($Service)"
-    return [bool](@(Get-Content -LiteralPath $log | Where-Object { $_.StartsWith($want) }).Count)
-}
-
-function Get-MmHotfixEvidence {
-    # the newest hotfix evidence folder that PASSED for this SHA and service (from hotfix\log.tsv), or ''
-    param([Parameter(Mandatory)] [string]$LocalData, [Parameter(Mandatory)] [string]$FullSha, [Parameter(Mandatory)] [string]$Service)
-    $tsv = Join-Path $LocalData 'deploy-smoke\hotfix\log.tsv'
-    if (-not (Test-Path -LiteralPath $tsv)) { return '' }
-    $lines = @(Get-Content -LiteralPath $tsv)
-    for ($i = $lines.Count - 1; $i -ge 0; $i--) {   # newest row first
-        $r = "$($lines[$i])" -split "`t"
-        if ($r.Count -lt 7 -or $r[4] -ne 'PASSED' -or $r[2] -ne $Service -or -not (Test-MmShaPrefix $r[1] $FullSha)) { continue }
-        if (Test-MmHotfixFolder -Folder $r[6] -FullSha $FullSha -Service $Service) { return (ConvertTo-MmWindowsPath $r[6]) }
-    }
-    return ''
-}
 
 function Test-MmGoodSha {
     # a rollback target: a commit whose live smoke passed (last-good.txt or good-history.txt)
@@ -291,76 +266,68 @@ function Invoke-MmDecisionsWatch {
     return $v
 }
 
-function Get-MmEmergencyHotfix {
-    # T-2208 (owner 30 Oct 17:20: "an owner-approved emergency path for a market-data fix in session ... only when trading
-    # data is wrong"): `scripts\mm.ps1 hotfix <sha> <service> -OwnerReason '<why>'`. -Found = the flag was given. Without
-    # it: the normal lane (Lane ''). With it: the reason must be non-empty and the service one of services.json's
-    # emergency_hotfix capture services (market-data; never the collector, never jobs). Returns
-    # @{ Allowed; Lane ('' or 'emergency'); Reason (one line, safe to pass on); Evidence ('reason: ...; by: ...'); Message }.
-    param([string]$Service = '', [switch]$Found, [string]$Reason = '', [string]$By = $env:USERNAME)
-    if (-not $Found) { return @{ Allowed = $true; Lane = ''; Reason = ''; Evidence = ''; Message = '' } }
+function Get-MmOwnerReason {
+    # T-2208 / T-3802: the owner's written reason for restarting a session_reason service (services.json: market-data)
+    # inside the session hold: `scripts\mm.ps1 deploy <sha> [service ...] -OwnerReason '<why>'` (rollback too). -Found = the
+    # flag was given. Returns @{ Allowed; Reason (one line, safe to pass on); Evidence ('reason: ...; by: ...'); Message }.
+    param([switch]$Found, [string]$Reason = '', [string]$By = $env:USERNAME)
+    if (-not $Found) { return @{ Allowed = $true; Reason = ''; Evidence = ''; Message = '' } }
     $why = ("$Reason" -replace '[\t\r\n]+', ' ' -replace '"', "'").Trim()
-    $allowed = @(Get-MmServices -Kind emergency)
-    if (-not $why) { return @{ Allowed = $false; Lane = ''; Reason = ''; Evidence = ''; Message = "refused: -OwnerReason needs the owner's reason, e.g. -OwnerReason 'option chain OI frozen since the open' (T-2208; it goes into deploy-log.tsv)" } }
-    if ($Service -notin $allowed) {
-        return @{ Allowed = $false; Lane = ''; Reason = ''; Evidence = ''; Message = "refused: -OwnerReason is for $($allowed -join ', ') only (T-2208); '$Service' has no owner-approved in-session path (the collector changes only off-market through deploy collector; jobs waits for the change-freeze end; the other services use the normal hotfix lane without it)" }
-    }
+    if (-not $why) { return @{ Allowed = $false; Reason = ''; Evidence = ''; Message = "refused: -OwnerReason needs the owner's reason, e.g. -OwnerReason 'option chain OI frozen since the open' (it goes into deploy-log.tsv)" } }
     $who = if ("$By".Trim()) { "$By".Trim() } else { 'unknown' }
-    return @{ Allowed = $true; Lane = 'emergency'; Reason = $why; Evidence = "reason: $why; by: $who"; Message = '' }
+    return @{ Allowed = $true; Reason = $why; Evidence = "reason: $why; by: $who"; Message = '' }
 }
 
 function Get-MmInSessionDecision {
-    # T-1487: may Run-Docker restart these services inside the change freeze? The capture and full-stack refusals (T-1130)
-    # run before this; here one service needs hotfix evidence for this SHA, or a reuse rollback to a good commit, or the
-    # owner's override with a reason. Returns @{ Allowed; Lane; Evidence; Message }.
-    # T-2208: -EmergencyReason (scripts\mm.ps1 hotfix ... -OwnerReason) = market-data only: its passed hotfix evidence
-    # (lane 'emergency') or, for the automatic rollback, a reuse rollback to a good commit (lane 'emergency-rollback').
-    param([string[]]$Service = @(), [string]$FullSha = '', [string]$HotfixEvidence = '', [switch]$ReuseImages,
-        [switch]$AllowInSession, [string]$Reason = '', [Parameter(Mandatory)] [string]$LocalData, [string]$When = 'in market hours',
-        [string]$EmergencyReason = '', [string]$By = $env:USERNAME)
-    if ("$EmergencyReason".Trim()) {
-        $em = Get-MmEmergencyHotfix -Service $(if (@($Service).Count -eq 1) { $Service[0] } else { "$($Service -join ',')" }) -Found -Reason $EmergencyReason -By $By
-        if (-not $em.Allowed) { return @{ Allowed = $false; Lane = ''; Evidence = ''; Message = "T-2208: $($em.Message)" } }
-        if (-not $FullSha) { return @{ Allowed = $false; Lane = ''; Evidence = ''; Message = "T-2208: -Service $($Service[0]) refused ${When}: the commit is not known, so no hotfix evidence can match it" } }
-        if ($HotfixEvidence -and (Test-MmHotfixFolder -Folder $HotfixEvidence -FullSha $FullSha -Service $Service[0])) {
-            return @{ Allowed = $true; Lane = 'emergency'; Evidence = "$(ConvertTo-MmWindowsPath $HotfixEvidence); $($em.Evidence)"; Message = '' }
-        }
-        if ($ReuseImages -and (Test-MmGoodSha -LocalData $LocalData -FullSha $FullSha)) {
-            return @{ Allowed = $true; Lane = 'emergency-rollback'; Evidence = "good-history; $($em.Evidence)"; Message = '' }
-        }
-        return @{ Allowed = $false; Lane = ''; Evidence = ''; Message = "T-2208: -Service $($Service[0]) refused ${When}: the owner's reason needs a passed hotfix check of $($FullSha.Substring(0, 8)) ($($Service[0])) (scripts\mm.ps1 hotfix <sha> $($Service[0]) -OwnerReason '<why>')" }
-    }
+    # T-1487 / T-3802: may Run-Docker restart these services inside the session hold? The collector and a full-stack
+    # up/build/down are refused before this (Run-Docker.ps1). Here: every named service must be a session restart service,
+    # or a session_reason one (market-data) with the owner's reason; the commit needs the evidence of any deploy (a passed
+    # gate of its tree), or the up is a reuse rollback to a good commit, or the owner's override with a reason.
+    # Returns @{ Allowed; Lane; Evidence; Message }.
+    param([string[]]$Service = @(), [string]$FullSha = '', [switch]$ReuseImages, [switch]$AllowInSession, [string]$Reason = '',
+        [Parameter(Mandatory)] [string]$LocalData, [string]$When = 'in market hours', [string]$EmergencyReason = '',
+        [string]$By = $env:USERNAME, [string]$Repo = '')
+    $named = @($Service | Where-Object { $_ })
     if ($AllowInSession) {
+        # the owner's override for an emergency (also the start of a resting stack's other services): it needs a reason
+        # and lifts the service rule, as before; the collector stays out (Run-Docker refuses it before this)
         if (-not "$Reason".Trim()) { return @{ Allowed = $false; Lane = ''; Evidence = ''; Message = "T-1487: -AllowInSession $When needs -Reason '<why the owner asked for it>' (it goes into local-data\deploy-smoke\deploy-log.tsv)" } }
-        return @{ Allowed = $true; Lane = 'allow-in-session'; Evidence = "reason: $("$Reason".Trim() -replace '[\t\r\n]+', ' ')"; Message = '' }
+        $ownAllow = if ("$EmergencyReason".Trim()) { "; $((Get-MmOwnerReason -Found -Reason $EmergencyReason -By $By).Evidence)" } else { '' }
+        return @{ Allowed = $true; Lane = 'allow-in-session'; Evidence = "reason: $("$Reason".Trim() -replace '[\t\r\n]+', ' ')$ownAllow"; Message = '' }
     }
-    $lane = 'scripts\mm.ps1 hotfix <sha> <service> (it runs the changed-area checks and passes their evidence)'
-    if (@($Service).Count -ne 1) { return @{ Allowed = $false; Lane = ''; Evidence = ''; Message = "T-1487: -Service $($Service -join ', ') refused ${When}: one service at a time, through $lane" } }
-    if (-not $FullSha) { return @{ Allowed = $false; Lane = ''; Evidence = ''; Message = "T-1487: -Service $($Service[0]) refused ${When}: the commit is not known, so no hotfix evidence can match it. Use $lane" } }
-    if ($HotfixEvidence -and (Test-MmHotfixFolder -Folder $HotfixEvidence -FullSha $FullSha -Service $Service[0])) {
-        return @{ Allowed = $true; Lane = 'hotfix'; Evidence = (ConvertTo-MmWindowsPath $HotfixEvidence); Message = '' }
+    if (-not $named.Count) { return @{ Allowed = $false; Lane = ''; Evidence = ''; Message = "T-3802: a full up refused ${When}: name the services (scripts\mm.ps1 deploy <sha> picks the ones the change reaches)" } }
+    $restart = @(Get-MmServices -Kind session-restart); $withReason = @(Get-MmServices -Kind session-reason)
+    $other = @($named | Where-Object { $_ -notin $restart -and $_ -notin $withReason })
+    if ($other) { return @{ Allowed = $false; Lane = ''; Evidence = ''; Message = "T-3802: $($other -join ', ') is not restarted ${When} (services.json session)" } }
+    $reasonSvc = @($named | Where-Object { $_ -in $withReason })
+    $own = $null
+    if ($reasonSvc) {
+        if (-not "$EmergencyReason".Trim()) {
+            return @{ Allowed = $false; Lane = ''; Evidence = ''; Message = "T-2208: $($reasonSvc -join ', ') is restarted ${When} only with the owner's written reason (a restart drops the live quote stream): scripts\mm.ps1 deploy <sha> $($reasonSvc -join ' ') -OwnerReason '<why>'" }
+        }
+        $own = Get-MmOwnerReason -Found -Reason $EmergencyReason -By $By
     }
+    $suffix = if ($own) { '+owner-reason' } else { '' }
+    $ownEv = if ($own) { "; $($own.Evidence)" } else { '' }
+    if (-not $FullSha) { return @{ Allowed = $false; Lane = ''; Evidence = ''; Message = "T-1487: -Service $($named -join ', ') refused ${When}: the commit is not known, so no gate can match it" } }
+    $gate = Get-MmGateEvidence -LocalData $LocalData -FullSha $FullSha -Repo $Repo
+    if ($gate) { return @{ Allowed = $true; Lane = "gate$suffix"; Evidence = "$gate$ownEv"; Message = '' } }
     if ($ReuseImages -and (Test-MmGoodSha -LocalData $LocalData -FullSha $FullSha)) {
-        return @{ Allowed = $true; Lane = 'rollback'; Evidence = 'good-history'; Message = '' }
+        return @{ Allowed = $true; Lane = "rollback$suffix"; Evidence = "good-history$ownEv"; Message = '' }
     }
-    $why = if ($HotfixEvidence) { "the hotfix evidence $HotfixEvidence did not pass for $($FullSha.Substring(0, 8)) ($($Service[0]))" } else { 'no hotfix evidence' }
-    return @{ Allowed = $false; Lane = ''; Evidence = ''; Message = "T-1487: -Service $($Service[0]) refused ${When}: $why. Use $lane, or wait for the change-freeze end ($((Get-ChangeFreezeHold).End) IST)" }
+    $s8 = $FullSha.Substring(0, 8)
+    return @{ Allowed = $false; Lane = ''; Evidence = ''; Message = "T-1487: -Service $($named -join ', ') refused ${When}: $s8 has no passed gate. Run scripts\mm.ps1 gate $s8, then scripts\mm.ps1 deploy $s8" }
 }
 
 function Get-MmDeployEvidence {
-    # T-1488: may scripts/mm.ps1 deploy this commit? Gate log, or for one service a passed hotfix check. Returns
-    # @{ Allowed; Lane; Evidence; Message }.
-    param([Parameter(Mandatory)] [string]$LocalData, [string]$FullSha = '', [string]$Service = '', [string]$Ref = '',
-        [string]$Repo = '')
+    # T-1488: may scripts/mm.ps1 deploy this commit? A passed gate of its tree. Returns @{ Allowed; Lane; Evidence; Message }.
+    # T-3802: the hotfix check is retired; every deploy, in session or not, carries the gate.
+    param([Parameter(Mandatory)] [string]$LocalData, [string]$FullSha = '', [string]$Ref = '', [string]$Repo = '')
     if (-not $FullSha) { return @{ Allowed = $false; Lane = ''; Evidence = ''; Message = "refused: '$Ref' is not a commit of this repository" } }
     $gate = Get-MmGateEvidence -LocalData $LocalData -FullSha $FullSha -Repo $Repo
     if ($gate) { return @{ Allowed = $true; Lane = 'gate'; Evidence = $gate; Message = '' } }
-    if ($Service) {
-        $hot = Get-MmHotfixEvidence -LocalData $LocalData -FullSha $FullSha -Service $Service
-        if ($hot) { return @{ Allowed = $true; Lane = 'hotfix-checked'; Evidence = $hot; Message = '' } }
-    }
     $sha8 = $FullSha.Substring(0, 8)
-    return @{ Allowed = $false; Lane = ''; Evidence = ''; Message = "refused: $sha8 has no passed gate (local-data\gate-logs\$sha8\gate-$sha8.log) $(if ($Service) { "and no passed hotfix check for $Service " })- run: mm gate $sha8 (or mm hotfix $sha8 <service>), or deploy with -NoGate '<reason>'" }
+    return @{ Allowed = $false; Lane = ''; Evidence = ''; Message = "refused: $sha8 has no passed gate (local-data\gate-logs\$sha8\gate-$sha8.log) - run: mm gate $sha8, or deploy with -NoGate '<reason>'" }
 }
 
 function Get-MmAiadLockDigest {

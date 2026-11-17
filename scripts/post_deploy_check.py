@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """T-2123: the post-deploy check (owner 28-29 Oct 2026: "remove Playwright and browser/mobile testing after deploy";
 industry standard: per-service health plus key reads, in seconds). `scripts/mm.ps1` runs it after every deploy,
-rollback and hotfix (on the Windows host, standard library only); a failure rolls back as before.
+rollback (on the Windows host, standard library only); a failure rolls back as before.
 
 For every service the deploy covers:
   1. its container is (healthy) in Docker (`docker inspect`; the compose healthcheck of each service), and

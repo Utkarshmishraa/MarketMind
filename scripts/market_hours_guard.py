@@ -18,9 +18,9 @@ ops.conf without a valid window, an unknown or pending day's missing timings, or
         --collector-deploy answers the collector's refusal instead (mm_policy.collector_deploy_at: the freeze with its
         one dated exception, ``exception`` = the text to print and log).
 
-T-1773: no environment override. The one way to change code inside the freeze is the hotfix lane
-(`scripts/mm.ps1 hotfix <sha> <service>`: reduced checks, its own evidence and deploy-log row), which never runs the
-full gate. MM_NOW (ISO time with offset) fixes the clock for tests, only with MM_TEST_CLOCK=1 (T-2123). A targeted single-file pytest never comes here, so
+T-1773: no environment override. T-3802 (owner 17 Nov 2026): a change goes live inside the session hold through the
+change-impact gate and `scripts/mm.ps1 deploy <sha>` (it restarts only the services the change reaches), which never
+runs the full gate. MM_NOW (ISO time with offset) fixes the clock for tests, only with MM_TEST_CLOCK=1 (T-2123). A targeted single-file pytest never comes here, so
 it stays allowed.
 """
 from __future__ import annotations
@@ -126,7 +126,7 @@ def main(argv: list[str]) -> int:
     what, start, end = a.what, answer["start"], answer["end"]
 
     print(f"REFUSED: no {what} {start}-{end} IST on trading days ({why}). It shares the WSL VM with the live stack. "
-          f"Run a targeted test file instead; an urgent fix goes through the hotfix lane: scripts/mm.ps1 hotfix <sha> <service>.",
+          f"Run a targeted test file instead; a change goes live through the change-impact gate and scripts/mm.ps1 deploy <sha> (mm gate, then mm deploy).",
           file=sys.stderr)
     return 2
 

@@ -26,7 +26,7 @@ function Get-RunDockerLockHolderWords([string]$Action) {
         '^snapshot' { return 'the nightly snapshot' }
         '^compact' { return 'the nightly compaction' }
         '^migrate' { return 'the volume migration' }
-        '^(up|build|down)$' { return 'another deploy, rollback or hotfix' }
+        '^(up|build|down)$' { return 'another deploy or rollback' }
         '^(feed-up|feed-down)$' { return 'a collector deploy or the night rest' }
         '^(ai-on|ai-off)$' { return 'mm ai on/off' }
         default { return "'$Action'" }

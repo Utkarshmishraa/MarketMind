@@ -44,10 +44,10 @@ try {
     if ($text -match 'Could not identify the committed source revision') { $failures += 'Run-Docker went on past the lock wait' }
     # a waiting caller gets the lock once the holder exits, and its own note replaces the holder's
     $third = $null
-    try { $third = Enter-RunDockerLock -Action up -WaitMinutes 0.5 -Name $name -Holder 'a deploy, rollback or hotfix (Run-Docker up of abc12345)' } catch { $failures += "a waiting caller did not get the lock after the holder exited: $($_.Exception.Message)" }
+    try { $third = Enter-RunDockerLock -Action up -WaitMinutes 0.5 -Name $name -Holder 'a deploy or rollback (Run-Docker up of abc12345)' } catch { $failures += "a waiting caller did not get the lock after the holder exited: $($_.Exception.Message)" }
     if ($third) {
         $h = Get-RunDockerLockHolder -Name $name
-        if ($h.Holder -ne 'a deploy, rollback or hotfix (Run-Docker up of abc12345)' -or $h.Pid -ne $PID) { $failures += "the new holder's note is wrong: $($h | ConvertTo-Json -Compress)" }
+        if ($h.Holder -ne 'a deploy or rollback (Run-Docker up of abc12345)' -or $h.Pid -ne $PID) { $failures += "the new holder's note is wrong: $($h | ConvertTo-Json -Compress)" }
         $third.ReleaseMutex(); $third.Dispose()
     }
     # a note whose process is gone names no one

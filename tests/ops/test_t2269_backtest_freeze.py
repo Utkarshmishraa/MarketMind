@@ -1,10 +1,11 @@
-"""T-2269: a change to a backtest fingerprint file is refused inside the change freeze, noted off-market.
+"""T-2269 / T-3802: a change to a backtest fingerprint file is a note, in session too.
 
-29 Oct 2026: in-session hotfixes changed files in the backtest fingerprint (gate_store.py IMPLEMENTATION_FILES), so the
-night's backtest cells no longer matched the running code and every Desk verdict (112/112) was a version mismatch until
-the next night's rebuild. The hotfix lane (scripts/hotfix-check.sh -> scripts/hotfix_plan.py plan) and `mm deploy`
-(scripts/mm.ps1 -> hotfix_plan.py backtest) now ask the one rule: the diff since the last good deploy against the
-commit's own gate_store.py lists, refused when the freeze holds (fail closed), a rebuild note otherwise."""
+29 Oct 2026: in-session hotfixes changed files in the backtest fingerprint (gate_store.py IMPLEMENTATION_FILES), so every
+Desk verdict was a version mismatch until the night rebuild, and T-2269 refused such a change in the change freeze.
+T-3802 (owner 17 Nov 2026: only the collector deploy is blocked in market hours): since that morning a deploy only queues
+the rebuild (a request after the morning cut-off runs in the after-close chain, core/jobs/loop.py rebuild_plan) and the
+Ideas cards show the previous build's figures labelled as such, so the refusal is gone: `mm deploy` (scripts/mm.ps1 ->
+hotfix_plan.py backtest, and the session plan) prints the note, any time. The one list stays gate_store.py's own."""
 from __future__ import annotations
 
 import ast
@@ -21,14 +22,9 @@ _spec = importlib.util.spec_from_file_location("hotfix_plan_t2269", ROOT / "scri
 hp = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(hp)
 STORE = (ROOT / hp.GATE_STORE).read_text(encoding="utf-8")
-CHECK = (ROOT / "scripts/hotfix-check.sh").read_text(encoding="utf-8")
 MM = (ROOT / "scripts/mm.ps1").read_text(encoding="utf-8-sig")
 LIFECYCLE = "core/ideas/ideas/lifecycle.py"
-FILES = {
-    hp.GATE_STORE: STORE,
-    "core/ideas/tests/test_lifecycle.py": "from ideas.ideas import lifecycle\n",
-}
-ls = lambda pre, suf: sorted(f for f in FILES if f.startswith(pre) and f.endswith(suf))   # noqa: E731
+FILES = {hp.GATE_STORE: STORE}
 
 
 def _store_tuple(name: str) -> tuple:
@@ -44,47 +40,31 @@ def test_the_fingerprint_list_is_gate_stores_own():
     assert "core/config/ideas.yaml" in inputs and LIFECYCLE in inputs
 
 
-def test_in_the_freeze_a_fingerprint_hotfix_is_refused_naming_the_files():
-    res = hp.plan("ideas", [LIFECYCLE], lambda p: FILES.get(p, ""), ls, "", held=True)
-    assert len(res["refused"]) == 1
-    why = res["refused"][0]
-    assert LIFECYCLE in why and "every backtest result stale" in why and "night rebuild" in why
+def test_a_fingerprint_change_is_a_note_naming_the_files_and_the_after_close_rebuild():
+    notes = hp.backtest_check([LIFECYCLE, "docs/x.md"], lambda p: FILES.get(p, ""))
+    assert len(notes) == 1
+    assert LIFECYCLE in notes[0] and "stale_check --request" in notes[0] and "after-close chain" in notes[0]
+    assert "previous build" in notes[0]
 
 
-def test_the_plan_holds_by_default_fail_closed():
-    assert "refused" in hp.plan("ideas", [LIFECYCLE], lambda p: FILES.get(p, ""), ls, "")
+def test_a_change_outside_the_fingerprint_has_no_note():
+    assert hp.backtest_check(["core/ideas/ideas/policy.py"], lambda p: FILES.get(p, "")) == []
 
 
-def test_off_market_it_is_a_note_naming_the_rebuild():
-    refused, notes = hp.backtest_check([LIFECYCLE, "docs/x.md"], lambda p: FILES.get(p, ""), held=False)
-    assert refused == [] and len(notes) == 1
-    assert LIFECYCLE in notes[0] and "stale_check --rebuild" in notes[0] and "backtest_stale_rebuild" in notes[0]
-
-
-def test_a_change_outside_the_fingerprint_is_neither_refused_nor_noted():
-    assert hp.backtest_check(["core/ideas/ideas/policy.py"], lambda p: FILES.get(p, ""), held=True) == ([], [])
-
-
-def test_the_hotfix_check_passes_off_market_only_when_the_freeze_guard_says_not_held():
-    guard = next(ln for ln in CHECK.splitlines() if "market_hours_guard.py\" --held" in ln)
-    assert '[ "$?" = 1 ] && OFF=(--off-market)' in guard
-    assert '"${OFF[@]}"' in next(ln for ln in CHECK.splitlines() if '--diff "$WORK/diff.txt"' in ln)
-
-
-def test_mm_deploy_asks_the_same_rule_before_it_deploys_and_copies_no_list():
+def test_mm_deploy_prints_the_note_and_never_stops_on_it():
     body = MM[MM.index("    'deploy' {"):MM.index("    'rollback' {")]
-    i = body.index("BacktestFingerprint $full")
-    assert body.index("refused: full deploys wait until") < i
+    i = body.index("[void](BacktestFingerprint $full)")
     assert i < body.index("DeployWithSmoke $pos[0]")
-    fn = MM[MM.index("function BacktestFingerprint"):MM.index("function DeployCollector")]
-    assert "'backtest'" in fn and "$lastGood" in fn and "--off-market" in fn and "(MarketHours)" in fn
+    assert "(BacktestFingerprint $full) -eq 3" not in MM
+    fn = MM[MM.index("function BacktestFingerprint"):MM.index("function SessionPlan")]
+    assert "'backtest'" in fn and "$lastGood" in fn and "--off-market" not in fn and "(MarketHours)" not in fn
     assert not re.search(r"lifecycle\.py|IMPLEMENTATION_FILES", MM)
 
 
-def test_no_override_option_exists():
-    for args in (["plan", "--help"], ["backtest", "--help"]):
-        out = subprocess.run([sys.executable, str(ROOT / "scripts/hotfix_plan.py"), *args], capture_output=True, text=True)
-        assert "override" not in out.stdout.lower() and "--force" not in out.stdout
+def test_no_override_option_exists_and_no_held_flag_is_left():
+    out = subprocess.run([sys.executable, str(ROOT / "scripts/hotfix_plan.py"), "backtest", "--help"],
+                         capture_output=True, text=True)
+    assert "override" not in out.stdout.lower() and "--force" not in out.stdout and "--off-market" not in out.stdout
 
 
 @pytest.mark.usefixtures("git_sandbox")
@@ -100,13 +80,9 @@ def test_the_deploy_subcommand_reads_the_commit_diff_and_its_own_gate_store(tmp_
     git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base")
     (repo / LIFECYCLE).write_text("x = 2\n", encoding="utf-8")
     git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "change")
-    run = lambda *extra: subprocess.run([sys.executable, str(ROOT / "scripts/hotfix_plan.py"), "backtest", "--repo",  # noqa: E731
-                                         str(repo), "--base", "HEAD~1", "--sha", "HEAD", *extra],
-                                        capture_output=True, text=True)
-    held = run()
-    assert held.returncode == 3 and held.stdout.startswith("REFUSED\t") and LIFECYCLE in held.stdout
-    off = run("--off-market")
-    assert off.returncode == 0 and off.stdout.startswith("NOTE\t") and "stale_check --rebuild" in off.stdout
+    run = subprocess.run([sys.executable, str(ROOT / "scripts/hotfix_plan.py"), "backtest", "--repo", str(repo),
+                          "--base", "HEAD~1", "--sha", "HEAD"], capture_output=True, text=True)
+    assert run.returncode == 0 and run.stdout.startswith("NOTE\t") and LIFECYCLE in run.stdout
     same = subprocess.run([sys.executable, str(ROOT / "scripts/hotfix_plan.py"), "backtest", "--repo", str(repo),
                            "--base", "HEAD", "--sha", "HEAD"], capture_output=True, text=True)
     assert same.returncode == 0 and "no backtest fingerprint file changed" in same.stdout

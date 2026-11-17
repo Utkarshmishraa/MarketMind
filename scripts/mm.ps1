@@ -10,22 +10,29 @@
 
   Commands
     gate [sha] [-Full]        T-2123: THE release gate, change-impact (scripts/impact-gate.sh: guards + syntax + the tests the
-                              change reaches since what runs live; ~30-70 s; any time, low priority in the change freeze).
-                              -Full = the full suite with Playwright (the nightly report; refused in the change freeze)
+                              change reaches since what runs live; ~30-70 s; any time, low priority in the session hold).
+                              -Full = the full suite with Playwright (the nightly report; refused in the session hold)
     nightly [sha]             T-2123: the full suite on develop as a report (never a blocker): each failed suite becomes or
                               updates a board ticket (scripts/nightly_report.py). The night rest starts it. Off-market only.
     guards [worktree|sha]     the guard manifest tests/guards.txt (every repo-wide check, ~1 min) on a commit's LF archive in
                               /var/tmp (T-1704; tests temp in /dev/shm); prints GUARDS PASSED <sha8>, the line agents hand back with. Any time.
     precheck <area>           scripts/precheck.sh client|python|ops|all (WSL)
     test-js                   Desk/dashboard node tests: node --test core/tests/*.js (WSL)
-    deploy <sha> [service]    Docker deploy of a gated SHA, then the post-deploy check (T-2123, scripts/post_deploy_check.py:
+    deploy <sha> [service ...] [-OwnerReason '<why>']
+                              T-3802 (owner 17 Nov 2026: only the collector deploy is blocked in market hours): any time.
+                              In session it restarts only the app services the change reaches (scripts/hotfix_plan.py
+                              session), says which restart and which keep running, never market-data without the owner's
+                              written reason (-OwnerReason: a restart drops the live quote stream), never the collector
+                              (a change that reaches it waits for deploy collector after the session); an ideas restart
+                              pauses alerts for about a minute. Otherwise:
+                              Docker deploy of a gated SHA, then the post-deploy check (T-2123, scripts/post_deploy_check.py:
                               each covered container healthy + its key HTTP reads, seconds; the "smoke" of the records
                               below); a failed check redeploys the last good SHA
                               from its commit-tagged images (T-1416: no rebuild when marketmind/<service>:<sha8> exist).
-                              T-1488: refused without local-data\gate-logs\<sha8> RELEASE GATE PASSED (one service: or a passed
-                              hotfix check); [-NoGate '<reason>'] deploys anyway and records why. Every deploy, rollback and
-                              hotfix adds a local-data\deploy-smoke\deploy-log.tsv row with its lane and evidence.
-                              T-2442: deploy, rollback, hotfix and deploy collector each take the one deploy lock
+                              T-1488: refused without local-data\gate-logs\<sha8> RELEASE GATE PASSED; [-NoGate '<reason>']
+                              deploys anyway and records why. Every deploy and rollback adds a
+                              local-data\deploy-smoke\deploy-log.tsv row with its lane and evidence.
+                              T-2442: deploy, rollback and deploy collector each take the one deploy lock
                               (local-data\deploy-smoke\deploy.lock: a second one is refused, naming the first) and write
                               the desired-stack record (desired.json) that the morning start reads; Run-Docker refuses
                               before recreating anything when an image of the commit is missing (image pre-flight).
@@ -39,12 +46,12 @@
                               T-3796: a deploy waits up to 30 min for the Docker lock (the nightly snapshot, another
                               deploy); when the wait times out it NEVER STARTED: no rollback, one line naming the holder
                               and since when, and the command to run again. [-WaitMinutes <n>] (deploy, deploy
-                              collector, rollback, hotfix) lets it wait longer on purpose.
+                              collector, rollback) lets it wait longer on purpose.
     release <sha>             owner 12 Nov 2026: gate + app deploy + collector deploy in ONE command, in that order, each the
                               very command above (its own lock, evidence, checks and rollback); stops at the first failure
-                              and prints one timing table (also local-data\deploy-smoke\release-timings.tsv). Refused up
-                              front in the change freeze (both deploys would be). A passed gate of the same tree is not run
-                              again (the deploy accepts it, T-1707). Off-market only.
+                              and prints one timing table (also local-data\deploy-smoke\release-timings.tsv). Any time
+                              (T-3802: in session the app deploy restarts only what the change reaches and the collector
+                              step waits for its window). A passed gate of the same tree is not run again (T-1707).
     release <sha> [-NoPush]   Pipeline 17 Nov 2026: THE normal release, one plain progress line per step with seconds:
                               gate, deploy app, deploy collector (skipped when nothing it is built from changed since the
                               commit it runs, or outside its window), push-develop, pr-develop (-NoPush: not those two).
@@ -60,15 +67,6 @@
     smoke [sha]               on demand only (T-2123: never part of a deploy): Playwright smoke of the live stack (T-1133):
                               pages read-only + one no-op write probe (T-1275)
     cleanup [-DryRun]         daily cleanup (T-1135); skips market hours
-    hotfix <sha> <service>    market-hours lane (T-1131, T-1253): changed-area checks at low priority, refusal rules,
-                              that one service only, its post-deploy check, auto rollback; evidence in
-                              local-data\deploy-smoke\hotfix. Any time. T-2269: in the freeze a change to a backtest
-                              fingerprint file (gate_store.py) is refused; off-market deploy/hotfix note the rebuild.
-    hotfix <sha> market-data -OwnerReason '<why>'
-                              T-2208: the owner-approved emergency path for wrong trading data in session (market-data
-                              only; never the collector, never jobs): the same checks for that one service,
-                              lane 'emergency' + the reason + the Windows user in deploy-log.tsv, post-deploy check and
-                              automatic rollback as always.
     dev up|down [-Mirror] [-Debug]
                               the local copy (T-1137, T-1575: its one URL is in deploy/docker/environments.json): own
                               containers/data/images, Kite login refused; replay data, or -Mirror = production's live
@@ -88,13 +86,13 @@
                               and the backtest state follow by themselves. [-NoWait] stops after the readiness checks.
     start-desired             T-2442: start the app stack exactly as the desired-stack record says (local-data\deploy-smoke\
                               desired.json: per service the commit that should run; written only by deploy, rollback and
-                              hotfix), from the commit-tagged images, never a build: a missing image refuses with the
+                              rollback), from the commit-tagged images, never a build: a missing image refuses with the
                               list before anything starts. `start` runs it; under the one deploy lock.
     rest [session]            T-2063: stop the production stack and the local AI for the night (the watchdog runs it by
-                              itself once the after-close chain's summary is done; refused inside the change freeze).
+                              itself once the after-close chain's summary is done; refused inside the session hold).
     rest-collector [session]  T-2344: stop only the collector (its own project) once its after-close work is done (tick
                               tape compacted, the collector jobs of config/batches.yaml succeeded); the watchdog runs it by
-                              itself; refused inside the change freeze. The app stack still rests after the chain.
+                              itself; refused inside the session hold. The app stack still rests after the chain.
 #>
 param([Parameter(Position = 0)][string]$Command = 'help', [Parameter(Position = 1, ValueFromRemainingArguments = $true)][string[]]$Rest)
 $ErrorActionPreference = 'Continue'
@@ -114,7 +112,7 @@ function InWsl([string]$script, [string[]]$scriptArgs = @()) {
 function MarketHours {
     # Known problem 8: a plain weekday check treated NSE holidays as trading days; use the one holiday-aware rule
     . (Join-Path $repo 'deploy\docker\MarketHoursHold.ps1')
-    # T-1494 / T-1521: the change freeze from deploy\ops.conf (FREEZE_START/FREEZE_END), the same window and file
+    # T-1494 / T-1521: the session hold from deploy\ops.conf (FREEZE_START/FREEZE_END), the same window and file
     # scripts/market_hours_guard.py holds inside release-gate.sh; $script:Freeze keeps it for the refusal texts
     $script:Freeze = Get-ChangeFreezeHold
     return $script:Freeze.Held
@@ -139,7 +137,7 @@ function TakeOption([string[]]$items, [string]$name) {
     $value = if ($i + 1 -lt $items.Count) { "$($items[$i + 1])".Trim() } else { '' }
     return @{ Found = $true; Value = $value; Rest = @(@($items | Select-Object -First $i) + @($items | Select-Object -Skip ($i + 2))) }
 }
-# T-3796: -WaitMinutes <n> (deploy, deploy collector, rollback, hotfix): how long the Run-Docker lock wait may last before
+# T-3796: -WaitMinutes <n> (deploy, deploy collector, rollback): how long the Run-Docker lock wait may last before
 # the deploy gives up without starting (default 30 min, deploy/docker/Run-Docker.ps1); the lead lets a deploy wait out a
 # long nightly snapshot on purpose. Taken out of the arguments before the verbs read them.
 $script:LockWaitMinutes = 0
@@ -193,14 +191,14 @@ function Record([string]$sha, [string]$service, [string]$outcome, [string]$folde
 $prodStateDir = Join-Path (Join-Path $repo ($ProdEnv.data_dir -replace '/', '\')) 'watchdog'
 $script:DeployLock = $null
 function TakeDeployLock([string]$action, [string]$sha) {
-    # T-2442: one deploy, rollback, hotfix, collector deploy or start at a time; a second one is refused (exit 2)
+    # T-2442: one deploy, rollback, collector deploy or start at a time; a second one is refused (exit 2)
     try { $script:DeployLock = Enter-MmDeployLock -LocalData $localData -Action $action -Sha $sha } catch { Say $_.Exception.Message; exit 2 }
 }
 function StartDesired([string[]]$Except = @(), [string]$Why = 'mm start-desired: the stopped stack from the desired-stack record (same images)') {
     # T-2442: start the app stack as the desired-stack record says (per service its commit; last-good.txt for every service
     # while no record exists yet), from the commit-tagged images, never a build. Pre-flight first: every image of every
     # group exists, otherwise refused (3) with the list and nothing started. One Run-Docker up per commit (one group = the
-    # whole stack as before; a hotfixed stack = two groups, each -Service). Returns 0 / 1 (a start failed) / 2 / 3.
+    # whole stack as before; a stack deployed in parts = two groups, each -Service). Returns 0 / 1 (a start failed) / 2 / 3.
     $map = Get-MmDesiredMap -LocalData $localData -Services $KnownServices
     if (-not $map.Count) { Say 'no desired-stack record and no last good release (local-data\deploy-smoke): run a deploy first'; return 2 }
     $aiHost = AiHostMode
@@ -232,7 +230,7 @@ function PostDeployCheck([string]$sha, [string]$service, [string]$stamp, [bool]$
     # Python). Pass = this commit is the last good one (and tops good-history.txt, written by the check).
     if (-not $stamp) { $stamp = $sha }   # 'none': the web app was not part of this deploy, its stamp is not checked
     $aiHost = AiHostMode
-    $covered = if ($Services) { $Services } else { Get-MmDeployServices -AllServices $KnownServices -Service @($service | Where-Object { $_ }) -AiAlways ($aiHost -and $aiHost.Mode -eq 'always') -AiRunning $aiWasRunning }
+    $covered = if ($Services) { $Services } else { Get-MmDeployServices -AllServices $KnownServices -Service @("$service" -split ',' | Where-Object { $_ }) -AiAlways ($aiHost -and $aiHost.Mode -eq 'always') -AiRunning $aiWasRunning }
     $py = Join-Path $repo '.venv-win\Scripts\python.exe'
     if (-not (Test-Path -LiteralPath $py)) { $py = 'python' }
     & $py -X utf8 (Join-Path $repo 'scripts\post_deploy_check.py') --sha $sha --services ($covered -join ',') --stamp $stamp `
@@ -244,16 +242,55 @@ function PostDeployCheck([string]$sha, [string]$service, [string]$stamp, [bool]$
     return $code
 }
 function BacktestFingerprint([string]$full) {
-    # T-2269: does the change since the last good deploy (the hotfix lane's diff) touch a backtest fingerprint file? The
-    # list is gate_store.py's own (scripts/hotfix_plan.py backtest_inputs). In the freeze: refused (3); off-market: a note.
+    # T-2269: does the change since the last good deploy touch a backtest fingerprint file? The list is gate_store.py's
+    # own (scripts/hotfix_plan.py backtest_inputs). T-3802: a note in session too (the deploy only queues the rebuild).
     $base = if (Test-Path -LiteralPath $lastGood) { (Get-Content -LiteralPath $lastGood -TotalCount 1).Trim() } else { '' }
     if (-not $base -or -not $full) { Say 'backtest fingerprint: no last good deploy recorded, not checked'; return 0 }
     $py = Join-Path $repo '.venv-win\Scripts\python.exe'
     if (-not (Test-Path -LiteralPath $py)) { $py = 'python' }
     $a = @('-X', 'utf8', (Join-Path $repo 'scripts\hotfix_plan.py'), 'backtest', '--repo', $repo, '--base', $base, '--sha', $full)
-    if (-not (MarketHours)) { $a += '--off-market' }
     & $py @a 2>&1 | ForEach-Object { Say ('backtest fingerprint: ' + ("$_" -replace '^(REFUSED|NOTE|ERROR)\t', '')) }
     return $LASTEXITCODE
+}
+function SessionPlan([string]$full, [string[]]$named = @(), [switch]$OwnerReason) {
+    # T-3802 (owner 17 Nov 2026: "Only collector deployment should be blocked in market hours ... Fix and optimize it"):
+    # inside the session hold a deploy or rollback restarts only the app services the change reaches, each against the
+    # commit it runs now (desired-stack record); market-data only with -OwnerReason; the collector never (its change
+    # waits for deploy collector). scripts/hotfix_plan.py session decides; this prints it in plain lines.
+    # Returns @{ Exit (0 / 2 cannot tell); Restart = services; Waits = service -> why }.
+    $map = Get-MmDesiredMap -LocalData $localData -Services $KnownServices
+    $py = Join-Path $repo '.venv-win\Scripts\python.exe'
+    if (-not (Test-Path -LiteralPath $py)) { $py = 'python' }
+    $a = @('-X', 'utf8', (Join-Path $repo 'scripts\hotfix_plan.py'), 'session', '--repo', $repo, '--sha', $full)
+    foreach ($k in $map.Keys) { $r = Resolve-MmFullSha -Repo $repo -Ref $map[$k]; if ($r) { $a += @('--running', "$k=$r") } }
+    foreach ($n in $named) { $a += @('--service', $n) }
+    if ($OwnerReason) { $a += '--owner-reason' }
+    $lines = @(& $py @a 2>&1 | ForEach-Object { "$_" })
+    $code = $LASTEXITCODE
+    $out = @{ Exit = $code; Restart = @(); Waits = @{}; Keep = @{} }
+    if ($code -ne 0) { $lines | ForEach-Object { Say "session plan: $_" }; $out.Exit = 2; return $out }
+    foreach ($ln in $lines) {
+        $c = $ln -split "`t"
+        switch ($c[0]) {
+            'RESTART' { $out.Restart = @("$($c[1])" -split ' ' | Where-Object { $_ }) }
+            'WAIT' { $out.Waits[$c[1]] = $c[2] }
+            'KEEP' { $out.Keep[$c[1]] = $c[2] }
+            'NOTE' { Say "backtest fingerprint: $($c[1])" }
+        }
+    }
+    $end = FreezeEnd
+    Say "in session: restarts $(if ($out.Restart) { $out.Restart -join ', ' } else { 'nothing' }); keeps running: $(if ($out.Keep.Count) { @($out.Keep.Keys | Sort-Object) -join ', ' } else { 'none' }) (no change reaches them or not named); the collector keeps running"
+    foreach ($w in @($out.Waits.Keys | Sort-Object)) {
+        if ($w -in $FeedServices) { Say "the collector change waits for scripts\mm.ps1 deploy collector $($full.Substring(0, 8)) after $end" }
+        else { Say "$w waits: $($out.Waits[$w]); after $end a deploy restarts it" }
+    }
+    if ($out.Restart -contains 'ideas') {
+        Say 'ideas restarts: the Desk, alerts and new ideas pause until it is healthy again (start allowance 60 s; its caches refill over the next minutes)'
+    }
+    if ($out.Restart -contains 'jobs') {
+        Say 'jobs restarts: the session recorder starts again and re-reads the ideas inbox from its log (events of the gap still recorded, their lag reads late); a running batch job runs again at its next slot'
+    }
+    return $out
 }
 function DeployCollector([string]$sha) {
     # T-2123: the collector's own project (Run-Docker.ps1 -Action feed-up: its own image and context), then the
@@ -300,7 +337,7 @@ function DeployCollector([string]$sha) {
     } else { Set-MmDesiredStack -LocalData $localData -Record collector -Restore -From $beforeC -Why "collector check of $sha8 failed, no earlier collector" }
     return 1
 }
-function Deploy([string]$sha, [string]$service, [switch]$Reuse, [string]$HotfixEvidence = '', [switch]$RestartAll) {
+function Deploy([string]$sha, [string]$service, [switch]$Reuse, [switch]$RestartAll) {
     # Known problem 3: Run-Docker inside this PowerShell turns docker's stderr progress into errors; run it as a child process.
     $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $repo 'deploy\docker\Run-Docker.ps1'), '-Action', 'up', '-Ref', $sha)
     if ($service) { $a += @('-Service', $service) }
@@ -308,9 +345,7 @@ function Deploy([string]$sha, [string]$service, [switch]$Reuse, [string]$HotfixE
     # same tree) already has them
     if ($Reuse) { $a += '-ReuseImages' }
     if ($RestartAll) { $a += '-RestartAll' }   # T-1707: recreate every service, not only the changed ones
-    # T-1487: in the change freeze Run-Docker starts one service only with the hotfix check's PASSED evidence for this SHA
-    if ($HotfixEvidence) { $a += @('-HotfixEvidence', $HotfixEvidence) }
-    # T-2208: the owner's reason of an emergency market-data hotfix, for the deploy and its automatic rollback alike
+    # T-2208: the owner's reason for restarting market-data in session, for the deploy and its automatic rollback alike
     if ($script:EmergencyReason) { $a += @('-EmergencyReason', $script:EmergencyReason) }
     if ($script:LockWaitMinutes -gt 0) { $a += @('-LockWaitMinutes', "$($script:LockWaitMinutes)") }   # T-3796
     $env:MM_SMOKE_BY_CALLER = '1'   # Run-Docker skips its own smoke; ours below adds the rollback
@@ -375,8 +410,8 @@ function AiStatus {
     Say 'AI is on'; return 0
 }
 . (Join-Path $repo 'deploy\docker\Services.ps1')   # T-1495: the one service list, deploy/docker/services.json
-# T-2123: every deploy, rollback and hotfix covers the app project only; the collector (services.json project feed)
-# is its own project, changed only by `deploy collector <sha>` (refused in the change freeze, no override)
+# T-2123: every deploy and rollback covers the app project only; the collector (services.json project feed)
+# is its own project, changed only by `deploy collector <sha>` (refused in the session hold, no override)
 $KnownServices = Get-MmServices -Kind app
 $FeedServices = Get-MmServices -Kind feed
 $lastGoodCollector = Join-Path $localData 'deploy-smoke\last-good-collector.txt'
@@ -387,7 +422,7 @@ function RunningShaMismatch([string]$sha, [string]$service, [bool]$aiWasRunning)
     # T-1550: the services come from Run-Docker's own rule (Get-MmDeployServices: ai on an always host, or when it ran
     # before the deploy), and the image is compared by content (Get-MmImageContentId), as compose decides a recreate.
     $aiHost = AiHostMode
-    $covered = Get-MmDeployServices -AllServices $KnownServices -Service @($service | Where-Object { $_ }) -AiAlways ($aiHost -and $aiHost.Mode -eq 'always') -AiRunning $aiWasRunning
+    $covered = Get-MmDeployServices -AllServices $KnownServices -Service @("$service" -split ',' | Where-Object { $_ }) -AiAlways ($aiHost -and $aiHost.Mode -eq 'always') -AiRunning $aiWasRunning
     return @(Get-MmShaMismatch -Sha8 (Get-MmSha8 $sha) -Services $covered -Prefix $ProdEnv.name)
 }
 function WebStamp([string]$sha, [string]$service) {
@@ -395,7 +430,7 @@ function WebStamp([string]$sha, [string]$service) {
     # MARKETMIND_BUILD_SHA (run time, not baked into the image); a container the restart plan kept (same image content and
     # compose config) shows the commit it was created with, and RunningShaMismatch has already checked its image is this
     # SHA's build. The smoke then proves the app serves its container's stamp.
-    if ($service -and $service -ne 'web') { return 'none' }
+    if ($service -and @("$service" -split ',') -notcontains 'web') { return 'none' }
     $running = Get-MmContainerBuildSha "$($ProdEnv.name)-web"
     if ($running -and -not (Test-MmShaPrefix (Get-MmSha8 $running) (Resolve-MmFullSha -Repo $repo -Ref $sha))) {
         Say "web kept its container from $running (same image and config, T-1707/T-1810): the smoke checks that stamp"; return $running
@@ -405,7 +440,7 @@ function WebStamp([string]$sha, [string]$service) {
 function WatchDecisions([string]$service, [datetime]$DeployStart = [datetime]::MaxValue) {
     # T-1493: after a deploy that covers ideas, watch it (deploy\ops.conf DEPLOY_WATCH_*; defaults 300 s, every 20 s,
     # 3 error reads in a row, 2 failed fast passes in a row). Errors roll back; slowness never does. $null = not watched.
-    if ($service -and $service -ne 'ideas') { return $null }
+    if ($service -and @("$service" -split ',') -notcontains 'ideas') { return $null }
     # owner, 12 Nov 2026 (RELEASE_FAST_UNTIL, through 2 Dec): when ideas and every Python service it reads (one image
     # recipe: broker, trades, market-data, jobs) run since before this deploy (the restart plan kept them: same image and
     # config), ideas received no change, so there is nothing to watch; any doubt = watched as before
@@ -430,14 +465,14 @@ function WatchDecisions([string]$service, [datetime]$DeployStart = [datetime]::M
     foreach ($n in @($v.Notes)) { if ($n) { Say "ideas watch note: $n" } }
     return $v
 }
-function DeployWithSmoke([string]$sha, [string]$service, [switch]$Reuse, [string]$HotfixEvidence = '', [switch]$RestartAll) {
+function DeployWithSmoke([string]$sha, [string]$service, [switch]$Reuse, [switch]$RestartAll) {
     $aiWasRunning = Test-MmAiRunning -Project $ProdEnv.name   # T-1550: read before the up, as Run-Docker reads it
     # T-2442: the desired-stack record. Before anything starts it names this commit for the services the deploy covers
     # (state 'deploying'); a passed check makes it 'running'; a failure puts back what was desired before, per service
-    # (after a one-service hotfix that is two commits), never last-good.txt for every service.
+    # (after a deploy of some services that is two commits), never last-good.txt for every service.
     $full = Resolve-MmFullSha -Repo $repo -Ref $sha
     $sha8 = Get-MmSha8 $(if ($full) { $full } else { $sha })
-    $covered = if ($service) { @($service) } else { @($KnownServices) }
+    $covered = if ($service) { @("$service" -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) } else { @($KnownServices) }   # T-3802: 'a,b'
     $before = Read-MmDesiredStack -LocalData $localData
     $known = Get-MmDesiredMap -LocalData $localData -Services $KnownServices
     $prevMap = @{}; foreach ($s in $covered) { if ($known.ContainsKey($s)) { $prevMap[$s] = $known[$s] } }
@@ -453,7 +488,7 @@ function DeployWithSmoke([string]$sha, [string]$service, [switch]$Reuse, [string
         }
     }
     $deployStart = Get-Date
-    Deploy $sha $service -Reuse:$Reuse -HotfixEvidence $HotfixEvidence -RestartAll:$RestartAll
+    Deploy $sha $service -Reuse:$Reuse -RestartAll:$RestartAll
     if ($script:RunDockerExit -eq $RunDockerLockTimeoutExit) {
         # T-3796 (17 Nov 2026): Run-Docker gave up waiting for the Docker lock (the nightly snapshot or another deploy held
         # it) before it built or replaced anything. Not a failed deploy: no check, no rollback (which would only wait on
@@ -498,7 +533,7 @@ function DeployWithSmoke([string]$sha, [string]$service, [switch]$Reuse, [string
     }
     if (@($prevMap.Keys | Where-Object { $prevMap[$_] -ne $sha8 }).Count) {
         # T-2442: back to what the record wanted before this deploy, one Run-Docker up per commit (the whole stack in one
-        # group as before; after a one-service hotfix two groups), each from its commit-tagged images
+        # group as before; after a deploy of some services two groups), each from its commit-tagged images
         $groups = @(Get-MmDesiredGroups -Map $prevMap -Order $KnownServices)
         Say "deploy or smoke FAILED on ${sha}: rolling back to the desired stack before it: $(Format-MmDesiredLine -Groups $groups)"
         $failed = 0
@@ -523,14 +558,18 @@ function DeployWithSmoke([string]$sha, [string]$service, [switch]$Reuse, [string
 
 # T-2442 review (HIGH 1): the deploy lock taken by a verb (TakeDeployLock) is released when the verb ends, also when this
 # script runs inside an open console (VS Code terminal) where the process outlives it; `exit` runs this finally too
+# T-3802: `hotfix <sha> <service>` (old order <service> <sha> too) is now the same deploy of the named service, kept while
+# the commands in use move over; the hotfix lane's own check and rules are retired
+$script:HotfixAlias = $Command -eq 'hotfix'
+if ($script:HotfixAlias) { $Command = 'deploy' }
 try {
 switch ($Command) {
     'gate' {
         # T-2123 (owner 28-29 Oct 2026: "only mandatory tests ... gates and release under minutes"): THE release gate is
         # the change-impact gate (scripts/impact-gate.sh through run-gate.sh --impact): the guard manifest, the syntax of
         # the changed files and the tests the change reaches since what runs live, in about 30-70 s; any time (in the
-        # change freeze at low priority). -Full = the full suite (Playwright included): the nightly report's run, refused
-        # in the change freeze; it never blocks a release.
+        # session hold at low priority). -Full = the full suite (Playwright included): the nightly report's run, refused
+        # in the session hold; it never blocks a release.
         $full = $Rest -contains '-Full'
         $ref = @($Rest | Where-Object { $_ -and $_ -ne '-Full' } | Select-Object -First 1)
         $gateArgs = @()
@@ -588,34 +627,44 @@ switch ($Command) {
     'smoke' { exit (BrowserSmoke ($Rest | Select-Object -First 1)) }
     'cleanup' { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'deploy\docker\Daily-Cleanup.ps1') @Rest; exit $LASTEXITCODE }
     'deploy' {
-        # T-1488: only a commit with a passed gate log (or, for one service, a passed hotfix check) is deployed; -NoGate
+        # T-1488: only a commit with a passed gate log is deployed; -NoGate
         # '<reason>' (owner's off-market rule: targeted tests only) deploys anyway and the record keeps the reason.
         # Root cause: fee655e6, 8baf7fe5, 70e010b4, 10936704 and 942b5d5f reached live on 23 Oct with no gate log.
-        $opt = TakeOption $Rest '-NoGate'
+        $own = TakeOption $Rest '-OwnerReason'   # T-2208 / T-3802: market-data in session
+        $opt = TakeOption $own.Rest '-NoGate'
         $restartAll = @($opt.Rest) -contains '-RestartAll'   # T-1707: recreate every service (default: only changed ones)
         $pos = @($opt.Rest | Where-Object { $_ -ne '-RestartAll' })
-        if (-not $pos) { Say "usage: deploy <gated sha> [service] [-NoGate '<reason>'] [-RestartAll]   |   deploy collector <gated sha>"; exit 2 }
+        if ($script:HotfixAlias) {
+            if ($pos.Count -lt 2) { Say "usage: hotfix <sha> <service> (the same as: deploy <sha> <service>)"; exit 2 }
+            if ($pos[0] -in $KnownServices) { $pos = @($pos[1], $pos[0]) + @($pos | Select-Object -Skip 2) }
+        }
+        if (-not $pos) { Say "usage: deploy <gated sha> [service ...] [-OwnerReason '<why>'] [-NoGate '<reason>'] [-RestartAll]   |   deploy collector <gated sha>"; exit 2 }
         # T-2123: `deploy collector <sha>` is the ONLY way to change the collector: off-market, no override
         $collector = $pos[0] -eq 'collector'
         if ($collector) {
             $pos = @($pos | Select-Object -Skip 1)
             if ($pos.Count -ne 1) { Say "usage: deploy collector <gated sha>"; exit 2 }
         }
-        $svc = $pos | Select-Object -Skip 1 -First 1
-        if ($svc -and $svc -in $FeedServices) { Say "refused: $svc is the collector (its own project): scripts\mm.ps1 deploy collector <sha>, off-market"; exit 2 }
-        if ($svc -and $svc -notin $KnownServices) { Say "refused: '$svc' is not a service ($($KnownServices -join ', ')); deploy has no -DryRun (use rollback -DryRun)"; exit 2 }
+        $named = @($pos | Select-Object -Skip 1 | ForEach-Object { "$_" -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        foreach ($svc in $named) {
+            if ($svc -in $FeedServices) { Say "refused: $svc is the collector (its own project): scripts\mm.ps1 deploy collector <sha>, after the session"; exit 2 }
+            if ($svc -notin $KnownServices) { Say "refused: '$svc' is not a service ($($KnownServices -join ', ')); deploy has no -DryRun (use rollback -DryRun)"; exit 2 }
+        }
+        $svc = $named -join ','
+        $ownReason = Get-MmOwnerReason -Found:$own.Found -Reason $own.Value
+        if (-not $ownReason.Allowed) { Say $ownReason.Message; exit 2 }
         if ($opt.Found -and -not $opt.Value) { Say "refused: -NoGate needs a reason, e.g. -NoGate 'weekend: targeted tests passed'"; exit 2 }
         TakeDeployLock $(if ($collector) { 'deploy collector' } else { 'deploy' }) $pos[0]   # T-2442: one deploy at a time
         $full = Resolve-MmFullSha -Repo $repo -Ref $pos[0]
         # T-1707: a gate log of a commit with the same tree counts (the main merge commit of a gated develop)
-        $ev = Get-MmDeployEvidence -LocalData $localData -FullSha $full -Service $svc -Ref $pos[0] -Repo $repo
+        $ev = Get-MmDeployEvidence -LocalData $localData -FullSha $full -Ref $pos[0] -Repo $repo
         if (-not $ev.Allowed -and $full -and $opt.Found) {
             $ev = @{ Allowed = $true; Lane = 'no-gate'; Evidence = "reason: $($opt.Value -replace '[\t\r\n]+', ' ')"; Message = '' }
             Say "WARNING: $($full.Substring(0, 8)) has no passed gate; deploying on -NoGate ($($opt.Value)), recorded in deploy-log.tsv"
         }
         if (-not $ev.Allowed) { Say $ev.Message; exit 2 }
         if ($collector) {
-            # T-2123: refused in the change freeze on trading days through the one hold rule (shared.session), whatever
+            # T-2123: refused in the session hold on trading days through the one hold rule (shared.session), whatever
             # the evidence; there is no override flag. The one dated exception (owner, 7 Nov 2026) is in that rule; it is
             # printed here and kept in the deploy-log row.
             . (Join-Path $repo 'deploy\docker\MarketHoursHold.ps1')
@@ -627,9 +676,23 @@ switch ($Command) {
             exit (DeployCollector $pos[0])
         }
         EvidenceOnly $ev
-        if (MarketHours) { Say "refused: full deploys wait until $($Freeze.End) IST on trading days; use: hotfix <sha> <service>"; exit 2 }
-        if ((BacktestFingerprint $full) -eq 3) { exit 3 }
+        [void](BacktestFingerprint $full)   # a note (T-3802: allowed in session, the deploy queues the rebuild)
         $script:Lane = "deploy/$($ev.Lane)"; $script:LaneEvidence = $ev.Evidence
+        if ($ownReason.Reason) { $script:EmergencyReason = $ownReason.Reason; $script:LaneEvidence = "$($ev.Evidence); $($ownReason.Evidence)" }
+        if (MarketHours) {
+            # T-3802: in session only the services the change reaches restart (never market-data without the owner's
+            # reason, never the collector); nothing reached = nothing restarted
+            $plan = SessionPlan $full $named -OwnerReason:([bool]$ownReason.Reason)
+            if ($plan.Exit -ne 0) { Say 'refused: the session plan could not tell which services the change reaches; nothing restarted'; exit 2 }
+            $aiHost = AiHostMode
+            if ($plan.Restart -contains 'ai' -and -not ($aiHost -and $aiHost.Mode -eq 'always') -and -not (Test-MmAiRunning -Project $ProdEnv.name)) {
+                $plan.Restart = @($plan.Restart | Where-Object { $_ -ne 'ai' })
+                Say 'ai is off (on demand): not started by this deploy; mm ai on starts it later'
+            }
+            if (-not $plan.Restart) { Say "nothing to restart in session for $($full.Substring(0, 8)); every service keeps running"; Record $pos[0] '' 'NOT DEPLOYED: in session no app service the change reaches may restart'; exit 0 }
+            $script:Lane = "deploy-in-session/$($ev.Lane)"
+            exit (DeployWithSmoke $pos[0] ($plan.Restart -join ',') -Reuse)
+        }
         # T-1707: the gated images when they exist (this commit's, or a same-tree commit's such as develop's for the main
         # merge commit); a missing image builds as before
         exit (DeployWithSmoke $pos[0] $svc -Reuse -RestartAll:$restartAll)
@@ -647,11 +710,12 @@ switch ($Command) {
         # the deploys.
         $noPush = $Rest -contains '-NoPush'
         $pos = @($Rest | Where-Object { $_ -and $_ -ne '-NoPush' })
-        if ($pos.Count -ne 1) { Say 'usage: release <sha> [-NoPush]   (gate, deploy, deploy collector, push develop, PR; off-market)'; exit 2 }
+        if ($pos.Count -ne 1) { Say 'usage: release <sha> [-NoPush]   (gate, deploy, deploy collector, push develop, PR; any time)'; exit 2 }
         $full = Resolve-MmFullSha -Repo $repo -Ref $pos[0]
         if (-not $full) { Say "release: unknown commit '$($pos[0])'"; exit 2 }
         $sha8 = $full.Substring(0, 8)
-        if (MarketHours) { Say "refused: a release waits until $($Freeze.End) IST on trading days (both deploys are refused in the change freeze)"; exit 2 }
+        # T-3802: any time; in session the app deploy restarts only the services the change reaches and the collector step
+        # is skipped (its window); the gate runs at low priority as always
         . (Join-Path $repo 'deploy\docker\MarketHoursHold.ps1')
         $collectorHold = Get-CollectorDeployHold
         # the steps run this script (tests: MM_RELEASE_CHILD, a stub that records the calls and answers an exit code)
@@ -707,7 +771,8 @@ switch ($Command) {
     'rollback' {
         # T-1416 (owner 22 Oct: instant rollback): the last good SHA (or the one given), from its commit-tagged images
         $dry = $Rest -contains '-DryRun'
-        $args2 = @($Rest | Where-Object { $_ -ne '-DryRun' })
+        $own = TakeOption $Rest '-OwnerReason'   # T-3802: market-data in session
+        $args2 = @($own.Rest | Where-Object { $_ -ne '-DryRun' })
         # T-2355: no SHA = the release before the current one (last-good.txt is already the current release)
         $sha = if ($args2.Count -gt 0) { $args2[0] } else { Get-MmRollbackSha -LocalData $localData }
         if (-not $sha) { Say 'usage: rollback [sha] [service] [-DryRun]   (no last good SHA is recorded)'; exit 2 }
@@ -725,38 +790,19 @@ switch ($Command) {
             Say "refused: $sha is not a smoke-passed commit (local-data\deploy-smoke\good-history.txt); deploy a gated commit with: deploy <sha>"; exit 2
         }
         EvidenceOnly @{ Lane = 'rollback'; Evidence = 'good-history' }
-        if (-not $service -and (MarketHours)) { Say "refused: a full rollback waits until $($Freeze.End) IST on trading days; roll back one service: rollback <sha> <service>"; exit 2 }
         $script:Lane = 'rollback'; $script:LaneEvidence = 'good-history'
-        exit (DeployWithSmoke $sha $service -Reuse)
-    }
-    'hotfix' {
-        # T-1253: `hotfix <sha> <service>` (the old order <service> <sha> still works). The rules (one service, no compose,
-        # migrations, dependency locks or shared config, every changed file reached by a test) live in scripts/hotfix_plan.py.
-        # T-2208 (owner 30 Oct 17:20): [-OwnerReason '<why>'] = the owner-approved emergency path for market-data in
-        # session (Get-MmEmergencyHotfix: market-data only, never the collector or jobs); the same checks, then lane
-        # 'emergency' with the reason and the Windows user in deploy-log.tsv; the post-deploy check and rollback as always.
-        $own = TakeOption $Rest '-OwnerReason'
-        $pos = @($own.Rest)
-        if ($pos.Count -lt 2) { Say "usage: hotfix <sha> <service>   ($((Get-MmServices -Kind hotfixable) -join ', ')); market-data only with -OwnerReason '<why>' (T-2208)"; exit 2 }
-        if ($pos[0] -in $KnownServices) { $service, $sha = $pos[0], $pos[1] } else { $sha, $service = $pos[0], $pos[1] }
-        $em = Get-MmEmergencyHotfix -Service $service -Found:$own.Found -Reason $own.Value
-        if (-not $em.Allowed) { Say $em.Message; exit 2 }
-        TakeDeployLock 'hotfix' "$sha $service"   # T-2442: one deploy at a time (also over the hotfix check's evidence folder)
-        $checkArgs = @($sha, $service)
-        if ($em.Lane) { $checkArgs += '--owner-approved'; Say "owner-approved emergency hotfix of $service ($($em.Evidence)); the collector is not touched" }
-        $code = InWsl 'scripts/hotfix-check.sh' $checkArgs
-        $evidenceFile = Join-Path $repo 'local-data\deploy-smoke\hotfix\latest.txt'
-        $evidence = if (Test-Path -LiteralPath $evidenceFile) { (Get-Content -LiteralPath $evidenceFile -TotalCount 1).Trim() -replace '^/mnt/([a-z])/', '$1:/' } else { '' }
-        if ($code -eq 3) { Say "hotfix REFUSED for $sha ($service): it waits for $(FreezeEnd) and the full gate (mm gate, then mm deploy)"; exit 3 }
-        if ($code -ne 0) { Say "hotfix checks FAILED for $sha ($service): nothing deployed"; exit 1 }
-        $script:Lane = 'hotfix'; $script:LaneEvidence = $evidence   # T-1488: the record names the check that allowed it
-        if ($em.Lane) {
-            $script:Lane = $em.Lane; $script:LaneEvidence = "$evidence; $($em.Evidence)"; $script:EmergencyReason = $em.Reason
-            if ($evidence) { Set-Content -LiteralPath (Join-Path $evidence 'owner-reason.txt') -Value $em.Evidence -Encoding utf8 }
+        $ownReason = Get-MmOwnerReason -Found:$own.Found -Reason $own.Value
+        if (-not $ownReason.Allowed) { Say $ownReason.Message; exit 2 }
+        if ($ownReason.Reason) { $script:EmergencyReason = $ownReason.Reason; $script:LaneEvidence = "good-history; $($ownReason.Evidence)" }
+        if (MarketHours) {
+            # T-3802: in session a rollback restarts only the services whose code differs from the target, as a deploy
+            $plan = SessionPlan $full @("$service" -split ',' | Where-Object { $_ }) -OwnerReason:([bool]$ownReason.Reason)
+            if ($plan.Exit -ne 0) { Say 'refused: the session plan could not tell which services differ; nothing restarted'; exit 2 }
+            if (-not $plan.Restart) { Say "nothing to roll back in session for $sha; every service keeps running"; exit 0 }
+            $script:Lane = 'rollback-in-session'
+            exit (DeployWithSmoke $sha ($plan.Restart -join ',') -Reuse)
         }
-        $rc = DeployWithSmoke $sha $service -HotfixEvidence $evidence
-        if ($evidence) { Set-Content -LiteralPath (Join-Path $evidence 'deploy.txt') -Value "deploy+check exit $rc at $(Get-Date -Format o) service=$service lane=$($script:Lane)" -Encoding ascii }
-        exit $rc
+        exit (DeployWithSmoke $sha $service -Reuse)
     }
     'dev' {
         $act = if ($Rest -and $Rest[0] -in @('up', 'down')) { $Rest[0] } else { 'up' }
@@ -824,10 +870,10 @@ switch ($Command) {
     }
     'start-desired' {
         # T-2442: the app stack as the desired-stack record says (mm start / the watchdog's morning start run it with
-        # -FromStart). Review 30 Oct (LOW c): by hand inside the change freeze while the app stack runs it would recreate
+        # -FromStart). Review 30 Oct (LOW c): by hand inside the session hold while the app stack runs it would recreate
         # changed services in session: refused; a stopped stack (or the morning start) starts any time.
         if (-not ($Rest -contains '-FromStart') -and (MarketHours) -and @(Get-MmServices -Kind tier1 | Where-Object { $_ -in $KnownServices -and (& docker ps -q --filter "name=^$($ProdEnv.name)-$_`$" 2>$null) }).Count) {
-            Say "refused: the app stack is running and the change freeze holds until $(FreezeEnd): start-desired would recreate services in session (one service: hotfix <sha> <service>)"; exit 2
+            Say "refused: the app stack is running and the session hold lasts until $(FreezeEnd): start-desired would recreate services in session (deploy <sha> restarts only the services a change reaches)"; exit 2
         }
         TakeDeployLock 'start' ''
         exit (StartDesired)

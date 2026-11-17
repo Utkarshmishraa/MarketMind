@@ -1,31 +1,23 @@
 #!/usr/bin/env python3
-"""T-1253 market-hours hotfix lane: which change may be hotfixed, and the changed-area checks it gets.
+"""Deploy planning: which tests a change needs, and which services an in-session deploy restarts.
 
-Owner, 22 Oct 2026: "keep one light weight hotfix pipeline in place always for market hour fix". The lane deploys ONE
-service from a commit after a reduced gate (scripts/hotfix-check.sh, run by `scripts/mm.ps1 hotfix <sha> <service>`).
-This module is the rule book, pure functions over the changed paths and the exported tree's text:
+* impact() (T-2123): the change-impact gate's selection for every area (scripts/impact-gate.sh), the default of every
+  release: the tests that reach the changed files (Python and web through their import graphs, the Desk's node tests and
+  the PowerShell stubbed tests by name), plus the always-run lists of tests/impact-always.txt.
+* reached_services() / session_plan() (T-3802, owner 17 Nov 2026: only the collector deploy is blocked in market hours):
+  inside the session hold a gated deploy restarts only the app services the change reaches; market-data only with the
+  owner's written reason; a change that reaches the collector waits for `mm deploy collector` after the session.
+* backtest_check() (T-2269): a change to a backtest fingerprint file is a note (the deploy queues the rebuild); since
+  17 Nov 2026 it is allowed in session too (the rebuild is queued for the after-close chain).
 
-* refusals(): the change must touch at most one deployable service, and that one must be the named, hotfixable service;
-  no compose / Docker / deploy file, no dependency lock, no schema migration (file or CREATE/ALTER/DROP TABLE in the
-  diff), no shared config (core/config: risk limits, calendars, settings), no shared core code (it is in every Python
-  image), and every changed source file must be covered by at least one selected test. Those changes wait for the freeze end
-  and the full gate.
-* plan(): the checks. Python service: its test files that import or name a changed module, the changed test files, the
-  service's contract tests (the timing-marked files, T-1709, run one per process afterwards). Web: the vitest
-  files that reach a changed file through the import graph (all of them when none does; T-2123: no Playwright in the
-  release path). Always: the lane's own ops tests (OPS_ALWAYS) and the changed tests/ops files; T-2313: every other
-  tests/ops guard only when it tests a changed file (names it or imports it).
-* backtest_check() (T-2269): a change to a backtest fingerprint file (gate_store.py's own lists) is refused inside the
-  change freeze (every Desk verdict would be a version mismatch until the night rebuild); off-market it is a note.
-* impact() (T-2123): the same selection for every area, the default of every release (scripts/impact-gate.sh).
-* session_refusals() (T-3376, board review 12 Nov F1: 9 hotfixes, 6 in the freeze, one cosmetic, one of 3 commits):
-  inside the change freeze a hotfix is ONE commit since the last good deploy, that commit names a P0 or P1 ticket
-  (docs/board.json title prefix), and it touches the one named service. The T-2208 owner reason does not lift it.
+The market-hours hotfix lane (T-1253: one service, one commit naming a P0/P1 ticket, its own reduced checks) is retired
+(T-3802): every deploy carries the change-impact gate, and in session the plan below.
 
-  python3 scripts/hotfix_plan.py plan --root <exported tree> --service <svc> --changed <file> [--diff <file>]
-      [--off-market] [--owner-approved] [--log <file>] [--board <board.json>]  prints the plan as TAB-separated lines (KEY<TAB>item item ...); exit 0, or 3 with REFUSED lines.
-  python3 scripts/hotfix_plan.py backtest --repo <repo> --base <last good sha> --sha <sha> [--off-market]
-      T-2269 (scripts/mm.ps1 deploy): REFUSED / NOTE lines for a backtest fingerprint change; exit 0, 3 refused.
+  python3 scripts/hotfix_plan.py impact --root <exported tree> --changed <file> [--diff <file>] [--cache <file>]
+  python3 scripts/hotfix_plan.py session --repo <repo> --sha <sha> --running <svc>=<sha> ... [--service <svc> ...]
+      [--owner-reason]      RESTART / WAIT / KEEP / NOTE lines for scripts/mm.ps1 deploy and rollback in session
+  python3 scripts/hotfix_plan.py backtest --repo <repo> --base <last good sha> --sha <sha>
+      NOTE lines for a backtest fingerprint change (scripts/mm.ps1 deploy)
 Standard library only.
 """
 from __future__ import annotations
@@ -40,215 +32,23 @@ import re
 import sys
 from pathlib import Path, PurePosixPath
 
-# T-1495: from the one service list. Hotfixable = tier 1 and not capture; capture services record market data and are
-# never rebuilt in market hours (T-1130).
+# T-1495: from the one service list (capture services record market data; services.json `session` says what a deploy
+# may do to each inside the session hold, T-3802).
 _SERVICES = json.loads((Path(__file__).resolve().parents[1] / "deploy" / "docker" / "services.json")
                        .read_text(encoding="utf-8"))["services"]
-HOTFIXABLE = tuple(s["name"] for s in _SERVICES if s["tier"] == 1 and not s["capture"])
 CAPTURE = tuple(s["name"] for s in _SERVICES if s["capture"])
-# T-2208 (owner 30 Oct 17:20): the capture services with an owner-approved in-session emergency path (`scripts/mm.ps1
-# hotfix <sha> <service> -OwnerReason '<why>'`, passed here as --owner-approved): market-data only. Never the collector
-# (its own compose project) and never jobs; every other rule of the lane still applies.
-EMERGENCY = tuple(s["name"] for s in _SERVICES
-                  if s.get("emergency_hotfix") and s["capture"] and s.get("project") != "feed")
-# T-1532: the per-service hotfix facts live in the services.json rows too (never a second per-service table here):
-#   owns         repository path prefixes whose files enter only that service's image
-#   py_suite     a Python service's (directory pytest runs in, its tests directory relative to that directory)
+# T-1532: the per-service facts live in the services.json rows (never a second per-service table here):
+#   owns         repository path prefixes of the service's own code (session_plan's entry files)
 OWNED = {s["name"]: tuple(s["owns"]) for s in _SERVICES}
-PY_SUITE = {s["name"]: tuple(s["py_suite"]) for s in _SERVICES if "py_suite" in s}
 DESK_LOGIC = "core/web/lib/desk-logic/"   # T-1745: the Desk's shared logic modules (web image; node tests in core/tests)
-REFUSE_PREFIX = {
-    "deploy/": "deploy / compose / Docker files",
-    "core/deploy/": "deploy files",
-    "core/requirements/": "Python dependency locks (rebuilds every image's dependency layer)",
-    "ai/requirements/": "the ai dependency lock (rebuilds the ai image's dependency layer)",
-    "core/config/": "shared config (risk limits, calendars, settings) read by every service",
-    "docs/designs/": "runtime design register copied into every image",
-}
-REFUSE_NAME = {
-    "package.json": "a web dependency manifest", "package-lock.json": "a web dependency lock",
-    "pyproject.toml": "a Python dependency manifest", "compose.yaml": "a compose file",
-    "Dockerfile": "a Dockerfile", "docker-compose.yml": "a compose file",
-}
 SCHEMA_SQL = re.compile(r"^\+(?!\+\+).*\b(CREATE|ALTER|DROP)\s+(TABLE|INDEX|VIEW|TRIGGER)\b", re.I | re.M)
 SRC_EXT = (".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".css", ".html", ".json", ".yaml", ".yml")
-
-
-def _neutral(path: str) -> bool:
-    """Files no image runs: docs, notes, the board, repo tooling and its tests (the ops guards still run)."""
-    p = PurePosixPath(path)
-    if path.startswith(("docs/designs/",)):
-        return False
-    return (path.startswith(("docs/", "tests/", "scripts/", ".githooks/", ".claude/", "local-data/"))
-            or p.suffix.lower() == ".md" or "/" not in path)
 
 
 def _is_test(path: str) -> bool:
     name = PurePosixPath(path).name
     return ("/tests/" in f"/{path}" or name.startswith("test_") or ".test." in name or ".spec." in name
             or name == "conftest.py")
-
-
-def services_of(path: str) -> set[str]:
-    """The deployable services whose image a changed path enters; {'*shared'} = every Python image; set() = none."""
-    if _neutral(path):
-        return set()
-    if path.startswith("core/tests/") and path.endswith(".js"):
-        # T-2884: core/tests' node tests test the Desk's shared web logic (core/web/lib/desk-logic, T-1745) and run in
-        # the web image; services.json lists core/tests/ under ideas for its Python files, which made a web-only fix
-        # with its node test a two-service change (5 Nov 15:30: the hotfix of bcafcd0f4 was refused)
-        return {"web"}
-    hit: set[str] = set()
-    for svc, prefixes in OWNED.items():
-        if path.startswith(prefixes):
-            hit.add(svc)
-            break
-    if not hit and path.startswith("core/"):
-        return {"*shared"}
-    if not hit and path.startswith("ai/"):
-        return {"ai"}
-    return hit or {"*unknown"}
-
-
-def refusals(service: str, changed: list[str], diff: str = "", owner_approved: bool = False) -> list[str]:
-    """Why this change may not be hotfixed now (empty = allowed). Order: service, scope, then each file.
-    ``owner_approved`` (T-2208): the owner's typed reason was given; it lifts only the capture refusal of an EMERGENCY
-    service (market-data), never any other rule."""
-    out: list[str] = []
-    if service in CAPTURE:
-        if not (owner_approved and service in EMERGENCY):   # T-2208: else the rules below still apply
-            out.append(f"{service} captures market data; it is not rebuilt in market hours (T-1130)")
-            if service in EMERGENCY:
-                out.append(f"only when its trading data is wrong, with the owner's approval: scripts\\mm.ps1 hotfix "
-                           f"<sha> {service} -OwnerReason '<why, in the owner words>' (T-2208)")
-            elif owner_approved:
-                out.append(f"-OwnerReason is for {', '.join(EMERGENCY)} only (T-2208); {service} has no in-session path")
-    elif service not in HOTFIXABLE:
-        out.append(f"'{service}' is not a hotfix service (one of: {', '.join(HOTFIXABLE)})")
-    if not changed:
-        out.append("no changed files since the last good deploy")
-    touched: set[str] = set()
-    for f in changed:
-        name = PurePosixPath(f).name
-        for prefix, why in REFUSE_PREFIX.items():
-            if f.startswith(prefix):
-                out.append(f"{f}: {why}")
-                break
-        else:
-            if name in REFUSE_NAME:
-                out.append(f"{f}: {REFUSE_NAME[name]}")
-            elif not _is_test(f) and ("migrat" in name.lower() or name.lower().endswith(".sql")):
-                out.append(f"{f}: a schema migration")
-        svcs = services_of(f)
-        if "*shared" in svcs:
-            out.append(f"{f}: shared core code (in every Python image)")
-        elif "*unknown" in svcs:
-            out.append(f"{f}: not part of a known service")
-        touched |= {s for s in svcs if not s.startswith("*")}
-    if len(touched) > 1:
-        out.append(f"the change touches {len(touched)} services ({', '.join(sorted(touched))}); a hotfix deploys one")
-    elif touched and service not in touched:
-        out.append(f"the change is in {next(iter(touched))}, not {service}")
-    if SCHEMA_SQL.search(diff or ""):
-        out.append("the diff adds a CREATE / ALTER / DROP TABLE|INDEX statement: a schema change")
-    return out
-
-
-# T-3376: in-session discipline. ``commits`` = [(sha, full message)] of last good..sha (git log, newest first);
-# ``tickets`` = {ticket id: title} from docs/board.json. Off-market none of this applies.
-TICKET_REF = re.compile(r"\bT-\d+\b")
-URGENT = re.compile(r"^P[01]\b")
-LOG_SEP, FIELD_SEP = "\x1e", "\x1f"   # git log --format='%H%x1f%B%x1e'
-
-
-def parse_log(text: str) -> list[tuple[str, str]]:
-    """[(sha, message)] from ``git log --format='%H%x1f%B%x1e' base..sha``."""
-    out = []
-    for rec in text.split(LOG_SEP):
-        sha, _, msg = rec.strip("\r\n").partition(FIELD_SEP)
-        if sha.strip():
-            out.append((sha.strip(), msg))
-    return out
-
-
-def board_titles(text: str) -> dict[str, str]:
-    """{ticket id: title} of docs/board.json (empty when unreadable: then no ticket is P0/P1, fail closed)."""
-    try:
-        body = json.loads(text)
-    except ValueError:
-        return {}
-    elements = body.get("elements") if isinstance(body, dict) else None
-    return {str(e["item"].get("id")): str(e["item"].get("title", "")) for e in elements or []
-            if isinstance(e, dict) and isinstance(e.get("item"), dict)}
-
-
-def session_refusals(service: str, changed: list[str], commits: list[tuple[str, str]],
-                     tickets: dict[str, str]) -> list[str]:
-    """Why an IN-SESSION hotfix is refused (empty = allowed): exactly one commit since the last good deploy, naming a
-    P0 or P1 ticket, touching the named service. The rest of the lane's rules (refusals()) apply on top."""
-    out: list[str] = []
-    if len(commits) != 1:
-        out.append(f"in session a hotfix is one commit since the last good deploy; this is {len(commits)} "
-                   "(batch the rest into the release after the freeze)")
-    for sha, msg in commits[:1] if len(commits) == 1 else []:
-        named = list(dict.fromkeys(TICKET_REF.findall(msg)))
-        urgent = [t for t in named if URGENT.match(tickets.get(t, ""))]
-        if not named:
-            out.append(f"commit {sha[:8]} names no ticket; in session only a P0 or P1 ticket is hotfixed")
-        elif not urgent:
-            out.append(f"commit {sha[:8]} names {', '.join(named)}, none P0 or P1 on the board; "
-                       "it waits for the release after the freeze")
-    if not any(service in services_of(f) for f in changed):
-        out.append(f"the change touches no {service} file; in session a hotfix fixes one service")
-    return out
-
-
-# ---------------------------------------------------------------- Python selection
-def _module_names(rel: str) -> tuple[str, str]:
-    """('orchestrator.foo.bar', 'bar') for orchestrator/foo/bar.py; a package's __init__ names the package."""
-    parts = list(PurePosixPath(rel).with_suffix("").parts)
-    if parts and parts[-1] == "__init__":
-        parts = parts[:-1]
-    return ".".join(parts), (parts[-1] if parts else "")
-
-
-def _imports(text: str, dotted: str, stem: str) -> bool:
-    if dotted and dotted in text:
-        return True
-    if not stem:
-        return False
-    s = re.escape(stem)
-    return bool(re.search(rf"(?m)^\s*(from\s+[\w.]*\b{s}\b|from\s+[\w.]+\s+import\s+[^\n#]*\b{s}\b|import\s+[\w.]*\b{s}\b)",
-                          text))
-
-
-def select_python(service: str, changed: list[str], tests: dict[str, str]) -> tuple[list[str], list[str]]:
-    """(test files relative to the suite's run dir, changed source files no test covers). ``tests`` maps every test
-    file of the suite (relative to its run dir, e.g. 'ideas/tests/test_x.py') to its text."""
-    run_dir, tdir = PY_SUITE[service]
-    base = run_dir.rstrip("/") + "/"
-    chosen: set[str] = {t for t in tests if "contract" in PurePosixPath(t).name}
-    uncovered: list[str] = []
-    for f in changed:
-        if not f.startswith(base):
-            continue
-        rel = f[len(base):]
-        if rel in tests:
-            chosen.add(rel)
-            continue
-        if _is_test(f) or not f.endswith(".py"):
-            if not _is_test(f) and f.endswith(SRC_EXT):
-                hits = {t for t, txt in tests.items() if PurePosixPath(f).name in txt}
-                chosen |= hits
-                if not hits:
-                    uncovered.append(f)
-            continue
-        dotted, stem = _module_names(rel)
-        hits = {t for t, txt in tests.items() if _imports(txt, dotted, stem)}
-        chosen |= hits
-        if not hits:
-            uncovered.append(f)
-    return sorted(chosen), uncovered
 
 
 def select_node(changed: list[str], node_tests: dict[str, str]) -> tuple[list[str], list[str]]:
@@ -339,40 +139,6 @@ def select_web(changed: list[str], sources: dict[str, str]) -> tuple[list[str], 
     return sorted(vitest), uncovered
 
 
-# T-2313 (T-2308 review: 12-15 s of every web / server hotfix went to ops tests picked by 'guard' / 'hotfix' in their
-# name, e.g. the memory guard of the test runner): the ops tests of the lane itself run on every hotfix; every other
-# tests/ops guard runs when the change touches what it tests.
-OPS_ALWAYS = (
-    "tests/ops/test_t1253_hotfix_lane.py",          # this lane's selection and refusals
-    "tests/ops/test_t1704_guard_manifest.py",       # the guard manifest the lane's gates rely on
-    "tests/ops/test_t929_gate_selection_guard.py",  # the shard plan and its fail-closed count
-)
-
-
-def _tests_file(text: str, path: str) -> bool:
-    """An ops test tests a changed file: it names it (_mentions) or imports it (a Python module by its name)."""
-    if _mentions(text, path):
-        return True
-    p = PurePosixPath(path)
-    return p.suffix == ".py" and _imports(text, "", p.stem)
-
-
-def ops_guards(changed: list[str], ops_files: list[str], read=None) -> list[str]:
-    """tests/ops files a hotfix runs: OPS_ALWAYS, the changed tests/ops files, and (T-2313) each other *guard* /
-    *hotfix* ops test whose text names or imports a changed file. `read` (path -> text) reads the candidates; without
-    it every candidate runs (fail safe: more tests, never fewer)."""
-    keep = {f for f in ops_files if f in OPS_ALWAYS}
-    keep |= {f for f in changed if f.startswith("tests/ops/") and f.endswith(".py") and f in ops_files}
-    for f in ops_files:
-        name = PurePosixPath(f).name
-        if f in keep or not ("guard" in name or "hotfix" in name):
-            continue
-        text = read(f) if read else None
-        if text is None or not text or any(_tests_file(text, c) for c in changed):
-            keep.add(f)
-    return sorted(keep)
-
-
 def _source_scan():
     """tests/ops/architecture/source_scan.py: the one reader of the timing marker (T-1709)."""
     spec = importlib.util.spec_from_file_location(
@@ -411,79 +177,24 @@ def backtest_inputs(read) -> set[str]:
     return out
 
 
-REBUILD_NOTE = ("the deploy queues the same-day rebuild when ideas or jobs restarts (python -m "
-                "backtest.core.stale_check --request in the jobs service, deploy/docker/Run-Docker.ps1; the jobs "
-                "scheduler then runs stale_check --rebuild as backtest_stale_rebuild); otherwise the after-close "
-                "chain's backtest_stale_rebuild rebuilds it")
+REBUILD_NOTE = ("the deploy queues the backtest rebuild when ideas or jobs restarts (python -m "
+                "backtest.core.stale_check --request in the jobs service, deploy/docker/Run-Docker.ps1): a request "
+                "after the morning cut-off is rebuilt by the after-close chain (core/jobs/loop.py rebuild_plan); until "
+                "then the Ideas cards show the previous build's figures labelled as such")
 
 
-def backtest_check(changed: list[str], read, held: bool) -> tuple[list[str], list[str]]:
-    """T-2269 (29 Oct: in-session hotfixes changed fingerprinted files, so 112/112 Desk verdicts were a version mismatch
-    until the night rebuild): (refusals, notes) for a change that touches a backtest fingerprint file. ``held`` = inside
-    the change freeze on a trading day (scripts/market_hours_guard.py): refused, naming the files. Off-market: a note
-    that the backtest is rebuilt. No override (none exists in the lane)."""
+def backtest_check(changed: list[str], read) -> list[str]:
+    """T-2269 / T-3802: the note for a change that touches a backtest fingerprint file (gate_store.py's own lists). Since
+    17 Nov 2026 it is allowed in session as well: a deploy only queues the rebuild."""
     hit = sorted(set(changed) & backtest_inputs(read))
     if not hit:
-        return [], []
-    files = ", ".join(hit)
-    if held:
-        return [f"{files}: in the backtest fingerprint (core/backtest/core/gate_store.py); changing it in session "
-                "makes every backtest result stale (every Desk verdict a version mismatch, no backtest figure) until the "
-                "night rebuild"], []
-    return [], [f"changes the backtest fingerprint ({files}): {REBUILD_NOTE}"]
-
-
-def plan(service: str, changed: list[str], read, listdir, diff: str = "", held: bool = True,
-         owner_approved: bool = False, commits: list[tuple[str, str]] | None = None,
-         tickets: dict[str, str] | None = None) -> dict:
-    """The whole decision. ``read(path)`` -> text of a repo-relative file (or ''); ``listdir(prefix, suffixes)`` ->
-    repo-relative files under prefix; ``held`` = inside the change freeze (default: held, fail closed);
-    ``owner_approved`` = T-2208 (see refusals()). ``commits`` / ``tickets`` = T-3376 (session_refusals(), applied when
-    held; main() always passes them). Returns {'refused': [...]} or the checks."""
-    bt_refused, bt_notes = backtest_check(changed, read, held)
-    refused = refusals(service, changed, diff, owner_approved) + bt_refused
-    if held and commits is not None:
-        refused += session_refusals(service, changed, commits, tickets or {})
-    if refused:
-        return {"refused": refused}
-    out: dict = {"service": service, "pytest": [], "pytest_timing": [], "run_dir": "", "node": [], "jscheck": [],
-                 "vitest": [], "vitest_all": False}
-    uncovered: list[str] = []
-    if service in PY_SUITE:
-        run_dir, tdir = PY_SUITE[service]
-        tests = {f[len(run_dir) + 1:]: read(f) for f in listdir(f"{run_dir}/{tdir}/", (".py",))
-                 if PurePosixPath(f).name.startswith("test_")}
-        chosen, unc = select_python(service, changed, tests)
-        uncovered += unc
-        timing = timing_files(tests)
-        out["run_dir"] = run_dir
-        out["pytest"] = [t for t in chosen if t not in timing]
-        out["pytest_timing"] = [t for t in chosen if t in timing]
-    if service in ("ideas", "web"):
-        # core/tests (ideas) holds the node tests of the Desk's shared logic, which the web image runs (T-1745)
-        node_tests = {f: read(f) for f in listdir("core/tests/", (".js",))}
-        chosen, unc = select_node(changed, node_tests)
-        out["node"] = chosen
-        out["jscheck"] = [f for f in changed if f.startswith(DESK_LOGIC) and f.endswith(".js")]
-        uncovered += unc
-    if service == "web":
-        files = listdir("core/web/", SRC_EXT)
-        sources = {f[len("core/web/"):]: read(f) for f in files
-                   if not f.startswith(("core/web/tests/e2e/", "core/web/node_modules/", "core/web/.next/"))}
-        vitest, unc = select_web(changed, sources)
-        out["vitest"] = vitest
-        out["vitest_all"] = bool(unc)   # no unit test reaches a changed file: every vitest file runs (never fewer)
-    if uncovered:
-        return {"refused": [f"{u}: no test reaches this file; a hotfix ships with a test that covers it"
-                            for u in uncovered]}
-    out["ops"] = ops_guards(changed, listdir("tests/ops/", (".py",)), read)
-    out["warn"] = bt_notes
-    return out
+        return []
+    return [f"changes the backtest fingerprint ({', '.join(hit)}): {REBUILD_NOTE}"]
 
 
 # ================================================================ T-2123: the change-impact gate (every release)
-# Owner 28-29 Oct 2026: "only mandatory tests ... gates and release under minutes; industry standard". The hotfix lane's
-# changed-area selection is the default for every change: impact() maps the changed paths to their areas and selects
+# Owner 28-29 Oct 2026: "only mandatory tests ... gates and release under minutes; industry standard". The changed-area
+# selection is the default for every change: impact() maps the changed paths to their areas and selects
 # the tests that reach them (Python through the import graph, web through the import graph to its vitest files, the
 # Desk's node tests and the PowerShell stubbed tests by name), plus the always-run lists of tests/impact-always.txt
 # (safety every time; integrity when a store schema changed; collector continuity when capture code changed). A
@@ -799,6 +510,186 @@ def impact(changed: list[str], read, listdir, diff: str = "", guards: tuple[str,
             "playwright": BROWSER_CONFIG if browser else "", "typecheck": WEB_TSCONFIG if typecheck else ""}
 
 
+# ================================================================ T-3802: which services an in-session deploy restarts
+# Owner, 17 Nov 2026 07:40-07:45: "Only collector deployment should be blocked in market hours ... Fix and optimize it."
+# Inside the session hold a gated deploy restarts only the app services the change REACHES (each Python image holds all
+# of core/, so the image inputs alone would restart every Python service, market-data included, for any core change):
+#   web     a change under core/web/ or core/config/ (its two COPY lines), not a test file
+#   ai      ai/ (not tests) and what its image copies from core (core/shared/__init__.py, core/shared/observability/,
+#           core/config/logging.yaml)
+#   Python  a changed core module some file of the service imports, directly or through others (the import graph), or
+#           a non-Python core file (config) that such a file names; jobs' own files are core/jobs/ plus every module
+#           core/config/batches.yaml runs; a data file no source names reaches its own service and jobs, or (outside
+#           every service's folder) every Python service (cannot tell)
+#   every image: the build recipe (compose.yaml, context-paths.txt, core/deploy/, core/requirements/, docs/designs/)
+# The collector (compose.feed.yaml, its own image) is never restarted by an app deploy: a change that reaches it waits for
+# `mm deploy collector` after the session. services.json `session` decides the rest: restart, or owner_reason
+# (market-data: only with the owner's written reason, a restart drops the live quote stream).
+SESSION = {s["name"]: s.get("session", "restart") for s in _SERVICES}
+APP = tuple(s["name"] for s in _SERVICES if s.get("project") != "feed")
+FEED = tuple(s["name"] for s in _SERVICES if s.get("project") == "feed")
+PY_SERVICES = tuple(s["name"] for s in _SERVICES if s["name"] not in ("web", "ai"))   # the core Python images (feed too)
+AI_FROM_CORE = ("core/shared/__init__.py", "core/config/logging.yaml")
+EVERY_IMAGE = ("deploy/docker/compose.yaml", "deploy/docker/context-paths.txt")
+EVERY_IMAGE_PREFIX = ("core/deploy/", "core/requirements/", "docs/designs/")
+BATCHES = "core/config/batches.yaml"
+_MODULE_LINE = re.compile(r"(?:^\s*module:\s*|python3?\s+-m\s+)([A-Za-z_][\w.]*)", re.M)
+
+
+def _entries(sources: dict[str, str], batches: str) -> dict[str, set[str]]:
+    """Each Python service's own source files: its services.json `owns` (no tests); jobs also every module batches.yaml
+    runs (`module:` rows and `python -m` commands)."""
+    by_name: dict[str, str] = {}
+    for f in sources:
+        for name in _module_of(f):
+            by_name.setdefault(name, f)
+    out = {svc: {f for f in sources if f.startswith(OWNED[svc]) and not _is_test(f)} for svc in PY_SERVICES}
+    if "jobs" in out:
+        out["jobs"] |= {by_name[m] for m in _MODULE_LINE.findall(batches) if m in by_name}
+    return out
+
+
+def reached_services(changed: list[str], sources: dict[str, str], batches: str = "") -> dict[str, list[str]]:
+    """{service: [the changed files that reach it]} for every service of services.json (app and feed). ``sources`` =
+    every .py file of core/ and ai/ at the deployed commit (repo path -> text); ``batches`` = its batches.yaml."""
+    rev = python_graph({f: t for f, t in sources.items() if f.startswith(("core/", "ai/"))})
+    entries = _entries(sources, batches)
+    out: dict[str, list[str]] = {s["name"]: [] for s in _SERVICES}
+
+    def hit(svc: str, f: str) -> None:
+        if f not in out[svc]:
+            out[svc].append(f)
+
+    for f in changed:
+        if not f or _is_test(f) or PurePosixPath(f).suffix.lower() == ".md":
+            continue
+        if f in EVERY_IMAGE or f.startswith(EVERY_IMAGE_PREFIX):
+            for svc in out:
+                hit(svc, f)
+            continue
+        if f == "deploy/docker/compose.feed.yaml":
+            for svc in FEED:
+                hit(svc, f)
+            continue
+        if f.startswith("core/web/") or f.startswith("core/config/"):
+            hit("web", f)
+        if f.startswith("ai/") or f in AI_FROM_CORE or (f.startswith("core/shared/observability/") and "/tests/" not in f):
+            hit("ai", f)
+        if not f.startswith("core/") or f.startswith("core/web/"):
+            continue
+        if f.endswith(".py"):
+            starts = {f}
+        else:
+            starts = {s for s, t in sources.items() if s.startswith("core/") and not _is_test(s) and _mentions(t, f)}
+            if f == BATCHES:
+                starts.add("core/jobs/loop.py")
+            if not starts:   # a data file no source names: its own service's (and jobs, which runs every package's
+                # tools); outside every service's own folder: cannot tell, so every Python service
+                own = [svc for svc in PY_SERVICES if f.startswith(OWNED[svc])]
+                for svc in (own + ["jobs"] if own else PY_SERVICES):
+                    if svc in out:
+                        hit(svc, f)
+                continue
+        reach: set[str] = set()
+        for s in starts:
+            reach |= _reach(s, rev)
+        for svc in PY_SERVICES:
+            if reach & entries[svc]:
+                hit(svc, f)
+    return out
+
+
+def session_plan(reach: dict[str, list[str]], requested: list[str], owner_reason: bool) -> dict:
+    """The in-session decision from reached_services(): {restart: [...], wait: {svc: why}, keep: {svc: why}} over the app
+    services in services.json order, plus the feed (collector) under wait when the change reaches it. ``requested`` =
+    the services the command named (empty = every app service the change reaches)."""
+    restart: list[str] = []
+    wait: dict[str, str] = {}
+    keep: dict[str, str] = {}
+    for svc in APP:
+        files = reach.get(svc) or []
+        if requested and svc not in requested:
+            keep[svc] = "not named" + (f" (the change reaches it: {files[0]})" if files else "")
+        elif not files:
+            keep[svc] = "no change reaches it"
+        elif SESSION.get(svc) == "owner_reason" and not owner_reason:
+            wait[svc] = (f"the change reaches it ({files[0]}); in session it restarts only with the owner's written "
+                         "reason (-OwnerReason), because a restart drops the live quote stream")
+        elif SESSION.get(svc) in ("restart", "owner_reason"):
+            restart.append(svc)
+        else:
+            wait[svc] = f"the change reaches it ({files[0]}); it is not restarted in session"
+    for svc in FEED:
+        if reach.get(svc):
+            wait[svc] = f"the change reaches it ({reach[svc][0]}); the collector changes only after the session"
+    return {"restart": restart, "wait": wait, "keep": keep}
+
+
+def _git_sources(repo: str, sha: str) -> tuple[dict[str, str], str]:
+    """Every .py of core/ and ai/ at ``sha`` (one `git cat-file --batch`), and its batches.yaml."""
+    import subprocess
+    ls = subprocess.run(["git", "-C", repo, "-c", "core.quotePath=false", "ls-tree", "-r", sha, "--", "core", "ai"],
+                        capture_output=True, text=True, encoding="utf-8", errors="replace", check=True)
+    want = []
+    for row in ls.stdout.splitlines():
+        meta, _, path = row.partition("\t")
+        if path.endswith(".py") and meta.split()[1:2] == ["blob"]:
+            want.append((meta.split()[2], path))
+    want.append(("", BATCHES))
+    batch_in = "".join(f"{blob or f'{sha}:{path}'}\n" for blob, path in want).encode()
+    cat = subprocess.run(["git", "-C", repo, "cat-file", "--batch"], input=batch_in, capture_output=True, check=True)
+    data, pos, texts = cat.stdout, 0, []
+    for _ in want:
+        nl = data.index(b"\n", pos)
+        header = data[pos:nl].split()
+        pos = nl + 1
+        if len(header) < 3 or header[1] == b"missing":
+            texts.append("")
+            continue
+        size = int(header[2])
+        texts.append(data[pos:pos + size].decode("utf-8", "replace"))
+        pos += size + 1
+    sources = {path: text for (blob, path), text in zip(want[:-1], texts[:-1])}
+    return sources, texts[-1]
+
+
+def main_session(a) -> int:
+    """SESSION lines for scripts/mm.ps1 (deploy / rollback inside the session hold): RESTART<TAB>services,
+    WAIT<TAB>svc<TAB>why, KEEP<TAB>svc<TAB>why, NOTE<TAB>text. Each running commit (svc=sha) is diffed against --sha.
+    Exit 0; 2 = git failed (the caller refuses: never restart on a guess)."""
+    import subprocess
+    running: dict[str, str] = {}
+    for item in a.running or []:
+        svc, _, sha = item.partition("=")
+        if svc and sha:
+            running[svc] = sha
+    try:
+        sources, batches = _git_sources(a.repo, a.sha)
+        changed_by_base: dict[str, list[str]] = {}
+        for base in sorted(set(running.values())):
+            d = subprocess.run(["git", "-C", a.repo, "diff", "--name-only", base, a.sha], capture_output=True, text=True,
+                               encoding="utf-8", errors="replace", check=True)
+            changed_by_base[base] = [ln.strip() for ln in d.stdout.splitlines() if ln.strip()]
+    except (subprocess.CalledProcessError, OSError, ValueError) as exc:
+        print(f"ERROR\tgit: {exc}")
+        return 2
+    # each service against the commit it runs; one with no record (not running) against the most common one
+    per_base = {base: reached_services(changed, sources, batches) for base, changed in changed_by_base.items()}
+    common = max(running.values(), key=list(running.values()).count) if running else ""
+    reach = {s["name"]: (per_base.get(running.get(s["name"], common)) or {}).get(s["name"], []) for s in _SERVICES}
+    requested = [s for s in (a.service or []) if s]
+    plan = session_plan(reach, requested, a.owner_reason)
+    print(f"RESTART\t{' '.join(plan['restart'])}")
+    for svc, why in plan["wait"].items():
+        print(f"WAIT\t{svc}\t{why}")
+    for svc, why in plan["keep"].items():
+        print(f"KEEP\t{svc}\t{why}")
+    every = sorted({f for files in changed_by_base.values() for f in files})
+    for note in backtest_check(every, lambda rel: sources.get(rel, "")):
+        print(f"NOTE	{note}")
+    return 0
+
+
 def _fs(root: Path):
     def read(rel: str) -> str:
         try:
@@ -819,22 +710,16 @@ def _fs(root: Path):
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="hotfix_plan")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    p = sub.add_parser("plan")
-    p.add_argument("--root", required=True, help="the exported tree of the commit")
-    p.add_argument("--service", required=True)
-    p.add_argument("--changed", required=True, help="file with one changed repo-relative path per line")
-    p.add_argument("--diff", help="file with the unified diff base..sha")
-    p.add_argument("--off-market", action="store_true", help="T-2269: outside the change freeze (default: held)")
-    p.add_argument("--owner-approved", action="store_true",
-                   help="T-2208: the owner gave a reason (mm.ps1 hotfix -OwnerReason): lifts market-data's capture "
-                        "refusal only")
-    p.add_argument("--log", help="T-3376: git log --format='%%H%%x1f%%B%%x1e' base..sha (in session: none = refused)")
-    p.add_argument("--board", help="T-3376: the board (docs/board.json) whose titles carry P0/P1; default <root>'s")
     b = sub.add_parser("backtest", help="T-2269: does base..sha touch the backtest fingerprint (scripts/mm.ps1 deploy)")
     b.add_argument("--repo", required=True)
     b.add_argument("--base", required=True, help="the last good deployed SHA (local-data/deploy-smoke/last-good.txt)")
     b.add_argument("--sha", required=True)
-    b.add_argument("--off-market", action="store_true", help="outside the change freeze (default: held)")
+    w = sub.add_parser("session", help="T-3802: the services an in-session deploy restarts (scripts/mm.ps1)")
+    w.add_argument("--repo", required=True)
+    w.add_argument("--sha", required=True, help="the commit to deploy (or roll back to)")
+    w.add_argument("--running", action="append", help="<service>=<the commit it runs now> (desired-stack record)")
+    w.add_argument("--service", action="append", help="a service the command named (none = every one it reaches)")
+    w.add_argument("--owner-reason", action="store_true", help="T-2208: the owner gave a reason (market-data may restart)")
     q = sub.add_parser("impact", help="T-2123: the change-impact gate's plan (every area)")
     q.add_argument("--root", required=True, help="the exported tree of the commit")
     q.add_argument("--changed", required=True, help="file with one changed repo-relative path per line")
@@ -847,35 +732,12 @@ def main(argv: list[str] | None = None) -> int:
         return main_impact(root, a)
     if a.cmd == "backtest":
         return main_backtest(a)
-    changed = [ln.strip() for ln in Path(a.changed).read_text(encoding="utf-8").splitlines() if ln.strip()]
-    diff = Path(a.diff).read_text(encoding="utf-8", errors="replace") if a.diff else ""
-    read, listdir = _fs(root)
-    # T-3376: the CLI always applies the session rule when held; no log = no commit known = refused (fail closed)
-    commits = parse_log(Path(a.log).read_text(encoding="utf-8", errors="replace")) if a.log else []
-    board = Path(a.board) if a.board else root / "docs" / "board.json"
-    try:
-        tickets = board_titles(board.read_text(encoding="utf-8"))
-    except OSError:
-        tickets = {}
-    result = plan(a.service, changed, read, listdir, diff, held=not a.off_market, owner_approved=a.owner_approved,
-                  commits=commits, tickets=tickets)
-    if "refused" in result:
-        for r in result["refused"]:
-            print(f"REFUSED\t{r}")
-        return 3
-    for key in ("service", "run_dir"):
-        print(f"{key.upper()}\t{result[key]}")
-    for w in result.get("warn", []):
-        print(f"WARN\t{w}")
-    for key in ("pytest", "pytest_timing", "node", "jscheck", "ops"):
-        print(f"{key.upper()}\t{' '.join(result[key])}")
-    print(f"VITEST\t{'ALL' if result['vitest_all'] else ' '.join(result['vitest'])}")
-    return 0
+    return main_session(a)
 
 
 def main_backtest(a) -> int:
-    """T-2269: the deploy's question, on the same diff as the hotfix lane (last good deploy .. sha) and the commit's own
-    gate_store.py. Prints REFUSED / NOTE lines; exit 3 refused, 0 otherwise, 2 git failed."""
+    """T-2269: the deploy's note, on the diff last good deploy .. sha and the commit's own gate_store.py. Prints NOTE
+    lines; exit 0, 2 git failed. Since T-3802 never a refusal (in session too)."""
     import subprocess
     git = lambda *args: subprocess.run(["git", "-C", a.repo, *args], capture_output=True, text=True,  # noqa: E731
                                        encoding="utf-8", errors="replace")
@@ -884,14 +746,10 @@ def main_backtest(a) -> int:
         print(f"ERROR\tgit: {(diff.stderr or store.stderr).strip()}")
         return 2
     changed = [ln.strip() for ln in diff.stdout.splitlines() if ln.strip()]
-    refused, notes = backtest_check(changed, lambda rel: store.stdout if rel == GATE_STORE else "", not a.off_market)
-    for r in refused:
-        print(f"REFUSED\t{r}")
-    for n in notes:
+    notes = backtest_check(changed, lambda rel: store.stdout if rel == GATE_STORE else "")
+    for n in notes or ["no backtest fingerprint file changed since the last good deploy"]:
         print(f"NOTE\t{n}")
-    if not refused and not notes:
-        print("NOTE\tno backtest fingerprint file changed since the last good deploy")
-    return 3 if refused else 0
+    return 0
 
 
 def _load_cache(path: str | None) -> dict | None:

@@ -28,18 +28,15 @@ param(
     # R-106 (owner 17 Oct): build and deploy exactly this commit (the one the full release gate passed), not whatever
     # HEAD is now. Default: HEAD.
     [string]$Ref = '',
-    # T-1130 (owner 20 Oct: "keeping other systems running so we don't lose market data at any cost"): on a trading day
-    # in the change freeze (08:15-15:45 IST, T-1487) a full up/build/down and any rebuild of the capture services are
-    # refused. T-1487: one other service only with -HotfixEvidence (the folder scripts/mm.ps1 hotfix passes after
-    # hotfix-check.sh PASSED for this SHA and service) or as a -ReuseImages rollback to a smoke-passed commit
-    # (DeployEvidence.ps1). -AllowInSession overrides for an emergency the owner asked for and needs -Reason (kept in
-    # deploy-log.tsv). -Now tests the rule at a given time.
+    # T-1130 (owner 20 Oct: "keeping other systems running so we don't lose market data at any cost") and T-3802 (owner
+    # 17 Nov 2026: only the collector deploy is blocked in market hours): on a trading day inside the session hold
+    # (deploy\ops.conf FREEZE_START/END) a whole-stack up/build/down is refused; named app services restart with a passed
+    # gate of this commit or as a -ReuseImages rollback to a smoke-passed commit (DeployEvidence.ps1). -AllowInSession
+    # overrides for an emergency the owner asked for and needs -Reason (kept in deploy-log.tsv). -Now tests the rule.
     [switch]$AllowInSession,
     [string]$Reason = '',
-    [string]$HotfixEvidence = '',
-    # T-2208: the owner's reason for an in-session market-data fix (scripts\mm.ps1 hotfix <sha> market-data -OwnerReason);
-    # lifts the capture refusal for that one emergency_hotfix service only, with its passed hotfix evidence (or the
-    # automatic reuse rollback). Never the collector (feed-up has no override) and never jobs.
+    # T-2208: the owner's written reason for restarting market-data in session (services.json session owner_reason;
+    # scripts\mm.ps1 deploy ... -OwnerReason). Never the collector (feed-up has no override).
     [string]$EmergencyReason = '',
     [string]$Now = '',
     # T-1137 (owner 20 Oct: "localhost for you and production docker build for me to debug"): 'dev' is a second, separate
@@ -124,7 +121,6 @@ if ($DryRun) {
     return
 }
 # ── T-1130: market data capture keeps running through any deploy during the session (one hold rule, MarketHoursHold.ps1) ──
-$CaptureServices = Get-MmServices -Kind capture   # live ticks/bars/gap refill; the scheduled Kite archive jobs
 # T-2123 (review 26 Oct #7): the test clock is honoured only under tests. MM_TEST_CLOCK=1 (the tests' marker, which also
 # lets scripts/market_hours_guard.py read MM_NOW) refuses every production change unless a test passes its own lock
 if ($Action -in @('up', 'build', 'down', 'feed-up', 'feed-down') -and $Stack -eq 'prod' -and "$env:MM_TEST_CLOCK" -eq '1' -and $LockName -eq 'Global\MarketMind-RunDocker') {
@@ -155,27 +151,25 @@ if ($Action -eq 'feed-down' -and $Stack -eq 'prod') {
 }
 if ($Action -in @('up', 'build', 'down') -and $Stack -eq 'prod') {
     . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
-    # T-1487 / T-1521: the change freeze from deploy\ops.conf (the window every gate and deploy entry reads), not the
-    # nightly scripts' 08:45 maintenance hold
+    # T-1487 / T-1521: the session hold from deploy\ops.conf (the window every gate and deploy entry reads).
+    # T-3802 (owner 17 Nov 2026: only the collector deploy is blocked in market hours): inside it the named app services
+    # restart with a passed gate of this commit (scripts\mm.ps1 deploy picks the services the change reaches);
+    # market-data only with the owner's reason; never a whole-stack up/build/down (it would restart market-data and
+    # recreate every container); the collector is its own project (refused above).
     $hold = Get-ChangeFreezeHold -Now $Now
     if ($hold.Held) {
         $when = "$($hold.Clock) IST on trading day $($hold.Day) ($($hold.Calendar))"
         if (-not $AllowInSession) {
             if ($Action -eq 'down') { throw "T-1130: 'down' refused at ${when}: it would stop market-data capture. Wait for $($hold.End) IST." }
-            if ($Service.Count -eq 0) { throw "T-1130: a full '$Action' refused at ${when}: it would rebuild/restart market-data capture. Hotfix one service: scripts\mm.ps1 hotfix <sha> <service>, or wait for $($hold.End) IST." }
-            # T-2208: one emergency_hotfix service (market-data) with the owner's reason goes on to the decision below
-            $emergencyOne = "$EmergencyReason".Trim() -and $Service.Count -eq 1 -and $Service[0] -in @(Get-MmServices -Kind emergency)
-            $hit = @($Service | Where-Object { $_ -in $CaptureServices -and -not $emergencyOne })
-            if ($hit) { throw "T-1130: $($hit -join ', ') capture market data and are not rebuilt or restarted at $when. Wait for $($hold.End) IST." }
+            if ($Service.Count -eq 0) { throw "T-1130: a whole-stack '$Action' refused at ${when}: it would restart market-data. Deploy the changed services: scripts\mm.ps1 deploy <sha> (it restarts only the services the change reaches), or wait for $($hold.End) IST." }
         }
-        # T-1487: one in-session lane. Root cause of 23 Oct: fee655e6 was refused by mm hotfix at 10:56 and went live at
-        # 11:06 through this -Service path, which in session only printed a notice.
+        # T-1487: never a gate-less restart in session (23 Oct: fee655e6 went live through -Service with no gate log)
         $holdSha = Resolve-MmFullSha -Repo (Join-Path $PSScriptRoot '..\..') -Ref $(if ($Ref) { $Ref } else { 'HEAD' })
-        $decision = Get-MmInSessionDecision -Service $Service -FullSha $holdSha -HotfixEvidence $HotfixEvidence -ReuseImages:$ReuseImages `
-            -AllowInSession:$AllowInSession -Reason $Reason -LocalData $LocalData -When "at $when" -EmergencyReason $EmergencyReason
+        $decision = Get-MmInSessionDecision -Service $Service -FullSha $holdSha -ReuseImages:$ReuseImages -AllowInSession:$AllowInSession `
+            -Reason $Reason -LocalData $LocalData -When "at $when" -EmergencyReason $EmergencyReason -Repo (Join-Path $PSScriptRoot '..\..')
         if (-not $decision.Allowed) { throw $decision.Message }
         $DeployLane = $decision.Lane; $DeployEvidence = $decision.Evidence
-        Write-Host "Market hours ($when): $($decision.Lane) of $(if ($Service.Count) { $Service -join ', ' } else { 'the whole stack' }) ($($decision.Evidence)); capture services keep running." -ForegroundColor Yellow
+        Write-Host "In session ($when): $($decision.Lane) of $($Service -join ', ') ($($decision.Evidence)); every other service and the collector keep running." -ForegroundColor Yellow
     }
 }
 $smokeFailed = $false   # T-1133: set by the post-deploy smoke
@@ -188,7 +182,7 @@ if ($Action -in @('up', 'build', 'down', 'snapshot', 'ai-on', 'ai-off', 'feed-up
     if ($LockWaitMinutes -gt 0) { $lockMinutes = $LockWaitMinutes }
     # T-3796: a timed-out wait changed nothing (no image, no container): one plain line and its own exit code, so
     # scripts\mm.ps1 says "never started" and does not roll back
-    $lockHolder = if ($Action -eq 'snapshot') { 'the nightly snapshot' } elseif ($Action -in @('feed-up', 'feed-down')) { "a collector deploy or the night rest (Run-Docker $Action)" } else { "a deploy, rollback or hotfix (Run-Docker $Action$(if ($Ref) { " of $Ref" }))" }
+    $lockHolder = if ($Action -eq 'snapshot') { 'the nightly snapshot' } elseif ($Action -in @('feed-up', 'feed-down')) { "a collector deploy or the night rest (Run-Docker $Action)" } else { "a deploy or rollback (Run-Docker $Action$(if ($Ref) { " of $Ref" }))" }
     try { $runDockerLock = Enter-RunDockerLock -Action $Action -WaitMinutes $lockMinutes -Name $LockName -Holder $lockHolder }
     catch [System.TimeoutException] { Write-Host "LOCK WAIT TIMED OUT: $($_.Exception.Message)"; exit $RunDockerLockTimeoutExit }
 }
@@ -794,7 +788,7 @@ try {
         Remove-Item -LiteralPath $maintenance -ErrorAction SilentlyContinue
     }
     if ($composeExit -ne 0) { throw "docker compose $Action failed with exit code $composeExit" }
-    # T-3533: every production up (deploy, rollback, hotfix, start-desired) re-applies the ai host firewall; a skipped
+    # T-3533: every production up (deploy, rollback, start-desired) re-applies the ai host firewall; a skipped
     # compose up too (T-1707), since the VM loses the rule when Docker Desktop restarts
     if ($Action -eq 'up' -and $Stack -eq 'prod') {
         [void](Set-MmAiHostFirewall -Project $Project -RepoRoot $repoRoot -AiContainer "$($env:MARKETMIND_NAME_PREFIX)-ai")
@@ -812,7 +806,7 @@ try {
         # $LASTEXITCODE = -1, which a caller's "exit $LASTEXITCODE" turned into exit 127 in Git Bash after a good deploy
         $scheduler = @(& docker ps --filter "label=com.docker.compose.project=$Project" --filter 'label=com.docker.compose.service=jobs' --format '{{.Names}}')[0]
         # owner 20 Oct (jobs at 400% CPU): only a deploy that can change the backtest version (a full one, or the
-        # ideas / jobs services) checks it; a web-only hotfix never starts a rebuild
+        # ideas / jobs services) checks it; a web-only deploy never starts a rebuild
         # T-1707: and only when ideas or jobs was really recreated (a full up keeps unchanged services running)
         $touched = if ($null -ne $RestartedServices) { @($RestartedServices) } elseif ($Service.Count -gt 0) { @($Service) } else { @($AllServices) }
         $btCovered = @($touched | Where-Object { $_ -in @('ideas', 'jobs') }).Count -gt 0
