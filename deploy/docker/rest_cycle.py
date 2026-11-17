@@ -1881,6 +1881,15 @@ VM_SWITCH_MINUTES = 10           # deploy/ops.conf WSL_VM_SWITCH_MINUTES when un
 VM_SIZE = [console_python(), str(Path(__file__).resolve()), "vm-size"]
 
 
+def vm_switch_on(conf: dict, env=None) -> bool:
+    """deploy/ops.conf WSL_VM_SWITCH_ENABLED (on for the owner's PC), unless this machine's own environment says
+    MM_WSL_VM_SWITCH=0 (another Windows checkout whose WSL must keep its size; a user environment variable, so the
+    watchdog's scheduled task sees it too)."""
+    if str((os.environ if env is None else env).get("MM_WSL_VM_SWITCH", "")).strip() == "0":
+        return False
+    return conf_flag(conf, "WSL_VM_SWITCH_ENABLED", False)
+
+
 def wslconfig_path() -> Path:
     return Path(os.environ.get("USERPROFILE") or Path.home()) / ".wslconfig"
 
@@ -2054,8 +2063,8 @@ def do_vm_size(host, *, conf: dict | None = None, schedule=POLICY.READ, state_di
     def row(result: str, reason: str, **extra) -> None:
         log_row(state_dir, {"at": host.now().isoformat(), "event": VM_SIZE_EVENT, "session": part["day"],
                             "part": part["part"], "result": result, "by": by, "reason": reason[:300], **extra})
-    if not conf_flag(conf, "WSL_VM_SWITCH_ENABLED", False):
-        host.say("WSL size: switching is off (deploy/ops.conf WSL_VM_SWITCH_ENABLED=0): the VM keeps its size")
+    if not vm_switch_on(conf):
+        host.say("WSL size: switching is off on this machine (deploy/ops.conf WSL_VM_SWITCH_ENABLED=0 or MM_WSL_VM_SWITCH=0): the VM keeps its size")
         return 0
     if sizes is None:
         row("refused", "deploy/ops.conf WSL_VM_SESSION_* / WSL_VM_NIGHT_* is missing or not a whole number")
@@ -2191,7 +2200,7 @@ def vm_size_step(state: dict, new_state: dict, conf: dict, now: float, *, schedu
     def no(why: str) -> dict:
         return {**note, "reason": why}
     sizes = vm_sizes(conf)
-    if not conf_flag(conf, "WSL_VM_SWITCH_ENABLED", False) or sizes is None:
+    if not vm_switch_on(conf) or sizes is None:
         return no("switching is off or deploy/ops.conf has no sizes (WSL_VM_SWITCH_ENABLED, WSL_VM_SESSION_*, WSL_VM_NIGHT_*)")
     part = vm_part(when, conf, schedule)
     refused = vm_refusal(part, _conf_minutes(conf, "WSL_VM_SWITCH_MINUTES", VM_SWITCH_MINUTES))

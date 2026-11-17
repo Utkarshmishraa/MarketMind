@@ -143,7 +143,9 @@ def test_t3804_the_size_warning_reads_the_size_of_the_part_of_the_day():
     conf = {"WSL_VM_NIGHT_MEMORY_MB": str(VM_MB), "VM_FREE_INCIDENT_MB": "1024"}
     session = {"part": "session", "memory_mb": SESSION_VM_MB}
     night = {"part": "night", "memory_mb": VM_MB}
-    # in session the session size is right (the old check warned all session) ...
+    # in session the session size is right (the old check warned all session), although the live limits there sum above
+    # it (14,304 MB with the reserve against 12,288: accepted by the lead 17 Nov, limits are ceilings, the measured peaks
+    # fit): the warning compares the VM with the part of the day's size only, never the limits ...
     assert "size_warning" not in WD.vm_memory_state(8000.0, SESSION_VM_MB * 0.975, conf, session)
     # ... and the night size in session means the morning switch did not happen (Windows lacks its room)
     big = WD.vm_memory_state(8000.0, VM_MB * 0.975, conf, session)["size_warning"]

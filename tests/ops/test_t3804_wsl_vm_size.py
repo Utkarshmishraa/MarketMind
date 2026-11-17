@@ -319,6 +319,13 @@ def test_the_watchdog_runs_the_step_and_raises_its_incident_and_mm_has_the_hand_
     src = (ROOT / "deploy" / "docker" / "watchdog.py").read_text(encoding="utf-8")
     body = src.split("rest_incidents = rest_incident_actions(rest_note)", 1)[1].split("report = {", 1)[0]
     assert "REST.vm_size_step(" in body and 'rest_incidents.append(vm_size_note["incident"])' in body
-    assert "vm_total_fn=vm_total_mb if live else None" in src   # the heavy profile asks the VM size
+    assert "vm_size_fn=vm_size_live if live else None" in src   # the heavy profile asks the VM size
+    assert "vm_size_fn=vm_size_live)" in src                     # ... also the deploy's --jobs-cpus step
+
+
+def test_another_machine_turns_the_switch_off_in_its_own_environment():
+    assert rc.vm_switch_on(CONF, env={}) and rc.vm_switch_on(CONF, env={"MM_WSL_VM_SWITCH": "1"})
+    assert not rc.vm_switch_on(CONF, env={"MM_WSL_VM_SWITCH": "0"})
+    assert not rc.vm_switch_on({**CONF, "WSL_VM_SWITCH_ENABLED": "0"}, env={})
     mm = (ROOT / "scripts" / "mm.ps1").read_text(encoding="utf-8")
     assert "'vm-size'" in mm and "rest_cycle.py" in mm

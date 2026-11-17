@@ -816,7 +816,10 @@ switches before it starts the stack; the watchdog switches after the collector's
 night rest does, WSL + Docker Desktop restarted, app stack started again, collector stays at rest); `mm rest` switches
 before the nightly suite. Never inside the session window or within WSL_VM_SWITCH_MINUTES of it (refused, no override).
 A failed or refused switch: one `vm_size` row in `local-data\docker\watchdog\rest-log.jsonl`, one incident row, the
-stack keeps the size it has, the next allowed moment tries again. `WSL_VM_SWITCH_ENABLED=0` turns it off.
+stack keeps the size it has, the next allowed moment tries again. `WSL_VM_SWITCH_ENABLED=0` turns it off everywhere
+(it stays 1 for the owner's PC). Another Windows machine whose WSL must keep its size turns it off for itself only, then
+restarts its watchdog task or opens a new console: `[Environment]::SetEnvironmentVariable('MM_WSL_VM_SWITCH', '0', 'User')`
+(undo: the same with `$null`).
 
 ```powershell
 # by hand, off-market only (the same function: stops the stack if it runs, restarts WSL + Docker, starts it again)

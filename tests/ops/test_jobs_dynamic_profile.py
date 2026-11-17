@@ -51,13 +51,14 @@ class FakeDocker:
 
 
 NIGHT_VM_MB = float(CONF["WSL_VM_NIGHT_MEMORY_MB"]) * 0.975   # T-3804: the kernel shows a little less than .wslconfig
+BIG_VM = (NIGHT_VM_MB, 24)   # a night-size VM with room for every heavy CPU (the clamp has its own test)
 
 
-def step(tmp_path, at, rows, *, heavy="", ram=50.0, used=1000.0, state=None, vm=NIGHT_VM_MB):
+def step(tmp_path, at, rows, *, heavy="", ram=50.0, used=1000.0, state=None, vm=BIG_VM):
     docker, new_state = FakeDocker(), {}
     note, actions = wd.jobs_cpu_step(rows, state or {}, new_state, CONF, at.timestamp(), blocked="", dry_run=False,
                                      state_dir=tmp_path, docker=docker, heavy_fn=lambda: heavy,
-                                     windows_used_fn=lambda: ram, memory_used_fn=lambda: used, vm_total_fn=lambda: vm)
+                                     windows_used_fn=lambda: ram, memory_used_fn=lambda: used, vm_size_fn=lambda: vm)
     return note, docker.calls, new_state
 
 
@@ -96,11 +97,37 @@ def test_t3804_the_heavy_profile_needs_the_night_size_of_the_wsl_vm(tmp_path):
     # after-close switch reaches the night size (or when the size is unknown) a heavy job stays at OFF_IDLE, one line.
     rows = container(N["JOBS_CPUS_OFF_MARKET"], N["JOBS_MEMORY_MB"])
     session_vm = float(CONF["WSL_VM_SESSION_MEMORY_MB"]) * 0.975
-    for vm in (session_vm, None):
+    for vm in ((session_vm, 12), None):
         note, calls, _ = step(tmp_path, NIGHT, rows, heavy="due in the after-close chain: backtest_run", vm=vm)
         assert note["profile"] == "OFF_IDLE" and "not the night size" in note["held"] and calls == []
     note, calls, _ = step(tmp_path, NIGHT, rows, heavy="due in the after-close chain: backtest_run")
     assert note["profile"] == "OFF_HEAVY" and calls == update(N["JOBS_CPUS_HEAVY"], N["JOBS_MEMORY_HEAVY_MB"])
+
+
+def test_t3804_the_heavy_profile_asks_for_no_more_cpus_than_the_vm_has_and_says_so(tmp_path):
+    # JOBS_CPUS_HEAVY 18 (owner's value, untouched) in the 16-CPU night VM: `docker update --cpus 18` would be refused
+    rows = container(N["JOBS_CPUS_OFF_MARKET"], N["JOBS_MEMORY_MB"])
+    note, calls, _ = step(tmp_path, NIGHT, rows, heavy="running: backtest_run", vm=(NIGHT_VM_MB, 16))
+    assert note["profile"] == "OFF_HEAVY" and calls == update(16, N["JOBS_MEMORY_HEAVY_MB"])
+    assert note["clamped"] == ("Heavy profile limited to what the WSL VM has: 16 CPUs instead of JOBS_CPUS_HEAVY 18 "
+                               "(the WSL VM has 16).")
+    assert rows_of(tmp_path)[-1]["clamped"] == note["clamped"]                 # the rest-log row says it too
+    code, line = wd.jobs_cpus_now(NIGHT.timestamp(), inspect_fn=lambda: rows, conf=CONF, state_dir=tmp_path,
+                                  docker=FakeDocker(), heavy_why="the rebuild starts next", windows_used_fn=lambda: 40.0,
+                                  memory_used_fn=lambda: 300.0, vm_size_fn=lambda: (NIGHT_VM_MB, 16))
+    assert code == 0 and "16 CPUs instead of JOBS_CPUS_HEAVY 18" in line          # the deploy's one plain line
+    assert "clamped" not in step(tmp_path, NIGHT, rows, heavy="running: backtest_run")[0]   # enough CPUs: no clamp
+
+
+def test_t3804_the_heavy_memory_never_exceeds_the_vm_minus_the_docker_reserve():
+    idle = wd.jobs_cpu_target(NIGHT, CONF)
+    conf = {**CONF, "JOBS_MEMORY_HEAVY_MB": "22000"}   # a heavy ceiling above what the VM can give
+    out = wd.heavy_target(idle, conf, "running: backtest_run", 40.0, (22000.0, 16))
+    room = 22000 - float(CONF["VM_DOCKER_RESERVE_MB"])
+    assert out["profile"] == "OFF_HEAVY" and out["memory_mb"] == room
+    assert f"{room:g} MB instead of JOBS_MEMORY_HEAVY_MB 22000" in out["clamped"]
+    plain = wd.heavy_target(idle, CONF, "running: backtest_run", 40.0, (22000.0, 24))
+    assert plain["memory_mb"] == N["JOBS_MEMORY_HEAVY_MB"] and plain["cpus"] == N["JOBS_CPUS_HEAVY"] and "clamped" not in plain
 
 
 def test_off_market_without_a_heavy_job_stays_idle(tmp_path):
@@ -149,7 +176,7 @@ def test_the_deploy_step_gives_the_rebuild_the_heavy_profile_off_market_only(tmp
         code, line = wd.jobs_cpus_now(at.timestamp(), inspect_fn=lambda: rows, conf=CONF, state_dir=tmp_path,
                                       docker=docker, heavy_why="the deploy's backtest rebuild starts next",
                                       windows_used_fn=lambda: 40.0, memory_used_fn=lambda: 300.0,
-                                      vm_total_fn=lambda: NIGHT_VM_MB)
+                                      vm_size_fn=lambda: BIG_VM)
         return code, line, docker.calls
     small = container(N["JOBS_CPUS_SESSION"], N["JOBS_MEMORY_MB"])
     code, line, calls = now_at(NIGHT, small)

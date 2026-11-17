@@ -1000,7 +1000,16 @@ override; the collector is stopped only by the rest's own stop; a failed or refu
 the size it has (a failed restart puts the earlier `.wslconfig` back and starts the stack again), writes one `vm_size`
 row in `rest-log.jsonl`, raises one `wsl-vm-size` incident (System > Health) and is tried again at the next allowed
 moment (the watchdog: 30 min apart, at most 3 per part of the day; then the morning start or the rest). A non-trading day
-keeps the night size. By hand, off-market: `scripts\mm.ps1 vm-size`. Off: `WSL_VM_SWITCH_ENABLED=0`.
+keeps the night size. By hand, off-market: `scripts\mm.ps1 vm-size`. Off: `WSL_VM_SWITCH_ENABLED=0`, or on one
+other machine only its user environment variable `MM_WSL_VM_SWITCH=0`.
+
+Known gap, accepted (lead, 17 Nov 2026): in session the live containers' limits (web 512, broker 1024, ideas 4096, trades
+352, market-data 640, jobs 4608 at its session limit, ai 1024, collector 1024 = 13,280 MB) plus the 1,024 MB Docker
+reserve are 14,304 MB against the 12,288 MB session VM (992 MB over without ai). Limits are ceilings: the check is the
+measured peaks, 4,722 + 4,608 + 1,024 + 1,536 test headroom = 11,890 MB, which fit (tests/ops/test_memory_budget.py);
+the size warning compares the VM with the part of the day's size only, so this gap raises no warning. The heavy jobs
+profile asks for at most the VM's CPUs and its memory minus the Docker reserve (JOBS_CPUS_HEAVY 18 in the 16-CPU night
+VM gives 16, one plain `clamped` line in the jobs row of the rest log).
 
 The live services keep their limits (none is lowered: a session must never be starved); the budget counts their
 measured peaks. Only jobs is lowered, and it cannot overlap the tests: the shared heavy-work lock (`scripts/heavy-run.sh`
