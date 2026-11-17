@@ -76,8 +76,8 @@ export function historyCards({history, fallback = null, schedule = null}) {
 function sharedCards(account) {
   return [
     {id: 'day-review', title: 'Your day vs the ideas', body: <DayVsIdeas account={account} />},
-    // T-3397 (owner 12 Nov 2026): Kite's charges of today's fills against our charges model
-    {id: 'charges', title: 'Charges check · today', body: <ChargesCheck />},
+    // T-3397 (owner 12 Nov 2026): Kite's charges of today's fills against our charges model; T-3849: of the chosen account
+    {id: 'charges', title: 'Charges check · today', body: <ChargesCheck account={account} />},
     // owner 11 Nov 2026 (the old History range): any span of closed trades, older than Today's 30 days too
     {id: 'range', title: 'Trades in a range', w: 2, body: <RangeTrades account={account} />},
   ];
