@@ -18,7 +18,7 @@ from types import SimpleNamespace
 import pytest
 
 from ideas import clock as clk
-from ideas.ideas import liquidity, monitor, ws_quotes
+from ideas.ideas import liquidity, monitor, monitor_build, ws_quotes
 from ideas.ideas.router import monitor_view
 from ideas.ideas.router import shared as router_shared
 from ideas.tests.test_monitor_links import at, position
@@ -149,12 +149,12 @@ def test_worker_pass_refreshes_the_exit_quotes(monkeypatch):
 
 
 def _count_builds(monkeypatch) -> list:
-    calls, real = [], monitor.build_monitor
+    calls, real = [], monitor_build.build_monitor
 
     async def counted(*a, **k):
         calls.append(1)
         return await real(*a, **k)
-    monkeypatch.setattr(monitor, "build_monitor", counted)
+    monkeypatch.setattr(monitor_build, "build_monitor", counted)
     return calls
 
 

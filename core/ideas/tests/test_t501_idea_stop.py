@@ -1,6 +1,6 @@
 """T-501 (T-389): an unlinked open fill on an approved idea's contract with no stop of its own shows the idea's stop,
 labelled "idea stop (not yours)", reference only. SIMULATED rows."""
-from ideas.ideas.monitor import inherited_idea_stop
+from ideas.ideas.monitor_positions import inherited_idea_stop
 
 POS = {"id": "p1", "status": "OPEN", "tradingsymbol": "NIFTY26O2023000PE", "risk_now": {"stop": None}, "levels": {}}
 LINK = {"link_id": "l1", "idea_id": "i1", "state": "WAITING_ENTRY", "tradingsymbol": "NIFTY26O2023000PE",

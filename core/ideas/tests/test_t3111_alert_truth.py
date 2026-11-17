@@ -18,7 +18,7 @@ from ideas import alert_history
 from ideas.alert_history import AlertHistory, default_source, default_states, idea_contracts
 from ideas.alerts import service
 from ideas.alerts.facts import LIQUIDITY_WORSENED
-from ideas.ideas import liquidity, monitor, quiet_log
+from ideas.ideas import liquidity, monitor, monitor_build, monitor_cards, quiet_log
 from ideas.ideas.store import IdeaStore
 from ideas.inbox import ALERT_ONLY, LAPSED, hold_note
 
@@ -106,7 +106,7 @@ def test_a_real_no_bid_with_a_good_lookup_still_fires(store):
 
 def test_a_quote_without_a_side_is_still_found_by_its_tradingsymbol(monkeypatch):
     """The found cause of the 10:35:13 burst's words: a quote without option_type makes a one-row chain under the key ''."""
-    monkeypatch.setattr(monitor, "option_quality", lambda: {"max_bid_ask_spread_percent": 2.0, "min_option_volume": 100,
+    monkeypatch.setattr(monitor_build, "option_quality", lambda: {"max_bid_ask_spread_percent": 2.0, "min_option_volume": 100,
                                                             "min_option_oi": 500})
     quote = {"tradingsymbol": "X26NOV100CE", "source": "KITE_WS_LIVE", "timestamp": (T0 - timedelta(seconds=1)).isoformat(),
              "lot_size": 1000, "strike": None, "option_type": None,
@@ -119,7 +119,7 @@ def test_a_quote_without_a_side_is_still_found_by_its_tradingsymbol(monkeypatch)
         return {"X26NOV100CE": (quote, None)}
     state = {"active": [{"position_id": "P1", "key": "P1", "tradingsymbol": "X26NOV100CE", "lot_size": 1000, "quantity": 1000,
                          "side": "BUY", "ltp": 10.0, "underlying": "X"}], "pending": []}
-    asyncio.run(monitor._exit_values(state, quotes, T0))
+    asyncio.run(monitor_build._exit_values(state, quotes, T0))
     assert asked[0]["option_type"] == "CE", "the side comes from the tradingsymbol when the row has none"
     assert state["liquidity_watch"][0]["quote"]["verdict"] == "OK", "old code: NO_QUOTE 'contract not found'"
 
@@ -246,10 +246,10 @@ def test_only_the_worker_pass_writes_a_verdict(store, monkeypatch):
         return []
     monkeypatch.setattr(desk_action, "stamp", fake_stamp)
     now = T0
-    monitor._stamp_desk(store, {}, now, False)
+    monitor_cards._stamp_desk(store, {}, now, False)
     with store.connect() as conn:
         assert conn.execute("SELECT COUNT(*) FROM card_verdict_log").fetchone()[0] == 0, "a GET never writes (T-442)"
-    monitor._stamp_desk(store, {}, now, True)
+    monitor_cards._stamp_desk(store, {}, now, True)
     with store.connect() as conn:
         assert conn.execute("SELECT COUNT(*) FROM card_verdict_log").fetchone()[0] == 1
 
@@ -282,8 +282,8 @@ def test_rules_unreadable_in_a_save_become_a_monitoring_cause(store, monkeypatch
     store.save_ideas([])
     assert {"idea settings", "risk settings"} <= set(store.last_save["rules_unreadable"]), "old code: swallowed, no log"
     assert "save_ideas_rules_unreadable" in caplog.text
-    causes = monitor.monitoring_causes(store, {}, None)
+    causes = monitor_build.monitoring_causes(store, {}, None)
     assert "RULES_UNREADABLE: risk settings" in causes and "RULES_UNREADABLE: idea settings" in causes
     monkeypatch.undo()
     store.save_ideas([])
-    assert monitor.monitoring_causes(store, {}, None) == [], "a save that reads them clears the cause (and the alert)"
+    assert monitor_build.monitoring_causes(store, {}, None) == [], "a save that reads them clears the cause (and the alert)"

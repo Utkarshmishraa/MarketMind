@@ -28,7 +28,7 @@ from fastapi.testclient import TestClient
 
 from ideas import capital_snapshot, contract_validity, risk_budget_router
 from ideas.api import create_app
-from ideas.ideas import monitor
+from ideas.ideas import monitor, monitor_build
 from shared.session import IST
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_runtime import make_settings
@@ -244,7 +244,7 @@ def test_monitor_worker_pass_still_writes_its_bookkeeping(tmp_path, monkeypatch)
 
     async def no_annotation(items):
         return None
-    asyncio.run(monitor.build_monitor(store, None, (None, None), no_annotation, persist_early_exit=True))
+    asyncio.run(monitor_build.build_monitor(store, None, (None, None), no_annotation, persist_early_exit=True))
     assert store.inbox.get("expired-idea")["status"] == "LAPSED"
     assert {link["idea_id"]: link["state"] for link in store.links()} == {"idea-3": "LAPSED", "idea-4": "ENTERED"}
 

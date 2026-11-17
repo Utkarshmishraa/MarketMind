@@ -19,7 +19,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from ideas.api import create_app
-from ideas.ideas import monitor
+from ideas.ideas import monitor, monitor_build
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_monitor_links import (Tracker, at, make_idea, position, simulated_eligible_evidence,
                                            stored_waiting_link, take_ready)
@@ -90,7 +90,7 @@ def _monitor(c, store):
 
     async def no_annotation(items):
         return None
-    asyncio.run(monitor.build_monitor(store, "http://tracker.test", (None, None), no_annotation, bookkeeping=True))
+    asyncio.run(monitor_build.build_monitor(store, "http://tracker.test", (None, None), no_annotation, bookkeeping=True))
     return c.get("/api/ideas/monitor")
 
 

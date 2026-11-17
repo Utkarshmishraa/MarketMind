@@ -441,10 +441,10 @@ def kite_margins():
 @router.get('/kite/trades/history')
 def personal_trade_history(from_: date = Query(alias='from'), to: date = Query()):
     """Stored fills (daily capture + Console imports) with same-day FIFO closed pairs."""
-    from src.services import broker_positions as bp
+    from src.services import broker_positions as bp, tradebook_import
     try:
         account = bp.resolve_account()
-        return bp.history(from_, to, account)
+        return tradebook_import.history(from_, to, account)
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
     except (bp.KiteSessionInvalid, bp.KiteUnconfigured, bp.KiteUnavailable) as error:
@@ -458,12 +458,12 @@ from fastapi import File, UploadFile
 async def personal_tradebook_import(file: UploadFile = File(...)):
     """Zerodha Console tradebook CSV -> broker_fills (dedup by trade_id). Cross-site guard applies (POST)."""
     import asyncio
-    from src.services import broker_positions as bp
+    from src.services import broker_positions as bp, tradebook_import
     limit = int(bp._env_float('TRADEBOOK_IMPORT_MAX_BYTES', 5 * 1024 * 1024))
     content = await file.read(limit + 1)
     try:
         account = await asyncio.to_thread(bp.resolve_account)
-        return await asyncio.to_thread(bp.import_tradebook, content, account)
+        return await asyncio.to_thread(tradebook_import.import_tradebook, content, account)
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
     except (bp.KiteSessionInvalid, bp.KiteUnconfigured, bp.KiteUnavailable) as error:
