@@ -820,6 +820,30 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/
 powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\tests\Test-DesiredStack.ps1
 ```
 
+### WSL VM size by the part of the day (T-3804)
+
+Automatic on a machine that opts in: session size (`deploy/ops.conf` WSL_VM_SESSION_*, 12 GB / 12 CPUs) from the
+morning start to the end of the session window of a session day, night size (WSL_VM_NIGHT_*, 22 GB / 16 CPUs)
+otherwise. Only with the whole stack at rest: `mm start` switches before it starts the stack, `mm rest` after it stopped
+it (before the nightly suite); nothing else ever stops a container for it. Refused (a plain `vm_size` row in
+`local-data\docker\watchdog\rest-log.jsonl`, tried again at the next start or rest) inside the session window or within
+WSL_VM_SWITCH_MINUTES of it, under a deploy, the nightly snapshot, an external copy or a compact, with a container or a
+WSL test / study running. A failed switch or the wrong size inside the session window is one incident row.
+
+Turn it on (the owner's PC, once, by the lead), then restart the watchdog task so it sees the variable:
+`[Environment]::SetEnvironmentVariable('MM_WSL_VM_SWITCH', '1', 'User'); Stop-ScheduledTask 'MarketMind Docker watchdog';
+Start-ScheduledTask 'MarketMind Docker watchdog'` (check the task name with `Get-ScheduledTask *MarketMind*`). Any other
+machine leaves it unset (off); turn it off again with the same command and `$null`.
+
+```powershell
+# by hand, off-market, with the stack at rest (mm rest first): the same function; it never stops a container
+scripts\mm.ps1 vm-size
+# what the VM has now (MemTotal bytes, CPUs) and what .wslconfig says
+docker info --format "{{.MemTotal}} {{.NCPU}}"; Get-Content $env:USERPROFILE\.wslconfig
+# targeted tests (fake host, temp .wslconfig, fixed clock), then the budget and the heavy profile
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/ops/test_t3804_wsl_vm_size.py tests/ops/test_memory_budget.py tests/ops/test_jobs_dynamic_profile.py'
+```
+
 ## Backtest (jobs container; never during market hours)
 
 ```powershell
