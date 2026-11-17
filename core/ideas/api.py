@@ -144,6 +144,16 @@ def create_app(
     from shared import startup_warm as shared_warm   # T-3020: the one warm runner (broker and trades use it too)
     warm = shared_warm.StartupWarm(getattr(config, "startup_warm_seconds", 20.0), startup_warm.WARM_READS,
                                    on=shared_warm.enabled(), service="ideas", optional=startup_warm.OPTIONAL_READS)
+    # T-3867: the loops that read another service wait (bounded by the same start-up bound) for ideas' own start
+    # dependencies to answer; on only where those loops and the warm run (off under tests)
+    from ideas import startup_sources
+
+    async def _source_answers(url: str) -> bool:
+        await market.client.get(url, timeout=startup_sources.TRY_S)   # any HTTP answer: the network works
+        return True
+    sources = startup_sources.SourcesGate(
+        startup_sources.sources_of(config), getattr(config, "startup_warm_seconds", 20.0), _source_answers,
+        on=shared_warm.enabled() and os.getenv("IDEAS_WORKER_ENABLED", "true").lower() in {"1", "true", "yes"})
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -170,13 +180,6 @@ def create_app(
         # `stale` -> /health/ready 503. Loops run 24 h a day, so there is no warm-up or off-session exemption.
         sv.spawn("operations_probe", operations.batch, required=False)
         sv.spawn("lapse_sweeper", lapse_sweeper, max_silence=300)
-        # T-948: the day's first Kite capital read is stored here, not by GET /risk-budget.
-        if os.getenv("CAPITAL_SNAPSHOT_WORKER_ENABLED", "true").lower() in {"1", "true", "yes"}:
-            from ideas import risk_budget_router as _rbr
-            sv.spawn("capital_snapshot", lambda: _rbr.snapshot_worker(sleep=lambda s: sv.nap("capital_snapshot", s)),
-                     required=False, max_silence=900)
-        # T-2144: the NIFTY context on market time (shared.session via MarketSessionEngine); nothing off-market
-        sv.spawn("nifty_context", nifty_source.loop, max_silence=300)
         # T-530: stall watchdog. A loop lag > 2 s is logged as event_loop_lag (event_loop_lag_ms); the sentinel thread
         # logs event_loop_blocked with the loop thread's stack while a stall is still going on. Observers only.
         from ideas import loop_watchdog
@@ -189,53 +192,67 @@ def create_app(
         memory_policy.bound_daily_contexts()
         memory_policy.pin_worker_threads()
         sv.spawn("loop_watchdog", lambda: loop_watchdog.lag_monitor(sentinel=sentinel), required=False)
-        if shared_warm.enabled():   # the service's self-reads (off under tests: a view then builds on its first read)
-            sv.spawn("system_views", lambda: app.state.system_views.worker(sleep=lambda s: sv.nap("system_views", s)),
-                     required=False, max_silence=300)
-        if os.getenv("IDEAS_WORKER_ENABLED", "true").lower() in {"1", "true", "yes"}:
-            # T-261: the fast loop beats per pass and every 30 s while it waits; 900 s covers a stale-day scan (~235
-            # symbols at 2 requests/s) plus one fast pass, so only a hung loop turns stale.
-            sv.spawn("ideas_worker", lambda: ideas_service.worker(beat=lambda: sv.beat("ideas_worker")),
-                     max_silence=900)
-            # P4: a worker that beats while every fast pass fails is alive but DEGRADED (/health/ready degraded)
-            sv.add_degraded_check("ideas_fast_pass", ideas_service.fast_pass_degraded)
-            sv.spawn("picks_board", lambda: app.state.picks_service.worker(sleep=lambda s: sv.nap("picks_board", s)),
-                     required=False, max_silence=600)   # R-093 (same switch as the ideas worker)
-            from ideas.ideas import early_exit as early_exit_module   # M-002: early-exit warnings are evaluated here, not by a browser GET
-            sv.spawn("early_exit_worker", lambda: early_exit_module.worker(idea_store, getattr(config, "trade_tracker_url", None),
-                     sleep=lambda s: sv.nap("early_exit_worker", s)), required=False, max_silence=600)
-            # owner 10 Nov 2026: each new card's quote and gate verdict, recorded when the card arrives (journal.CardRecorder)
-            from ideas.ideas.journal import CardRecorder
 
-            async def card_verdicts():
-                recorder = CardRecorder(idea_store, beat=lambda: sv.beat("card_verdicts"))
-                recorder.attach(getattr(idea_store, "change_bus", None), asyncio.get_running_loop())
-                await recorder.run()
-            sv.spawn("card_verdicts", card_verdicts, required=False, max_silence=600)
-            # owner 16 Nov 2026: experimental hedges for holdings and option sell ideas, on their own slow cadence, off
-            # the alert path (a failure is this loop's state, never an alert's wait)
-            from ideas.experimental_ideas import ExperimentalIdeas
-            experimental = ExperimentalIdeas(ideas_service)
-            sv.spawn("experimental_ideas", lambda: experimental.worker(sleep=lambda s: sv.nap("experimental_ideas", s)),
-                     required=False, max_silence=900)
-            # T-953: observed-signal bar outcomes are stored here after the time exit (for the strategy register).
-            sv.spawn("observed_outcomes", lambda: app.state.observed_signals.worker(
-                sleep=lambda s: sv.nap("observed_outcomes", s),
-                bars_source=lambda: app.state.observed_bars(app.state.ideas_service)
-                if getattr(app.state, "ideas_service", None) else None), required=False, max_silence=900)
-        # T-968: the shared market-context cache (NIFTY, BANKNIFTY) is refreshed every ~60 s in session hours only, so
-        # the first Desk open after a quiet spell does not wait ~6 s on a cold Insight. No Insight read when closed.
-        from ideas import market_context as _mctx
-        if _mctx.warm_enabled():
-            sv.spawn("market_context_warm", lambda: _mctx.warm_worker(sleep=lambda s: sv.nap("market_context_warm", s)),
-                     required=False, max_silence=300)
-        from ideas.mood import recorder as _mood_rec   # T-3747: the mood's fixed-time reads and their outcomes
-        if _mood_rec.enabled() and getattr(app.state, "mood_service", None):
-            sv.spawn("mood_recorder", lambda: _mood_rec.worker(app.state.mood_service, sleep=lambda s: sv.nap("mood_recorder", s)),
-                     required=False, max_silence=600)
-        # T-189: Kite contract facts (lot, strike step, expiries) load now and refresh daily / after 08:35 IST.
-        if os.getenv("CONTRACT_FACTS_WORKER_ENABLED", "true").lower() in {"1", "true", "yes"}:
-            sv.spawn("contract_facts", lambda: contract_facts_worker(insight_contract_fetch(market)), required=False)
+        def spawn_reading_loops() -> None:
+            """T-3867: every supervised loop that reads market data, the broker or trades, and then the start-up
+            warm: spawned once the sources answer (startup_sources.SourcesGate, bounded); at once when it is off."""
+            # T-948: the day's first Kite capital read is stored here, not by GET /risk-budget.
+            if os.getenv("CAPITAL_SNAPSHOT_WORKER_ENABLED", "true").lower() in {"1", "true", "yes"}:
+                from ideas import risk_budget_router as _rbr
+                sv.spawn("capital_snapshot", lambda: _rbr.snapshot_worker(sleep=lambda s: sv.nap("capital_snapshot", s)),
+                         required=False, max_silence=900)
+            # T-2144: the NIFTY context on market time (shared.session via MarketSessionEngine); nothing off-market
+            sv.spawn("nifty_context", nifty_source.loop, max_silence=300)
+            if shared_warm.enabled():   # the service's self-reads (off under tests: a view then builds on its first read)
+                sv.spawn("system_views", lambda: app.state.system_views.worker(sleep=lambda s: sv.nap("system_views", s)),
+                         required=False, max_silence=300)
+            if os.getenv("IDEAS_WORKER_ENABLED", "true").lower() in {"1", "true", "yes"}:
+                # T-261: the fast loop beats per pass and every 30 s while it waits; 900 s covers a stale-day scan (~235
+                # symbols at 2 requests/s) plus one fast pass, so only a hung loop turns stale.
+                sv.spawn("ideas_worker", lambda: ideas_service.worker(beat=lambda: sv.beat("ideas_worker")),
+                         max_silence=900)
+                # P4: a worker that beats while every fast pass fails is alive but DEGRADED (/health/ready degraded)
+                sv.add_degraded_check("ideas_fast_pass", ideas_service.fast_pass_degraded)
+                sv.spawn("picks_board", lambda: app.state.picks_service.worker(sleep=lambda s: sv.nap("picks_board", s)),
+                         required=False, max_silence=600)   # R-093 (same switch as the ideas worker)
+                from ideas.ideas import early_exit as early_exit_module   # M-002: early-exit warnings are evaluated here, not by a browser GET
+                sv.spawn("early_exit_worker", lambda: early_exit_module.worker(idea_store, getattr(config, "trade_tracker_url", None),
+                         sleep=lambda s: sv.nap("early_exit_worker", s)), required=False, max_silence=600)
+                # owner 10 Nov 2026: each new card's quote and gate verdict, recorded when the card arrives (journal.CardRecorder)
+                from ideas.ideas.journal import CardRecorder
+
+                async def card_verdicts():
+                    recorder = CardRecorder(idea_store, beat=lambda: sv.beat("card_verdicts"))
+                    recorder.attach(getattr(idea_store, "change_bus", None), asyncio.get_running_loop())
+                    await recorder.run()
+                sv.spawn("card_verdicts", card_verdicts, required=False, max_silence=600)
+                # owner 16 Nov 2026: experimental hedges for holdings and option sell ideas, on their own slow cadence, off
+                # the alert path (a failure is this loop's state, never an alert's wait)
+                from ideas.experimental_ideas import ExperimentalIdeas
+                experimental = ExperimentalIdeas(ideas_service)
+                sv.spawn("experimental_ideas", lambda: experimental.worker(sleep=lambda s: sv.nap("experimental_ideas", s)),
+                         required=False, max_silence=900)
+                # T-953: observed-signal bar outcomes are stored here after the time exit (for the strategy register).
+                sv.spawn("observed_outcomes", lambda: app.state.observed_signals.worker(
+                    sleep=lambda s: sv.nap("observed_outcomes", s),
+                    bars_source=lambda: app.state.observed_bars(app.state.ideas_service)
+                    if getattr(app.state, "ideas_service", None) else None), required=False, max_silence=900)
+            # T-968: the shared market-context cache (NIFTY, BANKNIFTY) is refreshed every ~60 s in session hours only, so
+            # the first Desk open after a quiet spell does not wait ~6 s on a cold Insight. No Insight read when closed.
+            from ideas import market_context as _mctx
+            if _mctx.warm_enabled():
+                sv.spawn("market_context_warm", lambda: _mctx.warm_worker(sleep=lambda s: sv.nap("market_context_warm", s)),
+                         required=False, max_silence=300)
+            from ideas.mood import recorder as _mood_rec   # T-3747: the mood's fixed-time reads and their outcomes
+            if _mood_rec.enabled() and getattr(app.state, "mood_service", None):
+                sv.spawn("mood_recorder", lambda: _mood_rec.worker(app.state.mood_service, sleep=lambda s: sv.nap("mood_recorder", s)),
+                         required=False, max_silence=600)
+            # T-189: Kite contract facts (lot, strike step, expiries) load now and refresh daily / after 08:35 IST.
+            if os.getenv("CONTRACT_FACTS_WORKER_ENABLED", "true").lower() in {"1", "true", "yes"}:
+                sv.spawn("contract_facts", lambda: contract_facts_worker(insight_contract_fetch(market)), required=False)
+            # T-2198: last, so the warm reads find every loop and cache they read already in place
+            from ideas import loopback_url
+            warm.start(shared_warm.asgi_getter(app, loopback_url.service_client))   # T-2234: the one client factory
         # T-223: SIGTERM must end the decision SSE streams at once; uvicorn waits for open responses before it
         # runs this shutdown, which held every systemd stop until the 20 s SIGKILL.
         from shared.observability.supervisor import stop_tasks
@@ -245,12 +262,19 @@ def create_app(
         # route's first request
         from ideas.http_perf import warm_endpoint_sources
         await asyncio.to_thread(warm_endpoint_sources, app)
-        # T-2198: last, so the warm reads find every loop and cache they read already in place
-        from ideas import loopback_url
-        warm.start(shared_warm.asgi_getter(app, loopback_url.service_client))   # T-2234: the one client factory
+        starter = None
+        if sources.on:   # T-3867: the reading loops start once market data and the broker answer; health says starting
+            async def start_after_sources() -> None:
+                await sources.wait()
+                spawn_reading_loops()
+            starter = asyncio.ensure_future(start_after_sources())
+        else:
+            spawn_reading_loops()
         try:
             yield
         finally:
+            if starter is not None and not starter.done():
+                starter.cancel()
             warm.stop()
             restore_signals()
             sentinel.stop()
@@ -519,6 +543,9 @@ def create_app(
         """T-261 liveness: the process is up and serving; no I/O. T-3020: 503 "warming" while the start-up warm runs
         inside its bound (shared/startup_warm.py), so the compose healthcheck says healthy only after it."""
         now = datetime.now(timezone.utc).isoformat()
+        if sources.waiting():   # T-3867: starting (waiting for its sources), not failing
+            return JSONResponse(status_code=503, content={"status": "starting", "service": "orchestrator", "as_of": now,
+                                                          "waiting_for": sources.snapshot()["waiting_for"]})
         if warm.warming():
             return JSONResponse(status_code=503, content={"status": "warming", "service": "orchestrator", "as_of": now})
         return {"status": "live", "service": "orchestrator", "as_of": now}
@@ -543,7 +570,8 @@ def create_app(
             db_ok, db_error = False, "database read did not answer within 2 s"
         config_ok, config_error = _config_check(config)
         # T-2198 / T-3508: not ready until the start-up warm settled AND the Desk's reads (required) succeeded
-        checks = {"workers": bool(detail["ready"]), "database": db_ok, "config": config_ok, "warm": warm.ready()}
+        checks = {"workers": bool(detail["ready"]), "database": db_ok, "config": config_ok, "warm": warm.ready(),
+                  "sources": sources.settled()}   # T-3867: not ready while the start waits for its sources
         ready = all(checks.values())
         body = {"ready": ready, "service": "orchestrator", "checks": checks,
                 "failed_checks": [name for name, ok in checks.items() if not ok], "config_error": config_error,
@@ -552,7 +580,7 @@ def create_app(
                 "degraded": detail["degraded"], "degraded_detail": detail["degraded_detail"],   # P4: not a gate
                 "workers_without_heartbeat": detail["without_heartbeat"],
                 "database_readable": db_ok, "database_error": db_error, "startup_warm": warm.snapshot(),
-                "as_of": datetime.now(timezone.utc).isoformat()}
+                "startup_sources": sources.snapshot(), "as_of": datetime.now(timezone.utc).isoformat()}
         return JSONResponse(status_code=200 if ready else 503, content=body)
 
     # T-585: the same aggregate under the proxied prefix. The desk page is served behind the client (the published web port), which
