@@ -4542,6 +4542,10 @@ settings:
       build_ist: CM_CAS.close-5m
       ready_by_ist: CM_CAS.close
       retry_minutes: 1
+    stale_rebuild:
+      quiet_minutes: 120
+      quiet_workers: 4
+      not_after_ist: CM_CAS.open-180m
   label: Jobs container schedule
   meaning: When the jobs container starts each action on session days (IST; a trading day, a special session such as Muhurat, or a weekday the calendar cannot verify yet). Times tied to the market are schedule anchors worked out for each day (regular days, the after-close chain at 16:00 (T-2063, one pass, no night passes); hold from 08:45; retry hold from 08:15; recorder 08:50-15:40). Batch passes run at the batch slots (the runner decides what is due) and once a few minutes after the container starts, but not from the day-hold start until the first slot; no back-off retry pass from the retry-hold start until the first slot. A job waiting for a Kite login runs again as soon as the login changes. The F&O ban list is downloaded at its slots. (T-2284) NSE Clearing's combined OI (MWPL) file of the previous session is fetched at the morning combined-OI slots (schedule anchors before the day hold, 08:10 and 08:35 on a regular day), skipped once stored. The live-session recorder runs only on verified trading days, inside its window up to the F&O close, and is restarted after a crash at most max_starts times a day. (T-1206) ai's knowledge intake is asked every session_every_minutes inside its session window on a session day and every other_every_minutes otherwise; with AI off it is skipped. (T-2764, owner 5 Nov 2026) GIFT NIFTY is read a few times on verified trading days only, at basis_read_ist (about 15:25, the basis just before the close), night_read_ist (21:30), morning_read_ist (about 08:30; if Kite is not logged in it is skipped and tried again at morning_retry_ist, about 08:45 and 09:00) and preopen_read_ist (about 09:05), each within grace_minutes of its time; when the stack starts on a trading day before the open and no read exists for the coming open, one read is taken at once (after the Kite login, tried every startup_retry_minutes); market-data makes one read-only Kite quote call each time. (Owner 11 Nov 2026) The provisional next-session watchlist is built at build_ist (15:10 on a regular day, 5 minutes before the F&O stocks' continuous close CM_CAS 15:15; options trade to 15:40) on verified trading days, tried again every retry_minutes until ready_by_ist (15:15) if it failed; no Kite call (the collector's stored 1-minute bars).
   unit: IST times
@@ -4552,6 +4556,27 @@ settings:
   enforcement_evidence: core/jobs/jobs.py load_loop_schedule() validates the loop section and core/jobs/loop.py runs on it (T-1162, the one schedule); an invalid value stops the jobs container at start.
   decided_by: ARCHITECT
   how_to_change: Edit core/config/batches.yaml loop outside the freeze window; ask Claude, the change is logged.
+- id: ops.deploy_rebuild_wait
+  group: ops
+  source:
+    kind: yaml
+    file: core/config/batches.yaml
+    path: loop.stale_rebuild
+  default:
+    quiet_minutes: 120
+    quiet_workers: 4
+    not_after_ist: CM_CAS.open-180m
+  label: When a deploy's backtest rebuild runs
+  meaning: 'Owner 17 Nov 2026 (three deploys on 16-17 Nov started three hour-long rebuilds that paused all development work). A deploy only queues the backtest rebuild. The jobs loop starts it outside the change freeze, never beside a batch pass, one at a time, when no new deploy came for quiet_minutes (each deploy restarts the wait) and it is before the morning cut-off, on quiet_workers worker processes; at not_after_ist (06:15 on a regular day) on a session day a request still waiting starts with the normal pool so the morning is ready; a request made after that cut-off on a session day waits for the after-close chain, which rebuilds the cache and clears it. On a day with no session only the quiet rule applies.'
+  unit: minutes, worker processes, schedule anchor
+  range: quiet_minutes 0-720, quiet_workers 1-32, not_after_ist a schedule anchor before the day hold
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  note: 'Lead default 17 Nov 2026, awaiting the owner: 2 hours without a deploy, 4 workers (about a third of backtest.yaml parallel.max_workers), cut-off 3 hours before the open. Not measured: check the first nights that a quiet rebuild ends before the cut-off.'
+  enforcement: ENFORCED
+  enforcement_evidence: core/jobs/jobs.py _rebuild_schedule validates it; core/jobs/loop.py rebuild_plan decides the start.
+  decided_by: ARCHITECT
+  how_to_change: Edit core/config/batches.yaml loop.stale_rebuild outside the freeze window; ask Claude, the change is logged.
 - id: ops.chain_wait_max_minutes
   group: ops
   source:
@@ -6472,6 +6497,22 @@ settings:
     catch_up: latest
     timeout_seconds: 1800
     max_retries: 0
+    config_error_exit_codes:
+    - 2
+    require_output: false
+  - name: jump_risk
+    module: ideas.jump_risk.job
+    args:
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 30
+    not_before: day_bars_final
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 900
+    max_retries: 0
+    kite_heavy: false
     config_error_exit_codes:
     - 2
     require_output: false
@@ -11016,6 +11057,32 @@ settings:
   enforcement_evidence: ai/src/aiad/news/extract.py daily_cap, _take_call; ai/tests/test_news_extract.py
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.jump_risk_measure
+  group: data
+  source:
+    kind: yaml
+    file: core/config/jump_risk.yaml
+    path: jump_risk
+  default:
+    enabled: true
+    window_sessions: 500
+    min_returns: 120
+    jump_k_sd: 4.0
+    rv_sessions: 20
+    model_fit_symbols:
+    - NIFTY
+    model_bootstrap: 20
+  label: 'Jump risk: how it is measured'
+  meaning: 'Research > Jump risk: returns measured per index and F&O stock (window), the fewest returns shown (below = not enough data), a jump = a return beyond k robust standard deviations (bipower variation) from the median, realised volatility "now" over the last N returns, the names the Merton model is fitted for and its bootstrap refits. Information only: no alert, gate, size or approval reads it.'
+  unit: sessions / returns / sd / names
+  range: 'window 250-2500; min_returns 60-500; k 3-6; rv 10-60'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: ideas/jump_risk/ (display only; no alert, gate or size reads it)
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-3801 (17 Nov 2026): first choices. The jump threshold follows Mancini 2009 (Scand. J. Statistics 36(2):270-296) with bipower variation (Barndorff-Nielsen and Shephard 2004, J. Financial Econometrics 2(1):1-37); k itself is a choice. The Merton fit is limited to NIFTY by the pricing review of 17 Nov 2026 (stable only there).'
 - id: data.mood_weights
   group: data
   source:
@@ -11629,6 +11696,7 @@ code_constants:
   # GUARD: ideas/tests/test_settings_registry.py (settings_overview.code_constant_problems).
   scope: ["core/ideas", "core/trades", "core/market_data", "core/collector", "core/strategy_lab", "core/backtest/core", "core/backtest/sandbox", "core/backtest/kite_session.py", "core/shared/contracts/option_facts.py", "core/shared/contracts/strategy_math.py", "core/shared/contracts/kite_api_catalogue.py", "core/shared/contracts/nifty_day.py", "core/shared/contracts/slot_volume.py", "core/shared/contracts/forward_events.py", "core/shared/contracts/daily_context.py", "core/broker/src/services/signal_params.py", "core/broker/src/services/news_reader.py"]   # T-3023: DailyContext moved here from core/ideas; T-3552: the forward event calendar; T-3503: slot_volume moved here from core/ideas; T-3210: the news page keeper; T-2145: option facts moved here; T-2455: the server scan parameters; T-2594: the trades and market-data services
   constants:
+  - {file: core/ideas/jump_risk/job.py, class: PROTOCOL, names: ["EXIT_CONFIG"], reason: "T-3801: the jump-risk job's exit code for an unreadable config, a missing idea database or no stored day bars, the jobs runner's config_error_exit_codes convention."}
   - {file: core/ideas/mood/service.py, class: OPERATIONS, names: ["UPSTREAM_S", "STOCK_CACHE_MAX"],
      reason: "T-3747 (review 17 Nov): the market mood's upstream read deadline (a slow source is a missing part, never a slow page) and how many stock moods it keeps in memory; plumbing of an information-only read, no trading value"}
   - {file: core/ideas/mood/recorder.py, class: OPERATIONS, names: ["CONFIG_RETRY_SECONDS"],
@@ -12260,7 +12328,7 @@ code_constants:
      reason: "T-3662: the minute recorder's Kite budget plan: expiries recorded (T-599), indices kept every minute in a rotation, and the share of the quote target the recorder may take (ARCHITECT load control, UNCALIBRATED): request pacing with no trading value"}
   - {file: core/market_data/history_days.py, class: MATH, names: ["BAR_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
-  - {file: core/market_data/history_days.py, class: OPERATIONS, names: ["DEFAULT_MAX_DISK_MB", "MAX_BATCH_EXACT_CANDLES", "MAX_BATCH_EXACT_ENTRIES", "MAX_BATCH_MEMORY_CANDLES", "MAX_CALLERS", "MAX_EXACT_CANDLES", "MAX_EXACT_ENTRIES", "MAX_EMPTY_PIECES", "MAX_MEMORY_CANDLES", "ROW_OVERHEAD_BYTES"],
+  - {file: core/market_data/history_days.py, class: OPERATIONS, names: ["BATCH_DISK_SHARE", "DEFAULT_MAX_DISK_MB", "MAX_BATCH_EXACT_CANDLES", "MAX_BATCH_EXACT_ENTRIES", "MAX_BATCH_MEMORY_CANDLES", "MAX_CALLERS", "MAX_EXACT_CANDLES", "MAX_EXACT_ENTRIES", "MAX_EMPTY_PIECES", "MAX_MEMORY_CANDLES", "ROW_OVERHEAD_BYTES", "TOUCH_BATCH"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/market_data/kite.py, class: OPERATIONS, names: ["INSTRUMENTS_RETRY_S", "MAX_WAIT_CALLERS", "QUOTE_CACHE_TTL"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}

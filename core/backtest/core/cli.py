@@ -39,8 +39,10 @@ import sys
 import time as clock
 from pathlib import Path
 
-from shared.contracts.money import rupees   # T-2976: the one money formatter
-from backtest.core import data_root, load_config
+# T-3805: the money formatter moved with the report text to run_report (not fingerprinted); this import keeps the
+# fingerprint's file list (gate_store.IMPLEMENTATION_FILES names shared/contracts/money.py) as it is until the lead drops it
+from shared.contracts.money import rupees  # noqa: F401
+from backtest.core import data_root, load_config, run_report   # T-3805: what a run prints (report only)
 
 
 def backfill_progress(plan_result: dict, budget_minutes: float) -> dict:
@@ -67,76 +69,6 @@ def _root(config: dict) -> Path:
     return root
 
 
-def not_evaluated_line(summary: dict) -> str:
-    """One line for the run log and the job result: how many symbol-sessions were NOT_EVALUATED and why."""
-    if not summary.get("symbol_sessions"):
-        return "not evaluated: 0 symbol-sessions"
-    reasons = ", ".join(f"{code} {n}" for code, n in sorted(summary["by_reason"].items()))
-    return (f"not evaluated (no point-in-time catalogue/universe, never a pass): {summary['symbol_sessions']} "
-            f"symbol-sessions across {summary['symbols']} symbols ({reasons})")
-
-
-def _fmt(s: dict | None) -> str:
-    # T-1596: trades whose holding window has not closed are counted beside n, never inside it
-    still_open = f"  (+{s['still_open']} still open)" if s and s.get("still_open") else ""
-    if not s or not s.get("n"):
-        return "n=0" + still_open
-    t = s.get("avg_time_to_t1_minutes")
-    return (f"n={s['n']:<5}{still_open} T1 {s['t1_rate'] * 100:5.1f}%  exp {rupees(s['expectancy_rupees']):>10}  "
-            f"total {rupees(s['total_rupees']):>12}  worst {rupees(s['worst_trade_rupees']):>10}  "
-            f"worst day {rupees(s['worst_day_rupees']):>10}  maxDD {rupees(s['max_drawdown_rupees']):>11}  "
-            f"T1 in {t if t is not None else '-'} min  {s['from']}..{s['to']} ({s['sessions']} sessions)")
-
-
-def horizon_text(stats: dict) -> str:
-    """T-1838: the labelling horizons the stats were built with: option layers use validation.yaml labelling, the stock
-    layer each idea's own holding period (T-1581). The header used to print only the option horizon."""
-    same_day = sorted(f for f, h in (stats.get("label_horizons") or {}).items() if h == "SAME_DAY_PLAN_EXIT")
-    text = f"option horizon {stats.get('horizon_sessions')} sessions"
-    if same_day:   # T-2735: the families labelled as their cards are traded (flat by the plan exit)
-        text = f"same day by the plan exit for {', '.join(same_day)}; other {text}"
-    equity = stats.get("equity_horizon_sessions") or {}
-    if equity:
-        text += ", stock horizon " + " / ".join(f"{k.lower()} {v}" for k, v in equity.items()) + " sessions"
-    return text
-
-
-def _development_text(stats: dict, period: dict) -> str:
-    """T-3569: a layer whose sessions all fall after the one calendar holdout start (backtest.splits global_calendar)
-    has no development span; the line said "development None..None (0 sessions)" and its trades looked like holdout
-    trades with a missing development period. It now says why: the layer's first session is after the holdout start."""
-    dev = period["development"]
-    if dev.get("sessions"):
-        return f"development {dev['from']}..{dev['to']} ({dev['sessions']} sessions)"
-    start = ((stats.get("split") or {}).get("holdout") or {}).get("from")
-    return (f"no development span (the layer's first session {period['holdout']['from']} is after the holdout start "
-            f"{start or '?'}: every trade is holdout, nothing to tune on)")
-
-
-def report(stats: dict, symbol: str | None = None) -> str:
-    lines = [f"backtest stats generated {stats.get('generated_at')} (config {stats.get('config_version')}, "
-             f"costs {stats.get('costs_version')}, {horizon_text(stats)}, "
-             f"{stats.get('lots')} lot, holdout {stats.get('holdout_fraction')})"]
-    layers = stats.get("layers") or {}
-    for key, period in layers.items():
-        lines.append(f"  layer {key}: {period['trades']} trades; {_development_text(stats, period)}, holdout "
-                     f"{period['holdout']['from']}..{period['holdout']['to']} ({period['holdout']['sessions']})")
-    source = ((stats.get("symbols") or {}).get(symbol) or {}) if symbol else stats.get("universe") or {}
-    lines.append(f"\n{'symbol ' + symbol if symbol else 'universe'} (rupees per 1 lot after costs):")
-    for group in sorted(source):
-        for key, split in sorted(source[group].items()):
-            none = "" if (layers.get(key) or {}).get("development", {}).get("sessions", 1) else "  (no development span: holdout only)"
-            lines.append(f"  {group:<26} {key:<20} DEV  {_fmt(split.get('development'))}{none}")
-            lines.append(f"  {'':<26} {'':<20} HOLD {_fmt(split.get('holdout'))}")
-    if not symbol:
-        lines.append("\nby NIFTY daily trend (development):")
-        for group, labels in sorted((stats.get("regime") or {}).items()):
-            for label, layers in sorted(labels.items()):
-                for key, split in sorted(layers.items()):
-                    lines.append(f"  {group:<26} {label:<11} {key:<18} {_fmt(split.get('development'))}")
-    return "\n".join(lines)
-
-
 def write_gate_cache(trades: list[dict], regime_rows: list[dict], config: dict, root: Path,
                      as_of: str | None = None) -> str:
     """T-225 Batch 1: compute the regime-matched cells and write them to gate.sqlite3 in one transaction."""
@@ -147,7 +79,7 @@ def write_gate_cache(trades: list[dict], regime_rows: list[dict], config: dict, 
 
     telemetry = configure("BACKTEST")
     try:
-        library = gate_store.load_strategies()  # refuses a library without evidence/status
+        gate_store.load_strategies()  # refuses a library without evidence/status
         version = gate_store.gate_config_version()
         logging.getLogger("backtest.core").info("backtest_gate_cache_started", extra={   # T-1188: start + end
             "log_event": "backtest_gate_cache_started",
@@ -164,29 +96,7 @@ def write_gate_cache(trades: list[dict], regime_rows: list[dict], config: dict, 
                               "regime_sessions": len(regime_rows)}})
     finally:
         telemetry.close()
-    return gate_report(result, regime_rows, version, library, store.path)
-
-
-def gate_report(result: dict, regime_rows: list[dict], version: str, library: dict, path: Path) -> str:
-    cells = result["cells"]
-    lines = [f"\ngate cache {path} (config_version {version}, as of {result['as_of'] or 'all completed horizons'}): "
-             f"{len(cells)} cells, {result['trials']} symbol cells (trials), {result['trades_used']} development "
-             f"trades, {len(regime_rows)} regime sessions, walk-forward month folds {result['folds'] or 'none'}"]
-    by_scope: dict[str, int] = {}
-    for c in cells:
-        by_scope[c["scope"]] = by_scope.get(c["scope"], 0) + 1
-    lines.append("  cells by scope: " + ", ".join(f"{k} {v}" for k, v in sorted(by_scope.items())))
-    from backtest.core.gate_store import family_status
-    lines.append("  universe cells (development, rupees per trade after costs; status from config/strategies.yaml, "
-                 "UNPROVEN for a family it does not list):")
-    for c in (c for c in cells if c["scope"] == "UNIVERSE"):
-        ci = (f"CI [{c['ci_low']:,.0f}, {c['ci_high']:,.0f}] p {c['p_value']:.2f}" if c.get("ci_low") is not None
-              else "CI -")
-        wf = f"wf+ {c['wf_positive_share']:.2f}/{c['wf_folds']}" if c.get("wf_folds") else "wf -"
-        status = family_status(library, c["family"])
-        lines.append(f"    {c['family']:<19} {c['side']:<4} {c['layer']:<18} {c['regime_key']:<33} n={c['n']:<5} "
-                     f"exp {c.get('expectancy', 0):>9,.0f}  {ci}  {wf}  [{status}]")
-    return "\n".join(lines)
+    return run_report.gate_report(result, regime_rows, version, store.path)
 
 
 class RejectedWriter:
@@ -419,6 +329,7 @@ def main(argv: list[str] | None = None) -> int:
                   file=sys.stderr, flush=True)
             return 1
         started = clock.monotonic()
+        out = run_report.RunOutput(root, config, started)   # T-3805: owner log + the run's detail file
         # T-1738: which session each data layer holds, read BEFORE the replay (the data this run uses); written for
         # the gate run below so the Backtest page states the data dates, never the run's finish time
         from backtest.core import coverage
@@ -433,7 +344,7 @@ def main(argv: list[str] | None = None) -> int:
                                 progress=lambda line: print(line, flush=True), regime_rows=regime_rows,
                                 rejected_candidates=rows, not_evaluated=not_evaluated, workers=args.workers,
                                 incremental=False if args.no_store else None, full=args.full, summary=summary)
-        print(compute_line(summary), flush=True)
+        out.detail(compute_line(summary))
         engine.write_trades(trades, root / data.get("trades_file", "backtest/trades.jsonl"))
         validation = load_validation()
         params = load_params()
@@ -461,22 +372,22 @@ def main(argv: list[str] | None = None) -> int:
                 "filled": summary.get("filled")}
         result = stats.build(trades, config, meta)
         stats.write(result, root / data.get("stats_file", "backtest/stats.json"))
-        print(report(result))
+        out.detail(run_report.report(result))
         gaps = meta["not_evaluated"]
-        gap_line = not_evaluated_line(gaps)
-        print(gap_line, flush=True)
         from shared.contracts.batch_result import report as job_report
-        job_report(len(trades), len(trades), None,
-                   detail=f"{len(trades)} trades replayed, statistics written; {gap_line}; {compute_line(summary)}")
+        job_report(len(trades), len(trades), None, detail=f"{len(trades)} trades replayed, statistics written; "
+                   f"{run_report.not_tested_line(gaps)}; {compute_line(summary)}")
         if not trades:   # T-252: an empty replay is a failed night, not a success with empty statistics
+            out.finish(result, gaps, 0, gate=False)
             print("FAILED: the replay produced no trades (history missing for the configured universe?)",
                   file=sys.stderr, flush=True)
             return 1
         if args.gate:
-            print(write_gate_cache(trades, regime_rows, config, root, args.as_of))
+            out.detail(write_gate_cache(trades, regime_rows, config, root, args.as_of))
             coverage.write(data_coverage, coverage.path(root, config))
-            print(f"data coverage: as of {data_coverage['as_of_session']}, newest session "
-                  f"{data_coverage['newest_session']}", flush=True)
+            out.detail(f"data coverage: as of {data_coverage['as_of_session']}, newest session "
+                       f"{data_coverage['newest_session']}")
+        out.finish(result, gaps, len(trades), gate=args.gate, data_as_of=data_coverage.get("as_of_session"))
         return 0
 
     if args.command == "report":
@@ -484,7 +395,7 @@ def main(argv: list[str] | None = None) -> int:
         if not path.is_file():
             print("no statistics yet: run `python -m backtest.core.cli run`", file=sys.stderr)
             return 1
-        print(report(json.loads(path.read_text(encoding="utf-8")), args.symbol))
+        print(run_report.report(json.loads(path.read_text(encoding="utf-8")), args.symbol))
         return 0
 
     from backtest.core.lookup import backtest_for

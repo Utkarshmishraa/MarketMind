@@ -164,9 +164,13 @@ def all_runs(now: datetime, requests: Path | None = None, runs: Path | None = No
 
 
 def waiting(requests: Path | None = None, runs: Path | None = None) -> list[dict]:
-    """Requests the worker has not started, oldest first, each whole (the worker needs the config)."""
+    """Requests the worker has not started, oldest first, each whole (the worker needs the config). Jobs container only
+    (the jobs loop and ``work``): first a RUNNING mark whose process a restart ended is cleared by its owner record, the
+    Test-a-day rule (day_runs.clear_stale; never by its age), so it stops refusing the next run at once."""
     requests = requests or requests_dir()
     runs = runs or runs_dir()
+    if runs is not None and runs.is_dir():
+        day_runs.clear_stale(runs, label="Test a setup")
     if requests is None or not requests.is_dir():
         return []
     rows = [r for p in requests.glob("*.json") if (r := _read_json(p)) and r.get("run_id")]
@@ -391,7 +395,7 @@ def work(now: datetime | None = None, *, requests: Path | None = None, runs: Pat
         _write_json(out / STATUS_FILE, {**base, "state": REFUSED, "finished_at": now.isoformat(), "error": HELD.format(start=f["start"], end=f["end"])})
         return _read_json(out / STATUS_FILE)
     _write_json(out / REQUEST_FILE, request)
-    _write_json(out / STATUS_FILE, {**base, "state": RUNNING, "started_at": now.isoformat()})
+    _write_json(out / STATUS_FILE, {**base, "state": RUNNING, "started_at": now.isoformat(), "owner": day_runs.run_owner()})
     error = (runner or day_runs._child)([sys.executable, "-m", MODULE, "compute", "--run", str(out)], TIMEOUT_S)
     if error is None and not (out / VIEW_FILE).is_file():
         error = "the run finished without a result"

@@ -829,6 +829,9 @@ try {
                 # a batch pass. Before, a detached docker exec here competed with the after-close chain for the run lock.
                 $queued = (& docker exec $scheduler sh -c 'cd /opt/mia && python -m backtest.core.stale_check --request' 2>&1 | Select-Object -Last 1)
                 Write-Host "Backtest: $queued (docker logs of the jobs service)." -ForegroundColor Cyan
+                # owner 17 Nov 2026: never right after a deploy; say when it runs (jobs.loop rebuild_plan, loop.stale_rebuild)
+                $when = (& docker exec $scheduler sh -c 'cd /opt/mia && python -c "from jobs import loop; print(loop.rebuild_wait_line())"' 2>&1 | Select-Object -Last 1)
+                Write-Host "Backtest: $when." -ForegroundColor Cyan
             }
         }
         if (-not $env:MARKETMIND_KITE_REDIRECT_URL) {

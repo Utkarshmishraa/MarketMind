@@ -19,7 +19,6 @@ import os
 import sys
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
-from pathlib import Path
 from typing import Callable
 
 import httpx
@@ -28,19 +27,11 @@ from fundamentals import backlog, intake
 from fundamentals.metrics import FactSet
 from fundamentals.records import (Basis, Company, FactState, FinancialFact, Method, OrderEvent, OrderKind, OrderStatus,
                                   PeriodType, UnitError)
+from fundamentals.config import load_config
 from fundamentals.store import Store
 
-CONFIG = Path(__file__).resolve().parents[1] / "config" / "fundamentals.yaml"
 EXIT_CONFIG = 2
 _RESULT_ITEMS = {"revenue": "revenue", "ebitda": "ebitda", "pat": "pat", "eps_diluted": "eps_diluted"}
-
-
-def load_config(path: Path | str | None = None) -> dict:
-    from config_cache import load_yaml
-    block = (load_yaml(path or CONFIG) or {}).get("fundamentals")
-    if not isinstance(block, dict):
-        raise ValueError("config/fundamentals.yaml has no fundamentals block")
-    return block
 
 
 def sources_from(cfg: dict) -> dict[str, intake.SourceConfig]:

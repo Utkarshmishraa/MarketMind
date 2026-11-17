@@ -4,6 +4,8 @@ import BacktestPaper from '@/components/paper-ledger/PaperBoard';
 import DayReview from '@/components/backtesting/DayReview';
 import {backtestProps, oldTabHome} from '@/components/backtesting/backtest-routes';
 import BeingBuilt, {BEING_BUILT} from '@/components/ui/BeingBuilt';
+import CompaniesTab from '@/components/research/CompaniesTab';
+import JumpRiskTab from '@/components/research/JumpRiskTab';
 
 // T-3404 (owner 12 Nov 2026: "consolidate similar details into one"): Results (default), Test (?tab=test) and Paper
 // (?tab=paper; T-3633: the old /paper-ledger page is this tab); the old tab addresses redirect to their new page and card
@@ -14,7 +16,9 @@ export default async function ResearchPage({searchParams}) {
   const params = (await searchParams) || {};
   const home = oldTabHome(params);
   if (home) redirect(home);
-  // UI refinement section 19: Simulations, Jump risk and Companies say "Being built" until their pages land
+  // T-3801: Jump risk and Companies are built; UI refinement section 19: Simulations says "Being built" until its page lands
+  if (params.tab === 'jump-risk') return <JumpRiskTab />;
+  if (params.tab === 'companies') return <CompaniesTab />;
   if (params.tab !== 'insights' && BEING_BUILT[String(params.tab || '')]) return <BeingBuilt tab={params.tab} />;
   const {tab, family, card} = backtestProps(params);
   if (tab === 'paper') {

@@ -279,7 +279,7 @@ domains:
     store: "`fundamentals.sqlite3` in the jobs-state volume (facts and short quotes only, no document bodies)"
     db_files: [fundamentals.sqlite3]
     writers: [core/fundamentals/]
-    readers: "none yet (no screen in this phase); the extraction it stores comes from ai (POST /v1/news/extract)"
+    readers: "ideas, read-only (fundamentals.view: GET /api/ideas/companies*, Research > Companies, T-3801); the extraction it stores comes from ai (POST /v1/news/extract)"
     gap: "audit 2026-11-16 Phase 0, owner 16 Nov 'work on missing': replaces the broker research_* store later (retire = delete)"
     checks:
       - {fact: sqlite_store}
@@ -292,6 +292,17 @@ domains:
     writers: [core/ideas/mood/]
     readers: "ideas (GET /api/ideas/mood*); web (News Insights, Home, Option chain, Charts, the Ideas chip)"
     gap: "home (T-3747/T-3748): ideas owns what is shown with ideas; market-data owns the data. The mood reads market-data, ai and the stored day bars over their routes and owns only the composition and its record"
+    checks:
+      - {fact: sqlite_store}
+
+  - id: jump_risk
+    domain: "Jump risk per index and F&O stock: measured jumps, overnight gaps and volatility from the stored day bars, the Merton model only where stable (information only, never a gate)"
+    owner: {service: ideas, label: "ideas (`ideas/jump_risk/`, after-close job `jump_risk`)", modules: [core/ideas/jump_risk/]}
+    store: "`jump_risk.sqlite3` in jobs-state (written by the after-close job jump_risk, run by jobs; read-only in ideas)"
+    db_files: [jump_risk.sqlite3]
+    writers: [core/ideas/jump_risk/]
+    readers: "ideas (GET /api/ideas/jump-risk); web (Research > Jump risk)"
+    gap: "T-3801 (owner 17 Nov 2026): the maths is backtest.quant (jump, jump_risk); ideas owns the composition, its store and its read"
     checks:
       - {fact: sqlite_store}
 
@@ -514,6 +525,8 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/ideas/backtest_view.py, imports: backtest, reason: "the Research page's prepared read reads the research rule library's one view (backtest.research_rules.view) and the validation config (backtest.splits) for its tabs; display only", ticket: T-3273}
     - {path: core/ideas/backtest_view_parts.py, imports: backtest, reason: "an idea type's evidence grade uses the research library's one grader constants (backtest.research_rules tiers, MIN_N) and its equity curve the gate's own trade rules (backtest.core.stats judged_rows, certifying_rows); display only", ticket: T-3273}
     - {path: core/ideas/holding_review.py, imports: backtest, reason: "the holding review reads each holding's 10-year day bars with the backtest day store's own reader (backtest.core.data.Cache.daily, data_root, load_config) and grades an After you exit idea with the research library's read (backtest.research_rules.view) for the one grade source; an after-close job in the jobs container, display only", ticket: T-3427}
+    - {path: core/ideas/jump_risk/job.py, imports: backtest, reason: "the jump-risk job measures each name with the one quant jump model (backtest.quant.jump_risk over backtest.quant.jump: bipower jump threshold, overnight split, Merton P fit), never a copy of the maths; an after-close job in the jobs container, display only", ticket: T-3801}
+    - {path: core/ideas/companies_router.py, imports: fundamentals, reason: "Research > Companies reads the jobs-owned company research store read-only through its owner's one view (fundamentals.view) and config reader (fundamentals.config), never its own SQL on that store and never the web intake; display only", ticket: T-3801}
     - {path: core/ideas/mood/quant_read.py, imports: backtest, reason: "the market mood's realised volatility (index realised vs implied, shown, never voted) uses the one quant volatility model (backtest.quant.volatility.ewma_variance, numpy only), never a copy of the maths", ticket: T-3747}
     - {path: core/ideas/option_sells.py, imports: backtest, reason: "the experimental option SELL ideas (owner 16 Nov 2026) judge rich premium with the one quant volatility model (backtest.quant.volatility: HAR-RV / EWMA hold forecast and implied_vs_forecast, numpy only), never a copy; a slow worker off the alert path, EXPERIMENTAL and never takeable", ticket: T-3673}
     - {path: core/ideas/day_runs_router.py, imports: backtest, reason: "the TEST API of the one Test-a-day runner reads its run folders through its owner (backtest.sandbox.day_runs)", ticket: T-1392}
@@ -561,6 +574,7 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/backtest/tools/tomorrow_watchlist_side_study.py, imports: ideas, reason: "the side study rebuilds past watchlists through the one scoring and ordering (ideas.tomorrow_watchlist.score_day, market_way, market_order), so what is tested is what the list does; offline research, no live path reads it", ticket: T-3215}
     - {path: core/backtest/tools/scoreboard.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/target_exit_study.py, imports: ideas, reason: *JO, ticket: T-2994}
+    - {path: core/backtest/core/run_report.py, imports: ideas, reason: "the backtest run's owner log gives each family the Research page's own grade: it reads the page's build (ideas.backtest_summary page build, ideas.backtest_view_parts.families_tab) after the gate cache is written, so the log and the page never grade differently (owner 17 Nov 2026: the log said UNPROVEN on every cell); for the owner to review", ticket: T-3805}
     - {path: core/collector/research.py, imports: strategy_lab, reason: *LR, ticket: T-2994}
     - {path: core/strategy_lab/replay.py, imports: collector, reason: *JS, ticket: T-2994}
     - {path: core/strategy_lab/user_replay.py, imports: collector, reason: *JS, ticket: T-2994}

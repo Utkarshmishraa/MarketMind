@@ -8,7 +8,7 @@ import {gttChip, planChips} from '../components/trades/OpenFacts.jsx';
 import {WONLOST_LABEL, extraKpis, oneCountTotals, shortKpiLabels} from '../components/trades/trades-extras.js';
 import {shortContract} from '../components/trades/trades-words.js';
 import {LEG_COLUMNS, StrategyBody, aheadLines, strategyCards} from '../components/trades/strategies/StrategyCard.jsx';
-import {PortfolioRiskBody, eventRows, faceLines} from '../components/trades/PortfolioRisk.jsx';
+import {PortfolioRiskBody, eventGroups, faceLines} from '../components/trades/PortfolioRisk.jsx';
 import {tradesCards} from '../components/trades/TradesPage.jsx';
 import {totalsKpis} from '../lib/trade-totals.js';
 import {FamiliesTable, recordText, untestedLine} from '../components/backtesting/FamiliesTab.jsx';
@@ -146,16 +146,16 @@ describe('TO6 / TO9 / TO10: Trades › Open cards', () => {
     expect(cards.slice(0, 2).map(c => [c.id, c.title])).toEqual([['trade', 'Position now'], ['targets', 'Targets and stop']]);
     expect(renderToStaticMarkup(cards[0].body)).not.toContain('data-testid="price-ladder"');
   });
-  it('Portfolio risk: the events are one table with rounded rupees; the engineering reason is folded', () => {
-    const {rows, replaced} = eventRows(RISK.events);
-    expect(rows).toEqual([expect.objectContaining({underlying: 'BANKNIFTY', event: 'US EIA crude stocks', date: 'Wed 18 Nov', down: '−₹20,234', up: '+₹21,409'})]);
+  it('Portfolio risk: the events are grouped per underlying with rounded rupees; the engineering reason is in plain words', () => {
+    const {groups, replaced} = eventGroups(RISK.events);
+    expect(groups).toEqual([expect.objectContaining({underlying: 'BANKNIFTY', down: '−₹20,234', up: '+₹21,409', same: true})]);
+    expect(groups[0].events).toEqual([expect.objectContaining({event: 'US EIA crude stocks', date: 'Wed 18 Nov'})]);
     const {face, reasons} = faceLines(RISK.lines, replaced);
-    expect(face.map(l => l.text)).toEqual(['Greeks incomplete for some legs (why: below)', 'Largest exposure: BANKNIFTY 100 % of the book\'s 1 % move']);
+    expect(face.map(l => l.text)).toEqual(['Greeks incomplete for some legs (why: beside the figures)', 'Largest exposure: BANKNIFTY 100 % of the book\'s 1 % move']);
     expect(reasons).toHaveLength(1);
     const html = renderToStaticMarkup(<PortfolioRiskBody data={RISK} />);
     expect(html).toContain('data-testid="portfolio-risk-events"');
-    const faceText = text(html.split('data-testid="portfolio-risk-why"')[0]);
-    expect(faceText).not.toMatch(/421\.9444|20,234\.12/);
+    expect(text(html)).not.toMatch(/421\.9444|20,234\.12/);
   });
 });
 

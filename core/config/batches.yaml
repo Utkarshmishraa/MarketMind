@@ -128,6 +128,14 @@ loop:
   # stocks, CM_CAS 15:15 in the closing-auction era; options trade to the F&O close 15:40), tried again every retry_minutes
   # until ready_by_ist (15:15) when it failed. Schedule anchors only. The after-close list replaces it.
   provisional_watchlist: {build_ist: "CM_CAS.close-5m", ready_by_ist: "CM_CAS.close", retry_minutes: 1}
+  # Owner 17 Nov 2026 ("every time we deploy the backtest is triggered ... pausing every development work"): a deploy only
+  # QUEUES the backtest rebuild; the loop starts it (outside the change freeze, never beside a batch pass, one at a time)
+  # when (a) no deploy came for quiet_minutes (a new deploy replaces the request, so the wait restarts) and it is before
+  # the morning cut-off: a small pool of quiet_workers; (b) at the cut-off not_after_ist (06:15 on a regular day) on a
+  # session day a request still waiting starts with the normal pool so the morning is ready; (c) a request made after the
+  # cut-off on a session day waits for the after-close chain, whose backtest_stale_rebuild rebuilds and clears it. A day
+  # with no session: the quiet rule alone. UNCALIBRATED (lead default 17 Nov 2026, awaiting the owner).
+  stale_rebuild: {quiet_minutes: 120, quiet_workers: 4, not_after_ist: "CM_CAS.open-180m"}
 
 # Job fields:
 #   name               unique id (state key)
@@ -1087,6 +1095,25 @@ jobs:
     max_retries: 0
     config_error_exit_codes: [2]
     require_output: false     # a night with no new story is a normal result
+
+  - name: jump_risk
+    # T-3801 (owner 17 Nov 2026: Research > Jump risk was empty): per index and F&O stock of the ideas day store's newest
+    # session, the measured jump figures from the stored day bars (ideas/jump_risk/job.py over backtest.quant.jump_risk:
+    # jumps against a robust volatility, the overnight share, realised volatility now against its history, the worst gap,
+    # each with n, window and dates; the Merton P law only for config/jump_risk.yaml model_fit_symbols) into jobs-state
+    # jump_risk/jump_risk.sqlite3 (the ideas service reads it read-only). Seconds; no Kite call, no web fetch.
+    # Information only: never an alert, a gate or an order.
+    module: ideas.jump_risk.job
+    args: ["--session", "{session}"]
+    schedule: {after_close_minutes: 30}      # in the chain, in chain order
+    not_before: day_bars_final               # reads the session's final day bars
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 900
+    max_retries: 0                           # the next night measures again
+    kite_heavy: false
+    config_error_exit_codes: [2]             # jump_risk.yaml unreadable, idea database missing or no stored day bars
+    require_output: false
 
   - name: mood_history
     # T-3747 (owner 16 Nov 2026 "build sentiment"): the market mood's measured record from the past. ideas/mood/history_job.py

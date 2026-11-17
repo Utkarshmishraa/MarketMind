@@ -238,6 +238,20 @@ def clear_rebuild_request(root, requested_at: str | None) -> bool:
     return True
 
 
+def clear_built_request(version: str | None) -> bool:
+    """Owner 17 Nov 2026: the cache is CURRENT for ``version``, so a deploy's request for that version is done: removed
+    by whichever rebuild found or made it current (the after-close chain's backtest_stale_rebuild clears a request the
+    jobs loop left for it). A request for another version stays; unreadable = left alone."""
+    try:
+        root = request_root()
+        current = rebuild_request(root) if root is not None else None
+        if current is None or current.get("version") != version:
+            return False
+        return clear_rebuild_request(root, current.get("requested_at"))
+    except Exception:  # noqa: BLE001 - the request stays; the loop's quiet rule then finds the cache CURRENT (one hash)
+        return False
+
+
 def request_root():
     """This container's data root for the request (jobs.loop), else None."""
     from backtest.core import data_root, load_config
@@ -488,6 +502,8 @@ def main(argv: list[str] | None = None) -> int:
     s = status()
     print(f"backtest cache {s['state']}: {s['reason'] or 'built for ' + s['version']}")
     if s["state"] == "CURRENT":
+        if args.rebuild:
+            clear_built_request(s["version"])
         return 0
     if args.request:
         root = request_root()
@@ -495,7 +511,8 @@ def main(argv: list[str] | None = None) -> int:
             print("no replay data root: nothing queued")
             return 3
         request_rebuild(root, s)
-        print("rebuild queued for the jobs scheduler (job backtest_stale_rebuild, outside the change freeze)")
+        print("rebuild queued for the jobs scheduler (job backtest_stale_rebuild, outside the change freeze): it starts "
+              "after a quiet spell with no new deploy, at the morning cut-off at the latest (batches.yaml loop.stale_rebuild)")
         return 3
     if not args.rebuild:
         return 3
@@ -507,7 +524,10 @@ def main(argv: list[str] | None = None) -> int:
     if own:
         configure("BACKTEST")
     try:
-        return _main_rebuild(run_args, s)
+        code = _main_rebuild(run_args, s)
+        if code == 0 and status()["state"] == "CURRENT":   # one hash: a stop or a lock refusal also exits 0
+            clear_built_request(s["version"])
+        return code
     finally:
         if own:
             configure("BACKTEST").close()   # sends the queued events (re-opened if the gate cache write closed it)
@@ -518,7 +538,7 @@ def _main_rebuild(run_args: list[str], s: dict) -> int:
     root = data_root(load_config())
     if root is None:   # no replay data root: cli reports it (exit 2); nothing to own or recover
         if in_live_window():
-            print("inside the change freeze on a trading day: not rebuilding now; the nightly backtest_run rebuilds it")
+            print("Backtest rebuild not started: market hours (no heavy work then); the nightly backtest run does it")
             return 3
         from backtest.core import cli
         return run_wait.run(run_args, None, run_wait.budget_seconds(), main=cli.main)
@@ -545,13 +565,13 @@ def _rebuild(root, s: dict, run_args: list[str], *, stop=_stop_own_group, watch_
         _log_event("backtest_rebuild_interrupted_found", started_at=old.get("started_at"),
                    updated_at=old.get("updated_at"), version=old.get("version"))
     if in_live_window():
-        print("inside the change freeze on a trading day: not rebuilding now; the nightly backtest_run rebuilds it")
+        print("Backtest rebuild not started: market hours (no heavy work then); the nightly backtest run does it")
         return 3
     # owner 10 Nov 2026 (9 Nov: two deploys each started a rebuild; the second, and the chain's own, failed on the lock):
     # a run already holding the run lock (another rebuild, or the chain's backtest_run) writes the same cache, so this
     # one does not start a second; it is not a failure
     if not run_wait.lock_free(root):
-        print("another backtest run holds the run lock: not starting a second one (it writes the same cache)")
+        print("Backtest rebuild not started: another backtest run is already building the same results")
         return 0
     writer = ProgressWriter(sys.stdout, root, s["version"], s.get("built_for"))
     if stop is _stop_own_group:
@@ -569,7 +589,7 @@ def _rebuild(root, s: dict, run_args: list[str], *, stop=_stop_own_group, watch_
         import threading
 
         def _stop() -> None:
-            print("the live window opens: rebuild stopped; the nightly backtest_run finishes it", flush=True)
+            print("Backtest rebuild stopped: the market opens soon; the nightly backtest run finishes it", flush=True)
             writer.finish("STOPPED", "the live window opens")
             stop()   # this rebuild and its worker processes only
         # T-3255: a daemon timer, cancelled when the rebuild ends. Before, the plain Timer kept a rebuild that finished
@@ -587,7 +607,8 @@ def _rebuild(root, s: dict, run_args: list[str], *, stop=_stop_own_group, watch_
                     + (f" with {workers} worker{'s' if workers != 1 else ''}" if workers else "")
                     + (f": {rerun}" if rerun else ""))
     from backtest.core import cli
-    print("rebuilding the backtest gate cache for the new version (backtest.core.cli run --gate)")
+    print("Backtest rebuild started: the rules or code changed, so the past-data results are built again "
+          "(progress below every 30 s, a short summary at the end)")
     # live 29 Oct: when another run holds the run lock (the deploy's rebuild while this after-close job runs, or the
     # reverse), wait for it within the chain's budget and exit 0 when it left the cache CURRENT (run_wait.run)
     budget = run_wait.budget_seconds()

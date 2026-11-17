@@ -29,6 +29,7 @@ import shared.session
 from backtest.core import data_root, load_config
 from backtest.core.data import (Cache, _read_candles, file_name, merge_candles, write_partitioned)
 from backtest.kite_session import KiteSessionInvalid, raise_if_session_invalid
+from shared.contracts import history_gaps
 from shared.contracts.kite_history import READJUST_OVERLAP_DAYS, candle_readjusted
 from shared.contracts.market_data_client import historical, instruments
 
@@ -140,8 +141,11 @@ async def run(root: Path, config: dict, *, now: Callable[[], datetime] | None = 
     cache = Cache(root, config)
     factory = client_factory or (lambda: httpx.AsyncClient(timeout=60))
     done, failed = set(progress["done"]), 0
-    start = shared.session.fetch_start(session - timedelta(days=READJUST_OVERLAP_DAYS))
-    end = shared.session.fetch_end(session)
+    # owner 16 Nov 2026 (audit 17 Nov): whole days (shared.contracts.history_gaps.window). A day window from the open
+    # to fetch_end (09:15-15:40) is an exact window at market-data: never split into held days, so once the settled
+    # read was spent (market-data's one per token and session, shared with ideas' morning pass) this read asked Kite
+    # again; in whole days it is served from the days market-data holds.
+    start, end = history_gaps.window(session - timedelta(days=READJUST_OVERLAP_DAYS), session)
     try:
         async with factory() as client:
             rows = await instruments(client, "NSE")

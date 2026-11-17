@@ -7,7 +7,8 @@ Usage (from repository root):
 Equity/index symbols resolve from the NSE catalogue; NFO:<name>:<expiry>:<strike>:<CE|PE>
 resolves one listed option. Market data is fetched through the local Insight service.
 ``--intervals day 5minute`` fetches only those intervals (default: day, 60/15/5-minute; options day, 15/5-minute);
-``--minute-days N`` adds 1-minute candles for N days. Each fetched interval's file is rewritten with the asked window.
+``--minute-days N`` adds 1-minute candles for N days. Each fetched interval's file is rewritten with the asked window,
+asked in whole days (shared.contracts.history_gaps.window), so closed days market-data holds cost no Kite call.
 
 Not for the backtest's own 1-minute store (data/backtest/minute/<SYMBOL>/, what the research tools read): that is
 ``python -m backtest.core.cli fetch --symbols "NIFTY 50" --only minute --from 2020-01-01`` (resumable, T-2797).
@@ -72,12 +73,15 @@ async def resolve(client, specs: list[str]) -> dict[str, dict]:
 
 
 async def fetch_interval(client, token: int, interval: str, days: int, end: datetime) -> list[list]:
+    """The ``days`` calendar days up to ``end`` in whole days (shared.contracts.history_gaps.windows: midnight to
+    23:59:59 IST, at most the Kite cap per request), the last window cut at ``end``. Owner 16 Nov 2026 (audit 17 Nov):
+    windows from ``end`` minus N days ran from and to an arbitrary instant (or 16:00, a bar open), exact windows that
+    market-data asked of Kite on every run; whole days are served from the days it already holds."""
+    from shared.contracts import history_gaps
     rows: list[list] = []
-    cursor = end - timedelta(days=days)
-    while cursor < end:
-        chunk_end = min(cursor + timedelta(days=MAX_DAYS[interval]), end)
-        rows.extend(await historical(client, token, interval, cursor.astimezone(IST), chunk_end.astimezone(IST), oi=True))
-        cursor = chunk_end + timedelta(seconds=1)
+    last = end.astimezone(IST).date()
+    for lo, hi in history_gaps.windows(last - timedelta(days=days - 1), last, MAX_DAYS[interval]):
+        rows.extend(await historical(client, token, interval, lo, min(hi, end.astimezone(IST)), oi=True))
         await asyncio.sleep(0.4)  # Kite historical API allows 3 requests per second
     unique = {row[0]: row for row in rows}
     return [unique[key] for key in sorted(unique)]
@@ -91,7 +95,8 @@ def wanted_intervals(defaults: dict[str, int], only: list[str] | None, minute_da
 
 async def main(specs: list[str], end_date: str | None, minute_days: int = 0,
                intervals: list[str] | None = None) -> None:
-    end = (datetime.combine(datetime.fromisoformat(end_date).date(), datetime.min.time(), IST) + timedelta(hours=16)
+    from shared.contracts import history_gaps
+    end = (history_gaps.window(datetime.fromisoformat(end_date).date(), datetime.fromisoformat(end_date).date())[1]
            if end_date else datetime.now(timezone.utc))
     HISTORY_DIR.mkdir(parents=True, exist_ok=True)
     async with httpx.AsyncClient(timeout=60) as client:

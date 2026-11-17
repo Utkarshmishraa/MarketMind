@@ -47,7 +47,12 @@ invalid schedule refuses startup). On any host (the Windows laptop and the Linux
   ``jobs.cli run --job backtest_stale_rebuild --force-session <its newest due session>`` (the jobs runner: one jobs
   lock, the batch state, its timeout; the rebuild resumes from its run checkpoint). The request is removed when that
   run ends, unless the jobs lock was busy (tried again after REBUILD_RETRY_MINUTES) or a newer request came meanwhile;
-  a batch pass refused on the lock while it ran is started again once it ends;
+  a batch pass refused on the lock while it ran is started again once it ends. Owner 17 Nov 2026 (three deploys on 16-17
+  Nov started three hour-long rebuilds that paused every agent's tests): never right after a deploy (``rebuild_plan``,
+  ``loop.stale_rebuild``): when no new deploy came for ``quiet_minutes`` and it is before the morning cut-off, on
+  ``quiet_workers`` workers (env MIA_BACKTEST_WORKERS through the jobs runner); at the cut-off of a session day a request
+  still waiting starts with the normal pool; one made after the cut-off on a session day waits for the after-close
+  chain (whose backtest_stale_rebuild clears it). The jobs log says in plain words when it will start;
 - T-3186 the day-close re-read: ``backtest.tools.day_close_reread`` inside ``shared.session.day_close_reread_due``, retried
   until it finishes for the session (it waits for the owner's Kite login; ideas does the same for its store by itself);
 - T-3190 the watchlist on the settled closes: ``ideas.tomorrow_watchlist morning`` inside the same window, retried until ideas'
@@ -199,6 +204,8 @@ class LoopState:
     # jobs lock while it ran (started again once it ends)
     rebuild_claim: str | None = None
     rebuild_at: datetime | None = None
+    rebuild_workers: int | None = None      # owner 17 Nov 2026: the quiet run's small pool (None = the normal pool)
+    rebuild_said: str | None = None         # the waiting line last logged (once per request and plan)
     batch_after_rebuild: bool = False
 
 
@@ -372,7 +379,7 @@ def day_held(now: datetime) -> bool:
 def due_actions(now: datetime, state: LoopState, retry=None,
                 login_ready: bool = False, test_day_waiting: bool = False,
                 setup_test_waiting: bool = False, batch_running: bool = False,
-                rebuild_waiting: bool = False, rebuild_running: bool = False) -> list[str]:
+                rebuild_requested_at: datetime | None = None, rebuild_running: bool = False) -> list[str]:
     """Names of the actions to start at ``now`` (IST-aware), and record them in ``state``. ``retry`` is the earliest
     back-off retry the runner would run (jobs.eligibility.RetryWake, from ``earliest_retry``): one pass when its time
     has come, once per RetryWake.key (kept across restarts). Why a batch pass starts is left in ``state.batch_cause``.
@@ -380,8 +387,10 @@ def due_actions(now: datetime, state: LoopState, retry=None,
     not while ``batch_running`` (kept for the next tick), at most once every LOGIN_WAKE_MINUTES, never in the day hold.
     ``test_day_waiting``: a Test-a-day request waits (T-1392); its worker starts outside the change freeze only.
     ``setup_test_waiting``: a Test-a-setup request waits (T-3103): the same, and one heavy run at a time.
-    ``rebuild_waiting``: a deploy's rebuild request waits and no heavy run goes (T-3413): ``stale_rebuild`` outside the
-    change freeze, never with a batch pass (running or due now), at most once every REBUILD_RETRY_MINUTES.
+    ``rebuild_requested_at``: when a deploy's waiting rebuild request was made, while no heavy run goes (T-3413):
+    ``stale_rebuild`` outside the change freeze, never with a batch pass (running or due now), at most once every
+    REBUILD_RETRY_MINUTES, and only when ``rebuild_plan`` says start (owner 17 Nov 2026; its pool in
+    ``state.rebuild_workers``).
     ``rebuild_running``: that run goes; a batch pass refused meanwhile (``state.batch_after_rebuild``) waits for it."""
     now = now.astimezone(IST)
     today, clock = now.date(), now.time()
@@ -455,12 +464,79 @@ def due_actions(now: datetime, state: LoopState, retry=None,
             state.recorder_starts[today], state.recorder_running = starts + 1, True
     if (test_day_waiting or setup_test_waiting) and not shared.session.change_freeze(now)["held"]:
         actions.append("test_day" if test_day_waiting else "setup_test")
-    elif (rebuild_waiting and not rebuild_running and not batch_running and "batch" not in actions
+    elif (rebuild_requested_at is not None and not rebuild_running and not batch_running and "batch" not in actions
           and (state.rebuild_at is None or (now - state.rebuild_at).total_seconds() >= REBUILD_RETRY_MINUTES * 60)
           and not shared.session.change_freeze(now)["held"]):
-        actions.append("stale_rebuild")   # T-3413 (a Test-a-day / Test-a-setup request goes first)
-        state.rebuild_at = now
+        start, workers, _ = rebuild_plan(now, rebuild_requested_at)
+        if start:
+            actions.append("stale_rebuild")   # T-3413 (a Test-a-day / Test-a-setup request goes first)
+            state.rebuild_at, state.rebuild_workers = now, workers
     return actions
+
+
+def rebuild_plan(now: datetime, requested_at: datetime) -> tuple[bool, int | None, str]:
+    """Owner 17 Nov 2026: whether a deploy's waiting rebuild starts at ``now`` (start, its pool: the quiet workers or
+    None for the normal pool, and the plain line the jobs log shows). On a session day (``session_day``) from the morning
+    cut-off (loop.stale_rebuild.not_after_ist, shared.session) to the first batch slot: a request made before the cut-off
+    starts with the normal pool before the day hold, any other waits for the after-close chain. Otherwise (the night,
+    or a day with no session): the quiet rule, once the request is ``quiet_minutes`` old (a new deploy restarts it)."""
+    now, requested_at = now.astimezone(IST), requested_at.astimezone(IST)
+    today, quiet = now.date(), timedelta(minutes=SCHEDULE.rebuild_quiet_minutes)
+    times = SCHEDULE.on(today)
+    cut = SCHEDULE.rebuild_cutoff_on(today) if session_day(today) and times.batch_slots else None
+    old = "backtest results are from the previous build; "
+    if cut is not None and cut <= now.time() < times.batch_slots[0]:
+        if requested_at < datetime.combine(today, cut, IST) and now.time() < times.day_hold_start:
+            return True, None, old + "the rebuild starts now (the morning cut-off)"
+        return False, None, old + f"the rebuild runs in the after-close chain at about {times.batch_slots[0]:%H:%M}"
+    if now - requested_at >= quiet:
+        return True, SCHEDULE.rebuild_quiet_workers, old + "the rebuild starts now (no deploy for a while)"
+    nxt = today + timedelta(days=1)
+    nxt_cut = (cut if cut is not None and now.time() < cut else
+               SCHEDULE.rebuild_cutoff_on(nxt) if session_day(nxt) else None)
+    hours = f"{SCHEDULE.rebuild_quiet_minutes / 60:g} hour" + ("s" if SCHEDULE.rebuild_quiet_minutes != 60 else "")
+    return False, None, (old + f"the rebuild starts at about {requested_at + quiet:%H:%M} (no deploy for {hours})"
+                         + (f" or at {nxt_cut:%H:%M} at the latest" if nxt_cut is not None else ""))
+
+
+def rebuild_said(state: LoopState, now: datetime, request: dict | None) -> str | None:
+    """Owner 17 Nov 2026: the waiting state for the jobs log, in plain words: the line when it changed (once per request
+    and plan), else None."""
+    at = request_time(request)
+    if at is None:
+        return None
+    line = rebuild_plan(now, at)[2]
+    if line == state.rebuild_said:
+        return None
+    state.rebuild_said = line
+    return line
+
+
+def rebuild_wait_line(now: datetime | None = None) -> str:
+    """Owner 17 Nov 2026: the deploy's plain line after it queued a rebuild (deploy/docker/Run-Docker.ps1)."""
+    at = request_time(rebuild_waiting())
+    if at is None:
+        return "no backtest rebuild is waiting"
+    return rebuild_plan(now or datetime.now(IST), at)[2]
+
+
+def request_time(request: dict | None) -> datetime | None:
+    """The request's ``requested_at`` as an aware time; None without one or when unreadable (it then waits for the
+    morning cut-off or the after-close chain, never a start on a guess)."""
+    try:
+        at = datetime.fromisoformat(str((request or {}).get("requested_at")))
+    except ValueError:
+        return None
+    return at if at.tzinfo is not None else None
+
+
+def rebuild_env(workers: int | None) -> dict | None:
+    """The quiet run's pool, through the jobs runner (it passes its environment on) to backtest.core.incremental
+    .worker_count (env MIA_BACKTEST_WORKERS; the container's memory cap still applies). None = the normal pool."""
+    if not workers:
+        return None
+    from backtest.core.incremental import WORKERS_ENV
+    return {**os.environ, WORKERS_ENV: str(workers)}
 
 
 def rebuild_session(planner, now: datetime) -> date:
@@ -618,7 +694,7 @@ def main() -> int:  # pragma: no cover - process supervision; due_actions carrie
             _emit("scheduler_memory_ignored", level="WARNING", path=str(memory_path(state_file)), reason=problem)
     # T-1640: before any batch, the one-time copy of the files the batches used to write into other services' volumes
     # (never deletes a source, never overwrites a target). A failed copy refuses the start: an empty batch state would
-    # re-run every missed session. The keeper holds the paper ledger's WAL files for its read-only readers.
+    # re-run every missed session. The keeper holds the WAL files of the stores read from read-only mounts.
     from jobs import store_move
     moved = store_move.run()
     _emit("jobs_store_move", state=moved["state"], level="ERROR" if moved["state"] == "failed" else "INFO",
@@ -626,7 +702,7 @@ def main() -> int:  # pragma: no cover - process supervision; due_actions carrie
     if moved["state"] == "failed":
         print(json.dumps(moved, indent=1), file=sys.stderr, flush=True)
         return 1
-    keeper = store_move.WalKeeper([os.getenv("MIA_PAPER_LEDGER_DB", "").strip()])
+    keeper = store_move.WalKeeper(store_move.read_only_wal_paths())   # T-3801: + jump risk, company research
     _emit("scheduler_started", start_delay_minutes=BATCH_START_DELAY_MINUTES, orchestrator=ORCHESTRATOR_URL)
     # T-1002: the shared supervisor's failure streak (shared/observability/supervisor.py) turns ticks that fail again and again
     # (for example a Popen that cannot start, an unwritable heartbeat) into ONE Operations incident, cleared by the
@@ -684,10 +760,16 @@ def tick(state: LoopState, running: dict, commands: dict, state_file, _emit) -> 
     # T-3103 / T-3413: one heavy run at a time (a Test-a-day, a Test-a-setup, or the deploy's rebuild)
     heavy = "test_day" in running or "setup_test" in running or "stale_rebuild" in running
     request = rebuild_waiting() if not heavy and "batch" not in running else None
+    said = rebuild_said(state, now, request)
+    if said:
+        _emit("backtest_rebuild_waiting", requested_at=request.get("requested_at"), line=said)
+    at = request_time(request) if request is not None else None
+    if request is not None and at is None:   # unreadable time: treated as made long ago, so the cut-off / chain rules hold
+        at = now - timedelta(days=1)
     remembered = dict(state.retries_done)
     for name in due_actions(now, state, retry, login_ready, not heavy and test_day_waiting(),
                             not heavy and setup_test_waiting(), batch_running="batch" in running,
-                            rebuild_waiting=request is not None, rebuild_running="stale_rebuild" in running):
+                            rebuild_requested_at=at, rebuild_running="stale_rebuild" in running):
         if name in running:                  # a long batch is still going: the next tick catches up
             _emit("scheduler_action_skipped", action=name, reason="still_running",
                   **({"cause": state.batch_cause} if name == "batch" else {}))
@@ -702,9 +784,10 @@ def tick(state: LoopState, running: dict, commands: dict, state_file, _emit) -> 
         if name == "stale_rebuild":
             state.rebuild_claim = request.get("requested_at")
         _emit("scheduler_action_started", action=name, **({"cause": state.batch_cause} if name == "batch" else {}),
-              **({"requested_at": state.rebuild_claim, "version": request.get("version")}
-                 if name == "stale_rebuild" else {}))
-        running[name] = subprocess.Popen(command)
+              **({"requested_at": state.rebuild_claim, "version": request.get("version"),
+                  "workers": state.rebuild_workers or "normal pool"} if name == "stale_rebuild" else {}))
+        env = rebuild_env(state.rebuild_workers) if name == "stale_rebuild" else None
+        running[name] = subprocess.Popen(command, **({"env": env} if env else {}))
     if state_file and dict(state.retries_done) != remembered:
         try:
             save_memory(memory_path(state_file), state, now)

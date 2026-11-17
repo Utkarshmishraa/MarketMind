@@ -4,24 +4,30 @@
 // cost and, where the library has a no-signal control, its edge over plain buying beside it: T-3256, T-3433), the cells by market type at the signal (T-3249), and where the rules fired today. One prepared read:
 // GET /api/ideas/backtest/view/research-rules. The rows' words are ./research-rules (T-3231). RESEARCH, not certified: no
 // idea, alert or order comes from a rule. T-3404 (owner 12 Nov 2026: "consolidate similar details into one"): ONE card on
-// Research › Results (was a tab of three cards): last night, fired today and the market-type count on its face, the
-// strongest lines under them; "more" opens the other lines and the market-type table in place.
+// Research › Results (was a tab of three cards).
+// T-3800 (owner 17 Nov 2026: "research list rule is too huge ... long infinite list of scroll": every one of 4,000+ fired
+// signals was a face row, and "more" opened 5,000+ lines): the card's counts first (rules, lines by grade, fired, last run),
+// the night's few status rows, then the lines as one browsable list (./ResearchRuleBrowser: by grade, an edge first,
+// searched and filtered, a page at a time). "more" holds the fired signals grouped by rule line and the market-type table,
+// each a page at a time.
 import Loading from '@/components/ui/Loading';
-import {DataTable} from '@/components/ui';
+import {DataTable, FactTiles} from '@/components/ui';
 import {Chip} from '@/components/ui';
 import GlanceRows from '@/components/ui/GlanceRows';
 import {provenanceLabel} from '@/lib/ui-core/provenance.js';
-import {percentOf} from '@/lib/ui-core/money.js';
-import {researchRulesModel} from './research-rules';
+import {fixed, percentOf} from '@/lib/ui-core/money.js';
+import {istDateWeekday} from '@/lib/ist-format';
+import {firedGroups, libraryCounts, researchRulesModel, ruleLineRows} from './research-rules';
+import {RULE_GROUPS, splitName} from './research-groups';
 import {marketCellRows, waitingCount} from './research-cells';
+import ResearchRuleBrowser, {PAGE_ROWS} from './ResearchRuleBrowser';
 import own from './BacktestScreens.module.css';
 
 export const RESEARCH_HELP = 'Every research rule runs each night on past sessions and on new ones as they arrive, graded after costs against plain buying where possible, '
   + 'also split by the market type at its signal (NIFTY trending up, range, trending down). Where a rule fired in the latest session is listed too. Research only: never an idea or an alert.';
-export const FACE_ROWS = 12;
 export const CELL_COLUMNS = Object.freeze(['Rule', 'Grade', 'Timeframe', 'Side', 'Market', 'Trades', 'Win %', 'A trade after costs', 'Over plain buying']);
 
-// the one table (components/ui DataTable, stacked on a phone)
+// the one table (components/ui DataTable, stacked on a phone), a page at a time (T-3800)
 const CELL_TABLE = [
   {key: 'name', header: CELL_COLUMNS[0], render: r => <span data-testid="research-cell" data-grade={r.grade || 'NONE'} title={r.title}>{r.name}</span>},
   {key: 'grade', header: CELL_COLUMNS[1], render: r => <Chip tone={r.badge.tone}>{r.badge.word}</Chip>},
@@ -30,7 +36,21 @@ const CELL_TABLE = [
   {key: 'mean', header: CELL_COLUMNS[7], align: 'end', render: r => <span className={own.fig} data-tone={r.tone}>{r.mean}</span>},
   {key: 'edge', header: CELL_COLUMNS[8], align: 'end'}];
 export function CellTable({rows}) {
-  return <div data-testid="research-cells"><DataTable columns={CELL_TABLE} rows={rows} rowKey={r => r.key} label="Research rules by market type" /></div>;
+  return <div data-testid="research-cells"><DataTable columns={CELL_TABLE} rows={rows} rowKey={r => r.key} label="Research rules by market type" pageSize={PAGE_ROWS} /></div>;
+}
+
+/** T-3800: the rule's kind for the list's filter (the Research rules by kind card's groups). */
+export const familyOf = name => (RULE_GROUPS.find(g => g.test.test(splitName(name).base))?.title || 'Other rules');
+
+/** T-3800: today's fired signals as ONE face row (the count; the list is under "more"), or "None". */
+export function firedRow(v, body) {
+  const groups = firedGroups(body?.fired);
+  const n = (body?.fired || []).length;
+  if (!n) return v.firedFace[0];
+  const edge = groups.filter(g => g.level !== 'info').length;
+  return {key: 'rr-fired', testId: 'research-rules-fired', label: 'Fired today', value: `${n.toLocaleString('en-IN')} signal${n === 1 ? '' : 's'}`,
+    level: edge ? 'watch' : 'info', sentence: `${n} research signals on ${v.session} from ${groups.length} rule line${groups.length === 1 ? '' : 's'}; `
+      + `${edge} of them with an edge. Open "more" for the list. Research only: never an idea or an alert.`};
 }
 
 /** The face rows: last night, the rules waiting for the next night, fired today, and the market-type split's count. */
@@ -40,7 +60,7 @@ export function researchFaceRows(v, body) {
   return [v.night, v.decay,
     ...(waiting ? [{key: 'rr-waiting', testId: 'research-rules-waiting', label: 'Waiting', value: `${waiting} rule${waiting === 1 ? '' : 's'}`, level: 'info',
       sentence: `${waiting} rule${waiting === 1 ? '' : 's'} did not fit tonight's time budget: they run first next night and keep their last result.`}] : []),
-    ...v.firedFace,
+    firedRow(v, body),
     {key: 'rr-market', testId: 'research-rules-market', label: 'By market type', value: cells.length ? `${cells.length} scored` : 'None scored yet', level: 'info',
       sentence: cells.length ? `${cells.length} rule lines graded separately for NIFTY trending up, range and trending down: open "more" for the table.`
         : 'No rule split by market type has been scored yet: those rules wait for the nightly time budget and show here once a night\'s run scores them.'}];
@@ -62,6 +82,29 @@ export function liveVsKiteRow(block) {
     sentence: `Research, last ${n} session${n === 1 ? '' : 's'}: ${parts.join('; ') || 'no family fired'}.`};
 }
 
+const count = n => n.toLocaleString('en-IN');
+/** T-3800: the card's counts as tiles: rules, lines scored, an edge, no edge, not scored, fired today and the last run. */
+export function countFacts(c) {
+  const edge = c.proven + c.small;
+  return [
+    {key: 'rules', label: 'Rules', value: count(c.rules), foot: c.failed ? `${c.failed} did not run` : undefined},
+    {key: 'scored', label: 'Lines scored', value: `${count(c.lines - c.waiting)} of ${count(c.lines)}`},
+    {key: 'edge', label: 'With an edge', value: count(edge), foot: `${c.proven} proven · ${c.small} small`, tone: edge ? 'ok' : undefined},
+    {key: 'none', label: 'No edge', value: count(c.none)},
+    {key: 'waiting', label: 'Not scored yet', value: count(c.waiting)},
+    {key: 'fired', label: 'Fired today', value: count(c.fired)},
+    {key: 'night', label: 'Last run', value: c.session ? istDateWeekday(c.session) : 'Not run yet', foot: c.minutes === null ? undefined : `${fixed(c.minutes, 0)} min`},
+  ];
+}
+
+const FIRED_TABLE = [
+  {key: 'rule', header: 'Rule', render: g => <span data-testid="research-rule-fired" title={g.sentence}><b>{g.rule}</b>{g.line ? <> <small className={own.dim}>{g.line}</small></> : null}</span>},
+  {key: 'grade', header: 'Grade', render: g => <Chip tone={g.level === 'act' ? 'ok' : g.level === 'watch' ? 'watch' : 'mute'}>{g.word}</Chip>},
+  {key: 'signals', header: 'Signals', align: 'end', render: g => count(g.signals)},
+  {key: 'first', header: 'First', render: g => g.symbols[0] || '—'},
+  {key: 'symbols', header: 'Every signal', render: g => g.symbols.join(', ')},
+];
+
 /** The one Research rules card from the research-rules read `q`. */
 export function researchCard(q) {
   const body = q.data?.research_rules;
@@ -71,11 +114,17 @@ export function researchCard(q) {
   if (v.state === 'na') return {...base, state: 'na', reason: v.reason.startsWith('Could not') ? v.reason : `Could not be read: ${v.reason}`};
   const label = provenanceLabel(body?.label || 'RESEARCH', 'backtest');
   const cells = marketCellRows(body);
-  const more = v.rows.slice(FACE_ROWS);
+  const fired = firedGroups(body?.fired);
+  const lines = ruleLineRows(body, familyOf);
   return {...base, urgency: v.edge ? 'watch' : 'info', count: v.rows.length, provenance: label, chip: <Chip tone="info">Research</Chip>,
-    body: <div data-testid="research-rules"><GlanceRows scope="research" label="Research rules" testId="research-rules-lines" rows={[...researchFaceRows(v, body), liveVsKiteRow(q.data?.live_vs_kite), ...v.rows.slice(0, FACE_ROWS)]} /></div>,
-    full: more.length || cells.length ? <>
-      {more.length ? <GlanceRows scope="research-more" label="More research rules" rows={more} /> : null}
+    body: <div data-testid="research-rules">
+      <FactTiles tiles={countFacts(libraryCounts(body))} label="Research rules in numbers" testId="research-rules-counts" />
+      <GlanceRows scope="research" label="Research rules" testId="research-rules-lines" rows={[...researchFaceRows(v, body), liveVsKiteRow(q.data?.live_vs_kite)]} />
+      <ResearchRuleBrowser rows={lines} />
+    </div>,
+    full: fired.length || cells.length ? <>
+      {fired.length ? <><h4 className={own.sub}>Fired today, by rule line</h4><div data-testid="research-fired">
+        <DataTable columns={FIRED_TABLE} face={['rule', 'grade', 'signals', 'first']} rows={fired} rowKey={g => g.key} label="Research signals fired today" pageSize={PAGE_ROWS} /></div></> : null}
       {cells.length ? <><h4 className={own.sub}>By market type</h4><CellTable rows={cells} /></> : null}
     </> : undefined,
     footer: 'Nightly · not certified · never an alert'};

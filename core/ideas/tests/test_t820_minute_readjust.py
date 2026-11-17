@@ -52,8 +52,8 @@ def test_a_split_replaces_the_archive_instead_of_mixing(tmp_path, monkeypatch):
     calls = []
     current = {"after": False}
 
-    async def fake_fetch(client, settings, headers, limiter, token, interval, start, end, sleep=None):
-        calls.append((interval, start.date(), end.date()))
+    async def fake_fetch(client, settings, headers, limiter, token, interval, start, end, sleep=None, recheck=False):
+        calls.append((interval, start.date(), end.date(), recheck))
         return [r for r in kite_series(current["after"]) if start.date() <= date.fromisoformat(r[0][:10]) <= end.date()]
 
     async def fake_instruments(client, exchange):
@@ -81,4 +81,5 @@ def test_a_split_replaces_the_archive_instead_of_mixing(tmp_path, monkeypatch):
     assert all(closes[d.isoformat()] == 500.0 for d in days), "one consistent adjusted series, no fake 50 % gap"
     assert data["readjusted"]["moved"] and data["from"] == stored_days[0].isoformat()
     assert calls[0][1] <= stored_days[-1] - timedelta(days=READJUST_OVERLAP_DAYS) + timedelta(days=0)   # overlap read
-    assert calls[1][1] == stored_days[0]                                                           # whole-span refetch
+    assert calls[0][3] is True                          # T-3781: the overlap is market-data's corporate-action re-read
+    assert calls[1][1] == stored_days[0] and calls[1][3] is False                                  # whole-span refetch

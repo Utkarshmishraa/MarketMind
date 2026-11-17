@@ -205,8 +205,18 @@ def run(env=None, now=None) -> dict:
     return body
 
 
+def read_only_wal_paths() -> list[str]:
+    """The jobs-state WAL databases another service reads from a READ-ONLY mount, so the jobs loop's keeper holds them
+    open: the paper ledger (T-1640) and, T-3801, the jump-risk store and the company research store (both written by a
+    short after-close job; without a held connection SQLite deletes their -wal / -shm when the job ends and the ideas
+    reader cannot create them: "unable to open database file"). Each path by its owner's one path rule."""
+    from fundamentals.store import db_path as fundamentals_db
+    from ideas.jump_risk.store import db_path as jump_risk_db
+    return [os.getenv("MIA_PAPER_LEDGER_DB", "").strip(), str(jump_risk_db()), str(fundamentals_db())]
+
+
 class WalKeeper:
-    """One idle connection per WAL database that read-only readers open (the paper ledger); reopened when the file
+    """One idle connection per WAL database that read-only readers open (read_only_wal_paths); reopened when the file
     appears or is replaced (a restore). ``refresh`` is cheap (one stat per file) and runs every loop tick."""
 
     def __init__(self, paths) -> None:
