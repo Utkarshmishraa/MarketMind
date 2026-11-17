@@ -23,7 +23,7 @@ export const TRADES_KPI_HELP = Object.freeze({
   // T-3582: Kite's day / M2M view, apart from the figure above, never added to it
   m2m: "Today's move before charges, as Kite's day view shows it: trades closed today plus each open position marked from the previous session's close, not from its entry. Red means a loss today.",
   // T-4013 (owner 17 Nov 2026): the day's result after costs: the M2M tile less today's charges, per account
-  after: "Today's Kite M2M less the charges of today's orders, from Kite's day view and your fills. Red means you are down today after charges.",
+  after: "Today's move as Kite's day view shows it, less the charges of today's orders, from Kite and your fills. Red means you are down today after charges.",
 });
 
 // Review 14 Nov 2026: "Net today" read like the day's move, but the figure sums the trades closed today and each open
