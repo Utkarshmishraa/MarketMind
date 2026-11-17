@@ -55,7 +55,7 @@
 - T-3740 P1 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
 - … and 102 more (Development page)
 
-**Waits on the owner** (8; the Development page's Needs you rule):
+**Waits on the owner** (7; the Development page's Needs you rule):
 
 - D-38 (todo): Owner: GitHub branch rules for main and develop (PR required, no force push or delete)
 - D-39 (todo): D Owner decision: should a My-strategy alert end when the underlying closes back under its signal candle's cl…
@@ -64,7 +64,6 @@
 - D-42 (todo): D Owner decision: after you add to a position, do its targets stay on the first entry's ladder or move to the…
 - T-3721 (in review): WORKSTREAM B · ideas in every market condition: coverage matrix, then calibrated rules (owner 16 Nov)
 - T-3785 (in review): option pricing model: validated pricer, volatility surface per index, model-vs-market read
-- T-4052 (in progress): Option chain: holes in the layout; signal tabs where only one loads and indices are missing; 'Price vs OI for…
 
 **In-session checks pending** (169; open tickets whose notes say Monday or in session):
 
