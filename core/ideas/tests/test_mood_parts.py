@@ -127,6 +127,26 @@ def test_cue_counts_only_for_today_inside_its_window():
     assert P.cues(gift, CFG, today="2026-11-17", in_window=True)["status"] == P.UNAVAILABLE
 
 
+def test_cue_after_the_open_names_why_it_is_not_counted():
+    """T-3879: 17 Nov 11:12 IST the header showed GIFT Nifty live while the cue said 'no GIFT NIFTY estimate was read
+    for today'. After the open market-data's estimate is of the next open (here NO_QUOTE for 18 Nov, its real shape)."""
+    gift = {"status": "NO_QUOTE", "reason": "no GIFT NIFTY quote recorded for the 2026-11-18 open",
+            "target_session": "2026-11-18", "live": {"state": "LIVE", "ltp": 25476.5}}
+    cue = P.cues(gift, CFG, today="2026-11-17", in_window=True)
+    assert cue["status"] == P.UNAVAILABLE and cue["reading"] is None
+    assert "next open (2026-11-18)" in cue["reason"] and "no longer served" in cue["reason"]
+    assert "was read for today" not in cue["reason"]
+
+
+def test_cue_with_no_estimate_for_today_gives_market_data_reason():
+    gift = {"status": "NO_BASIS", "reason": "no GIFT price at the 2026-11-16 NSE close (basis unknown)",
+            "target_session": "2026-11-17"}
+    cue = P.cues(gift, CFG, today="2026-11-17", in_window=False)
+    assert cue["status"] == P.UNAVAILABLE
+    assert cue["reason"] == ("no GIFT NIFTY estimate for today's open: no GIFT price at the 2026-11-16 NSE close "
+                             "(basis unknown)")
+
+
 def story(main, mentions=(), event="RESULTS", tone="POSITIVE", category="COMPANY"):
     return {"symbols": list(main), "mentions": list(mentions),
             "marks": {"event_type": event, "sentiment": tone, "category": category}}

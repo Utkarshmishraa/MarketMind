@@ -10,7 +10,8 @@ Rules (per job and session, one "round"):
   ``len(retry_backoff_minutes)`` later passes, one attempt each, not before the back-off has passed
   (default 15 min, then 60 min); after the last one the round is STOPPED;
 - a PERMANENT failure (stderr shows a read-only file system / PermissionError / ModuleNotFoundError / ImportError /
-  a config error, or the job exits with one of its declared ``config_error_exit_codes``) stops the round at once,
+  a config error, a traceback ending in a code fault such as KeyError, T-3878, or the job exits with one of its
+  declared ``config_error_exit_codes``) stops the round at once,
   with no in-run retry either;
 - a stopped round starts again only when a newer session of that job is due ("next session"); a `catch_up: latest`
   job simply moves to the new session's own fresh record. ``--force-session`` always runs.
@@ -65,6 +66,13 @@ PERMANENT_PATTERNS: tuple[tuple[re.Pattern, str], ...] = tuple((re.compile(p), w
     (r"\bConfigError\b|\bValidationError\b|\byaml\.\w*Error\b|config(uration)? error", "configuration error"),
     (r"(?m)^usage: [\s\S]*?^\S+: error: ", "invalid command-line arguments"),
 ))
+
+# T-3878 (mood_history failed three times a night on "KeyError: 'id'", each classed TRANSIENT): a traceback that ENDS in
+# a programming error is a fault in the job's code; the same code on the same input fails the same way, so it is
+# PERMANENT. Matched on the job's LAST error line only, so a logged warning that mentions one never re-labels a failure
+# that had another cause (a connection failure is checked before this).
+_CODE_FAULT = re.compile(r"^(KeyError|TypeError|AttributeError|NameError|UnboundLocalError|IndexError|AssertionError|"
+                         r"SyntaxError|ZeroDivisionError)\b")
 
 # T-1659: the job could not reach a service at all (Docker DNS has no name for a stopped container; a restarting one
 # refuses the connection). Matched on the job's LAST error line only, so a logged warning about an optional service
@@ -193,6 +201,9 @@ def classify(exit_code: int | None, stderr_tail: str | None, config_error_exit_c
         for pattern, why in PERMANENT_PATTERNS:
             if pattern.search(stderr_tail):
                 return PERMANENT, why
+        fault = _CODE_FAULT.match(last_error_line(stderr_tail) or "")
+        if fault:
+            return PERMANENT, f"a fault in the job's code ({fault.group(1)})"
     return TRANSIENT, None
 
 
