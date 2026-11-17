@@ -175,7 +175,7 @@ def _fill_from_store(bars: List[Bar], store_root: Path, symbol: str, upto: date)
 
 async def fetch_today_minutes(client, base: str, auth: str, token: int, symbol: str, start: datetime,
                               end: datetime, limiter: Optional[Limiter], segment: str = SEGMENT,
-                              caller: str = "signal-engine") -> List[Bar]:
+                              caller: str = "signal-engine", log_each: bool = True) -> List[Bar]:
     """GET ``{base}/api/market/historical/{token}/minute`` for ``[start, end]`` (source ``HIST``); bars outside the
     continuous session of ``segment`` are left out (T-1552: a leased option contract asks with ``FO``).
     ``caller``: the X-MarketMind-Caller tag, i.e. the lane (config/kite_limits.yaml; T-3593's first-bar read is normal).
@@ -197,5 +197,6 @@ async def fetch_today_minutes(client, base: str, auth: str, token: int, symbol: 
         candles = body["candles"]
     except (ValueError, KeyError, TypeError):
         raise HistoricalFetchError(f"{symbol}: malformed response", resp.status_code) from None
-    _emit("warmup_rest_fetched", symbol=symbol, candles=len(candles))
+    if log_each:   # T-3860: a caller that logs one line per pass (the first-bar read: 218 a pass) passes False
+        _emit("warmup_rest_fetched", symbol=symbol, candles=len(candles))
     return _candles_to_bars(symbol, candles, "HIST", segment)

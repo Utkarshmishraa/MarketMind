@@ -38,6 +38,28 @@ FIRST_BAR_CALLER = "signal-engine-first-bar"   # the Kite limiter's lanes: an un
 ATTEMPTS = 5          # UNCALIBRATED: reads per stock and day before the first bar stays provisional (said on the row)
 RETRY_S = 60.0        # UNCALIBRATED: the wait before a stock without a Kite candle yet is asked again
 STOCK = "STOCK"
+NO_CANDLE = "LookupError"   # the reason of a read that answered without the first minute's candle
+
+
+def read_window(opened: datetime) -> tuple[datetime, datetime]:
+    """T-3860: the [from, to] of the first-bar read: from the open to 59 s after it, so exactly one minute candle.
+    Primary source: Kite Connect v3, "Historical candle data", https://kite.trade/docs/connect/v3/historical/ (retrieved
+    17 Nov 2026): ``from`` / ``to`` are "yyyy-mm-dd hh:mm:ss" start and end of the records, and its example
+    from 09:15:00 to 09:20:00 answers the minute candles opening 09:15 ... 09:20; the page states no rule for a window
+    with from == to. Measured live 16 and 17 Nov 2026: the read [09:15:00, 09:15:00] answered 0 candles on all 1,101
+    reads (every stock, 5 tries each), so no first bar was ever settled. A ``to`` strictly inside the minute is also
+    market-data's clear-edge window (market_data/history_days.edges_are_clear: 'every bar with from <= open <= to'
+    whatever Kite's edge rule), served from its candle cache like every other minute read."""
+    return opened, opened + timedelta(seconds=59)
+
+
+def pass_summary(records: list) -> dict:
+    """T-3860: one first-bar pass in counts (one log line, never one per stock): of the stocks not settled, how many had
+    no Kite candle yet, how many reads failed, and how many have used all ATTEMPTS (provisional for the day)."""
+    failed = [r for r in records if r and r.get("state") != "SETTLED"]
+    return {"no_candle": sum(1 for r in failed if r.get("reason") == NO_CANDLE),
+            "read_failed": sum(1 for r in failed if r.get("reason") != NO_CANDLE),
+            "given_up": sum(1 for r in failed if r.get("state") == "GAVE_UP")}
 
 
 def _ohlc(b: Optional[Bar]) -> Optional[dict]:

@@ -879,14 +879,16 @@ class Engine:
 
     # -- REST back-fill (startup and gaps) -------------------------------------------------------------------------
     async def _fetch(self, token: int, symbol: str, start: datetime, end: datetime, limiter,
-                     caller: str | None = None) -> list[Bar]:
+                     caller: str | None = None, log_each: bool = True) -> list[Bar]:
+        """``log_each=False``: no line per read (T-3860: the first-bar pass says its outcome in one line)."""
         if self.fetch is not None:
             return await self.fetch(token, symbol, start, end)
         import httpx
         base = os.environ.get(INSIGHT_DATA_BASE_ENV, INSIGHT_DATA_BASE_DEFAULT)
         async with httpx.AsyncClient(timeout=15.0) as client:
             return await self._mods["warmup"].fetch_today_minutes(client, base, "", token, symbol, start, end, None,
-                                                                  **({"caller": caller} if caller else {}))
+                                                                  **({"caller": caller} if caller else {}),
+                                                                  log_each=log_each)
 
     # -- T-2494: refills are held, serialised per symbol, retried, and wait for the gap's last minute to settle --------
     def _spawn_refill(self, coro) -> None:
@@ -1071,6 +1073,7 @@ class Engine:
 
     async def _settle_first_bars(self, symbols: list[str], day: date, opened: datetime) -> None:
         settled = moved = failed = 0
+        missed: list[str] = []
         try:
             limiter = self._mods["warmup"].RateLimiter(self.cfg.warmup.rest_calls_per_second)
             sessions = self._sessions_needed()
@@ -1083,11 +1086,21 @@ class Engine:
                     moved += bool((self.first_bar["by_symbol"].get(sym) or {}).get("moved"))
                 else:
                     failed += 1
+                    missed.append(sym)
                     if self._session_invalid:
                         break
         finally:
             self.first_bar["running"] = False
-            emit("first_bar_settled", symbols=len(symbols), settled=settled, moved=moved, failed=failed)
+            if not failed:
+                emit("first_bar_settled", symbols=len(symbols), settled=settled, moved=moved, failed=failed)
+            else:   # T-3860: a failed pass is degraded data (opening ranges stay provisional): one WARN line with counts
+                from . import first_bar
+                counts = first_bar.pass_summary([self.first_bar["by_symbol"].get(s) for s in missed])
+                retry = {} if counts["given_up"] >= failed else {"retry_in_s": int(first_bar.RETRY_S)}
+                log.warning("first_bar_not_settled", extra={"log_event": "first_bar_not_settled", "log_fields": {
+                    "stocks_still_provisional": failed, "of": len(symbols), "settled": settled,
+                    "no_kite_candle": counts["no_candle"], "read_failed": counts["read_failed"],
+                    "provisional_all_day": counts["given_up"], **retry}})
 
     async def _settle_first_bar(self, sym: str, day: date, opened: datetime, limiter, sessions) -> bool:
         """One stock: Kite's candle of the first minute in place of the tick-built one (in memory and stored), its
@@ -1104,7 +1117,10 @@ class Engine:
                 return False
             self._session_invalid = False
             try:
-                hist = await self._fetch(rt.token, sym, opened, opened, limiter, caller=first_bar.FIRST_BAR_CALLER)
+                # T-3860: [open, open + 59 s], never [open, open] (first_bar.read_window: Kite gave no candle for it)
+                start, end = first_bar.read_window(opened)
+                hist = await self._fetch(rt.token, sym, start, end, limiter, caller=first_bar.FIRST_BAR_CALLER,
+                                         log_each=False)
                 kite = next((b for b in hist if to_ist(b.ts_open) == opened), None)
                 if kite is None:
                     raise LookupError("no Kite candle for the first minute yet")
