@@ -6,6 +6,7 @@
 import {useEffect, useRef, useState} from 'react';
 import {IndexDayLine} from './IndexSpark';
 import EmptyState from '../ui/EmptyState';
+import {useDrawer} from '../ui/Drawer';
 import FactTiles from '../ui/FactTiles';
 import styles from './Dashboard.module.css';
 import LiveValue from './LiveValue';
@@ -316,24 +317,82 @@ function HeatCell({item, greyAll, frozen, focus, onOpen}) {
   );
 }
 
+/** T-3799 (live 17 Nov 2026 08:59: "All" = NIFTY 500 drew a 623 x 9146 px map and every column of the index block
+ *  stretched to it): Home's map is bounded to HEAT_MAX_PX, half the old space. The width lays out the tiles; what does
+ *  not fit is left out by a plain rule and said, never scrolled inside and never cut:
+ *   - one group (By move, or one sector): the biggest moves either way, as many as fit, in their move order;
+ *   - several sectors: as many tile rows per block as fit the bound (one at the least), each block its biggest moves;
+ *     sectors that do not fit at all are left out, the biggest by company count kept.
+ *  The full map opens in the drawer ("Open the full map"). Pure: (groups, width) in, {groups, hidden, sectorsLeft} out. */
+export const HEAT_MAX_PX = 520;
+const HEAD_PX = 18;   // a sector block's head line (f12 at 1.2) and its frame
+export function boundedGroups(groups, {width, size, gap, colMin, maxPx = HEAT_MAX_PX}) {
+  const w = width > 0 ? width : 600;   // before the first layout: a one-of-three column at 1920
+  const byAbs = (a, b) => Math.abs(Number(b.dayChangePct) || 0) - Math.abs(Number(a.dayChangePct) || 0);
+  const total = groups.reduce((n, g) => n + g.items.length, 0);
+  const tileRows = Math.max(1, Math.floor((maxPx + gap) / (size + gap)));
+  if (groups.length === 1) {
+    const cols = Math.max(1, Math.floor((w + gap) / (size + gap)));
+    const fit = cols * tileRows;
+    if (groups[0].items.length <= fit) return {groups, hidden: 0, sectorsLeft: 0};
+    const keep = new Set([...groups[0].items].sort(byAbs).slice(0, fit).map(i => i.symbol));
+    return {groups: [{...groups[0], items: groups[0].items.filter(i => keep.has(i.symbol)), more: groups[0].items.length - fit}], hidden: total - fit, sectorsLeft: 0};
+  }
+  const perRow = Math.max(1, Math.floor((w + 2 * gap) / (colMin + 2 * gap)));
+  const perLine = Math.max(1, Math.floor((w / perRow - 2 * gap - 2 + gap) / (size + gap)));   // tiles across one block
+  const blockH = rows => HEAD_PX + rows * (size + gap) + 2 * gap + 2;
+  const tall = (n, rows) => Math.ceil(n / perRow) * (blockH(rows) + 2 * gap);
+  let rows = Math.max(...groups.map(g => Math.ceil(g.items.length / perLine)));
+  while (rows > 1 && tall(groups.length, rows) > maxPx) rows -= 1;
+  const fitBlocks = Math.max(1, Math.floor(maxPx / (blockH(rows) + 2 * gap))) * perRow;
+  const shown = groups.length <= fitBlocks ? groups : [...groups].sort((a, b) => b.items.length - a.items.length).slice(0, fitBlocks);
+  const kept = new Set(shown.map(g => g.name));
+  const perBlock = perLine * rows;
+  let hidden = 0;
+  const out = groups.filter(g => kept.has(g.name)).map(g => {
+    if (g.items.length <= perBlock) return g;
+    const keep = new Set([...g.items].sort(byAbs).slice(0, perBlock).map(i => i.symbol));
+    hidden += g.items.length - perBlock;
+    return {...g, items: g.items.filter(i => keep.has(i.symbol)), more: g.items.length - perBlock};
+  });
+  const left = groups.filter(g => !kept.has(g.name));
+  hidden += left.reduce((n, g) => n + g.items.length, 0);
+  return {groups: out, hidden, sectorsLeft: left.length};
+}
+
+/** The drawer's full map: every company of the index, in the same order, unbounded (the drawer scrolls as a page). */
+function FullMapButton({universe, groups, mode, onOpen, frozen, fresh, hidden}) {
+  const drawer = useDrawer();
+  if (!drawer?.open) return null;
+  return <button type="button" className="ui-btn" data-testid="heat-open-full" onClick={() => drawer.open({id: 'heat-full',
+    title: `${universe.name || 'Index'} · every company`, body: <HeatBody universe={universe} groups={groups} mode={mode} onOpen={onOpen} frozen={frozen} fresh={fresh} />})}>
+    Open the full map ({hidden} more)</button>;
+}
+
 /** `focus` ({symbol, sector}, owner 12 Nov 2026: ?heatmap=SYMBOL): that tile and its sector stand out.
  *  T-3799: the map fills its card for any index: one group (By move, or an index of one sector) is one grid of equal
  *  tiles across the whole width in balanced rows (balancedCols); several sectors share each row by company count and
  *  their tiles fill each block. The map grows with its card: no height cap, no inner scroll bar, never sideways. */
-export function HeatBody({universe, groups, mode, onOpen, frozen, fresh, focus = null, compact = false}) {
+export function HeatBody({universe, groups: all, mode, onOpen, frozen, fresh, focus = null, compact = false}) {
   const greyAll = Boolean(frozen) || fresh.stale;
   const box = useRef(null);
   const width = useBoxWidth(box);
+  const {tile} = LAYOUT.dashboardHeat;
+  const c = compact ? compactHeatSize() : null;
+  const size = c ? c.size : tile.size;
+  // T-3799: Home's map (compact) is bounded to HEAT_MAX_PX; the drawer's full map is not
+  const fit = c ? boundedGroups(all, {width, size, gap: tile.gap, colMin: c.colMin}) : {groups: all, hidden: 0, sectorsLeft: 0};
+  const groups = fit.groups;
   const single = groups.length === 1;
   const one = single && groups[0].name ? groups[0] : null;
-  const {tile} = LAYOUT.dashboardHeat;
-  const size = compact ? compactHeatSize().size : tile.size;
   const cols = single ? balancedCols(width, groups[0].items.length, size, tile.gap) : null;
   const tiles = g => g.items.map(item => <HeatCell key={item.symbol} item={item} greyAll={greyAll} frozen={frozen} focus={focus} onOpen={onOpen} />);
   return <>
     {universe.error && <p className={styles.notice} role="status">{universe.error}</p>}
     {universe.items.length > 0 && <HeatKey />}
-    {one ? <OneSectorLine group={one} /> : null}
+    {one ? <OneSectorLine group={all[0]} /> : null}
+    {fit.hidden ? <p className={styles.dim} data-testid="heat-bounded" role="status">{`Biggest moves shown, ${universe.items.length - fit.hidden} of ${universe.items.length}${fit.sectorsLeft ? ` (${fit.sectorsLeft} smaller sectors left out)` : ''} · `}
+      <FullMapButton universe={universe} groups={all} mode={mode} onOpen={onOpen} frozen={frozen} fresh={fresh} hidden={fit.hidden} /></p> : null}
     {universe.status === 'SWITCHING' && <p className={styles.notice} role="status" data-testid="heat-switching">Loading {universe.switchingTo} companies… the map below is still {universe.name}.</p>}
     {frozen ? <p className={styles.dim} data-stale>{frozen}</p> : null}
     {focus ? <p className={styles.dim} data-testid="heat-focus" role="status">{focus.sector ? `${focus.symbol} · ${sectorLabel(focus.sector)}` : `Finding ${focus.symbol} on the map…`}</p> : null}
@@ -351,7 +410,7 @@ export function HeatBody({universe, groups, mode, onOpen, frozen, fresh, focus =
           <div key={g.name || 'all'} className={styles.sector} data-sector={g.name || undefined} data-focus-sector={(focus?.sector && g.name === focus.sector) || undefined}
             style={sectorShare(g)}>
             {g.name && <div className={styles.sectorHead} title={`${g.name}: ${g.items.length} ${g.items.length === 1 ? 'company' : 'companies'}${isNum(g.avg) ? `, equal-weighted ${moveText(g.avg)}` : ''}`}>
-              <span>{sectorLabel(g.name)}</span>{isNum(g.avg) && <em data-dir={dir(g.avg)}>{moveText(g.avg)}</em>}</div>}
+              <span>{sectorLabel(g.name)}{g.more ? <small data-testid="heat-sector-more"> +{g.more}</small> : null}</span>{isNum(g.avg) && <em data-dir={dir(g.avg)}>{moveText(g.avg)}</em>}</div>}
             {tiles(g)}
           </div>
         ))}</div> : null}

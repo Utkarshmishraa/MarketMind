@@ -453,7 +453,10 @@ function DashboardLive({config}) {
     if (!focus || !universe.items.length || universe.items.some(i => i.symbol === focus) || !sectorMap.has(focus)) return;
     if (selected !== FOCUS_INDEX) setHeatOverride(FOCUS_INDEX);
   }, [focus, universe.items, sectorMap, selected]);
-  const liveToday = universe.items.some(item => item.quoteStatus === 'VALID' && istNow(item.quoteTimestamp)?.date === phase.date);
+  // T-3799 (live 17 Nov 2026 09:00: before the open every tile read 0.00% while Kite's quotes of today carry no move yet):
+  // a quote of today counts as live only once it carries a move; until then the last close is shown, labelled
+  const liveToday = universe.items.some(item => item.quoteStatus === 'VALID' && istNow(item.quoteTimestamp)?.date === phase.date
+    && Number.isFinite(Number(item.dayChangePct)) && Number(item.dayChangePct) !== 0);
   const cached = lastCloseCache.indices[universe.name];
   const directCloseRows = closeRowsFor(universe.items, phase.closeOf, true);
   const closeSnapshot = phase.closeOf && cached?.date === phase.closeOf && Array.isArray(cached.items) && cached.items.length ? cached

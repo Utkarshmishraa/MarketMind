@@ -106,7 +106,9 @@ describe('the heatmap fills its card for any index', () => {
     expect(rule('.heat')).not.toMatch(/max-height|overflow(-y)?:\s*(auto|scroll)/);
     expect(rule('.heatMap[data-single]')).toMatch(/var\(--heat-cols, auto-fill\)/);
     expect(rule('.focusRow')).toMatch(/flex-wrap:\s*wrap/);
-    expect(rule('.focusRow')).toMatch(/align-items:\s*stretch/);
+    // live 17 Nov 2026 08:59 (NIFTY 500: the map 9,146 px and every column stretched to it): no column stretches to another
+    expect(rule('.focusRow')).toMatch(/align-items:\s*flex-start/);
+    expect(css).not.toMatch(/\.focusCol\s*>\s*:global\(\.ui-card:last-child\)\s*\{[^}]*flex:/);
   });
   it('every selector of the Home stylesheet names a local class (a bare attribute or element selector broke a deploy)', () => {
     const selectors = [...css.replace(/@media[^{]*\{/g, '').matchAll(/([^{}]+)\{[^{}]*\}/g)].flatMap(m => m[1].split(',').map(s => s.trim())).filter(Boolean);
