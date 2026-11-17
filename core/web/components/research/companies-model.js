@@ -14,7 +14,10 @@ const ITEMS = {revenue: 'Revenue', other_income: 'Other income', cost_of_materia
 const PERIOD = {Q: 'quarter', H: 'half year', '9M': 'nine months', FY: 'year', TTM: 'twelve months'};
 const ORDER_KIND = {WIN: 'order win', LOI: 'letter of intent', L1: 'lowest bidder', CANCELLATION: 'cancellation',
   AMENDMENT: 'amendment'};
-const STATE = {ACCEPTED: 'confirmed', NEEDS_REVIEW: 'needs review', REJECTED: 'rejected', PENDING: 'waiting for the AI'};
+const STATE = {ACCEPTED: 'read', NEEDS_REVIEW: 'needs review', REJECTED: 'rejected', PENDING: 'waiting for the AI'};
+// a figure's review state as the server derives it (fundamentals.view.review): an AI figure is never "confirmed"
+export const REVIEW = {CONFIRMED: 'confirmed', AI_FOUND_IN_SOURCE: 'AI read, number found in the source; needs review',
+  NEEDS_REVIEW: 'needs review', REJECTED: 'rejected'};
 
 /** A stored code in words: the known ones by table, any other with its underscores as spaces, in lower case. */
 export const words = (code, table = {}) => table[code] || String(code ?? '').replace(/_/g, ' ').toLowerCase();
@@ -53,7 +56,7 @@ export function listRows(body, query = '') {
 export function factRows(card) {
   return (card?.facts || []).map(f => ({key: `${f.line_item}|${f.period_end}|${f.period_type}|${f.basis}`,
     label: `${words(f.line_item, ITEMS)} · ${periodWords(f)}`,
-    value: `${amount(f)}${f.restated ? ' (restated)' : ''} · ${STATE[f.state] || words(f.state)}`,
+    value: `${amount(f)}${f.restated ? ' (restated)' : ''} · ${REVIEW[f.review] || words(f.review)}`,
     ai: f.label === 'AI', source: sourceOf(f.document), quote: f.evidence || ''}));
 }
 
@@ -70,7 +73,8 @@ export function orderRows(card) {
   return (card?.order_events || []).map((e, i) => ({key: `order-${i}`,
     label: `${words(e.kind, ORDER_KIND)} · ${e.announced_at ? dayWords(e.announced_at) : 'date not stated'}`,
     value: [num(e.value_cr) ? `₹${grouped(e.value_cr, 1)} cr` : 'value not stated', words(e.status),
-      e.firm ? 'firm' : 'not firm yet', e.customer ? `customer ${e.customer}` : 'customer not stated'].join(' · '),
+      e.firm ? 'firm' : 'not firm yet', e.customer ? `customer ${e.customer}` : 'customer not stated',
+      REVIEW[e.review] || words(e.review)].join(' · '),
     ai: e.label === 'AI', source: sourceOf(e.document || (e.source_url ? {url: e.source_url, title: 'announcement'} : null)),
     quote: e.evidence || ''}));
 }

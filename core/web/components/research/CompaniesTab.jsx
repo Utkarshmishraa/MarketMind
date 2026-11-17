@@ -2,7 +2,7 @@
 // T-3801 (owner 17 Nov 2026: "companies page is empty"): Research › Companies. The companies the company research store
 // holds (documents, figures, order events, the newest date) with a search, one card per chosen company (its stored
 // figures and calculated ratios with their source document and date, order announcements, documents; what the local AI
-// read is labelled AI and needs review; links pass the safe-link rule), and what fills the store: its two after-close
+// read is labelled AI and always needs review, never "confirmed"; links pass the safe-link rule), and what fills it: its two after-close
 // jobs, when they last ran and run next, and what waits on the owner. Information only, never advice.
 import {useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
@@ -76,8 +76,9 @@ export function companyCard(card, symbol) {
     body: <div className={s.empty}>{sections.map(([title, rows, none]) => <section key={title} aria-label={title}>
       <p className={s.heading}>{title}</p>
       {rows.length ? <KeyValueRows label={title} rows={sourcedRows(rows)} /> : <p className="ui-state">{none}</p>}</section>)}</div>,
-    footer: <p className="ui-state">From the company research store: each figure with the document it came from. What the AI read
-      needs review until confirmed. Information only, not advice.</p>};
+    footer: <p className="ui-state">From the company research store: each figure with the document it came from. Only figures read
+      by fixed rules count as confirmed and go into the ratios; what the AI read needs your review, even when its number was found
+      in the source. Information only, not advice.</p>};
 }
 
 /** The page's cards (exported for the tests). */

@@ -36,13 +36,24 @@ describe('Research › Jump risk', () => {
     expect(rows.every(r => r.tag === 'Measured')).toBe(true);
     expect(by.gap.value).toMatch(/^−8\.\d\d% on \w{3} \d+ \w{3}$/);
     expect(by.count.value).toContain('in 250 sessions');
+    expect(by.vol.value).toContain('of the 230 earlier 20-session values');   // review: the value now is not its own history
     expect(measuredRows(F.jump.rows[2])[0]).toMatchObject({label: 'Not enough data'});
     const cards = jumpRiskCards(F.jump, null, () => {});
     expect(cards.map(c => c.id)).toEqual(['jump-table', 'jump-name', 'jump-model']);
     const shown = text(html(cards));
     expect(shown).toContain('Measured: 250 day returns');
     expect(shown).toContain('(window 250 sessions)');
+    expect(shown).toContain('Asked for the session of Tue 17 Nov; the newest stored day bars are of Sat 27 Jun.');
     expect(screenGuardHits(shown)).toEqual([]);
+  });
+
+  it('lists a split or bonus day it left out, with why, and never as a jump', () => {
+    const reliance = F.jump.rows.find(r => r.symbol === 'RELIANCE');
+    const rows = measuredRows(reliance);
+    const out = rows.find(r => r.key.startsWith('out-'));
+    expect(out).toEqual({key: 'out-2026-01-29', label: 'Left out: Thu 29 Jan', value: 'NSE adjusted its F&O contracts that day'});
+    expect(out.tag).toBeUndefined();
+    expect(rows.find(r => r.key === 'gap').value).not.toContain('29 Jan');
   });
 
   it('shows the model only where the server marks it shown, labelled modelled; otherwise why not', () => {
@@ -77,7 +88,7 @@ describe('Research › Jump risk', () => {
 describe('Research › Companies', () => {
   it('lists the companies the store holds with their counts and a search', () => {
     expect(listRows(F.companies)).toEqual([expect.objectContaining({symbol: 'BEL', name: 'Bharat Electronics Limited',
-      documents: 3, facts: 3, orders: 1, news: 1})]);
+      documents: 3, facts: 4, orders: 1, news: 1})]);
     expect(listRows(F.companies, 'bharat')).toHaveLength(1);
     expect(listRows(F.companies, 'zzz')).toHaveLength(0);
   });
@@ -89,10 +100,14 @@ describe('Research › Companies', () => {
     expect(shown).toContain('href="https://nsearchives.test/bel-q2.pdf"');
     expect(shown).toContain('Q2 results (NSE (exchange archive), Tue 3 Nov)');
     expect(shown).not.toContain('javascript:');                          // a hostile link is text only
-    expect(shown).toMatch(/Profit after tax · quarter to Wed 30 Sep, consolidated<\/dt><dd[^>]*>₹900\.0 cr · needs review <span[^>]*data-ai-label="on"/);
+    // review S1: an AI figure is never "confirmed", even when its number was found in the source
+    expect(shown).toMatch(/Profit after tax · quarter to Wed 30 Sep, consolidated<\/dt><dd[^>]*>₹900\.0 cr · AI read, number found in the source; needs review <span[^>]*data-ai-label="on"/);
+    expect(shown).toMatch(/EBIT · quarter to Wed 30 Sep, consolidated<\/dt><dd[^>]*>₹1,100\.0 cr · needs review <span[^>]*data-ai-label="on"/);
+    expect(shown).toMatch(/Revenue · quarter to Wed 30 Sep, consolidated<\/dt><dd[^>]*>₹5,000\.0 cr · confirmed · </);
     expect(ratioRows(F.company).map(r => r.value)).toEqual(['25.0% (calculated from confirmed figures, confidence high)',
       'Not calculated: Profit after tax']);
     expect(orderRows(F.company)[0]).toMatchObject({ai: true, quote: 'orders worth Rs 569 crore'});
+    expect(orderRows(F.company)[0].value).toContain('AI read, number found in the source; needs review');
     expect(sourceOf({url: 'javascript:alert(1)', title: 'x'}).href).toBeNull();
     expect(screenGuardHits(text(shown))).toEqual([]);
   });
@@ -100,10 +115,14 @@ describe('Research › Companies', () => {
   it('says what fills the page, when each job ran and what waits on the owner', () => {
     const cards = companiesCards(F.companies, {card: F.company});
     expect(cards.map(c => c.id)).toEqual(['companies-list', 'company', 'companies-setup']);
-    expect(setupLines(F.companies)[0]).toContain('Investor-relations page not named yet for BEL, HAL, LT, BHEL');
+    expect(setupLines(F.companies)[0]).toContain('Investor-relations page not named yet for BEL, HAL');
     const shown = text(html(cards));
     expect(shown).toContain('Company filings refresh');
     expect(shown).toContain('Facts from stored news');
+    // raw scheduler words and an exception text never reach the screen
+    expect(shown).toContain('failed (the System page has the details)');
+    expect(shown).toContain('put off to later (the System page has the details)');
+    expect(shown).not.toMatch(/KeyError|not_before|DEFERRED|FAILED/);
     expect(screenGuardHits(shown)).toEqual([]);
   });
 
@@ -120,6 +139,8 @@ describe('Research › Companies', () => {
 describe('job words', () => {
   it('says the last run and the next start in words', () => {
     expect(lastRunWords(F.jump.job)).toBe('Tue 17 Nov 16:32 IST, finished: Jump risk Tue 17 Nov: 3 names, 2 measured, 1 with not enough day bars');
+    expect(lastRunWords({last_session: '2026-11-16', last_status: 'TIMEOUT', last_result: 'timeout 900s'}))
+      .toBe('for the session of Mon 16 Nov, ran out of time (the System page has the details)');
     expect(lastRunWords(null)).toBe('Not run on this machine yet');
     expect(nextRunWords({next_run_at: null})).toContain('After the next session');
   });

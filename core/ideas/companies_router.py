@@ -22,13 +22,13 @@ WHY_EMPTY = {"NO_STORE": "The company research store does not exist yet: neither
              "EMPTY": "The company research store holds no company yet."}
 
 
-def _needs() -> list[str]:
-    from fundamentals.job import load_config
+def _needs(config_of: Callable[[], dict]) -> list[str]:
     from fundamentals.view import owner_needs
     try:
-        return owner_needs(load_config())
+        return owner_needs(config_of())
     except (OSError, ValueError) as exc:
-        return [f"The company research settings could not be read ({type(exc).__name__})."]
+        _log.warning("companies_config_unreadable error=%s", type(exc).__name__)
+        return ["The company research settings could not be read now."]
 
 
 def list_view(listing: dict, statuses: list[dict], needs: list[str]) -> dict:
@@ -40,9 +40,10 @@ def list_view(listing: dict, statuses: list[dict], needs: list[str]) -> dict:
 
 
 def build_router(path: Path | str | None = None, now: Callable[[], datetime] | None = None,
-                 status_of: Callable[[str, datetime], dict] | None = None):
+                 status_of: Callable[[str, datetime], dict] | None = None, config_of: Callable[[], dict] | None = None):
     from fastapi import APIRouter, Path as PathParam
-    from fundamentals import view as fview
+    import fundamentals.view as fview
+    from fundamentals.config import load_config
     router = APIRouter()
 
     @router.get(ROUTE)
@@ -52,11 +53,11 @@ def build_router(path: Path | str | None = None, now: Callable[[], datetime] | N
         at = (now or clk.now)()
         statuses = [(status_of or job_status)(job, at) for job in JOBS]
         try:
-            return list_view(fview.companies(path), statuses, _needs())
+            return list_view(fview.companies(path), statuses, _needs(config_of or load_config))
         except Exception as exc:  # noqa: BLE001 - display read: unreadable is said, never an empty list
             _log.warning("companies_unreadable error=%s", type(exc).__name__)
             return {"label": LABEL, "state": "UNAVAILABLE", "companies": [], "jobs": list_view({"state": "EMPTY"}, statuses, [])["jobs"], "owner_needs": [],
-                    "reason": f"the company research store could not be read ({type(exc).__name__})"}
+                    "reason": "The company research store could not be read now."}
 
     @router.get(ROUTE + "/{symbol}")
     def company(symbol: str = PathParam(..., max_length=40, pattern=r"^[A-Za-z0-9&_.-]{1,40}$")) -> dict:
@@ -65,5 +66,5 @@ def build_router(path: Path | str | None = None, now: Callable[[], datetime] | N
         except Exception as exc:  # noqa: BLE001 - display read: unreadable is said
             _log.warning("company_unreadable error=%s", type(exc).__name__)
             return {"label": LABEL, "state": "UNAVAILABLE",
-                    "reason": f"the company research store could not be read ({type(exc).__name__})"}
+                    "reason": "The company research store could not be read now."}
     return router

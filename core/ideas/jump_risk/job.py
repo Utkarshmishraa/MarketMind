@@ -26,7 +26,8 @@ _log = logging.getLogger(__name__)   # routed to the central Operations collecto
 
 CONFIG = Path(__file__).resolve().parents[2] / "config" / "jump_risk.yaml"
 EXIT_CONFIG = 2
-REQUIRED = ("window_sessions", "min_returns", "jump_k_sd", "rv_sessions", "model_fit_symbols")
+REQUIRED = ("window_sessions", "min_returns", "jump_k_sd", "rv_sessions", "model_fit_symbols", "model_bootstrap")
+SPLIT_WHY = "NSE adjusted its F&O contracts that day (a split, bonus or similar), so the unadjusted bar is not a market move"
 
 
 class ConfigError(ValueError):
@@ -48,7 +49,17 @@ def bar_dicts(bars: Iterable) -> list[dict]:
     return [{"session": b.session.isoformat(), "open": b.open, "close": b.close} for b in bars]
 
 
-def build(names: list[tuple[str, str, str]], bars_of: Callable[[str], tuple[list, str]], cfg: dict) -> list[dict]:
+def adjustment_days(symbol: str, segment: str) -> dict[str, str]:
+    """{ISO day: why} of a stock's split / bonus days from NSE's own F&O adjustment record (backtest.core.nse_adjustments,
+    the one owner: the committed config/fo_adjustment_days.json); an index has none."""
+    if segment != "STOCK":
+        return {}
+    from backtest.core.nse_adjustments import confirmed_days
+    return {d.isoformat(): SPLIT_WHY for d in confirmed_days(symbol)}
+
+
+def build(names: list[tuple[str, str, str]], bars_of: Callable[[str], tuple[list, str]], cfg: dict,
+          left_out_of: Callable[[str, str], dict] = adjustment_days) -> list[dict]:
     """One row per (key, display symbol, segment): measured figures always, the model only for model_fit_symbols."""
     from backtest.quant import jump_risk as jr
     fit_for = {str(s).upper() for s in cfg.get("model_fit_symbols") or []}
@@ -60,25 +71,29 @@ def build(names: list[tuple[str, str, str]], bars_of: Callable[[str], tuple[list
             _log.warning("jump_risk_bars_unreadable symbol=%s", key, exc_info=True)
             bars, source = [], "unreadable"
         series = bar_dicts(bars)
+        skip = left_out_of(symbol, segment)
         measured = jr.measure(series, window=int(cfg["window_sessions"]), k=float(cfg["jump_k_sd"]),
-                              rv_sessions=int(cfg["rv_sessions"]), min_returns=int(cfg["min_returns"]))
-        model = jr.merton_p(series) if symbol.upper() in fit_for and measured.get("state") == "OK" else None
+                              rv_sessions=int(cfg["rv_sessions"]), min_returns=int(cfg["min_returns"]), left_out=skip)
+        model = (jr.merton_p(series, bootstrap=int(cfg["model_bootstrap"]), left_out=skip)
+                 if symbol.upper() in fit_for and measured.get("state") == "OK" else None)
         rows.append({"symbol": symbol, "segment": segment, "source": source, "measured": measured, "model": model})
     return rows
 
 
-def universe(store) -> list[tuple[str, str, str]]:
-    """(day-store key, symbol on screen, INDEX | STOCK) of the indices and F&O stocks stored on the newest session."""
+def universe(store) -> tuple[str | None, list[tuple[str, str, str]], bool]:
+    """(the newest stored session, [(day-store key, symbol on screen, INDEX | STOCK)] of its indices and F&O stocks,
+    whether the F&O list was read). An unreadable F&O list measures every stored name (said in the run's notes)."""
     from ideas.tomorrow_watchlist import _stored_keys, fno_names, universe as watch_universe
     from ideas.tomorrow_watchlist_read import KEY_TO_ROOT
     session = store.last_daily_session("NIFTY_50")
     if session is None:
-        return []
+        return None, [], True
+    fno = fno_names()
     out = []
-    for key in watch_universe(_stored_keys(store, session), fno_names()):
+    for key in watch_universe(_stored_keys(store, session), fno):
         root = KEY_TO_ROOT.get(key)
         out.append((key, root or key, "INDEX" if root else "STOCK"))
-    return out
+    return session.isoformat(), out, fno is not None
 
 
 def long_name(key: str) -> str:
@@ -89,19 +104,25 @@ def long_name(key: str) -> str:
     return INDEX_SPOT_NAMES.get(root, key) if root else key
 
 
-def run(session: str, now: datetime, store, cfg: dict, out: JumpRiskStore, bars_of=None) -> dict:
+def run(asked: str, now: datetime, store, cfg: dict, out: JumpRiskStore, bars_of=None, left_out_of=adjustment_days) -> dict:
+    """Measure the newest stored session and stamp the run with it (not with the asked one: a run for a session whose
+    bars are not stored yet says so in its notes)."""
     from ideas.holding_review import bars_reader
-    names = universe(store)
+    session, names, fno_read = universe(store)
     if not names:
         return {"state": "NO_BARS", "names": 0}
-    rows = build(names, bars_of or bars_reader(store, long_name), cfg)
+    rows = build(names, bars_of or bars_reader(store, long_name), cfg, left_out_of)
     settings = {k: cfg[k] for k in REQUIRED}
-    notes = ["Measured from stored day bars; settings UNCALIBRATED (config/jump_risk.yaml).",
-             "The Merton model is fitted only where the pricing review of 17 Nov 2026 found it stable "
+    notes = ["Measured from the stored day bars; the settings are first choices, not yet checked against outcomes.",
+             "The jump model is fitted only where the pricing review of 17 Nov 2026 found it stable "
              f"({', '.join(cfg['model_fit_symbols']) or 'none'})."]
+    if not fno_read:
+        notes.append("The F&O list could not be read, so every stored name was measured, F&O or not.")
+    if session != asked:
+        notes.append(f"Asked for the session of {asked}; the newest stored day bars are of {session}.")
     out.put_run(session=session, built_at=now.isoformat(timespec="seconds"), rows=rows, settings=settings, notes=notes)
     measured = sum(1 for r in rows if r["measured"].get("state") == "OK")
-    return {"state": "OK", "names": len(rows), "measured": measured, "not_enough": len(rows) - measured}
+    return {"state": "OK", "session": session, "names": len(rows), "measured": measured, "not_enough": len(rows) - measured}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -130,7 +151,7 @@ def main(argv: list[str] | None = None) -> int:
     if result["state"] == "NO_BARS":
         print("Jump risk: no stored day bars (the ideas day store has no NIFTY 50 session yet)", file=sys.stderr, flush=True)
         return EXIT_CONFIG
-    detail = (f"Jump risk {session}: {result['names']} names, {result['measured']} measured, "
+    detail = (f"Jump risk {result['session']}: {result['names']} names, {result['measured']} measured, "
               f"{result['not_enough']} with not enough day bars")
     from shared.contracts.batch_result import report
     report(result["names"], detail=detail)

@@ -11,7 +11,7 @@ import {ideasBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
 import {jobRows} from './job-words';
 import {MEASURED_WORD, MODELLED_WORD, NOT_ENOUGH, basisWords, emptyReason, measuredRows, modelBlock, nameOf,
-  settingsWords, sharePct, signedPct, tableRows} from './jump-risk-model';
+  noteWords, settingsWords, sharePct, signedPct, tableRows} from './jump-risk-model';
 import s from './ResearchTabs.module.css';
 
 export const JUMP_RISK_KEY = ['orchestrator', '/api/ideas/jump-risk'];
@@ -23,7 +23,7 @@ export function useJumpRisk() {
 }
 
 const tagged = (rows) => rows.map(r => ({key: r.key, value: r.value,
-  label: <>{r.label} <span className={`ui-chip ${s.tag}`} data-tone="info" data-figure-label={r.tag}>{r.tag}</span></>}));
+  label: r.tag ? <>{r.label} <span className={`ui-chip ${s.tag}`} data-tone="info" data-figure-label={r.tag}>{r.tag}</span></> : r.label}));
 
 function columns(onPick, picked) {
   return [
@@ -59,7 +59,8 @@ export function jumpRiskCards(body, picked, onPick) {
     body: <DataTable label="Jump risk by name, largest first" rows={rows} rowKey={r => r.key}
       columns={columns(onPick, chosen?.symbol)} face={['name', 'share', 'gap', 'vol', 'sample']}
       empty={<EmptyState state="none" title="No names measured" />} />,
-    footer: <p className="ui-state">{MEASURED_WORD} from the stored day bars. {settingsWords(body.run)}</p>}];
+    footer: <div><p className="ui-state">{MEASURED_WORD} from the stored day bars. {settingsWords(body.run)}</p>
+      {noteWords(body.run).map(n => <p key={n} className="ui-state">{n}</p>)}</div>}];
   if (chosen) {
     const name = nameOf(chosen);
     cards.push({id: 'jump-name', title: `${name}: jump risk`, urgency: 'info', calm: true, provenance: 'REAL HISTORICAL MARKET DATA',

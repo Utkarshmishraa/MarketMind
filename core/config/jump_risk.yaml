@@ -11,3 +11,4 @@ jump_risk:
   # for NIFTY alone (local-data/reviews/2026-11-17-pricing-model-report.md section 5); shown only when its fit is OK,
   # confidence HIGH or MEDIUM and no bound hit
   model_fit_symbols: [NIFTY]
+  model_bootstrap: 20          # UNCALIBRATED: parametric refits behind the model's "jump rate and size are separated" check (NIFTY only, about a minute)

@@ -15,6 +15,9 @@ from datetime import date, timedelta
 from pathlib import Path
 
 FIXTURE = Path(__file__).resolve().parents[2] / "web" / "tests" / "fixtures" / "t3801-research.json"
+FIXED_CONFIG = {"enabled": True, "ai_extract": True, "news_stream": {"enabled": True},
+                "companies": [{"nse_symbol": n, "name": n, "ir_page": None} for n in ("BEL", "HAL")],
+                "sources": {"ai_filings": {"enabled": True}, "bse_announcements": {"enabled": True}}}
 
 
 def build(tmp: Path) -> dict:
@@ -22,7 +25,6 @@ def build(tmp: Path) -> dict:
     from backtest.quant import jump_risk as jr
     from backtest.quant.jump import MertonParams, simulate_returns
     from fundamentals import view
-    from fundamentals.job import load_config
     from fundamentals.tests import test_t3801_view as tv
     from ideas import companies_router
     from ideas.ideas.store import IdeaStore
@@ -39,7 +41,8 @@ def build(tmp: Path) -> dict:
     saved, tw.fno_names = tw.fno_names, (lambda: {"RELIANCE", "TINY"})
     out = JumpRiskStore(tmp / "j.sqlite3")
     try:
-        job.run("2026-11-17", tj.NOW, store, tj.CFG, out, bars_of=lambda k: (store.daily_bars(k), "ideas day store"))
+        job.run("2026-11-17", tj.NOW, store, tj.CFG, out, bars_of=lambda k: (store.daily_bars(k), "ideas day store"),
+                left_out_of=lambda sym, seg: tj.SPLIT.get(sym, {}))
     finally:
         tw.fno_names = saved
     status = {"job": "jump_risk", "last_session": "2026-11-17", "last_status": "SUCCESS",
@@ -55,20 +58,36 @@ def build(tmp: Path) -> dict:
     for i, r in enumerate(rets):
         px *= math.exp(r)
         long.append({"session": (date(2016, 1, 1) + timedelta(days=i)).isoformat(), "open": px, "close": px})
-    model_long = jr.merton_p(long)
+    model_long = jr.merton_p(long, bootstrap=8)
 
     fpath = tv.fill(tmp / "f.sqlite3")
-    statuses = [{**never, "job": "fundamentals_refresh"}, {**never, "job": "fundamentals_news"}]
-    needs = view.owner_needs(load_config())
+    # raw scheduler words as the batch state holds them: they must never reach the screen (the web test checks)
+    statuses = [{**never, "job": "fundamentals_refresh", "last_session": "2026-11-16", "last_status": "FAILED",
+                 "last_finished_at": "2026-11-16T19:06:31+00:00", "last_result": "exit code 1: KeyError: 'id'"},
+                {**never, "job": "fundamentals_news", "last_session": "2026-11-16", "last_status": "DEFERRED",
+                 "last_result": "not_before day_bars_final not reached"}]
+    statuses_empty = [{**never, "job": "fundamentals_refresh"}, {**never, "job": "fundamentals_news"}]
+    needs = view.owner_needs(FIXED_CONFIG)   # a fixed config: never the live fundamentals.yaml
     companies = companies_router.list_view(view.companies(fpath), statuses, needs)
     company = {"label": "INFORMATION ONLY", **view.company("BEL", fpath)}
-    companies_empty = companies_router.list_view(view.companies(tmp / "none.sqlite3"), statuses, needs)
+    companies_empty = companies_router.list_view(view.companies(tmp / "none.sqlite3"), statuses_empty, needs)
 
     body = {"_doc": "T-3801: built by core/ideas/tests/t3801_web_fixture.py from the real writers and reads; regenerate, never hand-edit",
             "jump": jump, "jump_empty": jump_empty, "model_long": model_long,
             "companies": companies, "company": company, "companies_empty": companies_empty}
 
-    return json.loads(json.dumps(body, sort_keys=True, default=str))
+    return rounded(json.loads(json.dumps(body, sort_keys=True, default=str)))
+
+
+def rounded(value):
+    """Floats to 6 significant figures: the fixture and its check never depend on the last bits of a fit."""
+    if isinstance(value, float):
+        return float(f"{value:.6g}")
+    if isinstance(value, dict):
+        return {k: rounded(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [rounded(v) for v in value]
+    return value
 
 
 def main() -> int:

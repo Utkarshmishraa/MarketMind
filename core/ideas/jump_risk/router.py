@@ -58,5 +58,5 @@ def build_router(store_factory: Callable[[], JumpRiskStore] | None = None, now: 
         except Exception as exc:  # noqa: BLE001 - display read: unreadable is said, never an empty table
             _log.warning("jump_risk_unreadable error=%s", type(exc).__name__)
             return {"label": LABEL, "state": "UNAVAILABLE", "job": {**status, "name": "Jump-risk job"}, "fills": FILLS, "rows": [],
-                    "reason": f"the stored jump-risk run could not be read ({type(exc).__name__})"}
+                    "reason": "The stored jump-risk figures could not be read now."}
     return router

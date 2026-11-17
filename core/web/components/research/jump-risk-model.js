@@ -3,7 +3,7 @@
 // says whether it is measured from past day bars or modelled, with its window and sample size; "not enough data" where
 // true. The Merton model figures appear only where the server marked them shown (the pricing review found the model
 // stable for NIFTY alone). Information only: nothing here is an alert, a gate or a trade.
-import {dayRange, dayWords} from '@/lib/ist-format.js';
+import {dayRange, dayWords, isoDaysInWords} from '@/lib/ist-format.js';
 import {indexEntry} from '@/lib/indices.js';
 
 export const NOT_ENOUGH = 'Not enough data';
@@ -47,7 +47,7 @@ export function measuredRows(row) {
   const m = row?.measured || {};
   if (m.state !== 'OK') {
     return [{key: 'none', label: NOT_ENOUGH,
-      value: `${m.n ?? 0} day returns stored; ${m.need ?? 'more'} are needed before any figure is shown.`}];
+      value: `${m.n ?? 0} day returns stored; ${m.need ?? 'more'} are needed before any figure is shown.`}, ...leftOutRows(m)];
   }
   const rows = [
     {key: 'share', label: 'Share of movement from jumps', value: sharePct(m.jump_share_pct)},
@@ -60,9 +60,14 @@ export function measuredRows(row) {
     rows.push({key: 'gap-up', label: 'Largest opening gap up', value: `${signedPct(m.largest_up_gap_pct)} on ${dayWords(m.largest_up_gap_on)}`});
   }
   if (num(m.overnight_share_pct)) rows.push({key: 'overnight', label: 'Movement while the market is shut', value: `${sharePct(m.overnight_share_pct)} (from ${m.overnight_n} opening gaps)`});
-  rows.push({key: 'vol', label: 'Volatility now', value: `${sharePct(m.rv_now_pct)} a year over the last ${m.rv_sessions} sessions; higher than ${sharePct(m.rv_percentile, 0)} of the window (middle value ${sharePct(m.rv_median_pct)})`});
+  rows.push({key: 'vol', label: 'Volatility now', value: `${sharePct(m.rv_now_pct)} a year over the last ${m.rv_sessions} sessions; above ${sharePct(m.rv_percentile, 0)} of the ${m.rv_history_n} earlier ${m.rv_sessions}-session values in the window (their middle value ${sharePct(m.rv_median_pct)})`});
   rows.push({key: 'robust', label: 'Volatility without jumps', value: `${sharePct(m.robust_vol_pct)} a year`});
-  return rows.map(r => ({...r, tag: MEASURED_WORD}));
+  return [...rows.map(r => ({...r, tag: MEASURED_WORD})), ...leftOutRows(m)];
+}
+
+/** The days left out of every figure (a split or bonus day from NSE's own record), with why; no tag (not a figure). */
+export function leftOutRows(m) {
+  return (m?.left_out || []).map(x => ({key: `out-${x.day}`, label: `Left out: ${dayWords(x.day)}`, value: x.why}));
 }
 
 /** The modelled rows (Merton jump model fitted to past returns) when the server shows them; else null with why. */
@@ -86,6 +91,11 @@ export function emptyReason(body) {
 }
 
 /** The settings line under the table ("Measured from the stored day bars; window 500 sessions ...") */
+/** The run's own notes (plain sentences the job wrote, ISO days in words). */
+export function noteWords(run) {
+  return (run?.notes || []).map(n => isoDaysInWords(String(n)));
+}
+
 export function settingsWords(run) {
   const s = run?.settings;
   if (!s) return '';

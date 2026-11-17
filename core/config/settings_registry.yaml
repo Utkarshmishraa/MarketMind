@@ -11071,8 +11071,9 @@ settings:
     rv_sessions: 20
     model_fit_symbols:
     - NIFTY
+    model_bootstrap: 20
   label: 'Jump risk: how it is measured'
-  meaning: 'Research > Jump risk: returns measured per index and F&O stock (window), the fewest returns shown (below = not enough data), a jump = a return beyond k robust standard deviations (bipower variation) from the median, realised volatility "now" over the last N returns, and the names the Merton model is fitted for. Information only: no alert, gate, size or approval reads it.'
+  meaning: 'Research > Jump risk: returns measured per index and F&O stock (window), the fewest returns shown (below = not enough data), a jump = a return beyond k robust standard deviations (bipower variation) from the median, realised volatility "now" over the last N returns, the names the Merton model is fitted for and its bootstrap refits. Information only: no alert, gate, size or approval reads it.'
   unit: sessions / returns / sd / names
   range: 'window 250-2500; min_returns 60-500; k 3-6; rv 10-60'
   risk_class: DISPLAY

@@ -21,7 +21,9 @@ from shared.contracts.bar import Bar
 
 NOW = datetime(2026, 11, 17, 16, 30, tzinfo=IST)
 CFG = {"enabled": True, "window_sessions": 250, "min_returns": 120, "jump_k_sd": 4.0, "rv_sessions": 20,
-       "model_fit_symbols": ["NIFTY"]}
+       "model_fit_symbols": ["NIFTY"], "model_bootstrap": 4}
+LAST = (date(2025, 9, 1) + timedelta(days=299)).isoformat()
+SPLIT = {"RELIANCE": {(date(2025, 9, 1) + timedelta(days=150)).isoformat(): "NSE adjusted its F&O contracts that day"}}
 FIRST = date(2025, 9, 1)
 
 
@@ -53,8 +55,9 @@ def ideas_store(tmp_path, monkeypatch):
 
 def run_job(ideas_store, tmp_path) -> JumpRiskStore:
     out = JumpRiskStore(tmp_path / "jump_risk.sqlite3")
-    result = jjob.run("2026-11-17", NOW, ideas_store, CFG, out, bars_of=lambda k: (ideas_store.daily_bars(k), "ideas day store"))
-    assert result == {"state": "OK", "names": 3, "measured": 2, "not_enough": 1}
+    result = jjob.run("2026-11-17", NOW, ideas_store, CFG, out, bars_of=lambda k: (ideas_store.daily_bars(k), "ideas day store"),
+                      left_out_of=lambda sym, seg: SPLIT.get(sym, {}))
+    assert result == {"state": "OK", "session": LAST, "names": 3, "measured": 2, "not_enough": 1}
     return out
 
 
@@ -67,7 +70,14 @@ def test_the_job_measures_each_index_and_fno_stock_and_stores_one_run(ideas_stor
     assert rows["TINY"]["measured"]["state"] == "NOT ENOUGH DATA"
     assert rows["NIFTY"]["model"]["label"] == "MODELLED" and rows["NIFTY"]["model"]["shown"] is False   # short sample
     assert rows["RELIANCE"]["model"] is None                                # fitted only where the review found it stable
-    assert stored["run"]["session"] == "2026-11-17" and stored["run"]["settings"]["window_sessions"] == 250
+    # the run is stamped with the session it measured, and says so when another was asked for
+    assert stored["run"]["session"] == LAST and stored["run"]["settings"]["window_sessions"] == 250
+    assert any("Asked for the session of 2026-11-17" in n for n in stored["run"]["notes"])
+    assert not any("F&O list could not be read" in n for n in stored["run"]["notes"])
+    # RELIANCE's 3 % step on a day NSE adjusted its contracts is left out of every figure, with the reason
+    split_day = list(SPLIT["RELIANCE"])[0]
+    assert rows["RELIANCE"]["measured"]["left_out"] == [{"day": split_day, "why": "NSE adjusted its F&O contracts that day"}]
+    assert rows["RELIANCE"]["measured"]["worst_gap_on"] != split_day
 
 
 def test_the_read_ranks_the_largest_jump_share_first_and_not_enough_data_last(ideas_store, tmp_path):
@@ -93,6 +103,22 @@ def test_no_store_or_no_run_is_an_honest_empty_state_with_the_job(tmp_path):
     with empty.connect():
         pass
     assert jrouter.read(JumpRiskStore(empty.path, read_only=True), status)["reason"] == "No jump-risk run is stored yet."
+
+
+def test_an_unreadable_fno_list_measures_every_stored_name_and_says_so(ideas_store, tmp_path, monkeypatch):
+    import ideas.tomorrow_watchlist as tw
+    monkeypatch.setattr(tw, "fno_names", lambda: None)
+    out = JumpRiskStore(tmp_path / "j.sqlite3")
+    got = jjob.run(LAST, NOW, ideas_store, CFG, out, bars_of=lambda k: (ideas_store.daily_bars(k), "ideas day store"),
+                   left_out_of=lambda sym, seg: {})
+    assert got["names"] == 4 and any("F&O list could not be read" in n for n in out.latest()["run"]["notes"])
+
+
+def test_split_days_come_from_nse_s_own_adjustment_record(monkeypatch):
+    from backtest.core import nse_adjustments
+    monkeypatch.setattr(nse_adjustments, "confirmed_days", lambda symbol: [date(2026, 3, 2)] if symbol == "ABC" else [])
+    assert jjob.adjustment_days("ABC", "STOCK") == {"2026-03-02": jjob.SPLIT_WHY}
+    assert jjob.adjustment_days("NIFTY", "INDEX") == {}
 
 
 def test_the_job_with_no_stored_day_bars_stores_nothing(tmp_path):

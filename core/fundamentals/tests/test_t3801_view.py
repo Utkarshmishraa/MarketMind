@@ -42,7 +42,8 @@ def fill(path):
                                              datetime(2026, 11, 3, 10, 0, tzinfo=UTC)))
     store.add_fact(cid, _fact("revenue", 5000.0, doc_id))
     store.add_fact(cid, _fact("ebitda", 1250.0, doc_id))
-    store.add_fact(cid, _fact("pat", 900.0, doc_id, Method.LLM, "NEEDS_REVIEW"))   # an AI read, not yet confirmed
+    store.add_fact(cid, _fact("pat", 900.0, doc_id, Method.LLM, "ACCEPTED"))       # the AI read it, its number is in the source
+    store.add_fact(cid, _fact("ebit", 1100.0, doc_id, Method.LLM, "NEEDS_REVIEW"))  # the AI read it, not found in the source
     store.add_document(cid, FilingDocument(url="javascript:alert(1)//x", source_id="ai_filings", publisher="x",
                                            published_at=datetime(2026, 10, 1, tzinfo=UTC), retrieved_at=NOW, sha256="0" * 64))
     store.disable_source("bse_announcements", "robots.txt answered HTTP 403", NOW)
@@ -71,7 +72,7 @@ def test_the_list_counts_documents_facts_orders_and_the_newest_date(filled):
     got = view.companies(filled)
     assert got["state"] == "OK"
     (bel,) = got["companies"]
-    assert (bel["nse_symbol"], bel["documents"], bel["facts"], bel["order_events"], bel["news_documents"]) == ("BEL", 3, 3, 1, 1)
+    assert (bel["nse_symbol"], bel["documents"], bel["facts"], bel["order_events"], bel["news_documents"]) == ("BEL", 3, 4, 1, 1)
     assert bel["newest"].startswith("2026-11-16")
     assert got["sources_disabled"][0]["source"] == "BSE announcements"
     assert got["sources_disabled"][0]["reason"] == "robots.txt answered HTTP 403"
@@ -89,11 +90,14 @@ def test_the_company_card_gives_every_figure_its_source_and_labels_the_ai(filled
     assert card["state"] == "OK" and card["company"]["name"] == "Bharat Electronics Limited"
     facts = {f["line_item"]: f for f in card["facts"]}
     assert facts["revenue"]["label"] == "MEASURED" and facts["revenue"]["value_norm"] == 5000.0
+    assert facts["revenue"]["review"] == "CONFIRMED"
     assert facts["revenue"]["document"]["title"] == "Q2 results"
     assert facts["revenue"]["document"]["url"] == "https://nsearchives.test/bel-q2.pdf"
-    assert (facts["pat"]["label"], facts["pat"]["state"]) == ("AI", "NEEDS_REVIEW")
+    # an AI figure is never confirmed, even when ai accepted it (its number was found in the source)
+    assert (facts["pat"]["label"], facts["pat"]["review"]) == ("AI", "AI_FOUND_IN_SOURCE")
+    assert (facts["ebit"]["label"], facts["ebit"]["review"]) == ("AI", "NEEDS_REVIEW")
     (order,) = card["order_events"]
-    assert order["label"] == "AI" and order["value_cr"] == 569.0 and order["evidence"] == "orders worth Rs 569 crore"
+    assert order["label"] == "AI" and order["review"] == "AI_FOUND_IN_SOURCE" and order["value_cr"] == 569.0 and order["evidence"] == "orders worth Rs 569 crore"
     assert order["document"]["url"] == "https://wire.test/bel-order"
     assert [d["title"] for d in card["documents"]][0] == "BEL wins order"   # newest first
 
@@ -101,7 +105,8 @@ def test_the_company_card_gives_every_figure_its_source_and_labels_the_ai(filled
 def test_ratios_use_confirmed_figures_only_and_say_what_is_missing(filled):
     ratios = {r["label"]: r for r in view.company("BEL", filled)["ratios"]}
     assert ratios["EBITDA margin"]["value"] == pytest.approx(25.0)
-    assert ratios["Net margin"]["value"] is None and "pat" in ratios["Net margin"]["missing"]   # the AI figure needs review
+    # old code: the AI's accepted profit made an 18 % "confirmed" net margin; an AI figure never enters a confirmed ratio
+    assert ratios["Net margin"]["value"] is None and "pat" in ratios["Net margin"]["missing"]
 
 
 def test_a_missing_store_or_company_is_said_and_nothing_is_created(tmp_path):
@@ -121,3 +126,17 @@ def test_owner_needs_names_the_missing_ir_pages_and_switched_off_sources_in_word
     assert "Sources switched off: BSE announcements." in needs
     assert not any(".yaml" in n or "_" in n for n in needs)
     assert any("switched off" in n for n in view.owner_needs({**CFG, "enabled": False}))
+
+
+def test_a_config_code_that_differs_from_the_stored_one_skips_that_name_and_the_run_goes_on(tmp_path):
+    store = Store(tmp_path / "f.sqlite3")
+    store.upsert_company(Company(nse_symbol="BEL", bse_code="999999", name="Bharat Electronics Limited"), NOW)
+
+    def read(path_, params):
+        if path_ == "/v1/news/briefings/watch":
+            return {"symbols": ["BEL", "HAL"]}
+        return {"items": [{"url": f"https://wire.test/{params['about']}", "symbols": [params["about"]], "title": "t",
+                           "summary": "s", "publisher": "SIMULATED Wire", "published_at": "2026-11-16T10:00:00+05:30"}]}
+    out = ns.run(CFG, store, now=NOW, read=read, extractor=lambda body: {"state": "REJECTED"})
+    assert out.new_documents == 1 and len(out.errors) == 1 and out.errors[0].startswith("BEL: stored identity differs")
+    assert "stored identity differs" in ns.plain_line(out)

@@ -11,7 +11,9 @@ export function lastRunWords(job) {
   const when = job.last_finished_at ? `${dayWords(job.last_finished_at)} ${istClockLabel(job.last_finished_at)}`
     : `for the session of ${dayWords(job.last_session)}`;
   const status = STATUS[job.last_status] || 'state not known';
-  const said = job.last_result ? `: ${isoDaysInWords(String(job.last_result))}` : '';
+  // only a finished run's own plain line is shown; a failure's raw reason stays on the System page (never on this screen)
+  const said = job.last_status === 'SUCCESS' && job.last_result ? `: ${isoDaysInWords(String(job.last_result))}`
+    : job.last_status === 'SUCCESS' ? '' : ' (the System page has the details)';
   return `${when}, ${status}${said}`.replace(/\s+/g, ' ').trim();
 }
 

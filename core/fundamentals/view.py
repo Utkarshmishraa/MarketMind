@@ -3,8 +3,10 @@
 ``fundamentals.sqlite3`` lives in the jobs-state volume (the jobs container writes it; ideas mounts it read-only), so
 this module never creates a schema or writes: a missing file or table is "not there yet", said in words. Every figure
 carries its source document (title, publisher, link, date) and how it was read; a fact the local model extracted is
-labelled AI (method LLM) and stays NEEDS_REVIEW until a person or a rule confirms it. Ratios are the store's own
-calculators (fundamentals.metrics) over ACCEPTED facts only. Information only, never advice or an order.
+labelled AI (method LLM) and is never "confirmed": the owner's rule (review of T-3801) is that only a person confirms
+an AI figure, so one the AI found in the source is "AI read, number found in the source; needs review" and every
+other AI figure "needs review". Ratios are the store's own calculators (fundamentals.metrics) over confirmed figures
+only (accepted and read by fixed rules, never the AI). Information only, never advice or an order.
 """
 from __future__ import annotations
 
@@ -38,6 +40,14 @@ def _read(path: Path) -> Iterator:
 def _ready(conn) -> bool:
     have = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     return all(t in have for t in TABLES)
+
+
+def review(state: str | None, method: str | None) -> str:
+    """CONFIRMED (accepted, read by fixed rules or typed by a person), AI_FOUND_IN_SOURCE (the AI read it and its number
+    is in the document), NEEDS_REVIEW, or the stored state (REJECTED ...). An AI figure is never CONFIRMED."""
+    if method == "LLM":
+        return "AI_FOUND_IN_SOURCE" if state == "ACCEPTED" else "NEEDS_REVIEW"
+    return "CONFIRMED" if state == "ACCEPTED" else str(state or "NEEDS_REVIEW")
 
 
 def _label(method: str | None) -> str:
@@ -99,8 +109,9 @@ def _doc(docs: dict, doc_id) -> dict | None:
 
 
 def _ratios(facts: list[dict]) -> list[dict]:
-    """The margins of the newest consolidated period with revenue, from ACCEPTED facts (fundamentals.metrics)."""
-    accepted = [f for f in facts if f["state"] == "ACCEPTED"]
+    """The margins of the newest consolidated period with revenue, from CONFIRMED facts only (fundamentals.metrics):
+    an AI figure never enters a confirmed ratio."""
+    accepted = [f for f in facts if review(f["state"], f["method"]) == "CONFIRMED"]
     fs = metrics.FactSet(accepted)
     periods = sorted({(f["period_end"], f["period_type"], f["basis"]) for f in accepted if f["line_item"] == "revenue"},
                      reverse=True)
@@ -148,12 +159,12 @@ def company(symbol: str, path: Path | str | None = None) -> dict:
         newest.setdefault((f["line_item"], f["period_end"], f["period_type"], f["basis"]), f)
     shown = [{"line_item": f["line_item"], "period_end": f["period_end"], "period_type": f["period_type"],
               "basis": f["basis"], "value": f["value"], "unit": f["unit"], "currency": f["currency"],
-              "value_norm": f["value_norm"], "norm_unit": f["norm_unit"], "state": f["state"], "label": _label(f["method"]),
+              "value_norm": f["value_norm"], "norm_unit": f["norm_unit"], "state": f["state"], "review": review(f["state"], f["method"]), "label": _label(f["method"]),
               "restated": f["restates_fact_id"] is not None, "evidence": f["evidence"], "available_at": f["available_at"],
               "document": _doc(docs, f["doc_id"])} for f in newest.values()]
     order_rows = [{"announced_at": e["announced_at"], "kind": e["kind"], "status": e["status"], "firm": bool(e["firm"]),
                    "value_cr": e["value_cr"], "value": e["value"], "unit": e["unit"], "customer": e["customer"],
-                   "segment": e["segment"], "label": _label(e["method"]), "evidence": e["evidence"],
+                   "segment": e["segment"], "label": _label(e["method"]), "review": review("ACCEPTED", e["method"]), "evidence": e["evidence"],
                    "source_url": e["source_url"], "document": _doc(docs, e["doc_id"])} for e in events]
     book = [{"as_of_date": b["as_of_date"], "segment": b["segment"], "order_book_cr": b["order_book_cr"],
              "order_inflow_cr": b["order_inflow_cr"], "reconcile_state": b["reconcile_state"],
