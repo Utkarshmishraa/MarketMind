@@ -26,7 +26,7 @@ export function familyRows(prefs) {
   return FAMILY_ORDER.map((family) => {
     const sounds = familySounds(family), tone = sounds && p.families[family].tone, voice = sounds && p.families[family].voice;
     return {family, name: FAMILY_NAMES[family], sounds, tone, voice, value: sounds ? outputWords(tone, voice) : 'Silent today',
-      sentence: sounds ? `Sample: ${sampleLine(family)}` : SILENT_TODAY, sample: sampleLine(family)};
+      sentence: sounds ? sampleLine(family) : SILENT_TODAY, sample: sampleLine(family)};
   });
 }
 

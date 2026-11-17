@@ -265,8 +265,9 @@ const SAMPLE_EFFECTS = {
   watch: {id: 's-watch', event: 'TARGET_APPROACHING', tradingsymbol: 'BANKNIFTY26NOV61800CE'},
   system: {id: 's-system', event: 'KITE_LOGIN'},
 };
-/** A family's sample line, made by the real builder. Pure. */
-export const sampleLine = (family) => spokenLine(SAMPLE_EFFECTS[family]);
+/** A family's sample line, made by the real builder. It always starts with "Sample.": on 17 Nov 2026 the owner heard
+ *  "Stop hit. NIFTY 25200 call." from this button and took it for a real alert on a contract he did not hold. Pure. */
+export const sampleLine = (family) => `Sample. ${spokenLine(SAMPLE_EFFECTS[family])}`;
 
 // ── the blocked state ───────────────────────────────────────────────────────────────────────────────────────────────
 /** Chrome lets a page speak only after one click or key on it (sticky user activation); without that API, assume yes. */

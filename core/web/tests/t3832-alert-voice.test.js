@@ -243,7 +243,7 @@ describe('the player: tone first, then the words, with the chosen voice', () => 
     later.forEach((fn) => fn());
     expect(log.notes.length).toBeGreaterThan(0);
     expect(log.spoken.map((u) => u.text)).toEqual([sampleLine('watch')]);
-    expect(FAMILY_ORDER.map(sampleLine)).toEqual(['Stop hit. NIFTY 25200 call.', 'Kite login needed.', 'New idea ready. Midcap NIFTY 14375 call.', 'Target near. Bank NIFTY 61800 call.']);
+    expect(FAMILY_ORDER.map(sampleLine)).toEqual(['Sample. Stop hit. NIFTY 25200 call.', 'Sample. Kite login needed.', 'Sample. New idea ready. Midcap NIFTY 14375 call.', 'Sample. Target near. Bank NIFTY 61800 call.']);   // every sample says it is one (owner 17 Nov)
   });
   it('blocked audio plays no tone; the words still follow', () => {
     const {voice, log} = fakes({running: false});
