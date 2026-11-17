@@ -162,10 +162,27 @@ def _changed_words(row: dict) -> str | None:
     return f"at {clock}" if ended else f"since {clock}"
 
 
+def contract_name(tradingsymbol: Any, underlying: Any = None, display: Any = None) -> str | None:
+    """T-3915 (live 17 Nov 2026: 134 Info rows read 'Buy BANKNIFTY26DEC62300CE' while Act now read 'Buy MIDCPNIFTY NOV
+    14375 CE'): the one name a Desk row gives a contract: its display name when served, else the Kite display name of
+    its tradingsymbol (shared.contracts.kite_names: 'NIFTY 17th w NOV 25300 CE', 'BANKNIFTY DEC 62300 CE'), else the
+    symbol as it is (a stock, an index). None when there is nothing to name."""
+    if display:
+        return str(display)
+    symbol = str(tradingsymbol or "").strip()
+    if not symbol:
+        return None
+    from shared.contracts import kite_names
+    parsed = kite_names.parse_tradingsymbol(symbol, str(underlying or "") or None)
+    return kite_names.kite_display_name(parsed["underlying"], None, None, None, symbol) if parsed else symbol
+
+
 def idea_label(item: dict) -> str:
     pay = _pay(item)
     contract = pay.get("contract") if isinstance(pay.get("contract"), dict) else {}
-    name = contract.get("display_name") or contract.get("name") or pay.get("symbol") or item.get("symbol") or "Idea"
+    name = (contract_name(contract.get("tradingsymbol"), contract.get("underlying"),
+                          contract.get("display_name") or contract.get("name"))
+            or pay.get("symbol") or item.get("symbol") or "Idea")
     side = str(pay.get("side") or "").upper()
     word = "Sell" if side in ("SELL", "SHORT") else "Buy" if side == "BUY" else ""
     return plain(f"{word} {name}".strip())
@@ -313,7 +330,10 @@ def lane_row(entry: dict) -> dict:
     no queue row (alerted and ended, missed, not alerted) as an info row under its option button, with the lane's words."""
     symbol = str(entry.get("symbol") or "")
     group = _LANE_GROUP.get(desk_action.asset_lane({"category": "OPTION_IDEA", "symbol": symbol}), "stock_option")
-    name = entry.get("tradingsymbol") or " ".join(x for x in (symbol, str(entry.get("side") or "")) if x)
+    # T-3915: the display name; a setup the lane found no contract for says so ('Buy IREDA CE · no contract picked')
+    name = (contract_name(entry.get("tradingsymbol"), symbol)
+            or " · ".join(x for x in (" ".join(x for x in (symbol, str(entry.get("side") or "")) if x),
+                                      "no contract picked") if x))
     row = {"key": f"lane:{entry.get('trigger_id')}", "band": INFO, "group": group, "label": plain(f"Buy {name}"),
            "status": plain(entry.get("status")) or "Not alerted", "numbers": [], "why": plain(entry.get("words"), WHY_MAX) or None,
            "at": entry.get("at"), "idea_id": entry.get("idea_id"), "kind": "setup"}   # its idea's alert row is not repeated
@@ -352,7 +372,8 @@ def waiting_row(link: dict, choices: list[dict] | None = None) -> dict:
     """An approved idea waiting for your entry (the monitor's ``waiting``). Owner 11 Nov 2026 (restored): its link id
     and your open positions not linked yet (``choices``), for the case's "I took this" / Skip (bookkeeping only)."""
     from ideas import desk_view_case
-    name = link.get("name") or link.get("display_name") or link.get("tradingsymbol") or "Approved idea"
+    name = contract_name(link.get("tradingsymbol"), link.get("underlying"),
+                         link.get("name") or link.get("display_name")) or "Approved idea"
     row = {"key": f"waiting:{link.get('key') or link.get('link_id') or link.get('idea_id')}", "band": WATCH,
             "group": "other", "label": plain(name), "status": "Approved",
             "numbers": _numbers(("Entry", price(link.get("entry") or link.get("trigger")))),
@@ -370,7 +391,8 @@ def link_choices(active: Any) -> list[dict]:
     for a in active or []:
         if not isinstance(a, dict) or a.get("closing") or a.get("link") or not a.get("position_id"):
             continue
-        name = a.get("display_name") or a.get("name") or a.get("tradingsymbol") or "Position"
+        name = (contract_name(a.get("tradingsymbol"), a.get("underlying"), a.get("display_name") or a.get("name"))
+                or "Position")
         qty = _num(a.get("quantity"))
         out.append({"id": str(a["position_id"]), "label": plain(
             f"{name} · {a.get('side') or ''} {f'{abs(qty):,.0f}' if qty is not None else ''} @ {price(a.get('avg_price')) or '?'}")})
@@ -385,7 +407,7 @@ def alert_row(alert: dict, as_of: Any = None) -> dict:
     tier = str(alert.get("severity") or "info").lower()
     seen = bool(alert.get("acked")) or str(alert.get("alert_state") or "").upper() in ("ACKED", "RESOLVED", "EXPIRED")
     kind = plain(str(alert.get("kind") or alert.get("event_type") or "alert")).capitalize()
-    name = alert.get("name") or alert.get("tradingsymbol") or alert.get("symbol") or ""
+    name = contract_name(alert.get("tradingsymbol"), alert.get("symbol"), alert.get("name")) or alert.get("symbol") or ""
     personal = bool(alert.get("position_id")) or str(alert.get("category") or "").upper() == "PERSONAL_TRADE"
     detail = alert.get("alert_detail") if isinstance(alert.get("alert_detail"), dict) else {}
     if str(alert.get("kind") or alert.get("event_type") or "").upper() == STRATEGY_IDEA and isinstance(detail.get("card"), dict):
