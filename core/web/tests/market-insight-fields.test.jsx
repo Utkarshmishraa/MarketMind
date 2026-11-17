@@ -113,7 +113,7 @@ export const CHECKLIST = {
     ['SYMBOL STRIKE QUADRANT', 'NIFTY strike quadrant'], ['ATM badge', 'ATM: 25000'], ['Spot text', 'Spot: 25,010.5'], ['Axis OI Change %', 'OI change % →'],
     ['Axis Price Change %', 'Price change % →'], ['Quadrant watermarks', 'Short covering'], ['Bubble label', '25000 PE'], ['PLAY (the shared Icon)', 'Play'], ['LIVE', '● LIVE'],
     ['Scrubbed time (the clock is the shared Icon)', 'LIVE'], ['Hover card prompt', 'Hover or tap a bubble']],
-  pvo: [['IDX select ‹ ›', '‹'], ['Select Mode', 'Select mode'], ['Date ‹ ›', 'Date 2026-10-07 ‹ ›'], ['Expiry', 'Expiry: 2026-10-13'], ['Timeframe 1m/3m/5m/15m', '15m'],
+  pvo: [['IDX select ‹ ›', '‹'], ['Select Mode', 'Select mode'], ['Date ‹ ›', 'Date Wed 7 Oct ‹ ›'], ['Expiry', 'Expiry: Tue 13 Oct'], ['Timeframe 1m/3m/5m/15m', '15m'],
     ['Select Strike / ATM', 'Select strike · ATM: 25000'], ['Strike row ATM tag', 'ATM'], ['STRIKE MATRIX hero', '25000 strike matrix'], ['Spot ≈', 'Spot: ≈ ₹25,010.5'],
     ['Straddle pill', 'Straddle: ₹210'], ['PCR pill', 'Strike PCR: 1.092'], ['LIVE / MARKET CLOSED', '● LIVE'], ['HUD CE Price', 'CE price ₹112'], ['HUD PE Price', 'PE price ₹98'],
     ['HUD Straddle Premium', 'Straddle premium ₹210'], ['HUD Strike PCR', 'Strike PCR 1.092'], ['HUD CE Open Interest', 'CE open interest 76.00 L'], ['HUD PE Open Interest', 'PE open interest 83.00 L'],
