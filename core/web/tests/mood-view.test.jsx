@@ -6,7 +6,7 @@
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
-import {classWords, extractedRows, moodLine, moodSymbol, newsFlowRows, partRows, positioningRows} from '../components/mood/mood-model';
+import {classWords, extractedRows, moodLine, moodSymbol, partRows, positioningRows} from '../components/mood/mood-model';
 import {insightsCards} from '../components/mood/insights-model';
 import DeskRows, {DeskRow, rowUnderlying} from '../components/desk/DeskRows';
 import MoodLine, {MOOD_NOT_AVAILABLE, MoodBadge} from '../components/mood/MoodLine';
@@ -50,20 +50,24 @@ describe('mood model', () => {
 
   it('turns stored class names into words', () => {
     expect(classWords('ORDER_WIN')).toBe('order win');
-    expect(newsFlowRows(INSIGHTS.news_flow)[1]).toEqual({label: 'macro', value: '1 stories'});
+    // T-3954: the news flow's categories in the India filter's words (MACRO is Economy, never 'macro')
+    expect(insightsCards(INSIGHTS).find(c => c.id === 'news-flow').rows[1]).toEqual({label: 'Economy', value: '1 story'});
     expect(extractedRows(INSIGHTS.extracted[0])[0].value).toBe('order value 120, customer unknown');
   });
 
-  it('builds the Insights cards: one per index, news flow, your names, extracted facts; no code on screen', () => {
+  it('builds the Insights cards: your names, a card per company with news of its own, one per index, news flow; no code on screen', () => {
     const cards = insightsCards(INSIGHTS);
-    expect(cards.map(c => c.id)).toEqual(['mood-NIFTY', 'news-flow', 'your-names', 'facts-TCS']);
-    expect(cards[0].title).toBe('NIFTY 50 mood');
-    expect(cards[0].foot).toContain('Not measured yet');
-    expect(cards[2].glance[0]).toMatchObject({label: 'TCS', value: 'Not enough data'});
+    expect(cards.map(c => c.id)).toEqual(['your-names', 'name-TCS', 'mood-NIFTY', 'news-flow']);
+    const nifty = cards.find(c => c.id === 'mood-NIFTY');
+    expect(nifty.title).toBe('NIFTY 50 mood');
+    // T-4050: 'Not measured yet' is said once for the page; the index's own record is in its drawer
+    expect(nifty.foot).not.toContain('Not measured yet');
+    expect(nifty.detailRows.find(r => r.label === 'Record').value).toContain('Not measured yet: 3 of the 40');
+    expect(cards.find(c => c.id === 'name-TCS').facts[0].value).toBe('order value 120, customer unknown');
     const text = cards.flatMap(c => [c.title, c.foot, ...(c.glance || []).flatMap(g => [g.label, g.value, g.sentence]),
       ...(c.rows || []).flatMap(r => [r.label, r.value]), ...(c.detailRows || []).flatMap(r => [r.label, r.value])]).join(' · ');
     expect(screenGuardHits(text)).toEqual([]);
-    expect(insightsCards({indices: [], stocks: [], extracted: [], news_flow: null})[0].na).toBe('The news store did not answer.');
+    expect(insightsCards({indices: [], stocks: [], extracted: [], news_flow: null}).find(c => c.id === 'news-flow').na).toBe('The news store did not answer.');
   });
 });
 

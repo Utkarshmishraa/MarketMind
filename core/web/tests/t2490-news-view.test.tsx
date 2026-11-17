@@ -164,27 +164,30 @@ describe('T-2490 cards', () => {
   const ok = {status: 'ok' as const, loaded: 9, matching: 9};
   it('reading order (T-2507): your trades and holdings (act), today’s ideas (watch), market-wide, then other stocks', () => {
     const plan = newsCardPlan(view, ok);
-    expect(plan.map((p) => [p.id, p.urgency, p.count])).toEqual([['mine', 'act', 2], ['watch', 'watch', 2], ['market', 'info', 3], ['other', 'info', 1]]);
-    expect(plan.map((p) => p.title)).toEqual(['Your trades and holdings · 2', 'Today’s ideas · 2', 'Market-wide · 3', 'Other stocks · 1']);
+    // T-4056: every section keeps its card; the ones with stories, in order
+    const told = plan.filter((p) => p.count);
+    expect(told.map((p) => [p.id, p.urgency, p.count])).toEqual([['mine', 'act', 2], ['watch', 'watch', 2], ['market', 'info', 3], ['other', 'info', 1]]);
+    expect(told.map((p) => p.title)).toEqual(['Your trades and holdings · 2', 'Today’s ideas · 2', 'Other market news · 3', 'Other stocks · 1']);
     expect(plan.some((p) => /India effect/.test(p.title))).toBe(false);
     expect(plan.length).toBeLessThanOrEqual(10);
   });
-  it('nothing of yours: one "Your trades and holdings" line (the same name as its KPI) instead of two empty cards; unread sources are named', () => {
+  it('nothing of yours: "Your trades and holdings" says so in its own place (the same name as its KPI); unread sources are named', () => {
     const plan = newsCardPlan(groupBySymbol(stories, {}), {...ok, unread: ['positions (Kite)']});
-    expect(plan[0]).toMatchObject({id: 'yours', title: 'Your trades and holdings', line: 'No story shown names a stock you hold, trade, watch or have an idea on.', footer: 'Not read: positions (Kite)'});
+    expect(plan[0]).toMatchObject({id: 'mine', title: 'Your trades and holdings', line: 'No story shown names a stock you hold, trade, watch or have an idea on.', footer: 'Not read: positions (Kite)'});
     expect(newsCardPlan(groupBySymbol(stories, {}), {...ok, mineState: 'none', unread: ['a', 'b']})[0]).toMatchObject({
       line: 'Your positions, holdings and ideas could not be read, so no story is matched to them.', footer: undefined});
     expect(newsCardPlan(groupBySymbol(stories, {}), {...ok, mineState: 'loading'})[0].line).toBe('Reading your positions, holdings and ideas…');
     expect(newsCardPlan(view, {...ok, unread: ['ideas']})[0].footer).toBe('Not read: ideas');
   });
-  it('loading, error, empty feed, refreshing and no match are each one line', () => {
+  it('loading, error, empty feed and refreshing are each one line; no match keeps every card, each saying so (T-4056)', () => {
     // T-2565: the feed's first read pending is one titled loading card (was no card: a blank grid)
     expect(newsCardPlan(view, {status: 'loading', loaded: 0, matching: 0})).toEqual([{id: 'loading', title: 'Market news', urgency: 'info', line: 'Reading the news feed…'}]);
     expect(newsCardPlan(view, {status: 'error', error: 'HTTP 502', loaded: 0, matching: 0})).toEqual([{id: 'none', title: 'Market news', urgency: 'info', state: 'na', line: 'HTTP 502'}]);
     expect(newsCardPlan(view, {status: 'ok', loaded: 0, matching: 0, noSources: 'No configured news sources responded.'})[0]).toMatchObject({title: 'No stories', line: 'No configured news sources responded.'});
     expect(newsCardPlan(view, {status: 'ok', loaded: 0, matching: 0, refreshing: true})[0].title).toBe('Checking the news feed');
-    expect(newsCardPlan(view, {status: 'ok', loaded: 9, matching: 0})).toEqual([{id: 'none', title: 'No stories match', urgency: 'info',
-      line: 'No stories match these filters. Widen the window or clear the search.'}]);
+    const none = newsCardPlan(groupBySymbol([], {}), {status: 'ok', loaded: 9, matching: 0});
+    expect(none.map((p) => p.id)).toEqual(newsCardPlan(view, ok).map((p) => p.id));
+    expect(none.slice(1).every((p) => p.line === 'Nothing here matches these filters.')).toBe(true);
   });
 });
 

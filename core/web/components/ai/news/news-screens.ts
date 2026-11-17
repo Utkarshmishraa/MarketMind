@@ -134,50 +134,52 @@ export interface CardPlanInput {
   noSources?: string;
   mineState?: 'loading' | 'ok' | 'none';
   unread?: string[];
+  /** a search, a story filter or one symbol narrows the page: an empty card says nothing matches, not that nothing exists */
+  narrowed?: boolean;
 }
 
 const titled = (t: string, n: number) => `${t} · ${n}`;
 
-/** The one line the page shows instead of section cards while the feed is read, failed, is empty or matches nothing;
- *  null when there are stories to show (India and World share it). */
-function feedStateCard({status, error = '', loaded, matching, refreshing = false, noSources = ''}: CardPlanInput): CardPlan[] | null {
-  // T-2565 (owner 31 Oct): the feed's first read pending is one titled loading card, never a blank grid. The section
-  // cards are the answer's own (a section with no story is left out, Your trades and holdings changes form, the rows fill
-  // the width), so a fixed set of section cards would move when the feed lands; this one card is removed, not moved, and
-  // the answer's cards are drawn in its place with nothing below them to push
+/** The one line the page shows instead of section cards while the feed is read, failed or is empty; null when it has
+ *  stories (India and World share it). T-4056: a choice that matches nothing keeps every card, each saying so. */
+function feedStateCard({status, error = '', loaded, refreshing = false, noSources = ''}: CardPlanInput): CardPlan[] | null {
+  // T-2565 (owner 31 Oct): the feed's first read pending is one titled loading card, never a blank grid. T-4050: the
+  // page holds it until the feed AND your positions, holdings, ideas and their stories are read (NewsBoard), so every
+  // card arrives at once; a card that grew from a loading line would push the cards under it
   if (status === 'loading') return [{id: 'loading', title: 'Market news', urgency: 'info', line: 'Reading the news feed…'}];
   if (status === 'error') return [{id: 'none', title: 'Market news', urgency: 'info', state: 'na', line: error || 'Could not load market news'}];
   if (!loaded) {
     return [{id: 'none', title: refreshing ? 'Checking the news feed' : 'No stories', urgency: 'info',
       line: refreshing ? 'News sources are being refreshed; this page updates when the read completes.' : noSources}];
   }
-  if (!matching) return [{id: 'none', title: 'No stories match', urgency: 'info', line: 'No stories match these filters. Widen the window or clear the search.'}];
   return null;
 }
 
+/** T-4056 (owner 17 Nov 2026: cards appear and disappear when a choice changes): the line of a card with nothing for
+ *  this choice. The card keeps its place; only its line says why it is empty. */
+const emptyLine = (input: CardPlanInput, none: string) => (input.narrowed || !input.matching ? 'Nothing here matches these filters.' : none);
+const section = (id: string, title: string, urgency: CardPlan['urgency'], n: number, extra: Partial<CardPlan>, input: CardPlanInput, none: string): CardPlan =>
+  (n ? {id, title: titled(title, n), urgency, count: n, ...extra} : {id, title, urgency, line: emptyLine(input, none), ...(extra.footer ? {footer: extra.footer} : {})});
+
 /** The cards in reading order (design 8.2): your trades and holdings (act), today's ideas (watch), market-wide
- *  stories (no stock named) by kind, then other stocks. Empty sections are left out; a feed that failed, is empty or
- *  matches nothing is ONE line. */
+ *  stories (no stock named) by kind, then other stocks. T-4056 / T-4050 (owner 17 Nov 2026): the same cards in the same
+ *  order for every answer and every choice; a section with nothing says so in one line in its own place (it used to be
+ *  left out, so the cards jumped columns when a read landed or a filter changed). A feed that failed or is empty is ONE
+ *  line; the first read pending is one loading card, replaced by every card at once. */
 export function newsCardPlan(view: NewsView, input: CardPlanInput): CardPlan[] {
   const {mineState = 'ok', unread = []} = input;
   const state = feedStateCard(input);
   if (state) return state;
   const footer = unread.length && mineState !== 'none' ? `Not read: ${unread.join(', ')}` : undefined;
-  const out: CardPlan[] = [];
-  if (view.mine.length) out.push({id: 'mine', title: titled('Your trades and holdings', view.mine.length), urgency: 'act', count: view.mine.length, rows: view.mine, footer});
-  if (view.watch.length) {
-    out.push({id: 'watch', title: titled('Today’s ideas', view.watch.length), urgency: 'watch', count: view.watch.length, rows: view.watch,
-      footer: view.mine.length ? undefined : footer});
-  }
-  if (!view.mine.length && !view.watch.length) {
-    out.push({id: 'yours', title: 'Your trades and holdings', urgency: 'info', footer,
-      line: mineState === 'loading' ? 'Reading your positions, holdings and ideas…'
-        : mineState === 'none' ? 'Your positions, holdings and ideas could not be read, so no story is matched to them.'
-          : 'No story shown names a stock you hold, trade, watch or have an idea on.'});
-  }
-  out.push(...marketCards(view.market));
-  if (view.other.length) out.push({id: 'other', title: titled('Other stocks', view.other.length), urgency: 'info', count: view.other.length, rows: view.other});
-  return out;
+  const mineNone = mineState === 'loading' ? 'Reading your positions, holdings and ideas…'
+    : mineState === 'none' ? 'Your positions, holdings and ideas could not be read, so no story is matched to them.'
+      : 'No story shown names a stock you hold, trade, watch or have an idea on.';
+  const mine = view.mine.length ? {id: 'mine', title: titled('Your trades and holdings', view.mine.length), urgency: 'act' as const, count: view.mine.length, rows: view.mine, footer}
+    : {id: 'mine', title: 'Your trades and holdings', urgency: 'act' as const, line: mineState === 'ok' ? emptyLine(input, mineNone) : mineNone, footer};
+  return [mine,
+    section('watch', 'Today’s ideas', 'watch', view.watch.length, {rows: view.watch}, input, 'No story shown names a stock of today’s ideas.'),
+    ...marketCards(view.market, input),
+    section('other', 'Other stocks', 'info', view.other.length, {rows: view.other}, input, 'No other stock is named in a story.')];
 }
 
 /** UI WP-2 (spec N1, owner review 16 Nov: one Market-wide card of 115 stories scrolled inside while the other columns
@@ -194,17 +196,14 @@ export function marketGroup(story: StoryView): string {
   return KIND_OF_CATEGORY[story.marks?.category || ''] || 'market';
 }
 
-export function marketCards(stories: ReadonlyArray<StoryView>): CardPlan[] {
-  if (!stories.length) return [];
+export function marketCards(stories: ReadonlyArray<StoryView>, input: CardPlanInput = {status: 'ok', loaded: 1, matching: 1}): CardPlan[] {
   const by = new Map<string, StoryView[]>();
   for (const s of stories) { const g = marketGroup(s); by.set(g, [...(by.get(g) || []), s]); }
-  const out: CardPlan[] = MARKET_GROUPS.filter(([g]) => by.get(g)?.length).map(([g, title]) => {
-    const list = by.get(g) as StoryView[];
-    return {id: `market-${g}` as const, title: titled(title, list.length), urgency: 'info' as const, count: list.length, stories: list};
+  const none = 'No story of this kind in this window.';
+  return [...MARKET_GROUPS, ['market', 'Other market news'] as const].map(([g, title]) => {
+    const list = by.get(g) || [];
+    return section(g === 'market' ? 'market' : `market-${g}`, title, 'info', list.length, {stories: list}, input, none);
   });
-  const rest = by.get('market') || [];
-  if (rest.length) out.push({id: 'market', title: titled(out.length ? 'Other market news' : 'Market-wide', rest.length), urgency: 'info', count: rest.length, stories: rest});
-  return out;
 }
 
 /** UI WP-2 (spec N2: News › World repeated the India page): the world feed by where it matters, never your trades or
@@ -220,10 +219,11 @@ export function worldGroup(s: StoryView): string {
 
 export function worldCardPlan(stories: ReadonlyArray<StoryView>, input: CardPlanInput): CardPlan[] {
   const state = feedStateCard(input);
-  if (state) return state;   // loading, failed, empty or nothing matching: one line
-  return WORLD_GROUPS.flatMap(([g, title, urgency]) => {
+  if (state) return state;   // loading, failed or empty: one line
+  // T-4056: every group keeps its card; an empty one says so in its place
+  return WORLD_GROUPS.map(([g, title, urgency]) => {
     const list = stories.filter((s) => worldGroup(s) === g);
-    return list.length ? [{id: `world-${g}` as const, title: titled(title, list.length), urgency, count: list.length, stories: list}] : [];
+    return section(`world-${g}`, title, urgency, list.length, {stories: list}, input, 'No story from here in this window.');
   });
 }
 

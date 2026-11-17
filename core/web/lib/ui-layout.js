@@ -50,7 +50,9 @@ export const LAYOUT = deepFreeze({
     "fillMax": 48,
     "_openOnLoad": "Owner 16 Nov 2026: every card opens with its details shown on every load; the fold button folds it for this visit only and nothing is remembered, so no saved state hides a card face on load (components/ui/CardGrid; the old per-viewer card fold memory, T-2114 useFoldMap, is retired). Fold-outs inside a card may start closed.",
     "openOnLoad": true,
-    "bodyMaxVh": 70
+    "bodyMaxVh": 70,
+    "_bodyMinVh": "T-4050 (owner 17 Nov 2026, News: 'entire data is on right side and feels the hole on left side the moment we scroll'): a card marked scroll (an unbounded list) is elastic outside the phone: after the levelling its height may be anything from its head and foot plus bodyMinVh percent of the window height (or its whole list, if shorter) up to its whole list, so the columns end together where they can (30: two such lists in one column still fit beside a short column at 1920 x 900): the grid's common end is the lowest end every column can reach (never below the end the cards need at their least, never past today's tallest column) and each column's scroll cards grow (show more of their list) or shrink (scroll more inside) to it. A column with no scroll card keeps its cards; a column under a card wider than one column is never resized. Where that still leaves a column short, a card that is not the top card of its column may move to the end of another column when the columns then end closer together (the top row keeps the reading order). Rule: lib/ui-core/breakpoint.js levelColumns (opts.elastic), components/ui/CardGrid.",
+    "bodyMinVh": 30
   },
   "alerts": {
     "_about": "Owner 10 Nov 2026 ('make sure the window is not flooded with alerts'; 9 Nov peak: 67 alerts in one minute, 33 new ideas and 34 ready). boxVisible: the most rows the Alert box shows at once (every critical row always; the rest behind 'Show N more'); notifyMax: the most Chrome notifications one read pops, the others share one summary notice. Repeats of one contract fold into one row with a count. Rules: components/alerts-global/alert-box.js visibleRows, chrome-notify.js chromePlan.",

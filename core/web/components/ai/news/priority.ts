@@ -218,10 +218,9 @@ function rowOf(symbol: string, list: ReadonlyArray<StoryView>, mine: Mine): Symb
 }
 
 /** Owner, 7 Nov 2026: "i see only M&M". The card answers per symbol from one server read, not from whichever pages of
- *  the feed happened to load. The window that read covers, and the words for it. */
-export const HOLDINGS_NEWS_HOURS = 72;
+ *  the feed happened to load. T-3952: that read covers the page's chosen window, so the words name no fixed span. */
 export const HOLDINGS_NEWS_LIMIT = 200;
-export const NO_STORY_LINE = 'No story in the last 3 days';
+export const NO_STORY_LINE = 'No story in this window';
 
 /** Every name an index goes by in a headline, from its one label (INDICES): "Bank NIFTY" -> BANK NIFTY, BANKNIFTY,
  *  NIFTY BANK and its F&O root. [] for a stock. */
