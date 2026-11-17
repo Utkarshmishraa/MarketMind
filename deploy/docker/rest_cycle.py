@@ -1633,7 +1633,9 @@ def _rest(host, session: str, *, state_dir: Path, conf: dict | None, schedule, a
     else:
         vm = do_vm_size(host, conf=conf, schedule=sched, state_dir=state_dir, wslconfig=wslconfig, by="mm rest",
                         locker=lambda *a, **k: _NoLock(), quiet_unknown=True, mutex=mutex or mutex_busy)
-        row["vm_size"] = {0: "at the night size", 1: "switch failed (vm_size row)"}.get(vm, "not switched (vm_size row)")
+        row["vm_size"] = {0: "at the night size or not switched here", 1: "switch failed (vm_size row)"}.get(
+            vm, "not switched (vm_size row)")
+    row["vm_switch"] = vm_switch_line()   # review N3: whether switching is on in this process, and from where
     # T-2123: the night is the full suite's time (Playwright included, off-market, a report and never a release
     # blocker): `mm nightly` runs it on develop in the background; its failures become board tickets. T-2387: only when
     # it can finish before the next morning start.
@@ -1892,6 +1894,31 @@ def vm_switch_on(env=None) -> bool:
     return str((os.environ if env is None else env).get("MM_WSL_VM_SWITCH", "")).strip() == "1"
 
 
+def user_env_value(name: str) -> str | None:   # pragma: no cover - the Windows registry; vm_switch_line is tested
+    """The value of ``name`` in the Windows user environment (HKCU\\Environment, where SetEnvironmentVariable 'User'
+    writes), None when unset or off Windows."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
+            return str(winreg.QueryValueEx(key, name)[0])
+    except (ImportError, OSError):
+        return None
+
+
+def vm_switch_line(env=None, user_value=user_env_value) -> str:
+    """One line for the start / rest log (review N3): is switching on in THIS process and where the value came from, so
+    the lead can see that the scheduled watchdog really has it."""
+    here = str((os.environ if env is None else env).get("MM_WSL_VM_SWITCH", "")).strip()
+    saved = user_value("MM_WSL_VM_SWITCH")
+    source = (f"the user environment has MM_WSL_VM_SWITCH={saved}" if saved is not None
+              else "the user environment does not set MM_WSL_VM_SWITCH")
+    state = "ON" if here == "1" else "OFF"
+    seen = f"this process sees MM_WSL_VM_SWITCH={here}" if here else "this process does not see MM_WSL_VM_SWITCH"
+    stale = (" (a process started before the variable was set: restart the watchdog task)"
+             if saved is not None and saved.strip() != here else "")
+    return f"WSL size switching {state}: {seen}; {source}{stale}"
+
+
 def wslconfig_path() -> Path:
     return Path(os.environ.get("USERPROFILE") or Path.home()) / ".wslconfig"
 
@@ -2056,13 +2083,13 @@ def machine_busy(host, *, mutex=mutex_busy) -> str:
                       (EXTERNAL_COPY_MUTEX, "a copy to the external drive or a disk compact is running (external-copy lock)")):
         if mutex(name):
             return why
-    code, out = host.run(["docker", "ps", "-q"], timeout=60)
+    code, out = host.run(["docker", "ps", "--format", "{{.Names}}"], timeout=60)
     if code != 0:
         return "Docker did not list its containers"
-    running = len(out.split())
-    if running:
-        return (f"{running} container(s) still run: the size switches only with the whole stack at rest (it never stops "
-                "a running job or the collector)")
+    names = sorted(set(out.split()))
+    if names:   # review N2: named, so a local copy, an agent's stack or an on-demand ai container is seen
+        return (f"{len(names)} container(s) still run ({', '.join(names[:8])}{', ...' if len(names) > 8 else ''}): the "
+                "size switches only with the whole stack at rest (it never stops a running job or the collector)")
     code, out = host.run(["wsl.exe", "-d", VM_DISTRO, "-u", "root", "--", "bash", "-c",
                           f"pgrep -fc '{WSL_BUSY_PATTERN}'"], timeout=60)
     count = (out.strip().splitlines() or [""])[-1].strip()
@@ -2142,7 +2169,7 @@ def do_vm_size(host, *, conf: dict | None = None, schedule=POLICY.READ, state_di
     0 = at that size (switched or already) or switching is off here, 1 = the switch failed after it began, 2 = nothing
     changed (refused, or the size is unknown). Every outcome but "already" / "off" is one vm_size rest-log row."""
     if not vm_switch_on(env):
-        host.say("WSL size: not switched on this machine (its environment does not set MM_WSL_VM_SWITCH=1)")
+        host.say(vm_switch_line(env) + ": the WSL size is not switched here")
         return 0
     conf = POLICY.load_conf() if conf is None else conf
     sched = POLICY.session_reader(conf) if schedule is POLICY.READ else schedule
@@ -2163,6 +2190,8 @@ def do_vm_size(host, *, conf: dict | None = None, schedule=POLICY.READ, state_di
         return 0
     lead = _conf_minutes(conf, "WSL_VM_SWITCH_MINUTES", VM_SWITCH_MINUTES)
     shown = _size_text(*have) if have else "unknown"
+
+    host.say(vm_switch_line(env))   # review N3: the start / rest log says whether switching is on, and from where
 
     def refuse(why: str) -> int:
         host.say(f"WSL size: {shown}, the {part['part']} size is {target}, not switched: {why}; tried again at the next "
@@ -2225,19 +2254,34 @@ def vm_expected(now: datetime, conf: dict, schedule, rest: dict | None) -> dict 
     return {"part": part, **sizes[part]}
 
 
-def last_vm_row(state_dir: Path) -> dict | None:
+def last_vm_rows(state_dir: Path, n: int = 2) -> list[dict]:
+    """The newest ``n`` vm_size rows of the rest log, newest first."""
     try:
         lines = (state_dir / REST_LOG).read_text(encoding="utf-8").splitlines()
     except OSError:
-        return None
+        return []
+    out: list[dict] = []
     for line in reversed(lines):
         try:
             row = json.loads(line)
         except ValueError:
             continue
         if isinstance(row, dict) and row.get("event") == VM_SIZE_EVENT:
-            return row
-    return None
+            out.append(row)
+            if len(out) == n:
+                break
+    return out
+
+
+def last_vm_row(state_dir: Path) -> dict | None:
+    rows = last_vm_rows(state_dir, 1)
+    return rows[0] if rows else None
+
+
+def _blockers(row: dict | None) -> str:
+    """The container names a refused row was blocked by ('' when it was refused for another reason)."""
+    found = re.search(r"container\(s\) still run \(([^)]*)\)", str((row or {}).get("reason") or ""))
+    return found.group(1) if row and row.get("result") == "refused" and found else ""
 
 
 def vm_size_step(state: dict, new_state: dict, conf: dict, now: float, *, schedule, have_fn, state_dir: Path = STATE_DIR,
@@ -2255,6 +2299,16 @@ def vm_size_step(state: dict, new_state: dict, conf: dict, now: float, *, schedu
             mine["alerted_at"] = last.get("at")
         note["incidents"].append({"service": "wsl-vm-size", "action": "report",
                                   "reason": f"WSL size switch to the {last.get('part')} size failed: {last.get('reason')}"})
+    # review N2: the same running containers blocked two switch moments in a row: one plain alert naming them
+    pair = last_vm_rows(state_dir, 2)
+    blocked = _blockers(pair[0]) if len(pair) == 2 else ""
+    if blocked and _blockers(pair[1]) == blocked and pair[0].get("at") != mine.get("blocked_alerted_at"):
+        if not dry_run:
+            mine["blocked_alerted_at"] = pair[0].get("at")
+        note["incidents"].append({"service": "wsl-vm-size", "action": "report",
+                                  "reason": f"The WSL size was not switched at the last two moments ({pair[1].get('at')}, "
+                                            f"{pair[0].get('at')}) because these containers kept running: {blocked}. Stop "
+                                            "them (or let the night rest stop the stack) so the size can switch."})
     sizes = vm_sizes(conf)
     if not vm_switch_on(env) or sizes is None:
         return {**note, "reason": "not switched on this machine (MM_WSL_VM_SWITCH=1) or deploy/ops.conf has no sizes"}

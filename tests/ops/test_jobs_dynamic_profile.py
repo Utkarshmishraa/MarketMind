@@ -54,11 +54,12 @@ NIGHT_VM_MB = float(CONF["WSL_VM_NIGHT_MEMORY_MB"]) * 0.975   # T-3804: the kern
 BIG_VM = (NIGHT_VM_MB, 24)   # a night-size VM with room for every heavy CPU (the clamp has its own test)
 
 
-def step(tmp_path, at, rows, *, heavy="", ram=50.0, used=1000.0, state=None, vm=BIG_VM):
+def step(tmp_path, at, rows, *, heavy="", ram=50.0, used=1000.0, state=None, vm=BIG_VM, switch=False):
     docker, new_state = FakeDocker(), {}
     note, actions = wd.jobs_cpu_step(rows, state or {}, new_state, CONF, at.timestamp(), blocked="", dry_run=False,
                                      state_dir=tmp_path, docker=docker, heavy_fn=lambda: heavy,
-                                     windows_used_fn=lambda: ram, memory_used_fn=lambda: used, vm_size_fn=lambda: vm)
+                                     windows_used_fn=lambda: ram, memory_used_fn=lambda: used, vm_size_fn=lambda: vm,
+                                     vm_switch=switch)
     return note, docker.calls, new_state
 
 
@@ -93,15 +94,37 @@ def test_off_market_with_a_heavy_job_goes_heavy_cpus_and_memory_together(tmp_pat
 
 
 def test_t3804_the_heavy_profile_needs_the_night_size_of_the_wsl_vm(tmp_path):
-    # owner 17 Nov 2026: the VM is 12 GB in market hours; 12 GB of jobs in it would starve the live services. Until the
-    # after-close switch reaches the night size (or when the size is unknown) a heavy job stays at OFF_IDLE, one line.
+    # owner 17 Nov 2026: where the size switches (MM_WSL_VM_SWITCH=1) the VM is 12 GB until the night rest; 12 GB of jobs
+    # in it would starve the live services. Below the night size (or unknown) a heavy job stays at OFF_IDLE, said plainly.
     rows = container(N["JOBS_CPUS_OFF_MARKET"], N["JOBS_MEMORY_MB"])
     session_vm = float(CONF["WSL_VM_SESSION_MEMORY_MB"]) * 0.975
     for vm in ((session_vm, 12), None):
-        note, calls, _ = step(tmp_path, NIGHT, rows, heavy="due in the after-close chain: backtest_run", vm=vm)
+        note, calls, _ = step(tmp_path, NIGHT, rows, heavy="due in the after-close chain: backtest_run", vm=vm, switch=True)
         assert note["profile"] == "OFF_IDLE" and "not the night size" in note["held"] and calls == []
-    note, calls, _ = step(tmp_path, NIGHT, rows, heavy="due in the after-close chain: backtest_run")
+        assert note["held_plain"].startswith("Night jobs run small: the WSL VM is ")
+    note, calls, _ = step(tmp_path, NIGHT, rows, heavy="due in the after-close chain: backtest_run", switch=True)
     assert note["profile"] == "OFF_HEAVY" and calls == update(N["JOBS_CPUS_HEAVY"], N["JOBS_MEMORY_HEAVY_MB"])
+
+
+def test_t3804_with_the_switch_off_the_heavy_profile_is_never_held_for_the_vm_size(tmp_path):
+    # review N1: a machine without MM_WSL_VM_SWITCH=1 (or a watchdog that does not see it) keeps the old behaviour: no
+    # night-size hold, only the clamp to what the VM has; an unknown size is not clamped
+    rows = container(N["JOBS_CPUS_OFF_MARKET"], N["JOBS_MEMORY_MB"])
+    session_vm = float(CONF["WSL_VM_SESSION_MEMORY_MB"]) * 0.975
+    note, calls, _ = step(tmp_path, NIGHT, rows, heavy="running: backtest_run", vm=(session_vm, 12))
+    room = int(session_vm - float(CONF["VM_DOCKER_RESERVE_MB"]))
+    assert note["profile"] == "OFF_HEAVY" and "held" not in note and calls == update(12, room)
+    note, calls, _ = step(tmp_path, NIGHT, rows, heavy="running: backtest_run", vm=None)
+    assert note["profile"] == "OFF_HEAVY" and calls == update(N["JOBS_CPUS_HEAVY"], N["JOBS_MEMORY_HEAVY_MB"])
+    src = (ROOT / "deploy" / "docker" / "watchdog.py").read_text(encoding="utf-8")
+    assert src.count("vm_switch=REST.vm_switch_on()") == 2   # the watchdog run and the deploy's --jobs-cpus step
+
+
+def test_t3804_a_held_heavy_profile_is_said_on_system_health():
+    heavy_work = {"machine": {"level": "ok", "line": "Machine memory fine."}}
+    shown = wd.with_held_line(heavy_work, {"held_plain": "Night jobs run small: x."})
+    assert shown["machine"]["line"] == "Machine memory fine. Night jobs run small: x." and shown["machine"]["jobs_held"]
+    assert wd.with_held_line(heavy_work, {}) == heavy_work
 
 
 def test_t3804_the_heavy_profile_asks_for_no_more_cpus_than_the_vm_has_and_says_so(tmp_path):

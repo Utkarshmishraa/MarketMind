@@ -1007,6 +1007,13 @@ whatever size exists. Incidents (System > Health, `wsl-vm-size`): one per failed
 the VM is not at the session size inside the session window. A non-trading day keeps the night size. By hand,
 off-market, with the stack at rest: `scripts\mm.ps1 vm-size`.
 
+Where switching is on, the jobs heavy profile is held below the night size and says so in plain words ("Night jobs run
+small: ...") in the watchdog's jobs note and on System > Health (the machine memory row); where it is off (no
+MM_WSL_VM_SWITCH=1, or a watchdog that does not see it) nothing is held for the VM size, only clamped to what the VM has.
+A refused row names the containers that blocked it; the same containers blocking two moments in a row raise one plain
+alert naming them. Every switch moment writes one line (`mm-start.log`, the rest row's `vm_switch`): switching ON/OFF,
+what this process sees and what the user environment holds (a mismatch means: restart the watchdog task).
+
 T-3804 EXCEPTION to the T-3379 limits rule (lead, 17 Nov 2026; owner to review; `tests/ops/test_memory_budget.py`
 T3804_SESSION_LIMITS_EXCEPTION_MB): in session the live containers' limits (web 512, broker 1024, ideas 4096, trades
 352, market-data 640, jobs 4608 at its session limit, ai 1024, collector 1024 = 13,280 MB) plus the 1,024 MB Docker

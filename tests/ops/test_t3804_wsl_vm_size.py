@@ -101,6 +101,7 @@ class Machine:
         self.size, self.engine, self.wsl_exit, self.ignores = size, True, wsl_exit, ignores_config
         self.desktop_start_exit, self.engine_never, self.wsl_busy, self.slow = desktop_start_exit, engine_never, wsl_busy, slow or {}
         self.app = set(rc.APP_SERVICES) if app else set()
+        self.others: set[str] = set()   # containers of no compose project here (a local copy, an agent's stack)
         self.feed = set(rc.FEED) if feed else set()
 
     def _took(self, argv, timeout) -> bool:
@@ -117,8 +118,8 @@ class Machine:
             return (0, f"{int((self.size[0] - 300) * 1024 * 1024)} {self.size[1]}") if self.engine else (1, "")
         if argv[:2] == ["docker", "version"]:
             return (0, "27.0") if self.engine else (1, "")
-        if argv == ["docker", "ps", "-q"]:
-            return 0, "\n".join(f"id{i}" for i, _ in enumerate(sorted(self.app | self.feed)))
+        if argv == ["docker", "ps", "--format", "{{.Names}}"]:
+            return 0, "\n".join([f"marketmind-prod-{s}" for s in sorted(self.app | self.feed)] + sorted(self.others))
         if argv[:2] == ["docker", "ps"]:
             running = self.feed if "feed" in " ".join(argv) else self.app
             return 0, "\n".join(f"{s} Up 1 minute (healthy)" for s in sorted(running))
@@ -225,7 +226,7 @@ def test_the_morning_start_switches_to_the_session_size_before_the_stack_starts(
     order = [m.index(WSL_DOWN), m.index(["docker", "desktop", "stop"]), m.index(["docker", "desktop", "start"]),
              m.index(DESIRED)]
     assert order == sorted(order) and m.size == (12288, 12), "WSL restarts first, then the stack starts"
-    assert m.index(["docker", "ps", "-q"]) < m.index(WSL_DOWN) and m.has(["wsl.exe", "-d"])   # the busy checks first
+    assert m.index(["docker", "ps", "--format"]) < m.index(WSL_DOWN) and m.has(["wsl.exe", "-d"])   # the busy checks first
     text = box["cfg"].read_text(encoding="utf-8")
     assert "memory=12GB" in text and "processors=12" in text and "sparseVhd=true" in text and "# swap stays" in text
     first = list(box["cfg"].parent.glob(".wslconfig.mm-backup-*"))
@@ -257,7 +258,36 @@ def test_a_stack_that_did_not_rest_keeps_its_size_and_no_container_is_stopped(bo
     assert switch(m, box) == 2
     assert not m.has(WSL_DOWN) and not any("Run-Docker.ps1" in " ".join(e) for _, e in m.events)
     assert m.feed == set(rc.FEED) and m.app == set(rc.APP_SERVICES)
-    assert "container(s) still run" in vm_rows(box["state"])[-1]["reason"]
+    assert "container(s) still run (marketmind-prod-ai, marketmind-prod-broker" in vm_rows(box["state"])[-1]["reason"]
+
+
+def test_the_same_containers_blocking_two_moments_in_a_row_raise_one_plain_alert(box):
+    for when in (at(MON, 8, 0), at(MON, 19, 0)):
+        m = Machine(when, box["cfg"], size=(22528, 16) if when.hour == 8 else (12288, 12))
+        m.others = {"mm-local-web"}                                 # the local copy on :3000
+        assert switch(m, box) == 2
+    note, state = step({}, at(MON, 19, 1), box)
+    names = [i["reason"] for i in note["incidents"]]
+    assert len(names) == 1 and "these containers kept running: mm-local-web" in names[0]
+    assert step(state, at(MON, 19, 2), box)[0]["incidents"] == [], "one alert per repeat"
+
+
+def test_the_start_and_rest_log_say_whether_switching_is_on_and_where_from(box, monkeypatch):
+    assert rc.vm_switch_line({"MM_WSL_VM_SWITCH": "1"}, lambda n: "1") == (
+        "WSL size switching ON: this process sees MM_WSL_VM_SWITCH=1; the user environment has MM_WSL_VM_SWITCH=1")
+    stale = rc.vm_switch_line({}, lambda n: "1")
+    assert stale.startswith("WSL size switching OFF: this process does not see MM_WSL_VM_SWITCH") and "restart the watchdog task" in stale
+    assert rc.vm_switch_line({}, lambda n: None).endswith("the user environment does not set MM_WSL_VM_SWITCH")
+    monkeypatch.setattr(rc, "user_env_value", lambda n: None)
+    m = Machine(at(MON, 8, 0), box["cfg"])
+    start(m, box)
+    log = (box["state"] / rc.START_LOG).read_text(encoding="utf-8")
+    assert "WSL size switching ON: this process sees MM_WSL_VM_SWITCH=1" in log
+    monkeypatch.setattr(rc, "nightly_decision", lambda *a, **k: {"action": "skip", "reason": "no room"})
+    rc.do_rest(Machine(at(FRI, 19, 0), box["cfg"], size=(12288, 12)), "2026-10-16", state_dir=box["state"],
+               freeze_held=False, conf=CONF, schedule=SCHEDULE, wslconfig=box["cfg"], mutex=lambda n: False)
+    rows = [json.loads(x) for x in (box["state"] / rc.REST_LOG).read_text(encoding="utf-8").splitlines()]
+    assert next(r for r in reversed(rows) if r.get("event") == "rest")["vm_switch"].startswith("WSL size switching ON")
 
 
 @pytest.mark.parametrize("busy,why", [
@@ -282,7 +312,7 @@ def test_lock_contention_with_the_rest_is_a_refusal(box):
 
 def test_the_hard_rule_is_asked_again_just_before_the_restart(box):
     # the busy checks took 2 min (08:04 -> 08:06): the window is now within the switch's 10 min
-    m = Machine(at(MON, 8, 4), box["cfg"], slow={"docker ps -q": 59, "wsl.exe -d": 59})
+    m = Machine(at(MON, 8, 4), box["cfg"], slow={"docker ps --format": 59, "wsl.exe -d": 59})
     assert switch(m, box) == 2 and not m.has(WSL_DOWN)
     assert "checked again just before the restart" in vm_rows(box["state"])[-1]["reason"]
 
@@ -385,7 +415,7 @@ def test_the_watchdog_only_alerts_and_the_heavy_profile_asks_the_vm_size():
     body = src.split("rest_incidents = rest_incident_actions(rest_note)", 1)[1].split("report = {", 1)[0]
     assert "REST.vm_size_step(" in body and 'rest_incidents += vm_size_note.get("incidents")' in body
     assert "launch" not in body.split("REST.vm_size_step(", 1)[1].split(")", 1)[0]
-    assert "vm_size_fn=vm_size_live if live else None" in src and "vm_size_fn=vm_size_live)" in src
+    assert "vm_size_fn=vm_size_live if live else None" in src and "vm_size_fn=vm_size_live, vm_switch=" in src
     mm = (ROOT / "scripts" / "mm.ps1").read_text(encoding="utf-8")
     assert "'vm-size'" in mm and "rest_cycle.py" in mm
 
