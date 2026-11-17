@@ -21,7 +21,7 @@ from __future__ import annotations
 import ast
 import re
 
-from shared.observability.levels import INFO, owner_level
+from shared.observability.levels import ALERT, INFO, owner_level
 
 # The frequent events (live logs, 20 Oct) in plain words; {name} is filled from the message's key=value pairs.
 PHRASES = {
@@ -85,7 +85,23 @@ PHRASES = {
     'personal_tick_stream_down': 'Live prices of your positions stopped ({error}); reconnecting by itself',
     'quiet_quotes_not_saved': 'Quotes held for the quiet market could not be saved to disk ({error}); they are still'
                               ' served from memory and the next quote read saves again',
+    # T-3807: each service says it started, is ready and what each cycle or job did, in one line
+    'startup_warm_done': 'Ready: {service} caches warmed in {seconds} s ({reads} reads)',
+    'application_starting': 'Starting: broker service',
+    'application_ready': 'Ready: broker service started',
+    'kite_margins_read': 'Kite margins read ({status})',
+    'kite_basket_margin': 'Kite margin of an order basket read ({status})',
+    'kite_charges_legs': 'Kite charges of an order basket read ({status})',
+    'engine_bars_unavailable': 'Live bars from the collector not available ({reason}); trying again in {retry_s} s',
+    'batch_plan': 'Jobs: this pass ({cause}) runs {selected}',
+    'batch_no_work': 'Jobs: nothing due in this pass ({cause}, {skipped} not due)',
+    'batch_job_start': 'Job {job} started for {session} (attempt {attempt})',
+    'batch_job_result': 'Job {job} for {session}: {status} in {duration_s} s',
+    'batch_job_failed': 'Job {job} for {session}: {status}, {plain_reason}',
+    'batch_pass_finished': 'Jobs: pass finished ({cause}): {jobs} run, {failed} failed, in {duration_s} s',
 }
+# T-3807: what the owner does about an ALERT whose record names no owner_action of its own
+DEFAULT_ACTIONS = {'batch_job_failed': 'look at the job on System > Health (tonight\'s jobs); it does not retry by itself'}
 STAGE_WORDS = {'build': 'building the list', 'annotate': 'checking each idea', 'quote_feed': 'reading quotes',
                'render': 'preparing the page'}
 _EVENT = re.compile(r'^([a-z][a-z0-9_]+)(?:\s+(.*))?$', re.S)
@@ -275,7 +291,7 @@ def owner_line(rec: dict) -> tuple[str, str] | None:
     extra = _tail((k, v) for k, v in fields.items() if k not in used)
     if extra:
         words += f' ({extra})'
-    action = fields.get('owner_action')
+    action = fields.get('owner_action') or (DEFAULT_ACTIONS.get(rec.get('event') or '') if level == ALERT else None)
     if action:
         words = f"{words.rstrip('.')}. To do: {action}"
     return level, words

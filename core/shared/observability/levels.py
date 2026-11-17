@@ -35,7 +35,9 @@ def owner_level(level: str | int | None, *, event: str | None = None, fields: di
         found = logging.getLevelName(name)
         number = found if isinstance(found, int) else logging.INFO
     fields = fields or {}
-    if number >= logging.CRITICAL or event in ALERT_EVENTS or (number >= logging.WARNING and fields.get("owner_action")):
+    # an INCIDENT severity (a batch job that failed past its window: jobs.runner) is the owner's to look at
+    needs_owner = fields.get("owner_action") or str(fields.get("severity") or "").upper() == "INCIDENT"
+    if number >= logging.CRITICAL or event in ALERT_EVENTS or (number >= logging.WARNING and needs_owner):
         return ALERT
     if number >= logging.WARNING:
         return WARN
