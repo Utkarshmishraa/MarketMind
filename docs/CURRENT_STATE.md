@@ -15,15 +15,15 @@
 | jobs | `fcd35c02` | 17 Nov 06:52 IST | deploy/gate of fcd35c02, check passed |
 | market-data | `fcd35c02` | 17 Nov 06:52 IST | deploy/gate of fcd35c02, check passed |
 | trades | `cf875b8e` | 17 Nov 09:09 IST | hotfix of cf875b8e, check passed |
-| web | `3e7ee7fc` | 17 Nov 09:12 IST | hotfix of 3e7ee7fc, check passed |
+| web | `37ec9740` | 17 Nov 09:18 IST | hotfix of 37ec9740, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 17 Nov 09:18 IST · `37ec9740` · hotfix: web, check passed · web at 37ec9740; no ticket names this commit
 - 17 Nov 09:12 IST · `3e7ee7fc` · hotfix: web, check passed · web at 3e7ee7fc; no ticket names this commit
 - 17 Nov 09:09 IST · `cf875b8e` · hotfix: trades, check passed · trades at cf875b8e; no ticket names this commit
 - 17 Nov 09:06 IST · `0eda396e` · hotfix: web, check passed · web at 0eda396e; no ticket names this commit
 - 17 Nov 09:04 IST · `86a8849e` · hotfix: web, check passed · T-3814
-- 17 Nov 08:58 IST · `49e2c9df` · hotfix: web, check passed · web at 49e2c9df; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (66):
