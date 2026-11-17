@@ -14,16 +14,16 @@
 | ideas | `c29781a3` | 17 Nov 14:47 IST | deploy-in-session/gate of c29781a3, check passed |
 | jobs | `c29781a3` | 17 Nov 14:47 IST | deploy-in-session/gate of c29781a3, check passed |
 | market-data | `0dcee878` | 17 Nov 11:05 IST | deploy-in-session/gate of 0dcee878, check passed |
-| trades | `f66a0794` | 17 Nov 13:14 IST | deploy-in-session/gate of f66a0794, check passed |
-| web | `c29781a3` | 17 Nov 14:47 IST | deploy-in-session/gate of c29781a3, check passed |
+| trades | `aaaedec2` | 17 Nov 15:03 IST | deploy-in-session/gate of aaaedec2, check passed |
+| web | `aaaedec2` | 17 Nov 15:03 IST | deploy-in-session/gate of aaaedec2, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 17 Nov 15:03 IST · `aaaedec2` · partial: deployed web, trades; waiting for after the session: broker, market-data · broker,market-data at aaaedec2; no ticket names this commit
+- 17 Nov 15:03 IST · `aaaedec2` · deployed in session (web,trades), check passed · T-3883, T-3885, T-3907
 - 17 Nov 14:47 IST · `c29781a3` · partial: deployed web, ideas, jobs; waiting for after the session: broker, collector, market-data, trades · broker,collector,market-data,trades at c29781a3; no ticket names this commit
 - 17 Nov 14:47 IST · `c29781a3` · deployed in session (web,ideas,jobs), check passed · T-3921, T-3929, T-4020, T-4024, T-4026, T-4027, T-4028, T-4029
 - 17 Nov 14:25 IST · `6f4493b4` · partial: deployed ideas, jobs; waiting for after the session: broker, collector, market-data, trades, web · broker,collector,market-data,trades,web at 6f4493b4; no ticket names this commit
-- 17 Nov 14:25 IST · `6f4493b4` · deployed in session (ideas,jobs), check passed · T-3867
-- 17 Nov 13:14 IST · `f66a0794` · partial: deployed web, ideas, trades, jobs; waiting for after the session: collector, market-data · collector,market-data at f66a0794; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (110):

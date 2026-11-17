@@ -150,8 +150,8 @@ describe('the heatmap and sectors words stay inside their own boxes (T-3882)', (
   const rule = sel => css.match(new RegExp(`(?:^|\\})\\s*${sel.replace(/[.[\]()'=>]/g, '\\$&')}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
   it('a long sector name shortens inside its block, its full name in the head\'s title', () => {
     expect(rule('.sectorHead')).toMatch(/flex-wrap:\s*nowrap/);
-    expect(rule('.sectorHead > span')).toMatch(/overflow:\s*hidden/);
-    expect(rule('.sectorHead > span')).toMatch(/text-overflow:\s*ellipsis/);
+    expect(rule('.sectorHead > span')).toMatch(/overflow-wrap:\s*anywhere/);   // a long sector name wraps inside its block
+    expect(rule('.sectorHead > span')).not.toMatch(/ellipsis/);   // owner 16 Nov: nothing on a card face is cut off
     expect(rule('.sectorHead em')).toMatch(/flex:\s*none/);
   });
   it('the company count has its own cell apart from the move', () => {

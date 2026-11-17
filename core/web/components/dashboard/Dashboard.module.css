@@ -91,7 +91,7 @@ p.from { margin: 0 0 4px; flex-shrink: 0; }
 .heatMap[data-single] { display: grid; grid-template-columns: repeat(var(--heat-cols, auto-fill), minmax(min(var(--heat-tile), 100%), 1fr)); grid-auto-rows: minmax(var(--heat-tile), 1fr); flex: 1 1 auto; gap: var(--heat-gap); }
 .sector { flex: var(--sector-n, 1) 1 var(--heat-col-min); min-width: 0; max-width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(var(--heat-tile), 1fr)); grid-template-rows: auto; grid-auto-rows: minmax(var(--heat-tile), 1fr); align-content: stretch; gap: var(--heat-gap); padding: var(--heat-gap); border: 1px solid var(--line); border-radius: var(--r-label); }
 .sectorHead { grid-column: 1 / -1; display: flex; align-items: baseline; justify-content: space-between; flex-wrap: nowrap; gap: 2px 4px; font-size: var(--f12); line-height: 1.2; color: var(--mu); min-width: 0; }
-.sectorHead > span { white-space: nowrap; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }   /* T-3882: a long name shortens inside its own block; the head's title holds it whole */
+.sectorHead > span { white-space: normal; overflow-wrap: anywhere; min-width: 0; max-width: 100%; }   /* T-3882 / owner 16 Nov (nothing cut off): a long sector name wraps inside its own block, never over its neighbour, never an ellipsis */
 .sectorHead em { flex: none; font-style: normal; font-family: var(--font-mono); }
 .tile { box-sizing: border-box; width: auto; min-height: var(--heat-tile); padding: 0; border: 1px solid var(--line); border-radius: var(--r-label); background: var(--s2); cursor: pointer; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 4px; text-align: center; color: var(--tx); min-width: 0; overflow: hidden; }
 .tile[data-stale] { color: var(--mu); border-style: dashed; }
@@ -113,23 +113,24 @@ p.from { margin: 0 0 4px; flex-shrink: 0; }
 .sectorBars small { font-size: var(--f12); color: var(--dim); text-align: right; padding-left: var(--sp2); border-left: 1px solid var(--line); }   /* T-3882: the company count in its own cell, apart from the move */
 .sectorBars li > .num { text-align: right; white-space: nowrap; }
 .sectorBars[data-stale] { opacity: .7; }
-.secName { white-space: nowrap; min-width: 0; font-size: var(--f14); }
+.secName { white-space: normal; overflow-wrap: anywhere; min-width: 0; font-size: var(--f14); }   /* a long sector name wraps and its row grows; it never runs over the move */
 .barTrack i { position: absolute; top: 0; bottom: 0; border-radius: var(--r-label); }
 .barTrack i[data-dir='up'] { background: var(--up); }
 .barTrack i[data-dir='down'] { background: var(--down); }
 /* T-3799: Rising and Falling (movers, sectors) side by side, two short columns; they stack when a column would be under
    its basis (a phone card holds two mover columns, the sector columns stack) */
 .sideCols { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px var(--sp5); min-width: 0; }
-.sideCols > div { display: flex; flex-direction: column; flex: 1 1 140px; min-width: 0; }
+.sideCols > div { display: flex; flex-direction: column; flex: 1 1 140px; min-width: min-content; }   /* never narrower than its own rows: the two columns stack instead */
 .sideCols > div:has(.sectorBars) { flex-basis: 190px; }
 .sideCols[data-stale] { opacity: .7; }
 .barList { flex: 1; }
-/* owner 17 Nov 2026 ("Biggest moves: text and bar overlapping"): the name has the room first (up to 12 letters), the
-   move keeps its own width and the bar takes what is left; a longer name shortens with an ellipsis, never over the move */
-.barList li { display: grid; grid-template-columns: minmax(0, 12ch) max-content minmax(0, 1fr); align-items: center; gap: 6px; font-size: var(--f14); border-top: 1px solid var(--line); min-width: 0; white-space: nowrap; }
+/* owner 17 Nov 2026 ("Biggest moves: text and bar overlapping"; 16 Nov: nothing cut off): the name takes the width it
+   needs (never shortened, never over the move), the move keeps its own width and the bar takes what is left (none in a
+   narrow column); the name cell has a floor so the moves line up under each other */
+.barList li { display: grid; grid-template-columns: max-content max-content minmax(0, 1fr); align-items: center; gap: 6px; font-size: var(--f14); border-top: 1px solid var(--line); white-space: nowrap; }
 .barList li[data-pad] { border-top-color: transparent; }
 .barList li:first-child { border-top: 0; }
-.barList li > button { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; min-width: 0; font-weight: 600; }
+.barList li > button { min-width: 11ch; white-space: nowrap; text-align: left; font-weight: 600; }
 .barList li > .num { text-align: right; white-space: nowrap; }
 .barTrack { position: relative; height: 10px; background: var(--s2); border-radius: var(--r-label); }
 .barTrack i { left: 0; }

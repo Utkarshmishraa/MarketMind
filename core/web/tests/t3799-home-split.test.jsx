@@ -41,8 +41,9 @@ describe('Biggest moves: Rising and Falling side by side', () => {
   });
   it('a row is the name, the move, then a bar whose track is at most a third of the row; rows never wrap', () => {
     expect(up(html)).toMatch(/>A<\/button><span[^>]*>▲ \+3\.00%<\/span><span[^>]*data-viz/);
-    expect(rule('.barList li')).toMatch(/grid-template-columns:\s*minmax\(0, 12ch\) max-content minmax\(0, 1fr\)/);   // owner 17 Nov: the name first, the bar takes what is left
-    expect(rule('.barList li > button')).toMatch(/text-overflow:\s*ellipsis/);   // a long name shortens, never over the move
+    expect(rule('.barList li')).toMatch(/grid-template-columns:\s*max-content max-content minmax\(0, 1fr\)/);   // owner 17 Nov: the name takes what it needs, the bar what is left
+    expect(rule('.barList li > button')).not.toMatch(/ellipsis|overflow:\s*hidden/);   // owner 16 Nov: a name is never cut off
+    expect(rule('.sideCols > div')).toMatch(/min-width:\s*min-content/);   // a column never narrower than its rows: the pair stacks instead
     expect(rule('.barList li')).toMatch(/white-space:\s*nowrap/);
     expect(rule('.sideCols')).toMatch(/flex-wrap:\s*wrap/);
     expect(rule('.sideCols > div')).toMatch(/flex:\s*1 1 140px/);   // two columns fit a 375 px phone card, else they stack
