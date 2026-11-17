@@ -683,6 +683,8 @@ def main() -> int:  # pragma: no cover - process supervision; due_actions carrie
     commands = dict((BATCH, BAN, AIAD_INTAKE, COMBINED_OI, TEST_DAY, SETUP_TEST, GIFT_NIFTY, CLOSE_REREAD, WATCHLIST_SETTLED,
                      WATCHLIST_PROVISIONAL))
     running: dict[str, subprocess.Popen] = {}
+    from shared.observability.client import set_busy
+    set_busy(lambda: busy_words(running))   # T-4071: the heartbeat names what runs, never 'nothing to report'
     try:
         from jobs.jobs import load_settings
         state_file = load_settings().state_file
@@ -724,6 +726,15 @@ def main() -> int:  # pragma: no cover - process supervision; due_actions carrie
                                                 extra={"error_class": type(error).__name__})
             supervisor.report("scheduler_loop", error)
         time_mod.sleep(30)
+
+
+def busy_words(running: dict) -> str | None:
+    """T-4071: the jobs loop's heartbeat words while passes run (each running job logs its own progress line every few
+    minutes, jobs.runner.PROGRESS_EVERY_S); None when nothing runs."""
+    names = sorted(name.replace("_", " ") for name in running)
+    if not names:
+        return None
+    return f"running: {', '.join(names)} (each running job prints its own progress)"
 
 
 def tick(state: LoopState, running: dict, commands: dict, state_file, _emit) -> None:  # pragma: no cover

@@ -97,6 +97,7 @@ PHRASES = {
     'batch_no_work': 'Jobs: nothing due in this pass ({cause}, {skipped} not due)',
     'batch_job_start': 'Job {job} started for {session} (attempt {attempt})',
     'batch_job_result': 'Job {job} for {session}: {status} in {duration_s} s',
+    'batch_job_progress': 'Job {job} for {session} still running: {minutes} min so far of its {limit_min} min limit; {last}',
     'batch_job_failed': 'Job {job} for {session}: {status}, {plain_reason}',
     'batch_pass_finished': 'Jobs: pass finished ({cause}): {jobs} run, {failed} failed, in {duration_s} s',
 }

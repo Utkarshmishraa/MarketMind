@@ -329,7 +329,7 @@ class JsonLineHandler(logging.StreamHandler):
             if now - self.beat_at >= self.HEARTBEAT_S:
                 requests = take_counts() if take_counts is not None else None
                 beat = heartbeat_line(requests or {}, silent=now - self.printed_at >= self.HEARTBEAT_S,
-                                      minutes=round((now - self.beat_at) / 60))
+                                      minutes=round((now - self.beat_at) / 60), busy=_busy_words())
                 self.beat_at = now
                 if beat:
                     out.append(beat)
@@ -380,14 +380,37 @@ def _number(message: str, fields: dict, key: str) -> float | None:
         return None
 
 
-def heartbeat_line(requests: dict, *, silent: bool, minutes: int) -> str | None:
+_BUSY: list = []   # T-4071: the process's own "what is running now" (set_busy), read by the heartbeat
+
+
+def set_busy(describe) -> None:
+    """T-4071 (owner 17 Nov 2026: a job ran an hour while the log said 'nothing to report'): a process that runs work
+    of its own (the jobs loop) says what runs now; ``describe()`` -> plain words, or None / '' when idle."""
+    _BUSY[:] = [describe]
+
+
+def _busy_words() -> str | None:
+    for describe in _BUSY:
+        try:
+            words = describe()
+        except Exception:  # noqa: BLE001 - the heartbeat never fails on its describer
+            words = None
+        if words:
+            return str(words)
+    return None
+
+
+def heartbeat_line(requests: dict, *, silent: bool, minutes: int, busy: str | None = None) -> str | None:
     """T-3807: the periodic 'still working' line: the requests answered when there were any, else a plain 'nothing to
-    report' when the service printed nothing in the period; None when neither (it already spoke)."""
+    report' when the service printed nothing in the period; None when neither (it already spoke). T-4071: while work
+    runs (``busy``) it says what runs, never 'nothing to report'."""
     answered = int(requests.get('answered') or 0)
     if answered:
         slow, failed = int(requests.get('slow') or 0), int(requests.get('failed') or 0)
         return (f"INFO  Working: answered {answered:,} requests in the last {minutes} min "
                 f"({slow} slow, {failed} failed)")
+    if silent and busy:
+        return f"INFO  Working: {busy}"
     if silent:
         return f"INFO  Working: nothing to report in the last {minutes} min"
     return None
