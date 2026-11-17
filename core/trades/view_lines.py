@@ -43,6 +43,11 @@ def keep(item: dict) -> dict | None:
         return {"word": "book part", "stop": None, "locks": None, "help": verdict.get("headline")}
     stop = parse_number((item.get("risk_now") or {}).get("stop"))
     held = locks(stop)
+    ltp = parse_number(item.get("ltp"))
+    # T-3874 (17 Nov 2026, NIFTY JAN 25000 PE at 290: "locked" stop 501.90, "+1,189.50 kept if it fills" on a -12,584
+    # leg): a stop the price is already through (or the price is unknown) is no resting stop and keeps nothing
+    if ltp is None or stop is None or sign * (ltp - stop) <= 0:
+        return None
     if held is not None and held > 0:
         return {"word": "locked", "stop": stop, "locks": held, "help": "The stop in force is past your entry: this is kept if it fills."}
     return None

@@ -91,7 +91,8 @@ def open_row(item: dict) -> dict:
             "plan": {k: user.get(k) for k in ("stop", "targets", "exit_at", "source")},   # your own plan (the form)
             "opened_at": item.get("opened_at"), "carried": bool(item.get("carried")), "word": word,
             # owner 9 Nov 2026: one line each, its sentence behind the ?
-            "keep": view_lines.keep(item), "alert": view_lines.latest_alert(item), "gift": view_lines.gift_leg(item),
+            # T-3874: a protection leg is judged by its pair's stop: no stop-keeps line of its own
+            "keep": None if protection or expired else view_lines.keep(item), "alert": view_lines.latest_alert(item), "gift": view_lines.gift_leg(item),
             "help": expired["text"] if expired else verdict.get("headline") or (risk.get("text") if stop is None else None),
             # T-3356: the protective hedge this leg belongs to (group id and role; the groups are the part's `groups`)
             "hedge": hedge, "stop_of": "pair" if protection else None,
