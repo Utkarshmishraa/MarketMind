@@ -393,6 +393,10 @@ def test_t3086_disk_file_against_its_data_and_a_compact_never_done_is_check():
     assert compact["level"] == "check" and "no compact has succeeded yet (every 7 days from Saturday 10:00 IST)" in compact["why"]
     assert "last try 23 Oct 11:00: Refused: 8 container(s) still run." in compact["why"]
     assert view["level"] == "check" and "Disk file compact: no compact has succeeded yet" in view["headline"]
+    # T-3809 (17 Nov: "Never" and nothing else): the owner's one step to run it is said on the row
+    assert "it runs by itself when the stack rests on a day off" in compact["why"]
+    assert "scripts\\mm.ps1 rest, then in a PowerShell opened as administrator" in compact["why"]
+    assert "deploy\\docker\\Compact-Disks.ps1, then scripts\\mm.ps1 start" in compact["why"]
 
 
 def test_t3086_recent_compact_is_ok_old_one_and_old_measurement_are_check():

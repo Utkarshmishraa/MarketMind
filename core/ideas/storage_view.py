@@ -384,6 +384,12 @@ def _gb(value: Any) -> float | None:
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
+COMPACT_ONCE = ("It tries every hour and runs only with every container stopped and no tests in WSL, which on a trading "
+                "day leaves almost no time; it runs by itself when the stack rests on a day off. To run it once: "
+                "scripts\\mm.ps1 rest, then in a PowerShell opened as administrator: powershell -NoProfile -ExecutionPolicy "
+                "Bypass -File D:\\MarketMind\\deploy\\docker\\Compact-Disks.ps1, then scripts\\mm.ps1 start")
+
+
 def _disk_file_rows(raw: dict | None, now: datetime, th: dict) -> list[dict]:
     """T-3086: Docker's disk file on the drive (docker_data.vhdx) against the data it holds, and the weekly compact
     that gives the gap back. The Docker data disk row above is the VM's view (~1 TB); this is the real file. Sizes in
@@ -424,7 +430,11 @@ def _disk_file_rows(raw: dict | None, now: datetime, th: dict) -> list[dict]:
            "every_days": every, "schedule": when or None}
     age = _hours(now, ok_at)
     if ok_at is None:
-        rows.append({**row, "level": "check", "why": f"no compact has succeeded yet ({when or 'no schedule recorded'}){tried}"})
+        # T-3809 (System page 17 Nov: "Disk file compact: Never" with 52 GB to give back): the hourly try is refused
+        # whenever anything runs; on a trading day its only window is the night rest before the 04:30 snapshot's gap,
+        # so it runs when the stack rests on a day off, or once by hand. The one step is said in words.
+        rows.append({**row, "level": "check", "why": f"no compact has succeeded yet ({when or 'no schedule recorded'}){tried}. "
+                     + COMPACT_ONCE})
     elif isinstance(every, (int, float)) and age is not None and age > (every + 1) * 24:
         rows.append({**row, "level": "check",
                      "why": f"the last compact was {age / 24:.0f} days ago ({_ist_text(ok_at)}); it runs {when}{tried}"})
