@@ -194,13 +194,14 @@ const ROW = (over = {}) => ({key: 'TRIAL_NIFTY_ORB60-CE', name: `${familyName('T
   why: '', missing: [], earned: null, estimate: false, trades: '35', win: '40%', result: '−₹12', tone: 'loss', lastRun: 'Mon 16 Nov', raw: {}, ...over});
 
 describe('RR1 / RR2 / RR7: Research › Idea types reads as words and numbers apart', () => {
-  it('the trades and the hit rate share one labelled cell; the date is never glued to a dash', () => {
+  it('the trades and the hit rate are labelled number columns (T-3800: one line each); the date is never glued to a dash', () => {
     expect(recordText(ROW())).toBe('35 trades · 40% hit target 1');
     expect(recordText(ROW({trades: '1', win: '—'}))).toBe('1 trade');
     const html = renderToStaticMarkup(<DrawerProvider><FamiliesTable rows={[ROW(), ROW({key: 'X-PE', trades: '2,121', win: '4%'})]} view={null} /></DrawerProvider>);
     const t = text(html);
-    expect(t).toContain('35 trades · 40% hit target 1');
-    expect(t).toContain('2,121 trades · 4% hit target 1');
+    expect(t).toMatch(/Idea type Grade Trades Hit target 1 Net ₹ a trade/);
+    expect(html).toContain('title="35 trades · 40% hit target 1"');
+    expect(html).toContain('title="2,121 trades · 4% hit target 1"');
     expect(t).not.toMatch(/\d{3,}%|—\s*Mon 16 Nov|3540/);
   });
   it('register ids are names: no "Trial nifty orb60", "S02 trend pullback"', () => {

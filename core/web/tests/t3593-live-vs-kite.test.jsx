@@ -11,7 +11,7 @@ const BLOCK = {state: 'OK', sessions: ['2026-11-12', '2026-11-13'], families: {
 describe('liveVsKiteRow', () => {
   it('names each family with fired live, fires on Kite bars and the agreement, and flags a low one', () => {
     const row = liveVsKiteRow(BLOCK);
-    expect(row.value).toBe('50% lowest agreement');
+    expect(row.value).toBe('Lowest: 50% agree');
     expect(row.level).toBe('watch');
     expect(row.sentence).toContain('Opening-range breakout: fired live 5, fires on Kite bars 4, both 3 (50% agree)');
     expect(row.sentence).toContain('last 2 sessions');

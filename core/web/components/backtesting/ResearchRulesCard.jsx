@@ -77,7 +77,8 @@ export function liveVsKiteRow(block) {
   const n = (block.sessions || []).length;
   const seen = fams.map(f => f.agreement).filter(a => a != null);
   const lowest = seen.length ? Math.min(...seen) : null;
-  return {...base, value: lowest == null ? 'No triggers yet' : `${percentOf(lowest)} lowest agreement`,
+  // T-3800 ("70% lowest agreement"): the share of signals both bar sources gave, for the family that agreed least
+  return {...base, value: lowest == null ? 'No triggers yet' : `Lowest: ${percentOf(lowest)} agree`,
     level: lowest != null && lowest < 0.8 ? 'watch' : 'info',
     sentence: `Research, last ${n} session${n === 1 ? '' : 's'}: ${parts.join('; ') || 'no family fired'}.`};
 }
@@ -87,12 +88,13 @@ const count = n => n.toLocaleString('en-IN');
 export function countFacts(c) {
   const edge = c.proven + c.small;
   return [
-    {key: 'rules', label: 'Rules', value: count(c.rules), foot: c.failed ? `${c.failed} did not run` : undefined},
-    {key: 'scored', label: 'Lines scored', value: `${count(c.lines - c.waiting)} of ${count(c.lines)}`},
-    {key: 'edge', label: 'With an edge', value: count(edge), foot: `${c.proven} proven · ${c.small} small`, tone: edge ? 'ok' : undefined},
-    {key: 'none', label: 'No edge', value: count(c.none)},
-    {key: 'waiting', label: 'Not scored yet', value: count(c.waiting)},
-    {key: 'fired', label: 'Fired today', value: count(c.fired)},
+    // T-3800: what each count is: the library's rules (your own setups among them), lines as the nightly run counts them
+    {key: 'rules', label: 'Rules', value: count(c.rules), foot: [c.mine ? `${c.mine} ${c.mine === 1 ? 'is your setup' : 'are your setups'}` : '', c.failed ? `${c.failed} did not run` : ''].filter(Boolean).join(' · ') || undefined},
+    {key: 'scored', label: 'Lines scored', value: `${count(c.linesScored)} of ${count(c.linesRegistered)}`},
+    {key: 'edge', label: 'Lines with an edge', value: count(edge), foot: `Proven ${c.proven} · Small edge ${c.small}`, tone: edge ? 'ok' : undefined},
+    {key: 'none', label: 'Lines with no edge', value: count(c.none)},
+    {key: 'waiting', label: 'Lines not scored yet', value: count(c.waiting)},
+    {key: 'fired', label: 'Signals today', value: count(c.fired)},
     {key: 'night', label: 'Last run', value: c.session ? istDateWeekday(c.session) : 'Not run yet', foot: c.minutes === null ? undefined : `${fixed(c.minutes, 0)} min`},
   ];
 }
