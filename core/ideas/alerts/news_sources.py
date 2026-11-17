@@ -20,10 +20,10 @@ import asyncio
 import logging
 import os
 import threading
-import time
 from datetime import datetime, timedelta
 from typing import Callable
 
+from ideas import clock as clk
 from ideas.alerts import service
 from ideas.alerts.model import NOTIFYING, REFRESH, RESOLVE, Fact, parse_time
 from ideas.clock import IST, ist_hhmm
@@ -178,7 +178,7 @@ def kick(store, now: datetime, *, fetch: Callable = fetch, mono: float | None = 
     """Start one background check (never two at once, at most every CHECK_SECONDS) and return at once: the monitor pass
     never waits for the AI service. False when not due or a check is already running."""
     from ideas.alerts import news_context
-    mono = time.monotonic() if mono is None else mono
+    mono = clk.monotonic() if mono is None else mono
     if not news_context.configured() or mono - _last_check.get("at", float("-inf")) < CHECK_SECONDS:
         return False
     if not _run_lock.acquire(blocking=False):
