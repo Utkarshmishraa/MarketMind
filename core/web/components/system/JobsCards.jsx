@@ -7,8 +7,9 @@
 //               scans open from its foot) · F&O ban list (the loader)
 // Writes only the ban-list load and a research scan the owner starts. Places no order.
 import dynamic from 'next/dynamic';
-import {Chip, useDrawer} from '@/components/ui';
+import {Chip, markHeld, useDrawer} from '@/components/ui';
 import {useSystemView} from '@/hooks/useSystemView';
+import {heldRead} from '@/lib/system-view-part';
 import {useServedSchedule} from '@/hooks/query-core';
 import BanListPanel from '@/components/BanListPanel';
 import {jobRows, jobsCardPlan, nextChainRun, nextRunRow} from './jobs-model';
@@ -60,5 +61,6 @@ export function useJobsCards() {
       reason: p.state === 'na' ? couldNot(p.id === 'other' ? 'The server’s jobs' : 'The nightly jobs', p.id === 'other' ? server.reason : health.reason) : p.reason,
       footer: p.id === 'other' ? <OpenScans /> : null, ...(asOf ? {asOf, staleAfterS: 900} : {}),
       body: jobRowsBody(p.id === 'chain' && extra.length ? {...p, extraRows: extra} : p)}));
-  return {cards, ready};
+  const held = heldRead(view);   // T-3944: a failed refresh keeps the last good jobs, marked with their time
+  return {cards: cards.map(card => markHeld(card, held)), ready};
 }

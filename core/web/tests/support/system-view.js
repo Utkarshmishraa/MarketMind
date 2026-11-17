@@ -25,8 +25,9 @@ export function codesOnScreen(html) {
   return [...new Set(found.map(m => m[0]))];
 }
 
-export function viewOf(parts, {pending = false, error = null} = {}) {
-  const q = {data: pending || error ? undefined : answerOf(parts), isPending: pending, isError: Boolean(error), error,
+/** `held`: the newest read failed with `error` after a good answer (React Query keeps that answer as `data`). */
+export function viewOf(parts, {pending = false, error = null, held = false} = {}) {
+  const q = {data: pending || (error && !held) ? undefined : answerOf(parts), isPending: pending, isError: Boolean(error), error,
     refetch: async () => {}, status: pending ? 'pending' : error ? 'error' : 'success'};
   return {...q, part: name => partOf(q, name), rebuild: async () => q.data};
 }

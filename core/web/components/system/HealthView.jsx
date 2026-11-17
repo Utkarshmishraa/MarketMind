@@ -11,8 +11,9 @@
 // cancels no order.
 import {useEffect} from 'react';
 import {useCardAnchor} from '@/components/ui/card-anchor';
-import {PageLayout} from '@/components/ui';
+import {PageLayout, markHeld} from '@/components/ui';
 import {useSystemView} from '@/hooks/useSystemView';
+import {heldRead, heldWords} from '@/lib/system-view-part';
 import {useServedSchedule} from '@/hooks/query-core';
 import {useShellSession} from '@/lib/shell-session';
 import {layoutPhase} from '@/lib/poll-cadence';
@@ -63,10 +64,15 @@ export default function HealthView() {
   useEffect(() => { if (notice) view.rebuild(['board']).catch(() => view.refetch()); }, [notice]);   // eslint-disable-line react-hooks/exhaustive-deps
   const onBan = () => view.rebuild(['board']).catch(() => view.refetch());
   const slow = slowCard(board.body, {offMarket: offMarketMode(session)});
+  // T-3944: a failed refresh after a good answer keeps that answer; each card drawn from this read says it could not be
+  // read and the time of what it shows. The jobs and storage cards come from their own reads and mark themselves.
+  const held = heldRead(view);
   const cards = placed ? [
-    ...readinessCards({summary, areas: healthAreas(summary), board: board.body, onBan, stages}),
-    ...(slow ? [{...slow, urgency: slow.urgent ? 'act' : slow.watch ? 'watch' : 'info'}] : []),
-    ...serviceSectionCards({board, restarts: view.part('restarts'), collection: view.part('collection'), reliability: view.part('reliability')}),
+    ...[
+      ...readinessCards({summary, areas: healthAreas(summary), board: board.body, onBan, stages}),
+      ...(slow ? [{...slow, urgency: slow.urgent ? 'act' : slow.watch ? 'watch' : 'info'}] : []),
+      ...serviceSectionCards({board, restarts: view.part('restarts'), collection: view.part('collection'), reliability: view.part('reliability')}),
+    ].map(card => markHeld(card, held)),
     ...jobsPart.cards,
     ...storageCards,
     // UI refinement S10: the state is the card's first row, never a chip saying it again
@@ -75,8 +81,9 @@ export default function HealthView() {
   const ordered = orderedSections('system', layoutPhase(session), cards, card => card.urgency);
   useCardAnchor(ordered.length);   // an old Jobs address lands on #jobs-chain once that card is drawn
   const top = !placed ? <p className="ui-state" role="status" data-testid="health-loading">Checking every part of MarketMind…</p>
-    : view.isError ? <p className="ui-state" role="alert" data-testid="health-failed">{board.reason}</p>
-      : <>{notice ? <p className="ui-state" role="status" data-testid="health-kite-notice">{notice}</p> : null}<SafeToTrade verdict={safeVerdict(summary, stages.body)} /></>;
+    : view.isError && !held ? <p className="ui-state" role="alert" data-testid="health-failed">{board.reason}</p>
+      : <>{held ? <p className="ui-state" role="status" data-testid="health-held">{`Health ${heldWords(held)}: each card shows its last good answer.`}</p> : null}
+        {notice ? <p className="ui-state" role="status" data-testid="health-kite-notice">{notice}</p> : null}<SafeToTrade verdict={safeVerdict(summary, stages.body)} /></>;
   return (
     <main className={styles.screen} data-page="system-health" data-system-page>
       <h1 className="ui-sr">System · Health</h1>

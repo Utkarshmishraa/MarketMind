@@ -17,3 +17,13 @@ export function markUpdating<T extends {chip?: ReactNode}>(card: T, updating: bo
   if (!updating) return card;
   return {...card, chip: <><UpdatingChip title={title} />{card.chip || null}</>};
 }
+
+/** T-3944 (one failed refresh blanked System › Health): the same rule after a failed read. The card keeps the last good
+ *  answer and says on its face that the newest read failed and how old what it shows is ("Could not be read, as of
+ *  11:41"); the reason is the tooltip. `held`: lib/system-view-part.js heldRead (null = the newest read answered). */
+export function markHeld<T extends {chip?: ReactNode}>(card: T, held: {clock?: string; reason?: string} | null | undefined): T {
+  if (!held) return card;
+  const words = `Could not be read${held.clock ? `, as of ${held.clock}` : ''}`;
+  const why = `The newest read failed (${held.reason || 'no answer'}); this card shows the last good answer.`;
+  return {...card, chip: <><Chip tone="act" data-held="" title={why}>{words}</Chip>{card.chip || null}</>};
+}
