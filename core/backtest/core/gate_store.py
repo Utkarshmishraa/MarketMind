@@ -48,6 +48,7 @@ NOT_RESULT_INPUTS = (   # reached by an import, but no cell or certification dep
                                              # the worker count); its rebuild lock, progress and wait budget change no cell
     "shared/contracts/market_data_client.py",  # HTTP client of the fetch step; the backtest reads the cached files
     "shared/contracts/kite_history.py",      # T-2797/T-2798: the fetch step's request cap and re-adjust detector
+    "shared/contracts/history_gaps.py",      # T-3781: the fetch step's whole-day request window (which Kite reads)
     "shared/observability/",                 # logging
     "jobs/",                                 # the job result line
     "backtest/trial_ledger.py",            # T-1585: trial counts feed the report-only DSR / PBO / budget, no verdict
