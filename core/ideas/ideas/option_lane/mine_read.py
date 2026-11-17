@@ -146,14 +146,18 @@ class MineReads:
         ready = [w for w in wanted if (day, w[1]) in self.warm]
         newest = max((c for c in (my_strategies.latest_close(s.minutes, at, schedule) for s in live) if c is not None),
                      default=None)
+        # T-4042 (live 17 Nov 2026, 15:18-15:25: "124 symbols' minute bars not in yet" and the lane's index reads
+        # BarsLate): a stock's minutes end at its own segment's continuous close, so it is never behind a later candle
+        stocks_end = my_strategies.stock_close(day, schedule)
 
-        def behind(token: int) -> bool:
+        def behind(token: int, is_index: bool) -> bool:
             held = svc.cache.bars(token, "1m", session_start)
-            return newest is not None and (not held or held[-1].ts + timedelta(minutes=1) < newest)
+            due = newest if is_index or newest is None or stocks_end is None else min(newest, stocks_end)
+            return due is not None and (not held or held[-1].ts + timedelta(minutes=1) < due)
         from ideas.ideas.option_lane import live as lane_live   # its BARS_S: the one bound of a close's urgent reads
-        await svc._prefetch([(token, "1m", session_start) for _, token, _ in ready if behind(token)], at, True,
-                            clk.monotonic() + lane_live.BARS_S)
-        lagging = sum(1 for _, token, _ in ready if behind(token))
+        await svc._prefetch([(token, "1m", session_start) for _, token, is_index in ready if behind(token, is_index)],
+                            at, True, clk.monotonic() + lane_live.BARS_S)
+        lagging = sum(1 for _, token, is_index in ready if behind(token, is_index))
         nifty_token = next((token for root, token, _ in wanted if root == "NIFTY"), None)
         nifty = svc.cache.bars(nifty_token, "1m", session_start) if nifty_token is not None else None
         index_list, _ = index_targets({"index_targets": list(settings.index_roots)})
@@ -171,6 +175,8 @@ class MineReads:
         if self.seen and next(iter(self.seen.values())).astimezone(IST).date() != day:
             self.seen.clear()
         signals, stats = await asyncio.to_thread(my_strategies.scan, settings, rows, nifty, at, self.seen)
+        if newest is not None and stocks_end is not None:
+            newest = min(newest, stocks_end)   # the words name the stocks' last candle, never one of the closing auction
         self._say(at, newest, len(wanted), len(wanted) - len(ready), lagging, stats, settings)
         self._late(signals, day, params, {root for root, _, is_index in wanted if is_index})
         return signals
