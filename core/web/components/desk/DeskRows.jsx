@@ -8,7 +8,7 @@ import SideSection from '@/components/ui/SideSection';
 import {useFold} from '@/components/ui/use-viewer-prefs';
 import {useEffect, useState} from 'react';
 import {Chip} from '@/components/ui';
-import {actParts, bandPage, BAND_PAGE, groupByReason, groupHead, isMeasuredOnly, moodView, newSince, numbersLine, rowChips, rowLines, rowTitle, statusText, toneOf} from './desk-view-model';
+import {actParts, bandPage, BAND_PAGE, groupByReason, groupHead, isMeasuredOnly, moodView, newSince, numbersLine, rowChips, rowLines, rowTitle, silenceView, statusText, toneOf} from './desk-view-model';
 import styles from './DeskView.module.css';
 import {MoodBadge, WithMoods} from '@/components/mood/MoodLine';   // a failed read's chip only
 import {moodSymbol} from '@/components/mood/mood-model';
@@ -47,7 +47,21 @@ export function DeskRow({row, now, selected, onSelect, mood = null}) {
   </li>;
 }
 
-function Band({band, now, selected, onSelect, since, moods = {}}) {
+/** T-3773: nothing to take now. Says so with its time and names what would change it (served words only). */
+export function SilenceCard({silence}) {
+  const v = silenceView({silence});
+  if (!v) return null;
+  return <div data-testid="desk-silence" role="status">
+    <p className={styles.dim}><strong>{v.title}</strong>{v.asOf ? ` · ${v.asOf}` : ''}</p>
+    {v.lines.length ? <>
+      <p className={styles.dim}>What would change it:</p>
+      <ul className={styles.rows}>{v.lines.map(l => <li key={l.text} className={styles.dim} data-change={l.kind}>{l.text}</li>)}</ul>
+    </> : v.empty ? <p className={styles.dim}>{v.empty}</p> : null}
+    {v.basis ? <p className={styles.dim}>{v.basis}</p> : null}
+  </div>;
+}
+
+function Band({band, now, selected, onSelect, since, moods = {}, silence = null}) {
   const [open, toggle, setOpen] = useFold('desk-view', band.id, band.open);
   // T-3812 (owner 17 Nov 2026: the page opened with every group folded beside the selected idea's case): the group
   // that holds the selected row opens when the selection lands in it; a fold you make after that stays
@@ -81,18 +95,19 @@ function Band({band, now, selected, onSelect, since, moods = {}}) {
     {band.rows.length ? <ul className={styles.rows}>
       {parts ? parts.map(p => <li key={`part:${p.id}`} data-testid={`desk-part-${p.id}`}>
         <p className={styles.dim}>{`${p.title} (${p.rows.length})`}</p>
-        {p.rows.length ? <ul className={styles.rows}>{rowsOf(p.rows)}</ul> : null}</li>) : rowsOf(page.rows)}
+        {p.rows.length ? <ul className={styles.rows}>{rowsOf(p.rows)}</ul> : p.id === 'take' && silence ? <SilenceCard silence={silence} /> : null}</li>) : rowsOf(page.rows)}
       {page.more ? <li><button type="button" className="ui-btn" data-testid={`desk-band-${band.id}-more`}
         onClick={() => setPages(n => n + 1)}>{`Show ${Math.min(BAND_PAGE, page.more)} more of ${page.more}`}</button></li> : null}
-    </ul> : <p className={styles.dim}>{band.id === 'act' ? 'Nothing to act on now.' : 'None.'}</p>}
+    </ul> : band.id === 'act' && silence ? <SilenceCard silence={silence} />
+      : <p className={styles.dim}>{band.id === 'act' ? 'Nothing to act on now.' : 'None.'}</p>}
   </SideSection>;
 }
 
-export default function DeskRows({sections, now, selected, onSelect, head = null, since = null}) {
+export default function DeskRows({sections, now, selected, onSelect, head = null, since = null, silence = null}) {
   // T-3747: one batched mood read for every row's underlying (never a read per row)
   const symbols = sections.flatMap(b => b.rows.map(rowUnderlying)).filter(Boolean);
   return <WithMoods symbols={symbols}>{({map, failed}) => <SideNav label="Ideas list" testid="desk-list">
     {head}
-    {sections.map(b => <Band key={b.id} band={b} now={now} selected={selected} onSelect={onSelect} since={since} moods={failed ? {...map, failed: true} : map} />)}
+    {sections.map(b => <Band key={b.id} band={b} now={now} selected={selected} onSelect={onSelect} since={since} silence={silence} moods={failed ? {...map, failed: true} : map} />)}
   </SideNav>}</WithMoods>;
 }

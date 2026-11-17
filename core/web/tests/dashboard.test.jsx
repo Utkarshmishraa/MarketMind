@@ -358,7 +358,7 @@ describe('UNAVAILABLE paths', () => {
 describe('from the desk', () => {
   // T-2507 (design 8.2): the To approve table (premium vs entry, CHASE / DECIDE) left; the Desk decides, the Dashboard
   // says how many ideas wait, in one line that opens the Desk, and nothing at 0
-  it('Trade ideas: only Ready - verified ideas count as ready; watch-only ones are counted apart (owner 6 Nov, T-2953), "No idea waiting" at 0, no internal words', () => {
+  it('Trade ideas: only Ready - verified ideas count as ready; watch-only ones are counted apart (owner 6 Nov, T-2953), at 0 "Nothing qualifies right now" linking to what would change it (T-3773), no internal words', () => {
     const row = desk_action => ({ symbol: 'X', desk_action });
     const ready = { ...monitor, counts: { ...monitor.counts, queue: 3 }, queue: { items: [row('TAKE'), row('TAKE'), row('WATCH')] } };
     expect(deskWaiting(ready)).toEqual({ count: 2, watching: 1, asOf: monitor.as_of });
@@ -367,9 +367,9 @@ describe('from the desk', () => {
     expect(text(html)).not.toMatch(/CHASE|DECIDE|To approve|Premium now vs entry|Approve\b|Reject\b/);
     const watch = { ...monitor, counts: { ...monitor.counts, queue: 2 }, queue: { items: [row('WATCH'), row('WATCH')] } };
     expect(deskWaiting(watch)).toEqual({ count: 0, watching: 2, asOf: monitor.as_of });
-    expect(page(ist(D, '11:42:07'), { monitor: { data: watch, error: '' } }).html).toMatch(/None verified · 2 on watch ›/);
+    expect(page(ist(D, '11:42:07'), { monitor: { data: watch, error: '' } }).html).toMatch(/Nothing qualifies right now · 2 on watch · what would change it ›/);
     const none = { ...monitor, counts: { ...monitor.counts, queue: 0 }, queue: { items: [] } };
-    expect(page(ist(D, '11:42:07'), { monitor: { data: none, error: '' } }).html).toMatch(/data-card="desk"[\s\S]*No idea waiting/);
+    expect(page(ist(D, '11:42:07'), { monitor: { data: none, error: '' } }).html).toMatch(/data-card="desk"[\s\S]*href="\/ideas" data-testid="desk-silence-line">Nothing qualifies right now · what would change it ›/);
   });
   it('owner 6 Nov ("Act now but shows nothing"): the Desk card says Act now only when an idea is waiting', () => {
     const view = withPlan('11:00:00').view;

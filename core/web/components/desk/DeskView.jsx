@@ -333,7 +333,7 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
   </div>;
   const list = !body ? (error ? <div data-testid="desk-read-error"><ReadError what="Ideas" lastGood={lastGoodText(updatedAt)} onRetry={onRetry} /></div>
     : <p role="status" data-testid="desk-loading">Reading Ideas…</p>)
-    : <DeskRows sections={sections} now={now} selected={row?.key ?? null} onSelect={setSelected} head={head} since={since} />;
+    : <DeskRows sections={sections} now={now} selected={row?.key ?? null} onSelect={setSelected} head={head} since={since} silence={live ? body.silence || null : null} />;
   // round 2 (owner 8 Nov: more information, less text): one KPI line, numbers only, as served. Owner 10 Nov: no index
   // line (the header ticker has NIFTY and BANK NIFTY) and no positions or risk (Trades has them)
   const kpis = kpiLine(body);
