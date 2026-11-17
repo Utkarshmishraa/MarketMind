@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from shared.contracts import kite_session
 from shared.contracts.session_date import IST
 from trades.personal_rules import _parse
 from shared.contracts.numeric import parse_number
@@ -139,7 +140,16 @@ def check(kite_read: dict | None, positions: dict | None) -> dict:
             "reason": ("Kite and your record agree at the same live prices, before charges." if ok else
                        "Kite and your record differ by more than rounding: fills or quantities differ."),
             "kite_total": round(kite_total, 2), "mm_total": round(mm_total, 2), "difference": round(diff, 2),
-            "read_at": read_at, "rows": rows, "sources": SOURCES}
+            "read_at": read_at, "rows": rows, "sources": SOURCES, "covers": covers(body)}
+
+
+def covers(body: dict) -> list[dict]:
+    """T-3848 (live 17 Nov 2026: one "match" shown alike under A, B and Both): the accounts this ONE check adds
+    together (the Kite read's ``accounts_read``; one account when the read names none), each as a screen names it
+    (id, letter, label, role; never a key or token). The page says it is one check of these accounts together."""
+    read = body.get("accounts_read")
+    ids = [a for a in read if isinstance(a, str)] if isinstance(read, list) and read else [kite_session.PRIMARY_ACCOUNT]
+    return [kite_session.account_meta(a) for a in ids]
 
 
 # owner 10 Nov 2026: where each side comes from, said behind the check's ? (the two sides are never one source)
