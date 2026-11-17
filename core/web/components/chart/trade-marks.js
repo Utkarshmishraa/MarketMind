@@ -11,13 +11,12 @@ const toSec = v => { const t = typeof v === 'number' ? v : Date.parse(v); return
 // ── my trade lines and fills (must-fix 1) ─────────────────────────────────────────────────────────────────────
 
 // T-1486: tones are token names (lib/chart-palette.chartColor), resolved per theme when a line is built
-const MINE = {
+export const MINE_STYLES = {
   avg: { tone: 'text', lineStyle: 0, lineWidth: 2 }, first: { tone: 'text', lineStyle: 1, lineWidth: 1 },
   exit: { tone: 'muted', lineStyle: 2, lineWidth: 1 }, stopEntry: { tone: 'crit', lineStyle: 0, lineWidth: 2 },
   stopNow: { tone: 'crit', lineStyle: 2, lineWidth: 2 }, ownStop: { tone: 'crit', lineStyle: 4, lineWidth: 1 },
   target: { tone: 'ok', lineStyle: 0, lineWidth: 1 }, inv: { tone: 'crit', lineStyle: 3, lineWidth: 2 },
 };
-export const MINE_STYLES = MINE;
 
 /** The fills of one Tracker leg from the trade journal (same contract and product, inside the leg's time window). */
 export function fillsForTrade(journalItems, trade) {
@@ -82,7 +81,7 @@ export function tradeLines(trade, fills, { basis = 'premium', journalOk = true }
   if (basis === 'underlying') {
     const inv = num(lv.underlying_invalidation);
     const on = trade.underlying ? String(trade.underlying).toUpperCase() : 'the underlying';
-    if (inv !== null) add('inv', `${ruleStopOn(trade.underlying)} ${fixed(inv)}`, inv, {...MINE.inv, source: `Stop on ${on} from the rule for your trade${trade.tradingsymbol ? ` ${trade.tradingsymbol}` : ''}; not a stop you placed`});
+    if (inv !== null) add('inv', `${ruleStopOn(trade.underlying)} ${fixed(inv)}`, inv, {...MINE_STYLES.inv, source: `Stop on ${on} from the rule for your trade${trade.tradingsymbol ? ` ${trade.tradingsymbol}` : ''}; not a stop you placed`});
     else notes.push(`No stop on ${on} in your trade record for this trade: not drawn.`);
     notes.push('Entry, stop and target lines are premium prices: they are drawn on the contract chart.');
     return { lines, notes };
@@ -93,14 +92,14 @@ export function tradeLines(trade, fills, { basis = 'premium', journalOk = true }
   const fillText = journalOk ? `${opening} fill${opening === 1 ? '' : 's'}${carried ? ' today + carried' : ''}` : 'fill count unavailable';
   const avg = num(trade.avg_price), first = num(trade.anchor_entry);
   if (trade.status === 'OPEN') {
-    if (avg !== null) add('avg', `YOUR OPEN AVG ${fixed(avg)} (${fillText})${carriedTag}`, avg, MINE.avg);
+    if (avg !== null) add('avg', `YOUR OPEN AVG ${fixed(avg)} (${fillText})${carriedTag}`, avg, MINE_STYLES.avg);
     else notes.push('Open average unknown (fills and Kite disagree, or the carried price cannot be derived): not drawn.');
   } else {
     const entryAvg = num(trade.entry_price ?? trade.avg_price);
-    if (entryAvg !== null) add('entry', `YOUR ENTRY AVG ${fixed(entryAvg)} (${fillText})${carriedTag}`, entryAvg, MINE.avg);
-    if (num(trade.exit_price) !== null) add('exit', `YOUR EXIT AVG ${fixed(trade.exit_price)}`, trade.exit_price, MINE.exit);
+    if (entryAvg !== null) add('entry', `YOUR ENTRY AVG ${fixed(entryAvg)} (${fillText})${carriedTag}`, entryAvg, MINE_STYLES.avg);
+    if (num(trade.exit_price) !== null) add('exit', `YOUR EXIT AVG ${fixed(trade.exit_price)}`, trade.exit_price, MINE_STYLES.exit);
   }
-  if (first !== null && first !== avg) add('first', `YOUR FIRST ENTRY ${fixed(first)}${carriedTag}`, first, MINE.first);
+  if (first !== null && first !== avg) add('first', `YOUR FIRST ENTRY ${fixed(first)}${carriedTag}`, first, MINE_STYLES.first);
   else if (first === null) notes.push('First entry price not in your trade record: anchor not drawn.');
   // T-1311 (owner 22 Oct: "system should keep its own sl and mine for reference"): the rule's stop and targets are MIA's;
   // the broker GTT triggers and your own stop are YOUR. T-1529: ONE source, the Tracker's level_sources (every leg, open
@@ -117,20 +116,20 @@ export function tradeLines(trade, fills, { basis = 'premium', journalOk = true }
   const force = src.in_force ? stopForce.stopInForce(trade) : null;
   const tag = (source, v) => (force && force.stop !== null && force.source === source && force.stop === v ? ' · IN FORCE' : '');
   const stopEntry = num(mia.initial_stop);
-  if (stopEntry !== null) add('stopEntry', `${owner} STOP AT ENTRY ${fixed(stopEntry)}${tag('MIA_RULE', stopEntry)}`, stopEntry, MINE.stopEntry);
+  if (stopEntry !== null) add('stopEntry', `${owner} STOP AT ENTRY ${fixed(stopEntry)}${tag('MIA_RULE', stopEntry)}`, stopEntry, MINE_STYLES.stopEntry);
   else notes.push('No stop recorded at entry in your trade record: not drawn.');
   const stopNow = num(mia.stop);
   if (stopNow !== null && stopNow !== stopEntry) {
     add('stopNow', force?.trail && force.trail.stop === stopNow ? `${force.trail.word.toUpperCase()} ${fixed(stopNow)} (not in force)`
-      : `${owner} STOP NOW ${fixed(stopNow)}${mia.trailed ? ' (trailed)' : ''}${tag('MIA_RULE', stopNow)}`, stopNow, MINE.stopNow);
+      : `${owner} STOP NOW ${fixed(stopNow)}${mia.trailed ? ' (trailed)' : ''}${tag('MIA_RULE', stopNow)}`, stopNow, MINE_STYLES.stopNow);
   }
   else if (stopNow === null && trade.status === 'OPEN') notes.push('No current stop in your trade record: not drawn.');
   const own = num(yours.own_stop);
-  if (own !== null) add('own', `YOUR OWN STOP ${fixed(own)} (your plan)${tag('USER_PLAN', own)}`, own, MINE.ownStop);
-  (Array.isArray(mia.targets) ? mia.targets : []).slice(0, 3).forEach((t, i) => add(`t${i}`, `${owner} T${i + 1} ${fixed(t)}`, t, MINE.target));
+  if (own !== null) add('own', `YOUR OWN STOP ${fixed(own)} (your plan)${tag('USER_PLAN', own)}`, own, MINE_STYLES.ownStop);
+  (Array.isArray(mia.targets) ? mia.targets : []).slice(0, 3).forEach((t, i) => add(`t${i}`, `${owner} T${i + 1} ${fixed(t)}`, t, MINE_STYLES.target));
   const gs = num(yours.gtt_stop), gt = num(yours.gtt_target);
-  if (gs !== null) add('gttStop', `YOUR GTT STOP ${fixed(gs)}${tag('BROKER_GTT', gs)}`, gs, MINE.ownStop);
-  if (gt !== null) add('gttTarget', `YOUR GTT TARGET ${fixed(gt)}`, gt, { ...MINE.target, lineStyle: 4 });
+  if (gs !== null) add('gttStop', `YOUR GTT STOP ${fixed(gs)}${tag('BROKER_GTT', gs)}`, gs, MINE_STYLES.ownStop);
+  if (gt !== null) add('gttTarget', `YOUR GTT TARGET ${fixed(gt)}`, gt, { ...MINE_STYLES.target, lineStyle: 4 });
   return { lines, notes };
 }
 
