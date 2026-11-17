@@ -53,8 +53,8 @@ def _graded(eid: str, hm: str, grade: str | None) -> dict:
 
 
 def test_the_desk_ranks_no_edge_rows_below_proven_and_small_edge_and_keeps_every_row():
-    rows = [_graded("N1", "10:40", my_strategies.NO_EDGE_WORD), _graded("S1", "10:20", "Small edge"),
-            _graded("P1", "10:05", "Proven"), _graded("U1", "10:30", None)]
+    rows = [_graded("N1", "10:05", my_strategies.NO_EDGE_WORD), _graded("S1", "10:05", "Small edge"),
+            _graded("P1", "10:05", "Proven"), _graded("U1", "10:05", None)]   # T-3825: same change time, so the rank below breaks the tie (newest change is first otherwise)
     body = desk_view.build(monitor_result(queue={"items": rows, "blocked": [], "hard_to_exit": [], "held": [],
                                                 "notices": [], "watch": []}), {"version": "m"})
     mine = [r for r in body["rows"] if r["key"] in {"idea:N1", "idea:S1", "idea:P1", "idea:U1"}]

@@ -99,7 +99,7 @@ def _with_family(item: dict, family: str) -> dict:
 
 def test_an_edge_setup_switched_on_is_first_on_the_desk_with_its_chip_and_others_still_show():
     queue = {"items": [_with_family(idea("O1", "NIFTY", "10:05"), "STAGED_BREAKOUT"),
-                       _with_family(idea("S1", "RELIANCE", "10:20", kind="EQUITY"), "MY_A")],
+                       _with_family(idea("S1", "RELIANCE", "10:05", kind="EQUITY"), "MY_A")],   # T-3825: same change time, so the rank below breaks the tie (newest change is first otherwise)
              "blocked": [], "hard_to_exit": [], "held": [], "notices": [], "watch": [], "why_none": {"text": ""}}
     on = {"MY_A": priority_list.backtest_edge(True, SMALL)}
     act = lambda body: [r["key"] for r in body["rows"] if r["band"] == "act" and r["kind"] == "idea"]  # noqa: E731

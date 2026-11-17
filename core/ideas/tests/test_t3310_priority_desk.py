@@ -44,7 +44,7 @@ def _with_family(item: dict, family: str) -> dict:
 
 def test_a_listed_setup_ranks_first_in_its_band_with_its_label_and_evidence():
     queue = {"items": [_with_family(idea("O1", "NIFTY", "10:05"), "STAGED_BREAKOUT"),
-                       _with_family(idea("S1", "RELIANCE", "10:20", kind="EQUITY"), "MY_GOOD"),
+                       _with_family(idea("S1", "RELIANCE", "10:05", kind="EQUITY"), "MY_GOOD"),   # T-3825: same change time, so the rank below breaks the tie (newest change is first otherwise)
                        _with_family(idea("W1", "INFY", "10:30", action="WATCH"), "MY_GOOD")],
              "blocked": [], "hard_to_exit": [], "held": [], "notices": [], "watch": [], "why_none": {"text": ""}}
     before = desk_view.build(monitor_result(queue=queue), {"version": "m1"})

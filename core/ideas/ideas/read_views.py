@@ -454,9 +454,10 @@ def desk_view(result: dict) -> dict:
     queue["held"], families = backtest_families(queue["held"])
     if isinstance(queue.get("watch"), list):
         queue["watch"] = [desk_trim(i) for i in queue["watch"]]
+    need = _needs_you(result)   # T-3825: the view=desk body carries every field of view=alerts (T-2592)
     if isinstance(result.get("active"), list):
         result = {**result, "active": [active_list_row(r) for r in result["active"]]}
-    return {**result, "queue": queue, "view": "desk", "backtest_families": families,
+    return {**result, "queue": queue, "view": "desk", "backtest_families": families, "needs_you": need,
             "detail": {"path": "/api/ideas/inbox/{event_id}", "omitted": list(DESK_DETAIL_KEYS),
                        "lanes": ["queue.items", "queue.blocked", "queue.hard_to_exit", "queue.held", "queue.notices"],
                        "trimmed": [f"{where}.{k}" for where, keys in DESK_LIST_TRIM.items() for k in keys],
