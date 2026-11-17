@@ -77,7 +77,9 @@ describe('the idea row chip and the batched reads', () => {
     const plain = html(null);
     const withChip = html(STOCK_MOOD);
     expect(plain).not.toContain('Market mood');
-    expect(withChip).toContain('Market mood: Not enough data · 1 of 6 parts');
+    // T-3812: the row chip says the mood only; what it was read from is in the case's Market mood card
+    expect(withChip).toContain('Market mood: Not enough data<');
+    expect(withChip).not.toContain('1 of 6 parts');
     const strip = s => s.replace(/<span data-testid="desk-row-mood">.*?<\/span><\/span>/, '');
     expect(strip(withChip)).toBe(plain);
     expect(withChip).toContain('data-band="act"');
