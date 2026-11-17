@@ -90,7 +90,7 @@
 - T-3845 (in progress): Order book and order history read only Account A, so the main account's orders are never seen
 - T-3846 (in review): Broker GTT triggers read only from Account A and matched to both accounts' legs by symbol
 - T-3847 (todo): Hedges for holdings and the holding carry use Account A's holdings, not the main account's
-- T-3848 (todo): 'Check against Kite · match' is one combined check shown identically under A, B and Both
+- T-3848 (in progress): 'Check against Kite · match' is one combined check shown identically under A, B and Both
 - … and 141 more (Development page)
 <!-- status:end -->
 
