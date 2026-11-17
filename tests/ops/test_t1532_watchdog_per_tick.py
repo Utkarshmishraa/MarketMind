@@ -1,6 +1,6 @@
 """T-1532: the host watchdog does less per run (every minute): the redactor loads once per process, ops.conf is read by
 the one parser (scripts/mm_policy.py), the ideas readiness probe (a `docker exec`) runs at most every
-READY_PROBE_EVERY_S while healthy, and ports and the hotfix lane's per-service facts come from the services.json rows.
+READY_PROBE_EVERY_S while healthy, and ports and the per-service facts (scripts/hotfix_plan.py) come from the services.json rows.
 
 Before: redact() re-imported core/shared/observability/redact.py on every call, read_ready() spawned
 `docker exec ideas python -c ...` every run, watchdog.ops_conf() was a second ops.conf parser (it cut any '#'),
@@ -137,8 +137,7 @@ def test_hotfix_plan_service_facts_are_the_services_json_rows():
     assert hp.OWNED == {s["name"]: tuple(s["owns"]) for s in SERVICES}
     assert hp.OWNED["ideas"] == ("core/ideas/", "core/backtest/", "core/tests/")
     assert not hasattr(hp, "ALSO_IN")   # T-1745: no file is copied into two images any more (the Desk logic is in core/web)
-    assert hp.PY_SUITE == {"broker": ("core/broker", "tests"), "ideas": ("core", "ideas/tests"),
-                           "trades": ("core", "trades/tests"), "market-data": ("core", "market_data/tests")}
+    assert not hasattr(hp, "PY_SUITE")   # T-3802: the hotfix lane's per-service suites are retired with it
     assert not hasattr(hp, "PAGES")   # T-2123: no browser smoke after a deploy; the check reads services.json itself
     for s in SERVICES:   # every owned prefix and also-copied file exists in the repository
         assert all((ROOT / prefix).is_dir() for prefix in s["owns"]), s["name"]

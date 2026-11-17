@@ -298,7 +298,7 @@ def test_the_watchdog_feeds_the_lock_to_the_start_and_both_rests():
 def test_only_mm_writes_the_record_and_every_deploy_path_takes_the_lock():
     mm = (ROOT / "scripts" / "mm.ps1").read_text(encoding="utf-8-sig")
     for action in ("TakeDeployLock $(if ($collector) { 'deploy collector' } else { 'deploy' })", "TakeDeployLock 'rollback'",
-                   "TakeDeployLock 'hotfix'", "TakeDeployLock 'start'"):
+                   "TakeDeployLock 'start'"):
         assert action in mm
     writers = [p for p in list(DOCKER.glob("*.ps1")) + [ROOT / "scripts" / "mm.ps1"]
                if "Set-MmDesiredStack " in p.read_text(encoding="utf-8-sig").replace("function Set-MmDesiredStack", "")]

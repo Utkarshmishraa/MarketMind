@@ -4,6 +4,7 @@
 # and no snapshot since 17 Oct got DRILL_OK. A stub Run-Docker that writes progress to stderr and then finishes a
 # complete, drilled snapshot must be logged ok:true. Weekend clock (no market-hours hold), temp folders only.
 # Run: powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\tests\Test-NightlySnapshotStderr.ps1
+$env:MM_TEST_CLOCK = '1'   # T-3802 review S1: -Now (and --now) is a test clock, honoured only under MM_TEST_CLOCK=1
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 $script = Join-Path $root 'deploy\docker\Nightly-Snapshot.ps1'

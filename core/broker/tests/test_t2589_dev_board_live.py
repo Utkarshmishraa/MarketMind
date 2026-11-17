@@ -69,6 +69,16 @@ def test_the_log_parser_reads_every_row_and_its_outcome_in_words():
     assert dw.outcome_words({**rows[0], 'outcome': 'NOT DEPLOYED (Run-Docker exit 1)'})[1] == 'failed'
 
 
+def test_t3802_in_session_and_benign_rows_read_plainly_and_never_red():
+    row = dw.parse_deploy_log(LOG)[0]
+    assert dw.outcome_words({**row, 'outcome': 'DEPLOYED, smoke passed (Run-Docker exit 0)', 'lane': 'deploy-in-session/gate',
+                             'services': 'web,ideas'}) == ('deployed in session (web,ideas), check passed', 'ok')
+    assert dw.outcome_words({**row, 'outcome': 'NOTHING RESTARTED (in session; waiting: market-data)'}) ==         ('nothing restarted in session', 'other')
+    assert dw.outcome_words({**row, 'outcome': 'PARTIAL: deployed web, ideas; waiting for after the session: market-data'}) ==         ('partial: deployed web, ideas; waiting for after the session: market-data', 'other')
+    words, tone = dw.outcome_words({**row, 'outcome': 'NOT STARTED: the nightly snapshot still holds the Docker lock'})
+    assert words.startswith('never started: the nightly snapshot') and tone == 'other'
+
+
 def test_releases_newest_first_with_what_shipped_from_the_board(tmp_path, monkeypatch):
     _setup(tmp_path, monkeypatch)
     out = dw.board_summary(TODAY)

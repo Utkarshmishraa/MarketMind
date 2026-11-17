@@ -245,8 +245,7 @@ def test_every_deploy_path_runs_the_http_check_and_no_browser_smoke():
     assert "post_deploy_check.py" in mm[mm.index("function PostDeployCheck"):mm.index("function Deploy(")]
     runner = (ROOT / "deploy" / "docker" / "Run-Docker.ps1").read_text(encoding="utf-8-sig")
     assert "post-deploy-smoke.sh" not in runner and "post_deploy_check.py" in runner
-    check = (ROOT / "scripts" / "hotfix-check.sh").read_text(encoding="utf-8")
-    assert "client-e2e.sh" not in check
+    assert not (ROOT / "scripts" / "hotfix-check.sh").exists()   # T-3802: the hotfix lane is retired
     rows = {s["name"]: s for s in json.loads((ROOT / "deploy" / "docker" / "services.json").read_text())["services"]}
     assert rows["web"]["health_reads"][0] == "/api/shell/machine" and all("health_reads" in r for r in rows.values())
 

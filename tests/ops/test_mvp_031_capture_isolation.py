@@ -2,7 +2,7 @@
 never lists the collector (deploy/docker/tests/Test-DeployImages.ps1, T-2123); this file checks what raw capture added:
 
 * its code (collector/raw_capture.py, capture_pool.py, instruments.py, raw_candles.py) is the collector's alone: a
-  change to it plans the collector and no app service, the hotfix lane refuses it, and it is in the collector's own
+  change to it reaches the collector and no app service (T-3802 session plan), and it is in the collector's own
   image (scripts/feed_context.py's import closure) and in no app service's ownership;
 * its settings (signal_engine.yaml ``capture.raw``) are read by the collector only;
 * nothing in the app project runs it: no app compose service starts the collector or names the raw capture;
@@ -34,15 +34,20 @@ hp = _load("hotfix_plan_mvp031", ROOT / "scripts" / "hotfix_plan.py")
 fc = _load("feed_context_mvp031", ROOT / "scripts" / "feed_context.py")
 
 
-def test_raw_capture_code_plans_the_collector_alone_and_the_hotfix_lane_refuses_it():
+def test_raw_capture_code_reaches_the_collector_alone_and_no_app_deploy_restarts_it():
+    # T-3802: an in-session app deploy restarts the services a change reaches; raw capture code reaches the collector
+    # only, which waits for `mm deploy collector` after the session
+    sources = {p.relative_to(ROOT).as_posix(): p.read_text(encoding="utf-8", errors="replace")
+               for p in (ROOT / "core").rglob("*.py") if "node_modules" not in p.parts}
+    reach = hp.reached_services(list(RAW), sources)
     for path in RAW:
         assert (ROOT / path).is_file(), path
-        assert hp.services_of(path) == {"collector"}, path
-        assert hp.refusals("collector", [path]), f"{path}: the hotfix lane must refuse the collector"
-        apps = sorted(s["name"] for s in json.loads((ROOT / "deploy" / "docker" / "services.json").read_text(encoding="utf-8"))["services"]
-                      if s["name"] not in ("collector", "ai"))   # T-1495: the service names come from services.json only
-        for app in apps:
-            assert hp.refusals(app, [path]), f"{path} must never ride an app hotfix of {app}"
+    assert reach["collector"], reach
+    # an app module that imports the capture code (ideas' data-collection view) restarts with it; the market-data capture
+    # never imports it, and the collector itself only waits for its own deploy
+    assert not reach["market-data"], reach
+    plan = hp.session_plan(reach, [], owner_reason=True)
+    assert "collector" not in plan["restart"] and "collector" in plan["wait"]
 
 
 def test_raw_capture_is_in_the_collectors_own_image():

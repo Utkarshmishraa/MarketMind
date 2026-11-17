@@ -45,7 +45,7 @@ esac
 COMMIT="${1:-HEAD}"
 # T-1521: the change freeze is refused HERE, at the top, so every way into the full gate passes the one guard: run-gate.sh,
 # the pre-push hook, collaboration-wsl-check.sh and a direct call. The
-# python and ops areas stay allowed in the session (precheck.sh, T-1494); no override (T-1773: mm hotfix).
+# python and ops areas stay allowed in the session (precheck.sh, T-1494); no override (T-1773; T-3802: in session mm gate + mm deploy).
 if [ "$GATE_AREA" = all ] || [ "$GATE_AREA" = client ]; then
   python3 "$REPO/scripts/market_hours_guard.py" "release gate$([ "$GATE_AREA" = all ] || echo " --area $GATE_AREA")" || exit 2
 fi
@@ -56,8 +56,8 @@ export SIGNAL_ENGINE_REQUIRE_STACK=1
 # The deployed ai venv has no pytest; the dev venv does (pip install -e "aiad[dev]").
 AIAD_PY="${AIAD_PY:-$( [ -x /var/tmp/aiad-test/bin/python ] && echo /var/tmp/aiad-test/bin/python || echo /opt/marketmind/aiad/.venv/bin/python)}"
 # T-929: worker slots scale with the VM's CPUs (owner 17 Oct: WSL raised to 16): 3/4 of them outside market hours
-# (6 on 8 CPUs, 12 on 16), half inside the change freeze so the live Docker stack keeps CPU headroom (the
-# hotfix lane is the only gate that runs inside the freeze).
+# (6 on 8 CPUs, 12 on 16), half inside the session hold so the live Docker stack keeps CPU headroom (the
+# change-impact gate is the only gate that runs inside it).
 _cpus="$(nproc 2>/dev/null || echo 8)"
 # T-979: one market-hours test for every job that sizes itself (GATE_JOBS, the Docker builds). T-1521: it is the one
 # freeze rule (scripts/market_hours_guard.py: the deploy/ops.conf window, holiday-aware), not a copy of the window here.

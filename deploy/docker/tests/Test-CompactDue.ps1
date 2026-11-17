@@ -1,6 +1,7 @@
 # Owner 6 Nov 2026: a weekly compact that was missed or refused is tried again when the PC is back. -IfDue does nothing once a
 # compact succeeded within data-volumes.json compact.every_days, and goes on to the usual checks after that or with no record.
 # Run: powershell -ExecutionPolicy Bypass -File deploy\docker\tests\Test-CompactDue.ps1
+$env:MM_TEST_CLOCK = '1'   # T-3802 review S1: -Now (and --now) is a test clock, honoured only under MM_TEST_CLOCK=1
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $env:TEMP
 $work = Join-Path ([IO.Path]::GetTempPath()) ("compact-due-" + [guid]::NewGuid().ToString('N'))

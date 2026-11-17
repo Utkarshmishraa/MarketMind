@@ -34,13 +34,13 @@ def test_a_failed_verdict_is_a_failed_line_or_a_pass_without_exit_zero():
     assert "if (-not (Test-Path -LiteralPath $Log)) { return $false }" in fn   # no log of its own: the T-1707 rule
 
 
-def test_deploy_and_release_take_the_one_rule_and_the_hotfix_lane_keeps_its_own():
+def test_deploy_and_release_take_the_one_rule():
     deploy = MM[MM.index("    'deploy' {"):MM.index("    'release' {")]
     release = MM[MM.index("    'release' {"):MM.index("    'rollback' {")]
     assert "Get-MmDeployEvidence -LocalData $localData -FullSha $full" in deploy
     assert "Get-MmDeployEvidence -LocalData $localData -FullSha $full" in release
     dep = _function(EVIDENCE, "Get-MmDeployEvidence")
-    assert dep.index("Get-MmGateEvidence") < dep.index("Get-MmHotfixEvidence")   # one service: the hotfix check as before
+    assert "Get-MmGateEvidence" in dep and "Hotfix" not in dep   # T-3802: the hotfix check is retired
 
 
 def test_the_behaviour_cases_are_in_the_windows_script_lane():

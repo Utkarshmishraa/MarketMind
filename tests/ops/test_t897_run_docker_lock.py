@@ -17,7 +17,8 @@ def test_run_docker_takes_the_lock_for_every_mutating_action_before_any_work():
 def test_the_lock_is_bounded_and_refuses_with_a_reason():
     lock = (DOCKER / "RunDockerLock.ps1").read_text(encoding="utf-8-sig")
     assert "Global\MarketMind-RunDocker" in lock and "AbandonedMutexException" in lock
-    assert "WaitOne([TimeSpan]::FromMinutes($WaitMinutes))" in lock and "throw \"T-897:" in lock
+    # T-3796: the refusal is a TimeoutException (Run-Docker.ps1 exits $RunDockerLockTimeoutExit: never started)
+    assert "WaitOne([TimeSpan]::FromMinutes($WaitMinutes))" in lock and 'throw [System.TimeoutException]::new("T-897:' in lock
 
 
 def test_t901_run_docker_prunes_old_build_contexts():

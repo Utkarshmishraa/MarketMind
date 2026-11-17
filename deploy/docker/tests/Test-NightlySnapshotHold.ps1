@@ -3,6 +3,7 @@
 # holidays (core\config\market_calendar.json) it runs. Fixed clock (-Now), a fresh temp folder and a stub in place of
 # Run-Docker.ps1: it never touches local-data\snapshots or Docker, and existing snapshot folders stay as they were.
 # Run: powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\tests\Test-NightlySnapshotHold.ps1
+$env:MM_TEST_CLOCK = '1'   # T-3802 review S1: -Now (and --now) is a test clock, honoured only under MM_TEST_CLOCK=1
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 $script = Join-Path $root 'deploy\docker\Nightly-Snapshot.ps1'
