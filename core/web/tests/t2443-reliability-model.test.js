@@ -52,6 +52,29 @@ describe('T-2443 daily reliability card', () => {
     for (const x of card.lines.filter(x => x.level === 'watch')) expect(x.todo, x.id).toMatch(/\w/);
   });
 
+  it('T-3809: restarts from deploys apart from unplanned ones, and why alerts were withdrawn', () => {
+    // System page 17 Nov: "app restarts 9, service restarts 25" for 16 Nov; every one was a deploy
+    const body = measured();
+    body.measures[3] = {id: 'deploys', status: 'measured', level: 'info', stack_restarts: 9, stack_deploys: 9, rollbacks: 0,
+      service_deploys: {client: 3, ideas: 2}, unplanned_stack_restarts: 0};
+    body.measures[4] = {...body.measures[4], unplanned: 0, services: body.measures[4].services.map(s => ({...s, deploys: 1, unplanned: 0}))};
+    body.measures[1] = {...body.measures[1], withdrawn_by_reason: [{kind: 'TARGET_APPROACHING', reason: 'CONDITION_CLEARED', count: 9}]};
+    const card = reliabilityCard(body);
+    const l = byId(card);
+    expect(l.deploys.text).toBe('9 whole-app restarts this day: 9 deploys, none unplanned.');
+    expect(l.deploys.notes[0]).toBe('One-service deploys: client 3, ideas 2.');
+    expect(l.restart_latency.text).toContain('1 restart this day. All from deploys.');
+    const tiles = Object.fromEntries(card.tiles.map(t => [t.id, t]));
+    expect([tiles.deploys.value, tiles.deploys.label]).toEqual(['9', 'app restarts · all deploys']);
+    expect(tiles.restart_latency.label).toBe('service restarts · all deploys · 1 slow just after');
+    expect(l.alerts.notes[0]).toMatch(/^Why withdrawn: 9 /);
+    expect(l.alerts.notes[0]).toContain('condition cleared');
+    body.measures[3] = {...body.measures[3], stack_restarts: 10, unplanned_stack_restarts: 1, level: 'watch'};
+    const again = byId(reliabilityCard(body));
+    expect(again.deploys.level).toBe('watch');
+    expect(again.deploys.text).toBe('10 whole-app restarts this day: 9 deploys, 1 not from a deploy.');
+  });
+
   it('T-2599: the restarts tile says what it counts, and the slow services by their service names', () => {
     const tile = reliabilityCard(measured()).tiles.find(t => t.id === 'restart_latency');
     expect(tile).toMatchObject({value: '1', label: 'service restarts · 1 slow just after'});

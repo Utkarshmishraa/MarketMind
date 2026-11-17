@@ -59,6 +59,8 @@ CALLER = "orchestrator-reliability"
 NOTIFY = ("FIRED", "REFIRED")
 ENDED = ("RESOLVED", "EXPIRED")
 NOT_WITHDRAWN = ("DISMISSED", "SUPERSEDED")   # the trader cleared it / a stronger alert replaced it
+# T-3809 (16 Nov: "alerts withdrawn 29 of 309" counted "position closed" notices, which end the moment they are told)
+ONE_SHOT_KINDS = ("PERSONAL_CLOSED",)
 # probe report name (operational_reports) -> request telemetry service (operational_events) where they differ
 PROBE_TO_SERVICE = {"INSIGHT": "INSIGHT_DATA"}
 
@@ -205,6 +207,8 @@ def alert_quality(conn: sqlite3.Connection, day: str, within_s: float = WITHDRAW
             why = str(reason or "")
             if action == "RESOLVED" and why.upper().startswith(NOT_WITHDRAWN):
                 continue
+            if str(kind) in ONE_SHOT_KINDS:   # T-3809: a notice that ends when it is told is not withdrawn
+                continue
             seconds = (when - start).total_seconds()
             if seconds <= within_s:
                 withdrawn.append({"kind": kind, "symbol": symbol, "title": title, "seconds": round(seconds, 1),
@@ -212,8 +216,11 @@ def alert_quality(conn: sqlite3.Connection, day: str, within_s: float = WITHDRAW
     repeats = sorted(({"kind": k, "symbol": s, "firings": n} for (k, s), n in firings.items() if n > 1),
                      key=lambda r: (-r["firings"], r["symbol"]))
     total = sum(firings.values())
+    # T-3809: why the withdrawn ones ended, by kind and reason (the page said only "29 of 309")
+    by_reason = Counter((str(w["kind"]), str(w["reason"]).split(" (")[0]) for w in withdrawn)
     return {"id": "alerts", "status": "measured", "level": "info", "within_seconds": within_s,
             "firings": total, "withdrawn": len(withdrawn), "withdrawn_examples": withdrawn[:5],
+            "withdrawn_by_reason": [{"kind": k, "reason": r, "count": n} for (k, r), n in by_reason.most_common(6)],
             "repeat_firings": sum(r["firings"] - 1 for r in repeats), "repeat_setups": len(repeats),
             "repeat_examples": repeats[:5]}
 
@@ -336,7 +343,49 @@ def capture(status: dict | None, error: str | None, day: date, now: datetime, sc
 
 
 # ── 4. deploys ──────────────────────────────────────────────────────────────────────────────────────────────────
-def deploys(state_dir: Path | None, stack_restarts: int | None) -> dict[str, Any]:
+DEPLOYS_FILE = "deploys.json"     # deploy/docker/watchdog.py deploys_step (T-3809)
+DEPLOY_TARGET_SERVICE = {"web": "client"}   # a deploy target's name -> the request telemetry's service name here
+
+
+def deploy_counts(state_dir: Path | None, lo: datetime, hi: datetime) -> dict[str, Any] | None:
+    """T-3809: the day's deploys from the watchdog's copy of the deploy record: whole-app deploys and rollbacks, and
+    the restarts each service had from a deploy (whole app or its own hotfix). None when the copy is not there."""
+    if state_dir is None:
+        return None
+    try:
+        body = json.loads((state_dir / DEPLOYS_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    stack, rollbacks, lanes = 0, 0, Counter()
+    per_service: Counter = Counter()
+    for row in body.get("rows") or []:
+        at = _parse(row.get("at"))
+        if at is None or not (lo <= at < hi) or not row.get("reached"):
+            continue
+        target = str(row.get("target") or "")
+        lanes[str(row.get("lane") or "deploy")] += 1
+        if target == "all":
+            stack += 1
+            rollbacks += 1 if row.get("rollback") else 0
+        else:
+            per_service[DEPLOY_TARGET_SERVICE.get(target, target)] += 1
+    return {"stack": stack, "rollbacks": rollbacks, "service_deploys": dict(per_service), "lanes": dict(lanes)}
+
+
+def split_restarts(restart: dict[str, Any], counts: dict[str, Any] | None) -> dict[str, Any]:
+    """T-3809: each service's restarts that day told apart: from a deploy (a whole-app deploy restarts every service,
+    a hotfix its own) and the rest, unplanned. Unknown (None) without the deploy record."""
+    if counts is None or restart.get("status") != "measured":
+        return restart
+    services = []
+    for s in restart.get("services") or []:
+        planned = counts["stack"] + counts["service_deploys"].get(s.get("service"), 0)
+        services.append({**s, "deploys": planned, "unplanned": max(0, int(s.get("restarts") or 0) - planned)})
+    return {**restart, "services": services, "unplanned": sum(s["unplanned"] for s in services)}
+
+
+def deploys(state_dir: Path | None, stack_restarts: int | None,
+            counts: dict[str, Any] | None = None) -> dict[str, Any]:
     last = None
     if state_dir is not None:
         try:
@@ -347,6 +396,13 @@ def deploys(state_dir: Path | None, stack_restarts: int | None) -> dict[str, Any
                 last = {"kind": m.group(1), "sha": m.group(2)[:9], "at": at.isoformat()}
         except (OSError, IndexError):
             last = None
+    if counts is not None:
+        # T-3809: the app restarts that were not a whole-app deploy or rollback are unplanned (a crash, Docker, the PC)
+        unplanned = max(0, int(stack_restarts or 0) - counts["stack"]) if stack_restarts is not None else None
+        return {"id": "deploys", "status": "measured", "level": "watch" if unplanned else "info", "record": DEPLOY_RECORD,
+                "stack_restarts": stack_restarts, "stack_deploys": counts["stack"], "rollbacks": counts["rollbacks"],
+                "service_deploys": counts["service_deploys"], "lanes": counts["lanes"],
+                "unplanned_stack_restarts": unplanned, "last_deploy": last}
     return {"id": "deploys", "status": "not_available", "level": "info", "record": DEPLOY_RECORD,
             "what_would_record": "the deploy record copied (or mounted read-only) into the watchdog folder the "
                                  "decisions service already reads",
@@ -597,7 +653,9 @@ def build(day: date, now: datetime, *, schedule, idea_connect: Callable, ops_con
 
     restart = guarded("restart_latency", latency)
     cap = guarded("capture", lambda: capture(snapshot[0], snapshot[1], day, now, schedule, engine, state_dir))
-    dep = guarded("deploys", lambda: deploys(state_dir, stack[0]))
+    counts = deploy_counts(state_dir, lo, hi)   # T-3809: None without the watchdog's copy of the deploy record
+    dep = guarded("deploys", lambda: deploys(state_dir, stack[0], counts))
+    restart = split_restarts(restart, counts)
     mem = guarded("memory", lambda: memory(state_dir, day, now))   # T-2603
     return {"schema": SCHEMA, "day": key, "computed_at": now.astimezone(timezone.utc).isoformat(), "read_only": True,
             "measures": [fresh, alerts, cap, dep, restart, mem]}
