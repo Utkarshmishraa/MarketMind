@@ -96,14 +96,13 @@ export function placeCards(heights, wants, cols, gap = 0, rules = null) {
   return {places, ends};
 }
 
-// UI refinement X2 (owner 16 Nov 2026 review: News drew 4 cards in 4 columns, one column nearly empty): the columns a
-// grid draws = the breakpoint's (fitted), capped by the page (pageColsCap) and by its number of cards, so a page with few
-// cards draws fewer, taller columns. `cardCount` = the grid cards (full rows and gathered empty cards excluded).
-export function gridColsFor(breakCols, label, cardCount, rules) {
+// The columns a grid draws = the breakpoint's, capped by the page (pageColsCap). T-3916 (17 Nov 2026: an Ideas detail with
+// one card was one full-width card, two cards two half-width cards at 1920): the number of cards never changes the
+// columns, so a card is always one column of the page wide (or the columns it asks for, placeCards); a grid with fewer
+// cards than columns leaves the rest of its row empty.
+export function gridColsFor(breakCols, label, rules) {
   if (!breakCols) return breakCols;
-  const n = Math.floor(Number(cardCount));
-  const byCards = Number.isFinite(n) && n >= 1 ? n : Infinity;
-  return Math.max(1, Math.min(breakCols, pageColsCap(label, rules), byCards));
+  return Math.max(1, Math.min(breakCols, pageColsCap(label, rules)));
 }
 
 // UI refinement X1 (owner 16 Nov 2026 review: Home 185 px empty under column 1 above the full-width heatmap at 1366,

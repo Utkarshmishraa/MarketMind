@@ -1,7 +1,7 @@
 // UI refinement X1 / X2 (review of 16 Nov 2026: Home left 185 px empty under column 1 above the full-width heatmap at
 // 1366 and a 493 px hole at 1920; Option chain 205 px; Research about 440 px; News drew 4 cards in 4 columns). The rule:
 // after the placement the columns are levelled and every column's last card is stretched to the common end, so the grid
-// ends flush above a full row; a grid never draws more columns than it has cards. Fails on the old code: levelColumns
+// ends flush above a full row (T-3916 retired "never more columns than cards": t3916-grid-cols.test.js). Fails on the old code: levelColumns
 // and gridColsFor did not exist and placeCards' ragged ends were drawn as they came. Behaviour only: mocked heights at
 // the breakpoints of layout.json (1366, 1920, phone), no pixels.
 import {describe, expect, it} from 'vitest';
@@ -12,7 +12,7 @@ const GAP = LAYOUT.gap;
 const RULES = LAYOUT.grid;
 const VIEW = LAYOUT.viewports;
 
-const colsAt = (label, vp, count) => gridColsFor(gridCols(vp.w, false, LAYOUT, vp.h), label, count, RULES);
+const colsAt = (label, vp) => gridColsFor(gridCols(vp.w, false, LAYOUT, vp.h), label, RULES);
 
 function level(heights, wants, cols) {
   const placed = placeCards(heights, wants, cols, GAP, RULES).places;
@@ -39,7 +39,7 @@ const HOME = [260, 300, 210, 180, 240, 190, 330, 120, 160, 200, 140, 220];
 describe('UI refinement X1: the columns are levelled before a full row', () => {
   it('Home at 1366 and 1920: the grid ends flush (no hole over holeMax above the heatmap)', () => {
     for (const vp of [VIEW.laptop, VIEW.desktop]) {
-      const cols = colsAt('Home: cards', vp, HOME.length);
+      const cols = colsAt('Home: cards', vp);
       const {places, ends} = level(HOME, HOME.map(() => 1), cols);
       expect(hole(ends), `${vp.w}`).toBeLessThanOrEqual(RULES.holeMax);
       expect(hole(ends), `${vp.w} filled`).toBe(0);
@@ -94,20 +94,19 @@ describe('UI refinement X1: the columns are levelled before a full row', () => {
   });
 
   it('a phone is one column: nothing moves, nothing is stretched', () => {
-    const cols = colsAt('Home: cards', VIEW.phone, HOME.length);
+    const cols = colsAt('Home: cards', VIEW.phone);
     expect(cols).toBe(1);
     const {places} = level(HOME, HOME.map(() => 1), cols);
     expect(places.every(p => p.col === 0 && p.fill === 0)).toBe(true);
   });
 });
 
-describe('UI refinement X2: never more columns than cards', () => {
-  it('3 per screen, 4 at most on a light page, fewer when the page has fewer cards', () => {
-    expect(colsAt('Research · Results: cards', VIEW.desktop, 12)).toBe(3);
-    expect(colsAt('Home: cards', VIEW.desktop, 12)).toBe(4);
-    expect(colsAt('News · India: cards', VIEW.desktop, 2)).toBe(2);
-    expect(colsAt('System · Health: cards', VIEW.laptop, 20)).toBe(3);
-    expect(colsAt('Home: cards', VIEW.phone, 12)).toBe(1);
-    expect(gridColsFor(null, 'Home', 3, RULES)).toBe(null);   // before the width is known: the CSS flow
+describe('the page\'s columns (owner 16 Nov 2026; T-3916: whatever its number of cards)', () => {
+  it('3 per screen, 4 at most on a light page, 1 on a phone', () => {
+    expect(colsAt('Research · Results: cards', VIEW.desktop)).toBe(3);
+    expect(colsAt('Home: cards', VIEW.desktop)).toBe(4);
+    expect(colsAt('System · Health: cards', VIEW.laptop)).toBe(3);
+    expect(colsAt('Home: cards', VIEW.phone)).toBe(1);
+    expect(gridColsFor(null, 'Home', RULES)).toBe(null);   // before the width is known: the CSS flow
   });
 });

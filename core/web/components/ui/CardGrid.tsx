@@ -296,8 +296,8 @@ export default function CardGrid({cards, hasList = false, label = 'Cards'}: {car
   const breakCols = useGridCols(hasList);
   // UI refinement X20: cards with nothing to show leave the grid for one "Nothing yet" line after it
   const emptyCards = cards.filter((c) => c.empty && !isFullRow(c.id));
-  // UI refinement X2: never more columns than grid cards (a page with few cards draws fewer, taller columns)
-  const screenCols = gridColsFor(breakCols, label, cards.filter((c) => !c.empty && !isFullRow(c.id)).length, LAYOUT.grid);
+  // T-3916: the page's columns whatever the number of cards (a lone card is one column wide, never the full width)
+  const screenCols = gridColsFor(breakCols, label, LAYOUT.grid);
   const now = useAgeNow();
   const offMarket = offMarketMode(useContext(EmptySessionContext));   // X5: the shell's one session answer
   const [grown, setGrown] = useState<Record<string, boolean>>({});
