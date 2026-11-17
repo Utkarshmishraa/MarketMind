@@ -63,7 +63,9 @@ def _run(store, ledger, now=AT_1510, partial=PARTIAL):
 
     def read(keys, session, cut):
         seen.update(keys=keys, session=session, cut=cut)
-        return {k: partial[k] for k in keys if k in partial}, [k for k in keys if k not in partial]
+        missing = [k for k in keys if k not in partial]
+        return prov.DayRead({k: partial[k] for k in keys if k in partial}, missing,
+                            {"no_answer": missing} if missing else {}, {})
     state, body = prov.run(store, ledger, now, cfg=CFG, pcfg=PCFG, params=PARAMS, fno=None, events=({}, None),
                            evidence_inputs=(None, None, None), read=read)
     return state, body, seen
@@ -113,7 +115,7 @@ def test_the_same_ranking_on_the_day_so_far_is_stored_for_the_next_session_and_k
 def test_too_few_names_read_is_no_list_and_outside_the_session_is_nothing(tmp_path):
     store, ledger = _stores(tmp_path)
     state, why, _ = _run(store, ledger, partial={"MOVER": PARTIAL["MOVER"]})
-    assert state == "UNREAD" and why["read"] == 1 and twr.read_provisional(ledger) is None
+    assert state == "UNREAD" and why["read"]["read"] == 1 and twr.read_provisional(ledger) is None
     assert _run(store, ledger, now=datetime(2026, 11, 12, 16, 0, tzinfo=IST))[0] == "OUTSIDE"
 
 
@@ -130,9 +132,13 @@ def test_the_reader_takes_the_collectors_stored_bars_only_when_whole_from_the_op
             assert since == opens
             return {1: (candles, opens, cut + timedelta(minutes=2)), 2: (candles, opens + timedelta(minutes=30), cut),
                     3: (candles, opens, cut - timedelta(minutes=1))}.get(token)
-    got, missing = asyncio.run(prov.read_day(Engine(), None, ["WHOLE", "GAP", "BEHIND", "OFF", "NOTOKEN"],
-                                             {"WHOLE": 1, "GAP": 2, "BEHIND": 3, "OFF": 4}, SESSION, cut))
-    assert list(got) == ["WHOLE"] and missing == ["GAP", "BEHIND", "OFF", "NOTOKEN"]
+    day = asyncio.run(prov.read_day(Engine(), None, ["WHOLE", "GAP", "BEHIND", "OFF", "NOTOKEN"],
+                                    {"WHOLE": 1, "GAP": 2, "BEHIND": 3, "OFF": 4}, SESSION, cut))
+    got, missing = day.got, day.missing
+    # T-4041: GAP's bars start at the open and reach the cut; only its proof starts later: read, said as unproven
+    assert list(got) == ["WHOLE", "GAP"] and missing == ["BEHIND", "OFF", "NOTOKEN"]
+    assert day.unproven == {"GAP": opens + timedelta(minutes=30)}
+    assert day.why == {"behind": ["BEHIND"], "no_answer": ["OFF"], "no_token": ["NOTOKEN"]}
     assert got["WHOLE"].close == pytest.approx(10 + 354 / 100) and got["WHOLE"].volume == 355 * 5
 
 

@@ -78,23 +78,40 @@ CREATE TABLE IF NOT EXISTS tomorrow_watchlist_provisional (
   body_json TEXT NOT NULL);
 """
 PROVISIONAL_LABEL = "Provisional"
+# T-4041: a row of the same table whose body says the list could NOT be built yet (the reason in words, the tries); the
+# build replaces it, and no reader shows it as a list
+NOT_BUILT = "NOT_BUILT"
 
 
-def read_provisional(ledger, target: str | None = None) -> dict | None:
-    """The provisional list for ``target`` (default: the newest) as {"body"}; None when none. Read only."""
+def _provisional_rows(ledger, target: str | None) -> list[dict]:
+    """The provisional table's bodies for ``target`` (default: the two newest), newest first; [] when none."""
     if not ledger.exists():
-        return None
+        return []
     with ledger.read() as conn:
         if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='tomorrow_watchlist_provisional'"
                             ).fetchone():
-            return None
+            return []
         if target:
-            row = conn.execute("SELECT body_json FROM tomorrow_watchlist_provisional WHERE target_session=?",
-                               (target,)).fetchone()
-        else:
-            row = conn.execute("SELECT body_json FROM tomorrow_watchlist_provisional ORDER BY target_session DESC LIMIT 1"
-                               ).fetchone()
-    return {"body": json.loads(row[0])} if row else None
+            rows = conn.execute("SELECT body_json FROM tomorrow_watchlist_provisional WHERE target_session=?",
+                                (target,)).fetchall()
+        else:   # a not-built row is only ever the newest target's, so the newest list is within the two newest rows
+            rows = conn.execute("SELECT body_json FROM tomorrow_watchlist_provisional ORDER BY target_session DESC LIMIT 2"
+                                ).fetchall()
+    return [json.loads(r[0]) for r in rows]
+
+
+def read_provisional(ledger, target: str | None = None) -> dict | None:
+    """The provisional list for ``target`` (default: the newest) as {"body"}; None when none. Read only. A not-built
+    record (T-4041) is not a list."""
+    body = next((b for b in _provisional_rows(ledger, target) if b.get("state") != NOT_BUILT), None)
+    return {"body": body} if body is not None else None
+
+
+def read_provisional_try(ledger, target: str | None = None) -> dict | None:
+    """T-4041: the newest record of a failed build (``target``'s, default the newest), {why, tries, built_from, ...};
+    None when the newest row is a list or there is none. Read only."""
+    rows = _provisional_rows(ledger, target)
+    return rows[0] if rows and rows[0].get("state") == NOT_BUILT else None
 
 
 def provisional_title(body: Mapping, now: datetime) -> str:
@@ -555,12 +572,13 @@ def _build_spec(path: Path) -> object:
     return hit[1]
 
 
-def provisional_build(now: datetime, path: Path | None = None) -> dict:
+def provisional_build(now: datetime, path: Path | None = None, failed: Mapping | None = None) -> dict:
     """T-4026 (owner 17 Nov 14:10: "No list yet today. Built shortly before the close" for most of the session): when the
     in-session list is built today, from the jobs loop's own trigger (batches.yaml loop.provisional_watchlist.build_ist,
     a schedule anchor) resolved for today by the session owner (shared.session); only on an OPEN day (a holiday, a
     weekend or an unverified day: not built today). {"at": "HH:MM" | None, "state", "text"}; "built before the close"
-    when the time cannot be known."""
+    when the time cannot be known. T-4041: ``failed`` = today's record of a failed build (read_provisional_try): once
+    the build time has passed the line says why it is not built (state FAILED)."""
     day = now.astimezone(IST).date()
     unknown = {"at": None, "state": "UNKNOWN", "text": "Built before the close"}
     try:
@@ -574,17 +592,23 @@ def provisional_build(now: datetime, path: Path | None = None) -> dict:
         return unknown
     hhmm = at.strftime("%H:%M")
     due = now.astimezone(IST).time().replace(tzinfo=None) < at
+    if not due and failed and failed.get("built_from") == day.isoformat() and failed.get("why"):
+        tries = int(failed.get("tries") or 1)
+        return {"at": hhmm, "state": "FAILED", "tries": tries,
+                "text": f"Due at {hhmm} today, not built: {failed['why']}"
+                        + (f" (tried {tries} times)" if tries > 1 else "")}
     return {"at": hhmm, "state": "DUE" if due else "LATE",
             "text": f"Built at {hhmm} today" if due else f"Due at {hhmm} today, not built yet"}
 
 
 def view(row: dict | None, previous: dict | None, gift: Mapping | None, now: datetime, *, recent: list | None = None,
-         bars: Mapping | None = None, bars_error: str | None = None, provisional: dict | None = None) -> dict:
+         bars: Mapping | None = None, bars_error: str | None = None, provisional: dict | None = None,
+         provisional_try: Mapping | None = None) -> dict:
     """The read shape. ``desk_visible`` only before the list's session opens (shared.session: 09:15 on a regular
     day); in and after that session it is the day's list, said so. ``gift``: market-data's estimate (attached only
     when it is for the list's session). ``recent`` / ``bars``: the stored lists and their recorded day candles, for how
     the last closed list did (``results``). ``provisional``: the newest in-session list (owner 11 Nov 2026,
-    ``shown_list``)."""
+    ``shown_list``); ``provisional_try``: the record of a failed in-session build (T-4041, read_provisional_try)."""
     now = now.astimezone(IST)
     row, is_provisional, changed = shown_list(row, provisional)
     prev = None
@@ -597,7 +621,7 @@ def view(row: dict | None, previous: dict | None, gift: Mapping | None, now: dat
     base = {"label": LABEL, "advisory": ADVISORY, "previous": prev, "decision_support_only": True,
             "results": _results(recent if recent is not None else [r for r in (row,) if r], bars, bars_error, now),
             # T-4026: when today's in-session list is built (Home's empty "next session's list" line)
-            "provisional_build": None if is_provisional else provisional_build(now)}
+            "provisional_build": None if is_provisional else provisional_build(now, failed=provisional_try)}
     if not row:
         return {**base, "state": "NONE", "desk_visible": False, "picks": [], "count": 0, "target_session": None,
                 "title": "Tomorrow's watchlist", "text": "Tomorrow's watchlist: not built yet (it is made after the close)"}
@@ -656,7 +680,8 @@ def read_rows(trading_db, daily_bars=None) -> dict:
         ledger = PaperLedger(ledger_path(trading_db))
         row = read(ledger)
         previous = row if row and row.get("fired") else read(ledger, before=row["body"]["target_session"]) if row else None
-        out = {"row": row, "previous": previous, "provisional": read_provisional(ledger)}
+        out = {"row": row, "previous": previous, "provisional": read_provisional(ledger),
+               "provisional_try": read_provisional_try(ledger)}
     except Exception as exc:  # noqa: BLE001 - display input: unreadable is said, never an empty list
         _log.warning("tomorrow_watchlist_unreadable error=%s", type(exc).__name__)
         return {"error": type(exc).__name__}
@@ -701,5 +726,6 @@ def view_of(rows: Mapping | None, gift: Mapping | None, now: datetime) -> dict:
                 "previous": None, "results": None, "title": "Tomorrow's watchlist",
                 "text": f"Tomorrow's watchlist: could not be read ({why})"}
     out = view(rows.get("row"), rows.get("previous"), gift, now, recent=rows.get("recent"), bars=rows.get("bars"),
-               bars_error=rows.get("bars_error"), provisional=rows.get("provisional"))
+               bars_error=rows.get("bars_error"), provisional=rows.get("provisional"),
+               provisional_try=rows.get("provisional_try"))
     return {**out, "stream_list": stream_view(rows.get("stream_list"), out.get("target_session"), out["desk_visible"])}

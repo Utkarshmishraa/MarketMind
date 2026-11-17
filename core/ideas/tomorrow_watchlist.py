@@ -737,7 +737,13 @@ def main(argv=None) -> int:
                   file=sys.stderr, flush=True)
             return 2
         inputs.pop("now")
-        return provisional.main(store, ledger, now, inputs)
+        # T-4041: its log lines through the one logging path (plain words on the jobs console, the central copy)
+        from shared.observability.client import configure
+        telemetry = configure("BATCH_SCHEDULER")
+        try:
+            return provisional.main(store, ledger, now, inputs)
+        finally:
+            telemetry.close()
     session = date.fromisoformat(args.session) if args.session else store.last_daily_session("NIFTY_50")
     if session is None:
         print("CONFIG: no stored NIFTY 50 close (the ideas service's daily scan has not run here)", file=sys.stderr)
