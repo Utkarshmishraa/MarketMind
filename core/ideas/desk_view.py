@@ -275,7 +275,7 @@ def idea_row(item: dict, lane: str, as_of: Any = None, priority: dict | None = N
     # T-3590: the idea's family code, the key the Desk joins to your Trades results by idea type (never shown as a code)
     row["family"] = family_of(item) or None
     # T-4054: one card per contract (internal, never served): its key and, for an idea the options lane did not make, its
-    # rule in plain words (a lane idea's rules come from the lane log, option_lane.record.agreeing)
+    # rule in plain words (a lane idea's rules come from the lane log, option_lane.agree.agreeing)
     row["contract_key"] = desk_action.contract_key(item)
     if not lane_facts and row["family"]:
         row["rule"] = plain(row["family"].lower().replace("_", " "))
@@ -370,7 +370,7 @@ def one_per_contract(rows: list[dict], agree: dict | None = None) -> list[dict]:
     CE' six times in Info, one row per candle the lane tried it on): one contract and side = one card. The rows that
     share a ``contract_key`` fold into the most urgent one (_lead_order); it keeps its place, band and status, and says
     how many rules agree (a chip on its face) and names them in its details (fact "Rules that agree"; ``agree``: {idea id:
-    names} of the lane's joined signals, option_lane.record.agreeing), and how many signals the contract had today. A row
+    names} of the lane's joined signals, option_lane.agree.agreeing), and how many signals the contract had today. A row
     without a key is never merged. The served order of the kept rows is unchanged (rank sorts later)."""
     agree = agree or {}
     groups: dict[str, list[dict]] = {}

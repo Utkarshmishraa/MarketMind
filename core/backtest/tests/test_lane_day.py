@@ -198,8 +198,8 @@ if __name__ == "__main__":   # one run_day process with the setup judgement pinn
     # T-4054: the day's index level alerts NIFTY26OCT22600CE at 09:20 and that idea still runs at 09:45, so the pinned My
     # strategy signal would join it (one contract = one alert); these tests are about the My strategy's own pricing and
     # report row, so the join is switched off here (its own tests: ideas/tests/test_t4054_one_card_per_contract.py)
-    from ideas.ideas.option_lane import record
-    record.alerted_contract = lambda *args, **kwargs: None
+    from ideas.ideas.option_lane import agree
+    agree.alerted_contract = lambda *args, **kwargs: None
     from ideas.ideas import my_strategies
     from backtest.sandbox import run_day
     my_strategies.scan = pinned_scan

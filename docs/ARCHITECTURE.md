@@ -412,9 +412,9 @@ SETTING_UP = the intake NEW_IDEA of T-3092.
   still sent) is an UPDATE on that alert (`service.contract_alert`; "Ready again, verified at ..." or "Another rule
   agrees on this contract, ..."), no new alert and no sound; only after CLOSED / EXPIRED does a new episode get its own
   alert. The options lane joins a second rule's signal on a contract with a running lane alert at record time
-  (`option_lane.record.alerted_contract`, a SAME_SIDE log row), and Ideas folds every row of one contract into one card
+  (`option_lane.agree.alerted_contract`, a SAME_SIDE log row), and Ideas folds every row of one contract into one card
   (`desk_view.one_per_contract`: a "N rules agree" chip, the names under "Rules that agree" from
-  `record.agreeing`, "Signals today"); (7) the paper-ledger rebuild
+  `agree.agreeing`, "Signals today"); (7) the paper-ledger rebuild
   writes `paper_ledger_revisions` (append-only, old and new value) for every stored figure it changes (a settling OPEN
   row is not a revision; a dropped row is) and the session read labels the row ("Revised 17 Nov: net R was +1.20 R,
   now +0.95 R").

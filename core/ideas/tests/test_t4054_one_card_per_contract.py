@@ -22,7 +22,7 @@ from ideas import desk_view
 from ideas.alerts import lifecycle, service
 from ideas.clock import IST
 from ideas.ideas import desk_action, monitor_cards
-from ideas.ideas.option_lane import check, fire, record
+from ideas.ideas.option_lane import agree, check, fire, record
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_t3266_desk_view import idea, monitor_result
 from shared.contracts.option_contract import Contract
@@ -91,7 +91,7 @@ def test_a_second_rule_on_a_running_contract_joins_it_and_the_card_names_both(st
     assert first["state"] == record.ALERTED
     assert other["state"] == record.SAME_SIDE and other["idea_id"] == first["idea_id"], "old code: a second alert"
     assert other["inbox"] is None
-    names = record.agreeing(store, SESSION)[first["idea_id"]]
+    names = agree.agreeing(store, SESSION)[first["idea_id"]]
     assert len(names) == 2 and names[0] == "Index · staged breakout" and "_" not in names[1]
 
 
@@ -129,7 +129,7 @@ def test_ready_again_updates_the_contract_alert_and_makes_no_new_alert(store):
 
 def test_a_second_idea_ready_on_the_contract_is_an_update_on_its_running_alert(store, monkeypatch):
     ev1 = _decide(store, "t-idx-1000", "STAGED_BREAKOUT", "index", at("10:00:00"))["event_id"]
-    monkeypatch.setattr(record, "alerted_contract", lambda *a, **k: None)   # a second idea on the contract (another path)
+    monkeypatch.setattr(agree, "alerted_contract", lambda *a, **k: None)   # a second idea on the contract (another path)
     ev2 = _decide(store, "t-scn-1015", "OPENING_RANGE", "scenario", at("10:15:00"))["event_id"]
     _pass(store, [_row(store, ev1, 1.25)], at("10:20:00"))
     assert _pass(store, [_row(store, ev1, 1.25)], at("10:20:12")) == {"READY": 1}

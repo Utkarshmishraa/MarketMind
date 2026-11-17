@@ -1126,7 +1126,7 @@ def _lane_row(t: dict) -> dict:
         words = f"Alerted; the idea has ended. {words}".strip()
     elif t.get("failed_check") == "paper":   # 17 Nov 2026: a lane source in paper mode: recorded, never alerted
         status = "Paper"
-    from ideas.ideas.option_lane.record import MY_STRATEGY, rule_name, strategy_names
+    from ideas.ideas.option_lane.agree import MY_STRATEGY, rule_name, strategy_names
     mine = t.get("source") == MY_STRATEGY
     return {"trigger_id": t.get("trigger_id"), "symbol": t.get("symbol"), "tradingsymbol": t.get("tradingsymbol"),
             "side": t.get("side"), "status": status, "words": words,

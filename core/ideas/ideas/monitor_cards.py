@@ -348,11 +348,11 @@ def _lane_setups(store, session: str) -> list[dict]:
 
 
 def _lane_agree(store, session: str) -> dict[str, list[str]]:
-    """T-4054: {idea id: the plain names of the lane rules that agree on its alert} (option_lane.record.agreeing); empty
+    """T-4054: {idea id: the plain names of the lane rules that agree on its alert} (option_lane.agree.agreeing); empty
     when the lane log cannot be read (the cards then name no agreeing rules, nothing else changes)."""
     try:
-        from ideas.ideas.option_lane import record as lane_record
-        return lane_record.agreeing(store, session)
+        from ideas.ideas.option_lane import agree
+        return agree.agreeing(store, session)
     except Exception:  # noqa: BLE001 - names on a card only
         _log.warning("lane_agree_unreadable", exc_info=True)
         return {}

@@ -9,8 +9,7 @@
 
 Duplicates collapse three times: a trigger decided once (alerted or refused) is never decided again (``decided``), the
 inbox and the alert service key on the event id, and (T-3286) a My strategy signal on a stock and side already alerted
-by a My strategy this session joins that alert (``alerted_side``), and (T-4054) a signal of any rule on a contract whose
-lane alert is still running joins that alert (``alerted_contract``). Every text is a label and its numbers.
+by a My strategy joins that alert (``alerted_side``; T-4054: any rule by contract, agree.py). Texts: a label, numbers.
 
 MM-MVP-019 (owner 11 Nov 2026): every alert and every refusal carries its audit (``Decision.audit``, built by the
 runner: regime, scenario, strategy id, config hash, inputs, contract choice, quote and liquidity facts, execution
@@ -28,7 +27,7 @@ from ideas.clock import IST
 from ideas.inbox import ALERT_ONLY
 from ideas.ideas.lifecycle import HOLD_TO_CLOSE, HOLD_TO_NEXT_OPEN, HOLD_UNTIL, holds_overnight, open_idea, stable_id
 from ideas.ideas.messages import IDEA_LINES_KEY, NOT_OFFERED_EVENT, exit_plan_line
-from ideas.ideas.option_lane import paper as lane_paper
+from ideas.ideas.option_lane import agree, paper as lane_paper
 from ideas.ideas.option_lane.check import Verdict, lots
 from ideas.ideas.option_lane.fire import MY_STRATEGY, Trigger
 from ideas.ideas.simulate import contract_payload
@@ -146,77 +145,6 @@ def alerted_side(conn, mode: str, session: str, root: str, side: str) -> str | N
     return None if row is None else row[0]
 
 
-# T-4054 (owner 17 Nov 2026: "Buy SAGILITY NOV 45 CE- multiple such alerts"): one contract = one card and one alert. A
-# signal of ANY source on a contract and side that already has a lane alert running this session (sent or still
-# confirming, and not yet at its own exit: owner 16 Nov "Keep until exit") joins that alert like a same-side My strategy
-# signal: one lane log row naming its idea, no new idea, card or alert. After that alert's own exit (CLOSED / EXPIRED) a
-# new setup on the contract is a new trade and alerts again.
-_ENDED_SQL = ("SELECT COUNT(*) > 0 FROM alert_lifecycle a WHERE a.session=l.session AND a.idea_id=l.idea_id AND"
-              " a.state IN ('CLOSED','EXPIRED')")
-
-
-def alerted_contract(conn, mode: str, session: str, tradingsymbol: str | None) -> str | None:
-    """The idea id of the session's first lane alert on this contract (a lane alert is always a buy) that was sent or is
-    still confirming and has not reached its own exit, or None."""
-    if not tradingsymbol:
-        return None
-    ended = f"({_ENDED_SQL})" if _unsent(conn) != "0" else "0"
-    # the idea itself closed (stop, target, time exit): the store's own record, also where no Desk pass runs (a replay)
-    ended += " OR (SELECT COUNT(*) > 0 FROM ideas i WHERE i.idea_id=l.idea_id AND i.status='CLOSED')"
-    row = conn.execute(f"SELECT idea_id FROM option_lane_log l WHERE mode=? AND session=? AND tradingsymbol=? AND state=?"
-                       f" AND idea_id IS NOT NULL AND NOT {_unsent(conn)} AND NOT ({ended}) ORDER BY fired_at LIMIT 1",
-                       (mode, session, tradingsymbol, ALERTED)).fetchone()
-    return None if row is None else row[0]
-
-
-def rule_name(source: str | None, family: str | None, strategies=None) -> str:
-    """T-4054: a rule's plain name for the card's "rules that agree" line: a My strategy setup by its own name, any other
-    rule by its source's words and its family in lower-case words ("Index · staged breakout"). Never a code."""
-    if source == MY_STRATEGY:
-        found = strategies.by_family(family) if strategies is not None else None
-        return found.name if found is not None else SOURCE_WORDS[MY_STRATEGY]
-    words = SOURCE_WORDS.get(str(source or ""), "")
-    fam = str(family or "").lower().replace("_", " ").strip()
-    return " · ".join(x for x in (words, fam) if x) or "Rule"
-
-
-_NAMES: dict = {}
-
-
-def strategy_names():
-    """The setups file as my_strategies.parse_file reads it, for the rules' names only (every Desk build asks: read again
-    only when the file changed); None when it cannot be read (a My strategy is then named by its source)."""
-    try:
-        import os
-        from pathlib import Path
-        from ideas.ideas import my_strategies
-        path = Path(os.environ.get(my_strategies.CONFIG_ENV) or my_strategies.DEFAULT_CONFIG)
-        stamp = (str(path), path.stat().st_mtime_ns)
-        if _NAMES.get("stamp") != stamp:
-            _NAMES.update(stamp=stamp, settings=my_strategies.parse_file(path))
-        return _NAMES["settings"]
-    except Exception:  # noqa: BLE001 - names only
-        return None
-
-
-def agreeing(store, session: str) -> dict[str, list[str]]:
-    """T-4054: {idea id: the plain names of the rules that agree on its alert, first first}: the rule that alerted and
-    every later signal that joined it (same contract, or a same-side My strategy). One name per rule (a rule firing again
-    on a later close is the same rule)."""
-    strategies = strategy_names()
-    with store.connect() as conn:
-        rows = conn.execute("SELECT idea_id, source, family FROM option_lane_log WHERE mode=? AND session=? AND idea_id IS"
-                            " NOT NULL AND (state=? OR (state=? AND failed_check=?)) ORDER BY fired_at, id",
-                            (store.mode, session, ALERTED, REFUSED, SAME_SIDE_CHECK)).fetchall()
-    out: dict[str, list[str]] = {}
-    for idea_id, source, family in rows:
-        names = out.setdefault(str(idea_id), [])
-        name = rule_name(source, family, strategies)
-        if name not in names:
-            names.append(name)
-    return out
-
-
 def decided_ids(store, session: str) -> dict[str, str]:
     """{trigger id: its failed check when REFUSED, NOT_SENT when ALERTED but its held alert ended never sent, else its
     state} of every trigger of ``session`` with a final decision (one read per close; owner 16 Nov 2026: the check says
@@ -287,8 +215,8 @@ def record(store, d: Decision) -> dict:
             first = alerted_side(conn, store.mode, session.isoformat(), t.root, t.side) if t.source == MY_STRATEGY else None
             words = f"Joins today's {t.root} {t.side} My strategy alert"
             if first is None:   # T-4054: one contract = one alert, whichever rule fired first
-                first = alerted_contract(conn, store.mode, session.isoformat(), getattr(d.contract, "tradingsymbol", None))
-                words = f"Another rule agrees: joins today's {getattr(d.contract, 'tradingsymbol', '')} alert"
+                ts = getattr(d.contract, "tradingsymbol", None)
+                first, words = agree.alerted_contract(conn, store.mode, session.isoformat(), ts), f"Agrees: joins {ts}"
             if first is not None:
                 joined = replace(d, state=REFUSED, words=words,
                                  verdict=Verdict(False, SAME_SIDE_CHECK, True, words, dict(d.verdict.facts) if d.verdict else {}))
