@@ -145,7 +145,8 @@ def test_entry_iv_wins_over_the_solved_one_and_a_live_spot_over_the_close():
     item = held(underlying_ltp=23800.0)
     at_open.attach([item], APPROX, OFF, {"n1": 0.12}, {"NIFTY": {"price": 23700.0, "source": "close"}})
     assert item["at_open"]["inputs"] == {"spot": 23800.0, "spot_source": "live underlying quote (data collector)",
-                                         "spot_kind": "live", "iv": 0.12, "iv_source": at_open.IV_ENTRY}
+                                         "spot_kind": "live", "iv": 0.12, "iv_source": at_open.IV_ENTRY,
+                                         "price_basis": at_open.PRICE_BASIS}   # T-3785: the basis is said
 
 
 def test_stock_and_bank_index_legs_use_their_measured_beta():

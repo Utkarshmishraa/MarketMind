@@ -39,7 +39,7 @@ def test_no_measured_skill_no_works_or_fails_and_no_model_call():
     called = []
     unskilled = {**SCORE, "beats_base": False}
     assert ax.verdict_of(unskilled) is None and "verdict" not in ax.evidence_of(facts(), unskilled)
-    card = ax.explain(facts(), unskilled, call=lambda *a: called.append(a) or "", now=lambda: NOW)
+    card = ax.explain(facts(), unskilled, write=lambda ev: called.append(ev) or "", now=lambda: NOW)
     assert card["verdict"] is None and card["status"] == "unavailable" and not called
 
 
@@ -50,15 +50,15 @@ def good_answer(ev):
 
 
 def caller(content):
-    return lambda model, prompt, timeout: content
+    return lambda evidence: content
 
 
 def test_a_clean_answer_is_shown_with_its_meta_and_the_numeric_verdict():
     ev = ax.evidence_of(facts(), SCORE)
-    card = ax.explain(facts(), SCORE, call=caller(good_answer(ev)), now=lambda: NOW)
+    card = ax.explain(facts(), SCORE, write=caller(good_answer(ev)), now=lambda: NOW)
     assert card["status"] == "ok" and card["validation"]["passed"] and card["why"][0]["cites"] == ["similar"]
     assert card["verdict"]["read"] == "FAILS" and card["verdict"]["works_probability_pct"] == 31
-    assert card["model"] == ax.DEFAULT_TAG and card["prompt_version"].startswith("r3A-") and card["latency_ms"] is not None
+    assert card["model"] == ax.WRITER and card["prompt_version"] == ax.TEMPLATE_VERSION and card["latency_ms"] is not None
     assert card["unknown"] == ["news", "own_chain"] and card["label"] == "AI"
 
 
@@ -66,22 +66,31 @@ def test_the_verdict_cannot_be_overwritten():
     ev = ax.evidence_of(facts(), SCORE)
     flipped = json.loads(good_answer(ev))
     flipped["verdict"] = "WORKS"
-    card = ax.explain(facts(), SCORE, call=caller(json.dumps(flipped)), now=lambda: NOW)
+    card = ax.explain(facts(), SCORE, write=caller(json.dumps(flipped)), now=lambda: NOW)
     assert card["status"] == "rejected" and card["verdict"]["read"] == "FAILS" and card["why"] is None
     assert card["words"].startswith(ax.UNAVAILABLE)
 
 
-def test_an_ai_timeout_keeps_the_verdict_and_says_unavailable():
-    def slow(model, prompt, timeout):
-        raise TimeoutError("no answer")
-    card = ax.explain(facts(), SCORE, call=slow, now=lambda: NOW)
-    assert card["status"] == "unavailable" and card["verdict"]["read"] == "FAILS" and card["words"] == f"{ax.UNAVAILABLE}: TimeoutError"
+def test_t3790_the_note_is_the_code_template_and_passes_every_check():
+    """T-3790 (workstream C, 17 Nov: the template passed every check on 456 real alerts; the language-model explainers
+    did not): the default note is written by the template from the cited facts, the chance kept the right way round.
+    Old code: explain asked the Ollama tag qwen3-8b-explainer-r3:q8_0 (missing from the live store)."""
+    card = ax.explain(facts(), SCORE, now=lambda: NOW)
+    assert card["status"] == "ok" and card["validation"]["passed"] and card["label"] == "AI" and card["model"] == ax.WRITER
+    assert [line["cites"] for line in card["why"]] == [["verdict"], ["base_rate"], ["similar"]]
+    assert card["why"][0]["text"] == ("The second-opinion model gives a 31 % chance that the first target comes before the "
+                                      "stop, so the call is FAILS.")
+    assert "1118 past alerts" in card["why"][1]["text"] and "41.0 %" in card["why"][2]["text"]
+    assert card["unknown"] == ["news", "own_chain"]
+    bare = ax.explain(facts(similar={"status": "UNKNOWN", "reason": "none"}), {**SCORE, "base_rate": None}, now=lambda: NOW)
+    assert bare["status"] == "ok" and len(bare["why"]) == 1 and bare["unknown"] == ["news", "own_chain", "similar"]
+    assert not hasattr(ax, "DEFAULT_TAG") and not hasattr(ax, "MODEL_ENV") and not hasattr(ax, "ARTIFACT")
 
 
 @pytest.mark.parametrize("content", ["not json", '{"verdict": "FAILS"}', '{"verdict":"FAILS","why":[],"unknown":[]}',
                                      '{"verdict":"FAILS","why":[{"text":"x","cites":["made_up"]}],"unknown":[]}'])
 def test_a_malformed_answer_is_rejected(content):
-    card = ax.explain(facts(), SCORE, call=caller(content), now=lambda: NOW)
+    card = ax.explain(facts(), SCORE, write=caller(content), now=lambda: NOW)
     assert card["status"] == "rejected" and card["verdict"]["read"] == "FAILS" and card["why"] is None
 
 
@@ -90,7 +99,7 @@ def test_an_unsupported_number_or_name_is_rejected():
     for text in ("Alerts like this won 77 % of the time.", "RELIANCE alerts like this won 41.0 % of the time."):
         bad = json.loads(good_answer(ev))
         bad["why"][0]["text"] = text
-        card = ax.explain(facts(), SCORE, call=caller(json.dumps(bad)), now=lambda: NOW)
+        card = ax.explain(facts(), SCORE, write=caller(json.dumps(bad)), now=lambda: NOW)
         assert card["status"] == "rejected" and (card["validation"]["unsupported_numbers"] or card["validation"]["unsupported_entities"])
 
 
@@ -98,20 +107,20 @@ def test_trade_wording_is_rejected():
     ev = ax.evidence_of(facts(), SCORE)
     bad = json.loads(good_answer(ev))
     bad["why"][0]["text"] = "Buy now: alerts like this won 41.0 % of the time."
-    assert ax.explain(facts(), SCORE, call=caller(json.dumps(bad)), now=lambda: NOW)["status"] == "rejected"
+    assert ax.explain(facts(), SCORE, write=caller(json.dumps(bad)), now=lambda: NOW)["status"] == "rejected"
 
 
 def test_no_future_data_enters_either_request():
     late_news = facts(news={"status": "OK", "label": "POSITIVE", "read_for": "2026-11-16T10:30:00+05:30"})
     with pytest.raises(ax.FutureData):
-        ax.request_of(late_news, SCORE)
+        ax.evidence_of(late_news, SCORE)
     with pytest.raises(ax.FutureData):
-        ax.request_of(facts(similar={"status": "OK", "win_pct": 41.0, "as_of": "2026-11-17"}), SCORE)
+        ax.evidence_of(facts(similar={"status": "OK", "win_pct": 41.0, "as_of": "2026-11-17"}), SCORE)
     with pytest.raises(ax.FutureData):
-        ax.request_of(facts(outcome={"label": 1}), SCORE)
+        ax.evidence_of(facts(outcome={"label": 1}), SCORE)
     called = []
-    card = ax.explain(late_news, SCORE, call=lambda *a: called.append(a) or "", now=lambda: NOW)
-    assert card["status"] == "unavailable" and not called            # never sent to the model
+    card = ax.explain(late_news, SCORE, write=lambda ev: called.append(ev) or "", now=lambda: NOW)
+    assert card["status"] == "unavailable" and not called            # never written
     snap = {"alert_id": "a1", "facts": late_news, "snapshot_sha": ar.snapshot_sha(late_news), "numeric": SCORE}
     out = ar.predictions([snap], lambda rows: {r["id"]: 0.5 for r in rows}, NOW)
     assert out == [{"alert_id": "a1", "refused": out[0]["refused"]}] and "dated after" in out[0]["refused"]
@@ -125,10 +134,10 @@ def test_a_chain_expiry_is_a_contract_term_not_future_data():
     1,159 of 1,592 real facts bodies on it, so the explainer, the research predictor and the retrain dropped every alert
     with a chain. A later as_of in the same block is still refused."""
     chain = {"status": "OK", "symbol": "NIFTY", "as_of": "2026-11-16T09:58:00+05:30", "expiry": "2026-11-17", "pcr": 1.12}
-    ev = ax.request_of(facts(market_chain=chain), SCORE)["evidence"]
+    ev = ax.evidence_of(facts(market_chain=chain), SCORE)
     assert ev["market_chain"]["expiry"] == "2026-11-17"
     with pytest.raises(ax.FutureData):
-        ax.request_of(facts(market_chain={**chain, "as_of": "2026-11-16T10:05:00+05:30"}), SCORE)
+        ax.evidence_of(facts(market_chain={**chain, "as_of": "2026-11-16T10:05:00+05:30"}), SCORE)
 
 
 def test_every_snapshot_is_scored_agree_or_not_and_a_changed_one_is_refused():
@@ -182,17 +191,9 @@ def test_the_explain_route_needs_the_capability():
         if cap not in granted.get(client, set()):
             raise HTTPException(status_code=403, detail="no")
     second_opinion_routes.register(app, client_guard=lambda: "mia", require_capability=require,
-                                   explain_fn=lambda f, s: ax.explain(f, s, call=caller("not json"), now=lambda: NOW))
+                                   explain_fn=lambda f, s: ax.explain(f, s, write=caller("not json"), now=lambda: NOW))
     web = TestClient(app)
     got = web.post("/v1/second_opinion/explain", json={"facts": facts(), "score": SCORE}).json()
     assert got["status"] == "rejected" and got["verdict"]["read"] == "FAILS"
     granted["mia"] = set()
     assert web.post("/v1/second_opinion/explain", json={"facts": facts(), "score": SCORE}).status_code == 403
-
-
-def test_the_explainer_model_is_config_named(monkeypatch):
-    monkeypatch.delenv(ax.MODEL_ENV, raising=False)
-    assert ax.model_tag() == "qwen3-8b-explainer-r3:q8_0"
-    monkeypatch.setenv(ax.MODEL_ENV, "other:tag")
-    assert ax.model_tag() == "other:tag"
-    assert ax.ARTIFACT["gguf_sha256"] == "642a1b237b8052f022f111c7f97292b0552d03862f2ca72d060abc49b2409504"

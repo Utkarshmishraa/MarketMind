@@ -1,6 +1,7 @@
 """Option facts shared by every service (T-2145, moved from ideas/option_guide.py). INFORMATION ONLY.
 
-Black-Scholes (European approximation, no dividends; MODELLED, not exchange Greeks), the trading-time variance clock,
+Black-Scholes (European; MODELLED, not exchange Greeks) on the expiry's forward (T-3785: option_forward, the one
+parity / future / spot-at-rate forward with its plain-word basis), the trading-time variance clock,
 the round-trip charges and break-even premiums (option_charges, the one formula), time facts of one held or planned
 contract (days to expiry, plan exit, Zerodha MIS square-off, F&O close, theta to the plan exit) and the per-lot profit
 steps. ``load_config`` reads config/option_guide.yaml over the documented defaults plus costs, the event calendar,
@@ -236,6 +237,151 @@ def bs_theta_per_day(spot: float, strike: float, years: float, vol: float, rate:
     carry = rate * strike * math.exp(-rate * years)
     annual = decay - carry * norm_cdf(d2) if side == "CE" else decay + carry * norm_cdf(-d2)
     return annual / DAYS_PER_YEAR
+
+
+# ── The forward an option is priced off (T-3785) ─────────────────────────────
+# An NSE option and the same-expiry future settle on the same number (the underlying's final settlement price on the
+# last trading day: NSE Clearing consolidated circular 001/2020 Part B 4.4.1 and the NSE Clearing "Settlement Price"
+# page, cited in the settings registry under rules.fo_index_final_settlement), so the option's underlying is that
+# expiry's FORWARD, not the spot carried at a rate: the spot leaves out dividends to expiry and the futures basis.
+# Measured 17 Nov 2026 (local-data/reviews/2026-11-17-pricing-model-report.md 3.2): put-call parity error Rs 16 (NIFTY)
+# to Rs 141 (BANKNIFTY) median per strike pair off the spot at the rate, Rs 0.9 to 3.5 off the parity forward; ATM IV
+# off by 0.7 to 1.7 vol points. One forward for the whole code: market-data's chain, the idea engine, trades, research.
+FORWARD_PARITY, FORWARD_FUTURE, FORWARD_SPOT = "PARITY", "FUTURE", "SPOT_AT_RATE"
+PARITY_STRIKES = 3   # the at-the-money call/put pairs whose median gives the parity forward (T-2956)
+FORWARD_WORDS = {   # the plain words a card shows beside every number priced this way
+    FORWARD_PARITY: "priced off this expiry's forward, from its call and put prices (put-call parity)",
+    FORWARD_FUTURE: "priced off this expiry's future",
+    FORWARD_SPOT: "approximate: priced off the spot at the interest rate, not this expiry's forward",
+}
+
+
+def parity_forward(pairs, years: float, rate: float, *, near: float | None = None,
+                   strikes: int = PARITY_STRIKES) -> dict | None:
+    """The forward of one expiry by put-call parity of European options, F = K + (C - P) e^(rT), as the median over
+    ``strikes`` call/put pairs: the strikes nearest ``near`` (the spot) when given, else the pairs whose call and put
+    prices are closest (the at-the-money pairs). ``pairs``: iterable of (strike, call price, put price); a pair without
+    two positive prices is left out. {forward, dispersion (largest minus smallest pair forward), pairs, basis PARITY};
+    None with no pair, no time or a non-positive result. THE one parity forward (was market_data.options.parity_spot,
+    backtest.quant.surface.parity_forward, backtest.tools.fo_iv.forwards and ideas.data_integrity.parity_forward)."""
+    if not years or years <= 0:
+        return None
+    rows = []
+    for k, c, p in pairs:
+        if all(isinstance(v, (int, float)) and math.isfinite(v) for v in (k, c, p)) and c > 0 and p > 0:
+            rows.append((float(k), float(c), float(p)))
+    if not rows:
+        return None
+    if near is not None:
+        rows.sort(key=lambda r: abs(r[0] - float(near)))
+    else:
+        rows.sort(key=lambda r: abs(r[1] - r[2]))
+    vals = sorted(k + (c - p) * math.exp(rate * years) for k, c, p in rows[:max(1, strikes)])
+    mid = len(vals) // 2
+    value = vals[mid] if len(vals) % 2 else (vals[mid - 1] + vals[mid]) / 2
+    if value <= 0:
+        return None
+    return {"forward": value, "dispersion": vals[-1] - vals[0], "pairs": len(vals), "basis": FORWARD_PARITY}
+
+
+class OptionForward:
+    """The forward one expiry's options are priced off, with its basis and plain words. Black-Scholes on the spot-like
+    value F e^(-rT) at rate r is Black-76 on the forward F (the one formula, bs_price), so every pricer keeps its
+    signature and is handed ``underlying(level)`` in place of an index level. The carry from the spot to the forward is
+    an implied yield q (F = S e^((r - q) T)), so an index level L at a remaining time t prices as L e^(-q t); with the
+    spot-at-rate basis q = 0 and every number equals the old spot-at-rate one (labelled approximate)."""
+
+    __slots__ = ("forward", "spot", "years", "rate", "basis", "detail")
+
+    def __init__(self, forward: float, spot: float, years: float, rate: float, basis: str, detail: dict | None = None):
+        if basis not in FORWARD_WORDS:
+            raise ValueError(f"unknown forward basis {basis!r}")
+        self.forward, self.spot, self.years, self.rate = float(forward), float(spot), float(years), float(rate)
+        self.basis, self.detail = basis, dict(detail or {})
+
+    @property
+    def approximate(self) -> bool:
+        return self.basis == FORWARD_SPOT
+
+    @property
+    def label(self) -> str:
+        return FORWARD_WORDS[self.basis]
+
+    @property
+    def carry_yield(self) -> float:
+        """q of F = S e^((r - q) T): dividends and the futures basis as a yield; 0 on the spot-at-rate basis."""
+        if self.approximate or self.years <= 0:
+            return 0.0
+        return self.rate - math.log(self.forward / self.spot) / self.years
+
+    def underlying(self, level: float, years: float | None = None) -> float:
+        """The value to hand a Black-Scholes call (bs_price, implied_vol, bs_delta, ...) for the index level ``level``
+        with ``years`` left (default: now)."""
+        t = self.years if years is None else max(float(years), 0.0)
+        return float(level) * math.exp(-self.carry_yield * t)
+
+    def level_of(self, underlying: float | None, years: float | None = None) -> float | None:
+        """The index level whose ``underlying`` value is this one (the inverse of ``underlying``)."""
+        if underlying is None:
+            return None
+        t = self.years if years is None else max(float(years), 0.0)
+        return float(underlying) * math.exp(self.carry_yield * t)
+
+    def delta(self, level: float, strike: float, years: float, vol: float, side: str) -> float:
+        """Delta per point of the index (Black-Scholes delta on the underlying value x e^(-qT))."""
+        return bs_delta(self.underlying(level, years), strike, years, vol, self.rate, side) * math.exp(-self.carry_yield * years)
+
+    def gamma(self, level: float, strike: float, years: float, vol: float) -> float:
+        """Gamma per point of the index squared."""
+        return bs_gamma(self.underlying(level, years), strike, years, vol, self.rate) * math.exp(-2 * self.carry_yield * years)
+
+    def theta_per_day(self, level: float, strike: float, years: float, vol: float, side: str) -> float:
+        """Calendar-day theta with the carry: Black-Scholes-Merton theta at yield q (q = 0: bs_theta_per_day)."""
+        s = self.underlying(level, years)
+        base = bs_theta_per_day(s, strike, years, vol, self.rate, side)
+        q = self.carry_yield
+        if not q:
+            return base
+        d1, _ = _d1_d2(s, strike, years, vol, self.rate)
+        extra = q * s * norm_cdf(d1) if side == "CE" else -q * s * norm_cdf(-d1)
+        return base + extra / DAYS_PER_YEAR
+
+    def as_dict(self) -> dict:
+        return {"forward": round(self.forward, 2), "spot": round(self.spot, 2), "basis": self.basis,
+                "label": self.label, "approximate": self.approximate, **self.detail}
+
+    def __repr__(self) -> str:
+        return f"OptionForward({self.forward:.2f}, basis={self.basis})"
+
+
+def option_forward(*, spot: float, years: float, rate: float, pairs=None, future: float | None = None,
+                   parity_spot: float | None = None) -> OptionForward | None:
+    """THE forward of one expiry, in this order: put-call parity of that expiry's fresh call/put prices (``pairs``, the
+    caller passes only quotes it holds as fresh; or ``parity_spot``, the parity value e^(-rT) F that market-data's chain
+    already computed for the same expiry, its ``iv_spot``), else the same-expiry future price (``future``), else the
+    spot carried at the rate, labelled approximate. None without a positive spot or time."""
+    if not (isinstance(spot, (int, float)) and spot > 0 and years and years > 0):
+        return None
+    par = parity_forward(pairs, years, rate, near=spot) if pairs is not None else None
+    if par is not None:
+        return OptionForward(par["forward"], spot, years, rate, FORWARD_PARITY,
+                             {"pairs": par["pairs"], "dispersion": round(par["dispersion"], 2)})
+    if isinstance(parity_spot, (int, float)) and parity_spot > 0:
+        return OptionForward(parity_spot * math.exp(rate * years), spot, years, rate, FORWARD_PARITY)
+    if isinstance(future, (int, float)) and future > 0:
+        return OptionForward(future, spot, years, rate, FORWARD_FUTURE)
+    return OptionForward(spot * math.exp(rate * years), spot, years, rate, FORWARD_SPOT)
+
+
+def chain_forward(chain: dict | None, *, expiry, spot: float, years: float, rate: float) -> OptionForward:
+    """The forward of ``expiry`` from a market-data option chain payload (its ``iv_spot``, the parity value of the
+    chain's own expiry, T-2956) when the chain is of that expiry; else spot at rate (approximate). ``expiry``: a date
+    or an ISO day."""
+    day = expiry.isoformat() if hasattr(expiry, "isoformat") else str(expiry or "")
+    iv_spot = None
+    if isinstance(chain, dict) and str(chain.get("expiry") or "")[:10] == day[:10]:
+        iv_spot = _num(chain.get("iv_spot"))
+    return option_forward(spot=spot, years=years, rate=rate, parity_spot=iv_spot)
 
 
 # ── helpers ──────────────────────────────────────────────────────────────────

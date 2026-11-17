@@ -24,7 +24,7 @@ export type {StatTileProps} from './StatTile';
 export {default as StatusChip, CHIP_STATES} from './StatusChip';
 export type {StatusChipProps, ChipState} from './StatusChip';
 export {default as DataTable} from './DataTable';
-export type {Column, DataTableProps, SortState} from './DataTable';
+export type {Column, ColumnGroup, DataTableProps, SortState} from './DataTable';
 export {EmptyState} from './EmptyState';
 export type {EmptyStateProps} from './EmptyState';
 export {default as ErrorState} from './ErrorState';

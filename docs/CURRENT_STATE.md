@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `d1f2acbf` | 17 Nov 03:39 IST | deploy/gate of d1f2acbf, check passed |
-| broker | `d1f2acbf` | 17 Nov 03:39 IST | deploy/gate of d1f2acbf, check passed |
+| ai | `68dcc00c` | 17 Nov 05:43 IST | deploy/gate of 68dcc00c (record says deploying) |
+| broker | `68dcc00c` | 17 Nov 05:43 IST | deploy/gate of 68dcc00c (record says deploying) |
 | collector | `d1f2acbf` | 17 Nov 03:41 IST | deploy collector d1f2acbf, check passed |
-| ideas | `d1f2acbf` | 17 Nov 03:39 IST | deploy/gate of d1f2acbf, check passed |
-| jobs | `d1f2acbf` | 17 Nov 03:39 IST | deploy/gate of d1f2acbf, check passed |
-| market-data | `d1f2acbf` | 17 Nov 03:39 IST | deploy/gate of d1f2acbf, check passed |
-| trades | `d1f2acbf` | 17 Nov 03:39 IST | deploy/gate of d1f2acbf, check passed |
-| web | `d1f2acbf` | 17 Nov 03:39 IST | deploy/gate of d1f2acbf, check passed |
+| ideas | `68dcc00c` | 17 Nov 05:43 IST | deploy/gate of 68dcc00c (record says deploying) |
+| jobs | `68dcc00c` | 17 Nov 05:43 IST | deploy/gate of 68dcc00c (record says deploying) |
+| market-data | `68dcc00c` | 17 Nov 05:43 IST | deploy/gate of 68dcc00c (record says deploying) |
+| trades | `68dcc00c` | 17 Nov 05:43 IST | deploy/gate of 68dcc00c (record says deploying) |
+| web | `68dcc00c` | 17 Nov 05:43 IST | deploy/gate of 68dcc00c (record says deploying) |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 17 Nov 05:25 IST · `7687faaf` · not deployed: the deploy stopped · jobs at 7687faaf; no ticket names this commit
 - 17 Nov 03:41 IST · `d1f2acbf` · collector deployed, check passed · collector at d1f2acbf; no ticket names this commit
-- 17 Nov 03:39 IST · `d1f2acbf` · deployed, check passed · T-3716, T-3728, T-3730, T-3735, T-3747, T-3748, T-3781, T-3785, T-3787, T-3789
+- 17 Nov 03:39 IST · `d1f2acbf` · deployed, check passed · T-3716, T-3728, T-3730, T-3735, T-3747, T-3748, T-3781, T-3787, T-3789, T-3793
 - 16 Nov 21:32 IST · `8e77c521` · deployed, check passed · T-3714, T-3726, T-3727, T-3729
 - 16 Nov 19:21 IST · `fc2185c7` · collector deployed, check passed · collector at fc2185c7; no ticket names this commit
-- 16 Nov 19:19 IST · `fc2185c7` · deployed, check passed · T-3084, T-3088, T-3259, T-3385, T-3416, T-3473, T-3474, T-3486, T-3488, T-3491, T-3492, T-3493, T-3494, T-3498, T-3499, T-3506, T-3510, T-3523, T-3542, T-3558, T-3561, T-3566, T-3577, T-3585, T-3601, T-3616, T-3618, T-3619, T-3638, T-3652, T-3732
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (49):
@@ -33,13 +33,13 @@
 - T-3421 P0 (in progress): OWNER DECISION record + design: live GTT placement on Account A only (automatic within hard size/loss limits,…
 - T-3726 P0 (in review): an option alert's plan stop never risks more than 35% of its premium; 1 tick slippage by default
 - T-3736 P0 (todo): Phase 0 live-check sweep 17-20 Nov: every fixed and deployed ticket checked live once, evidence recorded
-- T-3739 P0 (todo): Trades: account A closed total matches its fills (shows +4.23 lakh, the fills support +3.35 lakh)
+- T-3739 P0 (in review): Trades: account A closed total matches its fills (shows +4.23 lakh, the fills support +3.35 lakh)
 - T-3394 P1 (todo): OWNER DECISION next week: separate, switched-off order service for live tests (per-trade owner approval, hard…
 - T-3647 P1 (todo): Training and job logs in plain words (owner 15 Nov: logs must always be user-understandable)
 - T-3673 P1 (in progress): FABLE FULL REVIEW + FUTURE ROADMAP: one ticket holding every future requirement (owner 16 Nov)
 - T-3714 P1 (in review): WORKSTREAM A · backtest correctness before any optimisation (owner 16 Nov)
 - T-3715 P1 (in progress): WORKSTREAM B · research for option buying: target-before-stop, implied vs forecast volatility, time-of-day, j…
-- T-3721 P1 (in progress): WORKSTREAM B · ideas in every market condition: coverage matrix, then calibrated rules (owner 16 Nov)
+- T-3721 P1 (in review): WORKSTREAM B · ideas in every market condition: coverage matrix, then calibrated rules (owner 16 Nov)
 - T-3727 P1 (in review): breakouts and breakdowns on every index, both sides, each on its own trend (index watch)
 - T-3728 P1 (in review): UI refinement of every page: one design, Ideas by kind, one alert surface, Home index switcher
 - T-3729 P1 (in review): new idea kinds: hedges for holdings and the portfolio, single-leg option sell ideas, holding review on Ideas
@@ -49,17 +49,19 @@
 - T-3735 P1 (in review): Performance program: every slow read and page back under its budget for 5 sessions in a row
 - T-3737 P1 (todo): Data and capture correctness program: repairs, BSE as a first-class market, capture capacity on two keys, col…
 - T-3738 P1 (todo): News facts honest on screen: one symbol rule from the resolver, and an alert when an official source goes emp…
-- T-3740 P1 (todo): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
+- T-3740 P1 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
 - T-3741 P1 (todo): Execution cost measured per alert: bid, ask and depth at fire and +10/+30/+60 s, the owner's real fill, and a…
 - T-3743 P1 (todo): Automate the lead's manual steps: in-session live checks, DONE proposals, perf auto-close, night cleanup, bac…
 - T-3745 P1 (todo): Retire the NSE and BSE website API calls and yfinance in broker; candles from Kite only
 - … and 24 more (Development page)
 
-**Waits on the owner** (1; the Development page's Needs you rule):
+**Waits on the owner** (3; the Development page's Needs you rule):
 
 - D-38 (todo): Owner: GitHub branch rules for main and develop (PR required, no force push or delete)
+- T-3740 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
+- T-3785 (in review): option pricing model: validated pricer, volatility surface per index, model-vs-market read
 
-**In-session checks pending** (16; open tickets whose notes say Monday or in session):
+**In-session checks pending** (15; open tickets whose notes say Monday or in session):
 
 - T-3716 (in review): WORKSTREAM C · AI and model tuning on evidence: numeric model report, 50-case review, error review, live-fact…
 - T-3728 (in review): UI refinement of every page: one design, Ideas by kind, one alert surface, Home index switcher
@@ -67,16 +69,15 @@
 - T-3733 (in progress): every file has one role: remove unused files, dead routes, duplicates and old names (MIA, AIAD); split the si…
 - T-3734 (todo): P0S1 · /P1: production-readiness actions from the two committees (alerts reach the owner off-screen, restore…
 - T-3735 (in review): Performance program: every slow read and page back under its budget for 5 sessions in a row
-- T-3740 (todo): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
+- T-3740 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
 - T-3743 (todo): Automate the lead's manual steps: in-session live checks, DONE proposals, perf auto-close, night cleanup, bac…
 - T-3747 (in review): Market mood per index and per stock: a labelled read built from measurable parts, shown with each part and it…
 - T-3748 (in review): Mood parts from data we hold: option positioning on all 9 indices and F&O stocks, breadth for every index, se…
 - T-3754 (todo): Production gate record: two clean weeks of sessions, the readiness checklist all PASS, a final outside review
 - T-3781 (in review): Kite history is fetched once and only appended: one shared missing-range helper, empty answers remembered
-- T-3785 (in review): option pricing model: validated pricer, volatility surface per index, model-vs-market read
 - T-3787 (in review): CUSTOM strategy family for every index and stock group: built from what our own data supports, kept tuning on…
 - T-3789 (in review): backups and storage: honest copy status, restore proven from E:, raw capture kept short on D: behind verified…
-- T-3792 (todo): Trades recovery card and News price reaction read no recorded day bars after a market-data restart until an i…
+- T-3792 (in review): Trades recovery card and News price reaction read no recorded day bars after a market-data restart until an i…
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in

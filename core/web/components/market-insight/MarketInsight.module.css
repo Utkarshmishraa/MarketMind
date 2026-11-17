@@ -10,7 +10,7 @@
 .headerGroup { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .notice { font-size: var(--f14); color: var(--muted); padding: 6px 10px; border: 1px dashed var(--border-strong); border-radius: var(--radius); }
 
-.btnGroup { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 2px; border-radius: var(--radius); background: var(--surface-soft); }
+.btnGroup { display: inline-flex; flex-wrap: wrap; max-width: 100%; min-width: 0; gap: 4px; padding: 2px; border-radius: var(--radius); background: var(--surface-soft); }
 .btn { border: 1px solid var(--chip-border); background: var(--chip-bg); color: var(--text); border-radius: var(--r-control);
   padding: 4px 10px; font-size: var(--f14); font-weight: 600; cursor: pointer; white-space: nowrap; }
 .btn[aria-pressed='true'] { border-color: var(--accent); background: var(--buy-bg); color: var(--accent); }
@@ -52,7 +52,6 @@
    in 329): on a phone the chain shows each side's main figure only, and the compact tables take the screen's width.
    The chain is the Option chain's own full-width table (one-design.json allow); the compact tables follow it here. */
 @media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
-  .groupedTable [data-col-rank]:not([data-col-rank='0']) { display: none; }
   .table th, .table td { padding-inline: var(--space); }
   .compactTable th:first-child, .compactTable td:first-child { width: auto; }
   .compactTable :global(.ui-chip) { white-space: normal; }
@@ -64,9 +63,6 @@
 /* owner 16 Nov 2026: a figure in the number stack with tabular digits, right-aligned by its column */
 .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .table td { font-variant-numeric: tabular-nums; }
-/* T-3681: the grouped chain's two header rows stay in view together (the whole thead is sticky, not each th) */
-.groupedTable thead { position: sticky; top: 0; z-index: 2; }
-.groupedTable thead th { position: static; }
 .atmRow td { background: var(--watch-bg); }
 .itmCall { background: var(--buy-bg); }
 .itmPut { background: var(--sell-bg); }

@@ -273,7 +273,7 @@ def option_inputs(item: dict, entry_vol, spots: dict, now: datetime, rate: float
     these fields, never by reading the source sentence): the
     collector's live underlying price, else market-data's last price (``spots``); the entry IV, else the IV solved from
     the leg's own last option price at that spot. Missing pieces keep their reason."""
-    leg, inputs = dict(item), {}
+    leg, inputs = dict(item), {"price_basis": PRICE_BASIS}
     spot = to_float(item.get("underlying_ltp"))
     if spot and spot > 0:
         inputs.update(spot=spot, spot_source="live underlying quote (data collector)", spot_kind="live")
@@ -347,8 +347,12 @@ def needed_spots(items: list[dict]) -> set[str]:
 
 
 UNDERLYING_AT_LABEL = "model estimate"
+# T-3785: trades has no fresh call/put pair or future of the leg's expiry, and the entry IV it reuses was solved on the
+# spot at the rate by the idea engine, so its option numbers stay on that basis and say so (approximate).
+PRICE_BASIS = option_facts.FORWARD_WORDS[option_facts.FORWARD_SPOT]
 UNDERLYING_AT_BASIS = ("the underlying level at which the option's Black-Scholes price equals the level (inverted at "
-                       "the time now and the IV shown, shared.contracts.option_facts); changes with IV and time")
+                       "the time now and the IV shown, shared.contracts.option_facts); changes with IV and time; "
+                       + PRICE_BASIS)
 
 
 def _ladder_prices(item: dict) -> list[float]:
