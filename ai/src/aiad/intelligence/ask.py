@@ -17,6 +17,12 @@ paths the owner weighs as known facts and risks, choosing neither (trade_desk.AS
 The conversation is kept in ai's own database (``ask_messages``, append-only, deleted after the retention window,
 T-2502: AIAD_ASK_MESSAGES_DAYS, 30 by default), never in the browser: a few earlier
 turns are sent with a follow-up so "and its news?" knows the subject.
+
+T-3808 (owner 17 Nov: "tell me about target and sl" answered about SBIN): a card about the owner's own open positions
+and live ideas (``subject: own``) is explained in two to four sentences with no library search; every sentence is tidied
+(ISO times in the app's words, no stray citation markers) and a clumsy one (a facts heading leaked into the prose) is
+dropped. An answer about your own trades that fails a check or is clumsy is replaced whole by sentences MarketMind
+writes in code from the same figures (ask_own.template_sentences), labelled as MarketMind's, never as AI.
 """
 from __future__ import annotations
 
@@ -27,7 +33,7 @@ from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from aiad.intelligence import grounding, library, trade_desk
+from aiad.intelligence import ask_own, grounding, library, trade_desk
 from aiad.intelligence.contracts import IntelligenceRequest, IntelligenceResult
 from aiad.intelligence.safety import check_context, forbidden_content
 from aiad.storage import runtime_settings
@@ -92,17 +98,42 @@ def sentence_problem(sentence: str, evidence: Any) -> str | None:
     return None
 
 
+CLUMSY = "a sentence read like a facts heading"
+
+
+def model_sentences(text: str) -> list[str]:
+    """The model's sentences, plain field names, tidied (T-3808), empty ones left out."""
+    return [t for t in (ask_own.tidy(s) for s in split_sentences(trade_desk.plain_field_names(text))) if t]
+
+
 def checked_sentences(text: str, evidence: Any) -> tuple[list[str], str | None]:
-    """(sentences that passed, in order; the withheld line when one failed). Nothing after a failed sentence is kept."""
+    """(sentences that passed, in order; the withheld line when one failed). Nothing after a failed sentence is kept.
+    T-3808: a clumsy sentence is dropped (about your own trades it fails the answer: ``CLUMSY``)."""
     passed: list[str] = []
-    for sentence in split_sentences(trade_desk.plain_field_names(text)):
+    for sentence in model_sentences(text):
         if is_gap_sentence(sentence):   # T-3045: the one gaps line says it
+            continue
+        if ask_own.clumsy(sentence):
+            if evidence.get("own_question"):
+                return passed, CLUMSY
             continue
         problem = sentence_problem(sentence, evidence)
         if problem:
             return passed, problem
         passed.append(sentence)
     return passed, None
+
+
+def own_answer(sentences: list[str], withheld: str | None, evidence: dict[str, Any]) -> tuple[list[str], bool]:
+    """T-3808: (the sentences of an answer about your own trades, written by code?). The model's when two to four clean
+    sentences passed every check; otherwise MarketMind's own sentences from the figures (each still checked)."""
+    if not withheld and 1 <= len(sentences) <= OWN_MAX_SENTENCES:
+        return sentences, False
+    built = [s for s in ask_own.template_sentences(evidence.get("facts") or {}) if not sentence_problem(s, evidence)]
+    return built, True
+
+
+OWN_MAX_SENTENCES = 4
 
 
 # T-2458: the words a sentence must share with a library row (besides a figure) for that row to be cited; a few
@@ -143,7 +174,10 @@ def split_facts(items: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
 
 
 def gaps_line(evidence: dict[str, Any]) -> str | None:
-    """The one short line for everything missing, written by code."""
+    """The one short line for everything missing, written by code (T-3808: about your own trades, what the card could
+    not answer)."""
+    if evidence.get("own_question"):
+        return evidence.get("not_answered") or None
     gaps = evidence.get("facts_not_available") or []
     return f"Not available right now: {', '.join(gaps)}." if gaps else None
 
@@ -217,6 +251,16 @@ def evidence_for(question: str, subject: str | None, facts: dict[str, Any], earl
     items = facts.get("items") if isinstance(facts.get("items"), dict) else {k: v for k, v in facts.items()
                                                                               if k not in ("symbol",)}
     present, gaps = split_facts(items)
+    if ask_own.is_own(facts):   # T-3808: only the facts that answer; what cannot be answered is said once, by code
+        evidence = {"purpose": trade_desk.ASK_PURPOSE, "note": NOTE, "own_question": True,
+                    "data_mode": facts.get("data_mode") or trade_desk.LIVE_LABEL, "session": facts.get("session"),
+                    "subject": ask_own.OWN_SUBJECT, "facts_as_of": ask_own.app_time(facts.get("as_of")),
+                    "facts": ask_own.own_evidence(facts, present)}
+        if facts.get("not_answered"):
+            evidence["not_answered"] = str(facts["not_answered"])
+        if earlier:
+            evidence["earlier_in_this_conversation"] = earlier
+        return evidence
     contract = facts.get("contract")
     evidence: dict[str, Any] = {
         "purpose": trade_desk.ASK_PURPOSE,   # T-2458: the runner answers with Ask's own prompt (trade_desk.ASK_SYSTEM)
@@ -255,10 +299,13 @@ def _prepare(conn: sqlite3.Connection, client: str, question: str, facts: Any, c
     except ContextRejected as exc:
         return {**turn, "rejected": str(exc)}
     earlier = history(conn, turn["conversation_id"], client)
-    if turn["subject"] is None:
+    own = ask_own.is_own(facts)
+    if turn["subject"] is None and not own:   # T-3808: a question about your own trades never takes an earlier subject
         turn["subject"] = next((t["subject"] for t in reversed(earlier) if t.get("subject")), None)
     rows, sources, retrieval = [], [], {"used": False, "reason": "no library search on this machine"}
-    if search is not None:   # T-2453: every share or index the question names, else the market's own stories
+    if own:
+        retrieval = {"used": False, "reason": "a question about your own trades: no library search"}
+    elif search is not None:   # T-2453: every share or index the question names, else the market's own stories
         symbols, market = library.ask_symbols(turn["subject"], question)
         rows, sources, retrieval = library.retrieve_for(symbols, search, now or datetime.now(UTC), market=market,
                                                         history=library.asks_for_history(question))
@@ -286,12 +333,19 @@ def answer(conn: sqlite3.Connection, client: str, question: str, facts: dict[str
     base.update(sources=sources, retrieval=retrieval, provider=provider, seconds=result.usage.seconds)
     lead = [ADVICE_LINE] if asks_for_advice(question) else []
     text = (result.result or {}).get("text") if result.status == "ok" and isinstance(result.result, dict) else None
-    if not isinstance(text, str) or not text.strip():
+    if (not isinstance(text, str) or not text.strip()) and evidence.get("own_question"):
+        text = ""   # T-3808: no model answer about your own trades: MarketMind's own sentences from the figures
+    elif not isinstance(text, str) or not text.strip():
         reason = (result.withheld or {}).get("reason") or "; ".join(result.warnings[:2]) or "the AI gave no answer"
         remember(conn, conversation_id, client, subject, question, [], reason, provider["name"], provider["model"])
         return {**base, "available": False, "reason": reason, "sentences": lead,
                 "citations": [{"sources": [], "facts": []} for _ in lead]}
     sentences, withheld = checked_sentences(text, evidence)
+    if evidence.get("own_question"):
+        sentences, by_code = own_answer(sentences, withheld, evidence)
+        if by_code:
+            withheld, provider = None, ask_own.CODE_PROVIDER
+            base["provider"] = provider
     line = gaps_line(evidence) if not withheld else None   # a withheld answer ends with its own line
     written = len(sentences)
     if line:
@@ -347,6 +401,9 @@ def answer_stream(conn: sqlite3.Connection, client: str, question: str, facts: d
            "sources": sources, "retrieval": retrieval, "advisory": True}
     sent: list[str] = []
     index = 0
+    if evidence.get("own_question"):   # T-3808: judged whole (a clumsy answer is replaced whole), then sent
+        yield from _own_stream(conn, client, turn, stream, run)
+        return
     if asks_for_advice(question):
         yield {"type": "sentence", "index": index, "text": ADVICE_LINE, "citation": {"sources": [], "facts": []}}
         index += 1
@@ -373,7 +430,8 @@ def answer_stream(conn: sqlite3.Connection, client: str, question: str, facts: d
                 parts = split_sentences(trade_desk.plain_field_names(buffer))
                 for sentence in parts[seen:-1]:               # every complete sentence not yet judged
                     seen += 1
-                    if is_gap_sentence(sentence):             # T-3045: the one gaps line says it
+                    sentence = ask_own.tidy(sentence)
+                    if not sentence or is_gap_sentence(sentence) or ask_own.clumsy(sentence):   # T-3045 / T-3808
                         continue
                     withheld = problem_of(sentence, inputs)
                     if withheld:
@@ -401,7 +459,8 @@ def answer_stream(conn: sqlite3.Connection, client: str, question: str, facts: d
     if withheld is None:
         tail = split_sentences(trade_desk.plain_field_names(buffer))[seen:]
         for sentence in tail:
-            if is_gap_sentence(sentence):
+            sentence = ask_own.tidy(sentence)
+            if not sentence or is_gap_sentence(sentence) or ask_own.clumsy(sentence):
                 continue
             withheld = problem_of(sentence, inputs)
             if withheld:
@@ -426,3 +485,54 @@ def answer_stream(conn: sqlite3.Connection, client: str, question: str, facts: d
              (provider or {}).get("name"), (provider or {}).get("model"))
     yield {"type": "done", "conversation_id": conversation_id, "available": bool(sent), "reason": reason,
            "withheld": withheld, "provider": provider, "seconds": seconds}
+
+
+def _own_stream(conn: sqlite3.Connection, client: str, turn: dict[str, Any], stream: StreamRun,
+                run: Run) -> Iterator[dict[str, Any]]:
+    """T-3808: an answer about your own trades, streamed as whole checked sentences: the model's text is read to its
+    end (it is short), judged whole, and either its two to four clean sentences or MarketMind's own sentences from the
+    figures are sent, then ``done`` with the provider that wrote them."""
+    from aiad.intelligence import runner
+
+    question, conversation_id, subject, evidence, req = (turn["question"], turn["conversation_id"], turn["subject"],
+                                                         turn["evidence"], turn["req"])
+    text, provider, result, inputs, wrote = "", None, None, None, False
+    gen = stream(req)
+    try:
+        for kind, value in gen:
+            if kind == "inputs":
+                inputs = value
+            elif kind == "model":
+                provider = _local_provider(value)
+            elif kind == "token":
+                text, wrote = text + value, True
+            elif kind == "result":
+                result = value
+    finally:
+        gen.close()
+    if not wrote and not (inputs is None and result is not None):   # nothing streamed: the job path answers
+        result = run(req)
+        provider = provider_of(result)
+        got = (result.result or {}).get("text") if result.status == "ok" and isinstance(result.result, dict) else None
+        text = got if isinstance(got, str) else ""
+    sentences, withheld = checked_sentences(text, evidence)
+    if not withheld and inputs is not None:
+        bad = next((s for s in sentences if runner.desk_problems(s, *inputs, whole=False)), None)
+        withheld = WITHHELD_CHECK if bad else None
+    sentences, by_code = own_answer(sentences, withheld, evidence)
+    if by_code:
+        provider = ask_own.CODE_PROVIDER
+    elif result is not None:
+        provider = provider or provider_of(result)
+    line = gaps_line(evidence)
+    out = [*sentences, *([line] if line else [])]
+    for index, sentence in enumerate(out):
+        cite = (citations_for(sentence, evidence["facts"], []) if index < len(sentences)
+                else {"sources": [], "facts": []})
+        yield {"type": "sentence", "index": index, "text": sentence, "citation": cite}
+    reason = None if out else "no open position or live idea could be described"
+    remember(conn, conversation_id, client, subject, question, out, reason, (provider or {}).get("name"),
+             (provider or {}).get("model"))
+    yield {"type": "done", "conversation_id": conversation_id, "available": bool(out), "reason": reason,
+           "withheld": None, "provider": provider,
+           "seconds": result.usage.seconds if result is not None and not by_code else None}

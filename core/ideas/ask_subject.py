@@ -1,0 +1,136 @@
+"""T-3808 (owner 17 Nov 2026: "tell me about target and sl" was answered about SBIN, the panel's sticky subject): what an
+Ask question is about, by plain word rules (no AI), and the owner's own open positions and live ideas as served.
+
+Subject, in order:
+  1. a contract named in the question or the subject (ask_contract.find_contract, T-3045): that contract;
+  2. a question about a trade's levels or state (target, stop / sl, entry, exit, my trade / position, P&L, keeps, R):
+     the owner's open positions and live ideas ("own"), narrowed to the share or index the QUESTION names when it
+     names one ("sl of nifty"); the panel's subject (the About box, often carried silently from a page) narrows only
+     when one of them is on it;
+  3. a share or index named in the question (any case: "nifty", "SBIN"), else the panel's subject: that symbol;
+  4. a question naming nothing: the market when its words are about the market, else one short clarifying question
+     with the open positions and live ideas as choices (never a silent default symbol).
+"sl" is stop-loss, never a symbol; "idea" is a word, never the share IDEA, unless written in capitals.
+
+Every figure of a position block is the trades service's own (GET /api/trades/personal/view, the Trades page's one read:
+trades/view_parts.open_row); an idea's are the idea store's. Nothing here computes a figure, places, modifies or cancels
+an order, or approves a trade."""
+from __future__ import annotations
+
+import re
+from typing import Any, Callable
+
+from shared.contracts import kite_names
+
+# a question about a trade's own levels or state
+_OWN = re.compile(r"\b(?:targets?|tgts?|stop[\s-]?loss(?:es)?|stops?|sls?|entry|entries|exits?|exit\s+plan|"
+                  r"my\s+(?:trades?|positions?|options?|calls?|puts?|ideas?|plan)|positions?|open\s+trades?|"
+                  r"p\s*&\s*l|pnl|p/l|profit|loss|keeps?|r\s+multiple|trail(?:ing)?)\b", re.IGNORECASE)
+_R = re.compile(r"\b\d*(?:\.\d+)?R\b")   # "1.5R", "what R" (capital R only)
+# a question about the market as a whole (the NIFTY read stays the answer)
+_MARKET = re.compile(r"\b(?:market|markets|index|indices|sector|sectors|nifty|banknifty|sensex|finnifty|midcpnifty|vix|"
+                     r"global|today|news|trend|mood|fii|dii|breadth|gift)\b", re.IGNORECASE)
+_TOKEN = re.compile(r"[A-Za-z0-9&_.-]+")
+# never a symbol when written in small letters (English words that are also F&O names), nor "SL" in any case
+_WORDS = frozenset({"IDEA", "IDEAS", "SL", "SLS", "TGT", "R", "ABOUT", "TELL", "ME", "MY", "AND", "THE", "WHAT", "HOW",
+                    "TARGET", "TARGETS", "STOP", "ENTRY", "EXIT", "TRADE", "TRADES", "POSITION", "POSITIONS", "NOW", "IS",
+                    "OF", "ON", "FOR", "IT", "TODAY", "PLAN", "CALL", "PUT", "OPTION", "OPTIONS", "MARKET", "NEWS",
+                    "I", "A", "AI", "IS", "OI", "PCR", "NSE", "BSE", "F&O", "FNO", "ATM", "CE", "PE", "IST", "WHY",
+                    "SEBI", "RBI", "US", "GDP", "LTP", "ARE", "ANY", "ALL", "BOTH", "SHOW", "GIVE", "WHERE", "WHEN"})
+_NEVER = frozenset({"SL", "SLS", "TGT", "R", "P&L", "PNL"})
+
+OPEN_IDEA_STATUSES = ("TRIGGERED", "ACTIVE", "T1", "T2", "T3")   # ideas.ideas.picks.OPEN_STATUSES: entered, not ended
+CLARIFY_NONE = "You have no open trade and no live idea right now. Which share, index or contract do you mean?"
+CLARIFY_PICK = "Which one do you mean?"
+POSITION_SOURCE = "Trades service: your open positions (the Trades page's figures)"
+IDEA_SOURCE = "MarketMind ideas: open ideas of the latest session"
+POSITION_FIELDS = ("name", "symbol", "underlying", "side", "product", "qty", "lots", "entry", "now", "stop",
+                   "target", "word", "keep", "risk", "plan_exit", "expired", "help", "opened_at", "stop_of")
+
+
+def asks_about_own(question: str | None) -> bool:
+    text = str(question or "")
+    return bool(_OWN.search(text) or _R.search(text))
+
+
+def asks_about_market(question: str | None) -> bool:
+    return bool(_MARKET.search(str(question or "")))
+
+
+def named_symbol(question: str | None, known_root: Callable[[str], bool]) -> str | None:
+    """The share or index the question names: a word in capitals that looks like a symbol (as the panel reads it), or
+    any word that is an index or an F&O name ``known_root`` knows and is not an English word of a question."""
+    for word in _TOKEN.findall(str(question or "")):
+        word = word.rstrip(".")
+        upper = word.upper()
+        if not upper or upper in _NEVER or not re.search(r"[A-Z]", upper):
+            continue
+        root = kite_names.index_root(upper)
+        if root:
+            return root
+        capitals = word == upper
+        if upper in _WORDS and not capitals:
+            continue
+        if known_root(upper) or (capitals and len(upper) >= 3 and upper not in _WORDS):
+            return upper
+    return None
+
+
+def position_rows(view: Any) -> tuple[list[dict] | None, str | None]:
+    """(the open rows of the Trades page's view, picked to the fields an answer needs, as served; the reason when the
+    part could not be read)."""
+    parts = view.get("parts") if isinstance(view, dict) else None
+    part = parts.get("open") if isinstance(parts, dict) else None
+    if not isinstance(part, dict):
+        return None, "the trades service sent no open positions part"
+    if part.get("state") != "ok":
+        return None, str(part.get("reason") or part.get("word") or "your open positions could not be read")
+    rows = []
+    for row in part.get("rows") or []:
+        if not isinstance(row, dict) or row.get("expired"):
+            continue
+        picked = {k: row[k] for k in POSITION_FIELDS if row.get(k) is not None}
+        targets = ((row.get("file") or {}).get("targets") if isinstance(row.get("file"), dict) else None) or []
+        picked["targets"] = [t for t in targets if isinstance(t, dict)]
+        rows.append(picked)
+    return rows, None
+
+
+def idea_rows(ideas: list[dict] | None) -> list[dict]:
+    """The open (entered, not ended) ideas of the latest session, newest first, with their own levels as stored."""
+    from ideas.explain import idea_direction
+    out = []
+    for i in ideas or []:
+        if not isinstance(i, dict) or str(i.get("status") or "").upper() not in OPEN_IDEA_STATUSES:
+            continue
+        contract = i.get("contract") if isinstance(i.get("contract"), dict) else {}
+        out.append({k: v for k, v in {
+            "idea_id": i.get("idea_id"), "symbol": i.get("symbol"), "tradingsymbol": contract.get("tradingsymbol"),
+            "name": contract.get("display_name") or contract.get("tradingsymbol") or i.get("symbol"),
+            "status": i.get("status"), "view": idea_direction(i), "entry": i.get("entry"), "stop": i.get("stop"),
+            "targets": [t for t in (i.get("targets") or [])[:5] if isinstance(t, (int, float))],
+            "updated_at": i.get("updated_at"), "family": i.get("family")}.items() if v not in (None, "")})
+    return out
+
+
+def is_on(row: dict, symbol: str) -> bool:
+    names = (row.get("underlying"), row.get("symbol"), row.get("tradingsymbol"))
+    return any(str(n or "").upper() == symbol for n in names)
+
+
+def narrowed(rows: list[dict], symbol: str | None) -> list[dict]:
+    return [r for r in rows if is_on(r, symbol)] if symbol else rows
+
+
+def choices(positions: list[dict], ideas: list[dict]) -> list[dict]:
+    """The clarifying question's choices: each open position and live idea by name, with the symbol that asks about it."""
+    out = [{"label": str(p.get("name") or p.get("symbol")), "symbol": p.get("symbol"), "kind": "position"}
+           for p in positions if p.get("symbol")]
+    out += [{"label": str(i.get("name")), "symbol": i.get("tradingsymbol") or i.get("symbol"), "kind": "idea"}
+            for i in ideas if i.get("tradingsymbol") or i.get("symbol")]
+    seen, unique = set(), []
+    for c in out:
+        if c["symbol"] not in seen:
+            seen.add(c["symbol"])
+            unique.append(c)
+    return unique[:8]

@@ -14,6 +14,8 @@ import {ideasBaseUrl} from '@/lib/backend-transport';
 import {ASK_PATH, ASK_STREAM_PATH, askBody, evidencePath, askReducer, citeMark, factRows, initialAsk, providerLabel, readAskStream,
   sourceLines} from '@/lib/ask-marketmind';
 import {ASK_EVENT, symbolFromSearch} from '@/lib/ask-open';
+import {wordTone} from '@/components/trades/trades-words';
+import {isOwn, ownCard} from './ask-own';
 import AskButton from './AskButton';
 import styles from './AskMarketMind.module.css';
 
@@ -29,9 +31,39 @@ async function fetchJson(url, init) {
   return r.json();
 }
 
-function FactsCard({turn}) {
+// T-3808: a question about your own trades: one block per open position and live idea (the Trades page's figures and
+// words), the one line of what could not be answered, or one clarifying question whose choices ask again.
+function OwnFacts({turn, onChoose, busy}) {
+  const card = ownCard(turn.facts);
+  return (
+    <section className={styles.facts} aria-label="Facts (computed by MarketMind, no AI)" data-testid="ask-facts" data-subject="own">
+      <h3 className={styles.factsHead}>Facts · computed, no AI · your open positions and live ideas</h3>
+      {card.blocks.map((b) => (
+        <div key={b.key} className={styles.block} data-testid={`ask-${b.kind}`} data-word={b.word || undefined}>
+          <p className={styles.blockHead}><b title={b.fullName}>{b.title}</b>{b.word ? <span className="ui-chip" data-tone={wordTone(b.word)}>{b.word}</span> : null}</p>
+          <dl>{b.lines.map((l) => (
+            <div key={l.label} className={styles.fact}><dt>{l.label}</dt><dd><span>{l.value}</span>{l.detail ? <small>{l.detail}</small> : null}</dd></div>
+          ))}</dl>
+          {b.source ? <p className={styles.dim}>{b.source}</p> : null}
+        </div>
+      ))}
+      {card.notAnswered ? <p className={styles.dim} data-testid="ask-not-answered">{card.notAnswered}</p> : null}
+      {card.clarify ? (
+        <div data-testid="ask-clarify">
+          <p className={styles.q}>{card.clarify.question}</p>
+          {card.clarify.choices.length ? <p className={styles.choices}>{card.clarify.choices.map((c) => (
+            <button key={c.symbol} type="button" className={styles.plain} disabled={busy} data-kind={c.kind}
+              onClick={() => onChoose(turn.question, c.symbol)}>{c.label}</button>))}</p> : null}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function FactsCard({turn, onChoose, busy}) {
   if (turn.factsState === 'loading') return <p className={styles.dim} role="status">Reading MarketMind&apos;s facts…</p>;
   if (turn.factsState === 'failed') return <p className={styles.dim}>Facts {`not available: ${turn.factsError}`}</p>;
+  if (isOwn(turn.facts)) return <OwnFacts turn={turn} onChoose={onChoose} busy={busy} />;
   const rows = factRows(turn.facts);
   return (
     <section className={styles.facts} aria-label="Facts (computed by MarketMind, no AI)" data-testid="ask-facts">
@@ -70,7 +102,8 @@ function Answer({turn}) {
       {sources.length ? (
         <div className={styles.sources}><strong>Library sources</strong><ul>{sources.map((s) => <li key={s}>{s}</li>)}</ul></div>
       ) : null}
-      {turn.provider ? <span className="ui-chip" data-tone="info" data-ai-label="on">{providerLabel(turn.provider)}</span> : null}
+      {/* T-3808: sentences MarketMind wrote in code (the AI's text failed a check) are never labelled AI */}
+      {turn.provider ? <span className="ui-chip" data-tone="info" data-ai-label={turn.provider.location === 'code' ? 'off' : 'on'}>{providerLabel(turn.provider)}</span> : null}
     </section>
   );
 }
@@ -100,9 +133,9 @@ export default function AskMarketMind({search = '', openWith = null}) {
   useEffect(() => { if (state.open) input.current?.focus(); }, [state.open]);
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
 
-  const ask = useCallback(async (text) => {
+  const ask = useCallback(async (text, chosen = null) => {   // chosen: a clarifying question's choice (T-3808)
     const now = latest.current;
-    const body = askBody(text, now.symbol, now.conversationId);
+    const body = askBody(text, chosen || now.symbol, now.conversationId);
     if (body.question.length < 3) return;
     dispatch({type: 'ask', question: body.question, symbol: body.symbol});
     const base = ideasBaseUrl();
@@ -158,7 +191,7 @@ export default function AskMarketMind({search = '', openWith = null}) {
             {state.turns.map((t, k) => (
               <article key={k} className={styles.turn}>
                 <p className={styles.q}>{t.question}</p>
-                <FactsCard turn={t} />
+                <FactsCard turn={t} busy={busy} onChoose={ask} />
                 <Answer turn={t} />
               </article>
             ))}
