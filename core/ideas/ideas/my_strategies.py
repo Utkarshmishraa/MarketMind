@@ -430,6 +430,37 @@ def scan(settings: Settings, rows: Iterable[Row], nifty: Sequence[Bar] | None, a
     return out, stats
 
 
+def signal_points(strategy: Strategy, bars: Sequence[Bar], at: datetime, since: datetime) -> list[dict] | None:
+    """T-3842: this setup's own signal condition on each of its closed candles after the signal's candle (``since``: that
+    candle's close), oldest first: {at, gap, ref, words}, ``gap`` = direction x (fast average - slow average) on the
+    evaluator's own candles and averages (> 0: the fast is still on the idea's side), ``ref`` the slow average. A series
+    that lags is judged only up to its last closed minute (as ``scan``). None: the setup has no intraday average to
+    re-read (ema mode off). The one hysteresis rule over the points is option_lane.signal_hold.walk. Pure."""
+    from ideas.clock import ist_hhmm
+    af = _af()
+    ema = strategy.config["ema"]
+    if ema["mode"] == "off":
+        return None
+    if not bars:
+        return []
+    known_to = min(at, bars[-1].ts + ONE_MINUTE)
+    minutes = strategy.minutes
+    candles = af.KnownBars(f"recheck:{strategy.family}", bars, known_to, {}).candles(minutes)
+    closes = [c.close for c in candles]
+    kind, fast_n, slow_n = ema["average"], ema["fast"], ema["slow"]
+    fast, slow = af.average_line(kind, closes, fast_n), af.average_line(kind, closes, slow_n)
+    back = "under" if strategy.direction > 0 else "over"
+    out = []
+    for candle, f, s in zip(candles, fast, slow):
+        end = candle.ts + timedelta(minutes=minutes)
+        if end <= since or f is None or s is None:
+            continue
+        out.append({"at": end, "gap": strategy.direction * (f - s), "ref": s,
+                    "words": f"signal gone: {kind} {fast_n} {f:,.1f} back {back} {kind} {slow_n} {s:,.1f} at the"
+                             f" {ist_hhmm(end)} close"})
+    return out
+
+
 def _facts(row: Row, strategy: Strategy, at: datetime):
     return _af().IdeaFacts(idea_id=f"{strategy.family}:{row.symbol}", symbol=row.symbol, direction=strategy.direction, at=at,
                         is_index=row.is_index, expiry=row.expiry, closed_days=row.closed_days)

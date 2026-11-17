@@ -388,5 +388,9 @@ class StoreRecorder:
     def alerts(self, session) -> list[dict]:
         return alerts_of(self.store, session.isoformat())
 
+    def signal_rows(self, session) -> list[dict]:   # T-3842: the sent alerts whose own signal is re-checked
+        from ideas.ideas.option_lane import signal_hold
+        return signal_hold.sent_rows(self.store, session.isoformat())
+
     def counts(self, session) -> dict:
         return alert_counts(self.store, session.isoformat())

@@ -87,6 +87,27 @@ def closed_candles(bars: list, minutes: int, opened: datetime, at: datetime, inc
     return out
 
 
+def level_points(bars: list, level: float, side: str, root: str, minutes: int, opened: datetime, at: datetime,
+                 since: datetime) -> list[dict]:
+    """T-3842: a level signal's own condition on each closed ``minutes`` candle after its candle (``since``: the
+    trigger candle's close), oldest first: {at, gap, ref, words}, ``gap`` = the close beyond the level it broke,
+    side-signed (CE above, PE below; > 0 holds), ``ref`` the level. A candle missing a minute is no point (T-3491). The
+    one hysteresis rule over them is signal_hold.walk. Pure."""
+    from ideas.clock import ist_hhmm
+    sign, step = SIGN[side], timedelta(minutes=minutes)
+    back = "under" if sign > 0 else "over"
+    out = []
+    for candle in closed_candles(bars, minutes, opened, at, []):
+        end = candle.at + step
+        if end <= since:
+            continue
+        close = float(candle.close)
+        out.append({"at": end, "gap": sign * (close - level), "ref": level,
+                    "words": f"signal gone: {root} closed {close:,.2f} at {ist_hhmm(end)}, back {back} the {level:,.2f}"
+                             f" it broke"})
+    return out
+
+
 # T-3491: the liquid underlyings (the evening list and the index roots) trade every minute, so a candle with a missing
 # minute is a data gap, never a candle: refused and recorded ('candle incomplete'). A scanner row keeps the old rule.
 WHOLE_CANDLE_SOURCES = frozenset({WATCHLIST, INDEX})

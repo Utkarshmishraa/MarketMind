@@ -19,7 +19,7 @@ from ideas import clock as clk
 from ideas.clock import IST
 from ideas.ideas import ban_gate, liquidity, my_strategies
 from ideas.ideas.index_targets import index_targets
-from ideas.ideas.option_lane import record, runner
+from ideas.ideas.option_lane import record, runner, signal_hold
 from ideas.ideas.option_lane.fire import listed_roots
 from ideas.ideas.option_lane.types import LaneDeps
 from ideas.ideas.strategy_ideas.live import LiveStrategyIdeas
@@ -137,6 +137,7 @@ class LiveLane:
                 deps = await self.deps()
                 self.strategy_ideas.start(at, deps)   # T-3612: its own task, on its own grid closes only
                 results = await runner.run_bar_close(at, deps)
+                await signal_hold.refresh(at, deps, signal_hold.HOLDS)   # T-3842: each sent alert's own signal, again
                 self.service.state["option_lane"] = {**runner.summary(at, results),
                                                      **await self._alert_counts(deps, at)}
                 store.option_lane_failed_closes = 0
