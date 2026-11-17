@@ -1095,9 +1095,13 @@ class InsightData:
         except Exception as exc:   # noqa: BLE001 - the engine is optional: REST answers, and the engine is skipped a while
             slow = isinstance(exc, (asyncio.TimeoutError, httpx.TimeoutException))
             self.quote_counts["engine_slow" if slow else "engine_failed"] += 1
-            self._engine_down_until = time.monotonic() + (ENGINE_SLOW_RETRY if slow else ENGINE_RETRY)
-            log.info("engine ticks read skipped: %s (stream skipped %.0f s)", type(exc).__name__,
-                     ENGINE_SLOW_RETRY if slow else ENGINE_RETRY)
+            now, wait = time.monotonic(), ENGINE_SLOW_RETRY if slow else ENGINE_RETRY
+            # T-3864 (live 17 Nov 2026: up to 13 identical lines in one millisecond): readers that were already waiting
+            # when the engine went slow share the first one's line; their count stays in quote_counts
+            first = now >= self._engine_down_until
+            self._engine_down_until = max(self._engine_down_until, now + wait)
+            if first:
+                log.info("engine ticks read skipped: %s (stream skipped %.0f s)", type(exc).__name__, wait)
             return None
         body = body if isinstance(body, dict) else {}
         if not isinstance(body.get("ticks"), dict):   # a bare {token: tick} map (older engine): fresh ticks only

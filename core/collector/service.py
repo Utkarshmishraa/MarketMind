@@ -23,7 +23,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from . import ENGINE_VERSION, capabilities, scanner as scanner_mod
+from . import ENGINE_VERSION, capabilities, loop_slice, scanner as scanner_mod
 from shared.contracts.archive_copy import outbox as archive_outbox
 from shared.contracts.kite_history import HISTORY_COMPLETE_GRACE_SECONDS
 from shared.contracts.kite_names import BSE_INDEX_ROOTS
@@ -1560,7 +1560,7 @@ class Engine:
             now = self.now().astimezone(IST)
             try:
                 if closer_active(now, self.calendar) and self.warmup["state"] in ("done", "backfilling today"):
-                    self._flush_quiet(now)
+                    await self._flush_quiet(now)
             except Exception as exc:
                 self.tick_loop_errors += 1
                 if time.monotonic() - self._tick_loop_logged >= 60:
@@ -1569,8 +1569,13 @@ class Engine:
                         "error": type(exc).__name__, "count": self.tick_loop_errors}})
             await asyncio.sleep(TICK_LOOP_S)
 
-    def _flush_quiet(self, now: datetime) -> None:
-        for rt in self.runtimes.values():
+    async def _flush_quiet(self, now: datetime) -> None:
+        """T-3864: one symbol at a time, in slices (loop_slice): the quiet symbols' closes of a 5-minute boundary used to
+        run in one step, and every read of this service waited behind them. A symbol's close stays whole; ``now`` is the
+        same for the whole pass."""
+        pause = loop_slice.Slicer()
+        for rt in list(self.runtimes.values()):     # a stream stock added during a pause is flushed on the next pass
+            await pause.maybe()
             if getattr(rt, "builder", None) is None:
                 continue
             for bar in rt.builder.flush(now):

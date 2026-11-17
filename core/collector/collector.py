@@ -28,6 +28,7 @@ from shared.contracts.kite_session import active_session_credentials
 from shared.contracts.minute_universe import master_fno_underlyings
 import shared.data_dirs   # T-2519: the one list of the data folders
 
+from . import loop_slice
 from .bars import IST, current_schedule, in_session, minute_floor
 from .spool import SpoolCursor, SpoolWriter, read_ack, tape_open
 from .tiers import RANK as RANK_OF, eviction_victim, instrument_capacity, normalise, report as tier_report   # DF-4 / T-808
@@ -1663,7 +1664,8 @@ class Collector:
                 log.error("tick_consumer_failed", exc_info=True, extra={"log_event": "tick_consumer_failed", "log_fields": {
                     "error": type(exc).__name__, "symbol": t.symbol, "count": self.consumer_errors}})
 
-    def _drain_once(self, sink: Callable[[Tick], None]) -> int:
+    def _take(self) -> Tuple[List[Tick], Optional[int]]:
+        """Everything queued, validated and spooled (durable BEFORE anything else sees it): (ticks, spool seq)."""
         with self._spool_lock:                  # spool order = queue order, also against a concurrent spill
             batches = []
             with self._lock:
@@ -1700,24 +1702,57 @@ class Collector:
             ev, self._watch_event = self._watch_event, None
             if ev is not None:
                 ev.set()
-        if not ticks:
-            return 0
-        self.ticks_in += len(ticks)
-        held = self._held                       # T-2067: held = spooled, kept from the bar path, replayed by recover
-        for t in ticks:
-            self._seen.add(t.symbol)
-            # Only validated, durably spooled live packets establish freshness.
-            # Spool replay deliberately does not populate this map.
-            previous = self._live_ticks.get(t.symbol)
-            if previous is None or t.ts_recv >= previous.ts_recv:
-                self._live_ticks[t.symbol] = t
-            received = t.ts_recv.timestamp()
-            self._last_tick_at = max(self._last_tick_at or received, received)
-            self._consume(held or sink, t)
+        if ticks:
+            self.ticks_in += len(ticks)
+        return ticks, seq
+
+    def _feed(self, t: Tick, fn: Callable[[Tick], None]) -> None:
+        """One spooled tick to the bar / strategy / scanner path (``fn``: the sink, or the hold's display-only path)."""
+        self._seen.add(t.symbol)
+        # Only validated, durably spooled live packets establish freshness.
+        # Spool replay deliberately does not populate this map.
+        previous = self._live_ticks.get(t.symbol)
+        if previous is None or t.ts_recv >= previous.ts_recv:
+            self._live_ticks[t.symbol] = t
+        received = t.ts_recv.timestamp()
+        self._last_tick_at = max(self._last_tick_at or received, received)
+        self._consume(fn, t)
+
+    def _settle(self, seq: Optional[int], held) -> None:
         if seq is not None and held is None:
             self.spool.ack(seq)                                  # only now: processed
             self.acked_seq = seq
         self._attempt = 0                                        # data flows: reset the back-off (T-2669)
+
+    def _drain_once(self, sink: Callable[[Tick], None]) -> int:
+        """One drain in one step: spool first, then the sink, then the ack."""
+        ticks, seq = self._take()
+        if not ticks:
+            return 0
+        held = self._held                       # T-2067: held = spooled, kept from the bar path, replayed by recover
+        for t in ticks:
+            self._feed(t, held or sink)
+        self._settle(seq, held)
+        return len(ticks)
+
+    async def _drain(self, sink: Callable[[Tick], None]) -> int:
+        """The run loop's drain: ``_drain_once`` in slices. T-3864 (live 17 Nov 2026: market-data's tick reads and
+        broker's chart reads of this service gave up after 0.25-0.3 s at 5-minute closes, 09:20:02, 10:05:02, 10:15:02,
+        10:50:02, 11:05:04): the ticks of a bar close (each stock's first tick of the new minute) closed ~220 bars and ran
+        their 5-minute evaluations in ONE synchronous step, and every read of this service (/ticks/latest, /bars) waited
+        for all of it on the one event loop. Capture is unchanged: the ticks are spooled first exactly as before
+        (``_take``), they reach the bar path one at a time in the same order (each tick's work stays whole), the next
+        drain starts only after this one, and the ack still follows the last tick. Only between two ticks, once a slice
+        has run ``loop_slice.SLICE_S``, the loop answers the reads that came meanwhile."""
+        ticks, seq = self._take()
+        if not ticks:
+            return 0
+        held = self._held                       # T-2067: held = spooled, kept from the bar path, replayed by recover
+        pause = loop_slice.Slicer()
+        for t in ticks:
+            self._feed(t, held or sink)
+            await pause.maybe()
+        self._settle(seq, held)
         return len(ticks)
 
     async def run(self, sink: Callable[[Tick], None]) -> None:
@@ -1728,7 +1763,7 @@ class Collector:
                 self._drain_orders()
                 self._flush_overflow()
                 # Validate queued receipts before the silence watchdog evaluates age.
-                self._drain_once(sink)
+                await self._drain(sink)
                 self._supervise()
                 self._apply_watch()
                 if self.raw is not None:                     # MVP-004: the extra capture connections and their writes
