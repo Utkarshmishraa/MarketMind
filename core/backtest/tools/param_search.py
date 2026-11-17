@@ -45,11 +45,11 @@ from collections import defaultdict, namedtuple
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from statistics import NormalDist
-from types import SimpleNamespace
 from typing import Callable, Iterable
 
 from backtest.core import manifest
 from backtest.trial_ledger import append_jsonl, read_rows
+from shared.contracts.option_contract import Contract
 from shared.contracts.session_date import IST
 
 RUNNER_VERSION = "param_search/1"
@@ -117,11 +117,13 @@ def read_split_trades(path: Path, family: str, side: str, validation: dict | Non
             "holdout_from": (split["holdout"] or [None])[0], "dropped_not_development": len(mine) - len(kept)}
 
 
-def contract_of(row: dict) -> SimpleNamespace:
-    """The trade's own (modelled) contract: what premium_bars / expiry_week_cut read."""
-    return SimpleNamespace(tradingsymbol=row["contract"], underlying=row["symbol"], strike=float(row["strike"]),
-                           expiry=date.fromisoformat(row["expiry"]), option_type=row["side"],
-                           lot_size=int(row["lot_size"]))
+def contract_of(row: dict) -> Contract:
+    """The trade's own (modelled) contract as the one contract type premium_bars / expiry_week_cut read (T-3862: a
+    stand-in object drifted when the engine began to call ``contract.expiry_at()``; the real type cannot drift). The
+    synthetic token is the engine's own rule for a modelled contract."""
+    from backtest.core.engine import modelled_token
+    return Contract(row["contract"], modelled_token(row["contract"], date.fromisoformat(row["session"])), row["symbol"],
+                    date.fromisoformat(row["expiry"]), float(row["strike"]), row["side"], int(row["lot_size"]))
 
 
 def cache_loader(root: Path, config: dict) -> Callable[[str], dict]:

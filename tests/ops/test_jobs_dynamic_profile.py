@@ -54,12 +54,15 @@ NIGHT_VM_MB = float(CONF["WSL_VM_NIGHT_MEMORY_MB"]) * 0.975   # T-3804: the kern
 BIG_VM = (NIGHT_VM_MB, 24)   # a night-size VM with room for every heavy CPU (the clamp has its own test)
 
 
-def step(tmp_path, at, rows, *, heavy="", ram=50.0, used=1000.0, state=None, vm=BIG_VM, switch=False):
+LIVE_MB = 2000.0   # T-3863: what the live services use (docker stats of every other container)
+
+
+def step(tmp_path, at, rows, *, heavy="", ram=50.0, used=1000.0, state=None, vm=BIG_VM, switch=False, live=LIVE_MB):
     docker, new_state = FakeDocker(), {}
     note, actions = wd.jobs_cpu_step(rows, state or {}, new_state, CONF, at.timestamp(), blocked="", dry_run=False,
                                      state_dir=tmp_path, docker=docker, heavy_fn=lambda: heavy,
                                      windows_used_fn=lambda: ram, memory_used_fn=lambda: used, vm_size_fn=lambda: vm,
-                                     vm_switch=switch)
+                                     vm_switch=switch, live_used_fn=lambda: live)
     return note, docker.calls, new_state
 
 
@@ -108,14 +111,16 @@ def test_t3804_the_heavy_profile_needs_the_night_size_of_the_wsl_vm(tmp_path):
 
 def test_t3804_with_the_switch_off_the_heavy_profile_is_never_held_for_the_vm_size(tmp_path):
     # review N1: a machine without MM_WSL_VM_SWITCH=1 (or a watchdog that does not see it) keeps the old behaviour: no
-    # night-size hold, only the clamp to what the VM has; an unknown size is not clamped
+    # night-size hold, only the clamp to what the VM has with room for the live services (T-3863); an unknown size is
+    # held at the idle profile (T-3863: read the VM, never assume it)
     rows = container(N["JOBS_CPUS_OFF_MARKET"], N["JOBS_MEMORY_MB"])
     session_vm = float(CONF["WSL_VM_SESSION_MEMORY_MB"]) * 0.975
     note, calls, _ = step(tmp_path, NIGHT, rows, heavy="running: backtest_run", vm=(session_vm, 12))
-    room = int(session_vm - float(CONF["VM_DOCKER_RESERVE_MB"]))
-    assert note["profile"] == "OFF_HEAVY" and "held" not in note and calls == update(12, room)
+    room = int(session_vm - float(CONF["VM_DOCKER_RESERVE_MB"]) - LIVE_MB)
+    assert note["profile"] == "OFF_HEAVY" and "held" not in note and calls == update(10, room)
     note, calls, _ = step(tmp_path, NIGHT, rows, heavy="running: backtest_run", vm=None)
-    assert note["profile"] == "OFF_HEAVY" and calls == update(N["JOBS_CPUS_HEAVY"], N["JOBS_MEMORY_HEAVY_MB"])
+    assert note["profile"] == "OFF_IDLE" and "size is unknown" in note["held"] and calls == []
+    assert note["held_plain"].startswith("Night jobs run small: Docker did not say how big the WSL VM is")
     src = (ROOT / "deploy" / "docker" / "watchdog.py").read_text(encoding="utf-8")
     assert src.count("vm_switch=REST.vm_switch_on()") == 2   # the watchdog run and the deploy's --jobs-cpus step
 
@@ -131,25 +136,26 @@ def test_t3804_the_heavy_profile_asks_for_no_more_cpus_than_the_vm_has_and_says_
     # JOBS_CPUS_HEAVY 18 (owner's value, untouched) in the 16-CPU night VM: `docker update --cpus 18` would be refused
     rows = container(N["JOBS_CPUS_OFF_MARKET"], N["JOBS_MEMORY_MB"])
     note, calls, _ = step(tmp_path, NIGHT, rows, heavy="running: backtest_run", vm=(NIGHT_VM_MB, 16))
-    assert note["profile"] == "OFF_HEAVY" and calls == update(16, N["JOBS_MEMORY_HEAVY_MB"])
-    assert note["clamped"] == ("Heavy profile limited to what the WSL VM has: 16 CPUs instead of JOBS_CPUS_HEAVY 18 "
-                               "(the WSL VM has 16).")
+    assert note["profile"] == "OFF_HEAVY" and calls == update(14, N["JOBS_MEMORY_HEAVY_MB"])   # 2 CPUs stay live
+    assert note["clamped"] == ("Jobs given 14 of 16 CPUs and 12.0 of 21.4 GB: the VM has 16 CPUs / 21.4 GB; 2 CPUs and "
+                               "9.4 GB stay with the live services (asked: JOBS_CPUS_HEAVY 18, JOBS_MEMORY_HEAVY_MB 12288).")
     assert rows_of(tmp_path)[-1]["clamped"] == note["clamped"]                 # the rest-log row says it too
     code, line = wd.jobs_cpus_now(NIGHT.timestamp(), inspect_fn=lambda: rows, conf=CONF, state_dir=tmp_path,
                                   docker=FakeDocker(), heavy_why="the rebuild starts next", windows_used_fn=lambda: 40.0,
-                                  memory_used_fn=lambda: 300.0, vm_size_fn=lambda: (NIGHT_VM_MB, 16))
-    assert code == 0 and "16 CPUs instead of JOBS_CPUS_HEAVY 18" in line          # the deploy's one plain line
+                                  memory_used_fn=lambda: 300.0, vm_size_fn=lambda: (NIGHT_VM_MB, 16),
+                                  live_used_fn=lambda: LIVE_MB)
+    assert code == 0 and "Jobs given 14 of 16 CPUs" in line                       # the deploy's one plain line
     assert "clamped" not in step(tmp_path, NIGHT, rows, heavy="running: backtest_run")[0]   # enough CPUs: no clamp
 
 
 def test_t3804_the_heavy_memory_never_exceeds_the_vm_minus_the_docker_reserve():
     idle = wd.jobs_cpu_target(NIGHT, CONF)
     conf = {**CONF, "JOBS_MEMORY_HEAVY_MB": "22000"}   # a heavy ceiling above what the VM can give
-    out = wd.heavy_target(idle, conf, "running: backtest_run", 40.0, (22000.0, 16))
+    out = wd.heavy_target(idle, conf, "running: backtest_run", 40.0, (22000.0, 16), live_used_mb=0.0)
     room = 22000 - float(CONF["VM_DOCKER_RESERVE_MB"])
     assert out["profile"] == "OFF_HEAVY" and out["memory_mb"] == room
-    assert f"{room:g} MB instead of JOBS_MEMORY_HEAVY_MB 22000" in out["clamped"]
-    plain = wd.heavy_target(idle, CONF, "running: backtest_run", 40.0, (22000.0, 24))
+    assert f"and {room / 1024:.1f} of 21.5 GB" in out["clamped"] and "JOBS_MEMORY_HEAVY_MB 22000" in out["clamped"]
+    plain = wd.heavy_target(idle, CONF, "running: backtest_run", 40.0, (22000.0, 24), live_used_mb=0.0)
     assert plain["memory_mb"] == N["JOBS_MEMORY_HEAVY_MB"] and plain["cpus"] == N["JOBS_CPUS_HEAVY"] and "clamped" not in plain
 
 
@@ -199,7 +205,7 @@ def test_the_deploy_step_gives_the_rebuild_the_heavy_profile_off_market_only(tmp
         code, line = wd.jobs_cpus_now(at.timestamp(), inspect_fn=lambda: rows, conf=CONF, state_dir=tmp_path,
                                       docker=docker, heavy_why="the deploy's backtest rebuild starts next",
                                       windows_used_fn=lambda: 40.0, memory_used_fn=lambda: 300.0,
-                                      vm_size_fn=lambda: BIG_VM)
+                                      vm_size_fn=lambda: BIG_VM, live_used_fn=lambda: LIVE_MB)
         return code, line, docker.calls
     small = container(N["JOBS_CPUS_SESSION"], N["JOBS_MEMORY_MB"])
     code, line, calls = now_at(NIGHT, small)
@@ -251,3 +257,51 @@ def test_docker_stats_memory_use_parses():
     assert wd.parse_mem_usage("1.5GiB / 12GiB") == 1536.0
     assert wd.parse_mem_usage("700MiB / 4.5GiB") == 700.0
     assert wd.parse_mem_usage("") is None and wd.parse_mem_usage("-- / --") is None
+
+
+# -- T-3863 (17 Nov 2026 08:03: `docker update --cpus 18` refused, "only 12 CPUs available") --------------------------
+MARKET_VM = (12288.0, 12)   # the market-hours VM (owner 17 Nov: .wslconfig 12 GB / 12 CPUs; docker info NCPU 12)
+RESERVE = float(CONF["VM_DOCKER_RESERVE_MB"])
+
+
+def test_t3863_on_the_market_hours_vm_jobs_get_what_it_has_minus_the_live_services(tmp_path):
+    rows = container(N["JOBS_CPUS_OFF_MARKET"], N["JOBS_MEMORY_MB"])
+    note, calls, _ = step(tmp_path, NIGHT, rows, heavy="running: backtest_run", vm=MARKET_VM, live=3000.0)
+    assert calls == update(10, 12288 - RESERVE - 3000.0) and note["result"] == "changed" and note["profile"] == "OFF_HEAVY"
+    assert note["clamped"].startswith("Jobs given 10 of 12 CPUs and 8.1 of 12.0 GB: the VM is at its market-hours size; "
+                                      "2 CPUs and 3.9 GB stay with the live services")
+    row = rows_of(tmp_path)[-1]
+    assert row["result"] == "changed" and row["to"] == 10 and row["clamped"] == note["clamped"]
+    # the deploy's --jobs-cpus step (the 08:03 failure) asks the same and says it in its one line
+    code, line = wd.jobs_cpus_now(NIGHT.timestamp(), inspect_fn=lambda: rows, conf=CONF, state_dir=tmp_path,
+                                  docker=FakeDocker(), heavy_why="the deploy's backtest rebuild starts next",
+                                  windows_used_fn=lambda: 40.0, memory_used_fn=lambda: 300.0,
+                                  vm_size_fn=lambda: MARKET_VM, live_used_fn=lambda: 3000.0)
+    assert code == 0 and "Jobs given 10 of 12 CPUs" in line
+
+
+def test_t3863_never_below_idle_and_unknown_live_use_keeps_the_idle_memory(tmp_path):
+    rows = container(N["JOBS_CPUS_OFF_MARKET"], N["JOBS_MEMORY_MB"])
+    note, calls, _ = step(tmp_path, NIGHT, rows, heavy="running: backtest_run", vm=MARKET_VM, live=None)
+    assert calls == update(10) and "live services' memory use is unknown" in note["clamped"]
+    crowded = step(tmp_path, NIGHT, rows, heavy="running: backtest_run", vm=MARKET_VM, live=11000.0)[1]
+    assert crowded == update(10)                                     # no room: memory stays at the idle value
+    tiny = step(tmp_path, NIGHT, rows, heavy="running: backtest_run", vm=(12288.0, 4), live=0.0)[1]
+    assert tiny == update(N["JOBS_CPUS_OFF_MARKET"], 12288 - RESERVE)   # a 4-CPU VM: the idle CPUs, never above the VM
+
+
+def test_t3863_in_session_the_market_hours_vm_changes_nothing(tmp_path):
+    # inside the session hold the SESSION profile stands: no heavy profile, no docker call, no row
+    rows = container(N["JOBS_CPUS_SESSION"], N["JOBS_MEMORY_MB"])
+    note, calls, _ = step(tmp_path, SESSION_DAY, rows, heavy="running: backtest_run", vm=MARKET_VM, live=3000.0)
+    assert note["profile"] == "SESSION" and note["action"] == "none" and calls == []
+    assert rows_of(tmp_path) == []
+
+
+def test_t3863_live_use_is_every_container_but_jobs():
+    text = (f"{JOBS} 3GiB / 4.5GiB\nmarketmind-prod-ideas 1GiB / 2GiB\n"
+            "marketmind-prod-feed-collector 512MiB / 1GiB\n")
+    assert wd.live_used_mb(text) == 1536.0
+    assert wd.live_used_mb("") is None and wd.live_used_mb("x ? / 1GiB") is None
+    src = (ROOT / "deploy" / "docker" / "watchdog.py").read_text(encoding="utf-8")
+    assert src.count("live_used_fn=live_containers_used_mb") == 2   # the watchdog run and the deploy's --jobs-cpus step
