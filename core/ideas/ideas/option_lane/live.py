@@ -5,13 +5,13 @@
 Reads: the catalogue and the bar cache (``service.catalogue`` / ``service._prefetch``: the collector's stream for every
 F&O underlying, a gap one history read), the evening list (the paper-ledger file, read only), the stored day candles
 (the previous session's high and low), the waiting option-quote read (liquidity.prefetch_contract_quotes: the stream
-first, REST for the rest) and the My strategies rows (my_strategies.scan, unchanged). Writes: record.StoreRecorder.
+first, REST for the rest) and the My strategies rows (option_lane.mine_read). Writes: record.StoreRecorder.
 """
 from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 
 import shared.session
 from ideas import bar_source
@@ -20,7 +20,7 @@ from ideas.clock import IST
 from ideas.ideas import ban_gate, liquidity, my_strategies
 from ideas.ideas.index_targets import index_targets
 from ideas.ideas.option_lane import record, runner
-from ideas.ideas.option_lane.fire import listed_roots
+from ideas.ideas.option_lane.mine_read import MineReads
 from ideas.ideas.option_lane.types import LaneDeps
 from ideas.ideas.strategy_ideas.live import LiveStrategyIdeas
 from shared.contracts.kite_names import INDEX_DAILY_KEYS, INDEX_SPOT_NAMES
@@ -86,9 +86,7 @@ class LiveLane:
         self.pending: dict = {}            # trigger id -> trigger whose price read is retried on the next close
         self._list: tuple | None = None    # (day, read at, the evening list body)
         self._prev: tuple | None = None    # ((day, roots), {root: (high, low)})
-        self._seen: dict = {}              # My strategies: (family, symbol) -> last candle close judged today
-        self._warm: set = set()            # My strategies: (day, token) whose closed sessions' bars are held
-        self._warmed_day: date | None = None
+        self.mine = MineReads(service)     # My strategies: the scan's memory, warm series and warm-up (T-3861)
         self.followed: dict = {}           # T-3291 capture: (day, tradingsymbol) -> contract payload, taped all session
         self.tape_task: asyncio.Future | None = None
         self.strategy_ideas = LiveStrategyIdeas(service)   # T-3612: the Desk's multi-leg Strategy ideas
@@ -230,7 +228,7 @@ class LiveLane:
         return LaneDeps(params=params, tokens=tokens, contracts=contracts, mine=mine, grades=grades,
                         index_tokens={t.root: t.token for t in targets}, bars=self.bars,
                         quote_reader=liquidity.prefetch_contract_quotes, watchlist=self.watchlist,
-                        prev_levels=self.prev_levels, signals=lambda at: self.signals(at, tokens, contracts),
+                        prev_levels=self.prev_levels, signals=lambda at: self.signals(at, tokens, contracts, params),
                         clock=svc.clock, monotonic=clk.monotonic, recorder=record.StoreRecorder(svc.store),
                         schedule=self._schedule(), pending=self.pending, follow=self.follow,
                         scanner=getattr(getattr(svc, "next_up", None), "lane_rows", None),
@@ -280,53 +278,7 @@ class LiveLane:
         self.service.state["option_lane_levels_missing"] = {"session": day.isoformat(), "roots": gone}
         return out
 
-    async def signals(self, at: datetime, tokens: dict, contracts: dict) -> list[dict]:
-        """The My strategies signals of the candles closed by ``at`` (my_strategies.scan, unchanged): only in the minutes
-        after a live setup's candle closed (my_strategies.due), and once a session to warm its indicators."""
-        svc = self.service
-        settings = await asyncio.to_thread(my_strategies.load)   # a config file read: off the event loop
-        schedule = self._schedule()
-        day = at.astimezone(IST).date()
-        live = settings.live()
-        if not live or (not my_strategies.due(settings, at, schedule) and self._warmed_day == day):
-            return []
-        session_start = shared.session.fetch_start(day, schedule=schedule)
-        index_list, _ = index_targets({"index_targets": list(settings.index_roots)})
-        roots = listed_roots(contracts, day)   # an underlying with no contract listed today is never scanned
-        indexes = {t.root: t.token for t in index_list if t.root in roots}
-        wanted = [(root, token, True) for root, token in indexes.items()]
-        if any(s.universe not in ("index", "other_index", "NIFTY", "BANKNIFTY") for s in live):
-            listed = None if any(s.watchlist is None for s in live) else frozenset().union(*(s.watchlist for s in live))
-            wanted += [(s, tokens[s], False) for s in sorted(roots) if s in tokens and s not in indexes
-                       and (listed is None or s.upper() in listed)]
-        warm_from = shared.session.fetch_start(day - timedelta(days=settings.warm_days), schedule=schedule)
-        cold = [token for _, token, _ in wanted if (day, token) not in self._warm]
-        deadline = clk.monotonic() + BARS_S
-        ok = await svc._prefetch([(token, "15m", warm_from) for token in cold], at, False, deadline)
-        self._warm.update((day, token) for token, got in zip(cold, ok) if got)
-        self._warmed_day = day
-        newest = max((c for c in (my_strategies.latest_close(s.minutes, at, schedule) for s in live) if c is not None),
-                     default=None)
-
-        def behind(token: int) -> bool:
-            held = svc.cache.bars(token, "1m", session_start)
-            return newest is not None and (not held or held[-1].ts + timedelta(minutes=1) < newest)
-        await svc._prefetch([(token, "1m", session_start) for _, token, _ in wanted if behind(token)], at, True, deadline)
-        nifty_token = indexes.get("NIFTY")
-        nifty = svc.cache.bars(nifty_token, "1m", session_start) if nifty_token is not None else None
-        trend = any(s.config["extras"]["day_week_trend"]["enabled"] for s in live)
-        day_keys = {t.root: t.daily_key for t in index_list} if trend else {}
-        stored = await asyncio.to_thread(svc.store.daily_bars_since, sorted(day_keys.values()),
-                                         day - timedelta(days=400)) if day_keys else {}
-        rows = []
-        for root, token, is_index in wanted:
-            expiries = [c.expiry for c in contracts.get(root, []) if c.expiry >= day]
-            closed_days = [(b.session, float(b.close)) for b in stored.get(day_keys.get(root), [])] if root in day_keys else None
-            rows.append(my_strategies.Row(root, is_index, my_strategies.series_of(
-                svc.cache.bars(token, "15m", warm_from), svc.cache.bars(token, "1m", session_start), day, schedule),
-                min(expiries).isoformat() if expiries else None, token, closed_days))
-        if self._seen and next(iter(self._seen.values())).astimezone(IST).date() != day:
-            self._seen.clear()
-        signals, stats = await asyncio.to_thread(my_strategies.scan, settings, rows, nifty, at, self._seen)
-        svc.state["option_lane_my_strategies"] = {"at": at.isoformat(), **stats, "problems": list(settings.problems)}
-        return signals
+    async def signals(self, at: datetime, tokens: dict, contracts: dict, params: dict | None = None) -> list[dict]:
+        """The My strategies signals of the candles closed by ``at`` (option_lane.mine_read, T-3861: the warm-up runs on
+        its own task at every close; a due close reads only the newest minute of warm symbols)."""
+        return await self.mine.signals(at, tokens, contracts, params)
