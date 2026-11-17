@@ -11,7 +11,6 @@ Fixed clock, fake writers; no sleeps, no network."""
 import io
 import logging
 import sys
-import time
 
 import pytest
 
@@ -167,17 +166,18 @@ def test_the_handler_prints_a_record_whose_fields_cannot_be_read(handler):
 
 # ── S5 / S6 ──
 
-@pytest.mark.parametrize("value", [
-    "a:" + "12345" * 400 + "!",           # the old pattern backtracked cubically on this (~14 s at 2,000 chars)
-    "a:" + "1" * 190 + "!",
-    "0123456789abcdef" * 125,
-])
-def test_the_id_test_is_linear(value):
-    started = time.perf_counter()
-    for _ in range(20):
-        is_id(value)
-        plain_value("detail", value)
-    assert time.perf_counter() - started < 0.5
+def test_a_long_value_is_never_matched_as_an_id(monkeypatch):
+    # the timing bound itself is test_t3807_timing.py (timing-marked); here: no pattern runs on a long value at all
+    from shared.observability import console_text
+
+    class Never:
+        def fullmatch(self, text):
+            raise AssertionError("a pattern ran on a long value")
+        search = fullmatch
+    for name in ("_HEX", "_PREFIXED", "_SIX_DIGITS", "_OBJECT_REPR"):
+        monkeypatch.setattr(console_text, name, Never())
+    assert is_id("a:" + "12345" * 400 + "!") is False
+    assert plain_value("detail", "a:" + "12345" * 400 + "!").startswith("a:12345")
 
 
 def test_ids_are_still_recognised():
@@ -192,11 +192,28 @@ def test_the_repeat_table_is_walked_from_its_oldest_window():
         gate.admit("INFO", f"line {i}", t + 1)
     assert gate.admit("INFO", "line 3", 30)[1] == ["INFO  line 0 (1 more time in the last 1 min)"]   # oldest evicted
     assert gate.sweep(115) == ["INFO  line 1 (1 more time in the last 2 min)"]   # stops at line 2 (still open)
-    started = time.perf_counter()
-    big = RepeatGate(window_s=1e9, max_keys=2000)
-    for i in range(20000):
-        big.admit("INFO", f"distinct {i}", i)
-    assert time.perf_counter() - started < 2.0
+
+
+def test_a_record_never_walks_the_whole_repeat_table():
+    walked = []
+
+    class Table(dict):   # counts every window a walk of the table touches
+        def __iter__(self):
+            for key in dict.__iter__(self):
+                walked.append(key)
+                yield key
+
+        def items(self):
+            for key in self:
+                yield key, self[key]
+    gate = RepeatGate(window_s=1e9, max_keys=2000)
+    gate._open = Table()
+    for i in range(2000):
+        gate.admit("INFO", f"distinct {i}", i)
+    walked.clear()
+    for i in range(2000, 2100):   # a full table: each new line sweeps (nothing ended) and evicts the oldest
+        gate.admit("INFO", f"distinct {i}", i)
+    assert len(walked) <= 2 * 100   # the first window per sweep and per eviction, never all 2,000
 
 
 # ── S8 ──
