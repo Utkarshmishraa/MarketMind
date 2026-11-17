@@ -3,9 +3,8 @@ own exit (stop, target, invalidation, contract expiry, end of session). The 30-m
 the alert is not yet sent. Fixed instants, SIMULATED contracts and quotes, a real ideas store. Each test fails on the
 code before T-3687:
 
-1. (superseded by T-3825, owner 17 Nov 2026: "alert banner and act now are not matching ?") a sent alert that cannot
-   be taken now (premium past the chase limit, data gone) leaves Act now at once: Missed with why, or its own status,
-   in Watch (tests/test_t3825_needs_you.py; a sent alert confirming again still stays in Act, test_t3702);
+1. a sent alert whose re-check failed (NO_LONGER_TAKEABLE, e.g. premium past the chase limit) or whose data went away
+   (DATA_UNAVAILABLE) was moved to the Watch band;
 2. a sent lane alert's inbox row lapsed 30 min after it reached the inbox (live 16 Nov: MIDCPNIFTY26NOV14275PE reached
    the inbox 12:56, was sent 13:20 and was marked Expired 13:26 "age (30 min after ...)").
 """
@@ -42,22 +41,22 @@ def _desk_row(store, ev: str, ltp, now) -> dict:
     return desk_view.idea_row(item, "items")
 
 
-def test_a_sent_alert_through_its_stop_leaves_act_with_its_words(store):
+def test_a_sent_alert_that_is_no_longer_takeable_stays_in_act_with_its_words(store):
     ev = _lane_alert(store)
     _ready(store, ev)
     assert _pass(store, ev, 7.5, at("10:08:00")) == {"NO_LONGER_TAKEABLE": 1}
     row = _desk_row(store, ev, 7.5, at("10:08:10"))
-    assert row["band"] == desk_view.WATCH, "T-3687 code: a card that cannot be taken stayed in Act now"
-    assert row["status"] == "No longer takeable"   # through the stop: not a miss (a chase is, tests/test_t3825)
+    assert row["band"] == desk_view.ACT, "old code: a sent alert that failed its re-check moved to Watch"
+    assert row["status"] == "No longer takeable"
     assert "No longer takeable since 10:08" in row["why"], "the line still says not to enter fresh"
 
 
-def test_a_sent_alert_with_data_unavailable_waits_in_watch_labelled(store):
+def test_a_sent_alert_with_data_unavailable_stays_in_act_labelled(store):
     ev = _lane_alert(store)
     _ready(store, ev)
     _pass(store, ev, None, at("10:05:00"))
     row = _desk_row(store, ev, None, at("10:05:10"))
-    assert row["band"] == desk_view.WATCH and row["status"] == "Data unavailable"
+    assert row["band"] == desk_view.ACT and row["status"] == "Data unavailable"
 
 
 def test_a_never_sent_idea_stays_out_of_act():

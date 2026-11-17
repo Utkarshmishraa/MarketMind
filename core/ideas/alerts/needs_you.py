@@ -2,19 +2,20 @@
 NOV 14375 CE bought 6.3% above its alert price while its card still said Act now): THE rule for what needs the owner
 now, decided once here and read by every surface.
 
-* An idea needs you now only while it can be taken: Ready, Ready again, Still ready, or Confirming again after its
-  alert went out (T-3687: a sent alert re-checking one pass stays put, so the card does not flip). A sent idea that is
-  no longer takeable leaves Act now at once and is shown as Missed with why ("Missed: premium ran 7.1% past the alert
-  price 134.80 (chase limit 5%)"); not alerted and data unavailable wait in Watch with their own words.
-* An idea whose contract you already hold is not Act now either: it says "You hold this: bought at X, N% above the
-  alert price (chase limit 5%)", a fact about your own trade, built from the Tracker's served entry and the alert's
-  price. Advisory only, never a block (D-006), like the re-entry advisory.
-* An alert row (not about your own position) needs you while unseen and of the critical or action tier (the Desk's
-  rule, ideas/desk_view.alert_row); a Strategy idea while unseen and takeable.
+Act now keeps every sent alert until its own exit (owner 16 Nov 2026 13:40, "Keep until exit", T-3687: stop, target,
+invalidation, expiry or end of session), drawn in two labelled parts:
+
+* Take now (TAKE): the idea can be taken now (Ready, Ready again, Still ready), or an alert row that needs you while
+  unseen (critical or action tier, not about your own position; ideas/desk_view.alert_row), or a takeable Strategy
+  idea. THIS is "needs you now": the banner, the header's one alert control and its panel's first view show it.
+* Sent, still running (RUNNING): sent earlier, no new entry now: no longer takeable (its line says why, e.g. "Missed:
+  price ran 7.1% past the alert price 134.80 (chase limit 5%)"), confirming again, data unavailable; and an idea
+  whose contract you already hold: "You hold this: bought at X, N% above the alert price (chase limit 5%)", a fact
+  about your own trade from the Tracker's served entry and the alert's price (advisory, never a block, D-006).
 
 The Desk view (ideas/desk_view.py) places its rows by this rule, and the compact /monitor view=alerts answer carries
-the same list (``needs_you``, ideas/ideas/read_views.alerts_view), so the shell's banner and alert counts and the Ideas
-page's Act now group are one list. No alert rule, gate, threshold or what counts as Ready changes here: this decides
+the Take now part (``needs_you``, ideas/ideas/read_views.alerts_view), so the shell's banner and alert count and the
+Ideas page's Take now part are one list. No alert rule, gate, threshold or what counts as Ready changes here: this decides
 which list shows a card and its words. Pure: no I/O, no clock.
 """
 from __future__ import annotations
@@ -27,8 +28,11 @@ from shared.contracts.numeric import finite_number as _num
 ACT, WATCH = "act", "watch"
 MISSED = "Missed"
 HELD = "You hold this"
-# a sent alert that cannot be taken now: never Act now (T-3825)
-NOT_TAKEABLE = (lifecycle.NO_LONGER_TAKEABLE, lifecycle.NOT_CONFIRMED, lifecycle.DATA_UNAVAILABLE)
+# the two parts of Act now: takeable now (what needs you now) and sent earlier, still running until its own exit
+TAKE, RUNNING = "take", "running"
+PART_TITLES = {TAKE: "Take now", RUNNING: "Sent, still running"}
+# the status words of an idea you can take now (desk_view.idea_state; lifecycle STATUS_WORD / READY_AGAIN)
+TAKE_WORDS = ("Ready", lifecycle.READY_AGAIN, lifecycle.STATUS_WORD[lifecycle.STILL_VALID])
 
 
 def held_positions(active: Any) -> dict[str, dict]:
@@ -116,24 +120,27 @@ def missed_words(item: dict, life: dict, alert_price: Any) -> str:
 
 
 def settle(item: dict, status: str, band: str, why: str | None, life: dict, held: dict | None,
-           alert_price: Any = None) -> tuple[str, str, str | None]:
-    """The one placement of an idea card: (status, band, why) after the rule above. ``held`` = held_of(...)."""
+           alert_price: Any = None) -> tuple[str, str, str | None, str | None]:
+    """The one placement of an idea card: (status, band, why, part) after the rule above. ``held`` = held_of(...).
+    The band is the T-3687 placement unchanged (a sent alert stays in Act until its own exit); ``part`` splits Act now
+    into TAKE (takeable now: needs you now) and RUNNING (sent earlier, no new entry now); None outside Act now."""
     if held is not None:
         _, limit = _chase(item)
-        return HELD, WATCH, held_words(alert_price, held.get("avg_price"), limit)
-    state = life.get("state")
-    if band == ACT and state in NOT_TAKEABLE and status != "Confirming again":
-        if state == lifecycle.NO_LONGER_TAKEABLE and is_missed(item, life):
-            return MISSED, WATCH, missed_words(item, life, alert_price)
-        return status, WATCH, why
-    return status, band, why
+        return HELD, ACT, held_words(alert_price, held.get("avg_price"), limit), RUNNING
+    if band != ACT:
+        return status, band, why, None
+    if status in TAKE_WORDS:
+        return status, band, why, TAKE
+    if life.get("state") == lifecycle.NO_LONGER_TAKEABLE and is_missed(item, life):
+        why = missed_words(item, life, alert_price)   # the status word stays "No longer takeable" (T-3687)
+    return status, band, why, RUNNING
 
 
 def needs_you(result: dict) -> dict:
     """The list of what needs you now from one /monitor build: {count, items: [{key, kind, idea_id, event_id, alert_id,
-    label, at}]}, in the Desk's Act now order. The Desk view's Act now group is this list (ideas/desk_view.act_rows)."""
+    label, at}]}, in the Desk's order: the Desk view's Take now part, item for item (ideas/desk_view.act_rows)."""
     from ideas import desk_view
-    rows = desk_view.act_rows(result)
+    rows = [r for r in desk_view.act_rows(result) if r.get("part") == TAKE]
     items = [{"key": r["key"], "kind": r.get("kind"), "idea_id": r.get("idea_id"), "label": r.get("label"), "at": r.get("at"),
               "event_id": r["key"].split(":", 1)[1] if r["key"].startswith("idea:") else None,
               "alert_id": r["key"].split(":", 1)[1] if r["key"].startswith("alert:") else None} for r in rows]
