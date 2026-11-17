@@ -8,14 +8,14 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `d1f2acbf` | 17 Nov 03:39 IST | deploy/gate of d1f2acbf, check passed (record says deploying) |
-| broker | `d1f2acbf` | 17 Nov 03:39 IST | deploy/gate of d1f2acbf, check passed (record says deploying) |
+| ai | `68dcc00c` | 17 Nov 05:43 IST | deploy/gate of 68dcc00c (record says deploying) |
+| broker | `68dcc00c` | 17 Nov 05:43 IST | deploy/gate of 68dcc00c (record says deploying) |
 | collector | `d1f2acbf` | 17 Nov 03:41 IST | deploy collector d1f2acbf, check passed |
-| ideas | `d1f2acbf` | 17 Nov 03:39 IST | deploy/gate of d1f2acbf, check passed (record says deploying) |
-| jobs | `7687faaf` | 17 Nov 04:55 IST | deploy/gate of 7687faaf (record says deploying) |
-| market-data | `d1f2acbf` | 17 Nov 03:39 IST | deploy/gate of d1f2acbf, check passed (record says deploying) |
-| trades | `d1f2acbf` | 17 Nov 03:39 IST | deploy/gate of d1f2acbf, check passed (record says deploying) |
-| web | `d1f2acbf` | 17 Nov 03:39 IST | deploy/gate of d1f2acbf, check passed (record says deploying) |
+| ideas | `68dcc00c` | 17 Nov 05:43 IST | deploy/gate of 68dcc00c (record says deploying) |
+| jobs | `68dcc00c` | 17 Nov 05:43 IST | deploy/gate of 68dcc00c (record says deploying) |
+| market-data | `68dcc00c` | 17 Nov 05:43 IST | deploy/gate of 68dcc00c (record says deploying) |
+| trades | `68dcc00c` | 17 Nov 05:43 IST | deploy/gate of 68dcc00c (record says deploying) |
+| web | `68dcc00c` | 17 Nov 05:43 IST | deploy/gate of 68dcc00c (record says deploying) |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
@@ -39,7 +39,7 @@
 - T-3673 P1 (in progress): FABLE FULL REVIEW + FUTURE ROADMAP: one ticket holding every future requirement (owner 16 Nov)
 - T-3714 P1 (in review): WORKSTREAM A · backtest correctness before any optimisation (owner 16 Nov)
 - T-3715 P1 (in progress): WORKSTREAM B · research for option buying: target-before-stop, implied vs forecast volatility, time-of-day, j…
-- T-3721 P1 (in progress): WORKSTREAM B · ideas in every market condition: coverage matrix, then calibrated rules (owner 16 Nov)
+- T-3721 P1 (in review): WORKSTREAM B · ideas in every market condition: coverage matrix, then calibrated rules (owner 16 Nov)
 - T-3727 P1 (in review): breakouts and breakdowns on every index, both sides, each on its own trend (index watch)
 - T-3728 P1 (in review): UI refinement of every page: one design, Ideas by kind, one alert surface, Home index switcher
 - T-3729 P1 (in review): new idea kinds: hedges for holdings and the portfolio, single-leg option sell ideas, holding review on Ideas
