@@ -27,6 +27,15 @@ later re-qualification is its T-3554 "Ready again" episode, unchanged. Fails clo
 (bars unreadable, settings invalid, the setup gone) or that stopped (no refresh for ``STALE_AFTER_S``) is a data row
 (group ``signal_unchecked``: DATA_UNAVAILABLE, never Ready). Decision support only: nothing here approves, sizes or
 orders anything.
+
+T-4064 (live 17 Nov 2026: an ideas restart at 19:32 IST logged "Option lane signal recheck changed: APOLLOHOSP CE now no
+longer holds ... closed 8,781.50 at 14:30"): HOLDS lived only in memory, so a restart re-derived every sent alert's
+state hours after the close and announced a 14:30 change at night. Now the re-check runs only while the lane works
+(fire.resting: from the pre-open to the F&O close's last final candle); after that the last re-check is final for the
+session (``rests_from`` on the run entry: desk_check never calls it stale, so nothing ends, changes or re-sounds an
+alert after the close). HOLDS is kept on disk beside the ideas database (ideas.kept_on_disk, ``KEPT_NAME``) after every
+refresh and read back when the service starts, so a restart serves the session's last re-checks and a state that did
+not change is never announced again.
 """
 from __future__ import annotations
 
@@ -52,7 +61,10 @@ _RANGES = {"exit_closes": (1, 10), "ready_margin_pct": (0, 5)}
 # idea_id -> {session, kind, state, reason, since, checked_at, judged_to}: the live lane's last re-check of each sent
 # alert of the session (one process: the lane and the Desk passes run in the ideas service)
 HOLDS: dict[str, dict] = {}
-RUN_KEY = ""   # HOLDS[RUN_KEY]: {session, checked_at} of the live lane's last refresh (never an idea id)
+RUN_KEY = ""   # HOLDS[RUN_KEY]: {session, checked_at, rests_from} of the live lane's last refresh (never an idea id)
+# T-4064: HOLDS on disk (ideas.kept_on_disk, one JSON file beside the ideas database). The format tag stands in for the
+# code build, so a deploy keeps the session's re-checks; a change of the entry's shape changes this tag
+KEPT_NAME, KEPT_FORMAT = "option_lane_signal_recheck", "signal-recheck/1"
 
 
 class SignalRecheckError(ValueError):
@@ -148,7 +160,9 @@ def desk_check(item: dict, facts: dict, now: datetime) -> tuple[str, str] | None
             return None   # just decided: the trigger itself is the signal holding
         return "its own signal was not re-checked", UNCHECKED_GROUP
     checked = _when(hit.get("checked_at"))
-    if checked is None or (now - checked).total_seconds() > STALE_AFTER_S:
+    rests = _when(run.get("rests_from"))
+    final = rests is not None and now >= rests   # T-4064: the session's last re-check is final after the close
+    if checked is None or (not final and (now - checked).total_seconds() > STALE_AFTER_S):
         return f"its own signal was not re-checked since {ist_hhmm(checked) or '?'}", UNCHECKED_GROUP
     if hit["state"] == FAILED:
         return hit["reason"], FAILED_GROUP
@@ -215,6 +229,8 @@ async def refresh(at: datetime, deps, holds: dict) -> int:
     from ideas.ideas.option_lane import check, fire
     try:
         lane_cfg = check.settings(deps.params)
+        if fire.resting(at, deps.schedule) is not None:
+            return 0   # T-4064: after the close (or off-session) the last re-check stands: nothing changes or is said
         day = shared.session.session_of(at, deps.schedule) if deps.schedule is not None else shared.session.session_of(at)
         win = fire.window(day, lane_cfg, deps.schedule) if day is not None else None
         if win is None or at < win.start:
@@ -236,7 +252,10 @@ async def _refresh(at: datetime, deps, holds: dict, day: date, win, lane_cfg: di
         rcfg = None
     for key in [k for k, v in holds.items() if v.get("session") != day.isoformat()]:
         holds.pop(key, None)   # one session's alerts only
-    holds[RUN_KEY] = {"session": day.isoformat(), "checked_at": at.isoformat()}   # the live lane re-checks here
+    from ideas.ideas.option_lane import fire
+    rests = fire.rests_from(day, deps.schedule)
+    holds[RUN_KEY] = {"session": day.isoformat(), "checked_at": at.isoformat(),   # the live lane re-checks here
+                      "rests_from": rests.isoformat() if rests is not None else None}
     done = 0
     for row in rows:
         idea_id = str(row.get("idea_id") or "")
@@ -269,3 +288,45 @@ async def _refresh(at: datetime, deps, holds: dict, day: date, win, lane_cfg: di
                       row.get("symbol"), row.get("side"), "still holds" if walked["holds"] else "no longer holds",
                       walked["reason"] or "-")
     return done
+
+
+def kept_for(store):
+    """T-4064: the live ideas store's kept-on-disk folder (ideas.kept_on_disk, beside its database) for HOLDS; None for
+    a store that is not the live one or has no database file (a replay, a test's fake)."""
+    path = getattr(store, "database_path", None)
+    if path is None or getattr(store, "mode", None) != "LIVE":
+        return None
+    from pathlib import Path
+    from ideas.kept_on_disk import DiskKept
+    db = Path(path)
+    return DiskKept(db.with_name(f"{db.stem}-kept-views"), build=KEPT_FORMAT)
+
+
+def keep(holds: dict, kept) -> bool:
+    """T-4064: write HOLDS (the live lane's re-checks of the session) to ``kept`` (ideas.kept_on_disk.DiskKept) after a
+    refresh. False when it could not be written (logged there; the memory copy still serves this process)."""
+    if RUN_KEY not in holds:
+        return False
+    return kept.save(KEPT_NAME, {k: dict(v) for k, v in holds.items()})
+
+
+def restore(holds: dict, kept) -> int:
+    """T-4064: on start, the kept re-checks into an empty ``holds`` (no clock read: each entry carries its session, the
+    Desk serves only the current session's and the next refresh drops another's). Returns how many alerts came back;
+    an unreadable or missing file restores nothing (the next refresh re-checks, as before)."""
+    if holds:
+        return 0
+    try:
+        got = kept.load(KEPT_NAME)
+    except Exception as exc:   # noqa: BLE001 - nothing restored
+        _log.warning("option_lane_signal_recheck_not_restored error=%s", type(exc).__name__)
+        return 0
+    value = got[0] if got is not None else None
+    if not isinstance(value, dict) or not isinstance(value.get(RUN_KEY), dict):
+        return 0
+    holds.update({str(k): dict(v) for k, v in value.items() if isinstance(v, dict)})
+    back = len(holds) - 1
+    if back:
+        _log.info("Option lane: the last re-checks of %d sent alerts of the %s session were read back after the restart",
+                  back, holds[RUN_KEY].get("session"))
+    return back

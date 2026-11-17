@@ -26,7 +26,9 @@ from shared.observability.levels import ALERT, INFO, owner_level
 # The frequent events (live logs, 20 Oct) in plain words; {name} is filled from the message's key=value pairs.
 PHRASES = {
     'monitor_build_slow': 'Ideas refresh took {total_s} s (target under 1 s)',
-    'premarket_plan_source_unavailable': 'Pre-market plan: a source is unavailable',
+    # T-4065: one line per cause, naming the sources it took out of that build
+    'premarket_plan_sources_unavailable': 'Pre-market plan built without {sources}: {error}; the next read builds it'
+                                          ' again',
     'side_store_migration': 'Database: side store migrated',
     'schema_bootstrap_started': 'Database: checking tables',
     'schema_bootstrap_completed': 'Database: tables ready',
@@ -95,6 +97,12 @@ PHRASES = {
     'kite_basket_margin': 'Kite margin of an order basket read ({status})',
     'kite_charges_legs': 'Kite charges of an order basket read ({status})',
     'engine_bars_unavailable': 'Live bars from the collector not available: {reason}; trying again in {retry_s} s',
+    # T-4065: the collector's night rest said once (shared.collector_state), and one line per failed history read
+    'collector_resting': 'The collector is at its night rest after the {session} session: nothing asks it until the'
+                         ' morning start',
+    'collector_rest_over': 'The collector was started again: its live bars are read again',
+    'idea_history_failed': 'Price history of {instrument} ({interval} bars) could not be read: {error}; this pass'
+                           ' skips it and the next pass reads it again',
     'batch_plan': 'Jobs: this pass ({cause}) runs {selected}',
     'batch_no_work': 'Jobs: nothing due in this pass ({cause}, {skipped} not due)',
     'batch_job_start': 'Job {job} started for {session} (attempt {attempt})',

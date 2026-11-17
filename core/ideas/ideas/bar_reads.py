@@ -46,7 +46,13 @@ class BarReads:
     ``tuning``, ``state`` and the day bookkeeping IdeasService.__init__ makes."""
 
     def _symbol_for(self, token: int) -> str:
-        return str((getattr(self, "token_names", None) or {}).get(token, "?"))
+        """The instrument's name for a log line: the catalogue's, else an index spot's (T-4065: SENSEX's token 265 was
+        "symbol ?"), else "instrument <token>"."""
+        name = (getattr(self, "token_names", None) or {}).get(token)
+        if name is None:
+            from ideas.ideas.index_targets import index_token_names
+            name = index_token_names().get(int(token))
+        return str(name) if name is not None else f"instrument {token}"
 
     async def _history(self, token: int, interval: str, start: datetime, end: datetime,
                        urgent: bool = True, deadline: float | None = None,
@@ -140,11 +146,15 @@ class BarReads:
                 except PermissionError as exc:
                     fatal.append(exc)
                 except KiteHistoryError as exc:   # E-008: not "no new bars"; cache kept, symbol skipped this pass
-                    _log.warning("idea_history_failed symbol=%s token=%s interval=%s error=%s",
-                                 self._symbol_for(token), token, interval, exc)
+                    # T-4065: the one line of a failed read (candles.py no longer logs a strict read), named, with
+                    # the cause's class (the owner line puts it in words); the token stays in the debug record
+                    cause = exc.__cause__ if exc.__cause__ is not None else exc
+                    _log.warning("idea_history_failed instrument=%s interval=%s error=%s", self._symbol_for(token),
+                                 interval, type(cause).__name__)
+                    _log.debug("idea_history_failed_detail token=%s interval=%s detail=%s", token, interval, exc)
                 except Exception as exc:   # one bad symbol never stops the pass
-                    _log.warning("idea_history_failed token=%s interval=%s error=%s", token, interval,
-                                 type(exc).__name__)
+                    _log.warning("idea_history_failed instrument=%s interval=%s error=%s", self._symbol_for(token),
+                                 interval, type(exc).__name__)
 
         await asyncio.gather(*(one(i) for i in range(len(requests))))
         if fatal:

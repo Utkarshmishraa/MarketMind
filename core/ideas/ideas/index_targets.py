@@ -69,15 +69,22 @@ def _rows(path: Path | None) -> list[dict]:
         return []
 
 
-def index_tokens(path: Path | None = None) -> frozenset[int]:
-    """T-3141: the Kite tokens of every segment INDEX row, enabled or not, and always NIFTY's (an index trades no volume)."""
-    out = {NIFTY.token}
+def index_token_names(path: Path | None = None) -> dict[int, str]:
+    """{Kite token: spot name} of every segment INDEX row, enabled or not, and always NIFTY's. T-4065: a log line names
+    an index by this (the catalogue's stock names do not hold the index spots)."""
+    out = {NIFTY.token: NIFTY.symbol}
     for row in _rows(path):
         try:
-            out.add(int(row["zerodha_token"]))
+            token = int(row["zerodha_token"])
         except (KeyError, TypeError, ValueError):
             continue
-    return frozenset(out)
+        out.setdefault(token, str(row.get("zerodha_symbol") or row.get("underlying") or token))
+    return out
+
+
+def index_tokens(path: Path | None = None) -> frozenset[int]:
+    """T-3141: the Kite tokens of every segment INDEX row, enabled or not, and always NIFTY's (an index trades no volume)."""
+    return frozenset(index_token_names(path))
 
 
 @functools.lru_cache(maxsize=8)

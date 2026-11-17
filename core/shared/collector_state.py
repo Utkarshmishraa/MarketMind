@@ -40,6 +40,7 @@ STATE_DIR_ENV = "MARKETMIND_STATE_DIR"   # the read-only watchdog folder (compos
 DEFAULT_STATE_DIR = "/var/lib/marketmind"
 STATE_FILE = "state.json"                # deploy/docker/watchdog.py state: ``rest`` and ``start``
 AWAKE_FILE = "awake"                     # rest_cycle.AWAKE_FILE: the owner's ``mm start`` after a rest
+STARTED_BY_OWNER = "mm start"            # rest_cycle's ``by`` of that marker (a deploy's names its lane and commit)
 
 _lock = threading.Lock()
 # path -> ((mtime_ns, size), parsed body): one stat per read, a parse only when the file changed
@@ -112,7 +113,13 @@ def rest_record(now: datetime, *, state_dir: Path | None = None, schedule: Any =
         and bool(start.get("attempts"))
     awake_status, awake = _read(folder / AWAKE_FILE)
     woke, put_down = _at(_dict(awake).get("since")), _at(rest.get("collector_launched_at") or rest.get("rest_launched_at"))
-    owner = awake_status == "ok" and woke is not None and (put_down is None or woke > put_down)
+    # T-4065 (live 17 Nov 2026: an app deploy at 19:32 IST during the rest, then "Live bars from the collector not
+    # available: connection timed out; trying again in 300 s" all night): a deploy that starts a resting app stack writes
+    # the awake marker too (DesiredStack.ps1 Set-MmAwakeAfterDeploy, by "mm <lane> <sha>"), but no app deploy starts the
+    # collector (its own project, CLAUDE.md). Only the owner's ``mm start`` (or an older marker naming no one) does
+    by = _dict(awake).get("by")
+    starts_collector = by is None or str(by).strip() == STARTED_BY_OWNER
+    owner = awake_status == "ok" and starts_collector and woke is not None and (put_down is None or woke > put_down)
     out["started_again"] = bool(morning or owner)
     return out
 
@@ -139,9 +146,10 @@ def resting(now: datetime, *, reader: str, state_dir: Path | None = None, schedu
             _logged.pop("session")
         else:
             return rests
+    # T-4065: the owner line is the plain phrase of shared.observability.console_text; the reader only at debug
     if rests:
-        _log.info("collector_resting session=%s first_reader=%s: no collector request until the morning start",
-                  rec["session"], reader)
+        _log.info("collector_resting session=%s", rec["session"])
     else:
-        _log.info("collector_rest_over reader=%s: collector requests resume", reader)
+        _log.info("collector_rest_over")
+    _log.debug("collector_rest_reader reader=%s rests=%s", reader, rests)
     return rests

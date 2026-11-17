@@ -765,12 +765,22 @@ class PremarketPlanService:
         self._lock = asyncio.Lock()
         self._rebuild: asyncio.Task | None = None
 
-    async def _one(self, name: str) -> Any:
+    async def _one(self, name: str, failed: list) -> Any:
         try:
             return await asyncio.wait_for(self.sources[name](), timeout=8.0)
         except Exception as exc:   # noqa: BLE001 - one missing source must not break the plan
-            _log.warning("premarket_plan_source_unavailable source=%s error=%s", name, type(exc).__name__)
+            failed.append((name, type(exc).__name__))
             return None
+
+    @staticmethod
+    def _say_failed(failed: list) -> None:
+        """T-4065 (live 17 Nov 2026: four 'Pre-market plan: a source is unavailable' lines per build after a restart):
+        one line per cause (the error), naming every source it took out of this build."""
+        by_error: dict[str, list[str]] = {}
+        for name, error in failed:
+            by_error.setdefault(error, []).append(name.replace("_", " "))
+        for error, names in by_error.items():
+            _log.warning("premarket_plan_sources_unavailable sources=%s error=%s", ", ".join(names), error)
 
     async def plan(self) -> dict:
         hit = self._cached
@@ -813,8 +823,10 @@ class PremarketPlanService:
             started = self.clock()   # T-2216: a plan whose sources were read before the close never counts as quiet
             stamp = self._read_stamp()   # before the sources are read: a write during the build moves it again
             names = [n for n in self.sources if n != "static"]
-            values = dict(zip(names, await asyncio.gather(*(self._one(n) for n in names))))
-            inp: dict[str, Any] = dict((await self._one("static")) or {}) if "static" in self.sources else {}
+            failed: list = []
+            values = dict(zip(names, await asyncio.gather(*(self._one(n, failed) for n in names))))
+            inp: dict[str, Any] = dict((await self._one("static", failed)) or {}) if "static" in self.sources else {}
+            self._say_failed(failed)
             inp.update(contexts=values.get("contexts"), scanner=values.get("scanner"), picks=values.get("picks"),
                        indices=values.get("indices"), budget=values.get("budget"), mode=values.get("mode"),
                        kite_state=values.get("kite_state"), go_no_go=values.get("go_no_go"), daily=values.get("daily"),
