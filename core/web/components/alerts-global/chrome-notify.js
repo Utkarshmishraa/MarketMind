@@ -14,7 +14,8 @@ import {ideasBaseUrl} from '@/lib/backend-transport';
 import {ALERT_FOCUS_EVENT, DESK_PATH, alertsHref, tradeLinkOf} from './alert-count';
 import fx from './fx';
 import {soundsToPlay} from './model';
-import {spokenContract, spokenLine} from './alert-voice';
+import {eventWords, spokenContract, spokenLine} from './alert-voice';
+import {effectContractName} from './surfaces';
 import {LAYOUT} from '@/lib/ui-layout.js';
 
 export const PREF_KEY = 'mm-chrome-notify';
@@ -44,6 +45,10 @@ export function notificationText(e, held = []) {
   const status = e.verified ? 'Every check passed.' : e.everyEvent ? 'Not verified yet. Check it in Ideas.'
     : e.severity === 'critical' ? 'Needs you now.' : 'Look at it soon.';
   const body = e.priority?.label ? `${e.priority.label}. ${status}` : status;   // owner 12 Nov 2026: the paper priority list
+  // T-3885 (owner's paste 17 Nov: 'PERSISTENT26NOV6100CE' in a notice): a contract is named as the cards name it
+  // ("Stop hit · NIFTY NOV 25200 CE"), never by its raw trading code; other alerts keep the spoken line's words
+  const name = effectContractName(e);
+  if (name) return {title: `${eventWords(e)} · ${name}`, body};
   const said = spokenContract(e, held) || ['SERVICE_DOWN', 'CAPTURE_LOSS', 'KITE_LOGIN'].includes(e.event) ? spokenLine(e, held).replace(/\.$/, '') : '';
   return {title: said || (SYMBOL_SHAPE.test(symbol) ? `${words} - ${symbol}` : words), body};
 }

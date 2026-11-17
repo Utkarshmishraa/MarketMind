@@ -12,6 +12,7 @@
 //     browser's audio gesture; on / off is saved (mia-fx-prefs); sounds play at full level.
 // Read-only GETs, plus one POST /alerts/ack when the user presses Acknowledge (= seen; never offered on a read-only session).
 import {setTitleFlash} from './tab-title';
+import {criticalTitle} from './surfaces';   // T-3885: the flash names the contract by its display name
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {publishMonitor, publishMonitorAcks, publishMonitorUnchanged} from './monitor-feed';
 import {ideasBaseUrl} from '@/lib/backend-transport';
@@ -341,7 +342,7 @@ export function useGlobalAlerts(pathname, readOnly) {
       }
       // Hidden-tab title for a CRITICAL alert, only in the tab that owns sound (alerts-fx does the same on the desk).
       const crit = coord.shellPlays() && document.hidden ? s.items.filter((i) => i.severity === 'critical') : [];
-      setTitleFlash(crit.length ? `(!) ${crit[0].label} · ${crit[0].contract}` : null);   // T-1607: the one title writer (tab-title.js)
+      setTitleFlash(crit.length ? criticalTitle(crit[0]) : null);   // T-1607: the one title writer (tab-title.js)
     }, 1000);
     return () => {
       clearInterval(tick); offEvents?.();
