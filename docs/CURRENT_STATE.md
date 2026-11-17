@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `d1f2acbf` | 17 Nov 06:45 IST | rolled back after 2bb37494 failed |
-| broker | `d1f2acbf` | 17 Nov 06:45 IST | rolled back after 2bb37494 failed |
+| ai | `fcd35c02` | 17 Nov 06:52 IST | deploy/gate of fcd35c02, check passed |
+| broker | `fcd35c02` | 17 Nov 06:52 IST | deploy/gate of fcd35c02, check passed |
 | collector | `d1f2acbf` | 17 Nov 03:41 IST | deploy collector d1f2acbf, check passed |
-| ideas | `d1f2acbf` | 17 Nov 06:45 IST | rolled back after 2bb37494 failed |
-| jobs | `d1f2acbf` | 17 Nov 06:45 IST | rolled back after 2bb37494 failed |
-| market-data | `d1f2acbf` | 17 Nov 06:45 IST | rolled back after 2bb37494 failed |
-| trades | `d1f2acbf` | 17 Nov 06:45 IST | rolled back after 2bb37494 failed |
-| web | `d1f2acbf` | 17 Nov 06:45 IST | rolled back after 2bb37494 failed |
+| ideas | `fcd35c02` | 17 Nov 06:52 IST | deploy/gate of fcd35c02, check passed |
+| jobs | `fcd35c02` | 17 Nov 06:52 IST | deploy/gate of fcd35c02, check passed |
+| market-data | `fcd35c02` | 17 Nov 06:52 IST | deploy/gate of fcd35c02, check passed |
+| trades | `fcd35c02` | 17 Nov 06:52 IST | deploy/gate of fcd35c02, check passed |
+| web | `fcd35c02` | 17 Nov 06:56 IST | deploy/gate of fcd35c02, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 17 Nov 06:56 IST · `fcd35c02` · deployed (web), check passed · web at fcd35c02; no ticket names this commit
+- 17 Nov 06:52 IST · `fcd35c02` · deployed, check passed · T-3784, T-3786, T-3788
 - 17 Nov 06:45 IST · `d1f2acbf` · rolled back to d1f2acbf after 2bb37494 · every service at d1f2acbf; no ticket names this commit
 - 17 Nov 06:44 IST · `2bb37494` · not deployed: the deploy stopped · every service at 2bb37494; no ticket names this commit
 - 17 Nov 06:13 IST · `68dcc00c` · not deployed: the deploy stopped · every service at 68dcc00c; no ticket names this commit
-- 17 Nov 05:25 IST · `7687faaf` · not deployed: the deploy stopped · jobs at 7687faaf; no ticket names this commit
-- 17 Nov 03:41 IST · `d1f2acbf` · collector deployed, check passed · collector at d1f2acbf; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (49):

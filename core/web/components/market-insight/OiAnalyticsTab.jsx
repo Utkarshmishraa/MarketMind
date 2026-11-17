@@ -13,6 +13,14 @@ import { tradingWindow } from '@/lib/trading-window';
 import { useServedSchedule } from '@/hooks/query-core';
 import Icon from '@/components/ui/Icon';
 
+// 17 Nov live check: with no OI payload (Kite logged out, right after a restart) the share object came without its
+// figures and the tile read "calls undefined % : puts undefined %". No figures = no text (the tile shows a dash).
+export function oiShareText(pressure) {
+  const ce = pressure?.call_writer_pressure_pct, pe = pressure?.put_writer_pressure_pct;
+  return isNum(ce) && isNum(pe) ? `calls ${ce} % : puts ${pe} %` : '';
+}
+
+
 // Original oi_charts.js (CALL vs PUT OI ANALYTICS), per symbol of the pair: KPI strip (PCR, share of open OI, largest put /
 // call OI; T-898: OI shows neither writers nor barriers, so no "writer" / "support" / "resistance" words), the intraday OI timeline over the day's trading window (TOTAL / CHANGE / NET DIFF, spot on a second axis, hover HUD) and the
 // strike OI bars (Change + Total / OI Change / Total OI, ATM ±10/15/20, spot and max-pain markers, hover HUD).
@@ -303,8 +311,8 @@ export function OiSymbolBlock({ symbol, data, error, loading, session, now }) {
       <div className={s.stats}>
         <Stat label={`Put / call ratio (PCR) · ${OI_ANALYTICS_PCR_WINDOW}`} value={fixed(d.pcr, 2)} tone={pt.tone}
           sub={`${pt.text} · ATM ±5 PCR ${fixed(d.pcr_atm_5, 2)} (${OI_ANALYTICS_PCR5_WINDOW})`} />
-        <Stat label="OI share (calls : puts)" value={pressure ? `calls ${pressure.call_writer_pressure_pct} % : puts ${pressure.put_writer_pressure_pct} %` : DASH}
-          sub={pressure ? `share of open OI (${OI_ANALYTICS_PCR_WINDOW}); OI does not show who wrote or holds it` : 'Not reported'} />
+        <Stat label="OI share (calls : puts)" value={oiShareText(pressure) || DASH}
+          sub={oiShareText(pressure) ? `share of open OI (${OI_ANALYTICS_PCR_WINDOW}); OI does not show who wrote or holds it` : 'Not reported'} />
         <Stat label="Largest put OI" value={walls.put ? `${fmtStrike(walls.put.strike)} PE` : DASH} sub={wallSub(walls.put)} />
         <Stat label="Largest call OI" value={walls.call ? `${fmtStrike(walls.call.strike)} CE` : DASH} sub={wallSub(walls.call)} />
       </div>
