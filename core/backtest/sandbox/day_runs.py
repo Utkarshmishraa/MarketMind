@@ -191,9 +191,10 @@ def owner_gone(status: dict | None, here: dict | None = None, alive=None) -> str
 
 
 def clear_stale(runs: Path | None = None, now: datetime | None = None, here: dict | None = None,
-                alive=None) -> list[dict]:
+                alive=None, label: str = "Test a day") -> list[dict]:
     """The jobs worker's first step: every RUNNING mark whose owner is gone becomes FAILED with the reason, so it
-    never refuses a later run. Returns the statuses it changed (jobs container only: see owner_gone)."""
+    never refuses a later run. Returns the statuses it changed (jobs container only: see owner_gone). The one rule of
+    every jobs spool with RUNNING marks: Test a day and Test a setup (backtest.setup_runs, ``label`` names it)."""
     runs = runs or runs_dir()
     if runs is None or not runs.is_dir():
         return []
@@ -208,8 +209,8 @@ def clear_stale(runs: Path | None = None, now: datetime | None = None, here: dic
         _write_json(path, body)
         cleared.append(body)
     if cleared:
-        print("Test a day: cleared a stale running mark: " + "; ".join(
-            f"{c.get('session')} ({c['error']})" for c in cleared), file=sys.stderr, flush=True)
+        print(f"{label}: cleared a stale running mark: " + "; ".join(
+            f"{c.get('session') or c.get('run_id')} ({c['error']})" for c in cleared), file=sys.stderr, flush=True)
     return cleared
 
 

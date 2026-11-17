@@ -12,7 +12,7 @@ import {aiRoundCards} from '../components/ai/AiRoundCards';
 const block = (ai: Record<string, unknown>, read = 'FAILS') => ({kind: 'explainer', label: 'AI', alert_id: 'a1',
   verdict: {read, probability: 0.31, base_rate: 0.4, version: 'so-test'}, ai});
 const OK = {status: 'ok', why: [{text: 'Alerts like this won 41 % of the time.', cites: ['similar']}], unknown: ['news'],
-  model: 'qwen3-8b-explainer-r3:q8_0', prompt_version: 'r3A-1234abcd', at: '2026-11-16T05:00:00+00:00', latency_ms: 910,
+  model: 'code template (no language model)', prompt_version: 'template-1', at: '2026-11-16T05:00:00+00:00', latency_ms: 1,
   validation: 'passed'};
 
 describe('T-3656 explainer block on the Ideas AI note', () => {
@@ -20,9 +20,9 @@ describe('T-3656 explainer block on the Ideas AI note', () => {
     const v = explainerView(block({...OK, verdict: {read: 'WORKS'}}));
     expect(v?.verdict).toContain('less likely than not');
     expect(v?.verdict).toContain('31 %');
-    expect(v?.meta).toContain('qwen3-8b-explainer-r3:q8_0');
-    expect(v?.meta).toContain('prompt r3A-1234abcd');
-    expect(v?.meta).toContain('910 ms');
+    expect(v?.meta).toContain('code template (no language model)');
+    expect(v?.meta).toContain('prompt template-1');
+    expect(v?.meta).toContain('1 ms');
     expect(v?.meta).toContain('check passed');
     expect(v?.lines[0].cites).toEqual(['similar']);
   });

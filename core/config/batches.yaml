@@ -1096,6 +1096,25 @@ jobs:
     config_error_exit_codes: [2]
     require_output: false     # a night with no new story is a normal result
 
+  - name: jump_risk
+    # T-3801 (owner 17 Nov 2026: Research > Jump risk was empty): per index and F&O stock of the ideas day store's newest
+    # session, the measured jump figures from the stored day bars (ideas/jump_risk/job.py over backtest.quant.jump_risk:
+    # jumps against a robust volatility, the overnight share, realised volatility now against its history, the worst gap,
+    # each with n, window and dates; the Merton P law only for config/jump_risk.yaml model_fit_symbols) into jobs-state
+    # jump_risk/jump_risk.sqlite3 (the ideas service reads it read-only). Seconds; no Kite call, no web fetch.
+    # Information only: never an alert, a gate or an order.
+    module: ideas.jump_risk.job
+    args: ["--session", "{session}"]
+    schedule: {after_close_minutes: 30}      # in the chain, in chain order
+    not_before: day_bars_final               # reads the session's final day bars
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 900
+    max_retries: 0                           # the next night measures again
+    kite_heavy: false
+    config_error_exit_codes: [2]             # jump_risk.yaml unreadable, idea database missing or no stored day bars
+    require_output: false
+
   - name: mood_history
     # T-3747 (owner 16 Nov 2026 "build sentiment"): the market mood's measured record from the past. ideas/mood/history_job.py
     # rebuilds the option-positioning part at each fixed read point (config/mood.yaml record.read_points) of every

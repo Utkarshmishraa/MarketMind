@@ -1,15 +1,13 @@
 'use client';
-// UI refinement section 19 (review of 16 Nov 2026): the new Research tabs (Simulations, Jump risk, Companies) and the
-// News tab Insights have their place in the navigation before their pages exist. Until then the tab says plainly that
+// UI refinement section 19 (review of 16 Nov 2026): a new tab (Research › Simulations; Jump risk and Companies are built,
+// T-3801; News › Insights, T-3747) has its place in the navigation before its page exists. Until then the tab says plainly that
 // it is being built and what it will hold: no figures, no sample data, nothing that could pass for a result.
 // The page builders (Research: WP-3, News: WP-2) replace this with the real page. Presentation only.
 import PageLayout from './PageLayout';
 
 /** The placeholder pages, by tab: what each will hold and its label (Modelled / AI) once it is built. */
 export const BEING_BUILT = Object.freeze({
-  simulations: {page: 'Research · Simulations', holds: 'Simulation results: modelled outcomes of your setups and the options lane, each marked Modelled.'},
-  'jump-risk': {page: 'Research · Jump risk', holds: 'Gap and event risk across indices and stocks: how far a price could jump at the open or on an event.'},
-  companies: {page: 'Research · Companies', holds: 'One place per company: results, filings, your holding review, news and price levels, with a search.'},});
+  simulations: {page: 'Research · Simulations', holds: 'Simulation results: modelled outcomes of your setups and the options lane, each marked Modelled.'},});
 
 /** The placeholder of one tab (null for a tab that is not a placeholder). */
 export default function BeingBuilt({tab}) {
