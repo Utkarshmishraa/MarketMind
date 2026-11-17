@@ -68,6 +68,12 @@ PHRASES = {
     'ws_stale': 'Kite live feed silent for {age_s} s (reconnecting)',
     'gap_refilled': 'Market data gap refilled: {refilled} of {symbols} symbols',
     'gap_backfilled': 'Market data gap refilled: {symbols} symbols',
+    # T-4045: a one-minute feed break's minute, refilled once from Kite's settled candle
+    'gap_minute_refilled': 'Market data minute {minute} refilled from Kite: {refilled} of {symbols} symbols',
+    'gap_minute_refill_failed': 'Market data minute {minute} could not be refilled from Kite for {failed} of {symbols}'
+                                ' symbols ({error}); it stays marked missing',
+    'gap_minute_refill_capped': 'Market data: {cap} one-minute refills today already; later one-minute breaks'
+                                ' (from {minute}) stay marked missing',
     'watch_subscription_changed': 'Live price watch changed: {added} added, {dropped} dropped ({watching} watched)',
     'tick_persist_failed': 'Market data could not be saved: {error}',
     'queue_overflow': 'Market data queue full: {dropped} ticks dropped (refill follows)',
