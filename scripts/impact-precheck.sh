@@ -44,8 +44,9 @@ against="$(sed -n 's/^Change-impact gate for [0-9a-f]* against \([0-9a-f]*\).*/\
 echo "Not run here (as in the gate): the full suite (the nightly report, mm nightly); the deploy's image build and its" \
   "post-deploy check. Playwright: as the [OFF] line above says (off through deploy/ops.conf PLAYWRIGHT_OFF_UNTIL)."
 if [ "$rc" = 0 ]; then
-  echo "PRECHECK PASSED $sha8 (the change-impact gate's selection since ${against:-?}, $((secs / 60))m $((secs % 60))s; log $log)"; exit 0
+  echo "PRECHECK PASSED $sha8 (the change-impact selection since ${against:-?}, $((secs / 60))m $((secs % 60))s; log $log)"; exit 0
 fi
 why="$(sed -n 's/^RELEASE GATE FAILED for [0-9a-f]*: \(.*\) — do not deploy\./\1/p' "$log" | tail -1)"
-echo "PRECHECK FAILED $sha8: ${why:-the gate's runner stopped (exit $rc)} ($((secs / 60))m $((secs % 60))s; log $log)"
+[ -n "$why" ] || why="the gate runner stopped (exit $rc)"
+echo "PRECHECK FAILED $sha8: $why ($((secs / 60))m $((secs % 60))s; log $log)"
 exit 1

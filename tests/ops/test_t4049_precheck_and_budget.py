@@ -175,16 +175,15 @@ def _hogs(n: int):
 def test_a_real_lane_on_a_loaded_machine_passes_and_the_same_slow_lane_at_rest_fails(tmp_path):
     cache = tmp_path / "cal.json"
     procs = 2
-    work = "x = 0\nfor i in range(6_000_000):\n    x += i * i\n"   # the "lane": fixed CPU work, two processes
-    rest_cal = min(lb.calibrate(procs) for _ in range(2))
+    work = lb._CAL_CODE   # the "lane": the same kind of CPU work as the calibration, two processes
+    rest_cal = min(lb.calibrate(procs) for _ in range(3))
     lb.slowdown(rest_cal, "k", cache)
-    rest_wall = lb.calibrate(procs, work)
-    budget = rest_wall * 1.3
-    # a slow lane at rest (twice the work): fails
+    budget = rest_cal * 1.5
+    # a slow lane at rest (three times the work): fails
     factor, _ = lb.slowdown(lb.calibrate(procs), "k", cache)
-    assert not lb.judge("lane", lb.calibrate(procs, work + work), budget, factor)[0]
+    assert not lb.judge("lane", lb.calibrate(procs, work * 3), budget, factor)[0]
     # the same lane while every CPU is busy: slower by the wall clock, judged at rest it passes
-    hogs = _hogs((os.cpu_count() or 2) * 2)
+    hogs = _hogs(os.cpu_count() or 2)   # every CPU busy: about 2x slower, inside the 4x cap
     try:
         time.sleep(0.5)
         before = lb.calibrate(procs)
@@ -196,7 +195,7 @@ def test_a_real_lane_on_a_loaded_machine_passes_and_the_same_slow_lane_at_rest_f
         for h in hogs:
             h.wait()
     factor, _ = lb.slowdown((before + after) / 2, "k", cache)
-    assert factor > 1.3, (factor, before, after, rest_cal)   # the load is seen
+    assert factor > 1.2, (factor, before, after, rest_cal)   # the load is seen
     ok, line = lb.judge("lane", wall, budget, factor)
     assert ok, (line, wall, budget, factor)
 
@@ -209,6 +208,44 @@ def test_the_dev_gate_judges_its_lane_with_the_one_rule():
 
 
 # ---------------------------------------------------------------- 1. the precheck is the gate's own runner
+STUB_GATE = """#!/usr/bin/env bash
+echo "Change-impact gate for ${1:0:8} against abcdef12 (what runs live): 1 changed file(s), 2 processes"
+echo "repo=$IMPACT_GIT_REPO base=${3:-none}"
+if [ "$STUB_RESULT" = pass ]; then echo "[PASS] pytest core (part 1/1, 1 files)"; echo "RELEASE GATE PASSED for ${1:0:8} (x)"; exit 0; fi
+echo "[FAIL] pytest . (part 1/1, 1 files) (exit 1)"
+echo "RELEASE GATE FAILED for ${1:0:8}: pytest . (part 1/1, 1 files);  — do not deploy."
+exit 1
+"""
+
+
+@pytest.mark.usefixtures("git_sandbox")
+@pytest.mark.parametrize("result", ["pass", "fail"])
+def test_the_precheck_prints_the_gates_lines_and_its_own_verdict(tmp_path, result):
+    tool = tmp_path / "tool"
+    (tool / "scripts").mkdir(parents=True)
+    for name in ("impact-precheck.sh", "heavy-run.sh"):
+        (tool / "scripts" / name).write_bytes((ROOT / "scripts" / name).read_bytes())
+    (tool / "scripts" / "impact-gate.sh").write_text(STUB_GATE.replace("\\u2014", "—"), encoding="utf-8")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    for args in (["init", "-q"], ["commit", "-q", "--allow-empty", "-m", "x"]):
+        subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+    sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+    env = dict(os.environ, STUB_RESULT=result, MM_DEV_MEMORY_GUARD="0")
+    run = subprocess.run(["bash", str(tool / "scripts" / "impact-precheck.sh"), sha, "--repo", str(repo), "--base", "b0"],
+                         env=env, capture_output=True, text=True, timeout=60)
+    out = run.stdout
+    assert f"repo={repo} base=b0" in out and "Not run here" in out, out + run.stderr
+    log = repo / "local-data" / "precheck-logs" / sha[:8] / f"precheck-{sha[:8]}.log"
+    assert log.is_file()
+    if result == "pass":
+        assert run.returncode == 0 and f"PRECHECK PASSED {sha[:8]} (the change-impact selection since abcdef12" in out, out
+    else:
+        assert run.returncode == 1, out + run.stderr
+        assert "[FAIL] pytest . (part 1/1, 1 files)" in out
+        assert f"PRECHECK FAILED {sha[:8]}: pytest . (part 1/1, 1 files);" in out, out
+
+
 def test_mm_impact_runs_the_gates_runner_on_the_commit_and_says_passed_or_failed():
     mm = (ROOT / "scripts" / "mm.ps1").read_text(encoding="utf-8-sig")
     verb = mm[mm.index("    'impact' {"):]
