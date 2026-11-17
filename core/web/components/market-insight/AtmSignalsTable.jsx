@@ -138,6 +138,9 @@ export function TopPicksTable({ entries, onOpenChart }) {
     empty={<p className="ui-state">No index has a long or short build-up pattern right now.</p>} />;
 }
 
+/** T-3979: the one quiet line for an index this read does not cover (no other index's numbers in its place). */
+export const notRecordedLine = symbol => `ATM ± 2 signals are not recorded for ${indexName(symbol)}.`;
+
 export default function AtmSignalsTable({ data, error, loading, session, now, onOpenChart, initialSymbol = 'NIFTY', compact = false }) {
   const [mode, setMode] = useState('MATRIX');
   const [symbol, setSymbol] = useState(initialSymbol);
@@ -145,21 +148,24 @@ export default function AtmSignalsTable({ data, error, loading, session, now, on
   // T-3799: the picker offers the indices this read serves, in the one list's order (never an index whose button would
   // silently show another index's matrix); before the answer, every index of the list
   const served = entries.length ? SYMBOLS.filter(x => entries.some(e => e.symbol === x)) : SYMBOLS;
-  const entry = entries.find(e => e.symbol === symbol) || entries[0];
+  // T-3979 (live 17 Nov 2026: under BANKEX the card drew NIFTY's spot, lot 65 and strikes): the card shows the picked
+  // index's own read or says it is not recorded for it; never the first index of the read in its place
+  const entry = entries.find(e => e.symbol === symbol) || null;
+  const missing = entries.length && !entry ? notRecordedLine(symbol) : '';
   return (
     <Panel title="Live ATM ± 2 signals & strike matrix"
       actions={<span className="ui-chip" data-tone={chipTone(data?.status === 'OK' ? 'live' : 'watch')}>{entries.length ? `${entries.length} indices · ${data?.status || 'status n/a'}` : 'no data'}</span>}>
       <p className={`${s.small} ${s.muted}`}>ATM ± 2 strikes (ATM-2 … ATM+2) | total OI, ΔOI {entry ? changeWindowText(entry) : 'since the first snapshot of the session'}, strike PCR, net OI difference and the OTT rule engine. {RULE_MATCH}; scores and cut-offs ({entry?.cutoffs ? `score ${entry.cutoffs.rule_score_min} / ${entry.cutoffs.short_buildup_score_min}, band ${entry.cutoffs.band_high_at_least} / ${entry.cutoffs.band_medium_at_least}` : 'score 65 / 55, band 85 / 70'}) are {UNCALIBRATED}. Patterns are readings, never orders.</p>
       <div className={s.headerGroup}>
         <span className={s.tiny}>INDEX:</span>
-        <BtnGroup label="ATM signals index" value={entry?.symbol || symbol} onChange={setSymbol} options={served.map(x => [x, indexName(x)])} />
+        <BtnGroup label="ATM signals index" value={symbol} onChange={setSymbol} options={served.map(x => [x, indexName(x)])} />
         <BtnGroup label="ATM signals filter" value={mode} onChange={setMode}
           options={[['MATRIX', 'Strike matrix (5)'], ['BUYER', 'Long build-up patterns'], ['SELLER', 'Short build-up patterns'], ['TOP', `Top rule matches (${served.length} indices)`]]} />
       </div>
       <DataStateBar data={data} error={error} loading={loading} session={session} now={now} />
       {!entries.length ? <EmptyState state="waiting" what="the ATM ± 2 option chain and OTT indicators" />
         : mode === 'TOP' ? <TopPicksTable entries={entries} onOpenChart={onOpenChart} />
-          : <>
+          : missing ? <p className="ui-state" data-testid="atm-not-recorded">{missing}</p> : <>
             {entry?.status === 'INSUFFICIENT_DATA' ? <p className={s.watch}>{entry.symbol}: INSUFFICIENT DATA — {entry.reason}</p> : null}
             <CorridorSummary entry={entry} />
             <MatrixTable entry={entry} mode={mode} onOpenChart={onOpenChart} compact={compact} />

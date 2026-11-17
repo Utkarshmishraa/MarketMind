@@ -67,7 +67,8 @@ export const DEFAULT_RENDERERS = {
   optionChart: ({ request, atm, session, now, onOpenChart }) => <OptionChartTab request={request} atm={atm} session={session} now={now} onOpenChart={onOpenChart} />,
   confluence: ({ symbol, session, now, onOpenChart, compact = true }) => <OptionConfluenceTab key={symbol} initialSymbol={symbol} session={session} now={now} onOpenChart={onOpenChart} compact={compact} />,
   // T-1655: the page's own reads, drawn by panels whose code comes when their drawer opens
-  matrix: ({ symbol, atm, session, now, onOpenChart }) => <AtmSignalsTable {...(atm || {})} session={session} now={now} onOpenChart={onOpenChart} initialSymbol={symbol} compact />,
+  // T-3979: keyed on the page's index, so the card follows the page (its own index state starts at the page's index)
+  matrix: ({ symbol, atm, session, now, onOpenChart }) => <AtmSignalsTable key={symbol} {...(atm || {})} session={session} now={now} onOpenChart={onOpenChart} initialSymbol={symbol} compact />,
   chain: ({ symbol, symbols, setSymbol, chain, atm, session, now }) => <ChainView symbols={symbols} active={symbol} setActive={setSymbol} chain={chain || {}} atm={atm} session={session} now={now} compact />,
 };
 
