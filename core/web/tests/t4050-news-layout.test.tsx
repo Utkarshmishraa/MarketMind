@@ -16,7 +16,8 @@ import {levelColumns, placeCards} from '../lib/ui-core/breakpoint.js';
 import {mapStory} from '../components/ai/news/model';
 import {groupBySymbol, holdingLines} from '../components/ai/news/priority';
 import {newsCardPlan, worldCardPlan} from '../components/ai/news/news-screens';
-import {firstAnswerStatus, keptNewsQuery, MarkLegend, toCard, UPDATING_WORD} from '../components/ai/news/NewsBoard';
+import {firstAnswerStatus, keptNewsQuery, toCard, UPDATING_WORD} from '../components/ai/news/NewsBoard';
+import {MarkLegend} from '../components/ai/news/NewsIntel';
 import {insightsCards, NOT_MEASURED_LINE} from '../components/mood/insights-model';
 
 const GAP = LAYOUT.gap;
@@ -26,15 +27,17 @@ const story = (id: string, title: string, tickers: string[], extra: Record<strin
   mapStory({id, title, url: `https://x.test/${id}`, publishedAt: '2026-11-17T09:00:00Z', tickers, region: 'IN', ...extra} as any, NOW);
 
 describe('the grid: list cards are elastic so the columns end together (layout.json grid._bodyMinVh)', () => {
-  // News › India at 1920 x 900 (measured 17 Nov): Your trades and holdings 440, Today's ideas 366, Economy 84,
-  // Companies (a 1,243 px list), Other market news (a 1,061 px list), Other stocks 398; a card head is 30 px
+  // News › India at 1920 x 900 (measured 17 Nov), the page's card set: Your trades and holdings (a 410 px list), Today's
+  // ideas (336), Economy (54), Regulator, Global (no story: an 84 px line), Companies (a 1,243 px list), Filings (a line),
+  // Other market news (a 1,061 px list), Other stocks (368); a card head is 30 px
   const VH = 900, HEAD = 30;
-  const lists: (number | null)[] = [null, null, null, 1243, 1061, null];
-  const own = [440, 366, 84, 0, 0, 398];
+  const lists: (number | null)[] = [410, 336, 54, null, null, 1243, null, 1061, 368];
+  const own = [0, 0, 0, 84, 84, 0, 84, 0, 0];
   const heights = lists.map((l, i) => (l === null ? own[i] : HEAD + Math.min(l, VH * RULES.bodyMaxVh / 100)));
   const elastic = lists.map((l) => (l === null ? null : {min: HEAD + Math.min(l, VH * RULES.bodyMinVh / 100), max: HEAD + l}));
   const ends = (places: {col: number; top: number; w: number; h?: number}[], hs: number[]) =>
     places.reduce((e, p, i) => { e[p.col] = Math.max(e[p.col], p.top + (p.h ?? hs[i]) + GAP); return e; }, [0, 0, 0, 0]);
+  const tops = (places: {col: number; top: number}[]) => [0, 1, 2, 3].map((k) => places.findIndex((p) => p.col === k && p.top === 0));
 
   it('the old levelling left one column hundreds of px short; the elastic one ends every column within fillMax', () => {
     const placed = placeCards(heights, heights.map(() => 1), 4, GAP, RULES).places;
@@ -43,13 +46,14 @@ describe('the grid: list cards are elastic so the columns end together (layout.j
     const now = levelColumns(placed, heights, 4, GAP, {fillMax: RULES.fillMax, elastic});
     const e = ends(now.places, heights);
     expect(Math.max(...e) - Math.min(...e)).toBeLessThanOrEqual(RULES.fillMax);
+    expect(tops(now.places)).toEqual(tops(placed));   // the top row keeps the reading order
     now.places.forEach((p, i) => {
       if (elastic[i]) { expect(p.h).toBeGreaterThanOrEqual(elastic[i]!.min); expect(p.h).toBeLessThanOrEqual(elastic[i]!.max); }
       else expect(p.h).toBe(heights[i]);   // a card that is not a list keeps its own height
     });
   });
 
-  it('random pages: no overlap, every elastic card inside its band, never taller than the old grid', () => {
+  it('random pages: no overlap, every elastic card inside its band, the columns never end further apart', () => {
     let s = 7;
     const r = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
     for (const cols of [2, 3, 4]) {
@@ -70,8 +74,14 @@ describe('the grid: list cards are elastic so the columns end together (layout.j
             expect(apart).toBe(true);
           });
         });
-        const tallest = Math.max(...places.map((p) => p.top + (p.h as number)));
-        expect(tallest).toBeLessThanOrEqual(Math.max(...before.places.map((p, i) => p.top + hs[i])) + 0.5);
+        // the columns never end further apart than without the elastic rule (before its fill)
+        const endsOf = (ps: {col: number; top: number; w: number}[], h: (i: number) => number) => {
+          const e: number[] = new Array(cols).fill(-1);
+          ps.forEach((p, i) => { for (let k = p.col; k < p.col + p.w; k += 1) e[k] = Math.max(e[k], p.top + h(i)); });
+          const used = e.filter((x) => x >= 0);
+          return Math.max(...used) - Math.min(...used);
+        };
+        expect(endsOf(places, (i) => places[i].h as number)).toBeLessThanOrEqual(endsOf(before.places, (i) => hs[i]) + 0.5);
       }
     }
   });

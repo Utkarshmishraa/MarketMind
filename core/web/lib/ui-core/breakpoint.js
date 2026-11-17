@@ -146,7 +146,11 @@ export function levelColumns(places, heights, cols, gap = 0, opts = {}) {
       if (spread(endsOf()) >= before) { ps[last].col = was.col; ps[last].top = was.top; break; }
     }
   }
-  if (opts.elastic && c > 1) stretchColumns(ps, hs, c, g, opts.elastic);
+  if (opts.elastic && c > 1 && opts.elastic.some(Boolean)) {
+    const best = packElastic(ps, hs, c, g, opts.elastic);
+    best.ps.forEach((p, i) => { ps[i].col = p.col; ps[i].top = p.top; });
+    best.hs.forEach((h, i) => { hs[i] = h; });
+  }
   const ends = endsOf();
   const end = ends.length ? Math.max(...ends) : 0;
   const fillMax = opts.fillMax != null && Number.isFinite(Number(opts.fillMax)) ? Math.max(0, Number(opts.fillMax)) : Infinity;
@@ -167,6 +171,49 @@ export function levelColumns(places, heights, cols, gap = 0, opts = {}) {
 // end is the lowest end every column can reach (at least the highest end a column needs at its least, at most today's
 // tallest end); each column's elastic cards, the lowest first, grow or shrink to it and the cards under them follow.
 // A column holding a card wider than one column is fixed. Changes `ps` (tops) and `hs` (heights) in place.
+// T-4050: the elastic levelling alone cannot fill a column of cards that cannot grow (News at 1920: 'Your trades and
+// holdings' alone in the first column, two fixed lists in the second). So it also tries, one move at a time, moving a
+// card that is not the top card of its column to the end of another column, and keeps a move only when the columns
+// then end closer together (stretchColumns after each try); the top card of every column stays where the reading order
+// put it. Returns the best {ps, hs} (copies).
+function packElastic(ps0, hs0, c, g, elastic) {
+  const fixed = new Set();
+  ps0.forEach(p => { if (p.w > 1) for (let k = p.col; k < p.col + p.w && k < c; k += 1) fixed.add(k); });
+  const settle = places => {
+    const ps = places.map(p => ({...p})), hs = hs0.slice();
+    for (let k = 0; k < c; k += 1) {   // each column's cards stacked one gap apart from its top card (no gap left by a move)
+      if (fixed.has(k)) continue;
+      const ids = ps.map((p, i) => i).filter(i => ps[i].col === k).sort((a, b) => ps[a].top - ps[b].top);
+      let top = ids.length ? Math.min(ps[ids[0]].top, ...ps0.filter(p => p.col === k).map(p => p.top)) : 0;
+      for (const i of ids) { ps[i].top = top; top += hs[i] + g; }
+    }
+    stretchColumns(ps, hs, c, g, elastic);
+    const ends = new Array(c).fill(null);
+    ps.forEach((p, i) => { for (let k = p.col; k < p.col + p.w && k < c; k += 1) ends[k] = Math.max(ends[k] ?? 0, p.top + hs[i] + g); });
+    const used = ends.filter(e => e !== null);
+    return {ps, hs, spread: used.length ? Math.max(...used) - Math.min(...used) : 0};
+  };
+  let cur = settle(ps0);
+  const tops = places => Array.from({length: c}, (_, k) => Math.min(...places.filter(p => p.col === k).map(p => p.top)));
+  for (let step = 0; step < ps0.length && cur.spread > 0; step += 1) {
+    const first = tops(cur.ps);
+    let best = null;
+    cur.ps.forEach((p, i) => {
+      if (p.w !== 1 || fixed.has(p.col) || p.top === first[p.col]) return;
+      for (let k = 0; k < c; k += 1) {
+        if (k === p.col || fixed.has(k) || !Number.isFinite(first[k])) continue;
+        const trial = cur.ps.map(q => ({...q}));
+        trial[i].col = k; trial[i].top = Number.MAX_SAFE_INTEGER;
+        const r = settle(trial);
+        if (r.spread < (best ? best.spread : cur.spread) - 0.5) best = r;
+      }
+    });
+    if (!best) break;
+    cur = best;
+  }
+  return cur;
+}
+
 function stretchColumns(ps, hs, c, g, elastic) {
   const fixed = new Set();
   ps.forEach(p => { if (p.w > 1) for (let k = p.col; k < p.col + p.w && k < c; k += 1) fixed.add(k); });
