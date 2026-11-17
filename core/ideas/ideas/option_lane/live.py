@@ -157,34 +157,37 @@ class LiveLane:
             # be REACHED (a network failure, never a data refusal) is run again every RETRY_EVERY_S until the next
             # 1-minute close; the decisions keep their own clock, so a trigger first seen too long after its candle is
             # still MISSED, never a late alert. Any other failure ends the close at once, as before.
-            until, tries = pacing.next_bar_close(at, 1), 0
-            while True:
+            until, tries = pacing.next_bar_close(at, 1), 1
+            while not await self._try_close(at, tries, until):   # bounded: never past ``until``
+                await clk.sleep(RETRY_EVERY_S)
                 tries += 1
-                try:
-                    deps = await self.deps()
-                    self.strategy_ideas.start(at, deps)   # T-3612: its own task, on its own grid closes only
-                    results = await runner.run_bar_close(at, deps)
-                    await signal_hold.refresh(at, deps, signal_hold.HOLDS)   # T-3842: each sent alert's own signal, again
-                    self.service.state["option_lane"] = {**runner.summary(at, results),
-                                                         **await self._alert_counts(deps, at)}
-                    store.option_lane_failed_closes = 0
-                    if tries > 1:
-                        _log.info("Option lane %s close judged after %d tries: its source answers again",
-                                  _hm(at), tries)
-                    self.confirm_soon(results)
-                    return
-                except Exception as exc:   # noqa: BLE001 - this close does nothing, the next close carries on
-                    gone = source_unreachable(exc)
-                    if gone and self.service.clock() + timedelta(seconds=RETRY_EVERY_S) < until:
-                        if tries == 1:
-                            _log.info("Option lane %s close: a source did not answer (%s); trying again every %g s "
-                                      "until %s", _hm(at), type(gone).__name__, RETRY_EVERY_S, _hm(until))
-                        await clk.sleep(RETRY_EVERY_S)
-                        continue
-                    self._close_failed(at, exc, gone, tries, until)
-                    return
         self.task = asyncio.ensure_future(run())
         return self.task
+
+    async def _try_close(self, at: datetime, tries: int, until: datetime) -> bool:
+        """One try of the close before ``at``. True: done (judged, or failed for good); False: its source could not be
+        reached and another try still fits before ``until`` (the next 1-minute close)."""
+        store = self.service.store
+        try:
+            deps = await self.deps()
+            self.strategy_ideas.start(at, deps)   # T-3612: its own task, on its own grid closes only
+            results = await runner.run_bar_close(at, deps)
+            await signal_hold.refresh(at, deps, signal_hold.HOLDS)   # T-3842: each sent alert's own signal, again
+            self.service.state["option_lane"] = {**runner.summary(at, results), **await self._alert_counts(deps, at)}
+            store.option_lane_failed_closes = 0
+            if tries > 1:
+                _log.info("Option lane %s close judged after %d tries: its source answers again", _hm(at), tries)
+            self.confirm_soon(results)
+            return True
+        except Exception as exc:   # noqa: BLE001 - this close does nothing, the next close carries on
+            gone = source_unreachable(exc)
+            if gone and self.service.clock() + timedelta(seconds=RETRY_EVERY_S) < until:
+                if tries == 1:
+                    _log.info("Option lane %s close: a source did not answer (%s); trying again every %g s until %s",
+                              _hm(at), type(gone).__name__, RETRY_EVERY_S, _hm(until))
+                return False
+            self._close_failed(at, exc, gone, tries, until)
+            return True
 
     def _close_failed(self, at: datetime, exc: BaseException, gone: BaseException | None, tries: int,
                       until: datetime) -> None:
