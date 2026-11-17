@@ -12,6 +12,7 @@ import time
 from collections import defaultdict, deque
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
@@ -79,8 +80,15 @@ class AskMarketMindRequest(BaseModel):
 ASK_WAIT_SECONDS = 110.0      # under the web write proxy's 120 s; a slower answer says so instead of hanging
 
 
+class NewsWatchKept(BaseModel):
+    """T-4079: a part of the watch list the broker could not read this time and kept from an earlier read."""
+    part: Literal["holdings", "positions", "ideas"]
+    as_of: datetime
+
+
 class NewsWatchRequest(BaseModel):
     symbols: list[str] = Field(max_length=500)
+    kept: list[NewsWatchKept] = Field(default_factory=list, max_length=3)
 
 
 class ModelWarmRequest(BaseModel):
@@ -632,7 +640,8 @@ def create_app(
         require_capability(client, "knowledge/intake")
         conn = news_store.connect()
         try:
-            return {"status": "OK", "symbols": news_briefing_module.save_watch(conn, body.symbols, datetime.now(UTC))}
+            kept = [{"part": k.part, "as_of": k.as_of.astimezone(UTC).isoformat()} for k in body.kept]
+            return {"status": "OK", "symbols": news_briefing_module.save_watch(conn, body.symbols, datetime.now(UTC), kept=kept)}
         finally:
             conn.close()
 
@@ -646,7 +655,8 @@ def create_app(
         require_capability(client, "news/read")
         conn = news_store.connect()
         try:
-            return {"status": "OK", "symbols": sorted(news_briefing_module.watch_symbols(conn))}
+            return {"status": "OK", "symbols": sorted(news_briefing_module.watch_symbols(conn)),
+                    **news_briefing_module.watch_freshness(conn, datetime.now(UTC))}
         finally:
             conn.close()
 
