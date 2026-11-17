@@ -23,7 +23,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from . import ENGINE_VERSION, capabilities, scanner as scanner_mod
+from . import ENGINE_VERSION, capabilities, loop_slice, scanner as scanner_mod
 from shared.contracts.archive_copy import outbox as archive_outbox
 from shared.contracts.kite_history import HISTORY_COMPLETE_GRACE_SECONDS
 from shared.contracts.kite_names import BSE_INDEX_ROOTS
@@ -879,14 +879,16 @@ class Engine:
 
     # -- REST back-fill (startup and gaps) -------------------------------------------------------------------------
     async def _fetch(self, token: int, symbol: str, start: datetime, end: datetime, limiter,
-                     caller: str | None = None) -> list[Bar]:
+                     caller: str | None = None, log_each: bool = True) -> list[Bar]:
+        """``log_each=False``: no line per read (T-3860: the first-bar pass says its outcome in one line)."""
         if self.fetch is not None:
             return await self.fetch(token, symbol, start, end)
         import httpx
         base = os.environ.get(INSIGHT_DATA_BASE_ENV, INSIGHT_DATA_BASE_DEFAULT)
         async with httpx.AsyncClient(timeout=15.0) as client:
             return await self._mods["warmup"].fetch_today_minutes(client, base, "", token, symbol, start, end, None,
-                                                                  **({"caller": caller} if caller else {}))
+                                                                  **({"caller": caller} if caller else {}),
+                                                                  log_each=log_each)
 
     # -- T-2494: refills are held, serialised per symbol, retried, and wait for the gap's last minute to settle --------
     def _spawn_refill(self, coro) -> None:
@@ -1071,6 +1073,7 @@ class Engine:
 
     async def _settle_first_bars(self, symbols: list[str], day: date, opened: datetime) -> None:
         settled = moved = failed = 0
+        missed: list[str] = []
         try:
             limiter = self._mods["warmup"].RateLimiter(self.cfg.warmup.rest_calls_per_second)
             sessions = self._sessions_needed()
@@ -1083,11 +1086,23 @@ class Engine:
                     moved += bool((self.first_bar["by_symbol"].get(sym) or {}).get("moved"))
                 else:
                     failed += 1
+                    missed.append(sym)
                     if self._session_invalid:
                         break
         finally:
             self.first_bar["running"] = False
-            emit("first_bar_settled", symbols=len(symbols), settled=settled, moved=moved, failed=failed)
+            not_tried = len(symbols) - settled - failed     # the pass stopped early (Kite session refused, a new day)
+            if not failed and not not_tried:
+                emit("first_bar_settled", symbols=len(symbols), settled=settled, moved=moved, failed=failed)
+            else:   # T-3860: a failed pass is degraded data (opening ranges stay provisional): one WARN line with counts
+                from . import first_bar
+                counts = first_bar.pass_summary([self.first_bar["by_symbol"].get(s) for s in missed])
+                retry = {} if counts["given_up"] >= failed + not_tried else {"retry_in_s": int(first_bar.RETRY_S)}
+                log.warning("first_bar_not_settled", extra={"log_event": "first_bar_not_settled", "log_fields": {
+                    "stocks_still_provisional": failed + not_tried, "of": len(symbols), "settled": settled,
+                    "not_tried": not_tried, "session_invalid": bool(self._session_invalid),
+                    "reasons": counts["reasons"], "no_kite_candle": counts["no_candle"],
+                    "read_failed": counts["read_failed"], "provisional_all_day": counts["given_up"], **retry}})
 
     async def _settle_first_bar(self, sym: str, day: date, opened: datetime, limiter, sessions) -> bool:
         """One stock: Kite's candle of the first minute in place of the tick-built one (in memory and stored), its
@@ -1104,7 +1119,10 @@ class Engine:
                 return False
             self._session_invalid = False
             try:
-                hist = await self._fetch(rt.token, sym, opened, opened, limiter, caller=first_bar.FIRST_BAR_CALLER)
+                # T-3860: [open, open + 59 s], never [open, open] (first_bar.read_window: Kite gave no candle for it)
+                start, end = first_bar.read_window(opened)
+                hist = await self._fetch(rt.token, sym, start, end, limiter, caller=first_bar.FIRST_BAR_CALLER,
+                                         log_each=False)
                 kite = next((b for b in hist if to_ist(b.ts_open) == opened), None)
                 if kite is None:
                     raise LookupError("no Kite candle for the first minute yet")
@@ -1543,8 +1561,8 @@ class Engine:
         while True:
             now = self.now().astimezone(IST)
             try:
-                if closer_active(now, self.calendar) and self.warmup["state"] in ("done", "backfilling today"):
-                    self._flush_quiet(now)
+                if self._closer_open(now):
+                    await self._flush_quiet(now)
             except Exception as exc:
                 self.tick_loop_errors += 1
                 if time.monotonic() - self._tick_loop_logged >= 60:
@@ -1553,8 +1571,20 @@ class Engine:
                         "error": type(exc).__name__, "count": self.tick_loop_errors}})
             await asyncio.sleep(TICK_LOOP_S)
 
-    def _flush_quiet(self, now: datetime) -> None:
-        for rt in self.runtimes.values():
+    def _closer_open(self, now: datetime) -> bool:
+        """Quiet minutes may be closed now: the closer's hours, and warm-up not holding the bar path (a restart's spool
+        replay builds its own bars from old ticks; closing them by wall time would cut them short)."""
+        return closer_active(now, self.calendar) and self.warmup["state"] in ("done", "backfilling today")
+
+    async def _flush_quiet(self, now: datetime) -> None:
+        """T-3864: one symbol at a time, in slices (loop_slice): the quiet symbols' closes of a 5-minute boundary used to
+        run in one step, and every read of this service waited behind them. A symbol's close stays whole; ``now`` is the
+        same for the whole pass. After every pause the closer's gate is asked again (review 17 Nov): warm-up may have
+        moved to the spool replay meanwhile, whose replayed bars this pass must not close by wall time."""
+        pause = loop_slice.Slicer()
+        for rt in list(self.runtimes.values()):     # a stream stock added during a pause is flushed on the next pass
+            if await pause.maybe() and not self._closer_open(now):
+                return
             if getattr(rt, "builder", None) is None:
                 continue
             for bar in rt.builder.flush(now):
@@ -1564,6 +1594,8 @@ class Engine:
                     rt.fut_vol[bar.ts_open] = bar.v
                 self._release_join(rt)
             self._dispatch(rt, rt.stack.flush(now, self.cfg.sessions.close_grace_seconds))
+        if await pause.maybe() and not self._closer_open(now):
+            return
         for contract in self._bars_only():   # T-1552: quiet minutes of leased contracts close too
             contract.flush(now)
 
@@ -1787,6 +1819,18 @@ class Engine:
 
 
 # --- FastAPI app ---------------------------------------------------------------------------------------------------
+async def _fed(engine, symbol: str) -> None:
+    """T-3864 review 2: before a bar read of ``symbol``, the ticks a paused drain has already spooled for it (and for
+    its index's future, whose volume completes the index minute) reach the bar path first, at most
+    loop_slice.READ_WAIT_S; /ticks/latest never waits. Before T-3864 such a read waited for the whole drain."""
+    c = getattr(engine, "collector", None)
+    wait = getattr(c, "wait_fed", None)
+    if wait is None:
+        return
+    names = [symbol, *(f for f, s in (getattr(engine, "fut_symbols", None) or {}).items() if s == symbol)]
+    await wait(names)
+
+
 def create_app(engine: "Engine | None", config_error: str | None = None):
     from fastapi import Body, FastAPI, Query
     app = FastAPI(title="Market Minds signal engine", docs_url=None, redoc_url=None, openapi_url=None)
@@ -1924,6 +1968,8 @@ def create_app(engine: "Engine | None", config_error: str | None = None):
         if not _SYMBOL_RE.fullmatch(sym):
             return JSONResponse(status_code=422, content={"error": "INVALID_SYMBOL", "detail": "symbol must be 1-40 of [A-Z0-9&-] with single inner spaces"})
         # on the event-loop thread on purpose: it reads the live bar deques/lists the loop mutates (O(375) + two rule evaluations)
+        if engine is not None:
+            await _fed(engine, sym)
         view = engine.indicators_view(sym) if engine is not None else None
         if view is None:
             return JSONResponse(status_code=404, content={"error": "UNKNOWN_SYMBOL", "symbol": sym})
@@ -1946,6 +1992,7 @@ def create_app(engine: "Engine | None", config_error: str | None = None):
         rt = bars_read.find_runtime(engine, token, leased=leased)
         if rt is None:
             return JSONResponse(status_code=404, content={"error": "UNKNOWN_TOKEN", "token": token})
+        await _fed(engine, rt.symbol)
         return bars_read.bars_view(engine, rt, when, engine.now())
 
     # -- price watch (8 Oct 2026, "position prices lag"): the Tracker's open-position contracts on the engine's ONE

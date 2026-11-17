@@ -6,7 +6,7 @@ import logging
 
 import pytest
 
-from collector.tests.test_collector import make
+from collector.tests.test_collector import drain_now, make
 
 
 def _events(caplog, name):
@@ -49,7 +49,7 @@ def test_a_spool_write_error_is_logged_once_then_raised(tmp_path, caplog, monkey
     monkeypatch.setattr(spool, "append_many", broken)
     c._on_tick([{"instrument_token": 11, "last_price": 101.0, "exchange_timestamp": None}])
     with pytest.raises(OSError):
-        c._drain_once(lambda _t: None)
+        drain_now(c, lambda _t: None)
     (line,) = _events(caplog, "tick_persist_failed")
     assert line.levelno == logging.WARNING and line.log_fields == {"error": "OSError", "ticks": 1}
 
@@ -66,7 +66,7 @@ def test_ticks_a_spool_write_error_lost_become_a_refilled_gap(tmp_path, monkeypa
     monkeypatch.setattr(spool, "append_many", broken)
     c._on_tick([kite_tick(11, ist(2026, 10, 6, 10, 0, 30), 101.0)])
     with pytest.raises(OSError):
-        c._drain_once(lambda _t: None)
+        drain_now(c, lambda _t: None)
     monkeypatch.setattr(spool, "append_many", real)
     assert c.dropped == 1
     clock[0] = ist(2026, 10, 6, 10, 1, 1).timestamp()                     # the 10:00 minute has closed

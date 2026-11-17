@@ -18,10 +18,10 @@ from collector.health import build_health
 
 try:
     from .fake_ticker import ist, kite_tick
-    from .test_collector import make
+    from .test_collector import drain_now, make
 except ImportError:                                                     # pragma: no cover
     from fake_ticker import ist, kite_tick
-    from test_collector import make
+    from test_collector import drain_now, make
 
 HANDSHAKE = "1006 connection was closed uncleanly (WebSocket opening handshake timeout)"
 PACKAGES = {p: "1" for p in ("pyarrow", "polars", "duckdb", "numba")}
@@ -44,7 +44,7 @@ def test_backoff_doubles_from_the_base_to_the_cap_and_jitter_only_shortens():
 
 def _step(c, sink=lambda t: None):
     c._apply_states()
-    c._drain_once(sink)
+    drain_now(c, sink)
     c._supervise()
 
 

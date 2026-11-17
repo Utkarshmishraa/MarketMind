@@ -292,6 +292,7 @@ class InsightData:
         self._optquote_wanted: dict[str, tuple[float, dict]] = {}   # T-1295: symbol -> (last asked, instrument row)
         self._optquote_wall: dict[str, datetime] = {}   # G3 #4: IST wall time each cached option-quote body was fetched
         self._engine_down_until = 0.0                          # T-1314: monotonic time before which the engine is skipped
+        self._engine_backoff_s = 0.0                           # T-3864: the wait the current skip was logged with
         # T-1314: tokens -> {token: tick} from the signal engine; None (REST only) when no acceptable engine URL is set
         self.engine_ticks = self._engine_ticks if engine_base() else None
         self.tape = QuoteTape.from_env()   # T-827: live option quotes recorded for the off-hours replay (off by default)
@@ -1095,9 +1096,15 @@ class InsightData:
         except Exception as exc:   # noqa: BLE001 - the engine is optional: REST answers, and the engine is skipped a while
             slow = isinstance(exc, (asyncio.TimeoutError, httpx.TimeoutException))
             self.quote_counts["engine_slow" if slow else "engine_failed"] += 1
-            self._engine_down_until = time.monotonic() + (ENGINE_SLOW_RETRY if slow else ENGINE_RETRY)
-            log.info("engine ticks read skipped: %s (stream skipped %.0f s)", type(exc).__name__,
-                     ENGINE_SLOW_RETRY if slow else ENGINE_RETRY)
+            now, wait = time.monotonic(), ENGINE_SLOW_RETRY if slow else ENGINE_RETRY
+            # T-3864 (live 17 Nov 2026: up to 13 identical lines in one millisecond): readers that were already waiting
+            # when the engine went slow share the first one's line (their count stays in quote_counts); a failure that
+            # lengthens the skip (a slow read, then a failed one: 5 s -> 30 s) is said again with its wait
+            first = now >= self._engine_down_until
+            if first or wait > self._engine_backoff_s:
+                self._engine_backoff_s = wait
+                log.info("engine ticks read skipped: %s (stream skipped %.0f s)", type(exc).__name__, wait)
+            self._engine_down_until = max(self._engine_down_until, now + wait)
             return None
         body = body if isinstance(body, dict) else {}
         if not isinstance(body.get("ticks"), dict):   # a bare {token: tick} map (older engine): fresh ticks only
