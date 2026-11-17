@@ -87,7 +87,7 @@ def _load_candles(
     instrument_token: int | None = None,
     display_name: str = "",
 ) -> list[dict]:
-    """Load candles from disk cache or auto-fetch from Yahoo Finance / Stooq / NSE."""
+    """Day bars from the disk cache or Kite (``data_fetcher``, the only candle source, T-3745)."""
     from src.services.data_fetcher import fetch_candles  # lazy — avoids circular import
     return fetch_candles(
         symbol,
@@ -450,7 +450,7 @@ def get_holding_analysis(
         display_name=display_name,
     )
     if not bars:
-        return {"error": f"No candle data for {symbol}"}
+        return {"error": f"No day bars for {symbol}: Kite, the only candle source, could not be read or has none"}
 
     dates = [b["date"] for b in bars]
     opens  = np.array([float(b["open"])   for b in bars], dtype=float)
