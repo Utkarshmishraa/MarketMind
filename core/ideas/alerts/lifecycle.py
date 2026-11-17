@@ -27,6 +27,9 @@ T-3554 episodes: after NO_LONGER_TAKEABLE, CLOSED, EXPIRED or NOT_CONFIRMED a la
 again and it holds through the same confirmation) opens a NEW episode: a new READY alert that sounds, linked to the
 previous one ("Ready again, verified at 10:30: second time today, first at 10:02"), never a silent revival of the old
 alert. Each episode's alert keeps its own updates; the track holds the current episode, its number and the link.
+T-4054 (owner 17 Nov 2026, one contract = one alert): the service sends that new alert only when the contract has no
+sent alert still running; otherwise the episode's READY is an update on that alert, with no sound
+(alerts/service.contract_alert). This rule is unchanged: it still says when an episode is READY.
 
 ``step`` is the one rule (pure: no I/O, no clock but ``now``). The live Desk worker pass drives it
 (ideas/alerts/service.lifecycle_in) and the replay drives the SAME function over a recorded day's Desk verdicts

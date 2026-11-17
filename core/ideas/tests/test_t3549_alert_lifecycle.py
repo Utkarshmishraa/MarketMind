@@ -109,10 +109,11 @@ def test_a_lane_alert_waits_for_confirmation_then_a_later_failure_is_an_update_a
     assert alert["verification"]["ready"] is False
     assert alert["verification"]["text"] == ("My strategy · No edge. Was ready at 10:02. No longer takeable since 10:08:"
                                              " Premium 7.50 is through the stop 8.00")   # its plain lines first (T-3110)
-    # back above the stop for two passes: T-3554, a new READY episode with its own alert (sounds), linked to the first
+    # back above the stop for two passes: T-3554, a new READY episode linked to the first; T-4054 (owner 17 Nov 2026,
+    # one contract = one alert): an update on the 10:02 alert, no second alert or sound
     _pass(store, [_row(store, ev, 10.4)], at("10:09:00"))
     moved = _pass(store, [_row(store, ev, 10.5)], at("10:09:15"))
-    assert moved == {"READY": 1} and len(_alerts(store)) == 2
+    assert moved == {"READY": 1, "JOINED_CONTRACT": 1} and len(_alerts(store)) == 1
 
 
 def test_a_row_that_fails_confirmation_never_sounds(store):

@@ -9,7 +9,8 @@
 
 Duplicates collapse three times: a trigger decided once (alerted or refused) is never decided again (``decided``), the
 inbox and the alert service key on the event id, and (T-3286) a My strategy signal on a stock and side already alerted
-by a My strategy this session joins that alert (``alerted_side``). Every text is a label and its numbers.
+by a My strategy this session joins that alert (``alerted_side``), and (T-4054) a signal of any rule on a contract whose
+lane alert is still running joins that alert (``alerted_contract``). Every text is a label and its numbers.
 
 MM-MVP-019 (owner 11 Nov 2026): every alert and every refusal carries its audit (``Decision.audit``, built by the
 runner: regime, scenario, strategy id, config hash, inputs, contract choice, quote and liquidity facts, execution
@@ -145,6 +146,77 @@ def alerted_side(conn, mode: str, session: str, root: str, side: str) -> str | N
     return None if row is None else row[0]
 
 
+# T-4054 (owner 17 Nov 2026: "Buy SAGILITY NOV 45 CE- multiple such alerts"): one contract = one card and one alert. A
+# signal of ANY source on a contract and side that already has a lane alert running this session (sent or still
+# confirming, and not yet at its own exit: owner 16 Nov "Keep until exit") joins that alert like a same-side My strategy
+# signal: one lane log row naming its idea, no new idea, card or alert. After that alert's own exit (CLOSED / EXPIRED) a
+# new setup on the contract is a new trade and alerts again.
+_ENDED_SQL = ("SELECT COUNT(*) > 0 FROM alert_lifecycle a WHERE a.session=l.session AND a.idea_id=l.idea_id AND"
+              " a.state IN ('CLOSED','EXPIRED')")
+
+
+def alerted_contract(conn, mode: str, session: str, tradingsymbol: str | None) -> str | None:
+    """The idea id of the session's first lane alert on this contract (a lane alert is always a buy) that was sent or is
+    still confirming and has not reached its own exit, or None."""
+    if not tradingsymbol:
+        return None
+    ended = f"({_ENDED_SQL})" if _unsent(conn) != "0" else "0"
+    # the idea itself closed (stop, target, time exit): the store's own record, also where no Desk pass runs (a replay)
+    ended += " OR (SELECT COUNT(*) > 0 FROM ideas i WHERE i.idea_id=l.idea_id AND i.status='CLOSED')"
+    row = conn.execute(f"SELECT idea_id FROM option_lane_log l WHERE mode=? AND session=? AND tradingsymbol=? AND state=?"
+                       f" AND idea_id IS NOT NULL AND NOT {_unsent(conn)} AND NOT ({ended}) ORDER BY fired_at LIMIT 1",
+                       (mode, session, tradingsymbol, ALERTED)).fetchone()
+    return None if row is None else row[0]
+
+
+def rule_name(source: str | None, family: str | None, strategies=None) -> str:
+    """T-4054: a rule's plain name for the card's "rules that agree" line: a My strategy setup by its own name, any other
+    rule by its source's words and its family in lower-case words ("Index · staged breakout"). Never a code."""
+    if source == MY_STRATEGY:
+        found = strategies.by_family(family) if strategies is not None else None
+        return found.name if found is not None else SOURCE_WORDS[MY_STRATEGY]
+    words = SOURCE_WORDS.get(str(source or ""), "")
+    fam = str(family or "").lower().replace("_", " ").strip()
+    return " · ".join(x for x in (words, fam) if x) or "Rule"
+
+
+_NAMES: dict = {}
+NAMES_TTL_S = 60.0   # T-4054: the My strategy names are read again at most this often (names only, every Desk build)
+
+
+def strategy_names():
+    """The setups file as my_strategies.parse_file reads it, for the rules' names only (cached NAMES_TTL_S); None when it
+    cannot be read (a My strategy is then named by its source)."""
+    import time
+    if _NAMES and time.monotonic() - _NAMES["at"] < NAMES_TTL_S:
+        return _NAMES["settings"]
+    try:
+        from ideas.ideas import my_strategies
+        settings = my_strategies.parse_file()
+    except Exception:  # noqa: BLE001 - names only
+        settings = None
+    _NAMES.update(at=time.monotonic(), settings=settings)
+    return settings
+
+
+def agreeing(store, session: str) -> dict[str, list[str]]:
+    """T-4054: {idea id: the plain names of the rules that agree on its alert, first first}: the rule that alerted and
+    every later signal that joined it (same contract, or a same-side My strategy). One name per rule (a rule firing again
+    on a later close is the same rule)."""
+    strategies = strategy_names()
+    with store.connect() as conn:
+        rows = conn.execute("SELECT idea_id, source, family FROM option_lane_log WHERE mode=? AND session=? AND idea_id IS"
+                            " NOT NULL AND (state=? OR (state=? AND failed_check=?)) ORDER BY fired_at, id",
+                            (store.mode, session, ALERTED, REFUSED, SAME_SIDE_CHECK)).fetchall()
+    out: dict[str, list[str]] = {}
+    for idea_id, source, family in rows:
+        names = out.setdefault(str(idea_id), [])
+        name = rule_name(source, family, strategies)
+        if name not in names:
+            names.append(name)
+    return out
+
+
 def decided_ids(store, session: str) -> dict[str, str]:
     """{trigger id: its failed check when REFUSED, NOT_SENT when ALERTED but its held alert ended never sent, else its
     state} of every trigger of ``session`` with a final decision (one read per close; owner 16 Nov 2026: the check says
@@ -211,10 +283,13 @@ def record(store, d: Decision) -> dict:
         if d.state == RETRY:
             _log(conn, store.mode, d)
             return {"state": RETRY, "idea_id": None, "event_id": None, "inbox": None}
-        if d.state == ALERTED and t.source == MY_STRATEGY:
-            first = alerted_side(conn, store.mode, session.isoformat(), t.root, t.side)
+        if d.state == ALERTED:
+            first = alerted_side(conn, store.mode, session.isoformat(), t.root, t.side) if t.source == MY_STRATEGY else None
+            words = f"Joins today's {t.root} {t.side} My strategy alert"
+            if first is None:   # T-4054: one contract = one alert, whichever rule fired first
+                first = alerted_contract(conn, store.mode, session.isoformat(), getattr(d.contract, "tradingsymbol", None))
+                words = f"Another rule agrees: joins today's {getattr(d.contract, 'tradingsymbol', '')} alert"
             if first is not None:
-                words = f"Joins today's {t.root} {t.side} My strategy alert"
                 joined = replace(d, state=REFUSED, words=words,
                                  verdict=Verdict(False, SAME_SIDE_CHECK, True, words, dict(d.verdict.facts) if d.verdict else {}))
                 _log(conn, store.mode, joined, idea_id=first)
@@ -316,7 +391,8 @@ def alerts_of(store, session: str) -> list[dict]:
 
 def session_setups(store, session: str) -> list[dict]:
     """T-3405: the session's lane triggers the Desk counts as setups, one per trigger (its final decision):
-    {trigger_id, state, failed_check, symbol, event_id, bar_close_at, words, family, side, tradingsymbol, fired_at, idea_id}. An
+    {trigger_id, state, failed_check, symbol, event_id, bar_close_at, words, family, source, side, tradingsymbol, fired_at,
+    idea_id}. An
     alert, or one not alerted for a trading check; a trigger that did not qualify (LOG_ONLY_CHECKS) or joined a same-side
     alert is the lane log's alone. Review A F-1: an alert also carries ``sent`` (its alert went out, or no confirmation
     step held it), ``held`` (its track's state: CONFIRMING / NOT_CONFIRMED / ..., None when it has none) and
@@ -328,7 +404,7 @@ def session_setups(store, session: str) -> list[dict]:
                  else "NULL AS held, NULL AS held_sent_at, NULL AS held_reason")
         join = " LEFT JOIN alert_lifecycle a ON a.session=l.session AND a.idea_id=l.idea_id" if has else ""
         rows = conn.execute(f"SELECT l.trigger_id, l.state, l.failed_check, l.symbol, l.event_id, l.bar_close_at, l.words,"
-                            f" l.family, l.side, l.tradingsymbol, l.fired_at, l.idea_id, {track} FROM option_lane_log l"
+                            f" l.family, l.source, l.side, l.tradingsymbol, l.fired_at, l.idea_id, {track} FROM option_lane_log l"
                             f"{join} WHERE l.mode=? AND l.session=? AND l.state IN ({marks}) ORDER BY l.id",
                             (store.mode, session, *FINAL_STATES)).fetchall()
     last = {}

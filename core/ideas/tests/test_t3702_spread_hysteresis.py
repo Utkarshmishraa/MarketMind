@@ -115,8 +115,9 @@ def test_ready_again_only_once_the_spread_is_clearly_under_the_limit_so_the_limi
     assert _pass(store, ev, 1.9, at("10:04:10")) == {}, "old code: Ready again (a second sound) at the limit"
     assert len(_alerts(store)) == 1
     assert _pass(store, ev, 1.8, at("10:04:40")) == {}                  # 1.8 % = 2 % less 10 %: confirming starts
-    assert _pass(store, ev, 1.7, at("10:05:10")) == {"READY": 1}        # held on two passes: one new, linked alert
-    assert len(_alerts(store)) == 2
+    # held on two passes: ready again, linked; T-4054: an update on the contract's one alert, no second sound
+    assert _pass(store, ev, 1.7, at("10:05:10")) == {"READY": 1, "JOINED_CONTRACT": 1}
+    assert len(_alerts(store)) == 1
 
 
 def test_the_flapping_session_sounds_once_and_the_line_names_the_first_alert(store):
@@ -128,7 +129,7 @@ def test_the_flapping_session_sounds_once_and_the_line_names_the_first_alert(sto
     # a sent alert ending for another reason names its FIRST send, never a later episode's time
     _pass(store, ev, 1.7, at("10:09:00"))
     _pass(store, ev, 1.7, at("10:09:30"))
-    assert len(_alerts(store)) == 2
+    assert len(_alerts(store)) == 1, "T-4054: ready again is an update on the contract's one alert"
     assert _pass(store, ev, 1.7, at("10:10:00"), ltp=7.5) == {"NO_LONGER_TAKEABLE": 1}   # through the stop 8.0
     assert _track(store)["words"].startswith("Was ready at 10:02. No longer takeable since 10:10: Premium"), \
         "old code: 'Was ready at 10:09' (the second episode's send)"

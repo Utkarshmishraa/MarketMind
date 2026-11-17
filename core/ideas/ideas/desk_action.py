@@ -115,6 +115,18 @@ def sign_of(item: dict) -> int:
     return -1 if short else 1
 
 
+def contract_key(item: dict) -> str | None:
+    """T-4054 (owner 17 Nov 2026: one contract = one card and one alert): the key of an idea row's contract and side,
+    'SAGILITY26NOV45CE:BUY' (a cash idea: its symbol). None when the row names no contract (nothing is merged on a guess)."""
+    pay = _pay(item)
+    contract = pay.get("contract") if isinstance(pay.get("contract"), dict) else {}
+    top = item.get("contract") if isinstance(item.get("contract"), dict) else {}
+    name = contract.get("tradingsymbol") or top.get("tradingsymbol")
+    if not name and kind_of(item) == "EQUITY":
+        name = pay.get("symbol") or item.get("symbol")
+    return f"{str(name).upper()}:{'SELL' if sign_of(item) < 0 else 'BUY'}" if name else None
+
+
 def _quote(item: dict) -> dict | None:
     q = item.get("liquidity") if isinstance(item.get("liquidity"), dict) else None
     return q if q and q.get("verdict") in ("OK", "THIN") else None
@@ -1114,9 +1126,13 @@ def _lane_row(t: dict) -> dict:
         words = f"Alerted; the idea has ended. {words}".strip()
     elif t.get("failed_check") == "paper":   # 17 Nov 2026: a lane source in paper mode: recorded, never alerted
         status = "Paper"
+    from ideas.ideas.option_lane.record import MY_STRATEGY, rule_name, strategy_names
+    mine = t.get("source") == MY_STRATEGY
     return {"trigger_id": t.get("trigger_id"), "symbol": t.get("symbol"), "tradingsymbol": t.get("tradingsymbol"),
             "side": t.get("side"), "status": status, "words": words,
-            "at": t.get("bar_close_at"), "idea_id": t.get("idea_id")}
+            "at": t.get("bar_close_at"), "idea_id": t.get("idea_id"),
+            # T-4054: the rule's plain name: one card per contract names the rules that fired on it
+            "rule": rule_name(t.get("source"), t.get("family"), strategy_names() if mine else None)}
 
 
 def _row_day(item: dict):
