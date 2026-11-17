@@ -908,7 +908,7 @@ class IdeaStore:
             try:
                 from shared.contracts import risk_rules
                 gate_config[0] = risk_rules.load_config()[0]
-            except Exception as exc:  # noqa: BLE001 - T-3111: never silent: logged, and a monitoring alert (monitor.monitoring_causes)
+            except Exception as exc:  # noqa: BLE001 - T-3111: never silent: logged, and a monitoring alert (monitor_build.monitoring_causes)
                 gate_config[0] = {}
                 _log.warning("save_ideas_rules_unreadable rules=risk error=%s", type(exc).__name__)
                 self.last_save.setdefault("rules_unreadable", []).append("risk settings")
@@ -941,7 +941,7 @@ class IdeaStore:
             try:
                 from shared.contracts.ideas_params import load_params
                 params = load_params()
-            except Exception as exc:  # noqa: BLE001 - T-3111: never silent: logged, and a monitoring alert (monitor.monitoring_causes)
+            except Exception as exc:  # noqa: BLE001 - T-3111: never silent: logged, and a monitoring alert (monitor_build.monitoring_causes)
                 params = {}
                 _log.warning("save_ideas_rules_unreadable rules=ideas error=%s", type(exc).__name__)
                 self.last_save.setdefault("rules_unreadable", []).append("idea settings")

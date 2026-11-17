@@ -6,7 +6,7 @@ from datetime import datetime
 
 import pytest
 
-from ideas.ideas import desk_action, monitor
+from ideas.ideas import desk_action, monitor_cards
 from ideas.ideas.option_lane import record
 from shared.session import IST
 from ideas.ideas.store import IdeaStore
@@ -60,8 +60,8 @@ def test_a_lane_alert_still_in_the_queue_is_counted_once(store):
 
 def test_the_monitor_reads_the_lane_log_and_survives_a_store_without_it(store):
     _log(store, 0, "ALERTED", event_id="e0")
-    assert [t["trigger_id"] for t in monitor._lane_setups(store, SESSION)] == ["t0"]
-    assert monitor._lane_setups(object(), SESSION) == []    # unreadable: the queue rows are still counted
+    assert [t["trigger_id"] for t in monitor_cards._lane_setups(store, SESSION)] == ["t0"]
+    assert monitor_cards._lane_setups(object(), SESSION) == []    # unreadable: the queue rows are still counted
 
 
 def test_t3472_todays_lane_setups_with_no_queue_row_are_desk_info_rows_under_their_option_button(store):

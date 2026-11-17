@@ -10,7 +10,7 @@ import pytest
 
 from ideas.alerts import facts, ops_facts, service
 from ideas.alerts.kinds import SPEC_7_6, spec_kind_of
-from ideas.ideas import monitor
+from ideas.ideas import monitor, monitor_build
 from ideas.ideas.store import IdeaStore
 
 UTC = timezone.utc
@@ -139,12 +139,12 @@ def test_monitor_pass_causes():
         def links(self, states=None):
             return self._links
     approved = {"link": {"idea_id": "I"}, "quote_stale": True}
-    assert monitor.monitoring_causes(Links([{"state": "ENTERED"}]), {"active": None}, "tracker down") == [
+    assert monitor_build.monitoring_causes(Links([{"state": "ENTERED"}]), {"active": None}, "tracker down") == [
         "POSITIONS_UNREADABLE"]
-    assert monitor.monitoring_causes(Links([]), {"active": None}, "tracker down") == []
-    assert monitor.monitoring_causes(Links([]), {"active": [approved]}, None) == ["APPROVED_DATA_STALE"]
+    assert monitor_build.monitoring_causes(Links([]), {"active": None}, "tracker down") == []
+    assert monitor_build.monitoring_causes(Links([]), {"active": [approved]}, None) == ["APPROVED_DATA_STALE"]
     # one stale approved trade among fresh ones is QUOTE_STALE (its own Desk check), not a monitoring failure
-    assert monitor.monitoring_causes(Links([]), {"active": [approved, {**approved, "quote_stale": False}]}, None) == []
+    assert monitor_build.monitoring_causes(Links([]), {"active": [approved, {**approved, "quote_stale": False}]}, None) == []
 
 
 def test_a_failed_worker_pass_reports_a_monitoring_failure(store, monkeypatch):

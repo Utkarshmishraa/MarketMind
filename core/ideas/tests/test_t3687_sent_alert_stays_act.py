@@ -13,7 +13,7 @@ from __future__ import annotations
 import pytest
 
 from ideas import desk_view
-from ideas.ideas import desk_action, monitor
+from ideas.ideas import desk_action, monitor, monitor_cards
 from ideas.tests.test_t3554_alert_lifecycle_followups import (SESSION, _lane_alert, _pass, _row, at,
                                                                lifecycle_cfg, store)  # noqa: F401 - pytest fixtures
 
@@ -37,7 +37,7 @@ def _desk_row(store, ev: str, ltp, now) -> dict:
     with pytest.MonkeyPatch.context() as mp:   # the Desk's rule on this pass's fixed clock, never the wall clock
         mp.setattr("ideas.clock.now", lambda tz=None: now)
         desk_action.stamp({"items": [item]}, {})
-    monitor._stamp_lifecycle(store, {"items": [item]}, SESSION)
+    monitor_cards._stamp_lifecycle(store, {"items": [item]}, SESSION)
     return desk_view.idea_row(item, "items")
 
 

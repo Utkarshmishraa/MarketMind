@@ -19,7 +19,7 @@ import pytest
 from ideas import desk_view, paper_ledger as pl, paper_scores
 from ideas.alerts import lifecycle, service
 from ideas.clock import IST
-from ideas.ideas import desk_action, monitor
+from ideas.ideas import desk_action, monitor_cards
 from ideas.ideas.option_lane import check, fire, record
 from shared.contracts.option_contract import Contract
 from ideas.ideas.store import IdeaStore
@@ -164,7 +164,7 @@ def test_desk_row_says_data_unavailable_in_plain_words(store):
     _pass(store, ev, None, at("10:05:00"))
     item = _row(store, ev, None, at("10:05:10"))
     desk_action.stamp({"items": [item]}, {})
-    monitor._stamp_lifecycle(store, {"items": [item]}, SESSION)
+    monitor_cards._stamp_lifecycle(store, {"items": [item]}, SESSION)
     row = desk_view.idea_row(item, "items")
     assert row["status"] == "Data unavailable" and "Data unavailable since 10:05" in row["why"]
 
@@ -181,7 +181,7 @@ def test_ready_again_after_no_longer_takeable_is_a_new_linked_alert_that_sounds(
     assert _pass(store, ev, 10.4, at("10:30:00")) == {}, "one pass is not a confirmation"
     item = _row(store, ev, 10.4, at("10:30:05"))      # TAKE again, not yet confirmed: never shown Ready
     desk_action.stamp({"items": [item]}, {})
-    monitor._stamp_lifecycle(store, {"items": [item]}, SESSION)
+    monitor_cards._stamp_lifecycle(store, {"items": [item]}, SESSION)
     row = desk_view.idea_row(item, "items")   # T-3687: a sent alert stays in Act while it confirms again
     assert (row["status"], row["band"]) == ("Confirming again", desk_view.ACT)
     assert _pass(store, ev, 10.5, at("10:30:12")) == {"READY": 1}, "old code: a silent STILL_VALID"
@@ -207,10 +207,10 @@ def test_ready_again_after_no_longer_takeable_is_a_new_linked_alert_that_sounds(
     # the Desk shows the link
     item = _row(store, ev, 10.5, at("10:31:00"))
     desk_action.stamp({"items": [item]}, {})
-    monitor._stamp_lifecycle(store, {"items": [item]}, SESSION)
+    monitor_cards._stamp_lifecycle(store, {"items": [item]}, SESSION)
     row = desk_view.idea_row(item, "items")
     assert row["status"] == "Ready again" and "second time today, first at 10:02" in row["why"]
-    ended = monitor._stamp_lifecycle(store, {}, SESSION)
+    ended = monitor_cards._stamp_lifecycle(store, {}, SESSION)
     assert ended[0]["status"] == "Ready again"
 
 

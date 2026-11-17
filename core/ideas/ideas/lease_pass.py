@@ -37,7 +37,7 @@ class LeasePass:
             _log.warning("stream_lease_targets_failed error=%s", type(exc).__name__)
             return
         try:   # T-1314 / T-2112: the option cards the Desk shows today (pending and held queue rows), newest first
-            from ideas.ideas.monitor import held_floor
+            from ideas.ideas.monitor_cards import held_floor
             from ideas.inbox import HELD_BACKTEST
             cards = await asyncio.to_thread(self.store.inbox.select, statuses=["PENDING_APPROVAL", HELD_BACKTEST],
                                             categories=["OPTION_IDEA"], oldest_first=False, limit=5000,

@@ -19,7 +19,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.testclient import TestClient
 
 from ideas.api import create_app
-from ideas.ideas import monitor, risk_gate
+from ideas.ideas import monitor, monitor_build, monitor_cards, risk_gate
 from ideas.ideas.router import shared as router_shared
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_monitor_links import Tracker, approve, at, make_idea, position
@@ -54,14 +54,14 @@ def client(tmp_path, monkeypatch):
 def count_builds(monkeypatch, delay: float = 0.0) -> list[int]:
     """Wrap build_monitor: count every computation; an async delay makes concurrent callers overlap."""
     calls: list[int] = []
-    real = monitor.build_monitor
+    real = monitor_build.build_monitor
 
     async def counted(*args, **kwargs):
         calls.append(1)
         if delay:
             await asyncio.sleep(delay)
         return await real(*args, **kwargs)
-    monkeypatch.setattr(monitor, "build_monitor", counted)
+    monkeypatch.setattr(monitor_build, "build_monitor", counted)
     return calls
 
 
@@ -161,13 +161,13 @@ def test_health_answers_while_monitor_is_computing(client, monkeypatch, stage):
             return real_eval(*args, **kwargs)
         monkeypatch.setattr(risk_gate, "evaluate", slow_eval)
     else:
-        real_hash = monitor.version_of
+        real_hash = monitor_cards.version_of
 
         def slow_hash(body):
             entered.set()
             _time.sleep(slow)
             return real_hash(body)
-        monkeypatch.setattr(monitor, "version_of", slow_hash)
+        monkeypatch.setattr(monitor_cards, "version_of", slow_hash)
     c.get("/health")   # warm: first-call imports are not what this measures
     with ThreadPoolExecutor(1) as pool:
         pending = pool.submit(c.get, MONITOR)
@@ -200,11 +200,11 @@ def test_body_is_unchanged_for_the_same_state(client):
     async def no_gate(items):
         return None
     # T-442: auto-link is the server-side worker pass (a GET never writes); run it once, then read
-    asyncio.run(monitor.build_monitor(store, "http://tracker.test", (None, None), no_gate, bookkeeping=True))
+    asyncio.run(monitor_build.build_monitor(store, "http://tracker.test", (None, None), no_gate, bookkeeping=True))
     first = c.get(MONITOR)
     assert first.status_code == 200 and first.headers["content-type"] == "application/json"
     from ideas.ideas import liquidity   # T-976: the read values open option legs through the same quote path
-    direct = asyncio.run(monitor.build_monitor(store, "http://tracker.test", (None, None), no_gate,
+    direct = asyncio.run(monitor_build.build_monitor(store, "http://tracker.test", (None, None), no_gate,
                                                quotes=liquidity.prefetch_contract_quotes))
     assert direct["queue"]["items"] == [] and direct["queue"]["blocked"] == []   # nothing for the gate to annotate
     direct = {**direct, "quote_feed": QUOTE_FEED}

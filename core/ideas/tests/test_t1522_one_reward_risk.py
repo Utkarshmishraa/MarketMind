@@ -68,19 +68,19 @@ def test_plain_facts_reads_the_card_and_measures_nothing():
 def test_a_held_card_answers_gain_vs_loss_from_its_own_levels():
     """Live 29 Oct 10:47 (AXISBANK NOV 1230 CE, a HELD_BACKTEST card in queue.held): entry 24.75, stop 19.50, T1 28.50,
     T2 32.00 on the card, but "Unknown: levels missing". Old code: the held lane never got the card fields."""
-    from ideas.ideas import monitor
+    from ideas.ideas import monitor_cards
     row = {"event_id": "e-sim-held", "status": "HELD_BACKTEST", "category": "OPTION_IDEA",
            "payload": {"idea_id": "i-sim-held", "kind": "OPTION", "event_type": "ACTIVATED", "price": 24.75,
                        "contract": {"tradingsymbol": "SIMAXIS26NOV1230CE", "lot_size": 625},
                        "detail": {"stop": 19.5, "targets": [28.5, 32.0, 35.7]}}}
-    monitor.held_card_rr([row], {"entry": {"min_risk_reward": 1.5, "rr_basis": "t2"}})
+    monitor_cards.held_card_rr([row], {"entry": {"min_risk_reward": 1.5, "rr_basis": "t2"}})
     assert row["reward_risk"] == reward_risk.value(24.75, 19.5, [28.5, 32.0, 35.7], "t2") and row["rr_used"] == "T2"
     lim = plain_facts.limits({"entry": {"min_risk_reward": 1.5, "rr_basis": "t2"}}, {"max_quote_age_seconds": 60})
     q = next(x for x in plain_facts.plain_block(row, lim, None)["questions"] if x["id"] == "gain_vs_loss")
     assert "levels missing" not in q["answer_text"] and q["colour"] == "AMBER"       # 1.38 x: between 1.0 and 1.5
     assert "second target" in q["answer_text"] or "times" in q["answer_text"]
     bare = {"event_id": "e-sim-bare", "status": "HELD_BACKTEST", "payload": {"idea_id": "i", "event_type": "ACTIVATED"}}
-    monitor.held_card_rr([bare], {"entry": {"rr_basis": "t2"}})
+    monitor_cards.held_card_rr([bare], {"entry": {"rr_basis": "t2"}})
     assert bare["reward_risk"] is None                                                # no levels: nothing invented
 
 
