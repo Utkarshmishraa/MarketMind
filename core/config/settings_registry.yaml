@@ -4413,6 +4413,22 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
+- id: ops.compact_snapshot_gap_minutes
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: COMPACT_SNAPSHOT_GAP_MINUTES
+  default: '180'
+  label: Disk compact gap before the nightly snapshot
+  meaning: 'Compact-Disks.ps1 (Docker and WSL stopped while it runs) never starts this many minutes or less before the nightly snapshot''s next start or the trading morning''s start; the longest of its last 5 measured runs, with a quarter more and 15 min, raises it. UNCALIBRATED (17 Nov 2026: no run timed yet; was a fixed 120 that let a 02:25 compact run into the 04:30 snapshot).'
+  unit: minutes
+  range: 60-360
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
 - id: ops.build_cache_keep
   group: ops
   source:

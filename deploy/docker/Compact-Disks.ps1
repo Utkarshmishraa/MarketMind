@@ -24,8 +24,10 @@ param(
     [string]$Now = '',
     [string]$ExternalLockName = 'Global\MarketMind-ExternalCopy',
     [string]$RunDockerLockName = 'Global\MarketMind-RunDocker',
-    # 16 Nov 2026: no compact this close before the nightly snapshot's next start (Docker is stopped meanwhile); UNCALIBRATED
-    [int]$SnapshotGapMinutes = 120
+    # 16 Nov 2026: no compact this close before the nightly snapshot's next start (Docker is stopped meanwhile). T-3788:
+    # -1 = deploy\ops.conf COMPACT_SNAPSHOT_GAP_MINUTES (settings registry), raised to the measured longest run (below)
+    [int]$SnapshotGapMinutes = -1,
+    [string]$NextSnapshotAt = ''   # tests only: the nightly snapshot task's next start (else the task's own NextRunTime)
 )
 $ErrorActionPreference = 'Stop'
 if (-not $LastFile) { $LastFile = Join-Path $PSScriptRoot '..\..\local-data\compact-disks-last.txt' }
@@ -75,18 +77,37 @@ $rdLock = $null; $rdHeld = $false   # the same question as watchdog.py run_docke
 try { $rdHeld = [System.Threading.Mutex]::TryOpenExisting($RunDockerLockName, [ref]$rdLock); if ($rdLock) { $rdLock.Dispose() } }
 catch { $rdHeld = $true }   # access denied: it exists (another user's process); anything else: not safe to go on
 if ($rdHeld) { Refuse 'a deploy or the nightly snapshot is running (Run-Docker lock). Try again when it finishes.' }
-if (-not $Now) {
+# T-3788 (review 17 Nov 2026: a compact of the 106 GB Docker disk started about 02:25 could still run at the 04:30
+# snapshot): the gap is the conservative COMPACT_SNAPSHOT_GAP_MINUTES (deploy\ops.conf, settings registry) or, when
+# longer, the longest of the last measured runs (<LastFile>.minutes, one line per run) with a quarter more and 15 min
+$RunsFile = "$LastFile.minutes"
+$gapWhy = ''
+if ($SnapshotGapMinutes -lt 0) {
+    $SnapshotGapMinutes = [int](Get-MmOpsNumber -Key 'COMPACT_SNAPSHOT_GAP_MINUTES' -Default 180)
+    $gapWhy = 'COMPACT_SNAPSHOT_GAP_MINUTES'
+}
+$measured = @(Get-Content -LiteralPath $RunsFile -ErrorAction SilentlyContinue | ForEach-Object { $m = 0.0; if ([double]::TryParse("$_".Trim(), [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$m)) { $m } } | Select-Object -Last 5)
+if ($measured.Count) {
+    $longest = ($measured | Measure-Object -Maximum).Maximum
+    $fromRuns = [int][math]::Ceiling($longest * 1.25 + 15)
+    if ($fromRuns -gt $SnapshotGapMinutes) { $SnapshotGapMinutes = $fromRuns; $gapWhy = "the longest of the last $($measured.Count) compact run(s) took $([math]::Round($longest)) min" }
+}
+$gapText = if ($gapWhy) { "$SnapshotGapMinutes min ($gapWhy)" } else { "$SnapshotGapMinutes min" }
+$next = $null
+if ($NextSnapshotAt) { $next = [datetimeoffset]::Parse($NextSnapshotAt).LocalDateTime }
+elseif (-not $Now) {
     $snapTask = Get-ScheduledTask -TaskName 'MarketMind nightly snapshot' -ErrorAction SilentlyContinue
     $next = if ($snapTask) { (Get-ScheduledTaskInfo -TaskName 'MarketMind nightly snapshot' -ErrorAction SilentlyContinue).NextRunTime } else { $null }
-    if ($next -and $next -gt (Get-Date) -and ($next - (Get-Date)).TotalMinutes -lt $SnapshotGapMinutes) { Refuse "the nightly snapshot starts at $($next.ToString('HH:mm')), within $SnapshotGapMinutes min; the compact runs after it." }
 }
+$clock = if ($Now) { [datetimeoffset]::Parse($Now).LocalDateTime } else { Get-Date }
+if ($next -and $next -gt $clock -and ($next - $clock).TotalMinutes -lt $SnapshotGapMinutes) { Refuse "the nightly snapshot starts at $($next.ToString('HH:mm')), within $gapText; the compact could still run then, so it runs after it." }
 # ...nor so close to the trading morning's start (deploy\ops.conf MORNING_START, an anchor of the one session rule) that
 # the host watchdog would start the stack while Docker is stopped: from that anchor minus the same gap to the session end
 $morning = "$((Select-String -LiteralPath (Join-Path $PSScriptRoot '..\ops.conf') -Pattern '^MORNING_START=(\S+)' | Select-Object -First 1).Matches.Groups[1].Value)".Trim('"')
 if ($morning -match '^(.+?)([-+]\d+)m$') {
     $early = "$($Matches[1])$('{0:+0;-0;+0}' -f ([int]$Matches[2] - $SnapshotGapMinutes))m"
     $morningHold = Get-MarketHoursHold -Now $Now -CalendarFile (Join-Path $PSScriptRoot '..\..\core\config\market_calendar.json') -Start $early -End 'FO.close+5m'
-    if ($morningHold.Held) { Refuse "the trading morning's start ($morning) is within $SnapshotGapMinutes min or the session runs (hold $($morningHold.Start)-$($morningHold.End) IST)." }
+    if ($morningHold.Held) { Refuse "the trading morning's start ($morning) is within $gapText or the session runs (hold $($morningHold.Start)-$($morningHold.End) IST)." }
 }
 $running = @(& docker ps -q 2>$null)
 if ($running.Count) { Refuse "$($running.Count) container(s) still run. Compact only at rest (scripts\mm.ps1 rest, or after the night rest)." }
@@ -109,6 +130,7 @@ if (-not $admin) { Write-Host 'Refused: open PowerShell as administrator (diskpa
 & wsl.exe -d $Distro -u root -- fstrim -a 2>&1 | Out-Host
 $attemptAt = if ($Now) { [datetimeoffset]::Parse($Now).UtcDateTime } else { [datetime]::UtcNow }
 Set-Content -LiteralPath $AttemptFile -Encoding ascii -Value ($attemptAt.ToString('o'))
+$runStarted = Get-Date
 & wsl.exe --shutdown
 $failed = 0
 # Docker Desktop restarts itself after a WSL shutdown and then errors on its held disk ('no sd* disk ... wwid', 6 Nov):
@@ -135,5 +157,8 @@ else {
 }
 & docker desktop start 2>&1 | Out-Host
 Write-Host "D: free $free GB -> $([math]::Round((Get-PSDrive D).Free / 1GB, 1)) GB. Start again with: scripts\mm.ps1 start"
+# T-3788: every run's length (a failed one took its time too) feeds the gap before the next snapshot; the last 10 kept
+$runs = @(Get-Content -LiteralPath $RunsFile -ErrorAction SilentlyContinue) + @(([math]::Round(((Get-Date) - $runStarted).TotalMinutes, 1)).ToString([Globalization.CultureInfo]::InvariantCulture))
+Set-Content -LiteralPath $RunsFile -Encoding ascii -Value @($runs | Select-Object -Last 10)
 if (-not $failed) { Set-Content -LiteralPath $LastFile -Encoding ascii -Value ([datetime]::UtcNow.ToString('o')); Remove-Item -LiteralPath $AttemptFile -ErrorAction SilentlyContinue }
 exit $(if ($failed) { 1 } else { 0 })
