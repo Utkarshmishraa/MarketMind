@@ -574,6 +574,7 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/backtest/tools/tomorrow_watchlist_side_study.py, imports: ideas, reason: "the side study rebuilds past watchlists through the one scoring and ordering (ideas.tomorrow_watchlist.score_day, market_way, market_order), so what is tested is what the list does; offline research, no live path reads it", ticket: T-3215}
     - {path: core/backtest/tools/scoreboard.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/target_exit_study.py, imports: ideas, reason: *JO, ticket: T-2994}
+    - {path: core/backtest/core/run_report.py, imports: ideas, reason: "the backtest run's owner log gives each family the Research page's own grade: it reads the page's build (ideas.backtest_summary page build, ideas.backtest_view_parts.families_tab) after the gate cache is written, so the log and the page never grade differently (owner 17 Nov 2026: the log said UNPROVEN on every cell); for the owner to review", ticket: T-3805}
     - {path: core/collector/research.py, imports: strategy_lab, reason: *LR, ticket: T-2994}
     - {path: core/strategy_lab/replay.py, imports: collector, reason: *JS, ticket: T-2994}
     - {path: core/strategy_lab/user_replay.py, imports: collector, reason: *JS, ticket: T-2994}

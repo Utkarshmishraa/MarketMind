@@ -463,8 +463,11 @@ def test_run_gate_writes_the_cache_from_synthetic_trades(tmp_path, monkeypatch):
     store = gate_store.GateStore(gate_store.store_path(tmp_path, CONFIG), read_only=True)
     run = store.latest_run()
     assert run["config_version"] == gate_store.gate_config_version() and run["cells"] == len(store.cells())
-    # the report names each cell's family status from config/strategies.yaml (T-943: the intraday families are UNPROVEN)
-    assert "gate cache" in text and "[UNPROVEN]" in text and "[PUBLISHED_PRIOR]" not in text
+    # T-3805: the cell rows carry their figures, never a blanket library status (every cell read [UNPROVEN]); each
+    # family's grade is the Research page's, in the run's grade table
+    cells = [x for x in text.splitlines() if x.startswith("    INTRADAY_BREAKOUT")]
+    assert "gate cache" in text and cells and all(" n=" in x and " exp " in x for x in cells)
+    assert "UNPROVEN" not in text and "PUBLISHED_PRIOR" not in text
 
 
 def test_no_order_calls_in_the_backtest_package():
