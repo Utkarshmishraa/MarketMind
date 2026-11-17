@@ -16,7 +16,7 @@ import asyncio
 import json
 import os
 import re
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 from urllib.parse import urlparse
@@ -218,6 +218,24 @@ def _when(value) -> datetime | None:
     return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
 
 
+REDEPLOY_WAIT_HOURS = 24.0     # review S3: a fixed-and-waiting failure turns back into an incident after this
+NIGHT_AFTER_SLOT_HOURS = 15.0  # the after-close chain runs from its first slot through the night (05:58 on 17 Nov)
+
+
+def waiting_until(deployed: datetime, settings) -> datetime:
+    """Review S3: until when a failure fixed by a deploy may wait: 24 h after the deploy, or the night after its next
+    after-close slot (the first batch slot after the deploy, from the scheduler view), whichever comes first."""
+    until = deployed + timedelta(hours=REDEPLOY_WAIT_HOURS)
+    day = deployed.astimezone(IST).date()
+    for i in range(4):
+        hold = settings.hold(day + timedelta(days=i)) if hasattr(settings, "hold") else None
+        if hold:
+            slot = datetime.combine(day + timedelta(days=i), hold[1], IST)
+            if slot > deployed:
+                return min(until, slot + timedelta(hours=NIGHT_AFTER_SLOT_HOURS))
+    return until
+
+
 def jobs_deployed_at(state_dir: Path | None) -> datetime | None:
     """T-3809: when the jobs service was last deployed (a whole-app deploy, a rollback or its own), from the host
     watchdog's copy of the deploy record (deploys.json in the read-only watchdog folder); None when it is not there."""
@@ -227,7 +245,9 @@ def jobs_deployed_at(state_dir: Path | None) -> datetime | None:
         rows = json.loads((state_dir / "deploys.json").read_text(encoding="utf-8")).get("rows") or []
     except (OSError, ValueError, AttributeError):
         return None
-    times = [_when(r.get("at")) for r in rows if isinstance(r, dict) and r.get("reached") and r.get("target") in ("all", "jobs")]
+    # review S3: a rollback (an older build) is never a fix, and only a deploy that rebuilt the jobs service counts
+    times = [_when(r.get("at")) for r in rows if isinstance(r, dict) and r.get("reached") and not r.get("rollback")
+             and r.get("target") in ("all", "jobs")]
     times = [t for t in times if t is not None]
     return max(times) if times else None
 
@@ -290,7 +310,8 @@ def build_snapshot(*, settings, state: dict, events_config: dict, source_status:
         # "Needs fixing" all day): a stopped round whose jobs service was deployed again AFTER the failure waits for its
         # next run with the new build: a warning that says so, not an incident that needs you
         finished = _when(row["finished_at"])
-        redeployed = jobs_deployed_at is not None and finished is not None and jobs_deployed_at > finished
+        redeployed = jobs_deployed_at is not None and finished is not None and jobs_deployed_at > finished \
+            and observed_at < waiting_until(jobs_deployed_at, settings)
         if redeployed:
             retry += (f" A new build of the jobs service was deployed at "
                       f"{jobs_deployed_at.astimezone(IST):%d %b %H:%M} IST, after this failure: it runs again with it in "

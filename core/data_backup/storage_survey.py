@@ -270,7 +270,8 @@ def measure_store(store: dict, root: Path, listing: dict[str, list], config_dir:
             # T-3809 (System page 17 Nov: "Raw capture spool: days unknown"): a store that is empty by design between
             # sessions is an empty store with its reason, not a missing one
             return {**out, "state": "ok", "bytes": 0, "files": 0, "first_day": None, "last_day": None, "span_days": None,
-                    "days_with_data": 0, "recent_bytes_by_day": {}, "reason": str(store["empty_ok"])}
+                    "days_with_data": 0, "recent_bytes_by_day": {}, "reason": str(store["empty_ok"]),
+                    "empty_by_design": True}
         if not files:
             return {**out, "state": "missing", "bytes": 0, "files": 0,
                     "reason": f"nothing found at {', '.join(store.get('paths', []))} in {', '.join(vols)}"}

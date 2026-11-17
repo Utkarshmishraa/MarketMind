@@ -17,12 +17,12 @@ FAILED = {"jobs": {"mood_history": {"2026-10-02": {
     "started_at": "2026-10-05T00:20:00+00:00", "finished_at": "2026-10-05T00:28:48+00:00"}}}}
 
 
-def _snapshot(tmp_path, deployed_at):
+def _snapshot(tmp_path, deployed_at, observed=NOW):
     s = settings_for(tmp_path, [job("mood_history", "mood.history")])
     view = scheduler_view_writer.view_of(s, MONDAY, advisory=frozenset())
     return batch_health.build_snapshot(settings=view, state=FAILED, events_config=EVENTS_CONFIG, source_status=[],
                                        ban_loaded=lambda d: True, is_trading_day=lambda d: True, today=MONDAY,
-                                       observed_at=NOW, jobs_deployed_at=deployed_at)
+                                       observed_at=observed, jobs_deployed_at=deployed_at)
 
 
 def test_a_failed_job_whose_service_was_deployed_again_after_it_waits_not_needs_you(tmp_path):
@@ -33,12 +33,19 @@ def test_a_failed_job_whose_service_was_deployed_again_after_it_waits_not_needs_
     assert after[0]["severity"] == "WARNING" and after[0]["redeployed_at"].startswith("2026-10-05T01:22")
     assert "deployed at 05 Oct 06:52 IST, after this failure: it runs again with it in the next after-close run" \
         in after[0]["message"]
+    # review S3: the wait ends 24 h after the deploy (or the night after its next slot): an incident again
+    later = datetime(2026, 10, 6, 2, 0, tzinfo=timezone.utc)
+    stale = [a for a in _snapshot(tmp_path, datetime(2026, 10, 5, 1, 22, tzinfo=timezone.utc), later)["alerts"]
+             if a["kind"] == "BATCH_JOB_FAILED"]
+    assert stale[0]["severity"] == "INCIDENT" and stale[0]["redeployed_at"] is None
 
 
 def test_the_jobs_deploy_time_comes_from_the_watchdogs_deploy_record(tmp_path):
     rows = [{"at": "2026-11-17T06:52:34+05:30", "target": "all", "reached": True},
             {"at": "2026-11-17T08:51:45+05:30", "target": "trades", "reached": True},
-            {"at": "2026-11-17T07:00:00+05:30", "target": "jobs", "reached": False}]
+            {"at": "2026-11-17T07:00:00+05:30", "target": "jobs", "reached": False},
+            # review S3: a rollback brings back an older build, never a fix
+            {"at": "2026-11-17T07:30:00+05:30", "target": "all", "reached": True, "rollback": True}]
     (tmp_path / "deploys.json").write_text(json.dumps({"rows": rows}), encoding="utf-8")
     assert batch_health.jobs_deployed_at(tmp_path) == datetime(2026, 11, 17, 1, 22, 34, tzinfo=timezone.utc)
     assert batch_health.jobs_deployed_at(tmp_path / "none") is None and batch_health.jobs_deployed_at(None) is None

@@ -119,11 +119,15 @@ def _cleanup(raw: dict | None, now: datetime) -> tuple[dict | None, str | None]:
     text = f"{when}: {raw.get('removed') or 0} day(s) {verb}"
     if raw.get("compacted_late"):
         text += f", {raw['compacted_late']} late day(s) turned into bars first"
-    if state == "failed" and out["failed"] and all(str(f.get("error") or "").startswith("kept: ") for f in out["failed"]):
-        # T-3809: the clean-up did not fail: it kept old days on purpose until their copies exist (T-3028); the reason
-        # of the first is added by the row
+    kinds = {_kept_kind(str(f.get("error") or "")) for f in out["failed"]}
+    if state == "failed" and out["failed"] and kinds <= {"archive", "copy"}:
+        # T-3809: the clean-up did not fail: it kept old days on purpose until their copies exist (T-3028). Review S6/S7:
+        # said only for a missing copy, and which one: the archive on D: (the after-close Kite archive job builds it)
+        # or the external drive (the nightly archive copy); a data fault keeps the failed words below
         days = ", ".join(f.get("day", "?") for f in out["failed"])
-        return {**out, "text": f"{text}; kept {days} until their copies exist"}, f"the clean-up ({when}) kept old days"
+        wait = " and ".join(w for k, w in (("archive", "their archive on D: (the after-close Kite archive job builds it)"),
+                                           ("copy", "their copy on the external drive (the nightly archive copy)")) if k in kinds)
+        return {**out, "text": f"{text}; kept {days}, waiting for {wait}"}, f"the clean-up ({when}) kept {days}, waiting for {wait}"
     if state == "failed":
         days = ", ".join(f.get("day", "?") for f in out["failed"]) or "some days"
         return {**out, "text": f"{text}; failed for {days}"}, f"the last clean-up ({when}) failed for {days}"
@@ -157,10 +161,15 @@ def sessions_held(raw: dict, schedule: shared.session.Schedule) -> int | None:
     """T-3809 (System page 17 Nov: "Option chain snapshots 9 days held, kept 5" while it held exactly its 5 sessions plus
     the Muhurat session): the sessions a trading-day store holds: its dated days that were sessions when the survey
     names them (``days_with_data`` counts only days with files), else the sessions from its first to its last day."""
+    def counts(day: date) -> bool:
+        # review S5: a day the schedule cannot vouch for counts as a possible session, never as none
+        known = schedule.is_trading_day(day)
+        return bool(known) if known is not None else bool(shared.session.may_be_session(day, schedule=schedule))
+
     dated = raw.get("dated_days")
     if isinstance(dated, list) and dated:
         try:
-            return sum(1 for d in dated if schedule.is_trading_day(date.fromisoformat(str(d))))
+            return sum(1 for d in dated if counts(date.fromisoformat(str(d))))
         except ValueError:
             return None
     first, last = raw.get("first_day"), raw.get("last_day")
@@ -172,10 +181,33 @@ def sessions_held(raw: dict, schedule: shared.session.Schedule) -> int | None:
         return None
     count = 0
     while day <= end:
-        if schedule.is_trading_day(day):
+        if counts(day):
             count += 1
         day += timedelta(days=1)
     return count
+
+
+CAP_CEILING = 1.5   # review S6, UNCALIBRATED: a size-capped store's file may exceed its cap by index and free pages up to this
+
+
+def _in_session(at: datetime, schedule: shared.session.Schedule) -> bool:
+    """True when `at` is inside its day's trading window on a verified trading day (the one session owner)."""
+    day = at.astimezone(IST).date()
+    if not schedule.is_trading_day(day):
+        return False
+    window = schedule.trading_window(day)
+    return bool(window) and schedule.at(day, window[0]) <= at <= schedule.at(day, window[1])
+
+
+def _kept_kind(error: str) -> str:
+    """Review S6/S7: why a clean-up kept a day (shared.contracts.archive_copy / market_data.archive words): 'archive' (no
+    archive of the day on D: yet), 'copy' (no verified external-drive copy yet), else 'fault' (the archive holds fewer
+    rows, a file is missing or does not match: a real data fault)."""
+    if "no archive of" in error:
+        return "archive"
+    if any(k in error for k in ("external-drive copy", "not recorded as verified", "Mirror-Archive")):
+        return "copy"
+    return "fault"
 
 
 def _kept_reason(cleanup: dict | None) -> str | None:
@@ -215,7 +247,11 @@ def _store_row(raw: dict, history: list[dict], today: str, now: datetime,
     kept = _kept_reason(raw.get("cleanup"))
     if kept and cleanup_why:
         cleanup_why = f"{cleanup_why}; kept {kept}"
-    if raw.get("files") == 0 and raw.get("reason"):   # empty by design (the survey's empty_ok)
+    if raw.get("empty_by_design"):   # the survey's empty_ok
+        # review S6: empty by design only off-session; in session the store should be filling
+        if measured is not None and schedule is not None and _in_session(measured, schedule):
+            return {**row, "held_text": "empty", "level": "check",
+                    "why": f"empty during the session ({_ist_text(measured)}): it should be filling now"}
         return {**row, "held_text": "empty", "level": "ok", "why": raw.get("reason")}
     # T-3809: a trading-day rule keeps N sessions before today plus today: held and kept are both said in sessions
     session_keep = _kept(ret) if ret.get("unit") == "trading days" else None
@@ -243,6 +279,11 @@ def _store_row(raw: dict, history: list[dict], today: str, now: datetime,
     if cleanup_why:
         return {**row, "level": "check", "why": cleanup_why}
     limit_mb = _kept(ret) if ret.get("unit") == "MB" else None
+    if limit_mb and isinstance(row["bytes"], int) and row["bytes"] > CAP_CEILING * limit_mb * 2 ** 20:
+        # review S6: far above its cap the file is not just index and free pages: the trim may not be running
+        return {**row, "level": "check",
+                "why": f"the file is {_size(row['bytes'])}, over {CAP_CEILING:g} times its {limit_mb} MB cap: the trim "
+                       "of the least recently used pieces may not be running"}
     if limit_mb and isinstance(row["bytes"], int) and row["bytes"] > limit_mb * 2 ** 20:
         # T-3809 (17 Nov: "history cache 288 MB, kept up to 256 MB"): the cap counts the cached pieces (decimal MB),
         # the survey measures the database file, which also holds its index and free pages

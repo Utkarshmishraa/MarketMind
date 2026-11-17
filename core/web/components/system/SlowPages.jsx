@@ -41,7 +41,8 @@ export function mergeRoutes(items) {
     const read = reads.find(r => String(r.id) === String(a.route) || String(r.id).endsWith(String(a.route)));
     if (read && !server.has(read)) { server.set(read, a); used.add(a); }
   }
-  return items.filter(i => !used.has(i)).map(i => (server.has(i) ? {...i, server: server.get(i)} : i));
+  // review S4: the merged row keeps an incident from either side (the read's or the service's own answer)
+  return items.filter(i => !used.has(i)).map(i => (server.has(i) ? {...i, server: server.get(i), incident: Boolean(i.incident || server.get(i).incident)} : i));
 }
 
 /** The card's facts from board.slow: null when there is no card to draw. */
@@ -96,6 +97,6 @@ export function slowCard(board, {offMarket = false} = {}) {
   const view = slowView(board?.slow);
   if (!view) return null;
   const chip = offMarket && view.chip[0] === 'incident' ? ['over budget', 'act'] : view.chip;
-  return {id: 'slow', title: 'Slow pages and APIs', urgent: view.steady > 0 && !offMarket, watch: view.steady > 0, chip: <Chip tone={chip[1]}>{chip[0]}</Chip>,
+  return {id: 'slow', title: 'Slow pages and APIs', urgent: (view.steady > 0 || view.incidents > 0) && !offMarket, watch: view.steady > 0 || view.incidents > 0, chip: <Chip tone={chip[1]}>{chip[0]}</Chip>,
     asOf: board?.slow?.computed_at || null, staleAfterS: 120, body: <SlowPagesBody view={view} />};
 }

@@ -150,15 +150,25 @@ def test_t3809_restarts_from_deploys_apart_from_unplanned(tmp_path):
             {"at": "2026-10-28T23:00:00+05:30", "sha": "e", "target": "ideas", "lane": "hotfix", "reached": True, "rollback": False}]
     (tmp_path / "deploys.json").write_text(json.dumps({"rows": rows}), encoding="utf-8")
     counts = rd.deploy_counts(tmp_path, lo, hi)
-    assert counts == {"stack": 2, "rollbacks": 1, "service_deploys": {"client": 1},
-                      "lanes": {"deploy/gate": 1, "hotfix": 1, "auto-rollback": 1}}
+    assert {k: v for k, v in counts.items() if k != "times"} == {"stack": 2, "rollbacks": 1, "service_deploys": {"client": 1},
+                                                              "lanes": {"deploy/gate": 1, "hotfix": 1, "auto-rollback": 1}}
     dep = rd.deploys(tmp_path, 3, counts)
     assert (dep["status"], dep["stack_deploys"], dep["unplanned_stack_restarts"], dep["level"]) == ("measured", 2, 1, "watch")
     assert rd.deploys(tmp_path, 2, counts)["level"] == "info"
-    restart = {"status": "measured", "restarts": 7, "services": [{"service": "client", "restarts": 3}, {"service": "ideas", "restarts": 4}]}
+    # restarts matched to the deploys by time (review 17 Nov: a whole-app deploy does not recreate an unchanged service,
+    # so a count alone would absorb its crash): client at 01:10 (the 01:12 deploy), 09:15 (its hotfix), 10:00 (a crash);
+    # ideas at 01:11 and 11:59 (the 12:00 rollback) and 14:00 (a crash)
+    restart = {"status": "measured", "restarts": 6, "services": [
+        {"service": "client", "restarts": 3, "restarts_at": ["2026-10-29T01:10:00+05:30", "2026-10-29T09:15:00+05:30", "2026-10-29T10:00:00+05:30"]},
+        {"service": "ideas", "restarts": 3, "restarts_at": ["2026-10-29T01:11:00+05:30", "2026-10-29T11:59:00+05:30", "2026-10-29T14:00:00+05:30"]}]}
     split = rd.split_restarts(restart, counts)
-    assert [(s["service"], s["deploys"], s["unplanned"]) for s in split["services"]] == [("client", 3, 0), ("ideas", 2, 2)]
+    assert [(s["service"], s["deploys"], s["unplanned"]) for s in split["services"]] == [("client", 2, 1), ("ideas", 2, 1)]
     assert split["unplanned"] == 2
+    # review S8: a record that is valid JSON but not the watchdog's shape is the deploys measure's error
+    (tmp_path / "deploys.json").write_text("[1, 2]", encoding="utf-8")
+    import pytest as _pytest
+    with _pytest.raises(ValueError):
+        rd.deploy_counts(tmp_path, lo, hi)
     assert rd.deploy_counts(tmp_path / "none", lo, hi) is None and rd.split_restarts(restart, None) is restart
 
 

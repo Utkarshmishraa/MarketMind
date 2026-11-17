@@ -24,6 +24,16 @@ describe('T-3809 slow pages and APIs', () => {
     expect(view.rows[0].text).toContain('the service itself answers in');
   });
 
+  it('review S4: a merged row keeps the service side incident, and an incident makes the card urgent', () => {
+    const items = [read('/api/trades/personal/strategy-workbench', 49, 900, 5),
+      {...api('/api/trades/personal/strategy-workbench', 49, 2214, 96), incident: true}];
+    const [row] = mergeRoutes(items);
+    expect(row.incident).toBe(true);
+    const card = slowCard({slow: {enabled: true, incidents: 1, items}});
+    expect([card.urgent, card.watch]).toEqual([true, true]);
+    expect(renderToStaticMarkup(card.chip)).toContain('incident');
+  });
+
   it('says a single slow read as such, after the steady ones, never act now', () => {
     const one = read('/api/ideas/mood/indices', 38, 6161, 13);
     const steady = read('/api/trades/personal/closed', 906, 1148, 3);
