@@ -1819,6 +1819,18 @@ class Engine:
 
 
 # --- FastAPI app ---------------------------------------------------------------------------------------------------
+async def _fed(engine, symbol: str) -> None:
+    """T-3864 review 2: before a bar read of ``symbol``, the ticks a paused drain has already spooled for it (and for
+    its index's future, whose volume completes the index minute) reach the bar path first, at most
+    loop_slice.READ_WAIT_S; /ticks/latest never waits. Before T-3864 such a read waited for the whole drain."""
+    c = getattr(engine, "collector", None)
+    wait = getattr(c, "wait_fed", None)
+    if wait is None:
+        return
+    names = [symbol, *(f for f, s in (getattr(engine, "fut_symbols", None) or {}).items() if s == symbol)]
+    await wait(names)
+
+
 def create_app(engine: "Engine | None", config_error: str | None = None):
     from fastapi import Body, FastAPI, Query
     app = FastAPI(title="Market Minds signal engine", docs_url=None, redoc_url=None, openapi_url=None)
@@ -1956,6 +1968,8 @@ def create_app(engine: "Engine | None", config_error: str | None = None):
         if not _SYMBOL_RE.fullmatch(sym):
             return JSONResponse(status_code=422, content={"error": "INVALID_SYMBOL", "detail": "symbol must be 1-40 of [A-Z0-9&-] with single inner spaces"})
         # on the event-loop thread on purpose: it reads the live bar deques/lists the loop mutates (O(375) + two rule evaluations)
+        if engine is not None:
+            await _fed(engine, sym)
         view = engine.indicators_view(sym) if engine is not None else None
         if view is None:
             return JSONResponse(status_code=404, content={"error": "UNKNOWN_SYMBOL", "symbol": sym})
@@ -1978,6 +1992,7 @@ def create_app(engine: "Engine | None", config_error: str | None = None):
         rt = bars_read.find_runtime(engine, token, leased=leased)
         if rt is None:
             return JSONResponse(status_code=404, content={"error": "UNKNOWN_TOKEN", "token": token})
+        await _fed(engine, rt.symbol)
         return bars_read.bars_view(engine, rt, when, engine.now())
 
     # -- price watch (8 Oct 2026, "position prices lag"): the Tracker's open-position contracts on the engine's ONE

@@ -1019,6 +1019,8 @@ class Collector:
         # T-2067: while held (warm-up and restart recovery) drained ticks are spooled but kept from the bar path: they
         # reach ``_held`` (display price, leased contracts) and are replayed from the spool by ``recover`` in seq order.
         self._held: Optional[Callable[[Tick], None]] = None
+        self._unfed: Dict[str, int] = {}                      # T-3864: the drain in progress's ticks not fed yet
+        self._fed_waiters: Dict[str, asyncio.Event] = {}      # reads waiting for a symbol's unfed ticks (wait_fed)
         self.acked_seq = 0                          # the newest seq whose tick reached the bar path (this process)
         self._down_since: Optional[float] = clock()   # review 26 Oct #3: since when the ticker is not connected
         self._stopping = False
@@ -1748,12 +1750,15 @@ class Collector:
             return 0
         held = self._held                       # T-2067: held = spooled, kept from the bar path, replayed by recover
         pause = loop_slice.Slicer()
+        unfed = self._unfed
+        for t in ticks:                         # the batch's spooled ticks not fed yet, per symbol (wait_fed)
+            unfed[t.symbol] = unfed.get(t.symbol, 0) + 1
         i = 0
         try:
             while i < len(ticks):
                 if held is None and self._held is not None:
                     held = self._held
-                self._feed(ticks[i], held or sink)
+                self._feed_one(ticks[i], held or sink)
                 i += 1
                 if i < len(ticks):
                     await pause.maybe()
@@ -1761,11 +1766,43 @@ class Collector:
             if held is None and self._held is not None:
                 held = self._held
             for t in ticks[i:]:
-                self._feed(t, held or sink)
+                self._feed_one(t, held or sink)
             self._settle(seq, held)
             raise
+        finally:
+            unfed.clear()
+            for ev in self._fed_waiters.values():   # nothing of this batch is left unfed (or the run ends)
+                ev.set()
+            self._fed_waiters.clear()
         self._settle(seq, held)
         return len(ticks)
+
+    def _feed_one(self, t: Tick, fn: Callable[[Tick], None]) -> None:
+        self._feed(t, fn)
+        left = self._unfed.get(t.symbol, 0) - 1
+        if left > 0:
+            self._unfed[t.symbol] = left
+            return
+        self._unfed.pop(t.symbol, None)
+        ev = self._fed_waiters.pop(t.symbol, None)
+        if ev is not None:
+            ev.set()
+
+    async def wait_fed(self, symbols, bound_s: float = loop_slice.READ_WAIT_S) -> bool:
+        """T-3864 review 2: a read of ``symbols``' bars waits (at most ``bound_s``) until every tick already spooled for
+        them in the drain in progress has reached the bar path. Mid-drain (a paused bar close) a stock whose first tick
+        of the new minute is not fed yet still holds its last minute open, and its /bars answer would lack that minute's
+        closed bar although the tick that closes it is already here (ideas' bar_source then saw the candle one close
+        late). True: nothing of theirs is unfed now; False: the bound passed first (the read answers as it stands)."""
+        names = [s for s in symbols if self._unfed.get(s)]
+        if not names:
+            return True
+        events = [self._fed_waiters.setdefault(s, asyncio.Event()) for s in names]
+        try:
+            await asyncio.wait_for(asyncio.gather(*(ev.wait() for ev in events)), bound_s)
+            return True
+        except asyncio.TimeoutError:
+            return False
 
     async def run(self, sink: Callable[[Tick], None]) -> None:
         self._stopping = False

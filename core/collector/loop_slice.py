@@ -18,6 +18,9 @@ from typing import Callable
 # turns x (drain step + flush step): 5 ms keeps that well inside market-data's 0.3 s and broker's 0.25 s budgets
 # (review 17 Nov: at 20 ms a real POST /ticks/latest took 0.29 s while both ran).
 SLICE_S = 0.005
+# UNCALIBRATED technical bound (no trading value): how long a /bars or /indicators read waits for its symbol's ticks
+# that a paused drain has spooled but not fed yet (Collector.wait_fed); inside broker's 0.25 s chart budget
+READ_WAIT_S = 0.15
 
 
 class Slicer:
