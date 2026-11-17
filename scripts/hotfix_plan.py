@@ -709,8 +709,12 @@ def session_plan(reach: dict[str, list[str]], requested: list[str], owner_reason
     keep: dict[str, str] = {}
     for svc in APP:
         files = reach.get(svc) or []
-        if requested and svc not in requested:
-            keep[svc] = "not named" + (f" (the change reaches it: {files[0]})" if files else "")
+        if requested and svc not in requested and not files:
+            keep[svc] = "not named"
+        elif requested and svc not in requested:
+            # second review 17 Nov: a service the change reaches but the command did not name keeps its old code like a
+            # waiting one: the same old-code refusal, partial exit and session-waits entry (never a silent split)
+            wait[svc] = f"not named, but the change reaches it ({files[0]}); it keeps its older commit"
         elif not files:
             keep[svc] = "no change reaches it"
         elif SESSION.get(svc) == "owner_reason" and not owner_reason:

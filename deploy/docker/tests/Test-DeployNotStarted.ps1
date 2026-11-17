@@ -9,7 +9,7 @@ $ErrorActionPreference = 'Stop'
 $mm = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..\scripts\mm.ps1')).Path
 . (Join-Path $PSScriptRoot '..\RunDockerLock.ps1')   # $RunDockerLockTimeoutExit
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($mm, [ref]$null, [ref]$null)
-foreach ($fn in 'DeployWithSmoke', 'NotStarted', 'LockTimeoutText', 'RerunLine') {
+foreach ($fn in 'DeployWithSmoke', 'NotStarted', 'LockTimeoutText', 'RerunLine', 'RollbackAlert') {
     $def = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $fn }, $true)
     if (-not $def) { Write-Host "FAIL: scripts\mm.ps1 has no function $fn"; exit 1 }
     Invoke-Expression $def.Extent.Text
@@ -26,12 +26,18 @@ function Test-MmAiRunning { $false }
 function Resolve-MmFullSha { '1a2b3c4d' + ('0' * 32) }
 function Get-MmSha8($s) { "$s".Substring(0, 8) }
 function Read-MmDesiredStack { @{ State = 'running'; Services = @{} } }
-function Get-MmDesiredMap { @{ broker = '99887766'; ideas = '99887766'; web = '99887766' } }
+function Get-MmDesiredMap { $m = @{}; foreach ($k in $KnownServices) { $m[$k] = '99887766' }; $m }
 function Get-MmRestingMark { $null }
 function Set-MmDesiredStack { $script:calls += , ('desired ' + $(if ($args -contains '-Restore') { 'restore' } else { ($args | Where-Object { $_ -in @('deploying', 'running', 'rollback-failed') }) -join ' ' })) }
 function StartDesired { $script:calls += , 'start-desired'; 0 }
+function MarketHours { [bool]$script:inSession }
+$ProdEnv = @{ name = 'marketmind-prod' }
+$script:stamps = @{}
+function Get-MmContainerBuildSha($name) { $script:stamps[$name] }
+function Get-MmServices { param($Kind) if ($Kind -eq 'session-reason') { @('market-data') } else { @() } }
 function Deploy($sha, $svc) {
     $script:calls += , "deploy $sha"
+    $script:deploySvc += , "$sha|$svc"
     $script:RunDockerLog = Join-Path $work 'run-docker.log'
     $script:RunDockerExit = $script:nextExit.Dequeue()
     if ($script:RunDockerExit -eq $RunDockerLockTimeoutExit) {
@@ -45,13 +51,13 @@ function PostDeployCheck { $script:calls += , 'check'; 0 }
 function WatchDecisions { $null }
 function Record($sha, $svc, $outcome) { $script:calls += , "record $sha $outcome" }
 function LatestSmoke { '' }
-function Get-MmDesiredGroups { , @(@{ Sha8 = '99887766'; Services = @('broker', 'ideas', 'web') }) }
+function Get-MmDesiredGroups { param($Map, $Order) , @(@{ Sha8 = '99887766'; Services = @($Order | Where-Object { $Map.ContainsKey($_) }) }) }
 function Format-MmDesiredLine { '99887766 (all)' }
 function Remove-MmGoodSha { }
 function Set-MmAwakeAfterDeploy { }
 
 function Run([int[]]$exits) {
-    $script:calls = @(); $script:said = @()
+    $script:calls = @(); $script:said = @(); $script:deploySvc = @()
     $script:nextExit = [System.Collections.Generic.Queue[int]]::new(); foreach ($e in $exits) { $script:nextExit.Enqueue($e) }
     return (DeployWithSmoke '1a2b3c4d' '' -Reuse)
 }
@@ -81,6 +87,20 @@ $rc = Run @(1, 0)
 $deploys = @($script:calls | Where-Object { $_ -like 'deploy *' })
 if ($rc -ne 1 -or $deploys.Count -ne 2 -or $deploys[1] -ne 'deploy 99887766') { $failures += "a failed deploy did not roll back: rc $rc, $($script:calls -join ' | ')" }
 if (($script:said -join "`n") -notmatch 'rolling back') { $failures += 'a failed deploy did not say it rolls back' }
+
+# 3b. second review 17 Nov: a deploy started off-market that fails its check inside the session rolls back only the
+# services it recreated (their build stamp), by the session rules: never market-data without the owner's reason, which
+# becomes an alert (rollback-failed.json) instead of leaving the whole rollback refused and the failed build live
+$KnownServices = @('broker', 'ideas', 'web', 'market-data')
+$script:inSession = $true
+$script:stamps = @{ 'marketmind-prod-broker' = '99887766aaaa'; 'marketmind-prod-ideas' = '1a2b3c4dbbbb'; 'marketmind-prod-web' = '1a2b3c4dcccc'; 'marketmind-prod-market-data' = '1a2b3c4ddddd' }
+$rc = Run @(1, 0)
+if ($rc -ne 1 -or (@($script:deploySvc) -join ' / ') -ne '1a2b3c4d| / 99887766|ideas,web') { $failures += "in session the rollback was not limited to the recreated services: $(@($script:deploySvc) -join ' / ')" }
+$alert = Join-Path $work 'deploy-smoke\rollback-failed.json'
+$a = try { Get-Content -LiteralPath $alert -Raw | ConvertFrom-Json } catch { $null }
+if (-not $a -or (@($a.services) -join ',') -ne 'market-data' -or ($script:said -join ' ') -notmatch 'ALERT: market-data still run the failed build 1a2b3c4d') { $failures += "market-data left on the failed build raised no alert: $($script:said -join ' | ')" }
+$script:inSession = $false; $KnownServices = @('broker', 'ideas', 'web'); $script:stamps = @{}
+Remove-Item -LiteralPath $alert -ErrorAction SilentlyContinue
 
 # 4. -WaitMinutes is taken out of the arguments before any verb, and a wrong value is refused
 # (a child in a local temp folder: the gate may run this from a UNC working folder, scripts/win-script-tests.sh)

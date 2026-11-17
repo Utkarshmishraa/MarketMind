@@ -59,7 +59,8 @@ try {
     # still before 08:15 it goes on. The clock is a file the holder moves while Run-Docker waits (MM_NOW_FILE, tests only).
     $clock = Join-Path $work 'clock.txt'
     $env:MM_NOW_FILE = $clock
-    foreach ($case in @(@('up', '2026-10-23T08:20:00+05:30', $true), @('feed-up', '2026-10-23T08:20:00+05:30', $true), @('up', '2026-10-23T08:12:00+05:30', $false))) {
+    # (the collector under a test clock is refused outright, second review: its re-check is the probe below)
+    foreach ($case in @(@('up', '2026-10-23T08:20:00+05:30', $true), @('up', '2026-10-23T08:12:00+05:30', $false))) {
         $act, $after, $opens = $case
         Set-Content -LiteralPath $clock -Value '2026-10-23T08:10:00+05:30' -Encoding ascii
         $name2 = "Global\MarketMind-RunDocker-t3802-$PID-$act-$($after.Substring(11, 5) -replace ':', '')"
@@ -88,15 +89,28 @@ try {
     $probe = Join-Path $work 'probe.ps1'
     Set-Content -LiteralPath $probe -Encoding utf8 -Value @(
         '$Stack = ''prod''; $StartOnly = $false; $AllowInSession = $false; $Now = ''''; $RunDockerLockTimeoutExit = 75; $maintenance = $null'
-        '$script:SessionAtStart = $false; $Action = $args[0]'
+        '$script:SessionAtStart = $false; $Action = $args[0]; $StackEnv = @{ image_tag = ''prod'' }'
+        '$script:TagsBefore = @{ web = ''sha256:aaa''; ideas = '''' }'
+        'function docker { Add-Content -LiteralPath $env:MM_PROBE_DOCKER -Value ($args -join '' '') }'
         'function Get-ChangeFreezeHold { [pscustomobject]@{ Held = $true; Clock = ''09:40''; Start = ''08:15''; End = ''15:45''; Day = ''2026-10-23'' } }'
         'function Get-CollectorDeployHold { Get-ChangeFreezeHold }'
         $fn.Extent.Text
         'Assert-MmSessionUnchanged ''while it built''; exit 0')
     foreach ($act in @('up', 'feed-up', 'down')) {
+        $env:MM_PROBE_DOCKER = Join-Path $work "probe-docker-$act.txt"
         $o = & powershell -NoProfile -ExecutionPolicy Bypass -File $probe $act 2>&1 | Out-String
         if ($LASTEXITCODE -ne 75 -or $o -notmatch "while it built; '$act' was never started") { $failures += "a session that opened during the build did not stop $act ($LASTEXITCODE): $o" }
+        # second review: the :prod tag a build or reuse moved is put back, so "nothing was changed" is true
+        $dockerCalls = @(Get-Content -LiteralPath $env:MM_PROBE_DOCKER -ErrorAction SilentlyContinue)
+        if (($dockerCalls -join ' | ') -ne 'tag sha256:aaa marketmind/web:prod') { $failures += "the image tags were not put back on $act ($($dockerCalls -join ' | '))" }
     }
+    Remove-Item Env:\MM_PROBE_DOCKER -ErrorAction SilentlyContinue
+    # second review: the collector is never changed under a test clock, whatever lock name the caller passes
+    $out3 = Join-Path $work 'rd3.out'
+    $p3 = Start-Process powershell -PassThru -Wait -NoNewWindow -WorkingDirectory $work -RedirectStandardOutput $out3 -RedirectStandardError (Join-Path $work 'rd3.err') -ArgumentList @(
+        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $rd, '-Action', 'feed-up', '-Ref', 'not-a-commit-t3802', '-LockName', "$name-feed", '-LockWaitMinutes', '0.02')
+    $t3 = "$(Get-Content -LiteralPath $out3 -Raw -ErrorAction SilentlyContinue)$(Get-Content -LiteralPath (Join-Path $work 'rd3.err') -Raw -ErrorAction SilentlyContinue)"
+    if ($p3.ExitCode -eq 0 -or $t3 -notmatch 'the collector is never changed under a test clock') { $failures += "feed-up under MM_TEST_CLOCK=1 with a test lock was not refused ($($p3.ExitCode)): $t3" }
     $rdText = Get-Content -LiteralPath $rd -Raw
     $atUp = $rdText.IndexOf("Assert-MmSessionUnchanged 'while it built'")
     if ($atUp -lt 0 -or $atUp -gt $rdText.IndexOf('if (-not $skipCompose) { & docker @dockerArgs; $composeExit = $LASTEXITCODE }')) { $failures += 'the build-time check is not right before compose up' }

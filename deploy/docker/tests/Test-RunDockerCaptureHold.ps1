@@ -32,8 +32,8 @@ $cases = @(
     @{n = 'collector (feed-up) in session'; p = @{Action = 'feed-up'; Now = $session}; refused = $true},
     @{n = 'collector (feed-up) in session with the owner override'; p = @{Action = 'feed-up'; Now = $session; AllowInSession = $true; Reason = 'owner: test'}; refused = $true},
     @{n = 'collector (feed-up) at 08:15'; p = @{Action = 'feed-up'; Now = '2026-10-21T08:15:00+05:30'}; refused = $true},
-    @{n = 'collector (feed-up) at 15:45'; p = @{Action = 'feed-up'; Now = '2026-10-21T15:45:00+05:30'}; refused = $false},
-    @{n = 'collector (feed-up) on Saturday'; p = @{Action = 'feed-up'; Now = '2026-10-24T10:00:00+05:30'}; refused = $false},
+    @{n = 'collector (feed-up) under a test clock (second review: never), at 15:45'; p = @{Action = 'feed-up'; Now = '2026-10-21T15:45:00+05:30'}; refused = $true; rule = 'T-2123'},
+    @{n = 'collector (feed-up) under a test clock (second review: never), on Saturday'; p = @{Action = 'feed-up'; Now = '2026-10-24T10:00:00+05:30'}; refused = $true; rule = 'T-2123'},
     @{n = 'collector named in an app up, off-market'; p = @{Action = 'up'; Service = @('collector'); Now = '2026-10-24T10:00:00+05:30'}; refused = $true},
     # the one dated exception (owner, 7 Nov 2026, deploy\ops.conf COLLECTOR_SESSION_DEPLOY_ON): Muhurat Sun 8 Nov only,
     # emptied after the day (T-3159), so that date is refused like any other; the allowed path is tested in Python

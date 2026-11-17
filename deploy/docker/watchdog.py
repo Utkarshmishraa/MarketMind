@@ -1947,6 +1947,25 @@ def session_wait_actions(smoke_dir: Path, freeze_held: bool) -> list[dict]:
                        f"older commit; the session is over: {' and '.join(cmds)}"}]
 
 
+ROLLBACK_FAILED_FILE = "rollback-failed.json"   # second review 17 Nov: written by scripts/mm.ps1 RollbackAlert
+
+
+def rollback_failed_actions(smoke_dir: Path) -> list[dict]:
+    """Second review 17 Nov (T-3802): services a failed deploy left on its build because the session refused or failed
+    their rollback: one report row every run, in session too, until a passed deploy removes the file."""
+    try:
+        body = json.loads((Path(smoke_dir) / ROLLBACK_FAILED_FILE).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return []
+    services = [s for s in body.get("services") or [] if isinstance(s, str)] if isinstance(body, dict) else []
+    if not services:
+        return []
+    return [{"service": "deploy", "action": "report",
+             "reason": f"{', '.join(services)} still run the failed build {str(body.get('sha8') or '')[:8]} "
+                       f"({body.get('why', '')}, {body.get('at', '')}): roll back by hand: scripts\\mm.ps1 rollback "
+                       f"<good sha> {' '.join(services)} -OwnerReason '<why>'"}]
+
+
 # ── T-2685 (owner 2 Nov 2026): live checks run by themselves in the session ─────────────────────────────────────────
 # Every LIVE_CHECKS_EVERY_MINUTES between LIVE_CHECKS_START and LIVE_CHECKS_END (deploy/ops.conf anchors: 09:15-16:30 on
 # a regular day) of a VERIFIED session day the watchdog starts `python scripts/live_checks.py run --record` from this
@@ -2523,6 +2542,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
         day_logs = {"error": f"{type(exc).__name__}: {exc}"[:200]}
     actions += stale_lock_actions(lock)
     actions += session_wait_actions(data_root.parent / "deploy-smoke", freeze_held)   # T-3802 review S5
+    actions += rollback_failed_actions(data_root.parent / "deploy-smoke")             # second review: at once
     if state_problem:
         actions.append(state_problem)
     if left_over:

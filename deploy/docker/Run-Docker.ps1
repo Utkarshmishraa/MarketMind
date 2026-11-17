@@ -123,6 +123,10 @@ if ($DryRun) {
 # ── T-1130: market data capture keeps running through any deploy during the session (one hold rule, MarketHoursHold.ps1) ──
 # T-2123 (review 26 Oct #7): the test clock is honoured only under tests. MM_TEST_CLOCK=1 (the tests' marker, which also
 # lets scripts/market_hours_guard.py read MM_NOW) refuses every production change unless a test passes its own lock
+# second review 17 Nov: the collector is never changed under a test clock, whatever lock a caller names
+if ($Action -eq 'feed-up' -and $Stack -eq 'prod' -and "$env:MM_TEST_CLOCK" -eq '1') {
+    throw "T-2123: MM_TEST_CLOCK=1 (a test clock) is set: the collector is never changed under a test clock"
+}
 if ($Action -in @('up', 'build', 'down', 'feed-up', 'feed-down') -and $Stack -eq 'prod' -and "$env:MM_TEST_CLOCK" -eq '1' -and $LockName -eq 'Global\MarketMind-RunDocker') {
     throw "T-2123: MM_TEST_CLOCK=1 (a test clock) is set: no production '$Action' runs under a test clock"
 }
@@ -130,6 +134,7 @@ if ($Action -in @('up', 'build', 'down', 'feed-up', 'feed-down') -and $Stack -eq
 # switch only: honoured with MM_TEST_CLOCK=1 (which also keeps every production change on the machine-wide lock refused)
 if ($Now -and "$env:MM_TEST_CLOCK" -ne '1') { throw "T-3802: -Now is a test clock (MM_TEST_CLOCK=1 only); the real clock decides a production '$Action'" }
 $script:SessionAtStart = $false   # T-3802 review B1: the session hold as read before the lock wait (app up / build / down)
+$script:TagsBefore = @{}   # second review: service -> the image id its :<tag> named before this run (put back on SESSION OPENED)
 function Assert-MmSessionUnchanged([string]$Stage) {
     # T-3802 review B1: the holds below are read before the Run-Docker lock wait (up to 30 min, or -LockWaitMinutes) and
     # before a build that can take minutes. Read again after the wait and right before the containers change: when the
@@ -145,6 +150,11 @@ function Assert-MmSessionUnchanged([string]$Stage) {
     }
     if (-not $opened) { return }
     if ($maintenance) { Remove-Item -LiteralPath $maintenance -ErrorAction SilentlyContinue }
+    # second review 17 Nov: a build or a reuse may already have moved the images' :<tag>; put back what it named before
+    # this run, so "nothing was changed" holds (the containers still run what they ran)
+    foreach ($svc in @($script:TagsBefore.Keys)) {
+        if ($script:TagsBefore[$svc]) { try { & docker tag $script:TagsBefore[$svc] "marketmind/${svc}:$($StackEnv.image_tag)" 2>$null | Out-Null } catch { Write-Host "could not put back marketmind/${svc}:$($StackEnv.image_tag) ($($_.Exception.Message))" } }
+    }
     Write-Host "SESSION OPENED: the session hold began ($($opened.Clock) IST, $($opened.Start)-$($opened.End) on trading day $($opened.Day)) $Stage; '$Action' was never started (nothing was changed). $(if ($Action -like 'feed-*') { "The collector changes after $($opened.End) IST: scripts\mm.ps1 deploy collector <sha>." } else { 'Run it again: scripts\mm.ps1 deploy <sha> (in session it restarts only the services the change reaches).' })"
     exit $RunDockerLockTimeoutExit
 }
@@ -211,6 +221,14 @@ if ($Action -in @('up', 'build', 'down', 'snapshot', 'ai-on', 'ai-off', 'feed-up
     if ($Action -in @('up', 'build', 'down', 'feed-up', 'feed-down')) {
         . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
         Assert-MmSessionUnchanged 'while it waited for the Docker lock'
+        if ($Action -in @('up', 'build') -and $Stack -eq 'prod') {
+            # second review: what each :<tag> names before any build or retag of this run (put back if it never starts)
+            foreach ($svc in $AllServices) {
+                # PowerShell 5.1: a native "no such image" on stderr is terminating under ErrorAction Stop (26 Oct): try
+                $tagNow = try { "$(& docker image inspect -f '{{.Id}}' "marketmind/${svc}:$($StackEnv.image_tag)" 2>$null)".Trim() } catch { '' }
+                $script:TagsBefore[$svc] = $tagNow
+            }
+        }
     }
 }
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -817,6 +835,12 @@ try {
         Write-MmLogCopy -RepoRoot $repoRoot   # T-3537: one retry, then a loud line; the step goes on
     }
     if (-not $skipCompose -and $Action -in @('up', 'down', 'feed-up', 'feed-down')) { Assert-MmSessionUnchanged 'while it built' }   # T-3802 review B1
+    if (-not $skipCompose -and $Action -eq 'up' -and $Stack -eq 'prod' -and $NoBuild -and (Get-ChangeFreezeHold -Now $Now).Held) {
+        # second review 17 Nov: a start (start-desired, the morning start) inside the session only starts stopped
+        # containers; it never recreates a running one, whatever image the record names (market-data included)
+        $dockerArgs = @(Add-MmNoRecreate -Words $dockerArgs)
+        Write-Host 'In session: the start only starts stopped containers (--no-recreate); a running container is never recreated.' -ForegroundColor Yellow
+    }
     if (-not $skipCompose) { & docker @dockerArgs; $composeExit = $LASTEXITCODE }
     if ($Action -in @('up', 'feed-up') -and $maintenance) {
         # T-1883: the watchdog's mark of this finished deploy (watchdog.py DEPLOY_MARK): a container started inside it is

@@ -27,6 +27,14 @@ function python {
     $script:pyOut
 }
 $full = 'cccc3333' + ('0' * 32)
+# the watchdog's fresh record that jobs runs no backtest (a jobs restart needs a known state: second review, fail closed)
+$hw = Join-Path $work 'docker\watchdog\heavy-work.json'
+New-Item -ItemType Directory -Force -Path (Split-Path $hw) | Out-Null
+function HeavyWork([bool]$backtest, [int]$ageSeconds = 0) {
+    @{ backtest = $backtest; why = $(if ($backtest) { 'backtest_stale_rebuild' } else { '' }); at_epoch = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - $ageSeconds } |
+        ConvertTo-Json | Set-Content -LiteralPath $hw -Encoding ascii
+}
+HeavyWork $false
 
 $script:said = @(); $script:pyExit = 0
 $script:pyOut = @("RESTART`tweb ideas jobs", "WAIT`tmarket-data`tthe change reaches it (core/shared/q.py); in session it restarts only with the owner's written reason (-OwnerReason), because a restart drops the live quote stream",
@@ -67,15 +75,33 @@ $p = SessionPlan $full @() -Partial
 if (($script:pyArgs -join ' ') -notlike '*--partial*') { $failures += 'the owner''s partial acceptance did not reach the planner' }
 
 # a jobs restart over a running backtest (the watchdog's heavy-work.json) is refused unless -PartialDeploy accepts it
-New-Item -ItemType Directory -Force -Path (Join-Path $work 'docker\watchdog') | Out-Null
-@{ backtest = $true; why = 'backtest_stale_rebuild'; at_epoch = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $work 'docker\watchdog\heavy-work.json') -Encoding ascii
+HeavyWork $true
 $script:said = @(); $script:pyOut = @("RESTART`tweb jobs")
 $p = SessionPlan $full @()
-if ($p.Exit -ne 3 -or ($script:said -join ' ') -notmatch 'jobs is running a backtest \(backtest_stale_rebuild\)') { $failures += "a jobs restart over a running backtest was not refused: $($script:said -join ' ')" }
+if ($p.Exit -ne 3 -or ($script:said -join ' ') -notmatch 'jobs is not restarted: it is running a backtest \(backtest_stale_rebuild\)') { $failures += "a jobs restart over a running backtest was not refused: $($script:said -join ' ')" }
 $script:said = @()
 $p = SessionPlan $full @() -Partial
 if ($p.Exit -ne 0 -or (@($p.Restart) -join ',') -ne 'web,jobs') { $failures += "-PartialDeploy did not accept the jobs restart: $($p.Exit)" }
-Remove-Item -LiteralPath (Join-Path $work 'docker\watchdog\heavy-work.json')
+# second review: an unknown state (no record, or one older than 15 minutes) refuses too, saying why
+foreach ($case in @(@('stale', 1200), @('missing', -1))) {
+    if ($case[1] -lt 0) { Remove-Item -LiteralPath $hw } else { HeavyWork $false $case[1] }
+    $script:said = @()
+    $p = SessionPlan $full @()
+    if ($p.Exit -ne 3 -or ($script:said -join ' ') -notmatch 'jobs is not restarted: its state is unknown') { $failures += "a $($case[0]) heavy-work record let jobs restart: $($script:said -join ' ')" }
+}
+HeavyWork $false
+
+# second review: a start in session only starts stopped containers (--no-recreate right after 'up')
+$imgAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot '..\DeployImages.ps1'), [ref]$null, [ref]$null)
+Invoke-Expression ($imgAst.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Add-MmNoRecreate' }, $true)).Extent.Text
+$w = Add-MmNoRecreate -Words @('--project-name', 'p', 'up', '--detach', '--no-build', '--no-deps', 'web')
+if (($w -join ' ') -ne '--project-name p up --no-recreate --detach --no-build --no-deps web') { $failures += "no --no-recreate after up: $($w -join ' ')" }
+if ((Add-MmNoRecreate -Words @('build', 'web')) -join ' ' -ne 'build web') { $failures += 'a build got --no-recreate' }
+$rdText = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\Run-Docker.ps1') -Raw
+if ($rdText -notmatch [regex]::Escape("`$Action -eq 'up' -and `$Stack -eq 'prod' -and `$NoBuild -and (Get-ChangeFreezeHold -Now `$Now).Held") -or
+    $rdText.IndexOf('Add-MmNoRecreate -Words $dockerArgs') -gt $rdText.IndexOf('if (-not $skipCompose) { & docker @dockerArgs; $composeExit = $LASTEXITCODE }')) {
+    $failures += 'the in-session start is not --no-recreate right before compose up'
+}
 
 # a planner that cannot tell: exit 2, nothing to restart
 $script:said = @(); $script:pyExit = 2; $script:pyOut = @("ERROR`tgit: bad object")

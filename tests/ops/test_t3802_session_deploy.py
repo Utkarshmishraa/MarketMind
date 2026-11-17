@@ -156,7 +156,21 @@ def test_named_services_restrict_the_plan_and_an_unreached_name_keeps_running():
     plan = hp.session_plan(r, ["ideas", "trades"], owner_reason=False)
     assert plan["restart"] == ["ideas"]
     assert plan["keep"]["trades"] == "no change reaches it"                   # never restarted without a change
-    assert plan["keep"]["web"].startswith("not named (the change reaches it")
+    # second review: a reached service the command did not name waits like market-data (a partial deploy, exit 5)
+    assert plan["wait"]["web"].startswith("not named, but the change reaches it (core/web/app.jsx)")
+    assert plan["refused"] == [] and plan["keep"]["broker"] == "not named"
+
+
+def test_naming_one_service_never_splits_shared_code_silently():
+    # second review 17 Nov: `mm deploy <sha> ideas` with a shared module change used to restart ideas and leave the other
+    # importers on old code with no refusal; they now count as waiting: refused unless the owner accepts it
+    sources = {**SOURCES, "core/trades/track.py": "from shared import quotes\n"}
+    r = hp.reached_services(["core/shared/quotes.py"], sources, BATCHES)
+    plan = hp.session_plan(r, ["ideas"], owner_reason=False)
+    assert plan["restart"] == ["ideas"] and set(plan["old_code"]) == {"trades", "market-data"}
+    assert [x for x in plan["refused"] if x.startswith("trades would keep running the old code of core/shared/quotes.py")]
+    accepted = hp.session_plan(r, ["ideas"], owner_reason=False, partial_ok=True)
+    assert accepted["refused"] == [] and set(accepted["wait"]) == {"trades", "market-data"}   # exit 5 + session-waits
 
 
 def test_every_app_service_but_market_data_restarts_in_session_and_jobs_loses_nothing():
@@ -280,3 +294,23 @@ def test_the_watchdog_reminds_after_the_session_about_services_left_waiting(tmp_
 
 def test_in_session_builds_one_image_at_a_time():
     assert "if ($script:SessionAtStart -and $rest.Count -gt 0) {" in RUN and "foreach ($one in $rest)" in RUN
+
+
+def test_a_rollback_the_session_cannot_run_is_an_alert_at_once(tmp_path):
+    # second review 17 Nov: an off-market deploy that fails its check inside the session rolls back only what it
+    # recreated; what cannot be rolled back now (market-data without the reason) is a report row every run, in session too
+    spec = importlib.util.spec_from_file_location("watchdog_t3802b", ROOT / "deploy" / "docker" / "watchdog.py")
+    wd = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(wd)
+    smoke = tmp_path / "deploy-smoke"
+    smoke.mkdir()
+    assert wd.rollback_failed_actions(smoke) == []
+    (smoke / wd.ROLLBACK_FAILED_FILE).write_text(json.dumps({"sha8": "1a2b3c4d", "services": ["market-data"],
+                                                            "why": "the session refuses it", "at": "2026-11-17 09:20"}),
+                                                 encoding="utf-8")
+    [row] = wd.rollback_failed_actions(smoke)
+    assert row["action"] in wd.INCIDENT_ACTIONS and "market-data still run the failed build 1a2b3c4d" in row["reason"]
+    assert "rollback <good sha> market-data -OwnerReason" in row["reason"]
+    smoke_fn = MM[MM.index("function DeployWithSmoke"):MM.index("switch ($Command)")]
+    assert "if (MarketHours) {" in smoke_fn and "RollbackAlert $sha8 $held" in smoke_fn
+    assert "Remove-Item -LiteralPath (Join-Path $localData 'deploy-smoke\\rollback-failed.json')" in MM

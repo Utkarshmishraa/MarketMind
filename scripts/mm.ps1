@@ -299,9 +299,15 @@ function SessionPlan([string]$full, [string[]]$named = @(), [switch]$OwnerReason
     if ($out.Restart -contains 'jobs') {
         # the watchdog's record of a backtest running in the jobs container (local-data\docker\watchdog\heavy-work.json)
         $hw = Join-Path $localData 'docker\watchdog\heavy-work.json'
-        $busy = try { $j = Get-Content -LiteralPath $hw -Raw -ErrorAction Stop | ConvertFrom-Json; if ($j.backtest -and ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - [long]$j.at_epoch) -lt 900) { "$($j.why)".Trim() } else { '' } } catch { '' }
-        if ($busy -and -not $Partial) { $out.Refused += "jobs is running a backtest ($busy): a restart would stop it; -PartialDeploy '<why>' restarts it anyway, or deploy without jobs" }
-        elseif ($busy) { Say "jobs restarts over a running backtest ($busy): -PartialDeploy accepts it" }
+        # second review 17 Nov: fail closed: no record, an unreadable one or one older than 15 min is an unknown state
+        $busy = try {
+            $j = Get-Content -LiteralPath $hw -Raw -ErrorAction Stop | ConvertFrom-Json
+            $age = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - [long]$j.at_epoch
+            if ($age -ge 900 -or $age -lt -60) { "its state is unknown: the watchdog's heavy-work record is $([math]::Floor($age / 60)) min old" }
+            elseif ($j.backtest) { "it is running a backtest ($("$($j.why)".Trim()))" } else { '' }
+        } catch { "its state is unknown: no readable heavy-work record ($hw)" }
+        if ($busy -and -not $Partial) { $out.Refused += "jobs is not restarted: $busy; -PartialDeploy '<why>' restarts it anyway, or deploy without jobs" }
+        elseif ($busy) { Say "jobs restarts although $busy`: -PartialDeploy accepts it" }
     }
     if ($out.Refused.Count) {
         foreach ($r in $out.Refused) { Say "refused in session: $r" }
@@ -314,6 +320,15 @@ function SessionPlan([string]$full, [string[]]$named = @(), [switch]$OwnerReason
         Say 'jobs restarts: the session recorder starts again and re-reads the ideas inbox from its log (events of the gap still recorded, their lag reads late); a running batch job runs again at its next slot'
     }
     return $out
+}
+function RollbackAlert([string]$sha8, [string[]]$services, [string]$why) {
+    # second review 17 Nov: a failed deploy's services that could not be rolled back in session stay on the failed build:
+    # one loud line now and local-data\deploy-smoke\rollback-failed.json, which the watchdog raises as a report row at
+    # once (deploy/docker/watchdog.py rollback_failed_actions) until a deploy or rollback of them passes
+    Say "ALERT: $($services -join ', ') still run the failed build $sha8 ($why): roll back by hand: scripts\mm.ps1 rollback <good sha> $($services -join ' ') -OwnerReason '<why>'"
+    $f = Join-Path $localData 'deploy-smoke\rollback-failed.json'
+    New-Item -ItemType Directory -Force -Path (Split-Path $f) | Out-Null
+    @{ sha8 = $sha8; services = @($services); why = $why; at = (Get-Date).ToString('yyyy-MM-dd HH:mm') } | ConvertTo-Json -Compress | Set-Content -LiteralPath $f -Encoding ascii
 }
 function SessionWaits([string]$sha8 = '', [string[]]$Waiting = @(), [string[]]$Covered = @()) {
     # T-3802 safety review S5: local-data\deploy-smoke\session-waits.json names the services an in-session deploy left
@@ -556,6 +571,7 @@ function DeployWithSmoke([string]$sha, [string]$service, [switch]$Reuse, [switch
             if ($resting) { Set-MmAwakeAfterDeploy -StateDir $prodStateDir -Resting $resting -By "mm $($script:Lane) $sha8" }
             Record $sha $service "DEPLOYED, smoke passed$watched (Run-Docker exit $deployExit)" (LatestSmoke); Say "DEPLOYED $sha and smoke PASSED$watched"
             SessionWaits -Covered $covered   # T-3802 review S5: these run the new commit now
+            Remove-Item -LiteralPath (Join-Path $localData 'deploy-smoke\rollback-failed.json') -ErrorAction SilentlyContinue
             # T-1569 (owner 24 Oct: "docker images keep getting accumulated, do cleanup on every deploy"): the daily cleanup
             # right after every good deploy. It keeps the running images and the rollback images of last-good and the newest
             # smoke-passed commits, never touches volumes, and skips itself in market hours and while a gate runs.
@@ -570,6 +586,19 @@ function DeployWithSmoke([string]$sha, [string]$service, [switch]$Reuse, [switch
         }
         if ($code -ne -1) { Record $sha $service "SMOKE FAILED (smoke exit $code, Run-Docker exit $deployExit)" (LatestSmoke) }
     }
+    $sessionRb = $false
+    if (MarketHours) {
+        # second review 17 Nov: a deploy that started off-market and failed its check inside the session: a whole-stack
+        # rollback would be refused, leaving the failed build live. Roll back by the session rules only the services this
+        # deploy recreated (their container carries its build stamp); market-data only with the owner's reason; anything
+        # that cannot be rolled back now is an alert (local-data\deploy-smoke\rollback-failed.json, the watchdog)
+        $sessionRb = $true
+        $recreated = @($covered | Where-Object { (Get-MmSha8 "$(Get-MmContainerBuildSha "$($ProdEnv.name)-$_")") -eq $sha8 })
+        $held = @($recreated | Where-Object { $_ -in @(Get-MmServices -Kind session-reason) -and -not $script:EmergencyReason })
+        $keepMap = @{}; foreach ($k in $prevMap.Keys) { if ($k -in $recreated -and $k -notin $held) { $keepMap[$k] = $prevMap[$k] } }
+        $prevMap = $keepMap
+        if ($held) { RollbackAlert $sha8 $held "the session refuses restarting $($held -join ', ') without the owner's written reason" }
+    }
     if (@($prevMap.Keys | Where-Object { $prevMap[$_] -ne $sha8 }).Count) {
         # T-2442: back to what the record wanted before this deploy, one Run-Docker up per commit (the whole stack in one
         # group as before; after a deploy of some services two groups), each from its commit-tagged images
@@ -577,7 +606,7 @@ function DeployWithSmoke([string]$sha, [string]$service, [switch]$Reuse, [switch
         Say "deploy or smoke FAILED on ${sha}: rolling back to the desired stack before it: $(Format-MmDesiredLine -Groups $groups)"
         $failed = 0
         foreach ($g in $groups) {
-            $svcArg = if ($groups.Count -eq 1) { $service } else { $g.Services -join ',' }
+            $svcArg = if ($groups.Count -eq 1 -and -not $sessionRb) { $service } else { $g.Services -join ',' }
             Deploy $g.Sha8 $svcArg -Reuse
             $rbStamp = if (-not $svcArg -or $g.Services -contains 'web') { WebStamp $g.Sha8 '' } else { 'none' }
             $rb = PostDeployCheck $g.Sha8 $svcArg $rbStamp $aiWasRunning -Services $(if ($groups.Count -eq 1) { @() } else { $g.Services })
@@ -588,6 +617,7 @@ function DeployWithSmoke([string]$sha, [string]$service, [switch]$Reuse, [switch
         # review 30 Oct (LOW b): each group's passed check wrote last-good.txt; it ends on the main group's commit (the one
         # most services run), the commit a bare `rollback` and the change-impact gate compare with
         if (-not $failed -and $groups.Count -gt 1) { Set-Content -LiteralPath $lastGood -Value $groups[0].Sha8 -Encoding ascii }
+        if ($failed -and $sessionRb) { RollbackAlert $sha8 @($groups | ForEach-Object { $_.Services }) "the in-session rollback of the failed deploy did not pass its check" }
         if ($resting) { Set-MmAwakeAfterDeploy -StateDir $prodStateDir -Resting $resting -By "mm auto-rollback after $sha8" }
         return 1
     }

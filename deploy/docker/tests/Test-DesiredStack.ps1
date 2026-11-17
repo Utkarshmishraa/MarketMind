@@ -44,6 +44,7 @@ function PostDeployCheck([string]$sha, [string]$service, [string]$stamp, [bool]$
 }
 function WatchDecisions { return $null }
 function Test-MmAiRunning { return $false }
+function MarketHours { return $false }   # T-3802: these deploys run off-market (the in-session rollback is Test-DeployNotStarted.ps1)
 function AiHostMode { return @{ Mode = 'on-demand' } }
 function LatestSmoke { return '' }
 function Images([string]$sha8, [string[]]$services) { foreach ($s in $services) { $global:Images["marketmind/${s}:$sha8"] = 'x' } }
