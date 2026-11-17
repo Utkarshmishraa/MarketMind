@@ -5,8 +5,9 @@
 // running, Backups and disks), the cards that need action first. A store is one compact row: its name (opens its full
 // detail in the drawer), size, days held, how long it is kept and its growth a day.
 // Read-only: nothing here writes, places, modifies or cancels anything.
-import {useAgeNow, useDrawer} from '@/components/ui';
+import {markHeld, useAgeNow, useDrawer} from '@/components/ui';
 import {useSystemView} from '@/hooks/useSystemView';
+import {heldRead} from '@/lib/system-view-part';
 import {actNowItems, backupRows, diskFileRows, diskRows, headline, storageKpis, storeGroups} from './storage-model';
 import GlanceRows from '@/components/ui/GlanceRows';
 import styles from './StorageCards.module.css';
@@ -143,5 +144,6 @@ export function useStorageCards() {
         {g.rows.length ? <StoreList rows={g.rows} /> : null}
       </div>})),
   ];
-  return {kpis, cards};
+  const held = heldRead(q);   // T-3944: a failed refresh keeps the last good survey, marked with its time
+  return {kpis, cards: cards.map(card => markHeld(card, held))};
 }

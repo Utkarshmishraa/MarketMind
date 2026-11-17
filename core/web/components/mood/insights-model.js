@@ -82,6 +82,11 @@ function backdropCard(stocks) {
 const newsFlowRows = flow => [...Object.entries(flow.by_category || {}).map(([k, n]) => ({label: CATEGORY_WORD[k] || classWords(k), value: plural(n, 'story', 'stories')})),
   {label: 'Tone', value: toneWords(flow.tone)}];
 
+/** Why the served read has none of your names: the watch list did not answer, or it answered with no names. */
+export const namesUnread = watch => (watch === 'UNAVAILABLE'
+  ? 'Could not read your names: the watch list did not answer.'
+  : 'Could not read your names: the watch list came back empty.');
+
 /** The cards of the page. `mine` = {positions, holdings, ideas} (the reads other pages already make), for the order. */
 export function insightsCards(model, mine = {}) {
   if (!model) return [];
@@ -99,15 +104,20 @@ export function insightsCards(model, mine = {}) {
     .sort((a, b) => TIE_RANK[a.tie] - TIE_RANK[b.tie] || b.say - a.say || a.symbol.localeCompare(b.symbol));
   const quiet = facts.filter(f => f.say === 0).sort((a, b) => TIE_RANK[a.tie] - TIE_RANK[b.tie] || a.symbol.localeCompare(b.symbol));
   const read = new Set(stocks.map(m => m.symbol));
-  const unread = [...new Set([...(mine.positions || []), ...(mine.holdings || [])])].filter(s => !read.has(s) && !indexEntry(s));
+  // T-3877: your positions, holdings and today's ideas that the served read does not cover are named, never dropped
+  const unread = [...new Set([...(mine.positions || []), ...(mine.holdings || []), ...(mine.ideas || [])])].filter(s => !read.has(s) && !indexEntry(s));
   const failedFacts = (model.extracted || []).filter(e => e.status !== 'OK').length;
   cards.push({id: 'your-names', title: 'Your names', rows: [
-    {label: 'With news of their own', value: told.length ? told.map(f => f.symbol).join(', ') : 'none in 24 h'},
+    {label: 'Mood read', value: stocks.length ? '' : namesUnread(model.watch_names)},
+    {label: 'With news of their own', value: told.length ? told.map(f => f.symbol).join(', ') : stocks.length ? 'none in 24 h' : ''},
     {label: 'Nothing new', value: quiet.length ? `${quiet.length}: ${quiet.map(f => f.symbol).join(', ')}` : ''},
     {label: 'Not in this read', value: unread.length ? unread.join(', ') : ''},
     {label: 'Extracted filings', value: failedFacts ? `not available for ${plural(failedFacts, 'name', 'names')}` : ''},
   ].filter(r => r.value),
-  na: stocks.length ? '' : model.watch_names === 'UNAVAILABLE' ? 'The watch list could not be read now.' : 'No open position, holding or idea today.',
+  // T-3877 (17 Nov in session: 'No open position, holding or idea today' beside 8 open legs): an empty served read
+  // says it could not read your names (why, when known), never that you hold nothing; the names the other pages read
+  // are still listed under "Not in this read"
+  na: stocks.length || unread.length ? '' : namesUnread(model.watch_names),
   foot: backdrop ? '' : pageLine});
   for (const f of told) {
     cards.push({id: `name-${f.symbol}`, title: `${f.symbol} · ${TIE[f.tie]}`, rows: companyRows(f),
