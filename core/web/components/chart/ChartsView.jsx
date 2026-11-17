@@ -27,11 +27,13 @@ const KEYS_HINT = 'Ctrl + wheel or a click then wheel zooms · drag back for old
 function Stage({d, p, view, show, shownLines, session}) {
   const candleAge = session && Number.isFinite(p.nowMs) ? ageLabel(p.nowMs / 1000 - (session.lastTime + (INTERVAL_SECONDS[p.timeframe] || 0)), p.nowMs) : '';
   const panes = PANE_IDS.filter(id => p.indOn[id] && d.rules.other.ok).length;
-  const single = {mode: 'single', single: {symbol: view.chartSymbol, exchange: view.exchange || null, label: view.title}};
+  const single = {mode: 'single', single: {symbol: view.chartSymbol, exchange: view.exchange || null, label: view.title, index: Boolean(d.indexSeries)}};
   return (
     <div className={styles.stage} data-testid="live-chart-stage">
       {session ? <span className={styles.candleAge} data-testid="live-chart-candle-age" title="When the newest closed candle ended">
         last candle {istHM(session.lastTime + (INTERVAL_SECONDS[p.timeframe] || 0))}{candleAge ? ` · ${candleAge} ago` : ''}</span> : null}
+      {d.behind && !d.empty ? <p className={`${styles.banner} ${styles.slim} ${styles.emptyOverlay}`} data-kind="frozen" role="alert" data-testid="live-chart-behind"
+        title={p.behind?.detail || undefined}>Today&apos;s candles not read: {p.behind?.reason || 'only earlier sessions came back'}. Showing up to {d.behind}.</p> : null}
       {d.empty ? <div className={`${styles.banner} ${styles.slim} ${styles.emptyOverlay}`} data-kind={d.empty.kind} data-testid="live-chart-empty" role={d.empty.kind === 'kite' ? 'alert' : d.empty.kind === 'error' ? undefined : 'status'}>
         {d.empty.kind === 'error' ? <ErrorState what="this chart's candles" message={d.empty.message} lastGood={null} onRetry={p.onRefresh} detail={d.empty.detail} />
           : EMPTY_KINDS.has(d.empty.kind) ? <EmptyState title={d.empty.text} /> : d.empty.text}{d.empty.reconnect ? <> <a href="/system">Open System</a></> : null}

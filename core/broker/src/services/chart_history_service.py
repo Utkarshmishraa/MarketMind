@@ -803,6 +803,17 @@ def complete_days(rows: list[dict], fetched_at: datetime | None, now: datetime) 
     return rows[:0]
 
 
+def _lacks_current_session(cached: list[dict], interval: str, now: datetime | None) -> bool:
+    """T-4025: an intraday cache whose newest bar is from before the session ``now`` belongs to (shared.session's
+    session_of: a morning before the pre-open, a weekend or a holiday belongs to the last session). False for day
+    candles, without a clock, or when the calendar cannot say."""
+    if interval == "day" or now is None or not cached:
+        return False
+    from src.services import market_state_service as ms
+    session = ms.session_of(now)
+    return session is not None and _ist(datetime.fromtimestamp(cached[-1]["time"], timezone.utc)).date() < session
+
+
 async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: datetime, *, client_factory: Callable[[], Any] | None = None,
                       cache_base: Path | None = None, token: int | None = None, exchange: str = "",
                       instruments_loader: Callable[[str, str, str], dict[int, dict]] | None = None,
@@ -964,7 +975,12 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
         # read fine): an intraday cache whose newest bar is older than the window's start holds none of the answer, so
         # answering with it while the tail top-up runs gave an empty "cache" answer the page reads as no candles. Then
         # the read waits for its top-up, as a read with no cache at all always did.
-        tail_only = tail_wait_seconds > 0 and bool(cached) and (
+        # T-4025 (owner 17 Nov 14:01, NIFTY 1m 1D in session: no candle of today, "last candle 15:29 · 22 h ago"): the
+        # display cache never stores the stream's bars of today (T-3051), so when the stream could not answer for a
+        # moment (its 0.25 s read timed out at 14:01:05) the cache held nothing of the session under way and the read
+        # answered with the previous session as if it were today's. A cache without a bar of the current session waits
+        # for its top-up like one older than the window (T-3264); the session is shared.session's, never a clock rule.
+        tail_only = tail_wait_seconds > 0 and bool(cached) and not (windows and _lacks_current_session(cached, interval, now)) and (
             interval == "day" or not windows
             or (len(windows) == 1 and windows[0][0] == last_open and last_open >= from_dt))
         if not tail_only:
