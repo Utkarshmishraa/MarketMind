@@ -8,9 +8,11 @@ orders anything, and no live rule reads it.
   ``bar_minutes`` candle (``cut_at``; config/tomorrow_watchlist.yaml ``provisional``) and put after the stored day candles
   of the sessions before it.
 * The day's bars are the collector's stored 1-minute bars (GET /bars/{token}, through ideas/bar_source.EngineBars: no Kite
-  call), the tokens from market-data's stored instrument list. A name the collector cannot prove whole from the open to
-  the cut is left out and counted; fewer than ``min_read_share`` of the universe read is no list (exit 1, the loop tries
-  again until its ready-by time).
+  call), the tokens from market-data's stored instrument list. A name whose bars do not start at the open or are not
+  complete to the cut is left out and counted by reason; T-4041: a name whose bars do, but whose series the collector
+  proves only from a later minute (a live-feed break it did not refill), is read and counted as such on the list. Fewer
+  than ``min_read_share`` of the universe read is no list (exit 1, the loop tries again until its ready-by time): the
+  reason is stored as a not-built record (the Home card says it) and logged as one plain WARN line with the tries.
 * When: the jobs loop's ``loop.provisional_watchlist`` (config/batches.yaml: 5 minutes before the F&O stocks' continuous
   close, a schedule anchor of shared.session: CM_CAS 15:15 in the closing-auction era, so 15:10; ready by 15:15; options
   trade on to the F&O close, 15:40). Seconds of work: no backtest, no history fetch.
@@ -36,7 +38,8 @@ import yaml
 import shared.session
 from ideas.clock import IST
 from shared.contracts.bar import Bar
-from ideas.tomorrow_watchlist_read import (KEY_TO_ROOT, PROVISIONAL_LABEL, PROVISIONAL_TABLE, read_provisional)
+from ideas.tomorrow_watchlist_read import (KEY_TO_ROOT, NOT_BUILT, PROVISIONAL_LABEL, PROVISIONAL_TABLE,
+                                           read_provisional)
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 
@@ -177,32 +180,114 @@ async def tokens_of(client, params: dict) -> dict[str, int]:
     return out
 
 
-async def read_day(engine, client, keys: list[str], tokens: Mapping[str, int], session: date, cut: datetime,
-                   ) -> tuple[dict[str, Bar], list[str]]:
-    """({key: today's candle to ``cut``}, [keys not read]). A name counts only when the collector proves its 1-minute
-    series whole from the open (``covers_from``) through the cut (``complete_through``). One name at a time: a light read."""
+# T-4041: why a name was not read, in words (the count of each goes on the log line and the Home card)
+UNREAD_WORDS = {"no_token": "no instrument number", "no_answer": "the collector gave no answer",
+                "gap_open": "the collector is still refilling a live-feed break",
+                "late_start": "no bars from the open", "behind": "bars not complete to the cut", "empty": "no bars today"}
+
+
+@dataclass
+class DayRead:
+    """``read_day``'s answer: {key: today's candle to the cut}, [keys not read], {reason: [keys]} and the names read
+    whose series the collector proves only from a later minute (``unproven``: {key: that minute})."""
+    got: dict
+    missing: list
+    why: dict
+    unproven: dict
+
+
+def _accept(answer, opens: datetime, cut: datetime) -> str | None:
+    """None when the collector's answer (bars, covers_from, complete_through) holds the day from the open to the cut,
+    "unproven" when it does but the collector proves it only from a later minute, else the reason it is not read.
+
+    T-4041 (live 16 Nov 13:09 and 17 Nov 15:00): a live-feed break of under a minute makes the collector mark a hole in
+    EVERY symbol's series and skip its refill ("Gap refill skipped single bar", T-1174), so ``covers_from`` sits after that
+    minute for the rest of the day. Asking ``covers_from`` <= the open refused all 225 names. A series whose first bar is
+    the open's and that is complete to the cut is read; the unproven minute is counted and said on the list."""
+    if not answer:
+        return "no_answer"
+    bars, covers, through = answer
+    if covers is None:
+        return "gap_open"
+    if through < cut:
+        return "behind"
+    today = [c.open_time for c in bars if c.open_time.astimezone(IST).date() == opens.date() and c.open_time < cut]
+    if not today:
+        return "empty"
+    if covers <= opens:
+        return None
+    return "unproven" if min(today) <= opens else "late_start"
+
+
+async def read_day(engine, client, keys: list[str], tokens: Mapping[str, int], session: date, cut: datetime) -> DayRead:
+    """Today's candle to ``cut`` of each name the collector holds from the open (``_accept``). One name at a time: a
+    light read."""
     opens = shared.session.session_open_at(session)
-    got, missing = {}, []
+    out = DayRead({}, [], {}, {})
     for key in keys:
         token = tokens.get(key)
         answer = await engine.minute_bars(client, token, opens) if token and opens is not None else None
-        if not answer or answer[1] is None or answer[1] > opens or answer[2] < cut:
-            missing.append(key)
-            continue
-        bar = day_so_far(((c.open_time, c.open, c.high, c.low, c.close, c.volume) for c in answer[0]), session, cut, 1)
+        why = "no_token" if not token else _accept(answer, opens, cut) if opens is not None else "no_answer"
+        bar = None if why not in (None, "unproven") else \
+            day_so_far(((c.open_time, c.open, c.high, c.low, c.close, c.volume) for c in answer[0]), session, cut, 1)
         if bar is None:
-            missing.append(key)
-        elif key in KEY_TO_ROOT:   # an index trades no volume: the collector's is its future's (T-3002), the day candle's 0
-            got[key] = Bar(bar.ts, bar.open, bar.high, bar.low, bar.close, 0.0)
-        else:
-            got[key] = bar
-    return got, missing
+            why = why if why not in (None, "unproven") else "empty"
+            out.missing.append(key)
+            out.why.setdefault(why, []).append(key)
+            continue
+        if why == "unproven":
+            out.unproven[key] = answer[1]
+        # an index trades no volume: the collector's is its future's (T-3002), the day candle's 0
+        out.got[key] = Bar(bar.ts, bar.open, bar.high, bar.low, bar.close, 0.0) if key in KEY_TO_ROOT else bar
+    return out
+
+
+def why_words(why: Mapping[str, list]) -> str:
+    """'225 the collector is still refilling a live-feed break, 3 no bars from the open': the reasons, most first."""
+    parts = sorted(((len(v), k) for k, v in why.items() if v), key=lambda p: (-p[0], p[1]))
+    return ", ".join(f"{n} {UNREAD_WORDS.get(k, k)}" for n, k in parts)
+
+
+def unread_reason(read: DayRead, universe: int, nifty: bool, min_share: float) -> str:
+    """The one sentence of a failed build: what was read, the floor, and why the rest were not."""
+    if not universe:
+        return "no stored day candles of the previous session to rank"
+    said = f"{len(read.got)} of {universe} names read from the collector's stored bars"
+    if len(read.got) / universe < min_share:
+        said += f", fewer than the {min_share:.0%} needed"
+    if not nifty:
+        said += ", NIFTY 50 not read"
+    detail = why_words(read.why)
+    return said + (f" ({detail})" if detail else "")
+
+
+def unread_line(record: Mapping) -> str:
+    """The one WARN line of a failed build (T-4041: plain words, the tries of the day counted; was a printed dict)."""
+    tries = int(record.get("tries") or 1)
+    first = datetime.fromisoformat(str(record.get("first_try_at") or record.get("built_at"))).astimezone(IST)
+    again = f" (try {tries} since {first:%H:%M})" if tries > 1 else ""
+    return (f"The in-session list for {record.get('target_session')} is not built yet{again}: {record.get('why')}. "
+            f"The jobs loop tries again until the continuous close.")
+
+
+def record_try(ledger, *, target: date, session: date, now: datetime, cut: datetime, why: str, counts: dict) -> dict:
+    """T-4041: the failed build's record (the provisional table, state NOT_BUILT; never shown as a list): the reason in
+    words and the tries of the day, so the Home card says why and the log line counts the repeats. The build replaces it."""
+    from ideas.tomorrow_watchlist_read import read_provisional_try
+    before = read_provisional_try(ledger, target.isoformat())
+    same_day = before is not None and before.get("built_from") == session.isoformat()
+    body = {"schema": SCHEMA, "state": NOT_BUILT, "target_session": target.isoformat(), "built_from": session.isoformat(),
+            "built_at": now.isoformat(timespec="seconds"), "data_to": cut.isoformat(timespec="minutes"), "why": why,
+            "read": counts, "tries": int(before.get("tries") or 1) + 1 if same_day else 1,
+            "first_try_at": before.get("first_try_at") if same_day else now.isoformat(timespec="seconds")}
+    write(ledger, body)
+    return body
 
 
 def run(store, ledger, now: datetime, *, cfg, pcfg: ProvisionalSettings, params: dict, fno, events, evidence_inputs,
         read) -> tuple[str, dict | None]:
-    """("OUTSIDE", None) | ("KEPT", body) | ("UNREAD", {why}) | ("BUILT", body). ``read(keys, session, cut)`` returns
-    ({key: today's candle so far}, [keys not read]) (``read_day`` in production, fixed bars in tests)."""
+    """("OUTSIDE", None) | ("KEPT", body) | ("UNREAD", the not-built record) | ("BUILT", body). ``read(keys, session,
+    cut)`` returns a ``DayRead`` (``read_day`` in production, fixed bars in tests)."""
     from ideas import tomorrow_watchlist as tw
     cut = cut_at(now, pcfg.bar_minutes)
     if cut is None:
@@ -213,11 +298,14 @@ def run(store, ledger, now: datetime, *, cfg, pcfg: ProvisionalSettings, params:
     if have is not None:
         return "KEPT", have["body"]
     keys = tw.universe(tw._stored_keys(store, shared.session.previous_session(session)), fno)
-    partial, missing = read(keys, session, cut)
+    day = read(keys, session, cut)
+    partial, missing = day.got, day.missing
     share = len(partial) / len(keys) if keys else 0.0
     if not keys or share < pcfg.min_read_share or "NIFTY_50" not in partial:
-        return "UNREAD", {"read": len(partial), "universe": len(keys), "share": round(share, 3),
-                          "nifty": "NIFTY_50" in partial}
+        counts = {"read": len(partial), "universe": len(keys), "share": round(share, 3), "nifty": "NIFTY_50" in partial,
+                  "why": {k: len(v) for k, v in day.why.items()}}
+        return "UNREAD", record_try(ledger, target=target, session=session, now=now, cut=cut, counts=counts,
+                                    why=unread_reason(day, len(keys), "NIFTY_50" in partial, pcfg.min_read_share))
     held = {k: store.daily_bars(k) for k in partial}
     ranked = tw.rank(ranked_bars(held, partial, session), session, events_by_name=events[0], params=params, cfg=cfg)
     tw.attach_evidence(ranked["picks"], *evidence_inputs)
@@ -225,14 +313,21 @@ def run(store, ledger, now: datetime, *, cfg, pcfg: ProvisionalSettings, params:
              f"{pcfg.bar_minutes}-minute candle), not the close. The list made after the close replaces it.",
              "Overnight hold: the next open can gap for you or against you.",
              "Scores and cut-offs are UNCALIBRATED (config/tomorrow_watchlist.yaml)."]
+    if day.unproven:
+        latest = max(day.unproven.values()).astimezone(IST)
+        notes.append(f"{len(day.unproven)} of {len(keys)} names include a live-feed break the collector did not refill "
+                     f"(their bars are proven only from {latest:%H:%M}): their day so far is built from the live "
+                     f"1-minute bars and may miss a few ticks of that break.")
     if missing:
-        notes.append(f"{len(missing)} of {len(keys)} names could not be read from the stored bars and are not ranked.")
+        notes.append(f"{len(missing)} of {len(keys)} names could not be read from the stored bars and are not ranked "
+                     f"({why_words(day.why)}).")
     if fno is None:
         notes.append("The Kite F&O list could not be read: every stored stock was ranked.")
     if events[1]:
         notes.append(f"Events not checked: {events[1]}.")
     body = body_of(ranked, session=session, target=target, now=now, cut=cut, cfg=cfg, pcfg=pcfg,
-                   read={"names": len(partial), "universe": len(keys), "not_read": len(missing)}, notes=notes)
+                   read={"names": len(partial), "universe": len(keys), "not_read": len(missing),
+                         "unproven": len(day.unproven)}, notes=notes)
     write(ledger, body)
     return "BUILT", body
 
@@ -256,8 +351,8 @@ def main(store, ledger, now: datetime, inputs: dict) -> int:
             try:
                 tokens = await tokens_of(client, inputs["params"])
             except Exception as exc:  # noqa: BLE001 - no instrument list: nothing read, the loop tries again
-                _log.warning("watchlist_provisional_tokens_unread error=%s", type(exc).__name__)
-                return {}, list(keys)
+                why = f"market-data's instrument list unreadable ({type(exc).__name__})"
+                return DayRead({}, list(keys), {why: list(keys)}, {})
             return await read_day(engine, client, keys, tokens, session, cut)
 
     state, body = run(store, ledger, now, pcfg=pcfg, read=lambda k, s, c: asyncio.run(read_all(k, s, c)), **inputs)
@@ -265,7 +360,7 @@ def main(store, ledger, now: datetime, inputs: dict) -> int:
         print("provisional watchlist: outside the session (nothing to do)", flush=True)
         return 0
     if state == "UNREAD":
-        print(f"provisional watchlist: too few names read from the stored bars ({body}); tried again", flush=True)
+        _log.warning(unread_line(body))
         return UNREAD
     print(f"provisional watchlist {body['target_session']} from {body['built_from']} to {body['data_to']}: "
           f"{len(body.get('picks') or [])} picks ({'built' if state == 'BUILT' else 'kept, already built'})", flush=True)
