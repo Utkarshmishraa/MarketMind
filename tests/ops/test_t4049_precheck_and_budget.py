@@ -143,9 +143,16 @@ def test_no_limit_set_means_no_limit(tmp_path):
 
 def test_the_gate_runs_every_pytest_suite_with_the_limit():
     gate = (ROOT / "scripts" / "impact-gate.sh").read_text(encoding="utf-8")
-    pycmd = gate[gate.index("pycmd() {"):gate.index("CMD+=(--rootdir")]
-    assert pycmd.count("MM_TEST_TIMEOUT_S=$TEST_TIMEOUT_S") == 2 and "CMD+=(-p mm_test_timeout)" in pycmd
-    assert 'heavy_test_timeout)"' in gate
+    start = gate.index("pycmd() {")
+    fn = gate[start:gate.index("\n}\n", start) + 3]
+    assert 'TEST_TIMEOUT_S="$(source "$RUNNER/scripts/heavy-run.sh" && heavy_test_timeout)"' in gate
+    for suite in ("core", "ai"):
+        script = (f"set -u; unset PYTHONPATH; S=/s; MIA_PY=mia; AIAD_PY=aiad; RUNNER={ROOT.as_posix()}; TEST_TIMEOUT_S=300\n{fn}"
+                  f'pycmd {suite}; printf "%s\\n" "${{CMD[@]}}"\n')
+        out = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True).stdout.splitlines()
+        assert out[:2] == ["env", "MM_TEST_TIMEOUT_S=300"] and out[-4:-2] == ["-p", "mm_test_timeout"], out
+        assert any(x.startswith("PYTHONPATH=") and x.endswith("/scripts/pytest_plugins") for x in out), out
+        assert (["aiad"] if suite == "ai" else ["mia"]) == [x for x in out if x in ("mia", "aiad")]
     assert "testTimeout" in (ROOT / "core" / "web" / "vitest.config.js").read_text(encoding="utf-8")
 
 

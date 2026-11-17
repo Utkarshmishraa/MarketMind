@@ -166,12 +166,15 @@ while IFS= read -r why; do [ -n "$why" ] && echo "  whole suite: $why"; done < <
 TEST_TIMEOUT_S="$(source "$RUNNER/scripts/heavy-run.sh" && heavy_test_timeout)"
 echo "Per-test time limit: ${TEST_TIMEOUT_S} s for pytest (scripts/pytest_plugins/mm_test_timeout.py); Vitest: testTimeout of core/web/vitest.config.js"
 pycmd() {   # run dir -> CMD: the pytest command of that suite, as the full gate runs it
-  local plug="$RUNNER/scripts/pytest_plugins"
+  local limit="${TEST_TIMEOUT_S:-0}" plug="${RUNNER:-}/scripts/pytest_plugins"
   case "$1" in
-    ai) CMD=(env "PYTHONPATH=$S/ai/src:$plug" "MM_TEST_TIMEOUT_S=$TEST_TIMEOUT_S" "$AIAD_PY" -m pytest -q -p no:cacheprovider) ;;
-    *) CMD=(env "PYTHONPATH=$plug${PYTHONPATH:+:$PYTHONPATH}" "MM_TEST_TIMEOUT_S=$TEST_TIMEOUT_S" "$MIA_PY" -m pytest -q -p no:cacheprovider) ;;
+    ai) CMD=(env "PYTHONPATH=$S/ai/src" "$AIAD_PY" -m pytest -q -p no:cacheprovider) ;;
+    *) CMD=("$MIA_PY" -m pytest -q -p no:cacheprovider) ;;
   esac
-  CMD+=(-p mm_test_timeout)
+  if [ "$limit" != 0 ] && [ -f "$plug/mm_test_timeout.py" ]; then   # (a planner test that sets no limit: none)
+    [ "$1" = ai ] && CMD=(env "PYTHONPATH=$S/ai/src:$plug" "${CMD[@]:2}") || CMD=(env "PYTHONPATH=$plug${PYTHONPATH:+:$PYTHONPATH}" "${CMD[@]}")
+    CMD=(env "MM_TEST_TIMEOUT_S=$limit" "${CMD[@]}" -p mm_test_timeout)
+  fi
   # T-2631 (as release-gate.sh, T-2379): the root pytest.ini made the repository root pytest's rootdir, so the junit
   # names were 'core.ideas.tests...' and never matched the plan's 'ideas/tests/...': the core suites' seconds were never
   # recorded. --rootdir keeps the names relative to the folder the suite runs in (the ini file is still the root one).
