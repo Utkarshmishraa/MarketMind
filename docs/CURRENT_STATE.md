@@ -8,25 +8,25 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `fcd35c02` | 17 Nov 06:52 IST | deploy/gate of fcd35c02, check passed |
-| broker | `fcd35c02` | 17 Nov 06:52 IST | deploy/gate of fcd35c02, check passed |
+| ai | `0dcee878` | 17 Nov 11:05 IST | deploy-in-session/gate of 0dcee878, check passed |
+| broker | `0dcee878` | 17 Nov 11:05 IST | deploy-in-session/gate of 0dcee878, check passed |
 | collector | `d1f2acbf` | 17 Nov 03:41 IST | deploy collector d1f2acbf, check passed |
-| ideas | `44b5c49f` | 17 Nov 08:50 IST | hotfix of 44b5c49f, check passed |
-| jobs | `fcd35c02` | 17 Nov 06:52 IST | deploy/gate of fcd35c02, check passed |
-| market-data | `fcd35c02` | 17 Nov 06:52 IST | deploy/gate of fcd35c02, check passed |
-| trades | `cf875b8e` | 17 Nov 09:09 IST | hotfix of cf875b8e, check passed |
-| web | `37ec9740` | 17 Nov 09:18 IST | hotfix of 37ec9740, check passed |
+| ideas | `0dcee878` | 17 Nov 11:05 IST | deploy-in-session/gate of 0dcee878, check passed |
+| jobs | `0dcee878` | 17 Nov 11:05 IST | deploy-in-session/gate of 0dcee878, check passed |
+| market-data | `0dcee878` | 17 Nov 11:05 IST | deploy-in-session/gate of 0dcee878, check passed |
+| trades | `0dcee878` | 17 Nov 11:05 IST | deploy-in-session/gate of 0dcee878, check passed |
+| web | `0dcee878` | 17 Nov 11:05 IST | deploy-in-session/gate of 0dcee878, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 17 Nov 11:05 IST · `0dcee878` · partial: deployed web, broker, ideas, trades, market-data, jobs, ai; waiting for after the session: collector · collector at 0dcee878; no ticket names this commit
+- 17 Nov 11:05 IST · `0dcee878` · deployed in session (web,broker,ideas,trades,market-data,jobs,ai), check passed · T-3781, T-3796, T-3797, T-3798, T-3801, T-3802, T-3804, T-3807, T-3808, T-3809, T-3811, T-3812, T-3814
 - 17 Nov 09:18 IST · `37ec9740` · hotfix: web, check passed · web at 37ec9740; no ticket names this commit
 - 17 Nov 09:12 IST · `3e7ee7fc` · hotfix: web, check passed · web at 3e7ee7fc; no ticket names this commit
 - 17 Nov 09:09 IST · `cf875b8e` · hotfix: trades, check passed · trades at cf875b8e; no ticket names this commit
-- 17 Nov 09:06 IST · `0eda396e` · hotfix: web, check passed · web at 0eda396e; no ticket names this commit
-- 17 Nov 09:04 IST · `86a8849e` · hotfix: web, check passed · T-3814
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (72):
+**Open P0/P1 tickets** (73):
 
 - T-3372 P0 (in review): 7 Dec 2026 session rules: 4 UNVALIDATED rows (close time, F&O close method, two windows); read the NSE implem…
 - T-3373 P0 (in progress): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
@@ -53,16 +53,15 @@
 - T-3738 P1 (todo): News facts honest on screen: one symbol rule from the resolver, and an alert when an official source goes emp…
 - T-3740 P1 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
 - T-3741 P1 (todo): Execution cost measured per alert: bid, ask and depth at fire and +10/+30/+60 s, the owner's real fill, and a…
-- … and 47 more (Development page)
+- … and 48 more (Development page)
 
-**Waits on the owner** (4; the Development page's Needs you rule):
+**Waits on the owner** (3; the Development page's Needs you rule):
 
 - D-38 (todo): Owner: GitHub branch rules for main and develop (PR required, no force push or delete)
 - T-3740 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
 - T-3785 (in review): option pricing model: validated pricer, volatility surface per index, model-vs-market read
-- T-3807 (in review): Logs the owner can read in every service: web shows its logs, each service says what it is doing in plain wor…
 
-**In-session checks pending** (31; open tickets whose notes say Monday or in session):
+**In-session checks pending** (38; open tickets whose notes say Monday or in session):
 
 - T-3716 (in review): WORKSTREAM C · AI and model tuning on evidence: numeric model report, 50-case review, error review, live-fact…
 - T-3728 (in review): UI refinement of every page: one design, Ideas by kind, one alert surface, Home index switcher
@@ -84,12 +83,12 @@
 - T-3790 (in review): the alert note is written from the code template, not by a language model; the unused explainer model referen…
 - T-3792 (in review): Trades recovery card and News price reaction read no recorded day bars after a market-data restart until an i…
 - T-3793 (in review): phone width: Option chain tables section and Home index switcher run past the right edge (cut off)
+- T-3796 (in review): the web build is checked before a deploy: a style rule the page builder rejects stopped the 17 Nov deploy aft…
+- T-3797 (in review): a deploy no longer starts the backtest rebuild at once: one rebuild a night, after deploys go quiet, with a s…
+- T-3798 (in review): follow-ups bundle: repair of carried trades booked before 17 Nov, Test a setup stale mark, disk facts on Syst…
 - T-3801 (in review): Research > Jump risk and Companies tabs show real content (today both are empty)
 - T-3802 (in review): deploys are allowed in market hours for the app services; only the collector is blocked (market-data needs th…
-- T-3804 (in review): WSL sized for the time of day: small in market hours, large for the night jobs, switched automatically
-- T-3806 (in progress): Backtest tests what it can: point-in-time F&O list, contract catalogue and lot sizes from stored exchange fil…
-- T-3807 (in review): Logs the owner can read in every service: web shows its logs, each service says what it is doing in plain wor…
-- … and 6 more (Development page)
+- … and 13 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
