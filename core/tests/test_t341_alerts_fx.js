@@ -22,10 +22,6 @@ test('each event maps to its severity, tone and banner', () => {
     assert.ok(e, type);
     assert.deepEqual([e.severity, e.sound, e.banner, e.visual], [sev, sound, banner, visual], type);
   }
-  assert.deepEqual(fx.TONES.stop.map(t => t[3]), ['sawtooth', 'sawtooth', 'sawtooth', 'sawtooth']);
-  assert.notDeepEqual(fx.TONES.siren, fx.TONES.coins);   // stop and target sound different
-  assert.equal(one([alert('STOP_HIT')]).repeat.every_s, 20);
-  assert.equal(one([alert('STOP_HIT')]).repeat.times, 3);
   assert.equal(one([alert('TARGET_1_HIT')]).text, 'NIFTY 24500 CE: T1 reached: time for the exit you planned (take profit or trail)');
 });
 test('T-2921: an extended target hit (T4 and up) has the effect of T1-T3 and names its own level', () => {
@@ -151,18 +147,6 @@ test('picks never make an effect; a new idea does (T-3092, owner 6 Nov 2026, rev
   assert.equal(fx.classify({now: NOW, alerts: [alert('NEW_IDEA', {position_id: null, category: 'OPTION_IDEA'}), alert('IDEA', {position_id: null})]}).length, 2);
   assert.ok(!Object.keys(fx.CONFIG.events).some(k => /^PICK_/.test(k)));
 });
-test('sound budget: non-CRITICAL sounds are rate limited, CRITICAL never gap-limited', () => {
-  const s = {};
-  assert.equal(fx.soundBudget(s, 0, 'good', 'a|x'), true);
-  assert.equal(fx.soundBudget(s, 2000, 'good', 'b|x'), false);     // inside the minimum gap
-  assert.equal(fx.soundBudget(s, 9000, 'good', 'a|x'), false);     // same position + kind inside the window
-  assert.equal(fx.soundBudget(s, 9000, 'critical', 'a|x'), true);
-  assert.equal(fx.soundBudget(s, 9500, 'critical', 'c|x'), true);
-  const f = {};
-  let played = 0;
-  for (let i = 0; i < 100; i++) if (fx.soundBudget(f, i * 10000, 'warn', 'k' + i)) played += 1;   // a 1000 s flood of warnings
-  assert.ok(played <= Math.ceil(1000 / 300) * fx.CONFIG.sound.noncritical_per_5min);
-});
 test('stop-related alert types use plan-framed wording, not an instruction', () => {
   assert.equal(one([alert('STOP_HIT')]).text, 'NIFTY 24500 CE: Stop level reached: your plan says exit');
   assert.match(one([alert('TRAILING_STOP_HIT')]).text, /Trailing stop reached: your plan says exit/);
@@ -257,27 +241,11 @@ test('8 Oct: event -> sound mapping (siren for stop-side, coins for book-profit,
   const sound = (type, extra) => one([alert(type, extra)]).sound;
   for (const t of ['STOP_HIT', 'TRAILING_STOP_HIT', 'STOP_NEAR', 'EARLY_EXIT_WARNING']) assert.equal(sound(t), 'siren', t);
   for (const t of ['TARGET_1_HIT', 'TARGET_REACHED', 'TRAIL_MOVED', 'STOP_TRAILED', 'PLAN_EXIT_NEAR', 'PLAN_EXIT_REACHED']) assert.equal(sound(t), 'coins', t);
-  for (const n of ['siren', 'coins', 'chime']) assert.ok(Array.isArray(fx.TONES[n]) && fx.TONES[n].length, n);
-  const sirenLen = Math.max(...fx.TONES.siren.map(([, at, dur]) => at + dur));
-  assert.ok(sirenLen >= 2.0 && sirenLen <= 2.6, `siren lasts about 2.2 s (9 Oct: a bit longer) (${sirenLen})`);
-  assert.ok(fx.TONES.siren.every(t => Number.isFinite(t[4])), 'siren rises and falls (glide)');
   assert.equal(sound('IDEA', {position_id: null}), 'chime');
   assert.equal(sound('ACTIVATED', {position_id: null}), 'rise');
   // T-3114: Ready rings only from the server's verification (fails closed), never from the event's type
   assert.equal(sound('READY_TO_TAKE', {position_id: null, verification: {ready: true, text: 'Ready, verified'}}), 'double');
   assert.equal(sound('READY_TO_TAKE', {position_id: null}), null);
-});
-test('8 Oct: coalescing plays the highest-priority sound once inside 5 s (siren > coins > chime), never delays a siren', () => {
-  const s = {};
-  assert.equal(fx.coalesce(s, 0, 'chime'), true);
-  assert.equal(fx.coalesce(s, 1000, 'chime'), false);   // same priority inside the window
-  assert.equal(fx.coalesce(s, 1500, 'coins'), true);    // higher: plays at once
-  assert.equal(fx.coalesce(s, 2000, 'chime'), false);
-  assert.equal(fx.coalesce(s, 2500, 'siren'), true);    // a siren is never held back
-  assert.equal(fx.coalesce(s, 3000, 'coins'), false);
-  assert.equal(fx.coalesce(s, 3000 + fx.COALESCE_MS, 'chime'), true);   // window over
-  assert.equal(fx.COALESCE_MS, 5000);
-  assert.ok(fx.SOUND_PRIORITY.siren > fx.SOUND_PRIORITY.coins && fx.SOUND_PRIORITY.coins > fx.SOUND_PRIORITY.chime);
 });
 test('8 Oct: mute is respected; T-3092: the quiet window and flood never silence an idea', () => {
   assert.equal(one([alert('STOP_HIT')], ctx({muted: true})).sound, null);
@@ -286,8 +254,8 @@ test('8 Oct: mute is respected; T-3092: the quiet window and flood never silence
   assert.equal(one([alert('IDEA', {position_id: null})], ctx({quiet: true})).sound, 'chime');
   assert.equal(one([alert('IDEA', {position_id: null})], ctx({flood: true})).sound, 'chime');
 });
-test('8 Oct: three sound families (T-909: the Sound test button is gone with the other extra sound controls)', () => {
-  assert.deepEqual(Object.keys(fx.TONES).filter(n => ['siren', 'coins', 'chime'].includes(n)), ['siren', 'coins', 'chime']);
+test('T-909: the Sound test button is gone with the other extra sound controls (T-3832: the tones live in alert-voice.js)', () => {
+  assert.equal(fx.TONES, undefined); assert.equal(fx.synth, undefined);
   assert.equal(fx.SOUND_TEST, undefined); assert.equal(fx.soundTestPlan, undefined);
   const src = fs.readFileSync(path.join(dashboard, 'alerts-fx.js'), 'utf8');
   assert.doesNotMatch(src, /fx-test|Sound test'/);
