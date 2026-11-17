@@ -80,12 +80,14 @@ describe('an index with no company list', () => {
   it('one short note named by its display name, no movers, no big empty map', () => {
     const {ui, view} = viewOf('SENSEX50', none);
     const cards = indexBlockCards({view, ui, set, universe: none, now: at('08:20:00')});
-    expect(cards.map(c => c.id)).toEqual(['index-today', 'heat']);
-    expect(cards[1]).toMatchObject({compact: true, title: 'SENSEX 50 companies'});
-    const html = renderToStaticMarkup(<IndexBlock value="SENSEX50" onChoose={noop} cards={cards} />);
+    // T-3901: the day card alone, the missing list said inside it, handed to the page grid (no second card)
+    expect(cards.map(c => c.id)).toEqual(['index-today']);
+    expect(cards[0].grid).toBe(true);
+    const html = renderToStaticMarkup(<>{cards[0].body}<IndexBlock value="SENSEX50" onChoose={noop} cards={cards} /></>);
     expect(html).toContain('data-testid="heat-no-members"');
+    expect(html).toContain('No company list recorded for SENSEX 50 yet');
     expect(html).not.toMatch(/BSE:SNSX50|Movers not available/);
-    expect((html.match(/focusCol/g) || []).length).toBe(1);   // the note is no map column: it follows the day card
+    expect((html.match(/focusCol/g) || []).length).toBe(0);   // the block keeps only the switcher
     expect(indexDisplayName('BSE:SNSX50')).toBe('SENSEX 50');
     expect(indexDisplayName('NSE:NIFTY 500')).toBe('NIFTY 500');
   });
@@ -107,7 +109,7 @@ describe('the cards below', () => {
   });
   it('owner 17 Nov 2026 "reduce the heatmap to half": three equal columns, the map one of them with smaller tiles that hold every symbol', () => {
     const css = read('../components/dashboard/Dashboard.module.css').replace(/\/\*[\s\S]*?\*\//g, '');
-    expect(css).toMatch(/\.focusCol\s*\{[^}]*flex:\s*1 1 300px/);
+    expect(css).toMatch(/\.focusRow\s*\{[^}]*var\(--home-cols/);   // T-3901: the page grid's columns, not a page-local width
     expect(css).not.toMatch(/focusMain|focusSide/);
     const {ui, view} = viewOf('NIFTY', nifty, '11:00:00');
     const html = renderToStaticMarkup(<IndexBlock value="NIFTY" onChoose={noop} cards={indexBlockCards({view, ui, set, universe: nifty, now: at('11:00:00')})} />);

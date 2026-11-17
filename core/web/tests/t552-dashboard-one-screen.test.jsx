@@ -58,7 +58,7 @@ describe('T-552 visuals from the data already on the page', () => {
   });
   // T-2507 (design 8.2): the Breadth card repeated the Stocks up / down KPI; the KPI is the one place
   it('breadth is the KPI only, with the quoted n (no second Breadth card)', () => {
-    expect(dashboardKpis(view()).find(k => k.id === 'stocks')).toMatchObject({value: '31 / 18', change: 'of 49'});
+    expect(dashboardKpis(view()).find(k => k.id === 'stocks')).toMatchObject({value: '31 / 18', change: 'NIFTY 50 · of 49'});
     expect(render()).not.toMatch(/data-card="breadth"|data-testid="breadth-bar"/);
   });
   it('the heatmap opens research per company; sectors and movers are bars on one scale', () => {

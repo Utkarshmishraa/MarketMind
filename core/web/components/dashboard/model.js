@@ -176,6 +176,17 @@ export function sectorStats(items) {
   return [...by.values()].map(s => ({name: s.name, count: s.count, avg: s.sum / s.count})).sort((a, b) => b.avg - a.avg);
 }
 
+/** T-3901 (owner 17 Nov 2026: with Midcap NIFTY chosen the tile still said NIFTY 50's "36 / 14 of 50"): an index's own
+ *  up / down count from its companies' live quotes (the heatmap's read), in breadthView's shape: up, down, unchanged
+ *  (a move of exactly 0) and the companies with no live move yet (the rest). Pure. */
+export function indexBreadth(items) {
+  const live = (items || []).filter(i => priced(i) && i.quoteStatus === 'VALID').map(i => n(i.dayChangePct));
+  const advances = live.filter(v => v > 0).length, declines = live.filter(v => v < 0).length;
+  const unchanged = live.length - advances - declines;
+  const quoted = (items || []).length;
+  return {advances, declines, unchanged, quoted, rest: quoted - live.length};
+}
+
 /**
  * Movers top `limit` each side. basis 'prev' = vs previous close (the quote's change_pct). basis 'open' needs each
  * company's open, which the quote endpoint does not return: UNAVAILABLE with the reason, never a substitute.

@@ -12,7 +12,7 @@ import {monitorSymbolSets, storiesAbout, storiesMentioning} from '../../lib/stor
 export const DASHBOARD_KPI_HELP = Object.freeze({
   gap: 'NIFTY 50 open vs yesterday’s close, in points, from the exchange. Amber: opened lower.',
   trend: 'Up, down or sideways, from this morning’s NIFTY plan. Amber: the reading is old.',
-  stocks: 'NIFTY 50 companies up and down now, from the exchange. Amber: more falling than rising.',
+  stocks: 'Companies of the chosen index up and down, from the exchange. Amber: more falling than rising.',
   sectors: 'Sectors up on average and the leader, from company prices. Amber: fewer than half up.',
   event: 'Next results day, policy decision or expiry, from the exchange calendar. Never red or amber.',
   news: 'Trade and idea news, from the feed; held stocks are counted on Trades › Holdings. Never red.',
@@ -100,9 +100,11 @@ export function dashboardKpis(view) {
   // T-3799 (owner 17 Nov 2026: "0 / 0 · 50 unchanged or unread" before the open read as a fact): before the open no
   // company has moved yet and the feed serves no last-session count, so the tile says when the count starts
   const notYet = BEFORE_OPEN.has(view.phase?.id) && isNum(b?.advances) && isNum(b?.declines) && n(b.advances) + n(b.declines) === 0;
+  // T-3901: the count names whose it is (the chosen index's own companies, else NIFTY 50's, said so)
+  const whose = b?.who ? `${b.who} · ` : '';
   const stocks = notYet ? {value: null, reason: `counts start at ${view.opensAt ? `the ${view.opensAt} open` : 'the open'}`}
     : isNum(b?.advances) && isNum(b?.declines)
-    ? {value: `${b.advances} / ${b.declines}`, change: breadthRestWords(b), numeric: n(b.advances) - n(b.declines),
+    ? {value: `${b.advances} / ${b.declines}`, change: `${whose}${breadthRestWords(b)}`, numeric: n(b.advances) - n(b.declines),
       rules: [{op: '<', value: 0, state: 'act'}, {op: '>', value: 0, state: 'ok'}]}
     : unavailable(indexError || 'breadth not in the index feed');
 
@@ -110,8 +112,11 @@ export function dashboardKpis(view) {
   const up = sectors.filter(s => s.avg > 0).length;
   // T-2173 (live 29 Oct: 'Building le…'): the leading sector is a word, never cut with an ellipsis; the tile wraps it
   const best = sectors[0];
-  const sectorsUp = sectors.length
-    ? {value: String(up), unit: `of ${sectors.length}`, change: best ? `${best.label} leads` : '', numeric: up - sectors.length / 2,
+  // T-3901: the leader names the list the sectors come from; an index with no company list says so in its own name
+  const of = view.sectorsOf || {};
+  const sectorsUp = of.missing ? unavailable(of.missing)
+    : sectors.length
+    ? {value: String(up), unit: `of ${sectors.length}`, change: best ? `${best.label} leads${of.who ? ` · ${of.who}` : ''}` : '', numeric: up - sectors.length / 2,
       rules: [{op: '<', value: 0, state: 'act'}, {op: '>', value: 0, state: 'ok'}]}
     : unavailable(view.heatError || 'needs company quotes');
 
@@ -135,7 +140,8 @@ export function dashboardKpis(view) {
     {id: 'trend', label: 'Market trend', ...trendKpi, asOf: trend.asOf || view.planAsOf || null, staleAfterS: 24 * 3600, help: DASHBOARD_KPI_HELP.trend,
       source: 'This morning’s plan from the ideas service: its trend check on NIFTY'},
     {id: 'stocks', label: 'Stocks up / down', ...stocks, asOf: indexAsOf, staleAfterS: stale, closed, help: DASHBOARD_KPI_HELP.stocks,
-      source: 'NIFTY 50 companies up and down, of those with a price, from the exchange’s index feed'},
+      source: b?.who && b.who !== 'NIFTY 50' ? `${b.who} companies up and down, from their live quotes`
+        : 'NIFTY 50 companies up and down, of those with a price, from the exchange’s index feed'},
     {id: 'sectors', label: 'Sectors up', ...sectorsUp, asOf: view.heatAsOf || null, staleAfterS: stale, closed, help: DASHBOARD_KPI_HELP.sectors,
       source: 'Prices of the selected index’s companies, averaged by sector'},
     {id: 'event', label: 'Next event', ...eventKpi, asOf: view.planAsOf || null, staleAfterS: 24 * 3600, help: DASHBOARD_KPI_HELP.event,

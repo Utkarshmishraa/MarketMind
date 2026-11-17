@@ -90,9 +90,9 @@ p.from { margin: 0 0 4px; flex-shrink: 0; }
 .heatMap { display: flex; flex-wrap: wrap; align-items: stretch; align-content: stretch; flex: 1 1 auto; gap: calc(2 * var(--heat-gap)); min-width: 0; }
 .heatMap[data-single] { display: grid; grid-template-columns: repeat(var(--heat-cols, auto-fill), minmax(min(var(--heat-tile), 100%), 1fr)); grid-auto-rows: minmax(var(--heat-tile), 1fr); flex: 1 1 auto; gap: var(--heat-gap); }
 .sector { flex: var(--sector-n, 1) 1 var(--heat-col-min); min-width: 0; max-width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(var(--heat-tile), 1fr)); grid-template-rows: auto; grid-auto-rows: minmax(var(--heat-tile), 1fr); align-content: stretch; gap: var(--heat-gap); padding: var(--heat-gap); border: 1px solid var(--line); border-radius: var(--r-label); }
-.sectorHead { grid-column: 1 / -1; display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 2px 4px; font-size: var(--f12); line-height: 1.2; color: var(--mu); min-width: 0; }
-.sectorHead > span { white-space: nowrap; }
-.sectorHead em { font-style: normal; font-family: var(--font-mono); }
+.sectorHead { grid-column: 1 / -1; display: flex; align-items: baseline; justify-content: space-between; flex-wrap: nowrap; gap: 2px 4px; font-size: var(--f12); line-height: 1.2; color: var(--mu); min-width: 0; }
+.sectorHead > span { white-space: nowrap; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }   /* T-3882: a long name shortens inside its own block; the head's title holds it whole */
+.sectorHead em { flex: none; font-style: normal; font-family: var(--font-mono); }
 .tile { box-sizing: border-box; width: auto; min-height: var(--heat-tile); padding: 0; border: 1px solid var(--line); border-radius: var(--r-label); background: var(--s2); cursor: pointer; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 4px; text-align: center; color: var(--tx); min-width: 0; overflow: hidden; }
 .tile[data-stale] { color: var(--mu); border-style: dashed; }
 /* owner 12 Nov 2026: a pick's name opens the heatmap on that stock (?heatmap=SYMBOL): its tile and its sector stand out */
@@ -107,10 +107,10 @@ p.from { margin: 0 0 4px; flex-shrink: 0; }
 .sectorBars { grid-auto-rows: minmax(24px, auto); align-content: start; }
 /* T-3799 (owner 17 Nov 2026: "split this card and show it more efficiently"): name | move | count | a small bar; the bar
    track is at most 30 % of the row, so the words keep the width; a row never wraps */
-.sectorBars li { display: grid; grid-template-columns: minmax(0, 1fr) max-content 2ch minmax(12px, 30%); line-height: 1.15; align-items: center; gap: 6px; font-size: var(--f14); min-width: 0; border-top: 1px solid var(--line); white-space: nowrap; }
+.sectorBars li { display: grid; grid-template-columns: minmax(0, 1fr) max-content minmax(3ch, max-content) minmax(12px, 30%); line-height: 1.15; align-items: center; gap: 6px; font-size: var(--f14); min-width: 0; border-top: 1px solid var(--line); white-space: nowrap; }
 .sectorBars li:first-child .secName { font-weight: 700; }
 .sectorBars li:first-child { border-top: 0; }
-.sectorBars small { font-size: var(--f12); color: var(--dim); text-align: right; }
+.sectorBars small { font-size: var(--f12); color: var(--dim); text-align: right; padding-left: var(--sp2); border-left: 1px solid var(--line); }   /* T-3882: the company count in its own cell, apart from the move */
 .sectorBars li > .num { text-align: right; white-space: nowrap; }
 .sectorBars[data-stale] { opacity: .7; }
 .secName { white-space: nowrap; min-width: 0; font-size: var(--f14); }
@@ -235,16 +235,20 @@ p.dim { line-height: 16px; }
    index block, first on the page under the key figures: the one index switcher, then everything it drives side by side in
    three equal columns (owner 17 Nov 2026: "too much space to the heatmap, reduce it to half"): the day chart, the biggest
    moves and (with more than one sector) the sectors, the heatmap with smaller tiles, bounded in height (HeatBody
-   boundedGroups, live 17 Nov 08:59: NIFTY 500 drew 9,146 px and every column stretched to it). A column is as tall as its
-   own cards, never stretched to another column; they wrap when a column has no room; on a phone the chart comes first,
-   then the heatmap, then the moves and sectors. Cards are the one card face (ui.css). */
+   boundedGroups, live 17 Nov 08:59: NIFTY 500 drew 9,146 px and every column stretched to it). On a phone the chart
+   comes first, then the heatmap, then the moves and sectors. Cards are the one card face (ui.css). */
 .focus { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; margin-bottom: var(--gap); }
-.focusRow { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--gap); min-width: 0; }
-.focusCol { flex: 1 1 300px; min-width: 0; max-width: 100%; display: flex; flex-direction: column; gap: var(--gap); }
-.focusRow :global(.ui-card) { align-self: stretch; min-width: 0; }
+/* T-3901 (owner 17 Nov 2026: 3 columns per screen, 4 at most, no holes): the block is the page grid's own columns
+   (--home-cols, set from layout.json grid by IndexBlock), each block column one grid column (the map at most
+   grid.spanMax); every column's last card stretches to the row's end, so the block ends flush (the grid's levelling) */
+.focusRow { display: grid; grid-template-columns: repeat(var(--home-cols, 3), minmax(0, 1fr)); align-items: stretch; gap: var(--gap); min-width: 0; }
+.focusCol { min-width: 0; display: flex; flex-direction: column; gap: var(--gap); }
+.focusCol > :global(.ui-card:last-child) { flex: 1 1 auto; }
+.focusRow :global(.ui-card) { min-width: 0; }
 .focusRow :global(.ui-card-body) { flex: 1 1 auto; display: flex; flex-direction: column; }
+.focusRow .barList { flex: none; }
 .focusRow .idx { flex: 1 1 auto; }
-.focusRow .spark { min-height: 72px; }
+.scope :global([data-card='index-today']) .spark { min-height: 72px; }
 /* the one-sector line at the head of the map (it stands for the Sectors card): name, move, count; wraps on a phone */
 .oneSector { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp2) var(--sp3); margin: 0 0 var(--sp2); font-size: var(--f14); font-weight: 600; min-width: 0; }
 .oneSector em { font-style: normal; }
@@ -253,8 +257,8 @@ p.dim { line-height: 16px; }
 .rowSpark { display: inline-block; width: 64px; height: 18px; vertical-align: middle; margin-right: var(--sp2); }
 .rowSpark[data-state='none'] { border-bottom: 1px dashed var(--line2); }
 @media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
+  .focusRow { grid-template-columns: minmax(0, 1fr); }
   .focusCol { display: contents; }
-  .focusRow :global(.ui-card) { flex: 1 1 100%; }
   .focusRow :global(.ui-card[data-card='index-today']) { order: 1; }
   .focusRow :global(.ui-card[data-card='heat']) { order: 2; }
   .focusRow :global(.ui-card[data-card='moves']) { order: 3; }
