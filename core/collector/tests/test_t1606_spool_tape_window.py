@@ -14,10 +14,10 @@ from collector.spool import SpoolWriter, day_dir, read_ack, replay_spool, tape_o
 
 try:
     from .fake_ticker import FakeTicker, ist, kite_tick
-    from .test_collector import UNI, make_cfg
+    from .test_collector import UNI, drain_now, make_cfg
 except ImportError:                                                     # pragma: no cover
     from fake_ticker import FakeTicker, ist, kite_tick
-    from test_collector import UNI, make_cfg
+    from test_collector import UNI, drain_now, make_cfg
 
 MONDAY = date(2026, 10, 5)          # an NSE trading day (CAS era)
 SATURDAY, SUNDAY = date(2026, 10, 17), date(2026, 10, 18)
@@ -57,11 +57,11 @@ def test_weekend_and_night_ticks_are_not_spooled_but_still_reach_the_sink(tmp_pa
     c, spool = _collector(tmp_path, clock)
     got = []
     c._on_tick([kite_tick(11, ist(2026, 10, 17, 11, 0), 100.0, 1)])
-    assert c._drain_once(got.append) == 1 and len(got) == 1          # the sink still sees it (display price)
+    assert drain_now(c, got.append) == 1 and len(got) == 1          # the sink still sees it (display price)
     assert not day_dir(tmp_path, SATURDAY).exists()                   # no weekend spool folder
     clock[0] = ist(2026, 10, 5, 22, 30).timestamp()                   # Monday night
     c._on_tick([kite_tick(11, ist(2026, 10, 5, 22, 30), 101.0, 2)])
-    c._drain_once(got.append)
+    drain_now(c, got.append)
     assert not (day_dir(tmp_path, MONDAY) / "ticks-22.ndjson").exists()
     assert c.off_tape_ticks == 2 and c.stats()["off_tape_ticks"] == 2 and spool.last_seq == 0
 
@@ -73,7 +73,7 @@ def test_session_ticks_are_spooled_and_acked_in_a_mixed_batch(tmp_path):
     c._on_tick([kite_tick(11, ist(2026, 10, 5, 15, 59, 59), 100.0, 1)])
     clock[0] = ist(2026, 10, 5, 16, 0, 1).timestamp()
     c._on_tick([kite_tick(22, ist(2026, 10, 5, 16, 0, 1), 50.0, 1)])
-    assert c._drain_once(got.append) == 2 and len(got) == 2
+    assert drain_now(c, got.append) == 2 and len(got) == 2
     files = sorted(p.name for p in day_dir(tmp_path, MONDAY).glob("ticks-*.ndjson"))
     assert files == ["ticks-15.ndjson"]
     assert [t.symbol for t in replay_spool(tmp_path, MONDAY)] == ["AAA"]

@@ -21,8 +21,10 @@ from shared.contracts import evening_stream_list
 from shared.observability.service_token import service_headers
 
 try:
+    from .test_collector import drain_now
     from .test_watch_ticks import WatchTicker
 except ImportError:                                                     # pragma: no cover
+    from test_collector import drain_now
     from test_watch_ticks import WatchTicker
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -332,10 +334,10 @@ def test_capture_continuity_stream_stock_and_core_ticks_reach_spool_tape_and_bar
                                     "last_traded_quantity": 1, "ohlc": {"close": 99.0}, "last_trade_time": ts}
     eng.on_held_tick(tick(at(9, 0, 31), 99.0, 900))                       # the pre-open snapshot, while warm-up holds the bar path
     c._on_tick([raw(STOCK, at(9, 15, 30), 100.0, 1000), raw(11, at(9, 15, 30), 500.0, 7000)])
-    c._drain_once(sink)
+    drain_now(c, sink)
     clock[0] = at(9, 16, 1)
     c._on_tick([raw(STOCK, at(9, 16, 1), 101.0, 1100), raw(11, at(9, 16, 1), 501.0, 7100)])
-    c._drain_once(sink)
+    drain_now(c, sink)
     assert seen == [SYM, "AAA", SYM, "AAA"] and c.spool.last_seq == 4 and c.acked_seq == 4
     assert eng.stream_stocks[STOCK].ticks == 3 and c.dropped == 0
     assert [b.c for b in eng.stream_stocks[STOCK].stack.series("1m")] == [100.0]

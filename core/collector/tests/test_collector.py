@@ -47,6 +47,11 @@ def make(tmp_path, port=None, cfg=None, universe=None, **kw):
     return Collector(cfg or make_cfg(), port, spool, universe or UNI, **kw), port, spool
 
 
+def drain_now(c, sink):
+    """One production drain (``Collector._drain``, the run loop's own) from a sync test."""
+    return asyncio.run(c._drain(sink))
+
+
 async def run_with(c, sink, driver):
     task = asyncio.create_task(c.run(sink))
     try:
@@ -111,7 +116,7 @@ def test_queue_overflow_spills_the_oldest_to_the_spool_and_loses_nothing(tmp_pat
     for i in range(5):
         c._on_tick([kite_tick(11, ist(2026, 10, 6, 9, 15, i), 100.0 + i, 4 * i + j) for j in range(4)])
     assert c.dropped == 0 and c.spilled == 12 and c._depth == 8
-    assert c._drain_once(lambda t: None) == 8
+    assert drain_now(c, lambda t: None) == 8
     spooled = [t.volume_cum for t in replay_spool(tmp_path, datetime.now(IST).date())]
     assert spooled == list(range(20))                                          # every tick on disk, in order
     assert c.stats()["queue"]["spilled"] == 12
@@ -201,7 +206,7 @@ def test_t1149_bad_packet_is_dropped_and_the_rest_of_the_batch_survives(tmp_path
     good2 = kite_tick(22, ist(2026, 10, 6, 9, 15, 2), 200.0, 20)
     got = []
     c._on_tick([good1, bad, good2])
-    assert c._drain_once(got.append) == 2
+    assert drain_now(c, got.append) == 2
     assert [(t.symbol, t.ltp) for t in got] == [("AAA", 100.0), ("BBB", 200.0)]       # order kept
     assert c.latest[11]["ltp"] == 100.0                     # the bad packet never replaced the quote
     assert c._live_ticks["AAA"].ltp == 100.0
@@ -219,14 +224,14 @@ def test_t2124_ticks_today_counts_accepted_and_rejected_by_reason_and_starts_afr
     c, _fake, _spool = make(tmp_path, clock=lambda: clock["t"])
     good = kite_tick(11, ist(2026, 10, 28, 15, 29, 0), 100.0, 10)
     c._on_tick([good, {"instrument_token": 11, "last_price": float("inf")}, {"last_price": 1.0}])
-    assert c._drain_once(lambda t: None) == 1
+    assert drain_now(c, lambda t: None) == 1
     assert c.stats()["ticks_today"] == {"session": "2026-10-28", "accepted": 1, "rejected": 2,
                                         "reasons": {"bad_ltp": 1, "bad_token": 1}}
     clock["t"] = ist(2026, 10, 29, 9, 0, 0).timestamp()                # next IST day, no packet yet: zeros, never yesterday's
     assert c.ticks_today() == {"session": "2026-10-29", "accepted": 0, "rejected": 0, "reasons": {}}
     assert c.stats()["ticks_latest_day"]["session"] == "2026-10-28"   # off-market: the last day with packets, labelled
     c._on_tick([kite_tick(22, ist(2026, 10, 29, 9, 15, 1), 200.0, 20), {"instrument_token": 22, "last_price": -1}])
-    assert c._drain_once(lambda t: None) == 1
+    assert drain_now(c, lambda t: None) == 1
     assert c.ticks_today() == {"session": "2026-10-29", "accepted": 1, "rejected": 1, "reasons": {"bad_ltp": 1}}
     assert c.stats()["bad_tick_reasons"] == {"bad_ltp": 2, "bad_token": 1}   # the since-start totals are unchanged
 
@@ -234,7 +239,7 @@ def test_t2124_ticks_today_counts_accepted_and_rejected_by_reason_and_starts_afr
 def test_t1149_bad_packet_alone_never_updates_quote_or_freshness(tmp_path):
     c, _fake, _spool = make(tmp_path)
     c._on_tick([{"instrument_token": 11, "last_price": float("inf"), "volume_traded": 5}])
-    assert c._drain_once(lambda t: None) == 0
+    assert drain_now(c, lambda t: None) == 0
     assert 11 not in c.latest and "AAA" not in c._live_ticks
     assert c.stats()["bad_tick_reasons"] == {"bad_ltp": 1}
 

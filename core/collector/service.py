@@ -1091,16 +1091,18 @@ class Engine:
                         break
         finally:
             self.first_bar["running"] = False
-            if not failed:
+            not_tried = len(symbols) - settled - failed     # the pass stopped early (Kite session refused, a new day)
+            if not failed and not not_tried:
                 emit("first_bar_settled", symbols=len(symbols), settled=settled, moved=moved, failed=failed)
             else:   # T-3860: a failed pass is degraded data (opening ranges stay provisional): one WARN line with counts
                 from . import first_bar
                 counts = first_bar.pass_summary([self.first_bar["by_symbol"].get(s) for s in missed])
-                retry = {} if counts["given_up"] >= failed else {"retry_in_s": int(first_bar.RETRY_S)}
+                retry = {} if counts["given_up"] >= failed + not_tried else {"retry_in_s": int(first_bar.RETRY_S)}
                 log.warning("first_bar_not_settled", extra={"log_event": "first_bar_not_settled", "log_fields": {
-                    "stocks_still_provisional": failed, "of": len(symbols), "settled": settled,
-                    "no_kite_candle": counts["no_candle"], "read_failed": counts["read_failed"],
-                    "provisional_all_day": counts["given_up"], **retry}})
+                    "stocks_still_provisional": failed + not_tried, "of": len(symbols), "settled": settled,
+                    "not_tried": not_tried, "session_invalid": bool(self._session_invalid),
+                    "reasons": counts["reasons"], "no_kite_candle": counts["no_candle"],
+                    "read_failed": counts["read_failed"], "provisional_all_day": counts["given_up"], **retry}})
 
     async def _settle_first_bar(self, sym: str, day: date, opened: datetime, limiter, sessions) -> bool:
         """One stock: Kite's candle of the first minute in place of the tick-built one (in memory and stored), its
@@ -1559,7 +1561,7 @@ class Engine:
         while True:
             now = self.now().astimezone(IST)
             try:
-                if closer_active(now, self.calendar) and self.warmup["state"] in ("done", "backfilling today"):
+                if self._closer_open(now):
                     await self._flush_quiet(now)
             except Exception as exc:
                 self.tick_loop_errors += 1
@@ -1569,13 +1571,20 @@ class Engine:
                         "error": type(exc).__name__, "count": self.tick_loop_errors}})
             await asyncio.sleep(TICK_LOOP_S)
 
+    def _closer_open(self, now: datetime) -> bool:
+        """Quiet minutes may be closed now: the closer's hours, and warm-up not holding the bar path (a restart's spool
+        replay builds its own bars from old ticks; closing them by wall time would cut them short)."""
+        return closer_active(now, self.calendar) and self.warmup["state"] in ("done", "backfilling today")
+
     async def _flush_quiet(self, now: datetime) -> None:
         """T-3864: one symbol at a time, in slices (loop_slice): the quiet symbols' closes of a 5-minute boundary used to
         run in one step, and every read of this service waited behind them. A symbol's close stays whole; ``now`` is the
-        same for the whole pass."""
+        same for the whole pass. After every pause the closer's gate is asked again (review 17 Nov): warm-up may have
+        moved to the spool replay meanwhile, whose replayed bars this pass must not close by wall time."""
         pause = loop_slice.Slicer()
         for rt in list(self.runtimes.values()):     # a stream stock added during a pause is flushed on the next pass
-            await pause.maybe()
+            if await pause.maybe() and not self._closer_open(now):
+                return
             if getattr(rt, "builder", None) is None:
                 continue
             for bar in rt.builder.flush(now):
@@ -1585,6 +1594,8 @@ class Engine:
                     rt.fut_vol[bar.ts_open] = bar.v
                 self._release_join(rt)
             self._dispatch(rt, rt.stack.flush(now, self.cfg.sessions.close_grace_seconds))
+        if await pause.maybe() and not self._closer_open(now):
+            return
         for contract in self._bars_only():   # T-1552: quiet minutes of leased contracts close too
             contract.flush(now)
 

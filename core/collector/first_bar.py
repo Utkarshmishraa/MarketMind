@@ -39,6 +39,9 @@ ATTEMPTS = 5          # UNCALIBRATED: reads per stock and day before the first b
 RETRY_S = 60.0        # UNCALIBRATED: the wait before a stock without a Kite candle yet is asked again
 STOCK = "STOCK"
 NO_CANDLE = "LookupError"   # the reason of a read that answered without the first minute's candle
+# the failed reads' reasons (exception type names in the records) in the owner's words; others keep their type name
+REASON_WORDS = {NO_CANDLE: "no Kite candle yet", "HistoricalFetchError": "history read failed",
+                "TimeoutError": "history read timed out"}
 
 
 def read_window(opened: datetime) -> tuple[datetime, datetime]:
@@ -57,9 +60,14 @@ def pass_summary(records: list) -> dict:
     """T-3860: one first-bar pass in counts (one log line, never one per stock): of the stocks not settled, how many had
     no Kite candle yet, how many reads failed, and how many have used all ATTEMPTS (provisional for the day)."""
     failed = [r for r in records if r and r.get("state") != "SETTLED"]
+    why: dict[str, int] = {}
+    for r in failed:
+        words = REASON_WORDS.get(r.get("reason"), str(r.get("reason") or "unknown"))
+        why[words] = why.get(words, 0) + 1
     return {"no_candle": sum(1 for r in failed if r.get("reason") == NO_CANDLE),
             "read_failed": sum(1 for r in failed if r.get("reason") != NO_CANDLE),
-            "given_up": sum(1 for r in failed if r.get("state") == "GAVE_UP")}
+            "given_up": sum(1 for r in failed if r.get("state") == "GAVE_UP"),
+            "reasons": ", ".join(f"{words} {n}" for words, n in sorted(why.items(), key=lambda kv: (-kv[1], kv[0])))}
 
 
 def _ohlc(b: Optional[Bar]) -> Optional[dict]:

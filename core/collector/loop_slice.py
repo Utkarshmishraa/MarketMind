@@ -13,7 +13,11 @@ import asyncio
 import time
 from typing import Callable
 
-SLICE_S = 0.02   # UNCALIBRATED technical bound (no trading value): the longest step before a read waiting is answered
+# UNCALIBRATED technical bound (no trading value): the longest step before a read waiting gets a loop turn. A read
+# through uvicorn needs several turns (~7-8), and a drain and a flush may slice at once, so a read waits about
+# turns x (drain step + flush step): 5 ms keeps that well inside market-data's 0.3 s and broker's 0.25 s budgets
+# (review 17 Nov: at 20 ms a real POST /ticks/latest took 0.29 s while both ran).
+SLICE_S = 0.005
 
 
 class Slicer:
@@ -22,9 +26,12 @@ class Slicer:
         self.started = clock()
         self.pauses = 0
 
-    async def maybe(self) -> None:
-        """One loop turn when this slice has run ``slice_s``; otherwise nothing."""
-        if self.clock() - self.started >= self.slice_s:
-            await asyncio.sleep(0)
-            self.pauses += 1
-            self.started = self.clock()
+    async def maybe(self) -> bool:
+        """One loop turn when this slice has run ``slice_s`` (True: other work may have run, re-check what it could
+        change); otherwise nothing (False)."""
+        if self.clock() - self.started < self.slice_s:
+            return False
+        await asyncio.sleep(0)
+        self.pauses += 1
+        self.started = self.clock()
+        return True

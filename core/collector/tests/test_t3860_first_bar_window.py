@@ -58,6 +58,27 @@ def test_a_pass_that_settles_nothing_is_one_warn_line_with_counts(tmp_path, capl
     assert fields["retry_in_s"] == int(first_bar.RETRY_S)
 
 
+def test_a_pass_stopped_by_a_refused_kite_session_counts_the_stocks_not_tried_and_says_why(tmp_path, caplog):
+    """Review 17 Nov: the pass stops at the first refused read; the stocks after it were left out of the count."""
+    from collector import service
+    clock = [at(9, 21, 5)]
+    eng, _rt, _calls, _built = _rig(tmp_path, clock, [])
+    other = service.SymbolRuntime("BBB", 22, "STOCK", False)
+    other.stack, other.scan = object(), None
+    eng.runtimes["BBB"] = other
+
+    async def refused(token, symbol, start, end, limiter, caller=None, log_each=True):
+        raise warmup.HistoricalFetchError(f"{symbol}: HTTP 403", 403)
+    eng._fetch = refused
+    with caplog.at_level(logging.INFO, logger="collector"):
+        asyncio.run(_pass(eng, clock[0]))
+    (line,) = [r for r in caplog.records if getattr(r, "log_event", "").startswith("first_bar")]
+    fields = line.log_fields
+    assert line.levelno == logging.WARNING
+    assert fields["stocks_still_provisional"] == 2 and fields["not_tried"] == 1    # old head: 1, and no not_tried
+    assert fields["session_invalid"] is True and fields["reasons"] == "history read failed 1"
+
+
 def test_a_full_pass_stays_one_info_line(tmp_path, caplog):
     clock = [at(9, 21, 5)]
     eng, _rt, _calls, _built = _rig(tmp_path, clock, [])

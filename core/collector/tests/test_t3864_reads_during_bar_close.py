@@ -26,7 +26,8 @@ READ_WAIT_MAX_S = 0.2   # the old code made a read wait the whole close: 30 x 0.
 
 async def _probe(stop, waits, read):
     """A reader: asks every few ms and records how long each ask waited for the loop."""
-    while not stop():
+    deadline = time.perf_counter() + 10                                  # never hangs a run
+    while not stop() and time.perf_counter() < deadline:
         asked = time.perf_counter()
         await asyncio.sleep(0.002)
         read()
@@ -60,6 +61,7 @@ def test_a_read_is_answered_while_a_slow_bar_close_drains(tmp_path):
 def test_the_quiet_minute_flush_lets_a_read_in_between_symbols(tmp_path):
     clock = [at(10, 0, 2)]
     eng, _port, _gw = make_engine(tmp_path, clock)
+    eng.warmup["state"] = "done"                                           # the closer's gate is open
     flushed = []
 
     class SlowBuilder:
