@@ -163,3 +163,94 @@ export function researchRulesModel(body, isError = false) {
   return {state: 'ok', night, decay: decayRow(b, rows), rows, fired, firedFace: fired.length ? fired : [none], label: b.label, session: b.session, basis: b.tier_basis,
     tries: b.tries_counted, edge};
 }
+
+// ── T-3800 (owner 17 Nov 2026: "research list rule is too huge ... long infinite list of scroll"): the library as a
+// browsable list. The read holds about 240 rules, 5,000+ lines and 4,000+ fired signals; the card shows the counts first,
+// then the lines grouped by grade (an edge first), filtered by search, what the rule trades and its kind, a page at a time.
+const INDEX_NAMES = /^(NIFTY|NIFTY 50|BANKNIFTY|NIFTY BANK|FINNIFTY|MIDCPNIFTY|NIFTYNXT50|SENSEX|SENSEX50|BANKEX|INDIA VIX)$/i;
+/** What a rule trades: 'Index', 'Stocks', 'Index and stocks' or 'Not stated', from its universe, else its registry name. */
+export function tradesOn(rule) {
+  const u = Array.isArray(rule?.universe) ? rule.universe.map(String) : [];
+  if (u.length) {
+    const idx = u.some(x => INDEX_NAMES.test(x)), stocks = u.some(x => !INDEX_NAMES.test(x));
+    return idx && stocks ? 'Index and stocks' : idx ? 'Index' : 'Stocks';
+  }
+  const n = String(rule?.name || '');
+  if (/_STOCKS$/.test(n)) return 'Stocks';
+  if (/_INDEX$|^IDX_|(^|_)(NIFTY|BANKNIFTY|SENSEX|BANKEX|FINNIFTY)(_|$)/.test(n)) return 'Index';
+  return 'Not stated';
+}
+export const TRADES_ON = Object.freeze(['Index', 'Stocks', 'Index and stocks', 'Not stated']);
+
+/** The grade sections in reading order (an edge first). */
+export const GRADE_SECTIONS = Object.freeze([
+  {id: 'edge', title: 'With an edge', tiers: ['PROVEN', 'SMALL EDGE']},
+  {id: 'none', title: 'No edge', tiers: ['NO EDGE']},
+  {id: 'waiting', title: 'Not scored yet', tiers: ['NOT SCORED YET']},
+  {id: 'failed', title: 'Did not run', tiers: ['FAILED']},
+]);
+const pctText = v => (typeof v === 'number' && Number.isFinite(v) ? signedNumber(v, 2, '%') : '—');
+const DAY = d => (/^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) ? d : null);
+const notControl = r => !String(r.name || '').startsWith('CONTROL_');
+
+/** Every rule line as one list row (the decisive figures as the server sent them) with its section, kind and what it trades:
+ *  {key, rule, line, tier, section, word, level, n, net, netText, t, tText, scoredTo, tradesOn, family, sentence, search}.
+ *  A rule that did not run, or has no line yet, is one row. */
+export function ruleLineRows(body, familyOf = () => 'Other rules') {
+  const b = body?.research_rules || body;
+  const rows = [];
+  for (const rule of (b?.rules || []).filter(notControl)) {
+    const base = {tradesOn: tradesOn(rule), family: familyOf(rule.name)};
+    const entries = Object.entries(rule.tiers || {});
+    if (rule.state === 'FAILED' || rule.state === 'UNAVAILABLE' || !entries.length) {
+      const failed = rule.state === 'FAILED' || rule.state === 'UNAVAILABLE';
+      const label = rowLabel(rule, '');
+      rows.push({...base, key: `rr-${rule.name}`, rule: label, line: '', tier: failed ? 'FAILED' : 'NOT SCORED YET', section: failed ? 'failed' : 'waiting',
+        word: failed ? 'Did not run' : 'Not scored yet', level: failed ? 'watch' : 'info', n: null, net: null, netText: '—', t: null, tText: '—', scoredTo: null,
+        sentence: `${rule.title}: ${failed ? `did not run (${rule.reason || 'no reason given'})` : (rule.reason || 'not scored yet')}.`,
+        search: `${label} ${rule.title}`.toLowerCase()});
+      continue;
+    }
+    for (const [line, t] of entries) {
+      const g = tierRow(rule, line, t);
+      const sec = GRADE_SECTIONS.find(s => s.tiers.includes(t.tier)) || GRADE_SECTIONS[2];
+      const p = t.primary || {};
+      const label = rowLabel(rule, line);
+      const lineText = NAMED_LINE(line) || line === 'signal' ? '' : lineLabel(line);
+      rows.push({...base, key: g.key, rule: label, line: lineText, tier: t.tier, section: sec.id, word: tierWords(t.tier)[0], level: g.level,
+        decay: g.decay || null, n: typeof p.n === 'number' ? p.n : null, net: typeof p.mean === 'number' ? p.mean : null, netText: pctText(p.mean),
+        t: typeof p.t === 'number' ? p.t : null, tText: tText(p.t), scoredTo: t.tier === 'NOT SCORED YET' ? null : DAY(rule.forward?.to) || DAY(b?.session),
+        sentence: g.sentence, search: `${label} ${lineText} ${rule.title} ${lineWords(line)}`.toLowerCase()});
+    }
+  }
+  return rows;
+}
+
+/** The fired signals grouped by rule line: {key, rule, line, tier, word, level, signals, symbols, sentence}, an edge first,
+ *  then the most signals. */
+export function firedGroups(fired) {
+  const by = new Map();
+  for (const x of Array.isArray(fired) ? fired : []) {
+    const k = `${x.rule}|${x.line}`;
+    const g = by.get(k) || {key: `fired-${k}`, rule: rowLabel({name: x.rule, title: x.title}, x.line),
+      line: NAMED_LINE(x.line) || x.line === 'signal' ? '' : lineLabel(x.line), tier: x.tier, word: tierWords(x.tier)[0], level: tierWords(x.tier)[1],
+      signals: 0, symbols: [], title: x.title, lineWords: lineWords(x.line), figures: figures({n: x.n, mean: x.mean_net_pct, t: x.t}), day: x.signal_day};
+    g.signals += 1;
+    if (!g.symbols.includes(`${x.symbol} ${x.side}`)) g.symbols.push(`${x.symbol} ${x.side}`);
+    by.set(k, g);
+  }
+  return [...by.values()].map(g => ({...g, sentence: `RESEARCH: ${g.title} — ${g.lineWords}: ${g.signals} signal${g.signals === 1 ? '' : 's'} on ${g.day} `
+    + `(${g.symbols.join(', ')}). ${g.word}: ${g.figures}. Not an idea or an alert.`}))
+    .sort((a, b) => (RANK[a.tier] ?? 3) - (RANK[b.tier] ?? 3) || b.signals - a.signals || a.rule.localeCompare(b.rule));
+}
+
+/** The card's counts: rules, lines by grade, fired signals and the night's run. */
+export function libraryCounts(body) {
+  const b = body?.research_rules || body;
+  const rules = (b?.rules || []).filter(notControl);
+  const lines = rules.flatMap(r => Object.values(r.tiers || {}));
+  const count = tiers => lines.filter(t => tiers.includes(t.tier)).length;
+  return {rules: rules.length, lines: lines.length, proven: count(['PROVEN']), small: count(['SMALL EDGE']), none: count(['NO EDGE']),
+    waiting: count(['NOT SCORED YET']), failed: rules.filter(r => r.state === 'FAILED' || r.state === 'UNAVAILABLE').length,
+    fired: Array.isArray(b?.fired) ? b.fired.length : 0, session: DAY(b?.session), minutes: typeof b?.minutes === 'number' ? b.minutes : null};
+}
