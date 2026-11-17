@@ -224,8 +224,10 @@ export const NO_IDEA = 'No idea under this choice right now.';
 
 /** `take`: owner 12 Nov 2026, a live idea's "Take this?" summary (./TakeThis.jsx). `grid`: (cards) => the grid that
  *  draws them (a live idea's case grid adds its own cards, ./case/IdeaCase.jsx); else the row's cards alone. */
-export function DeskCase({row, now, actions = null, take = null, grid = null, moodSymbols = null}) {
-  // T-4056: a choice with no idea keeps the case cards in place, each saying so (the case column emptied and refilled)
+export function DeskCase({row, now, actions = null, take = null, grid = null, moodSymbols = null, read = true}) {
+  // T-4056: a choice with no idea keeps the case cards in place, each saying so (the case column emptied and refilled);
+  // before Ideas is read the list's one loading line holds the screen and the case draws nothing (T-2604)
+  if (!row && !read) return null;
   if (!row) return <section className={styles.case} data-testid="desk-case-empty" aria-label={NO_IDEA}>
     <CardGrid cards={noIdeaCards()} hasList label="Ideas: selected idea" /></section>;
   // the list's own batched mood read (same symbols, same cached answer: no second request)
@@ -342,7 +344,7 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
       <p className={styles.kpis} data-testid="desk-kpis">{kpis.map((k, i) => <span key={k.key} data-kpi={k.key} title={k.title || undefined}>{i ? ' · ' : ''}{k.text}</span>)}</p>
     </div> : null}
     <PageLayout label="Ideas" list={list}>
-      <DeskCase row={row} now={now} moodSymbols={moodSymbols} actions={live && !String(row?.key || '').startsWith('last:') ? <WaitingActions row={row} readOnly={readOnly} onDone={onRetry} /> : null}
+      <DeskCase row={row} now={now} moodSymbols={moodSymbols} read={Boolean(body)} actions={live && !String(row?.key || '').startsWith('last:') ? <WaitingActions row={row} readOnly={readOnly} onDone={onRetry} /> : null}
         take={eventId && live ? <TakeThis key={eventId} row={row} eventId={eventId} viewVersion={body?.version || ''} /> : null}
         grid={eventId && live ? cards => <IdeaCase key={eventId} eventId={eventId} viewVersion={body?.version || ''} now={now} lead={cards} /> : null} />
     </PageLayout>
