@@ -11,8 +11,10 @@ stocks became judgeable a slice of the alphabet per close over three candle wind
 judged on in its own window was first judged in the next one, 15 min late. Now:
 
 * The warm-up runs on its own task at every close from the lane's first close (and after a restart), never in the lane's
-  own close and never only in the due minutes: non-urgent reads (the limiter puts every urgent read first) within
-  ``WARM_S``; a recorded-day replay awaits it in place, so a replay stays deterministic.
+  own close and never only in the due minutes: non-urgent reads (the limiter puts every urgent read first) until the
+  next 1-minute close on the session's grid (pacing.next_bar_close), so one warm-up never overlaps the next; ~225
+  symbols at the measured ~5 warm reads per second are warm within the first minute. A recorded-day replay awaits it
+  in place, so a replay stays deterministic.
 * A due close reads only the newest 1-minute bars of warm symbols, with its own ``live.BARS_S`` budget (unchanged).
 * A symbol whose earlier sessions are not in yet is not judged (its indicators would answer no data and that candle
   would be lost silently); it is counted as loading and judged once warm, on its own closed candles. If that candle is
@@ -33,11 +35,9 @@ from ideas.clock import IST
 from ideas.ideas import my_strategies, ports
 from ideas.ideas.index_targets import index_targets
 from ideas.ideas.option_lane.fire import listed_roots
+from ideas.ideas.pacing import next_bar_close
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
-# Plumbing bound, no trading value (UNCALIBRATED): how long one background warm-up may keep reading (non-urgent, never
-# inside a lane close). ~225 symbols at the measured ~4-5 warm reads per second are warm within the first minute.
-WARM_S = 45.0
 # T-3861 target, measured 17 Nov 2026: the index setups of the 10:00 candle reached the lane 11 s after it closed; a stock
 # setup is judged in the first lane close after its candle (close + the worker's settle) the same way. Above the lane's
 # hard_delay_s it is said as late (one warning per close).
@@ -93,11 +93,11 @@ class MineReads:
 
     async def _warm_up(self, cold: list[int], day: date, at: datetime, warm_from: datetime,
                        session_start: datetime) -> None:
-        """The closed sessions' 15-minute bars of ``cold`` symbols, then their day's 1-minute bars, non-urgent within
-        WARM_S. A symbol is warm once its closed sessions are in; a failed read is tried again at the next close."""
+        """The closed sessions' 15-minute bars of ``cold`` symbols, then their day's 1-minute bars, non-urgent until the
+        next 1-minute close. A symbol is warm once its closed sessions are in; a failed read is tried again then."""
         svc = self.service
         try:
-            deadline = clk.monotonic() + WARM_S
+            deadline = clk.monotonic() + max(0.0, (next_bar_close(at, 1) - svc.clock()).total_seconds())
             ok = await svc._prefetch([(token, "15m", warm_from) for token in cold], at, False, deadline)
             got = [token for token, done in zip(cold, ok) if done]
             now = svc.clock()
