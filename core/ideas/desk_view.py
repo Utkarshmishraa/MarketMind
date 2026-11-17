@@ -319,6 +319,20 @@ def lane_row(entry: dict) -> dict:
     return desk_view_kinds.classify(row, plain=plain, underlying=symbol)
 
 
+def one_per_setup(rows: list[dict]) -> list[dict]:
+    """T-3914 (live 17 Nov 2026: 32 of 205 Info rows were exact pairs, e.g. 'Buy INDIGO 26DEC 5650 CE 11:30' twice): the
+    options lane logs one trigger per rule, so two rules firing on one contract on one candle with one outcome are two
+    lane triggers (two trigger ids) that read the same. The Desk shows one row per contract, candle and outcome: the
+    first (the lane rows come newest first) is kept, its twins are dropped here, so every count reads the kept rows."""
+    seen, out = set(), []
+    for row in rows:
+        same = json.dumps({k: v for k, v in row.items() if k not in ("key", "idea_id")}, sort_keys=True, default=str)
+        if same not in seen:
+            seen.add(same)
+            out.append(row)
+    return out
+
+
 def lifecycle_row(entry: dict) -> dict:
     """T-3549 (owner 14 Nov 2026: an alert is never removed after the user was told): an idea whose alert was sent this
     session and whose queue row has left (approved, lapsed, ended) as an info row with its last state and line."""
@@ -778,8 +792,9 @@ def _ideas(result: dict, priority: dict | None = None) -> list[dict]:
     # T-3549: an idea whose alert was sent and whose row left the queue stays on the Desk with its last state
     ended = {str(e["idea_id"]): e for e in why.get("lifecycle_rows") or [] if isinstance(e, dict) and e.get("idea_id")}
     lanes = [e for e in why.get("lane_rows") or [] if isinstance(e, dict)]
-    rows += [lane_row({**e, "status": ended[str(e["idea_id"])]["status"], "words": ended[str(e["idea_id"])]["words"]}
-                      if str(e.get("idea_id") or "") in ended else e) for e in lanes]   # T-3472
+    rows += one_per_setup([lane_row({**e, "status": ended[str(e["idea_id"])]["status"],
+                                      "words": ended[str(e["idea_id"])]["words"]}
+                                     if str(e.get("idea_id") or "") in ended else e) for e in lanes])   # T-3472
     in_lane = {str(e.get("idea_id")) for e in lanes if e.get("idea_id")}
     rows += [lifecycle_row(e) for idea_id, e in ended.items() if idea_id not in in_lane]
     choices = link_choices(result.get("active"))
