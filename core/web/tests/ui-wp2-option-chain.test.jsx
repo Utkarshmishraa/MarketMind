@@ -8,7 +8,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {oiChangeWords} from '../components/market-insight/page-words';
 import {OiChangeState} from '../components/market-insight/ui';
 import {ConfluenceSummary} from '../components/market-insight/OptionConfluenceTab';
-import {fitRange, STRIKE_COL_W} from '../components/market-insight/OiAnalyticsTab';
+import {fitRange, MIN_STRIKE_COL_W, STRIKE_COL_W} from '../components/market-insight/OiAnalyticsTab';
 import {expiryDay} from '../components/market-insight/model';
 import {chartsSource} from '../components/market-insight/InsightScreen';
 import * as F from './market-insight-fixtures';
@@ -48,8 +48,10 @@ describe('dates, fit and source (OC10, OC11, OC13)', () => {
     expect(expiryDay(null)).not.toMatch(/\d{4}-\d{2}-\d{2}/);
   });
   it('the strike bars show only the strikes that fit their box', () => {
-    expect(fitRange(15, 317)).toBe(Math.floor((Math.floor((317 - 20) / STRIKE_COL_W) - 1) / 2));
-    expect(fitRange(15, 317) * 2 + 1).toBeLessThanOrEqual(Math.floor((317 - 20) / STRIKE_COL_W));
+    // T-3985: columns narrow down to MIN_STRIKE_COL_W before the range is cut (was STRIKE_COL_W: ±20 never fitted 1920 px)
+    expect(fitRange(15, 317)).toBe(Math.floor((Math.floor((317 - 20) / MIN_STRIKE_COL_W) - 1) / 2));
+    expect(fitRange(15, 317) * 2 + 1).toBeLessThanOrEqual(Math.floor((317 - 20) / MIN_STRIKE_COL_W));
+    expect(MIN_STRIKE_COL_W).toBeLessThan(STRIKE_COL_W);
     expect(fitRange(15, 2000)).toBe(15);
     expect(fitRange(15, null)).toBe(15);
     expect(fitRange(15, 40)).toBe(1);
