@@ -460,7 +460,7 @@ describe('T-2507 Dashboard cards in urgency order (act now, watch, info)', () =>
   it('T-3799: the index block holds the chosen index\'s day, moves and heatmap, titled with its plain name', () => {
     const view = buildView(inputs(ist(D, '11:00:00'), {ui: {...ui, index: 'BANKNIFTY'}}));
     const cards = indexBlockCards({view, ui: {...ui, index: 'BANKNIFTY'}, set, universe});
-    expect(cards.map(c => c.id).filter(id => id !== 'sectors')).toEqual(['index-today', 'moves', 'heat']);
+    expect(cards.map(c => c.id).filter(id => id !== 'sectors')).toEqual(['index-today', 'moves', 'heat', 'events']);   // T-3799: Events moved up beside the sectors
     expect(cards[0].title).toBe('Bank NIFTY today');   // plain words, never the feed name "NIFTY BANK"
     expect(buildView(inputs(ist(D, '11:00:00'))).chosen.symbol).toBe('NIFTY');
   });
@@ -579,7 +579,7 @@ describe('T-2507 the Dashboard cards (design 8.2)', () => {
     const ids = dashboardCards({ view, ui, set, universe, cols: 2 }).map(c => c.id);
     expect(ids).toEqual(['desk', 'every-index', 'events', 'provisional', 'phase']);
     // T-3799: the chosen index's cards lead the page in the index block (sectors only with more than one sector)
-    expect(indexBlockCards({ view, ui, set, universe }).map(c => c.id)).toEqual(['index-today', 'moves', 'sectors', 'heat']);
+    expect(indexBlockCards({ view, ui, set, universe }).map(c => c.id)).toEqual(['index-today', 'moves', 'sectors', 'heat', 'events']);
   });
   it('the index cards mark yesterday\'s high and low and today\'s open on the range bar', () => {
     const { html } = withPlan('11:00:00');
