@@ -1588,6 +1588,8 @@ def lifecycle_in(conn: sqlite3.Connection, seen: list[tuple[dict, str | None]], 
             if move["send"]:
                 aid = _send(conn, row, track, now, bus)
                 if aid is None:   # not sent (the fact could not be built): stay as before, try on the next pass
+                    _log.warning("alert_send_failed idea_id=%s kind=%s held_ref=%s", idea_id, kind,
+                                 (track or {}).get("held_ref"))   # review A F-19: named, and counted by the monitor
                     track = before
                     counts["SEND_FAILED"] = counts.get("SEND_FAILED", 0) + 1
                     break

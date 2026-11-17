@@ -175,7 +175,7 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
     if deps.follow is not None:   # every contract the lane picked this close: its quotes are taped for the session
         deps.follow([contract_payload(c) for c, _ in chosen.values() if c is not None])
     answers = await deps.quote_reader(wanted) if wanted else {}
-    answers = await _read_again(deps, wanted, answers, win.close, cfg)
+    answers, read_at = await _read_again(deps, wanted, answers, win.close, cfg)
     decisions = []
     for trigger in fresh.values():
         contract, strategy = chosen[trigger.trigger_id]
@@ -197,8 +197,9 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
             decision = record.Decision(trigger, record.NO_CONTRACT, "Not alerted: no listed contract", now, 0.0,
                                        strategy=strategy)
         else:
-            verdict = check.retry_over(check.judge(answers.get(contract.tradingsymbol.upper()),
-                                                   contract_payload(contract), now, win.close, cfg),
+            symbol = contract.tradingsymbol.upper()   # review A F-4: judged at its own read time (_read_again)
+            verdict = check.retry_over(check.judge(answers.get(symbol), contract_payload(contract),
+                                                   read_at.get(symbol, now), win.close, cfg),
                                        trigger.bar_close_at, now, cfg)
             if q is not None:
                 verdict = replace(verdict, facts={**verdict.facts, qualify.QUALIFICATION: q.facts})
@@ -258,20 +259,19 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
     return results
 
 
-async def _read_again(deps: LaneDeps, wanted: list[dict], answers: dict, close_at, cfg: dict) -> dict:
-    """The contracts whose price read failed a retryable price check (check.judge: no quote, not live, stale, no bid
-    and ask) are read once more ``QUOTE_REREAD_S`` later; their new answers replace the old. Nothing is waited for when
-    every read passed or ``deps.sleep`` is None (a replay, a test). A read still failing is judged as before (RETRY on
-    the next close, ended after max_retry_closes): the price gate is unchanged."""
-    if deps.sleep is None or not wanted:
-        return answers
+async def _read_again(deps: LaneDeps, wanted: list[dict], answers: dict, close_at, cfg: dict) -> tuple[dict, dict]:
+    """(answers, {symbol: read time}): a contract failing a retryable price check (check.judge) is read once more
+    ``QUOTE_REREAD_S`` later (not when ``deps.sleep`` is None: a replay, a test). Review A F-4: only a re-read contract
+    takes the later read time. A read still failing is RETRY as before: the price gate is unchanged."""
     now = deps.clock()
-    again = [p for p in wanted if (v := check.judge(answers.get(str(p["tradingsymbol"]).upper()), p, now, close_at, cfg))
-             .failed == check.PRICE and not v.final]
+    read_at = {str(p["tradingsymbol"]).upper(): now for p in wanted}
+    again = [] if deps.sleep is None else [p for p in wanted if (v := check.judge(
+        answers.get(str(p["tradingsymbol"]).upper()), p, now, close_at, cfg)).failed == check.PRICE and not v.final]
     if not again:
-        return answers
+        return answers, read_at
     await deps.sleep(QUOTE_REREAD_S)
-    return {**answers, **await deps.quote_reader(again)}
+    fresh, at = await deps.quote_reader(again), deps.clock()
+    return {**answers, **fresh}, {**read_at, **{str(p["tradingsymbol"]).upper(): at for p in again}}
 
 
 _BAR_LEVELS: dict = {}   # (session, root) -> (high, low) read from the previous session's 1-minute bars
