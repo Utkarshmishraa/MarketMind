@@ -19,6 +19,7 @@ import threading
 import pytest
 
 GRACE_S = float(os.environ.get("MM_TEST_TIMEOUT_GRACE_S", "30") or 30)   # tests set it short
+TIMER_NAME = "mm-test-timeout"
 # the real stderr, taken when `-p` imports this module (before pytest's output capture starts): the last-resort line and
 # stacks must reach the job log although the process ends inside a captured test
 try:
@@ -55,6 +56,7 @@ def pytest_runtest_protocol(item, nextitem):
     previous = signal.signal(signal.SIGALRM, on_alarm)
     signal.setitimer(signal.ITIMER_REAL, limit)
     namer = threading.Timer(limit + GRACE_S, last_resort)
+    namer.name = TIMER_NAME   # T-4058: tests that check "no other thread" (fork safety) can tell this one apart
     namer.daemon = True
     namer.start()
     faulthandler.dump_traceback_later(limit + GRACE_S + 1, exit=True, file=_REAL_STDERR)
