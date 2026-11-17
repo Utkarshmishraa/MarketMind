@@ -11,22 +11,22 @@
 | ai | `0dcee878` | 17 Nov 11:05 IST | deploy-in-session/gate of 0dcee878, check passed |
 | broker | `66f89fb4` | 17 Nov 12:38 IST | deploy-in-session/gate of 66f89fb4, check passed |
 | collector | `d1f2acbf` | 17 Nov 03:41 IST | deploy collector d1f2acbf, check passed |
-| ideas | `6f4493b4` | 17 Nov 14:25 IST | deploy-in-session/gate of 6f4493b4, check passed |
-| jobs | `6f4493b4` | 17 Nov 14:25 IST | deploy-in-session/gate of 6f4493b4, check passed |
+| ideas | `c29781a3` | 17 Nov 14:47 IST | deploy-in-session/gate of c29781a3, check passed |
+| jobs | `c29781a3` | 17 Nov 14:47 IST | deploy-in-session/gate of c29781a3, check passed |
 | market-data | `0dcee878` | 17 Nov 11:05 IST | deploy-in-session/gate of 0dcee878, check passed |
 | trades | `f66a0794` | 17 Nov 13:14 IST | deploy-in-session/gate of f66a0794, check passed |
-| web | `f66a0794` | 17 Nov 13:14 IST | deploy-in-session/gate of f66a0794, check passed |
+| web | `c29781a3` | 17 Nov 14:47 IST | deploy-in-session/gate of c29781a3, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 17 Nov 14:47 IST · `c29781a3` · partial: deployed web, ideas, jobs; waiting for after the session: broker, collector, market-data, trades · broker,collector,market-data,trades at c29781a3; no ticket names this commit
+- 17 Nov 14:47 IST · `c29781a3` · deployed in session (web,ideas,jobs), check passed · T-3921, T-3929, T-4020, T-4024, T-4026, T-4027, T-4028, T-4029
 - 17 Nov 14:25 IST · `6f4493b4` · partial: deployed ideas, jobs; waiting for after the session: broker, collector, market-data, trades, web · broker,collector,market-data,trades,web at 6f4493b4; no ticket names this commit
 - 17 Nov 14:25 IST · `6f4493b4` · deployed in session (ideas,jobs), check passed · T-3867
 - 17 Nov 13:14 IST · `f66a0794` · partial: deployed web, ideas, trades, jobs; waiting for after the session: collector, market-data · collector,market-data at f66a0794; no ticket names this commit
-- 17 Nov 13:14 IST · `f66a0794` · deployed in session (web,ideas,trades,jobs), check passed · T-3861, T-3874, T-3876, T-3882, T-3901, T-3909, T-3910, T-3913, T-3914, T-3915, T-3917, T-3918, T-3927, T-3979, T-3980, T-3981, T-3983, T-3984, T-3985, T-3989, T-4006
-- 17 Nov 12:38 IST · `66f89fb4` · partial: deployed web, broker, ideas, trades, jobs; waiting for after the session: collector, market-data · collector,market-data at 66f89fb4; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (109):
+**Open P0/P1 tickets** (110):
 
 - T-3372 P0 (in review): 7 Dec 2026 session rules: 4 UNVALIDATED rows (close time, F&O close method, two windows); read the NSE implem…
 - T-3373 P0 (in progress): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
@@ -53,7 +53,7 @@
 - T-3738 P1 (todo): News facts honest on screen: one symbol rule from the resolver, and an alert when an official source goes emp…
 - T-3740 P1 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
 - T-3741 P1 (todo): Execution cost measured per alert: bid, ask and depth at fire and +10/+30/+60 s, the owner's real fill, and a…
-- … and 84 more (Development page)
+- … and 85 more (Development page)
 
 **Waits on the owner** (6; the Development page's Needs you rule):
 
