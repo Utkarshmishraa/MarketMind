@@ -199,6 +199,7 @@ export function experimentalCard(row) {
 /** The title of the selected row's first card, by what the row is. */
 export function tradeTitle(row) {
   if (row?.kind === 'level' || row?.kind === 'pick') return 'What it watches';
+  if (row?.kind === 'alert') return 'The alert';   // T-3917: was 'Details', an empty card
   const exp = experimentalCard(row);
   if (exp) return exp.title;
   const kind = rowKind(row);

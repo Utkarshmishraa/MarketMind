@@ -399,6 +399,19 @@ def link_choices(active: Any) -> list[dict]:
     return out
 
 
+def alert_reason(alert: dict, name: str, kind: str = "") -> str | None:
+    """T-3917 (live 17 Nov 2026: ten 'Not offered · <contract>' rows opened an empty detail, ``why`` None): the alert's
+    own words beyond its contract, from its title ('Buy FINNIFTY NOV 28350 CE · Not alerted: spread 1.18% (max 1%)' ->
+    'Not alerted: spread 1.18% (max 1%)'); None when the title says nothing more."""
+    title = plain(alert.get("title"), WHY_MAX * 2)
+    if not title:
+        return None
+    named = {plain(x).lower() for x in (name, alert.get("tradingsymbol"), alert.get("symbol")) if x}
+    parts = [p.strip() for p in title.split(" · ") if p.strip()]
+    rest = [p for p in parts if p.lower() != kind.lower() and not any(n and n in p.lower() for n in named)]
+    return plain(" · ".join(rest), WHY_MAX) or None
+
+
 def alert_row(alert: dict, as_of: Any = None) -> dict:
     """One alert of the one alert service that is not an idea already listed (a position's stop, an exit, a service).
     T-3342: a lost-live-data alert carries its reason (what, which minutes, the source) and is act now only while its
@@ -418,6 +431,7 @@ def alert_row(alert: dict, as_of: Any = None) -> dict:
         from ideas.alerts import ops_facts
         urgent = ops_facts.capture_impact(capture, _parse(as_of)) == ops_facts.IMPACT_ACT
         why = plain(capture.get("why") or ops_facts.capture_why(capture), WHY_MAX * 3) or None
+    why = why or alert_reason(alert, name, kind)   # T-3917: what the alert says beyond its contract (why it was not offered)
     row = {"key": f"alert:{alert.get('alert_id') or alert.get('event_id')}",
            "band": ACT if urgent and not seen else INFO, "group": "alert",
            "label": plain(f"{kind} · {name}" if name else kind), "status": "Seen" if seen else "New",
