@@ -4,7 +4,7 @@
 import {fixed, sentenceMoney, signedNumber} from '@/lib/ui-core/money.js';
 
 const GRADE_RANK = Object.freeze({PROVEN: 0, 'SMALL EDGE': 1, 'NO EDGE': 2});
-export const GRADE_BADGE = Object.freeze({PROVEN: {word: 'Proven', tone: 'ok'}, 'SMALL EDGE': {word: 'Small edge', tone: 'dec'}, 'NO EDGE': {word: 'No edge yet', tone: 'act'}});
+export const GRADE_BADGE = Object.freeze({PROVEN: {word: 'Proven', tone: 'ok'}, 'SMALL EDGE': {word: 'Small edge', tone: 'dec'}, 'NO EDGE': {word: 'No edge', tone: 'act'}});
 const num = v => typeof v === 'number' && Number.isFinite(v);
 
 /** Live trades still needed before the forward record can move the grade (the server's sentence names it), or null. */
@@ -60,7 +60,9 @@ export function strategyFace(s) {
   const facts = [
     ...(num(b.net_r) ? [{key: 'r', label: 'Backtest, a trade after costs', value: signedNumber(b.net_r, 3, ' R')}] : []),
     ...(num(b.trades) ? [{key: 'n', label: 'Backtest trades', value: fixed(b.trades, 0)}] : []),
-    {key: 'live', label: 'Live trades', value: `${liveTrades}${need ? ` of ${need} needed` : ''}${liveTrades && num(f.mean_net_r) ? `, ${signedNumber(f.mean_net_r, 3, ' R')}` : ''}`},
+    // T-3800 (owner 17 Nov 2026: "1 of 30 needed, −1.103 R" read as one figure): the live count and its result a trade apart
+    {key: 'live', label: 'Live trades', value: `${liveTrades}${need ? ` of ${need} needed` : ''}`},
+    ...(liveTrades && num(f.mean_net_r) ? [{key: 'liveR', label: 'Live, a trade after costs', value: signedNumber(f.mean_net_r, 3, ' R')}] : []),
     {key: 'today', label: 'Ideas today', value: String(num(s.today) ? s.today : 0)},
     ...(marketTiltFace(s) ? [{key: 'market', label: 'By market type (uncalibrated)', value: marketTiltFace(s)}] : []),
   ];

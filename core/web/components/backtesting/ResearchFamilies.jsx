@@ -13,7 +13,7 @@ import {Chip} from '@/components/ui';
 
 export const RULE_COLUMNS = Object.freeze(['Rule', 'Stocks', 'Index']);
 export const FAMILIES_RULES_HELP = 'Every research rule the nightly run grades after costs, grouped by kind: one row per rule with its stocks and index lines, '
-  + 'a faster variant under its rule. Rules not graded yet are only counted.';
+  + 'a faster variant under its rule. Rules not scored yet are only counted. Your own setups are in My strategies; the no-signal baselines are not rules.';
 
 function Cell({cell, label}) {
   if (!cell) return <td data-label={label}>—</td>;
@@ -47,7 +47,7 @@ export function RuleGroup({group}) {
       <thead><tr>{RULE_COLUMNS.map(c => <th key={c} scope="col">{c}</th>)}</tr></thead>
       <tbody>{group.rules.map(r => <RuleRows key={r.key} rule={r} />)}</tbody>
     </table></div> : null}
-    {group.waiting ? <p className={own.line} data-testid="rule-group-waiting">{`${group.waiting} waiting to be scored`}</p> : null}
+    {group.waiting ? <p className={own.line} data-testid="rule-group-waiting">{`${group.waiting} not scored yet`}</p> : null}
   </details>;
 }
 
@@ -63,7 +63,8 @@ export function ruleFamiliesCard(q) {
   const waiting = groups.reduce((n, g) => n + g.waiting, 0);
   const why = rows.find(r => r.kind === 'rule' && r.reason)?.reason;
   return {...base, urgency: edges ? 'watch' : 'info', count: groups.reduce((n, g) => n + g.total, 0),
-    chip: <Chip tone={edges ? 'ok' : 'info'} data-testid="research-families-chip">{`${edges} with an edge · ${waiting} waiting`}</Chip>,
+    // T-3800 (owner 17 Nov 2026: "0 with an edge · 136 waiting"): what each count is, in words
+    chip: <Chip tone={edges ? 'ok' : 'info'} data-testid="research-families-chip">{`${edges ? `${edges} with an edge` : 'No edge'} · ${waiting} not scored`}</Chip>,
     body: groups.length ? <div data-testid="research-families">{groups.map(g => <RuleGroup key={g.id} group={g} />)}
       {why ? <p className={own.line} data-testid="research-families-why">{why}</p> : null}</div>
       : <p className="ui-state">No research rule found yet.</p>,
@@ -84,8 +85,8 @@ export function summaryKpis({mine, research, families}) {
   return [
     tile('live', 'My strategies live', s.live == null ? null : n(s.live), {reason: s.live == null ? 'My strategies not read' : undefined}),
     tile('edge', 'Live with an edge', s.liveEdge == null ? null : n(s.liveEdge), {state: s.liveEdge ? 'ok' : 'info', reason: s.liveEdge == null ? 'My strategies not read' : undefined}),
-    tile('rules', 'Rules with an edge', `${s.ruleEdges} of ${s.rules}`),
-    tile('lines', 'Research lines scored', s.lines == null ? null : `${s.linesScored} of ${s.lines}`, {reason: s.lines == null ? 'Research rules not read' : undefined}),
+    tile('rules', 'Research rules with an edge', `${s.ruleEdges} of ${n(s.rules)}`),
+    tile('lines', 'Research lines scored', s.lines == null ? null : `${n(s.linesScored)} of ${n(s.lines)}`, {reason: s.lines == null ? 'Research rules not read' : undefined}),
     tile('night', 'Research last night', day(s.researchNight)),
     tile('backtest', 'Backtest last run', day(s.backtestFinished)),
   ];

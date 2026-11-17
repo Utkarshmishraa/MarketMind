@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
-from src.services import broker_positions as bp
+from src.services import instrument_catalogue as ic
 from src.services import candle_sync, data_fetcher, market_data_service
 from src.services import market_state_service as ms
 from src.services import chart_history_service as chs
@@ -169,7 +169,7 @@ def test_price_stream_off_market_sends_one_snapshot_and_takes_no_lease(monkeypat
     quiet = iter([ist(2026, 10, 23, 15, 40), ist(2026, 10, 23, 15, 40), None])
     monkeypatch.setattr(prices_controller, "_quiet_since", lambda: next(quiet))
     monkeypatch.setattr(prices_controller, "CLOSED_HOLD_S", 0)
-    monkeypatch.setattr(bp, "_fetch_catalogue", lambda exchange, client=None: [
+    monkeypatch.setattr(ic, "_fetch_catalogue", lambda exchange, client=None: [
         {"tradingsymbol": "RELIANCE", "instrument_token": 738561}])
     monkeypatch.setattr(dashboard_market, "quotes", lambda symbols, client=None: events.append(("snapshot", symbols)) or {
         "quotes": [{"instrument": "NSE:RELIANCE", "last_price": 1400.0, "status": "VALID", "price_label": "close 23 Oct",
@@ -203,7 +203,7 @@ def test_price_stream_off_market_sends_one_snapshot_and_takes_no_lease(monkeypat
             return StreamResponse()
 
     monkeypatch.setattr(prices_controller.httpx, "AsyncClient", FakeAsyncClient)
-    bp._instrument_cache.clear(); bp._instrument_failures.clear()
+    ic._instrument_cache.clear(); ic._instrument_failures.clear()
     response = TestClient(create_app()).get("/zerodha/prices/stream?symbols=NSE:RELIANCE")
     packets = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")]
     assert packets[0]["source"] == "KITE_SNAPSHOT" and packets[0]["market"] == "CLOSED"
@@ -218,17 +218,17 @@ def test_price_stream_off_market_sends_one_snapshot_and_takes_no_lease(monkeypat
 def test_instrument_list_is_kept_per_session_day(monkeypatch):
     """Old: keyed by calendar IST day, so Saturday, Sunday and a holiday each read the list again."""
     calls, day = [], {"v": "2026-10-23"}
-    monkeypatch.setattr(bp, "_fetch_catalogue", lambda exchange, client=None: calls.append(day["v"]) or [
+    monkeypatch.setattr(ic, "_fetch_catalogue", lambda exchange, client=None: calls.append(day["v"]) or [
         {"tradingsymbol": "RELIANCE", "instrument_token": 738561}])
-    monkeypatch.setattr(bp, "_ist_day", lambda: day["v"])
-    bp._instrument_cache.clear(); bp._instrument_failures.clear()
+    monkeypatch.setattr(ic, "_ist_day", lambda: day["v"])
+    ic._instrument_cache.clear(); ic._instrument_failures.clear()
     for d in ("2026-10-23", "2026-10-24", "2026-10-25"):
         day["v"] = d
-        assert bp.instrument_catalogue("NSE")["ist_day"] == "2026-10-23"
+        assert ic.instrument_catalogue("NSE")["ist_day"] == "2026-10-23"
     day["v"] = "2026-10-26"
-    assert bp.instrument_catalogue("NSE")["ist_day"] == "2026-10-26"
+    assert ic.instrument_catalogue("NSE")["ist_day"] == "2026-10-26"
     day["v"] = "2026-10-20"                               # a holiday reuses the Monday before it
-    assert bp._list_day() == "2026-10-19"
+    assert ic._list_day() == "2026-10-19"
     assert calls == ["2026-10-23", "2026-10-26"]
 
 

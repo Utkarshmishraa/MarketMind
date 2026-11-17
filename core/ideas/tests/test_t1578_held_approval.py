@@ -22,7 +22,7 @@ from ideas.tests.gate_scenarios import save_held, by_key, cells, negative_store,
 
 def held_card(client, event_id):
     """The case file's read (GET /inbox/{event_id}, the full annotation) and the row the approve route evaluates.
-    /monitor lists held cards without an annotation (monitor.build_monitor annotates the pending rows only)."""
+    /monitor lists held cards without an annotation (monitor_build.build_monitor annotates the pending rows only)."""
     r = client.get(f"/api/ideas/inbox/{event_id}", params={"fresh": "true"})
     assert r.status_code == 200, r.text
     return r.json()["item"]
@@ -31,7 +31,7 @@ def held_card(client, event_id):
 def test_held_card_approval_is_override_with_the_backtest_loss(tmp_path, cells, monkeypatch):   # noqa: F811
     from ideas.tests.test_t1775_essential_unavailable import essentials_verified
     essentials_verified(monkeypatch)   # T-1775: this test isolates the held-card rule; the essentials are verified
-    from ideas.ideas import monitor
+    from ideas.ideas import monitor, monitor_build
     monkeypatch.setattr(monitor, "clock", lambda: datetime(2026, 10, 1, 10, 55, tzinfo=IST))
     set_mode(monkeypatch, "advisory")
     store = negative_store(tmp_path / "live.sqlite3")

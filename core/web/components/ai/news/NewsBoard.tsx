@@ -37,8 +37,8 @@ import {layoutPhase} from '@/lib/poll-cadence';
 import {plain, plainText} from '@/lib/plain-words';
 import {ContractLink} from '@/components/chart/quick-view-context';
 import {useAiStatus} from '../useAiStatus';
-import {ACCEPTED_LAG, countLine, FIRST_OFFSETS, FIRST_PAGE_SIZE, mapFeed, pageLimit, rowTime, WINDOWS, type StoryView} from './model';
-import {groupBySymbol, holdingLines, holdingsAbout, HOLDINGS_NEWS_HOURS, HOLDINGS_NEWS_LIMIT, movePct, moveFacts, MOVE_UNAVAILABLE, symbolsNeedingPrice, TIE_WORD, widelyReported, type HoldingsRead, type SymbolRow} from './priority';
+import {ACCEPTED_LAG, countLine, failureCounts, FIRST_OFFSETS, FIRST_PAGE_SIZE, mapFeed, pageLimit, rowTime, WINDOWS, type StoryView} from './model';
+import {groupBySymbol, holdingLines, holdingsAbout, HOLDINGS_NEWS_HOURS, HOLDINGS_NEWS_LIMIT, leadStories, movePct, moveFacts, MOVE_UNAVAILABLE, symbolsNeedingPrice, TIE_WORD, widelyReported, type HoldingsRead, type SymbolRow} from './priority';
 import StoryBriefing from './StoryBriefing';
 import {useNewsMine} from './useNewsMine';
 import {newsCardPlan, newsKpis, ROWS_IN_CARD, worldCardPlan, worldKpis, type CardPlan} from './news-screens';
@@ -46,7 +46,7 @@ import {storiesOn} from '@/lib/story-match';
 import {ALL_INDICES as INDICES} from '@/components/chart/quick-contract';   // T-3660: every recorded index
 import own from './News.module.css';
 import {useAiHidden, withoutAiSummaries} from '@/lib/ai-visibility';
-import {filterCount, filtersOn, markChips, NewsFilters, NewsStateChip, NO_FILTERS, RowChips, StoryMarks, type FilterValues, type RowChip} from './NewsIntel';
+import {chipTitle, filterCount, filtersOn, markChips, MarkLegend, NewsFilters, NewsStateChip, NO_FILTERS, RowChips, StoryMarks, type FilterValues, type RowChip} from './NewsIntel';
 import {newsState} from './intel';
 
 const selectAi = (board: OpsBoard) => board.ai;
@@ -97,7 +97,8 @@ export function StoryFull({story, briefing = null}: {story: StoryView; briefing?
 }
 
 /** A symbol's drawer: its move, why it touches you, the quick view, every story about it. */
-function SymbolDetail({row}: {row: SymbolRow}) {
+export function SymbolDetail({row}: {row: SymbolRow}) {
+  const {lead, rest} = leadStories(row.stories);
   return <div className={own.detail} data-testid="news-symbol-detail" data-symbol={row.symbol}>
     <p className={own.facts}>
       {row.move.pct === null ? <span className={own.moveNa}>{row.move.reason || MOVE_UNAVAILABLE}</span> : <><Move pct={row.move.pct} session={row.move.session} />{row.move.session ? '' : ' today'}</>}
@@ -106,8 +107,11 @@ function SymbolDetail({row}: {row: SymbolRow}) {
       <ContractLink contract={{symbol: row.symbol, exchange: 'NSE', kind: 'EQUITY'}} className="ui-btn" title={`${row.symbol}: quick view (chart, price, levels)`}>Chart and price</ContractLink>
     </p>
     {row.note ? <p className={own.note} data-testid="news-no-story-detail">{row.note}</p> : null}
-    {/* T-3109: the newest story's briefing at once; the others when they are opened (30 stories never ask for 30 briefings) */}
-    {row.stories.map((s, i) => <StoryFull key={s.key} story={s} briefing={i === 0 ? 'open' : 'on-demand'} />)}
+    {/* T-3109: the newest story's briefing at once; the others when they are opened (30 stories never ask for 30 briefings).
+        T-3814: the few that matter first, the rest folded (87 stories under NIFTY were one long scroll) */}
+    {lead.map((s, i) => <StoryFull key={s.key} story={s} briefing={i === 0 ? 'open' : 'on-demand'} />)}
+    {rest.length ? <details data-testid="news-more-stories"><summary className="ui-chip">{rest.length} more {rest.length === 1 ? 'story' : 'stories'} on {row.symbol}, newest first</summary>
+      {rest.map((s) => <StoryFull key={s.key} story={s} briefing="on-demand" />)}</details> : null}
     <AlsoMentioned row={row} />
   </div>;
 }
@@ -129,10 +133,10 @@ export const inAList = (symbol: string, story: StoryView | undefined) => Boolean
 export function symbolChips(row: SymbolRow): RowChip[] {
   const top = row.stories[0];
   return [
-    row.tie !== 'other' ? {key: 'tie', text: TIE_WORD[row.tie], tone: row.tie === 'position' || row.tie === 'holding' ? 'act' : 'dec'} : null,
-    inAList(row.symbol, top) ? {key: 'list', text: 'In a list', tone: 'info', testid: 'news-in-list', title: `This story names ${top?.symbols.length} stocks; its headline does not name ${row.symbol}`} : null,
+    row.tie !== 'other' ? {key: 'tie', text: TIE_WORD[row.tie], tone: row.tie === 'position' || row.tie === 'holding' ? 'act' : 'dec', title: chipTitle(row.tie)} : null,
+    inAList(row.symbol, top) ? {key: 'list', text: 'In a list', tone: 'info', testid: 'news-in-list', title: `In a list: ${top?.symbols.length} stocks named, not ${row.symbol} in the headline. Not about it.`} : null,
     ...markChips(top?.marks ?? null),
-    row.india ? {key: 'india', text: 'India effect', tone: 'info'} : null,
+    row.india ? {key: 'india', text: 'India effect', tone: 'info', title: chipTitle('india')} : null,
   ].filter(Boolean) as RowChip[];
 }
 
@@ -181,8 +185,8 @@ export function StoryRows({stories, now}: {stories: StoryView[]; now: number}) {
           <time className={own.timeLead} dateTime={s.publishedAt || undefined} title={s.publishedTitle}>{rowTime(s.publishedAt, now)}</time>
           <span className={own.src}>{s.outlet}</span>
           <RowChips chips={[...markChips(s.marks),
-            ...(s.outletCount > 1 ? [{key: 'outlets', text: `${s.outletCount} outlets`, tone: widelyReported(s) ? 'act' : 'info', testid: 'news-outlets', title: s.outlets}] : []),
-            ...(s.india ? [{key: 'india', text: 'India effect', tone: 'info'}] : [])]} />
+            ...(s.outletCount > 1 ? [{key: 'outlets', text: `${s.outletCount} outlets`, tone: widelyReported(s) ? 'act' : 'info', testid: 'news-outlets', title: `${chipTitle('outlets')} ${s.outlets}`}] : []),
+            ...(s.india ? [{key: 'india', text: 'India effect', tone: 'info', title: chipTitle('india')}] : [])]} />
         </span>
         {s.summary ? <span className={own.lede} data-testid="news-lede"><span className={own.label}>From {s.outlet || 'the source'}:</span> {s.summary}</span> : null}
       </button>
@@ -225,6 +229,7 @@ export function NewsToolbar({windowHours, onWindow, search, onSearch, linkedOnly
         {filters}
       </div>
     </details>
+    <MarkLegend />
     <span role="status" className={own.countLine} data-testid="news-count" title={count}>{count.split(' · ')[0]}</span>
     <span className={own.actions}>
       <button type="button" className="ui-btn" disabled={refreshDisabled} onClick={onRefresh}>{refreshing ? 'Refreshing…' : 'Refresh'}</button>
@@ -361,11 +366,12 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
   const held: HoldingsRead = heldBody ? (heldBody.page?.hasMore ? 'cut' : 'ok') : heldRead.isError ? 'failed' : 'loading';
   // the move: Kite's holdings, the batched price read and the shell's index read (no read of its own), labelled off-market
   const indexRead = useMarketIndices(0, true);
-  const heldMoves = moveFacts({holdingRows}).moves;
+  const offMarket = shellPhase !== 'session';
+  const heldMoves = moveFacts({holdingRows, offMarket}).moves;   // off-market none: every holding's move is read (T-3814)
   const needView = groupBySymbol(feed.stories, mine);
   const need = symbolsNeedingPrice(heldAbout ? {...needView, mine: holdingLines(heldStories, mine, held)} : needView, heldMoves);
   const priceRead = useHoldings(need, need.length > 0, false);   // one batched read of your stocks, never one per story
-  const moved = {...mine, ...moveFacts({holdingRows, prices: priceRead.data, asked: need, priceFailed: priceRead.isError, indices: indexRead.data, offMarket: shellPhase !== 'session'})};
+  const moved = {...mine, ...moveFacts({holdingRows, prices: priceRead.data, asked: need, priceFailed: priceRead.isError, indices: indexRead.data, offMarket})};
   const grouped = groupBySymbol(feed.stories, moved);
   const view = heldAbout ? {...grouped, mine: holdingLines(heldStories, moved, held)} : grouped;
 
@@ -379,8 +385,9 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
       {feedKpi.outlets !== null && feedKpi.outlets !== undefined ? <p className={own.text}>{feedKpi.outlets} outlets answered the last read.</p> : null}
       {aiOff ? <p className={own.text}>AI off · stored headlines only, no new summaries · start it on System</p> : null}
       {aiBusy ? <p className={own.text}>{aiBusy}: AI busy · status read slow · stories still arrive</p> : null}
-      {feed.errors.length ? <><p className={own.text}>{feed.errors.length} source{feed.errors.length === 1 ? '' : 's'} failed in the last read:</p>
-        <ul data-testid="news-failed-sources">{feed.errors.map((e, i) => <li key={`${e.source}-${i}`} data-failed-source={e.source}><strong>{e.source}</strong>: <span title={plain(e.error).title}>{plainText(e.error)}</span>{e.at ? <> · <span>{istDateTime(e.at)} IST</span></> : null}</li>)}</ul></> : <p className={own.text}>No source failed.</p>}
+      {feed.errors.length ? <><p className={own.text}>{feed.errors.length} source{feed.errors.length === 1 ? '' : 's'} failed in the last read ({failureCounts(feed.errors)}):</p>
+        <ul data-testid="news-failed-sources">{feed.errors.map((e, i) => <li key={`${e.source}-${i}`} data-failed-source={e.source}><strong>{e.source}</strong>: <span title={plain(e.error).title}>{plainText(e.why || e.error)}</span>{e.at ? <> · <span>{istDateTime(e.at)} IST</span></> : null}
+          {e.since ? <> · last good answer {istDateTime(e.since)} IST</> : null}{e.missing ? <><br /><span className="ui-small">{e.missing}</span></> : null}</li>)}</ul></> : <p className={own.text}>No source failed.</p>}
       {feed.officialSources.length ? <><p className={own.text}>Official sources (exchange, regulators, central banks, statistics) and the news index:</p>
         <ul data-testid="news-official-sources">{feed.officialSources.map((s) => <li key={s.id} data-source-state={s.state}><strong>{s.name}</strong>: {s.line}{s.lastItemAt ? <> · newest item {istDateTime(s.lastItemAt)} IST</> : null}{s.lastOkAt ? <> · last answer {istDateTime(s.lastOkAt)} IST</> : null}{s.about ? <><br /><span data-source-about>{s.about}</span></> : null}{s.errors.length > 1 ? <> · {s.errors.length} recent failures (newest: {plainText(s.errors[0])})</> : null}</li>)}</ul></> : null}
     </div>;

@@ -17,7 +17,7 @@ from shared.contracts import option_facts
 from ideas import risk_budget as rb
 from ideas.candles import Candle, CandleBuffer
 from ideas.ideas import early_exit as ee
-from ideas.ideas import liquidity, picks, risk_gate
+from ideas.ideas import liquidity, picks_rows, picks_scoring, risk_gate
 from ideas.tests.test_alert_budget import alert as budget_alert
 from ideas.tests.test_early_exit import bar as ee_bar, ctx as ee_ctx, row as ee_row
 from ideas.tests.test_idea_risk_gate import by_name, CONFIG as GATE_CONFIG, ctx as gate_ctx, item as gate_item
@@ -134,20 +134,20 @@ def test_og12_exit_slippage_is_half_the_ask_minus_bid():
 # ── P06: the entry buffer goes beyond the level on the trade side ────────────────────────────────────────────────
 
 def test_p06_trigger_level_is_beyond_the_entry_on_the_trade_side():
-    assert picks.trigger_level(100.0, "BUY", 0.1) == 100.1
-    assert picks.trigger_level(100.0, "SELL", 0.1) == 99.9
+    assert picks_scoring.trigger_level(100.0, "BUY", 0.1) == 100.1
+    assert picks_scoring.trigger_level(100.0, "SELL", 0.1) == 99.9
 
 
 def test_p06_a_price_between_the_entry_and_the_buffered_level_does_not_trigger():
     from ideas.tests.test_picks import at, lv, make_cfg, scan_row
     cfg = make_cfg(confirm_on_close=False)
-    src = picks.build_source(scan_row("AAA"), "BUY", None, [], cfg)
-    state = picks.new_state("2026-10-06")
-    row = picks.new_row(src, at(10, 0), cfg["rr_basis"])
+    src = picks_scoring.build_source(scan_row("AAA"), "BUY", None, [], cfg)
+    state = picks_rows.new_state("2026-10-06")
+    row = picks_rows.new_row(src, at(10, 0), cfg["rr_basis"])
     state["rows"][row["key"]] = row
     live = lv(100.05, closed5=100.05)                  # above the entry 100 but below 100.1
-    picks.refresh_row(row, live, None, cfg)
-    picks.advance_row(state, row, live, at(10, 0), cfg)
+    picks_rows.refresh_row(row, live, None, cfg)
+    picks_rows.advance_row(state, row, live, at(10, 0), cfg)
     assert row["triggered_price"] is None and row["status"] != "TRIGGERED"
 
 

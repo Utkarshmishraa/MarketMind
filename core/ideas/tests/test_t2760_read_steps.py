@@ -13,7 +13,7 @@ from __future__ import annotations
 import pytest
 
 from ideas.ideas import card_risk
-from ideas.ideas import monitor
+from ideas.ideas import monitor, monitor_cards
 from ideas.ideas.router import shared as router_shared
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_monitor_links import at
@@ -67,7 +67,7 @@ def test_a_repeat_inbox_read_reuses_card_facts_when_only_the_margin_snapshot_mov
 
 def test_a_repeat_list_read_reads_the_links_once_until_a_change_hint(reads, monkeypatch):
     c, _store = reads
-    monitor.drop_feed_reads()
+    monitor_cards.drop_feed_reads()
     calls = []
     real = IdeaStore.links
 
@@ -79,6 +79,6 @@ def test_a_repeat_list_read_reads_the_links_once_until_a_change_hint(reads, monk
     first = len(calls)
     assert c.get(LIST).status_code == 200
     assert len(calls) == first                               # old: one store read per list read
-    monitor.drop_feed_reads()                                # a change hint (e.g. a link write) drops the memo
+    monitor_cards.drop_feed_reads()                                # a change hint (e.g. a link write) drops the memo
     assert c.get(LIST).status_code == 200
     assert len(calls) == first + (1 if first else 0)

@@ -22,7 +22,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 
 from ideas import session_outcomes as so
-from ideas.ideas import monitor, personal_match
+from ideas.ideas import monitor, monitor_build, personal_match
 from ideas.tests.test_monitor_links import _no_gate, at, env  # noqa: F401  (fixture)
 from ideas.tests.test_t236_session_outcomes import ACT, DAY, T1, make
 from ideas.tests.test_t566_inbox_diet import client  # noqa: F401  (fixture)
@@ -120,9 +120,9 @@ def test_only_the_get_monitor_build_joins_a_tracker_read_never_the_worker_pass(e
     mp = pytest.MonkeyPatch()
     mp.setattr(monitor, "tracker_positions", spy)
     try:
-        asyncio.run(monitor.build_monitor(store, "http://tracker.test", (None, None), _no_gate, now=at("10:05"),
+        asyncio.run(monitor_build.build_monitor(store, "http://tracker.test", (None, None), _no_gate, now=at("10:05"),
                                           bookkeeping=False))
-        asyncio.run(monitor.build_monitor(store, "http://tracker.test", (None, None), _no_gate, now=at("10:05"),
+        asyncio.run(monitor_build.build_monitor(store, "http://tracker.test", (None, None), _no_gate, now=at("10:05"),
                                           bookkeeping=True))
     finally:
         mp.undo()

@@ -14,7 +14,7 @@ import pytest
 from ideas import desk_view
 from ideas.alerts import lifecycle, service
 from ideas.clock import IST
-from ideas.ideas import desk_action, monitor
+from ideas.ideas import desk_action, monitor_cards
 from ideas.ideas.option_lane import check, fire, record
 from ideas.ideas.store import IdeaStore
 from shared.contracts.option_contract import Contract
@@ -147,14 +147,14 @@ def test_a_sent_alert_confirming_again_stays_in_act_with_its_first_alert_time(st
     _pass(store, ev, 2.2, at("10:03:10"))
     item = _row(store, ev, 2.2, at("10:03:40"))
     desk_action.stamp({"items": [item]}, {})
-    monitor._stamp_lifecycle(store, {"items": [item]}, SESSION)
+    monitor_cards._stamp_lifecycle(store, {"items": [item]}, SESSION)
     row = desk_view.idea_row(item, "items")
     assert (row["status"], row["band"]) == ("No longer takeable", desk_view.ACT)
     assert row["why"] == "Alert sent 10:02; spread 2.2% at 10:03"
     assert _pass(store, ev, 1.7, at("10:05:00")) == {}                  # takeable again, not yet confirmed
     item = _row(store, ev, 1.7, at("10:05:05"))
     desk_action.stamp({"items": [item]}, {})
-    monitor._stamp_lifecycle(store, {"items": [item]}, SESSION)
+    monitor_cards._stamp_lifecycle(store, {"items": [item]}, SESSION)
     row = desk_view.idea_row(item, "items")
     assert (row["status"], row["band"]) == ("Confirming again", desk_view.ACT), "old code: Confirming, in Watch"
     assert row["why"].startswith("Confirming again. Alert sent 10:02")

@@ -47,9 +47,12 @@ export interface PullbackRecordSpec {
   sentences: string[];
 }
 
-/** The model the runtime reports as loaded (the provider label of local answers), or null. */
+/** T-3814 (live 17 Nov: "Loaded" while only the library's search model nomic-embed-text was in memory): an embedding
+ *  model turns text into search vectors; it never writes an answer, so it is never "the model" of an answer. */
+export const isSearchModel = (name: string) => /embed/i.test(name);
+/** The answer model the runtime reports as loaded (the provider label of local answers), or null. */
 export function loadedModel(ai: OpsBoardAi | undefined | null): string | null {
-  return list(rec(ai?.runtime).loaded).map(String).filter(Boolean)[0] || null;
+  return list(rec(ai?.runtime).loaded).map(String).filter((m) => m && !isSearchModel(m))[0] || null;
 }
 
 export const aiIsOn = (ai: OpsBoardAi | undefined | null) => ai?.state === 'OK';
@@ -97,6 +100,14 @@ function mainFailure(ai: OpsBoardAi | undefined | null) {
  * sources 7 days: T-2507 8.3). */
 const NOW_FIRST = ['ai', 'gpu', 'p50', 'p95', 'errors', 'pass'];
 const nowFirst = (k: AiKpi[]) => NOW_FIRST.map((id) => k.find((x) => x.id === id)!).filter(Boolean);
+// T-3814 (live 17 Nov: "Answers with sources, 7 days 75 %" beside "Idea answers 208 · 144 with sources", 69 %): this
+// figure is the answer checker's (ai.usefulness.validation: written answers whose every number matched its evidence),
+// not the share of answers that used the library (ai.retrieval, the Answers and their sources card)
+const PASS_LABEL = 'Checked answers, 7 days';
+const PASS_HELP = 'Share of written answers whose every number matched its evidence, 7 days. Not the share that used the library: that is the Answers and their sources card.';
+/** "360 of 480": the checked answers that passed, or null when the record gives no counts. */
+const checkedOf = (validation: Rec): string | null => (num(validation.passed) !== null && num(validation.judged) !== null
+  ? `${fmtCount(validation.passed)} of ${fmtCount(validation.judged)}` : null);
 const ERRORS_HELP = 'Share of AI requests that failed in the last 24 h (answers withheld for their wording are counted in it: the 24 h figure is not split)';
 export function systemAiKpis(ai: OpsBoardAi | undefined | null, model: ModelCheck | null = null): AiKpi[] {
   const on = aiIsOn(ai);
@@ -124,7 +135,7 @@ export function systemAiKpis(ai: OpsBoardAi | undefined | null, model: ModelChec
       off('p50', 'Answer time, 24 h', 'How long a typical answer took in the last 24 h', 'ai.latency.p50_seconds'),
       off('p95', 'Slowest answers, 24 h', 'The slowest 1 in 20 answers in the last 24 h', 'ai.latency.p95_seconds'),
       off('errors', 'Errors, 24 h', ERRORS_HELP, 'ai.errors.error_rate'),
-      off('pass', 'Answers with sources, 7 days', 'Share of checked answers whose numbers match their evidence, 7 days', 'ai.usefulness.validation.pass_rate'),
+      off('pass', PASS_LABEL, PASS_HELP, 'ai.usefulness.validation.pass_rate'),
       off('gpu', 'GPU memory free now', 'Free graphics memory for the model now', 'ai.runtime.gpus[0].vram_free'),
     ]);
   }
@@ -137,7 +148,7 @@ export function systemAiKpis(ai: OpsBoardAi | undefined | null, model: ModelChec
   const pass = num(validation.pass_rate);
   const total = fmtBytes(gpu.vram_total);
   return nowFirst([
-    {id: 'ai', label: 'AI now', value: (state && RUNTIME_WORD[state]) || state || 'Unknown', change: shortModel(loadedModel(ai)) || 'no model',
+    {id: 'ai', label: 'AI now', value: (state && RUNTIME_WORD[state]) || state || 'Unknown', change: shortModel(loadedModel(ai)) || (state === 'READY' ? 'on need' : 'no model'),
       state: state === 'READY' ? 'ok' : 'act', help: 'Is the local AI ready. Trading never waits on it.', source: 'ai.runtime.state', ...base},
     {id: 'p50', label: 'Answer time, 24 h', value: secs(latency.p50_seconds), unit: 's', change: 'typical', help: 'How long a typical answer took in the last 24 h',
       source: 'ai.latency.p50_seconds', ...base, ...answerTime(latency.p50_seconds)},
@@ -149,10 +160,10 @@ export function systemAiKpis(ai: OpsBoardAi | undefined | null, model: ModelChec
       reason: errRate === null ? (offWords || 'the activity report has no error rate')
         : [failure ? `${errCount} failed in 24 h. Main cause in the 7-day record: ${failure.words}.` : '', offWords].filter(Boolean).join(' ') || undefined,
       help: ERRORS_HELP, source: 'ai.errors.error_rate', ...base},
-    {id: 'pass', label: 'Answers with sources, 7 days', value: pass === null ? null : fixed(pass * 100, 0), unit: '%', change: '7 days', numeric: pass === null ? null : pass * 100,
+    {id: 'pass', label: PASS_LABEL, value: pass === null ? null : fixed(pass * 100, 0), unit: '%', change: checkedOf(validation) || '7 days', numeric: pass === null ? null : pass * 100,
       rules: [{op: '<', value: 50, state: 'crit'}, {op: '<', value: 70, state: 'act'}],
       reason: pass === null ? 'no answer was checked in 7 days' : undefined,
-      help: 'Share of checked answers whose numbers match their evidence, 7 days', source: 'ai.usefulness.validation.pass_rate', ...base},
+      help: PASS_HELP, source: 'ai.usefulness.validation.pass_rate', ...base},
     {id: 'gpu', label: 'GPU memory free now', value: fmtBytes(gpu.vram_free)?.replace(/ (GB|MB)$/, '') ?? null,
       unit: fmtBytes(gpu.vram_free) ? (/MB$/.test(fmtBytes(gpu.vram_free) || '') ? 'MB' : 'GB') : undefined, change: total ? `of ${total}` : undefined,
       reason: gpu.vram_free === undefined ? 'no GPU reported' : undefined, help: 'Free graphics memory for the model now', source: 'ai.runtime.gpus[0].vram_free', ...base},
@@ -192,9 +203,12 @@ function taskRows(ai: OpsBoardAi | undefined | null): Row[] {
     const failed = failedOf(r);
     const why = failed ? reasonWords(r.by_reason) : '';
     const withheld = failed ? withheldOf(r.by_reason) : null;
-    const value = withheld === null ? `${fmtCount(r.count) ?? 0} calls · ${fmtCount(failed) ?? 0} failed`
-      : `${fmtCount(r.count) ?? 0} calls · ${fmtCount(withheld) ?? 0} withheld · ${fmtCount(failed - withheld) ?? 0} errors`;
-    return {label: plainTask(String(r.task ?? '')), value, ...(why ? {sentence: `${plainTask(String(r.task ?? ''))}: ${value}${why}`} : {})};
+    // T-3814 (live 17 Nov: "Library searches 1 calls"): one call, many calls
+    const calls = `${fmtCount(r.count) ?? 0} ${num(r.count) === 1 ? 'call' : 'calls'}`;
+    const value = withheld === null ? `${calls} · ${fmtCount(failed) ?? 0} failed`
+      : `${calls} · ${fmtCount(withheld) ?? 0} withheld · ${fmtCount(failed - withheld) ?? 0} errors`;
+    const answered = Math.max(0, (num(r.count) ?? 0) - failed);
+    return {label: plainTask(String(r.task ?? '')), value, ...(why ? {sentence: `${plainTask(String(r.task ?? ''))}: ${calls}, ${fmtCount(answered) ?? 0} answered${why}.`} : {})};
   });
 }
 
@@ -209,7 +223,8 @@ export function pastCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
   const split = tasks.filter((r) => failedOf(r) > 0).map((r) => withheldOf(r.by_reason));
   const known = split.every((w) => w !== null);
   const withheld = known ? split.reduce((n: number, w) => n + (w ?? 0), 0) : null;
-  const rate = num(errors.error_rate), pass = num(rec(rec(ai?.usefulness).validation).pass_rate);
+  const validation = rec(rec(ai?.usefulness).validation);
+  const rate = num(errors.error_rate), pass = num(validation.pass_rate);
   const p50 = secs(latency.p50_seconds), p95 = secs(latency.p95_seconds);
   const rows: Row[] = [
     // UI refinement A4: errors and answer time, 24 h, are the KPI strip's tiles; this card keeps what the strip does not say
@@ -223,9 +238,10 @@ export function pastCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
         sentence: `${fmtCount(withheld) ?? 0} answers withheld in ${days} days: the output rules stopped their wording. Not errors.`},
       {label: `Errors, ${days} days`, value: fmtCount(failed - withheld) ?? '0',
         sentence: `${fmtCount(failed - withheld) ?? 0} calls failed in ${days} days: timeouts, the model unavailable or busy, a service error.`}]),
-    {label: `Answers with sources, ${days} days`, value: pass === null ? '—' : `${fixed(pass * 100, 0)} %`},
+    {label: `Checked answers, ${days} days`, value: pass === null ? '—' : `${fixed(pass * 100, 0)} %${checkedOf(validation) ? ` (${checkedOf(validation)})` : ''}`,
+      sentence: PASS_HELP},
   ];
-  return {id: 'past', title: 'Past 24 h and 7 days', rows, footer: 'History, not the state now'};
+  return {id: 'past', title: 'Past 24 h and 7 days', rows, footer: 'Past days’ record, not live'};
 }
 
 /** T-3623: the pullback read's record, read by read: the AI's own call and the verdict (numeric model or base rate), each
@@ -299,7 +315,8 @@ export function pullbackRecord(p: Rec, totals: {n: number; right: number; fails:
 /** UI refinement A3: the model's one status in words. */
 export function modelStatus(state: string | null, loaded: string[]): string {
   const s = String(state || '').toUpperCase();
-  if (loaded.length) return `Loaded · ${modelName(loaded[0], '')}`;
+  const answer = loaded.filter((m) => !isSearchModel(m));   // T-3814: the search model writes no answer
+  if (answer.length) return `Loaded · ${modelName(answer[0], '')}`;
   if (s === 'READY' || s === 'IDLE') return 'Ready · loads on first question';
   return (state && RUNTIME_WORD[state]) || state || 'Not reported';
 }
@@ -311,9 +328,10 @@ function nowCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
   return {id: 'model', title: 'Now: model and GPU', rows: [
     // UI refinement A3: ONE status for the model ("Ready · loads on the first question"), not Ready / no model / idle
     {label: 'Model', value: modelStatus(state, list(runtime.loaded).map(String)),
-      sentence: `Runtime ${(state && RUNTIME_WORD[state]) || state || 'not reported'}; loaded: ${list(runtime.loaded).map(String).map((m) => modelName(m, '')).join(', ') || 'none'}.`},
-    ...gpus.map((g, i) => ({label: `${gpuName(g.name) || `GPU ${i}`} busy`, value: num(g.utilization_percent) === null ? '—' : `${g.utilization_percent} %`,
-      sentence: `Free memory ${fmtBytes(g.vram_free) ?? '—'}${fmtBytes(g.vram_total) ? ` of ${fmtBytes(g.vram_total)}` : ''}.`})),
+      sentence: `Runtime ${(state && RUNTIME_WORD[state]) || state || 'not reported'}; loaded: ${list(runtime.loaded).map(String).map((m) => `${modelName(m, '')}${isSearchModel(m) ? ' (the library’s search model; it writes no answer)' : ''}`).join(', ') || 'none'}.`},
+    // T-3814 (live 17 Nov: "RTX 5070 Ti Laptop GPU busy 12 %"): what the figure is first, the card's name in the drawer
+    ...gpus.map((g, i) => ({label: gpus.length > 1 ? `GPU ${i + 1} in use now` : 'GPU in use now', value: num(g.utilization_percent) === null ? '—' : `${g.utilization_percent} %`,
+      sentence: `${gpuName(g.name) || `GPU ${i + 1}`}: ${num(g.utilization_percent) === null ? 'use not reported' : `${g.utilization_percent} % in use`}; free memory ${fmtBytes(g.vram_free) ?? '—'}${fmtBytes(g.vram_total) ? ` of ${fmtBytes(g.vram_total)}` : ''}.`})),
     {label: 'Last check', value: when(ai?.fetched_at) || '—'},
   ]};
 }
@@ -342,8 +360,14 @@ export function sourcesCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
   const r = rec(ai?.retrieval);
   if (!Object.keys(r).length) return {id: 'sources', title: 'Answers and their sources', state: 'na', reason: 'the AI service sent no retrieval summary'};
   const latest = list(r.latest).map(rec);
-  const rows: Row[] = [{label: `Idea answers, ${num(r.window_days) ?? 7} days`, value: `${fmtCount(r.answers) ?? 0} · ${fmtCount(r.with_sources) ?? 0} with sources`,
-    sentence: `Idea answers in ${num(r.window_days) ?? 7} days: ${fmtCount(r.answers) ?? 0}, of which ${fmtCount(r.with_sources) ?? 0} used the library.`}];
+  // T-3814: the three figures of an idea answer said apart: asked (the task record), answered, and of those how many
+  // used the library; the checker's pass share (Checked answers) is another count and says so
+  const days = num(r.window_days) ?? 7, answers = num(r.answers) ?? 0, used = num(r.with_sources) ?? 0;
+  const asked = list(rec(ai?.requests).by_task).map(rec).find((t) => t.task === 'market/answer_question');
+  const askedWords = asked && num(asked.count) !== null ? `${fmtCount(asked.count)} asked, ` : '';
+  const share = answers ? ` (${percentOf(used / answers)})` : '';
+  const rows: Row[] = [{label: `Idea answers, ${days} days`, value: `${fmtCount(answers)} · ${fmtCount(used)} used the library${share}`,
+    sentence: `Idea questions in ${days} days: ${askedWords}${fmtCount(answers)} answered (the rest were withheld or failed: What it did, by task); ${fmtCount(used)} of the ${fmtCount(answers)} answers used the library${share}. Checked answers is another count: written answers whose every number matched its evidence.`}];
   // UI refinement A8: one row per answer (its question, when it answered, how many sources); its sources in its sentence
   for (const a of latest) {
     const sources = list(a.sources).map(rec);
@@ -386,8 +410,13 @@ export function systemAiCards(ai: OpsBoardAi | undefined | null, model: ModelChe
     {id: 'tasks', title: 'What it did, by task', rows: taskRows(ai),
       footer: `Last ${num(rec(ai?.requests).window_days) ?? 7} days · AI's own record`},
     libraryCard(ai), readCard(ai), sourcesCard(ai), pullbackCard(ai),
-    {id: 'checked', title: 'Checked answers by task', rows: byTaskRows(list(validation.by_task), (r) => (num(r.pass_rate) === null ? '—' : `${percentOf(r.pass_rate)} pass`),
-      (r) => (num(r.pass_rate) !== null && (r.pass_rate as number) < 0.5 ? 'crit' : undefined)), footer: 'Pass: every number matches its evidence'},
+    // T-3814 (live 17 Nov: "News briefing —", "Writing text 75% pass"): a task the checker does not check says so with
+    // its runs; a checked one gives its counts
+    {id: 'checked', title: 'Checked answers by task', rows: byTaskRows(list(validation.by_task), (r) => (num(r.pass_rate) === null
+      ? `not checked${num(r.runs) ? ` · ${fmtCount(r.runs)} runs` : ''}`
+      : `${percentOf(r.pass_rate)} pass${num(r.validated_pass) !== null && num(r.validated_fail) !== null
+        ? ` (${fmtCount(r.validated_pass)} of ${fmtCount((r.validated_pass as number) + (r.validated_fail as number))})` : ''}`),
+      (r) => (num(r.pass_rate) !== null && (r.pass_rate as number) < 0.5 ? 'crit' : undefined)), footer: 'Pass: every number matches evidence'},
     // T-2868: the cadence beside the job's name (a face row stays a few words); the full line is the row's sentence
     {id: 'jobs', title: 'AI jobs', rows: list(ai?.jobs).map(rec).map((j) => {
       const name = String(j.name ?? j.id ?? ''), cadence = cadenceWords(j.interval_seconds);
@@ -451,5 +480,5 @@ export function readCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
   }
   return {id: 'read', title: 'What it has read', rows: [...[...merged].map(([label, m]) => ({label, value: m.any ? fmtCount(m.n) ?? '' : ''})),
     ...(str(k.reason) ? [{label: 'Note', value: '', sentence: str(k.reason)!}] : [])],
-    footer: fmtCount(k.chunks) ? `${fmtCount(k.chunks)} chunks` : undefined};
+    footer: fmtCount(k.chunks) ? `${fmtCount(k.chunks)} passages` : undefined};   // T-3814: one word, as the Knowledge index card
 }

@@ -68,7 +68,13 @@ def _infer_market_cap_bucket(region: str, tickers: list[str], body: str) -> str:
 # group, a different company that starts with the same short name; "holdings", "ventures" and "investments" name one.
 _OTHER_ENTITY = re.compile(r"\s+(securities|life|cards?|mutual funds?|mf|amc|general insurance|capital|power|"
                            r"infrastructure|infra|home finance|asset management|caps|foundation|funds?|hotels?|"
-                           r"holdings?|ventures?|investments?)"
+                           r"holdings?|ventures?|investments?|"
+                           # T-3814: a fund product named after the company or index ("SBI Defence FOF NFO", "BSE Top 10
+                           # Banks ETF"): the fund, never the company's share. The words between are a product name
+                           # (no "shares", verb or linking word: "SBI shares rise as ETF inflows" stays SBI's story)
+                           r"(?:(?!(?:shares?|stocks?|as|on|in|at|after|and|or|to|of|for|by|with|rises?|falls?|gains?|"
+                           r"jumps?|drops?|sees?|gets?|says?|is|are|was|has|have)\s)[a-z0-9&]+\s+){0,3}"
+                           r"(?:etfs?|fof|nfo|index funds?|fund of funds?))"
                            r"(?![a-z0-9])")
 
 # T-3571 (live 14 Nov: "ICICI Bank Share Price Today ... Live NSE/BSE Updates" tagged BSE): "BSE" is both a listed
@@ -104,7 +110,7 @@ def _matches(body: str, keyword_map: list[tuple[str, str]]) -> list[tuple[int, s
             if any(m.start() < end and start < m.end() for start, end in taken):
                 continue
             taken.append((m.start(), m.end()))
-            if _OTHER_ENTITY.match(n, m.end()):
+            if not ticker or _OTHER_ENTITY.match(n, m.end()):   # T-3814: another entity's name tags nothing
                 continue
             found.append((m.start(), ticker, needle))
     return sorted(found)
@@ -140,7 +146,11 @@ TAG_VERSION = 2
 # several stocks, so a company it names is its subject only when the headline starts with that one company.
 _LIST_HEADLINE = re.compile(r"(?<![a-z0-9])(among|stocks? to (watch|buy|sell|track|bet on)|top (gainers?|losers?|picks?)|"
                             r"buzzing stocks|stocks in (news|focus)|stocks? (picks?|ideas)|shares? to (watch|buy)|"
-                            r"\d+ (\w+ )?(stocks|shares|picks)|trade setup|market wrap|stocks? recommendations?)(?![a-z0-9])")
+                            r"\d+ (\w+ )?(stocks|shares|picks)|trade setup|market wrap|stocks? recommendations?|"
+                            # T-3814: a market-wide live blog or close report ("Sensex today | Stock Market Live Updates:
+                            # Stock to buy today: CAMS", "... SBI most active"): about the market, not a share it lists
+                            r"live updates?|(stock|share) market (live|today|highlights?|close|updates?)|sensex today|"
+                            r"nifty today|market (live|highlights?|close)|most active|taking stock)(?![a-z0-9])")
 SUBJECT_AT_MAX = 2   # a headline's subject begins it (characters allowed before the name: a quote or a dash)
 
 

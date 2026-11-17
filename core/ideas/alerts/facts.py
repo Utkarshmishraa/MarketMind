@@ -187,7 +187,7 @@ def derived(active: list[dict] | None, now: datetime, cfg: dict, open_ids=frozen
         as_of = now - timedelta(seconds=age) if age is not None else None
         if r.get("quote_stale"):
             if r.get("quote_state") == "AWAITING_OPEN":   # T-3458: a pre-open price in the open's first minute: no
-                continue                                  # stale alarm and no approach logic on it (monitor._quote_state)
+                continue                                  # stale alarm and no approach logic on it (monitor_positions._quote_state)
             out.append(Fact(kind="QUOTE_STALE", severity="action", producer_ref="", data_as_of=as_of,
                             data_source="quote", detail={"quote_age_seconds": age}, **base))
             continue
@@ -221,7 +221,7 @@ def derived(active: list[dict] | None, now: datetime, cfg: dict, open_ids=frozen
 
 
 # ── T-1335: the liquidity watch (owner 22 Oct 2026 13:45: "it should be kept under check and watch for liquidity") ───
-# Inputs come from the monitor worker pass (monitor._exit_values: every open option leg judged with risk.yaml
+# Inputs come from the monitor worker pass (monitor_build._exit_values: every open option leg judged with risk.yaml
 # option_quality from the ONE batched quote read). T-3201 (2-6 Nov: 61 of the owner's alerts, nearly all a spread of 2-3 % on a
 # 2 % limit, or the read itself failing): the leg's exit read is a field of its state line (``exit_read``), and
 # LIQUIDITY_WORSENED (action) sounds only when the leg crosses into hard to exit: no bid, or a spread past

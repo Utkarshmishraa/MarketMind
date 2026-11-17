@@ -8,10 +8,10 @@
 // Each stock's move today is on its row. Counting and wording only: stories, tickers and India channels come from the
 // server; moves from Kite / the price read.
 import type {NewsPageBody} from '@/hooks/useNews';
-import {failedSources, type FailedSource, type StoryView} from './model';
+import {failedSources, failureCounts, type FailedSource, type StoryView} from './model';
 import {type NewsView, type SymbolRow} from './priority';
 
-type Body = NewsPageBody & {fetchedAt?: string; ingestion?: {refreshing?: boolean; sourceCount?: number; errors?: unknown[]}};
+type Body = NewsPageBody & {fetchedAt?: string; ingestion?: {refreshing?: boolean; sourceCount?: number; errors?: unknown[]; sources?: unknown[]}};
 export interface NewsKpi {
   id: string; label: string; value: string | null; unit?: string; change?: string; changeValue?: number; changeKind?: 'price' | 'money';
   reason?: string; loading?: boolean;
@@ -84,7 +84,10 @@ export function newsKpis(pages: ReadonlyArray<NewsPageBody | undefined>, {storie
   const feed = aiOff ? ['Stored', 'AI is off', 'act'] : ing.refreshing ? ['Refreshing', 'reading sources', 'info']
     : failures.length ? ['Partial', `${failures.length} failed`, 'act']
       : aiBusy ? ['OK', aiBusy, 'info'] : ['OK', outlets ? `${outlets} outlets` : 'all read', 'ok'];
-  const feedKpi: NewsKpi = {id: i4, label: l4, value: feed[0], change: feed[1], state: feed[2] as NewsKpi['state'], help: h4, source: s4, failures, outlets, ...base};
+  // T-3814 (owner 17 Nov 2026: "Partial · 2 failed" said nothing): the tile's hover names the kinds that failed; its
+  // drawer names each source, why, its last good answer and what the reader misses
+  const failedWhat = failures.length && !aiOff && !ing.refreshing ? `Failed: ${failureCounts(failures)} · open for each source and what it costs` : undefined;
+  const feedKpi: NewsKpi = {id: i4, label: l4, value: feed[0], change: feed[1], reason: failedWhat, state: feed[2] as NewsKpi['state'], help: h4, source: s4, failures, outlets, ...base};
   const marketKpi: NewsKpi = {id: i2, label: l2, value: String(view.market.length), unit: view.market.length === 1 ? 'story' : 'stories', state: 'info', help: h2, source: s2, ...base};
   const newest = agoParts(newestOf(stories), now);
   const newestKpi: NewsKpi = {id: i3, label: l3, value: newest?.value ?? null, unit: newest?.unit, reason: newest ? undefined : 'no dated story shown', state: 'info', help: h3, source: s3, ...base};

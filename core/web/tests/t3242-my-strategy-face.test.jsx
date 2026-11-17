@@ -58,14 +58,14 @@ describe('a card face', () => {
     const f = strategyFace(s);
     expect(f.headline).toBe('Stock breakout, DEMA 9/20 · 45 min');
     expect(strategyFace(row('y', {name: 'BANKNIFTY, 15 min', timeframe_minutes: 15})).headline).toBe('BANKNIFTY, 15 min');
-    expect(f.grade.word).toBe('No edge yet');
+    expect(f.grade.word).toBe('No edge');
     expect(f.warnings).toEqual(['Picked after the test', 'Exploratory', 'Not as tested']);
     expect(strategyWarnings(row('z', {grade: undefined, watchlist: [], evidence: 'Measured'}))).toEqual(['Not proven', 'Fires nothing']);
   });
   it('has the key numbers only', () => {
     expect(strategyFace(s).facts.map(x => [x.label, x.value])).toEqual([
       ['Backtest, a trade after costs', '−0.025 R'], ['Backtest trades', '10,649'], ['Live trades', '0 of 30 needed'], ['Ideas today', '2']]);
-    expect(strategyFace(row('f', {forward: {trades: 4, mean_net_r: -0.1}})).facts.map(x => x.value)).toEqual(['4 of 30 needed, −0.100 R', '0']);
+    expect(strategyFace(row('f', {forward: {trades: 4, mean_net_r: -0.1}})).facts.map(x => x.value)).toEqual(['4 of 30 needed', '−0.100 R', '0']);
     expect(neededTrades(row('n', {grade_forward: ''}))).toBeNull();
   });
   it('T-3205: shows the tilt by market type in a few words, its numbers and basis behind Details', () => {
@@ -86,7 +86,7 @@ describe('a card face', () => {
     const card = myStrategiesCard({data: {my_strategies: {line, strategies: [s]}}});
     const html = text(<DrawerProvider>{card.body}</DrawerProvider>);
     for (const words of ['selection bias', 'a long sentence', 'Weight:']) expect(html).not.toContain(words);
-    for (const words of ['Stock breakout, DEMA 9/20 · 45 min', 'Picked after the test', 'No edge yet', '−0.025 R', '10,649', 'aria-haspopup="dialog"']) expect(html).toContain(words);
+    for (const words of ['Stock breakout, DEMA 9/20 · 45 min', 'Picked after the test', 'No edge', '−0.025 R', '10,649', 'aria-haspopup="dialog"']) expect(html).toContain(words);
     const record = text(<StrategyDetail s={s} line={line} />);
     for (const words of ['Live alerts on', 'not proven', 'selection bias', 'a long sentence about x', 'Weight: Lost after time decay.', 'Without the expiry filter.', 'exploratory tuned'])
       expect(record).toContain(words);

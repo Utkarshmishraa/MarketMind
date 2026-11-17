@@ -5,7 +5,7 @@
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {deskCard} from '../components/dashboard/pickCards';
-import PickRow, {pickLevelWords, pickSideWord} from '../components/dashboard/PickRow';
+import PickRow, {pickSideWord} from '../components/dashboard/PickRow';
 import {alertsHeadline, alertStatusWord, KiteAlertsBody} from '../components/dashboard/KiteAlerts';
 import {RESEARCH_CHIP, splitPicks, watchlistCards} from '../components/dashboard/pickCards';
 import {eventWords} from '../components/dashboard/model';
@@ -29,9 +29,8 @@ describe('stock picks without option words (H4)', () => {
     expect(pickSideWord('PE')).toBe('Down pick');
     expect(pickSideWord('CE')).toBe('Up pick');
     expect(pickSideWord('CE · PE')).toBe('Up or down pick');
-    expect(pickLevelWords('0.5 % to PE')).toBe('0.5 % to the level');
-    expect(pickLevelWords('PE passed')).toBe('Level broken');
-    const html = renderToStaticMarkup(<ul><PickRow row={{symbol: 'SBIN', href: '#', side: 'PE', price: '800', near: '0.5 % to PE', sector: 'Banks'}} /></ul>);
+    const html = renderToStaticMarkup(<ul><PickRow row={{symbol: 'SBIN', href: '#', side: 'PE', price: '800', near: '0.5% above its trigger 796.00', sector: 'Banks'}} /></ul>);
+    expect(text(html)).toContain('0.5% above its trigger 796.00');
     expect(text(html)).not.toMatch(/\bPE\b/);
     expect(text(html)).toContain('Down pick');
   });

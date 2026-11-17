@@ -16,7 +16,7 @@ from datetime import datetime
 import pytest
 
 from ideas import contract_validity
-from ideas.ideas import monitor
+from ideas.ideas import monitor, monitor_build
 from shared.session import IST
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_monitor_links import CFG, DAY, Tracker, approve, at, make_idea, position
@@ -185,7 +185,7 @@ def test_tracker_read_overlaps_the_lapse_sweep(store, monkeypatch):
     async def no_gate(items):
         return None
     started = _time.monotonic()
-    body = asyncio.run(monitor.build_monitor(store, "http://tracker.test", (None, None), no_gate, now=at("10:05")))
+    body = asyncio.run(monitor_build.build_monitor(store, "http://tracker.test", (None, None), no_gate, now=at("10:05")))
     took = _time.monotonic() - started
     assert body["active"] and body["active"][0]["position_id"] == "p1"
     assert took < 0.75, f"build_monitor took {took:.2f} s: the Tracker read waited for the sweep"

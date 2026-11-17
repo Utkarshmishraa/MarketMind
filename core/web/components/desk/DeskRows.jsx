@@ -6,15 +6,22 @@
 import {SideNav, sideActive} from '@/components/ui/SideNav';
 import SideSection from '@/components/ui/SideSection';
 import {useFold} from '@/components/ui/use-viewer-prefs';
-import {groupByReason, isMeasuredOnly, newSince, numbersLine, rowChips, rowLines, toneOf} from './desk-view-model';
+import {useEffect} from 'react';
+import {Chip} from '@/components/ui';
+import {groupByReason, groupHead, isMeasuredOnly, moodView, newSince, numbersLine, rowChips, rowLines, rowTitle, toneOf} from './desk-view-model';
 import styles from './DeskView.module.css';
-import {MoodBadge, WithMoods} from '@/components/mood/MoodLine';
+import {MoodBadge, WithMoods} from '@/components/mood/MoodLine';   // a failed read's chip only
 import {moodSymbol} from '@/components/mood/mood-model';
 
 /** The underlying a row's market mood is read for (T-3747). */
 export const rowUnderlying = row => moodSymbol(row.underlying || row.case?.chart?.symbol);
 const UNREAD = Object.freeze({});   // a failed mood read: the row shows 'not available'
 const moodOf = (moods, row) => moods[rowUnderlying(row)] || (moods.failed && rowUnderlying(row) ? UNREAD : null);
+
+function RowMood({mood}) {
+  const v = moodView(mood);
+  return v ? <Chip tone={v.chip.tone} title={v.chip.title} data-mood-chip="">{v.chip.text}</Chip> : <MoodBadge mood={null} unavailable />;
+}
 
 export function DeskRow({row, now, selected, onSelect, mood = null}) {
   const tone = toneOf(row.status);
@@ -24,7 +31,7 @@ export function DeskRow({row, now, selected, onSelect, mood = null}) {
       {/* owner 10 Nov 2026 (restore the old list look): the old Desk row card, a tier dot, the name, its numbers, then its chip */}
       <button type="button" className={`ui-side-item ${styles.row}`} {...sideActive(selected)} onClick={() => onSelect(row.key)}>
         <span className={styles.glyph} data-tone={tone} aria-hidden="true" />
-        <span className={styles.label}>{row.label}</span>
+        <span className={styles.label}>{rowTitle(row)}</span>
         <span className={styles.numbers} data-testid="desk-row-numbers">{numbersLine(row, now)}</span>
         <span className={styles.chips}><span className="ui-chip" data-tone={tone === 'warn' ? 'act' : tone} data-testid="desk-row-status">{row.status}</span></span>
         {/* owner 11 Nov 2026: the old card's chips (asset, expiry, My strategy, not takeable) and short lines are back */}
@@ -33,14 +40,19 @@ export function DeskRow({row, now, selected, onSelect, mood = null}) {
         {rowLines(row).length ? <span className={styles.lines} data-testid="desk-row-lines">{rowLines(row).map(l =>
           <span key={l} className={styles.lineText}>{l}</span>)}</span> : null}
         {/* T-3747: the underlying's market mood, a labelled chip beside the row (information only, never its band or status) */}
-        {mood ? <span data-testid="desk-row-mood"><MoodBadge mood={mood} unavailable /></span> : null}
+        {/* T-3812: the chip says the mood only; what it was read from is in the case's Market mood card */}
+        {mood ? <span data-testid="desk-row-mood"><RowMood mood={mood} /></span> : null}
       </button>
     </div>
   </li>;
 }
 
 function Band({band, now, selected, onSelect, since, moods = {}}) {
-  const [open, toggle] = useFold('desk-view', band.id, band.open);
+  const [open, toggle, setOpen] = useFold('desk-view', band.id, band.open);
+  // T-3812 (owner 17 Nov 2026: the page opened with every group folded beside the selected idea's case): the group
+  // that holds the selected row opens when the selection lands in it; a fold you make after that stays
+  const holds = band.rows.some(r => r.key === selected);
+  useEffect(() => { if (holds) setOpen(true); }, [holds, setOpen]);
   const fresh = newSince(band.rows, since);   // the old Desk's "new since your last look" per section
   return <SideSection title={band.title} open={open} onToggle={toggle} count={band.rows.length}
     extra={fresh ? <span className="ui-side-count" data-testid="band-new-since">{fresh}</span> : null}
@@ -52,7 +64,7 @@ function Band({band, now, selected, onSelect, since, moods = {}}) {
           <summary className={styles.dim} data-testid="desk-fold-summary">{g.rows.length} · {g.reason}</summary>
           <ul className={styles.rows}>{g.rows.map(r => <DeskRow key={r.key} row={r} now={now} selected={selected === r.key} onSelect={onSelect} mood={moodOf(moods, r)} />)}</ul></details></li>
         : g.reason
-        ? <li key={`why:${g.reason}`} data-testid="desk-reason-group"><p className={styles.dim}>{g.rows.length} waiting · {g.reason}</p>
+        ? <li key={`why:${g.reason}`} data-testid="desk-reason-group"><p className={styles.dim}>{groupHead(g)}</p>
           <ul className={styles.rows}>{g.rows.map(r => <DeskRow key={r.key} row={r} now={now} selected={selected === r.key} onSelect={onSelect} mood={moodOf(moods, r)} />)}</ul></li>
         : <DeskRow key={g.rows[0].key} row={g.rows[0]} now={now} selected={selected === g.rows[0].key} onSelect={onSelect} mood={moodOf(moods, g.rows[0])} />))}
     </ul> : <p className={styles.dim}>{band.id === 'act' ? 'Nothing to act on now.' : 'None.'}</p>}

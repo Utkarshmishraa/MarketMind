@@ -63,7 +63,7 @@ def _row(store, event_id: str, ltp: float) -> dict:
 
 
 def _pass(store, rows: list[dict], now: datetime) -> dict:
-    """One Desk worker pass: the one rule stamps the rows (desk_action.stamp), then the lifecycle (monitor._stamp_desk)."""
+    """One Desk worker pass: the one rule stamps the rows (desk_action.stamp), then the lifecycle (monitor_cards._stamp_desk)."""
     seen: list = []
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr("ideas.clock.now", lambda tz=None: now)

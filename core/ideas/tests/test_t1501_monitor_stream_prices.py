@@ -4,7 +4,7 @@ Root cause (23 Oct observability backup, 755 monitor_build_slow lines in session
 quote read (annotate.quote_prefetch) waited for Insight's REST option-quote batch up to the router's GET_QUOTE_WAIT_S cap
 (0.8 s) and sat at exactly that cap in 522 builds, because the Kite quote class queued (0.62/s against a 0.8/s target,
 /option-quotes 1.5 s on average). Contracts the stream answered were already in the cache; the build still waited for
-the rest. Now a GET build reads the stream and the cache only (liquidity.build_read, entered by monitor.build_monitor)
+the rest. Now a GET build reads the stream and the cache only (liquidity.build_read, entered by monitor_build.build_monitor)
 and starts one background REST batch; the cards keep their labels (fresh / LAST_LIVE / NO_QUOTE) and the approval path
 and the worker pass still wait.
 
@@ -143,7 +143,7 @@ def test_the_approval_read_outside_a_desk_build_still_waits_for_rest(feeds):
 
 
 def test_the_monitor_get_card_quote_stage_never_waits_on_rest(realistic, feeds, monkeypatch, caplog):  # noqa: F811
-    """End to end through GET /monitor (monitor.build_monitor -> router annotate_gate): the quote stage was 0.8 s."""
+    """End to end through GET /monitor (monitor_build.build_monitor -> router annotate_gate): the quote stage was 0.8 s."""
     c, store = realistic
     rest_calls, _taped = feeds
     seed(store, lapsed=0, pending=5)

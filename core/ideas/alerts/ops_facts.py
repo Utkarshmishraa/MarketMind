@@ -356,7 +356,7 @@ def read_body(state_dir: Path | None) -> dict | None:
 
 
 def report_from_watchdog(store, now: datetime, state_dir: Path | None = None) -> dict:
-    """The monitor worker pass's call (ideas/monitor._monitor_prepare, writes only). Never raises into the pass."""
+    """The monitor worker pass's call (ideas/monitor_build._monitor_prepare, writes only). Never raises into the pass."""
     if state_dir is None:
         raw = os.getenv("MARKETMIND_STATE_DIR", "").strip()
         state_dir = Path(raw) if raw else None

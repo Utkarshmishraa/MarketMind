@@ -622,7 +622,7 @@ LANE_PAYLOAD_KEY = "option_lane"   # = ideas.ideas.option_lane.record.PAYLOAD_KE
 
 async def annotate_lane_rows(items: list) -> None:
     """T-3658 (live 16 Nov 2026: all 13 options lane alerts of the session were held, never sent, and lapsed 30 min
-    later as "Ended"). This worker pass is the only build that drives the alert lifecycle (monitor._stamp_desk ->
+    later as "Ended"). This worker pass is the only build that drives the alert lifecycle (monitor_cards._stamp_desk ->
     alerts.service.lifecycle_in), and since T-3489 a lane row is TAKE only on this pass's own live quote and premium
     chase check (desk_action._lane_live reads item["liquidity"] and the risk gate). The pass annotated nothing, so every
     lane row was WATCH "no live quote" (a data fault), its held alert never confirmed and never sounded. The pending
@@ -647,18 +647,18 @@ async def annotate_lane_rows(items: list) -> None:
 async def run_once(store, tracker_url: str | None, now: datetime | None = None, build=None) -> dict:
     """One server-side evaluation pass over the user's open positions: files each warning once (ledger and alert in one
     transaction) exactly as the browser-driven path used to, but without any browser. Single-flight: returns
-    ``{"skipped": "busy"}`` if a pass is already running. ``build`` is injectable for tests (default monitor.build_monitor)."""
+    ``{"skipped": "busy"}`` if a pass is already running. ``build`` is injectable for tests (default monitor_build.build_monitor)."""
     global _running
     if _running:
         return {"skipped": "busy"}
     _running = True
     try:
-        from ideas.ideas import monitor
+        from ideas.ideas import monitor_build
 
         async def lane_annotation(items: list) -> None:
             await annotate_lane_rows(items)
         from ideas.ideas import liquidity
-        builder = build or monitor.build_monitor
+        builder = build or monitor_build.build_monitor
         try:
             catalogue = store.catalogue_source() if getattr(store, "catalogue_source", None) else (None, None)
         except Exception:   # noqa: BLE001 - no catalogue only means contract checks are skipped, as on the GET path
@@ -691,7 +691,7 @@ async def worker(store, tracker_url: str | None, interval_seconds: float | None 
                 await run_once(store, tracker_url)
         except Exception as exc:   # noqa: BLE001 - one failed pass never stops the loop
             _log.warning("early_exit_pass_failed error=%s", type(exc).__name__)
-            from ideas.ideas import monitor   # T-1187: a failed pass is a monitoring failure (in-app alert)
-            await asyncio.to_thread(monitor.report_monitoring, store, None, None, clk.now(),
+            from ideas.ideas import monitor_build   # T-1187: a failed pass is a monitoring failure (in-app alert)
+            await asyncio.to_thread(monitor_build.report_monitoring, store, None, None, clk.now(),
                                     causes=["PASS_FAILED"])
         await sleep(wait)

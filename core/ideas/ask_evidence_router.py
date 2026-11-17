@@ -35,7 +35,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from ideas import ask_contract
+from ideas import ask_contract, ask_subject
 
 log = logging.getLogger(__name__)
 
@@ -58,6 +58,19 @@ NEWS_STALE_S = 6 * 3600.0     # ... and a cold or slow library never blanks the 
 
 def missing(reason: str) -> dict[str, Any]:
     return {"available": False, "reason": f"{NOT_AVAILABLE}: {reason}"}
+
+
+def missing_reason(part: dict[str, Any]) -> str:
+    return str(part.get("reason") or NOT_AVAILABLE).replace(f"{NOT_AVAILABLE}: ", "")
+
+
+CLARIFY_ANSWER = {"available": True, "sentences": [], "citations": [], "sources": [], "withheld": None,
+                  "provider": None, "clarify": True}   # T-3808: a clarifying question needs no AI turn
+
+
+def needs_ai(card: dict[str, Any]) -> bool:
+    """T-3808: a clarifying question, or a card about your own trades with nothing on it, has nothing to explain."""
+    return not card.get("clarify") and not (card.get("subject") == "own" and not card.get("items"))
 
 
 def price_part(ctx: dict[str, Any] | None) -> dict[str, Any]:
@@ -258,7 +271,7 @@ def build_router(idea_store, ban_list_store, *, repo=None, nifty_fn=None, contex
                  news_fn=None, ask_fn=None, ask_stream_fn=None, today_fn=None, clock: Callable[[], float] = time.monotonic,
                  part_timeout: float = ASK_PART_TIMEOUT_S, tracker_url: str | None = None, positions_fn=None,
                  contract_quote_fn=None, stock_quote_fn=None, iv_history_fn=None, events_fn=None, known_root_fn=None,
-                 now_fn=None, model_cfg: dict | None = None) -> APIRouter:
+                 now_fn=None, model_cfg: dict | None = None, trades_view_fn=None) -> APIRouter:
     router = APIRouter()
     family_cache: dict[str, Any] = {}
     from ideas.read_flights import KeptAnswers
@@ -312,6 +325,19 @@ def build_router(idea_store, ban_list_store, *, repo=None, nifty_fn=None, contex
                                                 client.get(f"{base}/api/trades/personal/prices"))
         rows.raise_for_status()
         return rows.json(), (prices.json() if prices.status_code == 200 else {})
+
+    async def trades_view() -> dict:
+        """T-3808: GET /api/trades/personal/view, the Trades page's one read (its open rows' figures as the page shows
+        them), for the owner only."""
+        if trades_view_fn is not None:
+            return await trades_view_fn()
+        if not tracker_url:
+            raise RuntimeError("Trade Tracker URL not configured")
+        from ideas.loopback_url import service_client
+        async with service_client(ASK_CONTRACT_PART_S) as client:
+            r = await client.get(f"{tracker_url.rstrip('/')}/api/trades/personal/view")
+        r.raise_for_status()
+        return r.json()
 
     async def contract_quote(contract: dict) -> tuple[dict | None, str | None]:
         """One contract's quote through the one quote reader: the stream or cache at once, else one waiting read."""
@@ -473,11 +499,84 @@ def build_router(idea_store, ban_list_store, *, repo=None, nifty_fn=None, contex
         task.add_done_callback(lambda t: t.cancelled() or t.exception())   # a late failure is not an unhandled error
         return await asyncio.shield(task)
 
+    def card_head(day: str, at: datetime, started: float) -> dict[str, Any]:
+        closed = ask_contract.market_note(at)
+        return {"session": day, "as_of": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "data_mode": (f"LAST GOOD values: {closed['note']} (decision support only: MarketMind never places orders)"
+                              if closed else "LIVE session (decision support only: MarketMind never places orders)"),
+                **({"market": closed} if closed else {}), "ai": False, "took_ms": round((clock() - started) * 1000)}
+
+    async def own_open(owner: bool) -> tuple[dict, list[dict], list[dict]]:
+        """T-3808: (the positions part, the open position rows, the live idea rows) as served; the positions only for
+        the owner."""
+        (view, view_err), (rows, ideas_err) = await asyncio.gather(
+            _part(trades_view, ASK_CONTRACT_PART_S, "your open positions") if owner
+            else _part(lambda: asyncio.sleep(0), part_timeout, "not the owner"),
+            _part(ideas, part_timeout, "the idea store"))
+        if not owner:
+            part, positions = {"available": False, "private": True, "reason": ask_contract.PRIVATE_LINE}, []
+        else:
+            positions, why = ask_subject.position_rows(view) if not view_err else (None, view_err)
+            part = ({"available": True, "source": ask_subject.POSITION_SOURCE,
+                     "as_of": view.get("built_at") if isinstance(view, dict) else None}
+                    if why is None else missing(why))
+            positions = positions or []
+        held = {str(p.get("symbol") or "").upper() for p in positions}
+        live = [i for i in (ask_subject.idea_rows(rows) if not ideas_err else [])
+                if str(i.get("tradingsymbol") or "").upper() not in held]   # a held idea is its position's block
+        return part, positions, live
+
+    async def own_facts(named: str | None, asked: str | None, owner: bool, day: str, at: datetime,
+                        started: float) -> dict[str, Any] | None:
+        """T-3808: a question about a trade's levels with no contract named: each open position (the Trades page's
+        figures) and each live idea, narrowed to the share or index the question names; nothing open: one clarifying
+        question. Only parts that answer are listed; what cannot be answered is said once."""
+        part, positions, live = await own_open(owner)
+        focus = named
+        if not focus and asked and any(ask_subject.is_on(r, asked) for r in [*positions, *live]):
+            focus = asked   # the panel's carried subject narrows only when something open is on it
+        shown_p, shown_i = ask_subject.narrowed(positions, focus), ask_subject.narrowed(live, focus)
+        items: dict[str, Any] = {}
+        if shown_p:
+            items["positions"] = {**part, "rows": shown_p}
+        if shown_i:
+            items["live_ideas"] = {"available": True, "rows": shown_i, "source": ask_subject.IDEA_SOURCE}
+        unanswered = None
+        if part.get("available") is False and not part.get("private"):
+            unanswered = f"Your open positions could not be read ({missing_reason(part)})."
+        card = {"symbol": focus, "subject": "own", "market_symbol": None, **card_head(day, at, started), "items": items}
+        if not items:
+            if named:
+                return None   # nothing open on the share or index named: its own facts answer, with that said once
+            if not unanswered:
+                card["clarify"] = {"question": ask_subject.CLARIFY_NONE if not (positions or live)
+                                   else ask_subject.CLARIFY_PICK,
+                                   "choices": ask_subject.choices(positions, live)}
+        if unanswered:
+            card["not_answered"] = unanswered
+        return card
+
     async def facts(asked: str | None, question: str | None = None, owner: bool = False) -> dict[str, Any]:
         started = clock()
         day = today()
         at = now()
         contract = ask_contract.find_contract(asked, question, date.fromisoformat(day), known_root)
+        note = None
+        if not contract and question:   # T-3808: the subject the question gives, never a silent default
+            named = ask_subject.named_symbol(question, known_root)
+            if ask_subject.asks_about_own(question):
+                card = await own_facts(named, asked, owner, day, at, started)
+                if card is not None:
+                    return card
+                note = f"You have no open trade or live idea on {named}."
+            if named:
+                asked = named   # the question's own name wins over the panel's carried subject
+            elif not asked and not ask_subject.asks_about_market(question):
+                _, positions, live = await own_open(owner)
+                if positions or live:
+                    return {"symbol": None, "subject": "own", "market_symbol": None, **card_head(day, at, started),
+                            "items": {}, "clarify": {"question": ask_subject.CLARIFY_PICK,
+                                                     "choices": ask_subject.choices(positions, live)}}
         symbol = contract["underlying"] if contract else asked
         ctx_symbol = symbol or MARKET_SYMBOL
         (ctx, ctx_err), (rows, ideas_err), (table, fam_err), (ban, ban_err), (found, news_err), (nifty, _) = await asyncio.gather(
@@ -507,14 +606,9 @@ def build_router(idea_store, ban_list_store, *, repo=None, nifty_fn=None, contex
             items["market_trend"] = {**trend_part(None, nifty), "scope": "the whole market (NIFTY)"}
             contract, parts = await contract_parts(contract, items, None if fam_err else table, owner, at)
             items.update(parts)
-        closed = ask_contract.market_note(at)
-        return {"symbol": symbol, "market_symbol": None if symbol else ctx_symbol, "session": day,
+        return {"symbol": symbol, "market_symbol": None if symbol else ctx_symbol,
                 **({"contract": contract["tradingsymbol"], "contract_name": contract.get("name")} if contract else {}),
-                "as_of": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                "data_mode": (f"LAST GOOD values: {closed['note']} (decision support only: MarketMind never places orders)"
-                              if closed else "LIVE session (decision support only: MarketMind never places orders)"),
-                **({"market": closed} if closed else {}),
-                "ai": False, "took_ms": round((clock() - started) * 1000), "items": items}
+                **card_head(day, at, started), "items": items, **({"not_answered": note} if note else {})}
 
     def symbol_of(raw: str | None) -> str | None:
         value = (raw or "").strip().upper()
@@ -534,6 +628,8 @@ def build_router(idea_store, ban_list_store, *, repo=None, nifty_fn=None, contex
     @router.post("/api/ideas/ask")
     async def ask(body: AskBody, http: Request):
         card = await facts(symbol_of(body.symbol), body.question, is_owner(http))
+        if not needs_ai(card):
+            return {"facts": card, "answer": CLARIFY_ANSWER}
         request = {"question": body.question, "facts": card, "symbol": card["symbol"],
                    "conversation_id": body.conversation_id}
         answer = await (ask_fn(request) if ask_fn is not None else aiad_ask(request))
@@ -548,6 +644,9 @@ def build_router(idea_store, ban_list_store, *, repo=None, nifty_fn=None, contex
 
         async def events():
             yield sse({"type": "facts", "facts": card})
+            if not needs_ai(card):   # T-3808: a clarifying question or nothing to explain: no AI turn
+                yield sse({"type": "done", "available": True, "clarify": True, "provider": None, "withheld": None})
+                return
             relayed = False
             try:
                 async for event in (ask_stream_fn or aiad_ask_stream)(request):

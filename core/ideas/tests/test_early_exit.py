@@ -14,7 +14,7 @@ import yaml
 
 from ideas import alert_budget
 from ideas.ideas import early_exit as ee
-from ideas.ideas import monitor
+from ideas.ideas import monitor, monitor_build, monitor_cards
 from shared.contracts.bar import Bar
 from ideas.tests.test_monitor_links import DAY, _no_gate, at, build, env, position  # noqa: F401
 
@@ -283,7 +283,7 @@ def test_each_cause_fires_once_per_position_and_files_one_action_alert(env):
     rows = store.inbox.select(statuses=["ALERT_ONLY"], limit=50)
     assert len(rows) == 1 and rows[0]["payload"]["event_type"] == ee.EVENT_TYPE
     acfg = alert_budget.load_config()
-    assert alert_budget.tier_of(monitor._alert(rows[0]), acfg) == alert_budget.ACTION
+    assert alert_budget.tier_of(monitor_cards._alert(rows[0]), acfg) == alert_budget.ACTION
     assert "decision support only" in rows[0]["message"] and "no orders placed" in rows[0]["message"]
 
 
@@ -358,7 +358,7 @@ def test_monitor_rows_carry_early_exit_additively_and_alert_is_action_tier(env):
     assert [w["id"] for w in get_body["active"][0]["early_exit"]["active"]] == [ee.TIME_STOP]
     assert get_body["active"][0]["early_exit"]["history"] == []
     assert [a for a in get_body["alerts"] if a["event_type"] == ee.EVENT_TYPE] == []
-    body = asyncio.run(monitor.build_monitor(store, "http://tracker.test", (None, None), _no_gate, now=at("15:00"),
+    body = asyncio.run(monitor_build.build_monitor(store, "http://tracker.test", (None, None), _no_gate, now=at("15:00"),
                                              persist_early_exit=True))   # what the server worker does
     early = body["active"][0]["early_exit"]
     assert [w["id"] for w in early["active"]] == [ee.TIME_STOP] and early["history"][0]["id"] == ee.TIME_STOP

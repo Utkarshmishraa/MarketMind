@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from ideas import clock as clk
 from ideas.api import create_app
-from ideas.ideas import monitor
+from ideas.ideas import monitor, monitor_build, monitor_cards
 from ideas.ideas.lifecycle import Idea
 from shared.session import IST
 from ideas.ideas.store import IdeaStore
@@ -125,7 +125,7 @@ def take_ready(monkeypatch):
 def build(store, now: str):
     # T-442: the bookkeeping (sweep, link lapses, auto-link, link closing) is the server-side worker pass; a GET never
     # writes. These tests drive that pass (bookkeeping=True) and read the body it builds.
-    return asyncio.run(monitor.build_monitor(store, "http://tracker.test", (None, None), _no_gate, now=at(now),
+    return asyncio.run(monitor_build.build_monitor(store, "http://tracker.test", (None, None), _no_gate, now=at(now),
                                              bookkeeping=True))
 
 
@@ -225,7 +225,7 @@ def test_t1311_sl_is_mias_stop_and_your_gtt_stop_is_only_reference(env):
 
 
 def test_alert_projection_preserves_idea_id_for_linked_position_effects():
-    alert = monitor._alert({"event_id": "stop-1", "category": "OPTION_IDEA", "status": "ALERT_ONLY",
+    alert = monitor_cards._alert({"event_id": "stop-1", "category": "OPTION_IDEA", "status": "ALERT_ONLY",
                             "payload": {"event_type": "STOP_HIT", "idea_id": "idea-1"}})
     assert alert["idea_id"] == "idea-1"
 

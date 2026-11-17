@@ -96,28 +96,28 @@ def picks_mod():
 
 
 def test_picks_board_reranks_exactly_at_each_configured_time(tmp_path):
-    picks = picks_mod()
-    cfg = picks.load_config()
+    from ideas.ideas import picks_config, picks_rows, picks_scoring
+    cfg = picks_config.load_config()
     times = [t.strftime("%H:%M") for t in cfg["rescore"]]
     assert times == ["09:30", "09:45", "10:15", "11:00", "12:00", "13:00"]
-    srcs = {(f"S{i}", "BUY"): picks.build_source(
+    srcs = {(f"S{i}", "BUY"): picks_scoring.build_source(
         {"symbol": f"S{i}", "company": "x", "side": "BUY", "family": "BREAKOUT", "score": 90 - i, "distance_atr": 0.3,
          "distance_pct": 0.5, "fno": False, "reasons": [], "levels_if_triggered": {"entry": 100.0, "target": 108.0, "stop": 96.0},
          "contract_to_watch": None}, "BUY", None, [], cfg) for i in range(3)}
     live = {f"S{i}": {"ltp": 99.0, "change_pct": 1.0, "rel_volume": 2.0, "tags": [], "tick_age_s": 1.0, "instrument_token": 7}
             for i in range(3)}
-    state = picks.new_state(TRADING.isoformat())
-    picks.step(state, srcs, {}, live, None, at(TRADING, 9, 20), cfg)           # board formed at 09:20: 09:30.. still ahead
+    state = picks_rows.new_state(TRADING.isoformat())
+    picks_rows.step(state, srcs, {}, live, None, at(TRADING, 9, 20), cfg)           # board formed at 09:20: 09:30.. still ahead
     assert state["done_slots"] == []
     rescores = lambda: sum(1 for e in state["events"] if e["event"] == "RESCORE")  # noqa: E731
     for n, slot in enumerate(times, start=1):
         h, m = (int(x) for x in slot.split(":"))
         before = at(TRADING, h, m) - timedelta(seconds=1)
-        picks.step(state, srcs, {}, live, None, before, cfg)
+        picks_rows.step(state, srcs, {}, live, None, before, cfg)
         assert rescores() == n - 1, f"fired before {slot}"
-        picks.step(state, srcs, {}, live, None, at(TRADING, h, m), cfg)
+        picks_rows.step(state, srcs, {}, live, None, at(TRADING, h, m), cfg)
         assert rescores() == n, f"did not fire at {slot}"
-        picks.step(state, srcs, {}, live, None, at(TRADING, h, m, 30), cfg)   # once only
+        picks_rows.step(state, srcs, {}, live, None, at(TRADING, h, m, 30), cfg)   # once only
         assert rescores() == n
     assert state["done_slots"] == times
 

@@ -2,7 +2,7 @@
 with core's stop 99.90 and T1 142.40 the reward:risk from 134 was about 0.25).
 
 One pure fact, used in two places: the entry card (``plain_facts.plain_block``: the live buy price with its age against
-the card's entry) and your own trade linked or matched to a core idea (``monitor.build_monitor`` active rows: your
+the card's entry) and your own trade linked or matched to a core idea (``monitor_build.build_monitor`` active rows: your
 average fill against the idea's entry). It says how far the price is past core's entry in rupees per unit and per lot,
 as a share of the way from the entry to T1, and the reward:risk to T1 / T2 from that price with core's own stop.
 

@@ -21,7 +21,7 @@ def test_ideas_watch_band_lists_every_recorded_index():
     by = {r["label"]: r for r in levels}
     assert by["NIFTY"]["status"] == "Watch" and by["BANKNIFTY"]["status"] == "Levels missing"
     for root in ("SENSEX", "SENSEX50", "NIFTYFPI"):
-        assert by[root]["status"] == "Not recorded" and by[root]["numbers"] == []
+        assert by[root]["status"] == "Not watched" and by[root]["numbers"] == []
         assert "0" not in by[root]["status"]
 
 

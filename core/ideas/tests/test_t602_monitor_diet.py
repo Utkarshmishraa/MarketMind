@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 
 from ideas.api import create_app
 from shared.contracts import risk_config
-from ideas.ideas import card_risk, liquidity, monitor
+from ideas.ideas import card_risk, liquidity, monitor, monitor_build
 from ideas.ideas.router import monitor_view
 from ideas.ideas.router import shared as router_shared
 from ideas.ideas import read_views
@@ -124,12 +124,12 @@ def test_monitor_sends_an_etag_and_answers_304_with_no_work_when_nothing_changed
     c, store = realistic
     seed(store, lapsed=5, pending=6)
     builds = []
-    real = monitor.build_monitor
+    real = monitor_build.build_monitor
 
     async def counting(*a, **k):
         builds.append(1)
         return await real(*a, **k)
-    monkeypatch.setattr(monitor, "build_monitor", counting)
+    monkeypatch.setattr(monitor_build, "build_monitor", counting)
     first = c.get(MONITOR, params={"view": "desk"})
     assert first.status_code == 200 and first.headers.get("etag"), first.headers
     etag = first.headers["etag"]

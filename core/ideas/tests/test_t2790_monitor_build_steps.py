@@ -22,7 +22,7 @@ from datetime import datetime, timedelta, timezone
 
 from ideas import alert_budget
 from ideas.clock import IST
-from ideas.ideas import monitor
+from ideas.ideas import monitor, monitor_cards
 from ideas.ideas.read_views import _ANNOT_CONFIG
 from ideas.tests.test_monitor_links import DAY, at, env  # noqa: F401  (pytest fixture)
 from ideas.tests.test_t566_monitor_desk_diet import seed_desk
@@ -95,7 +95,7 @@ def test_alert_statistics_read_only_todays_rows_and_count_the_same(env, monkeypa
     monkeypatch.setattr(store.inbox, "select", select)
     cfg = monitor.load_monitoring()
     now = at("11:10")
-    policy, stats = monitor._alert_load(store, cfg, [], [], now, None)
+    policy, stats = monitor_cards._alert_load(store, cfg, [], [], now, None)
     assert policy["enabled"] is True
     ids = {r["event_id"] for r in read}
     # every row of today, none of the earlier sessions; an IST time after 18:30 the day before sorts at or after the
@@ -103,7 +103,7 @@ def test_alert_statistics_read_only_todays_rows_and_count_the_same(env, monkeypa
     assert ids == {"late-yesterday", "utc-midnight", *(f"today-{i}" for i in range(6))}, sorted(ids)
     # the same statistics as over every stored row (the old, unbounded read)
     acfg = alert_budget.load_config()
-    everything = [monitor._alert(r) for r in real_select(statuses=["ALERT_ONLY"], oldest_first=False, limit=10 ** 6)]
+    everything = [monitor_cards._alert(r) for r in real_select(statuses=["ALERT_ONLY"], oldest_first=False, limit=10 ** 6)]
     # my_signals is the Desk's own fact on top (My strategy signals by side, read from the ideas table), not an alert count
     assert stats.pop("my_signals") == {"long": 0, "short": 0}
     assert stats == alert_budget.compute_stats(everything, now, acfg)

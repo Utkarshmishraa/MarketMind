@@ -31,7 +31,7 @@ _log = logging.getLogger(__name__)
 # G7 / time-awareness audit #21: in the closing auction (INDEX close .. F&O close, CAS era 15:15-15:40) F&O still trades,
 # but no live pass ran, so ACTIVE ideas got no stop / target / trail / expiry-week FO.close exit until the next session
 # (and a past-session event is never routed as a live alert). An EXITS-ONLY pass now runs then: this pass's open idea
-# ids (picks.OPEN_STATUSES); _commit saves nothing else, so no new entry is ever made outside LIVE_SESSIONS.
+# ids (picks_rows.OPEN_STATUSES); _commit saves nothing else, so no new entry is ever made outside LIVE_SESSIONS.
 EXITS_ONLY: contextvars.ContextVar[frozenset | None] = contextvars.ContextVar("ideas_exits_only", default=None)
 
 # T-3013: (today, ids of the stored ideas opened before today that have not ended) for the current slow pass; None = no

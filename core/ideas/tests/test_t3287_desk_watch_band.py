@@ -37,8 +37,8 @@ def test_a_list_for_another_session_shows_only_the_levels_and_an_unread_list_say
     other = desk_view.build(monitor_result(), None, None, {**WATCH, "live": {**LIVE, "session_today": False}})
     assert not [r for r in other["rows"] if r["key"].startswith("pick:")]
     levels = [r["key"] for r in other["rows"] if r["key"].startswith("level:")]
-    assert levels[:2] == ["level:NIFTY", "level:BANKNIFTY"]   # T-3660: then every other recorded index, "Not recorded"
-    assert all(r["status"] == "Not recorded" for r in other["rows"] if r["key"] in levels[2:])
+    assert levels[:2] == ["level:NIFTY", "level:BANKNIFTY"]   # T-3660: then every other recorded index, "Not watched"
+    assert all(r["status"] == "Not watched" for r in other["rows"] if r["key"] in levels[2:])
     failed = desk_view.build(monitor_result(), None, None, {"error": "the watch list could not be read (OSError)"})
     assert failed["parts"]["watch"] == {"state": "error", "reason": "the watch list could not be read (OSError)"}
 

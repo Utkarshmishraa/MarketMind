@@ -1,0 +1,177 @@
+"""T-3808 (owner 17 Nov 2026: "tell me about target and sl" was answered about SBIN, with "Price No shares are banned",
+"Newest stories ... [3] ·" and ISO dates): Ask about the owner's own open positions and live ideas, and the clean-text
+rules every Ask answer passes.
+
+* A card whose ``subject`` is ``own`` (core/ideas/ask_subject.py) carries ``positions`` (each open row as the Trades
+  page shows it: entry, now with its time, stop, next target, the target ladder, the money at the stop, what the stop
+  keeps, the state word) and ``live_ideas`` (each open idea's entry, stop and targets). The model explains them in two
+  to four sentences (trade_desk.ASK_OWN_RULES).
+* ``tidy``: an ISO time the model copied is written as the app writes it (Mon 16 Nov, 15:29 IST); a stray citation
+  marker ("[3]", a dangling "·") is removed.
+* ``clumsy``: a facts-card heading leaked into the prose ("Price No shares ...", "Newest stories The library ..."), the
+  same heading twice, or a list marker left in a sentence. A clumsy or failed answer about your own trades is replaced
+  by ``template_sentences``: plain sentences built here in code from the served figures, labelled as MarketMind's own
+  (``CODE_PROVIDER``), never as AI.
+Describes only: nothing here places, sizes or approves a trade, and no sentence tells the owner what to do."""
+from __future__ import annotations
+
+import re
+from datetime import datetime
+from typing import Any
+from zoneinfo import ZoneInfo
+
+IST = ZoneInfo("Asia/Kolkata")
+CODE_PROVIDER = {"name": "marketmind", "model": None, "location": "code",
+                 "label": "Written by MarketMind from the facts above (no AI) · not advice"}
+OWN_SUBJECT = "your open positions and live ideas"
+
+# the facts card's own headings (core/web lib/ask-marketmind.js factRows / FACT_LABEL)
+_HEADINGS = ("Price", "Levels", "Market trend", "Live idea", "Live ideas", "Backtest", "Ban list", "Newest stories",
+             "Your position", "Your positions", "Contract", "Events before expiry", "What must happen", "Whole market",
+             "Facts")
+_HEAD = "|".join(re.escape(h) for h in sorted(_HEADINGS, key=len, reverse=True))
+# a heading glued to the next sentence's first word ("Price No shares", "Newest stories A news story")
+_LEAKED = re.compile(rf"(?:^|[.·:;]\s*|\s)(?:{_HEAD})\s+(?:The|A|An|No|There|It|This|These|Your|MarketMind)\b")
+_HEADING_WORD = re.compile(rf"\b(?:{_HEAD})\b")
+_MARKER = re.compile(r"\s*\[\d+\](?:\s*\[\d+\])*")
+_DANGLING = re.compile(r"(?:\s*[·•|]\s*)+$|^\s*[·•|\-*]\s*")
+_ISO_TIME = re.compile(r"\b(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?")
+
+
+# the Trades page's short contract name (core/web components/trades/trades-words.js shortContract, UI spec TO5)
+_MONTHS = {m.upper(): m for m in ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")}
+_SIDES = {"CE": "Call", "PE": "Put"}
+_WEEKLY = re.compile(r"^(\S+) (\d{1,2})(?:st|nd|rd|th) w ([A-Z]{3}) (\d+(?:\.\d+)?) (CE|PE)\b(.*)$")
+_MONTHLY = re.compile(r"^(\S+) ([A-Z]{3}) (\d+(?:\.\d+)?) (CE|PE)\b(.*)$")
+
+
+def short_contract(name: Any) -> str:
+    """'NIFTY 17th w NOV 25200 CE' -> 'NIFTY 17 Nov 25200 Call'; 'PAGEIND NOV 32000 CE' -> 'PAGEIND Nov 32000 Call'."""
+    text = str(name or "")
+    if (w := _WEEKLY.match(text)) and w[3] in _MONTHS:
+        return f"{w[1]} {int(w[2])} {_MONTHS[w[3]]} {w[4]} {_SIDES[w[5]]}{w[6]}"
+    if (m := _MONTHLY.match(text)) and m[2] in _MONTHS:
+        return f"{m[1]} {_MONTHS[m[2]]} {m[3]} {_SIDES[m[4]]}{m[5]}"
+    return text
+
+
+def is_own(facts: dict[str, Any] | None) -> bool:
+    return isinstance(facts, dict) and facts.get("subject") == "own"
+
+
+def app_time(value: Any) -> str | None:
+    """'Mon 16 Nov, 15:29 IST' (the app's way, lib/ist-format.js) from an ISO time; None when it is not one. A time
+    with no zone is read as IST (the app's stamps without one are IST)."""
+    try:
+        at = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    at = at.replace(tzinfo=IST) if at.tzinfo is None else at.astimezone(IST)
+    return f"{at:%a} {at.day} {at:%b}, {at:%H:%M} IST"
+
+
+def tidy(sentence: str) -> str:
+    """The sentence with ISO times in the app's words and no stray citation markers or dangling separators."""
+    def when(m: re.Match) -> str:
+        return app_time(f"{m.group(1)}T{m.group(2)}{m.group(3) or ''}") or m.group(0)
+    text = _ISO_TIME.sub(when, sentence or "")
+    text = _MARKER.sub("", text)
+    text = _DANGLING.sub("", text)
+    return re.sub(r"\s{2,}", " ", text).strip()
+
+
+def clumsy(sentence: str) -> bool:
+    """A facts-card heading leaked into the prose, or the same heading written twice."""
+    if _LEAKED.search(sentence or ""):
+        return True
+    found = _HEADING_WORD.findall(sentence or "")
+    return len(found) != len(set(found)) and len(found) > 1
+
+
+def _ladder(row: dict[str, Any]) -> dict[str, Any]:
+    """A position row with its target ladder as the target prices and, apart, the ones reached with their time: under
+    a 'target' key each price is read as a target by the figure check (as {price, hit_at} it read as a price)."""
+    ladder = row.get("targets")
+    if not isinstance(ladder, list) or not all(isinstance(t, dict) for t in ladder):
+        return row
+    out = {k: v for k, v in row.items() if k != "targets"}
+    out["targets"] = [t.get("price") for t in ladder if isinstance(t.get("price"), (int, float))]
+    reached = [{"target": t.get("price"), "reached_at": t.get("hit_at")} for t in ladder if t.get("hit_at")]
+    if reached:
+        out["targets_reached"] = reached
+    return out
+
+
+def own_evidence(facts: dict[str, Any], present: dict[str, Any]) -> dict[str, Any]:
+    """The facts of a question about your own trades (the positions and live ideas only), times written as the app
+    writes them."""
+    def walk(v: Any, key: str = "") -> Any:
+        if isinstance(v, dict):
+            return {k: walk(x, k) for k, x in v.items()}
+        if isinstance(v, list):
+            return [walk(x, key) for x in v]
+        if isinstance(v, str) and (key.endswith("_at") or key in ("at", "as_of")):
+            return app_time(v) or v
+        return v
+    out = {name: walk(part) for name, part in present.items() if name in ("positions", "live_ideas")}
+    if isinstance(out.get("positions"), dict):
+        out["positions"] = {**out["positions"], "rows": [_ladder(r) for r in out["positions"].get("rows") or []
+                                                         if isinstance(r, dict)]}
+    return out
+
+
+def _when(value: Any) -> str | None:
+    """An app time from an ISO time, or one already written the app's way."""
+    text = str(value or "")
+    return app_time(text) or (text if text.endswith(" IST") else None)
+
+
+def _fixed(v: Any) -> str | None:
+    return f"{v:,.2f}" if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def _join(parts: list[str | None]) -> str:
+    return ", ".join(p for p in parts if p)
+
+
+def _position_sentence(row: dict[str, Any]) -> str:
+    now = row.get("now") if isinstance(row.get("now"), dict) else {}
+    name = short_contract(row.get("name") or row.get("symbol")) or "Your position"
+    when = _when(now.get("at"))
+    now_text = (f"now {_fixed(now.get('price'))}" + (f" ({now.get('word')}, {when})" if when and now.get("word")
+                                                     else f" ({when})" if when else "")
+                if _fixed(now.get("price")) else None)
+    ladder = [t for t in (_fixed(v) for v in row.get("targets") or []) if t]
+    reached = [t for t in row.get("targets_reached") or [] if isinstance(t, dict)]
+    targets = f"targets {', '.join(ladder)}" if ladder else None
+    if targets and reached:
+        targets += f" ({len(reached)} reached)"
+    risk = row.get("risk") if isinstance(row.get("risk"), dict) else {}
+    head = _join([f"entry {_fixed(row.get('entry'))}" if _fixed(row.get("entry")) else None, now_text,
+                  f"stop {_fixed(row.get('stop'))}" if _fixed(row.get("stop")) else "no stop set",
+                  f"next target {_fixed(row.get('target'))}" if _fixed(row.get("target")) else None, targets])
+    tail = _join([risk.get("text"), f"state: {row.get('word')}" if row.get("word") else None])
+    return f"{name}: {head}" + (f"; {tail}." if tail else ".")
+
+
+def _idea_sentence(row: dict[str, Any]) -> str:
+    name = short_contract(row.get("name") or row.get("symbol")) or "an idea"
+    targets = [t for t in (_fixed(v) for v in row.get("targets") or []) if t]
+    when = _when(row.get("updated_at"))
+    body = _join([f"entry {_fixed(row.get('entry'))}" if _fixed(row.get("entry")) else None,
+                  f"stop {_fixed(row.get('stop'))}" if _fixed(row.get("stop")) else None,
+                  f"targets {', '.join(targets)}" if targets else None,
+                  f"status {str(row.get('status')).lower()}" if row.get("status") else None,
+                  f"as of {when}" if when else None])
+    return f"Live idea {name}: {body}." if body else f"Live idea {name}."
+
+
+def template_sentences(facts_items: dict[str, Any]) -> list[str]:
+    """One plain sentence per open position and live idea, from the served figures only (no AI)."""
+    out = []
+    for name, build in (("positions", _position_sentence), ("live_ideas", _idea_sentence)):
+        part = facts_items.get(name) if isinstance(facts_items, dict) else None
+        for row in (part or {}).get("rows") or [] if isinstance(part, dict) else []:
+            if isinstance(row, dict):
+                out.append(build(row))
+    return out

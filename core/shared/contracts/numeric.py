@@ -29,6 +29,12 @@ def parse_number(value: Any) -> float | None:
     return None if isinstance(value, bool) else to_float(value)
 
 
+def int_or_none(value: Any) -> int | None:
+    """A whole number parsed like ``parse_number``, else None (2.5 is None, never 2)."""
+    number = parse_number(value)
+    return int(number) if number is not None and number == int(number) else None
+
+
 def nice_step(value: float) -> float:
     """The round step (1, 2, 2.5, 5 or 10 times a power of ten) nearest above ``value``; 1.0 for a non-positive one."""
     if value <= 0:
