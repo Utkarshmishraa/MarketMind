@@ -70,7 +70,7 @@ describe('HO2 / HO3 / HO4 / HO7: Trades › Holdings', () => {
     expect(text(html)).toMatch(/BBB .*−30\.0%/);
   });
   it('the review head says when it was built and that its settings are not tested yet, in words', () => {
-    expect(reviewHeadLine({session: '2026-11-13', computed_at: '2026-11-13T16:40:00+05:30'})).toMatch(/settings not tested yet · built Fri 13 Nov close$/);
+    expect(reviewHeadLine({session: '2026-11-13', computed_at: '2026-11-13T16:40:00+05:30'})).toMatch(/^Built from the Fri 13 Nov close; its rules are not back-tested yet\. /);   // T-3811: plain words
   });
   it('the Kite holdings face is Stock · Qty · Value · P&L; the full table keeps every column', () => {
     const face = renderToStaticMarkup(<KiteHoldingsTable rows={ROWS} showRupees face />);

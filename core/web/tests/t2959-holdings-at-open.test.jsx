@@ -36,7 +36,7 @@ function render(atOpen) {
 describe('T-2959 Holdings: expected-open line', () => {
   it('on this PC: the implied open and the served total, the sentence names holdings', () => {
     const line = holdingsAtOpenLine(BLOCK, {showRupees: true});
-    expect(line.text).toBe('open ~+0.6% · At open ≈ +₹1,235');
+    expect(line.text).toBe('GIFT NIFTY points to an open of ~+0.6%; your holdings ≈ +₹1,235 then (estimate)');   // T-3811: what each number is
     expect(line.tone).toBe('up');
     expect(line.title).toContain('your 2 holdings change by about +₹1,235, likely between +₹600 and +₹1,900');
     expect(line.title).toContain('1 holding could not be valued');
@@ -44,7 +44,7 @@ describe('T-2959 Holdings: expected-open line', () => {
   });
   it('rupees hidden on a viewer host: the implied open only', () => {
     const line = holdingsAtOpenLine(BLOCK, {showRupees: false});
-    expect(line.text).toBe('open ~+0.6%');
+    expect(line.text).toBe('GIFT NIFTY points to an open of ~+0.6%');
     expect(line.title).not.toMatch(/₹/);
   });
   it('no estimate or no read: no line', () => {
@@ -54,7 +54,7 @@ describe('T-2959 Holdings: expected-open line', () => {
   });
   it('the Holdings page draws the line in the Kite holdings card, labelled RESEARCH', () => {
     const html = render(BLOCK);
-    expect(html).toMatch(/data-testid="holdings-at-open"[^>]*>open ~\+0\.6%/);
+    expect(html).toMatch(/data-testid="holdings-at-open"[^>]*>GIFT NIFTY points to an open of ~\+0\.6%/);
     expect(html).toContain('RESEARCH');
   });
 });

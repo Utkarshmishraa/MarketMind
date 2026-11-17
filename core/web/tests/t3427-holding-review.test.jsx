@@ -37,8 +37,9 @@ describe('T-3427 holding review cards', () => {
     expect(head).toContain('no day bars stored for NEWCO');
     expect(head).not.toContain('UNCALIBRATED');
     const coch = html(reviewCard(holding('COCHINSHIP', 'HOLD', 'Hold to target'), {account: 'second', at: REVIEW.computed_at}));
-    for (const text of ['Hold to target', '1,066.76 (10.8% under)', '1,538.94 (break-even, +28.7%)', '1,656.70',
-      'median 162 sessions, 75% within 298', '69% within 252 sessions (321 of 466 past starts)', 'Capital Goods', 'RESEARCH']) {
+    // T-3811: the served figures in plain words (what the odds are odds of, what the target level is)
+    for (const text of ['Hold to target', '1,066.76 (10.8% below the price)', '1,538.94, +28.7% (your buy price)', '1,656.70',
+      'median 162 sessions, 75% within 298', 'reached it within a year in 321 of 466 past cases (69%)', 'Capital Goods', 'RESEARCH']) {
       expect(coch).toContain(text);
     }
     expect(head).toMatch(/data-symbol="SHIPWAVES" data-action="EXIT">.*?data-tone="act"/);

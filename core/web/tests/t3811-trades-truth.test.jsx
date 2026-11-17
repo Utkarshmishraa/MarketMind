@@ -19,6 +19,9 @@ const {default: TradesList} = await import('../components/trades/TradesList.jsx'
 const {moveLines, oddsLines} = await import('../components/trades/strategies/recovery-words.js');
 
 const NOW = Date.parse('2026-11-17T08:25:00+05:30');   // Tue 17 Nov 2026, before the open
+// the shell's session answer before the open (core/orchestrator/session_mode.py shape), as in tests/t1098-empty-state
+const PRE_OPEN = {mode: 'PRE_OPEN', trading_day: true, as_of: '2026-11-17T09:05:00+05:30', opens_in_seconds: 600,
+  schedule: {segments: {CM_CAS: {continuous: ['09:15', '15:30']}, FO: {continuous: ['09:15', '15:40']}}}};
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#x27;/g, "'").replace(/\s+/g, ' ').trim();
 
 const NOT_KNOWN = {delta_rupees_1pct: null, theta_session: null, vega: null};
@@ -107,7 +110,7 @@ describe('the open position says what each figure is', () => {
 describe('the KPI strip and the closed list on Open', () => {
   it('Given back says the shown session\'s value, not the before-the-open words, when the strip shows an earlier session', () => {
     const totals = {today: {is_today: false, label: 'Mon 16 Nov'}, week: {to: '2026-11-16', won: 6, lost: 15}};
-    const given = extraKpis({totals, notes: {state: 'ok', given_back: null, best: null}, sessionMode: 'pre_open'}).find(k => k.id === 'givenback');
+    const given = extraKpis({totals, notes: {state: 'ok', given_back: null, best: null}, sessionMode: PRE_OPEN}).find(k => k.id === 'givenback');
     expect(given.value).toBe('₹0');
     expect(given.reason).toBeUndefined();
   });
@@ -129,5 +132,58 @@ describe('the KPI strip and the closed list on Open', () => {
   });
   it('a closed trade with no net says why', () => {
     expect(list('history')).toMatch(/Net not known: no fills-based P&L for this leg/);
+  });
+});
+
+const {coverageLine} = await import('../components/trades/history/history-model.js');
+const {strategyCards, maxLossNote} = await import('../components/trades/strategies/StrategyCard.jsx');
+const {strategyKpis} = await import('../components/trades/strategies/StrategiesView.jsx');
+const {oddsWords, levelWords, stopWords, reviewHeadLine, reviewRows} = await import('../components/portfolio/holding-review.jsx');
+const {holdingsKpis} = await import('../components/portfolio/holdings-template.jsx');
+const {KiteHoldingsTable} = await import('../components/portfolio/PortfolioPage.jsx');
+
+describe('History, Strategies and Holdings in plain words', () => {
+  it('History says what the trade count covers and what each gap means', () => {
+    expect(coverageLine({coverage: {trades: 25, sessions: 2, pnl_unknown: 1, r_unknown: 1}, period: {from: '2026-11-01', to: '2026-11-17'}}))
+      .toBe('25 trades closed on 2 trading days, 1–17 Nov · 1 has no net (fills not read), left out of the rupee figures · 1 had no stop, so its result in R is not known');
+  });
+  const leg = k => ({leg_key: k, ref_kind: 'PERSONAL_LEG', leg_ref: k});
+  const WB = {suggestions: [{suggestion_id: 's1', underlying: 'NIFTY', structure: 'LONG_FUTURE + LONG_PUT', legs: [leg('f'), leg('p')]}],
+    strategies: [], single_legs: [{strategy_id: 'one:f', underlying: 'NIFTY', structure: 'LONG_FUTURE', legs: [leg('f')]},
+      {strategy_id: 'one:p', underlying: 'NIFTY', structure: 'LONG_PUT', legs: [leg('p')]},
+      {strategy_id: 'one:c', underlying: 'NIFTY', structure: 'LONG_CALL', legs: [leg('c')]}]};
+  it('Strategies draws a leg once: a leg on a suggested grouping is not repeated as its own card', () => {
+    expect(strategyCards(WB).map(c => c.id)).toEqual(['s1', 'one:c']);
+  });
+  it('a long future\'s max loss says it is the price going to zero', () => {
+    expect(maxLossNote({structure: 'LONG_FUTURE'}, {max_loss: 1646060}, true, {})).toBe('only if the price fell to zero; see the stress for real moves');
+    expect(maxLossNote({structure: 'LONG_FUTURE + LONG_PUT'}, {max_loss: 4000}, true, {})).toBe('at expiry');
+  });
+  it('the Strategies strip names the underlyings the book total could not include', () => {
+    const risk = {greeks: {by_underlying: [{underlying: 'NIFTY', delta_rupees_1pct: null}, {underlying: 'BANKNIFTY', delta_rupees_1pct: 13353}], total: {delta_rupees_1pct: null}},
+      stress: {}, margin: {second: {state: 'ok', margin: 53702.25, account: {label: 'Account B (main)'}}, primary: {state: 'ok', margin: 1, account: {label: 'Account A'}}}};
+    const kpis = strategyKpis(WB, risk);
+    expect(kpis.find(k => k.id === 'delta').reason).toBe('Not modelled for NIFTY (no usable price), so no total');
+    expect(kpis.find(k => k.id === 'margin').label).toBe('Margin now · Account B (main)');
+  });
+  it('the holding review says what the odds, the target and the stop are', () => {
+    expect(oddsWords('99% within 252 sessions (896 of 905 past starts)')).toBe('reached it within a year in 896 of 905 past cases (99%)');
+    expect(levelWords('1,108.00 (resistance, +1.7%)')).toBe('1,108.00, +1.7% (the next resistance level)');
+    expect(levelWords('929.64 (break-even, +25.8%)')).toBe('929.64, +25.8% (your buy price)');
+    expect(stopWords('1,048.58 (3.8% under)')).toBe('1,048.58 (3.8% below the price)');
+    expect(reviewHeadLine({computed_at: '2026-11-16T19:51:27+05:30'})).toMatch(/^Built from the Mon 16 Nov close; its rules are not back-tested yet\./);
+    expect(reviewRows([{symbol: 'SHIPWAVES', state: 'NO_HISTORY', reasons: ['no day bars stored for SHIPWAVES']}])[0].verdict)
+      .toBe('Not reviewed: no day bars stored for SHIPWAVES');
+  });
+  it('before the open the holdings tiles and the day column say so, never "Not available" or a 0 move', () => {
+    const kite = {valued: [{}], allocation: [{}], total: 100, pnl: 5, pnlPct: 5, dayPct: 0, dayRs: 0, excluded: 0};
+    const tiles = holdingsKpis({kite, kiteAt: null, kiteReason: null, broker: null, needsLook: 0, showRupees: true, closed: true, session: PRE_OPEN});
+    const today = tiles.find(t => t.id === 'today'), needs = tiles.find(t => t.id === 'needs');
+    expect([today.value, needs.value]).toEqual(['Not open', 'Not open']);
+    expect(today.change).toBeTruthy();
+    const rows = [{symbol: 'SBIN', quantity: 56, avgPrice: 938.88, ltp: 1090.5, pnl: 8490.55, dayChangePct: 0}];
+    const html = renderWithQuery(<KiteHoldingsTable rows={rows} showRupees closed preOpen="Market opens at 09:15" />);
+    expect(html).toContain('data-testid="day-before-open"');
+    expect(text(html)).not.toMatch(/\+0\.00/);
   });
 });
