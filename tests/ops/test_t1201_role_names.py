@@ -126,5 +126,5 @@ def test_the_jobs_loop_reads_every_time_from_batches_yaml():
     raw = yaml.safe_load((ROOT / "core" / "config" / "batches.yaml").read_text(encoding="utf-8"))
     assert set(raw["loop"]) == {"batch_slots_ist", "day_hold_start_ist", "retry_hold_start_ist", "start_delay_minutes",
                                 "ban_list_slots_ist", "recorder", "aiad_intake", "combined_oi_slots_ist",
-                                "gift_nifty", "provisional_watchlist"}  # T-1206 intake slots; T-2764 GIFT NIFTY recording
+                                "gift_nifty", "provisional_watchlist", "stale_rebuild"}  # T-1206 intake slots; T-2764 GIFT NIFTY recording
     # window; owner 11 Nov 2026 provisional next-session list (schedule anchors only, see jobs._provisional_schedule)
