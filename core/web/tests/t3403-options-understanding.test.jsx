@@ -38,7 +38,7 @@ describe('T-3403 What to check now: four plain lines from the served facts', () 
     const out = checkNow({...base, meter, near: near({LONG_BUILDUP: [25050, 25100]})});
     expect(out.lean).toBe('up');
     expect(out.lines.map(l => l.label)).toEqual(['Lean', 'Strength', 'Levels', 'Buying options']);
-    expect(lineOf(out, 'lean')).toBe('NIFTY leans up: direction score 66 of 100 (50 = neutral), untested; its inputs vote 2 up · 1 neutral.');
+    expect(lineOf(out, 'lean')).toBe('NIFTY leans up: direction score 66 of 100 (50 = neutral), untested; it leans up at 60 or more, down at 40 or less; its inputs, the near-price signals among them, vote 2 up · 1 neutral.');
     expect(lineOf(out, 'strength')).toBe('New positions near the price agree (they lean up); puts vs calls 1.12 over all recorded strikes (more puts open).');
     expect(lineOf(out, 'levels')).toBe(LEVELS);
     expect(lineOf(out, 'buying')).toBe(BUYING);
@@ -49,7 +49,7 @@ describe('T-3403 What to check now: four plain lines from the served facts', () 
     const meter = directionMeter('NIFTY', decision('BEARISH', 31, [vote('pcr_oi', -1), vote('writer_pressure', -1), vote('underlying_alphatrend', 1)]));
     const out = checkNow({...base, meter, near: near({LONG_BUILDUP: [25050]})});
     expect(out.lean).toBe('down');
-    expect(lineOf(out, 'lean')).toBe('NIFTY leans down: direction score 31 of 100 (50 = neutral), untested; its inputs vote 1 up · 2 down.');
+    expect(lineOf(out, 'lean')).toBe('NIFTY leans down: direction score 31 of 100 (50 = neutral), untested; it leans up at 60 or more, down at 40 or less; its inputs, the near-price signals among them, vote 1 up · 2 down.');
     expect(lineOf(out, 'strength')).toBe('New positions near the price lean up, against the score; puts vs calls 1.12 over all recorded strikes (more puts open).');
   });
 
@@ -59,7 +59,7 @@ describe('T-3403 What to check now: four plain lines from the served facts', () 
     expect(mixed.lean).toBe('mixed');
     const out = checkNow({...base, meter, near: mixed, closed: true, expiry: {...EXPIRY, isExpiryDay: true}});
     expect(out.lean).toBe('neutral');
-    expect(lineOf(out, 'lean')).toBe('NIFTY has no clear lean: direction score 50 of 100 (50 = neutral), untested; its inputs vote 1 up · 1 down.');
+    expect(lineOf(out, 'lean')).toBe('NIFTY has no clear lean: direction score 50 of 100 (50 = neutral), untested; it leans up at 60 or more, down at 40 or less; its inputs, the near-price signals among them, vote 1 up · 1 down.');
     expect(lineOf(out, 'strength')).toMatch(/^New positions near the price show no clear lean; /);
     expect(lineOf(out, 'buying')).toMatch(/^Expiry today: option prices and volatility are unstable with under 1 day left\. Straddle premium at the nearest strike · 215\.4 pts/);
     expect(out.note).toMatch(/^Market closed: the last session's readings\./);
@@ -103,7 +103,7 @@ describe('T-3403 the page: summary first, a meaning line on every card, no term 
     expect(cards[0].urgency).toBe('act');
     expect(cards[0].calm).toBe(true);   // first, but no "Act now" word: nothing to act on of its own
     const f = face(cards[0]);
-    expect(f).toContain('NIFTY leans up: direction score 66 of 100');
+    expect(f).toContain('NIFTY 50 leans up: direction score 66 of 100');   // T-3813: the one display name
     expect(f).toContain('Most calls open at 25,200 (190 pts up), most puts at 24,900 (110 pts down), max pain 24,950.');
     expect(f).toMatch(/Straddle premium at the nearest strike · 215\.4 pts/);
     expect(text(renderWithQuery(<>{cards[0].detail}</>))).toMatch(/not yet tested on past data/);

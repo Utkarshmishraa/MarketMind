@@ -44,7 +44,7 @@ describe('T-996 direction meter model', () => {
 
   it("places the service's score on the scale and keeps the service's own word (never re-derived)", () => {
     const m = directionMeter('FINNIFTY', BULL);
-    expect(m).toMatchObject({name: 'FIN NIFTY', score: 80, at: 79.8, word: 'Leans up', tone: 'bull', lean: 'up', cuts: {up: 60, down: 40}});
+    expect(m).toMatchObject({name: 'Fin NIFTY', score: 79.8, at: 79.8, word: 'Leans up', tone: 'bull', lean: 'up', cuts: {up: 60, down: 40}});
     expect(m.time).toMatch(/^\d\d:\d\d$/);
     // the word follows the served direction even where the score alone would say otherwise
     expect(directionMeter('NIFTY', decision(62, 'NEUTRAL', [])).word).toBe('Neutral');
@@ -53,7 +53,7 @@ describe('T-996 direction meter model', () => {
   });
 
   it('a failed, loading or empty read shows no marker and says why', () => {
-    expect(directionMeter('BANKNIFTY', {data: null, error: 'HTTP 503', loading: false})).toMatchObject({name: 'BANK NIFTY', at: null, word: 'No reading', reason: 'not read: HTTP 503'});
+    expect(directionMeter('BANKNIFTY', {data: null, error: 'HTTP 503', loading: false})).toMatchObject({name: 'Bank NIFTY', at: null, word: 'No reading', reason: 'not read: HTTP 503'});
     expect(directionMeter('NIFTY', {data: null, error: '', loading: true})).toMatchObject({at: null, word: 'Loading'});
     expect(directionMeter('NIFTY', {data: {direction: 'BULLISH'}, error: '', loading: false})).toMatchObject({at: null, word: 'No reading'});
   });
@@ -75,10 +75,10 @@ describe('T-996 Direction by index card', () => {
   it('the face: each index with its word, a marker at its score, and the untested label', () => {
     const html = renderToStaticMarkup(<DirectionMeters meters={meters} />);
     const face = text(html);
-    expect(face).toMatch(/NIFTY Neutral/);
-    expect(face).toMatch(/BANK NIFTY Leans down/);
-    expect(face).toMatch(/FIN NIFTY Leans up .*4 up · 1 down · 1 neutral/);
-    expect(face).toMatch(/MIDCAP No reading not read: HTTP 503/);
+    expect(face).toMatch(/NIFTY 50 Neutral/);
+    expect(face).toMatch(/Bank NIFTY Leans down/);
+    expect(face).toMatch(/Fin NIFTY Leans up .*4 up · 1 down · 1 neutral/);
+    expect(face).toMatch(/Midcap NIFTY No reading not read: HTTP 503/);
     expect(face).toMatch(/Information only: not yet tested on past data/);
     expect(html).toContain('left:79.8%');
     expect((html.match(/data-lean="/g) || []).length).toBe(METER_INDICES.length);   // T-3799: one per index of the list
@@ -86,7 +86,7 @@ describe('T-996 Direction by index card', () => {
 
   it("the drawer: every input's vote and the served cut-offs", () => {
     const body = text(renderToStaticMarkup(<DirectionDetail meters={meters} />));
-    expect(body).toMatch(/FIN NIFTY : Leans up, score 80 of 100/);
+    expect(body).toMatch(/Fin NIFTY : Leans up, score 79.8 of 100/);
     expect(body).toMatch(/leans up at 60 or more, down at 40 or less/);
     expect(body).toMatch(/Option writers near the price: up/);
     expect(body).toMatch(/no primary source/);
@@ -98,7 +98,7 @@ describe('T-996 Direction by index card', () => {
       renderers: FIXTURE_RENDERERS, staleAfter: F.CONTEXT_CONFIG.stale_after_seconds, placed: true};
     const card = optionsScreen({...base, data: {...SCREEN_DATA, direction: {FINNIFTY: BULL}}}).cards.find(c => c.id === 'direction');
     expect(card).toMatchObject({title: 'Direction by index', urgency: 'info'});
-    expect(text(renderToStaticMarkup(<>{card.body}</>))).toMatch(/FIN NIFTY Leans up/);
+    expect(text(renderToStaticMarkup(<>{card.body}</>))).toMatch(/Fin NIFTY Leans up/);
     expect(optionsScreen({...base, data: SCREEN_DATA}).cards.some(c => c.id === 'direction')).toBe(false);
   });
 });

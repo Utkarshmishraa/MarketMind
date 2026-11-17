@@ -6,7 +6,8 @@ import EmptyState from '@/components/ui/EmptyState';
 import { DASH, enumLabel, isNum, lakhs, price, strike as fmtStrike } from './lib/format';
 import { expiryDay } from './model';
 import { fixed } from '@/lib/ui-core/money.js';
-import { OI_ANALYTICS_PCR5_WINDOW, OI_ANALYTICS_PCR_WINDOW, TIMELINE_PCR_WINDOW, pcrBand } from './lib/labels';
+import { TIMELINE_PCR_WINDOW, pcrBand } from './lib/labels';
+import { PCR_ALL_WORDS, PCR_ATM5_WORDS, WALLS_CAVEAT, pcrWords } from './options-model';
 import { hmText } from '@/lib/market-calendar';
 import { chainWalls } from '@/lib/option-context';
 import { tradingWindow } from '@/lib/trading-window';
@@ -275,7 +276,9 @@ export function StrikeOiBars({ rows, atm, spot, maxPain, mode, range, symbol }) 
 
 function wallSub(wall) {
   if (!wall) return DASH;
-  return `OI ${lakhs(wall.oi)} units · ${enumLabel(wall.strength)}${isNum(wall.margin) ? ` (margin ${wall.margin}% to runner-up ${fmtStrike(wall.runnerUp)})` : ''}`;
+  // T-3813: "1.25 Cr open · weak lead, 12.9 % more than 25200" (was "OI 1.25 Cr units · Weak (margin 12.9% to runner-up 25200)")
+  const lead = String(enumLabel(wall.strength) || '').toLowerCase();
+  return `${lakhs(wall.oi)} open${lead && lead !== '—' ? ` · ${lead} lead` : ''}${isNum(wall.margin) ? `, ${wall.margin} % more than ${fmtStrike(wall.runnerUp)}` : ''}`;
 }
 
 /** Owner 16 Nov 2026 (Option chain item 9): the OI charts side by side where the room allows (each capped at
@@ -309,14 +312,17 @@ export function OiSymbolBlock({ symbol, data, error, loading, session, now }) {
       <DataStateBar data={data} error={error} loading={loading} session={session} now={now}
         extra={<OiChangeState status={d.oi_change_status} session={session} />} />
       <div className={s.stats}>
-        <Stat label={`Put / call ratio (PCR) · ${OI_ANALYTICS_PCR_WINDOW}`} value={fixed(d.pcr, 2)} tone={pt.tone}
-          sub={`${pt.text} · ATM ±5 PCR ${fixed(d.pcr_atm_5, 2)} (${OI_ANALYTICS_PCR5_WINDOW})`} />
-        <Stat label="OI share (calls : puts)" value={oiShareText(pressure) || DASH}
-          sub={oiShareText(pressure) ? `share of open OI (${OI_ANALYTICS_PCR_WINDOW}); OI does not show who wrote or holds it` : 'Not reported'} />
-        <Stat label="Largest put OI" value={walls.put ? `${fmtStrike(walls.put.strike)} PE` : DASH} sub={wallSub(walls.put)} />
-        <Stat label="Largest call OI" value={walls.call ? `${fmtStrike(walls.call.strike)} CE` : DASH} sub={wallSub(walls.call)} />
+        {/* T-3813 (owner 17 Nov 2026: the top tiles said "positions", these said "OI", "PCR", "ATM ±20" for the same
+            figures): the page's one vocabulary (options-model: Puts vs calls over all recorded strikes, Most put / call
+            positions at); the terms are explained once, in the page's glossary */}
+        <Stat label={`Puts vs calls · ${PCR_ALL_WORDS}`} value={fixed(d.pcr, 2)} tone={pt.tone}
+          sub={[pcrWords(d.pcr), isNum(d.pcr_atm_5) ? `${PCR_ATM5_WORDS}: ${fixed(d.pcr_atm_5, 2)}` : ''].filter(Boolean).join(' · ') || DASH} />
+        <Stat label="Share of open positions" value={oiShareText(pressure) || DASH}
+          sub={oiShareText(pressure) ? `over ${PCR_ALL_WORDS}` : 'Not reported'} />
+        <Stat label="Most put positions at" value={walls.put ? fmtStrike(walls.put.strike) : DASH} sub={wallSub(walls.put)} />
+        <Stat label="Most call positions at" value={walls.call ? fmtStrike(walls.call.strike) : DASH} sub={wallSub(walls.call)} />
       </div>
-      {walls.caveat ? <p className={s.caveat}>{walls.caveat}</p> : null}
+      {walls.put || walls.call ? <p className={s.caveat}>{WALLS_CAVEAT}</p> : null}
       <ChartPair>
       <Panel title={`${symbol} intraday OI timeline (ATM ±20 strikes)`}
         actions={<BtnGroup label="Timeline mode" value={mode} onChange={setMode} options={[['total', 'Total'], ['change', 'Change'], ['diff', 'Net diff']]} />}>

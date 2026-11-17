@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import s from './MarketInsight.module.css';
+import { indexName } from '@/lib/indices';
 import AtmSignalsTable from './AtmSignalsTable';
 import { cleanCandles } from './CandlesChart';
 import PairedChart from '@/components/chart/PairedChart';
@@ -51,7 +52,7 @@ export function OptionChartView({ symbol, setSymbol, optionType, setOptionType, 
       <Panel title="Option chart" actions={<span className="ui-chip" data-tone="ok">5-MIN CANDLES</span>}>
         <div className={s.headerGroup}>
           <span className={s.tiny}>Index:</span>
-          <BtnGroup label="Option chart index" value={symbol} onChange={setSymbol} options={SYMBOLS.map(x => [x, x])} />
+          <BtnGroup label="Option chart index" value={symbol} onChange={setSymbol} options={SYMBOLS.map(x => [x, indexName(x)])} />
           <span className={s.tiny}>Option:</span>
           <BtnGroup label="Option side" value={optionType} onChange={setOptionType} options={[['CE', 'Calls (CE)'], ['PE', 'Puts (PE)']]} />
         </div>

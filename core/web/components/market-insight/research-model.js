@@ -18,7 +18,7 @@ import {orderedSections} from '@/lib/urgency';
 import {RELAY} from './lib/api';
 import {ideasBaseUrl} from '@/lib/backend-transport';
 import {indexEntry} from './lib/index-list';
-import {indexEntry as oneIndex, optionExchange} from '@/lib/indices.js';
+import {indexEntry as oneIndex, indexName, optionExchange} from '@/lib/indices.js';
 
 export const RESEARCH_PAGE = 'research';
 export const DEFAULT_SYMBOL = 'NIFTY';
@@ -44,7 +44,7 @@ export function researchSymbol(raw, indices = null) {
   // BFO, never the NSE default a stock gets
   const known = kind === 'index' ? oneIndex(symbol) : null;
   const exchange = listed?.exchange || known?.exchange || 'NSE';
-  return {symbol, kind, label: index?.label || listed?.label || symbol, exchange,
+  return {symbol, kind, label: kind === 'index' ? indexName(symbol, index?.label || listed?.label || symbol) : symbol, exchange,
     optionExchange: kind === 'index' ? optionExchange({exchange}) : null,
     recorded: kind === 'index' ? (listed ? listed.recorded : true) : false};
 }
@@ -65,17 +65,14 @@ export function researchFromParams(params = {}) {
   return {symbol: subject.symbol};
 }
 
-// T-2507 L (owner 31 Oct): the ONE index picker of the Options page, in plain short names (was two pair switches and a
-// context switch); a symbol not named here keeps its Charts label
-export const PICKER_LABELS = Object.freeze({NIFTY: 'NIFTY', BANKNIFTY: 'BANK NIFTY', FINNIFTY: 'FIN NIFTY', MIDCPNIFTY: 'MIDCAP'});
-
-/** The picker: every index of the shared list as a button (owner 16 Nov 2026: each one, recorded or not; while the list is
+/** The picker: every index of the shared list as a button, named by its one display name (T-3813: lib/indices.js indexName;
+ *  owner 16 Nov 2026: each one, recorded or not; while the list is
  *  unread the Charts index names), and stocks of the loaded ticker universe matching the typed text. */
 export function symbolPicks({universe = null, query = '', limit = 12, indices = null} = {}) {
   const typed = String(query || '').trim();
   return {
     indices: (indices || INDICES.map(i => ({...i, recorded: true})))
-      .map(i => ({symbol: i.symbol, label: PICKER_LABELS[i.symbol] || i.label, recorded: i.recorded !== false})),
+      .map(i => ({symbol: i.symbol, label: indexName(i.symbol, i.label), recorded: i.recorded !== false})),
     stocks: typed ? stockChoices(universe || {}, typed, limit) : [],
   };
 }
@@ -94,7 +91,7 @@ export function ideaResult(idea = {}) {
   if (!open && hit) parts.push(`${hit} target${hit > 1 ? 's' : ''} reached`);
   if (legs.length) parts.push(`${signedNumber(total)}% booked`);
   else if (!open) parts.push('no exit recorded');
-  return {text: parts.join(' · '), open, tone: legs.length ? (total > 0 ? 'win' : total < 0 ? 'loss' : 'flat') : open ? 'open' : 'flat'};
+  return {text: parts.join(' · '), open, tone: legs.length ? (total > 0 ? 'win' : total < 0 ? 'loss' : 'flat') : open ? 'open' : 'none'};
 }
 
 /** Does this idea belong to the symbol (a stock idea on it, or an option idea on its underlying)? */
@@ -109,8 +106,14 @@ export function ideasLead(rows = []) {
   const open = rows.filter(r => r.result.open).length;
   const closed = rows.filter(r => !r.result.open);
   const n = tone => closed.filter(r => r.result.tone === tone).length;
-  const ended = [n('win') ? `${n('win')} booked a gain` : '', n('loss') ? `${n('loss')} a loss` : '',
-    closed.length - n('win') - n('loss') ? `${closed.length - n('win') - n('loss')} no gain or loss recorded` : ''].filter(Boolean).join(', ');
+  // T-3813 (17 Nov 2026: "of 4 closed: 4 no gain or loss recorded"): a closed idea with no exit on paper says its result
+  // was not recorded; one with exits that netted 0 broke even
+  const none = closed.length - n('win') - n('loss') - n('flat');
+  if (closed.length && none === closed.length) {
+    return [open ? `${open} open now` : 'None open now', `${closed.length} closed, no paper result recorded`].join(' · ');
+  }
+  const ended = [n('win') ? `${n('win')} booked a gain` : '', n('loss') ? `${n('loss')} a loss` : '', n('flat') ? `${n('flat')} broke even` : '',
+    none ? `${none} with no paper result recorded` : ''].filter(Boolean).join(', ');
   return [open ? `${open} open now` : 'None open now', closed.length ? `of ${closed.length} closed: ${ended}` : ''].filter(Boolean).join(' · ');
 }
 
@@ -137,7 +140,7 @@ export function ideasSection({subject, ideas = null}) {
 
 /** The named slot for "Ask about this" (T-2450 chat, opened with the mm:ask event). */
 export function askSection({subject}) {
-  return {id: 'ask', title: SECTION_TITLES.ask, urgency: 'info', state: 'slot', subject: subject.symbol, reason: ASK_SLOT_TEXT};
+  return {id: 'ask', title: SECTION_TITLES.ask, urgency: 'info', state: 'slot', subject: subject.symbol, label: subject.label || subject.symbol, reason: ASK_SLOT_TEXT};
 }
 
 /**
