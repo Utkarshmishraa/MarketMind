@@ -31,6 +31,7 @@ from datetime import datetime
 from typing import Any
 
 from ideas import desk_view_kinds
+from ideas.clock import ist_hhmm
 from ideas.alerts import lifecycle, needs_you
 from ideas.ideas import desk_action, my_strategies
 from shared.session import IST
@@ -155,7 +156,7 @@ def _changed_words(row: dict) -> str | None:
     at = _parse(row.get("changed_at") or row.get("at"))
     if at is None:
         return None
-    clock = at.astimezone(IST).strftime("%H:%M")
+    clock = ist_hhmm(at)
     ended = row.get("band") == INFO or row.get("part") == needs_you.RUNNING or row.get("status") in ("Missed", "Ended", "Expired")
     return f"at {clock}" if ended else f"since {clock}"
 
