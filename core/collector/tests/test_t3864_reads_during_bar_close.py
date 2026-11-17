@@ -9,6 +9,8 @@ import time
 from datetime import datetime
 from types import SimpleNamespace
 
+import pytest
+
 from collector import loop_slice
 from collector.bars import IST
 from collector.spool import read_ack, replay_spool
@@ -16,7 +18,9 @@ from collector.tests.test_collector import make, run_with, until
 from collector.tests.fake_ticker import ist, random_walk
 from collector.tests.test_service import at, make_engine
 
-SLOW_CLOSE_S = 0.02     # one tick's (one symbol's) simulated bar-close work
+pytestmark = pytest.mark.timing   # T-1709: asserts a wall-clock wait below a bound (one process in the gate)
+
+SLOW_CLOSE_S = 0.02    # one tick's (one symbol's) simulated bar-close work
 READ_WAIT_MAX_S = 0.2   # the old code made a read wait the whole close: 30 x 0.02 s = 0.6 s
 
 
