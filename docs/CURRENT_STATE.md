@@ -26,7 +26,7 @@
 - 17 Nov 11:45 IST · `4bb082c4` · partial: deployed ideas, jobs; waiting for after the session: collector · collector at 4bb082c4; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (114):
+**Open P0/P1 tickets** (115):
 
 - T-3372 P0 (in review): 7 Dec 2026 session rules: 4 UNVALIDATED rows (close time, F&O close method, two windows); read the NSE implem…
 - T-3373 P0 (in progress): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
@@ -53,7 +53,7 @@
 - T-3738 P1 (todo): News facts honest on screen: one symbol rule from the resolver, and an alert when an official source goes emp…
 - T-3740 P1 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
 - T-3741 P1 (todo): Execution cost measured per alert: bid, ask and depth at fire and +10/+30/+60 s, the owner's real fill, and a…
-- … and 89 more (Development page)
+- … and 90 more (Development page)
 
 **Waits on the owner** (5; the Development page's Needs you rule):
 
