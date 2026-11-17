@@ -1,4 +1,4 @@
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel
 
@@ -97,6 +97,7 @@ class Ingestion(BaseModel):
     sourcesCompleted: int = 0
     refreshElapsedSeconds: float = 0
     sources: List[Dict[str, Any]] = []   # T-3609: each official / publisher feed's health (news_reader.source_health)
+    namesNote: Optional[str] = None      # T-3837: the company names for story matching are not current (ai's note)
 
 
 class NewsFreshness(BaseModel):

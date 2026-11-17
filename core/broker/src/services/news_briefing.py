@@ -10,7 +10,8 @@ It is a measurement next to a story, labelled so: it never says the news caused 
 Holdings and live ideas are not here: the browser already holds both from its own private reads, and this read stays free
 of personal data (public in tests/ops/t2508_front_door_public_reads.json). The other direction carries symbols only:
 `push_watch_soon` tells the AI service which stocks' stories to brief ahead, at most once per WATCH_SECONDS, in the
-background, from the stored holdings snapshot (no Kite call) and today's ideas.
+background, from the stored holdings snapshot (no Kite call), the open positions' underlyings and today's ideas; a part
+whose read fails keeps its last good list, labelled with its read time (T-4079).
 
 AI off, slow or without a briefing: "No briefing yet", labelled; the drawer has already opened. Every read is bounded.
 """
@@ -31,7 +32,7 @@ import ai_state
 import shared.session
 from shared.contracts import market_data_client
 from src.core.logging_config import get_logger
-from src.services import ai_gateway
+from src.services import ai_gateway, broker_positions
 
 _log = get_logger("broker.news_briefing", component="NEWS")   # shared.observability transport
 
@@ -229,8 +230,18 @@ def get_briefing(item_id: str, now: datetime | None = None) -> dict:
 
 # ---- which stocks to brief ahead (symbols only) ----
 
+# T-4079: three parts: your holdings (the stored snapshot, no Kite call), your open positions' underlyings (the broker's
+# positions read: off-market its kept answer, no Kite call; in session one read-only GET per WATCH_SECONDS at most) and
+# today's ideas. A part whose read fails keeps its last good symbols, and the push says which parts are kept and since
+# when (the AI service serves that age with the list); a part never read is left out. When no part could be read and
+# none is kept the push is skipped: the AI service keeps its last list instead of being told the list is empty.
+
 _watch_lock = threading.Lock()
 _watch_at = {"last": None}
+_kept_parts: dict[str, tuple[list[str], datetime]] = {}   # part -> (its last good symbols, when they were read)
+WATCH_PARTS = ("holdings", "positions", "ideas")
+_READ_ERRORS = (httpx.HTTPError, OSError, ValueError, KeyError, AttributeError, TypeError,
+                broker_positions.KiteUnconfigured, broker_positions.KiteSessionInvalid, broker_positions.KiteUnavailable)
 
 
 def _idea_symbols() -> list[str]:
@@ -239,7 +250,8 @@ def _idea_symbols() -> list[str]:
     today = datetime.now(IST).date().isoformat()
     response = httpx.get(f"{_base_url()}/api/ideas/list", params={"mode": "live", "limit": 100, "session": today},
                          timeout=IDEAS_TIMEOUT_SECONDS)
-    items = response.json().get("items") if response.status_code == 200 else None
+    response.raise_for_status()   # T-4079: a refused read is a failed read, never "no ideas today"
+    items = response.json().get("items")
     out = []
     for item in items or []:
         if isinstance(item, dict):
@@ -252,25 +264,56 @@ def _idea_symbols() -> list[str]:
 
 
 def _holding_symbols() -> list[str]:
-    from src.services.zerodha_service import _load_snapshot_holdings
+    from src.services.zerodha_service import _load_snapshot_holdings, _snapshot_path
 
+    if not _snapshot_path().exists():   # T-4079: no snapshot is a failed read, never "no holdings"
+        raise FileNotFoundError("holdings snapshot")
     return [str(h.get("symbol")).strip().upper() for h in _load_snapshot_holdings() if h.get("symbol")]
 
 
-def watch_list(*, holdings: Any = None, ideas: Any = None) -> list[str]:
-    """Your stocks and today's ideas' stocks, symbols only. A read that fails leaves its part out."""
-    symbols: list[str] = []
-    for read in (holdings or _holding_symbols, ideas or _idea_symbols):
+def _position_symbols() -> list[str]:
+    """T-4079: the underlyings of the open positions (an option's or future's stock or index, an equity's own symbol)."""
+    body = broker_positions.positions()
+    return [str(row["underlying"]).strip().upper() for row in body.get("open") or []
+            if isinstance(row, dict) and isinstance(row.get("underlying"), str) and row["underlying"].strip()]
+
+
+def watch_list(*, holdings: Any = None, positions: Any = None, ideas: Any = None, now: datetime | None = None) -> dict:
+    """Your stocks, your open positions' underlyings and today's ideas' stocks, symbols only.
+    Returns {"symbols", "kept": [{"part", "as_of"}], "missing": [part]}: a failed read keeps that part's last good list."""
+    wall = now or datetime.now(timezone.utc)
+    symbols: set[str] = set()
+    kept: list[dict] = []
+    missing: list[str] = []
+    reads = {"holdings": holdings or _holding_symbols, "positions": positions or _position_symbols,
+             "ideas": ideas or _idea_symbols}
+    for part in WATCH_PARTS:
         try:
-            symbols += read()
-        except (httpx.HTTPError, OSError, ValueError, KeyError, AttributeError) as exc:
-            _log.info("news_watch_read_failed reason=%s", type(exc).__name__)
-    return sorted(set(symbols))
+            got = sorted(set(reads[part]()))
+        except _READ_ERRORS as exc:
+            _log.info("news_watch_read_failed part=%s reason=%s", part, type(exc).__name__)
+            with _watch_lock:
+                last = _kept_parts.get(part)
+            if last is None:
+                missing.append(part)
+            else:
+                symbols.update(last[0])
+                kept.append({"part": part, "as_of": last[1].astimezone(timezone.utc).isoformat()})
+            continue
+        with _watch_lock:
+            _kept_parts[part] = (got, wall)
+        symbols.update(got)
+    return {"symbols": sorted(symbols), "kept": kept, "missing": missing}
 
 
 def _push_watch() -> None:
+    watch = watch_list()
+    if len(watch["missing"]) == len(WATCH_PARTS):
+        _log.info("news_watch_not_sent reason=no_part_read")   # the AI service keeps its last list
+        return
     try:
-        response = ai_gateway.request("POST", "/v1/news/briefings/watch", json={"symbols": watch_list()}, timeout=AI_TIMEOUT_SECONDS)
+        response = ai_gateway.request("POST", "/v1/news/briefings/watch",
+                                      json={"symbols": watch["symbols"], "kept": watch["kept"]}, timeout=AI_TIMEOUT_SECONDS)
         if response.status_code != 200:
             _log.info("news_watch_refused status=%s", response.status_code)
     except Exception as exc:  # noqa: BLE001 - AI off: stories are then briefed when they are opened, nothing else changes

@@ -154,7 +154,7 @@ export interface FeedView {
   noSources: string;
 }
 
-type Body = NewsPageBody & {reportsTotal?: number; hiddenNotNews?: number; fetchedAt?: string; ingestion?: {refreshing?: boolean; sourceCount?: number; errors?: unknown[]; sources?: unknown[]}};
+type Body = NewsPageBody & {reportsTotal?: number; hiddenNotNews?: number; fetchedAt?: string; ingestion?: {refreshing?: boolean; sourceCount?: number; errors?: unknown[]; sources?: unknown[]; namesNote?: string | null}};
 
 export interface SourceHealthView { id: string; name: string; state: string; line: string; lastItemAt: string | null; lastOkAt: string | null;
   about: string; errors: string[] }
@@ -263,6 +263,8 @@ export function mapFeed(pages: ReadonlyArray<NewsPageBody | undefined>, {region 
   const last = bodies[bodies.length - 1];
   const ingestion = first?.ingestion || null;
   const refreshing = Boolean(ingestion?.refreshing);
+  // T-3837: the AI service says so when the company names stories are matched with are not current
+  const namesNote = typeof ingestion?.namesNote === 'string' && ingestion.namesNote ? ` · ${ingestion.namesNote}` : '';
   return {
     stories: sortStoriesByPublication(filtered).map((s: NewsStory) => mapStory(s, now)),
     loaded: items.length,
@@ -275,7 +277,7 @@ export function mapFeed(pages: ReadonlyArray<NewsPageBody | undefined>, {region 
     // back to 0 re-requested the first page, so 'Load more stories' did nothing.
     nextOffset: Number(last?.page?.nextOffset ?? bodies.reduce((n, body) => n + (Array.isArray(body.items) ? body.items.length : 0), 0)),
     status: refreshing ? 'Checking configured news sources…'
-      : first?.fetchedAt ? `Feed updated ${formatPublishedAt(first.fetchedAt, now)} · ${feedResponseText(ingestion)}`
+      : first?.fetchedAt ? `Feed updated ${formatPublishedAt(first.fetchedAt, now)} · ${feedResponseText(ingestion)}${namesNote}`
         : 'Waiting for the first source response',
     refreshing,
     errors: failedSources(ingestion, first?.fetchedAt),

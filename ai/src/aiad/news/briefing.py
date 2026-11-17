@@ -334,16 +334,36 @@ def _work() -> None:
 
 # ---- ahead of the reader ----
 
-def save_watch(conn: sqlite3.Connection, symbols: list[str], now: datetime) -> int:
+def save_watch(conn: sqlite3.Connection, symbols: list[str], now: datetime, *, kept: list[dict] | None = None) -> int:
+    """``kept`` (T-4079): the parts the broker could not read this time and sent from an earlier read, with that read's time."""
     clean = sorted({str(s).strip().upper() for s in symbols if re.fullmatch(r"[A-Za-z0-9&_. -]{1,40}", str(s).strip())})[:500]
     with conn:
         conn.execute("INSERT OR REPLACE INTO news_watch VALUES (1, ?, ?)", (json.dumps(clean), now.astimezone(UTC).isoformat()))
+        conn.execute("INSERT OR REPLACE INTO news_watch_kept VALUES (1, ?)", (json.dumps(list(kept or [])),))
     return len(clean)
 
 
 def watch_symbols(conn: sqlite3.Connection) -> set[str]:
     row = conn.execute("SELECT symbols_json FROM news_watch WHERE id = 1").fetchone()
     return set(json.loads(row[0])) if row else set()
+
+
+def watch_freshness(conn: sqlite3.Connection, now: datetime) -> dict:
+    """T-4079: how old the watch list is and which of its parts are kept from an earlier read, each with its age in
+    minutes and a plain note (the broker keeps a part's last good names when a read fails, never sends an empty list)."""
+    row = conn.execute("SELECT updated_at FROM news_watch WHERE id = 1").fetchone()
+    kept_row = conn.execute("SELECT kept_json FROM news_watch_kept WHERE id = 1").fetchone()
+    updated_at = row[0] if row else None
+
+    def minutes_since(stamp: str) -> int:
+        return max(0, int((now - datetime.fromisoformat(stamp)).total_seconds() // 60))
+
+    kept = []
+    for part in json.loads(kept_row[0]) if kept_row else []:
+        age = minutes_since(part["as_of"])
+        kept.append({"part": part["part"], "as_of": part["as_of"], "age_minutes": age,
+                     "note": f"Your {part['part']} could not be read just now: the names from {age} min ago are kept."})
+    return {"updated_at": updated_at, "age_minutes": minutes_since(updated_at) if updated_at else None, "kept": kept}
 
 
 def ahead_keys(conn: sqlite3.Connection, now: datetime, *, in_session: bool) -> list[str]:

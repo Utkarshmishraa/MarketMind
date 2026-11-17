@@ -42,6 +42,7 @@ Rules:
 """
 from __future__ import annotations
 
+import functools
 import importlib.util
 import json
 import logging
@@ -59,7 +60,7 @@ from pathlib import Path
 from typing import Callable, Iterator
 
 import shared.session
-from jobs import eligibility
+from jobs import eligibility, plain_output
 from shared.contracts import batch_result as job_result
 from shared.observability.container_stream import RELAYED_ENV
 from jobs import retry_policy
@@ -155,6 +156,23 @@ def _tee(stream, sink, tail: deque, seen: dict | None = None, clock: Callable[[]
         stream.close()
 
 
+def _relay_stdout(stream, sink, relay: plain_output.Relay) -> None:
+    """T-3647: the child's stdout as it arrives, its printed data in words (jobs.plain_output)."""
+    def say(lines: list[str]) -> None:
+        try:
+            for line in lines:
+                sink.write((line + "\n").encode("utf-8", "replace"))
+            sink.flush()
+        except (OSError, ValueError):
+            pass
+    try:
+        for raw in iter(stream.readline, b""):
+            say(relay.feed(raw.decode("utf-8", "replace")))
+    finally:
+        say(relay.close())
+        stream.close()
+
+
 def _session_of(argv: list[str]) -> str:
     for flag in ("--session", "--force-session"):
         if flag in argv and argv.index(flag) + 1 < len(argv):
@@ -176,21 +194,28 @@ def progress_fields(job: str, argv: list[str], ran_s: float, limit_s: float, see
 
 
 def subprocess_executor(job: Job, argv: list[str], timeout: float, *, popen: Callable | None = None,
-                        clock: Callable[[], float] = _time.monotonic,
-                        every_s: float = PROGRESS_EVERY_S) -> tuple[int | None, str | None, str | None]:
+                        clock: Callable[[], float] = _time.monotonic, every_s: float = PROGRESS_EVERY_S,
+                        output_dir: Path | None = None) -> tuple[int | None, str | None, str | None]:
     """Run `python -m module argv` from the core/ folder; output goes to the journal as it arrives. Kills the whole
     process group on timeout. Returns (exit code or None, reason, last lines of stderr). T-4071: while it runs, one
-    plain 'still running' line every ``every_s`` (owner 17 Nov 2026: no job runs without logs)."""
+    plain 'still running' line every ``every_s`` (owner 17 Nov 2026: no job runs without logs). T-3647: its stdout
+    passes through jobs.plain_output (printed data in words; the raw data in ``output_dir/<job>.log``)."""
     env = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, [str(CORE_ROOT), os.getenv("PYTHONPATH")])),
            RELAYED_ENV: "1"}   # T-3417: its stderr reaches ours (below), so the job never mirrors it to PID 1 itself
     posix = os.name == "posix"
     process = (popen or subprocess.Popen)([sys.executable, "-m", job.module, *argv], cwd=CORE_ROOT, env=env,
-                                          start_new_session=posix, stderr=subprocess.PIPE)
+                                          start_new_session=posix, stderr=subprocess.PIPE, stdout=subprocess.PIPE)
     tail: deque = deque(maxlen=STDERR_TAIL_LINES)
     seen: dict = {}
     sink = getattr(sys.stderr, "buffer", None) or open(os.devnull, "wb")
     reader = threading.Thread(target=_tee, args=(process.stderr, sink, tail, seen, clock), daemon=True)
     reader.start()
+    out_reader = None
+    if getattr(process, "stdout", None) is not None:
+        relay = plain_output.Relay(job.name, Path(output_dir) / f"{job.name}.log" if output_dir else None)
+        out_sink = getattr(sys.stdout, "buffer", None) or open(os.devnull, "wb")
+        out_reader = threading.Thread(target=_relay_stdout, args=(process.stdout, out_sink, relay), daemon=True)
+        out_reader.start()
     started = clock()
     try:
         while True:
@@ -214,8 +239,12 @@ def subprocess_executor(job: Job, argv: list[str], timeout: float, *, popen: Cal
             process.kill()
         process.wait()
         reader.join(timeout=5)
+        if out_reader is not None:
+            out_reader.join(timeout=5)
         return None, f"timed out after {int(timeout)}s", "".join(tail)
     reader.join(timeout=5)   # a grandchild still holding stderr open must not hang the chain
+    if out_reader is not None:
+        out_reader.join(timeout=5)
     return code, None if code == 0 else f"exit code {code}", "".join(tail)
 
 
@@ -325,6 +354,8 @@ class Runner:
                  heavy_probe: Callable[[], str | None] = backtest_busy,
                  login_probe: Callable[[], bool | None] = retry_policy.login_verified):
         self.settings = settings
+        if executor is subprocess_executor:   # T-3647: each job's raw printed data beside the state file
+            executor = functools.partial(subprocess_executor, output_dir=Path(settings.state_file).parent / "job-output")
         self.calendar = ExchangeCalendar(settings.calendar_file)
         self.schedule = self.calendar.schedule   # the same schedule + calendar the trading-day answer uses
         self.planner = eligibility.Planner(settings, self.calendar)

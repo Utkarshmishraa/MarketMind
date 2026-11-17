@@ -124,11 +124,54 @@ def test_no_token_or_an_unknown_answer_is_no_briefing_yet(monkeypatch):
     assert nb.get_briefing("a" * 32, AFTER_CLOSE)["status"] == "NOT_YET"
 
 
-def test_the_watch_list_is_symbols_only_and_a_failed_part_is_left_out():
-    def down():
-        raise httpx.ConnectError("x")
-    assert nb.watch_list(holdings=lambda: ["SBIN", "ITC"], ideas=lambda: ["SBIN", "NIFTY"]) == ["ITC", "NIFTY", "SBIN"]
-    assert nb.watch_list(holdings=down, ideas=lambda: ["SBIN"]) == ["SBIN"]
+def _down():
+    raise httpx.ConnectError("x")
+
+
+@pytest.fixture
+def no_kept(monkeypatch):
+    monkeypatch.setattr(nb, "_kept_parts", {})
+
+
+def test_the_watch_list_is_symbols_only_and_a_part_never_read_is_left_out(no_kept):
+    out = nb.watch_list(holdings=lambda: ["SBIN", "ITC"], positions=lambda: [], ideas=lambda: ["SBIN", "NIFTY"])
+    assert out == {"symbols": ["ITC", "NIFTY", "SBIN"], "kept": [], "missing": []}
+    nb._kept_parts.clear()
+    assert nb.watch_list(holdings=_down, positions=_down, ideas=lambda: ["SBIN"]) == {
+        "symbols": ["SBIN"], "kept": [], "missing": ["holdings", "positions"]}
+
+
+def test_t4079_open_positions_underlyings_are_on_the_watch_list(no_kept, monkeypatch):
+    rows = [{"underlying": "RELIANCE", "quantity": 250}, {"underlying": "nifty", "quantity": -75}, {"underlying": None}]
+    monkeypatch.setattr(nb.broker_positions, "positions", lambda: {"open": rows})
+    assert nb._position_symbols() == ["RELIANCE", "NIFTY"]
+    out = nb.watch_list(holdings=lambda: ["ITC"], ideas=lambda: [])
+    assert out["symbols"] == ["ITC", "NIFTY", "RELIANCE"]
+
+
+def test_t4079_a_failed_read_keeps_the_last_good_part_with_its_read_time(no_kept):
+    first = datetime(2026, 11, 18, 4, 0, tzinfo=timezone.utc)
+    nb.watch_list(holdings=lambda: ["ITC"], positions=lambda: ["RELIANCE"], ideas=lambda: ["SBIN"], now=first)
+    out = nb.watch_list(holdings=_down, positions=_down, ideas=_down, now=first + timedelta(minutes=30))
+    assert out["symbols"] == ["ITC", "RELIANCE", "SBIN"] and out["missing"] == []
+    assert out["kept"] == [{"part": p, "as_of": first.isoformat()} for p in ("holdings", "positions", "ideas")]
+
+
+def test_t4079_kite_and_refused_reads_count_as_failed(no_kept, monkeypatch):
+    def unconfigured():
+        raise nb.broker_positions.KiteUnconfigured("no key")
+    monkeypatch.setattr(nb.broker_positions, "positions", unconfigured)
+    assert nb.watch_list(holdings=lambda: [], ideas=lambda: [])["missing"] == ["positions"]
+
+
+def test_t4079_nothing_read_sends_nothing_so_ai_keeps_its_list(no_kept, monkeypatch):
+    sent = []
+    monkeypatch.setattr(nb, "_holding_symbols", _down)
+    monkeypatch.setattr(nb, "_position_symbols", _down)
+    monkeypatch.setattr(nb, "_idea_symbols", _down)
+    monkeypatch.setattr(ai_gateway, "request", lambda *a, **k: sent.append(k) or SimpleNamespace(status_code=200))
+    nb._push_watch()
+    assert sent == []
 
 
 def test_the_push_goes_at_most_once_per_window_in_the_background(monkeypatch):
@@ -145,7 +188,8 @@ def test_the_push_goes_at_most_once_per_window_in_the_background(monkeypatch):
 
 def test_the_pushed_body_holds_symbols_and_nothing_else(monkeypatch):
     sent = {}
-    monkeypatch.setattr(nb, "watch_list", lambda: ["SBIN"])
+    kept = [{"part": "ideas", "as_of": "2026-11-18T04:00:00+00:00"}]
+    monkeypatch.setattr(nb, "watch_list", lambda: {"symbols": ["SBIN"], "kept": kept, "missing": []})
     monkeypatch.setattr(ai_gateway, "request", lambda method, path, **k: sent.update(method=method, path=path, **k) or SimpleNamespace(status_code=200))
     nb._push_watch()
-    assert sent["path"] == "/v1/news/briefings/watch" and sent["json"] == {"symbols": ["SBIN"]}
+    assert sent["path"] == "/v1/news/briefings/watch" and sent["json"] == {"symbols": ["SBIN"], "kept": kept}
