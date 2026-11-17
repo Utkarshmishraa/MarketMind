@@ -12494,7 +12494,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/market_data/settle_reconcile.py, class: DISPLAY, names: ["MAX_EXAMPLES"],
      reason: "how much is shown on screen (rows, characters): no trading value"}
-  - {file: core/market_data/snapshots.py, class: OPERATIONS, names: ["DAY_READ_MAX_ROWS", "MISSED_GAP_MAX", "MISSED_KEEP", "PASS_OFFSET_S"],
+  - {file: core/market_data/snapshots.py, class: OPERATIONS, names: ["DAY_READ_MAX_ROWS", "DAY_READ_RANGES_KEPT", "MISSED_GAP_MAX", "MISSED_KEEP", "PASS_OFFSET_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/trades/api.py, class: OPERATIONS, names: ["_LOOP_SILENCE", "_PERSONAL_SILENCE_MIN"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
