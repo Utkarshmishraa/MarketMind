@@ -269,6 +269,7 @@ def test_review2_non_warm_indices_read_their_chain_once_per_read_point(tmp_path,
 
     def build(hh, mm):
         svc._cache.clear()
+        svc._index_list.reset()   # T-4029: the kept every-index list too (each ManualClock starts its monotonic at 0)
         with clk.use(clk.ManualClock(datetime(2026, 11, 16, hh, mm, tzinfo=IST))):
             return asyncio.run(svc.all_indices())
     build(10, 16)                                        # the 10:15 point: every root read once

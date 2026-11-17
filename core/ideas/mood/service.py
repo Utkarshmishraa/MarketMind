@@ -243,6 +243,12 @@ class MoodService:
         self._chain_reads: dict[str, tuple] = {}   # non-warmed index -> (read point, context, chain, final)
         self._fetched: dict[str, datetime] = {}    # cache key -> when its value was read (a part's own time)
         self._members: dict[str, tuple] = {}       # index -> (day, member list body) / (day, point, None) after a failure
+        # T-4029: the every-index list (GET /mood/indices) is served from its last build while one build replaces it
+        # behind the read, as long as that build still says what a compose of its parts would say now (_still_current)
+        from ideas.read_flights import KeptAnswers
+        self._index_list = KeptAnswers(clk.monotonic, self._ttl, self._index_list_stale_seconds, max_queries=1,
+                                       on_error=lambda exc: _log.warning("mood_indices_rebuild_failed error=%s",
+                                                                         type(exc).__name__))
 
     def _sched(self):
         return self.schedule or shared.session.load()
@@ -653,10 +659,58 @@ class MoodService:
                                        "reason": "not an F&O stock or index"}
 
     async def all_indices(self) -> list[dict]:
+        """Every index's mood. T-4029 (owner 17 Nov 14:12, 'idea page loading too slow': GET /mood/indices 1.0-1.6 s in
+        session, ~22 browser reads per 15 min): each read after ``serve.cache_seconds`` waited for every index to be
+        built again, one after another, behind the alert workers on the one event loop. Now a read inside the cache
+        window is served the kept list (as before); a read after it is served the kept list AT ONCE while one build
+        replaces it behind the read, when (1) it is the same IST day and session state, (2) it is younger than
+        ``freshness.minute_part_stale_seconds`` and (3) every mood in it still says exactly what a compose of its
+        parts would say now (each part's stale flag and read label, the mood's time label, its record point:
+        _still_current). Otherwise the read waits for the build, as before. Each mood keeps its own ``built_at`` and
+        part read times, so a served older list says how old it is."""
+        now = clk.now()
+        hard = (now.astimezone(IST).date().isoformat(), self._in_session(now))
+        hit = self._index_list.peek("all", hard, None)
+        if hit is not None and (hit[0] == "kept" or all(self._still_current(m, now) for m in hit[1])):
+            self._index_list.stats[hit[0]] += 1
+            if hit[0] == "stale":
+                self._index_list.rebuild_behind("all", hard, None, self._build_all_indices)
+            return hit[1]
+        self._index_list.stats["built"] += 1
+        return await self._index_list.build("all", hard, None, self._build_all_indices)
+
+    async def _build_all_indices(self) -> list[dict]:
         out = []
         for root in index_roots():   # one after another: never a burst on market-data
             out.append(await self.index_mood(root))
         return out
+
+    def _index_list_stale_seconds(self) -> float:
+        """How old a kept every-index list may be served while its rebuild runs: the minute parts' own stale rule (in
+        session); never shorter than the cache window (off-market: no stale serving beyond it)."""
+        return max(self._ttl(), float(self.cfg["freshness"]["minute_part_stale_seconds"]))
+
+    def _in_session(self, now: datetime) -> bool:
+        from ideas import market_context as mc
+        return bool(mc.in_session(now, self._sched()))
+
+    def _still_current(self, mood: Any, now: datetime) -> bool:
+        """True when a kept mood says exactly what _finish would say now for the same parts: every part's ``stale``
+        flag and ``read_label``, the mood's ``as_of_label`` / ``market_closed`` and its record's read point. Only the
+        time-dependent fields are re-derived; the parts' readings and the label cannot change without new data."""
+        if not isinstance(mood, dict):
+            return False
+        sched = self._sched()
+        for p in mood.get("parts") or []:
+            at = _parse(p.get("read_at"))
+            if bool(p.get("stale")) != (bool(at) and self._stale(at, p.get("refresh") or MINUTE, now)):
+                return False
+            if p.get("read_label") != (part_read_label(at, now, sched) if at else None):
+                return False
+        label = as_of_label(_parse(mood.get("as_of")), now, sched, stale=bool(mood.get("stale")))
+        if any(mood.get(k) != v for k, v in label.items()):
+            return False
+        return (mood.get("record") or {}).get("point") == self._point_now(now)
 
     async def insights(self) -> dict:
         """The News › Insights page model: every index's mood with its parts and record, the day's news flow by class,
