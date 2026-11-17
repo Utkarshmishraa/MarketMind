@@ -11,7 +11,7 @@
 // Pure: no fetch, storage or clock (the caller passes `now`). Decision support only: nothing here acknowledges, orders
 // or hides an alert.
 import personalAlert from './personal-alert.js';
-import {istClock, istDateKey} from './ist-format.js';
+import {istClock, istDateKey, istDateWeekday} from './ist-format.js';
 
 const NEEDS_YOU_TIERS = new Set(['critical', 'action']);
 const CRITICAL_TIERS = new Set(['critical', 'crit']);
@@ -107,11 +107,15 @@ export function alertsToday(stats) {
 }
 
 /** What arrived since this viewer last looked: `times` = arrival times (epoch ms), `since` = the last look (ms, or null:
- *  never looked, so nothing is new). {count, at: the last look as HH:MM (IST), text: "2 new since HH:MM" | ''}. */
-export function newSince(times, since) {
+ *  never looked, so nothing is new). {count, at: the last look as HH:MM (IST), text: "2 new since HH:MM" | ''}.
+ *  T-3883 (live 17 Nov 11:17: "18 new since 12:34", yesterday's look printed as a time of today): with `now`, a last look
+ *  on an earlier IST day names its day ("since Mon 12:34"); a last look later than now counts nothing. */
+export function newSince(times, since, now = null) {
   if (!Number.isFinite(since)) return {count: 0, at: '', text: ''};
+  if (Number.isFinite(now) && since > now) return {count: 0, at: '', text: ''};
   const count = (Array.isArray(times) ? times : []).filter(t => Number.isFinite(t) && t > since).length;
-  const at = istClock(since);
+  const earlier = Number.isFinite(now) && istDateKey(since) !== istDateKey(now);
+  const at = earlier ? `${istDateWeekday(since).split(' ')[0]} ${istClock(since)}` : istClock(since);
   return {count, at, text: count ? `${count} new since ${at}` : ''};
 }
 

@@ -37,13 +37,13 @@ export const ALERTS_SEEN_KEY = 'mm.alerts.seenAt';
 /**
  * The header strip's Alerts chip: "2 need you", "· 1 new since 10:42" (alerts that arrived after this viewer last opened
  * the rail). `summary` = the Alert box summary ({open, state, times: arrival times of the open alerts}); `seenAt` = ms
- * or null (never opened: nothing is called new).
+ * or null (never opened: nothing is called new); `now` = the header clock (T-3883: an earlier day's look names its day).
  */
-export function alertsChipView(summary, seenAt = null) {
+export function alertsChipView(summary, seenAt = null, now = null) {
   const open = Math.max(0, Number(summary?.open) || 0);
   const state = summary?.state || 'loading';
   const times = Array.isArray(summary?.times) ? summary.times.filter(Number.isFinite) : [];
-  const news = newSince(times, seenAt), fresh = news.count;
+  const news = newSince(times, seenAt, now), fresh = news.count;
   const text = state === 'loading' ? 'Alerts …' : state === 'unreadable' && !open ? 'Alerts not read' : open ? `${open} need${open === 1 ? 's' : ''} you` : 'No alerts';
   return {text, open, tone: Number(summary?.critical) ? 'crit' : open ? 'act' : 'info', fresh: news.text,
     title: `${open ? `${open} alert${open === 1 ? '' : 's'} need${open === 1 ? 's' : ''} you` : 'No alert needs you'}${fresh ? `; ${fresh} arrived since you last looked (${news.at})` : ''}. Click to open the alerts.`};
