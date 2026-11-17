@@ -193,3 +193,28 @@ def test_report_scores_folds_and_walk_forward_selection_out_of_sample(tmp_path, 
     assert wf[0]["chosen"] == rep["baseline"]["trial_id"]         # chosen on the warm-up block only
     assert [w["oos_r"] for w in wf] == [0.05, 0.1, -0.025]
     assert all(x["status"] == "NOT_PROVEN" for x in rep["top"])  # no variant beats the rule in force
+
+
+def test_prepare_on_workers_gives_the_same_items_in_the_same_order_and_says_how_many_workers(capsys):
+    # Owner 17 Nov 2026 22:25: the research loop prepared 236 underlyings on one CPU of 16 for an hour. With workers the
+    # underlyings are prepared in a forked pool; the items are identical and in the same symbol order.
+    from shared.contracts.bar import Bar
+    days = ("2026-11-02", "2026-11-03")
+    rows = []
+    for symbol in ("RELIANCE", "INFY", "TCS", "SBIN", "ITC"):
+        for side, day in zip(("CE", "PE"), days):
+            r = trade(day, symbol=symbol, family="INTRADAY_44EMA_PULLBACK")
+            rows.append({**r, "side": side, "expiry": "2026-11-24", "strike": 1500.0, "contract": f"{symbol} {side}~MODEL"})
+
+    def loader(symbol):
+        start = {d: datetime.fromisoformat(f"{d}T09:15:00+05:30") for d in days}
+        base = 1500 + 10 * len(symbol)
+        return {date.fromisoformat(d): [Bar(start[d] + timedelta(minutes=5 * k), base + k, base + 2 + k, base - 1 + k,
+                                            base + 1 + k, 1000) for k in range(75)] for d in days}
+    one = ps.prepare(rows, loader, 0.065, dev_sessions=list(days))
+    many = ps.prepare(rows, loader, 0.065, dev_sessions=list(days), workers=3)
+    assert many == one and len(one) == 10
+    assert [i["row"]["symbol"] for i in many] == sorted(i["row"]["symbol"] for i in many)
+    err = capsys.readouterr().err
+    assert "prepare: 5 underlyings on 1 worker(s)" in err and "prepare: 5 underlyings on 3 worker(s)" in err
+    assert "prepare 5/5 underlyings" in err

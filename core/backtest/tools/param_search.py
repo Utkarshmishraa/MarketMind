@@ -137,12 +137,41 @@ def cache_loader(root: Path, config: dict) -> Callable[[str], dict]:
     return load
 
 
+_PREP: dict = {}   # the fork pool's shared inputs (fork: nothing pickled in)
+
+
+def _prepare_symbol(symbol: str) -> list[dict]:
+    """One underlying's prepared trades (see ``prepare``); runs inline or in a forked worker."""
+    from backtest.core.engine import expiry_week_cut, premium_bars
+    items, load_bars, rate, minutes = _PREP["by_symbol"][symbol], _PREP["load"], _PREP["rate"], _PREP["minutes"]
+    sessions = load_bars(symbol)
+    out = []
+    for r in items:
+        day = date.fromisoformat(r["session"])
+        bars = sessions.get(day) or []
+        if not bars:
+            continue
+        c = contract_of(r)
+        prem = premium_bars(bars, c, float(r["iv"]), rate, minutes)
+        if r["family"].startswith("INTRADAY"):
+            prem, _ = expiry_week_cut(prem, c, day, minutes)
+        entry_at = datetime.fromisoformat(r["entry_at"])
+        plan_exit = datetime.fromisoformat(r["managed_exit"]["plan_exit_at"])
+        keep = [[int(b.ts.timestamp()), b.open, b.high, b.low, b.close] for b in prem
+                if b.ts + timedelta(minutes=minutes) >= entry_at and b.ts < plan_exit]
+        if keep:
+            out.append({"key": f"{r['symbol']}|{r['entry_at']}|{r['contract']}", "row": slim(r), "bars": keep})
+    return out
+
+
 def prepare(rows: list[dict], load_bars: Callable[[str], dict], rate: float, minutes: int = 5,
-            dev_sessions: Iterable[str] | None = None) -> list[dict]:
+            dev_sessions: Iterable[str] | None = None, workers: int = 1) -> list[dict]:
     """Per development trade: its entry session's premium path (engine model) up to its own plan exit, as compact
     [epoch, o, h, l, c] rows. Refuses a row outside ``dev_sessions`` (defence in depth: the reader already dropped
-    them) and loads bars per symbol only for development trades."""
-    from backtest.core.engine import expiry_week_cut, premium_bars
+    them) and loads bars per symbol only for development trades. Owner 17 Nov 2026 22:25 (the research loop ran on one
+    CPU of 16 for an hour): with ``workers`` > 1 the underlyings are prepared in a forked pool; the result is the same,
+    in the same symbol order, and progress is printed as underlyings finish."""
+    import multiprocessing
     allowed = set(dev_sessions) if dev_sessions is not None else None
     by_symbol: dict[str, list[dict]] = defaultdict(list)
     for r in rows:
@@ -150,26 +179,27 @@ def prepare(rows: list[dict], load_bars: Callable[[str], dict], rate: float, min
             raise ValueError(f"prepare: {r['session']} is not a development session")
         if (r.get("managed_exit") or {}).get("plan_exit_at") and r.get("planned_entry") is not None:
             by_symbol[r["symbol"]].append(r)
-    out = []
-    for k, (symbol, items) in enumerate(sorted(by_symbol.items())):
-        if k % 25 == 0:
-            print(f"prepare {k}/{len(by_symbol)} underlyings", file=sys.stderr, flush=True)
-        sessions = load_bars(symbol)
-        for r in items:
-            day = date.fromisoformat(r["session"])
-            bars = sessions.get(day) or []
-            if not bars:
-                continue
-            c = contract_of(r)
-            prem = premium_bars(bars, c, float(r["iv"]), rate, minutes)
-            if r["family"].startswith("INTRADAY"):
-                prem, _ = expiry_week_cut(prem, c, day, minutes)
-            entry_at = datetime.fromisoformat(r["entry_at"])
-            plan_exit = datetime.fromisoformat(r["managed_exit"]["plan_exit_at"])
-            keep = [[int(b.ts.timestamp()), b.open, b.high, b.low, b.close] for b in prem
-                    if b.ts + timedelta(minutes=minutes) >= entry_at and b.ts < plan_exit]
-            if keep:
-                out.append({"key": f"{r['symbol']}|{r['entry_at']}|{r['contract']}", "row": slim(r), "bars": keep})
+    symbols = sorted(by_symbol)
+    _PREP.update(by_symbol=by_symbol, load=load_bars, rate=rate, minutes=minutes)
+    total, out = len(symbols), []
+    use = max(1, min(int(workers or 1), total)) if "fork" in multiprocessing.get_all_start_methods() else 1
+    print(f"prepare: {total} underlyings on {use} worker(s)", file=sys.stderr, flush=True)
+    try:
+        if use <= 1:
+            parts = map(_prepare_symbol, symbols)
+            pool = None
+        else:
+            from concurrent.futures import ProcessPoolExecutor
+            pool = ProcessPoolExecutor(max_workers=use, mp_context=multiprocessing.get_context("fork"))
+            parts = pool.map(_prepare_symbol, symbols, chunksize=4)
+        for k, part in enumerate(parts, start=1):
+            out.extend(part)
+            if k % 25 == 0 or k == total:
+                print(f"prepare {k}/{total} underlyings", file=sys.stderr, flush=True)
+        if pool is not None:
+            pool.shutdown()
+    finally:
+        _PREP.clear()
     return out
 
 
@@ -539,7 +569,10 @@ def prepare_search(args, config: dict) -> tuple[list[dict], dict]:
     import market_rates
     split = read_split_trades(args.trades, args.family, args.side)
     rate = float(modelled_settings(config).get("risk_free_rate", market_rates.risk_free_rate()))
-    items = prepare(split["rows"], cache_loader(args.root, config), rate, dev_sessions=split["dev_sessions"])
+    from backtest.core.incremental import worker_count
+    workers = worker_count(config) if config else 1   # the backtest's own count: container CPUs and memory (owner 17 Nov)
+    items = prepare(split["rows"], cache_loader(args.root, config), rate, dev_sessions=split["dev_sessions"],
+                    workers=workers)
     meta = {"dev_sessions": split["dev_sessions"], "embargo": split["embargo"], "holdout_from": split["holdout_from"],
             "dropped_not_development": split["dropped_not_development"], "rate": rate,
             "trades_digest": _hash(sorted(i["key"] for i in items))}
