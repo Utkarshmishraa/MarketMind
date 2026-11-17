@@ -423,19 +423,29 @@ def personal_order_history(order_id: str = Query(min_length=1, max_length=32)):
 
 
 @router.get('/kite/margins')
-def kite_margins():
+def kite_margins(account: str | None = Query(default=None, max_length=16)):
     """T-400.1: opening_balance, live_balance, collateral from GET /user/margins/equity; nothing else (M6).
-    The application is reached through loopback or the authenticated private Tailscale Serve endpoint."""
+    The application is reached through loopback or the authenticated private Tailscale Serve endpoint.
+    T-3850: the main book's funds (none asked) or ``?account=``'s, on that account's own key; the answer names the
+    account, and a failure says in plain words which account was not read (never another account's money instead)."""
     from fastapi.responses import JSONResponse
     from shared.contracts.kite_session import kite_login_headers
+    from src.services import kite_auth_service
     from src.services import margins_service as ms
     no_store = {'Cache-Control': 'no-store'}
     try:
-        return JSONResponse(ms.margins(), headers=no_store)
+        which = kite_auth_service.known_account(account) if account else None
+    except kite_auth_service.UnknownAccount as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    try:
+        return JSONResponse(ms.margins(account=which), headers=no_store)
     except ms.MarginsError as error:
         # T-1883: a Kite-login answer is tagged unavailable (live 25 Oct: 63 of 485 server answers counted as 5xx)
         login = kite_login_headers() if error.code in (ms.SESSION_INVALID, ms.UNCONFIGURED) else {}
-        return JSONResponse({'detail': error.code}, status_code=503, headers={**no_store, **login})
+        asked = ms.funds_account(which)
+        return JSONResponse({'detail': error.code, 'account': ms.account_label(asked),
+                             'reason': ms.failure_words(error.code, asked)},
+                            status_code=503, headers={**no_store, **login})
 
 
 @router.get('/kite/trades/history')

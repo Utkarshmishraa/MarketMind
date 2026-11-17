@@ -4,7 +4,8 @@ One Kite call only: GET /user/margins/equity (Kite Connect v3), through the same
 positions (``broker_positions._headers`` / ``_get_json``: ``kite_auth_service`` credentials and the shared
 ``kite_limiter`` budget). Not MCP.
 
-Data minimisation (M6): the answer carries exactly five keys. ``opening_balance``, ``live_balance`` and ``collateral``
+Data minimisation (M6): the answer carries exactly five keys and (T-3850) the account they belong to (id, letter,
+label, role: never a key, secret or token). ``opening_balance``, ``live_balance`` and ``collateral``
 come from Kite's ``data.available``; every other Kite field is dropped. ``collateral`` is kept because, until the
 live machine confirms whether ``opening_balance`` already includes pledged collateral (M8), the Orchestrator uses the
 conservative base ``opening_balance - collateral``.
@@ -45,11 +46,12 @@ UNCONFIGURED = "KITE_NOT_CONFIGURED"
 
 
 class MarginsError(Exception):
-    """Carries one fixed outcome code (never upstream text)."""
+    """Carries one fixed outcome code (never upstream text) and, T-3850, the account whose funds were asked for."""
 
-    def __init__(self, code: str):
+    def __init__(self, code: str, account: str | None = None):
         super().__init__(code)
         self.code = code
+        self.account = account
 
 
 def _timeout() -> float:
@@ -82,45 +84,65 @@ def normalise(data) -> dict:
     return out
 
 
-def _book_key_account() -> str | None:
-    """T-3408: the funds behind Room today and the risk budget are the MAIN BOOK's (T-3391, kite_limits.yaml role book):
-    the book account while its session is stored, else the primary account (one logged-in key runs everything, as
-    market-data's account reads do). Old code: always the primary account, so with account B as the book the day's
-    room was read from account A's funds. None = the primary account (its old call shape)."""
-    from shared.contracts.kite_session import PRIMARY_ACCOUNT, book_account
-    from src.services import kite_auth_service as auth
-    book = book_account().id
-    if book != PRIMARY_ACCOUNT and all(auth.credentials(book)):
-        return book
-    return None
+def funds_account(account: str | None = None) -> str:
+    """T-3408 / T-3850 (17 Nov 2026: with Account B not logged in, Room today and the risk budget silently used Account
+    A's funds under the main book's name): the account whose funds one read is about. The asked account; none asked,
+    the MAIN BOOK's (T-3391, kite_limits.yaml role book). Always that account's own key: with it not logged in (no
+    session stored, or a stored token Kite rejects, T-3851) the read fails for THAT account and says so, never another
+    account's money in its place. Another account's funds are asked for by name (``?account=``) and labelled."""
+    from shared.contracts.kite_session import book_account
+    return account or book_account().id
 
 
-def _read(client: httpx.Client | None) -> dict:
+def account_label(account: str) -> dict:
+    """What the answer says of the account (id, letter, label, role; never a key, secret or token)."""
+    from shared.contracts.kite_session import account_meta
+    return account_meta(account)
+
+
+def failure_words(code: str, account: str | None) -> str:
+    """The plain sentence a failed funds read is shown with (T-3850): which account and why."""
+    label = account_label(funds_account(account))["label"]
+    if code in (SESSION_INVALID, UNCONFIGURED):
+        return f"{label} not logged in: cash not read."
+    return f"{label}: Kite did not return the cash."
+
+
+def _headers_of(account: str) -> dict:
+    """``account``'s own Kite headers. Another account with no session stored is not logged in (SESSION_INVALID);
+    the primary unconfigured stays UNCONFIGURED (a development PC)."""
+    from shared.contracts.kite_session import PRIMARY_ACCOUNT
+    try:
+        return bp._headers(account) if account != PRIMARY_ACCOUNT else bp._headers()
+    except bp.KiteUnconfigured:
+        raise MarginsError(UNCONFIGURED if account == PRIMARY_ACCOUNT else SESSION_INVALID, account) from None
+
+
+def _read(client: httpx.Client | None, account: str | None = None) -> dict:
     from shared.contracts import gateway_reads
-    if client is None and gateway_reads.on():   # T-1555: through the market-data gateway (default off)
-        from src.services import insight_data_client as gw
+    from shared.contracts.kite_session import PRIMARY_ACCOUNT, book_account
+    account = funds_account(account)
+    if client is None and gateway_reads.on() and account == book_account().id:   # T-1555: the gateway (default off)
+        from src.services import insight_data_client as gw   # market-data reads account data on the book's key
         try:
-            return normalise(gw.account("margins"))
+            return {**normalise(gw.account("margins")), "account": account_label(account)}
         except gw.GatewayReadError as error:
             code = {"TOKEN_EXPIRED": SESSION_INVALID, "UNCONFIGURED": UNCONFIGURED}.get(error.status, UNAVAILABLE)
-            raise MarginsError(code) from None
-    account = _book_key_account()
-    try:
-        headers = bp._headers(account) if account else bp._headers()
-    except bp.KiteUnconfigured:
-        raise MarginsError(UNCONFIGURED) from None
+            raise MarginsError(code, account) from None
+    headers = _headers_of(account)
     owned = client is None
     client = client or _new_client()
     try:
-        data = bp._get_json(client, PATH, headers, account) if account else bp._get_json(client, PATH, headers)
+        data = bp._get_json(client, PATH, headers, account) if account != PRIMARY_ACCOUNT \
+            else bp._get_json(client, PATH, headers)
     except bp.KiteSessionInvalid:
-        raise MarginsError(SESSION_INVALID) from None
+        raise MarginsError(SESSION_INVALID, account) from None
     except Exception:  # timeout, network, non-200, non-JSON, non-success: one fixed code, no upstream text
-        raise MarginsError(UNAVAILABLE) from None
+        raise MarginsError(UNAVAILABLE, account) from None
     finally:
         if owned:
             client.close()
-    return normalise(data)
+    return {**normalise(data), "account": account_label(account)}
 
 
 # T-2843 (live 5 Nov 09:17: /kite/margins 514 ms p95 against 500 ms): every read after CACHE_SECONDS waited for Kite.
@@ -138,9 +160,10 @@ def _read(client: httpx.Client | None) -> dict:
 STALE_SECONDS = 120.0
 
 _lock = threading.Lock()
-_cache: dict = {}   # {"at": monotonic seconds, "value": dict} or {"at": ..., "error": code}
-_last_good: dict = {}   # T-3641: {"session": fingerprint, "value": dict}, the last good answer (kept across a failure)
-_refreshing = False
+# T-3850: each account's own held answer ({account: ...}); the book's funds never stand in for another account's
+_caches: dict[str, dict] = {}   # {"at": monotonic seconds, "value": dict} or {"at": ..., "error": code}
+_last_goods: dict[str, dict] = {}   # T-3641: {"session": fingerprint, "value": dict}, kept across a failure
+_refreshing: set[str] = set()
 
 # T-3641 (live Sunday 15 Nov 10:30-10:48 IST: 'kite_margins_read status=SESSION_INVALID' and 'GET /kite/margins answered
 # 503' every 30-90 s): the decisions service's risk reads (risk_budget_router.kept_margins, behind every risk-day /
@@ -174,104 +197,106 @@ def _off_market() -> bool:
 
 
 def clear_cache() -> None:
-    global _refreshing
     with _lock:
-        _cache.clear()
-        _last_good.clear()
-        _refreshing = False
+        _caches.clear()
+        _last_goods.clear()
+        _refreshing.clear()
 
 
-def _outcome(client: httpx.Client | None) -> tuple[dict | None, str | None]:
-    """One Kite read: (value, None) or (None, fixed code); logs the outcome code only."""
+def _outcome(client: httpx.Client | None, account: str) -> tuple[dict | None, str | None]:
+    """One Kite read: (value, None) or (None, fixed code); logs the outcome code and the account id only."""
     try:
-        value = _read(client)
+        value = _read(client, account)
     except MarginsError as error:
-        log.warning("kite_margins_read status=%s", error.code)
+        log.warning("kite_margins_read status=%s account=%s", error.code, account)
         return None, error.code
-    log.info("kite_margins_read status=%s", OK)
+    log.info("kite_margins_read status=%s account=%s", OK, account)
     return value, None
 
 
-def _keep(value: dict | None, code: str | None, at: float, session: str | None) -> None:
+def _keep(value: dict | None, code: str | None, at: float, session: str | None, account: str) -> None:
     """Caller holds ``_lock``."""
-    _cache.clear()
-    _cache.update({"at": at, "value": value} if code is None else {"at": at, "error": code})
-    _cache["session"] = session
+    cache = _caches.setdefault(account, {})
+    cache.clear()
+    cache.update({"at": at, "value": value} if code is None else {"at": at, "error": code})
+    cache["session"] = session
     if code is None:
-        _last_good.clear()
-        _last_good.update({"session": session, "value": dict(value)})
+        _last_goods[account] = {"session": session, "value": dict(value)}
 
 
-def _login_needed(session: str | None) -> dict:
+def _login_needed(session: str | None, account: str) -> dict:
     """Caller holds ``_lock``; a SESSION_INVALID is held off-market: no Kite call. The last good answer of this session,
     labelled, else the fixed code."""
-    if _last_good.get("session") == session and _last_good.get("value"):
-        return {**_last_good["value"], LOGIN_NEEDED: True}
-    raise MarginsError(SESSION_INVALID)
+    last = _last_goods.get(account) or {}
+    if last.get("session") == session and last.get("value"):
+        return {**last["value"], LOGIN_NEEDED: True}
+    raise MarginsError(SESSION_INVALID, account)
 
 
-def _refresh(client: httpx.Client | None, now, session: str | None) -> None:
-    global _refreshing
+def _refresh(client: httpx.Client | None, now, session: str | None, account: str) -> None:
     try:
-        value, code = _outcome(client)
+        value, code = _outcome(client, account)
         with _lock:
-            _keep(value, code, now(), session)
+            _keep(value, code, now(), session, account)
     finally:
         with _lock:
-            _refreshing = False
+            _refreshing.discard(account)
 
 
-def _session() -> str | None:
+def _session(account: str) -> str | None:
     """T-3277 / T-3278: a one-way fingerprint of the Kite session the held answer belongs to (never logged or served),
     so a login (a new access token) never sees a failure held from the session before it. None: not configured or the
     gateway path (T-1555), which keeps its own session."""
     from shared.contracts import gateway_reads
     if gateway_reads.on():
         return None
-    account = _book_key_account()   # T-3408: the session of the key the funds are read on
     try:
-        auth = (bp._headers(account) if account else bp._headers())["Authorization"]
-    except bp.KiteUnconfigured:
+        auth = _headers_of(account)["Authorization"]   # T-3408: the session of the key the funds are read on
+    except MarginsError:
         return None
     import hashlib
     return hashlib.sha256(auth.encode()).hexdigest()
 
 
-def margins(client: httpx.Client | None = None, now=time.monotonic) -> dict:
-    """The five-key answer. Raises MarginsError(code). At most one Kite call per CACHE_SECONDS (errors included).
+def margins(client: httpx.Client | None = None, now=time.monotonic, *, account: str | None = None) -> dict:
+    """The answer of ``account``'s funds (none: the main book's, ``funds_account``), naming the account. Raises
+    MarginsError(code). At most one Kite call per CACHE_SECONDS per account (errors included).
     T-2843: a good answer past CACHE_SECONDS (within the stale window) is served at once while one refresh runs.
     T-3277 / T-3278: so is a held failure of the SAME Kite session (see below)."""
-    global _refreshing
+    account = funds_account(account)
     start = False
-    session = _session()
+    session = _session(account)
     with _lock:
-        if _cache and _cache.get("session") != session:
-            _cache.clear()   # a new login (or a changed configuration): nothing held from before it is served
-        if _cache.get("error") == SESSION_INVALID and _off_market():
-            return _login_needed(session)   # T-3641: one "Kite login needed" state, no Kite call until a login
-        age = now() - _cache["at"] if _cache else None
+        cache = _caches.setdefault(account, {})
+        if cache and cache.get("session") != session:
+            cache.clear()   # a new login (or a changed configuration): nothing held from before it is served
+        if cache.get("error") == SESSION_INVALID and _off_market():
+            return _login_needed(session, account)   # T-3641: one "Kite login needed" state, no Kite call until a login
+        age = now() - cache["at"] if cache else None
         if age is not None and age < CACHE_SECONDS:
-            if "error" in _cache:
-                raise MarginsError(_cache["error"])
-            return dict(_cache["value"])
+            if "error" in cache:
+                raise MarginsError(cache["error"], account)
+            return dict(cache["value"])
         servable = age is not None and age < _stale_seconds()
-        held = dict(_cache["value"]) if servable and "value" in _cache else None
-        held_error = _cache["error"] if servable and "error" in _cache else None
-        if (held is not None or held_error is not None) and not _refreshing:
-            _refreshing = start = True
+        held = dict(cache["value"]) if servable and "value" in cache else None
+        held_error = cache["error"] if servable and "error" in cache else None
+        if (held is not None or held_error is not None) and account not in _refreshing:
+            _refreshing.add(account)
+            start = True
     if held is not None or held_error is not None:
         if start:
-            _spawn(lambda: _refresh(client, now, session))
+            _spawn(lambda: _refresh(client, now, session, account))
         if held_error is not None:
-            raise MarginsError(held_error)
+            raise MarginsError(held_error, account)
         return held
     with _lock:   # nothing servable: this read waits for Kite (one at a time; a waiter reuses a fresh answer)
-        if _cache and now() - _cache["at"] < CACHE_SECONDS:
-            if "error" in _cache:
-                raise MarginsError(_cache["error"])
-            return dict(_cache["value"])
-        value, code = _outcome(client)
-        _keep(value, code, now(), session)
+        cache = _caches.setdefault(account, {})
+        if cache and now() - cache["at"] < CACHE_SECONDS:
+            if "error" in cache:
+                raise MarginsError(cache["error"], account)
+            return dict(cache["value"])
+        value, code = _outcome(client, account)
+        _keep(value, code, now(), session, account)
         if code is not None:
-            raise MarginsError(code)
+            raise MarginsError(code, account)
         return dict(value)
