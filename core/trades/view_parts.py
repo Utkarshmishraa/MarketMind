@@ -174,11 +174,14 @@ def totals(positions: dict, closed: list[dict], account: str | None = None, kite
         today = {**base, "net": parse_number(net.get("value")), "charges": parse_number(net.get("charges")),
                  "trades": t["trades"], "won": t["won"], "lost": t["lost"],
                  "word": _day_word(net), "help": net.get("reason") or net.get("label"), **_m2m(net, kite)}
+        today.update(after_charges(today, net))
     else:
         own = next((a for a in net.get("tracked") or [] if isinstance(a, dict) and a.get("account") == account), {})
-        today = {**base, "net": parse_number(own.get("value")), "charges": None, "trades": t["trades"], "won": t["won"],
+        today = {**base, "net": parse_number(own.get("value")), "charges": parse_number(own.get("charges")),
+                 "trades": t["trades"], "won": t["won"],
                  "lost": t["lost"], "word": _day_word(own),
                  "help": own.get("words") or "This account's own trades today, after charges.", **_m2m(own, kite)}
+        today.update(after_charges(today, own))
     who = {"account": account_meta(account)} if len(kite_session.ACCOUNTS) > 1 else {}
     if not session:
         return {**who, "today": today, "week": {"state": "unreadable", "word": "could not be read",
@@ -191,6 +194,21 @@ def totals(positions: dict, closed: list[dict], account: str | None = None, kite
                      "no net yet (fills not read)." if t["unknown"] else
                      "Closed this week, after charges. Open P&L is apart.")}
     return {**who, "today": today, "week": week}
+
+
+def after_charges(today: dict, net: dict) -> dict:
+    """T-4013 (owner 17 Nov 2026: a true "today after charges" beside the P&L from entry): today's move (``m2m``: Kite's
+    own m2m, else the one worked out from your fills, ``m2m_source``) less today's charges (``charges``: the charges
+    of today's orders of this account, fills_basis.day_net). Either part unknown: no figure, the reason names the part
+    (never a guess); before the day's first positions read: no figure for today."""
+    if net.get("state") == "NO_READ_TODAY":
+        return {"after_charges": None, "after_charges_reason": net.get("reason") or "no positions read yet today"}
+    m2m, charges = parse_number(today.get("m2m")), parse_number(today.get("charges"))
+    if m2m is not None and charges is not None:
+        return {"after_charges": round(m2m - charges, 2), "after_charges_reason": None}
+    missing = ([] if m2m is not None else [f"today's move is not known ({today.get('m2m_reason') or 'not read'})"]) + \
+              ([] if charges is not None else [f"today's charges are not known ({net.get('reason') or 'not worked out'})"])
+    return {"after_charges": None, "after_charges_reason": "; ".join(missing)}
 
 
 M2M_FROM_KITE = "kite"

@@ -120,7 +120,8 @@ describe('TO3 / TO5: short tile labels and short contract names on Trades', () =
       week: {from: '2026-11-16', to: '2026-11-16', net: 10, trades: 1, won: 1, lost: 0}}));
     // T-3811: each label says what the figure covers: the day's P&L, the trades closed this week
     // T-3912: the figure is the P&L from entry (carried legs included), never called the day's P&L
-    expect(tiles.map(t => t.label)).toEqual(['Net P&L from entry · Mon 16 Nov', 'Kite M2M · Mon 16 Nov', 'Open P&L', 'Closed this week, net']);
+    // T-4013: the M2M less today's charges sits beside the M2M
+    expect(tiles.map(t => t.label)).toEqual(['Net P&L from entry · Mon 16 Nov', 'Kite M2M · Mon 16 Nov', 'After charges · Mon 16 Nov', 'Open P&L', 'Closed this week, net']);
     expect(tiles[0].help).toMatch(/^Positions P&L from entry, less charges\. /);
     const live = shortKpiLabels(totalsKpis({state: 'ok', today: {is_today: true, net: 1, m2m: 1}, week: {from: '2026-11-16', to: '2026-11-16', net: 1, trades: 0}}));
     expect(live.slice(0, 2).map(t => t.label)).toEqual(['Net P&L from entry', 'Today (Kite M2M)']);
