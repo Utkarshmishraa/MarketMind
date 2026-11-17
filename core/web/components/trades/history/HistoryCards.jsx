@@ -85,7 +85,7 @@ export function GaveBack({record}) {
     <p className={styles.dim}>Best point of the day: the highest the day&apos;s net reached (on a losing day, the smallest loss). Gave back: from that point to the close.</p>
     {g.rows.length ? <table className={styles.table}>
       <thead><tr><th scope="col">Date</th><th scope="col" className={styles.r}>Best point of the day</th><th scope="col" className={styles.r}>Close</th><th scope="col" className={styles.r}>Gave back</th></tr></thead>
-      <tbody>{g.rows.map(r => <tr key={r.key}><td>{r.date}</td><td className={styles.r}>{r.best}</td><td className={styles.r}>{r.close}</td><td className={styles.r}>{r.gaveBack}</td></tr>)}</tbody>
+      <tbody>{g.rows.map(r => <tr key={r.key}><td>{r.date}</td><td className={styles.r}>{r.best}</td><td className={styles.r}>{r.close}{r.parts ? <><br /><small className={styles.dim} data-testid="gave-back-parts">{r.parts}</small></> : null}</td><td className={styles.r}>{r.gaveBack}</td></tr>)}</tbody>
     </table> : <EmptyState title={g.empty} reason="Each finished session adds one row after the close." />}
     {g.basis ? <p className={styles.dim}>{g.basis}</p> : null}
   </div>;
