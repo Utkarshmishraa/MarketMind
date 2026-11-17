@@ -663,7 +663,16 @@ try {
                         if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
                     }
                     $rest = @($buildServices | Where-Object { $_ -notin $firstPass })
-                    if ($rest.Count -gt 0 -or -not $firstPass) {
+                    if ($script:SessionAtStart -and $rest.Count -gt 0) {
+                        # T-3802 safety review S4: in session one image at a time beside the live stack (BuildKit takes no
+                        # CPU cap; the dependency layers are cached, only the code layer builds; a dependency-lock change
+                        # is refused in session by the session plan, scripts/hotfix_plan.py session_blockers)
+                        Write-Host "In session: building $($rest -join ', ') one image at a time (cached dependency layers, code layer only)." -ForegroundColor Yellow
+                        foreach ($one in $rest) {
+                            & docker @dockerArgs @buildProfile build $one
+                            if ($LASTEXITCODE -ne 0) { throw "docker compose build of $one failed" }
+                        }
+                    } elseif ($rest.Count -gt 0 -or -not $firstPass) {
                         & docker @dockerArgs @buildProfile build @rest
                         if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
                     }

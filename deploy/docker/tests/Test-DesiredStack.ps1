@@ -264,9 +264,10 @@ else:
         $realPs = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'   # not the stub above
         $head = ((& git -C (Join-Path $dockerDir '..\..') rev-parse HEAD) | Out-String).Trim()
         foreach ($cmd in @(@('deploy', $head), @('rollback', $head, 'web'), @('start-desired'), @('deploy', 'collector', $head))) {
-            $env:MM_EVIDENCE_ONLY_ROOT = $ld
+            # a fixed clock off-market (a Saturday): the lock is what refuses here, whatever time the test runs at
+            $env:MM_EVIDENCE_ONLY_ROOT = $ld; $env:MM_TEST_CLOCK = '1'; $env:MM_NOW = '2026-10-24T10:00:00+05:30'
             try { $o = (& $realPs -NoProfile -ExecutionPolicy Bypass -File $mm @cmd 2>&1 | Out-String); $code = $LASTEXITCODE }
-            finally { Remove-Item Env:\MM_EVIDENCE_ONLY_ROOT -ErrorAction SilentlyContinue }
+            finally { Remove-Item Env:\MM_EVIDENCE_ONLY_ROOT, Env:\MM_TEST_CLOCK, Env:\MM_NOW -ErrorAction SilentlyContinue }
             Check "mm $($cmd[0]) $(if ($cmd.Count -gt 1 -and $cmd[1] -eq 'collector') { 'collector ' })while a deploy holds the lock: exit 2, refused before anything" ($code -eq 2 -and $o -match 'T-2442: another deploy is running' -and $o -notmatch 'evidence OK')
         }
     } finally {

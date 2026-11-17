@@ -77,28 +77,78 @@ def test_web_ai_tests_docs_and_config():
     assert touched(reach("core/config/kite_limits.yaml")) == {"web", "broker"}
 
 
-def test_a_data_file_no_source_names_reaches_its_own_service_and_jobs_or_else_every_python_service():
-    assert touched(reach("core/backtest/studies/log.jsonl")) == {"ideas", "jobs"}
-    every = touched(reach("core/shared/table.csv"))
-    assert set(hp.PY_SERVICES) <= every
+def test_what_the_graph_cannot_place_reaches_every_image_that_holds_it():
+    # safety review S3 (fail closed): a data file no source names, a module only loaded by name (importlib)
+    assert touched(reach("core/backtest/studies/log.jsonl")) == set(hp.PY_SERVICES)
+    assert set(hp.PY_SERVICES) <= touched(reach("core/shared/table.csv"))
+    # a detector loaded by name from a registry (research_rules.yaml): every loader counts as importing it
+    sources = {**SOURCES, "core/ideas/detectors/__init__.py": "", "core/ideas/detectors/gap.py": "G = 1\n",
+               "core/backtest/research_rules.py": "import importlib\ndef d(r): return importlib.import_module(r)\n"}
+    registry = {"core/backtest/studies/research_rules.yaml": "- name: GAP\n  detector: ideas.detectors.gap:check\n"}
+    batches = BATCHES + "  - name: rules\n    module: backtest.research_rules\n"
+    assert touched(hp.reached_services(["core/ideas/detectors/gap.py"], sources, batches, data=registry)) == {"ideas", "jobs"}
+    # a module no source and no registry places at all: every Python image (it may be loaded by a name built at run time)
+    lone = {**SOURCES, "core/shared/plugins/x.py": "P = 1\n"}
+    assert touched(hp.reached_services(["core/shared/plugins/x.py"], lone, BATCHES)) == set(hp.PY_SERVICES)
+    # a core note no code reads reaches nothing; one a source names is read at run time
+    assert touched(reach("core/ideas/NOTES.md")) == set()
+    named = {**SOURCES, "core/broker/src/app.py": "HELP = 'help.md'\n"}
+    assert "broker" in touched(hp.reached_services(["core/broker/src/help.md"], named, BATCHES))
+
+
+def test_runtime_docs_env_files_and_compose_overlays_are_placed():
+    context = "core\nre:^docs/designs/[^/]+\\.md$\n"
+    r = hp.reached_services(["docs/designs/ux.md"], SOURCES, BATCHES, context=context)
+    assert touched(r) == set(hp.PY_SERVICES)                     # a runtime doc the context copies into every Python image
+    assert touched(hp.reached_services(["docs/notes.md"], SOURCES, BATCHES, context=context)) == set()
+    compose = ("services:\n  web:\n    environment:\n      PERF_CAPTURE_ENABLED: ${PERF_CAPTURE_ENABLED:-0}\n"
+               "  ideas:\n    environment:\n      MIA_FREEZE_START: ${MIA_FREEZE_START:-}\n  trades:\n    image: t\n")
+    assert touched(hp.reached_services(["deploy/ops.conf"], SOURCES, BATCHES, compose=compose)) == {"web", "ideas"}
+    assert touched(reach("deploy/docker/environments.json")) == set(hp.APP)
+    assert touched(reach("deploy/docker/compose.ai-always.yaml")) == {"ai"}
 
 
 def test_the_build_recipe_reaches_every_image_and_the_collector_has_its_own():
-    assert touched(reach("deploy/docker/compose.yaml")) == set(SERVICES)
+    assert touched(reach("deploy/docker/compose.yaml")) == set(hp.APP)          # the app project's file
+    assert touched(reach("deploy/docker/context-paths.txt")) == set(SERVICES)
     assert touched(reach("deploy/docker/compose.feed.yaml")) == {"collector"}
     assert touched(reach("core/collector/raw_capture.py")) == {"collector"}
 
 
 def test_the_plan_restarts_app_services_and_holds_market_data_and_the_collector():
     r = reach("core/shared/quotes.py", "core/web/app.jsx", "core/collector/raw_capture.py", "core/jobs/loop.py")
-    plan = hp.session_plan(r, [], owner_reason=False)
+    plan = hp.session_plan(r, [], owner_reason=False, partial_ok=True)
     assert plan["restart"] == ["web", "ideas", "jobs"]                        # services.json order
     assert "owner's written reason" in plan["wait"]["market-data"] and "quote stream" in plan["wait"]["market-data"]
     assert "after the session" in plan["wait"]["collector"]
     assert plan["keep"]["broker"] == "no change reaches it"
+    assert plan["old_code"] == {"market-data": ["core/shared/quotes.py"]} and plan["refused"] == []
     with_reason = hp.session_plan(r, [], owner_reason=True)
     assert "market-data" in with_reason["restart"] and "collector" not in with_reason["restart"]
-    assert "collector" in with_reason["wait"]
+    assert "collector" in with_reason["wait"] and with_reason["refused"] == []   # its own file only: not shared
+
+
+def test_a_shared_change_that_would_leave_a_waiting_service_on_old_code_is_refused():
+    # safety review S2: core/shared/quotes.py reaches ideas (restarts) and market-data (waits without the reason)
+    plan = hp.session_plan(reach("core/shared/quotes.py"), [], owner_reason=False)
+    assert plan["restart"] == ["ideas"] and len(plan["refused"]) == 1
+    why = plan["refused"][0]
+    assert why.startswith("market-data would keep running the old code of core/shared/quotes.py while ideas run the new")
+    assert "-OwnerReason" in why and "-PartialDeploy" in why
+    # the collector: shared code with an app service needs the owner's acceptance; the reason does not restart it
+    shared = dict(reach("core/shared/quotes.py"), collector=["core/shared/quotes.py"])
+    plan = hp.session_plan(shared, [], owner_reason=True)
+    assert [r for r in plan["refused"] if r.startswith("collector would keep running the old code")]
+    assert hp.session_plan(shared, [], owner_reason=True, partial_ok=True)["refused"] == []
+
+
+def test_schema_changes_and_dependency_locks_wait_for_the_session_end():
+    blockers = hp.session_blockers(["core/trades/migrations/0007_add.py", "core/requirements/runtime.lock.txt",
+                                    "core/web/package-lock.json", "core/ideas/board.py", "core/trades/tests/test_m.py"])
+    assert len(blockers) == 3 and "schema migration" in blockers[0] and "dependency lock" in blockers[1]
+    assert hp.session_blockers(["core/ideas/store.py"], "+    CREATE TABLE ideas_x (id INTEGER)\n")
+    plan = hp.session_plan(reach("core/web/app.jsx"), [], owner_reason=False, partial_ok=True, blockers=blockers)
+    assert plan["refused"] == blockers                                       # the owner's acceptance does not lift it
 
 
 def test_named_services_restrict_the_plan_and_an_unreached_name_keeps_running():
@@ -140,15 +190,19 @@ def test_the_cli_diffs_each_service_against_the_commit_it_runs(tmp_path):
                                          str(repo), "--sha", head, *extra], capture_output=True, text=True)
     apps = [n for n, s in SERVICES.items() if s.get("project") != "feed" and n != "ai"]
     running = [a for svc in apps for a in ("--running", f"{svc}={base}")]
-    out = run(*running)
-    lines = dict((ln.split("\t", 1)[0], ln) for ln in out.stdout.splitlines() if not ln.startswith(("WAIT", "KEEP")))
+    out = run(*running)                       # the shared quotes.py would leave market-data on old code: refused
+    assert out.returncode == 3 and "REFUSED\tmarket-data would keep running the old code of core/shared/quotes.py" in out.stdout
+    assert "OLD\tmarket-data\tcore/shared/quotes.py" in out.stdout
+    out = run(*running, "--partial")
+    lines = dict((ln.split("\t", 1)[0], ln) for ln in out.stdout.splitlines() if not ln.startswith(("WAIT", "KEEP", "OLD")))
     assert out.returncode == 0, out.stderr
     assert lines["RESTART"] == "RESTART\tweb ideas"
     assert "WAIT\tmarket-data\t" in out.stdout and "KEEP\tbroker\tno change reaches it" in out.stdout
     # web already runs the new commit: nothing of its change is new to it
-    out = run(*running, "--running", f"web={head}")
+    out = run(*running, "--running", f"web={head}", "--partial")
     assert out.stdout.splitlines()[0] == "RESTART\tideas"
-    assert "RESTART\tideas market-data" in run(*running, "--owner-reason").stdout.replace("web ", "")
+    out = run(*running, "--owner-reason")
+    assert out.returncode == 0 and "RESTART\tweb ideas market-data" in out.stdout
     bad = run("--running", "web=0000000000000000000000000000000000000000")
     assert bad.returncode == 2 and bad.stdout.startswith("ERROR\t")              # cannot tell = nothing restarts
 
@@ -161,7 +215,13 @@ def test_mm_deploys_release_and_rolls_back_in_session_through_the_plan():
     body = deploy[i:]
     assert body.index("SessionPlan $full $named -OwnerReason:([bool]$ownReason.Reason)") < body.index("DeployWithSmoke $pos[0] ($plan.Restart -join ',') -Reuse")
     assert "if ($plan.Exit -ne 0) { Say 'refused: the session plan could not tell" in body          # never on a guess
-    assert "nothing to restart in session" in body
+    assert body.index("if ($plan.Exit -eq 3)") < body.index("DeployWithSmoke")                      # refused: nothing restarts
+    assert "-NoGate is off-market only" in body and body.index("-NoGate is off-market only") < body.index("SessionPlan")
+    # safety review S5: never a silent success: nothing restarted = exit 4, partial = exit 5 (the release stops)
+    assert "exit 4" in body and "exit 5" in body and "SessionWaits -sha8" in body
+    release = MM[MM.index("    'release' {"):MM.index("    'push-develop' {")]
+    assert "if ($r -in @(4, 5))" in release and "nothing pushed" in release
+    assert "NOTHING RESTARTED in session" in body
     assert deploy.index("TakeDeployLock") < i and deploy.index("if (-not $ev.Allowed)") < i       # lock and gate first
     rollback = MM[MM.index("    'rollback' {"):MM.index("    'dev' {")]
     assert "SessionPlan $full" in rollback and "DeployWithSmoke $sha ($plan.Restart -join ',') -Reuse" in rollback
@@ -197,3 +257,26 @@ def test_the_hotfix_lane_is_gone_not_aliased():
     assert not any(hasattr(hp, n) for n in ("plan", "refusals", "session_refusals", "services_of", "PY_SUITE", "HOTFIXABLE"))
     commands = (ROOT / "docs" / "COMMANDS.md").read_text(encoding="utf-8")
     assert "| `hotfix" not in commands
+
+
+def test_the_watchdog_reminds_after_the_session_about_services_left_waiting(tmp_path):
+    spec = importlib.util.spec_from_file_location("watchdog_t3802", ROOT / "deploy" / "docker" / "watchdog.py")
+    wd = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(wd)
+    smoke = tmp_path / "deploy-smoke"
+    smoke.mkdir()
+    assert wd.session_wait_actions(smoke, freeze_held=False) == []                    # nothing waiting
+    (smoke / wd.SESSION_WAITS_FILE).write_text(json.dumps({"sha8": "abcd1234ef", "services": ["market-data", "collector"],
+                                                          "at": "2026-11-17 10:05"}), encoding="utf-8")
+    assert wd.session_wait_actions(smoke, freeze_held=True) == []                     # in session: no reminder yet
+    [row] = wd.session_wait_actions(smoke, freeze_held=False)
+    assert row["action"] == "report" and row["action"] in wd.INCIDENT_ACTIONS        # an incident row, plain words
+    assert "market-data, collector still run an older commit" in row["reason"]
+    assert "scripts\\mm.ps1 deploy abcd1234 market-data" in row["reason"] and "deploy collector abcd1234" in row["reason"]
+    mm = MM[MM.index("function SessionWaits"):MM.index("function DeployCollector")]
+    assert "session-waits.json" in mm and "-notin $Covered" in mm
+    assert "SessionWaits -Covered $covered" in MM and "SessionWaits -Covered @($FeedServices)" in MM
+
+
+def test_in_session_builds_one_image_at_a_time():
+    assert "if ($script:SessionAtStart -and $rest.Count -gt 0) {" in RUN and "foreach ($one in $rest)" in RUN

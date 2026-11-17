@@ -55,6 +55,28 @@ $a = $script:pyArgs -join ' '
 if ($a -notlike '*--service market-data*' -or $a -notlike '*--owner-reason*') { $failures += "named service / reason not passed: $a" }
 if ((@($p.Restart) -join ',') -ne 'market-data') { $failures += 'market-data with the reason does not restart' }
 
+# safety review S2: a refusal (exit 3) restarts nothing and says why; -PartialDeploy reaches the planner
+$script:said = @(); $script:pyExit = 3
+$script:pyOut = @("RESTART`tideas", "WAIT`tmarket-data`twaits", "OLD`tmarket-data`tcore/shared/quotes.py",
+    "REFUSED`tmarket-data would keep running the old code of core/shared/quotes.py while ideas run the new: -OwnerReason '<why>' restarts it too, or -PartialDeploy '<why>'")
+$p = SessionPlan $full @()
+$text = $script:said -join "`n"
+if ($p.Exit -ne 3 -or $text -notmatch 'refused in session: market-data would keep running the old code' -or $text -notmatch 'market-data would keep running the old code of: core/shared/quotes.py') { $failures += "a refused plan was not exit 3 with its lines: $($p.Exit) $text" }
+$script:pyExit = 0; $script:pyOut = @("RESTART`tideas")
+$p = SessionPlan $full @() -Partial
+if (($script:pyArgs -join ' ') -notlike '*--partial*') { $failures += 'the owner''s partial acceptance did not reach the planner' }
+
+# a jobs restart over a running backtest (the watchdog's heavy-work.json) is refused unless -PartialDeploy accepts it
+New-Item -ItemType Directory -Force -Path (Join-Path $work 'docker\watchdog') | Out-Null
+@{ backtest = $true; why = 'backtest_stale_rebuild'; at_epoch = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $work 'docker\watchdog\heavy-work.json') -Encoding ascii
+$script:said = @(); $script:pyOut = @("RESTART`tweb jobs")
+$p = SessionPlan $full @()
+if ($p.Exit -ne 3 -or ($script:said -join ' ') -notmatch 'jobs is running a backtest \(backtest_stale_rebuild\)') { $failures += "a jobs restart over a running backtest was not refused: $($script:said -join ' ')" }
+$script:said = @()
+$p = SessionPlan $full @() -Partial
+if ($p.Exit -ne 0 -or (@($p.Restart) -join ',') -ne 'web,jobs') { $failures += "-PartialDeploy did not accept the jobs restart: $($p.Exit)" }
+Remove-Item -LiteralPath (Join-Path $work 'docker\watchdog\heavy-work.json')
+
 # a planner that cannot tell: exit 2, nothing to restart
 $script:said = @(); $script:pyExit = 2; $script:pyOut = @("ERROR`tgit: bad object")
 $p = SessionPlan $full @()

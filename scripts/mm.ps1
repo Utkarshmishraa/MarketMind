@@ -24,7 +24,12 @@
                               session), says which restart and which keep running, never market-data without the owner's
                               written reason (-OwnerReason: a restart drops the live quote stream), never the collector
                               (a change that reaches it waits for deploy collector after the session); an ideas restart
-                              pauses alerts for about a minute. Otherwise:
+                              pauses alerts for about a minute. Refused in session (exit 3, nothing restarted): a schema
+                              change, a dependency lock, a change that would leave market-data or the collector on old
+                              code beside the others (unless -OwnerReason restarts market-data, or -PartialDeploy '<why>'
+                              accepts it, logged with the Windows user), a jobs restart over a running backtest. Exit 4 =
+                              nothing restarted, 5 = partial (services wait; the watchdog reminds after the session).
+                              Otherwise:
                               Docker deploy of a gated SHA, then the post-deploy check (T-2123, scripts/post_deploy_check.py:
                               each covered container healthy + its key HTTP reads, seconds; the "smoke" of the records
                               below); a failed check redeploys the last good SHA
@@ -252,12 +257,15 @@ function BacktestFingerprint([string]$full) {
     & $py @a 2>&1 | ForEach-Object { Say ('backtest fingerprint: ' + ("$_" -replace '^(REFUSED|NOTE|ERROR)\t', '')) }
     return $LASTEXITCODE
 }
-function SessionPlan([string]$full, [string[]]$named = @(), [switch]$OwnerReason) {
+function SessionPlan([string]$full, [string[]]$named = @(), [switch]$OwnerReason, [switch]$Partial) {
     # T-3802 (owner 17 Nov 2026: "Only collector deployment should be blocked in market hours ... Fix and optimize it"):
     # inside the session hold a deploy or rollback restarts only the app services the change reaches, each against the
     # commit it runs now (desired-stack record); market-data only with -OwnerReason; the collector never (its change
     # waits for deploy collector). scripts/hotfix_plan.py session decides; this prints it in plain lines.
-    # Returns @{ Exit (0 / 2 cannot tell); Restart = services; Waits = service -> why }.
+    # Safety review 17 Nov: a change that would leave a waiting service on old code beside the restarted ones (S2), a
+    # schema change or a dependency lock (S2 / S4), or a jobs restart over a running backtest is refused (Exit 3) unless
+    # the owner's reason restarts market-data or -PartialDeploy accepts it.
+    # Returns @{ Exit (0 / 2 cannot tell / 3 refused); Restart = services; Waits = service -> why; Old = service -> files }.
     $map = Get-MmDesiredMap -LocalData $localData -Services $KnownServices
     $py = Join-Path $repo '.venv-win\Scripts\python.exe'
     if (-not (Test-Path -LiteralPath $py)) { $py = 'python' }
@@ -265,16 +273,19 @@ function SessionPlan([string]$full, [string[]]$named = @(), [switch]$OwnerReason
     foreach ($k in $map.Keys) { $r = Resolve-MmFullSha -Repo $repo -Ref $map[$k]; if ($r) { $a += @('--running', "$k=$r") } }
     foreach ($n in $named) { $a += @('--service', $n) }
     if ($OwnerReason) { $a += '--owner-reason' }
+    if ($Partial) { $a += '--partial' }
     $lines = @(& $py @a 2>&1 | ForEach-Object { "$_" })
     $code = $LASTEXITCODE
-    $out = @{ Exit = $code; Restart = @(); Waits = @{}; Keep = @{} }
-    if ($code -ne 0) { $lines | ForEach-Object { Say "session plan: $_" }; $out.Exit = 2; return $out }
+    $out = @{ Exit = $code; Restart = @(); Waits = @{}; Keep = @{}; Old = @{}; Refused = @() }
+    if ($code -notin @(0, 3)) { $lines | ForEach-Object { Say "session plan: $_" }; $out.Exit = 2; return $out }
     foreach ($ln in $lines) {
         $c = $ln -split "`t"
         switch ($c[0]) {
             'RESTART' { $out.Restart = @("$($c[1])" -split ' ' | Where-Object { $_ }) }
             'WAIT' { $out.Waits[$c[1]] = $c[2] }
             'KEEP' { $out.Keep[$c[1]] = $c[2] }
+            'OLD' { $out.Old[$c[1]] = $c[2] }
+            'REFUSED' { $out.Refused += $c[1] }
             'NOTE' { Say "backtest fingerprint: $($c[1])" }
         }
     }
@@ -284,6 +295,18 @@ function SessionPlan([string]$full, [string[]]$named = @(), [switch]$OwnerReason
         if ($w -in $FeedServices) { Say "the collector change waits for scripts\mm.ps1 deploy collector $($full.Substring(0, 8)) after $end" }
         else { Say "$w waits: $($out.Waits[$w]); after $end a deploy restarts it" }
     }
+    foreach ($o in @($out.Old.Keys | Sort-Object)) { Say "$o would keep running the old code of: $($out.Old[$o])" }
+    if ($out.Restart -contains 'jobs') {
+        # the watchdog's record of a backtest running in the jobs container (local-data\docker\watchdog\heavy-work.json)
+        $hw = Join-Path $localData 'docker\watchdog\heavy-work.json'
+        $busy = try { $j = Get-Content -LiteralPath $hw -Raw -ErrorAction Stop | ConvertFrom-Json; if ($j.backtest -and ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - [long]$j.at_epoch) -lt 900) { "$($j.why)".Trim() } else { '' } } catch { '' }
+        if ($busy -and -not $Partial) { $out.Refused += "jobs is running a backtest ($busy): a restart would stop it; -PartialDeploy '<why>' restarts it anyway, or deploy without jobs" }
+        elseif ($busy) { Say "jobs restarts over a running backtest ($busy): -PartialDeploy accepts it" }
+    }
+    if ($out.Refused.Count) {
+        foreach ($r in $out.Refused) { Say "refused in session: $r" }
+        $out.Exit = 3; return $out
+    }
     if ($out.Restart -contains 'ideas') {
         Say 'ideas restarts: the Desk, alerts and new ideas pause until it is healthy again (start allowance 60 s; its caches refill over the next minutes)'
     }
@@ -291,6 +314,20 @@ function SessionPlan([string]$full, [string[]]$named = @(), [switch]$OwnerReason
         Say 'jobs restarts: the session recorder starts again and re-reads the ideas inbox from its log (events of the gap still recorded, their lag reads late); a running batch job runs again at its next slot'
     }
     return $out
+}
+function SessionWaits([string]$sha8 = '', [string[]]$Waiting = @(), [string[]]$Covered = @()) {
+    # T-3802 safety review S5: local-data\deploy-smoke\session-waits.json names the services an in-session deploy left
+    # on an older commit (market-data without the owner's reason, the collector); after the session the watchdog raises
+    # one plain report row from it (deploy/docker/watchdog.py session_wait_actions) until a deploy covers them.
+    # -Waiting adds them; -Covered (a passed deploy of those services, or of the collector) takes them off.
+    $f = Join-Path $localData 'deploy-smoke\session-waits.json'
+    $cur = try { Get-Content -LiteralPath $f -Raw -ErrorAction Stop | ConvertFrom-Json } catch { $null }
+    $list = @(@($cur.services) | Where-Object { $_ -and $_ -notin $Covered })
+    $sha = if ($Waiting) { $sha8 } else { "$($cur.sha8)" }
+    $list = @(@($list) + @($Waiting) | Where-Object { $_ } | Select-Object -Unique)
+    if (-not $list.Count) { Remove-Item -LiteralPath $f -ErrorAction SilentlyContinue; return }
+    New-Item -ItemType Directory -Force -Path (Split-Path $f) | Out-Null
+    @{ sha8 = $sha; services = $list; at = (Get-Date).ToString('yyyy-MM-dd HH:mm') } | ConvertTo-Json -Compress | Set-Content -LiteralPath $f -Encoding ascii
 }
 function DeployCollector([string]$sha) {
     # T-2123: the collector's own project (Run-Docker.ps1 -Action feed-up: its own image and context), then the
@@ -324,7 +361,8 @@ function DeployCollector([string]$sha) {
     $code = PostDeployCheck $sha 'collector' 'none' $false -Services $FeedServices -GoodFile $lastGoodCollector
     if ($code -eq 0) {
         Set-MmDesiredStack -LocalData $localData -Record collector -Services $FeedServices -Sha8 $sha8 -By $script:Lane -Why "deploy collector $sha8, check passed"
-        Record $sha 'collector' 'DEPLOYED, smoke passed (collector)' (LatestSmoke); Say "DEPLOYED collector $sha, check PASSED"; return 0
+        Record $sha 'collector' 'DEPLOYED, smoke passed (collector)' (LatestSmoke); Say "DEPLOYED collector $sha, check PASSED"
+        SessionWaits -Covered @($FeedServices); return 0
     }
     Record $sha 'collector' "SMOKE FAILED (smoke exit $code)" (LatestSmoke)
     if ($prev -and $prev -ne $sha) {
@@ -517,6 +555,7 @@ function DeployWithSmoke([string]$sha, [string]$service, [switch]$Reuse, [switch
             Set-MmDesiredStack -LocalData $localData -Services $covered -Sha8 $sha8 -By $script:Lane -Why "$($script:Lane) of $sha8, check passed"
             if ($resting) { Set-MmAwakeAfterDeploy -StateDir $prodStateDir -Resting $resting -By "mm $($script:Lane) $sha8" }
             Record $sha $service "DEPLOYED, smoke passed$watched (Run-Docker exit $deployExit)" (LatestSmoke); Say "DEPLOYED $sha and smoke PASSED$watched"
+            SessionWaits -Covered $covered   # T-3802 review S5: these run the new commit now
             # T-1569 (owner 24 Oct: "docker images keep getting accumulated, do cleanup on every deploy"): the daily cleanup
             # right after every good deploy. It keeps the running images and the rollback images of last-good and the newest
             # smoke-passed commits, never touches volumes, and skips itself in market hours and while a gate runs.
@@ -627,7 +666,8 @@ switch ($Command) {
         # '<reason>' (owner's off-market rule: targeted tests only) deploys anyway and the record keeps the reason.
         # Root cause: fee655e6, 8baf7fe5, 70e010b4, 10936704 and 942b5d5f reached live on 23 Oct with no gate log.
         $own = TakeOption $Rest '-OwnerReason'   # T-2208 / T-3802: market-data in session
-        $opt = TakeOption $own.Rest '-NoGate'
+        $part = TakeOption $own.Rest '-PartialDeploy'   # safety review S2: the owner accepts a partial deploy in session
+        $opt = TakeOption $part.Rest '-NoGate'
         $restartAll = @($opt.Rest) -contains '-RestartAll'   # T-1707: recreate every service (default: only changed ones)
         $pos = @($opt.Rest | Where-Object { $_ -ne '-RestartAll' })
         if (-not $pos) { Say "usage: deploy <gated sha> [service ...] [-OwnerReason '<why>'] [-NoGate '<reason>'] [-RestartAll]   |   deploy collector <gated sha>"; exit 2 }
@@ -646,6 +686,8 @@ switch ($Command) {
         $ownReason = Get-MmOwnerReason -Found:$own.Found -Reason $own.Value
         if (-not $ownReason.Allowed) { Say $ownReason.Message; exit 2 }
         if ($opt.Found -and -not $opt.Value) { Say "refused: -NoGate needs a reason, e.g. -NoGate 'weekend: targeted tests passed'"; exit 2 }
+        $partial = Get-MmOwnerReason -Found:$part.Found -Reason $part.Value
+        if (-not $partial.Allowed) { Say ($partial.Message -replace '-OwnerReason', '-PartialDeploy'); exit 2 }
         TakeDeployLock $(if ($collector) { 'deploy collector' } else { 'deploy' }) $pos[0]   # T-2442: one deploy at a time
         $full = Resolve-MmFullSha -Repo $repo -Ref $pos[0]
         # T-1707: a gate log of a commit with the same tree counts (the main merge commit of a gated develop)
@@ -673,17 +715,36 @@ switch ($Command) {
         if ($ownReason.Reason) { $script:EmergencyReason = $ownReason.Reason; $script:LaneEvidence = "$($ev.Evidence); $($ownReason.Evidence)" }
         if (MarketHours) {
             # T-3802: in session only the services the change reaches restart (never market-data without the owner's
-            # reason, never the collector); nothing reached = nothing restarted
-            $plan = SessionPlan $full $named -OwnerReason:([bool]$ownReason.Reason)
+            # reason, never the collector); nothing reached = nothing restarted. Safety review: -NoGate is off-market only
+            # (in session Run-Docker needs the gate, so it would only refuse and set off a rollback)
+            if ($ev.Lane -eq 'no-gate') { Say "refused: in session a deploy needs its passed gate (-NoGate is off-market only): scripts\mm.ps1 gate $($full.Substring(0, 8))"; exit 2 }
+            $plan = SessionPlan $full $named -OwnerReason:([bool]$ownReason.Reason) -Partial:([bool]$partial.Reason)
+            if ($plan.Exit -eq 3) { Say 'nothing restarted (refused in session, see above)'; Record $pos[0] '' "NOT STARTED: refused in session ($(@($plan.Refused)[0]))"; exit 3 }
             if ($plan.Exit -ne 0) { Say 'refused: the session plan could not tell which services the change reaches; nothing restarted'; exit 2 }
+            if ($partial.Reason) { $script:LaneEvidence = "$($script:LaneEvidence); partial deploy accepted: $($partial.Evidence)" }
             $aiHost = AiHostMode
             if ($plan.Restart -contains 'ai' -and -not ($aiHost -and $aiHost.Mode -eq 'always') -and -not (Test-MmAiRunning -Project $ProdEnv.name)) {
                 $plan.Restart = @($plan.Restart | Where-Object { $_ -ne 'ai' })
                 Say 'ai is off (on demand): not started by this deploy; mm ai on starts it later'
             }
-            if (-not $plan.Restart) { Say "nothing to restart in session for $($full.Substring(0, 8)); every service keeps running"; Record $pos[0] '' 'NOT DEPLOYED: in session no app service the change reaches may restart'; exit 0 }
+            $waiting = @($plan.Waits.Keys | Sort-Object)
+            if (-not $plan.Restart) {
+                # safety review S5: never read as success: its own row and exit 4 (release stops there, no push, no PR)
+                Say "NOTHING RESTARTED in session for $($full.Substring(0, 8)): every service keeps running$(if ($waiting) { "; waiting: $($waiting -join ', ')" })"
+                Record $pos[0] '' "NOTHING RESTARTED (in session$(if ($waiting) { "; waiting: $($waiting -join ', ')" }))"
+                if ($waiting) { SessionWaits -sha8 $full.Substring(0, 8) -Waiting $waiting }
+                exit 4
+            }
             $script:Lane = "deploy-in-session/$($ev.Lane)"
-            exit (DeployWithSmoke $pos[0] ($plan.Restart -join ',') -Reuse)
+            $rc = DeployWithSmoke $pos[0] ($plan.Restart -join ',') -Reuse
+            if ($rc -eq 0 -and $waiting) {
+                # safety review S5: a partial deploy reads as one: its row, exit 5 (release does not push or raise the PR)
+                SessionWaits -sha8 $full.Substring(0, 8) -Waiting $waiting
+                Record $pos[0] ($waiting -join ',') "PARTIAL: deployed $($plan.Restart -join ', '); waiting for after the session: $($waiting -join ', ')"
+                Say "PARTIAL deploy of $($full.Substring(0, 8)): $($waiting -join ', ') still run their older commit; after $(FreezeEnd) the watchdog reminds you"
+                exit 5
+            }
+            exit $rc
         }
         # T-1707: the gated images when they exist (this commit's, or a same-tree commit's such as develop's for the main
         # merge commit); a missing image builds as before
@@ -718,7 +779,11 @@ switch ($Command) {
                 $ev = Get-MmDeployEvidence -LocalData $localData -FullSha $full -Ref $sha8 -Repo $repo
                 if ($ev.Allowed -and $ev.Lane -eq 'gate') { Say "gate: already passed for this tree ($($ev.Evidence)); not run again"; return 0 }
                 return (& $run @('gate', $full)) } },
-            @{ Name = 'deploy app'; Run = { return (& $run @('deploy', $full)) } },
+            @{ Name = 'deploy app'; Run = {
+                # safety review S5: in session a partial deploy (5) or nothing restarted (4) stops the release: no push, no PR
+                $r = & $run @('deploy', $full)
+                if ($r -in @(4, 5)) { Say "deploy app: $(if ($r -eq 4) { 'nothing restarted' } else { 'partial (services wait for after the session)' }): the release stops here, nothing pushed" }
+                return $r } },
             @{ Name = 'deploy collector'; Run = { return (& $run @('deploy', 'collector', $full)) }; When = {
                 if ($collectorHold.Held) { return "the collector is changed only off-market (until $($collectorHold.End) IST)" }
                 $running = if (Test-Path -LiteralPath $lastGoodCollector) { (Get-Content -LiteralPath $lastGoodCollector -TotalCount 1) } else { '' }
@@ -789,8 +854,9 @@ switch ($Command) {
         if (MarketHours) {
             # T-3802: in session a rollback restarts only the services whose code differs from the target, as a deploy
             $plan = SessionPlan $full @("$service" -split ',' | Where-Object { $_ }) -OwnerReason:([bool]$ownReason.Reason)
+            if ($plan.Exit -eq 3) { Say 'nothing rolled back (refused in session, see above)'; exit 3 }
             if ($plan.Exit -ne 0) { Say 'refused: the session plan could not tell which services differ; nothing restarted'; exit 2 }
-            if (-not $plan.Restart) { Say "nothing to roll back in session for $sha; every service keeps running"; exit 0 }
+            if (-not $plan.Restart) { Say "NOTHING RESTARTED: nothing to roll back in session for $sha; every service keeps running"; exit 4 }
             $script:Lane = 'rollback-in-session'
             exit (DeployWithSmoke $sha ($plan.Restart -join ',') -Reuse)
         }

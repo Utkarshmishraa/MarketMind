@@ -516,23 +516,33 @@ def impact(changed: list[str], read, listdir, diff: str = "", guards: tuple[str,
 # of core/, so the image inputs alone would restart every Python service, market-data included, for any core change):
 #   web     a change under core/web/ or core/config/ (its two COPY lines), not a test file
 #   ai      ai/ (not tests) and what its image copies from core (core/shared/__init__.py, core/shared/observability/,
-#           core/config/logging.yaml)
+#           core/config/logging.yaml); deploy/docker/compose.ai-always.yaml
 #   Python  a changed core module some file of the service imports, directly or through others (the import graph), or
-#           a non-Python core file (config) that such a file names; jobs' own files are core/jobs/ plus every module
-#           core/config/batches.yaml runs; a data file no source names reaches its own service and jobs, or (outside
-#           every service's folder) every Python service (cannot tell)
-#   every image: the build recipe (compose.yaml, context-paths.txt, core/deploy/, core/requirements/, docs/designs/)
-# The collector (compose.feed.yaml, its own image) is never restarted by an app deploy: a change that reaches it waits for
-# `mm deploy collector` after the session. services.json `session` decides the rest: restart, or owner_reason
-# (market-data: only with the owner's written reason, a restart drops the live quote stream).
+#           a non-Python core file that such a file names; jobs' own files are core/jobs/ plus every module
+#           core/config/batches.yaml runs
+#   env     deploy/ops.conf reaches the services whose compose block reads the values Run-Docker takes from it;
+#           deploy/docker/environments.json and compose.yaml every app service; compose.feed.yaml the collector
+#   every image: core/deploy/, core/requirements/, context-paths.txt
+# Fail closed (safety review 17 Nov, S3): whatever the graph cannot place (a module only loaded by name, e.g. the research
+# detectors through importlib, a data file no source names, a runtime doc the image copies) reaches every service whose
+# image holds it (the image inputs of deploy/docker/DeployImages.ps1 Get-MmImageInputs).
+# The collector (its own image) is never restarted by an app deploy; services.json `session` decides the rest.
 SESSION = {s["name"]: s.get("session", "restart") for s in _SERVICES}
 APP = tuple(s["name"] for s in _SERVICES if s.get("project") != "feed")
 FEED = tuple(s["name"] for s in _SERVICES if s.get("project") == "feed")
 PY_SERVICES = tuple(s["name"] for s in _SERVICES if s["name"] not in ("web", "ai"))   # the core Python images (feed too)
 AI_FROM_CORE = ("core/shared/__init__.py", "core/config/logging.yaml")
-EVERY_IMAGE = ("deploy/docker/compose.yaml", "deploy/docker/context-paths.txt")
-EVERY_IMAGE_PREFIX = ("core/deploy/", "core/requirements/", "docs/designs/")
+EVERY_IMAGE = ("deploy/docker/context-paths.txt",)
+EVERY_IMAGE_PREFIX = ("core/deploy/", "core/requirements/")
 BATCHES = "core/config/batches.yaml"
+COMPOSE = "deploy/docker/compose.yaml"
+CONTEXT = "deploy/docker/context-paths.txt"
+OPS_CONF = "deploy/ops.conf"
+OPS_ENV = ("${PERF_CAPTURE_ENABLED", "${MIA_FREEZE_", "${JOBS_CPUS", "${MARKETMIND_")   # what Run-Docker passes from it
+# safety review S2 / S4: in session a schema change (writer on new code, readers on old) and a dependency lock (every
+# image's dependency layer: pip / npm in the build) wait for the session end
+LOCK_NAMES = ("package.json", "package-lock.json", "pyproject.toml")
+LOCK_PREFIX = ("core/requirements/", "ai/requirements/")
 _MODULE_LINE = re.compile(r"(?:^\s*module:\s*|python3?\s+-m\s+)([A-Za-z_][\w.]*)", re.M)
 
 
@@ -549,32 +559,108 @@ def _entries(sources: dict[str, str], batches: str) -> dict[str, set[str]]:
     return out
 
 
-def reached_services(changed: list[str], sources: dict[str, str], batches: str = "") -> dict[str, list[str]]:
+def _doc_res(context: str) -> list[str]:
+    return [ln.strip()[3:] for ln in context.splitlines() if ln.strip().startswith("re:")]
+
+
+def image_services(path: str, context: str = "") -> set[str]:
+    """The services whose image holds ``path`` (Get-MmImageInputs, without the build recipe files): the fail-closed
+    answer for a path the import graph cannot place."""
+    out: set[str] = set()
+    if path.startswith(("core/web/", "core/config/")):
+        out.add("web")
+    if path.startswith("ai/") or path in AI_FROM_CORE or (path.startswith("core/shared/observability/") and "/tests/" not in path):
+        out.add("ai")
+    if path.startswith("core/") and not path.startswith("core/web/") and path != "core/docs/BOARD.md" \
+            and not re.search(r"/(tests|__pycache__)/", path):
+        out |= set(PY_SERVICES)
+    if path.startswith("docs/") and any(re.search(r, path) for r in _doc_res(context)):
+        out |= set(PY_SERVICES)
+    return out
+
+
+def compose_readers(compose: str, needles: tuple[str, ...]) -> set[str]:
+    """The compose services whose block names one of ``needles`` (standard library only: the block is the lines under
+    `  <name>:` up to the next service)."""
+    out: set[str] = set()
+    name, block = "", []
+    for line in compose.splitlines() + ["  __end__:"]:
+        m = re.match(r"^  ([A-Za-z0-9][\w-]*):\s*$", line)
+        if m:
+            if name and any(n in "\n".join(block) for n in needles):
+                out.add(name)
+            name, block = m.group(1), []
+        elif name:
+            block.append(line)
+    return out
+
+
+_DOTTED = re.compile(r"\b([a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)+)")
+
+
+def dynamic_edges(rev: dict[str, set[str]], sources: dict[str, str], data: dict[str, str]) -> None:
+    """S3: a module loaded by name (importlib.import_module of a name a registry file holds, e.g. the research detectors
+    of core/backtest/studies/research_rules*.yaml) counts as imported by every source that loads modules by name.
+    Mutates ``rev`` (file -> importers)."""
+    loaders = {f for f, t in sources.items() if "import_module(" in t and not _is_test(f)}
+    if not loaders:
+        return
+    by_name: dict[str, str] = {}
+    for f in sources:
+        for name in _module_of(f):
+            by_name.setdefault(name, f)
+    for text in data.values():
+        for m in set(_DOTTED.findall(text)):
+            f = by_name.get(m)
+            if f:
+                rev.setdefault(f, set()).update(loaders - {f})
+
+
+def reached_services(changed: list[str], sources: dict[str, str], batches: str = "", compose: str = "",
+                     context: str = "", data: dict[str, str] | None = None) -> dict[str, list[str]]:
     """{service: [the changed files that reach it]} for every service of services.json (app and feed). ``sources`` =
-    every .py file of core/ and ai/ at the deployed commit (repo path -> text); ``batches`` = its batches.yaml."""
+    every .py file of core/ and ai/ at the deployed commit (repo path -> text); ``batches`` / ``compose`` / ``context``
+    = its batches.yaml, compose.yaml and context-paths.txt; ``data`` = its core/ YAML files (the registries that name
+    modules loaded by name)."""
     rev = python_graph({f: t for f, t in sources.items() if f.startswith(("core/", "ai/"))})
+    dynamic_edges(rev, sources, data or {})
     entries = _entries(sources, batches)
     out: dict[str, list[str]] = {s["name"]: [] for s in _SERVICES}
 
-    def hit(svc: str, f: str) -> None:
-        if f not in out[svc]:
-            out[svc].append(f)
+    def hit(svcs, f: str) -> None:
+        for svc in svcs:
+            if svc in out and f not in out[svc]:
+                out[svc].append(f)
 
     for f in changed:
-        if not f or _is_test(f) or PurePosixPath(f).suffix.lower() == ".md":
+        name = PurePosixPath(f).name
+        if not f or _is_test(f):
             continue
         if f in EVERY_IMAGE or f.startswith(EVERY_IMAGE_PREFIX):
-            for svc in out:
-                hit(svc, f)
+            hit(out, f)
+            continue
+        if f in (COMPOSE, "deploy/docker/environments.json"):
+            hit(APP, f)
             continue
         if f == "deploy/docker/compose.feed.yaml":
-            for svc in FEED:
-                hit(svc, f)
+            hit(FEED, f)
             continue
+        if f == "deploy/docker/compose.ai-always.yaml":
+            hit(["ai"], f)
+            continue
+        if f == OPS_CONF:
+            readers = compose_readers(compose, OPS_ENV) if compose else set(APP)
+            hit([s for s in APP if s in readers] or APP, f)
+            continue
+        if f.startswith("docs/"):
+            hit(image_services(f, context), f)   # a runtime doc the context copies (S3); any other doc: nothing
+            continue
+        if name.endswith(".md") and not any(_mentions(t, f) for t in sources.values()):
+            continue   # notes in core/ no code reads
         if f.startswith("core/web/") or f.startswith("core/config/"):
-            hit("web", f)
+            hit(["web"], f)
         if f.startswith("ai/") or f in AI_FROM_CORE or (f.startswith("core/shared/observability/") and "/tests/" not in f):
-            hit("ai", f)
+            hit(["ai"], f)
         if not f.startswith("core/") or f.startswith("core/web/"):
             continue
         if f.endswith(".py"):
@@ -583,26 +669,41 @@ def reached_services(changed: list[str], sources: dict[str, str], batches: str =
             starts = {s for s, t in sources.items() if s.startswith("core/") and not _is_test(s) and _mentions(t, f)}
             if f == BATCHES:
                 starts.add("core/jobs/loop.py")
-            if not starts:   # a data file no source names: its own service's (and jobs, which runs every package's
-                # tools); outside every service's own folder: cannot tell, so every Python service
-                own = [svc for svc in PY_SERVICES if f.startswith(OWNED[svc])]
-                for svc in (own + ["jobs"] if own else PY_SERVICES):
-                    if svc in out:
-                        hit(svc, f)
-                continue
         reach: set[str] = set()
         for s in starts:
             reach |= _reach(s, rev)
-        for svc in PY_SERVICES:
-            if reach & entries[svc]:
-                hit(svc, f)
+        placed = [svc for svc in PY_SERVICES if reach & entries[svc]]
+        if not placed:   # S3: the graph cannot place it (loaded by name, read by path): every image that holds it
+            placed = sorted(image_services(f, context) & set(PY_SERVICES))
+        hit(placed, f)
     return out
 
 
-def session_plan(reach: dict[str, list[str]], requested: list[str], owner_reason: bool) -> dict:
-    """The in-session decision from reached_services(): {restart: [...], wait: {svc: why}, keep: {svc: why}} over the app
-    services in services.json order, plus the feed (collector) under wait when the change reaches it. ``requested`` =
-    the services the command named (empty = every app service the change reaches)."""
+def session_blockers(changed: list[str], diff: str = "") -> list[str]:
+    """S2 / S4: what makes a change wait for the session end whatever is named: a schema change (a migration file or
+    CREATE / ALTER / DROP TABLE|INDEX in the diff) or a dependency lock (every image's dependency layer is rebuilt)."""
+    out = []
+    for f in changed:
+        name = PurePosixPath(f).name
+        if _is_test(f):
+            continue
+        if f.startswith(LOCK_PREFIX) or name in LOCK_NAMES:
+            out.append(f"{f}: a dependency lock (the image's dependency layer is rebuilt: pip / npm); it waits for the session end")
+        elif "migrat" in f.lower() or name.lower().endswith(".sql"):
+            out.append(f"{f}: a schema migration (a writer on new code beside readers on old); it waits for the session end")
+    if SCHEMA_SQL.search(diff or ""):
+        out.append("the diff adds a CREATE / ALTER / DROP TABLE|INDEX statement: a schema change; it waits for the session end")
+    return out
+
+
+def session_plan(reach: dict[str, list[str]], requested: list[str], owner_reason: bool, partial_ok: bool = False,
+                 blockers: list[str] | None = None) -> dict:
+    """The in-session decision from reached_services(): {restart, wait: {svc: why}, keep: {svc: why}, old_code: {svc:
+    shared files}, refused: [...]} over the app services in services.json order, plus the feed (collector) under wait
+    when the change reaches it. ``requested`` = the services the command named (empty = every one it reaches).
+    S2 (safety review 17 Nov): a file that reaches a restarting service AND a waiting one would leave the waiting one on
+    old code beside the others on new code; refused unless the owner's reason restarts market-data, or the owner accepts
+    the partial deploy (``partial_ok``, scripts/mm.ps1 -PartialDeploy, logged with the Windows user)."""
     restart: list[str] = []
     wait: dict[str, str] = {}
     keep: dict[str, str] = {}
@@ -622,20 +723,38 @@ def session_plan(reach: dict[str, list[str]], requested: list[str], owner_reason
     for svc in FEED:
         if reach.get(svc):
             wait[svc] = f"the change reaches it ({reach[svc][0]}); the collector changes only after the session"
-    return {"restart": restart, "wait": wait, "keep": keep}
+    moving = {f for svc in restart for f in reach.get(svc) or []}
+    old_code = {svc: sorted(set(reach.get(svc) or []) & moving) for svc in wait}
+    old_code = {svc: files for svc, files in old_code.items() if files}
+    refused = list(blockers or [])
+    if old_code and not partial_ok and restart:
+        for svc, files in old_code.items():
+            how = ("-OwnerReason '<why>' restarts it too, or -PartialDeploy '<why>'" if SESSION.get(svc) == "owner_reason"
+                   else "-PartialDeploy '<why>' (the owner accepts it)")
+            refused.append(f"{svc} would keep running the old code of {', '.join(files[:3])}"
+                           f"{f' and {len(files) - 3} more' if len(files) > 3 else ''} while {', '.join(restart)} run the new: {how}")
+    return {"restart": restart, "wait": wait, "keep": keep, "old_code": old_code, "refused": refused}
 
 
-def _git_sources(repo: str, sha: str) -> tuple[dict[str, str], str]:
-    """Every .py of core/ and ai/ at ``sha`` (one `git cat-file --batch`), and its batches.yaml."""
+def _git_sources(repo: str, sha: str) -> tuple[dict[str, str], dict]:
+    """Every .py of core/ and ai/ at ``sha`` (one `git cat-file --batch`), and its batches.yaml, compose.yaml and
+    context-paths.txt (by path)."""
     import subprocess
     ls = subprocess.run(["git", "-C", repo, "-c", "core.quotePath=false", "ls-tree", "-r", sha, "--", "core", "ai"],
                         capture_output=True, text=True, encoding="utf-8", errors="replace", check=True)
-    want = []
+    want, yamls = [], []
     for row in ls.stdout.splitlines():
         meta, _, path = row.partition("\t")
-        if path.endswith(".py") and meta.split()[1:2] == ["blob"]:
+        if meta.split()[1:2] != ["blob"]:
+            continue
+        if path.endswith(".py"):
             want.append((meta.split()[2], path))
-    want.append(("", BATCHES))
+        elif path.endswith((".yaml", ".yml")) and path.startswith("core/") and not path.startswith("core/web/"):
+            yamls.append((meta.split()[2], path))
+    py_count = len(want)
+    want += yamls
+    extra = (BATCHES, COMPOSE, CONTEXT)
+    want += [("", p) for p in extra]
     batch_in = "".join(f"{blob or f'{sha}:{path}'}\n" for blob, path in want).encode()
     cat = subprocess.run(["git", "-C", repo, "cat-file", "--batch"], input=batch_in, capture_output=True, check=True)
     data, pos, texts = cat.stdout, 0, []
@@ -649,14 +768,18 @@ def _git_sources(repo: str, sha: str) -> tuple[dict[str, str], str]:
         size = int(header[2])
         texts.append(data[pos:pos + size].decode("utf-8", "replace"))
         pos += size + 1
-    sources = {path: text for (blob, path), text in zip(want[:-1], texts[:-1])}
-    return sources, texts[-1]
+    n = len(extra)
+    sources = {path: text for (blob, path), text in zip(want[:py_count], texts[:py_count])}
+    files = dict(zip(extra, texts[-n:]))
+    files["_yaml"] = {path: text for (blob, path), text in zip(want[py_count:-n], texts[py_count:-n])}
+    return sources, files
 
 
 def main_session(a) -> int:
     """SESSION lines for scripts/mm.ps1 (deploy / rollback inside the session hold): RESTART<TAB>services,
-    WAIT<TAB>svc<TAB>why, KEEP<TAB>svc<TAB>why, NOTE<TAB>text. Each running commit (svc=sha) is diffed against --sha.
-    Exit 0; 2 = git failed (the caller refuses: never restart on a guess)."""
+    WAIT<TAB>svc<TAB>why, KEEP<TAB>svc<TAB>why, OLD<TAB>svc<TAB>files it would keep running old, REFUSED<TAB>why,
+    NOTE<TAB>text. Each running commit (svc=sha) is diffed against --sha. Exit 0; 3 refused (nothing restarts);
+    2 = git failed (the caller refuses: never restart on a guess)."""
     import subprocess
     running: dict[str, str] = {}
     for item in a.running or []:
@@ -664,30 +787,37 @@ def main_session(a) -> int:
         if svc and sha:
             running[svc] = sha
     try:
-        sources, batches = _git_sources(a.repo, a.sha)
+        sources, files = _git_sources(a.repo, a.sha)
         changed_by_base: dict[str, list[str]] = {}
+        diffs: list[str] = []
         for base in sorted(set(running.values())):
-            d = subprocess.run(["git", "-C", a.repo, "diff", "--name-only", base, a.sha], capture_output=True, text=True,
-                               encoding="utf-8", errors="replace", check=True)
-            changed_by_base[base] = [ln.strip() for ln in d.stdout.splitlines() if ln.strip()]
+            git = lambda *args: subprocess.run(["git", "-C", a.repo, *args], capture_output=True, text=True,  # noqa: E731
+                                               encoding="utf-8", errors="replace", check=True).stdout
+            changed_by_base[base] = [ln.strip() for ln in git("diff", "--name-only", base, a.sha).splitlines() if ln.strip()]
+            diffs.append(git("diff", base, a.sha, "--", "core", "ai", ":(exclude,glob)**/tests/**", ":(exclude,glob)**/*.md"))   # the code the images run
     except (subprocess.CalledProcessError, OSError, ValueError) as exc:
         print(f"ERROR\tgit: {exc}")
         return 2
     # each service against the commit it runs; one with no record (not running) against the most common one
-    per_base = {base: reached_services(changed, sources, batches) for base, changed in changed_by_base.items()}
+    per_base = {base: reached_services(changed, sources, files[BATCHES], files[COMPOSE], files[CONTEXT], files["_yaml"])
+                for base, changed in changed_by_base.items()}
     common = max(running.values(), key=list(running.values()).count) if running else ""
     reach = {s["name"]: (per_base.get(running.get(s["name"], common)) or {}).get(s["name"], []) for s in _SERVICES}
     requested = [s for s in (a.service or []) if s]
-    plan = session_plan(reach, requested, a.owner_reason)
+    every = sorted({f for fs in changed_by_base.values() for f in fs})
+    plan = session_plan(reach, requested, a.owner_reason, a.partial, session_blockers(every, "\n".join(diffs)))
     print(f"RESTART\t{' '.join(plan['restart'])}")
     for svc, why in plan["wait"].items():
         print(f"WAIT\t{svc}\t{why}")
     for svc, why in plan["keep"].items():
         print(f"KEEP\t{svc}\t{why}")
-    every = sorted({f for files in changed_by_base.values() for f in files})
+    for svc, fs in plan["old_code"].items():
+        print(f"OLD\t{svc}\t{' '.join(fs)}")
+    for why in plan["refused"]:
+        print(f"REFUSED\t{why}")
     for note in backtest_check(every, lambda rel: sources.get(rel, "")):
         print(f"NOTE\t{note}")
-    return 0
+    return 3 if plan["refused"] else 0
 
 
 def _fs(root: Path):
@@ -720,6 +850,8 @@ def main(argv: list[str] | None = None) -> int:
     w.add_argument("--running", action="append", help="<service>=<the commit it runs now> (desired-stack record)")
     w.add_argument("--service", action="append", help="a service the command named (none = every one it reaches)")
     w.add_argument("--owner-reason", action="store_true", help="T-2208: the owner gave a reason (market-data may restart)")
+    w.add_argument("--partial", action="store_true", help="safety review S2: the owner accepts a partial deploy "
+                                                          "(mm.ps1 -PartialDeploy, logged with the Windows user)")
     q = sub.add_parser("impact", help="T-2123: the change-impact gate's plan (every area)")
     q.add_argument("--root", required=True, help="the exported tree of the commit")
     q.add_argument("--changed", required=True, help="file with one changed repo-relative path per line")

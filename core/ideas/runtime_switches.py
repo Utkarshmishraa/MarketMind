@@ -1,7 +1,7 @@
 """T-2430 (owner 31 Oct 2026): the live option-bar switches the owner flips in session, with no deploy.
 
-The deploy freeze (08:15-15:45 on trading days) refuses config changes and the hotfix lane refuses ``core/config/``, so
-the two live data-path switches of the fast pass are owner-adjustable at runtime, like the alerts-per-day cap and the
+A config change goes live only through a gated deploy (in session it restarts the services that read the file), so
+the two live data-path switches of the fast pass are owner-adjustable at runtime with no deploy, like the alerts-per-day cap and the
 daily-loss limit (the same ``ui_prefs`` store, newest row wins, shared by every device):
 
 * ``option_bars_source`` (``kite_history`` | ``measure`` | ``stream``): where option contracts' 1-minute bars come

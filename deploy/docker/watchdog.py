@@ -1920,6 +1920,33 @@ def stale_lock_actions(lock: dict) -> list[dict]:
                        "waits for it. Check that process; its lock goes when it ends (local-data\\deploy-smoke\\deploy.lock)"}]
 
 
+SESSION_WAITS_FILE = "session-waits.json"   # T-3802 review S5: written by scripts/mm.ps1, read here
+
+
+def session_wait_actions(smoke_dir: Path, freeze_held: bool) -> list[dict]:
+    """T-3802 safety review S5: an in-session deploy that left services waiting (market-data without the owner's reason,
+    the collector) writes local-data/deploy-smoke/session-waits.json; once the session hold is over this is one plain
+    report row naming those services and the command, every run until a deploy covers them (mm.ps1 removes the file)."""
+    if freeze_held:
+        return []
+    try:
+        body = json.loads((Path(smoke_dir) / SESSION_WAITS_FILE).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return []
+    services = [s for s in body.get("services") or [] if isinstance(s, str)] if isinstance(body, dict) else []
+    sha8 = str(body.get("sha8") or "")[:8] if isinstance(body, dict) else ""
+    if not services or not sha8:
+        return []
+    cmds = []
+    if [s for s in services if s != "collector"]:
+        cmds.append(f"scripts\\mm.ps1 deploy {sha8} {' '.join(s for s in services if s != 'collector')}")
+    if "collector" in services:
+        cmds.append(f"scripts\\mm.ps1 deploy collector {sha8}")
+    return [{"service": "deploy", "action": "report",
+             "reason": f"after the in-session deploy of {sha8} ({body.get('at', '')}) {', '.join(services)} still run an "
+                       f"older commit; the session is over: {' and '.join(cmds)}"}]
+
+
 # ── T-2685 (owner 2 Nov 2026): live checks run by themselves in the session ─────────────────────────────────────────
 # Every LIVE_CHECKS_EVERY_MINUTES between LIVE_CHECKS_START and LIVE_CHECKS_END (deploy/ops.conf anchors: 09:15-16:30 on
 # a regular day) of a VERIFIED session day the watchdog starts `python scripts/live_checks.py run --record` from this
@@ -2495,6 +2522,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
     except Exception as exc:   # noqa: BLE001
         day_logs = {"error": f"{type(exc).__name__}: {exc}"[:200]}
     actions += stale_lock_actions(lock)
+    actions += session_wait_actions(data_root.parent / "deploy-smoke", freeze_held)   # T-3802 review S5
     if state_problem:
         actions.append(state_problem)
     if left_over:

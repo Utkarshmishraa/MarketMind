@@ -405,5 +405,11 @@ it." This replaces the change freeze for the app stack (the 8 Oct row above and 
   deploy-log row.
 - **Still held in the session window:** the collector (`mm deploy collector` only, no override, T-2123), heavy jobs and
   rebuilds in the jobs container, the full suite / nightly, the compaction, any WSL shutdown, `mm rest`.
+- **Safety review (17 Nov):** refused in session: a schema change, a dependency lock, a change that would leave
+  market-data or the collector on old code beside the restarted services (unless `-OwnerReason` restarts market-data or
+  `-PartialDeploy '<why>'` accepts it, logged with the Windows user), a jobs restart over a running backtest. A partial
+  deploy or one that restarted nothing is never reported as success (exit 5 / 4; `release` does not push); after the
+  session the watchdog names the services still on an older commit. A deploy queued into the session (lock wait, long
+  build) never starts; the hold is read again after the wait and before the containers change.
 - **Retired:** the hotfix lane (its reduced check `hotfix-check.sh`, its evidence folder, its one-service / one-commit
   P0-P1 / shared-config rules) and the `mm hotfix` command: `mm deploy <sha> <service>` is the one way.
