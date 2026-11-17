@@ -53,7 +53,7 @@ def _switch_on(monkeypatch):
 
 
 def test_the_two_sizes_are_the_owners_values_and_the_switch_is_opt_in():
-    assert (SESSION, NIGHT) == ({"memory_mb": 12288, "cpus": 12}, {"memory_mb": 22528, "cpus": 16})
+    assert (SESSION, NIGHT) == ({"memory_mb": 12288, "cpus": 12}, {"memory_mb": 22528, "cpus": 20})   # owner 17 Nov 22:30: 20 CPUs at night
     assert rc.vm_sizes(CONF) == {"session": SESSION, "night": NIGHT} and "WSL_VM_SWITCH_ENABLED" not in CONF
     assert rc.vm_sizes({**CONF, "WSL_VM_NIGHT_CPUS": "x"}) is None   # a broken value switches nothing
     assert rc.vm_switch_on(ON) and not rc.vm_switch_on({}) and not rc.vm_switch_on({"MM_WSL_VM_SWITCH": "0"})
@@ -95,7 +95,7 @@ class Machine:
     """WSL + Docker Desktop + the two compose projects. Commands take time (``slow``: argv prefix -> seconds; past its
     timeout a command times out like subprocess does), Docker Desktop reads .wslconfig when it starts."""
 
-    def __init__(self, now: datetime, wslconfig: Path, *, size=(22528, 16), app=False, feed=False, wsl_exit=0,
+    def __init__(self, now: datetime, wslconfig: Path, *, size=(22528, 20), app=False, feed=False, wsl_exit=0,
                  ignores_config=False, desktop_start_exit=0, engine_never=False, wsl_busy=0, slow=None):
         self.clock, self.path, self.events, self.lines, self.started = now, wslconfig, [], [], []
         self.size, self.engine, self.wsl_exit, self.ignores = size, True, wsl_exit, ignores_config
@@ -238,14 +238,14 @@ def test_the_morning_start_switches_to_the_session_size_before_the_stack_starts(
     assert not (box["state"] / "maintenance").exists()
     # the night rest switches back; the FIRST backup is never overwritten and no second one is written
     night = Machine(at(MON, 19, 0), box["cfg"], size=(12288, 12))
-    assert switch(night, box) == 0 and night.size == (22528, 16)
+    assert switch(night, box) == 0 and night.size == (22528, 20)
     assert [p.read_bytes() for p in box["cfg"].parent.glob(".wslconfig.mm-backup-*")] == [OWNER_WSLCONFIG.encode("utf-8")]
 
 
 def test_inside_the_session_window_there_is_never_a_wsl_restart_and_the_refusal_is_a_plain_row(box):
     m = Machine(at(MON, 8, 20), box["cfg"])                         # a PC that came up late: night size, in the window
     assert start(m, box) == 0 and m.has(DESIRED)
-    assert not m.has(WSL_DOWN) and not m.has(["docker", "desktop"]) and m.size == (22528, 16)
+    assert not m.has(WSL_DOWN) and not m.has(["docker", "desktop"]) and m.size == (22528, 20)
     assert box["cfg"].read_bytes() == OWNER_WSLCONFIG.encode("utf-8")
     row = vm_rows(box["state"])[-1]
     assert row["result"] == "refused" and "inside the session window" in row["reason"]
@@ -263,7 +263,7 @@ def test_a_stack_that_did_not_rest_keeps_its_size_and_no_container_is_stopped(bo
 
 def test_the_same_containers_blocking_two_moments_in_a_row_raise_one_plain_alert(box):
     for when in (at(MON, 8, 0), at(MON, 19, 0)):
-        m = Machine(when, box["cfg"], size=(22528, 16) if when.hour == 8 else (12288, 12))
+        m = Machine(when, box["cfg"], size=(22528, 20) if when.hour == 8 else (12288, 12))
         m.others = {"mm-local-web"}                                 # the local copy on :3000
         assert switch(m, box) == 2
     note, state = step({}, at(MON, 19, 1), box)
@@ -352,7 +352,7 @@ def test_docker_back_on_the_wrong_size_says_the_size_in_force(box):
     m = Machine(at(MON, 8, 0), box["cfg"], ignores_config=True)
     assert switch(m, box) == 1
     reason = vm_rows(box["state"])[-1]["reason"]
-    assert "The VM runs at 21.7 GB / 16 CPUs now" in reason and "applies from the next WSL restart" in reason
+    assert "The VM runs at 21.7 GB / 20 CPUs now" in reason and "applies from the next WSL restart" in reason
 
 
 def test_a_partial_write_leaves_the_owners_file_whole_and_nothing_restarts(box, monkeypatch):
@@ -373,7 +373,7 @@ def test_the_night_rest_switches_after_the_stack_stopped_and_before_the_nightly_
     assert rc.do_rest(m, "2026-10-16", state_dir=box["state"], freeze_held=False, conf=CONF, schedule=SCHEDULE,
                       wslconfig=box["cfg"], mutex=lambda n: False) == 0
     assert m.index(WSL_DOWN) < m.index(["START", *[str(a) for a in rc.NIGHTLY]])
-    assert m.size == (22528, 16) and not m.has(DESIRED), "the stack stays at rest"
+    assert m.size == (22528, 20) and not m.has(DESIRED), "the stack stays at rest"
 
 
 def test_after_the_close_nothing_switches_before_the_rest_and_the_warning_waits_for_it(box):
@@ -385,7 +385,7 @@ def test_after_the_close_nothing_switches_before_the_rest_and_the_warning_waits_
 
 def test_a_non_trading_day_keeps_the_night_size(box):
     m = Machine(at(SAT, 8, 0), box["cfg"])
-    assert start(m, box) == 0 and not m.has(WSL_DOWN) and m.size == (22528, 16)
+    assert start(m, box) == 0 and not m.has(WSL_DOWN) and m.size == (22528, 20)
     assert rc.vm_expected(at(SAT, 10, 0), CONF, SCHEDULE, {})["part"] == "night"
     assert step({}, at(SAT, 10, 0), box)[0]["incidents"] == []
 

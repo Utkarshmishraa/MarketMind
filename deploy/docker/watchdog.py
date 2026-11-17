@@ -1442,6 +1442,38 @@ def warm_step(rows: list[dict], state: dict, new_state: dict, conf: dict, now: f
     return decision
 
 
+def ai_unload_decision(rows: list[dict], models: list[dict] | None, heavy_why: str) -> dict:
+    """Pure (owner 17 Nov 2026 night: the night configuration; the release gate was refused at 4.4 GB free Windows
+    memory while the local AI model held ~7 GB beside a heavy night job): while a heavy job RUNS in the jobs container
+    (heavy_why 'running: ...', jobs_heavy_why), a model loaded in Ollama is unloaded, so the jobs and the tests have the
+    memory. The next question loads it again (ai-router, on use). {"action": "unload" | "none", "reason", "name"?}."""
+    if not str(heavy_why or "").startswith("running:"):
+        return {"action": "none", "reason": "no heavy job running"}
+    ai = next((r for r in rows if r.get("service") in ON_DEMAND and r.get("status") == "running"), None)
+    if ai is None:
+        return {"action": "none", "reason": "ai container not running"}
+    if models is None:
+        return {"action": "none", "reason": "Ollama not answering on this host"}
+    if not models:
+        return {"action": "none", "reason": "no model loaded"}
+    names = ", ".join(str(m.get("name") or "?") for m in models)
+    return {"action": "unload", "name": ai["name"],
+            "reason": f"a heavy job is {heavy_why}: the local AI model ({names}) is unloaded for its memory; the next question loads it"}
+
+
+def ai_unload_step(rows: list[dict], conf: dict, *, heavy_fn=None, models_fn=None, docker=None, dry_run: bool) -> dict:
+    """Side effects around ai_unload_decision: the same unload as `mm ai off` (ai-router warm --unload in the ai container)."""
+    if heavy_fn is None:
+        return {"action": "none", "reason": "not the live machine"}
+    models_fn = models_fn or (lambda: ollama_models(conf.get("OLLAMA_HOST_URL", "http://127.0.0.1:11434")))
+    decision = ai_unload_decision(rows, models_fn(), heavy_fn() or "")
+    if decision["action"] != "unload" or dry_run:
+        return decision if decision["action"] != "unload" else {**decision, "skipped": "dry run or maintenance"}
+    result = (docker or _docker)("exec", decision["name"], "ai-router", "warm", "--unload", timeout=120)
+    decision["result"] = "unloaded" if result.returncode == 0 else f"unload failed: {redact(result.stderr.strip()[:200])}"
+    return decision
+
+
 # ── T-1665: the dev memory guard (owner 24 Oct 2026: "again memory is throttling ... cleanup this automatically") ──
 # Development tooling, one switch (deploy/ops.conf DEV_MEMORY_GUARD; retirement: docs/OPERATIONS.md "Dev memory guard").
 # Below MEMORY_GUARD_FREE_PCT Windows free memory (owner: "make it 20%") the watchdog sets the heavy-run hold in WSL
@@ -2804,6 +2836,12 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
     storage = storage_budget(samples, usage.free)
     model_load = warm_step(rows, state, new_state, conf, now, dry_run=dry_run or paused or bool(resting),
                            data_root=data_root)
+    try:   # owner 17 Nov night configuration: no AI model held in memory while a heavy night job runs
+        live_host = os.name == "nt" and data_root == DATA_ROOT
+        model_unload = ai_unload_step(rows, conf, heavy_fn=(lambda: jobs_heavy_why(conf)) if live_host else None,
+                                      dry_run=dry_run or paused or bool(resting))
+    except Exception as exc:   # noqa: BLE001 - never breaks a watchdog run
+        model_unload = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
     try:   # T-1665: never breaks a watchdog run; WSL is only called by the real run on Windows
         real = os.name == "nt" and data_root == DATA_ROOT
         memory = memory_step(conf, state, new_state, now, dry_run=dry_run, runner=wsl_script if real else None,
@@ -2920,7 +2958,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
               "resting": bool(resting), "rest": rest_note, "nightly": nightly_note, "vm_size": vm_size_note, "start": start_note, "ai_firewall": ai_firewall,
               "deploying": deploying,
               "ai_mode": ai_host["mode"], "ai_mode_error": ai_host["error"],
-              "ai_warm": model_load, "actions": actions,
+              "ai_warm": model_load, "ai_unload": model_unload, "actions": actions,
               "disk": disk, "storage": storage, "kernel": kernel, "storage_survey": storage_note, "deploy_record": deploys_note,
               "memory": memory, "memory_series": memory_series, "heavy_work": heavy_work,
               "day_logs": {k: v for k, v in day_logs.items() if k != "services"}, "ai_demand": ai_demand,
