@@ -54,6 +54,14 @@ def test_a_file_the_change_deleted_never_forces_a_whole_suite():
     listdir = lambda pre, suf: sorted(f for f in files if f.startswith(pre) and f.endswith(suf))   # noqa: E731
     plan = hp.impact(["tests/ops/test_t1253_hotfix_lane.py", "scripts/hotfix-check.sh"], read, listdir)
     assert plan["full"] == [] and plan["pytest"] == {}
+    # but a deleted module still imported (by a test, or by a source a test reaches) runs those tests: they break
+    files.update({"core/ideas/user.py": "from ideas import gone\n",
+                  "core/ideas/tests/test_user.py": "import ideas.user\n\ndef test_u():\n    pass\n",
+                  "core/ideas/tests/test_direct.py": "from ideas.gone import f\n\ndef test_d():\n    pass\n"})
+    plan = hp.impact(["core/ideas/gone.py"], read, listdir)
+    assert plan["full"] == []
+    ran = sorted(t for ts in plan["pytest"].values() for t in ts)
+    assert ran == ["ideas/tests/test_direct.py", "ideas/tests/test_user.py"]
 
 
 # ---------------------------------------------------------------- the faster full gate

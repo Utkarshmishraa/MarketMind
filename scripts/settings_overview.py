@@ -175,7 +175,7 @@ def ideas_code_unchanged(built: str, expected: str, *, repo: Path = ROOT, run=su
     try:
         context = (repo / "deploy" / "docker" / "context-paths.txt").read_text(encoding="utf-8")
     except OSError:
-        context = ""
+        return None   # without the image's context list a runtime doc cannot be placed: never assumed unchanged
     return not any(plan.enters_image("ideas", p.strip(), context) for p in out.stdout.splitlines() if p.strip())
 
 

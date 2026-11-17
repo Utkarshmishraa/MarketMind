@@ -375,6 +375,27 @@ def _mentions(text: str, path: str) -> bool:
     return bool(re.search(rf"(?<![\w.-]){re.escape(p.name)}(?![\w-])", text))
 
 
+def _naming_deleted(path: str, texts: dict[str, str], tests: set[str], rev: dict[str, set[str]]) -> set[str]:
+    """The tests a deleted ``path`` can still break: tests that name it (path, file name, its import name) and the tests
+    that reach a source file still naming it."""
+    pats = []
+    if path.endswith(".py"):
+        for mod in _module_of(path):
+            pkg, _, last = mod.rpartition(".")
+            pats.append(re.compile(rf"(?<![\w.]){re.escape(mod)}(?![\w])"))
+            if pkg:
+                pats.append(re.compile(rf"from\s+{re.escape(pkg)}\s+import\s[^\n]*\b{re.escape(last)}\b"))
+
+    def names(txt: str) -> bool:
+        return _mentions(txt, path) or any(p.search(txt) for p in pats)
+
+    out = {t for t in tests if names(texts.get(t, ""))}
+    for src, txt in texts.items():
+        if src not in tests and not _is_test(src) and src.startswith(("core/", "ai/")) and names(txt):
+            out |= {t for t in _reach(src, rev) if t in tests}
+    return out
+
+
 def impact(changed: list[str], read, listdir, diff: str = "", guards: tuple[str, ...] = (), cache: dict | None = None) -> dict:
     """The change-impact plan of one change set. ``read``/``listdir`` as in plan(); ``guards`` = the guard manifest's
     entries (tests/guards.txt, run by the runner first), left out of the selection. Returns
@@ -433,7 +454,10 @@ def impact(changed: list[str], read, listdir, diff: str = "", guards: tuple[str,
             continue
         p = PurePosixPath(f)
         if f not in listdir(f"{p.parent}/", (p.suffix,)):
-            continue   # 17 Nov gate (7c2883c2): a file the change deleted has no test to reach it (never a whole suite)
+            # 17 Nov gate (7c2883c2): a file the change deleted is never a whole suite; what still names it (a stale
+            # import or path) is what can break: those tests, and the tests that reach a source still naming it, run
+            chosen |= _naming_deleted(f, texts, tests, rev)
+            continue
         hits: set[str] = set()
         if f.endswith(".py") and f.startswith(("core/", "ai/")):
             reached = _reach(f, rev)
