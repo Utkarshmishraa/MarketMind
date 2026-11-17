@@ -94,15 +94,6 @@ export function positioningRows(mood) {
   return rows;
 }
 
-/** The day's news flow by category and class, in words, with each class's measured past move or its floor. */
-export function newsFlowRows(flow) {
-  if (!flow) return [];
-  const rows = Object.entries(flow.by_category || {}).map(([k, n]) => ({label: classWords(k), value: `${n} stories`}));
-  const tone = flow.tone || {};
-  rows.push({label: 'Tone', value: `${tone.POSITIVE || 0} positive, ${tone.NEGATIVE || 0} negative, ${tone.MIXED || 0} mixed`});
-  return rows;
-}
-
 export function classEffectRows(mood) {
   const f = (mood?.parts || []).find(p => p.key === 'news')?.facts;
   return Object.entries(f?.class_effects || {}).map(([k, e]) => ({label: classWords(k),

@@ -48,6 +48,10 @@ MIA_PY="${MIA_PY:-/opt/marketmind/mia/.venv/bin/python}"
 AIAD_PY="${AIAD_PY:-$( [ -x /var/tmp/aiad-test/bin/python ] && echo /var/tmp/aiad-test/bin/python || echo /opt/marketmind/aiad/.venv/bin/python)}"
 CLIENT_NM="${CLIENT_NM:-}"   # T-2290: an override only; nm_for resolves the lock's install
 export SIGNAL_ENGINE_REQUIRE_STACK=1   # T-867: the signal-engine tests fail (not skip) without their stack
+# T-4049: IMPACT_GIT_REPO = the checkout whose git and last-good.txt to use (scripts/impact-precheck.sh runs this script
+# from a worktree's copy; the worktree's commits and the live record are the main checkout's); default this checkout
+RUNNER="$REPO"   # this script's own checkout: its per-test time limit plugin (below) also runs an older commit's tests
+REPO="${IMPACT_GIT_REPO:-$REPO}"
 G=(git -c safe.directory='*' -C "$REPO")
 T0=$(date +%s)
 SHA="$("${G[@]}" rev-parse --verify --quiet "$COMMIT^{commit}")" || { echo "impact-gate.sh: unknown commit $COMMIT"; exit 2; }
@@ -157,11 +161,20 @@ fi
 echo "Areas: $(get AREAS); always-run: $(get ALWAYS)"
 while IFS= read -r why; do [ -n "$why" ] && echo "  whole suite: $why"; done < <(get FULL)
 
+# T-4049 (17 Nov 2026: a broker chart test hung 16 minutes): every test has one time limit (scripts/pytest_plugins/
+# mm_test_timeout.py, heavy_test_timeout); a hung test fails by name ("TIMEOUT: <test> ran over <n> s")
+TEST_TIMEOUT_S="$(source "$RUNNER/scripts/heavy-run.sh" && heavy_test_timeout)"
+echo "Per-test time limit: ${TEST_TIMEOUT_S} s for pytest (scripts/pytest_plugins/mm_test_timeout.py); Vitest: testTimeout of core/web/vitest.config.js"
 pycmd() {   # run dir -> CMD: the pytest command of that suite, as the full gate runs it
+  local limit="${TEST_TIMEOUT_S:-0}" plug="${RUNNER:-}/scripts/pytest_plugins"
   case "$1" in
     ai) CMD=(env "PYTHONPATH=$S/ai/src" "$AIAD_PY" -m pytest -q -p no:cacheprovider) ;;
     *) CMD=("$MIA_PY" -m pytest -q -p no:cacheprovider) ;;
   esac
+  if [ "$limit" != 0 ] && [ -f "$plug/mm_test_timeout.py" ]; then   # (a planner test that sets no limit: none)
+    [ "$1" = ai ] && CMD=(env "PYTHONPATH=$S/ai/src:$plug" "${CMD[@]:2}") || CMD=(env "PYTHONPATH=$plug${PYTHONPATH:+:$PYTHONPATH}" "${CMD[@]}")
+    CMD=(env "MM_TEST_TIMEOUT_S=$limit" "${CMD[@]}" -p mm_test_timeout)
+  fi
   # T-2631 (as release-gate.sh, T-2379): the root pytest.ini made the repository root pytest's rootdir, so the junit
   # names were 'core.ideas.tests...' and never matched the plan's 'ideas/tests/...': the core suites' seconds were never
   # recorded. --rootdir keeps the names relative to the folder the suite runs in (the ini file is still the root one).

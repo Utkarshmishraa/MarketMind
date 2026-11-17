@@ -28,11 +28,13 @@ describe('News › India: market-wide stories by kind (N1)', () => {
     const list = [story('a', 'Rates held', marks('MACRO')), story('b', 'SEBI circular', marks('REGULATORY')), story('c', 'Fed cuts', {region: 'US'}),
       story('d', 'Board meeting', marks('ROUTINE')), story('e', 'Old headline'), story('f', 'CPI print', marks('MACRO'))];
     const cards = marketCards(list);
-    expect(cards.map((c) => c.title)).toEqual(['Economy · 2', 'Regulator · 1', 'Global · 1', 'Filings · 1', 'Other market news · 1']);
+    // T-4056: every kind keeps its card; a kind with no story says so in its place
+    expect(cards.map((c) => c.title)).toEqual(['Economy · 2', 'Regulator · 1', 'Global · 1', 'Companies', 'Filings · 1', 'Other market news · 1']);
+    expect(cards.find((c) => c.id === 'market-companies')?.line).toBe('No story of this kind in this window.');
     expect(cards.every((c) => c.urgency === 'info')).toBe(true);
-    expect(marketCards([story('e', 'Old headline')]).map((c) => c.title)).toEqual(['Market-wide · 1']);
+    expect(marketCards([story('e', 'Old headline')]).filter((c) => c.count).map((c) => c.title)).toEqual(['Other market news · 1']);
     const plan = newsCardPlan(groupBySymbol(list, {}), ok);
-    expect(plan.map((p) => p.id)).toEqual(['yours', 'market-economy', 'market-regulator', 'market-global', 'market-filings', 'market']);
+    expect(plan.map((p) => p.id)).toEqual(['mine', 'watch', 'market-economy', 'market-regulator', 'market-global', 'market-companies', 'market-filings', 'market', 'other']);
   });
 });
 
@@ -41,8 +43,8 @@ describe('News › World (N2)', () => {
     story('w3', 'ECB speaks', {region: 'GLOBAL'})];
   it('draws the India effect first, then the US and the rest of the world; never your trades or today\'s ideas', () => {
     const plan = worldCardPlan(world, ok);
-    expect(plan.map((p) => p.title)).toEqual(['India effect · 1', 'United States · 1', 'Rest of the world · 1']);
-    expect(plan.map((p) => p.urgency)).toEqual(['watch', 'info', 'info']);
+    expect(plan.map((p) => p.title)).toEqual(['India effect · 1', 'United States · 1', 'Rest of the world · 1', 'India']);
+    expect(plan.map((p) => p.urgency)).toEqual(['watch', 'info', 'info', 'info']);
     expect(plan.some((p) => /Your trades|Today/.test(p.title))).toBe(false);
     expect(worldCardPlan(world, {status: 'loading', loaded: 0, matching: 0})[0].id).toBe('loading');
   });
