@@ -32,9 +32,12 @@ LABEL = "RESEARCH ONLY - NOT A TRADING SIGNAL"
 SCHEMA = "mm.ai_live_research.v1"
 LIVE_FILE = "live/research_predictor.json"
 MODE = "after-close batch: the adapter would be a second resident 8B model on the GPU, so it never scores in session"
-ADAPTER = {"run": "B2-runC", "step": 100, "path": "local-data/models/round3-runs/B2-runC/step-100",
+# T-3790: the model files live on E: (owner 16 Nov 2026: storage on E:, never D: or C:), WSL path of E:\MarketMind-models;
+# ``path`` and ``base`` are relative to it
+MODELS_ROOT = "/mnt/e/MarketMind-models"
+ADAPTER = {"run": "B2-runC", "step": 100, "path": "round3-runs/B2-runC/step-100",
            "adapter_sha256": "6a8a5bb2e98b255743f9a5b8ea5bc807360e69baefca3ce524f72413a8e0ed2e",
-           "base": "local-data/models/Qwen3-8B-b968826d9c46dd6066d109eabc6255188de91218",
+           "base": "Qwen3-8B-b968826d9c46dd6066d109eabc6255188de91218",
            "platt": (0.306611, 4.119361), "calibration": "Platt fitted on the dev panel only, frozen before the audit"}
 MODEL_ID = f"round3-{ADAPTER['run']}-step{ADAPTER['step']}"
 # The three outcome definitions, never mixed: the predictor was trained on net after costs (provisional until the cost path is
@@ -169,8 +172,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--off-market", action="store_true")
     s.add_argument("--export", type=Path, required=True)
     s.add_argument("--out", type=Path, required=True)
-    s.add_argument("--base", default=f"/mnt/d/MarketMind/{ADAPTER['base']}")
-    s.add_argument("--adapter", default=f"/mnt/d/MarketMind/{ADAPTER['path']}")
+    s.add_argument("--base", default=f"{MODELS_ROOT}/{ADAPTER['base']}")
+    s.add_argument("--adapter", default=f"{MODELS_ROOT}/{ADAPTER['path']}")
     s.add_argument("--batch", type=int, default=4)
     m = sub.add_parser("metrics")
     m.add_argument("--export", type=Path, required=True)

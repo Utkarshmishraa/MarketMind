@@ -1,5 +1,6 @@
 import {clampAge, istClock, istStamp, timestampAge} from '@/lib/ist-format';
 import {CODES, plainText} from '@/lib/plain-words';
+import {CHAIN_INDEX_LIST} from '@/lib/indices';
 // T-387 / T-372: honest labels for the native Market Insight page.
 // - No certainty or conviction percentage: the service's `market_certainty_pct` / `conviction_score` are aliases of an
 //   uncalibrated AGREEMENT INDEX (signals_api.py) and are shown only under that name.
@@ -16,12 +17,18 @@ export const RULE_MATCH = 'Rule match (unvalidated)';
 export const DECISION_SUPPORT = 'Decision support only: MarketMind never places, modifies or cancels an order.';
 export const STALE_AFTER_SECONDS = 120;
 
-export const SYMBOLS = ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY'];
+// T-3799 (owner 17 Nov 2026: "many places new indices are still missing"): the index pickers of this page offer every
+// index with a recorded option chain from the one index list (lib/indices.js CHAIN_INDEX_LIST), never a second
+// hard-coded four. An index market-data does not track answers with its own reason, which the tab shows.
+export const SYMBOLS = Object.freeze(CHAIN_INDEX_LIST.map(i => i.symbol));
 export const PAIRS = {
   NIFTY_BANKNIFTY: { symbols: ['NIFTY', 'BANKNIFTY'] },   // T-2507 L: the pair only groups the two-index drawers (Build-up by strike, the chain)
   FINNIFTY_MIDCPNIFTY: { symbols: ['FINNIFTY', 'MIDCPNIFTY'] },
 };
-export const pairOf = symbol => (symbol === 'FINNIFTY' || symbol === 'MIDCPNIFTY' ? 'FINNIFTY_MIDCPNIFTY' : 'NIFTY_BANKNIFTY');
+/** The pair an index belongs to; T-3813 (17 Nov 2026: SENSEX, BANKEX and FPI 150 showed the NIFTY & BANKNIFTY pair): an
+ *  index in no pair is its own group, so its drawers show that index alone. */
+export const pairOf = symbol => Object.keys(PAIRS).find(k => PAIRS[k].symbols.includes(symbol)) || String(symbol || 'NIFTY');
+export const pairSymbols = symbol => PAIRS[pairOf(symbol)]?.symbols || [String(symbol || 'NIFTY')];
 
 const BUILDUP = {
   LONG_BUILDUP: { short: 'LB', name: 'Long buildup' },
@@ -155,7 +162,7 @@ export function dataState({ data, error, loading, session, now = Date.now(), sta
   // said "last 15:30" although F&O trades to 15:40 and the closing auction runs to 15:35 since 3 Aug 2026)
   if (!open) {
     const clock = istClock(stamp);
-    return { kind: 'CLOSED', tone: 'neutral', label: clock ? `closed · as of ${clock}` : 'closed · time n/a', detail: stamp ? `Last recorded ${istStamp(stamp)}` : 'Last recorded values', age, ...skew };
+    return { kind: 'CLOSED', tone: 'neutral', label: clock ? `closed · as of ${clock}` : 'closed · last session’s values', detail: stamp ? `Last recorded ${istStamp(stamp)}` : 'Last recorded values', age, ...skew };
   }
   if (error) return { kind: 'STALE', tone: 'watch', label: 'Stale (refresh failed)', detail: `Showing the last values. ${error}`, age, ...skew };
   if (data.source === 'KITE_CLOSED') return { kind: 'STALE', tone: 'watch', label: 'Not live', detail: `Market is open but this panel is built from recorded snapshots${stamp ? ` (last ${istStamp(stamp)})` : ''}`, age, ...skew };

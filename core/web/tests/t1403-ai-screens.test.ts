@@ -66,7 +66,7 @@ describe('System › AI', () => {
   it('six KPIs, the ones of now first, each label naming its period, with values, units, ages and colour rules from real fields', () => {
     const k = systemAiKpis(on);
     expect(k.map((x) => x.label)).toEqual(['AI now', 'GPU memory free now', 'Answer time, 24 h', 'Slowest answers, 24 h', 'Errors, 24 h',
-      'Answers with sources, 7 days']);
+      'Checked answers, 7 days']);   // T-3814: the checker's pass share, never "with sources" (that is the library's count)
     expect(systemAiKpis(off).map((x) => x.label)).toEqual(k.map((x) => x.label));   // AI off: the same tiles, same order
     const v = byId(k);
     expect(v.ai).toMatchObject({value: 'Ready', change: 'qwen2.5 7b', state: 'ok', asOf: on.fetched_at});
@@ -120,9 +120,9 @@ describe('System › AI', () => {
     // T-3578: withheld (the output rules stopped the wording) is counted apart from errors where the record gives reasons
     expect(rows).toEqual([
       {label: 'Explaining a decision', value: '100 calls · 17 withheld · 11 errors',
-        sentence: 'Explaining a decision: 100 calls · 17 withheld · 11 errors — 17 answer withheld (it used trade words), 8 answer failed checks, 1 machine too busy for the model, 2 other'},
+        sentence: 'Explaining a decision: 100 calls, 72 answered — 17 answer withheld (it used trade words), 8 answer failed checks, 1 machine too busy for the model, 2 other.'},
       {label: 'Idea answers and explanations', value: '1,111 calls · 0 withheld · 14 errors',
-        sentence: 'Idea answers and explanations: 1,111 calls · 0 withheld · 14 errors — 14 machine too busy for the model'},
+        sentence: 'Idea answers and explanations: 1,111 calls, 1,097 answered — 14 machine too busy for the model.'},
       {label: 'Reading ideas evidence into the library', value: '690 calls · 0 failed'},
       {label: 'Writing text', value: '5 calls · 1 failed'}]);
     for (const r of rows) expect(`${r.value} ${r.sentence || ''}`).not.toMatch(/\b[a-z]+_[a-z_]+\b/);   // no internal reason code
@@ -139,7 +139,8 @@ describe('System › AI', () => {
     expect(c.past.title).toBe('Past 24 h and 7 days');
     const past = Object.fromEntries(c.past.rows.map((r: any) => [r.label, r.value]));
     // UI refinement A4: errors and answer time, 24 h, are the KPI tiles; the Calls row's sentence keeps them
-    expect(past).toMatchObject({'Calls, 24 h': '96', 'Calls, 7 days': '53', 'Answers with sources, 7 days': '88 %'});
+    expect(past).toMatchObject({'Calls, 24 h': '96', 'Calls, 7 days': '53'});
+    expect(past['Checked answers, 7 days']).toMatch(/^88 %/);
     expect(past['Errors, 24 h']).toBeUndefined();
     expect(c.past.rows.find((r: any) => r.label === 'Calls, 24 h').sentence).toMatch(/Errors in the last 24 h: 2 \(2\.1 %\); typical answer 2\.1 s/);
     // the fixture's record has no reasons: it cannot split withheld from errors, and says so
@@ -173,7 +174,9 @@ describe('System › AI', () => {
   });
   it('T-2143: answers and their sources: how many Idea answers used the library and what the newest ones read', () => {
     const c = byId(systemAiCards(on));
-    expect(c.sources.rows[0]).toEqual({label: 'Idea answers, 7 days', value: '12 · 5 with sources', sentence: 'Idea answers in 7 days: 12, of which 5 used the library.'});
+    // T-3814: asked, answered and used the library said apart, and the checker's share named as another count
+    expect(c.sources.rows[0]).toMatchObject({label: 'Idea answers, 7 days', value: '12 · 5 used the library (42%)'});
+    expect(c.sources.rows[0].sentence).toMatch(/41 asked, 12 answered .*5 of the 12 answers used the library \(42%\)\. Checked answers is another count/);
     // UI refinement A8: one row per answer, its sources in its sentence
     expect(c.sources.rows[1]).toMatchObject({value: '1 source', sentence: expect.stringContaining('SIMULATED Ltd wins order, 21 Oct (News)')});
     expect(byId(systemAiCards({...on, retrieval: null})).sources).toMatchObject({state: 'na', reason: 'the AI service sent no retrieval summary'});

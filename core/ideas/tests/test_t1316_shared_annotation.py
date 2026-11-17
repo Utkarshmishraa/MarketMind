@@ -17,7 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from ideas import stage_timing
 from ideas.inbox import Inbox
-from ideas.ideas import monitor
+from ideas.ideas import monitor, monitor_build, monitor_cards
 from ideas.ideas.router import shared as router_shared
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_t566_monitor_desk_diet import seed_desk
@@ -173,21 +173,21 @@ def test_the_alert_feed_and_statistics_rows_are_reused_until_a_change_hint(reali
 def test_the_feed_reads_are_read_fresh_without_a_change_bus_and_after_the_time_bound(tmp_path, monkeypatch):
     store = IdeaStore(tmp_path / "s.sqlite3", "LIVE")
     store.initialize()
-    assert monitor._feed_reads(store) is not monitor._feed_reads(store)   # no bus: never shared (tests, replay)
+    assert monitor_cards._feed_reads(store) is not monitor_cards._feed_reads(store)   # no bus: never shared (tests, replay)
 
     class Bus:
         def add_listener(self, fn):
             self.fn = fn
     store.change_bus = Bus()
-    first = monitor._feed_reads(store)
-    assert monitor._feed_reads(store) is first
+    first = monitor_cards._feed_reads(store)
+    assert monitor_cards._feed_reads(store) is first
     store.change_bus.fn({"type": "quote_freshness_changed"})   # cannot change a feed row
-    assert monitor._feed_reads(store) is first
+    assert monitor_cards._feed_reads(store) is first
     store.change_bus.fn({"type": "idea_state_changed", "ids": ["i1"]})   # a link changed: held marking may change
-    second = monitor._feed_reads(store)
+    second = monitor_cards._feed_reads(store)
     assert second is not first
     monkeypatch.setattr(monitor, "FEED_REUSE_MAX_SECONDS", 0.0)
-    assert monitor._feed_reads(store) is not second
+    assert monitor_cards._feed_reads(store) is not second
 
 
 def test_build_read_and_finish_record_their_sub_stages(tmp_path):
@@ -199,7 +199,7 @@ def test_build_read_and_finish_record_their_sub_stages(tmp_path):
 
     async def build():
         stages = stage_timing.start()
-        await monitor.build_monitor(store, None, (None, None), annotate)
+        await monitor_build.build_monitor(store, None, (None, None), annotate)
         return stages
     stages = asyncio.run(build())
     for name in ("build.read.links", "build.read.ideas", "build.read.waiting", "build.read.pending",

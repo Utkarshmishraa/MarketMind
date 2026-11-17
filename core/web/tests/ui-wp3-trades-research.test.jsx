@@ -8,7 +8,7 @@ import {gttChip, planChips} from '../components/trades/OpenFacts.jsx';
 import {WONLOST_LABEL, extraKpis, oneCountTotals, shortKpiLabels} from '../components/trades/trades-extras.js';
 import {shortContract} from '../components/trades/trades-words.js';
 import {LEG_COLUMNS, StrategyBody, aheadLines, strategyCards} from '../components/trades/strategies/StrategyCard.jsx';
-import {PortfolioRiskBody, eventRows, faceLines} from '../components/trades/PortfolioRisk.jsx';
+import {PortfolioRiskBody, eventGroups, faceLines} from '../components/trades/PortfolioRisk.jsx';
 import {tradesCards} from '../components/trades/TradesPage.jsx';
 import {totalsKpis} from '../lib/trade-totals.js';
 import {FamiliesTable, recordText, untestedLine} from '../components/backtesting/FamiliesTab.jsx';
@@ -70,7 +70,7 @@ describe('HO2 / HO3 / HO4 / HO7: Trades › Holdings', () => {
     expect(text(html)).toMatch(/BBB .*−30\.0%/);
   });
   it('the review head says when it was built and that its settings are not tested yet, in words', () => {
-    expect(reviewHeadLine({session: '2026-11-13', computed_at: '2026-11-13T16:40:00+05:30'})).toMatch(/settings not tested yet · built Fri 13 Nov close$/);
+    expect(reviewHeadLine({session: '2026-11-13', computed_at: '2026-11-13T16:40:00+05:30'})).toMatch(/^Built from the Fri 13 Nov close; its rules are not back-tested yet\. /);   // T-3811: plain words
   });
   it('the Kite holdings face is Stock · Qty · Value · P&L; the full table keeps every column', () => {
     const face = renderToStaticMarkup(<KiteHoldingsTable rows={ROWS} showRupees face />);
@@ -83,7 +83,7 @@ describe('HO2 / HO3 / HO4 / HO7: Trades › Holdings', () => {
 
 describe('TO1: the broker GTT state in words', () => {
   it('NO_MATCHING_ACTIVE_EXIT, UNAVAILABLE and a set GTT read as words; no served code on the chip', () => {
-    expect(gttChip({status: 'NO_MATCHING_ACTIVE_EXIT', triggers: []})).toMatchObject({text: 'No Kite GTT exit', help: 'No Kite GTT exit found for this position.'});
+    expect(gttChip({status: 'NO_MATCHING_ACTIVE_EXIT', triggers: []})).toMatchObject({text: 'No GTT at Kite', help: 'No Kite GTT exit found for this position.'});
     expect(gttChip({status: 'UNAVAILABLE', triggers: []})).toMatchObject({text: 'GTT not read', tone: 'act'});
     expect(gttChip({status: 'AVAILABLE', triggers: [{trigger: 92, label: 'STOP_TRIGGER'}]})).toMatchObject({text: 'Kite GTT set', help: 'GTT exit set on Kite · triggers 92.00'});
     expect(gttChip(null).text).toBe('No GTT');
@@ -118,10 +118,11 @@ describe('TO3 / TO5: short tile labels and short contract names on Trades', () =
   it('the long day and M2M labels become short ones, the full words lead the help', () => {
     const tiles = shortKpiLabels(totalsKpis({state: 'ok', today: {label: 'Mon 16 Nov', is_today: false, net: 10, trades: 1, m2m: 5, m2m_source: 'kite'},
       week: {from: '2026-11-16', to: '2026-11-16', net: 10, trades: 1, won: 1, lost: 0}}));
-    expect(tiles.map(t => t.label)).toEqual(['P&L after charges · Mon 16 Nov', 'Kite M2M · Mon 16 Nov', 'Open P&L', 'Net this week']);
+    // T-3811: each label says what the figure covers: the day's P&L, the trades closed this week
+    expect(tiles.map(t => t.label)).toEqual(['Day P&L after charges · Mon 16 Nov', 'Kite M2M · Mon 16 Nov', 'Open P&L', 'Closed this week, net']);
     expect(tiles[0].help).toMatch(/^Positions P&L from entry, less charges\. /);
     const live = shortKpiLabels(totalsKpis({state: 'ok', today: {is_today: true, net: 1, m2m: 1}, week: {from: '2026-11-16', to: '2026-11-16', net: 1, trades: 0}}));
-    expect(live.slice(0, 2).map(t => t.label)).toEqual(['P&L after charges', 'Today (Kite M2M)']);
+    expect(live.slice(0, 2).map(t => t.label)).toEqual(['Day P&L after charges', 'Today (Kite M2M)']);
   });
   it('a Kite option name reads short; anything else is unchanged', () => {
     expect(shortContract('NIFTY 17th w NOV 25200 CE')).toBe('NIFTY 17 Nov 25200 Call');
@@ -146,16 +147,16 @@ describe('TO6 / TO9 / TO10: Trades › Open cards', () => {
     expect(cards.slice(0, 2).map(c => [c.id, c.title])).toEqual([['trade', 'Position now'], ['targets', 'Targets and stop']]);
     expect(renderToStaticMarkup(cards[0].body)).not.toContain('data-testid="price-ladder"');
   });
-  it('Portfolio risk: the events are one table with rounded rupees; the engineering reason is folded', () => {
-    const {rows, replaced} = eventRows(RISK.events);
-    expect(rows).toEqual([expect.objectContaining({underlying: 'BANKNIFTY', event: 'US EIA crude stocks', date: 'Wed 18 Nov', down: '−₹20,234', up: '+₹21,409'})]);
+  it('Portfolio risk: the events are grouped per underlying with rounded rupees; the engineering reason is in plain words', () => {
+    const {groups, replaced} = eventGroups(RISK.events);
+    expect(groups).toEqual([expect.objectContaining({underlying: 'BANKNIFTY', down: '−₹20,234', up: '+₹21,409', same: true})]);
+    expect(groups[0].events).toEqual([expect.objectContaining({event: 'US EIA crude stocks', date: 'Wed 18 Nov'})]);
     const {face, reasons} = faceLines(RISK.lines, replaced);
-    expect(face.map(l => l.text)).toEqual(['Greeks incomplete for some legs (why: below)', 'Largest exposure: BANKNIFTY 100 % of the book\'s 1 % move']);
+    expect(face.map(l => l.text)).toEqual(['Some legs could not be modelled (why: beside the figures)', 'Largest exposure: BANKNIFTY 100 % of the book\'s 1 % move']);
     expect(reasons).toHaveLength(1);
     const html = renderToStaticMarkup(<PortfolioRiskBody data={RISK} />);
     expect(html).toContain('data-testid="portfolio-risk-events"');
-    const faceText = text(html.split('data-testid="portfolio-risk-why"')[0]);
-    expect(faceText).not.toMatch(/421\.9444|20,234\.12/);
+    expect(text(html)).not.toMatch(/421\.9444|20,234\.12/);
   });
 });
 
@@ -194,13 +195,14 @@ const ROW = (over = {}) => ({key: 'TRIAL_NIFTY_ORB60-CE', name: `${familyName('T
   why: '', missing: [], earned: null, estimate: false, trades: '35', win: '40%', result: '−₹12', tone: 'loss', lastRun: 'Mon 16 Nov', raw: {}, ...over});
 
 describe('RR1 / RR2 / RR7: Research › Idea types reads as words and numbers apart', () => {
-  it('the trades and the hit rate share one labelled cell; the date is never glued to a dash', () => {
+  it('the trades and the hit rate are labelled number columns (T-3800: one line each); the date is never glued to a dash', () => {
     expect(recordText(ROW())).toBe('35 trades · 40% hit target 1');
     expect(recordText(ROW({trades: '1', win: '—'}))).toBe('1 trade');
     const html = renderToStaticMarkup(<DrawerProvider><FamiliesTable rows={[ROW(), ROW({key: 'X-PE', trades: '2,121', win: '4%'})]} view={null} /></DrawerProvider>);
     const t = text(html);
-    expect(t).toContain('35 trades · 40% hit target 1');
-    expect(t).toContain('2,121 trades · 4% hit target 1');
+    expect(t).toMatch(/Idea type Grade Trades Hit target 1 Net ₹ a trade/);
+    expect(html).toContain('title="35 trades · 40% hit target 1"');
+    expect(html).toContain('title="2,121 trades · 4% hit target 1"');
     expect(t).not.toMatch(/\d{3,}%|—\s*Mon 16 Nov|3540/);
   });
   it('register ids are names: no "Trial nifty orb60", "S02 trend pullback"', () => {

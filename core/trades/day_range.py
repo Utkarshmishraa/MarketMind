@@ -21,15 +21,27 @@ from shared.contracts.kite_names import index_root
 from shared.session import IST
 
 
+NOT_LOADED = "NOT_LOADED"   # market-data's answer state: no instrument list stored yet (T-3792)
+NOT_LOADED_REASON = ("market-data has not loaded its instrument list yet (after a restart, until its first list read); "
+                     "asked again at the next read")
+
+
+def recorded_read(client: httpx.Client, root: str, start: str, end: str) -> dict | None:
+    """market-data's recorded answer of ``root`` in [start, end] IST ("YYYY-MM-DD HH:MM:SS"): {"bars": {interval:
+    [[time, o, h, l, c, v], ...]}, "state"}; None when the read fails."""
+    try:
+        got = client.get(market_data_client.recorded_url(), params={"symbol": root, "from": start, "to": end})
+        body = got.json() if got.status_code == 200 else None
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return None
+    return body if isinstance(body, dict) and isinstance(body.get("bars"), dict) else None
+
+
 def recorded_bars(client: httpx.Client, root: str, start: str, end: str) -> dict | None:
     """market-data's recorded bars ({interval: [[time, o, h, l, c, v], ...]}) of ``root`` in [start, end] IST
     ("YYYY-MM-DD HH:MM:SS"); None when the read fails."""
-    try:
-        got = client.get(market_data_client.recorded_url(), params={"symbol": root, "from": start, "to": end})
-        bars = got.json().get("bars") if got.status_code == 200 else None
-    except (httpx.HTTPError, ValueError, AttributeError):
-        return None
-    return bars if isinstance(bars, dict) else None
+    body = recorded_read(client, root, start, end)
+    return None if body is None else body["bars"]
 
 
 def recorded_day_rows(client: httpx.Client, root: str, today: date, calendar_days: int) -> list | None:
@@ -85,12 +97,15 @@ class DayRanges:
         if kept is not None:
             return kept
         conf = self.cfg_loader()["recovery"]
+        start = (today - timedelta(days=int(conf["range_calendar_days"]))).strftime("%Y-%m-%d 00:00:00")
         with httpx.Client(transport=self.transport, timeout=httpx.Timeout(5.0, connect=1.0)) as client:
-            rows = recorded_day_rows(client, root, today, int(conf["range_calendar_days"]))
-        if rows is None:
+            body = recorded_read(client, root, start, today.strftime("%Y-%m-%d 00:00:00"))
+        if body is None:
             return {"points": None, "sessions": 0, "reason": "market-data's recorded day bars could not be read",
                     "basis": None}
-        answer = average_day_range(rows, today, int(conf["range_sessions"]))
+        if body.get("state") == NOT_LOADED:   # T-3792: not an answer of the day: never kept, asked again next read
+            return {"points": None, "sessions": 0, "reason": NOT_LOADED_REASON, "basis": None}
+        answer = average_day_range(body["bars"].get("day") or [], today, int(conf["range_sessions"]))
         with self._lock:
             self._kept = {k: v for k, v in self._kept.items() if k[1] == today}
             self._kept[(root, today)] = answer
@@ -167,9 +182,12 @@ class LastCloses:
         if kept is not None:
             return kept
         with httpx.Client(transport=self.transport, timeout=httpx.Timeout(5.0, connect=1.0)) as client:
-            bars = recorded_bars(client, root, f"{day:%Y-%m-%d} 00:00:00", f"{day:%Y-%m-%d} 23:59:59")
-        if bars is None:
+            body = recorded_read(client, root, f"{day:%Y-%m-%d} 00:00:00", f"{day:%Y-%m-%d} 23:59:59")
+        if body is None:
             return {"price": None, "reason": "market-data's recorded bars could not be read"}
+        if body.get("state") == NOT_LOADED:
+            return {"price": None, "reason": NOT_LOADED_REASON}
+        bars = body["bars"]
         price = close_of(bars, day)
         if price is None:
             return {"price": None, "reason": f"market-data holds no recorded close of {root} for {day:%a %d %b}"}

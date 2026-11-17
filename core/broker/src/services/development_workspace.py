@@ -287,8 +287,10 @@ def outcome_words(row: dict) -> tuple[str, str]:
         return (f"rolled back to {row['sha8']}" + (f" after {after.group(1).lower()[:8]}" if after else '')), 'rollback'
     if text.startswith('DEPLOYED'):
         check = 'check passed' if 'PASSED' in text else 'no check recorded'
-        if lane in ('hotfix', 'emergency'):
+        if lane in ('hotfix', 'emergency'):   # rows written before T-3802 retired the hotfix lane (17 Nov 2026)
             return f"{'emergency fix' if lane == 'emergency' else 'hotfix'}: {services}, {check}", 'ok'
+        if lane.startswith(('deploy-in-session', 'rollback-in-session')):   # T-3802: only the services the change reached
+            return f"deployed in session ({services}), {check}", 'ok'
         if lane.startswith('collector') or services == 'collector':
             return f'collector deployed, {check}', 'ok'
         if 'same images' in row['evidence']:
@@ -298,6 +300,13 @@ def outcome_words(row: dict) -> tuple[str, str]:
         return 'deployed, check failed', 'failed'
     if text.startswith('NOT DEPLOYED'):
         return 'not deployed: the deploy stopped', 'failed'
+    # T-3802 / T-3796: benign outcomes are never red: nothing changed, or some services wait for after the session
+    if text.startswith('NOT STARTED'):
+        return 'never started: ' + row['outcome'].split(':', 1)[-1].strip()[:120], 'other'
+    if text.startswith('NOTHING RESTARTED'):
+        return 'nothing restarted in session', 'other'
+    if text.startswith('PARTIAL'):
+        return 'partial: ' + row['outcome'].split(':', 1)[-1].strip()[:160], 'other'
     if text.startswith('RECORD CORRECTED'):
         return 'deploy record corrected', 'other'
     return row['outcome'].split('(')[0].strip().lower() or 'no outcome written', 'other'

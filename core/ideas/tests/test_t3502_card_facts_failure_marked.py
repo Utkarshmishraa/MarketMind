@@ -10,7 +10,7 @@ import logging
 
 import pytest
 
-from ideas.ideas import card_risk, monitor
+from ideas.ideas import card_risk, monitor_cards
 from ideas.ideas.display_errors import mark_display_error
 from ideas.ideas.router import shared as router_shared
 from ideas.tests.test_t566_inbox_diet import seed
@@ -67,7 +67,7 @@ def test_a_held_card_whose_levels_cannot_be_read_is_marked_not_skipped(monkeypat
     monkeypatch.setattr(risk_gate, "subject_from_item", broken)
     rows = [{"event_id": "held-1", "payload": {}}]
     with caplog.at_level(logging.WARNING):
-        monitor.held_card_rr(rows, risk={"entry": {}})
+        monitor_cards.held_card_rr(rows, risk={"entry": {}})
     assert rows[0]["facts_error"] == {"reward_risk": "ValueError"} and "reward_risk" not in rows[0]
     assert len(_events(caplog, "held_card_rr_failed")) == 1
 

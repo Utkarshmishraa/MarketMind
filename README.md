@@ -22,7 +22,7 @@ The folders share the Docker stack (`deploy/docker`), one command runner (`scrip
 ## Run, update and operate
 
 The services run in Docker Desktop (`deploy/docker/compose.yaml`). Every routine job — release gate, deploy, smoke,
-hotfix, dev stack, on-demand AI — goes through `scripts/mm.ps1`; the commands and their known problems are in one
+dev stack, on-demand AI — goes through `scripts/mm.ps1`; the commands and their known problems are in one
 place: [docs/COMMANDS.md](docs/COMMANDS.md). WSL Ubuntu-22.04 supplies the verified test environment
 (`core/scripts/bootstrap-wsl.sh`); Docker Desktop runs the app.
 
@@ -54,9 +54,9 @@ is claimed only when measured on the same sessions, rules and costs.
 Every command starts with `.\scripts\mm.ps1` from PowerShell in `D:\MarketMind` (rows in
 [docs/COMMANDS.md](docs/COMMANDS.md)): `start` each morning (then log in to Kite), `gate` before a deploy
 (`RELEASE GATE PASSED` = safe to deploy; refused 08:15-15:45 on a trading day), `deploy <sha>` (checks itself and goes
-back on a failure), `rollback [-DryRun]`, `hotfix <sha> <service>` for a small urgent fix in market time.
+back on a failure), `rollback [-DryRun]`; in market time `deploy` restarts only the services a change reaches (never the collector).
 Something red: System page (Health, Services and jobs, then Storage), then [docs/OPERATIONS.md](docs/OPERATIONS.md)
-sections 3 and 7a. Never: changes in market time except the hotfix lane, a Kite login from the local copy or another
+sections 3 and 7a. Never: a collector change in market time, a Kite login from the local copy or another
 PC (one login per key logs the live app out), secrets in notes or tickets, hand edits under `local-data`.
 
 ## Layout

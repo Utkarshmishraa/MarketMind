@@ -53,7 +53,7 @@ describe('Backtest: monitoring and evidence are separate columns (T-3635: the sw
     const card = myStrategiesCard({data: {my_strategies: {line: '', strategies: STRATS}, switch_list: SWITCHES}});
     const html = renderToStaticMarkup(<DrawerProvider>{card.body}</DrawerProvider>);
     const cells = Object.fromEntries([...html.matchAll(/<td data-label="([^"]+)">(.*?)<\/td>/g)].map(m => [m[1], text(m[2])]));
-    expect(cells).toMatchObject({Grade: 'No edge yet', Monitoring: 'Monitoring on'});
+    expect(cells).toMatchObject({Grade: 'No edge', 'Live alerts': 'Alerts on'});
     expect(card.help).toMatch(/approved by you and not certified/);
     expect(text(html)).not.toMatch(/Proven/);
   });

@@ -16,7 +16,8 @@ import { checkNow } from './check-now';
 import { firstClause, leadBullets } from '@/lib/lead-bullets';
 import { CARD_MEANINGS, firstUses } from './page-words';
 import { ivCardFact } from './lib/charts';
-import { PICKER_LABELS, researchHref, symbolPicks } from './research-model';
+import { researchHref, symbolPicks } from './research-model';
+import { indexName } from '@/lib/indices';
 import { BIG_TABLES, CHART_AREA, CHART_ROWS, CHARTS, DEFAULT_CHARTS, DRAWERS, TOOLS, expiriesOf, packSpans, toggleChart, countsWords, lotsText, pcrWindows, requestPlan, shortDate } from './model';
 import { insightScreenModel } from './screen-model';
 import { OiSymbolBlock } from './OiAnalyticsTab';
@@ -24,7 +25,7 @@ import { INSIGHT_QUERIES, useDirectionReads, useInsight, useMarketInsight } from
 import { METER_NOTE, directionMeter, directionMeters } from './direction-meter';
 import { DirectionDetail, DirectionMeters } from './DirectionMeters';
 import { StaleAfterContext } from './ui';
-import { DECISION_SUPPORT, PAIRS, PROVIDER_NOTE, SYMBOLS, pairOf } from './lib/labels';
+import { DECISION_SUPPORT, PROVIDER_NOTE, SYMBOLS, pairOf, pairSymbols } from './lib/labels';
 import { useTestMode } from '@/hooks/useTestMode';
 import {createLearnPreference} from '@/components/ui/learn-preference';
 import dynamic from 'next/dynamic';
@@ -35,7 +36,7 @@ import {istDateTimeLong} from '@/lib/ist-format';
 import {layoutPhase} from '@/lib/poll-cadence';
 import {byUrgency, orderedSections} from '@/lib/urgency';
 import {useShellSession} from '@/lib/shell-session';
-import { coverageLine, recordedSymbols } from './lib/index-list';
+import { coverageLine, recordedSymbols, withServiceCoverage } from './lib/index-list';
 
 // T-1655: a drawer's own panel is downloaded when that drawer first opens, not with the page (the cards above need none).
 const panelLoading = () => <Loading label="Loading this view" />;
@@ -99,7 +100,7 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
   useEffect(() => { const id = requestAnimationFrame(() => setDrawPending(true)); return () => cancelAnimationFrame(id); }, []);
 
   const pair = pairOf(symbol);
-  const symbols = PAIRS[pair].symbols;
+  const symbols = pairSymbols(symbol);
   const plan = requestPlan({ q, drawers });
   const on = k => plan.has(k);
 
@@ -121,6 +122,8 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
   const meterSymbols = indices ? recordedSymbols(indices) : SYMBOLS;
   const directionReads = useDirectionReads(meterSymbols, later);
   const direction = Object.fromEntries(meterSymbols.map(x => [x, waiting(directionReads[x])]));
+  // T-3813: an index market-data answers "Not tracked" is not recorded on this page, whatever the config list says
+  const served = useMemo(() => withServiceCoverage(indices, directionReads), [indices, directionReads]);
   // the header tabs (NIFTY · BANKNIFTY) and the other-index buttons both set ?index=; the page follows the URL
   const urlIndex = useSearchParams()?.get('index')?.toUpperCase() || null;
   const firstUrl = useRef(true);
@@ -175,7 +178,7 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
   [chartRequest, symbol, strikeKey]);
   return (
     <StaleAfterContext.Provider value={staleAfter}>
-      <InsightScreenView {...{ symbol, symbols, pair, q, strike, drawers, indices, chartRequest: optionRequest, ui, now, actions, renderers, staleAfter, layoutToggle, find, extraCards }} placed={placed.current} drawPending={drawPending} pvoLink={initial.pvo ? { ...initial.pvo, symbol: initial.index } : null}
+      <InsightScreenView {...{ symbol, symbols, pair, q, strike, drawers, indices: served, chartRequest: optionRequest, ui, now, actions, renderers, staleAfter, layoutToggle, find, extraCards }} placed={placed.current} drawPending={drawPending} pvoLink={initial.pvo ? { ...initial.pvo, symbol: initial.index } : null}
         data={{ config, catalogue, session, oi, atm, smartMoney, chain, decision, direction }} testStatus={testStatus} />
     </StaleAfterContext.Provider>
   );
@@ -263,7 +266,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
   const meter = meters?.find(m => m.symbol === symbol && m.score !== null)
     || (data.decision?.data ? directionMeter(symbol, data.decision) : null);
   const ivNow = ivCardFact(chainData).value;
-  const check = oi ? checkNow({ name: PICKER_LABELS[symbol] || symbol, meter, near: leads.signals, oi, spot, expiry, iv: ivNow && ivNow !== '—' ? ivNow : '', closed }) : null;
+  const check = oi ? checkNow({ name: indexName(symbol), meter, near: leads.signals, oi, spot, expiry, iv: ivNow && ivNow !== '—' ? ivNow : '', closed }) : null;
   // T-2582 / T-2561: one reserved box per lead (the line, its loading lines or its message), so a read landing moves nothing
   const leadBox = (id, lead, { loading = '', empty = null } = {}) => (
     <div className={s.leadBox} data-reserved-lines={LEAD_LINES} data-lead-card={id}>
@@ -433,11 +436,11 @@ export function InsightScreenView(props) {
   const orderedCards = [...withTermNotes(kept.cards), ...(kept.cards.length ? chartRows(ctx, chartRequest, ui.charts, actions.toggleChart) : [])];
   return (
     <main className={`${s.scope} ${s.optionsPage}`} data-layout="market-insight" data-testid="market-insight-screen" data-symbol={symbol}>
-      <h1 className="ui-sr">Option chain · {symbol}</h1>
+      <h1 className="ui-sr">Option chain · {indexName(symbol)}</h1>
       {layoutToggle}
       {demoView.label ? <span className="ui-sr">{demoView.label}</span> : null}
       {/* T-1666: the chart drawers are drawn in the page's one drawer: a chart opened from a card's drawer stacks on it */}
-      <PageLayout label={`Option chain · ${symbol}`} kpis={kpis} cards={orderedCards} drawers={Object.keys(DRAWERS).filter(id => !CHART_ROWS[id]).map(id => (
+      <PageLayout label={`Option chain · ${indexName(symbol)}`} kpis={kpis} cards={orderedCards} drawers={Object.keys(DRAWERS).filter(id => !CHART_ROWS[id]).map(id => (
         <ChartDrawer key={id} id={id} open={openDrawers.includes(id)} onClose={() => actions.closeDrawer(id)}>
           {() => drawerBody(id, ctx, chartRequest)}
         </ChartDrawer>
@@ -468,7 +471,7 @@ function ExpiryChain({ ctx, expiry }) {
  * Owner 16 Nov 2026: the big tables (BIG_TABLES: the full option chain, every strike near the price, where readings
  * agree) in ONE fixed section after every card, always shown, nothing to open and never a popup. The index and expiry
  * pickers sit in its header, which stays in view (sticky) while the tables scroll by; each table scrolls inside its own
- * bounded box with its header row in view, and on a phone sideways inside the section, never the page.
+ * bounded box with its header row in view; on a phone every table is the shared table's stacked rows (T-3793).
  * LAYOUT EXCEPTION (owner 16 Nov 2026, asked for by the owner themself): this section spans the full page width, an
  * explicit exception to the card grid; it is marked data-full-width for the layout. Do not fold it into the grid. Shared
  * card classes only (ui-card, ui-card-head, ui-card-title, ui-card-body, ui-btn, ui-state); its CSS module holds only the

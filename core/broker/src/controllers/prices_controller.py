@@ -100,7 +100,7 @@ async def live_prices_stream(symbols: str | None = Query(default=None)) -> Strea
         # Resolve the existing cached Kite catalogue once, then lease only the requested tokens
         # from the single Signal Engine KiteTicker. Never fall back to repeated /quote REST calls.
         try:
-            from src.services import broker_positions   # T-963: the one per-day instrument list
+            from src.services import instrument_catalogue   # T-963: the one per-day instrument list
 
             aliases = {
                 "NIFTY": {"NIFTY 50"}, "BANKNIFTY": {"NIFTY BANK"},
@@ -108,7 +108,7 @@ async def live_prices_stream(symbols: str | None = Query(default=None)) -> Strea
             }
             token_symbols = {}
             exchanges = {exchange for exchange, _ in parsed}
-            catalogues = {exchange: await asyncio.to_thread(broker_positions.instrument_rows, exchange) for exchange in exchanges}
+            catalogues = {exchange: await asyncio.to_thread(instrument_catalogue.instrument_rows, exchange) for exchange in exchanges}
             for exchange, requested_symbol in parsed:
                 candidates = aliases.get(requested_symbol, {requested_symbol})
                 for row in catalogues[exchange]:

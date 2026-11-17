@@ -64,6 +64,15 @@ try {
     $o3 = Join-Path $work 'outbox3'; New-Item -ItemType Directory -Force -Path $o3 | Out-Null
     & powershell -NoProfile -ExecutionPolicy Bypass -File $script -Outbox $o3 -Target $t2 -RawKeepSessions 0 | Out-Null
     Check ((Test-Path -LiteralPath (Join-Path $o3 'date=2026-11-14\manifest.json')) -and -not (Test-Path -LiteralPath (Join-Path $o3 'date=2026-11-14\raw_ticks'))) 'a day copied back from the drive comes without its raw originals'
+    # T-3788 (f): a drive day whose manifest still lists raw_ticks in `files` (not retired) comes back WITH them, so it
+    # verifies (old code: always left them out, the copy back failed and the day never returned)
+    $o5 = Join-Path $work 'outbox5'; $t5 = Join-Path $work 'target5'
+    New-RawDay $o5 $t5 '2026-11-15' $false $true
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $script -Outbox $o5 -Target $t5 -RawKeepSessions 0 | Out-Null
+    $o6 = Join-Path $work 'outbox6'; New-Item -ItemType Directory -Force -Path $o6 | Out-Null
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $script -Outbox $o6 -Target $t5 -RawKeepSessions 0 | Out-Null
+    $st6 = Get-Content -LiteralPath (Join-Path $o6 'mirror_status.json') -Raw | ConvertFrom-Json
+    Check ((Test-Path -LiteralPath (Join-Path $o6 'date=2026-11-15\raw_ticks\raw-0001.parquet')) -and (Test-Path -LiteralPath (Join-Path $o6 'date=2026-11-15\mirrored.json')) -and $st6.state -eq 'OK') "a drive day still listing its raw files in the manifest comes back with them and verifies ($($st6.state) $($st6.note))"
 
     # 0 keeps every day
     New-RawDay $outbox $target '2026-11-09' $true $true

@@ -5,6 +5,7 @@
 # named); an engine that never answers gives ok:false with a plain reason and no second try. Weekend clock (no
 # market-hours hold), stub Run-Docker and engine probe, temp folders only (never local-data\snapshots or Docker).
 # Run: powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\tests\Test-NightlySnapshotEngineDrop.ps1
+$env:MM_TEST_CLOCK = '1'   # T-3802 review S1: -Now (and --now) is a test clock, honoured only under MM_TEST_CLOCK=1
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 $script = Join-Path $root 'deploy\docker\Nightly-Snapshot.ps1'

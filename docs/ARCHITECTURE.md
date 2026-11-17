@@ -33,9 +33,9 @@ flowchart LR
   (T-2123); it reuses commit-tagged images, recreates only changed services, runs the post-deploy check (each covered
   container healthy + its `services.json` `health_reads` over HTTP, `scripts/post_deploy_check.py`; no browser) and
   rolls back by itself. In
-  market hours only `mm hotfix <sha> <service>` (changed-area checks, one service, auto rollback); capture services are
-  refused, except market-data with the owner's typed reason (`-OwnerReason`, `services.json` `emergency_hotfix`, lane
-  `emergency`; T-2208). Every deploy, rollback and hotfix is a row in `local-data\deploy-smoke\deploy-log.tsv`.
+  market hours (T-3802, owner 17 Nov 2026) the same `mm deploy <sha>` restarts only the app services the change reaches
+  (`scripts/hotfix_plan.py session`); market-data only with the owner's written reason (`-OwnerReason`, `services.json`
+  `session`; T-2208); the collector never. Every deploy and rollback is a row in `local-data\deploy-smoke\deploy-log.tsv`.
 - **Collector isolation (T-2123, *merged, not yet live*):** collector runs in its own compose project
   `<stack>-feed` (`deploy/docker/compose.feed.yaml`) with its own image and build context (`scripts/feed_context.py`:
   the import closure of `collector`, `core/config`, the requirements), on the app project's `backend` network and
@@ -137,8 +137,9 @@ The table is generated from `docs/architecture/owners.yaml` (the one ownership f
 | Desk-to-trade association | target: trades, INFERRED/CONFIRMED | tracker SQLite | Ideas | written by ideas (idea_position_links) and trades (personal_idea_link_events, idea_match): T-1044 (blocked) |
 | Strategies (one parent, its legs, its events; the owner confirms groupings) | trades (`trades/strategies.py`) | tracker SQLite (strategy_instances, strategy_legs, strategy_events) | web (owner-only), ideas (later phases) | - |
 | Strategy configs, research, certification | jobs (`backtest`, `strategy_lab`) + `core/config` | trial and certification ledgers | ideas (backtest gate) | no single registry; CERTIFIED cell needs owner approval: T-1152 |
-| Company research: identity, versioned statements, order books, metric calculators, filing intake | jobs (`core/fundamentals`, after-close job `fundamentals_refresh`) | `fundamentals.sqlite3` in the jobs-state volume (facts and short quotes only, no document bodies) | none yet (no screen in this phase); the extraction it stores comes from ai (POST /v1/news/extract) | audit 2026-11-16 Phase 0, owner 16 Nov 'work on missing': replaces the broker research_* store later (retire = delete) |
+| Company research: identity, versioned statements, order books, metric calculators, filing intake | jobs (`core/fundamentals`, after-close job `fundamentals_refresh`) | `fundamentals.sqlite3` in the jobs-state volume (facts and short quotes only, no document bodies) | ideas, read-only (fundamentals.view: GET /api/ideas/companies*, Research > Companies, T-3801); the extraction it stores comes from ai (POST /v1/news/extract) | audit 2026-11-16 Phase 0, owner 16 Nov 'work on missing': replaces the broker research_* store later (retire = delete) |
 | Market mood per index and per F&O stock: its measurable parts, the label and its measured record (information only, never a gate) | ideas (`ideas/mood/`) | `mood.sqlite3` in the ideas data folder (live fixed-time reads, wall and IV marks, news events per class); `mood_history.sqlite3` in jobs-state (reads rebuilt from the chain archive by the after-close job mood_history, run by jobs, read-only in ideas) | ideas (GET /api/ideas/mood*); web (News Insights, Home, Option chain, Charts, the Ideas chip) | home (T-3747/T-3748): ideas owns what is shown with ideas; market-data owns the data. The mood reads market-data, ai and the stored day bars over their routes and owns only the composition and its record |
+| Jump risk per index and F&O stock: measured jumps, overnight gaps and volatility from the stored day bars, the Merton model only where stable (information only, never a gate) | ideas (`ideas/jump_risk/`, after-close job `jump_risk`) | `jump_risk.sqlite3` in jobs-state (written by the after-close job jump_risk, run by jobs; read-only in ideas) | ideas (GET /api/ideas/jump-risk); web (Research > Jump risk) | T-3801 (owner 17 Nov 2026): the maths is backtest.quant (jump, jump_risk); ideas owns the composition, its store and its read |
 | Settings and risk policy | `core/config/*.yaml` + `settings_registry.yaml` | git | all | client parses YAML itself (T-1161); code constants outside the registry: T-1192 |
 | Market calendar and session schedule | `core/shared/session.py` + `config/session_schedule.yaml` | git | all | read in 15+ client files (T-904) |
 | Schedules (batch jobs) | jobs (`batches.yaml`, its `loop:` section is the only schedule, T-1162) | - | - | ai news clock runs in ai outside batches.yaml (listed exception; T-1178 superseded) |
@@ -800,7 +801,7 @@ inventory test):
 | Web Next.js pages | 14 | — | web client views |
 | Web Next.js API | 0 pages | 11 across 8 route modules | same-origin controllers |
 | Server FastAPI | — | 77 declarations | Server |
-| Orchestrator FastAPI | — | 163 declarations | Orchestrator |
+| Orchestrator FastAPI | — | 166 declarations | Orchestrator |
 | Trade Tracker FastAPI | — | 39 declarations | Tracker |
 | Insight Data FastAPI | — | 49 declarations | Insight Data |
 

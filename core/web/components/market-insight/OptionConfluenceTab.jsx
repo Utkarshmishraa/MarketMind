@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import s from './MarketInsight.module.css';
+import { indexName } from '@/lib/indices';
 import { INSIGHT_QUERIES, useInsight } from '@/hooks/useMarketInsight';
 import { BtnGroup, DataStateBar, Panel } from './ui';
 import EmptyState from '@/components/ui/EmptyState';
@@ -74,18 +75,18 @@ export function legFlowView(leg, side) {
   return { chip: b.name, tone: b.tone, view, sentence };
 }
 
-function LegCells({ leg, side }) {
-  const fv = legFlowView(leg, side);
-  return (
-    <>
-      <td>{leg?.oi_formatted || DASH}</td>
-      <td>{leg?.oi_chg_formatted || DASH}</td>
-      <td>₹{fixed(leg?.ltp, 1)} <span className={isNum(leg?.pchange) && leg.pchange < 0 ? s.bear : s.bull}>({isNum(leg?.pchange) ? `${leg.pchange >= 0 ? '+' : ''}${leg.pchange.toFixed(1)}%` : DASH})</span></td>
-      <td>{leg?.volume_formatted || DASH}</td>
-      <td>{fixed(leg?.iv, 1)}</td>
-      <td className="left" data-flow-view={side}><span className="ui-chip" data-tone={chipTone(fv.tone)} title={fv.sentence}>{fv.chip}</span>{fv.view ? <span className={s.tiny}> {fv.view}</span> : null}</td>
-    </>
-  );
+/** T-3793: one leg's six columns of the full agreement table (OI, change, price, volume, model IV, flow and view). */
+function legColumns(side) {
+  const k = side === 'CE' ? 'ce' : 'pe';
+  const leg = r => r[k] || {};
+  return [
+    { key: `${k}-oi`, header: 'OI', render: r => leg(r).oi_formatted || DASH },
+    { key: `${k}-doi`, header: 'ΔOI', label: 'OI change', render: r => leg(r).oi_chg_formatted || DASH },
+    { key: `${k}-ltp`, header: 'LTP', label: 'Last price', render: r => { const l = leg(r); return <>₹{fixed(l.ltp, 1)} <span className={isNum(l.pchange) && l.pchange < 0 ? s.bear : s.bull}>({isNum(l.pchange) ? `${l.pchange >= 0 ? '+' : ''}${l.pchange.toFixed(1)}%` : DASH})</span></>; } },
+    { key: `${k}-vol`, header: 'Vol', label: 'Volume', render: r => leg(r).volume_formatted || DASH },
+    { key: `${k}-iv`, header: <span title={modelIvNote()}>Model IV</span>, label: 'Model IV', render: r => fixed(leg(r).iv, 1) },
+    { key: `${k}-flow`, header: 'Flow / view', align: 'start', cellData: { 'data-flow-view': side }, render: r => { const fv = legFlowView(leg(r), side); return <><span className="ui-chip" data-tone={chipTone(fv.tone)} title={fv.sentence}>{fv.chip}</span>{fv.view ? <span className={s.tiny}> {fv.view}</span> : null}</>; } },
+  ].map(c => ({ align: 'end', ...c }));
 }
 
 function CompactConfluenceTable({ rows, data, onOpenChart }) {
@@ -118,47 +119,33 @@ function CompactConfluenceTable({ rows, data, onOpenChart }) {
 export function ConfluenceTable({ data, filter, onOpenChart, compact = false }) {
   const rows = filterConfluence(data?.strikes, filter);
   if (compact) return <CompactConfluenceTable rows={rows} data={data} onOpenChart={onOpenChart} />;
+  // T-3793: the full agreement table is the shared DataTable with its column groups (stacked rows on a phone)
+  const ce = legColumns('CE'), pe = legColumns('PE');
+  const columns = [
+    { key: 'strike', header: 'Price / tag', label: 'Strike', sortValue: r => r.strike, render: r => <><strong className={s.num}>{fmtStrike(r.strike)}</strong> <span className="ui-chip">{r.step_tag}</span>
+      <div className={s.tiny}>{isNum(r.distance_pts) ? `${r.distance_pts > 0 ? '+' : ''}${r.distance_pts}` : DASH} pts | CE:{r.moneyness_ce} PE:{r.moneyness_pe}</div></> },
+    ...ce,
+    { key: 'diff', header: 'ΔDiff', label: 'Puts minus calls OI', align: 'end', render: r => r.oi_diff_formatted || DASH },
+    { key: 'pcr', header: 'PCR', label: 'Strike PCR', align: 'end', sortValue: r => r.pcr ?? null, render: r => fixed(r.pcr, 2) },
+    ...pe,
+    { key: 'ind1', header: 'Trend line', render: r => r.indicators?.ind1?.detail || enumLabel(r.indicators?.ind1?.state) },
+    { key: 'ind2', header: 'TrendDir', label: 'Trend direction', render: r => { const i = r.indicators?.ind2; return i?.detail || (isNum(i?.strength) ? i.strength.toFixed(2) : enumLabel(i?.state)); } },
+    { key: 'ind3', header: 'Max pain', render: r => r.indicators?.ind3?.detail || enumLabel(r.indicators?.ind3?.state) },
+    { key: 'ind4', header: 'Between walls', render: r => { const i = r.indicators?.ind4; return i?.detail || (isNum(i?.per) ? `${i.per}%` : DASH); } },
+    { key: 'score', header: <span title={SCORE_NOTE}>Score</span>, label: 'Score', align: 'end', sortValue: r => r.confluence?.score ?? null, render: r => <strong className={s.num}>{fixed(r.confluence?.score, 1)}</strong> },
+    { key: 'bias', header: 'Bias', render: r => <span className="ui-chip" data-tone={chipTone(biasTone(r.confluence?.final_bias))}>{enumLabel(r.confluence?.final_bias)}</span> },
+    { key: 'signal', header: 'Signal & interpretation', label: 'Signal', render: r => <><div>{r.confluence?.signal || DASH}</div><div className={`${s.tiny} ${s.muted}`}>{r.confluence?.interpretation || DASH}</div></> },
+    { key: 'chart', header: '5m chart', render: r => <><button type="button" className={s.btn} aria-label={`Open ${data.symbol} ${fmtStrike(r.strike)} call chart`} onClick={() => onOpenChart && onOpenChart(data.symbol, r.strike, 'CE')}>CE</button>{' '}
+      <button type="button" className={s.btn} aria-label={`Open ${data.symbol} ${fmtStrike(r.strike)} put chart`} onClick={() => onOpenChart && onOpenChart(data.symbol, r.strike, 'PE')}>PE</button></> },
+  ];
+  const groups = [{ label: 'Strike (anchor)', keys: ['strike'] }, { label: 'Call (CE) contract & positioning', keys: ce.map(c => c.key) }, { label: 'Corridor flow', keys: ['diff', 'pcr'] },
+    { label: 'Put (PE) contract & positioning', keys: pe.map(c => c.key) }, { label: 'Price confirmation', keys: ['ind1', 'ind2', 'ind3', 'ind4'] },
+    { label: 'Final confluence & verdict', keys: ['score', 'bias', 'signal'] }, { label: 'Chart', keys: ['chart'] }];
   return (
-    <div data-table-scroll="" className={s.tableWrap}>
-      <table className={s.table}>
-        <thead>
-          <tr><th className={s.sticky}>Strike (anchor)</th><th colSpan={6} className="center">Call (CE) contract &amp; positioning</th><th colSpan={2} className="center">Corridor flow</th>
-            <th colSpan={6} className="center">Put (PE) contract &amp; positioning</th><th colSpan={4} className="center">Price confirmation</th>
-            <th colSpan={3} className="center">Final confluence &amp; verdict</th><th>Chart</th></tr>
-          <tr><th className={s.sticky}>Price / tag</th>
-            <th title="Call open interest">OI</th><th title="Change in call OI over the window">ΔOI</th><th>LTP</th><th>Vol</th><th title={modelIvNote()}>Model IV</th><th className="left">Flow / view</th>
-            <th title="PE OI - CE OI">ΔDiff</th><th title="Strike PCR (PE OI / CE OI)">PCR</th>
-            <th>OI</th><th>ΔOI</th><th>LTP</th><th>Vol</th><th title={modelIvNote()}>Model IV</th><th className="left">Flow / view</th>
-            <th title="Trailing trend line of the underlying (ATR based)">Trend line</th><th title="tanh((close - EMA) / ATR) of the underlying">TrendDir</th>
-            <th title="Strike vs max pain (MaxPainGravity, the original's Shonya)">Max pain</th><th title="Strike position between the OI walls (CorridorPosition, the original's Proximity)">Between walls</th>
-            <th title={SCORE_NOTE}>Score</th><th>Bias</th><th className="left">Signal &amp; interpretation</th><th>5m chart</th></tr>
-        </thead>
-        <tbody>
-          {rows.length ? rows.map(r => {
-            const ind = r.indicators || {};
-            return (
-              <tr key={r.strike} className={r.step_tag === 'ATM' ? s.atmRow : undefined}
-                title={`${fmtStrike(r.strike)} · CE: ${legFlowView(r.ce, 'CE').sentence} · PE: ${legFlowView(r.pe, 'PE').sentence}`}>
-                <td className={s.sticky}><strong>{fmtStrike(r.strike)}</strong> <span className="ui-chip">{r.step_tag}</span>
-                  <div className={s.tiny}>{isNum(r.distance_pts) ? `${r.distance_pts > 0 ? '+' : ''}${r.distance_pts}` : DASH} pts | CE:{r.moneyness_ce} PE:{r.moneyness_pe}</div></td>
-                <LegCells leg={r.ce} side="CE" />
-                <td>{r.oi_diff_formatted || DASH}</td>
-                <td>{fixed(r.pcr, 2)}</td>
-                <LegCells leg={r.pe} side="PE" />
-                <td title={ind.ind1?.state}>{ind.ind1?.detail || enumLabel(ind.ind1?.state)}</td>
-                <td title={ind.ind2?.desc}>{ind.ind2?.detail || (isNum(ind.ind2?.strength) ? ind.ind2.strength.toFixed(2) : enumLabel(ind.ind2?.state))}</td>
-                <td>{ind.ind3?.detail || enumLabel(ind.ind3?.state)}</td>
-                <td>{ind.ind4?.detail || (isNum(ind.ind4?.per) ? `${ind.ind4.per}%` : DASH)}</td>
-                <td><strong>{fixed(r.confluence?.score, 1)}</strong></td>
-                <td><span className="ui-chip" data-tone={chipTone(biasTone(r.confluence?.final_bias))}>{enumLabel(r.confluence?.final_bias)}</span></td>
-                <td className="wrap"><div>{r.confluence?.signal || DASH}</div><div className={`${s.tiny} ${s.muted}`}>{r.confluence?.interpretation || DASH}</div></td>
-                <td><button type="button" className={s.btn} aria-label={`Open ${data.symbol} ${fmtStrike(r.strike)} call chart`} onClick={() => onOpenChart && onOpenChart(data.symbol, r.strike, 'CE')}>CE</button>{' '}
-                  <button type="button" className={s.btn} aria-label={`Open ${data.symbol} ${fmtStrike(r.strike)} put chart`} onClick={() => onOpenChart && onOpenChart(data.symbol, r.strike, 'PE')}>PE</button></td>
-              </tr>
-            );
-          }) : <tr><td colSpan={23} className="center">No strikes matched the active filter &quot;{filter}&quot;.</td></tr>}
-        </tbody>
-      </table>
+    <div className={s.column}>
+      <DataTable label="Where readings agree, every column" columns={columns} groups={groups} rows={rows} rowKey={r => String(r.strike)}
+        rowAttrs={r => ({ className: r.step_tag === 'ATM' ? s.atmRow : undefined, title: `${fmtStrike(r.strike)} · CE: ${legFlowView(r.ce, 'CE').sentence} · PE: ${legFlowView(r.pe, 'PE').sentence}` })}
+        empty={<p className="ui-state">No strikes matched the active filter.</p>} />
       {data?.excluded_strikes?.length ? <p className={s.caveat}>Left out: {data.excluded_strikes.map(x => `${fmtStrike(x.strike)} (${x.reason})`).join('; ')}</p> : null}
       {data?.change_basis ? <p className={s.caveat}>ΔOI and price change {data.change_window || 'since the first snapshot of the session'}: {data.change_basis}. {data.oi_unit ? `OI ${data.oi_unit}.` : ''}</p> : null}
     </div>
@@ -172,7 +159,7 @@ export function ConfluenceView({ symbol, setSymbol, range, setRange, filter, set
         <p className={`${s.small} ${s.muted}`}>Chain + build-up + trend line &amp; trend direction + confluence score (untested weights).</p>
         <div className={s.headerGroup}>
           <span className={s.tiny}>Index</span>
-          <BtnGroup label="Confluence index" value={symbol} onChange={setSymbol} options={SYMBOLS.map(x => [x, x])} />
+          <BtnGroup label="Confluence index" value={symbol} onChange={setSymbol} options={SYMBOLS.map(x => [x, indexName(x)])} />
           <span className={s.tiny}>Strikes near the price</span>
           <BtnGroup label="Confluence corridor" value={range} onChange={setRange} options={[[2, 'ATM ± 2 (5)'], [3, '± 3 (7)'], [5, '± 5 (11)']]} />
           <BtnGroup label="Confluence filter" value={filter} onChange={setFilter}

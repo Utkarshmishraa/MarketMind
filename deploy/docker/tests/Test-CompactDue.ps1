@@ -1,6 +1,7 @@
 # Owner 6 Nov 2026: a weekly compact that was missed or refused is tried again when the PC is back. -IfDue does nothing once a
 # compact succeeded within data-volumes.json compact.every_days, and goes on to the usual checks after that or with no record.
 # Run: powershell -ExecutionPolicy Bypass -File deploy\docker\tests\Test-CompactDue.ps1
+$env:MM_TEST_CLOCK = '1'   # T-3802 review S1: -Now (and --now) is a test clock, honoured only under MM_TEST_CLOCK=1
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $env:TEMP
 $work = Join-Path ([IO.Path]::GetTempPath()) ("compact-due-" + [guid]::NewGuid().ToString('N'))
@@ -14,7 +15,7 @@ try {
     $last = Join-Path $work 'last.txt'
     $compact = Join-Path $PSScriptRoot '..\Compact-Disks.ps1'
     $now = '2026-11-14T10:00:00+05:30'
-    function Run { $script:out = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $compact -IfDue -LastFile $last -Now $now -ExternalLockName "Global\MarketMind-ExternalCopy-due-$PID" *>&1); $script:code = $LASTEXITCODE }
+    function Run { $script:out = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $compact -IfDue -LastFile $last -Now $now -ExternalLockName "Global\MarketMind-ExternalCopy-due-$PID" -RunDockerLockName "Global\MarketMind-RunDocker-due-$PID" *>&1); $script:code = $LASTEXITCODE }   # T-3788: never the machine's own lock (the 04:30 snapshot holds it)
     Set-Content -LiteralPath $last -Encoding ascii -Value '2026-11-12T04:00:00.0000000Z'
     Run; Check ($code -eq 0 -and -not "$out") 'a compact two days ago: not due, nothing said, nothing done'
     Set-Content -LiteralPath $last -Encoding ascii -Value '2026-11-01T04:00:00.0000000Z'
@@ -41,6 +42,18 @@ try {
     Check ($LASTEXITCODE -eq 2 -and "$out" -match "trading morning's start" -and "$out" -match 'Would (compact|skip)') "a trading morning at 06:30 refuses, and the dry run still names the disk plan ($out)"
     $out = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $compact -DryRun -LastFile $last -Now '2026-11-17T01:00:00+05:30' -ExternalLockName "Global\MarketMind-ExternalCopy-due-$PID" -RunDockerLockName $rdName *>&1)
     Check ("$out" -notmatch "trading morning's start|Run-Docker lock") "a trading night at 01:00 is not held by the morning rule ($out)"
+    # T-3788 (d) (review 17 Nov 2026: a compact started 02:25 could still run at the 04:30 snapshot with a fixed 120 min
+    # gap): the gap is COMPACT_SNAPSHOT_GAP_MINUTES (ops.conf), raised by the longest measured run
+    function Dry([string]$at) { @(& powershell -NoProfile -ExecutionPolicy Bypass -File $compact -DryRun -LastFile $last -Now $at -NextSnapshotAt '2026-11-15T04:30:00+05:30' -ExternalLockName "Global\MarketMind-ExternalCopy-due-$PID" -RunDockerLockName $rdName *>&1) }
+    $out = Dry '2026-11-15T02:25:00+05:30'
+    Check ("$out" -match 'nightly snapshot starts at 04:30, within 180 min \(COMPACT_SNAPSHOT_GAP_MINUTES\)') "the committed gap refuses a 02:25 compact before the 04:30 snapshot (old code: 120 min let it start) ($out)"
+    $out = Dry '2026-11-15T00:30:00+05:30'
+    Check ("$out" -notmatch 'nightly snapshot starts') "four hours before the snapshot it may start ($out)"
+    Set-Content -LiteralPath "$last.minutes" -Encoding ascii -Value @('40', '190.5')
+    $out = Dry '2026-11-15T00:30:00+05:30'
+    Check ("$out" -match 'within 254 min \(the longest of the last 2 compact run\(s\) took 190 min\)') "a long measured run raises the gap ($out)"
+    Remove-Item -LiteralPath "$last.minutes"
+    Check ((Select-String -LiteralPath (Join-Path $PSScriptRoot '..\..\..\core\config\settings_registry.yaml') -Pattern '^\s+key: COMPACT_SNAPSHOT_GAP_MINUTES$').Count -eq 1) 'the gap has its settings registry entry'
 
     # T-3648 root cause: diskpart cannot attach a sparse VHDX (-2147024809); Ubuntu's disk is sparse since 6 Nov. The script's
     # own functions (parsed, never run as a whole: no diskpart, no WSL shutdown) skip it with a reason; other disks compact.

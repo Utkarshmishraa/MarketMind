@@ -31,7 +31,7 @@ describe('T-3284 the Trades page keeps its Performance figures and equity chart'
     expect(html).toContain('data-testid="performance"');
     expect(html).toContain('data-testid="equity-chart"');
     const t = text(html);
-    for (const part of ['Max drawdown −₹1,500.00', 'Charges ₹120.00', 'Longest losing streak 1', 'Profit factor — early · 3 of 20',
+    for (const part of ['Max drawdown −₹1,500.00', 'Charges ₹120.00', 'Longest losing streak 1', 'Won for each ₹1 lost — early · 3 of 20',
       'Win rate 67%', 'Daily figures (1)']) expect(t).toContain(part);
   });
   it('a closed chart says nothing is drawn; too few trades says so, never a flat line', () => {

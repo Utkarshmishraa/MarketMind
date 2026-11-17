@@ -23,7 +23,7 @@ from ideas import alert_budget as ab
 from ideas import option_guide as og
 from ideas import risk_budget as rb
 from ideas.ideas import early_exit as ee
-from ideas.ideas import liquidity, picks, risk_gate
+from ideas.ideas import liquidity, picks_rows, picks_scoring, risk_gate
 from shared.session import IST
 from shared.contracts.bar import Bar
 
@@ -182,7 +182,7 @@ from ideas.tests.test_picks import at as picks_at, lv, make_cfg, scan_row  # noq
 def test_picks_bad_level_builds_no_source(field, value):
     row = scan_row("AAA")
     row["levels_if_triggered"][field] = value
-    src = picks.build_source(row, "BUY", None, [], make_cfg())
+    src = picks_scoring.build_source(row, "BUY", None, [], make_cfg())
     if field == "target" and src is not None:
         # a missing / malformed first target is carried as 'no target', never as a number
         assert src["levels"]["targets"][0] is None or finite(src["levels"]["targets"][0])
@@ -193,14 +193,14 @@ def test_picks_bad_level_builds_no_source(field, value):
 @bad
 def test_picks_bad_live_price_never_triggers(value):
     cfg = make_cfg(confirm_on_close=False)
-    row_src = picks.build_source(scan_row("AAA"), "BUY", None, [], cfg)
-    state = picks.new_state("2026-10-06")
-    row = picks.new_row(row_src, picks_at(10, 0), cfg["rr_basis"])
+    row_src = picks_scoring.build_source(scan_row("AAA"), "BUY", None, [], cfg)
+    state = picks_rows.new_state("2026-10-06")
+    row = picks_rows.new_row(row_src, picks_at(10, 0), cfg["rr_basis"])
     state["rows"][row["key"]] = row
     live = lv(value, closed5=100.5)
     try:
-        picks.refresh_row(row, live, None, cfg)
-        picks.advance_row(state, row, live, picks_at(10, 0), cfg)
+        picks_rows.refresh_row(row, live, None, cfg)
+        picks_rows.advance_row(state, row, live, picks_at(10, 0), cfg)
     except Exception:    # noqa: BLE001 - a clear error is acceptable
         return
     assert row["status"] not in ("TRIGGERED", "ACTIVE", "T1", "T2", "T3") and row["triggered_price"] is None, (value, row["status"])
@@ -209,24 +209,24 @@ def test_picks_bad_live_price_never_triggers(value):
 @bad
 def test_picks_bad_tick_age_is_stale_not_fresh(value):
     cfg = make_cfg(confirm_on_close=False)
-    row_src = picks.build_source(scan_row("AAA"), "BUY", None, [], cfg)
-    state = picks.new_state("2026-10-06")
-    row = picks.new_row(row_src, picks_at(10, 0), cfg["rr_basis"])
+    row_src = picks_scoring.build_source(scan_row("AAA"), "BUY", None, [], cfg)
+    state = picks_rows.new_state("2026-10-06")
+    row = picks_rows.new_row(row_src, picks_at(10, 0), cfg["rr_basis"])
     state["rows"][row["key"]] = row
     live = {"ltp": 100.3, "tick_age_s": value, "closed5": 100.4}
     if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and 0 <= value <= cfg["max_tick_age"]:
         return    # zero age is a valid fresh tick
-    picks.refresh_row(row, live, None, cfg)
-    picks.advance_row(state, row, live, picks_at(10, 0), cfg)
+    picks_rows.refresh_row(row, live, None, cfg)
+    picks_rows.advance_row(state, row, live, picks_at(10, 0), cfg)
     assert "STALE_QUOTE" in row["blocked_by"] and row["triggered_price"] is None, value
 
 
 @bad
 def test_picks_bad_index_change_is_neutral_not_a_crash(value):
     cfg = make_cfg()
-    row_src = picks.build_source(scan_row("AAA"), "BUY", None, [], cfg)
-    row = picks.new_row(row_src, picks_at(10, 0), cfg["rr_basis"])
-    got = _raises_or_blocks(lambda: picks.component_values(row, lv(99.0), {"change_pct": value}, cfg))
+    row_src = picks_scoring.build_source(scan_row("AAA"), "BUY", None, [], cfg)
+    row = picks_rows.new_row(row_src, picks_at(10, 0), cfg["rr_basis"])
+    got = _raises_or_blocks(lambda: picks_scoring.component_values(row, lv(99.0), {"change_pct": value}, cfg))
     if got is not None:
         assert all(v is None or (finite(v) and 0.0 <= v <= 1.0) for v in got[0].values()), got[0]
 

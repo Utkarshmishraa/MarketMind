@@ -399,6 +399,57 @@ def leg_charges(pos: dict, cfg: dict | None) -> dict:
                    exchange=pos.get("exchange"), tradingsymbol=pos.get("tradingsymbol"))
 
 
+BOOKED_PART_CHARGES_BASIS = ("FILLS_ORDER_IDS_BOOKED_PART: the session's sale orders and the buy fills they closed "
+                             "(oldest first); an order split between a sold and a carried lot counts its brokerage in "
+                             "both (an upper bound)")
+
+
+def booked_part_charges(pos: dict, open_quantity: int, cfg: dict | None) -> dict:
+    """T-3739: the charges of what a leg BOOKED in one session before it was carried on (its part exits), from that
+    session's fill list (``pos["fill_list"]``: carried lots first, then the session's fills, oldest first). The buy
+    fills still held (the newest ``open_quantity``, FIFO keeps them) are charged on the day the leg closes, so they are
+    left out here; the sale orders and the buy fills they closed are in. Nothing sold: 0. {"total", "reason"}."""
+    rows = pos.get("fill_list")
+    if not isinstance(rows, list) or not rows:
+        booked = parse_number(pos.get("realised"))
+        return ({"total": 0.0, "reason": None} if booked == 0 else
+                {"total": None, "reason": "the session's fills are not stored for this leg"})
+    if not any(r.get("effect") == "CLOSE" for r in rows):
+        return {"total": 0.0, "reason": None}
+    keep, kept = [], abs(int(open_quantity or 0))
+    for row in reversed(rows):
+        if row.get("effect") == "OPEN" and kept:
+            used = min(kept, int(row["qty"]))
+            kept -= used
+            if int(row["qty"]) > used:
+                keep.append({**row, "qty": int(row["qty"]) - used})
+            continue
+        keep.append(row)
+    orders, buy, sell = _order_split(list(reversed(keep)))
+    ch = charges(pos.get("kind"), pos.get("product"), buy, sell, [round(v, 2) for v in orders.values()], cfg,
+                 BOOKED_PART_CHARGES_BASIS, exchange=pos.get("exchange"), tradingsymbol=pos.get("tradingsymbol"))
+    return {"total": ch.get("total"), "reason": None if ch.get("total") is not None else ch.get("reason")}
+
+
+CHARGES_BEFORE_NOT_RECORDED = ("the charges of this leg's sales in earlier sessions were not recorded (carried in "
+                               "before 17 Nov 2026): its net leaves them out")
+
+
+def charges_before_of(carry_in: dict | None) -> tuple[float | None, str | None]:
+    """T-3739: (charges of the part exits a carried leg booked in earlier sessions, reason when unknown). Nothing booked
+    earlier: (0.0, None). A carry-in recorded before the charges were kept with money booked earlier: (None, reason)."""
+    if not carry_in:
+        return 0.0, None
+    if "charges_before" in carry_in:
+        value = parse_number(carry_in.get("charges_before"))
+        return value, None if value is not None else (carry_in.get("charges_before_reason")
+                                                      or "the charges of the earlier sessions' sales are unknown")
+    return (0.0, None) if not parse_number(carry_in.get("realised_before")) else (None, CHARGES_BEFORE_NOT_RECORDED)
+
+
+CHARGES_SCOPE_ALL = "EVERY_ORDER_OF_THE_LEG"   # incl. the orders of part exits in earlier sessions (T-3739)
+CHARGES_SCOPE_WITHOUT_EARLIER = "WITHOUT_EARLIER_SESSION_SALES"
+
 CHARGES_TODAY_ONLY = "TODAY_ORDERS_ONLY"
 CHARGES_OPENED_TODAY = "WHOLE_LEG_OPENED_TODAY"
 CHARGES_INCL_CARRY = "INCLUDES_CARRIED_LOT_EARLIER_ORDER"
@@ -822,7 +873,8 @@ CHARGES_SOURCE = ("MIA_ESTIMATE_COSTS_YAML: config/costs.yaml rates (zerodha.com
                   "broker contract note")
 GROSS_SINCE_ENTRY_BASIS = ("SINCE_ENTRY_FILLS_FIFO_V1: realised (FIFO from fills, incl. a carried leg's earlier-session "
                            "realised part) + open quantity x (LTP - open average); before charges")
-NET_SINCE_ENTRY_BASIS = "net_since_entry = gross_since_entry - charges_since_entry (closed leg)"
+NET_SINCE_ENTRY_BASIS = ("net_since_entry = gross_since_entry - charges_since_entry (closed leg; a carried leg's "
+                         "sales of earlier sessions and their charges included, charges_since_entry_scope)")
 NET_TODAY_BASIS = "net_today = pnl_today - charges_today (closed leg; a carried lot from the previous session close)"
 OPEN_CHARGES_REASON = ("leg still open: its charges are final only when it closes (charges paid so far: "
                        "risk_inputs.entry_charges / partial_exit_charges)")
@@ -944,13 +996,23 @@ def pnl_contract(pos: dict, cfg: dict | None, carried: bool, square_off_cfg: dic
     entry_ch = leg_charges(pos, cfg)
     today_ch = today_leg_charges(pos, cfg, carried)
     ch_se, ch_se_reason = with_rms(entry_ch)
+    # T-3739: the since-entry charges include the orders of the part exits booked in earlier sessions (their money is
+    # in gross_since_entry as carry_in.realised_before); a carry-in recorded before they were kept says so in the scope
+    ch_before, ch_before_reason = charges_before_of(carry_in)
+    if ch_se is not None and ch_before is not None:
+        ch_se = round(ch_se + ch_before, 2)
     ch_t, ch_t_reason = with_rms(today_ch)
     parts = lambda ch: None if ch.get("total") is None else {  # noqa: E731 - small local projection
         **{k: ch.get(k) for k in CHARGE_PARTS}, "square_off": rms_total or 0.0}
     net_se = None if gross is None or ch_se is None else round(gross - ch_se, 2)
     net_t = None if tf["pnl_today"] is None or ch_t is None else round(tf["pnl_today"] - ch_t, 2)
     out.update(charges_since_entry=ch_se, charges_since_entry_reason=ch_se_reason,
-               charges_since_entry_basis=entry_ch.get("orders_basis"), charges_since_entry_parts=parts(entry_ch),
+               charges_since_entry_basis=entry_ch.get("orders_basis"),
+               charges_since_entry_parts=None if parts(entry_ch) is None else {
+                   **parts(entry_ch), "earlier_sales": ch_before or 0.0},
+               charges_before=ch_before, charges_since_entry_scope=(
+                   CHARGES_SCOPE_ALL if ch_before_reason is None else CHARGES_SCOPE_WITHOUT_EARLIER),
+               charges_since_entry_scope_reason=ch_before_reason,
                charges_today=ch_t, charges_today_reason=ch_t_reason, charges_today_scope=today_ch.get("scope"),
                charges_today_scope_reason=today_ch.get("scope_reason"), charges_today_parts=parts(today_ch),
                net_since_entry=net_se,

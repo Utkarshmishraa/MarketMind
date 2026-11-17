@@ -17,7 +17,7 @@ from datetime import timedelta, timezone
 
 import pytest
 
-from ideas.ideas import journal, monitor
+from ideas.ideas import journal, monitor, monitor_build
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_monitor_links import Tracker, at, make_idea, simulated_eligible_evidence
 
@@ -51,7 +51,7 @@ def _pass(store, hm: str, worker: bool = True):
 
     async def no_annotation(items):
         return None
-    asyncio.run(monitor.build_monitor(store, "http://tracker.test", (None, None), no_annotation, now=now,
+    asyncio.run(monitor_build.build_monitor(store, "http://tracker.test", (None, None), no_annotation, now=now,
                                       bookkeeping=worker, quotes=quotes))
     return reads
 
@@ -110,7 +110,7 @@ def test_a_card_with_no_live_quote_is_recorded_with_the_reason(env):
 
     async def no_annotation(items):
         return None
-    asyncio.run(monitor.build_monitor(store, "http://tracker.test", (None, None), no_annotation, now=now,
+    asyncio.run(monitor_build.build_monitor(store, "http://tracker.test", (None, None), no_annotation, now=now,
                                       bookkeeping=True, quotes=quotes))
     row = _rows(store)[0]
     assert row["quote_verdict"] == "NO_QUOTE" and row["bid"] is None and row["ask"] is None

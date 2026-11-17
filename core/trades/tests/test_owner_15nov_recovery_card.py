@@ -196,3 +196,26 @@ def test_a_failed_day_bar_read_is_said_and_not_kept():
     assert first["points"] is None and first["reason"] == "market-data's recorded day bars could not be read"
     ranges("NIFTY", date(2026, 11, 16))
     assert len(calls) == 2
+
+
+def test_t3792_market_data_with_no_instrument_list_yet_is_said_and_not_kept():
+    """T-3792 (live 17 Nov 03:45): after a market-data restart the recorded read had no instrument list and answered
+    empty lists; the card said the bars "could not be read". Old code: that reason."""
+    calls = []
+
+    def not_loaded(request):
+        calls.append(1)
+        return httpx.Response(200, json={"bars": {"minute": [], "5minute": [], "day": []}, "state": "NOT_LOADED"})
+
+    ranges = day_range.DayRanges(transport=httpx.MockTransport(not_loaded))
+    first = ranges("NIFTY", date(2026, 11, 16))
+    assert first["points"] is None and first["reason"] == day_range.NOT_LOADED_REASON
+    ranges("NIFTY", date(2026, 11, 16))
+    assert len(calls) == 2                                     # asked again: not an answer of the day
+
+
+def test_t3792_recorded_with_no_day_bars_is_not_a_failed_read():
+    ranges = day_range.DayRanges(transport=httpx.MockTransport(
+        lambda request: httpx.Response(200, json={"bars": {"day": []}, "state": "RECORDED"})))
+    got = ranges("NIFTY", date(2026, 11, 16))
+    assert got["points"] is None and got["reason"] == "no recorded day bars of the underlying"

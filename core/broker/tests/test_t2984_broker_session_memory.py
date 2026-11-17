@@ -12,6 +12,7 @@ from __future__ import annotations
 import pytest
 
 from src.services import broker_positions as bp
+from src.services import instrument_catalogue as ic
 from src.services import chart_history_service as svc
 from tests.test_broker_positions import isolated, kite  # noqa: F401 - isolated: the positions fixture (fake env, own journal)
 
@@ -70,7 +71,7 @@ class _NoCopy(dict):
 def test_a_positions_read_looks_up_the_held_token_list_without_copying_it(monkeypatch):
     held = _NoCopy({12345: {"tradingsymbol": "RELIANCE26OCT1400CE", "name": "RELIANCE", "expiry": "2026-10-27",
                             "strike": 1400.0, "lot_size": 500, "instrument_type": "CE", "segment": "NFO-OPT"}})
-    monkeypatch.setattr(bp, "instruments_for", lambda client, exchange, headers, **kw: held if exchange == "NFO" else {})
+    monkeypatch.setattr(ic, "instruments_for", lambda client, exchange, headers, **kw: held if exchange == "NFO" else {})
     with kite() as client:
         body = bp._read_positions(client)
     option = next(r for r in body["open"] if r.get("kind") == "OPTION")

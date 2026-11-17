@@ -11,7 +11,7 @@ import {rowsOf} from '@/lib/trades-view';
 import {Word} from './Help';
 import KiteCheck from './KiteCheck';
 import {eventName} from '@/lib/personal-trades';
-import {DASH, amount, changePct, heldText, keepText, price, qtyText, shortContract, tone, whenText, wordTone} from './trades-words';
+import {DASH, amount, changePct, heldText, keepText, nowWords, price, qtyText, shortContract, tone, whenText, wordTone} from './trades-words';
 import {RedChips} from './ListExtras';
 import {byRisk, chipCounts, filterRows, nextAction, planLine, riskLine} from './trades-extras';
 import styles from './Trades.module.css';
@@ -36,7 +36,7 @@ export function OpenRow({row, now, selected, onSelect}) {
       <span className={styles.facts} data-testid="next-action" data-action={next.key}>Next: <b data-tone={next.tone}>{next.word}</b> <small>{next.text}</small></span>
       <span className={styles.facts}>
         <span>Entry <b className={styles.num}>{price(row.entry)}</b></span>
-        <span data-testid="open-now" data-word={n.word}>Now <b className={styles.num}>{price(n.price)}</b> <small>{n.word}{n.word === 'last close' && n.at ? ` ${whenText(n.at, now)}` : ''}</small></span>
+        <span data-testid="open-now" data-word={n.word}>Now <b className={styles.num}>{price(n.price)}</b> <small>{nowWords(n.word === 'last close' ? n : {word: n.word}, now)}</small></span>
         <span>Stop <b className={styles.num}>{price(row.stop)}</b>{row.stop_of === 'pair' ? <small> on the future</small> : null}</span>
         <span>Target <b className={styles.num}>{price(row.target)}</b>{row.plan_exit ? <small> exit {row.plan_exit}</small> : null}</span>
         <span>{qtyText(row)}{row.product ? <small> {row.product}</small> : null}</span>
@@ -49,7 +49,7 @@ export function OpenRow({row, now, selected, onSelect}) {
       {row.chips?.length ? <span className={styles.facts} data-testid="open-chips">{row.chips.map(c =>
         <Chip key={c.key} tone={c.tone}>{c.text}</Chip>)}</span> : null}
       {row.keep ? <span className={styles.facts} data-testid="keep-line">Keep gains: <b>{keepText(row.keep)}</b></span> : null}
-      {row.alert ? <span className={styles.facts} data-testid="alert-line">Alert <b>{eventName(row.alert.type)}</b> {whenText(row.alert.at, now)}</span> : null}
+      {row.alert ? <span className={styles.facts} data-testid="alert-line">Last alert <b>{eventName(row.alert.type)}</b> {whenText(row.alert.at, now)}</span> : null}
       {row.gift ? <span className={styles.facts} data-testid="gift-leg">GIFT NIFTY read <b>{row.gift.word}</b></span> : null}
     </button>
     {/* owner 10 Nov 2026 (too many ?): the row's lines are in its trade file, each figure's behind its own ? there */}
@@ -117,7 +117,9 @@ export function openPositions(groups, rows) {
 }
 
 export function ClosedRow({row, now, selected, onSelect, ready = false}) {
-  return <div className={styles.row} data-row-card="" data-testid="closed-row" data-word={row.word}>
+  // T-3811 (live 17 Nov: REVIEW READY on all 21 rows of one day): a trade not opened yet is marked on its row only by
+  // its review state (data-review); the fold says the count once
+  return <div className={styles.row} data-row-card="" data-testid="closed-row" data-word={row.word} data-review={ready ? 'ready' : undefined}>
     <button type="button" className={`ui-side-item ${styles.pick}`} {...sideActive(selected)} onClick={() => onSelect(row.id)}>
       <span className={styles.line}>
         <b className={styles.name} title={row.name}>{shortContract(row.name)}{row.account?.label  /* T-3419: under Both every card names its account */
@@ -130,8 +132,7 @@ export function ClosedRow({row, now, selected, onSelect, ready = false}) {
         <span>{row.qty == null ? DASH : `${Math.abs(row.qty)} qty`}{row.product ? <small> {row.product}</small> : null}</span>
         <span>{whenText(row.exit_at, now)}</span>
       </span>
-      {ready ? <span className={styles.facts}><Chip tone="ok" data-testid="review-ready"
-        title="Closed today and not opened yet: its file has the rule checks, fills and what to learn">Review ready</Chip></span> : null}
+      {row.net == null && row.word === 'not known' ? <span className={styles.facts} data-testid="closed-no-net">Net not known: {row.help || 'its fills were not read'}</span> : null}
       {row.broken?.length || row.no_stop ? <span className={styles.facts} data-testid="closed-marks">
         {row.broken?.length ? <Chip tone="crit" title={row.broken.join(', ')}>Rule broken</Chip> : null}
         {row.no_stop ? <Chip tone="act">No stop</Chip> : null}</span> : null}
@@ -158,7 +159,12 @@ export default function TradesList({view, error = '', now, selectedId, onSelect,
   const parts = view?.parts || {};
   const allOpen = rowsOf(parts.open), allClosed = rowsOf(parts.closed);
   const counts = chipCounts(allOpen, allClosed);
-  const open = (sortByRisk ? byRisk : x => x)(filterRows('open', allOpen, filter)), closed = filterRows('closed', allClosed, filter);
+  const open = (sortByRisk ? byRisk : x => x)(filterRows('open', allOpen, filter));
+  // T-3811 (live 17 Nov: the same 25 closed rows on Open and on History): Open lists the closes of the figures' session
+  // only; History has the 30 days
+  const closed = filterRows('closed', allClosed, filter).filter(r => !today_(tab) || !session || r.day === session);
+  const toReview = closed.filter(ready).length;
+  const dayLabel = parts.totals?.today?.label || parts.totals?.accounts?.[0]?.today?.label || 'the last session';
   const sync = parts.sync;
   const today = tab !== 'history';
   const positions = openPositions(parts.open?.state === 'ok' ? parts.open.groups : [], open);
@@ -179,13 +185,15 @@ export default function TradesList({view, error = '', now, selectedId, onSelect,
       {positions.alone.map(r => <OpenRow key={r.id} row={r} now={now} selected={selectedId === r.id} onSelect={onSelect} />)}
       {parts.open?.state === 'ok' && !open.length ? <p className="ui-state" data-testid="no-open">No open position</p> : null}
     </Fold> : null}
-    <Fold id="trades-closed" title="Closed · last 30 days" count={closed.length} newest={newestTime(closed.map(r => r.exit_at))}>
+    <Fold id="trades-closed" title={today ? `Closed · ${dayLabel}` : 'Closed · last 30 days'} count={closed.length} newest={newestTime(closed.map(r => r.exit_at))}>
       <PartState part={parts.closed} what="your closed trades" />
+      {toReview ? <p className="ui-state" data-testid="review-ready" title="Its file has the rule checks, fills and what to learn">
+        {toReview} not opened yet: open one for its review</p> : null}
       {closed.map(r => <ClosedRow key={r.id} row={r} now={now} selected={selectedId === r.id} onSelect={onSelect} ready={ready(r)} />)}
-      {parts.closed?.state === 'ok' && !closed.length ? <p className="ui-state" data-testid="no-closed">No trade closed in 30 days</p> : null}
+      {parts.closed?.state === 'ok' && !closed.length ? <p className="ui-state" data-testid="no-closed">{today ? `No trade closed ${dayLabel}` : 'No trade closed in 30 days'}</p> : null}
     </Fold>
     {today ? <>
-      <p className={styles.syncLine}><a className={styles.pill} href="/trades?tab=history" data-testid="history-link">Results and journal: History ›</a></p>
+      <p className={styles.syncLine}><a className={styles.pill} href="/trades?tab=history" data-testid="history-link">Every closed trade, results and journal: History ›</a></p>
       <details className={styles.listBlock} data-testid="list-kite-check">
         <summary>Check against Kite{parts.kite?.word ? ` · ${parts.kite.word}` : ''}</summary>
         <KiteCheck part={parts.kite} />

@@ -1,6 +1,8 @@
 'use client';
+import { DataTable } from '@/components/ui';
 import { useState } from 'react';
 import s from './MarketInsight.module.css';
+import { indexName } from '@/lib/indices';
 import { actionLabel } from './AtmSignalsTable';
 import { BtnGroup, BuildupPill, DataStateBar, OiChangeState, Panel } from './ui';
 import EmptyState from '@/components/ui/EmptyState';
@@ -97,45 +99,39 @@ function groupCell(key, leg, ctx) {
 
 /**
  * T-3681 (owner 16 Nov 2026: "impossible to read at once"): the chain as calls | strike | puts with ONE column group at a
- * time (Prices, Positions (OI) or Flow). The calls' columns mirror the puts' so each side reads outwards from the strike;
- * the two header rows stay in view while the rows scroll (the sticky thead).
+ * time (Prices, Positions (OI) or Flow). The calls' columns mirror the puts' so each side reads outwards from the strike.
+ * T-3793 (live 17 Nov at 375 px: the chain ran past the screen edge): it is the shared DataTable with column groups, so
+ * the two header rows stay in view together on a wide screen and on a phone every strike is one stacked block whose
+ * figures say their side ("Calls · Price"); nothing cut off, nothing hidden.
  */
 export function GroupedChainTable({ c, rows, group, sigs, inCorr }) {
   const g = columnGroup(group);
   const callCols = [...g.cols].reverse();
   const spot = c.spot_price, step = c.strike_step, atmStrike = c.atm_strike, mp = c.max_pain;
-  const cellClass = key => (key === 'buildup' ? 'center' : undefined);
-  // UI WP-2 (spec OC11): each column's place in its group (0 = the group's main figure); on a phone only rank 0 shows
-  // a side (MarketInsight.module.css), so the chain fits the screen. The chain is the Option chain's own full-width strike
-  // table (one-design.json allow), so it keeps its mirrored layout instead of the DataTable phone rows
-  const rank = key => g.cols.findIndex(([k]) => k === key);
+  const align = key => (key === 'buildup' ? 'center' : 'end');
+  const legCtx = (k, side) => {
+    const itm = isNum(spot) && (side === 'CE' ? k < spot : k > spot);
+    return { c, k, side, itm, deep: itm && isNum(step) && (side === 'CE' ? spot - k : k - spot) >= 3 * step };
+  };
+  const legCol = side => ([key, label]) => ({
+    key: `${side === 'CE' ? 'ce' : 'pe'}-${key}`, header: label, label, align: align(key),
+    cellClass: r => (legCtx(r.strikePrice, side).itm ? (side === 'CE' ? s.itmCall : s.itmPut) : undefined),
+    render: r => groupCell(key, (side === 'CE' ? r.CE : r.PE) || {}, legCtx(r.strikePrice, side)),
+  });
+  const strikeLabel = g.id === 'flow' ? 'Strike · pattern' : 'Strike';
+  const columns = [
+    ...callCols.map(legCol('CE')),
+    { key: 'strike', header: strikeLabel, label: strikeLabel, align: 'center', render: r => { const k = r.strikePrice; return <>
+      <strong className={s.num}>{fmtStrike(k)}</strong>{k === atmStrike ? <> <span className="ui-chip" data-tone="act">ATM</span></> : null}{k === mp ? <> <span className="ui-chip" data-tone="dec">Max pain</span></> : null}
+      {g.id === 'flow' ? <div><SignalTag sig={sigs.byStrike.get(k)} inCorridor={inCorr(k)} /></div> : null}</>; } },
+    ...g.cols.map(legCol('PE')),
+  ];
+  const groups = [{ label: 'Calls (CE)', keys: callCols.map(([k]) => `ce-${k}`) }, { label: 'Strike', keys: ['strike'] },
+    { label: 'Puts (PE)', keys: g.cols.map(([k]) => `pe-${k}`) }];
   return (
-    <div className={s.tableWrap} data-chain-scroll="" data-column-group={g.id}>
-      <table className={`${s.table} ${s.groupedTable}`}>
-        <thead>
-          <tr><th colSpan={g.cols.length} className="center">Calls (CE)</th><th className="center">Strike</th><th colSpan={g.cols.length} className="center">Puts (PE)</th></tr>
-          <tr>{callCols.map(([key, label]) => <th key={`ce-${key}`} className={cellClass(key)} data-col={`ce-${key}`} data-col-rank={rank(key)}>{label}</th>)}
-            <th className="center">{g.id === 'flow' ? 'Strike · pattern' : 'Strike'}</th>
-            {g.cols.map(([key, label]) => <th key={`pe-${key}`} className={cellClass(key)} data-col={`pe-${key}`} data-col-rank={rank(key)}>{label}</th>)}</tr>
-        </thead>
-        <tbody>
-          {rows.map(r => {
-            const k = r.strikePrice, ce = r.CE || {}, pe = r.PE || {};
-            const callItm = isNum(spot) && k < spot, putItm = isNum(spot) && k > spot;
-            const ceCtx = { c, k, side: 'CE', deep: callItm && isNum(step) && spot - k >= 3 * step };
-            const peCtx = { c, k, side: 'PE', deep: putItm && isNum(step) && k - spot >= 3 * step };
-            return (
-              <tr key={k} className={k === atmStrike ? s.atmRow : undefined} data-strike={k}>
-                {callCols.map(([key]) => <td key={`ce-${key}`} data-col-rank={rank(key)} className={[callItm ? s.itmCall : '', cellClass(key) || ''].join(' ').trim() || undefined}>{groupCell(key, ce, ceCtx)}</td>)}
-                <td className="center"><strong>{fmtStrike(k)}</strong>{k === atmStrike ? <> <span className="ui-chip" data-tone="act">ATM</span></> : null}{k === mp ? <> <span className="ui-chip" data-tone="dec">Max pain</span></> : null}
-                  {g.id === 'flow' ? <div><SignalTag sig={sigs.byStrike.get(k)} inCorridor={inCorr(k)} /></div> : null}</td>
-                {g.cols.map(([key]) => <td key={`pe-${key}`} data-col-rank={rank(key)} className={[putItm ? s.itmPut : '', cellClass(key) || ''].join(' ').trim() || undefined}>{groupCell(key, pe, peCtx)}</td>)}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+    <DataTable label={`Option chain · ${g.label}`} columns={columns} groups={groups} rows={rows} rowKey={r => String(r.strikePrice)}
+      rowAttrs={r => ({ 'data-strike': String(r.strikePrice), className: r.strikePrice === atmStrike ? s.atmRow : undefined })}
+      wrapAttrs={{ 'data-chain-scroll': '', 'data-column-group': g.id }} />
   );
 }
 
@@ -162,7 +158,7 @@ export function ChainView({ symbols, active, setActive, chain, atm, session, now
       <BtnGroup label="Strikes" value={range} onChange={setRange} options={STRIKE_WINDOWS.map(([v, t]) => [v, t])} />
       <BtnGroup label="Columns" value={group} onChange={setGroup} options={COLUMN_GROUPS.map(x => [x.id, x.label])} />
     </span> : <span className={s.headerGroup}>
-      <BtnGroup label="Chain symbol" value={active} onChange={setActive} options={symbols.map(x => [x, x])} />
+      <BtnGroup label="Chain symbol" value={active} onChange={setActive} options={symbols.map(x => [x, indexName(x)])} />
       <BtnGroup label="Chain range" value={range} onChange={setRange} options={[[2, 'ATM ± 2', 'Focus on the ATM ± 2 signals'], [10, '±10'], [15, '±15'], ['ALL', 'All']]} />
       <BtnGroup label="Chain view" value={view} onChange={setView} options={[['TABLE', 'Table'], ['COMPACT', 'Centred (compact)']]} />
     </span>}>

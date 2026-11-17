@@ -15,7 +15,7 @@ describe the retired WSL layout and are kept as history until each section is re
 
 | Need | Where |
 |---|---|
-| Deploy, smoke, hotfix, gate, dev stack, on-demand AI | `scripts/mm.ps1` ([docs/COMMANDS.md](COMMANDS.md)) |
+| Deploy, smoke, gate, dev stack, on-demand AI | `scripts/mm.ps1` ([docs/COMMANDS.md](COMMANDS.md)) |
 | Morning start / night rest (T-2063) | `scripts/mm.ps1 start` (the one morning command), `scripts/mm.ps1 rest` (the watchdog runs it after the after-close chain) |
 | Start/stop/rebuild the Docker app | `deploy/docker/Run-Docker.ps1` (through `scripts/mm.ps1`) |
 | Self-healing | `deploy/docker/watchdog.py` (scheduled task `deploy/docker/Install-DockerWatchdog.ps1`; thresholds in `deploy/ops.conf`) |
@@ -112,16 +112,16 @@ describe the retired WSL layout and are kept as history until each section is re
   `personal_tick_stream_resting` line each, with the error message); in session it retries every 2 s and logs
   `personal_tick_stream_down` as before.
 - **Which version starts in the morning (T-2442).** One file says what should run:
-  `local-data\deploy-smoke\desired.json`, per service the commit, who set it, when and why. Only `mm deploy`,
-  `mm rollback` and `mm hotfix` write it (the collector has its own, `desired-collector.json`, written by
+  `local-data\deploy-smoke\desired.json`, per service the commit, who set it, when and why. Only `mm deploy` and
+  `mm rollback` write it (the collector has its own, `desired-collector.json`, written by
   `mm deploy collector`). `mm start` and the watchdog's morning start start exactly that, from the images already on the
   machine; they never build. If an image is missing they stop before starting anything and name it
-  (`refused (T-2442 image pre-flight): missing marketmind/<service>:<sha8>`): deploy a gated commit. After a web
-  hotfix the file names two commits (web and the rest) and the morning start keeps both, so a hotfix is never undone by
-  the next start. `last-good.txt` is still the record of the last deploy that passed its check. A deploy that is cut
+  (`refused (T-2442 image pre-flight): missing marketmind/<service>:<sha8>`): deploy a gated commit. After a deploy
+  of some services (an in-session deploy restarts only what the change reaches) the file names two commits and the
+  morning start keeps both, so such a deploy is never undone by the next start. `last-good.txt` is still the record of the last deploy that passed its check. A deploy that is cut
   off (Ctrl+C, a closed window, a reboot) leaves the file saying `deploying`; the morning start then starts what ran
   before it, never the unchecked version.
-- **One deploy at a time (T-2442).** A deploy, rollback, hotfix, collector deploy or start holds
+- **One deploy at a time (T-2442).** A deploy, rollback, collector deploy or start holds
   `local-data\deploy-smoke\deploy.lock` while it runs. A second one stops at once and names the first
   (`T-2442: another deploy is running ...`); run it again when the first has finished. The watchdog neither starts nor
   rests the stack while the lock is held; the night rest takes the same lock. If a deploy crashes, its lock goes with
@@ -149,7 +149,7 @@ describe the retired WSL layout and are kept as history until each section is re
 
 | Symptom | Do this |
 |---|---|
-| A container is unhealthy | Wait 2 minutes (the Docker watchdog restarts it at most `RESTART_BUDGET` times an hour), then check `docker logs`. Outside market hours redeploy the last good SHA; inside them use the hotfix lane (`scripts/mm.ps1 hotfix`) |
+| A container is unhealthy | Wait 2 minutes (the Docker watchdog restarts it at most `RESTART_BUDGET` times an hour), then check `docker logs`. Redeploy the last good SHA (`scripts/mm.ps1 deploy <sha>` or `mm rollback`; T-3802: any time, in session only the services whose code differs restart, market-data only with the owner's reason) |
 | A service card on System › Health is WARN / FAULT / UNAVAILABLE (T-1519) | Its header has **Restart…**: the drawer says why (the board's verdict, its reasons and what the watchdog saw), what a restart does and costs (`deploy/docker/services.json` `restart`), the command to run by hand (docs/COMMANDS.md) with a Copy button, and a Restart button behind a confirm dialog. The button only asks: ideas records one request, the **host watchdog** decides and runs it on its next run (about a minute) and the answer shows on the card (`Restart · done / refused / failed`, the reason in the drawer). Rules the watchdog enforces itself: the name must be in services.json and have a container; collector, jobs and ideas are refused 08:15-15:45 IST on a trading day unless you ticked the in-session cost; at most `OWNER_RESTART_BUDGET` (deploy/ops.conf, 2) per service per hour; one request at a time; a request older than 10 minutes, or one during a deploy, is refused. Every decision is one `owner-restart` row in `local-data\docker\watchdog\incidents.jsonl`; the last results are in `local-data\docker\watchdog\restarts.json`. No watchdog report for 10 minutes = the button is off and the page says to run the command by hand |
 | "Kite session expired" / prices stale / Insight empty | System → Kite (`/system#kite`) → log in again. No restart needed: Insight data reads the new token on its next request (`market_data/kite.py` `credentials()`) |
 | Snapshots not recording after 09:15 | the snapshots status endpoint → read `last_error`; usually Kite login (log in again; the next snapshot picks the token up by itself) |
@@ -165,10 +165,10 @@ describe the retired WSL layout and are kept as history until each section is re
 ## 4. A deploy broke something — roll back
 
 A deploy through `scripts/mm.ps1` runs the post-deploy smoke and, when it fails, puts back by itself what
-`local-data/deploy-smoke/desired.json` wanted before it (T-2442: per service; after a web hotfix that is two commits;
+`local-data/deploy-smoke/desired.json` wanted before it (T-2442: per service; after a deploy of some services that is two commits;
 before the first deploy with the record, `last-good.txt`), from the images already on the machine, and the record then
-names what runs again. If the new version deploys but behaves badly, redeploy the last good SHA
-after 15:45 (inside the freeze: the hotfix lane). Do not deploy during market hours unless something is already broken.
+names what runs again. If the new version deploys but behaves badly, redeploy the last good SHA or `mm rollback`
+(T-3802: any time; in session only the services whose code differs restart, market-data only with the owner's reason).
 
 After a rollback the scheduled data copies run with the rolled-back image's own tools. The host script
 `deploy/docker/Volume-Copy.ps1` asks that image's snapshot tool to copy one volume (`--volume`). An image built before
@@ -266,7 +266,9 @@ external drive" instead of failing.
 A full recovery of the live databases uses the newest verified **after-close volume backup**, plus two things it no
 longer carries: the raw capture days from the Kite archive on the external drive (copy `date=<day>\raw_ticks\*.parquet`
 back to `market_minds/raw/date=<day>/` for the days a replay needs). The F&O end-of-day store stays in every backup
-(its source, the bhavcopy zips in `local-data/bhavcopy-inbox/fo`, is on D: only and in no backup or mirror). The weekly external restore drill proves both backup kinds (the newest
+(its source, the bhavcopy zips in `local-data/bhavcopy-inbox`, is in no backup; since 17 Nov 2026 Mirror-Archive.ps1
+copies the whole inbox to `E:\MarketMind-archive\bhavcopy-inbox` each night, with a `manifest.json` and the
+`mirrored.json` receipt in the inbox once every file's SHA-256 matched on the drive; copy it back to restore). The weekly external restore drill proves both backup kinds (the newest
 snapshot copy and the newest volume-backup copy); the Kite archive days are verified by Mirror-Archive.ps1 each night.
 The volume backup itself: it is per volume, so each
 `<date>\<volume>` folder restores one-to-one into its named volume (`data_backup.snapshot drill --backup <folder>\<volume>
@@ -283,7 +285,11 @@ to the external drive has its own row (`copies.jsonl` mode `external-copy`; `nig
 row names the failed step, its reason and the command to run it again. After repairing a copy by hand, write the day's
 state again from the markers: `powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Volume-Copy.ps1 -Mode
 after-close -Recheck [-Day yyyy-MM-dd]` (appends new rows, never edits old ones). A folder of the final name already on
-the drive is accepted when it is the same backup verified file by file, else moved aside as `<name>.replaced-<time>`.
+the drive is accepted when it is the same backup verified file by file, else moved aside as `<name>.replaced-<time>`
+(T-3788: named in the copy's result line and `copy_status.json`, removed after `BACKUP_REPLACED_MAX_DAYS`, 0 = kept,
+awaiting the owner). Each step of the nightly snapshot waits at most `-StepMaxMinutes` (240); a hung step is stopped
+with its children and its row says so. `Compact-Disks.ps1` never starts within `COMPACT_SNAPSHOT_GAP_MINUTES` (180) of
+the nightly snapshot or the trading morning, or the longest measured run (`compact-disks-last.txt.minutes`) when longer.
 The live checkout is `D:\MarketMind`, so the host data root is `D:\MarketMind\local-data` (git-ignored). Disk: the volumes grow inside the Docker Desktop disk (C: unless
 its data root was moved): check with `docker system df -v`. Commands, rollback and restore: `docs/COMMANDS.md`, Data volumes.
 The WSL paths (`/opt/mia/...`, `/var/lib/mia/...`) and the WSL permission tooling (`marketmind perms`, runtime-perms and
@@ -567,16 +573,19 @@ watchdog, Daily-Cleanup.ps1) deletes the spool. T-3028: right after it the same 
 day holds as many ticks, verifies on D: and has the external-drive receipt; a kept day and why are in
 `ticks/cleanup.json`. Older tick tapes are read from the archive's `ticks.parquet` (backtest.sandbox.ports).
 
-## Change freeze, morning check, self-healing and drills (T-255, R-078)
+## Session hold, morning check, self-healing and drills (T-255, R-078)
 
 The rules are in `docs/PROCESS.md`; the numbers are in **one file**, `deploy/ops.conf` (freeze window, disk and clock
 limits, watchdog thresholds and back-off, drill budgets). The holiday calendar is `core/config/market_calendar.json`.
 
-**Change freeze.** On an NSE trading day, 08:15-15:45 IST, `scripts/mm.ps1 gate` and `deploy` refuse
-(`deploy/docker/MarketHoursHold.ps1`, holiday-aware); the hotfix lane (`scripts/mm.ps1 hotfix <service> <sha>`) is the
-only change allowed inside it, never for the capture services.
+**Session hold (T-3802, owner 17 Nov 2026: only the collector deploy is blocked in market hours).** On an NSE trading
+day, 08:15-15:45 IST (`deploy/docker/MarketHoursHold.ps1`, holiday-aware): a gated `scripts/mm.ps1 deploy <sha>` restarts
+only the app services the change reaches and says which restart and which keep running; market-data only with the
+owner's written reason (`-OwnerReason`); the collector never (`mm deploy collector` after the session, no override). Held
+in the window: the collector, heavy jobs and rebuilds in the jobs container, the full suite / nightly, the compaction,
+any WSL shutdown, `mm rest`. `mm gate` (change-impact) runs at low priority.
 
-**The local copy in the change freeze (T-2440, checked 31 Oct 2026 in `scripts/mm.ps1` and `Run-Docker.ps1`).**
+**The local copy in the session hold (T-2440, checked 31 Oct 2026 in `scripts/mm.ps1` and `Run-Docker.ps1`).**
 `mm dev up` / `mm dev down` are not refused 08:15-15:45 IST: the freeze hold is computed only for the production stack
 (`$Stack -eq 'prod'`). They never change the live stack: their own compose projects (`marketmind-dev`,
 `marketmind-dev-feed`), containers, volumes, images (`marketmind/<service>:dev`), port 3000 and data folder
@@ -584,7 +593,7 @@ only change allowed inside it, never for the capture services.
 refused (`MARKETMIND_ROLE=dev`); `down` removes only the `:dev` images and the `-Debug` volume. What they share with the
 live stack, and why a dev **build** waits for 15:45 on a trading day all the same:
 - the machine-wide Run-Docker lock (`Global\MarketMind-RunDocker`): a dev up holds it while it builds, so an in-session
-  `mm hotfix` waits up to 30 min behind it (the T-2442 deploy lock `deploy.lock` is not taken by `dev`);
+  `mm deploy` waits up to 30 min behind it (T-3796: then it says it never started; `-WaitMinutes` waits longer) (the T-2442 deploy lock `deploy.lock` is not taken by `dev`);
 - the CPU, memory and BuildKit cache of the one WSL VM (the "nothing heavy in session" rule: a first build or one after
   a code change is heavy; a `dev up` of unchanged images is not);
 - reads only: the first start (or `-ReseedReplay`) copies production's replay volume mounted read-only; `-Mirror` reads
@@ -898,7 +907,10 @@ the settings registry):
 - **Orphan reaper** (`scripts/agent-scratch-cleanup.sh --processes`, every `REAPER_EVERY_MINUTES` = 15 by the host
   watchdog when the Ubuntu distro is running, and in the daily cleanup): stops next-server, Playwright, headless Chromium
   and node test runners whose folder was deleted or that are older than `ORPHAN_MAX_AGE_MIN` (90), never one below a
-  running gate or a held slot, never one in `/opt`. Every other idle leftover it ends is one list, `REAPER_RULES` in
+  running gate or a held slot, never one in `/opt`. T-3786: it also removes old test temp folders from the memory disk
+  `/dev/shm`: pytest's `pytest-of-*/pytest-N` older than `WSL_RUN_MAX_MINUTES` and the guards / gate temp roots older
+  than `WSL_RUN_LONG_MAX_MINUTES` (not while a gate runs), never one whose pytest lock names a live pid or that a live
+  process works in, holds a file in or names in `TMPDIR`. Every other idle leftover it ends is one list, `REAPER_RULES` in
   `deploy/ops.conf` (owner 16 Nov 2026: orphaned Git Bash `tail.exe -f` a day old, a 17-hour wait loop on a finished
   task): orphaned Git Bash tail / sleep and `wsl.exe` tail / sleep wrappers (30 min); Git Bash wait loops on a Claude
   task file (6 h, or at once when the task already ended); orphaned `wslhost.exe` / `conhost.exe` (30 min, never Docker
@@ -934,8 +946,11 @@ the next watchdog run).
 Owner: "make the heavy processes lighter going forward so they do not break our system at run time". At 23:30 on 11 Nov
 the Docker engine answered 500s and had to be restarted: the jobs container sat at its 6 GB limit running a backtest
 with about 10 workers, the VM had about 1 GB free and 3 of 4 GB swap in use, and agents ran full Vitest and Playwright
-copies in `/dev/shm` (RAM) at the same time. One VM holds everything: `%USERPROFILE%\.wslconfig` memory=22GB (owner 14 Nov 2026; 20GB from
-12 Nov 21:45, 12GB before), swap 4 GB; Docker and every Ubuntu test run share it.
+copies in `/dev/shm` (RAM) at the same time. One VM holds everything: `%USERPROFILE%\.wslconfig`, swap 4 GB; Docker and
+every Ubuntu test run share it. Its size follows the part of the day (T-3804, owner 17 Nov 2026: "wsl should be
+restarted with less power for market hours so we have memory and cpu and ram for us as well"): 12 GB / 12 CPUs in the
+session, 22 GB / 16 CPUs at night (owner 14 Nov 2026; 20GB from 12 Nov 21:45, 12GB before), see "WSL VM size by the part
+of the day" below.
 
 | Container | Limit (compose) | Measured peak, MB (watchdog `memory.jsonl`, 28 Oct - 11 Nov, hourly) |
 |---|---|---|
@@ -955,9 +970,62 @@ copies in `/dev/shm` (RAM) at the same time. One VM holds everything: `%USERPROF
 
 T-3379 (board review 12 Nov: the limits summed above the VM): every container's limit plus the Docker reserve must fit
 the VM; the owner chose a bigger VM over a lower jobs limit (14 Nov). The jobs row is budgeted at its heavy ceiling
-(`JOBS_MEMORY_HEAVY_MB`), since the watchdog raises it live. The VM size and the reserve are `deploy/ops.conf` WSL_VM_MEMORY_MB / VM_DOCKER_RESERVE_MB (mirror the owner's
-`.wslconfig` when it changes), the limits are compose.yaml; `tests/ops/test_memory_budget.py` fails when they do not fit, and the watchdog warns
-(`heavy-work.json` `vm.size_warning`) while the live VM is smaller than WSL_VM_MEMORY_MB.
+(`JOBS_MEMORY_HEAVY_MB`), since the watchdog raises it live. The VM sizes and the reserve are `deploy/ops.conf`
+WSL_VM_NIGHT_MEMORY_MB / WSL_VM_SESSION_MEMORY_MB / VM_DOCKER_RESERVE_MB, the limits are compose.yaml;
+`tests/ops/test_memory_budget.py` fails when the limits (jobs at its heavy ceiling) do not fit the night size or the
+measured peaks (jobs at its session limit) do not fit the session size, and the watchdog warns (`heavy-work.json`
+`vm.size_warning`, never a hold) while the live VM differs from the size of the part of the day.
+
+### WSL VM size by the part of the day (T-3804, owner 17 Nov 2026)
+
+| Part | When (the one session owner, `core/shared/session.py`) | `.wslconfig` | ops.conf |
+|---|---|---|---|
+| session | a session day (an unverified day too) from MORNING_START to FREEZE_END | memory=12GB processors=12 | WSL_VM_SESSION_MEMORY_MB / _CPUS |
+| night | everything else: after the close, nights, weekends, holidays | memory=22GB processors=16 | WSL_VM_NIGHT_MEMORY_MB / _CPUS |
+
+One function, `deploy/docker/rest_cycle.py` `do_vm_size`, does every switch, and only on a machine that opts in
+(user environment `MM_WSL_VM_SWITCH=1`, the owner's PC; docs/COMMANDS.md). It never stops a container: it runs only with
+the whole stack already at rest, at two moments:
+1. **Morning start** (`mm start`, run by the watchdog at MORNING_START, the stack still resting): the session size, then
+   the stack starts. A stack that did not rest overnight (a deploy, a hand start) keeps its size for the day: one
+   refused row, never a stop of a running job or of the collector.
+2. **Night rest** (`mm rest`, after the whole after-close chain, the stack just stopped): the night size, then the
+   nightly suite. The chain's heavy jobs therefore run on the session size: their heavy profile is held (OFF_IDLE, one
+   `jobs_heavy_held` row) because it is granted only on the night size (review 17 Nov 2026: a switch after the
+   collector's rest stopped the jobs container mid-chain; this way no running job is ever ended).
+
+Refused (one plain `vm_size` row in `rest-log.jsonl`, tried again at the next of the two moments, never an incident):
+inside the session window or when it begins within WSL_VM_SWITCH_MINUTES (10, the longest a whole switch may take), a
+deploy or the rest holding the deploy lock, Compact-Disks.ps1's own refusals (the Run-Docker lock: a deploy, the nightly
+snapshot; the external-copy lock: Copy-BackupToDrive, Mirror-Archive, a compact; any running container; a test, gate,
+study or AI-training process in WSL), and the hard rule asked again just before `wsl --shutdown`. The switch: `.wslconfig`
+memory= and processors= written atomically (temp file + replace; every other line and comment stays; a header with a
+trailing comment is recognised; one dated `# MarketMind vm-size` line), the owner's file before the first switch kept
+forever as `.wslconfig.mm-backup-<date>`, then the proven restart (`wsl --shutdown`, `docker desktop stop`, `docker
+desktop start`, as Compact-Disks.ps1), the engine answering and `docker info` showing the size, every step counting
+down to a deadline WSL_VM_SWITCH_MINUTES after the start (so before the window), under the deploy lock and the
+maintenance flag. A failure puts the earlier `.wslconfig` back, says which size is in force (the VM kept its size; the
+next boot gets the earlier size; or the VM already runs the new size until its next restart) and the stack starts on
+whatever size exists. Incidents (System > Health, `wsl-vm-size`): one per failed switch, and one per session day when
+the VM is not at the session size inside the session window. A non-trading day keeps the night size. By hand,
+off-market, with the stack at rest: `scripts\mm.ps1 vm-size`.
+
+Where switching is on, the jobs heavy profile is held below the night size and says so in plain words ("Night jobs run
+small: ...") in the watchdog's jobs note and on System > Health (the machine memory row); where it is off (no
+MM_WSL_VM_SWITCH=1, or a watchdog that does not see it) nothing is held for the VM size, only clamped to what the VM has.
+A refused row names the containers that blocked it; the same containers blocking two moments in a row raise one plain
+alert naming them. Every switch moment writes one line (`mm-start.log`, the rest row's `vm_switch`): switching ON/OFF,
+what this process sees and what the user environment holds (a mismatch means: restart the watchdog task).
+
+T-3804 EXCEPTION to the T-3379 limits rule (lead, 17 Nov 2026; owner to review; `tests/ops/test_memory_budget.py`
+T3804_SESSION_LIMITS_EXCEPTION_MB): in session the live containers' limits (web 512, broker 1024, ideas 4096, trades
+352, market-data 640, jobs 4608 at its session limit, ai 1024, collector 1024 = 13,280 MB) plus the 1,024 MB Docker
+reserve are 14,304 MB in the 12,288 MB session VM, 2,016 MB over (992 without ai). Limits are ceilings no service reaches
+together; the measured peaks, 4,722 + 4,608 + 1,024 + 1,536 test headroom = 11,890 MB, fit. No limit is lowered; the test
+fails if the gap grows and when it closes (then the exception is deleted). The size warning compares the VM with the
+part of the day's size only, so this gap raises no warning. The heavy jobs profile asks for at most the VM's CPUs and
+its memory minus the Docker reserve: the owner's JOBS_CPUS_HEAVY 18 in the 16-CPU night VM gives 16, said in one plain
+line (`config` and `clamped` in the watchdog's jobs note and the rest-log row); the owner decides the value.
 
 The live services keep their limits (none is lowered: a session must never be starved); the budget counts their
 measured peaks. Only jobs is lowered, and it cannot overlap the tests: the shared heavy-work lock (`scripts/heavy-run.sh`

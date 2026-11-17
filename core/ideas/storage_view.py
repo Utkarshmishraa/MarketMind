@@ -245,6 +245,10 @@ def _backup_row(kind: str, name: str, limit_key: str | None, what: str, raw: dic
     if kind == "external":
         if row["state"] == "ok":
             return {**row, "level": "ok", "word": "Copied", "why": f"last copy {when}"}
+        if row["state"] == "failed":   # review 17 Nov: a failed copy step said "Never", as if it had never been tried
+            good = f"; last good {_ist_text(ok_at)}" if ok_at else "; no good copy recorded"
+            return {**row, "level": "act", "word": "Failed",
+                    "why": row["detail"] or f"the last copy at {when} failed{good}"}
         return {**row, "level": "check", "word": "Waiting" if row["state"] == "waiting" else "Never",
                 "why": row["detail"] or "no external-drive copy recorded"}
     if row["state"] == "failed":
@@ -362,10 +366,12 @@ def _by_level(rows: list[dict]) -> list[dict]:
 
 
 def build_view(body: dict | None, now: datetime, *, th: dict | None = None,
-               schedule: shared.session.Schedule | None = None, body_error: str | None = None) -> dict:
+               schedule: shared.session.Schedule | None = None, body_error: str | None = None,
+               host_disk_facts: str | None = None) -> dict:
     """The page body from the host's storage.json (``body``; None when it is missing or unreadable: ``body_error``).
     ``schedule``: the session schedule (default ``shared.session.load()``, which never raises: an unreadable one is
-    UNVERIFIED, so the session-bound copies read "cannot tell")."""
+    UNVERIFIED, so the session-bound copies read "cannot tell"). ``host_disk_facts``: the watchdog's status.json line
+    when it could not write D:'s free space for the raw capture's disk guard (T-3788; None = written): a check row."""
     th = {**DEFAULT_THRESHOLDS, **(th or {})}
     schedule = schedule or shared.session.load()
     body = body or {}
@@ -385,6 +391,8 @@ def build_view(body: dict | None, now: datetime, *, th: dict | None = None,
             problems.append({"level": "check", "text": f"the sizes were measured {age:.0f} h ago ({_ist_text(measured)})"})
         if body.get("survey_error"):
             problems.append({"level": "check", "text": f"the last survey failed: {body['survey_error']}"})
+    if host_disk_facts:   # T-3788: else the raw capture's D: guard could be off with nothing on screen
+        problems.append({"level": "check", "id": "host_disk_facts", "text": str(host_disk_facts)})
     backups = body.get("backups") or {}
     backup_rows = [_backup_row(k, n, lim, what, backups.get(k), now, th, schedule) for k, n, lim, what in BACKUP_KINDS]
     if not backups:   # nothing read: unknown, not "never ran"
@@ -446,7 +454,16 @@ class StorageView:
         except (OSError, ValueError) as exc:
             error = f"unreadable ({type(exc).__name__})"
         return build_view(body if isinstance(body, dict) else None, self._now(), th=self.th or thresholds(),
-                          schedule=self.schedule, body_error=error)
+                          schedule=self.schedule, body_error=error, host_disk_facts=self._host_disk_facts())
+
+    def _host_disk_facts(self) -> str | None:
+        """T-3788: the watchdog's ``host_disk_facts`` line in status.json beside storage.json (its card's file); an
+        unreadable status file is the watchdog card's problem (system_status), not this view's: None."""
+        try:
+            line = json.loads((self.path.parent / "status.json").read_text(encoding="utf-8")).get("host_disk_facts")
+        except (OSError, ValueError, AttributeError):
+            return None
+        return line if isinstance(line, str) and line.strip() else None
 
     async def get(self) -> dict:
         cached = self._cached

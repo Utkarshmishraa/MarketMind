@@ -127,8 +127,8 @@ describe('T-2490 KPI strip', () => {
     expect(v.yours).toMatchObject({value: '2', unit: 'stocks', change: '3 stories', state: 'act'});   // RELIANCE, INFY: b c f
     expect(v.watch).toMatchObject({value: '2', unit: 'stocks', change: '2 stories', state: 'dec'});    // TATAMOTORS, HDFCBANK: d e
     expect(v.market).toMatchObject({value: '3', unit: 'stories'});
-    expect(v.feed).toMatchObject({value: 'Partial', change: '1 failed', state: 'act', outlets: 18});
-    expect(v.feed.failures).toEqual([{source: 'Reuters RSS', error: 'timeout', at: '2026-10-30T05:59:00Z'}]);
+    expect(v.feed).toMatchObject({value: 'Partial', change: '1 failed', reason: 'Failed: 1 outlet · open for each source and what it costs', state: 'act', outlets: 18});
+    expect(v.feed.failures).toMatchObject([{source: 'Reuters RSS', error: 'timeout', at: '2026-10-30T05:59:00Z', kind: 'outlet'}]);
     expect(v.newest).toMatchObject({value: '10', unit: 'min ago'});
     for (const gone of ['mover', 'fresh', 'india']) expect(v[gone], gone).toBeUndefined();
     for (const x of k) {

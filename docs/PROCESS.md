@@ -28,7 +28,7 @@ the freeze. If a rule here and a tool disagree, the tool is a bug: open a findin
    container healthy and its key HTTP reads answering, `scripts/post_deploy_check.py`, run by `mm deploy`) passes.
 5. **User acceptance on the live machine.** Until then the status is AWAITING USER, not DONE.
 
-## 3. Change freeze and release window
+## 3. Session hold and release window (T-3802, owner 17 Nov 2026: "Only collector deployment should be blocked in market hours")
 
 **GPU and local AI during the freeze (AI resource panels, 8 Oct):** no manual `ollama run`, `ollama pull` or model
 benchmarks, and no GPU-heavy apps (games, video editors, browser hardware acceleration experiments) between 08:15 and
@@ -36,21 +36,21 @@ benchmarks, and no GPU-heavy apps (games, video editors, browser hardware accele
 
 | Window (IST) on an NSE trading day | Rule |
 |---|---|
-| 08:15 - 15:45 | **Frozen.** No deploy, restart, repair or config change. `scripts/mm.ps1 deploy` **refuses** (hotfix lane: `scripts/mm.ps1 hotfix`); `mm gate` (change-impact) runs at low priority. **The collector** (live-signals, its own project `<stack>-feed`): `scripts/mm.ps1 deploy collector <sha>` is its only change path and is refused here with **no override**; nothing else ever touches it (T-2123). |
+| 08:15 - 15:45 | **Session hold.** A gated `scripts/mm.ps1 deploy <sha> [service ...]` runs: it restarts only the app services the change reaches (web, broker, trades, ideas, jobs, ai) and says which restart and which keep running; market-data only with the owner's written reason (`-OwnerReason`: a restart drops the live quote stream); `mm gate` (change-impact) runs at low priority. **Held:** the collector (its own project `<stack>-feed`: `scripts/mm.ps1 deploy collector <sha>` is its only change path and is refused here with **no override**; nothing else ever touches it, T-2123), heavy jobs and rebuilds in the jobs container, the full suite / nightly, the compaction, any WSL shutdown, `mm rest`. |
 | 15:45 - 08:15 next morning | **Release allowed** (user 8 Oct 2026: no night or early-morning restriction or warning). |
 | Weekends, exchange holidays | Open. |
 
 - The window and the holiday calendar are configured once: `deploy/ops.conf` (`FREEZE_START`, `FREEZE_END`) and `core/config/market_calendar.json` (the Docker runner reads the calendar through `deploy/docker/MarketHoursHold.ps1`).
-- **The only exception is a declared incident** (section 6): the hotfix lane, `scripts/mm.ps1 hotfix <sha> <service>`
-  (section 5a: changed-area checks at low priority, that one service only, its pages' smoke, automatic rollback; never
-  the capture services).
+- In session a deploy is the same command as any other (section 5a): the change-impact gate first, one deploy at a
+  time (the deploy lock), the post-deploy check and the automatic rollback of the services it restarted, the deploy-log
+  row. An ideas restart pauses the Desk and alerts for about a minute; say so before deploying it in session.
 - Agents commit verified work by explicit file paths in their own worktree; the lead merges it into `develop` and
-  never deploys to the live machine outside the release window. What each push runs: section 5b (test tiers).
+  deploys to the live machine through `mm deploy` only (any time; in session the rule above). What each push runs: section 5b (test tiers).
 - Release PRs use `develop` as the head and `main` as the base. Merge with a merge commit, then fast-forward `develop`
   to `main`.
 - **When to release** (owner, 8 and 22 Oct 2026): after every major feature and whenever `develop` is 10 commits ahead of
-  `main`, any time outside the freeze (evenings and nights included); verified fixes ship the same day, small
-  follow-ups through the hotfix lane (section 5a). Releases are not held for a fixed weekday.
+  `main`, any time (evenings and nights included; in session only what the change reaches restarts); verified fixes ship
+  the same day. Releases are not held for a fixed weekday.
 - Sequence: the one release gate (change-impact, `scripts/mm.ps1 gate`) -> `scripts/mm.ps1 deploy <sha>` (post-deploy
   check, automatic rollback) -> live check
   in Chrome (`mm-live-check`) -> tag `known-good-<date>` only after the next session passes the morning go/no-go and
@@ -74,35 +74,32 @@ checklist shows the verdict).
 ## 5. Rollback first
 
 Roll back first, diagnose after. Any breach of L1/L3 in session, a failed morning item caused by the release, or the
-user saying "it is worse" -> `scripts/mm.ps1 deploy <last good sha>` (`local-data/deploy-smoke/last-good.txt`; after 15:45,
-or the hotfix lane inside the freeze). A failed post-deploy check already rolls back by itself. No forward-fix during market hours.
+user saying "it is worse" -> `scripts/mm.ps1 deploy <last good sha>` (`local-data/deploy-smoke/last-good.txt`), or `scripts/mm.ps1 rollback`; in
+session either restarts only the services whose code differs (market-data only with the owner's reason). A failed post-deploy check already rolls back by itself. No forward-fix during market hours.
 
-## 5a. Lanes: release gate, develop gate, hotfix lane, nightly full suite (owner 22 Oct 2026: "keep one light weight hotfix pipeline in place always"; T-2123, owner 28-29 Oct 2026: "only mandatory tests ... gates and release under minutes; industry standard")
+## 5a. Lanes: release gate, develop gate, nightly full suite (T-3802, 17 Nov 2026: the hotfix lane is retired, every deploy carries the change-impact gate; T-2123, owner 28-29 Oct 2026: "only mandatory tests ... gates and release under minutes; industry standard")
 
 | Lane | Command | Runs | When |
 |---|---|---|---|
 | Release gate | `scripts/mm.ps1 gate [sha]` (`scripts/run-gate.sh --impact` -> `scripts/impact-gate.sh`) | the change-impact gate (section 5b): guards, syntax, the tests the change reaches since what runs live; measured 26 s (web-only), 65 s (a decisions module), 40 s (a config file) on utkarsh-1 | any time (in the change freeze at low priority, few processes); before every deploy |
 | Develop gate | pre-push hook (`scripts/dev-gate.sh`) | the architecture lane + syntax of the changed files (`DEV_GATE_TESTS=1`: the change-impact gate) | any push to `develop` |
-| Hotfix lane | `scripts/mm.ps1 hotfix <sha> <service>` | the reduced gate of `scripts/hotfix-check.sh` (target under 90 s), then one service and its post-deploy check; in session (T-3376) only ONE commit since the last good deploy that names a P0/P1 ticket and touches that one service | any time, also in market hours |
 | Nightly full suite | `scripts/mm.ps1 nightly` (started by the night rest, `deploy/docker/rest_cycle.py`) | every suite (`scripts/release-gate.sh`, Playwright included) on develop; a **report, never a release blocker**: each failed suite becomes or updates one `[nightly] <suite> failed` ticket (`scripts/nightly_report.py`) | off-market only |
 
-A hotfix (T-1253, rules in `scripts/hotfix_plan.py`, tests in `tests/ops/test_t1253_hotfix_lane.py`):
-1. fixes a defect seen live (wrong data, a broken page, a failed service), nothing else, and ships the test that reaches it;
-2. touches ONE hotfixable service (`web`, `server`, `decisions`, `trades`); docs, board and repo tooling
-   may ride along. Refused, so it waits for 15:45 and the full gate: two services, compose / Docker / deploy files,
-   dependency manifests or locks, schema migrations, `core/config/` (risk limits, calendars, settings), shared core code
-   (it is in every Python image), the capture services `live-signals` / `jobs` / `market-data` (T-2105: it runs the
-   minute Recorder), a changed source file no test reaches;
-3. passes the reduced gate on a git archive of the exact commit, at nice 15 / ionice idle (HOTFIX_JOBS Python parts: 4
-   on 16+ CPUs, else 2) so the live stack keeps its cores: at once, the service's tests that import or name a changed
-   module and its contract tests, the desk JS node tests, for `web` the vitest files the import graph reaches (every
-   vitest file when none does; no Playwright, no next build: T-2123), and the ops guards (`tests/ops/*guard*`); then its
-   wall-clock files (`pytest.mark.timing`, T-1709), one process each, one after the other, with nothing else running
-   (T-1253: `gate.log` prints the set-up / parallel / timing seconds, `checks.log` each run's slowest tests);
-4. deploys only that service (`Run-Docker.ps1 -Service`), runs the post-deploy check for it, and rolls back by itself
-   when the check fails; evidence in `local-data/deploy-smoke/hotfix/` (plan, reduced-gate log, deploy result, one
-   `log.tsv` row);
-5. is announced first (the service restarts for about a minute).
+A deploy inside the session hold (T-3802, `scripts/hotfix_plan.py session`, tests `tests/ops/test_t3802_session_deploy.py`,
+`deploy/docker/tests/Test-SessionDeploy.ps1`):
+1. carries the change-impact gate of its commit like every deploy (the gate decides which tests the change needs: every
+   changed file reached by a test, the always-run safety lists; what the retired hotfix lane checked by its own rules);
+2. restarts only the app services the change reaches, each against the commit it runs (the import graph: every Python
+   image holds all of core/, so the image inputs alone would restart market-data for any core change); a named service
+   the change does not reach keeps running;
+3. never restarts market-data without the owner's written reason (`-OwnerReason`); its part waits until after the
+   session; never the collector (its change waits for `mm deploy collector` after the session end);
+4. jobs restarts like the other services: its session recorder re-reads the ideas inbox from its log after a restart, so
+   nothing is lost (the lag of the gap's events reads late); a running batch job runs again at its next slot;
+5. a backtest fingerprint change is allowed (the deploy queues the rebuild for the after-close chain; the Ideas cards
+   label the previous build's figures as such until then);
+6. prints one line with what restarts and what keeps running, takes the one deploy lock, runs the post-deploy check of
+   the restarted services and rolls them back by itself when it fails.
 
 ## 5b. Test tiers (owner 24 Oct 2026: "avoid heavy gates while developing ... time is of essence")
 
@@ -243,12 +240,12 @@ before a deploy.
   (`core/web/lib/desk-logic/desk-rows.js`, `core/web/components/desk/deskCards.jsx`). Plain words, no codes on screen,
   never a buy word on a WATCH row.
 - **A chart toggle:** `core/web/components/chart/toolbar-model.js` and `catalogue.js`; toggles are viewer choices
-  (`core/web/lib/ui-core/viewer-prefs.js`) and never reach a service. A web-only change can use the hotfix lane.
+  (`core/web/lib/ui-core/viewer-prefs.js`) and never reach a service. A web-only change restarts only web, any time.
 - **A settings value:** the file under `core/config/` (or `deploy/ops.conf`) and its row in
   `core/config/settings_registry.yaml` (its `default` equals the committed value; VALIDATED needs a primary-source
   citation). Regenerate the client fixture when the web reads that file. `ideas.yaml`, `strategies.yaml`, `costs.yaml`,
   `validation.yaml`, `risk.yaml` `backtest_gate` and `backtest.yaml` are in the backtest fingerprint (the backtest is
-  stale until the rebuild); `core/config/` is never hotfixable.
+  stale until the rebuild); in session a config change restarts the services whose code names the file (market-data only with the owner's reason).
 - **A test:** next to the code (`core/<service>/tests/test_t<ticket>_<what>.py`, `core/web/tests/t<ticket>-<what>.test.js`,
   Ideas node tests in `core/tests/`); it fails on the old behaviour, uses mocked data and a fixed clock, never checks
   layout values or pixels, and is marked `timing` when it asserts on elapsed time.

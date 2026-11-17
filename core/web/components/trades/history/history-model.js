@@ -51,11 +51,16 @@ export function spanWords(from, to) {
   return ma === mb && String(from).slice(0, 4) === String(to).slice(0, 4) ? `${da}–${db} ${mb}` : `${a} – ${b}`;
 }
 
-/** "12 closed · 5 sessions · 1–9 Nov · 1 without net" (old Performance coverage line). */
+/** "12 trades closed on 5 trading days, 1–9 Nov · 1 has no net (its fills were not read)" (old Performance coverage line).
+ *  T-3811 (live 17 Nov: "25 closed · 2 sessions · 1–17 Nov · 1 without net · 1 without a stop (trade R unknown)"): in
+ *  plain words, each gap with what it means for the figures below. */
 export function coverageLine(data) {
   const c = obj(data?.coverage) || {};
-  return [`${num(c.trades) ?? 0} closed`, `${num(c.sessions) ?? 0} sessions`, spanWords(data?.period?.from, data?.period?.to),
-    num(c.pnl_unknown) ? `${c.pnl_unknown} without net` : null, num(c.r_unknown) ? `${c.r_unknown} without a stop (trade R unknown)` : null]
+  const n = num(c.trades) ?? 0, days = num(c.sessions) ?? 0;
+  const noNet = num(c.pnl_unknown), noStop = num(c.r_unknown);
+  return [`${n} trade${n === 1 ? '' : 's'} closed on ${days} trading day${days === 1 ? '' : 's'}, ${spanWords(data?.period?.from, data?.period?.to)}`,
+    noNet ? `${noNet} ${noNet === 1 ? 'has' : 'have'} no net (fills not read), left out of the rupee figures` : null,
+    noStop ? `${noStop} had no stop, so ${noStop === 1 ? 'its' : 'their'} result in R is not known` : null]
     .filter(Boolean).join(' · ');
 }
 

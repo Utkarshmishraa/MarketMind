@@ -16,7 +16,8 @@ import {winningNow} from './winning-now';
 import own from './BacktestScreens.module.css';
 import {LAYOUT} from '@/lib/ui-layout.js';
 
-/** The Idea types rows on the card face (a wide card: twice layout.json lists.groupRows); the rest under "more". */
+/** T-3800 (owner 17 Nov 2026: Idea types was 130 rows, each wrapping to five lines in a narrow column): the table shows
+ *  this many rows, then "Show N more" in steps (the shared table's paging; graded rows first, the best result first). */
 export const FAMILIES_FACE = 2 * LAYOUT.lists.groupRows;
 
 export const FAMILIES_HELP = 'Every idea type replayed on past data each night, graded on its result after costs; a row opens its rules, equity curve and live record.';
@@ -24,7 +25,10 @@ const MODELLED = provenanceLabel('MODELLED_BACKTEST', 'backtest');
 // T-3404: the served t1_rate is the first-target hit rate, not a win rate (core/ideas/certification_distance.py)
 // UI spec RR1 (16 Nov: "3540%", "21214%", "—16 Nov": the trades, the hit rate and the date ran together): the trades and
 // the hit rate are ONE labelled cell ("35 trades · 40% hit target 1"); an empty label cell is empty (no dash before the date)
-export const FAMILY_COLUMNS = Object.freeze(['Idea type', 'Grade', 'Record', 'A trade after costs', 'Label', 'Last run']);
+// T-3800: the trades and the hit rate are two short number columns again (each with its word in the header, so a cell is
+// one line), the result says its unit (rupees a trade after costs), the label and the run day fold under the row ("+")
+export const FAMILY_COLUMNS = Object.freeze(['Idea type', 'Grade', 'Trades', 'Hit target 1', 'Net ₹ a trade', 'Label', 'Last run']);
+const FAMILY_FACE = Object.freeze(['name', 'grade', 'trades', 'win', 'result']);
 
 /** "35 trades · 40% hit target 1" (each figure with its own word; a missing one is left out, none at all is a dash). */
 export function recordText(row) {
@@ -44,7 +48,7 @@ const openFamily = (drawer, row, view) => drawer.open({id: `family:${row.key}`, 
   state: <Chip tone={row.badge.tone}>{row.badge.word}</Chip>, body: <FamilyDetail row={row} view={view} />});
 
 /** The table; a family's name opens its detail. In a narrow card each row stacks as label and value. */
-export function FamiliesTable({rows, view}) {
+export function FamiliesTable({rows, view, face = FAMILY_FACE, pageSize}) {
   const drawer = useDrawer();
   const tested = rows.filter(r => r.kind !== 'UNTESTED');
   const untested = untestedLine(rows);
@@ -54,14 +58,16 @@ export function FamiliesTable({rows, view}) {
       <button type="button" className={own.open} data-testid="backtest-family-row" aria-haspopup="dialog" onClick={() => openFamily(drawer, r, view)}>{r.name}</button></span>},
     {key: 'grade', header: FAMILY_COLUMNS[1], render: r => <><Chip tone={r.badge.tone} title={[r.why, ...r.missing.map(m => `missing: ${m}`)].filter(Boolean).join('; ') || undefined}>{r.badge.word}</Chip>
       {r.earned ? <> <small data-testid="family-grade-layer" data-layer={r.earned.layer}>{r.earned.text}</small></> : null}</>},
-    {key: 'record', header: FAMILY_COLUMNS[2], render: r => <span data-testid="family-record">{recordText(r)}</span>},
-    // T-3547: a result that counts modelled trades is an estimate, its upper-bound warning beside it
-    {key: 'result', header: FAMILY_COLUMNS[3], render: r => <span className={own.fig} data-tone={r.tone}>{r.result}</span>},
+    {key: 'trades', header: FAMILY_COLUMNS[2], align: 'end', render: r => <span data-testid="family-record" title={recordText(r)}>{r.trades}</span>},
+    {key: 'win', header: FAMILY_COLUMNS[3], align: 'end'},
+    // T-3547: a result that counts modelled trades is an estimate, marked beside it (its upper-bound words under the row)
+    {key: 'result', header: FAMILY_COLUMNS[4], align: 'end', render: r => <span className={own.fig} data-tone={r.tone}>{r.result}{r.estimate && r.result !== '—' ? '*' : ''}</span>},
     // T-3635: the label is its own column, so every row says it in the same place
-    {key: 'label', header: FAMILY_COLUMNS[4], render: r => (r.estimate && r.result !== '—' ? <Chip tone="mute" data-testid="family-estimate" title={r.raw?.upper_bound?.text || undefined}>estimate, an upper bound</Chip> : null)},
-    {key: 'lastRun', header: FAMILY_COLUMNS[5]},
+    {key: 'label', header: FAMILY_COLUMNS[5], render: r => (r.estimate && r.result !== '—' ? <Chip tone="mute" data-testid="family-estimate" title={r.raw?.upper_bound?.text || undefined}>estimate, an upper bound</Chip> : '—')},
+    {key: 'lastRun', header: FAMILY_COLUMNS[6]},
   ];
-  return <div>{tested.length ? <div data-testid="families-table"><DataTable columns={columns} rows={tested} rowKey={r => r.key} label="Idea types" /></div> : null}
+  return <div>{tested.length ? <div data-testid="families-table"><DataTable columns={columns} face={face} rows={tested} rowKey={r => r.key} label="Idea types" pageSize={pageSize} /></div> : null}
+    {tested.some(r => r.estimate && r.result !== '—') ? <p className="ui-state" data-testid="families-estimate-key">* an estimate (counts modelled trades): an upper bound</p> : null}
     {untested ? <p className="ui-state" data-testid="families-untested" title={untested.names}>{untested.text}</p> : null}</div>;
 }
 
@@ -87,11 +93,10 @@ export function familiesCard(q, rows) {
   const edges = rows.filter(r => r.grade === 'PROVEN' || r.grade === 'SMALL EDGE').length;
   return {...base, urgency: 'info', count: rows.length, provenance: MODELLED,
     chip: <Chip tone={edges ? 'ok' : 'info'} title={gradeCounts(rows).map(c => `${c.label} ${c.value}`).join(' · ')}>{edges ? `${edges} with an edge` : 'No edge yet'}</Chip>,
-    // owner 16 Nov 2026 (cards grew long): the first rows on the face, the rest under the card's "more"
-    body: rows.length ? <FamiliesTable rows={rows.slice(0, FAMILIES_FACE)} view={q.data} />
+    // T-3800: one table, a page at a time (Show more), graded rows first; the run day once in the footer
+    body: rows.length ? <FamiliesTable rows={rows} view={q.data} pageSize={FAMILIES_FACE} />
       : <p className="ui-state" data-testid="families-none">No idea type in the latest run: the nightly backtest after the close fills this table.</p>,
-    full: rows.length > FAMILIES_FACE ? <FamiliesTable rows={rows.slice(FAMILIES_FACE)} view={q.data} /> : undefined,
-    footer: 'After costs · advisory'};
+    footer: `After costs${rows.find(r => r.lastRun && r.lastRun !== '—') ? ` · run ${rows.find(r => r.lastRun && r.lastRun !== '—').lastRun}` : ' · advisory'}`};
 }
 
 export const WINNING_HELP = 'The rules that make money now, the options lane under the stress model (wider spreads, late fills) and what is still experimental. Modelled and research figures, never an alert.';

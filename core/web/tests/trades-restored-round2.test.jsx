@@ -47,8 +47,10 @@ describe('Trades round 2 (owner 11 Nov 2026)', () => {
     expect(html).toContain('title="Partly sold: held 1 of 3 lots · realised +₹2,140 net · open +₹600 gross"');
   });
   it('REVIEW READY marks a trade closed today until you open it', () => {
-    expect(renderWithQuery(<ClosedRow row={ROW} now={NOW} onSelect={() => {}} ready />)).toContain('data-testid="review-ready"');
-    expect(renderWithQuery(<ClosedRow row={ROW} now={NOW} onSelect={() => {}} />)).not.toContain('review-ready');
+    // T-3811: the row carries its review state; the count is said once on the fold (no chip on every row)
+    expect(renderWithQuery(<ClosedRow row={ROW} now={NOW} onSelect={() => {}} ready />)).toContain('data-review="ready"');
+    expect(renderWithQuery(<ClosedRow row={ROW} now={NOW} onSelect={() => {}} ready />)).not.toContain('Review ready');
+    expect(renderWithQuery(<ClosedRow row={ROW} now={NOW} onSelect={() => {}} />)).not.toContain('data-review');
   });
   it('History has a free date range with trades older than 30 days, its net and the execution pattern line', () => {
     expect(RANGE_PATH('2026-06-01', '2026-08-31')).toBe('/api/trades/personal/closed?from=2026-06-01&to=2026-08-31&account=b');

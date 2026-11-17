@@ -44,7 +44,8 @@ describe('T-3611 marks on every story', () => {
   it('a row carries its chips and the drawer its marks, times and event', () => {
     const row = wrap(<StoryRows stories={[story(OFFICIAL)]} now={NOW} />);
     // UI WP-2 (spec N7): two chips on a row (high impact, corrected); Official is named in the "+1" tooltip
-    expect(row).toMatch(/data-testid="news-more-chips" title="Official">\+1</);
+    // T-3814: the tooltip says what Official means, the mark says "more"
+    expect(row).toMatch(/data-testid="news-more-chips" title="Official: From an exchange, regulator or government source[^"]*">\+1 more</);
     expect(row).toContain('data-testid="news-mark-high"');
     expect(row).toContain('Corrected');
     const full = wrap(<StoryFull story={story(OFFICIAL)} />);

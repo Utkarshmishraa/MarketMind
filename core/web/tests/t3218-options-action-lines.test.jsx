@@ -72,7 +72,9 @@ describe('T-3218 the lead line of each Options card, from the chain data', () =>
   it('past ideas: open now and how the closed ones ended, in one line', () => {
     const r = (open, tone) => ({result: {open, tone}});
     expect(ideasLead([r(true, 'open'), r(false, 'win'), r(false, 'win'), r(false, 'loss')])).toBe('1 open now · of 3 closed: 2 booked a gain, 1 a loss');
-    expect(ideasLead([r(false, 'flat')])).toBe('None open now · of 1 closed: 1 no gain or loss recorded');
+    expect(ideasLead([r(false, 'flat')])).toBe('None open now · of 1 closed: 1 broke even');
+    expect(ideasLead([r(false, 'none'), r(false, 'none')])).toBe('None open now · 2 closed, no paper result recorded');   // T-3813
+    expect(ideasLead([r(false, 'win'), r(false, 'none')])).toBe('None open now · of 2 closed: 1 booked a gain, 1 with no paper result recorded');
   });
 });
 

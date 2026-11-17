@@ -85,7 +85,7 @@ function periodCards(history, fallback, schedule) {
     {id: 'performance', title: 'Performance', w: 2, body: <PerformanceBody history={history} fallback={fallback} />},
     {id: 'gave-back', title: 'Gave back by session', body: needs(history, d => <GaveBack record={d.gave_back} />)},
     {id: 'fix', title: `What to fix · ${label}`, body: needs(history, d => <>
-      <p className={styles.dim}>{(d.fixes || []).length ? `${d.fixes.length} priorities from your closed trades` : 'No behaviour findings yet.'}</p>
+      <p className={styles.dim}>{(d.fixes || []).length ? `${d.fixes.length} ${d.fixes.length === 1 ? 'thing' : 'things'} to fix, from your closed trades` : 'No behaviour findings yet.'}</p>
       {folded('Review checks and evidence', 'fix', <FixList fixes={d.fixes} findings={d.behaviour} />)}</>)},
     // UI spec TH2 (16 Nov: Rule adherence, Trade R buckets and Calendar were near-empty cards of one folded link each):
     // ONE "Checks" card, a row per check with its count, each table folded under its row as before

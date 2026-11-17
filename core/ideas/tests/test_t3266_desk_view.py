@@ -206,14 +206,14 @@ def test_a_failed_monitor_read_is_served_labelled_and_retried():
 def test_route_serves_the_desk_view_from_the_monitor_build_fast(realistic, monkeypatch):  # noqa: F811
     c, store = realistic
     seed(store, lapsed=0, pending=12)
-    from ideas.ideas import monitor
+    from ideas.ideas import monitor, monitor_build
     builds = []
-    real = monitor.build_monitor
+    real = monitor_build.build_monitor
 
     async def counted(*a, **k):
         builds.append(1)
         return await real(*a, **k)
-    monkeypatch.setattr(monitor, "build_monitor", counted)
+    monkeypatch.setattr(monitor_build, "build_monitor", counted)
     r = c.get("/api/ideas/desk/view")
     assert r.status_code == 200
     body = r.json()
@@ -256,6 +256,6 @@ def test_owner_10nov_the_kpi_line_keeps_only_the_desks_own_figures():
     positions, risk, NIFTY day or index line. Old code: six KPIs and an index line under the header ticker."""
     body = desk_view.build(monitor_result(alert_stats={"level": "green", "total": 51}), {"version": "m1"})
     kpis = {k["key"]: (k["label"], k["value"]) for k in body["kpis"]}
-    assert kpis == {"ready": ("Ready", "3"), "alerts": ("Alerts today", "51"), "not_alerted": ("Not alerted", "2")}
+    assert kpis == {"ready": ("Ready", "3"), "alerts": ("Alerts today", "51"), "not_alerted": ("Not ready", "2")}
     assert "index" not in body and "index" not in body["parts"]
     assert not [s for s in strings(body) if CODE.search(s)]

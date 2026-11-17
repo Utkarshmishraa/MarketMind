@@ -45,12 +45,23 @@ export function shortContract(name) {
   return s;
 }
 
-/** Keep the gains, in a few words: "trail stop to 182.00 (locks +₹4,300.00)" (the service's stop and figure). */
+/** Keep the gains, in a few words: "trail stop to 182.00 (locks +₹4,300.00 before charges)" (the service's stop and
+ *  figure). T-3811 (live 17 Nov: "Stop keeps ₹7,678" beside "locks +₹7,943.00"): a stop already locking a gain names no
+ *  second figure (the At the stop tile has it, after charges); a trail's figure says it is before charges. */
 export function keepText(k) {
   if (!k) return '';
-  const locks = isNum(k.locks) ? ` (locks ${amount(k.locks)})` : '';
-  return k.word === 'trail' ? `trail stop to ${price(k.stop)}${locks}` : k.word === 'locked' ? `stop ${price(k.stop)} keeps a gain${locks}`
+  const locks = isNum(k.locks) ? ` (locks ${amount(k.locks)} before charges)` : '';
+  return k.word === 'trail' ? `trail stop to ${price(k.stop)}${locks}` : k.word === 'locked' ? `stop ${price(k.stop)} keeps a gain`
     : 'book part at the target';
+}
+
+/** The Now price's word. T-3811 (live 17 Nov 08:25: "Now 122.45 last close 08:03", the 16 Nov close read at 08:03):
+ *  off-market the session it closed ("Mon 16 Nov close", from the service's label), never the time it was read. */
+export function nowWords(n, now) {
+  if (!n?.word) return DASH;
+  if (n.word !== 'last close') return `${n.word}${n.at ? ` ${whenText(n.at, now)}` : ''}`;
+  const day = /([A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}) close/.exec(String(n.help || ''));
+  return day ? `${day[1]} close` : `last close${n.at ? ` ${whenText(n.at, now)}` : ''}`;
 }
 
 /** The status word's tone for its chip. */

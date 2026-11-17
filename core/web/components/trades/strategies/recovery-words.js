@@ -5,13 +5,15 @@
 import {exactMoney, percentOf} from '@/lib/ui-core/money.js';
 import {istClock, istDateTime} from '@/lib/ist-format.js';
 
-export const RECOVERY_TITLE = 'Chance to recover by expiry';
+export const RECOVERY_TITLE = 'Breakeven and odds by expiry';   // T-3811: neutral (it was 'to recover' on a winning trade too)
 export const INFO_LINE = 'Information only: what the option prices imply, not advice. Nothing here places an order.';
 
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
 const level = v => (isNum(v) ? v.toLocaleString('en-IN', {maximumFractionDigits: 2}) : 'unknown');
 const pts = v => `${level(Math.abs(v))} point${Math.abs(v) === 1 ? '' : 's'}`;
 const unknown = part => `unknown (${part?.reason || 'not stated'})`;
+// T-3811 (live 17 Nov: "barrier approximation (reflection principle, no drift)"): the model's name stays out of the card
+const plainLabel = label => (label ? String(label).replace(/^[^:]*\b(approximation|principle)\b[^:]*:\s*/i, '') : null);
 
 /** "Live · 11:00 IST" in session; off-market "Market closed: last good values from 13 Nov, 15:29". */
 export function statusWords(rec) {
@@ -37,7 +39,7 @@ export function oddsLines(rec, name = 'the underlying') {
     {key: 'finish', text: `Odds ${name} finishes past breakeven at expiry: ${isNum(finish?.value) ? percentOf(finish.value) : unknown(finish)}`,
       label: rec?.odds_label || null},
     {key: 'touch', text: `Odds ${name} touches breakeven before expiry: ${isNum(touch?.value) ? percentOf(touch.value) : unknown(touch)}`,
-      label: touch?.state === 'PAST' ? touch.reason : rec?.touch_label || null},
+      label: touch?.state === 'PAST' ? touch.reason : plainLabel(rec?.touch_label) || null},
   ];
 }
 
@@ -53,10 +55,13 @@ export function decayLine(rec, name = 'the underlying') {
 export function moveLines(rec, name = 'the underlying') {
   const lines = Array.isArray(rec?.lines) ? rec.lines : [];
   const by = Object.fromEntries(lines.map(l => [l.key, l]));
-  const at = l => (isNum(l?.pnl) ? `${exactMoney(l.pnl, {sign: true})} at expiry` : unknown(l));
+  // T-3811 (live 17 Nov: "If NIFTY stays here: -₹3,155.75 at expiry" on a trade +₹7,033 now): the P&L at expiry is from
+  // your entry, said so, beside what it is now
+  const nowPnl = isNum(rec?.pnl_now) ? `, against ${exactMoney(rec.pnl_now, {sign: true})} now` : '';
+  const at = l => (isNum(l?.pnl) ? `${exactMoney(l.pnl, {sign: true})} from your entry at expiry` : unknown(l));
   const move = l => (isNum(l?.move_points) ? ` (${l.move_points > 0 ? '+' : '−'}${pts(l.move_points)} to ${level(l.spot)})` : '');
   return [
-    {key: 'stay', text: `If ${name} stays here (${level(by.stay?.spot)}): ${at(by.stay)}`},
+    {key: 'stay', text: `If ${name} stays here (${level(by.stay?.spot)}): ${at(by.stay)}${isNum(by.stay?.pnl) ? nowPnl : ''}`},
     {key: 'your_way', text: `If it moves 1 average day's range your way${move(by.your_way)}: ${at(by.your_way)}`},
     {key: 'against', text: `If it moves 1 average day's range against you${move(by.against)}: ${at(by.against)}`},
   ];

@@ -109,10 +109,10 @@ describe('T-2856: one before-the-open state on Trades and Holdings', () => {
   it('Holdings Today and Needs a look wait for today with "Expected from 09:15", ', () => {
     expect(beforeOpenLine(PRE_OPEN, 'today’s price moves')).toBe('Waiting for today’s price moves · Expected from 09:15');
     for (const s of [PRE_OPEN, EARLY]) {
-      expect(tile(s, 'today').value).toBeNull();
-      expect(tile(s, 'today').reason).toMatch(/Expected from 09:15$/);
-      expect(tile(s, 'today').change).toBe('');
-      expect(tile(s, 'needs').value).toBeNull();
+      // T-3811 (live 17 Nov: "Today: Not available"): the tile says "Not open", the waiting words are its line
+      expect(tile(s, 'today').value).toBe('Not open');
+      expect(tile(s, 'today').change).toMatch(/Expected from 09:15$/);
+      expect(tile(s, 'needs').value).toBe('Not open');
     }
   });
   it('in session and after the close the day change shows as it is', () => {
@@ -132,7 +132,8 @@ describe('T-2856: the before-the-open words need no Kite read, and Trades says t
       const tiles = holdingsKpis({kite: null, kiteReason, needsLook: null, showRupees: true, closed: true, session: at0908});
       const today = tiles.find(k => k.id === 'today');
       expect(today.loading).toBe(false);
-      expect(today.reason).toBe('Waiting for today’s price moves · Expected from 09:15');
+      expect(today.value).toBe('Not open');   // T-3811: a word, not "Not available"
+      expect(today.change).toBe('Waiting for today’s price moves · Expected from 09:15');
       expect(tiles.find(k => k.id === 'needs').loading).toBe(false);
     }
   });

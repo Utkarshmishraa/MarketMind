@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from ideas.ideas import desk_action, monitor
+from ideas.ideas import desk_action, monitor, monitor_cards
 
 T0 = datetime(2026, 10, 30, 6, 0, tzinfo=timezone.utc)   # 11:30 IST, SIMULATED
 TODAY = "2026-10-30T05:30:00+00:00"                       # 11:00 IST
@@ -123,6 +123,6 @@ class _NoStore:
 
 def test_the_monitor_build_returns_why_none_from_the_same_stamp():
     lanes = lanes_of_the_day()
-    out = monitor._desk_actions(_NoStore(), lanes, T0, writes=False)
+    out = monitor_cards._desk_actions(_NoStore(), lanes, T0, writes=False)
     assert out["text"].startswith("7 setups today: 2 held by the backtest")
     assert all(r["desk_action"] == "WATCH" for lane in lanes.values() for r in lane)

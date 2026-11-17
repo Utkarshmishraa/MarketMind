@@ -28,7 +28,7 @@ import json
 import re
 import sys
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from shared.data_dirs import BACKTEST_DATA_DIR   # T-2508: the data keeps its folder (core/replay_lab/data)
 
@@ -37,6 +37,7 @@ import httpx
 from backtest.kite_session import KiteSessionInvalid, exit_session_invalid, raise_if_session_invalid
 from backtest.tools.catalogue import option_underlyings
 from backtest.tools.fetch_universe import IST
+from shared.contracts.history_gaps import KITE_EMPTY   # a session Kite answered with no minute (the ledger's why)
 from shared.contracts.market_data_client import historical, instruments
 from shared.contracts.kite_history import READJUST_OVERLAP_DAYS, history_reads_per_second, moved_closes
 from shared.contracts.minute_universe import NON_FNO_KIND, SECTOR_INDICES  # T-2262: the one universe (minute_history_symbols)
@@ -60,15 +61,20 @@ GAP_PREFIX = "bars:1m:"                                                 # backte
 
 
 async def fetch(client, settings, headers, limiter, token: int, interval: str, start: datetime, end: datetime,
-                sleep=asyncio.sleep, served: list | None = None) -> list:
+                sleep=asyncio.sleep, served: list | None = None, recheck: bool = False) -> list:
     """Chunked history. DF-3 (the old loop never retried): a rate limit, server error or network failure is retried
     with exponential backoff up to ATTEMPTS; an invalid Kite session stops at once (KiteSessionInvalid); any other
-    HTTP error is raised for this symbol. ``served`` (owner decision D2): gets the account ids of the keys that served."""
+    HTTP error is raised for this symbol. ``served`` (owner decision D2): gets the account ids of the keys that served.
+    Each chunk ends one second before the next one starts, so a window from midnight (history_gaps.window) is asked in
+    whole days (midnight to 23:59:59) and market-data serves the days it holds. ``recheck``: market-data's
+    once-per-session corporate-action re-read (T-2636)."""
     rows, cursor = [], start
     step = timedelta(days=CHUNK_DAYS if interval == "minute" else 1900)
     extra = {} if served is None else {"served": served}
+    if recheck:
+        extra["recheck"] = True
     while cursor < end:
-        chunk_end = min(cursor + step, end)
+        chunk_end = min(cursor + step - timedelta(seconds=1), end)
         for attempt in range(ATTEMPTS):
             try:
                 rows.extend(await historical(client, token, interval, cursor, chunk_end, **extra))
@@ -123,19 +129,24 @@ def merge_candles(existing: list, fresh: list) -> list:
 async def read_stock_minutes(client, settings, symbol: str, token: int, kind: str, old: dict | None, first: date,
                              start: datetime, end: datetime) -> tuple[list, dict | None]:
     """(1-minute rows, the re-adjustment note or None) of one stock or index. T-820: a stock with stored bars is read
-    from READJUST_OVERLAP_DAYS before its last stored day; a moved close refetches the whole stored span, to replace."""
+    from READJUST_OVERLAP_DAYS before its last stored day; a moved close refetches the whole stored span, to replace.
+    Owner 16 Nov 2026 (audit 17 Nov): that overlap ended at 16:00, a bar open, so market-data asked Kite on every run;
+    it is now asked in whole days (shared.contracts.history_gaps.window) as market-data's once-per-session
+    corporate-action re-read (``recheck``, T-2636): the first read of the session is fresh from Kite (a re-adjusted
+    history drops market-data's held days too), every later one is served from the days market-data holds."""
+    from shared.contracts import history_gaps
     old_candles = (old or {}).get("candles") or []
-    fetch_start = start
+    fetch_start, recheck = start, False
     if kind != "INDEX" and old_candles:   # T-820: always overlap stored completed days to detect re-adjustment
         last_stored = date.fromisoformat(max(str(r[0])[:10] for r in old_candles))
-        fetch_start = min(start, datetime.combine(last_stored - timedelta(days=READJUST_OVERLAP_DAYS), datetime.min.time(), IST))
-    minute = await fetch(client, settings, None, None, token, "minute", fetch_start, end)
+        overlap_from = history_gaps.window(last_stored - timedelta(days=READJUST_OVERLAP_DAYS), last_stored)[0]
+        fetch_start, recheck = min(start, overlap_from), True
+    minute = await fetch(client, settings, None, None, token, "minute", fetch_start, end, recheck=recheck)
     moved = moved_closes(old_candles, minute) if kind != "INDEX" else []
     if not moved:
         return minute, None
     # Kite re-adjusted this stock's history: refetch the whole stored span and replace it
-    span_start = datetime.combine(min(first, date.fromisoformat(old.get("from") or first.isoformat())),
-                                  datetime.min.time(), IST)
+    span_start = history_gaps.window(min(first, date.fromisoformat(old.get("from") or first.isoformat())), first)[0]
     minute = await fetch(client, settings, None, None, token, "minute", span_start, end)
     print(f"{symbol}: history re-adjusted by Kite ({moved[0]}); whole span refetched", flush=True)
     return minute, {"detected_at": datetime.now(IST).isoformat(timespec="seconds"), "moved": moved[:3],
@@ -165,13 +176,16 @@ def covers(meta: dict, first: date, last: date, kind: str, now: datetime | None 
 
 def empty_answers(first: date, last: date, minute: list, now: datetime) -> dict[str, dict]:
     """The sessions of [first, last] a read answered with no minute, final at ``now`` (history_gaps.note_answers): the
-    file's ``asked`` record, so ``covers`` never asks them again. Sessions with minutes need no record (they are held)."""
+    file's ``asked`` record, so ``covers`` never asks them again (an empty answer before the session settled is asked
+    once more after it, history_gaps.still_missing). Only the sessions the read's whole-day window covered
+    (history_gaps.covered_sessions). Sessions with minutes need no record (they are held)."""
     import shared.session
     from shared.contracts import history_gaps
     got = {date.fromisoformat(str(row[0])[:10]) for row in minute}
     days = [first + timedelta(days=k) for k in range((last - first).days + 1)]
     days = [d for d in days if shared.session.may_be_session(d) and d not in got]
-    return history_gaps.note_answers("minute", days, got, now)
+    return history_gaps.note_answers("minute", history_gaps.covered_sessions(days, *history_gaps.window(first, last)),
+                                     got, now)
 
 
 async def main(first: date, last: date, daily_days: int, *, settings=None, client_factory=None,
@@ -181,10 +195,10 @@ async def main(first: date, last: date, daily_days: int, *, settings=None, clien
     list or an NSE index included. ``forced`` is Kite's answer for each of them (T-3407): READ (the history read
     answered and its bars were merged), FAILED (the read did not answer: a later run asks again) or NOT_IN_KITE (Kite's
     NSE instrument list has no stock or index of that name, so it has no history to read)."""
+    from shared.contracts import history_gaps
     settings = settings
     out = Path(out) if out else OUT
-    start = datetime.combine(first, datetime.min.time(), IST)
-    end = datetime.combine(last, datetime.min.time(), IST) + timedelta(hours=16)
+    start, end = history_gaps.window(first, last)   # whole days: market-data serves what it holds (audit 17 Nov)
     factory = client_factory or (lambda: httpx.AsyncClient(timeout=90))
     async with factory() as client:
         rows = await instruments(client, "NSE")
@@ -217,7 +231,8 @@ async def main(first: date, last: date, daily_days: int, *, settings=None, clien
             readjusted = None
             try:
                 minute, readjusted = await read_stock_minutes(client, settings, symbol, token, kind, old, first, start, end)
-                daily = (await fetch(client, settings, None, None, token, "day", end - timedelta(days=daily_days), end)
+                daily = (await fetch(client, settings, None, None, token, "day",
+                                     *history_gaps.window(last - timedelta(days=daily_days), last))
                          if kind == "INDEX" else None)
             except (httpx.HTTPError, KeyError, ValueError) as exc:
                 failed += 1
@@ -395,25 +410,39 @@ def save_ledger(path: Path, ledger: dict) -> None:
     tmp.replace(path)
 
 
-def session_counts(job: BackfillJob, stored: list, returned: list | None, *, outcome: str, why: str | None) -> dict:
-    """One row per asked session: expected, returned (None: not read this time) and stored minutes, and its state."""
+def session_counts(job: BackfillJob, stored: list, returned: list | None, *, outcome: str, why: str | None,
+                   asked_at: str | None = None) -> dict:
+    """One row per asked session: expected, returned (None: not read this time) and stored minutes, and its state.
+    ``asked_at`` (the instant of this read, ISO IST) goes with every session the read answered with nothing
+    (history_gaps: an empty answer is final only when asked after the session settled)."""
     held, got = rows_by_session(stored), rows_by_session(returned or [])
     out = {}
     for session in job.sessions:
         expected, have = expected_minutes(session, job.cls), len(held.get(session, []))
         state = "NONE" if not have else "FULL" if expected is not None and have >= expected else "PARTIAL"
+        reason = None if have else (why or (KITE_EMPTY if outcome == "OK" else outcome))
         out[session] = {"expected": expected, "returned": None if returned is None else len(got.get(session, [])),
-                        "stored": have, "state": state,
-                        "why": None if have else (why or ("KITE_EMPTY" if outcome == "OK" else outcome))}
+                        "stored": have, "state": state, "why": reason,
+                        **({"asked_at": asked_at} if reason == KITE_EMPTY and asked_at else {})}
     return out
 
 
-def row_settled(row: dict | None, job: BackfillJob) -> bool:
+def row_settled(row: dict | None, job: BackfillJob, now: datetime | None = None) -> bool:
     """A ledger row that needs no new read: this job's sessions asked, each with an answer a retry would not change. One
-    row holds many sessions, so a session refused earlier stays due whatever a later session's read answered."""
+    row holds many sessions, so a session refused earlier stays due whatever a later session's read answered. Owner
+    16 Nov 2026: a session Kite answered with NOTHING is settled by the one rule (shared.contracts.history_gaps
+    .still_missing): only an empty answer asked after the session settled is final; one asked the same evening or night
+    is asked once more after the settle instant (and not again before it); a row without the instant asked (written
+    before this rule) is asked once more."""
+    from shared.contracts import history_gaps
     sessions = (row or {}).get("sessions") or {}
-    return (bool(row) and row.get("outcome") not in RETRY_OUTCOMES and set(job.sessions) <= set(sessions)
-            and not any(str(sessions[s].get("why") or "").startswith(RETRY_OUTCOMES) for s in job.sessions))
+    if not (bool(row) and row.get("outcome") not in RETRY_OUTCOMES and set(job.sessions) <= set(sessions)
+            and not any(str(sessions[s].get("why") or "").startswith(RETRY_OUTCOMES) for s in job.sessions)):
+        return False
+    empty = {s: {"state": KITE_EMPTY, "asked_at": sessions[s].get("asked_at")}
+             for s in job.sessions if sessions[s].get("why") == KITE_EMPTY}
+    return not history_gaps.still_missing("minute", [date.fromisoformat(s) for s in sorted(empty)], set(), empty,
+                                          now or datetime.now(IST))
 
 
 def ledger_row(ledger: dict, job: BackfillJob, at: str, row: dict) -> None:
@@ -458,7 +487,7 @@ def stream_counts(job: BackfillJob) -> dict:
 
 
 def backfill_plan(data: Path, which: str, first: date, last: date, *, only: set[str] | None = None,
-                  runs: Path | None = None) -> dict:
+                  runs: Path | None = None, now: datetime | None = None) -> dict:
     """What a run would do, no network. Per job one of: ``reads``; ``settled`` (the ledger has the answer); ``full``
     (the stored bars hold every session); ``stream`` (the stream's bars hold every session: no read); ``nightly`` (a
     ``STOCK`` file: BAJAJHLDNG, JPL, on the stream and owned by the nightly path, left alone so no replacement changes what
@@ -474,7 +503,7 @@ def backfill_plan(data: Path, which: str, first: date, last: date, *, only: set[
         stored = peek_stored(job.path(data))
         if stored and stored.get("kind") == "STOCK":
             plan["nightly"].append(job)
-        elif row_settled(rows.get(job.key), job):
+        elif row_settled(rows.get(job.key), job, now):
             plan["settled"].append(job)
         elif stored and all(c["state"] == "FULL" for c in session_counts(
                 job, stored.get("candles") or [], None, outcome="OK", why=None).values()):
@@ -557,8 +586,8 @@ async def backfill_one(client, settings, job: BackfillJob, data: Path, token: in
         why = "not in market-data's live Kite list (expired or renamed)"
         return {"outcome": "UNKNOWN_INSTRUMENT", "why": why,
                 "sessions": session_counts(job, now_stored, None, outcome="UNKNOWN_INSTRUMENT", why="UNKNOWN_INSTRUMENT")}
-    start = datetime.combine(date.fromisoformat(min(job.sessions)), time.min, IST)
-    end = datetime.combine(date.fromisoformat(max(job.sessions)), time.min, IST) + timedelta(hours=16)
+    from shared.contracts import history_gaps
+    start, end = history_gaps.window(date.fromisoformat(min(job.sessions)), date.fromisoformat(max(job.sessions)))
     outcome, why, refused, returned, readjusted = "OK", None, [], None, None
     try:
         if job.cls == NON_FNO:
@@ -577,7 +606,8 @@ async def backfill_one(client, settings, job: BackfillJob, data: Path, token: in
     if why:
         print(f"{job.symbol}: {outcome} {why}", flush=True)
     return {"outcome": outcome, "why": why, "token": token, "refused": len(refused), "readjusted": bool(readjusted),
-            "sessions": session_counts(job, now_stored, returned, outcome=outcome, why=why and f"{outcome} {why}")}
+            "sessions": session_counts(job, now_stored, returned, outcome=outcome, why=why and f"{outcome} {why}",
+                                       asked_at=now.isoformat(timespec="seconds"))}
 
 
 async def live_tokens(client, jobs: list[BackfillJob]) -> dict[str, int]:
@@ -596,9 +626,10 @@ async def backfill(data: Path, which: str, first: date, last: date, *, only: set
     names the change freeze (at the start: nothing is read; on the way: the next run carries on) or the spent ``max_reads``.
     Raises KiteSessionInvalid on the first 401/403 and httpx's connection errors, with the ledger saved."""
     clock = clock or (lambda: datetime.now(IST))
-    plan = backfill_plan(data, which, first, last, only=only, runs=runs)
+    started = clock()
+    plan = backfill_plan(data, which, first, last, only=only, runs=runs, now=started)
     summary = {"asked": len(plan["jobs"]), "read": 0, "failed": 0, "settled": len(plan["settled"]), "full": len(plan["full"]),
-               "stream": len(plan["stream"]), "nightly": len(plan["nightly"]), "stopped": freeze_note(clock())}
+               "stream": len(plan["stream"]), "nightly": len(plan["nightly"]), "stopped": freeze_note(started)}
     if summary["stopped"]:
         return summary
     ledger_path = data / "minute_history" / LEDGER_FILE

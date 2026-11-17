@@ -80,7 +80,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
     async def monitor_build(key: tuple) -> dict:
         """T-1380: one /monitor build for the snapshot (every view renders from it, T-1267). Runs in the snapshot's own
         build task, so its stage timings are never shared with another build."""
-        from ideas.ideas import monitor
+        from ideas.ideas import monitor, monitor_build
         from ideas import contract_validity
         _mode, seg = key
         # a push / price build has no request around it: it reads exactly like a GET (api.ReadOnlyRequests), so a build
@@ -109,7 +109,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
             async def exit_quotes(contracts: list) -> dict:
                 # T-1267: the GET never waits for Insight's quote fetch (cache / WebSocket, one background refresh)
                 return await _liq.prefetch_contract_quotes(contracts, wait=False)
-            result = await monitor.build_monitor(live, getattr(config, "trade_tracker_url", None), catalogue_snapshot(),
+            result = await monitor_build.build_monitor(live, getattr(config, "trade_tracker_url", None), catalogue_snapshot(),
                                                  annotate, seg, quotes=exit_quotes)
         except monitor.MonitoringConfigError as exc:
             raise HTTPException(503, f"Monitoring config invalid: {exc}") from exc

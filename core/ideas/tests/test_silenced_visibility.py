@@ -7,7 +7,7 @@ import copy
 from datetime import datetime, timezone
 
 from ideas import ai_validation
-from ideas.ideas import monitor
+from ideas.ideas import monitor, monitor_cards, monitor_positions
 from shared.contracts.ideas_params import load_params
 from ideas.ideas.policy import apply_notification_budget
 from ideas.ideas.store import IdeaStore
@@ -65,7 +65,7 @@ def test_monitor_carries_todays_silenced_counts_by_reason_and_segment(env, monke
 def test_silenced_is_none_when_the_store_cannot_say(tmp_path):
     class Bare:
         pass
-    assert monitor._silenced(Bare(), DAY) is None
+    assert monitor_cards._silenced(Bare(), DAY) is None
 
 
 def test_withdrawal_is_stamped_in_ist_not_utc(tmp_path, monkeypatch):
@@ -107,14 +107,14 @@ def test_quote_state_market_closed_vs_stale(monkeypatch):
     cfg = {"quote_stale_seconds": 120}
     now = datetime(2026, 10, 5, 11, 14, tzinfo=timezone.utc)   # 16:44 IST
     monkeypatch.setattr(monitor, "_market_open", lambda n, k: False)
-    assert monitor._quote_state({"kind": "OPTION"}, 5400, cfg, now, {}) == {"quote_stale": False, "quote_state": "MARKET_CLOSED"}
+    assert monitor_positions._quote_state({"kind": "OPTION"}, 5400, cfg, now, {}) == {"quote_stale": False, "quote_state": "MARKET_CLOSED"}
     monkeypatch.setattr(monitor, "_market_open", lambda n, k: True)
-    assert monitor._quote_state({"kind": "OPTION"}, 5400, cfg, now, {}) == {"quote_stale": True, "quote_state": "STALE"}
-    assert monitor._quote_state({"kind": "OPTION"}, 3, cfg, now, {}) == {"quote_stale": False, "quote_state": "FRESH"}
+    assert monitor_positions._quote_state({"kind": "OPTION"}, 5400, cfg, now, {}) == {"quote_stale": True, "quote_state": "STALE"}
+    assert monitor_positions._quote_state({"kind": "OPTION"}, 3, cfg, now, {}) == {"quote_stale": False, "quote_state": "FRESH"}
     monkeypatch.setattr(monitor, "_market_open", lambda n, k: None)   # unknown session: unchanged (fail visible)
-    assert monitor._quote_state({"kind": "OPTION"}, 5400, cfg, now, {})["quote_stale"] is True
+    assert monitor_positions._quote_state({"kind": "OPTION"}, 5400, cfg, now, {})["quote_stale"] is True
     # the Tracker's own quote.state for a personal leg wins
-    assert monitor._quote_state({"kind": "OPTION", "quote": {"state": "MARKET_CLOSED"}}, 5400, cfg, now, {})["quote_state"] == "MARKET_CLOSED"
+    assert monitor_positions._quote_state({"kind": "OPTION", "quote": {"state": "MARKET_CLOSED"}}, 5400, cfg, now, {})["quote_state"] == "MARKET_CLOSED"
 
 
 def test_contract_check_keeps_the_last_valid_result_with_its_time(tmp_path):

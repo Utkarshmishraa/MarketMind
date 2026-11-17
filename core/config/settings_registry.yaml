@@ -4146,23 +4146,97 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'UNCALIBRATED (11 Nov 2026): first value from the 23:30 incident (about 1 GB free when the Docker engine failed); the watchdog heavy-work.json series calibrates it.'
-- id: ops.wsl_vm_memory_mb
+- id: ops.wsl_vm_session_memory_mb
   group: ops
   source:
     kind: conf
     file: deploy/ops.conf
-    key: WSL_VM_MEMORY_MB
-  default: 22528
-  label: WSL VM memory the container limits must fit
-  meaning: The WSL VM size (the owner's .wslconfig memory=); every container's memory limit plus the Docker reserve must fit it (tests/ops/test_memory_budget.py).
+    key: WSL_VM_SESSION_MEMORY_MB
+  default: 12288
+  label: WSL VM memory in market hours
+  meaning: The WSL VM size from the morning start to the end of the session window of a session day (.wslconfig memory=, switched automatically); the live services' measured peaks, the jobs session limit, the Docker reserve and test headroom fit it (tests/ops/test_memory_budget.py).
   unit: MB
   range: 4096-65536
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
   enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/rest_cycle.py do_vm_size; tests/ops/test_t3804_wsl_vm_size.py
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'T-3379 (owner 14 Nov 2026): raise .wslconfig memory=22GB (owner step), mirrors it; the watchdog warns while the live VM is smaller.'
+  note: 'T-3804 (owner 17 Nov 2026 07:58: "wsl should be restarted with less power for market hours so we have memory and cpu and ram for us as well"): the owner''s values of 17 Nov 2026; written to .wslconfig and applied by deploy/docker/rest_cycle.py do_vm_size.'
+- id: ops.wsl_vm_session_cpus
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: WSL_VM_SESSION_CPUS
+  default: 12
+  label: WSL VM CPUs in market hours
+  meaning: The WSL VM's processors= from the morning start to the end of the session window of a session day.
+  unit: CPUs
+  range: 2-24
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/rest_cycle.py do_vm_size; tests/ops/test_t3804_wsl_vm_size.py
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-3804 (owner 17 Nov 2026 07:58: "wsl should be restarted with less power for market hours so we have memory and cpu and ram for us as well"): the owner''s values of 17 Nov 2026; written to .wslconfig and applied by deploy/docker/rest_cycle.py do_vm_size.'
+- id: ops.wsl_vm_night_memory_mb
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: WSL_VM_NIGHT_MEMORY_MB
+  default: 22528
+  label: WSL VM memory for the night jobs
+  meaning: The WSL VM size outside market hours (weekends and holidays too); every container's memory limit with the jobs heavy ceiling plus the Docker reserve must fit it (tests/ops/test_memory_budget.py), and the jobs heavy profile is granted only at this size.
+  unit: MB
+  range: 4096-65536
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/rest_cycle.py do_vm_size; tests/ops/test_t3804_wsl_vm_size.py
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-3379 (owner 14 Nov 2026: 22 GB) and T-3804 (owner 17 Nov 2026: the night size of the two): written to .wslconfig and applied by deploy/docker/rest_cycle.py do_vm_size.'
+- id: ops.wsl_vm_night_cpus
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: WSL_VM_NIGHT_CPUS
+  default: 16
+  label: WSL VM CPUs for the night jobs
+  meaning: The WSL VM's processors= outside market hours.
+  unit: CPUs
+  range: 2-24
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/rest_cycle.py do_vm_size; tests/ops/test_t3804_wsl_vm_size.py
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-3804 (owner 17 Nov 2026 07:58: "wsl should be restarted with less power for market hours so we have memory and cpu and ram for us as well"): the owner''s values of 17 Nov 2026; written to .wslconfig and applied by deploy/docker/rest_cycle.py do_vm_size.'
+- id: ops.wsl_vm_switch_minutes
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: WSL_VM_SWITCH_MINUTES
+  default: 10
+  label: Minutes kept clear before the session window for a WSL size switch
+  meaning: The longest a whole WSL size switch may take (every step counts down to it); a switch starts only when the session window (FREEZE_START) is at least this many minutes away.
+  unit: minutes
+  range: 5-60
+  risk_class: OPERATIONS
+  status: OWNER_CHOICE
+  choice: 'T-1023 (16 Nov 2026): An operations pace or bound of the app itself (no market behaviour is measured by it); tuned from the service''s own health figures, never fitted on market data.'
+  enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/rest_cycle.py do_vm_size; tests/ops/test_t3804_wsl_vm_size.py
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'UNCALIBRATED (17 Nov 2026): the hand switch of 17 Nov took about 3 min from the rest to every container healthy.'
 - id: ops.vm_docker_reserve_mb
   group: ops
   source:
@@ -4381,6 +4455,22 @@ settings:
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
+- id: ops.backup_replaced_max_days
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: BACKUP_REPLACED_MAX_DAYS
+  default: '0'
+  label: Moved-aside backup folders kept on the external drive
+  meaning: 'An earlier folder on the external drive that a newer verified copy of the same name replaced (<PC>-<kind>-<name>.replaced-<time>) is removed by Copy-BackupToDrive.ps1 once its stamp is this many days old; until then the System backups row names it. 0 = keep every one (removed only by hand). Lead default 0 of 17 Nov 2026 awaiting the owner (proposal 14 days).'
+  unit: days
+  range: 0-90
+  risk_class: OPERATIONS
+  status: DECISION_PENDING
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
 - id: ops.archive_raw_keep_external_sessions
   group: ops
   source:
@@ -4394,6 +4484,22 @@ settings:
   range: 0-250
   risk_class: OPERATIONS
   status: DECISION_PENDING
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
+- id: ops.compact_snapshot_gap_minutes
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: COMPACT_SNAPSHOT_GAP_MINUTES
+  default: '180'
+  label: Disk compact gap before the nightly snapshot
+  meaning: 'Compact-Disks.ps1 (Docker and WSL stopped while it runs) never starts this many minutes or less before the nightly snapshot''s next start or the trading morning''s start; the longest of its last 5 measured runs, with a quarter more and 15 min, raises it. UNCALIBRATED (17 Nov 2026: no run timed yet; was a fixed 120 that let a 02:25 compact run into the 04:30 snapshot).'
+  unit: minutes
+  range: 60-360
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
@@ -4510,6 +4616,10 @@ settings:
       build_ist: CM_CAS.close-5m
       ready_by_ist: CM_CAS.close
       retry_minutes: 1
+    stale_rebuild:
+      quiet_minutes: 120
+      quiet_workers: 4
+      not_after_ist: CM_CAS.open-180m
   label: Jobs container schedule
   meaning: When the jobs container starts each action on session days (IST; a trading day, a special session such as Muhurat, or a weekday the calendar cannot verify yet). Times tied to the market are schedule anchors worked out for each day (regular days, the after-close chain at 16:00 (T-2063, one pass, no night passes); hold from 08:45; retry hold from 08:15; recorder 08:50-15:40). Batch passes run at the batch slots (the runner decides what is due) and once a few minutes after the container starts, but not from the day-hold start until the first slot; no back-off retry pass from the retry-hold start until the first slot. A job waiting for a Kite login runs again as soon as the login changes. The F&O ban list is downloaded at its slots. (T-2284) NSE Clearing's combined OI (MWPL) file of the previous session is fetched at the morning combined-OI slots (schedule anchors before the day hold, 08:10 and 08:35 on a regular day), skipped once stored. The live-session recorder runs only on verified trading days, inside its window up to the F&O close, and is restarted after a crash at most max_starts times a day. (T-1206) ai's knowledge intake is asked every session_every_minutes inside its session window on a session day and every other_every_minutes otherwise; with AI off it is skipped. (T-2764, owner 5 Nov 2026) GIFT NIFTY is read a few times on verified trading days only, at basis_read_ist (about 15:25, the basis just before the close), night_read_ist (21:30), morning_read_ist (about 08:30; if Kite is not logged in it is skipped and tried again at morning_retry_ist, about 08:45 and 09:00) and preopen_read_ist (about 09:05), each within grace_minutes of its time; when the stack starts on a trading day before the open and no read exists for the coming open, one read is taken at once (after the Kite login, tried every startup_retry_minutes); market-data makes one read-only Kite quote call each time. (Owner 11 Nov 2026) The provisional next-session watchlist is built at build_ist (15:10 on a regular day, 5 minutes before the F&O stocks' continuous close CM_CAS 15:15; options trade to 15:40) on verified trading days, tried again every retry_minutes until ready_by_ist (15:15) if it failed; no Kite call (the collector's stored 1-minute bars).
   unit: IST times
@@ -4520,6 +4630,27 @@ settings:
   enforcement_evidence: core/jobs/jobs.py load_loop_schedule() validates the loop section and core/jobs/loop.py runs on it (T-1162, the one schedule); an invalid value stops the jobs container at start.
   decided_by: ARCHITECT
   how_to_change: Edit core/config/batches.yaml loop outside the freeze window; ask Claude, the change is logged.
+- id: ops.deploy_rebuild_wait
+  group: ops
+  source:
+    kind: yaml
+    file: core/config/batches.yaml
+    path: loop.stale_rebuild
+  default:
+    quiet_minutes: 120
+    quiet_workers: 4
+    not_after_ist: CM_CAS.open-180m
+  label: When a deploy's backtest rebuild runs
+  meaning: 'Owner 17 Nov 2026 (three deploys on 16-17 Nov started three hour-long rebuilds that paused all development work). A deploy only queues the backtest rebuild. The jobs loop starts it outside the change freeze, never beside a batch pass, one at a time, when no new deploy came for quiet_minutes (each deploy restarts the wait) and it is before the morning cut-off, on quiet_workers worker processes; at not_after_ist (06:15 on a regular day) on a session day a request still waiting starts with the normal pool so the morning is ready; a request made after that cut-off on a session day waits for the after-close chain, which rebuilds the cache and clears it. On a day with no session only the quiet rule applies.'
+  unit: minutes, worker processes, schedule anchor
+  range: quiet_minutes 0-720, quiet_workers 1-32, not_after_ist a schedule anchor before the day hold
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  note: 'Lead default 17 Nov 2026, awaiting the owner: 2 hours without a deploy, 4 workers (about a third of backtest.yaml parallel.max_workers), cut-off 3 hours before the open. Not measured: check the first nights that a quiet rebuild ends before the cut-off.'
+  enforcement: ENFORCED
+  enforcement_evidence: core/jobs/jobs.py _rebuild_schedule validates it; core/jobs/loop.py rebuild_plan decides the start.
+  decided_by: ARCHITECT
+  how_to_change: Edit core/config/batches.yaml loop.stale_rebuild outside the freeze window; ask Claude, the change is logged.
 - id: ops.chain_wait_max_minutes
   group: ops
   source:
@@ -5283,7 +5414,7 @@ settings:
     key: JOBS_MEMORY_HEAVY_MB
   default: '12288'
   label: Jobs service memory while a heavy job runs off-market
-  meaning: 'Owner 14 Nov 2026 night. The OFF_HEAVY profile''s memory limit (no swap); 12 backtest workers fit it below the rebuild''s 92 % stop, and it plus the live limits and the Docker reserve fit WSL_VM_MEMORY_MB (tests/ops/test_memory_budget.py).'
+  meaning: 'Owner 14 Nov 2026 night. The OFF_HEAVY profile''s memory limit (no swap); 12 backtest workers fit it below the rebuild''s 92 % stop, and it plus the live limits and the Docker reserve fit WSL_VM_NIGHT_MEMORY_MB (tests/ops/test_memory_budget.py); granted only while the WSL VM is at that night size (T-3804).'
   unit: MB
   range: 1024-16384
   risk_class: OPERATIONS
@@ -6440,6 +6571,22 @@ settings:
     catch_up: latest
     timeout_seconds: 1800
     max_retries: 0
+    config_error_exit_codes:
+    - 2
+    require_output: false
+  - name: jump_risk
+    module: ideas.jump_risk.job
+    args:
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 30
+    not_before: day_bars_final
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 900
+    max_retries: 0
+    kite_heavy: false
     config_error_exit_codes:
     - 2
     require_output: false
@@ -10984,6 +11131,32 @@ settings:
   enforcement_evidence: ai/src/aiad/news/extract.py daily_cap, _take_call; ai/tests/test_news_extract.py
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.jump_risk_measure
+  group: data
+  source:
+    kind: yaml
+    file: core/config/jump_risk.yaml
+    path: jump_risk
+  default:
+    enabled: true
+    window_sessions: 500
+    min_returns: 120
+    jump_k_sd: 4.0
+    rv_sessions: 20
+    model_fit_symbols:
+    - NIFTY
+    model_bootstrap: 20
+  label: 'Jump risk: how it is measured'
+  meaning: 'Research > Jump risk: returns measured per index and F&O stock (window), the fewest returns shown (below = not enough data), a jump = a return beyond k robust standard deviations (bipower variation) from the median, realised volatility "now" over the last N returns, the names the Merton model is fitted for and its bootstrap refits. Information only: no alert, gate, size or approval reads it.'
+  unit: sessions / returns / sd / names
+  range: 'window 250-2500; min_returns 60-500; k 3-6; rv 10-60'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: ideas/jump_risk/ (display only; no alert, gate or size reads it)
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-3801 (17 Nov 2026): first choices. The jump threshold follows Mancini 2009 (Scand. J. Statistics 36(2):270-296) with bipower variation (Barndorff-Nielsen and Shephard 2004, J. Financial Econometrics 2(1):1-37); k itself is a choice. The Merton fit is limited to NIFTY by the pricing review of 17 Nov 2026 (stable only there).'
 - id: data.mood_weights
   group: data
   source:
@@ -11597,6 +11770,7 @@ code_constants:
   # GUARD: ideas/tests/test_settings_registry.py (settings_overview.code_constant_problems).
   scope: ["core/ideas", "core/trades", "core/market_data", "core/collector", "core/strategy_lab", "core/backtest/core", "core/backtest/sandbox", "core/backtest/kite_session.py", "core/shared/contracts/option_facts.py", "core/shared/contracts/strategy_math.py", "core/shared/contracts/kite_api_catalogue.py", "core/shared/contracts/nifty_day.py", "core/shared/contracts/slot_volume.py", "core/shared/contracts/forward_events.py", "core/shared/contracts/daily_context.py", "core/broker/src/services/signal_params.py", "core/broker/src/services/news_reader.py"]   # T-3023: DailyContext moved here from core/ideas; T-3552: the forward event calendar; T-3503: slot_volume moved here from core/ideas; T-3210: the news page keeper; T-2145: option facts moved here; T-2455: the server scan parameters; T-2594: the trades and market-data services
   constants:
+  - {file: core/ideas/jump_risk/job.py, class: PROTOCOL, names: ["EXIT_CONFIG"], reason: "T-3801: the jump-risk job's exit code for an unreadable config, a missing idea database or no stored day bars, the jobs runner's config_error_exit_codes convention."}
   - {file: core/ideas/mood/service.py, class: OPERATIONS, names: ["UPSTREAM_S", "STOCK_CACHE_MAX"],
      reason: "T-3747 (review 17 Nov): the market mood's upstream read deadline (a slow source is a missing part, never a slow page) and how many stock moods it keeps in memory; plumbing of an information-only read, no trading value"}
   - {file: core/ideas/mood/recorder.py, class: OPERATIONS, names: ["CONFIG_RETRY_SECONDS"],
@@ -11977,6 +12151,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/monitor.py, class: OPERATIONS, names: ["FEED_REUSE_MAX_SECONDS", "HELD_QUOTE_BUDGET_S", "QUALITY_TTL_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/ideas/monitor.py, class: OPERATIONS, names: ["SEND_FAILED_PASSES", "LANE_FAILED_CLOSES"],
+     reason: "T-3740 (review A F-12, F-19): how many worker passes in a row with a ready alert not sent, and how many options lane closes in a row that failed, raise the Ideas monitoring alert; health counts with no trading value"}
   - {file: core/ideas/ideas/monitor.py, class: PROTOCOL, names: ["EVENT_STAGE"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: core/ideas/ideas/pass_record.py, class: OPERATIONS, names: ["KEEP_DAYS"],
@@ -12013,8 +12189,8 @@ code_constants:
      reason: "MM-MVP-016: how many rejected strikes on each side of the chosen contract the audit records; a record size, nothing decides on it"}
   - {file: core/ideas/ideas/option_lane/fire.py, class: MATH, names: ["SIGN"],
      reason: "T-3266: CE = +1 (above the level), PE = -1 (below it): the direction of a comparison"}
-  - {file: core/ideas/ideas/option_lane/live.py, class: OPERATIONS, names: ["BARS_S", "LIST_TTL_S", "CONFIRM_MARGIN_S", "CONFIRM_BUSY_S", "CONFIRM_TRIES"],
-     reason: "T-3266: how long the options alert lane reuses its evening-list read and how long one close's bar reads may take; T-3701: the margin between the two confirming Desk passes a lane alert wakes (confirm_seconds itself is alerts.yaml lifecycle) and how long and how often a running worker pass is waited out; plumbing with no trading value"}
+  - {file: core/ideas/ideas/option_lane/live.py, class: OPERATIONS, names: ["BARS_S", "LIST_TTL_S", "CONFIRM_MARGIN_S", "CONFIRM_BUSY_S", "CONFIRM_TRIES", "STALL_S"],
+     reason: "T-3266: how long the options alert lane reuses its evening-list read and how long one close's bar reads may take; T-3701: the margin between the two confirming Desk passes a lane alert wakes (confirm_seconds itself is alerts.yaml lifecycle) and how long and how often a running worker pass is waited out; T-3740 (review A F-12): how long one lane run may run before the lane is reported stalled (a monitoring alert); plumbing with no trading value"}
   - {file: core/ideas/ideas/option_lane/runner.py, class: OPERATIONS, names: ["QUOTE_REREAD_S"],
      reason: "T-3658: seconds before the lane reads a failed contract quote once more inside the same close; the four checks judge it unchanged; plumbing with no trading value"}
   - {file: core/ideas/ideas/service.py, class: OPERATIONS, names: ["EQUITY_COMMIT_CHUNK"],
@@ -12210,8 +12386,8 @@ code_constants:
      meaning: "T-2594 (T-1314): an engine stream tick older than this many seconds is not used as a live price"}
   - {file: core/market_data/options.py, name: DEFAULT_WALL_WEAK_MARGIN_PCT, class: TRADING_VALUE, value: 15.0, status: UNCALIBRATED,
      meaning: "T-2594: an option wall whose OI leads the runner-up by less than this percent is called weak (its identity may flip)"}
-  - {file: core/market_data/options.py, name: PARITY_STRIKES, class: TRADING_VALUE, value: 3, status: UNCALIBRATED,
-     meaning: "T-2956: the at-the-money strikes whose call/put pair gives the parity-implied spot (median) the chain's IV is solved against"}
+  - {file: core/shared/contracts/option_facts.py, name: PARITY_STRIKES, class: TRADING_VALUE, value: 3, status: UNCALIBRATED,
+     meaning: "T-2956 / T-3785: the at-the-money call/put pairs whose median gives an expiry's parity forward, the one forward the chain's IV, the idea engine's reads and the research surface are priced off"}
   - {file: core/market_data/kite.py, class: PROTOCOL, names: ["QUOTE_BATCH"],
      reason: "instruments per Kite /quote call, below Kite's limit of 500: a contract with the broker API, not a tunable value"}
   - {file: core/market_data/atm_api.py, class: OPERATIONS, names: ["STALE_READ_WAIT_S"],
@@ -12226,7 +12402,7 @@ code_constants:
      reason: "T-3662: the minute recorder's Kite budget plan: expiries recorded (T-599), indices kept every minute in a rotation, and the share of the quote target the recorder may take (ARCHITECT load control, UNCALIBRATED): request pacing with no trading value"}
   - {file: core/market_data/history_days.py, class: MATH, names: ["BAR_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
-  - {file: core/market_data/history_days.py, class: OPERATIONS, names: ["DEFAULT_MAX_DISK_MB", "MAX_BATCH_EXACT_CANDLES", "MAX_BATCH_EXACT_ENTRIES", "MAX_BATCH_MEMORY_CANDLES", "MAX_CALLERS", "MAX_EXACT_CANDLES", "MAX_EXACT_ENTRIES", "MAX_EMPTY_PIECES", "MAX_MEMORY_CANDLES", "ROW_OVERHEAD_BYTES"],
+  - {file: core/market_data/history_days.py, class: OPERATIONS, names: ["BATCH_DISK_SHARE", "DEFAULT_MAX_DISK_MB", "MAX_BATCH_EXACT_CANDLES", "MAX_BATCH_EXACT_ENTRIES", "MAX_BATCH_MEMORY_CANDLES", "MAX_CALLERS", "MAX_EXACT_CANDLES", "MAX_EXACT_ENTRIES", "MAX_EMPTY_PIECES", "MAX_MEMORY_CANDLES", "ROW_OVERHEAD_BYTES", "TOUCH_BATCH"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/market_data/kite.py, class: OPERATIONS, names: ["INSTRUMENTS_RETRY_S", "MAX_WAIT_CALLERS", "QUOTE_CACHE_TTL"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}

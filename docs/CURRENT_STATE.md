@@ -8,38 +8,40 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `8e77c521` | 16 Nov 21:32 IST | deploy/gate of 8e77c521, check passed |
-| broker | `8e77c521` | 16 Nov 21:32 IST | deploy/gate of 8e77c521, check passed |
-| collector | `fc2185c7` | 16 Nov 19:21 IST | deploy collector fc2185c7, check passed |
-| ideas | `8e77c521` | 16 Nov 21:32 IST | deploy/gate of 8e77c521, check passed |
-| jobs | `8e77c521` | 16 Nov 21:32 IST | deploy/gate of 8e77c521, check passed |
-| market-data | `8e77c521` | 16 Nov 21:32 IST | deploy/gate of 8e77c521, check passed |
-| trades | `8e77c521` | 16 Nov 21:32 IST | deploy/gate of 8e77c521, check passed |
-| web | `8e77c521` | 16 Nov 21:32 IST | deploy/gate of 8e77c521, check passed |
+| ai | `fcd35c02` | 17 Nov 06:52 IST | deploy/gate of fcd35c02, check passed |
+| broker | `fcd35c02` | 17 Nov 06:52 IST | deploy/gate of fcd35c02, check passed |
+| collector | `d1f2acbf` | 17 Nov 03:41 IST | deploy collector d1f2acbf, check passed |
+| ideas | `44b5c49f` | 17 Nov 08:50 IST | hotfix of 44b5c49f, check passed |
+| jobs | `fcd35c02` | 17 Nov 06:52 IST | deploy/gate of fcd35c02, check passed |
+| market-data | `fcd35c02` | 17 Nov 06:52 IST | deploy/gate of fcd35c02, check passed |
+| trades | `cf875b8e` | 17 Nov 09:09 IST | hotfix of cf875b8e, check passed |
+| web | `37ec9740` | 17 Nov 09:18 IST | hotfix of 37ec9740, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
-- 16 Nov 21:32 IST · `8e77c521` · deployed, check passed · T-3714, T-3726, T-3727, T-3729
-- 16 Nov 19:21 IST · `fc2185c7` · collector deployed, check passed · collector at fc2185c7; no ticket names this commit
-- 16 Nov 19:19 IST · `fc2185c7` · deployed, check passed · T-3084, T-3088, T-3259, T-3385, T-3416, T-3473, T-3474, T-3486, T-3488, T-3491, T-3492, T-3493, T-3494, T-3498, T-3499, T-3506, T-3510, T-3523, T-3542, T-3558, T-3561, T-3566, T-3577, T-3585, T-3601, T-3616, T-3618, T-3619, T-3638, T-3652, T-3732
-- 16 Nov 16:05 IST · `52301ece` · deployed, check passed · every service at 52301ece; no ticket names this commit
-- 16 Nov 14:48 IST · `cbc65889` · hotfix: web, check passed · web at cbc65889; no ticket names this commit
+- 17 Nov 09:18 IST · `37ec9740` · hotfix: web, check passed · web at 37ec9740; no ticket names this commit
+- 17 Nov 09:12 IST · `3e7ee7fc` · hotfix: web, check passed · web at 3e7ee7fc; no ticket names this commit
+- 17 Nov 09:09 IST · `cf875b8e` · hotfix: trades, check passed · trades at cf875b8e; no ticket names this commit
+- 17 Nov 09:06 IST · `0eda396e` · hotfix: web, check passed · web at 0eda396e; no ticket names this commit
+- 17 Nov 09:04 IST · `86a8849e` · hotfix: web, check passed · T-3814
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (47):
+**Open P0/P1 tickets** (66):
 
 - T-3372 P0 (in review): 7 Dec 2026 session rules: 4 UNVALIDATED rows (close time, F&O close method, two windows); read the NSE implem…
 - T-3373 P0 (in progress): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
 - T-3421 P0 (in progress): OWNER DECISION record + design: live GTT placement on Account A only (automatic within hard size/loss limits,…
 - T-3726 P0 (in review): an option alert's plan stop never risks more than 35% of its premium; 1 tick slippage by default
 - T-3736 P0 (todo): Phase 0 live-check sweep 17-20 Nov: every fixed and deployed ticket checked live once, evidence recorded
-- T-3739 P0 (todo): Trades: account A closed total matches its fills (shows +4.23 lakh, the fills support +3.35 lakh)
+- T-3739 P0 (in review): Trades: account A closed total matches its fills (shows +4.23 lakh, the fills support +3.35 lakh)
+- T-3797 P0 (in review): a deploy no longer starts the backtest rebuild at once: one rebuild a night, after deploys go quiet, with a s…
+- T-3802 P0 (in progress): deploys are allowed in market hours for the app services; only the collector is blocked (market-data needs th…
 - T-3394 P1 (todo): OWNER DECISION next week: separate, switched-off order service for live tests (per-trade owner approval, hard…
 - T-3647 P1 (todo): Training and job logs in plain words (owner 15 Nov: logs must always be user-understandable)
 - T-3673 P1 (in progress): FABLE FULL REVIEW + FUTURE ROADMAP: one ticket holding every future requirement (owner 16 Nov)
 - T-3714 P1 (in review): WORKSTREAM A · backtest correctness before any optimisation (owner 16 Nov)
 - T-3715 P1 (in progress): WORKSTREAM B · research for option buying: target-before-stop, implied vs forecast volatility, time-of-day, j…
-- T-3721 P1 (in progress): WORKSTREAM B · ideas in every market condition: coverage matrix, then calibrated rules (owner 16 Nov)
+- T-3721 P1 (in review): WORKSTREAM B · ideas in every market condition: coverage matrix, then calibrated rules (owner 16 Nov)
 - T-3727 P1 (in review): breakouts and breakdowns on every index, both sides, each on its own trend (index watch)
 - T-3728 P1 (in review): UI refinement of every page: one design, Ideas by kind, one alert surface, Home index switcher
 - T-3729 P1 (in review): new idea kinds: hedges for holdings and the portfolio, single-leg option sell ideas, holding review on Ideas
@@ -49,22 +51,44 @@
 - T-3735 P1 (in review): Performance program: every slow read and page back under its budget for 5 sessions in a row
 - T-3737 P1 (todo): Data and capture correctness program: repairs, BSE as a first-class market, capture capacity on two keys, col…
 - T-3738 P1 (todo): News facts honest on screen: one symbol rule from the resolver, and an alert when an official source goes emp…
-- T-3740 P1 (todo): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
+- T-3740 P1 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
 - T-3741 P1 (todo): Execution cost measured per alert: bid, ask and depth at fire and +10/+30/+60 s, the owner's real fill, and a…
-- T-3743 P1 (todo): Automate the lead's manual steps: in-session live checks, DONE proposals, perf auto-close, night cleanup, bac…
-- T-3745 P1 (todo): Retire the NSE and BSE website API calls and yfinance in broker; candles from Kite only
-- … and 22 more (Development page)
+- … and 41 more (Development page)
 
-**Waits on the owner** (1; the Development page's Needs you rule):
+**Waits on the owner** (3; the Development page's Needs you rule):
 
 - D-38 (todo): Owner: GitHub branch rules for main and develop (PR required, no force push or delete)
+- T-3740 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
+- T-3785 (in review): option pricing model: validated pricer, volatility surface per index, model-vs-market read
 
-**In-session checks pending** (4; open tickets whose notes say Monday or in session):
+**In-session checks pending** (26; open tickets whose notes say Monday or in session):
 
+- T-3716 (in review): WORKSTREAM C · AI and model tuning on evidence: numeric model report, 50-case review, error review, live-fact…
+- T-3728 (in review): UI refinement of every page: one design, Ideas by kind, one alert surface, Home index switcher
+- T-3730 (in review): multi-leg strategies become takeable: replay on recorded quotes, daily paper record, certification rule, owne…
 - T-3734 (todo): P0S1 · /P1: production-readiness actions from the two committees (alerts reach the owner off-screen, restore…
-- T-3740 (todo): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
+- T-3735 (in review): Performance program: every slow read and page back under its budget for 5 sessions in a row
+- T-3739 (in review): Trades: account A closed total matches its fills (shows +4.23 lakh, the fills support +3.35 lakh)
+- T-3740 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
 - T-3743 (todo): Automate the lead's manual steps: in-session live checks, DONE proposals, perf auto-close, night cleanup, bac…
+- T-3747 (in review): Market mood per index and per stock: a labelled read built from measurable parts, shown with each part and it…
+- T-3748 (in review): Mood parts from data we hold: option positioning on all 9 indices and F&O stocks, breadth for every index, se…
 - T-3754 (todo): Production gate record: two clean weeks of sessions, the readiness checklist all PASS, a final outside review
+- T-3784 (in review): Test a day refuses its nightly run after a deploy restart and then holds the night rest for up to two hours
+- T-3785 (in review): option pricing model: validated pricer, volatility surface per index, model-vs-market read
+- T-3786 (in review): old test temp folders are cleared from the WSL memory disk by the watchdog, not by pytest settings
+- T-3787 (in review): CUSTOM strategy family for every index and stock group: built from what our own data supports, kept tuning on…
+- T-3788 (in review): backup and disk follow-ups from the 17 Nov review (stale disk facts line, replaced folders, child time limit,…
+- T-3789 (in review): backups and storage: honest copy status, restore proven from E:, raw capture kept short on D: behind verified…
+- T-3790 (in review): the alert note is written from the code template, not by a language model; the unused explainer model referen…
+- T-3792 (in review): Trades recovery card and News price reaction read no recorded day bars after a market-data restart until an i…
+- T-3793 (in review): phone width: Option chain tables section and Home index switcher run past the right edge (cut off)
+- T-3801 (in review): Research > Jump risk and Companies tabs show real content (today both are empty)
+- T-3802 (in progress): deploys are allowed in market hours for the app services; only the collector is blocked (market-data needs th…
+- T-3804 (in review): WSL sized for the time of day: small in market hours, large for the night jobs, switched automatically
+- T-3806 (in progress): Backtest tests what it can: point-in-time F&O list, contract catalogue and lot sizes from stored exchange fil…
+- T-3809 (in review): System page clean: every failed, late or over-limit item of 17 Nov fixed at its cause (external copy, stores…
+- … and 1 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
@@ -127,8 +151,8 @@ Section 3 is **live** since the 29-30 Oct releases (PRs #105-#108).
   login); the after-close chain from 16:00; `scripts/mm.ps1 rest` stops the stack and local AI for the night (the
   watchdog runs it once the chain is done).
 - **Release:** full gate on the exact commit (`scripts/mm.ps1 gate`), deploy with `scripts/mm.ps1 deploy <sha>` (smoke,
-  automatic rollback), live check, push develop, develop -> main PR that the owner merges. Market hours: only
-  `scripts/mm.ps1 hotfix <sha> <service>`. Every command is in `docs/COMMANDS.md`.
+  automatic rollback), live check, push develop, develop -> main PR that the owner merges. Market hours (T-3802,
+  owner 17 Nov 2026): the same deploy restarts only the app services a change reaches; never the collector. Every command is in `docs/COMMANDS.md`.
 
 ---
 

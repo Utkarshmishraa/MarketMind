@@ -64,13 +64,13 @@ describe('T-3635 research rules by family', () => {
     expect(groups.find(g => g.id === 'pub')).toMatchObject({total: 1, waiting: 1, rules: []});
   });
 
-  it('the card says why there is no switch once, and folds the ungraded into "N waiting to be scored"', () => {
+  it('the card says why there is no switch once, and folds the ungraded into "N not scored yet"', () => {
     const card = ruleFamiliesCard(mine);
     const html = renderToStaticMarkup(card.body);
     expect(html.split('never raises an alert').length - 1).toBe(1);
     expect((html.match(/data-testid="research-rule"/g) || []).length).toBe(3);   // RSI, EMA, flag: not CCI, not Turtle
     expect((html.match(/data-testid="research-rule-fast"/g) || []).length).toBe(2);
-    expect(text(html)).toContain('1 waiting to be scored');
+    expect(text(html)).toContain('1 not scored yet');
     expect(text(html)).not.toMatch(/CCI|Turtle/);
     expect(html).toMatch(/data-group="osc" open/);                              // a group with an edge opens; one without stays shut
     expect(html).not.toMatch(/data-group="xo" open/);
@@ -97,6 +97,11 @@ describe('T-3635 Results page order, summary and My strategies table', () => {
     const k = Object.fromEntries(summaryKpis({mine, research, families}).map(x => [x.id, x]));
     expect(k.live).toMatchObject({label: 'My strategies live', value: '1'});
     expect(k.lines).toMatchObject({label: 'Research lines scored', value: '3 of 4'});
+    // T-3800: a no-signal control is no rule (never counted), and the lines scored are the nightly run's own coverage figure
+    const ctl = [...SWITCH, {...rule('CONTROL_EVERY3_INDEX', 'No signal control', 'NO EDGE')}];
+    expect(resultsSummary({strategies: STRATS, switchRows: ctl, research: {...RESEARCH, coverage: {lines_scored: 265, lines_registered: 5479}}}))
+      .toMatchObject({rules: 10, linesScored: 265, lines: 5479});
+    expect(ruleGroups(ctl).map(g => g.id)).not.toContain('control');
     expect(k.edge.state).toBe('ok');
   });
 
@@ -108,10 +113,14 @@ describe('T-3635 Results page order, summary and My strategies table', () => {
     expect(text(html.replace(/title="[^"]*"/g, ''))).not.toContain('From the settings file');
   });
 
-  it('Idea types: the estimate label is a column of its own', () => {
+  it('Idea types: an estimate is marked beside its result, with one key line; its label is a column of its own under the row', () => {
     const row = {key: 'F-L', name: 'Fam', grade: 'NO EDGE', badge: {word: 'No edge yet', tone: 'act'}, why: '', missing: [], earned: null,
       estimate: true, trades: '10', win: '20 %', result: '+0.1 R', tone: 'gain', lastRun: 'Fri 13 Nov'};
-    const html = renderToStaticMarkup(<DrawerProvider><FamiliesTable rows={[row]} view={null} /></DrawerProvider>);
-    expect(html).toMatch(/<td data-label="Label"><span[^>]*data-testid="family-estimate"[^>]*>estimate, an upper bound<\/span><\/td>/);
+    const face = renderToStaticMarkup(<DrawerProvider><FamiliesTable rows={[row]} view={null} /></DrawerProvider>);
+    expect(face).toContain('+0.1 R*');   // T-3800: the label folds under the row; the mark and its key stay on the face
+    expect(face).toContain('data-testid="families-estimate-key"');
+    const html = renderToStaticMarkup(<DrawerProvider><FamiliesTable rows={[row]} view={null} face={[]} /></DrawerProvider>);
+    // T-3793: the shared table keeps each cell's value in one block (div) so a stacked phone row stays label | value
+    expect(html).toMatch(/<td data-label="Label"><div class="[^"]*cellValue[^"]*"><span[^>]*data-testid="family-estimate"[^>]*>estimate, an upper bound<\/span><\/div><\/td>/);
   });
 });

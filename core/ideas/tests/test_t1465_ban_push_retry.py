@@ -64,7 +64,7 @@ def test_t1465_push_that_keeps_failing_warns_once_with_error_and_attempts_first(
     line = text_line({"level": "WARNING", "message": record.getMessage(), "event": record.log_event,
                       "fields": record.log_fields})
     # the docker console line (3 fields) now says what failed and how often it was tried
-    assert "error ConnectError" in line and f"attempts {attempts}" in line and "trade date 2026-10-05" in line
+    assert "error could not connect" in line and f"attempts {attempts}" in line and "trade date 2026-10-05" in line
 
 
 def test_t1465_a_rejected_push_is_not_retried(tmp_path):

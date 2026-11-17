@@ -27,7 +27,9 @@ export const CHECK_NOTE = 'Plain reading of the figures below. The direction sco
 function leanLine(name, meter, near) {
   if (meter && meter.score !== null && meter.lean) {
     const head = meter.lean === 'neutral' ? `${name} has no clear lean` : `${name} leans ${meter.lean}`;
-    return { lean: meter.lean, text: `${head}: direction ${scoreWords(meter.score)}; its inputs vote ${meter.agreement}.` };
+    // T-3813: the score's cut-offs beside it, and that the near-price signals are one of its inputs
+    const cuts = meter.cuts ? `it leans up at ${meter.cuts.up} or more, down at ${meter.cuts.down} or less; ` : '';
+    return { lean: meter.lean, text: `${head}: direction ${scoreWords(meter.score)}; ${cuts}its inputs, the near-price signals among them, vote ${meter.agreement}.` };
   }
   if (near?.lean) {
     const lean = near.lean === 'mixed' ? 'neutral' : near.lean;

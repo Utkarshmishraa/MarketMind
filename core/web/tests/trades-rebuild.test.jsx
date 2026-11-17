@@ -90,7 +90,7 @@ describe('the Trades page draws the service view', () => {
   it('off-market an open position says its last close and the time of that price', () => {
     const view = {...VIEW, parts: {...VIEW.parts, open: {state: 'ok', rows: [{...OPEN_ROW,
       now: {price: 108.5, at: '2026-11-06T15:29:00+05:30', word: 'last close', help: 'Fri 6 Nov close · traded 15:29'}}]}}};
-    expect(text(page(view, {now: Date.parse('2026-11-06T21:00:00+05:30')}))).toContain('Now 108.50 last close 15:29');
+    expect(text(page(view, {now: Date.parse('2026-11-06T21:00:00+05:30')}))).toContain('Now 108.50 Fri 6 Nov close')   // T-3811: the session it closed, not a read time;
   });
   it('a part that cannot be read says "could not be read" and why; the other parts still show', () => {
     const view = {...VIEW, parts: {...VIEW.parts, closed: {state: 'unreadable', word: 'could not be read',
@@ -117,8 +117,8 @@ describe('more information in fewer words (owner 9 Nov 2026)', () => {
   it('each open position keep-gains, alert and GIFT read lines, all from the one view', () => {
     const t = text(page());
     expect(t).not.toContain('GIFT NIFTY 25,040.00');   // owner 10 Nov 2026: the book's GIFT line is the header's
-    expect(t).toContain('Keep gains: trail stop to 105.00 (locks +₹750.00)');
-    expect(t).toContain('Alert Stop near 10:42');
+    expect(t).toContain('Keep gains: trail stop to 105.00 (locks +₹750.00 before charges)');
+    expect(t).toContain('Last alert Stop near 10:42');
     expect(t).toContain('GIFT NIFTY read with');
     // the trade file says each with its own line behind the ?
     expect(page()).toContain('title="Hold; move the stop to 105.00 to keep gains"');

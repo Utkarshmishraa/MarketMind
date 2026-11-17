@@ -39,7 +39,7 @@ for candidate in (CORE_ROOT, AI_APP_ROOT):
 # T-1190: the test-process service token (this suite runs from core/broker, so core/conftest.py is not loaded).
 import shared.observability.tests.service_token_setup  # noqa: E402,F401
 from shared.observability.tests.kite_accounts_setup import one_kite_account  # noqa: E402,F401  (T-3391 autouse)
-from src.services import broker_positions, market_feed  # noqa: E402
+from src.services import instrument_catalogue as ic, market_feed  # noqa: E402
 
 _BASELINE_STATE = copy.deepcopy(market_feed._state)
 
@@ -58,8 +58,8 @@ def _isolate_server_background_state(monkeypatch):
     state = market_feed._state
     _restore_in_place(state, _BASELINE_STATE)   # each test may point DB_PATH at its own tmp database
     # T-963: the one per-IST-day instrument list is process state; each test starts with none cached.
-    broker_positions._instrument_cache.clear()
-    broker_positions._instrument_failures.clear()
+    ic._instrument_cache.clear()
+    ic._instrument_failures.clear()
 
     yield
 

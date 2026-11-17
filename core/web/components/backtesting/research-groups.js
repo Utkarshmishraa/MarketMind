@@ -14,6 +14,8 @@ export const RULE_GROUPS = Object.freeze([
   {id: 'setup', title: 'Setup variants', test: /^(MY_|EMA44_|BREAKOUT_|PULLBACK_)/},
   {id: 'contract', title: 'Option contract choice', test: /^CONTRACT_/},
   {id: 'econ', title: 'Market effects', test: /^ECON_/},
+  {id: 'index', title: 'Index rules', test: /^IDX_/},   // T-3800: the index crossovers and the tuning searches are kinds of their own
+  {id: 'tune', title: 'Tuning variants', test: /^(RETUNE_|TUNE_)/},
   {id: 'control', title: 'Controls', test: /^CONTROL_/},
   {id: 'other', title: 'Other rules', test: /./},
 ]);
@@ -51,8 +53,11 @@ const graded = cells => Object.values(cells).some(c => c.grade);
 /** The switch_list's research-rule rows -> groups in RULE_GROUPS order, each {id, title, rules, waiting, edges, total}: a rule
  *  {key, name, title, cells: {stocks?, index?, one?}, fast: [{key, name, title, cells}]}, an edge first; a rule with no graded
  *  line (its fast variants included) is only counted in `waiting`. */
+// T-3800: a no-signal control (CONTROL_*) is a baseline, never a rule: it is not counted or listed as one anywhere
+export const isResearchRule = r => r?.kind === 'rule' && !String(r.key || '').startsWith('CONTROL_');
+
 export function ruleGroups(switchRows) {
-  const rules = (Array.isArray(switchRows) ? switchRows : []).filter(r => r.kind === 'rule');
+  const rules = (Array.isArray(switchRows) ? switchRows : []).filter(isResearchRule);
   const byBase = new Map();
   for (const r of rules) {
     const {base, universe, fast} = splitName(r.key);
@@ -92,13 +97,16 @@ export function resultsSummary({strategies, switchRows, research, backtestFinish
   const list = Array.isArray(strategies) ? strategies : null;
   const rules = (research?.rules || []).filter(r => !String(r.name || '').startsWith('CONTROL_'));
   const lines = rules.flatMap(r => Object.values(r.tiers || {}));
-  const ruleRows = (Array.isArray(switchRows) ? switchRows : []).filter(r => r.kind === 'rule');
+  const ruleRows = (Array.isArray(switchRows) ? switchRows : []).filter(isResearchRule);
+  // T-3800: the lines scored as the nightly run counts them (coverage: every registered line), the same figure on the
+  // Research rules card; the tiers' own count where an older read has no coverage
+  const cov = research?.coverage || {};
   return {
     live: list ? list.filter(s => s.enabled).length : null,
     liveEdge: list ? list.filter(s => s.enabled && EDGE(s.grade)).length : null,
     setups: list ? list.length : null,
-    linesScored: research ? lines.filter(t => t.tier && t.tier !== 'NOT SCORED YET').length : null,
-    lines: research ? lines.length : null,
+    linesScored: research ? num(cov.lines_scored) ?? lines.filter(t => t.tier && t.tier !== 'NOT SCORED YET').length : null,
+    lines: research ? num(cov.lines_registered) ?? lines.length : null,
     ruleEdges: ruleRows.filter(r => EDGE(r.grade)).length,
     rules: ruleRows.length,
     researchNight: research?.session || null,

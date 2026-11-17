@@ -62,6 +62,9 @@ def _num(value, cast, default):
         return default
 
 
+MASTER_FILE = "instrument_master.sqlite3"   # its file in the service cache folder (kite.py folds into it; T-3792)
+
+
 class InstrumentMaster:
     def __init__(self, path: Path | str):
         self.path = Path(path)
@@ -103,6 +106,14 @@ class InstrumentMaster:
             args.append(tradingsymbol)
         with self._connect() as conn:
             return [dict(r) for r in conn.execute(q, args).fetchall()]
+
+    def latest(self, exchange: str, tradingsymbol: str, day: date) -> list[dict]:
+        """T-3792: the newest listing of ``tradingsymbol`` first seen on or before ``day`` (the stored list may end the
+        session before ``day``: after a restart nothing of today is folded in yet); [] when it was never listed."""
+        q = ("SELECT * FROM instrument_versions WHERE exchange=? AND tradingsymbol=? AND first_seen<=? "
+             "ORDER BY last_seen DESC LIMIT 1")
+        with self._connect() as conn:
+            return [dict(r) for r in conn.execute(q, (exchange, tradingsymbol, day.isoformat())).fetchall()]
 
     def token_history(self, exchange: str, instrument_token: int) -> list[dict]:
         """Every contract a token has meant, oldest first (Kite re-uses tokens after expiry)."""

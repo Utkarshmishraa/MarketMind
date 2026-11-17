@@ -3,9 +3,10 @@
 // service's warnings, errors and key events (job start / result / failure, Kite state changes, capture warnings), the
 // host watchdog's incidents, deploys and restarts, from the ONE read GET /api/ideas/operations/logs
 // (core/ideas/operations_logs.py) through hooks/useLogs (refreshes every 15 s).
-//   KPI strip  errors, incidents, warnings, services with errors, lines in the window
+//   KPI strip  needs you (alerts), incidents, warnings, services needing you, lines in the window (T-3807: the three
+//              owner levels, the same words every row shows)
 //   bar        window (last 15 min / last hour / today / custom), service, level, search
-//   cards      Incidents and Errors pinned first (act now) · By service (counts; a name filters) · All lines, newest
+//   cards      Incidents and Needs you pinned first (act now) · By service (counts; a name filters) · All lines, newest
 //              first (each row opens to its data) · Whole day (T-3477: every container's full docker log, by day,
 //              service and hour; components/logs/DayLog.jsx) · What is not collected here
 // Read only: nothing on this page changes a service.
@@ -14,7 +15,7 @@ import DayLog from './DayLog';
 import {PageLayout, Chip} from '@/components/ui';
 import {useLogs, LOGS_POLL_MS} from '@/hooks/useLogs';
 import {istClock} from '@/lib/ist-format.js';
-import {DEFAULT_LEVEL, LEVEL_CHOICES, WINDOWS, countRows, customReady, foldRepeats, levelTone, levelWord, logKpis, repeatWords, rowFacts, rowText, rowTime,
+import {DEFAULT_LEVEL, LEVEL_CHOICES, WINDOWS, countRows, customReady, foldRepeats, levelTitle, levelTone, levelWord, logKpis, repeatWords, rowFacts, rowLevel, rowText, rowTime,
   serviceWord} from './logs-model.js';
 import styles from './Logs.module.css';
 
@@ -29,11 +30,11 @@ export const notCollectedHelp = (list) => {
 export function LogRow({row, now, group = null}) {
   const {facts, fields, traceback} = rowFacts(row);
   const repeat = repeatWords(group, now);
-  return <li className={styles.row} data-testid="log-row" data-level={row.level} data-service={row.service} data-count={group?.count || 1}>
+  return <li className={styles.row} data-testid="log-row" data-level={rowLevel(row)} data-service={row.service} data-count={group?.count || 1}>
     <details>
       <summary className={styles.summary}>
         <span className={styles.time}>{rowTime(row.at, now)}</span>
-        <Chip tone={levelTone(row.level)}>{levelWord(row.level)}</Chip>
+        <Chip tone={levelTone(rowLevel(row))}>{levelWord(rowLevel(row))}</Chip>
         <span className={styles.service}>{serviceWord(row.service)}</span>
         <span className={styles.text}>{rowText(row)}</span>
         {repeat ? <span className={styles.time} data-testid="log-row-repeat">{repeat}</span> : null}
@@ -59,7 +60,7 @@ export default function LogsPage() {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [service, setService] = useState('');
-  const [level, setLevel] = useState(DEFAULT_LEVEL);   // UI refinement L3: warnings and errors first
+  const [level, setLevel] = useState(DEFAULT_LEVEL);   // UI refinement L3, T-3807: warnings and alerts first
   const [typed, setTyped] = useState('');
   const [q, setQ] = useState('');
   useEffect(() => {
@@ -78,7 +79,7 @@ export default function LogsPage() {
   const pinned = body?.pinned || {};
   const items = Array.isArray(body?.items) ? body.items : [];
   const incidents = Array.isArray(pinned.incidents) ? pinned.incidents : [];
-  const errors = Array.isArray(pinned.errors) ? pinned.errors : [];
+  const alerts = Array.isArray(pinned.alerts) ? pinned.alerts : [];
 
   const bar = <div className={styles.bar} role="search" aria-label="Log filters" data-testid="logs-filters">
     <span className={styles.seg} role="group" aria-label="Time window">
@@ -109,23 +110,23 @@ export default function LogsPage() {
     {id: 'incidents', title: 'Incidents', urgency: 'act', calm: incidents.length === 0, count: pinned.incidents_total ?? incidents.length,
       chip: incidents.length ? <Chip tone="crit">{pinned.incidents_total} in window</Chip> : <Chip tone="ok">none</Chip>,
       body: <LogList rows={incidents} now={now} testId="logs-incidents" empty="The host watchdog found no problem in this window." />},
-    {id: 'errors', title: 'Errors', urgency: 'act', calm: errors.length === 0, count: pinned.errors_total ?? errors.length,
-      chip: errors.length ? <Chip tone="crit">{pinned.errors_total} in window</Chip> : <Chip tone="ok">none</Chip>,
-      body: <LogList rows={errors} now={now} testId="logs-errors" empty="No service logged an error in this window." />},
-    {id: 'by-service', title: 'By service', urgency: 'watch', calm: !services.some((s) => s.errors || s.warnings), count: services.length,
+    {id: 'alerts', title: 'Needs you', urgency: 'act', calm: alerts.length === 0, count: pinned.alerts_total ?? alerts.length,
+      chip: alerts.length ? <Chip tone="crit">{pinned.alerts_total} in window</Chip> : <Chip tone="ok">none</Chip>,
+      body: <LogList rows={alerts} now={now} testId="logs-alerts" empty="Nothing in this window needs you." />},
+    {id: 'by-service', title: 'By service', urgency: 'watch', calm: !services.some((s) => s.alerts || s.warnings), count: services.length,
       body: services.length ? <table className={styles.counts} data-testid="logs-counts">
-        <thead><tr><th>Service</th><th>Errors</th><th>Warnings</th><th>Info</th></tr></thead>
+        <thead><tr><th>Service</th><th>Needs you</th><th>Warnings</th><th>Info</th></tr></thead>
         <tbody>{services.map((s) => <tr key={s.service} data-service={s.service}>
           <td><button type="button" className={styles.link} aria-pressed={service === s.service}
             onClick={() => setService(service === s.service ? '' : s.service)} title="Show only this service">{s.name}</button></td>
-          <td>{s.errors}</td><td>{s.warnings}</td><td>{s.info}</td></tr>)}</tbody>
+          <td>{s.alerts}</td><td>{s.warnings}</td><td>{s.info}</td></tr>)}</tbody>
       </table> : <p className={styles.empty}>Nothing logged in this window.</p>},
     // T-3477: every container's full docker log, a day at a time (the host watchdog's copy, 14 days). T-3640 (owner 15 Nov
     // 2026: the long line list beside an empty right half): the whole day (two columns) comes before the line list (one),
     // so the long list stacks in its own column and the masonry fills the rest
     // UI refinement L5: the line list is the page's main content: two columns wide, its long list scrolls inside the card
     // (X3), and what is not collected here is the page help, not a card
-    {id: 'lines', title: level ? 'Warnings and errors, newest first' : 'All lines, newest first', urgency: 'info', w: 2, scroll: true, count: body.matched ?? items.length,
+    {id: 'lines', title: levelTitle(level), urgency: 'info', w: 2, scroll: true, count: body.matched ?? items.length,
       help: notCollectedHelp(body.not_collected),
       body: <>
         <LogList rows={items} now={now} testId="logs-lines" empty="No line matches these filters in this window." />

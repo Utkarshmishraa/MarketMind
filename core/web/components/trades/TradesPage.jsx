@@ -38,6 +38,7 @@ import {EVENING_NOTES_ANCHOR, atEveningNotes} from './evening-notes';
 import styles from './Trades.module.css';
 import StrategiesView from './strategies/StrategiesView';   // T-3527: Trades > Strategies
 import PositionRecovery from './strategies/RecoveryCard';   // owner 15 Nov 2026: chance to recover by expiry
+import {RECOVERY_TITLE} from './strategies/recovery-words';
 
 // UI spec TO7 (16 Nov: ten "?" buttons, one beside each tile and chip): ONE "how to read this" per card; each tile's
 // and chip's own note is its tooltip (hover or long-press)
@@ -94,7 +95,7 @@ export function tradesCards({view, selected, now, canTrack = false, history = nu
   // T-3528: the whole book's risk (net Greeks, stress, margin, hedge effect), information only, under the alerts
   const risk = {id: 'portfolio-risk', title: 'Portfolio risk', body: <PortfolioRisk />};
   // owner 15 Nov 2026: the chance to recover by expiry of the selected open position (owner's own read: the workbench)
-  const recover = selected?.kind === 'open' && canTrack ? [{id: 'recovery', title: 'Chance to recover by expiry',
+  const recover = selected?.kind === 'open' && canTrack ? [{id: 'recovery', title: RECOVERY_TITLE,
     body: <PositionRecovery positionId={selected.row.id} />}] : [];
   // UI spec TO12 (16 Nov: the re-entry fact was loose amber text above the list): the day's advisory lines, act now, first
   const advisories = hasDayNotes(parts.notes, now) ? [{id: 'advisories', title: 'Today’s advisories', urgency: 'act',

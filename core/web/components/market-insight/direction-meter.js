@@ -7,7 +7,7 @@
 import {CODES, plainText} from '@/lib/plain-words';
 import {istClock} from '@/lib/ist-format';
 import {SYMBOLS} from './lib/labels';
-import {PICKER_LABELS} from './research-model';
+import {indexName} from '@/lib/indices';
 import {NOT_RECORDED} from './lib/index-list';
 
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -64,7 +64,7 @@ export function agreementText(inputs) {
  * the word is the service's own direction; a read that failed, is loading or carries no score shows no marker.
  */
 export function directionMeter(symbol, read) {
-  const name = PICKER_LABELS[symbol] || symbol;
+  const name = indexName(symbol);
   const body = read?.data || null;
   const score = num(body?.confluence_score);
   if (!body || score === null || !WORD[body.direction]) {
@@ -77,7 +77,8 @@ export function directionMeter(symbol, read) {
   const at = Math.min(100, Math.max(0, score));
   const stamp = body.timestamp || null;
   const cut = body.cutoffs || {};
-  return {symbol, name, score: Math.round(score), at, ...WORD[body.direction], inputs, agreement: agreementText(inputs),
+  // T-3813: one decimal, so 59.6 never reads "60" beside a cut-off of 60 (it said "no clear lean: score 60")
+  return {symbol, name, score: Math.round(score * 10) / 10, at, ...WORD[body.direction], inputs, agreement: agreementText(inputs),
     reason: '', asOf: stamp, time: stamp ? istClock(stamp) : '',
     cuts: num(cut.direction_bullish_at_least) !== null && num(cut.direction_bearish_at_most) !== null
       ? {up: cut.direction_bullish_at_least, down: cut.direction_bearish_at_most} : null};
@@ -85,10 +86,10 @@ export function directionMeter(symbol, read) {
 
 /** The meters in the picker's order (`reads`: the decision read per index). Owner 16 Nov 2026: `indices`, the shared
  *  index list (lib/index-list.js), gives every index a row; one without a recorded option chain says Not recorded (no
- *  read is made for it). While the list is unread the four METER_INDICES. */
+ *  read is made for it). While the list is unread every index of the one list (METER_INDICES). */
 export function directionMeters(reads = {}, indices = null) {
   if (!indices) return METER_INDICES.map(symbol => directionMeter(symbol, reads[symbol]));
-  return indices.map(i => (i.recorded ? {...directionMeter(i.symbol, reads[i.symbol]), name: PICKER_LABELS[i.symbol] || i.label}
-    : {symbol: i.symbol, name: PICKER_LABELS[i.symbol] || i.label, score: null, at: null, word: NOT_RECORDED, tone: 'neutral', lean: null,
+  return indices.map(i => (i.recorded ? {...directionMeter(i.symbol, reads[i.symbol]), name: indexName(i.symbol, i.label)}
+    : {symbol: i.symbol, name: indexName(i.symbol, i.label), score: null, at: null, word: NOT_RECORDED, tone: 'neutral', lean: null,
       inputs: [], agreement: '', reason: 'option chain not recorded', asOf: null, recorded: false}));
 }

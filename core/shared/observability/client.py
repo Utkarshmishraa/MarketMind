@@ -1,6 +1,7 @@
 """Bounded asynchronous telemetry. No network call runs on a request thread."""
 import hashlib
 import asyncio
+import atexit
 import json
 import logging
 import math
@@ -16,6 +17,7 @@ from datetime import datetime, timezone
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+from shared.observability.levels import owner_level   # T-3807: the one INFO / WARN / ALERT map
 from shared.observability.redact import redact_text
 from shared.observability.request_context import correlation_id, request_id   # T-3502: forwarded by service_headers
 from shared.observability.service_token import telemetry_headers   # T-1190; T-3415: or the telemetry token
@@ -57,17 +59,32 @@ class TelemetryClient:
         self.poisoned = 0     # M-001: events dropped as undeliverable (serialisation / 4xx / retries exhausted)
         self.closed = False
         self.started = time.monotonic()
+        self.requests = {'answered': 0, 'slow': 0, 'failed': 0, 'since': time.monotonic()}   # T-3807: the heartbeat's
         self.url = os.getenv('MARKET_TELEMETRY_URL', 'http://127.0.0.1:8001/api/ideas/operations/events')
         self.thread = threading.Thread(target=self._work, name=f'{service}-telemetry', daemon=True)
         self.thread.start()
 
-    def close(self):
+    def close(self, wait_s: float = 3.0):
+        if self.closed and not self.thread.is_alive():
+            return   # closed already (a test, or configure() before the exit hook)
         self.closed = True
         try:
             self.queue.put_nowait(False)
         except queue.Full:
             pass
-        self.thread.join(timeout=3)
+        self.thread.join(timeout=wait_s)
+
+    def count_request(self, status: int, duration_ms: float) -> None:
+        """T-3807: one answered request for the console heartbeat (a 5xx is failed; over request_slow_ms is slow)."""
+        counts = self.requests
+        counts['answered'] += 1
+        counts['failed'] += int(status >= 500)
+        counts['slow'] += int(duration_ms >= float(get_setting('logging', 'request_slow_ms')))
+
+    def take_request_counts(self) -> dict:
+        """The counts since the last take; they start again (the console heartbeat takes them when it is due)."""
+        counts, self.requests = self.requests, {'answered': 0, 'slow': 0, 'failed': 0, 'since': time.monotonic()}
+        return counts
 
     def emit(self, event, **data):
         if self.closed:
@@ -137,7 +154,10 @@ class CentralHandler(logging.Handler):
                 record.levelno < _level(get_setting('logging', 'operations_plain_min_level'), logging.WARNING):
             return
         fields = record_fields(record)   # T-1002: `extra=` fields (error_class, ids) reach the Operations row too
-        data = dict(level=record.levelname, logger=record.name, fields=fields,
+        # T-3807: the owner level and the ref the console line shows, so the Logs page filters by the owner level and a
+        # WARN / ALERT line in docker logs is matched to this row (its ids, exception text and stack)
+        data = dict(level=record.levelname, logger=record.name, fields=fields, ref=record_ref(record),
+                    owner_level=owner_level(record.levelname, event=getattr(record, 'log_event', None), fields=fields),
                     error_type=record.exc_info[0].__name__ if record.exc_info else None,
                     message=_message(record), traceback=_traceback(record))
         self.client.emit(event, **{k: v for k, v in data.items() if v is not None})
@@ -145,7 +165,16 @@ class CentralHandler(logging.Handler):
 
 # Attributes every LogRecord carries; anything else on a record came from `extra=` (T-1002).
 _STANDARD_RECORD_ATTRS = frozenset(logging.LogRecord('', 0, '', 0, '', (), None).__dict__) | {
-    'message', 'asctime', 'taskName', 'log_event', 'log_fields'}
+    'message', 'asctime', 'taskName', 'log_event', 'log_fields', 'mm_ref'}
+
+
+def record_ref(record) -> str:
+    """T-3807: a short reference of one record, the same in its console line and its central row (set once)."""
+    ref = getattr(record, 'mm_ref', None)
+    if not ref:
+        ref = uuid.uuid4().hex[:6]
+        record.mm_ref = ref
+    return ref
 
 
 def _redact_values(value):
@@ -219,16 +248,156 @@ class JsonLineHandler(logging.StreamHandler):
                 line['traceback'] = redact_text(text, int(get_setting('logging', 'traceback_max_chars')))
         if self.text:   # T-1138: readable console text; the structured copy goes to the central collector
             from .console_text import text_line
+            line['ref'] = record_ref(record)   # T-3807: matches the central row (WARN / ALERT lines show it)
             return text_line(line)
         return json.dumps(line, ensure_ascii=False, default=str)
 
     def emit(self, record):
         try:
             self.stream = sys.stderr   # follow stderr redirection (tests, journald pipe re-open)
-            self.stream.write(self.format(record) + '\n')
+            for text in self._console(record) if self.text else [self.format(record)]:
+                self.stream.write(text + '\n')
             self.flush()
         except Exception:
             self.handleError(record)
+
+    # T-3807: the console says a repeating line once and then counts it (repeats.RepeatGate), and a service that would
+    # otherwise stay silent says it is working (heartbeat); `clock` is injectable for tests
+    clock = staticmethod(time.monotonic)
+    HEARTBEAT_S = 900.0
+    gate = None
+
+    def _start(self, now: float) -> None:
+        if self.gate is None:
+            from .repeats import RepeatGate
+            self.gate, self.printed_at, self.beat_at = RepeatGate(), now, now
+
+    def _console_record(self, record) -> dict:
+        """The dict the owner line is built from: the record's words, fields and, for an exception, its type, its
+        last line and its stack (all redacted; review 17 Nov, B1)."""
+        from .console_text import exception_line
+        rec = {'level': record.levelname, 'logger': record.name,
+               'message': redact_text(_message(record), int(get_setting('logging', 'message_max_chars'))),
+               'fields': record_fields(record)}
+        if getattr(record, 'log_event', None):
+            rec['event'] = record.log_event
+        if record.exc_info and record.exc_info[0] is not None:
+            rec['exc_type'] = record.exc_info[0].__name__
+            rec['exc_message'] = redact_text(exception_line(record.exc_info[1]), 300)
+            text = _traceback(record)
+            if text:
+                rec['traceback'] = redact_text(text, int(get_setting('logging', 'traceback_max_chars')))
+        return rec
+
+    def _console(self, record) -> list[str]:
+        from .console_text import needs_stack, safe_owner_line, stack_tail
+        from .repeats import GROUPED
+        try:
+            rec = self._console_record(record)
+        except Exception:   # noqa: BLE001 - review 17 Nov (S4): the line is never lost to its formatter
+            rec = {'level': record.levelname, 'logger': record.name, 'message': redact_text(_message(record), 2000),
+                   'fields': {}}
+        owned = safe_owner_line(rec)
+        if owned is None:
+            return []
+        level, words = owned
+        stack = stack_tail(rec.get('traceback')) if needs_stack(rec, record.levelno) else []
+        now = self.clock()
+        with self.lock:
+            self._start(now)
+            event = rec.get('event') or _event_name(rec['message'])
+            group = GROUPED.get(event or '')
+            value = _number(rec['message'], rec['fields'], group[0]) if group else None
+            show, out = self.gate.admit(level, words, now, event=event, value=value)
+            if show:
+                out.append(f"{level:<5} {words}" + (f" (ref {record_ref(record)})" if level != 'INFO' else ''))
+                out += stack
+            if out:
+                self.printed_at = now
+        return out
+
+    def sweep(self, take_counts=None) -> list[str]:
+        """The repeat summaries whose window ended, and the heartbeat when it is due; written to stderr.
+        ``take_counts`` (TelemetryClient.take_request_counts) is called only when the heartbeat is due, so the line
+        shows the requests of exactly that period (review 17 Nov, S2)."""
+        if not self.text:
+            return []
+        now = self.clock()
+        with self.lock:
+            self._start(now)
+            out = self.gate.sweep(now)
+            if now - self.beat_at >= self.HEARTBEAT_S:
+                requests = take_counts() if take_counts is not None else None
+                beat = heartbeat_line(requests or {}, silent=now - self.printed_at >= self.HEARTBEAT_S,
+                                      minutes=round((now - self.beat_at) / 60))
+                self.beat_at = now
+                if beat:
+                    out.append(beat)
+            if out:
+                self.printed_at = now
+        self._write(out)
+        return out
+
+    def close(self):
+        """Review 17 Nov (S3): the counted repeats are said before the handler goes (logging.shutdown at exit, and
+        configure() replacing the handlers), so "39 more times" is never lost."""
+        if self.text and self.gate is not None:
+            with self.lock:
+                out = self.gate.flush(self.clock())
+            self._write(out)
+        super().close()
+
+    @staticmethod
+    def _write(lines) -> None:
+        if not lines:
+            return
+        try:
+            stream = sys.stderr
+            for text in lines:
+                stream.write(text + '\n')
+            stream.flush()
+        except Exception:   # noqa: BLE001 - a closed stderr (container stopping): nothing to say it on
+            pass
+
+
+_EVENT_HEAD = re.compile(r'^([a-z][a-z0-9_]+)(?:\s|$)')
+
+
+def _event_name(message: str) -> str | None:
+    hit = _EVENT_HEAD.match(message or '')
+    return hit.group(1) if hit else None
+
+
+def _number(message: str, fields: dict, key: str) -> float | None:
+    """The number ``key`` of a record (its field, else its message's key=value), for the worst-case summary."""
+    raw = fields.get(key)
+    if raw is None:
+        hit = re.search(rf'(?:^|\s){re.escape(key)}=([0-9.]+)', message or '')
+        raw = hit.group(1) if hit else None
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return None
+
+
+def heartbeat_line(requests: dict, *, silent: bool, minutes: int) -> str | None:
+    """T-3807: the periodic 'still working' line: the requests answered when there were any, else a plain 'nothing to
+    report' when the service printed nothing in the period; None when neither (it already spoke)."""
+    answered = int(requests.get('answered') or 0)
+    if answered:
+        slow, failed = int(requests.get('slow') or 0), int(requests.get('failed') or 0)
+        return (f"INFO  Working: answered {answered:,} requests in the last {minutes} min "
+                f"({slow} slow, {failed} failed)")
+    if silent:
+        return f"INFO  Working: nothing to report in the last {minutes} min"
+    return None
+
+
+def _sweeper(handler: 'JsonLineHandler', client: 'TelemetryClient', every_s: float = 30.0) -> None:
+    """Daemon loop: every ``every_s`` the console's ended repeat windows and the heartbeat (T-3807)."""
+    while not client.closed:
+        time.sleep(every_s)
+        handler.sweep(client.take_request_counts)
 
 
 def configure(service, sink=None):
@@ -245,10 +414,20 @@ def configure(service, sink=None):
         root.removeHandler(handler)
         handler.close()
     root.addHandler(CentralHandler(client))
-    root.addHandler(JsonLineHandler(service))
+    console = JsonLineHandler(service)
+    root.addHandler(console)
     root.setLevel(logging.INFO)
     for name in ('uvicorn.access', 'httpx', 'httpcore'):
         logging.getLogger(name).setLevel(logging.WARNING)
+    # T-3807: uvicorn's own start / stop lines ("Started server process [1]") go through the same console words
+    uvicorn = logging.getLogger('uvicorn')
+    for handler in list(uvicorn.handlers):
+        uvicorn.removeHandler(handler)
+    uvicorn.propagate = True
+    if console.text:
+        threading.Thread(target=_sweeper, args=(console, client), name=f'{service}-log-summary', daemon=True).start()
+    # review 17 Nov (B1): the queued central rows are sent at exit (close() hands the worker its end mark and waits)
+    atexit.register(client.close)
     return client
 
 
@@ -364,6 +543,9 @@ class RequestTelemetry:
                 except (ValueError, UnicodeError):
                     return {'capture': 'NON_JSON'}
             duration_ms = round((time.perf_counter()-started)*1000, 3)
+            count = getattr(self.client, 'count_request', None)   # T-3807: the console heartbeat's counts
+            if count is not None:
+                count(status, duration_ms)
             keep_rate = _request_sample(scope['method'], status, duration_ms, identifier)
             if keep_rate is not None:
                 self.client.emit('http_request', method=scope['method'], path=scope['path'], correlation_id=correlation,

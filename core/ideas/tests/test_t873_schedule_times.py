@@ -8,7 +8,7 @@ from datetime import date, time
 
 import yaml
 
-from ideas.ideas import early_exit, monitor, picks
+from ideas.ideas import early_exit, monitor, picks_config
 from shared.contracts.ideas_params import load_params
 
 CAS_DAY, PRE_CAS_DAY = date(2026, 10, 16), date(2026, 7, 1)
@@ -29,13 +29,13 @@ def test_t873_plan_last_exit_is_the_index_close_of_each_era():
 
 
 def test_t873_picks_session_end_is_the_cas_continuous_close():
-    raw = yaml.safe_load(open(picks.PICKS_CONFIG, encoding="utf-8"))
+    raw = yaml.safe_load(open(picks_config.PICKS_CONFIG, encoding="utf-8"))
     spec = raw["tracking"]["session_end_ist"]
     assert spec == "CM_CAS.close"                                        # old: "15:30" literal
     cfg = {"session_end": time(0, 0), "session_end_spec": spec}
-    assert picks.session_end_on(cfg, CAS_DAY) == time(15, 15)
-    assert picks.session_end_on(cfg, PRE_CAS_DAY) == time(15, 30)
-    assert picks.session_open_on(CAS_DAY) == time(9, 15)
+    assert picks_config.session_end_on(cfg, CAS_DAY) == time(15, 15)
+    assert picks_config.session_end_on(cfg, PRE_CAS_DAY) == time(15, 30)
+    assert picks_config.session_open_on(CAS_DAY) == time(9, 15)
 
 
 def test_t873_equity_trigger_cutoff_is_an_anchor_with_a_labelled_margin():

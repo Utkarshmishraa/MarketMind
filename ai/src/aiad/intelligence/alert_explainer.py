@@ -1,13 +1,15 @@
-"""T-3656 card 1 (owner spec 16 Nov 2026): the Round 3 explainer on a live alert. AI, EXPERIMENTAL, owner-only.
+"""T-3656 card 1 (owner spec 16 Nov 2026): the explanation on a live alert, written by a CODE TEMPLATE (T-3790, 17 Nov
+2026). AI, EXPERIMENTAL, owner-only.
 
 The verdict is the NUMERIC one: the second-opinion model's chance (``aiad.intelligence.second_opinion``) that core stored
-with the alert's entry-time facts (alert_fact_log, T-3651). This module turns those facts into the Track A evidence the
-Round 3 explainer was trained on (``round3_data.INSTRUCTIONS_A``: verdict fact, cited fact ids, ``unknown``), asks the
-config-named explainer model (``model_tag``: its own Ollama tag, never the router's general model) and checks the answer
-with the same deterministic checks as the gate (``explainer_check``: schema, verdict kept, cited fact ids that exist and are
-available, every figure held by the facts it cites, every capitalised name in the evidence) plus the output rules
-(``safety.forbidden_content``). The card's verdict is copied from the numeric input and never read from the answer; any
-failure (timeout, model missing, malformed or unsupported answer) keeps the verdict and says "explanation unavailable".
+with the alert's entry-time facts (alert_fact_log, T-3651). This module turns those facts into the Track A evidence
+(verdict fact, fact ids, ``unknown``) and writes the explanation from them with a fixed template (``template_answer``),
+then checks it with the same deterministic checks as the gate (``explainer_check``: schema, verdict kept, cited fact ids
+that exist and are available, every figure held by the facts it cites, every capitalised name in the evidence) plus the
+output rules (``safety.forbidden_content``). Workstream C (17 Nov, local-data/reviews/2026-11-17-ai-tuning-report.md) on
+456 real alerts: the template passed every check, the fine-tuned Round 3 explainer 412 (it turned a chance round and
+mixed up facts), the base model 341; so no language model writes this note and no model tag is configured. The card's
+verdict is copied from the numeric input; any failure keeps the verdict and says "explanation unavailable".
 
 No future data: the evidence is built from the FACTS body alone (what was known before the alert's time T); a value dated
 after T or any outcome field refuses the request (``FutureData``). Nothing here reaches a gate, an approval, eligibility,
@@ -15,26 +17,16 @@ sizing or an order.
 """
 from __future__ import annotations
 
-import hashlib
-import os
+import json
 import time
 from datetime import date, datetime
 from typing import Any, Callable
 
-from aiad.intelligence import explainer_check, round3_data, text
+from aiad.intelligence import explainer_check
 from aiad.intelligence.safety import forbidden_content
 
-MODEL_ENV = "AIAD_EXPLAINER_MODEL"
-DEFAULT_TAG = "qwen3-8b-explainer-r3:q8_0"
-# The frozen artifact the tag is made from (local-data/models, overnight 15-16 Nov final_report.md): step-50 of Track A.
-ARTIFACT = {"round": "round-3-explainer", "track": "A", "step": 50, "quant": "Q8_0",
-            "gguf": "local-data/models/gguf/qwen3-8b-explainer-r3-q8_0.gguf",
-            "gguf_sha256": "642a1b237b8052f022f111c7f97292b0552d03862f2ca72d060abc49b2409504",
-            "modelfile": "local-data/models/ollama-exp/Modelfile.explainer-r3-q8",
-            "status": "EXPERIMENTAL: owner-only until the 50-case human review passes (at least 48 of 50)",
-            "q4_k_m": "not evaluated, not claimed"}
-PROMPT_VERSION = "r3A-" + hashlib.sha256(round3_data.INSTRUCTIONS_A.encode()).hexdigest()[:8]
-TIMEOUT_S = 60.0
+WRITER = "code template (no language model)"
+TEMPLATE_VERSION = "template-1"
 UNAVAILABLE = "explanation unavailable"
 OUTCOME_KEYS = frozenset({"outcome", "outcomes", "first_outcome", "realised_r", "exit_type", "exit_at", "exit_price", "closed_at",
                           "held_day"})
@@ -48,10 +40,6 @@ _SKIP = {"status", "reason", "symbol"}
 
 class FutureData(ValueError):
     """The request carries something not known at the alert's time."""
-
-
-def model_tag() -> str:
-    return os.environ.get(MODEL_ENV, "").strip() or DEFAULT_TAG
 
 
 def _when(v: Any) -> datetime | date | None:
@@ -122,12 +110,23 @@ def evidence_of(facts: dict[str, Any], score: dict[str, Any] | None) -> dict[str
     return ev
 
 
-def request_of(facts: dict[str, Any], score: dict[str, Any] | None) -> dict[str, Any]:
-    """{prompt, evidence, verdict} of one alert: the exact Track A prompt form the explainer was trained on."""
-    ev = evidence_of(facts, score)
-    prompt = text.build_prompt(text.TextContext(purpose="explainer", prompt=round3_data.INSTRUCTIONS_A, evidence=ev,
-                                                format="json", max_tokens=round3_data.MAX_TOKENS_A))
-    return {"prompt": prompt, "evidence": ev, "verdict": (ev.get("verdict") or {}).get("read")}
+def template_answer(evidence: dict[str, Any]) -> str:
+    """T-3790: the explanation of one alert's evidence as the Track A answer (JSON), written by code from the facts it
+    cites: the verdict with its chance, the base rate with its count, the similar alerts' win share. A line is written
+    only when its fact holds the figure; every figure is copied from the fact it cites."""
+    v = evidence["verdict"]
+    lines = [{"text": f"The second-opinion model gives a {v['works_probability_pct']} % chance that the first target "
+                      f"comes before the stop, so the call is {v['read']}.", "cites": ["verdict"]}]
+    base = evidence.get("base_rate") or {}
+    if base.get("first_target_before_stop_pct") is not None:
+        count = f" over {base['past_alerts']} past alerts" if base.get("past_alerts") else ""
+        lines.append({"text": f"Alerts of this kind reached the first target before the stop "
+                              f"{base['first_target_before_stop_pct']} % of the time{count}.", "cites": ["base_rate"]})
+    similar = evidence.get("similar") or {}
+    if explainer_check._available(similar) and similar.get("win_pct") is not None:
+        lines.append({"text": f"Similar alerts won {similar['win_pct']} % of the time.", "cites": ["similar"]})
+    unknown = sorted(k for k, f in evidence.items() if not explainer_check._available(f))
+    return json.dumps({"verdict": v["read"], "why": lines[:3], "unknown": unknown})
 
 
 def validate(content: str, evidence: dict[str, Any], verdict: str) -> dict[str, Any]:
@@ -136,37 +135,26 @@ def validate(content: str, evidence: dict[str, Any], verdict: str) -> dict[str, 
     return {**got, "forbidden": list(banned or []), "passed": explainer_check.passed(got) and not banned}
 
 
-def ollama_call(model: str, prompt: str, timeout_s: float) -> str:
-    from aiad.providers.ollama_discovery import endpoint_from_env
-    from aiad.providers.ollama_provider import chat
-    return chat(model, [{"role": "user", "content": prompt}], endpoint=endpoint_from_env(), max_tokens=round3_data.MAX_TOKENS_A,
-                timeout=timeout_s, json_mode=True, think=False).content
-
-
-def explain(facts: dict[str, Any], score: dict[str, Any] | None, *, call: Callable[[str, str, float], str] = ollama_call,
-            now: Callable[[], datetime] | None = None, clock: Callable[[], float] = time.monotonic,
-            timeout_s: float = TIMEOUT_S) -> dict[str, Any]:
-    """The explainer card. ``verdict`` is the numeric one, always; ``status`` ok / rejected / unavailable."""
+def explain(facts: dict[str, Any], score: dict[str, Any] | None, *, write: Callable[[dict[str, Any]], str] = template_answer,
+            now: Callable[[], datetime] | None = None, clock: Callable[[], float] = time.monotonic) -> dict[str, Any]:
+    """The explainer card. ``verdict`` is the numeric one, always; ``status`` ok / rejected / unavailable. Shown only under
+    the measured-skill rule: no numeric verdict (``verdict_of`` None while the model has no measured skill), no words."""
     from datetime import timezone
     stamp = (now or (lambda: datetime.now(timezone.utc)))().isoformat(timespec="seconds")
-    model = model_tag()
     numeric = verdict_of(score)
-    card: dict[str, Any] = {"label": "AI", "experimental": True, "model": model, "prompt_version": PROMPT_VERSION, "at": stamp,
-                            "latency_ms": None, "verdict": numeric, "status": "unavailable", "why": None, "unknown": None,
-                            "validation": None, "words": UNAVAILABLE}
+    card: dict[str, Any] = {"label": "AI", "experimental": True, "model": WRITER, "prompt_version": TEMPLATE_VERSION,
+                            "at": stamp, "latency_ms": None, "verdict": numeric, "status": "unavailable", "why": None,
+                            "unknown": None, "validation": None, "words": UNAVAILABLE}
     if numeric is None:
         return {**card, "words": f"{UNAVAILABLE}: no numeric verdict for this alert yet"}
     try:
-        req = request_of(facts, score)
+        evidence = evidence_of(facts, score)
     except (FutureData, KeyError, ValueError) as exc:
         return {**card, "words": f"{UNAVAILABLE}: {exc}"[:240]}
     started = clock()
-    try:
-        content = call(model, req["prompt"], timeout_s)
-    except Exception as exc:  # noqa: BLE001 - any AI failure keeps the verdict and says why in words
-        return {**card, "latency_ms": round((clock() - started) * 1000), "words": f"{UNAVAILABLE}: {type(exc).__name__}"}
+    content = write(evidence)
     latency = round((clock() - started) * 1000)
-    checked = validate(content, req["evidence"], numeric["read"])
+    checked = validate(content, evidence, numeric["read"])
     if not checked["passed"]:
         return {**card, "latency_ms": latency, "status": "rejected", "validation": checked,
                 "words": f"{UNAVAILABLE}: the answer failed its checks"}

@@ -41,13 +41,15 @@ from typing import Any, Callable
 
 import httpx
 import yaml
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, Query
 
 from config_cache import load_yaml
 from shared.contracts import correlation
 from shared.contracts import strategy_math as sm
 from shared.contracts.kite_names import is_index
+from shared.contracts.kite_session import ACCOUNT_CHOICE_PATTERN, account_meta, account_scope
 from shared.session import IST, SYSTEM_CLOCK
+from shared.session import load as shared_session_load
 from trades import hedges, portfolio_stress
 from trades.at_open import leg_beta, underlying_name
 from trades.day_range import recorded_day_rows
@@ -126,19 +128,33 @@ def to_leg(pos: dict) -> tuple[sm.Leg | None, str | None]:
         return None, str(exc)
 
 
-def spot_of(positions: list[dict]) -> tuple[sm.Quote | None, str, str]:
+NO_SPOT = "no price of the underlying is held"
+OTHER_EXPIRY = "only a future of another expiry is held, and its price is not this option's underlying price"
+
+
+def spot_of(positions: list[dict], fallback: tuple[sm.Quote, str] | None = None) -> tuple[sm.Quote | None, str, str]:
     """The underlying's price for one underlying's legs: an option leg's underlying quote (the data collector), else a
-    share leg's own price (the stock IS the underlying), else a future's price (options valued off it: Black-76).
+    share leg's own price (the stock IS the underlying), else a future's price (options valued off it: Black-76) ONLY
+    when every option leg expires with that future, else ``fallback`` (the underlying's last close from market-data's
+    recorded bars, as the strategy workbench uses off-market). T-3811 (live 17 Nov 2026, Both accounts: the Jan NIFTY
+    future, 25,605.70, priced the 17 Nov weekly call, which then read "under the no-arbitrage floor 405.68"): a future
+    carries its own expiry's carry, so it is the underlying price of the options of that expiry only.
     (quote, SPOT | FUTURE, source words) or (None, SPOT, why not)."""
     for pos in positions:
         quote = pos.get("underlying_quote") or {}
         if parse_number(quote.get("ltp")) is not None:
             return sm.Quote(parse_number(quote["ltp"]), _at(quote.get("as_of"))), "SPOT", "the underlying's live quote"
-    for kind, under, words in (("EQUITY", "SPOT", "the share's own price"), ("FUTURE", "FUTURE", "the future's price")):
-        for pos in positions:
-            if str(pos.get("kind") or "").upper() == kind and parse_number(pos.get("ltp")) is not None:
-                return sm.Quote(parse_number(pos["ltp"]), _at(pos.get("price_at"))), under, words
-    return None, "SPOT", "no price of the underlying is held"
+    for pos in positions:
+        if str(pos.get("kind") or "").upper() == "EQUITY" and parse_number(pos.get("ltp")) is not None:
+            return sm.Quote(parse_number(pos["ltp"]), _at(pos.get("price_at"))), "SPOT", "the share's own price"
+    option_expiries = {_day(p.get("expiry")) for p in positions if str(p.get("kind") or "").upper() == "OPTION"}
+    futures = [p for p in positions if str(p.get("kind") or "").upper() == "FUTURE" and parse_number(p.get("ltp")) is not None]
+    for pos in futures:
+        if not option_expiries or option_expiries == {_day(pos.get("expiry"))}:
+            return sm.Quote(parse_number(pos["ltp"]), _at(pos.get("price_at"))), "FUTURE", "the future's price"
+    if fallback is not None:
+        return fallback[0], "SPOT", fallback[1]
+    return None, "SPOT", OTHER_EXPIRY if futures else NO_SPOT
 
 
 # ── stress lookups ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -160,10 +176,12 @@ def _sum(parts: list[float | None]) -> float | None:
 def assess(positions: list[dict], groups: list[dict], now: datetime, *, closes: dict[str, list[tuple[date, float]]],
            sectors: dict[str, dict], margins: dict[str, dict], sessions: int, cfg: dict | None = None,
            schedule=None, gap_beta: Callable[[str], tuple] | None = None, reference: str = REFERENCE,
-           event_inputs: dict | None = None) -> dict:
+           event_inputs: dict | None = None, fallbacks: dict[str, tuple[sm.Quote, str]] | None = None) -> dict:
     """The portfolio risk read. ``positions`` = the OPEN stored legs; ``groups`` = [{id, label, origin, leg_ids}] (a
     leg in none is its own); ``closes`` = {underlying: [(session, close)]}; ``sectors`` = {underlying: sector_fact};
-    ``margins`` = {account: margin block}; ``event_inputs`` = the ideas event read (None: not connected). Pure: every input is passed in."""
+    ``margins`` = {account: margin block}; ``event_inputs`` = the ideas event read (None: not connected);
+    ``fallbacks`` = {underlying: (quote, words)}: its last close, used only when no leg holds a usable price (spot_of).
+    Pure: every input is passed in."""
     cfg = cfg or sm.load_config()
     gap_beta = gap_beta or (lambda u: leg_beta({"kind": "OPTION", "underlying": u}))
     grid_cfg = cfg["stress"]
@@ -190,7 +208,7 @@ def assess(positions: list[dict], groups: list[dict], now: datetime, *, closes: 
         ids = [i for i, v in by_id.items() if v["underlying"] == root]
         legs = [by_id[i]["leg"] for i in ids]
         names = [by_id[i]["name"] for i in ids]
-        quote, kind, source = spot_of([by_id[i]["pos"] for i in ids])
+        quote, kind, source = spot_of([by_id[i]["pos"] for i in ids], (fallbacks or {}).get(root))
         row: dict[str, Any] = {"underlying": root, "legs": names, "ids": ids, "spot": quote.price if quote else None,
                                "spot_kind": kind, "spot_source": source, "quality": "MISSING", "incomplete": [],
                                "delta": None, "gamma": None, "theta_session": None, "vega": None,
@@ -482,8 +500,10 @@ class PortfolioRisk:
     the next read, never kept); the margin per account through kite_calcs.BasketMargins."""
 
     def __init__(self, tracker, book, clock=SYSTEM_CLOCK, transport: httpx.BaseTransport | None = None,
-                 margins: BasketMargins | None = None, events: Callable[..., dict] | None = None):
+                 margins: BasketMargins | None = None, events: Callable[..., dict] | None = None,
+                 last_close: Callable[[str | None, datetime, Any], dict] | None = None):
         self.tracker, self.book, self.clock, self.transport = tracker, book, clock, transport
+        self.last_close = last_close   # T-3811: trades.day_range.LastCloses (None: no last-close fallback)
         self.events = events   # T-3517: trades.strategy_workbench.ideas_event_risk in the service (None: not connected)
         self.margins = margins or BasketMargins(transport=transport)
         self._closes: dict[tuple[str, date], list[tuple[date, float]]] = {}
@@ -526,16 +546,20 @@ class PortfolioRisk:
             mine = [{**p, "account": tracked_tag(p.get("position_key"))} for p in positions
                     if (p.get("account_id") or "primary") == account]
             [block] = self.margins.annotate([{"legs": [str(p["id"]) for p in mine]}], mine)
-            out[account] = {**block["margin"], "legs": len(mine),
+            out[account] = {**block["margin"], "legs": len(mine), "account": account_meta(account),   # T-3811: its name
                             "basis": "Kite's basket margin calculation of this account's open legs now (a "
                                      "calculation; nothing is ordered)"}
         return out
 
-    def read(self, now: datetime | None = None) -> dict:
+    def read(self, now: datetime | None = None, accounts: tuple[str, ...] | None = None) -> dict:
+        """T-3811 (live 17 Nov: the card spoke of BANKNIFTY legs the Open list of account B did not show): with
+        ``accounts`` (kite_session.account_scope of the page's A / B / Both choice) only those accounts' open legs are
+        read, and the answer names them (``accounts``); None reads every account's (the old answer)."""
         now = now or self.clock.now()
         today = now.astimezone(IST).date()
         positions = [p for p in self.tracker._stored_open().values()
-                     if contract_expired(p, now, self.tracker.cfg) is None]
+                     if contract_expired(p, now, self.tracker.cfg) is None
+                     and (accounts is None or (p.get("account_id") or "primary") in accounts)]
         view = self.book.view(now)
         groups = [{"id": s["strategy_id"], "label": s.get("structure"), "origin": s.get("origin"),
                    "leg_ids": [leg["leg_ref"] for leg in s["legs"] if leg["ref_kind"] == "PERSONAL_LEG"]}
@@ -544,8 +568,31 @@ class PortfolioRisk:
         closes = self.closes_for(sorted(set(roots) | {REFERENCE}), today) if roots else {}
         sectors = self.sectors_for(roots, today) if roots else {}
         margins = self.margins_for(positions) if positions else {}
-        return assess(positions, groups, now, closes=closes, sectors=sectors, margins=margins,
-                      sessions=correlation_sessions(), event_inputs=self.event_inputs(positions, roots, now))
+        legs = {str(p.get("id")) for p in positions}
+        groups = [g for g in groups if accounts is None or any(str(i) in legs for i in g["leg_ids"])]
+        out = assess(positions, groups, now, closes=closes, sectors=sectors, margins=margins,
+                     sessions=correlation_sessions(), event_inputs=self.event_inputs(positions, roots, now),
+                     fallbacks=self.fallbacks(positions, roots, now))
+        if accounts is not None:
+            out["accounts"] = [account_meta(a) for a in accounts]
+        return out
+
+    def fallbacks(self, positions: list[dict], roots: list[str], now: datetime) -> dict[str, tuple[sm.Quote, str]]:
+        """T-3811: each underlying whose legs hold no usable price (spot_of without a fallback): its last close from
+        market-data's recorded bars (the workbench's reader), labelled with its close time. One read per such root."""
+        if self.last_close is None:
+            return {}
+        out: dict[str, tuple[sm.Quote, str]] = {}
+        schedule = None
+        for root in roots:
+            if spot_of([p for p in positions if underlying_name(p) == root])[0] is not None:
+                continue
+            if schedule is None:
+                schedule = shared_session_load()
+            close = self.last_close(root, now, schedule)
+            if close.get("price") is not None:
+                out[root] = (sm.Quote(float(close["price"]), close.get("at")), f"its last close ({close.get('label') or 'recorded bars'})")
+        return out
 
     def event_inputs(self, positions: list[dict], roots: list[str], now: datetime) -> dict | None:
         """T-3517: one event read for the open legs: their underlyings, to the last expiry, since the first entry."""
@@ -563,9 +610,14 @@ def portfolio_risk_router(engine: PortfolioRisk) -> APIRouter:
     router = APIRouter()
 
     @router.get(ROUTE)
-    async def portfolio_risk() -> dict[str, Any]:
-        """Net Greeks, concentration, one combined stress, margin now and hedge effect. Information only."""
-        return await asyncio.to_thread(engine.read)
+    async def portfolio_risk(account: str | None = Query(default=None, pattern=ACCOUNT_CHOICE_PATTERN)) -> dict[str, Any]:
+        """Net Greeks, concentration, one combined stress, margin now and hedge effect. Information only. T-3811:
+        ``account`` (a | b | both, the page's selector) reads only the chosen accounts' open legs."""
+        try:
+            ids = account_scope(account) if account is not None else None
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return await asyncio.to_thread(engine.read, None, ids)
 
     return router
 

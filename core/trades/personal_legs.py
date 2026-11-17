@@ -307,11 +307,18 @@ class LegsMixin:
             prior = pos.get("carry_in") or {}
             before = prior.get("realised_before", 0.0) if prior else 0.0
             booked = self._booked_in(pos, prior.get("day") or self._session_day(pos), overnight)
+            # T-3739: the charges of those part exits (their sale orders and the buys they closed), so a closed carried
+            # leg's net takes them off the money it booked earlier; before, only the closing day's orders were charged
+            ch_prior, ch_prior_reason = fills_basis.charges_before_of(prior or None)
+            ch_booked = fills_basis.booked_part_charges(pos, overnight, self._costs_cfg())
             pos["carry_in"] = {
                 "day": today, "from_session": self._session_day(pos), "from_leg_no": pos.get("leg_no"),
                 "overnight_quantity": overnight, "basis": "KITE_OVERNIGHT_QUANTITY",
                 # realised by this leg in earlier sessions (partial exits); today's `realised` is today's part only
-                "realised_before": None if before is None or booked is None else round(before + booked, 2)}
+                "realised_before": None if before is None or booked is None else round(before + booked, 2),
+                "charges_before": (None if ch_prior is None or ch_booked["total"] is None
+                                   else round(ch_prior + ch_booked["total"], 2)),
+                "charges_before_reason": ch_prior_reason or ch_booked["reason"]}
             pos.update(carried_into=today, leg_no=1)
             with self.repo.connect() as conn:
                 self._save(conn, pos, now)

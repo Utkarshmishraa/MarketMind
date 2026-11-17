@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from ideas.alerts import service
-from ideas.ideas import desk_action, monitor
+from ideas.ideas import desk_action, monitor_cards
 from ideas.ideas.store import IdeaStore
 
 
@@ -136,32 +136,32 @@ def _lanes(*cards):
 
 def test_the_take_transition_sounds_once_and_ready_since_is_its_first_firing(store):
     lanes = _lanes(take_card())
-    monitor._desk_actions(store, lanes, T0, writes=False)   # a GET build: nothing written, ready_since unknown
+    monitor_cards._desk_actions(store, lanes, T0, writes=False)   # a GET build: nothing written, ready_since unknown
     assert lanes["items"][0]["desk_action"] == "TAKE" and lanes["items"][0]["ready_since"] is None
     with store.connect() as conn:
         assert service.ready_alerts(conn, "2026-10-28") == {}
-    monitor._desk_actions(store, lanes, T0, writes=True)   # T-3549: the first passing pass only starts confirming
+    monitor_cards._desk_actions(store, lanes, T0, writes=True)   # T-3549: the first passing pass only starts confirming
     assert lanes["items"][0]["ready_since"] is None and lanes["items"][0]["lifecycle"]["state"] == "CONFIRMING"
     confirmed = T0 + timedelta(seconds=15)
     lanes = _lanes(take_card())
-    monitor._desk_actions(store, lanes, confirmed, writes=True)   # the second, 15 s later: confirmed, it sounds
+    monitor_cards._desk_actions(store, lanes, confirmed, writes=True)   # the second, 15 s later: confirmed, it sounds
     first = lanes["items"][0]
     assert first["ready_since"] == confirmed.isoformat() and first["ready_alert_key"]
     later = T0.replace(minute=7)
-    monitor._desk_actions(store, _lanes(take_card()), later, writes=True)   # a repeat pass: the same alert
+    monitor_cards._desk_actions(store, _lanes(take_card()), later, writes=True)   # a repeat pass: the same alert
     with store.connect() as conn:
         fired = conn.execute("SELECT COUNT(*) FROM alert_events WHERE alert_id=? AND action IN ('FIRED','REFIRED','ESCALATED')",
                              (first["ready_alert_key"],)).fetchone()[0]
         row = service.get(conn, first["ready_alert_key"])
     assert fired == 1 and row["fire_no"] == 1 and row["kind"] == "READY_TO_TAKE"
     again = _lanes(take_card())
-    monitor._desk_actions(store, again, later, writes=False)
+    monitor_cards._desk_actions(store, again, later, writes=False)
     assert again["items"][0]["ready_since"] == confirmed.isoformat()
 
 
 def test_a_watch_card_never_reports_an_alert(store):
     lanes = _lanes(take_card(liquidity__ask=110.0, liquidity__bid=109.6))
-    monitor._desk_actions(store, lanes, T0, writes=True)
+    monitor_cards._desk_actions(store, lanes, T0, writes=True)
     assert lanes["items"][0]["desk_action"] == "WATCH" and "paper" in lanes["items"][0]
     with store.connect() as conn:
         assert service.ready_alerts(conn, "2026-10-28") == {}

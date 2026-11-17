@@ -34,7 +34,7 @@ from collections import defaultdict
 from datetime import date
 from pathlib import Path
 
-from shared.contracts.option_facts import black76_implied_vol
+from shared.contracts.option_facts import black76_implied_vol, parity_forward
 
 TICK = 0.05             # NSE option tick (Rs), the price floor of a traded option
 MIN_CONTRACTS = 10      # UNCALIBRATED house value: fewer contracts in a day = THIN, kept out of the smile
@@ -73,16 +73,17 @@ def forwards(rows: list[dict], rate: float, min_contracts: int = MIN_CONTRACTS) 
     for r in rows:
         if r["instrument"].startswith("OPT") and (r["symbol"], r["expiry"]) not in out and _liquid(r, min_contracts):
             legs[(r["symbol"], r["expiry"], r["strike"])][r["option_type"]] = r
-    best: dict[tuple[str, str], tuple[float, float]] = {}
+    pairs: dict[tuple[str, str], list[tuple[float, float, float]]] = defaultdict(list)
+    day: dict[tuple[str, str], str] = {}
     for (symbol, expiry, strike), pair in legs.items():
         if "CE" in pair and "PE" in pair:
-            gap = pair["CE"]["close"] - pair["PE"]["close"]
-            if (symbol, expiry) not in best or abs(gap) < abs(best[(symbol, expiry)][1]):
-                best[(symbol, expiry)] = (strike, gap)
-    for (symbol, expiry), (strike, gap) in best.items():
-        years = years_to(next(iter(legs[(symbol, expiry, strike)].values()))["trade_date"], expiry)
-        if years > 0:
-            out[(symbol, expiry)] = (strike + math.exp(rate * years) * gap, PARITY)
+            pairs[(symbol, expiry)].append((strike, pair["CE"]["close"], pair["PE"]["close"]))
+            day[(symbol, expiry)] = pair["CE"]["trade_date"]
+    for key, rows in pairs.items():
+        # the one parity forward (T-3785), at the single pair whose closes are closest (non-simultaneous closes)
+        par = parity_forward(rows, years_to(day[key], key[1]), rate, strikes=1)
+        if par is not None:
+            out[key] = (par["forward"], PARITY)
     return out
 
 

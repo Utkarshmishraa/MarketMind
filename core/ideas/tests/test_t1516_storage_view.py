@@ -63,6 +63,17 @@ def test_storage_view_failed_copy_is_act_now_and_first():
     assert view["headline"].startswith("Act now: Nightly snapshot: the last run at 23 Oct 04:30 failed")
 
 
+def test_a_failed_external_copy_says_failed_not_never():
+    raw = body()
+    raw["backups"]["external"] = {"state": "failed", "at": "2026-10-22T23:21:50Z", "last_ok_at": "2026-10-21T23:20:00Z",
+                                  "detail": "the copy to E: failed: the drive filled up; run Copy-BackupToDrive again"}
+    row = next(r for r in sv.build_view(raw, NOW)["backups"] if r["id"] == "external")
+    assert (row["level"], row["word"]) == ("act", "Failed") and "filled up" in row["why"]
+    raw["backups"]["external"] = {"state": "none"}
+    never = next(r for r in sv.build_view(raw, NOW)["backups"] if r["id"] == "external")
+    assert (never["level"], never["word"]) == ("check", "Never")
+
+
 def test_storage_view_old_copy_is_act_now_safety_quiet_outside_session():
     raw = body()
     raw["backups"]["after_close"] = {"state": "ok", "at": "2026-10-21T15:00:00Z", "ok": True, "last_ok_at": "2026-10-21T15:00:00Z"}

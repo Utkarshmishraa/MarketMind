@@ -121,8 +121,10 @@ def test_news_event_moves_from_day_closes():
 
 
 def head(i, at, spot, expiry="2026-11-17", sym="NIFTY", pcr=1.4):
-    return {"id": i, "captured_at": f"{DAY}T{at}:00+05:30", "symbol": sym, "expiry": expiry, "spot": spot,
-            "atm": 100, "pcr": pcr, "max_pain": 100}
+    # the production archive line (market_data.archive._export_snapshots): the store's id is written as snapshot_id
+    return {"snapshot_id": i, "captured_at": f"{DAY}T{at}:00+05:30", "quote_time": None, "symbol": sym,
+            "expiry": expiry, "source": "KITE_LIVE", "spot": spot, "atm": 100, "pcr": pcr, "pcr_atm_5": None,
+            "max_pain": 100, "total_ce_oi": None, "total_pe_oi": None}
 
 
 def row(sid, k, side, oi, chg, ltp, iv=18.0):
@@ -132,9 +134,9 @@ def row(sid, k, side, oi, chg, ltp, iv=18.0):
 def test_history_rebuild_picks_the_nearest_expiry_at_or_before_each_point():
     heads = [head(1, "09:29", 100.0), head(2, "09:29", 100.0, expiry="2026-11-24"), head(3, "15:29", 103.0)]
     picks = hj.pick_snapshots(heads, ["09:30", "15:00"])
-    assert picks["NIFTY"]["points"]["09:30"]["id"] == 1
+    assert picks["NIFTY"]["points"]["09:30"]["snapshot_id"] == 1
     assert "15:00" not in picks["NIFTY"]["points"]     # review C2: a 09:29 chain is never the 15:00 read (recorder gap)
-    assert picks["NIFTY"]["last"]["id"] == 3
+    assert picks["NIFTY"]["last"]["snapshot_id"] == 3
     rows = {1: [row(1, k, s, 100, 50 if s == "PE" else 5, 10.0) for k in (95, 100, 105) for s in ("CE", "PE")]}
     prev = {("NIFTY", "2026-11-17"): {(float(k), s): 12.0 for k in (95, 100, 105) for s in ("CE", "PE")}}
     built = hj.rebuild_day(DAY, heads, rows, prev, CFG, ["09:30"])
@@ -144,6 +146,41 @@ def test_history_rebuild_picks_the_nearest_expiry_at_or_before_each_point():
     assert pos["facts"]["votes"]["pcr"] == 1               # PCR 1.4: put-heavy (the one band)
     assert pos["facts"]["buildup"]["pe"] == "Short build-up"   # premium 12 -> 10 with OI added
     assert b["mood"]["label"] == "Not enough data"         # one part only: it feeds the part's record, not the label's
+
+
+def write_archive(root, day, heads, rows):
+    """One day's folder as market_data.archive writes it: gzip JSON lines and a manifest with size + sha256."""
+    import gzip
+    import json
+
+    from file_integrity import sha256_file
+    folder = root / day
+    folder.mkdir(parents=True)
+    files = {}
+    for table, records in (("chain_snapshots", heads), ("chain_rows", rows), ("index_snapshots", [])):
+        path = folder / f"{table}.jsonl.gz"
+        with open(path, "wb") as raw, gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as gz:
+            for r in records:
+                gz.write(json.dumps(r, sort_keys=True).encode("utf-8") + b"\n")
+        files[table] = {"file": path.name, "rows": len(records), "sha256": sha256_file(path), "bytes": path.stat().st_size}
+    (folder / "manifest.json").write_text(json.dumps({"date": day, "files": files}), encoding="utf-8")
+
+
+def test_17nov_a_real_archive_day_is_rebuilt_from_its_snapshot_ids(tmp_path):
+    # 17 Nov first live run: KeyError 'id' (the archive keeps the store's id as snapshot_id; the old fake said id)
+    root = tmp_path / "archive"
+    heads = [head(11, "09:29", 100.0), head(12, "09:29", 100.0, expiry="2026-11-24"), head(13, "15:29", 103.0)]
+    rows = [{**row(sid, k, s, 100, 5, 10.0), "symbol": "NIFTY", "captured_at": f"{DAY}T09:29:00+05:30"}
+            for sid in (11, 12) for k in (95, 100, 105) for s in ("CE", "PE")]
+    write_archive(root, DAY, heads, rows)
+    store = rec.MoodStore(tmp_path / "h.sqlite3")
+    with open(tmp_path / "log.txt", "w") as log:
+        summary = hj.run(20, CFG, archive_root=root, store=store, out=log)
+    assert summary["skipped"] == [] and summary["rebuilt_days"] == [DAY] and summary["reads"] == 1
+    got = store.reads("NIFTY")
+    assert [(r["day"], r["point"], r["basis"]) for r in got] == [(DAY, "09:30", rec.REBUILT)]
+    assert got[0]["close_move_pct"] == 3.0                  # 100 at 09:29 -> 103 at the session's last snapshot
+    assert got[0]["parts"]["positioning"] is not None      # snapshot 11's chain rows were found and read
 
 
 def test_archived_days_lists_dated_folders_only(tmp_path):

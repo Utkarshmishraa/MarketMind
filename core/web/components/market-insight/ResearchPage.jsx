@@ -131,11 +131,11 @@ function sectionBody(section) {
     return <><p className={s.lead} data-lead="ideas">{section.lead}</p><p className={s.dim}>{section.note}</p></>;
   }
   if (section.id === 'ask') {
-    // T-2475: the button opens the one Ask panel (mounted by the shell) with this page's symbol
+    // T-2475: the button opens the one Ask panel (mounted by the shell) with this page's symbol. T-3813: the card's
+    // meaning line already says what Ask answers from, so the slot does not say it a second time
     return (
-      <div data-testid="research-ask-slot" data-subject={section.subject}>
-        <p className={s.dim}>{section.reason}</p>
-        <button type="button" data-testid="research-ask-open" onClick={() => openAsk(section.subject)}>Ask about {section.subject}</button>
+      <div data-testid="research-ask-slot" data-subject={section.subject} title={section.reason}>
+        <button type="button" data-testid="research-ask-open" onClick={() => openAsk(section.subject)}>Ask about {section.label || section.subject}</button>
       </div>
     );
   }

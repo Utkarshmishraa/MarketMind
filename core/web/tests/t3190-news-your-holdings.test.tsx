@@ -99,9 +99,15 @@ describe('the move with the market closed', () => {
     expect(html).not.toContain('today');
   });
 
-  it('labels Kite holdings day change with the last session off-market, from the index read', () => {
-    const {notes} = moveFacts({holdingRows: [{symbol: 'INFY', dayChangePct: 1.2}], indices: INDICES_READ, offMarket: true});
-    expect(notes.get('INFY')?.session).toBe('Fri 6 Nov');
+  it('in session takes Kite holdings day change; off-market the price read of the last session (T-3814)', () => {
+    expect(moveFacts({holdingRows: [{symbol: 'INFY', dayChangePct: 1.2}], indices: INDICES_READ}).moves.get('INFY')).toBe(1.2);
+    // live 17 Nov 08:29: Kite's holdings said 0.00 before the open; SBIN closed 1090.5 on Mon 16 Nov against 1080
+    const SBIN = {prices: [{symbol: 'SBIN', ltp: 1090.5, close: 1080, priceBasis: 'DAY_CLOSE', priceAsOf: '2026-11-16T15:29:13+05:30'}]};
+    const off = moveFacts({holdingRows: [{symbol: 'SBIN', dayChangePct: 0}], prices: SBIN, offMarket: true});
+    expect(off.moves.get('SBIN')).toBeCloseTo(0.972, 2);              // old code: 0 (Kite's holdings figure won)
+    expect(off.notes.get('SBIN')?.session).toBe('Mon 16 Nov');
+    const asked = moveFacts({holdingRows: [{symbol: 'SBIN', dayChangePct: 0}], offMarket: true});
+    expect(asked.moves.has('SBIN')).toBe(false);                      // so the page asks the price read for it
   });
 
   it('takes an index move from the index read: the last session off-market, today in session', () => {

@@ -59,7 +59,7 @@ describe('T-3527 a strategy card', () => {
     expect(between(html, 'strategy-breakevens')).toBe('25,060 at expiry');
     expect(between(html, 'strategy-pnl')).toContain('+₹900.00');
     expect(between(html, 'strategy-margin')).toContain('₹31,000.00');
-    expect(t).toContain('not the maximum loss');                                  // margin is never shown as the loss
+    expect(html).toContain('not the maximum loss');   // margin is never shown as the loss (T-3811: said once, as the margin's tooltip)
     expect(between(html, 'strategy-max-loss')).not.toContain('31,000');
     expect(t).toMatch(/Delta 31\.2 Gamma 0\.0012 Vega 210\.5 Theta \/ session −?-?380\.25/);
     expect(html).toContain('data-testid="payoff-chart"');

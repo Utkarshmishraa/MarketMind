@@ -120,6 +120,23 @@ try {
     $aside = @(Get-ChildItem -LiteralPath $clashTarget -Directory -Filter "$env:COMPUTERNAME-volume-backup-2026-11-16.replaced-*")
     Check ($aside.Count -eq 1 -and (Get-Content -LiteralPath (Join-Path $aside[0].FullName 'tracker-state\data\tracker.sqlite3') -Raw) -match 'rotten') 'the damaged folder is kept aside as .replaced-<time>'
     Check ((Get-Content -LiteralPath (Join-Path $clashFinal 'tracker-state\data\tracker.sqlite3') -Raw) -eq 'clash db' -and (Test-Path -LiteralPath (Join-Path $clashFinal 'COPIED_FROM'))) 'the final name holds the new verified copy'
+    # T-3788 (b): the moved-aside folders are named in the status (the System row reads the result line) and removed
+    # once BACKUP_REPLACED_MAX_DAYS old; 0 (the committed value) keeps them. Old code: never shown, never removed.
+    $cs = Get-Content -LiteralPath (Join-Path $clashTarget 'copy_status.json') -Raw | ConvertFrom-Json
+    Check (@($cs.replaced) -contains $aside[0].Name -and $cs.note -match 'moved aside on the drive') "the status names the moved-aside folder (got $($cs.note))"
+    $oldAside = Join-Path $clashTarget "$env:COMPUTERNAME-volume-backup-2026-10-01.replaced-$((Get-Date).AddDays(-30).ToString('yyyyMMdd'))-101010"
+    $foreign = Join-Path $clashTarget "OTHERPC-volume-backup-2026-10-01.replaced-20200101-101010"
+    New-Item -ItemType Directory -Force -Path $oldAside, $foreign | Out-Null
+    Check ((Copy-Run @('-Target', $clashTarget, '-LocalData', $clashData, '-AllowSameDrive')) -eq 0) 'a run with the committed setting passes'
+    Check ((Test-Path -LiteralPath $oldAside) -and (Test-Path -LiteralPath $foreign)) 'BACKUP_REPLACED_MAX_DAYS=0 removes no moved-aside folder'
+    $conf = Join-Path $work 'ops.conf'
+    Set-Content -LiteralPath $conf -Value "BACKUP_PARTIAL_MAX_DAYS=1`r`nBACKUP_REPLACED_MAX_DAYS=14" -Encoding ascii
+    $savedConf = $env:MM_OPS_CONF; $env:MM_OPS_CONF = $conf
+    try { $rc = Copy-Run @('-Target', $clashTarget, '-LocalData', $clashData, '-AllowSameDrive') } finally { $env:MM_OPS_CONF = $savedConf }
+    $cs = Get-Content -LiteralPath (Join-Path $clashTarget 'copy_status.json') -Raw | ConvertFrom-Json
+    Check ($rc -eq 0 -and -not (Test-Path -LiteralPath $oldAside)) 'a moved-aside folder older than BACKUP_REPLACED_MAX_DAYS is removed'
+    Check ((Test-Path -LiteralPath $aside[0].FullName) -and (Test-Path -LiteralPath $foreign)) "today's moved-aside folder and another PC's stay"
+    Check (@($cs.replaced_removed) -contains (Split-Path -Leaf $oldAside) -and $cs.note -match 'removed 14 days after') "the status says what went and when the rest go (got $($cs.note))"
 
     # a source whose file does not match its manifest: no finished copy, exit 1
     $bad = Join-Path $work 'bad-data'

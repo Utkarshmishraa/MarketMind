@@ -18,11 +18,14 @@ const share = (v) => (typeof v === 'number' ? `${fixed(v, 1)}%` : '—');
  *  holdings_at_open; every figure is the server's, read by the Trades page's own readers): "open ~+0.6% · At open ≈
  *  +₹1,234", the sentence with the range and the beta notes as the tooltip. No estimate (status not OK): null, no line.
  *  Rupees hidden on a viewer host: the implied open only. RESEARCH, advisory only. */
+// T-3811 (live 17 Nov: "open ~0.0% · At open ≈ +₹26 RESEARCH"): the line says what each number is
 export function holdingsAtOpenLine(block, {showRupees = false} = {}) {
   const lead = openWords(block);
   if (!lead) return null;
   const v = showRupees ? atOpenText(block) : null;
-  return {text: [lead, v ? v.text : null].filter(Boolean).join(' · '), tone: v?.valued ? v.tone : undefined,
+  const opening = `GIFT NIFTY points to an ${lead.replace(/^open /, 'open of ')}`;
+  const worth = v ? String(v.text).replace(/^At open ≈ /, 'your holdings ≈ ').replace(/^At open —$/, 'your holdings: not estimated') : null;
+  return {text: [opening, worth ? `${worth} then (estimate)` : null].filter(Boolean).join('; '), tone: v?.valued ? v.tone : undefined,
     title: showRupees ? atOpenBookTitle(block, {noun: 'holding'}) : `${lead} (GIFT NIFTY). Rupee values hidden on this host. Research estimate; advisory only.`};
 }
 

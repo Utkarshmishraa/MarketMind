@@ -4,7 +4,7 @@ import {isIsoDay} from '@/lib/market-calendar';
 // the request plan. No React, no fetch. Every number is Kite-derived (Insight data :8004) and never counts as
 // independent confirmation of Kite. Nothing here approves, sizes or places anything.
 import { DASH, isNum, strike as fmtStrike } from './lib/format';
-import { BUILDUP_KEYS, OI_ANALYTICS_PCR_WINDOW, buildupLabel, dataState, pcrWindowLabel, windowWords } from './lib/labels';
+import { BUILDUP_KEYS, OI_ANALYTICS_PCR_WINDOW, SYMBOLS, buildupLabel, dataState, pcrWindowLabel, windowWords } from './lib/labels';
 
 // ── structure ───────────────────────────────────────────────────────────────────────────────────────────────────────
 // T-608: `short` is the visible tab label (every question fits as a button, no sideways rail); the full question stays
@@ -132,7 +132,7 @@ export function parseDeepLink(params) {
   const index = String(get('index')).toUpperCase();
   const q = String(get('q')).toLowerCase();
   const m = /^(\d+(?:\.\d+)?)(CE|PE)$/i.exec(String(get('strike')).trim());
-  const okIndex = ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY'].includes(index) ? index : null;
+  const okIndex = SYMBOLS.includes(index) ? index : null;   // T-3799: every index of the one list, not four
   // T-1062: an alert's moment in Price vs OI (view=pvo&index=&date=YYYY-MM-DD&strike=23150[CE]&at=HH:MM)
   const date = String(get('date')), at = String(get('at')), k = /^(\d+(?:\.\d+)?)/.exec(String(get('strike')).trim());
   const pvo = String(get('view')).toLowerCase() === 'pvo' && okIndex
@@ -191,7 +191,7 @@ export function freshChip(st, data, { staleAfter = null } = {}) {
   if (st.kind === 'STALE') return chip('STALE', '◐', st.label === 'Not live' ? 'NOT LIVE' : 'STALE', age);
   if (st.kind === 'CLOSED') {
     const clock = istClock(data?.snapshot_last || data?.timestamp);
-    return chip('CLOSED', '◷', 'CLOSED', clock ? `· as of ${clock}` : '· time n/a');
+    return chip('CLOSED', '◷', 'CLOSED', clock ? `· as of ${clock}` : '· last session’s values');
   }
   if (st.kind === 'UNCHECKED') return chip('UNCHECKED', '?', 'UNCHECKED', age);
   if (st.kind === 'UNAVAILABLE') return chip('UNAVAILABLE', '○', 'UNAVAILABLE');

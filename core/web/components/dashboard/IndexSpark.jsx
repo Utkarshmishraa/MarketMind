@@ -40,14 +40,22 @@ export function useIndexSparks(symbols, live, day = null) {
   const plan = sparkReadPlan(list, live, day, client.getQueryData(['index-sparks', list, live ? day : 'closed']));
   const read = useLiveQuery({key: plan.key, enabled: list.length > 0,
     intervalMs: plan.intervalMs, staleTime: SPARK_TTL_MS,
-    queryFn: async () => Object.fromEntries(await Promise.all(list.map(async symbol => {
+    queryFn: () => readSparks(list, {live, day}) });
+  return read.data || {};
+}
+
+/** T-3799: the day lines of every index in `list`, side by side; one index whose read fails draws no line ([]) and never
+ *  takes the other indices' lines with it (with 9 indices one slow answer emptied every chart). */
+export async function readSparks(list, {live = false, day = null} = {}, get = fetch) {
+  return Object.fromEntries(await Promise.all(list.map(async symbol => {
+    try {
       const q = new URLSearchParams({symbol, interval: '5minute', range: '1D'}).toString();
-      const res = await fetch(`${serverBaseUrl()}/zerodha/candles/history?${q}`, {cache: 'no-store'});
-      if (!res.ok) throw new Error(`Index history HTTP ${res.status}`);
+      const res = await get(`${serverBaseUrl()}/zerodha/candles/history?${q}`, {cache: 'no-store'});
+      if (!res.ok) return [symbol, []];
       const body = await res.json();
       return [symbol, sparkCloses(body?.candles, {live, day})];
-    }))) });
-  return read.data || {};
+    } catch { return [symbol, []]; }   // this index draws "no day line"; the others keep theirs
+  })));
 }
 
 const endText = v => v.toLocaleString('en-IN', {minimumFractionDigits: 1, maximumFractionDigits: 1});

@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import Link from 'next/link';
+import { DataTable } from '@/components/ui';
 import s from './InsightScreen.module.css';
 import { DrawerLauncher, Facts, Fresh, Info, Seg, Term } from './parts';
 import { TEACH } from './teach';
@@ -174,24 +175,17 @@ export function OiTable({ ctx }) {
     <div className={s.oiTable}>
       <Seg label="Strike window" value={range} onChange={setRange} options={[[4, 'ATM ±4'], [10, '±10'], [20, '±20']]} />
       <OiChangeState status={oi.oi_change_status} session={ctx.session} />
-      <div className={s.tblWrap}>
-        <table className={s.tbl}>
-          {/* T-608: lots sit under the L units in the same cell (5 columns instead of 7), so the table never scrolls sideways */}
-          <thead><tr><th className={s.n}>CE ΔOI (L)</th><th className={s.n}>CE OI (L · lots)</th><th className={s.k}>Strike</th>
-            <th className={s.n}>PE OI (L · lots)</th><th className={s.n}>PE ΔOI (L)</th></tr></thead>
-          <tbody>
-            {rows.length ? rows.map(r => (
-              <tr key={r.strike} data-atm={r.is_atm ? 'true' : 'false'}>
-                <td className={s.n}>{formatOiLakh(r.ce_oi_chg, { sign: true })}</td>
-                <td className={`${s.n} ${s.shadeCe}`} style={w(r.ce_oi)}>{formatOiLakh(r.ce_oi)}<br /><span className={s.dim}>{lotsText(r.ce_oi, lotSize)}</span></td>
-                <td className={s.k}>{fmtStrike(r.strike)}{r.is_atm ? ' ATM' : ''}{r.is_max_pain ? <><br /><span className={s.dim}>max pain</span></> : null}</td>
-                <td className={`${s.n} ${s.shadePe}`} style={w(r.pe_oi)}>{formatOiLakh(r.pe_oi)}<br /><span className={s.dim}>{lotsText(r.pe_oi, lotSize)}</span></td>
-                <td className={s.n}>{formatOiLakh(r.pe_oi_chg, { sign: true })}</td>
-              </tr>
-            )) : <tr><td colSpan={5} className={s.mu}>No strike OI in the OI payload yet.</td></tr>}
-          </tbody>
-        </table>
-      </div>
+      {/* T-608: lots sit under the L units in the same cell (5 columns instead of 7). T-3793: the shared table (stacked on a
+          phone); the shading bar is the cell's value block */}
+      <DataTable label="Open positions by strike" rows={rows} rowKey={r => String(r.strike)} rowAttrs={r => ({ 'data-atm': r.is_atm ? 'true' : 'false' })}
+        empty={<p className={s.mu}>No strike OI in the OI payload yet.</p>}
+        columns={[
+          { key: 'ceChg', header: 'CE ΔOI (L)', align: 'end', render: r => formatOiLakh(r.ce_oi_chg, { sign: true }) },
+          { key: 'ceOi', header: 'CE OI (L · lots)', align: 'end', render: r => <span className={`${s.shadeBar} ${s.shadeCe}`} style={w(r.ce_oi)}>{formatOiLakh(r.ce_oi)}<br /><span className={s.dim}>{lotsText(r.ce_oi, lotSize)}</span></span> },
+          { key: 'strike', header: 'Strike', align: 'center', render: r => <>{fmtStrike(r.strike)}{r.is_atm ? ' ATM' : ''}{r.is_max_pain ? <><br /><span className={s.dim}>max pain</span></> : null}</> },
+          { key: 'peOi', header: 'PE OI (L · lots)', align: 'end', render: r => <span className={`${s.shadeBar} ${s.shadePe}`} style={w(r.pe_oi)}>{formatOiLakh(r.pe_oi)}<br /><span className={s.dim}>{lotsText(r.pe_oi, lotSize)}</span></span> },
+          { key: 'peChg', header: 'PE ΔOI (L)', align: 'end', render: r => formatOiLakh(r.pe_oi_chg, { sign: true }) },
+        ]} />
       <p className={s.caveat}>Shading is proportional to OI. ΔOI {change}. Lots = units ÷ {lotSize ?? 'lot size (not reported)'}.</p>
     </div>
   );
@@ -216,11 +210,11 @@ export function Q2View({ ctx }) {
   ];
   const mirrorEmpty = data.atm?.error && !entry ? `Could not load the ATM ±2 rows for ${ctx.symbol}.` : 'no strikes near the price yet';
   const cell = (leg, sideName, r) => (
-    <td data-cell={sideName} data-strike={r.strike}
+    <span data-strike={r.strike}
       title={`${fmtStrike(r.strike)} ${sideName}: OI ${leg?.oi_formatted || lakhs(leg?.oi)} (${lotsText(leg?.oi, lotSize)}), ΔOI ${leg?.oi_chg_formatted || DASH}, LTP ${exactMoney(leg?.ltp, { digits: 1 })}${leg?.reading ? ` · ${leg.reading}` : ''}`}>
       <span className={s.glyph} aria-hidden="true">{BUILDUP_GLYPH[leg?.buildup] || BUILDUP_GLYPH.UNCLASSIFIED}</span> <BuildupPill value={leg?.buildup} side={sideName} />
       <span className={s.cellSub}>OI {leg?.oi_formatted || lakhs(leg?.oi)} · Δ {leg?.oi_chg_formatted || DASH}</span>
-    </td>
+    </span>
   );
   return (
     <View answer={<AnswerCard id="q2" ctx={ctx} facts={facts} drawers={['lab', 'smartOi']} query={data.atm} />} side={
@@ -239,19 +233,16 @@ export function Q2View({ ctx }) {
       <MiCard name="buildup" title={`Build-up near the money · ATM ±2 · ${windowText}`} st={cardState(data.atm, ctx)} data={entry || data.atm?.data} staleAfter={ctx.staleAfter}
         info={`Counts: calls ${countsWords(counts.ce)}; puts ${countsWords(counts.pe)}. ΔOI ${windowText}. Build-up fits, not proof.`}>
         <div className={s.bgrid} data-viz="buildup-grid">
-          <table className={s.tbl}>
-            <thead><tr><th>CE</th><th className={s.k}>Strike</th><th>PE</th><th className={s.n}>Strike PCR</th></tr></thead>
-            <tbody>
-              {rows.length ? rows.map(r => (
-                <tr key={r.strike} data-atm={r.strike === entry?.atm_strike ? 'true' : 'false'}>
-                  {cell(r.call, 'CE', r)}
-                  <td className={s.k}>{fmtStrike(r.strike)}{r.step_tag ? <span className={s.dim}> {r.step_tag}</span> : null}</td>
-                  {cell(r.put, 'PE', r)}
-                  <td className={s.n}>{fixed(r.strike_pcr, 2)}</td>
-                </tr>
-              )) : <tr><td colSpan={4} className={s.mu}>No ATM ±2 rows for {ctx.symbol} yet{entry?.reason ? `: ${entry.reason}` : ''}.</td></tr>}
-            </tbody>
-          </table>
+          {/* T-3793: the shared table (stacked on a phone); each side's cell keeps its glyph, word and OI line */}
+          <DataTable label={`Build-up near the money · ${ctx.symbol}`} rows={rows} rowKey={r => String(r.strike)}
+            rowAttrs={r => ({ 'data-atm': r.strike === entry?.atm_strike ? 'true' : 'false' })}
+            empty={<p className={s.mu}>No ATM ±2 rows for {ctx.symbol} yet{entry?.reason ? `: ${entry.reason}` : ''}.</p>}
+            columns={[
+              { key: 'ce', header: 'CE', cellData: { 'data-cell': 'CE' }, render: r => cell(r.call, 'CE', r) },
+              { key: 'strike', header: 'Strike', align: 'center', render: r => <>{fmtStrike(r.strike)}{r.step_tag ? <span className={s.dim}> {r.step_tag}</span> : null}</> },
+              { key: 'pe', header: 'PE', cellData: { 'data-cell': 'PE' }, render: r => cell(r.put, 'PE', r) },
+              { key: 'pcr', header: 'Strike PCR', align: 'end', render: r => fixed(r.strike_pcr, 2) },
+            ]} />
           <div className={s.legend}>{Object.entries(BUILDUP_GLYPH).map(([k, g]) => <span key={k}>{g} {BUILDUP_WORD[k].toLowerCase()}</span>)}</div>
         </div>
       </MiCard>
@@ -420,24 +411,18 @@ export function RefView({ ctx }) {
       </MiCard>}>
       <MiCard name="rules" className={s.grow1} title="Rule readings · ATM ±2" st={cardState(data.atm, ctx)} data={entry || data.atm?.data} staleAfter={ctx.staleAfter}
         info={`${SCORE_NOTE} No measured edge; a match is a condition.${entry?.top_recommendation?.label ? ` Top: ${entry.top_recommendation.strike || ''} (${entry.top_recommendation.label}).` : ''}`}>
-        <div className={`${s.tblWrap} ${s.fillTable} ${s.ruleTable}`}>
-          <table className={s.tbl} data-viz="rules">
-            <colgroup><col style={{ width: '24%' }} /><col style={{ width: '32%' }} /><col style={{ width: '18%' }} /><col style={{ width: '26%' }} /></colgroup>
-            <thead><tr><th>Strike</th><th>Reading</th><th className={s.n}>Score</th><th>Band</th></tr></thead>
-            <tbody>
-              {rows.length ? rows.map(r => {
-                const hit = r.signal?.action && r.signal.action !== 'NEUTRAL';
-                return (
-                  <tr key={r.strike} title={`${hit ? `${RULE_MATCH}: ${patternText(r.signal, fmtStrike(r.strike))}` : 'No rule met'} · ${r.signal?.reason || DASH}`}>
-                    <td title={`${fmtStrike(r.strike)}${r.step_tag ? ` ${r.step_tag}` : ''}`}>{fmtStrike(r.strike)}{r.step_tag ? <span className={s.dim}> {r.step_tag}</span> : null}</td>
-                    <td title={hit ? patternName(r.signal.action) : 'No rule met'}>{hit ? patternName(r.signal.action) : 'No rule met'}</td>
-                    <td className={s.n} title={isNum(r.signal?.tqs_score) ? `score ${r.signal.tqs_score} of 100` : undefined}>{isNum(r.signal?.tqs_score) ? `${r.signal.tqs_score} /100` : DASH}</td>
-                    <td title={bandText(r)}>{bandText(r)}</td>
-                  </tr>
-                );
-              }) : <tr><td colSpan={4} className={s.mu}>No rule readings yet.</td></tr>}
-            </tbody>
-          </table>
+        {/* T-3793: the shared table (stacked on a phone), no fixed column widths and no sideways box of its own */}
+        <div data-viz="rules">
+          <DataTable label={`Rule readings · ${ctx.symbol}`} rows={rows} rowKey={r => String(r.strike)}
+            rowAttrs={r => { const hit = r.signal?.action && r.signal.action !== 'NEUTRAL';
+              return { title: `${hit ? `${RULE_MATCH}: ${patternText(r.signal, fmtStrike(r.strike))}` : 'No rule met'} · ${r.signal?.reason || DASH}` }; }}
+            empty={<p className={s.mu}>No rule readings yet.</p>}
+            columns={[
+              { key: 'strike', header: 'Strike', render: r => <span title={`${fmtStrike(r.strike)}${r.step_tag ? ` ${r.step_tag}` : ''}`}>{fmtStrike(r.strike)}{r.step_tag ? <span className={s.dim}> {r.step_tag}</span> : null}</span> },
+              { key: 'reading', header: 'Reading', render: r => { const hit = r.signal?.action && r.signal.action !== 'NEUTRAL'; return hit ? patternName(r.signal.action) : 'No rule met'; } },
+              { key: 'score', header: 'Score', align: 'end', render: r => (isNum(r.signal?.tqs_score) ? <span title={`score ${r.signal.tqs_score} of 100`}>{r.signal.tqs_score} /100</span> : DASH) },
+              { key: 'band', header: 'Band', render: r => bandText(r) },
+            ]} />
         </div>
       </MiCard>
       <MiCard name="more" title="Reference folds" st={decSt} data={d} staleAfter={ctx.staleAfter}

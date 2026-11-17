@@ -12,6 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import next from 'next';
 import { createPeerStamp } from './lib/peer-trust.mjs';
+import { WEB_LOG_KEY, cleanPath, createWebLog } from './lib/server-log.mjs';
 
 function option(names, fallback) {
   const args = process.argv.slice(2);
@@ -33,15 +34,28 @@ const stamp = createPeerStamp({
   readRoutes: () => fs.readFileSync('/proc/net/route', 'utf8'),
 });
 
+// T-3807 (owner 17 Nov 2026: "web is not showing any logs"): the web server's own lines in docker logs (lib/server-log.mjs):
+// start-up, each failed or slow page / read / proxied call (route, status, time; never a query, body or cookie), one
+// summary per 5 minutes. Next's server code (instrumentation.js) reaches the same instance through globalThis.
+const log = createWebLog();
+globalThis[WEB_LOG_KEY] = log;
+setInterval(() => {
+  try { log.sweep(); } catch { /* a log summary never stops the server */ }
+}, 30000).unref();
+
 await app.prepare();
 const server = http.createServer((req, res) => {
   stamp(req);
   handle(req, res).catch((error) => {
-    process.stderr.write(`web server: request failed: ${error && error.stack ? error.stack : error}\n`);
+    log.line('WARN', `A request could not be answered: ${cleanPath(req.url)} (${(error && error.name) || 'Error'}); it was answered 500`);
+    // review 17 Nov (B1): the stack stays in docker logs, under the plain line
+    process.stderr.write(`    ${String((error && error.stack) || error).split('\n').slice(0, 12).join('\n    ')}\n`);
     if (!res.headersSent) res.statusCode = 500;
     res.end();
   });
 });
+// T-3807: every request is timed from before Next sees it (prepended); only failed, slow or abandoned ones are said
+server.prependListener('request', (req, res) => log.track(req, res));
 const upgrade = typeof app.getUpgradeHandler === 'function' ? app.getUpgradeHandler() : null;
 if (upgrade) {
   server.on('upgrade', (req, socket, head) => {
@@ -50,7 +64,7 @@ if (upgrade) {
   });
 }
 server.listen(port, hostname, () => {
-  process.stdout.write(`MarketMind web ready on http://${hostname}:${port}\n`);
+  log.started({ build: process.env.MARKETMIND_BUILD_SHA, hostname, port });
 });
 for (const signal of ['SIGTERM', 'SIGINT']) {
   process.once(signal, () => {

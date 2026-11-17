@@ -263,7 +263,7 @@ def resolve_token(symbol: str, exchange_hint: str = "") -> int | None:
 # The Live chart v2 "Premium" view asks for an option/future by its Kite tradingsymbol (the Tracker leg's
 # ``tradingsymbol``, e.g. NIFTY26O1325200CE weekly, NIFTY26OCT25200CE monthly, NIFTY26OCTFUT) plus, when known, its
 # exchange (NFO / BFO). Equity resolution (holdings snapshot + NSE/BSE EQ cache) cannot see these, so the token comes
-# from Kite's per-exchange instrument dump, loaded through broker_positions.instruments_for (the same loader the
+# from Kite's per-exchange instrument dump, loaded through instrument_catalogue.instruments_for (the same loader the
 # personal-positions read uses; cached in-process per IST day, so a chart request adds no Kite call once the dump
 # is loaded that day, and the first one of the day adds exactly one GET /instruments/{exchange}).
 #
@@ -302,12 +302,12 @@ def _derivative_exchanges(symbol: str, exchange_hint: str) -> list[str]:
 
 
 def _load_instruments(exchange: str, api_key: str, access_token: str) -> dict[int, dict]:
-    """Kite's instrument dump for one exchange via broker_positions.instruments_for (per-IST-day cache, shared Kite
+    """Kite's instrument dump for one exchange via instrument_catalogue.instruments_for (per-IST-day cache, shared Kite
     limiter). {} when Kite could not be read. KiteSessionInvalid propagates."""
     import httpx
-    from src.services import broker_positions as bp
+    from src.services import broker_positions as bp, instrument_catalogue
     with httpx.Client(timeout=bp._timeout()) as client:
-        return bp.instruments_for(client, exchange, {})
+        return instrument_catalogue.instruments_for(client, exchange, {})
 
 
 def _symbol_index(exchange: str, rows: dict[int, dict]) -> dict[str, int]:

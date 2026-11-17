@@ -15,7 +15,7 @@ import {
 import { ageText } from '../lib/ist-format.js';
 import { glossaryFor } from '../lib/glossary.js';
 import { DASHBOARD_KPI_HELP } from '../components/dashboard/template.js';
-import { buildView, DashboardView, dashboardCards } from '../components/dashboard/Dashboard.jsx';
+import { buildView, DashboardView, dashboardCards, indexBlockCards, INDEX_BLOCK } from '../components/dashboard/Dashboard.jsx';
 import { LAYOUT } from '../lib/ui-layout.js';
 import { dashboardKpis } from '../components/dashboard/template.js';
 import { DashboardPrint } from './dashboard-print.jsx';
@@ -441,9 +441,9 @@ describe('one canonical dashboard', () => {
 // (NIFTY 50 today, Bank NIFTY today, Events), then info (Sectors, Biggest moves, Heatmap, the phase card).
 // T-1765 keeps the heatmap wide beside one-column cards on the grids layout.json lists.
 describe('T-2507 Dashboard cards in urgency order (act now, watch, info)', () => {
-  const ACT = ['desk'], WATCH = ['n50', 'bank', 'every-index', 'events', 'provisional'], INFO = ['sectors', 'moves', 'heat', 'phase'];
+  const ACT = ['desk'], WATCH = ['every-index', 'events', 'provisional'], INFO = ['phase'];
   const level = id => (ACT.includes(id) ? 0 : WATCH.includes(id) ? 1 : INFO.includes(id) ? 2 : 3);
-  it('puts every watch card before every info card, the heatmap after NIFTY 50 today, on every grid and phase', () => {
+  it('puts every watch card before every info card on every grid and phase; the index cards are not grid cards', () => {
     const view = buildView(inputs(ist(D, '11:00:00')));
     expect(view.desk.count + view.desk.watching, 'the fixture has ideas in the Desk queue').toBeGreaterThan(0);
     for (const cols of [null, 1, 2, 3, 4]) for (const pagePhase of ['preopen', 'session', 'closed']) {
@@ -452,18 +452,22 @@ describe('T-2507 Dashboard cards in urgency order (act now, watch, info)', () =>
       expect(ids.every(id => level(id) < 3), `${at}: ${ids}`).toBe(true);
       expect(ids.map(level), `${at}: ${ids}`).toEqual([...ids.map(level)].sort((a, b) => a - b));
       expect(ids[0], at).toBe('desk');
-      for (const id of ['n50', 'bank', 'events', 'sectors', 'moves']) expect(ids.indexOf(id), `${at}: ${id} before the heatmap`).toBeLessThan(ids.indexOf('heat'));
+      for (const id of INDEX_BLOCK) expect(ids, `${at}: ${id} is in the index block`).not.toContain(id);
     }
   });
-  it('T-2507 Y (design 8.2): the bank index card is "Bank NIFTY today" in plain words, never the feed name "NIFTY BANK"', () => {
-    const cards = dashboardCards({view: buildView(inputs(ist(D, '11:00:00'))), ui, set, universe, cols: 3});
-    expect(cards.find(c => c.id === 'bank').title).toBe('Bank NIFTY today');
-    expect(cards.find(c => c.id === 'n50').title).toBe('NIFTY 50 today');
+  // T-3799 (owner 17 Nov 2026: "select the index at top then scroll to the bottom to see the heatmap"): the chosen
+  // index's day, moves, sectors and heatmap sit together in the index block with the switcher, before the grid
+  it('T-3799: the index block holds the chosen index\'s day, moves and heatmap, titled with its plain name', () => {
+    const view = buildView(inputs(ist(D, '11:00:00'), {ui: {...ui, index: 'BANKNIFTY'}}));
+    const cards = indexBlockCards({view, ui: {...ui, index: 'BANKNIFTY'}, set, universe});
+    expect(cards.map(c => c.id).filter(id => id !== 'sectors')).toEqual(['index-today', 'moves', 'heat']);
+    expect(cards[0].title).toBe('Bank NIFTY today');   // plain words, never the feed name "NIFTY BANK"
+    expect(buildView(inputs(ist(D, '11:00:00'))).chosen.symbol).toBe('NIFTY');
   });
-  it('T-3663: the heatmap is a full-width row (layout.json grid.fullRow), never a sized grid card', () => {
-    const cards = dashboardCards({view: buildView(inputs(ist(D, '11:00:00'))), ui, set, universe});
-    expect(LAYOUT.grid.fullRow).toContain('heat');
-    expect(cards.find(c => c.id === 'heat').w).toBeUndefined();
+  it('T-3663 / T-3799: the heatmap is never a sized grid card', () => {
+    const view = buildView(inputs(ist(D, '11:00:00')));
+    expect(dashboardCards({view, ui, set, universe}).find(c => c.id === 'heat')).toBeUndefined();
+    expect(indexBlockCards({view, ui, set, universe}).find(c => c.id === 'heat').w).toBeUndefined();
     expect(LAYOUT.dashboardHeat.byCols).toBeUndefined();
   });
 });
@@ -479,10 +483,10 @@ describe('teaching and phone', () => {
     for (const term of ['Stocks up / down', 'Previous close', 'Opening gap', 'Day range', 'Frozen (closing auction)']) expect(glossary).toContain(term);
     expect(glossary).not.toMatch(/max pain|PCR|OI build|CHASE|India VIX/i);
   });
-  it('phone: section buttons Indices / Movers / Events jump to the stacked cards', () => {
+  it('phone: section buttons Index / Heatmap / Events jump to the stacked cards (T-3799: the index block first)', () => {
     const html = renderToStaticMarkup(<DashboardView view={buildView(inputs(ist(D, '11:00:00')))} ui={ui} set={set} universe={universe} now={ist(D, '11:00:00')} />);
     expect(html).toMatch(/aria-label="Home sections"/);
-    expect(text(html)).toMatch(/Indices Movers Events/);
+    expect(text(html)).toMatch(/Index Heatmap Events/);
   });
   it('T-2173 phone: no swipe hint (the KPI tiles wrap, nothing scrolls sideways)', () => {
     const html = renderToStaticMarkup(<DashboardView view={buildView(inputs(ist(D, '11:00:00')))} ui={ui} set={set} universe={universe} now={ist(D, '11:00:00')} />);
@@ -573,11 +577,14 @@ describe('T-2507 the Dashboard cards (design 8.2)', () => {
   it('urgency order: Trade ideas, then the watch cards (indices, events), then the information cards', () => {
     const view = withPlan('11:00:00').view;
     const ids = dashboardCards({ view, ui, set, universe, cols: 2 }).map(c => c.id);
-    expect(ids).toEqual(['desk', 'n50', 'bank', 'every-index', 'events', 'provisional', 'sectors', 'moves', 'heat', 'phase']);
+    expect(ids).toEqual(['desk', 'every-index', 'events', 'provisional', 'phase']);
+    // T-3799: the chosen index's cards lead the page in the index block (sectors only with more than one sector)
+    expect(indexBlockCards({ view, ui, set, universe }).map(c => c.id)).toEqual(['index-today', 'moves', 'sectors', 'heat']);
   });
   it('the index cards mark yesterday\'s high and low and today\'s open on the range bar', () => {
     const { html } = withPlan('11:00:00');
-    const n50 = html.slice(html.indexOf('data-card="n50"'), html.indexOf('data-card="bank"'));
+    const n50 = html.slice(html.indexOf('data-card="index-today"'), html.indexOf('data-card="moves"'));
+    expect(n50).toContain('NIFTY 50 today');
     expect(n50).toContain('data-testid="yesterday-high"');
     expect(n50).toContain('data-testid="yesterday-low"');
     expect(n50).toContain('data-testid="open-marker"');
@@ -597,7 +604,7 @@ describe('T-2507 the Dashboard cards (design 8.2)', () => {
 describe('T-2507 the phase card (design 8.2 / 8.6)', () => {
   const plan = planBody();
   it('before the open: Morning brief with the trend and yesterday\'s result (no calendar, sectors, movers, PCR, VIX)', () => {
-    expect(phaseCardView(at('08:55:00'), plan)).toMatchObject({ title: 'Morning brief', lines: ['Market trend: Trend up', 'Ideas yesterday +1.50 R · 2 reached Target 1 · 1 hit the stop'] });
+    expect(phaseCardView(at('08:55:00'), plan)).toMatchObject({ title: 'Morning brief', lines: ['Market trend: Trend up.', "Yesterday's ideas made +1.50 R in total; 2 reached their first target and 1 hit their stop first."] });
     const t = text(withPlan('08:55:00').html);
     expect(t).not.toMatch(/Key levels|Today’s calendar|Top movers|India VIX|PCR|F&O ban list/);
   });
@@ -613,7 +620,7 @@ describe('T-2507 the phase card (design 8.2 / 8.6)', () => {
         { label: 'max pain', value: 24400, text: '24,400', source: 'KITE_CLOSED', as_of: '2026-10-07T15:40:01+05:30' }] } },
     });
     const v = phaseCardView(at('09:07:00'), pre);
-    expect(v.lines.slice(0, 4)).toEqual(['Market trend: Trend up', 'NIFTY previous close 23,960.6 (close of 7 Oct)',
+    expect(v.lines.slice(0, 4)).toEqual(['Market trend: Trend up.', 'NIFTY previous close 23,960.6 (close of 7 Oct)',
       'NIFTY OI walls: resistance 25,000 · support 24,000 (close of 7 Oct)', 'NIFTY max pain 24,400 (close of 7 Oct)']);
     const { view, html } = page(ist(D, '09:07:00'), { plan: { data: pre, error: '' } });
     expect(dashboardKpis(view).map(k => k.id)).not.toContain('trend');   // old: a "Market trend" KPI tile before the open
@@ -631,7 +638,7 @@ describe('T-2507 the phase card (design 8.2 / 8.6)', () => {
     expect(dashboardKpis(live.view).map(k => k.id)).toContain('trend');
   });
   it('in the session: Yesterday\'s result, one line', () => {
-    expect(phaseCardView(at('11:00:00'), plan)).toMatchObject({ title: 'Yesterday\'s result', lines: ['Ideas yesterday +1.50 R · 2 reached Target 1 · 1 hit the stop'] });
+    expect(phaseCardView(at('11:00:00'), plan)).toMatchObject({ title: 'Yesterday\'s result', lines: ["Yesterday's ideas made +1.50 R in total; 2 reached their first target and 1 hit their stop first."] });
   });
   it('after the close: Evening recap, market only, with Ideas today and Add evening notes (no Ideas / Hits / Stops / Total R)', () => {
     const v = phaseCardView(at('18:00:00'), { ...plan, evening_recap: { ...plan.evening_recap, visible: true } });
@@ -655,16 +662,16 @@ describe('T-2507 the phase card (design 8.2 / 8.6)', () => {
 // Old code: the page drew no card until every read had answered (cardsPending -> []), and the desk card was missing at 0.
 describe('T-2555 the Dashboard fixed cards while its reads are pending', () => {
   const WAIT = { data: null, error: '' };
-  it('draws desk, NIFTY 50, Bank NIFTY and Events in their final order, each with a loading state', () => {
+  it('draws desk, Every index and Events in their final order, each with a loading state; the index day card too', () => {
     const view = buildView(inputs(ist(D, '11:42:07'), { monitor: WAIT, plan: WAIT, insight: WAIT }));
     expect(view.cardsPending).toBe(true);
     const pending = dashboardCards({ view, ui, set, universe, pending: true });
-    expect(pending.map(c => c.id)).toEqual(['desk', 'n50', 'bank', 'every-index', 'events']);
+    expect(pending.map(c => c.id)).toEqual(['desk', 'every-index', 'events']);
     for (const c of pending) expect(renderToStaticMarkup(<>{c.body}</>), c.id).toMatch(/role="status"|aria-busy/);
-    // the answered page keeps the same first four in the same order, then the info cards
+    expect(renderToStaticMarkup(<>{indexBlockCards({ view, ui, set, universe })[0].body}</>)).toMatch(/role="status"|aria-busy/);
+    // the answered page keeps the same first three in the same order, then the info cards
     const done = dashboardCards({ view: buildView(inputs(ist(D, '11:42:07'))), ui, set, universe });
-    expect(done.map(c => c.id).slice(0, 5)).toEqual(['desk', 'n50', 'bank', 'every-index', 'events']);
-    expect(done.map(c => c.id)).toEqual(expect.arrayContaining(['sectors', 'moves', 'heat']));
+    expect(done.map(c => c.id).slice(0, 3)).toEqual(['desk', 'every-index', 'events']);
   });
   it('the live page draws the pending cards one frame after it mounts (never in the placeholder frame)', () => {
     const view = buildView(inputs(ist(D, '11:42:07'), { monitor: WAIT, plan: WAIT }));
@@ -677,7 +684,7 @@ describe('T-3167: ideas held to the next open on the phase card', () => {
   it('sums the held ideas in one line under the GIFT NIFTY line, and nothing when none is held', () => {
     const phase = {id: 'PREOPEN', date: '2026-11-10'};
     const plan = {held_overnight: {rows: [{line: 'NIFTY 24500 CE, held to the open: GIFT NIFTY points to an open about +0.6%, with this idea', gap_side: 'with'}]}};
-    const gift = {status: 'OK', line: 'GIFT NIFTY implies open ~+0.6%'};
+    const gift = {status: 'OK', line: 'GIFT NIFTY implies open ~+0.6%'};   // no estimate fields: the served words
     const lines = phaseCardView(phase, plan, gift).lines;
     expect(lines[0]).toBe(gift.line);
     expect(lines[1]).toBe('Held overnight 1: 1 with the GIFT NIFTY open · NIFTY 24500 CE');

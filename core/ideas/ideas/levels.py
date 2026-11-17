@@ -475,7 +475,7 @@ async def latest_signal_plan(service, tradingsymbol: str, side: str) -> dict:
     plan for a contract, for the Tracker's plan recheck. ACTIVE = {status ACTIVE, idea_id, stop, targets, signal_at,
     levels_at}; NO_SIGNAL when no open idea is on this contract and side; UNAVAILABLE when the store cannot be read
     (the Tracker then keeps its levels). Read-only."""
-    from ideas.ideas.picks import OPEN_STATUSES
+    from ideas.ideas.picks_rows import OPEN_STATUSES
     store = getattr(service, "store", None)
     base = {"tradingsymbol": str(tradingsymbol or "").upper(), "side": str(side or "").upper(), "rule": SIGNAL_PLAN_RULE,
             "as_of": clk.now().isoformat()}
