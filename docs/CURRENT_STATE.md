@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `be5f25bf` | 17 Nov 16:18 IST | deploy/gate of be5f25bf, check passed |
-| broker | `be5f25bf` | 17 Nov 16:18 IST | deploy/gate of be5f25bf, check passed |
-| collector | `be5f25bf` | 17 Nov 16:21 IST | deploy collector be5f25bf, check passed |
-| ideas | `be5f25bf` | 17 Nov 16:18 IST | deploy/gate of be5f25bf, check passed |
-| jobs | `5eea7cac` | 17 Nov 22:32 IST | deploy/gate of 5eea7cac, check passed |
-| market-data | `be5f25bf` | 17 Nov 16:18 IST | deploy/gate of be5f25bf, check passed |
-| trades | `be5f25bf` | 17 Nov 16:18 IST | deploy/gate of be5f25bf, check passed |
-| web | `be5f25bf` | 17 Nov 16:18 IST | deploy/gate of be5f25bf, check passed |
+| ai | `34e7e346` | 18 Nov 04:18 IST | deploy/gate of 34e7e346, check passed |
+| broker | `34e7e346` | 18 Nov 04:18 IST | deploy/gate of 34e7e346, check passed |
+| collector | `34e7e346` | 18 Nov 04:19 IST | deploy collector 34e7e346, check passed |
+| ideas | `34e7e346` | 18 Nov 04:18 IST | deploy/gate of 34e7e346, check passed |
+| jobs | `34e7e346` | 18 Nov 04:18 IST | deploy/gate of 34e7e346, check passed |
+| market-data | `34e7e346` | 18 Nov 04:18 IST | deploy/gate of 34e7e346, check passed |
+| trades | `34e7e346` | 18 Nov 04:18 IST | deploy/gate of 34e7e346, check passed |
+| web | `34e7e346` | 18 Nov 04:18 IST | deploy/gate of 34e7e346, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 18 Nov 04:19 IST · `34e7e346` · collector deployed, check passed · collector at 34e7e346; no ticket names this commit
+- 18 Nov 04:18 IST · `34e7e346` · deployed, check passed · T-3647, T-3738, T-3745, T-3824, T-3837, T-3847, T-3849, T-3877, T-3889, T-3942, T-3944, T-3976, T-4037, T-4043, T-4045, T-4050, T-4051, T-4052, T-4054, T-4059, T-4064, T-4065, T-4079
 - 17 Nov 22:32 IST · `5eea7cac` · deployed (jobs), check passed · jobs at 5eea7cac; no ticket names this commit
 - 17 Nov 22:03 IST · `400a7377` · deployed (jobs), check passed · T-4031, T-4049, T-4058, T-4063, T-4066, T-4071
 - 17 Nov 16:21 IST · `be5f25bf` · collector deployed, check passed · collector at be5f25bf; no ticket names this commit
-- 17 Nov 16:18 IST · `be5f25bf` · deployed, check passed · T-3806, T-3860, T-3862, T-3863, T-3864, T-3882, T-3916, T-3936, T-3948, T-3949, T-3951, T-3982, T-4025, T-4027, T-4030, T-4041, T-4042, T-4056
-- 17 Nov 15:03 IST · `aaaedec2` · partial: deployed web, trades; waiting for after the session: broker, market-data · broker,market-data at aaaedec2; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (133):

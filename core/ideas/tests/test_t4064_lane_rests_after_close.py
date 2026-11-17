@@ -244,3 +244,11 @@ def test_an_app_deploy_during_the_rest_does_not_wake_the_collector(tmp_path, cap
     awake.write_text(json.dumps({"session": "2026-10-30", "since": "2026-10-30T12:40:00+00:00", "by": "mm start"}),
                      encoding="utf-8")
     assert collector_state.resting(friday, reader="t", state_dir=tmp_path) is False
+
+
+def test_the_rest_line_after_midnight_names_the_session_that_comes_next_not_the_one_after():
+    # Live 18 Nov 04:15 IST: the line said "until the next session (Thu 19 Nov)" while the next session was that very day
+    # (Wed 18 Nov): the line counted from today's date instead of from the session the lane rests after.
+    lane = LiveLane(Service(t(4, 15, day=date(2026, 11, 18))))
+    words = lane._rest_words(t(4, 15, day=date(2026, 11, 18)), DAY, t(15, 42))
+    assert "until the next session (Wed 18 Nov)" in words and "Thu 19 Nov" not in words

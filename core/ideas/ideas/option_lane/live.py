@@ -172,7 +172,7 @@ class LiveLane:
         if day is None:
             return ("Market calendar does not confirm today's session: the options lane, its My strategies scan and the "
                     "re-check of sent alerts wait, with no reads, until it does")
-        nxt = shared.session.next_session(at.astimezone(IST).date(), schedule=self._schedule())
+        nxt = shared.session.next_session(day, schedule=self._schedule())   # the one after the session it rests after (at 04:15 on a session day that is today, not tomorrow)
         run = signal_hold.HOLDS.get(signal_hold.RUN_KEY) or {}
         sent = sum(1 for key, row in signal_hold.HOLDS.items()
                    if key != signal_hold.RUN_KEY and row.get("session") == day.isoformat())
