@@ -1,12 +1,12 @@
-/* T-3801 Research > Jump risk and Companies: small layout only; cards, tables and tokens come from the shared layout.
-   Everything reflows by the card's own width, so a phone never scrolls sideways. */
-.tag { margin-left: 4px; font-size: var(--f11, var(--f12)); vertical-align: middle; }
-.pick { padding: 0 4px; min-height: 0; font: inherit; text-align: start; white-space: normal; }
+/* T-3801 Research > Jump risk and Companies: small layout only; cards, tables and tokens come from the shared layout
+   (spacing from the one scale --sp1..--sp6). Everything reflows by the card's own width, so a phone never scrolls sideways. */
+.tag { margin-left: var(--sp2); font-size: var(--f11, var(--f12)); vertical-align: middle; }
+.pick { padding: 0 var(--sp2); min-height: 0; font: inherit; text-align: start; white-space: normal; }
 .pick[aria-pressed='true'] { font-weight: 700; }
-.empty { display: grid; gap: 8px; min-width: 0; }
-.list { margin: 0; padding-left: 16px; font-size: var(--f12); color: var(--text); }
-.list li + li { margin-top: 3px; }
-.heading { margin: 8px 0 3px; font-size: var(--f12); font-weight: 600; color: var(--text); }
-.search { box-sizing: border-box; width: 100%; max-width: 320px; min-width: 0; padding: 2px 6px; border: 1px solid var(--line);
+.empty { display: grid; gap: var(--sp4); min-width: 0; }
+.list { margin: 0; padding-left: var(--sp6); font-size: var(--f12); color: var(--text); }
+.list li + li { margin-top: var(--sp1); }
+.heading { margin: var(--sp4) 0 var(--sp1); font-size: var(--f12); font-weight: 600; color: var(--text); }
+.search { box-sizing: border-box; width: 100%; max-width: 320px; min-width: 0; padding: var(--sp1) var(--sp3); border: 1px solid var(--line);
   border-radius: var(--r-control); background: var(--panel); color: var(--text); font: inherit; }
 .quote { color: var(--muted); font-style: italic; }
