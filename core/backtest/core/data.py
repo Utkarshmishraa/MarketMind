@@ -1183,6 +1183,8 @@ class FoLots:
         for e, f, n, derived in self.rows.get(symbol) or ():
             if f <= session <= e:
                 live[e] = (n, derived)   # rows are in file-day order: a later revision of the same contract wins
+        if expiry in live and live[expiry][0] <= 0:
+            return None   # T-3806 review S2: the contract's own lot is UNKNOWN; never another expiry's (a revision month)
         live = {e: v for e, v in live.items() if v[0] > 0}
         if not live:
             return None
@@ -1237,13 +1239,14 @@ def _option_header(path: Path) -> dict:
 
 
 def kind_symbols(root: Path, config: dict, kind: str, underlyings: list[str],
-                 restrict: list[str] | None = None) -> list[tuple[str, str]]:
+                 restrict: list[str] | None = None, sources: list[str] | None = None) -> list[tuple[str, str]]:
     """(NSE symbol, underlying label) pairs one interval fetches, in order, without duplicates.
 
     ``fetch.universes[kind]`` names the sources (fo, total_market, vix); without it only the F&O underlyings are
-    fetched (the T-190 behaviour). ``restrict`` (CLI --symbols) keeps only the named symbols/underlyings."""
+    fetched (the T-190 behaviour). ``sources`` replaces them (T-3806: the backfill lane's ``fetch.backfill.universes``,
+    e.g. fo_exited). ``restrict`` (CLI --symbols) keeps only the named symbols/underlyings."""
     fetch_cfg = config.get("fetch") or {}
-    sources = (fetch_cfg.get("universes") or {}).get(kind) or ["fo"]
+    sources = sources if sources is not None else ((fetch_cfg.get("universes") or {}).get(kind) or ["fo"])
     out: dict[str, str] = {}
     for source in sources:
         if source == "fo":
@@ -1561,6 +1564,9 @@ def store_conflicts(cache: Cache, kind: str, symbol: str, own_rows: list[list],
     return sorted(out)
 
 
+HOLE_KEYS = ("hole_answers", "hole_days", "holes_checked_to")   # T-3806: a day store's hole record in meta.json
+
+
 def day_holes(directory: Path, meta: dict, state: dict, now: datetime) -> tuple[list[date], dict]:
     """T-3806 (lead 17 Nov 2026; PREVIOUS_SESSION_MISSING, T-2797): the sessions inside a day store's held span (after
     its first bar, before its newest) that were asked and hold no bar, still to ask Kite at ``now`` by the one rule
@@ -1589,13 +1595,15 @@ def day_holes(directory: Path, meta: dict, state: dict, now: datetime) -> tuple[
 async def _fetch_partitioned(client, base: str, headers: dict, pacer: Pacer, cache: Cache, kind: str, symbol: str,
                              underlying: str, token: int, want_start: datetime, end: datetime, spec: dict,
                              gap: timedelta, config: dict, cap: datetime | None = None,
-                             sessions: Sessions | None = None) -> str:
+                             sessions: Sessions | None = None, holes: bool = False, holes_only: bool = False) -> str:
     """gzip_yearly storage. T-2797: asks Kite for exactly the sessions this store has not asked (``own_coverage``),
     window by window, recording them after each window (resumable). T-1740: nothing past ``cap`` (``coverage_end``)
     is recorded. T-2798 (stocks): the request also re-reads READJUST_OVERLAP_DAYS of stored sessions before the
     newest one, and asks again (once) the newest candle where the own store and an evening store disagree; a moved
     close (the shared detector) means Kite re-adjusted the history: the whole stored span is refetched into a staging
     store and swapped in when complete, with a ``readjusted`` header (the merge then prefers it, ``Cache.candles``).
+    T-3806: ``holes`` (the backfill lane only, ``_backfill``) also asks a day store's holes again (``day_holes``);
+    ``holes_only``: nothing else (a series the regular pass already asked tonight).
     Returns 'written', 'skipped' or 'failed'; BlackoutReached / SessionExpired / SourceDown propagate."""
     import httpx
 
@@ -1611,21 +1619,25 @@ async def _fetch_partitioned(client, base: str, headers: dict, pacer: Pacer, cac
             return await _refetch_whole(client, base, headers, pacer, cache, kind, symbol, token, want_start, end,
                                         cap, sessions, chunk, config, record_base)
         meta = cache.own_meta(kind, symbol)
+        record_base.update({k: meta[k] for k in HOLE_KEYS if k in meta})   # every write keeps the hole record
         state = own_coverage(cache, kind, symbol, want_start, end, cap, sessions, meta)
         wanted = state["wanted"]
         if wanted and all(d > state["through"] for d in wanted) and end - shared.session.fetch_start(wanted[0]) < gap:
             wanted = []                          # only a session not final yet, read moments ago
-        holes: list[date] = []
-        if kind == "day":                        # T-3806: a held day series' holes are asked again (history_gaps)
-            holes, hole_meta = day_holes(directory, meta, state, end)
+        if holes_only:
+            wanted = []
+        regular = list(wanted)
+        found_holes: list[date] = []
+        if holes and kind == "day":              # T-3806: a held day series' holes are asked again (history_gaps)
+            found_holes, hole_meta = day_holes(directory, meta, state, end)
             record_base.update(hole_meta)
-            if not holes and not wanted and hole_meta.get("holes_checked_to") != meta.get("holes_checked_to"):
+            if not found_holes and not wanted and hole_meta.get("holes_checked_to") != meta.get("holes_checked_to"):
                 write_partitioned(directory, [], {**meta, **hole_meta})   # the scan mark only: no request
-            wanted = sorted(set(wanted) | set(holes))
+            wanted = sorted(set(wanted) | set(found_holes))
         probe: tuple[str, str] | None = None
         check: list[list] = []
         checked = dict(meta.get("store_checked") or {})
-        if wanted and state["held_to"] and not _is_index(config, symbol):
+        if regular and state["held_to"] and not _is_index(config, symbol):   # holes alone never add the overlap
             held_to = date.fromisoformat(state["held_to"])
             overlap = {d for d in state["asked"] if held_to - timedelta(days=READJUST_OVERLAP_DAYS) <= d < held_to}
             check = _partition_rows(directory, {str(d.year) for d in overlap} | {str(held_to.year)})
@@ -1640,10 +1652,10 @@ async def _fetch_partitioned(client, base: str, headers: dict, pacer: Pacer, cac
             checked[probe[1]] = probe[0]
         fresh = await _ask(client, base, headers, pacer, token, kind, directory, record_base, state, wanted, end, cap,
                            chunk, config, {"store_checked": checked} if checked else None, recheck=bool(check))
-        if holes:   # each hole's answer, so a day Kite has no bar for is asked at most once after it settled
+        if found_holes:   # each hole's answer, so a day Kite has no bar for is asked at most once after it settled
             from shared.contracts import history_gaps
             got = {date.fromisoformat(str(r[0])[:10]) for r in fresh}
-            answers = {**record_base.get("hole_answers", {}), **history_gaps.note_answers("day", holes, got, end)}
+            answers = {**record_base.get("hole_answers", {}), **history_gaps.note_answers("day", found_holes, got, end)}
             record_base["hole_answers"] = answers
             record_base["hole_days"] = [d for d in record_base.get("hole_days", [])
                                         if (answers.get(d) or {}).get("state") != history_gaps.BARS]
@@ -1906,6 +1918,54 @@ async def _fetch_continuous(client, base: str, headers: dict, pacer: Pacer, cach
     return written, skipped, failed
 
 
+BACKFILL_KIND = "backfill"   # T-3806: ``fetch --only backfill`` runs the lane alone
+
+
+async def _backfill(client, base: str, headers: dict, pacer: Pacer, cache: Cache, config: dict, root: Path,
+                    ordered: list[str], symbols: list[str] | None, tokens: dict[str, int], end: datetime,
+                    provisional: date | None, since: date | None) -> dict:
+    """T-3806 review B1: the night's backfill lane (backtest.yaml ``fetch.backfill``), run only AFTER the regular kinds,
+    option contracts included, so a big backfill can never cost a contract that expires today its only fetch (Kite keeps
+    no bars of expired contracts). Its own budget: ``budget_minutes`` from its start, never past the run's own deadline;
+    when it is spent the lane stops (resumable: the next night continues) and the night is still COMPLETE. It asks
+    ``universes`` (e.g. fo_exited: the F&O stocks of a tested session that left the catalogue) and, with ``holes``, a day
+    store's holes once more (``day_holes``: the history_gaps rule)."""
+    spec = config.get("fetch") or {}
+    lane = spec.get("backfill") or {}
+    out: dict[str, Any] = {"status": "OFF"}
+    if not lane.get("enabled", False):
+        return out
+    pacer.deadline = min(pacer.deadline, clock.monotonic() + float(lane.get("budget_minutes", 30)) * 60)
+    out = {"status": "COMPLETE", "written": {}, "skipped": {}, "failed": {}, "requests_before": pacer.requests}
+    gap = timedelta(minutes=float(spec.get("min_gap_minutes", 15)))
+    sessions = Sessions()
+    universes = lane.get("universes") or {}
+    try:
+        for kind in [k for k in spec.get("order", []) if k in (spec.get("intervals") or {})]:
+            interval = spec["intervals"][kind]
+            holes = bool(lane.get("holes", False)) and kind == "day"
+            pairs = kind_symbols(root, config, kind, ordered, symbols, sources=universes.get(kind) or [])
+            lane_symbols = {s for s, _ in pairs}
+            if holes:   # the regular day series too, for their holes only (their regular sessions are asked already)
+                pairs = list(dict(kind_symbols(root, config, kind, ordered, symbols) + pairs).items())
+            counts = [0, 0, 0]
+            for symbol, underlying in pairs:
+                token = tokens.get(symbol)
+                if token is None:
+                    continue
+                status = await _fetch_partitioned(client, base, headers, pacer, cache, kind, symbol, underlying, token,
+                                                  want_start(end, interval, since), end, interval, gap, config,
+                                                  cap=coverage_end(end, kind, provisional), sessions=sessions,
+                                                  holes=holes, holes_only=symbol not in lane_symbols)
+                counts[("written", "skipped", "failed").index(status)] += 1
+            out["written"][kind], out["skipped"][kind], out["failed"][kind] = counts
+            print(f"backfill {kind}: {counts[0]} written, {counts[1]} complete, {counts[2]} failed", flush=True)
+    except BlackoutReached as exc:   # the lane's budget (or the run's deadline): the next night continues
+        out["status"], out["detail"] = "STOPPED", str(exc)
+    out["requests"] = pacer.requests - out.pop("requests_before")
+    return out
+
+
 async def fetch(config: dict | None = None, root: Path | None = None, symbols: list[str] | None = None,
                 only: list[str] | None = None, now: Callable[[], datetime] | None = None,
                 client_factory: Callable[[], Any] | None = None, settings: Any = None,
@@ -2072,6 +2132,11 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
                 print(f"{kind}: {written} written, {skipped} already complete, {failed} failed"
                       + (f", {len(absent)} not in Kite's instrument list ({', '.join(absent)})" if absent else ""),
                       flush=True)
+            # T-3806 review B1: the backfill lane runs only here, after every regular kind (option contracts included)
+            # finished; a regular pass stopped by its budget never reaches it
+            if storage_format(config) == "gzip_yearly" and (not only or BACKFILL_KIND in only):
+                summary["backfill"] = await _backfill(client, base, headers, pacer, cache, config, root, ordered, symbols,
+                                                      tokens, end, provisional, since)
     except BlackoutReached as exc:
         summary["status"], summary["detail"] = "STOPPED", str(exc)
     except SessionExpired as exc:

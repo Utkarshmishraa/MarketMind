@@ -722,7 +722,18 @@ LOT_NOT_KNOWN = "LOT_NOT_KNOWN"
 NO_VOLUME_HISTORY = "NO_VOLUME_HISTORY"
 PREVIOUS_SESSION_MISSING = "PREVIOUS_SESSION_MISSING"
 BEFORE_LAYER_DATA = "BEFORE_LAYER_DATA"   # T-3806: outside the layer's data span; reported apart, not an unknown
+BEFORE_HISTORY_FROM = "BEFORE_HISTORY_FROM"   # T-3806: before backtest.yaml history_from; never tested, counted apart
+NO_OPTION_BARS_CAPTURED = "NO_OPTION_BARS_CAPTURED"   # T-3806 review S3: an unknown, never hidden as "before the data"
+# T-3806 review S4: the reasons counted apart from the not-evaluated total (each its own block in not_evaluated_summary),
+# so old total = new total + these blocks can be checked
+APART = {BEFORE_LAYER_DATA: "before_layer_data", BEFORE_HISTORY_FROM: "before_history_from"}
+# T-3806 review S3: an underlying whose first real option bar comes more than this many days after the layer's earliest
+# is listed (late_start): a capture that started late, or failed for a while. Report-only, UNCALIBRATED.
+LATE_START_DAYS = 30
 NOT_EVALUATED_REASONS = {
+    BEFORE_HISTORY_FROM: "before the first session any backtest tests (backtest.yaml history_from, owner 13 Nov 2026)",
+    NO_OPTION_BARS_CAPTURED: "no real 1-minute option bar was ever captured for this underlying, so the REAL_OPTION "
+                             "layer has nothing to replay; a capture to check, not the start of the layer's data",
     BEFORE_LAYER_DATA: "before this layer's data starts: the REAL_OPTION layer replays real 1-minute option bars, which "
                        "exist only from the first captured contract of the underlying (Kite keeps no bars of expired "
                        "contracts); the MODELLED layer tests these sessions",
@@ -807,19 +818,24 @@ def trial_premium_coverage(trades: list[dict], no_premium: dict[tuple[str, str],
 
 def not_evaluated_summary(rows: list[dict]) -> dict:
     """Run-summary block: totals by reason and layer plus the per-symbol rows (stats.json ``not_evaluated``).
-    T-3806: BEFORE_LAYER_DATA rows (a session outside the layer's data span) are not unknowns: they are left out of the
-    totals and rows and reported once per layer under ``before_layer_data`` (its count, the last such session per layer
-    in ``until``, and the rows as the debug detail)."""
-    before = [r for r in rows if r["reason_code"] == BEFORE_LAYER_DATA]
-    rows = [r for r in rows if r["reason_code"] != BEFORE_LAYER_DATA]
-    before_by_layer: dict[str, dict] = {}
-    for r in sorted(before, key=lambda r: (r["layer"], r["symbol"])):
-        block = before_by_layer.setdefault(r["layer"], {"symbol_sessions": 0, "symbols": 0, "until": r["to"],
-                                                        "reason": NOT_EVALUATED_REASONS[BEFORE_LAYER_DATA], "rows": []})
+    T-3806: the APART reasons are not unknowns: left out of the totals and rows, each reported per layer under its own
+    key (``before_layer_data``, ``before_history_from``: count, symbols, the last such session in ``until``, the rows as
+    the debug detail). ``before_layer_data`` also lists ``late_start``: underlyings whose data starts more than
+    LATE_START_DAYS after the layer's earliest (review S3: a late or broken capture must show)."""
+    blocks: dict[str, dict[str, dict]] = {key: {} for key in APART.values()}
+    for r in sorted((r for r in rows if r["reason_code"] in APART), key=lambda r: (r["layer"], r["symbol"])):
+        block = blocks[APART[r["reason_code"]]].setdefault(
+            r["layer"], {"symbol_sessions": 0, "symbols": 0, "until": r["to"],
+                         "reason": NOT_EVALUATED_REASONS[r["reason_code"]], "rows": []})
         block["symbol_sessions"] += r["sessions"]
         block["symbols"] += 1
         block["until"] = max(block["until"], r["to"])
         block["rows"].append(r)
+    for block in blocks["before_layer_data"].values():
+        earliest = date.fromisoformat(min(r["to"] for r in block["rows"]))
+        block["late_start"] = [{"symbol": r["symbol"], "data_from_after": r["to"]} for r in block["rows"]
+                               if (date.fromisoformat(r["to"]) - earliest).days > LATE_START_DAYS]
+    rows = [r for r in rows if r["reason_code"] not in APART]
     by_reason: dict[str, int] = {}
     by_layer: dict[str, int] = {}
     for r in rows:
@@ -828,8 +844,7 @@ def not_evaluated_summary(rows: list[dict]) -> dict:
     return {"status": "NOT_EVALUATED", "symbol_sessions": sum(r["sessions"] for r in rows),
             "symbols": len({(r["layer"], r["symbol"]) for r in rows}), "by_reason": by_reason, "by_layer": by_layer,
             "reasons": {code: NOT_EVALUATED_REASONS[code] for code in sorted(by_reason)},
-            "rows": sorted(rows, key=lambda r: (r["layer"], r["symbol"], r["reason_code"])),
-            "before_layer_data": before_by_layer}
+            "rows": sorted(rows, key=lambda r: (r["layer"], r["symbol"], r["reason_code"])), **blocks}
 
 
 def _contract_inputs(contract: Contract) -> dict:
@@ -1140,7 +1155,9 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
     history_start = getattr(ctx, "history_from", None)
     missing: dict[date, str] = {}   # T-3806: decided once the underlying's first real option bar is known
     for session in sessions:
-        if history_start is not None and session < history_start:   # owner 13 Nov 2026: never tested, never counted
+        if history_start is not None and session < history_start:   # owner 13 Nov 2026: never tested, counted apart
+            if not_evaluated is not None:
+                _record_not_evaluated(not_evaluated, REAL_OPTION, underlying, session, BEFORE_HISTORY_FROM)
             continue
         cutoff = datetime.combine(session, shared.session.grid_open(session), IST)
         snapshot = cache.contracts(as_of=cutoff)
@@ -1166,7 +1183,9 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
         # T-3806 (lead 17 Nov 2026): before the underlying's first real option bar the layer has no data at all (Kite keeps
         # no bars of expired contracts), so no catalogue could make the session testable: BEFORE_LAYER_DATA, reported
         # apart (not_evaluated_summary), never a pass and never counted as unknown
-        if first_option is None or session < first_option:
+        if first_option is None:   # review S3: no option bar at all is a capture to check, never "before the data"
+            _record_not_evaluated(not_evaluated, REAL_OPTION, underlying, session, NO_OPTION_BARS_CAPTURED)
+        elif session < first_option:
             if not_evaluated is not None:
                 _record_not_evaluated(not_evaluated, REAL_OPTION, underlying, session, BEFORE_LAYER_DATA)
         else:

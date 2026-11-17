@@ -38,7 +38,32 @@ REASON_WORDS = {
     "NO_POINT_IN_TIME_FO_LIST": "no F&O list covers that day",
     "NO_REPLAY_BARS": "the stock's prices for that day were never kept",
     "CONTRACT_NOT_CAPTURED": "the option the rule picked was never recorded",
+    "NO_OPTION_BARS_CAPTURED": "no option prices were ever recorded for it",
+    # counted apart, never in the could-not-be-tested total (APART_WORDS says them)
+    "BEFORE_LAYER_DATA": "before recorded option prices start",
+    "BEFORE_HISTORY_FROM": "before the first day any backtest tests",
 }
+# T-3806 review S4: the sessions counted apart from "could not be tested" (engine.APART), so the totals reconcile
+APART_WORDS = {"before_layer_data": "before recorded option prices start (tested on modelled prices instead)",
+               "before_history_from": "before the first day any backtest tests"}
+
+
+def apart_counts(summary: dict) -> dict[str, int]:
+    """{block: symbol-sessions} of the blocks counted apart (all layers together)."""
+    return {key: sum(int(b.get("symbol_sessions") or 0) for b in (summary.get(key) or {}).values()) for key in APART_WORDS}
+
+
+def apart_line(summary: dict) -> str:
+    """The raw line (detail file): the counts kept apart, by block and layer, plus late-starting option captures."""
+    parts = []
+    for key in APART_WORDS:
+        for layer, block in sorted((summary.get(key) or {}).items()):
+            late = block.get("late_start") or []
+            parts.append(f"{key} {layer} {int(block['symbol_sessions'])} symbol-sessions across {int(block['symbols'])} "
+                         f"symbols until {block['until']}" + (f", {len(late)} late start(s): "
+                                                             + ", ".join(f"{r['symbol']} after {r['data_from_after']}"
+                                                                         for r in late) if late else ""))
+    return "counted apart (never tested, never a pass): " + ("; ".join(parts) if parts else "none")
 OTHER_REASON = "another reason (named in the detail file)"
 
 LAYER_WORDS = {"REAL_OPTION": "options on recorded prices", "MODELLED": "options on modelled prices", "EQUITY": "stocks"}
@@ -125,23 +150,32 @@ def not_tested_line(summary: dict) -> str:
     """The same count in one plain line (the job result): '2,160,718 stock-days could not be tested (10 reasons)'."""
     total = int(summary.get("symbol_sessions") or 0)
     if not total:
-        return "every stock-day could be tested"
+        apart = "".join(f"; {n:,} {APART_WORDS[key]}" for key, n in apart_counts(summary).items() if n)
+        return "every stock-day could be tested" + apart
     n = len(summary.get("by_reason") or {})
-    return f"{total:,} stock-days could not be tested ({n} reason{'s' if n != 1 else ''}, in the run detail file)"
+    apart = apart_counts(summary)
+    extra = "".join(f"; {n_apart:,} {APART_WORDS[key]}" for key, n_apart in apart.items() if n_apart)
+    return f"{total:,} stock-days could not be tested ({n} reason{'s' if n != 1 else ''}, in the run detail file){extra}"
 
 
 def not_tested_lines(summary: dict) -> list[str]:
     """Owner log: the total, then one line per reason in words with its count, largest first."""
     total = int(summary.get("symbol_sessions") or 0)
     if not total:
-        return ["Could not be tested: nothing (every stock-day the rules asked for had its data)."]
+        return ["Could not be tested: nothing (every stock-day the rules asked for had its data)."] + apart_lines(summary)
     words: dict[str, int] = {}
     for code, n in (summary.get("by_reason") or {}).items():
         said = REASON_WORDS.get(code, OTHER_REASON)
         words[said] = words.get(said, 0) + int(n)
     lines = [f"Could not be tested: {total:,} stock-days across {int(summary.get('symbols') or 0):,} symbols, because:"]
     lines += [f"  {said}: {n:,}" for said, n in sorted(words.items(), key=lambda kv: (-kv[1], kv[0]))]
+    lines += apart_lines(summary)
     return lines
+
+
+def apart_lines(summary: dict) -> list[str]:
+    """Owner log: the stock-days counted apart, said once each with its count (review S4)."""
+    return [f"Not counted above, {APART_WORDS[key]}: {n:,} stock-days." for key, n in apart_counts(summary).items() if n]
 
 
 def _fmt(s: dict | None) -> str:
@@ -369,6 +403,7 @@ class RunOutput:
             "state": "UNAVAILABLE", "reason": "this run did not write the results the Research page reads"}
         self.parts.append(grade_table(got))
         self.parts.append(not_evaluated_line(gaps))
+        self.parts.append(apart_line(gaps))   # T-3806 review S4: old total = this total + the counts kept apart
         for code in sorted((gaps.get("reasons") or {})):
             self.parts.append(f"  {code}: {gaps['reasons'][code]}")
         written: Path | None = self.path

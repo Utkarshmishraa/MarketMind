@@ -78,33 +78,85 @@ def test_the_lot_is_derived_from_a_real_legacy_file():
                                                     ("RELIANCE", "2018-04-26"): 1000}
     assert found[("RELIANCE", "2018-02-22")][1] == 1000   # the open-interest gcd of the future and its options
 
-
-def test_the_method_gives_the_lot_nse_printed_on_real_udiff_rows(tmp_path):
+def test_the_method_gives_the_lot_nse_printed_on_real_udiff_rows_also_with_legacy_truncation(tmp_path):
     text = _udiff_text("2024-07-08", UDIFF_2024)
     day, found = tool.derive_lots(_rows(text), {})
     assert day == "2024-07-08"
     assert {k: v[0] for k, v in found.items()} == {(s, e): lot for s, e, *_, lot in UDIFF_2024}
-    # the proof over files (run on all 586 stored UDiFF files, 17 Nov 2026: 354,343 contract-days pinned, 0 differ)
+    _, cut = tool.derive_lots(_rows(text), {}, truncate_to=tool.LEGACY_VALUE_STEP)   # the legacy file's value precision
+    assert {k: v[0] for k, v in cut.items()} == {(s, e): lot for s, e, *_, lot in UDIFF_2024}
+    # the proof over files: raw pins and accepted lots against the printed lot
     _zip(tmp_path, "BhavCopy_NSE_FO_0_0_0_20240708_F_0000.csv.zip", text)
     wrong = [(s, e, h, lo, n, v, oi, lot * 2) for s, e, h, lo, n, v, oi, lot in UDIFF_2024[:1]]
     _zip(tmp_path, "BhavCopy_NSE_FO_0_0_0_20240709_F_0000.csv.zip", _udiff_text("2024-07-09", wrong))
-    got = tool.check_derived(sorted(tmp_path.glob("*.zip")))
-    assert (got["files"], got["pinned"], got["same"]) == (2, 5, 4)
+    got = tool.check_derived(sorted(tmp_path.glob("*.zip")), tool.LEGACY_VALUE_STEP)
+    assert (got["files"], got["pins"], got["pins_same"], got["pins_differ"]) == (2, 5, 4, 1)
+    assert (got["accepted"], got["accepted_same"]) == (5, 4)
     assert got["differ"] == [["2024-07-09", "RELIANCE", "2024-07-25", 250, 500]]
 
 
-def test_no_lot_is_pinned_without_a_traded_future_or_with_two_fitting_divisors_and_zero_when_none_fits():
+def test_no_lot_is_pinned_without_a_traded_future_or_with_two_fitting_divisors_or_none():
     feb = date(2018, 2, 22)
     text = _legacy_text(date(2018, 2, 1), [
         ("FUTSTK", "NOFUT", feb, 100, 99, 0, 0, 5000),             # no trade: no band
-        ("FUTSTK", "ONE", feb, 110, 90, 10, 10.0, 12000),          # band 909-1111: of 12000's divisors only 1000
-        ("FUTSTK", "WIDE", feb, 200, 50, 10, 10.0, 60000),         # band 500-2000: 500, 600, 750, 1000, 1200, 1500, 2000
-        ("FUTSTK", "NONE", feb, 101, 99, 10, 10.0, 7700)])         # band 990-1010: 7700 has no divisor there
+        ("FUTSTK", "ONE", feb, 110, 90, 10, 10.0, 12000),          # band 909-1112: of 12000's divisors only 1000
+        ("FUTSTK", "WIDE", feb, 200, 50, 10, 10.0, 60000),         # band 500-2002: 500, 600, 750, 1000, 1200, 1500, 2000
+        ("FUTSTK", "NONE", feb, 101, 99, 10, 10.0, 7700)])         # band 990-1011: 7700 has no divisor there
     _, found = tool.derive_lots(_rows(text), {})
     assert found[("NOFUT", "2018-02-22")][0] is None
     assert found[("ONE", "2018-02-22")][0] == 1000
     assert found[("WIDE", "2018-02-22")][0] is None
-    assert found[("NONE", "2018-02-22")][0] == 0
+    assert found[("NONE", "2018-02-22")][0] is None             # old code: 0, stored as a false UNKNOWN row
+
+
+def test_the_legacy_value_is_truncated_not_rounded():
+    """RELIANCE fo04OCT2016, Dec-2016 future: 2 contracts at 1115.55 of lot 500 = 11.1555 lakh, printed 11.15. Old
+    code: band 499.5-499.97 around the rounded value, no lot, a false UNKNOWN."""
+    text = _legacy_text(date(2016, 10, 4), [("FUTSTK", "RELIANCE", date(2016, 12, 29), 1115.55, 1115.55, 2, 11.15, 5500)])
+    _, found = tool.derive_lots(_rows(text), {})
+    assert found[("RELIANCE", "2016-12-29")][0] == 500
+
+
+# ---- the four wrong lots of the first build (real rows of the stored NSE files, tests/data/t3806)
+
+FIXTURES = Path(__file__).parent / "data" / "t3806"
+
+
+def _real_lots(tmp_path: Path, stock: str) -> "data.FoLots":
+    inbox = tmp_path / stock
+    inbox.mkdir()
+    for path in sorted(FIXTURES.glob(f"fo*_{stock}.csv")):
+        _zip(inbox, path.name.split("_")[0] + "bhav.csv.zip", path.read_text(encoding="utf-8"))
+    out = tmp_path / f"{stock}.json"
+    assert tool.main(["--dir", str(inbox), "--lots", str(out)]) == 0
+    return data.FoLots(json.loads(out.read_text(encoding="utf-8")))
+
+
+def test_the_four_wrong_lots_are_not_derived_any_more(tmp_path):
+    # (stock, session, contract expiry, the lot the first build stored, NSE's lot (reviewer, 17 Nov 2026))
+    cases = [("ADANIENT", date(2019, 3, 29), date(2019, 5, 30), 3968, 4000),
+             ("CUMMINSIND", date(2020, 11, 2), date(2020, 12, 31), 1212, 1200),
+             ("APOLLOTYRE", date(2019, 3, 15), date(2019, 5, 30), 2988, 3000),
+             ("ARVIND", date(2019, 3, 7), date(2019, 5, 30), 2050, 2000)]
+    for stock, day, expiry, wrong, real in cases:
+        lots = _real_lots(tmp_path, stock)
+        got = lots.lot(stock, day, expiry)
+        assert got is not None and got[0] == real, (stock, got)                  # old code: ``wrong``
+        assert all(n != wrong for _e, _f, n, _d in lots.rows[stock]), stock
+    # RELIANCE far months 2016: old code 500 -> 0 (a band miss) -> 500; the Dec-2016 contract keeps 500
+    lots = _real_lots(tmp_path, "RELIANCE")
+    assert lots.lot("RELIANCE", date(2016, 10, 4), date(2016, 12, 29)) == (500, data.LOT_DERIVED)
+    assert all(n for _e, _f, n, _d in lots.rows["RELIANCE"])
+
+
+def test_an_unconfirmed_pin_waits_and_a_confirmed_one_is_accepted():
+    acceptor = tool.LotAcceptor()
+    jul, aug = ("X", "2024-07-25"), ("X", "2024-08-29")
+    assert acceptor.day({jul: (500, 500)}) == {}                                   # alone: waits
+    assert acceptor.day({jul: (500, 1000)}) == {jul: 500}                         # its own second pin agrees
+    assert acceptor.day({aug: (400, 400), jul: (500, 500)}) == {}                 # aug's pin disagrees with jul's
+    assert acceptor.day({aug: (500, 1000), jul: (500, 1500)}) == {aug: 500}       # another expiry agrees that day
+    assert acceptor.day({jul: (None, 1250)}) == {jul: 0}                          # 1250 no longer divides by 500
 
 
 # ---- the lots file and its reader: labelled, from the file day only
@@ -112,12 +164,14 @@ def test_no_lot_is_pinned_without_a_traded_future_or_with_two_fitting_divisors_a
 def _lots_files(tmp_path: Path) -> Path:
     inbox = tmp_path / "fo"
     inbox.mkdir()
-    jul = date(2024, 7, 25)
-    _zip(inbox, "fo03JUL2024bhav.csv.zip", _legacy_text(date(2024, 7, 3), [("FUTSTK", "GONE", jul, 101, 99, 10, 5.0, 5000)]))
-    # 4 Jul: GONE's future did not trade; its open interest 4750 no longer divides by 500 (a corporate action): UNKNOWN
+    jul, aug = date(2024, 7, 25), date(2024, 8, 29)
+    _zip(inbox, "fo03JUL2024bhav.csv.zip", _legacy_text(date(2024, 7, 3), [("FUTSTK", "GONE", jul, 101, 99, 10, 5.0, 5000),
+                                                                             ("FUTSTK", "GONE", aug, 101, 99, 10, 5.0, 5000)]))
+    # 4 Jul: GONE's Jul future did not trade; its open interest 4750 no longer divides by 500 (a corporate action): UNKNOWN.
+    # KEEP pins 300 for the first time: it waits for a second source
     _zip(inbox, "fo04JUL2024bhav.csv.zip", _legacy_text(date(2024, 7, 4), [("FUTSTK", "GONE", jul, 101, 99, 0, 0, 4750),
                                                                              ("FUTSTK", "KEEP", jul, 101, 99, 10, 3.0, 3000)]))
-    _zip(inbox, "fo05JUL2024bhav.csv.zip", _legacy_text(date(2024, 7, 5), [("FUTSTK", "KEEP", jul, 101, 99, 0, 0, 6000)]))
+    _zip(inbox, "fo05JUL2024bhav.csv.zip", _legacy_text(date(2024, 7, 5), [("FUTSTK", "KEEP", jul, 101, 99, 10, 3.0, 6000)]))
     _zip(inbox, "BhavCopy_NSE_FO_0_0_0_20240708_F_0000.csv.zip",
          _udiff_text("2024-07-08", [("KEEP", "2024-07-25", 101, 99, 1, 30000, 3000, 300)]))
     out = tmp_path / "fo_lots.json"
@@ -127,12 +181,14 @@ def _lots_files(tmp_path: Path) -> Path:
 
 def test_derived_rows_are_labelled_and_checked_against_the_first_printed_file(tmp_path):
     payload = json.loads(_lots_files(tmp_path).read_text(encoding="utf-8"))
-    assert payload["lots"]["GONE"] == [["2024-07-25", "2024-07-03", 500, "DERIVED"], ["2024-07-25", "2024-07-04", 0, "DERIVED"]]
-    # KEEP: derived 300 on 4 Jul, carried on 5 Jul (6000 still divides by 300), then printed 300 from 8 Jul
-    assert payload["lots"]["KEEP"] == [["2024-07-25", "2024-07-04", 300, "DERIVED"], ["2024-07-25", "2024-07-08", 300]]
+    assert payload["lots"]["GONE"] == [["2024-07-25", "2024-07-03", 500, "DERIVED"], ["2024-08-29", "2024-07-03", 500, "DERIVED"],
+                                       ["2024-07-25", "2024-07-04", 0, "DERIVED"]]
+    # KEEP: pinned 300 on 4 Jul (alone: waits), confirmed by its own pin on 5 Jul, then printed 300 from 8 Jul
+    assert payload["lots"]["KEEP"] == [["2024-07-25", "2024-07-05", 300, "DERIVED"], ["2024-07-25", "2024-07-08", 300]]
     assert payload["first"] == "2024-07-08" and payload["derived"]["first"] == "2024-07-03"
     assert payload["derived"]["check"] == {"contracts": 1, "same": 1, "differ": []}
     assert payload["derived"]["basis"] == data.LOT_DERIVED
+    assert "TRUNCATED" in payload["derived"]["method"]
 
 
 def test_a_derived_lot_is_used_only_from_its_file_day_and_says_it_is_derived(tmp_path, monkeypatch):
@@ -141,14 +197,24 @@ def test_a_derived_lot_is_used_only_from_its_file_day_and_says_it_is_derived(tmp
     jul = date(2024, 7, 25)
     assert lots.lot("GONE", date(2024, 7, 2), jul) is None                    # look-ahead: known only from 3 Jul
     assert lots.lot("GONE", date(2024, 7, 3), jul) == (500, data.LOT_DERIVED)
-    assert lots.lot("GONE", date(2024, 7, 4), jul) is None                    # the figures no longer allow 500
-    assert lots.lot("KEEP", date(2024, 7, 3), jul) is None                    # KEEP's lot is known from 4 Jul only
+    # review S2: the Jul contract's own lot turned UNKNOWN; old code borrowed the Aug contract's 500 (NEAREST)
+    assert lots.lot("GONE", date(2024, 7, 4), jul) is None
+    assert lots.lot("GONE", date(2024, 7, 4), date(2024, 8, 29)) == (500, data.LOT_DERIVED)
+    assert lots.lot("KEEP", date(2024, 7, 4), jul) is None                    # KEEP's lot is accepted from 5 Jul only
     assert lots.lot("KEEP", date(2024, 7, 5), jul) == (300, data.LOT_DERIVED)
     assert lots.lot("KEEP", date(2024, 7, 5), date(2024, 8, 29)) == (300, data.LOT_DERIVED_NEAREST)
     assert lots.lot("KEEP", date(2024, 7, 8), jul) == (300, data.LOT_EXACT)   # printed from the first UDiFF file
     model = {"fo_membership": {"lots": {"file": str(tmp_path / "fo_lots.json")}}}
     # an exited stock (no current lot): old code None = LOT_NOT_KNOWN before 8 Jul 2024
     assert engine.session_lot("GONE", date(2024, 7, 3), jul, model, None, lots) == (500, data.LOT_DERIVED)
+
+
+def test_trades_are_counted_per_lot_basis():
+    from backtest.core import stats
+    rows = [{"lot_size_basis": data.LOT_DERIVED}, {"lot_size_basis": data.LOT_DERIVED}, {"lot_size_basis": "CURRENT_CATALOGUE"},
+            {"fo_membership_basis": "FO_HISTORY_DAILY"}]
+    assert stats.evidence_basis_counts(rows) == {"FO_HISTORY_DAILY": 1, "lot:CURRENT_CATALOGUE": 1,
+                                                 f"lot:{data.LOT_DERIVED}": 2}
 
 
 # ---- REAL_OPTION: history_from and the layer's own data span
@@ -160,8 +226,7 @@ OLD = date(2017, 12, 28)
 def _minute(day: date) -> Bar:
     return Bar(datetime.combine(day, time(9, 15), IST), 100, 101, 99, 100, 10)
 
-
-def test_real_option_sessions_before_its_data_are_reported_apart_and_before_history_from_never(monkeypatch):
+def _option_ctx(monkeypatch, option_bars: list):
     sessions = [OLD, D0, D1, D2]
     minutes = [_minute(s) for s in sessions]
     daily = sorted([Bar(datetime.combine(s - timedelta(days=k), time(15, 30), IST), 100, 101, 99, 100, 1)
@@ -176,7 +241,7 @@ def test_real_option_sessions_before_its_data_are_reported_apart_and_before_hist
             return daily
 
         def option_minutes(self, tradingsymbol):
-            return [_minute(D2)]              # the first real option bar: D2
+            return option_bars
 
         def contracts(self, as_of=None):
             return {"T": [contract]} if as_of is not None and as_of.date() >= D1 else {}
@@ -188,35 +253,193 @@ def test_real_option_sessions_before_its_data_are_reported_apart_and_before_hist
     monkeypatch.setattr(engine, "_has_file", lambda cache, tradingsymbol: True)
     monkeypatch.setattr(engine, "trial_day_ideas", lambda ctx, u, session, *rest: seen.append(session) or [])
     ctx = SimpleNamespace(history_from=date(2018, 1, 1), cache=Cache(), config={}, families=set(), horizon=1, params={})
+    return ctx, seen
+
+
+def test_real_option_sessions_before_its_data_and_before_history_from_are_counted_apart(monkeypatch):
+    ctx, seen = _option_ctx(monkeypatch, [_minute(D2)])      # the first real option bar: D2
     gaps: dict = {}
     engine.real_option_trades(ctx, "T", lambda s: None, [], gaps)
     assert seen == [D2]
     rows = list(gaps.values())
     # old code: OLD and D0 both NO_POINT_IN_TIME_CATALOGUE (OLD is before history_from; D0 before any option bar)
-    assert [(r["reason_code"], r["from"], r["sessions"]) for r in rows] == [(engine.BEFORE_LAYER_DATA, "2026-09-01", 1)]
+    assert sorted((r["reason_code"], r["from"], r["sessions"]) for r in rows) == [
+        (engine.BEFORE_HISTORY_FROM, "2017-12-28", 1), (engine.BEFORE_LAYER_DATA, "2026-09-01", 1)]
     summary = engine.not_evaluated_summary(rows)
     assert summary["symbol_sessions"] == 0 and summary["by_reason"] == {} and summary["rows"] == []
     block = summary["before_layer_data"]["REAL_OPTION"]
-    assert (block["symbol_sessions"], block["symbols"], block["until"]) == (1, 1, "2026-09-01")
-    assert block["rows"][0]["symbol"] == "T"
+    assert (block["symbol_sessions"], block["symbols"], block["until"], block["late_start"]) == (1, 1, "2026-09-01", [])
+    assert summary["before_history_from"]["REAL_OPTION"]["symbol_sessions"] == 1
 
 
-# ---- the night fetch: exited F&O stocks and day-series holes
+def test_an_underlying_with_no_option_bar_at_all_stays_an_unknown(monkeypatch):
+    """Review S3: a capture that never ran must not read as "before the layer's data"."""
+    ctx, seen = _option_ctx(monkeypatch, [])
+    gaps: dict = {}
+    assert engine.real_option_trades(ctx, "T", lambda s: None, [], gaps) == []
+    reasons = {r["reason_code"]: r["sessions"] for r in gaps.values()}
+    assert reasons == {engine.BEFORE_HISTORY_FROM: 1, engine.NO_OPTION_BARS_CAPTURED: 1}
+    assert engine.not_evaluated_summary(list(gaps.values()))["by_reason"] == {engine.NO_OPTION_BARS_CAPTURED: 1}
+
+
+def test_an_option_capture_that_started_late_is_listed():
+    def row(symbol, to):
+        return {"layer": "REAL_OPTION", "symbol": symbol, "reason_code": engine.BEFORE_LAYER_DATA, "sessions": 5,
+                "from": "2018-01-01", "to": to}
+    summary = engine.not_evaluated_summary([row("NIFTY", "2026-08-31"), row("LATE", "2026-10-30"), row("ON", "2026-09-20")])
+    assert summary["before_layer_data"]["REAL_OPTION"]["late_start"] == [{"symbol": "LATE", "data_from_after": "2026-10-30"}]
+
+
+def test_the_run_report_reconciles_the_totals():
+    """Review S4: old total = new total + the counts kept apart; the owner log and the detail file say each once."""
+    from backtest.core import run_report
+    rows = [{"layer": "REAL_OPTION", "symbol": "T", "reason_code": code, "reason": "", "sessions": n,
+             "from": "2017-01-02", "to": to, "status": "NOT_EVALUATED"}
+            for code, n, to in ((engine.BEFORE_LAYER_DATA, 456, "2026-10-02"), (engine.BEFORE_HISTORY_FROM, 62, "2017-12-29"),
+                                (engine.NO_POINT_IN_TIME_CATALOGUE, 7, "2026-10-09"))]
+    summary = engine.not_evaluated_summary(rows)
+    apart = run_report.apart_counts(summary)
+    assert summary["symbol_sessions"] + sum(apart.values()) == 456 + 62 + 7
+    assert "456 before recorded option prices start" in run_report.not_tested_line(summary)
+    lines = run_report.not_tested_lines(summary)
+    assert any("before the first day any backtest tests: 62" in line for line in lines)
+    detail = run_report.apart_line(summary)
+    assert "before_layer_data REAL_OPTION 456" in detail and "before_history_from REAL_OPTION 62" in detail
+
+
+def test_history_gaps_is_a_fetch_only_input_of_the_backtest_version():
+    from backtest.core import gate_store
+    assert "shared/contracts/history_gaps.py" in gate_store.NOT_RESULT_INPUTS
+    assert "shared/contracts/history_gaps.py" not in gate_store.IMPLEMENTATION_FILES
+
+
+# ---- the night fetch: the backfill lane (exited F&O stocks, day-series holes) runs after the regular kinds
 
 def test_the_fetch_universe_fo_exited_asks_for_the_exited_f_and_o_stocks(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(data, "exited_fo_stocks", lambda cache, monthly, first: calls.append((monthly, first)) or ["GONE"])
-    config = {"history_from": "2018-01-01", "fetch": {"universes": {"day": ["fo", "fo_exited"], "5minute": ["fo"]}},
+    config = {"history_from": "2018-01-01", "fetch": {"universes": {"day": ["fo"]}},
               "engine": {"modelled": {"fo_membership": {"monthly_list": {"file": "x.json", "until": "2026-10-13"}}}}}
-    assert data.kind_symbols(tmp_path, config, "day", ["NIFTY"]) == [("NIFTY", "NIFTY"), ("GONE", "GONE")]
-    assert data.kind_symbols(tmp_path, config, "5minute", ["NIFTY"]) == [("NIFTY", "NIFTY")]
+    assert data.kind_symbols(tmp_path, config, "day", ["NIFTY"]) == [("NIFTY", "NIFTY")]
+    assert data.kind_symbols(tmp_path, config, "day", ["NIFTY"], sources=["fo_exited"]) == [("GONE", "GONE")]
     assert calls == [({"file": "x.json", "until": "2026-10-13"}, date(2018, 1, 1))]
 
 
-def test_the_backtest_yaml_fetches_exited_stocks_for_the_modelled_intervals():
+def test_the_backtest_yaml_puts_the_exited_stocks_in_the_backfill_lane_only():
     from backtest.core import load_config
-    universes = load_config()["fetch"]["universes"]
-    assert all("fo_exited" in universes[k] for k in ("day", "5minute", "minute"))
+    fetch = load_config()["fetch"]
+    assert all("fo_exited" not in v for v in fetch["universes"].values())
+    lane = fetch["backfill"]
+    assert lane["enabled"] and lane["holes"] and lane["budget_minutes"] > 0
+    assert all("fo_exited" in lane["universes"][k] for k in ("day", "5minute", "minute"))
+
+
+class _LaneMarket:
+    """market-data in small: every NSE symbol listed, one day candle per request; requests recorded in order."""
+
+    def __init__(self, symbols):
+        self.symbols, self.asked = symbols, []
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def get(self, url, headers=None, params=None):
+        if url.endswith("/api/market/instruments/NSE"):
+            return _Answer({"provider": "KITE", "exchange": "NSE", "instruments": [
+                {"instrument_token": str(100 + i), "tradingsymbol": s, "segment": "NSE"} for i, s in enumerate(self.symbols)]})
+        if "/api/market/instruments/" in url:
+            return _Answer({"provider": "KITE", "exchange": url.rsplit("/", 1)[-1], "instruments": []})
+        token = url.split("/historical/")[1].split("/")[0]
+        self.asked.append(token)
+        end = datetime.strptime(params["to"], "%Y-%m-%d %H:%M:%S")
+        return _Answer({"provider": "KITE", "candles": [[f"{end.date()}T00:00:00+0530", 1, 2, 0.5, 1.5, 10]]})
+
+
+class _Answer:
+    def __init__(self, body):
+        self.status_code, self._body, self.headers = 200, body, {}
+
+    def json(self):
+        return self._body
+
+    def raise_for_status(self):
+        return None
+
+
+def _lane_config(budget_minutes: float = 15) -> dict:
+    import copy
+    from backtest.core import load_config
+    config = copy.deepcopy(load_config())
+    config["data"]["storage"] = "gzip_yearly"
+    config["fetch"].update({"rate_limit_per_second": 1000, "order": ["day", "options"], "retries": 0,
+                            "universes": {"day": ["fo"]}, "intervals": {"day": {"days": 30, "chunk_days": 100}}})
+    config["fetch"]["options"] = {**(config["fetch"].get("options") or {}), "enabled": True, "days": 2, "chunk_days": 55,
+                                  "interval": "minute"}
+    config["fetch"]["backfill"] = {"enabled": True, "budget_minutes": budget_minutes, "holes": True,
+                                   "universes": {"day": ["fo_exited"]}}
+    return config
+
+
+def _lane_root(tmp_path: Path) -> Path:
+    rows = [{"tradingsymbol": "AAA26NOV100CE", "instrument_token": 7, "name": "AAA", "expiry": "2026-11-24",
+             "strike": 100.0, "option_type": "CE", "lot_size": 50}]
+    (tmp_path / "catalogue").mkdir(parents=True)
+    (tmp_path / "catalogue" / "nfo_options.json").write_text(json.dumps({"rows": rows}), encoding="utf-8")
+    return tmp_path
+
+
+def test_option_contracts_are_fetched_before_any_backfill_request_whatever_its_size(tmp_path, monkeypatch):
+    """Review B1: old code put the exited stocks inside the regular day / 5-minute / minute kinds, before options, so a
+    big backfill could spend the night's budget and a contract expiring that day was never fetched."""
+    import asyncio
+    exited = [f"EX{i}" for i in range(60)]
+    monkeypatch.setattr(data, "exited_fo_stocks", lambda cache, monthly, first: exited)
+    contract = Contract("AAA26NOV100CE", 7, "AAA", date(2026, 11, 24), 100.0, "CE", 50)
+    monkeypatch.setattr(data, "option_jobs", lambda *a, **k: [contract])
+    market = _LaneMarket(["AAA"] + exited)
+    night = datetime(2026, 11, 13, 1, 30, tzinfo=IST)
+    result = asyncio.run(data.fetch(_lane_config(), _lane_root(tmp_path), now=lambda: night,
+                                    client_factory=lambda: market))
+    assert result["status"] == "COMPLETE" and result["written"]["options"] == 1
+    first_backfill = min(i for i, token in enumerate(market.asked) if int(token) >= 101)
+    assert market.asked.index("7") < first_backfill                            # the option contract came first
+    assert result["backfill"]["status"] == "COMPLETE" and result["backfill"]["written"]["day"] == 60
+
+
+def test_a_regular_pass_stopped_by_its_budget_never_reaches_the_backfill(tmp_path, monkeypatch):
+    import asyncio
+    monkeypatch.setattr(data, "exited_fo_stocks", lambda cache, monthly, first: ["EX0"])
+    monkeypatch.setattr(data, "option_jobs", lambda *a, **k: [Contract("AAA26NOV100CE", 7, "AAA", date(2026, 11, 24),
+                                                                        100.0, "CE", 50)])
+    real_wait = data.Pacer.wait
+
+    async def budget_after_two(self):
+        if self.requests >= 2:
+            raise data.BlackoutReached("max_runtime_minutes reached")
+        await real_wait(self)
+
+    monkeypatch.setattr(data.Pacer, "wait", budget_after_two)
+    market = _LaneMarket(["AAA", "EX0"])
+    night = datetime(2026, 11, 13, 1, 30, tzinfo=IST)
+    result = asyncio.run(data.fetch(_lane_config(), _lane_root(tmp_path), now=lambda: night,
+                                    client_factory=lambda: market))
+    assert result["status"] == "STOPPED" and "backfill" not in result
+    assert "101" not in market.asked                                             # EX0 never asked
+
+
+def test_the_backfill_lane_stops_at_its_own_budget_and_the_night_stays_complete(tmp_path, monkeypatch):
+    import asyncio
+    monkeypatch.setattr(data, "exited_fo_stocks", lambda cache, monthly, first: ["EX0", "EX1"])
+    monkeypatch.setattr(data, "option_jobs", lambda *a, **k: [])
+    market = _LaneMarket(["AAA", "EX0", "EX1"])
+    night = datetime(2026, 11, 13, 1, 30, tzinfo=IST)
+    result = asyncio.run(data.fetch(_lane_config(budget_minutes=0), _lane_root(tmp_path), now=lambda: night,
+                                    client_factory=lambda: market))
+    assert result["status"] == "COMPLETE" and result["backfill"]["status"] == "STOPPED"
+    assert "101" not in market.asked and "102" not in market.asked
 
 
 WEEK = [date(2026, 11, 2), date(2026, 11, 3), date(2026, 11, 4), date(2026, 11, 5), date(2026, 11, 6)]
@@ -271,7 +494,6 @@ def test_the_night_fetch_asks_an_asked_hole_once_and_then_never_again(tmp_path):
     run(tmp_path, again)
     assert again.windows == []                                   # nothing left to ask: no Kite call
 
-
 # ---- the CM fetch command (no download in tests)
 
 def test_cm_file_names_and_urls_follow_the_two_nse_layouts():
@@ -280,7 +502,6 @@ def test_cm_file_names_and_urls_follow_the_two_nse_layouts():
     assert cm.file_url(date(2024, 7, 8)) == (
         "BhavCopy_NSE_CM_0_0_0_20240708_F_0000.csv.zip",
         "https://nsearchives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20240708_F_0000.csv.zip")
-
 
 def test_the_cm_fetch_is_polite_resumable_and_records_each_files_url_and_time(tmp_path):
     asked, sleeps = [], []
@@ -300,12 +521,70 @@ def test_the_cm_fetch_is_polite_resumable_and_records_each_files_url_and_time(tm
     assert result == {"status": "DONE", "fetched": 1, "already": 1, "no_file": ["2018-02-02"]}
     assert len(asked) == 2 and sleeps == [3.0]
     rows = [json.loads(line) for line in (inbox / cm.MANIFEST).read_text(encoding="utf-8").splitlines()]
-    assert [(r["file"], r["url"]) for r in rows] == [cm.file_url(days[0])]
+    assert [(r["file"], r["url"], r["status"]) for r in rows] == [(*cm.file_url(days[0]), "FETCHED"),
+                                                                  (*cm.file_url(days[1]), "NO_FILE")]
     assert rows[0]["retrieved"] and rows[0]["sha256"] and rows[0]["bytes"] == len(b"PK\x03\x04 cm file")
     assert (inbox / "cm05FEB2018bhav.csv.zip").read_bytes() == b"PK held"
+    assert not list(inbox.glob("*.part"))
 
 
 def test_the_cm_fetch_stops_at_the_first_refusal(tmp_path):
     result = fb.fetch(date(2018, 2, 1), date(2018, 2, 2), tmp_path, get=lambda url: (429, b""), sleep=lambda s: None,
                       may_be_session=lambda d: True, now=datetime(2026, 11, 15, 21, 0, tzinfo=IST), name_url=cm.file_url)
     assert result["status"] == "STOPPED" and "429" in result["reason"]
+
+
+def test_a_wrong_url_pattern_stops_after_five_days_without_a_file(tmp_path):
+    """Review S6: old code walked the whole span (about 1,950 requests) on a pattern that answers 404 every day."""
+    asked = []
+    result = fb.fetch(date(2018, 2, 1), date(2018, 3, 31), tmp_path, get=lambda url: asked.append(url) or (404, b""),
+                      sleep=lambda s: None, may_be_session=lambda d: True, now=datetime(2026, 11, 15, 21, 0, tzinfo=IST),
+                      name_url=cm.file_url, max_missing_in_row=cm.MAX_MISSING_IN_ROW)
+    assert result["status"] == "STOPPED" and len(asked) == cm.MAX_MISSING_IN_ROW
+
+
+def test_the_cm_fetch_asks_one_known_session_first_and_stops_when_it_has_no_file(tmp_path):
+    asked = []
+    off_market = datetime(2026, 11, 15, 21, 0, tzinfo=IST)
+    code = cm.fetch_main(["--from", "2018-02-01", "--to", "2018-02-28", "--dir", str(tmp_path)],
+                         get=lambda url: asked.append(url) or (404, b""), sleep=lambda s: None, now=off_market)
+    assert code == 1 and asked == [cm.file_url(date(2018, 2, 1))[1]]          # one request, then stop
+    good = []
+    code = cm.fetch_main(["--from", "2018-02-01", "--to", "2018-02-02", "--dir", str(tmp_path / "ok")],
+                         get=lambda url: good.append(url) or (200, b"PK\x03\x04"), sleep=lambda s: None, now=off_market)
+    assert code == 0 and len(good) == 2 and (tmp_path / "ok" / "cm02FEB2018bhav.csv.zip").is_file()
+
+
+def test_a_file_never_appears_without_its_provenance_row(tmp_path, monkeypatch):
+    import os
+
+    def no_link(src, dst):
+        raise OSError("stopped between the row and the file")
+
+    monkeypatch.setattr(os, "link", no_link)
+    manifest = tmp_path / cm.MANIFEST
+    try:
+        fb._write_new_noted(tmp_path / "cm01FEB2018bhav.csv.zip", b"PK body", manifest, "https://x")
+    except OSError:
+        pass
+    assert not (tmp_path / "cm01FEB2018bhav.csv.zip").exists() and not list(tmp_path.glob("*.part"))
+    assert json.loads(manifest.read_text(encoding="utf-8"))["file"] == "cm01FEB2018bhav.csv.zip"
+
+
+def test_the_universe_build_refuses_a_session_gap_the_fetch_did_not_answer(tmp_path):
+    for name in ("cm01FEB2018bhav.csv.zip", "cm05FEB2018bhav.csv.zip"):
+        (tmp_path / name).write_bytes(b"PK")
+    between = lambda a, b: [date(2018, 2, 1), date(2018, 2, 2), date(2018, 2, 5)]   # noqa: E731
+    files = sorted(tmp_path.glob("*.zip"))
+    assert cm.file_gaps(tmp_path, files, between) == ["2018-02-02"]           # old code: bridged silently
+    fb._note(tmp_path / cm.MANIFEST, {"file": "cm02FEB2018bhav.csv.zip", "url": "u", "status": "NO_FILE"})
+    assert cm.file_gaps(tmp_path, files, between) == []                       # NSE said: no file that day
+
+
+def test_the_fetch_and_the_build_share_one_default_folder(tmp_path, monkeypatch):
+    monkeypatch.setenv("MM_CM_BHAVCOPY_INBOX", str(tmp_path / "inbox"))
+    assert cm.cm_inbox() == tmp_path / "inbox"
+    monkeypatch.delenv("MM_CM_BHAVCOPY_INBOX")
+    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(tmp_path / "root"))
+    assert cm.cm_inbox({"engine": {"equity": {"point_in_time_universe": {"bhavcopy_dir": "cm_bhavcopy"}}}}) == \
+        tmp_path / "root" / "cm_bhavcopy"

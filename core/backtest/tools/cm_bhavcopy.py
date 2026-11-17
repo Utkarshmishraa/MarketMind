@@ -35,7 +35,7 @@ import argparse
 import gzip
 import json
 import os
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable
 
@@ -67,26 +67,86 @@ def file_url(day: date) -> tuple[str, str]:
     return name, SOURCES["LEGACY"]["url"].format(yyyy=f"{day:%Y}", mon=mon, dd=f"{day:%d}")
 
 
-def default_inbox() -> Path:
-    """MM_CM_BHAVCOPY_INBOX, else the repository's local-data/bhavcopy-inbox/cm (beside the F&O inbox)."""
-    from backtest.core import MIA_ROOT
-    return Path(os.getenv("MM_CM_BHAVCOPY_INBOX", "").strip() or MIA_ROOT.parent / "local-data" / "bhavcopy-inbox" / "cm")
+MAX_MISSING_IN_ROW = 5   # review S6: 404s in a row on possible session days that stop the fetch (a wrong URL pattern)
 
 
-def fetch_main(argv: list[str]) -> int:
-    """``fetch``: the missing CM files of [--from, --to] into the inbox (see the module text)."""
+def cm_inbox(config: dict | None = None) -> Path:
+    """The ONE folder of the CM files, for the fetch and the build alike (review S6): MM_CM_BHAVCOPY_INBOX; else
+    <data root>/<point_in_time_universe.bhavcopy_dir> where a data root exists (MIA_BACKTEST_DATA_DIR or data.roots);
+    else the repository's local-data/bhavcopy-inbox/cm (a checkout without a data root, beside the F&O inbox)."""
+    from backtest.core import MIA_ROOT, data_root, load_config
+    named = os.getenv("MM_CM_BHAVCOPY_INBOX", "").strip()
+    if named:
+        return Path(named)
+    config = config if config is not None else load_config()
+    root = os.getenv("MIA_BACKTEST_DATA_DIR", "").strip() or data_root(config)
+    if root:
+        return Path(root) / str(settings(config).get("bhavcopy_dir", "cm_bhavcopy"))
+    return MIA_ROOT.parent / "local-data" / "bhavcopy-inbox" / "cm"
+
+
+def fetch_main(argv: list[str], get=None, sleep=None, now=None) -> int:
+    """``fetch``: the missing CM files of [--from, --to] into the inbox (see the module text). Review S6: the span's
+    first verified session is asked alone first; no file for it = a wrong URL pattern, nothing more is asked. Then
+    the span, stopping after MAX_MISSING_IN_ROW days in a row without a file."""
+    import shared.session
     from backtest.tools import fo_bhavcopy
     parser = argparse.ArgumentParser(prog="cm_bhavcopy fetch", description="download missing NSE CM bhavcopy files")
     parser.add_argument("--from", dest="first", required=True, help="first day, YYYY-MM-DD")
     parser.add_argument("--to", dest="last", required=True, help="last day, YYYY-MM-DD")
-    parser.add_argument("--dir", default=None, help="inbox (default MM_CM_BHAVCOPY_INBOX or local-data/bhavcopy-inbox/cm)")
+    parser.add_argument("--dir", default=None, help="inbox (default: cm_inbox, the build's folder too)")
     parser.add_argument("--pause", type=float, default=fo_bhavcopy.PAUSE_SECONDS, help="seconds between two requests")
     args = parser.parse_args(argv)
-    inbox = Path(args.dir) if args.dir else default_inbox()
-    result = fo_bhavcopy.fetch(date.fromisoformat(args.first), date.fromisoformat(args.last), inbox, pause=args.pause,
-                               name_url=file_url, manifest=inbox / MANIFEST)
+    inbox = Path(args.dir) if args.dir else cm_inbox()
+    first, last = date.fromisoformat(args.first), date.fromisoformat(args.last)
+    kw = {k: v for k, v in (("get", get), ("sleep", sleep), ("now", now)) if v is not None}
+    schedule = shared.session.load()
+    probe = next((first + timedelta(days=i) for i in range((last - first).days + 1)
+                  if schedule.is_trading_day(first + timedelta(days=i)) is True), None)
+    if probe is None:
+        print(json.dumps({"status": "STOPPED", "reason": "no verified session in the span", "inbox": str(inbox)}))
+        return 1
+    checked = fo_bhavcopy.fetch(probe, probe, inbox, pause=args.pause, name_url=file_url, manifest=inbox / MANIFEST,
+                                may_be_session=lambda d: True, **kw)
+    if checked["status"] != "DONE" or checked["no_file"]:
+        reason = checked.get("reason") or f"no file for {probe}, a verified session: check the URL pattern"
+        print(json.dumps({**checked, "status": "STOPPED", "reason": reason, "inbox": str(inbox)}))
+        return 1
+    result = fo_bhavcopy.fetch(first, last, inbox, pause=args.pause, name_url=file_url, manifest=inbox / MANIFEST,
+                               max_missing_in_row=MAX_MISSING_IN_ROW, **kw)
     print(json.dumps({**result, "inbox": str(inbox)}))
     return 0 if result["status"] == "DONE" else 1
+
+
+def file_day(path: Path) -> date | None:
+    """The trade day in a CM file name (UDiFF _YYYYMMDD_, legacy cm<DD><MON><YYYY>bhav); None for another name."""
+    import re
+    m = re.search(r"_(\d{8})_", path.name)
+    if m:
+        return datetime.strptime(m.group(1), "%Y%m%d").date()
+    m = re.match(r"cm(\d{2})([A-Za-z]{3})(\d{4})bhav", path.name)
+    return datetime.strptime("".join(m.groups()).title(), "%d%b%Y").date() if m else None
+
+
+def file_gaps(folder: Path, files: list[Path], sessions_between=None) -> list[str]:
+    """Review S6: the verified sessions between the first and the last file that have no file and that NSE did not
+    answer "no file" for (the fetch's NO_FILE rows): a gap the build would bridge silently, so the build refuses."""
+    days = sorted(d for d in (file_day(p) for p in files) if d)
+    if not days:
+        return []
+    if sessions_between is None:
+        from backtest.core.data import Sessions
+        sessions_between = Sessions().between
+    no_file = set()
+    record = folder / MANIFEST
+    if record.is_file():
+        for line in record.read_text(encoding="utf-8").splitlines():
+            row = json.loads(line)
+            if row.get("status") == "NO_FILE":
+                no_file.add(row["file"])
+    held = set(days)
+    return [d.isoformat() for d in sessions_between(days[0], days[-1])
+            if d not in held and file_url(d)[0] not in no_file]
 UNVERIFIED = ("CM bhavcopy column names (UDiFF TradDt/TckrSymb/SctySrs/ClsPric/TtlTrfVal/ISIN, legacy TIMESTAMP/SYMBOL/"
               "SERIES/CLOSE/TOTTRDVAL/ISIN) from NSE file layouts as recalled 24 Oct 2026; check one real file of each "
               "format before trusting a build")
@@ -146,15 +206,20 @@ def main(argv: list[str] | None = None) -> int:
     from shared.contracts.ideas_params import load_params
     from backtest.core import data_root, load_config
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--dir", default=None, help="bhavcopy folder (default <data root>/<bhavcopy_dir>)")
+    parser.add_argument("--dir", default=None, help="bhavcopy folder (default: cm_inbox, the fetch's folder too)")
     parser.add_argument("--out", default=None, help="output file (default <data root>/<file>)")
     args = parser.parse_args(argv)
     config = load_config()
     cfg = settings(config)
     root = Path(os.getenv("MIA_BACKTEST_DATA_DIR", "").strip() or data_root(config) or ".")
-    folder = Path(args.dir) if args.dir else root / str(cfg.get("bhavcopy_dir", "cm_bhavcopy"))
+    folder = Path(args.dir) if args.dir else cm_inbox(config)
     out = Path(args.out) if args.out else root / str(cfg.get("file", "catalogue/cm_liquidity_universe.json.gz"))
     files = bhavcopy_files(folder)
+    gaps = file_gaps(folder, files)
+    if gaps:   # review S6: never bridged; fetch them (or NSE records NO_FILE for them), then build
+        print(json.dumps({"status": "REFUSED", "reason": "sessions without a file between the first and the last file",
+                          "missing": gaps[:50], "missing_count": len(gaps), "dir": str(folder)}))
+        return 1
     universe = load_params()["universe"]
     result = build((normalise(read_rows(p)) for p in files), float(universe["min_price"]),
                    float(universe["min_avg_turnover_cr"]), cfg.get("series") or ["EQ"])
