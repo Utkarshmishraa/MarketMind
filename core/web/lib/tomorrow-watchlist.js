@@ -35,6 +35,7 @@ export function pickView(p, liveAnswer = null) {
     symbol: str(p && p.symbol),
     direction: str(plain.direction),
     stretched: str(plain.stretched),
+    runner: str(plain.runner),   // T-3780: a strong runner, kept and flagged (the service's words)
     stretch: str(plain.stretch),
     why: str(plain.why),
     whyAll: str(plain.why_all),
