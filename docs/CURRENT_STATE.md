@@ -9,21 +9,21 @@
 | Service | Commit | Set | Why |
 |---|---|---|---|
 | ai | `0dcee878` | 17 Nov 11:05 IST | deploy-in-session/gate of 0dcee878, check passed |
-| broker | `0dcee878` | 17 Nov 11:05 IST | deploy-in-session/gate of 0dcee878, check passed |
+| broker | `66f89fb4` | 17 Nov 12:38 IST | deploy-in-session/gate of 66f89fb4, check passed |
 | collector | `d1f2acbf` | 17 Nov 03:41 IST | deploy collector d1f2acbf, check passed |
-| ideas | `4bb082c4` | 17 Nov 11:45 IST | deploy-in-session/gate of 4bb082c4, check passed |
-| jobs | `4bb082c4` | 17 Nov 11:45 IST | deploy-in-session/gate of 4bb082c4, check passed |
+| ideas | `66f89fb4` | 17 Nov 12:38 IST | deploy-in-session/gate of 66f89fb4, check passed |
+| jobs | `66f89fb4` | 17 Nov 12:38 IST | deploy-in-session/gate of 66f89fb4, check passed |
 | market-data | `0dcee878` | 17 Nov 11:05 IST | deploy-in-session/gate of 0dcee878, check passed |
-| trades | `0dcee878` | 17 Nov 11:05 IST | deploy-in-session/gate of 0dcee878, check passed |
-| web | `c51a6c5e` | 17 Nov 11:16 IST | deploy-in-session/gate of c51a6c5e, check passed |
+| trades | `66f89fb4` | 17 Nov 12:38 IST | deploy-in-session/gate of 66f89fb4, check passed |
+| web | `66f89fb4` | 17 Nov 12:38 IST | deploy-in-session/gate of 66f89fb4, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 17 Nov 12:38 IST · `66f89fb4` · partial: deployed web, broker, ideas, trades, jobs; waiting for after the session: collector, market-data · collector,market-data at 66f89fb4; no ticket names this commit
+- 17 Nov 12:38 IST · `66f89fb4` · deployed in session (web,broker,ideas,trades,jobs), check passed · T-3825, T-3832, T-3834, T-3842, T-3844, T-3846, T-3850, T-3907, T-3938, T-3941, T-3977
 - 17 Nov 11:45 IST · `4bb082c4` · partial: deployed ideas, jobs; waiting for after the session: collector · collector at 4bb082c4; no ticket names this commit
-- 17 Nov 11:45 IST · `4bb082c4` · deployed in session (ideas,jobs), check passed · T-3825
+- 17 Nov 11:45 IST · `4bb082c4` · deployed in session (ideas,jobs), check passed · ideas,jobs at 4bb082c4; no ticket names this commit
 - 17 Nov 11:35 IST · `4bb082c4` · never started: refused in session (jobs would keep running the old code of core/ideas/alerts/needs_you.py, core/ideas/desk_view.py, cor · every service at 4bb082c4; no ticket names this commit
-- 17 Nov 11:16 IST · `c51a6c5e` · deployed in session (web), check passed · web at c51a6c5e; no ticket names this commit
-- 17 Nov 11:05 IST · `0dcee878` · partial: deployed web, broker, ideas, trades, market-data, jobs, ai; waiting for after the session: collector · collector at 0dcee878; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (111):
@@ -55,14 +55,13 @@
 - T-3741 P1 (todo): Execution cost measured per alert: bid, ask and depth at fire and +10/+30/+60 s, the owner's real fill, and a…
 - … and 86 more (Development page)
 
-**Waits on the owner** (6; the Development page's Needs you rule):
+**Waits on the owner** (5; the Development page's Needs you rule):
 
 - D-38 (todo): Owner: GitHub branch rules for main and develop (PR required, no force push or delete)
 - D-39 (todo): D Owner decision: should a My-strategy alert end when the underlying closes back under its signal candle's cl…
 - D-40 (todo): D Owner decision: per-index liquidity floors for index option alerts, or one line 'this index's options are t…
 - D-41 (todo): D Owner decision: when a signal was live before your entry, is the trade's stop-at-entry the signal's stop or…
 - T-3785 (in review): option pricing model: validated pricer, volatility surface per index, model-vs-market read
-- T-3842 (in review): A sent option alert stays 'Ready' while its own signal has failed: the re-check reads only the option's price
 
 **In-session checks pending** (170; open tickets whose notes say Monday or in session):
 
@@ -84,8 +83,8 @@
 - T-3814 (in review): News and AI pages true and readable: stories matched to the right company, the right day change, figures that…
 - T-3825 (in review): The alert banner and Act now show the same thing: one list, one count, no card in Act now that cannot be acte…
 - T-3828 (in progress): An idea card tells one story at a time: one status, a late entry said as a fact, mood words that carry their…
-- T-3832 (in progress): Alerts you can tell apart by ear: a short spoken line and a distinct tone per kind of alert, grouped when sev…
-- T-3834 (in progress): Market mood says what it read, when, and about what: no 'Live' on an old read, no 'Strongly' on a middling sc…
+- T-3832 (in review): Alerts you can tell apart by ear: a short spoken line and a distinct tone per kind of alert, grouped when sev…
+- T-3834 (in review): Market mood says what it read, when, and about what: no 'Live' on an old read, no 'Strongly' on a middling sc…
 - T-3837 (todo): AI news: the name list for story matching could not be refreshed after the deploy (no route from the AI conta…
 - T-3844 (in review): Trades stops reading the main account (B) whenever Account A's Kite read fails
 - T-3845 (in progress): Order book and order history read only Account A, so the main account's orders are never seen
