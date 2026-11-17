@@ -136,7 +136,8 @@ def _store_leg(tracker):
 def test_order_book_with_a_cancelled_and_replaced_exit_is_recorded_with_every_state_change(world):
     repo, fake, recorder, _ = world
     out = asyncio.run(recorder.poll_once(ist("12:10:00")))
-    assert out == {"status": "OK", "orders": 3, "changed": 3}
+    assert out == {"status": "OK", "orders": 3, "changed": 3,   # T-3976: the accounts read (one-account registry)
+                   "accounts": {"read": ["primary"], "failed": {}}}
     with repo.connect() as conn:
         rows = {r["order_id"]: dict(r) for r in conn.execute("SELECT * FROM broker_orders")}
         events = {}

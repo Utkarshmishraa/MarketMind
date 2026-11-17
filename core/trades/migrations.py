@@ -134,4 +134,12 @@ MIGRATIONS = (
     Migration(16, "the nearby-strike label of a leg's idea match (T-3460)", sql=(
         "ALTER TABLE personal_idea_match ADD COLUMN nearby_label TEXT",
     )),
+    # T-3976 (17 Nov 2026, two Kite accounts: only Account A's order book was recorded): which Kite account each recorded
+    # order belongs to. Every row before it was read from the primary account, so the column defaults to 'primary'
+    # (shared.contracts.kite_session.PRIMARY_ACCOUNT); the recorder now reads each account's book and writes its id.
+    # A new column with a default and an index, no data rewrite.
+    Migration(17, "the Kite account of each recorded order (T-3976)", sql=(
+        "ALTER TABLE broker_orders ADD COLUMN account_id TEXT NOT NULL DEFAULT 'primary'",
+        "CREATE INDEX IF NOT EXISTS idx_broker_orders_account ON broker_orders(account_id, session, tradingsymbol)",
+    )),
 )
