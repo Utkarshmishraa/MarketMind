@@ -60,7 +60,7 @@ describe('owner 12 Nov: every pick list is a grid of compact tiles', () => {
 describe('owner 12 Nov: the list built in session is always a card', () => {
   it('says why it is empty when there is no list yet today, and while the plan is read', () => {
     const empty = byId(watchlistCards(viewOf(BLOCK)), 'provisional');
-    expect(render(empty.body)).toContain('No list yet today');
+    expect(render(empty.body)).toContain('Built before the close');   // T-4026: no build time served -> no time claimed
     expect(byId(watchlistCards(viewOf(null)), 'provisional')).toBeTruthy();
     expect(render(byId(watchlistCards(viewOf(null, {planLoading: true})), 'provisional').body)).toContain('aria-busy');
   });
