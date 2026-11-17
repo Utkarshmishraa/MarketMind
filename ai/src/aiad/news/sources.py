@@ -48,7 +48,7 @@ GENERAL_FEEDS = frozenset({"ndtv-profit"})
 STATIC_KEYWORD_MAP: list[tuple[str, str]] = [
     ("reliance industries", "RELIANCE"), ("reliance", "RELIANCE"),
     ("hdfc bank", "HDFCBANK"), ("icici bank", "ICICIBANK"),
-    ("axis bank", "AXISBANK"), ("kotak bank", "KOTAKBANK"),
+    ("axis bank", "AXISBANK"), ("kotak bank", "KOTAKBANK"), ("kotak mahindra bank", "KOTAKBANK"),
     ("indusind bank", "INDUSINDBK"), ("bank of baroda", "BANKBARODA"),
     ("state bank of india", "SBIN"), ("sbi", "SBIN"),
     ("infosys", "INFY"), ("tcs", "TCS"), ("wipro", "WIPRO"),
@@ -86,6 +86,13 @@ STATIC_KEYWORD_MAP: list[tuple[str, str]] = [
     ("gold", "XAUUSD"), ("silver", "XAGUSD"),
     ("copper", "COPPER"), ("dollar index", "DXY"), ("fed", "DXY"),
 ]
+
+# T-3814 (owner 17 Nov 2026: "Kotak Mahindra Asset Management" shown under M&M, "SBI Clerk result" under SBIN): names of
+# OTHER people, groups and things that contain a stock's short name. Matched by the one name rule like any name (whole
+# words, longest first), they take their words and tag nothing. Listed companies outside the traded universe come from
+# the instrument list itself (aiad.news.universe.other_names: "Mahindra Logistics", "SML Mahindra"); this list holds only
+# what no instrument list names.
+OTHER_NAMES: list[str] = ["anand mahindra", "kotak mahindra", "sbi clerk", "sbi po"]
 
 # Google India queries fallback (server market_config._DEFAULT_INDIA_QUERIES)
 DEFAULT_INDIA_QUERIES: list[str] = [
@@ -149,7 +156,8 @@ _cache: dict[str, tuple] = {}
 def _universe() -> tuple[list[tuple[str, str]], list[str], list[str]]:
     """The keyword map, India queries and the names traded companies share (T-3611): the traded-universe file (T-2775, aiad.news.universe: AIAD_NEWS_UNIVERSE_FILE,
     else <ai data dir>/news_universe.json) when present and valid, else the static lists. Re-read only when the file
-    changes (every news read re-checks its tags)."""
+    changes (every news read re-checks its tags). T-3814: the map ends with the other entities' names (name, ""), which
+    tag nothing (collector._matches)."""
     from aiad.news import universe
     path = universe.path()
     try:
@@ -164,11 +172,20 @@ def _universe() -> tuple[list[tuple[str, str]], list[str], list[str]]:
         queries = [str(q) for q in data["india_feed_queries"] if str(q).strip()]
         shared = [str(k).strip().lower() for k in data.get("ambiguous_names") or [] if str(k).strip()]
         if keywords and queries:
-            _cache.update(stamp=stamp, value=(keywords, queries, shared))
-            return keywords, queries, shared
+            value = (keywords + other_name_pairs(keywords, data.get("other_names") or []), queries, shared)
+            _cache.update(stamp=stamp, value=value)
+            return value
     except (OSError, ValueError, KeyError, TypeError):
         pass
-    return list(STATIC_KEYWORD_MAP), list(DEFAULT_INDIA_QUERIES), []
+    return list(STATIC_KEYWORD_MAP) + other_name_pairs(STATIC_KEYWORD_MAP, []), list(DEFAULT_INDIA_QUERIES), []
+
+
+def other_name_pairs(keywords: list[tuple[str, str]], listed: list) -> list[tuple[str, str]]:
+    """T-3814: (name, "") for every other entity's name (the instrument list's, then OTHER_NAMES) that is not itself a
+    stock's name: a blocker of the one name rule."""
+    taken = {k for k, _ in keywords}
+    names = [str(n).strip().lower() for n in [*listed, *OTHER_NAMES] if str(n).strip()]
+    return [(n, "") for n in dict.fromkeys(names) if n not in taken]
 
 
 def keyword_ticker_map() -> list[tuple[str, str]]:

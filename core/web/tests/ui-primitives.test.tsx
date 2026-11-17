@@ -156,6 +156,10 @@ describe('KPI tile (owner 10 Nov 2026: too many "?")', () => {
     expect(out).not.toContain('class="ui-q"');
     expect(out).toMatch(new RegExp(`data-kpi="gap"[^>]*aria-label="[^"]*source: exchange · ${KPI_OPENS}"`));
   });
+  it('T-3813: a value and its unit are two words in the page text ("26.30 away", never "26.30away")', () => {
+    const out = html(<DrawerProvider><KpiStrip kpis={[{id: 'above', label: 'Level above', value: '26.30', unit: 'away', help: 'h', source: 'chart levels'}]} /></DrawerProvider>);
+    expect(out.replace(/<[^>]*>/g, '')).toContain('26.30 away');
+  });
 });
 
 describe('primitive rules', () => {

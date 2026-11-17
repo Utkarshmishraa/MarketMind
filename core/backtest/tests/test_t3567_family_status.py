@@ -6,7 +6,7 @@ library does not list can never be eligible (certify and the family ladder requi
 fake store; no data root."""
 from __future__ import annotations
 
-from backtest.core import certify, cli, gate_store, load_config
+from backtest.core import certify, gate_store, load_config, run_report
 from ideas import family_ladder
 from ideas.ideas.paper_trials import TRIALS
 
@@ -39,11 +39,14 @@ def cell(family):
             "wf_positive_share": 0.9, "wf_folds": 10}
 
 
-def test_the_gate_printout_says_unproven_not_unmapped():
-    library = gate_store.load_strategies()
+def test_the_gate_printout_has_no_blanket_status_on_its_cells():
+    """T-3805 (owner 17 Nov: every cell read [UNPROVEN], measurably losing families too): a cell row carries its figures;
+    the family's grade is the Research page's (run_report grade table), never UNMAPPED or a blanket UNPROVEN."""
     result = {"cells": [cell(f) for f in UNLISTED], "as_of": None, "trials": 4, "trades_used": 2000, "folds": None}
-    text = cli.gate_report(result, [], "v1", library, gate_store.CONFIG_DIR)
-    assert "UNMAPPED" not in text and text.count("[UNPROVEN]") == len(UNLISTED)
+    text = run_report.gate_report(result, [], "v1", gate_store.CONFIG_DIR)
+    rows = [x for x in text.splitlines() if x.strip().split(" ")[0] in UNLISTED]
+    assert len(rows) == len(UNLISTED) and all("n=500" in x and "exp" in x for x in rows)
+    assert "UNMAPPED" not in text and "UNPROVEN" not in text and "[" not in "".join(x.split("CI")[0] for x in rows)
 
 
 class Store:

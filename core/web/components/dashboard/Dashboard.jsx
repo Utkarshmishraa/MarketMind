@@ -26,7 +26,7 @@ import {
 } from './model';
 import {breadthView, closedUntil, gapFor} from '@/lib/market-day';
 
-import {dayLabel, istNow, nearestSession} from '@/lib/market-calendar';
+import {dayLabel, hmText, istNow, nearestSession} from '@/lib/market-calendar';
 import {isAfterClose, phaseAt, phaseAuctionNote} from '@/lib/session-phase';
 import {orderedSections, pageOrder} from '@/lib/urgency';
 import {LAST_SESSION_SOURCE, lastSessionLabel} from '@/lib/last-session';
@@ -121,13 +121,16 @@ export function buildView({config, now, insight, universe, catalogue, monitor, p
   const chosen = indexEntry(ui.index === ALL ? HOME_INDEX_DEFAULT : ui.index) || indexEntry(HOME_INDEX_DEFAULT);
   const chosenRow = everyIndex(indexRows).find(e => e.index.symbol === chosen.symbol)?.row || null;
   const breadth = breadthView(insight);
+  // T-3799: the schedule's open time in words, for the lines that start at the open (never a coded time)
+  const opensAt = Number.isFinite(phase?.times?.open) ? hmText(phase.times.open) : null;
   const prevRanges = Object.fromEntries(INDEX_ROOTS.map(sym => [sym, prevDayRange(plan?.data, sym)]));
   const moverLists = movers(items, ui.moversBasis, 6, phase);
   // T-3383: a tester's screen reads no idea (the monitor and the plan are owner-only): their cards are left out, never loading
   const planLoading = !ideasPrivate && !plan?.data && !plan?.error;
 
   return {
-    phase, indexRows, everyIndex: everyIndexRows(indexRows, {plan: plan?.data, lanes: laneStates(monitor?.data), chosen: ui.index}), indexFresh, nifty, chosen, chosenRow, frozen, closed: CLOSED_PHASES.has(phase.id) || isAfterClose(phase.id),
+    phase, opensAt, gift: insight?.data?.gift_nifty || null,
+    everyIndex: everyIndexRows(indexRows, {plan: plan?.data, lanes: laneStates(monitor?.data), chosen: ui.index, opensAt}), indexRows, indexFresh, nifty, chosen, chosenRow, frozen, closed: CLOSED_PHASES.has(phase.id) || isAfterClose(phase.id),
     indexAsOf: indexStamp, indexError: insight?.error || '', indexLoading: !insight?.data && !insight?.error,
     staleSeconds, groups, selectable, heatRecorded, heatFresh, heatAsOf: heatStamp, heatError: universe?.error || '',
     sectors, breadth, desk: deskWaiting(monitor?.data),
@@ -189,12 +192,14 @@ export function indexBlockCards({view, ui, set, universe, sparks = {}, now = Dat
   const heatAge = view.dashboardAsOf ? {asOf: view.dashboardAsOf, staleAfterS: stale, closed: closed || Boolean(view.frozen)} : {};
   // T-1328: the heatmap heading is the index just picked; the Sectors and Biggest moves cards name the index their
   // figures come from, and say which one is loading while the previous list is still shown
-  const picked = String(ui.selected || '').replace(/^NSE:/, '') || universe.name || 'Index';
-  const dataIndex = universe.status === 'SWITCHING' ? `${universe.name} (loading ${universe.switchingTo})` : universe.name || 'index';
+  // T-3799 (owner 17 Nov 2026: "BSE:SNSX50" in the titles): every index is named by the one list's display name
+  const picked = indexDisplayName(ui.selected) || indexDisplayName(universe.name) || 'Index';
+  const dataIndex = universe.status === 'SWITCHING' ? `${indexDisplayName(universe.name)} (loading ${indexDisplayName(universe.switchingTo)})` : indexDisplayName(universe.name) || 'index';
   const index = view.chosen || indexEntry(HOME_INDEX_DEFAULT);
   const row = view.chosenRow || null;
   const prev = view.prevRanges?.[index.symbol] || null;
-  const title = `${index.label} today`;
+  // T-3799 (owner 17 Nov 2026): before the open the card shows the last session, and its title says so
+  const title = row?.move_label ? `${index.label} · ${row.move_label}` : `${index.label} today`;
   // the reading skeleton of an index day card has the final lines (IndexToday reading), so the card keeps its height
   // when the answer lands (it jumped 141 -> 290 px at 1366, t552 T-584)
   const today = !row && view.indexLoading ? {id: 'index-today', title, urgency: 'watch', body: <IndexToday reading phase={phase} />}
@@ -209,6 +214,16 @@ export function indexBlockCards({view, ui, set, universe, sparks = {}, now = Dat
   // before the company list is modelled the company cards hold their places with a loading line (T-2555); the heatmap
   // itself says which companies are still loading
   const pending = !view.moverLists || !view.groups || !view.heatFresh;
+  // T-3799 (owner 17 Nov 2026: SENSEX 50's heatmap was a 1114 x 569 card, 93% empty, beside "Movers not available"): an
+  // index with no recorded member list has no heatmap, sectors or movers; one short note says so and the day card keeps
+  // the space
+  const noCompanies = !pending && (view.heatRecorded === false || universe.status === 'UNSUPPORTED'
+    || (!universe.items?.length && !['LOADING', 'SWITCHING', 'DEGRADED', 'UNAVAILABLE'].includes(universe.status)));
+  if (noCompanies) {
+    const note = {id: 'heat', compact: true, title: `${picked} companies`, urgency: 'info',
+      body: <p className={styles.line} data-testid="heat-no-members">{`${picked} has no company list recorded yet: no heatmap, sectors or movers for it.`}</p>};
+    return [today, note].map(card => withReadFailure(card, view.readFailures?.[READS[card.id]]));
+  }
   const cards = [today,
     {id: 'moves', title: `Biggest moves · ${dataIndex}`, urgency: 'info', ...heatAge,
       body: pending ? <Loading label="Reading the company prices" lines={3} />
@@ -219,7 +234,7 @@ export function indexBlockCards({view, ui, set, universe, sparks = {}, now = Dat
     chip: <HeatControls mode={ui.heatMode} onMode={set.heatMode} />,
     ...(view.heatRecorded === false ? {state: 'na', reason: `${picked}: ${NOT_RECORDED}: no member list for its companies yet`} : {}),
     body: pending ? <Loading label="Reading the company prices" lines={4} />
-      : <HeatBody universe={universe} groups={view.groups} mode={ui.heatMode} onOpen={set.research} frozen={view.frozen} fresh={view.heatFresh} focus={heatFocus(view.groups, ui.focus)} />,
+      : <HeatBody universe={universe} groups={view.groups} mode={ui.heatMode} onOpen={set.research} frozen={view.frozen} fresh={view.heatFresh} focus={heatFocus(view.groups, ui.focus)} compact />,
     // T-1076: last-close values carry their session date ("last close · Fri 16 Oct"), not just "close"
     footer: <><span className={styles.footText} title="Price moves only, not a recommendation · never an order"><span data-testid="heat-age" title={view.heatFresh?.title || undefined}>{view.heatFresh?.closed && /^last close/.test(view.heatFresh.text || '')
       ? view.heatFresh.text : heatAge.asOf ? <CardAge {...heatAge} /> : null}</span>{view.heatFresh?.closed || heatAge.asOf ? ' · ' : null}Price moves only, not a recommendation · never an order</span><GlossaryLink /></>});
@@ -263,7 +278,9 @@ export function dashboardCards({view, ui, set, sparks = {}, pagePhase = 'session
   // T-2771 / T-3098: Tomorrow's watchlist (RESEARCH) and how the last list did
   if (!view.ideasPrivate) cards.push(...watchlistCards(view, set.focus));
   // T-3397 (owner 12 Nov 2026): the owner's own Kite alerts, a compact list (read only; the trades service's read)
-  if (view.ownerKite) cards.push({id: 'kite-alerts', title: 'Your Kite alerts', urgency: 'info', body: <KiteAlerts now={now} />});
+  // T-3799 (owner 17 Nov 2026: the last row left it alone beside empty space): it may take two columns, so it fills the
+  // room under the two-column watchlist cards instead of standing in one column of it
+  if (view.ownerKite) cards.push({id: 'kite-alerts', title: 'Your Kite alerts', urgency: 'info', w: 2, body: <KiteAlerts now={now} />});
   return finish(cards);
 
   function finish(list) {
@@ -272,23 +289,32 @@ export function dashboardCards({view, ui, set, sparks = {}, pagePhase = 'session
   }
 }
 
-/** T-3799: the index block: the one switcher and, beside it, the chosen index's cards (indexBlockCards): its day chart,
- *  moves and sectors in the narrow column, its heatmap in the wide one; one column on a phone (chart, map, moves). */
+/** T-3799: the index block: the one switcher and, under it, the chosen index's cards (indexBlockCards) in three equal
+ *  columns (owner 17 Nov 2026: "too much space to the heatmap, reduce it to half"): the day chart, then the biggest moves
+ *  and sectors, then the heatmap (no wider than the others); one column on a phone (chart, map, moves, sectors). An index
+ *  with no company list has a short note instead of a map: it follows the day card in one full-width column. */
 export function IndexBlock({value, onChoose, cards}) {
-  const side = cards.filter(c => c.id !== 'heat');
   const heat = cards.find(c => c.id === 'heat');
+  const map = heat && !heat.compact ? heat : null;
+  const day = cards.filter(c => c.id === 'index-today' || c === heat && !map);
+  const middle = cards.filter(c => c.id === 'moves' || c.id === 'sectors');
   return <section className={styles.focus} data-testid="home-index-block" aria-label="The chosen index">
     <HomeIndexBar value={value} onChoose={onChoose} />
     <div className={styles.focusRow}>
-      <div className={styles.focusSide}>{side.map(c => <PanelCard key={c.id} c={c} />)}</div>
-      {heat ? <div className={styles.focusMain}><PanelCard c={heat} /></div> : null}
+      <div className={styles.focusCol}>{day.map(c => <PanelCard key={c.id} c={c} />)}</div>
+      {middle.length ? <div className={styles.focusCol}>{middle.map(c => <PanelCard key={c.id} c={c} />)}</div> : null}
+      {map ? <div className={styles.focusCol} data-col="map"><PanelCard c={map} /></div> : null}
     </div>
   </section>;
 }
 
-/** The recap card's scope line: the plan covers NIFTY 50 and all indices together, never one chosen index alone. */
-export const phaseScope = index => (index === 'NIFTY' ? 'NIFTY 50 and the market as a whole'
-  : 'All indices: the market plan has no recap of this index alone (NIFTY 50 and the market as a whole)');
+/** The display name of an index in any form ('BSE:SNSX50' -> 'SENSEX 50'; 'NSE:NIFTY 500' -> 'NIFTY 500'). */
+export const indexDisplayName = name => (name ? indexEntry(name)?.label || String(name).replace(/^(NSE|BSE):/, '') : '');
+
+/** The recap card's scope line: the plan covers NIFTY 50 and all indices together, never one chosen index alone.
+ *  T-3799 (owner 17 Nov 2026: a dangling "NIFTY 50 and the market as a whole"): a complete sentence. */
+export const phaseScope = index => (index === 'NIFTY' ? 'This covers NIFTY 50 and the market as a whole.'
+  : 'This covers NIFTY 50 and the market as a whole: the market plan has no recap of this index alone.');
 
 /** Owner 16 Nov 2026: the page's one index switcher (home-index.js), in the page's top band; it scrolls sideways in its
  *  own row on a phone. The links open Charts and Option chain on the same index. */

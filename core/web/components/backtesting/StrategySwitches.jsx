@@ -39,7 +39,7 @@ export function SwitchButton({row, onSaved, save = saveSwitch}) {
   };
   return <>
     <button type="button" className={`ui-btn ${css.swToggle}`} aria-pressed={row.on} disabled={busy} data-testid="switch-toggle"
-      title={changedLine(row.switch)} aria-label={`${row.name}: monitoring ${row.on ? 'on, switch off' : 'off, switch on'}`} onClick={flip}>{row.on ? 'Monitoring on' : 'Monitoring off'}</button>
+      title={changedLine(row.switch)} aria-label={`${row.name}: live alerts ${row.on ? 'on, switch off' : 'off, switch on'}`} onClick={flip}>{row.on ? 'Alerts on' : 'Alerts off'}</button>
     {msg.text ? <p role="status" className={css.swNote} data-tone={msg.tone || undefined} data-testid="switch-message">{msg.text}</p> : null}
   </>;
 }

@@ -108,6 +108,26 @@ def ambiguous_names(nfo_rows: list[dict], nse_rows: list[dict]) -> list[str]:
     return sorted(kw for kw, syms in _owners(nfo_rows, nse_rows).items() if len(syms) > 1)
 
 
+def other_names(nfo_rows: list[dict], nse_rows: list[dict]) -> list[str]:
+    """T-3814 (owner 17 Nov 2026: "Mahindra Logistics shares plunge" and "SML Mahindra Limited: Rights Issue" under M&M):
+    the names of every listed NSE company OUTSIDE the traded universe that contain a traded stock's name or alias as
+    whole words ("mahindra logistics" holds "mahindra"). The tagger matches them like any name, longest first, and they
+    tag nothing, so a shorter name inside them never tags the traded stock."""
+    stocks = traded_stocks(nfo_rows)
+    keys = set(_owners(nfo_rows, nse_rows))
+    out: set[str] = set()
+    for row in nse_rows:
+        symbol = str(row.get("tradingsymbol") or "").strip().upper()
+        if (symbol in stocks or str(row.get("instrument_type") or "EQ").upper() != "EQ"
+                or str(row.get("segment") or "NSE").upper() != "NSE"):
+            continue
+        for name in company_names(str(row.get("name") or "")):
+            padded = f" {name} "
+            if " " in name and name not in keys and any(f" {k} " in padded for k in keys if len(k) < len(name)):
+                out.add(name)
+    return sorted(out)
+
+
 def path() -> Path:
     override = os.environ.get("AIAD_NEWS_UNIVERSE_FILE", "").strip()
     if override:
@@ -136,12 +156,20 @@ def _built_at(target: Path) -> datetime | None:
         return None
 
 
+def _has_other_names(target: Path) -> bool:
+    """T-3814: a file written before other_names existed is rebuilt on the next run, not after a day."""
+    try:
+        return "other_names" in json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return False
+
+
 def refresh(now: datetime | None = None, *, fetch: Fetch | None = None, force: bool = False) -> dict:
     """Rebuild the file when it is missing or older than REFRESH_AFTER. Never raises: a failure keeps the last file."""
     now = now or datetime.now(UTC)
     target = path()
     built = _built_at(target)
-    if not force and built is not None and now - built < REFRESH_AFTER:
+    if not force and built is not None and now - built < REFRESH_AFTER and _has_other_names(target):
         return {"status": "FRESH", "built_at": built.isoformat()}
     base = os.environ.get(URL_ENV, "").strip()
     if fetch is None and not base:
@@ -155,7 +183,7 @@ def refresh(now: datetime | None = None, *, fetch: Fetch | None = None, force: b
         keyword_map = build_keyword_map(nfo, nse)
         payload = {"schema": SCHEMA, "built_at": now.isoformat(), "source": "Kite instrument list via market-data",
                    "traded_stocks": len(stocks), "keyword_ticker_map": [list(p) for p in keyword_map],
-                   "ambiguous_names": ambiguous_names(nfo, nse),
+                   "ambiguous_names": ambiguous_names(nfo, nse), "other_names": other_names(nfo, nse),
                    "india_feed_queries": list(sources.DEFAULT_INDIA_QUERIES)}
         target.parent.mkdir(parents=True, exist_ok=True)
         tmp = target.with_suffix(".tmp")

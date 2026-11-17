@@ -109,7 +109,10 @@ export function chartNow(derived, { nowSec, config = {}, view = {}, liveTick = n
     return out.age?.tone === 'LIVE' ? { ...out, staleAt: snapshotStale, age: { ...out.age, tone: 'DELAYED',
       text: `${out.age.text.replace(/^LIVE/, 'SNAPSHOT')} · waiting for ticks` } } : { ...out, staleAt: snapshotStale };
   }
-  // T-1051: a closed or frozen market keeps the derived CLOSED / FROZEN state; only the last price is taken from the tick
+  // T-1051: a closed or frozen market keeps the derived CLOSED / FROZEN state; only the last price is taken from the tick.
+  // T-3813 (17 Nov 2026, before the open: 25,220.05, the stream's last tick of 16 Nov at 15:20, beside the header's close
+  // 25,291.10): with the market closed the last candle's close (which carries the session's close) wins over a tick
+  if (out.age?.tone === 'CLOSED' && Number.isFinite(derived.lastPrice)) return { ...out, staleAt: null };
   if (out.age?.tone === 'CLOSED' || out.age?.tone === 'FROZEN') return { ...out, staleAt: null, lastPrice: liveTick.ltp };
   const limit = config?.staleSeconds || 120;
   const priceAge = clampAge(nowSec - liveTick.received);

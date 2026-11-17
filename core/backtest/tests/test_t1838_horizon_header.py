@@ -1,5 +1,5 @@
 """T-1838: the backtest stats header names the stock layer's own holding periods, not only the 2-session option one."""
-from backtest.core.cli import report
+from backtest.core.run_report import report
 
 
 def test_header_shows_option_and_stock_horizons():

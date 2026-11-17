@@ -9,6 +9,7 @@ import {fmtQty} from './model';
 import {kpiQty, sentenceMoney} from '@/lib/ui-core/money.js';
 import {candleSession} from '@/lib/market-day';
 import {levelName} from './display';
+import {istDateKey, istDateWeekday} from '@/lib/ist-format';
 
 // a level's rupees for the position, always signed (the one money format: the true minus sign, T-2507 audit M5)
 const moneyMove = v => sentenceMoney(v, {sign: true});
@@ -20,6 +21,8 @@ const AGE_STATE = {LIVE: 'ok', DELAYED: 'act', STALE: 'act', FROZEN: 'act', CLOS
 /** T-1478: the basis of the Price now change, said on the tile (the header's change is vs the previous close). */
 export const CHANGE_BASIS = 'from the open';
 export const CHANGE_BASIS_HELP = "from the shown session's first candle open to the price now (not the previous close the market strip uses).";
+/** T-3813: what the price tile is with the market closed, beside the header strip's exchange close. */
+export const CLOSED_PRICE_HELP = day => `Market closed: the close of the last candle${day ? ` of ${day}` : ''}. The header strip shows the exchange's official closing price; for a stock that is an average of the last 30 minutes, so the two can differ.`;
 
 /** T-2571: each Charts KPI tile's (?) text, the one place: what the number is and where it comes from, then what to do
  *  when it is amber or red. Plain words only (tests/t2567-kpi-help.test.js). Values of this chart go in each drawer. */
@@ -85,14 +88,22 @@ export function chartKpis({d, view, staleSeconds, loading = false, lines = null}
       : {id, label, value: null, reason: last === null ? 'no price yet' : `no level drawn ${dir > 0 ? 'above' : 'below'} the price`, help: CHART_KPI_HELP[id], source: 'chart levels'};
   };
   const tradeOpen = Boolean(t && t.status === 'OPEN');
+  // T-3813 (17 Nov 2026, before the open: "Price now 25,220.05" beside the header's close 25,291.10, "From the open +0.06 %"
+  // of the last session): with the market closed the price tile is the last candle's close of the session shown, named
+  // with its day, and the index's move tile says it is the last session's
+  const sessionDay = s ? istDateWeekday(istDateKey(new Date(s.lastTime * 1000))) : '';
+  const closedPrice = closed && last !== null;
   const index = Boolean(d?.indexSeries);
   return [
-    {id: 'price', label: 'Price now', value: last === null ? null : fixed(last), reason: last === null ? 'no candle yet' : undefined,
+    {id: 'price', label: closedPrice ? 'Last price' : 'Price now', value: last === null ? null : fixed(last), reason: last === null ? 'no candle yet' : undefined,
       // T-1478: the change names its basis. The chart has no previous close (the market strip's % is vs the previous
       // close, from the quote), so this one is from the session open and says so; never two unlabelled answers.
       // an index's change from the open is a tile of its own (UI WP-2 CH1), so its price tile carries none
-      change: fromOpen === null || index ? undefined : `${fromOpen > 0 ? '+' : ''}${fromOpen.toFixed(1)} % ${CHANGE_BASIS}`, changeValue: index ? undefined : fromOpen ?? undefined, changeKind: 'price',
-      state: AGE_STATE[age.tone] || 'info', help: CHART_KPI_HELP.price, detail: `${age.text || ''} Change: ${CHANGE_BASIS_HELP}`.replace(/\s+/g, ' ').trim(),
+      change: closedPrice && index ? (sessionDay ? `close of ${sessionDay}` : undefined)
+        : fromOpen === null || index ? undefined : `${fromOpen > 0 ? '+' : ''}${fromOpen.toFixed(1)} % ${CHANGE_BASIS}${closedPrice && sessionDay ? `, ${sessionDay}` : ''}`,
+      changeValue: index ? undefined : fromOpen ?? undefined, changeKind: 'price',
+      state: AGE_STATE[age.tone] || 'info', help: CHART_KPI_HELP.price,
+      detail: (closedPrice ? `${CLOSED_PRICE_HELP(sessionDay)} Change: ${CHANGE_BASIS_HELP}` : `${age.text || ''} Change: ${CHANGE_BASIS_HELP}`).replace(/\s+/g, ' ').trim(),
       unit: option ? 'premium' : undefined, source: 'candles last · price stream · change from the session open', ...base},
     !tradeOpen ? levelTile('above', 1)
     : stop === null || last === null
@@ -106,10 +117,10 @@ export function chartKpis({d, view, staleSeconds, loading = false, lines = null}
       : {id: 't1', label: 'To Target 1', value: fixed(Math.abs(t1 - last)), unit: (t1 - last) * sign > 0 ? 'to go' : 'reached',
         change: moneyMove((t1 - last) * sign * qty), changeValue: 1, changeKind: 'money', state: (t1 - last) * sign <= 0 ? 'ok' : 'info',
         help: CHART_KPI_HELP.t1, detail: `Target 1 ${fixed(t1)}; rupees for ${fmtQty(qty)} there`, source: 'Your recorded target × quantity', ...base},
-    s ? {id: 'range', label: 'Chart high-low', value: fixed(s.high - s.low), change: `${fixed(s.low)} – ${fixed(s.high)}`.length <= 12 ? `${fixed(s.low)} – ${fixed(s.high)}` : 'high − low',
+    s ? {id: 'range', label: 'Chart high-low', value: fixed(s.high - s.low), change: `${fixed(s.low)} – ${fixed(s.high)}`.length <= 12 ? `${fixed(s.low)} – ${fixed(s.high)}` : undefined,
       state: 'info', help: CHART_KPI_HELP.range, detail: `Low ${fixed(s.low)} · high ${fixed(s.high)} of the shown session, closed candles`, source: 'candles high / low', ...base}
       : {id: 'range', label: 'Chart high-low', value: null, reason: 'no closed candle yet', help: CHART_KPI_HELP.range, source: 'candles high / low'},
-    d?.indexSeries ? {id: 'change', label: 'From the open', value: fromOpen === null ? null : `${fromOpen > 0 ? '+' : ''}${fromOpen.toFixed(2)} %`, changeValue: fromOpen ?? undefined, changeKind: 'price',
+    d?.indexSeries ? {id: 'change', label: closedPrice ? 'Last session, from the open' : 'From the open', value: fromOpen === null ? null : `${fromOpen > 0 ? '+' : ''}${fromOpen.toFixed(2)} %`, changeValue: fromOpen ?? undefined, changeKind: 'price',
       reason: fromOpen === null ? 'no closed candle yet' : undefined, state: 'info', help: CHART_KPI_HELP.change, detail: `Change: ${CHANGE_BASIS_HELP}`, source: 'candles open · price', ...base}
       : s ? {id: 'volume', label: 'Volume today', value: kpiQty(s.volume), unit: option ? 'contracts' : 'shares', state: 'info', help: CHART_KPI_HELP.volume, detail: `Traded volume of the shown session: ${fmtQty(s.volume)}`, source: 'candles volume', ...base}
         : {id: 'volume', label: 'Volume today', value: null, reason: 'no closed candle yet', help: CHART_KPI_HELP.volume, source: 'candles volume'},

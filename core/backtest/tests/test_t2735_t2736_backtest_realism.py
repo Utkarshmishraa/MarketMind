@@ -204,7 +204,7 @@ def test_the_configured_membership_excludes_missing_history():
 
 
 def test_stats_header_and_card_lookup_name_the_family_horizon():
-    from backtest.core.cli import horizon_text
+    from backtest.core.run_report import horizon_text
     text = horizon_text({"horizon_sessions": 2, "label_horizons": {"STAGED_BREAKOUT": "SAME_DAY_PLAN_EXIT",
                                                                    "BREAKOUT": "2_SESSIONS"}})
     assert text.startswith("same day by the plan exit for STAGED_BREAKOUT")

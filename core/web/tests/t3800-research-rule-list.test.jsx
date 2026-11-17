@@ -71,8 +71,11 @@ describe('T-3800 Research rules: a list to read, never one endless page', () => 
     expect(firedGroups(BODY.fired)[0]).toMatchObject({signals: 60, word: 'No edge'});
     const c = libraryCounts(BODY);
     expect(c).toMatchObject({rules: 43, lines: 42, small: 1, none: 40, waiting: 1, failed: 1, fired: 60, session: '2026-11-16'});
-    expect(countFacts(c).map(t => [t.label, t.value])).toEqual([['Rules', '43'], ['Lines scored', '41 of 42'], ['With an edge', '1'], ['No edge', '40'],
-      ['Not scored yet', '1'], ['Fired today', '60'], ['Last run', 'Mon 16 Nov']]);
+    expect(countFacts(c).map(t => [t.label, t.value])).toEqual([['Rules', '43'], ['Lines scored', '41 of 42'], ['Lines with an edge', '1'], ['Lines with no edge', '40'],
+      ['Lines not scored yet', '1'], ['Signals today', '60'], ['Last run', 'Mon 16 Nov']]);
+    expect(countFacts(c)[0].foot).toBe('1 is your setup · 1 did not run');
+    // the nightly run's own count of the lines (its coverage) when it sends one: the page's KPI says the same figure
+    expect(countFacts(libraryCounts({...BODY, coverage: {lines_scored: 265, lines_registered: 5479}}))[1].value).toBe('265 of 5,479');
   });
 
   it('the shared table pages when given a page size, and is unchanged without one', () => {
@@ -87,5 +90,10 @@ describe('T-3800 Research rules: a list to read, never one endless page', () => 
     const paged = renderToStaticMarkup(<DataTable columns={cols} rows={rows} rowKey={r => r.id} label="t" pageSize={5} />);
     expect(paged).toContain('Showing 5 of 20');
     expect(paged).not.toContain('data-virtual');
+    // live 17 Nov 08:20: the hidden rows of a paged table left an 8,000 px blank spacer row (the virtual table's), so the
+    // Research rules card drew 9,137 px tall; a paged table has no spacer row
+    expect(paged).not.toContain('data-spacer');
+    const many = Array.from({length: 265}, (_, i) => ({id: `r${i}`}));
+    expect(renderToStaticMarkup(<DataTable columns={cols} rows={many} rowKey={r => r.id} label="t" pageSize={15} />)).not.toContain('data-spacer');
   });
 });

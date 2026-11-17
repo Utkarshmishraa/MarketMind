@@ -37,7 +37,7 @@ from shared.session import IST
 from ideas.ideas.strategy_ideas.card import LINE_MAX
 from shared.contracts.alert_types import STRATEGY_IDEA
 from shared.contracts.numeric import finite_number as _num
-from shared.contracts.kite_names import INDEX_SPOT_NAMES
+from shared.contracts.kite_names import INDEX_LABELS, INDEX_SPOT_NAMES
 
 ACT, WATCH, INFO = "act", "watch", "info"
 BANDS = (ACT, WATCH, INFO)
@@ -414,15 +414,26 @@ def levels_missing_row(root: str) -> dict:
                                   "it until the day's levels are loaded.", "at": None, "kind": "level"}
 
 
-NOT_RECORDED = "Not recorded"
+NOT_WATCHED = "Not watched"
 
 
 def not_recorded_row(root: str) -> dict:
     """T-3660: a recorded index (shared.contracts.kite_names) the options lane does not watch yet: listed, in plain
-    words, so it is never missing from Ideas; no levels and no alert (nothing is invented for it)."""
-    return {"key": f"level:{root}", "band": WATCH, "group": "index_level", "label": root, "status": NOT_RECORDED,
-            "numbers": [], "why": "No last-session high or low of this index is recorded for the options lane yet, so "
-                                  "no option alert can fire on it.", "at": None, "kind": "level"}
+    words, so it is never missing from Ideas; no levels and no alert (nothing is invented for it). T-3812 (owner 17 Nov
+    2026, "options lane" is an internal word): its display name, and whether it can ever alert."""
+    name = INDEX_LABELS.get(root, root)
+    return {"key": f"level:{root}", "band": WATCH, "group": "index_level", "label": root, "status": NOT_WATCHED,
+            "numbers": [], "why": f"The index option alerts do not watch {name} yet, so no alert fires on it. It can "
+                                  "alert once it is added to the indices they watch (a settings change).",
+            "at": None, "kind": "level"}
+
+
+def row_grade(grade: Any) -> str | None:
+    """T-3812 (owner 17 Nov 2026: "Grade Not tested" on every stock idea): a pick's grade on its row only when its setup
+    type was tested; an untested one says what that means once, in its case (desk_view_case.pick_case)."""
+    from ideas.desk_view_case import UNTESTED
+    word = plain(grade)
+    return word if word and word != UNTESTED else None
 
 
 def waits_word(target: Any) -> str | None:
@@ -442,11 +453,13 @@ def next_pick_row(symbol: str, live: dict, waits: str) -> dict:
     called = "PE" if str(live.get("call") or "").startswith("PE") else "CE"
     sides = [str(t.get("side") or called) for t in triggers]
     numbers = _numbers(*((f"{s} {'above' if s == 'CE' else 'below'}", price(t.get("level"))) for s, t in zip(sides, triggers)),
-                       ("Grade", plain(live.get("grade")) or None))
+                       ("Grade", row_grade(live.get("grade"))))
     from ideas import desk_view_case
+    # T-3812: the pick's own "Waits for ... to open" word already says when; the status is not said twice in its case
+    said = str(live.get("word") or "").startswith("Waits for")
     row = {"key": f"pick:{symbol}", "band": WATCH, "group": "pick", "label": plain(symbol), "status": waits,
            "numbers": numbers, "why": plain(live.get("call"), WHY_MAX) or None, "at": None, "kind": "pick",
-           "case": desk_view_case.pick_case(symbol, live, plain, [plain(waits)])}
+           "case": desk_view_case.pick_case(symbol, live, plain, [] if said else [plain(waits)])}
     return desk_view_kinds.classify(row, plain=plain, underlying=symbol, side=desk_view_kinds.pick_side(live))
 
 
@@ -589,25 +602,110 @@ def experimental_row(idea: dict) -> dict:
                                        .replace("_", " ")) or None} if paper else None)}
 
 
+def _time_words(sessions: Any, year: Any) -> str | None:
+    """T-3812: a count of trading sessions in calendar words ("about 11 months", "about 2 years"), from the review's own
+    sessions per year; a short count stays in trading days."""
+    n, per_year = _num(sessions), _num(year)
+    if n is None or not per_year or per_year <= 0:
+        return None
+    if n < per_year / 12:
+        return f"{int(n)} trading day{'' if int(n) == 1 else 's'}"
+    if n < per_year:
+        months = max(1, round(n * 12 / per_year))
+        return f"about {months} month{'' if months == 1 else 's'}"
+    years = round(2 * n / per_year) / 2
+    return f"about {years:g} year{'' if years == 1 else 's'}"
+
+
+def _day_words(session: Any) -> str | None:
+    """'Mon 16 Nov' of an ISO session date (the app's date words), else None."""
+    try:
+        day = datetime.fromisoformat(str(session)).date()
+    except (TypeError, ValueError):
+        return None
+    return f"{day:%a} {day.day} {day:%b}"
+
+
+def review_numbers(review: dict) -> tuple[list[dict], list[str]]:
+    """T-3812 (owner 17 Nov 2026: "Odds 34% within 252 sessions (199 of 582 past starts)" needs plain words): the
+    stop, the first target and the chance of reaching it within a year, then one line on how long such rises took, from
+    the review's own figures (ideas/holding_review.py); its short words when a figure is missing."""
+    short = review.get("short") if isinstance(review.get("short"), dict) else {}
+    rec = review.get("horizon") if isinstance(review.get("horizon"), dict) else {}
+    now = _num(review.get("price"))
+    stop = _num((review.get("stop") or {}).get("price")) if isinstance(review.get("stop"), dict) else None
+    target = next((t for t in review.get("targets") or [] if isinstance(t, dict) and _num(t.get("price"))), None)
+    year = _num(rec.get("year_sessions"))
+    stop_text = (f"{price(stop)} ({100 * (now - stop) / now:.1f}% below the price)" if stop and now
+                 else plain(short.get("stop")) or None)
+    need = 100 * (_num(target["price"]) / now - 1) if target and now else None
+    target_text = (f"{price(target['price'])} ({'your average cost' if target.get('kind') == 'BREAK_EVEN' else 'the next resistance'}"
+                   f", +{need:.1f}%)" if need is not None else plain(short.get("target")) or None)
+    year_words = _time_words(year, year) or "a year"
+    if rec.get("state") == "OK" and _num(rec.get("odds_year")) is not None:
+        chance = f"{100 * _num(rec['odds_year']):.0f}% within {year_words}"
+        lines = [f"In this stock's past, {int(_num(rec.get('reached_year')) or 0):,} of {int(_num(rec.get('starts')) or 0):,} "
+                 f"days like today went on to reach the target within {year_words}.",
+                 f"Rises this size took {_time_words(rec.get('median'), year) or 'an unknown time'} at the median; "
+                 f"3 in 4 came within {_time_words(rec.get('p75'), year) or 'an unknown time'}."]
+    elif rec.get("state") == "NOT_SEEN":
+        chance, lines = "Never seen", [f"A rise this size never came in this stock's past ({int(_num(rec.get('starts')) or 0):,} days checked)."]
+    else:
+        chance = None
+        lines = [f"How long such a rise takes: {plain(short['horizon'])}"] if short.get("horizon") else []
+    if chance is None and short.get("odds"):
+        chance = plain(short.get("odds"))
+    return _numbers(("Stop", stop_text), ("Target", target_text), ("Chance", chance)), lines
+
+
 def review_row(review: dict) -> dict:
     """Owner 16 Nov 2026: the holding recovery review of one holding (ideas/holding_review.py, after the close) under
-    Stocks, in plain words: the action word, the stop, the first target, the horizon and the odds. Research, not advice."""
-    short = review.get("short") if isinstance(review.get("short"), dict) else {}
+    Stocks, in plain words: the action word, the stop, the first target, the chance and how long. Research, not advice."""
     symbol = str(review.get("symbol") or "")
     ok = review.get("state") == "OK"
+    numbers, lines = review_numbers(review) if ok else ([], [])
+    day = _day_words(review.get("session"))
     return {"key": f"review:{review.get('account') or ''}:{symbol}", "band": INFO, "group": "stock",
             "label": plain(f"Your holding · {symbol}"),
             "status": plain(review.get("action_text")) if ok else "Not reviewed",
-            "numbers": _numbers(("Stop", plain(short.get("stop")) or None), ("Target", plain(short.get("target")) or None),
-                                ("Odds", plain(short.get("odds")) or None)),
+            "numbers": numbers,
             "why": plain("Research, not advice: " + "; ".join(str(r) for r in review.get("reasons") or []), WHY_MAX * 3)
             or None, "at": None, "kind": "review",
-            "lines": [plain(x, LINE_MAX) for x in (short.get("horizon") and f"Horizon: {short['horizon']}",
-                                                   review.get("session") and f"Reviewed after the close of {review['session']}")
-                      if x],
+            "lines": [plain(x, LINE_MAX) for x in (*lines, day and f"Reviewed after the close of {day}") if x],
             "chips": [{"text": "Holding review", "tone": "info"}],
+            "account": plain(review.get("account_label")) or None,
             "idea_kind": desk_view_kinds.STOCKS, "side": None, "underlying": symbol or None,
             "underlying_kind": "stock" if symbol else None}
+
+
+def merge_reviews(rows: list[dict]) -> list[dict]:
+    """T-3812 (owner 17 Nov 2026: SHIPWAVES listed twice): a stock held in two accounts is one row when its review
+    reads the same in both, naming both accounts; when the reviews differ (another average cost), each row names its
+    account. Order kept (the first account's place)."""
+    by: dict[str, list[dict]] = {}
+    for row in rows:
+        by.setdefault(str(row.get("underlying") or row["key"]), []).append(row)
+    out, done = [], set()
+    for row in rows:
+        sym = str(row.get("underlying") or row["key"])
+        group = by[sym]
+        if len(group) == 1:
+            out.append(group[0])
+            continue
+        if sym in done:
+            continue
+        done.add(sym)
+        # "Account B (main)" -> "Account B" (the account selector's own button words)
+        names = [re.sub(r"\s*\([^)]*\)\s*$", "", str(r.get("account") or "")) or "an account" for r in group]
+        same = all((r["status"], r["numbers"], r["why"]) == (group[0]["status"], group[0]["numbers"], group[0]["why"])
+                   for r in group)
+        if same:
+            first = group[0]
+            out.append({**first, "key": f"review:all:{sym}",
+                        "lines": [f"Held in {' and '.join(names)}", *first["lines"]]})
+        else:
+            out += [{**r, "label": plain(f"{r['label']} · {name}")} for r, name in zip(group, names)]
+    return out
 
 
 def _experimental(watch: dict | None) -> list[dict]:
@@ -619,7 +717,7 @@ def _experimental(watch: dict | None) -> list[dict]:
     if exp.get("error"):
         raise LookupError(str(exp["error"]))
     return ([experimental_row(i) for i in exp.get("ideas") or [] if isinstance(i, dict)]
-            + [review_row(r) for r in exp.get("reviews") or [] if isinstance(r, dict)])
+            + merge_reviews([review_row(r) for r in exp.get("reviews") or [] if isinstance(r, dict)]))
 
 
 def _part(build, *args) -> tuple[list[dict], dict]:

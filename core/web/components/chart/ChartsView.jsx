@@ -102,7 +102,7 @@ export function ChartsView(p) {
     trendReason: trendReasonFor(view, p.pair)});
   const session = candleSession(d.closed, {indexSeries: d.indexSeries});
   return (
-    <div className={`ui-page ${styles.page}`} data-ui-page="Charts" data-kpis="yes">
+    <main className={`ui-page ${styles.page}`} data-ui-page="Charts" data-kpis="yes">
       <DrawerProvider>
         <h1 className="ui-sr">Charts</h1>
         <KpiStrip kpis={kpis} label="Charts: key figures" />
@@ -135,6 +135,6 @@ export function ChartsView(p) {
           </div>
         </div>
       </DrawerProvider>
-    </div>
+    </main>
   );
 }

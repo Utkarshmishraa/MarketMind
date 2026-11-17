@@ -86,7 +86,7 @@ describe('Every index earns its place (spec row H9)', () => {
 
 describe('a card without per-index data says so', () => {
   it('the recap names what it covers when another index is chosen', () => {
-    expect(phaseScope('NIFTY')).toBe('NIFTY 50 and the market as a whole');
-    expect(phaseScope('SENSEX')).toMatch(/^All indices: /);
+    expect(phaseScope('NIFTY')).toBe('This covers NIFTY 50 and the market as a whole.');
+    expect(phaseScope('SENSEX')).toMatch(/no recap of this index alone\.$/);
   });
 });

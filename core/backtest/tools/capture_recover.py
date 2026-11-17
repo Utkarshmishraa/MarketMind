@@ -141,7 +141,7 @@ async def recover(data: Path, session: str, *, client_factory=None, clock=None, 
                     stopped = archive.freeze_note(now)
                     if stopped or reads >= MAX_READS_PER_RUN:
                         break
-                    if not archive.row_settled(prior, job):
+                    if not archive.row_settled(prior, job, now):
                         row = await archive.backfill_one(client, None, job, data, tokens.get(job.symbol), day, now)
                         reads += 1
                         archive.ledger_row(ledger, job, now.isoformat(timespec="seconds"), row)

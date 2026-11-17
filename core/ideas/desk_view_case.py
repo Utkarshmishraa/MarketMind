@@ -20,6 +20,11 @@ from shared.contracts.numeric import finite_number as _num
 from ideas.clock import hhmm_of
 
 WHY_LINES_MAX = 6
+# T-3812 (owner 17 Nov 2026: "Grade Not tested" on every stock idea): the untested grade word
+# (ideas/tomorrow_watchlist_read._GRADE_WORDS RESEARCH) said once, in the pick's case, in plain words
+UNTESTED = "Not tested"
+UNTESTED_LINE = ("Not tested on past data yet: this setup type has no record, so treat it as a level to watch, "
+                 "not a proven setup.")
 SUPPORT_MAX = 3          # a stock setup's further reasons shown after its rule and trigger
 _TRIGGER_PREFIX = "entry trigger:"
 
@@ -183,12 +188,12 @@ def pick_case(symbol: str, live: dict, plain, extra: list[str] | None = None) ->
         where = "above" if side == "CE" else "below"
         level = _num(t.get("level"))
         crossed = str(t.get("state") or "").startswith("crossed")
-        why.append(plain(f"A {side} alert fires when a {symbol} candle closes {where} {level:,.2f}"
+        why.append(plain(f"A {side} alert fires when {symbol} closes a candle {where} {level:,.2f}"
                          + (" (already crossed)" if crossed else "."), 140))
         levels.append(_level(f"level{i + 1}", f"{side} {where}", level, "crossed" if crossed else ""))
     why += [plain(x, 160) for x in (live.get("note"), live.get("word")) if x]
     if live.get("grade"):
-        why.append(plain(f"Backtest grade: {live['grade']}", 120))
+        why.append(UNTESTED_LINE if live["grade"] == UNTESTED else plain(f"Backtest grade: {live['grade']}", 120))
     why += [x for x in (extra or []) if x]
     levels.append(_level("now", "Now", live.get("price")))
     return {"why": [w for w in why if w][:WHY_LINES_MAX], "levels": [x for x in levels if x], "chart": {"symbol": symbol}}

@@ -14,7 +14,7 @@ import argparse
 import asyncio
 import json
 import sys
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from pathlib import Path
 from shared.contracts.instrument_dump import INSIGHT_STATE_DIR
 from shared.data_dirs import BACKTEST_DATA_DIR   # T-2508: the data keeps its folder
@@ -126,14 +126,12 @@ def covers(path: Path, session: date, now: datetime | None = None) -> bool:
 
 
 def request_window(sessions: list[date]) -> tuple[datetime, datetime]:
-    """The one request window of these jobs for ``sessions``: from the first session's midnight to 16:00 of the last,
-    or the last session's own trading end (shared.session.fetch_end) when that is later (review 17 Nov: a special
-    session trading in the evening, Muhurat Sun 8 Nov, lay outside a fixed 00:00-16:00 window)."""
-    import shared.session
-    start = datetime.combine(min(sessions), datetime.min.time(), IST)
-    last = max(sessions)
-    end = max(datetime.combine(last, datetime.min.time(), IST) + timedelta(hours=16), shared.session.fetch_end(last))
-    return start, end
+    """The one request window of these jobs for ``sessions``: the whole days from the first to the last
+    (shared.contracts.history_gaps.window, midnight to 23:59:59 IST). Review 17 Nov: a special session trading in the
+    evening (Muhurat) lay outside a fixed 00:00-16:00 window; and 16:00 is a bar open, so market-data took every such
+    window as exact and asked Kite each time; whole days are served from the days it holds."""
+    from shared.contracts import history_gaps
+    return history_gaps.window(min(sessions), max(sessions))
 
 
 def store_answer(path: Path, name: str, contract: dict, kind: str, capture: str, sessions: list[date], rows: list,

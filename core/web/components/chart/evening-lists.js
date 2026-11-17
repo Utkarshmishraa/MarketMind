@@ -7,7 +7,7 @@
 // no fetch, no clock; the services decide every pick, level, session and tier. RESEARCH: never an idea, an alert or an order.
 // Owner 12 Nov 2026: the next session's lists in their own sections, each row with the Dashboard's pick fields (sector,
 // CE / PE above or below the level, price, change against the previous close, distance to the level: lib/tomorrow-
-// watchlist pickRow, one builder): "Provisional list (15:10)" while the in-session list is the one shown, "Evening list"
+// watchlist pickRow, one builder): "Early list (15:10)" while the in-session list is the one shown, "Evening list"
 // once the after-close list is built. A row opens that name's chart with its trigger levels drawn as lines
 // (listLevelLines). "Next up": the scanner's shortlist (GET /api/ideas/next-up) with the same fields.
 import {fixed} from '@/lib/ui-core/money.js';
@@ -81,8 +81,8 @@ const sectionBase = (id, title) => ({id, title, open: true, items: [], note: ''}
  *  says when it is built. The note names the session the list is for. */
 export function listSection(plan, {provisional = false, error = false, live = null, sectorOf = null} = {}) {
   const id = provisional ? PROVISIONAL_ID : TONIGHT_ID;
-  const base = sectionBase(id, provisional ? 'Provisional list (15:10)' : 'Evening list');
-  const when = provisional ? 'Built about 15:10 on a trading day' : 'List built after the close';
+  const base = sectionBase(id, provisional ? 'Early list (15:10)' : 'Evening list');
+  const when = provisional ? 'Fills at about 15:10 on a trading day, for the next session' : 'Fills after the close, for the next session';
   const block = plan && plan.tomorrow_watchlist;
   if (!block || typeof block !== 'object') {
     return {...base, empty: error ? 'The list could not be read' : plan ? when : 'Reading the list…'};
@@ -91,7 +91,7 @@ export function listSection(plan, {provisional = false, error = false, live = nu
   const moves = live && live.target_session === block.target_session && live.picks ? live.picks : {};
   const items = list(block.picks).map(p => listRow(p, {prefix: provisional ? 'provisional' : 'tonight', live: moves[p && p.symbol] || null, sectorOf}))
     .filter(Boolean);
-  const note = [str(block.label) || 'RESEARCH', block.state === 'PAST' ? str(block.title) : '', str(block.heading)].filter(Boolean).join(' · ');
+  const note = [block.state === 'PAST' ? str(block.title) : '', str(block.heading), 'research, not alerts'].filter(Boolean).join(' · ');
   return {...base, note, items, empty: 'No picks on this list'};
 }
 
@@ -109,48 +109,85 @@ export function nextUpPick(x) {
 /** "Next up" (owner 12 Nov 2026): the scanner's shortlist (GET /api/ideas/next-up), the names most likely to reach
  *  their level next, each with the same fields as the lists. Off-market it says when it scans. */
 export function nextUpSection(read, {error = false, sectorOf = null} = {}) {
-  const base = sectionBase(SHORTLIST_ID, 'Next up');
+  const base = sectionBase(SHORTLIST_ID, 'Next up (in session)');
   if (!read) return {...base, empty: error ? 'Next up could not be read' : 'Reading Next up…'};
-  if (read.state !== 'READY') return {...base, empty: str(read.note) || 'Scans the 5-minute closes of a trading session'};
+  if (read.state !== 'READY') return {...base, empty: read.state === 'NONE' || !str(read.note) ? 'Fills in session: names near their level at each 5-minute close' : str(read.note)};
   const picks = list(read.shortlist).map(nextUpPick).filter(p => p.symbol);
   const sectors = new Map(picks.map(p => [p.symbol, p.sector]));
   const of = sym => (sectorOf && sectorOf(sym)) || sectors.get(sym) || '';
   const at = read.at ? istClock(read.at) : '';
-  return {...base, note: ['RESEARCH', at ? `scanned ${at}` : '', isNum(read.scanned) ? `${read.scanned} names` : ''].filter(Boolean).join(' · '),
+  return {...base, note: [at ? `at the ${at} close` : '', isNum(read.scanned) ? `${read.scanned} names scanned` : '', 'research, not alerts'].filter(Boolean).join(' · '),
     items: picks.map(p => listRow(p, {prefix: 'next-up', live: p.live, sectorOf: of})).filter(Boolean), empty: 'Nothing near its level yet'};
 }
 
-/** One fired research signal -> its rail row: name · side, then its level, the rule's title and its tier word. */
-export function firedRow(x) {
-  const symbol = str(x && x.symbol);
-  if (!symbol) return null;
-  const level = isNum(x.level) ? `level ${fixed(x.level)}` : '';
-  // UI WP-2 (spec CH5): the rule's title is the rows' group heading (drawn once by the rail), never repeated per row
-  return {...row(`fired:${str(x.rule)}:${symbol}:${str(x.line)}:${str(x.side)}`, symbol, [symbol, str(x.side)].filter(Boolean).join(' · '),
-    [level, str(x.title), tierWords(x.tier)[0]].filter(Boolean).join(' · ')), group: str(x.title)};
+/** T-3813 (owner 17 Nov 2026: the rail printed all 4,105 signals of 16 Nov row by row under raw rule text): a rule's
+ *  plain name from its title, the rule's settings dropped ("Retune: RSI(9) through 50; F&O stocks, sample 1 in 4 ..."
+ *  -> "RSI(9) through 50 (retuned)", "Options lane bearish PE scenarios in a NIFTY downtrend: S1 ..." -> "Options lane
+ *  bearish PE scenarios in a NIFTY downtrend", "My strategy (live): Stock breakout, DEMA 9/20, 45 min" -> "My strategy:
+ *  Stock breakout, DEMA 9/20, 45 min"). The full title stays the heading's tooltip. */
+export function plainRuleName(title, rule = '') {
+  const t = str(title) || str(rule) || 'Research rule';
+  const m = /^(Retune|My strategy \(live\))\s*:\s*/i.exec(t);
+  let rest = (m ? t.slice(m[0].length) : t).split(';')[0].trim();
+  if (!m) rest = rest.split(': ')[0].trim();
+  if (!rest) rest = t;
+  if (!m) return rest;
+  return /^retune$/i.test(m[1]) ? `${rest} (retuned)` : `My strategy: ${rest}`;
 }
 
-/** The "Research rules fired today" section from the research-loop answer (its `research_rules` block). The note names
- *  the session the rules ran on. */
-export function researchFiredSection(loop, {error = false} = {}) {
+const TIER_RANK = {PROVEN: 0, 'SMALL EDGE': 1, 'NO EDGE': 2, 'NOT SCORED YET': 3};
+const signalWord = n => `${n.toLocaleString('en-IN')} signal${n === 1 ? '' : 's'}`;
+
+/** The fired signals as rail rows, ONE row per rule x name x side (a rule's lines, timeframes and stops that fired on the
+ *  same name are one row with their count), grouped by the rule's plain name: the groups with an edge first, then the
+ *  smaller groups (a strategy's own signals before a sweep's hundreds). Each row carries its group's name, full title,
+ *  row count and signal count so the rail heads the group once with its count. */
+export function firedRows(fired) {
+  const groups = new Map();
+  for (const x of list(fired)) {
+    const symbol = str(x && x.symbol);
+    if (!symbol) continue;
+    const rule = str(x.rule) || str(x.title);
+    const g = groups.get(rule) || {rule, name: plainRuleName(x.title, x.rule), title: str(x.title), tier: str(x.tier), rows: new Map(), signals: 0};
+    g.signals += 1;
+    const k = `${symbol}|${str(x.side)}`;
+    const r = g.rows.get(k) || {x, symbol, side: str(x.side), levels: [], signals: 0};
+    r.signals += 1;
+    if (isNum(x.level) && !r.levels.includes(x.level)) r.levels.push(x.level);
+    g.rows.set(k, r);
+    groups.set(rule, g);
+  }
+  const ordered = [...groups.values()].sort((a, b) => (TIER_RANK[a.tier] ?? 4) - (TIER_RANK[b.tier] ?? 4) || a.rows.size - b.rows.size || a.name.localeCompare(b.name));
+  return ordered.flatMap(g => [...g.rows.values()].map(r => {
+    const level = r.levels.length === 1 ? `level ${fixed(r.levels[0])}`
+      : r.levels.length > 1 ? `levels ${fixed(Math.min(...r.levels))} to ${fixed(Math.max(...r.levels))}` : '';
+    return {...row(`fired:${g.rule}:${r.symbol}:${r.side}`, r.symbol, [r.symbol, r.side].filter(Boolean).join(' · '),
+      [level, signalWord(r.signals), `${tierWords(r.x.tier)[0]} on past data`].filter(Boolean).join(' · ')),
+    group: g.name, groupTitle: g.title, groupRows: g.rows.size, groupSignals: g.signals};
+  }));
+}
+
+/** The "Research signals" section from the research-loop answer (its `research_rules` block): one row per rule x name x
+ *  side, grouped by rule with a count. The note says whose session they are (today's after the close, else the last
+ *  session's) and that they are research, never alerts. */
+export function researchFiredSection(loop, {error = false, today = null} = {}) {
   const block = loop && loop.research_rules;
-  const base = {id: RESEARCH_FIRED_ID, title: 'Research rules fired today', open: true, items: [], note: ''};
+  const base = {id: RESEARCH_FIRED_ID, title: 'Research signals', open: true, items: [], note: ''};
   if (!block || block.state !== 'OK') {
-    return {...base, empty: error ? 'Research rules could not be read' : loop || block ? 'List built after the close' : 'Reading the research rules…'};
+    return {...base, empty: error ? 'Research signals could not be read' : loop || block ? 'Built each night after the close' : 'Reading the research signals…'};
   }
   const day = istDateWeekday(block.session);
-  // the block's own label is a paragraph (Backtest > Tuning shows it); the rail says the one word and the session
-  return {...base, note: ['RESEARCH', day ? `signals of ${day}` : ''].filter(Boolean).join(' · '),
-    items: list(block.fired).map(firedRow).filter(Boolean), empty: 'No rule fired today'};
+  const whose = !day ? 'Research signals' : today && block.session === today ? `Today's research signals (${day})` : `Last session's research signals (${day})`;
+  return {...base, note: `${whose} · research only, not alerts`, items: firedRows(block.fired), empty: 'No research rule fired that session'};
 }
 
 /** The rail with the lists placed right after Manual watch (or at the end when it is absent): the provisional list, the
  *  evening list, Next up (the scanner's shortlist), then the research rules fired today. */
-export function withEveningLists(sections, {plan, planError = false, loop, loopError = false, live = null, sectorOf = null, nextUp = null, nextUpError = false} = {}) {
+export function withEveningLists(sections, {plan, planError = false, loop, loopError = false, live = null, sectorOf = null, nextUp = null, nextUpError = false, today = null} = {}) {
   const all = [...list(sections)];
   const at = all.findIndex(s => s.id === 'manual-watch');
   const lists = [listSection(plan, {provisional: true, error: planError, live, sectorOf}), listSection(plan, {error: planError, live, sectorOf}),
-    nextUpSection(nextUp, {error: nextUpError, sectorOf}), researchFiredSection(loop, {error: loopError})];
+    nextUpSection(nextUp, {error: nextUpError, sectorOf}), researchFiredSection(loop, {error: loopError, today})];
   all.splice(at >= 0 ? at + 1 : all.length, 0, ...lists);
   return all;
 }

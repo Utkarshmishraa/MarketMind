@@ -94,7 +94,7 @@ describe('the menu: My trades first, then Manual watch and the evening lists; th
     expect(markup).toMatch(/data-testid="chart-pick-bar"[\s\S]*data-rail="indices"[\s\S]*Fin NIFTY[\s\S]*Midcap NIFTY[\s\S]*role="search"/);
     expect(markup).toMatch(/<section[^>]*data-rail="my-trades"[^>]*data-open="true"/);
     const rail = markup.slice(markup.indexOf('aria-label="Symbols"'));
-    expect(text(rail)).toMatch(/My trades 1 NIFTY 13th w OCT 25200 CE.*BUY · 130 qty · open.*Manual watch 0.*Add this chart.*Closed today/);
+    expect(text(rail)).toMatch(/My trades 1 NIFTY 13th w OCT 25200 CE.*BUY · 130 qty · open.*Manual watch Nothing saved yet Add this chart.*Closed today/);
     expect(rail).not.toMatch(/Search stocks|data-rail="indices"/);
   });
   it('says it is reading, and a failed read says it could not be read, never "No open trade"', () => {
