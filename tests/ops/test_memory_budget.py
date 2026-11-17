@@ -107,6 +107,23 @@ def _limits_over_budget(limits_mb: dict, vm_mb: int, reserve_mb: int) -> int:
     return max(0, round(sum(limits_mb.values()) + reserve_mb - vm_mb))
 
 
+# T-3804 EXCEPTION to the T-3379 limits rule, reasoned and ticketed (lead 17 Nov 2026; OWNER TO REVIEW): in session the
+# live containers' limits with jobs at its session limit (13,280 MB) plus the Docker reserve are 14,304 MB in the
+# 12,288 MB session VM. Limits are ceilings no service reaches together: their measured peaks with jobs, the reserve and
+# test headroom are 11,890 MB and fit (the test above). No limit is lowered (a session must never be starved). The
+# exception is the exact gap: a change that widens it fails here, and once the limits fit it must be deleted.
+T3804_SESSION_LIMITS_EXCEPTION_MB = 2016
+
+
+def test_t3379_the_session_size_applies_the_limits_rule_with_one_ticketed_exception():
+    svc = stack_services()
+    limits = {name: _mb(s["mem_limit"]) for name, s in svc.items()}
+    assert limits["jobs"] == float(_conf("JOBS_MEMORY_MB"))   # in session jobs is at its session limit (compose)
+    over = _limits_over_budget(limits, SESSION_VM_MB, DOCKER_RESERVE_MB)
+    assert over <= T3804_SESSION_LIMITS_EXCEPTION_MB, f"the session gap grew to {over} MB (T-3804 exception: 2016)"
+    assert over > 0, "the session limits fit now: delete the T-3804 exception (here and in docs/OPERATIONS.md)"
+
+
 def test_t3379_every_container_limit_together_fits_the_vm_with_the_docker_reserve():
     svc = stack_services()
     limits = {name: _mb(s["mem_limit"]) for name, s in svc.items()}

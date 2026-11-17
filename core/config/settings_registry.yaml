@@ -4218,24 +4218,6 @@ settings:
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'T-3804 (owner 17 Nov 2026 07:58: "wsl should be restarted with less power for market hours so we have memory and cpu and ram for us as well"): the owner''s values of 17 Nov 2026; written to .wslconfig and applied by deploy/docker/rest_cycle.py do_vm_size.'
-- id: ops.wsl_vm_switch_enabled
-  group: ops
-  source:
-    kind: conf
-    file: deploy/ops.conf
-    key: WSL_VM_SWITCH_ENABLED
-  default: '1'
-  label: Switch the WSL VM size by the part of the day
-  meaning: 1 = the morning start, the watchdog after the collector's after-close work and the night rest bring the WSL VM to the size of the part of the day (a WSL and Docker Desktop restart, never inside the session window); 0 = the VM keeps the size it has.
-  unit: flag
-  range: 0-1
-  risk_class: OPERATIONS
-  status: NOT_APPLICABLE
-  enforcement: ENFORCED
-  enforcement_evidence: deploy/docker/rest_cycle.py do_vm_size; tests/ops/test_t3804_wsl_vm_size.py
-  decided_by: USER
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'T-3804 (owner 17 Nov 2026 07:58: "wsl should be restarted with less power for market hours so we have memory and cpu and ram for us as well"): the owner''s values of 17 Nov 2026; written to .wslconfig and applied by deploy/docker/rest_cycle.py do_vm_size.'
 - id: ops.wsl_vm_switch_minutes
   group: ops
   source:
@@ -4244,7 +4226,7 @@ settings:
     key: WSL_VM_SWITCH_MINUTES
   default: 10
   label: Minutes kept clear before the session window for a WSL size switch
-  meaning: A WSL size switch starts only when the session window (FREEZE_START) is at least this many minutes away.
+  meaning: The longest a whole WSL size switch may take (every step counts down to it); a switch starts only when the session window (FREEZE_START) is at least this many minutes away.
   unit: minutes
   range: 5-60
   risk_class: OPERATIONS

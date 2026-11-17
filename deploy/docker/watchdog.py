@@ -2070,6 +2070,21 @@ def heavy_target(target: dict, conf: dict, why: str, windows_used_pct: float | N
     return out
 
 
+def heavy_fit_line(conf: dict) -> str:
+    """T-3804 review: '' when ops.conf's heavy profile fits the night VM, else one plain line saying it does not (the
+    owner's values are kept; heavy_target clamps to what the VM has). Pure."""
+    cpus, night_cpus = _conf_number(conf, "JOBS_CPUS_HEAVY"), _conf_number(conf, "WSL_VM_NIGHT_CPUS")
+    memory, night_mb = _conf_number(conf, "JOBS_MEMORY_HEAVY_MB"), _conf_number(conf, "WSL_VM_NIGHT_MEMORY_MB")
+    reserve = _conf_number(conf, "VM_DOCKER_RESERVE_MB") or 0.0
+    cut = []
+    if cpus is not None and night_cpus is not None and cpus > night_cpus:
+        cut.append(f"JOBS_CPUS_HEAVY {cpus:g} is above WSL_VM_NIGHT_CPUS {night_cpus:g}: heavy jobs get {night_cpus:g} CPUs")
+    if memory is not None and night_mb is not None and memory > night_mb - reserve:
+        cut.append(f"JOBS_MEMORY_HEAVY_MB {memory:g} is above WSL_VM_NIGHT_MEMORY_MB {night_mb:g} minus the "
+                   f"{reserve:g} MB Docker reserve: heavy jobs get {night_mb - reserve:g} MB")
+    return ("deploy/ops.conf: " + "; ".join(cut) + " (the owner's values are kept; the owner decides)") if cut else ""
+
+
 def heavy_jobs(conf: dict) -> tuple[str, ...]:
     """ops.conf JOBS_HEAVY_JOBS: the config/batches.yaml job names that need the heavy profile."""
     return tuple(n.strip() for n in str(conf.get("JOBS_HEAVY_JOBS") or "").split(",") if n.strip())
@@ -2242,6 +2257,9 @@ def jobs_cpu_step(inspect: list[dict] | None, state: dict, new_state: dict, conf
         note["held"] = target["held"]
     if target.get("clamped"):
         note["clamped"] = target["clamped"]
+    fit = heavy_fit_line(conf)
+    if fit:   # T-3804 review: the ops.conf mismatch itself, one plain line in every report
+        note["config"] = fit
     change_cpus = nano != round(target["cpus"] * NANO)
     # a row that reports no memory limit (Docker always does; a bare test row may not) keeps it: CPUs only
     change_memory = have_mb is not None and round(have_mb) != round(want_mb)
@@ -2711,16 +2729,12 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
     if stalled or data_root != DATA_ROOT:   # tests: another data root, nothing starts
         vm_size_note = {"action": "none", "reason": "docker not answering" if stalled else "not the production data root"}
     else:
-        try:   # T-3804: the WSL VM's size follows the part of the day; never breaks a watchdog run
-            vm_size_note = REST.vm_size_step(
-                state, new_state, conf, now, schedule=_load_schedule(), have_fn=vm_size_live,
-                resting=bool(resting), maintenance=bool(paused), deploying=deploying,
-                start_launched=start_note.get("result") == "start launched", launch=REST.launch_hidden,
-                state_dir=state_dir, dry_run=dry_run)
+        try:   # T-3804: alerts only (a failed switch; the wrong size in the session); never switches, never breaks a run
+            vm_size_note = REST.vm_size_step(state, new_state, conf, now, schedule=_load_schedule(),
+                                             have_fn=vm_size_live, state_dir=state_dir, dry_run=dry_run)
         except Exception as exc:   # noqa: BLE001
             vm_size_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
-    if vm_size_note.get("incident"):   # a failed or refused switch: one incident row (the existing alert path)
-        rest_incidents.append(vm_size_note["incident"])
+    rest_incidents += vm_size_note.get("incidents") or []   # the existing alert path (System > Health)
     if data_root != DATA_ROOT:   # tests: another data root, nothing starts
         nightly_note = {"action": "none", "reason": "not the production data root"}
     else:

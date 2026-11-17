@@ -213,9 +213,7 @@ def test_rest_marks_the_night_stops_the_stack_and_the_local_ai(tmp_path):
     assert rc.read_marker(tmp_path, rc.RESTING_FILE)["session"] == "2026-10-16"
     down = host.commands[0]
     assert down[-2:] == ["-Action", "down"] and down[0] == "powershell.exe" and "-File" in down
-    # T-3804: then the VM size is read (docker info; this fake reports none, so nothing switches)
-    assert [c[:3] for c in host.commands[1:]] == [["taskkill", "/IM", "ollama app.exe"], ["taskkill", "/IM", "ollama.exe"],
-                                                   ["docker", "info", "--format"]]
+    assert [c[:3] for c in host.commands[1:]] == [["taskkill", "/IM", "ollama app.exe"], ["taskkill", "/IM", "ollama.exe"]]
     row = json.loads((tmp_path / rc.REST_LOG).read_text(encoding="utf-8").splitlines()[-1])
     assert row["event"] == "rest" and row["docker_down_exit"] == 0 and len(row["ollama"]) == 2
     # T-2123: the night's full suite (a report, never a blocker) starts once the stack rests
