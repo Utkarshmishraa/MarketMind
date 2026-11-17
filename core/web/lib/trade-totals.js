@@ -12,9 +12,14 @@ const MONEY_RULES = [{op: '<', value: 0, state: 'crit'}, {op: '>', value: 0, sta
 export const TRADES_KPI_HELP = Object.freeze({
   // T-3400 (live 12 Nov: B's "Net today" -80,707 with 0 trades beside open P&L -80,621): the figure is Kite's positions
   // P&L (trades closed today plus each open position from its own entry, as Kite shows it) minus today's charges
-  today: "Kite's positions P&L after today's charges: trades closed today plus each open position from its own entry (a position bought on an earlier day counts its whole move, as Kite shows it). Red means a loss.",
+  // T-3811 (live 17 Nov: "-₹1.49 L · 21 trades" beside "Net this week -₹1.79 L · 21 trades" for one Monday): the day
+  // figure is the day's Kite positions P&L (the trades closed that day, the part already sold of an open position and the
+  // open rest at its last price, a contract carried from an earlier day on Kite's book basis) less the day's charges;
+  // the week tile adds each closed trade's whole result from its own entry. The two differ by the open positions and
+  // the carried contracts' earlier days; each tile says which it is.
+  today: "Your Kite positions P&L of the day less its charges: trades closed that day plus each open position from its own entry (the part sold and the rest). Not the sum of the closed trades: the week tile adds those, each from its entry; red means a loss.",
   open: 'What your open positions make now, from the price shown on each. Red means they are below your entry in total.',
-  week: 'Your trades closed since Monday, after charges, from your Kite fills; open positions are apart. Red means a loss this week.',
+  week: 'Your trades closed since Monday, each from its own entry (a trade carried in from an earlier day counts its whole result) and after its charges, from your Kite fills; open positions are apart. Red means a loss this week.',
   // T-3582: Kite's day / M2M view, apart from the figure above, never added to it
   m2m: "Today's move before charges, as Kite's day view shows it: trades closed today plus each open position marked from the previous session's close, not from its entry. Red means a loss today.",
 });
@@ -37,6 +42,7 @@ export function tradesWords(t = {}) {
 /** The day tile's line: the trade counts, and with no trade closed but positions open, what the figure then is. */
 export function dayWords(t = {}) {
   if (t.trades === 0 && isNum(t.open) && t.open !== 0) return 'No trade closed · open positions from entry';
+  if (isNum(t.trades) && t.trades > 0 && isNum(t.open) && t.open !== 0) return `${t.trades} closed + open positions`;   // T-3811
   return tradesWords(t);
 }
 

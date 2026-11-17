@@ -37,8 +37,10 @@ describe('Trades > Today: Portfolio risk', () => {
     const words = text(render(<PortfolioRiskBody data={READ} />));
     // T-3800: one sensitivity table (underlying x 1 % move / one session / IV +1 pt); the reason named once beside it
     expect(words).toMatch(/Underlying 1 % move One session of time IV \+1 pt/);
-    expect(words).toMatch(/BANKNIFTY unknown unknown unknown/);
-    expect(words).toMatch(/BANKNIFTY unknown: BANKNIFTY 25 Nov 56000 Call: no price of the underlying is held .*Kite logged in/);
+    // T-3811: an underlying with no figure is one line with its reason, never a row of three 'unknown' cells
+    expect(words).not.toMatch(/BANKNIFTY unknown unknown unknown/);
+    expect(words).toMatch(/NIFTY −₹8,509 −₹1,20\d \+₹310/);
+    expect(words).toMatch(/BANKNIFTY not modelled: BANKNIFTY 25 Nov 56000 Call: no price of the underlying is held .*Kite logged in/);
     expect(words).toMatch(/Margin now unknown/);
     expect(words).toMatch(/Margin now unknown: Kite is not logged in/);
     expect(words).not.toMatch(/BANKNIFTY ₹0/);

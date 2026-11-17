@@ -78,13 +78,13 @@ export function StopFigure({row}) {
   const g = rGauge(r.r_now);
   const value = isNum(r.value) ? sentenceMoney(-r.value, {sign: true}) : r.text;
   return <div data-testid="file-risk" data-state={r.state}><StatTile
-    label={<span title={[r.text, r.help].filter(Boolean).join(' · ') || undefined}>At the stop</span>}
+    label={<span title={[r.text, r.help].filter(Boolean).join(' · ') || undefined}>At the stop, after charges</span>}
     value={<b data-tone={RISK_TONES[r.state] || 'act'} data-testid="risk-value">{value}</b>}
     sparkline={g ? <span className={styles.gauge} role="meter" aria-valuemin={-1} aria-valuemax={3} aria-valuenow={g.value} aria-label="Trade R now"
       data-testid="r-gauge" title="1 trade R = the loss down to the stop at entry">
       <span className={styles.gaugeBar}><span className={styles.gaugeFill} data-tone={g.tone} style={{width: `${g.fill}%`}} />
         <span className={styles.gaugeZero} style={{left: `${g.zero}%`}} /></span></span> : null}
-    footnote={g ? `${signedNumber(g.value, 2, ' R')} now` : 'Trade R not known'} /></div>;
+    footnote={g ? `${signedNumber(g.value, 2, ' R')} now (1 R = your risk at entry)` : 'Trade R not known'} /></div>;
 }
 
 // UI spec TO1 (16 Nov): the broker GTT state in words, never the trades service's code (core/trades/personal_config.py
@@ -97,7 +97,7 @@ export function gttChip(gtt) {
   const status = String(gtt.status || '').toUpperCase();
   if (status === 'UNAVAILABLE') return {key: 'gtt', text: 'GTT not read', tone: 'act', help: 'Kite GTTs could not be read just now.'};
   const set = Array.isArray(gtt.triggers) && gtt.triggers.length > 0;
-  if (!set) return {key: 'gtt', text: 'No Kite GTT exit', tone: 'info', help: `${gttWords('no_matching_active_exit')}.`};
+  if (!set) return {key: 'gtt', text: 'No GTT at Kite', tone: 'info', help: `${gttWords('no_matching_active_exit')}.`};
   return {key: 'gtt', text: 'Kite GTT set', tone: 'ok', help: `${gttWords('matching_active_exit')}${triggerList(gtt.triggers)}`};
 }
 
@@ -114,7 +114,10 @@ export function planChips(row) {
     help: [`MIS square-off ${clockOf(t.mis_square_off_at)}`, t.auto_square_off_charge, t.mis_note].filter(Boolean).join(' · ')});
   if (isNum(t.minutes_to_plan_exit)) {
     const m = Math.max(0, Math.round(t.minutes_to_plan_exit));
-    out.push({key: 'plan-exit', text: `Plan exit in ${m} min`, tone: m <= 15 ? 'act' : 'info', help: t.plan_exit_at ? `Your plan exit at ${clockOf(t.plan_exit_at)}` : null});
+    // T-3811 (live 17 Nov: "Plan exit in 417 min"): the clock time first; the wait in hours and minutes
+    const wait = m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
+    out.push({key: 'plan-exit', text: t.plan_exit_at ? `Plan exit ${clockOf(t.plan_exit_at)} (in ${wait})` : `Plan exit in ${wait}`,
+      tone: m <= 15 ? 'act' : 'info', help: t.plan_exit_at ? `Your plan exit at ${clockOf(t.plan_exit_at)}` : null});
   }
   out.push(gttChip(gtt));
   if (words) {

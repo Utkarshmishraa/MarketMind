@@ -37,11 +37,13 @@ export function byRisk(rows) {
     || ((b.risk?.value ?? 0) - (a.risk?.value ?? 0)));
 }
 
-/** "Stop 92.00 · ₹4,200 to stop" / "No stop" with the tone of the money at the stop. */
+/** "Stop 92.00 · ₹4,200 to stop" / "No stop" with the tone of the money at the stop. T-3811: a figure at the stop says
+ *  it is after charges (beside the keep-gains line's stop, so the two are never read as two different gains). */
 export function riskLine(row) {
   const r = row.risk;
   if (!r) return null;
-  return {text: r.text, tone: r.state === 'at_risk' ? 'crit' : r.state === 'keeps' ? 'up' : 'act', help: r.help || null};
+  const net = isNum(r.value) && (r.state === 'keeps' || r.state === 'at_risk') && !/after charges/.test(r.text || '') ? ' after charges' : '';
+  return {text: `${r.text}${net}`, tone: r.state === 'at_risk' ? 'crit' : r.state === 'keeps' ? 'up' : 'act', help: r.help || null};
 }
 
 const EXTRA_HELP = Object.freeze({
@@ -68,9 +70,9 @@ export function oneCountTotals(part) {
 // UI spec TO3 (16 Nov: "Positions P&L from entry, less today's c…", "Today's M2M (before charges" cut at 1366): short
 // tile labels; the full wording of lib/trade-totals stays in front of the tile's (?) text. KpiStrip's kpiLabel (X13) is
 // the floor under them: a label still over layout.json text.kpiLabelMax shows its head, the whole in the tooltip.
-const SHORT_LABELS = [[/^Positions P&L from entry, less today's charges/, 'P&L after charges'],
-  [/^Positions P&L from entry, less charges/, 'P&L after charges'], [/^Today's M2M \(before charges\)/, 'Today (Kite M2M)'],
-  [/^M2M before charges/, 'Kite M2M']];
+const SHORT_LABELS = [[/^Positions P&L from entry, less today's charges/, 'Day P&L after charges'],
+  [/^Positions P&L from entry, less charges/, 'Day P&L after charges'], [/^Today's M2M \(before charges\)/, 'Today (Kite M2M)'],
+  [/^M2M before charges/, 'Kite M2M'], [/^Net this week/, 'Closed this week, net']];   // T-3811: what each figure covers
 /** The strip's tiles with short labels; a shortened label's full words lead its help text. */
 export function shortKpiLabels(kpis) {
   return (kpis || []).map(k => {
@@ -119,7 +121,9 @@ function allExtraKpis({totals, notes, open, closed, riskDay, loading, sessionMod
   const room = roomToday(riskDay);
   // T-2856 (live 12 Nov 09:08: Given back 'Not available' with no reason): before today's open the figures of today wait
   // with the shared before-the-open words (the open from the shell's session answer), the same line as Holdings
-  const preOpen = beforeOpenLine(sessionMode, 'today’s trades');
+  // T-3811 (live 17 Nov 08:25: "Given back: Not available" while the strip showed Mon 16 Nov's figures): the before-the-
+  // open words apply only when the strip shows today; a strip of an earlier session says that session's value
+  const preOpen = totals?.today?.is_today === false ? null : beforeOpenLine(sessionMode, 'today’s trades');
   return [
     tile('wonlost', WONLOST_LABEL, {value: known ? `${week.won ?? 0} / ${week.lost ?? 0}` : null,
       reason: known ? undefined : preOpen || 'Not known yet.'}),

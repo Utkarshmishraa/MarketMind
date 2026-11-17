@@ -43,7 +43,9 @@ describe("T-3400 'Net today' says what it counts", () => {
   });
   it('no trade closed with positions open: the line says the figure is the open positions, not "0 trades"', () => {
     expect(dayWords({trades: 0, won: 0, lost: 0, open: -80621})).toBe('No trade closed · open positions from entry');
-    expect(dayWords({trades: 2, won: 1, lost: 1, open: -100})).toBe('2 trades · 1 won · 1 lost');
+    // T-3811: with positions open the day figure is more than its closed trades: the line says so
+    expect(dayWords({trades: 2, won: 1, lost: 1, open: -100})).toBe('2 closed + open positions');
+    expect(dayWords({trades: 2, won: 1, lost: 1, open: 0})).toBe('2 trades · 1 won · 1 lost');
     expect(dayWords({trades: 0, won: 0, lost: 0, open: 0})).toBe('0 trades · 0 won · 0 lost');
     const [today] = totalsKpis({state: 'ok', today: {net: -80707, open: -80621, trades: 0, won: 0, lost: 0, is_today: true}, week: {net: 0, trades: 0}});
     expect(today).toMatchObject({label: TODAY_LABEL, change: 'No trade closed · open positions from entry'});
