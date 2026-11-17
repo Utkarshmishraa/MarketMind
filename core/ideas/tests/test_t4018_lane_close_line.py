@@ -9,7 +9,7 @@ import logging
 from datetime import datetime, timedelta
 
 from ideas.clock import IST
-from ideas.ideas.option_lane import check, qualify, record, runner
+from ideas.ideas.option_lane import check, lane_log, qualify, record
 from ideas.ideas.option_lane.types import LaneResult
 from shared.observability.console_text import sentence
 
@@ -26,10 +26,10 @@ def _result(state: str, failed: str | None = None, delay_s: float = 5.0, work_s:
 
 
 def _close(caplog, results) -> tuple[list[logging.LogRecord], list[logging.LogRecord]]:
-    with caplog.at_level(logging.DEBUG, logger="ideas.ideas.option_lane.runner"):
+    with caplog.at_level(logging.DEBUG, logger="ideas.ideas.option_lane.lane_log"):
         for r in results:
-            runner._log_result(r, HARD_S)
-        runner.log_close(CLOSE + timedelta(seconds=5), results, HARD_S)
+            lane_log.log_result(r, HARD_S)
+        lane_log.log_close(CLOSE + timedelta(seconds=5), results, HARD_S)
     infos = [r for r in caplog.records if r.levelno == logging.INFO]
     warns = [r for r in caplog.records if r.levelno >= logging.WARNING]
     return infos, warns
