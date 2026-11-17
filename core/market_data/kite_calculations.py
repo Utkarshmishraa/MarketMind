@@ -31,13 +31,14 @@ CALCULATIONS = {
 }
 
 
-async def calculate(kite, path: str, orders: list[dict], query: dict | None = None):
+async def calculate(kite, path: str, orders: list[dict], query: dict | None = None, account: str | None = None):
     """Kite's ``data`` for one approved calculation of ``orders``; raises ValueError for any other path and the Kite
-    client's KiteError when Kite cannot answer."""
+    client's KiteError when Kite cannot answer. T-3849: ``account`` sends it on that account's own key only."""
     if path not in CALCULATIONS:
         raise ValueError(f"not an approved Kite calculation: {path}")
     suffix = f"?{urlencode(query)}" if query else ""
 
     async def send(client, url, headers):
         return await client.post(url + suffix, json=orders, headers=headers)
-    return kite._answer(*await kite._send(path, send=send))
+    return kite._answer(*await (kite._send(path, send=send) if account is None
+                                else kite._send(path, send=send, account=account)))

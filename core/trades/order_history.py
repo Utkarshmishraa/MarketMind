@@ -14,7 +14,15 @@ trace and "placed" times were inferred from order ids. Now, in session, every OR
 
 The execution facts of a closed leg (time from placement to fill, the limit against the best bid / ask at placement,
 price changes, cancelled attempts) and the lesson line are facts about how the order met the book: never "buy / sell
-this". The order id is stored as Kite gives it (fills carry it and join on it) and is never logged."""
+this". The order id is stored as Kite gives it (fills carry it and join on it) and is never logged.
+
+T-3976 (17 Nov 2026: only Account A's order book was read, so the main Account B had no execution facts or lessons):
+every registered Kite account's order book is read on its own (``?account=`` on the server's read, that account's own
+key; kite_session.key_order: the main book first), each order and history stored with its ``account_id`` (migration
+17). One account's failed read leaves only that account out of the pass and the state says which account in plain words.
+A leg's execution facts use ITS OWN account's orders only (cancelled attempts are matched by contract and side, so a
+symbol join across accounts would mix two people's orders). Kite order ids are unique on Zerodha's order system, so the
+order id stays the row's key; the account is a column beside it."""
 from __future__ import annotations
 
 import asyncio
@@ -28,6 +36,7 @@ from typing import Any
 from urllib.parse import quote
 
 import httpx
+from shared.contracts.kite_session import PRIMARY_ACCOUNT, account_meta, account_of_key, key_order
 from shared.contracts.session_date import IST   # the one IST (was a second copy here)
 from shared.observability.incidents import IncidentLog
 from trades.account_reads import sleep_or_wake
@@ -168,43 +177,72 @@ class OrderRecorder:
                 return {"status": "AFTER_CLOSE", "day_liquidity_updated": done}
             return {"status": "SKIPPED", "reason": reason}
         session = local.date().isoformat()
+        read, failed, orders, changed = [], {}, 0, 0
         async with self._client() as client:
             _local(self.pcfg.server_base)
-            response = await client.get(self.pcfg.server_base + ORDERS_PATH)
-            if response.status_code != 200:
-                self.state.update(last_poll_at=_iso(now), last_status="DEGRADED",
-                                  last_error=f"orders HTTP {response.status_code}")
-                return {"status": "DEGRADED", "reason": f"orders HTTP {response.status_code}"}
-            body = response.json()
-            items = body.get("items") if isinstance(body, dict) and body.get("status") == "AVAILABLE" else None
-            if not isinstance(items, list):
-                self.state.update(last_poll_at=_iso(now), last_status="DEGRADED", last_error="orders body incomplete")
-                return {"status": "DEGRADED", "reason": "orders body incomplete"}
-            with self.repo.connect() as conn:
-                known = {r["order_id"]: r["signature"] for r in conn.execute(
-                    "SELECT order_id, signature FROM broker_orders WHERE session=?", (session,)).fetchall()}
-            changed = 0
-            for order in items:
-                oid = str(order.get("order_id") or "")
-                if not oid.isdigit() or not order.get("tradingsymbol"):
+            for account in key_order():   # T-3976: each account's own book, the main book first
+                got = await self._account_book(client, account, session, now)
+                if isinstance(got, str):
+                    failed[account] = got
                     continue
-                sig = signature(order)
-                if known.get(oid) == sig:
-                    continue
-                history = await self._history(client, oid)
-                book = None
-                if oid not in known:
-                    placed = (history[0].get("order_timestamp") if history else None) or order.get("order_timestamp")
-                    book = await self._tape(client, session, order["tradingsymbol"], placed)
-                self._store(order, history, sig, session, now, book)
-                changed += 1
-            await self._day_liquidity(client, session, final=False)
-        self.state.update(last_poll_at=_iso(now), last_status="OK", last_error=None)
-        return {"status": "OK", "orders": len(items), "changed": changed}
+                read.append(account)
+                orders, changed = orders + got[0], changed + got[1]
+            if read:
+                await self._day_liquidity(client, session, final=False)
+        accounts = {"read": read, "failed": failed}
+        if not read:
+            reason = "; ".join(failed.values())
+            self.state.update(last_poll_at=_iso(now), last_status="DEGRADED", last_error=reason, accounts=accounts)
+            return {"status": "DEGRADED", "reason": reason, "accounts": accounts}
+        error = "; ".join(failed.values()) or None
+        self.state.update(last_poll_at=_iso(now), last_status="PARTIAL" if failed else "OK", last_error=error,
+                          accounts=accounts)
+        return {"status": "PARTIAL" if failed else "OK", "orders": orders, "changed": changed, "accounts": accounts,
+                **({"reason": error} if error else {})}
 
-    async def _history(self, client, order_id: str) -> list[dict] | None:
+    async def _account_book(self, client, account: str, session: str, now: datetime) -> tuple[int, int] | str:
+        """One account's order book of ``session`` recorded: (orders read, orders stored), or the plain reason the
+        account's book was not read ("Account A: orders HTTP 503")."""
+        label = account_meta(account)["label"]
+        params = None if account == PRIMARY_ACCOUNT else {"account": account}
+        response = await client.get(self.pcfg.server_base + ORDERS_PATH, params=params)
+        if response.status_code != 200:
+            return f"{label}: orders HTTP {response.status_code}"
         try:
-            response = await client.get(self.pcfg.server_base + ORDER_HISTORY_PATH.format(order_id=order_id))
+            body = response.json()
+        except ValueError:
+            body = None
+        items = body.get("items") if isinstance(body, dict) and body.get("status") == "AVAILABLE" else None
+        if not isinstance(items, list):
+            return f"{label}: orders body incomplete"
+        with self.repo.connect() as conn:
+            known = {r["order_id"]: r["signature"] for r in conn.execute(
+                "SELECT order_id, signature FROM broker_orders WHERE session=? AND account_id=?",
+                (session, account)).fetchall()}
+        changed = 0
+        for order in items:
+            oid = str(order.get("order_id") or "")
+            if not oid.isdigit() or not order.get("tradingsymbol"):
+                continue
+            sig = signature(order)
+            if known.get(oid) == sig:
+                continue
+            history = await self._history(client, oid, account)
+            book = None
+            if oid not in known:
+                placed = (history[0].get("order_timestamp") if history else None) or order.get("order_timestamp")
+                book = await self._tape(client, session, order["tradingsymbol"], placed)
+            self._store(order, history, sig, session, now, book, account)
+            changed += 1
+        return len(items), changed
+
+    async def _history(self, client, order_id: str, account: str = PRIMARY_ACCOUNT) -> list[dict] | None:
+        # T-3976: on that account's key (in the same query string: httpx ``params`` would replace the order id)
+        path = ORDER_HISTORY_PATH.format(order_id=order_id)
+        if account != PRIMARY_ACCOUNT:
+            path += f"&account={quote(account, safe='')}"
+        try:
+            response = await client.get(self.pcfg.server_base + path)
             body = response.json() if response.status_code == 200 else None
         except (httpx.HTTPError, ValueError):
             return None
@@ -256,7 +294,7 @@ class OrderRecorder:
         return updated
 
     def _store(self, order: dict, history: list[dict] | None, sig: str, session: str, now: datetime,
-               book: dict | None) -> None:
+               book: dict | None, account: str = PRIMARY_ACCOUNT) -> None:
         oid = str(order["order_id"])
         events = classify(history) if history else []
         placed = (history[0].get("order_timestamp") if history else None) or order.get("order_timestamp")
@@ -267,9 +305,9 @@ class OrderRecorder:
                 "INSERT OR REPLACE INTO broker_orders (order_id, session, tradingsymbol, exchange, transaction_type, "
                 "order_type, product, variety, validity, quantity, filled_quantity, price, trigger_price, average_price, "
                 "status, placed_at, exchange_placed_at, last_update_at, modified, signature, history_at, "
-                "book_at_placement, day_liquidity, first_seen, updated_at) VALUES "
+                "book_at_placement, day_liquidity, first_seen, updated_at, account_id) VALUES "
                 "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,"
-                "(SELECT day_liquidity FROM broker_orders WHERE order_id=?),?,?)",
+                "(SELECT day_liquidity FROM broker_orders WHERE order_id=?),?,?,?)",
                 (oid, session, order["tradingsymbol"], order.get("exchange"), order.get("transaction_type"),
                  order.get("order_type"), order.get("product"), order.get("variety"), order.get("validity"),
                  _num(order.get("quantity")), _num(order.get("filled_quantity")), _num(order.get("price")),
@@ -279,7 +317,7 @@ class OrderRecorder:
                  # a missing history read keeps the old signature empty, so the next pass retries it
                  sig if history is not None else "", _iso(now) if history is not None else (prior["history_at"] if prior else None),
                  json.dumps(book, sort_keys=True) if book is not None else (prior["book_at_placement"] if prior else None),
-                 oid, prior["first_seen"] if prior else _iso(now), _iso(now)))
+                 oid, prior["first_seen"] if prior else _iso(now), _iso(now), account))
             if history is not None:
                 conn.execute("DELETE FROM broker_order_events WHERE order_id=?", (oid,))
                 conn.executemany(
@@ -463,8 +501,17 @@ def _attempts(orders: dict[str, dict], symbol: str, side: str, before: datetime 
     return sorted(out, key=lambda a: a["placed_at"] or "")
 
 
+def leg_orders(leg: dict, orders: dict[str, dict]) -> dict[str, dict]:
+    """T-3976: the stored orders of the leg's own Kite account (its position key, else its ``account_id``); a row
+    recorded before the account column is the primary account's (the column's default)."""
+    account = account_of_key(leg["position_key"]) if leg.get("position_key") else leg.get("account_id") or PRIMARY_ACCOUNT
+    return {oid: o for oid, o in orders.items() if (o.get("account_id") or PRIMARY_ACCOUNT) == account}
+
+
 def execution(leg: dict, orders: dict[str, dict], limit: float | None) -> dict:
-    """Execution facts of one leg view (fills with order ids) from the stored orders; UNAVAILABLE + reason otherwise."""
+    """Execution facts of one leg view (fills with order ids) from the stored orders of the leg's own account
+    (T-3976: never another account's orders of the same contract); UNAVAILABLE + reason otherwise."""
+    orders = leg_orders(leg, orders)
     fills = leg.get("fills") or leg.get("fill_list")
     if not isinstance(fills, list) or not fills:
         return {"status": "UNAVAILABLE", "reason": "no fills stored for this leg", "entries": [], "exits": [],

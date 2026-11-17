@@ -14,7 +14,13 @@ is the owner's alone):
 
 Every figure is Kite's or the model's as market-data answers it; nothing is recomputed here beyond picking the biggest
 difference. Read only: a calculation or a read; nothing places, modifies or cancels an order, and no Kite alert is
-created, changed or deleted."""
+created, changed or deleted.
+
+T-3849 (17 Nov 2026: the charges check and the Kite alerts gave Account B's one answer, unlabelled, under A, B and Both):
+both routes take the page's account choice (``?account=a|b|both``; none = the main book's) and ask market-data for
+THAT account by name (``account=<id>``: Kite read on that account's own key, never another account's key in its place).
+Every answer names its ``account``; Both is each account's own answer under ``accounts``, side by side, never one mixed
+total."""
 from __future__ import annotations
 
 import asyncio
@@ -25,10 +31,11 @@ from datetime import datetime, timezone
 from typing import Callable
 
 import httpx
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, Query
 
 from shared.contracts import market_data_client
 from shared.contracts.kite_api_catalogue import CALCULATION_LEGS
+from shared.contracts.kite_session import ACCOUNT_CHOICE_PATTERN, BOTH, account_meta, account_scope
 from shared.contracts.strategy_math import MARGIN_NOTE
 from shared.observability.service_token import service_headers
 from trades import kite_charges_log
@@ -207,8 +214,9 @@ async def _get(client: httpx.AsyncClient, path: str, params=None) -> tuple[int |
         return None, None
 
 
-async def read_charges(client: httpx.AsyncClient) -> dict:
-    status, body = await _get(client, CHARGES_PATH)
+async def read_charges(client: httpx.AsyncClient, account: str) -> dict:
+    """One Kite account's charges check (T-3849: market-data reads that account's fills and calculation on its key)."""
+    status, body = await _get(client, CHARGES_PATH, {"account": account})
     if status != 200 or not isinstance(body, dict):
         return not_read(why_not(status, body))
     try:   # T-3370 (a): every check is kept (append-only) so modelled vs Kite can be compared over time
@@ -219,13 +227,13 @@ async def read_charges(client: httpx.AsyncClient) -> dict:
     return charges_check(body)
 
 
-async def read_alerts(client: httpx.AsyncClient, known: dict | None = None) -> dict:
+async def read_alerts(client: httpx.AsyncClient, account: str, known: dict | None = None) -> dict:
     """``known``: (alert id, trigger count) -> its last trigger time, kept across reads. T-3605 (slow list 14 Nov 2026:
     p50 259 ms, p95 347 ms, budget 300): every read past the 60 s keep asked Kite for each triggered alert's history
     again, one after the other, though a history only grows when the alert triggers, and then its count rises. A
     history is now read only for a count not seen before; the Kite calls per read drop from 1 + triggered to 1."""
     known = {} if known is None else known
-    status, body = await _get(client, ALERTS_PATH)
+    status, body = await _get(client, ALERTS_PATH, {"account": account})   # T-3849: that account's alerts
     if status != 200 or not isinstance(body, dict) or not isinstance(body.get("data"), list):
         return not_read(why_not(status, body))
     alerts = [a for a in body["data"] if isinstance(a, dict)]
@@ -234,39 +242,54 @@ async def read_alerts(client: httpx.AsyncClient, known: dict | None = None) -> d
                        key=lambda a: str(a.get("updated_at") or ""), reverse=True)[:HISTORY_READS]
     histories = {}
     for a in triggered:
-        key = (str(a["uuid"]), int(parse_number(a.get("alert_count")) or 0))
+        key = (account, str(a["uuid"]), int(parse_number(a.get("alert_count")) or 0))
         if key not in known:
-            h_status, h_body = await _get(client, f"{ALERTS_PATH}/{a['uuid']}/history")
+            h_status, h_body = await _get(client, f"{ALERTS_PATH}/{a['uuid']}/history", {"account": account})
             if h_status != 200 or not isinstance(h_body, dict):
                 continue   # not kept: asked again on the next read
             known[key] = last_triggered(h_body.get("data"))
-        histories[key[0]] = known[key]
+        histories[key[1]] = known[key]
     return {**alerts_list(alerts, histories), "as_of": body.get("as_of")}
 
 
 def kite_calcs_router(clock: Callable[[], float] = time.monotonic, transport: httpx.AsyncBaseTransport | None = None):
-    """GET CHARGES_ROUTE and ALERTS_ROUTE: the charges check and your Kite alerts, each kept CACHE_SECONDS."""
+    """GET CHARGES_ROUTE and ALERTS_ROUTE: the charges check and your Kite alerts of the chosen account(s), each account's
+    answer kept CACHE_SECONDS."""
     router = APIRouter()
     kept = _Kept(CACHE_SECONDS, clock)
-    known_triggers: dict[tuple[str, int], str | None] = {}   # T-3605: (alert id, trigger count) -> last triggered
+    # T-3605: (account, alert id, trigger count) -> last triggered
+    known_triggers: dict[tuple[str, str, int], str | None] = {}
 
-    async def answer(key: str, read) -> dict:
+    async def answer(key: tuple[str, str], read) -> dict:
         hit = kept.get(key)
         if hit is not None:
             return hit
         async with httpx.AsyncClient(transport=transport, timeout=httpx.Timeout(8.0, connect=1.0)) as client:
             value = await read(client)
-        return kept.put(key, {**value, "read_at": datetime.now(timezone.utc).isoformat()})
+        return kept.put(key, {**value, "account": account_meta(key[1]),
+                              "read_at": datetime.now(timezone.utc).isoformat()})
+
+    async def per_account(name: str, choice: str | None, read) -> dict:
+        """One account's answer (named), or Both: each account's own answer under ``accounts``."""
+        try:
+            ids = account_scope(choice)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        answers = [await answer((name, one), lambda client, one=one: read(client, one)) for one in ids]
+        if (choice or "").strip().lower() != BOTH:
+            return answers[0]
+        return {"state": "accounts", "accounts": answers, "read_at": datetime.now(timezone.utc).isoformat()}
 
     @router.get(CHARGES_ROUTE)
-    async def kite_charges() -> dict:
-        """Today's fills: Kite's charges against our model, in plain words (read only; a calculation)."""
-        return await answer("charges", read_charges)
+    async def kite_charges(account: str | None = Query(default=None, pattern=ACCOUNT_CHOICE_PATTERN)) -> dict:
+        """Today's fills of the chosen account: Kite's charges against our model, in plain words (read only; a
+        calculation)."""
+        return await per_account("charges", account, read_charges)
 
     @router.get(ALERTS_ROUTE)
-    async def kite_alerts() -> dict:
-        """Your Kite alerts: name, condition, on/off, last triggered (read only)."""
-        return await answer("alerts", lambda client: read_alerts(client, known_triggers))
+    async def kite_alerts(account: str | None = Query(default=None, pattern=ACCOUNT_CHOICE_PATTERN)) -> dict:
+        """The chosen account's Kite alerts: name, condition, on/off, last triggered (read only)."""
+        return await per_account("alerts", account, lambda client, one: read_alerts(client, one, known_triggers))
 
     return router
 
