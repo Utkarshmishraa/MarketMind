@@ -17,6 +17,10 @@
     guards [worktree|sha]     the guard manifest tests/guards.txt (every repo-wide check, ~1 min) on a commit's LF archive in
                               /var/tmp (T-1704; tests temp in /dev/shm); prints GUARDS PASSED <sha8>, the line agents hand back with. Any time.
     precheck <area>           scripts/precheck.sh client|python|ops|all (WSL)
+    impact [worktree|sha] [-Base <sha>]
+                              T-4049: THE pre-gate check of a branch before hand-back or merge: the release gate's own
+                              runner (impact-gate.sh: guards, syntax, the change-impact selection, a time limit per test)
+                              on the committed head, against what runs live; no gate evidence. Ends PRECHECK PASSED <sha8>.
     test-js                   Desk/dashboard node tests: node --test core/tests/*.js (WSL)
     deploy <sha> [service ...] [-OwnerReason '<why>']
                               T-3802 (owner 17 Nov 2026: only the collector deploy is blocked in market hours): any time.
@@ -688,6 +692,26 @@ switch ($Command) {
         exit $rc
     }
     'precheck' { exit (InWsl 'scripts/precheck.sh' @($Rest[0])) }
+    'impact' {
+        # T-4049 (owner 17 Nov 2026: "gate is always failing check and fix it should be caught before hand"): what the
+        # change-impact gate runs for this commit, before the gate (scripts/impact-precheck.sh). A worktree folder = its
+        # committed HEAD (default this checkout's HEAD). Git runs in the main checkout (its .git holds every worktree's
+        # commits; known problem 19: never git from WSL inside a worktree). Any time; one heavy-run slot.
+        $baseOpt = TakeOption $Rest '-Base'
+        $target = $baseOpt.Rest | Select-Object -First 1
+        $gitDir = $repo; $rev = 'HEAD'
+        if ($target -and (Test-Path -LiteralPath $target -PathType Container)) { $gitDir = (Resolve-Path -LiteralPath $target).Path }
+        elseif ($target) { $rev = $target }
+        $sha = "$(& git -C $gitDir rev-parse --verify --quiet "$rev^{commit}")".Trim()
+        if (-not $sha) { Say "impact: unknown commit or folder '$target'"; exit 2 }
+        if (& git -C $gitDir status --porcelain --untracked-files=no) { Say "impact: $gitDir has uncommitted changes; checking the committed $($sha.Substring(0, 8)) only" }
+        $common = "$(& git -C $gitDir rev-parse --path-format=absolute --git-common-dir)".Trim()
+        $main = Split-Path ($common -replace '/', '\') -Parent
+        $wslMain = '/mnt/' + $main.Substring(0, 1).ToLower() + ($main.Substring(2) -replace '\\', '/')
+        $a = @($sha, '--repo', $wslMain)
+        if ($baseOpt.Found) { $a += @('--base', $baseOpt.Value) }
+        exit (InWsl 'scripts/impact-precheck.sh' $a)
+    }
     'test-js' { exit (InWsl 'scripts/test-js.sh') }
     'smoke' { exit (BrowserSmoke ($Rest | Select-Object -First 1)) }
     'cleanup' { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'deploy\docker\Daily-Cleanup.ps1') @Rest; exit $LASTEXITCODE }

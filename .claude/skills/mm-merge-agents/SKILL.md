@@ -12,6 +12,8 @@ description: Bring finished subagent or Codex worktree branches into develop saf
 2. Every hand-back must carry `GUARDS PASSED <sha>` for the branch's head commit (T-1704: `scripts\mm.ps1 guards
    <worktree>` runs the guard manifest `tests/guards.txt` on that commit's LF archive in /dev/shm). No line, a FAILED
    line or a different sha: run `scripts\mm.ps1 guards <worktree>` yourself before merging; never merge on a failure.
+   T-4049: and `PRECHECK PASSED <sha>` for the same head (`scripts\mm.ps1 impact <worktree>`: the release gate's own
+   runner on the branch's diff since what runs live); missing or FAILED: run it yourself, never merge on a failure.
    Read the hand-back critically: "fails on old code" claims, where the tests ran (Windows Python is not WSL), files
    outside the agent's lane, and board files touched (agents must not touch `docs/board.*`).
 3. Review each diff with `/code-review` (high for services, money, alerts; medium for docs and tests). Fix the findings

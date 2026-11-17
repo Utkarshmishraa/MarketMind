@@ -36,7 +36,8 @@ and your ticket: `python scripts/tasks.py list --owner Codex`, then `python scri
 - One job per page, one home per fact (`docs/designs/T-2507-one-job-per-page.md`): never add a fact to a page that is
   not its home; `core/web/tests/fact-homes.test.ts` fails if you do. Plain words on card faces (no PCR, OI, ATM, codes).
 - Retire means delete: no dead code, no shims; `bash scripts/cleanup-check.sh` must pass.
-- Hand back the line `GUARDS PASSED <sha>` from `scripts\mm.ps1 guards <your worktree>` (PowerShell).
+- Hand back the line `GUARDS PASSED <sha>` from `scripts\mm.ps1 guards <your worktree>` (PowerShell), and the line
+  `PRECHECK PASSED <sha>` from `scripts\mm.ps1 impact <your worktree>` (T-4049: what the release gate runs for your diff).
 
 ## Hard rules (from `CLAUDE.md`)
 - Never place, modify or cancel a broker order; never read, print, log or commit secrets; never log in to Kite.
@@ -213,8 +214,9 @@ to `core/web/tests/ist-format-guard.test.js` TARGETS (the Desk ones to `core/tes
 
 ### Hand back (every task)
 Two lines to the owner, and the same text as your final message for the lead:
-`R11-NN T-xxxx | branch codex/r11-NN-<word> | <sha> | Root cause: ... | Tests: <files> <counts> | GUARDS PASSED <sha8> | CLEANUP PASSED`
-(`scripts\mm.ps1 guards <your worktree>` in PowerShell gives the GUARDS line; `bash scripts/cleanup-check.sh` the other).
+`R11-NN T-xxxx | branch codex/r11-NN-<word> | <sha> | Root cause: ... | Tests: <files> <counts> | GUARDS PASSED <sha8> | PRECHECK PASSED <sha8> | CLEANUP PASSED`
+(`scripts\mm.ps1 guards <your worktree>` in PowerShell gives the GUARDS line, `scripts\mm.ps1 impact <your worktree>` the
+PRECHECK line; `bash scripts/cleanup-check.sh` the other).
 Do not merge or push; the lead merges after 4 Nov. Keep the worktree until the lead says it is merged.
 
 **When a task turns out bigger** (more than 3 source files, a protected file, trading logic, a server contract, or a

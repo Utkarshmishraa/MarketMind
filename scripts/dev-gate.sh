@@ -42,6 +42,11 @@ failed=()
 # (60 s; the manifest took ~20 s on 24 Oct): over it the lane fails, so it can never quietly grow into a slow gate
 # that people skip.
 ARCH_LANE_BUDGET_S="${ARCH_LANE_BUDGET_S:-60}"
+# T-4049 (17 Nov 2026: three pushes blocked by this budget while a backtest rebuild loaded the machine): the lane is
+# judged on its wall time AT REST (scripts/lane_budget.py): a fixed calibration run beside it says how much slower the
+# machine is now; code that got slower still fails (the calibration never contains the lane's code).
+lane_cal() { "$MIA_PY" "$WORK/src/scripts/lane_budget.py" calibrate --procs "${GUARDS_JOBS:-6}" 2>/dev/null || echo 0; }
+cal_before="$(lane_cal)"
 arch_started="$(date +%s)"
 guards_log="$WORK/guards.log"
 # T-2104: the archive has no history, so the branch record (diff since the merge base with main) is read here
@@ -55,9 +60,14 @@ if GUARDS_TREE_KEY="$guards_key" MM_ARCH_DIFF="$arch_rec" MIA_PY="$MIA_PY" bash 
 else echo "[FAIL] architecture lane"; tail -60 "$guards_log"; failed+=("architecture lane"); fi
 rm -f "$arch_rec"
 arch_seconds=$(( $(date +%s) - arch_started ))
-if [ "$arch_seconds" -gt "$ARCH_LANE_BUDGET_S" ]; then
-  echo "[FAIL] architecture lane took ${arch_seconds} s (budget ${ARCH_LANE_BUDGET_S} s)"; failed+=("architecture lane budget")
-else echo "[PASS] architecture lane budget — ${arch_seconds} s of ${ARCH_LANE_BUDGET_S} s"; fi
+# every run calibrates before and after the lane (so the machine's at-rest record keeps learning) and prints one verdict;
+# a judge that cannot run, or no calibration (0), is the strict wall rule
+if ! "$MIA_PY" "$WORK/src/scripts/lane_budget.py" judge --name "architecture lane" --wall "$arch_seconds" \
+     --budget "$ARCH_LANE_BUDGET_S" --procs "${GUARDS_JOBS:-6}" --calibration "$cal_before" --calibration "$(lane_cal)"; then
+  if [ "$arch_seconds" -gt "$ARCH_LANE_BUDGET_S" ]; then
+    echo "[FAIL] architecture lane took ${arch_seconds} s (budget ${ARCH_LANE_BUDGET_S} s)"; failed+=("architecture lane budget")
+  fi
+fi
 if [ ${#failed[@]} -gt 0 ]; then echo "DEV GATE FAILED for ${sha:0:7}: ${failed[*]} — do not push."; exit 1; fi
 
 # T-1136 (20 Oct: a broken scripts/mm.ps1 was committed) and the rest: the one syntax check (scripts/syntax-check.sh)

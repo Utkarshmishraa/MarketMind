@@ -106,6 +106,9 @@ permission allowlist; it does not change Codex application permissions.
    owner 11 Nov, `deploy/ops.conf` PLAYWRIGHT_OFF_UNTIL: no agent runs it until then). The full suite runs nightly
    off-market as a report, never a blocker; its failures become tickets. After a deploy: the HTTP post-deploy check
    (container health + key reads), no browser test. Never run heavy test suites in market hours.
+   Before hand-back or merge (T-4049, owner 17 Nov 2026) the branch's head carries `GUARDS PASSED <sha>`
+   (`scripts/mm.ps1 guards <worktree>`) and `PRECHECK PASSED <sha>` (`scripts/mm.ps1 impact <worktree>`: the release
+   gate's own runner on that diff, so the gate fails on nothing the author could have seen).
 4. **Clean up before you report done** (owner, 18 Oct 2026): delete scratch files, remove your worktree and merged
    branches, delete tests and code your change made dead; `bash scripts/cleanup-check.sh` must pass. Retiring something
    means deleting it (no shims or compatibility aliases). Commit by explicit path.
