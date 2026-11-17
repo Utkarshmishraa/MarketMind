@@ -394,8 +394,11 @@ def freeze_held(now: datetime) -> bool:
 def run_search(items: list[dict], meta: dict, out: Path, *, family: str, side: str, seed: int, max_trials: int,
                max_minutes: float, fold_sessions: int, costs: dict, ambiguous_rule: str, root: Path | None = None,
                now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
-               held: Callable[[datetime], bool] = freeze_held, min_free_mb: int = 512) -> dict:
-    """Run up to ``max_trials`` new DONE variants (resuming the ledger); returns counts. Every attempt is a row."""
+               held: Callable[[datetime], bool] = freeze_held, min_free_mb: int = 512, workers: int = 1) -> dict:
+    """Run up to ``max_trials`` new DONE variants (resuming the ledger); returns counts. Every attempt is a row.
+    Owner 17 Nov 2026 22:35 ("restart it with required power"): with ``workers`` > 1 the variants are evaluated a batch
+    of ``workers`` at a time in a forked pool; the ledger gets the same rows in the same order (the stop checks run
+    before each batch, so a time budget may be passed by at most one batch)."""
     check_out_dir(out, root)
     out.mkdir(parents=True, exist_ok=True)
     if held(now()):
@@ -413,36 +416,79 @@ def run_search(items: list[dict], meta: dict, out: Path, *, family: str, side: s
                    if r.get("experiment_id") == exp["experiment_id"] and r.get("status") in ("DONE", "FAILED")}
         (out / f"experiment_{exp['experiment_id']}.json").write_text(json.dumps(exp, indent=1), encoding="utf-8")
         started = wallclock.monotonic()
-        for v in variants(seed):
-            t = manifest.trial(exp, v, "DONE")
-            if t["trial_id"] in settled:
-                counts["skipped_resume"] += 1
-                continue
-            reason = None
-            if counts["done"] + counts["failed"] >= max_trials:
-                break
-            if (wallclock.monotonic() - started) / 60.0 > max_minutes:
-                reason = f"time budget {max_minutes} min used"
-            elif shutil.disk_usage(out).free < min_free_mb * 1024 * 1024:
-                reason = f"less than {min_free_mb} MB free in {out}"
-            elif held(now()):
-                reason = "change freeze began (shared.session.change_freeze)"
-            elif (out / "STOP").exists():
-                reason = "STOP file in the out folder"
-            base = {"family": family, "side": side, "evaluated_at": now().astimezone(IST).isoformat(),
-                    "source": "PARAM_SEARCH", "scope": "RESEARCH", "ticket": "T-1154"}
-            if reason:
-                append_jsonl(ledger, [{**manifest.trial(exp, v, "CANCELLED", reason), **base}])
-                counts["cancelled"] += 1
-                break
-            try:
-                result = evaluate(items, v, block, costs, ambiguous_rule)
-                append_jsonl(ledger, [{**t, **base, "result": result}])
-                counts["done"] += 1
-            except Exception as exc:   # recorded, never silent: a FAILED trial still counts towards the trial count
-                append_jsonl(ledger, [{**manifest.trial(exp, v, "FAILED", f"{type(exc).__name__}: {exc}"), **base}])
-                counts["failed"] += 1
+        pending = list(variants(seed))
+        use = _search_workers(workers)
+        pool = None
+        if use > 1:
+            import multiprocessing
+            from concurrent.futures import ProcessPoolExecutor
+            _SEARCH.update(items=items, block=block, costs=costs, rule=ambiguous_rule)
+            pool = ProcessPoolExecutor(max_workers=use, mp_context=multiprocessing.get_context("fork"))
+        try:
+            i, full = 0, False
+            while i < len(pending) and not full:
+                batch = []
+                while i < len(pending) and len(batch) < use:
+                    v = pending[i]
+                    if manifest.trial(exp, v, "DONE")["trial_id"] in settled:
+                        counts["skipped_resume"] += 1
+                        i += 1
+                        continue
+                    if counts["done"] + counts["failed"] + len(batch) >= max_trials:
+                        full = True
+                        break
+                    batch.append(v)
+                    i += 1
+                if not batch:
+                    break
+                reason = None
+                if (wallclock.monotonic() - started) / 60.0 > max_minutes:
+                    reason = f"time budget {max_minutes} min used"
+                elif shutil.disk_usage(out).free < min_free_mb * 1024 * 1024:
+                    reason = f"less than {min_free_mb} MB free in {out}"
+                elif held(now()):
+                    reason = "change freeze began (shared.session.change_freeze)"
+                elif (out / "STOP").exists():
+                    reason = "STOP file in the out folder"
+                base = {"family": family, "side": side, "evaluated_at": now().astimezone(IST).isoformat(),
+                        "source": "PARAM_SEARCH", "scope": "RESEARCH", "ticket": "T-1154"}
+                if reason:
+                    append_jsonl(ledger, [{**manifest.trial(exp, batch[0], "CANCELLED", reason), **base}])
+                    counts["cancelled"] += 1
+                    break
+                results = (list(pool.map(_evaluate_one, batch)) if pool is not None
+                           else [_evaluate_inline(items, v, block, costs, ambiguous_rule) for v in batch])
+                for v, (result, error) in zip(batch, results):
+                    if error is None:
+                        append_jsonl(ledger, [{**manifest.trial(exp, v, "DONE"), **base, "result": result}])
+                        counts["done"] += 1
+                    else:   # recorded, never silent: a FAILED trial still counts towards the trial count
+                        append_jsonl(ledger, [{**manifest.trial(exp, v, "FAILED", error), **base}])
+                        counts["failed"] += 1
+        finally:
+            if pool is not None:
+                pool.shutdown()
+            _SEARCH.clear()
     return {**counts, "experiment_id": exp["experiment_id"]}
+
+
+_SEARCH: dict = {}   # the fork pool's shared inputs of run_search (nothing is pickled in but the variant)
+
+
+def _search_workers(workers: int) -> int:
+    import multiprocessing
+    return max(1, int(workers or 1)) if "fork" in multiprocessing.get_all_start_methods() else 1
+
+
+def _evaluate_inline(items, v, block, costs, rule) -> tuple[dict | None, str | None]:
+    try:
+        return evaluate(items, v, block, costs, rule), None
+    except Exception as exc:  # noqa: BLE001 - recorded as a FAILED trial, never silent
+        return None, f"{type(exc).__name__}: {exc}"
+
+
+def _evaluate_one(v: dict) -> tuple[dict | None, str | None]:
+    return _evaluate_inline(_SEARCH["items"], v, _SEARCH["block"], _SEARCH["costs"], _SEARCH["rule"])
 
 
 # ── report ────────────────────────────────────────────────────────────────────────────────────────────────────────

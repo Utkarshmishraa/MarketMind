@@ -218,3 +218,19 @@ def test_prepare_on_workers_gives_the_same_items_in_the_same_order_and_says_how_
     err = capsys.readouterr().err
     assert "prepare: 5 underlyings on 1 worker(s)" in err and "prepare: 5 underlyings on 3 worker(s)" in err
     assert "prepare 5/5 underlyings" in err
+
+
+def test_the_search_on_workers_writes_the_same_ledger_as_one_worker(tmp_path):
+    # Owner 17 Nov 2026 22:35 ("restart it with required power"): the research loop's search evaluated its variants one
+    # by one on one CPU. With workers they run a batch at a time in a forked pool; the ledger rows (trial ids, order,
+    # results) are the same as with one worker, and the trial count still stops at max_trials.
+    days = sessions(40)
+    items = [item(trade(s, win=k % 3 != 0)) for k, s in enumerate(days)]
+    one = run(items, meta_of(days), tmp_path / "one", max_trials=7)
+    many = run(items, meta_of(days), tmp_path / "many", max_trials=7, workers=3)
+    assert one["done"] == many["done"] == 7
+
+    def rows(folder):
+        return [(r["trial_id"], r["status"], json.dumps(r.get("result"), sort_keys=True))
+                for r in read_rows(folder / "trials.jsonl")]
+    assert rows(tmp_path / "many") == rows(tmp_path / "one")
