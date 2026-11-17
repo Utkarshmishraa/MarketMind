@@ -14,6 +14,8 @@ export const RULE_GROUPS = Object.freeze([
   {id: 'setup', title: 'Setup variants', test: /^(MY_|EMA44_|BREAKOUT_|PULLBACK_)/},
   {id: 'contract', title: 'Option contract choice', test: /^CONTRACT_/},
   {id: 'econ', title: 'Market effects', test: /^ECON_/},
+  {id: 'index', title: 'Index rules', test: /^IDX_/},   // T-3800: the index crossovers and the tuning searches are kinds of their own
+  {id: 'tune', title: 'Tuning variants', test: /^(RETUNE_|TUNE_)/},
   {id: 'control', title: 'Controls', test: /^CONTROL_/},
   {id: 'other', title: 'Other rules', test: /./},
 ]);

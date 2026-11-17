@@ -238,6 +238,20 @@ def clear_rebuild_request(root, requested_at: str | None) -> bool:
     return True
 
 
+def clear_built_request(version: str | None) -> bool:
+    """Owner 17 Nov 2026: the cache is CURRENT for ``version``, so a deploy's request for that version is done: removed
+    by whichever rebuild found or made it current (the after-close chain's backtest_stale_rebuild clears a request the
+    jobs loop left for it). A request for another version stays; unreadable = left alone."""
+    try:
+        root = request_root()
+        current = rebuild_request(root) if root is not None else None
+        if current is None or current.get("version") != version:
+            return False
+        return clear_rebuild_request(root, current.get("requested_at"))
+    except Exception:  # noqa: BLE001 - the request stays; the loop's quiet rule then finds the cache CURRENT (one hash)
+        return False
+
+
 def request_root():
     """This container's data root for the request (jobs.loop), else None."""
     from backtest.core import data_root, load_config
@@ -488,6 +502,8 @@ def main(argv: list[str] | None = None) -> int:
     s = status()
     print(f"backtest cache {s['state']}: {s['reason'] or 'built for ' + s['version']}")
     if s["state"] == "CURRENT":
+        if args.rebuild:
+            clear_built_request(s["version"])
         return 0
     if args.request:
         root = request_root()
@@ -495,7 +511,8 @@ def main(argv: list[str] | None = None) -> int:
             print("no replay data root: nothing queued")
             return 3
         request_rebuild(root, s)
-        print("rebuild queued for the jobs scheduler (job backtest_stale_rebuild, outside the change freeze)")
+        print("rebuild queued for the jobs scheduler (job backtest_stale_rebuild, outside the change freeze): it starts "
+              "after a quiet spell with no new deploy, at the morning cut-off at the latest (batches.yaml loop.stale_rebuild)")
         return 3
     if not args.rebuild:
         return 3
@@ -507,7 +524,10 @@ def main(argv: list[str] | None = None) -> int:
     if own:
         configure("BACKTEST")
     try:
-        return _main_rebuild(run_args, s)
+        code = _main_rebuild(run_args, s)
+        if code == 0 and status()["state"] == "CURRENT":   # one hash: a stop or a lock refusal also exits 0
+            clear_built_request(s["version"])
+        return code
     finally:
         if own:
             configure("BACKTEST").close()   # sends the queued events (re-opened if the gate cache write closed it)

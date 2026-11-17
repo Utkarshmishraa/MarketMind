@@ -4542,6 +4542,10 @@ settings:
       build_ist: CM_CAS.close-5m
       ready_by_ist: CM_CAS.close
       retry_minutes: 1
+    stale_rebuild:
+      quiet_minutes: 120
+      quiet_workers: 4
+      not_after_ist: CM_CAS.open-180m
   label: Jobs container schedule
   meaning: When the jobs container starts each action on session days (IST; a trading day, a special session such as Muhurat, or a weekday the calendar cannot verify yet). Times tied to the market are schedule anchors worked out for each day (regular days, the after-close chain at 16:00 (T-2063, one pass, no night passes); hold from 08:45; retry hold from 08:15; recorder 08:50-15:40). Batch passes run at the batch slots (the runner decides what is due) and once a few minutes after the container starts, but not from the day-hold start until the first slot; no back-off retry pass from the retry-hold start until the first slot. A job waiting for a Kite login runs again as soon as the login changes. The F&O ban list is downloaded at its slots. (T-2284) NSE Clearing's combined OI (MWPL) file of the previous session is fetched at the morning combined-OI slots (schedule anchors before the day hold, 08:10 and 08:35 on a regular day), skipped once stored. The live-session recorder runs only on verified trading days, inside its window up to the F&O close, and is restarted after a crash at most max_starts times a day. (T-1206) ai's knowledge intake is asked every session_every_minutes inside its session window on a session day and every other_every_minutes otherwise; with AI off it is skipped. (T-2764, owner 5 Nov 2026) GIFT NIFTY is read a few times on verified trading days only, at basis_read_ist (about 15:25, the basis just before the close), night_read_ist (21:30), morning_read_ist (about 08:30; if Kite is not logged in it is skipped and tried again at morning_retry_ist, about 08:45 and 09:00) and preopen_read_ist (about 09:05), each within grace_minutes of its time; when the stack starts on a trading day before the open and no read exists for the coming open, one read is taken at once (after the Kite login, tried every startup_retry_minutes); market-data makes one read-only Kite quote call each time. (Owner 11 Nov 2026) The provisional next-session watchlist is built at build_ist (15:10 on a regular day, 5 minutes before the F&O stocks' continuous close CM_CAS 15:15; options trade to 15:40) on verified trading days, tried again every retry_minutes until ready_by_ist (15:15) if it failed; no Kite call (the collector's stored 1-minute bars).
   unit: IST times
@@ -4552,6 +4556,27 @@ settings:
   enforcement_evidence: core/jobs/jobs.py load_loop_schedule() validates the loop section and core/jobs/loop.py runs on it (T-1162, the one schedule); an invalid value stops the jobs container at start.
   decided_by: ARCHITECT
   how_to_change: Edit core/config/batches.yaml loop outside the freeze window; ask Claude, the change is logged.
+- id: ops.deploy_rebuild_wait
+  group: ops
+  source:
+    kind: yaml
+    file: core/config/batches.yaml
+    path: loop.stale_rebuild
+  default:
+    quiet_minutes: 120
+    quiet_workers: 4
+    not_after_ist: CM_CAS.open-180m
+  label: When a deploy's backtest rebuild runs
+  meaning: 'Owner 17 Nov 2026 (three deploys on 16-17 Nov started three hour-long rebuilds that paused all development work). A deploy only queues the backtest rebuild. The jobs loop starts it outside the change freeze, never beside a batch pass, one at a time, when no new deploy came for quiet_minutes (each deploy restarts the wait) and it is before the morning cut-off, on quiet_workers worker processes; at not_after_ist (06:15 on a regular day) on a session day a request still waiting starts with the normal pool so the morning is ready; a request made after that cut-off on a session day waits for the after-close chain, which rebuilds the cache and clears it. On a day with no session only the quiet rule applies.'
+  unit: minutes, worker processes, schedule anchor
+  range: quiet_minutes 0-720, quiet_workers 1-32, not_after_ist a schedule anchor before the day hold
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  note: 'Lead default 17 Nov 2026, awaiting the owner: 2 hours without a deploy, 4 workers (about a third of backtest.yaml parallel.max_workers), cut-off 3 hours before the open. Not measured: check the first nights that a quiet rebuild ends before the cut-off.'
+  enforcement: ENFORCED
+  enforcement_evidence: core/jobs/jobs.py _rebuild_schedule validates it; core/jobs/loop.py rebuild_plan decides the start.
+  decided_by: ARCHITECT
+  how_to_change: Edit core/config/batches.yaml loop.stale_rebuild outside the freeze window; ask Claude, the change is logged.
 - id: ops.chain_wait_max_minutes
   group: ops
   source:

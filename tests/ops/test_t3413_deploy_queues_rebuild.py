@@ -71,27 +71,31 @@ def test_request_flag_queues_when_stale_and_starts_nothing(tmp_path, monkeypatch
     assert stale_check.main(["--request"]) == 0 and stale_check.rebuild_request(tmp_path) is None
 
 
+# owner 17 Nov 2026: a request starts only after a quiet spell (jobs.loop.rebuild_plan); OLD = one past it
+OLD = at(SAT, "00:10") - timedelta(minutes=loop.SCHEDULE.rebuild_quiet_minutes)
+
+
 def test_the_loop_runs_a_waiting_request_off_market_once():
     st = quiet_state()
-    assert "stale_rebuild" in loop.due_actions(at(SAT, "01:30"), st, rebuild_waiting=True)
+    assert "stale_rebuild" in loop.due_actions(at(SAT, "01:30"), st, rebuild_requested_at=OLD)
     # the busy-lock retry waits REBUILD_RETRY_MINUTES
-    assert "stale_rebuild" not in loop.due_actions(at(SAT, "01:31"), st, rebuild_waiting=True)
+    assert "stale_rebuild" not in loop.due_actions(at(SAT, "01:31"), st, rebuild_requested_at=OLD)
     later = at(SAT, "01:30") + timedelta(minutes=loop.REBUILD_RETRY_MINUTES)
-    assert "stale_rebuild" in loop.due_actions(later, st, rebuild_waiting=True)
+    assert "stale_rebuild" in loop.due_actions(later, st, rebuild_requested_at=OLD)
     assert "stale_rebuild" not in loop.due_actions(at(SAT, "03:00"), quiet_state())   # nothing queued
 
 
 def test_never_in_the_freeze_never_beside_a_batch_pass_or_a_test_day():
-    assert "stale_rebuild" not in loop.due_actions(at(FRI, "11:00"), quiet_state(FRI), rebuild_waiting=True)
-    assert "stale_rebuild" not in loop.due_actions(at(SAT, "01:30"), quiet_state(), rebuild_waiting=True,
+    assert "stale_rebuild" not in loop.due_actions(at(FRI, "11:00"), quiet_state(FRI), rebuild_requested_at=at(FRI, "01:00"))
+    assert "stale_rebuild" not in loop.due_actions(at(SAT, "01:30"), quiet_state(), rebuild_requested_at=OLD,
                                                    batch_running=True)
-    assert "stale_rebuild" not in loop.due_actions(at(SAT, "01:30"), quiet_state(), rebuild_waiting=True,
+    assert "stale_rebuild" not in loop.due_actions(at(SAT, "01:30"), quiet_state(), rebuild_requested_at=OLD,
                                                    rebuild_running=True)
-    acts = loop.due_actions(at(SAT, "01:30"), quiet_state(), rebuild_waiting=True, test_day_waiting=True)
+    acts = loop.due_actions(at(SAT, "01:30"), quiet_state(), rebuild_requested_at=OLD, test_day_waiting=True)
     assert "test_day" in acts and "stale_rebuild" not in acts
     starting = loop.LoopState(started_at=at(SAT, "01:00"))        # the start-up pass is due: the pass goes first
     acts = loop.due_actions(at(SAT, "01:00") + timedelta(minutes=loop.BATCH_START_DELAY_MINUTES), starting,
-                            rebuild_waiting=True)
+                            rebuild_requested_at=OLD)
     assert "batch" in acts and "stale_rebuild" not in acts
 
 

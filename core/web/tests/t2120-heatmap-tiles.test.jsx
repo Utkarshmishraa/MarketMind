@@ -52,14 +52,14 @@ describe('T-2507 H square heatmap tiles', () => {
     expect(tile.textMin).toBeGreaterThanOrEqual(12);
     expect(tile.symPx).toBeGreaterThanOrEqual(tile.textMin);
     expect(heatVars()).toEqual({ '--heat-col-min': `${colMin}px`, '--heat-tile': `${tile.size}px`, '--heat-gap': `${tile.gap}px`,
-      '--heat-sym': `${tile.symPx}px`, '--heat-text-min': `${tile.textMin}px`, '--heat-max-h': `${tile.maxVh}vh` });
-    // the tile is a square of the one size in both orders; sector blocks and the 'By move' grid fit as many a row as fit
-    expect(rule('.tile')).toMatch(/width:\s*var\(--heat-tile\)/);
-    expect(rule('.tile')).toMatch(/aspect-ratio:\s*1\s*\/\s*1/);
+      '--heat-sym': `${tile.symPx}px`, '--heat-text-min': `${tile.textMin}px` });
+    // T-3799 (owner 17 Nov 2026: a narrow column of tiles in a wide empty card): a tile is at least the one size in both
+    // orders and grows to fill its track; sector blocks and the one-group grid fill the map's width
+    expect(rule('.tile')).toMatch(/min-height:\s*var\(--heat-tile\)/);
     expect(rule('.tile')).not.toMatch(/(?:^|;)\s*(?:min-)?height:\s*\d/);   // no fixed pixel height left
     expect(css).not.toMatch(/\.tile\s*\{[^}]*height:\s*\d+px/);
-    expect(rule('.sector')).toMatch(/grid-template-columns:\s*repeat\(auto-fill,\s*var\(--heat-tile\)\)/);
-    expect(rule(".heat[data-mode='move'] .heatMap")).toMatch(/grid-template-columns:\s*repeat\(auto-fill,\s*var\(--heat-tile\)\)/);
+    expect(rule('.sector')).toMatch(/grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(var\(--heat-tile\),\s*1fr\)\)/);
+    expect(rule('.heatMap[data-single]')).toMatch(/grid-template-columns:\s*repeat\(var\(--heat-cols, auto-fill\),\s*minmax\(min\(var\(--heat-tile\), 100%\),\s*1fr\)\)/);
     // content centred: the symbol above the move
     expect(rule('.tile')).toMatch(/flex-direction:\s*column/);
     expect(rule('.tile')).toMatch(/align-items:\s*center/);
@@ -88,15 +88,14 @@ describe('T-2507 H square heatmap tiles', () => {
     expect((tile.symPx + tile.textMin) * 1.2 + 4).toBeLessThan(inner);
   });
 
-  it('a sector column holds two square tiles and its frame; the map never scrolls sideways and is capped in height', () => {
+  it('a sector block holds two tiles and its frame at the least and shares its row by company count; no inner scroll', () => {
     expect(colMin).toBeGreaterThanOrEqual(2 * tile.size + tile.gap + 2 * (tile.gap + BORDER));
-    expect(rule('.heatMap')).toMatch(/columns:\s*var\(--heat-col-min\)/);
-    expect(rule('.heat')).toMatch(/max-height:\s*var\(--heat-max-h\)/);
-    expect(rule('.heat')).toMatch(/overflow-x:\s*hidden/);
-    expect(rule('.heat')).toMatch(/overflow-y:\s*auto/);
-    expect(rule('.heatMap')).not.toMatch(/max-height/);   // T-1481: a height-capped column box adds columns sideways
-    expect(tile.maxVh).toBeGreaterThan(0);
-    expect(tile.maxVh).toBeLessThanOrEqual(80);
+    expect(rule('.heatMap')).toMatch(/flex-wrap:\s*wrap/);
+    expect(rule('.sector')).toMatch(/flex:\s*var\(--sector-n, 1\) 1 var\(--heat-col-min\)/);
+    // T-3799 (owner rule: no inner scroll bars, nothing cut off): the map grows with its card
+    for (const sel of ['.heat', '.heatMap']) {
+      expect(rule(sel), sel).not.toMatch(/max-height|overflow(-y)?:\s*(auto|scroll)/);
+    }
   });
 
   it('sector blocks keep their head and average; tiles keep stale and missing marks and open research', () => {

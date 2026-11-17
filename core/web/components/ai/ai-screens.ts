@@ -4,7 +4,7 @@
 // every state (runtime ready, AI off, validation) comes from the server; nothing here approves, sizes or places a trade.
 import type {OpsBoardAi} from '@/hooks/useOpsBoard';
 import {AI_OFF_TEXT, aiStatus, fmtBytes, fmtCount, type AiStatusView} from './model';
-import {fixed, percentOf} from '@/lib/ui-core/money.js';
+import {fixed, percentOf, roundHalfUp} from '@/lib/ui-core/money.js';
 import {istDate, istDateTime} from '@/lib/ist-format';
 import {modelName, plainCode, taskName} from '@/lib/plain-words';
 
@@ -31,7 +31,21 @@ export interface AiKpi {
 }
 /** A card row: a short label and value (T-2532: at most a few words); `sentence` = the full line, opened in the drawer. */
 export interface Row { label: string; value: string; tone?: 'ok' | 'act' | 'crit'; sentence?: string }
-export interface AiCardSpec { id: string; title: string; rows?: Row[]; w?: number; h?: number; state?: 'ok' | 'stale' | 'na'; reason?: string; footer?: string }
+export interface AiCardSpec { id: string; title: string; rows?: Row[]; w?: number; h?: number; state?: 'ok' | 'stale' | 'na'; reason?: string; footer?: string; record?: PullbackRecordSpec }
+
+/** T-3800 (owner 17 Nov 2026: the pullback record read as run-together text): the record as figures. Each line is a share
+ * right with its count, set beside always saying 'fails' on the same reads; `versus` says which is better in words. */
+export interface RecordFigure { label: string; pct: number | null; right: number; n: number; failsPct: number | null; fails: number;
+  versus: 'worse' | 'same' | 'better' | null }
+export interface PromptFigure { version: string; inUse: boolean; called: number; right: number | null; fails: number | null;
+  brier: number | null; brierBase: number | null; hallucinationPct: number | null; flagged: boolean; why: string | null }
+export interface PullbackRecordSpec {
+  level: 'act' | 'watch' | 'info'; levelWords: string; levelWhy: string;
+  lines: RecordFigure[];
+  hallucinations: {count: number; answers: number; pct: number | null} | null;
+  prompts: PromptFigure[];
+  sentences: string[];
+}
 
 /** The model the runtime reports as loaded (the provider label of local answers), or null. */
 export function loadedModel(ai: OpsBoardAi | undefined | null): string | null {
@@ -246,7 +260,40 @@ export function pullbackCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
           str(v.why) || null].filter(Boolean).join(' · ') || undefined};
     }),
   ];
-  return {id: 'pullback', title: 'Pullback read record', rows, footer: 'Verdict by numbers; AI explains'};
+  return {id: 'pullback', title: 'Pullback read record', rows, record: pullbackRecord(p, totals), footer: 'Verdict by numbers; AI explains'};
+}
+
+const versusOf = (right: number, fails: number, n: number): RecordFigure['versus'] => (!n ? null : right < fails ? 'worse' : right > fails ? 'better' : 'same');
+const figure = (label: string, n: number, right: number, fails: number): RecordFigure => ({label, n, right, fails,
+  pct: n ? roundHalfUp((100 * right) / n, 0) : null, failsPct: n ? roundHalfUp((100 * fails) / n, 0) : null, versus: versusOf(right, fails, n)});
+
+/** T-3800: the pullback record as labelled figures (the same served counts as the rows): the AI's read and each verdict
+ * source against always saying 'fails', the hallucinations and the prompt versions, and the card's level in one line. */
+export function pullbackRecord(p: Rec, totals: {n: number; right: number; fails: number}): PullbackRecordSpec {
+  const g = rec(p.grounding);
+  const lines: RecordFigure[] = totals.n ? [figure('AI read', totals.n, totals.right, totals.fails)] : [];
+  for (const [source, raw] of Object.entries(rec(p.verdict)).sort(([a], [b]) => a.localeCompare(b))) {
+    const r = rec(raw), n = num(r.n) ?? 0;
+    if (n) lines.push(figure(`Verdict · ${source.replace(/_/g, ' ')}`, n, num(r.right) ?? 0, num(r.fails_right) ?? 0));
+  }
+  const answers = num(g.answers) ?? 0, rate = num(g.rate);
+  const hallucinations = answers ? {count: num(g.hallucinations) ?? 0, answers, pct: rate === null ? null : Math.round(rate * 1000) / 10} : null;
+  const prompts: PromptFigure[] = list(p.prompts).map(rec).map((v) => {
+    const h = num(v.hallucination_rate);
+    return {version: str(v.version) || '?', inUse: Boolean(v.in_use), called: num(v.called) ?? 0, right: num(v.right), fails: num(v.fails_right),
+      brier: num(v.brier), brierBase: num(v.brier_base_rate), hallucinationPct: h === null ? null : Math.round(h * 1000) / 10,
+      flagged: v.no_worse_than_base_rate === false, why: str(v.why)};
+  });
+  const ai = lines[0]?.label === 'AI read' ? lines[0] : null;
+  const level: PullbackRecordSpec['level'] = ai?.versus === 'worse' ? 'act'
+    : (hallucinations && hallucinations.count > 0) || prompts.some((v) => v.flagged) ? 'watch' : 'info';
+  const levelWords = level === 'act' ? 'Worse than always saying "fails"' : level === 'watch' ? 'Check: wrong figures or weak prompt' : ai ? 'Beats always saying "fails"' : 'No record yet';
+  const levelWhy = level === 'act'
+    ? `Act now: the AI read was right ${ai?.pct} % of the time; answering "fails" on every read would have been right ${ai?.failsPct} %. Do not lean on the AI read until it beats that.`
+    : level === 'watch' ? 'Watch: some AI answers stated a figure or fact not in the evidence, or a prompt version does worse than the base rate.'
+      : ai ? 'Info: the AI read beats answering "fails" every time on the same reads.' : 'Info: no scored read yet.';
+  return {level, levelWords, levelWhy, lines, hallucinations, prompts,
+    sentences: [str(p.record_line), str(p.verdict_record_line), str(p.hallucination_line)].filter((x): x is string => Boolean(x))};
 }
 
 /** UI refinement A3: the model's one status in words. */
