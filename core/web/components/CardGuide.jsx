@@ -24,7 +24,7 @@ const PAGE = {
 
 /** The page's cards in reading order (a list of names, shown as one line). */
 const CARDS = {
-  "/home":['Trade ideas','NIFTY plan','NIFTY 50 today','Bank NIFTY today','Events','Sectors','Biggest moves','Heatmap','Morning brief / Yesterday’s result / Evening recap'],
+  "/home":['The chosen index: its day chart','Biggest moves','Sectors','Heatmap','Trade ideas','NIFTY plan','Every index (a day line each)','Events','Morning brief / Yesterday’s result / Evening recap'],
   "/ideas":['Act now','Watch','Info','NIFTY and BANK NIFTY','Each row: price now (last close off-market), one status word, the reason'],
   "/trades":['Your trades','Open','Last 30 days','Result by idea type','Evening notes','Check against Kite','Pullback read','Trade file'],
   "/trades?tab=holdings":['Needs a look','Keep an eye on','News on what you hold','Concentration'],

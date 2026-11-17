@@ -103,7 +103,10 @@ describe('T-3231 research rules card', () => {
     const html = face(BODY.research_rules);
     expect(html).toContain('data-testid="research-rules-lines"');
     expect(html).toContain('ORB reversal 60-min');
-    expect(html).toContain('NIFTY 50 short');
+    // T-3800: the fired signals are one face row (their count); the list, by rule line, is under "more"
+    expect(html).toContain('data-testid="research-rules-fired"');
+    expect(html).not.toContain('NIFTY 50 short');
+    expect(renderToStaticMarkup(<DrawerProvider>{researchCard({data: {research_rules: BODY.research_rules}}).full}</DrawerProvider>)).toContain('NIFTY 50 short');
     expect(face({...BODY.research_rules, fired: []})).toContain('data-testid="research-rules-none-fired"');
     const card = researchCard({data: {research_rules: BODY.research_rules}});
     expect(card).toMatchObject({id: 'research-rules', title: 'Research rules'});

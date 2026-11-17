@@ -19,6 +19,7 @@ import {roundsView} from './ai-rounds';
 import {useAiRounds} from '@/hooks/useAiRounds';
 import {aiIsOn, loadedModel, modelKnown, systemAiCards, systemAiKpis, type AiCardSpec, type AiKpi, type ModelCheck} from './ai-screens';
 import GlanceRows from '@/components/ui/GlanceRows';
+import PullbackRecord from './PullbackRecord';
 import styles from './AiPage.module.css';
 import {plain, plainText} from '@/lib/plain-words';
 
@@ -41,7 +42,8 @@ const toCard = (c: AiCardSpec, asOf: string | null): GridCard => ({
   // UI refinement A6 / X20: a card whose rows are only dashes or empty gathers into the grid's "Nothing yet" line
   empty: c.state !== 'na' && Array.isArray(c.rows) && (c.rows.length === 0 || c.rows.every((r) => /^[—–-]?$/.test(String(r.value ?? '').trim()))),
   ...(asOf && c.state !== 'na' && c.rows ? {asOf, staleAfterS: 600} : {}),
-  body: c.rows ? <Rows id={c.id} rows={c.rows} /> : null,
+  // T-3800: the pullback record is a card of figures (PullbackRecord), not glance rows
+  body: c.record ? <PullbackRecord record={c.record} /> : c.rows ? <Rows id={c.id} rows={c.rows} /> : null,
 });
 
 type Readiness = {urgency: 'watch' | 'info'; state: string; text: string; todo: string | null};
