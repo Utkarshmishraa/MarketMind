@@ -26,7 +26,7 @@
 - 17 Nov 15:03 IST · `aaaedec2` · partial: deployed web, trades; waiting for after the session: broker, market-data · broker,market-data at aaaedec2; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (130):
+**Open P0/P1 tickets** (131):
 
 - T-3372 P0 (in review): 7 Dec 2026 session rules: 4 UNVALIDATED rows (close time, F&O close method, two windows); read the NSE implem…
 - T-3373 P0 (in progress): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
@@ -53,7 +53,7 @@
 - T-3737 P1 (todo): Data and capture correctness program: repairs, BSE as a first-class market, capture capacity on two keys, col…
 - T-3738 P1 (todo): News facts honest on screen: one symbol rule from the resolver, and an alert when an official source goes emp…
 - T-3740 P1 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
-- … and 105 more (Development page)
+- … and 106 more (Development page)
 
 **Waits on the owner** (7; the Development page's Needs you rule):
 
