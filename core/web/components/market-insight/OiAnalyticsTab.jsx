@@ -74,6 +74,13 @@ export function timelineSeries(points, mode) {
   return [points.map(p => p.ce_oi ?? null), points.map(p => p.pe_oi ?? null)];
 }
 
+/** T-3982: what the timeline sums, from its points (market-data sums one fixed strike set for the day, so a moving
+ *  nearest strike no longer moves the line); an older answer without the set summed the moving ATM ±20 window. */
+export function timelineSumWords(points) {
+  const p = (Array.isArray(points) ? points : []).find(x => isNum(x?.sum_low) && isNum(x?.sum_high));
+  return p ? `strikes ${p.sum_low}–${p.sum_high}, fixed for the day` : 'moving ATM ±20 window';
+}
+
 /** T-898 (audit M4): the page's ONE PCR band (labels.js PCR_BAND, = the service's votes), UNCALIBRATED and uncoloured.
  * Was 1.10 / 0.85 here, 1.15 / 0.85 in the ATM table and 1.2 / 0.8 in the service. */
 export const pcrTone = pcrBand;
@@ -324,7 +331,7 @@ export function OiSymbolBlock({ symbol, data, error, loading, session, now }) {
       </div>
       {walls.put || walls.call ? <p className={s.caveat}>{WALLS_CAVEAT}</p> : null}
       <ChartPair>
-      <Panel title={`${symbol} intraday OI timeline (ATM ±20 strikes)`}
+      <Panel title={`${symbol} intraday OI timeline (${timelineSumWords(d.timeline)})`}
         actions={<BtnGroup label="Timeline mode" value={mode} onChange={setMode} options={[['total', 'Total'], ['change', 'Change'], ['diff', 'Net diff']]} />}>
         {d.timeline_status ? <p className={s.watch}>{d.timeline_status}</p> : null}
         <OiTimeline points={d.timeline} mode={mode} symbol={symbol} expiry={d.expiry || null} />
