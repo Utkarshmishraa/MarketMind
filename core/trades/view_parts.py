@@ -103,7 +103,10 @@ def open_row(item: dict) -> dict:
             "estimate": view_file.estimate(item), "broken_count": len(verdict.get("rules_broken") or []),
             "file": view_file.file_facts(item),
             # T-3420: the system's shadow GTT plan (lots, trail stop, events) and You vs system; never an order
-            "gtt_plan": None if expired or protection else item.get("gtt_plan"),
+            # T-3876: the plan's trail is the shadow plan's own; the row's one stop in force rides with it, so the card
+            # never shows the shadow trail as a second "stop now"
+            "gtt_plan": None if expired or protection or not item.get("gtt_plan") else {
+                **item["gtt_plan"], "stop_in_force": stop},
             # T-3313: whose Kite account (only when more than one is registered: the tracker sets it then)
             **({"account": item["account"]} if item.get("account") else {})}
 
