@@ -288,10 +288,21 @@ def cues(gift: dict | None, cfg: dict, *, today: str, in_window: bool, macro_cou
     c = cfg["cues"]
     facts = {"macro_news": macro_counts or {}}
     g = gift or {}
+    target = str(g.get("target_session") or "")
+    if target and target != today:
+        # T-3879: from today's open market-data's one estimate is of the NEXT session's open (shared.contracts.gift_nifty
+        # target_session), while the header keeps showing the live GIFT price; today's pre-open estimate is not served
+        # after the open, so the cue cannot count inside its window. Said so, not "nothing was read".
+        return missing("cues", f"the GIFT NIFTY estimate is now of the next open ({target}); today's pre-open estimate "
+                       "is no longer served, so the overnight gap is not counted", facts=facts,
+                       source="GIFT NIFTY (market-data)", as_of=as_of)
     if g.get("status") != "OK" or not real(g.get("implied_gap_pct")):
-        return missing("cues", "no GIFT NIFTY estimate was read for today", facts=facts, source="GIFT NIFTY (market-data)", as_of=as_of)
-    if str(g.get("target_session") or "") != today:
-        return missing("cues", "the GIFT NIFTY estimate is for another session", facts=facts, source="GIFT NIFTY (market-data)", as_of=as_of)
+        why = str(g.get("reason") or "").strip()[:160]
+        return missing("cues", "no GIFT NIFTY estimate for today's open" + (f": {why}" if why else ""), facts=facts,
+                       source="GIFT NIFTY (market-data)", as_of=as_of)
+    if target != today:
+        return missing("cues", "the GIFT NIFTY estimate does not say which open it is of", facts=facts,
+                       source="GIFT NIFTY (market-data)", as_of=as_of)
     gap = float(g["implied_gap_pct"])
     facts.update({"implied_gap_pct": round(gap, 2), "implied_open": g.get("implied_open")})
     if not in_window:
