@@ -47,8 +47,9 @@ function Get-MmOpsNumber {
 function Get-MmPythonCandidates {
     # the host Python that runs the repository's scripts: the repo's .venv-win (watchdog, morning check), then the py
     # launcher, then python3 / python on PATH (pwsh on Linux); the Microsoft Store stubs are never used
-    # T-3809 (tests): MM_HOLD_PYTHON=none means no Python answers (the fail-safe path), a path means that one only
-    if ($env:MM_HOLD_PYTHON) { return , $(if ($env:MM_HOLD_PYTHON -eq 'none') { @() } else { @(, @($env:MM_HOLD_PYTHON)) }) }
+    # T-3809 (tests): MM_HOLD_PYTHON=none means no Python answers (the fail-safe path), a path means that one only;
+    # review 17 Nov (2nd): a test hook, honoured only under the test clock (MM_TEST_CLOCK=1), as MM_NOW
+    if ($env:MM_HOLD_PYTHON -and "$env:MM_TEST_CLOCK".Trim() -eq '1') { return , $(if ($env:MM_HOLD_PYTHON -eq 'none') { @() } else { @(, @($env:MM_HOLD_PYTHON)) }) }
     $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
     $out = @()
     $venv = Join-Path $repo '.venv-win\Scripts\python.exe'
@@ -86,9 +87,11 @@ function Invoke-MmHoldRule {
             $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
             $psi.WorkingDirectory = if ($PSScriptRoot -match '^[A-Za-z]:\\') { $PSScriptRoot } else { $env:SystemRoot }
             $p = [System.Diagnostics.Process]::Start($psi)
-            $err = $p.StandardError.ReadToEndAsync()
-            $text = $p.StandardOutput.ReadToEnd().Trim()
+            $err = $p.StandardError.ReadToEndAsync(); $out = $p.StandardOutput.ReadToEndAsync()
+            # review 17 Nov (2nd): never wait for ever: 60 s, then this candidate is stopped and the next one asked
+            if (-not $p.WaitForExit(60000)) { try { $p.Kill() } catch { }; continue }
             $p.WaitForExit(); [void]$err.Wait(5000)
+            $text = if ($out.Wait(5000)) { "$($out.Result)".Trim() } else { '' }
             if ($p.ExitCode -eq 0 -and $text.StartsWith('{')) { return ($text | ConvertFrom-Json) }
         } catch { continue }   # this candidate could not start: the next one is asked
     }

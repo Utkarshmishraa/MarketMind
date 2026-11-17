@@ -32,8 +32,10 @@ $trigger = New-ScheduledTaskTrigger -Daily -At (ConvertTo-HostTriggerTime -Clock
 # T-3809 (17 Nov 2026): the 2 h limit stopped the task at 06:30 while the snapshot (2 h 14 min that night) still ran: the
 # console host was ended, the script ran on without it (task result 0x41306), and a stopped task skips its retention
 # action. The script itself now stops
-# every after-snapshot step at the market-hours hold (08:45 IST); this limit is only the backstop beyond it.
-$settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 4 -Minutes 30) -StartWhenAvailable -Hidden   # T-1031
+# every after-snapshot step at the market-hours hold (08:45 IST); this limit is only the backstop beyond it. Review 17 Nov
+# (2nd): 8 h, so a Saturday run (snapshot ~2 h 14 min, the copies, a restore drill of 2 h or more; no hold that morning)
+# ends by itself and the retention action still runs.
+$settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 8) -StartWhenAvailable -Hidden   # T-1031
 if ($PSCmdlet.ShouldProcess($name, "Register (daily at $At IST)")) {
     Register-ScheduledTask -TaskName $name -Action $actions -Trigger $trigger -Settings $settings -Force | Out-Null
     Write-Host "Registered '$name' daily at $At. Results: local-data\snapshots\nightly.jsonl" -ForegroundColor Green

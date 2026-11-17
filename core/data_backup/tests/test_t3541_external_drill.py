@@ -168,3 +168,20 @@ def test_the_cli_prints_the_receipt_and_fails_on_a_failed_drill(root, tmp_path, 
     assert sn.main(["external-drill", "--target", str(drive), "--force"]) == 1
     with pytest.raises(SystemExit):
         sn.main(["external-drill"])                           # --target is required
+
+
+def test_t3809_the_check_says_due_or_why_not_and_restores_nothing(tmp_path, capsys):
+    """T-3809 review (17 Nov): the nightly script asks "is it due" before "does it fit before the hold"; old code: no
+    such question, so a drill that was not due read "not started" every weekday night and raised a false alert."""
+    drive = tmp_path / "drive"
+    drive.mkdir()
+    assert sn.drill_check(drive, NOW) == {"due": True}
+    (drive / sn.DRILL_RECEIPT).write_text(json.dumps({"ok": True, "at": (NOW - timedelta(days=2)).isoformat(), "copy": "c"}),
+                                          encoding="utf-8")
+    assert "the next one is due after 7 days" in sn.drill_check(drive, NOW)["skipped"]
+    assert sn.drill_check(drive, NOW + timedelta(days=4))["ok"] is None
+    assert sn.drill_check(drive, NOW + timedelta(days=8)) == {"due": True}
+    assert sn.drill_check(tmp_path / "unplugged", NOW)["skipped"].endswith("is not connected")
+    assert sn.main(["external-drill", "--target", str(tmp_path / "unplugged"), "--check"]) == 0
+    assert json.loads(capsys.readouterr().out.strip().splitlines()[-1])["skipped"].endswith("is not connected")
+    assert sorted(p.name for p in drive.iterdir()) == [sn.DRILL_RECEIPT]   # nothing restored

@@ -53,7 +53,9 @@ param(
     [ValidateRange(0, 86400)] [int]$StepMaxSeconds = 0,
     # review 17 Nov (B1): the scheduled task's time limit in minutes; -1 = read the registered task (real runs only),
     # 0 = no limit (tests pass a value)
-    [int]$TaskLimitMinutes = -1
+    [int]$TaskLimitMinutes = -1,
+    # review 17 Nov (2nd): the pause between the 3 tries of the hold rule (tests pass 0)
+    [ValidateRange(0, 300)] [int]$HoldRetrySeconds = 30
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -67,7 +69,17 @@ $started = Get-Date
 
 # ── T-989: market-hours hold (the one rule, MarketHoursHold.ps1) ──
 . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
-$hold = Get-MarketHoursHold -Now $Now -CalendarFile $CalendarFile
+function Get-HoldAnswer {
+    # review 17 Nov (2nd): the hold rule asked up to 3 times about HoldRetrySeconds apart when no Python answered (a
+    # child that could not start, or a hung one stopped after 60 s by MarketHoursHold.ps1) before that counts as failed
+    for ($try = 1; $try -le 3; $try++) {
+        $answer = Get-MarketHoursHold -Now $Now -CalendarFile $CalendarFile
+        if ("$($answer.Calendar)" -notlike 'no Python*') { return $answer }
+        if ($try -lt 3 -and $HoldRetrySeconds -gt 0) { Start-Sleep -Seconds $HoldRetrySeconds }
+    }
+    return $answer
+}
+$hold = Get-HoldAnswer
 if ("$($hold.Calendar)" -like 'no Python*') {
     # Review 17 Nov (S1): no Python answered the hold rule (16 Nov: the PC could not start children at all): never a
     # quiet skip; a failed night with an incident
@@ -201,7 +213,7 @@ function Get-StepWindow {
     # held: inside the hold now; failed: no Python could answer the hold rule (16 Nov: then children could not start
     # either; never a quiet "waiting"); hostGone: the scheduled task's console host was ended; limitMs: milliseconds
     # left until the next hold begins (today's, or after 15:45 the next morning's; 0 = no hold ahead).
-    $h = Get-MarketHoursHold -Now $Now -CalendarFile $CalendarFile
+    $h = Get-HoldAnswer
     if ("$($h.Calendar)" -like 'no Python*') {
         return @{ held = $false; failed = $true; why = $h.Calendar; limitMs = 0; limitWhy = ''; hostGone = $false }
     }
@@ -211,11 +223,16 @@ function Get-StepWindow {
     $start = $h.Start
     if (-not $left) {
         # review 17 Nov: a run started after today's hold (or on a day off) is capped by the next morning's hold
+        # review 17 Nov (2nd): asked by --day (the guard honours --now only under the test clock), in IST from the
+        # answer's own clock, never the PC's zone
         try {
             $clock = [DateTimeOffset]::Parse($h.ClockIst, [Globalization.CultureInfo]::InvariantCulture)
-            $next = Get-MarketHoursHold -Now $clock.Date.AddDays(1).AddMinutes(1).ToString('yyyy-MM-ddTHH:mm:sszzz') -CalendarFile $CalendarFile
-            $toNext = Get-HoldStartMs $next
-            if ($toNext -gt 0) { $left = $toNext + ($clock.Date.AddDays(1).AddMinutes(1) - $clock).TotalMilliseconds; $start = $next.Start }
+            $tomorrow = $clock.Date.AddDays(1)
+            $next = ConvertTo-MmHold (Invoke-MmHoldRule -Day $tomorrow.ToString('yyyy-MM-dd') -CalendarFile $CalendarFile -Start 'CM_CAS.open-30m' -End 'FO.close+5m')
+            if ($next.TradingDay -and "$($next.Calendar)" -notlike 'no Python*' -and $next.Start -match '^\d\d:\d\d$') {
+                $startAt = New-Object DateTimeOffset ($tomorrow.Add([TimeSpan]::Parse($next.Start)), $clock.Offset)
+                $left = ($startAt - $clock).TotalMilliseconds; $start = $next.Start
+            }
         } catch { $left = 0 }
     }
     return @{ held = $false; failed = $false; why = ''; limitMs = $left; hostGone = $hostGone
@@ -266,7 +283,7 @@ function Get-NightlyRows([string]$Event) {
       Where-Object { $_ -and $_.event -eq $Event })
 }
 function Test-StepGood($r) { return ($r.exit -eq 0 -and "$($r.state)" -notin @('waiting', 'failed')) }
-function Write-StepOverdue([string]$Event, [string]$Name, [double]$MaxHours) {
+function Write-StepOverdue([string]$Event, [string]$Name, [double]$MaxHours, [switch]$OnlyAge) {
     # Review 17 Nov (S2): a waiting step never escalated. Act now when the same step waited two nights in a row or its
     # last good result is older than MaxHours (written after this run's row, so this run counts)
     $rows = Get-NightlyRows $Event
@@ -275,7 +292,8 @@ function Write-StepOverdue([string]$Event, [string]$Name, [double]$MaxHours) {
     $good = @($rows | Where-Object { Test-StepGood $_ }) | Select-Object -Last 1
     $goodAt = if ($good) { [DateTimeOffset]::Parse("$($good.at)", [Globalization.CultureInfo]::InvariantCulture) } else { $null }
     $nowAt = if ($Now) { [DateTimeOffset]::Parse($Now, [Globalization.CultureInfo]::InvariantCulture) } else { [DateTimeOffset]::UtcNow }
-    $twice = $rows.Count -ge 2 -and "$($last.state)" -eq 'waiting' -and "$($rows[-2].state)" -eq 'waiting'
+    # review 17 Nov (2nd): the drill (-OnlyAge) waits by design on most weekday nights: only its age counts
+    $twice = (-not $OnlyAge) -and $rows.Count -ge 2 -and "$($last.state)" -eq 'waiting' -and "$($rows[-2].state)" -eq 'waiting'
     $old = (-not (Test-StepGood $last)) -and ($null -eq $goodAt -or ($nowAt - $goodAt).TotalHours -gt $MaxHours)
     if ($twice -or $old) {
         $since = if ($goodAt) { "its last good result is from $($goodAt.ToOffset([TimeSpan]::FromHours(5.5)).ToString('dd MMM HH:mm')) IST" } else { 'it has no good result recorded' }
@@ -299,12 +317,11 @@ function Write-NightlyIncident([string]$Step, [string]$Detail, [string]$Level = 
     } catch { Write-Host "could not write the incident: $($_.Exception.Message)" -ForegroundColor Red }
 }
 function Test-EngineAnswers {
-    $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try {
-        if ($EngineProbe) { & powershell -NoProfile -ExecutionPolicy Bypass -File $EngineProbe *> $null }
-        else { & docker version --format '{{.Server.Version}}' *> $null }
-        return $LASTEXITCODE -eq 0
-    } finally { $ErrorActionPreference = $eap }
+    # review 17 Nov (2nd): through the hidden-console helper like every child here (an inline docker inherited the
+    # task's console and could not start once its host was ended)
+    $c = if ($EngineProbe) { Invoke-MmHiddenChild -Exe 'powershell' -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $EngineProbe) -CapMs 60000 -LimitWhy 'after 60 s (the engine probe)' }
+         else { Invoke-MmHiddenChild -Exe 'docker' -Arguments @('version', '--format', '{{.Server.Version}}') -CapMs 60000 -LimitWhy 'after 60 s (the engine probe)' }
+    return $c.exit -eq 0
 }
 # Review 17 Nov (B1): the registered task's time limit against what a run needs (the longest of the last snapshots plus
 # an hour for the compaction, the copy to the external drive and the archive copy). Too short: one ALERT incident line
@@ -318,10 +335,11 @@ if ($TaskLimitMinutes -lt 0 -and -not $SnapshotRoot) {
 if ($TaskLimitMinutes -gt 0) {
     $runs = @(Get-Content -LiteralPath $log -ErrorAction SilentlyContinue | ForEach-Object { try { $_ | ConvertFrom-Json } catch { } } |
               Where-Object { $_ -and $null -eq $_.event -and $_.seconds -gt 0 } | Select-Object -Last 5)
-    $needMinutes = if ($runs.Count) { [int][math]::Ceiling(($runs | Measure-Object seconds -Maximum).Maximum / 60) + 60 } else { 0 }
+    # review 17 Nov (2nd): a drill night (Saturday) needs the snapshot, an hour for the copies AND the restore drill
+    $needMinutes = if ($runs.Count) { [int][math]::Ceiling(($runs | Measure-Object seconds -Maximum).Maximum / 60) + 60 + [int][math]::Ceiling((Get-DrillNeedMs) / 60000) } else { 0 }
     if ($needMinutes -gt $TaskLimitMinutes) {
         Write-NightlyIncident 'task_limit' ("ACT NOW: the scheduled task 'MarketMind nightly snapshot' may run $TaskLimitMinutes min, but a run needs about " +
-            "$needMinutes min (the longest of the last $($runs.Count) snapshots plus an hour for the copies): Windows ends its console part early. " +
+            "$needMinutes min (the longest of the last $($runs.Count) snapshots, an hour for the copies and the restore drill): Windows ends its console part early. " +
             "The copy to the external drive still runs; re-register the task: powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Install-NightlySnapshot.ps1") 'alert'
     }
 }
@@ -468,19 +486,30 @@ if ($DrillCommand -and $CopyScript) {
         # 16 Nov 2026: the restore goes into MarketMind-restore on the drive (never the backups folder itself)
         $drillArgs = @('-m', 'data_backup.snapshot', 'external-drill', '--target', $external, '--every-days', "$every")
         if ($external -match '^[A-Za-z]:') { $drillArgs += @('--scratch-root', "$($external.Substring(0, 2))\MarketMind-restore") }
-        Invoke-NightlyChild -Row $drillRow -Exe $DrillCommand -Arguments $drillArgs -Long -NeedMs (Get-DrillNeedMs)
+        # Review 17 Nov (2nd): first ask the drill's own rule whether it is due (not due: a good night; the drive not
+        # connected: not good), and only a due drill is checked against the time left before the hold
+        $check = Invoke-MmHiddenChild -Exe $DrillCommand -Arguments (@($drillArgs) + '--check') -CapMs 120000 -LimitWhy 'after 2 min (the due check)'
+        $due = $null; try { $due = (@($check.stdout) | Where-Object { "$_".StartsWith('{') } | Select-Object -Last 1) | ConvertFrom-Json } catch { }
+        if ($due -and $null -eq $due.ok -and "$($due.skipped)") {
+            $drillRow.detail = "not run: $($due.skipped)"
+            if ("$($due.skipped)" -match 'not connected') { $drillRow.state = 'waiting' } else { $drillRow.exit = 0 }
+        } else {
+            Invoke-NightlyChild -Row $drillRow -Exe $DrillCommand -Arguments $drillArgs -Long -NeedMs (Get-DrillNeedMs)
+        }
     } finally {
         $env:PYTHONPATH = $savedPath
     }
     # the receipt line in plain words: passed / skipped (why) / failed (the first problem and where the receipt is)
-    $receipt = $null; try { $receipt = $drillRow.detail | ConvertFrom-Json } catch { }
+    $receipt = $null; if ("$($drillRow.detail)".StartsWith('{')) { try { $receipt = $drillRow.detail | ConvertFrom-Json } catch { } }
     if ($receipt) {
         $drillRow.detail = if ($receipt.ok -eq $true) { "restore drill passed: $($receipt.copy): $($receipt.files) files, $($receipt.databases) databases, $($receipt.rows) rows" }
                            elseif ($null -eq $receipt.ok) { "not run: $($receipt.skipped)" }
                            else { "restore drill FAILED on $($receipt.copy): $((@($receipt.problems) | Select-Object -First 2) -join '; ') (receipt $external\restore-drill.json)" }
     }
+    # the drive not connected is never a good night (the same rule as storage_survey: "not connected" waits)
+    if ($receipt -and $null -eq $receipt.ok -and "$($receipt.skipped)" -match 'not connected') { $drillRow.state = 'waiting'; $drillRow.exit = $null }
     Add-Content -LiteralPath $log -Value ($drillRow | ConvertTo-Json -Compress) -Encoding utf8
-    Write-StepOverdue 'external_drill' 'restore check of the copies on the external drive' (($every + 3) * 24)
+    Write-StepOverdue 'external_drill' 'restore check of the copies on the external drive' (($every + 3) * 24) -OnlyAge
     if ($drillRow.state -ne 'waiting' -and $drillRow.exit -ne 0) { Write-NightlyIncident 'external_drill' "The restore check of the backups on the external drive failed: $($drillRow.detail). Run it again (off-market): python -m data_backup.snapshot external-drill --target $external --scratch-root E:\MarketMind-restore --force" }
 }
 if (-not $entry.ok) { exit 1 }

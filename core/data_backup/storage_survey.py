@@ -460,10 +460,13 @@ WAIT_LIMIT_DEFAULT_HOURS = 48.0
 def _escalated(name: str, state: str, row: dict, history: list[dict], now: datetime) -> tuple[str, dict]:
     """A step that waited (the hold, the task's end, no time to finish) is failed once it waited two nights in a row or
     its last good result is older than its limit; else unchanged."""
-    if state != "waiting" or row.get("state") != "waiting":
+    # an explicit wait (the hold, the task's end, no time) of any step; a drive not connected only for the drill (the
+    # copies have their own act-now row when the watchdog finds the drive missing)
+    if state != "waiting" or (row.get("state") != "waiting" and name not in WAIT_LIMIT_HOURS):
         return state, row
     limit = WAIT_LIMIT_HOURS.get(name, WAIT_LIMIT_DEFAULT_HOURS)
-    twice = len(history) >= 2 and history[-2].get("state") == "waiting"
+    # review 17 Nov (2nd): the drill waits by design on most weekday nights: only its age counts (as in the script)
+    twice = name not in WAIT_LIMIT_HOURS and len(history) >= 2 and history[-2].get("state") == "waiting"
     good = next((r for r in reversed(history) if _step_state(r) == "ok"), None)
     good_at = _parse_time(str((good or {}).get("at") or ""))
     old = good_at is None or (now - good_at).total_seconds() > limit * 3600

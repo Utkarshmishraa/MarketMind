@@ -70,7 +70,7 @@ try {
     # captures a child's 2>&1 on its own
     $ns = Get-Content -LiteralPath $nightly -Raw
     # 16 Nov 2026: every child gets its own hidden console (Invoke-MmHiddenChild), never the task's (0xC0000142 that night)
-    Check (([regex]::Matches($ns, 'Invoke-NightlyChild -Row')).Count -eq 4 -and ([regex]::Matches($ns, '2>&1')).Count -eq 0 -and ([regex]::Matches($ns, 'Invoke-MmHiddenChild -Exe')).Count -eq 3) 'Nightly-Snapshot: a step starts a child outside Invoke-MmHiddenChild'
+    Check (([regex]::Matches($ns, 'Invoke-NightlyChild -Row')).Count -eq 4 -and ([regex]::Matches($ns, '2>&1')).Count -eq 0 -and ([regex]::Matches($ns, 'Invoke-MmHiddenChild -Exe')).Count -eq 6) 'Nightly-Snapshot: a step starts a child outside Invoke-MmHiddenChild'
     Check ($c.Count -eq 1 -and $c[0].exit -eq 0 -and $c[0].detail -match '"action": "skip"') "compact line: $($c | ConvertTo-Json -Compress)"
     # T-3028: a verified snapshot is copied to the external drive (-Kind snapshot) and the run logs it
     $x = @($lines | Where-Object { $_.event -eq 'external_copy' })
@@ -131,7 +131,8 @@ try {
     Check ($clock.Elapsed.TotalSeconds -lt 28) "the step was not stopped at the hold (the run took $([int]$clock.Elapsed.TotalSeconds) s)"
     $dr = @($lines | Where-Object { $_.event -eq 'external_drill' })[-1]
     Check ($dr.state -eq 'waiting' -and $dr.detail -match '^not started: 0 min left .* needs about 180 min; it runs on a night with time') "a drill that cannot finish before the hold is not started ($($dr | ConvertTo-Json -Compress))"
-    Check (-not (Test-Path -LiteralPath (Join-Path $d 'drill-args'))) 'the drill was started although it could not finish'
+    # the stub records the arguments of its last call: only the due check (--check) ran, never the restore
+    Check ((Get-Content -LiteralPath (Join-Path $d 'drill-args') -Raw) -match '--check') 'the drill was started although it could not finish'
     $inc = @(Get-Content -LiteralPath (Join-Path $s 'incidents.jsonl') -ErrorAction SilentlyContinue | ForEach-Object { $_ | ConvertFrom-Json })
     Check (@($inc | Where-Object { $_.step -in 'external_drill', 'mirror' -and $_.level -ne 'alert' }).Count -eq 0) 'a step stopped at the hold raised a failure incident'
     # 2d'. S2: the same step waiting two nights in a row is act now (an ALERT incident), not a quiet wait
@@ -164,24 +165,68 @@ try {
     # incident, never a quiet "skipped" (old code: exit 0 and a skipped line, no incident)
     $d = Join-Path $base 'nopython'; $s = New-Stubs $d $true
     $env:MM_HOLD_PYTHON = 'none'
-    try { $null = & powershell -NoProfile -ExecutionPolicy Bypass -File $nightly -Now $weekend -SnapshotRoot $s -CalendarFile $calendar -RunDockerScript (Join-Path $d 'rd.ps1') 2>&1; $code = $LASTEXITCODE }
+    try { $null = & powershell -NoProfile -ExecutionPolicy Bypass -File $nightly -Now $weekend -SnapshotRoot $s -CalendarFile $calendar -RunDockerScript (Join-Path $d 'rd.ps1') -HoldRetrySeconds 0 2>&1; $code = $LASTEXITCODE }
     finally { Remove-Item Env:\MM_HOLD_PYTHON }
     $row = @(Get-Content -LiteralPath (Join-Path $s 'nightly.jsonl') | ForEach-Object { $_ | ConvertFrom-Json })[-1]
     $inc = @(Get-Content -LiteralPath (Join-Path $s 'incidents.jsonl') -ErrorAction SilentlyContinue | ForEach-Object { $_ | ConvertFrom-Json })
     Check ($code -eq 1 -and $row.ok -eq $false -and $row.reason -match 'market hours could not be told') "no Python: not a failed night ($code, $($row | ConvertTo-Json -Compress))"
     Check (@($inc | Where-Object { $_.step -eq 'hold' -and $_.level -eq 'alert' }).Count -eq 1) 'no Python: no alert incident'
+    # 2f'. Review (2nd): the MM_HOLD_PYTHON hook works only under the test clock (old code: in production too), and a
+    # hold answer that hangs is stopped after 60 s and read as "no Python could answer" (old code: waited for ever)
+    $mmh = Join-Path $root 'deploy\docker\MarketHoursHold.ps1'
+    $probe = "`$env:MM_HOLD_PYTHON = 'none'; Remove-Item Env:\MM_TEST_CLOCK -ErrorAction SilentlyContinue; . '$mmh'; (Get-MmPythonCandidates).Count"
+    $count = [int](& powershell -NoProfile -ExecutionPolicy Bypass -Command $probe | Select-Object -Last 1)
+    Check ($count -ge 1) "MM_HOLD_PYTHON was honoured without MM_TEST_CLOCK=1 ($count candidates)"
+    $hang = Join-Path $base 'hang.cmd'; Set-Content -LiteralPath $hang -Encoding ascii -Value "@echo off`r`nping -n 120 127.0.0.1 >nul`r`necho {}"
+    $env:MM_HOLD_PYTHON = $hang
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    try { $hold = & powershell -NoProfile -ExecutionPolicy Bypass -Command ". '$mmh'; (Get-MarketHoursHold -CalendarFile '$calendar').Calendar" | Select-Object -Last 1 }
+    finally { Remove-Item Env:\MM_HOLD_PYTHON }
+    $clock.Stop()
+    Check ("$hold" -like 'no Python*' -and $clock.Elapsed.TotalSeconds -lt 100) "a hung hold answer was not stopped after 60 s ($hold, $([int]$clock.Elapsed.TotalSeconds) s)"
     # 2g. Review B1: the registered task's limit shorter than a run needs (the last snapshots' length + an hour): one
     # ALERT incident with the command that fixes it; the copy to the external drive still runs
     $d = Join-Path $base 'limit'; $s = New-Stubs $d $true
     Set-Content -LiteralPath (Join-Path $s 'nightly.jsonl') -Encoding utf8 -Value '{"at":"2026-10-20T23:00:00Z","seconds":8048,"ok":true,"snapshot":"x","exit":0}'
     $lines = Invoke-Nightly $d $s '' $weekend '' @('-TaskLimitMinutes', '120')
     $inc = @(Get-Content -LiteralPath (Join-Path $s 'incidents.jsonl') -ErrorAction SilentlyContinue | ForEach-Object { $_ | ConvertFrom-Json })
-    Check (@($inc | Where-Object { $_.step -eq 'task_limit' -and $_.level -eq 'alert' -and $_.detail -match 'may run 120 min, but a run needs about 195 min' -and $_.detail -match 'Install-NightlySnapshot.ps1' }).Count -eq 1) "a short task limit raised no alert ($($inc | ConvertTo-Json -Compress))"
+    Check (@($inc | Where-Object { $_.step -eq 'task_limit' -and $_.level -eq 'alert' -and $_.detail -match 'may run 120 min, but a run needs about 375 min' -and $_.detail -match 'Install-NightlySnapshot.ps1' }).Count -eq 1) "a short task limit raised no alert ($($inc | ConvertTo-Json -Compress))"
     Check (@($lines | Where-Object { $_.event -eq 'external_copy' -and $_.exit -eq 0 }).Count -eq 1) 'a short task limit stopped the copy to the external drive'
     $d = Join-Path $base 'limit-ok'; $s = New-Stubs $d $true
     Set-Content -LiteralPath (Join-Path $s 'nightly.jsonl') -Encoding utf8 -Value '{"at":"2026-10-20T23:00:00Z","seconds":8048,"ok":true,"snapshot":"x","exit":0}'
-    $null = Invoke-Nightly $d $s '' $weekend '' @('-TaskLimitMinutes', '270')
+    $null = Invoke-Nightly $d $s '' $weekend '' @('-TaskLimitMinutes', '480')
     Check (-not (Test-Path -LiteralPath (Join-Path $s 'incidents.jsonl'))) 'a long enough task limit raised an incident'
+    # 2h. Review 17 Nov (2nd): a drill that is not due is a good night, asked BEFORE the time-left check (old code: "not
+    # started" every weekday night, then a false two-nights ALERT); Friday 23 Oct 08:44:52 IST, 8 s before the hold
+    $d = Join-Path $base 'notdue'; $s = New-Stubs $d $true
+    $ran = Join-Path $d 'drill-ran'
+    $notDue = Join-Path $d 'notdue.cmd'
+    Set-Content -LiteralPath $notDue -Encoding ascii -Value "@echo off`r`necho %* | findstr /C:`"--check`" >nul && (echo {`"ok`": null, `"skipped`": `"the last drill passed on 2026-10-21; the next one is due after 7 days`"} & exit /b 0)`r`necho ran > `"$ran`"`r`nexit /b 0"
+    Add-Content -LiteralPath (Join-Path $s 'nightly.jsonl') -Encoding utf8 -Value '{"at":"2026-10-21T01:30:00Z","event":"external_drill","exit":null,"state":"waiting","detail":"not started: 75 min left"}'
+    Add-Content -LiteralPath (Join-Path $s 'nightly.jsonl') -Encoding utf8 -Value '{"at":"2026-10-22T01:30:00Z","event":"external_drill","exit":null,"state":"waiting","detail":"not started: 75 min left"}'
+    $lines = Invoke-Nightly $d $s $notDue '2026-10-23T03:14:52Z'
+    $dr = @($lines | Where-Object { $_.event -eq 'external_drill' })[-1]
+    Check ($dr.exit -eq 0 -and $dr.detail -match '^not run: the last drill passed' -and -not (Test-Path -LiteralPath $ran)) "a drill that is not due is not a good night ($($dr | ConvertTo-Json -Compress))"
+    $inc = @(Get-Content -LiteralPath (Join-Path $s 'incidents.jsonl') -ErrorAction SilentlyContinue | ForEach-Object { $_ | ConvertFrom-Json })
+    Check (@($inc | Where-Object { $_.step -eq 'external_drill' }).Count -eq 0) "a not-due drill after two waiting nights raised an alert ($($inc | ConvertTo-Json -Compress))"
+    # 2i. the drive not connected is never good: with the last passed drill 12 days old it is an ALERT
+    $d = Join-Path $base 'unplugged'; $s = New-Stubs $d $true
+    $gone = Join-Path $d 'gone.cmd'
+    Set-Content -LiteralPath $gone -Encoding ascii -Value "@echo off`r`necho {`"ok`": null, `"skipped`": `"E:\\MarketMind-Backups is not connected`"}`r`nexit /b 0"
+    Add-Content -LiteralPath (Join-Path $s 'nightly.jsonl') -Encoding utf8 -Value '{"at":"2026-10-12T23:00:00Z","event":"external_drill","exit":0,"detail":"restore drill passed: stub"}'
+    $lines = Invoke-Nightly $d $s $gone
+    $dr = @($lines | Where-Object { $_.event -eq 'external_drill' })[-1]
+    Check ($dr.state -eq 'waiting' -and $dr.detail -match 'is not connected') "an unplugged drive read as a good drill night ($($dr | ConvertTo-Json -Compress))"
+    $inc = @(Get-Content -LiteralPath (Join-Path $s 'incidents.jsonl') -ErrorAction SilentlyContinue | ForEach-Object { $_ | ConvertFrom-Json })
+    Check (@($inc | Where-Object { $_.step -eq 'external_drill' -and $_.level -eq 'alert' -and $_.detail -match 'did not succeed' }).Count -eq 1) "an unplugged drive for 12 days raised no drill alert ($($inc | ConvertTo-Json -Compress))"
+    # 2j. a run after the day's hold is capped by the NEXT morning's hold, asked by --day (old code: --now, ignored
+    # outside the test clock, so no cap): Thursday 22 Oct 23:55 IST, the next hold Fri 08:45 (8 h 50 min); the last
+    # passed drill took 11 h, so it is not started
+    $d = Join-Path $base 'nextmorning'; $s = New-Stubs $d $true
+    Add-Content -LiteralPath (Join-Path $s 'nightly.jsonl') -Encoding utf8 -Value '{"at":"2026-10-17T23:00:00Z","event":"external_drill","exit":0,"seconds":39600,"detail":"restore drill passed: stub"}'
+    $lines = Invoke-Nightly $d $s '' '2026-10-22T18:25:00Z'
+    $dr = @($lines | Where-Object { $_.event -eq 'external_drill' })[-1]
+    Check ($dr.state -eq 'waiting' -and $dr.detail -match '^not started: 53\d min left .* needs about 825 min') "the next morning's hold did not cap the drill ($($dr | ConvertTo-Json -Compress))"
     # 3. Nightly-Compact refuses inside market hours and runs no docker
     $out = & powershell -NoProfile -ExecutionPolicy Bypass -File $compact -Now $session -CalendarFile $calendar -Image 'stub:never' 2>&1 | ForEach-Object { "$_" }
     Check ($LASTEXITCODE -eq 0 -and (($out -join ' ') -match 'market hours')) "in session: $($out -join ' ')"
